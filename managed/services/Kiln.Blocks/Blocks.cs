@@ -419,6 +419,11 @@ internal sealed class ModBlocks(string id, ulong owner)
     public readonly ConcurrentDictionary<(string Kind, uint Id), string> Identities = new();
     /// <summary>The text of VFX blocks read from data files, by name, until each is compiled: what the boot build read.</summary>
     public readonly Dictionary<string, string> VfxRaw = new();
+    /// <summary>What the start's build refused of this mod (Compiler.StartRefusals): read once per load, not for every block, as the
+    /// build's report has every effect and material of all mods. Null: not read yet.</summary>
+    public IReadOnlyList<string>? VfxRefused;
+    /// <summary>The VFX and materials of the mod's baked file (Compiler.IsBaked), read once per load. Null: not read yet.</summary>
+    public HashSet<string>? VfxBaked;
     /// <summary>Templates carrying a VFX, defined once for the mod however many blocks play it.</summary>
     public readonly HashSet<Guid> Carriers = new();
     /// <summary>Game VFX named by a block, filled in when content is ready.</summary>
@@ -519,6 +524,8 @@ internal sealed class ModBlocks(string id, ulong owner)
         Volleys.Forget(Id);
         CharacterCatalog.UnregisterModParts(Id);
         VfxRaw.Clear();
+        VfxRefused = null;
+        VfxBaked = null;
         VfxLates.Clear();
         Carriers.Clear();
         VfxPreloaded = false;

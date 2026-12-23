@@ -13,12 +13,12 @@
       "writes": [
         {
           "what": "blocks' VFX registered",
-          "at": "native/services/vfx/boot.cpp:916"
+          "at": "native/services/vfx/boot.cpp:919"
         }
       ],
       "evidence": [
-        "native/services/vfx/boot.cpp:916",
-        "native/services/vfx/boot.cpp:1765"
+        "native/services/vfx/boot.cpp:919",
+        "native/services/vfx/boot.cpp:1823"
       ],
       "confidence": "guess",
       "note": "blocks' VFX registered into the game's VFX resources at boot"
@@ -43,7 +43,7 @@
         "sigdb/symbols/client.d/vfx.json:719"
       ],
       "confidence": "guess",
-      "note": "sites of the VFX capacity expansion (dev29 17a); no Kiln code names the feature row"
+      "note": "sites of the VFX capacity expansion (vfx.expanded_room asks it before it writes)"
     },
     "kiln.vfx": {
       "kind": "service",
@@ -68,7 +68,7 @@
         }
       ],
       "evidence": [
-        "native/core/abi/services/kiln_vfx.h:36"
+        "native/core/abi/services/kiln_vfx.h:38"
       ],
       "confidence": "guess",
       "note": "VFX play, registration and budget (see the rows)"
@@ -106,12 +106,60 @@
         ]
       },
       "evidence": [
-        "native/services/vfx/boot.cpp:915",
-        "native/services/vfx/boot.cpp:1764",
+        "native/services/vfx/boot.cpp:918",
+        "native/services/vfx/boot.cpp:1822",
         "native/services/vfx/game.cpp:631-633"
       ],
       "confidence": "guess",
       "note": "the VFX resource budget read (count limit and state byte)"
+    },
+    "vfx.expanded_room": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.vfx",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "caps.vfx.expansion_sites",
+          "vfx.guard"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "caps/VfxInitResources",
+          "mode": "observe",
+          "at": "native/services/vfx/expand_runtime.cpp:194"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the five values that size the game's VFX resource table, 2,048 to 4,096: only over the stock values, only before the game's resources start, only when the mods of a start need more than 2,048",
+          "via": [
+            "caps/VfxMapReserveSite",
+            "caps/VfxTableAllocationSite",
+            "caps/VfxPendingResizeSite"
+          ],
+          "constants": [
+            "caps/vfx.table_bytes",
+            "caps/vfx.pending_bits",
+            "caps/vfx.table_init_count",
+            "caps/vfx.table_capacity",
+            "caps/vfx.map_limit_request"
+          ],
+          "at": "native/services/vfx/expand.cpp:54-79"
+        }
+      ],
+      "api": [
+        "Vfx.ResourceBudget"
+      ],
+      "evidence": [
+        "native/services/vfx/expand_runtime.cpp:80-90",
+        "native/services/vfx/expand_runtime.cpp:218-246"
+      ],
+      "confidence": "guess",
+      "note": "static audit of client 27410447 and host tests only: an effect at index 2,048 or above has not been seen in the game"
     },
     "vfx.guard": {
       "kind": "sigdb-feature",
@@ -368,7 +416,7 @@
       ],
       "evidence": [
         "native/services/vfx/texture_pool_hook.cpp:85",
-        "docs/re/vfx.md:1016"
+        "docs/re/vfx.md:1040"
       ],
       "note": "Only when mods bring effect textures. A pool the device refuses is asked for once more at the game's own size: the constructor destroys the loader it could not finish."
     },
@@ -408,7 +456,7 @@
       ],
       "evidence": [
         "native/services/vfx/data_store_hook.cpp:94",
-        "docs/re/vfx.md:1042"
+        "docs/re/vfx.md:1066"
       ],
       "note": "Only when mods bring effects. The allocator gets the bigger size only when the buffer got it. A size the device refuses is asked for once more at the game's own."
     },
@@ -427,7 +475,7 @@
       },
       "evidence": [
         "native/services/vfx/game.cpp:487",
-        "docs/re/vfx.md:1042"
+        "docs/re/vfx.md:1066"
       ],
       "note": "plain guarded reads of the store's numbers for kiln.log's lines"
     }

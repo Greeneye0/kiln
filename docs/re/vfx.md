@@ -618,7 +618,7 @@ Emitting from a whole body uses `VfxJointCollectionResource` (`g_vfxJoints`).
 ### 4.3 Lifetime and limits **[dis]** (`VfxSystemCreate 0x198590`)
 | Thing | Capacity | Vanilla use | On overflow |
 |---|---|---|---|
-| VFX resources | 0x800 = 2,048 | 1,575 (room 473); client 27410447: 1,611 (room 437) | **fatal** "too many vfx resources" |
+| VFX resources | 0x800 = 2,048 (Kiln makes it 4,096 when mods need more, §4.3.3) | 1,575 (room 473); client 27410447: 1,611 (room 437) | **fatal** "too many vfx resources" |
 | Meshes | 0x400 = 1,024 | 638; client 27410447: 655 (room 369) | **fatal** "too many vfx meshes" |
 | Mesh memory | 0x1100000 = 17,825,792 B | 17,567,564 B, all loaded at init; client 27410447: 17,789,548 B (36,244 free, 19,860 after Kiln's 16 KB margin) | **fatal** "out of vfx mesh memory". The allocator (`0x1ae2f0`) takes `meshData.hash.size` at alignment 1 |
 | Curves | 0x10 = 16, 0x2000 data | 8 | **fatal** |
@@ -703,6 +703,30 @@ point 0x2a05310 is in `.bind`. The constructor runs the VFX update 0x1b1610 at `
 register everything inside it. Not shown statically: GPU shader indexing, and every runtime effect (activation at
 indices 2,048 and 4,095, a second world, teardown with 4,096 records): guided checks 17-vfx-boot-order and
 17-vfx-boundary.
+
+### 4.3.3 The larger table on client 27410447 (`189a2b13…`) **[static]**
+`VfxSystemCreate` is `0x19a8a0`. The same five values as §4.3.1, and no sixth:
+
+| Order Kiln writes | Instruction (RVA) | Value at | Stock | For 4,096 |
+|---|---|---|---|---|
+| 1 record memory (192 B each) | `0x19b8ac` | `0x19b8ad` | `0x60000` | `0xc0000` |
+| 2 pending bits | `0x19b9fa` | `0x19b9fc` | `0x800` | `0x1000` |
+| 3 records initialised (loop) | `0x19b8cd` | `0x19b8ce` | `0x800` | `0x1000` |
+| 4 record capacity | `0x19b8d2` | `0x19b8d9` | `0x800` | `0x1000` |
+| 5 GUID map request | `0x19b884` | `0x19b886` | `0x800` | `0x1000` |
+
+- Against 26430625: 274 of the 280 functions of the VFX module are identical once call targets are masked, the constructor among
+  them; the others differ in moved field offsets, two enum values and the stack frame of the VFX tick.
+- All of `.text` swept (4,627,208 instructions) for every access to the map, table, alias, pending bits and release list: the
+  users are the same functions. The only reader outside the known list, `0x1b3ce0`, copies buffer handles from another structure.
+- The index is 32 bits in every reader (instance `+0x70`: 13 functions checked one by one).
+- None of the VFX GPU structures has an effect-definition field (from their field names; the shaders were not disassembled).
+
+The order of writing keeps every partly written state safe: the record memory is never smaller than the loop that fills it or the
+capacity that empties it, and the map's limit is raised last. Kiln writes before the game's entry point (the image has no
+`.bind` section and is not protected there) and reads the table at `VfxInitResources`, state 0
+(`native/services/vfx/expand{,_runtime}.cpp`, [services/vfx.md](../kiln/services/vfx.md#the-larger-table-since-020-dev3329)).
+**Not established:** any effect at index 2,048 or above in a running game (activation, a second world, teardown).
 
 ### 4.4 Activation **[dis]**
 1. `VfxInitResources 0x1b0ed0`, state `+0x2138`: 0 → enumerate through `S+0x7d0` three lists (mesh, curve, VFX), register all;

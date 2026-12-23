@@ -13,6 +13,7 @@
 // table holds it with Kiln's bytes; anything else is refused now, or (AllowNextStart) written to the pending folder for the
 // next start through kiln::capacity::write_atomic.
 #include "ledger.h"
+#include "expand.h"  // kStockResources
 #include "pending.h"
 #include "pending_cleanup.h"
 
@@ -65,6 +66,7 @@ std::map<Id, size_t> g_by_guid;      // GUID -> index in g_boot.built
 std::set<std::string> g_retired;     // mods no longer loaded (release), until a block of theirs compiles again
 bool g_seen = false;
 Seen g_last;
+uint32_t g_table = 0;  // set_table; 0: not read
 std::map<Id, uint8_t> g_verdict;
 std::map<Id, Receipt> g_receipts;
 std::map<std::pair<std::string, std::string>, Id> g_file;  // (mod, name) -> the receipt whose definition its pending file holds
@@ -82,8 +84,57 @@ uint8_t verdict_of(const Id& guid) {
     return it == g_verdict.end() ? static_cast<uint8_t>(kUnchecked) : it->second;
 }
 
+// The most the running start's table takes: its count limit, and no more than kiln.vfx found the whole table to hold
+// (set_table: what kiln.assets lists up to). Never less than is in it, so that the budget's numbers add up.
+uint64_t table_now() {
+    if (!g_seen) return g_table ? g_table : g_boot.admission;
+    const uint64_t limit = g_last.limit, count = g_last.count;
+    return std::max(g_table ? std::min<uint64_t>(limit, g_table) : limit, std::min(count, limit));
+}
+// The most the next start can hold: the larger table counts while Kiln can still write it.
+uint64_t next_limit() { return std::max<uint64_t>(table_now(), g_boot.growable); }
+// What the table holds now; before it is read, what the start gave it.
+uint64_t taken_now() { return g_seen ? g_last.count : uint64_t{g_boot.game_vfx} + g_boot.reserved + g_boot.built.size(); }
+
+// The new VFX that take room at the next start: accepted for it, or being stored. Each GUID once.
+std::set<Id> next_start() {
+    std::set<Id> later;
+    for (const auto& [id, x] : g_receipts)
+        if (x.accepted && !built_of(x.guid)) later.insert(x.guid);
+    for (const auto& [token, p] : g_pending)
+        if (!p.cancelled && !built_of(p.guid)) later.insert(p.guid);
+    return later;
+}
+
+// What was accepted for the next start and has no place there any more (the larger table is gone, or the game's table holds
+// more than was known) is refused with its own reason, the latest first, so that the budget's numbers add up.
+void refuse_overflow() {
+    const uint64_t cap = next_limit(), taken = taken_now();
+    if (!cap) return;  // nothing built and nothing read yet
+    uint64_t room = cap > taken ? cap - taken : 0;
+    std::vector<Receipt*> accepted;
+    for (auto& [id, r] : g_receipts)
+        if (r.accepted && !built_of(r.guid)) accepted.push_back(&r);
+    if (accepted.size() <= room) return;  // the usual case, asked after every definition: all of them fit
+    std::sort(accepted.begin(), accepted.end(), [](const Receipt* a, const Receipt* b) { return a->age < b->age; });
+    std::set<Id> kept;
+    for (Receipt* r : accepted) {
+        if (kept.count(r->guid)) continue;
+        if (room) {
+            --room;
+            kept.insert(r->guid);
+            continue;
+        }
+        r->accepted = false;
+        r->code = KILN_DEFINE_CAPACITY_EXCEEDED;
+        r->why = "no room at the next start any more: the game's VFX table can hold " + std::to_string(cap) + " resources, " +
+                 std::to_string(taken) + " are taken" + (taken < cap ? " and definitions accepted earlier have the rest" : "") +
+                 " (kiln.log and Capabilities.Why(\"vfx.expanded_room\") say why it is not larger)";
+    }
+}
+
 // Accepted next-start GUIDs and other in-flight transactions compete for the same admission room.
-uint64_t waiting_for(const Request& q, uint64_t exclude = 0) {
+uint64_t waiting_for(const Request& q, uint64_t exclude) {
     std::set<Id> later;
     for (const auto& [id, x] : g_receipts)
         if (x.accepted && x.guid != q.guid && !built_of(x.guid) && (x.mod != q.mod || x.name != q.name)) later.insert(x.guid);
@@ -91,11 +142,16 @@ uint64_t waiting_for(const Request& q, uint64_t exclude = 0) {
         if (token != exclude && !p.cancelled && p.guid != q.guid && !built_of(p.guid)) later.insert(p.guid);
     return later.size();
 }
+// Whether one more new VFX fits with `taken` of `cap` in use. `waiting`: how many others wait for the next start, counted only when
+// all receipts and transactions together could fill the rest: with thousands of definitions the count is not free.
+bool room_for(const Request& q, uint64_t exclude, uint64_t cap, uint64_t taken, uint64_t* waiting) {
+    if (taken < cap && g_receipts.size() + g_pending.size() < cap - taken) return true;
+    *waiting = waiting_for(q, exclude);
+    return taken < cap && *waiting < cap - taken;
+}
 bool fits_now(const Request& q, uint64_t exclude) {
-    if (built_of(q.guid)) return true;
-    const uint64_t cap = g_seen ? g_last.limit : g_boot.admission;
-    const uint64_t taken = g_seen ? g_last.count : uint64_t{g_boot.game_vfx} + g_boot.reserved + g_boot.built.size();
-    return taken < cap && waiting_for(q,exclude) < cap - taken;
+    uint64_t waiting = 0;
+    return built_of(q.guid) || room_for(q, exclude, next_limit(), taken_now(), &waiting);
 }
 
 // The budget as it is now (revision not set).
@@ -128,12 +184,11 @@ KilnCapacityInfo compute() {
         return n;
     }
     const uint64_t foreign = g_last.count - game - members;  // other loaders' resources
-    // in the table and not Kiln's in use: a retired mod's, other bytes under a Kiln GUID, bytes not compared; and foreign
-    std::set<Id> writing;
-    for (const auto& [token, p] : g_pending)
-        if (!p.cancelled && !built_of(p.guid)) writing.insert(p.guid);
-    const uint64_t reserved = members - active + foreign + writing.size();
-    kiln::capacity::publish(&n, g_last.limit, game, active, reserved, scope, 0, false);
+    // in the table and not Kiln's in use: a retired mod's, other bytes under a Kiln GUID, bytes not compared; and foreign.
+    // And the new VFX of the next start (refuse_overflow left no more of them than fit; one still being stored may not).
+    const uint64_t cap = next_limit(), room = cap > g_last.count ? cap - g_last.count : 0;
+    const uint64_t reserved = members - active + foreign + std::min<uint64_t>(next_start().size(), room);
+    kiln::capacity::publish(&n, cap, game, active, reserved, scope, 0, table_now() > kStockResources);
     return n;
 }
 
@@ -181,6 +236,7 @@ void settle(Receipt& r) {
 
 // Settles every receipt and publishes the budget; the revision rises when anything published changed.
 void publish() {
+    refuse_overflow();
     bool changed = false;
     for (auto& [id, r] : g_receipts) {
         settle(r);
@@ -256,6 +312,7 @@ void reset() {
     g_retired.clear();
     g_seen = false;
     g_last = {};
+    g_table = 0;
     g_verdict.clear();
     g_receipts.clear();
     g_file.clear();
@@ -299,6 +356,18 @@ void boot(Boot b) {
         r.why = s.built ? std::string() : (s.why.empty() ? "this start did not build it (kiln.log says why)" : s.why);
         if (s.built) g_file[{s.mod, s.name}] = s.registration;
     }
+    publish();
+}
+
+void set_table(uint32_t limit) {
+    std::lock_guard lk(g_mu);
+    g_table = limit;
+    publish();
+}
+
+void set_growable(uint32_t n) {
+    std::lock_guard lk(g_mu);
+    g_boot.growable = n;
     publish();
 }
 
@@ -506,10 +575,9 @@ KilnResult define(const Request& q, KilnDefinitionReply* out, std::string* repor
             bool over = false;
             if (!b) {
                 // a new GUID takes a slot at the next start: what the table holds now, the new ones accepted in this process, and it
-                cap = g_seen ? g_last.limit : g_boot.admission;
-                taken = g_seen ? g_last.count : uint64_t{g_boot.game_vfx} + g_boot.built.size();
-                waiting = waiting_for(q);
-                over = taken >= cap || waiting >= cap - taken;
+                cap = next_limit();
+                taken = taken_now();
+                over = !room_for(q, 0, cap, taken, &waiting);
             }
             if (over)
                 refuse(KILN_DEFINE_CAPACITY_EXCEEDED, "the game's VFX table holds " + std::to_string(cap) + " resources; " + std::to_string(taken) +

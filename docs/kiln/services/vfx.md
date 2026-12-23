@@ -230,13 +230,50 @@ guard turns off and the game runs as vanilla, and kiln.vfx plays nothing, since 
 | Guard signatures missing on this build | `vfx: the guard's signatures did not resolve on this game build (sigdb client.d/vfx.json): kiln.vfx is off, mods play nothing`. Nothing hooked. `Vfx.Available` false, calls return `VfxHandle.None`, one warning |
 | Play signatures missing | The guard runs: `vfx: feature vfx.play is off on this game build …: the guard runs, mods play nothing` |
 | A game call faults | `vfx: … faulted: kiln.vfx plays nothing more this session (the guard stays on)` |
+| `kiln/config/vfx.json` `{"expandedRoom": false}` | The VFX table stays the game's own, 2,048 ([the larger table](#the-larger-table-since-020-dev3329)) |
 | `kiln/config/vfx.json` `{"enabled": false}` | `vfx: off by kiln/config/vfx.json: nothing hooked, mods play nothing` |
 | Dedicated server | No `kiln.vfx`; calls relay |
 | The game's particle binding list is not one Kiln knows | `vfx: this game build changed the particle bindings (…): mod particles are off until Kiln is updated; game VFX still work`. Kiln's VFX are treated as unknown; game VFX and the guard are unaffected ([vfx-cook.md](vfx-cook.md#binding-layouts)). Clients 26430625, 27054636, 27063612 and 27093864 are known (since 0.2.0-dev.32.11; 32.10 refused 27054636 and 27063612) |
 
+## The larger table (since 0.2.0-dev.33.29)
+The game makes its VFX table for 2,048 resources. When a start needs more than that in all (the VFX in the game's archive, with
+what another loader added to it, the resources Kiln admitted and every `vfx` block), kiln.vfx makes it for 4,096 before the
+game's entry point: five values of `VfxSystemCreate`, written only over the stock ones, the record memory first and the map's
+limit last (`expand.h`; on any failure they are put back and the start goes on with 2,048). Otherwise nothing is written.
+
+Then, when the game has built its table and before it lists a VFX (the entry of `VfxInitResources`, state 0), kiln.vfx reads what
+the table really holds: the smallest of its count limit, record capacity, pending bits and map slots less one and, for a table
+larger than the game's own, of the records its code allocates and fills. Each new renderer's table is read again. kiln.assets
+lists the mods' VFX to the game only up to that number, by whole mods (a mod the start requires first), with one line for each mod
+left out, and the budget reports it. kiln.log says one of:
+
+```text
+vfx: the game's effect table holds 4096 (2048 without Kiln): 1611 the game's, 2485 for mods
+vfx: the game's effect table holds 2048: 1611 the game's, 437 for mods (Kiln makes it 4096 when mods need more)
+vfx: the larger effect table is off: <why>; room for 437 mod effects
+```
+
+It needs all of: a game client; the build record has `caps.vfx.expansion_sites` qualified (client 27410447); the guard is on; the
+read at `VfxInitResources` is installed; `"expandedRoom"` in `kiln/config/vfx.json` is not `false`. The capability row
+`vfx.expanded_room` says which is missing. No failure here stops the start, and none lets the game register more than its table
+holds.
+
+- **Another loader that changes the same values.** Before Kiln: the values are not the stock ones, so Kiln writes nothing and lists
+  mods' VFX up to what that table holds, 4,096 at most. After Kiln: what the reading finds counts, not what Kiln wrote.
+- **Another loader's own VFX.** What it adds to the game's archive counts when Kiln decides on the table. What is left for mods
+  is settled when the game's resources start: if its VFX took the last places, the effects put last are refused one by one, each
+  with its own line.
+- **A dedicated server** has no VFX table and builds no VFX. It takes what the larger table holds: Kiln.Blocks refuses blocks past
+  2,485, kiln.assets raw VFX resources past 4,096 with the game's own.
+- **A joined client whose table is the smaller one** refuses the mods that don't fit. Their effects don't show there, whoever
+  plays them (the guard drops an unknown one); nothing else changes.
+
+`KILN_VFX_TEST_LIVE_LIMIT=<n>` lowers the number read, never raises it: for tests of the trimmed list. Not established: an effect
+at index 2,048 or above has not been played in a running game ([docs/re/vfx.md](../../re/vfx.md) 4.3.3).
+
 ## The resource budget (since 0.2.0-dev.29)
 The game's VFX system holds a fixed number of VFX resources: its count limit, 2,048 on the game client 27410447, of which the
-game's own 1,611 leave 437 for all mods together. Effect meshes share a fixed memory too: about 20 KB for all mods together there. One more than the limit aborts the game, so Kiln's builder refuses a mod that
+game's own 1,611 leave 437 for all mods together, and 2,485 in [the larger table](#the-larger-table-since-020-dev3329). Effect meshes share a fixed memory too: about 20 KB for all mods together there. One more than the limit aborts the game, so Kiln's builder refuses a mod that
 would not fit, at the start ([vfx-cook.md](vfx-cook.md)). A mod can read what is left and define a VFX with an answer:
 
 ```csharp
@@ -249,12 +286,16 @@ var r = Blocks.Define("frost_burst", new VfxBlock { Particles = [ /* ... */ ] },
 // (r.Code and r.Reason say why). Blocks.GetVfxRegistration(r.RegistrationId) reads the answer again later.
 ```
 
-- **The budget.** `Capacity` is the count limit kiln.vfx reads from the game's VFX table (`sys + caps/vfx.map +
-  caps/vfx.map_limit_relative`, sigdb `client.d/dev29-17a-vfx-cap.json`), never a number of Kiln's. `GameUsed` is the game's own
+- **The budget.** Its numbers say what fits **from the next start on**: the game lists its VFX once, before mods load, and the
+  table is made larger only at a start whose mods need it. `Capacity` is the larger of what the running table takes (the count
+  limit kiln.vfx reads from it, `sys + caps/vfx.map + caps/vfx.map_limit_relative`, sigdb `client.d/vfx.json`, and no more than
+  kiln.assets lists up to) and 4,096 while the larger table is possible. `Expanded` says the table of the running start is the larger one. `GameUsed` is the game's own
   VFX (counted in its archive at the start), `KilnUsed` Kiln's VFX of loaded mods that the table holds with the bytes Kiln
   served, `Reserved` the rest of the table: Kiln's VFX of a mod that is no longer loaded (they stay until the process ends; back
-  to `KilnUsed` when the mod loads again) and other loaders' resources (the table's count less the game's and Kiln's). In-flight definition writes also reserve their
-  new GUID's place in `Reserved`; a failed write or unload releases it. The file I/O holds no snapshot lock, so observation,
+  to `KilnUsed` when the mod loads again) and other loaders' resources (the table's count less the game's and Kiln's). New VFX accepted for the next start
+  and in-flight definition writes also reserve their new GUID's place in `Reserved`, each GUID once; a failed write or unload releases it. An accepted
+  definition that loses its place (the larger table turned out off, or the table holds more of another loader's than was known) is refused
+  with `CapacityExceeded` and its own reason, the latest first, so `Available` reads 0 and not null. The file I/O holds no snapshot lock, so observation,
   budget reads and world stop can continue. NotReady replies retain the shared zero-count contract. The
   table is read on the FxController update (the thread the game makes its own VFX calls on), at the first update of a client
   world and every 30 updates after; a read of the budget copies that snapshot, never the game's memory. Before the first
@@ -262,7 +303,6 @@ var r = Blocks.Define("frost_burst", new VfxBlock { Particles = [ /* ... */ ] },
   could not be read from its archive; `AccountingMismatch` when the counts do not add up or a Kiln resource cannot be verified. The record walk checks the
   map value against the resource-table capacity and rechecks the table descriptor before copying. A served-size above the
   fixed 1 MiB sanity bound is not copied; this bound is not a measurement of a game allocation's length.
-  This budget only reports the running game's table; it does not enlarge it.
 - **Defining with an answer.** The game lists its VFX once, before any mod loads. So a VFX is `Registered` in this process only
   when this start built that block with that content (from the mod's blocks files, its baked file, or a definition stored at an
   earlier start) and kiln.vfx found it in the game's table, by a read of the GUID map (never `vfx/Resolve`, which would acquire
@@ -273,9 +313,9 @@ var r = Blocks.Define("frost_burst", new VfxBlock { Particles = [ /* ... */ ] },
   file and a rename) to `kiln/data/vfx/pending/<mod>/<name>.json` with its registration id, and the next start builds it before the
   game lists its VFX, checking it against the limit again: `AcceptedNextStart`, 0 slots. A new VFX that would not fit (what the
   table holds now, the new VFX accepted in this process, and this one, over the capacity; before the first reading, the game's own
-  and the start's built VFX against the limit the game's code gives) is `CapacityExceeded` and never stored. The pending folder of
+  and the start's built VFX against that capacity) is `CapacityExceeded` and never stored. The pending folder of
   a mod is read only for mods in the load order, so a stored definition of a mod that is gone or switched off is never built.
-  VFX replay inspects at most 8,192 directory entries and 2,048 JSON files (one VFX or one material each) across the pass, with
+  VFX replay inspects at most 16,384 directory entries and 4,096 JSON files (one VFX or one material each) across the pass, with
   64 KiB per file and 32 MiB in total. Encountered excess files are named once in kiln.log and left unread; links/reparse points are refused
   using the cooker's final-handle containment checks. Both definition paths refuse to persist a larger pending file. The
   shared writer's stronger containment and durability work is separate; these bounds do not claim power-loss durability.

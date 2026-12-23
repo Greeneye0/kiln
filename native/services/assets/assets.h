@@ -6,8 +6,10 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -197,6 +199,8 @@ struct Served {
     bool is_new = false;
     uint64_t registration = 0;  // identifies this put, including replacements by the same owner/key
     uint32_t generation = 0;    // the put's layer generation (two stacks: a generation-1 put of a key is served over generation 0)
+    KilnOwner owner = 0;        // VFX only, with mod: whose group of effects this is in the game's list (vfx_preflight.h)
+    const std::string* mod = nullptr;  // the cooker's mod id, process-lived; null or empty: none was named
 };
 struct ResourceRegistration {
     Key key;
@@ -206,6 +210,7 @@ struct ResourceOmission {
     KilnOwner owner;
     Key key;
     std::string mod, why;
+    bool quiet = false;  // one line for the whole mod was written already (report_vfx_trim)
 };
 // Collector/test seam. Called with no store lock, ReadGuard, merged mutex or pending lock held.
 void report_resource_omission(const ResourceOmission& omission);
@@ -303,6 +308,7 @@ struct ResView {
     mutable std::unordered_map<uint32_t, const std::vector<uint8_t>*> merged;
     mutable std::vector<Key> vfx_original;  // VFX cache also follows other loaders' original enumeration
     mutable uint32_t vfx_capacity = 0;
+    mutable bool vfx_final = false;  // the cached list's omissions were reported (vfx_listing)
     const Served* key(const Key& k) const;
     const Served* handle(uint32_t h) const;
     const Key* synth(uint32_t h) const;
@@ -628,7 +634,29 @@ KilnResult KILN_CALL op_vfx_budget(KilnAssetsVfxBudget* out);
 KilnResult KILN_CALL op_vfx_set_capacity(KilnOwner owner, uint32_t capacity);
 KilnResult KILN_CALL op_vfx_resource_put(KilnOwner owner, KilnStr mod, const KilnAssetKey* key,
                                       const void* data, size_t len, uint32_t flags);
-uint32_t vfx_capacity();  // lock-free for the type-list hook
+uint32_t vfx_capacity();  // the admission limit for new keys
+// What the game's list may hold: the stock number until kiln.vfx has read the table itself (set_live_capacity).
+// `final`: that number will not rise any more, so what does not fit now is really not loaded. Lock-free.
+struct VfxListing {
+    uint32_t capacity;
+    bool final;
+};
+VfxListing vfx_listing();
+KilnResult KILN_CALL op_vfx_set_live_capacity(KilnOwner owner, uint32_t capacity);
+KilnResult KILN_CALL op_vfx_set_room_request(KilnOwner owner, uint32_t(KILN_CALL* fn)(void*, uint32_t), void* user);
+// The participants of a boot generation whose content is required, and the owners their manifests loaded under: their
+// effects are listed first. Takes its own lock only.
+void vfx_required_mods(std::set<std::string> mods);
+void vfx_required_owner(KilnOwner owner, const std::string& mod);
+struct VfxMod {
+    std::string group;  // one per mod, else one per owner
+    std::string mod;    // empty: not known
+    bool required = false;
+};
+VfxMod vfx_mod_of(const Served& sv);
+// Mods left out of the game's list because the table is full, each as the registrations not listed: one line and one
+// activation fault per mod. `room`: the slots mods have; `left`: those still free.
+void report_vfx_trim(const std::vector<std::vector<ResourceRegistration>>& mods, uint32_t room, uint32_t left);
 
 std::string api_path(int kind);
 std::wstring widen(const std::string& s);

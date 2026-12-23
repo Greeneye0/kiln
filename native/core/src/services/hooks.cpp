@@ -383,17 +383,11 @@ size_t restore_gate_patches(KilnOwner owner) {
     std::vector<KilnHandle> gone;
     {
         std::lock_guard lock(g_mutex);
-        auto& ps = patches();
-        for (auto it = ps.begin(); it != ps.end();) {
-            if (it->owner == owner && it->via_gate) {
-                gone.push_back(it->handle);
-                auto code_guard = code::registry().lock();
-                code::registry().remove_locked(it->code_token);  // before the bytes go back (hooks_code.h add_locked)
-                poke(it->addr, it->original.data(), it->original.size());
-                it = ps.erase(it);
-            } else {
-                ++it;
-            }
+        for (size_t i = patches().size(); i-- > 0;) {  // newest first, as h_revoke_owner
+            const Patch& p = patches()[i];
+            if (p.owner != owner || !p.via_gate) continue;
+            gone.push_back(p.handle);
+            restore_patch_locked(patches().begin() + static_cast<std::ptrdiff_t>(i));
         }
     }
     if (const NativeTier* t = tier())
@@ -809,18 +803,14 @@ KilnResult KILN_CALL h_revoke_owner(KilnOwner owner) {
     std::vector<KilnHandle> restored;
     {
         std::lock_guard lock(g_mutex);
-        auto& ps = patches();
-        for (auto it = ps.begin(); it != ps.end();) {
-            if (it->owner == owner) {
-                auto code_guard = code::registry().lock();
-                code::registry().remove_locked(it->code_token);  // before the bytes go back (hooks_code.h add_locked)
-                poke(it->addr, it->original.data(), it->original.size());
-                restored.push_back(it->handle);
-                it = ps.erase(it);
-                ++removed;
-            } else {
-                ++it;
-            }
+        // Newest first: an owner's patch over another of its own holds that one's bytes as its original, and an owner whose
+        // patches depend on each other (kiln.vfx's table: the memory before what fills it) gets every step of the way back.
+        for (size_t i = patches().size(); i-- > 0;) {
+            const Patch& p = patches()[i];
+            if (p.owner != owner) continue;
+            restored.push_back(p.handle);
+            restore_patch_locked(patches().begin() + static_cast<std::ptrdiff_t>(i));
+            ++removed;
         }
     }
     if (const NativeTier* t = tier())  // their raw entries close (the Gate's report: restored)

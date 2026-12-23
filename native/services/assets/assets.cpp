@@ -33,6 +33,7 @@
 #include "services/kiln_worldtables.h"
 #include "texture_rgba.h"
 #include "texture_layout.h"
+#include "vfx_preflight.h"
 
 namespace fs = std::filesystem;
 using nlohmann::json;
@@ -75,8 +76,9 @@ void report_resource_omission(const ResourceOmission& omission) {
         if (const auto it = g_boot_required_owner.find(omission.owner); it != g_boot_required_owner.end()) mod = it->second;
     }
     const std::string key = key_str(omission.key);
-    LOGW("assets: mod %s owner %llu resource %s refused: %s", mod.empty() ? "<unknown>" : mod.c_str(),
-         static_cast<unsigned long long>(omission.owner), key.c_str(), omission.why.c_str());
+    if (!omission.quiet)
+        LOGW("assets: mod %s owner %llu resource %s refused: %s", mod.empty() ? "<unknown>" : mod.c_str(),
+             static_cast<unsigned long long>(omission.owner), key.c_str(), omission.why.c_str());
     if (!mod.empty())
         kiln::boot::activation_fault(g_api, g_self, mod, "assets", key, "kiln.assets: " + omission.why);
 }
@@ -889,6 +891,7 @@ void load_profile_manifests(const kiln::boot::Input* boot = nullptr, BootPlan* p
             if (!boot || id.empty() || !boot->strict(id)) return;
             std::lock_guard lock(g_pending_mu);
             g_boot_required_owner[o] = id;
+            vfx_required_owner(o, id);
         };
         if (fs::exists(fs::path(widen(dir)) / L"assets" / L"assets.json", ec)) {
             KilnOwner o = g_api->owner_create(KilnStr{dir.c_str(), dir.size()});
@@ -945,6 +948,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
     if (!input.ok) return kiln::boot::refuse(out, issue, "", "", "", "kiln.assets: the boot envelope is not JSON");
     auto* plan = new BootPlan;
     try {
+        vfx_required_mods(input.required);  // their effects are listed first when the game's table is full
         load_profile_manifests(&input, plan);
     } catch (const kiln::boot::Refusal& r) {
         destroy_boot(plan);  // what was loaded before the refusal goes with it
@@ -1193,6 +1197,7 @@ void KILN_CALL on_unload(void*) { carry_unload(); }
 
 const KilnAssetsVfxApi kVfxTable = {
     {sizeof(KilnAssetsVfxApi), KILN_ASSETS_VFX_VERSION}, &op_vfx_budget, &op_vfx_set_capacity, &op_vfx_resource_put,
+    &op_vfx_set_room_request, &op_vfx_set_live_capacity,
 };
 
 // ---- control commands: kiln/control/assets.cmd -> assets.result.json (handled by the core's console) ------------
@@ -1652,9 +1657,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (!game_dir.empty() && (fs::exists(original, ec) || ec)) archive = original;
     int64_t capacity = 0;
     constexpr char cap_name[] = "caps/vfx.map_limit_request";
-    if (api->constant(KilnStr{cap_name, sizeof cap_name - 1}, &capacity) != KILN_OK || capacity <= 0 || capacity > (1 << 20))
-        capacity = 2048;
-    vfx_preflight_start(archive.wstring(), static_cast<uint32_t>(capacity));
+    if (api->constant(KilnStr{cap_name, sizeof cap_name - 1}, &capacity) != KILN_OK) capacity = 0;
+    vfx_preflight_start(archive.wstring(), vfx_start_capacity(g_client, capacity));
     if (!bi.hooks_enabled) {
         LOGI("assets: hooks disabled (safe idle); service unavailable");
         // still publish the table so managed code sees "unavailable" cleanly via each op's checks
