@@ -146,7 +146,7 @@ public sealed unsafe partial class UiDraw
         var id = Utf8.Of(label);
         var shown = Shown(id, label);
         // only an id: the state's word in the player's language (kiln.ui's own fallback is English)
-        if (shown.Len == 0) shown = Utf8.Of(value ? KilnText.T("widgets.on") : KilnText.T("widgets.off"));
+        if (shown.Len == 0) shown = Utf8.Of(options.NoWord ? " " : value ? KilnText.T("widgets.on") : KilnText.T("widgets.off"));
         var r = Noted(w->Toggle(id, shown, &v, options.Flags, Utf8.Of(options.Error)));
         value = v != 0;
         return Has(r, WidgetsNative.Changed);

@@ -45,7 +45,7 @@ The main terms:
 | loader | chargeur |
 | engine (mod engine) | moteur |
 | engine plugin | plugin de moteur |
-| stepped aside | s'est effacé (au profit de...) |
+| stepped aside | s'est effacé au profit de...; with no one named: « en retrait » (alone, « effacé » reads as erased) |
 | self-hosted | autonome |
 | report / support report | rapport / rapport d'assistance |
 | modpack | pack de mods |
@@ -79,7 +79,8 @@ The main terms:
 | drop-in folders | dossiers à déposer |
 | guided checks | vérifications guidées |
 | creative mode | mode créatif |
-| talent tree / skill tree | arbre de compétences |
+| skill tree (the game's own) | arbre de compétences |
+| talents, talent tree (added by mods, in Kiln's screen) | talents, arbre de talents |
 | gem / Gem Forge | pierre précieuse / Forge de pierres précieuses |
 | Item details | Détails de l'objet |
 | the Flame / Flame Altar | la Flamme / Autel de la Flamme |
@@ -120,6 +121,19 @@ The main terms:
 | web panel | panneau web |
 | part (of the runtime) / package (of a mod) | composant / paquet |
 | Running (server state) | En marche |
+| Settings (the page) / a setting | Paramètres / réglage |
+| HUD part / line box | élément (du HUD) / cadre de texte |
+| Arrange (the HUD) | organiser |
+| status list (beside the food icons) | liste d'effets |
+| hold / held by (a game value) | maintenir / maintenue par |
+| skipped / Skip (a guided check) | ignoré / Ignorer (never "passé", which reads as "passed") |
+| Needs restart (chip) | À relancer |
+| the Gate | le Gate |
+| search box / key hint « Search » | Rechercher / Chercher |
+| Snap (aligning while arranging) | accrochage (the game's word) |
+| Server windows (the servers' own) | fenêtres de serveur |
+| Runs on (a mod's side) | Fonctionne sur |
+| Mining damage (Kiln's creative power) | Dégâts de minage (the world setting keeps the game's name) |
 
 ## Please check
 - "Runtime" kept as an English word (page name and concept). Alternatives: "Moteur Kiln", "Composants". "Hook" kept too.
@@ -130,6 +144,8 @@ The main terms:
 - Nexus Mods "Endorsements": "Recommandations" used; Nexus' own French wording may differ.
 - DLSS mode names follow NVIDIA's French ("Performance", "Équilibré", "Qualité", "Ultra Performance").
 - In game: "Quitter" in gamemenu.summary.* should match the game's French pause-menu entry.
+- In game: hudpage.badge.hidden is "Invisible" so that one word fits a part (masculine) and a bar (feminine).
+- In game: settingspage.kiln.blur_dim ("Dim only") is "Assombri", next to "Activé" and "Désactivé".
 - servers.list.namePlaceholder: "Ember Isles" became "Îles de braise" (an example name only).
 
 ## More to check (from the parts)
@@ -156,6 +172,8 @@ French is longer on most very short English labels. The notable ones:
 - Check for mod updates once a day -> Rechercher les mises à jour des mods une fois par jour
 - In game: menu.title Mod Manager -> Gestionnaire de mods; mods.captions.pause_entries -> ENTRÉES DU MENU PAUSE;
   checks.key.fail -> "Marquer en échec la vérification en cours (puis écrire une ligne)"
+- In game too: Now -> Actuellement; Do not save -> Ne pas sauvegarder; Gem slot -> Emplacement de pierre précieuse;
+  Fill (a bar) -> Remplissage; Needs (a mod's) -> Dépendances
 
 ## Left the same as English on purpose
 Names and words that are the same in French: Mods, Overlay, Version, Console, Action, Admin, Combat, Rare, Boss,

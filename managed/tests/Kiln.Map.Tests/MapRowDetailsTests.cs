@@ -40,6 +40,8 @@ public sealed unsafe class MapRowDetailsTests
         Assert.Equal(45u, row.Marker.Type.Id);
         Assert.Equal(1.5, row.Marker.Position.X);
         Assert.Equal("Shrine", row.DisplayName);
+        table.Header.Size = 40;  // native v3 (dev.32 to 33.x): no later member, details as before
+        Assert.Single(MapGameMarkerCalls.DetailsFrom(&table));
         table.Header.Size = 32;  // native v2: the new slot must not be read
         Assert.Empty(MapGameMarkerCalls.DetailsFrom(&table));
         Assert.Empty(MapGameMarkerCalls.DetailsFrom(null));

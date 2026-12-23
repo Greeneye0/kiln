@@ -42,7 +42,7 @@ internal static unsafe class ChatSearchPanel
         {
             var s = ui.Scale;
             var hint = KilnText.T("chat.search.hint");
-            var query = KilnText.T("chat.search.query") + ": " + UiNative.ChatSearchQuery(input);
+            var query = KilnText.T("widgets.labelled", ("label", KilnText.T("chat.search.query")), ("value", UiNative.ChatSearchQuery(input)));
             var (hintHeight, rowText) = ChatPopupMetrics.Measure(ui, hint);
             var rowHeight = ChatCompletionDisplayRules.RowHeight(s, rowText);
             var rowsHeight = ChatCompletionDisplayRules.RowsHeight(s, rowHeight, rows);

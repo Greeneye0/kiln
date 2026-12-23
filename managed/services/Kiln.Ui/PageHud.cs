@@ -329,13 +329,13 @@ internal sealed partial class PageHud : IKilnPage
     }
 
     /// <summary>A list row: the entry's name, its state in words (moved, scaled, hidden) or why it has no rectangle, a badge for
-    /// hidden.</summary>
-    internal static UiRowContent RowOf(HudEntry e, bool badge = true, UiKit? kit = null, float width = 0)
+    /// hidden. <paramref name="size"/>: the size in units the row's name is drawn at.</summary>
+    internal static UiRowContent RowOf(HudEntry e, bool badge = true, UiKit? kit = null, float width = 0, float size = SmallRowText)
     {
         // No icon slot (an empty grey square): a row with no picture is one line (SmallIcon). The page puts the state in the row's
         // right text and hidden in a badge; the panel's narrow list (a kit and a width) has neither room, so the state follows
         // the name in the title, ending in "…" where the row runs out.
-        string Cut(string text) => kit is not null && width > 0 ? kit.Fit(text, GameTextStyle.UiListName, 24, width) : text;
+        string Cut(string text) => kit is not null && width > 0 ? kit.Fit(text, GameTextStyle.UiControl, size * TextScale(kit), width) : text;
         var name = HudNames.Of(e);
         string? state;
         if (!e.HasRect && e.Why != HudNoRect.NotMeasured && !HudEntries.Edited(e)) state = HudNames.Why(e.Why);
@@ -352,6 +352,13 @@ internal sealed partial class PageHud : IKilnPage
             };
         return new UiRowContent { Title = Cut(state is null ? name : name + " · " + state), SmallIcon = true };
     }
+
+    /// <summary>A small row's name (<see cref="UiRowContent.SmallIcon"/>) in units: the control style at this size (native
+    /// widgets_list.cpp's kSmallText), or at the style's own where a token override makes it smaller.</summary>
+    internal const float SmallRowText = 21;
+
+    // the player's text scale: a widget's text has it, a size given to the kit does not
+    internal static float TextScale(UiKit kit) => kit.Tokens.TextScale > 0 ? kit.Tokens.TextScale : 1;
 
     // ---- the inspector ----
 

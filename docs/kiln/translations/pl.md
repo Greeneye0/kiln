@@ -153,6 +153,19 @@ X {x} · Z {z}, {name} ({id}), compass letters). Machine translation by an AI ag
 | notice, announcement (the launcher's strip of live notices) | ogłoszenie |
 | release notes | lista zmian |
 | Add a game / Add a Non-Steam Game (Steam's labels) | Dodaj grę / Dodaj grę spoza Steam |
+| HUD / arrange the HUD | HUD, not declined ("na stronie HUD") / ułożyć HUD; "Ułóż na ekranie" |
+| HUD part / line box / player bars | element (HUD) / ramka z tekstem / paski gracza |
+| status list (buffs and debuffs) | lista efektów; wzmocnienia i osłabienia (game) |
+| snap / move / nudge | przyciąganie / przesuń / dosuń |
+| hotbar / vitals (HUD parts) | pasek akcji (game) / cechy życiowe (game) |
+| compass, crosshair, oxygen, quest tracker | kompas, celownik, tlen, śledzenie zadań (game) |
+| Shroud timer (HUD part) / freeze it (creative power) | licznik czasu we Mgle (game: "Licznik czasu pod wodą/we Mgle") / zamrożenie czasu we Mgle |
+| Multi-Tool / gem slot | uniwersalne narzędzie (game) / miejsce na klejnot (game) |
+| build tool | narzędzie budowlane |
+| chat log / a line of chat or of a log | log czatu / linia (the launcher's words; "wiersz" is a row of a list or table) |
+| Do not save (a mod's advice to the player) | Nie zapisuj! (as the launcher's "nie zapisuj świata"; the infinitive reads like a prohibition sign) |
+| Keep stamina / mana up (creative power) | Utrzymanie wytrzymałości / many (the value can be "at least N") |
+| Off this start | Wył. tym razem |
 
 ## Please check
 1. **Game terms** follow Enshrouded's Polish texts (see the "(game)" rows): Mgła, ocalali, rarity names, attributes,
@@ -177,7 +190,9 @@ X {x} · Z {z}, {name} ({id}), compass letters). Machine translation by an AI ag
    on 2026-12-06 (`Menu_AddNonSteam`, `AddNonSteam_AddSelected`, `SwitchToDesktop`, `LibraryTab_NonSteam`,
    `AppProperties_LocalFilesVerify_game`); the legacy `public/steamui_polish.txt` agrees on the changed labels.
 7. **Compass letters** on the admin map stay N, NE, E... (Polish "Pn-Wsch" was too wide for the map); "W" there means west.
-8. Polish quotes „…” are used where English has “…”; straight quotes where English has straight ones.
+8. Quoted names and texts take the Polish marks „…”, also where the English has straight quotes. Straight
+   quotes stay only where the text quotes code (`catalog.kiln.hosted_off_help`, `settings.language.saved`,
+   `settings.look.saved`).
 9. Kiln terms kept as English loanwords: loader, hook, modpack, launcher, tick, proxy, preset, Rich Presence.
 10. **The 2026-12-06 fill** (1,173 launcher and 455 in-game texts that showed in English) has had an English-source,
    glossary, game-table and structural review, but is still machine text awaiting a native-speaker review. All 38
@@ -191,6 +206,10 @@ X {x} · Z {z}, {name} ({id}), compass letters). Machine translation by an AI ag
 11. **The 2026-12-23 fill** (296 texts: server characters, locked mod settings, a mod's declared integrations, live
     notices) is machine text awaiting a native read. Look first at "składowa" (a library's member), the short status
     "DO INSTALACJI" (the pill of an update that is ready) and "U każdego własna" (a config each player keeps on their own PC).
+12. **The in-game texts that still showed in English** (HUD page and arrange window, chat log, confirm questions) were
+    translated on 2026-12-23 and the older in-game texts were read again. Still machine text awaiting a native read.
+    Look first at "Nie zapisuj!" (a chip on a mod's row), "Ramki z tekstem" (line boxes), "Dosuń" (nudge), "środek z
+    lewej" (a screen place) and "Bez zmian" (a HUD part left where the game puts it).
 
 ## Labels longer than about 130% of English
 The game's own long names: "Przedmioty jednorazowego użytku" (Consumables), "Surowe warunki pogodowe" (Harsh weather occurrences),

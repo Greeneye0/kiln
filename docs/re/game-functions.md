@@ -603,6 +603,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `net.sessionReceiveLoop` | Net: Session Receive Loop | server | any | internal | taps only | `net.receive_budget` | `net/SessionReceiveLoop` | entry, next |
 | `camera.renderFovSelected` | Camera: Render Fov Selected | client | render | internal | taps only | `-` | `camera/RenderFovSelected` | fovSelected |
 | `camera.visualFrameReady` | Camera: Visual Frame Ready | client | render | internal | taps only | `-` | `camera/VisualFrameReady` | frameReady |
+| `markers.mapIconDraw` | Markers: Map Icon Draw | client | clientMain | internal | before, after | `markers.map_pin_size` | `markers/MapIconDraw` | - |
 | `markers.replicateHiddenTest` | Markers: Replicate Hidden Test | client | jobWorker | internal | taps only | `-` | `markers/ReplicateHiddenTest` | hiddenTest |
 | `markers.mapDeleteRead` | Markers: Map Delete Read | client | clientMain | internal | taps only | `markers.map_delete` | `markers/MapDeleteRead` | deleteRead |
 | `pacing.loopWait` | Pacing: Loop Wait | both | any | internal | taps only | `pacing.loop_wait` | `pacing/LoopWait` | loopWait |
@@ -7134,6 +7135,16 @@ Client renderer camera selection and visual frame commit (client.d/camera.json, 
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `frameReady` | `camera/VisualFrameReady` | observe | no | `-` | renderer:opaquePtr (rsi) | - |
+
+### `markers.mapIconDraw`
+
+Draws one icon of the world map from its map list entry and the caller's draw item (position, size, flags). The draw reads the size from the item once and derives the whole icon from it. kiln.markers changes that size for the player's own pins (the entry's own-pin byte) and puts it back after the call.
+
+- Stable id: `0x003602a2`
+- Symbol: `markers/MapIconDraw` (client, clientMain, win64)
+- Stability: internal; capability: `markers.map_pin_size`
+- Parameters: canvas: opaquePtr (rcx), entry: constOpaquePtr (rdx), item: opaquePtr (r8)
+- Returns: `void`
 
 ### `markers.replicateHiddenTest`
 
