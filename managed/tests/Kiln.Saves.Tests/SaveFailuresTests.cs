@@ -56,6 +56,17 @@ public sealed class SaveFailuresTests : IDisposable
         Assert.Contains(_log.All, l => l.Level == LogLevel.Warn && l.Text.StartsWith("memory: an out-of-memory error reached Kiln", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void Whatever_the_log_throws_stays_inside_and_the_next_failure_is_said()
+    {
+        _log.Throws = true;
+        SaveFailures.Failed(new OutOfMemoryException());  // from an unmanaged callback this would end the game
+        Assert.Empty(PackageFileNotices.Pending);
+        _log.Throws = false;
+        SaveFailures.Failed();
+        Assert.Equal(Sentence, Assert.Single(PackageFileNotices.Pending));
+    }
+
     private sealed class TooBig
     {
         public string Value => throw new OutOfMemoryException();
@@ -64,12 +75,14 @@ public sealed class SaveFailuresTests : IDisposable
     private sealed class Lines : IKilnBackend
     {
         public readonly List<(LogLevel Level, string Text)> All = [];
+        public bool Throws;
         public string Version => "test";
         public bool IsTickThread => true;
         public bool HasFeature(string name) => false;
         public nint Service(string name, uint minVersion) => 0;
         public void Log(ulong owner, LogLevel level, string text)
         {
+            if (Throws) throw new NullReferenceException();
             lock (All) All.Add((level, text));
         }
     }

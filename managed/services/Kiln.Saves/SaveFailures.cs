@@ -17,7 +17,7 @@ internal static class SaveFailures
             if (MemoryWarning.Thrown(why) is { } line) SavesRuntime.Log(LogLevel.Warn, line);
             if (Interlocked.Exchange(ref _shown, 1) == 0) PackageFileNotices.Pending.Enqueue(KilnText.T("saves.not_saved"));
         }
-        catch (Exception e) when (e is OutOfMemoryException or InvalidOperationException or IOException)
+        catch (Exception)  // whatever it is: one caller is an unmanaged callback, where an exception ends the game
         {
             Volatile.Write(ref _shown, 0);  // not said: the next failure says it
         }

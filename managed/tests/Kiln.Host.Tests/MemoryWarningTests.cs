@@ -25,17 +25,40 @@ public sealed class MemoryWarningTests : IDisposable
         MemoryWarning.Read = () => new(100 * MB, load, high, total);
 
     [Fact]
-    public void A_full_machine_is_said_at_most_once_in_ten_minutes()
+    public void A_full_machine_is_said_once_until_it_had_room_again()
     {
         Reading(load: 15 * GB);
-        Assert.Equal("memory: the machine is almost out of memory: the .NET heap holds 100 MB, 15.0 GB of memory is in use, " +
-                     "16.0 GB in the machine; mod data may not be saved", MemoryWarning.Check());
+        Assert.Equal("memory: the machine's memory is nearly full: the .NET heap holds 100 MB, 15.0 GB of memory is in use, " +
+                     "16.0 GB in the machine; if it runs out, mod data may not be saved", MemoryWarning.Check());
+        _now += 10 * MemoryWarning.EveryMs;
+        Assert.Null(MemoryWarning.Check());  // a machine that stays full is not said again
+        Reading(load: 8 * GB);
         Assert.Null(MemoryWarning.Check());
+        Reading(load: 15 * GB);
+        Assert.NotNull(MemoryWarning.Check());
+    }
+
+    [Fact]
+    public void One_line_in_ten_minutes_whatever_the_reason()
+    {
+        Reading(load: 15 * GB);
+        Assert.NotNull(MemoryWarning.Thrown(new OutOfMemoryException()));
         Assert.Null(MemoryWarning.Thrown(new OutOfMemoryException()));
         _now += MemoryWarning.EveryMs - 1;
         Assert.Null(MemoryWarning.Check());
         _now += 1;
-        Assert.NotNull(MemoryWarning.Check());
+        Assert.NotNull(MemoryWarning.Check());  // the full machine was not said yet
+        _now += MemoryWarning.EveryMs;
+        Assert.NotNull(MemoryWarning.Thrown(new OutOfMemoryException()));
+    }
+
+    [Fact]
+    public void Without_memory_for_the_line_the_next_error_says_it()
+    {
+        MemoryWarning.Read = () => throw new OutOfMemoryException();
+        Assert.Null(MemoryWarning.Thrown(new OutOfMemoryException()));
+        Reading(load: 8 * GB);
+        Assert.NotNull(MemoryWarning.Thrown(new OutOfMemoryException()));
     }
 
     [Fact]
