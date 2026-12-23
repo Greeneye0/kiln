@@ -377,7 +377,83 @@ def _parse_proc_stat_other_busy(text):
     return None
 
 
-def _read_cpu_sample(own_cpu_fn=None):
+def _win_low_priority_cpu():
+    """Windows snapshot: `(system_filetime, {(pid, creation_ft): kernel+user ticks})` for BELOW_NORMAL / IDLE procs."""
+    if os.name != "nt":
+        return 0, {}
+    try:
+        k32 = ctypes.windll.kernel32
+        TH32CS_SNAPPROCESS = 0x00000002
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        IDLE_PRIORITY_CLASS = 0x00000040
+        BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
+        INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+
+        class _FileTime(ctypes.Structure):
+            _fields_ = [("low", ctypes.c_uint32), ("high", ctypes.c_uint32)]
+
+        class _ProcEntry(ctypes.Structure):
+            _fields_ = [
+                ("dwSize", ctypes.c_uint32),
+                ("cntUsage", ctypes.c_uint32),
+                ("th32ProcessID", ctypes.c_uint32),
+                ("th32DefaultHeapID", ctypes.c_void_p),
+                ("th32ModuleID", ctypes.c_uint32),
+                ("cntThreads", ctypes.c_uint32),
+                ("th32ParentProcessID", ctypes.c_uint32),
+                ("pcPriClassBase", ctypes.c_long),
+                ("dwFlags", ctypes.c_uint32),
+                ("szExeFile", ctypes.c_wchar * 260),
+            ]
+
+        ft = lambda x: (x.high << 32) | x.low  # noqa: E731
+        now_ft = _FileTime()
+        k32.GetSystemTimeAsFileTime(ctypes.byref(now_ft))
+        k32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+        k32.OpenProcess.restype = ctypes.c_void_p
+        k32.GetPriorityClass.argtypes = [ctypes.c_void_p]
+        k32.GetProcessTimes.argtypes = [ctypes.c_void_p, ctypes.POINTER(_FileTime), ctypes.POINTER(_FileTime), ctypes.POINTER(_FileTime), ctypes.POINTER(_FileTime)]
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        snap = k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+        if not snap or snap == INVALID_HANDLE_VALUE:
+            return ft(now_ft), {}
+        out = {}
+        try:
+            entry = _ProcEntry(dwSize=ctypes.sizeof(_ProcEntry))
+            more = bool(k32.Process32FirstW(ctypes.c_void_p(snap), ctypes.byref(entry)))
+            while more:
+                pid = int(entry.th32ProcessID)
+                if pid:
+                    h = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
+                    if h:
+                        try:
+                            prio = k32.GetPriorityClass(ctypes.c_void_p(h))
+                            if prio in (BELOW_NORMAL_PRIORITY_CLASS, IDLE_PRIORITY_CLASS):
+                                cr, ex, kt, ut = _FileTime(), _FileTime(), _FileTime(), _FileTime()
+                                if k32.GetProcessTimes(ctypes.c_void_p(h), ctypes.byref(cr), ctypes.byref(ex), ctypes.byref(kt), ctypes.byref(ut)):
+                                    out[(pid, ft(cr))] = ft(kt) + ft(ut)
+                        finally:
+                            k32.CloseHandle(ctypes.c_void_p(h))
+                more = bool(k32.Process32NextW(ctypes.c_void_p(snap), ctypes.byref(entry)))
+        finally:
+            k32.CloseHandle(ctypes.c_void_p(snap))
+        return ft(now_ft), out
+    except (OSError, AttributeError, ValueError):
+        return 0, {}
+
+
+def _delta_low_priority(prev_map, prev_ft, cur_map):
+    """Delta CPU ticks spent by low-priority processes between two Windows snapshots."""
+    total = 0
+    for key, ticks in cur_map.items():
+        if key in prev_map:
+            total += max(0, ticks - prev_map[key])
+        elif key[1] >= prev_ft:
+            total += ticks
+    return total
+
+
+def _read_cpu_sample():
     """`(other_busy_ticks, total_ticks)` for the machine, excluding background cooks where the OS reports nice time."""
     try:
         if os.name == "nt":
@@ -389,8 +465,7 @@ def _read_cpu_sample(own_cpu_fn=None):
             ft = lambda x: (x.high << 32) | x.low  # noqa: E731
             total = ft(kernel) + ft(user)
             busy = max(0, total - ft(idle))
-            own = own_cpu_fn() if own_cpu_fn else 0
-            return float(max(0, busy - own)), float(total)
+            return float(busy), float(total)
         if sys.platform == "darwin":
             libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
             libc.mach_host_self.restype = ctypes.c_uint32
@@ -412,9 +487,11 @@ class BusyMeter:
 
     def __init__(self, sample_fn=None, limit=BUSY_LIMIT, every=SAMPLE_EVERY, now=None):
         self._sample = sample_fn or _read_cpu_sample
+        self._use_win_low = sample_fn is None and os.name == "nt"
         self.limit = limit
         self.every = every
         self._prev = self._sample()
+        self._win_ft, self._win_low = _win_low_priority_cpu() if self._use_win_low else (0, {})
         self._at = time.monotonic() if now is None else now
         self._busy = False
 
@@ -423,14 +500,19 @@ class BusyMeter:
         if self.every > 0 and now - self._at < self.every:
             return self._busy
         cur = self._sample()
+        cur_ft, cur_low = _win_low_priority_cpu() if self._use_win_low else (0, {})
         self._at = now
         if cur is not None and self._prev is not None:
             db = cur[0] - self._prev[0]
             dt = cur[1] - self._prev[1]
+            if self._use_win_low:
+                db = max(0.0, db - float(_delta_low_priority(self._win_low, self._win_ft, cur_low)))
             if dt > 0:
                 self._busy = (db / dt) > self.limit
         if cur is not None:
             self._prev = cur
+        if self._use_win_low:
+            self._win_ft, self._win_low = cur_ft, cur_low
         return self._busy
 
 

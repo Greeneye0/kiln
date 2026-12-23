@@ -156,6 +156,11 @@ class PlacesRules(unittest.TestCase):
         self.assertEqual(places._parse_vm_stat(vm), 3500 * 16384)
         self.assertIsNone(places._parse_vm_stat(""))
 
+        # Windows low-priority CPU delta helper (excludes background cooks without negative jumps).
+        prev_win = {(10, 1000): 500, (20, 1000): 300}
+        cur_win = {(10, 1000): 900, (30, 2500): 250, (40, 1500): 999}
+        self.assertEqual(places._delta_low_priority(prev_win, 2000, cur_win), 650)
+
     def test_a_killed_process_gives_all_places_and_play_lock_back(self):
         with tempfile.TemporaryDirectory() as d:
             holder = Path(d) / "holder.py"
