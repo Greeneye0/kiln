@@ -17,8 +17,9 @@ async function open(page: Page, lang: string, url: string) {
 
 /** The page's name is on one line, and its sentence has room for more than a word or two. */
 async function wholeName(page: Page) {
-  const head = page.locator(".k-page-head").first();
-  await expect(head.locator(".k-page-title")).toBeVisible();
+  // the page's own head: a server's page has the server's above it
+  const head = page.locator(".k-page-head").last();
+  await expect(head.locator(".k-page-title")).toHaveText(/\S/);
   const at = await head.evaluate((h) => {
     const lines = (el: Element | null) => {
       if (!el) return 0;
