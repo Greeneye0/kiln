@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: binder localCamera (reads the client world's ecs::VoxelGrid so that a follow camera stays out of rock: the
 // client-owned kind localCamera's COLLISION_CLOSER leases, schema/registry/localCamera.json; DESIGN 8.1 G15)
+// gate: raw-function calls build/VoxelGridRead and build/VoxelGridReady, resolved through kiln::gate::functions, at their addresses: their typed calls are bound to the server's tick thread, this is the client's render selection; build/voxel.base_size is a global float
 //
 // ecs::VoxelGrid of the client world holds the interface the game filled in: {wrapper, read, origin, ready, ...} (sigdb
 // feature build.read, docs/re/build.md; native/services/build/voxel.cpp reads the server world's the same way, and
