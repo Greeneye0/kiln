@@ -583,7 +583,7 @@ Client 27410447 unless said. The path is: a VFX compute module appends to an uns
 - **Limit [dis].** 1,024 visible records a frame, counted after frustum culling; an append past it is taken back.
 - **Headless proof.** The game's `DeferredLighting` on a real GPU over a made-up G-buffer (`tools/vfxcook/tests/decal_gpu.py`; a surface flagged unlit
   leaves right after the decal loop, showing the blended emissive), and the game's writeback and cluster culling over Kiln's records on the CPU
-  (`native/services/vfx/shaders/test/test_decal.py`, with `KILN_GAME`). No running client has drawn one yet.
+  (`native/services/vfx/shaders/test/test_decal.py`, with `KILN_GAME`). A Windows client draws them; tall grass covers them.
 
 ## 4. How VFX start and stop
 ### 4.1 The layers **[dis]**

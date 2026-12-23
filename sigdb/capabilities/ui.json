@@ -2351,8 +2351,8 @@
         "native/services/ui/character_preview.cpp:1315-1334",
         "native/services/ui/game.cpp:817"
       ],
-      "confidence": "guess",
-      "note": "the whole-character overlay's GPU side: a fault in a game call turns it off for the session with one log line. Not run in a game yet"
+      "confidence": "checked",
+      "note": "the whole-character overlay's GPU side: a fault in a game call turns it off for the session with one log line. Seen on a Windows client over players, villagers and creatures: body, armour, hair and a held weapon"
     },
     "ui.popups": {
       "kind": "sigdb-feature",
