@@ -424,7 +424,7 @@ engines' mods") and 5.8.
   to a file without one). A marker alone never grants deletion or replacement rights;
   older marker-only copies and folders whose marker is not Kiln's are left alone. Replacement is staged beside the
   destination and rolls the previous copy back if placement fails. Activation is refused while the game runs.
-- **A copy that lost a file, or whose file the player changed** (0.2.0-dev.33.29; KR-8NA2: a missing
+- **A copy that lost a file, or whose file the player changed** (KR-8NA2: a missing
   `THIRD-PARTY-NOTICES.txt` held every later profile change, "managed copy changed"). A missing file is nobody's change:
   each activation writes it back with the bytes Kiln placed, from the Library entry (or the add-on), proven by the
   receipt's hash, and says which; a marker alone gone is written again. When the Library no longer has it, the copy
@@ -435,7 +435,7 @@ engines' mods") and 5.8.
   holding code the player added (a DLL or Lua file of their own) stays as it is: it is none of Kiln's files, and would
   stop running without the folder. Stopping to manage the game (Deactivate, uninstall) keeps a changed folder where it
   is, as before.
-- **A ShroudForge or EML copy the player replaced by hand** (0.2.0-dev.33.30; KR-64BE: hand-replaced copies stayed
+- **A ShroudForge or EML copy the player replaced by hand** (KR-64BE: hand-replaced copies stayed
   switched off without a word). When Kiln keeps a folder where it placed a copy because the player replaced it by hand
   or changed it, ShroudForge's `enabled` switch in that folder still follows the profile (or `retained` says why it was
   left as it is: another mod id, an unreadable manifest, or another side). Kiln's own copy (its marker is still there)
@@ -578,7 +578,7 @@ engines' mods") and 5.8.
   - *A ShroudForge mod's changed `config.txt` is not carried to the next version.* ShroudForge keeps its settings in
     `extended.mod.json`, so placement counts a ShroudForge mod's `config.txt` as one of the package's files: a copy of
     Kiln's whose `config.txt` the player changed shows as "managed copy changed" while it stays. An update (or switching
-    the mod's copy out) keeps the player's file as a `.kept-N` and goes on (0.2.0-dev.33.29; before, the update waited
+    the mod's copy out) keeps the player's file as a `.kept-N` and goes on (before, the update waited
     until "Use the package's default" made the copy Kiln's again).
 - **Status.** `engine_mods::status`: `kiln/state/{emf,eml,shroudforge,greeneye,flame,shroudtopia,set,enshwick,shroudlink,ember,dllmod}.json`; missing files
   mean the plugin has not run yet, while unreadable, invalid or symlinked files report an error.

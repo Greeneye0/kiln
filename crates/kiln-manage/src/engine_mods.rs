@@ -2291,7 +2291,7 @@ fn differs_from_receipt(dst: &Path, r: &Placement) -> Result<(Vec<String>, Vec<S
     }
     let (_, _, code) = game_folder_changes(dst, r)?;
     let now = placement_files(dst, r.marker.kind)?;
-    let changed = code.into_iter().filter(|rel| now.contains_key(rel) && r.files.contains_key(rel)).collect();
+    let changed = code.into_iter().filter(|rel| now.contains_key(rel)).collect();
     let missing = r.files.keys().filter(|rel| !now.contains_key(*rel) && !(!rel.ends_with('/') && is_game_settings_file(rel))).cloned().collect();
     Ok((changed, missing))
 }
@@ -2324,9 +2324,12 @@ fn put_back(dirs: &DataDirs, game: &Path, r: &Placement, rel: &str) -> Result<()
 /// A copy of Kiln's that lost files gets them back, byte for byte what Kiln placed: nobody made a change to keep by
 /// losing a file (KR-8NA2, 12-20: a THIRD-PARTY-NOTICES.txt gone from Travel Portals' folder held every later profile
 /// change). A marker that alone is gone is written again. Only into a folder that is still Kiln's copy (its marker is the
-/// receipt's, or gone with nothing else differing): nothing of Kiln's goes into a folder the player replaced. XHL-Core's
-/// copies write their own ([`place_xhl_core_copy`]). What went back is said in `said`, what could not in `failed`.
-fn put_back_missing(dirs: &DataDirs, game: &Path, receipts: &[Placement], route: &Route, said: &mut Vec<String>, failed: &mut Vec<String>) {
+/// receipt's, or gone with nothing else differing): nothing of Kiln's goes into a folder the player replaced. Missing
+/// files are only written back when `restore_files` says the copy is staying (never into a folder about to be removed
+/// or replaced). XHL-Core's copies write their own ([`place_xhl_core_copy`]). What went back is said in `said`, what
+/// could not in `failed`.
+fn put_back_missing(dirs: &DataDirs, game: &Path, receipts: &[Placement], route: &Route,
+                    restore_files: impl Fn(&Placement) -> bool, said: &mut Vec<String>, failed: &mut Vec<String>) {
     for r in receipts {
         let dst = &r.path;
         if is_xhl_core_copy(game, r) || (check_placement_path(game, r, route).is_err() && !other_route_folder(game, r, route))
@@ -2343,6 +2346,7 @@ fn put_back_missing(dirs: &DataDirs, game: &Path, receipts: &[Placement], route:
             }
             continue;
         }
+        if !restore_files(&r) { continue; }
         let (mut back, mut lost, mut why) = (Vec::new(), Vec::new(), None);
         for rel in &missing {
             match put_back(dirs, game, &r, rel) {
@@ -2906,7 +2910,8 @@ pub fn unplace(dirs: &DataDirs, game_dir: &Path) -> Result<PlacementCleanup> {
     if !receipted { return Ok(PlacementCleanup { kept_files: notes, ..PlacementCleanup::default() }); }
     let mut report = PlacementCleanup { kept_files: notes, ..PlacementCleanup::default() };
     let mut lost = Vec::new();
-    put_back_missing(dirs, game_dir, &receipts, &route, &mut report.kept_files, &mut lost);
+    // Only restore a pure missing marker before cleanup: unplace removes the folders, so do not write missing files back.
+    put_back_missing(dirs, game_dir, &receipts, &route, |_| false, &mut report.kept_files, &mut lost);
     report.kept_files.extend(lost);
     for receipt in receipts.clone() {
         let dst = &receipt.path;
@@ -3611,6 +3616,9 @@ fn switch_in_kept(game: &Path, receipts: &[Placement], rep: &mut PlaceReport, ta
         return Some(format!("{lead}, but {why}, so ShroudForge does not run it {}.", if server { "on this server" } else { "in this game" }));
     }
     let word = if on { "on" } else { "off" };
+    if !on && !m.extended {
+        return Some(format!("{lead}, and it has no ShroudForge switch file, so ShroudForge keeps it off."));
+    }
     if m.extended && m.enabled == on {
         return Some(format!("{lead}, and ShroudForge's switch there is {word}."));
     }
@@ -3658,7 +3666,17 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
     // (a route change: Kiln's copies of ShroudForge-format mods leave the other route's folder)
     #[cfg(feature = "sfi-scan")]
     sweep_other_route(dirs, profile, game_dir, &mut receipts, &mut rep, route)?;
-    put_back_missing(dirs, game_dir, &receipts, route, &mut rep.kept_files, &mut rep.warnings);
+    let sf_root_now = route.sf_mods(game_dir);
+    put_back_missing(dirs, game_dir, &receipts, route, |r| {
+        if r.marker.kind == ModKind::ShroudForge {
+            in_folder(&r.path, &sf_root_now) && profile.mods.shroudforge.iter()
+                .find(|m| m.id == r.marker.id)
+                .is_none_or(|m| m.version == r.marker.version && m.hash == r.marker.hash)
+        } else {
+            profile.mods.list(r.marker.kind).iter()
+                .any(|m| m.enabled && m.id == r.marker.id && m.version == r.marker.version && m.hash == r.marker.hash)
+        }
+    }, &mut rep.kept_files, &mut rep.warnings);
     let roots = Roots { data: &dirs.root, game: game_dir, route };
     // whether the game has XHL-Core ([`xhl_host`]): asked once, only for a folder XHL-Core would load
     let mut xhl_core: Option<bool> = None;
@@ -4020,11 +4038,17 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
                         Err(e) => { retain_runs(&mut rep, tag(&m.id), &dst, e.message, still_runs(kind, true, marker_at(&receipts, &dst), Some(&want))); continue; }
                     },
                     Ok(Mine::No) => {
-                        own(&mut rep, &dst);
+                        if sf_reads(&dst) && let Some(switched) = switch_in_kept(game_dir, &receipts, &mut rep, &tag(&m.id), &dst, src, true) {
+                            retain_runs(&mut rep, tag(&m.id), &dst, format!("{MARKER} is gone or is not the one Kiln wrote, so this is not the copy Kiln placed; Kiln leaves the folder as it is"), switched);
+                        } else {
+                            own(&mut rep, &dst);
+                        }
                         continue;
                     }
                     Ok(Mine::Changed(files)) => {
-                        retain_runs(&mut rep, tag(&m.id), &dst, changed_reason(&files), still_runs(kind, true, marker_at(&receipts, &dst), Some(&want)));
+                        let switched = sf_reads(&dst).then(|| switch_in_kept(game_dir, &receipts, &mut rep, &tag(&m.id), &dst, src, true)).flatten();
+                        let runs = switched.unwrap_or_else(|| still_runs(kind, true, marker_at(&receipts, &dst), Some(&want)));
+                        retain_runs(&mut rep, tag(&m.id), &dst, changed_reason(&files), runs);
                         continue;
                     }
                     Ok(Mine::Absent) => {

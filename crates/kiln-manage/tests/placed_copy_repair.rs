@@ -141,6 +141,26 @@ fn a_missing_file_the_library_no_longer_has_never_holds_the_folder() {
     let rep = s.place();
     assert_eq!(rep.removed, ["set:flymode"], "{rep:?}");
     assert!(rep.retained.is_empty(), "{rep:?}");
+    assert!(rep.warnings.is_empty(), "removing a mod must not warn about putting back its missing file: {rep:?}");
+    assert!(!copy.exists());
+}
+
+#[test]
+fn unplace_with_missing_file_and_missing_library_removes_without_false_restore_note() {
+    let mut s = Set::new("unplace-missing");
+    let v1 = s.import("flymode", |d| {
+        put(d, "init.lua", b"print('fly')");
+        put(d, "NOTICE.txt", b"notice");
+    });
+    s.set(&v1);
+    s.place();
+    let copy = s.game.join("shrouded_engine_tweaks/mods/flymode");
+    std::fs::remove_file(copy.join("NOTICE.txt")).unwrap();
+    std::fs::remove_dir_all(library::path_of(&s.dirs, &v1).unwrap()).unwrap();
+    let clean = engine_mods::unplace(&s.dirs, &s.game).unwrap();
+    assert_eq!(clean.removed, vec![copy.clone()], "{clean:?}");
+    assert!(clean.retained.is_empty(), "{clean:?}");
+    assert!(clean.kept_files.is_empty(), "unplace must not emit restore warnings for deleted folders: {clean:?}");
     assert!(!copy.exists());
 }
 
@@ -290,4 +310,20 @@ fn a_replaced_copy_kiln_cannot_switch_says_why() {
     let rep = s.place();
     assert!(!copy.join("extended.mod.json").exists(), "{rep:?}");
     assert!(rep.retained.iter().any(|r| r.reason.contains("cannot read what is there")), "{rep:?}");
+}
+
+#[test]
+fn hand_replaced_copy_without_switch_file_stays_untouched_when_off_in_profile() {
+    let mut s = Set::new("replaced-off-no-ext");
+    let v1 = s.import("p1", |d| portals(d, "1.0.0"));
+    s.sf(&v1, false);
+    s.place();
+    let copy = s.game.join("mods/portals");
+    std::fs::remove_dir_all(&copy).unwrap();
+    put(&copy, "mod.json", br#"{"id":"portals","name":"Portals","version":"1.5.0"}"#);
+    put(&copy, "src/mod.lua", b"-- by hand\nreturn {}");
+    let rep = s.place();
+    assert!(!copy.join("extended.mod.json").exists(), "must not create extended.mod.json when mod is already off: {rep:?}");
+    assert!(rep.switched.is_empty(), "{rep:?}");
+    assert!(rep.retained.iter().any(|r| r.off && r.reason.contains("keeps it off")), "{rep:?}");
 }
