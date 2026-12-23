@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.TestKit.HarnessPets.SetAsleep(Kiln.PetId pet, bool asleep = true) -> void
+Kiln.TestKit.HarnessPets.SetRidden(Kiln.PetId pet, bool ridden = true) -> void

@@ -68,6 +68,29 @@ public enum PetOrder
     Attack = 2,
 }
 
+/// <summary>What a pet's order (<see cref="PetSnapshot.RequestedOrder"/>) is doing now: its body carries it out, or it waits,
+/// and for what. The pet's state of the session, never saved. Since 0.2.0-dev.33.28.</summary>
+/// <remarks>Kiln may add values later: treat one you don't know as waiting.</remarks>
+/// <seealso cref="PetSnapshot.OrderState"/>
+/// <seealso cref="PetOrderStateChangedEvent"/>
+public enum PetOrderState
+{
+    /// <summary>No live body (not summoned, down, on its way out), so nothing is carried out.</summary>
+    None = 0,
+    /// <summary>The body is held as the order asks. It does not say how well a follow gets along (no route, an owner in the
+    /// air, a pet too far without catch-up).</summary>
+    CarriedOut = 1,
+    /// <summary>Taken, not carried out yet: the body is changing hands (a few steps; up to about 5 s while its current action
+    /// ends), or Kiln asks again for what the game refused just now.</summary>
+    Starting = 2,
+    /// <summary>Waits for its body: no player is near it, so the game does not run it.</summary>
+    WaitingForBody = 3,
+    /// <summary>Waits under a ride: a rider holds the body; the order comes after the ride.</summary>
+    WaitingUnderRide = 4,
+    /// <summary>Not said: in a client's <see cref="PetViewEntry"/> from a server before 0.2.0-dev.33.28. A server never says it.</summary>
+    Unknown = 5,
+}
+
 /// <summary>The save that holds a pet's state: what was serialized and committed. A pet's state is durable when a committed
 /// save holds its <see cref="PetSnapshot.StateRevision"/> (<see cref="PetSnapshot.DurableRevision"/>); until then a crash
 /// loses the change. Since 0.2.0-dev.32.</summary>
@@ -146,6 +169,10 @@ public sealed record PetSnapshot
     public PetOrder RequestedOrder { get; init; }
     /// <summary>The target of an attack order; none otherwise (never saved).</summary>
     public EntityRef RequestedTarget { get; init; }
+    /// <summary>What <see cref="RequestedOrder"/> is doing now: carried out, or waiting and for what
+    /// (<see cref="PetOrderState.None"/> without a live body). Never saved. A change of it is told as
+    /// <see cref="PetOrderStateChangedEvent"/>. Since 0.2.0-dev.33.28.</summary>
+    public PetOrderState OrderState { get; init; }
     /// <summary>A downed pet's decorative body while it lies at its anchor (<see cref="PetDownedOutcome.Body"/>): an inert
     /// entity, never a combat body; none otherwise (never saved).</summary>
     public EntityRef DownedBody { get; init; }
@@ -157,9 +184,11 @@ public sealed record PetSnapshot
     public int Health { get; init; }
     /// <summary>Its maximum health (the last body's).</summary>
     public int HealthMax { get; init; }
-    /// <summary>Increases once per change of its state (not per event).</summary>
+    /// <summary>Increases once per change of its state (not per event). Also when only <see cref="OrderState"/> changed (since
+    /// 0.2.0-dev.33.28): such a change saves nothing, and a request made at the revision before it is not <c>StaleRevision</c>.</summary>
     public ulong StateRevision { get; init; }
-    /// <summary>The highest <see cref="StateRevision"/> a committed save holds.</summary>
+    /// <summary>The highest <see cref="StateRevision"/> a committed save holds (a revision that only changed
+    /// <see cref="OrderState"/> counts as held with the one before it).</summary>
     public ulong DurableRevision { get; init; }
     /// <summary>The save that holds <see cref="DurableRevision"/>; null before the first.</summary>
     public PetCommit? LastCommit { get; init; }

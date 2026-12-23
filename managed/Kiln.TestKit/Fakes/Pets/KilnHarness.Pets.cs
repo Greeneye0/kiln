@@ -71,6 +71,19 @@ public sealed class HarnessPets
     /// <exception cref="ArgumentException">The pet has no live body.</exception>
     public void Down(PetId pet) => _world.Down(pet);
 
+    /// <summary>No player is near the pet's body (false: one is again), as when its owner is far off. An order that has to
+    /// change how the pet is held waits then, and a Follow or an Attack does nothing: <see cref="PetSnapshot.OrderState"/> is
+    /// <see cref="PetOrderState.WaitingForBody"/> (a pet that stays is carried out), and
+    /// <see cref="PetOrderStateChangedEvent"/> is posted at the next step. The kit has no
+    /// <see cref="PetOrderState.Starting"/>: its orders are under way at once. Since 0.2.0-dev.33.28.</summary>
+    /// <exception cref="ArgumentException">The pet has no live body.</exception>
+    public void SetAsleep(PetId pet, bool asleep = true) => _world.SetAsleep(pet, asleep);
+
+    /// <summary>A rider takes the pet's body (false: gets off): <see cref="PetOrderState.WaitingUnderRide"/> meanwhile, and
+    /// the order comes after. The change is posted at the next step. Since 0.2.0-dev.33.28.</summary>
+    /// <exception cref="ArgumentException">The pet has no live body.</exception>
+    public void SetRidden(PetId pet, bool ridden = true) => _world.SetRidden(pet, ridden);
+
     /// <summary>The character pairs a mod declared hostile (<c>Pets.SetHostile</c>), each pair once.</summary>
     public IReadOnlyList<(CharacterKey A, CharacterKey B)> HostilePairs =>
         _kiln.Run(() => PetsRuntime.Roster?.HostilePairs ?? []);
@@ -123,9 +136,48 @@ internal sealed class KitPetWorld : IPetWorld
 
     public void Down(PetId pet)
     {
-        var e = _bodies.FirstOrDefault(b => b.Value.Request.Pet == pet).Key;
-        if (e == 0) throw new ArgumentException($"pet {pet} has no live body", nameof(pet));
+        var e = BodyOf(pet);
         _bodies[e] = _bodies[e] with { Health = 0, Down = true };
+    }
+
+    private uint BodyOf(PetId pet)
+    {
+        var e = _bodies.FirstOrDefault(b => b.Value.Request.Pet == pet).Key;
+        return e != 0 ? e : throw new ArgumentException($"pet {pet} has no live body", nameof(pet));
+    }
+
+    // what holds each body, as the game's leases do: the order in force, one that waits for somebody near, and who is near
+    private readonly Dictionary<uint, PetOrder> _held = [], _wanted = [];
+    private readonly HashSet<uint> _asleep = [], _ridden = [];
+
+    public void SetAsleep(PetId pet, bool asleep)
+    {
+        var e = BodyOf(pet);
+        if (asleep) _asleep.Add(e);
+        else
+        {
+            _asleep.Remove(e);
+            if (_wanted.Remove(e, out var order)) _held[e] = order;
+        }
+    }
+
+    public void SetRidden(PetId pet, bool ridden)
+    {
+        var e = BodyOf(pet);
+        if (!ridden) _ridden.Remove(e);
+        else
+        {
+            SetAsleep(pet, false);   // a rider is somebody near
+            _ridden.Add(e);
+        }
+    }
+
+    public PetOrderState OrderState(PetBody body)
+    {
+        var e = body.Entity.Id.Value;
+        if (_ridden.Contains(e)) return PetOrderState.WaitingUnderRide;
+        return _asleep.Contains(e) && (_wanted.ContainsKey(e) || _held.GetValueOrDefault(e) != PetOrder.Stay)
+            ? PetOrderState.WaitingForBody : PetOrderState.CarriedOut;
     }
 
     public bool CanMakeBodies(out string reason)
@@ -181,13 +233,25 @@ internal sealed class KitPetWorld : IPetWorld
     public bool Order(PetBody body, PetOrder order, EntityRef target, out string? reason)
     {
         reason = null;
+        var e = body.Entity.Id.Value;
+        if (_asleep.Contains(e) && order != _held.GetValueOrDefault(e)) _wanted[e] = order;
+        else
+        {
+            _wanted.Remove(e);
+            _held[e] = order;
+        }
         return true;
     }
 
     public bool Retire(PetBody body, PetChangeCause cause)
     {
-        _bodies.Remove(body.Entity.Id.Value);
-        _decors.Remove(body.Entity.Id.Value);
+        var e = body.Entity.Id.Value;
+        _bodies.Remove(e);
+        _decors.Remove(e);
+        _held.Remove(e);
+        _wanted.Remove(e);
+        _asleep.Remove(e);
+        _ridden.Remove(e);
         return true;
     }
 

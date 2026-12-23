@@ -48,6 +48,52 @@ public sealed class ViewTests : IDisposable
     }
 
     [Fact]
+    public void The_client_reads_what_the_orders_do_from_message_4_and_unknown_from_an_older_server()
+    {
+        var v = View(5, 77, Entry(1) with { OrderState = PetOrderState.WaitingForBody }, Entry(2) with { OrderState = PetOrderState.CarriedOut });
+        // a game before 0.2.0-dev.33.28 reads the view as before: its bytes do not change, and it does not know message 4
+        Assert.Equal(PetViewCodec.Write(View(5, 77, Entry(1), Entry(2))), PetViewCodec.Write(v));
+        Assert.DoesNotContain(PetViewCodec.OrdersMessage, new[] { PetViewCodec.ViewMessage, PetCommandCodec.CommandMessage, PetCommandCodec.AnswerMessage });
+        var read = PetViewCodec.Read(PetViewCodec.Write(v), out _)!;
+        Assert.True(PetsClient.Receive(read));   // an older server sends no states
+        Assert.All(PetsClient.Snapshot!.Entries, e => Assert.Equal(PetOrderState.Unknown, e.OrderState));
+
+        var orders = PetViewCodec.ReadOrders(PetViewCodec.WriteOrders(v with { Sequence = 6 }), out var error);
+        Assert.Null(error);
+        PetsClient.Receive(orders!);
+        Assert.True(PetsClient.Receive(read with { Sequence = 6 }));
+        Assert.Equal([PetOrderState.WaitingForBody, PetOrderState.CarriedOut], PetsClient.Snapshot!.Entries.Select(e => e.OrderState));
+        Assert.True(PetsClient.Receive(read with { Sequence = 7 }));   // the states of another view are not this one's
+        Assert.All(PetsClient.Snapshot!.Entries, e => Assert.Equal(PetOrderState.Unknown, e.OrderState));
+
+        var bytes = PetViewCodec.WriteOrders(v);
+        Assert.Null(PetViewCodec.ReadOrders(bytes.AsSpan(0, bytes.Length - 1), out _));
+        Assert.Null(PetViewCodec.ReadOrders([.. bytes, 0], out _));
+    }
+
+    [Fact]
+    public void The_publisher_sends_the_order_states_before_their_view()
+    {
+        using var t = new RosterTestsHost();
+        t.R.Summoned(t.R.A);
+        var p = new PetViewPublisher();
+        var sent = new List<string>();
+        var cache = new PetViewCache();
+        p.Step(t.R.Roster, t.R.World.OnlineOwners(), 1, 0,
+            (o, b) => { sent.Add("view"); cache.Accept(PetViewCodec.Read(b, out _)!, 0); return true; },
+            orders: (o, b) => { sent.Add("orders"); cache.Orders(PetViewCodec.ReadOrders(b, out _)!); return true; });
+        Assert.Equal(["orders", "view"], sent);
+        Assert.Equal(PetOrderState.CarriedOut, Assert.Single(cache.View!.Entries).OrderState);
+    }
+
+    [Fact]
+    public void The_bar_says_waiting_for_a_pet_whose_order_waits_for_its_body()
+    {
+        var view = View(1, 77, Entry(1) with { OrderState = PetOrderState.WaitingForBody }, Entry(2) with { OrderState = PetOrderState.WaitingUnderRide });
+        Assert.Equal(["Waiting", "Ready"], PetHudLayout.Rows(view, new PetHudOptions(), 1920, 1080, 1).Select(r => r.Status));
+    }
+
+    [Fact]
     public void A_mod_cannot_clear_the_shared_owner_view()
     {
         var bytes = PetViewCodec.Write(View(1, 77, Entry(1)));

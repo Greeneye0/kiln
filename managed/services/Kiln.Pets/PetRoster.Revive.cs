@@ -256,6 +256,7 @@ internal sealed partial class PetRoster
                     EndChannel(op, p, op.Costs.Count > 0 ? PaidForNothing : "BodyNotReady", PetChangeCause.Channel);
                     return;
                 }
+                var doing = OrderStateOf(p, op.Body!);
                 var events = new List<Func<PetChange, PetChangeEvent>> { c => new PetRevivedEvent(c) };
                 if (p.Order != PetOrder.Follow || !p.Target.IsNone) events.Add(c => new PetCommandChangedEvent(c));
                 Mutate(p, op.OperationId, PetChangeCause.Request, s =>
@@ -269,6 +270,7 @@ internal sealed partial class PetRoster
                     s.WantsSummoned = true;
                     s.Order = PetOrder.Follow;
                     s.Target = EntityRef.None;
+                    s.OrderState = doing;
                     s.Level = op.Level;
                     if (read.HealthMax > 0)
                     {

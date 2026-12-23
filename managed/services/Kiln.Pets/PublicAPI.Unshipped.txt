@@ -1,1 +1,13 @@
 #nullable enable
+Kiln.PetOrderState
+Kiln.PetOrderState.CarriedOut = 1 -> Kiln.PetOrderState
+Kiln.PetOrderState.None = 0 -> Kiln.PetOrderState
+Kiln.PetOrderState.Starting = 2 -> Kiln.PetOrderState
+Kiln.PetOrderState.Unknown = 5 -> Kiln.PetOrderState
+Kiln.PetOrderState.WaitingForBody = 3 -> Kiln.PetOrderState
+Kiln.PetOrderState.WaitingUnderRide = 4 -> Kiln.PetOrderState
+Kiln.PetOrderStateChangedEvent
+Kiln.PetSnapshot.OrderState.get -> Kiln.PetOrderState
+Kiln.PetSnapshot.OrderState.init -> void
+Kiln.PetViewEntry.OrderState.get -> Kiln.PetOrderState
+Kiln.PetViewEntry.OrderState.init -> void

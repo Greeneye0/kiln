@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Kiln.PetsTests;
 
-public sealed unsafe class FarOrderTests : IDisposable
+public sealed unsafe partial class FarOrderTests : IDisposable
 {
     public sealed class RiderMod : Mod { }
 
@@ -162,6 +162,8 @@ public sealed unsafe class FarOrderTests : IDisposable
             reason = "ControlRefused: QueueFull";
             return Refuse-- <= 0 && Controls[body.Entity.Id.Value].SetOrder(order, ControlRole.PetFollow, out reason);
         }
+
+        public PetOrderState OrderState(PetBody body) => Controls[body.Entity.Id.Value].OrderState;
 
         public bool Retire(PetBody body, PetChangeCause cause)
         {
@@ -446,6 +448,7 @@ public sealed unsafe class FarOrderTests : IDisposable
     [InlineData("logout")]
     [InlineData("death")]
     [InlineData("world end")]
+    [InlineData("unload")]
     public void What_ends_a_body_ends_it_at_once_while_an_order_waits(string how)
     {
         Summon();
@@ -456,6 +459,8 @@ public sealed unsafe class FarOrderTests : IDisposable
         Seconds(1);
         Command(PetOrder.Follow);
         Seconds(2);
+        Assert.Equal(PetOrderState.WaitingForBody, Doing);
+        _events.Clear();
         var entity = _entity;
         switch (how)
         {
@@ -464,9 +469,14 @@ public sealed unsafe class FarOrderTests : IDisposable
             case "logout": _w.Leave(_a); break;
             case "death": _w.Bodies[entity].Dead = true; break;
             case "world end": _w.WorldEpoch = 2; break;
+            case "unload": _kiln.Run(() => _roster.Unload(["mod-a:wolf"])); break;
         }
         Step(3);
         Assert.False(_w.Bodies.ContainsKey(entity));
+        // no body, nothing carried out; the removal's own events carry that, no event of the order's state after it
+        Assert.Equal(PetOrderState.None, _roster.Get(_pet)?.OrderState ?? PetOrderState.None);
+        Assert.All(_events.OfType<PetBodyRetiredEvent>(), e => Assert.Equal(PetOrderState.None, e.Change.After.OrderState));
+        Assert.Empty(Told);
         Assert.Equal(how == "death" ? 1 : 0, _events.OfType<PetDownedEvent>().Count());
         Assert.Empty(_kiln.FindLogs("order is carried out"));
     }
@@ -535,10 +545,12 @@ public sealed unsafe class FarOrderTests : IDisposable
         Unhurt(body);
         Assert.Equal(asked, Acquired);
         Assert.DoesNotContain(_changed, s => s.IsTerminal);
+        Assert.Equal(PetOrderState.WaitingForBody, Doing);
         _asleep = false;
         Seconds(8);
         Unhurt(body);
         Assert.True(_kiln.Run(() => Control.CanDrive));
+        Assert.Equal(PetOrderState.CarriedOut, Doing);
     }
 
     [Fact]

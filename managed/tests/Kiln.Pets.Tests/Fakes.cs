@@ -44,6 +44,7 @@ internal sealed class FakeWorld : IPetWorld
         public int Health = 100, Max = 100;
         public bool Dead, DownPending, ProtectionLost, NoHealth;
         public string? ControlLost;
+        public PetOrderState Doing = PetOrderState.CarriedOut;
         public WorldPosition Position;
         public int ReadyIn;
         public bool Active;
@@ -135,6 +136,8 @@ internal sealed class FakeWorld : IPetWorld
 
     /// <summary>The next activations that throw.</summary>
     public int ActivateFaults { get; set; }
+
+    public PetOrderState OrderState(PetBody body) => Bodies.TryGetValue(body.Entity.Id.Value, out var b) ? b.Doing : PetOrderState.None;
 
     public bool Activate(PetBody body, out string? reason)
     {

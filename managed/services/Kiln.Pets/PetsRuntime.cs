@@ -318,7 +318,8 @@ internal static partial class PetsRuntime
         // a game without Kiln, or without kiln:pets, never takes a view: none is built for it
         Publisher.Step(r, online, r.World.WorldEpoch, r.World.Now,
             (owner, bytes) => Network.PeerOf(owner.Entity.Id) is { State: NetPeerState.Ready } peer && channel.SendRaw(peer, PetViewCodec.ViewMessage, bytes),
-            owner => Network.PeerOf(owner.Entity.Id) is { State: NetPeerState.Ready } peer && peer.HasChannel(channel.Name));
+            owner => Network.PeerOf(owner.Entity.Id) is { State: NetPeerState.Ready } peer && peer.HasChannel(channel.Name),
+            (owner, bytes) => Network.PeerOf(owner.Entity.Id) is { State: NetPeerState.Ready } peer && channel.SendRaw(peer, PetViewCodec.OrdersMessage, bytes));
     }
 
     private static PetRoster MakeRoster(IPetWorld world, IPetStore store)

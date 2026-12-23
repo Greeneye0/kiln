@@ -329,8 +329,10 @@ public static partial class Pets
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <remarks>A body with no player near it is not ready for gameplay. An order to such a pet may wait: it is Ok, and
     /// <see cref="PetSnapshot.RequestedOrder"/> is the new order at once, but it is carried out once the body is ready
-    /// again (the newest order wins). <see cref="PetControlChangedEvent"/> with an Active lease of the order's role says
-    /// when. A far pet told to follow is caught up to its owner when its definition allows that.</remarks>
+    /// again (the newest order wins). <see cref="PetSnapshot.OrderState"/> says what the order is doing, also under a ride,
+    /// and <see cref="PetOrderStateChangedEvent"/> when that changes. A far pet told to follow is caught up to its owner when
+    /// its definition allows that. To ask before giving an order whether the body is ready:
+    /// <c>Creatures.Of(pet.Body.Id).Inspect()?.Ready</c>.</remarks>
     /// <example><code>
     /// await Pets.Command(player, pet, PetOrder.Stay, EntityRef.None, PetRequest.New());
     /// await Pets.Command(player, pet, PetOrder.Attack, target, PetRequest.New());     // target: an EntityRef

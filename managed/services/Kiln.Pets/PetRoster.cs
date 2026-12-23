@@ -21,6 +21,7 @@ internal sealed class PetRecord
     public WorldPosition? Anchor;
     public string? AnchorWorld;
     public ulong StateRevision;
+    public ulong Unsaved;   // the newest revisions that only changed OrderState: nothing of them is saved
     // derived from receipts
     public ulong DurableRevision;
     public PetCommit? LastCommit;
@@ -28,6 +29,8 @@ internal sealed class PetRecord
     public PetPresence Presence;
     public PetTransition Transition;
     public EntityRef Target;
+    public PetOrderState OrderState;   // as read last; shown only while there is a live body
+    public bool BackRefused;           // an attack ended and the order back to follow was refused (asked again next step)
     public PetBody? Body;
     public int Health;
     public int HealthMax;
@@ -60,13 +63,32 @@ internal sealed class PetRecord
         Id = Id, Owner = Owner, Definition = Definition, Label = name, DisplayNameSource = source,
         WorldEpoch = Body?.WorldEpoch ?? 0, BodyGeneration = Body?.Generation ?? 0, Body = Body?.Entity ?? EntityRef.None,
         Life = Life, Presence = Presence, Transition = Transition, WantsSummoned = WantsSummoned, RequestedOrder = Order,
-        RequestedTarget = Target, DownedBody = Decor?.Entity ?? EntityRef.None, RecoveryAnchor = Presence == PetPresence.RecoveryAnchor || (Life == PetLife.Downed && Anchor is not null) ? Anchor : null,
+        RequestedTarget = Target,
+        OrderState = Life == PetLife.Ready && Presence == PetPresence.Live && Body is not null ? OrderState : PetOrderState.None,
+        DownedBody = Decor?.Entity ?? EntityRef.None, RecoveryAnchor = Presence == PetPresence.RecoveryAnchor || (Life == PetLife.Downed && Anchor is not null) ? Anchor : null,
         Level = Level,
         Health = Life == PetLife.Downed ? 0 : Body is not null ? Health : HealthOf(HealthFraction, LastHealthMax),
         HealthMax = Body is not null ? HealthMax : LastHealthMax,
         StateRevision = StateRevision, DurableRevision = DurableRevision, LastCommit = LastCommit,
         ReviveRequest = ReviveOperation, ReviveElapsed = Seconds.Of(ReviveElapsed), ReviveDuration = Seconds.Of(ReviveDuration),
     };
+
+    /// <summary>A revision with something of the record in it.</summary>
+    public void Bump()
+    {
+        StateRevision++;
+        Unsaved = 0;
+    }
+
+    /// <summary>A revision of <see cref="OrderState"/> alone: a save holds nothing of it, so a record that was durable stays
+    /// durable.</summary>
+    public void BumpUnsaved()
+    {
+        var durable = DurableRevision >= StateRevision - Unsaved;
+        StateRevision++;
+        Unsaved++;
+        if (durable) DurableRevision = StateRevision;
+    }
 
     /// <summary>ceil(max x fraction), as revive and summon restore it (a share stored as 0.55 of 100 is 55, not 56).</summary>
     public static int HealthOf(double fraction, int max) => max <= 0 ? 0 : (int)Math.Ceiling(Math.Clamp(fraction, 0, 1) * max - 1e-6);
@@ -203,7 +225,7 @@ internal sealed partial class PetRoster
                 Presence = v.Presence, Transition = v.Transition,
                 Body = p.Body is { } b ? new PetBodyViewKey(b.Entity.Id.Value, b.Generation) : null,
                 RecoveryAnchor = v.Presence == PetPresence.RecoveryAnchor ? v.RecoveryAnchor : null, RequestedOrder = v.RequestedOrder,
-                Level = v.Level, Current = v.Health, Maximum = v.HealthMax, ReviveRequest = v.ReviveRequest,
+                OrderState = v.OrderState, Level = v.Level, Current = v.Health, Maximum = v.HealthMax, ReviveRequest = v.ReviveRequest,
                 ReviveElapsed = PetViewCodec.Millis(v.ReviveElapsed), ReviveDuration = PetViewCodec.Millis(v.ReviveDuration),
                 StateRevision = v.StateRevision, DurableRevision = v.DurableRevision, ShowBar = hud.Bar, ShowMarker = hud.RecoveryMarker,
             });
@@ -700,12 +722,36 @@ internal sealed partial class PetRoster
                         s.LastHealthMax = r.HealthMax;
                         s.HealthFraction = Math.Clamp((double)r.Health / r.HealthMax, 0, 1);
                     }, c => new PetStatsChangedEvent(c));
+                ObserveOrder(p);
             }
         }
         finally
         {
             _petScratch.Clear();
         }
+    }
+
+    private PetOrderState OrderStateOf(PetRecord p, PetBody body)
+    {
+        if (p.BackRefused) return PetOrderState.Starting;
+        try { return _world.OrderState(body); }
+        catch (Exception e)
+        {
+            Threw(body.Generation, $"reading the order's state of body {body}", e);
+            return p.OrderState;
+        }
+    }
+
+    // a live body's order state: a change is told as any change of the pet, but nothing of it is saved
+    private void ObserveOrder(PetRecord p)
+    {
+        if (p.Body is null) return;
+        var state = OrderStateOf(p, p.Body);
+        if (state == p.OrderState) return;
+        var before = p.View(_epoch);
+        p.OrderState = state;
+        p.BumpUnsaved();
+        Changed(p, Guid.Empty, PetChangeCause.Control, before, [c => new PetOrderStateChangedEvent(c)], saves: false);
     }
 
     /// <summary>A pet goes down: the mods choose what it becomes, its producers are revoked and its combat body retired;
@@ -909,6 +955,8 @@ internal sealed partial class PetRoster
     {
         var f = p.Session as PetFollower;
         p.Session = null;
+        p.OrderState = PetOrderState.None;
+        p.BackRefused = false;
         if (f is null || Mover is null) return;
         try { f.Forget(Mover); }
         catch (Exception e) { Threw(0, "canceling a follower's path request", e); }
@@ -938,7 +986,8 @@ internal sealed partial class PetRoster
                         PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: pet {p.Id}'s follower (logged once): {e.Message}");
                 }
                 catch (Exception e) { Threw(p.Body.Generation, $"moving body {p.Body}", e); }
-                if (f.TargetEnded && p.Order == PetOrder.Attack)
+                if (!f.TargetEnded || p.Order != PetOrder.Attack) p.BackRefused = false;
+                else
                 {
                     // the target is gone, dead or protected: back to following (the broker resumes the base lease under the
                     // combat one). Refused for now: the next step asks again, or an attack that waits would start later
@@ -946,8 +995,13 @@ internal sealed partial class PetRoster
                     var back = false;
                     try { back = _world.Order(p.Body, PetOrder.Follow, EntityRef.None, out _); }
                     catch (Exception e) { Threw(p.Body.Generation, $"ordering body {p.Body} back", e); }
-                    if (!back) continue;
-                    Mutate(p, Guid.Empty, PetChangeCause.Control, s => { s.Order = PetOrder.Follow; s.Target = EntityRef.None; }, c => new PetCommandChangedEvent(c));
+                    p.BackRefused = !back;
+                    if (!back)
+                    {
+                        ObserveOrder(p);
+                        continue;
+                    }
+                    Ordered(p, Guid.Empty, PetChangeCause.Control, PetOrder.Follow, EntityRef.None);
                 }
             }
         }
@@ -1037,7 +1091,8 @@ internal sealed partial class PetRoster
             Complete(op, false, "NotSummoned: the pet was put away since its owner joined", p);   // that answer was Ok: it holds
             return;
         }
-        if (op.Expected != 0 && op.Expected != p.StateRevision)
+        // revisions that only changed OrderState are no change a request was made against
+        if (op.Expected != 0 && (op.Expected > p.StateRevision || op.Expected < p.StateRevision - p.Unsaved))
         {
             Complete(op, false, $"StaleRevision: the pet is at revision {p.StateRevision}, the request was made at {op.Expected}", p);
             return;
@@ -1351,6 +1406,7 @@ internal sealed partial class PetRoster
             return;
         }
         var r = _world.Read(body);
+        var doing = OrderStateOf(p, body);
         var resetOrder = p.Order != PetOrder.Follow || !p.Target.IsNone;
         var events = new List<Func<PetChange, PetChangeEvent>>();
         if (resetOrder) events.Add(c => new PetCommandChangedEvent(c));
@@ -1363,6 +1419,7 @@ internal sealed partial class PetRoster
             s.WantsSummoned = true;
             s.Order = PetOrder.Follow;
             s.Target = EntityRef.None;
+            s.OrderState = doing;
             s.Level = op.Level;
             if (r.HealthMax > 0)
             {
@@ -1563,9 +1620,19 @@ internal sealed partial class PetRoster
             Complete(op, false, refused ?? "ControlRefused", p);
             return;
         }
-        Mutate(p, op.OperationId, PetChangeCause.Request, s => { s.Order = op.Order; s.Target = target; }, c => new PetCommandChangedEvent(c));
+        p.BackRefused = false;
+        Ordered(p, op.OperationId, PetChangeCause.Request, op.Order, target);
         OrderChanged?.Invoke(p);
         Complete(op, true, null, p);
+    }
+
+    // the world took the order: the change carries what it is doing, told also as PetOrderStateChangedEvent when that moved
+    private void Ordered(PetRecord p, Guid operation, PetChangeCause cause, PetOrder order, EntityRef target)
+    {
+        var doing = OrderStateOf(p, p.Body!);
+        List<Func<PetChange, PetChangeEvent>> events = [c => new PetCommandChangedEvent(c)];
+        if (doing != p.OrderState) events.Add(c => new PetOrderStateChangedEvent(c));
+        Mutate(p, operation, cause, s => { s.Order = order; s.Target = target; s.OrderState = doing; }, events.ToArray());
     }
 
     /// <summary>A live pet's order changed (package 3/4 move its lease and follower).</summary>
@@ -1580,20 +1647,20 @@ internal sealed partial class PetRoster
     {
         var before = p.View(_epoch);
         change(p);
-        if (bump) p.StateRevision++;
+        if (bump) p.Bump();
         Changed(p, operation, cause, before, events);
     }
 
     private void Mutate(PetRecord p, Guid operation, PetChangeCause cause, Action<PetRecord> change, PetSnapshot before, params Func<PetChange, PetChangeEvent>[] events)
     {
         change(p);
-        p.StateRevision++;
+        p.Bump();
         Changed(p, operation, cause, before, events);
     }
 
-    private void Changed(PetRecord p, Guid operation, PetChangeCause cause, PetSnapshot before, Func<PetChange, PetChangeEvent>[] events)
+    private void Changed(PetRecord p, Guid operation, PetChangeCause cause, PetSnapshot before, Func<PetChange, PetChangeEvent>[] events, bool saves = true)
     {
-        if (_owners.TryGetValue(p.Owner, out var o)) o.Dirty = true;
+        if (saves && _owners.TryGetValue(p.Owner, out var o)) o.Dirty = true;
         var after = p.View(_epoch);
         foreach (var make in events)
             _events.Add(make(new PetChange { EventId = Guid.NewGuid(), RequestId = operation, ObservedStep = _world.Step, Before = before, After = after, Cause = cause }));
@@ -1648,7 +1715,7 @@ internal sealed partial class PetRoster
                     p.HealthMax = r.HealthMax;
                     p.LastHealthMax = r.HealthMax;
                     p.HealthFraction = Math.Clamp((double)r.Health / r.HealthMax, 0, 1);
-                    p.StateRevision++;
+                    p.Bump();
                     if (_owners.TryGetValue(p.Owner, out var dirty)) dirty.Dirty = true;
                 }
             }
@@ -1670,7 +1737,7 @@ internal sealed partial class PetRoster
         p.Health = 0;
         p.Anchor = p.LastSafe ?? p.Anchor;
         p.AnchorWorld = PetsRuntime.WorldId;
-        p.StateRevision++;
+        p.Bump();
         p.DownCaptured = true;
         if (_owners.TryGetValue(p.Owner, out var dirty)) dirty.Dirty = true;
     }
@@ -1699,10 +1766,12 @@ internal sealed partial class PetRoster
             foreach (var (id, (rev, life)) in revisions)
             {
                 if (!_pets.TryGetValue(id, out var p) || p.Owner != key) continue;
-                if (rev > p.DurableRevision || p.LastCommit is null)
+                // the revisions after the saved one that only changed OrderState hold nothing a save could
+                var holds = rev >= p.StateRevision - p.Unsaved ? p.StateRevision : rev;
+                if (holds > p.DurableRevision || p.LastCommit is null)
                 {
                     var previous = p.DurableRevision;
-                    p.DurableRevision = Math.Max(p.DurableRevision, rev);
+                    p.DurableRevision = Math.Max(p.DurableRevision, holds);
                     p.LastCommit = new PetCommit { WorldEpoch = (ulong)info.Session, WorldRevision = info.Generation, WorldUnix = info.WorldUnix, StateRevision = rev, BundleHash = sha };
                     _events.Add(new PetRecordCommittedEvent(id, key, rev, previous, p.LastCommit));
                 }

@@ -90,6 +90,8 @@ internal interface IPetWorld
     void SyncHostility(IReadOnlyCollection<(CharacterKey A, CharacterKey B)> pairs);
     /// <summary>A live body's order: its base lease (Follow, Stay) or a PetCombat lease (Attack). Admission only.</summary>
     bool Order(PetBody body, PetOrder order, EntityRef target, out string? reason);
+    /// <summary>What a live body's order is doing now, from its leases as the last read or order found them.</summary>
+    PetOrderState OrderState(PetBody body);
     /// <summary>Removes the body (its producers revoked first) and confirms it is gone; false when it is still there.</summary>
     bool Retire(PetBody body, PetChangeCause cause);
     /// <summary>A downed pet's decorative body (PetDownedOutcome.Body): an inert body of the pet's creature at
