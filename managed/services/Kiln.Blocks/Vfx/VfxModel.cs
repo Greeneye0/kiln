@@ -262,7 +262,8 @@ public sealed record DecalBlock
     [JsonConverter(typeof(DecalSurfacesConverter))] // on the property: the options' converter for enums would win over one on the type
     public DecalSurfaces? Surfaces { get; init; }
     /// <summary>0 to 1: how far the grass under the painted part of the image goes down, so that it does not hide the decal. A pixel at least half opaque counts as painted. 1, the default, is as under the
-    /// game's own boss decals: no grass is left there. 0 leaves the grass alone. It fades with the decal; <see cref="Alpha"/> does not change it.</summary>
+    /// game's own boss decals: no grass is left there. 0 leaves the grass alone; it is the default when
+    /// <see cref="Surfaces"/> leaves out <see cref="DecalSurfaces.Terrain"/>. It fades with the decal; <see cref="Alpha"/> does not change it.</summary>
     public float? FlattenGrass { get; init; }
 
     /// <inheritdoc cref="VfxBlock.Comment"/>

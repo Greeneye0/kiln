@@ -81,7 +81,7 @@ copies the whole word into the game's light list, so the module needs no change.
 Decal (`decals`, a list): `texture` (a PNG with alpha, 4 to 4,096, needed), `normal`, `color`, `alpha` (0 to 1), `size` (metres across, default 1), `length` (default `size`), `depth`
 (metres above and below the plane, default half the longer side, at least 0.25), `lifetime`, `fadeIn`, `fadeOut` (seconds, 0 to 86,400), `rotation` (degrees about the surface's
 normal), `offset`, `roughness` (default 0.7), `metallic` (0), `maxSlope` (5 to 180 degrees, default 66), `surfaces` (names; default all but `characters`), `flattenGrass` (0 to 1,
-default 1). Each decal is one entry with `kiln_decal`, or `kiln_decal_grass` when it flattens grass. What it looks like and how mods use it: [modding/vfx.md](../modding/vfx.md#decals-an-image-on-the-ground).
+default 1, or 0 when `surfaces` leaves out `terrain`). Each decal is one entry with `kiln_decal`, or `kiln_decal_grass` when it flattens grass. What it looks like and how mods use it: [modding/vfx.md](../modding/vfx.md#decals-an-image-on-the-ground).
 
 - **The module.** `kiln_decal.hlsl` appends one `keen::ForwardDecalData` record (112 B) and its sort key (8 B) to the VFX update's decal list (set 1, bindings 35 and 36),
   as the game's decal modules do, and takes the record back past the list's capacity. The parameter block is `KD_*` in `kiln_vfx_params.h`. The sort key puts the newest on top and Kiln's above the game's.

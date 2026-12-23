@@ -47,7 +47,7 @@ constexpr uint32_t kTypeDecal = 0x519eff77u;    // keen::RenderDecal
 constexpr uint32_t kMaxEntries = 55;        // particle entries in one VFX: vanilla's largest
 // DecalSurfaces: the game's DecalMaterialData.decalLayerMask bits (Terrain 1, Buildings 2, Roofs 4, Props 8, Characters 16,
 // BuildingDecorations 32, ScatterDecorations 64; 128 is VFX models, which no name here has).
-constexpr uint32_t kDecalSurfacesAll = 127, kDecalSurfaceCharacters = 16, kDecalSurfacesDefault = kDecalSurfacesAll & ~kDecalSurfaceCharacters;
+constexpr uint32_t kDecalSurfacesAll = 127, kDecalSurfaceTerrain = 1, kDecalSurfaceCharacters = 16, kDecalSurfacesDefault = kDecalSurfacesAll & ~kDecalSurfaceCharacters;
 constexpr float kDecalRoughness = 0.7f;     // what the game's lighting takes without a roughness map (metallic: 0)
 constexpr float kDecalMaxSlope = 66.0f;     // normalFade 0.8, the game's own
 constexpr uint32_t kMaxResourceData = 65532;// gpuResourceData: Range16 offsets, a multiple of 4
@@ -356,7 +356,7 @@ struct DecalDef {
     float roughness = kDecalRoughness, metallic = 0;
     float max_slope = kDecalMaxSlope;  // degrees from flat, 5..180
     uint32_t surfaces = kDecalSurfacesDefault;
-    float flatten_grass = 1.0f;   // 0..1: how far scattered grass under the painted part of the image goes down; 0: left alone
+    float flatten_grass = 1.0f;   // 0..1: how far scattered grass under the painted part of the image goes down; 0: left alone (the default when surfaces leave out terrain)
 };
 struct VfxDef {
     std::string name;     // the block's name

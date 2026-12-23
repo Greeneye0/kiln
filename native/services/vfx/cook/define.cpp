@@ -726,7 +726,7 @@ void parse_light(P& p, const ojson& v, const std::string& path, LightDef* d) {
 // DecalSurfaces by name: one name or a list of them.
 void parse_surfaces(P& p, const ojson& v, const std::string& path, uint32_t* out) {
     static const std::pair<const char*, uint32_t> kNames[] = {
-        {"terrain", 1}, {"buildings", 2}, {"roofs", 4}, {"props", 8}, {"characters", kDecalSurfaceCharacters},
+        {"terrain", kDecalSurfaceTerrain}, {"buildings", 2}, {"roofs", 4}, {"props", 8}, {"characters", kDecalSurfaceCharacters},
         {"buildingDecorations", 32}, {"scatterDecorations", 64}, {"all", kDecalSurfacesAll}};
     const ojson list = v.is_string() ? ojson::array({v}) : v;
     std::string known;
@@ -784,10 +784,12 @@ void parse_decal(P& p, const ojson& v, const std::string& path, DecalDef* d) {
     number("roughness", 0.f, 1.f, &d->roughness);
     number("metallic", 0.f, 1.f, &d->metallic);
     number("maxSlope", 5.f, 180.f, &d->max_slope);
-    number("flattenGrass", 0.f, 1.f, &d->flatten_grass);
     if ((it = find(v, "rotation")) != v.end()) p.range(*it, at("rotation"), -kHuge, kHuge, &d->rotation);
     if ((it = find(v, "offset")) != v.end()) p.vec3(*it, at("offset"), -kHuge, kHuge, d->offset);
     if ((it = find(v, "surfaces")) != v.end()) parse_surfaces(p, *it, at("surfaces"), &d->surfaces);
+    // Grass stands on terrain: a decal that never paints it leaves the grass, unless the mod says otherwise.
+    if (!(d->surfaces & kDecalSurfaceTerrain)) d->flatten_grass = 0;
+    number("flattenGrass", 0.f, 1.f, &d->flatten_grass);
 }
 
 void kind_defaults(MaterialDef* d) {

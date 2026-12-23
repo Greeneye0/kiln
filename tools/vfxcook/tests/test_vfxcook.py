@@ -1226,6 +1226,17 @@ class Decals(Base):
         # ART is half opaque everywhere: painted, so every texel clears
         self.assertEqual({t for row in texels for t in row}, {0})
 
+    def test_a_decal_that_never_paints_the_ground_leaves_the_grass(self):
+        for i, (decal, grass) in enumerate((({"surfaces": ["buildings", "roofs"]}, None), ({"surfaces": "props", "flattenGrass": 0.5}, 0.5),
+                                            ({"surfaces": ["terrain"]}, 1.0), ({"surfaces": "all"}, 1.0))):
+            with self.subTest(decal):
+                c = self.one({"texture": "pool.png", **decal}, mod=f"g{i}")
+                blobs = self.served_blobs(c)
+                self.assertEqual((self.PLAIN.read_bytes() in blobs, self.GRASS.read_bytes() in blobs), (grass is None, grass is not None))
+                self.assertEqual(self.scatter(c)[0] is None, grass is None)
+                if grass is not None:
+                    self.assertEqual(self.block_of(c)[0]("KD_FLATTEN"), (grass,))
+
     def test_flatten_grass_is_the_strength_in_the_block_not_in_the_map(self):
         full, part = self.one(mod="full"), self.one({"texture": "pool.png", "flattenGrass": 0.25, "alpha": 0.5}, mod="part")
         self.assertEqual(self.block_of(part)[0]("KD_FLATTEN"), (0.25,))
