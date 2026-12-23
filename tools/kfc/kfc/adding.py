@@ -8,9 +8,14 @@ module re-exports the built-in sum unchanged; on older versions it runs the same
 supported version cooks the same bytes.
 """
 import builtins as _builtins
+import struct as _struct
 import sys as _sys
 
 _builtin_sum = _builtins.sum
+_LONG_MAX = (1 << (8 * _struct.calcsize("l") - 1)) - 1
+_LONG_MIN = -_LONG_MAX - 1
+_SSIZE_MAX = _sys.maxsize
+_SSIZE_MIN = -_SSIZE_MAX - 1
 
 
 def _make_sum(
@@ -26,7 +31,36 @@ def _make_sum(
     _str=str,
     _bytes=bytes,
     _bytearray=bytearray,
+    _long_min=_LONG_MIN,
+    _long_max=_LONG_MAX,
+    _ssize_min=_SSIZE_MIN,
+    _ssize_max=_SSIZE_MAX,
+    _float_add=float.__add__,
+    _float_radd=float.__radd__,
+    _int_add=int.__add__,
+    _int_radd=int.__radd__,
 ):
+    def _add(a, b):
+        """Addition matching Python 3.14's C99 mixed complex+real -0.0j sign preservation on 3.10–3.13."""
+        ta, tb = _type(a), _type(b)
+        if ta is _complex and (
+            tb is _float
+            or tb is _int
+            or tb is _bool
+            or (_isinstance(b, _float) and tb.__radd__ is _float_radd)
+            or (_isinstance(b, _int) and tb.__radd__ is _int_radd)
+        ):
+            return _complex(a.real + b, a.imag)
+        if tb is _complex and (
+            ta is _float
+            or ta is _int
+            or ta is _bool
+            or (_isinstance(a, _float) and ta.__add__ is _float_add)
+            or (_isinstance(a, _int) and ta.__add__ is _int_add)
+        ):
+            return _complex(a + b.real, b.imag)
+        return a + b
+
     def _sum(iterable, /, start=0):
         """Compensated sum matching CPython 3.14's builtin_sum_impl (Python/bltinmodule.c)."""
         t_res = _type(start)
@@ -43,20 +77,27 @@ def _make_sum(
         it = _iter(iterable)
         if t_res is _int:
             result = start
-            for item in it:
-                t = _type(item)
-                if t is _int or t is _bool:
-                    result += item
-                elif t is _float:
-                    result = result + item
-                    t_res = _float
-                    break
+            if _long_min <= result <= _long_max:
+                for item in it:
+                    t = _type(item)
+                    if t is _int or t is _bool:
+                        if _long_min <= item <= _long_max:
+                            nxt = result + item
+                            if _ssize_min <= nxt <= _ssize_max:
+                                result = nxt
+                                continue
+                        result = result + item
+                        break
+                    elif t is _float:
+                        result = result + item
+                        t_res = _float
+                        break
+                    else:
+                        result = _add(result, item)
+                        t_res = _type(result)
+                        break
                 else:
-                    result = result + item
-                    t_res = _type(result)
-                    break
-            else:
-                return result
+                    return result
         elif t_res is _float or t_res is _complex:
             result = start
         else:
@@ -80,7 +121,7 @@ def _make_sum(
                 else:
                     if lo and lo - lo == 0.0:
                         hi += lo
-                    result = hi + item
+                    result = _add(hi, item)
                     t_res = _type(result)
                     break
                 s = hi + x
@@ -134,7 +175,7 @@ def _make_sum(
                         re_hi += re_lo
                     if im_lo and im_lo - im_lo == 0.0:
                         im_hi += im_lo
-                    result = _complex(re_hi, im_hi) + item
+                    result = _add(_complex(re_hi, im_hi), item)
                     break
             else:
                 if re_lo and re_lo - re_lo == 0.0:
@@ -144,7 +185,7 @@ def _make_sum(
                 return _complex(re_hi, im_hi)
 
         for item in it:
-            result = result + item
+            result = _add(result, item)
         return result
 
     _sum.__qualname__ = "_sum"

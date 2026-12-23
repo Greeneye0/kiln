@@ -286,6 +286,55 @@ class GoldenBits(unittest.TestCase):
         with self.assertRaises(OverflowError):
             adding._sum([1.0, 10**400])
 
+    def test_large_int_overflow_exits_fast_loop(self):
+        """CPython 3.14 leaves the int loop on C long / Py_ssize_t overflow and finishes in the generic loop."""
+        long_max = (1 << (8 * struct.calcsize("l") - 1)) - 1
+        long_min = -long_max - 1
+        ssize_max = sys.maxsize
+        zero = bits(0.0)
+        two = bits(2.0)
+        # Overflowing start or item skips compensated float/complex loops
+        for items, st in (
+            ([1.0, 1e100, 1.0, -1e100], long_max + 1),
+            ([1.0, 1e100, 1.0, -1e100], long_min - 1),
+            ([1.0, 1e100, 1.0, -1e100], 10**20),
+            ([long_max + 1, -(long_max + 1), 1.0, 1e100, 1.0, -1e100], None),
+            ([long_min - 1, -(long_min - 1), 1.0, 1e100, 1.0, -1e100], None),
+            ([10**30, -(10**30), 1.0, 1e100, 1.0, -1e100], None),
+            ([ssize_max, 1, 1.0, 1e100, 1.0, -1e100], None),
+            ([1 << 62, 1 << 62, 1.0, 1e100, 1.0, -1e100], None),
+        ):
+            got = adding._sum(items) if st is None else adding._sum(items, st)
+            self.assertEqual(bits(got), zero, f"items={items!r} start={st!r}")
+            if sys.version_info >= (3, 14):
+                want = builtins.sum(items) if st is None else builtins.sum(items, st)
+                self.assertEqual(bits(got), bits(want))
+        # Within C long / Py_ssize_t bounds, the int loop stays active and transitions to compensated float
+        self.assertEqual(bits(adding._sum([long_max, -long_max, 1.0, 1e100, 1.0, -1e100])), two)
+        self.assertEqual(bits(adding._sum([long_max + 1, 1j, 1e100, 1.0, -1e100])), bits(1j))
+
+    def test_complex_negative_zero_sign_preserved(self):
+        """Python 3.14 preserves -0.0j across mixed complex+real addition (including bool / plain int & float subclasses)."""
+        c = complex(1.0, -0.0)
+        for items, st, want in (
+            ([True], c, complex(2.0, -0.0)),
+            ([c, True], None, complex(2.0, -0.0)),
+            ([c, SubInt(1)], None, complex(2.0, -0.0)),
+            ([c, SubFloat(2.0)], None, complex(3.0, -0.0)),
+            ([1.0, c], None, complex(2.0, -0.0)),
+            ([-0.0, c], None, complex(1.0, -0.0)),
+        ):
+            got = adding._sum(items) if st is None else adding._sum(items, st)
+            self.assertEqual(bits(got), bits(want), f"items={items!r} start={st!r}")
+            if sys.version_info >= (3, 14):
+                b = builtins.sum(items) if st is None else builtins.sum(items, st)
+                self.assertEqual(bits(got), bits(b))
+        # Fuzzed regression: int in complex loop followed by bool must keep -0.0j on Python 3.10-3.13
+        got = adding._sum([-7322831772, True], complex(-9.597483830495643e16, -0.0))
+        self.assertEqual(bits(got), "c:bb4650d1894f75c3:0000000000000080")
+        if sys.version_info >= (3, 14):
+            self.assertEqual(bits(got), bits(builtins.sum([-7322831772, True], complex(-9.597483830495643e16, -0.0))))
+
 
 @unittest.skipIf(sys.version_info < (3, 12), "built-in compensated sum starts in Python 3.12")
 class MatchesBuiltin(unittest.TestCase):
