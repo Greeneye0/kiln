@@ -77,6 +77,13 @@ void flat_and_partial() {
     CHECK(in.answer == Answer::Inside);
     NEAR(in.y, 7.9, 1e-12);
 
+    // in the ground by its neighbours alone (its own cell is empty): the ground's cell, never air
+    Ask pit;
+    pit.world.at = [](int x, int y, int z) { return x == 20 && y == 15 && z == 20 ? kAir : flat(x, y, z); };
+    const Ground wall = pit.ground(10.02, 7.52, 10.02);
+    CHECK(wall.answer == Answer::Inside);
+    CHECK(material_of(wall.voxel) == 1);
+
     Ask half;
     half.world.at = [](int, int y, int) { return y < 16 ? terrain(255) : y == 16 ? terrain(128) : kAir; };
     NEAR(half.ground(10, 10, 10).y, 8.25, 0.01);

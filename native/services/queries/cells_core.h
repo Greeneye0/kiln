@@ -361,11 +361,13 @@ inline Ground ground_below(const Grid& grid, Cache& cache, Source& source, int64
     const double my = local[1] - 0.5;
     const int32_t y0 = static_cast<int32_t>(std::floor(my));
     const double fy = my - y0;
-    const double point = terrain(y0, nullptr) * (1 - fy) + terrain(y0 + 1, nullptr) * fy;
+    uint16_t low = 0, high = 0;
+    const double below_point = terrain(y0, &low) * (1 - fy), above_point = terrain(y0 + 1, &high) * fy;
+    const double point = below_point + above_point;
     if (failed != Read::Loaded) return stop(failed == Read::Failed ? Answer::ReadFailed : Answer::NotLoaded);
     if (is_building(here) || point >= 0.5) {
         out.y = y;
-        out.voxel = here;
+        out.voxel = is_building(here) || terrain_of(here) ? here : below_point >= above_point ? low : high;  // never air
         return stop(Answer::Inside);
     }
 
