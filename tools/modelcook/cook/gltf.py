@@ -60,12 +60,14 @@ def _elements(doc, buffers, view, offset, comp, n, count, norm):
     data = buffers[bv["buffer"]]
     base = bv.get("byteOffset", 0) + offset
     stride = bv.get("byteStride") or size * n
-    out = []
-    for i in range(count):
-        vals = struct.unpack_from("<" + fmt * n, data, base + i * stride)
-        if norm and comp in NORM_DIV:
-            vals = tuple(max(v / NORM_DIV[comp], -1.0) for v in vals)
-        out.append(vals)
+    element = struct.Struct("<" + fmt * n)
+    if stride == element.size and base >= 0 and base + count * stride <= len(data):  # packed: one pass over the run
+        out = list(element.iter_unpack(memoryview(data)[base:base + count * stride]))
+    else:  # interleaved, or a view that ends early (which fails as reading element by element does)
+        out = [element.unpack_from(data, base + i * stride) for i in range(count)]
+    if norm and comp in NORM_DIV:
+        top = NORM_DIV[comp]
+        out = [tuple(max(v / top, -1.0) for v in vals) for vals in out]
     return out
 
 
@@ -106,11 +108,15 @@ def _node_matrix(node):
 
 
 def _xf_point(m, p):
-    return tuple(m[i][0] * p[0] + m[i][1] * p[1] + m[i][2] * p[2] + m[i][3] for i in range(3))
+    a, b, c = m[0], m[1], m[2]
+    x, y, z = p[0], p[1], p[2]
+    return (a[0] * x + a[1] * y + a[2] * z + a[3], b[0] * x + b[1] * y + b[2] * z + b[3], c[0] * x + c[1] * y + c[2] * z + c[3])
 
 
 def _xf_dir(m, d):
-    return tuple(m[i][0] * d[0] + m[i][1] * d[1] + m[i][2] * d[2] for i in range(3))
+    a, b, c = m[0], m[1], m[2]
+    x, y, z = d[0], d[1], d[2]
+    return (a[0] * x + a[1] * y + a[2] * z, b[0] * x + b[1] * y + b[2] * z, c[0] * x + c[1] * y + c[2] * z)
 
 
 def _normal_matrix(m):
@@ -126,8 +132,12 @@ def _normal_matrix(m):
 
 
 def _norm(v):
-    ln = math.sqrt(sum(c * c for c in v[:3])) or 1.0
-    return tuple(c / ln for c in v[:3])
+    if len(v) < 3:
+        ln = math.sqrt(sum(c * c for c in v)) or 1.0
+        return tuple(c / ln for c in v)
+    x, y, z = v[0], v[1], v[2]
+    ln = math.sqrt(sum((x * x, y * y, z * z))) or 1.0  # sum(), not x*x + y*y + z*z: the same rounding as ever
+    return (x / ln, y / ln, z / ln)
 
 
 def transform_attributes(m, positions, normals=None, tangents=None):
@@ -147,7 +157,9 @@ def _influences(doc, buffers, at, nv):
         if f"WEIGHTS_{k}" not in at:
             raise GltfError(f"JOINTS_{k} without WEIGHTS_{k}")
         for o, js, ws in zip(out, _accessor(doc, buffers, at[f"JOINTS_{k}"]), _accessor(doc, buffers, at[f"WEIGHTS_{k}"])):
-            o.extend((int(j), float(w)) for j, w in zip(js, ws) if w > 0)
+            for j, w in zip(js, ws):
+                if w > 0:
+                    o.append((int(j), float(w)))
         k += 1
     if not k:
         raise GltfError("a skinned primitive has no JOINTS_0")
