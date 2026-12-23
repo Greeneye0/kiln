@@ -269,18 +269,26 @@ def private(report, recipe_path, game=None):
     """`report` with no folder of this computer in its text: a mod that ships its cooked files ships the reports with them, and the account's
     name is part of those folders. In a message the mod's folder is left out ("src/a.glb"), the game's reads "<game>", the cook tools' "<kiln>"
     and the home folder "~". Keys (a report's "sources" are read back) and what is no text stay as they are."""
-    rules = []
+    folders = []
     for folder, token in ((mod_root(recipe_path), ""), (game, "<game>"), (Path(__file__).resolve().parents[2], "<kiln>"), (os.path.expanduser("~"), "~")):
         if folder is None:
             continue
         for full in {os.path.abspath(folder), os.path.realpath(folder)}:
             if os.path.dirname(full) == full:
                 continue  # a root ("/", "C:\\") is part of every path and says nothing about anyone
-            # as written, with forward slashes, and as an OSError quotes a Windows path
-            rules += [(form, token) for form in {full, full.replace("\\", "/"), full.replace("\\", "\\\\")}]
-    # the longest first: the mod and the game may lie in the home folder. A folder's name ends at a separator or at the end of the word
-    rules = [(re.compile(re.escape(form) + r"(\\\\|[\\/])?(?(1)|(?=$|[\s'\":,;()\[\]<>]))", re.IGNORECASE if os.name == "nt" else 0), token)
-             for form, token in sorted(rules, key=lambda r: -len(r[0]))]
+            folders.append((full, token))
+    return _without_folders(report, folders, os.name == "nt")
+
+
+def _without_folders(report, folders, ignore_case):
+    """private() for these (full path, what stands for it), a Windows drive's and a network share's too."""
+    # as written, with forward slashes, and as an OSError quotes a Windows path
+    rules = {(form, token) for full, token in folders for form in (full, full.replace("\\", "/"), full.replace("\\", "\\\\"))}
+    # The longest first: the mod and the game may lie in the home folder. A folder's name ends at a separator or at the end of the word, and
+    # begins where the path does: "/mods/a" is no part of "/backup/mods/a". The home folder goes wherever it stands, the account's name is in it
+    rules = [(re.compile(("" if token == "~" else r"(?<![\w-])") + re.escape(form) + r"(\\\\|[\\/])?(?(1)|(?=$|[\s'\":,;()\[\]<>]|\.(?:\s|$)))",
+                         re.IGNORECASE if ignore_case else 0), token)
+             for form, token in sorted(rules, key=lambda r: (-len(r[0]), r))]
 
     def scrub(value):
         if isinstance(value, str):

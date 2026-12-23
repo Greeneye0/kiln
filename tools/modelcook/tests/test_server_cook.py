@@ -115,6 +115,23 @@ class ServerCook(unittest.TestCase):
         self.assertTrue(rep["warnings"][4].endswith("mod-messages-backup/x"), rep["warnings"][4])  # another folder, not the mod's
         self.assertEqual((rep["sources"], rep["count"], rep["ok"]), ({"../src/a.glb": "h"}, 3, True))
 
+    def test_folders_of_a_drive_and_a_share_and_parts_of_other_names(self):
+        from cook import cookpaths as CP
+        folders = [("D:\\Mods\\Horse", ""), ("\\\\nas\\art\\Horse", ""), ("E:\\Steam\\Enshrouded", "<game>"), ("C:\\Users\\Some Body", "~")]
+        said = {
+            "D:\\Mods\\Horse\\src\\a.glb: too big": "src\\a.glb: too big",
+            "d:/mods/horse/src/a.glb: too big": "src/a.glb: too big",
+            "No such file: 'D:\\\\Mods\\\\Horse\\\\src\\\\a.glb'": "No such file: 'src\\\\a.glb'",
+            "D:\\Mods\\Horse is read. So is D:\\Mods\\Horse.": ". is read. So is ..",
+            "\\\\nas\\art\\Horse\\a.png": "a.png",
+            "E:\\Steam\\Enshrouded\\enshrouded.kfc": "<game>\\enshrouded.kfc",
+            "C:\\Users\\Some Body\\x.png": "~\\x.png",
+            "D:\\Mods\\Horse-old\\a.glb": "D:\\Mods\\Horse-old\\a.glb",
+        }
+        self.assertEqual(CP._without_folders(list(said), folders, True), list(said.values()))
+        self.assertEqual(CP._without_folders(["/backup/w/horse/a.glb", "/w/horse/a.glb", "/mnt/home/me/a.glb"], [("/w/horse", ""), ("/home/me", "~")], False),
+                         ["/backup/w/horse/a.glb", "a.glb", "/mnt~/a.glb"])
+
     def test_server_skips_models_and_cooks_the_rest(self):
         r = self._server_mod("mod-server")
         mod = r.parent.parent
