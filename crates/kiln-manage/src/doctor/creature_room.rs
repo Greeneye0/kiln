@@ -82,8 +82,12 @@ pub fn findings_from(low: &Low) -> Option<DoctorFinding> {
     if low.templates.is_none() && low.sequences.is_none() {
         return None;
     }
-    let mut text = String::from(
-        "The game has a fixed number of places for creature templates and for action sequences (what a creature does when it is hurt, stunned or dies), and mods use nearly all of them. A mod's creature or animation that does not fit is refused.");
+    // only what is short: since 0.2.0-dev.33.29 the list of action sequences grows where Kiln can, and then it never is
+    let mut text = String::from(match (&low.templates, &low.sequences) {
+        (Some(_), Some(_)) => "A world has a limited number of places for creature templates and for action sequences (what a creature does when it is hurt, stunned or dies), and mods use nearly all of them. A mod's creature or animation that does not fit is refused.",
+        (Some(_), None) => "A world has a limited number of places for creature templates, and mods use nearly all of them. A mod's creature that does not fit is refused.",
+        _ => "A world has a limited number of places for action sequences (what a creature does when it is hurt, stunned or dies), and mods use nearly all of them. A mod's animation that does not fit is refused.",
+    });
     let mut args = BTreeMap::new();
     for (table, short, words) in [("template", &low.templates, "Creature templates"), ("sequence", &low.sequences, "Action sequences")] {
         let Some(s) = short else { continue };
@@ -194,5 +198,15 @@ mod tests {
         assert_eq!(parse(&spoof), Low::default());
         assert!(findings_from(&parse(&spoof)).is_none());
         assert!(report_finding(&boot(&[line(1)])).unwrap().text.contains("War Horse 1,800"));
+    }
+
+    #[test]
+    fn the_text_names_only_what_is_short() {
+        let templates = findings_from(&parse(&boot(&[line(0)]))).unwrap().text;
+        assert!(templates.contains("creature templates") && !templates.contains("action sequences"), "{templates}");
+        let sequences = findings_from(&parse(&boot(&[line(1)]))).unwrap().text;
+        assert!(sequences.contains("places for action sequences") && !sequences.contains("reature templates"), "{sequences}");
+        let both = findings_from(&parse(&boot(&[line(0), line(1)]))).unwrap().text;
+        assert!(both.contains("creature templates and for action sequences"), "{both}");
     }
 }
