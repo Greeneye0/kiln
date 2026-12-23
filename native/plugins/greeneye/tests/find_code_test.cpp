@@ -2,12 +2,14 @@
 // The production Find implementation, using a synthetic game image and exe file. No Windows code runs.
 #include <greeneye/jumppatch.h>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <mutex>
 #include <stdexcept>
 #include <string>
 #include <vector>
 #include "../src/original_code.h"
+#include "../src/rare_byte.h"
 #include "../src/start_notes.h"
 
 static std::vector<uint8_t> file, live;
@@ -121,8 +123,55 @@ static void hook_operands() {
     live[global + 5] = live[global + 6] = 0x90;
 }
 
+// The search by the rarest byte against the plain one (every place, byte by byte): the same answer for signatures that are
+// there once, several times, not at all, at the first and at the last place, and with any bytes left open.
+static const uint8_t* plain_search(const std::vector<uint8_t>& text, const std::vector<int>& pat, bool* more) {
+    const uint8_t* found = nullptr;
+    *more = false;
+    for (size_t at = 0; !pat.empty() && at + pat.size() <= text.size(); ++at) {
+        size_t k = 0;
+        while (k < pat.size() && (pat[k] < 0 || text[at + k] == pat[k])) ++k;
+        if (k < pat.size()) continue;
+        if (found) return *more = true, nullptr;
+        found = text.data() + at;
+    }
+    return found;
+}
+static void same_as_plain() {
+    uint32_t seed = 20261223;
+    auto next = [&](uint32_t below) { seed = seed * 1664525u + 1013904223u; return (seed >> 8) % below; };
+    size_t once = 0, several = 0, none = 0, wrong = 0;
+    for (int round = 0; round < 6000; ++round) {
+        // few different bytes: many signatures are there several times, and starts overlap
+        std::vector<uint8_t> text(1 + next(400));
+        const uint32_t kinds = 2 + next(12);
+        for (auto& b : text) b = static_cast<uint8_t>(next(kinds) * 17);
+        std::vector<int> pat(1 + next(12));
+        const size_t from = next(4) == 0 ? 0 : next(4) == 0 && text.size() >= pat.size() ? text.size() - pat.size() : next(static_cast<uint32_t>(text.size()));
+        for (size_t k = 0; k < pat.size(); ++k)
+            pat[k] = next(5) == 0 ? -1 : next(40) == 0 || from + k >= text.size() ? static_cast<int>(next(256)) : text[from + k];
+        const auto counts = hot::rare::Count(text.data(), text.size());
+        bool more = false, plain_more = false, literal = false;
+        for (int b : pat) literal |= b >= 0;
+        const uint8_t* got = hot::rare::FindOnly(text.data(), text.size(), pat, counts, &more);
+        const uint8_t* want = literal ? plain_search(text, pat, &plain_more) : nullptr;
+        (want ? once : plain_more ? several : none)++;
+        wrong += got != want || more != plain_more;
+        // the counts only choose the byte: wrong ones give the same answer
+        const uint8_t* other = hot::rare::FindOnly(text.data(), text.size(), pat, hot::rare::Counts{}, &more);
+        wrong += other != want || more != plain_more;
+    }
+    check(!wrong, "the search by the rarest byte finds what the plain search finds");
+    check(once > 500 && several > 500 && none > 100, "signatures there once, several times and not at all were searched");
+}
+
 int main(int argc, char** argv) {
     scenario = argc > 1 ? argv[1] : "short-hook";
+    if (scenario == "search-same") {
+        same_as_plain();
+        std::printf("%s: %d checks, %d failed\n", scenario.c_str(), checks, failed);
+        return failed ? 1 : 0;
+    }
     fixture();
     const bool reads = scenario.rfind("read-", 0) == 0 && scenario != "read-fault";
     if (reads) read_fixture();
@@ -332,6 +381,12 @@ int main(int argc, char** argv) {
         check(hot::notes.Line(true, "exe file", false) ==
               "2 reads returned the game's own bytes under another module's hook (rva 0x4504, 0x1603)",
               "the line for a started mod names only the reads");
+        hot::StartNotes timed;
+        check(timed.Finds().empty(), "a start that asked for no signature names no search time");
+        timed.Find("48 8B", true, 1.2);
+        check(timed.Finds() == ", 1 find in 1 ms", "one search and its time");
+        timed.Find("48 8C", false, 1.4);
+        check(timed.Finds() == ", 2 finds in 3 ms", "all searches of the start and their time together");
         hot::StartNotes all_found;
         all_found.Find("48 8B", true);
         check(all_found.Line(false, "live: x", true) == "while starting it asked find for 1 signature in the game's code (live: x), "
