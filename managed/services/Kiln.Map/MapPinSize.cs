@@ -39,16 +39,17 @@ public static class MapPinSize
     /// the game's size. Any thread; the next drawing of the map has it.</summary>
     /// <param name="scale">A multiple of the game's size: 0.5 draws the pins half as large, 1 as the game does.</param>
     /// <returns>Dispose it to drop this mod's size (if it is still this mod's newest).</returns>
-    /// <exception cref="ArgumentException"><paramref name="scale"/> is not a finite number above 0.</exception>
+    /// <exception cref="ArgumentException"><paramref name="scale"/> is not a finite number above 0 that fits in a float.</exception>
     /// <exception cref="KilnUnavailableException"><c>markers.map_pin_size</c> is off here (see
     /// <see cref="UnavailableReason"/>).</exception>
+    /// <seealso cref="Scale"/>
     [AnyThread, RequiresCapability("markers.map_pin_size")]
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose size this is
     public static IDisposable SetScale(double scale)
     {
         // the game draws with a float: a number outside what it holds is no size either
         if (!double.IsFinite(scale) || !(scale > 0) || !float.IsFinite((float)scale) || !((float)scale > 0))
-            throw new ArgumentException("a finite number above 0", nameof(scale));
+            throw new ArgumentException("a finite number above 0 that fits in a float", nameof(scale));
         // a late call changes nothing; a live mod's own thread is that mod's, so its unload drops the size
         var late = !ModContext.TryCallerOrRetired("MapPinSize.SetScale", Assembly.GetCallingAssembly(), out var mod);
         return MapPinSizeCalls.Set(scale, mod, late);
@@ -68,7 +69,17 @@ internal static unsafe class MapPinSizeCalls
 
     private static readonly object Lock = new();
     private static readonly Dictionary<ulong, object> Newest = new();
+    private static readonly HashSet<ModContext> Watched = new();
     private static ulong _owner;
+
+    private static void Retire(ModContext mod)
+    {
+        lock (Lock)
+        {
+            Watched.Remove(mod);
+            if (mod.Owner != 0) Newest.Remove(mod.Owner);
+        }
+    }
 
     internal static bool Can(out string why)
     {
@@ -126,13 +137,14 @@ internal static unsafe class MapPinSizeCalls
         {
             if (!Can(out var why)) throw new KilnUnavailableException(Cap, why);
             if (late) return Nothing.Handle;
-            if (mod is { Alive: false })
+            if (mod is { Alive: false } || (mod is not null && !Watched.Contains(mod) && !mod.TryOnRetiring(() => Retire(mod))))
             {
                 // the retired instance's own call; a mod that went since its lookup, on a thread of its own, changes nothing
                 if (ModContext.RunsHere(mod)) throw new KilnUnavailableException(Cap, "the mod is unloading");
                 ModContext.LateCall(api, mod);
                 return Nothing.Handle;
             }
+            if (mod is not null) Watched.Add(mod);
             // the mod's own native owner (retired at its unload: kiln-markers drops its size), else Kiln.Map's
             var owner = mod is { Owner: not 0 } ? mod.Owner : Own();
             var rc = Call(owner, scale);
@@ -185,7 +197,11 @@ internal static unsafe class MapPinSizeCalls
 
     internal static void ResetForTests()
     {
-        lock (Lock) Newest.Clear();
+        lock (Lock)
+        {
+            Newest.Clear();
+            Watched.Clear();
+        }
         CapOverride = null;
         SetOverride = null;
         ScaleOverride = null;

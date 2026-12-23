@@ -162,4 +162,58 @@ public sealed unsafe class MapPinSizeTests : MapTestBase, IDisposable
         Assert.True(MapNative.V4(&table) == null);
         Assert.True(MapNative.V4(null) == null);
     }
+
+    [Fact]
+    public void Unloading_a_mod_drops_its_newest_entry_so_late_dispose_sends_nothing()
+    {
+        var mod = Mod("pins.unload", 94);
+        var handle = As(mod, 0.5);
+        Assert.Equal(new[] { (94ul, 0.5) }, _sent);
+        mod.Retire();
+        handle.Dispose();  // native already dropped it at owner retirement; managed Newest was cleaned too
+        handle.Dispose();
+        Assert.Equal(new[] { (94ul, 0.5) }, _sent);
+        Assert.Empty(Logs);
+    }
+
+    [Fact]
+    public void A_live_mods_own_thread_uses_the_mods_owner_and_cleans_up_on_unload()
+    {
+        var mod = Mod("pins.worker", 95);
+        IDisposable? handle = null;
+        Exception? error = null;
+        var flow = ModAttribution.Enter(mod);
+        var thread = new Thread(() =>
+        {
+            try { handle = MapPinSize.SetScale(0.4); }
+            catch (Exception e) { error = e; }
+        });
+        thread.Start();
+        ModAttribution.Restore(flow);
+        thread.Join();
+        Assert.Null(error);
+        Assert.NotNull(handle);
+        Assert.Equal(new[] { (95ul, 0.4) }, _sent);
+        mod.Retire();
+        handle!.Dispose();
+        Assert.Equal(new[] { (95ul, 0.4) }, _sent);
+    }
+
+    [Fact]
+    public void A_mod_unloading_between_lookup_and_set_does_not_throw_on_its_own_thread()
+    {
+        var mod = Mod("pins.mid", 96);
+        mod.Retire();
+        Assert.Null(ModContext.CurrentMod);
+        MapPinSizeCalls.Set(0.5, mod, late: false).Dispose();
+        Assert.Empty(_sent);
+        ModContext.CurrentMod = mod;
+        try
+        {
+            var e = Assert.Throws<KilnUnavailableException>(() => MapPinSizeCalls.Set(0.5, mod, late: false));
+            Assert.Contains("is unloading", e.Message, StringComparison.Ordinal);
+        }
+        finally { ModContext.CurrentMod = null; }
+        Assert.Empty(_sent);
+    }
 }
