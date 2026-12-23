@@ -1629,6 +1629,31 @@ void raw_restart_on_reload() {
     g_files["m/content/a.json"] = edit(12);
     apply_registry_files(only_m);
     check(restart_rows().empty() && read() == 12, "raw reload: the start's edit again, nothing waits");
+    // Removing the start's raw edit queues RestartRequired; restoring it clears RestartRequired.
+    g_files["m/content/a.json"] = R"({"registry": {"alter": []}})";
+    apply_registry_files(only_m);
+    const registry::Refusal* dropped = restart_row("m", "genericWeaponSeed");
+    check(dropped && dropped->raw && dropped->registry == "balance" && dropped->id == "game:balance" &&
+              dropped->reason.find("next start") != std::string::npos && read() == 12,
+          "raw reload: removing the start's raw edit queues RestartRequired and keeps the written value: " +
+              (dropped ? dropped->reason : "no row"));
+    g_files["m/content/a.json"] = edit(12);
+    apply_registry_files(only_m);
+    check(restart_rows().empty() && read() == 12,
+          "raw reload: putting the start's raw edit back after removing it clears RestartRequired");
+    // Switching to another raw path never read at start is refused as RestartRequired naming that path.
+    g_files["m/content/a.json"] =
+        R"({"registry": {"alter": [{"registry": "balance", "select": {"id": "game:balance"}, "raw": {"otherSeed": 5}}]}})";
+    apply_registry_files(only_m);
+    const registry::Refusal* unread = restart_row("m", "otherSeed");
+    check(unread && unread->raw && unread->registry == "balance" && unread->id == "game:balance" &&
+              unread->reason.find("otherSeed") != std::string::npos &&
+              unread->reason.find("read at start") != std::string::npos && read() == 12,
+          "raw reload: an unread raw path in the same registry is refused as RestartRequired naming that path: " +
+              (unread ? unread->reason : "no row"));
+    g_files["m/content/a.json"] = edit(12);
+    apply_registry_files(only_m);
+    check(restart_rows().empty() && read() == 12, "raw reload: restoring start's raw edit after unread path clears all RestartRequired");
 }
 
 // A failed typed restart write (and a boot-adjusted succeeded one) must not come back when

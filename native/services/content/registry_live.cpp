@@ -121,6 +121,7 @@ struct LiveState {
     std::map<std::string, std::pair<std::string, std::string>> section_of;  // rel -> (mod, source), last application
     bool applied = false;                     // a first application happened since the install
     bool recomposed = false;                  // a pack reload has recomposed g.in->mods since install
+    std::set<std::string> start_raw;          // "<registry>#raw:<key>" present at install (for reload checks)
     std::unordered_map<std::string, std::string> kiln_of;  // "<registry>|<32-bit id>" -> Kiln id (from nums)
     std::unordered_map<std::string, std::string> kiln_by_guid;  // "<registry>|<guid, lower case>" -> Kiln id (from ids)
     std::vector<registry::Refusal> refused;        // this application's live refusals
@@ -5758,13 +5759,26 @@ void recompose(const std::vector<RegistrySection>& sections) {
                     }
                 }
                 std::erase_if(bt.edits, [&](const registry::Edit& e) {
+                    if (!e.raw.empty()) {
+                        const registry::RawEdit* missing = nullptr;
+                        for (const auto& rw : e.raw)
+                            if (!g.start_raw.count(e.registry + "#raw:" + rw.key)) { missing = &rw; break; }
+                        if (!missing) return false;
+                        registry::Refusal r;
+                        r.mod = m.id, r.source = bt.source, r.stage = bt.stage, r.n = e.n;
+                        r.registry = e.registry, r.id = e.select.id, r.field = missing->path, r.raw = true;
+                        r.reason = "RestartRequired: " + e.registry + ": raw path \"" + missing->path +
+                                   "\": the base was read at start; this edit was not applied";
+                        g.refused.push_back(std::move(r));
+                        return true;
+                    }
                     const std::string k = edit_key(e);
                     if (before.count(k) || (k.find('#') == std::string::npos && g.in->decoded.count(k))) return false;
                     // the stable token first (registry.json, the reload reply, kilnctl status, the launcher)
                     registry::Refusal r;
                     r.mod = m.id, r.source = bt.source, r.stage = bt.stage, r.n = e.n;
                     r.registry = e.registry, r.id = e.select.id;
-                    r.field = e.element.on ? e.element.list : e.raw.empty() ? registry::generic_path(e.field) : std::string();
+                    r.field = e.element.on ? e.element.list : registry::generic_path(e.field);
                     r.reason = "RestartRequired: " + k + ": the base was read at start; this edit was not applied";
                     g.refused.push_back(r);
                     return true;
@@ -6044,6 +6058,13 @@ void registry_live_install(RegistryLive in) {
     g.hashes.clear();
     g.applied = false;
     g.recomposed = false;
+    g.start_raw.clear();
+    for (const auto& m : g.in->mods)
+        for (const auto& bt : m.batches)
+            for (const auto& e : bt.edits)
+                for (const auto& rw : e.raw) g.start_raw.insert(e.registry + "#raw:" + rw.key);
+    for (const auto& [fr, fo] : g.in->boot_fields)
+        if (registry::is_raw_field(fr.field)) g.start_raw.insert(fr.registry + "#" + fr.field);
     old_reported = std::move(g.reported);
     old_pending = std::move(g.pending);
     g.have_report = false;
