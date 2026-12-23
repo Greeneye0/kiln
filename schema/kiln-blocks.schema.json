@@ -1840,7 +1840,7 @@
       "required": ["clips"],
       "description": "Animations mixed by an input.",
       "properties": {
-        "input": { "type": "string", "description": "moveDirection, hitDirection, lookYaw, ..., or a name of your own (<mod>:<name> for another mod's)." },
+        "input": { "type": "string", "description": "moveDirection, hitDirection, lookYaw, groundSpeed, ..., or a name of your own (<mod>:<name> for another mod's)." },
         "clips": { "type": "object", "propertyNames": { "pattern": "^[ \\t\\r\\n]*[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \\t\\r\\n]*$" }, "additionalProperties": { "oneOf": [ { "type": "string" }, { "$ref": "#/$defs/animBlendItem" } ] }, "minProperties": 2, "description": "Finite numeric input positions (decimal or scientific notation) mapped to clip names, or to { \"blend\": ... } with an input of its own. kiln lint checks finite values." },
         "circular": { "type": "boolean" },
         "smoothing": { "type": "number", "minimum": -1, "description": "The engine's smoothing of the input, 0.2 without it; -1: none." }

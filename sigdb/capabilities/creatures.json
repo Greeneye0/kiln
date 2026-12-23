@@ -83,7 +83,7 @@
             "keen::ecs::ServerAnimationGraphInput.retriggerCount",
             "keen::ecs::ServerAnimationGraphInput.animationRootMotionMask"
           ],
-          "at": "native/services/creatures/anim_state.cpp:339-382"
+          "at": "native/services/creatures/anim_state.cpp:351-404"
         },
         {
           "what": "the graph numbers mods hold (graph_input_hold): the game's place of the same id, else the first empty one",
@@ -92,7 +92,7 @@
             "keen::AnimationGraphFloatInput.hash",
             "keen::AnimationGraphFloatInput.value"
           ],
-          "at": "native/services/creatures/anim_state.cpp:306-336"
+          "at": "native/services/creatures/anim_state.cpp:318-349"
         }
       ],
       "api": [
@@ -101,8 +101,8 @@
         "KilnCreaturesApi.anim_state_set"
       ],
       "evidence": [
-        "native/services/creatures/anim_state.cpp:501-522",
-        "native/services/creatures/anim_state.cpp:438-463",
+        "native/services/creatures/anim_state.cpp:522-541",
+        "native/services/creatures/anim_state.cpp:459-484",
         "docs/re/npc-internals.md:227-262"
       ],
       "confidence": "checked",
