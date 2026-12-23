@@ -103,6 +103,8 @@ internal sealed partial class PageMods : IKilnPage
             searchW = line;
             drop = ControlH + SelectGap;
             selectY += drop;
+            // short of room, a selector wider than its words (the least width) gives that up before the other one's words are cut
+            if (sortW + engineW > line - SelectGap) (sortW, engineW) = (sortText + SelectChrome, engineText + SelectChrome);
             var share = (line - SelectGap - sortW - engineW) / 2;
             sortW = Math.Clamp(sortW + share, 0, Math.Max(0, line - SelectGap));
             engineW = Math.Max(0, line - SelectGap - sortW);
