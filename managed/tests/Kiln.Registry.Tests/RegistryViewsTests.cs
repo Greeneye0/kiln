@@ -432,6 +432,55 @@ public sealed class RegistryGenericEntryTests
     }
 
     [Fact]
+    public void StableViewIndexedPathsReportClearErrorsForOutOfRangeAndMalformedPaths()
+    {
+        var fake = new FakeViews();
+        fake.Reads["drops|game:wolf|entries[2].item"] = (RegistryViews.Ok, "\"game:wood\"");
+        fake.Reads["drops|game:wolf|entries[9].item"] = (RegistryViews.Unavailable, "drops[game:wolf].entries[9].item: entries has 3 elements, no element 9");
+        fake.Reads["abilities|game:updraft|costs[0].ignore[0]"] = (RegistryViews.InvalidArgument, "abilities.costs[0].ignore[0]: one level of list (no list in an element)");
+        fake.Reads["drops|game:nobody|entries[0].item"] = (RegistryViews.NotFound, "drops has no entry game:nobody");
+        var prev = RegistryViews.Override;
+        RegistryViews.Override = new StableFakeViews(fake);
+        try
+        {
+            var drops = RegistryViews.Find("drops")!;
+            Assert.True(drops.TryRead(new RegistryId("game:wolf"), "entries[2].item", out var item, out var why));
+            Assert.Null(why);
+            Assert.Equal("game:wood", item!.GetValue<string>());
+            Assert.Equal(new RegistryId("game:wood"), drops["game:wolf"].Get<RegistryId>("entries[2].item"));
+
+            Assert.False(drops.TryRead(new RegistryId("game:wolf"), "entries[9].item", out var missing, out var oobWhy));
+            Assert.Null(missing);
+            Assert.Contains("entries has 3 elements, no element 9", oobWhy);
+            Assert.Throws<KilnUnavailableException>(() => drops["game:wolf"].Get<RegistryId>("entries[9].item"));
+
+            Assert.False(drops.TryRead(new RegistryId("game:nobody"), "entries[0].item", out _, out var noEntryWhy));
+            Assert.Contains("has no entry", noEntryWhy);
+            Assert.Throws<KeyNotFoundException>(() => drops["game:nobody"].Get<RegistryId>("entries[0].item"));
+
+            var abilities = RegistryViews.Find("abilities")!;
+            Assert.Throws<ArgumentException>(() => abilities.TryRead(new RegistryId("game:updraft"), "costs[0].ignore[0]", out _, out _));
+        }
+        finally
+        {
+            RegistryViews.Override = prev;
+        }
+    }
+
+    private sealed class StableFakeViews(FakeViews inner) : RegistryViews.IBackend
+    {
+        public int Views(out string text)
+        {
+            text = """{"format":1,"views":[{"name":"abilities","tier":"stable","fields":10,"registry":"abilities"},{"name":"drops","tier":"stable","fields":6,"registry":"drops"},{"name":"items","tier":"stable","fields":38,"registry":"items"}]}""";
+            return 0;
+        }
+        public int Fields(string view, out string text) => inner.Fields(view, out text);
+        public int Read(string view, string id, string field, out string text) => inner.Read(view, id, field, out text);
+        public int Select(string view, string selector, out string text) => inner.Select(view, selector, out text);
+        public int Entry(string view, string id, out string text) => inner.Entry(view, id, out text);
+    }
+
+    [Fact]
     public void ListElementsByIndex()
     {
         var cells = new FakeCells();
@@ -444,5 +493,29 @@ public sealed class RegistryGenericEntryTests
         e.Set("inputs[1].count", 4);
         Assert.Equal(4L, cells.Values[(count, 1)]);
         Assert.Throws<ArgumentException>(() => e.Count("duration"));
+    }
+
+    [Fact]
+    public void WriteSideIndexedPathsMatchAndDocumentDifferencesFromViewReads()
+    {
+        var cells = new FakeCells();
+        var ability = new RegistryEntry("abilities", new RegistryId("game:updraft"), cells);
+        ability.Set("costs[0].mana", 50);
+        Assert.Equal(50L, cells.Values[(Id("abilities.costs[].mana"), 0)]);
+
+        var item = new RegistryEntry("items", new RegistryId("game:wood"), cells);
+        item.Set("perks[0]", new RegistryId("game:perk_a"));
+        Assert.Equal(new RegistryId("game:perk_a"), cells.Values[(Id("items.perks"), 0)]);
+
+        // Differences from RegistryView reads (documented in Finding 16):
+        // - whole struct element cannot be written via Set("<list>[n]", ...)
+        Assert.Throws<ArgumentException>(() => ability.Set("costs[0]", 1));
+        // - wildcard [*] is not accepted by RegistryEntry.Set (only in data pack IR)
+        Assert.Throws<ArgumentException>(() => ability.Set("costs[*].mana", 50));
+        // - nested list index is rejected
+        Assert.Throws<ArgumentException>(() => ability.Set("costs[0].ignore[0]", "mana"));
+        // - read-only element leaves (drops.entries[0].item) can be read via RegistryView but not written in place
+        var drop = new RegistryEntry("drops", new RegistryId("game:wolf"), cells);
+        Assert.Throws<ArgumentException>(() => drop.Set("entries[0].item", new RegistryId("game:wood")));
     }
 }

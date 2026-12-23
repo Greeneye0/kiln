@@ -1847,6 +1847,11 @@ bool Runner::live_for_read(std::string* why) {
     return prepare_live(nullptr, why);
 }
 
+bool Runner::ensure_live_for_read(std::string* why) {
+    if (!d_->env.prepare_live) return true;
+    return live_for_read(why);
+}
+
 KilnResult Runner::set_mode(uint32_t mode) {
     if (mode > 1) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lk(d_->mu);
@@ -4233,64 +4238,120 @@ KilnResult Runner::read(uint32_t view, const std::string& registry, const std::s
         *out = v.to_json().dump();
         return KILN_OK;
     };
-    const FieldRef ref{registry, lc(id), field};
+    const auto resolve_field = [&](const RegistrySpec* rs, ElementRef* elem, bool* indexed) -> bool {
+        *elem = ElementRef{};
+        *indexed = false;
+        if (!rs) return false;
+        if (is_raw_field(field)) return true;
+        if (field.find('[') != std::string::npos || field.find(']') != std::string::npos) {
+            std::string err;
+            if (!indexed_read_of(field, elem, &err)) return false;
+            const FieldSpec* lf = rs->field(elem->list);
+            if (!lf || lf->type != FieldType::List) return false;
+            if (!elem->leaf.empty() && (lf->element != FieldType::Struct || !lf->element_field(elem->leaf))) return false;
+            *indexed = true;
+            return true;
+        }
+        return rs->field(field) != nullptr;
+    };
+    const std::string lid = lc(id);
     if (view == 1) {
         std::lock_guard lk(d_->mu);
         const RegistrySpec* rs = d_->schema.registry(registry);
-        if (!rs || (!rs->field(field) && !is_raw_field(field))) return KILN_ERR_INVALID_ARGUMENT;
+        ElementRef elem;
+        bool indexed = false;
+        if (!resolve_field(rs, &elem, &indexed)) return KILN_ERR_INVALID_ARGUMENT;
         if (!(d_->stage_thread_set && d_->stage_thread == std::this_thread::get_id())) return KILN_ERR_WRONG_THREAD;
         if (!d_->turn || !d_->turn->view) return KILN_ERR_UNAVAILABLE;
-        if (!d_->turn->view->exists(registry, ref.id)) return KILN_ERR_NOT_FOUND;
-        const auto v = d_->turn->view->get(ref);
+        if (!d_->turn->view->exists(registry, lid)) return KILN_ERR_NOT_FOUND;
+        if (indexed) {
+            const auto lv = d_->turn->view->get({registry, lid, elem.list});
+            if (!lv) return KILN_ERR_UNAVAILABLE;
+            Value el;
+            std::string why;
+            if (!extract_element(*lv, elem, &el, &why)) return *out = why, KILN_ERR_UNAVAILABLE;
+            return give(el);
+        }
+        const auto v = d_->turn->view->get({registry, lid, field});
         if (v) return give(*v);
         *out = "null";
         return KILN_OK;
     }
-    auto lookup = [&](const RegistrySpec* rs, const BaseModel& base, const Result& res) -> KilnResult {
+    auto lookup = [&](const RegistrySpec* rs, const ElementRef& elem, bool indexed, const BaseModel& base, const Result& res) -> KilnResult {
+        const std::string& lookup_field = indexed ? elem.list : field;
+        const FieldRef ref{registry, lid, lookup_field};
+        const auto give_maybe_indexed = [&](const Value& v) -> KilnResult {
+            if (!indexed) return give(v);
+            Value el;
+            std::string why;
+            if (!extract_element(v, elem, &el, &why)) return *out = why, KILN_ERR_UNAVAILABLE;
+            return give(el);
+        };
         // dev.32 R2d: a raw map, or one of its keys: the entry's map as the base holds it (view 0), with the composed keys over it
         // (view 2: a key's own chain, or the named field's whose place the key is); a key the entry does not carry reads null
-        if (const FieldSpec* fs = rs->field(field); fs && fs->type == FieldType::Map) {
-            std::string map_field = field, key;
-            const bool keyed = map_key_of(field, &map_field, &key);
-            if (view == 2)
-                for (const EntryRef& e : res.removed)
-                    if (e.registry == registry && e.id == ref.id) return KILN_ERR_NOT_FOUND;
-            const auto reg = base.registries.find(registry);
-            if (reg != base.registries.end())
-                for (const BaseModel::Entry& e : reg->second) {
-                    if (e.id != ref.id || !e.removed_in.empty()) continue;
-                    const auto f = e.fields.find(map_field);
-                    if (f == e.fields.end()) return KILN_ERR_UNAVAILABLE;  // not read in this start
-                    const Value m = map_overlay(f->second, map_field, e.covers, [&](const std::string& place) -> const Value* {
-                        if (view != 2) return nullptr;
-                        const auto it = res.fields.find({registry, ref.id, place});
-                        return it == res.fields.end() ? nullptr : &it->second.result;
-                    });
-                    Value v;
-                    if (!keyed) return give(m);
-                    if (map_cell(m, key, nullptr, &v)) return give(v);
-                    return *out = "null", KILN_OK;
-                }
-            return KILN_ERR_NOT_FOUND;
+        if (!indexed) {
+            if (const FieldSpec* fs = rs->field(field); fs && fs->type == FieldType::Map) {
+                std::string map_field = field, key;
+                const bool keyed = map_key_of(field, &map_field, &key);
+                if (view == 2)
+                    for (const EntryRef& e : res.removed)
+                        if (e.registry == registry && e.id == lid) return KILN_ERR_NOT_FOUND;
+                const auto reg = base.registries.find(registry);
+                if (reg != base.registries.end())
+                    for (const BaseModel::Entry& e : reg->second) {
+                        if (e.id != lid || !e.removed_in.empty()) continue;
+                        const auto f = e.fields.find(map_field);
+                        if (f == e.fields.end()) return KILN_ERR_UNAVAILABLE;  // not read in this start
+                        const Value m = map_overlay(f->second, map_field, e.covers, [&](const std::string& place) -> const Value* {
+                            if (view != 2) return nullptr;
+                            const auto it = res.fields.find({registry, lid, place});
+                            return it == res.fields.end() ? nullptr : &it->second.result;
+                        });
+                        Value v;
+                        if (!keyed) return give(m);
+                        if (map_cell(m, key, nullptr, &v)) return give(v);
+                        if (view == 2) {
+                            if (const auto cov = e.covers.find(field); cov != e.covers.end())
+                                if (const auto it = res.fields.find({registry, lid, cov->second}); it != res.fields.end()) return give(it->second.result);
+                            if (fs->adds_keys)
+                                if (const auto it = res.fields.find({registry, lid, field}); it != res.fields.end()) return give(it->second.result);
+                        }
+                        return *out = "null", KILN_OK;
+                    }
+                if (view == 2)
+                    if (const auto entry = res.definitions.find({registry, lid}); entry != res.definitions.end()) {
+                        if (keyed) {
+                            if (const auto it = res.fields.find({registry, lid, field}); it != res.fields.end()) return give(it->second.result);
+                            const auto mv = entry->second.values.find(map_field);
+                            Value v;
+                            if (mv != entry->second.values.end() && map_cell(mv->second, key, nullptr, &v)) return give(v);
+                            return *out = "null", KILN_OK;
+                        }
+                        const auto mv = entry->second.values.find(map_field);
+                        if (mv == entry->second.values.end()) return KILN_ERR_UNAVAILABLE;
+                        return give(mv->second);
+                    }
+                return KILN_ERR_NOT_FOUND;
+            }
         }
         if (view == 2) {
             for (const EntryRef& e : res.removed)
-                if (e.registry == registry && e.id == ref.id) return KILN_ERR_NOT_FOUND;
-            if (const auto it = d_->reward_values.find(ref); it != d_->reward_values.end()) return give(it->second);
-            if (const auto it = res.fields.find(ref); it != res.fields.end()) return give(it->second.result);
-            if (const auto entry = res.definitions.find({registry, ref.id}); entry != res.definitions.end()) {
-                const auto value = entry->second.values.find(field);
+                if (e.registry == registry && e.id == lid) return KILN_ERR_NOT_FOUND;
+            if (const auto it = d_->reward_values.find(ref); it != d_->reward_values.end()) return give_maybe_indexed(it->second);
+            if (const auto it = res.fields.find(ref); it != res.fields.end()) return give_maybe_indexed(it->second.result);
+            if (const auto entry = res.definitions.find({registry, lid}); entry != res.definitions.end()) {
+                const auto value = entry->second.values.find(lookup_field);
                 if (value == entry->second.values.end()) return KILN_ERR_UNAVAILABLE;
-                return give(value->second);
+                return give_maybe_indexed(value->second);
             }
         }
         const auto reg = base.registries.find(registry);
         if (reg != base.registries.end())
             for (const BaseModel::Entry& e : reg->second) {
-                if (e.id != ref.id || !e.removed_in.empty()) continue;
-                const auto f = e.fields.find(field);
+                if (e.id != lid || !e.removed_in.empty()) continue;
+                const auto f = e.fields.find(lookup_field);
                 if (f == e.fields.end()) return KILN_ERR_UNAVAILABLE;  // not read in this start
-                return give(f->second);
+                return give_maybe_indexed(f->second);
             }
         return KILN_ERR_NOT_FOUND;
     };
@@ -4299,7 +4360,9 @@ KilnResult Runner::read(uint32_t view, const std::string& registry, const std::s
         if (ph >= Phase::Start) {
             // Schema and reward_values are immutable once Phase::Start is reached; snapshot base/result in O(1) under mu.
             const RegistrySpec* rs = d_->schema.registry(registry);
-            if (!rs || view > 2 || (!rs->field(field) && !is_raw_field(field))) return KILN_ERR_INVALID_ARGUMENT;
+            ElementRef elem;
+            bool indexed = false;
+            if (view > 2 || !resolve_field(rs, &elem, &indexed)) return KILN_ERR_INVALID_ARGUMENT;
             if (d_->env.prepare_live) {
                 std::string why;
                 if (!live_for_read(&why)) return KILN_ERR_UNAVAILABLE;
@@ -4313,18 +4376,20 @@ KilnResult Runner::read(uint32_t view, const std::string& registry, const std::s
             }
             static const BaseModel kEmptyBase;
             static const Result kEmptyResult;
-            return lookup(rs, base ? *base : kEmptyBase, res ? *res : kEmptyResult);
+            return lookup(rs, elem, indexed, base ? *base : kEmptyBase, res ? *res : kEmptyResult);
         }
         std::lock_guard lk(d_->mu);
         if (phase_.load(std::memory_order_acquire) >= Phase::Start) continue;
         const RegistrySpec* rs = d_->schema.registry(registry);
-        if (!rs || view > 2 || (!rs->field(field) && !is_raw_field(field))) return KILN_ERR_INVALID_ARGUMENT;
+        ElementRef elem;
+        bool indexed = false;
+        if (view > 2 || !resolve_field(rs, &elem, &indexed)) return KILN_ERR_INVALID_ARGUMENT;
         const Phase cur = phase_.load(std::memory_order_acquire);
         if (view == 2 && cur != Phase::Start && cur != Phase::WorldLoad) return KILN_ERR_UNAVAILABLE;
         if (view == 0 && cur == Phase::None) return KILN_ERR_UNAVAILABLE;
         static const BaseModel kEmptyBase;
         static const Result kEmptyResult;
-        return lookup(rs, d_->base ? *d_->base : kEmptyBase, d_->result ? *d_->result : kEmptyResult);
+        return lookup(rs, elem, indexed, d_->base ? *d_->base : kEmptyBase, d_->result ? *d_->result : kEmptyResult);
     }
 }
 

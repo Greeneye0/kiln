@@ -13,6 +13,7 @@
 #include "../content.h"
 #include "../fog_live.h"
 #include "../registry_live.h"
+#include "declared.h"
 #include "model_bytes.h"
 #include "services/kiln_registry.h"
 #include "services/kiln_types.h"
@@ -201,7 +202,29 @@ ServiceEnv make_env() {
         const json doc = json::parse(ss.str(), nullptr, false);
         return load_aliases(doc, out, errs);
     };
-    e.registry_read = [](const std::string& r, const std::string& id, const std::string& f, std::string* out, size_t limit) {
+    e.registry_read = [](const std::string& r, const std::string& id, const std::string& f, std::string* out, size_t limit) -> KilnResult {
+        if (!declared::is_declared_name(r) && r != "knowledge") {
+            const uint64_t world = registry_live_status().world;
+            if (world != 0) {
+                std::string why;
+                if (!stage::runner().ensure_live_for_read(&why)) {
+                    if (!why.empty()) *out = std::move(why);
+                    return KILN_ERR_UNAVAILABLE;
+                }
+                registry_live_ensure_base();
+                std::string live;
+                const KilnResult lrc = registry_live_read(r, id, f, &live, {}, world, nullptr, limit);
+                if (lrc == KILN_OK) {
+                    *out = std::move(live);
+                    return KILN_OK;
+                }
+                if (lrc == KILN_ERR_BUFFER_TOO_SMALL || lrc == KILN_ERR_NOT_FOUND || lrc == KILN_ERR_INVALID_ARGUMENT ||
+                    (lrc == KILN_ERR_UNAVAILABLE && !live.empty())) {
+                    *out = std::move(live);
+                    return lrc;
+                }
+            }
+        }
         return stage::runner().read(KILN_REGISTRY_VIEW_RESOLVED, r, id, f, out, limit);  // Codex R4-02: measured before it is written
     };
     e.registry_select = [](const std::string& r, const std::string& sel, std::string* out) {

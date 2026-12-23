@@ -130,6 +130,7 @@ struct ViewField {
     std::string ref;       // Id: the view its ids name (catalog(); "" when no view has the target type)
     std::string ref_type;  // Id: the referenced type, when the reflection says (Kiln's part)
     bool read_only = true; // advanced fields: always (this release); stable fields: the schema's
+    bool map = false;      // stable: FieldType::Map (raw map: "<field>.0x<8 hex digits>" reads one key)
     bool removed = false;  // the alias table says a game build removed its member: refused per entry
     std::string reason;    // why it is not readable (Unread, removed), in Kiln words
     std::string covered_by;  // "items.maxStack": a registry field over the same member (stable tier); of several, the one-to-one

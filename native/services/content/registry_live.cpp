@@ -1424,6 +1424,7 @@ bool drop_table_guid_of(const std::string& id, uint8_t out[16], std::string* why
 
 uint64_t g_drop_eval_runs = 0;  // diagnostic/test counter: full evaluate_binding runs performed by bind_drops' LayerEval
 
+std::vector<ChainRow> read_rows(const registry::FieldRef& ref);
 void bind_drops(const std::shared_ptr<Binding>& b, const registry::FieldOutcome& fo) {
     std::vector<const Field*> fields;
     std::string missing;
@@ -1454,7 +1455,15 @@ void bind_drops(const std::shared_ptr<Binding>& b, const registry::FieldOutcome&
     DropTail tail;
     std::string why;
     const ChainRow* bad = nullptr;
-    if (!drop_tail(fo, b->spec, game, &tail, &why, b->band == 0, &bad)) {
+    // On a live read (g.reading && !g.read_capture), include the registry's active rows (just as bind_impact_add uses
+    // read_rows) so stacks appended by kiln.content are decoded alongside the game's stacks.
+    registry::FieldOutcome read_fo;
+    const registry::FieldOutcome* tail_fo = &fo;
+    if (g.reading && !g.read_capture) {
+        read_fo.chain = read_rows(b->ref);
+        if (!read_fo.chain.empty()) tail_fo = &read_fo;
+    }
+    if (!drop_tail(*tail_fo, b->spec, game, &tail, &why, b->band == 0, &bad)) {
         // a read binds its placeholder row (no edit) where no other mod's row is left (registry_live_read): it appends nothing,
         // and its slots' evaluations fall back to the value below as before the drop-stack add
         if (!g.reading) {
@@ -8054,8 +8063,8 @@ bool fog_height_readable(const std::string& field) {
            fog_height_record(*g.in->regmap, field) && g_fog_live->refusal(field, g.in->regmap.get()).empty();
 }
 
-KilnResult registry_live_read(const std::string& reg_name, const std::string& id, const std::string& field, std::string* out,
-                              const std::string& exclude_mod, uint64_t world, std::string* null_reason) {
+KilnResult registry_live_read(const std::string& reg_name, const std::string& raw_id, const std::string& field, std::string* out,
+                              const std::string& exclude_mod, uint64_t world, std::string* null_reason, size_t limit) {
     if (!out) return KILN_ERR_UNAVAILABLE;
     // world: a pass prepared off the world thread (dev.32, Registry.Reauthor) reads in that world only, on any thread, the
     // store's lock held for the one read; never the first use of the base (its decode belongs to the world thread)
@@ -8069,12 +8078,20 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
     std::lock_guard lock(store_mutex());
     if (world ? g.world != world : !on_live_thread()) return world ? KILN_ERR_UNAVAILABLE : KILN_ERR_WRONG_THREAD;
     if (!g.in || g.in->prepare) return KILN_ERR_UNAVAILABLE;
+    const std::string id = lower(raw_id);
+    const auto give_value = [&](const registry::Value& v) -> KilnResult {
+        if (limit != SIZE_MAX && registry::text_size(v, limit) > limit) return KILN_ERR_BUFFER_TOO_SMALL;
+        *out = v.to_json().dump();
+        return KILN_OK;
+    };
     const auto* reg_spec = g.in->schema->registry(reg_name);
     const auto* spec = reg_spec ? reg_spec->field(registry::generic_path(field)) : nullptr;
     const size_t bracket = field.find('[');
     if (bracket != std::string::npos) {
         const size_t close = field.find(']', bracket + 1);
-        if (close == std::string::npos || field.find('[', bracket + 1) != std::string::npos) return KILN_ERR_INVALID_ARGUMENT;
+        if (close == std::string::npos || field.find('[', bracket + 1) != std::string::npos ||
+            field.find(']', close + 1) != std::string::npos)
+            return KILN_ERR_INVALID_ARGUMENT;
         const std::string parent = field.substr(0, bracket), index = field.substr(bracket + 1, close - bracket - 1);
         const std::string suffix = field.substr(close + 1);
         if (!reg_spec || (!spec && !suffix.empty()) || (!suffix.empty() && (suffix[0] != '.' || suffix.size() == 1))) return KILN_ERR_INVALID_ARGUMENT;
@@ -8088,12 +8105,13 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
         auto leaf = [&](const registry::json& entry) -> std::optional<registry::json> {
             if (suffix.empty()) return entry;
             const std::string key = suffix.substr(1);
-            if (entry.is_object() && entry.contains(key)) return entry[key]; // schema struct leaves may contain dots
+            if (!entry.is_object()) return std::nullopt;
+            if (entry.contains(key)) return entry[key]; // schema struct leaves may contain dots
             const registry::json* value = &entry;
             size_t at = 0;
             while (at < key.size()) {
                 size_t end = key.find('.', at); if (end == std::string::npos) end = key.size();
-                if (!value->is_object() || !value->contains(key.substr(at, end - at))) return std::nullopt;
+                if (!value->is_object() || !value->contains(key.substr(at, end - at))) return registry::json(nullptr);
                 value = &(*value)[key.substr(at, end - at)]; at = end + 1;
             }
             return *value;
@@ -8101,13 +8119,21 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
         if (index.empty() || index == "*") {
             auto values = registry::json::array();
             for (const auto& entry : list) { auto value = leaf(entry); if (!value) return KILN_ERR_UNAVAILABLE; values.push_back(*value); }
-            *out = values.dump(); return KILN_OK;
+            std::string dumped = values.dump();
+            if (limit != SIZE_MAX && dumped.size() > limit) return KILN_ERR_BUFFER_TOO_SMALL;
+            *out = std::move(dumped); return KILN_OK;
         }
+        if (index.size() > 9) return KILN_ERR_INVALID_ARGUMENT;
         size_t n = 0;
-        for (char ch : index) { if (ch < '0' || ch > '9' || n > 4096) return KILN_ERR_INVALID_ARGUMENT; n = n * 10 + static_cast<size_t>(ch - '0'); }
-        if (n >= list.size()) return KILN_ERR_NOT_FOUND;
+        for (char ch : index) { if (ch < '0' || ch > '9') return KILN_ERR_INVALID_ARGUMENT; n = n * 10 + static_cast<size_t>(ch - '0'); }
+        if (n >= list.size()) {
+            *out = parent + " has " + std::to_string(list.size()) + (list.size() == 1 ? " element, no element " : " elements, no element ") + std::to_string(n);
+            return KILN_ERR_UNAVAILABLE;
+        }
         auto value = leaf(list[n]); if (!value) return KILN_ERR_UNAVAILABLE;
-        *out = value->dump(); return KILN_OK;
+        std::string dumped = value->dump();
+        if (limit != SIZE_MAX && dumped.size() > limit) return KILN_ERR_BUFFER_TOO_SMALL;
+        *out = std::move(dumped); return KILN_OK;
     }
     if (!spec) return KILN_ERR_INVALID_ARGUMENT;
     std::string why;
@@ -8119,7 +8145,7 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
     // attr-gear: a field one value with another (regmap sameAs: items.chargeTime, arrowSpeed) reads that field, whose chain holds both
     if (const auto sa = g.in->base.same_as.find(reg_name); sa != g.in->base.same_as.end())
         if (const auto to = sa->second.find(field); to != sa->second.end())
-            return registry_live_read(reg_name, id, to->second, out, exclude_mod, world, null_reason);
+            return registry_live_read(reg_name, id, to->second, out, exclude_mod, world, null_reason, limit);
     const registry::FieldRef ref{reg_name, id, field};
     if (std::find(g.in->result.removed.begin(), g.in->result.removed.end(), registry::EntryRef{reg_name, id}) != g.in->result.removed.end()) return KILN_ERR_NOT_FOUND;
     if (spec->type == registry::FieldType::Map) {
@@ -8135,7 +8161,7 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
             // a key the base calls a named field's place reads that field while it is its place in this world (review of R2d: a data
             // pack may have moved the field; then the key reads its own config)
             if (const auto cov = be->covers.find(field); cov != be->covers.end() && covered_here(reg_name, id, cov->second, key))
-                return registry_live_read(reg_name, id, cov->second, out, exclude_mod, world);
+                return registry_live_read(reg_name, id, cov->second, out, exclude_mod, world, null_reason, limit);
             registry::Value cell;
             std::string kind;
             if (!registry::map_cell(mv->second, key, &kind, &cell)) {
@@ -8145,7 +8171,7 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
             } else if (registry::map_key_spec(field, kind, {}, spec->applies).read_only) {
                 // a kind the raw map only reads (a reference, a scaled config) has no live binding: it reads the base, in a world too,
                 // as a read-only field does
-                return *out = cell.to_json().dump(), KILN_OK;
+                return give_value(cell);
             }
         } else {
             registry::Value m = mv->second;
@@ -8167,8 +8193,7 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
                 for (size_t k = 0; k < c.keys.size(); ++k)
                     if (c.keys[k] == "value" && !(c.list[k].kind == registry::Value::Struct)) c.list[k] = v;
             }
-            *out = m.to_json().dump();
-            return KILN_OK;
+            return give_value(m);
         }
     }
     // review4 NS5: a runtime pass reads the value without the reading mod's own registry rows (its stage edits and live
@@ -8202,16 +8227,15 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
                 if (!registry::evaluate({r}, v, vspec, &next, &why)) return *out = why, KILN_ERR_UNAVAILABLE;
                 v = std::move(next);
             }
-        *out = v.to_json().dump();
-        return KILN_OK;
+        return give_value(v);
     }
     // a read-only field (items.hasDamage, creatures.kind and arsenal) has no live binding: in a world too it reads the base
     if (!g.world || spec->applies == registry::Applies::Restart || spec->read_only || unloaded) {
-        if (auto it = g.in->result.fields.find(ref); it != g.in->result.fields.end()) { *out = it->second.result.to_json().dump(); return KILN_OK; }
+        if (auto it = g.in->result.fields.find(ref); it != g.in->result.fields.end()) return give_value(it->second.result);
         if (const auto added = g.in->result.definitions.find({reg_name, id}); added != g.in->result.definitions.end()) {
             const auto value = added->second.values.find(field);
             if (value == added->second.values.end()) return KILN_ERR_UNAVAILABLE;
-            *out = value->second.to_json().dump(); return KILN_OK;
+            return give_value(value->second);
         }
         if (auto reg = g.in->base.registries.find(reg_name); reg != g.in->base.registries.end())
             for (const auto& entry : reg->second) if (entry.id == id) {
@@ -8221,10 +8245,10 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
                     registry::Value cell;
                     const auto mv = entry.fields.find(map);
                     if (mv == entry.fields.end() || !registry::map_cell(mv->second, key, nullptr, &cell)) return *out = "null", KILN_OK;
-                    *out = cell.to_json().dump(); return KILN_OK;
+                    return give_value(cell);
                 }
                 if (value == entry.fields.end()) return KILN_ERR_UNAVAILABLE;
-                *out = value->second.to_json().dump(); return KILN_OK;
+                return give_value(value->second);
             }
         return KILN_ERR_NOT_FOUND;
     }
@@ -8270,8 +8294,7 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
     }
     auto value = it->second.decode(bytes, nullptr);
     if (!value || (value->numeric() && !std::isfinite(value->as_double()))) return KILN_ERR_UNAVAILABLE;
-    *out = value->to_json().dump();
-    return KILN_OK;
+    return give_value(*value);
 }
 
 // ============================================================== the Gate's definitions binder (DESIGN 1.1, 8.1) ==========

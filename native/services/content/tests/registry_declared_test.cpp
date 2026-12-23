@@ -301,6 +301,21 @@ static void stage_composes_and_reports() {
     CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs", &out, list_text - 1) == KILN_ERR_BUFFER_TOO_SMALL &&
               h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs", &out, list_text) == KILN_OK && out.size() == list_text,
           "a list: one byte short is refused, its length exactly is read");
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[0].item", &out) == KILN_OK && out == R"("game:wood")",
+          "declared indexed struct leaf: inputs[0].item");
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[0].count", &out) == KILN_OK && out == "2",
+          "declared indexed struct leaf: inputs[0].count");
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[0]", &out) == KILN_OK && json::parse(out)["count"] == 2,
+          "declared indexed whole element: inputs[0]");
+    out.clear();
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[9].item", &out) == KILN_ERR_UNAVAILABLE &&
+              out.find("no element 9") != std::string::npos,
+          ("declared out-of-range index reports UNAVAILABLE with element count: " + out).c_str());
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[0].item[0]", &out) == KILN_ERR_INVALID_ARGUMENT,
+          "declared nested list index rejected");
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[-1].item", &out) == KILN_ERR_INVALID_ARGUMENT &&
+              h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "inputs[*].item", &out) == KILN_ERR_INVALID_ARGUMENT,
+          "declared malformed/wildcard index rejected");
     CHECK(h.read(2, "busy-hands:workshops", "faster-saws:kiln-saw", "slots", &out, 0) == KILN_ERR_BUFFER_TOO_SMALL, "a default value measured too");
 
     // a live change of the second mod after the stage, then its revert

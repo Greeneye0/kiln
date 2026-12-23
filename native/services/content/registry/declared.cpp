@@ -1327,23 +1327,43 @@ uint64_t Host::revision() const {
 int Host::read(uint32_t view, const std::string& registry, const std::string& id, const std::string& field, std::string* out, size_t limit) const {
     std::lock_guard lk(mu_);
     const Decl* x = decl_locked(registry);
-    if (!x || (view != 0 && view != 2) || !x->d.spec.field(field)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!x || (view != 0 && view != 2)) return KILN_ERR_INVALID_ARGUMENT;
+    ElementRef elem;
+    bool indexed = false;
+    if (field.find('[') != std::string::npos || field.find(']') != std::string::npos) {
+        std::string err;
+        if (!indexed_read_of(field, &elem, &err)) return KILN_ERR_INVALID_ARGUMENT;
+        const FieldSpec* lf = x->d.spec.field(elem.list);
+        if (!lf || lf->type != FieldType::List) return KILN_ERR_INVALID_ARGUMENT;
+        if (!elem.leaf.empty() && (lf->element != FieldType::Struct || !lf->element_field(elem.leaf))) return KILN_ERR_INVALID_ARGUMENT;
+        indexed = true;
+    } else if (!x->d.spec.field(field)) {
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
     std::string lid = id;
     for (char& c : lid) c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
     const auto res = view == 2 ? resolved_.find(registry) : resolved_.end();
     const Resolved r = res != resolved_.end() ? res->second : base_resolved_locked(*x);
     const auto at = r.index.find(lid);
     if (at == r.index.end()) return KILN_ERR_NOT_FOUND;
+    const std::string& lookup_field = indexed ? elem.list : field;
     const auto& fields = r.entries[at->second].second;
-    const auto f = fields.find(field);
+    const auto f = fields.find(lookup_field);
     const Value* v = f == fields.end() ? nullptr : &f->second;
     if (!v) {
-        const auto d = x->d.defaults.find(field);
+        const auto d = x->d.defaults.find(lookup_field);
         if (d == x->d.defaults.end()) return KILN_ERR_UNAVAILABLE;
         v = &d->second;
     }
-    if (limit != SIZE_MAX && text_size(*v, limit) > limit) return KILN_ERR_BUFFER_TOO_SMALL;  // Codex R4-02: never written whole first
-    *out = dump(v->to_json());
+    Value extracted;
+    const Value* result = v;
+    if (indexed) {
+        std::string why;
+        if (!extract_element(*v, elem, &extracted, &why)) return *out = why, KILN_ERR_UNAVAILABLE;
+        result = &extracted;
+    }
+    if (limit != SIZE_MAX && text_size(*result, limit) > limit) return KILN_ERR_BUFFER_TOO_SMALL;  // Never written whole first.
+    *out = dump(result->to_json());
     return KILN_OK;
 }
 

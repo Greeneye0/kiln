@@ -1670,6 +1670,96 @@ int main(int argc, char** argv) {
         host.reset();
     }
 
+    // ---- Finding 16: stable views reading indexed list elements, leaves, raw map keys, out-of-range, nested lists, and malformed indices
+    {
+        Game h;
+        quests(h);
+        auto e = env(h, generated_schema());
+        e.registry_mapping = [](const std::string& q, std::string* state, std::string* reason) {
+            if (q == "abilities.costs[].fuel") return *state = "unproven", *reason = "not proven yet", true;
+            return *state = "mapped", reason->clear(), true;
+        };
+        e.registry_read = [](const std::string& r, const std::string& id, const std::string& f, std::string* out, size_t limit) -> KilnResult {
+            if (r == "abilities" && id == "game:updraft") {
+                if (f == "costs[0].mana") { *out = "100"; return out->size() > limit ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK; }
+                if (f == "costs[0].stamina") { *out = "null"; return KILN_OK; }
+                if (f == "costs[0]") { *out = R"({"mana":100,"stamina":null})"; return KILN_OK; }
+                if (f == "costs[5].mana") { *out = "costs has 1 element, no element 5"; return KILN_ERR_UNAVAILABLE; }
+                return KILN_ERR_UNAVAILABLE;
+            }
+            if (r == "drops" && id == "game:wolf") {
+                if (f == "entries[2].item") { *out = R"("game:wood")"; return KILN_OK; }
+                if (f == "entries[2].count.min") { *out = "7"; return KILN_OK; }
+                if (f == "entries[2].chance") { *out = "0.25"; return KILN_OK; }
+                if (f == "entries[2]") { *out = R"({"item":"game:wood","count.min":7,"chance":0.25})"; return KILN_OK; }
+                if (f == "entries[9].item") { *out = "entries has 3 elements, no element 9"; return KILN_ERR_UNAVAILABLE; }
+                return KILN_ERR_UNAVAILABLE;
+            }
+            if (r == "items" && id == "game:wood") {
+                if (f == "perks[0]") { *out = R"("game:perk_a")"; return KILN_OK; }
+                if (f == "perks[4]") { *out = "perks has 1 element, no element 4"; return KILN_ERR_UNAVAILABLE; }
+                if (f == "configs.0x727d7f78") { *out = "7"; return KILN_OK; }
+                return KILN_ERR_UNAVAILABLE;
+            }
+            if (r == "balance" && id == "game:balance" && f == "xpPerLevel[2]") { *out = "500"; return KILN_OK; }
+            return KILN_ERR_NOT_FOUND;
+        };
+        e.registry_select = [](const std::string& r, const std::string&, std::string* out) -> KilnResult {
+            if (r == "drops") { *out = R"(["game:wolf"])"; return KILN_OK; }
+            return KILN_ERR_UNAVAILABLE;
+        };
+        views::Service t(std::move(e));
+        std::string r_out;
+        // Indexed struct list leaves and whole struct elements
+        CHECK(t.read("abilities", "game:updraft", "costs[0].mana", &r_out) == KILN_OK && r_out == "100");
+        CHECK(t.read("abilities", "game:updraft", "costs[0].stamina", &r_out) == KILN_OK && r_out == "null");
+        CHECK(t.read("abilities", "game:updraft", "costs[0]", &r_out) == KILN_OK && json::parse(r_out)["mana"] == 100);
+        CHECK(t.read("drops", "game:wolf", "entries[2].item", &r_out) == KILN_OK && r_out == R"("game:wood")");
+        CHECK(t.read("drops", "game:wolf", "entries[2].count.min", &r_out) == KILN_OK && r_out == "7");
+        CHECK(t.read("drops", "game:wolf", "entries[2].chance", &r_out) == KILN_OK && r_out == "0.25");
+        CHECK(t.read("drops", "game:wolf", "entries[2]", &r_out) == KILN_OK && json::parse(r_out)["item"] == "game:wood");
+        // Plain lists indexed by element
+        CHECK(t.read("items", "game:wood", "perks[0]", &r_out) == KILN_OK && r_out == R"("game:perk_a")");
+        CHECK(t.read("balance", "game:balance", "xpPerLevel[2]", &r_out) == KILN_OK && r_out == "500");
+        // Raw map key on stable map field; rejected on non-map fields
+        CHECK(t.read("items", "game:wood", "configs.0x727d7f78", &r_out) == KILN_OK && r_out == "7");
+        CHECK(t.read("items", "game:wood", "maxStack.0x727d7f78", &r_out) == KILN_ERR_NOT_FOUND &&
+              r_out.find("items has no field maxStack.0x727d7f78") != std::string::npos);
+        // Unproven element leaf still refused with its regmap reason
+        CHECK(t.read("abilities", "game:updraft", "costs[0].fuel", &r_out) == KILN_ERR_UNAVAILABLE &&
+              r_out.find("not proven yet") != std::string::npos);
+        // Out-of-range index returns UNAVAILABLE with element count, never "has no entry"
+        CHECK(t.read("abilities", "game:updraft", "costs[5].mana", &r_out) == KILN_ERR_UNAVAILABLE &&
+              r_out.find("costs has 1 element, no element 5") != std::string::npos && r_out.find("has no entry") == std::string::npos);
+        CHECK(t.read("drops", "game:wolf", "entries[9].item", &r_out) == KILN_ERR_UNAVAILABLE &&
+              r_out.find("entries has 3 elements, no element 9") != std::string::npos);
+        CHECK(t.read("items", "game:wood", "perks[4]", &r_out) == KILN_ERR_UNAVAILABLE &&
+              r_out.find("perks has 1 element, no element 4") != std::string::npos);
+        // Unknown entry vs unknown field
+        CHECK(t.read("drops", "game:nobody", "entries[0].item", &r_out) == KILN_ERR_NOT_FOUND &&
+              r_out.find("drops has no entry game:nobody") != std::string::npos);
+        CHECK(t.read("drops", "game:wolf", "entries[0].nope", &r_out) == KILN_ERR_NOT_FOUND &&
+              r_out.find("drops has no field") != std::string::npos);
+        // Nested lists, non-list indexed, malformed, wildcard, empty brackets -> INVALID_ARGUMENT with clear reasons
+        CHECK(t.read("abilities", "game:updraft", "costs[0].ignore[0]", &r_out) == KILN_ERR_INVALID_ARGUMENT &&
+              r_out.find("one level of list") != std::string::npos);
+        CHECK(t.read("items", "game:wood", "maxStack[0]", &r_out) == KILN_ERR_INVALID_ARGUMENT &&
+              r_out.find("not a list") != std::string::npos);
+        CHECK(t.read("abilities", "game:updraft", "costs[-1].mana", &r_out) == KILN_ERR_INVALID_ARGUMENT &&
+              t.read("abilities", "game:updraft", "costs[abc].mana", &r_out) == KILN_ERR_INVALID_ARGUMENT &&
+              t.read("abilities", "game:updraft", "costs[*].mana", &r_out) == KILN_ERR_INVALID_ARGUMENT &&
+              t.read("abilities", "game:updraft", "costs[].mana", &r_out) == KILN_ERR_INVALID_ARGUMENT &&
+              t.read("abilities", "game:updraft", "costs[0", &r_out) == KILN_ERR_INVALID_ARGUMENT);
+        // Batch read_many with indexed stable paths
+        CHECK(t.read_many("drops", R"({"ids":["game:wolf"],"fields":["entries[2].item","entries[2].count.min","entries[9].item"]})", &r_out) == KILN_OK);
+        {
+            const json batch = json::parse(r_out);
+            CHECK(batch["entries"][0]["values"][0] == "game:wood" && batch["entries"][0]["values"][1] == 7 &&
+                  batch["entries"][0]["values"][2].is_null() &&
+                  batch["entries"][0]["reasons"]["2"].get<std::string>().find("entries has 3 elements, no element 9") != std::string::npos);
+        }
+    }
+
     std::printf("registry-view-service-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

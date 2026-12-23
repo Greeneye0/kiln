@@ -3699,6 +3699,34 @@ void drop_stacks_appended() {
     apply_registry_files(clear);
     check(reported("a drop table keeps its stacks (their items and their order)"), "a cleared table is refused: it keeps its stacks");
     check(at<uint32_t>(BOAR_AT + 8) == 2 && at<float>(BOAR_S0 + 0x1C) == 0.5f, "and nothing of it is written");
+
+    // In a running world, registry_live_read reads appended drop stacks via bound live slots (including defaulted count.min = 1)
+    // and reports out-of-range indices as UNAVAILABLE with the element count (never NOT_FOUND).
+    g_files = {{"boar/content/a.json", R"({"registry": {"alter": [
+        {"registry": "drops", "select": {"id": "game:dt_boar"}, "field": "entries", "list": {"append": [{"item": "game:sword_t2", "chance": 0.25}]}},
+        {"registry": "drops", "select": {"id": "game:dt_boar"}, "field": "entries[2].count.max", "op": 5},
+        {"registry": "drops", "select": {"id": "game:dt_boar"}, "field": "entries[3].weight", "op": 4}
+    ]}})"}};
+    const auto live_files = files_of({{"boar", "boar/content/a.json"}});
+    stage(live_files);
+    registry_live_world_begin();
+    apply_registry_files(live_files);
+    {
+        std::string v;
+        check(registry_live_read("drops", "game:dt_boar", "entries[3].item", &v) == KILN_OK && v == "\"game:sword_t2\"",
+              "live read reaches the appended drop entry's item: " + v);
+        check(registry_live_read("drops", "game:dt_boar", "entries[3].count.min", &v) == KILN_OK && v == "1",
+              "live read reaches the appended drop entry's count.min: " + v);
+        check(registry_live_read("drops", "game:dt_boar", "entries[3].chance", &v) == KILN_OK && std::fabs(std::stod(v) - 0.25) < 1e-6,
+              "live read reaches the appended drop entry's chance: " + v);
+        check(registry_live_read("drops", "game:dt_boar", "entries[3].weight", &v) == KILN_OK && std::fabs(std::stod(v) - 4.0) < 1e-6,
+              "live read reaches the appended drop entry's edited weight: " + v);
+        v.clear();
+        check(registry_live_read("drops", "game:dt_boar", "entries[99].item", &v) == KILN_ERR_UNAVAILABLE &&
+                  v.find("entries has 4 elements, no element 99") != std::string::npos,
+              "out-of-range drop index returns UNAVAILABLE with element count: " + v);
+    }
+    registry_live_world_stop();
 }
 
 void drop_table_cleared_table_live() {

@@ -216,7 +216,8 @@ bool registry_live_build_report();
 // null_reason (review-abil): for a null read, why it is null (an entry without the field; a timing moment every event of which
 // a list edit sets: "every event of this moment is set by a list edit (<mod>)").
 KilnResult registry_live_read(const std::string& registry, const std::string& id, const std::string& field, std::string* out,
-                              const std::string& exclude_mod = {}, uint64_t world = 0, std::string* null_reason = nullptr);
+                              const std::string& exclude_mod = {}, uint64_t world = 0, std::string* null_reason = nullptr,
+                              size_t limit = SIZE_MAX);
 RegistryLiveStatus registry_live_status();
 // fix-gate-writes: the refusal rows (n, reason) of the owner's change: the edits its composition left out (none: not its). A client-only
 // field's skip on a server (registry::CLIENT_ONLY_SKIP_REASON) is no refusal and not among them (review-gate-writes).
