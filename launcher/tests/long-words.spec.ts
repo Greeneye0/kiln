@@ -17,21 +17,22 @@ async function open(page: Page, lang: string, url: string) {
 
 /** The page's name is on one line, and its sentence has room for more than a word or two. */
 async function wholeName(page: Page) {
-  // the page's own head: a server's page has the server's above it
+  // the page's own head: a server's page has the server's above it. Measured until it holds: the heads fill in as the page loads
   const head = page.locator(".k-page-head").last();
-  await expect(head.locator(".k-page-title")).toHaveText(/\S/);
-  const at = await head.evaluate((h) => {
-    const lines = (el: Element | null) => {
-      if (!el) return 0;
-      const r = document.createRange(); r.selectNodeContents(el);
-      return new Set([...r.getClientRects()].filter((q) => q.width > 1).map((q) => Math.round(q.top))).size;
-    };
-    const text = h.firstElementChild!.getBoundingClientRect(), acts = h.querySelector(".k-page-actions")!.getBoundingClientRect(), box = h.getBoundingClientRect();
-    return { name: lines(h.querySelector(".k-page-title")), text: text.width, inside: acts.left >= box.left - 1 && acts.right <= box.right + 1 };
-  });
-  expect(at.name).toBe(1);
-  expect(at.text).toBeGreaterThanOrEqual(239);
-  expect(at.inside).toBe(true);
+  await expect(async () => {
+    const at = await head.evaluate((h) => {
+      const lines = (el: Element | null) => {
+        if (!el) return 0;
+        const r = document.createRange(); r.selectNodeContents(el);
+        return new Set([...r.getClientRects()].filter((q) => q.width > 1).map((q) => Math.round(q.top))).size;
+      };
+      const text = h.firstElementChild!.getBoundingClientRect(), acts = h.querySelector(".k-page-actions")!.getBoundingClientRect(), box = h.getBoundingClientRect();
+      return { name: lines(h.querySelector(".k-page-title")), text: text.width, inside: acts.left >= box.left - 1 && acts.right <= box.right + 1 };
+    });
+    expect(at.name).toBe(1);
+    expect(at.text).toBeGreaterThanOrEqual(239);
+    expect(at.inside).toBe(true);
+  }).toPass({ timeout: 10_000 });
 }
 
 for (const look of ["new", "classic"]) for (const lang of LANGS) {
