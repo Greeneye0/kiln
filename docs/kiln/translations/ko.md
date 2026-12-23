@@ -68,7 +68,8 @@ language.name: 한국어. Plural forms: `other` only.
 | combat tally | 전투 집계 | place (saved spot) | 장소 |
 | server characters / capture | 서버 캐릭터 / 가져오기 | lock | 잠금 |
 | runtime part | 구성 요소 | repair (Kiln / an item) | 복구 / 수리 |
-| unlisted link | 일부 공개 링크 | | |
+| unlisted link | 일부 공개 링크 | box (zone shape) | 박스 (a chest is 상자) |
+| step (server simulation) | 스텝 (스텝/초) | stop a server | 중지 (서버를 중지하세요) |
 
 The game's own names for rarities, attributes and skill classes:
 - Rarities: Common 보통, Uncommon 비범, Rare 희귀, Epic 에픽, Legendary 전설.
@@ -84,8 +85,8 @@ Confirm words (common.confirmWord.*): clean 정리, delete 삭제, forget 잊기
   사용자 지정), the zone actions Build / Dismantle 건설 / 해체.
 - **Health.** A survivor's or creature's health is 체력. A server's "Health" (`servers.overview.stat.health`,
   `servers.list.health`) is 성능, since it shows simulation steps per second.
-- **"fresh" and "starter"** in server characters are profile file names as the list shows them, so they stay English
-  where they name a profile.
+- **"fresh" and "starter"** in server characters are profile names. The list shows the first as Fresh, so it stays English;
+  the others show as 스타터 1, 2, …, and are called so.
 - **The flame wordplay.** English uses "lit / put out / light it" for mods switched on and off (servers.mods.*,
   ui.form.flame*, profiles.modList.lit). Korean has no natural equivalent, so these are plain 켜짐 / 꺼짐 / 켜기 /
   끄기, and "The flame decides what loads" became "스위치가 정합니다".
