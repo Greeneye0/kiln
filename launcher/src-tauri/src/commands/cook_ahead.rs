@@ -293,3 +293,65 @@ fn look(game_id: &str) -> Option<(DataDirs, GameInstall)> {
     }
     Some((dirs, install))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::app::{Task, TaskState};
+    use kiln_manage::game::{PathMode, Platform};
+
+    /// The launcher's own part, with the cook tools this build carries and whatever they say of a made-up mod: a wake
+    /// for a game with a mod to cook opens one task, stages it on the mod and ends it with the result; the same wake
+    /// again, with the mod cooked or failed, shows nothing; and nothing waits for that task.
+    #[test]
+    fn a_wake_cooks_in_a_task_of_its_own_and_a_second_one_shows_nothing() {
+        let _serial = crate::folder::test_serial();
+        let dirs = crate::state::dirs().unwrap();
+        let locate = Locate::from_process(None, Some(dirs.root.join("cooktools")), None);
+        if let Err(e) = kiln_manage::cooktools::locate(&locate) {
+            eprintln!("skipped: no Python for the cook tools here: {}", e.message);
+            return;
+        }
+        let root = kiln_manage::library::TempDir::new(&std::env::temp_dir(), "cook-ahead").unwrap();
+        let path = root.path().join("game");
+        let folder = path.join("kiln/profiles/p/kiln/horse");
+        std::fs::create_dir_all(folder.join("assets")).unwrap();
+        std::fs::write(folder.join("kiln.mod.json"),
+            br#"{"id":"horse","name":"Horse","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll"}"#).unwrap();
+        std::fs::write(folder.join("assets/cook.json"), br#"{"format":1,"tool":"modelcook","out":"cooked","steps":[]}"#).unwrap();
+        std::fs::write(path.join("kiln/profile.json"),
+            br#"{"format":1,"id":"p","generation":1,"mods":{"kiln":[{"id":"horse","path":"profiles/p/kiln/horse","enabled":true}]}}"#).unwrap();
+        let install = GameInstall { id: "cook-ahead-test".into(), kind: GameKind::Client, path, exe: "enshrouded.exe".into(),
+            app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: Platform::Proton, prefix: None, build_id: Some("100".into()),
+            exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into() };
+        kiln_manage::game::write_record(&dirs, &install, None).unwrap();
+
+        let tasks: Arc<Mutex<Vec<Task>>> = Default::default();
+        let heard = tasks.clone();
+        let sink = Sink::Fn(Arc::new(move |event: &str, value: serde_json::Value| {
+            if event == crate::events::TASK {
+                heard.lock().unwrap().push(serde_json::from_value(value).unwrap());
+            }
+        }));
+        cook_ahead(&sink, &install.id);
+        let until = Instant::now() + Duration::from_secs(90);
+        let ended = loop {
+            if let Some(t) = tasks.lock().unwrap().iter().find(|t| t.state != TaskState::Running) {
+                break t.clone();
+            }
+            assert!(Instant::now() < until, "no cook task ended: {:?}", tasks.lock().unwrap());
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        assert_eq!((ended.kind.as_str(), ended.state), (TASK_KIND, TaskState::Done), "{ended:?}");
+        assert_eq!(ended.stage.as_deref(), Some("cook-ahead-test/horse"));
+        let result = ended.result.unwrap();
+        assert_eq!((&result["gameId"], &result["joined"], &result["mods"][0]["id"]),
+            (&"cook-ahead-test".into(), &false.into(), &"horse".into()), "{result}");
+        assert!(crate::commands::app::begin_alone(|running| !running.iter().any(|t| t.starts_with("Cook mods"))));
+
+        let heard_before = tasks.lock().unwrap().len();
+        cook_ahead(&sink, &install.id);
+        std::thread::sleep(GATHER * 3);
+        assert_eq!(tasks.lock().unwrap().len(), heard_before, "{:?}", tasks.lock().unwrap());
+    }
+}
