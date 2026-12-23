@@ -102,7 +102,6 @@ public sealed class RoutineTravelTests : IDisposable
         RoutineTravelDriver.FreeOf = (e, _) => _free.TryGetValue(e, out var n) ? n : 0;
         RoutineTravelDriver.Book = () => _book;
         RoutineTravelDriver.Session = () => 1;
-        RoutineTravelDriver.OwnerLoaded = _ => true;
         RoutineTravelDriver.Leash = _leash;
         RoutineTravelDriver.VillagerOf = npc => new Villager(new EntityId(1000 + npc), npc);
         RoutineTravelDriver.Log = (_, _) => { };
@@ -1042,13 +1041,33 @@ public sealed class RoutineTravelTests : IDisposable
     }
 
     [Fact]
-    public void A_restart_drops_the_saved_jobs_of_mods_that_are_not_there_and_older_books_have_none()
+    public void A_saved_job_waits_for_a_mod_that_is_not_there_and_older_books_have_none()
     {
-        _book.Jobs.Add(new SavedJob { Id = Guid.NewGuid(), Mod = "gone", Station = "mill", NpcId = 1 });
-        _book.Jobs.Add(new SavedJob { Id = Guid.NewGuid(), Mod = Mod, Station = "mill", NpcId = 2 });
-        RoutineTravelDriver.OwnerLoaded = mod => mod == Mod;
+        // the effect began (its ingredients may be gone) and its mod is missing at this start: the job is not lost
+        var id = Guid.NewGuid();
+        _book.Jobs.Add(new SavedJob { Id = id, Mod = Mod, Station = "mill", NpcId = 1 });
+        _book.Jobs.Add(new SavedJob { Id = Guid.NewGuid(), Mod = "", Station = "mill", NpcId = 2 });  // no job at all
         RoutineTravelDriver.Restored(_book);
-        Assert.Equal([Mod], _book.Jobs.Select(j => j.Mod));
+        Step();
+        Assert.Equal(id, Assert.Single(_book.Jobs).Id);
+
+        // a later start has the mod: its job is done under the same id, once
+        var later = System.Text.Json.JsonSerializer.Deserialize<RoutineBook>(System.Text.Json.JsonSerializer.Serialize(_book))!;
+        RoutineTravelDriver.Forget();
+        Fakes();
+        RoutineTravelDriver.Book = () => later;
+        RoutineTravelDriver.Restored(later);
+        var replay = new List<RoutineJob>();
+        RoutineTravelDriver.Define(_mod, "mill", new RoutineStation
+        {
+            Spots = [SpotA],
+            Work = job => { replay.Add(job); return System.Threading.Tasks.Task.FromResult(RoutineJobOutcome.Done); },
+        });
+        Step();
+        Step();
+        var again = Assert.Single(replay);
+        Assert.Equal((id, true), (again.Id, again.Replay));
+        Assert.Empty(later.Jobs);
 
         var older = System.Text.Json.JsonSerializer.Deserialize<RoutineBook>("""{"Format":1,"World":"w","LastRevision":3,"Assignments":[],"RemovedByOwner":[]}""")!;
         Assert.Empty(older.Jobs);

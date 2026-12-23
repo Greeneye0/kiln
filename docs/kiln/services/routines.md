@@ -216,7 +216,8 @@ cycles under one invocation until the job is settled. A station (`RoutineStation
   invocation if it still exists. Exceptions and cancellation give `Failed`.
 - **Recovery.** Before calling `Work`, Kiln records the job id, worker, station and spot in the world’s routine book.
   A save containing unfinished work allows another call with that id, `Replay = true` and invocation zero when
-  the owning mod defines the station again. If the book or travel service was unavailable, Kiln retries
+  the owning mod defines the station again, also when the mod was missing for some world starts in between.
+  If the book or travel service was unavailable, Kiln retries
   recovery before seating new workers when both return. Kiln checks access again before each replay, even
   when several jobs use the same station. The spot index must still exist. If the station returns
   late, replay waits for any effect already using its worker or spot, or holding stock or slots that
