@@ -221,6 +221,11 @@ What a body's setup and orders change in kiln.creatures (its faction, level and 
 is the defining mod's change, as every creature change is a mod's: Kiln.Pets makes it as that mod, and a pet no loaded
 mod defines gets no body (`BodyRefused`).
 
+**A pet in the air.** Kiln.Pets walks a pet and never flies it. A mod flies its own pet by taking its body (`PetSnapshot.Body`)
+with a `Ridden` lease, as a ride does: the pet's lease waits, nobody walks it or puts it next to its owner, and after the
+release it follows again. Land it first. An example:
+[flying without a rider](creature-control.md#flying-without-a-rider).
+
 **An order may wait for the body** (since 0.2.0-dev.33.28; before, a Follow or Stay then cost the pet its body after 5 s). The game
 makes a body ready for gameplay only while a player is near it, and the broker grants an input lease on a ready body only.
 - **What waits:** an order that takes another lease while the body is not ready: Follow after Stay, Stay after Follow, an

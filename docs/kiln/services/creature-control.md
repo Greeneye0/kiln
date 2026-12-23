@@ -383,6 +383,79 @@ flew already is stopped in its first step under Kiln. The first `TakeOff`, `Driv
 `CheckLanding` or `Land` of your mod on a flight moves that flight to the newer rules on this page. Listening to the event
 does not. A flight on a ride always has the newer ones.
 
+#### Flying without a rider
+
+Every flight call takes a lease of the mod's own, so a creature without a rider flies, turns, hits and lands with the same
+calls as a ridden one. Only `RideSeats` needs a ride. Which lease to ask for depends on whose creature it is:
+
+- **A creature of the game or of your mod**, a wild one too: `ControlRole.PetFollow`. Its AI is off while you hold it and comes
+  back when you release it.
+- **A pet of `Kiln.Pets`**: `ControlRole.Ridden`. The pet's own `PetFollow` lease belongs to `Kiln.Pets`, and a second one is
+  refused as `Busy`; `Ridden` stands above it, with a rider or without. The pet's lease waits meanwhile: `Kiln.Pets` neither
+  walks the pet nor puts it next to its owner, however far it flies. After your release it goes on following. It needs
+  `creature_control.flight.ridden` as well.
+
+Three things to know:
+
+- **Land first, then release.** Neither Kiln nor `Kiln.Pets` lands a creature that is given back in the air.
+- A pet you hold can't be mounted, because a seat needs the same `Ridden` lease. Release yours, then board.
+- The game runs a creature only while a player is near it. A lease on one that sleeps stays `Pending`, and a creature you fly
+  away from everybody can stop where it is until somebody comes.
+
+This one brings a creature through the air to a place, for a pegasus that comes when it is called. With `stay` it keeps
+flying there instead of landing: give it a place beside an owner who flies themselves, new in every step, and it follows them.
+
+```csharp
+using System.Numerics;
+
+private const float Above = 8, Fastest = 14;   // metres over the place, m/s
+
+// Asks for the creature. Null: somebody rides it, or it isn't yours to take.
+private static async Task<ControlLeaseId?> Take(EntityRef creature, bool pet)
+{
+    if (!Capabilities.Is("kiln.creature_control") || !Capabilities.Is("creature_control")) return null;
+    if (!Capabilities.Is("creature_control.flight") || !Capabilities.Is("creature_control.flight.landing")) return null;
+    if (pet && !Capabilities.Is("creature_control.flight.ridden")) return null;
+    var asked = CreatureControl.Acquire(creature, pet ? ControlRole.Ridden : ControlRole.PetFollow, CreatureControl.NewRequestId());
+    if (!asked.Ok) return null;
+    if ((await CreatureControl.WaitActive(asked.Lease, 5)).Ok) return asked.Lease;
+    _ = CreatureControl.Release(asked.Lease);
+    return null;
+}
+
+// Once every server step until it says false: up, over to the place, down on it, and given back.
+private static bool FlyTo(ControlLeaseId lease, EntityRef creature, WorldPosition place, bool stay)
+{
+    if (!Capabilities.Is("kiln.creature_control") || !Capabilities.Is("creature_control.flight")) return false;
+    if (!Capabilities.Is("creature_control.flight.landing")) return false;
+    if (CreatureControl.Inspect(lease) is not { CanDrive: true } now || World.Position(creature.Id) is not { } at) return false;
+    var way = new Vector3((float)(place.X - at.X), 0, (float)(place.Z - at.Z));
+    var there = way.Length() < 3;
+    var flight = CreatureControl.ReadFlight(now);
+    if (flight.Phase == FlightPhase.Grounded)
+    {
+        if (there && !stay)
+        {
+            _ = CreatureControl.Release(lease);
+            return false;
+        }
+        if (flight.TakeOff != FlightResult.Accepted) return true;   // not yet
+        _ = CreatureControl.TakeOff(now, new FlightTakeOff { Style = TakeOffStyle.Running });
+    }
+    if (flight.Phase == FlightPhase.Landing) return true;           // it comes down by itself
+    if (there && !stay && CreatureControl.Land(now).Ok) return true;
+    // Straight there, slower the nearer it is. Where it can't land it waits above: give it another place.
+    var up = Math.Clamp((float)(place.Y + Above - at.Y), -4, 6);
+    var level = there ? Vector3.Zero : Vector3.Normalize(way) * MathF.Min(Fastest, way.Length());
+    _ = CreatureControl.DriveFlightVelocity(now, new FlightVelocity(level + Vector3.UnitY * up, level));
+    return true;
+}
+```
+
+The way isn't checked for you: `FlightReading.Contact` says when the creature hit something, and a ray along the way sees it
+earlier. The calls and both leases are tested against Kiln's own model of the game; the example compiles, and nobody has
+seen it in a running game yet.
+
 ### Movement profiles
 
 `StartFlight(authority)` selects `kiln:hover` and `StartMomentumFlight(authority)` selects `kiln:momentum` in the

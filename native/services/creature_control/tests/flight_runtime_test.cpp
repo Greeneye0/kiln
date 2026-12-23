@@ -4224,6 +4224,64 @@ void steered(Harness& h, KilnEntity id, int steps = 1) {
     }
 }
 
+// The whole way of a creature nobody rides, as docs/kiln/services/creature-control.md shows it: from the ground up, along with a
+// lean, down again and given back. Under a mod's own PetFollow lease, and under its Ridden lease above the one that Kiln.Pets
+// holds on a pet: that one waits, and has the body again afterwards.
+void test_flight_without_a_rider() {
+    for (const bool pet : {false, true}) {
+        Harness h;
+        CHECK(h.register_flight());
+        h.tick();
+        constexpr KilnEntity id = 3299;
+        auto& body = h.add_entity(id);
+        body.actor_flags = kReadyBit | kGroundedBit;
+        body.position = {0, 0, 0};
+        body.collider_ground_distance = 0;
+        KilnControlState pets{};
+        if (pet) pets = h.grant_lease(id, KILN_CONTROL_ROLE_PET_FOLLOW, kOther);
+        const auto lease = h.grant_lease(id, pet ? KILN_CONTROL_ROLE_RIDDEN : KILN_CONTROL_ROLE_PET_FOLLOW);
+        const auto a = h.authority_of(lease);
+        CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED && h.read(a).take_off == KILN_FLIGHT_ACCEPTED);
+        if (pet) {
+            // The pet's own lease flies nothing meanwhile.
+            const auto theirs = h.authority_of(pets);
+            CHECK(h.read(theirs, kOther).result == KILN_FLIGHT_NO_AUTHORITY);
+            CHECK(h.fly(theirs, {1, 0, 0}, {1, 0, 0}, kOther) == KILN_FLIGHT_NO_AUTHORITY);
+        }
+        const auto up = h.take_off(a, KILN_TAKE_OFF_RUNNING);
+        CHECK(up.result == KILN_FLIGHT_ACCEPTED && up.phase == KILN_FLIGHT_TAKING_OFF);
+        CHECK(h.fly(a, {4, 6, 0}) == KILN_FLIGHT_ACCEPTED);
+        steered(h, id);
+        body.actor_flags = kReadyBit | kFlyingBit;
+        body.position = {5, 8, 0};
+        body.collider_ground_distance = 8;
+        for (int i = 0; i < 8; ++i) {
+            uint32_t res = 99;
+            CHECK(h.pivot_order(a, turned(90, 0, 3 * i), {0, 1.4f, 0}, &res, {14, 0, 0}) == KILN_OK && res == KILN_FLIGHT_ACCEPTED);
+            steered(h, id);
+            CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE && degrees_between(body.orientation, turned(90, 0, 3 * i)) < 0.01);
+        }
+        body.position = {30, 0.2, 0};
+        body.collider_ground_distance = 0;
+        steered(h, id, 8);
+        CHECK(h.land(a).refusal == KILN_LANDING_OK);
+        for (int i = 0; i < 10 && !h.stops(); ++i) steered(h, id);
+        CHECK(h.stops() == 1);
+        body.actor_flags = kReadyBit | kGroundedBit;
+        h.tick();
+        CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED);
+        CHECK(h.broker.release(kOwner, a.lease) == KILN_OK);
+        h.tick(8);
+        CHECK(h.read(a).result == KILN_FLIGHT_NO_AUTHORITY);
+        if (!pet) continue;
+        KilnControlState back{};
+        back.size = sizeof back;
+        CHECK(h.broker.query(pets.lease, &back) == KILN_OK && back.lease_state == KILN_CONTROL_ACTIVE);
+        CHECK(back.transition_sequence != pets.transition_sequence);
+        CHECK(h.read(h.authority_of(back), kOther).phase == KILN_FLIGHT_GROUNDED);
+    }
+}
+
 // From the stop event on the touchdown is the engine's: nothing breaks it off, and the answers say so.
 void test_touchdown_belongs_to_the_engine() {
     Harness h;
@@ -5704,6 +5762,7 @@ int main() {
     test_pivot_in_a_running_landing();
     test_pivot_input();
     test_world_edge();
+    test_flight_without_a_rider();
     test_touchdown_belongs_to_the_engine();
     test_flight_body();
     test_flight_body_missing();
