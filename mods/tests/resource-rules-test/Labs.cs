@@ -55,8 +55,13 @@ public sealed partial class ResourceRulesTestMod
             _dog.Arm("lab 2: Content.ReloadPacks with the x3 rule", 120);
             Content.ReloadPacks();
             _dog.Arm("lab 2", 600);
+            await Reloaded(v, scaleP);
         }
-        finally { File.WriteAllText(file, text); }
+        finally { File.WriteAllText(file, text); }   // only now: Kiln watches the file and applies the x2 again
+    }
+
+    private async Task Reloaded(ReflectedResource v, string scaleP)
+    {
         await Steps(15);
         var want3 = 3 * _baseSight;
         Check(Near(Num(v[P(v, Brain, Sight)]), want3),
