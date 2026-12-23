@@ -67,7 +67,9 @@
 #include "elevation.h"
 #include "log_level.h"
 #include "own_skip.h"
+#include "pass_progress.h"
 #include "play_once.h"
+#include "prepass_guard.h"
 #include "profile_gate.h"
 #include "sf_internal.h"
 #include "startup_pass.h"
@@ -102,6 +104,9 @@ using KfcStatusFn = void(__cdecl*)(char*, size_t);
 using UpdateStep = size_t(__cdecl*)(char*, size_t);
 // the fork's restore-only entry (kiln/abi/restore_clean.h)
 using RestoreClean = int32_t(__cdecl*)(const wchar_t* game, char* reason, size_t reason_size);
+// the fork's optional startup progress export (kiln/abi/prepare_ahead.h)
+using PassProgressCb = void(__cdecl*)(const char*, const char*, const char*, uint32_t, uint32_t, void*);
+using SetPassProgress = void(__cdecl*)(PassProgressCb, void*);
 static_assert(play_once::kWarn == KILN_LOG_WARN && play_once::kInfo == KILN_LOG_INFO);
 
 HMODULE g_runtime = nullptr, g_kfc = nullptr;
@@ -1184,7 +1189,129 @@ void play_once_threw() {
     }
 }
 
+// Settles any running or crashed background pre-start pass (kiln-prepass.exe) before kiln-eml or the game opens
+// .kfc / .kfc_resources files. Runs once per process from kiln_plugin_early (and on_ready if loaded directly).
+// Fast path: if no prepass files or incomplete stage exist, returns immediately without writing anything.
+void settle_prepass_before_start() {
+    static std::atomic<bool> done{false};
+    if (done.exchange(true)) return;
+    if (!g_api) return;
+    const auto game = api_path(KILN_PATH_GAME);
+    const auto state = api_path(KILN_PATH_STATE);
+    if (!game_dir_problem(game).empty()) return;
+    const bool server = !(g_api->size >= offsetof(KilnApi, side) + sizeof(void*) && g_api->side() == KILN_SIDE_CLIENT);
+    const char* stem = server ? "enshrouded_server" : "enshrouded";
+
+    std::error_code ec;
+    const auto lock_path = game / prepass_guard::kLockRel;
+    const auto state_path = game / prepass_guard::kStateRel;
+    const bool lock_exists = std::filesystem::symlink_status(lock_path, ec).type() != std::filesystem::file_type::not_found;
+    ec.clear();
+    const bool state_exists = std::filesystem::symlink_status(state_path, ec).type() != std::filesystem::file_type::not_found;
+    ec.clear();
+    if (!lock_exists && !state_exists && !prepass_guard::has_unclean_artifacts(game, stem)) return;
+
+    const auto canonical = std::filesystem::canonical(game, ec);
+    const auto event_name = to_wide(prepass_guard::stop_event_name_utf8(to_utf8((ec ? game : canonical).wstring())));
+    HANDLE lock_handle = INVALID_HANDLE_VALUE;
+
+    prepass_guard::Ops ops;
+    ops.try_acquire_lock = [&]() -> bool {
+        if (lock_handle != INVALID_HANDLE_VALUE) return true;
+        const DWORD attrs = GetFileAttributesW(lock_path.c_str());
+        if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+            return false;
+        std::error_code dir_ec;
+        std::filesystem::create_directories(lock_path.parent_path(), dir_ec);
+        HANDLE h = CreateFileW(lock_path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                               nullptr, OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return false;
+        BY_HANDLE_FILE_INFORMATION info{};
+        OVERLAPPED ov{};
+        if (!GetFileInformationByHandle(h, &info) ||
+            (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+            !LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, MAXDWORD, MAXDWORD, &ov)) {
+            CloseHandle(h);
+            return false;
+        }
+        lock_handle = h;
+        return true;
+    };
+    ops.release_lock = [&]() {
+        if (lock_handle != INVALID_HANDLE_VALUE) {
+            OVERLAPPED ov{};
+            UnlockFileEx(lock_handle, 0, MAXDWORD, MAXDWORD, &ov);
+            CloseHandle(lock_handle);
+            lock_handle = INVALID_HANDLE_VALUE;
+        }
+    };
+    ops.signal_stop = [&]() {
+        if (HANDLE ev = OpenEventW(EVENT_MODIFY_STATE, FALSE, event_name.c_str())) {
+            SetEvent(ev);
+            CloseHandle(ev);
+        }
+    };
+    ops.terminate_verified = [](uint32_t pid, uint64_t create_time) -> bool {
+        if (pid == 0 || pid == GetCurrentProcessId()) return false;
+        HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, FALSE, pid);
+        if (!proc) return false;
+        bool verified = true;
+        if (create_time != 0) {
+            FILETIME ct{}, et{}, kt{}, ut{};
+            if (!GetProcessTimes(proc, &ct, &et, &kt, &ut)) {
+                verified = false;
+            } else {
+                const uint64_t actual =
+                    (static_cast<uint64_t>(ct.dwHighDateTime) << 32) | static_cast<uint64_t>(ct.dwLowDateTime);
+                if (actual != create_time) verified = false;
+            }
+        }
+        if (verified) {
+            wchar_t image[32768]{};
+            DWORD len = 32768;
+            if (!QueryFullProcessImageNameW(proc, 0, image, &len)) {
+                verified = false;
+            } else {
+                const auto file = std::filesystem::path(std::wstring(image, len)).filename().wstring();
+                if (_wcsicmp(file.c_str(), L"kiln-prepass.exe") != 0) verified = false;
+            }
+        }
+        const bool killed = verified && TerminateProcess(proc, 11) != 0;
+        CloseHandle(proc);
+        return killed;
+    };
+    ops.sleep_ms = [](uint32_t ms) { Sleep(ms); };
+    ops.now_unix = []() -> int64_t { return static_cast<int64_t>(std::time(nullptr)); };
+    ops.atomic_replace = [](const std::filesystem::path& src, const std::filesystem::path& dst) -> bool {
+        return MoveFileExW(src.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    };
+
+    const auto res = prepass_guard::settle(game, stem, ops);
+    switch (res.kind) {
+        case prepass_guard::SettleKind::Idle:
+            break;
+        case prepass_guard::SettleKind::FinishedBeforeStart:
+            logf(KILN_LOG_INFO, "ShroudForge pre-start pass: %s", res.detail.c_str());
+            break;
+        case prepass_guard::SettleKind::StoppedRunning:
+        case prepass_guard::SettleKind::RepairedDead:
+            logf(KILN_LOG_WARN, "ShroudForge pre-start pass: %s%s", res.detail.c_str(),
+                 res.repair.repaired ? " (repaired incomplete asset stage)" : "");
+            break;
+        case prepass_guard::SettleKind::TimedOut:
+        case prepass_guard::SettleKind::Error:
+            logf(KILN_LOG_ERROR,
+                 "ShroudForge pre-start pass could not be settled safely (%s): stopping this start so the game does "
+                 "not open half-written files",
+                 res.detail.c_str());
+            g_state = state;
+            finish("failed", "ShroudForge pre-start pass could not be settled safely: " + res.detail);
+            ExitProcess(ERROR_SHARING_VIOLATION);
+    }
+}
+
 void KILN_CALL on_ready(void*) {
+    settle_prepass_before_start();
     if (g_play_once) {
         if (g_play_once_ran) return;  // one restore per process
         g_play_once_ran = true;
@@ -1505,6 +1632,35 @@ void KILN_CALL on_ready(void*) {
             }
         } end{progress, task};
         if (task) progress->update(task, str(words.line), 0, 0);  // no total: the bar moves on its own
+        const auto set_progress = reinterpret_cast<SetPassProgress>(
+            reinterpret_cast<void*>(GetProcAddress(g_runtime, "shroudforge_set_pass_progress")));
+        struct ProgressBridge {
+            const KilnProgressApi* api;
+            uint64_t task;
+        } bridge{ok ? progress : nullptr, task};
+        struct ProgressGuard {
+            SetPassProgress fn;
+            ~ProgressGuard() {
+                if (fn) invoke_void(fn, static_cast<PassProgressCb>(nullptr), static_cast<void*>(nullptr));
+                pass_progress::current().end();
+            }
+        } progress_guard{set_progress};
+        pass_progress::current().begin("prepare");
+        if (set_progress) {
+            const auto cb = [](const char* stage, const char* mod_id, const char* mod_name, uint32_t cur,
+                               uint32_t total, void* user) {
+                pass_progress::current().update(stage ? stage : "", mod_id ? mod_id : "", mod_name ? mod_name : "", cur,
+                                                total);
+                const auto* b = static_cast<const ProgressBridge*>(user);
+                if (!b || !b->api || !b->task) return;
+                const auto snap = pass_progress::current().read();
+                if (snap.total > 0 && snap.stage == "mod") {
+                    const std::string line = pass_progress::format_line(snap);
+                    b->api->update(b->task, KilnStr{line.data(), line.size()}, snap.current, snap.total);
+                }
+            };
+            invoke_void(set_progress, static_cast<PassProgressCb>(cb), static_cast<void*>(&bridge));
+        }
         invoke(prepare, &prepared, g_game.wstring().c_str());
     }
     const double prep_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -1539,6 +1695,14 @@ void KILN_CALL on_ready(void*) {
         logf(KILN_LOG_INFO, "%s", startup_pass::line(pass, prep_ms).c_str());
         set_status("startupPass", startup_pass::word(pass.kind));
         set_status("startupPassAt", pass.completed_at > 0 ? nlohmann::json(pass.completed_at) : nlohmann::json());
+        const auto prepass_text = read_text_if_there(g_game / prepass_guard::kStateRel);
+        const auto hit = prepass_guard::came_from_prepass(view(prepass_text), pass,
+                                                          g_server ? "enshrouded_server" : "enshrouded");
+        set_status("prepass", hit.from_prepass);
+        if (hit.from_prepass) {
+            logf(KILN_LOG_INFO, "%s", prepass_guard::hit_line(hit).c_str());
+            set_status("prepassMs", std::round(hit.took_ms));
+        }
     }
     // Both DLLs and ABI were validated together before startup preparation.
 
@@ -1635,6 +1799,9 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_early(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
     const auto result = kiln_plugin_main(api, owner, info);
     if (result != KILN_OK) return result;
+    // Condition 1: settle any running or crashed background pre-start pass before kiln-eml or the game opens .kfc.
+    try { ksf::settle_prepass_before_start(); }
+    catch (...) { return KILN_ERR_INTERNAL; }
     if (ksf::play_once_start()) {
         // "Play once: Without mods" (play_once.h): restore-only, in this plugin's early on_ready. The core runs kiln-eml's
         // on_ready first (early_plugins.h provider_before): kiln-eml puts its own output back and keeps the install lock,
