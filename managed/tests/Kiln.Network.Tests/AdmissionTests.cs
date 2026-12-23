@@ -48,7 +48,7 @@ public sealed class AdmissionTests : IDisposable
         public int Send(uint peer, byte[] frame)
         {
             Sent.Enqueue((peer, frame));
-            return NetNative.Ok;
+            return frame.Length <= MaxFrameBytes ? NetNative.Ok : NetNative.TooBig;
         }
         public uint MaxFrameBytes = 1200;
         public readonly ConcurrentDictionary<uint, string> Names = new();

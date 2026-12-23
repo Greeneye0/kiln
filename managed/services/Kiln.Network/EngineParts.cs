@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // What NetEngine does with a handshake in parts (HandshakeParts.cs): the offers, pulls and parts of both sides, the wait and the hold of a
 // join, and the deadline (docs/kiln/network.md "A handshake in parts"). The server side runs on the tick thread, the client side on the
-// client's main thread, as the rest of the engine does.
+// client's main thread, as the rest of the engine does; what another thread changes there waits for its next step (UpdateHello).
 namespace Kiln;
 
 internal static partial class NetEngine
@@ -323,7 +323,8 @@ internal static partial class NetEngine
         if (!done) return;
         if (!parts.Open) parts.Deadline = null;
         if (o.Channels is { } channels) parts.Acked = channels;
-        ReleaseHeldBack(link);
+        // the channels held back until the server had this HELLO
+        if (link.State == NetPeerState.Ready) NetChannelReady.Later(link, RemapClientChannels(link));
     }
 
     // While the handshake moves, the HELLO's own retries wait.
@@ -342,7 +343,8 @@ internal static partial class NetEngine
     {
         var parts = link.Parts;
         var now = PartsNow;
-        if (now >= parts.Deadline && ClientWaits(link))
+        // (a joining client's offer nobody pulled is the HELLO's retries' to end)
+        if (now >= parts.Deadline && (link.State != NetPeerState.Connecting || ClientWaits(link)))
         {
             var joining = link.State == NetPeerState.Connecting;
             var line = joining
@@ -357,12 +359,31 @@ internal static partial class NetEngine
         RetryParts(link, now);
     }
 
-    /// <summary>The server has the HELLO that names the channels held back: they are mapped now.</summary>
-    private static void ReleaseHeldBack(NetPeer link)
+    // The thread the client role runs on: whichever brought the last frame, connection event or step of the client.
+    private static volatile int _clientThread;
+
+    private static void OnClientSide() => _clientThread = Environment.CurrentManagedThreadId;
+
+    /// <summary>The server hears what changed here (channels, language, a service's property). On the client's own thread at once; from
+    /// any other (a mod's own thread, a hosted world's tick thread), and while a HELLO is on its way in parts, at the client's next step:
+    /// only the client's thread touches a handshake in parts, and many changes in a row are one HELLO.</summary>
+    private static void UpdateHello(NetPeer link)
     {
-        if (link.Parts.HeldBack is null) return;
-        link.Parts.HeldBack = null;
-        if (link.State != NetPeerState.Ready) return;
+        var parts = link.Parts;
+        if (_clientThread != Environment.CurrentManagedThreadId || parts.Out.ContainsKey(Wire.Type.Hello))
+        {
+            parts.HelloDue = true;
+            return;
+        }
+        parts.HelloDue = false;  // before the HELLO is built: what changes from here on asks again
+        SendHello(link, update: true);
+    }
+
+    /// <summary>The client's step: the HELLO that <see cref="UpdateHello"/> left for it, then the channels it names.</summary>
+    private static void SendDueHello(NetPeer link)
+    {
+        if (!link.Parts.HelloDue || link.State != NetPeerState.Ready || link.Parts.Out.ContainsKey(Wire.Type.Hello)) return;
+        UpdateHello(link);
         NetChannelReady.Later(link, RemapClientChannels(link));
     }
 }

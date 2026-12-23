@@ -382,7 +382,7 @@ internal static partial class NetEngine
     // the server's ready-peer path refreshes Properties without admitting or reconnecting the peer again.
     internal static void RefreshHandshake()
     {
-        if (_link is { State: NetPeerState.Ready } link) SendHello(link, update: true);
+        if (_link is { State: NetPeerState.Ready } link) UpdateHello(link);
     }
 
     private static void OnChannelsChanged()
@@ -391,16 +391,16 @@ internal static partial class NetEngine
         if (Game.IsTickThread) BroadcastChannelTable();
         else lock (Lock) _tableDirty = true;
         // Client role: tell the server which channels we have now. In a world this game hosts, a channel it opened reaches its own
-        // server at once (RemapClientChannels); the HELLO goes first, so the server knows it before any message on it.
+        // server at once (RemapClientChannels), which knows it before any message on it (ServerFrame).
         if (_link is { State: NetPeerState.Ready } link)
         {
-            SendHello(link, update: true);  // first: a HELLO in parts holds the new channel back until the server has it
+            UpdateHello(link);  // first: until the server has it, the new channel is held back (RemapClientChannels)
             var added = RemapClientChannels(link);
             NetChannelReady.Later(link, added);  // at the next client tick: the opener adds its Ready handler first
         }
     }
 
-    private static bool _tableDirty;
+    private static volatile bool _tableDirty;
 
     private static void BroadcastChannelTable()
     {
@@ -423,6 +423,7 @@ internal static partial class NetEngine
     {
         if (peer == NetNative.PeerServer)
         {
+            OnClientSide();
             NetLibrarySession.Reserved?.CloseClient();
             if (up)
             {
@@ -493,6 +494,7 @@ internal static partial class NetEngine
         }
         if (peer == NetNative.PeerServer)
         {
+            OnClientSide();
             ClientFrame(type, frame);
             return;
         }
@@ -626,6 +628,9 @@ internal static partial class NetEngine
 
     private static void ServerFrame(NetPeer p, Wire.Type type, ReadOnlySpan<byte> frame)
     {
+        // A channel another thread opened since the last step: the hosting game may send on it already, and a client gets the table that
+        // names it before anything on it.
+        if (_tableDirty) BroadcastChannelTable();
         // A HELLO is free; so is the part this server asked for. Every other frame takes a token, an offer and a Pull too.
         if (type != Wire.Type.Hello && !(type == Wire.Type.Part && AskedPart(p, frame)) && !TakeTokens(p, frame.Length))
         {
@@ -1442,7 +1447,9 @@ internal static partial class NetEngine
     internal static void ClientUiFrame()
     {
         NetLibrarySession.Reserved?.CheckClient();
-        if (_link is not { State: NetPeerState.Connecting } || !Lifecycle.ModsLoaded) return;
+        // in the game only for a handshake that waits for it: the world may still be loading
+        if (_link is not { } link || !Lifecycle.ModsLoaded ||
+            link.State != NetPeerState.Connecting && !(link.State == NetPeerState.Ready && (link.Parts.HelloDue || link.Parts.Open))) return;
         var prev = ModContext.CurrentMod;
         ModContext.CurrentMod = null;  // Kiln's own work, not a mod's
         try
@@ -1474,9 +1481,11 @@ internal static partial class NetEngine
 
     private static void ClientTimers()
     {
+        OnClientSide();
         if (_link is not { } link) return;
-        NetChannelReady.RaisePending(server: false);
         if (link.Parts.Open) ClientPartsTick(link);
+        SendDueHello(link);
+        NetChannelReady.RaisePending(server: false);
         var now = DateTime.UtcNow;
         if (link.State == NetPeerState.Connecting && now >= link.NextHelloAt && !ClientWaits(link))
         {
@@ -1503,7 +1512,7 @@ internal static partial class NetEngine
         {
             Ping(link);
             // the player changed the game's language: the server learns it from the HELLO's properties (Players.LanguageOf)
-            if (PlayerLanguage.Client() != link.HelloLanguage) SendHello(link, update: true);
+            if (PlayerLanguage.Client() != link.HelloLanguage) UpdateHello(link);
         }
     }
 
@@ -1569,10 +1578,6 @@ internal static partial class NetEngine
         var attempt = $"handshake: hello #{link.HelloAttempts + 1} to the server ({hello.Mods.Count} mod(s), {chans.Count} channel(s))";
         if (differs && whole.Length <= HandshakeParts.MaxWhole)
         {
-            // New channels wait to be mapped until the server has this HELLO (a hosted world's server is this process, and knows them).
-            parts.HeldBack = link.State == NetPeerState.Ready && !HostingHere
-                ? open.Where(c => !parts.Acked.Contains(c.Name + "\0" + c.Version)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal)
-                : null;
             parts.HeldNotes = notes;  // said only if the server turns out to get the shortened form alone
             var o = Offer(link, Wire.Type.Hello, whole, link.State == NetPeerState.Connecting && frame.Length <= max ? frame : null);
             o.Channels = channels;
@@ -1588,8 +1593,7 @@ internal static partial class NetEngine
                 "it goes shortened to one frame");
         var rc = SendFrame(NetNative.PeerServer, frame, link);
         if (!update) Log(LogLevel.Info, $"{attempt}, rc {rc}");
-        parts.Acked = channels;
-        ReleaseHeldBack(link);
+        if (rc == NetNative.Ok) parts.Acked = channels;  // else the server knows the channels it knew
     }
 
     /// <summary>The channels a HELLO names, as one comparable string (name and version, in the registry's order).</summary>
@@ -1730,9 +1734,11 @@ internal static partial class NetEngine
                     }
                     else if (replayError is not null) Log(LogLevel.Warn, "effect replay sync: " + replayError);
                 }
+                var named = link.HelloChannels.Split('\n').ToHashSet(StringComparer.Ordinal);
                 if (w.Properties.ContainsKey(HandshakeParts.Mark))
                 {
                     parts.TheyTake = true;
+                    parts.Acked ??= named;  // it read the shortened HELLO: the offer beside it was lost, and goes again
                     if (parts.Out.TryGetValue(Wire.Type.Hello, out var unpulled)) unpulled.Short = null;  // offered again without one
                 }
                 else
@@ -1741,8 +1747,7 @@ internal static partial class NetEngine
                     parts.TheyTake = false;
                     if (parts.HeldNotes is { } notes) HandshakeNotes.Run(notes);
                     parts.Drop();
-                    parts.HeldBack = null;
-                    parts.Acked = link.HelloChannels.Split('\n').ToHashSet(StringComparer.Ordinal);
+                    parts.Acked = named;
                 }
                 if (!parts.Open) parts.Deadline = null;
                 _serverTable = w.Channels.ToList();
@@ -1750,8 +1755,10 @@ internal static partial class NetEngine
                 // A channel opened while connecting, after the last HELLO went out, was announced by nothing: the server would drop
                 // its messages although this side's table (and Ready) says it reaches the server. The update goes before any
                 // handler can send on it. From here on, a channel opened anywhere sends its own update (OnChannelsChanged).
-                // So does one that only a retry of the HELLO named, when the WELCOME in parts answers the HELLO before it.
-                if (first && (link.HelloChannels != ChannelsKey(Announced()) || whole && w.Nonce != link.HelloNonce)) SendHello(link, update: true);
+                // So does one that only a retry of the HELLO named, when the WELCOME in parts answers the HELLO before it, unless that
+                // retry is itself on its way in parts.
+                if (first && (link.HelloChannels != ChannelsKey(Announced()) ||
+                              whole && w.Nonce != link.HelloNonce && !parts.Out.ContainsKey(Wire.Type.Hello))) UpdateHello(link);
                 var added = RemapClientChannels(link);
                 _serverAdvert = NetAdvertise.Parse(w.Properties, w.KilnVersion);
                 if (first)
@@ -1791,7 +1798,6 @@ internal static partial class NetEngine
                 catch (Exception) { j = new Wire.Reject(DefaultRefusalReason, []); }
                 link.State = NetPeerState.Rejected;
                 parts.Drop();
-                parts.HeldBack = null;
                 NetLibrarySession.Reserved?.CloseClient();
                 link.Properties = j.Properties;
                 _serverAdvert = NetAdvertise.Parse(j.Properties, null);
@@ -1841,9 +1847,9 @@ internal static partial class NetEngine
             }
             else
             {
-                var held = link.Parts.HeldBack;  // opened since the last HELLO the server has: it does not know them yet
+                var known = link.Parts.Acked;  // not one opened since the last HELLO the server has: it would drop its messages
                 foreach (var e in _serverTable)
-                    if (ByName(e.Name) is { } ch && ch.Version == e.Version && held?.Contains(ch.Name) != true) Include(ch, e.Id);
+                    if (ByName(e.Name) is { } ch && ch.Version == e.Version && known?.Contains(ch.Name + "\0" + ch.Version) != false) Include(ch, e.Id);
             }
             link.ChannelNames = names;
             link.Channels = routes;

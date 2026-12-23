@@ -120,10 +120,13 @@ internal sealed class HandshakeParts
     public AdmissionHold? Hold;
 
     // client role
-    /// <summary>The channels the server knows this game to have (name and version).</summary>
-    public HashSet<string> Acked = new(StringComparer.Ordinal);
-    /// <summary>Channel names opened since, which wait to be mapped until the server has the HELLO that names them.</summary>
-    public HashSet<string>? HeldBack;
+    /// <summary>The channels the server knows this game to have (name and version): those of the last HELLO it has. One opened since waits
+    /// to be mapped until the server has the HELLO that names it. Null: no HELLO is there yet. Never changed, only replaced: a mod's
+    /// thread reads it too.</summary>
+    public volatile HashSet<string>? Acked;
+    /// <summary>The server is to get a new HELLO at the client's next step: something changed on another thread, or while a HELLO was on
+    /// its way in parts. However much changed until then, it is one HELLO.</summary>
+    public volatile bool HelloDue;
     /// <summary>What the log has to say if the server turns out to get the shortened HELLO only.</summary>
     public List<Action>? HeldNotes;
 
