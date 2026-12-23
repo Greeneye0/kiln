@@ -260,7 +260,17 @@ static uint32_t phase() {
     wchar_t v[16] = L"";
     return GetEnvironmentVariableW(L"KILN_SF_EML_PHASE", v, 16) ? static_cast<uint32_t>(_wtoi(v)) : KILN_EML_COLLECTING;
 }
-static KilnEmlApi table{{sizeof(KilnEmlApi), 2}, nullptr, phase, nullptr, reserve};
+// KILN_SF_EML_STATE: what state_json() answers (kiln/state/eml.json's text; default "{}"), sized as kiln-eml sizes it
+static KilnResult state_json(char* buffer, size_t capacity, size_t* out_len) {
+    char v[2048] = "{}";
+    GetEnvironmentVariableA("KILN_SF_EML_STATE", v, sizeof v);
+    const size_t n = std::strlen(v);
+    if (out_len) *out_len = n;
+    if (!buffer || capacity < n) return KILN_ERR_BUFFER_TOO_SMALL;
+    std::memcpy(buffer, v, n);
+    return KILN_OK;
+}
+static KilnEmlApi table{{sizeof(KilnEmlApi), 2}, nullptr, phase, state_json, reserve};
 extern "C" __declspec(dllexport) const KilnEmlApi* kiln_eml_service(uint32_t version) {
     if (GetEnvironmentVariableW(L"KILN_SF_SHORT_EML_TABLE", nullptr, 0)) table.header.size = offsetof(KilnEmlApi, stand_aside);
     return version <= 2 ? &table : nullptr;
