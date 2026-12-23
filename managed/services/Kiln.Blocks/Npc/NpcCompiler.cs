@@ -183,6 +183,7 @@ internal static class NpcCompiler
         {
             if (a.Gaits is { Count: > 0 }) throw new BlockError(ctx.Block, gaits, "speed gaits need an authored graph");
             if (a.FlightRoles != null) throw new BlockError(ctx.Block, Join(path, "flightRoles"), "requires authored clips");
+            if (a.Feet != null) throw new BlockError(ctx.Block, Join(path, "feet"), $"the game's graph of {a.Template} is as it is: a foot solver of your own needs clips of your own");
             if (EngineClips(a).Any() || a.States.Count > 0 || a.Hit != null || a.Layers is { Count: > 0 })
                 throw new BlockError(ctx.Block, Join(path, "states"), $"the game's graph of {a.Template} is as it is: states of your own need clips of your own");
             if (a.Stagger != null) ctx.Tolerate(Join(path, "stagger"), $"the game's graph of {a.Template} is as it is: its own stagger plays, and this one is ignored");
@@ -414,7 +415,8 @@ internal static class NpcCompiler
 
     /// <summary>What the cook made of an animation for one body: the graph's GUID, skeleton and states (name -> state input value and GUID).</summary>
     internal sealed record Graph(string Name, Guid Guid, Guid Skeleton, Dictionary<string, (uint Hash, Guid? Guid, string? Engine)> States,
-        Dictionary<string, int> Slots, bool Game, Dictionary<string, string>? SlotJoints = null, int JointCount = 0, JsonObject? FlightRoles = null);
+        Dictionary<string, int> Slots, bool Game, Dictionary<string, string>? SlotJoints = null, int JointCount = 0, JsonObject? FlightRoles = null,
+        (uint Solver, int Count)? Feet = null);
 
     private static string Cooked(BlockContext ctx, string mod) => Path.Combine(ctx.Mod.DirectoryOf(mod), "assets", "cooked");
 
@@ -474,7 +476,17 @@ internal static class NpcCompiler
         if (j.AsObject().TryGetPropertyValue("jointCount", out var size) &&
             (size is not JsonValue count || !count.TryGetValue(out jointCount) || jointCount is < 1 or > 255))
             throw Invalid("jointCount");
-        return new Graph(graph, guid, skeleton, states, slots, false, slotJoints, jointCount, j["flightRoles"] as JsonObject);
+        // the foot solver the cook put into the graph; older cooks and graphs without one say nothing
+        (uint, int)? feet = null;
+        if (j.AsObject().TryGetPropertyValue("feet", out var solved))
+        {
+            if (solved is not JsonObject f || Text(f["solver"]) is not { } name || !name.StartsWith("0x", StringComparison.Ordinal) ||
+                !uint.TryParse(name.AsSpan(2), System.Globalization.NumberStyles.AllowHexSpecifier,
+                    System.Globalization.CultureInfo.InvariantCulture, out var solver) ||
+                f["count"] is not JsonValue number || !number.TryGetValue<int>(out var legs) || legs is < 1 or > 255) throw Invalid("feet");
+            feet = (solver, legs);
+        }
+        return new Graph(graph, guid, skeleton, states, slots, false, slotJoints, jointCount, j["flightRoles"] as JsonObject, feet);
     }
 
     /// <summary>The creature catalog's template of a name (tests replace it).</summary>
@@ -595,6 +607,8 @@ internal static class NpcCompiler
             NpcBodyRig.SkeletonNames(ctx, bodySkeleton, skeleton);
             var graphName = body.Slots is { Count: > 0 } ? $"{p.Anim.Name}.{p.Body.Name}" : p.Anim.Name;
             graph = CookedGraph(ctx, p.Anim.Mod, graphName, "animation", "blocks/*.json");
+            if (anim.Feet != null && graph.Feet == null)
+                ctx.Tolerate("animation.feet", $"its cooked graph {graphName} has no foot solver: a Kiln before 0.2.0-dev.33.28 cooked it and did not know the word. Cook the mod again");
             (model, var modelSkeleton, box) = CookedModel(ctx, p.Body.Mod, ModelName(body.Model!), "body.model", "blocks/*.json", body);
             NpcBodyRig.Cooked(ctx, body, graph, modelSkeleton);
         }
@@ -655,8 +669,9 @@ internal static class NpcCompiler
             template = $"{mod}.{name}";
             var fields = TemplateFields(ctx, body, ai, graph, model, box, moves);
             var flightBody = NpcFlightBody.Lower(ctx, fields, ai, flight, aiBase);
+            var mine = NpcFeetBody.Lower(fields, graph).Concat(c.AddComponents ?? []).ToList();
             // the base creature's gear hangs on its own slots: a body of your own does without it
-            var added = c.AddComponents is { Count: > 0 } mine ? (flightBody.Add ?? []).Concat(mine).Distinct(StringComparer.Ordinal).ToList() : flightBody.Add;
+            var added = mine.Count > 0 ? (flightBody.Add ?? []).Concat(mine).Distinct(StringComparer.Ordinal).ToList() : flightBody.Add;
             low.Clone("templates", templateGuid, template, aiBase, fields, addComponents: added, removeComponents: GearOf(aiBase),
                 startsOnGround: flightBody.StartsOnGround);
             if (c.Tweak.Count > 0) low.Tweak(ctx.Block, "templates", template, c.Tweak);
@@ -1145,6 +1160,8 @@ internal static class NpcCompiler
                 throw new BlockError(ctx.Block, "animation", "an authored roster body needs this mod's cooked animation");
             NpcBodyRig.SkeletonNames(ctx, body.Block.Skeleton ?? Stem(body.Block.Model!), animation.Block.Skeleton ?? Stem(animation.Block.Clips));
             var graph = CookedGraph(ctx, mod, $"{animation.Name}.{body.Name}", "animation", "blocks/*.json");
+            if (graph.Feet != null || animation.Block.Feet != null)
+                ctx.Tolerate("animation.feet", "an NPC's template is the game's and gets no foot solver component: its feet stay as the clips have them");
             points = BodyPoints.Cooked(ctx, body.Block, graph);
             // A dedicated server's cook makes no renderer output (no <stem>.model.json): its model GUID is in the body manifest, and
             // the bounds are the client's to check (a game client always has the sidecar its cook made)

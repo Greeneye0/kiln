@@ -86,8 +86,9 @@ def most(value):
 
 
 def new_shapes(value):
-    """The graph holds something no cook before 0.2.0-dev.33.28 wrote: a blend inside a blend. Only such a graph may be refused."""
-    return any(it["inputId"]["value"] for n in value["nodeDefinitions"] if n["value"]["type"] == "BlendSpace_1D" for it in n["value"]["items"])
+    """The graph holds something no cook before 0.2.0-dev.33.28 wrote: a blend inside a blend, or a foot solver. Only such a graph may be refused."""
+    return bool((value.get("genericFeetIkNodeId") or {}).get("value")) or \
+        any(it["inputId"]["value"] for n in value["nodeDefinitions"] if n["value"]["type"] == "BlendSpace_1D" for it in n["value"]["items"])
 
 
 def check(value, joints, raw=False):

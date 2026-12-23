@@ -33,7 +33,7 @@ from pathlib import Path
 
 from kfc import modjson as J
 
-from . import bodyrig
+from . import bodyrig, feet as F
 from .graphgen import game_float
 from .playerstates import f32
 
@@ -50,7 +50,8 @@ INLINE = ("creatures", "npcs")
 # What an animation block may say: the properties of schema/kiln-blocks.schema.json, which are those of Kiln.Blocks' records (test_blocks.py
 # compares the schema with this). The game's reader refuses any other word and the mod does not load, so the cook says it first.
 WORDS = {
-    "animation": ("like", "clips", "skeleton", "retarget", "template", *ENGINE_FIELDS, "hit", "stagger", "states", "gaits", "flightRoles", "layers"),
+    "animation": ("like", "clips", "skeleton", "retarget", "template", *ENGINE_FIELDS, "hit", "stagger", "states", "gaits", "flightRoles", "layers",
+                  "feet"),
     "clip": ("clip", "blend", "speed", "loop", "then", "rootMotion", "blendIn", "blendCurve", "sync", "timed", "reference", "bones", "events"),
     "blend": ("input", "clips", "circular", "smoothing"),
     "blendItem": ("blend",),
@@ -269,6 +270,22 @@ def check_flight_roles(roles, states, clips, where):
             raise BlocksError(f"{path}: a looping flight role cannot use root motion")
 
 
+def _feet(feet, name, states, where):
+    """An animation's "feet" as its graphs' steps have it: `off` with the graph's state names (the block's "fall" is the state Fall), and one solver
+    name for the block's graph and its bodies'. The words and numbers are checked here; the joints are checked against the skeleton by the cook."""
+    if not isinstance(feet, dict) or "solver" in feet:
+        raise BlocksError(f"{where}, feet: an object with \"legs\", and \"along\", \"off\", \"strength\" or \"settings\" if wanted")
+    try:
+        F.read(feet)
+    except F.FeetError as e:
+        raise BlocksError(f"{where}, {e}") from e
+    fields = dict(ENGINE_FIELDS, stagger="Stagger")
+    out = dict(feet, solver=name)
+    if "off" in feet:
+        out["off"] = [x if x in states else fields.get(x, x) for x in feet["off"]]
+    return out
+
+
 def plan(mod_dir, installed=False):
     """What the blocks ask to be cooked: {"skeletons": {name: file}, "clips": {(skeleton, file): {key: entry}}, "graphs": [step], "models": [step],
     "physics": [{"model": file, "from": block, "physics": {"cloth": [...], "chains": [...]}}]}.
@@ -318,9 +335,12 @@ def plan(mod_dir, installed=False):
             continue
         where = f"blocks/{fname}: animation {name}"
         roles = b.get("flightRoles")
+        feet = b.get("feet")
         if not isinstance(b.get("clips"), str):
             if roles is not None:
                 raise BlocksError(f"{where}, flightRoles: requires authored clips")
+            if feet is not None:
+                raise BlocksError(f"{where}, feet: requires authored clips (a game graph has its own solver, or none)")
             if b.get("gaits") not in (None, []):
                 raise BlocksError(f"{where}.gaits: speed gaits need an authored graph")
             continue
@@ -502,6 +522,8 @@ def plan(mod_dir, installed=False):
             base["flightRoles"] = roles
         if layers:
             base["layers"] = layers
+        if feet is not None:
+            base["feet"] = _feet(feet, name, states, where)
         graphs.append(base)
         if wanted_gaits:
             gait_states[name] = (sk, wanted_gaits)
@@ -584,6 +606,7 @@ def add_to(doc, recipe_path):
     from . import cookpaths as CP
     p = _plan(mod, CP.installed(recipe_path))
     flight_graphs = {g["name"]: g for g in p["graphs"] if "flightRoles" in g}
+    feet_graphs = {g["name"]: g for g in p["graphs"] if "feet" in g}
     overrides = set()
     for st in doc.get("steps", []):
         if st.get("op") != "graph":
@@ -592,13 +615,14 @@ def add_to(doc, recipe_path):
         points = p["pointSlots"].get(name)
         gaits = p["gaitStates"].get(name)
         flight = flight_graphs.get(name)
-        if not (points or gaits or flight):
+        feet = feet_graphs.get(name)
+        if not (points or gaits or flight or feet):
             continue
-        field = "attachmentPoints" if points else "gaits" if gaits else "flightRoles"
+        field = "attachmentPoints" if points else "gaits" if gaits else "flightRoles" if flight else "feet"
         if name in overrides:
             raise BlocksError(f"graph {name}: multiple recipe steps share this name; {field} require a unique graph")
         overrides.add(name)
-        skeleton = (points or gaits)[0] if points or gaits else flight["skeleton"]
+        skeleton = (points or gaits)[0] if points or gaits else (flight or feet)["skeleton"]
         if st.get("skeleton") != skeleton:
             raise BlocksError(f"graph {name}: {field} require skeleton {skeleton!r}")
         # A raw step skips graph compilation and emits no state or joint metadata.
@@ -611,6 +635,8 @@ def add_to(doc, recipe_path):
                 raise BlocksError(f"graph {name}: the body's attachmentPoints require slot {slot} on joint {joint!r}")
         if flight and st.get("flightRoles") != flight["flightRoles"]:
             raise BlocksError(f"graph {name}: an override must retain the authored flightRoles and declared states")
+        if feet and st.get("feet") != feet["feet"]:
+            raise BlocksError(f"graph {name}: an override must retain the authored feet")
         if (gaits or flight) and not isinstance(st.get("states"), dict):
             raise BlocksError(f"graph {name}: {'gaits' if gaits else 'flightRoles'} require a states object")
         if gaits and (missing := gaits[1] - st["states"].keys()):

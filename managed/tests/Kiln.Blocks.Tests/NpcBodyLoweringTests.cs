@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Numerics;
 using Xunit;
@@ -492,6 +493,127 @@ public sealed class NpcBodyLoweringTests : IDisposable
         block["body"] = "vukah";
         var error = Assert.Throws<BlockError>(() => Compiler.Lower(new ModBlocks("my-mod", 1), "plain", BlockJson.Parse<CreatureBlock>(block.ToJsonString())));
         Assert.Equal(field, error.Field);
+    }
+
+    // 0.2.0-dev.33.28: "feet" in an animation. The cook puts the game's foot solver into the graph; the block is read as a mod's OnLoad reads it
+    [Fact]
+    public void An_animation_with_feet_reads_from_blocks_json()
+    {
+        var block = BlockJson.Parse<AnimationBlock>("""
+            {"clips":"models/horse.glb","idle":"Idle",
+             "feet":{"legs":[["thigh_L","lower_leg_L","hind_foot_L","r_toe_L"]],"along":{"r_hoof_L":"r_toe_L"},"off":["jump","fall"],
+                     "strength":"hooves","settings":{"raycastSettings":{"startOffset":0.5}}}}
+            """);
+        var feet = block.Feet!;
+        Assert.Equal(["thigh_L", "lower_leg_L", "hind_foot_L", "r_toe_L"], feet.Legs.Single());
+        Assert.Equal("r_toe_L", feet.Along!["r_hoof_L"]);
+        Assert.Equal(["jump", "fall"], feet.Off!);
+        Assert.Equal("hooves", feet.Strength);
+        Assert.Equal(0.5, (double)feet.Settings!["raycastSettings"]!["startOffset"]!);
+        Assert.Throws<JsonException>(() => BlockJson.Parse<AnimationBlock>("""{"clips":"a.glb","feet":{"legs":[],"toes":4}}"""));
+    }
+
+    private const string CookedFeet = """{"solver":"0x38728c71","count":4}""";
+
+    [Fact]
+    public void A_creature_whose_graph_has_feet_gets_the_solvers_component_and_its_name()
+    {
+        using var fixture = new CookedBody();
+        fixture.Vector["graph"]!["feet"] = JsonNode.Parse(CookedFeet);
+        fixture.Write();
+        var low = fixture.LowerCreatureJson("""{"addComponents":["ScaleComponent"]}""");
+        var added = Added(low);
+        Assert.Single(added, "GenericFeetIKComponent");
+        Assert.Single(added, "ScaleComponent");
+        var fields = Fields(low);
+        Assert.Equal(0x38728c71u, (uint)fields["GenericFeetIKComponent.genericAnimationNodeId.value"]!);
+        Assert.Equal(4, (int)fields["GenericFeetIKComponent.numGenericFeetIKCount"]!);
+        Assert.True((bool)fields["AnimationGraphComponent2.hasPostProcessGraph"]!);
+        Assert.True((bool)fields["ServerAnimationGraphComponent2.hasPostProcessGraph"]!);
+    }
+
+    [Fact]
+    public void What_the_author_says_of_the_feet_component_stands()
+    {
+        using var fixture = new CookedBody();
+        fixture.Vector["graph"]!["feet"] = JsonNode.Parse(CookedFeet);
+        fixture.Write();
+        var ai = AIs.Vukah with
+        {
+            Moves = false,
+            Tune = new Dictionary<string, string>
+            {
+                ["GenericFeetIKComponent.genericAnimationNodeId.value"] = "5", ["AnimationGraphComponent2.hasPostProcessGraph"] = "false",
+            },
+        };
+        var fields = Fields(fixture.LowerCreature(BodyOf(fixture), ai));
+        Assert.Equal(5L, (long)fields["GenericFeetIKComponent.genericAnimationNodeId.value"]!);
+        Assert.False((bool)fields["AnimationGraphComponent2.hasPostProcessGraph"]!);
+        Assert.Equal(4, (int)fields["GenericFeetIKComponent.numGenericFeetIKCount"]!);
+    }
+
+    // a mod that wrote the lines itself before the word came, and now has both
+    [Fact]
+    public void Old_lines_and_the_word_together_give_the_component_once_with_the_authors_values()
+    {
+        using var fixture = new CookedBody();
+        fixture.Vector["graph"]!["feet"] = JsonNode.Parse(CookedFeet);
+        fixture.Write();
+        var low = fixture.LowerCreatureJson("""
+            {"addComponents":["GenericFeetIKComponent"],
+             "tweak":{"GenericFeetIKComponent.genericAnimationNodeId.value":947019889,"GenericFeetIKComponent.numGenericFeetIKCount":4}}
+            """);
+        Assert.Single(Added(low), "GenericFeetIKComponent");
+        Assert.Equal(947019889L, (long)low.Json["templateTweak"]!["GenericFeetIKComponent.genericAnimationNodeId.value"]!);
+    }
+
+    // cooked by a Kiln that did not know the word yet: the graph has no solver, and nothing else would say why the feet float
+    [Fact]
+    public void An_animation_with_feet_whose_cooked_graph_has_none_says_to_cook_again()
+    {
+        using var fixture = new CookedBody();
+        fixture.Vector["animation"]!["feet"] = JsonNode.Parse("""{"legs":[["a","b"]]}""");
+        fixture.Write();
+        var low = fixture.LowerCreatureJson("{}");
+        var (field, problem) = Assert.Single(low.Tolerated);
+        Assert.Equal("animation.feet", field);
+        Assert.Contains("cook", problem);
+        Assert.DoesNotContain("GenericFeetIKComponent", Added(low));
+        fixture.Vector["graph"]!["feet"] = JsonNode.Parse(CookedFeet);
+        fixture.Write();
+        Assert.Empty(fixture.LowerCreatureJson("{}").Tolerated);
+    }
+
+    [Fact]
+    public void A_graph_without_feet_gives_the_creature_nothing_new()
+    {
+        using var fixture = new CookedBody();
+        var low = fixture.LowerCreatureJson("{}");
+        Assert.DoesNotContain("GenericFeetIKComponent", Added(low));
+        Assert.DoesNotContain(Fields(low), f => f.Key.Contains("FeetIK") || f.Key.Contains("PostProcessGraph"));
+    }
+
+    [Theory]
+    [InlineData("""{"solver":"feet","count":4}""")]
+    [InlineData("""{"solver":"0x38728c71","count":0}""")]
+    [InlineData("""{"count":4}""")]
+    [InlineData("""true""")]
+    public void A_cooked_graph_with_unreadable_feet_says_to_cook_again(string feet)
+    {
+        using var fixture = new CookedBody();
+        fixture.Vector["graph"]!["feet"] = JsonNode.Parse(feet);
+        fixture.Write();
+        var error = Assert.Throws<BlockError>(() => fixture.LowerCreatureJson("{}"));
+        Assert.Contains("feet", error.Message);
+    }
+
+    [Fact]
+    public void A_game_graph_has_no_feet_to_give()
+    {
+        using var fixture = new CookedBody();
+        var block = BlockJson.Parse<CreatureBlock>("""{"body":"vukah","animation":{"like":"vukah","feet":{"legs":[["a","b"]]}}}""");
+        var error = Assert.Throws<BlockError>(() => Compiler.Lower(new ModBlocks("my-mod", 1), "plain", block));
+        Assert.Equal("animation.feet", error.Field);
     }
 
     private static JsonObject Template(Lowered low) => low.Json["templates"]![0]!.AsObject();

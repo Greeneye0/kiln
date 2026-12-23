@@ -290,6 +290,7 @@ How a body moves: a glTF of the mod with its clips (cooked when the mod builds),
 | `clips` | string |  | The glTF file, its path in the mod's folder: not starting with a slash, a backslash or a drive (C:), and without two dots in a row. |
 | `dead` | [animClip](#animclip) |  |  |
 | `fall` | [animClip](#animclip) |  |  |
+| `feet` | [animationFeet](#animationfeet) |  |  |
 | `flightRoles` | object |  | Exact cooked state names for native flight animation roles. |
 | `gaits` | array of [animationGait](#animationgait) |  | On an authored graph, speed-driven states ordered from the slowest gait to the fastest. |
 | `hit` | [animClip](#animclip) |  |  |
@@ -308,6 +309,18 @@ How a body moves: a glTF of the mod with its clips (cooked when the mod builds),
 | `stun` | [animClip](#animclip) |  |  |
 | `template` | string |  | A game creature whose graph this is. |
 | `walk` | [animClip](#animclip) |  |  |
+
+## animationFeet
+
+The game's own foot solver under the creature, so that its feet stand on the ground that is there. The cook puts it into the graph, and the creature's template gets the solver's component by itself. See "Foot solvers" in the animation docs. Since 0.2.0-dev.33.28.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `along` | object |  | Joints that hang on a leg's joint and go where it goes: joint -> the one it hangs on. |
+| `legs` | array of array of string | yes | Each leg: its joints from the one the solver starts with down to the foot. A leg of two has no knee and does not move. At most 256 joints in all legs together. min items 1 max items 255 |
+| `off` | array of string |  | States in which the solver rests: your states' names, or the engine's fields ("fall"). |
+| `settings` | object |  | The game's FeetIKSettings, field by field. What you leave out is Kiln's for a four-legged creature, the values tried in the game by the War Horse mod. "No effect measured": it changed nothing in the game's solver run outside the game. |
+| `strength` | string |  | A number of yours that sets how much of the solver shows: 0 none, 1 all. A number nobody set reads 0. min length 1 |
 
 ## animationGait
 
