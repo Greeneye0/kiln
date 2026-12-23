@@ -666,18 +666,19 @@ int main(int argc, char** argv) {
         pre();
         CHECK(d_upd.seen && d_upd.r.ok && d_upd.r.revision == 2);
 
-        // 5. End with blend_out_ms > 0 while horse despawns mid-blend-out: zero GetComponent calls, stays off stock pose.
+        // 5. End with blend_out_ms > 0 while horse despawns mid-blend-out: one GetComponent call that finds it gone (the view
+        //    moves along with a horse that is there), then none; stays off stock pose.
         Done d_end;
         CHECK(camera->end(kAuthor, lease, &on_done, &d_end) == KILN_OK);
         horse_present = false;
         const uint64_t hr = horse_reads, pr = player_reads;
         frame();
-        CHECK(horse_reads == hr && player_reads == pr);
+        CHECK(horse_reads == hr + 1 && player_reads == pr);
         CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
         CHECK(v.pose.position[0] > 3.5);  // still near (4, 2, 0) at start of blend-out, not snapped to stock (0, 1.7, 0)
 
         pre();
-        CHECK(horse_reads == hr);  // Pre must also stop sampling the released target.
+        CHECK(horse_reads == hr + 1);  // Pre must also stop sampling the target that is gone.
 
         // 6. World teardown clears mid-blend-out camera cleanly, and World 2 starts healthy.
         world_event(KILN_WORLD_STOPPING, 1);
