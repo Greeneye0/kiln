@@ -135,7 +135,7 @@
       "evidence": [
         "native/services/assets/container_disk_win.cpp:177-208",
         "native/services/assets/container_disk_win.cpp:117-174",
-        "native/services/assets/store.cpp:1715-1734",
+        "native/services/assets/store.cpp:1721-1740",
         "native/services/assets/store.cpp:856-873",
         "native/services/assets/assets.cpp:1401-1428",
         "native/services/assets/hooks.cpp:486-570"
@@ -383,7 +383,7 @@
         },
         {
           "what": "a new item's icon is a UiTextureResource Kiln builds (served through assets.resources)",
-          "at": "native/services/assets/store.cpp:1891-1944",
+          "at": "native/services/assets/store.cpp:1897-1950",
           "layouts": [
             "keen::UiTextureResource@size",
             "keen::UiTextureResource.data",
@@ -411,7 +411,7 @@
         "sigdb/symbols/client.d/assets.json:52",
         "native/services/assets/hooks.cpp:1416-1433",
         "native/services/assets/hooks.cpp:938-973",
-        "native/services/assets/store.cpp:1891-1916"
+        "native/services/assets/store.cpp:1897-1922"
       ],
       "confidence": "checked",
       "note": "assets/uitex.map is looked up (install fails without it) but not used for a write; assets/uitex.resources is not read. The install also needs assets.resources on (hooks.cpp:1289); the client sigdb declares no such feature, the client build record carries the resource symbols."
@@ -474,13 +474,13 @@
             "native/services/assets/vfx_preflight.h:13 0xe64ee036 (VFX resource type)",
             "native/services/assets/assets.h:107 TypeList layout"
           ],
-          "at": "native/services/assets/store.cpp:1529-1533"
+          "at": "native/services/assets/store.cpp:1535-1539"
         }
       ],
       "evidence": [
         "native/core/abi/services/kiln_assets_vfx.h:10-30",
         "native/services/assets/assets.cpp:1198-1200",
-        "native/services/assets/store.cpp:1529-1533",
+        "native/services/assets/store.cpp:1535-1539",
         "native/services/assets/hooks.cpp:190-206"
       ],
       "confidence": "checked",
