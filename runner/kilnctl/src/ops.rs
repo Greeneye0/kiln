@@ -584,7 +584,13 @@ const KILN_DATA: &str = "data";
 fn backup_args(file: &Path, save: &Path, inst_dir: &Path, with_data: bool) -> Result<Vec<std::ffi::OsString>> {
     let parent = save.parent().context("savegame folder has no parent")?;
     let base = save.file_name().context("savegame folder name")?;
-    let mut a: Vec<std::ffi::OsString> = vec!["-czf".into(), file.into(), "--exclude=*.tmp-*".into(), "-C".into(), parent.into(), base.into()];
+    let mut a: Vec<std::ffi::OsString> = vec!["-czf".into(), file.into(), "--exclude=*.tmp-*".into()];
+    // tar stores a link as the link, which would leave the world out: followed when one of the two folders is one (as
+    // kiln-manage's server/backup.rs does)
+    if save.is_symlink() || inst_dir.join("kiln").join(KILN_DATA).is_symlink() {
+        a.push("-h".into());
+    }
+    a.extend(["-C".into(), parent.into(), base.into()]);
     if with_data {
         a.extend(["-C".into(), inst_dir.into(), Path::new("kiln").join(KILN_DATA).into()]);
     }
@@ -982,6 +988,25 @@ mod tests {
         let b = backup_args(Path::new("/b/x.tar.gz"), Path::new("/elsewhere/save"), Path::new("/srv/x"), false).unwrap();
         assert_eq!(b.len(), 6);
         assert_eq!(b[5], "save");
+    }
+
+    /// The archive of a linked save folder holds the world, not the link.
+    #[cfg(unix)]
+    #[test]
+    fn backup_follows_a_linked_save_folder() {
+        let root = std::env::temp_dir().join(format!("kilnctl-backup-link-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (inst, elsewhere) = (root.join("srv"), root.join("elsewhere"));
+        std::fs::create_dir_all(&inst).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("world0.ksd"), b"SV2C").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, inst.join("savegame")).unwrap();
+        let file = root.join("b.tar.gz");
+        let st = Command::new("tar").args(backup_args(&file, &inst.join("savegame"), &inst, false).unwrap()).status().unwrap();
+        assert!(st.success());
+        let out = Command::new("tar").arg("-tzf").arg(&file).output().unwrap();
+        assert!(String::from_utf8_lossy(&out.stdout).lines().any(|l| l == "savegame/world0.ksd"), "{out:?}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Runs the real tar on a fake instance: the archive holds the save and the sidecars, without temp files, and
