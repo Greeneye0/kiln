@@ -2340,7 +2340,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     [InlineData("it", "Condivisa con Hearth & Home: Open ledger", "Condivisa con Hearth & Home: Open ledger (+2 altre)")]
     [InlineData("ja", "Hearth & Home と共有: Open ledger", "Hearth & Home と共有: Open ledger（+2 件）")]
     [InlineData("ko", "함께 사용 중: Hearth & Home: Open ledger", "함께 사용 중: Hearth & Home: Open ledger (+2개 더)")]
-    [InlineData("pl", "Wspólne z Hearth & Home: Open ledger", "Wspólne z Hearth & Home: Open ledger (+jeszcze 2)")]
+    [InlineData("pl", "Wspólne z Hearth & Home: Open ledger", "Wspólne z Hearth & Home: Open ledger (+2)")]
     [InlineData("pt-BR", "Compartilhado com Hearth & Home: Open ledger", "Compartilhado com Hearth & Home: Open ledger (+2 mais)")]
     [InlineData("ru", "Совпадает с Hearth & Home: Open ledger", "Совпадает с Hearth & Home: Open ledger (+ещё 2)")]
     [InlineData("zh-CN", "与 Hearth & Home 共用：Open ledger", "与 Hearth & Home 共用：Open ledger（+2 个）")]
