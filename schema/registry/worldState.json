@@ -41,7 +41,7 @@
       "save": "world",
       "replicates": "game",
       "state": "proven",
-      "doc": "The day/night clock's speed: 0 stops it, 1 is the game's normal speed, more runs it faster. A write sets it once (the game changes it again while players sleep); a pin holds it and the game's own speed changes are refused while it holds (Time.SetSpeed's hold, of older mods, lies beneath a pin).",
+      "doc": "The day/night clock's speed: 0 stops it, 1 is the game's normal speed, more runs it faster. A write sets it once: the game puts its own speed back at its next step (1, faster while everyone sleeps), so hold a speed that must last. A pin holds it and the game's own speed changes are refused while it holds (Time.SetSpeed's hold, of older mods, lies beneath a pin).",
       "joinedClient": "now"
     },
     "dayLength": {

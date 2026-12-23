@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.InteropServices;
 
@@ -340,10 +341,12 @@ public static unsafe partial class Time
     /// normal speed, more runs it faster (at most 1000). Null ends the calling mod's own hold.</summary>
     /// <remarks>
     /// <para>Each mod has one hold (since 1.0). The newest wins; when it ends (null here, or the mod unloads or reloads) the
-    /// one beneath comes back, and with none left the game decides again. Null ends no other mod's hold; an admin tool uses
-    /// <see cref="ReleaseAllSpeed"/> for that. A <c>Gate</c> hold of <c>worldState.timeScale</c> lies above them.</para>
+    /// one beneath comes back, and with none left the game decides again. Setting it again, also to the same speed, makes the
+    /// calling mod's hold the newest. Null ends no other mod's hold; an admin tool uses <see cref="ReleaseAllSpeed"/> for
+    /// that. A <c>Gate</c> hold of <c>worldState.timeScale</c> lies above them.</para>
     /// <para>Clients follow through the game's own daytime sync. Session state: it ends when the world closes or the server
-    /// restarts. A change of <see cref="HeldSpeed"/> made by a call posts <see cref="TimeSpeedChangedEvent"/>.</para>
+    /// restarts. A change of <see cref="HeldSpeed"/> made by a call or by a mod's unload posts
+    /// <see cref="TimeSpeedChangedEvent"/>.</para>
     /// </remarks>
     /// <example><code>
     /// Time.SetSpeed(0);                    // this mod stops the clock
@@ -365,7 +368,8 @@ public static unsafe partial class Time
         var rc = T4 is var t4 && t4 != null && owner != 0 ? t4->SetTimeScaleBy(owner, scale) : T2->SetTimeScale(scale);
         if (rc == Revoked) return;  // a mod that is gone takes no new hold: nothing would end it
         Check(rc, "Time.SetSpeed");
-        if (watched) PostSpeedChange(before);
+        if (speed is not null) WatchUnload(ModContext.CurrentMod);
+        if (watched) PostSpeedChange(before, Caller);
     }
 
     /// <summary>Ends every mod's speed hold, and Kiln's: the game decides the clock's speed again. For admin tools and the
@@ -382,15 +386,40 @@ public static unsafe partial class Time
         var watched = Events.HasSubscribers<TimeSpeedChangedEvent>();
         var before = watched ? HeldSpeed : null;
         Check(t->ReleaseTimeScales(Services.CallerOwner), "Time.ReleaseAllSpeed");
-        if (watched) PostSpeedChange(before);
+        if (watched) PostSpeedChange(before, Caller);
     }
 
-    private static void PostSpeedChange(double? before)
+    private static string Caller => ModContext.CurrentMod?.Info.Id ?? "kiln";
+
+    private static void PostSpeedChange(double? before, string by)
     {
         var after = HeldSpeed;
-        if (after == before) return;
-        var by = ModContext.CurrentMod?.Info.Id ?? "kiln";
-        SpeedNotices.Post(by, new TimeSpeedChangedEvent(before, after, by));
+        if (after != before) SpeedNotices.Post(by, new TimeSpeedChangedEvent(before, after, by));
+    }
+
+    // The mods that took a hold and are not gone yet: each one's unload is watched once.
+    private static readonly ConcurrentDictionary<ModContext, byte> SpeedWatched = new();
+
+    private static void WatchUnload(ModContext? mod)
+    {
+        if (mod is null || T5 == null || !SpeedWatched.TryAdd(mod, 0)) return;
+        if (!mod.TryOnRetiring(() =>
+            {
+                SpeedWatched.TryRemove(mod, out _);
+                EndSpeedOf(mod);
+            }))
+            SpeedWatched.TryRemove(mod, out _);  // it went meanwhile
+    }
+
+    // A mod unloads: its hold ends here, so that the listeners hear of the change. kiln.time ends a removed owner's hold by
+    // itself too (any thread, no event): that is what is left where this cannot run.
+    private static void EndSpeedOf(ModContext mod)
+    {
+        var t = T5;
+        if (t == null || !Game.IsTickThread || !(t->TimeScaleHeldBy(mod.Owner) >= 0)) return;
+        var watched = Events.HasSubscribers<TimeSpeedChangedEvent>();
+        var before = watched ? HeldSpeed : null;
+        if (t->V4.SetTimeScaleBy(mod.Owner, -1f) == Ok && watched) PostSpeedChange(before, mod.Info.Id);
     }
 
     // One key per mod: a handler that sets the speed again waits for the next step.

@@ -185,7 +185,9 @@ internal static unsafe class TimeTable
             if (Fake is not { } f || FakeTables.Off(TimeFake.ScaleFeature) || !f.WorldCreated) return FakeTables.Unavailable;
             if (!FakeTables.OnTickThread) return FakeTables.WrongThread;
             if (!float.IsFinite(scale) || scale > 1000) return FakeTables.InvalidArgument;
-            f.Hold(owner, scale < 0 ? null : scale, HostAccess.Current?.Info.Id);
+            // Kiln.Time ends an unloading mod's hold itself (for TimeSpeedChangedEvent): no call of the mod's, none is recorded
+            if (scale < 0 && owner != 0 && HostAccess.Current?.Owner != owner) f.Revoke(owner);
+            else f.Hold(owner, scale < 0 ? null : scale, HostAccess.Current?.Info.Id);
             return FakeTables.Ok;
         }
         catch

@@ -52,9 +52,15 @@ if (Time.CanSetSpeed)                     // feature time.scale on this build
 }
 ```
 - **A hold has an owner (since 1.0).** One hold per mod; the newest wins, and when it ends (released, or the mod unloads or
-  reloads) the one beneath comes back. With none left the game decides again. `SetSpeed(null)` and `SetCycle(Normal)` end the
-  calling mod's hold and nobody else's. `Time.ReleaseAllSpeed()` ends every mod's, for admin tools (`/creative cycle
+  reloads) the one beneath comes back. With none left the game decides again. Setting it again, also to the same speed, makes
+  the mod's hold the newest: a mod that calls `SetSpeed` every step stays on top of the others, so call it when your wish
+  changes. `SetSpeed(null)` and `SetCycle(Normal)` end the calling mod's hold and nobody else's. `Time.ReleaseAllSpeed()` ends every mod's, for admin tools (`/creative cycle
   normal` and Kiln Admin use it). A reload is an unload: take the hold again in `OnLoad` or once the world runs.
+- A change of `HeldSpeed` posts `TimeSpeedChangedEvent`: after a call, and (since 1.0) after the unload of the mod whose hold
+  the clock ran at; `By` is the mod that called or unloaded, `Time.SpeedHolder` the one the clock runs for now.
+- **A hold, not a write.** `Gate.Write` of `worldState.timeScale` sets the speed once: the game's sleep program sets its own
+  speed (1, faster while everyone sleeps) at its next run, so the write is over about a step later, and it does not come back
+  when a hold over it ends. Hold a speed that must last, with `SetSpeed` or `Gate.Hold`.
 - While Kiln holds a speed, the game's own speed change (its sleep system asks for a faster clock while players sleep,
   and for 1 again after) is refused, and a world that loads or re-anchors gets the held speed back at the next step.
 - The speed travels in the daytime anchor the server already syncs, so every client (vanilla too) follows; it is
@@ -100,8 +106,12 @@ Events.On<WeatherChangedEvent>(e => Log.Info(e.ToString()));      // the game's 
   capability that is off throws `KilnUnavailableException("time.weather_choose")` (an older Kiln, a game build whose
   weather table is not known, or the weather has not run yet in this world).
 - **A held layer has one hold per mod (since 1.0).** The newest wins; when it ends (released, or the mod unloads or
-  reloads) the one beneath starts again. A choice with a duration ends the calling mod's own hold on the layer and runs its
-  time; another mod's hold takes the layer again at the next roll.
+  reloads) the one beneath starts again. Choosing again without a duration makes the calling mod's hold the newest.
+- **A choice with a duration over another mod's hold.** It ends the calling mod's own hold on the layer and runs its time.
+  Meanwhile the layer reads `Current` = that choice, but `Held`, `HeldPhenomenon` and `HeldBy` = the other mod's hold, and
+  `OwnHold` null. When the time is up the held phenomenon starts again: a second `WeatherChangedEvent` with `By` = the mod that
+  holds it (the first one's `By` was the mod that chose). `ReleaseWeather` does not cut the time short there (a timed choice is
+  no hold, and `now` ends nothing on a layer another mod holds); `ReleaseAllWeather(now: true)` does.
 
 ```csharp
 await Time.SetWeather("rain", layer: 2);                  // this mod holds layer 2
@@ -109,8 +119,9 @@ var l = Time.Weather[2];                                  // l.HeldBy, l.HeldPhe
 await Time.ReleaseWeather(2);                             // this mod's hold alone ends
 ```
 - It runs in the server's next weather update (the same frame as the next sim step, after it); the task completes in
-  the step after. A mod that unloads meanwhile: the request still runs (kiln.time holds it under Kiln's own owner), the
-  events report it, and only the mod's task is never completed.
+  the step after. A mod that unloads meanwhile: the request still runs, the events report it (`By` is that
+  mod), and only the mod's task is never completed. One without a duration then runs as long as the game rolls for it: a mod
+  that is gone holds nothing.
 - Weather is timed on the day/night clock (game time): a held clock speed (`Time.SetSpeed`) speeds it up too.
 - A duration is the time until the game rolls the layer again; the phenomenon's fade-out follows while the next one
   fades in (the game rolls when a run starts to fade, so Kiln adds the phenomenon's despawn fade to the game's override).
@@ -251,7 +262,8 @@ else Log.Info($"no client clock: {ClientTime.WhyNot()}");   // main menu, loadin
   `CanSetSpeed`, `HeldSpeed`, `SpeedHolder`, `Cycle`, the `OfDay` getter); changes are `[TickThreadOnly]` (`Set`,
   `ResetWeather`, `SetSpeed`, `SetCycle`, `ReleaseAllSpeed`, the `OfDay` setter; `OwnSpeed` reads the calling mod's own). The weather calls carry their own attributes (dev.27's weather choice).
 - **Events.** `TimeSetEvent` for `Set`, `WeatherChangedEvent` for every weather change, `TimeSpeedChangedEvent` (new)
-  for `SetSpeed` and `SetCycle` when the held speed changed (`Before`, `After`: null = the game decides; `By`), through
+  for `SetSpeed`, `SetCycle`, `ReleaseAllSpeed` and (since 1.0) the unload of the mod that held it, when the held speed changed
+  (`Before`, `After`: null = the game decides; `By`), through
   the contract's change notices ([contract](../modding/contract.md#3-change-events)).
 - Tested offline: `managed/tests/Kiln.Contract.Tests/Group9ContractTests.cs` and the conformance rules.
 

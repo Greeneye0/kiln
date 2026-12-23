@@ -50,7 +50,7 @@ public sealed record WeatherPhenomenon(int Index, string Name, Guid Guid, int La
 /// <param name="Current">What runs now (a layer's "nothing" when nothing does); null right after a reset, until the game
 /// rolls.</param>
 /// <param name="Held">Kiln holds a choice here (<see cref="Time.SetWeather(string, TimeSpan?, int?)"/> without a duration, or
-/// a <c>Gate</c> hold).</param>
+/// a <c>Gate</c> hold). <paramref name="Current"/> can be another one meanwhile: a choice with a duration runs its time first.</param>
 /// <param name="HeldPhenomenon">The held choice.</param>
 /// <param name="Remaining">Game time until the layer's next roll.</param>
 /// <param name="Choices">What the layer's roll can pick: its phenomena and its "nothing".</param>
@@ -261,9 +261,9 @@ public static unsafe partial class Time
     /// <param name="duration">How long it runs before the game rolls the layer again (game time: the day/night clock); its
     /// fade-out follows while the next one fades in. Then the game's own weather goes on. Null holds it: every time the game
     /// rolls the layer again, Kiln starts it again, until <see cref="ReleaseWeather"/>. Each mod has one hold per layer (since
-    /// 1.0): the newest wins, and when it ends (released, or the mod unloads) the one beneath comes back. A choice with a
-    /// duration ends the calling mod's own hold there and runs its time; another mod's hold takes the layer again
-    /// afterwards.</param>
+    /// 1.0): the newest wins (choosing again makes it the newest), and when it ends (released, or the mod unloads) the one
+    /// beneath comes back. A choice with a duration ends the calling mod's own hold there and runs its time; another mod's
+    /// hold takes the layer again afterwards (<see cref="WeatherLayer.HeldBy"/> names it all the while).</param>
     /// <param name="layer">One layer only; null = every layer that has it.</param>
     /// <returns>Completes on the tick thread in the step after the server's next weather update (the same frame as the next
     /// sim step).</returns>
@@ -318,7 +318,8 @@ public static unsafe partial class Time
     /// Ends the calling mod's own holds on <paramref name="layer"/> (null: every layer). Where no one else holds the layer
     /// the weather is the game's again: with <paramref name="now"/> the phenomenon ends and the game rolls a new one in the
     /// same update; without it the running one finishes its own time first and then the game rolls as usual. Where another
-    /// mod holds the layer too, the newest hold that is left starts, or stays, and <paramref name="now"/> ends nothing. Since
+    /// mod holds the layer too, the newest hold that is left starts, or stays, and <paramref name="now"/> ends nothing (nor
+    /// does it end the calling mod's choice with a duration there: that runs its time). Since
     /// 1.0 a release ends no other mod's hold (<see cref="ReleaseAllWeather"/> does).
     /// </summary>
     /// <exception cref="ArgumentException">A layer that is not there.</exception>
