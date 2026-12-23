@@ -212,7 +212,7 @@ the installed game. Blocks add 280 B of meshes at most, so a stale number refuse
 
 | In the game | Limit | Check |
 |---|---|---|
-| "too many vfx resources" | 2,048; the game uses 1,611, so 437 for all mods | Budget: the whole mod is refused, and the log says which limit |
+| "too many vfx resources" | 2,048, or 4,096 when the mods of a start need more than 2,048 ([vfx.md](vfx.md#the-larger-table-since-020-dev3329)); the game uses 1,611, so 2,485 or 437 for all mods | Budget: the whole mod is refused, and the log says which limit. `kiln-vfxcook` offline counts against 2,048 |
 | "too many vfx meshes" | 1,024; the game uses 655, so 369 | Budget |
 | "out of vfx mesh memory" | 17,825,792 B; the game uses 17,789,548. About 20 KB is left for all mods together after a 16 KB margin | Budget. Kiln's quad takes 140 B |
 | "too many vfx sounds" | 16; the game uses 6, so 10 | Budget |

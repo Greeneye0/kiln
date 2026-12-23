@@ -2501,7 +2501,7 @@
         "kiln_render.h texture_create"
       ],
       "evidence": [
-        "native/services/ui/render_texture.cpp:539",
+        "native/services/ui/render_texture.cpp:540",
         "managed/services/Kiln.Ui/UiCapabilities.cs:252"
       ],
       "confidence": "checked",
@@ -3429,7 +3429,7 @@
       "evidence": [
         "sigdb/symbols/client.d/scene-capture.json:32",
         "native/services/ui/faces_depth.cpp:433",
-        "native/services/ui/render_texture.cpp:1021",
+        "native/services/ui/render_texture.cpp:1020",
         "native/services/ui/tests/scene_capture_sigdb_test.py:104"
       ],
       "confidence": "checked",

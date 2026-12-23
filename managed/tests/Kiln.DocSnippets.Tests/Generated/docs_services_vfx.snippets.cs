@@ -14,7 +14,7 @@ namespace DocSnippets.docs_services_vfx_4
     {
         public async Task Run()
         {
-#line 320 "docs/kiln/services/vfx.md"
+#line 371 "docs/kiln/services/vfx.md"
 if (Vfx.Usage is { } use && use.Simulating.Running < use.Simulating.Max * 3 / 4)
     Vfx.PlayOn(dust, horse, Slot.FootL);                            // the extra dust only while there is room
 if (Vfx.Usage is { } now)

@@ -192,6 +192,7 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
         // Other loaders may change their enumeration without changing our snapshot generation. Recheck the
         // actual originals on every VFX enumeration, and preserve them if we cannot safely add our keys.
         std::vector<ResourceRegistration> omitted;
+        VfxTrim trim;
         const char* why = nullptr;
         {
             ReadGuard g;
@@ -205,22 +206,22 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
                     vfx_omitted(*s, added, {}, &omitted);
                 } else {
                     std::lock_guard lock(s->merged_mu);
-                    const uint32_t capacity = vfx_capacity();
-                    if (auto it = s->merged.find(type); it != s->merged.end() && s->vfx_capacity == capacity && s->vfx_original == original) {
+                    const VfxListing listing = vfx_listing();
+                    if (auto it = s->merged.find(type); it != s->merged.end() && s->vfx_capacity == listing.capacity &&
+                                                        s->vfx_final == listing.final && s->vfx_original == original) {
                         out->keys = it->second->data();
                         out->count = it->second->size() / 32;
                         return;
                     }
-                    if (!vfx_merge(original, added, capacity, &merged)) {
-                        why = "actual merged VFX enumeration exceeds capacity";
-                        vfx_omitted(*s, added, merged, &omitted);
-                    }
+                    vfx_list(*s, original, added, listing.capacity, &merged, &trim);
+                    if (!listing.final) trim.mods.clear();  // the table may still turn out to hold them
                     if (added.empty() && original.size() == merged.size()) return;
                     auto v = std::make_unique<std::vector<uint8_t>>(merged.size() * 32, 0);
                     for (size_t i = 0; i < merged.size(); ++i) std::memcpy(v->data() + i * 32, &merged[i], sizeof(Key));
                     s->merged[type] = v.get();
                     s->vfx_original = std::move(original);
-                    s->vfx_capacity = capacity;
+                    s->vfx_capacity = listing.capacity;
+                    s->vfx_final = listing.final;
                     out->keys = v->data();
                     out->count = merged.size();
                     v.release();  // the game retains these lists
@@ -233,6 +234,7 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
         }
         // Taking the store lock inside the reader/merged mutex can deadlock a snapshot publisher.
         if (why) report_vfx_omissions(omitted, why);
+        else if (!trim.mods.empty()) report_vfx_trim(trim.mods, trim.room, trim.left);
         return;
     }
     ReadGuard g;

@@ -6,6 +6,7 @@
 #undef main
 #include <filesystem>
 #include <fstream>
+#include <future>
 #ifndef KILN_ASSETS_VFX_BASELINE
 #include "vfx_preflight.h"
 
@@ -261,24 +262,28 @@ void provenance_bind() {
 void provenance_final() {
     check(named_put(200, vk(10000), "cooker.required") == KILN_OK, "named cooker addition prepared");
     g_boot_required_owner[201] = "raw.required";
+    vfx_required_owner(201, "raw.required");  // as load_profile_manifests notes it
     check(put(201, vk(10001), "RAW", 0) == KILN_OK && put(202, vk(10002), "NATIVE", 0) == KILN_OK &&
               named_put(203, vk(10003), "preserved.mod") == KILN_OK, "raw, native and overlapping-original candidates prepared");
     g_S = 1; on_resource_system_ready(1);
     check(hook_list().size() == 1579 && kiln::boot::g_faults.empty(), "initial actual hook merge fits without any faults");
     g_game[vk(10003)] = {10003, "FOREIGN ALIAS"};
-    g_game[vk(11000)] = {11000, "FOREIGN"};
+    for (uint32_t i = 11000; i < 11003; ++i) g_game[vk(i)] = {i, "FOREIGN"};  // no room left for any addition
     reentrant_reporter();
     const auto keys = hook_list();
     VfxKeys present(keys.begin(), keys.end());
     bool originals_present = true;
     for (const auto& [k, unused] : g_game) originals_present &= present.count(k) != 0;
-    check(keys.size() == 1577 && originals_present && !present.count(vk(10000)) && !present.count(vk(10001)) && !present.count(vk(10002)),
+    check(keys.size() == 1579 && originals_present && !present.count(vk(10000)) && !present.count(vk(10001)) && !present.count(vk(10002)),
           "overflow leaves every original and foreign key, with no Kiln-only additions");
-    check(kiln::boot::g_faults.size() == 2 && fault("cooker.required", vk(10000), "exceeds capacity") &&
-              fault("raw.required", vk(10001), "exceeds capacity"),
+    check(kiln::boot::g_faults.size() == 2 && fault("cooker.required", vk(10000), "effect table has room for 0") &&
+              fault("raw.required", vk(10001), "effect table has room for 0"),
           "final hook omission reports named cooker and required raw sources only for absent keys");
-    check(logged(0, "<unknown> owner 202 resource " + key_str(vk(10002)), "exceeds capacity"),
-          "unknown native omission stays a named owner/key diagnostic");
+    check(logged(0, "assets: cooker.required: 1 effect(s) not loaded", "and 0 are left") &&
+              logged(0, "assets: raw.required: 1 effect(s) not loaded", "The rest of the mod works.") &&
+              logged(0, "assets: owner 202: 1 effect(s) not loaded", "table has room for 0"),
+          "each left-out mod, or unknown owner, is named in one line");
+    check(!logged(0, "resource " + key_str(vk(10000)), "refused"), "a full table writes no line per effect");
     hook_list(); hook_list(); listed();
     check(kiln::boot::g_faults.size() == 2, "repeat hooks and public list share per-registration omission deduplication");
 }
@@ -355,6 +360,154 @@ void own_override() {
     op_revert_owner(100);
     check(by_handle(h) == "<not served>" && read(k) == "<result 2>" && read(vk(1)) == "STOCK" && listed().size() == 1575, "its owner gone, the game has its own list back");
 }
+// A mod's effects, `n` of them from key `first`, put as the cooker puts them. Returns how many kiln.assets took.
+uint32_t mod_effects(const std::string& mod, uint32_t first, uint32_t n, KilnOwner owner = 200) {
+    uint32_t ok = 0;
+    for (uint32_t i = 0; i < n; ++i) ok += named_put(owner, vk(first + i), mod) == KILN_OK;
+    return ok;
+}
+size_t listed_of(const std::vector<Key>& keys, uint32_t first, uint32_t n) {
+    const VfxKeys present(keys.begin(), keys.end());
+    size_t found = 0;
+    for (uint32_t i = 0; i < n; ++i) found += present.count(vk(first + i));
+    return found;
+}
+size_t lines(const std::string& text) {
+    std::lock_guard lock(g_log_mu);
+    size_t n = 0;
+    for (const std::string& l : g_log) n += l.find(text) != std::string::npos;
+    return n;
+}
+// An ordinary start: the game's own table, which kiln.vfx does not read back (expand_runtime.h). Nothing waits for a live number.
+void ordinary() {
+    const VfxListing listing = vfx_listing();
+    check(listing.capacity == 2048 && listing.final, "the game's own table is settled without a live reading");
+    check(mod_effects("mod.a", 20000, 473) == 473 && mod_effects("mod.b", 30000, 1) == 0, "2048 - 1575 = 473 new effects are admitted, and no more");
+    g_S = 1; on_resource_system_ready(1);
+    check(hook_list().size() == 2048 && listed().size() == 2048 && !lines("not loaded"), "and exactly those are listed");
+}
+// The admission limit is 4096 but the game's table has not been read: never more than the stock number is listed.
+void listed_stock() {
+    check(op_vfx_set_capacity(100, 4096) == KILN_OK, "kiln.vfx records the larger table");
+    check(mod_effects("mod.a", 20000, 300) == 300 && mod_effects("mod.b", 30000, 300) == 300, "both mods are admitted");
+    g_S = 1; on_resource_system_ready(1);
+    auto keys = hook_list();
+    check(keys.size() == 1875 && listed_of(keys, 20000, 300) == 300 && listed_of(keys, 30000, 300) == 0 && listed().size() == 1875,
+          "without a live reading the list stays within 2048, by whole mods");
+    check(kiln::boot::g_faults.empty() && !lines("not loaded"), "nothing is reported while the table's size is not known");
+    check(op_vfx_set_live_capacity(100, 4096) == KILN_OK, "the live reading arrives");
+    keys = hook_list();
+    check(keys.size() == 2175 && listed_of(keys, 30000, 300) == 300 && listed().size() == 2175 && kiln::boot::g_faults.empty(),
+          "the next list holds every mod");
+}
+// A dedicated server has no effect table: it takes what its clients can have.
+void server() {
+    check(vfx_start_capacity(true, 0) == 2048 && vfx_start_capacity(true, 2048) == 2048 && vfx_start_capacity(true, 4096) == 4096,
+          "a client: the number in the game's code, else the stock one");
+    check(vfx_start_capacity(false, 0) == 4096, "a server: the larger table's");
+    check(mod_effects("mod.a", 20000, 2522) == 2521 && budget().capacity == 4096, "2521 effects are admitted beside the game's 1575");
+}
+void live_full() {
+    check(op_vfx_set_live_capacity(0, 4096) == KILN_ERR_INVALID_ARGUMENT && op_vfx_set_live_capacity(100, 0) == KILN_ERR_INVALID_ARGUMENT &&
+              op_vfx_set_live_capacity(100, 4097) == KILN_ERR_INVALID_ARGUMENT,
+          "the live reading is 1..4096 from a real owner");
+    check(op_vfx_set_capacity(100, 4096) == KILN_OK && mod_effects("mod.a", 20000, 2000) == 2000 && mod_effects("mod.b", 30000, 530) == 521,
+          "4096 - 1575 = 2521 new effects are admitted");
+    check(op_vfx_set_live_capacity(100, 4096) == KILN_OK, "the game's table holds 4096");
+    g_S = 1; on_resource_system_ready(1);
+    check(hook_list().size() == 4096 && listed().size() == 4096 && kiln::boot::g_faults.empty(), "exactly 4096 are listed");
+}
+// The larger table was admitted but the game's holds 2048: every original stays, mods go in whole or not at all.
+void trim() {
+    vfx_required_mods({"mod.req"});
+    check(op_vfx_set_capacity(100, 4096) == KILN_OK, "kiln.vfx records the larger table");
+    check(mod_effects("mod.a", 20000, 300) == 300 && mod_effects("mod.b", 30000, 200) == 200 &&
+              mod_effects("mod.c", 40000, 100) == 100 && mod_effects("mod.req", 50000, 50) == 50,
+          "four mods are admitted, the required one last");
+    check(op_vfx_set_live_capacity(100, 2048) == KILN_OK, "the game's table holds 2048");
+    g_S = 1; on_resource_system_ready(1);
+    const auto keys = hook_list();
+    check(keys.size() == 2025 && listed_of(keys, 1, 1575) == 1575, "every original stays listed");
+    check(listed_of(keys, 50000, 50) == 50 && listed_of(keys, 20000, 300) == 300 && listed_of(keys, 30000, 200) == 0 &&
+              listed_of(keys, 40000, 100) == 100,
+          "the required mod first, then by the order of the puts; a mod that does not fit is skipped and a smaller one still goes in");
+    check(lines("assets: mod.b: 200 effect(s) not loaded: the game's effect table has room for 473 and 23 are left. The rest of the mod works.") == 1 &&
+              lines("not loaded") == 1 && !lines("refused"),
+          "one line for the left-out mod, none per effect");
+    check(kiln::boot::g_faults.size() == 1 && fault("mod.b", vk(30000), "200 effect(s) not loaded"),
+          "only the left-out mod is reported to kiln.boot, once: the core writes a line per report");
+    hook_list(); listed();
+    check(lines("not loaded") == 1 && kiln::boot::g_faults.size() == 1, "and only once");
+}
+struct Room {
+    uint32_t answer = 4096;
+    std::atomic<uint32_t> calls{0};
+    uint32_t need = 0;
+    bool unlocked = false;
+};
+uint32_t KILN_CALL room_request(void* user, uint32_t need) {
+    Room& r = *static_cast<Room*>(user);
+    ++r.calls;
+    r.need = need;
+    // The answer may take a while and may ask the store: nothing of the store is locked meanwhile.
+    auto other = std::async(std::launch::async, [] {
+        KilnAssetsVfxBudget b{sizeof b, 0, 0, 0};
+        return op_vfx_budget(&b) == KILN_OK;
+    });
+    r.unlocked = other.wait_for(std::chrono::seconds(5)) == std::future_status::ready && other.get();
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));  // other puts arrive meanwhile
+    return r.answer;
+}
+void room(uint32_t answer) {
+    static Room r;
+    r.answer = answer;
+    check(op_vfx_set_room_request(0, &room_request, &r) == KILN_ERR_INVALID_ARGUMENT &&
+              op_vfx_set_room_request(100, &room_request, &r) == KILN_OK,
+          "kiln.vfx registers its answer");
+    check(mod_effects("mod.a", 20000, 473) == 473 && !r.calls, "nothing is asked while the stock table is enough");
+    std::atomic<uint32_t> ok{0};
+    std::vector<std::thread> threads;
+    for (uint32_t t = 0; t < 4; ++t) threads.emplace_back([&, t] { ok += named_put(200, vk(30000 + t), "mod.a") == KILN_OK; });
+    for (auto& t : threads) t.join();
+    check(r.calls == 1 && r.need == 2049 && r.unlocked, "asked once, for the 474th effect, with no store lock held");
+    if (answer == 4096) {
+        check(ok == 4 && budget().capacity == 4096, "every put that waited for the answer is admitted");
+        check(mod_effects("mod.b", 40000, 2100) == 2521 - 477 && r.calls == 1, "up to 4096, without asking again");
+    } else {
+        check(ok == 0 && budget().capacity == 2048, "still 2048: refused as before");
+        check(named_put(200, vk(40000), "mod.b") == KILN_ERR_UNAVAILABLE && r.calls == 1, "and not asked again");
+        check(logged(0, "owner 200 resource", "VFX capacity exhausted"), "the refusal says why");
+    }
+}
+void room_late() {
+    static Room r;
+    check(op_vfx_set_room_request(100, &room_request, &r) == KILN_OK, "registered");
+    g_S = 1; on_resource_system_ready(1);
+    check(mod_effects("mod.a", 20000, 474) == 473 && !r.calls && budget().capacity == 2048,
+          "once the game's resources started the table cannot grow: nothing is asked");
+}
+void room_revoked() {
+    static Room r;
+    check(op_vfx_set_room_request(100, &room_request, &r) == KILN_OK, "registered");
+    store_owner_retired(100); store_drain_retired();
+    while (!store_cleanup_idle()) std::this_thread::yield();
+    check(mod_effects("mod.a", 20000, 474) == 473 && !r.calls, "a revoked owner's answer is not asked");
+    check(op_vfx_set_room_request(100, &room_request, &r) == KILN_ERR_REVOKED, "nor registered again");
+}
+// The kept set of held keys follows removals, refusals at the bind and the game's own list.
+void held() {
+    check(mod_effects("mod.a", 20000, 473) == 473 && mod_effects("mod.b", 30000, 1) == 0, "the stock table is full");
+    const KilnAssetKey k = ak(vk(20000));
+    check(op_resource_remove(200, &k) == KILN_OK && mod_effects("mod.b", 30000, 1) == 1 && budget().reserved == 473,
+          "a removed addition gives its slot back");
+    g_game[vk(11000)] = {11000, "FOREIGN"};
+    g_game[vk(11001)] = {11001, "FOREIGN"};
+    g_S = 1; on_resource_system_ready(1);
+    check(listed().size() == 2048 && mod_effects("mod.c", 40000, 1) == 0, "two waiting additions are refused at the bind: full");
+    g_game.erase(vk(11000));
+    check(mod_effects("mod.c", 40000, 1) == 1 && mod_effects("mod.c", 40001, 1) == 0,
+          "the game's own list is followed: one slot is free again");
+}
 void unknown(const std::filesystem::path& path) {
     vfx_preflight_start(std::filesystem::path(path.string() + ".missing").wstring(), 2048);
     KilnAssetsVfxBudget b{sizeof b, 99, 99, 99};
@@ -425,7 +578,9 @@ int main(int argc, char** argv) {
 #ifndef KILN_ASSETS_VFX_BASELINE
     if (mode != "unknown") start(path, mode == "boundary-any" || mode == "boundary-new" ? 2048 :
                                           mode == "originals" ? 1575 : mode == "concurrent" ? 1600 :
-                                          mode == "provenance-final" ? 1579 : mode == "own-override" ? 1577 : 1576);
+                                          mode == "provenance-final" ? 1579 : mode == "own-override" ? 1577 : mode == "server" ? vfx_start_capacity(false, 0) :
+                                          mode == "ordinary" || mode == "listed-stock" || mode == "live-full" || mode == "trim" || mode == "held" ||
+                                                  mode.rfind("room", 0) == 0 ? 2048 : 1576);
 #endif
     if (mode == "boundary-any" || mode == "boundary-new") boundary(mode == "boundary-any" ? 0 : KILN_ASSET_PUT_NEW);
 #ifndef KILN_ASSETS_VFX_BASELINE
@@ -443,6 +598,16 @@ int main(int argc, char** argv) {
     else if (mode == "provenance-final") provenance_final();
     else if (mode == "provenance-unreadable") provenance_unreadable();
     else if (mode == "provenance-retry") provenance_retry();
+    else if (mode == "ordinary") ordinary();
+    else if (mode == "listed-stock") listed_stock();
+    else if (mode == "live-full") live_full();
+    else if (mode == "server") server();
+    else if (mode == "trim") trim();
+    else if (mode == "room") room(4096);
+    else if (mode == "room-stock") room(2048);
+    else if (mode == "room-late") room_late();
+    else if (mode == "room-revoked") room_revoked();
+    else if (mode == "held") held();
 #endif
     else return 2;
     std::printf("assets.vfx-preflight %s: %d passed, %d failed\n", mode.c_str(), g_pass, g_fail);

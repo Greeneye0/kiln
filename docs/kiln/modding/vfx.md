@@ -245,12 +245,14 @@ All mods share what the game has left. Past a limit the game would abort, so Kil
 
 | | Limit | The game uses | Left for all mods |
 |---|---|---|---|
-| VFX | 2,048 | 1,611 | 437 |
+| VFX | 4,096 | 1,611 | 2,485 |
 | Meshes | 1,024 | 655 | 369 |
 | Mesh memory | 17,825,792 B | 17,789,548 B, and Kiln keeps 16 KB free | about 20 KB |
 | Sounds in VFX | 16 | 6 | 10 |
 | Entries in one VFX | 55 | | 2 per particle block, 1 for a light |
 | Particles alive in one block | 4,096 | | |
+
+**More than 437 VFX.** The game makes its VFX table for 2,048. When the mods of a start need more than that, Kiln (0.2.0-dev.33.29 or newer) makes it for 4,096 while the game loads; otherwise the table stays the game's own. So a mod or a mod list past 437 new VFX should say `"kiln": ">=0.2.0-dev.33.29"` in its `dependencies`. The room is 437, and a mod that doesn't fit is refused as a whole, where the larger table is off: on a game build Kiln has not checked it on, when the game's table did not come out as Kiln asked, or when the player sets `{"expandedRoom": false}` in `kiln/config/vfx.json`. `Capabilities.Why("vfx.expanded_room")` and kiln.log say which. Nobody has seen an effect past the game's own 2,048 in a running game yet, so check yours in a client before you rely on it.
 
 The game's own numbers are those of client 27410447. Kiln reads the VFX and mesh counts from your game at each start; the mesh memory is a number measured on that client, so on another one the log says "about" before the free bytes. The budget counts what Kiln builds from blocks: a mesh a mod adds as a raw resource is not counted.
 
@@ -290,6 +292,10 @@ Since 0.2.0-dev.33.28 Kiln makes the store bigger by what the mods' effects brin
 effect data: the game's 512 KiB and 414 KiB of mods (My Mod 414) in a store of 1024 KiB
 ```
 
+The game's store also has room for only 2,048 effects at once. Where Kiln made the VFX table the larger one ([more than 437
+VFX](#limits)), a store it makes bigger has room for 4,096, and the line ends `with room for 4096 effects at once`. The
+4 MiB stay: past about 3.5 MiB of the mods' effect data not all stays loaded, the rest loads when it first plays, and the line says how much.
+
 You don't have to do anything. The cook's report gives your mod's own figure (`budget.effectData`, [below](#check-your-work)). Where Kiln cannot make the store bigger (for example on a game build it doesn't know yet), it holds at most 128 KiB, and the other effects load when they first play; where the mods' effect textures don't all fit their pool, it holds nothing. While you play, kiln.log says how full the store is (`effect data: in use 431 of 1024 KiB by 283 effects (most so far 290)`), and an effect that is wanted and not ready after 1.5 s is named there: as a warning when there is no room for its data (`effect data: no room for`), else as information, since it only waits for its shaders or textures.
 
 ### Lights and fog
@@ -311,9 +317,10 @@ Where `fog` doesn't apply, two workarounds still help. Both are **untested**: no
 
 In `kiln.log`, at the game's start:
 ```text
-vfx: built N Kiln VFX in T ms: VFX 1611+N of 2048, meshes 655+1 of 1024 (B of 17825792 bytes free), sounds 6+K of 16, curves 8+0 of 16; fingerprint ok
+vfx: built N Kiln VFX in T ms: VFX 1611+N of 2048 (4096 when the mods need more), meshes 655+1 of 1024 (B of 17825792 bytes free), sounds 6+K of 16, curves 8+0 of 16; fingerprint ok
+vfx: the game's effect table holds 4096 (2048 without Kiln): 1611 the game's, 2485 for mods
 ```
-A mistake names the block and the field: `my-fx: blocks/x.json: vfx.spark.particles[0].maxCount: 4097 is outside 1..4096`. A wrong block registers nothing, and the file's other blocks still load.
+The second line comes a little later, when the game builds its table, and says what it really holds. A mistake names the block and the field: `my-fx: blocks/x.json: vfx.spark.particles[0].maxCount: 4097 is outside 1..4096`. A wrong block registers nothing, and the file's other blocks still load.
 
 **If something goes wrong,** `kiln/config/vfx.json` with `{"enabled": false}` skips mods' VFX before the game can see them, and `"skipMods": ["my-fx"]` skips one mod's.
 

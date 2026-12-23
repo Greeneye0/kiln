@@ -3,6 +3,7 @@
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals, unused_imports)]
 use crate::*;
 pub use super::kiln_assets::*;
+pub type KilnAssetsVfxRoomFn = Option<unsafe extern "C" fn(*mut core::ffi::c_void, u32) -> u32>;
 pub const KILN_ASSETS_VFX_SERVICE: &[u8] = b"kiln.assets.vfx\0";
 pub const KILN_ASSETS_VFX_VERSION: u32 = 1;
 
@@ -22,4 +23,6 @@ pub struct KilnAssetsVfxApi {
     pub budget: Option<unsafe extern "C" fn(*mut KilnAssetsVfxBudget) -> KilnResult>,
     pub set_capacity: Option<unsafe extern "C" fn(KilnOwner, u32) -> KilnResult>,
     pub resource_put: Option<unsafe extern "C" fn(KilnOwner, KilnStr, *const KilnAssetKey, *const core::ffi::c_void, usize, u32) -> KilnResult>,
+    pub set_room_request: Option<unsafe extern "C" fn(KilnOwner, KilnAssetsVfxRoomFn, *mut core::ffi::c_void) -> KilnResult>,
+    pub set_live_capacity: Option<unsafe extern "C" fn(KilnOwner, u32) -> KilnResult>,
 }

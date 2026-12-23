@@ -884,7 +884,7 @@ To say more, write the reference out: `new VfxRef("frost_burst") { Slot = VfxSlo
 `VisualBlock.Vfx` attaches a VFX to an item's own visual template or a placed prop; it takes the same `VfxRef`.
 A game VFX plays with its own default parameters (by name: its template's) unless the reference supplies `Parameters`, `Tint` or `Size`.
 
-**Limits.** The game (client 27410447) has room for 437 new VFX and about 20 KB of mesh memory for all mods together. Going over either aborts the game, so a mod that doesn't fit is refused as a whole, and each of its blocks says why when it loads. A server has no builder and counts VFX only. See [the builder's checks](../services/vfx-cook.md#the-limits-and-the-checks-before-them).
+**Limits.** The game (client 27410447) has room for 2,485 new VFX and about 20 KB of mesh memory for all mods together (437 VFX where Kiln's larger table is off: [vfx.md](vfx.md#limits)). Going over either aborts the game, so a mod that doesn't fit is refused as a whole, and each of its blocks says why when it loads. A server has no builder and counts VFX only. See [the builder's checks](../services/vfx-cook.md#the-limits-and-the-checks-before-them).
 
 **If kiln.vfx is off or missing,** nothing crashes. A dedicated server carries references as always. A client with `kiln.vfx` drops an unknown VFX at its guard. A client without it keeps only the game's own VFX in the data it holds, and the rest show nothing.
 
