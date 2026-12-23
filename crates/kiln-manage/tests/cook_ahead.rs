@@ -43,6 +43,12 @@ with open(ctl / 'runs', 'a') as f:
 out = mod / 'assets' / 'cooked'
 out.mkdir(parents=True, exist_ok=True)
 (out / 'horse.blob').write_bytes(b'half')
+if (ctl / (mod.name + '.helper')).exists():
+    # a helper of the tool, with a file of the cook open until it ends
+    import subprocess
+    helper = subprocess.Popen([sys.executable, '-c', 'import sys, time; f = open(sys.argv[1], "wb"); f.write(b"x" * 100); f.flush(); print("open", flush=True); time.sleep(600)',
+        str(out / 'helper.blob')], stdout=subprocess.PIPE)
+    helper.stdout.readline()
 (ctl / (mod.name + '.started')).write_text('x')
 until = time.time() + 60
 while (ctl / (mod.name + '.hold')).exists() and time.time() < until:
@@ -303,6 +309,33 @@ fn whoever_comes_gets_the_lock_at_once_and_the_mod_is_as_before() {
     w.release("a");
     assert_eq!(cooked(&w.pass(&ahead)), mods(&[("a", true)]));
     assert_eq!(blob(&w.game, "a").as_deref(), Some("cooked a two"));
+}
+
+/// What the tool started, with a file of the cook still open, ends before anything is put back: Windows moves no folder
+/// with an open file in it.
+#[test]
+fn a_helper_of_the_tool_with_a_file_open_is_gone_before_the_files_go_back() {
+    let Some(w) = world("helper") else { return };
+    let ahead = Ahead::default();
+    profile(&w.game, &["a"]);
+    assert_eq!(cooked(&w.pass(&ahead)), mods(&[("a", true)]));
+    write_mod(&w.game, "a", "two");
+    let as_it_was = tree(&w.game.path);
+    put(w.ctl("a.helper"), "");
+    w.hold("a");
+    for n in 0..5 {
+        let _ = std::fs::remove_file(w.ctl("a.started"));
+        std::thread::scope(|s| {
+            let round = s.spawn(|| w.pass(&ahead));
+            w.started("a");
+            assert!(folder(&w.game, "a").join("assets/cooked/helper.blob").is_file());
+            let since = Instant::now();
+            let _held = state::lock_game(&w.game.path, Duration::from_secs(10), &|| false).expect("never refused");
+            assert!(since.elapsed() < Duration::from_secs(5), "{n}: waited {:?}", since.elapsed());
+            assert_eq!(tree(&w.game.path), as_it_was, "{n}");
+            assert_eq!(round.join().unwrap().stop, Stop::Asked, "{n}");
+        });
+    }
 }
 
 #[cfg(target_os = "linux")]

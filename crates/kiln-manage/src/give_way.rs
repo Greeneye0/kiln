@@ -30,9 +30,13 @@ fn lock_dir() -> PathBuf {
 
 fn file(dir: &Path, place: &Path, ext: &str) -> std::io::Result<File> {
     use sha2::Digest;
-    let real = std::fs::canonicalize(place).unwrap_or_else(|_| place.to_path_buf());
+    // the same name for a folder that is made meanwhile (the data folder's first use, a package's folder)
+    let mut real = crate::util::lasting_path(place).to_string_lossy().into_owned();
+    if cfg!(windows) {
+        real = real.to_lowercase(); // names ignore case there, also of a folder that is not made yet
+    }
     std::fs::create_dir_all(dir)?;
-    let key = crate::hash::hex(&sha2::Sha256::digest(real.to_string_lossy().as_bytes())[..12]);
+    let key = crate::hash::hex(&sha2::Sha256::digest(real.as_bytes())[..12]);
     OpenOptions::new().create(true).truncate(false).read(true).write(true).open(dir.join(format!("{key}.{ext}")))
 }
 
@@ -212,6 +216,37 @@ mod tests {
                 });
             }
         });
+    }
+
+    /// The data folder is made by the first who uses it, a package's folder by its cook: who asks after that asks the
+    /// cook that began before it. (Windows writes the real path of a folder another way than a path to nothing; elsewhere
+    /// a link above it does the same.)
+    #[test]
+    fn a_folder_made_after_the_cook_began_is_the_same_place() {
+        let d = place("give-way-new");
+        #[cfg(unix)]
+        let above = {
+            std::fs::create_dir(d.path().join("real")).unwrap();
+            std::os::unix::fs::symlink(d.path().join("real"), d.path().join("link")).unwrap();
+            d.path().join("link")
+        };
+        #[cfg(not(unix))]
+        let above = d.path().to_path_buf();
+        let at = above.join("Data").join("mod");
+        let held = background(&[&at]).unwrap().unwrap();
+        assert!(!held.wanted());
+        std::fs::create_dir_all(&at).unwrap();
+        let mut spelled = vec![at.clone()];
+        if cfg!(windows) {
+            spelled.push(above.join("data").join("MOD"));
+        }
+        for at in spelled {
+            let want = file(&lock_dir(), &at, "want").unwrap(); // as ask() does, which would wait here for this cook
+            want.lock_shared().unwrap();
+            assert!(held.wanted(), "{}", at.display());
+            want.unlock().unwrap();
+            assert!(!held.wanted());
+        }
     }
 
     #[test]

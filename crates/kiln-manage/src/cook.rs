@@ -156,6 +156,32 @@ pub const LINE_MAX: usize = 4096;
 pub const TEXT_KEPT: usize = 256 * 1024;
 /// After a tool ended, how long the pipes it left to processes it started may stay open before those are stopped.
 const AFTER_EXIT: Duration = Duration::from_secs(5);
+/// Windows: how long the processes of a stopped tool may take to be gone ([`Tree::kill`]).
+#[cfg(windows)]
+const END_WAIT: Duration = Duration::from_secs(5);
+/// Windows: how long one step of a cook waits for files of the mod that another program has open (a virus scanner reads
+/// each new file): setting aside, putting back, clearing up ([`Patience`]). All of them and [`END_WAIT`] together stay
+/// below what somebody who asked waits ([`crate::give_way::WAIT`]).
+const HELD_WAIT: Duration = Duration::from_secs(3);
+
+/// Tries again what Windows refuses while another program has the file open: moving or removing it, or a folder with it
+/// in. One time limit for all that is tried with it. Elsewhere an open file is in nobody's way: one try.
+struct Patience(Instant);
+
+impl Patience {
+    fn new(wait: Duration) -> Patience {
+        Patience(Instant::now() + wait)
+    }
+
+    fn with<T, E>(&self, mut what: impl FnMut() -> std::result::Result<T, E>) -> std::result::Result<T, E> {
+        loop {
+            match what() {
+                Err(_) if cfg!(windows) && Instant::now() < self.0 => std::thread::sleep(Duration::from_millis(25)),
+                other => return other,
+            }
+        }
+    }
+}
 
 /// The end of what the tools said, at most [`TEXT_KEPT`] bytes: the oldest lines go first.
 #[derive(Default)]
@@ -321,7 +347,8 @@ impl Tree {
         Ok(())
     }
 
-    /// Stops the tool and every process it started, and reaps the tool.
+    /// Stops the tool and every process it started, and reaps the tool. On Windows they are gone when this returns (a
+    /// process that still ends holds its files open, and Windows moves none of those), [`END_WAIT`] at most.
     fn kill(&self, child: &mut Child) {
         #[cfg(unix)]
         if self.own_group {
@@ -330,7 +357,7 @@ impl Tree {
         }
         #[cfg(windows)]
         if let Some(j) = &self.job {
-            j.terminate();
+            j.terminate(END_WAIT);
         }
         let _ = child.kill();
         let _ = child.wait();
@@ -342,10 +369,23 @@ mod windows_job {
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next};
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JOB_OBJECT_LIMIT_PRIORITY_CLASS, JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
+        AssignProcessToJobObject, CreateJobObjectW, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PRIORITY_CLASS, JobObjectBasicAccountingInformation,
+        JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
+        TerminateJobObject,
     };
-    use windows_sys::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
+    use windows_sys::Win32::System::Threading::{
+        BELOW_NORMAL_PRIORITY_CLASS, OpenProcess, OpenThread, PROCESS_SYNCHRONIZE, ResumeThread, THREAD_SUSPEND_RESUME, WaitForSingleObject,
+    };
+    use std::time::{Duration, Instant};
+
+    /// JOBOBJECT_BASIC_PROCESS_ID_LIST with room for more processes than a cook starts.
+    #[repr(C)]
+    struct Pids {
+        assigned: u32,
+        listed: u32,
+        ids: [usize; 256],
+    }
 
     /// A job the tool runs in: what it starts runs in it too, and closing the job (or [`Job::terminate`]) ends them all.
     pub struct Job(HANDLE);
@@ -377,9 +417,34 @@ mod windows_job {
             }
         }
 
-        pub fn terminate(&self) {
-            // SAFETY: the job handle is open until drop.
-            unsafe { TerminateJobObject(self.0, 1) };
+        /// Ends every process of the job and waits until they are gone, `wait` at most: TerminateJobObject only starts
+        /// that, and a process has its files open until its very end.
+        pub fn terminate(&self, wait: Duration) {
+            let until = Instant::now() + wait;
+            // SAFETY: the job handle is open until drop; the two structures are the sizes the calls are told; each process
+            // handle is closed after its wait.
+            unsafe {
+                let mut pids: Pids = std::mem::zeroed();
+                QueryInformationJobObject(self.0, JobObjectBasicProcessIdList, &mut pids as *mut _ as *mut _,
+                                          std::mem::size_of::<Pids>() as u32, std::ptr::null_mut());
+                let held: Vec<HANDLE> = pids.ids.iter().take((pids.listed as usize).min(pids.ids.len()))
+                    .map(|id| OpenProcess(PROCESS_SYNCHRONIZE, 0, *id as u32)).filter(|h| !h.is_null()).collect();
+                TerminateJobObject(self.0, 1);
+                for h in held {
+                    WaitForSingleObject(h, until.saturating_duration_since(Instant::now()).as_millis() as u32);
+                    CloseHandle(h);
+                }
+                // one that was started between the two calls
+                while Instant::now() < until {
+                    let mut now: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = std::mem::zeroed();
+                    let known = QueryInformationJobObject(self.0, JobObjectBasicAccountingInformation, &mut now as *mut _ as *mut _,
+                                                          std::mem::size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32, std::ptr::null_mut());
+                    if known == 0 || now.ActiveProcesses == 0 {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
         }
     }
 
@@ -1011,10 +1076,11 @@ fn put_back_cooked(dir: &Path) -> Option<String> {
     if left.is_empty() || std::fs::symlink_metadata(&cooked).is_ok() || crate::engine_mods::refuse_symlink_path(dir, &cooked).is_err() {
         return None;
     }
+    let patience = Patience::new(HELD_WAIT);
     for l in &left {
         let inner = l.join("cooked");
         let plain = std::fs::symlink_metadata(l).is_ok_and(|m| m.is_dir()) && std::fs::symlink_metadata(&inner).is_ok_and(|m| m.is_dir());
-        if plain && plain_tree(&inner) && std::fs::rename(&inner, &cooked).is_ok() {
+        if plain && plain_tree(&inner) && patience.with(|| std::fs::rename(&inner, &cooked)).is_ok() {
             return Some(format!("{}: the cooked files of an earlier cook were put back from {} (without their receipts: under \"cooked\": \
                 \"local\" they load again once a cook of this mod ends well)", dir.display(), l.display()));
         }
@@ -1023,12 +1089,82 @@ fn put_back_cooked(dir: &Path) -> Option<String> {
         cook of this mod ends well", dir.display(), left.iter().map(|l| l.display().to_string()).collect::<Vec<_>>().join(", ")))
 }
 
+/// When `assets/cooked` is there but only half made (a cook that was killed, or one whose putting back another program
+/// that had a file open did not let through): each file the receipts in `game` list that is not there as made, and lies
+/// as made in a left-over, goes back to its place. A receipt is the last thing a cook writes, so until then the receipts
+/// name the files of before. Once they find every file in assets/cooked the left-overs are of no use, and go.
+/// -> what to tell, None when nothing was put back.
+fn put_back_listed(dir: &Path, game: &Path) -> Option<String> {
+    let cooked = dir.join("assets").join("cooked");
+    let left: Vec<PathBuf> = left_over(dir).into_iter()
+        .filter(|l| [l, &l.join("cooked")].into_iter().all(|d| std::fs::symlink_metadata(d).is_ok_and(|m| m.is_dir())) && plain_tree(&l.join("cooked")))
+        .collect();
+    if left.is_empty() || !std::fs::symlink_metadata(&cooked).is_ok_and(|m| m.is_dir()) || crate::engine_mods::refuse_symlink_path(dir, &cooked).is_err() {
+        return None;
+    }
+    let patience = Patience::new(HELD_WAIT);
+    let is = |f: &Path, want: &str| crate::hash::sha256_file(f).is_ok_and(|(have, _)| have.eq_ignore_ascii_case(want));
+    let (mut back, mut missing, mut listed) = (0, 0, 0);
+    for (_, r) in receipts_of(game, dir) {
+        for (rel, want) in &r.files {
+            listed += 1;
+            if is_as_made(dir, rel, want) {
+                continue;
+            }
+            let from = safe_listed(rel).then(|| left.iter().map(|l| l.join(rel)).find(|f| is(f, want))).flatten();
+            let to = dir.join("assets").join(rel);
+            let done = from.is_some_and(|from| crate::engine_mods::refuse_symlink_path(dir, &to).is_ok()
+                && patience.with(|| bring(&from, &to)).is_ok() && is(&to, want));
+            if done { back += 1 } else { missing += 1 }
+        }
+    }
+    if listed > 0 && missing == 0 {
+        remove_left_overs(dir);
+    }
+    (back > 0).then(|| format!("{}: {back} cooked file(s) of before a cook that did not end were put back", dir.display()))
+}
+
+/// `from` becomes `to` (a cooked file of the mod, in the folder of another), over what is there. One that another
+/// program has open cannot be moved on Windows, but mostly be read: it is copied then, and stays where it is as well.
+fn bring(from: &Path, to: &Path) -> std::io::Result<()> {
+    if let Some(up) = to.parent() {
+        std::fs::create_dir_all(up)?;
+    }
+    std::fs::rename(from, to).or_else(|e| if cfg!(windows) { std::fs::copy(from, to).map(|_| ()) } else { Err(e) })
+}
+
+/// Every file below `from` to the same place below `to`, over what is there ([`bring`]). Each is tried; Err is the
+/// first that could not be brought.
+fn bring_all(from: &Path, to: &Path, patience: &Patience) -> std::io::Result<()> {
+    let mut first = Ok(());
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let at = to.join(e.file_name());
+        let done = if e.file_type()?.is_dir() { bring_all(&e.path(), &at, patience) } else { patience.with(|| bring(&e.path(), &at)) };
+        first = first.and(done);
+    }
+    first
+}
+
+/// Removes what is below `dir`, and `dir`, as far as other programs let go of it. No link is followed.
+fn clear(dir: &Path) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if e.file_type().is_ok_and(|t| t.is_dir()) {
+            clear(&e.path());
+        } else if std::fs::remove_file(e.path()).is_err() {
+            let _ = std::fs::remove_dir(e.path()); // Windows: a link to a folder
+        }
+    }
+    let _ = std::fs::remove_dir(dir);
+}
+
 /// After a cook that ended well: every set-aside of the mod goes (by its name, inside its own assets folder; a link
 /// among them is removed as a link, never followed).
 fn remove_left_overs(dir: &Path) {
+    let patience = Patience::new(HELD_WAIT);
     for l in left_over(dir) {
         match std::fs::symlink_metadata(&l) {
-            Ok(m) if m.is_dir() => { let _ = std::fs::remove_dir_all(&l); }
+            Ok(m) if m.is_dir() => { let _ = patience.with(|| std::fs::remove_dir_all(&l)); }
             Ok(_) => { let _ = std::fs::remove_file(&l); }
             Err(_) => {}
         }
@@ -1066,7 +1202,7 @@ fn set_aside(dir: &Path, game: Option<&Path>) -> Result<SetAside> {
             let hex: String = crate::util::random_bytes::<6>()?.iter().map(|b| format!("{b:02x}")).collect();
             let to = assets.join(format!("{PREV_PREFIX}{hex}"));
             std::fs::create_dir(&to).map_err(crate::util::io_at(&to, "creating"))?;
-            if let Err(e) = std::fs::rename(&cooked, to.join("cooked")) {
+            if let Err(e) = Patience::new(HELD_WAIT).with(|| std::fs::rename(&cooked, to.join("cooked"))) {
                 let _ = std::fs::remove_dir(&to);
                 return Err(crate::util::io_at(&cooked, "setting aside")(e));
             }
@@ -1112,7 +1248,7 @@ impl SetAside {
     /// Takes this cook's own writes out of `file`, one of the mod's own: what its tools replaced there comes back, the
     /// author's version when they wrote over something saved meanwhile. A file that holds anything but what they wrote
     /// was saved, made or deleted by someone else since, and stays.
-    fn undo(&self, dir: &Path, notes: &str, file: &Path) -> Result<()> {
+    fn undo(&self, dir: &Path, notes: &str, file: &Path, patience: &Patience) -> Result<()> {
         let held = contents_of(notes, file);
         let Some(old) = held.first() else { return Ok(()) };
         let now = content_note(read_own(file)?.as_deref());
@@ -1121,10 +1257,10 @@ impl SetAside {
         }
         crate::engine_mods::refuse_symlink_path(dir, file)?;
         if *old == "-" {
-            return std::fs::remove_file(file).map_err(crate::util::io_at(file, "removing"));
+            return patience.with(|| std::fs::remove_file(file)).map_err(crate::util::io_at(file, "removing"));
         }
         let bytes = self.kept(old)?;
-        crate::util::write_atomic_exclusive(file, &bytes).map_err(|e| {
+        patience.with(|| crate::util::write_atomic_exclusive(file, &bytes)).map_err(|e| {
             // this run's folder goes: the one copy left gets a place of its own, which no cook clears
             let saved = self.replaced.with_file_name(format!("kiln-cook-saved-{}.json", &old[..16]));
             match crate::util::write_atomic_exclusive(&saved, &bytes) {
@@ -1165,19 +1301,20 @@ impl SetAside {
             }
         };
         note(self.put_back_tree(&cooked));
+        let patience = Patience::new(HELD_WAIT);
         if let Some(game) = game {
             for (file, _) in receipts_of(game, dir) {
-                let _ = std::fs::remove_file(file);
+                let _ = patience.with(|| std::fs::remove_file(&file));
             }
             for (file, bytes, _) in &self.receipts {
-                note(crate::util::write_atomic_exclusive(file, bytes));
+                note(patience.with(|| crate::util::write_atomic_exclusive(file, bytes)));
             }
         }
         match own_files(dir) {
             Ok(files) => {
                 let notes = self.notes();
                 for file in files {
-                    note(self.undo(dir, &notes, &file));
+                    note(self.undo(dir, &notes, &file, &patience));
                 }
             }
             Err(e) => note(Err(crate::util::io_at(&dir.join("blocks"), "listing")(e))),
@@ -1194,13 +1331,25 @@ impl SetAside {
         if FAIL_RESTORE.with(|f| f.replace(false)) {
             return Err(Error::new(ErrorCode::Io, "injected: the set-aside could not be put back"));
         }
-        if std::fs::symlink_metadata(cooked).is_ok() {
-            std::fs::remove_dir_all(cooked).or_else(|_| std::fs::remove_file(cooked)).map_err(crate::util::io_at(cooked, "removing"))?;
+        // another program may have a file open, in either folder: waited for, and then every file goes back by itself, so
+        // the one that is held is the only one that can be wrong (put_back_listed tries that one again)
+        let patience = Patience::new(HELD_WAIT);
+        let gone = patience.with(|| match std::fs::symlink_metadata(cooked) {
+            Ok(m) if m.is_dir() => std::fs::remove_dir_all(cooked),
+            Ok(_) => std::fs::remove_file(cooked),
+            Err(_) => Ok(()),
+        }).map_err(crate::util::io_at(cooked, "removing"));
+        let Some(p) = &self.prev else { return gone };
+        let before = p.join("cooked");
+        let moved = gone.and_then(|()| patience.with(|| std::fs::rename(&before, cooked)).map_err(crate::util::io_at(cooked, "putting back")));
+        if moved.is_err() && cfg!(windows) {
+            clear(cooked);
+            bring_all(&before, cooked, &Patience::new(HELD_WAIT / 2)).map_err(crate::util::io_at(cooked, "putting back"))?;
+            clear(&before);
+        } else {
+            moved?;
         }
-        if let Some(p) = &self.prev {
-            std::fs::rename(p.join("cooked"), cooked).map_err(crate::util::io_at(cooked, "putting back"))?;
-            let _ = std::fs::remove_dir(p);
-        }
+        let _ = std::fs::remove_dir(p);
         Ok(())
     }
 }
@@ -1267,13 +1416,19 @@ pub fn check_receipts(game_dir: &Path, folder: &Path) -> (usize, bool) {
 
 /// Whether every file a receipt of `folder` lists is there with the bytes that cook made ([`check_receipts`]).
 fn as_made(folder: &Path, receipt: &Receipt) -> bool {
-    receipt.files.iter().all(|(rel, want)| {
-        let safe = !rel.is_empty() && !rel.starts_with('/') && !rel.contains('\\')
-            && rel.split('/').all(|p| !p.is_empty() && p != "." && p != "..") && rel.split('/').next() == Some("cooked");
-        let file = folder.join("assets").join(rel);
-        safe && crate::engine_mods::refuse_symlink_path(folder, &file).is_ok()
-            && crate::hash::sha256_file(&file).is_ok_and(|(have, _)| have.eq_ignore_ascii_case(want))
-    })
+    receipt.files.iter().all(|(rel, want)| is_as_made(folder, rel, want))
+}
+
+/// Whether a file a receipt lists stays in the mod's `assets/cooked`.
+fn safe_listed(rel: &str) -> bool {
+    !rel.is_empty() && !rel.starts_with('/') && !rel.contains('\\')
+        && rel.split('/').all(|p| !p.is_empty() && p != "." && p != "..") && rel.split('/').next() == Some("cooked")
+}
+
+fn is_as_made(folder: &Path, rel: &str, want: &str) -> bool {
+    let file = folder.join("assets").join(rel);
+    safe_listed(rel) && crate::engine_mods::refuse_symlink_path(folder, &file).is_ok()
+        && crate::hash::sha256_file(&file).is_ok_and(|(have, _)| have.eq_ignore_ascii_case(want))
 }
 
 // ------------------------------------------------------------------------------------- what needs a cook ----
@@ -1623,14 +1778,15 @@ impl CookJob {
 }
 
 /// Puts the cooked files back that a cook which was killed (the launcher crashed, the power went) left set aside in
-/// `job`'s folder, when `assets/cooked` is missing: for a mod that may not be cooked soon. Nothing while a cook of the
-/// folder runs, or while it is `in_use` (another game that loads it runs).
-pub(crate) fn mend(job: &CookJob, in_use: &dyn Fn() -> bool) {
-    if left_over(&job.folder).is_empty() || std::fs::symlink_metadata(job.folder.join("assets/cooked")).is_ok() || in_use() {
+/// `job`'s folder, when `assets/cooked` is missing or half made (as the receipts in `game` say): for a mod that may not
+/// be cooked soon. Nothing while a cook of the folder runs, or while it is `in_use` (another game that loads it runs).
+pub(crate) fn mend(game: &Path, job: &CookJob, in_use: &dyn Fn() -> bool) {
+    if left_over(&job.folder).is_empty() || in_use() {
         return;
     }
     if let Ok(_held) = crate::state::lock_cook_folder(&job.folder, Duration::ZERO, &|| false, "a cook of it runs") {
         let _ = put_back_cooked(&job.folder);
+        let _ = put_back_listed(&job.folder, game);
     }
 }
 
@@ -1832,6 +1988,9 @@ pub fn cook_due_after(dirs: &crate::paths::DataDirs, install: &GameInstall, only
         if jobs.is_empty() {
             return Err(Error::new(ErrorCode::NotFound, format!("{id} is not a mod of this game's profile with something to cook")));
         }
+    }
+    for j in jobs.iter().filter(|j| j.reason.is_some()) {
+        mend(&install.path, j, &|| used_elsewhere(dirs, install, &j.folder).is_some());
     }
     jobs.retain(|j| !before.iter().any(|(m, identity)| !m.ok && m.id == j.id && *identity == j.identity));
     let earlier = |cooked: &[ModCook]| before.iter().map(|(m, _)| m).filter(|m| !cooked.iter().any(|c| c.id == m.id)).cloned().collect::<Vec<_>>();
@@ -2282,7 +2441,6 @@ mod tests {
     }
 
     /// A mod folder in a game, cooked once: its file, its receipt, its recipe and manifest.
-    #[cfg(unix)]
     fn cooked_mod(d: &Path) -> (PathBuf, PathBuf) {
         let (game, folder) = (d.join("game"), d.join("game/kiln/profiles/p/kiln/blades"));
         std::fs::create_dir_all(game.join("kiln/state")).unwrap();
@@ -2509,6 +2667,96 @@ mod tests {
         // 3. a cook that ends well removes every set-aside of the mod
         assert!(cook_folder_watched(&fake_tools(&d.path().join("t"), "/bin/true"), &folder, &opts, &mut |_, _| {}, &|| false).unwrap().ok);
         assert!(left_over(&folder).is_empty());
+    }
+
+    /// A cook that was killed leaves its half beside the files of before, which the receipts still name: those go back by
+    /// it, and what the receipts do not name is no reason to touch anything.
+    #[test]
+    fn what_a_killed_cook_left_half_made_is_put_back_as_the_receipts_say() {
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-half").unwrap();
+        let (game, folder) = cooked_mod(d.path());
+        drop(set_aside(&folder, Some(&game)).unwrap()); // killed: nothing put back
+        let cooked = folder.join("assets/cooked");
+        std::fs::create_dir_all(&cooked).unwrap();
+        std::fs::write(cooked.join("a.bin"), b"half").unwrap();
+        assert_eq!(check_receipts(&game, &folder), (1, false));
+        assert!(put_back_listed(&folder, &d.path().join("another game")).is_none());
+        assert_eq!((std::fs::read(cooked.join("a.bin")).unwrap(), left_over(&folder).len()), (b"half".to_vec(), 1), "no receipt says what is right");
+        assert!(put_back_listed(&folder, &game).is_some());
+        assert_eq!(std::fs::read(cooked.join("a.bin")).unwrap(), b"made by the last good cook");
+        assert!(left_over(&folder).is_empty() && check_receipts(&game, &folder) == (1, true));
+        assert!(put_back_listed(&folder, &game).is_none());
+    }
+
+    /// Windows moves and removes no file another program has open, and no folder with one in it (a virus scanner reads
+    /// each new file). What a stopped cook puts back waits for it a moment; what stays open is the only file that can
+    /// be wrong, and it goes back once it is free.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_another_program_has_open_keeps_no_other_from_going_back() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const READ: u32 = 1; // others may read it, not write, move or delete it
+        let hold = |f: &Path| std::fs::OpenOptions::new().read(true).share_mode(READ).open(f).unwrap();
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-open").unwrap();
+        let (game, folder) = cooked_mod(d.path());
+        let cooked = folder.join("assets/cooked");
+        // a second file of the last good cook, in a folder of its own
+        std::fs::create_dir_all(cooked.join("sub")).unwrap();
+        std::fs::write(cooked.join("sub/b.bin"), b"the second").unwrap();
+        let of = |b: &[u8]| crate::hash::sha256_hex(b);
+        crate::util::write_json_atomic(&receipts_dir(&game).join("r1.json"), &serde_json::json!({ "format": 1, "tool": "modelcook", "mod": folder,
+            "recipe": "assets/cook.json", "files": { "cooked/a.bin": of(b"made by the last good cook"), "cooked/sub/b.bin": of(b"the second") } })).unwrap();
+        let begun = || {
+            let kept = set_aside(&folder, Some(&game)).unwrap();
+            std::fs::create_dir_all(cooked.join("sub")).unwrap();
+            for f in ["a.bin", "sub/b.bin", "sub/new.bin"] {
+                std::fs::write(cooked.join(f), b"half").unwrap();
+            }
+            kept
+        };
+        let good = || check_receipts(&game, &folder) == (2, true);
+        assert!(good());
+
+        // let go after a moment: all is as it was
+        let kept = begun();
+        let scanner = hold(&cooked.join("a.bin"));
+        let later = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(800));
+            drop(scanner);
+        });
+        kept.restore(&folder, Some(&game)).unwrap();
+        later.join().unwrap();
+        assert!(good() && left_over(&folder).is_empty() && !cooked.join("sub/new.bin").exists());
+
+        // an old file stays open: it can be read, so it is there all the same
+        let kept = begun();
+        let scanner = hold(&kept.prev.as_ref().unwrap().join("cooked/sub/b.bin"));
+        kept.restore(&folder, Some(&game)).unwrap();
+        assert!(good() && !cooked.join("sub/new.bin").exists());
+        drop(scanner);
+        put_back_listed(&folder, &game);
+        assert!(good() && left_over(&folder).is_empty(), "what the scanner held is cleared up later");
+
+        // a new file nobody had before stays open: every old one is back
+        let kept = begun();
+        let scanner = hold(&cooked.join("sub/new.bin"));
+        kept.restore(&folder, Some(&game)).unwrap();
+        assert!(good() && left_over(&folder).is_empty());
+        drop(scanner);
+        std::fs::remove_file(cooked.join("sub/new.bin")).unwrap();
+
+        // a new file in the place of an old one stays open: the other one is back, and this one once it is free
+        let kept = begun();
+        let scanner = hold(&cooked.join("a.bin"));
+        let since = Instant::now();
+        assert!(kept.restore(&folder, Some(&game)).is_err());
+        assert!(since.elapsed() + END_WAIT < crate::give_way::WAIT, "{:?}: whoever asked still waits", since.elapsed());
+        assert_eq!(std::fs::read(cooked.join("sub/b.bin")).unwrap(), b"the second");
+        assert_eq!(std::fs::read(cooked.join("a.bin")).unwrap(), b"half");
+        assert_eq!(receipts_of(&game, &folder).len(), 1);
+        drop(scanner);
+        assert!(put_back_listed(&folder, &game).is_some());
+        assert!(good() && left_over(&folder).is_empty());
     }
 
     /// Putting back writes nothing through a link a mod brought: a temporary file of a guessable name that is a link to

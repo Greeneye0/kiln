@@ -333,7 +333,7 @@ impl Ahead {
                 Err(e) => return Stop::Failed(e),
             };
             for j in jobs.iter().filter(|j| j.reason.is_some()) {
-                cook::mend(j, &|| cook::used_elsewhere(dirs, install, &j.folder).is_some());
+                cook::mend(&install.path, j, &|| cook::used_elsewhere(dirs, install, &j.folder).is_some());
             }
             let due: Vec<CookJob> = jobs.into_iter().filter(|j| self.is_due(dirs, install, j, &build, &done)).collect();
             let Some(job) = due.first() else {
