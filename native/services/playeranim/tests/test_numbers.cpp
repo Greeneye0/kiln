@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // The numbers a player's pose reads (numbers.cpp), against a small copy of the game's step: the Actor's four requests, the 16 float
-// places, who fills them in which order, and who reads them how. No game process.
+// places, who fills them in which order, who reads them how, and the way they go from the server to a client's screen. No game process.
 #include "../numbers.cpp"
 
+#include <bit>
 #include <iostream>
 #include <map>
 
@@ -20,6 +21,7 @@ void check(bool ok, const std::string& what) {
 // ---- the game's types, with members around them so that no offset is 0 by chance ----
 
 constexpr size_t kPlaying = 8, kSequenceAt = 16, kRequestsAt = 0x48, kActorSize = 0x100, kPlacesAt = 0x18, kInputSize = 0xc0;
+constexpr size_t kNetworkAt = 0x10, kNetworkSize = 0xa0, kShownAt = 0x20, kShownSize = 0xd0;
 
 Type type(std::string name, uint32_t kind, uint32_t size) {
     Type t;
@@ -43,7 +45,7 @@ Type array_of(std::string name, std::string element, uint32_t count, uint32_t si
     t.has_inner = true;
     return t;
 }
-void types(TypeDb& db, uint32_t requests = 4, bool with_end = true) {
+void types(TypeDb& db, uint32_t requests = 4, bool with_end = true, uint32_t shown = 16) {
     db.add(type("u32", K_U32, 4));
     db.add(type("f32", K_F32, 4));
     db.add(type("keen::Time", K_S64, 8));
@@ -57,13 +59,18 @@ void types(TypeDb& db, uint32_t requests = 4, bool with_end = true) {
     db.add(array_of("Places", "Place", 16, 128));
     db.add(strukt("Inputs", 136, {{"floatInputs", "Places", 8}}));
     db.add(strukt("keen::ecs::ServerAnimationGraphInput", kInputSize, {{"animationInputs", "Inputs", kPlacesAt - 8}}));
+    db.add(strukt("keen::ecs::NetworkAnimationGraphInput", kNetworkSize, {{"animationInputs", "Inputs", kNetworkAt - 8}}));
+    db.add(array_of("OtherPlaces", "Place", shown, shown * 8));
+    db.add(strukt("OtherInputs", 8 + shown * 8, {{"floatInputs", "OtherPlaces", 8}}));
+    db.add(strukt("keen::ecs::ClientAnimationGraphInput", kShownSize, {{"animationInputs", shown == 16 ? "Inputs" : "OtherInputs", kShownAt - 8}}));
     db.finish();
 }
 
 // ---- the world ----
 
 struct Body {
-    Bytes actor = Bytes(kActorSize), input = Bytes(kInputSize);
+    Bytes actor = Bytes(kActorSize), input = Bytes(kInputSize), network = Bytes(kNetworkSize), shown = Bytes(kShownSize);
+    int sent = 0;  // how often its network's input was written and marked
     uint32_t generation = 1, layout = 9;
     KilnPaSequence pending{};
     int actor_marks = 0, input_marks = 0;
@@ -90,11 +97,18 @@ struct Body {
         return found;
     }
 };
-std::map<KilnEntity, Body> server, client;  // the client's: the players it predicts
+std::map<KilnEntity, Body> server, client, screen;  // the client's: the players it predicts; the screen's: everybody, as that client shows them
 constexpr int64_t kStep = 100'000'000;  // a step of the clock, in nanoseconds
-int64_t now = 1'000 * kStep;
+constexpr int64_t kBegin = 20'000 * kStep, kDay = 864'000 * kStep;
+int64_t now = kBegin;
 int no_space = 0;  // the game's "[animation] No space for animation graph float input"
 bool predicting = true, unreadable = false, no_clock = false;
+
+// What a slice's context points at in the game: the view of its world, a client's with the time of the picture.
+constexpr size_t kViewKind = 0xa1, kViewTime = 0x78;
+uint8_t view[0x100]{};
+const uint8_t* context[2]{view, nullptr};
+bool time_known = true;
 
 struct Wrap {
     uint32_t kind;
@@ -168,7 +182,8 @@ const char* named(const Slice& slice, int32_t list, int32_t i) {
 void* KILN_CALL slice_slot(KilnGameSlice* s, const uint64_t*, int32_t list, int32_t i, uint32_t* size, uint8_t*) {
     auto& slice = *static_cast<Slice*>(s->internal);
     Body& body = slice.bodies->at(slice.at);
-    Bytes& bytes = std::string_view(named(slice, list, i)) == "Actor" ? body.actor : body.input;
+    const std::string_view name = named(slice, list, i);
+    Bytes& bytes = name == "Actor" ? body.actor : name == "NetworkAnimationGraphInput" ? body.network : name == "ClientAnimationGraphInput" ? body.shown : body.input;
     *size = static_cast<uint32_t>(bytes.size());
     return bytes.data();
 }
@@ -196,6 +211,7 @@ void stages(uint32_t kind, const char* program, int32_t stage, std::map<KilnEnti
     s.entity_ids = entities.data();
     s.entity_stride = 4;
     s.internal = &slice;
+    s.program_ctx = reinterpret_cast<KilnProgramCtx*>(context);
     for (auto& [h, w] : wraps)
         if (w.kind == kind && w.program == program && w.stage == stage && w.state == KILN_WRAP_ACTIVE && w.disabled == KILN_WRAP_OK) w.fn(&s, w.user);
 }
@@ -212,14 +228,16 @@ void append(Body& b, uint32_t id, float value) {
     ++no_space;
 }
 // And of reading one: the first with the id, up to the first empty place.
-float number(const Body& b, uint32_t id, float none = -1) {
-    for (int i = 0; i < 16; ++i) {
-        const uint8_t* p = b.input.data() + kPlacesAt + i * 8;
-        if (!n::load_at<uint32_t>(p)) break;
-        if (n::load_at<uint32_t>(p) == id) return n::load_at<float>(p + 4);
+float number_in(const uint8_t* places, uint32_t id, float none = -1) {
+    for (int i = 0; i < 16; ++i, places += 8) {
+        if (!n::load_at<uint32_t>(places)) break;
+        if (n::load_at<uint32_t>(places) == id) return n::load_at<float>(places + 4);
     }
     return none;
 }
+float number(const Body& b, uint32_t id) { return number_in(b.input.data() + kPlacesAt, id); }
+float sent(const Body& b, uint32_t id) { return number_in(b.network.data() + kNetworkAt, id); }
+float shown(KilnEntity e, uint32_t id) { return number_in(screen.at(e).shown.data() + kShownAt, id); }
 
 constexpr uint32_t kDaytime = 0x3cda2798, kGliderTime = 0xac322f74;
 bool hit = false;  // a hit adds its direction
@@ -247,7 +265,30 @@ void animate(uint32_t kind, std::map<KilnEntity, Body>& bodies) {
         if (player(e)) append(b, kDaytime, 6);
 }
 
-// One step: Pre, what was asked for begins, the server's animation, then the client's prediction with what the server sent.
+// The game's server_to_network_animation_graph_input: everything when anything is different, and only then is it sent.
+constexpr const char *kSending = "server_to_network_animation_graph_input", *kReceiving = "network_to_client_animation_graph_input";
+void send(uint32_t kind, std::map<KilnEntity, Body>& bodies) {
+    stages(kind, kSending, KILN_WRAP_BEFORE, bodies);
+    for (auto& [e, b] : bodies)
+        if (std::memcmp(b.network.data() + kNetworkAt, b.input.data() + kPlacesAt, 128)) {
+            std::memcpy(b.network.data() + kNetworkAt, b.input.data() + kPlacesAt, 128);
+            ++b.sent;
+        }
+    stages(kind, kSending, KILN_WRAP_AFTER, bodies);
+}
+// A picture of the client at a time of its own: network_to_client_animation_graph_input copies everybody's inputs anew. Its own player comes from
+// its prediction, everybody else from the server.
+void picture(int64_t at) {
+    view[kViewKind] = 2;
+    std::memcpy(view + kViewTime, &at, 8);
+    for (auto& [e, b] : server) {
+        const Body& from = client.contains(e) ? client.at(e) : b;
+        std::memcpy(screen[e].shown.data() + kShownAt, from.network.data() + kNetworkAt, 128);
+    }
+    stages(KILN_WORLD_CLIENT, kReceiving, KILN_WRAP_AFTER, screen);
+}
+
+// One step: Pre, what was asked for begins, the server's animation, then the client's prediction with what the server sent, and a picture.
 void step(int count = 1) {
     while (count--) {
         now += kStep;
@@ -257,15 +298,24 @@ void step(int count = 1) {
         for (auto& [e, b] : server)
             if (b.pending.id) b.play(b.pending), b.pending = {};
         animate(KILN_WORLD_SERVER, server);
+        send(KILN_WORLD_SERVER, server);
         if (!predicting) continue;
-        n::client_pre();
+        KilnTickInfo tick{};
+        tick.size = sizeof tick;
+        tick.clock = static_cast<uint32_t>(now / kStep);
+        tick.clock_period = kStep;
+        n::client_pre(&tick);
+        n::prediction_pre(&tick);
         for (auto& [e, b] : client)
             if (const auto it = server.find(e); it != server.end()) b.actor = it->second.actor;
         animate(KILN_WORLD_PREDICTION, client);
+        send(KILN_WORLD_PREDICTION, client);
+        picture(now);
     }
 }
 
 constexpr uint32_t kSide = 501, kAhead = 502, kStart = 503, kBuckStart = 504, kShakeStart = 505;
+constexpr uint32_t since(uint32_t start) { return start + 100; }  // the number the clip reads
 constexpr KilnEntity kRider = 7, kOther = 8, kWolf = 5'000;
 KilnPaSequence pose(int64_t time) { return {77, 1, time}; }
 KilnPaSequence buck(int64_t time) { return {90, 1, time}; }  // a creature's, on the server's clock
@@ -280,12 +330,14 @@ void start(std::vector<uint32_t> spare = {kSpareFloats.begin(), kSpareFloats.end
     n::players.clear();
     n::held = 0;
     n::dropped = 0;
-    n::off_why.clear();
-    n::prediction_why.clear();
+    for (std::string& why : n::lost_why) why.clear();
+    n::predicted.clear();
     for (auto& p : n::parts) p.wrap = 0, p.on = false, p.failed = false;
-    server.clear(), client.clear(), wraps.clear(), rows.clear(), logged.clear();
+    server.clear(), client.clear(), screen.clear(), wraps.clear(), rows.clear(), logged.clear();
     programs = {{"actor_animation", 0xbf5abdf2, {"ActorInput"}, {"Actor", "ServerAnimationGraphInput"}},
-                {"locomotion_animation", 0xd318945f, {"Player", "Actor"}, {"ClientLocomotion", "ServerAnimationGraphInput"}}};
+                {"locomotion_animation", 0xd318945f, {"Player", "Actor"}, {"ClientLocomotion", "ServerAnimationGraphInput"}},
+                {kSending, 0x1f550b9b, {"ServerAnimationGraphInput"}, {"NetworkAnimationGraphInput"}},
+                {kReceiving, 0x1f5be8e4, {"NetworkAnimationGraphInput"}, {"ClientAnimationGraphInput"}}};
     wrap_answer = KILN_OK;
     no_space = 0;
     hit = false;
@@ -296,16 +348,24 @@ void start(std::vector<uint32_t> spare = {kSpareFloats.begin(), kSpareFloats.end
     n::bind(&api, 1, &world, &caps);
     n::load(db);
     std::sort(spare.begin(), spare.end());
-    n::use({{kSide, kAhead, kStart}, {kStart}, spare, {kBuckStart, kShakeStart}});
+    n::use({{kSide, kAhead, kStart}, spare, {kBuckStart, kShakeStart}, {{kStart, since(kStart)}, {kBuckStart, since(kBuckStart)}, {kShakeStart, since(kShakeStart)}}});
     server[kRider], server[kOther], server[kWolf], client[kRider];
     step(2);
     no_space = 0;
 }
-KilnResult set(KilnEntity e, KilnPaSequence s, std::vector<KilnPaNumber> numbers) {
+KilnResult set(KilnEntity e, KilnPaSequence s, std::vector<std::pair<uint32_t, double>> given) {
     const auto t = target(e);
+    std::vector<KilnPaNumber> numbers;
+    for (const auto& [id, value] : given) numbers.push_back({id, 0, value});
     return n::pose_numbers(&t, &s, numbers.data(), static_cast<uint32_t>(numbers.size()));
 }
-bool only_the_game(Body& b) { return !b.requests_of(kSide) && !b.requests_of(kAhead) && !b.requests_of(kStart) && number(b, kSide) == -1 && number(b, kAhead) == -1; }
+bool only_the_game(Body& b) {
+    return !b.requests_of(kSide) && !b.requests_of(kAhead) && !b.requests_of(kStart) && number(b, kSide) == -1 && number(b, kAhead) == -1 && number(b, since(kStart)) == -1;
+}
+// Whether a graph counts from this second of the server's clock: by the seconds since then, and with no start in its places.
+bool from(float seconds, double start, int64_t at) { return std::abs(seconds - (static_cast<double>(at) * 1e-9 - start)) < 0.0011; }
+bool counts(const Body& b, uint32_t start, double second) { return from(number(b, since(start)), second, now) && number(b, start) == -1; }
+bool still(const Body& b, uint32_t start) { return number(b, since(start)) == -1 && number(b, start) == -1; }  // and none at all
 
 void layouts() {
     n::Layout l;
@@ -313,11 +373,57 @@ void layouts() {
     TypeDb db;
     types(db);
     check(n::read_layout(db, &l, &why) && l.requests == kRequestsAt && l.request_size == 24 && l.request_count == 4 && l.request_end == 8 &&
-              l.request_value == 16 && l.places == kPlacesAt && l.place_size == 8 && l.place_count == 16 && l.place_value == 4,
+              l.request_value == 16 && l.places == kPlacesAt && l.place_size == 8 && l.place_count == 16 && l.place_value == 4 && l.network_places == kNetworkAt &&
+              l.network_size == kNetworkSize && l.client_places == kShownAt && l.client_size == kShownSize,
           "the requests and the places are read from the game's types, inherited members too");
     TypeDb other;
     types(other, 4, false);
     check(!n::read_layout(other, &l, &why) && why == "the requests of Actor.currentServerAction look different on this build", "a renamed member turns it off with a reason");
+    TypeDb fewer;
+    types(fewer, 4, true, 12);
+    check(!n::read_layout(fewer, &l, &why) && why == "the float inputs of ClientAnimationGraphInput look different on this build", "so does a client's input with other places");
+}
+
+float bits(uint32_t b) { return std::bit_cast<float>(b); }
+
+// A start on its way and the seconds since then, on a server that has been up for this long.
+void clock_numbers() {
+    constexpr int64_t kSecond = 1'000'000'000;
+    bool right = true, plain = true, forward = true;
+    double worst = 0, worst_game = 0;
+    for (const int64_t up : {60 * kSecond, kDay, 6 * kDay, 30 * kDay, 90 * kDay, 400 * kDay, 4'000 * kDay}) {
+        for (const int64_t ago : {int64_t{0}, int64_t{1'000'000}, 370 * int64_t{1'000'000}, 3 * kSecond + 123'456'789, 55 * kSecond}) {
+            const float travels = n::travel(up - ago, up);
+            const double seconds = static_cast<double>(ago) * 1e-9;
+            plain &= std::isnormal(travels) && travels > 0;
+            right &= std::abs(n::progress(travels, up) - seconds) < 0.00101 && n::travel(up - ago, up + 40 * kSecond) == travels;
+        }
+        // 240 pictures a second, a clip that began a moment ago
+        const int64_t start = up - 2 * kSecond, a_picture = kSecond / 240;
+        const float travels = n::travel(start, up);
+        for (int i = 0; i < 240; ++i) {
+            const int64_t at = up + i * a_picture;
+            const double moved = static_cast<double>(n::progress(travels, at + a_picture)) - static_cast<double>(n::progress(travels, at));
+            forward &= moved > 0;
+            worst = std::max(worst, std::abs(moved - static_cast<double>(a_picture) * 1e-9));
+            const auto game = [&](int64_t t) { return static_cast<float>(static_cast<double>(t) * 1e-9) - static_cast<float>(static_cast<double>(start) * 1e-9); };
+            if (up == 90 * kDay) worst_game = std::max(worst_game, static_cast<double>(game(at + a_picture) - game(at)));
+        }
+    }
+    check(plain, "a start travels as an ordinary float, never as one that is no number");
+    check(right, "the seconds since a start are right to a millisecond on a server that has been up for a minute, 90 days or eleven years, and the start stays the same");
+    check(forward && worst < 0.00001, "a clip moves evenly from picture to picture there: " + std::to_string(worst * 1e6) + " microseconds off");
+    check(worst_game == 0.5, "where the game's own node would stand still and jump by " + std::to_string(worst_game) + " s after 90 days");
+    const int64_t up = 90 * kDay;
+    bool ahead = true;
+    for (const int64_t by : {int64_t{1'000'000}, 5 * kSecond, kDay - kSecond, 3 * kDay, 5'000 * kDay, INT64_MAX - up}) ahead &= n::progress(n::travel(up + by, up), up) == 0;
+    check(ahead, "before its start a clip is at its first picture");
+    bool past = true;
+    for (const int64_t by : {20 * kDay, 25 * kDay, 90 * kDay, 5'000 * kDay}) past &= n::progress(n::travel(up - by, up), up) > 19 * 86'400.0f;
+    past &= n::progress(n::travel(INT64_MIN, up), up) > 19 * 86'400.0f;
+    check(past, "and one that began long ago is long over");
+    check(n::progress(n::travel(5 * kSecond, 9 * kSecond), 0) == 0 && n::progress(bits(0), up) == 0 && n::progress(NAN, up) == 0 && n::progress(-1, up) == 0,
+          "without a clock, or for a number that is no start, the first picture");
 }
 
 void blended_pose() {
@@ -359,11 +465,11 @@ void three_numbers() {
     rider.pending = pose(10);
     set(kRider, pose(10), {{kStart, 7}, {kSide, 0.25f}, {kAhead, -0.5f}});
     step();
-    check(number(rider, kStart) == 7 && number(rider, kSide) == 0.25f && number(rider, kAhead) == -0.5f && number(rider, kDaytime) == 6 && no_space == 0,
+    check(counts(rider, kStart, 7) && number(rider, kSide) == 0.25f && number(rider, kAhead) == -0.5f && number(rider, kDaytime) == 6 && no_space == 0,
           "two numbers and a start time fit beside all of the game's");
     hit = true;
     step();
-    check(number(rider, kStart) == 7 && number(rider, kSide) == 0.25f && number(rider, kAhead) == -0.5f && number(rider, kDaytime) == 6 && no_space == 0, "on a hit too");
+    check(counts(rider, kStart, 7) && number(rider, kSide) == 0.25f && number(rider, kAhead) == -0.5f && number(rider, kDaytime) == 6 && no_space == 0, "on a hit too");
 }
 
 void start_time() {
@@ -372,16 +478,16 @@ void start_time() {
     rider.pending = pose(10);
     check(set(kRider, pose(10), {{KILN_PA_NUMBER_START, 100.5f}, {kSide, 0.25f}, {kAhead, -0.5f}}) == KILN_OK, "a start is given without knowing its id");
     step();
-    check(number(rider, kStart) == 100.5f && number(client.at(kRider), kStart) == 100.5f && number(rider, kAhead) == -0.5f, "and arrives as the pose's own number");
+    check(counts(rider, kStart, 100.5) && counts(client.at(kRider), kStart, 100.5) && number(rider, kAhead) == -0.5f, "and arrives as the pose's own number");
     check(set(kRider, pose(10), {{KILN_PA_NUMBER_START, 1}, {kStart, 2}}) == KILN_ERR_INVALID_ARGUMENT, "twice in two ways is still twice");
     rider.play({});
     step();
-    check(number(rider, kStart) == 100.5f && number(client.at(kRider), kStart) == 100.5f && number(rider, kSide) == -1 && rider.requests_of(kSide) == 0,
+    check(counts(rider, kStart, 100.5) && counts(client.at(kRider), kStart, 100.5) && number(rider, kSide) == -1 && rider.requests_of(kSide) == 0,
           "after the pose its start stays for the fade, the others go");
     check(n::load_at<int64_t>(rider.request(0) + 8) == now + n::kFade && no_space == 0, "with an end of its own");
     const int marks = rider.actor_marks;
     step(4);
-    check(number(rider, kStart) == 100.5f && rider.actor_marks == marks, "nothing is written while it fades");
+    check(counts(rider, kStart, 100.5) && rider.actor_marks == marks, "nothing is written while it fades");
     step(3);
     check(only_the_game(rider), "then it goes");
     // a hit in between
@@ -391,7 +497,7 @@ void start_time() {
     rider.play({88, 1, 15});
     rider.ask(0, 2001, 1, now + 100 * kStep);
     step();
-    check(number(rider, kStart) == 150 && number(client.at(kRider), kStart) == 150 && number(rider, 2001) == 1, "it stays beside a number of the game's sequence too");
+    check(counts(rider, kStart, 150) && counts(client.at(kRider), kStart, 150) && number(rider, 2001) == 1, "it stays beside a number of the game's sequence too");
     // the game needs the places
     rider.pending = pose(20);
     set(kRider, pose(20), {{KILN_PA_NUMBER_START, 200}});
@@ -407,17 +513,17 @@ void start_time() {
     step();
     rider.play({});
     step();
-    check(number(rider, kStart) == 300, "the start fades");
+    check(counts(rider, kStart, 300), "the start fades");
     rider.pending = pose(31);
     set(kRider, pose(31), {{KILN_PA_NUMBER_START, 310}});
     step();
-    check(number(rider, kStart) == 310 && rider.requests_of(kStart) == 1 && n::load_at<int64_t>(rider.request(0) + 8) == n::kNoEnd, "the same pose again takes the place over");
+    check(counts(rider, kStart, 310) && rider.requests_of(kStart) == 1 && n::load_at<int64_t>(rider.request(0) + 8) == n::kNoEnd, "the same pose again takes the place over");
     rider.play({});
     step();
     rider.pending = pose(40);
     set(kRider, pose(40), {{kSide, 1}, {kAhead, 2}});
     step();
-    check(number(rider, kStart) == 310 && number(rider, kSide) == 1 && number(rider, kAhead) == 2, "the start fades beside the next pose's numbers");
+    check(counts(rider, kStart, 310) && number(rider, kSide) == 1 && number(rider, kAhead) == 2, "the start fades beside the next pose's numbers");
     rider.ask(3, 2001, 1, now + 100 * kStep);
     step();
     check(number(rider, kSide) == 1 && number(rider, kAhead) == 2 && rider.requests_of(2001) == 1 && n::dropped == 0,
@@ -429,7 +535,7 @@ void start_time() {
     two.pending = pose(10);
     set(kRider, pose(10), {{KILN_PA_NUMBER_START, 5}});
     step();
-    check(number(two, kStart) == 5, "a clock that cannot be read changes nothing while the pose plays");
+    check(number(two, since(kStart)) == 0 && two.requests_of(kStart) == 1, "with a clock that cannot be read a pose stands at its first picture");
     two.play({});
     step();
     no_clock = false;
@@ -496,7 +602,7 @@ void ends() {
     // somebody else under the same id
     const auto before = target(kRider);
     const auto at = pose(41);
-    const KilnPaNumber one{kSide, 1};
+    const KilnPaNumber one{kSide, 0, 1};
     rider.generation = 2;
     check(n::pose_numbers(&before, &at, &one, 1) == KILN_ECS_ERR_STALE, "a player who left takes none");
     step(2);
@@ -514,7 +620,9 @@ void refusals() {
     start();
     server.at(kRider).play(pose(10));
     check(set(kRider, pose(10), {{999, 1}}) == KILN_ERR_INVALID_ARGUMENT, "a number no pose reads is refused");
-    check(set(kRider, pose(10), {{kSide, NAN}}) == KILN_ERR_INVALID_ARGUMENT, "so is one that is no number");
+    check(set(kRider, pose(10), {{kSide, NAN}}) == KILN_ERR_INVALID_ARGUMENT && set(kRider, pose(10), {{kSide, 1e300}}) == KILN_ERR_INVALID_ARGUMENT &&
+              set(kRider, pose(10), {{KILN_PA_NUMBER_START, INFINITY}}) == KILN_ERR_INVALID_ARGUMENT,
+          "so is one that is no number, or no float");
     check(set(kRider, pose(10), {{kSide, 1}, {kSide, 2}}) == KILN_ERR_INVALID_ARGUMENT, "and one given twice");
     server.at(kWolf).play(buck(10));
     check(set(kWolf, buck(10), {{kSide, 1}}) == KILN_ERR_INVALID_ARGUMENT, "and a creature takes only the start of a sequence of its own");
@@ -530,62 +638,62 @@ void two_bodies() {
     check(set(kRider, pose(10), {{KILN_PA_NUMBER_START, 100.5f}}) == KILN_OK && set(kWolf, buck(10), {{KILN_PA_NUMBER_START, 100.5f}}) == KILN_OK,
           "a player and a creature are given one start");
     step();
-    check(number(rider, kStart) == 100.5f && number(wolf, kBuckStart) == 100.5f && wolf.input_marks == 1, "and both graphs have it in the same step");
+    check(counts(rider, kStart, 100.5) && counts(wolf, kBuckStart, 100.5) && wolf.input_marks == 1, "and both graphs have it in the same step");
     check(wolf.actor_marks == 0 && wolf.requests_of(kBuckStart) == 0 && number(wolf, 1001) == 1 && number(wolf, 1011) == 10 && number(wolf, kGliderTime) == 5 &&
               number(wolf, kSide) == -1 && no_space == 0,
           "the creature's Actor stays as it is, and so do the game's numbers");
     check(n::status().held == 1 && n::status().creatures == 1, "the status counts them apart");
     check(set(kWolf, buck(10), {{KILN_PA_NUMBER_START, 90}}) == KILN_OK, "it can be moved while it plays");
     step(3);
-    check(number(wolf, kBuckStart) == 90 && wolf.input_marks == 4, "and stays, step after step");
+    check(counts(wolf, kBuckStart, 90) && wolf.input_marks == 4, "and stays, step after step");
     // the next sequence, while this one's picture fades
     wolf.pending = shake(20);
     set(kWolf, shake(20), {{KILN_PA_NUMBER_START, 120}});
     step();
-    check(number(wolf, kShakeStart) == 120 && number(wolf, kBuckStart) == 90, "the next sequence's start comes while the last one still fades");
+    check(counts(wolf, kShakeStart, 120) && counts(wolf, kBuckStart, 90), "the next sequence's start comes while the last one still fades");
     step(5);
-    check(number(wolf, kBuckStart) == 90, "for half a second");
+    check(counts(wolf, kBuckStart, 90), "for half a second");
     step(2);
-    check(number(wolf, kBuckStart) == -1 && number(wolf, kShakeStart) == 120, "then the last one's goes");
+    check(still(wolf, kBuckStart) && counts(wolf, kShakeStart, 120), "then the last one's goes");
     // the same again while it fades
     wolf.pending = shake(30);
     set(kWolf, shake(30), {{KILN_PA_NUMBER_START, 130}});
     step();
     int places = 0;
-    for (int i = 0; i < 16; ++i) places += n::load_at<uint32_t>(wolf.input.data() + kPlacesAt + i * 8) == kShakeStart;
-    check(number(wolf, kShakeStart) == 130 && places == 1, "the same sequence again has one start, the new one");
+    for (int i = 0; i < 16; ++i) places += n::load_at<uint32_t>(wolf.input.data() + kPlacesAt + i * 8) == since(kShakeStart);
+    check(counts(wolf, kShakeStart, 130) && places == 1, "the same sequence again has one start, the new one");
     step();
-    check(number(wolf, kShakeStart) == 130, "also while the one before it fades");
+    check(counts(wolf, kShakeStart, 130), "also while the one before it fades");
     wolf.play({});
     step();
-    check(number(wolf, kShakeStart) == 130, "a sequence that ended keeps its start for the fade, the newest first");
+    check(counts(wolf, kShakeStart, 130), "a sequence that ended keeps its start for the fade, the newest first");
     step(6);
     const int marks = wolf.input_marks;
     step(2);
-    check(number(wolf, kShakeStart) == -1 && wolf.input_marks == marks && n::status().creatures == 0, "then the creature is left alone");
+    check(still(wolf, kShakeStart) && wolf.input_marks == marks && n::status().creatures == 0, "then the creature is left alone");
     // over after one step
     wolf.pending = buck(35);
     set(kWolf, buck(35), {{KILN_PA_NUMBER_START, 135}});
     step();
     wolf.play({});
     step();
-    check(number(wolf, kBuckStart) == 135, "one that played a single step fades as well");
+    check(counts(wolf, kBuckStart, 135), "one that played a single step fades as well");
     step(8);
     // never taken up
     wolf.pending = buck(40);
     set(kWolf, buck(40), {{KILN_PA_NUMBER_START, 140}});
     wolf.pending = {};
     step();
-    check(number(wolf, kBuckStart) == -1 && n::status().creatures == 0, "a sequence that never began leaves nothing");
+    check(still(wolf, kBuckStart) && n::status().creatures == 0, "a sequence that never began leaves nothing");
     // no place
     more = 4;
     wolf.pending = buck(50);
     set(kWolf, buck(50), {{KILN_PA_NUMBER_START, 150}});
     step();
-    check(number(wolf, kBuckStart) == -1 && number(wolf, kGliderTime) == 5 && n::status().dropped == 1, "a creature whose places are all taken goes without, and it is counted");
+    check(still(wolf, kBuckStart) && number(wolf, kGliderTime) == 5 && n::status().dropped == 1, "a creature whose places are all taken goes without, and it is counted");
     more = 0;
     step();
-    check(number(wolf, kBuckStart) == 150, "until there is one again");
+    check(counts(wolf, kBuckStart, 150), "until there is one again");
     server.erase(kWolf);
     step();
     check(n::status().creatures == 0, "a creature that is gone is forgotten");
@@ -597,16 +705,111 @@ void creatures_only() {
     for (auto& p : n::parts) p.wrap = 0, p.on = false;
     wraps.clear();
     logged.clear();
-    n::use({{}, {}, {}, {kBuckStart}});
+    n::use({{}, {}, {kBuckStart}, {{kBuckStart, since(kBuckStart)}}});
     step(2);
-    check(wraps.size() == 1 && wraps.begin()->second.program == "locomotion_animation" && wraps.begin()->second.stage == KILN_WRAP_AFTER &&
-              wraps.begin()->second.kind == KILN_WORLD_SERVER && std::string(n::status().state) == "on" && logged.empty(),
-          "for creatures alone one program is wrapped, on the server");
+    std::string wrapped;
+    for (const auto& [h, w] : wraps) wrapped += std::to_string(w.kind) + " " + w.program.substr(0, 10) + " " + std::to_string(w.stage) + "; ";
+    check(wraps.size() == 4 && wraps.at(1).program == "locomotion_animation" && wraps.at(1).stage == KILN_WRAP_AFTER && wraps.at(2).program == kSending &&
+              wraps.at(3).program == kSending && wraps.at(4).program == kReceiving &&
+              std::none_of(wraps.begin(), wraps.end(), [](const auto& w) { return w.second.kind == KILN_WORLD_PREDICTION; }) &&
+              std::string(n::status().state) == "on" && logged.empty(),
+          "for creatures alone the prediction is left alone, and so is every program that does not carry their start: " + wrapped);
     Body& wolf = server.at(kWolf);
     wolf.pending = buck(10);
     set(kWolf, buck(10), {{KILN_PA_NUMBER_START, 7}});
     step();
-    check(number(wolf, kBuckStart) == 7 && server.at(kRider).input_marks == 0, "and it writes the creature's start and nothing else");
+    check(counts(wolf, kBuckStart, 7) && from(shown(kWolf, since(kBuckStart)), 7, now) && server.at(kRider).input_marks == 0,
+          "and it writes the creature's start and nothing else");
+}
+
+// What goes over the network, and what a client's screen shows, on a server that has been up for 90 days.
+void ninety_days() {
+    start();
+    now = kBegin + 90 * kDay;
+    step(3);
+    Body &rider = server.at(kRider), &wolf = server.at(kWolf);
+    const double begins = static_cast<double>(now + kStep) * 1e-9;
+    rider.pending = pose(10), wolf.pending = buck(10);
+    set(kRider, pose(10), {{KILN_PA_NUMBER_START, begins}, {kSide, 0.25f}});
+    set(kWolf, buck(10), {{KILN_PA_NUMBER_START, begins}});
+    const int before = rider.sent, wolf_before = wolf.sent, own_before = client.at(kRider).sent;
+    step();
+    check(rider.sent == before + 1 && wolf.sent == wolf_before + 1 && client.at(kRider).sent == own_before + 1, "a pose and a creature's sequence are sent when they begin");
+    const float travels = sent(rider, kStart);
+    check(travels > 0 && sent(wolf, kBuckStart) == travels && sent(client.at(kRider), kStart) == travels && sent(rider, since(kStart)) == -1 && sent(wolf, since(kBuckStart)) == -1,
+          "with one start for both, and no seconds");
+    step(20);
+    check(rider.sent == before + 1 && wolf.sent == wolf_before + 1 && client.at(kRider).sent == own_before + 1, "and not again while nothing changes, although the server's own graphs count");
+    check(counts(rider, kStart, begins) && counts(wolf, kBuckStart, begins) && counts(client.at(kRider), kStart, begins), "they count from it to the millisecond");
+    bool one = true, even = true;
+    float last = -1;
+    for (int i = 0; i < 48; ++i) {  // 240 pictures a second between two steps, and beyond the next
+        const int64_t at = now + i * (kStep / 24);
+        picture(at);
+        const float rider_at = shown(kRider, since(kStart)), wolf_at = shown(kWolf, since(kBuckStart));
+        one &= rider_at == wolf_at && from(rider_at, begins, at) && shown(kRider, kStart) == -1 && shown(kWolf, kBuckStart) == -1;
+        even &= last < 0 || std::abs(rider_at - last - static_cast<float>(kStep / 24) * 1e-9f) < 1e-5f;
+        last = rider_at;
+    }
+    check(one, "on a screen the player and the creature are at one moment of their clips, in every picture");
+    check(even, "and move evenly between two steps of the clock");
+    check(shown(kRider, kSide) == 0.25f && shown(kRider, kDaytime) == 6 && shown(kWolf, 1001) == 1 && shown(kOther, kDaytime) == 6, "every other number is shown as it is");
+    // the client without its own prediction of the player: another player's screen
+    client.erase(kRider);
+    picture(now);
+    check(from(shown(kRider, since(kStart)), begins, now), "another player's screen shows the same");
+    // what changes is sent, once
+    set(kRider, pose(10), {{KILN_PA_NUMBER_START, begins}, {kSide, 0.5f}});
+    step(5);
+    check(rider.sent == before + 2 && sent(rider, kSide) == 0.5f && sent(rider, kStart) == travels, "another number of the pose is sent once, with the start as it was");
+    set(kRider, pose(10), {{KILN_PA_NUMBER_START, begins + 1.5}, {kSide, 0.5f}});
+    step(5);
+    check(rider.sent == before + 3 && sent(rider, kStart) != travels && from(shown(kRider, since(kStart)), begins + 1.5, now), "and so is another start");
+    rider.play({});
+    step(20);
+    const int after = rider.sent;
+    check(sent(rider, kStart) == -1 && sent(rider, since(kStart)) == -1 && shown(kRider, since(kStart)) == -1, "when the pose is over and faded, nothing is left of it");
+    step(10);
+    check(rider.sent == after && no_space == 0, "and nothing more is sent");
+    // the clock of a client that does not know where the time of its pictures is
+    n::view_time = 0;
+    picture(now + kStep / 3);
+    check(from(shown(kWolf, since(kBuckStart)), begins, now), "without the time of the picture a clip moves with the client's clock");
+    n::view_time = kViewTime;
+    picture(now + 100 * kStep + 1);
+    check(from(shown(kWolf, since(kBuckStart)), begins, now), "nor is a time taken that is seconds away from it");
+    now = kBegin;
+}
+
+// The other stages of Kiln's that write or slow down what the same player's graph reads: one screen's own numbers (kiln.creatures, the last Before of
+// client_update_animation_graph_2) and action speed (kiln.combat, around the same program). Both come after the client's input is copied and the
+// start is seconds, so they meet a number like any other.
+void beside_the_others() {
+    start();
+    Body& rider = server.at(kRider);
+    hit = true;
+    rider.pending = pose(10);
+    set(kRider, pose(10), {{KILN_PA_NUMBER_START, 1'999}, {kSide, 0.25f}, {kAhead, -0.5f}});
+    step(3);
+    uint8_t* places = screen.at(kRider).shown.data() + kShownAt;
+    const auto screens_own = [&](uint32_t id, float value) {  // anim_screen.cpp's way: over the place with the id, else into the first empty one
+        for (int i = 0; i < 16; ++i) {
+            const auto there = n::load_at<uint32_t>(places + i * 8);
+            if (there && there != id) continue;
+            n::store_at(places + i * 8, id), n::store_at(places + i * 8 + 4, value);
+            return true;
+        }
+        return false;
+    };
+    const int64_t at = now + kStep / 7;
+    bool right = true;
+    for (int i = 0; i < 3; ++i) {
+        picture(at + i);
+        right &= screens_own(kSide, 0.75f) && shown(kRider, kSide) == 0.75f;  // this screen shows another number of the pose
+        right &= from(shown(kRider, since(kStart)), 1'999, at) && shown(kRider, kAhead) == -0.5f && shown(kRider, kDaytime) == 6 && shown(kRider, 1013) == 12;
+    }
+    check(right && no_space == 0, "a player with a pose of two numbers and a start, a hit, and one screen's own number: each is there in every picture");
+    check(sent(rider, kSide) == 0.25f && sent(rider, since(kStart)) == -1, "and none of it goes back to the server's numbers");
 }
 
 void without_stages() {
@@ -634,6 +837,37 @@ void without_stages() {
     check(number(client.at(kRider), kSide) == 0.25f && number(client.at(kRider), kAhead) == -0.5f && no_space == 1 && number(client.at(kRider), 1013) == 12 &&
               number(server.at(kRider), kDaytime) == 6 && rows[n::kRow].first == KILN_CAP_AVAILABLE,
           "without the client's stages the pose is right on its screen, and only the time of day finds no place there");
+    // what keeps the seconds from the network is missing: they are sent, step by step, and the picture is right
+    start();
+    server.at(kRider).pending = pose(10), server.at(kWolf).pending = buck(10);
+    set(kRider, pose(10), {{KILN_PA_NUMBER_START, 1'990}});
+    set(kWolf, buck(10), {{KILN_PA_NUMBER_START, 1'990}});
+    for (auto& [h, w] : wraps)
+        if (w.program == kSending) w.disabled = KILN_WRAP_FAULT;
+    step(3);
+    const int sent_before = server.at(kWolf).sent;
+    step(3);
+    check(server.at(kWolf).sent == sent_before + 3 && from(shown(kWolf, since(kBuckStart)), 1'990, now) && from(shown(kRider, since(kStart)), 1'990, now) &&
+              rows[n::kRow].first == KILN_CAP_AVAILABLE && logged.find("are sent in every step") != std::string::npos && std::string(n::status().state) == "on",
+          "without the stages around the sending the seconds are sent in every step, and shown");
+    // a client without its own stage: the start stays a start there, and no clip is thrown to its end by it
+    start();
+    server.at(kWolf).pending = buck(10);
+    set(kWolf, buck(10), {{KILN_PA_NUMBER_START, 1'990}});
+    step();
+    for (auto& [h, w] : wraps)
+        if (w.program == kReceiving) w.disabled = KILN_WRAP_FAULT, w.detail = "it faulted";
+    step();
+    check(shown(kWolf, since(kBuckStart)) == -1 && shown(kWolf, kBuckStart) > 0 && rows[n::kRow].first == KILN_CAP_AVAILABLE &&
+              rows[n::kRow].second.find("stands still on this client: the stage after network_to_client_animation_graph_input") != std::string::npos,
+          "without the client's stage a clip reads no number and stands at its first picture, and the row says so");
+    // what boot can tell
+    std::string why;
+    check(n::can_count(&why), "with program wraps a side can place clips by the clock");
+    const auto wrap = world.game_program_wrap;
+    world.game_program_wrap = nullptr;
+    check(!n::can_count(&why) && why == "kiln.world has no program wraps here", "without them it cannot, and boot knows");
+    world.game_program_wrap = wrap;
     // another contract: nothing is wrapped
     start();
     for (auto& p : n::parts) p.wrap = 0, p.on = false;
@@ -648,6 +882,11 @@ void without_stages() {
     step(2);
     check(logged.find("reads 3 of the numbers") != std::string::npos && number(server.at(kRider), 1013) == 12 && number(server.at(kRider), kSpareFloats[0]) == 3,
           "when the graph reads the spare ones they keep their places");
+    // a build on which the time of the picture is somewhere else
+    time_known = false;
+    start();
+    check(!n::view_time && logged.find("moves 60 times a second") != std::string::npos, "a build without the time of the picture says that clips move with the clock");
+    time_known = true;
     // no pose with numbers: nothing is wrapped at all
     start();
     for (auto& p : n::parts) p.wrap = 0, p.on = false;
@@ -705,7 +944,16 @@ int main() {
         return KILN_OK;
     };
     api.log = [](KilnOwner, int32_t, KilnStr s) { logged.append(s.ptr, s.len).push_back('\n'); };
+    api.side = []() -> uint32_t { return KILN_SIDE_CLIENT; };
+    api.feature = [](KilnStr name) -> bool { return time_known && std::string_view(name.ptr, name.len) == "playeranim.draw_time"; };
+    api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
+        const std::string_view of(name.ptr, name.len);
+        if (of != "playeranim/view.kind" && of != "playeranim/view.time") return KILN_ERR_NOT_FOUND;
+        *out = of == "playeranim/view.kind" ? kViewKind : kViewTime;
+        return KILN_OK;
+    };
     layouts();
+    clock_numbers();
     blended_pose();
     three_numbers();
     start_time();
@@ -714,6 +962,8 @@ int main() {
     refusals();
     two_bodies();
     creatures_only();
+    ninety_days();
+    beside_the_others();
     without_stages();
     std::cout << (failures ? "FAILED " + std::to_string(failures) : "all of a pose's numbers' checks passed") << "\n";
     return failures ? 1 : 0;

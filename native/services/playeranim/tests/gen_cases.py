@@ -422,11 +422,11 @@ def blended(out):
 
 def timed(out):
     """Rule 14: poses placed by the server's clock."""
-    s = TP.Synth(clock=True)
+    s = TP.Synth(number=True)
     raw = s.raw()
     F = base_facts(s)
 
-    def m(name, states, raw=raw, graph="synth4clock", facts=None, **kw):
+    def m(name, states, raw=raw, graph="synth4number", facts=None, **kw):
         return merge_case(out, name, graph, raw, [mod_input(states)], facts or F, **kw)
     seat = {"kind": "pose", "like": "SM_Main/Parry_FullBody", "clip": "x"}
     both = {"fall": dict(seat, loop=False), "ok": seat}
@@ -436,13 +436,13 @@ def timed(out):
     fz = dict(F)
     fz[TP.mclip("z")] = TP.facts(rm=True, fps=60, frames=61)
     m("rule14 a clip that moves", {"throw": dict(SWAY, loop=False), "ok": dict(seat, loop=False)}, facts=fz)
-    m("rule14 no clock to copy", both, hook="drop:GameplayStateProgression")
-    m("rule14 a graph without a clock", dict(both, throw=dict(SWAY, loop=False)), raw=TP.Synth().raw(), graph="synth4")
+    m("rule14 no node to copy", both, hook="drop:FloatParameter")
+    m("rule14 a graph without the node", dict(both, throw=dict(SWAY, loop=False)), raw=TP.Synth().raw(), graph="synth4")
     dump = json.loads(json.dumps(TYPES.dump))
-    for f in next(x for x in dump["types"] if x["name"] == PG.full_type("GameplayStateProgression"))["fields"]:
+    for f in next(x for x in dump["types"] if x["name"] == PG.full_type("FloatParameter"))["fields"]:
         f["name"] += "Renamed"
     tdb = TypeDb(dump)
-    m("rule14 renamed gameplayStateSwitchTimeHash", dict(both, throw=dict(SWAY, loop=False), sway=SWAY), types=tdb, types_name=out.types("renamed-switch-time", tdb))
+    m("rule14 renamed parameterHash", dict(both, throw=dict(SWAY, loop=False), sway=SWAY), types=tdb, types_name=out.types("renamed-parameter", tdb))
 
 
 def timed_definitions(p):

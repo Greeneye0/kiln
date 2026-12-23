@@ -64,9 +64,9 @@ internal static unsafe class PlayerAnimNative
         public fixed uint Numbers[MaximumPoseNumbers - 1];
     }
 
-    /// <summary>KilnPaNumber.</summary>
+    /// <summary>KilnPaNumber: 16 bytes, four of them unused behind the id.</summary>
     [StructLayout(LayoutKind.Sequential)]
-    public readonly record struct Number(uint Id, float Value);
+    public readonly record struct Number(uint Id, double Value);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Table

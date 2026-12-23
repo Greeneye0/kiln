@@ -129,6 +129,10 @@ std::vector<uint32_t> spare_floats(const Value& graph);
 MergeResult merge(const GraphSource& raw, const TypeDb& types, const std::vector<ModStates>& mods, const ClipFactsFn& clip_facts,
                   const MergeHooks* hooks = nullptr);
 
+// The merged graph for a side that cannot write the seconds since a start (numbers.h, can_count): the clips on the server's clock play by
+// themselves, from the moment the pose comes. The report keeps the merged graph's own hash, by which a client may join.
+Bytes without_clock(const Bytes& merged, const TypeDb& types, const std::vector<State>& states);
+
 // The report's graphHash: the first 8 bytes of SHA-256 over the merged graph, 16 lower-case hex digits.
 std::string graph_hash(const Bytes& merged);
 

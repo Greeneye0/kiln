@@ -85,7 +85,7 @@ public sealed class Thrown : Mod
 
 namespace DocSnippets.docs_services_playeranim_7
 {
-#line 352 "docs/kiln/services/playeranim.md"
+#line 355 "docs/kiln/services/playeranim.md"
 public sealed class Bucking : Mod
 {
     public override void OnBoot(BootContext boot)

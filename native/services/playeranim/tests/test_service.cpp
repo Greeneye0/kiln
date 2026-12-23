@@ -1076,10 +1076,10 @@ bool boot_state_staging_tests() {
             plain.reason.find("another definition") != std::string::npos && no_bool.rc == KILN_ERR_INVALID_ARGUMENT && !g_actor_sequences.contains({"b", "other"}),
         "define_json: a sequence on the server's clock is staged, and is another definition than one without");
     g_actor_sequences.erase({"b", "buck"});
-    g_creature_starts = {9, 3, 9};
+    g_creature_timed = {9, 3, 9};
     use_numbers();
     const size_t counted = numbers::status().numbers;
-    g_creature_starts.clear();
+    g_creature_timed.clear();
     use_numbers();
     say(counted == 2 && numbers::status().numbers == 0, "the starts of creatures' sequences are among the numbers without a merged graph");
     g_boot_poses.erase({"b", "fall"});

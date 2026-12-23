@@ -383,12 +383,13 @@ class Graphs(Base):
     def test_a_timed_state(self):
         v, info, _ = self.compile({"i": {"clip": "a"}, "buck": {"clip": "b", "loop": False, "timed": True}})
         clips = self.node(v, "SampleAnimationClip")
-        start, = self.node(v, "GameplayStateProgression")
-        number = G.start_id(int(info["states"]["buck"]["id"], 16))
-        self.assertEqual(start["gameplayStateSwitchTimeHash"]["value"], number)
+        start, = self.node(v, "FloatParameter")
+        state = int(info["states"]["buck"]["id"], 16)
+        number = G.progress_id(state)
+        self.assertEqual(start["parameterHash"]["value"], number)
         self.assertEqual([(c["progressionPin"]["value"], c["loop"], c["loopMode"]) for c in clips], [(0, True, "Auto"), (start["id"]["value"], False, "Auto")])
         self.assertEqual([p["value"] for p in v["floatParameters"]["parameterIds"]], [number], "the graph lists the number it reads")
-        self.assertEqual((info["starts"], info["floatInputs"]), ({"buck": f"0x{number:08x}"}, []))
+        self.assertEqual((info["starts"], info["floatInputs"]), ({"buck": f"0x{G.start_id(state):08x}"}, []))
         ids = [n["value"]["id"]["value"] for n in v["nodeDefinitions"]]
         self.assertLess(ids.index(start["id"]["value"]), ids.index(clips[1]["id"]["value"]), "a node stands before the one that reads it")
         # without the key, or with it off, nothing changes

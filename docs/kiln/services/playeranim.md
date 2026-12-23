@@ -329,15 +329,18 @@ In `assets/player-states.json`: `"fall": { "clip": "thrown-off", "kind": "pose",
   Without it each screen begins the clip when it first sees the pose, as before.
 - The clip plays as fast as it is cooked; `speed` is refused. It can be a [blend](#a-pose-that-follows-numbers) too, with its
   two inputs.
-- The place in the clip is exact to 8 ms while the server is up for 36 hours, to 31 ms for 6 days.
+- The place in the clip is exact to a millisecond, however long the server has been up, and a client moves the clip with each of
+  its pictures. (The game's own node for this rounds the server's clock: it would move a pose in steps of 31 ms after four days
+  and of half a second after three months.) Only a loop that itself plays on for more than a day and a half moves in steps of
+  8 ms: start it again now and then, or `SetStart` it on by some whole lengths of its clip.
 - `RequestPoseFrom(player, name, start)` begins it elsewhere: `AnimationStart.Ago(TimeSpan.FromSeconds(2))` is two seconds in,
   `AnimationStart.In(TimeSpan.FromSeconds(0.15))` begins in a moment, with the clip's first picture until then.
   `ActorAnimations.SetStart(lease, start)` moves a pose that plays, on, back, or once more from the start
   (`AnimationStart.Now`), and `ActorAnimations.StartOf(lease)` reads it back.
 - Every screen hears of a pose a little late and joins in there: a clip that begins at once can lose its first pictures on
   the way. For a beginning that all should see, start it `In` 0.1 to 0.2 seconds.
-- Where `anim.pose_numbers` is unavailable, a pose that plays once shows its last frame from the start, and a timed one
-  loops from some place in its clip.
+- Where Kiln finds at boot that it cannot count this time on a machine, kiln.log says so and the clip plays by itself there, from
+  the moment the pose comes. Where `anim.pose_numbers` turns unavailable later, such a pose stands at its first frame.
 
 ## Two bodies from one moment
 
@@ -380,7 +383,7 @@ public sealed class Bucking : Mod
   much as the creature should stay at its last picture (a clip that doesn't loop).
 - `ActorAnimations.SetStart` and `StartOf` work on the creature's lease as on the pose's.
 - A `timed` state is one clip, without `speed`, `then`, a blend or root motion, and only such a sequence plays it. Shown another
-  way (`OverrideLocomotionStates`), it has no start and stands at the end of its clip. It needs one of the four places a creature's
+  way (`OverrideLocomotionStates`), it has no start and stands at the first picture of its clip. It needs one of the four places a creature's
   graph has for inputs of its own, two of them when the graph has more than one timed state; the cook counts them.
 - `Capabilities.Get("anim.pose_numbers")` covers this too. The game's action goes first, as with every sequence: a horse that
   staggers from a hit bucks after that, from the place in the clip where it is by then.

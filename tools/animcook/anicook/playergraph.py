@@ -32,9 +32,9 @@ What the merge does for a new state N whose neighbour (`like`) is L in machine M
 13. a pose with a blend: instead of rule 1's clip a BlendSpace_1D by the blend's number, a copy of the graph's first one with every field that
     says what it mixes and how written; an item is a clip, or ("Advanced") the blend in it, whose node comes before. Roles "blend",
     then "blend.<item>" for the ones inside. A number the graph does not list yet goes to the end of floatParameters.
-14. a pose placed by the server's clock (played once, or "timed"): first a copy of the graph's first GameplayStateProgression, role "start",
-    that counts from the pose's start number (playerstates.start_id); every clip is a node of its own that reads its place from it
-    (progressionPin, loopMode Auto), in a blend too: roles "clip.<item>", items "Advanced". The start number goes into floatParameters.
+14. a pose placed by the server's clock (played once, or "timed"): first a copy of the graph's first FloatParameter, role "start", that
+    reads the seconds since the pose began (graphgen.progress_id); every clip is a node of its own that reads its place from it
+    (progressionPin, loopMode Auto), in a blend too: roles "clip.<item>", items "Advanced". That number goes into floatParameters.
 A neighbour has a kind (SUPPORTED): "state" (entered when the state input holds its id) or "overlay" (entered when an overlay is
 active, IsOverlayActive). For an overlay neighbour the conditions of rules 4 to 6 are IsOverlayActive and IsOverlayActiveList on N's id
 (the same FNV-1a of its GUID), rule 7 does not apply, nothing goes into usedInputIds, and rule 8 does not nest: states past the machine's
@@ -180,7 +180,7 @@ USES_BLEND = {
 # What rule 14 writes besides.
 USES_TIMED = {
     GRAPH_TYPE: ("floatParameters",),
-    NODE + "GameplayStateProgressionNodeDefinition": ("id", "type", "gameplayStateSwitchTimeHash"),
+    NODE + "FloatParameterNodeDefinition": ("id", "type", "parameterHash"),
     NODE + "SampleAnimationClipNodeDefinition": ("progressionPin", "loopMode"),
 }
 # Numbers the game gives every player's graph although nothing in the graph reads them: their places are where a pose's own numbers go
@@ -765,8 +765,8 @@ def _timed_missing(g, types):
     why = uses_missing(types, USES_TIMED)
     if why:
         return why + ": a pose cannot be placed by the server's clock"
-    if "GameplayStateProgression" not in g.first:
-        return "the game's graph has no GameplayStateProgression node to copy: a pose cannot be placed by the server's clock"
+    if "FloatParameter" not in g.first:
+        return "the game's graph has no FloatParameter node to copy: a pose cannot be placed by the server's clock"
     return None
 
 
@@ -944,9 +944,9 @@ def _clip_node(st, nb, clip, role):
 
 
 def _start_node(g, st):
-    """Rule 14: the seconds since the pose's start number, on the server's clock."""
-    w = copy.deepcopy(g.first["GameplayStateProgression"])
-    w["value"]["id"], w["value"]["gameplayStateSwitchTimeHash"] = {"value": st.rids["start"]}, {"value": PS.start_id(st.id)}
+    """Rule 14: the seconds since the pose began, on the server's clock."""
+    w = copy.deepcopy(g.first["FloatParameter"])
+    w["value"]["id"], w["value"]["parameterHash"] = {"value": st.rids["start"]}, {"value": PS.progress_id(st.id)}
     return w
 
 
@@ -1063,7 +1063,7 @@ def _build(g, types, plan, report):
             touched_selects[sel["id"]["value"]] = touched_selects.get(sel["id"]["value"], 0) + 1
         if entry.used_ids:
             used.append({"value": st.id})
-        read = [PS.start_id(st.id)] if st.timed else []
+        read = [PS.progress_id(st.id)] if st.timed else []
         for number in read + ([b.number for b in st.blend.blends()] if st.blend is not None else []):
             floats = g.value["floatParameters"]["parameterIds"]
             if not any(x["value"] == number for x in floats):

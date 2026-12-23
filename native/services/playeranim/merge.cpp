@@ -153,7 +153,7 @@ const Uses& uses_blend() {
 const Uses& uses_timed() {
     static const Uses u = {
         {kGraphType, {"floatParameters"}},
-        {KPA_NODE "GameplayStateProgressionNodeDefinition", {"id", "type", "gameplayStateSwitchTimeHash"}},
+        {KPA_NODE "FloatParameterNodeDefinition", {"id", "type", "parameterHash"}},
         {KPA_NODE "SampleAnimationClipNodeDefinition", {"progressionPin", "loopMode"}},
     };
     return u;
@@ -1283,8 +1283,8 @@ private:
     std::optional<std::string> timed_missing(const Graph& g) const {
         if (const auto why = uses_missing(types_, uses_timed(), hooks_ ? hooks_->missing_field : std::string()))
             return *why + ": a pose cannot be placed by the server's clock";
-        if (!g.first.count("GameplayStateProgression"))
-            return "the game's graph has no GameplayStateProgression node to copy: a pose cannot be placed by the server's clock";
+        if (!g.first.count("FloatParameter"))
+            return "the game's graph has no FloatParameter node to copy: a pose cannot be placed by the server's clock";
         return std::nullopt;
     }
 
@@ -1529,12 +1529,12 @@ private:
         return wrap("SampleAnimationClip", std::move(c));
     }
 
-    // playergraph._start_node: rule 14, the seconds since the pose's start number.
+    // playergraph._start_node: rule 14, the seconds since the pose began.
     Value start_node(const Graph& g, const Work& w) const {
-        Value c = wrapped_value(*g.first.at("GameplayStateProgression"));
+        Value c = wrapped_value(*g.first.at("FloatParameter"));
         c.set("id", Value::hk(w.rid("start")));
-        c.set("gameplayStateSwitchTimeHash", Value::hk(start_id(w.st.id)));
-        return wrap("GameplayStateProgression", std::move(c));
+        c.set("parameterHash", Value::hk(progress_id(w.st.id)));
+        return wrap("FloatParameter", std::move(c));
     }
 
     // playergraph._blend_node: rule 13, one blend.
@@ -1681,7 +1681,7 @@ private:
             }
             if (entry.used_ids) used.items.push_back(Value::hk(w.st.id));
             std::vector<uint32_t> read;
-            if (w.st.timed) read.push_back(start_id(w.st.id));
+            if (w.st.timed) read.push_back(progress_id(w.st.id));
             for (const Blend* b : w.st.blends()) read.push_back(b->number);
             for (uint32_t number : read) {
                 std::vector<Value>& floats = list_of(g.value->at("floatParameters").at("parameterIds")).items;
@@ -1822,6 +1822,19 @@ private:
 MergeResult merge(const GraphSource& raw, const TypeDb& types, const std::vector<ModStates>& mods, const ClipFactsFn& clip_facts, const MergeHooks* hooks) {
     Merger m(types, clip_facts, hooks);
     return m.run(raw, mods);
+}
+
+Bytes without_clock(const Bytes& merged, const TypeDb& types, const std::vector<State>& states) {
+    std::set<uint64_t> since;
+    for (const State& st : states)
+        if (st.timed && st.status && *st.status == "live") since.insert(node_id({st.mod, st.name, "start"}));
+    const Type* gt = types.get(kGraphType);
+    Value graph = Decoder(types, kMaxArray).decode(gt, merged.data(), merged.size(), 0, kGraphType);
+    for (Value& node : list_of(graph.at("nodeDefinitions")).items) {
+        Value& clip = wrapped_value(node);
+        if (type_is(clip, "SampleAnimationClip") && since.contains(clip.at("progressionPin").id())) clip.set("progressionPin", Value::hk(0));
+    }
+    return Encoder(types).encode(gt, graph, kGraphType);
 }
 
 }  // namespace kpa

@@ -270,6 +270,8 @@ server: sequences, AI, locomotion_animation -> ServerAnimationGraphInput
 client: network_to_client_animation_graph_input -> ClientAnimationGraphInput, client_animationgraph_input_lerp
         client_update_animation_graph_2, update_animation_graph_pose_2, pose_model_2 -> the drawn pose
 ```
+**What is sent, and which time counts [dis]** (client 189a2b13). `server_to_network_animation_graph_input` (`0x34e2d0`) compares the 568 bytes of the server's and the network's input and copies and marks them only when one differs, so a number that changes in every step is sent in every step. `network_to_client_animation_graph_input` (`0x345630`) copies them anew for every picture. The lerp after it touches six of the game's own ids. Both graph programs ask `0x9c2f40` for the time: in a client's world the view's own (`+0x78`, nanoseconds, moves with every picture; the view's kind `+0xa1` is 2), else the world's clock times its period (`+0x6c`, `+0x50`). The node `GameplayStateProgression` turns that time into a float and subtracts the start, a float too: 8 ms steps after a day and a half, 31 ms after four days, 250 ms after a month. `FloatParameter` gives a float input as it is, 0 when the entity has none of the id. So Kiln's clips on the server's clock read a `FloatParameter` that `native/services/playeranim/numbers.cpp` fills.
+
 **Both sides need the same graph and clips.** The server's matter: root motion and slot positions are gameplay. A vanilla server-side change to a clip therefore changes melee hit positions, as `docs/re/abilities.md` 5 suspected: `SpawnImpact` colliders with an `attachmentSlot` read these slots, whose values follow the clip **[rt for the slots; hyp for the impact]**.
 
 ### 2.6 Proof in the lab **[rt]**

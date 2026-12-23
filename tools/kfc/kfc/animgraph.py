@@ -157,7 +157,7 @@ class Nodes:
     def clip(self, name, clip_guid, duration, loop=True, root_motion=False, has_sequences=False, speed=None, additive=None,
              additive_frame=0, root_rotation=False, localize_root=False, progression=0):
         """`additive`: the reference clip's GUID for a clip played as an additive delta (AdditiveType local space).
-        `progression`: the id of a node that gives its place in seconds (seconds_since), instead of its own time."""
+        `progression`: the id of a node that gives its place in seconds (float_input), instead of its own time."""
         ch = fnv_guid(clip_guid)
         ref = additive or clip_guid
         return self._add("SampleAnimationClip", name, loop=loop, animationDuration=float(duration), animation=clip_guid,
@@ -172,9 +172,9 @@ class Nodes:
                          hasSequences=has_sequences, sendEvents=True, preventRootMotion=False, debugPushDefaultPose=False,
                          preventFromRest=False, speedController=speed or _SPEED)
 
-    def seconds_since(self, name, input_hash):
-        """The seconds since the moment a float input holds, on the server's clock; 0 before it."""
-        return self._add("GameplayStateProgression", name, gameplayStateSwitchTimeHash={"value": input_hash})
+    def float_input(self, name, input_hash):
+        """A float input as it is; 0 when the entity has none under the id."""
+        return self._add("FloatParameter", name, parameterHash={"value": input_hash})
 
     def blend(self, name, input_hash, items, loop=True, circular=True, smoothing=0.2, additive=None, speed=None, fixed=False):
         """A 1D blend space. `items`: [(value, clip GUID, duration, has_sequences)], by rising value."""

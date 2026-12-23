@@ -110,7 +110,8 @@ typedef struct KilnPaPoseInfo {
 #define KILN_PA_NUMBER_START 0u /* the id that stands for the start of what the sequence plays, in seconds of the server's clock (KilnPaSequence.time) */
 typedef struct KilnPaNumber {
     uint32_t id;
-    float value;
+    uint32_t reserved; /* 0 */
+    double value;      /* a pose reads a float; a start is exact to the microsecond */
 } KilnPaNumber;
 
 typedef struct KilnPlayerAnimApi {

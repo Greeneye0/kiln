@@ -53,8 +53,10 @@ uint32_t fnv_guid_text(std::string_view guid);
 std::string clip_guid(const std::string& mod, const std::string& clip);
 // The id of a number of the mod's own in an animation graph (playerstates.number_id).
 uint32_t number_id(const std::string& mod, const std::string& name);
-// The id of the number that says when a state placed by the clock began, from the state's own id (playerstates.start_id).
+// The id of the number that says when a state placed by the clock began, from the state's own id (graphgen.start_id), and of the one its
+// clip reads: the seconds since then (graphgen.progress_id).
 uint32_t start_id(uint32_t state);
+uint32_t progress_id(uint32_t state);
 // Why a mod's player states cannot load at all, or nullopt: the manifest must state "side": "both" and "clients": "mod".
 std::optional<std::string> manifest_reason(const std::string& mod, const std::optional<std::string>& side, const std::optional<std::string>& clients);
 

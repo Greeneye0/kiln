@@ -16,8 +16,15 @@ def derive(mod, kind, name):
 
 
 def start_id(state):
-    """The id of the number that says when a state placed by the server's clock began, from the state's own id: FNV-1a-32 carried on over "start"."""
+    """The id of the number that says when a state placed by the server's clock began, from the state's own id: FNV-1a-32 carried on over "start".
+    It travels; no graph reads it."""
     return fnv1a32("start", state)
+
+
+def progress_id(state):
+    """The id of the number a graph reads instead: the seconds since then, written by Kiln right before the graph is evaluated
+    (native/services/playeranim/numbers.h says why)."""
+    return fnv1a32("progress", state)
 
 
 # The state ids the engine itself sets (locomotion_animation's table; `Dead`, `Stun` from the game's own sequences). docs/re/npc-internals.md 2.5
@@ -53,7 +60,7 @@ class Compiler:
         self.mod, self.name, self.spec, self.skeleton, self.clips = mod, name, spec, skeleton, clips
         self.n = Nodes(f"{mod}.{name}")
         self.floats = []
-        self.starts = {}  # timed state -> the id of its start
+        self.starts = {}  # timed state -> its id: its start and the number its clip reads come from it
         self.state_ids = {}
         self.masks = []
 
@@ -127,8 +134,8 @@ class Compiler:
         raise self.err(f"{where}: needs clip or blend")
 
     def timed_clip(self, name, st, value, guid):
-        """The clip of a state on the server's clock: its place is the time since the number start_id(value), which Kiln writes while a sequence
-        of ActorAnimations.DefineTimedSequence plays the state (native/services/playeranim/numbers.h). Returns (node id, duration)."""
+        """The clip of a state on the server's clock: its place is the number progress_id(value), the seconds since the state began, which Kiln
+        writes while a sequence of ActorAnimations.DefineTimedSequence plays it (native/services/playeranim/numbers.h). Returns (node id, duration)."""
         where = f"state {name}: timed"
         if guid is None or "engine" in st:
             raise self.err(f"{where}: only a state of its own, which a sequence plays (ActorAnimations.DefineTimedSequence)")
@@ -143,8 +150,8 @@ class Compiler:
         c = self.clip(st["clip"], f"state {name}")
         if c.get("rootMotion") or c.get("rootRotation"):
             raise self.err(f"{where}: its clip cannot have root motion")
-        self.starts[name] = start_id(value)
-        since = self.n.seconds_since(f"start.{name}", self.starts[name])
+        self.starts[name] = value
+        since = self.n.float_input(f"start.{name}", progress_id(value))
         return self.n.clip(f"clip.state.{name}", c["guid"], c["duration"], loop=st.get("loop", c["loop"]), has_sequences=bool(c.get("events")),
                            progression=since), c["duration"]
 
@@ -345,14 +352,14 @@ class Compiler:
             slots[SLOTS.index(slot)] = self.skeleton.index[joint]
         used = [x[0] for x in self.state_ids.values()]
         self.check_places()
-        value = graph_value(self.n, self.skeleton.guid, root, slots, floats=self.floats + list(self.starts.values()), used=used)
+        value = graph_value(self.n, self.skeleton.guid, root, slots, floats=self.floats + [progress_id(v) for v in self.starts.values()], used=used)
         info = {"states": {k: {"id": f"0x{v[0]:08x}", "guid": v[1], "engine": v[2]} for k, v in self.state_ids.items()},
                 "entry": entry, "nested": nested, "nodes": len(self.n.nodes),
                 "floatInputs": [f"0x{h:08x}" for h in self.floats], "overlays": {k: f"0x{v:08x}" for k, v in self.overlays.items()},
                 "slots": {SLOTS[i]: j for i, j in slots.items()}, "jointCount": len(self.skeleton.names),
                 "slotJoints": {SLOTS[i]: self.skeleton.names[j] for i, j in slots.items()}, "warnings": self.warnings}
         if self.starts:
-            info["starts"] = {k: f"0x{h:08x}" for k, h in self.starts.items()}
+            info["starts"] = {k: f"0x{start_id(v):08x}" for k, v in self.starts.items()}
         return value, info
 
 

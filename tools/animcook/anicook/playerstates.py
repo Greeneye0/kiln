@@ -18,7 +18,8 @@ a creature's graph writes one:
               "blend": { "input": "side", "clips": { "-1": "left", "0": { "blend": { "input": "ahead", "clips": { ... } } }, "1": "right" } } }
 
 Since 0.2.0-dev.33.28 as well: a pose with "loop": false plays once and holds its last picture, and one with "timed": true loops from a start the
-server sets. Both are placed by the server's clock: a number, start_id(), says at which second of it the clip began.
+server sets. Both are placed by the server's clock: a number, start_id(), says at which moment of it the clip began, and the clip reads
+another, progress_id(), the seconds since then, which Kiln writes right before the graph is evaluated.
 
 Ids: the state's GUID is derive(mod, "state", name) (Kiln.Blocks' BlockIds rule); its id in the graph is FNV-1a-32 of the GUID's 16
 bytes. A clip given by name is derive(mod, "clip", name), a clip written as a GUID is that GUID. A number of the mod's own is the FNV-1a-32 of
@@ -33,7 +34,7 @@ from pathlib import Path
 from kfc import modjson as J
 from kfc.animgraph import fnv_guid
 
-from .graphgen import ENGINE_FLOATS, derive, start_id
+from .graphgen import ENGINE_FLOATS, derive, progress_id, start_id
 
 FORMAT = 1
 FILE_NAME = "player-states.json"

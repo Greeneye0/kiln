@@ -25,9 +25,9 @@ public sealed unsafe class PoseInputTests
     private static int _numbersRc, _defineRc;
     private static string _report = "", _json = "";
     private static readonly Dictionary<uint, Native.Ticket> Creatures = []; // what each plays
-    private static readonly List<(Native.Ticket Ticket, (uint, float)[] Numbers)> Sent = [];
+    private static readonly List<(Native.Ticket Ticket, (uint, double)[] Numbers)> Sent = [];
 
-    private static void LastIs(float side, float ahead) => Assert.Equal(new[] { (Side, side), (Ahead, ahead) }, Sent[^1].Numbers);
+    private static void LastIs(double side, double ahead) => Assert.Equal(new[] { (Side, side), (Ahead, ahead) }, Sent[^1].Numbers);
 
     private static uint Input(string mod, string name) => PlayerAnimStates.IdOf(PlayerAnimStates.Derive(mod, "input", name));
 
@@ -184,14 +184,14 @@ public sealed unsafe class PoseInputTests
         var pose = kiln.As(mod, () => PlayerAnimStates.RequestPose(Rider, "fall").Lease!);
         kiln.Step(3);
         Assert.Equal((_active, 1), (Assert.Single(Sent).Ticket, Sent[0].Numbers.Length));
-        Assert.Equal((Native.StartNumber, 5f), Sent[0].Numbers[0]);
+        Assert.Equal((Native.StartNumber, 5.0), Sent[0].Numbers[0]);
         (_active, _clock) = (new(999, 1, 6), 9_000_000_000); // the game plays a hit reaction
         kiln.Step(2);
         (_playing, _active) = (false, default);
         kiln.Step(2);
         Assert.Equal(2, Sent.Count);
         Assert.Equal((_active, 9_000_000_000), (Sent[1].Ticket, _active.Time));
-        Assert.Equal((Native.StartNumber, 5f), Assert.Single(Sent[1].Numbers));
+        Assert.Equal((Native.StartNumber, 5.0), Assert.Single(Sent[1].Numbers));
         Assert.Equal(AnimationPlaybackStatus.Playing, kiln.As(mod, () => pose.Status));
         // Asked for again, it is another one.
         kiln.As(mod, () =>
@@ -200,7 +200,7 @@ public sealed unsafe class PoseInputTests
             Assert.True(PlayerAnimStates.RequestPose(Rider, "fall").Ok);
         });
         kiln.Step(3);
-        Assert.Equal((Native.StartNumber, 9f), Assert.Single(Sent[^1].Numbers));
+        Assert.Equal((Native.StartNumber, 9.0), Assert.Single(Sent[^1].Numbers));
     });
 
     [Fact]
@@ -209,12 +209,12 @@ public sealed unsafe class PoseInputTests
         (_clock, _queue) = (5_000_000_000, true);
         Assert.True(kiln.As(mod, () => PlayerAnimStates.RequestPose(Rider, "fall").Ok));
         kiln.Step();
-        Assert.Equal((_pending, (Native.StartNumber, 5f)), (Assert.Single(Sent).Ticket, Assert.Single(Sent[0].Numbers)));
+        Assert.Equal((_pending, (Native.StartNumber, 5.0)), (Assert.Single(Sent).Ticket, Assert.Single(Sent[0].Numbers)));
         (_pending, _active, _playing) = (default, new(999, 1, 6), true); // an action of the game's was faster
         kiln.Step(2);
         (_playing, _active, _queue, _clock) = (false, default, false, 9_000_000_000);
         kiln.Step(2);
-        Assert.Equal((_active, (Native.StartNumber, 9f)), (Sent[^1].Ticket, Assert.Single(Sent[^1].Numbers)));
+        Assert.Equal((_active, (Native.StartNumber, 9.0)), (Sent[^1].Ticket, Assert.Single(Sent[^1].Numbers)));
     });
 
     [Fact]
@@ -223,14 +223,14 @@ public sealed unsafe class PoseInputTests
         _clock = 2_500_000_000;
         var pose = kiln.As(mod, () => PlayerAnimStates.RequestPose(Rider, "swing").Lease!);
         kiln.Step(2);
-        Assert.Equal(new[] { (Native.StartNumber, 2.5f), (Side, 0f), (Ahead, 0f) }, Assert.Single(Sent).Numbers);
+        Assert.Equal(new[] { (Native.StartNumber, 2.5), (Side, 0.0), (Ahead, 0.0) }, Assert.Single(Sent).Numbers);
         _clock = 3_000_000_000;
         kiln.As(mod, () => Assert.True(PlayerAnimStates.SetPoseInput(pose, "ahead", 1)));
-        Assert.Equal(new[] { (Native.StartNumber, 2.5f), (Side, 0f), (Ahead, 1f) }, Sent[^1].Numbers);
+        Assert.Equal(new[] { (Native.StartNumber, 2.5), (Side, 0.0), (Ahead, 1.0) }, Sent[^1].Numbers);
         Assert.Equal(2, Sent.Count);
     });
 
-    private static void LastStart(float seconds) => Assert.Equal((Native.StartNumber, seconds), Assert.Single(Sent[^1].Numbers));
+    private static void LastStart(double seconds) => Assert.Equal((Native.StartNumber, seconds), Assert.Single(Sent[^1].Numbers));
 
     [Fact]
     public void A_pose_begins_where_the_mod_says() => Run((kiln, mod) =>
@@ -247,18 +247,18 @@ public sealed unsafe class PoseInputTests
         _clock = 11_000_000_000; // the pose is only played now, and still began at 8.5
         kiln.Step(2);
         Assert.Single(Sent);
-        LastStart(8.5f);
+        LastStart(8.5);
         (_playing, _active) = (false, default);
         kiln.Step(2);
         Assert.Equal(2, Sent.Count);
-        LastStart(8.5f);
+        LastStart(8.5);
 
         kiln.As(mod, () =>
         {
             Assert.True(ActorAnimations.SetStart(pose, AnimationStart.In(TimeSpan.FromSeconds(0.25))));
-            LastStart(11.25f);
+            LastStart(11.25);
             Assert.True(ActorAnimations.SetStart(pose, default)); // now
-            LastStart(11f);
+            LastStart(11);
             Assert.Equal(new AnimationStart { At = TimeSpan.FromSeconds(11) }, ActorAnimations.StartOf(pose));
             Assert.Equal(4, Sent.Count);
         });
@@ -280,9 +280,20 @@ public sealed unsafe class PoseInputTests
         });
         var pose = kiln.As(mod, () => PlayerAnimStates.RequestPoseFrom(Rider, "fall", AnimationStart.In(TimeSpan.MaxValue)).Lease!);
         kiln.Step(2);
-        LastStart((float)(long.MaxValue / 1e9)); // not a moment long ago
+        LastStart(long.MaxValue / 1e9); // not a moment long ago
         Assert.True(kiln.As(mod, () => ActorAnimations.SetStart(pose, new AnimationStart { At = TimeSpan.MinValue })));
-        LastStart((float)(long.MinValue / 1e9));
+        LastStart(long.MinValue / 1e9);
+    });
+
+    [Fact]
+    public void A_start_is_exact_after_three_months() => Run((kiln, mod) =>
+    {
+        _clock = 7_776_000_123_400_000; // a float would be half a second off
+        kiln.As(mod, () => PlayerAnimStates.RequestPoseFrom(Rider, "fall", AnimationStart.Ago(TimeSpan.FromSeconds(0.1))));
+        kiln.Step(2);
+        var (id, seconds) = Assert.Single(Sent[^1].Numbers);
+        Assert.Equal(Native.StartNumber, id);
+        Assert.Equal(7_776_000.0234, seconds, 1e-6);
     });
 
     [Fact]
@@ -297,7 +308,7 @@ public sealed unsafe class PoseInputTests
         kiln.As(mod, () => ActorAnimations.Release(none));
         _clock = 6_000_000_000;
         kiln.Step(3);
-        Assert.Equal((Native.StartNumber, 6f), Sent[^1].Numbers[0]);
+        Assert.Equal((Native.StartNumber, 6.0), Sent[^1].Numbers[0]);
     });
 
     [Fact]
@@ -350,14 +361,14 @@ public sealed unsafe class PoseInputTests
         Assert.Equal(2, Sent.Count);
         Assert.Contains(Sent, s => s.Ticket == Creatures[Horse.Value]);
         Assert.Contains(Sent, s => s.Ticket == _active);
-        Assert.All(Sent, s => Assert.Equal((Native.StartNumber, 8.25f), Assert.Single(s.Numbers)));
+        Assert.All(Sent, s => Assert.Equal((Native.StartNumber, 8.25), Assert.Single(s.Numbers)));
         kiln.As(mod, () =>
         {
             Assert.Equal(TimeSpan.FromSeconds(8.25), ActorAnimations.StartOf(horse)!.Value.At);
             Assert.Equal(ActorAnimations.StartOf(horse), ActorAnimations.StartOf(rider));
             Assert.True(ActorAnimations.SetStart(horse, AnimationStart.Now));
             Assert.Equal((Creatures[Horse.Value], 3), (Sent[^1].Ticket, Sent.Count));
-            LastStart(8.1f);
+            LastStart(8.1);
         });
     });
 
@@ -368,14 +379,14 @@ public sealed unsafe class PoseInputTests
         _clock = 4_000_000_000;
         var first = kiln.As(mod, () => ActorAnimations.Play(Horse, "buck").Lease!);
         kiln.Step(2);
-        LastStart(4f);
+        LastStart(4);
         kiln.As(mod, () => ActorAnimations.Release(first));
         kiln.Step(2);
         _clock = 6_000_000_000;
         kiln.As(mod, () => Assert.True(ActorAnimations.PlayFrom(Horse, "buck", default).Ok));
         kiln.Step(2);
         Assert.Equal(2, Sent.Count);
-        LastStart(6f);
+        LastStart(6);
     });
 
     [Fact]
@@ -590,7 +601,7 @@ public sealed unsafe class PoseInputTests
     {
         if (!Same(target)) return 101;
         if (target->Entity != Rider.Value ? *ticket != Creatures.GetValueOrDefault(target->Entity) : *ticket != _active && *ticket != _pending) return 105;
-        var values = new (uint, float)[count];
+        var values = new (uint, double)[count];
         for (var i = 0; i < count; i++) values[i] = (numbers[i].Id, numbers[i].Value);
         Sent.Add((*ticket, values));
         return _numbersRc;

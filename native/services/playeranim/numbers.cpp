@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
-// gate: binder playerAnimation (a pose's own numbers, written in kiln.world's stages on actor_animation and locomotion_animation)
+// gate: binder playerAnimation (a pose's own numbers, written in kiln.world's stages on the programs that fill and carry a graph's inputs)
 #include "numbers.h"
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -22,6 +23,8 @@ namespace {
 
 constexpr const char* kActor = "keen::ecs::Actor";
 constexpr const char* kInput = "keen::ecs::ServerAnimationGraphInput";
+constexpr const char* kNetwork = "keen::ecs::NetworkAnimationGraphInput";
+constexpr const char* kClient = "keen::ecs::ClientAnimationGraphInput";
 constexpr const char* kRow = "anim.pose_numbers";
 constexpr int64_t kNoEnd = INT64_MAX;  // the game drops a request whose end is before its clock
 constexpr size_t kMaxRequests = 16;    // what the stage's buffer holds; the game has 4
@@ -50,9 +53,14 @@ void say(int32_t level, const std::string& line) {
 
 // ---- what is held (written on the tick thread, read by the stage) ----
 
+struct Number {
+    uint32_t id = 0;
+    float value = 0;    // a number of the mod's own
+    int64_t start = 0;  // or a start, in nanoseconds of the server's clock
+};
 struct Held {
     KilnPaSequence sequence{};
-    KilnPaNumber numbers[KILN_PA_POSE_NUMBERS]{};
+    Number numbers[KILN_PA_POSE_NUMBERS]{};
     uint32_t count = 0;
     // for the fade: it has played (Pre or the stage saw it, whichever came first), and when the start of one that is over goes
     bool seen = false;
@@ -61,11 +69,21 @@ struct Held {
 struct Player {  // or a creature
     KilnPaTarget target{};
     std::vector<Held> held;  // the pose that plays, the one asked for after it, and those whose picture still fades
+    Sent sent;               // what its places hold in this step
 };
 std::vector<Player> players;  // by entity: the players first
 std::atomic<size_t> held{0}, creatures{0};  // how many of each
 std::atomic<uint64_t> dropped{0};
-int64_t now = 0;  // the server's clock in this step, for the stage; 0 when no pose has a start time
+// The clock in this step of each world, for the stages; 0 when nothing has a start time.
+int64_t now = 0, predicted_now = 0, client_now = 0;
+struct Predicted {
+    KilnEntity entity;
+    Sent sent;
+};
+std::vector<Predicted> predicted;  // what the prediction's places hold; a player or two, on the main thread
+// Where a client's world keeps the time of the picture it draws (sigdb playeranim.draw_time): between two steps of its clock. 0: not known here.
+int64_t view_kind = 0, view_time = 0;
+constexpr uint8_t kViewOfClient = 2;
 
 bool is_player(KilnEntity e) { return e <= kiln::entitystamp::kMaxPlayerId; }
 
@@ -89,17 +107,24 @@ Player* find(KilnEntity e) {
 
 // ---- the stages ----
 
+struct Slot {
+    const char* component = nullptr;
+    bool written = false;  // the program must write it
+    int32_t list = -1, index = -1;
+};
+enum Whose { kPlayers, kCreaturesToo, kAll };
 struct Part {
     uint32_t kind;  // the world the stage runs in (a PREDICTION one takes the CLIENT directory's index)
     const char* program;
     uint32_t contract;
     int32_t stage;
     KilnWrapStageFn fn;
-    bool for_creatures = false;  // writes a creature's start too
+    Slot from, to;
+    Whose whose = kPlayers;
+    bool only_timed = false;  // for the starts alone
     KilnHandle wrap = 0;
     std::atomic<bool> on{false};
     bool failed = false;
-    int32_t actor_list = -1, actor_slot = -1, input_list = -1, input_slot = -1;
 };
 
 struct Run {
@@ -107,10 +132,10 @@ struct Run {
     const Part* part;
 };
 
-uint8_t* slot(const Run& run, const uint64_t* iter, int32_t list, int32_t index, size_t expected) {
+uint8_t* slot(const Run& run, const uint64_t* iter, const Slot& of, size_t expected) {
     uint32_t size = 0;
     uint8_t writable = 0;
-    auto* data = static_cast<uint8_t*>(world->game_slice_slot(run.slice, iter, list, index, &size, &writable));
+    auto* data = static_cast<uint8_t*>(world->game_slice_slot(run.slice, iter, of.list, of.index, &size, &writable));
     return data && (!size || size == expected) ? data : nullptr;
 }
 
@@ -141,10 +166,11 @@ size_t wants(Player* player, const uint8_t* actor, Request* want, size_t most) {
             if ((plays_any && same(h->sequence, active)) != plays || (!plays && !fades(*h))) continue;
             h->seen = true;
             for (uint32_t i = 0; i < h->count && count < most; ++i) {
-                const KilnPaNumber& number = h->numbers[i];
-                if (!plays && !std::binary_search(ids.start.begin(), ids.start.end(), number.id)) continue;
+                const Number& number = h->numbers[i];
+                const bool timed = ids.progress_of(number.id) != 0;
+                if (!plays && !timed) continue;
                 if (std::any_of(want, want + count, [&](const Request& r) { return r.id == number.id; })) continue;
-                want[count++] = {number.id, number.value, plays ? kNoEnd : h->until};
+                want[count++] = {number.id, timed ? travel(number.start, now) : number.value, plays ? kNoEnd : h->until};
             }
         }
     return count;
@@ -155,7 +181,7 @@ size_t wants(Player* player, const uint8_t* actor, Request* want, size_t most) {
 uint32_t KILN_CALL request_one(uint64_t* iter, uint32_t, KilnEntity e, void* user) {
     if (!is_player(e)) return 0;
     const Run& run = *static_cast<Run*>(user);
-    uint8_t* actor = slot(run, iter, run.part->actor_list, run.part->actor_slot, layout.actor_size);
+    uint8_t* actor = slot(run, iter, run.part->to, layout.actor_size);
     if (!actor) return 0;
     Request want[2 * KILN_PA_POSE_NUMBERS];
     const size_t count = wants(find(e), actor, want, std::size(want));
@@ -164,7 +190,7 @@ uint32_t KILN_CALL request_one(uint64_t* iter, uint32_t, KilnEntity e, void* use
     std::memcpy(next, actor + layout.requests, bytes);
     uint32_t lost = 0;
     if (set_requests(next, layout, ids, want, count, &lost)) {
-        world->game_slice_mark(run.slice, iter, run.part->actor_list, run.part->actor_slot);
+        world->game_slice_mark(run.slice, iter, run.part->to.list, run.part->to.index);
         std::memcpy(actor + layout.requests, next, bytes);
     }
     if (lost) dropped.fetch_add(lost, std::memory_order_relaxed);
@@ -175,8 +201,10 @@ uint32_t KILN_CALL request_one(uint64_t* iter, uint32_t, KilnEntity e, void* use
 // every step, so nothing has to be taken back. The sequence that plays comes first: the same one again has the new start.
 void creature_one(const Run& run, uint64_t* iter, KilnEntity e) {
     Player* creature = find(e);
-    const uint8_t* actor = creature ? slot(run, iter, run.part->actor_list, run.part->actor_slot, layout.actor_size) : nullptr;
-    uint8_t* input = actor ? slot(run, iter, run.part->input_list, run.part->input_slot, layout.input_size) : nullptr;
+    if (!creature) return;
+    creature->sent.count = 0;
+    const uint8_t* actor = slot(run, iter, run.part->from, layout.actor_size);
+    uint8_t* input = actor ? slot(run, iter, run.part->to, layout.input_size) : nullptr;
     if (!input) return;
     KilnPaSequence active{};
     const bool plays_any = playback::active_sequence(actor, layout.actor_size, &active);
@@ -186,59 +214,127 @@ void creature_one(const Run& run, uint64_t* iter, KilnEntity e) {
             if ((plays_any && same(h->sequence, active)) != plays || (!plays && !h->seen)) continue;
             h->seen = true;
             for (uint32_t i = 0; i < h->count; ++i) {
-                const bool put = put_one(input + layout.places, layout, h->numbers[i], plays);
+                const uint32_t id = h->numbers[i].id;
+                const float start = travel(h->numbers[i].start, now);
+                const bool put = put_one(input + layout.places, layout, ids.progress_of(id), progress(start, now), plays);
+                if (put) creature->sent.add(id, start);
                 wrote |= put;
                 if (!put && plays) dropped.fetch_add(1, std::memory_order_relaxed);
             }
         }
-    if (wrote) world->game_slice_mark(run.slice, iter, run.part->input_list, run.part->input_slot);
+    if (wrote) world->game_slice_mark(run.slice, iter, run.part->to.list, run.part->to.index);
+}
+
+// What an entity's places hold in the world the stage runs in; null when nothing is known of it.
+Sent* sent_of(const Part& part, KilnEntity e, bool make) {
+    if (part.kind == KILN_WORLD_SERVER) {
+        Player* p = find(e);
+        return p ? &p->sent : nullptr;
+    }
+    const auto it = std::find_if(predicted.begin(), predicted.end(), [&](const Predicted& p) { return p.entity == e; });
+    if (it != predicted.end()) return &it->sent;
+    return make ? &predicted.emplace_back(Predicted{e, {}}).sent : nullptr;
 }
 
 // Before and after locomotion_animation, in the server world and the player's own prediction.
 uint32_t KILN_CALL around_one(uint64_t* iter, uint32_t, KilnEntity e, void* user) {
     const Run& run = *static_cast<Run*>(user);
     if (!is_player(e)) {
-        if (run.part->for_creatures) creature_one(run, iter, e);
+        if (run.part->whose == kCreaturesToo) creature_one(run, iter, e);
         return 0;
     }
     if (run.part->stage == KILN_WRAP_BEFORE) {
-        if (uint8_t* input = slot(run, iter, run.part->input_list, run.part->input_slot, layout.input_size)) take_out(input + layout.places, layout, ids);
+        if (uint8_t* input = slot(run, iter, run.part->to, layout.input_size)) take_out(input + layout.places, layout, ids);
         return 0;
     }
-    const uint8_t* actor = slot(run, iter, run.part->actor_list, run.part->actor_slot, layout.actor_size);
+    if (Sent* before = sent_of(*run.part, e, false)) before->count = 0;
+    const uint8_t* actor = slot(run, iter, run.part->from, layout.actor_size);
     if (!actor) return 0;
     bool any = false;
     for (size_t i = 0; i < layout.request_count; ++i) any |= ids.has(load_at<uint32_t>(actor + layout.requests + i * layout.request_size + layout.request_id));
-    uint8_t* input = any ? slot(run, iter, run.part->input_list, run.part->input_slot, layout.input_size) : nullptr;
+    uint8_t* input = any ? slot(run, iter, run.part->to, layout.input_size) : nullptr;
     if (!input) return 0;
     uint32_t lost = 0;
-    put_in(input + layout.places, actor + layout.requests, layout, ids, &lost);
+    const bool server = run.part->kind == KILN_WORLD_SERVER;
+    put_in(input + layout.places, actor + layout.requests, layout, ids, server ? now : predicted_now, sent_of(*run.part, e, true), &lost);
     // server_to_network_animation_graph_input compares bytes; the component has no tracker of its own
-    world->game_slice_mark(run.slice, iter, run.part->input_list, run.part->input_slot);
+    world->game_slice_mark(run.slice, iter, run.part->to.list, run.part->to.index);
     if (lost) dropped.fetch_add(lost, std::memory_order_relaxed);
     return 0;
 }
 
-template<KilnSliceEntityFn one> void KILN_CALL each_player(KilnGameSlice* slice, void* user) {
+// Before and after server_to_network_animation_graph_input, in the same two worlds. The game copies the whole input, and marks it as changed, only
+// when a byte differs, so the seconds would be sent in every step.
+uint32_t KILN_CALL sending_one(uint64_t* iter, uint32_t, KilnEntity e, void* user) {
+    const Run& run = *static_cast<Run*>(user);
+    const Sent* sent = sent_of(*run.part, e, false);
+    if (!sent || !sent->count) return 0;
+    uint8_t* network = slot(run, iter, run.part->to, layout.network_size);
+    if (!network) return 0;
+    if (run.part->stage == KILN_WRAP_AFTER) after_sending(network + layout.network_places, layout, ids, *sent);
+    else if (const uint8_t* server = slot(run, iter, run.part->from, layout.input_size))
+        before_sending(network + layout.network_places, server + layout.places, layout, ids, *sent);
+    return 0;
+}
+
+// The time of the picture a client's slice is for: what the game's own nodes count with there (GameplayStateProgression). It moves with every
+// picture, the clock in 60ths of a second. The clock's when it is not where the sigdb says, or says something else.
+int64_t drawn_at(const KilnGameSlice* slice) {
+    if (!view_time || !slice->program_ctx) return client_now;
+    const auto* view = load_at<const uint8_t*>(reinterpret_cast<const uint8_t*>(slice->program_ctx));
+    if (!view || view[view_kind] != kViewOfClient) return client_now;
+    const auto time = load_at<int64_t>(view + view_time);
+    constexpr int64_t kApart = 10'000'000'000;
+    return !client_now || (time > client_now - kApart && time < client_now + kApart) ? time : client_now;
+}
+
+// After network_to_client_animation_graph_input, a client's world: every entity that came from the server, a player or a creature. The game copies
+// their inputs anew for every picture, and gives them on to the children after it.
+uint32_t KILN_CALL client_one(uint64_t* iter, uint32_t, KilnEntity, void* user) {
+    const Run& run = *static_cast<Run*>(user);
+    if (uint8_t* input = slot(run, iter, run.part->to, layout.client_size)) count_up(input + layout.client_places, layout, ids, drawn_at(run.slice));
+    return 0;
+}
+
+template<KilnSliceEntityFn one> void KILN_CALL each(KilnGameSlice* slice, void* user) {
     const auto* part = static_cast<const Part*>(user);
-    if (!any_player(slice) && !(part->for_creatures && creatures.load(std::memory_order_relaxed) && slice && slice->count)) return;
+    if (!slice || !slice->count) return;
+    if (part->whose != kAll && !any_player(slice) && !(part->whose == kCreaturesToo && creatures.load(std::memory_order_relaxed))) return;
     Run run{slice, part};
     world->game_slice_iterate(slice, one, &run);
 }
-constexpr KilnWrapStageFn request_stage = &each_player<&request_one>, around_stage = &each_player<&around_one>;
+constexpr KilnWrapStageFn request_stage = &each<&request_one>, around_stage = &each<&around_one>, sending_stage = &each<&sending_one>,
+                          client_stage = &each<&client_one>;
 
-constexpr uint32_t kActorAnimation = 0xbf5abdf2, kLocomotionAnimation = 0xd318945f;
+constexpr uint32_t kActorAnimation = 0xbf5abdf2, kLocomotionAnimation = 0xd318945f, kSending = 0x1f550b9b, kReceiving = 0x1f5be8e4;
+constexpr const char* kSendingName = "server_to_network_animation_graph_input";
 Part parts[] = {
-    {KILN_WORLD_SERVER, "actor_animation", kActorAnimation, KILN_WRAP_AFTER, request_stage},
-    {KILN_WORLD_SERVER, "locomotion_animation", kLocomotionAnimation, KILN_WRAP_BEFORE, around_stage},
-    {KILN_WORLD_SERVER, "locomotion_animation", kLocomotionAnimation, KILN_WRAP_AFTER, around_stage, true},
-    {KILN_WORLD_PREDICTION, "locomotion_animation", kLocomotionAnimation, KILN_WRAP_BEFORE, around_stage},
-    {KILN_WORLD_PREDICTION, "locomotion_animation", kLocomotionAnimation, KILN_WRAP_AFTER, around_stage},
+    {KILN_WORLD_SERVER, "actor_animation", kActorAnimation, KILN_WRAP_AFTER, request_stage, {}, {kActor, true}},
+    {KILN_WORLD_SERVER, "locomotion_animation", kLocomotionAnimation, KILN_WRAP_BEFORE, around_stage, {kActor}, {kInput, true}},
+    {KILN_WORLD_SERVER, "locomotion_animation", kLocomotionAnimation, KILN_WRAP_AFTER, around_stage, {kActor}, {kInput, true}, kCreaturesToo},
+    {KILN_WORLD_SERVER, kSendingName, kSending, KILN_WRAP_BEFORE, sending_stage, {kInput}, {kNetwork, true}, kCreaturesToo, true},
+    {KILN_WORLD_SERVER, kSendingName, kSending, KILN_WRAP_AFTER, sending_stage, {kInput}, {kNetwork, true}, kCreaturesToo, true},
+    {KILN_WORLD_PREDICTION, "locomotion_animation", kLocomotionAnimation, KILN_WRAP_BEFORE, around_stage, {kActor}, {kInput, true}},
+    {KILN_WORLD_PREDICTION, "locomotion_animation", kLocomotionAnimation, KILN_WRAP_AFTER, around_stage, {kActor}, {kInput, true}},
+    {KILN_WORLD_PREDICTION, kSendingName, kSending, KILN_WRAP_BEFORE, sending_stage, {kInput}, {kNetwork, true}, kPlayers, true},
+    {KILN_WORLD_PREDICTION, kSendingName, kSending, KILN_WRAP_AFTER, sending_stage, {kInput}, {kNetwork, true}, kPlayers, true},
+    {KILN_WORLD_CLIENT, "network_to_client_animation_graph_input", kReceiving, KILN_WRAP_AFTER, client_stage, {}, {kClient, true}, kAll, true},
 };
-std::string off_why, prediction_why;  // why the server's stages, the client's, are not there; each written in its world's Pre
-std::mutex why_mu;                    // for status, which any thread asks
+// What is lost with a stage: all of it; the free places in the prediction; what keeps the seconds from the network; the picture's seconds.
+enum Loss { kNumbers, kPrediction, kSendingLoss, kPicture, kLosses };
+Loss loss(const Part& part) {
+    if (part.fn == client_stage) return kPicture;
+    if (part.fn == sending_stage) return kSendingLoss;
+    return part.kind == KILN_WORLD_SERVER ? kNumbers : kPrediction;
+}
+std::string lost_why[kLosses];  // the first reason of each
+std::mutex why_mu;              // for status, which any thread asks; each is written in its world's Pre
+bool is_off() { return !lost_why[kNumbers].empty(); }
 
-bool wanted(const Part& part) { return !ids.own.empty() || (part.for_creatures && !ids.creature.empty()); }
+bool wanted(const Part& part) {
+    if (part.only_timed && ids.timed.empty()) return false;
+    return !ids.own.empty() || (part.whose != kPlayers && !ids.creature.empty());
+}
 
 bool world_has_stages() {
     return world && world->header.size >= offsetof(KilnWorldApi, game_slice_mark) + sizeof(world->game_slice_mark) && world->game_program_find &&
@@ -246,16 +342,18 @@ bool world_has_stages() {
            world->game_slice_slot && world->game_slice_mark;
 }
 
-bool find_component(uint32_t directory, int32_t index, std::string_view component, std::initializer_list<int32_t> lists, int32_t* list, int32_t* at) {
-    const std::string_view bare = component.substr(component.rfind(':') + 1);
-    for (int32_t l : lists) {
+const char* bare(const char* component) { return std::strrchr(component, ':') + 1; }
+
+bool find_component(uint32_t directory, int32_t index, Slot* of) {
+    for (int32_t l : {KILN_GAME_LIST_WRITE, KILN_GAME_LIST_READ}) {
+        if (of->written && l != KILN_GAME_LIST_WRITE) break;
         KilnStr names[64]{};
         const int32_t n = std::min<int32_t>(world->game_program_list(directory, index, l, names, 64), 64);
         for (int32_t i = 0; i < n; ++i) {
             const std::string_view name(names[i].ptr, names[i].len);
-            if (name != component && name != bare) continue;
-            *list = l;
-            *at = i;
+            if (name != of->component && name != bare(of->component)) continue;
+            of->list = l;
+            of->index = i;
             return true;
         }
     }
@@ -271,18 +369,27 @@ void fail(Part& part, const std::string& why) {
     part.failed = true;
     part.on = false;
     const std::string text = std::string(part.stage == KILN_WRAP_BEFORE ? "the stage before " : "the stage after ") + part.program + ": " + why;
-    std::string& first = part.kind == KILN_WORLD_SERVER ? off_why : prediction_why;
+    std::string& first = lost_why[loss(part)];
     if (!first.empty()) return;
     {
         std::lock_guard lock(why_mu);
         first = text;
     }
-    if (part.kind == KILN_WORLD_SERVER) {
-        say(KILN_LOG_WARN, "playeranim: the numbers of mods' poses are off: " + text + ". They play with every number at 0");
-        report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, text);
-    } else {
-        say(KILN_LOG_WARN, "playeranim: this client's prediction makes no room for a pose's numbers: " + text +
-                               ". The poses look the same; the game may write \"No space for animation graph float input\" into its log while one plays");
+    switch (loss(part)) {
+        case kNumbers:
+            say(KILN_LOG_WARN, "playeranim: the numbers of mods' poses are off: " + text + ". They play with every number at 0");
+            return report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, text);
+        case kPicture:
+            say(KILN_LOG_WARN, "playeranim: this client cannot count the time of poses and creatures' sequences on the server's clock: " + text +
+                                   ". They stand still on its screen, at their first picture");
+            if (!is_off()) report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "what plays on the server's clock stands still on this client: " + text);
+            return;
+        case kSendingLoss:
+            return say(KILN_LOG_WARN, "playeranim: poses and creatures' sequences on the server's clock are sent in every step: " + text +
+                                          ". They look right, a little less smooth");
+        default:
+            say(KILN_LOG_WARN, "playeranim: this client's prediction makes no room for a pose's numbers: " + text +
+                                   ". The poses look the same; the game may write \"No space for animation graph float input\" into its log while one plays");
     }
 }
 
@@ -297,10 +404,8 @@ void follow(Part& part) {
         uint32_t contract = 0, len = 0;
         const KilnResult read = world->game_program_contract(directory, index, &contract, nullptr, 0, &len);
         if ((read != KILN_OK && read != KILN_ERR_BUFFER_TOO_SMALL) || contract != part.contract) return fail(part, "the game changed this program");
-        if (!find_component(directory, index, kActor, {KILN_GAME_LIST_WRITE, KILN_GAME_LIST_READ}, &part.actor_list, &part.actor_slot) ||
-            !find_component(directory, index, kInput, {KILN_GAME_LIST_WRITE}, &part.input_list, &part.input_slot) ||
-            (part.fn == request_stage && part.actor_list != KILN_GAME_LIST_WRITE))
-            return fail(part, "it does not take Actor and ServerAnimationGraphInput on this build");
+        for (Slot* of : {&part.from, &part.to})
+            if (of->component && !find_component(directory, index, of)) return fail(part, std::string("it does not take ") + bare(of->component) + " on this build");
         const KilnResult rc = world->game_program_wrap(owner, part.kind, index, part.stage, kPriority, part.fn, &part, &part.wrap);
         if (rc != KILN_OK || !part.wrap) {
             part.wrap = 0;
@@ -337,10 +442,7 @@ bool over(Held& h, const KilnPaFrame& frame) {
         return false;
     }
     if (same(h.sequence, frame.pending)) return false;
-    const auto starts = [](const KilnPaNumber& n) {
-        return std::binary_search(ids.start.begin(), ids.start.end(), n.id) || std::binary_search(ids.creature.begin(), ids.creature.end(), n.id);
-    };
-    return !fades(h) || std::none_of(h.numbers, h.numbers + h.count, starts);
+    return !fades(h) || std::none_of(h.numbers, h.numbers + h.count, [](const Number& n) { return ids.progress_of(n.id) != 0; });
 }
 
 void tell_dropped() {
@@ -365,6 +467,43 @@ const Type* array(const TypeDb& db, const Type* t, std::string_view path, size_t
 
 bool Ids::has(uint32_t id) const { return id && std::binary_search(own.begin(), own.end(), id); }
 
+uint32_t Ids::progress_of(uint32_t start) const {
+    if (!(filter >> (start & 63) & 1)) return 0;
+    const auto it = std::lower_bound(timed.begin(), timed.end(), Timed{start, 0});
+    return it != timed.end() && it->start == start ? it->progress : 0;
+}
+
+namespace {
+constexpr uint32_t kSmallest = 0x00800000;  // the smallest normal float's bits
+int64_t floor_mod(int64_t a, int64_t b) {
+    const int64_t r = a % b;
+    return r < 0 ? r + b : r;
+}
+}  // namespace
+
+float travel(int64_t start, int64_t at) {
+    constexpr int64_t kFar = INT64_MAX / 4;
+    int64_t begins = std::clamp(start, -kFar, kFar) / kMilli;
+    const int64_t clock = std::clamp(at, -kFar, kFar) / kMilli;
+    // whole days, so that the value stays the same from one step to the next
+    if (const int64_t oldest = clock - (kRound - 2 * kDay); begins < oldest) begins += (oldest - begins + kDay - 1) / kDay * kDay;
+    if (const int64_t newest = clock + kDay; begins > newest) begins -= (begins - newest + kDay - 1) / kDay * kDay;
+    return std::bit_cast<float>(kSmallest + static_cast<uint32_t>(floor_mod(begins, kRound)));
+}
+
+float progress(float travelling, int64_t at) {
+    const uint32_t bits = std::bit_cast<uint32_t>(travelling);
+    if (at <= 0 || bits < kSmallest || bits - kSmallest >= kRound) return 0;
+    const int64_t gone = floor_mod(at - static_cast<int64_t>(bits - kSmallest) * kMilli, kRound * kMilli);
+    return gone > (kRound - kDay - kDay / 2) * kMilli ? 0.0f : static_cast<float>(static_cast<double>(gone) * 1e-9);  // up to a day ahead
+}
+
+void Sent::add(uint32_t id, float value) {
+    for (uint32_t i = 0; i < count; ++i)
+        if (starts[i].id == id) return;
+    if (count < std::size(starts)) starts[count++] = {id, value};
+}
+
 bool read_layout(const TypeDb& db, Layout* out, std::string* why) {
     Layout l;
     const Type *actor = db.get(kActor), *input = db.get(kInput);
@@ -379,6 +518,17 @@ bool read_layout(const TypeDb& db, Layout* out, std::string* why) {
         *why = "the float inputs of ServerAnimationGraphInput look different on this build";
         return false;
     }
+    const auto same_places = [&](const char* name, size_t* size, size_t* at) {
+        size_t element = 0, count = 0;
+        const Type* t = db.get(name);
+        if (!t || array(db, t, "animationInputs.floatInputs", at, &element, &count) != place || count != l.place_count) {
+            *why = std::string("the float inputs of ") + bare(name) + " look different on this build";
+            return false;
+        }
+        *size = t->size;
+        return true;
+    };
+    if (!same_places(kNetwork, &l.network_size, &l.network_places) || !same_places(kClient, &l.client_size, &l.client_places)) return false;
     l.actor_size = actor->size;
     l.input_size = input->size;
     *out = l;
@@ -437,12 +587,14 @@ void take_out(uint8_t* places, const Layout& l, const Ids& of) {
     for (size_t i = to; i < l.place_count && load_at<uint32_t>(places + i * l.place_size + l.place_id); ++i) std::memset(places + i * l.place_size, 0, l.place_size);
 }
 
-void put_in(uint8_t* places, const uint8_t* requests, const Layout& l, const Ids& of, uint32_t* lost) {
+void put_in(uint8_t* places, const uint8_t* requests, const Layout& l, const Ids& of, int64_t at, Sent* sent, uint32_t* lost) {
     for (size_t k = 0; k < 2 * l.request_count; ++k) {
         const uint8_t* request = requests + k % l.request_count * l.request_size;
         const uint32_t id = load_at<uint32_t>(request + l.request_id);
         const bool fades = k >= l.request_count;  // the numbers of the pose that plays go first
         if (!of.has(id) || (load_at<int64_t>(request + l.request_end) != kNoEnd) != fades) continue;
+        const auto value = load_at<float>(request + l.request_value);
+        const uint32_t timed = of.progress_of(id);
         size_t to = l.place_count, spare = l.place_count;
         for (size_t i = 0; i < l.place_count; ++i) {
             const uint32_t there = load_at<uint32_t>(places + i * l.place_size + l.place_id);
@@ -458,22 +610,62 @@ void put_in(uint8_t* places, const uint8_t* requests, const Layout& l, const Ids
             *lost += !fades;
             continue;
         }
-        store_at(places + to * l.place_size + l.place_id, id);
-        std::memcpy(places + to * l.place_size + l.place_value, request + l.request_value, 4);
+        store_at(places + to * l.place_size + l.place_id, timed ? timed : id);
+        store_at(places + to * l.place_size + l.place_value, timed ? progress(value, at) : value);
+        if (timed && sent) sent->add(id, value);
     }
 }
 
-bool put_one(uint8_t* places, const Layout& l, const KilnPaNumber& number, bool over) {
+bool put_one(uint8_t* places, const Layout& l, uint32_t id, float value, bool over) {
     for (size_t i = 0; i < l.place_count; ++i) {
         uint8_t* place = places + i * l.place_size;
         const uint32_t there = load_at<uint32_t>(place + l.place_id);
-        if (there && there != number.id) continue;
+        if (there && there != id) continue;
         if (there && !over) return true;
-        store_at(place + l.place_id, number.id);
-        store_at(place + l.place_value, number.value);
+        store_at(place + l.place_id, id);
+        store_at(place + l.place_value, value);
         return true;
     }
     return false;
+}
+
+void before_sending(uint8_t* network, const uint8_t* server, const Layout& l, const Ids& of, const Sent& sent) {
+    for (size_t i = 0; i < l.place_count; ++i) {
+        uint8_t* last = network + i * l.place_size;
+        const uint8_t* next = server + i * l.place_size;
+        const uint32_t id = load_at<uint32_t>(next + l.place_id);
+        if (!id) return;
+        for (uint32_t k = 0; k < sent.count; ++k)
+            if (id == of.progress_of(sent.starts[k].id) && load_at<uint32_t>(last + l.place_id) == sent.starts[k].id &&
+                !std::memcmp(last + l.place_value, &sent.starts[k].value, 4))
+                std::memcpy(last, next, l.place_size);
+    }
+}
+
+void after_sending(uint8_t* network, const Layout& l, const Ids& of, const Sent& sent) {
+    for (size_t i = 0; i < l.place_count; ++i) {
+        uint8_t* place = network + i * l.place_size;
+        const uint32_t id = load_at<uint32_t>(place + l.place_id);
+        if (!id) return;
+        for (uint32_t k = 0; k < sent.count; ++k)
+            if (id == of.progress_of(sent.starts[k].id)) {
+                store_at(place + l.place_id, sent.starts[k].id);
+                store_at(place + l.place_value, sent.starts[k].value);
+                break;
+            }
+    }
+}
+
+void count_up(uint8_t* places, const Layout& l, const Ids& of, int64_t at) {
+    for (size_t i = 0; i < l.place_count; ++i) {
+        uint8_t* place = places + i * l.place_size;
+        const uint32_t id = load_at<uint32_t>(place + l.place_id);
+        if (!id) return;
+        const uint32_t timed = of.progress_of(id);
+        if (!timed) continue;
+        store_at(place + l.place_id, timed);
+        store_at(place + l.place_value, progress(load_at<float>(place + l.place_value), at));
+    }
 }
 
 void bind(const KilnApi* a, KilnOwner o, const KilnWorldApi* w, const KilnCapsApi* c) {
@@ -488,8 +680,25 @@ void load(const TypeDb& db) {
     read_layout(db, &layout, &layout_why);
 }
 
+bool can_count(std::string* why) {
+    if (!layout_why.empty()) return *why = layout_why, false;
+    if (!world_has_stages()) return *why = "kiln.world has no program wraps here", false;
+    return true;
+}
+
 void use(Ids of) {
     ids = std::move(of);
+    ids.filter = 0;
+    for (const Timed& t : ids.timed) ids.filter |= uint64_t{1} << (t.start & 63);
+    view_kind = view_time = 0;
+    if (!ids.timed.empty() && api && api->side && api->side() == KILN_SIDE_CLIENT) {
+        int64_t kind = 0, time = 0;
+        if (api->feature && api->constant && api->feature(str("playeranim.draw_time")) && api->constant(str("playeranim/view.kind"), &kind) == KILN_OK &&
+            api->constant(str("playeranim/view.time"), &time) == KILN_OK && kind > 0 && kind < 0x1000 && time > 0 && time < 0x1000 && time % 8 == 0)
+            view_kind = kind, view_time = time;
+        else
+            say(KILN_LOG_INFO, "playeranim: the time of the picture is not where Kiln knows it on this build: what plays on the server's clock moves 60 times a second");
+    }
     if (!layout_why.empty()) {
         if (!ids.own.empty() || !ids.creature.empty())
             say(KILN_LOG_WARN, "playeranim: the numbers of mods' poses are off: " + layout_why + ". They play with every number at 0");
@@ -503,10 +712,10 @@ void use(Ids of) {
 
 void server_pre() {
     if ((ids.own.empty() && ids.creature.empty()) || !layout_why.empty()) return;
-    now = ids.start.empty() && ids.creature.empty() ? 0 : playback::clock();
+    now = ids.timed.empty() ? 0 : playback::clock();
     for (Part& p : parts)
         if (p.kind == KILN_WORLD_SERVER && wanted(p)) follow(p);
-    if (!off_why.empty()) return clear_all();
+    if (is_off()) return clear_all();
     std::erase_if(players, [](Player& p) {
         KilnPaFrame frame{};
         KilnResult rc = playback::sequence_frame(&p.target, &frame);
@@ -523,24 +732,38 @@ void server_pre() {
     tell_dropped();
 }
 
-void client_pre() {
-    if (ids.own.empty() || !layout_why.empty()) return;
+namespace {
+int64_t clock_of(const KilnTickInfo* tick) {
+    return tick && !ids.timed.empty() && tick->clock_period > 0 ? tick->clock_period * static_cast<int64_t>(tick->clock) : 0;
+}
+}  // namespace
+
+void client_pre(const KilnTickInfo* tick) {
+    if ((ids.own.empty() && ids.creature.empty()) || !layout_why.empty()) return;
+    client_now = predicted_now = clock_of(tick);  // the prediction's own Pre comes before its steps
+    predicted.clear();
     for (Part& p : parts)
-        if (p.kind == KILN_WORLD_PREDICTION) follow(p);
+        if (p.kind != KILN_WORLD_SERVER && wanted(p)) follow(p);
+}
+
+void prediction_pre(const KilnTickInfo* tick) {
+    if (const int64_t at = clock_of(tick)) predicted_now = at;
 }
 
 KilnResult KILN_CALL pose_numbers(const KilnPaTarget* target, const KilnPaSequence* sequence, const KilnPaNumber* numbers, uint32_t count) {
     if (!target || !sequence || !sequence->id || count > KILN_PA_POSE_NUMBERS || (count && !numbers)) return KILN_ERR_INVALID_ARGUMENT;
     if (const auto rc = playback::still(target); rc != KILN_OK) return rc;
     const bool to_player = is_player(target->entity);
-    if (!layout_why.empty() || !off_why.empty()) return KILN_ERR_UNAVAILABLE;
-    KilnPaNumber given[KILN_PA_POSE_NUMBERS]{};
+    if (!layout_why.empty() || is_off()) return KILN_ERR_UNAVAILABLE;
+    Number given[KILN_PA_POSE_NUMBERS]{};
     for (uint32_t i = 0; i < count; ++i) {
-        given[i] = numbers[i];
-        if (given[i].id == KILN_PA_NUMBER_START) given[i].id = playback::start_number(sequence->id);
-        if (!(to_player ? ids.has(given[i].id) : given[i].id && std::binary_search(ids.creature.begin(), ids.creature.end(), given[i].id)) ||
-            !std::isfinite(given[i].value))
+        constexpr double kFar = 4.6e9;  // seconds; as nanoseconds they fit
+        const double value = numbers[i].value;
+        given[i].id = numbers[i].id == KILN_PA_NUMBER_START ? playback::start_number(sequence->id) : numbers[i].id;
+        if (!(to_player ? ids.has(given[i].id) : given[i].id && std::binary_search(ids.creature.begin(), ids.creature.end(), given[i].id)) || !std::isfinite(value))
             return KILN_ERR_INVALID_ARGUMENT;
+        if (ids.progress_of(given[i].id)) given[i].start = std::llround(std::clamp(value, -kFar, kFar) * 1e9);
+        else if (given[i].value = static_cast<float>(value); !std::isfinite(given[i].value)) return KILN_ERR_INVALID_ARGUMENT;
         for (uint32_t k = 0; k < i; ++k)
             if (given[k].id == given[i].id) return KILN_ERR_INVALID_ARGUMENT;
     }
@@ -551,7 +774,7 @@ KilnResult KILN_CALL pose_numbers(const KilnPaTarget* target, const KilnPaSequen
     if (!player) {
         if (!count) return KILN_OK;
         const auto at = std::lower_bound(players.begin(), players.end(), target->entity, [](const Player& p, KilnEntity x) { return p.target.entity < x; });
-        player = &*players.insert(at, Player{*target, {}});
+        player = &*players.insert(at, Player{*target, {}, {}});
     } else {
         if (!same_spawn(player->target, *target)) player->held.clear();
         player->target = *target;
@@ -574,13 +797,16 @@ KilnResult KILN_CALL pose_numbers(const KilnPaTarget* target, const KilnPaSequen
 Status status() {
     std::lock_guard lock(why_mu);
     Status s{"unused", {}, ids.own.size() + ids.creature.size(), held.load(), creatures.load(), dropped.load(std::memory_order_relaxed)};
-    if (!layout_why.empty() || !off_why.empty()) s.state = "off", s.reason = layout_why.empty() ? off_why : layout_why;
+    if (!layout_why.empty() || is_off()) s.state = "off", s.reason = layout_why.empty() ? lost_why[kNumbers] : layout_why;
     else if (!ids.own.empty() || !ids.creature.empty()) {
-        const bool on = std::all_of(std::begin(parts), std::end(parts), [](const Part& p) { return p.kind != KILN_WORLD_SERVER || p.on || !wanted(p); });
-        const bool predicted =
-            !ids.own.empty() && std::all_of(std::begin(parts), std::end(parts), [](const Part& p) { return p.kind != KILN_WORLD_PREDICTION || p.on; });
-        s.state = on || predicted ? "on" : "waiting";
-        s.reason = prediction_why;
+        const auto on = [](uint32_t kind) {
+            const auto of = [&](const Part& p) { return p.kind == kind && wanted(p); };
+            return std::any_of(std::begin(parts), std::end(parts), [&](const Part& p) { return of(p) && p.on; }) &&
+                   std::all_of(std::begin(parts), std::end(parts), [&](const Part& p) { return !of(p) || p.on || p.failed; });
+        };
+        s.state = on(KILN_WORLD_SERVER) || on(KILN_WORLD_PREDICTION) || on(KILN_WORLD_CLIENT) ? "on" : "waiting";
+        for (const Loss of : {kPicture, kPrediction, kSendingLoss})
+            if (s.reason.empty()) s.reason = lost_why[of];
     }
     return s;
 }

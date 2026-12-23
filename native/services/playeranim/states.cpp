@@ -143,10 +143,14 @@ std::string clip_guid(const std::string& mod, const std::string& clip) { return 
 
 uint32_t number_id(const std::string& mod, const std::string& name) { return fnv_guid_text(derive(mod, "input", name)); }
 
-uint32_t start_id(uint32_t state) {
-    for (const char c : std::string_view("start")) state = (state ^ static_cast<uint8_t>(c)) * 0x01000193u;
+namespace {
+uint32_t carried_on(uint32_t state, std::string_view word) {
+    for (const char c : word) state = (state ^ static_cast<uint8_t>(c)) * 0x01000193u;
     return state;
 }
+}  // namespace
+uint32_t start_id(uint32_t state) { return carried_on(state, "start"); }
+uint32_t progress_id(uint32_t state) { return carried_on(state, "progress"); }
 
 std::optional<std::string> manifest_reason(const std::string& mod, const std::optional<std::string>& side, const std::optional<std::string>& clients) {
     if (side && *side == "both" && clients && *clients == "mod") return std::nullopt;

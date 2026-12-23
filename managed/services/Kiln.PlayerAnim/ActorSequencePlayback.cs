@@ -19,7 +19,7 @@ public static unsafe partial class ActorAnimations
     /// (<see cref="PlayFrom"/>, <see cref="PlayerAnimStates.RequestPoseFrom"/>) the two bodies are drawn from the same
     /// moment. The state has <c>"timed": true</c> in the creature's animations. After its last frame a clip that does not loop stays
     /// there until the sequence ends, so a duration longer than the clip holds it. Needs capability
-    /// <c>anim.pose_numbers</c>; without it the clip shows its last frame. Since 0.2.0-dev.33.28.</summary>
+    /// <c>anim.pose_numbers</c>; without it the clip stands at its first frame. Since 0.2.0-dev.33.28.</summary>
     /// <param name="boot">What the mod's OnBoot was given.</param>
     /// <param name="name">The sequence's name in this mod.</param>
     /// <param name="state">A state of the creature's graph that its animations declare as timed.</param>

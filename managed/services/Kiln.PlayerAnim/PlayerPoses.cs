@@ -30,9 +30,9 @@ public sealed record PlayerAnimPose(string Name)
 
     /// <summary>The server's clock says where in its clip the pose is, so every screen shows the same place. False, as
     /// without it: each screen begins the clip when it first sees the pose, and it begins again when the pose comes back
-    /// after an action of the game's. The clip's place is exact to 8 ms while the server is up for 36 hours, to 31 ms for
-    /// 6 days. Needs capability <c>anim.pose_numbers</c>; without it a repeated clip begins somewhere, and one that plays once
-    /// shows its last frame.</summary>
+    /// after an action of the game's. The clip's place is exact to a millisecond, however long the server has been up; a clip
+    /// that repeats for more than a day and a half without a new start begins to move in steps of 8 ms. Needs capability
+    /// <c>anim.pose_numbers</c>; without it the clip stands at its first frame, or plays by itself where Kiln knew it at boot.</summary>
     public bool Timed { get; init; }
 
     internal bool Clocked => Timed || !Loop;
@@ -365,7 +365,7 @@ public static unsafe partial class ActorAnimations
         if ((active.HasInputs && !inputs.Changed) || !PlayerAnimNative.HasPoses(table)) return;
         var numbers = stackalloc PlayerAnimNative.Number[PlayerAnimNative.MaximumPoseNumbers];
         uint count = 0;
-        if (inputs.Timed) numbers[count++] = new(PlayerAnimNative.StartNumber, (float)(inputs.Start!.Value / 1e9));
+        if (inputs.Timed) numbers[count++] = new(PlayerAnimNative.StartNumber, inputs.Start!.Value / 1e9);
         for (var i = 0; i < inputs.Ids.Length; i++) numbers[count++] = new(inputs.Ids[i], inputs.Values[i]);
         var target = layers.Target;
         var ticket = active.Ticket;

@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.playeranim on enshrouded.exe: the time of the picture a client draws. A program's context points at the view of its world; the game's animation programs ask one small function for its time. In a client's world (kind 2) that is a time of its own in nanoseconds, which moves with every picture; everywhere else the world's clock times its period, 60 steps a second (the server's and the prediction's Pre know it, so Kiln reads it here for the client's world alone). Nothing is hooked or called: the function's own offsets are read. docs/re/npc-internals.md.",
+  "symbols": {
+    "playeranim/ViewTime": {
+      "comment": "f(context*, i64* out): view = *context; kind == 2 ? view.time : clock ? period * clock : 0. Called by client_update_animation_graph_2 and server_update_animation_graph_2 before they evaluate a graph.",
+      "find": [
+        {
+          "pattern": "48 8B 09 80 B9 {playeranim/view.kind:d32} 02 75 0B 48 8B 41 {playeranim/view.time:d8} 48 89 02 48 8B C2 C3 44 8B 41 {playeranim/view.clock:d8} 48 8B 49 {playeranim/view.period:d8} 4D 85 C0 75 09"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "playeranim/view.kind": { "min_votes": 1 },
+    "playeranim/view.time": { "min_votes": 1 },
+    "playeranim/view.clock": { "min_votes": 1 },
+    "playeranim/view.period": { "min_votes": 1 }
+  },
+  "features": {
+    "playeranim.draw_time": {
+      "comment": "poses and creatures' sequences on the server's clock move with every picture on a client. Without it they move with the clock, 60 times a second",
+      "symbols": ["playeranim/ViewTime"],
+      "constants": ["playeranim/view.kind", "playeranim/view.time"]
+    }
+  }
+}

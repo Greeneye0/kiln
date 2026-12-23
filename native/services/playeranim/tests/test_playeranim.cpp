@@ -313,6 +313,21 @@ bool merge_case(Ctx& c, const std::string& name, const Bytes& raw, const TypeDb&
     return ok;
 }
 
+// The same graph for a side that cannot count (without_clock): the clips on the server's clock read no place any more, and nothing else changes.
+void plays_by_itself(const std::string& name, const MergeResult& r, const TypeDb& db, size_t clips) {
+    const Type* t = db.get(kGraphType);
+    const Bytes plain = without_clock(*r.graph, db, r.states);
+    Value merged = Decoder(db).decode(t, *r.graph), got = Decoder(db).decode(t, plain);
+    size_t placed = 0;
+    for (Value& n : merged.at("nodeDefinitions").items) {
+        Value& node = n.k == VK::Variant ? n.items[0] : n;
+        if (!node.at("type").is("SampleAnimationClip") || !node.at("progressionPin").id()) continue;
+        ++placed;
+        node.set("progressionPin", Value::hk(0));
+    }
+    check(name + ": without a clock its clips play by themselves", placed == clips && equal(merged, got) && plain.size() == r.graph->size(), std::to_string(placed) + " clips");
+}
+
 void merges(Ctx& c, const json& cases) {
     for (const json& k : cases["merge"]) {
         const std::string name = "merge " + k["name"].get<std::string>();
@@ -331,6 +346,8 @@ void merges(Ctx& c, const json& cases) {
         const auto facts = facts_of(k["facts"]);
         try {
             merge_case(c, name, raw, c.types(k["types"]), mods_of(k["mods"]), facts_fn(facts), k["report"], k["bin"], &hooks, k["lazy"].get<bool>(), &k["called"], nullptr, &k["spare"]);
+            if (name == "merge rule14 once, timed and a plain one" || name == "merge rule14 every clip of a blend")
+                plays_by_itself(name, merge(GraphSource{&raw, {}}, c.types(k["types"]), mods_of(k["mods"]), facts_fn(facts)), c.types(k["types"]), name.back() == 'e' ? 2 : 8);
         } catch (const std::exception& e) {
             check(name, false, std::string("threw: ") + e.what());
         }
