@@ -120,6 +120,7 @@ internal sealed partial class GamePetWorld : IPetWorld
     {
         public double HealthFraction = 1;
         public bool HealthSet;
+        public int MaxTries;
         public PetBodyRequest Request = null!;
         public PetControl? Control { get; set; }
         public string Definition => Request.Definition.Id;
@@ -280,8 +281,17 @@ internal sealed partial class GamePetWorld : IPetWorld
         {
             if (!tag.HealthSet)
             {
+                var max = info.Value.HealthMax;
+                if (tag.Request.MaxHealth > 0)
+                {
+                    if (HoldMax(body, tag.Request.MaxHealth, out var refused) is { } held) max = held;
+                    // a new entity may not be identifiable in its first steps: a few more, then it comes out with its
+                    // creature's number (the record keeps its own)
+                    else if (++tag.MaxTries <= 60 && Now - since < 4) return PetBodyPoll.Pending;
+                    else PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: pet {tag.Request.Pet}: its own maximum health {tag.Request.MaxHealth} was not set ({refused})");
+                }
                 // the stored share of its maximum (at least 1): dismiss and relogin never heal a pet
-                var hp = Math.Clamp(PetRecord.HealthOf(tag.HealthFraction, info.Value.HealthMax), 1, info.Value.HealthMax);
+                var hp = Math.Clamp(PetRecord.HealthOf(tag.HealthFraction, max), 1, max);
                 if (hp != info.Value.Health) Combat.SetHealth(body.Entity.Id, hp);
                 tag.HealthSet = true;
             }
@@ -293,6 +303,55 @@ internal sealed partial class GamePetWorld : IPetWorld
             return PetBodyPoll.Failed;
         }
         return PetBodyPoll.Pending;
+    }
+
+    // a pet's own maximum is held by the pets service, not by the mod that asked: it goes with the pet
+    private const ulong MaxHealthOwner = 0x4B494C4E_50455453;  // "KILNPETS"
+
+    public bool CanSetMaxHealth(out string? reason)
+    {
+        reason = Capabilities.Is(CombatCaps.MaxHealth) ? null : $"Unavailable: {Capabilities.Get(CombatCaps.MaxHealth).ReasonText}";
+        return reason is null;
+    }
+
+    public bool SetMaxHealth(PetBody body, int maximum, double share, out string? reason)
+    {
+        var info = Inspect(body.Entity.Id);
+        if (info is null)
+        {
+            reason = "BodyGone: the pet's body is gone";
+            return false;
+        }
+        if (info.Value.NoHealth || info.Value.HealthMax <= 0)
+        {
+            reason = "NoHealth: this body has no health (peaceful wildlife has none)";
+            return false;
+        }
+        if (HoldMax(body, maximum, out reason) is not { } max) return false;
+        // the share stays, whatever the game's formula did with the current value
+        if (info.Value.Health > 0 && max > 0) Combat.SetHealth(body.Entity.Id, Math.Clamp(PetRecord.HealthOf(share, max), 1, max));
+        return true;
+    }
+
+    // the body's maximum now held at `maximum` (0: given back); null with why it was not
+    private static int? HoldMax(PetBody body, int maximum, out string? reason)
+    {
+        try
+        {
+            var r = Combat.SetMaxHealthAs(MaxHealthOwner, body.Entity.Id, maximum, "Pets.SetMaxHealth");
+            reason = r.Ok ? null : r.Refusal switch
+            {
+                MaxHealthRefusal.NoHealth => $"NoHealth: {r.Reason}",
+                MaxHealthRefusal.NoIdentity or MaxHealthRefusal.NoWorld => $"BodyNotReady: {r.Reason}",
+                _ => $"Unavailable: {r.Reason}",
+            };
+            return r.Ok ? r.Max : null;
+        }
+        catch (Exception x) when (x is NotSupportedException or InvalidOperationException)
+        {
+            reason = $"Unavailable: {x.Message}";
+            return null;
+        }
     }
 
     public PetBodyReading Read(PetBody body)

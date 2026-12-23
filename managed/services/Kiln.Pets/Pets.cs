@@ -353,6 +353,43 @@ public static partial class Pets
         });
     }
 
+    /// <summary>The most <see cref="SetMaxHealth"/> takes (<c>Combat.SetMaxHealth</c>'s own limit).</summary>
+    internal const int MaxOwnHealth = 1_000_000_000;
+
+    /// <summary>Gives this one pet a maximum health of its own, higher or lower than its creature's (a horse that was bred
+    /// strong, a young one), or takes it back with null. It is kept in the pet's record: it holds through dismiss, summon,
+    /// revive, a server restart and a change of the creature's own number, and a body out now has it at once.
+    /// <para>The pet's <b>share</b> of health stays: a pet at half stays at half, so changing the number neither heals nor
+    /// hurts it, and the plain number moves with the maximum (at 50 of 100, a maximum of 300 makes it 150 of 300).</para>
+    /// <para>Another mod's <c>Combat.RaiseMaxHealth</c> of the body still counts: the highest value wins.</para></summary>
+    /// <param name="owner">The pet's owner, in game, as a <see cref="PlayerRef"/>.</param>
+    /// <param name="pet">The pet's id (<see cref="PetSnapshot.Id"/>).</param>
+    /// <param name="maximum">1 to 1,000,000,000; null for the creature's own again.</param>
+    /// <param name="request">The request (a new request id).</param>
+    /// <returns>Ok with the pet (<see cref="PetSnapshot.OwnMaxHealth"/>); else <c>Busy</c>, <c>NotOwner</c>,
+    /// <c>OwnerOffline</c>, <c>AlreadyReleased</c>, <c>BodyDowned</c>, <c>BodyNotReady</c>, <c>NoHealth</c> (a body with no
+    /// health), <c>Unavailable</c> (no max health on this game build: capability <c>combat.max_health</c>),
+    /// <c>StaleRevision</c>, <c>RequestConflict</c>. A refused call changes nothing.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">A maximum outside 1..1,000,000,000.</exception>
+    /// <exception cref="ArgumentException">No pet, no owner, or an empty request id.</exception>
+    /// <exception cref="KilnUnavailableException">The capability the call needs is off (named in its message).</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <remarks>Since 0.2.0-dev.33.28. A Kiln before it reads such a record as before (the pet comes out with its creature's
+    /// number) and drops the value if it writes the record again.</remarks>
+    /// <example><code>
+    /// PetResult r = await Pets.SetMaxHealth(player, pet, 450, PetRequest.New());
+    /// </code></example>
+    [ServerOnly, TickThreadOnly, RequiresCapability(Caps.Records)]
+    public static Task<PetResult> SetMaxHealth(PlayerRef owner, PetId pet, int? maximum, PetRequest request)
+    {
+        if (maximum is < 1 or > MaxOwnHealth) throw new ArgumentOutOfRangeException(nameof(maximum), maximum, "1 to 1,000,000,000, or null");
+        return Request(PetRoster.Kind.MaxHealth, "Pets.SetMaxHealth", Caps.Records, owner, pet, request, o =>
+        {
+            o.MaxHealth = maximum ?? 0;
+            o.Payload += $"|{o.MaxHealth}";
+        });
+    }
+
     /// <summary>Revives a downed pet: the owner channels next to its recovery anchor (summon it first) for the definition's
     /// channel seconds; at completion the cost is quoted again and taken exactly, and the pet gets a new protected body at the
     /// definition's health fraction, following. Leaving range, leaving the world or going down cancels; so do moving and being

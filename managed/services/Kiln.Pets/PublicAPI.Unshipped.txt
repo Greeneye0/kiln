@@ -12,3 +12,7 @@ Kiln.PetSnapshot.OrderState.get -> Kiln.PetOrderState
 Kiln.PetSnapshot.OrderState.init -> void
 Kiln.PetViewEntry.OrderState.get -> Kiln.PetOrderState
 Kiln.PetViewEntry.OrderState.init -> void
+Kiln.PetRefusal.NoHealth = 73 -> Kiln.PetRefusal
+Kiln.PetSnapshot.OwnMaxHealth.get -> int?
+Kiln.PetSnapshot.OwnMaxHealth.init -> void
+static Kiln.Pets.SetMaxHealth(Kiln.PlayerRef owner, Kiln.PetId pet, int? maximum, Kiln.PetRequest! request) -> System.Threading.Tasks.Task<Kiln.PetResult!>!

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
-// kiln.combat max health (Combat.RaiseMaxHealth, since 0.2.0-dev.32.11): the portable part. A raise is "at least T" per
-// owner; Kiln's share of the creature's <Health>_Max_Adder slot (the game's own max-health modifier, where food, rings and
-// armour add theirs) is max(0, highest T - natural), natural = the max without Kiln's share. Each Pre the service reads the
+// kiln.combat max health (Combat.RaiseMaxHealth, since 0.2.0-dev.32.11; Combat.SetMaxHealth, since 0.2.0-dev.33.28): the
+// portable part. Each owner says one thing of an entity: "at least T" (a raise) or "exactly T" (a set, higher or lower).
+// Kiln's share of the creature's <Health>_Max_Adder slot (the game's own max-health modifier, where food, rings and armour
+// add theirs) is max(0, highest "at least" - natural) with raises only, and (highest of every value) - natural, negative
+// when it lowers, once a set is held. natural = the max without Kiln's share. Each Pre the service reads the
 // raised creatures and carries out plan(): follow the natural max (level, player count, the game's buffs), give the share
 // back when the raises end, put the current value back at its share after the game's enemy scaling re-based it, and forget
 // an entity that is no longer the one raised. Evidence: docs/re/combat.md "Maximum health". Host test:
@@ -87,13 +89,18 @@ struct Reading {
 
 struct Entry {
     std::map<uint64_t, int32_t> targets;  // owner -> at least
+    std::map<uint64_t, int32_t> exact;    // owner -> exactly (an owner is in one of the two)
     int32_t applied = 0;                  // Kiln's own contribution to the Adder slot (only Kiln's writes change it)
     Identity id;                          // who was raised
     int32_t last_base = 0;                // <Health>_Max_Base at the last pass
     bool base_known = false;
+    int32_t last_current = 0, last_max = 0;  // the current value and the max after the last pass
+    bool held() const { return !targets.empty() || !exact.empty(); }
+    // The highest value any owner asks for, of either kind: the max Kiln holds once one of them is "exactly".
     int32_t target() const {
         int32_t t = 0;
         for (const auto& [owner, v] : targets) t = std::max(t, v);
+        for (const auto& [owner, v] : exact) t = std::max(t, v);
         return t;
     }
 };
@@ -116,19 +123,23 @@ inline Plan plan(const Entry& e, const Reading& r) {
     const int64_t natural = static_cast<int64_t>(r.max) - applied;
     const int64_t others = static_cast<int64_t>(r.adder) - applied;  // the game's own modifiers in the slot
     // No owners means no contribution, even when another modifier makes the natural max negative: zero is not a target.
-    int64_t bonus = e.targets.empty() ? 0 : std::max<int64_t>(0, static_cast<int64_t>(e.target()) - natural);
+    int64_t bonus = e.held() ? static_cast<int64_t>(e.target()) - natural : 0;
+    if (e.exact.empty()) bonus = std::max<int64_t>(bonus, 0);  // raises alone never lower
     bonus = std::min<int64_t>(bonus, static_cast<int64_t>(INT32_MAX) - std::max<int64_t>(others, 0));  // the slot stays s32
     bonus = std::min<int64_t>(bonus, static_cast<int64_t>(INT32_MAX) - std::max<int64_t>(natural, 0));  // and so does the max
-    bonus = std::max<int64_t>(bonus, 0);
+    bonus = std::max<int64_t>(bonus, static_cast<int64_t>(INT32_MIN) - std::min<int64_t>(others, 0));
     p.natural = static_cast<int32_t>(std::clamp<int64_t>(natural, INT32_MIN, INT32_MAX));
     p.bonus = static_cast<int32_t>(bonus);
     p.adder_delta = static_cast<int32_t>(bonus - applied);
     // The game's enemy_scaling (a level or player-count change) wrote <Health>_Max_Base and then the current value as
     // trunc(base x old current / old max): its share of the BASE, not of the max with the Adder (docs/re/combat.md). Put it
     // back at that share of the new max. Only with a share of Kiln's in the slot, on a creature the game scales, alive.
-    if (r.rescaled_by_game && e.base_known && r.base != e.last_base && applied > 0 && r.base > 0 && r.current > 0) {
+    // A lowered creature's max is under the base, so the game's write can end at the max and hide the share: the share of
+    // the last pass then.
+    if (r.rescaled_by_game && e.base_known && r.base != e.last_base && applied != 0 && r.base > 0 && r.current > 0) {
         const int64_t new_max = natural + bonus;
-        const double share = std::min(1.0, static_cast<double>(r.current) / r.base);
+        const bool hidden = applied < 0 && r.current >= r.max && e.last_max > 0;
+        const double share = std::min(1.0, hidden ? static_cast<double>(e.last_current) / e.last_max : static_cast<double>(r.current) / r.base);
         p.set_current = new_max > 0;
         p.current = static_cast<int32_t>(std::clamp<int64_t>(std::llround(share * static_cast<double>(new_max)), 1, std::max<int64_t>(new_max, 1)));
     }
@@ -141,7 +152,8 @@ public:
     // Owner `owner` raises entity `e` (identity `id`, as read now) to at least `target`. nullptr with *refusal
     // KILN_MAX_HEALTH_REFUSAL_NO_IDENTITY for an entity Kiln cannot identify (nothing is kept), _FULL when kMaxEntities
     // other entities are raised already. A known entity must be the same one (the service drops another one first).
-    Entry* raise(uint32_t e, uint64_t owner, int32_t target, const Identity& id, uint32_t* refusal) {
+    // `exactly`: a set instead of a raise. The owner's later call replaces its earlier one of either kind.
+    Entry* raise(uint32_t e, uint64_t owner, int32_t target, const Identity& id, uint32_t* refusal, bool exactly = false) {
         *refusal = KILN_MAX_HEALTH_REFUSAL_NONE;
         if (!id.known()) return *refusal = KILN_MAX_HEALTH_REFUSAL_NO_IDENTITY, nullptr;
         auto it = m_.find(e);
@@ -150,22 +162,23 @@ public:
             it = m_.emplace(e, Entry{}).first;
             it->second.id = id;
         }
-        it->second.targets[owner] = target;
+        (exactly ? it->second.exact : it->second.targets)[owner] = target;
+        (exactly ? it->second.targets : it->second.exact).erase(owner);
         return &it->second;
     }
     Entry* find(uint32_t e) {
         auto it = m_.find(e);
         return it == m_.end() ? nullptr : &it->second;
     }
-    // The owner's raise of `e` ends (the next plan gives back what no other raise needs). false: it had none.
+    // The owner's raise or set of `e` ends (the next plan gives back what no other needs). false: it had none.
     bool release(uint32_t e, uint64_t owner) {
         Entry* en = find(e);
-        return en && en->targets.erase(owner) > 0;
+        return en && en->targets.erase(owner) + en->exact.erase(owner) > 0;
     }
-    // Every raise of `owner` ends; returns how many.
+    // Every raise and set of `owner` ends; returns how many.
     size_t release_owner(uint64_t owner) {
         size_t n = 0;
-        for (auto& [e, en] : m_) n += en.targets.erase(owner);
+        for (auto& [e, en] : m_) n += en.targets.erase(owner) + en.exact.erase(owner);
         return n;
     }
     // After the plan's writes: Kiln's share and the base it saw; an entity with no raise and no share left is forgotten.
@@ -175,7 +188,9 @@ public:
         en->applied = p.bonus;
         en->last_base = after.base;
         en->base_known = true;
-        if (en->targets.empty() && en->applied == 0) m_.erase(e);
+        en->last_current = after.current;
+        en->last_max = after.max;
+        if (!en->held() && en->applied == 0) m_.erase(e);
     }
     void erase(uint32_t e) { m_.erase(e); }
     void clear() { m_.clear(); }

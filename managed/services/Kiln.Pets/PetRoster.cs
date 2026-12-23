@@ -18,6 +18,7 @@ internal sealed class PetRecord
     public int Level = 1;
     public double HealthFraction = 1;
     public int LastHealthMax;
+    public int OwnMaxHealth;   // the pet's own maximum (Pets.SetMaxHealth); 0: its creature's
     public WorldPosition? Anchor;
     public string? AnchorWorld;
     public ulong StateRevision;
@@ -67,11 +68,14 @@ internal sealed class PetRecord
         OrderState = Life == PetLife.Ready && Presence == PetPresence.Live && Body is not null ? OrderState : PetOrderState.None,
         DownedBody = Decor?.Entity ?? EntityRef.None, RecoveryAnchor = Presence == PetPresence.RecoveryAnchor || (Life == PetLife.Downed && Anchor is not null) ? Anchor : null,
         Level = Level,
-        Health = Life == PetLife.Downed ? 0 : Body is not null ? Health : HealthOf(HealthFraction, LastHealthMax),
-        HealthMax = Body is not null ? HealthMax : LastHealthMax,
+        Health = Life == PetLife.Downed ? 0 : Body is not null ? Health : HealthOf(HealthFraction, MaxAway),
+        HealthMax = Body is not null ? HealthMax : MaxAway, OwnMaxHealth = OwnMaxHealth > 0 ? OwnMaxHealth : null,
         StateRevision = StateRevision, DurableRevision = DurableRevision, LastCommit = LastCommit,
         ReviveRequest = ReviveOperation, ReviveElapsed = Seconds.Of(ReviveElapsed), ReviveDuration = Seconds.Of(ReviveDuration),
     };
+
+    // the maximum of a pet with no body: its own, else the last body's
+    private int MaxAway => OwnMaxHealth > 0 ? OwnMaxHealth : LastHealthMax;
 
     /// <summary>A revision with something of the record in it.</summary>
     public void Bump()
@@ -96,7 +100,7 @@ internal sealed class PetRecord
     public PetRecordData Record() => new()
     {
         Id = Id, Definition = Definition, Life = Life, WantsSummoned = WantsSummoned, RequestedOrder = Order == PetOrder.Stay ? PetOrder.Stay : PetOrder.Follow,
-        Level = Level, HealthFraction = HealthFraction, LastHealthMax = LastHealthMax, RecoveryAnchor = Anchor, AnchorWorld = AnchorWorld,
+        Level = Level, HealthFraction = HealthFraction, LastHealthMax = LastHealthMax, MaxHealth = OwnMaxHealth, RecoveryAnchor = Anchor, AnchorWorld = AnchorWorld,
         StateRevision = StateRevision,
     };
 }
@@ -242,7 +246,7 @@ internal sealed partial class PetRoster
 
     // ---- requests ----
 
-    internal enum Kind { Grant, Summon, Dismiss, Release, Command, Revive, CancelRevive, LoginSummon, Adopt }
+    internal enum Kind { Grant, Summon, Dismiss, Release, Command, Revive, CancelRevive, LoginSummon, Adopt, MaxHealth }
 
     internal sealed class Op
     {
@@ -259,6 +263,7 @@ internal sealed partial class PetRoster
         public Guid CancelTarget;
         public ItemSelection? Selection;
         public PetAdoptOptions? Adopt;
+        public int MaxHealth;    // Kind.MaxHealth: the pet's own maximum, 0 its creature's
         public PlacementSearch? Search;   // a look for the ground that goes on over steps
         public readonly TaskCompletionSource<PetResult> Source = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public double DoneAt = double.NaN;
@@ -582,7 +587,7 @@ internal sealed partial class PetRoster
                     {
                         Id = r.Id, Owner = key, Definition = r.Definition, Life = r.Life, WantsSummoned = r.WantsSummoned, Order = r.RequestedOrder,
                         Level = r.Level, HealthFraction = r.Life == PetLife.Downed ? 0 : r.HealthFraction, LastHealthMax = r.LastHealthMax,
-                        Anchor = r.RecoveryAnchor, AnchorWorld = r.AnchorWorld, StateRevision = r.StateRevision, DurableRevision = r.StateRevision,
+                        OwnMaxHealth = r.MaxHealth, Anchor = r.RecoveryAnchor, AnchorWorld = r.AnchorWorld, StateRevision = r.StateRevision, DurableRevision = r.StateRevision,
                         Presence = PetPresence.Absent,
                     };
                     o.Pets.Add(p);
@@ -1129,6 +1134,7 @@ internal sealed partial class PetRoster
             case Kind.Release: Release(op, p); break;
             case Kind.Command: Command(op, p); break;
             case Kind.Revive: StartRevive(op, p); break;
+            case Kind.MaxHealth: SetMaxHealth(op, p); break;
             default: Complete(op, false, "Unsupported", p); break;
         }
     }
@@ -1176,6 +1182,48 @@ internal sealed partial class PetRoster
             case Kind.Dismiss or Kind.Release: AdvanceRetire(op, p); break;
             case Kind.Revive: AdvanceRevive(op, p); break;
         }
+    }
+
+    // ---- a pet's own maximum health ----
+
+    private void SetMaxHealth(Op op, PetRecord p)
+    {
+        var maximum = op.MaxHealth;
+        if (maximum != 0 && !_world.CanSetMaxHealth(out var off))
+        {
+            Complete(op, false, off, p);
+            return;
+        }
+        var live = p.Body is not null && p.Presence == PetPresence.Live;
+        var after = default(PetBodyReading);
+        if (live)
+        {
+            // wounds are read first: a body that is dying is a down, never given a new maximum
+            if (DownBefore(p) is { } down)
+            {
+                Complete(op, false, "BodyDowned: the pet went down before its maximum was changed", p);
+                BeginDown(p, down);
+                return;
+            }
+            // the share is the record's (read from the body this step), so changing the number again never creeps it
+            if (!_world.SetMaxHealth(p.Body!, maximum, p.HealthFraction, out var why))
+            {
+                Complete(op, false, why, p);
+                return;
+            }
+            after = TryRead(p.Body!) ?? default;
+        }
+        var moved = after.HealthMax > 0 && (after.Health != p.Health || after.HealthMax != p.HealthMax);
+        if (moved || p.OwnMaxHealth != maximum)
+            Mutate(p, op.OperationId, PetChangeCause.Request, s =>
+            {
+                s.OwnMaxHealth = maximum;
+                if (!moved) return;
+                s.Health = after.Health;
+                s.HealthMax = after.HealthMax;
+                s.LastHealthMax = after.HealthMax;   // its share stays as it was
+            }, c => new PetStatsChangedEvent(c));
+        Complete(op, true, null, p);
     }
 
     // ---- grant ----
@@ -1381,7 +1429,7 @@ internal sealed partial class PetRoster
         var body = _world.CreateBody(new PetBodyRequest
         {
             Pet = p.Id, Owner = p.Owner, OwnerSession = op.Owner.Session, Definition = def, Creature = creature, Position = at.Value, Level = level,
-            HealthFraction = Math.Max(p.HealthFraction, 1e-9),
+            HealthFraction = Math.Max(p.HealthFraction, 1e-9), MaxHealth = p.OwnMaxHealth,
         }, out var refused);
         if (body is null)
         {

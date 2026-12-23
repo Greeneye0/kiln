@@ -2811,16 +2811,20 @@ KilnResult mh_enter(KilnOwner owner, KilnEntity e, KilnMaxHealth* out, bool writ
 void mh_fill(KilnMaxHealth* out, KilnOwner owner, const kc::maxhp::Reading& r, const kc::maxhp::Entry* en) {
     out->current = r.current;
     out->max = r.max;
-    out->bonus = en ? std::max(en->applied, 0) : 0;
+    out->bonus = en ? en->applied : 0;  // negative when a set lowered it
     out->natural = r.max - out->bonus;
     out->target = en ? en->target() : 0;
-    if (en && owner)
+    if (en && owner) {
         if (auto it = en->targets.find(owner); it != en->targets.end()) out->own_target = it->second;
+        if (auto it = en->exact.find(owner); it != en->exact.end()) out->own_target = it->second;
+    }
 }
 
 KilnResult t_max_health_raise(KilnOwner owner, KilnEntity e, int32_t at_least, KilnMaxHealth* out) {
     if (KilnResult rc = mh_enter(owner, e, out, true); rc != KILN_OK) return rc;
-    if (at_least < 1 || at_least > KILN_MAX_HEALTH_TARGET_MAX) return out->refusal = KILN_MAX_HEALTH_REFUSAL_VALUE, KILN_ERR_INVALID_ARGUMENT;
+    const bool exactly = at_least < 0;  // since 0.2.0-dev.33.28: exactly -at_least, higher or lower
+    const int64_t value = exactly ? -static_cast<int64_t>(at_least) : at_least;
+    if (value < 1 || value > KILN_MAX_HEALTH_TARGET_MAX) return out->refusal = KILN_MAX_HEALTH_REFUSAL_VALUE, KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_mh_mu);
     // bugs-1206: under the book's lock, which the owner's posted release takes too: refused, or released after it
     if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
@@ -2840,7 +2844,7 @@ KilnResult t_max_health_raise(KilnOwner owner, KilnEntity e, int32_t at_least, K
         }
     }
     uint32_t refusal = KILN_MAX_HEALTH_REFUSAL_NONE;
-    kc::maxhp::Entry* en = g_mh_book.raise(e, owner, at_least, mh_identity_of(now), &refusal);
+    kc::maxhp::Entry* en = g_mh_book.raise(e, owner, static_cast<int32_t>(value), mh_identity_of(now), &refusal, exactly);
     if (!en) {
         mh_fill(out, owner, r, nullptr);
         out->refusal = refusal;

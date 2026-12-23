@@ -192,6 +192,7 @@ internal sealed partial class PetRoster
                 {
                     Pet = p.Id, Owner = p.Owner, OwnerSession = op.Owner.Session, Definition = rv.Def, Creature = rv.Creature!, Position = spot.Value,
                     Level = Math.Clamp(level, 1, PetDefinitionRules.MaxLevel), HealthFraction = rv.Def.Revive.HealthFraction, Preview = true,
+                    MaxHealth = p.OwnMaxHealth,
                 }, out var spawnRefused);
                 if (body is null)
                 {

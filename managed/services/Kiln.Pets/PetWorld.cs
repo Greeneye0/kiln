@@ -17,6 +17,8 @@ internal sealed record PetBodyRequest
     public required WorldPosition Position { get; init; }
     public required int Level { get; init; }
     public required double HealthFraction { get; init; }
+    /// <summary>The pet's own maximum health (<see cref="Pets.SetMaxHealth"/>); 0: its creature's.</summary>
+    public int MaxHealth { get; init; }
     /// <summary>A revive's body: an inert preview until its cost is paid (19d §4.5); a summon's body activates when ready.</summary>
     public bool Preview { get; init; }
 }
@@ -82,6 +84,11 @@ internal interface IPetWorld
     bool Activate(PetBody body, out string? reason);
     /// <summary>The body now.</summary>
     PetBodyReading Read(PetBody body);
+    /// <summary>Whether a body's maximum can be set here at all.</summary>
+    bool CanSetMaxHealth(out string? reason);
+    /// <summary>Gives a live body the maximum <paramref name="maximum"/> (0: its own again) and puts its health at
+    /// <paramref name="share"/> of it.</summary>
+    bool SetMaxHealth(PetBody body, int maximum, double share, out string? reason);
     /// <summary>The owner's health now (null: unknown): a revive channel watches it.</summary>
     int? OwnerHealth(PetOwner owner);
     /// <summary>A would-be attack target, as the game has it now.</summary>

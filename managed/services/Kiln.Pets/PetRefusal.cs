@@ -161,6 +161,8 @@ public enum PetRefusal
     /// <summary>The ground near the spot was not looked at: the step's ground queries (64 rays for all mods together) stayed
     /// used up. Not "no room"; ask again.</summary>
     GroundNotLooked = 72,
+    /// <summary><see cref="Pets.SetMaxHealth"/>: the pet's body has no health (the game's peaceful wildlife).</summary>
+    NoHealth = 73,
 }
 
 /// <summary>A reason's first word as a refusal value (Kiln.Pets and Kiln.Taming share it).</summary>

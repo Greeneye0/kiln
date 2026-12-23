@@ -60,7 +60,7 @@ and committed with the world's other mod data). A random `PetId`, the definition
   another summon took by then (`Capacity`) stays away too; its wish is kept for the next login.
 
 Saved: id, definition, life, wish, order (an attack order is saved as follow), level, health share, last maximum,
-anchor, state revision. Never saved: bodies, leases, targets, transitions, the HUD. A record whose definition is not
+the pet's own maximum when it has one, anchor, state revision. Never saved: bodies, leases, targets, transitions, the HUD. A record whose definition is not
 defined in this session stays as it is (dormant), never erased. A document of a newer Kiln is kept and never
 overwritten (`RecordsUnreadable`); a single record that does not read (or names a pet another character holds) is
 written back as it was.
@@ -159,6 +159,31 @@ for this pet; the down itself cannot be refused. `PetDownedEvent` comes only aft
   `PetRecordCommittedEvent`, `PetControlChangedEvent` (the broker's lease states of a pet: a body's final base lease, once
   it is the pet's, comes first with `Before` null), `PetDefinitionChangedEvent`.
   Server tick thread, after the change settled; a handler's own request runs at the next step.
+
+## A maximum of health for each pet
+
+Since 0.2.0-dev.33.28 one pet can have a maximum of its own, higher or lower than its creature's: a horse bred strong, a
+young animal, a number your mod rolled when the pet was tamed.
+
+```csharp
+using Kiln;
+
+PetResult r = await Pets.SetMaxHealth(player, pet, 450, PetRequest.New());
+// r.Pet.OwnMaxHealth 450, r.Pet.HealthMax 450, r.Pet.Health: the share it had
+r = await Pets.SetMaxHealth(player, pet, null, PetRequest.New());   // its creature's own again
+```
+
+- **Kept with the pet.** It is in the record: it holds through dismiss, summon, revive, a logout, a server restart and a
+  change of the creature's own number (level, player count, another mod's edit).
+- **The share stays, the plain number moves.** A pet at half health stays at half, whatever the maximum becomes: at 50 of
+  100, a maximum of 300 makes it 150 of 300, and back at 100 it is 50 again. Changing the number never heals or hurts.
+- **A body that is out has it at once**, and every player's health bar shows it (the game's own modifier,
+  `Combat.SetMaxHealth`). Another mod's `Combat.RaiseMaxHealth` of the body still counts: the highest value wins.
+- **Readable:** `PetSnapshot.OwnMaxHealth` (null: its creature's) on the server; the owner's game has `HealthMax`.
+- **Refused, with nothing changed:** `NoHealth` (the game's peaceful wildlife has no health), `Unavailable` (this game build
+  has no max health Kiln understands, capability `combat.max_health`), `BodyNotReady` (ask again), `Busy`, `BodyDowned`.
+- A Kiln before 33.28 keeps such a pet and brings it out with its creature's number; if it writes the record again, the
+  value is gone.
 
 ## A body left lying (PetDownedOutcome.Body)
 

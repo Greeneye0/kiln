@@ -41,7 +41,7 @@ internal sealed class FakeWorld : IPetWorld
     internal sealed class FakeBody
     {
         public uint Entity;
-        public int Health = 100, Max = 100;
+        public int Health = 100, Max = 100, Natural = 100;
         public bool Dead, DownPending, ProtectionLost, NoHealth;
         public string? ControlLost;
         public PetOrderState Doing = PetOrderState.CarriedOut;
@@ -118,6 +118,7 @@ internal sealed class FakeWorld : IPetWorld
         reason = CreateRefusal;
         if (reason is not null) return null;
         var b = new FakeBody { Entity = NewEntity?.Invoke(request.Position) ?? _next++, Position = request.Position, ReadyIn = ReadySteps, Request = request };
+        if (request.MaxHealth > 0) b.Max = request.MaxHealth;
         b.Health = Math.Clamp(PetRecord.HealthOf(request.HealthFraction, b.Max), 1, b.Max);
         Bodies[b.Entity] = b;
         Made.Add(b);
@@ -166,6 +167,26 @@ internal sealed class FakeWorld : IPetWorld
         return Bodies.TryGetValue(body.Entity.Id.Value, out var b) && body.WorldEpoch == WorldEpoch
             ? new PetBodyReading(true, b.Health, b.Max, b.Dead, b.DownPending, b.Position, b.ProtectionLost, b.ControlLost, b.NoHealth)
             : new PetBodyReading(false, 0, 0, false, false, default);
+    }
+
+    /// <summary>Why no body's maximum can be set here; why this body's was refused.</summary>
+    public string? CannotSetMax, MaxRefusal;
+
+    public bool CanSetMaxHealth(out string? reason)
+    {
+        reason = CannotSetMax;
+        return reason is null;
+    }
+
+    public bool SetMaxHealth(PetBody body, int maximum, double share, out string? reason)
+    {
+        At("max", body);
+        reason = MaxRefusal;
+        if (reason is not null) return false;
+        var b = Bodies[body.Entity.Id.Value];
+        b.Max = maximum > 0 ? maximum : b.Natural;
+        b.Health = Math.Clamp(PetRecord.HealthOf(share, b.Max), 1, b.Max);
+        return true;
     }
 
     public readonly Dictionary<CharacterKey, int> OwnerHp = [];

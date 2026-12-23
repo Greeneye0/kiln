@@ -176,6 +176,8 @@ public sealed unsafe partial class FarOrderTests : IDisposable
             return _w.Retire(body, cause);
         }
 
+        public bool CanSetMaxHealth(out string? reason) => _w.CanSetMaxHealth(out reason);
+        public bool SetMaxHealth(PetBody body, int maximum, double share, out string? reason) => _w.SetMaxHealth(body, maximum, share, out reason);
         public int? OwnerHealth(PetOwner owner) => _w.OwnerHealth(owner);
         public PetTargetInfo Classify(EntityRef target) => _w.Classify(target);
         public void SyncHostility(IReadOnlyCollection<(CharacterKey A, CharacterKey B)> pairs) => _w.SyncHostility(pairs);

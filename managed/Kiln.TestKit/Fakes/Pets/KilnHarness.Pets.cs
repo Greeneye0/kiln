@@ -205,7 +205,8 @@ internal sealed class KitPetWorld : IPetWorld
     {
         reason = null;
         var e = _next++;
-        _bodies[e] = (request, 100, 100, false);
+        var max = request.MaxHealth > 0 ? request.MaxHealth : 100;
+        _bodies[e] = (request, max, max, false);
         return new PetBody(new EntityRef(new EntityId(e), 1), WorldEpoch, ++_generations);
     }
 
@@ -225,6 +226,21 @@ internal sealed class KitPetWorld : IPetWorld
         _bodies.TryGetValue(body.Entity.Id.Value, out var b)
             ? new PetBodyReading(true, b.Health, b.Max, false, b.Down, b.Request.Position)
             : new PetBodyReading(false, 0, 0, false, false, default);
+
+    public bool CanSetMaxHealth(out string? reason)
+    {
+        reason = null;
+        return true;
+    }
+
+    public bool SetMaxHealth(PetBody body, int maximum, double share, out string? reason)
+    {
+        reason = null;
+        var e = body.Entity.Id.Value;
+        var max = maximum > 0 ? maximum : 100;   // the kit's creatures have 100
+        _bodies[e] = _bodies[e] with { Max = max, Health = Math.Clamp(PetRecord.HealthOf(share, max), 1, max) };
+        return true;
+    }
 
     public int? OwnerHealth(PetOwner owner) => 100;
     public PetTargetInfo Classify(EntityRef target) => default;

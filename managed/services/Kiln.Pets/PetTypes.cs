@@ -182,8 +182,12 @@ public sealed record PetSnapshot
     public int Level { get; init; }
     /// <summary>Its health (0 while down; while it has no body, its kept share of <see cref="HealthMax"/>).</summary>
     public int Health { get; init; }
-    /// <summary>Its maximum health (the last body's).</summary>
+    /// <summary>Its maximum health (its body's; while it has none, <see cref="OwnMaxHealth"/>, else the last body's).</summary>
     public int HealthMax { get; init; }
+    /// <summary>The maximum this one pet was given (<see cref="Pets.SetMaxHealth"/>), kept in its record; null: its creature's
+    /// own. Read on the server: the owner's game sees the number in <see cref="HealthMax"/> and has null here. Since
+    /// 0.2.0-dev.33.28.</summary>
+    public int? OwnMaxHealth { get; init; }
     /// <summary>Increases once per change of its state (not per event). Also when only <see cref="OrderState"/> changed (since
     /// 0.2.0-dev.33.28): such a change saves nothing, and a request made at the revision before it is not <c>StaleRevision</c>.</summary>
     public ulong StateRevision { get; init; }
