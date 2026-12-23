@@ -3757,7 +3757,7 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
                     // a VFX block (a mod's own) takes Kiln's play settings
                     for mm in p.as_object().into_iter().flatten() {
                         if !KILN_VFX_PARAMETERS.contains(&mm.key.as_str()) {
-                            out.push(Diagnostic::new(&f.display, codes::VFX_PARAMETER, mm.key_span, &format!("\"{}\" is a VFX block, which has no parameter \"{}\" (Kiln.Blocks refuses it); it has {} and number0 to number7", u.name, mm.key, KILN_VFX_PARAMETERS[..5].join(", "))).severity(Severity::Error));
+                            out.push(Diagnostic::new(&f.display, codes::VFX_PARAMETER, mm.key_span, &format!("\"{}\" is a VFX block, which has no parameter \"{}\" (Kiln.Blocks refuses it); it has {} and number0 to number7", u.name, mm.key, KILN_VFX_PARAMETERS[..6].join(", "))).severity(Severity::Error));
                         }
                     }
                 }
