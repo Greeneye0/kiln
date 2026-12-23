@@ -11,6 +11,7 @@
 - `Clips { get; init; } -> string?` — The glTF file of the mod (its path in the mod's folder): its armature is the skeleton, its animations the clips.
 - `Dead { get; init; } -> Clip?` — Plays when it dies, and holds its last frame.
 - `Fall { get; init; } -> Clip?` — The clip the engine's Fall state plays.
+- `Feet { get; init; } -> FeetBlock?` `upcoming` — The game's own foot solver under the creature: its feet stand on the ground that is there (since 0.2.0-dev.33.28).
 - `FlightRoles { get; init; } -> FlightRolesBlock?` `0.2.58` — Optional authored flight animation roles.
 - `Gaits { get; init; } -> IReadOnlyList<AnimationGaitBlock>?` `0.2.58` — Optional speed thresholds, slowest gait first, for a driven creature on this authored graph.
 - `Hit { get; init; } -> Clip?` — Plays over everything when it is hit (the engine's hit overlay).
@@ -283,6 +284,13 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `static DisplayName { get; } -> string` — The service name for a menu or log.
 - `static Points(EntityRef creature, IReadOnlyDictionary<string, BodyAttachmentPoint>? bodyPoints = null) -> IReadOnlyList<string>` — Initialized point names on the live rig.
 
+## FeetBlock `upcoming` — A creature's feet for the game's foot solver (`AnimationBlock.Feet`, since 0.2.0-dev.33.28).
+- `Along { get; init; } -> IReadOnlyDictionary<string, string>?` — Joints that hang on a leg's joint and go where it goes, each with the joint it hangs on: `{ "hoof_L": "toe_L" }`.
+- `Legs { get; init; } -> IReadOnlyList<IReadOnlyList<string>>` — Each leg: its joints from the one the solver starts with down to the foot, `["thigh_L", "shin_L", "toe_L"]`.
+- `Off { get; init; } -> IReadOnlyList<string>?` — States in which the solver rests, such as a jump.
+- `Settings { get; init; } -> Json.Nodes.JsonObject?` — The game's `FeetIKSettings`, field by field; what you leave out is Kiln's for a four-legged creature.
+- `Strength { get; init; } -> string?` — A number of your own that sets how much of the solver shows: 0 none, 1 all.
+
 ## FlightRolesBlock `0.2.58` — Case-sensitive state names in an authored creature's animation graph.
 - `Forward { get; init; } -> string?` — A looping forward flight state.
 - `Grounded { get; init; } -> string?` — The graph's engine Idle state, used on the ground.
@@ -309,16 +317,19 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Radius { get; init; } -> double` — Metres across within which he stands at it (more than 0, at most 2147483.647; kept in whole millimetres).
 - `Station { get; init; } -> string` — The station's name, a local name (letters, digits, '-', '_', '.').
 
-## LayerBlock — An animation played over the states: always, or each time an overlay fires (the engine fires `hit` on a hit reaction).
+## LayerBlock — An animation played over the states: always, each time an overlay fires (the engine fires `hit` on a hit reaction), or one of its own per state (`LayerBlock.States`).
 - `Blend { get; init; } -> BlendSpace?` — Several animations mixed by an input, in place of `LayerBlock.Clip`.
 - `Bones { get; init; } -> IReadOnlyList<string>?` — Only these joints.
 - `Clip { get; init; } -> string?` — The glTF animation.
 - `FadeIn { get; init; } -> double?` — Seconds it fades in over.
 - `FadeOut { get; init; } -> double?` — Seconds it fades out over.
+- `Loop { get; init; } -> bool?` `upcoming` — Plays again from the start when its animation ends.
+- `Mode { get; init; } -> string?` `upcoming` — `override`: it replaces what plays; `additive`: it adds to it, and needs `LayerBlock.Reference`.
 - `Name { get; init; } -> string?` — A name for the layer.
 - `Overlay { get; init; } -> string?` — `hit`, or a name of your own a sequence fires.
 - `Reference { get; init; } -> string?` — The animation whose pose it is relative to: then it adds to what plays.
 - `Speed { get; init; } -> double?` — Plays faster (above 1) or slower.
+- `States { get; init; } -> IDictionary<AnimState, Clip>?` `upcoming` — An animation or blend of its own for states of this animation, in place of `LayerBlock.Clip`, `LayerBlock.Blend` and...
 - `Weight { get; init; } -> double?` — How strongly the layer applies.
 
 ## ModelChainBlock `0.2.17` — A chain of the skeleton's joints the game swings (its chains2): from `ModelChainBlock.RootJoint`, whose parent stays animated, to `ModelChainBlock.TipJoint` along one...
@@ -374,12 +385,3 @@ Extension members (C# 14): call them on the receiver (`Act.X`, `Blocks.X`), not 
 - `Blocks.Spawn(string creature, WorldPosition at, float yawDegrees = 0, CreatureSpawnOptions? options = null) -> Task<EntityId>` — Spawns a creature block of this mod (or `"other-mod:name"`) with all its parts.
 - `Blocks.Target(string name, Func<NpcView, EntityId> pick) -> void` — A target picker for data files: `"pickTarget": "name"`.
 - `Blocks.Targets { get; } -> IReadOnlyList<NamedCodeInfo>` `upcoming` — Every target picker `NpcBlocksApi.Target` keeps now, by name (ordinal), every mod's and Kiln's.
-
-## NpcBodies `0.2.17` — The build status of NPC blocks with a body of their own (`body.model`): whether this start's boot build made it, why not, or whether it waits for a restart.
-- `static Status(BlockHandle<NpcBlock> npc) -> NpcBodyBuildResult` — The status of the NPC block `npc`.
-- `static Status(string qualifiedBlockKey) -> NpcBodyBuildResult` — The status of the NPC block `qualifiedBlockKey`, `mod:block`: also for a block whose definition failed (no handle).
-
-## NpcBodyBuildChangedEvent `0.2.17` — An NPC body's build status changed (`NpcBodies`): one event per change of state or generation, Failed and RemovalPendingRestart included.
-- `After { get; } -> NpcBodyBuildResult` — The status now.
-- `Before { get; } -> NpcBodyBuildResult` — The status before the change.
-- `ClientSide { get; } -> bool` — Raised on a game client's main thread (else on a dedicated server's tick thread).
