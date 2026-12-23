@@ -1,4 +1,4 @@
-// A pack version that asks for a newer Kiln than this launcher brings (kiln_manage::crucible::kiln_fit): the preview, the
+// A pack version that asks for a newer Kiln than this launcher brings (kiln_manage::modpack::pack::kiln_fit): the preview, the
 // update screen and what lists an update say it in the same words.
 import { useNavigate } from "react-router-dom";
 import type { PackKilnFit } from "../api/commands";

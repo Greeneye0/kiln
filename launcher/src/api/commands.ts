@@ -4410,6 +4410,8 @@ export interface PackUpdatePlan {
   mods: { added: PackPlanMod[]; updated: PackPlanUpdate[]; removed: PackPlanMod[]; yours: PackPlanMod[]; keptSwitches: string[] };
   layer: { from?: string; to?: string; changed: boolean }; files: PackFileMerge[]; conflicts: number;
   local?: PackLocalPlan | null;
+  /** Not ok: the version needs a newer Kiln, and Update is refused. */
+  kiln: PackKilnFit;
 }
 /** One finding of the pack analysis (kilnctl pack check). */
 export interface PackCheckFinding { level: "error" | "warning" | "note"; code: string; message: string; mod?: string; file?: string }
@@ -4430,6 +4432,8 @@ export interface PackPreview {
   installed?: string | null;
   /** The player made this pack here (absent otherwise): see OwnPack. */
   own?: OwnPack | null;
+  /** Red, blocks the install and the update, when !ok. */
+  kiln: PackKilnFit;
 }
 /** A pack the player made in Pack Studio on this PC (kiln_manage::modpack::studio::OwnPack): the install and join
  *  dialogs lead with playing its own profile instead of installing another copy (whose settings would be its own). */
@@ -4561,7 +4565,7 @@ export interface CrucibleInstallResult {
   /** Bytes downloaded. */
   downloaded: number;
 }
-/** kiln_manage::crucible::KilnFit: the Kiln versions a pack asks for, and whether this launcher's is one of them. */
+/** kiln_manage::modpack::pack::KilnFit: the Kiln versions a pack asks for, and whether this launcher's is one of them. */
 export interface PackKilnFit { needs: string | null; ok: boolean }
 export interface CrucibleUpdate {
   profile: string; pack: string; name: string; from: { version: string; number: number | null };
@@ -4573,8 +4577,7 @@ export interface CrucibleUpdate {
   /** Whether the new version runs on this launcher's Kiln; absent: it could not be read. */
   kiln?: PackKilnFit;
 }
-/** `kiln` not ok: the version needs a newer Kiln, and Update is refused. */
-export interface CrucibleUpdatePlan { versionId: string; download: number; plan: PackUpdatePlan; kiln: PackKilnFit }
+export interface CrucibleUpdatePlan { versionId: string; download: number; plan: PackUpdatePlan }
 export type PackChoice = "pack" | "mine";
 export interface CrucibleUpdateRequest {
   profile: string; versionId: string; consent: boolean; optional?: Record<string, boolean>;

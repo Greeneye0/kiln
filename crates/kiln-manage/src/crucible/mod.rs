@@ -29,7 +29,7 @@ use crate::game::GameInstall;
 use crate::library::LibraryRef;
 use crate::manifest::ModKind;
 use crate::modpack::ModpackSource;
-use crate::modpack::pack::{self, PackIndex, StoredFile};
+use crate::modpack::pack::{self, KilnFit, PackIndex, StoredFile, kiln_fit, needs_this_kiln};
 use crate::modpack::studio;
 use crate::net::{self, Body, Method, Request, Transport};
 use crate::paths::DataDirs;
@@ -777,33 +777,6 @@ pub struct GameFit {
     pub fits: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct KilnFit {
-    pub needs: Option<String>,
-    pub ok: bool,
-}
-
-fn kiln_fit(ix: &PackIndex) -> KilnFit {
-    KilnFit { needs: ix.kiln.clone(), ok: ix.kiln.as_deref().is_none_or(|range| kiln_takes(range, crate::VERSION)) }
-}
-
-/// Refuses a pack version whose `kiln` range this Kiln is not in: an install and every update say it in these words.
-fn needs_this_kiln(ix: &PackIndex) -> Result<()> {
-    match kiln_fit(ix) {
-        KilnFit { ok: true, .. } => Ok(()),
-        KilnFit { needs, .. } => Err(err(ErrorCode::Unsupported, format!("This pack needs Kiln {}. Update Kiln first.", needs.unwrap_or_default()))),
-    }
-}
-
-/// Whether a pack with this `kiln` range runs on `kiln`, read as a mod's own is ([`crate::semver::VersionRange::satisfies_kiln`]).
-fn kiln_takes(range: &str, kiln: &str) -> bool {
-    match (crate::semver::VersionRange::try_parse(range), crate::semver::SemVersion::parse(kiln)) {
-        (Ok(range), Ok(v)) => range.satisfies_kiln(&v),
-        _ => true,
-    }
-}
-
 fn game_fit(ix: &PackIndex, game: Option<&GameInstall>) -> GameFit {
     let builds = ix.game.as_ref().map(|g| g.builds.clone()).unwrap_or_default();
     let current = game.and_then(|g| g.build_id.as_deref()).and_then(|b| b.trim().parse().ok());
@@ -977,7 +950,7 @@ pub struct Thin {
 /// it, no second hash of its files: the update takes it from the Library, [`pack::update_with`]). `mods: false` (the
 /// screen's plan): no mod at all, only the layer and overrides downloaded; `to_download` says what the update will.
 /// With `mods`, a version that needs a newer Kiln is refused before anything is downloaded; the plan names it instead
-/// ([`CrucibleUpdatePlan::kiln`]).
+/// ([`pack::UpdatePlan::kiln`]).
 pub fn fetch_update(dirs: &DataDirs, c: &Crucible, version_id: &str, mods: bool, progress: &mut dyn Progress) -> Result<Thin> {
     progress.stage("download");
     progress.report(Some(0.0), "reading the pack");
@@ -1343,8 +1316,6 @@ pub struct CrucibleUpdatePlan {
     pub version_id: String,
     pub download: u64,
     pub plan: pack::UpdatePlan,
-    /// Whether that version runs on this Kiln: when not, [`update_now`] refuses it.
-    pub kiln: KilnFit,
 }
 
 /// The newest version of an instance's pack, downloaded and planned (nothing written to the profile).
@@ -1358,7 +1329,7 @@ pub fn update_plan(dirs: &DataDirs, c: &Crucible, pid: &str, progress: &mut dyn 
     let planned = same_crucible_pack(&inst, &thin.index)
         .and_then(|_| pack::plan_update_with(dirs, pid, &thin.file.file, Some(&thin.file.sha256), &BTreeMap::new(), &|_| true));
     let _ = std::fs::remove_file(&thin.file.file);
-    Ok(CrucibleUpdatePlan { version_id: v.id, download: thin.to_download, kiln: kiln_fit(&thin.index), plan: planned? })
+    Ok(CrucibleUpdatePlan { version_id: v.id, download: thin.to_download, plan: planned? })
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

@@ -1755,6 +1755,39 @@ pub fn mod_archive(dirs: &DataDirs, r: &LibraryRef, out: &Path) -> Result<Stored
     Err(err(ErrorCode::Unsupported, "kiln-manage was built without the zip feature"))
 }
 
+// ================================================================================================= the Kiln a pack needs
+
+/// The Kiln versions a pack asks for, and whether this launcher's is one of them (a pack without a range takes any).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KilnFit {
+    pub needs: Option<String>,
+    pub ok: bool,
+}
+
+pub(crate) fn kiln_fit(ix: &PackIndex) -> KilnFit {
+    KilnFit { needs: ix.kiln.clone(), ok: ix.kiln.as_deref().is_none_or(|range| kiln_takes(range, crate::VERSION)) }
+}
+
+/// Refuses a pack whose `kiln` range this Kiln is not in: an install and every update say it in these words. The error's
+/// detail is `{kiln: KilnFit}`.
+pub(crate) fn needs_this_kiln(ix: &PackIndex) -> Result<()> {
+    let fit = kiln_fit(ix);
+    if fit.ok {
+        return Ok(());
+    }
+    Err(err(ErrorCode::Unsupported, format!("This pack needs Kiln {}. Update Kiln first.", fit.needs.as_deref().unwrap_or_default()))
+        .with_detail(serde_json::json!({ "kiln": fit })))
+}
+
+/// Whether a pack with this `kiln` range runs on `kiln`, read as a mod's own is ([`crate::semver::VersionRange::satisfies_kiln`]).
+pub(crate) fn kiln_takes(range: &str, kiln: &str) -> bool {
+    match (crate::semver::VersionRange::try_parse(range), crate::semver::SemVersion::parse(kiln)) {
+        (Ok(range), Ok(v)) => range.satisfies_kiln(&v),
+        _ => true,
+    }
+}
+
 // ================================================================================================= preview
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1785,6 +1818,8 @@ pub struct PackPreview {
     /// The player made this pack here: its Studio source and own profile ([super::studio::own_of]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own: Option<super::studio::OwnPack>,
+    /// Whether this Kiln is new enough for the pack: when not, [`install`] and the updates refuse it.
+    pub kiln: KilnFit,
 }
 
 /// What the install preview shows (nothing is imported).
@@ -1811,7 +1846,7 @@ pub fn inspect(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>) -> Result
     let installed = base.map(|(base, _)| base.version);
     // never in the way of the preview: a Studio folder that cannot be read is no pack of the player's
     let own = super::studio::own_of(dirs, None, &r.index).ok().flatten();
-    Ok(PackPreview { index: r.index, sha256: r.sha256, size: r.size, missing, present, code, optional, instance, repair, installed_version, installed, own })
+    Ok(PackPreview { kiln: kiln_fit(&r.index), index: r.index, sha256: r.sha256, size: r.size, missing, present, code, optional, instance, repair, installed_version, installed, own })
 }
 
 // ================================================================================================= instances
@@ -1965,10 +2000,11 @@ fn fetch(dirs: &DataDirs, source: &ModpackSource, allow_http: bool, progress: &m
     }
 }
 
-/// Unpacks a pack into a staging folder and imports the mods (those `side` uses) and the layer into the Library.
-fn import_pack(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: &dyn Fn(&PackMod) -> bool, progress: &mut dyn Progress)
-    -> Result<(ReadPack, Vec<LibraryRef>)> {
-    import_parts(dirs, zip_file, sha256, use_mod, true, progress)
+/// Unpacks a pack into a staging folder and imports the mods (those `side` uses) and the layer into the Library. `fits`
+/// may refuse the pack once it is read, before anything of it goes in.
+fn import_pack(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: &dyn Fn(&PackMod) -> bool, fits: &dyn Fn(&PackIndex) -> Result<()>,
+    progress: &mut dyn Progress) -> Result<(ReadPack, Vec<LibraryRef>)> {
+    import_parts(dirs, zip_file, sha256, use_mod, true, fits, progress)
 }
 
 /// [`import_pack`] without the pack layer: only the mods `use_mod` names go into the Library (a pack dropped on a server's
@@ -1976,15 +2012,16 @@ fn import_pack(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: 
 #[cfg(feature = "zip")]
 pub(crate) fn import_pack_mods(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: &dyn Fn(&PackMod) -> bool, progress: &mut dyn Progress)
     -> Result<(ReadPack, Vec<LibraryRef>)> {
-    import_parts(dirs, zip_file, sha256, use_mod, false, progress)
+    import_parts(dirs, zip_file, sha256, use_mod, false, &|_| Ok(()), progress)
 }
 
-fn import_parts(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: &dyn Fn(&PackMod) -> bool, layer: bool, progress: &mut dyn Progress)
-    -> Result<(ReadPack, Vec<LibraryRef>)> {
+fn import_parts(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: &dyn Fn(&PackMod) -> bool, layer: bool,
+    fits: &dyn Fn(&PackIndex) -> Result<()>, progress: &mut dyn Progress) -> Result<(ReadPack, Vec<LibraryRef>)> {
     let staging = dirs.root.join("modpacks").join("staging").join(crate::hash::hex(&crate::util::random_bytes::<6>()?));
     let result = (|| {
         // a mod this side does not take may be left out of the zip (a pack put together for game clients)
         let r = read_partial(zip_file, sha256, Some(&staging), &|m| !use_mod(m))?;
+        fits(&r.index)?;
         let mut paths = Vec::new();
         let mut want: Vec<LibraryRef> = Vec::new();
         for m in r.index.mods.iter().filter(|m| use_mod(m)) {
@@ -2237,7 +2274,7 @@ fn read_base(dirs: &DataDirs, pid: &str) -> Result<(PackIndex, BTreeMap<(PartSid
 }
 
 /// Installs a pack as an instance: consent -> the file (download or local) -> every check of [`read`] -> the client
-/// mods and the layer into the Library -> a new profile with exactly them (optional mods as the player chose, no
+/// mods and the layer into the Library (never of a pack that needs a newer Kiln) -> a new profile with exactly them (optional mods as the player chose, no
 /// drop-in folders) -> the pack's overrides into its config folder -> the base copy and instance.json -> with a game
 /// (unless `activate: false`): a save backup and activation. Nothing is fetched without `consent: true`.
 pub fn install(dirs: &DataDirs, game: Option<&GameInstall>, req: &InstallRequest, progress: &mut dyn Progress) -> Result<InstallResult> {
@@ -2246,7 +2283,7 @@ pub fn install(dirs: &DataDirs, game: Option<&GameInstall>, req: &InstallRequest
     }
     let (zip_file, sha, url) = fetch(dirs, &req.source, req.allow_http, progress)?;
     progress.report(Some(0.52), "checking the pack");
-    let (r, imported) = import_pack(dirs, &zip_file, sha.as_deref(), &|m| m.env().client != Need::Unsupported, progress)?;
+    let (r, imported) = import_pack(dirs, &zip_file, sha.as_deref(), &|m| m.env().client != Need::Unsupported, &needs_this_kiln, progress)?;
     for id in req.optional.keys() {
         if !r.index.mods.iter().any(|m| &m.id == id && m.dep == Dep::Optional) {
             return Err(Error::invalid(format!("{id} is not an optional mod of this pack")));
@@ -2381,7 +2418,7 @@ pub(crate) fn update_own_with(dirs: &DataDirs, pid: &str, zip_file: &Path, sha25
     let saves = backup_active(dirs, pid, &format!("before updating profile {} from its pack", profile.name))?;
     let backup = backup_profile(dirs, pid)?;
     progress.report(Some(0.1), "checking the pack");
-    let (r, imported) = import_pack(dirs, zip_file, sha256, &|m| m.env().client != Need::Unsupported, &mut Scaled { inner: progress, from: 0.1, to: 0.9 })?;
+    let (r, imported) = import_pack(dirs, zip_file, sha256, &|m| m.env().client != Need::Unsupported, &needs_this_kiln, &mut Scaled { inner: progress, from: 0.1, to: 0.9 })?;
     let have: BTreeSet<(ModKind, String, String)> = crate::library::list(dirs, None)?.into_iter()
         .flat_map(|e| e.versions.into_iter().map(move |v| (e.kind, e.id.clone(), v.hash))).collect();
     let mut old: BTreeMap<(ModKind, String), ProfileMod> = BTreeMap::new();
@@ -2521,6 +2558,8 @@ pub struct UpdatePlan {
     /// The player layer (None: the player has no data changes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local: Option<LocalPlan>,
+    /// Whether the version runs on this Kiln: when not, the update is refused.
+    pub kiln: KilnFit,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2879,6 +2918,7 @@ fn compute(dirs: &DataDirs, profile: &Profile, inst: &Instance, new: &ReadPack, 
         files: merges,
         conflicts,
         local: local_plan,
+        kiln: kiln_fit(theirs),
     };
     Ok(Computed { plan, mods, files, renamed })
 }
@@ -2928,8 +2968,8 @@ fn backup_active(dirs: &DataDirs, pid: &str, note: &str) -> Result<Vec<crate::sa
     Ok(out)
 }
 
-/// Updates an instance: the plan; refused (`conflict`, detail = the plan) while a conflict has no choice; then the new mods
-/// and layer into the Library, a save backup for each game the instance is active on, an undo snapshot (`pack/undo/`:
+/// Updates an instance: the plan; refused when the version needs a newer Kiln, and (`conflict`, detail = the plan) while
+/// a conflict has no choice; then the new mods and layer into the Library, a save backup for each game the instance is active on, an undo snapshot (`pack/undo/`:
 /// meta.json, config/, instance.json, base/, local/), the profile's mods (the pack's, the player's switches and own mods
 /// kept, the player layer last), each config file merged key by key, the player layer's dropped fields, the new base.
 pub fn update(dirs: &DataDirs, req: &UpdateRequest, progress: &mut dyn Progress) -> Result<UpdateResult> {
@@ -2951,6 +2991,7 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
     let staged = stage_read(dirs, &zip_file, sha.as_deref(), may_lack, false)?;
     let r = &staged.read;
     same_pack(&inst, &r.index)?;
+    needs_this_kiln(&r.index)?;
     let c = compute(dirs, &profile, &inst, r, &zip_file, &req.optional)?;
     // every conflict needs a choice before anything changes
     let mut unresolved = Vec::new();
@@ -3253,7 +3294,7 @@ pub struct Waiting {
 /// The safe part of an update while the game runs with the instance: the file read and checked as an update reads it,
 /// the client mods the Library lacks (and the layer) imported into the Library as new, immutable entries. The profile,
 /// its config folder, the base and the game folder do not change: the game holds those. A file of another pack is
-/// refused.
+/// refused, and so is one that needs a newer Kiln.
 pub fn stage_update(dirs: &DataDirs, pid: &str, zip_file: &Path, sha256: Option<&str>, may_lack: &dyn Fn(&PackMod) -> bool, progress: &mut dyn Progress)
     -> Result<(PackIndex, Vec<LibraryRef>)> {
     let inst = instance(dirs, pid)?.ok_or_else(|| Error::not_found(format!("profile {pid} is not a Crucible instance")))?;
@@ -3261,6 +3302,7 @@ pub fn stage_update(dirs: &DataDirs, pid: &str, zip_file: &Path, sha256: Option<
     progress.report(Some(0.5), "checking the pack");
     let staged = stage_read(dirs, zip_file, sha256, may_lack, true)?;
     same_pack(&inst, &staged.read.index)?;
+    needs_this_kiln(&staged.read.index)?;
     progress.stage("import");
     let imported = stage_import(dirs, &staged, progress)?;
     Ok((staged.read.index.clone(), imported))
@@ -3582,7 +3624,8 @@ pub fn repair_from(dirs: &DataDirs, pid: &str, zip_file: &Path, sha256: Option<&
         return Err(err(ErrorCode::Refused, format!("That file is {} {}, not the {} {} this profile has installed.", ix.name, ix.version, base.name, base.version)));
     }
     // the bytes just checked, and no other: a file the player picked has no sha256 of its own, and may change meanwhile
-    let (_, mut imported) = import_pack(dirs, zip_file, Some(&checked.sha256), &wanted, progress)?;
+    // no word about Kiln: this is the version that is installed already
+    let (_, mut imported) = import_pack(dirs, zip_file, Some(&checked.sha256), &wanted, &|_| Ok(()), progress)?;
     let left = lacking_of(dirs, pid)?.missing;
     // a lacking part whose entry was there but changed is back too: the import put its original files back and
     // reported it as already in the Library
@@ -3805,7 +3848,7 @@ fn server_part(dirs: &DataDirs, req: &ServerInstallRequest, progress: &mut dyn P
     let (zip_file, sha, _) = fetch(dirs, &req.source, req.allow_http, progress)?;
     let choices = req.optional.clone();
     let wanted = |m: &PackMod| placed_on_server(m, &choices);
-    let (r, imported) = import_pack(dirs, &zip_file, sha.as_deref(), &wanted, progress)?;
+    let (r, imported) = import_pack(dirs, &zip_file, sha.as_deref(), &wanted, &|_| Ok(()), progress)?;
     let left_out: Vec<String> = r.index.mods.iter().filter(|m| m.env().server != Need::Unsupported && m.on(&choices) && !server_takes(m.kind)).map(|m| m.id.clone()).collect();
     let mut refs: Vec<LibraryRef> = r.index.mods.iter().filter(|m| wanted(m)).map(PackMod::library_ref).collect();
     if let Some(l) = &r.index.layer {

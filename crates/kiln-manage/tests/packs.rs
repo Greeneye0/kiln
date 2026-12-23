@@ -1066,3 +1066,80 @@ fn a_client_only_mod_a_pack_lists_for_the_server_is_named_as_left_out() {
     assert!(!server.join("kiln/mods/hud-tweaks").exists());
     assert_eq!(r.left_out, ["hud-tweaks"], "{r:?}");
 }
+
+// ------------------------------------------------------------------------------------------------ the Kiln a pack needs
+
+/// The pack `file` with this `kiln` range instead of its own (None: it names none).
+fn with_kiln(file: &Path, to: PathBuf, range: Option<&str>) -> PathBuf {
+    let mut index = serde_json::to_value(pack::verify(file, None).unwrap()).unwrap();
+    match range {
+        Some(range) => index["kiln"] = range.into(),
+        None => drop(index.as_object_mut().unwrap().remove("kiln")),
+    }
+    rezip(file, &to, Some(("kiln-modpack.json", &serde_json::to_vec(&index).unwrap())), None);
+    to
+}
+
+const TOO_OLD: &str = "This pack needs Kiln >=999. Update Kiln first.";
+
+fn refused_for_kiln(what: &str, e: kiln_manage::Error) {
+    assert_eq!((e.code, e.message.as_str()), (ErrorCode::Unsupported, TOO_OLD), "{what}");
+    assert_eq!(e.detail.unwrap()["kiln"], serde_json::json!({ "needs": ">=999", "ok": false }), "{what}");
+}
+
+fn from_file(file: &Path) -> ModpackSource {
+    ModpackSource::Path { path: file.to_path_buf(), sha256: None }
+}
+
+fn install_of(file: &Path) -> InstallRequest {
+    InstallRequest { source: from_file(file), consent: true, allow_http: false, name: None, optional: BTreeMap::new(), activate: None }
+}
+
+fn update_of(ip: &str, file: &Path) -> UpdateRequest {
+    UpdateRequest { profile: ip.into(), source: from_file(file), consent: true, allow_http: false, optional: BTreeMap::new(), resolve: BTreeMap::new(),
+        all: Some(Pick::Pack), drop: Vec::new() }
+}
+
+#[test]
+fn a_pack_file_that_needs_a_newer_kiln_goes_in_nowhere() {
+    let t = tmp("kiln-file");
+    let (dirs, ip, v2) = installed_and_v2(&t);
+    let newer = with_kiln(&v2.file, t.0.join("newer.kilnpack"), Some(">=999"));
+    let fit = serde_json::json!({ "needs": ">=999", "ok": false });
+    let alpha = std::fs::read(dirs.profile(&ip).join("config/alpha.json")).unwrap();
+
+    // a new install: the preview says it, and nothing is made
+    let new = DataDirs::at(t.0.join("new"));
+    assert_eq!(serde_json::to_value(pack::inspect(&new, &newer, None).unwrap()).unwrap()["kiln"], fit);
+    refused_for_kiln("install", pack::install(&new, None, &install_of(&newer), &mut NoProgress).unwrap_err());
+    assert!(library::list(&new, None).unwrap().is_empty() && profile::list(&new).unwrap().is_empty(), "nothing went in");
+
+    // the installed pack's update: the plan says it, and the pack stays as it is
+    assert_eq!(serde_json::to_value(pack::plan_update(&dirs, &ip, &newer, None, &BTreeMap::new()).unwrap()).unwrap()["kiln"], fit);
+    refused_for_kiln("update", pack::update(&dirs, &update_of(&ip, &newer), &mut NoProgress).unwrap_err());
+    refused_for_kiln("update_now", pack::update_now(&dirs, &update_of(&ip, &newer), &mut |_| Ok(false), &mut NoProgress).unwrap_err());
+    refused_for_kiln("stage_update", pack::stage_update(&dirs, &ip, &newer, None, &|_| false, &mut NoProgress).unwrap_err());
+    assert_still_v1(&dirs, &ip, &alpha);
+    assert!(!library::list(&dirs, None).unwrap().iter().any(|e| e.id == "gamma"), "its new mod stayed out");
+
+    // a file without a range goes in, as before
+    let any = with_kiln(&v2.file, t.0.join("any.kilnpack"), None);
+    pack::install(&new, None, &install_of(&any), &mut NoProgress).unwrap();
+    assert_eq!(pack::update(&dirs, &update_of(&ip, &any), &mut NoProgress).unwrap().instance.version, "1.1.0");
+}
+
+#[test]
+fn your_own_pack_from_a_file_that_needs_a_newer_kiln_changes_nothing() {
+    use kiln_manage::modpack::studio;
+    let t = tmp("kiln-own");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let pid = creator(&dirs, &t.0);
+    let st = studio::create(&dirs, &studio::NewPack { name: "Ember run".into(), from: Some(pid.clone()), id: None }).unwrap();
+    let built = studio::build(&dirs, &st.dir, None, &mut NoProgress).unwrap();
+    let newer = with_kiln(&built.file, t.0.join("newer.kilnpack"), Some(">=999"));
+    let before = profile::get(&dirs, &pid).unwrap();
+    refused_for_kiln("own", studio::update_own_from(&dirs, &st.source.id, &newer, None, &mut NoProgress).unwrap_err());
+    let after = profile::get(&dirs, &pid).unwrap();
+    assert_eq!((after.generation, after.mods), (before.generation, before.mods));
+    assert!(!dirs.root.join("backups").exists(), "nothing was even backed up");
+}

@@ -332,6 +332,7 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
       // the player layer: two data edits, one the new pack layer sets too
       local: from === v ? null : { id: "local." + pid, files: 1, fields: 2, overlaps: [{ key: OVERLAP_KEY, section: "items", target: "Material_T1_Wood_Logs",
         field: "maxStackSize", pack: 800, base: 500, mine: 999, file: "content/mine.json", changed: true }] },
+      kiln: fitOf(p),
     };
     return { p, v, plan };
   };
@@ -572,8 +573,8 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
         by: p.pack.owner?.name ?? null, counts: { added: plan.mods.added.length, updated: plan.mods.updated.length, removed: plan.mods.removed.length }, kiln: fitOf(p) }];
     }),
     crucible_update_plan: (a): CrucibleUpdatePlan => {
-      const { p, v, plan } = planFor(String(a.profileId));
-      return { versionId: v.id, download: Math.round(v.mods.filter((x) => !inLibrary(x.kind, x.id, x.version)).reduce((s, x) => s + x.mb, 0) * MB), plan, kiln: fitOf(p) };
+      const { v, plan } = planFor(String(a.profileId));
+      return { versionId: v.id, download: Math.round(v.mods.filter((x) => !inLibrary(x.kind, x.id, x.version)).reduce((s, x) => s + x.mb, 0) * MB), plan };
     },
     crucible_update: (a) => updateTask("crucible_update", String(a.gameId), a.request as CrucibleUpdateRequest),
     // a newer .kilnpack of an installed pack (pack_update_plan / pack_update): the mock plans it as Crucible's newest
@@ -834,7 +835,7 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
       const pv = preview(p, latest(p));
       const installed = pv.instance ? instances.get(pv.instance) : undefined;
       return { index: { ...pv.index, crucible: undefined }, sha256: hex("file" + path), size: pv.size, missing: pv.missing, present: pv.present, code: pv.code, optional: pv.optional, instance: pv.instance,
-        ...(pv.instance ? { repair: pv.repair, installedVersion: installed?.version === latest(p).version, installed: installed?.version ?? null } : {}), own: pv.own ?? null };
+        ...(pv.instance ? { repair: pv.repair, installedVersion: installed?.version === latest(p).version, installed: installed?.version ?? null } : {}), own: pv.own ?? null, kiln: pv.kiln };
     },
     pack_install: (a) => {
       const gameId = String(a.gameId);

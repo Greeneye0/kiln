@@ -399,12 +399,12 @@ Tauri commands (launcher/src-tauri/src/commands/pack.rs; the network side is "Th
 
 | Command | Arguments | Returns | Crate call |
 |---|---|---|---|
-| `pack_inspect` | `{source: {path, sha256?} \| {url, sha256}}` | `PackPreview {index, sha256, size, missing[], present[], code[], optional{id: bool}, instance?, repair?, installedVersion, installed?}` (`installed`: the instance's version; a file of another version offers Update) | `pack::inspect` (download first for a URL) |
+| `pack_inspect` | `{source: {path, sha256?} \| {url, sha256}}` | `PackPreview {index, sha256, size, missing[], present[], code[], optional{id: bool}, instance?, repair?, installedVersion, installed?, kiln{needs?, ok}}` (`installed`: the instance's version; a file of another version offers Update) | `pack::inspect` (download first for a URL) |
 | `pack_install` (task) | `gameId, InstallRequest {source, consent, allowHttp?, name?, optional{id: bool}, activate?}` | `InstallResult {profile, instance, imported[], overrides[], backup?, activation?}` | `pack::install` |
 | `pack_instance` | `profileId` | `Instance \| null` | `pack::instance` |
 | `pack_instances` | | `[profileId, Instance][]` | `pack::instances` |
 | `pack_lacking` | `profileId` | `Lacking {version, missing[], names[], download}` | `pack::lacking_of` (read-only) |
-| `pack_update_plan` | `profileId, source, optional?` | `UpdatePlan {profile, pack, from, to, changes?, mods{added, updated, removed, yours, keptSwitches}, layer{from, to, changed}, files[{path, side, mode, taken[], kept[], conflicts[{key, base, pack, mine}]}], conflicts}` | `pack::plan_update` |
+| `pack_update_plan` | `profileId, source, optional?` | `UpdatePlan {profile, pack, from, to, changes?, mods{added, updated, removed, yours, keptSwitches}, layer{from, to, changed}, files[{path, side, mode, taken[], kept[], conflicts[{key, base, pack, mine}]}], conflicts, kiln{needs?, ok}}` | `pack::plan_update` |
 | `pack_update` (task) | `UpdateRequest {profile, source, consent, allowHttp?, optional?, resolve{"path#key": "pack"\|"mine"}, all?, drop?[]}` | `UpdateOutcome` (0.2.0-dev.32.25; was `UpdateResult`); error `conflict` with the plan in `detail` | `pack::update_now` |
 | `pack_queued` | | `[profileId, Queued][]` (updates waiting for the game to close) | `pack::queued` |
 | `pack_apply_queued` (task) | `gameId` | `UpdateOutcome[]` (the queued updates of the profiles loaded on that game); refused while it runs | `pack::apply_queued` |

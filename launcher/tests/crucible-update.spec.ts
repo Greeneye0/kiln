@@ -202,3 +202,20 @@ test("a newer .kilnpack of an installed pack: Update to its version, the same sc
     resolve: { "kiln-auto-loot.json#range": "mine" } } });
   expect(reqs.some((r) => r.cmd === "crucible_update")).toBe(false);
 });
+
+test("a newer .kilnpack that needs a newer Kiln: the update screen says so and Update stays off", async ({ page }) => {
+  await open(page, "/?mock=1&crucible=instance#/");
+  await page.evaluate(() => (window as unknown as { __kilnCrucibleMock: { setKiln: (slug: string, range: string | null) => void } }).__kilnCrucibleMock.setKiln("ashen-frontier", ">=1.1.0"));
+  await page.evaluate((n) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(["x"], n));
+    document.body.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, "ashen-frontier-1.1.0.kilnpack");
+  await expect(page.getByTestId("crucible-kiln-old")).toContainText("Needs Kiln 1.1.0 or newer.");
+  await page.getByTestId("crucible-preview-file-update").click();
+  await expect(page.getByTestId("crucible-diff")).toContainText("0.1.7 → 0.1.8");
+  await expect(page.getByTestId("crucible-kiln-old")).toContainText("Needs Kiln 1.1.0 or newer.");
+  await page.getByTestId("crucible-keep-mine").check();
+  await expect(page.getByTestId("crucible-update-go")).toBeDisabled();
+  expect((await requests(page)).some((r) => r.cmd === "pack_update")).toBe(false);
+});
