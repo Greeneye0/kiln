@@ -47,6 +47,8 @@
 #include "emf_internal.h"
 #include "services/kiln_ui.h"
 #include "v26_model.h"
+#include "window_service.h"
+#include "../../lua/src/lua_host/window_api.h"
 
 namespace kemf {
 const KilnApi* g_api = nullptr;
@@ -91,6 +93,8 @@ std::wstring to_wide(std::string_view s) { return std::wstring(s.begin(), s.end(
 std::string to_utf8(const std::wstring& s) { return std::string(s.begin(), s.end()); }
 std::string path_utf8(const std::filesystem::path& p) { return p.string(); }
 void ui_refresh_demand() {}
+static uint64_t g_now = 1000;  // kiln-emf's clock (the consumer's claim runs on it)
+uint64_t now_ms() { return g_now; }
 // the radial wheel and the markers are other files' work: no wheel is open, nothing to drop
 bool wheel_is_open() { return false; }
 void wheel_after_step(EmfWorld*, uint8_t) {}
@@ -251,6 +255,7 @@ struct Fixture {
         g_title.clear();
         g_begins = 0;
         g_capture = 0;
+        window_service()->claim(0);  // no consumer (Kiln.Ui) unless a case attaches one
         g_worlds[EMF_WORLD_SERVER] = world ? 0x1000 : 0;  // EMF's fixture: only a server world runs
         g_worlds[EMF_WORLD_CLIENT] = 0;
         api.world = [](uint32_t kind) { return kind < 3 ? g_worlds[kind] : uintptr_t{0}; };
@@ -747,4 +752,355 @@ TEST_CASE("window events: the player's Esc closes the window and its callback ge
     CHECK(g_seen[1].kind == EMF_UI_CLOSED);
     CHECK(g_seen[1].reason == EMF_UI_BY_PLAYER);
     CHECK_FALSE(f.table.window_update(&d.def));  // not open: not reopened by an update
+}
+
+// ------------------------------------------------------------------------------- kiln.emf.window (kiln#417) ----
+namespace {
+struct Typed {
+    EmfWorld* world;
+    std::string window, key, text;
+    void* user;
+};
+std::vector<Typed> g_typed;
+void typed(EmfWorld* w, const char* window, const char* key, const char* text, void* user) {
+    g_typed.push_back({w, window, key, text, user});
+}
+
+// A window in the game's look: two list rows, a detail pane with a heading, a text box and a button, and two actions.
+struct Card {
+    EmfUiWidget rows[2]{}, detail[3]{}, actions[2]{};
+    emf::lua::WindowLookRow row_more[2]{}, detail_more[3]{};
+    EmfWindowDef def{};
+    emf::lua::WindowLookDef more{};
+    Card() {
+        rows[0].type = EMF_UI_ROW;
+        rows[0].key = "beast.Fang";
+        rows[0].text = "Fang";
+        rows[0].flags = EMF_UI_SELECTED;
+        row_more[0].subtitle = "wolf, loyalty 3";
+        row_more[0].trailing = "at home";
+        row_more[0].badge = "Active";
+        rows[1].type = EMF_UI_ROW;
+        rows[1].key = "beast.Rex";
+        rows[1].text = "Rex";
+        rows[1].flags = EMF_UI_DISABLED;
+        detail[0].type = EMF_UI_HEADING;
+        detail[0].text = "Fang";
+        detail_more[0].subtitle = "Wolf, level 10";
+        detail[1].type = EMF_UI_TEXT;
+        detail[1].key = "name";
+        detail[1].text = "Fang";
+        detail_more[1].input = 1;
+        detail_more[1].hint = "New name";
+        detail_more[1].max = 5;
+        detail[2].type = EMF_UI_BUTTON;
+        detail[2].key = "rename";
+        detail[2].text = "Rename";
+        detail[2].flags = EMF_UI_SAME_LINE;
+        def.size = sizeof def;
+        def.id = "test.stable";
+        def.title = "Beasts";
+        def.widgets = rows;
+        def.count = 2;
+        def.widget_size = sizeof(EmfUiWidget);
+        def.world_kind = EMF_WORLD_SERVER;
+        def.cb = record;
+        def.user = this;
+        more.size = sizeof more;
+        more.look = emf::lua::kWindowLookGame;
+        more.counter = "Active 1/2";
+        more.rows = row_more;
+        more.detail = detail;
+        more.detail_rows = detail_more;
+        more.detail_count = 3;
+        actions[0].type = EMF_UI_BUTTON;
+        actions[0].key = "call";
+        actions[0].text = "Call";
+        actions[1].type = EMF_UI_BUTTON;
+        actions[1].key = "release";
+        actions[1].text = "Release";
+        actions[1].flags = EMF_UI_SAME_LINE;
+        more.actions = actions;
+        more.actions_count = 2;
+        more.input = typed;
+    }
+};
+
+struct Shot {
+    KilnEmfWindowItem items[KILN_EMF_WINDOW_MAX_ITEMS];
+    char text[8192];
+    KilnEmfWindowSnapshot s{};
+    KilnResult result;
+    Shot() {
+        s.size = sizeof s;
+        s.items = items;
+        s.item_capacity = KILN_EMF_WINDOW_MAX_ITEMS;
+        s.text = text;
+        s.text_capacity = sizeof text;
+        result = window_service()->snapshot(&s);
+    }
+    std::string str(KilnEmfWindowText t) const { return std::string(text + t.offset, t.length); }
+};
+const emf::lua::WindowLookApi* look_api() { return static_cast<const emf::lua::WindowLookApi*>(window_look_api()); }
+KilnStr ks(const char* s) { return KilnStr{s, std::strlen(s)}; }
+}  // namespace
+
+TEST_CASE("kiln.emf.window: the tables are whole; the game look is known everywhere and shown only under a consumer's claim") {
+    Fixture f;
+    const KilnEmfWindowApi* svc = window_service();
+    REQUIRE(svc);
+    CHECK(svc->header.size == sizeof(KilnEmfWindowApi));
+    CHECK(svc->header.version == KILN_EMF_WINDOW_VERSION);
+    const emf::lua::WindowLookApi* look = look_api();
+    REQUIRE(look);
+    CHECK(look->size == sizeof(emf::lua::WindowLookApi));
+    CHECK(look->version == 1u);
+    const uint32_t known = emf::lua::kWindowLooksGame, shown = known | emf::lua::kWindowLooksGameShown;
+    CHECK(look->looks() == known);
+    svc->claim(1);
+    CHECK(look->looks() == shown);
+    g_now += KILN_EMF_WINDOW_CLAIM_MS + 1;  // not renewed
+    CHECK(look->looks() == known);
+    svc->claim(1);
+    g_side = KILN_SIDE_SERVER;  // a dedicated server draws nothing, and still says what it understands
+    CHECK(look->looks() == known);
+    g_side = KILN_SIDE_CLIENT;
+    Shot shot;  // no window
+    CHECK(shot.result == KILN_OK);
+    CHECK(shot.s.open == 0u);
+    CHECK(shot.s.item_count == 0u);
+}
+
+TEST_CASE("kiln.emf.window: with a claim the consumer gets the window and kiln-emf neither draws it nor takes the input") {
+    Fixture f;
+    Card c;
+    const KilnEmfWindowApi* svc = window_service();
+    svc->claim(1);
+    const uint32_t before = svc->generation();
+    REQUIRE(look_api()->open(&c.def, &c.more));
+    CHECK(svc->generation() != before);
+    CHECK(logged("window test.stable opened: \"Beasts\", 2 widgets and 3 in the detail pane and 2 actions, the game look"));
+    frame();
+    CHECK(g_begins == 0);    // Kiln.Ui draws it
+    CHECK(g_capture == 0u);  // and its screen has the mouse and keyboard
+    Shot shot;
+    REQUIRE(shot.result == KILN_OK);
+    const KilnEmfWindowSnapshot& s = shot.s;
+    CHECK(s.open == 1u);
+    CHECK(s.serial != 0u);
+    CHECK(s.generation == svc->generation());
+    CHECK(shot.str(s.id) == "test.stable");
+    CHECK(shot.str(s.title) == "Beasts");
+    CHECK(shot.str(s.counter) == "Active 1/2");
+    REQUIRE(s.item_count == 7u);
+    const KilnEmfWindowItem* i = shot.items;
+    CHECK(i[0].type == EMF_UI_ROW);
+    CHECK(i[0].pane == KILN_EMF_WINDOW_PANE_ROWS);
+    CHECK(i[0].flags == EMF_UI_SELECTED);
+    CHECK(shot.str(i[0].key) == "beast.Fang");
+    CHECK(shot.str(i[0].text) == "Fang");
+    CHECK(shot.str(i[0].subtitle) == "wolf, loyalty 3");
+    CHECK(shot.str(i[0].trailing) == "at home");
+    CHECK(shot.str(i[0].badge) == "Active");
+    CHECK(i[1].flags == EMF_UI_DISABLED);
+    CHECK(i[2].type == EMF_UI_HEADING);
+    CHECK(i[2].pane == KILN_EMF_WINDOW_PANE_DETAIL);
+    CHECK(shot.str(i[2].subtitle) == "Wolf, level 10");
+    CHECK(i[3].flags == KILN_EMF_WINDOW_ITEM_INPUT);
+    CHECK(shot.str(i[3].key) == "name");
+    CHECK(shot.str(i[3].text) == "Fang");
+    CHECK(shot.str(i[3].hint) == "New name");
+    CHECK(i[3].max == 5u);
+    CHECK(i[4].type == EMF_UI_BUTTON);
+    CHECK(i[4].flags == EMF_UI_SAME_LINE);
+    CHECK(i[4].pane == KILN_EMF_WINDOW_PANE_DETAIL);
+    CHECK(i[5].type == EMF_UI_BUTTON);
+    CHECK(i[5].pane == KILN_EMF_WINDOW_PANE_ACTIONS);
+    CHECK(shot.str(i[5].key) == "call");
+    CHECK(shot.str(i[6].text) == "Release");
+
+    // too small a buffer: the sizes, nothing else
+    KilnEmfWindowSnapshot small{};
+    small.size = sizeof small;
+    CHECK(svc->snapshot(&small) == KILN_ERR_BUFFER_TOO_SMALL);
+    CHECK(small.item_count == 7u);
+    CHECK(small.text_used == s.text_used);
+    CHECK(small.open == 0u);
+
+    // what the player did comes back as events on the window's world thread
+    CHECK(svc->event(s.serial, EMF_UI_CLICK, ks("rename"), ks("")) == KILN_OK);
+    CHECK(svc->event(s.serial, KILN_EMF_WINDOW_EVENT_INPUT, ks("name"), ks("F\xC3\xA4nrir the long")) == KILN_OK);
+    CHECK(svc->event(s.serial, EMF_UI_CLICK, ks("release"), ks("")) == KILN_OK);  // an action
+    CHECK(g_seen.empty());
+    CHECK(g_typed.empty());
+    g_typed.clear();
+    f.step();
+    REQUIRE(g_seen.size() == 2u);
+    CHECK(g_seen[0].kind == EMF_UI_CLICK);
+    CHECK(g_seen[0].key == "rename");
+    CHECK(g_seen[0].world == f.w());
+    CHECK(g_seen[1].key == "release");
+    REQUIRE(g_typed.size() == 1u);
+    CHECK(g_typed[0].key == "name");
+    CHECK(g_typed[0].text == "F\xC3\xA4nri");  // five characters, the two-byte one whole
+    CHECK(g_typed[0].window == "test.stable");
+    CHECK(g_typed[0].user == &c);
+    CHECK(g_typed[0].world == f.w());
+    CHECK(logged("window test.stable: click on rename \"Rename\" delivered"));
+    CHECK(logged("window test.stable: text \"F\xC3\xA4nri\" in name delivered"));
+
+    // not a widget that takes it, a disabled row, another opening, an unknown kind
+    CHECK(svc->event(s.serial, EMF_UI_CLICK, ks("name"), ks("")) == KILN_ERR_NOT_FOUND);
+    CHECK(svc->event(s.serial, KILN_EMF_WINDOW_EVENT_INPUT, ks("rename"), ks("x")) == KILN_ERR_NOT_FOUND);
+    CHECK(svc->event(s.serial, EMF_UI_CLICK, ks("beast.Rex"), ks("")) == KILN_ERR_NOT_FOUND);
+    CHECK(svc->event(s.serial + 1, EMF_UI_CLICK, ks("rename"), ks("")) == KILN_ERR_NOT_FOUND);
+    CHECK(svc->event(s.serial, 9, ks("rename"), ks("")) == KILN_ERR_INVALID_ARGUMENT);
+    f.step();
+    CHECK(g_seen.size() == 2u);
+    // an empty text is a text too: the script decides what it means
+    CHECK(svc->event(s.serial, KILN_EMF_WINDOW_EVENT_INPUT, ks("name"), ks("")) == KILN_OK);
+    f.step();
+    REQUIRE(g_typed.size() == 2u);
+    CHECK(g_typed[1].text.empty());
+
+    // an update keeps the opening; the player's close is the mod's CLOSED by the player
+    c.rows[0].text = "Fenrir";
+    const uint32_t gen = svc->generation();
+    REQUIRE(look_api()->update(&c.def, &c.more));
+    CHECK(svc->generation() != gen);
+    Shot again;
+    CHECK(again.s.serial == s.serial);
+    CHECK(again.str(again.items[0].text) == "Fenrir");
+    CHECK(svc->event(s.serial, EMF_UI_CLOSED, ks(""), ks("")) == KILN_OK);
+    f.step();
+    REQUIRE(g_seen.size() == 3u);
+    CHECK(g_seen[2].kind == EMF_UI_CLOSED);
+    CHECK(g_seen[2].reason == EMF_UI_BY_PLAYER);
+    CHECK(Shot().s.open == 0u);
+    CHECK(svc->event(s.serial, EMF_UI_CLICK, ks("rename"), ks("")) == KILN_ERR_NOT_FOUND);
+    g_typed.clear();
+}
+
+TEST_CASE("kiln.emf.window: without a claim, and when it runs out, the same window is drawn the plain way") {
+    Fixture f;
+    Card c;
+    const KilnEmfWindowApi* svc = window_service();
+    REQUIRE(look_api()->open(&c.def, &c.more));
+    frame();
+    CHECK(g_begins == 1);
+    CHECK(g_capture == 1u);
+    // the rows, then the detail rows, then the actions; a row's extra texts after its text; the text box is left out
+    CHECK(g_drawn == std::vector<std::string>{"Fang (wolf, loyalty 3), at home [Active]", "Rex", "Fang", "Wolf, level 10", "Rename", "Call", "Release"});
+    CHECK(logged("window test.stable: the text box name is not shown (the plain window has none)"));
+    CHECK(Shot().s.open == 0u);  // not the consumer's
+    g_click = "Rename";
+    frame();
+    g_click.clear();
+    f.step();
+    REQUIRE(g_seen.size() == 1u);
+    CHECK(g_seen[0].key == "rename");
+
+    svc->claim(1);  // Kiln.Ui comes up: the window is its from the next frame
+    frame();
+    CHECK(g_begins == 0);
+    CHECK(g_capture == 0u);
+    CHECK(Shot().s.open == 1u);
+    // while Kiln.Ui holds the claim, kiln-emf does not steal Esc or close_key (Kiln.Ui owns keyboard routing)
+    c.def.close_key = 'B';
+    REQUIRE(look_api()->update(&c.def, &c.more));
+    auto press = [](uint32_t vk) {
+        KilnUiKey k{};
+        k.vk = vk;
+        k.down = 1;
+        return g_key_fn(&k, nullptr);
+    };
+    CHECK_FALSE(press(0x1B));
+    CHECK_FALSE(press('B'));
+    CHECK(Shot().s.open == 1u);
+    // renewing an active claim does not bump generation; reclaiming after expiry does
+    const uint32_t gen_active = svc->generation();
+    g_now += 1000;
+    svc->claim(1);
+    CHECK(svc->generation() == gen_active);
+    g_now += KILN_EMF_WINDOW_CLAIM_MS + 1;  // claim runs out without a word
+    frame();
+    CHECK(g_begins == 1);
+    CHECK(g_capture == 1u);
+    CHECK(Shot().s.open == 0u);
+    const uint32_t gen_expired = svc->generation();
+    svc->claim(1);
+    CHECK(svc->generation() != gen_expired);
+    CHECK(Shot().s.open == 1u);
+    svc->claim(0);
+    // once unclaimed, kiln-emf's plain window handles close_key again
+    CHECK(press('B'));
+    f.step();
+    REQUIRE(g_seen.size() == 2u);
+    CHECK(g_seen[1].kind == EMF_UI_CLOSED);
+    CHECK(g_seen[1].reason == EMF_UI_BY_PLAYER);
+}
+
+TEST_CASE("kiln.emf.window: a plain window is never the consumer's; a bad look definition is refused") {
+    Fixture f;
+    const KilnEmfWindowApi* svc = window_service();
+    svc->claim(1);
+    Def d;
+    REQUIRE(f.table.window_open(&d.def));
+    frame();
+    CHECK(g_begins == 1);  // drawn by kiln-emf as ever
+    CHECK(g_capture == 1u);
+    CHECK(Shot().s.open == 0u);
+    CHECK(f.table.window_close("test.stable"));
+    f.step();
+    g_lines.clear();
+    {
+        Card c;
+        c.more.input = nullptr;
+        CHECK_FALSE(look_api()->open(&c.def, &c.more));
+        CHECK(logged("a text box without an input callback"));
+    }
+    {
+        Card c;
+        c.more.look = 7;
+        CHECK_FALSE(look_api()->open(&c.def, &c.more));
+        CHECK(logged("unknown look 7"));
+    }
+    {
+        Card c;
+        c.detail_more[2].max = 4;  // the button
+        CHECK_FALSE(look_api()->open(&c.def, &c.more));
+        CHECK(logged("detail widget 2: max is a text box's"));
+    }
+    {
+        Card c;
+        c.detail_more[1].max = 300;
+        CHECK_FALSE(look_api()->open(&c.def, &c.more));
+        CHECK(logged("detail widget 1: max must be 0 (the default) to 256 characters"));
+    }
+    {
+        Card c;
+        c.actions[1].type = EMF_UI_TEXT;
+        CHECK_FALSE(look_api()->open(&c.def, &c.more));
+        CHECK(logged("action 1: an action is a button with a key"));
+    }
+    {
+        Card c;
+        c.more.actions_count = 17;
+        CHECK_FALSE(look_api()->open(&c.def, &c.more));
+        CHECK(logged("at most 16 actions"));
+    }
+    {
+        Card c;
+        c.detail[2].type = 99;
+        CHECK_FALSE(look_api()->open(&c.def, &c.more));
+        CHECK(logged("detail widget 2: unknown type 99"));
+    }
+    CHECK_FALSE(look_api()->open(nullptr, nullptr));
+    Card c;
+    CHECK_FALSE(look_api()->open(&c.def, nullptr));
+    CHECK(Shot().s.open == 0u);
+    // a window opened plain cannot grow a text box by an update: it has no input callback
+    REQUIRE(f.table.window_open(&d.def));
+    CHECK_FALSE(look_api()->update(&d.def, &c.more));
+    CHECK(f.table.window_close("test.stable"));
 }

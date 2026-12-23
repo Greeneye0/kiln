@@ -881,6 +881,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.emf.canvas | unavailable | `kiln.emf.canvas` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.emf.hud | unavailable | `kiln.emf.hud` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.emf.settings | unavailable | `kiln.emf.settings` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.emf.window | unavailable | `kiln.emf.window` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.eml | unavailable | `kiln.eml` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.engine | unavailable | `kiln.engine` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.example | unavailable | `kiln.example` | no fake: the service finds no native table, so its own Available is false and its row says offline |
