@@ -180,6 +180,11 @@ public sealed class RidingMod : Mod
     }
 }
 ```
+- **What a player types is sent as it is.** A marked text entry carries the player's own words to every server that has the
+  mod, so mark single entries rather than a whole class, and leave out what is nobody's business. Say it in the entry's
+  comment: the in-game settings do not show the mark, only `kiln.log` does.
+- **It is the player's word.** Their game sends it, so a changed game can send anything the entry allows. Use it for the
+  player's comfort, never for a rule: a limit belongs in an entry the server locks or `[Synced]`.
 - **What leaves the player's PC:** the running values of the entries marked this way, of mods the server also has, sent
   when they join a server and when they change. Nothing else of any config goes to a server, and without the mark nothing
   does. The player's `kiln.log` names the entries that were sent, not their values.
@@ -189,7 +194,8 @@ public sealed class RidingMod : Mod
 - **A locked value wins:** when `locked-settings.json` locks the entry, or it is `[Synced]`, the answer is the server's
   value, which the player's game runs too.
 - `PlayerSettingChangedEvent` says a player's answer changed: their value arrived or changed, or an admin locked or
-  unlocked it. It is not raised when a value first arrives and is the default.
+  unlocked it. It is not raised when a value first arrives and is the default, nor again for a mod that is reloaded: ask
+  `PlayerValue` where you need the value, and use the event to follow it.
 - Register the config on the server as well (`ConfigKind.Common`): the server checks each value against its own entry,
   and one it refuses (another mod version) reads as the default.
 - Like the reason, the mark follows the innermost `[Personal]`: an entry with a plain `[Personal]` inside a section or
