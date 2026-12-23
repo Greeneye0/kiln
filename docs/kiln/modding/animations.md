@@ -85,12 +85,25 @@ get a synthetic root. Space is converted from glTF to the game's left-handed one
 | `animation` | the glTF animation's name; defaults to the clip's key. Not with `from` |
 | `loop` | plays as a loop; a warning when its last frame differs from its first by more than 2 degrees or 2 cm |
 | `rootMotion` | `true`, or `{ "joint", "axes", "rotation" }`: the motion is taken out of the joint and written as the clip's root motion |
-| `events` | `{ "at": seconds, ... }` with `sound`, `vfx`, `foot` or `noise` |
+| `events` | `{ "at": seconds, ... }` with `sound`, `vfx`, `foot`, `noise` or `ground` |
 | `tolerance` | `{ "rotation", "position", "scale" }`: how far the keys may stray |
 | `guid`, `mode` | `"guid": "@input"` replaces one of the game's clips |
 
 All of glTF's interpolations are read (LINEAR, STEP, CUBICSPLINE) and sampled at 60 frames a second. An animation that moves a
 node outside the skeleton is an error; a joint the animation doesn't touch holds its rest pose.
+
+#### Events by the ground
+
+`{ "at": 0.2, "ground": "FlyTouchDown", "slot": "Pelvis" }` writes the game's own notify for a sound and an effect chosen
+by the ground (since 0.2.0-dev.33.28): the game looks straight down from the slot and plays its own sound and effect of
+that kind for what it finds. The kinds are the game's: `NPCWalk`, `FlyLiftOff`, `FlyTouchDown`, `FlyHoverFlap`,
+`FlyCrashDown` and the player's `PlayerWalk`, `PlayerRun`, `PlayerSprint`, `PlayerJump`, `PlayerJumpLandSoft`,
+`PlayerJumpLandHard`, `PlayerFallDamage`, `PlayerSlide`, `PlayerLadder`, `PlayerDodgerollStart`, `PlayerDodgerollEnd`.
+`rayOffsetY` (default 0.5) is how far above the slot it starts to look and `rayLength` (default 1.5) how far down.
+
+You choose the kind, the game chooses what it sounds and looks like on each ground. For a sound or an effect of your own
+by the ground, ask [`Queries.GroundHeight`](../services/queries.md#ground-height-and-shape-casts-since-020-dev3328) in
+your code.
 
 #### Clips reworked from other clips: `from`
 

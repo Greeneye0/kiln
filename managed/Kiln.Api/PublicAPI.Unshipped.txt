@@ -2,3 +2,22 @@
 Kiln.GameModelRef.ModelId.get -> System.Guid
 Kiln.GameModelRefKind.Model = 5 -> Kiln.GameModelRefKind
 static Kiln.GameModelRef.Model(System.Guid model) -> Kiln.GameModelRef
+Kiln.ConfigEntry.ServerReads.get -> bool
+Kiln.ConfigEntry.ServerReads.init -> void
+Kiln.ConfigFile.PlayerValue(Kiln.EntityId player, string! path) -> object?
+Kiln.ConfigFile.PlayerValue<TValue>(Kiln.EntityId player, string! path) -> TValue
+Kiln.ConfigFile.PlayerValueSource(Kiln.EntityId player, string! path) -> Kiln.PlayerSettingSource
+Kiln.PersonalAttribute.ServerReads.get -> bool
+Kiln.PersonalAttribute.ServerReads.set -> void
+Kiln.PlayerSettingChangedEvent
+Kiln.PlayerSettingChangedEvent.Config.get -> Kiln.ConfigFile!
+Kiln.PlayerSettingChangedEvent.ModId.get -> string!
+Kiln.PlayerSettingChangedEvent.Path.get -> string!
+Kiln.PlayerSettingChangedEvent.Player.get -> Kiln.EntityId
+Kiln.PlayerSettingChangedEvent.Source.get -> Kiln.PlayerSettingSource
+Kiln.PlayerSettingChangedEvent.Value.get -> object?
+Kiln.PlayerSettingSource
+Kiln.PlayerSettingSource.Default = 0 -> Kiln.PlayerSettingSource
+Kiln.PlayerSettingSource.Locked = 2 -> Kiln.PlayerSettingSource
+Kiln.PlayerSettingSource.Player = 1 -> Kiln.PlayerSettingSource
+override Kiln.PlayerSettingChangedEvent.ToString() -> string!

@@ -54,6 +54,8 @@ internal sealed class ConfigNode
     /// <summary>The author's [Personal] hint on the entry, a section around it or the config class: null when none, "" when
     /// marked without a reason, else the reason. A hint for a server's admin only (locked settings).</summary>
     public string? Personal { get; init; }
+    /// <summary>The innermost [Personal] around the entry has ServerReads: its value goes to the server a player joins.</summary>
+    public bool ServerReads { get; init; }
     public string[] Options { get; init; } = [];
     /// <summary>[Range(..., Unit = "m")] of an int or float entry, when valid (<see cref="ConfigSchema.UnitOf"/>); else null.</summary>
     public string? Unit { get; init; }
@@ -119,10 +121,14 @@ internal static class ConfigSchema
     /// <summary><see cref="Build(Type, object, string, bool, int)"/>, with what is wrong with the entries' display tags
     /// ([Swatch], [ItemIcon], a [Range] unit) added to <paramref name="tagWarnings"/> (the tags are dropped, never thrown).</summary>
     public static List<ConfigNode> Build(Type type, object defaults, List<string>? tagWarnings, string prefix = "", bool synced = false, int depth = 0,
-        string? personal = null)
+        string? personal = null, bool serverReads = false)
     {
         if (depth > 8) throw new ArgumentException($"config sections nested deeper than 8 levels at '{prefix}'");
-        if (depth == 0) personal ??= type.GetCustomAttribute<PersonalAttribute>()?.Why;
+        if (depth == 0 && type.GetCustomAttribute<PersonalAttribute>() is { } whole)
+        {
+            personal ??= whole.Why;
+            serverReads |= whole.ServerReads;
+        }
         var nodes = new List<ConfigNode>();
         var members = type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
             .Where(p => p.CanRead && p.GetSetMethod() is not null && p.GetIndexParameters().Length == 0)
@@ -144,12 +150,16 @@ internal static class ConfigSchema
             var comment = m.GetCustomAttribute<CommentAttribute>()?.Text;
             var earlier = m.GetCustomAttributes<EarlierCommentAttribute>().Select(a => a.Text).ToArray();
             var isSynced = synced || m.GetCustomAttribute<SyncedAttribute>() is not null;
-            var isPersonal = m.GetCustomAttribute<PersonalAttribute>()?.Why ?? personal;
+            var mark = m.GetCustomAttribute<PersonalAttribute>();
+            var isPersonal = mark?.Why ?? personal;
+            var isRead = mark?.ServerReads ?? serverReads;
             if (kind == ConfigValueKind.Section)
             {
                 comment ??= memberType.GetCustomAttribute<CommentAttribute>()?.Text;
                 isSynced |= memberType.GetCustomAttribute<SyncedAttribute>() is not null;
-                isPersonal = m.GetCustomAttribute<PersonalAttribute>()?.Why ?? memberType.GetCustomAttribute<PersonalAttribute>()?.Why ?? personal;
+                mark ??= memberType.GetCustomAttribute<PersonalAttribute>();
+                isPersonal = mark?.Why ?? personal;
+                isRead = mark?.ServerReads ?? serverReads;
                 var section = get(defaults);
                 if (section is null)
                 {
@@ -159,9 +169,9 @@ internal static class ConfigSchema
                 var node = new ConfigNode
                 {
                     Key = key, Path = path, ClrType = memberType, Kind = kind, Comment = comment, Earlier = earlier, Synced = isSynced,
-                    Personal = isPersonal, Get = get, Set = set,
+                    Personal = isPersonal, ServerReads = isRead, Get = get, Set = set,
                 };
-                node.Children.AddRange(Build(memberType, section, tagWarnings, path, isSynced, depth + 1, isPersonal));
+                node.Children.AddRange(Build(memberType, section, tagWarnings, path, isSynced, depth + 1, isPersonal, isRead));
                 nodes.Add(node);
                 continue;
             }
@@ -183,7 +193,7 @@ internal static class ConfigSchema
                 Key = key, Path = path, ClrType = memberType, Kind = kind, ElementKind = elementKind, ElementType = elementType,
                 Comment = comment, Earlier = earlier,
                 EarlierDefaults = [.. m.GetCustomAttributes<EarlierDefaultAttribute>().Select(a => ((object?)a.Value, a.Comment))],
-                Min = min, Max = max, Options = options, Synced = isSynced, Personal = isPersonal,
+                Min = min, Max = max, Options = options, Synced = isSynced, Personal = isPersonal, ServerReads = isRead,
                 OptionColors = colors, OptionItems = items,
 #pragma warning disable KILNX033
                 Preview = preview, OptionPreviews = optionPreviews,

@@ -319,8 +319,8 @@ default and **All to defaults** stages every one.
 - Mod pages added with `Ui.AddConfigPage` still show below the generated one.
 
 ## Wire format
-Channels `kiln:content` v1 and `kiln:config` v1, opened by Kiln itself (owner "kiln"), `required: false`. Message
-ids are explicit.
+Channels `kiln:content` v1, `kiln:config` v1 and `kiln:personal` v1, opened by Kiln itself (owner "kiln"),
+`required: false`. Message ids are explicit.
 
 | Channel / id | Direction | Payload |
 |---|---|---|
@@ -329,6 +329,7 @@ ids are explicit.
 | config 0 STATE | server → client | u16 format (1), u32 state id, configs `[str id, str mod, u8 kind, str values JSON]` (at most 512) |
 | config 1 ACK | client → server | u32 state id (the LOCKS state's when one is in use), varint applied, varint refused, str detail |
 | config 2 LOCKS | server → client | u16 format (1), u32 lock state id, u16 part (from 0), u16 parts (0 = nothing locked: use STATE), configs `[str id, str mod, u8 kind, str values JSON]` (at most 512 per part; each part under the channel's message limit) |
+| personal 0 SETTINGS | client → server | u16 format (1), configs `[str id, str values JSON]` (at most 128, 131072 characters of values): the entries marked `[Personal(ServerReads = true)]` of mods the server has, all of them each time (since 0.2.0-dev.33.28, docs/kiln/config.md) |
 | station-menu 0 PART | server → client | u16 format (1), str state id (64 hex), str session (36), u64 generation, u32 raw length, u16 part (from 0), u16 parts (1..4096), u8 codec (1 = raw deflate), bytes data (at most 96 KiB) |
 | station-menu 1 ACK | client → server | str state id, str session, u64 generation, u8 stage (0 stored, 1 applied, 2 refused), str reason (at most 4096 bytes) |
 

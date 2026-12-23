@@ -281,7 +281,8 @@ class Run:
             events = c.get("events") or []
             seq_values = []
             if events:
-                seq_values = [C.event_sequence_value(self.t, self.dec, f"anim_{name}", events, info["duration"])]
+                seq_values = [C.event_sequence_value(self.t, self.dec, f"anim_{name}", events, info["duration"],
+                                                     id_of=lambda i: G.derive(self.mod, "clip-event", f"{name}.{i}"))]
             elif seqs:
                 seq_values = [dict(s, name=f"anim_{name}") for s in seqs]
             if seq_values:

@@ -91,6 +91,10 @@ public sealed record ConfigEntry(string Path, string Type, string? Comment, obje
     /// that locks settings can still send this entry. Mod API 0.2.56.</summary>
     public string? Personal { get; init; }
 
+    /// <summary>The entry is marked <c>[Personal(ServerReads = true)]</c>: a player's game sends its value to the server
+    /// it joins, whose mods read it (<see cref="ConfigFile.PlayerValue"/>). Since 0.2.0-dev.33.28.</summary>
+    public bool ServerReads { get; init; }
+
     /// <summary>The slider step of the entry's <see cref="RangeAttribute"/> (<c>[Range(min, max, step)]</c>): editors
     /// move a slider from <see cref="Min"/> in steps of this size. Null when there is none or it does not suit the
     /// entry (not a positive finite number, larger than <c>Max - Min</c>, too small to change a value of the range,
@@ -155,7 +159,7 @@ public sealed record ConfigEntry(string Path, string Type, string? Comment, obje
 }
 
 /// <summary>A registered config file (see <see cref="Config"/>). Members that change state run on the tick thread.</summary>
-public abstract class ConfigFile
+public abstract partial class ConfigFile
 {
     private readonly List<ConfigNode> _nodes;
     private readonly List<(ConfigNode Node, ConfigNode[] Chain)> _values = new();
@@ -438,6 +442,7 @@ public abstract class ConfigFile
             if (e.PendingRestart || e.FromServer) o["fileValue"] = ConfigSchema.ToJson(node, e.FileValue);
             if (e.FromServer) o["fromServer"] = true;
             if (e.Personal is { } personal) o["personal"] = personal;
+            if (e.ServerReads) o["serverReads"] = true;
             if (e.Min is { } min) o["min"] = min;
             if (e.Max is { } max) o["max"] = max;
             if (e.Step is { } step) o["step"] = step;
@@ -485,6 +490,7 @@ public abstract class ConfigFile
                 ["synced"] = node.Synced,
             };
             if (node.Personal is { } personal) o["personal"] = personal;
+            if (node.ServerReads) o["serverReads"] = true;
             if (node.Min is { } min) o["min"] = min;
             if (node.Max is { } max) o["max"] = max;
             if (node.Step is { } step) o["step"] = step;
@@ -604,7 +610,7 @@ public abstract class ConfigFile
         return new ConfigEntry(node.Path, node.TypeName, node.Comment, node.Default, running, file, node.Min, node.Max,
             node.Options, node.RequiresRestart, node.Synced)
         {
-            FromServer = IsFromServer(node.Path), Personal = node.Personal, Step = node.Step, SoftMin = node.SoftMin, SoftMax = node.SoftMax,
+            FromServer = IsFromServer(node.Path), Personal = node.Personal, ServerReads = node.ServerReads, Step = node.Step, SoftMin = node.SoftMin, SoftMax = node.SoftMax,
 #pragma warning disable KILNX033 // the display tags of mod API 0.2.35 and setting previews
             Unit = node.Unit, Preview = node.Preview, OptionPreviews = node.OptionPreviews,
 #pragma warning restore KILNX033

@@ -2,6 +2,13 @@
   "about": "tools/docs-site/snippets.py: how each C# fence of these pages compiles in managed/tests/Kiln.DocSnippets.Tests. Fences count from 1, C# fences only.",
   "pages": {
     "docs/kiln/services/audio.md": {"cover": "listed", "fences": {"2": {"wrap": "method", "stubs": ["EntityId creature", "float speed"]}, "4": {"wrap": "method", "stubs": ["EntityId horse", "System.Collections.Generic.HashSet<SoundId> hooves"]}, "5": {"wrap": "method", "stubs": ["System.Collections.Concurrent.ConcurrentDictionary<EntityId, float> horses", "System.Collections.Generic.HashSet<SoundId> hooves", "VfxId dust", "Color ground"]}}},
+    "docs/kiln/services/queries.md": {
+      "cover": "listed",
+      "fences": {
+        "4": {"wrap": "method", "stubs": ["System.Collections.Generic.List<WorldPosition> hooves", "void Plant(WorldPosition hoof, double height) { }", "double heading", "WorldPosition chest", "WorldPosition ahead", "void FoldWings(double free) { }"]},
+        "5": {"wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"]}
+      }
+    },
     "docs/kiln/modding/ui-layout-and-client-views.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["void DrawShelf(UiDraw ui) { }"] }
     } },
@@ -71,7 +78,8 @@
     } },
     "docs/kiln/config.md": { "cover": "listed", "fences": {
       "2": { "wrap": "file", "nowarn": ["KILNX033: the display tags are the in-game UI rebuild's experimental surface, as the page says"] },
-      "3": { "wrap": "file" }
+      "3": { "wrap": "file" },
+      "4": { "wrap": "file" }
     } },
     "docs/kiln/modding/pets.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },

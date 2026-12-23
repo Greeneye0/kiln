@@ -292,7 +292,7 @@
         },
         "events": {
           "type": "array",
-          "description": "Timed events inside the clip: {at, sound | vfx | foot: left/right | noise: range, slot, offset, attach, volumeHint}.",
+          "description": "Timed events inside the clip: {at, sound | vfx | foot: left/right | noise: range | ground: kind, slot, offset, attach, volumeHint}.",
           "items": {
             "type": "object",
             "required": ["at"],
@@ -303,6 +303,9 @@
               "vfx": { "$ref": "#/$defs/guidOrInput" },
               "foot": { "enum": ["left", "right"] },
               "noise": { "type": "number", "minimum": 0, "description": "Metres the AI hears it." },
+              "ground": { "enum": ["PlayerDodgerollStart", "PlayerDodgerollEnd", "PlayerFallDamage", "PlayerJump", "PlayerJumpLandSoft", "PlayerJumpLandHard", "PlayerRun", "PlayerSprint", "PlayerWalk", "PlayerSlide", "PlayerLadder", "FlyCrashDown", "FlyLiftOff", "FlyTouchDown", "FlyHoverFlap", "NPCWalk"], "description": "The game's own sound and effect of this kind for the ground under the slot (grass, stone, wood ...)." },
+              "rayOffsetY": { "type": "number", "description": "ground: metres above the slot where the look for ground begins (default 0.5)." },
+              "rayLength": { "type": "number", "exclusiveMinimum": 0, "description": "ground: how far down it looks, in metres (default 1.5)." },
               "slot": { "type": "string" },
               "offset": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
               "attach": { "type": "boolean" },

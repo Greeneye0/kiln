@@ -1785,6 +1785,7 @@ internal static class NetworkStartup
         PlayerGate.Start();  // Players.Kick, the ban list, PlayerLoginEvent (docs/kiln/services/players.md)
         PlayerLanguage.Start();  // Players.LanguageOf: the game language a player's Kiln game reported
         ConfigSync.Start();  // docs/kiln/sync.md
+        PlayerSettingsSync.Start();  // docs/kiln/config.md "Settings the server reads for each player"
         SteamGuardRelay.Start();  // both sides, before any hello: a client's hello lists its channels
         GateNet.Start();  // kiln:gate (the Gate in multiplayer), both sides, before any hello as well
         PlayerHoldProjection.Start();

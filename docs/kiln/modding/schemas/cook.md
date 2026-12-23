@@ -35,7 +35,7 @@ One clip: an animation of the step's glTF file, or (with "from") a clip reworked
 |---|---|---|---|
 | `animation` | string |  | The glTF animation's name. Default: the clip's key. Not with "from". |
 | `blend` | object |  | Mixes in another clip, stretched to this one's length: by "weight" every joint, by "bones" only the named joints (not their children unless "children": true). |
-| `events` | array of object |  | Timed events inside the clip: {at, sound \| vfx \| foot: left/right \| noise: range, slot, offset, attach, volumeHint}. |
+| `events` | array of object |  | Timed events inside the clip: {at, sound \| vfx \| foot: left/right \| noise: range \| ground: kind, slot, offset, attach, volumeHint}. |
 | `from` | string |  | Rework a clip instead of sampling glTF: @input (one of the game's clips, an input of type keen::JointAnimation) or the key of a clip an earlier entry or step made. The operations run in this order, whatever the order of the keys: trim, reverse, speed, mirror, blend, offset. min length 1 |
 | `guid` | [guidOrInput](#guidorinput) |  | Default: follows from the mod and the clip's name. @input with a game clip overrides it. |
 | `loop` | boolean |  | Default `false`. |

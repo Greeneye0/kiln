@@ -26,6 +26,10 @@ Two things to know before anything else:
 | `Doors.State(door)` | `queries.doors` | whether a door is open, closed or unknown, with the door's `DisplayName` ([Doors](#doors)) |
 | `Crops.Of(entity)`, `Crops.IsPlanted(entity)`, `Crops.All(near, radius)` | `queries.crops` | whether an entity is a planted crop's growth stage or the crop itself, as against a wild plant of the same template; every planted crop, nearest first ([Crops](#crops)) |
 | `CropStageEvent` | `queries.crops` | a planted crop's stage appeared: planted, grown, set back, or there when the world loaded ([Crops](#crops)) |
+| `Queries.GroundHeight(world, from, maxDown = 4)` | `queries.cells` | since 0.2.0-dev.33.28: how high the ground is under a point, in the server's world or the player's own game, cheap enough for every frame ([Ground height and shape casts](#ground-height-and-shape-casts-since-020-dev3328)) |
+| `Queries.ShapeCast(world, from, to, shape)` | `queries.cells` | since 0.2.0-dev.33.28: how far a ball or a box is free on a straight way, against terrain and buildings |
+| `Queries.ShroudAt(at)` | `queries.shroud` | since 0.2.0-dev.33.28: whether a point is in the shroud, and whether a player can live there ([The playable area and the shroud](#the-playable-area-and-the-shroud-kiln142-g2)) |
+| `Queries.PlayableBounds()` | `queries.playable_bounds` | since 0.2.0-dev.33.28: the box the game keeps players inside |
 | `Queries.EntitiesInSphere(center, radius, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the sphere, nearest first |
 | `Queries.EntitiesInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the axis-aligned box, nearest to its centre first |
 | `Queries.WaterAt(at)`, `WaterDepth(at, maxRise = 4)`, `WaterArea(center, halfExtent, spacing, maxRise = 0)` | `queries.water` | whether a point is under the server's water and how far the water reaches above it ([Water](#water-since-020-dev3214)) |
@@ -466,18 +470,91 @@ the process and triggers best-effort rollback of any completed stores. Normal wa
 Add, Remove and ClearBox stay independent. Native callers are responsible for their own base and
 zone checks. See the [layout evidence](../../re/world.md#runtime-lakes-and-surfaceheighttokeep).
 
+## Ground height and shape casts (since 0.2.0-dev.33.28)
+
+`Queries.GroundHeight` and `Queries.ShapeCast` read the game's own half-metre cells, in the **server's** world (tick
+thread) or in the world **the player's own game draws** (any thread, also inside a wrap stage on a client program, and on
+a player joined to someone else's server). A mod's client code can ask them every frame: the cells are read in blocks of
+4 m and a block is kept for a quarter of a second, so questions about the same block ask the game for it only once.
+
+**What they see: terrain and buildings.** Not props, placed objects, doors, creatures, players, the rider or water. A
+wall built from building blocks stops a cast; a chest, a tree's model or a fence that is a placed object does not.
+
+```csharp
+// Where each hoof stands, on the player's own game.
+if (!Capabilities.Is("queries.cells")) return;
+foreach (var hoof in hooves)
+{
+    var ground = Queries.GroundHeight(WorldKind.Client, hoof with { Y = hoof.Y + 1 }, maxDown: 3);
+    if (ground.Found && !ground.Inside) Plant(hoof, ground.Height);
+}
+
+// Do spread wings clear the way ahead? A box as wide as the wings, turned with the flight.
+var wings = CastShape.Box(2.0, 0.3, 0.6, yawDegrees: heading);
+var way = Queries.ShapeCast(WorldKind.Client, chest, ahead, wings);
+if (way.Ok && way.Hit) FoldWings(way.Distance);
+```
+
+| | |
+|---|---|
+| `GroundHeight(world, from, maxDown = 4)` | `Found`, `Height`; `Inside` when `from` itself is in the ground (ask from higher up); `Voxel` and `OnBuilding`. Terrain is followed smoothly, a building's block is a flat floor at its top, and a wall beside the point does not lift the ground |
+| `ShapeCast(world, from, to, shape)` | `Hit`, `Distance` (how far the shape's middle gets), `Length`, `Stop`, `StartedInside`, `Free`. `CastShape.Ball(radius)` or `CastShape.Box(halfX, halfY, halfZ, yawDegrees)`, each size at most 4 m; the way at most 64 m. A radius of 0 is a line |
+| `Ok = false` | `WorldNotReady` (that world is not there), `NotLoaded` (the game has not loaded the ground there; a cast says in `Distance` how far it saw the way free), `OutOfGrid` |
+
+**Sound and dust by the ground.** For your own, `Content.TryGetVoxelMaterials()?.Get(ground.Voxel & 0xff)` names the
+ground under a hoof (`Name`: `TerrainStone`, `WoodRough`) and `Queries.WaterDepth` tells water. For the game's own effect,
+exactly on the clip, give the clip a [`ground` event](../modding/animations.md#events-by-the-ground).
+
+The surface between cells is the camera's (`CameraCollisionPolicy.Closer` reads the same cells the same way): a cell's
+fill, smoothly between cell middles. It has not been compared with the drawn ground in the game. A ball's and a box's
+surface is sampled every 0.45 m or closer and stepped 0.25 m or less, so no half-metre block slips through; the cost
+grows with the shape and the length (a ball of 0.5 m over 6 m is about two thousand cell reads of the kept blocks).
+
+**How.** Native table `kiln.queries.cells` v1 (`services/kiln_queries.h`), a second table of kiln.queries: it reads
+through the engine's voxel reader (`build/VoxelGridReady`, `build/VoxelGridRead`, the reader locks the game's own
+readers take), asks whether a tile is loaded first, and writes nothing. A fault turns `queries.cells` off for the process.
+
 ## The playable area and the shroud (kiln#142 G2)
 
-Two read-only answers of the native table, made for kiln-emf's `ground_at` (EMF's checks of a map teleport's landing,
-[emf-parity.md](../emf-parity.md)). No managed member yet.
+`Queries.ShroudAt(at)` (since 0.2.0-dev.33.28) samples the shroud of the server's world with the game's own sampler:
+yes, no, or not known.
+
+```csharp
+// No herd in the shroud: asked when a herd's place is chosen, not every step.
+if (!Capabilities.Is("queries.shroud")) return;
+var shroud = Queries.ShroudAt(place);
+if (!shroud.Ok) return;           // "NotLoaded": ask again later
+if (shroud.InShroud) return;      // shroud.Deadly: a player cannot live there at all
+SpawnHerd(place);
+```
+
+| `ShroudReading` | Says |
+|---|---|
+| `Ok`, `Reason` | `Ok = false`: nothing is known. `NotLoaded` (ask again later), `WorldNotReady`, `NoFog`, `FrameBudget` |
+| `InShroud` | the point is in the shroud |
+| `Kind` | `None`; `Cleared` (shroud a Flame has cleared away); `Shroud` (a player's shroud timer runs); `Deadly` (a level above what the world has reached) |
+| `Deadly` | `Kind == ShroudKind.Deadly` |
+| `Level`, `WorldLevel` | the shroud's level there (0 to 15, -1 without shroud) and the level the world has reached |
+| `OnEdge` | the point is on the shroud's very edge (below) |
+
+The game's sample is a set of weights, sorted as the game sorts them for a creature's fog type: `Cleared` and `None` need
+three quarters of the weight, and so does a level (the lowest that has it). On the very edge nothing has that much, and
+the game keeps what the creature had before. A point has no "before": the larger side answers and `OnEdge` says so, so
+a mod that must not flicker keeps its own last answer.
+
+It counts as one read of the mod's frame budget a call. `Queries.PlayableBounds()` gives the box the game keeps players
+inside (`Min`, `Max`, the margins), any thread; `Ok = false` with `NotSet` before the game has set it.
+
+The native members (kiln#142 G2, made for kiln-emf's `ground_at`, EMF's checks of a map teleport's landing,
+[emf-parity.md](../emf-parity.md)):
 
 | Member | Answers |
 |---|---|
 | `playable_bounds(&result)` | the scene's reset box as the game last set it (`KilnQueryPlayableBounds`): `min` and `max` in metres (box 0: outside its x/z sides the game sends a player back to their altar; `max.y` is its top), the source's two margins as given (not applied to the box), and how many times the game set it in this process. Any thread: a copy |
 | `shroud_sample(owner, &request, &result)` | the game's own shroud sampler at a point (`KilnQueryShroudResult`): whether the fog there is loaded, the 18 weights the game classifies a place by (`[0]` no fog, `[1]` to `[16]` fog levels 0 to 15, `[17]` removed fog) and the server world's progress level (a fog level above it is deadly). Tick thread, between steps, as the ray |
 
-Kiln gives the game's numbers: it does not decide whether a box is a sane playable area or what a sample's weights mean
-(kiln-emf does, with EMF's rules). `ok = 0` says why nothing is known:
+The native table gives the game's numbers: it does not decide whether a box is a sane playable area or what a sample's
+weights mean (`Queries.ShroudAt` sorts them as above; kiln-emf uses EMF's rules). `ok = 0` says why nothing is known:
 
 | Reason | Of | Meaning |
 |---|---|---|
@@ -632,6 +709,8 @@ No surface normal, no cell coordinate, no entity. The position lies a hair befor
 | `kiln.queries` | the service's table is here |
 | `queries.voxel_ray` | the game's voxel ray resolved on this build (a sigdb feature). Turned off for the process if the ray ever faults or the game's data does not look as this build's should |
 | `queries.ground`, `queries.line_of_sight` | built on the ray; off with it |
+| `queries.cells` | the engine's voxel reader resolved (sigdb `build.read`): `GroundHeight` and `ShapeCast`. Turned off for the process if a read faults |
+| `queries.shroud`, `queries.playable_bounds` | the game's shroud sampler and reset-box setter resolved: `ShroudAt`, `PlayableBounds` |
 | `queries.overlap_origins` | entity origins, from `kiln.world` |
 | `queries.doors` | `Doors.State` and `SeeDoors` (since 0.2.0-dev.32.12): needs `kiln.world`, `world.entities`, `world.find`, and `ServerToggleState.state` in `kiln.types`; not the ray |
 | `queries.crops` | `Crops` and `CropStageEvent`: needs `kiln.world` (with template reads), `world.entities`, `world.find`, and `DynamicUpgrade.entityId`, `spawnedLevel` and `Growth` in `kiln.types`; off on a game joined to a server; not the ray |

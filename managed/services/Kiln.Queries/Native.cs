@@ -193,5 +193,9 @@ internal static unsafe partial class QueriesNative
     public static Table* T => _table != null ? _table : (_table = Services.Get<Table>(Service, Version));
 
     /// <summary>For the test kit's next harness: look the table up again.</summary>
-    internal static void Forget() => _table = null;
+    internal static void Forget()
+    {
+        _table = null;
+        _cells = null;
+    }
 }
