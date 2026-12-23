@@ -2183,7 +2183,8 @@
     "capitals": "Umschalt",
     "space": "Leertaste",
     "delete": "Löschen",
-    "clear": "Leeren"
+    "clear": "Leeren",
+    "done": "Fertig"
   },
   "native": {
     "menu": {

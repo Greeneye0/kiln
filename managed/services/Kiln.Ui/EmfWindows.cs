@@ -526,6 +526,8 @@ internal sealed class EmfWindowView
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     private readonly Dictionary<string, Box> _boxes = [];
     private readonly Dictionary<string, int> _seenBoxKeys = [];
+    private readonly EmfWindowBoard _board = new();
+    private bool _pressedA;  // the controller's A went down this frame
     private readonly List<EmfWindowRow> _listRows = [], _footButtons = [];
     private readonly List<int> _captionRows = [];
     private bool _pictures;  // some list row has a picture: every row keeps the slot for one
@@ -655,6 +657,7 @@ internal sealed class EmfWindowView
         {
             _serial = window.Serial;
             _boxes.Clear();
+            _board.Close();
             _focusKey = null;
             _selectedRowKey = null;
             _list.Selected = -1;
@@ -690,6 +693,7 @@ internal sealed class EmfWindowView
                 if (live is null) _boxes.Clear();
                 else foreach (var key in _boxes.Keys.ToArray()) if (!live.Contains(key)) _boxes.Remove(key);
             }
+            _board.Follow(window);
             // the controller's place stays on its row when rows come and go: by key, else on the row the mod marks
             var was = _list.Selected;
             var at = ResolveFocus(_listRows, _focusKey);
@@ -701,6 +705,12 @@ internal sealed class EmfWindowView
         var hints = Hints();
         var hintH = k.U(k.Tokens.Metric(UiMetric.FooterHeight) * 0.7f);
         var body = new UiRect(area.X, area.Y, area.Width, area.Height - hintH - k.U(10));
+        _pressedA = _board.PressedA(UiWidgets.Input);  // every frame, so the A that ends the board does not open it again
+        if (_board.Key is not null)
+        {
+            DrawBoard(ui, k, body, window, service);  // over the whole window: nothing under it takes the controller
+            return;
+        }
         var twoPanes = window.Detail.Count > 0;
         var (book, info) = twoPanes ? k.Split(body) : (body, default);
 
@@ -722,6 +732,36 @@ internal sealed class EmfWindowView
         var (barW, _) = ui.MeasureHintBar(hints);
         ui.PlaceNextWidget(area.X + area.Width - barW, area.Y + area.Height - hintH, area.X + area.Width, area.Y + area.Height);
         ui.HintBar(hints);
+    }
+
+    // The letter board in a pane of its own, in the middle of the window, under what its text box asks for.
+    private void DrawBoard(UiDraw ui, UiKit k, UiRect body, EmfWindowModel window, IEmfWindowService service)
+    {
+        var width = Math.Min(body.Width, k.U(860));
+        var pane = new UiRect(body.X + (body.Width - width) / 2, body.Y, width, body.Height);
+        k.At(pane.X, pane.Y);
+        if (!ui.BeginGamePanel("##kemf.board", UiPanelStyle.Framed, pane.Width / k.Scale, pane.Height / k.Scale)) return;
+        try
+        {
+            float x0 = pane.X + k.U(35), x1 = pane.X + pane.Width - k.U(35), y = pane.Y + k.U(30);
+            y = k.Divider(x0, x1, y, _board.Hint.Length > 0 ? _board.Hint : window.Title, null) + k.U(12);
+            k.At(x0, y);
+            if (ui.BeginChild("##kemf.letters", x1 - x0, Math.Max(k.U(40), pane.Y + pane.Height - k.U(30) - y), UiChildFlags.NavFlattened,
+                    UiWindowFlags.NoBackground))
+            {
+                var key = _board.Key!;
+                if (_board.Draw(ui) is { } text)
+                {
+                    if (_boxes.TryGetValue(key, out var box)) box.Text = text;  // shown until the mod answers, as after Enter
+                    service.Event(window.Serial, EmfWindowNative.InputEvent, key, text);
+                }
+            }
+            ui.EndChild();
+        }
+        finally
+        {
+            ui.EndGamePanel();
+        }
     }
 
     // The left pane: every row but the buttons as a list row, the buttons in the pane's foot.
@@ -879,7 +919,12 @@ internal sealed class EmfWindowView
                                 new UiWidgetOptions { Disabled = r.Disabled }))
                             box.Text = Sanitize(box.Text, limit);
                         var state = ui.LastWidget;
-                        if (state.Submitted)
+                        if (!r.Disabled && EmfWindowBoard.Chosen(state, UiWidgets.Input.Device, _pressedA))
+                        {
+                            box.Typing = false;  // from the next frame the letter board has the text
+                            _board.Open(r, box.Text);
+                        }
+                        else if (state.Submitted)
                         {
                             box.Typing = false;
                             box.From = incoming;
