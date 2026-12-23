@@ -115,6 +115,7 @@ public sealed class ConformanceTests : ContractTest
         ["players.revive"] = "Kiln.Abilities' ReviveConnect, with its other rows (Players.Revive in Kiln.Players names it, since 0.2.0-dev.33.23: the revive program is kiln.abilities')",
         ["creature_control.flight.ridden"] = "Kiln.CreatureControl at its start, with its other rows (RideSeats.TakeOff in Kiln.Gameplay names it, since 0.2.0-dev.33.28; the flight is kiln.creature_control's)",
         ["creature_control.flight.landing"] = "Kiln.CreatureControl at its start, with its other rows (RideSeats.Land in Kiln.Gameplay names it, since 0.2.0-dev.33.28; the landing is kiln.creature_control's)",
+        ["visuals.creature_model"] = "Kiln.Visuals at its start, with its other rows (CreatureRef.Model in Kiln.Creatures names it, since 0.2.0-dev.33.28; the draw is kiln.visuals')",
     };
 
     internal static readonly Dictionary<string, string> ThreadBySide = new(StringComparer.Ordinal)
