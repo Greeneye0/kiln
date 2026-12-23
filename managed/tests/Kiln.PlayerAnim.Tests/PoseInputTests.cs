@@ -468,6 +468,32 @@ public sealed unsafe class PoseInputTests
         Assert.Throws<ArgumentException>(() => Declare(kiln, mod, Sway with { Name = "a/b" }));
     });
 
+    [Fact]
+    public void A_blend_the_native_side_could_not_be_told_is_refused() => Run((kiln, mod) =>
+    {
+        void Refused(PlayerAnimBlend blend, string reason)
+        {
+            var answer = Declare(kiln, mod, new PlayerAnimPose("sway") { Blend = blend });
+            Assert.Equal((PlayerAnimStateStatus.Refused, reason), (answer.Status, answer.Reason));
+        }
+        PlayerAnimBlend Side() => new() { Input = "side", Clips = { ["-1"] = "left", ["1"] = "right" } };
+        foreach (var smoothing in new[] { double.NaN, double.PositiveInfinity })
+            Refused(Side() with { Smoothing = smoothing }, "blend: smoothing: -1 (none) or more, and finite at game precision");
+        Refused(Side() with { Clips = null! }, "blend: a blend, its Clips or its Nested is null");
+        Refused(Side() with { Nested = new Dictionary<string, PlayerAnimBlend> { ["0"] = null! } }, "blend 0: a blend, its Clips or its Nested is null");
+        Assert.Equal("", _json);
+    });
+
+    [Fact]
+    public void A_blend_that_holds_itself_is_refused() => Run((kiln, mod) =>
+    {
+        var blend = new PlayerAnimBlend { Input = "side", Clips = { ["-1"] = "left", ["1"] = "right" } };
+        blend.Nested["0"] = blend;
+        var answer = Declare(kiln, mod, new PlayerAnimPose("sway") { Blend = blend });
+        Assert.Equal((PlayerAnimStateStatus.Refused, "blend 0 0 0 0: blends go 4 deep at most"), (answer.Status, answer.Reason));
+        Assert.Equal("", _json);
+    });
+
     private static BootContext Frame()
     {
         var frame = typeof(DefineTests).GetMethod("Frame", BindingFlags.Static | BindingFlags.NonPublic)!;

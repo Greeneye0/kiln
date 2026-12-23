@@ -153,8 +153,7 @@ public static unsafe partial class PlayerAnimStates
             return Result(PlayerAnimStateStatus.Refused, "the player animation runtime is unavailable");
         if (pose.Blend is not null && pose.Clip is not null) return Result(PlayerAnimStateStatus.Refused, "a pose has a clip or a blend, not both");
         if (pose.Blend is null && string.IsNullOrEmpty(pose.Clip)) return Result(PlayerAnimStateStatus.Refused, "a pose needs a clip or a blend");
-        if (pose.Blend is not null && Twice(pose.Blend) is { } value)
-            return Result(PlayerAnimStateStatus.Refused, $"blend: \"{value}\" has a clip and a blend");
+        if (pose.Blend is not null && Wrong(pose.Blend, "blend", 1) is { } wrong) return Result(PlayerAnimStateStatus.Refused, wrong);
         var (rc, report) = CallDefine(table, PoseJson(boot.ModId, boot.Generation, pose));
         if (rc == PlayerAnimNative.Ok) return Result(PlayerAnimStateStatus.Pending, StagedForMerge);
         var (_, reason) = ReportEntry(report, pose.Name);
@@ -163,11 +162,17 @@ public static unsafe partial class PlayerAnimStates
 
     private const string PoseLike = "SM_Main/Parry_FullBody";
 
-    private static string? Twice(PlayerAnimBlend blend)
+    private const int BlendDepth = 4; // playerstates.BLEND_DEPTH
+
+    // What the JSON for the native side cannot carry; the native side checks the rest. The depth also ends a blend that holds itself.
+    private static string? Wrong(PlayerAnimBlend? blend, string at, int depth)
     {
-        foreach (var (value, inner) in blend.Nested)
-            if (blend.Clips.ContainsKey(value)) return value;
-            else if (Twice(inner) is { } deeper) return deeper;
+        if (depth > BlendDepth) return $"{at}: blends go {BlendDepth} deep at most";
+        if (blend is not { Clips: { } clips, Nested: { } nested }) return $"{at}: a blend, its Clips or its Nested is null";
+        if (blend.Smoothing is { } smoothing && !double.IsFinite(smoothing)) return $"{at}: smoothing: -1 (none) or more, and finite at game precision";
+        foreach (var (value, inner) in nested)
+            if (clips.ContainsKey(value)) return $"{at}: \"{value}\" has a clip and a blend";
+            else if (Wrong(inner, $"{at} {value}", depth + 1) is { } deeper) return deeper;
         return null;
     }
 
