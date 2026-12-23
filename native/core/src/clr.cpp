@@ -121,7 +121,7 @@ static bool load_host() {
     }
     if (set_writer) set_writer(&error_writer);
     if (const auto range = fit_gc_region_range())
-        KLOG_W("clr: this process cannot reserve 16 GB of address space beside the game (a virtual memory limit: ulimit -v, LimitAS=); .NET's heap can reach %.1f GB", static_cast<double>(range) / (1ull << 30));
+        KLOG_W("clr: a virtual memory limit on this process (ulimit -v, LimitAS=) leaves too little address space for .NET's usual 16 GB beside the game; the mods' .NET heap can grow to %.1f GB", static_cast<double>(range) / (1ull << 30));
     const std::wstring exe = paths().exe.wstring();
     const std::wstring dotnet_root = root.wstring();
     hostfxr_initialize_parameters params{sizeof(params), exe.c_str(), dotnet_root.c_str()};
