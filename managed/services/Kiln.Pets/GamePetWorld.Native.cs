@@ -40,6 +40,19 @@ internal sealed unsafe partial class GamePetWorld
         return false;
     }
 
+    // the row of a body that lives on goes (kiln.pets refuses while it is going down)
+    private bool NativeLoose(PetBody body, out string? reason)
+    {
+        reason = null;
+        var t = Native;
+        if (t == null || Tag(body).Control is not { } c) return true;
+        var b = new PetsNative.Binding { Size = (uint)sizeof(PetsNative.Binding), Flags = PetsNative.BindLoose, Body = PetsNative.Key(c.Key) };
+        var rc = t->Bind(0, &b);
+        if (rc is PetsNative.Ok or PetsNative.NotFound) return true;
+        reason = $"BodyDowned: the guard keeps its row (the body is going down, {rc})";
+        return false;
+    }
+
     private bool NativeActivate(PetBody body, out string? reason)
     {
         reason = null;

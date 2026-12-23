@@ -23,9 +23,21 @@ internal sealed record PetBodyRequest
     public bool Preview { get; init; }
 }
 
+/// <summary>A creature of the world under Kiln's hold, on its way to being a pet's body.</summary>
+internal sealed class PetHeld(EntityRef creature, ulong worldEpoch)
+{
+    public EntityRef Creature { get; } = creature;
+    public ulong WorldEpoch { get; } = worldEpoch;
+    /// <summary>The world's own state for it.</summary>
+    public object? Tag { get; set; }
+}
+
 /// <summary>A body the world made for a pet (a staging body until <see cref="IPetWorld.Activate"/>).</summary>
 internal sealed class PetBody(EntityRef entity, ulong worldEpoch, ulong generation)
 {
+    /// <summary>It is a creature of the world that was taken over, not one the world made: it is let go, never destroyed,
+    /// while it is not a pet's live body yet.</summary>
+    public bool Taken { get; init; }
     public EntityRef Entity { get; } = entity;
     public ulong WorldEpoch { get; } = worldEpoch;
     public ulong Generation { get; } = generation;
@@ -82,6 +94,19 @@ internal interface IPetWorld
     PetBodyPoll Poll(PetBody body, double since, out string? reason);
     /// <summary>A ready staging body becomes the pet's live body (its native row activated, its base lease taken).</summary>
     bool Activate(PetBody body, out string? reason);
+    /// <summary>Holds a creature of the world that may become a pet's body: the broker's preparation lease (its AI stands
+    /// still). Null with the reason: nothing changed.</summary>
+    PetHeld? HoldCreature(EntityRef creature, PetId pet, out string? reason);
+    /// <summary>Whether the held creature can be taken yet; Failed after its bound with the reason.</summary>
+    PetBodyPoll PollHeld(PetHeld held, double since, out string? reason);
+    /// <summary>Lets a held creature go as it was.</summary>
+    void FreeCreature(PetHeld held);
+    /// <summary>The held creature becomes a staging body, as <see cref="CreateBody"/>'s is. Null with the reason: the
+    /// creature is free again, as it was.</summary>
+    PetBody? TakeBody(PetHeld held, PetBodyRequest request, out string? reason);
+    /// <summary>A body stops being a pet's and lives on as a creature: unguarded, on its own side and AI again. False with
+    /// the reason: it stays as it was.</summary>
+    bool TurnLoose(PetBody body, out string? reason);
     /// <summary>The body now.</summary>
     PetBodyReading Read(PetBody body);
     /// <summary>Whether a body's maximum can be set here at all.</summary>

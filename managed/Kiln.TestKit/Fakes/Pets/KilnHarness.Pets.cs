@@ -287,6 +287,33 @@ internal sealed class KitPetWorld : IPetWorld
     // the kit's world has no creatures of its own to adopt: Pets.Adopt answers SourceGone, and nothing is removed
     public PetSourceReading? ReadSource(EntityRef creature) => null;
     public bool RemoveSource(EntityRef creature) => false;
+
+    // nor one to take as a body: Pets.SummonInto answers SourceGone; a pet set free loses its body here
+    public PetHeld? HoldCreature(EntityRef creature, PetId pet, out string? reason)
+    {
+        reason = "SourceGone: the creature is not there";
+        return null;
+    }
+
+    public PetBodyPoll PollHeld(PetHeld held, double since, out string? reason)
+    {
+        reason = "SourceGone: the creature is not there";
+        return PetBodyPoll.Failed;
+    }
+
+    public void FreeCreature(PetHeld held) { }
+
+    public PetBody? TakeBody(PetHeld held, PetBodyRequest request, out string? reason)
+    {
+        reason = "SourceGone: the creature is not there";
+        return null;
+    }
+
+    public bool TurnLoose(PetBody body, out string? reason)
+    {
+        reason = null;
+        return Retire(body, PetChangeCause.Request);
+    }
 }
 
 /// <summary>The kit's save for the roster: records in memory, no staging (a test of save receipts uses Kiln.Pets.Tests').</summary>

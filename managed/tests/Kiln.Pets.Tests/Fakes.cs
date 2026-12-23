@@ -23,8 +23,8 @@ internal sealed class FakeWorld : IPetWorld
     public readonly Dictionary<uint, FakeBody> Bodies = [];
     public readonly List<string> Log = [];
     /// <summary>The calls that throw while they are named here, every time (a fault no request caused): create, poll,
-    /// activate, read, retire, order, hostility, health, ground, source, decor, hold. <see cref="FakeBody.Faulty"/>: the same for one
-    /// body.</summary>
+    /// activate, read, retire, order, hostility, health, ground, source, decor, hold, take, loose. <see cref="FakeBody.Faulty"/>:
+    /// the same for one body.</summary>
     public readonly HashSet<string> Faulty = [];
     public readonly Dictionary<string, int> Faults = [];
     public readonly List<FakeBody> Made = [];   // every body there ever was, also those gone
@@ -248,6 +248,85 @@ internal sealed class FakeWorld : IPetWorld
         At("source");
         if (RemoveRefuses || !Sources.Remove(creature.Id.Value)) return false;
         Removed.Add(creature.Id.Value);
+        return true;
+    }
+
+    // ---- a creature of the world as a body (its Sources entry says what it is) ----
+
+    public string? HoldRefusal, TakeRefusal, HeldLost, LooseRefusal;
+    public int HoldSteps = 1;                                  // steps before the broker has a held creature
+    public readonly Dictionary<uint, int> Held = [];
+    public readonly List<uint> Freed = [], Taken = [], Loose = [];
+
+    public PetHeld? HoldCreature(EntityRef creature, PetId pet, out string? reason)
+    {
+        At("take");
+        var id = creature.Id.Value;
+        reason = HoldRefusal ?? (Held.ContainsKey(id) ? "Busy: the creature is being taken already"
+            : Sources.ContainsKey(id) ? null : "SourceGone: the creature is not there");
+        if (reason is not null) return null;
+        Held[id] = HoldSteps;
+        return new PetHeld(creature, WorldEpoch);
+    }
+
+    public PetBodyPoll PollHeld(PetHeld held, double since, out string? reason)
+    {
+        var id = held.Creature.Id.Value;
+        reason = !Sources.ContainsKey(id) ? "SourceGone: the creature is not there" : HeldLost;
+        if (reason is not null) return PetBodyPoll.Failed;
+        if (Held[id] <= 0) return PetBodyPoll.Ready;
+        Held[id]--;
+        if (Now - since < 5) return PetBodyPoll.Pending;
+        reason = "BodyNotReady: the creature was not ready within 5 s";
+        return PetBodyPoll.Failed;
+    }
+
+    public void FreeCreature(PetHeld held)
+    {
+        if (Held.Remove(held.Creature.Id.Value)) Freed.Add(held.Creature.Id.Value);
+    }
+
+    public PetBody? TakeBody(PetHeld held, PetBodyRequest request, out string? reason)
+    {
+        At("take");
+        var id = held.Creature.Id.Value;
+        reason = TakeRefusal;
+        if (reason is not null)
+        {
+            FreeCreature(held);
+            return null;
+        }
+        Held.Remove(id);
+        var src = Sources[id];
+        Sources[id] = src with { IsPet = true };
+        var max = request.MaxHealth > 0 ? request.MaxHealth : src.HealthMax > 0 ? src.HealthMax : 100;
+        var b = new FakeBody
+        {
+            Entity = id, Position = request.Position, ReadyIn = ReadySteps, Request = request, Max = max,
+            Natural = src.HealthMax > 0 ? src.HealthMax : 100,
+        };
+        b.Health = Math.Clamp(PetRecord.HealthOf(request.HealthFraction, max), 1, max);
+        Bodies[id] = b;
+        Made.Add(b);
+        Taken.Add(id);
+        Log.Add($"take {id} for {request.Pet}");
+        return new PetBody(held.Creature, WorldEpoch, ++_gen) { Tag = b, Taken = true };
+    }
+
+    public bool TurnLoose(PetBody body, out string? reason)
+    {
+        At("loose", body);
+        var id = body.Entity.Id.Value;
+        if (!Bodies.TryGetValue(id, out var b)) reason = "BodyGone: the pet's body is gone";
+        else if (b.Riders > 0) reason = "ControlRefused: somebody rides it";
+        else if (b.DownPending) reason = "BodyDowned: it is going down";
+        else reason = LooseRefusal;
+        if (reason is not null) return false;
+        Bodies.Remove(id);
+        Loose.Add(id);
+        var was = Sources.TryGetValue(id, out var s) ? s : new PetSourceReading(true, false, false, default, 0, 0);
+        Sources[id] = was with { IsPet = false, Health = b!.Health, HealthMax = b.Natural };
+        Log.Add($"loose {id}");
         return true;
     }
 

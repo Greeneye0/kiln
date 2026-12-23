@@ -121,6 +121,10 @@ internal sealed partial class GamePetWorld : IPetWorld
         public double HealthFraction = 1;
         public bool HealthSet;
         public int MaxTries;
+        // its side before it was the players' (given back when it is let go); a taken creature's level and scale too
+        public Faction? FormerFaction;
+        public int? FormerLevel;
+        public float? FormerScale;
         public PetBodyRequest Request = null!;
         public PetControl? Control { get; set; }
         public string Definition => Request.Definition.Id;
@@ -224,11 +228,13 @@ internal sealed partial class GamePetWorld : IPetWorld
     {
         reason = null;
         // the players' side, at once (the guard's rows and the broker's lease come with packages 3 and 5)
+        Faction? former = null;
         try
         {
             PetsRuntime.As(definer, () =>
             {
                 var c = Creatures.Of(e);
+                former = c.Faction;
                 c.Faction = decor ? Faction.Environment : Faction.PlayerAlly;
                 if (request.Creature.Variant is not null) c.Level = request.Level;
                 if (Math.Abs(request.Definition.Level.Scale - 1) > 1e-6) c.Scale = (float)request.Definition.Level.Scale;
@@ -244,7 +250,7 @@ internal sealed partial class GamePetWorld : IPetWorld
         try { body = EntityRef.Of(e); }
         catch (Exception x) when (x is NotSupportedException or InvalidOperationException) { body = new EntityRef(e, 0); }
         if (body.IsNone) body = new EntityRef(e, 0);
-        var pb = new PetBody(body, WorldEpoch, ++_generations) { Tag = new BodyTag { HealthFraction = request.HealthFraction, Request = request } };
+        var pb = new PetBody(body, WorldEpoch, ++_generations) { Tag = new BodyTag { HealthFraction = request.HealthFraction, Request = request, FormerFaction = former } };
         if (!Attach(pb, request, out reason)) return Abandon(pb, reason);
         _live[pb.Generation] = pb;
         PetsRuntime.BodyMade(e);

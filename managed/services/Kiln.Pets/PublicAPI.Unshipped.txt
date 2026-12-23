@@ -16,3 +16,21 @@ Kiln.PetRefusal.NoHealth = 73 -> Kiln.PetRefusal
 Kiln.PetSnapshot.OwnMaxHealth.get -> int?
 Kiln.PetSnapshot.OwnMaxHealth.init -> void
 static Kiln.Pets.SetMaxHealth(Kiln.PlayerRef owner, Kiln.PetId pet, int? maximum, Kiln.PetRequest! request) -> System.Threading.Tasks.Task<Kiln.PetResult!>!
+Kiln.PetAdoptOptions.KeepBody.get -> bool
+Kiln.PetAdoptOptions.KeepBody.init -> void
+Kiln.PetRefusal.AlreadyOut = 77 -> Kiln.PetRefusal
+Kiln.PetRefusal.CreatureLinked = 75 -> Kiln.PetRefusal
+Kiln.PetRefusal.CreatureSaved = 74 -> Kiln.PetRefusal
+Kiln.PetRefusal.Downed = 76 -> Kiln.PetRefusal
+Kiln.PetSummonIntoOptions
+Kiln.PetSummonIntoOptions.<Clone>$() -> Kiln.PetSummonIntoOptions!
+Kiln.PetSummonIntoOptions.Equals(Kiln.PetSummonIntoOptions? other) -> bool
+Kiln.PetSummonIntoOptions.KeepHealth.get -> bool
+Kiln.PetSummonIntoOptions.KeepHealth.init -> void
+Kiln.PetSummonIntoOptions.PetSummonIntoOptions() -> void
+override Kiln.PetSummonIntoOptions.Equals(object? obj) -> bool
+override Kiln.PetSummonIntoOptions.GetHashCode() -> int
+override Kiln.PetSummonIntoOptions.ToString() -> string!
+static Kiln.PetSummonIntoOptions.operator !=(Kiln.PetSummonIntoOptions? left, Kiln.PetSummonIntoOptions? right) -> bool
+static Kiln.PetSummonIntoOptions.operator ==(Kiln.PetSummonIntoOptions? left, Kiln.PetSummonIntoOptions? right) -> bool
+static Kiln.Pets.SummonInto(Kiln.PlayerRef owner, Kiln.PetId pet, Kiln.EntityRef creature, Kiln.PetRequest! request, Kiln.PetSummonIntoOptions? options = null) -> System.Threading.Tasks.Task<Kiln.PetResult!>!

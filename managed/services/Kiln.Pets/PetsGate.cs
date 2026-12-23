@@ -13,7 +13,7 @@ internal static unsafe class PetsGate
     // the action of a request kind in petState's schema (null: not one of its actions)
     internal static string? ActionOf(PetRoster.Kind kind) => kind switch
     {
-        PetRoster.Kind.Summon or PetRoster.Kind.LoginSummon => "summon",
+        PetRoster.Kind.Summon or PetRoster.Kind.LoginSummon or PetRoster.Kind.SummonInto => "summon",
         PetRoster.Kind.Dismiss => "dismiss",
         PetRoster.Kind.Command => "command",
         PetRoster.Kind.Revive => "revive",

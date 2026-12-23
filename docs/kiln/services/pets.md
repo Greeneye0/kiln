@@ -236,6 +236,42 @@ leaves it Ready). Kiln.Taming's `TamingDefinition.Pet` still grants and summons 
 taming records no tamer, so a mod adopts on `NativeTamedEvent` by its own rule (or on the attribution Kiln.Taming may
 give).
 
+### A creature itself as the pet's body (since 0.2.0-dev.33.28)
+
+`Pets.SummonInto(owner, pet, creature, request, options)` makes a creature that is in the world the body of a pet its
+owner keeps: the same entity, no second body and no moment without one. `PetAdoptOptions.KeepBody` does the same for a
+creature that becomes a new pet.
+
+```csharp
+// a wild horse the owner has just won over: it stays where it is and is theirs
+PetResult r = await Pets.Adopt(player, "war:horse", horse, PetRequest.New(), new PetAdoptOptions { KeepBody = true });
+if (!r.Ok) return;   // nothing changed: no record, and the horse is as it was
+// with that pet put away, another horse can become its body
+await Pets.Dismiss(player, r.Pet!.Id, PetRequest.New());
+await Pets.SummonInto(player, r.Pet.Id, other, PetRequest.New(), new PetSummonIntoOptions { KeepHealth = true });
+```
+
+- **What happens.** The creature is held first (the broker's preparation lease: its AI and steering off), then guarded,
+  put on the players' side at the pet's level and scale, and made live as a summoned body is. The pet keeps its own share
+  of health unless `KeepHealth` (for `KeepBody` the default is the creature's share, for `SummonInto` the pet's own). The
+  call answers once the body is live. A refusal or a failure on the way lets the creature go as it was; nothing destroys it.
+- **Which creature.** The definition's creature, alive, no player, no pet's body (`CreatureMismatch`, `SourceDead`,
+  `NotACreature`, `AlreadyAPet`, `SourceGone`). `CreatureSaved`: the game saves it with the world (no `DoNotSave`), so a
+  restart would bring it back beside the pet. `CreatureLinked`: the game removes it by itself (its spawner's despawn or a
+  life time). A creature a mod spawned with the transient flag is neither. Bosses, villagers and unknown kinds cannot be a
+  pet's creature at all (`CreatureUnsupported`).
+- **The pet.** `Downed` (a downed pet gets a body by its revive only) and `AlreadyOut` (it has a body) refuse. The owner's
+  live limits apply, creatures being taken included (`Capacity`).
+- **Leases.** `ControlRefused`: another owner holds a lease of the creature. A mod that drives it releases its own lease
+  before the call, in the same step. A creature block with a brain of its own holds one for as long as the brain runs.
+- **The mod that spawned it** must forget it: its despawn-on-unload no longer applies (a creature block's variant spawn),
+  and a timer or a list of the mod's that removes it would take the pet's body (the pet then counts as downed).
+- **Loot and AI.** While it is a pet it is never marked dead, so it drops nothing and gives no experience; the game's AI
+  is held off as on any pet.
+- **Saved state.** The body is never saved. The pet is in its owner's record: after a restart, and after a dismiss, its
+  summon makes a new body of the definition's creature. What a mod stored on the entity goes with the entity; Kiln.Pets
+  stores nothing there.
+
 ## Bodies, the broker and following
 
 A body is spawned transient (never saved), on the players' side, at its level and scale, and bound in the same tick to
@@ -658,6 +694,8 @@ Native, in the pinned broker DLL, POD records, no managed code on a worker:
 
 Table: `bind`, `activate`, `inspect_body`, `collect_dirty`, `retire_binding`, `death_policy`, `hit_policy`, `involved`,
 `set_owner_entity`, `set_hostile`, `withdraw` (records 96/80/56 bytes, pack 8; the header documents every field).
+`bind` with `KILN_PET_BIND_LOOSE` (since 0.2.0-dev.33.28) drops the row of a body that stays in the world as nobody's pet;
+a row that is DownPending or ProtectionLost stays.
 
 ## The owner's view and the bar
 

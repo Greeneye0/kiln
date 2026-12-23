@@ -154,9 +154,10 @@
     "docs/kiln/services/pets.md": { "cover": "all", "fences": {
       "1": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
       "2": { "wrap": "method", "stubs": ["PlayerRef player", "PetId pet"] },
-      "3": { "wrap": "method" },
-      "4": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
-      "5": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" }
+      "3": { "wrap": "method", "stubs": ["PlayerRef player", "EntityRef horse", "EntityRef other"] },
+      "4": { "wrap": "method" },
+      "5": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
+      "6": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" }
     } },
     "docs/kiln/services/taming.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["ItemId meat", "ItemId whistle"] },

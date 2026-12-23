@@ -185,6 +185,11 @@ public sealed unsafe partial class FarOrderTests : IDisposable
         public bool HoldDecor(PetBody decor) => _w.HoldDecor(decor);
         public PetSourceReading? ReadSource(EntityRef creature) => _w.ReadSource(creature);
         public bool RemoveSource(EntityRef creature) => _w.RemoveSource(creature);
+        public PetHeld? HoldCreature(EntityRef creature, PetId pet, out string? reason) => _w.HoldCreature(creature, pet, out reason);
+        public PetBodyPoll PollHeld(PetHeld held, double since, out string? reason) => _w.PollHeld(held, since, out reason);
+        public void FreeCreature(PetHeld held) => _w.FreeCreature(held);
+        public PetBody? TakeBody(PetHeld held, PetBodyRequest request, out string? reason) => _w.TakeBody(held, request, out reason);
+        public bool TurnLoose(PetBody body, out string? reason) => _w.TurnLoose(body, out reason);
     }
 
     // ---- driving ----

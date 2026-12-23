@@ -225,8 +225,9 @@ public static partial class Pets
     /// the definition's creature (its template), alive, and no player or pet. The owner's character gets a Ready record of
     /// <paramref name="definition"/> (<see cref="PetGrantedEvent"/>), with the creature's share of health when
     /// <see cref="PetAdoptOptions.KeepHealth"/>; then, as the options say, the creature's own body is removed (the pet's
-    /// body is Kiln's transient one, so the world never has both) and the pet is summoned. Who adopts what, and when, is the
-    /// mod's choice: the game records no tamer (Kiln.Taming's attribution may name one).</summary>
+    /// body is Kiln's transient one, so the world never has both) and the pet is summoned. With
+    /// <see cref="PetAdoptOptions.KeepBody"/> the creature itself is the pet's body instead. Who adopts what, and when, is
+    /// the mod's choice: the game records no tamer (Kiln.Taming's attribution may name one).</summary>
     /// <returns>Ok with the new record (before its summon); else <c>DefinitionUnknown</c>, <c>CreatureUnknown</c>,
     /// <c>CreatureUnsupported</c>, <c>SourceGone</c>, <c>NotACreature</c>, <c>AlreadyAPet</c>, <c>SourceDead</c>,
     /// <c>CreatureMismatch</c>, <c>Capacity</c>, <c>OwnerOffline</c>, ... A refusal changes nothing (the creature stays).</returns>
@@ -240,13 +241,50 @@ public static partial class Pets
         Check(request);
         var r = Roster("Pets.Adopt");
         var o = options ?? new PetAdoptOptions();
-        if (o.Summon) Require(Caps.Summon);
+        if (o.Summon || o.KeepBody) Require(Caps.Summon);
         var who = r.World.Owner(owner, out var why);
         if (who is null) return Task.FromResult(new PetResult(false, why ?? "OwnerOffline", null, request.RequestId, []));
         return r.Submit(new PetRoster.Op
         {
             Kind = PetRoster.Kind.Adopt, OperationId = request.RequestId, OwnerKey = who.Value.Key, Who = owner, Definition = definition, Target = creature,
-            Adopt = o, Payload = $"adopt|{definition}|{creature.Id.Value}:{creature.Serial}|{o.KeepHealth}|{o.RemoveSource}|{o.Summon}",
+            Adopt = o, Payload = $"adopt|{definition}|{creature.Id.Value}:{creature.Serial}|{o.KeepHealth}|{o.RemoveSource}|{o.Summon}{(o.KeepBody ? "|keepbody" : "")}",
+        });
+    }
+
+    /// <summary>Gives a pet that is away a creature of the world as its body, as it stands: no second body and no moment
+    /// without one (a horse of a herd that is now the player's). The creature must be the definition's creature, alive, no
+    /// player and no pet's body, and one the world would lose anyway: never saved (the game's creatures placed by hand, and
+    /// those made with <c>SpawnFlags.Transient</c>) and not removed by the game by itself. It becomes the pet's protected
+    /// body as a summoned one is: the players' side, the pet's level, following; its own health and loot no longer apply.
+    /// <see cref="Dismiss"/> removes it like any pet's body, and the next <see cref="Summon"/> makes a new one.
+    /// <para>While another mod holds the creature (<c>CreatureControl</c>), or one is riding it, the call is refused: release
+    /// your own lease in the same step as this call, and there is no gap.</para></summary>
+    /// <param name="owner">The pet's owner, in game.</param>
+    /// <param name="pet">The pet (Ready and away).</param>
+    /// <param name="creature">The creature that becomes its body.</param>
+    /// <param name="request">The request (a new request id).</param>
+    /// <param name="options">Whether the pet takes the creature's health share (default: it keeps its own).</param>
+    /// <returns>Ok with the live pet; else <c>Downed</c>, <c>AlreadyOut</c>, <c>Capacity</c>, <c>SourceGone</c>,
+    /// <c>NotACreature</c>, <c>AlreadyAPet</c>, <c>SourceDead</c>, <c>CreatureMismatch</c>, <c>CreatureSaved</c>,
+    /// <c>CreatureLinked</c>, <c>ControlRefused</c>, <c>BodyNotReady</c>, <c>ProtectionUnavailable</c>, <c>Busy</c>, ... A
+    /// refusal changes nothing: the pet stays away and the creature is as it was.</returns>
+    /// <exception cref="ArgumentException">No pet, no owner, no creature, or an empty request id.</exception>
+    /// <exception cref="KilnUnavailableException">The capability the call needs is off (named in its message).</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <remarks>Since 0.2.0-dev.33.28.</remarks>
+    /// <example><code>
+    /// PetResult r = await Pets.SummonInto(player, pet, horse, PetRequest.New());
+    /// </code></example>
+    [ServerOnly, TickThreadOnly, RequiresCapability(Caps.Summon)]
+    public static Task<PetResult> SummonInto(PlayerRef owner, PetId pet, EntityRef creature, PetRequest request, PetSummonIntoOptions? options = null)
+    {
+        if (creature.IsNone) throw new ArgumentException("no creature", nameof(creature));
+        var keep = options?.KeepHealth ?? false;
+        return Request(PetRoster.Kind.SummonInto, "Pets.SummonInto", Caps.Summon, owner, pet, request, o =>
+        {
+            o.Target = creature;
+            o.KeepHealth = keep;
+            o.Payload += $"|{creature.Id.Value}:{creature.Serial}|{keep}";
         });
     }
 
@@ -570,6 +608,18 @@ public sealed record PetAdoptOptions
     public bool RemoveSource { get; init; } = true;
     /// <summary>The pet is summoned right after (a body next to its owner; a refused summon leaves it Ready). Default true.</summary>
     public bool Summon { get; init; } = true;
+    /// <summary>The creature itself is the new pet's body, as <see cref="Pets.SummonInto"/> takes one: no second body, no
+    /// gap. <see cref="RemoveSource"/> and <see cref="Summon"/> are not looked at, the answer comes once the body is live,
+    /// and a refusal leaves no record and the creature as it was. Default false. Since 0.2.0-dev.33.28.</summary>
+    public bool KeepBody { get; init; }
+}
+
+/// <summary>How <see cref="Pets.SummonInto"/> treats the creature. Since 0.2.0-dev.33.28.</summary>
+public sealed record PetSummonIntoOptions
+{
+    /// <summary>The pet takes the creature's share of health. False (default): the pet keeps its own, and the creature's
+    /// body is set to it.</summary>
+    public bool KeepHealth { get; init; }
 }
 
 /// <summary>A pet definition was registered or replaced (<see cref="Pets.Define"/>). Posted on the tick thread, at the

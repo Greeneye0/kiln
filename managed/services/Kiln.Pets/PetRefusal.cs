@@ -163,6 +163,15 @@ public enum PetRefusal
     GroundNotLooked = 72,
     /// <summary><see cref="Pets.SetMaxHealth"/>: the pet's body has no health (the game's peaceful wildlife).</summary>
     NoHealth = 73,
+    /// <summary>A creature as the body (<see cref="Pets.SummonInto"/>, <see cref="PetAdoptOptions.KeepBody"/>): the game
+    /// saves it with the world, so it would be back after a restart beside the pet.</summary>
+    CreatureSaved = 74,
+    /// <summary>A creature as the body: the game removes it by itself (its spawner or its life time).</summary>
+    CreatureLinked = 75,
+    /// <summary><see cref="Pets.SummonInto"/>: the pet is down; it gets a body by its revive.</summary>
+    Downed = 76,
+    /// <summary><see cref="Pets.SummonInto"/>: the pet has a body already.</summary>
+    AlreadyOut = 77,
 }
 
 /// <summary>A reason's first word as a refusal value (Kiln.Pets and Kiln.Taming share it).</summary>
