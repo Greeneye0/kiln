@@ -211,6 +211,10 @@ static_assert(sizeof(KilnItemsReplaceRequest) == 72 && offsetof(KilnItemsReplace
               offsetof(KilnItemsReplaceRequest, reserved) == 68);
 static_assert(KILN_ITEMS_REPLACE_SOCKET_NONE == 0u && KILN_ITEMS_REPLACE_SOCKET_EMPTY == 1u);
 static_assert(KILN_ITEMS_REPLACE_LINKED == 0x4000u && KILN_ITEMS_HAS_REPLACE_LINKED == 0x10u);
+// 1.0 (GitHub #416): a whole plain stack replaced (KILN_ITEMS_REPLACE_STACK)
+static_assert(sizeof(KilnItemsStackReplaceRequest) == 72 && offsetof(KilnItemsStackReplaceRequest, old_item) == 56 &&
+              offsetof(KilnItemsStackReplaceRequest, old_count) == 60 && offsetof(KilnItemsStackReplaceRequest, reserved) == 64);
+static_assert(KILN_ITEMS_REPLACE_STACK == 0x20000u && KILN_ITEMS_HAS_REPLACE_STACK == 0x100u);
 // 0.2.0-dev.32.11 (checked-take): a take that never destroys a socketed gem
 static_assert(sizeof(KilnItemsCheckedTakeRequest) == 48 && offsetof(KilnItemsCheckedTakeRequest, stamp) == 40 &&
               offsetof(KilnItemsCheckedTakeRequest, reserved) == 44);
@@ -1384,19 +1388,23 @@ KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnIte
                                      KILN_ITEMS_NOTIFY | KILN_ITEMS_NO_MERGE | KILN_ITEMS_DRY_RUN | KILN_ITEMS_RECIPE |
                                      KILN_ITEMS_UNLOCK | KILN_ITEMS_GEM_SLOT | KILN_ITEMS_GEM_SLOT_ANY |
                                      KILN_ITEMS_REPLACE | KILN_ITEMS_DYE | KILN_ITEMS_DURABILITY |
-                                     KILN_ITEMS_REPLACE_LINKED);
+                                     KILN_ITEMS_REPLACE_LINKED | KILN_ITEMS_REPLACE_STACK);
     if (r->flags & ~allowed) return KILN_ERR_INVALID_ARGUMENT;
     // gear options at creation (pide.cpp): not with a recipe; `unlock` only with UNLOCK (1..5, 255 = all)
     if (!pide_request_valid(r->flags, r->unlock)) return KILN_ERR_INVALID_ARGUMENT;
     // v7: DYE and DURABILITY read the Ex request; REPLACE names the one item entity it re-creates. 0.2.0-dev.32.11:
     // REPLACE_LINKED is always the KilnItemsReplaceRequest (an Ex request, then the old item and its stamp)
+    // 1.0 (GitHub #416): REPLACE_STACK is always the KilnItemsStackReplaceRequest (an Ex request, then the stack's item and
+    // whole count)
     const bool linked = (r->flags & KILN_ITEMS_REPLACE_LINKED) != 0;
-    const bool ex = linked || (r->flags & (KILN_ITEMS_DYE | KILN_ITEMS_DURABILITY)) != 0;
+    const bool stacked = (r->flags & KILN_ITEMS_REPLACE_STACK) != 0;
+    const bool ex = linked || stacked || (r->flags & (KILN_ITEMS_DYE | KILN_ITEMS_DURABILITY)) != 0;
     const auto* rx = reinterpret_cast<const KilnItemsRequestEx*>(r);
     if (ex && (r->size < sizeof(KilnItemsRequestEx) || rx->reserved[0] || rx->reserved[1])) return KILN_ERR_INVALID_ARGUMENT;
     const auto* rr = reinterpret_cast<const KilnItemsReplaceRequest*>(r);
     if (linked && !replace_linked_request_valid(r)) return KILN_ERR_INVALID_ARGUMENT;
     if (linked && !instances_on()) return KILN_ERR_UNAVAILABLE;  // the stamps are what the old item is checked against
+    if (stacked && !replace_stack_request_valid(r)) return KILN_ERR_INVALID_ARGUMENT;
     if ((r->flags & KILN_ITEMS_DURABILITY) && !(rx->durability >= 0.0f && rx->durability <= 1.0f)) return KILN_ERR_INVALID_ARGUMENT;
     if ((r->flags & KILN_ITEMS_REPLACE) &&
         (r->count != 1 || !r->slot || !r->pide || (r->flags & (KILN_ITEMS_RECIPE | KILN_ITEMS_NO_MERGE))))
@@ -1445,6 +1453,11 @@ KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnIte
         q.job.old_item = rr->old_item;
         q.job.old_stamp = rr->old_stamp;
         q.job.old_socket = rr->old_socket;
+    }
+    if (stacked) {
+        const auto* rs = reinterpret_cast<const KilnItemsStackReplaceRequest*>(r);
+        q.job.old_item = rs->old_item;
+        q.job.old_count = rs->old_count;
     }
     if (checked) {
         q.job.old_stamp = take_stamp;
@@ -1724,6 +1737,7 @@ KilnResult KILN_CALL t_status2(KilnItemsStatus2* out) {
     out->reserved |= KILN_ITEMS_HAS_CHECKED_TAKE;  // 0.2.0-dev.32.11: take takes KILN_ITEMS_TAKE_CHECKED (gear needs the gem accessor)
     if (history_available()) out->reserved |= KILN_ITEMS_HAS_MOVE_MARKS;  // 0.2.0-dev.32.12: read_marked, KILN_ITEMS_TAKE_UNMOVED
     if (E.equip_in_place_ok) out->reserved |= KILN_ITEMS_HAS_EQUIP_IN_PLACE;  // #186: KILN_ITEMS_EQUIP_IN_PLACE
+    out->reserved |= KILN_ITEMS_HAS_REPLACE_STACK;  // 1.0 (#416): KILN_ITEMS_REPLACE_STACK, a give's own calls only
     out->moves_done = g_moves_done.load();
     out->names_found = names_found();
     if (!out->detail[0]) {

@@ -652,6 +652,47 @@ Events.On<ItemsReceivedEvent>(e =>
   links), `Kiln.Items.Tests/ReplaceTests.cs`. Not seen in a real game yet (the game calls are those of Kiln's re-creation and
   of items received, both lab-checked).
 
+## Replacing a stack (since 1.0)
+`Items.ReplaceStack(owner, slot, item, count, gear, options)` gives an item **in place of a whole plain stack**, in one
+transaction: the stack in `slot` (an `InventorySlot` as read, as `Items.TakeSlot` takes it) is taken out of `owner`'s
+inventories and the new item is created, in that slot first and then in empty slots, never on top of other stacks; or neither
+happens. Asked for by Living Larder (GitHub #416), whose food spoils on a timer: a `TakeSlot` and then a `Give` are two
+transactions, and the player may eat from the stack in between.
+
+```csharp
+if (Items.StackReplacesAvailable && Items.Read(player) is { } inventory)
+    foreach (var s in inventory.Slots)
+        if (s.Item == freshMeat)
+            _ = Items.ReplaceStack(player, s, spoiledMeat, s.Count);
+```
+
+- **Checked when it runs.** When the replacement runs (the next sim step, in kiln.items' program, like a give), the slot must
+  be one of `owner`'s and still hold exactly the item and the count of the read: another item, another count (one was eaten
+  or added since), an empty slot or another holder's slot is `SlotChanged`, and nothing changes. The transaction's own take
+  must then be one take of that whole stack out of that slot.
+- **The whole stack.** Always all of it: for part of a stack, `Take` and then `Give`. `count` is the new item's count, any
+  count: what does not fit in the slot (a smaller stack size) goes into empty slots. All or nothing and no merging always
+  hold: `NoRoom` when the new count does not fit, with the old stack still in place.
+- **Plain stacks only.** A slot with gear in it (an item entity) is `Invalid` before anything is sent: `Items.Replace`
+  replaces one piece of gear (and links it). C: kiln.items answers `Refused` for one.
+- **Items received.** The new item's `ItemsReceivedEvent` is a give's: `Kind` `Created`, `Mod` the replacing mod. `Replaces`
+  stays none: a plain stack has no ref, and Kiln does not make one up. As for any take and give in one transaction, the row
+  counts what the player has more of: the same item in another count is received only as far as the new count is above the
+  old one, and the old stack's take is no row.
+- `GiveOptions.Notify` adds the game's "+N" popup and PickupEvent for the new item; `DryRun` says what would happen. Needs
+  only kiln.items, not item instances (a plain stack has no stamp). Server only. **Statuses:** a give's (`Done`,
+  `SlotChanged`, `Refused`, `NoRoom`, `Unavailable`, `Invalid`, `Dropped`); only `Done` changed anything.
+- `Items.StackReplacesAvailable`: kiln.items takes stack replacements (status2 bit `KILN_ITEMS_HAS_REPLACE_STACK`; an older
+  Kiln: false, and `ReplaceStack` is `Unavailable`, "update Kiln", without sending anything). Kiln.TestKit's fake inventory
+  gives them too, with these rules.
+- C: a give with `KILN_ITEMS_REPLACE_STACK` (0x20000) and a `KilnItemsStackReplaceRequest` (`kiln_items.h`: the
+  `KilnItemsRequestEx`, then `old_item` and `old_count`, the whole count; `slot` names the stack and `pide` is 0; `item`,
+  `count` and the gear options the new item). Not with `RECIPE`, `REPLACE` or `REPLACE_LINKED`; anything else is
+  `KILN_ERR_INVALID_ARGUMENT`, and an older kiln.items refuses the flag. Tests: `move_test.cpp` modes `replace-stack` (the
+  checks and the transaction: another item or count, gear, no room, a smaller stack size, a dry run, a chest, a refused
+  add and commit, the request's check) and `received` (the new item's row), `Kiln.Items.Tests/ReplaceStackTests.cs`,
+  `Kiln.TestKit.Tests/ItemsFakeTests.cs`. Not seen in a real game yet (the game calls are those of `Items.Replace`).
+
 ## Taking gear without its gem (since 0.2.0-dev.32.11)
 `Items.TakeChecked(target, slot, dryRun = false)` takes everything in one slot as read, as `TakeSlot` does, but never destroys
 a socketed gem. A plain take checks the slot, the item and the item entity when it runs (in the next sim step), not the

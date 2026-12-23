@@ -21,6 +21,8 @@ internal static unsafe class ItemsNative
     public const uint TakeChecked = 0x8000;  // 0.2.0-dev.32.11: a take that never destroys a socketed gem (Items.TakeChecked)
     // kiln-game-value: not a game value: Kiln's own ABI flag KILN_ITEMS_TAKE_UNMOVED (kiln_items.h)
     public const uint TakeUnmoved = 0x10000;  // 0.2.0-dev.32.12: a checked take of an item that has not moved since the read
+    // kiln-game-value: not a game value: Kiln's own ABI flag KILN_ITEMS_REPLACE_STACK (kiln_items.h)
+    public const uint ReplaceStack = 0x20000;  // 1.0 (GitHub #416): a give in place of a whole plain stack (StackReplaceRequest; Items.ReplaceStack)
     // kiln-game-value: not a game value: Kiln's own ABI status KILN_ITEMS_GEM_SOCKETED (kiln_items.h)
     public const int GemSocketedStatus = 11;  // KilnItemsResult.status of a checked take refused for a gem (ItemsStatus.GemSocketed)
 
@@ -65,6 +67,17 @@ internal static unsafe class ItemsNative
         public uint OldStamp;
         public uint OldSocket;
         public uint R1;
+    }
+
+    /// <summary>KilnItemsStackReplaceRequest (1.0, GitHub #416, <see cref="ReplaceStack"/>): the give with its extension, then
+    /// the item and the whole count of the stack replaced (Base.Slot names where it is; Base.Pide 0). 72 bytes.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct StackReplaceRequest
+    {
+        public RequestEx Ex;
+        public uint OldItem;
+        public uint OldCount;
+        public uint R0, R1;
     }
 
     // KilnItemsReplaceRequest.old_socket (KILN_ITEMS_REPLACE_SOCKET_*): kiln.items replaces the old item only while its gem
@@ -281,6 +294,8 @@ internal static unsafe class ItemsNative
     public const uint HasMoveMarks = 0x40;  // KILN_ITEMS_HAS_MOVE_MARKS in Status2.Reserved (0.2.0-dev.32.12)
     // kiln-game-value: not a game value: Kiln's own ABI bit KILN_ITEMS_HAS_EQUIP_IN_PLACE (kiln_items.h)
     public const uint HasEquipInPlace = 0x80;  // KILN_ITEMS_HAS_EQUIP_IN_PLACE in Status2.Reserved (GitHub #186)
+    // kiln-game-value: not a game value: Kiln's own ABI bit KILN_ITEMS_HAS_REPLACE_STACK (kiln_items.h)
+    public const uint HasReplaceStack = 0x100;  // KILN_ITEMS_HAS_REPLACE_STACK in Status2.Reserved (1.0, GitHub #416)
     public const uint TransferQuickStack = 1, TransferMoveAll = 2, TransferAny = 3, TransferSort = 4;
     public const uint TransferByMod = 1, TransferCanceled = 2, TransferDryRun = 4;  // DryRun: native handler events only, never in reports
     public const uint RuleKeepSlot = 1, RuleKeepItem = 2, RuleDeny = 3;

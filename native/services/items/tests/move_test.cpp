@@ -2101,6 +2101,8 @@ void replace_test() {
         refused([](KilnItemsReplaceRequest& b) { b.ex.reserved[0] = 1; }, "replace linked request: an Ex reserved word is refused");
         refused([](KilnItemsReplaceRequest& b) { b.ex.base.flags |= KILN_ITEMS_REPLACE; }, "replace linked request: with REPLACE: refused");
         refused([](KilnItemsReplaceRequest& b) { b.ex.base.flags |= KILN_ITEMS_RECIPE; }, "replace linked request: with RECIPE: refused");
+        refused([](KilnItemsReplaceRequest& b) { b.ex.base.flags |= KILN_ITEMS_REPLACE_STACK; },
+                "replace linked request: with REPLACE_STACK (GitHub #416): refused");
     }
     E.instances_ok = false;
     put(A, 6, SWORD, 1, 3104);
@@ -2108,6 +2110,221 @@ void replace_test() {
     r = linked(A, KILN_SLOT_ID(A, 6), 3104, SWORD, 7, SWORD2, 1, 0);
     check(r.status == KILN_ITEMS_UNAVAILABLE && pide_at(A, 6) == 3104 && g_ops.empty(),
           "replace linked: item instances off (no stamps to check): Unavailable, nothing changes");
+}
+
+// GitHub #416: KILN_ITEMS_REPLACE_STACK, a give in place of a whole plain stack (Items.ReplaceStack). This addItems fills a
+// slot up to the item's stack size, the slot named first, and tops up other stacks of the item first unless the
+// transaction's setup says no merging (flag 0x80, as the game's): the engine must set it, so the new item never lands on
+// another stack.
+uint8_t g_setup_flags = 0;
+Result12* __fastcall stack_add(Result12* out, void*, uint32_t owner, uint64_t slot, uint32_t item, uint32_t count, OptU32*,
+                               OptU8*, OptF32*) {
+    *out = {};
+    if (g_add_fails) {
+        out->error = 0x27;
+        return out;
+    }
+    const uint8_t* info = g_item_bytes[item % 8];
+    const bool gear = (*reinterpret_cast<const uint32_t*>(info + 0x5d8) & 2u) != 0;
+    const uint32_t max = gear ? 1u : *reinterpret_cast<const uint16_t*>(info + 0x14);
+    uint32_t links[16];
+    const uint32_t n = links_of(owner, links);
+    auto top_up = [&](uint32_t inv, uint32_t k) {
+        if (!count || gear || item_at(inv, k) != item || count_at(inv, k) >= max) return;
+        const uint32_t t = std::min(count, max - count_at(inv, k));
+        push_op(0, KILN_SLOT_ID(inv, k), item, static_cast<uint16_t>(t), 0);
+        put(inv, k, item, count_at(inv, k) + t);
+        count -= t;
+    };
+    auto put_into = [&](uint32_t inv, uint32_t k) {
+        if (!count || item_at(inv, k) != 0) return;
+        const uint32_t t = std::min(count, max);
+        push_op(0, KILN_SLOT_ID(inv, k), item, static_cast<uint16_t>(t), 0);
+        put(inv, k, item, t, gear ? g_next_pide++ : 0);
+        count -= t;
+    };
+    if (!(g_setup_flags & 0x80))
+        for (uint32_t i = 0; i < n; ++i)
+            for (uint32_t k = 0; k < 8; ++k) top_up(links[i], k);
+    if (slot) put_into(KILN_SLOT_INVENTORY(slot), KILN_SLOT_INDEX(slot));
+    for (uint32_t i = 0; i < n; ++i)
+        for (uint32_t k = 0; k < 8; ++k) put_into(links[i], k);
+    out->value = count;
+    return out;
+}
+
+// The stack must hold exactly that item and count when the job runs (a player may be eating from it); one transaction
+// takes the whole stack and creates the new item, in that slot first, then in empty slots, never on other stacks; both or
+// neither. No item instances needed (a plain stack has no stamp), no link to the old stack.
+void replace_stack_test() {
+    set_tx_ctor(&fake_tx_ctor);
+    set_tx_init(+[](void*, const void* s) { g_setup_flags = *static_cast<const uint8_t*>(s); });
+    set_commit(&fake_tx_noop);
+    set_rollback(&fake_tx_rollback);
+    set_free_arrays(&fake_tx_noop);
+    set_remove_items(&fake_remove);
+    set_add_items(&stack_add);
+    E.tx_ops = 0x100;  // FakeTx.words[0x20..0x21]
+    const int64_t operator_before = E.setup_operator;
+    E.setup_operator = 0xc8;  // the game's (sigdb items/setup.operator): the receiver must not land on the flags byte
+    E.instances_ok = false;
+    constexpr uint32_t ROT = 13;  // spoiled food: a smaller stack size (5) than wood's (250) or iron's (100)
+    *reinterpret_cast<uint16_t*>(g_item_bytes[ROT % 8] + 0x14) = 5;
+    FakeTx tx;
+    Access a;
+    check(access_from_tx(&tx, &a), "replace stack: transaction accessors check out");
+    auto stacked = [&](uint32_t entity, uint64_t slot, uint32_t old_item, uint32_t old_count, uint32_t item, uint32_t count,
+                       uint32_t flags) {
+        g_ops.clear();
+        g_setup_flags = 0;
+        new (&tx) FakeTx();
+        g_oplist = reinterpret_cast<OpList*>(reinterpret_cast<uint8_t*>(&tx) + 0x100);
+        *g_oplist = {};
+        Job job;
+        job.r.size = sizeof(KilnItemsRequest);
+        job.r.flags = KILN_ITEMS_REPLACE_STACK | flags;
+        job.r.entity = entity;
+        job.r.item = item;
+        job.r.count = count;
+        job.r.slot = slot;
+        job.old_item = old_item;
+        job.old_count = old_count;
+        KilnItemsResult res{};
+        unsigned long code = 0;
+        check(run_job(a, job, reinterpret_cast<uint8_t*>(&tx), &res, &code), "replace stack: the job runs without a fault");
+        return res;
+    };
+    auto takes = [] {
+        uint32_t n = 0;
+        for (size_t at = 0; at + kOpStride <= g_ops.size(); at += kOpStride) n += g_ops[at + 0x26] == 1;
+        return n;
+    };
+    reset_world();
+    // a player's stack: another item in its place, in its slot, one transaction (one take of the whole stack, then a put)
+    put(P, 2, WOOD, 40);
+    auto r = stacked(P, KILN_SLOT_ID(P, 2), WOOD, 40, IRON, 40, 0);
+    check(r.status == KILN_ITEMS_DONE && r.done == 40 && item_at(P, 2) == IRON && count_at(P, 2) == 40 &&
+              total(WOOD, {P, PBAR}) == 0 && r.change_count == 1 && r.changes[0].slot == KILN_SLOT_ID(P, 2) &&
+              r.changes[0].amount == 40 && r.changes[0].pide == 0 && takes() == 1 && g_ops.size() == 2 * kOpStride &&
+              g_ops[0x26] == 1 && g_ops[kOpStride + 0x26] == 0,
+          "replace stack: 40 iron in place of a player's 40 wood, in its slot (one take of the whole stack, one put)");
+    check((g_setup_flags & 0x80) != 0, "replace stack: the transaction never merges (the game's no-merge flag is set)");
+    // a chest as the owner, and another count
+    put(A, 3, IRON, 7);
+    r = stacked(A, KILN_SLOT_ID(A, 3), IRON, 7, WOOD, 12, 0);
+    check(r.status == KILN_ITEMS_DONE && r.done == 12 && item_at(A, 3) == WOOD && count_at(A, 3) == 12 &&
+              total(IRON, {A, A2}) == 0 && total(WOOD, {A, A2}) == 12,
+          "replace stack: a chest as the owner, 12 wood in place of its 7 iron");
+    // a plain stack whose item entity word is the game's "no entity" (0xFFFFFFFF) is a plain stack
+    put(A, 2, WOOD, 8, 0xFFFFFFFFu);
+    r = stacked(A, KILN_SLOT_ID(A, 2), WOOD, 8, IRON, 8, 0);
+    check(r.status == KILN_ITEMS_DONE && item_at(A, 2) == IRON && count_at(A, 2) == 8 && takes() == 1,
+          "replace stack: a stack whose item entity word is 'no entity' (0xFFFFFFFF) is a plain stack");
+    // checked when the job runs: the slot holds another item, another count, nothing, or is another holder's: SlotChanged,
+    // nothing changes and no transaction runs
+    put(A, 1, WOOD, 5);
+    r = stacked(A, KILN_SLOT_ID(A, 1), IRON, 5, ROT, 5, 0);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && item_at(A, 1) == WOOD && count_at(A, 1) == 5 && g_ops.empty() && r.done == 0,
+          "replace stack: the slot holds another item: SlotChanged, nothing changes");
+    r = stacked(A, KILN_SLOT_ID(A, 1), WOOD, 6, ROT, 5, 0);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && item_at(A, 1) == WOOD && count_at(A, 1) == 5 && g_ops.empty(),
+          "replace stack: the slot holds another count (one was eaten since): SlotChanged, nothing changes");
+    r = stacked(A, KILN_SLOT_ID(A, 6), WOOD, 5, ROT, 5, 0);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && item_at(A, 6) == 0 && g_ops.empty(), "replace stack: an empty slot: SlotChanged");
+    put(B, 1, WOOD, 5);
+    r = stacked(A, KILN_SLOT_ID(B, 1), WOOD, 5, ROT, 5, 0);
+    check(r.status == KILN_ITEMS_SLOT_CHANGED && item_at(B, 1) == WOOD && count_at(B, 1) == 5 && g_ops.empty(),
+          "replace stack: a slot of another holder: SlotChanged, nothing changes there");
+    // gear in the slot (an item entity): refused, KILN_ITEMS_REPLACE_LINKED (Items.Replace) is for one piece of gear
+    put(A, 4, SWORD, 1, 3100);
+    r = stacked(A, KILN_SLOT_ID(A, 4), SWORD, 1, ROT, 1, 0);
+    check(r.status == KILN_ITEMS_REFUSED && item_at(A, 4) == SWORD && pide_at(A, 4) == 3100 && g_ops.empty() &&
+              std::strstr(r.message, "KILN_ITEMS_REPLACE_LINKED") != nullptr,
+          "replace stack: gear in the slot is refused, naming KILN_ITEMS_REPLACE_LINKED; nothing changes");
+    // a smaller stack size: a full stack in the slot, the rest in empty slots, never on the other stack of it
+    reset_world();
+    put(P, 0, WOOD, 12);
+    put(P, 1, ROT, 3);
+    r = stacked(P, KILN_SLOT_ID(P, 0), WOOD, 12, ROT, 12, 0);
+    check(r.status == KILN_ITEMS_DONE && r.done == 12 && item_at(P, 0) == ROT && count_at(P, 0) == 5 && count_at(P, 1) == 3 &&
+              item_at(P, 2) == ROT && count_at(P, 2) == 5 && item_at(P, 3) == ROT && count_at(P, 3) == 2 &&
+              total(ROT, {P, PBAR}) == 15 && total(WOOD, {P, PBAR}) == 0 && r.change_count == 3 &&
+              r.changes[0].slot == KILN_SLOT_ID(P, 0),
+          "replace stack: 12 of stack size 5 for 12 wood: 5 in its slot, 5 and 2 in empty slots, the stack of 3 left alone");
+    // no room for the new count: NoRoom, the old stack stays in its slot and nothing is given
+    reset_world();
+    put(P, 0, WOOD, 12);
+    for (uint32_t k = 1; k < 8; ++k) put(P, k, IRON, 1);
+    for (uint32_t k = 0; k < 7; ++k) put(PBAR, k, IRON, 1);  // one empty slot left: PBAR:7
+    r = stacked(P, KILN_SLOT_ID(P, 0), WOOD, 12, ROT, 12, 0);
+    check(r.status == KILN_ITEMS_NO_ROOM && r.done == 0 && r.change_count == 0 && item_at(P, 0) == WOOD &&
+              count_at(P, 0) == 12 && item_at(PBAR, 7) == 0 && total(ROT, {P, PBAR}) == 0,
+          "replace stack: 12 of stack size 5 with room for 10: NoRoom, the old stack still in its slot, nothing given");
+    r = stacked(P, KILN_SLOT_ID(P, 0), WOOD, 12, ROT, 10, 0);
+    check(r.status == KILN_ITEMS_DONE && r.done == 10 && item_at(P, 0) == ROT && count_at(P, 0) == 5 &&
+              item_at(PBAR, 7) == ROT && count_at(PBAR, 7) == 5,
+          "replace stack: 10 of them fit (the freed slot and the last empty one)");
+    // a dry run says it would work and changes nothing
+    put(A, 5, WOOD, 9);
+    r = stacked(A, KILN_SLOT_ID(A, 5), WOOD, 9, IRON, 9, KILN_ITEMS_DRY_RUN);
+    check(r.status == KILN_ITEMS_DONE && r.done == 9 && item_at(A, 5) == WOOD && count_at(A, 5) == 9 && total(IRON, {A, A2}) == 0,
+          "replace stack: a dry run says it would work and changes nothing");
+    // the game refuses the new item, or its commit: the take is rolled back with it, the old stack stays
+    g_add_fails = true;
+    r = stacked(A, KILN_SLOT_ID(A, 5), WOOD, 9, IRON, 9, 0);
+    g_add_fails = false;
+    check(r.status == KILN_ITEMS_REFUSED && r.done == 0 && item_at(A, 5) == WOOD && count_at(A, 5) == 9 &&
+              total(IRON, {A, A2}) == 0,
+          "replace stack: the game refuses the new item: the take is rolled back with it");
+    set_commit(nullptr);  // the game's commit answers unavailable: nothing is committed
+    r = stacked(A, KILN_SLOT_ID(A, 5), WOOD, 9, IRON, 9, 0);
+    set_commit(&fake_tx_noop);
+    check(r.status == KILN_ITEMS_UNAVAILABLE && r.done == 0 && r.change_count == 0 && item_at(A, 5) == WOOD &&
+              count_at(A, 5) == 9 && total(IRON, {A, A2}) == 0,
+          "replace stack: a commit the game refuses: the old stack stays, nothing is given");
+    // submit's check of the request (items.cpp refuses anything else with KILN_ERR_INVALID_ARGUMENT before it is queued)
+    {
+        KilnItemsStackReplaceRequest q{};
+        q.ex.base.size = sizeof q;
+        q.ex.base.flags = KILN_ITEMS_REPLACE_STACK;
+        q.ex.base.entity = A;
+        q.ex.base.item = ROT;
+        q.ex.base.count = 12;
+        q.ex.base.slot = KILN_SLOT_ID(A, 4);
+        q.old_item = WOOD;
+        q.old_count = 12;
+        check(replace_stack_request_valid(&q.ex.base), "replace stack request: a whole request is valid");
+        auto refused = [&](auto change, const char* text) {
+            KilnItemsStackReplaceRequest b = q;
+            change(b);
+            check(!replace_stack_request_valid(&b.ex.base), text);
+        };
+        refused([](KilnItemsStackReplaceRequest& b) { b.ex.base.flags = 0; }, "replace stack request: without the flag: no");
+        refused([](KilnItemsStackReplaceRequest& b) { b.ex.base.size = sizeof(KilnItemsRequestEx); },
+                "replace stack request: a request without the old stack (an Ex size) is refused");
+        refused([](KilnItemsStackReplaceRequest& b) { b.old_item = 0; }, "replace stack request: no old item is refused");
+        refused([](KilnItemsStackReplaceRequest& b) { b.old_count = 0; }, "replace stack request: no old count is refused");
+        refused([](KilnItemsStackReplaceRequest& b) { b.old_count = 100001; },
+                "replace stack request: an old count above 100000 is refused");
+        refused([](KilnItemsStackReplaceRequest& b) { b.ex.base.slot = 0; }, "replace stack request: no slot is refused");
+        refused([](KilnItemsStackReplaceRequest& b) { b.ex.base.pide = 3100; },
+                "replace stack request: an item entity is refused (a plain stack has none)");
+        refused([](KilnItemsStackReplaceRequest& b) { b.reserved[0] = 1; }, "replace stack request: reserved[0] is refused");
+        refused([](KilnItemsStackReplaceRequest& b) { b.reserved[1] = 1; }, "replace stack request: reserved[1] is refused");
+        refused([](KilnItemsStackReplaceRequest& b) { b.ex.reserved[1] = 1; }, "replace stack request: an Ex reserved word is refused");
+        refused([](KilnItemsStackReplaceRequest& b) { b.ex.base.flags |= KILN_ITEMS_REPLACE; },
+                "replace stack request: with REPLACE: refused");
+        refused([](KilnItemsStackReplaceRequest& b) { b.ex.base.flags |= KILN_ITEMS_REPLACE_LINKED; },
+                "replace stack request: with REPLACE_LINKED: refused");
+        refused([](KilnItemsStackReplaceRequest& b) { b.ex.base.flags |= KILN_ITEMS_RECIPE; },
+                "replace stack request: with RECIPE: refused");
+        KilnItemsStackReplaceRequest kept = q;
+        kept.ex.base.flags |= KILN_ITEMS_ALL_OR_NOTHING | KILN_ITEMS_NO_MERGE | KILN_ITEMS_NOTIFY | KILN_ITEMS_DRY_RUN;
+        check(replace_stack_request_valid(&kept.ex.base),
+              "replace stack request: all or nothing and no merge (which always hold), notify and dry run are valid");
+    }
+    set_add_items(&fake_add);
+    E.setup_operator = operator_before;
 }
 
 // checked-take (0.2.0-dev.32.11): KILN_ITEMS_TAKE_CHECKED, a take that never destroys a socketed gem (Items.TakeChecked).
@@ -4609,6 +4826,34 @@ void received_test() {
         check(res.status == KILN_ITEMS_DONE && g_rx_v2.size() == 1 && rx2_at(0).replaces == 0 && rx2_at(0).replaces_stamp == 0 &&
                   rx2_at(0).replaces_slot == 0 && !(rx2_at(0).row.flags & KILN_RECEIVED_REPLACES),
               "received v2: a plain give: a row without a link");
+        // a stack in place of a stack (KILN_ITEMS_REPLACE_STACK, GitHub #416): the new item's row is a plain give's (Created,
+        // by Kiln, the request's owner and ticket, no link); the old stack's take is no row
+        put(P, 1, WOOD, 7);
+        g_rx_v2.clear();
+        g_rx_got.clear();
+        {
+            Job job;
+            job.r.size = sizeof(KilnItemsRequest);
+            job.r.flags = KILN_ITEMS_REPLACE_STACK;
+            job.r.entity = P;
+            job.r.item = IRON;
+            job.r.count = 7;
+            job.r.slot = KILN_SLOT_ID(P, 1);
+            job.old_item = WOOD;
+            job.old_count = 7;
+            res = KilnItemsResult{};
+            unsigned long code = 0;
+            g_rx_seen = RxCommitSeen{};
+            ReceivedTag request(66, 51);
+            check(run_job(access, job, big->b, &res, &code), "received v2: the stack replace runs without a fault");
+        }
+        received_deliver();
+        check(res.status == KILN_ITEMS_DONE && g_rx_seen.calls == 1 && item_at(P, 1) == IRON && count_at(P, 1) == 7 &&
+                  g_rx_v2.size() == 1 && rx2_at(0).row.player == P && rx2_at(0).row.item == IRON && rx2_at(0).row.count == 7 &&
+                  rx2_at(0).row.kind == KILN_RECEIVED_CREATED && rx2_at(0).row.owner == 66 && rx2_at(0).row.ticket == 51 &&
+                  (rx2_at(0).row.flags & KILN_RECEIVED_BY_KILN) && !(rx2_at(0).row.flags & KILN_RECEIVED_REPLACES) &&
+                  rx2_at(0).replaces == 0 && rx2_at(0).replaces_item == 0 && g_rx_got.size() == 1,
+              "received v2: a stack in place of a stack: one Created row of the new item, by Kiln, no link");
         // refused before the transaction (a forged stamp), and a dry run: no commit, no row
         put(P, 6, SWORD, 1, 3203);
         comp(T_ITEMSTATE, 3203, kItemStateSize)[0x0E] = 1u << 4;
@@ -5269,6 +5514,11 @@ int main(int argc, char** argv) {
     }
     if (mode == "replace") {
         replace_test();
+        std::printf("items move test (%s): %d failure(s)\n", mode.c_str(), failures);
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
+    if (mode == "replace-stack") {
+        replace_stack_test();
         std::printf("items move test (%s): %d failure(s)\n", mode.c_str(), failures);
         return failures ? EXIT_FAILURE : EXIT_SUCCESS;
     }
