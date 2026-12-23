@@ -18,6 +18,7 @@
 #include "nlohmann/json.hpp"
 #include "services/kiln_caps.h"
 #include "surface.h"
+#include "texture_pool_hook.h"
 
 namespace kvx {
 
@@ -260,6 +261,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         Game* game = real_game(api, owner);
         if (!game) return KILN_ERR_UNAVAILABLE;
         core_set_game(game);
+        texpool::start(api, owner);  // the effects' texture pool: changed only when mods bring textures (boot.cpp's set_mods)
         api->subscribe_world(owner, &on_world, nullptr, &h);
     }
     const KilnResult rc = api->register_service(owner, KilnStr{KILN_VFX_SERVICE, sizeof(KILN_VFX_SERVICE) - 1}, &kTable);

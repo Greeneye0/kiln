@@ -174,6 +174,9 @@ public:
     virtual bool entity_position(const Frame& f, uint32_t entity, KilnVec3* out) = 0;
     virtual uint32_t create_direct(const Frame& f, const uint8_t guid[16]) = 0;  // the game's RenderCreateVfx, returns the instance
     virtual void preload(const Frame& f, const uint8_t guid[16]) = 0;
+    // Whether a preload may keep its reference now. It pins the VFX's textures in the effects' texture pool for the session
+    // (texture_pool.h), so the real game says no while the mods' textures do not all fit.
+    virtual bool may_hold() const { return true; }
     // The registry's numbers (fxc may be null: the last system seen), read without a game call. false: not known (no system yet,
     // its layout constants did not resolve, a read faulted). Game memory: on the FxController update thread only (boot.cpp's
     // build_on_update). Not inside the queue's lock.

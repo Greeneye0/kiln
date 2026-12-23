@@ -384,6 +384,7 @@ bool build_texture(const Bytes& png, const std::string& mod, const std::string& 
     out->width = w;
     out->height = h;
     out->levels = static_cast<uint32_t>(sizes.size());
+    out->ranges = static_cast<uint32_t>(ranges.size());
     return true;
 }
 

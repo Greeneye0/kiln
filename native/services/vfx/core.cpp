@@ -116,6 +116,7 @@ std::atomic<void*> g_fxc{nullptr};
 std::atomic<uint32_t> g_thread{0};
 std::atomic<uint64_t> g_updates{0};
 std::atomic<bool> g_system_said{false};
+std::atomic<bool> g_no_hold_said{false};
 std::atomic<void (*)(void*)> g_build_update{nullptr};
 std::atomic<bool (*)(const uint8_t*)> g_build_refuses{nullptr};
 std::atomic<int64_t (*)(const uint8_t*, float)> g_build_one_shot{nullptr};
@@ -735,8 +736,13 @@ void core_update(void* fxc, int64_t now) {
             } else if (known == 0) {
                 KV_W("vfx: preload: unknown VFX %s ignored", g);
             } else if (g_preload_done.insert(s).second) {
-                game->preload(f, guid);
-                KV_I("vfx: preload %s: reference held for the session", g);
+                if (game->may_hold()) {
+                    game->preload(f, guid);
+                    KV_I("vfx: preload %s: reference held for the session", g);
+                } else if (!g_no_hold_said.exchange(true)) {
+                    KV_I("vfx: preload: no references are held, so that the effects' textures that do not all fit the game's pool can "
+                         "take turns in it: an effect loads when it first plays");
+                }
             }
         }
         g_preload_queue.swap(later);

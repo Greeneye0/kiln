@@ -33,6 +33,7 @@
 #include "core.h"
 #include "generated.h"
 #include "pending.h"
+#include "texture_pool_hook.h"
 #include "pending_cleanup.h"
 #include "kiln_boot_collector.hpp"
 #include "ledger.h"
@@ -403,6 +404,10 @@ bool read_mod(const std::string& dir, const fs::path& pending_root, kvb::ModInpu
         return false;
     }
     m->id = j["id"].get<std::string>();
+    if (j.contains("name") && j["name"].is_string()) {  // goes into log lines: no line ends or other control bytes
+        m->name = j["name"].get<std::string>();
+        std::replace_if(m->name.begin(), m->name.end(), [](unsigned char c) { return c < 0x20; }, ' ');
+    }
     m->dir = dir;
     m->side = j.value("side", "server");
     m->clients = j.value("clients", m->side == "server" ? "none" : "mod");
@@ -1320,6 +1325,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         }
         lb.served = true;
         kvx::surface::publish_build(r, opt);  // kiln.ui grafts it into the game's Grid shader
+        texpool::set_mods(r.effect_textures);  // the game makes its texture pool after this
         for (const kvb::BuiltBlock& b : r.blocks) {
             ledger::BuiltVfx v;
             std::memcpy(v.guid.data(), b.guid.b, 16);
@@ -1368,6 +1374,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
 
 // A boot generation's prepared build that is not published (chapter 08): what kiln.assets serves for it goes, and nothing is known built.
 void build_forget() {
+    texpool::set_mods({});
     std::lock_guard lk(g_mu);
     if (g_assets) {
         g_assets->revert_owner(g_self);

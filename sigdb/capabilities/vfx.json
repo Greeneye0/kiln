@@ -33,14 +33,14 @@
       "writes": [
         {
           "what": "the VFX capacity raised",
-          "at": "sigdb/symbols/client.d/vfx.json:566",
+          "at": "sigdb/symbols/client.d/vfx.json:655",
           "literals": [
-            "sigdb/symbols/client.d/vfx.json:566 expansion sites (see the fragment)"
+            "sigdb/symbols/client.d/vfx.json:655 expansion sites (see the fragment)"
           ]
         }
       ],
       "evidence": [
-        "sigdb/symbols/client.d/vfx.json:566"
+        "sigdb/symbols/client.d/vfx.json:655"
       ],
       "confidence": "guess",
       "note": "sites of the VFX capacity expansion (dev29 17a); no Kiln code names the feature row"
@@ -86,7 +86,7 @@
           "via": [
             "vfx/CreateInstance"
           ],
-          "at": "native/services/vfx/game.cpp:567-595"
+          "at": "native/services/vfx/game.cpp:570-598"
         }
       ],
       "evidence": [
@@ -124,7 +124,7 @@
       "class": 1,
       "inputs": {
         "literals": [
-          "native/services/vfx/game.cpp:542-543 count limit is the u32 right before the map's count ([map+0x54] vs [map+0x50])"
+          "native/services/vfx/game.cpp:545-546 count limit is the u32 right before the map's count ([map+0x54] vs [map+0x50])"
         ]
       },
       "evidence": [
@@ -182,7 +182,7 @@
         {
           "symbol": "vfx/CreateInstance",
           "mode": "steer",
-          "at": "native/services/vfx/game.cpp:559"
+          "at": "native/services/vfx/game.cpp:562"
         }
       ],
       "writes": [
@@ -199,15 +199,15 @@
             "vfx/map.count",
             "vfx/map.keys"
           ],
-          "at": "native/services/vfx/game.cpp:247-261"
+          "at": "native/services/vfx/game.cpp:248-262"
         }
       ],
       "api": [
         "Vfx.Play"
       ],
       "evidence": [
-        "native/services/vfx/game.cpp:247-261",
-        "native/services/vfx/game.cpp:530-566"
+        "native/services/vfx/game.cpp:248-262",
+        "native/services/vfx/game.cpp:533-569"
       ],
       "confidence": "checked",
       "note": "the guard looks the GUID up in the scene system's map (reads) and answers 0 instead of calling the game for an unknown one"
@@ -305,7 +305,7 @@
             "vfx/render.holder",
             "vfx/holder.scene"
           ],
-          "at": "native/services/vfx/game.cpp:404-408"
+          "at": "native/services/vfx/game.cpp:405-409"
         }
       ],
       "api": [
@@ -331,12 +331,12 @@
         {
           "symbol": "vfx/FxStart",
           "mode": "steer",
-          "at": "native/services/vfx/game.cpp:593"
+          "at": "native/services/vfx/game.cpp:596"
         },
         {
           "symbol": "vfx/FxUpdate",
           "mode": "steer",
-          "at": "native/services/vfx/game.cpp:594"
+          "at": "native/services/vfx/game.cpp:597"
         }
       ],
       "writes": [
@@ -347,12 +347,12 @@
             "vfx/FxStart",
             "vfx/FxUpdate"
           ],
-          "at": "native/services/vfx/game.cpp:567-595"
+          "at": "native/services/vfx/game.cpp:570-598"
         }
       ],
       "evidence": [
-        "native/services/vfx/game.cpp:567",
-        "native/services/vfx/game.cpp:584-590",
+        "native/services/vfx/game.cpp:570",
+        "native/services/vfx/game.cpp:587-593",
         "managed/services/Kiln.Vfx/VfxSlots.cs:22"
       ],
       "confidence": "guess",
@@ -418,6 +418,59 @@
       ],
       "confidence": "guess",
       "note": "Pending without transparent materials or while a linked module waits for the Grid pipeline. Available when the driver builds it. A Grid variant refusal stays faulted for the session. Switches disabling all hooks give policy, a failed build or no usable enabled hook gives faulted, and a missing UI or VFX service gives service-missing. Dedicated servers report it off through Kiln.Vfx. Host tests and a headless GPU draw used the game's fragment shader with spirv-val and bit-identical stock records. In-game rendering remains unverified."
+    },
+    "vfx.texture_memory": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.vfx",
+      "class": 1,
+      "confidence": "checked",
+      "evidence": [
+        "native/services/vfx/texture_pool_hook.cpp:59"
+      ],
+      "note": "the size of the graphics memory, which bounds what vfx.texture_pool adds"
+    },
+    "vfx.texture_pool": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.vfx",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "vfx.texture_memory"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "vfx/TextureLoaderCreate",
+          "mode": "steer",
+          "at": "native/services/vfx/texture_pool_hook.cpp:141"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the pool size in the settings the effects' texture loader is made with (its caller's frame), for the length of the call",
+          "via": [
+            "vfx/TextureLoaderCreate"
+          ],
+          "constants": [
+            "vfx/texture_config.pool",
+            "vfx/texture_config.skip",
+            "vfx/texture_config.slots"
+          ],
+          "at": "native/services/vfx/texture_pool_hook.cpp:85"
+        }
+      ],
+      "evidence": [
+        "native/services/vfx/texture_pool_hook.cpp:85",
+        "docs/re/vfx.md:1016"
+      ],
+      "note": "Only when mods bring effect textures. A pool the device refuses is asked for once more at the game's own size: the constructor destroys the loader it could not finish."
     }
   }
 }

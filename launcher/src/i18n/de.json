@@ -8863,6 +8863,12 @@
         "sequence": "Aktionssequenzen: {sequenceLeft} von {sequenceOf} frei.",
         "sequenceUsers": "Die meisten Aktionssequenzen belegen: {sequenceUsers}."
       },
+      "effect-textures": {
+        "title": "Effekte unsichtbar: kein Platz für ihre Texturen",
+        "text": "Das Spiel hält die Texturen aller Effekte in einem einzigen Block Grafikspeicher, und nicht alle haben hineingepasst. Manche Effekte, vom Spiel oder von einem Mod, bleiben unsichtbar.",
+        "texture": "Als erste fehlte: {texture}.",
+        "mods": "Mods mit den meisten Effekttexturen: {mods}."
+      },
       "missing-content": {
         "title": "Eine Welt wurde ohne Mod-Inhalte geladen, mit denen sie gespeichert wurde",
         "text": "Die Welt wurde mit diesen Dingen aus Mods gespeichert, und dieser Start hat sie nicht. Was davon in der Welt war, hat das Spiel weggelassen, samt allem, was darin war. Mit dem nächsten Speichern der Welt ist das endgültig. Wenn du den Mod absichtlich entfernt hast, ist nichts zu tun.",
@@ -8928,6 +8934,7 @@
       },
       "runtime-in-library": "Falls einige dieser Laufzeit-DLLs einem Profil hinzugefügt wurden, entferne sie zuerst aus dem Profil.\nSchließe Enshrouded, öffne dann Einstellungen > Mods & Profile > Bibliothek und klicke auf Aufräumen, um ungenutzte Kopien zu entfernen.",
       "creature-room": "Was jeder Mod belegt, sieht ein Admin, wenn er /kiln.templates in den Chat eingibt.\nFehlen Kreaturen eines Mods oder reagieren sie nicht, deaktiviere oder entferne einen der Mods, die am meisten belegen, und starte neu.",
+      "effect-textures": "Beende das Spiel und starte es neu. Was keinen Platz hatte, wird neu geladen.\nAktualisiere deine Mods: Eine neuere Version nutzt vielleicht kleinere Texturen.\nBleiben Effekte unsichtbar, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "missing-content": {
         "copied": "Schließe das Spiel oder stoppe den Server. Spiele vorher nicht in dieser Welt weiter: Die Kopie enthält nichts von dem, was danach passiert.\nInstalliere den fehlenden Mod wieder. Ist er installiert, hatte aber Fehler, aktualisiere oder repariere ihn.\nStelle auf der Seite Spielstände (bei einem Server: auf seiner Seite Sicherungen) die Kopie mit der Bezeichnung „Sicherheitskopie für Mod-Inhalte“ wieder her. Sie ersetzt nur diese Welt.\nStarte wieder über Kiln.",
         "notCopied": "Kopiere deinen Spielstandordner an einen sicheren Ort, bevor du weiterspielst: In seinem Ordner „backup“ liegen ältere Spielstände des Spiels selbst.\nInstalliere den fehlenden Mod wieder. Ist er installiert, hatte aber Fehler, aktualisiere oder repariere ihn.\nSind die Dinge weg, setze einen Spielstand von davor ein und starte dann wieder über Kiln.",

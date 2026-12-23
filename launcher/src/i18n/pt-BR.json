@@ -8863,6 +8863,12 @@
         "sequence": "Sequências de ação: restam {sequenceLeft} de {sequenceOf}.",
         "sequenceUsers": "Quem mais usa sequências de ação: {sequenceUsers}."
       },
+      "effect-textures": {
+        "title": "Efeitos invisíveis: não há espaço para as texturas",
+        "text": "O jogo guarda as texturas de todos os efeitos em um único bloco de memória de vídeo, e nem todas couberam. Alguns efeitos, do jogo ou de um mod, ficam invisíveis.",
+        "texture": "A primeira que ficou de fora: {texture}.",
+        "mods": "Mods com mais texturas de efeitos: {mods}."
+      },
       "missing-content": {
         "title": "Um mundo foi carregado sem conteúdo de mods com que foi salvo",
         "text": "O mundo foi salvo com estas coisas de mods, e este início não as tem. O que delas havia no mundo, o jogo deixou de fora, com tudo o que havia dentro, e o próximo salvamento do mundo torna isso definitivo. Se você removeu o mod de propósito, não há nada a fazer.",
@@ -8928,6 +8934,7 @@
       },
       "runtime-in-library": "Se alguma dessas DLLs de runtime foi adicionada a um perfil, remova-a primeiro do perfil.\nFeche o Enshrouded, abra Configurações > Mods e perfis > Biblioteca e clique em Limpar para remover as cópias sem uso.",
       "creature-room": "Para ver quanto cada mod usa, um administrador digita /kiln.templates no chat.\nSe criaturas de um mod estiverem faltando ou não reagirem, desative ou remova um dos mods que mais usam e inicie de novo.",
+      "effect-textures": "Feche o jogo e abra de novo. O que não coube é carregado outra vez.\nAtualize seus mods: uma versão mais nova pode usar texturas menores.\nSe os efeitos continuarem invisíveis, envie um relatório de suporte pelo Kiln para vermos o que ocupa o espaço.",
       "missing-content": {
         "copied": "Feche o jogo ou pare o servidor. Não continue jogando neste mundo antes disso: a cópia não tem nada do que acontecer depois.\nInstale de novo o mod que falta. Se ele está instalado mas teve erros, atualize ou repare.\nNa página de saves (em um servidor: na página Backups dele), restaure a cópia marcada como \"cópia de segurança do conteúdo de mods\". Ela repõe só este mundo.\nInicie de novo pelo Kiln.",
         "notCopied": "Copie sua pasta de saves para um lugar seguro antes de continuar jogando: a pasta \"backup\" dela tem saves mais antigos do próprio jogo.\nInstale de novo o mod que falta. Se ele está instalado mas teve erros, atualize ou repare.\nSe as coisas sumiram, reponha um save de antes disso e inicie de novo pelo Kiln.",

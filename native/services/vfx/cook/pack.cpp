@@ -874,6 +874,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         for (auto& [key, t] : textures) {
             add_blob(out, shared, t.hash, t.blob.data(), t.blob.size(), mod.id + " texture " + key);
             add_resource(out, shared, t.guid, kTypeTexture, std::move(t.resource), mod.id + " texture " + key);
+            out.effect_textures.push_back({mod.name.empty() ? mod.id : mod.name, guid_text(t.guid), t.width, t.height, t.levels, t.ranges, 16});
         }
         for (size_t i = 0; i < built_vfx.size(); ++i)
             add_resource(out, shared, built_vfx[i].first, kTypeVfx, std::move(built_vfx[i].second), vfx_names[i], false, mod.id);
@@ -974,6 +975,11 @@ ojson report_json(const CookResult& r) {
     b["gridMaterials"] = {{"game", r.game.grid_materials}, {"mods", r.used_grid_materials}, {"capacity", r.capacity.grid_materials}, {"roomKnown", Budget::grid_room_known}};
     b["streamedTextures"] = {{"game", r.game.streamed_textures}, {"mods", r.used_streamed_textures}, {"capacity", r.capacity.streamed_textures}};
     b["decalMaterials"] = {{"game", r.game.decals}, {"mods", r.used_decals}, {"capacity", r.capacity.decals}};
+    // What the effects' textures take in the game's texture pool at full size, which Kiln enlarges by this much (and a reserve)
+    // as far as the graphics memory allows.
+    uint64_t texture_bytes = 0;
+    for (const auto& t : r.effect_textures) texture_bytes += kvx::texpool::texture_bytes(t, 0);
+    b["effectTextures"] = {{"mods", texture_bytes}, {"textures", r.effect_textures.size()}};
     j["budget"] = std::move(b);
     return j;
 }
