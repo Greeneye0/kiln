@@ -73,7 +73,8 @@ default, so a small budget one test set no longer slows the undos and jobs of th
 not live game registrations: the lowered family is visible through `Blocks.Lowered`, but it publishes no items or
 actions until its boot definitions are registered. A recipe whose output is a pending tool is recorded in
 `Blocks.Lowered` without registering a live recipe; `Content.Available` remains false and ordinary content calls
-still refuse offline. Tool pools are policy metadata, not extra game-visible pool rows;
+still refuse offline, so a mod that defines any other content block (an `ItemBlock`, a `RecipeBlock`) in `OnLoad` does not
+load in the kit (`kiln.content is not available`). Tool pools are policy metadata, not extra game-visible pool rows;
 the vanilla terrain pool stays unchanged. The kit embeds the 56-item `TerrainMaterials` membership and item-to-cell
 mapping decoded from client build `5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77`,
 registry resource `9931ffd4-6732-4123-9178-46dd1ffafb0d` (pool GUID

@@ -68,6 +68,18 @@ public sealed unsafe class WeatherTests
         Assert.Equal(9, Assert.Single(lone).Layer);
     }
 
+    // 1.0: who made each change
+    [Fact]
+    public void AChangeNamesTheModThatMadeItAndTheGamesOwnRollNamesNone()
+    {
+        var changes = new[] { Change(7, 0, 1, 0, 10, 11, kiln: true), Change(8, 0, 0, 1, 11, 12), Change(9, 0, 1, 0, 12, 13, kiln: true) };
+        var events = Time.EventsOf(changes, Table, Layers, seq => seq == 7 ? "my-mod" : "kiln");
+        Assert.Equal(["my-mod", null, "kiln"], events.Select(e => e.By));
+        Assert.EndsWith("(by my-mod)", events[0].ToString());
+        Assert.EndsWith("(Kiln)", events[2].ToString());
+        Assert.Equal("kiln", Assert.Single(Time.EventsOf([changes[0]], Table, Layers)).By);
+    }
+
     [Fact]
     public void AReaderThatFellBehindSeesTheGap()
     {

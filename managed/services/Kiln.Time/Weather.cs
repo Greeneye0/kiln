@@ -95,13 +95,14 @@ public sealed class WeatherChangedEvent : KilnEvent
 {
     static WeatherChangedEvent() => WeatherWatch.Start();
 
-    internal WeatherChangedEvent(int layer, WeatherPhenomenon? before, WeatherPhenomenon? after, bool byKiln, bool held)
+    internal WeatherChangedEvent(int layer, WeatherPhenomenon? before, WeatherPhenomenon? after, bool byKiln, bool held, string? by)
     {
         Layer = layer;
         Before = before;
         After = after;
         ByKiln = byKiln;
         Held = held;
+        By = by;
     }
 
     /// <summary>The layer.</summary>
@@ -117,12 +118,17 @@ public sealed class WeatherChangedEvent : KilnEvent
     /// <see cref="Time.ResetWeather"/> asked for; false for the game's own roll.</summary>
     public bool ByKiln { get; }
 
+    /// <summary>Id of the mod whose call made this change: its choice, its held roll, or the release or reset that had
+    /// the game roll ("kiln" for Kiln itself and for a caller that names no mod). Null for the game's own roll, exactly
+    /// when <see cref="ByKiln"/> is false. Since 1.0.</summary>
+    public string? By { get; }
+
     /// <summary>Kiln holds a choice on the layer now.</summary>
     public bool Held { get; }
 
     /// <summary>The change in one line, for a log.</summary>
     public override string ToString() =>
-        $"weather layer {Layer}: {Before?.ToString() ?? "none"} -> {After?.ToString() ?? "none"}{(ByKiln ? " (Kiln)" : "")}{(Held ? ", held" : "")}";
+        $"weather layer {Layer}: {Before?.ToString() ?? "none"} -> {After?.ToString() ?? "none"}{(ByKiln ? By is null or "kiln" ? " (Kiln)" : $" (by {By})" : "")}{(Held ? ", held" : "")}";
 }
 
 public static unsafe partial class Time
@@ -514,16 +520,27 @@ public static unsafe partial class Time
         }
     }
 
-    /// <summary>One event per recorded change, in order (pure: the unit tests build the records by hand).</summary>
+    /// <summary>The mod behind change <paramref name="seq"/>, as <see cref="WeatherChangedEvent.By"/> names it.</summary>
+    internal static string ChangedBy(ulong seq)
+    {
+        var t = T5;
+        ulong owner = 0;
+        if (t != null) t->WeatherChangeOwner(seq, &owner);   // not there any more: owner stays 0, "kiln"
+        return HolderName(owner);
+    }
+
+    /// <summary>One event per recorded change, in order (pure: the unit tests build the records by hand).
+    /// <paramref name="by"/> names who made one of Kiln's changes, from its seq.</summary>
     internal static IReadOnlyList<WeatherChangedEvent> EventsOf(IReadOnlyList<NativeChange> changes, IReadOnlyList<WeatherPhenomenon> table,
-        NativeLayer[] layers)
+        NativeLayer[] layers, Func<ulong, string>? by = null)
     {
         var list = new List<WeatherChangedEvent>(changes.Count);
         foreach (var c in changes)
         {
             var at = Array.FindIndex(layers, x => x.Index == c.Layer);
             var l = at >= 0 ? layers[at] : new NativeLayer { Index = c.Layer };
-            list.Add(new WeatherChangedEvent(c.Layer, PhenomenonOf(table, l, c.Before), PhenomenonOf(table, l, c.After), c.ByKiln != 0, c.Held != 0));
+            list.Add(new WeatherChangedEvent(c.Layer, PhenomenonOf(table, l, c.Before), PhenomenonOf(table, l, c.After), c.ByKiln != 0, c.Held != 0,
+                c.ByKiln != 0 ? by?.Invoke(c.Seq) ?? "kiln" : null));
         }
         return list;
     }
@@ -701,7 +718,7 @@ internal static class WeatherWatch
                                                   "512 happened between two reads, and kiln.time keeps the newest 512 (said once)");
         }
         if (!Events.HasSubscribers<WeatherChangedEvent>()) return;
-        foreach (var e in Time.EventsOf(changes, Time.ReadTable(), Time.ReadLayers())) Events.Post(e);
+        foreach (var e in Time.EventsOf(changes, Time.ReadTable(), Time.ReadLayers(), Time.ChangedBy)) Events.Post(e);
     }
 
     /// <summary>How many changes kiln.time no longer had when they were read after <paramref name="after"/> (its first

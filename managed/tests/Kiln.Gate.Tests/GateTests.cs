@@ -375,6 +375,8 @@ public sealed class GateTests : IDisposable
                 Saw();
                 Assert.True(hold.Release());
                 Saw();
+                Assert.True(Gate.HoldRange(Health, key, 1, 9).Ok);
+                Saw();
                 Assert.True(Gate.Act(GateActions.Of("creatureState", key, "heal")).Ok);
                 Saw();
                 Assert.True(GateActions.Act("creatureState", key, "heal").Ok);
@@ -394,7 +396,7 @@ public sealed class GateTests : IDisposable
                 Assert.True(GateRaw.Read(new GateRawRef("addr:0x1000:4"), new byte[4]));
                 Saw();
             });
-            Assert.Equal(10, seen.Count);
+            Assert.Equal(11, seen.Count);
             Assert.All(seen, o => Assert.Equal(0x702ul, o));
         }
         finally
@@ -420,6 +422,42 @@ public sealed class GateTests : IDisposable
         Assert.True(mine.Release());
         Assert.False(mine.Ok);
         Assert.Null(mine.Reason);
+    }
+
+    // 1.0: a hold says what it holds, so a mod needs no list of its own
+    [Fact]
+    public void AHoldSaysWhatItHoldsAndWhetherItStillDoes()
+    {
+        var key = GateKey.Of(new EntityId(4711));
+        var hold = Gate.Hold(Health, key, GateHoldKind.Min, 5);
+        Assert.Equal(("creatureState.health", key, GateHoldKind.Min), (hold.Field, hold.Key, hold.Kind));
+        Assert.Equal((new GateValue(GateValueType.Int, 5, 5), default(GateValue), true), (hold.Value, hold.Max, hold.Active));
+        _fake.Dropped.Add(hold.Handle);
+        Assert.False(hold.Active);
+        Assert.Equal(("creatureState.health", 5L), (hold.Field, hold.Value.Integer));   // what it was stays readable
+
+        var mine = Gate.Hold(Stamina, key, GateHoldKind.Pin, 50f);
+        Assert.Equal((new GateValue(GateValueType.Float, 0, 50), true), (mine.Value, mine.Active));
+        mine.Release();
+        Assert.False(mine.Active);
+
+        _fake.HoldRc = 5;
+        var refused = Gate.Hold(Health, key, GateHoldKind.Max, 9);
+        Assert.False(refused.Active);
+        Assert.Equal(("creatureState.health", key, GateHoldKind.Max, 9L), (refused.Field, refused.Key, refused.Kind, refused.Value.Integer));
+    }
+
+    // Gate.Hold's max is 0 when a number's is left out; this one asks for both ends
+    [Fact]
+    public void HoldRangeHoldsBetweenTheTwo()
+    {
+        var key = GateKey.Of(new EntityId(4711));
+        var hold = Gate.HoldRange(Health, key, 10, 90, GateRemoval.Keep, GateCadence.Step);
+        Assert.True(hold.Ok, hold.Reason);
+        var h = Assert.Single(_fake.Holds);
+        Assert.Equal(((uint)GateHoldKind.Range, 10L, 90L), (h.Kind, h.Lo.I, h.Hi.I));
+        Assert.Equal(((uint)GateRemoval.Keep, (uint)GateCadence.Step), (h.Removal, h.Cadence));
+        Assert.Equal((GateHoldKind.Range, 10L, 90L), (hold.Kind, hold.Value.Integer, hold.Max.Integer));
     }
 
     // what Kiln does at a mod's entry, so that the Task carries the mod

@@ -14,7 +14,7 @@ A call can fail in three ways, and each way has one shape.
 | What happened | What you get |
 |---|---|
 | The game refused (player left, slot full, already set) | a result with `Ok = false` and a `Reason` |
-| Your argument is wrong (unknown id, out of range, null) | `ArgumentException` (or a subclass) is thrown |
+| Your argument is wrong (out of range, null, a malformed or unknown id) | `ArgumentException` (or a subclass) is thrown; an id that names nothing registered is a `KeyNotFoundException` in many services (`Skills.LevelOf` on an unknown tree) |
 | The capability is off (service not loaded, this game build lacks it, wrong side) | `KilnUnavailableException` is thrown |
 
 A refusal by the game is normal play, so it is a value you check, not an exception:

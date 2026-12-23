@@ -194,27 +194,43 @@ public static unsafe class Gate
         GateRemoval removal = GateRemoval.Default, GateCadence cadence = default) =>
         HoldAs(OwnerFor("Gate.Hold", Assembly.GetCallingAssembly()), field, key, kind, value, max, removal, cadence);
 
+    /// <summary>Holds one number of one key between <paramref name="min"/> and <paramref name="max"/>, both included: a
+    /// <see cref="GateHoldKind.Range"/> hold as <see cref="Hold"/> makes it, with both ends asked for (there a number's
+    /// <c>max</c> left out is 0). A max below the min is refused (<c>gate:range</c>). Since 1.0.</summary>
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static GateHold HoldRange<T>(GateField<T> field, GateKey key, T min, T max, GateRemoval removal = GateRemoval.Default,
+        GateCadence cadence = default) =>
+        HoldAs(OwnerFor("Gate.HoldRange", Assembly.GetCallingAssembly()), field, key, GateHoldKind.Range, min, max, removal, cadence);
+
     private static GateHold HoldAs<T>(ulong owner, GateField<T> field, GateKey key, GateHoldKind kind, T value, T? max,
         GateRemoval removal, GateCadence cadence)
     {
         ArgumentNullException.ThrowIfNull(field);
-        if (owner == 0) return new GateHold(0, 0, "gate:revoked: a hold needs a mod (it is called outside mod code)");
-        if (!Bind(field, key, out var handle, out var binary, out var why)) return new GateHold(0, 0, why);
+        // what was asked stays readable from the hold, whatever becomes of it (a text field is not held: it has no value)
+        var number = typeof(T) != typeof(string);
+        GateHold Made(ulong handle, ulong ticket, string? reason, ulong maker = 0) => new(handle, ticket, reason, maker)
+        {
+            Field = field.ToString(), Key = key, Kind = kind,
+            Value = number ? GateValues.Public(GateValues.To(value)) : default,
+            Max = number && kind == GateHoldKind.Range ? GateValues.Public(GateValues.To(max!)) : default,
+        };
+        if (owner == 0) return Made(0, 0, "gate:revoked: a hold needs a mod (it is called outside mod code)");
+        if (!Bind(field, key, out var handle, out var binary, out var why)) return Made(0, 0, why);
         if (field.Info is { } info && (info.Flags & GateNative.FLayered) != 0)
-            return new GateHold(0, 0, $"gate:use_a_layer: {field} is a definitions field; a registry edit already is a layer that stays");
+            return Made(0, 0, $"gate:use_a_layer: {field} is a definitions field; a registry edit already is a layer that stays");
         if (typeof(T) == typeof(string))
-            return new GateHold(0, 0, $"gate:range: {field}: a hold takes a number or true/false (a field read as JSON is written, not held)");
+            return Made(0, 0, $"gate:range: {field}: a hold takes a number or true/false (a field read as JSON is written, not held)");
         var lo = GateValues.To(value);
-        var hi = kind == GateHoldKind.Range ? GateValues.To(max!) : kind == GateHoldKind.Max ? lo : lo;
+        var hi = kind == GateHoldKind.Range ? GateValues.To(max!) : lo;
         if (kind == GateHoldKind.Max) lo = default;
         var b = Backend!;
         GateNotices.Watch(owner);
         var rc = b.Hold(owner, new GateHoldArgs((uint)kind, handle, (uint)removal, null, binary, lo, hi, (uint)cadence, 0, field.ToString()), out var h, out var t);
-        if (rc == GateNative.Ok && h != 0) return new GateHold(h, t, null, owner);
+        if (rc == GateNative.Ok && h != 0) return Made(h, t, null, owner);
         // a hold the core refuses has a ticket that says why already (gate:unproven, gate:read_only, gate:hold_limit, ...);
         // without one (the world's queue is full, the owner is gone) the return code is all there is
-        if (t != 0 && PollResult(t) is { Outcome: GateOutcome.Refused, Reason.Length: > 0 } refused) return new GateHold(0, 0, refused.Reason);
-        return new GateHold(0, 0, Refusal("hold", rc));
+        if (t != 0 && PollResult(t) is { Outcome: GateOutcome.Refused, Reason.Length: > 0 } refused) return Made(0, 0, refused.Reason);
+        return Made(0, 0, Refusal("hold", rc));
     }
 
     internal static bool ReleaseHold(ulong maker, ulong handle, GateRemoval removal) =>

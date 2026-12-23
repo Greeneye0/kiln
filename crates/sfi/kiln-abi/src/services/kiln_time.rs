@@ -158,4 +158,6 @@ pub struct KilnTimeApi {
     pub time_scale_held_by: Option<unsafe extern "C" fn(KilnOwner) -> f32>,
     pub release_time_scales: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
     pub weather_holder: Option<unsafe extern "C" fn(u32, KilnOwner, *mut KilnOwner, *mut i32) -> KilnResult>,
+    pub weather_change_owner: Option<unsafe extern "C" fn(u64, *mut KilnOwner) -> KilnResult>,
+    pub reset_weather_by: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
 }

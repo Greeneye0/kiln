@@ -127,7 +127,7 @@ public sealed class TimeFakeTests
     [Fact]
     public void TheTableMirrorsTheHeaderAsTheServiceReadsIt()
     {
-        Assert.Equal((104, 152), (Unsafe.SizeOf<TimeAbi.State>(), Unsafe.SizeOf<TimeAbi.Table>()));
+        Assert.Equal((104, 168), (Unsafe.SizeOf<TimeAbi.State>(), Unsafe.SizeOf<TimeAbi.Table>()));
         Assert.Equal(Unsafe.SizeOf<TimeAbi.State>(), Mirror.Size(typeof(Time), "NativeState"));
         Assert.Equal(Unsafe.SizeOf<TimeAbi.Table>(), Mirror.Size(typeof(Time), "TableV5"));
     }

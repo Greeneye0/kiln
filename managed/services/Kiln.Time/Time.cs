@@ -135,6 +135,8 @@ public static unsafe partial class Time
         public delegate* unmanaged[Cdecl]<ulong, float> TimeScaleHeldBy;
         public delegate* unmanaged[Cdecl]<ulong, int> ReleaseTimeScales;
         public delegate* unmanaged[Cdecl]<uint, ulong, ulong*, int*, int> WeatherHolder;
+        public delegate* unmanaged[Cdecl]<ulong, ulong*, int> WeatherChangeOwner;
+        public delegate* unmanaged[Cdecl]<ulong, int> ResetWeatherBy;
     }
 
     private static TableV2* T2 => T != null && T->Header.Size >= (uint)sizeof(TableV2) ? (TableV2*)T : null;
@@ -252,7 +254,8 @@ public static unsafe partial class Time
     {
         if (T == null) throw TimeCaps.Off(TimeCaps.Service, "kiln.time is unavailable on this game build");
         Services.RequireTickThread("Time.ResetWeather");
-        Check(T->ResetWeather(), "Time.ResetWeather");
+        var owner = Services.CallerOwner;   // WeatherChangedEvent.By of the rolls that follow
+        Check(T5 is var t5 && t5 != null && owner != 0 ? t5->ResetWeatherBy(owner) : T->ResetWeather(), "Time.ResetWeather");
     }
 
     /// <summary>True when this build can hold the clock's speed (<see cref="SetSpeed"/>, <see cref="SetCycle"/>;

@@ -426,7 +426,9 @@ public sealed record TamingCommitContext(TameAttemptId Attempt, Guid RequestId, 
 /// <example><code>
 /// Events.On&lt;TamingBeginningEvent&gt;(e =&gt;
 /// {
-///     if (e.Context.Definition == "my-mod:wolf" &amp;&amp; !IsAllowed(e.Context.Player)) e.Cancel();   // IsAllowed: the mod's own rule
+///     if (e.Context.Definition != "my-mod:wolf" || IsAllowed(e.Context.Player)) return;   // IsAllowed: the mod's own rule
+///     e.Reason = "Only a hunter can tame a wolf.";
+///     e.Cancel();
 /// });
 /// </code></example>
 /// <seealso cref="Taming.Begin"/>
@@ -436,6 +438,15 @@ public sealed class TamingBeginningEvent : CancelableEvent
     internal TamingBeginningEvent(TamingBeginContext context) => Context = context;
     /// <summary>What is asked.</summary>
     public TamingBeginContext Context { get; }
+
+    /// <summary>Why, for the player: when a handler cancels the event and sets this, the refused call answers
+    /// <c>RefusedByMod: </c> and these words (<see cref="TamingResult.Reason"/>), for the mod that asked to show. Left unset
+    /// ("refused") or blank, the answer says which mod refused, as before. Since 1.0.</summary>
+    public string Reason { get => _reason ?? "refused"; set => _reason = value; }
+    private string? _reason;
+
+    // the handler's own words; null when it gave none
+    internal string? Given => string.IsNullOrWhiteSpace(_reason) ? null : _reason;
 }
 
 /// <summary>A step is about to be paid and applied: cancel it to refuse (nothing is spent, the token stays valid). Posted on
@@ -449,6 +460,15 @@ public sealed class TamingAdvancingEvent : CancelableEvent
     internal TamingAdvancingEvent(TamingAdvanceContext context) => Context = context;
     /// <summary>What is asked.</summary>
     public TamingAdvanceContext Context { get; }
+
+    /// <summary>Why, for the player: when a handler cancels the event and sets this, the refused call answers
+    /// <c>RefusedByMod: </c> and these words (<see cref="TamingResult.Reason"/>), for the mod that asked to show. Left unset
+    /// ("refused") or blank, the answer says which mod refused, as before. Since 1.0.</summary>
+    public string Reason { get => _reason ?? "refused"; set => _reason = value; }
+    private string? _reason;
+
+    // the handler's own words; null when it gave none
+    internal string? Given => string.IsNullOrWhiteSpace(_reason) ? null : _reason;
 }
 
 /// <summary>The tame is about to be made (before the last step's cost, or a cost-free retry): cancel it to refuse; earlier
@@ -462,6 +482,15 @@ public sealed class TamingCommittingEvent : CancelableEvent
     internal TamingCommittingEvent(TamingCommitContext context) => Context = context;
     /// <summary>What is asked.</summary>
     public TamingCommitContext Context { get; }
+
+    /// <summary>Why, for the player: when a handler cancels the event and sets this, the refused call answers
+    /// <c>RefusedByMod: </c> and these words (<see cref="TamingResult.Reason"/>), for the mod that asked to show. Left unset
+    /// ("refused") or blank, the answer says which mod refused, as before. Since 1.0.</summary>
+    public string Reason { get => _reason ?? "refused"; set => _reason = value; }
+    private string? _reason;
+
+    // the handler's own words; null when it gave none
+    internal string? Given => string.IsNullOrWhiteSpace(_reason) ? null : _reason;
 }
 
 // ---- after-events (19e 5.3) ----

@@ -7,3 +7,4 @@ static Kiln.Time.OwnSpeed.get -> double?
 static Kiln.Time.ReleaseAllSpeed() -> void
 static Kiln.Time.ReleaseAllWeather(int? layer = null, bool now = false) -> System.Threading.Tasks.Task<Kiln.WeatherResult!>!
 static Kiln.Time.SpeedHolder.get -> string?
+Kiln.WeatherChangedEvent.By.get -> string?

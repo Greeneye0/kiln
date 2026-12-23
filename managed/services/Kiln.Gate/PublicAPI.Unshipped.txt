@@ -5,3 +5,10 @@
 [KILNX032]static Kiln.LocalUi.RemoveProvider(Kiln.GateKey key, string! handle) -> Kiln.GateAction!
 [KILNX032]static Kiln.LocalUi.SetGemForgeSockets(Kiln.GateKey key, long categories) -> Kiln.GateAction!
 [KILNX032]static Kiln.PlayerMarkers.SendMarker(Kiln.GateKey key, string! keyArgument, System.Numerics.Vector3 position, string! text, string? icon = null, long? surfaces = null, double? height = null, double? maxDistance = null, long? priority = null, long? rgba = null, string? mapLabel = null, string? textStyle = null, bool? showIcon = null, bool? showDistance = null, double? bar = null, string? shape = null) -> Kiln.GateAction!
+[KILNX032]Kiln.GateHold.Active.get -> bool
+[KILNX032]Kiln.GateHold.Field.get -> string!
+[KILNX032]Kiln.GateHold.Key.get -> Kiln.GateKey
+[KILNX032]Kiln.GateHold.Kind.get -> Kiln.GateHoldKind
+[KILNX032]Kiln.GateHold.Max.get -> Kiln.GateValue
+[KILNX032]Kiln.GateHold.Value.get -> Kiln.GateValue
+[KILNX032]static Kiln.Gate.HoldRange<T>(Kiln.GateField<T>! field, Kiln.GateKey key, T min, T max, Kiln.GateRemoval removal = Kiln.GateRemoval.Default, Kiln.GateCadence cadence = Kiln.GateCadence.Default) -> Kiln.GateHold!

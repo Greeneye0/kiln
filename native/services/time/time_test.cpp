@@ -128,6 +128,28 @@ void weather_tests() {
               out[0].seq == c.last_seq() - WeatherChanges::kKeep + 1, "the newest 512 are kept: a slow reader sees a gap");
         check(!c.note(64, 1, 1, false, false, 0), "no layer past the table");
     }
+    // 1.0: who made each change (weather_change_owner; WeatherChangedEvent.By)
+    {
+        WeatherChanges c;
+        c.note(1, 2, 10, false, false, 1);          // the first look
+        c.note(1, 3, 11, true, false, 2, 11);       // an owner's choice
+        c.note(1, 4, 12, false, false, 3, 11);      // the game's own roll, whatever is passed
+        KilnOwner by = 99;
+        check(c.by_of(1, &by) == KILN_OK && by == 11, "a change names the owner whose request made it");
+        check(c.by_of(2, &by) == KILN_OK && by == 0, "the game's own roll names none");
+        by = 99;
+        check(c.by_of(3, &by) == KILN_ERR_NOT_FOUND && by == 0 && c.by_of(0, &by) == KILN_ERR_NOT_FOUND, "no such change");
+        check(c.by_of(1, nullptr) == KILN_ERR_INVALID_ARGUMENT, "a null owner is refused");
+        for (int i = 0; i < 600; ++i) c.note(0, i % 2, static_cast<uint32_t>(i), true, false, i, 22);
+        check(c.by_of(1, &by) == KILN_ERR_NOT_FOUND && c.by_of(c.last_seq(), &by) == KILN_OK && by == 22,
+              "kept with the newest 512, and no longer");
+        WeatherMarks m;
+        m.after_request(0, KILN_TIME_WEATHER_RELEASE | KILN_TIME_WEATHER_NOW, 33);
+        m.after_reset(2, 44);
+        check(m.next_by(0) == 44 && m.next_by(1) == 44, "the roll a reset asks for is the resetting owner's");
+        m.after_request(1, KILN_TIME_WEATHER_RELEASE | KILN_TIME_WEATHER_NOW, 33);
+        check(m.next_by(1) == 33, "and the one a release with now asks for is the releasing owner's");
+    }
     uint8_t c = 0;
     check(weather_choice(5, 5, 1, &c) && c == 0, "a phenomenon in the layer's range is its offset in the range");
     check(weather_choice(-1, 5, 1, &c) && c == 1, "nothing is the range's count");
@@ -363,7 +385,9 @@ void owner_hold_tests() {
                   offsetof(KilnTimeApi, time_scale_held_by) == offsetof(KilnTimeApi, time_scale_holder) + sizeof(void*) &&
                   offsetof(KilnTimeApi, release_time_scales) == offsetof(KilnTimeApi, time_scale_held_by) + sizeof(void*) &&
                   offsetof(KilnTimeApi, weather_holder) == offsetof(KilnTimeApi, release_time_scales) + sizeof(void*) &&
-                  sizeof(KilnTimeApi) == offsetof(KilnTimeApi, weather_holder) + sizeof(void*),
+                  offsetof(KilnTimeApi, weather_change_owner) == offsetof(KilnTimeApi, weather_holder) + sizeof(void*) &&
+                  offsetof(KilnTimeApi, reset_weather_by) == offsetof(KilnTimeApi, weather_change_owner) + sizeof(void*) &&
+                  sizeof(KilnTimeApi) == offsetof(KilnTimeApi, reset_weather_by) + sizeof(void*),
                   "v5 appends the owner functions after client_get");
     static_assert(KILN_TIME_VERSION == 5u, "v5 is the holds with an owner");
     constexpr KilnOwner A = 11, B = 22, C = 33, D = 44;

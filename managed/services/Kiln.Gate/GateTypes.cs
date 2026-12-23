@@ -383,6 +383,27 @@ public sealed class GateHold : IDisposable, IKilnResult
         return _over;
     }
 
+    /// <summary>The field as <c>registry.name</c> (<c>creatureState.health</c>), as asked: readable from a refused and
+    /// from an ended hold too, as <see cref="Key"/>, <see cref="Kind"/> and the values are. Since 1.0.</summary>
+    public string Field { get; internal init; } = "";
+
+    /// <summary>Whose value of the field. Since 1.0.</summary>
+    public GateKey Key { get; internal init; }
+
+    /// <summary>Pin, min, max or range. Since 1.0.</summary>
+    public GateHoldKind Kind { get; internal init; }
+
+    /// <summary>The value asked for: what a pin holds, the floor of a min, the ceiling of a max, the low end of a range.
+    /// Since 1.0.</summary>
+    public GateValue Value { get; internal init; }
+
+    /// <summary>The upper end of a <see cref="GateHoldKind.Range"/>; no value for the other kinds. Since 1.0.</summary>
+    public GateValue Max { get; internal init; }
+
+    /// <summary>True while the Gate holds the field, as <see cref="Ok"/>: false for a refused hold, after
+    /// <see cref="Release"/>, and once the Gate dropped it. Since 1.0.</summary>
+    public bool Active => Ok;
+
     /// <summary>The hold's first application (its result says whether the field took it).</summary>
     public GateTicket Ticket { get; }
 

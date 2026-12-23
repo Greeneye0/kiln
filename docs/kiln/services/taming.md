@@ -95,6 +95,10 @@ applied step), `ExpectedRevision` and `StepIndex`. A client echoes it with its o
 `RequestConflict`, `RefusedByMod`, `UncertainCommit`, ...). A mod's veto of a before-event is `RefusedByMod` (the attempt
 goes on); `Canceled` is only an attempt that ended canceled.
 
+A handler can say why (since 1.0): set the event's `Reason` before `e.Cancel()`, and the refused call answers
+`RefusedByMod: ` and those words. Kiln shows a taming refusal to nobody itself: the mod that asked shows it to its player.
+Left unset, the answer names the mod that refused.
+
 Limits (Kiln's policy, not the game's):
 - 10 requests a second per player;
 - 256 requests per attempt;

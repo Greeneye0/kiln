@@ -279,6 +279,13 @@ typedef struct KilnTimeApi {
      * *out_own = what `owner` holds there itself (a table index, KILN_TIME_WEATHER_NOTHING, or -2: nothing). Any thread.
      * KILN_ERR_INVALID_ARGUMENT: a layer past the limit, or a null pointer. */
     KilnResult(KILN_CALL* weather_holder)(uint32_t layer, KilnOwner owner, KilnOwner* out_holder, int32_t* out_own);
+    /* Who made the weather change `seq` (KilnTimeWeatherChange.seq): the owner of the choice, of the hold a held roll
+     * follows, or of the release with now or the reset that had the game roll. *out_owner = 0 for the game's own roll
+     * (by_kiln 0) and for a caller that named none. Any thread. KILN_ERR_NOT_FOUND: no such change among the newest 512.
+     * KILN_ERR_INVALID_ARGUMENT: a null pointer. */
+    KilnResult(KILN_CALL* weather_change_owner)(uint64_t seq, KilnOwner* out_owner);
+    /* reset_weather naming its caller, so that the changes its rolls make name it. Errors as reset_weather. */
+    KilnResult(KILN_CALL* reset_weather_by)(KilnOwner owner);
 } KilnTimeApi;
 
 #ifdef __cplusplus

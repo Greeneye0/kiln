@@ -52,6 +52,8 @@ internal static unsafe class TimeAbi
         public delegate* unmanaged[Cdecl]<ulong, float> TimeScaleHeldBy;
         public delegate* unmanaged[Cdecl]<ulong, int> ReleaseTimeScales;
         public delegate* unmanaged[Cdecl]<uint, ulong, ulong*, int*, int> WeatherHolder;
+        public delegate* unmanaged[Cdecl]<ulong, ulong*, int> WeatherChangeOwner;
+        public delegate* unmanaged[Cdecl]<ulong, int> ResetWeatherBy;
     }
 }
 
@@ -83,6 +85,8 @@ internal static unsafe class TimeTable
         t->TimeScaleHeldBy = &TimeScaleHeldBy;
         t->ReleaseTimeScales = &ReleaseTimeScales;
         t->WeatherHolder = &NoWeatherHolder;
+        t->WeatherChangeOwner = &NoWeatherChangeOwner;
+        t->ResetWeatherBy = &ResetWeatherBy;
         _table = t;
         return (nint)t;
     }
@@ -130,6 +134,16 @@ internal static unsafe class TimeTable
     // The weather (its layers, phenomena and rolls) is not modelled.
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int ResetWeather() => FakeTables.OnTickThread ? FakeTables.Unavailable : FakeTables.WrongThread;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ResetWeatherBy(ulong owner) => FakeTables.OnTickThread ? FakeTables.Unavailable : FakeTables.WrongThread;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int NoWeatherChangeOwner(ulong seq, ulong* owner)
+    {
+        if (owner != null) *owner = 0;
+        return FakeTables.Unavailable;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int NoWeatherList(void* into, uint cap, uint stride, uint* n)

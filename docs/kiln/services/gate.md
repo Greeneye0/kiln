@@ -12,6 +12,26 @@ native mods and hosted loaders read and write through the Gate (directly, throug
 became a front-end of it). The Gate holds the policy: owners, order, the queue, holds, the journal, removal, the report,
 budgets and sides. It knows no game layout.
 
+## From C# (`Kiln.Gate`, experimental KILNX032)
+
+A field, a key and a value. Every call answers with a result to check; nothing here throws for a refusal.
+
+```csharp
+// write once: the game carries on from the value
+var ticket = Gate.Write(CreatureState.Health, GateKey.Of(wolf), 250);
+if (!ticket.Ok) Log.Warn($"not written: {ticket.Reason}");
+
+// hold: the Gate applies it again and again until the mod releases it or unloads
+var hold = Gate.HoldRange(CreatureState.Attributes.Stamina, GateKey.Of(wolf), 100, 400);
+if (!hold.Ok) Log.Warn($"not held: {hold.Reason}");
+Log.Info($"{hold.Field} of {hold.Key}: {hold.Value} to {hold.Max}, active: {hold.Active}");
+if (!hold.Release()) Log.Info(hold.Reason ?? "the hold was gone already");   // the creature went, or a newer hold replaced it
+```
+
+A `GateHold` says what it holds (since 1.0): `Field`, `Key`, `Kind`, `Value`, `Max` (a range's upper end) and `Active`.
+`Gate.Hold` pins at a value or holds a floor or a ceiling; `Gate.HoldRange(field, key, min, max)` holds between two
+(since 1.0; with `Gate.Hold` and `GateHoldKind.Range`, a number's `max` left out is 0).
+
 ## Fields and refs
 
 Every value is a field of a space, named by one text form (the report uses it too):

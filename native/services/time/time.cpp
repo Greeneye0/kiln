@@ -458,7 +458,8 @@ public:
     static constexpr size_t kKeep = 512;
 
     // A layer as it is now. The first look at a layer (or after forget) only remembers it. True: a change was recorded.
-    bool note(uint32_t layer, int32_t phen, uint32_t instance, bool by_kiln, bool held, int64_t now) {
+    // `by`: the owner whose request made Kiln's change (kept only with by_kiln; weather_change_owner reads it).
+    bool note(uint32_t layer, int32_t phen, uint32_t instance, bool by_kiln, bool held, int64_t now, KilnOwner by = 0) {
         if (layer >= kMaxWeatherLayers) return false;
         std::lock_guard lock(mu_);
         Seen& was = seen_[layer];
@@ -478,7 +479,12 @@ public:
         c.instance_after = instance;
         c.now_ns = now;
         ring_.push_back(c);
-        if (ring_.size() > kKeep) ring_.erase(ring_.begin(), ring_.begin() + static_cast<std::ptrdiff_t>(ring_.size() - kKeep));
+        by_.push_back(by_kiln ? by : 0);
+        if (ring_.size() > kKeep) {
+            const auto over = static_cast<std::ptrdiff_t>(ring_.size() - kKeep);
+            ring_.erase(ring_.begin(), ring_.begin() + over);
+            by_.erase(by_.begin(), by_.begin() + over);
+        }
         return true;
     }
 
@@ -514,6 +520,16 @@ public:
         return n > cap ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
     }
 
+    // Who made change `seq`: the ring's seqs are one after another.
+    KilnResult by_of(uint64_t seq, KilnOwner* out) {
+        if (!out) return KILN_ERR_INVALID_ARGUMENT;
+        *out = 0;
+        std::lock_guard lock(mu_);
+        if (ring_.empty() || seq < ring_.front().seq || seq > ring_.back().seq) return KILN_ERR_NOT_FOUND;
+        *out = by_[static_cast<size_t>(seq - ring_.front().seq)];
+        return KILN_OK;
+    }
+
 private:
     struct Seen {
         int32_t phen = kUnseen;
@@ -522,6 +538,7 @@ private:
     std::mutex mu_;
     Seen seen_[kMaxWeatherLayers];
     std::vector<KilnTimeWeatherChange> ring_;
+    std::vector<KilnOwner> by_;  // as ring_, one each
     uint64_t seq_ = 0;
 };
 
@@ -531,24 +548,27 @@ private:
 // recorded at once, and the game's next roll of it is the game's own. A release without now leaves them as they are.
 class WeatherMarks {
 public:
-    void after_request(uint32_t layer, uint32_t flags) {
+    void after_request(uint32_t layer, uint32_t flags, KilnOwner by = 0) {
         if (layer >= kMaxWeatherLayers) return;
         if (!(flags & KILN_TIME_WEATHER_RELEASE)) {
             resync_[layer].store(false);
             kiln_next_[layer].store(false);
         } else if (flags & KILN_TIME_WEATHER_NOW) {
             resync_[layer].store(true);
+            next_by_[layer].store(by);
             kiln_next_[layer].store(true);
         }
     }
-    void after_reset(uint32_t layers) {
+    void after_reset(uint32_t layers, KilnOwner by = 0) {
         for (uint32_t i = 0; i < layers && i < kMaxWeatherLayers; ++i) {
             resync_[i].store(true);
+            next_by_[i].store(by);
             kiln_next_[i].store(true);
         }
     }
     bool take_resync(uint32_t layer) { return layer < kMaxWeatherLayers && resync_[layer].exchange(false); }
     bool kiln_next(uint32_t layer) const { return layer < kMaxWeatherLayers && kiln_next_[layer].load(); }
+    KilnOwner next_by(uint32_t layer) const { return layer < kMaxWeatherLayers ? next_by_[layer].load() : 0; }
     void roll_seen(uint32_t layer) {
         if (layer < kMaxWeatherLayers) kiln_next_[layer].store(false);
     }
@@ -560,6 +580,7 @@ public:
 private:
     std::atomic<bool> resync_[kMaxWeatherLayers]{};
     std::atomic<bool> kiln_next_[kMaxWeatherLayers]{};
+    std::atomic<KilnOwner> next_by_[kMaxWeatherLayers]{};
 };
 
 // The queue of weather_set requests: at most kWeatherQueueMax; a full queue takes nothing (a refusal for now).
@@ -1026,9 +1047,11 @@ bool read_layer_states(uint8_t* ws, uint8_t* res, int32_t* phen, uint32_t* inst,
     }
 }
 
-// Records what changed since the last look. only < 0: every layer; else that one. kiln: Kiln's change; with
-// kiln_next the layers whose next roll is Kiln's doing count as Kiln's (the game's roll after a release now or a reset).
-void note_layers(uint8_t* ws, uint8_t* res, int64_t now, int only, bool kiln, bool kiln_next) {
+// Records what changed since the last look. only < 0: every layer; else that one. kiln: Kiln's change, made by `by`'s
+// request, or with held_roll by the owner whose hold each layer follows. With kiln_next the layers whose next roll is
+// Kiln's doing count as Kiln's (the game's roll after a release now or a reset).
+void note_layers(uint8_t* ws, uint8_t* res, int64_t now, int only, bool kiln, bool kiln_next, KilnOwner by = 0,
+                 bool held_roll = false) {
     if (!g_can_choose) return;
     int32_t phen[kMaxWeatherLayers];
     uint32_t inst[kMaxWeatherLayers], n = 0;
@@ -1040,7 +1063,14 @@ void note_layers(uint8_t* ws, uint8_t* res, int64_t now, int only, bool kiln, bo
             continue;
         }
         const bool by_kiln = kiln || (kiln_next && g_marks.kiln_next(i));
-        if (g_changes.note(i, phen[i], inst[i], by_kiln, effective_hold(i) != kNoHold, now)) {
+        KilnOwner maker = by;
+        if (held_roll) {
+            int32_t own = 0;
+            weather_holder_of(i, 0, &maker, &own);
+        } else if (!kiln && by_kiln) {
+            maker = g_marks.next_by(i);
+        }
+        if (g_changes.note(i, phen[i], inst[i], by_kiln, effective_hold(i) != kNoHold, now, maker)) {
             if (kiln_next) g_marks.roll_seen(i);
             if (!by_kiln) gate_weather_foreign(i, phen[i]);
         }
@@ -1190,8 +1220,8 @@ void weather_before_roll(uint8_t* ws, uint8_t* res, int64_t now) {
             logf(KILN_LOG_INFO, "time: weather layer %u: %s; now runs %d (instance %u), next roll at game time %lld ns "
                  "(clock %lld ns)", op.r.layer, log, r.current, r.instance, static_cast<long long>(r.next_ns),
                  static_cast<long long>(now));
-            g_marks.after_request(op.r.layer, marks);
-            note_layers(ws, res, now, static_cast<int>(op.r.layer), true, false);
+            g_marks.after_request(op.r.layer, marks, op.owner);
+            note_layers(ws, res, now, static_cast<int>(op.r.layer), true, false, op.owner);
             // the old API's start (Time.SetWeather, weather_set): the Gate's journal names its caller (lane G9)
             if (!op.gate && !(op.r.flags & KILN_TIME_WEATHER_RELEASE)) gate_weather_note(op, before, r.current);
         }
@@ -1205,7 +1235,7 @@ void weather_before_roll(uint8_t* ws, uint8_t* res, int64_t now) {
         clear_holds();
         logf(KILN_LOG_ERROR, "time: a held weather roll faulted; holds dropped, choosing the weather is off until a restart");
     } else if (rolled > 0) {
-        note_layers(ws, res, now, -1, true, false);
+        note_layers(ws, res, now, -1, true, false, 0, true);
         g_held_rolls.fetch_add(static_cast<uint64_t>(rolled));
         logf(KILN_LOG_INFO, "time: %d held weather layer(s) rolled with Kiln's choice at game time %lld ns", rolled,
              static_cast<long long>(now));
@@ -1626,7 +1656,7 @@ void KILN_CALL on_owner_retiring(KilnOwner owner, void*) {
         logf(KILN_LOG_INFO, "time: a removed owner's holds ended (clock speed: %s; weather layers: %u)", speed ? "yes" : "none", layers);
 }
 
-KilnResult KILN_CALL reset_weather() {
+KilnResult KILN_CALL reset_weather_by(KilnOwner owner) {
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
     uint8_t* ws = g_ws.load();
     if (!g_can_weather || !ws) return KILN_ERR_UNAVAILABLE;
@@ -1652,12 +1682,16 @@ KilnResult KILN_CALL reset_weather() {
              static_cast<unsigned long long>(i), static_cast<long long>(next), cur, prev);
     }
     // emptied here, outside the update: not a change of its own; the game's roll in the next update is (by Kiln)
-    g_marks.after_reset(static_cast<uint32_t>(n));
+    g_marks.after_reset(static_cast<uint32_t>(n), owner);
     g_reset_pending.store(true);
     logf(KILN_LOG_INFO, "time: weather reset: %llu layers re-roll, %u instances removed", static_cast<unsigned long long>(n),
          removed);
     return KILN_OK;
 }
+
+KilnResult KILN_CALL reset_weather() { return reset_weather_by(0); }
+
+KilnResult KILN_CALL weather_change_owner(uint64_t seq, KilnOwner* out_owner) { return g_changes.by_of(seq, out_owner); }
 
 // ---- the Gate's worldState: kiln.time's part (lane G9; docs/kiln/services/worldstate.md) ----
 // timeOfDay, timeScale, dayLength, nightLength, isDay and weather.layer0..15 of the one worldState kind the hub
@@ -2062,7 +2096,7 @@ const KilnTimeApi kTable = {{sizeof(KilnTimeApi), KILN_TIME_VERSION}, &get, &set
                             &set_time_scale, &time_scale_hold, &weather_table, &weather_layers, &weather_set,
                             &weather_room, &weather_change_seq, &weather_changes, &set_time_of_day_by, &set_time_scale_by,
                             &client_get, &time_scale_holder, &time_scale_held_by, &release_time_scales,
-                            &weather_holder};
+                            &weather_holder, &weather_change_owner, &reset_weather_by};
 
 bool cst(const char* name, int64_t* out) {
     return g_api->constant(KilnStr{name, std::strlen(name)}, out) == KILN_OK;
