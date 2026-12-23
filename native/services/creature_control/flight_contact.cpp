@@ -32,10 +32,10 @@ constexpr int32_t kBodyOrder = -500;
 constexpr int32_t kHitsOrder = -1000;  // after kiln.world took the creature's own riders out of the list
 constexpr uint64_t kMostHits = 4096;   // Kiln's own bound on a hit count before it walks the list
 constexpr float kSame = 1e-3f;         // the sweep's frame holds what its descriptor says, within this
-constexpr float kLowest = 0.1f;        // the game starts the shape no lower above the feet
-constexpr float kShortest = 0.05f;     // of the axis, so that the game takes the capsule and not the flat cylinder
+constexpr float kLowest = 0.1f;        // kiln-game-value: kept: the shape builder starts the shape no lower above the feet (read: docs/re/flight-body.md); the sweep's place then sets the exact capsule, so a build with another floor changes nothing
+constexpr float kShortest = 0.05f;     // kiln-game-value: not a game value: Kiln's shortest axis, so that the game takes the capsule and not the flat cylinder
 constexpr float kTouching = std::numeric_limits<float>::epsilon();  // the game's own limit for feet on the ground
-constexpr size_t kRowBytes = 64;       // room for a MovementColliderConfig and for a shape descriptor
+constexpr size_t kRowBytes = 64;       // kiln-game-value: not a game value: Kiln's room for a MovementColliderConfig and for a shape descriptor, both checked against it in contact_init
 
 struct Vec {
     float x = 0, y = 0, z = 0;
