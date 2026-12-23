@@ -112,7 +112,8 @@ tried in a running game yet.**
 - **Saves** name a template by its GUID, never by its place in this table, so a world saved with the larger table loads
   without Kiln; what has a template that is gone is left out, as with any removed mod. The same goes for a template that no
   longer fits: turn the switch off, or go back to an older Kiln, with more templates than the game's table holds, and the
-  creatures and props of those past it are not in the world. Make a copy of the save first.
+  creatures and props of those past it are not in the world, and so not in its next save either. Make a copy of the save
+  first.
 - **Joining.** The network carries GUIDs, not places. A player whose own table is too small (an older Kiln, or the switch
   off) does not get the templates that do not fit.
 
