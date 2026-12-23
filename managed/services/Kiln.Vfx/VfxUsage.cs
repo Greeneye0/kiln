@@ -29,6 +29,7 @@ public static unsafe partial class Vfx
 {
     /// <summary>How full the game's effect pools are on this game client, as the last frame read them. Null where nobody
     /// knows: a dedicated server, the main menu, a game build where Kiln does not find the pools. Since 0.2.0-dev.33.28.</summary>
+    [AnyThread]
     public static VfxUsage? Usage
     {
         get

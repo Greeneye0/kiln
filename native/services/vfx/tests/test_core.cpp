@@ -207,7 +207,6 @@ static void test_real_guids(const char* path) {
     check(near == all.size(), "real set: every real GUID with one bit flipped is refused");
 }
 
-// ---- Vfx.Move (since 0.2.0-dev.32.12): core_move, the game's VfxSetTransform at the update, and its refusals ----
 // Vfx.Usage: a snapshot of the last update, its peaks, and nothing where no world updates.
 static void test_usage(const uint8_t known[16]) {
     auto use = [] {
@@ -248,6 +247,7 @@ static void test_usage(const uint8_t known[16]) {
     check(core_usage(&u) == KILN_ERR_UNAVAILABLE, "usage: stale after two seconds without an update");
 }
 
+// ---- Vfx.Move (since 0.2.0-dev.32.12): core_move, the game's VfxSetTransform at the update, and its refusals ----
 static void test_move(const uint8_t known[16]) {
     auto same_pos = [](const WorldTransform& t, float x, float y, float z) {
         return t.pos[0] == m_to_fixed(x) && t.pos[1] == m_to_fixed(y) && t.pos[2] == m_to_fixed(z);

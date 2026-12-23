@@ -175,11 +175,11 @@ public:
     virtual const char* registry_missing() const = 0;
     // nullptr when read_resource can compare a resource's bytes on this build (blocks.vfx_registration needs it); else why not.
     virtual const char* bytes_missing() const = 0;
-    // Moving a live instance (since 0.2.0-dev.32.12, feature vfx.move): the game's VfxSetTransform on the VFX scene. A stale
-    // instance is a no-op in the game. Not pure, so an embedder without it (an older test double) answers "cannot".
     // How full the effect pools are (since 0.2.0-dev.33.28, feature vfx.usage). false: not known on this build, or a read failed.
     // FxController update thread only, not inside the queue's lock. Not pure, as can_move.
     virtual bool usage(void* /*fxc*/, PoolUse* /*out*/) { return false; }
+    // Moving a live instance (since 0.2.0-dev.32.12, feature vfx.move): the game's VfxSetTransform on the VFX scene. A stale
+    // instance is a no-op in the game. Not pure, so an embedder without it (an older test double) answers "cannot".
     virtual bool can_move() const { return false; }
     virtual void set_transform(const Frame& /*f*/, uint32_t /*instance*/, const WorldTransform& /*t*/) {}
 };
