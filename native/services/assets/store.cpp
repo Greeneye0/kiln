@@ -1003,6 +1003,7 @@ void report_vfx_trim(const std::vector<std::vector<ResourceRegistration>>& mods,
     struct Line {
         ResourceOmission first;  // stands for the mod: one line here and one fault to kiln.boot, not one per effect
         size_t effects;          // the mod's own, or its overrides of the left-out mod's
+        Served made;             // one of the left-out effects: whose they are
     };
     std::vector<Line> lines;
     {
@@ -1011,6 +1012,9 @@ void report_vfx_trim(const std::vector<std::vector<ResourceRegistration>>& mods,
         for (const std::vector<ResourceRegistration>& regs : mods) {
             std::vector<ResourceOmission> reports;
             queue_current_locked(regs, "the game's effect table is full", &reports);
+            if (reports.empty()) continue;  // said already, or gone since
+            const ResView* v = g_res.load(std::memory_order_acquire);
+            const Served* made = v ? v->key(reports.front().key) : nullptr;
             // The left-out mod itself, and each mod with overrides of its effects: nothing of those is seen either.
             std::map<std::pair<KilnOwner, std::string>, size_t> at;
             for (ResourceOmission& r : reports) {
@@ -1021,19 +1025,21 @@ void report_vfx_trim(const std::vector<std::vector<ResourceRegistration>>& mods,
                 }
                 r.quiet = true;
                 const size_t effects = r.replaces ? 1 : regs.size();
-                lines.push_back({std::move(r), effects});
+                lines.push_back({std::move(r), effects, made ? *made : Served{}});
             }
         }
     }
+    const auto name = [](const Served& sv) {
+        std::string who = vfx_mod_of(sv).mod, label;
+        if (who.empty()) who = owner_mod(sv.owner, &label);
+        return !who.empty() ? who : !label.empty() ? label : "owner " + std::to_string(static_cast<unsigned long long>(sv.owner));
+    };
     for (Line& l : lines) {
-        std::string who = l.first.mod, label;
-        if (who.empty()) {
-            Served sv;
-            sv.owner = l.first.owner;
-            who = vfx_mod_of(sv).mod;
-        }
-        if (who.empty()) who = owner_mod(l.first.owner, &label);
-        if (who.empty()) who = !label.empty() ? label : "owner " + std::to_string(static_cast<unsigned long long>(l.first.owner));
+        Served by;
+        by.owner = l.first.owner, by.mod = &l.first.mod;
+        const std::string who = name(by);
+        // A mod's own code over the effects Kiln built from its files: another owner, the same mod. Its own line says it.
+        if (l.first.replaces && l.made.owner && who == name(l.made)) continue;
         l.first.why = std::to_string(l.effects) + (l.first.replaces ? " override(s) of another mod's effects not loaded, as that mod's are not" : " effect(s) not loaded") +
                       ": the game's effect table has room for " + std::to_string(room) + " and " + std::to_string(left) + " are left";
         LOGW("assets: %s: %s. The rest of the mod works.", who.c_str(), l.first.why.c_str());
