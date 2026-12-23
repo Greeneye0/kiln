@@ -8,7 +8,7 @@ waiting for native speakers to check and improve them: [the review issue](https:
 
 Below: the choices the translation made, its glossary, and what a native speaker should look at first.
 
-Files: launcher/src/i18n/de.json (4,010 texts), runtime/locales/de.json (805 texts). language.name: "Deutsch".
+Files: launcher/src/i18n/de.json (9,486 texts), runtime/locales/de.json (805 texts). language.name: "Deutsch".
 Plural forms written: one, other.
 
 ## Address form
@@ -37,6 +37,14 @@ Kiln concepts
   cooldown -> Abklingzeit
 - upscaler -> Upscaler; frame cap -> Bildratenlimit; render scale -> Renderskala; preset -> Preset
 - sign in / out -> anmelden / abmelden; account -> Konto; post -> Beitrag; tester -> Tester; endorsements -> Empfehlungen
+- Runtime page -> "Seite Runtime", "unter Runtime" (never "Laufzeit" for the page); Kiln's {part} part -> Teil
+- data pack -> Datenpaket; drop table -> Drop-Tabelle; registry -> Register; pack layer -> Pack-Ebene
+- web panel -> Webpanel; uptime -> Betriebszeit; server health (status) -> Zustand
+- server characters -> Server-Charaktere; capture a character -> erfassen (Pack Studio settings: übernehmen)
+- lock a setting -> sperren; a lock -> Sperre; dismiss -> Ausblenden
+- spawner -> Spawner; raid -> Überfall (pl. Überfälle); summon -> beschwören; creature -> Kreatur; template -> Vorlage
+- zones: box -> Quader; sphere -> Kugel; combat tally -> Kampfstatistik; friendly fire -> Eigenbeschuss;
+  admin powers -> Admin-Kräfte
 - Confirm words: clean = aufräumen, delete = löschen, forget = vergessen, restore = zurückholen (wiederherstellen is
   over the 12-character limit), switch = wechseln, uninstall = entfernen
 Game terms (unconfirmed against Enshrouded's German localization)
@@ -44,6 +52,7 @@ Game terms (unconfirmed against Enshrouded's German localization)
 - Embervale -> Embervale (kept); base -> Basis; survivors -> Überlebende; crafting station -> Handwerksstation
 - item -> Gegenstand; backpack -> Rucksack; workbench -> Werkbank; health / stamina -> Leben / Ausdauer; XP -> EP;
   level -> Stufe; skill points -> Talentpunkte; respec -> Talente zurücksetzen; grave -> Grab; loot bag -> Beutesack
+- chest slots -> Fächer; spawn point -> Spawnpunkt; god mode -> Gottmodus; dye -> Farbstoff
 - rarities: Gewöhnlich / Ungewöhnlich / Selten / Episch / Legendär; fog of war -> Kriegsnebel (to keep it apart from Nebel)
 - DLSS modes: Qualität / Ausgewogen / Leistung / Ultra-Leistung / Ultra-Qualität
 
@@ -67,6 +76,8 @@ Game terms (unconfirmed against Enshrouded's German localization)
   settings.render.gpuRestart's English looks like a slip.
 - Command syntax and code words stay English: `/creative on <you>`, pre/post hook phases, dllmain/early/boot/world
   phases, policy values verified-only / any.
+- The words that fill shell.foreignClash.placeArea ("Code des Spiels im Bereich {area}") are written as area names, so
+  no German case ending depends on them.
 
 ## Labels longer than about 130% of English
 - Launcher: mods.tabs.order "Ladereihenfolge"; servers.settings.preset "Schwierigkeitsvorgabe"; servers.mods.syncTitle
