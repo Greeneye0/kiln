@@ -3570,7 +3570,7 @@ inline constexpr TapDesc kTaps_Tools_BrushQueryFrame[] = {
 
 inline constexpr TapDesc kTaps_Visuals_DynamicRenderModel[] = {
     {"attachmentHide", "visuals/AttachmentHideCall", "visuals.attachment_draw", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_R14 | KILN_GF_REG_RBX | KILN_GF_REG_RDI | KILN_GF_REG_RCX, KILN_GF_REG_RCX},
-    {"creatureModel", "visuals/CreatureModelDraw", "visuals.creature_model", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_R14 | KILN_GF_REG_RBX | KILN_GF_REG_RDI | KILN_GF_REG_RSP | KILN_GF_REG_RBP, KILN_GF_REG_RBX | KILN_GF_REG_RDI | KILN_GF_REG_RIP},
+    {"creatureModel", "visuals/CreatureModelDraw", "visuals.creature_model", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_R14 | KILN_GF_REG_RBX | KILN_GF_REG_RDI | KILN_GF_REG_RSP | KILN_GF_REG_RBP, KILN_GF_REG_RBX | KILN_GF_REG_RDI | KILN_GF_REG_RIP, nullptr, nullptr, -100},
 };
 
 inline constexpr KilnSigArg kParams_Visuals_DynamicRenderModel[] = {

@@ -3214,7 +3214,11 @@ void test_link_order_and_aliases() {
                              PrioTap{"net.serverReceive", "machineDispatch", -100},
                              PrioTap{"net.serverReceive", "playerDispatch", -100},
                              PrioTap{"net.clientReceive", "machineDispatch", -100},
-                             PrioTap{"net.clientReceive", "playerDispatch", -100}}) {
+                             PrioTap{"net.clientReceive", "playerDispatch", -100},
+                             // one place in dynamic_render_model: hiding reads the creature's own model GUID, then the
+                             // model link may put the chosen one in its place, whoever subscribed first
+                             PrioTap{"visuals.dynamicRenderModel", "attachmentHide", 0},
+                             PrioTap{"visuals.dynamicRenderModel", "creatureModel", -100}}) {
         const FuncDesc* fd = fn_of(p.fn);
         const uint32_t ti = tap_of(fd, p.tap);
         check(ti != UINT32_MAX, std::string("catalog has ") + p.fn + "#" + p.tap);

@@ -22950,6 +22950,7 @@
           "symbol": "visuals/CreatureModelDraw",
           "mode": "modify",
           "checked": true,
+          "order": { "priority": -100 },
           "capability": "visuals.creature_model",
           "reads": [
             { "name": "context", "reg": "r14", "type": "opaquePtr" },
