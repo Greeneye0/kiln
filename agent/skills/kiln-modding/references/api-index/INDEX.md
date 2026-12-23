@@ -1,8 +1,9 @@
-# Kiln mod API index (mod API 0.2.73)
+# Kiln mod API index (mod API 0.2.74)
 
 Every public type and member of the mod API, one line each, to grep: a name (`BlockAt`), a word of what it does (`refusal`), a mod API (`0.2.15` finds what that release added). Then open that assembly's file: its name is the `KilnServices` entry (`Items.md` needs `<KilnServices>Items</KilnServices>`; `Api.md` needs none). A file that was too large is a map (`Blocks.md`) of its parts (`Blocks-items.md`).
 
 - Type: `## Name `mod API` — first sentence of its XML doc`. Member: `- `signature` `mod API` — first sentence`. A member shows a mod API only when it differs from its type's; no mark at all: mod API 0.2.1 or older; `upcoming`: in no stable release yet (the MDK of the mod API above does not have it; a beta's may), the release that ships it gives it its mod API. `enum:` lists a whole enum's values. A property is one line (`{ get; init; }`).
+- This copy is the release form for mod API 0.2.74 (`api_index.py --release-api 0.2.74`, as release.sh runs it): an entry in no earlier release carries 0.2.74, the release it ships in, instead of `upcoming`.
 - Names are short: `Kiln.` and `System.` left out, `!` (not null) too. Extension members (`Is.InCombat`, `Act.Flee`) are listed under the static class that declares them, written on their receiver.
 - Left out: experimental API (`[Experimental("KILNX0nn")]`: lab and test members, API not proven in a client yet), compiler-made record members, overrides of object's members, a parameterless constructor without a doc. Not here: the game's own types (`Kiln.Ecs`, generated: docs/kiln/typegen.md).
 - What each mod API number is: references/versions.md. Prose, rules and examples: the guides of the table. `docs/kiln/` pages are in the repository.
@@ -36,7 +37,7 @@ Every public type and member of the mod API, one line each, to grep: a name (`Bl
 | Kiln.Network | `Network` | Network channels, Steam messages, config sync | [api-network.md](../api-network.md) | `services/net-steam-messages.md` | 47 | 356 | [Network.md](Network.md) (37 KB) |
 | Kiln.Permissions | `Permissions` | Permission nodes and groups | [api-events.md](../api-events.md) | `services/players.md` | 8 | 69 | [Permissions.md](Permissions.md) (9 KB) |
 | Kiln.Pets | `Pets` | Pets: durable owned records, summon, follow and stay, attack orders, downed and revive with costs, the owner's view; PetBlock | [api-pets.md](../api-pets.md) | `services/pets.md`, `modding/pets.md` | 65 | 356 | [Pets.md](Pets.md) (34 KB) |
-| Kiln.PlayerAnim | `PlayerAnim` | A mod's states in the player's animation graph | [api-content.md](../api-content.md) | `services/playeranim.md`, `modding/player-states.md` | 16 | 115 | [PlayerAnim.md](PlayerAnim.md) (15 KB) |
+| Kiln.PlayerAnim | `PlayerAnim` | A mod's states in the player's animation graph | [api-content.md](../api-content.md) | `services/playeranim.md`, `modding/player-states.md` | 16 | 115 | [PlayerAnim.md](PlayerAnim.md) (14 KB) |
 | Kiln.Players | `Players` | Who is on the server: players, states, characters, bans, progression; bot players for labs (experimental) | [api-events.md](../api-events.md) | `services/players.md`, `services/player-state.md`, `services/progression.md` | 95 | 1344 | [Players.md](Players.md) (map of 2 parts) |
 | Kiln.Queries | `Queries` | Entity and path queries, cancelable | [gameplay.md](../gameplay.md), [api-world.md](../api-world.md) | `services/queries.md` | 44 | 320 | [Queries.md](Queries.md) (32 KB) |
 | Kiln.Quests | `Quests` | The quest engine, world progress, knowledge, dialogues, the journal | [quests-talents-sounds.md](../quests-talents-sounds.md) | `services/quests.md`, `services/knowledge.md`, `services/world-progress.md`, `modding/quests.md` | 150 | 1242 | [Quests.md](Quests.md) (map of 3 parts) |

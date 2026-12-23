@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.73): part 3 of 4
+# Native ABI rows (mod API 0.2.74): part 3 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -78,9 +78,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_playeranim.h `KilnPlayerAnimApi.sequence_asset` @144 `0.2.58` — Looks up a registered actor or pose sequence by its full GUID.
 - kiln_playeranim.h `KilnPlayerAnimApi.sequence_frame` @152 `0.2.58`
 - kiln_playeranim.h `KilnPlayerAnimApi.sequence_change` @160 `0.2.58` — Start a proven sequence when idle or when the given ticket still owns the actor.
-- kiln_playeranim.h `KilnPlayerAnimApi.pose_info` @168 `upcoming` — a pose's numbers (appended in 0.2.0-dev.33.28; check header.size before calling) ---- Any thread.
-- kiln_playeranim.h `KilnPlayerAnimApi.pose_numbers` @176 `upcoming` — Server tick outside programs.
-- kiln_playeranim.h `KilnPlayerAnimApi.clock` @184 `upcoming` — Server tick outside programs.
+- kiln_playeranim.h `KilnPlayerAnimApi.pose_info` @168 `0.2.74` — a pose's numbers (appended in 0.2.0-dev.33.28; check header.size before calling) ---- Any thread.
+- kiln_playeranim.h `KilnPlayerAnimApi.pose_numbers` @176 `0.2.74` — Server tick outside programs.
+- kiln_playeranim.h `KilnPlayerAnimApi.clock` @184 `0.2.74` — Server tick outside programs.
 
 ## services/kiln_players.h — service `kiln.players`
 ### KilnPlayersApi — 120 bytes
@@ -192,8 +192,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.water_lakes` @200 `0.2.63` — since 0.2.0-dev.33.7 at offset 200 (check header.size; queries.water_lakes). ---- water_lakes: tick...
 - kiln_queries.h `KilnQueriesApi.water_lake_set` @208 `0.2.63`
 ### KilnQueriesCellsApi — 24 bytes
-- kiln_queries.h `KilnQueriesCellsApi.ground` @8 `upcoming` — 'owner': the asking mod's KilnOwner, 0: none.
-- kiln_queries.h `KilnQueriesCellsApi.cast` @16 `upcoming`
+- kiln_queries.h `KilnQueriesCellsApi.ground` @8 `0.2.74` — 'owner': the asking mod's KilnOwner, 0: none.
+- kiln_queries.h `KilnQueriesCellsApi.cast` @16 `0.2.74`
 
 ## services/kiln_registry.h — service `kiln.registry`
 ### KilnRegistryApi — 96 bytes
@@ -289,10 +289,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.glow_clear` @360 `0.2.65`
 - kiln_render.h `KilnRenderApi.glow_clear_owner` @368 `0.2.65`
 - kiln_render.h `KilnRenderApi.glow_status` @376 `0.2.65`
-- kiln_render.h `KilnRenderApi.model_colors_set` @424 `upcoming` — colours of one entity's model (0.2.0-dev.33.28, appended without a version bump: check header.size >=...
-- kiln_render.h `KilnRenderApi.model_colors_clear` @432 `upcoming`
-- kiln_render.h `KilnRenderApi.model_colors_clear_owner` @440 `upcoming`
-- kiln_render.h `KilnRenderApi.model_colors_status` @448 `upcoming`
+- kiln_render.h `KilnRenderApi.model_colors_set` @424 `0.2.74` — colours of one entity's model (0.2.0-dev.33.28, appended without a version bump: check header.size >=...
+- kiln_render.h `KilnRenderApi.model_colors_clear` @432 `0.2.74`
+- kiln_render.h `KilnRenderApi.model_colors_clear_owner` @440 `0.2.74`
+- kiln_render.h `KilnRenderApi.model_colors_status` @448 `0.2.74`
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes

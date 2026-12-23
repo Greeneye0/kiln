@@ -1,7 +1,7 @@
 # Pets (Kiln.Pets)
 
 ## PetAdoptOptions `0.2.33` — How `Pets.Adopt` treats the creature.
-- `KeepBody { get; init; } -> bool` `upcoming` — The creature itself is the new pet's body, as `Pets.SummonInto` takes one: no second body, no gap.
+- `KeepBody { get; init; } -> bool` `0.2.74` — The creature itself is the new pet's body, as `Pets.SummonInto` takes one: no second body, no gap.
 - `KeepHealth { get; init; } -> bool` — The pet keeps the creature's share of its health (a weakened tame stays weakened).
 - `RemoveSource { get; init; } -> bool` — The creature's own body is removed once the record is made (the pet's body comes from its summon).
 - `Summon { get; init; } -> bool` — The pet is summoned right after (a body next to its owner; a refused summon leaves it Ready).
@@ -78,7 +78,7 @@ enum: Summon, Dismiss, Follow, Stay, Attack, Revive, CancelRevive, Release
 - `Item { get; init; } -> ItemId` — A plain stack item (not gear).
 
 ## PetDefinition `0.2.33` — A kind of pet, as a mod defines it (`Pets.Define`, or a `PetBlock` through Kiln.Blocks: both make this record).
-- `AlsoTakes { get; init; } -> IReadOnlyList<string>` `upcoming` — Further creatures whose living body a pet of this definition also takes (`Pets.SummonInto`, `Pets.Adopt`), each...
+- `AlsoTakes { get; init; } -> IReadOnlyList<string>` `0.2.74` — Further creatures whose living body a pet of this definition also takes (`Pets.SummonInto`, `Pets.Adopt`), each...
 - `Creature { get; init; } -> string` — The creature the pet's body is, by its Kiln id: a game creature of the `creatures` registry...
 - `Downed { get; init; } -> PetDownedPolicy` — What it becomes when it goes down.
 - `Hud { get; init; } -> PetHudPolicy` — What the owner's HUD shows of it.
@@ -172,10 +172,10 @@ enum: QueryInput, EngineGuard, Brain
 ## PetOrder `0.2.33` — What a pet's owner asked of it.
 enum: Follow, Stay, Attack
 
-## PetOrderState `upcoming` — What a pet's order (`PetSnapshot.RequestedOrder`) is doing now: its body carries it out, or it waits, and for what.
+## PetOrderState `0.2.74` — What a pet's order (`PetSnapshot.RequestedOrder`) is doing now: its body carries it out, or it waits, and for what.
 enum: None, CarriedOut, Starting, WaitingForBody, WaitingUnderRide, Unknown
 
-## PetOrderStateChangedEvent `upcoming` — A live pet's `PetSnapshot.OrderState` changed: its order has to wait, is under way again, or a ride holds or left its body.
+## PetOrderStateChangedEvent `0.2.74` — A live pet's `PetSnapshot.OrderState` changed: its order has to wait, is under way again, or a ride holds or left its body.
 
 ## PetOwnerView `0.2.33` — An owner's whole view of their pets, as one snapshot: what `PetsClient.Snapshot` holds.
 - `PetOwnerView(ulong WorldEpoch, ulong CharacterSession, ulong Sequence, IReadOnlyList<PetViewEntry> Entries)`
@@ -205,10 +205,10 @@ enum: Off, ByModRule
 ## PetRecoveryAnchorChangedEvent `0.2.33` — A downed pet's recovery anchor appeared, moved or was hidden.
 
 ## PetRefusal `0.2.33` — Why a `Pets` request (`PetResult.Refusal`) or a definition (`PetDefinitionResult.Refusal`) was refused: the first word of its `Reason`, as a value.
-enum: None, Other, Busy, StaleRevision, RequestConflict, NotOwner, OwnerOffline, OwnerLeft, NoOwner, NoCharacter, NotFound, AlreadyReleased, AlreadyCompleted, AlreadyEnded, Capacity, LevelUnavailable, DefinitionUnknown, DefinitionUnloaded, DefinitionInUse, CreatureUnknown, CreatureUnsupported, CreatureAmbiguous, CreaturesUnavailable, RecordsUnavailable, RecordsUnreadable, WorldNotRunning, WorldEnded, SpawnUnavailable, SpawnRefused, NoSafeGround, BodyNotReady, BodyRefused, BodyDowned, BodyGone, ControlUnavailable, ControlRefused, ControlLost, ControlFailed, ProtectionUnavailable, ProtectionRefused, ProtectionLost, RetireFailed, NotSummoned, TargetProtected, TargetGone, NotDowned, RecoveryNotSummoned, OutOfRange, ReviveNotAllowed, RefusedByMod, CostUnavailable, CanceledNoCost, CanceledCostCommitted, ReviveFailedCostCommitted, UncertainCommit, NoChannel, Unsupported, RateLimited, NotInGame, NoAnswer, Disconnected, NotSent, Unavailable, Refused, Failed, CannotFight, BrainUnavailable, SourceGone, NotACreature, AlreadyAPet, SourceDead, CreatureMismatch, GroundNotLooked `upcoming`, NoHealth `upcoming`, CreatureSaved `upcoming`, CreatureLinked `upcoming`, Downed `upcoming`, AlreadyOut `upcoming`
+enum: None, Other, Busy, StaleRevision, RequestConflict, NotOwner, OwnerOffline, OwnerLeft, NoOwner, NoCharacter, NotFound, AlreadyReleased, AlreadyCompleted, AlreadyEnded, Capacity, LevelUnavailable, DefinitionUnknown, DefinitionUnloaded, DefinitionInUse, CreatureUnknown, CreatureUnsupported, CreatureAmbiguous, CreaturesUnavailable, RecordsUnavailable, RecordsUnreadable, WorldNotRunning, WorldEnded, SpawnUnavailable, SpawnRefused, NoSafeGround, BodyNotReady, BodyRefused, BodyDowned, BodyGone, ControlUnavailable, ControlRefused, ControlLost, ControlFailed, ProtectionUnavailable, ProtectionRefused, ProtectionLost, RetireFailed, NotSummoned, TargetProtected, TargetGone, NotDowned, RecoveryNotSummoned, OutOfRange, ReviveNotAllowed, RefusedByMod, CostUnavailable, CanceledNoCost, CanceledCostCommitted, ReviveFailedCostCommitted, UncertainCommit, NoChannel, Unsupported, RateLimited, NotInGame, NoAnswer, Disconnected, NotSent, Unavailable, Refused, Failed, CannotFight, BrainUnavailable, SourceGone, NotACreature, AlreadyAPet, SourceDead, CreatureMismatch, GroundNotLooked `0.2.74`, NoHealth `0.2.74`, CreatureSaved `0.2.74`, CreatureLinked `0.2.74`, Downed `0.2.74`, AlreadyOut `0.2.74`
 
 ## PetReleasedEvent `0.2.33` — A pet was released: its record is a tombstone.
-- `FreedBody { get; } -> EntityRef` `upcoming` — The creature the pet lives on as, when it was set free (`Pets.SetFree`); none when its body was removed or it had none.
+- `FreedBody { get; } -> EntityRef` `0.2.74` — The creature the pet lives on as, when it was set free (`Pets.SetFree`); none when its body was removed or it had none.
 
 ## PetRequest `0.2.33` — A request that changes a pet, in the one request shape of Kiln.Pets and Kiln.Taming (`TamingRequest`): its request id makes a retry the same request (its first answer...
 - `PetRequest(Guid RequestId, ulong ExpectedStateRevision = 0)`
@@ -274,12 +274,12 @@ enum: None, Other, Busy, StaleRevision, RequestConflict, NotOwner, OwnerOffline,
 - `static Release(PlayerRef owner, PetId pet, PetRequest request) -> Task<PetResult>` — Releases the pet for good: a body is retired first, then the record becomes a tombstone that goes once a committed...
 - `static Revive(PlayerRef owner, PetId pet, PetRequest request, ItemSelection? selection = null) -> Task<PetResult>` — Revives a downed pet: the owner channels next to its recovery anchor (summon it first) for the definition's channel...
 - `const ServiceCapability = "kiln.pets" -> string` — The capability: Kiln.Pets is loaded (definitions, records and the facade).
-- `static SetFree(PlayerRef owner, PetId pet, PetRequest request) -> Task<PetResult>` `upcoming` — Sets a pet free: its body stays in the world as a creature of no player (the same entity, never a second one and no...
+- `static SetFree(PlayerRef owner, PetId pet, PetRequest request) -> Task<PetResult>` `0.2.74` — Sets a pet free: its body stays in the world as a creature of no player (the same entity, never a second one and no...
 - `static SetHostile(CharacterKey a, CharacterKey b, bool hostile) -> void` — Declares (true) or ends (false) a consensual hostility between two characters: for pets whose `PetTargetPolicy.Pvp`...
-- `static SetMaxHealth(PlayerRef owner, PetId pet, int? maximum, PetRequest request) -> Task<PetResult>` `upcoming` — Gives this one pet a maximum health of its own, higher or lower than its creature's (a horse that was bred strong, a...
+- `static SetMaxHealth(PlayerRef owner, PetId pet, int? maximum, PetRequest request) -> Task<PetResult>` `0.2.74` — Gives this one pet a maximum health of its own, higher or lower than its creature's (a horse that was bred strong, a...
 - `static Summon(PlayerRef owner, PetId pet, PetRequest request) -> Task<PetResult>` — Brings the pet out: a Ready pet gets a protected body 2 to 4 m from its owner, at its kept health, following; a...
 - `const SummonCapability = "pets.summon" -> string` — The capability: bodies are made and retired (`Pets.Summon`, `Pets.Dismiss`): kiln.spawn on a running server world.
-- `static SummonInto(PlayerRef owner, PetId pet, EntityRef creature, PetRequest request, PetSummonIntoOptions? options = null) -> Task<PetResult>` `upcoming` — Gives a pet that is away a creature of the world as its body, as it stands: no second body and no moment without one...
+- `static SummonInto(PlayerRef owner, PetId pet, EntityRef creature, PetRequest request, PetSummonIntoOptions? options = null) -> Task<PetResult>` `0.2.74` — Gives a pet that is away a creature of the world as its body, as it stands: no second body and no moment without one...
 
 ## PetsClient `0.2.33` — This game's view of its owner's pets, as the server sends it, and the built-in pet bar.
 - `static Configure(PetHudOptions options) -> void` — Sets where and whether the built-in bar draws (this game only; never a server state).
@@ -303,9 +303,9 @@ enum: None, Other, Busy, StaleRevision, RequestConflict, NotOwner, OwnerOffline,
 - `LastCommit { get; init; } -> PetCommit?` — The save that holds `PetSnapshot.DurableRevision`; null before the first.
 - `Level { get; init; } -> int` — Its level, 1 to 255 (from the definition's `PetLevelPolicy`).
 - `Life { get; init; } -> PetLife` — Alive, down or released.
-- `OrderState { get; init; } -> PetOrderState` `upcoming` — What `PetSnapshot.RequestedOrder` is doing now: carried out, or waiting and for what (`PetOrderState.None` without a...
+- `OrderState { get; init; } -> PetOrderState` `0.2.74` — What `PetSnapshot.RequestedOrder` is doing now: carried out, or waiting and for what (`PetOrderState.None` without a...
 - `Owner { get; init; } -> CharacterKey` — The character that owns it (not the player's session: the owner need not be online).
-- `OwnMaxHealth { get; init; } -> int?` `upcoming` — The maximum this one pet was given (`Pets.SetMaxHealth`), kept in its record; null: its creature's own.
+- `OwnMaxHealth { get; init; } -> int?` `0.2.74` — The maximum this one pet was given (`Pets.SetMaxHealth`), kept in its record; null: its creature's own.
 - `Presence { get; init; } -> PetPresence` — Where it is: no body, a live body, a recovery anchor, or a body being removed.
 - `RecoveryAnchor { get; init; } -> WorldPosition?` — The recovery anchor's spot while it is shown (and the spot kept for it while Downed and Absent).
 - `RequestedOrder { get; init; } -> PetOrder` — The order it was given.
@@ -322,7 +322,7 @@ enum: None, Other, Busy, StaleRevision, RequestConflict, NotOwner, OwnerOffline,
 
 ## PetSummonedEvent `0.2.33` — A pet was summoned: a body (Ready) or its recovery anchor next to its owner (Downed).
 
-## PetSummonIntoOptions `upcoming` — How `Pets.SummonInto` treats the creature.
+## PetSummonIntoOptions `0.2.74` — How `Pets.SummonInto` treats the creature.
 - `KeepHealth { get; init; } -> bool` — The pet takes the creature's share of health.
 
 ## PetTargetPolicy `0.2.33` — Who a pet may harm and who may harm it.
@@ -347,7 +347,7 @@ enum: None, Spawning, Downing, Dismissing, Reviving, Releasing
 - `Level { get; init; } -> int` — Its level.
 - `Life { get; init; } -> PetLife` — Alive or down.
 - `Maximum { get; init; } -> int` — Its maximum health.
-- `OrderState { get; init; } -> PetOrderState` `upcoming` — What its order is doing (`PetSnapshot.OrderState`): `PetOrderState.Unknown` from a server before 0.2.0-dev.33.28...
+- `OrderState { get; init; } -> PetOrderState` `0.2.74` — What its order is doing (`PetSnapshot.OrderState`): `PetOrderState.Unknown` from a server before 0.2.0-dev.33.28...
 - `Presence { get; init; } -> PetPresence` — Where it is: no body, a live body or a recovery anchor.
 - `RecoveryAnchor { get; init; } -> WorldPosition?` — Its recovery anchor while one is shown.
 - `RequestedOrder { get; init; } -> PetOrder` — Its order.
