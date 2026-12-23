@@ -5814,7 +5814,7 @@
       "desktop": "With Kiln's icon in the taskbar and dock.",
       "folderNotes": "Each note shows once, when it is new.",
       "folderNotesMore": "About folders Kiln left as they are, mod files it kept and your own folders. Off: only a folder that may still run a mod you switched off. Notes above your mods has them all.",
-      "dailyUpdates": "Reads your mods' pages. Never installs anything.",
+      "dailyUpdates": "Reads your mods' pages and Crucible packs. Never installs anything.",
       "typeToConfirm": "Off: removing a mod is one click.",
       "keepVersions": "Per mod, for Roll back in its menu. 0 keeps none.",
       "keepVersionsMore": "At an update, Kiln keeps the mod's earlier version and the settings it had.",
