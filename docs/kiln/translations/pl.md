@@ -139,7 +139,7 @@ X {x} · Z {z}, {name} ({id}), compass letters). Machine translation by an AI ag
 | server characters / a server character | postacie serwerowe / postać serwerowa |
 | starting profile; "Starter {n}" (server characters) | profil startowy; "Startowy {n}" |
 | capture (a character, a profile) | przechwycić; button "Przechwyć" |
-| Keep / Reset / Set (the rule for a part of a character) | Zachowaj / Resetuj / Ustaw |
+| Keep / Reset / Set (the rule for a part of a character) | Zostaw / Resetuj / Ustaw |
 | lock a mod setting / Locked for players | zablokować / Zablokowane dla graczy |
 | integration / member (of a mod library) | integracja / składowa |
 | call / refusal (of a library member) | wywołanie / odmowa |
@@ -180,7 +180,7 @@ X {x} · Z {z}, {name} ({id}), compass letters). Machine translation by an AI ag
    area words stay in the nominative), and settings.sections.general.say "Język launchera: {language}."
 11. **The 2026-12-23 fill** (296 texts: server characters, locked mod settings, a mod's declared integrations, live
     notices) is machine text awaiting a native read. Look first at "składowa" (a library's member), the short status
-    "GOTOWE" (an update that is ready) and "U każdego własna" (a config each player keeps on their own PC).
+    "DO INSTALACJI" (the pill of an update that is ready) and "U każdego własna" (a config each player keeps on their own PC).
 
 ## Labels longer than about 130% of English
 Most are common Polish phrases with no shorter natural form: "Uruchom ponownie" (Restart), "Kopie zapasowe" (Backups),
