@@ -19,7 +19,17 @@ public enum GroundGait
 /// <param name="Look">Horizontal facing in world X/Z. Zero preserves the previous facing request.</param>
 /// <param name="Gait">Selects the body's configured gait while moving.</param>
 /// <param name="Jump">Requests one jump on a supported body and build.</param>
-public readonly record struct GroundDriveCommand(Vector2 Move, Vector2 Look, GroundGait Gait, bool Jump = false);
+public readonly record struct GroundDriveCommand(Vector2 Move, Vector2 Look, GroundGait Gait, bool Jump = false)
+{
+    /// <summary>The point the body turns about, in metres along the body from its middle: negative is behind the middle,
+    /// positive in front of it, 0 (the default) the middle itself, as the game turns every body. From -100 to 100.
+    /// A horse that turns on the spot about its hind legs has its pivot at about -0.8.</summary>
+    /// <remarks>Kiln moves the body with each part of the turn so that this point stays where it is. A wall stops that move
+    /// like any other. It doesn't count as walking, neither for the body's animations nor for the other players. The metres
+    /// are the world's and don't grow with the body's scale. The pivot holds for this one command, at any speed: give it with
+    /// every command of the turn. Since 0.2.0-dev.33.28.</remarks>
+    public float Pivot { get; init; }
+}
 
 /// <summary>The result of submitting a ground drive command.</summary>
 public enum GroundDriveResult
@@ -34,6 +44,9 @@ public enum GroundDriveResult
     UnsupportedBody = 3,
     /// <summary>This build or body has no qualified ground jump path.</summary>
     JumpUnavailable = 4,
+    /// <summary>The command has a <see cref="GroundDriveCommand.Pivot"/>, and Kiln can't turn a body about one on this build
+    /// or in this world. Nothing was queued: send it again without the pivot. Since 0.2.0-dev.33.28.</summary>
+    PivotUnavailable = 5,
 }
 
 public static unsafe partial class CreatureControl
@@ -42,7 +55,8 @@ public static unsafe partial class CreatureControl
     /// <remarks>Read a current snapshot after a lease becomes active. The most recent accepted command for the
     /// body wins. With no refresh, the next update neutralizes movement while that transition still owns input.
     /// Game locomotion can first consume the new input in the following step.</remarks>
-    /// <exception cref="ArgumentException">A direction is non-finite, or the gait is invalid.</exception>
+    /// <exception cref="ArgumentException">A direction is non-finite, the gait is invalid, or the pivot isn't between -100
+    /// and 100 metres.</exception>
     /// <exception cref="InvalidOperationException">Not on the server tick thread.</exception>
     [TickThreadOnly]
     [RequiresCapability(Caps.Ground)]
@@ -52,6 +66,8 @@ public static unsafe partial class CreatureControl
         if (!float.IsFinite(command.Move.X) || !float.IsFinite(command.Move.Y) ||
             !float.IsFinite(command.Look.X) || !float.IsFinite(command.Look.Y) || !Enum.IsDefined(command.Gait))
             throw new ArgumentException("ground direction must be finite and the gait must be defined", nameof(command));
+        if (!(MathF.Abs(command.Pivot) <= 100))
+            throw new ArgumentException("the pivot must be between -100 and 100 metres along the body", nameof(command));
         Services.RequireTickThread("CreatureControl.DriveGround");
 
         var table = CreatureControlNative.T;
@@ -76,6 +92,7 @@ public static unsafe partial class CreatureControl
             LookX = command.Look.X,
             LookZ = command.Look.Y,
             Jump = command.Jump ? 1u : 0u,
+            Pivot = command.Pivot,
         };
         uint result;
         var rc = ground->DriveGround(OwnerOfCaller(), &request, &result);

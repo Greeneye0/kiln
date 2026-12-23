@@ -69,6 +69,8 @@ internal static unsafe class CreatureControlNative
         public ulong Lease, TransitionSequence;
         public float MoveX, MoveZ, LookX, LookZ;
         public uint Jump, Reserved;
+        public float Pivot;
+        public uint Reserved2;
     }
 
     [StructLayout(LayoutKind.Sequential)]

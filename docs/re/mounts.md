@@ -172,6 +172,33 @@ Dedicated server 27410843, a creature on the vukah's base with `Flying` added, a
 
 Not measured: a real client, hosted worlds, more than one rider, and slopes between 30 and 45 degrees.
 
+## Turning on the ground about a point of the body (0.2.0-dev.33.28) [static]
+
+The game has no pivot: `actor_rotation` writes `CurrentTransform.orientation` and never the place. The place can be moved in
+the same step, because the collider runs later. Programs that conflict run in the order they are registered; on server
+`41bef056` that is, by registration number:
+
+| # | Program | What it does with the body's place |
+|---|---|---|
+| 108 | `last_transform` | `LastTransform` = `CurrentTransform`, and its velocity from the difference to the step before |
+| 353 | `locomotion_animation` | reads `MovementVector` of the step before |
+| 384 | `velocity` | `CurrentTransform` += `Velocity` over the step |
+| 394 | `actor_rotation` | turns the body |
+| 485 | `resolve_actor_collider` | sweeps from `LastTransform` to `CurrentTransform` and corrects the place |
+| 487 | `movement_collider_velocity_actor` | turns `Velocity` along what the collider hit; no use of either transform found |
+| 488 | `movement_vector` | writes what the body moved, see below |
+| 490 | `server_entity_attachment` | places the riders |
+
+`movement_vector` (descriptor `0x135da40`, update `0x8c810`) works out `CurrentTransform` - `LastTransform` -
+`InertialFrame.lastDeltaPosition`. It writes that to `MovementVector.movement` (+0xc), the same over the step's time to
+`MovementVector.velocity` (+0), and its length and direction to `NetworkMovementVelocity` (`speed` +0, `direction` +4; a
+squared length up to 1e-20 has direction 0). The animations, the path walker and stamina read the first, the clients' footsteps, water and
+slide effects the second. It has flags 0, so it runs in the server world and in a client's prediction, never for the other bodies a client shows.
+
+So Kiln (`ground_pivot.cpp`) moves the body right after `actor_rotation` and takes that move out of both components right
+after `movement_vector`. `movement_vector` declares the same on all five stored server builds (contract `0x11e4d5ea`), and
+`actor_rotation` writes `CurrentTransform` on all of them. Nobody has seen it in the game yet.
+
 ## Moving decks [static] [lab]
 
 MovingPlatform collider's slot writer S `0x109340` / C `0x349ce0` copies computed transform and sets

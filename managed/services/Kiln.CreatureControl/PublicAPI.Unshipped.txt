@@ -142,3 +142,6 @@
 [KILNX038]static Kiln.CreatureControl.Land(Kiln.ControlLeaseSnapshot! authority) -> Kiln.LandingCheck
 [KILNX038]static Kiln.CreatureControl.Land(Kiln.ControlLeaseSnapshot! authority, Kiln.FlightLanding landing) -> Kiln.LandingCheck
 [KILNX038]static Kiln.CreatureControl.CancelLanding(Kiln.ControlLeaseSnapshot! authority) -> Kiln.FlightState
+Kiln.GroundDriveCommand.Pivot.get -> float
+Kiln.GroundDriveCommand.Pivot.init -> void
+Kiln.GroundDriveResult.PivotUnavailable = 5 -> Kiln.GroundDriveResult
