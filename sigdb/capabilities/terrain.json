@@ -69,7 +69,7 @@
       "evidence": [
         "managed/services/Kiln.Terrain/Biomes.cs:41-58",
         "managed/services/Kiln.Terrain/Biomes.cs:85-110",
-        "managed/services/Kiln.Assets/Assets.cs:388-401"
+        "managed/services/Kiln.Assets/Assets.cs:386-399"
       ],
       "confidence": "checked",
       "note": "a read of one game resource through kiln.assets' ResourceRead, parsed in managed code; Parse refuses a shape it does not know (the row then goes off)."

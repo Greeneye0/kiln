@@ -3,7 +3,7 @@
   "area": "terrain",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/terrain.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
-    "managed/services/Kiln.Assets/Assets.cs:388-401": {"text": "public static byte[]?", "offset": 1},
+    "managed/services/Kiln.Assets/Assets.cs:386-399": {"text": "public static byte[]?", "offset": 1},
     "managed/services/Kiln.Terrain/Biomes.cs:41-58": "public const string Capability",
     "managed/services/Kiln.Terrain/Biomes.cs:43": "internal static readonly",
     "managed/services/Kiln.Terrain/Biomes.cs:44": "internal const uint MapType",
