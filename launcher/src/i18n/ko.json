@@ -6133,7 +6133,19 @@
       "puttingBackMods": "{server}에 모드 되돌리는 중",
       "removingModsFrom": "{server}에서 모드 {count}개 제거 중",
       "buildingModpack": "모드팩 {name} 만드는 중",
-      "creatingServer": "서버 {name} 만드는 중"
+      "creatingServer": "서버 {name} 만드는 중",
+      "installingPack": "팩 설치 중",
+      "syncingModsTo": "{server}에 모드 동기화 중",
+      "updatingServerSteam": "{server} 업데이트 중 (SteamCMD)",
+      "checkingServerFiles": "{server} 파일 확인 중 (SteamCMD)",
+      "restoringOn": "{server}에 {name} 복원 중",
+      "downloadingPathFrom": "{server}에서 {name} 다운로드 중",
+      "removingOneFrom": "{server}에서 {name} 제거 중",
+      "removingOne": "{name} 제거 중",
+      "switchingOn": "{name} 켜는 중",
+      "switchingOff": "{name} 끄는 중",
+      "puttingBackBackup": "백업 {name} 되돌리는 중",
+      "noChanges": "변경 사항 없음"
     },
     "toast": {
       "times": " ({count}회)",

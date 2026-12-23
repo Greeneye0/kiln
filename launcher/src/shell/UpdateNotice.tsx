@@ -25,7 +25,7 @@ import type { UpdateStatus } from "../api/commands";
 import { useDistribution, useGame, useGameStatus, useRuntimeChanges } from "../api/hooks";
 import { readyVersion, useUpdate, useUpdateFeed, useUpdateStore } from "../api/update";
 import { buildLabel } from "../api/channel";
-import { Button, IconButton, ProgressBar, toast, useTasks, waitTask } from "../ui";
+import { Button, IconButton, ProgressBar, displayTaskTitle, toast, useTasks, waitTask } from "../ui";
 import { updateGame } from "./runtimeChange";
 import { RuntimeFailure } from "./RuntimeFailure";
 import { useLaunchMemo } from "./play";
@@ -484,13 +484,13 @@ function useRestartAfterUpdate(s: UpdateStatus | null): RestartPlan {
     : hold?.kind === "launch" ? t("shell.updateNotice.holdLaunch")
     : hold?.kind === "writing" ? t("shell.updateNotice.holdWriting")
     : hold?.kind === "unsaved" ? (hold.who === "studio" ? t("shell.updateNotice.holdStudio") : t("shell.updateNotice.holdEditor"))
-    : hold?.kind === "task" ? t("shell.updateNotice.waitingFor", { task: hold.title }) : null;
+    : hold?.kind === "task" ? t("shell.updateNotice.waitingFor", { task: displayTaskTitle(hold.title, t) }) : null;
   return {
     left: counting && deadline !== null ? Math.max(0, Math.ceil((deadline - now) / 1000)) : null,
     why,
     blocked: launching ? t("shell.updateNotice.holdLaunch")
       : writing ? t("shell.updateNotice.holdWriting")
-      : blocking ? t("shell.updateNotice.waitingFor", { task: blocking.title }) : null,
+      : blocking ? t("shell.updateNotice.waitingFor", { task: displayTaskTitle(blocking.title, t) }) : null,
     stop: () => { if (version) setDecided((d) => ({ ...d, [version]: "stopped" })); },
   };
 }

@@ -871,7 +871,7 @@
       "filterChestLevelSingle": "Truhenstufe {level}",
       "filterHiddenCount": "{n} ausgeblendet",
       "filterFoundHidden": {
-        "one": "{count:N0} gefunden ausgeblendet",
+        "one": "{count:N0} gefundener ausgeblendet",
         "other": "{count:N0} gefundene ausgeblendet"
       },
       "catCountFiltered": "{shown}/{total}",
@@ -5988,7 +5988,19 @@
       "puttingBackMods": "Mods werden auf {server} wiederhergestellt",
       "removingModsFrom": "{count} Mods werden von {server} entfernt",
       "buildingModpack": "Modpack {name} wird erstellt",
-      "creatingServer": "Server {name} wird erstellt"
+      "creatingServer": "Server {name} wird erstellt",
+      "installingPack": "Paket wird installiert",
+      "syncingModsTo": "Mods werden mit {server} synchronisiert",
+      "updatingServerSteam": "{server} wird aktualisiert (SteamCMD)",
+      "checkingServerFiles": "Dateien von {server} werden geprüft (SteamCMD)",
+      "restoringOn": "{name} wird auf {server} wiederhergestellt",
+      "downloadingPathFrom": "{name} wird von {server} heruntergeladen",
+      "removingOneFrom": "{name} wird von {server} entfernt",
+      "removingOne": "{name} wird entfernt",
+      "switchingOn": "{name} wird eingeschaltet",
+      "switchingOff": "{name} wird ausgeschaltet",
+      "puttingBackBackup": "Sicherung {name} wird wiederhergestellt",
+      "noChanges": "Keine Änderungen"
     },
     "toast": {
       "times": " ({count}-mal)",

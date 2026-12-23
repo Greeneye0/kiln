@@ -5988,7 +5988,19 @@
       "puttingBackMods": "Restaurando mods en {server}",
       "removingModsFrom": "Quitando {count} mods de {server}",
       "buildingModpack": "Creando paquete de mods {name}",
-      "creatingServer": "Creando servidor {name}"
+      "creatingServer": "Creando servidor {name}",
+      "installingPack": "Instalando un paquete",
+      "syncingModsTo": "Sincronizando mods con {server}",
+      "updatingServerSteam": "Actualizando {server} (SteamCMD)",
+      "checkingServerFiles": "Comprobando los archivos de {server} (SteamCMD)",
+      "restoringOn": "Restaurando {name} en {server}",
+      "downloadingPathFrom": "Descargando {name} desde {server}",
+      "removingOneFrom": "Quitando {name} de {server}",
+      "removingOne": "Quitando {name}",
+      "switchingOn": "Activando {name}",
+      "switchingOff": "Desactivando {name}",
+      "puttingBackBackup": "Restaurando la copia de seguridad {name}",
+      "noChanges": "Sin cambios"
     },
     "toast": {
       "times": " ({count} veces)",

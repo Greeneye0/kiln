@@ -7522,7 +7522,19 @@
       "puttingBackMods": "Putting back mods on {server}",
       "removingModsFrom": "Removing {count} mods from {server}",
       "buildingModpack": "Building modpack {name}",
-      "creatingServer": "Creating server {name}"
+      "creatingServer": "Creating server {name}",
+      "installingPack": "Installing a pack",
+      "syncingModsTo": "Syncing mods to {server}",
+      "updatingServerSteam": "Updating {server} (SteamCMD)",
+      "checkingServerFiles": "Checking {server}'s files (SteamCMD)",
+      "restoringOn": "Restoring {name} on {server}",
+      "downloadingPathFrom": "Downloading {name} from {server}",
+      "removingOneFrom": "Removing {name} from {server}",
+      "removingOne": "Removing {name}",
+      "switchingOn": "Switching {name} on",
+      "switchingOff": "Switching {name} off",
+      "puttingBackBackup": "Putting back the backup {name}",
+      "noChanges": "No changes"
     },
     "toast": {
       "times": " ({count} times)",

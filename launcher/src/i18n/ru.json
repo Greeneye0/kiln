@@ -6238,7 +6238,19 @@
       "puttingBackMods": "Возвращаем моды на {server}",
       "removingModsFrom": "Удаляем моды ({count}) с {server}",
       "buildingModpack": "Собираем модпак {name}",
-      "creatingServer": "Создаём сервер {name}"
+      "creatingServer": "Создаём сервер {name}",
+      "installingPack": "Устанавливаем сборку",
+      "syncingModsTo": "Синхронизируем моды на {server}",
+      "updatingServerSteam": "Обновляем {server} (SteamCMD)",
+      "checkingServerFiles": "Проверяем файлы {server} (SteamCMD)",
+      "restoringOn": "Восстанавливаем {name} на {server}",
+      "downloadingPathFrom": "Скачиваем {name} с {server}",
+      "removingOneFrom": "Удаляем {name} с {server}",
+      "removingOne": "Удаляем {name}",
+      "switchingOn": "Включаем {name}",
+      "switchingOff": "Отключаем {name}",
+      "puttingBackBackup": "Возвращаем резервную копию {name}",
+      "noChanges": "Без изменений"
     },
     "toast": {
       "times": " (раз: {count})",

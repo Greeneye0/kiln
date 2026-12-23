@@ -1226,10 +1226,10 @@
       "catCountFiltered": "{shown}/{total}",
       "catCountFilteredTip": "{label} (widoczne {shown} z {total})",
       "markersHiddenNote": {
-        "one": "{count:N0} znacznik w włączonych kategoriach jest ukryty przez aktywne filtry.",
-        "few": "{count:N0} znaczniki w włączonych kategoriach są ukryte przez aktywne filtry.",
-        "many": "{count:N0} znaczników w włączonych kategoriach jest ukrytych przez aktywne filtry.",
-        "other": "{count:N0} znaczników w włączonych kategoriach jest ukrytych przez aktywne filtry."
+        "one": "{count:N0} znacznik we włączonych kategoriach jest ukryty przez aktywne filtry.",
+        "few": "{count:N0} znaczniki we włączonych kategoriach są ukryte przez aktywne filtry.",
+        "many": "{count:N0} znaczników we włączonych kategoriach jest ukrytych przez aktywne filtry.",
+        "other": "{count:N0} znaczników we włączonych kategoriach jest ukrytych przez aktywne filtry."
       },
       "finderChestLevelNote": "Filtrowane do poziomu skrzyni {range}.",
       "toggleGroup": "Pokaż lub ukryj całą grupę",
@@ -7558,7 +7558,19 @@
       "puttingBackMods": "Przywracanie modów na {server}",
       "removingModsFrom": "Usuwanie {count} modów z {server}",
       "buildingModpack": "Tworzenie paczki modów {name}",
-      "creatingServer": "Tworzenie serwera {name}"
+      "creatingServer": "Tworzenie serwera {name}",
+      "installingPack": "Instalowanie paczki",
+      "syncingModsTo": "Synchronizowanie modów na {server}",
+      "updatingServerSteam": "Aktualizowanie {server} (SteamCMD)",
+      "checkingServerFiles": "Sprawdzanie plików {server} (SteamCMD)",
+      "restoringOn": "Przywracanie {name} na {server}",
+      "downloadingPathFrom": "Pobieranie {name} z {server}",
+      "removingOneFrom": "Usuwanie {name} z {server}",
+      "removingOne": "Usuwanie {name}",
+      "switchingOn": "Włączanie {name}",
+      "switchingOff": "Wyłączanie {name}",
+      "puttingBackBackup": "Przywracanie kopii zapasowej {name}",
+      "noChanges": "Brak zmian"
     },
     "toast": {
       "times": " (×{count})",

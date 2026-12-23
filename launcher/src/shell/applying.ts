@@ -9,7 +9,7 @@
 // Before 29.18 Play was refused only after the click (the guard), and the task-based activations not at all.
 import type { Task } from "../api/commands";
 import { useDirectActivations } from "../api/oneActivation";
-import { t } from "../i18n";
+import { t, useT, type TFunction } from "../i18n";
 import { displayTaskTitle, useTasks } from "../ui/TaskProgress";
 
 /** Task kinds that activate a profile in a game folder: library_add (a resumed or first profile, the add itself),
@@ -44,8 +44,8 @@ export function applyingTask(tasks: Record<string, Task>): Task | null {
 }
 
 /** What Play waits for: a running activation-like task, else a guarded activation of this game, else null. */
-export function applyingNow(task: Pick<Task, "kind" | "title"> | null, direct: boolean): Applying | null {
-  if (task) return { what: KILN_TASKS.includes(task.kind) ? "kiln" : UNINSTALL_TASKS.includes(task.kind) ? "uninstall" : "profile", title: task.title ? displayTaskTitle(task.title) : null };
+export function applyingNow(task: Pick<Task, "kind" | "title"> | null, direct: boolean, tr: TFunction = t): Applying | null {
+  if (task) return { what: KILN_TASKS.includes(task.kind) ? "kiln" : UNINSTALL_TASKS.includes(task.kind) ? "uninstall" : "profile", title: task.title ? displayTaskTitle(task.title, tr) : null };
   return direct ? { what: "profile", title: null } : null;
 }
 
@@ -56,8 +56,9 @@ export function applyingWord(a: Pick<Applying, "what">): string {
 
 /** applyingNow for the selected game, re-rendering only when the answer changes (not at each progress report). */
 export function useApplying(gameId: string | null | undefined): Applying | null {
+  const tr = useT();
   const direct = useDirectActivations((s) => !!gameId && !!s.games[gameId]);
   const kind = useTasks((s) => applyingTask(s.tasks)?.kind ?? null);
   const title = useTasks((s) => applyingTask(s.tasks)?.title ?? null);
-  return applyingNow(kind ? { kind, title: title ?? "" } : null, direct);
+  return applyingNow(kind ? { kind, title: title ?? "" } : null, direct, tr);
 }

@@ -6021,7 +6021,19 @@
       "puttingBackMods": "Restauration des mods sur {server}",
       "removingModsFrom": "Suppression de {count} mods de {server}",
       "buildingModpack": "Création du modpack {name}",
-      "creatingServer": "Création du serveur {name}"
+      "creatingServer": "Création du serveur {name}",
+      "installingPack": "Installation d'un pack",
+      "syncingModsTo": "Synchronisation des mods sur {server}",
+      "updatingServerSteam": "Mise à jour de {server} (SteamCMD)",
+      "checkingServerFiles": "Vérification des fichiers de {server} (SteamCMD)",
+      "restoringOn": "Restauration de {name} sur {server}",
+      "downloadingPathFrom": "Téléchargement de {name} depuis {server}",
+      "removingOneFrom": "Suppression de {name} de {server}",
+      "removingOne": "Suppression de {name}",
+      "switchingOn": "Activation de {name}",
+      "switchingOff": "Désactivation de {name}",
+      "puttingBackBackup": "Restauration de la sauvegarde {name}",
+      "noChanges": "Aucun changement"
     },
     "toast": {
       "times": " ({count} fois)",

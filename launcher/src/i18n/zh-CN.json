@@ -6411,7 +6411,19 @@
       "puttingBackMods": "正在恢复 {server} 上的模组",
       "removingModsFrom": "正在从 {server} 移除 {count} 个模组",
       "buildingModpack": "正在构建模组包 {name}",
-      "creatingServer": "正在创建服务器 {name}"
+      "creatingServer": "正在创建服务器 {name}",
+      "installingPack": "正在安装整合包",
+      "syncingModsTo": "正在将模组同步到 {server}",
+      "updatingServerSteam": "正在更新 {server} (SteamCMD)",
+      "checkingServerFiles": "正在检查 {server} 的文件 (SteamCMD)",
+      "restoringOn": "正在为 {server} 恢复 {name}",
+      "downloadingPathFrom": "正在从 {server} 下载 {name}",
+      "removingOneFrom": "正在从 {server} 移除 {name}",
+      "removingOne": "正在移除 {name}",
+      "switchingOn": "正在启用 {name}",
+      "switchingOff": "正在停用 {name}",
+      "puttingBackBackup": "正在恢复备份 {name}",
+      "noChanges": "无更改"
     },
     "toast": {
       "times": " （{count} 次）",

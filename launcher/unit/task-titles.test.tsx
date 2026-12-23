@@ -32,6 +32,19 @@ test("TaskProgress renders ongoing wording in English for active tasks", () => {
     ["Update Kiln 0.2.0 to 0.2.1", "Updating Kiln 0.2.0 to 0.2.1"],
     ["Repair Kiln 0.2.0", "Repairing Kiln 0.2.0"],
     ["Cook mods", "Cooking mods"],
+    ["Installing a pack", "Installing a pack"],
+    ["Syncing mods to srv", "Syncing mods to srv"],
+    ["Updating srv (SteamCMD)", "Updating srv (SteamCMD)"],
+    ["Checking srv's files (SteamCMD)", "Checking srv's files (SteamCMD)"],
+    ["Restoring b1 on srv", "Restoring b1 on srv"],
+    ["Downloading world.bin from srv", "Downloading world.bin from srv"],
+    ["Removing 3 mods from srv", "Removing 3 mods from srv"],
+    ["Removing stacks from srv", "Removing stacks from srv"],
+    ["Remove by-hand", "Removing by-hand"],
+    ["Switch by-hand on", "Switching by-hand on"],
+    ["Switch by-hand off", "Switching by-hand off"],
+    ["Put back the backup b1", "Putting back the backup b1"],
+    ["Change nothing", "No changes"],
   ];
   for (const [raw, want] of cases) {
     const html = renderToStaticMarkup(<TaskProgress task={task(raw)} />);
@@ -54,7 +67,26 @@ test("TaskProgress translates active task titles in every built-in language", ()
     resetLocalesForTests();
     registerLocale(tag, data);
     setLanguage(tag);
-    for (const raw of ["Installing Kiln 0.2.0-dev", "Preparing game art", "Extracting map art", "Preparing character art", "Updating Kiln 0.2.0 to 0.2.1", "Repairing Kiln 0.2.0"]) {
+    for (const raw of [
+      "Installing Kiln 0.2.0-dev",
+      "Preparing game art",
+      "Extracting map art",
+      "Preparing character art",
+      "Updating Kiln 0.2.0 to 0.2.1",
+      "Repairing Kiln 0.2.0",
+      "Removing 3 mods from srv",
+      "Removing stacks from srv",
+      "Syncing mods to srv",
+      "Updating srv (SteamCMD)",
+      "Checking srv's files (SteamCMD)",
+      "Restoring b1 on srv",
+      "Downloading world.bin from srv",
+      "Installing a pack",
+      "Remove by-hand",
+      "Switch by-hand off",
+      "Put back the backup b1",
+      "Change nothing",
+    ]) {
       const html = renderToStaticMarkup(<TaskProgress task={task(raw)} />);
       expect(html, `${tag} must translate ${raw}`).not.toContain(`>${raw}</span>`);
     }
