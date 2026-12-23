@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://frostdev.io/kiln/schema/camera-override.schema.json",
   "title": "Kiln camera override (since mod API 0.2.17)",
-  "description": "The CameraOverride authored record. Times are integer milliseconds, enum names are exact, positions/vectors/quaternions are arrays. CameraOverride.FromJson also checks semantic rules that JSON Schema cannot express: unit quaternions, increasing key times, last key <= duration, falloff <= duration and total blends <= duration. Since 0.2.0-dev.31.25 there is no distance bound from the player and no cap on profile distances, offsets or shake strength: the runtime checks every derived camera against the same +-1,000,000 metre world bound; this is not a collision system.",
+  "description": "The CameraOverride authored record. Times are integer milliseconds, enum names are exact, positions/vectors/quaternions are arrays. CameraOverride.FromJson also checks semantic rules that JSON Schema cannot express: unit quaternions, increasing key times, last key <= duration, falloff <= duration and total blends <= duration. Since 0.2.0-dev.31.25 there is no distance bound from the player and no cap on profile distances, offsets or shake strength: the runtime checks every derived camera against the same +-1,000,000 metre world bound; collision with terrain is the profile's own choice (collision).",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -63,7 +63,19 @@
         "offsetWorldY": { "type": "number", "default": 0, "description": "Metres straight up, finite." },
         "rotationMode": { "enum": ["FreeOrbit", "FollowHeading", "FixedWorld"], "default": "FreeOrbit" },
         "rotation": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/quaternion" }], "description": "Null means identity. FreeOrbit requires identity; FollowHeading uses a heading-local offset; FixedWorld uses an absolute quaternion." },
-        "collision": { "const": "None", "default": "None", "description": "No collision queries; authored views may clip terrain and objects." }
+        "collision": { "enum": ["None", "Closer"], "default": "None", "description": "None: no collision queries, the view may clip terrain and objects. Closer (since 0.2.0-dev.33.28): the camera never stands in terrain or a building and comes closer to the point it turns around where it is tight; a client that cannot do it shows the view as with None." },
+        "closer": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/closer" }], "description": "The numbers of collision Closer, only together with it; null or absent: its defaults. Since 0.2.0-dev.33.28." }
+      },
+      "if": { "required": ["closer"], "properties": { "closer": { "type": "object" } } },
+      "then": { "required": ["collision"], "properties": { "collision": { "const": "Closer" } } }
+    },
+    "closer": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "ballMetres": { "type": "number", "minimum": 0, "default": 0.3, "description": "How far the camera stays from rock." },
+        "leastMetres": { "type": "number", "minimum": 0, "default": 1.5, "description": "Not nearer to the point it turns around than this, unless its place there is in rock too." },
+        "in": { "$ref": "#/$defs/time", "default": 50, "description": "How long coming closer takes; a camera that would stand in rock is out of it in the same frame." },
+        "out": { "$ref": "#/$defs/time", "default": 600, "description": "How long going back takes once there is room." }
       }
     },
     "shake": {

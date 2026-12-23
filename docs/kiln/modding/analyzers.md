@@ -1061,6 +1061,9 @@ creator tabs, mod presets, body shape part 2) can still change what the look hol
   `LandingStyle`, `LandingCheck`, `LandingRefusal`, `FlightPhase.Falling` and `FlightPhaseChangedEvent`.
 - The data of a flying body: `AIBlock.Flight` (`FlightBlock`), `FlightRolesBlock.Looks` (`FlightLooks`) and
   `GameDataClone.StartsOnGround`.
+- A follow camera for it ([camera.md](../services/camera.md#a-follow-camera-that-stays-out-of-rock-closer)):
+  `CameraCollisionPolicy.Closer`, `CameraCloser`, `CameraProfile.Closer`, `CameraCapability.LocalCloser` and
+  `CameraVisualSnapshot.HeldCloserMetres`.
 
 They are `[Experimental("KILNX038")]` until mods have flown with them. The flight calls of earlier versions
 (`StartFlight`, `StartMomentumFlight`, `DriveFlight`, `LandFlight`, `RideSeat.Flight`) need no opt-in.

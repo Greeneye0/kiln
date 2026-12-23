@@ -61,6 +61,17 @@ public sealed class SchemaTests
         Check("""{"profile":{"follow":12,"distance":20,"offsetLocal":[0,1,0],"offsetWorldY":2,"rotationMode":"FollowHeading","rotation":[0,0,0,1],"collision":"None"},"shake":{"amplitudeMetres":0.5,"frequencyHz":30,"falloff":100,"seed":4294967295}}""", true);
     }
     [Fact]
+    public void A_profile_that_comes_closer_is_a_valid_shape()
+    {
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"collision":"Closer"}}""", true);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"collision":"Closer","closer":null}}""", true);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"collision":"Closer","closer":{"ballMetres":0.3,"leastMetres":1.5,"in":50,"out":600}}}""", true);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"collision":"Closer","closer":{"ballMetres":-1}}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"collision":"Closer","closer":{"in":1.5}}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"collision":"Closer","closer":{"ball":1}}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"closer":{}}}""", false);                       // numbers nothing would read
+    }
+    [Fact]
     public void Far_big_and_strong_values_are_valid_shapes()
     {
         // 0.2.0-dev.31.25: no distance or size caps beyond the world bound

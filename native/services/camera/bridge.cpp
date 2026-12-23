@@ -138,7 +138,8 @@ namespace {
 std::mutex g_self_m;
 RemoteBackend* g_self = nullptr;
 
-constexpr uint64_t kLocalParts = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE;
+constexpr uint64_t kLocalParts = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE |
+                                 KILN_CAMERA_CAP_LOCAL_CLOSER;
 }  // namespace
 
 RemoteBackend::RemoteBackend(Core* core) : core_(core) {

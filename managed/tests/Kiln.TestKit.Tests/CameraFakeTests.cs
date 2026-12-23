@@ -46,7 +46,7 @@ public sealed unsafe class CameraFakeTests
     [Fact]
     public void TheTableIsTheHeadersV1()
     {
-        Assert.Equal(128, sizeof(CameraAbi.Request));
+        Assert.Equal(144, sizeof(CameraAbi.Request));
         Assert.Equal(72, sizeof(CameraAbi.Result));
         Assert.Equal(72, sizeof(CameraAbi.Change));
         Assert.Equal(88, sizeof(CameraAbi.Table));
@@ -149,7 +149,7 @@ public sealed unsafe class CameraFakeTests
             Assert.Equal(FakeTables.Ok, T->Capabilities(CameraAbi.ServerMode, 7, mask));
             Assert.Equal(1ul, *mask);
             Assert.Equal(FakeTables.Ok, T->Capabilities(CameraAbi.Local, 0, mask));
-            Assert.Equal(2ul | 4 | 8 | 16, *mask);
+            Assert.Equal(2ul | 4 | 8 | 16 | CameraAbi.LocalCloser, *mask);
             kiln.Capabilities.Override(CameraFake.ModeRow, false, "switched off by the test");
             Assert.Equal(FakeTables.Ok, T->Capabilities(CameraAbi.ServerMode, 7, mask));
             Assert.Equal(0ul, *mask);

@@ -18,11 +18,11 @@ internal static unsafe class CameraAbi
     public const uint StaleWorld = 12;
     public const uint Busy = 1, AlreadyOwned = 2, UnknownLease = 3, ForeignOwner = 4, WrongEndpoint = 5, InputPolicy = 6, LeaseKind = 23;
     public const uint RequiresKilnClient = 7, PeerUnavailable = 8, ClientCapability = 25;
-    public const ulong CapRemote = 1ul << 6, LocalParts = (1ul << 1) | (1ul << 2) | (1ul << 3) | (1ul << 4);
+    public const ulong CapRemote = 1ul << 6, LocalCloser = 1ul << 9, LocalParts = (1ul << 1) | (1ul << 2) | (1ul << 3) | (1ul << 4) | LocalCloser;
     public const uint FlagAlreadyEnded = 2;
     public const int Revoked = 6;
 
-    [StructLayout(LayoutKind.Sequential, Size = 128)]
+    [StructLayout(LayoutKind.Sequential, Size = 144)]
     public struct Request
     {
         public uint Size, Parts, Endpoint, Player;
@@ -31,7 +31,7 @@ internal static unsafe class CameraAbi
         public uint LensSource;
         public float FovDegrees;
         public byte CameraId, Transition, Reserved0, Reserved1;
-        // the profile (52 bytes), the shake (16), the key count and the keys follow: the fake reads none of them
+        // the profile (52 bytes), the shake (16), the key count, the keys and the closer (16) follow: the fake reads none of them
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -94,6 +94,7 @@ internal sealed unsafe class CameraFake : IKitFake
     // the rows the fake serves (a test can switch one off), and the ones it does not model
     public const string ServiceRow = "camera.service", ModeRow = "camera.server_mode", RemoteRow = "camera.remote";
     public static readonly string[] LocalRows = ["camera.local_pose", "camera.local_fov", "camera.local_profile", "camera.local_shake"];
+    public const string CloserRow = "camera.local_closer";  // never needed by a request: without it a profile has no collision
     public static readonly string[] OfflineRows = ["camera.rendered_snapshot", "camera.resource_profile"];
 
     public string Service => CameraAbi.Service;
@@ -123,7 +124,7 @@ internal sealed unsafe class CameraFake : IKitFake
             _table = t;
         }
         KitBackend.Instance.RegisterTable(CameraAbi.Service, (nint)_table);
-        FakeTables.Features([ServiceRow, ModeRow, RemoteRow, .. LocalRows]);
+        FakeTables.Features([ServiceRow, ModeRow, RemoteRow, .. LocalRows, CloserRow]);
         foreach (var row in OfflineRows) FakeTables.Offline(row, "not modelled by the test kit's fake of kiln.camera");
     }
 
@@ -162,7 +163,7 @@ internal sealed unsafe class CameraFake : IKitFake
     }
 
     public void AddCoverage(List<CoverageRow> rows) =>
-        rows.Add(new CoverageRow("Camera", CoverageKind.RecordingFake, [CameraAbi.Service, ServiceRow, ModeRow, RemoteRow, .. LocalRows],
+        rows.Add(new CoverageRow("Camera", CoverageKind.RecordingFake, [CameraAbi.Service, ServiceRow, ModeRow, RemoteRow, .. LocalRows, CloserRow],
             "Kiln.Camera's own code on the kit's kiln.camera. The lease rules are the service's: one lease per player and endpoint, AlreadyOwned for the same mod, " +
             "Busy unless another mod's priority is higher (the old lease ends superseded before the new one is applied), update and end with their refusals, " +
             "answers and Camera.Changed one step after the call; calls outside mod code (owner 0) are refused, and a mod that unloads has its applied leases end " +
@@ -311,8 +312,11 @@ internal sealed unsafe class CameraFake : IKitFake
                 }
             }
             if (endpoint == CameraAbi.Local)
+            {
                 for (var i = 0; i < LocalRows.Length; i++)
                     if (On(LocalRows[i])) *mask |= 2ul << i;   // pose 2, fov 4, profile 8, shake 16
+                if (On(CloserRow) && On(LocalRows[2])) *mask |= CameraAbi.LocalCloser;   // it belongs to a profile
+            }
             return FakeTables.Ok;
         }
         catch

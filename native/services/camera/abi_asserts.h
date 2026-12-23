@@ -13,7 +13,9 @@ static_assert(KILN_CAMERA_SERVER_MODE == 1 && KILN_CAMERA_LOCAL_VISUAL == 2 && K
 static_assert(KILN_CAMERA_MODE == 1 && KILN_CAMERA_PATH == 2 && KILN_CAMERA_PROFILE == 4 && KILN_CAMERA_SHAKE == 8 && KILN_CAMERA_LENS == 16, "parts; the lens stands alone");
 static_assert(KILN_CAMERA_VISUAL_ONLY == 0 && KILN_CAMERA_STOCK_MODE == 1 && KILN_CAMERA_AIM_TOO == 2, "input policies");
 static_assert(KILN_CAMERA_LENS_NONE == 0 && KILN_CAMERA_LENS_CONSTANT == 1 && KILN_CAMERA_LENS_KEYS == 2, "lens sources");
-static_assert(KILN_CAMERA_FREE_ORBIT == 0 && KILN_CAMERA_FOLLOW_HEADING == 1 && KILN_CAMERA_FIXED_WORLD == 2 && KILN_CAMERA_COLLISION_NONE == 0, "profile enums");
+static_assert(KILN_CAMERA_FREE_ORBIT == 0 && KILN_CAMERA_FOLLOW_HEADING == 1 && KILN_CAMERA_FIXED_WORLD == 2 && KILN_CAMERA_COLLISION_NONE == 0 &&
+                  KILN_CAMERA_COLLISION_CLOSER == 1,
+              "profile enums");
 static_assert(KILN_CAMERA_TRANSITION_NONE == 0 && KILN_CAMERA_TRANSITION_BLINK == 1 && KILN_CAMERA_TRANSITION_LERP == 2, "transitions");
 static_assert(KILN_CAMERA_PRESERVE_TIMELINE == 0 && KILN_CAMERA_RESTART_TIMELINE == 1, "update timing");
 static_assert(KILN_CAMERA_APPLIED == 1 && KILN_CAMERA_UPDATED == 2 && KILN_CAMERA_ENDED == 3, "change kinds");
@@ -37,7 +39,7 @@ static_assert(KILN_CAMERA_COMMIT_NONE == 0 && KILN_CAMERA_COMMIT_SERVER_STATE ==
 static_assert(KILN_CAMERA_MAY_HAVE_APPLIED == 1 && KILN_CAMERA_ALREADY_ENDED == 2, "result flags");
 static_assert(KILN_CAMERA_CAP_SERVER_MODE == 1 && KILN_CAMERA_CAP_LOCAL_POSE == 2 && KILN_CAMERA_CAP_LOCAL_FOV == 4 && KILN_CAMERA_CAP_LOCAL_PROFILE == 8 &&
                   KILN_CAMERA_CAP_LOCAL_SHAKE == 16 && KILN_CAMERA_CAP_RENDERED_SNAPSHOT == 32 && KILN_CAMERA_CAP_REMOTE == 64 &&
-                  KILN_CAMERA_CAP_RESOURCE_PROFILE == 128,
+                  KILN_CAMERA_CAP_RESOURCE_PROFILE == 128 && KILN_CAMERA_CAP_LOCAL_CLOSER == 512,
               "capability bits");
 static_assert(KILN_CAMERA_MAX_KEYS == 256 && KILN_CAMERA_MAX_DURATION_MS == 120000 && KILN_CAMERA_MAX_PENDING == 64, "limits");
 
@@ -47,13 +49,17 @@ static_assert(sizeof(KilnCameraProfile) == 52 && offsetof(KilnCameraProfile, dis
                   offsetof(KilnCameraProfile, rotation) == 36,
               "profile");
 static_assert(sizeof(KilnCameraShake) == 16, "shake");
-static_assert(sizeof(KilnCameraRequest) == 128 && offsetof(KilnCameraRequest, priority) == 32 && offsetof(KilnCameraRequest, fov_y_degrees) == 40 &&
+static_assert(sizeof(KilnCameraCloser) == 16, "closer");
+static_assert(KILN_CAMERA_REQUEST_V1_BYTES == 128 && offsetof(KilnCameraRequest, closer) == KILN_CAMERA_REQUEST_V1_BYTES, "a request's released part");
+static_assert(sizeof(KilnCameraRequest) == 144 && offsetof(KilnCameraRequest, priority) == 32 && offsetof(KilnCameraRequest, fov_y_degrees) == 40 &&
                   offsetof(KilnCameraRequest, camera_id) == 44 && offsetof(KilnCameraRequest, profile) == 48 && offsetof(KilnCameraRequest, shake) == 100 &&
                   offsetof(KilnCameraRequest, key_count) == 116 && offsetof(KilnCameraRequest, keys) == 120,
               "request");
 static_assert(sizeof(KilnCameraResult) == 72 && offsetof(KilnCameraResult, lease) == 32 && offsetof(KilnCameraResult, reason) == 56, "result");
 static_assert(sizeof(KilnCameraChange) == 72 && offsetof(KilnCameraChange, lease) == 32 && offsetof(KilnCameraChange, reason) == 56, "change");
-static_assert(sizeof(KilnCameraVisual) == 96 && offsetof(KilnCameraVisual, pose) == 40 && offsetof(KilnCameraVisual, fov_y_radians) == 80, "visual snapshot");
+static_assert(sizeof(KilnCameraVisual) == 104 && offsetof(KilnCameraVisual, pose) == 40 && offsetof(KilnCameraVisual, fov_y_radians) == 80 &&
+                  offsetof(KilnCameraVisual, held_closer_metres) == KILN_CAMERA_VISUAL_V1_BYTES && KILN_CAMERA_VISUAL_V1_BYTES == 96,
+              "visual snapshot");
 static_assert(sizeof(KilnCameraTransport) == 32, "transport bridge v1");
 static_assert(sizeof(KilnCameraApi) == 88 && offsetof(KilnCameraApi, capabilities) == 8 && offsetof(KilnCameraApi, get_visual) == 56 &&
                   offsetof(KilnCameraApi, transport_ended) == 80,

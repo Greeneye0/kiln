@@ -1261,7 +1261,7 @@
       "evidence": [
         "sigdb/symbols/server.d/hooks.json:355",
         "native/core/src/services/hooks.cpp:794-795",
-        "native/services/camera/camera.cpp:379"
+        "native/services/camera/camera.cpp:381"
       ],
       "confidence": "checked",
       "note": "a feature without symbols: kiln.hooks' subscribe_owner_retiring (reg::add_owner_retiring). Touches no game memory; kiln.camera and items.storage turn their own writes off without it (their rows)"
