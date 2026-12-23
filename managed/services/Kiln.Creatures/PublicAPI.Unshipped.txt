@@ -1,5 +1,1 @@
 #nullable enable
-Kiln.CreatureRef.Model.get -> Kiln.GameModelRef
-Kiln.CreatureRef.Model.set -> void
-Kiln.CreatureSpawnOptions.Model.get -> Kiln.GameModelRef
-Kiln.CreatureSpawnOptions.Model.init -> void

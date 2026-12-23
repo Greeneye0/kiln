@@ -338,6 +338,8 @@ Kiln.ConfigEntry.Personal.get -> string?
 Kiln.ConfigEntry.Personal.init -> void
 Kiln.ConfigEntry.RequiresRestart.get -> bool
 Kiln.ConfigEntry.RequiresRestart.init -> void
+Kiln.ConfigEntry.ServerReads.get -> bool
+Kiln.ConfigEntry.ServerReads.init -> void
 Kiln.ConfigEntry.SoftMax.get -> bool
 Kiln.ConfigEntry.SoftMax.init -> void
 Kiln.ConfigEntry.SoftMin.get -> bool
@@ -364,6 +366,9 @@ Kiln.ConfigFile.LoadedAt.get -> System.DateTime?
 Kiln.ConfigFile.ModId.get -> string!
 Kiln.ConfigFile.PendingRestart.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.ConfigFile.PerWorld.get -> bool
+Kiln.ConfigFile.PlayerValue(Kiln.EntityId player, string! path) -> object?
+Kiln.ConfigFile.PlayerValue<TValue>(Kiln.EntityId player, string! path) -> TValue
+Kiln.ConfigFile.PlayerValueSource(Kiln.EntityId player, string! path) -> Kiln.PlayerSettingSource
 Kiln.ConfigFile.Reload() -> void
 Kiln.ConfigFile.Save() -> void
 Kiln.ConfigFile.Schema() -> System.Text.Json.Nodes.JsonObject!
@@ -677,10 +682,12 @@ Kiln.GameModelRef.IsPortable.get -> bool
 Kiln.GameModelRef.ItemId.get -> Kiln.ItemId
 Kiln.GameModelRef.Key.get -> string!
 Kiln.GameModelRef.Kind.get -> Kiln.GameModelRefKind
+Kiln.GameModelRef.ModelId.get -> System.Guid
 Kiln.GameModelRef.PropKey.get -> string?
 Kiln.GameModelRefKind
 Kiln.GameModelRefKind.Item = 1 -> Kiln.GameModelRefKind
 Kiln.GameModelRefKind.LiveVisual = 3 -> Kiln.GameModelRefKind
+Kiln.GameModelRefKind.Model = 5 -> Kiln.GameModelRefKind
 Kiln.GameModelRefKind.None = 0 -> Kiln.GameModelRefKind
 Kiln.GameModelRefKind.Prop = 2 -> Kiln.GameModelRefKind
 Kiln.GameModelRefKinds
@@ -1477,6 +1484,8 @@ Kiln.PacingSites.ServerWait = 4 -> Kiln.PacingSites
 Kiln.PacingSites.TaskWorkers = 8 -> Kiln.PacingSites
 Kiln.PersonalAttribute
 Kiln.PersonalAttribute.PersonalAttribute(string? why = null) -> void
+Kiln.PersonalAttribute.ServerReads.get -> bool
+Kiln.PersonalAttribute.ServerReads.set -> void
 Kiln.PersonalAttribute.Why.get -> string!
 Kiln.PickupReevaluationResult
 Kiln.PickupReevaluationResult.<Clone>$() -> Kiln.PickupReevaluationResult!
@@ -1505,6 +1514,17 @@ Kiln.PlayerRef.PlayerRef(ulong SteamId, System.Guid CharacterId, Kiln.EntityRef 
 Kiln.PlayerRef.Resolve() -> Kiln.PlayerRef
 Kiln.PlayerRef.SteamId.get -> ulong
 Kiln.PlayerRef.SteamId.init -> void
+Kiln.PlayerSettingChangedEvent
+Kiln.PlayerSettingChangedEvent.Config.get -> Kiln.ConfigFile!
+Kiln.PlayerSettingChangedEvent.ModId.get -> string!
+Kiln.PlayerSettingChangedEvent.Path.get -> string!
+Kiln.PlayerSettingChangedEvent.Player.get -> Kiln.EntityId
+Kiln.PlayerSettingChangedEvent.Source.get -> Kiln.PlayerSettingSource
+Kiln.PlayerSettingChangedEvent.Value.get -> object?
+Kiln.PlayerSettingSource
+Kiln.PlayerSettingSource.Default = 0 -> Kiln.PlayerSettingSource
+Kiln.PlayerSettingSource.Locked = 2 -> Kiln.PlayerSettingSource
+Kiln.PlayerSettingSource.Player = 1 -> Kiln.PlayerSettingSource
 Kiln.Point<TIn, TOut>
 Kiln.Point<TIn, TOut>.AllowRefuse.get -> bool
 Kiln.Point<TIn, TOut>.Decide(TIn input, TOut answer) -> Kiln.PointDecision<TOut>
@@ -2247,6 +2267,7 @@ override Kiln.PickupReevaluationResult.GetHashCode() -> int
 override Kiln.PickupReevaluationResult.ToString() -> string!
 override Kiln.PlayerRef.GetHashCode() -> int
 override Kiln.PlayerRef.ToString() -> string!
+override Kiln.PlayerSettingChangedEvent.ToString() -> string!
 override Kiln.PointDecision<TOut>.GetHashCode() -> int
 override Kiln.PointLink.ToString() -> string!
 override Kiln.PointOrder.Equals(object? obj) -> bool
@@ -2381,6 +2402,7 @@ static Kiln.GameEvents.Post(string! type, System.Collections.Generic.IReadOnlyDi
 static Kiln.GameField.operator !=(Kiln.GameField left, Kiln.GameField right) -> bool
 static Kiln.GameField.operator ==(Kiln.GameField left, Kiln.GameField right) -> bool
 static Kiln.GameModelRef.Item(Kiln.ItemId item) -> Kiln.GameModelRef
+static Kiln.GameModelRef.Model(System.Guid model) -> Kiln.GameModelRef
 static Kiln.GameModelRef.None.get -> Kiln.GameModelRef
 static Kiln.GameModelRef.Prop(string! propKey) -> Kiln.GameModelRef
 static Kiln.GameModelRef.TryParse(string? text, out Kiln.GameModelRef value) -> bool

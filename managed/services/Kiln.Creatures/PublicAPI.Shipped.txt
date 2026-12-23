@@ -502,6 +502,8 @@ Kiln.CreatureRef.LootAccess.Slots.get -> (int Min, int Max)
 Kiln.CreatureRef.LootAccess.Slots.set -> void
 Kiln.CreatureRef.LootAccess.Tier.get -> int?
 Kiln.CreatureRef.LootAccess.Tier.set -> void
+Kiln.CreatureRef.Model.get -> Kiln.GameModelRef
+Kiln.CreatureRef.Model.set -> void
 Kiln.CreatureRef.Phase.get -> uint
 Kiln.CreatureRef.PreferTarget(Kiln.EntityId target, double seconds = 5, float threat = 5000) -> void
 Kiln.CreatureRef.ReleaseTarget() -> void
@@ -528,6 +530,8 @@ Kiln.CreatureSpawnOptions.DespawnOnUnload.get -> bool
 Kiln.CreatureSpawnOptions.DespawnOnUnload.init -> void
 Kiln.CreatureSpawnOptions.Flags.get -> Kiln.SpawnFlags
 Kiln.CreatureSpawnOptions.Flags.init -> void
+Kiln.CreatureSpawnOptions.Model.get -> Kiln.GameModelRef
+Kiln.CreatureSpawnOptions.Model.init -> void
 Kiln.CreatureSpawnOptions.Tag.get -> string?
 Kiln.CreatureSpawnOptions.Tag.init -> void
 Kiln.CreatureSpawnRule
