@@ -5160,7 +5160,7 @@
       "steamcmd": "SteamCMD",
       "savesKeepHint": "Per gioco.",
       "keepVersions": "Versioni precedenti da tenere",
-      "keepVersionsHint": "Per mod, a ogni aggiornamento: la versione precedente e le impostazioni che aveva, per Torna indietro nel suo menu. 0 non ne tiene nessuna.",
+      "keepVersionsHint": "Per mod, a ogni aggiornamento: la versione precedente e le impostazioni che aveva, per «Torna a» nel suo menu. 0 non ne tiene nessuna.",
       "removeReplaced": "Rimuovi le versioni sostituite",
       "addToActive": "Accendi le nuove mod",
       "addToActiveHint": "Una mod trascinata è accesa al prossimo Gioca. Spento: entra nell'elenco spenta.",
@@ -5287,6 +5287,7 @@
         "frameCap": "Il limite fotogrammi e le impostazioni DLSS di Kiln si fanno da parte; l'indicatore funziona ancora.",
         "frameCapUpscaler": "Il limite fotogrammi, le impostazioni DLSS e la scelta dell'upscaler di Kiln si fanno da parte; l'indicatore funziona ancora.",
         "overlay": "Il limite fotogrammi, le impostazioni DLSS e la scelta dell'upscaler di Kiln si fanno da parte, e così l'overlay di Kiln: l'indicatore appare solo mentre «Disegna comunque l'overlay di Kiln» è attivo.",
+        "overlayFrameGen": "Il limite fotogrammi, le impostazioni DLSS e la scelta dell'upscaler di Kiln si fanno da parte, e così l'overlay di Kiln: accanto alla generazione fotogrammi di OptiScaler non può disegnare, quindi l'indicatore non appare, che «Disegna comunque l'overlay di Kiln» sia attivo o no.",
         "dlss": "Le impostazioni DLSS di Kiln si fanno da parte; il limite fotogrammi e l'indicatore funzionano ancora.",
         "upscaler": "Accanto al gioco ci sono i file di un altro strumento di upscaling ({file})",
         "upscalerOnly": "La scelta dell'upscaler di Kiln si fa da parte; il limite fotogrammi, le impostazioni DLSS e l'indicatore funzionano ancora."
@@ -5294,7 +5295,8 @@
       "overlayAnyway": {
         "label": "Disegna comunque l'overlay di Kiln (può bloccarsi all'avvio con la generazione fotogrammi)",
         "hint": "Dal prossimo avvio del gioco, le finestre, gli HUD e la pagina delle mod di Kiln compaiono accanto a {tools}. Se poi il gioco si chiude all'avvio, disattiva questa opzione: finché è attiva, Kiln riprova a ogni avvio.",
-        "hintNoTool": "L'overlay di Kiln viene disegnato a ogni avvio del gioco, anche dopo un avvio che si è chiuso mentre si avviava. Disattiva questa opzione per lasciar decidere di nuovo Kiln."
+        "hintNoTool": "L'overlay di Kiln viene disegnato a ogni avvio del gioco, anche dopo un avvio che si è chiuso mentre si avviava. Disattiva questa opzione per lasciar decidere di nuovo Kiln.",
+        "hintFrameGen": "Accanto alla generazione fotogrammi di OptiScaler questa opzione non può disegnare l'overlay di Kiln: i fotogrammi del gioco vengono presentati dalla coda di OptiScaler e il disegno si disattiva al primo fotogramma. Per avere l'overlay di Kiln, imposta su auto FGInput e FGOutput sotto [FrameGen] in OptiScaler.ini (il suo upscaling resta)."
       },
       "labels": {
         "fpsCap": "Limite fotogrammi",
@@ -5350,6 +5352,7 @@
         "changedNow": "Hai scelto {upscaler} dopo l'avvio di quella partita: vale la prossima volta che il gioco prepara FSR, o dal suo prossimo avvio.",
         "restartNow": "Riavvia il gioco per usare {upscaler}. Fino ad allora è attivo l'FSR 3 del gioco.",
         "detail": "Dettagli: {detail}",
+        "asideFiles": "File accanto al gioco per cui Kiln si fa da parte: {files}.",
         "plan": {
           "amd": "Con FSR 3 scelto nelle impostazioni grafiche del gioco, Kiln esegue AMD FSR 3.1 al suo posto. FSR 4 è disponibile come scelta sperimentale.",
           "amdFsr3": "Con FSR 3 scelto nelle impostazioni grafiche del gioco, Kiln esegue AMD FSR 3.1 al suo posto.",
@@ -5399,6 +5402,8 @@
       "failedTitle": "{name} non è stato scaricato",
       "size": "{size} da {host}.",
       "partial": "Ne sono già arrivati {done}: il download riprende da lì.",
+      "files": "File dell'upscaler di {vendor} ({package} {version})",
+      "filesVersion": "File dell'upscaler di {vendor} (versione {version})",
       "installed": "Versione {version}, {size} su disco.",
       "update": "La versione {installed} è scaricata. È uscita la versione {version}: {size} da {host}.",
       "state": {
@@ -5453,7 +5458,7 @@
     },
     "art": {
       "icons": "{count:N0} icone",
-      "ui": "{count:N0} ui",
+      "ui": "{count:N0} di interfaccia",
       "tiles": "{count:N0} tessere",
       "preparing": "in preparazione",
       "missing": "mancante",
@@ -5567,8 +5572,8 @@
     "rows": {
       "backUpSaves": "Spento: Gioca non copia i tuoi salvataggi.",
       "backUpSavesMore": "Kiln copia i tuoi salvataggi quando giochi, se le mod sono cambiate o se il gioco parte senza le sue mod. Se è spento, fai un backup per conto tuo. I backup che fai nella pagina Salvataggi e il loro ripristino funzionano come prima. Un mondo salvato senza le sue mod può perdere ciò che le mod avevano aggiunto.",
-      "removeReplaced": "Dopo un aggiornamento, rimuovi dalla Libreria le versioni inutilizzate, tranne quelle conservate per il ripristino.",
-      "removeReplacedMore": "Solo se nessun profilo usa quella versione e non è conservata per il ripristino. Questo aggiornamento rimuove anche le copie precedenti che porta oltre il numero da conservare. Disattivato: le vecchie versioni restano fino a Pulisci.",
+      "removeReplaced": "Dopo un aggiornamento, rimuovi dalla Libreria le versioni inutilizzate, tranne quelle conservate per «Torna a».",
+      "removeReplacedMore": "Solo se nessun profilo usa quella versione e non è conservata per «Torna a». Questo aggiornamento rimuove anche le copie precedenti che porta oltre il numero da conservare. Disattivato: le vecchie versioni restano fino a Pulisci.",
       "languageLauncher": "I testi del launcher. Vale subito.",
       "languageGame": "I menu e i messaggi di Kiln nel gioco.",
       "fire": "Il fuoco su Gioca. Spento: un semplice pulsante Gioca.",
@@ -5577,9 +5582,9 @@
       "desktop": "Con l'icona di Kiln nella barra delle applicazioni e nel dock.",
       "folderNotes": "Ogni nota appare una volta, quando è nuova.",
       "folderNotesMore": "Sulle cartelle che Kiln ha lasciato come sono, i file delle mod che ha tenuto e le tue cartelle. Spento: solo una cartella che potrebbe ancora eseguire una mod che hai spento. Note sopra le tue mod le ha tutte.",
-      "dailyUpdates": "Legge le pagine delle tue mod. Non installa mai nulla.",
+      "dailyUpdates": "Legge le pagine delle tue mod e guarda nei pack di Crucible. Non installa mai nulla.",
       "typeToConfirm": "Spento: rimuovere una mod richiede un solo clic.",
-      "keepVersions": "Per mod, per Torna indietro nel suo menu. 0 non ne tiene nessuna.",
+      "keepVersions": "Per mod, per «Torna a» nel suo menu. 0 non ne tiene nessuna.",
       "keepVersionsMore": "A ogni aggiornamento, Kiln tiene la versione precedente della mod e le impostazioni che aveva.",
       "games": "Le installazioni che il launcher conosce.",
       "addFolder": "Una copia del gioco che Steam non elenca.",
