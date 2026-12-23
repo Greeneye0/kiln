@@ -17,8 +17,8 @@
         ]
       },
       "evidence": [
-        "native/services/playeranim/playback.cpp:55-85",
-        "native/services/playeranim/playback.cpp:421-437"
+        "native/services/playeranim/playback.cpp:60-90",
+        "native/services/playeranim/playback.cpp:435-451"
       ],
       "confidence": "checked",
       "note": "Nonplayer animation capture and recapture run only while kiln.internal.world.lifetime covers the server world (world.entity_incarnation): a capture without an incarnation refuses, and every write recaptures and compares it."
@@ -34,15 +34,94 @@
       "writes": [
         {
           "what": "a player's animation state set",
-          "at": "native/services/playeranim/playeranim.cpp:439"
+          "at": "native/services/playeranim/playeranim.cpp:443"
         }
       ],
       "evidence": [
-        "native/services/playeranim/playeranim.cpp:393",
-        "native/services/playeranim/playeranim.cpp:439"
+        "native/services/playeranim/playeranim.cpp:397",
+        "native/services/playeranim/playeranim.cpp:443"
       ],
       "confidence": "guess",
       "note": "players' animation states played by Kiln"
+    },
+    "anim.pose_numbers": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.playeranim",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "anim.player_states",
+          "systems.wraps",
+          "kiln.types"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the numbers of a player's pose among the four requests of the sequence that plays it, a start time packed into a float: a place of its own id, else an empty one; a number is cleared in the step the pose ends, a start 0.5 s later, while the picture fades",
+          "layouts": [
+            "keen::ecs::Actor.currentServerAction",
+            "keen::ecs::ServerActionSequenceData.animationFloatInputRequests",
+            "keen::ecs::ActionSequenceAnimationFloatInputRequest.value"
+          ],
+          "at": "native/services/playeranim/numbers.cpp:181-198"
+        },
+        {
+          "what": "the same numbers in the graph's float places, over one no node reads or into an empty one; for a start the seconds since then, under the id the graph reads",
+          "layouts": [
+            "keen::ecs::ServerAnimationGraphInput.animationInputs",
+            "keen::AnimationGraphFloatInput.hash",
+            "keen::AnimationGraphFloatInput.value"
+          ],
+          "at": "native/services/playeranim/numbers.cpp:590-617"
+        },
+        {
+          "what": "the seconds since a creature's sequence on the server's clock began, in the graph's float places after the game's: over its own id, else into an empty one",
+          "layouts": [
+            "keen::ecs::ServerAnimationGraphInput.animationInputs",
+            "keen::AnimationGraphFloatInput.hash",
+            "keen::AnimationGraphFloatInput.value"
+          ],
+          "at": "native/services/playeranim/numbers.cpp:202-226"
+        },
+        {
+          "what": "the copy that goes over the network has a start in the place of its seconds, so that it does not change in every step",
+          "layouts": [
+            "keen::ecs::NetworkAnimationGraphInput.animationInputs",
+            "keen::AnimationGraphFloatInput.hash",
+            "keen::AnimationGraphFloatInput.value"
+          ],
+          "at": "native/services/playeranim/numbers.cpp:268-278"
+        },
+        {
+          "what": "the seconds since a start in the copy a client's picture is made from, in the place the start came in",
+          "layouts": [
+            "keen::ecs::ClientAnimationGraphInput.animationInputs",
+            "keen::AnimationGraphFloatInput.hash",
+            "keen::AnimationGraphFloatInput.value"
+          ],
+          "at": "native/services/playeranim/numbers.cpp:293-297"
+        }
+      ],
+      "api": [
+        "PlayerAnimStates.DefinePlayerPose",
+        "PlayerAnimStates.SetPoseInput",
+        "PlayerAnimStates.RequestPoseFrom",
+        "ActorAnimations.DefineTimedSequence",
+        "ActorAnimations.PlayFrom",
+        "ActorAnimations.SetStart",
+        "KilnPlayerAnimApi.pose_numbers"
+      ],
+      "evidence": [
+        "native/services/playeranim/numbers.cpp:311-322",
+        "native/services/playeranim/numbers.cpp:397-423",
+        "docs/re/npc-internals.md:257"
+      ],
+      "confidence": "checked",
+      "note": "stages after actor_animation, around locomotion_animation and around server_to_network_animation_graph_input in the server world, around the last two in the player's own prediction, after network_to_client_animation_graph_input in a client's world (for creatures only those after locomotion_animation and around the sending in the server world, and the client's), each held to the program's contract. An absent program or field in the server world makes the row unavailable with its name. Without the prediction's stages the numbers are still right there; without those around the sending a start's seconds are sent in every step; without the client's, what plays on the server's clock stands at its first picture on that client and the row says so."
     },
     "anim.villager_states": {
       "kind": "service-row",
@@ -54,11 +133,11 @@
       "writes": [
         {
           "what": "a villager's animation state set",
-          "at": "native/services/playeranim/playeranim.cpp:110"
+          "at": "native/services/playeranim/playeranim.cpp:114"
         }
       ],
       "evidence": [
-        "native/services/playeranim/playeranim.cpp:110"
+        "native/services/playeranim/playeranim.cpp:114"
       ],
       "confidence": "guess",
       "note": "villagers' animation states played by Kiln"
@@ -79,7 +158,7 @@
       "writes": [
         {
           "what": "see anim.player_states",
-          "at": "native/services/playeranim/playeranim.cpp:439"
+          "at": "native/services/playeranim/playeranim.cpp:443"
         }
       ],
       "evidence": [
@@ -87,6 +166,25 @@
       ],
       "confidence": "guess",
       "note": "animation states (see the rows)"
+    },
+    "playeranim.draw_time": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.playeranim",
+      "class": 1,
+      "api": [
+        "PlayerAnimStates.DefinePlayerPose",
+        "ActorAnimations.DefineTimedSequence"
+      ],
+      "evidence": [
+        "native/services/playeranim/numbers.cpp:282-289",
+        "native/services/playeranim/numbers.cpp:689-701",
+        "sigdb/symbols/client.d/playeranim.json:6"
+      ],
+      "confidence": "checked",
+      "note": "the time of the picture a client draws, read through the program's context by two offsets; nothing is hooked, called or written. Without it a pose or a creature's sequence on the server's clock moves with the client's clock, 60 times a second, instead of with every picture."
     }
   }
 }

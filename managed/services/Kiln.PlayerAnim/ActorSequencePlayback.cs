@@ -1,15 +1,34 @@
 // SPDX-License-Identifier: MIT
+using System.Collections.Concurrent;
 using System.Text.Json;
 
 namespace Kiln;
 
 public static unsafe partial class ActorAnimations
 {
+    private static readonly ConcurrentDictionary<uint, byte> TimedSequences = new(); // by the sequence's id, for the life of the process
+
     /// <summary>Declares a one-shot animation of an actor during the mod's <see cref="Mod.OnBoot"/>. The state belongs to
     /// the actor's animation graph. Its transitions supply the blend. Duration is between 100 ms and one hour.
     /// The definition is usable after this boot generation commits and the game serves the sequence.</summary>
     [BootThreadOnly]
-    public static bool DefineSequence(BootContext boot, string name, Guid state, TimeSpan duration)
+    public static bool DefineSequence(BootContext boot, string name, Guid state, TimeSpan duration) => Define(boot, name, state, duration, timed: false);
+
+    /// <summary>Declares a one-shot animation as <see cref="DefineSequence"/> does, on the server's clock: every screen shows the
+    /// same place in its clip, whenever it hears of it. With the same <see cref="AnimationStart"/> as a player's pose
+    /// (<see cref="PlayFrom"/>, <see cref="PlayerAnimStates.RequestPoseFrom"/>) the two bodies are drawn from the same
+    /// moment. The state has <c>"timed": true</c> in the creature's animations. After its last frame a clip that does not loop stays
+    /// there until the sequence ends, so a duration longer than the clip holds it. Needs capability
+    /// <c>anim.pose_numbers</c>; without it the clip stands at its first frame. Since 0.2.0-dev.33.28.</summary>
+    /// <param name="boot">What the mod's OnBoot was given.</param>
+    /// <param name="name">The sequence's name in this mod.</param>
+    /// <param name="state">A state of the creature's graph that its animations declare as timed.</param>
+    /// <param name="duration">How long the creature is in the state, from the step it takes the sequence up; 100 ms to one hour.</param>
+    /// <returns>Whether it was declared.</returns>
+    [BootThreadOnly]
+    public static bool DefineTimedSequence(BootContext boot, string name, Guid state, TimeSpan duration) => Define(boot, name, state, duration, timed: true);
+
+    private static bool Define(BootContext boot, string name, Guid state, TimeSpan duration, bool timed)
     {
         ArgumentNullException.ThrowIfNull(boot);
         ArgumentException.ThrowIfNullOrEmpty(name);
@@ -20,11 +39,15 @@ public static unsafe partial class ActorAnimations
             throw new ArgumentOutOfRangeException(nameof(duration));
         if (boot != BootFrame.Current || !boot.Open || !boot.BootOn) return false;
         var table = PlayerAnimNative.Get();
-        if (!PlayerAnimNative.HasRuntime(table)) return false;
+        if (!PlayerAnimNative.HasRuntime(table) || (timed && !PlayerAnimNative.HasPoses(table))) return false;
         var ticks = checked((uint)Math.Ceiling(duration.TotalSeconds * 60));
-        var json = JsonSerializer.SerializeToUtf8Bytes(new { mod = boot.ModId, generation = boot.Generation, name, state, duration = ticks });
+        var json = timed
+            ? JsonSerializer.SerializeToUtf8Bytes(new { mod = boot.ModId, generation = boot.Generation, name, state, duration = ticks, timed })
+            : JsonSerializer.SerializeToUtf8Bytes(new { mod = boot.ModId, generation = boot.Generation, name, state, duration = ticks });
         fixed (byte* p = json)
-            return table->DefineJson(new NativeStr { Ptr = p, Len = (nuint)json.Length }, null, 0, null) == 0;
+            if (table->DefineJson(new NativeStr { Ptr = p, Len = (nuint)json.Length }, null, 0, null) != 0) return false;
+        if (timed) TimedSequences.TryAdd(PlayerAnimStates.IdOf(SequenceGuid(boot.ModId, name)), 0);
+        return true;
     }
 
     /// <summary>Requests this mod's declared animation on the actor. A higher priority interrupts a lower one;
@@ -43,12 +66,40 @@ public static unsafe partial class ActorAnimations
     {
         ArgumentException.ThrowIfNullOrEmpty(sequence);
         var owner = Caller();
-        return Play(owner, actor, SequenceGuid(owner.Info.Id, sequence), priority, resume: false);
+        var guid = SequenceGuid(owner.Info.Id, sequence);
+        return Play(owner, actor, guid, priority, resume: false, StartOnly(guid));
     }
+
+    /// <summary>Requests this mod's sequence as <see cref="Play"/> does, beginning at a moment of the server's clock: in a
+    /// moment (<see cref="AnimationStart.In"/>), or some seconds in (<see cref="AnimationStart.Ago"/>). Give a player's pose
+    /// the same start (<see cref="PlayerAnimStates.RequestPoseFrom"/>), and every screen draws the two from the same
+    /// moment. The sequence has to be declared with <see cref="DefineTimedSequence"/>. Its duration counts from the
+    /// step the creature takes it up, not from the start. Since 0.2.0-dev.33.28.</summary>
+    /// <param name="actor">The creature.</param>
+    /// <param name="sequence">The sequence's name in this mod.</param>
+    /// <param name="start">When it begins, or began; <c>default</c>: when it is played.</param>
+    /// <param name="priority">As for <see cref="Play"/>.</param>
+    [ServerOnly]
+    [TickThreadOnly]
+    public static AnimationRequest PlayFrom(EntityId actor, string sequence, AnimationStart start, int priority = 0)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(sequence);
+        var owner = Caller();
+        if (actor.IsPlayer) return new(null, "a player's pose takes its start with PlayerAnimStates.RequestPoseFrom");
+        var guid = SequenceGuid(owner.Info.Id, sequence);
+        if (StartOnly(guid) is not { } inputs) return new(null, NoSequenceStart);
+        if (start.At is { } at) inputs.BeginAt(at);
+        return Play(owner, actor, guid, priority, resume: false, inputs);
+    }
+
+    private const string NoSequenceStart = "the sequence has no start on the server's clock: declare it with ActorAnimations.DefineTimedSequence";
+
+    private static PoseInputs? StartOnly(Guid sequence) =>
+        TimedSequences.ContainsKey(PlayerAnimStates.IdOf(sequence)) ? new PoseInputs([], timed: true) : null;
 
     private static Guid SequenceGuid(string mod, string name) => PlayerAnimStates.GuidOf(mod, "actor-animation/" + name);
 
-    private static AnimationRequest Play(ModContext owner, EntityId actor, Guid sequence, int priority, bool resume)
+    private static AnimationRequest Play(ModContext owner, EntityId actor, Guid sequence, int priority, bool resume, PoseInputs? inputs = null)
     {
         var table = PlayerAnimNative.Get();
         if (!PlayerAnimNative.HasRuntime(table)) return new(null, "animation runtime is unavailable");
@@ -66,7 +117,7 @@ public static unsafe partial class ActorAnimations
         if (rc != 0) return new(null, RuntimeReason(rc));
         if (frame.Dead != 0) return new(null, "the actor is dead");
         return Add(new Request(owner, target, priority)
-            { Sequence = PlayerAnimStates.IdOf(sequence), Duration = duration, Resume = resume });
+            { Sequence = PlayerAnimStates.IdOf(sequence), Duration = duration, Resume = resume, Inputs = inputs });
     }
 
     private sealed class ActiveSequence(Request request, PlayerAnimNative.Ticket ticket, uint clock,
@@ -78,6 +129,7 @@ public static unsafe partial class ActorAnimations
         public PlayerAnimNative.Ticket PreviousTicket = previousTicket;
         public readonly uint Clock = clock;
         public bool Seen;
+        public bool HasInputs;  // this ticket was given its pose's inputs
     }
 
     private static void SettlePrevious(PlayerAnimNative.Table* table, ActorLayers layers, ref PlayerAnimNative.Target target,

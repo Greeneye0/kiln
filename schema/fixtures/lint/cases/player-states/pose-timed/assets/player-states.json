@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "states": {
+    "fall": { "clip": "fall", "like": "Block_FullBody", "kind": "pose", "loop": false },
+    "swing": { "clip": "swing", "like": "Block_FullBody", "kind": "pose", "timed": true }
+  }
+}

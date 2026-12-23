@@ -11,10 +11,22 @@ the "side" and "clients" a mod with player states must state, come from the near
 A wrong state is left out with its reason; the others stay. Whether `like` names a state that may be a neighbour, and whether the
 clip is served and fits the player's skeleton, is decided by the merge (playergraph.py), which needs the game's graph.
 
+A pose ("kind": "pose") plays one clip, or since 0.2.0-dev.33.28 a blend of clips by a number the mod sets while the pose runs, written as
+a creature's graph writes one:
+
+    "sway": { "kind": "pose", "like": "SM_Main/Parry_FullBody",
+              "blend": { "input": "side", "clips": { "-1": "left", "0": { "blend": { "input": "ahead", "clips": { ... } } }, "1": "right" } } }
+
+Since 0.2.0-dev.33.28 as well: a pose with "loop": false plays once and holds its last picture, and one with "timed": true loops from a start the
+server sets. Both are placed by the server's clock: a number, start_id(), says at which moment of it the clip began, and the clip reads
+another, progress_id(), the seconds since then, which Kiln writes right before the graph is evaluated.
+
 Ids: the state's GUID is derive(mod, "state", name) (Kiln.Blocks' BlockIds rule); its id in the graph is FNV-1a-32 of the GUID's 16
-bytes. A clip given by name is derive(mod, "clip", name), a clip written as a GUID is that GUID.
+bytes. A clip given by name is derive(mod, "clip", name), a clip written as a GUID is that GUID. A number of the mod's own is the FNV-1a-32 of
+derive(mod, "input", name), as in a creature's graph.
 """
 import json
+import math
 import re
 import struct
 from pathlib import Path
@@ -22,17 +34,24 @@ from pathlib import Path
 from kfc import modjson as J
 from kfc.animgraph import fnv_guid
 
-from .graphgen import derive
+from .graphgen import ENGINE_FLOATS, derive, progress_id, start_id
 
 FORMAT = 1
 FILE_NAME = "player-states.json"
 TOP_KEYS = ("format", "states")
-STATE_KEYS = ("clip", "like", "blendIn", "loop", "speed", "kind")
+STATE_KEYS = ("clip", "like", "blendIn", "loop", "speed", "kind", "blend", "timed")
+BLEND_KEYS = ("input", "clips", "smoothing", "circular")
 NAME_MAX = 64  # characters (Unicode code points)
 BLEND_MAX = 5.0  # seconds
+SMOOTHING = 0.2  # a blend's default, as a creature's graph has it
+BLEND_DEPTH = 4  # blends in one another: the game's own graphs go three deep
+GAME_FLOATS = dict(ENGINE_FLOATS, groundSpeed=0x251EA4F4)  # the game's numbers by name, as Kiln.PlayerAnim's GraphInputId has them
+POSE_NUMBERS = 2  # numbers of its own a pose reads: the places of the game's that the player's graph never reads (playergraph.SPARE_FLOATS)
+BLEND_VALUE = re.compile(r"\s*[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?\s*", re.A)  # as a creature's graph writes a value
 NEED_SIDE, NEED_CLIENTS = "both", "mod"
 GUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 _UNSET = object()
+_SPACE = " \t\n\r\f\v"
 
 
 class DefinitionError(Exception):
@@ -42,6 +61,20 @@ class DefinitionError(Exception):
 def f32(x):
     """`x` rounded to float32, the way the graph stores it (round to nearest, ties to even)."""
     return struct.unpack("<f", struct.pack("<f", float(x)))[0]
+
+
+def game_float(v):
+    """`v` as the game's 32-bit float holds it, or None: no number, not finite, or too large for one."""
+    try:
+        v = f32(v)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def number_id(mod, name):
+    """The id of a number of the mod's own in an animation graph."""
+    return fnv_guid(derive(mod, "input", name))
 
 
 def state_guid(mod, name):
@@ -63,6 +96,28 @@ def manifest_reason(mod, side, clients):
             f"\"clients\": \"mod\" in kiln.mod.json")
 
 
+class Blend:
+    """Clips, or blends again, by the value of one number. `items`: [(value, clip reference, clip GUID or Blend)] by rising value."""
+
+    def __init__(self, name, number, own, smoothing, circular, items):
+        self.name, self.number, self.own, self.smoothing, self.circular, self.items = name, number, own, smoothing, circular, items
+
+    def blends(self):
+        """This blend and those in it, from the outside in, by rising value."""
+        out = [self]
+        for _, _, what in self.items:
+            if isinstance(what, Blend):
+                out += what.blends()
+        return out
+
+    def clips(self):
+        """[(reference, GUID)] of every clip, by rising value."""
+        out = []
+        for _, ref, what in self.items:
+            out += what.clips() if isinstance(what, Blend) else [(ref, what)]
+        return out
+
+
 class State:
     """One definition. `status` is None while nothing has refused it, "refused" with `reason` after, "live" once merged."""
 
@@ -73,8 +128,21 @@ class State:
         self.guid = state_guid(mod, name)
         self.id = fnv_guid(self.guid)
         self.kind = self.machine = None
-        self.pose = False
+        self.pose = self.timed = False
+        self.blend = None
         self.status = self.reason = None
+
+    def clips(self):
+        """[(reference, GUID)] of every clip the state plays."""
+        return [(self.clip_ref, self.clip)] if self.blend is None else self.blend.clips()
+
+    def numbers(self):
+        """[(name, id)] of the numbers of the mod's own that the state reads, each once, in the order a server fills them."""
+        found = {}
+        for b in self.blend.blends() if self.blend is not None else ():
+            if b.own:
+                found.setdefault(b.number, b.name)
+        return [(name, number) for number, name in found.items()]
 
     def refuse(self, why):
         """Refuse with `why` (the text after "mod <mod>, state <name>: "). A state refused once stays refused with its first reason."""
@@ -87,8 +155,13 @@ class State:
 
     def entry(self):
         """The report's line for this state (the run-time status has the same fields)."""
-        return {"mod": self.mod, "name": self.name, "guid": self.guid, "id": f"0x{self.id:08x}", "kind": self.kind, "like": self.like,
-                "machine": self.machine, "status": self.status, "reason": self.reason}
+        out = {"mod": self.mod, "name": self.name, "guid": self.guid, "id": f"0x{self.id:08x}", "kind": self.kind, "like": self.like,
+               "machine": self.machine, "status": self.status, "reason": self.reason}
+        if self.numbers():
+            out["numbers"] = [{"name": name, "id": f"0x{number:08x}"} for name, number in self.numbers()]
+        if self.timed:
+            out["start"] = f"0x{start_id(self.id):08x}"
+        return out
 
 
 class ModStates:
@@ -113,6 +186,56 @@ def _number(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
+def _check_blend(st, value, at, depth):
+    """-> (the Blend, None), or (None, the first thing wrong with it)."""
+    if not isinstance(value, _Pairs):
+        return None, f"{at}: an object with \"input\" and \"clips\""
+    keys = [k for k, _ in value]
+    twice = sorted({k for k in keys if keys.count(k) > 1})
+    if twice:
+        return None, f"{at}: key {', '.join(twice)} given twice"
+    unknown = sorted(set(keys) - set(BLEND_KEYS))
+    if unknown:
+        return None, f"{at}: unknown keys {', '.join(unknown)} (known: {', '.join(BLEND_KEYS)})"
+    d = dict(value)
+    name = d.get("input")
+    if not isinstance(name, str) or not 1 <= len(name) <= NAME_MAX or name.startswith("0x") or ":" in name:
+        return None, f"{at}: input: a number of this mod's by name, or one of the game's ({', '.join(GAME_FLOATS)})"
+    smoothing = d.get("smoothing", SMOOTHING)
+    if not _number(smoothing) or game_float(smoothing) is None or smoothing < -1:
+        return None, f"{at}: smoothing: -1 (none) or more, and finite at game precision"
+    circular = d.get("circular", False)
+    if not isinstance(circular, bool):
+        return None, f"{at}: circular: true or false"
+    clips = d.get("clips")
+    if not isinstance(clips, _Pairs):
+        return None, f"{at}: clips: an object of clips by the number's value"
+    if len(clips) < 2:
+        return None, f"{at}: a blend mixes two clips or more"
+    items = []
+    for text, what in clips:
+        v = game_float(text) if BLEND_VALUE.fullmatch(text) else None
+        if v is None:
+            return None, f"{at}: {text!r} is not a number the game can hold: the clips of a blend are keyed by the number's value"
+        if any(v == x[0] for x in items):
+            return None, f"{at}: {text!r}: two clips at one value"
+        here = f"{at} {text.strip(_SPACE)}"
+        if isinstance(what, str) and what:
+            items.append((v, what, clip_guid(st.mod, what)))
+        elif isinstance(what, _Pairs) and [k for k, _ in what] == ["blend"]:
+            if depth >= BLEND_DEPTH:
+                return None, f"{here}: blends go {BLEND_DEPTH} deep at most"
+            inner, why = _check_blend(st, what[0][1], here, depth + 1)
+            if why:
+                return None, why
+            items.append((v, None, inner))
+        else:
+            return None, f"{here}: a clip's name or GUID, or {{\"blend\": ...}}"
+    items.sort(key=lambda x: x[0])
+    own = name not in GAME_FLOATS
+    return Blend(name, number_id(st.mod, name) if own else GAME_FLOATS[name], own, game_float(smoothing), circular, items), None
+
+
 def _check_state(st, value):
     """Fills `st` from its object; returns the problems found, in a fixed order."""
     problems = []
@@ -130,7 +253,15 @@ def _check_state(st, value):
         problems.append(f"unknown keys {', '.join(unknown)} (known: {', '.join(STATE_KEYS)})")
     d = dict(value)
     clip, like = d.get("clip"), d.get("like")
-    if not isinstance(clip, str) or not clip:
+    if "blend" in d:
+        if "clip" in d:
+            problems.append("clip or blend, not both")
+        st.blend, why = _check_blend(st, d["blend"], "blend", 1)
+        if why:
+            problems.append(why)
+        elif len(st.numbers()) > POSE_NUMBERS:
+            problems.append(f"blend: {len(st.numbers())} numbers of its own ({', '.join(n for n, _ in st.numbers())}): a pose has {POSE_NUMBERS} at most")
+    elif not isinstance(clip, str) or not clip:
         problems.append("clip: a clip name of this mod's cook or a GUID")
     else:
         st.clip_ref, st.clip = clip, clip_guid(st.mod, clip)
@@ -157,9 +288,21 @@ def _check_state(st, value):
             problems.append("kind: pose")
         else:
             st.pose = True
-            if st.loop is False:
-                problems.append("a pose requires loop: true")
-            st.loop = True
+            st.timed = st.loop is False  # it has to know when it began: a late or lost message must not play it again
+            st.loop = st.loop is not False
+    if "blend" in d and not st.pose:
+        problems.append("blend: only a pose (\"kind\": \"pose\") blends its clips by a number")
+    if "timed" in d:
+        if not isinstance(d["timed"], bool):
+            problems.append("timed: true or false")
+        elif not st.pose:
+            problems.append("timed: only a pose (\"kind\": \"pose\") is placed by the server's clock")
+        elif st.timed and not d["timed"]:
+            problems.append("timed: a pose that plays once is always placed by the server's clock")
+        else:
+            st.timed = d["timed"] or st.timed
+    if st.timed and "speed" in d:
+        problems.append("speed: a pose placed by the server's clock plays its clip as fast as it is cooked")
     if "speed" in d:
         v = d["speed"]
         ok = _number(v) and v > 0

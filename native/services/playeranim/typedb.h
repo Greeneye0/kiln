@@ -116,4 +116,9 @@ private:
     std::unique_ptr<Index> index_;
 };
 
+// The member of a struct at `path` ("a.b"), every step inside its container: its type and its offset, or null.
+const Type* member(const TypeDb& db, const Type* t, std::string_view path, size_t* out);
+// The same when it has `len` bytes and, where given, is `expected`.
+bool offset(const TypeDb& db, const Type* t, std::string_view path, size_t len, size_t* out, const Type* expected = nullptr);
+
 }  // namespace kpa

@@ -23,7 +23,7 @@
   "$defs": {
     "state": {
       "type": "object",
-      "required": ["clip", "like"],
+      "required": ["like"],
       "additionalProperties": false,
       "properties": {
         "clip": {
@@ -31,6 +31,7 @@
           "minLength": 1,
           "description": "A clip name of this mod's cook (GUID derive(mod, \"clip\", name)), or a GUID written out (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx: a clip the game or another mod serves). It has to be served, and made for the player's skeleton."
         },
+        "blend": { "$ref": "#/$defs/blend", "description": "Instead of clip, on a pose: clips mixed by a number that the mod sets while the pose runs (PlayerAnimStates.SetPoseInput). Two numbers of the mod's own at most. Since 0.2.0-dev.33.28." },
         "like": {
           "type": "string",
           "pattern": "^[^/]+(/[^/]+)?$",
@@ -43,18 +44,75 @@
           "maximum": 5,
           "description": "Seconds to blend into the state (its global transition and retriggerBlendDuration). Default: the neighbour's."
         },
-        "kind": { "const": "pose", "description": "A looping whole-body pose; like must name a supported state in SM_Main." },
-        "loop": { "type": "boolean", "description": "Default: true for kind \"pose\" (which refuses false), otherwise the clip's own loop flag." },
+        "kind": { "const": "pose", "description": "A whole-body pose; like must name a supported state in SM_Main." },
+        "loop": { "type": "boolean", "description": "Default: true for kind \"pose\", otherwise the clip's own loop flag. false on a pose: it plays once and stays at its last frame until the mod releases it, placed by the server's clock as with timed (since 0.2.0-dev.33.28)." },
+        "timed": { "type": "boolean", "description": "On a pose: the server's clock says where in its clip it is, so it is at the same place on every screen, also for a player who comes near later. Always so with \"loop\": false. Such a pose has no speed. Since 0.2.0-dev.33.28." },
         "speed": { "type": "number", "exclusiveMinimum": 0, "description": "Play rate of the clip (the clip node's raw speed multiplier). Default: the neighbour's (1 in the game's nodes)." }
       },
       "if": {
-        "required": ["kind"],
-        "properties": { "kind": { "const": "pose" } }
+        "required": ["kind", "loop"],
+        "properties": { "loop": { "const": false } }
       },
       "then": {
         "properties": {
-          "loop": { "const": true, "x-kiln-message": "a pose requires loop: true" }
+          "timed": { "const": true, "x-kiln-message": "a pose that plays once is always placed by the server's clock" }
         }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["blend"] },
+          "then": {
+            "required": ["kind"],
+            "not": { "required": ["clip"] },
+            "x-kiln-message": "clip or blend, not both"
+          },
+          "else": { "required": ["clip"] }
+        },
+        { "if": { "required": ["timed"] }, "then": { "required": ["kind"] } },
+        {
+          "if": {
+            "required": ["kind"],
+            "anyOf": [
+              { "required": ["loop"], "properties": { "loop": { "const": false } } },
+              { "required": ["timed"], "properties": { "timed": { "const": true } } }
+            ]
+          },
+          "then": {
+            "not": { "required": ["speed"] },
+            "x-kiln-message": "a pose placed by the server's clock plays its clip as fast as it is cooked"
+          }
+        }
+      ]
+    },
+    "blend": {
+      "type": "object",
+      "description": "Clips mixed by an input. An item may be a blend again, with an input of its own, four deep at most.",
+      "required": ["input", "clips"],
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[^:]+$",
+          "not": { "pattern": "^0x" },
+          "x-kiln-message": "a number of this mod's by name, or one of the game's",
+          "description": "moveDirection, hitDirection, leanYaw, leanPitch, lookYaw, lookPitch, targetLookYaw, targetLookPitch, headYaw, headPitch, groundSpeed; any other name is a number of this mod's own."
+        },
+        "clips": {
+          "type": "object",
+          "minProperties": 2,
+          "description": "Input value -> clip (a name of this mod's cook or a GUID), or { \"blend\": ... }.",
+          "propertyNames": { "pattern": "^\\s*[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?\\s*$", "x-kiln-message": "the clips of a blend are keyed by the number's value" },
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "string", "minLength": 1 },
+              { "type": "object", "required": ["blend"], "properties": { "blend": { "$ref": "#/$defs/blend" } }, "additionalProperties": false }
+            ]
+          }
+        },
+        "circular": { "type": "boolean", "default": false, "description": "The input wraps around, as a direction does." },
+        "smoothing": { "type": "number", "minimum": -1, "default": 0.2, "description": "The engine's smoothing of the input; -1: none." }
       }
     }
   }
