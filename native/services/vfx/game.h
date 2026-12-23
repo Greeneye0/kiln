@@ -21,6 +21,13 @@ void sim_update();  // one simulated FxController update
 uint64_t sim_params_applied();
 void sim_last_param(uint32_t* hash, uint32_t* type, float* first_float);
 uint64_t sim_preloads();
+// The effects' data store of the simulated game (data_store.h): further VFX it knows, what each takes (-1: not known, as at first),
+// what preloads may hold (no limit at first), what data_use answers (null: nothing, as at first), and what an effect still needs.
+void sim_add_known(const uint8_t guid[16]);
+void sim_set_data_bytes(int64_t bytes);
+void sim_set_data_missing(uint32_t bytes);
+void sim_set_hold_limit(uint32_t bytes);
+void sim_set_data_use(const datastore::Use* use);
 FxParams sim_last_start_params();  // the parameter block of the last simulated start
 FxTiming sim_last_start_timing();  // and its timing (since 1.0)
 void sim_advance(int64_t ns);      // the simulated game's clock jumps that far ahead (since 1.0)

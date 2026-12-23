@@ -42,8 +42,8 @@ constexpr int64_t kAgeEveryNs = 250'000'000;        // how often a decal effect'
 constexpr float kDefaultVerifyRadius = 10.f;
 constexpr size_t kMaxParams = 16, kMaxParamBytes = 16;
 constexpr int kLogFirst = 40;  // info lines for the first N plays, ends, failures; then debug
-constexpr size_t kMaxPreloads = 256;  // VFX waiting for the VFX system to be ready (core_preload)
 constexpr size_t kMaxRefusalLines = 256;
+constexpr size_t kMaxPreloads = datastore::kIndices;  // VFX waiting for the VFX system (core_preload): as many as its table has places
 
 struct ParamOp {
     uint32_t hash, type;
@@ -102,7 +102,17 @@ struct Entry {
 std::mutex g_mu;  // everything below
 std::map<KilnVfx, Entry> g_entries;  // by id: requests start in call order
 std::set<std::string> g_preload_done;
-std::vector<std::string> g_preload_queue;
+std::vector<std::string> g_preload_queue;    // in the order asked: the first ones get the room there is
+std::set<std::string> g_preload_waiting;     // the same VFX, to find one
+bool g_queue_full_said = false;
+// What preloads hold in the effects' data store (data_store.h), and what did not fit it: counts of the session, as the references
+// are never given back. g_held_indices: the held VFX's places in the system's table, for the watch.
+uint32_t g_held = 0, g_later = 0;
+uint64_t g_held_bytes = 0;
+bool g_held_unsaid = false;
+std::vector<uint32_t> g_held_indices;
+datastore::Watch g_watch;
+uint64_t g_watch_ms = 0;
 KilnVfx g_next = 1;
 uint32_t g_live = 0;
 uint64_t g_played = 0, g_failed = 0, g_moves = 0, g_resent = 0;
@@ -121,6 +131,7 @@ std::atomic<void (*)(void*)> g_build_update{nullptr};
 std::atomic<bool (*)(const uint8_t*)> g_build_refuses{nullptr};
 std::atomic<int64_t (*)(const uint8_t*, float)> g_build_one_shot{nullptr};
 std::atomic<bool (*)(const uint8_t*)> g_build_has_decals{nullptr};
+std::atomic<std::string (*)(const uint8_t*)> g_build_name{nullptr};
 std::atomic<uint64_t> g_refused{0};
 
 // Vfx.Usage's snapshot: what the last update read, with the peaks of the world Kiln keeps itself. g_usage_ms 0: none.
@@ -687,8 +698,9 @@ double fixed_to_m(int64_t v) { return static_cast<double>(v) / 4294967296.0; }
 void core_set_game(Game* game) { g_game.store(game, std::memory_order_release); }
 
 void core_set_build_hooks(void (*update)(void*), bool (*refuses)(const uint8_t guid[16]), int64_t (*one_shot)(const uint8_t guid[16], float speed),
-                          bool (*has_decals)(const uint8_t guid[16])) {
+                          bool (*has_decals)(const uint8_t guid[16]), std::string (*name)(const uint8_t guid[16])) {
     g_build_has_decals.store(has_decals, std::memory_order_release);
+    g_build_name.store(name, std::memory_order_release);
     g_build_update.store(update, std::memory_order_release);
     g_build_refuses.store(refuses, std::memory_order_release);
     g_build_one_shot.store(one_shot, std::memory_order_release);
@@ -698,6 +710,59 @@ bool core_build_refuses(const uint8_t guid[16]) {
     return refuses && refuses(guid);
 }
 Game* core_game() { return g_game.load(std::memory_order_acquire); }
+
+// ---- the effects' data store (data_store.h) ----
+
+namespace {
+// Keeps the VFX's reference for the session, while the store has room for what is held (g_mu held).
+void hold(Game& game, const Frame& f, const uint8_t guid[16]) {
+    const int64_t known = game.data_bytes(f.fxc, guid);
+    const uint32_t bytes = known < 0 ? datastore::kUnknownBytes : static_cast<uint32_t>(known);
+    g_held_unsaid = true;
+    if (g_held_bytes + bytes > game.hold_limit()) {
+        ++g_later;
+        return;
+    }
+    game.preload(f, guid);
+    g_held_bytes += bytes;
+    ++g_held;
+    g_watch.hold(now_ms());
+    if (const int64_t index = game.data_index(f.fxc, guid); index >= 0) g_held_indices.push_back(static_cast<uint32_t>(index));
+    char g[40];
+    guid_text(guid, g);
+    KV_D("vfx: preload %s: reference held for the session (%u B)", g, bytes);
+}
+
+// How the store is doing: when the held effects are ready, how full it gets and what stays out (g_mu held).
+void watch_store(Game& game, void* fxc) {
+    const uint64_t now = now_ms();
+    if (g_watch_ms && now - g_watch_ms < datastore::kWatchMs) return;
+    g_watch_ms = now;
+    datastore::Use use;
+    if (!game.data_use(fxc, &use)) return;
+    const datastore::Watch::Said said =
+        g_watch.tick(now, use, use.pending, g_held_indices, [&](uint32_t index) { return game.data_missing(fxc, index); });
+    if (said.ready) KV_I("%s", datastore::ready_line(said.ready_effects, said.ready_ms).c_str());
+    if (said.use) KV_I("%s", datastore::use_line(use).c_str());
+    for (const datastore::Watch::Late& late : said.late) {
+        std::string name = "effect " + std::to_string(late.index);
+        uint8_t guid[16];
+        if (game.data_guid(fxc, late.index, guid)) {
+            const auto built = g_build_name.load(std::memory_order_acquire);
+            name = built ? built(guid) : std::string();
+            if (name.empty()) {
+                char g[40];
+                guid_text(guid, g);
+                name = std::string("a game effect ") + g;
+            }
+        }
+        if (late.room)
+            KV_W("%s", datastore::no_room_line(name, late.bytes, use).c_str());
+        else  // a slow disk or shaders the driver builds for the first time: nothing is wrong
+            KV_I("%s", datastore::waiting_line(name, use).c_str());
+    }
+}
+}  // namespace
 
 // ---- the update ----
 
@@ -733,12 +798,14 @@ void core_update(void* fxc, int64_t now) {
             const int known = core_build_refuses(guid) ? 0 : game->is_registered(fxc, guid);
             if (known < 0) {
                 later.push_back(s);
-            } else if (known == 0) {
+                continue;
+            }
+            g_preload_waiting.erase(s);
+            if (known == 0) {
                 KV_W("vfx: preload: unknown VFX %s ignored", g);
             } else if (g_preload_done.insert(s).second) {
                 if (game->may_hold()) {
-                    game->preload(f, guid);
-                    KV_I("vfx: preload %s: reference held for the session", g);
+                    hold(*game, f, guid);
                 } else if (!g_no_hold_said.exchange(true)) {
                     KV_I("vfx: preload: no references are held, so that the effects' textures that do not all fit the game's pool can "
                          "take turns in it: an effect loads when it first plays");
@@ -746,7 +813,13 @@ void core_update(void* fxc, int64_t now) {
             }
         }
         g_preload_queue.swap(later);
+        if (g_held_unsaid && g_preload_queue.empty()) {
+            g_held_unsaid = false;
+            KV_I("%s", datastore::held_line(g_held, g_held_bytes, g_later).c_str());
+        }
     }
+    if (prev != fxc) g_watch.forget_pending();
+    watch_store(*game, fxc);
     if (!g_entries.empty()) {
         uint32_t starts = 0;
         for (auto& [id, e] : g_entries) {
@@ -1084,8 +1157,16 @@ KilnResult core_preload(const uint8_t guid[16]) {
     if (!game || !game->can_play()) return KILN_ERR_UNAVAILABLE;
     std::lock_guard lk(g_mu);
     std::string s(reinterpret_cast<const char*>(guid), 16);
-    if (g_preload_done.count(s) || std::find(g_preload_queue.begin(), g_preload_queue.end(), s) != g_preload_queue.end()) return KILN_OK;
-    if (g_preload_queue.size() >= kMaxPreloads) return KILN_ERR_BUFFER_TOO_SMALL;
+    if (g_preload_done.count(s) || g_preload_waiting.count(s)) return KILN_OK;
+    if (g_preload_queue.size() >= kMaxPreloads) {
+        if (!g_queue_full_said) {
+            g_queue_full_said = true;
+            KV_W("vfx: preload: %zu VFX are waiting already: this one and any more are not preloaded, and load when they first play",
+                 g_preload_queue.size());
+        }
+        return KILN_ERR_BUFFER_TOO_SMALL;
+    }
+    g_preload_waiting.insert(s);
     g_preload_queue.push_back(std::move(s));
     return KILN_OK;
 }

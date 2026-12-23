@@ -36,6 +36,7 @@ pub mod admin;
 pub mod compat;
 pub mod creature_room;
 pub mod depot;
+pub mod effect_data;
 pub mod effect_textures;
 mod libraries;
 pub(crate) mod loader_read;
@@ -113,6 +114,8 @@ pub enum Check {
     CreatureRoom,
     /// Effects turned invisible: the game had no room for a texture (0.2.0-dev.33.28).
     EffectTextures,
+    /// Effects turned invisible: the game had no room for their data (0.2.0-dev.33.28).
+    EffectData,
     /// Windows compatibility layers (RUNASADMIN, RUNASHIGHEST, ELEVATECREATEPROCESS, older OS modes) in HKCU/HKLM (0.2.0-dev.33.17).
     CompatLayers,
     /// The Embervale Toolkit next to the game: named, never touched.
@@ -209,7 +212,7 @@ pub struct Fix {
 pub struct DoctorFinding {
     /// Stable IDs include `game-data-not-steam`, `outside-loader-<engine>`, `chain-missing`, `kiln-files`, `greeneye-support`, `unlisted-mods`,
     /// `kiln-update-needed`, `steam-prefers-system32`, `incomplete-emf-mods`, `startup-loader-ual`, `mixed-components`,
-    /// `mod-cook`, `runtime-in-library`, `voxel-store-capped`, `voxel-store-over-vanilla`, `missing-content`, `creature-room-low`, `effect-textures-full`, `community-libraries`, `community-libraries-dedicated` and `community-libraries-fixture`.
+    /// `mod-cook`, `runtime-in-library`, `voxel-store-capped`, `voxel-store-over-vanilla`, `missing-content`, `creature-room-low`, `effect-textures-full`, `effect-data-full`, `community-libraries`, `community-libraries-dedicated` and `community-libraries-fixture`.
     pub id: String,
     pub check: Check,
     pub level: Level,
@@ -441,6 +444,7 @@ pub fn scan_with_compat(input: &ScanInput<'_>, compat: Option<&CompatRegistries<
     findings.extend(missing_content::check(game));
     findings.extend(creature_room::check(game));
     findings.extend(effect_textures::check(game));
+    findings.extend(effect_data::check(game));
     findings.extend(toolkit::check(game));
     let history = read_history(game);
     let history_problem = history.as_ref().err().map(|_| "Kiln Doctor could not read its repair history. It will leave your files alone.".to_string());
@@ -2811,7 +2815,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
                 Check::VoxelStore => "check building memory",
                 Check::MissingContent => "restore a world's copy",
                 Check::CreatureRoom => "make room for mod creatures",
-                Check::EffectTextures => "bring invisible effects back",
+                Check::EffectTextures | Check::EffectData => "bring invisible effects back",
                 Check::CompatLayers => "clear Windows compatibility settings",
                 Check::EmbervaleToolkit => "name the Embervale Toolkit",
             };

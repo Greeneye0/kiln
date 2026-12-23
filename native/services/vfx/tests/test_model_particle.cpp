@@ -510,6 +510,14 @@ void cook_tests() {
             CHECK(report["budget"]["effectTextures"]["textures"] == 1 &&
                   report["budget"]["effectTextures"]["mods"] == kvx::texpool::texture_bytes(t, 0));
         }
+        // what the game's effect data store has to hold (data_store.h): each served VFX with the count its resource names
+        CHECK(first.r.effect_data.size() == 1);
+        if (first.r.effect_data.size() == 1) {
+            const auto& e = first.r.effect_data[0];
+            CHECK(e.mod == "m" && e.bytes && e.bytes == u32(first.vfx, 0x30) && !e.id.empty());
+            const auto report = kvb::report_json(first.r);
+            CHECK(report["budget"]["effectData"]["effects"] == 1 && report["budget"]["effectData"]["mods"] == e.bytes);
+        }
         auto next = known;
         next.model_of = [](const std::string&, kvb::Guid* g, std::string*) { return *g = guid(7), kvb::CookOptions::ModelAnswer::Known; };
         next.read_file = [](const std::string&, kvb::Bytes*, std::string*) { CHECK(false); return false; };
