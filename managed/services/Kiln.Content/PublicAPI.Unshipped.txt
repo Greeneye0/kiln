@@ -1,4 +1,1 @@
 #nullable enable
-[KILNX038]Kiln.GameDataClone.StartsOnGround.get -> bool
-[KILNX038]Kiln.GameDataClone.StartsOnGround.init -> void
-Kiln.GameDataRegistry.GetCreatureBudget() -> Kiln.CapacityQueryResult!

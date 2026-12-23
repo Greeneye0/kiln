@@ -313,6 +313,8 @@ Kiln.AnimationBlock.Dead.init -> void
 Kiln.AnimationBlock.Equals(Kiln.AnimationBlock? other) -> bool
 Kiln.AnimationBlock.Fall.get -> Kiln.Clip?
 Kiln.AnimationBlock.Fall.init -> void
+Kiln.AnimationBlock.Feet.get -> Kiln.FeetBlock?
+Kiln.AnimationBlock.Feet.init -> void
 Kiln.AnimationBlock.FlightRoles.get -> Kiln.FlightRolesBlock?
 Kiln.AnimationBlock.FlightRoles.init -> void
 Kiln.AnimationBlock.Gaits.get -> System.Collections.Generic.IReadOnlyList<Kiln.AnimationGaitBlock!>?
@@ -737,6 +739,10 @@ Kiln.BlendSpace.Clips.init -> void
 Kiln.BlendSpace.Equals(Kiln.BlendSpace? other) -> bool
 Kiln.BlendSpace.Input.get -> string!
 Kiln.BlendSpace.Input.init -> void
+Kiln.BlendSpace.Nested.get -> System.Collections.Generic.IDictionary<string!, Kiln.BlendSpace!>!
+Kiln.BlendSpace.Nested.init -> void
+Kiln.BlendSpace.Smoothing.get -> double?
+Kiln.BlendSpace.Smoothing.init -> void
 Kiln.Blends
 Kiln.BlockApplicationChangedEvent
 Kiln.BlockApplicationChangedEvent.After.get -> Kiln.BlockApplyResult!
@@ -963,6 +969,7 @@ Kiln.BodyPointBlock.Seat.get -> Kiln.BodySeatBlock?
 Kiln.BodyPointBlock.Seat.init -> void
 Kiln.BodyPointBlock.Slot.get -> Kiln.Slot
 Kiln.BodyPointBlock.Slot.init -> void
+Kiln.BodyPointEffects
 Kiln.BodySeatBlock
 Kiln.BodySeatBlock.<Clone>$() -> Kiln.BodySeatBlock!
 Kiln.BodySeatBlock.BodySeatBlock(float Radius, float Height) -> void
@@ -1128,6 +1135,11 @@ Kiln.ButtonRow.Equals(Kiln.ButtonRow? other) -> bool
 Kiln.ButtonRow.Label.get -> Kiln.UiText!
 Kiln.ButtonRow.Label.init -> void
 Kiln.Capsule
+Kiln.CarryStyle
+Kiln.CarryStyle.<Clone>$() -> Kiln.CarryStyle!
+Kiln.CarryStyle.DisplayName.get -> string!
+Kiln.CarryStyle.Equals(Kiln.CarryStyle? other) -> bool
+Kiln.CarryStyle.Key.get -> string!
 Kiln.CastAim
 Kiln.CastAim.Ground = 1 -> Kiln.CastAim
 Kiln.CastAim.View = 0 -> Kiln.CastAim
@@ -1289,6 +1301,8 @@ Kiln.Clip
 Kiln.Clip.<Clone>$() -> Kiln.Clip!
 Kiln.Clip.Blend.get -> Kiln.BlendSpace?
 Kiln.Clip.Blend.init -> void
+Kiln.Clip.BlendCurve.get -> string?
+Kiln.Clip.BlendCurve.init -> void
 Kiln.Clip.BlendIn.get -> double?
 Kiln.Clip.BlendIn.init -> void
 Kiln.Clip.Bones.get -> System.Collections.Generic.IReadOnlyList<string!>?
@@ -1306,8 +1320,12 @@ Kiln.Clip.RootMotion.get -> bool?
 Kiln.Clip.RootMotion.init -> void
 Kiln.Clip.Speed.get -> double?
 Kiln.Clip.Speed.init -> void
+Kiln.Clip.Sync.get -> bool?
+Kiln.Clip.Sync.init -> void
 Kiln.Clip.Then.get -> Kiln.AnimState?
 Kiln.Clip.Then.init -> void
+Kiln.Clip.Timed.get -> bool?
+Kiln.Clip.Timed.init -> void
 Kiln.ClothCapsuleBlock
 Kiln.ClothCapsuleBlock.A.get -> Kiln.ClothSphereBlock!
 Kiln.ClothCapsuleBlock.A.init -> void
@@ -1513,6 +1531,8 @@ Kiln.CreatureBlock
 Kiln.CreatureBlock.<Clone>$() -> Kiln.CreatureBlock!
 Kiln.CreatureBlock.AI.get -> Kiln.PartRef<Kiln.AIBlock!>?
 Kiln.CreatureBlock.AI.init -> void
+Kiln.CreatureBlock.AddComponents.get -> System.Collections.Generic.IReadOnlyList<string!>?
+Kiln.CreatureBlock.AddComponents.init -> void
 Kiln.CreatureBlock.Animation.get -> Kiln.PartRef<Kiln.AnimationBlock!>?
 Kiln.CreatureBlock.Animation.init -> void
 Kiln.CreatureBlock.Behaviour.get -> Kiln.PartRef<Kiln.BehaviourBlock!>?
@@ -1529,6 +1549,8 @@ Kiln.CreatureBlock.Spawns.get -> System.Collections.Generic.IReadOnlyList<Kiln.S
 Kiln.CreatureBlock.Spawns.init -> void
 Kiln.CreatureBlock.Stats.get -> Kiln.CreatureStats?
 Kiln.CreatureBlock.Stats.init -> void
+Kiln.CreatureBlock.Tweak.get -> Kiln.FieldValues!
+Kiln.CreatureBlock.Tweak.init -> void
 Kiln.CreatureBlock.Was.get -> string?
 Kiln.CreatureBlock.Was.init -> void
 Kiln.CreatureFlightStates
@@ -2042,6 +2064,20 @@ Kiln.FactionStatus.Pairs.init -> void
 Kiln.FactionStatus.Relations.get -> int
 Kiln.FactionStatus.Relations.init -> void
 Kiln.Factions
+Kiln.FeetBlock
+Kiln.FeetBlock.<Clone>$() -> Kiln.FeetBlock!
+Kiln.FeetBlock.Along.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+Kiln.FeetBlock.Along.init -> void
+Kiln.FeetBlock.Equals(Kiln.FeetBlock? other) -> bool
+Kiln.FeetBlock.FeetBlock() -> void
+Kiln.FeetBlock.Legs.get -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<string!>!>!
+Kiln.FeetBlock.Legs.init -> void
+Kiln.FeetBlock.Off.get -> System.Collections.Generic.IReadOnlyList<string!>?
+Kiln.FeetBlock.Off.init -> void
+Kiln.FeetBlock.Settings.get -> System.Text.Json.Nodes.JsonObject?
+Kiln.FeetBlock.Settings.init -> void
+Kiln.FeetBlock.Strength.get -> string?
+Kiln.FeetBlock.Strength.init -> void
 Kiln.FillInput
 Kiln.FillInput.Chests.get -> long
 Kiln.FillInput.Chests.init -> void
@@ -2237,6 +2273,19 @@ Kiln.Flipbook.Fps.get -> float?
 Kiln.Flipbook.Fps.init -> void
 Kiln.Flipbook.Rows.get -> int?
 Kiln.Flipbook.Rows.init -> void
+Kiln.FoeSight
+Kiln.FoeSightFactor
+Kiln.FoeSightFactor.<Clone>$() -> Kiln.FoeSightFactor!
+Kiln.FoeSightFactor.Equals(Kiln.FoeSightFactor? other) -> bool
+Kiln.FoeSightFactor.Factor.get -> double
+Kiln.FoeSightFactor.Factor.init -> void
+Kiln.FoeSightFactor.FoeSightFactor() -> void
+Kiln.FoeSightFactor.Mine.get -> double?
+Kiln.FoeSightFactor.Mine.init -> void
+Kiln.FoeSightFactor.MineSeconds.get -> double?
+Kiln.FoeSightFactor.MineSeconds.init -> void
+Kiln.FoeSightFactor.Seconds.get -> double?
+Kiln.FoeSightFactor.Seconds.init -> void
 Kiln.GameDelivery
 Kiln.GameDelivery.<Clone>$() -> Kiln.GameDelivery!
 Kiln.GameDelivery.Equals(Kiln.GameDelivery? other) -> bool
@@ -2647,6 +2696,10 @@ Kiln.LayerBlock.FadeIn.init -> void
 Kiln.LayerBlock.FadeOut.get -> double?
 Kiln.LayerBlock.FadeOut.init -> void
 Kiln.LayerBlock.LayerBlock() -> void
+Kiln.LayerBlock.Loop.get -> bool?
+Kiln.LayerBlock.Loop.init -> void
+Kiln.LayerBlock.Mode.get -> string?
+Kiln.LayerBlock.Mode.init -> void
 Kiln.LayerBlock.Name.get -> string?
 Kiln.LayerBlock.Name.init -> void
 Kiln.LayerBlock.Overlay.get -> string?
@@ -2655,6 +2708,8 @@ Kiln.LayerBlock.Reference.get -> string?
 Kiln.LayerBlock.Reference.init -> void
 Kiln.LayerBlock.Speed.get -> double?
 Kiln.LayerBlock.Speed.init -> void
+Kiln.LayerBlock.States.get -> System.Collections.Generic.IDictionary<Kiln.AnimState!, Kiln.Clip!>?
+Kiln.LayerBlock.States.init -> void
 Kiln.LayerBlock.Weight.get -> double?
 Kiln.LayerBlock.Weight.init -> void
 Kiln.LeechBlock
@@ -3012,6 +3067,8 @@ Kiln.ModelChainBlock
 Kiln.ModelChainBlock.<Clone>$() -> Kiln.ModelChainBlock!
 Kiln.ModelChainBlock.BendStiffness.get -> double
 Kiln.ModelChainBlock.BendStiffness.init -> void
+Kiln.ModelChainBlock.Colliders.get -> System.Collections.Generic.IReadOnlyList<Kiln.ClothColliderBlock!>!
+Kiln.ModelChainBlock.Colliders.init -> void
 Kiln.ModelChainBlock.Damping.get -> double
 Kiln.ModelChainBlock.Damping.init -> void
 Kiln.ModelChainBlock.Equals(Kiln.ModelChainBlock? other) -> bool
@@ -3501,7 +3558,9 @@ Kiln.PartRef<T>
 Kiln.PartRef<T>.Inline.get -> T?
 Kiln.PartRef<T>.Name.get -> string?
 Kiln.ParticleAlign
+Kiln.ParticleAlign.Across = 3 -> Kiln.ParticleAlign
 Kiln.ParticleAlign.Camera = 0 -> Kiln.ParticleAlign
+Kiln.ParticleAlign.Ground = 2 -> Kiln.ParticleAlign
 Kiln.ParticleAlign.Velocity = 1 -> Kiln.ParticleAlign
 Kiln.ParticleBlock
 Kiln.ParticleBlock.<Clone>$() -> Kiln.ParticleBlock!
@@ -3509,6 +3568,8 @@ Kiln.ParticleBlock.Acceleration.get -> System.Numerics.Vector3?
 Kiln.ParticleBlock.Acceleration.init -> void
 Kiln.ParticleBlock.Align.get -> Kiln.ParticleAlign?
 Kiln.ParticleBlock.Align.init -> void
+Kiln.ParticleBlock.AlignAxis.get -> System.Numerics.Vector3?
+Kiln.ParticleBlock.AlignAxis.init -> void
 Kiln.ParticleBlock.Alpha.get -> Kiln.Curve?
 Kiln.ParticleBlock.Alpha.init -> void
 Kiln.ParticleBlock.Blend.get -> Kiln.Blend?
@@ -3645,6 +3706,8 @@ Kiln.PerkRef.Value.get -> string?
 Kiln.PerkRef.Value.init -> void
 Kiln.PetBlock
 Kiln.PetBlock.<Clone>$() -> Kiln.PetBlock!
+Kiln.PetBlock.AlsoTakes.get -> System.Collections.Generic.IReadOnlyList<Kiln.PartRef<Kiln.CreatureBlock!>!>!
+Kiln.PetBlock.AlsoTakes.init -> void
 Kiln.PetBlock.Creature.get -> Kiln.PartRef<Kiln.CreatureBlock!>!
 Kiln.PetBlock.Creature.init -> void
 Kiln.PetBlock.Downed.get -> Kiln.PetDownedPolicy!
@@ -3966,6 +4029,8 @@ Kiln.RecipeBlock.Station.get -> Kiln.StationRef
 Kiln.RecipeBlock.Station.init -> void
 Kiln.RecipeBlock.TrackCrafted.get -> bool
 Kiln.RecipeBlock.TrackCrafted.init -> void
+Kiln.RecipeBlock.Unlock.get -> string?
+Kiln.RecipeBlock.Unlock.init -> void
 Kiln.Relation
 Kiln.Relation.Friendly = 2 -> Kiln.Relation
 Kiln.Relation.Game = 0 -> Kiln.Relation
@@ -6498,6 +6563,8 @@ Kiln.VisualBlock
 Kiln.VisualBlock.<Clone>$() -> Kiln.VisualBlock!
 Kiln.VisualBlock.Animated.get -> Kiln.AnimatedModel?
 Kiln.VisualBlock.Animated.init -> void
+Kiln.VisualBlock.Carry.get -> Kiln.CarryStyle?
+Kiln.VisualBlock.Carry.init -> void
 Kiln.VisualBlock.Dropped.get -> Kiln.ItemRef?
 Kiln.VisualBlock.Dropped.init -> void
 Kiln.VisualBlock.Equals(Kiln.VisualBlock? other) -> bool
@@ -7008,6 +7075,28 @@ Kiln.ZoneToward.NearestEnemy = 1 -> Kiln.ZoneToward
 [KILNX037]static Kiln.LookRef.implicit operator Kiln.LookRef(string! value) -> Kiln.LookRef
 [KILNX037]static Kiln.LookRef.operator !=(Kiln.LookRef left, Kiln.LookRef right) -> bool
 [KILNX037]static Kiln.LookRef.operator ==(Kiln.LookRef left, Kiln.LookRef right) -> bool
+[KILNX038]Kiln.AIBlock.Flight.get -> Kiln.FlightBlock?
+[KILNX038]Kiln.AIBlock.Flight.init -> void
+[KILNX038]Kiln.FlightBlock
+[KILNX038]Kiln.FlightBlock.<Clone>$() -> Kiln.FlightBlock!
+[KILNX038]Kiln.FlightBlock.Acceleration.get -> double?
+[KILNX038]Kiln.FlightBlock.Acceleration.init -> void
+[KILNX038]Kiln.FlightBlock.Equals(Kiln.FlightBlock? other) -> bool
+[KILNX038]Kiln.FlightBlock.FallsWhenHit.get -> bool?
+[KILNX038]Kiln.FlightBlock.FallsWhenHit.init -> void
+[KILNX038]Kiln.FlightBlock.FlightBlock() -> void
+[KILNX038]Kiln.FlightBlock.StartsFlying.get -> bool?
+[KILNX038]Kiln.FlightBlock.StartsFlying.init -> void
+[KILNX038]Kiln.FlightLooks
+[KILNX038]Kiln.FlightLooks.Game = 0 -> Kiln.FlightLooks
+[KILNX038]Kiln.FlightLooks.Mod = 1 -> Kiln.FlightLooks
+[KILNX038]Kiln.FlightRolesBlock.Looks.get -> Kiln.FlightLooks
+[KILNX038]Kiln.FlightRolesBlock.Looks.init -> void
+[KILNX038]override Kiln.FlightBlock.Equals(object? obj) -> bool
+[KILNX038]override Kiln.FlightBlock.GetHashCode() -> int
+[KILNX038]override Kiln.FlightBlock.ToString() -> string!
+[KILNX038]static Kiln.FlightBlock.operator !=(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
+[KILNX038]static Kiln.FlightBlock.operator ==(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
 abstract Kiln.ClothColliderBlock.<Clone>$() -> Kiln.ClothColliderBlock!
 abstract Kiln.NpcBrain.Tick(Kiln.NpcControl! npc) -> void
 abstract Kiln.PlacedDelivery.<Clone>$() -> Kiln.PlacedDelivery!
@@ -7267,6 +7356,9 @@ override Kiln.ButtonRow.<Clone>$() -> Kiln.ButtonRow!
 override Kiln.ButtonRow.Equals(object? obj) -> bool
 override Kiln.ButtonRow.GetHashCode() -> int
 override Kiln.ButtonRow.ToString() -> string!
+override Kiln.CarryStyle.Equals(object? obj) -> bool
+override Kiln.CarryStyle.GetHashCode() -> int
+override Kiln.CarryStyle.ToString() -> string!
 override Kiln.CastAnimation.Equals(object? obj) -> bool
 override Kiln.CastAnimation.GetHashCode() -> int
 override Kiln.CastAnimation.ToString() -> string!
@@ -7404,6 +7496,9 @@ override Kiln.EternalValue.ToString() -> string!
 override Kiln.FactionStatus.Equals(object? obj) -> bool
 override Kiln.FactionStatus.GetHashCode() -> int
 override Kiln.FactionStatus.ToString() -> string!
+override Kiln.FeetBlock.Equals(object? obj) -> bool
+override Kiln.FeetBlock.GetHashCode() -> int
+override Kiln.FeetBlock.ToString() -> string!
 override Kiln.FillInput.GetHashCode() -> int
 override Kiln.FillOptions.Equals(object? obj) -> bool
 override Kiln.FillOptions.GetHashCode() -> int
@@ -7423,6 +7518,9 @@ override Kiln.FlightRolesBlock.ToString() -> string!
 override Kiln.Flipbook.Equals(object? obj) -> bool
 override Kiln.Flipbook.GetHashCode() -> int
 override Kiln.Flipbook.ToString() -> string!
+override Kiln.FoeSightFactor.Equals(object? obj) -> bool
+override Kiln.FoeSightFactor.GetHashCode() -> int
+override Kiln.FoeSightFactor.ToString() -> string!
 override Kiln.GameDelivery.Equals(object? obj) -> bool
 override Kiln.GameDelivery.GetHashCode() -> int
 override Kiln.GameDelivery.ToString() -> string!
@@ -8584,6 +8682,8 @@ static Kiln.BodyBlock.operator ==(Kiln.BodyBlock? left, Kiln.BodyBlock? right) -
 static Kiln.BodyFraming.Orbit(Kiln.EntityId target, Kiln.BodyVisualBounds! bounds, float instanceScale, float viewAngleDegrees = 60, float padding = 1.15, float minimumDistance = 1) -> Kiln.CameraProfile!
 static Kiln.BodyPointBlock.operator !=(Kiln.BodyPointBlock? left, Kiln.BodyPointBlock? right) -> bool
 static Kiln.BodyPointBlock.operator ==(Kiln.BodyPointBlock? left, Kiln.BodyPointBlock? right) -> bool
+static Kiln.BodyPointEffects.PlayOn(this System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BodyAttachmentPoint!>! points, string! point, Kiln.VfxId vfx, Kiln.EntityId body, float scale = 1, Kiln.VfxParams? parameters = null, System.TimeSpan? lifetime = null, float radius = 0) -> Kiln.VfxHandle
+static Kiln.BodyPointEffects.ScreenSlotOf(this System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.BodyAttachmentPoint!>! points, string! point, Kiln.EntityId body, out Kiln.ScreenSlotState state) -> Kiln.ScreenSlot?
 static Kiln.BodySeatBlock.operator !=(Kiln.BodySeatBlock? left, Kiln.BodySeatBlock? right) -> bool
 static Kiln.BodySeatBlock.operator ==(Kiln.BodySeatBlock? left, Kiln.BodySeatBlock? right) -> bool
 static Kiln.BodySize.operator !=(Kiln.BodySize? left, Kiln.BodySize? right) -> bool
@@ -8608,6 +8708,8 @@ static Kiln.BuildingToolBlock.operator ==(Kiln.BuildingToolBlock? left, Kiln.Bui
 static Kiln.ButtonRow.operator !=(Kiln.ButtonRow? left, Kiln.ButtonRow? right) -> bool
 static Kiln.ButtonRow.operator ==(Kiln.ButtonRow? left, Kiln.ButtonRow? right) -> bool
 static Kiln.Capsule.Of(double radius, double height) -> Kiln.ColliderBlock!
+static Kiln.CarryStyle.operator !=(Kiln.CarryStyle? left, Kiln.CarryStyle? right) -> bool
+static Kiln.CarryStyle.operator ==(Kiln.CarryStyle? left, Kiln.CarryStyle? right) -> bool
 static Kiln.CastAnimation.operator !=(Kiln.CastAnimation? left, Kiln.CastAnimation? right) -> bool
 static Kiln.CastAnimation.operator ==(Kiln.CastAnimation? left, Kiln.CastAnimation? right) -> bool
 static Kiln.CastBlock.operator !=(Kiln.CastBlock? left, Kiln.CastBlock? right) -> bool
@@ -8762,6 +8864,8 @@ static Kiln.Factions.Reset() -> void
 static Kiln.Factions.ResetPairs(Kiln.EntityId who) -> void
 static Kiln.Factions.Status.get -> Kiln.FactionStatus?
 static Kiln.Factions.TryBetween(Kiln.EntityId a, Kiln.EntityId b) -> (bool Fights, bool Friends)?
+static Kiln.FeetBlock.operator !=(Kiln.FeetBlock? left, Kiln.FeetBlock? right) -> bool
+static Kiln.FeetBlock.operator ==(Kiln.FeetBlock? left, Kiln.FeetBlock? right) -> bool
 static Kiln.FillInput.operator !=(Kiln.FillInput left, Kiln.FillInput right) -> bool
 static Kiln.FillInput.operator ==(Kiln.FillInput left, Kiln.FillInput right) -> bool
 static Kiln.FillOptions.operator !=(Kiln.FillOptions? left, Kiln.FillOptions? right) -> bool
@@ -8776,6 +8880,12 @@ static Kiln.FlightRolesBlock.operator !=(Kiln.FlightRolesBlock? left, Kiln.Fligh
 static Kiln.FlightRolesBlock.operator ==(Kiln.FlightRolesBlock? left, Kiln.FlightRolesBlock? right) -> bool
 static Kiln.Flipbook.operator !=(Kiln.Flipbook? left, Kiln.Flipbook? right) -> bool
 static Kiln.Flipbook.operator ==(Kiln.Flipbook? left, Kiln.Flipbook? right) -> bool
+static Kiln.FoeSight.Available.get -> bool
+static Kiln.FoeSight.Of(Kiln.EntityId seen) -> Kiln.FoeSightFactor!
+static Kiln.FoeSight.Reset(Kiln.EntityId seen) -> void
+static Kiln.FoeSight.Set(Kiln.EntityId seen, double factor, double seconds = 0) -> void
+static Kiln.FoeSightFactor.operator !=(Kiln.FoeSightFactor? left, Kiln.FoeSightFactor? right) -> bool
+static Kiln.FoeSightFactor.operator ==(Kiln.FoeSightFactor? left, Kiln.FoeSightFactor? right) -> bool
 static Kiln.GameDelivery.operator !=(Kiln.GameDelivery? left, Kiln.GameDelivery? right) -> bool
 static Kiln.GameDelivery.operator ==(Kiln.GameDelivery? left, Kiln.GameDelivery? right) -> bool
 static Kiln.GameShape.operator !=(Kiln.GameShape? left, Kiln.GameShape? right) -> bool
@@ -9598,6 +9708,15 @@ static readonly Kiln.Bodies.Fisher -> Kiln.BodyBlock!
 static readonly Kiln.Bodies.Scavenger -> Kiln.BodyBlock!
 static readonly Kiln.Bodies.Villager -> Kiln.BodyBlock!
 static readonly Kiln.Bodies.Vukah -> Kiln.BodyBlock!
+static readonly Kiln.CarryStyle.Bow -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.DualWield -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.GreatSword -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.None -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.SingleAndShield -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.SingleNoShield -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.Staff -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.TwoHanded -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.Wand -> Kiln.CarryStyle!
 static readonly Kiln.CastAnimation.Channel -> Kiln.CastAnimation!
 static readonly Kiln.CastAnimation.FastBolt -> Kiln.CastAnimation!
 static readonly Kiln.CastAnimation.Lob -> Kiln.CastAnimation!

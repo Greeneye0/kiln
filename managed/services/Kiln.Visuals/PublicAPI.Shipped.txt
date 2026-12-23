@@ -7,6 +7,63 @@ Kiln.CreatureAttachment.Parent.get -> Kiln.EntityRef
 Kiln.CreatureAttachment.Point.get -> string!
 Kiln.CreatureAttachment.TemplateName.get -> string!
 Kiln.CreatureAttachments
+Kiln.CreatureModelChangedEvent
+Kiln.CreatureModelChangedEvent.Before.get -> Kiln.GameModelRef
+Kiln.CreatureModelChangedEvent.Entity.get -> Kiln.EntityId
+Kiln.CreatureModelChangedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.CreatureModelChangedEvent.Now.get -> Kiln.GameModelRef
+Kiln.CreatureModelInfo
+Kiln.CreatureModelInfo.Chosen.get -> Kiln.GameModelRef
+Kiln.CreatureModelInfo.CreatureModelInfo() -> void
+Kiln.CreatureModelInfo.DisplayName.get -> string!
+Kiln.CreatureModelInfo.Entity.get -> Kiln.EntityId
+Kiln.CreatureModelInfo.Model.get -> Kiln.GameModelRef
+Kiln.CreatureModelInfo.OwnModel.get -> Kiln.GameModelRef
+Kiln.CreatureModelInfo.Reason.get -> string!
+Kiln.CreatureModelInfo.State.get -> Kiln.CreatureModelState
+Kiln.CreatureModelInfo.Template.get -> System.Guid
+Kiln.CreatureModelInfo.TemplateName.get -> string!
+Kiln.CreatureModelInfo.Variant.get -> string?
+Kiln.CreatureModelState
+Kiln.CreatureModelState.Chosen = 2 -> Kiln.CreatureModelState
+Kiln.CreatureModelState.Loading = 1 -> Kiln.CreatureModelState
+Kiln.CreatureModelState.Own = 0 -> Kiln.CreatureModelState
+Kiln.CreatureModelState.Refused = 3 -> Kiln.CreatureModelState
+Kiln.CreatureModelStates
+Kiln.CreatureModels
+Kiln.ModelColors
+Kiln.ModelColors.<Clone>$() -> Kiln.ModelColors!
+Kiln.ModelColors.Duration.get -> System.TimeSpan?
+Kiln.ModelColors.Duration.init -> void
+Kiln.ModelColors.Equals(Kiln.ModelColors? other) -> bool
+Kiln.ModelColors.FadeSeconds.get -> float
+Kiln.ModelColors.FadeSeconds.init -> void
+Kiln.ModelColors.Glow.get -> Kiln.Color
+Kiln.ModelColors.Glow.init -> void
+Kiln.ModelColors.ModelColors() -> void
+Kiln.ModelColors.Priority.get -> int
+Kiln.ModelColors.Priority.init -> void
+Kiln.ModelColors.Pulse.get -> Kiln.ModelPulse?
+Kiln.ModelColors.Pulse.init -> void
+Kiln.ModelColors.Tint.get -> Kiln.Color
+Kiln.ModelColors.Tint.init -> void
+Kiln.ModelPulse
+Kiln.ModelPulse.Deconstruct(out float Low, out float Seconds) -> void
+Kiln.ModelPulse.Equals(Kiln.ModelPulse other) -> bool
+Kiln.ModelPulse.Low.get -> float
+Kiln.ModelPulse.Low.init -> void
+Kiln.ModelPulse.ModelPulse() -> void
+Kiln.ModelPulse.ModelPulse(float Low, float Seconds) -> void
+Kiln.ModelPulse.Seconds.get -> float
+Kiln.ModelPulse.Seconds.init -> void
+Kiln.ShownModelColors
+Kiln.ShownModelColors.<Clone>$() -> Kiln.ShownModelColors!
+Kiln.ShownModelColors.Colors.get -> Kiln.ModelColors!
+Kiln.ShownModelColors.Colors.init -> void
+Kiln.ShownModelColors.Equals(Kiln.ShownModelColors? other) -> bool
+Kiln.ShownModelColors.Mine.get -> bool
+Kiln.ShownModelColors.Mine.init -> void
+Kiln.ShownModelColors.ShownModelColors() -> void
 Kiln.VisualColors
 Kiln.VisualColors.Color0.get -> Kiln.Color
 Kiln.VisualColors.Color0.init -> void
@@ -654,12 +711,21 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]virtual Kiln.EditorRow.PrintMembers(System.Text.StringBuilder! builder) -> bool
 const Kiln.CreatureAttachments.ListCapability = "visuals.creature_attachments" -> string!
 const Kiln.CreatureAttachments.VisibilityCapability = "visuals.attachment_visibility" -> string!
+const Kiln.CreatureModels.Capability = "visuals.creature_model" -> string!
 const Kiln.Visuals.ColorsCapability = "visuals.colors" -> string!
 const Kiln.Visuals.EquipmentCapability = "visuals.equipment" -> string!
 const Kiln.Visuals.GliderCapability = "visuals.glider" -> string!
 const Kiln.Visuals.HeldGlowCapability = "visuals.held_glow" -> string!
+const Kiln.Visuals.ModelColorsCapability = "visuals.model_colors" -> string!
 const Kiln.Visuals.SyncCapability = "visuals.sync" -> string!
 override Kiln.CreatureAttachment.ToString() -> string!
+override Kiln.ModelColors.Equals(object? obj) -> bool
+override Kiln.ModelColors.GetHashCode() -> int
+override Kiln.ModelColors.ToString() -> string!
+override Kiln.ModelPulse.GetHashCode() -> int
+override Kiln.ShownModelColors.Equals(object? obj) -> bool
+override Kiln.ShownModelColors.GetHashCode() -> int
+override Kiln.ShownModelColors.ToString() -> string!
 override Kiln.VisualColors.GetHashCode() -> int
 override Kiln.VisualOverride.GetHashCode() -> int
 override Kiln.WeaponGlow.GetHashCode() -> int
@@ -667,6 +733,15 @@ static Kiln.CreatureAttachments.DisplayName.get -> string!
 static Kiln.CreatureAttachments.List(Kiln.EntityRef creature) -> System.Collections.Generic.IReadOnlyList<Kiln.CreatureAttachment!>!
 static Kiln.CreatureAttachments.ListForHiding(Kiln.EntityRef creature) -> System.Collections.Generic.IReadOnlyList<Kiln.CreatureAttachment!>!
 static Kiln.CreatureAttachments.TryList(Kiln.EntityRef creature, out System.Collections.Generic.IReadOnlyList<Kiln.CreatureAttachment!>! attachments, out string! reason) -> bool
+static Kiln.CreatureModelStates.DisplayName(Kiln.CreatureModelState state) -> string!
+static Kiln.CreatureModels.Available.get -> bool
+static Kiln.CreatureModels.TryGet(Kiln.EntityId creature, out Kiln.CreatureModelInfo info) -> bool
+static Kiln.ModelColors.operator !=(Kiln.ModelColors? left, Kiln.ModelColors? right) -> bool
+static Kiln.ModelColors.operator ==(Kiln.ModelColors? left, Kiln.ModelColors? right) -> bool
+static Kiln.ModelPulse.operator !=(Kiln.ModelPulse left, Kiln.ModelPulse right) -> bool
+static Kiln.ModelPulse.operator ==(Kiln.ModelPulse left, Kiln.ModelPulse right) -> bool
+static Kiln.ShownModelColors.operator !=(Kiln.ShownModelColors? left, Kiln.ShownModelColors? right) -> bool
+static Kiln.ShownModelColors.operator ==(Kiln.ShownModelColors? left, Kiln.ShownModelColors? right) -> bool
 static Kiln.VisualColors.All(Kiln.Color color) -> Kiln.VisualColors
 static Kiln.VisualColors.operator !=(Kiln.VisualColors left, Kiln.VisualColors right) -> bool
 static Kiln.VisualColors.operator ==(Kiln.VisualColors left, Kiln.VisualColors right) -> bool
@@ -684,6 +759,7 @@ static Kiln.Visuals.ClearHeldGlow(Kiln.EntityId entity) -> void
 static Kiln.Visuals.ClearItemColors(Kiln.ItemInstanceRef item) -> bool
 static Kiln.Visuals.ClearLocalHeldGlowPreview() -> void
 static Kiln.Visuals.ClearLocalPreview(Kiln.VisualSlot slot) -> void
+static Kiln.Visuals.ClearModelColors(Kiln.EntityId entity, float fadeSeconds = 0) -> void
 static Kiln.Visuals.ColorsAvailable.get -> bool
 static Kiln.Visuals.Effective(Kiln.EntityId entity, Kiln.VisualSlot slot) -> Kiln.VisualOverride?
 static Kiln.Visuals.EffectiveChanged -> System.Action<Kiln.EntityId, Kiln.VisualSlot>?
@@ -692,6 +768,8 @@ static Kiln.Visuals.GliderAvailable.get -> bool
 static Kiln.Visuals.HeldGlowAvailable.get -> bool
 static Kiln.Visuals.HeldGlowChanged -> System.Action<Kiln.EntityId, Kiln.WeaponGlow?>?
 static Kiln.Visuals.ItemColors(Kiln.ItemInstanceRef item) -> Kiln.VisualColors?
+static Kiln.Visuals.ModelColorsAvailable.get -> bool
+static Kiln.Visuals.ModelColorsOf(Kiln.EntityId entity) -> Kiln.ShownModelColors?
 static Kiln.Visuals.Set(Kiln.EntityId entity, Kiln.VisualOverride entry) -> void
 static Kiln.Visuals.Set(Kiln.EntityId entity, System.ReadOnlySpan<Kiln.VisualOverride> entries) -> void
 static Kiln.Visuals.SetHeldGlow(Kiln.EntityId entity, Kiln.WeaponGlow glow) -> void
@@ -699,6 +777,7 @@ static Kiln.Visuals.SetItemColors(Kiln.ItemInstanceRef item, Kiln.VisualColors c
 static Kiln.Visuals.SetLocalHeldGlowPreview(Kiln.WeaponGlow glow) -> void
 static Kiln.Visuals.SetLocalPreview(Kiln.VisualOverride entry) -> void
 static Kiln.Visuals.SetLocalPreview(System.ReadOnlySpan<Kiln.VisualOverride> entries) -> void
+static Kiln.Visuals.SetModelColors(Kiln.EntityId entity, Kiln.ModelColors! colors) -> void
 static Kiln.Visuals.TryGetModelBounds(Kiln.GameModelRef model, out System.Numerics.Vector3 min, out System.Numerics.Vector3 max) -> bool
 static Kiln.WeaponGlow.Pulsing(Kiln.Color color, float intensity = 1.5, float pulseSpeed = 0.8, float minFactor = 0.4, bool clearOnUnequip = true, int priority = 0) -> Kiln.WeaponGlow
 static Kiln.WeaponGlow.Steady(Kiln.Color color, float intensity = 1.5, bool clearOnUnequip = true, int priority = 0) -> Kiln.WeaponGlow
@@ -708,6 +787,8 @@ static Kiln.WeaponGlow.operator ==(Kiln.WeaponGlow left, Kiln.WeaponGlow right) 
 ~[KILNX037]override Kiln.CharacterPresetRef.Equals(object obj) -> bool
 ~[KILNX037]override Kiln.LookItemRef.Equals(object obj) -> bool
 ~[KILNX037]override Kiln.VoicePackRef.Equals(object obj) -> bool
+~override Kiln.ModelPulse.Equals(object obj) -> bool
+~override Kiln.ModelPulse.ToString() -> string
 ~override Kiln.VisualColors.Equals(object obj) -> bool
 ~override Kiln.VisualColors.ToString() -> string
 ~override Kiln.VisualOverride.Equals(object obj) -> bool
