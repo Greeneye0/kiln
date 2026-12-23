@@ -434,7 +434,7 @@ a rejoin only if the player's link tree comes back the same; that is not proven 
       "state": "live",        // live (on its item at the save), waiting, aside
       "why": "<reason>", "since": 3011, "gone": true,
       "missed": 0,            // sessions it waited; above 0, a character's record has waited through a visit (see "Players")
-      "alt": [ [2147483649, 10], [3010, 11] ],   // a player's: its slot at the other states the client may come back as (-1 not there, -3 not known, -2 the same from a Kiln before 0.2.0-dev.32.18; a state with no witness: its list was not read)
+      "alt": [ [2147483649, 10], [3010, 11] ],   // a player's: its slot at the other states the client may come back as (-1 not there, -3 not known, -4 neither it nor a look-alike in the player's own inventory, -2 the same as -3 from a Kiln before 0.2.0-dev.32.18; a state with no witness: its list was not read)
       "keys": { "<key>": <the value as JSON> },
       "carried": [ "<key>", ... ] } ] } ] }   // since 1.0.0: the keys whose value is Persist.Carried (omitted: all World)
 ```
@@ -604,6 +604,13 @@ record keeps the item's slot in it with no witness: that file holds the item, so
 one item of its kind is this one, and the record attaches by rule 2 (never by its slot, and twins are set aside). Where
 the save read neither (`-3`), a look-alike may stand where the item was: set aside. Since 0.2.0-dev.32.18; before, every
 record with such a state was set aside, and the state was written as `-2`.
+
+**A save before the player's extra storage is restored** is such a state too: the storage comes back up to 15 seconds after
+the join, and a new character's only after its first world save. Since 0.2.0-dev.33.29 that save still counts what is in the
+player's own inventory: an item it read there keeps its slot, and for an item the player got later it notes that nothing
+like it was there (`-4`), so the value stays on the item. Set aside are twins, a look-alike in that inventory, and items in
+the extra storage. In 0.2.0-dev.33.26 to 33.28 every value on the player's items was set aside when they left within about
+five saves (returning players since 0.2.0-dev.33.11).
 
 **A save after the player entity is gone is no state** (since 0.2.0-dev.32.18). Nothing is sent to a client whose player
 entity was destroyed. kiln.players' list is a step old, so a save in the step of the teardown still finds the player
