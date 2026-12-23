@@ -19,6 +19,11 @@
 //    count, clickable widgets' keys and texts, other texts; v26::window_log_summary), each click delivered to the mod and
 //    the close. Bounded: an update with the same content logs nothing, 20 change lines per open window, 300 window
 //    lines per mod and world session.
+//  - kiln.emf.window (window_service.h, kiln#417): a window opened through the Lua host's private table
+//    (lua_host/window_api.h) may ask for the game's look, with a detail pane, list-row texts and a text box. Kiln.Ui
+//    draws it while its claim holds and hands the player's clicks, texts and close back; everything else stays here.
+//    Without a claim the same window is drawn here the plain way: the rows, then the detail rows, a row's subtitle,
+//    trailing text and badge after its text; a text box is left out (one line in kiln.log says so).
 #include <intrin.h>
 
 #include <algorithm>
@@ -32,6 +37,8 @@
 #include "emf_internal.h"
 #include "mod_keys.h"
 #include "v26_model.h"
+#include "window_service.h"
+#include "../lua/src/lua_host/window_api.h"
 
 namespace kemf {
 
@@ -48,7 +55,17 @@ struct Pending {
     uint8_t world_kind;
     std::shared_ptr<WindowLifetime> lifetime;
     std::string label;  // a click's widget text, for the log line
+    std::string text{};  // kInput: the text box's text
+    void (*input_cb)(EmfWorld*, const char*, const char*, const char*, void*) = nullptr;
 };
+constexpr uint32_t kInput = KILN_EMF_WINDOW_EVENT_INPUT;  // a Pending kind beside EMF_UI_CLICK, _RIGHT_CLICK and _CLOSED
+
+// the private table's layouts are the model's (v26_model.h reads them without the Lua host's header)
+static_assert(sizeof(emf::lua::WindowLookRow) == sizeof(v26::WindowLookRowIn) &&
+              offsetof(emf::lua::WindowLookRow, max) == offsetof(v26::WindowLookRowIn, max) &&
+              sizeof(emf::lua::WindowLookDef) == sizeof(v26::WindowLookIn) &&
+              offsetof(emf::lua::WindowLookDef, input) == offsetof(v26::WindowLookIn, input) &&
+              offsetof(emf::lua::WindowLookDef, actions) == offsetof(v26::WindowLookIn, actions));
 
 std::mutex g_win_mutex;
 std::optional<v26::WindowRequest> g_win;  // the open window
@@ -61,6 +78,13 @@ std::shared_ptr<WindowLifetime> g_win_lifetime;
 std::vector<Pending> g_targets; // includes windows whose events are in an in-flight delivery batch
 KilnHandle g_frame = 0, g_key = 0;
 std::atomic<bool> g_open{false};
+// kiln.emf.window (g_win_mutex unless atomic)
+std::atomic<uint32_t> g_generation{0};
+std::atomic<uint64_t> g_consumer_until{0};  // when the consumer's last claim runs out (now_ms()); 0: none
+uint32_t g_serial = 0;                      // the open window's opening number
+bool g_capture = false;                     // kiln.ui's capture is ours now
+bool g_consumer_draws = false;              // what the last snapshot or frame saw (its change moves the generation)
+bool g_input_logged = false;                // the open window's "text box not shown" line is written
 
 struct Image {
     std::vector<KilnHandle> frames;
@@ -109,6 +133,28 @@ void deliver(Pending& p, EmfWorld* w, bool no_world) {
         return "window " + p.window + ": " + (p.kind == EMF_UI_RIGHT_CLICK ? "right click" : "click") + " on " +
                v26::log_text(p.key, v26::kMaxWidgetKeyLen) + (label.empty() ? "" : " \"" + label + "\"");
     };
+    if (p.kind == kInput) {
+        if (!p.input_cb) return;
+        const std::string line = "window " + p.window + ": text \"" + v26::log_text(p.text, v26::kLogTextLen) + "\" in " +
+                                 v26::log_text(p.key, v26::kMaxWidgetKeyLen);
+        if (p.lifetime->ended.load()) {
+            win_log(p.mod, line + " not delivered: the window closed first");
+            return;
+        }
+        win_log(p.mod, line + " delivered");
+        struct Call {
+            const Pending* p;
+            EmfWorld* w;
+        } c{&p, w};
+        ContextScope scope(p.mod, w, w != nullptr);
+        guarded(p.mod, "a window callback",
+                [](void* q) {
+                    auto* x = static_cast<Call*>(q);
+                    x->p->input_cb(x->w, x->p->window.c_str(), x->p->key.c_str(), x->p->text.c_str(), x->p->user);
+                },
+                &c);
+        return;
+    }
     if (p.kind == EMF_UI_CLOSED) {
         if (p.lifetime->ended.exchange(true)) return;
         win_log(p.mod, "window " + p.window + " closed " + close_reason(p.reason) + (no_world ? " (no world running)" : ""));
@@ -143,8 +189,8 @@ void deliver(Pending& p, EmfWorld* w, bool no_world) {
 
 // Queues an event of the open (or just closed) window `r`. A CLOSED without a world of its kind is delivered now.
 void post_event_locked(const v26::WindowRequest& r, Mod* m, uint32_t kind, const std::string& key, uint32_t reason,
-                       std::vector<Pending>* now, const std::string& label = {}) {
-    Pending p{r.cb, r.user, m, r.id, key, kind, reason, r.world_kind, g_win_lifetime, label};
+                       std::vector<Pending>* now, const std::string& label = {}, const std::string& text = {}) {
+    Pending p{r.cb, r.user, m, r.id, key, kind, reason, r.world_kind, g_win_lifetime, label, text, r.input_cb};
     if (kind != EMF_UI_CLOSED && g_events.size() >= 256) return;
     if (kind == EMF_UI_CLOSED && !g_api->world(r.world_kind)) now->push_back(std::move(p));
     else g_events.push_back(std::move(p));
@@ -154,10 +200,33 @@ void run_now(std::vector<Pending>& now) {
     for (auto& p : now) deliver(p, nullptr, true);
 }
 
+bool consumer_now() {
+    const uint64_t until = g_consumer_until.load(std::memory_order_acquire);
+    return until != 0 && now_ms() <= until;
+}
+
+// Whether Kiln.Ui draws the open window (lock held): it asked for the game's look and the consumer's claim holds.
+// kiln.ui's capture follows: ours while we draw the window, not while the consumer's screen has it.
+bool sync_consumer_locked() {
+    const bool consumer = g_win && g_win->look == emf::lua::kWindowLookGame && consumer_now();
+    if (consumer != g_consumer_draws) {
+        g_consumer_draws = consumer;
+        g_generation.fetch_add(1, std::memory_order_release);
+    }
+    const bool capture = g_win.has_value() && !consumer;
+    if (capture != g_capture && S.ui) {
+        g_capture = capture;
+        S.ui->set_capture(capture ? 1u : 0u);
+    }
+    return consumer;
+}
+
+// After the open window was set, replaced or taken away (lock held).
 void set_open(bool on) {
     g_open = on;
+    g_generation.fetch_add(1, std::memory_order_release);
     if (!S.ui) return;
-    S.ui->set_capture(on ? 1u : 0u);
+    sync_consumer_locked();
     ui_refresh_demand();
 }
 
@@ -196,8 +265,11 @@ uint32_t selected_button_color() {
 
 void KILN_CALL on_frame(const KilnUiFrame* fr, void*) {
     std::vector<Pending> now;
+    std::string input_line;  // logged after the lock
+    Mod* input_mod = nullptr;
     std::unique_lock lock(g_win_mutex);
     if (!g_win) return;
+    if (sync_consumer_locked()) return;  // Kiln.Ui draws it
     v26::WindowRequest& win = *g_win;
     const float dpi = fr->dpi_scale > 0 ? fr->dpi_scale : 1.0f;
     const float line = 18.0f * dpi;
@@ -218,20 +290,49 @@ void KILN_CALL on_frame(const KilnUiFrame* fr, void*) {
     if (S.ui->begin(kstr(title), &open, KILN_UI_WINDOW_NO_COLLAPSE |
                                               (constraints ? KILN_UI_WINDOW_ALWAYS_AUTO_RESIZE : 0))) {
         std::optional<uint32_t> selected_color;
-        for (size_t i = 0; i < win.widgets.size(); ++i) {
-            const v26::WindowWidget& wd = win.widgets[i];
-            if (i && (wd.flags & EMF_UI_SAME_LINE)) S.ui->same_line(0, -1);
-            S.ui->push_id(kstr(std::to_string(i)));
+        // the detail pane's rows come under the rows here, the actions under those; their ids are apart ("d0", "a0")
+        const size_t rows = win.widgets.size(), cards = rows + win.detail.size(), all = cards + win.actions.size();
+        bool first = true;  // of its line: nothing to stand beside (a pane's first row, the row after a left-out box)
+        int divided = 0;  // the pane whose separator is drawn (with its first row that is shown)
+        for (size_t i = 0; i < all; ++i) {
+            const int part = i >= cards ? 2 : i >= rows ? 1 : 0;
+            const v26::WindowWidget& wd = part == 2 ? win.actions[i - cards] : part == 1 ? win.detail[i - rows] : win.widgets[i];
+            if (wd.input) {  // the plain window has no text box
+                if (!g_input_logged) {
+                    g_input_logged = true;
+                    input_line = "window " + win.id + ": the text box " + v26::log_text(wd.key, v26::kMaxWidgetKeyLen) +
+                                 " is not shown (the plain window has none)";
+                    input_mod = g_win_mod;
+                }
+                first = !(wd.flags & EMF_UI_SAME_LINE) || first;
+                continue;
+            }
+            if (part != divided) {
+                divided = part;
+                S.ui->separator();
+                first = true;
+            }
+            if (!first && (wd.flags & EMF_UI_SAME_LINE)) S.ui->same_line(0, -1);
+            first = false;
+            S.ui->push_id(kstr((part == 2 ? "a" : part == 1 ? "d" : "") + std::to_string(part == 2 ? i - cards : part == 1 ? i - rows : i)));
             const bool off = wd.flags & EMF_UI_DISABLED;
             bool clicked = false;
-            const std::string label = wd.text.empty() ? " " : wd.text;
+            std::string shown = wd.text;  // with what only the game look has a place for
+            if (wd.type != EMF_UI_HEADING && !wd.subtitle.empty()) shown += (shown.empty() ? "" : " (") + wd.subtitle + (shown.empty() ? "" : ")");
+            if (wd.type != EMF_UI_SEPARATOR && !wd.trailing.empty()) shown += (shown.empty() ? "" : ", ") + wd.trailing;
+            if (!wd.badge.empty()) shown += (shown.empty() ? "[" : " [") + wd.badge + "]";
+            const std::string label = shown.empty() ? " " : shown;
             switch (wd.type) {
                 case EMF_UI_TEXT:
-                    if (wd.rgba) S.ui->text_colored(wd.rgba, kstr(wd.text));
-                    else if (off || (wd.flags & EMF_UI_DIM)) S.ui->text_disabled(kstr(wd.text));
-                    else S.ui->text_wrapped(kstr(wd.text));
+                    if (wd.rgba) S.ui->text_colored(wd.rgba, kstr(shown));
+                    else if (off || (wd.flags & EMF_UI_DIM)) S.ui->text_disabled(kstr(shown));
+                    else S.ui->text_wrapped(kstr(shown));
                     break;
-                case EMF_UI_HEADING: S.ui->separator_text(kstr(wd.text)); break;
+                case EMF_UI_HEADING:
+                    S.ui->separator_text(kstr(wd.text));
+                    if (wd.icon) draw_picture(wd.icon, wd.fps, line * 6.0f, line * 6.0f, fr->frame);
+                    if (!wd.subtitle.empty()) S.ui->text_disabled(kstr(wd.subtitle));
+                    break;
                 case EMF_UI_BUTTON: {
                     // A selectable claims the rest of the line, including the buttons to its right.
                     // Highlight the button without changing its size, label or hit box.
@@ -270,9 +371,12 @@ void KILN_CALL on_frame(const KilnUiFrame* fr, void*) {
                     break;
                 }
                 case EMF_UI_BAR:
-                    S.ui->progress_bar(static_cast<float>(wd.value) / 1000.0f, -1, 0, kstr(wd.text));
+                    S.ui->progress_bar(static_cast<float>(wd.value) / 1000.0f, -1, 0, kstr(shown));
                     break;
-                case EMF_UI_SEPARATOR: S.ui->separator(); break;
+                case EMF_UI_SEPARATOR:
+                    if (wd.text.empty() && wd.trailing.empty()) S.ui->separator();
+                    else S.ui->separator_text(kstr(wd.text + (wd.trailing.empty() ? "" : (wd.text.empty() ? "" : ": ") + wd.trailing)));
+                    break;
                 case EMF_UI_IMAGE: {
                     float h = (wd.height > 0 ? wd.height : 6.0f) * line, w = h;
                     {
@@ -312,6 +416,7 @@ void KILN_CALL on_frame(const KilnUiFrame* fr, void*) {
         set_open(false);
     }
     lock.unlock();
+    if (!input_line.empty()) win_log(input_mod, input_line);
     run_now(now);
 }
 
@@ -320,7 +425,7 @@ bool KILN_CALL on_key(const KilnUiKey* k, void*) {
     std::vector<Pending> now;
     {
         std::lock_guard lock(g_win_mutex);
-        if (!g_win) return false;
+        if (!g_win || sync_consumer_locked()) return false;  // Kiln.Ui owns Esc and close_key while its screen draws the window
         if (k->vk != 0x1B && (!g_win->close_vk || k->vk != g_win->close_vk)) return false;
         close_locked(EMF_UI_BY_PLAYER, &now);
         set_open(false);
@@ -342,12 +447,12 @@ const char* no_overlay() {
                                       : "the in-game overlay is off (kiln.ui is not available)";
 }
 
-bool api_window_open(const EmfWindowDef* def) {
-    Mod* m = caller_mod(_ReturnAddress());
+bool window_open(Mod* m, const EmfWindowDef* def, const v26::WindowLookIn* more) {
     v26::WindowRequest r;
     r.mod = m ? m->id : "?";
     std::string why;
     if (!v26::copy_window_def(def, false, &r, &why)) return refuse(m, "window_open", why.c_str()), false;
+    if (more && !v26::copy_window_look(more, def->count, false, &r, &why)) return refuse(m, "window_open", why.c_str()), false;
     if (g_side == KILN_SIDE_SERVER || !S.ui || !ensure_ui()) return refuse(m, "window_open", no_overlay(), true), false;
     if (wheel_is_open()) return refuse(m, "window_open", "a wheel is open", true), false;
     if (!g_api->world(r.world_kind))
@@ -370,6 +475,8 @@ bool api_window_open(const EmfWindowDef* def) {
         g_win_mod = m;
         g_win_lifetime = std::make_shared<WindowLifetime>();
         g_targets.push_back({g_win->cb, g_win->user, m, g_win->id, "", EMF_UI_CLOSED, EMF_UI_BY_CORE, g_win->world_kind, g_win_lifetime, ""});
+        if (++g_serial == 0) ++g_serial;
+        g_input_logged = false;
         set_open(true);
         g_logged = v26::window_log_summary(*g_win);
         g_change_lines = 0;
@@ -380,11 +487,13 @@ bool api_window_open(const EmfWindowDef* def) {
     return true;
 }
 
-bool api_window_update(const EmfWindowDef* def) {
-    Mod* m = caller_mod(_ReturnAddress());
+bool api_window_open(const EmfWindowDef* def) { return window_open(caller_mod(_ReturnAddress()), def, nullptr); }
+
+bool window_update(Mod* m, const EmfWindowDef* def, const v26::WindowLookIn* more) {
     v26::WindowRequest r;
     std::string why;
     if (!v26::copy_window_def(def, true, &r, &why)) return refuse(m, "window_update", why.c_str()), false;
+    if (more && !v26::copy_window_look(more, def->count, true, &r, &why)) return refuse(m, "window_update", why.c_str()), false;
     std::string line;
     {
         std::lock_guard lock(g_win_mutex);
@@ -395,6 +504,10 @@ bool api_window_update(const EmfWindowDef* def) {
         // The event target belongs to window_open. Window::update rebuilds the definition
         // with world_kind zero even when only the client world is running.
         r.world_kind = g_win->world_kind;
+        r.input_cb = g_win->input_cb;
+        for (const auto* pane : {&r.widgets, &r.detail})
+            for (const v26::WindowWidget& x : *pane)
+                if (x.input && !r.input_cb) return refuse(m, "window_update", "a text box in a window opened without an input callback"), false;
         if (g_change_lines <= kChangeLines) {
             std::string summary = v26::window_log_summary(r);
             if (summary != g_logged) {
@@ -406,10 +519,141 @@ bool api_window_update(const EmfWindowDef* def) {
             }
         }
         g_win = std::move(r);
+        g_generation.fetch_add(1, std::memory_order_release);
+        sync_consumer_locked();  // the look may have changed
     }
     if (!line.empty()) win_log(m, line);
     return true;
 }
+
+bool api_window_update(const EmfWindowDef* def) { return window_update(caller_mod(_ReturnAddress()), def, nullptr); }
+
+// ---- kiln.emf.window: the Lua host's table ----
+uint32_t look_looks() {
+    const bool shown = g_side != KILN_SIDE_SERVER && S.ui && !g_shutdown && consumer_now();
+    return emf::lua::kWindowLooksGame | (shown ? emf::lua::kWindowLooksGameShown : 0u);
+}
+bool look_open(const EmfWindowDef* def, const emf::lua::WindowLookDef* more) {
+    Mod* m = caller_mod(_ReturnAddress());
+    if (!more) return refuse(m, "window_open", "no look definition"), false;
+    return window_open(m, def, reinterpret_cast<const v26::WindowLookIn*>(more));
+}
+bool look_update(const EmfWindowDef* def, const emf::lua::WindowLookDef* more) {
+    Mod* m = caller_mod(_ReturnAddress());
+    if (!more) return refuse(m, "window_update", "no look definition"), false;
+    return window_update(m, def, reinterpret_cast<const v26::WindowLookIn*>(more));
+}
+const emf::lua::WindowLookApi g_look_api{sizeof(emf::lua::WindowLookApi), 1, &look_looks, &look_open, &look_update};
+
+// ---- kiln.emf.window: Kiln.Ui's service ----
+uint32_t KILN_CALL service_generation() { return g_generation.load(std::memory_order_acquire); }
+
+void KILN_CALL service_claim(uint32_t on) {
+    const uint64_t now = now_ms();
+    const uint64_t next = on ? now + KILN_EMF_WINDOW_CLAIM_MS : 0;
+    const uint64_t prev = g_consumer_until.exchange(next, std::memory_order_acq_rel);
+    const bool was_on = prev != 0 && now <= prev;
+    if ((on != 0) != was_on) g_generation.fetch_add(1, std::memory_order_release);  // the snapshot's `open` moves with the claim
+}
+
+KilnResult KILN_CALL service_snapshot(KilnEmfWindowSnapshot* io) {
+    if (!io || io->size < sizeof(KilnEmfWindowSnapshot) || (io->item_capacity && !io->items) || (io->text_capacity && !io->text))
+        return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_win_mutex);
+    const bool consumer = sync_consumer_locked();  // before the generation: its change moves it
+    io->generation = g_generation.load(std::memory_order_acquire);
+    io->open = io->serial = io->close_vk = io->reserved = io->item_count = io->text_used = 0;
+    io->id = io->title = io->counter = KilnEmfWindowText{};
+    if (!consumer) return KILN_OK;
+    const v26::WindowRequest& w = *g_win;
+    uint64_t text = w.id.size() + w.title.size() + w.counter.size();
+    for (const auto* pane : {&w.widgets, &w.detail, &w.actions})
+        for (const v26::WindowWidget& x : *pane)
+            text += x.key.size() + x.text.size() + x.tooltip.size() + x.subtitle.size() + x.trailing.size() + x.badge.size() + x.hint.size();
+    io->item_count = static_cast<uint32_t>(w.widgets.size() + w.detail.size() + w.actions.size());
+    io->text_used = static_cast<uint32_t>(text);
+    if (io->item_count > io->item_capacity || io->text_used > io->text_capacity) return KILN_ERR_BUFFER_TOO_SMALL;
+    uint32_t at = 0;
+    const auto put = [&](const std::string& s) {
+        KilnEmfWindowText t{at, static_cast<uint32_t>(s.size())};
+        if (!s.empty()) std::memcpy(io->text + at, s.data(), s.size());
+        at += t.length;
+        if (!t.length) t.offset = 0;
+        return t;
+    };
+    io->open = 1;
+    io->serial = g_serial;
+    io->close_vk = w.close_vk;
+    io->id = put(w.id);
+    io->title = put(w.title);
+    io->counter = put(w.counter);
+    uint32_t n = 0;
+    for (const auto* pane : {&w.widgets, &w.detail, &w.actions})
+        for (const v26::WindowWidget& x : *pane) {
+            KilnEmfWindowItem& o = io->items[n++];
+            o = KilnEmfWindowItem{};
+            o.type = x.type;
+            o.flags = x.flags | (x.input ? KILN_EMF_WINDOW_ITEM_INPUT : 0u);
+            o.count = x.count;
+            o.value = x.value;
+            o.rgba = x.rgba;
+            o.icon = x.icon;
+            o.fps = x.fps;
+            o.max = x.max;
+            o.height = x.height;
+            o.pane = pane == &w.actions ? KILN_EMF_WINDOW_PANE_ACTIONS : pane == &w.detail ? KILN_EMF_WINDOW_PANE_DETAIL : KILN_EMF_WINDOW_PANE_ROWS;
+            o.key = put(x.key);
+            o.text = put(x.text);
+            o.tooltip = put(x.tooltip);
+            o.subtitle = put(x.subtitle);
+            o.trailing = put(x.trailing);
+            o.badge = put(x.badge);
+            o.hint = put(x.hint);
+        }
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL service_event(uint32_t serial, uint32_t kind, KilnStr key, KilnStr text) {
+    if (kind != EMF_UI_CLICK && kind != EMF_UI_RIGHT_CLICK && kind != EMF_UI_CLOSED && kind != kInput) return KILN_ERR_INVALID_ARGUMENT;
+    if ((key.len && !key.ptr) || (text.len && !text.ptr) || key.len > v26::kMaxWidgetKeyLen || text.len > 4096)
+        return KILN_ERR_INVALID_ARGUMENT;
+    std::vector<Pending> now;
+    {
+        std::lock_guard lock(g_win_mutex);
+        if (g_shutdown || !g_win || serial != g_serial || g_win->look != emf::lua::kWindowLookGame) return KILN_ERR_NOT_FOUND;
+        if (kind == EMF_UI_CLOSED) {
+            close_locked(EMF_UI_BY_PLAYER, &now);
+            set_open(false);
+        } else {
+            const std::string k(key.ptr ? key.ptr : "", key.len);
+            const v26::WindowWidget* wd = v26::window_event_widget(*g_win, k, kind == kInput);
+            if (!wd) return KILN_ERR_NOT_FOUND;
+            if (kind == kInput)
+                post_event_locked(*g_win, g_win_mod, kInput, k, 0, &now, {},
+                                  v26::input_text(std::string_view(text.ptr ? text.ptr : "", text.len), wd->max));
+            else
+                post_event_locked(*g_win, g_win_mod, kind, k, 0, &now, wd->text);
+        }
+    }
+    run_now(now);
+    return KILN_OK;
+}
+
+uint32_t KILN_CALL service_image(uint32_t icon, uint32_t frame, uint64_t* out_handle, uint32_t* out_width, uint32_t* out_height) {
+    if (out_handle) *out_handle = 0;
+    if (out_width) *out_width = 0;
+    if (out_height) *out_height = 0;
+    std::lock_guard lock(g_img_mutex);
+    const Image* im = image_of(icon);
+    if (g_shutdown || !im || im->frames.empty()) return 0;
+    if (out_handle) *out_handle = im->frames[frame % im->frames.size()];
+    if (out_width) *out_width = im->w;
+    if (out_height) *out_height = im->h;
+    return static_cast<uint32_t>(im->frames.size());
+}
+
+const KilnEmfWindowApi g_window_service = {{sizeof(KilnEmfWindowApi), KILN_EMF_WINDOW_VERSION}, &service_generation,
+                                           &service_snapshot, &service_claim, &service_event, &service_image};
 
 bool api_window_close(const char* id) {
     if (!id || strnlen(id, v26::kMaxWindowIdLen + 1) > v26::kMaxWindowIdLen) return false;
@@ -604,6 +848,9 @@ bool image_native(uint32_t icon, KilnHandle* out) {
     if (!im->frames.empty()) *out = im->frames.front();
     return !im->frames.empty() || !im->pending.empty() || im->resolving;
 }
+
+const KilnEmfWindowApi* window_service() { return &g_window_service; }
+const void* window_look_api() { return &g_look_api; }
 
 bool windows_want_frame() { return g_open.load(); }
 

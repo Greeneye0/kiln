@@ -652,6 +652,177 @@ static void test_wheel() {
     CHECK(copy_wheel_def(&bad, &r, &why));
 }
 
+// kiln.emf.window (kiln#417): what a window in the game's look adds to the definition.
+static void cb_input(EmfWorld*, const char*, const char*, const char*, void*) {}
+static void test_window_look() {
+    EmfUiWidget rows[2] = {};
+    rows[0].type = EMF_UI_ROW;
+    rows[0].key = "fang";
+    rows[0].text = "Fang";
+    rows[1].type = EMF_UI_ROW;
+    rows[1].key = "rex";
+    rows[1].text = "Rex";
+    rows[1].flags = EMF_UI_DISABLED;
+    EmfUiWidget detail[3] = {};
+    detail[0].type = EMF_UI_HEADING;
+    detail[0].text = "Fang";
+    detail[1].type = EMF_UI_TEXT;
+    detail[1].key = "name";
+    detail[1].text = "Fang";
+    detail[2].type = EMF_UI_BUTTON;
+    detail[2].key = "fang";  // the same key as a row: the row comes first
+    detail[2].text = "Call";
+    WindowLookRowIn row_more[2] = {};
+    row_more[0].subtitle = "wolf";
+    row_more[0].trailing = "at home";
+    row_more[0].badge = "Active";
+    WindowLookRowIn detail_more[3] = {};
+    detail_more[0].subtitle = "Wolf, level 10";
+    detail_more[1].input = 1;
+    detail_more[1].hint = "New name";
+    EmfWindowDef d{};
+    d.size = sizeof d;
+    d.id = "beastmaster.stable";
+    d.title = "Stable";
+    d.widgets = rows;
+    d.count = 2;
+    d.widget_size = sizeof(EmfUiWidget);
+    d.cb = &cb_noop;
+    WindowLookIn m{};
+    m.size = sizeof m;
+    m.look = 1;
+    m.counter = "Active 1/2";
+    m.rows = row_more;
+    m.detail = detail;
+    m.detail_rows = detail_more;
+    m.detail_count = 3;
+    m.input = &cb_input;
+    WindowRequest r;
+    std::string why;
+    CHECK(copy_window_def(&d, false, &r, &why));
+    CHECK(copy_window_look(&m, d.count, false, &r, &why));
+    CHECK(r.look == 1 && r.counter == "Active 1/2" && r.input_cb == &cb_input);
+    CHECK(r.widgets[0].subtitle == "wolf" && r.widgets[0].trailing == "at home" && r.widgets[0].badge == "Active");
+    CHECK(r.detail.size() == 3 && r.detail[0].subtitle == "Wolf, level 10");
+    CHECK(r.detail[1].input && r.detail[1].key == "name" && r.detail[1].hint == "New name");
+    CHECK(r.detail[1].max == kDefaultInputChars);
+    // an event's widget: a click's is a clickable one that is not disabled, a text's is a text box
+    CHECK(window_event_widget(r, "fang", false) == &r.widgets[0]);
+    CHECK(window_event_widget(r, "rex", false) == nullptr);
+    CHECK(window_event_widget(r, "name", false) == nullptr);
+    CHECK(window_event_widget(r, "name", true) == &r.detail[1]);
+    CHECK(window_event_widget(r, "fang", true) == nullptr);
+    CHECK(window_event_widget(r, "", false) == nullptr);
+    CHECK(window_log_summary(r).find(", the game look") != std::string::npos);
+    CHECK(window_log_summary(r).find("name (text box)") != std::string::npos);
+
+    // rows without extra texts, and no detail: still the game look
+    WindowLookIn bare{};
+    bare.size = sizeof bare;
+    bare.look = 1;
+    WindowRequest r2;
+    CHECK(copy_window_def(&d, false, &r2, &why));
+    CHECK(copy_window_look(&bare, d.count, false, &r2, &why));
+    CHECK(r2.look == 1 && r2.detail.empty() && r2.widgets[0].subtitle.empty());
+
+    const auto refused = [&](const WindowLookIn& in, bool for_update, const char* part) {
+        WindowRequest x;
+        std::string w2;
+        if (!copy_window_def(&d, for_update, &x, &w2)) return false;
+        return !copy_window_look(&in, d.count, for_update, &x, &w2) && w2.find(part) != std::string::npos;
+    };
+    EmfUiWidget acts[1] = {};
+    acts[0].type = EMF_UI_BUTTON;
+    acts[0].key = "store";
+    acts[0].text = "Store";
+    WindowLookIn with = m;
+    with.actions = acts;
+    with.actions_count = 1;
+    WindowRequest r3;
+    CHECK(copy_window_def(&d, false, &r3, &why));
+    CHECK(copy_window_look(&with, d.count, false, &r3, &why));
+    CHECK(r3.actions.size() == 1 && window_event_widget(r3, "store", false) == &r3.actions[0]);
+    CHECK(window_log_summary(r3).find(" and 1 actions") != std::string::npos);
+    acts[0].key = "";
+    CHECK(refused(with, false, "action 0: an action is a button with a key"));
+    acts[0].key = "store";
+    with.actions = nullptr;
+    CHECK(refused(with, false, "actions is NULL"));
+    WindowLookIn bad = m;
+    bad.size = 8;
+    CHECK(refused(bad, false, "size"));
+    bad = m;
+    bad.look = 2;
+    CHECK(refused(bad, false, "unknown look 2"));
+    bad = m;
+    bad.input = nullptr;
+    CHECK(refused(bad, false, "a text box without an input callback"));
+    CHECK(!refused(bad, true, "x"));  // an update needs none: the open window's stays
+    bad = m;
+    bad.detail = nullptr;
+    CHECK(refused(bad, false, "detail"));
+    bad = m;
+    bad.detail_count = static_cast<uint32_t>(kMaxWindowWidgets) + 1;
+    CHECK(refused(bad, false, "detail"));
+    detail_more[1].max = kMaxInputChars + 1;
+    CHECK(refused(m, false, "detail widget 1: max must be 0 (the default) to 256 characters"));
+    detail_more[1].max = 5;
+    detail_more[2].hint = "x";
+    CHECK(refused(m, false, "detail widget 2: hint is a text box's"));
+    detail_more[2].hint = nullptr;
+    detail_more[0].input = 1;  // a heading is no text box
+    CHECK(refused(m, false, "detail widget 0"));
+    detail_more[0].input = 0;
+    detail[1].key = "";
+    CHECK(refused(m, false, "detail widget 1"));  // a text box needs a key
+    detail[1].key = "name";
+    const std::string long_badge(kMaxWidgetBadgeLen + 1, 'b');
+    row_more[1].badge = long_badge.c_str();
+    CHECK(refused(m, false, "widget 1"));
+    row_more[1].badge = nullptr;
+    // fields that do not belong on a row kind, and a text box outside detail
+    detail_more[2].subtitle = "x";  // button
+    CHECK(refused(m, false, "detail widget 2: subtitle"));
+    detail_more[2].subtitle = nullptr;
+    detail_more[2].trailing = "x";
+    CHECK(refused(m, false, "detail widget 2: trailing"));
+    detail_more[2].trailing = nullptr;
+    detail_more[2].badge = "x";
+    CHECK(refused(m, false, "detail widget 2: badge"));
+    detail_more[2].badge = nullptr;
+    detail_more[0].badge = "x";  // heading
+    CHECK(refused(m, false, "detail widget 0: badge"));
+    detail_more[0].badge = nullptr;
+    detail_more[0].trailing = "x";
+    CHECK(refused(m, false, "detail widget 0: trailing"));
+    detail_more[0].trailing = nullptr;
+    detail_more[1].subtitle = "x";  // text box
+    CHECK(refused(m, false, "detail widget 1: subtitle"));
+    detail_more[1].subtitle = nullptr;
+    rows[1].type = EMF_UI_TEXT;
+    row_more[1].input = 1;  // text box in left pane (rows)
+    CHECK(refused(m, false, "widget 1: input belongs in detail"));
+    row_more[1].input = 0;
+    rows[1].type = EMF_UI_ROW;
+    CHECK(!refused(m, false, "x"));
+
+    // a typed text: cut by characters, whole UTF-8 sequences, no control characters
+    CHECK(input_text("Fenrir", 3) == "Fen");
+    CHECK(input_text("F\xC3\xA4nrir", 2) == "F\xC3\xA4");
+    CHECK(input_text("\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E", 2) == "\xE6\x97\xA5\xE6\x9C\xAC");
+    CHECK(input_text("a\tb\nc\x01", 64) == "abc");
+    CHECK(input_text("", 5).empty());
+    CHECK(input_text("abc", 0).empty());
+    // broken UTF-8 (overlong, surrogate, > U+10FFFF, truncated, lone continuation) and C1/line separators dropped
+    static constexpr char kBadUtf8[] = "a\xC0\x80" "b\xED\xA0\x80" "c\xF4\x90\x80\x80" "d\xE2\x82" "e\x80" "f";
+    CHECK(input_text(std::string_view(kBadUtf8, sizeof(kBadUtf8) - 1), 64) == "abcdef");
+    CHECK(input_text("a\xC2\x85" "b\xE2\x80\xA8" "c\xE2\x80\xA9" "d", 64) == "abcd");
+    // non-BMP and combining / ZWJ sequences stay whole at the cut
+    CHECK(input_text("a\xF0\x9F\x98\x80" "b", 2) == "a\xF0\x9F\x98\x80");
+    CHECK(input_text("ae\xCC\x81" "b", 2) == "ae\xCC\x81");
+    CHECK(input_text("a\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9" "b", 2) == "a\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9");
+}
+
 int main() {
     test_wheel();
     test_offer_failures();
@@ -661,6 +832,7 @@ int main() {
     test_level();
     test_windows();
     test_window_log();
+    test_window_look();
     test_images();
     test_components();
     test_offers();
