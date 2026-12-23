@@ -682,6 +682,16 @@ void which_hit_counts() {
     CHECK(g_contact.kind == KILN_FLIGHT_CONTACT_TERRAIN);
     CHECK(hits(between, {0, 20, 0}, {.hit = true, .hit_normal = {0, -1, 0}}, &kBody));
     CHECK(g_contact.kind == KILN_FLIGHT_CONTACT_UNKNOWN);
+    // A jump's cast is no hit of the body: not a rock at the shins, which the game passed over, before the wall behind it.
+    g_jump_shape = true;
+    for (const KilnFlightBody* body : {static_cast<const KilnFlightBody*>(nullptr), &kBody}) {
+        CHECK(hits({{{kRock, back, {10, 50.5f, 10.4f}, 0.1f}}, {{0, {0, 0.6f, -0.8f}, at, 0.5f, 40}}}, {0, 0, 30}, {.hit = true, .hit_normal = {0, 0.6f, -0.8f}}, body));
+        CHECK(g_contact.kind == KILN_FLIGHT_CONTACT_TERRAIN && close(g_contact.normal, V{0, 0.6f, -0.8f}));
+        // Onto a ledge: the game says it with the normal alone.
+        CHECK(hits({{{kRock, back, {10, 50.5f, 10.4f}, 0.1f}}}, {0, -5, 30}, {.hit = true, .hit_normal = {0, 1, 0}}, body));
+        CHECK(g_contact.kind == KILN_FLIGHT_CONTACT_UNKNOWN && close(g_contact.normal, V{0, 1, 0}) && g_contact.flags == 0);
+    }
+    g_jump_shape = false;
     // The casts found nothing Kiln could read: the game's own normal, and no guess at a kind or a place.
     CHECK(hits({}));
     CHECK(g_contact.kind == KILN_FLIGHT_CONTACT_UNKNOWN && close(g_contact.normal, V{0, 0.6f, -0.8f}) && g_contact.flags == 0);
