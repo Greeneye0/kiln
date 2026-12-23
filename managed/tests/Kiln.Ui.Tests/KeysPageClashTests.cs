@@ -158,6 +158,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
 
     public void Dispose()
     {
+        _letters = false;
         foreach (var b in _bindings) b.Dispose();
         foreach (var (b, keys) in _existingKeys) b.Keys = keys;
         if (KilnShell.Provided(ShellSection.Keys) is PageKeys k)
@@ -2335,7 +2336,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     [InlineData("en", "Shared with Hearth & Home: Open ledger", "Shared with Hearth & Home: Open ledger (+2 more)")]
     [InlineData("de", "Geteilt mit Hearth & Home: Open ledger", "Geteilt mit Hearth & Home: Open ledger (+2 weitere)")]
     [InlineData("es", "Compartida con Hearth & Home: Open ledger", "Compartida con Hearth & Home: Open ledger (+2 más)")]
-    [InlineData("fr", "Partagée avec Hearth & Home : Open ledger", "Partagée avec Hearth & Home : Open ledger (+2 de plus)")]
+    [InlineData("fr", "Partagée avec Hearth & Home\u00a0: Open ledger", "Partagée avec Hearth & Home\u00a0: Open ledger (+2 de plus)")]
     [InlineData("it", "Condivisa con Hearth & Home: Open ledger", "Condivisa con Hearth & Home: Open ledger (+altre 2)")]
     [InlineData("ja", "Hearth & Home と共有: Open ledger", "Hearth & Home と共有: Open ledger（+2 件）")]
     [InlineData("ko", "함께 사용 중: Hearth & Home: Open ledger", "함께 사용 중: Hearth & Home: Open ledger (+2개 더)")]
@@ -2516,11 +2517,12 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         Register("rail.locale.a." + Guid.NewGuid().ToString("N"), "F6", "Action A", "Alpha Mod");
         Register("rail.locale.b." + Guid.NewGuid().ToString("N"), "F6", "Action B", "Beta Mod");
 
+        _letters = true;  // by letters: a Cyrillic or Japanese one is more than one byte
         var rects = DrawRail(ShellSection.Keys, nowMs: 700);
         var dot = rects.Where(r => IsEmberRgb(r.Color) && r.Rounding > 0).ToArray();
         Assert.Equal(2, dot.Length);
         var label = Assert.Single(Texts);
-        var labelW = label.Text.Length * 26f * 0.45f;
+        var labelW = label.Text.EnumerateRunes().Sum(c => c.Value >= 0x2E80 ? 1f : 0.6f) * 26f;
         var dotLeft = dot[1].X0;
         Assert.True(label.X + labelW <= dotLeft - 4f, $"{language}: '{label.Text}' ({label.X + labelW}) overlaps dot ({dotLeft})");
         Assert.DoesNotContain("…", label.Text, StringComparison.Ordinal);
