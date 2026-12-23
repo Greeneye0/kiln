@@ -5,15 +5,15 @@
 // AlphaNovaLight): name, level, position, abandoned and "Show on the map", from altars_list joined by entity
 // (map/altars.ts baseAltarLines).
 import { ChevronRight, Flame, MapPin } from "lucide-react";
-import { useRef, useState, type CSSProperties } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAdminCall, useAdminQuery, useHasOp, type AdminPos } from "../../api/admin";
 import { t as tr, useT } from "../../i18n";
-import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, steamIdError, usePlayers, withAdmin, type CoordText } from "../common";
+import { CoordInputs, NeedsOp, RowActionsHead, coordText, parseCoords, playerName, steamIdError, usePlayers, withAdmin, type CoordText } from "../common";
 import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
 import { ALTARS_KILN, baseAltarLines, type AltarsResult, type BaseAltarLine } from "../map/altars";
-import { Badge, Banner, Button, Card, EmptyState, Field, NumberInput, Page, PageHeader, Table, TextInput, Toggle, confirm, cx, fmtAgo, fmtPos, toastError, toastOk, useContentWidths } from "../ui";
+import { Badge, Banner, Button, Card, EmptyState, Field, NumberInput, Page, PageHeader, Table, TextInput, Toggle, confirm, cx, fmtAgo, fmtPos, toastError, toastOk } from "../ui";
 import { useMapFocus } from "../zones";
 import { Tile } from "../pick/icons";
 import { Name, prettyDebugName } from "../pick/names";
@@ -110,9 +110,6 @@ function BaseList({ bases, teams, error, onEdit }: { bases: Base[]; teams: Team[
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [sort, setSort] = useState<0 | 1 | -1>(0);
   const rows = sort ? [...bases].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "") * sort) : bases;
-  // the Edit column is as wide as its button in this language (admin.css --act)
-  const box = useRef<HTMLDivElement>(null);
-  const act = useContentWidths(box).act;
   const show = (l: BaseAltarLine) => {
     if (!l.pos) return;
     focus({ x: l.pos.x, z: l.pos.z, zoom: 6, ...(l.entity != null ? { altar: l.entity } : {}) });
@@ -121,7 +118,7 @@ function BaseList({ bases, teams, error, onEdit }: { bases: Base[]; teams: Team[
   return (
     <Card title={t("admin.bases.listTitle")} sub={t("admin.bases.listSub")}>
       {error ? <div className="k-error-text">{error}</div> : null}
-      <div ref={box} className={cx("ka-bases", canSet && "can-edit")} style={act ? ({ "--act": `${act}px` } as CSSProperties) : undefined} role="table" aria-label={t("admin.bases.listTitle")}>
+      <div className={cx("ka-bases", canSet && "can-edit")} role="table" aria-label={t("admin.bases.listTitle")}>
         <div className="ka-bases-head" role="row">
           <div role="columnheader" aria-sort={sort === 1 ? "ascending" : sort === -1 ? "descending" : undefined}>
             <button type="button" title={t("admin.bases.sortByName")} onClick={() => setSort(sort === 0 ? 1 : sort === 1 ? -1 : 0)}>{t("admin.bases.name")}{sort ? <i className="k-dia" aria-hidden /> : null}</button>
@@ -130,7 +127,7 @@ function BaseList({ bases, teams, error, onEdit }: { bases: Base[]; teams: Team[
           <div role="columnheader">{t("admin.bases.owner")}</div>
           <div role="columnheader">{t("admin.bases.founder")}</div>
           <div role="columnheader">{t("admin.bases.protection")}</div>
-          {canSet ? <div role="columnheader" /> : null}
+          {canSet ? <div role="columnheader" className="ka-base-act"><RowActionsHead labels={[t("admin.bases.edit")]} /></div> : null}
         </div>
         {rows.length === 0 ? <div className="ka-bases-empty"><EmptyState title={t("admin.bases.noneTitle")} hint={t("admin.bases.noneHint")} /></div> : (
           <div className="ka-bases-body">
@@ -168,7 +165,7 @@ function BaseRow({ base: b, lines, listed, open, onToggle, owner, founder, onEdi
         <div role="cell" className="ka-base-owner" data-label={t("admin.bases.owner")}>{owner}</div>
         <div role="cell" className="ka-base-founder" data-label={t("admin.bases.founder")}>{founder ?? <span className="k-muted">{t("admin.bases.unknown")}</span>}</div>
         <div role="cell" className="ka-base-prot">{b.protect.on ? <Badge tone={b.zone?.active === false ? "warn" : "ok"}>{t("admin.bases.protected")}</Badge> : <Badge>{t("admin.bases.open")}</Badge>}</div>
-        {onEdit ? <div role="cell" className="ka-base-act" data-fit="act"><div className="k-fit"><Button size="s" variant="ghost" onClick={onEdit}>{t("admin.bases.edit")}</Button></div></div> : null}
+        {onEdit ? <div role="cell" className="ka-base-act"><Button size="s" variant="ghost" onClick={onEdit}>{t("admin.bases.edit")}</Button></div> : null}
       </div>
       {lines.length ? (
         // closed, the lines are in the page but not shown nor reachable (admin.css .ka-fold): the row opens and shuts smoothly
@@ -273,7 +270,7 @@ function ObjectList({ objects, teams, onEdit }: { objects: LockedObject[]; teams
           { key: "d", header: t("admin.bases.refuses"), width: "minmax(90px, 1fr)", render: (o) => <span className="k-muted" style={{ fontSize: 15 }}>{o.deny.map(denyLabel).join(", ")}{o.slots ? ` (${t("admin.bases.slotsShort", { list: slotsText(o.slots) })})` : ""}</span> },
           { key: "s", header: t("admin.bases.state"), width: "130px", render: (o) => (o.entity != null ? <Badge tone="ok">{t("admin.bases.locked")}</Badge> : <Badge tone="warn" title={o.missingSince ? fmtAgo(o.missingSince) : undefined}>{t("admin.bases.missing")}</Badge>) },
           ...(canLock || canUnlock ? [{
-            key: "x", header: "", width: "content", render: (o: LockedObject) => (
+            key: "x", header: <RowActionsHead labels={[canLock && t("admin.bases.edit"), canUnlock && t("admin.bases.unlock")]} />, width: "max-content", render: (o: LockedObject) => (
               <span className="ka-row-actions">
                 {canLock ? <Button size="s" variant="ghost" onClick={() => onEdit(o)}>{t("admin.bases.edit")}</Button> : null}
                 {canUnlock ? <Button size="s" variant="ghost" onClick={async () => {

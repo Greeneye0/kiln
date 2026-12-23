@@ -151,6 +151,17 @@ export function CoordInputs({ value, onChange, idPrefix, what }: { value: CoordT
   );
 }
 
+/** The head of a table's `max-content` column of row buttons (.ka-row-actions): the buttons' words with their look, neither
+ *  seen nor reachable. The head and each row are grids of their own, so the column is equally wide in all of them only while
+ *  `labels` are the words of the buttons every row has. */
+export function RowActionsHead({ labels }: { labels: (string | false)[] }) {
+  return (
+    <span className="ka-row-actions ka-row-actions-head" aria-hidden="true">
+      {labels.map((label, i) => (label ? <span key={i} className="k-btn k-btn-s k-btn-ghost">{label}</span> : null))}
+    </span>
+  );
+}
+
 // ---------------------------------------------------------------- validation (extensions/kiln.py)
 
 export const STEAM_ID = /^\d{17}$/;

@@ -329,11 +329,9 @@
 .k-table-cell > .k-stack > *, .k-table-cell > .k-row > span:not(.k-badge):not(.k-pill),
 .k-table-cell > div:not([class]) > div { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .k-table-empty { padding: 14px 8px; }
-/* the content of a cell whose column is as wide as its content (Column width "content"): measured at its own width */
-.k-fit { width: max-content; }
 /* a sideways table (scrollX): head and rows share one track, as wide as the head's columns need, and scroll as one */
 .k-table-x { display: grid; grid-template-columns: minmax(min-content, 1fr); overflow-x: auto; overscroll-behavior-x: contain; }
-.k-table-x.k-table-tall > .k-table-head { overflow: hidden; scrollbar-gutter: stable; }
+.k-table-gutter > .k-table-head { overflow: hidden; scrollbar-gutter: stable; }
 /* a name with its id beside it, on one line */
 .k-name-id { display: flex; align-items: baseline; gap: 10px; min-width: 0; white-space: nowrap; overflow: hidden; }
 .k-name-id > :first-child { font-size: 18.5px; font-weight: 500; color: var(--k-text-0); flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; }

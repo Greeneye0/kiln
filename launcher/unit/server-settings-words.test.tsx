@@ -13,6 +13,7 @@ import de from "../src/i18n/de.json";
 import ServerSettingsPage from "../src/pages/servers/ServerSettingsPage";
 import { sk, type GameSettingSpec } from "../src/pages/servers/serverApi";
 import { presetLabel, rightLabel, settingWords } from "../src/pages/servers/settingsWords";
+import { Slider, typedNumber } from "../src/ui/Form";
 
 const rust = readFileSync(join(import.meta.dir, "../../crates/kiln-manage/src/server/settings.rs"), "utf8");
 const between = (from: string, to: string) => rust.slice(rust.indexOf(from), rust.indexOf(to, rust.indexOf(from)));
@@ -45,7 +46,8 @@ afterAll(() => resetLocalesForTests());
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
 
 test("the Rust list is read whole", () => {
-  expect(settings.length).toBeGreaterThan(30);
+  // a row written in a way this file does not read would be missing without a word
+  expect(settings.length).toBe(between("pub fn game_settings()", "pub const PRESETS").match(/^ {8}[a-z]/gm)!.length);
   expect(settings.map((s) => s.key).sort()).toEqual(GAME_SETTINGS.map((s) => s.key).sort());
   expect(presets).toContain("Custom");
   expect(rights.length).toBe(5);
@@ -65,6 +67,7 @@ test("every row, option, preset and right of the backend has the launcher's word
   for (const s of settings) {
     const words = settingWords(s);
     expect(words.label).toBe(g[s.key]);
+    if (s.hint) expect([s.key, words.hint]).not.toEqual([s.key, s.hint]);
     expect(Object.values(g.group)).toContain(groupLabel(s.group));
     expect(words.options.map((o) => o.value)).toEqual(s.options ?? []);
     for (const o of words.options) expect(Object.values(g.option)).toContain(o.label);
@@ -80,6 +83,15 @@ test("what the launcher does not know shows the backend's text", () => {
   expect(groupLabel("Somewhere")).toBe("Somewhere");
   expect(presetLabel("Brutal")).toBe("Brutal");
   expect(rightLabel({ key: "canFly", label: "Fly" })).toBe("Fly");
+});
+
+test("a number box reads and takes the language's decimals", () => {
+  setLanguage("de");
+  const html = renderToStaticMarkup(<Slider value={0.5} min={0.25} max={4} onCommit={() => {}} />);
+  expect(html).toMatch(/<input[^>]*class="k-input k-num"[^>]*value="0,5"/);
+  expect(html).toMatch(/<input[^>]*type="range"[^>]*value="0.5"/);
+  expect(["0,5", "0.5", "-1,25", "3"].map(typedNumber)).toEqual([0.5, 0.5, -1.25, 3]);
+  for (const none of ["", " ", ",", "1,2,3", "a"]) expect(typedNumber(none)).toBeNaN();
 });
 
 test("the page in German: German words and numbers, the identifiers as the values", () => {
