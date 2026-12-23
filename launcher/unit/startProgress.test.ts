@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import type { StartStep, StartTimeline } from "../src/api/commands";
 import { aboutText, askedSteamAt, isAlreadyStarting, isVanillaStart, preStartLine, quietText, seededLaunch, startWords, stepLine, tookText } from "../src/shell/startProgress";
 import { clearStartHistory, endAt, estimate, mockAsked, mockBegin, mockHoldsNextStart, mockProgress, mockStartEnded, ownerScript, setStartScript, type KeptStart, type StepNow } from "../src/api/mockProgress";
+import { registerLocale, resetLocalesForTests, setLanguage } from "../src/i18n";
 import shared from "../../crates/kiln-manage/tests/start-progress/estimate-cases.json";
 
 test("the time left is rounded as a person says it", () => {
@@ -44,6 +45,11 @@ test("a kiln-mode start's startup pass is said by its step, in the launcher's wo
   // as the early plugins' detail
   expect(stepLine(step({ id: "early-plugins", label: "Starting ShroudForge" }), prep({ step: "write", stepNumber: 4, steps: 5 })))
     .toBe("Preparing ShroudForge mods for Kiln's interpreter: writing the game data (4 of 5)");
+  // without its full stop, in the languages that write 。 too
+  registerLocale("ja", { shell: { startProgress: { sfStartup: "準備しています。" } } });
+  setLanguage("ja");
+  expect(stepLine(step({ id: "early-plugins", label: "Starting ShroudForge" }), prep({ step: "later" }))).toBe("準備しています");
+  resetLocalesForTests();
 });
 
 test("an EML startup pass keeps its own wording", () => {
