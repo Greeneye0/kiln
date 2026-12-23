@@ -3,6 +3,40 @@
 // a ParticleBlock: simulates, then appends one TransparentInstanceData that the game's Transparent_Forward* shaders draw.
 #include "kiln_particle.hlsl"
 
+// The rotation that takes a mesh's own x, y and z onto these: unit, at right angles, x = cross(y, z).
+float4 kQuatFromAxes(float3 x, float3 y, float3 z)
+{
+    float trace = x.x + y.y + z.z;
+    if (trace > 0.0f) {
+        float s = sqrt(trace + 1.0f) * 2.0f;
+        return float4((y.z - z.y) / s, (z.x - x.z) / s, (x.y - y.x) / s, 0.25f * s);
+    }
+    if (x.x > y.y && x.x > z.z) {
+        float s = sqrt(1.0f + x.x - y.y - z.z) * 2.0f;
+        return float4(0.25f * s, (y.x + x.y) / s, (z.x + x.z) / s, (y.z - z.y) / s);
+    }
+    if (y.y > z.z) {
+        float s = sqrt(1.0f + y.y - x.x - z.z) * 2.0f;
+        return float4((y.x + x.y) / s, 0.25f * s, (z.y + y.z) / s, (z.x - x.z) / s);
+    }
+    float s = sqrt(1.0f + z.z - x.x - y.y) * 2.0f;
+    return float4((z.x + x.z) / s, (z.y + y.z) / s, 0.25f * s, (x.y - y.x) / s);
+}
+
+// KS_FLAG_ALIGN_GROUND and KS_FLAG_ALIGN_ACROSS: a quad across `normal` (unit), its picture's top towards `top`. Its front (-z) is
+// turned to the side the camera is on, so it shows from both sides. Roll turns it about `normal` itself (right-hand rule).
+float4 kAlignedRotation(float3 normal, float3 top, float3 toCamera, float roll)
+{
+    float3 ahead = dot(normal, toCamera) >= 0.0f ? -normal : normal;   // the mesh's +z: away from the viewer
+    float3 up = top - ahead * dot(top, ahead);
+    if (dot(up, up) < 1.0e-6f) {   // the top points straight through the quad: any direction in it
+        float3 other = abs(ahead.x) < 0.9f ? float3(1.0f, 0.0f, 0.0f) : float3(0.0f, 0.0f, 1.0f);
+        up = other - ahead * dot(other, ahead);
+    }
+    up = normalize(up);
+    return kQuatMul(float4(normal * sin(roll * 0.5f), cos(roll * 0.5f)), kQuatFromAxes(cross(up, ahead), up, ahead));
+}
+
 [numthreads(32, 1, 1)]
 void cs_main(uint3 id : SV_DispatchThreadID)
 {
@@ -23,6 +57,13 @@ void cs_main(uint3 id : SV_DispatchThreadID)
     c.params   = p.params;
     c.user0    = float4(kParamF(p.params + KS_USER), kParamF(p.params + KS_USER + 4), kParamF(p.params + KS_USER + 8), kParamF(p.params + KS_USER + 12));
     c.user1    = float4(kParamF(p.params + KS_USER + 16), kParamF(p.params + KS_USER + 20), kParamF(p.params + KS_USER + 24), kParamF(p.params + KS_USER + 28));
+    c.index    = p.id;
+    float4 view = kUpdateF4(KU_CAMERA_ORIENTATION);   // a camera looks along its own +z, +y up (left-handed)
+    c.cameraPosition = kUpdateF3(KU_CAMERA_POSITION);
+    c.cameraForward  = kQuatRotate(view, float3(0.0f, 0.0f, 1.0f));
+    c.cameraUp       = kQuatRotate(view, float3(0.0f, 1.0f, 0.0f));
+    c.numbers0 = kNumbers(p.instance, 0);
+    c.numbers1 = kNumbers(p.instance, 4);
     s.alive    = true;
 
     if (p.tick == 0) {
@@ -121,7 +162,27 @@ void cs_main(uint3 id : SV_DispatchThreadID)
             float cullRadius = (length(sphereCenter) + asfloat(g_vfxMeshes.Load(mesh * 32 + 28))) * max(scale.x, max(scale.y, scale.z));
             if (!kCulled(s.position, cullRadius)) {
                 float4 base = faceCamera ? kUpdateF4(KU_CAMERA_ORIENTATION) : c.rotation;
-                float4 rotation = kQuatMul(base, kQuatRollZ(look.roll));
+                float4 turn = kQuatRollZ(look.roll);
+                // KS_FLAG_SPIN_AXIS (since 33.28): a quad that doesn't face the camera turns about the axis its block names
+                // ("spinAxis"; a circle on the ground: the effect's up). Without it, about the quad's own z as before.
+                if (!faceCamera && (spriteFlags & KS_FLAG_SPIN_AXIS) != 0)
+                    turn = float4(kParamF3(p.params + KS_SPIN_AXIS) * sin(look.roll * 0.5f), cos(look.roll * 0.5f));
+                float4 rotation = kQuatMul(base, turn);
+                // "align": "ground" and "across" (since 33.28): neither to the camera nor with the quad's own plane.
+                uint aligned = spriteFlags & (KS_FLAG_ALIGN_GROUND | KS_FLAG_ALIGN_ACROSS);
+                if (!faceCamera && aligned != 0) {
+                    float3 normal = float3(0.0f, 1.0f, 0.0f);                          // the ground's
+                    float3 top = kQuatRotate(c.rotation, float3(0.0f, 0.0f, 1.0f));    // the picture points where the effect does
+                    if (aligned == KS_FLAG_ALIGN_ACROSS) {
+                        normal = s.velocity;
+                        // not a ?: — that reads both sides, and a block without the flag ends before KS_SPIN_AXIS
+                        if ((spriteFlags & KS_FLAG_SPIN_AXIS) != 0) normal = kQuatRotate(c.rotation, kParamF3(p.params + KS_SPIN_AXIS));
+                        if (dot(normal, normal) < 1.0e-30f) normal = top;              // no speed: across the effect's forward (one that drag slows keeps its way)
+                        normal = normalize(normal);
+                        top = float3(0.0f, 1.0f, 0.0f);
+                    }
+                    rotation = kAlignedRotation(normal, top, kUpdateF3(KU_CAMERA_POSITION) - s.position, look.roll);
+                }
                 float emissive = saturate(kParamF(p.params + KS_EMISSIVE));
                 color *= lerp(1.0f, kUpdateF(KU_EXPOSURE_CORRECTION), emissive);
                 float fps = kParamF(p.params + KS_FLIPBOOK_FPS);

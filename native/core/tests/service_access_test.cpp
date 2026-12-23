@@ -272,6 +272,14 @@ void managed_host_view() {
     check(api_register_service_services(1, lead, &holds_tbl) == KILN_OK &&
               api_service_managed_host(lead, 1) == &holds_tbl && !api_service(lead, 1),
           "only the host and Kiln services see the flight lead");
+    constexpr char drawn_name[] = "kiln.internal.drawn_slots";
+    const KilnStr drawn{drawn_name, sizeof drawn_name - 1};
+    check(api_register_service(1, drawn, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service_services(2, drawn, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT,
+          "a mod cannot publish kiln.internal.drawn_slots ahead of kiln-world");
+    check(api_register_service_services(1, drawn, &holds_tbl) == KILN_OK &&
+              api_service_managed_host(drawn, 1) == &holds_tbl && !api_service(drawn, 1),
+          "only the host and Kiln services see where slots are drawn");
     check(api_register_service_services(1, holds_link, &holds_tbl) == KILN_OK,
           "a Kiln service publishes kiln.internal.player_action_holds_link_v2");
     check(api_service_managed_host(holds_link, 2) == &holds_tbl,

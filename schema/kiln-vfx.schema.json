@@ -64,7 +64,8 @@
             { "type": "object", "properties": { "line": { "type": "number", "minimum": 0, "description": "On a line this long along the effect's x, centred." }, "comment": {} }, "required": ["line"], "additionalProperties": false }
           ]
         },
-        "align": { "enum": ["camera", "velocity"], "description": "velocity: a camera-facing quad turns to point the way it moves (sparks, rain, streaks). Default camera." },
+        "align": { "enum": ["camera", "velocity", "ground", "across"], "description": "velocity: a camera-facing quad turns to point the way it moves (sparks, rain, streaks). ground (since 0.2.0-dev.33.28): the quad lies flat, whatever the camera and the effect's tilt, its picture's top where the effect points. across (since 0.2.0-dev.33.28): the quad stands across alignAxis, or across the way the particle moves. ground and across take no mesh, faceCamera or spinAxis; spin turns them about their own direction. Default camera." },
+        "alignAxis": { "$ref": "#/$defs/vec3", "description": "With align across: the direction the quad stands across, in the effect's space. Without it: the way the particle moves, or the effect's forward while it doesn't move. Since 0.2.0-dev.33.28." },
         "stretch": { "type": "number", "minimum": 0, "maximum": 100, "description": "With align velocity: extra length in metres per metre per second of speed." },
         "shader": {
           "description": "Advanced: this mod's own particle hooks, a hook module (.spv) built with kiln-vfxcook shader build and linked into Kiln's sprite at start (docs/kiln/modding/shaders.md). If it can't be used, Kiln's own sprite draws the particle.",
@@ -88,7 +89,7 @@
           "description": "Draw a game model instead of a quad: Kiln.GameModelRef's key, an item (item:0x1234abcd, the model the game draws for it) or a template by name (prop:Prop_Lantern_01). The game's own materials draw it, so texture, sampler, flipbook, mesh, material, shader, blend, lit, faceCamera, align, stretch, depthFade and emissive are refused with it. Rigid models only. Kiln learns the model while a world runs: a model it has not seen yet draws from the next start."
         },
         "fallbackTexture": { "$ref": "#/$defs/particle/properties/texture", "description": "With model, a PNG on a camera-facing quad until this client has learned a rigid model and restarted. Defaults to the soft round glow." },
-        "spinAxis": { "$ref": "#/$defs/vec3", "description": "With model: the axis spin and roll turn the model about, in the effect's space (right-hand rule: a positive angle about [0, 1, 0] turns +x towards -z). Default [0, 1, 0]." },
+        "spinAxis": { "$ref": "#/$defs/vec3", "description": "The axis spin and roll turn the particle about, in the effect's space (right-hand rule: a positive angle about [0, 1, 0] turns +x towards -z). With model: default [0, 1, 0]. Since 0.2.0-dev.33.28 also for a quad that doesn't face the camera (mesh quad-xz, or faceCamera false): [0, 1, 0] turns a circle on the ground like a wheel; without it such a quad turns about its own z, as before. A camera-facing quad refuses it." },
         "orbit": {
           "type": "object",
           "description": "With model: the model circles where the particle is, without turning. The circle starts at the effect's +x made perpendicular to the axis (+z when the axis is x).",

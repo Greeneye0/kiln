@@ -107,7 +107,14 @@ Bytes sprite_block(const ParticleDef& p) {
     if (p.additive) draw |= KS_DRAW_ADDITIVE;
     if (p.lit) draw |= KS_DRAW_LIT;
     put_u(d, KS_DRAW_FLAGS, draw);
-    put_u(d, KS_FLAGS, (p.face_camera ? KS_FLAG_FACE_CAMERA : 0u) | (p.align_velocity ? KS_FLAG_ALIGN_VELOCITY : 0u));
+    // A quad with its own spin axis (33.28) gets the longer block; every other block is what it always was.
+    const bool own_axis = p.has_spin_axis && !p.face_camera && !p.is_model();
+    if (own_axis) {
+        d.resize(KS_SPIN_BLOCK_SIZE, 0);
+        for (int c = 0; c < 3; ++c) put_f(d, KS_SPIN_AXIS + c * 4, p.spin_axis[c]);
+    }
+    put_u(d, KS_FLAGS, (p.face_camera ? KS_FLAG_FACE_CAMERA : 0u) | (p.align_velocity ? KS_FLAG_ALIGN_VELOCITY : 0u) |
+                           (own_axis ? KS_FLAG_SPIN_AXIS : 0u) | (p.align_ground ? KS_FLAG_ALIGN_GROUND : 0u) | (p.align_across ? KS_FLAG_ALIGN_ACROSS : 0u));
     // KS_IMAGE, KS_SAMPLER, KS_MESH stay 0: the game writes them through the patch points
     put_f(d, KS_LIFE_MIN, p.life.min);
     put_f(d, KS_LIFE_MAX, p.life.max);
@@ -207,10 +214,14 @@ const std::vector<PlayParameter>& play_parameters() {
             for (; *s; ++s) h = (h ^ static_cast<uint8_t>(*s)) * 0x01000193u;
             return h;
         };
+        static_assert(KX_NUMBER_COUNT == 8);
         return std::vector<PlayParameter>{
             {"color", fnv("color"), kParamColor, KX_COLOR, 4},       {"size", fnv("size"), kParamFloat, KX_SIZE, 4},
             {"speed", fnv("speed"), kParamFloat, KX_SPEED, 4},       {"brightness", fnv("brightness"), kParamFloat, KX_BRIGHTNESS, 4},
             {"count", fnv("count"), kParamFloat, KX_COUNT, 4},
+#define KX_NUMBER(n) {"number" #n, fnv("number" #n), kParamFloat, KX_NUMBERS + 4 * n, 4}
+            KX_NUMBER(0), KX_NUMBER(1), KX_NUMBER(2), KX_NUMBER(3), KX_NUMBER(4), KX_NUMBER(5), KX_NUMBER(6), KX_NUMBER(7),
+#undef KX_NUMBER
         };
     }();
     return list;

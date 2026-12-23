@@ -48,7 +48,7 @@ std::string check_mod_module(const uint8_t* data, size_t size, ModModuleInfo* in
     return link_hook_module(data, size, linked, info);
 }
 
-bool stamp_module(Bytes* spv, std::string* why) {
+bool stamp_module(Bytes* spv, std::string* why, bool abi1) {
     if (spv->size() > kMaxModModuleBytes) {
         *why = "module exceeds the size limit";
         return false;
@@ -80,7 +80,7 @@ bool stamp_module(Bytes* spv, std::string* why) {
         i += wc;
     }
     if (head) insert_at = kept.size();
-    const std::string marker = hook_abi_marker();
+    const std::string marker = abi1 ? "kiln-vfx-hooks-1" : hook_abi_marker();
     std::vector<uint32_t> ins(1 + (marker.size() + 4) / 4, 0);
     std::memcpy(&ins[1], marker.data(), marker.size());
     ins[0] = static_cast<uint32_t>(ins.size()) << 16 | kOpSourceExtension;

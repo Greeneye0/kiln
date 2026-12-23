@@ -3,6 +3,7 @@
 //   test_core [guids [resources]]   local data, never in the repo: real VFX GUIDs, one per line in .NET text form (the map rule over
 //   them), and real VfxResource bytes with their expected numbers (test_real_resources)
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdarg>
@@ -467,6 +468,185 @@ static void test_resend(const uint8_t known2[16]) {
           "re-send: a new instance after the first is a re-send, and gets the colour again");
 
     for (KilnVfx h : {b, c, w}) core_stop(h, 1);
+    ticks(1);
+}
+
+// ---- reading a live effect's parameters back (since 0.2.0-dev.33.28): get_param and get_block from Kiln's copy of the block, and a new instance ----
+static bool same_block(const uint32_t a[16], const uint32_t b[16]) { return std::memcmp(a, b, 64) == 0; }
+
+static void test_param_reads(const uint8_t known[16], const uint8_t known2[16]) {
+    const uint32_t kFloat = 0x90b5085du, kColor = 0x53039620u;
+    const uint32_t duration = fnv("duration"), lifetime = fnv("lifetime"), color = fnv("color"), radius = fnv("radius");
+    const uint8_t magenta[4] = {0xff, 0x00, 0xff, 0xff}, blue[4] = {0x20, 0x40, 0xff, 0xff}, green[4] = {0x10, 0xc0, 0x10, 0xff};
+    float f = 0;
+    uint8_t c[4] = {};
+    uint32_t blk[16] = {}, game[16] = {};
+
+    // a VFX with parameters played without any: Kiln's copy is the VFX's defaults (what VfxCreateInstance copies), the start block as before
+    auto p1 = at(known2, -1);
+    const KilnVfx a = core_play(1, &p1);
+    ticks(1);
+    check(core_state(a) == KILN_VFX_PLAYING && sim_last_start_params().has == 0, "reads: a play without parameters still starts without a block");
+    check(core_get_block(a, blk) == KILN_OK && sim_instance_block(info(a).instance, game) && same_block(blk, game),
+          "reads: no parameters given: get_block is the block the instance has, the VFX's defaults");
+    check(core_get_param(a, duration, kFloat, &f, 4) == KILN_OK && f == 2.f, "reads: a default reads back (duration 2)");
+    check(core_get_param(a, color, kColor, c, 4) == KILN_OK && std::memcmp(c, magenta, 4) == 0, "reads: a default colour reads back (magenta)");
+    check(core_get_param(a, radius, kFloat, &f, 4) == KILN_ERR_NOT_FOUND, "reads: a name the VFX does not have: not found");
+    check(core_get_param(a, color, kFloat, &f, 4) == KILN_ERR_NOT_FOUND, "reads: the right name, another type: not found");
+    check(core_get_param(a, duration, kFloat, blk, 8) == KILN_ERR_NOT_FOUND, "reads: the right name and type, another size: not found");
+
+    // Set after the start: the copy takes it at once; the game's instance has the same block after the next update
+    check(core_set_param(a, color, kColor, green, 4) == KILN_OK, "reads: a set after the start");
+    check(core_get_param(a, color, kColor, c, 4) == KILN_OK && std::memcmp(c, green, 4) == 0, "reads: Set reads back at once, before the update");
+    const float d5 = 5.f, wrong = 9.f;
+    check(core_set_param(a, radius, kFloat, &wrong, 4) == KILN_OK && core_set_param(a, duration, kColor, green, 4) == KILN_OK,
+          "reads: values the VFX does not take are still accepted (the game ignores them)");
+    check(core_get_param(a, duration, kFloat, &f, 4) == KILN_OK && f == 2.f && core_get_param(a, radius, kFloat, &f, 4) == KILN_ERR_NOT_FOUND,
+          "reads: a name or type the VFX does not take leaves the copy as it was");
+    ticks(1);
+    check(core_get_block(a, blk) == KILN_OK && sim_instance_block(info(a).instance, game) && same_block(blk, game),
+          "reads: after the update the game's instance block equals Kiln's copy");
+
+    // the game makes the entry a new instance (culling, a retried start): it starts from the start block, Kiln sends the later values again
+    const uint32_t old_instance = info(a).instance;
+    sim_renew_instances();
+    check(!sim_instance_block(old_instance, game), "re-send: the old instance is gone");
+    check(core_set_param(a, duration, kFloat, &d5, 4) == KILN_OK, "re-send: a new set in the same update as the new instance");
+    const uint64_t applied = sim_params_applied();
+    ticks(1);
+    const uint32_t renewed = info(a).instance;
+    check(renewed != old_instance && renewed != 0, "re-send: Kiln sees the new instance");
+    check(sim_instance_block(renewed, game) && core_get_block(a, blk) == KILN_OK && same_block(blk, game),
+          "re-send: the new instance has every value set after the start again (its block equals Kiln's copy)");
+    check(std::memcmp(reinterpret_cast<const uint8_t*>(game) + 8, green, 4) == 0 && block_float(game, 0) == 5.f,
+          "re-send: the colour set before the new instance and the duration set with it are both there");
+    check(sim_params_applied() == applied + 2, "re-send: each value goes once: the colour again and the new duration (not what the VFX ignored)");
+    ticks(2);
+    check(sim_params_applied() == applied + 2, "re-send: nothing more at the next updates");
+
+    // an effect with nothing set after its start: a new instance gets nothing
+    auto p2 = at(known2, -1);
+    const KilnVfx b = core_play(1, &p2);
+    ticks(1);
+    const uint64_t before_b = sim_params_applied();
+    sim_renew_instances();
+    ticks(1);
+    check(sim_params_applied() == before_b + 2 && core_get_block(b, blk) == KILN_OK && sim_instance_block(info(b).instance, game) && same_block(blk, game),
+          "re-send: an effect nothing was set on after its start gets nothing again (only a's two later values)");
+
+    // parameters given at play: in the start block and in the copy; pending reads answer what was set
+    auto p3 = at(known2, -1);
+    p3.flags |= KILN_VFX_WAIT_GUID;
+    const KilnVfx h = core_play(1, &p3);
+    const float life = 0.25f, other = 9.f;
+    core_set_param(h, color, kColor, blue, 4);
+    core_set_param(h, lifetime, kFloat, &life, 4);
+    core_set_param(h, 0x11, kFloat, &other, 4);
+    check(core_get_param(h, color, kColor, c, 4) == KILN_OK && std::memcmp(c, blue, 4) == 0, "pending: the last value set under the name reads back");
+    check(core_get_param(h, 0x11, kFloat, &f, 4) == KILN_OK && f == other, "pending: also a name the VFX may not have (its layout is not known yet)");
+    check(core_get_param(h, duration, kFloat, &f, 4) == KILN_ERR_NOT_FOUND, "pending: a name nothing was set under: not found (defaults come with the start)");
+    check(core_get_param(h, color, kFloat, &f, 4) == KILN_ERR_NOT_FOUND, "pending: another type under that name: not found");
+    check(core_get_block(h, blk) == KILN_ERR_NOT_FOUND, "pending: no block before the start");
+    core_bind_guid(h, known2);
+    ticks(1);
+    const FxParams sb = sim_last_start_params();
+    check(core_state(h) == KILN_VFX_PLAYING && sb.has == 1 && core_get_block(h, blk) == KILN_OK && same_block(blk, sb.data),
+          "start: Kiln's copy is exactly the block the play started with");
+    check(sim_instance_block(info(h).instance, game) && same_block(blk, game), "start: and the instance's block");
+    check(core_get_param(h, color, kColor, c, 4) == KILN_OK && std::memcmp(c, blue, 4) == 0 && core_get_param(h, lifetime, kFloat, &f, 4) == KILN_OK &&
+              f == life && core_get_param(h, duration, kFloat, &f, 4) == KILN_OK && f == 2.f,
+          "start: the play's values read back, and the default of what it did not give");
+    check(core_get_param(h, 0x11, kFloat, &f, 4) == KILN_ERR_NOT_FOUND, "start: once started, a name the VFX does not have is not found");
+
+    // a VFX that describes no parameters: its block is its (empty) defaults, no name is found
+    auto p4 = at(known, -1);
+    const KilnVfx z = core_play(1, &p4);
+    ticks(1);
+    const uint32_t zeros[16] = {};
+    check(core_get_block(z, blk) == KILN_OK && same_block(blk, zeros) && core_get_param(z, duration, kFloat, &f, 4) == KILN_ERR_NOT_FOUND,
+          "no parameters: the block reads as the VFX's, every name is not found");
+
+    // arguments and unknown handles
+    check(core_get_param(a, color, kColor, nullptr, 4) == KILN_ERR_INVALID_ARGUMENT && core_get_param(a, color, kColor, c, 0) == KILN_ERR_INVALID_ARGUMENT &&
+              core_get_param(a, color, kColor, blk, 17) == KILN_ERR_INVALID_ARGUMENT && core_get_block(a, nullptr) == KILN_ERR_INVALID_ARGUMENT,
+          "reads: no out, size 0 or above 16: invalid");
+    check(core_get_param(987654, color, kColor, c, 4) == KILN_ERR_NOT_FOUND && core_get_block(987654, blk) == KILN_ERR_NOT_FOUND, "reads: an unknown handle");
+
+    // a stop: not found at once (it reads stopped), and after it ended
+    core_stop(a, 0);
+    check(core_get_param(a, color, kColor, c, 4) == KILN_ERR_NOT_FOUND && core_get_block(a, blk) == KILN_ERR_NOT_FOUND, "reads: a stop asked for: not found at once");
+    ticks(1);
+    check(core_state(a) == KILN_VFX_STOPPED && core_get_param(a, color, kColor, c, 4) == KILN_ERR_NOT_FOUND && core_get_block(a, blk) == KILN_ERR_NOT_FOUND,
+          "reads: an ended effect: not found");
+
+    // a build where the VFX's parameters can't be read: the effect plays, the reads say not found (nothing is invented)
+    sim_resource_table(1);  // the second VFX's record is past the table: its resource is unreadable
+    auto p5 = at(known2, -1);
+    const KilnVfx u = core_play(1, &p5);
+    const float r5 = 4.f;
+    core_set_param(u, color, kColor, blue, 4);
+    ticks(1);
+    check(core_state(u) == KILN_VFX_PLAYING && core_get_block(u, blk) == KILN_ERR_NOT_FOUND && core_get_param(u, color, kColor, c, 4) == KILN_ERR_NOT_FOUND,
+          "unreadable layout: the effect plays, its reads are not found");
+    check(core_set_param(u, duration, kFloat, &r5, 4) == KILN_OK, "unreadable layout: Set still goes to the game");
+    sim_resource_table(kSimKnown);
+
+    // threads: sets and reads from three threads while updates and new instances happen; a read never sees half a value
+    {
+        auto pt = at(known2, -1);
+        const KilnVfx t = core_play(1, &pt);
+        ticks(1);
+        const uint8_t even[4] = {};  // four equal bytes from the first read on: the VFX's own magenta has two kinds
+        core_set_param(t, color, kColor, even, 4);
+        std::atomic<bool> stop{false};
+        std::atomic<int> torn{0}, reads{0}, last{0};
+        std::thread setter([&] {
+            for (int k = 1; !stop; ++k) {
+                const uint8_t v[4] = {static_cast<uint8_t>(k), static_cast<uint8_t>(k), static_cast<uint8_t>(k), static_cast<uint8_t>(k)};
+                core_set_param(t, color, kColor, v, 4);
+                last = k;
+            }
+        });
+        std::thread reader([&] {
+            while (!stop) {
+                uint8_t v[4];
+                if (core_get_param(t, color, kColor, v, 4) == KILN_OK) {
+                    if (v[0] != v[1] || v[1] != v[2] || v[2] != v[3]) ++torn;
+                    ++reads;
+                }
+            }
+        });
+        std::thread blocks([&] {
+            while (!stop) {
+                uint32_t w[16];
+                if (core_get_block(t, w) == KILN_OK) {
+                    const auto* v = reinterpret_cast<const uint8_t*>(w) + 8;
+                    if (v[0] != v[1] || v[1] != v[2] || v[2] != v[3]) ++torn;
+                    ++reads;
+                }
+            }
+        });
+        for (int i = 0; i < 300; ++i) {
+            ticks(1);
+            if (i % 7 == 3) sim_renew_instances();
+        }
+        for (int w = 0; reads < 2 && w < 2000; ++w) std::this_thread::sleep_for(std::chrono::milliseconds(1));  // both readers ran
+        stop = true;
+        setter.join();
+        reader.join();
+        blocks.join();
+        ticks(1);
+        check(torn == 0 && reads > 0, "threads: concurrent sets and reads never see half a value");
+        check(core_get_param(t, color, kColor, c, 4) == KILN_OK && c[0] == static_cast<uint8_t>(last.load()) && c[3] == static_cast<uint8_t>(last.load()),
+              "threads: the last set wins");
+        sim_renew_instances();
+        ticks(1);
+        check(core_get_block(t, blk) == KILN_OK && sim_instance_block(info(t).instance, game) && same_block(blk, game),
+              "threads: after it all, a new instance still equals Kiln's copy");
+        core_stop(t, 1);
+    }
+
+    for (KilnVfx k : {b, h, z, u}) core_stop(k, 1);
     ticks(1);
 }
 
@@ -954,6 +1134,7 @@ int main(int argc, char** argv) {
     test_usage(known);
     test_move(known);
     test_resend(known2);
+    test_param_reads(known, known2);
 
     std::printf("%d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

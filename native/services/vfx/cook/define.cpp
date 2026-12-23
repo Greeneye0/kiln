@@ -274,7 +274,7 @@ const std::set<std::string> kParticleKeys = {"burst",  "rate",     "duration", "
                                              "spawnRadius", "gravity", "acceleration", "drag",    "spin",  "roll",  "size",  "alpha",  "color",
                                              "intensity",   "texture", "sampler",  "flipbook",    "blend", "lit",   "mesh",  "faceCamera", "depthFade",
                                              "emissive", "material", "shape", "align", "stretch", "shader", "model",  "spinAxis",
-                                             "orbit", "fallbackTexture", "comment"};
+                                             "alignAxis", "orbit", "fallbackTexture", "comment"};
 
 // .NET's char.IsWhiteSpace, what GameModelRef's string.Trim takes off: a prop key starts and ends with none of these.
 bool white_space(uint32_t cp) {
@@ -485,8 +485,21 @@ void parse_model(P& p, const ojson& v, const std::string& path, ParticleDef* d) 
         for (int i = 0; i < 3; ++i) out[i] = static_cast<float>(a[i] / len);
     };
     if ((it = find(v, "spinAxis")) != v.end()) {
-        if (!model) p.err(at("spinAxis"), "turns a model: it needs \"model\" (a quad rolls in its own plane)");
-        else axis(*it, at("spinAxis"), d->spin_axis);
+        if (!model && d->face_camera)
+            p.err(at("spinAxis"), "a quad that faces the camera rolls around the view axis: \"spinAxis\" turns a model, or a quad that "
+                                  "doesn't face the camera (\"mesh\": \"quad-xz\", or \"faceCamera\": false)");
+        else {
+            axis(*it, at("spinAxis"), d->spin_axis);
+            d->has_spin_axis = true;
+        }
+    }
+    if ((it = find(v, "alignAxis")) != v.end()) {
+        if (!d->align_across) {
+            p.err(at("alignAxis"), "the direction an \"across\" particle stands across: it needs \"align\": \"across\"");
+        } else {
+            axis(*it, at("alignAxis"), d->spin_axis);
+            d->has_spin_axis = true;   // the same words of the block: KS_SPIN_AXIS, KS_FLAG_SPIN_AXIS
+        }
     }
     if ((it = find(v, "orbit")) != v.end()) {
         const std::string o = at("orbit");
@@ -517,7 +530,7 @@ void parse_model(P& p, const ojson& v, const std::string& path, ParticleDef* d) 
     // "size" scales a model (1: the model's own size), where a quad's is metres across with 0.25 by default
     if (find(v, "size") == v.end())
         for (float& s : d->size) s = 1.f;
-    for (const char* k : {"texture", "sampler", "flipbook", "mesh", "material", "shader", "blend", "lit", "faceCamera", "align", "stretch", "depthFade", "emissive"})
+    for (const char* k : {"texture", "sampler", "flipbook", "mesh", "material", "shader", "blend", "lit", "faceCamera", "align", "alignAxis", "stretch", "depthFade", "emissive"})
         if (find(v, k) != v.end())
             p.err(at(k), std::string("a model particle draws the game model with its own materials: leave out \"") + k + "\"");
 }
@@ -564,8 +577,10 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
     }
     if ((it = find(v, "align")) != v.end()) {
         if (it->is_string() && *it == "velocity") d->align_velocity = true;
-        else if (it->is_string() && *it == "camera") d->align_velocity = false;
-        else p.err(at("align"), "expected \"camera\" or \"velocity\", got " + it->dump());
+        else if (it->is_string() && *it == "ground") d->align_ground = true;
+        else if (it->is_string() && *it == "across") d->align_across = true;
+        else if (!(it->is_string() && *it == "camera"))
+            p.err(at("align"), "expected \"camera\", \"velocity\", \"ground\" or \"across\", got " + it->dump());
     }
     if ((it = find(v, "stretch")) != v.end()) {
         p.number(*it, at("stretch"), 0.f, 100.f, &d->stretch);
@@ -640,6 +655,12 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
     d->face_camera = d->mesh == "quad";
     if ((it = find(v, "faceCamera")) != v.end()) p.boolean(*it, at("faceCamera"), &d->face_camera);
     if (d->align_velocity && !d->face_camera) p.err(at("align"), "\"velocity\" turns a camera-facing quad: it needs faceCamera (a \"quad\" mesh faces the camera unless it says otherwise)");
+    if (d->align_ground || d->align_across) {   // a quad of its own, placed by "align" alone
+        if (find(v, "mesh") != v.end() && d->mesh != "quad") p.err(at("mesh"), "\"align\" places a quad of its own: leave \"mesh\" out");
+        if (find(v, "faceCamera") != v.end() && d->face_camera) p.err(at("faceCamera"), "\"ground\" and \"across\" don't face the camera: leave \"faceCamera\" out");
+        if (find(v, "spinAxis") != v.end()) p.err(at("spinAxis"), "\"align\" says what spin turns about here: leave \"spinAxis\" out");
+        d->face_camera = false;
+    }
     if ((it = find(v, "depthFade")) != v.end()) p.number(*it, at("depthFade"), 0.f, kHuge, &d->depth_fade);
     if ((it = find(v, "emissive")) != v.end()) p.number(*it, at("emissive"), 0.f, 1.f, &d->emissive);
     parse_model(p, v, path, d);

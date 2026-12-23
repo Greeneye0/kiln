@@ -12,8 +12,10 @@
 // 2 (2026-11-07): spawn shapes, velocity stretch, user constants, per-play parameters (KX_*).
 #define KILN_VFX_ABI 2
 // The layout of KilnSprite, KilnContext and KilnLook (kiln_hooks.hlsl) that a mod's hook module is built against. Stamped into the module
-// as "kiln-vfx-hooks-<n>" by kiln-vfxcook shader build; another one is refused and falls back to Kiln's sprite.
-#define KILN_HOOKS_ABI 1
+// as "kiln-vfx-hooks-<n>" by kiln-vfxcook shader build. A newer one, or one Kiln doesn't know, is refused and falls back to Kiln's sprite.
+// 2 (33.28): KilnContext grew at its end (index, the camera, the effect's numbers). A module built against 1 still links: cook/spvlink.cpp
+// hands it a copy of the members it knows.
+#define KILN_HOOKS_ABI 2
 
 // ---- kiln_emitter: the root entry (depth 0). Spawns into its child entry. ---------------------------------------------
 #define KE_VERSION          0   // u32 KILN_VFX_ABI
@@ -74,11 +76,18 @@
 #define KS_RESERVED2      292   // u32 0
 #define KS_USER           296   // f32[8] constants for a mod's own module (ShaderBlock "constants"). Kiln's sprite doesn't read them
 #define KS_BLOCK_SIZE     328
+// Since 33.28, only in a block with KS_FLAG_SPIN_AXIS (a longer block; every other one ends at KS_BLOCK_SIZE):
+#define KS_SPIN_AXIS      328   // f32[3] unit axis in the instance's space: what KS_SPIN/KS_ROLL turn a quad that doesn't face the camera about
+#define KS_SPIN_BLOCK_SIZE 340
 #define KS_CURVE_SAMPLES    8
 #define KS_USER_COUNT       8
 
 #define KS_FLAG_FACE_CAMERA    1   // rotation = camera * roll. Otherwise instance orientation * roll
 #define KS_FLAG_ALIGN_VELOCITY 2   // a camera-facing quad turns so its +y follows the velocity on screen, and stretches by KS_STRETCH
+#define KS_FLAG_SPIN_AXIS      4   // the block names a direction at KS_SPIN_AXIS: roll turns about it instead of the quad's own z (not with
+                                    // KS_FLAG_FACE_CAMERA); with KS_FLAG_ALIGN_ACROSS it is the direction the quad stands across
+#define KS_FLAG_ALIGN_GROUND   8   // the quad lies flat in the world, whatever the camera and the effect's tilt (33.28)
+#define KS_FLAG_ALIGN_ACROSS  16   // the quad stands across a direction: KS_SPIN_AXIS when KS_FLAG_SPIN_AXIS, else the velocity (33.28)
 
 #define KS_SHAPE_POINT      0   // at the instance's position
 #define KS_SHAPE_SPHERE     1   // inside a sphere, outside the inner radius
@@ -186,6 +195,10 @@
 #define KX_SPEED            8   // f32: particle start speed
 #define KX_BRIGHTNESS      12   // f32: particle colour and light brightness
 #define KX_COUNT           16   // f32: burst and rate
+// Since 33.28: the effect's own numbers, "number0".."number7". Kiln gives them no meaning: a mod's hook reads them (KilnContext.numbers0/1).
+// Bytes 20..23 and 56..59 are free.
+#define KX_NUMBERS         24   // f32[8], 0 by default, not clamped; not finite reads as 0
+#define KX_NUMBER_COUNT     8
 #define KX_MAGIC           60   // u32 KX_MAGIC_VALUE in Kiln's defaults. A block without it (a start that passed none) reads as all defaults
 #define KX_MAGIC_VALUE  0x4e4c494bu  // "KILN"
 #define KX_MAX_FACTOR      16.0 // a factor is clamped to 0..this; not finite reads as 1

@@ -30,6 +30,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <sstream>
 
 #include "vfxcook.h"
@@ -515,6 +516,16 @@ const char* kNull = " >NUL 2>&1";
 const char* kNull = " >/dev/null 2>&1";
 #endif
 
+// std::system for a command that starts with a quoted program. cmd.exe /c drops the first and last quote of such a line when it
+// has more than two, so on Windows the whole line goes in one more pair.
+int shell(const std::string& command) {
+#ifdef _WIN32
+    return std::system(("\"" + command + "\"").c_str());
+#else
+    return std::system(command.c_str());
+#endif
+}
+
 ojson check_one(const Bytes& code, Bytes* linked_out = nullptr) {
     ModModuleInfo info;
     Bytes linked;
@@ -622,7 +633,7 @@ int cmd_shader(const Args& a) {
         const fs::path spv = outdir / (s.stem().string() + ".spv");
         // -Od keeps the hook functions apart (HLSL legalisation would inline them into the stub entry); the driver optimises the linked module.
         const std::string cmd = quote(glslang) + " -V -D -Od -e cs_main -S comp --target-env vulkan1.2 -I" + quote(u8(kit)) + " -I" + quote(u8(src)) + " " +
-                                quote(u8(s)) + " -o " + quote(u8(spv)) + kNull;
+                                quote(u8(s)) + " -o " + quote(u8(spv));
         ojson o = ojson::object();
         o["source"] = u8(s);
         o["file"] = u8(spv);
@@ -632,21 +643,37 @@ int cmd_shader(const Args& a) {
             ok = false;
             all.push_back(std::move(o));
         };
-        if (std::system(cmd.c_str()) != 0) {
+        // A hook that reads nothing 33.28 added to KilnContext is built without those members: a module of hook ABI 1, as before, which
+        // older Kilns link too. The compiler says which, as a hook that reads one doesn't compile without it.
+        const fs::path said = outdir / (s.stem().string() + ".compile.tmp");
+        const bool old = shell(cmd + " -DKILN_CONTEXT_ABI1=1 >" + quote(u8(said)) + " 2>&1") == 0;
+        std::string reads;
+        if (!old) {
+            std::ifstream f(said, std::ios::binary);
+            const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            for (const char* name : {"index", "cameraPosition", "cameraForward", "cameraUp", "numbers0", "numbers1"})
+                if (text.find("'" + std::string(name) + "'") != std::string::npos) reads += (reads.empty() ? "" : ", ") + std::string(name);
+        }
+        std::error_code gone;
+        fs::remove(said, gone);
+        if (!old && shell(cmd + kNull) != 0) {
             // run it again with its messages shown
-            std::system((quote(glslang) + " -V -D -Od -e cs_main -S comp --target-env vulkan1.2 -I" + quote(u8(kit)) + " -I" + quote(u8(src)) + " " + quote(u8(s)) +
-                         " -o " + quote(u8(spv)) + " 1>&2").c_str());
+            shell(cmd + " 1>&2");
             fail("the compiler failed (" + glslang + "; install the Vulkan SDK or glslang, or pass --glslang): see its messages above");
             continue;
         }
         Bytes code;
         std::string why;
         if (!read_mod_module(u8(spv), &code, &why)) { fail(why); continue; }
-        if (!stamp_module(&code, &why)) { fail(why); continue; }
+        if (!stamp_module(&code, &why, old)) { fail(why); continue; }
         spit(spv, code.data(), code.size());
         Bytes linked;
         ojson c = check_one(code, &linked);
         for (auto it = c.begin(); it != c.end(); ++it) o[it.key()] = it.value();
+        if (o["ok"].get<bool>() && !old)
+            o["note"] = "reads " + (reads.empty() ? std::string("the particle's index, the camera or the effect's numbers") : reads) +
+                        ", new in Kiln 0.2.0-dev.33.28: in the mod's manifest write \"kiln\": \">=0.2.0-dev.33.28\" under \"dependencies\", "
+                        "or an older Kiln draws these particles without the hook";
         if (o["ok"].get<bool>()) {
             if (a.linked) spit(outdir / (s.stem().string() + ".linked.spv"), linked.data(), linked.size());
             if (!validate(linked, outdir / (s.stem().string() + ".linked.tmp"), o)) {

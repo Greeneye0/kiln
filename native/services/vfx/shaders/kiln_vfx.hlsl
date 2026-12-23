@@ -152,6 +152,18 @@ float kPlayFactor(uint inst, uint off)
     float f = kInstF(inst, KX_BASE + off);
     return (isnan(f) || isinf(f)) ? 1.0f : clamp(f, 0.0f, (float)KX_MAX_FACTOR);
 }
+// The effect's own numbers (KX_NUMBERS): four of them from "first" on. 0 when the block isn't Kiln's, and for one that isn't finite.
+float kNumber(uint inst, uint i)
+{
+    float f = kInstF(inst, KX_BASE + KX_NUMBERS + i * 4);
+    return (isnan(f) || isinf(f)) ? 0.0f : f;
+}
+float4 kNumbers(uint inst, uint first)
+{
+    if (kInstU(inst, KX_BASE + KX_MAGIC) != KX_MAGIC_VALUE)
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    return float4(kNumber(inst, first), kNumber(inst, first + 1), kNumber(inst, first + 2), kNumber(inst, first + 3));
+}
 KilnPlay kPlay(uint inst)
 {
     KilnPlay q;

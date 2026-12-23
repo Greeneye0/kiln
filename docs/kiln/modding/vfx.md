@@ -66,24 +66,72 @@ streaks.
   "texture": "vfx/spark.png", "blend": "additive", "emissive": 1 } ] }
 ```
 
+### A circle on the ground that turns
+`spin` and `roll` turn a quad about its own z axis. For a quad that faces the camera that is the view axis, so it turns in the picture. A flat
+one (`"mesh": "quad-xz"`, or `"faceCamera": false`) tips over its own edge that way. Since 0.2.0-dev.33.28 `spinAxis` names the axis instead,
+in the effect's space (y is up):
+
+```jsonc
+"rune_circle": {
+  "particles": [ { "burst": 1, "lifetime": 8, "size": 3, "texture": "vfx/runes.png",
+                   "mesh": "quad-xz", "spin": 45, "spinAxis": [0, 1, 0] } ] }
+```
+
+C#: `new ParticleBlock { Burst = 1, Lifetime = 8f, Size = 3f, Texture = "vfx/runes.png", Mesh = ParticleMesh.QuadXz, Spin = 45f, SpinAxis = Vector3.UnitY }`.
+
+A positive `spin` turns clockwise seen from above. Without `spinAxis` a flat quad turns as it did before. A quad that faces the camera
+refuses `spinAxis`. It also works for a model particle ([model-presentation.md](model-presentation.md)), where the default is already up.
+
+### Flat on the ground, or across a direction
+A quad looks at the camera unless `align` says otherwise. Since 0.2.0-dev.33.28:
+
+| `align` | The quad |
+|---|---|
+| `"ground"` | lies flat, whatever the camera does and however the effect is tilted. The picture's top points where the effect does |
+| `"across"` | stands across `alignAxis`, a direction in the effect's space. Without `alignAxis`, across the way the particle moves (across the effect's forward while it stands still) |
+
+Pressure rings for a flier: around it in a dive, and under a strong wing beat.
+```jsonc
+"vfx": { "dive_rings": { "particles": [
+           { "rate": 4, "duration": 2, "loop": true, "lifetime": 0.5, "speed": 0, "align": "across", "alignAxis": [0, 0, 1],
+             "size": [2, 6], "alpha": [0.5, 0], "texture": "vfx/ring.png", "blend": "additive" } ] },
+         "wing_beat": { "particles": [
+           { "burst": 1, "lifetime": 0.6, "speed": 0, "align": "ground", "size": [1, 7], "alpha": [0.7, 0], "texture": "vfx/ring.png", "blend": "additive" } ] } }
+```
+Play `dive_rings` on the flier: `alignAxis [0, 0, 1]` is its forward, so each ring stands around it, and rings already born stay where they were
+(they fall behind as it flies on). Without `alignAxis` a ring stands across the way it moves: with `"speed": 8` and `"spread": "up"`, rings shot
+along the effect's up, each square to its path. In C#:
+```csharp
+new ParticleBlock { Rate = 4, Lifetime = 0.5f, Speed = 0f, Align = ParticleAlign.Across, AlignAxis = Vector3.UnitZ, Size = Curve.Linear(2f, 6f), Texture = "vfx/ring.png" };
+new ParticleBlock { Burst = 1, Lifetime = 0.6f, Speed = 0f, Align = ParticleAlign.Ground, Size = Curve.Linear(1f, 7f), Texture = "vfx/ring.png" };
+```
+
+Both show from either side. `spin` and `roll` turn the quad in its own plane (on the ground, a positive one turns clockwise seen from
+above). "Ground" is level: it doesn't follow a slope, so put it a few centimetres up and give it `depthFade` where it would cut into the
+terrain. Don't give these a `mesh`, `faceCamera` or `spinAxis`.
+
 ### Per-play parameters
 Every Kiln VFX takes `color` (`"#rrggbb"` or `"#rrggbbaa"`: a tint, and its alpha multiplies alpha), `size`, `speed`, `brightness` (particles and
 light) and `count` (burst and rate). They are factors on what the block says, from 0 to 16, and white or 1 when nobody sets them. So one block
-serves a blue frost and a red ember, a small and a large burst:
+serves a blue frost and a red ember, a small and a large burst. Since 0.2.0-dev.33.28 it also takes `number0` to `number7`: any finite number, 0
+when nobody sets it, read by [your own particle code](shaders.md) (Kiln's sprite ignores them):
 ```jsonc
 "statuses": { "glowing": { "name": "Glowing", "seconds": 6, "vfx": { "name": "warm_glow", "parameters": { "color": "#80c0ff", "brightness": 1.5 } } } }
 ```
 ```csharp
 Vfx.PlayAt(burst, at, parameters: new VfxParams().Set("color", new Color(64, 160, 255)).Set("size", 2f).Set("count", 2f));
 Vfx.Set(handle, "brightness", 0.5f);   // on a running one: colour, size and brightness change at once, count and speed for what spawns next
+Vfx.Set(handle, "number0", 0.8f);      // your own: the particle code sees it at once
 ```
+All of these but `color` are floats, so write `2f` in C#: `Set("number0", 2)` sends a whole number, which is another type, and it is ignored.
+
 A burst keeps at least one particle at every `count` above 0. What a `count` above 1 adds to a burst comes only as far as the particle's `maxCount`
 has room at that moment; the rest is left out. So give a particle room for the largest count it should take: at count 2, twice as many as
 live at once at count 1, and in a loop one wave more, because the old one goes just as the next one comes. Without a `maxCount` of its own a particle
 has room for every count, up to 4096 particles. (In 0.2.0-dev.33.27 and older a burst of one vanished below count 0.5, and particles without room came later as a second wave.)
 
 Every place takes them since 0.2.0-dev.32.37 (a cast, a status, an effect, a delivery, a projectile, a prop: the last two in their template's parameter
-component), and `"tint"` and `"size"` on a reference are short for `color` and `size`. A name or a type that isn't one of the five is an error that names
+component), and `"tint"` and `"size"` on a reference are short for `color` and `size`. A name or a type that isn't one of these is an error that names
 the field. The game's own VFX take their own parameters the same way ([blocks.md](blocks.md#vfx)).
 
 ### Model particles
@@ -111,6 +159,60 @@ A `Vfx` field takes what `Define` returned or a block's name. [blocks.md](blocks
   "statuses": { "chilled": { "name": "Chilled", "seconds": 8, "vfx": { "name": "frost_aura", "slot": "chest" } } } }
 ```
 From code: `Vfx.PlayAt(burst, position)`, `Vfx.PlayOn(burst, entity, Slot.HandR)`, `Vfx.Stop(handle)` ([services/vfx.md](../services/vfx.md)). Data is better for what every player must see, since code only reaches Kiln clients near it, and a joiner doesn't see what started before.
+
+## Where a joint is drawn
+`Vfx.PlayOn(vfx, body, slot, offset)` makes an effect follow a joint: the game moves it, and nothing below is needed for that. Since
+0.2.0-dev.33.28 your own code can also ask **where this screen draws a slot**, and how fast it is going, on a game client:
+
+```csharp
+var tip = new Vector3(0, 0, 0.4f);   // metres along the joint's right, up and forward, at body scale 1
+if (Vfx.ScreenSlotOf(horse, Slot.Generic03, out var why, tip) is { } wing && wing.Velocity.Length() > 12f)
+    Vfx.PlayAt(vapour, wing.Position);
+```
+By the point's name ([`attachmentPoints`](npc-blocks.md)), the body's scale already in what is drawn:
+```csharp
+if (horseType.AttachmentPoints.ScreenSlotOf("hoof.FL", horse, out var why) is { } hoof && hoof.Velocity.Y < -1f && hoof.Position.Y < ground + 0.1)
+    Vfx.PlayAt(dust, hoof.Position);
+horseType.AttachmentPoints.PlayOn("hoof.FL", sparks, horse, scale);   // follows the joint; an unknown name throws and lists the body's names
+```
+
+| You get | What it is |
+|---|---|
+| `Position` | where it is in the world |
+| `Right`, `Up`, `Forward`, `Rotation` | the joint's axes as drawn, without any scale |
+| `Velocity` | metres a second over the last tenth of a second or less, the body's way and its animation together. Zero on the first frame, and right after a teleport |
+| `Age` | how old the picture is: the last frame |
+
+| `why` | |
+|---|---|
+| `Drawn` | the answer is there |
+| `Waiting` | nobody asked about this body lately: ask again on the next frame |
+| `NotOnScreen` | this screen doesn't draw the body (out of range, gone, no animated skeleton) |
+| `NoSuchSlot` | the body's rig puts no joint in that slot |
+| `Unavailable` | not a game client, or this game build can't be read (kiln.log says why) |
+
+Ask every frame for as long as you need it: some twenty points a frame cost next to nothing. Kiln watches a body from the first ask and
+stops 2 seconds after the last; it watches 64 bodies at once. A server has no picture: decide there from the game's own state.
+
+### Which slot name for which joint
+A slot is a numbered place, 36 of them: a body's [`slots`](npc-blocks.md#named-attachment-points) or your recipe's
+[`graph`](animations.md#graph) say which joint each name is, and any name may point at any joint (points may share a slot, each with
+its own offset). Kiln and your own code read no meaning into a name. The game's **data** does where it names one, and it
+then reads whatever joint you put there:
+
+| Slot | What the game reads there | For a creature of your own |
+|---|---|---|
+| `Root` | where effects, sounds and events go when none names a slot | leave it the root |
+| `HandR`, `HandL` | held items hang there, and the server reads them while a weapon attacks | the hands of a body that holds something |
+| `ArmL` | a held shield | free on a body with no shield |
+| `FootL`, `FootR`, `FootRL`, `FootRR` | the steps and `ground` events that name them | the feet |
+| `Head`, `Chest`, `Pelvis` | whatever asks for that part by name, such as a status effect with `"slot": "chest"` | put them where the name says |
+| `KneeR`, `KneeL`, `Block`, `HandPalmR`, `HandPalmL` | the player's and some creatures' rigs set them; no code that reads one of these names by itself was found | free |
+| `Generic00` to `Generic19` | no fixed meaning | free: take these first for lanterns, bells and banners |
+
+Not settled: an ability or a template of the game that your creature uses can name a slot in its data (a hit shape, a projectile's
+start, a camera, the point others aim at), and those were not listed here. If your creature uses one and something starts from
+the wrong place, move your point to another slot.
 
 ## The game's VFX
 Write `"game:<name>"`, or `VfxRef.Game("<name>")` and `VfxId.Game("<name>")` in C#. VFX have no names of their own, so the name is a template that carries it or a sequence that plays it. Nothing from the game goes into your mod, and vanilla VFX need no `clients: "mod"`.
@@ -180,7 +282,7 @@ A mistake names the block and the field: `my-fx: blocks/x.json: vfx.spark.partic
 **If something goes wrong,** `kiln/config/vfx.json` with `{"enabled": false}` skips mods' VFX before the game can see them, and `"skipMods": ["my-fx"]` skips one mod's.
 
 ## Not yet
-A VFX block's own sound, decals, fog, custom meshes, named parameters of your own (the five above are every Kiln VFX's)
+A VFX block's own sound, decals, fog, custom meshes, parameters under names of your own (the ones above are every Kiln VFX's)
 and surface shaders for models (`docs/re/shaders.md` has the plan).
 
 ## Read it back
@@ -188,3 +290,6 @@ and surface shaders for models (`docs/re/shaders.md` has the plan).
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
 
 - `VfxParams.Set(name, value)` → `VfxParams.TryGet(name, out value)` (new; one overload per type `Set` takes, the last value set under the name) and `VfxParams.Has(name)`.
+- `Vfx.Set(handle, name, value)` and a play's parameters → `Vfx.TryGet(handle, name, out value)` (since 0.2.0-dev.33.28; one overload per type), the value the
+  effect has now, its VFX's default when nobody set it; `Vfx.ParametersOf(handle)` gives the whole block. On a server's handle it reads the last value
+  the server sent. [kiln.vfx](../services/vfx.md#reading-a-parameter-back) says when each reads false.

@@ -448,6 +448,9 @@ constexpr std::string_view kRiderViewService = "kiln.internal.rider_view";
 // kiln-world leans a flying mount ahead of the server on its rider's own screen, for the same ride seats
 // (services/world/flight_lead_view.h, since 0.2.0-dev.33.28).
 constexpr std::string_view kFlightLeadService = "kiln.internal.flight_lead";
+// kiln-world says where a body's slots are drawn on a player's own game, for Kiln.Vfx's Vfx.ScreenSlotOf
+// (services/world/drawn_slots.h, since 0.2.0-dev.33.28).
+constexpr std::string_view kDrawnSlotsService = "kiln.internal.drawn_slots";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
     if (sv(name) == kLibraryObservationsService)
         return g_hooks && min_version <= 1 ? gate::game_functions::observation_table() : nullptr;
@@ -457,7 +460,8 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
     if (sv(name) == kRegistryHostService ||
         sv(name) == kHudPanelsHostService || sv(name) == kPlayerHoldsLinkService ||
         sv(name) == kCreatureVisualsHostService || sv(name) == kBodyPhysicsService || sv(name) == kZoneBoxService ||
-        sv(name) == kAssetsInternalService || sv(name) == kRiderViewService || sv(name) == kFlightLeadService)
+        sv(name) == kAssetsInternalService || sv(name) == kRiderViewService || sv(name) == kFlightLeadService ||
+        sv(name) == kDrawnSlotsService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)
         return min_version <= KILN_TASKS_HOST_VERSION ? tasks_svc::host_table() : nullptr;

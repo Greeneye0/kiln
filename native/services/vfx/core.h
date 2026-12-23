@@ -105,11 +105,13 @@ struct VfxParamLayout {
 void read_params(const uint8_t* resource, const ResLayout& l, VfxParamLayout* out);
 // Writes one value into a start block that already holds the defaults, when the layout has a slot of that name, type and size.
 bool put_start_param(const VfxParamLayout& l, uint32_t hash, uint32_t type, const void* data, size_t size, FxParams* block);
-// The same rule on any 16-word block (Kiln's copy of a live effect's block). The game's VfxSetParameter takes the last description of
+// The same rule on any 16-word block (Kiln's copy of a live effect's block), and its read: the value of the slot of that
+// name, type and size. The game's VfxSetParameter takes the last description of
 // a name and then checks the type; the two agree because no VFX names a parameter twice (the shipped catalog has none). The game
 // does not check the size: it copies the caller's bytes as given, so a value of another size than the parameter's (only the C ABI
 // can send one; the managed setters send each type's own size) is left out of Kiln's copy.
 bool put_param(const VfxParamLayout& l, uint32_t hash, uint32_t type, const void* data, size_t size, uint32_t block[16]);
+bool get_param(const VfxParamLayout& l, uint32_t hash, uint32_t type, void* out, size_t size, const uint32_t block[16]);
 // The larger of the kill time and duration + lifetime; 10 s if the resource says nothing; 1 to 60 s.
 int64_t one_shot_ns(const VfxLengths& v);
 constexpr int64_t kOneShotFallbackNs = 10'000'000'000;
@@ -198,6 +200,8 @@ KilnVfx core_play(KilnOwner owner, const KilnVfxPlay* play);
 KilnResult core_stop(KilnVfx vfx, int immediate);
 KilnResult core_set_param(KilnVfx vfx, uint32_t hash, uint32_t type, const void* data, size_t size);
 KilnResult core_move(KilnVfx vfx, const KilnVec3* position, const float* rotation);
+KilnResult core_get_param(KilnVfx vfx, uint32_t hash, uint32_t type, void* out, size_t size);  // since 0.2.0-dev.33.28
+KilnResult core_get_block(KilnVfx vfx, uint32_t out[16]);                                       // since 0.2.0-dev.33.28
 uint32_t core_state(KilnVfx vfx);
 KilnResult core_info(KilnVfx vfx, KilnVfxInfo* out);
 uint32_t core_stop_owner(KilnOwner owner, int immediate);

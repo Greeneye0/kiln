@@ -101,7 +101,7 @@ What each field does on a model particle:
   `mesh`, `material`, `shader`, `blend`, `lit`, `faceCamera`, `align`, `stretch`, `depthFade` and `emissive`.
 
 **Axes.** Everything is in the effect's own space: y is the effect's up, and the whole effect turns with the rotation it is
-played with. A positive spin or orbit speed turns right-handed: counter-clockwise when you look down the axis from its tip. The
+played with. A positive spin or orbit speed turns clockwise when you look down the axis from its tip. The
 model turns about its own centre first, then moves on its orbit. The orbit moves the model but never turns it, so a sword
 that doesn't spin keeps facing the same way all the way round. An orbit's 0 degrees is the effect's x axis, flattened onto the orbit's plane, or the z axis
 when the orbit's axis is x.
@@ -109,6 +109,43 @@ when the orbit's axis is x.
 **If the sprite stays.** Check `kiln.log` for the particle and the reason. A skinned creature, an item without a model
 or an unknown key keeps the fallback. The optional PNG follows the [usual texture rules](vfx.md#textures). If Kiln
 can't read the file or build the texture, it logs a warning and uses the glow.
+
+## A shape of your own
+
+A model particle can be your own model: give a `props` block a glTF, and name that block's template. The template of the prop `shard` in the mod
+`my-mod` is `prop:my-mod.shard.prop` (`<mod id>.<block name>.prop`). The prop needs no recipe, so nobody can craft it: it is there for its
+model. Pages, shards, leaves, anything with a shape.
+```jsonc
+{ "format": 1,
+  "props": {
+    "shard": { "name": "Crystal Shard", "visual": { "model": "models/shard.glb" } } },
+  "vfx": {
+    "shatter": { "particles": [ {
+      "burst": 12, "lifetime": [1.2, 1.8], "speed": [3, 5], "spread": "sphere", "gravity": -6,
+      "model": "prop:my-mod.shard.prop", "size": [1, 1, 1, 0], "color": "#a0d0ff",
+      "spin": [-360, 360], "spinAxis": [1, 0.3, 0],
+      "fallbackTexture": "vfx/shard.png" } ] } } }
+```
+`kiln cook` cooks `models/shard.glb` with its glTF materials ([world-blocks.md](world-blocks.md)). List `Blocks` and `Vfx` in your mod's
+`KilnServices`, and the mod goes to every player's game (`clients: mod`).
+
+**Over the particle's life.** `size` scales the model (1 is its own size), `color` tints it, `spin` turns it about `spinAxis` (one axis to a
+particle block: use two or three blocks with other axes for a tumbling shower). `alpha` fades it only if its material can dissolve, and a glTF
+material can't by itself: shrink the piece at the end of its life instead (`"size": [1, 1, 1, 0]`, as above), or give the model a material
+block with `"dissolve": true` in a model step's `materialMap` ([materials.md](materials.md#on-a-model)).
+
+**Materials.** The particle draws your model with the model's own materials, all of them (at most 12). From glTF: `emissive` glows,
+`alphaMode: MASK` cuts its edges out, `doubleSided` shows both faces. How each looks on a model particle hasn't been looked at in a real client.
+
+**What it costs.** Nothing of the effects' 20 KB of mesh memory. The prop is one item and one template; each of its materials takes one of the
+693 material places all mods share, and its textures count among the 2,453 texture places ([materials.md](materials.md#limits)). Every live
+particle is one drawn copy of the model. As advice, not a measured limit: keep a piece under about 200 triangles (a leaf or a page needs
+2 to 20), and a few dozen alive at once; 50 pieces of 200 triangles are 10,000 triangles. Give the block a `maxCount` when it loops.
+
+**Before a player's game has learned the model** (the first start with your mod, and the first after a game update) it draws the
+`fallbackTexture`, or a soft round glow, as a flat picture facing the camera, `size` metres across, on the same path with the same colour and
+alpha. It learns the model in a hosted or joined world and shows it from the next start. So make the fallback look like your piece: with
+`size` 1 it is a metre wide.
 
 ## Not in this release: a model chosen per play
 

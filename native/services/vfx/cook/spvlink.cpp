@@ -1283,10 +1283,13 @@ private:
 
 const char* const kSlots[3] = {"kiln_hook_spawn(", "kiln_hook_update(", "kiln_hook_draw("};
 const char* const kSlotNames[3] = {"spawn", "update", "draw"};
+// KilnContext's members under hook ABI 1 (kiln_hooks.hlsl up to 33.27). Later ABIs only add after them.
+constexpr uint32_t kContextMembersAbi1 = 12;
 
 class Linker {
 public:
-    Linker(SpvModule& wrap, SpvModule& hook) : w_(wrap), h_(hook) {}
+    // `old_context`: how many members of KilnContext a module of an older hook ABI knows; 0 for a module of this one.
+    Linker(SpvModule& wrap, SpvModule& hook, uint32_t old_context) : w_(wrap), h_(hook), old_context_(old_context) {}
 
     std::string run(Bytes* out, HookLinkInfo* info) {
         next_ = w_.bound;
@@ -1356,7 +1359,7 @@ public:
             if (!hook[s]) continue;
             const Function& hf = h_.funcs[h_.func_index.at(hook[s])];
             const Function& wf = w_.funcs[w_.func_index.at(stub[s])];
-            if (mapped(hf.type) != wf.type)
+            if (old_context_ ? !older_signature(hf, wf) : mapped(hf.type) != wf.type)
                 return std::string(kSlots[s]) + ") has another signature than Kiln's (built against another kiln_hooks.hlsl?)";
             info->hooks.push_back(kSlotNames[s]);
         }
@@ -1419,6 +1422,22 @@ public:
             privates_.push_back(counter_);
         }
 
+        // what a trampoline copies for an older module: the members it knows, out of Kiln's context into a local of its own struct
+        struct Member {
+            uint32_t pointer, type, index;
+        };
+        std::vector<Member> members;
+        if (old_context_) {
+            for (int s = 0; s < 3; ++s) {
+                if (!hook[s]) continue;
+                const Function& wf = w_.funcs[w_.func_index.at(stub[s])];
+                const Type& context = w_.types.at(w_.types.at(w_.word(wf.params.back(), 1)).w[1]);
+                for (uint32_t i = 0; i < old_context_; ++i)
+                    members.push_back({type_id(OpTypePointer, {kFunction, context.w[i]}, &globals), context.w[i], constant(uint_t_, i, &globals)});
+                break;
+            }
+        }
+
         // hook functions
         Words functions;
         for (size_t i = 0; i < h_.funcs.size(); ++i)
@@ -1476,6 +1495,20 @@ public:
                 args.push_back(w_.word(p, 2));
             }
             o.insert(o.end(), {2u << 16 | OpLabel, fresh()});
+            if (old_context_) {
+                // the local goes first: variables open a function's first block
+                const uint32_t old_type = mapped(h_.word(h_.funcs[h_.func_index.at(hook[slot])].params.back(), 1));
+                const uint32_t local = fresh();
+                o.insert(o.end(), {4u << 16 | OpVariable, old_type, local, kFunction});
+                for (const Member& m : members) {
+                    const uint32_t from = fresh(), value = fresh(), to = fresh();
+                    o.insert(o.end(), {5u << 16 | OpAccessChain, m.pointer, from, args.back(), m.index});
+                    o.insert(o.end(), {4u << 16 | OpLoad, m.type, value, from});
+                    o.insert(o.end(), {5u << 16 | OpAccessChain, m.pointer, to, local, m.index});
+                    o.insert(o.end(), {3u << 16 | OpStore, to, value});
+                }
+                args.back() = local;
+            }
             if (cap_) o.insert(o.end(), {3u << 16 | OpStore, counter_, zero_});
             Words call = {static_cast<uint32_t>(4 + args.size()) << 16 | OpFunctionCall, f.ret, fresh(), map_.at(hook[slot])};
             call.insert(call.end(), args.begin(), args.end());
@@ -1494,6 +1527,7 @@ public:
 private:
     SpvModule& w_;
     SpvModule& h_;
+    uint32_t old_context_ = 0;
     uint32_t next_ = 0;
     std::unordered_map<uint32_t, uint32_t> map_;  // hook id -> output id
     std::map<std::string, uint32_t> type_table_;
@@ -1540,6 +1574,27 @@ private:
             const char c = in.kinds[k];
             if (c == 'T' || c == 'V' || c == 'L' || c == 'F' || c == 'X' || c == 'R') ins[k + 1] = mapped(ins[k + 1]);
         }
+    }
+
+    // A hook of an older ABI against Kiln's link point: the same but for its last parameter, the context, a pointer to a struct of the
+    // first old_context_ members of Kiln's.
+    bool older_signature(const Function& hf, const Function& wf) {
+        if (hf.params.empty() || hf.params.size() != wf.params.size() || mapped(hf.ret) != wf.ret) return false;
+        for (size_t i = 0; i + 1 < hf.params.size(); ++i)
+            if (mapped(h_.word(hf.params[i], 1)) != w_.word(wf.params[i], 1)) return false;
+        auto context = [](const SpvModule& m, const Function& f) -> const Type* {
+            const auto pointer = m.types.find(m.word(f.params.back(), 1));
+            if (pointer == m.types.end() || pointer->second.op != OpTypePointer || pointer->second.w.size() < 2 || pointer->second.w[0] != kFunction)
+                return nullptr;
+            const auto s = m.types.find(pointer->second.w[1]);
+            return s == m.types.end() || s->second.op != OpTypeStruct ? nullptr : &s->second;
+        };
+        const Type* old = context(h_, hf);
+        const Type* now = context(w_, wf);
+        if (!old || !now || old->w.size() != old_context_ || now->w.size() < old_context_) return false;
+        for (size_t i = 0; i < old_context_; ++i)
+            if (mapped(old->w[i]) != now->w[i]) return false;
+        return true;
     }
 
     // A dynamic index clamped to count-1, before `out` gets the instruction that uses it.
@@ -1682,7 +1737,8 @@ std::string link_hook_module(const uint8_t* data, size_t size, Bytes* linked, Ho
         i += wc;
     }
     if (out.abi.empty()) return "has no Kiln hook stamp: build it with kiln-vfxcook shader build";
-    if (out.abi != std::to_string(KILN_HOOKS_ABI))
+    const bool abi1 = out.abi == "1";   // 33.27 and before: a shorter KilnContext, handed to it as a copy
+    if (!abi1 && out.abi != std::to_string(KILN_HOOKS_ABI))
         return "was built for hook ABI " + out.abi + ", and this Kiln has hook ABI " + std::to_string(KILN_HOOKS_ABI) + ": rebuild it with this Kiln's kiln-vfxcook shader build";
     SpvModule hook;
     std::string why = hook.parse(hw.data(), hw.size(), true);
@@ -1696,7 +1752,7 @@ std::string link_hook_module(const uint8_t* data, size_t size, Bytes* linked, Ho
     SpvModule wrap;
     if ((why = wrap.parse(ww.data(), ww.size(), false)).size()) return "Kiln's linkable sprite doesn't parse (" + why + ")";
     Bytes result;
-    Linker l(wrap, hook);
+    Linker l(wrap, hook, abi1 ? kContextMembersAbi1 : 0);
     if ((why = l.run(&result, &out)).size()) return why;
     if ((why = check_module(result.data(), result.size())).size()) return "the linked module fails Kiln's own check (" + why + ")";
     out.linked_size = result.size();
