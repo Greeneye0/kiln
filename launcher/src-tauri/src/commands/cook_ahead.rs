@@ -193,11 +193,13 @@ struct Game {
     /// Cooks in a row that ended in an error, and until when no round runs for it ([`failed_rest`]).
     failed: u32,
     rest: Option<Instant>,
+    /// The last look for the cook tools' Python found none.
+    no_tools: bool,
 }
 
 impl Game {
     fn new(id: &str, ahead: Arc<Ahead>) -> Game {
-        Game { id: id.to_string(), ahead, open: None, asked: 0, failed: 0, rest: None }
+        Game { id: id.to_string(), ahead, open: None, asked: 0, failed: 0, rest: None, no_tools: false }
     }
 
     fn work(mut self, woken: Receiver<Sink>) {
@@ -280,6 +282,11 @@ impl Game {
             steam.get()
         };
         let locate = Locate::from_process(checkout(), Some(dirs.root.join("cooktools")), PYTHON.get().cloned().flatten());
+        // the player was told to install Python: no file of the game changes with that, so it is asked for here
+        if self.no_tools && kiln_manage::cooktools::locate(&locate).is_ok() {
+            self.no_tools = false;
+            self.ahead.forget();
+        }
         let cancel = self.open.as_ref().map(|o| o.cancel.clone()).unwrap_or_default();
         let cancel = Mutex::new(cancel);
         let (open, game) = (&mut self.open, &self.id);
@@ -353,6 +360,7 @@ impl Game {
                 None
             }
             Stop::NoTools(why) => {
+                self.no_tools = true;
                 if !SAID_NO_TOOLS.swap(true, Ordering::SeqCst)
                     && let Some(mut task) = open_task(sink, TASK_KIND, "Cook mods in the background")
                 {
@@ -719,6 +727,24 @@ print('ok: 1 file(s)')
         let t = w.ended(TaskState::Done);
         assert_eq!((w.blob("horse").as_str(), w.runs().len(), w.opened()), ("cooked", 2, 1));
         assert_eq!(t.result.unwrap()["mods"][0]["ok"], true);
+    }
+
+    /// The notice says what to install; nothing of the game changes when the player does.
+    #[test]
+    fn a_python_installed_later_is_found_by_the_next_wake() {
+        let Some(w) = world("python", &["horse"]) else { return };
+        let zstd = |says: &str| put(w.root.path().join("repo/tools/kfc/kfc/archive.py"), &format!("def zstd_backend():\n    return {says}\n"));
+        zstd("None");
+        SAID_NO_TOOLS.store(false, Ordering::SeqCst);
+        w.wake();
+        let said = w.ended(TaskState::Done);
+        assert!(said.result.unwrap().to_string().contains("zstd"));
+        w.wake(); // still none: not said again
+        std::thread::sleep(GATHER * 3);
+        assert_eq!((w.runs().len(), w.opened()), (0, 1));
+        zstd("'stdlib'");
+        w.wake();
+        eventually("the mod is cooked", || w.blob("horse") == "cooked");
     }
 
     /// Also when it waits for long already: Cancel is seen at once, not at the next look.

@@ -511,7 +511,8 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   gets the one sentence that says what to install. The failed mod is tried again at the next start. The background cook
   says the same notice, once, names the mod on its row ("Not cooked", the tools' words on hover) and does not try it
   again by itself while the mod, the game's build and Kiln are the same; a mod that waits for a newer Kiln, or for
-  another game to end, is not a failure to it, and a missing Python or zstd is said once.
+  another game to end, is not a failure to it. A missing Python or zstd is said once, and once there is one, the next
+  time the window comes to the front the mods are cooked.
   The task keeps a warning with the affected names even if the OnBoot data is current. A full [Doctor](doctor.md)
   check and a [support report](support-report.md) also show the affected mod IDs.
 - **"Cook again"** in a mod's menu (the main list's "More for <mod>", for a Kiln mod that is on and has something to
