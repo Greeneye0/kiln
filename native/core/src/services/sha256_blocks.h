@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: exempt process plumbing (hashes the buffers it is given and asks the processor what it can do; no game memory)
 // The block function of boot_gamedata.h's SHA-256 (FIPS 180-4), in two forms with the same result: portable C++, and the
 // processor's own SHA instructions where it has them (Intel since Ice Lake, AMD since Zen; asked once, at the first use).
 // A start hashes hundreds of MiB with it (the boot snapshot's files, every resource the registry base was decoded from).
@@ -12,9 +13,11 @@
 #include <immintrin.h>
 #if defined(_MSC_VER)
 #include <intrin.h>
+#if defined(__clang__)
 #include <shaintrin.h>  // clang-cl's immintrin.h leaves these out unless the whole file is compiled for them
 #include <smmintrin.h>
 #include <tmmintrin.h>
+#endif
 #else
 #include <cpuid.h>
 #endif
@@ -79,10 +82,14 @@ inline bool has_x86() {
 }
 
 /// As portable(), with the processor's SHA instructions. Only where has_x86().
-__attribute__((target("sha,sse4.1,ssse3"))) inline void x86(uint32_t state[8], const uint8_t* data, size_t blocks) {
+#if defined(__clang__) || defined(__GNUC__)
+__attribute__((target("sha,sse4.1,ssse3")))
+#endif
+inline void x86(uint32_t state[8], const uint8_t* data, size_t blocks) {
     const __m128i swap = _mm_set_epi64x(0x0c0d0e0f08090a0bll, 0x0405060700010203ll);
     // the instructions want the words as ABEF and CDGH
     __m128i t = _mm_shuffle_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(state)), 0xB1);          // CDAB
+    // kiln-game-value: not a game value: words 4..7 of SHA-256's own state
     __m128i cdgh = _mm_shuffle_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(state + 4)), 0x1B);  // EFGH
     __m128i abef = _mm_alignr_epi8(t, cdgh, 8);
     cdgh = _mm_blend_epi16(cdgh, t, 0xF0);
@@ -108,6 +115,7 @@ __attribute__((target("sha,sse4.1,ssse3"))) inline void x86(uint32_t state[8], c
     t = _mm_shuffle_epi32(abef, 0x1B);        // FEBA
     cdgh = _mm_shuffle_epi32(cdgh, 0xB1);     // DCHG
     _mm_storeu_si128(reinterpret_cast<__m128i*>(state), _mm_blend_epi16(t, cdgh, 0xF0));         // DCBA
+    // kiln-game-value: not a game value: words 4..7 of SHA-256's own state
     _mm_storeu_si128(reinterpret_cast<__m128i*>(state + 4), _mm_alignr_epi8(cdgh, t, 8));        // HGFE
 }
 #endif
