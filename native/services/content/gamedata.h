@@ -424,12 +424,16 @@ void buff_guid_note(const uint8_t g[16]);  // a BuffTypeReference seen in the ga
 struct CreatureDef {
     std::string mod;           // the owning mod ("": not known)
     bool from_server = false;  // the content sync's: a server's definition on a joined client
+    bool animation = false;    // a player animation's sequence, generated for kiln.playeranim
 };
-// Every template definition of this process, by GUID (gamedata_clones.cpp, its own lock).
-void creature_defs(std::map<std::array<uint8_t, 16>, CreatureDef>* templates);
-// What this start's other loaders added, from their change journals: new templates by GUID text -> package ("" for a write
-// of no package). The answer says how far those records go (registry/stage_service.cpp).
-room::Record loader_additions(std::map<std::string, std::string>* templates);
+// Every definition of this process that takes a place in a world's tables (gamedata_clones.cpp, its own lock): templates by
+// GUID, sequences by their id in the action sequence map (FNV-1a of the GUID).
+void creature_defs(std::map<std::array<uint8_t, 16>, CreatureDef>* templates, std::map<uint32_t, CreatureDef>* sequences);
+// The world's ActionSequenceRegistry map (0: not found). World thread.
+uintptr_t creature_sequence_map(uintptr_t world);
+// What this start's other loaders added, from their change journals: new templates and action sequences by GUID text ->
+// package ("" for a write of no package). The answer says how far those records go (registry/stage_service.cpp).
+room::Record loader_additions(std::map<std::string, std::string>* templates, std::map<std::string, std::string>* sequences);
 void creature_room_boot();
 void creature_room_tick(uint64_t step);
 void creature_room_reset();

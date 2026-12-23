@@ -34,7 +34,8 @@
  * one with an answer (chapter 17 I1: registered now, accepted for the next start, or refused with a code), and
  * buff_registration reads the answer again by its registration id. Shapes: kiln_capacity.h.
  *
- * Creature room (since 0.2.0-dev.33.28): creature_budget, how much of the world's template table is left and whose it is.
+ * Creature room (since 0.2.0-dev.33.28): creature_budget, how much of the world's template table and action sequence map is
+ * left and whose it is.
  *
  * Threads: status, configs, definitions, register_section, buff_budget, buff_registration, creature_budget: any thread; everything else
  * on the thread of kiln.content's world (KILN_ERR_WRONG_THREAD otherwise). Fail soft: KILN_ERR_UNAVAILABLE when the resources or a section are not
@@ -158,10 +159,12 @@ typedef struct KilnGamedataApi {
                                              char* report, size_t capacity, size_t* out_len);
 
     /* ---- the room left for creatures: appended since 0.2.0-dev.33.28 (version stays 1). Check header.size ---- */
-    /* One table of the running world (section KILN_GD_TEMPLATES: a creature definition takes a place in its template
-     * table). capacity is the table's own size as this game build has it (13,000 templates so far), game_used the game's own,
-     * kiln_used what mods Kiln runs added, reserved what other loaders added (EML, ShroudForge); capacity minus the three is
-     * what is left. Process scope. readiness NOT_READY until a world's table was counted and between worlds;
+    /* One of the two tables a creature takes places in, in the running world. section KILN_GD_TEMPLATES: the template table
+     * (one place per template definition). KILN_GD_SEQUENCES: the ids of the action sequences (the ActionSequenceRegistry's
+     * map; a creature with a body of its own takes several). capacity is the table's own room as this game build has it
+     * (13,000 templates so far; half the sequence map's slots), game_used the game's own, kiln_used what mods Kiln runs
+     * added, reserved what other loaders added (EML, ShroudForge); capacity minus the three is what is left. Process scope.
+     * readiness NOT_READY until a world's table was counted and between worlds;
      * UNKNOWN_EXTERNAL when another loader changed the game's data and kept no record, so the game's own cannot be told
      * apart (the four counts are 0 then: nothing is guessed). A snapshot, taken again when the table's count changes: never a
      * walk of game memory. Any thread. KILN_ERR_INVALID_ARGUMENT: out NULL or too small, or another section. */

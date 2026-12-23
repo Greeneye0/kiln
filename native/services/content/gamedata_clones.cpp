@@ -636,12 +636,14 @@ bool ensure_seq(Def& d, uintptr_t world, bool replace = true) {
     std::string err;
     const uintptr_t map = seq_map_of(world, &err);
     if (!map || !map_put(map, fnv1a(d.guid, 16), d.data, "sequence registry", &err, replace)) {
-        if (outcome.reason != err) LOGW("gamedata: sequence %s in %s world: %s", d.name.c_str(), wname(world), err.c_str());
+        const std::string users =
+            err == "the sequence registry is full" && g_creature_users ? g_creature_users(world, KILN_GD_SEQUENCES) : std::string();
+        if (outcome.reason != err) LOGW("gamedata: sequence %s in %s world: %s%s", d.name.c_str(), wname(world), err.c_str(), users.c_str());
         outcome.reason = err;
         // A full map cannot grow here; a missing reflected type cannot appear in this session.
         // Discovery/read failures can recover while a world's registries load. Bound those retries too.
         outcome.permanent = err == "the sequence registry is full" || err.find("not in the reflection") != std::string::npos || ++outcome.attempts >= 20;
-        d.state = "error", d.problem = std::string(wname(world)) + " world: " + err;
+        d.state = "error", d.problem = std::string(wname(world)) + " world: " + err + users;
         return false;
     }
     d.sequence_failures.erase(world);
@@ -3384,10 +3386,24 @@ QuietPoint::~QuietPoint() {
     --g_quiet_depth;
 }
 
-void creature_defs(std::map<std::array<uint8_t, 16>, CreatureDef>* templates) {
+void creature_defs(std::map<std::array<uint8_t, 16>, CreatureDef>* templates, std::map<uint32_t, CreatureDef>* sequences) {
     std::lock_guard lock(g_mu);
-    for (const Def& d : g_defs)
-        if (d.section == KILN_GD_TEMPLATES) templates->emplace(guid_key(d.guid), CreatureDef{d.mod, owner_label(d.owner) == "server sync"});
+    for (const Def& d : g_defs) {
+        if (d.section != KILN_GD_TEMPLATES && d.section != KILN_GD_SEQUENCES) continue;
+        const CreatureDef who{d.mod, owner_label(d.owner) == "server sync"};
+        if (d.section == KILN_GD_TEMPLATES)
+            templates->emplace(guid_key(d.guid), who);
+        else
+            sequences->emplace(fnv1a(d.guid, 16), who);
+    }
+    for (const auto& [id, definition] : g_animation_sequences) sequences->emplace(id, CreatureDef{{}, false, true});
+}
+
+uintptr_t creature_sequence_map(uintptr_t world) {
+    std::lock_guard l1(store_mutex());
+    std::lock_guard lock(g_mu);
+    std::string err;
+    return seq_map_of(world, &err);
 }
 
 void clones_boot() {

@@ -1505,10 +1505,10 @@ void bind_service() {
 
 namespace kc::gd {
 
-// How many creature templates are left (gamedata_creature_room.cpp): the new templates this start's other loaders wrote into
-// the game's data. kiln-eml (in kiln mode too) and Kiln's hosted ShroudForge keep a journal of their pass; the player's own
-// installed ShroudForge and other loaders keep none, and then what they added is not known.
-room::Record loader_additions(std::map<std::string, std::string>* templates) {
+// The room left for creatures (gamedata_creature_room.cpp): the new templates and action sequences this start's other loaders
+// wrote into the game's data. kiln-eml (in kiln mode too) and Kiln's hosted ShroudForge keep a journal of their pass; the
+// player's own installed ShroudForge and other loaders keep none, and then what they added is not known.
+room::Record loader_additions(std::map<std::string, std::string>* templates, std::map<std::string, std::string>* sequences) {
     const registry::ArchiveBase base = registry::stage::archive_writer();
     if (base.writer == "none") return room::Record::Nothing;  // as far as kiln-eml can tell, the game's data is as shipped
     const bool sf = base.writer == "shroudforge-hosted" || base.writer == "shroudforge-installed";
@@ -1521,6 +1521,7 @@ room::Record loader_additions(std::map<std::string, std::string>* templates) {
             bool whole = !j.truncated && !j.unattributed.truncated;
             for (const auto& package : j.packages) whole = whole && !package.truncated;
             for (const auto& [guid, package] : j.template_creators) templates->emplace(guid, package);
+            for (const auto& [guid, package] : j.sequence_creators) sequences->emplace(guid, package);
             return whole ? room::Record::Journal : room::Record::Unknown;
         }
     }

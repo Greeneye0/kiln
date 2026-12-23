@@ -83,6 +83,27 @@ public sealed unsafe class GameDataBudgetTests : FakeTableTest
         return 0;
     }
 
+    private static uint _section;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeCreatureBudget(uint section, KilnCapacityInfo* o)
+    {
+        _calls++;
+        _section = section;
+        var size = o->Size;
+        *o = default;
+        o->Size = size;
+        o->Readiness = 1;
+        o->Flags = KilnCapacityInfo.FlagProcess | KilnCapacityInfo.FlagReady;
+        o->WorldKind = KilnCapacityInfo.NoWorldKind;
+        o->Capacity = 13000;
+        o->GameUsed = 12454;
+        o->KilnUsed = 270;
+        o->Reserved = 42;
+        o->Revision = 3;
+        return 0;
+    }
+
     private static GameDataClone Clone() => new() { Guid = Guid.Parse("615e6c08-7d7e-5de3-a6b3-7fa8f90bd2c1"), Name = "Budget_Test", Base = "0x5f425faf" };
 
     private void ServeTable(bool appended)
@@ -124,6 +145,35 @@ public sealed unsafe class GameDataBudgetTests : FakeTableTest
         Assert.Equal(136, (int)Marshal.OffsetOf<GameDataNative.BuffTable>(nameof(GameDataNative.BuffTable.BuffBudget)));
         Assert.Equal(152, (int)Marshal.OffsetOf<GameDataNative.BuffTable>(nameof(GameDataNative.BuffTable.BuffRegistration)));
         Assert.Equal(4096, GameDataNative.AnswerReport);
+    }
+
+    [Fact]
+    public void The_room_left_for_creatures_is_read_per_table()
+    {
+        _calls = 0;
+        var t = Alloc<GameDataNative.CreatureTable>();
+        t->V1Buffs.V1.Header = new ServiceHeader { Size = (uint)sizeof(GameDataNative.CreatureTable), Version = GameDataNative.Version };
+        t->CreatureBudget = &FakeCreatureBudget;
+        Serve(GameDataNative.Service, (GameDataNative.Table*)t, typeof(Content), "_gd");
+        Swap(typeof(Content), "_gdTried", false);
+        Assert.Equal(168, sizeof(GameDataNative.CreatureTable));
+        Assert.Equal(160, (int)Marshal.OffsetOf<GameDataNative.CreatureTable>(nameof(GameDataNative.CreatureTable.CreatureBudget)));
+
+        var r = Content.Templates.GetCreatureBudget();
+        Assert.Equal((uint)GameDataSection.Templates, _section);
+        Assert.Equal((13000u, 12454u, 270u, 42u), (r.Budget.Capacity, r.Budget.GameUsed, r.Budget.KilnUsed, r.Budget.Reserved));
+        Content.Sequences.GetCreatureBudget();
+        Assert.Equal((uint)GameDataSection.Sequences, _section);
+        Assert.Equal(2, _calls);
+        Assert.Throws<ArgumentException>(() => Content.Buffs.GetCreatureBudget());
+        Assert.Equal(2, _calls);
+    }
+
+    [Fact]
+    public void An_older_kiln_gamedata_does_not_count_the_room_for_creatures()
+    {
+        ServeTable(appended: true);  // 0.2.0-dev.29's members, without creature_budget
+        AssertUnavailable("gamedata.creature_budget", () => Content.Templates.GetCreatureBudget());
     }
 
     [Fact]

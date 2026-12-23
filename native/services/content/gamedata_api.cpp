@@ -518,7 +518,8 @@ KilnResult KILN_CALL t_buff_budget(KilnCapacityInfo* out) {
 }
 
 KilnResult KILN_CALL t_creature_budget(uint32_t section, KilnCapacityInfo* out) {
-    if (!out || out->size < sizeof(KilnCapacityInfo) || section != KILN_GD_TEMPLATES) return KILN_ERR_INVALID_ARGUMENT;
+    if (!out || out->size < sizeof(KilnCapacityInfo) || (section != KILN_GD_TEMPLATES && section != KILN_GD_SEQUENCES))
+        return KILN_ERR_INVALID_ARGUMENT;
     creature_budget(section, out);
     return KILN_OK;
 }
