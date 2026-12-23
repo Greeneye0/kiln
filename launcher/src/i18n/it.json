@@ -1031,6 +1031,7 @@
       "zoneNamePlaceholder": "Nome della zona",
       "ownersMore": "Proprietari…",
       "noMapData": "Ancora nessun dato della mappa: il launcher lo prepara dal gioco installato (Preparazione della grafica del gioco nella barra in alto).",
+      "noMapDataNeedsClient": "Ancora nessun dato della mappa: installa Enshrouded o aggiungilo in Impostazioni → Giochi così il launcher può prepararli.",
       "loadingMarkers": "Caricamento degli indicatori…",
       "showAll": "Mostra tutto",
       "hideAll": "Nascondi tutto",

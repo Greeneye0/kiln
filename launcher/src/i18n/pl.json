@@ -1201,6 +1201,7 @@
       "zoneNamePlaceholder": "Nazwa strefy",
       "ownersMore": "Właściciele…",
       "noMapData": "Na razie brak danych mapy: launcher przygotowuje je z zainstalowanej gry (Przygotowywanie grafik gry na górnym pasku).",
+      "noMapDataNeedsClient": "Na razie brak danych mapy: zainstaluj Enshrouded lub dodaj grę w Ustawienia → Gry, aby launcher mógł je przygotować.",
       "loadingMarkers": "Wczytywanie znaczników…",
       "showAll": "Pokaż wszystko",
       "hideAll": "Ukryj wszystko",

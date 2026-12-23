@@ -861,6 +861,7 @@
       "zoneNamePlaceholder": "Nom de la zone",
       "ownersMore": "Propriétaires…",
       "noMapData": "Pas encore de données de carte : le lanceur les prépare depuis votre jeu installé (« Préparation des images du jeu » dans la barre du haut).",
+      "noMapDataNeedsClient": "Pas encore de données de carte : installez Enshrouded ou ajoutez-le dans Paramètres → Jeux pour que le lanceur puisse les préparer.",
       "loadingMarkers": "Chargement des repères…",
       "showAll": "Tout afficher",
       "hideAll": "Tout masquer",

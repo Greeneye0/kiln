@@ -1009,6 +1009,7 @@
       "zoneNamePlaceholder": "Zone name",
       "ownersMore": "Owners…",
       "noMapData": "No map data yet: the launcher prepares it from your installed game (Preparing game art in the top bar).",
+      "noMapDataNeedsClient": "No map data yet: install Enshrouded or add it in Settings → Games so the launcher can prepare it.",
       "loadingMarkers": "Loading the markers…",
       "showAll": "Show all",
       "hideAll": "Hide all",

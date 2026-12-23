@@ -736,7 +736,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
           {([["layers", t("admin.map.tabMarkers")], ["find", t("admin.map.tabFind")], ["live", t("admin.map.tabLive")]] as const).map(([k, l]) => <button key={k} role="tab" className={ui.tab === k ? "on" : ""} onClick={() => setUi({ tab: k })}>{l}</button>)}
         </div>
         <div className="ka-map-panel" onClick={() => setResultsOpen(false)}>
-          {ui.tab === "layers" ? <LayersPanel D={D} ui={ui} setUi={setUi} assets={assets} artRoot={artRoot} hosted={art ? art.remote : false} noArt={noArt?.markers ?? noArt?.title ?? undefined} lang={markerLang} onLang={changeLang} readability={readability} onReadability={changeReadability} /> : null}
+          {ui.tab === "layers" ? <LayersPanel D={D} ui={ui} setUi={setUi} assets={assets} artRoot={artRoot} hosted={art ? art.remote : false} noArt={noArt?.markers ?? noArt?.title ?? undefined} canExtract={artStatus?.canExtract} lang={markerLang} onLang={changeLang} readability={readability} onReadability={changeReadability} /> : null}
           {ui.tab === "find" ? <FindPanel F={F} src={findSrc} missing={findMissing} onRetry={retryFind} ui={ui} findQ={findQ} setFindQ={setFindQ} toggle={toggleFinder} addAll={addFinders} dropsBy={eng.current?.dropsBy ?? {}} clear={() => setUi({ finders: [] })} setUi={setUi} /> : null}
           {ui.tab === "live" ? (
             <LivePanel artRoot={artRoot} players={players} connected={st.ready} reason={st.error?.message} waypoints={hist.waypoints}
@@ -963,15 +963,18 @@ function ReadabilityControls({ value, onChange }: { value: MapReadability; onCha
   );
 }
 
-function LayersPanel({ D, ui, setUi, assets, artRoot, hosted, noArt, lang, onLang, readability, onReadability }: {
-  D: MarkerData | null; ui: MapUi; setUi: (p: Partial<MapUi>) => void; assets: boolean | null; noArt?: ReactNode; lang: string | null; onLang: (code: string) => void;
+function LayersPanel({ D, ui, setUi, assets, artRoot, hosted, noArt, canExtract, lang, onLang, readability, onReadability }: {
+  D: MarkerData | null; ui: MapUi; setUi: (p: Partial<MapUi>) => void; assets: boolean | null; noArt?: ReactNode; canExtract?: boolean; lang: string | null; onLang: (code: string) => void;
   /** where the map art is read (its icons); `hosted`: it is the host's hosted copy (AdminHost.mapArtRoot) */
   artRoot: string; hosted: boolean;
   readability: MapReadability; onReadability: (value: MapReadability) => void;
 }) {
   const t = useT();
-  // without map art: the host's line (AdminHost.useMapNoArt), else the launcher's
-  if (assets === false) return <><p className="ka-map-muted">{noArt ?? t("admin.map.noMapData")}</p><ReadabilityControls value={readability} onChange={onReadability} /></>;
+  // without map art: the host's line (AdminHost.useMapNoArt), else the launcher's (matching the banner's client check)
+  if (assets === false) {
+    const line = noArt ?? (canExtract === false ? t("admin.map.noMapDataNeedsClient") : t("admin.map.noMapData"));
+    return <><p className="ka-map-muted">{line}</p><ReadabilityControls value={readability} onChange={onReadability} /></>;
+  }
   if (!D || !ui.vis) return <p className="ka-map-muted">{t("admin.map.loadingMarkers")}</p>;
   const vis = ui.vis;
   const groups: { name: string; cats: MarkerData["cats"] }[] = [];

@@ -850,6 +850,7 @@
       "zoneNamePlaceholder": "区域名称",
       "ownersMore": "所有者…",
       "noMapData": "暂无地图数据。启动器会从已安装的游戏中提取数据，进度显示在顶部的「正在准备游戏素材」中。",
+      "noMapDataNeedsClient": "暂无地图数据。请安装 Enshrouded 或在「设置 → 游戏」中添加，以便启动器准备数据。",
       "loadingMarkers": "正在加载标记…",
       "showAll": "全部显示",
       "hideAll": "全部隐藏",
