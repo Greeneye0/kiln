@@ -248,8 +248,9 @@ def one(c, m, pol, log, tmp, names, say, relay, i):
                 os.rename(f, t)
                 named.append(t)
             r = subprocess.run([*c["signer"], *named], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-            if r.returncode:
-                why = f"signing failed on the PC: {r.stderr.decode(errors='replace').strip()[-300:]}"
+            if r.returncode:  # the signer's own words stay here
+                why = "signing failed on the PC"
+                say(f"the signer: {r.stderr.decode(errors='replace').strip()[-600:]}")
             for p, t, f, b in zip(paths, named, files, before):
                 if why:
                     break

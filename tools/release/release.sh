@@ -735,7 +735,7 @@ fi
   printf 'version=%s\nname=%s\nbuild_id=%s\nchannel=%s\n' "$version" "$name" "$build_id" "$channel"
   printf 'launcher_only=%s\nskip_windows=%s\nhost_build=%s\nnexus_build=%s\nsigning=%s\n' "$launcher_only" "$skip_windows" "$host_build" "$nexus_build" "$signing"
   if ((signing)) && [[ -n ${KILN_SIGN_RELAY:-} ]]; then
-    printf 'signing_identity=%s\n' "${KILN_SIGN_RELAY_IDENTITY:?the fingerprint of the Authenticode settings on the PC}"
+    printf 'signing_identity=%s\n' "${KILN_SIGN_RELAY_IDENTITY:?whose signatures these are}"
   elif ((signing)); then
     signing_sum=$(resume_py digest "$(realpath -e -- "${KILN_AUTHENTICODE_ENV:-$HOME/.config/kiln-release/authenticode.env}")") \
       || die "cannot fingerprint the Authenticode settings"

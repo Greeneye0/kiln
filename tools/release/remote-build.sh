@@ -132,9 +132,7 @@ build_dir=${CARGO_BUILD_BUILD_DIR:-$(sed -n 's/^build-dir *= *"\(.*\)"/\1/p' "${
   printf '%s\n' "KILN_VM_WORK=$vm_work" "KILN_GLIBC_DIR=$KILN_GLIBC_DIR" ${build_dir:+"CARGO_BUILD_BUILD_DIR=$build_dir"} \
     "KILN_API_BASELINE=$rin/$(basename "$KILN_API_BASELINE")" "KILN_SITE_DIR=$rin/site" "KILN_NEXUS_ENABLED=$KILN_NEXUS_ENABLED" \
     "KILN_DOCS_STRICT=1" "LANG=${LANG:-C.UTF-8}" "TZ=$(timedatectl show -p Timezone --value)" "KILN_SIGN_RELAY_AUTHENTICODE=1"
-  # which signing settings this run has, for --resume: a fingerprint, never a setting
-  if [[ -n $test ]]; then echo "KILN_SIGN_RELAY_IDENTITY=test"
-  else echo "KILN_SIGN_RELAY_IDENTITY=$(python3 -I "$lib/resume.py" digest "$(realpath -e "${KILN_AUTHENTICODE_ENV:-$HOME/.config/kiln-release/authenticode.env}")")"; fi
+  echo "KILN_SIGN_RELAY_IDENTITY=${test:+test-}pc"   # for --resume; nothing that comes from a key or a setting goes there
   for v in KILN_NEXUS_OAUTH_CLIENT_ID KILN_NEXUS_OAUTH_REDIRECT_URI KILN_FEED_URL; do [[ ! -v $v ]] || printf '%s=%s\n' "$v" "${!v}"; done
 } | on "cat >'$rin/env'"
 

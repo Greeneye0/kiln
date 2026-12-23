@@ -183,6 +183,18 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(sr.sha(open(exe, "rb").read()), rows[0]["out"])
         self.assertEqual([], os.listdir(self.d + "/tmp"))
 
+    def test_the_signers_words_stay_on_the_pc(self):
+        exe = self.work + "/win-bin/kiln.exe"
+        with open(exe, "wb") as f:
+            f.write(pe(b"exe"))
+        self.file("bin/signer", 'echo "tenant 1234" >&2; exit 1\n')
+        job, relay = self.start(f'relay_sign authenticode "{exe}" || echo refused')
+        said = job.communicate(timeout=40)[0]
+        relay.wait(timeout=20)
+        self.assertIn("signing failed on the PC\nrefused\n", said)
+        self.assertNotIn("tenant", said)
+        self.assertIn("tenant 1234", self.log())
+
     def test_nothing_is_signed_beside_another_job(self):
         exe = self.work + "/win-bin/kiln.exe"
         open(exe, "wb").write(pe(b"exe"))
