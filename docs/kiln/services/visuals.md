@@ -401,6 +401,66 @@ private async Task Offer(EntityId player, ItemId treat)
 - Not while sitting, riding, sleeping, climbing, gliding or swimming: the game draws nothing in the hand then, whatever
   is set.
 
+## Colour and glow of one creature (since 0.2.0-dev.33.28)
+
+`Visuals.SetModelColors` gives one creature (or one object with a model of its own) its own tint and glow while it
+lives: a horse whose armour glows, a boss that turns red as it gets angry. Server only; every player with this Kiln sees
+it, and a game without Kiln or with an older one shows the creature as the game draws it.
+
+```csharp
+// Plates that swell and fall about once a second, together on every player's screen. Set once: nothing is sent while
+// they beat.
+private void Armoured(EntityId horse)
+{
+    if (!Capabilities.Is(Visuals.ModelColorsCapability)) return;
+    Visuals.SetModelColors(horse, new ModelColors
+    {
+        Glow = new Color(255, 140, 50),
+        Pulse = new ModelPulse(Low: 0.35f, Seconds: 1f),
+    });
+}
+
+// A glow that follows how fast it goes: dark standing, full at a gallop. Four calls a second are enough.
+private void Speed(EntityId horse, float share)   // 0 standing .. 1 at full speed, the mod's own number
+{
+    if (!Capabilities.Is(Visuals.ModelColorsCapability)) return;
+    var full = Math.Clamp(share, 0f, 1f);
+    Visuals.SetModelColors(horse, new ModelColors
+    {
+        Glow = new Color((byte)(255 * full), (byte)(150 * full), 0),
+        FadeSeconds = 0.25f,
+    });
+}
+
+private void Calm(EntityId horse)
+{
+    if (!Capabilities.Is(Visuals.ModelColorsCapability)) return;
+    Visuals.ClearModelColors(horse, fadeSeconds: 1f);
+}
+```
+
+- **Both numbers multiply what the model already has.** White leaves it as drawn, darker dims it, nothing gets brighter
+  than the material was made. `Glow` works on the material's `emissive`: a material without one never glows. So cook the
+  material with its **brightest** glow and turn it down from the mod (`new Color(0, 0, 0)` for no glow).
+- **By day and by night.** A glow is light the surface gives off: it stands out at night and in the dark, and by day it
+  is easier to miss. How much it follows the camera's exposure is the material's `exposure`
+  ([materials](../modding/materials.md)). `Tint` shows at any hour.
+- **A material, or this?** The material's `emissive` and `tint` are cooked into the model and are the same on every
+  creature that uses it. `SetModelColors` is for one creature, and can change while it lives.
+- **How often to call.** Call it when something changes, or every step if that is easier: a client is sent at most about
+  four changes a second for one creature and eases between them. For a value that follows speed, four calls a second with
+  `FadeSeconds = 0.25f` look smooth. For a glow that swells and falls, do not call at all: `Pulse` beats on every client
+  by itself.
+- **How long.** Until `ClearModelColors`, its `Duration`, the mod's unload, or the creature is gone; a dead creature's
+  body keeps it. A later entity with the same id does not get it. Nothing is saved: set it again after a load.
+- **Two mods on one creature.** The higher `Priority` shows, at the same priority the later call; when it ends the other
+  one comes back, eased. `Visuals.ModelColorsOf` says what shows and whether it is the calling mod's.
+- It colours the creature's own model: not a player's or a villager's body, and not the things attached to the creature
+  (a saddle that is an attachment keeps its own look).
+- A dedicated server reports `Visuals.ModelColorsAvailable`; on a client it is off when the game's drawing could not be
+  hooked. A change goes over `kiln:visuals_colors` v1 (`required: false`), and a player who joins is sent every coloured
+  creature.
+
 ## Replication (`kiln:visuals` v1, `kiln:visuals2`, `kiln:visuals3`, `kiln:visuals4`)
 
 - Opened automatically at startup by `VisualsStartup` as `Network.Channel("kiln:visuals", "1", required: false)`, and
@@ -444,6 +504,7 @@ private async Task Offer(EntityId player, ItemId treat)
 | `visuals.body_step` | (capability row) | Client and server | Body shapes (KILNX037): movement collider width/height (`Colliders`) and step-up height (`Step`) via per-entity `MovementColliderConfig` copy on `rules.resolveActorCollider` (server and client prediction) |
 | `visuals.body_camera` | (capability row) | Client | Body shapes (KILNX037): local player's 3C camera pivot height, local offset and boom distance follow `Camera` (`visuals.cameraEvaluateProfile` AFTER hook). Off on a server (wrong side) |
 | `visuals.held_glow` | `Visuals.HeldGlowCapability` | Client and server | Since 0.2.0-dev.33.10: held-weapon mesh glows (`Visuals.HeldGlowAvailable`). Active on dedicated servers (replication over `kiln:visuals_glow` v1) and on Kiln clients when `ui.mesh_glow` is active |
+| `visuals.model_colors` | `Visuals.ModelColorsCapability` | Client and server | Since 0.2.0-dev.33.28: tint and glow of one creature's model (`Visuals.ModelColorsAvailable`). Active on dedicated servers (`kiln:visuals_colors` v1) and on Kiln clients when `ui.model_colors` is active |
 
 ## Read it back
 
@@ -451,3 +512,4 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 
 - `Visuals.SetLocalPreview` / `ClearLocalPreview` / `ClearAllLocalPreview` → `Visuals.Effective(entity, slot)` (the preview is part of the effective look).
 - `Visuals.SetLocalHeldGlowPreview` / `ClearLocalHeldGlowPreview` → `Visuals.EffectiveHeldGlow(entity)`.
+- `Visuals.SetModelColors` / `ClearModelColors` → `Visuals.ModelColorsOf(entity)`.

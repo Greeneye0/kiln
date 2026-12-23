@@ -13,6 +13,7 @@ internal static unsafe class VisualsCaps
     public const string Sync = Visuals.SyncCapability;
     public const string Colors = Visuals.ColorsCapability;
     public const string HeldGlow = Visuals.HeldGlowCapability;
+    public const string ModelColors = Visuals.ModelColorsCapability;
     public const string Body = Visuals.BodyCapability;
     public const string BodyParts = Visuals.BodyPartsCapability;
     public const string BodyColors = Visuals.BodyColorsCapability;
@@ -32,6 +33,7 @@ internal static unsafe class VisualsCaps
         if (capability == Sync && VisualsRuntime.IsSyncAvailable()) return;
         if (capability == Colors && VisualsRuntime.IsColorsAvailable()) return;
         if (capability == HeldGlow && HeldGlowOn) return;
+        if (capability == ModelColors && VisualsRuntime.IsModelColorsAvailable()) return;
         if (capability == Body && VisualsRuntime.IsBodyAvailable()) return;
         if (capability == BodyParts && VisualsRuntime.IsBodyPartsAvailable()) return;
         throw ServiceCaps.Unavailable(capability);
@@ -139,6 +141,19 @@ internal static unsafe class VisualsCaps
         {
             ServiceCaps.Static(HeldGlow, false, CapabilityReason.Faulted,
                 "kiln.render glow status could not be queried", VisualsGlowNative.RenderService);
+        }
+
+        if (!isClient)
+        {
+            ServiceCaps.Static(ModelColors, here || Network.Available, CapabilityReason.ServiceMissing,
+                "neither kiln.visuals nor kiln.net is loaded", Service, "kiln.net");
+        }
+        else
+        {
+            var why = ModelColorsNative.WhyOff();
+            ServiceCaps.Static(ModelColors, why is null,
+                ModelColorsNative.Table == null ? CapabilityReason.ServiceOlder : CapabilityReason.Faulted,
+                why ?? "", VisualsGlowNative.RenderService);
         }
     }
 }

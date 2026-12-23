@@ -424,6 +424,8 @@ internal static unsafe partial class VisualsRuntime
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"attachment sync unavailable ({ex.Message})"); }
                 try { OpenGlowChannel(); }
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"held-glow sync unavailable ({ex.Message})"); }
+                try { OpenModelColorsChannel(); }
+                catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"model colour sync unavailable ({ex.Message})"); }
                 BodyShapeSync.EnsureStarted();   // kiln:bodies (char-1b-body): opened before anyone joins, as kiln:visuals
                 _peerLeftSub?.Dispose();
                 _peerLeftSub = Events.On<NetPeerLeftEvent>(OnNetPeerLeft, EventPriority.Monitor);
@@ -494,6 +496,7 @@ internal static unsafe partial class VisualsRuntime
         VisualsItemColors.Reset();
         AppearanceRuntime.Reset();
         ResetGlows();
+        ResetModelColors();
     }
 
     // ---- EffectiveChanged subscription ----
@@ -1409,7 +1412,7 @@ internal static unsafe partial class VisualsRuntime
     {
         lock (StateLock)
             return PreviewOwnerMasks.Count > 0 || PendingPreviews.Count > 0 || SyncedClientEntities.Count > 0 ||
-                   HasAttachmentClientStateLocked() || HasGlowClientStateLocked();
+                   HasAttachmentClientStateLocked() || HasGlowClientStateLocked() || HasModelColorsClientStateLocked();
     }
 
     internal static void ServerPump()
@@ -1434,6 +1437,7 @@ internal static unsafe partial class VisualsRuntime
 
         PumpAttachments();
         PumpGlows();
+        PumpModelColors();
 
         lock (StateLock)
         {
@@ -1478,6 +1482,7 @@ internal static unsafe partial class VisualsRuntime
         if (all is not null)
             PurgeEntities(all, broadcast: false);
         OnGlowServerStopping();
+        OnModelColorsServerStopping();
         // A host can join a remote world next, with no more server ticks to retire its physics rows.
         AppearanceRuntime.Pump(0);
     }
@@ -1499,6 +1504,7 @@ internal static unsafe partial class VisualsRuntime
         ClearClientSyncedOverrides();
         ClearAllClientLocalPreviews();
         OnGlowClientDisconnected();
+        OnModelColorsClientDisconnected();
     }
 
     private static void OnClientTick(in TickInfo _) => ClientPump();
@@ -1506,6 +1512,7 @@ internal static unsafe partial class VisualsRuntime
     internal static void ClientPump()
     {
         PumpGlowClient();
+        PumpModelColorsClient();
         lock (StateLock)
         {
             PumpAttachmentClientLocked();
@@ -1598,6 +1605,7 @@ internal static unsafe partial class VisualsRuntime
     {
         if (owner == 0) return;
         OnGlowOwnerUnloaded(owner);
+        OnModelColorsOwnerUnloaded(owner);
         CharacterEditorRuntime.SyncVisualsLocalPreviewClearOwner(owner);
         lock (StateLock)
             OnAttachmentOwnerRetiredLocked(owner);
