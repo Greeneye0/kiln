@@ -131,7 +131,7 @@ void pin_size_setup() {
 }
 
 void pin_size_client_post() {
-    if (g_hook != 0 || !g_on.load(std::memory_order_relaxed) || !pin_scales().any()) return;
+    if (g_hook != 0 || !g_on.load(std::memory_order_acquire) || !pin_scales().any()) return;
     // the after first, so no draw can run the before without it
     auto after = gf::markers::mapIconDraw::after(g.owner, &on_draw_after, kPinPriority, 0, "markers/MapIconDraw");
     gf::Subscription before;
