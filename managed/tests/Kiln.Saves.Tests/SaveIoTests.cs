@@ -21,6 +21,7 @@ public sealed class SaveIoTests : IDisposable
     private readonly Action<string>? _hook = WorldStore.IoHook;
     private readonly TimeSpan _hold = SaveWriter.HoldLimit;
     private readonly int _attempts = SidecarFiles.WriteAttempts;
+    private readonly Func<long> _clock = DiskTime.Clock;
     private readonly List<string> _copies = [];
     private readonly List<ManualResetEventSlim> _gates = [];
 
@@ -30,6 +31,7 @@ public sealed class SaveIoTests : IDisposable
         foreach (var g in _gates) g.Set();
         SaveWriter.HoldLimit = _hold;
         SidecarFiles.WriteAttempts = _attempts;
+        DiskTime.Clock = _clock;
         _h.Dispose();
         foreach (var c in _copies)
             try
@@ -72,6 +74,25 @@ public sealed class SaveIoTests : IDisposable
         var waited = FakeSavesTable.WaitLikeTheWorldWrite(Long);
         Dispatch(SavesNative.EvWritten, seq + 2, gen, saveSeq: seq, unix: 1000 + gen);
         return waited;
+    }
+
+    private sealed class Capture : IKilnBackend
+    {
+        private readonly List<string> _lines = [];
+        public string Version => "test";
+        public bool IsTickThread => true;
+        public bool HasFeature(string name) => false;
+        public nint Service(string name, uint minVersion) => 0;
+
+        public void Log(ulong owner, LogLevel level, string text)
+        {
+            lock (_lines) _lines.Add(text);
+        }
+
+        public string Single(string start)
+        {
+            lock (_lines) return Assert.Single(_lines, l => l.StartsWith(start, StringComparison.Ordinal));
+        }
     }
 
     /// <summary>Counts the file operations of the save path by name (the writer's thread and the tick thread alike).</summary>
@@ -204,6 +225,7 @@ public sealed class SaveIoTests : IDisposable
         using var native = new FakeSavesTable();
         var storage = Store.Storage.Native;
         Store.Storage.Native = new CapturesDoneStorage();
+        SaveWriter.HoldLimit = TimeSpan.FromMinutes(5);                // only the captures-done staging lets the held one go
         try
         {
             FiveBundles(1);
@@ -241,39 +263,48 @@ public sealed class SaveIoTests : IDisposable
     public void AStagingNothingReplacesIsWrittenAfterItsHoldAndTheNextSaveDoesNotWaitForWhatDidNotCome()
     {
         using var native = new FakeSavesTable();
-        SaveWriter.HoldLimit = TimeSpan.FromMilliseconds(400);
-        FiveBundles(1);
-        Save(1, 100);
-        Written();
-        Set(0, 7);
-        Dispatch(SavesNative.EvSaving, 200, 2);                        // no snapshot staging this time (the game paused)
-        var waited = FakeSavesTable.WaitLikeTheWorldWrite(Long);
-        Assert.InRange(waited.TotalMilliseconds, 200, 5000);           // held, then written: the world write never strands
-        Assert.True(File.Exists(Pending(2)), "error the pending manifest of 2 is not there");
-        Dispatch(SavesNative.EvWritten, 202, 2, saveSeq: 200, unix: 1002);
-        Written();
-        Set(0, 8);
-        Dispatch(SavesNative.EvSaving, 300, 3);                        // learnt: no snapshot staging came, none is waited for
-        waited = FakeSavesTable.WaitLikeTheWorldWrite(Long);
-        Assert.True(waited < TimeSpan.FromMilliseconds(200), $"the world write waited {waited.TotalMilliseconds:F0} ms for a hold");
-        Dispatch(SavesNative.EvWritten, 302, 3, saveSeq: 300, unix: 1003);
-        Is(DataMatch.Exact, _h.Restart(3, new FakeInstanceWorld()), "_h.Restart(3, new FakeInstanceWorld())");
-        Is(8, Value(Store, 0), "Value(Store, 0)");
+        var backend = Backend.Current;
+        var log = new Capture();
+        try
+        {
+            Backend.Current = log;
+            SaveWriter.HoldLimit = TimeSpan.FromMilliseconds(400);
+            FiveBundles(1);
+            Save(1, 100);
+            Written();
+            Set(0, 7);
+            Dispatch(SavesNative.EvSaving, 200, 2);                    // no snapshot staging this time (the game paused)
+            FakeSavesTable.WaitLikeTheWorldWrite(Long);                // held, then written: the world write never strands
+            Assert.True(File.Exists(Pending(2)), "error the pending manifest of 2 is not there");
+            Dispatch(SavesNative.EvWritten, 202, 2, saveSeq: 200, unix: 1002);
+            Written();
+            Assert.Contains("written after waiting 400 ms for a later staging of this save that did not come",
+                            log.Single("Kiln.Saves: staged mod data generation 2 "));
+            SaveWriter.HoldLimit = TimeSpan.FromMinutes(5);            // a staging held now would not be written in time
+            Set(0, 8);
+            Dispatch(SavesNative.EvSaving, 300, 3);                    // learnt: no snapshot staging came, none is waited for
+            FakeSavesTable.WaitLikeTheWorldWrite(Long);
+            Dispatch(SavesNative.EvWritten, 302, 3, saveSeq: 300, unix: 1003);
+            Is(DataMatch.Exact, _h.Restart(3, new FakeInstanceWorld()), "_h.Restart(3, new FakeInstanceWorld())");
+            Is(8, Value(Store, 0), "Value(Store, 0)");
+        }
+        finally
+        {
+            Backend.Current = backend;
+        }
     }
 
     [Fact]
     public void AReadOfTheFolderDoesNotWaitForAHeldStaging()
     {
         using var native = new FakeSavesTable();
-        SaveWriter.HoldLimit = TimeSpan.FromSeconds(20);
+        SaveWriter.HoldLimit = TimeSpan.FromMinutes(5);                // longer than the drain below waits
         FiveBundles(1);
         Save(1, 100);
         Written();
         Set(0, 9);
         Dispatch(SavesNative.EvSaving, 200, 2);
-        var sw = Stopwatch.StartNew();
         Written();                                                     // a drain (a world close, the shutdown) writes it now
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"the drain waited {sw.Elapsed.TotalMilliseconds:F0} ms");
         Assert.True(File.Exists(Pending(2)), "error the pending manifest of 2 is not there");
     }
 
@@ -281,19 +312,29 @@ public sealed class SaveIoTests : IDisposable
     public void ASlowRenameHoldsTheWorldWriteNotTheTickThreadAndTheSaveIsWrittenOnce()
     {
         using var native = new FakeSavesTable();
+        SaveWriter.HoldLimit = Long;                                   // only the snapshot staging replaces the request's
         FiveBundles(1);
         Save(1, 100);
         Written();
         var tick = Environment.CurrentManagedThreadId;
-        var ops = new Ops { Then = op => { if (op == "rename" && Environment.CurrentManagedThreadId != tick) Thread.Sleep(600); } };
+        var gate = new ManualResetEventSlim();
+        _gates.Add(gate);
+        var gaveUp = false;
+        var ops = new Ops
+        {
+            Then = op =>
+            {
+                if (op == "rename" && Environment.CurrentManagedThreadId != tick && !gate.Wait(Long)) gaveUp = true;
+            },
+        };
         WorldStore.IoHook = ops.Hook;
         Set(0, 11);
-        var sw = Stopwatch.StartNew();
-        Dispatch(SavesNative.EvSaving, 200, 2);
+        Dispatch(SavesNative.EvSaving, 200, 2);                        // both return while the disk does not finish a rename
         Dispatch(SavesNative.EvSnapshot, 201, 2, saveSeq: 200);
-        Assert.True(sw.Elapsed < TimeSpan.FromMilliseconds(500), $"the tick thread spent {sw.Elapsed.TotalMilliseconds:F0} ms");
-        var waited = FakeSavesTable.WaitLikeTheWorldWrite(Long);
-        Assert.True(waited >= TimeSpan.FromMilliseconds(1000), $"the world write went after {waited.TotalMilliseconds:F0} ms");
+        Assert.False(gaveUp, "error the tick thread waited for the disk");
+        Assert.Throws<TimeoutException>(() => FakeSavesTable.WaitLikeTheWorldWrite(TimeSpan.Zero));
+        gate.Set();
+        FakeSavesTable.WaitLikeTheWorldWrite(Long);
         Is(2, ops["rename"], "ops['rename']");                                // one blob and one pending manifest: not twice
         Is(1, ops["flush"], "ops['flush']");
         Dispatch(SavesNative.EvWritten, 202, 2, saveSeq: 200, unix: 1002);
@@ -495,9 +536,13 @@ public sealed class SaveIoTests : IDisposable
         Written();
         FakeSavesTable.IoSamples.Clear();
         var tick = Environment.CurrentManagedThreadId;
+        var time = 0L;                         // the file operations' clock: only the slow renames turn it
+        DiskTime.Clock = () => Interlocked.Read(ref time);
         WorldStore.IoHook = op =>
         {
-            if (op == "rename" && Environment.CurrentManagedThreadId != tick) Thread.Sleep(300);  // a slow disk's renames
+            if (op != "rename" || Environment.CurrentManagedThreadId == tick) return;
+            Thread.Sleep(350);                                         // a slow disk's renames: the work takes this long too
+            Interlocked.Add(ref time, Stopwatch.Frequency * 3 / 10);
         };
         Set(0, 21);
         Save(2, 200);

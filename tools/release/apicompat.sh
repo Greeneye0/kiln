@@ -27,6 +27,9 @@ jobs=${KILN_CHECK_JOBS:-4}
 APICOMPAT_VERSION=10.0.113  # Microsoft.DotNet.ApiCompat.Tool, the version of the SDK this repository builds with
 say() { echo "apicompat: $*"; }
 die() { echo "apicompat: $*" >&2; exit 2; }
+# Git Bash on Windows: MSYS translates a path that is an argument of its own, not one inside the comma lists the tool and
+# the report helper take (refs below), so the folders that go into them are Windows paths (C:/...). Elsewhere: unchanged.
+winpath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }
 
 verbose=()
 while (($#)); do
@@ -52,7 +55,7 @@ if [[ -z $baseline ]]; then
   exit 3
 fi
 [[ -d $stage && -f $stage/Kiln.Api.dll ]] || die "stage dir $stage has no Kiln.Api.dll"
-stage=$(cd "$stage" && pwd)
+stage=$(winpath "$(cd "$stage" && pwd)")
 
 # The baseline: a folder, or a .nupkg unzipped under $KILN_OUT
 if [[ -f $baseline && $baseline == *.nupkg ]]; then
@@ -62,7 +65,7 @@ if [[ -f $baseline && $baseline == *.nupkg ]]; then
   baseline=$dir
 fi
 [[ -d $baseline ]] || die "KILN_API_BASELINE=$baseline is neither a folder nor a .nupkg"
-baseline=$(cd "$baseline" && pwd)
+baseline=$(winpath "$(cd "$baseline" && pwd)")
 [[ -n $(find "$baseline" -name Kiln.Api.dll -type f -print -quit) ]] || die "KILN_API_BASELINE=$baseline holds no Kiln.Api.dll"
 
 # The tool (pinned) and its Roslyn, which the report helper compiles against
@@ -86,6 +89,7 @@ fi
 droot=$(dirname "$(readlink -f "$(command -v dotnet)")")
 refpack=$(find "$droot/packs/Microsoft.NETCore.App.Ref" -mindepth 3 -maxdepth 3 -type d -path '*/10.*/ref/net10.0' 2>/dev/null | sort -V | tail -1)
 [[ -n $refpack ]] || die "no Microsoft.NETCore.App.Ref 10.x under $droot/packs"
+refpack=$(winpath "$refpack")
 
 # Pair the DLLs by name.
 # Kiln.Game.dll is never compared, on either side: it is generated per verified game build (typegen), so its public

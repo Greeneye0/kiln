@@ -4,7 +4,6 @@
 // every queued job written when the pool asks it to stop (the process exit), the synchronous path when the pool cannot
 // run it (logged once), a runner that never starts never strands a job, and the pool and the synchronous path write the
 // same files.
-using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json.Nodes;
 using Xunit;
@@ -18,6 +17,7 @@ namespace Kiln;
 public sealed class WriterPoolTests : IDisposable
 {
     private static readonly TimeSpan Long = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan Busy = TimeSpan.FromMinutes(2);  // a blocker's own limit, past the waits above
     private readonly InstanceHarness _h = new();
     private readonly Action<string>? _hook = WorldStore.IoHook;
     private readonly IKilnBackend _backend = Backend.Current;
@@ -32,6 +32,8 @@ public sealed class WriterPoolTests : IDisposable
         Assert.True(Store.Writer.Stop("test start"), "the writer did not stop");  // no runner of an earlier test
         Store.Writer.ForgetLoggedFallbacks();                                     // "logged once" counts from here
         Backend.Current = _log;
+        // A runner a busy machine starts late stays the runner; the tests of the start check set their own grace.
+        SetKnob("StartGrace", Long);
     }
 
     public void Dispose()
@@ -125,6 +127,15 @@ public sealed class WriterPoolTests : IDisposable
     }
 
     private static void Until(Func<bool> condition, string what) => Assert.True(SpinWait.SpinUntil(condition, Long), what);
+
+    /// <summary>Sets <paramref name="gate"/> once someone waits for the writer (a synchronous job, a drain, a reader), so
+    /// the waiting a test checks has begun. On a thread of its own: the test's thread is the one that waits.</summary>
+    private static void ReleaseWhenAwaited(ManualResetEventSlim gate) => new Thread(() =>
+    {
+        while (!gate.IsSet)
+            if (SaveWriter.Shared.Awaited) gate.Set();
+            else Thread.Sleep(1);
+    }) { IsBackground = true }.Start();
 
     // ---- the runner ----
 
@@ -400,6 +411,7 @@ public sealed class WriterPoolTests : IDisposable
                     Thread.Sleep(3);
                 }
             });
+            Until(() => Volatile.Read(ref reads) > 0, "the reader never got in");
             for (uint gen = 1; gen <= 8; gen++)
             {
                 Bundles((int)gen * 10);
@@ -410,7 +422,6 @@ public sealed class WriterPoolTests : IDisposable
             Assert.True(other.Wait(Long));
             Written();
             Assert.Equal(0, Volatile.Read(ref overlaps));             // one job (or reader) at a time, whoever runs it
-            Assert.True(Volatile.Read(ref reads) > 0);
             Assert.Equal(FakeSavesTable.Issued, FakeSavesTable.Done);
             lock (offTick)
             {
@@ -468,21 +479,15 @@ public sealed class WriterPoolTests : IDisposable
             // thread at the exit); the freeze ends while it waits
             var tick = Environment.CurrentManagedThreadId;
             var shutdownThreads = new List<int>();
-            var clock = Stopwatch.StartNew();
-            var thaw = Task.Run(() =>
-            {
-                Thread.Sleep(300);
-                gate.Set();
-            });
+            ReleaseWhenAwaited(gate);
             Bundles(30);
             Dispatch(SavesNative.EvSaving, 300, 3, reason: SaveReason.Shutdown);
-            Assert.True(clock.ElapsedMilliseconds >= 250, "the shutdown save's staging did not wait for the job before it");
+            Assert.True(gate.IsSet, "the shutdown save's staging did not wait for the job before it");
             Assert.True(File.Exists(Pending(3)));                    // on disk before the pump returned
             WorldStore.IoHook = _ => { lock (shutdownThreads) shutdownThreads.Add(Environment.CurrentManagedThreadId); };
             Dispatch(SavesNative.EvSnapshot, 301, 3, saveSeq: 300, reason: SaveReason.Shutdown);
             FakeSavesTable.WaitLikeTheWorldWrite(Long);
             Dispatch(SavesNative.EvWritten, 302, 3, saveSeq: 300, unix: 1003, reason: SaveReason.Shutdown);
-            Assert.True(thaw.Wait(Long));
             // when the pump returns (the process may end now) everything is on disk and the own thread is going
             Assert.True(Store.Writer.Idle);
             Assert.True(File.Exists(Confirmed(3, 1003)));
@@ -528,15 +533,28 @@ public sealed class WriterPoolTests : IDisposable
             Written();
             // world A's last autosave is still being written on the own thread (slow renames) when the game closes it
             var aOps = new List<(int Thread, string Op)>();
+            var confirming = false;
+            var release = new ManualResetEventSlim();
+            var held = new ManualResetEventSlim();
+            _gates.Add(release);
             WorldStore.IoHook = op =>
             {
                 lock (aOps) aOps.Add((Environment.CurrentManagedThreadId, op));
-                if (op == "rename" && Environment.CurrentManagedThreadId != tick) Thread.Sleep(60);
+                if (op != "delete" || Environment.CurrentManagedThreadId == tick || !Volatile.Read(ref confirming)) return;
+                held.Set();
+                release.Wait(Long);
             };
             Bundles(10);
-            Save(2);
-            Assert.False(Store.Writer.Idle);                       // its confirmation (and pruning) are still going
+            Dispatch(SavesNative.EvSaving, 200, 2);
+            Dispatch(SavesNative.EvSnapshot, 201, 2, saveSeq: 200);
+            FakeSavesTable.WaitLikeTheWorldWrite(Long);
+            Volatile.Write(ref confirming, true);
+            Dispatch(SavesNative.EvWritten, 202, 2, saveSeq: 200, unix: 1002);
+            Assert.True(held.Wait(Long), "the own thread never got there");
+            Assert.False(Store.Writer.Idle);                       // its confirmation is still going
+            ReleaseWhenAwaited(release);
             Store.CloseWorld();                                    // the hosted world closes: it waits for them
+            Assert.True(release.IsSet, "the close did not wait for the writer");
             Assert.True(Store.Writer.Idle);
             Assert.True(File.Exists(Confirmed(2, 1002)));
             Assert.False(File.Exists(Pending(2)));
@@ -612,7 +630,7 @@ public sealed class WriterPoolTests : IDisposable
         var blockers = Enumerable.Range(0, 4).Select(i => new ComponentTask(0x88000 + (ulong)i, "other", "blocker", _ =>
         {
             Interlocked.Increment(ref running);
-            release.Wait(Long);
+            release.Wait(Busy);
         }).Start()).ToList();
         Until(() => Volatile.Read(ref running) == 4, "the blockers hold every worker");
         Bundles(10);
@@ -621,8 +639,7 @@ public sealed class WriterPoolTests : IDisposable
         Assert.True(Store.Writer.Started);
         // review 1: the world write must not wait out its own 6 s bound (and then go without the manifest): Kiln.Saves'
         // start check writes the queued staging once the runner has not started within the grace
-        var waited = FakeSavesTable.WaitLikeTheWorldWrite(TimeSpan.FromSeconds(5));
-        Assert.True(waited < TimeSpan.FromSeconds(4), $"the world write waited {waited.TotalMilliseconds:F0} ms");
+        FakeSavesTable.WaitLikeTheWorldWrite(Long);
         Assert.True(File.Exists(Pending(2)));
         Assert.Contains(_log.Lines, l => l.Text.StartsWith("Kiln.Saves: staged mod data generation 2", StringComparison.Ordinal) &&
                                          l.Text.Contains("start check (the writer's pool task had not started)"));
@@ -677,7 +694,7 @@ public sealed class WriterPoolTests : IDisposable
         var blockers = Enumerable.Range(0, 4).Select(i => new ComponentTask(0x89000 + (ulong)i, "other", "blocker", _ =>
         {
             Interlocked.Increment(ref running);
-            release.Wait(Long);
+            release.Wait(Busy);
         }).Start()).ToList();
         Until(() => Volatile.Read(ref running) == 4, "the blockers hold every worker");
         lock (off) off.Clear();
@@ -687,7 +704,7 @@ public sealed class WriterPoolTests : IDisposable
             Dispatch(SavesNative.EvSaving, 200, 2);
             Dispatch(SavesNative.EvSnapshot, 201, 2, saveSeq: 200);
         });
-        FakeSavesTable.WaitLikeTheWorldWrite(TimeSpan.FromSeconds(5));
+        FakeSavesTable.WaitLikeTheWorldWrite(Long);
         Assert.Contains(_log.Lines, l => l.Text.Contains("start check (the writer's pool task had not started)"));
         lock (off)
         {
@@ -727,17 +744,15 @@ public sealed class WriterPoolTests : IDisposable
     {
         const ulong exiting = 0xE818;
         ComponentTask.Owners = c => c == SaveWriter.Component ? exiting : 0;
-        SetKnob("IdleLinger", TimeSpan.FromSeconds(30));  // a runner that would wait long for its next job
+        SetKnob("IdleLinger", TimeSpan.FromMinutes(10));  // far past this test's wait
         using var native = new FakeSavesTable();
         Bundles(1);
         Save(1);
         Written();
         var runner = Store.Writer.Runner;
         Assert.NotNull(runner);
-        var clock = Stopwatch.StartNew();
         TestPool.Pool.SealOwner(exiting);                 // the exit: the pool asks it to stop while it waits
-        Assert.True(runner!.WaitEnded(Long));
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(2), $"it ended {clock.ElapsedMilliseconds} ms after the stop (the pool's exit waits 500 ms)");
+        Assert.True(runner!.WaitEnded(Long), "it waited out its linger");
         Assert.False(Store.Writer.Started);
         Assert.True(File.Exists(Confirmed(1, 1001)));
     }
@@ -759,7 +774,7 @@ public sealed class WriterPoolTests : IDisposable
         var blockers = Enumerable.Range(0, 4).Select(i => new ComponentTask(0x89000 + (ulong)i, "other", "blocker", _ =>
         {
             Interlocked.Increment(ref running);
-            release.Wait(Long);
+            release.Wait(Busy);
         }).Start()).ToList();
         Until(() => Volatile.Read(ref running) == 4, "the blockers hold every worker");
         Bundles(10);
@@ -770,7 +785,7 @@ public sealed class WriterPoolTests : IDisposable
         TestPool.Pool.SealOwner(exiting);                          // the exit: the queued runner is cancelled, never runs
         Until(() => runner!.IsTerminal, "the queued runner ended cancelled");
         Assert.Equal(KilnTaskState.Cancelled, runner!.State);
-        FakeSavesTable.WaitLikeTheWorldWrite(TimeSpan.FromSeconds(5));  // the start check wrote the staging
+        FakeSavesTable.WaitLikeTheWorldWrite(Long);  // the start check wrote the staging
         Assert.True(File.Exists(Pending(2)));
         Dispatch(SavesNative.EvWritten, 202, 2, saveSeq: 200, unix: 1002);  // the pool takes no task now: written here
         Assert.True(File.Exists(Confirmed(2, 1002)));

@@ -301,7 +301,8 @@ public sealed partial class PlayerStorageStoreTests
             unblock = Task.Run(() =>
             {
                 reached.Wait(TimeSpan.FromSeconds(10));
-                Thread.Sleep(200);
+                // the read goes on only once the shutdown waits for the writer
+                while (!release.IsSet && !SaveWriter.Shared.Awaited) Thread.Sleep(1);
                 release.Set();
             });
             typeof(SavesRuntime).GetMethod("Dispatch", Hidden)!.Invoke(null,

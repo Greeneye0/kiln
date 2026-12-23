@@ -211,6 +211,11 @@ def load_types(root):
     return types
 
 
+def repo_path(path, root):
+    """path relative to root with forward slashes on every system: citations, messages and git take that form."""
+    return os.path.relpath(path, root).replace("\\", "/")
+
+
 def source_files(root):
     for d in SRC_DIRS:
         for dp, dn, fn in os.walk(os.path.join(root, d)):
@@ -235,7 +240,7 @@ def scan_code(root):
             for i, ln in enumerate(text.split("\n"), 1):
                 for s in LITERAL.findall(ln):
                     if ROW_LIKE.match(s) and not FILE_LIKE.search(s):
-                        reported.setdefault(s, f"{os.path.relpath(f, root)}:{i}")
+                        reported.setdefault(s, f"{repo_path(f, root)}:{i}")
     return literals, reported
 
 
@@ -243,12 +248,13 @@ def code_rows(root):
     """name -> where, for the rows the code declares outright: services, caps.cpp's core rows, gate names."""
     rows = {}
     for f in sorted(glob.glob(os.path.join(root, "native/**/*.h"), recursive=True)):
-        if "/tests/" in f or "third_party" in f:
+        rel = repo_path(f, root)
+        if "/tests/" in rel or "third_party" in rel:
             continue
         with open(f, encoding="utf-8", errors="replace") as fh:
             t = fh.read()
         for m in re.finditer(r'#define\s+KILN_\w+_SERVICE\s+"([^"]+)"', t):
-            rows.setdefault(m.group(1), f"{os.path.relpath(f, root)}:{t.count(chr(10), 0, m.start()) + 1}")
+            rows.setdefault(m.group(1), f"{repo_path(f, root)}:{t.count(chr(10), 0, m.start()) + 1}")
     caps = os.path.join(root, "native/core/src/services/caps.cpp")
     if os.path.isfile(caps):
         with open(caps, encoding="utf-8") as fh:
@@ -262,7 +268,7 @@ def code_rows(root):
         with open(f, encoding="utf-8") as fh:
             t = fh.read()
         for m in re.finditer(r'"name"\s*:\s*"([^"]+)"', t):
-            rows.setdefault(m.group(1), f"{os.path.relpath(f, root)}:{t.count(chr(10), 0, m.start()) + 1}")
+            rows.setdefault(m.group(1), f"{repo_path(f, root)}:{t.count(chr(10), 0, m.start()) + 1}")
     return rows
 
 
@@ -274,7 +280,7 @@ def load_manifest(root, rep):
         base = os.path.basename(f)
         if base == "not-rows.json":
             continue
-        rel = os.path.relpath(f, root)
+        rel = repo_path(f, root)
         try:
             with open(f, encoding="utf-8") as fh:
                 d = json.load(fh)
@@ -665,7 +671,7 @@ def load_anchors(root, rep, areas):
     """area -> {citation: (snippet, offset)} from sigdb/capabilities/anchors/<area>.json."""
     out = {}
     for f in sorted(glob.glob(os.path.join(root, ANCHOR_DIR, "*.json"))):
-        rel = os.path.relpath(f, root)
+        rel = repo_path(f, root)
         area = os.path.basename(f)[:-5]
         try:
             with open(f, encoding="utf-8") as fh:
@@ -762,7 +768,7 @@ def write_anchors(root, area, anchors):
             os.remove(p)
         return
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w", encoding="utf-8") as fh:
+    with open(p, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(dump_anchors(area, anchors))
 
 
@@ -796,7 +802,7 @@ def rewrite_manifest(path, change):
     if n:
         if strip_cites(json.loads(new_text)) != strip_cites(json.loads(text)):
             raise SystemExit(f"capdeps: {path}: a rewrite would change more than citations; nothing written")
-        with open(path, "w", encoding="utf-8") as fh:
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(new_text)
     return n
 
@@ -835,7 +841,7 @@ def fix(root, source):
             r = place(src, p[1], p[2], *anc)
             if r[0] == "moved":
                 moves[cite] = format_cite(p[0], r[1], r[2])
-                print(f"capdeps: FIX {os.path.relpath(path, root)}: {cite} -> {moves[cite]} "
+                print(f"capdeps: FIX {repo_path(path, root)}: {cite} -> {moves[cite]} "
                       f"(its anchor {json.dumps(anc[0], ensure_ascii=False)} is on line {r[3]})")
         if not moves:
             continue
@@ -1059,7 +1065,7 @@ def anchor(root, source):
     anchored = rewritten = 0
     left, spread = [], []
     for area, path, d in found:
-        rel = os.path.relpath(path, root)
+        rel = repo_path(path, root)
         have = dict(anchors.get(area, {}))
         todo = []          # (manifest line, citation, file, first, last) of every occurrence with no anchor
         with open(path, encoding="utf-8") as fh:

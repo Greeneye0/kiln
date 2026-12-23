@@ -159,7 +159,7 @@ internal sealed class InstanceHarness : IDisposable
     }
 
     /// <summary>Kiln.Saves' writer has every file of the saves so far on disk (it writes them off the tick thread).</summary>
-    public static void Written() => Assert.True(Store.Writer.Drain("test"), "the writer did not finish");
+    public static void Written() => Assert.True(Store.Writer.Drain("test", TimeSpan.FromMinutes(1)), "the writer did not finish");
 
     public JsonObject? Bundle(uint revision, string scope)
     {

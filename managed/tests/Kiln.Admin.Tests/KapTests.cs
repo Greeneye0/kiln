@@ -61,7 +61,7 @@ public sealed class KapTests : AdminTest
         Assert.True(a.Sub("metrics")["ok"]!.GetValue<bool>());
         Assert.True(Eventually(() => _tcp.WantsMetrics));
         _tcp.OfferMetrics(Window());
-        var push = a.Next(f => f["t"]?.GetValue<string>() == "push" && f["topic"]?.GetValue<string>() == "metrics", 3000);
+        var push = a.Next(f => f["t"]?.GetValue<string>() == "push" && f["topic"]?.GetValue<string>() == "metrics");
         Assert.Equal(1, push["seq"]!.GetValue<int>());
         var d = push["data"]!;
         Assert.Equal(1_700_000_000_000, d["at"]!.GetValue<long>());
@@ -74,7 +74,7 @@ public sealed class KapTests : AdminTest
         Assert.Equal(Environment.ProcessorCount, d["cpu"]!["cores"]!.GetValue<int>());
         Assert.Equal(3, d["players"]!.GetValue<int>());
         _tcp.OfferMetrics(Window());
-        Assert.Equal(2, a.Next(f => f["topic"]?.GetValue<string>() == "metrics", 3000)["seq"]!.GetValue<int>());
+        Assert.Equal(2, a.Next(f => f["topic"]?.GetValue<string>() == "metrics")["seq"]!.GetValue<int>());
         Thread.Sleep(300);
         Assert.Empty(b.Seen(f => f["topic"]?.GetValue<string>() == "metrics"));
 
@@ -177,6 +177,6 @@ public sealed class KapTests : AdminTest
     {
         using var c = Connect();
         _tcp.Stop("restart");
-        Assert.Equal("restart", c.Next(f => f["t"]?.GetValue<string>() == "bye", 3000)["reason"]!.GetValue<string>());
+        Assert.Equal("restart", c.Next(f => f["t"]?.GetValue<string>() == "bye")["reason"]!.GetValue<string>());
     }
 }

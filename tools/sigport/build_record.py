@@ -65,7 +65,7 @@ def codeview(raw):
 def definition_files(side, symbols_dir=SYMBOLS):
     """[(service, doc)] in the core's load order: <side>.json as "core", then each composed <side>.d file by stem."""
     symbols_dir = Path(symbols_dir)
-    files = [(CORE, json.loads((symbols_dir / f"{side}.json").read_text()))]
+    files = [(CORE, json.loads((symbols_dir / f"{side}.json").read_text(encoding="utf-8")))]
     files += [(Path(name).stem, doc) for name, doc, _src in compose(side, symbols_dir)]
     return files
 
@@ -378,13 +378,13 @@ def collect(server_dir, boot, services, lab="", date=None, earlier_logs=()):
     services loaded (kiln.log) and how each service's test mods ended. services: {sigdb file stem: [test mod ids]}.
     earlier_logs: the kiln.log of the earlier boots of a test that runs over several boots, read first."""
     k = Path(server_dir) / "kiln"
-    rep = json.loads((k / "logs" / "sigdb-report.json").read_text())
+    rep = json.loads((k / "logs" / "sigdb-report.json").read_text(encoding="utf-8"))
     def read(p):
         return Path(p).read_text(encoding="utf-8", errors="replace").replace("\r", "")
     log = "".join(read(p) for p in earlier_logs) + read(k / "logs" / "kiln.log")
     cfg = {}
     if (k / "kiln.json").is_file():
-        cfg = json.loads((k / "kiln.json").read_text())
+        cfg = json.loads((k / "kiln.json").read_text(encoding="utf-8"))
     side = "client" if "enshrouded.pdb" in log and "enshrouded_server.pdb" not in log else "server"
     m = re.search(r"side: (server|client)", log)
     if m:
@@ -828,7 +828,7 @@ def main_qualify(argv):
     path = record_path(a.side, a.sha256, a.builds)
     if not path.is_file():
         ap.error(f"no record {path}")
-    rec = json.loads(path.read_text())
+    rec = json.loads(path.read_text(encoding="utf-8"))
     qualified = dict(rec.get("qualified") or {})
     lines = []
     if not a.name and not a.drop:
@@ -1192,7 +1192,7 @@ def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, mu
             lines.append(f"FAIL {side}: no build record in {Path(builds_dir) / side}")
             ok = False
             continue
-        texts = {p: p.read_text() for p in files}
+        texts = {p: p.read_text(encoding="utf-8") for p in files}
         recs = [(p, json.loads(texts[p])) for p in files]
         top_path, top = newest(recs)
         # An offline port can be newer than the build players run. External build
@@ -1340,9 +1340,9 @@ def main_apply(argv):
     ap.add_argument("--record", help="default: sigdb/builds/<side>/<sha256>.json of the results")
     ap.add_argument("--builds", default=str(BUILDS), help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
-    results = [json.loads(Path(p).read_text()) for p in a.results]
+    results = [json.loads(Path(p).read_text(encoding="utf-8")) for p in a.results]
     path = Path(a.record) if a.record else record_path(results[0]["side"], results[0]["sha256"], a.builds)
-    rec = json.loads(path.read_text())
+    rec = json.loads(path.read_text(encoding="utf-8"))
     done, failed = apply(rec, results)
     write(path, rec)
     for ln in done:
@@ -1389,7 +1389,7 @@ def main_carry(argv):
     ap.add_argument("--level", default="lab", choices=["lab", "seen"])
     ap.add_argument("-o", "--out", required=True)
     a = ap.parse_args(argv)
-    write(a.out, carry(json.loads(Path(a.old_record).read_text()), a.date, a.evidence, a.level))
+    write(a.out, carry(json.loads(Path(a.old_record).read_text(encoding="utf-8")), a.date, a.evidence, a.level))
     print(f"{a.out}: carry {a.level} from {a.old_record}")
     return 0
 
@@ -1442,7 +1442,7 @@ def main(argv=None):
             ap.error("--refresh never changes verified")
         if not out.is_file():
             ap.error(f"--refresh: no record {out}")
-        old = json.loads(out.read_text())
+        old = json.loads(out.read_text(encoding="utf-8"))
         holds_of(old)  # a bad --hold or --unhold stops here, before anything is resolved or written
         rec, rep = refresh(old, a.side, a.exe, a.symbols, a.demote_changed)
         rec, hold_lines = holds_of(rec)
@@ -1473,17 +1473,17 @@ def main(argv=None):
             for ln in hold_problems(rec["holds"], features, caps):
                 print(f"warning: {ln}")
         text = json.dumps(rec, indent=2) + "\n"
-        if out.read_text() == text:
+        if out.read_text(encoding="utf-8") == text:
             print(f"{out}: unchanged; {summary(rec, a.symbols)}")
             return 0
         out.write_text(text)
         print(f"{out}: refreshed; {summary(rec, a.symbols)}")
         return 0
-    if out.is_file() and any(lv in ("lab", "seen") for _s, lv in name_levels(json.loads(out.read_text())).values()):
+    if out.is_file() and any(lv in ("lab", "seen") for _s, lv in name_levels(json.loads(out.read_text(encoding="utf-8"))).values()):
         ap.error(f"{out} holds lab or seen levels: use --refresh (a new record would drop them)")
-    if out.is_file() and json.loads(out.read_text()).get("holds"):
+    if out.is_file() and json.loads(out.read_text(encoding="utf-8")).get("holds"):
         ap.error(f"{out} has holds: use --refresh (a new record would drop them and turn those features on)")
-    if out.is_file() and json.loads(out.read_text()).get("qualified"):
+    if out.is_file() and json.loads(out.read_text(encoding="utf-8")).get("qualified"):
         ap.error(f"{out} has qualified entries: use --refresh (a new record would drop them and turn those off)")
     holds_of({})  # a bad --hold stops here, before anything is written
     rec, hold_lines = holds_of(fresh(a.side, a.exe, a.steam_build, a.svn, a.verified, a.note, a.symbols))

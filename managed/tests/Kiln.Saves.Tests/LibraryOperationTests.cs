@@ -61,7 +61,7 @@ public sealed partial class LibraryDomainTests
                 applied = Record.Exception(() => { wallet.Apply(permit, _world.Applied.Add); });
             });
             worker.Start();
-            Assert.True(worker.Join(TimeSpan.FromSeconds(5)));
+            Assert.True(worker.Join(TimeSpan.FromSeconds(30)));
             Assert.Empty(_world.Applied);
             foreach (var error in new[] { opened, read, applied })
                 Assert.Contains("tick thread", Assert.IsType<InvalidOperationException>(error).Message);

@@ -4,7 +4,6 @@
 // manifest comes before its confirmation, a crash at any point of the writer leaves what a crash left before, and a
 // reload, a world close or the shutdown save waits for what is still being written. A "crash" here is the writer frozen
 // on one file operation while the test copies the folder, which is what kill -9 at that moment leaves on disk.
-using System.Diagnostics;
 using System.Reflection;
 using Xunit;
 using static Kiln.InstanceHarness;
@@ -21,12 +20,19 @@ public class WriterOrderTests : IDisposable
 
     private readonly List<Freeze> _freezes = [];
 
+    private readonly TimeSpan _grace = SaveWriter.StartGrace;
+
+    // A runner a busy machine starts late stays the runner: past its grace the next jobs would run on the test's thread,
+    // which no freeze stops.
+    public WriterOrderTests() => SaveWriter.StartGrace = Long;
+
     public virtual void Dispose()
     {
         GC.SuppressFinalize(this);
         WorldStore.IoHook = _hook;
         foreach (var f in _freezes) f.Release();  // a test that failed while the writer was frozen lets it go on
         _h.Dispose();
+        SaveWriter.StartGrace = _grace;
         foreach (var c in _copies)
             try
             {
@@ -58,11 +64,12 @@ public class WriterOrderTests : IDisposable
     private static readonly TimeSpan Long = TimeSpan.FromSeconds(30);
 
     /// <summary>A whole save through the events, the world write waiting as kiln.saves' barrier makes it wait.</summary>
-    private static void SaveThroughEvents(uint gen, ulong seq, SaveReason reason = SaveReason.Autosave)
+    private static void SaveThroughEvents(uint gen, ulong seq, SaveReason reason = SaveReason.Autosave, Action? beforeTheConfirmation = null)
     {
         Dispatch(SavesNative.EvSaving, seq, gen, reason: reason);
         Dispatch(SavesNative.EvSnapshot, seq + 1, gen, saveSeq: seq, reason: reason);
         FakeSavesTable.WaitLikeTheWorldWrite(Long);
+        beforeTheConfirmation?.Invoke();
         Dispatch(SavesNative.EvWritten, seq + 2, gen, saveSeq: seq, unix: 1000 + gen, reason: reason);
     }
 
@@ -81,13 +88,27 @@ public class WriterOrderTests : IDisposable
             {
                 if (o != op || Environment.CurrentManagedThreadId == tickThread || Interlocked.Increment(ref _seen) != nth) return;
                 _reached.Set();
-                _gate.Wait(hold);  // never for good: a failed test must not leave the writer stuck for the next ones
+                if (!_gate.Wait(hold)) GaveUp = true;  // never for good: a failed test must not leave the writer stuck
             };
         }
 
         public void Reached() => Assert.True(_reached.Wait(Long), "the writer never got there");
 
         public void Release() => _gate.Set();
+
+        public bool Released => _gate.IsSet;
+
+        /// <summary>The hold ran out before anyone released the writer: what was checked waited for the disk.</summary>
+        public bool GaveUp { get; private set; }
+
+        /// <summary>Releases the writer once it stands here and someone waits for it (a drain, a reader, a stop), so the
+        /// waiting a test checks has begun. On a thread of its own: the test's thread is the one that waits.</summary>
+        public void ReleaseWhenAwaited() => new Thread(() =>
+        {
+            while (!Released)
+                if (_reached.IsSet && SaveWriter.Shared.Awaited) Release();
+                else Thread.Sleep(1);
+        }) { IsBackground = true }.Start();
     }
 
     private Freeze FreezeAt(string op, int nth = 1, TimeSpan? gate = null)
@@ -138,11 +159,10 @@ public class WriterOrderTests : IDisposable
         freeze.Reached();
         Assert.True(FakeSavesTable.Issued > FakeSavesTable.Done);   // kiln.saves holds the world write: the writer is behind
         Assert.False(File.Exists(Pending(2)));
-        var start = Stopwatch.StartNew();
-        var write = Task.Run(() => FakeSavesTable.WaitLikeTheWorldWrite(Long));
-        Assert.False(write.Wait(300));                         // the world write does not go while the manifest is not there
+        // the world write does not go while the manifest is not there
+        Assert.Throws<TimeoutException>(() => FakeSavesTable.WaitLikeTheWorldWrite(TimeSpan.Zero));
         freeze.Release();
-        write.Wait(Long);
+        FakeSavesTable.WaitLikeTheWorldWrite(Long);
         Assert.True(File.Exists(Pending(2)));                  // when it may go, the pending manifest is on disk
         Assert.Equal(FakeSavesTable.Issued, FakeSavesTable.Done);
         Dispatch(SavesNative.EvWritten, 202, 2, saveSeq: 200, unix: 1002);
@@ -260,22 +280,23 @@ public class WriterOrderTests : IDisposable
             var freeze = FreezeAt("list");                  // pruning's first folder listing
             Dispatch(SavesNative.EvWritten, 202, 2, saveSeq: 200, unix: 1002);
             freeze.Reached();
+            var tick = Environment.CurrentManagedThreadId;
+            var after = new List<string>();                  // the writer's file operations from here on
             WorldStore.IoHook = op =>
             {
-                // The first existence check starts the staging. Delay only the pruning under
-                // test, leaving that staging's own blob verification at normal speed.
-                if (op == "check") WorldStore.IoHook = _hook;
-                else if (op is "list" or "read") Thread.Sleep(400);
+                if (Environment.CurrentManagedThreadId != tick)
+                    lock (after) after.Add(op);
             };
             Set(0, 50);
             Dispatch(SavesNative.EvSaving, 300, 3);           // a staging comes while pruning runs
             Dispatch(SavesNative.EvSnapshot, 301, 3, saveSeq: 300);   // (the save's last staging: the world write waits for it)
             freeze.Release();
-            var waited = FakeSavesTable.WaitLikeTheWorldWrite(Long);
-            // the rest of pruning would take 4 x 400 ms (two manifests read, two folders listed); it stops at its next file
-            Assert.True(waited < TimeSpan.FromMilliseconds(1000), $"the world write waited {waited.TotalMilliseconds:F0} ms behind pruning");
+            FakeSavesTable.WaitLikeTheWorldWrite(Long);
             Written();
             WorldStore.IoHook = _hook;
+            // pruning stops at its next file: after the listing it stood on, the writer's next operation is the staging's
+            // first look for a blob, not another of pruning's reads, listings or deletes
+            Assert.Equal("check", after.First(op => op != "folder"));
             Assert.Contains("(stopped for a staging; it runs again at the next confirmation)", log.Single("Kiln.Saves: confirmed mod data generation 2 ").Text);
             FakeSavesTable.WaitLikeTheWorldWrite(Long);
             _h.WriteCurrentWorld(3);
@@ -301,10 +322,13 @@ public class WriterOrderTests : IDisposable
         SaveThroughEvents(1, 100);
         Written();
         Set(4, 60);
-        WorldStore.IoHook = op => Thread.Sleep(op == "create" ? 300 : 0);
-        SaveThroughEvents(2, 200);                             // its confirmation is being written
+        Freeze? freeze = null;                                 // its confirmation stops before deleting the pending file
+        SaveThroughEvents(2, 200, beforeTheConfirmation: () => freeze = FreezeAt("delete"));
+        freeze!.Reached();
         Assert.False(Store.Writer.Idle);
+        freeze.ReleaseWhenAwaited();
         Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld()));   // the load waited for it
+        Assert.True(freeze.Released, "the load did not wait for the writer");
         Assert.Equal(60, Value(Store, 4));
         Assert.False(File.Exists(Pending(2)));
     }
@@ -317,16 +341,30 @@ public class WriterOrderTests : IDisposable
         SaveThroughEvents(1, 100);
         Written();
         Set(1, 70);
-        WorldStore.IoHook = op => Thread.Sleep(op == "create" ? 200 : 0);
-        SaveThroughEvents(2, 200, SaveReason.Shutdown);       // the process ends soon after: the tick thread waits for it
-        Assert.True(Store.Writer.Idle);
-        Assert.True(File.Exists(Confirmed(2, 1002)));
-        Set(2, 80);
-        SaveThroughEvents(3, 300);                             // an autosave's confirmation, then the world closes
-        Assert.False(Store.Writer.Idle);
-        Store.CloseWorld();
-        Assert.True(Store.Writer.Idle);
-        Assert.True(File.Exists(Confirmed(3, 1003)));
+        var limit = SaveWriter.DrainLimit;
+        try
+        {
+            SaveWriter.DrainLimit = Long;
+            // The process ends soon after: the tick thread waits for it. (With the pool off it writes the confirmation
+            // itself, and no freeze stops that thread.)
+            SaveThroughEvents(2, 200, SaveReason.Shutdown, () => FreezeAt("delete").ReleaseWhenAwaited());
+            Assert.True(Store.Writer.Idle);
+            Assert.True(File.Exists(Confirmed(2, 1002)));
+            Set(2, 80);
+            Freeze? freeze = null;                             // an autosave's confirmation, then the world closes
+            SaveThroughEvents(3, 300, beforeTheConfirmation: () => freeze = FreezeAt("delete"));
+            freeze!.Reached();
+            Assert.False(Store.Writer.Idle);
+            freeze.ReleaseWhenAwaited();
+            Store.CloseWorld();
+            Assert.True(freeze.Released, "the close did not wait for the writer");
+            Assert.True(Store.Writer.Idle);
+            Assert.True(File.Exists(Confirmed(3, 1003)));
+        }
+        finally
+        {
+            SaveWriter.DrainLimit = limit;
+        }
         WorldStore.IoHook = _hook;
         var after = StartOn(_h.Root, 3);
         Assert.Equal(DataMatch.Exact, after.Match);
@@ -340,13 +378,20 @@ public class WriterOrderTests : IDisposable
     {
         using var native = new FakeSavesTable(barrier, appended);
         FiveBundles(1);
-        WorldStore.IoHook = op => Thread.Sleep(op == "rename" ? 100 : 0);
+        var tick = Environment.CurrentManagedThreadId;
+        var elsewhere = new List<string>();                    // file operations off the tick thread
+        WorldStore.IoHook = op =>
+        {
+            if (Environment.CurrentManagedThreadId != tick)
+                lock (elsewhere) elsewhere.Add(op);
+        };
         Dispatch(SavesNative.EvSaving, 100, 1);
         Assert.True(File.Exists(Pending(1)));                  // on disk before the game's snapshot, as before
         Assert.Equal(0L, FakeSavesTable.ProgressCalls);
         Dispatch(SavesNative.EvSnapshot, 101, 1, saveSeq: 100);
         Dispatch(SavesNative.EvWritten, 102, 1, saveSeq: 100, unix: 1001);
         WorldStore.IoHook = _hook;
+        Assert.Empty(elsewhere);
         Assert.Equal(DataMatch.Exact, _h.Restart(1, new FakeInstanceWorld()));
     }
 
@@ -356,16 +401,19 @@ public class WriterOrderTests : IDisposable
         // The seam an executor of Kiln's own can take over: start (the first job), enqueue, drain, stop.
         using var native = new FakeSavesTable();
         FiveBundles(1);
-        WorldStore.IoHook = op => Thread.Sleep(op == "create" ? 100 : 0);
-        SaveThroughEvents(1, 100);
+        Freeze? freeze = null;                                 // held in its first confirmation: the runner is there
+        SaveThroughEvents(1, 100, beforeTheConfirmation: () => freeze = FreezeAt("delete"));
+        freeze!.Reached();
         Assert.True(Store.Writer.Started);
-        Assert.True(Store.Writer.Stop("test"));               // its confirmation first, then the thread ends
+        freeze.ReleaseWhenAwaited();
+        Assert.True(Store.Writer.Stop("test", Long));         // its confirmation first, then the thread ends
         Assert.False(Store.Writer.Started);
         Assert.True(File.Exists(Confirmed(1, 1001)));
         Set(0, 90);
-        SaveThroughEvents(2, 200);
+        SaveThroughEvents(2, 200, beforeTheConfirmation: () => freeze = FreezeAt("delete"));
+        freeze.Reached();
         Assert.True(Store.Writer.Started);
-        WorldStore.IoHook = _hook;
+        freeze.ReleaseWhenAwaited();
         Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld()));
         Assert.Equal(90, Value(Store, 0));
     }
@@ -1501,9 +1549,9 @@ public class WriterOrderTests : IDisposable
         // back to R-1. Now (review 2) a load whose wait runs out reads nothing: deferred, then read at a pump.
         using var native = new FakeSavesTable();
         var limit = SaveWriter.DrainLimit;
+        var gate = new ManualResetEventSlim();
         try
         {
-            SaveWriter.DrainLimit = TimeSpan.FromMilliseconds(100);
             FiveBundles(1);
             SaveThroughEvents(1, 100);
             Written();
@@ -1513,7 +1561,6 @@ public class WriterOrderTests : IDisposable
             FakeSavesTable.WaitLikeTheWorldWrite(Long);
             var tick = Environment.CurrentManagedThreadId;
             var reached = new ManualResetEventSlim();
-            var gate = new ManualResetEventSlim();
             var raced = 0;
             WorldStore.IoHook = op =>
             {
@@ -1522,20 +1569,22 @@ public class WriterOrderTests : IDisposable
                     if (op == "rename" && !reached.IsSet)
                     {
                         reached.Set();                         // the confirmation, before its rename
-                        gate.Wait(TimeSpan.FromSeconds(2));
+                        gate.Wait(Long);
                     }
                     return;
                 }
                 if (op != "read" || Interlocked.Exchange(ref raced, 1) != 0) return;
                 gate.Set();                                    // the load reads: the writer finishes right now
-                var sw = Stopwatch.StartNew();
-                while (File.Exists(Pending(2)) && sw.Elapsed < TimeSpan.FromSeconds(3)) Thread.Sleep(5);
+                SpinWait.SpinUntil(() => !File.Exists(Pending(2)), Long);
             };
             Dispatch(SavesNative.EvWritten, 202, 2, saveSeq: 200, unix: 1002);
             Assert.True(reached.Wait(Long));
+            SaveWriter.DrainLimit = TimeSpan.FromMilliseconds(100);   // runs out: the writer stays where it is
             var match = _h.Restart(2, new FakeInstanceWorld());   // the world file of revision 2 is on disk
+            SaveWriter.DrainLimit = limit;
             Assert.Equal(DataMatch.None, match);                   // not read: never generation 1 for world file 2
             Assert.False(SavesRuntime.WorldDataReady);
+            gate.Set();
             Assert.True(Store.Writer.Drain("test", Long));        // the stalled confirmation finishes
             Pump();
             WorldStore.IoHook = _hook;
@@ -1544,6 +1593,7 @@ public class WriterOrderTests : IDisposable
         }
         finally
         {
+            gate.Set();
             WorldStore.IoHook = _hook;
             SaveWriter.DrainLimit = limit;
         }
@@ -1566,7 +1616,7 @@ public class WriterOrderTests : IDisposable
         var limit = SaveWriter.DrainLimit;
         try
         {
-            SaveWriter.DrainLimit = TimeSpan.FromSeconds(5);
+            SaveWriter.DrainLimit = Long;
             FiveBundles(1);
             FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
             SaveThroughEvents(1, 100);
@@ -1576,11 +1626,13 @@ public class WriterOrderTests : IDisposable
             Dispatch(SavesNative.EvSnapshot, 201, 2, saveSeq: 200);
             FakeSavesTable.WaitLikeTheWorldWrite(Long);
             FakeSavesTable.WriteWorldHeader(file, world, 2, 1002);   // the game's world write
-            var freeze = FreezeAt("rename", gate: TimeSpan.FromSeconds(1));   // the confirmation stalls 1 s
+            var freeze = FreezeAt("rename");                   // the confirmation stalls until the backup waits for it
             Dispatch(SavesNative.EvWritten, 202, 2, saveSeq: 200, unix: 1002);
             freeze.Reached();
+            freeze.ReleaseWhenAwaited();
             var backup = SavesBackups.Create("slow-disk", 2, 1002, SaveReason.Backup);   // right after the write, as Saves.Backup does
             WorldStore.IoHook = _hook;
+            Assert.True(freeze.Released, "the backup did not wait for the writer");
             Assert.Equal(5, backup.DataBundles);
             var info = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(backup.Directory, "backup.json")))!;
             Assert.NotNull(info["dataManifest"]);
@@ -1616,18 +1668,13 @@ public class WriterOrderTests : IDisposable
         var freeze = FreezeAt("delete", nth: 2);               // the confirmation deletes its pending manifest, then pruning a temp
         Dispatch(SavesNative.EvWritten, 202, 2, saveSeq: 200, unix: 1002);
         freeze.Reached();
-        WorldStore.IoHook = op =>
-        {
-            if (op == "delete") Thread.Sleep(300);             // the rest of the cleanup is slow
-        };
         Set(0, 30);
         Dispatch(SavesNative.EvSaving, 300, 3);
         freeze.Release();
-        var waited = FakeSavesTable.WaitLikeTheWorldWrite(Long);
+        FakeSavesTable.WaitLikeTheWorldWrite(Long);
         Written();
-        WorldStore.IoHook = _hook;
-        // the other 19 temp files would take 5.7 s; the cleanup stops at the next one
-        Assert.True(waited < TimeSpan.FromMilliseconds(1500), $"the world write waited {waited.TotalMilliseconds:F0} ms behind pruning's cleanup");
+        // the cleanup stopped at its next file: only the temp file it stood on is gone, the other 19 wait for the next one
+        Assert.Equal(19, Directory.GetFiles(manifests, "*.tmp-*").Length);
     }
 
     [Fact]
@@ -1669,7 +1716,6 @@ public class WriterOrderTests : IDisposable
         var limit = SaveWriter.DrainLimit;
         try
         {
-            SaveWriter.DrainLimit = TimeSpan.FromMilliseconds(200);
             FiveBundles(1);
             SaveThroughEvents(1, 100);
             Written();
@@ -1677,12 +1723,13 @@ public class WriterOrderTests : IDisposable
             Dispatch(SavesNative.EvSaving, 200, 2);
             Dispatch(SavesNative.EvSnapshot, 201, 2, saveSeq: 200);
             FakeSavesTable.WaitLikeTheWorldWrite(Long);
-            var freeze = FreezeAt("rename", gate: TimeSpan.FromSeconds(6));   // the confirmation's forced write does not return
+            var freeze = FreezeAt("rename");                   // the confirmation's forced write does not return
             Dispatch(SavesNative.EvWritten, 202, 2, saveSeq: 200, unix: 1002);
             freeze.Reached();
-            var sw = Stopwatch.StartNew();
+            SaveWriter.DrainLimit = TimeSpan.FromMilliseconds(200);
             var match = _h.Restart(2, new FakeInstanceWorld(), tick: false);
-            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"the load held the tick thread {sw.Elapsed.TotalMilliseconds:F0} ms");
+            SaveWriter.DrainLimit = limit;
+            Assert.False(freeze.GaveUp, "the load held the tick thread until the disk answered");
             Assert.Equal(DataMatch.None, match);
             Assert.False(SavesRuntime.WorldDataReady);              // unavailable, as a hosted world's data before its load
             Dispatch(SavesNative.EvSaving, 300, 3);            // a save meanwhile writes nothing over the unread data
@@ -1760,7 +1807,6 @@ public class WriterOrderTests : IDisposable
         var limit = SaveWriter.DrainLimit;
         try
         {
-            SaveWriter.DrainLimit = TimeSpan.FromMilliseconds(200);
             FiveBundles(1);
             FakeSavesTable.WriteWorldHeader(file, world, 1, 1001);
             SaveThroughEvents(1, 100);
@@ -1770,12 +1816,12 @@ public class WriterOrderTests : IDisposable
             Dispatch(SavesNative.EvSnapshot, 201, 2, saveSeq: 200);
             FakeSavesTable.WaitLikeTheWorldWrite(Long);
             FakeSavesTable.WriteWorldHeader(file, world, 2, 1002);
-            var freeze = FreezeAt("rename", gate: TimeSpan.FromSeconds(6));
+            var freeze = FreezeAt("rename");
             Dispatch(SavesNative.EvWritten, 202, 2, saveSeq: 200, unix: 1002);
             freeze.Reached();
-            var sw = Stopwatch.StartNew();
+            SaveWriter.DrainLimit = TimeSpan.FromMilliseconds(200);
             Assert.Throws<InvalidOperationException>(() => SavesBackups.Create("hung-disk", 2, 1002, SaveReason.Backup));
-            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"the backup held the tick thread {sw.Elapsed.TotalMilliseconds:F0} ms");
+            Assert.False(freeze.GaveUp, "the backup held the tick thread until the disk answered");
             Assert.Empty(Directory.EnumerateFileSystemEntries(FakeSavesTable.Paths[SavesNative.PathBackups]));
         }
         finally

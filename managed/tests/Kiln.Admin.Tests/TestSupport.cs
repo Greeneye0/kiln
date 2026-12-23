@@ -57,8 +57,9 @@ public abstract class AdminTest : IDisposable
         }
     }
 
-    /// <summary>Waits up to <paramref name="ms"/> for <paramref name="condition"/>.</summary>
-    protected static bool Eventually(Func<bool> condition, int ms = 3000)
+    /// <summary>Waits for <paramref name="condition"/>; <paramref name="ms"/> only stops a hang (a busy machine can hold a
+    /// thread for seconds).</summary>
+    protected static bool Eventually(Func<bool> condition, int ms = 30_000)
     {
         var until = Environment.TickCount64 + ms;
         while (Environment.TickCount64 < until)

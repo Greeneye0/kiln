@@ -696,6 +696,16 @@ internal sealed unsafe class SaveWriter
         }
     }
 
+    /// <summary>Tests: someone waits for the writer now (a drain, a reader, a stop or a synchronous job), so a test that
+    /// holds the writer can let it go once the waiting it checks has begun.</summary>
+    internal bool Awaited
+    {
+        get
+        {
+            lock (_lock) return _hurry > 0;
+        }
+    }
+
     /// <summary>Waits until the writer has written everything handed to it, at most <paramref name="limit"/> (default
     /// <see cref="DrainLimit"/>); logs a wait over 250 ms, and one that ran out. Returns whether it is idle.</summary>
     public bool Drain(string why, TimeSpan? limit = null)
@@ -1025,6 +1035,9 @@ internal struct DiskTime
     /// <summary>A single file operation slower than this is named in the line.</summary>
     internal static double SlowOpMs = 250;
 
+    /// <summary>The clock the file operations are timed with (tests turn it: which operation was the slowest).</summary>
+    internal static Func<long> Clock = Stopwatch.GetTimestamp;
+
     /// <summary>One operation's time: kept when it is the slowest so far. A blob is named by the start of its hash, a
     /// manifest or a save file by its file name (never a folder).</summary>
     public void Note(string what, string path, double ms)
@@ -1073,8 +1086,8 @@ internal struct DiskTime
         return sb.ToString();
     }
 
-    private static long Now() => Stopwatch.GetTimestamp();
-    private static double Since(long t) => Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+    private static long Now() => Clock();
+    private static double Since(long t) => Stopwatch.GetElapsedTime(t, Clock()).TotalMilliseconds;
 
     public bool Exists(string path)
     {

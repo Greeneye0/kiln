@@ -46,11 +46,11 @@ public sealed class DataTopicTests : AdminTest
         _tcp.PushTopic("spawners", """{"alive":3,"spawners":[]}""");
         _tcp.PushTopic("spawners", """{"alive":4,"spawners":[]}""");
         _tcp.PushTopic("raids", """{"alive":0,"active":[]}""");
-        var first = a.Next(f => f["t"]?.GetValue<string>() == "push" && f["topic"]?.GetValue<string>() == "spawners", 3000);
+        var first = a.Next(f => f["t"]?.GetValue<string>() == "push" && f["topic"]?.GetValue<string>() == "spawners");
         Assert.Equal(1, first["seq"]!.GetValue<int>());
         Assert.Equal(3, first["data"]!["alive"]!.GetValue<int>());
-        Assert.Equal(4, a.Next(f => f["topic"]?.GetValue<string>() == "spawners" && f["seq"]?.GetValue<int>() == 2, 3000)["data"]!["alive"]!.GetValue<int>());
-        Assert.Equal(1, b.Next(f => f["topic"]?.GetValue<string>() == "raids", 3000)["seq"]!.GetValue<int>());
+        Assert.Equal(4, a.Next(f => f["topic"]?.GetValue<string>() == "spawners" && f["seq"]?.GetValue<int>() == 2)["data"]!["alive"]!.GetValue<int>());
+        Assert.Equal(1, b.Next(f => f["topic"]?.GetValue<string>() == "raids")["seq"]!.GetValue<int>());
         Thread.Sleep(300);
         Assert.Empty(a.Seen(f => f["topic"]?.GetValue<string>() == "raids"));
         Assert.Empty(b.Seen(f => f["topic"]?.GetValue<string>() == "spawners"));
