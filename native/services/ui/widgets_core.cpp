@@ -647,12 +647,16 @@ uint32_t KILN_CALL t_slider_map(KilnStr id, KilnStr label, float* value, const K
 }
 
 // ---- drop-down ----
+// A choice's text size in the open list, units.
+float choice_text(const w::Env& e) {
+    return ws::own_text(geo::kChoiceText, e.t.type[theme::type_index(KILN_TEXT_STYLE_UI_CONTROL)].size);
+}
 // The open list's rows, under a box (in the pop-up, or in place for a specimen). Answers the row chosen, else -1.
 // When non-null, hovered_out / focused_out receive the 0-based row currently hovered / keyboard-focused (else -1).
 int32_t choice_rows(const w::Env& e, float x0, float y0, float w, const KilnStr* choices, uint32_t count, int32_t current, float alpha,
                     bool interactive, bool appearing, int32_t* hovered_out = nullptr, int32_t* focused_out = nullptr) {
     ImDrawList* d = ImGui::GetWindowDrawList();
-    const float s = e.s, rh = line_px(e, geo::kChoiceText) + 2 * geo::kChoicePadY * s;
+    const float s = e.s, rh = line_px(e, choice_text(e)) + 2 * geo::kChoicePadY * s;
     int32_t chosen = -1;
     int32_t hovered_row = -1, focused_row = -1;
     for (uint32_t i = 0; i < count; ++i) {
@@ -682,14 +686,14 @@ int32_t choice_rows(const w::Env& e, float x0, float y0, float w, const KilnStr*
             tx += (geo::kChoiceDiamond + 6) * s;
         }
         w::text(d, e, KILN_TEXT_STYLE_UI_CONTROL, tx, (ry0 + ry1) * 0.5f, choices[i].ptr, choices[i].ptr ? choices[i].len : 0,
-                w::color(e, cur ? KILN_UI_TOKEN_CAPTION_GOLD : KILN_UI_TOKEN_INK), alpha, KILN_RENDER_TEXT_CENTER_Y, geo::kChoiceText);
+                w::color(e, cur ? KILN_UI_TOKEN_CAPTION_GOLD : KILN_UI_TOKEN_INK), alpha, KILN_RENDER_TEXT_CENTER_Y, choice_text(e));
     }
     if (hovered_out) *hovered_out = hovered_row;
     if (focused_out) *focused_out = focused_row;
     return chosen;
 }
 float choices_height(const w::Env& e, uint32_t count) {
-    return (line_px(e, geo::kChoiceText) + 2 * geo::kChoicePadY * e.s) * static_cast<float>(count) +
+    return (line_px(e, choice_text(e)) + 2 * geo::kChoicePadY * e.s) * static_cast<float>(count) +
            2 * e.t.metrics[KILN_UI_METRIC_HAIRLINE] * e.s;
 }
 

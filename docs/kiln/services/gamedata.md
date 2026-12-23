@@ -641,6 +641,9 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   its first placed thing; Kiln.Content then reads the save's own records from its files (the world's store is not opened) and,
   for every recorded template that nothing defines, defines a clone of `Root` under the recorded GUID and name with exactly
   `Components` (`"placeholder": {"mod", "components"}`: kiln.gamedata adds and removes the difference) and `Slots` slots.
+  - **On a dedicated server** the save is known in its first steps, before the registries are ready, and the placed things
+    are read some 250 steps in. There the stand-ins are made in the first step after the mods' `OnReady` handlers. What a
+    loaded mod had in the world and has not defined by then gets 100 more steps before it gets a stand-in.
   - **Families:** Container, Prop, Sign, Switch, Teleporter. Not Factory, Plant or Water, nothing with a component that goes
     on by itself (`FactoryStation`, `Growth`, `Upgrade`, `Fuel`, `FuelSetup`, `InteractionLootRefill`, a spawner, a trap or a
     water dispenser among them), no pets or villagers.

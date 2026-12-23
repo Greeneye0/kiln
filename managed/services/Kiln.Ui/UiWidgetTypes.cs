@@ -76,6 +76,9 @@ public readonly struct UiWidgetOptions
     /// the slider without them.</summary>
     public bool NudgeButtons { get; init; }
 
+    // Toggle only, with a label of only an id: the switch without its state's word, where there is no room for one
+    internal bool NoWord { get; init; }
+
     internal uint Flags =>
         (Disabled ? WidgetsNative.FDisabled : 0) | (Invalid || !string.IsNullOrEmpty(Error) ? WidgetsNative.FError : 0) |
         (DefaultFocus ? WidgetsNative.FDefaultFocus : 0) | (Selected ? WidgetsNative.FSelected : 0) |

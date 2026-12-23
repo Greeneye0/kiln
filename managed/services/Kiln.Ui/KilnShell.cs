@@ -1396,6 +1396,7 @@ internal static partial class KilnShell
             rows++;
             if (ShellNav.IsMod(sec)) mods++;
         }
+        _railText = RailTextSize(ui, (x1 - x0) - (RailName + 24) * s);
         var developer = Nav.IsListed(ShellSection.Tools);
         var height = (y1 - y0) / s;
         var (fit, profile) = ShellLayout.RailFit(height, rows, developer, mods > 0);
@@ -1573,10 +1574,10 @@ internal static partial class KilnShell
             badgeW = dotSize + 8 * s;
         }
         // a mod's title or a section's name is cut with "…" if it would run into the badge, attention dot, or rail's edge
-        var nameRoom = x + w - 24 * s - badgeW - (x + 67 * s);
+        var nameRoom = (x + w - 24 * s - badgeW - (x + RailName * s)) * (RailText / _railText);  // the names are measured at the full size
         var name = mod is null ? FitRailLabel(ui, SectionName(sec), nameRoom) : RailTitle(ui, mod, nameRoom);
-        var (_, th) = ui.MeasureStyledText(name, GameTextStyle.UiBody, 26);
-        Text(ui, x + 67 * s, cy - th / 2, name, GameTextStyle.UiBody, 26, ink);
+        var (_, th) = ui.MeasureStyledText(name, GameTextStyle.UiBody, _railText);
+        Text(ui, x + RailName * s, cy - th / 2, name, GameTextStyle.UiBody, _railText, ink);
         if (clicked && interactive)
         {
             if (sec == Nav.Section)
@@ -1609,10 +1610,29 @@ internal static partial class KilnShell
             ui.DrawRect(UiLayer.Window, cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2, dotColor, size / 2);
     }
 
+    // The rail's names: where they start in a row and their size, in units. Every row has the same size: smaller than RailText only
+    // in a language where one of Kiln's own section names would not fit the rail ("Configuración"), and never under RailTextMin.
+    private const float RailName = 67, RailText = 26, RailTextMin = 20;
+    private static float _railText = RailText;
+
+    private static float RailTextSize(UiDraw ui, float room)
+    {
+        if (!(room > 0)) return RailText;
+        var widest = 0f;
+        foreach (var sec in Nav.Order)
+            if (!ShellNav.IsMod(sec) && OnRail(sec)) widest = Math.Max(widest, ui.MeasureStyledText(SectionName(sec), GameTextStyle.UiBody, RailText).Width);
+        return RailTextFor(widest, room);
+    }
+
+    /// <summary>The rail's text size for its widest name (<paramref name="widest"/> pixels at <see cref="RailText"/>) in
+    /// <paramref name="room"/> pixels: a whole unit, so one size serves every row.</summary>
+    internal static float RailTextFor(float widest, float room) =>
+        widest <= room ? RailText : Math.Clamp(MathF.Floor(RailText * room / widest), RailTextMin, RailText);
+
     private static string FitRailLabel(UiDraw ui, string title, float width)
     {
-        if (!(width > 0) || ui.MeasureStyledText(title, GameTextStyle.UiBody, 26).Width <= width) return title;
-        return TextFit.Ellipsize(title, width, t => ui.MeasureStyledText(t, GameTextStyle.UiBody, 26).Width);
+        if (!(width > 0) || ui.MeasureStyledText(title, GameTextStyle.UiBody, RailText).Width <= width) return title;
+        return TextFit.Ellipsize(title, width, t => ui.MeasureStyledText(t, GameTextStyle.UiBody, RailText).Width);
     }
 
     /// <summary>Tests: draws one rail row with the current look tokens at <paramref name="now"/> ms.</summary>
@@ -1620,6 +1640,7 @@ internal static partial class KilnShell
     {
         _t = UiGameLook.Tokens;
         _alpha = 1;
+        _railText = RailTextSize(ui, w - (RailName + 24) * s);  // as Rail does, not what another language's rail left
         RailRow(ui, sec, x, y, w, h, s, interactive: true, now);
     }
 
@@ -1651,7 +1672,7 @@ internal static partial class KilnShell
     {
         if (MathF.Abs(e.Fit.Width - width) < 0.5f) return e.Fit.Shown;
         var title = e.Title;
-        if (ui.MeasureStyledText(title, GameTextStyle.UiBody, 26).Width > width)
+        if (ui.MeasureStyledText(title, GameTextStyle.UiBody, RailText).Width > width)
         {
             var cut = title.Length;
             string shown;
@@ -1661,7 +1682,7 @@ internal static partial class KilnShell
                 if (cut > 1 && char.IsLowSurrogate(title[cut])) cut--;  // never half a character
                 shown = title[..cut].TrimEnd() + "\u2026";
             }
-            while (cut > 1 && ui.MeasureStyledText(shown, GameTextStyle.UiBody, 26).Width > width);
+            while (cut > 1 && ui.MeasureStyledText(shown, GameTextStyle.UiBody, RailText).Width > width);
             title = shown;
         }
         e.Fit = (width, title);

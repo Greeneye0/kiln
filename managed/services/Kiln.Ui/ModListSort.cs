@@ -22,6 +22,7 @@ internal sealed class ModListSort(ModsSort initial)
 
     private int _generation = int.MinValue;
     private string[] _labels = [];
+    private float _scale = 1, _widest;  // pixels per UI unit and the widest choice's words in pixels, as Width last found them
     private long _catalog = long.MinValue, _about = long.MinValue;
     private double _lastCheck = double.NegativeInfinity;
     private readonly Dictionary<string, (int Index, string Author, DateTimeOffset? Added)> _facts = new(StringComparer.Ordinal);
@@ -58,10 +59,9 @@ internal sealed class ModListSort(ModsSort initial)
     internal float Width(UiDraw ui, float scale, float available)
     {
         Words();
-        var width = PageMods.SelectMinW * scale;
-        foreach (var label in _labels)
-            width = Math.Max(width, ui.MeasureStyledText(label, GameTextStyle.UiControl).Width + PageMods.SelectChrome * scale);
-        return Math.Min(width, available * 0.48f);
+        (_scale, _widest) = (scale, 0);
+        foreach (var label in _labels) _widest = Math.Max(_widest, ui.MeasureStyledText(label, GameTextStyle.UiControl).Width);
+        return Math.Min(Math.Max(PageMods.SelectMinW * scale, _widest + PageMods.SelectChrome * scale), available * 0.48f);
     }
 
     /// <summary>Draws the selector in its place and keeps the facts its order needs: a mod's place and import day from the
@@ -73,7 +73,12 @@ internal sealed class ModListSort(ModsSort initial)
         var index = (int)Mode;
         if (ctx.WantsFocus(focus)) ui.FocusKeyboardHere();
         ui.PlaceNextWidget(left, top, right, bottom);
-        ui.Dropdown(id, ref index, _labels);
+        // the choices' words are smaller where the selector may not be as wide as they are (Width), not cut: one size for all of
+        // them, by the longest, so the open list, as wide as the selector, shows each one whole too
+        var t = KilnShell.TokensNow;
+        var size = TextFit.SizeFor(_widest, right - left - PageMods.SelectChrome * _scale, t.TypeOf(GameTextStyle.UiControl).Size, 14);
+        using (ui.TokenOverride(UiKit.Sized(t, GameTextStyle.UiControl, size)))
+            ui.Dropdown(id, ref index, _labels);
         var st = ui.LastWidget;
         Open = st.Active;
         if (st.Focused) ctx.Focused(focus);

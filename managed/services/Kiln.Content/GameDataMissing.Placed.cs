@@ -381,8 +381,18 @@ internal static unsafe partial class GameDataMissing
         return null;
     }
 
-    private static void StandInPlaced(Record rec, IReadOnlyList<GameDataDefinition> defs)
+    private enum ForWhom { All, ModsNotLoaded, LoadedMods }
+
+    /// <summary>What <see cref="BeforeLoad"/> left out for a loaded mod and that mod has not defined since.</summary>
+    internal static void StandInForLoadedMods(Record rec)
     {
+        if (Content.GD != null && Ensure() && Content.TryGameDataDefinitions(out var defs)) StandInPlaced(rec, defs, ForWhom.LoadedMods);
+    }
+
+    // True: things of loaded mods that are not defined yet were left out (ModsNotLoaded).
+    private static bool StandInPlaced(Record rec, IReadOnlyList<GameDataDefinition> defs, ForWhom whom)
+    {
+        var waits = false;
         var todo = new List<(Guid Guid, SeenPlaced Seen)>();
         var none = new List<string>();
         foreach (var (key, seen) in rec.Placed)
@@ -397,7 +407,13 @@ internal static unsafe partial class GameDataMissing
             }
             if (TemplateOf(guid) is { LoadedByGame: true }) continue;
             // (one its mod defined and was refused is missing, whenever it was defined before)
-            var late = seen.Late && seen.Mod is { } mod && Mods.IsLoaded(mod) && !defs.Any(d => d.Section == GameDataSection.Templates && d.Guid == guid);
+            var its = seen.Mod is { } mod && Mods.IsLoaded(mod) && !defs.Any(d => d.Section == GameDataSection.Templates && d.Guid == guid);
+            if (whom != ForWhom.All && its != (whom == ForWhom.LoadedMods))
+            {
+                waits |= its;
+                continue;
+            }
+            var late = seen.Late && its;
             if ((late ? "its mod adds it only after the game has read the world, and a stand-in would keep the mod's own out" : NoStandIn(seen)) is { } why) none.Add($"{seen.Mod ?? "?"}:{seen.Name}: {why}");
             else todo.Add((guid, seen));
         }
@@ -405,6 +421,7 @@ internal static unsafe partial class GameDataMissing
         if (none.Count > 0)
             Log(LogLevel.Warn, $"{none.Count} placed thing(s) of mods that are not in the game get no stand-in, so the game leaves them out with " +
                                $"what is in them (the world is copied first): {string.Join("; ", none)}");
+        return waits;
     }
 
     private static void DefineStandIns(List<(Guid Guid, SeenPlaced Seen)> todo, List<string> none)

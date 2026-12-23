@@ -257,7 +257,8 @@ internal sealed partial class PageHud
         var (uw, _) = k.ButtonSize(up, compact: true);
         var (dw, _) = k.ButtonSize(down, compact: true);
         var upX = x1 - dw - d.U(10) - uw;
-        var orderText = KilnText.T("hudbars.order") + ": " + KilnText.T("hudbars.order_value", ("place", (place + 1).ToString(System.Globalization.CultureInfo.CurrentCulture)));
+        var orderText = KilnText.T("widgets.labelled", ("label", KilnText.T("hudbars.order")),
+            ("value", KilnText.T("hudbars.order_value", ("place", (place + 1).ToString(System.Globalization.CultureInfo.CurrentCulture)))));
         k.Text(x0, y + d.U(8), d.Fit(orderText, GameTextStyle.UiSecondary, 19, Math.Max(0, upX - x0 - d.U(8))),
             GameTextStyle.UiSecondary, 19, UiToken.Sub);
         if (k.ButtonAt(upX, y, up + "##kiln.hud.bars.up", UiButtonKind.Secondary, new UiWidgetOptions { Compact = true, Disabled = !can || place == 0 }))

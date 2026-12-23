@@ -109,6 +109,14 @@ public sealed class LayoutTests
         Assert.True(h / l.Scale >= ShellLayout.MinCanvasHeight - 0.01f);
         Assert.True(l.Content.Width > 0);
     }
+
+    [Theory]
+    [InlineData(120, 163, 26)]   // every name fits: the size it always was
+    [InlineData(163, 163, 26)]
+    [InlineData(175, 163, 24)]   // a language with a longer name ("Configuración"): every row a little smaller, a whole unit
+    [InlineData(400, 163, 20)]   // never tiny: a name longer than that is cut with "…"
+    public void TheRailsTextGivesWayToItsLongestName(float widest, float room, float expected) =>
+        Assert.Equal(expected, KilnShell.RailTextFor(widest, room));
 }
 
 public sealed class KeyTests : IDisposable

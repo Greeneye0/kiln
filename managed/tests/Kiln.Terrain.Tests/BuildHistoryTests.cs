@@ -38,6 +38,27 @@ public sealed class BuildHistoryTests
         return kiln;
     }
 
+    // Since 1.0: an undo that leaves cells says why, once however many slices met the same thing.
+    [Theory]
+    [InlineData(true, "some cells could not be written back: a protection zone denies the edit (zone 7)")]
+    [InlineData(false, "some written cells read back differently")]
+    public async Task An_undo_that_leaves_cells_says_why(bool refused, string reason)
+    {
+        using var kiln = Start();
+        kiln.Run(() =>
+        {
+            using var t = Build.BeginTransaction(new BuildOptions { Actor = new EntityId(91050), Label = "two" });
+            Build.Write(Box, [Voxel.Of(2), Voxel.Of(2)], t.Options);
+            Build.Write(Box with { Y = Box.Y + 16 }, [Voxel.Of(2), Voxel.Of(2)], t.Options);
+            t.Commit();
+        });
+        if (refused) { FakeBuildTable.CellRefusal = BuildNative.RZone; FakeBuildTable.CellRefusalZone = 7; }
+        else FakeBuildTable.UnverifiedWrite = true;
+        var undo = await kiln.Run(() => Build.Undo("player:91050"));
+        Assert.False(undo!.Complete);
+        Assert.Equal(reason, undo.Reason);
+    }
+
     [Theory]
     [InlineData(8192)]
     [InlineData(2)]

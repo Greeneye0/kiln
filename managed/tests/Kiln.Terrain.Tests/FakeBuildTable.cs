@@ -26,7 +26,7 @@ internal static unsafe class FakeBuildTable
         public delegate* unmanaged[Cdecl]<int*, uint*, int> Ready;
         public delegate* unmanaged[Cdecl]<int*, uint*, ushort*, nuint, int> Read;
         public delegate* unmanaged[Cdecl]<WriteArgs*, ResultArgs*, int> WriteCells;
-        // shape_box, shape, prop_place, prop_remove, props_in_box, prop_info, bases, item_material, item_template, keep,
+        // shape_box and shape (a box dig only), prop_place, prop_remove, props_in_box, prop_info, bases, item_material, item_template, keep,
         // release: never reached by these tests
         public fixed ulong Rest[25]; // allocate the optional rows through kept_chunks (248 bytes), normally advertise the original 136-byte prefix
     }
@@ -88,6 +88,8 @@ internal static unsafe class FakeBuildTable
             t->Ready = &ReadyFn;
             t->Read = &ReadFn;
             t->WriteCells = &WriteFn;
+            *((nint*)((byte*)t + 48)) = (nint)(delegate* unmanaged[Cdecl]<byte*, int*, uint*, int>)&ShapeBoxFn;
+            *((nint*)((byte*)t + 56)) = (nint)(delegate* unmanaged[Cdecl]<byte*, ResultArgs*, int>)&ShapeFn;
             *((nint*)((byte*)t + 96)) = (nint)(delegate* unmanaged[Cdecl]<BuildNative.Base*, nuint, nuint*, int>)&BasesFn;
             *((nint*)((byte*)t + 128)) = (nint)(delegate* unmanaged[Cdecl]<int*, uint*, ulong*, int>)&ReleaseFn;
             var kit = typeof(Kiln.TestKit.KilnHarness).Assembly.GetType("Kiln.TestKit.KitBackend", throwOnError: true)!;
@@ -304,7 +306,7 @@ internal static unsafe class FakeBuildTable
                 {
                     var at = i * per + k;
                     if (cur[at] == old[at]) continue;
-                    Cells[(ox + k % Block, oy + k / Block % Block, oz + k / (Block * Block))] = cur[at];
+                    Set((ox + k % Block, oy + k / Block % Block, oz + k / (Block * Block)), cur[at]);
                     if (j == PatchFaultAt) break;  // the fault: this block's first changed cell went in, the rest did not
                 }
                 if (j == PatchFaultAt) { faulted = i; break; }
@@ -371,6 +373,34 @@ internal static unsafe class FakeBuildTable
         return BreakRefusalCode == 0 ? 0 : 7;
     }
 
+    // ---- cuts ----
+    /// <summary>The step each cell was last opened at (solid or a building block before, air after), by a write through this
+    /// table or by <see cref="Pickaxe"/>: what a test's water world needs to take nothing right after a cut.</summary>
+    public static readonly Dictionary<(int, int, int), ulong> CutAt = [];
+    /// <summary>The step a cut is noted with; a test that steps a harness gives its step.</summary>
+    public static Func<ulong> Now = static () => 0;
+    /// <summary>write_cells refuses with these KILN_BUILD_R_* bits (ZONE 1&lt;&lt;2, BASE 1&lt;&lt;3) and this zone or altar; 0: no
+    /// refusal. Cleared by <see cref="Reset"/>.</summary>
+    public static uint CellRefusal, CellRefusalZone;
+
+    private static bool Solid(ushort raw) => !new Voxel(raw).IsAir || new Voxel(raw).IsBuilding;
+
+    private static void Set((int, int, int) at, ushort raw)
+    {
+        if (Solid(At(at.Item1, at.Item2, at.Item3)) && !Solid(raw)) CutAt[at] = Now();
+        Cells[at] = raw;
+    }
+
+    /// <summary>A player's pickaxe: the cells of a box turn to air without kiln.build.</summary>
+    public static void Pickaxe(CellBox box)
+    {
+        lock (Lock)
+            for (var z = 0; z < box.SizeZ; z++)
+            for (var y = 0; y < box.SizeY; y++)
+            for (var x = 0; x < box.SizeX; x++)
+                Set((box.X + x, box.Y + y, box.Z + z), 0);
+    }
+
     /// <summary>Flat ground again, tiles loaded, no commits counted.</summary>
     public static void Reset()
     {
@@ -384,6 +414,7 @@ internal static unsafe class FakeBuildTable
             _loaded = true;
             _commits = 0;
             _blockCommits = 0; _writeBoxes.Clear();
+            CutAt.Clear(); CellRefusal = CellRefusalZone = 0; Now = static () => 0;
         }
     }
 
@@ -559,6 +590,68 @@ internal static unsafe class FakeBuildTable
         }
     }
 
+    // shape_box of a box (KilnBuildShape: op +8, center +16, half +40), in half-metre cells
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ShapeBoxFn(byte* s, int* origin, uint* dims)
+    {
+        for (var a = 0; a < 3; a++)
+        {
+            double center = *(double*)(s + 16 + 8 * a), half = *(double*)(s + 40 + 8 * a);
+            origin[a] = (int)Math.Floor((center - half) / .5);
+            dims[a] = (uint)((int)Math.Ceiling((center + half) / .5) - origin[a]);
+        }
+        return Ok;
+    }
+
+    // shape: box dig and box replace (matching shapes.cpp); other operations are not modelled
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ShapeFn(byte* s, ResultArgs* r)
+    {
+        var sh = (BuildNative.Shape*)s;
+        var op = (ShapeOp)sh->Op;
+        if (op is not (ShapeOp.Dig or ShapeOp.Replace)) return 1;
+        var dry = (sh->Flags & BuildNative.FDryRun) != 0;
+        var low = stackalloc int[3];
+        var size = stackalloc int[3];
+        for (var a = 0; a < 3; a++)
+        {
+            double center = *(double*)(s + 16 + 8 * a), half = *(double*)(s + 40 + 8 * a);
+            low[a] = (int)Math.Floor((center - half) / .5);
+            size[a] = (int)Math.Ceiling((center + half) / .5) - low[a];
+        }
+        lock (Lock)
+        {
+            ulong changed = 0;
+            for (var z = 0; z < size[2]; z++)
+            for (var y = 0; y < size[1]; y++)
+            for (var x = 0; x < size[0]; x++)
+            {
+                var at = (low[0] + x, low[1] + y, low[2] + z);
+                var cur = At(at.Item1, at.Item2, at.Item3);
+                ushort next;
+                if (op == ShapeOp.Dig)
+                {
+                    if (cur == 0) continue;
+                    next = 0;
+                }
+                else
+                {
+                    var v = new Voxel(cur);
+                    if (v.Material != sh->FromMaterial) continue;
+                    // matches native/services/build/shapes.cpp:172 (fill == 0 becomes air)
+                    next = v.Fill != 0 ? Voxel.Of(sh->Material, v.Fill).Raw : (ushort)0;
+                    if (next == cur) continue;
+                }
+                changed++;
+                if (!dry) Set(at, next);
+            }
+            r->Flags = dry ? (changed == 0 ? RVerified : BuildNative.RDryRun)
+                : (changed > 0 ? RChanged | RVerified : RVerified);
+            r->CellsChanged = changed;
+            return Ok;
+        }
+    }
+
     // write_cells: the masked cells of the box (every cell without a mask); flags CHANGED and VERIFIED as the native
     // writer sets them. Dry runs count differences without committing. Bases and zones are not modelled.
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -578,6 +671,7 @@ internal static unsafe class FakeBuildTable
             }
             var box = new CellBox(w->Origin[0], w->Origin[1], w->Origin[2], (int)w->Dims[0], (int)w->Dims[1], (int)w->Dims[2]);
             var dry = (w->Flags & BuildNative.FDryRun) != 0;
+            if (CellRefusal != 0) { r->Flags = CellRefusal; r->CellsChanged = 0; r->Zone = CellRefusalZone; return BuildNative.Revoked; }
             // the native asks before the commit, and only for a write that respects zones (a rollback does not)
             if (!dry && (w->Flags & BuildNative.FRespectZones) != 0 && ZoneAfterWrites >= 0 && ZoneAfterWrites-- == 0)
             { ZoneAfterWrites = 0; r->Flags = BuildNative.RZone; r->CellsChanged = 0; r->Zone = uint.MaxValue; return BuildNative.Revoked; }
@@ -594,7 +688,7 @@ internal static unsafe class FakeBuildTable
                 if (At(at.Item1, at.Item2, at.Item3) == w->Cells[i]) continue;
                 changed++;
                 if (dry) continue;
-                Cells[at] = w->Cells[i];
+                Set(at, w->Cells[i]);
                 blocks.Add((Down(at.Item1), Down(at.Item2), Down(at.Item3)));
                 if (FailAfterFirstCell)
                 { FailAfterFirstCell = false; r->Flags = 0; r->CellsChanged = changed; _blockCommits += blocks.Count; return 7; }

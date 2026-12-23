@@ -96,7 +96,7 @@ form `Code: words`:
 | `KnowledgeRefused`, `RegistryConfirmationTimeout` | the grant was refused / the NPC registry did not follow within 10 s or 180 updates |
 | `NoSummonTool`, `RecipientNotInGame`, `RecipientLeft`, `RecipientSessionChanged`, `ToolRefused`, `ToolNotGiven` | the tool |
 | `BaseNotFound`, `BaseAbandoned`, `PositionOutsideBase` | Summon's base and point |
-| `NotUnique`, `SpawnFailed`, `MoveRefused`, `Despawned`, `NotConfirmed` | Summon's placement and its readback (home within 0.05 m, position within 1 m, a new NPC alive 3 s) |
+| `NotUnique`, `SpawnFailed`, `MoveRefused`, `Despawned`, `NotConfirmed` | Summon's placement and its readback (stood within 1 m with home within 0.05 m; a new NPC still alive, alone and with that home after 3 s even if it starts walking) |
 | `NotInWorld`, `Locked`, `NotABed`, `BedOutOfHomeRange` | beds: the NPC must be recruited and in the world, the bed a sleeping place within the NPC's bed radius of its home (read from the NPC's template through the game's GetTemplateComponent; when that cannot be read the check is skipped with one warning in kiln.log) |
 | `ActorNotInGame`, `ActorSessionChanged`, `PermissionsUnknown`, `PermissionDenied`, `BedOutsideBase` | PlayerPermissions |
 | `ChangedByGame` | the game changed the bed or the survivor's bed in the same step before Kiln's write (nothing is written), or the readback after the write does not show it |

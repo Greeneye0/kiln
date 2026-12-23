@@ -328,8 +328,8 @@ def needs_cook(path, given=None):
             return True
     # A new file can take precedence over a previous block and change the vertex format
     # even if every recorded source still matches. A glTF's own blocks are outputs.
-    sources = r.get("sources", {})
-    made = r.get("materialOutputs", {})
+    sources = _names(r.get("sources", {}), p.parent)
+    made = _names(r.get("materialOutputs", {}), p.parent)
     # The mod id participates in every named material GUID, even when the recipe
     # supplies an explicit model GUID and every block still has the same bytes.
     if "materialMod" in r or any(st["op"] == "model" and _names_blocks(st) for _, st in own_steps(doc)):
@@ -475,11 +475,22 @@ def _names_blocks(st):
     return any(isinstance(v, str) and not v.startswith("@") and not MB.GUID.match(v) for v in values)
 
 
+def _rel(f, base):
+    """A file's name in the report: relative to the recipe, with "/" on Windows too, so the report of one system reads on the other."""
+    return Path(os.path.relpath(f, base)).as_posix()
+
+
+def _names(files, base):
+    """A report's {file: hash} with the names _rel gives. A cook on Windows before 1.0 wrote "..\\blocks\\a.json"; elsewhere that is only
+    changed when no file has this very name."""
+    return {f.replace("\\", "/") if "\\" in f and (os.sep == "\\" or not (base / f).exists()) else f: h for f, h in files.items()}
+
+
 def _material_files(doc, path):
     if path is None or not any(st["op"] == "worn" or (st["op"] == "model" and _names_blocks(st)) for _, st in own_steps(doc)):
         return []
     base = Path(path).resolve().parent
-    return [os.path.relpath(f, base) for f in MB.block_files(_mod_dir(path))]
+    return [_rel(f, base) for f in MB.block_files(_mod_dir(path))]
 
 
 def sources_of(doc, path=None):
@@ -491,7 +502,7 @@ def sources_of(doc, path=None):
             mod_dir = _mod_dir(path)
             base = Path(path).resolve().parent
             for f in [st["model"], *st.get("lods", [])]:
-                out.add(os.path.relpath(mod_dir / f, base))
+                out.add(_rel(mod_dir / f, base))
             continue
         if st.get("op") != "model":
             continue
@@ -503,7 +514,7 @@ def sources_of(doc, path=None):
     if path is not None and own_steps(doc):
         ph = _mod_dir(path).joinpath(*PHYSICS)
         if ph.is_file():
-            out.add(os.path.relpath(ph, Path(path).resolve().parent))
+            out.add(_rel(ph, Path(path).resolve().parent))
     return sorted(out)
 
 
@@ -874,7 +885,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     mismatched += body_mismatched + ([] if update_manifest else eager)
     ok = all(r.get("ok") for r in reports) and not missing and not mismatched
     sources = set(sources_of(doc, p))
-    sources.update(os.path.relpath(f, base_dir) for f in sidecars)
+    sources.update(_rel(f, base_dir) for f in sidecars)
     report = {
         "recipe": CP.named(p), "recipe_sha256": S.sha256(_recipe_bytes(p, given)), "ok": ok,
         "game": dict({"kfc": Path(k.path).name, "version": k.version, "exe_sha256": exe_sha256}, **({"side": "server"} if server else {})),
@@ -889,7 +900,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         report["materialMod"] = own["mod"]
         report["materialSelectionVersion"] = MATERIAL_SELECTION_VERSION
     if own_files:
-        report["materialOutputs"] = {os.path.relpath(f, base_dir.resolve()): S.sha256(data) for f, data in own_files.items()}
+        report["materialOutputs"] = {_rel(f, base_dir.resolve()): S.sha256(data) for f, data in own_files.items()}
     if turned_on:
         report["features"] = sorted(turned_on)
         warning = FT.warning(turned_on)
