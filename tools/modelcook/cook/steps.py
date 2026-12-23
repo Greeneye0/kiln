@@ -356,7 +356,7 @@ def server_side(k, t, gltf_files, guid, name, target, attach=None, physics=None,
     def box():
         docs, _, _ = _bound(k, t, gltf_files, target, attach, shared)
         return _exact_box([[RM.prepare(p) for p in doc["primitives"]] for doc in docs])
-    exact_box = shared.once(("box", tuple(gltf_files), target.guid, str(attach)), box)
+    exact_box = shared.once(("box", tuple(gltf_files), _target_id(target), repr(attach)), box)
     return _asked({"format": 1, "tool": "modelcook", "guid": guid, "name": name, "skeleton": target.guid, "boundingBox": exact_box, "skipped": "server"},
                   attach, physics)
 
