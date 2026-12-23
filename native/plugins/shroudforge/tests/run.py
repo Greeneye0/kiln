@@ -223,27 +223,34 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
     # KR-WKHT: EML's own dbghelp.dll, left in the game folder, had patched the game files, so kiln-eml had stood aside
     # and refused the writer. kiln.log said only "requires kiln-eml v2 in its early phase", as if a version were wrong.
     # Each refusal now says what happened and what to do, in kiln.log and in the status.
-    def refused(*want):
+    def refused(*want, forbid=()):
         def check(status, calls, out):
             line = next((l for l in out.splitlines() if 'ShroudForge mods do not run this start: ' in l), None)
             assert line and 'requires kiln-eml v2' not in out, (status, out)
             for words in want:
                 assert words in status['reason'] and words in line, (words, status, line)
+            for bad in forbid:
+                assert bad not in status['reason'] and bad not in line, (bad, status, line)
         return check
-    def writer_case(name, want, eml_phase='0', state=None, extra=None):
+    def writer_case(name, want, eml_phase='0', state=None, extra=None, forbid=()):
         env_ = {'KILN_SF_DENY_RESERVATION': '1', 'KILN_SF_EML_PHASE': eml_phase, **(extra or {})}
         if state is not None:
             env_['KILN_SF_EML_STATE'] = json.dumps(state)
-        case(name, early=True, extra_env=env_, failed=want[0], verify=refused(*want))
+        case(name, early=True, extra_env=env_, failed=want[0], verify=refused(*want, forbid=forbid))
     folder = 'C:\\Games\\Enshrouded\\'
     loader = folder + 'dbghelp.dll'
     writer_case('writer-other-loader', [loader, 'another mod loader', 'move it out of the game folder', 'verify the game files'],
                 eml_phase='3', state={'phase': 'aside', 'loaders': [loader]})
     writer_case('writer-two-loaders', [loader, folder + 'dinput8_eml.dll', 'move them out of the game folder'],
                 eml_phase='3', state={'phase': 'aside', 'loaders': [loader, folder + 'dinput8_eml.dll']})
-    writer_case('writer-loader-unnamed', ['usually a dbghelp.dll', 'another mod loader'], eml_phase='3', state={'phase': 'aside'})
-    writer_case('writer-not-locked', ['could not lock the game files'])
-    writer_case('writer-run-over', ['had already run over the game files', 'support report'], eml_phase='1')
+    writer_case('writer-aside-by-plugin', ['another plugin owns patching', 'stood aside for another writer'],
+                eml_phase='3', state={'phase': 'aside', 'aside': 'another plugin owns patching'}, forbid=('dbghelp.dll',))
+    writer_case('writer-loader-unnamed', ["EML's own dbghelp.dll", 'before moving anything', 'Doctor'],
+                eml_phase='3', state={'phase': 'aside'})
+    writer_case('writer-not-locked', ['could not lock the game files'], forbid=("kiln.log's kiln-eml lines say more",))
+    writer_case('writer-internal-error', ['support report'], eml_phase='0',
+                extra={'KILN_SF_DENY_RESERVATION': 'internal'}, forbid=('could not lock',))
+    writer_case('writer-run-over', ['already started or finished', 'support report'], eml_phase='1')
     case('writer-old-eml', early=True, extra_env={'KILN_SF_SHORT_EML_TABLE': '1'}, failed='Install Kiln again',
          verify=refused('Install Kiln again'))
     # The runtime's own imports (version.dll, winmm.dll) come from its folder or System32, never from the game folder:

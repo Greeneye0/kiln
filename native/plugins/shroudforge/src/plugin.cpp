@@ -1105,16 +1105,32 @@ bool reserve_writer(std::string* why) {
     }
     constexpr char reason[] = "ShroudForge owns startup asset patching and runs EML packages in its mods folder";
     KilnResult result = KILN_ERR_INTERNAL;
-    if (invoke(table->stand_aside, &result, KilnStr{reason, sizeof reason - 1}) && result == KILN_OK) return true;
-    // why not: its phase, and its own record of the loader it stepped aside for
+    const bool called = invoke(table->stand_aside, &result, KilnStr{reason, sizeof reason - 1});
+    if (called && result == KILN_OK) return true;
+    if (!called || result != KILN_ERR_UNAVAILABLE) {
+        *why = writer_refusal::stand_aside_failed(called, result);
+        return false;
+    }
+    // why not: its phase, and (when aside) its own record of what it stepped aside for
     uint32_t phase = KILN_EML_COLLECTING;
-    if (table->phase) invoke(table->phase, &phase);
+    if (!table->phase || !invoke(table->phase, &phase)) {
+        *why = writer_refusal::unknown_phase();
+        return false;
+    }
     std::string state;
-    size_t length = 0;
-    if (table->state_json && invoke(table->state_json, &result, static_cast<char*>(nullptr), size_t{0}, &length) &&
-        length && length <= 1024 * 1024) {
-        state.resize(length);
-        if (!invoke(table->state_json, &result, state.data(), state.size(), &length) || result != KILN_OK) state.clear();
+    if (phase == KILN_EML_ASIDE && table->state_json) {
+        KilnResult state_rc = KILN_ERR_INTERNAL;
+        size_t length = 0;
+        if (invoke(table->state_json, &state_rc, static_cast<char*>(nullptr), size_t{0}, &length) &&
+            length && length <= 1024 * 1024) {
+            state.resize(length);
+            if (invoke(table->state_json, &state_rc, state.data(), state.size(), &length) &&
+                state_rc == KILN_OK && length <= state.size()) {
+                state.resize(length);
+            } else {
+                state.clear();
+            }
+        }
     }
     *why = writer_refusal::refused(phase, state);
     return false;

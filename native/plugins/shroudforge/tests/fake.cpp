@@ -252,7 +252,9 @@ extern "C" __declspec(dllexport) void shroudforge_destroy(void*) {
 #elif TEST_eml
 static KilnResult reserve(KilnStr reason) {
     mark(reason.ptr && reason.len ? "reserve" : "bad-reason");
-    return GetEnvironmentVariableW(L"KILN_SF_DENY_RESERVATION", nullptr, 0) ? KILN_ERR_UNAVAILABLE : KILN_OK;
+    wchar_t v[32] = L"";
+    if (!GetEnvironmentVariableW(L"KILN_SF_DENY_RESERVATION", v, 32)) return KILN_OK;
+    return wcscmp(v, L"internal") == 0 ? KILN_ERR_INTERNAL : KILN_ERR_UNAVAILABLE;
 }
 // KILN_SF_EML_PHASE: what phase() answers (default 0, collecting: kiln-eml's run has not begun)
 static uint32_t phase() {
