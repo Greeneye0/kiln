@@ -231,6 +231,10 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   found when the items are there, a mod's new item included.
 - **Components the base lacks**: `"addComponents": ["ComfortProvider"]` gives the clone those components of the game's
   types, zeroed, for its `fields` to fill in. The component list is kept sorted by type name, as the game's are.
+- **A flyer that starts on the ground**: `"startsOnGround": true` (since 0.2.0-dev.33.28, experimental) on a clone that gets `Flying` makes every
+  new creature of it start on the ground, however high it appears. Without it the game chooses once, by the ground under
+  the body: a little above the ground it already starts in the air, and stays a flyer. Blocks write it for a
+  [ground creature with `flightRoles`](../modding/npc-blocks.md#flying-creatures).
 - **Components the base has and the clone doesn't**: `"removeComponents": ["SubEntities", "HookShotAnchorSubEntity"]` leaves them out of the
   clone's list (the base's gear, on a creature with a body of its own). A valid component the base doesn't have is skipped; unknown names,
   `CurrentTransform` and, on an actor, what a puppet needs to live (`Actor`, `ActorInput`, `NetworkActor`, `Velocity`, `LastTransform`,
@@ -505,8 +509,8 @@ Content.OnReady(_ =>
       Fields = { ["defaultLifeTime"] = JsonValue.Create(6) } });
   ```
   On `GameDataClone`, template clones can also specify `RemoveComponents`, `AddComponents`, `CopyComponents`
-  (`Dictionary<string, string>`), and `GrowArrays` (`Dictionary<string, GameDataArrayGrow>`, taking an `int` or
-  `new GameDataArrayGrow(count, "BoxColliderData")`).
+  (`Dictionary<string, string>`), `GrowArrays` (`Dictionary<string, GameDataArrayGrow>`, taking an `int` or
+  `new GameDataArrayGrow(count, "BoxColliderData")`) and, since 0.2.0-dev.33.28, `StartsOnGround` (`"startsOnGround"`, experimental: `KILNX038`).
 - `GameDataEntry`: `Id`, `Name`, `Guid`, `Modified`, `IsClone`, `Address`; `Get(path)` / `Original(path)` →
   `ContentValue`; `GetNumber`; `GetJson(path)` (any node: `{path, type, value, original, writable, address}`, an array
   for `[*]`, `{"absent": true}` for a config not there yet; a config named by its alias or id reads as its value, with

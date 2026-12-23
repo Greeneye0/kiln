@@ -40,7 +40,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 260,
-              "description": "An engine word as in crates/kiln-manage/src/engines.rs (`word`): emf, shroudforge, eml, set, enshwick, greeneye, shroudtopia, flame, shroudlink, ember, modloader-proxy, ultimate-asi-loader, aldrich-modmenu, livemap, shared-xp, reshade, chain-loader, and `kiln` (always present). Case ignored. Present: the profile lists an enabled mod of that engine, or one of its loaders is in the chain or the process. kiln-core knows an engine from the profile lists, ShroudForge's state and a few well-known DLL names; the launcher knows more (it classifies the chain DLLs)."
+              "description": "An engine word as in crates/kiln-manage/src/engines.rs (`word`): emf, shroudforge, eml, set, enshwick, greeneye, shroudtopia, flame, shroudlink, ember, modloader-proxy, ultimate-asi-loader, aldrich-modmenu, livemap, shared-xp, reshade, chain-loader, embervale-toolkit, and `kiln` (always present). Case ignored. Present: the profile lists an enabled mod of that engine, or one of its loaders is in the chain or the process. kiln-core knows an engine from the profile lists, ShroudForge's state and a few well-known DLL names; the launcher knows more (it classifies the chain DLLs)."
             }
           },
           "additionalProperties": false

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// ui-load-hook-test.exe: kiln.ui's hook on LoadLibraryExW (load_hook.h, the lines ui.cpp runs) in a Windows process
-// under Wine: no game, no display. Run by native/services/ui/tests/test-load-hook-wine.sh; the libraries it loads are
+// ui-load-hook-test.exe: kiln.ui's hook on LoadLibraryExW (load_hook.h, the lines ui.cpp runs) in a Windows process,
+// as a rule under Wine: no game, no display. Run by native/services/ui/tests/test-load-hook-wine.sh; the libraries it loads are
 // fixture.cpp's, beside this exe. Checks:
 //   - the hook goes in and the original is known (that it is published before the hook is enabled is the order of
 //     the lines in load_hook::install; nothing here runs a load in between);
@@ -11,18 +11,35 @@
 //     hook's mutex (SafetyHookInline::call), the second call waited until the DllMain gave up after 5 s; in the game
 //     the two waited for each other for good;
 //   - a load made from a DllMain (the loader lock held) goes through the detour and works;
-//   - eight threads loading and freeing at once: every load gives the module, every one is counted.
+//   - eight threads loading and freeing at once: every load gives the module, every one is counted;
+//   - on Windows and an ordinary Wine a load through LoadLibraryW or LoadLibraryA reaches that one hook and is told once,
+//     so install() hooked nothing else; a load that passes the hook by is found out (reaches_hook);
+//   - the hooks on LoadLibraryW and LoadLibraryA (CrossOver, GitHub PR 413), put in by hand here: the same checks for a
+//     load through each of the two;
+//   - vk_resolvers.h: this Wine's vkGetInstanceProcAddr hands out what vulkan-1.dll exports, and a library that does not
+//     (this exe plays one) is recognised.
 // Lines: "PASS ...", "FAIL ...". Exit code 0 = no FAIL.
 #include <windows.h>
 
 #include <atomic>
 #include <cstdio>
+#include <cstring>
 #include <cwchar>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "load_hook.h"
+#include "vk_resolvers.h"
+
+// This exe as a winevulkan.dll whose resolver does not hand out the exported function (vk_resolvers.h look_up).
+extern "C" {
+int kiln_test_behind_the_export() { return 2; }
+__declspec(dllexport) int vkCreateInstance() { return 1; }
+__declspec(dllexport) void* WINAPI vkGetInstanceProcAddr(void*, const char* name) {
+    return std::strcmp(name, "vkCreateInstance") == 0 ? reinterpret_cast<void*>(&kiln_test_behind_the_export) : nullptr;
+}
+}
 
 namespace {
 
@@ -46,6 +63,97 @@ std::wstring beside(const wchar_t* name) {
     return s + name;
 }
 
+// A load through LoadLibraryW, and one through LoadLibraryA (the path in the process's code page), as the game makes them.
+HMODULE load_w(const std::wstring& path) { return LoadLibraryW(path.c_str()); }
+HMODULE load_a(const std::wstring& path) {
+    char narrow[MAX_PATH * 2] = "";
+    WideCharToMultiByte(CP_ACP, 0, path.c_str(), -1, narrow, sizeof narrow, nullptr, nullptr);
+    return LoadLibraryA(narrow);
+}
+// A call of each that fails on its argument, before the loader's lock: no name; a name no Windows string can hold.
+HMODULE refused_w() { return LoadLibraryW(nullptr); }
+HMODULE refused_a() {
+    static const std::string long_name(40000, 'k');
+    return LoadLibraryA(long_name.c_str());
+}
+
+// The blocker library's two events for one load of it: their names are new each time, so another run of the test in the
+// same session never finds them (an event already set would let the blocker pass at once, and the check prove nothing).
+struct Block {
+    HANDLE in = nullptr, release = nullptr;
+    bool fresh = false;
+    Block() {
+        static int count = 0;
+        wchar_t run[64], name[128];
+        std::swprintf(run, 64, L"%lu-%llu-%d", GetCurrentProcessId(), GetTickCount64(), ++count);
+        SetEnvironmentVariableW(L"KILN_LOAD_HOOK_RUN", run);
+        std::swprintf(name, 128, L"Local\\kiln-load-hook-in-%ls", run);
+        in = CreateEventW(nullptr, TRUE, FALSE, name);
+        fresh = in && GetLastError() != ERROR_ALREADY_EXISTS;
+        std::swprintf(name, 128, L"Local\\kiln-load-hook-release-%ls", run);
+        release = CreateEventW(nullptr, TRUE, FALSE, name);
+        fresh = fresh && release && GetLastError() != ERROR_ALREADY_EXISTS;
+    }
+    ~Block() {
+        if (in) CloseHandle(in);
+        if (release) CloseHandle(release);
+    }
+};
+
+// A load in progress does not hold up another thread's call: `load` of the blocker library on a second thread, whose
+// DllMain waits for this one (5 s at most), and meanwhile `refused` here, a call that needs no loader lock.
+template <typename Load, typename Refused>
+void other_thread_does_not_wait(const std::wstring& blocker, Load load, Refused refused) {
+    Block block;
+    check(block.fresh, "the load's two events are new");
+    HMODULE blocked = nullptr;
+    std::atomic<DWORD> blocked_ms{0};
+    std::atomic<bool> first_done{false};
+    std::thread first([&] {
+        const ULONGLONG t = GetTickCount64();
+        blocked = load(blocker);
+        blocked_ms = static_cast<DWORD>(GetTickCount64() - t);
+        first_done = true;
+    });
+    check(WaitForSingleObject(block.in, 20000) == WAIT_OBJECT_0, "the first thread's load is inside the library's DllMain");
+    const ULONGLONG t = GetTickCount64();
+    SetLastError(0);
+    const HMODULE none = refused();
+    const DWORD error = GetLastError();
+    const DWORD second_ms = static_cast<DWORD>(GetTickCount64() - t);
+    Sleep(200);  // a DllMain that does not wait is long done by now
+    const bool still_loading = !first_done;
+    SetEvent(block.release);
+    first.join();
+    std::printf("INFO the second thread's call took %lu ms (error %lu), the first thread's load %lu ms\n", second_ms, error,
+                blocked_ms.load());
+    check(!none && error != 0, "the second thread's call gave its own result");
+    check(second_ms < 2000, "the second thread's call returned while the first load was in progress");
+    check(still_loading, "the first load was still in its DllMain then (the library did wait for the test)");
+    check(blocked != nullptr && blocked_ms < 4500, "the first load ended when the test let it (not by its 5 s limit)");
+    if (blocked) FreeLibrary(blocked);  // the next load of it runs its DllMain again
+}
+
+// The last error of a load of a library that is not there, as this system gives it before any hook (main).
+constexpr const wchar_t* kMissing = L"kiln-no-such-library-27.dll";
+DWORD g_missing_error = 0;
+
+// `load` of a library that is there and of one that is not.
+template <typename Load>
+void load_and_fail(const std::wstring& plain, Load load) {
+    int before = t_loaded_calls;
+    HMODULE m = load(plain);
+    check(m != nullptr && GetModuleHandleW(L"ui-load-hook-plain.dll") == m, "a load gives its module");
+    check(t_loaded_calls > before, "its loaded call ran on the loading thread");
+    if (m) FreeLibrary(m);
+    before = t_loaded_calls;
+    SetLastError(0);
+    m = load(kMissing);
+    const DWORD error = GetLastError();
+    check(!m && error == g_missing_error, "a library that is not there: null and the system's own error");
+    check(t_loaded_calls == before, "no loaded call after a load that failed");
+}
+
 }  // namespace
 
 int main() {
@@ -54,18 +162,11 @@ int main() {
     const std::wstring plain = beside(L"ui-load-hook-plain.dll");
     const std::wstring blocker = beside(L"ui-load-hook-blocker.dll");
     const std::wstring nested = beside(L"ui-load-hook-nested.dll");
-    // The blocker library's two events belong to this run: another run of the test in the same session must not find
-    // them (an event already set would let the blocker pass at once, and the check below would prove nothing).
-    wchar_t run[64], name[128];
-    std::swprintf(run, 64, L"%lu-%llu", GetCurrentProcessId(), GetTickCount64());
-    SetEnvironmentVariableW(L"KILN_LOAD_HOOK_RUN", run);
-    std::swprintf(name, 128, L"Local\\kiln-load-hook-in-%ls", run);
-    HANDLE in = CreateEventW(nullptr, TRUE, FALSE, name);
-    const bool in_new = in && GetLastError() != ERROR_ALREADY_EXISTS;
-    std::swprintf(name, 128, L"Local\\kiln-load-hook-release-%ls", run);
-    HANDLE release = CreateEventW(nullptr, TRUE, FALSE, name);
-    const bool release_new = release && GetLastError() != ERROR_ALREADY_EXISTS;
-    check(in_new && release_new, "the run's two events are new");
+    SetLastError(0);
+    HMODULE none = LoadLibraryExW(kMissing, nullptr, 0);
+    g_missing_error = GetLastError();
+    std::printf("INFO without a hook, a library that is not there: error %lu\n", g_missing_error);
+    check(!none && g_missing_error != 0, "without a hook: null and an error");
 
     check(load_hook::install([] {
               ++g_loaded_calls;
@@ -79,16 +180,41 @@ int main() {
     check(m != nullptr && GetModuleHandleW(L"ui-load-hook-plain.dll") == m, "a load gives its module");
     std::printf("INFO loaded calls after the first load: %d, %d on this thread\n", g_loaded_calls.load(), t_loaded_calls);
     check(t_loaded_calls >= 1 && g_loaded_calls == t_loaded_calls, "its loaded call ran on the loading thread");
+    // the module is there already: these two load nothing else with them
     int before = t_loaded_calls;
-    HMODULE w = LoadLibraryW(plain.c_str());
-    check(w == m && t_loaded_calls > before, "LoadLibraryW goes through the same hook");
+    HMODULE w = load_w(plain);
+    check(w == m && t_loaded_calls == before + 1, "a load through LoadLibraryW reaches the same hook: one loaded call");
     if (w) FreeLibrary(w);
+    before = t_loaded_calls;
+    HMODULE a = load_a(plain);
+    check(a == m && t_loaded_calls == before + 1, "a load through LoadLibraryA reaches the same hook: one loaded call");
+    if (a) FreeLibrary(a);
+    before = t_loaded_calls;
+    check(load_hook::w_reaches_hook() && load_hook::a_reaches_hook(), "Kiln's own question finds the same for both");
+    check(t_loaded_calls == before, "and makes no loaded call");
+    check(!load_hook::g_hook_w && !load_hook::g_hook_a && load_hook::g_seen_w == load_hook::Seen::through_ex_w &&
+              load_hook::g_seen_a == load_hook::Seen::through_ex_w,
+          "so LoadLibraryW and LoadLibraryA are not hooked");
+    struct Name {
+        USHORT length, room;
+        const wchar_t* text;
+    } kernel{24, 26, L"kernel32.dll"};
+    const auto ldr_load = reinterpret_cast<LONG(NTAPI*)(LPCWSTR, ULONG*, const Name*, HMODULE*)>(
+        reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "LdrLoadDll")));
+    bool past = false;
+    const bool reached = load_hook::reaches_hook([&] {
+        HMODULE got = nullptr;
+        if (ldr_load) ldr_load(nullptr, nullptr, &kernel, &got);
+        past = got != nullptr;
+        return got;
+    });
+    check(past && !reached, "a load that passes the hook by is found out");
 
     g_loaded_calls = 0;
     SetLastError(0);
-    HMODULE none = LoadLibraryExW(L"kiln-no-such-library-27.dll", nullptr, 0);
+    none = LoadLibraryExW(kMissing, nullptr, 0);
     DWORD error = GetLastError();
-    check(!none && error == ERROR_MOD_NOT_FOUND, "a library that is not there: null and ERROR_MOD_NOT_FOUND");
+    check(!none && error == g_missing_error, "a library that is not there: null and the system's own error");
     SetLastError(0);
     none = LoadLibraryExW(nullptr, nullptr, 0);
     error = GetLastError();
@@ -96,31 +222,8 @@ int main() {
     check(g_loaded_calls == 0, "no loaded call after a load that failed");
 
     // ---- a load in progress does not hold up another thread's call ----
-    HMODULE blocked = nullptr;
-    std::atomic<DWORD> blocked_ms{0};
-    std::atomic<bool> first_done{false};
-    std::thread first([&] {
-        const ULONGLONG t = GetTickCount64();
-        blocked = LoadLibraryExW(blocker.c_str(), nullptr, 0);  // its DllMain waits for `release`, 5 s at most
-        blocked_ms = static_cast<DWORD>(GetTickCount64() - t);
-        first_done = true;
-    });
-    check(WaitForSingleObject(in, 20000) == WAIT_OBJECT_0, "the first thread's load is inside the library's DllMain");
-    // a call that needs no loader lock (it fails on its argument), from a second thread: this one
-    const ULONGLONG t = GetTickCount64();
-    SetLastError(0);
-    none = LoadLibraryExW(nullptr, nullptr, 0);
-    error = GetLastError();
-    const DWORD second_ms = static_cast<DWORD>(GetTickCount64() - t);
-    Sleep(200);  // a DllMain that does not wait is long done by now
-    const bool still_loading = !first_done;
-    SetEvent(release);
-    first.join();
-    std::printf("INFO the second thread's call took %lu ms, the first thread's load %lu ms\n", second_ms, blocked_ms.load());
-    check(!none && error == ERROR_INVALID_PARAMETER, "the second thread's call gave its own result");
-    check(second_ms < 2000, "the second thread's call returned while the first load was in progress");
-    check(still_loading, "the first load was still in its DllMain then (the library did wait for the test)");
-    check(blocked != nullptr && blocked_ms < 4500, "the first load ended when the test let it (not by its 5 s limit)");
+    const auto load_ex = [](const std::wstring& path) { return LoadLibraryExW(path.c_str(), nullptr, 0); };
+    other_thread_does_not_wait(blocker, load_ex, [] { return LoadLibraryExW(nullptr, nullptr, 0); });
 
     // ---- a load from inside a DllMain ----
     if (m) FreeLibrary(m);  // the nested load is then a real load of the plain library
@@ -131,7 +234,16 @@ int main() {
     std::printf("INFO loaded calls for the two: %d\n", t_loaded_calls - before);
     check(t_loaded_calls - before >= 2, "loaded calls for both, on the loading thread: the inner load's and the outer's");
 
-    // ---- many threads at once ----
+    // ---- the hooks for a Wine whose LoadLibraryW and LoadLibraryA pass the first one by ----
+    check(load_hook::hook_w() && load_hook::hook_a(), "LoadLibraryW and LoadLibraryA are hooked");
+    std::printf("INFO through LoadLibraryW:\n");
+    load_and_fail(plain, load_w);
+    other_thread_does_not_wait(blocker, load_w, refused_w);
+    std::printf("INFO through LoadLibraryA:\n");
+    load_and_fail(plain, load_a);
+    other_thread_does_not_wait(blocker, load_a, refused_a);
+
+    // ---- many threads at once, through all three ----
     g_loaded_calls = 0;
     constexpr int kThreads = 8, kRounds = 200;
     std::atomic<int> bad{0};
@@ -139,7 +251,7 @@ int main() {
     for (int i = 0; i < kThreads; ++i) {
         pool.emplace_back([&] {
             for (int r = 0; r < kRounds; ++r) {
-                HMODULE h = LoadLibraryExW(plain.c_str(), nullptr, 0);
+                HMODULE h = r % 3 == 0 ? LoadLibraryExW(plain.c_str(), nullptr, 0) : r % 3 == 1 ? load_w(plain) : load_a(plain);
                 if (!h) ++bad;
                 else FreeLibrary(h);
             }
@@ -148,6 +260,20 @@ int main() {
     for (auto& th : pool) th.join();
     check(bad == 0, "1600 loads from eight threads: every one gave the module");
     check(g_loaded_calls >= kThreads * kRounds, "a loaded call for each of them");
+
+    // ---- what vkGetInstanceProcAddr hands out ----
+    const HMODULE self = GetModuleHandleW(nullptr);
+    vk_hooks::HandedOut h = vk_hooks::look_up(self, self);
+    check(h.exported && h.resolved && h.exported != h.resolved && h.bypass, "a resolver that bypasses its library's export is recognised");
+    check(!vk_hooks::look_up(self, GetModuleHandleW(L"kernel32.dll")).bypass, "a function of some other module is not taken for one");
+    if (HMODULE vulkan = LoadLibraryW(L"vulkan-1.dll")) {  // the game's own call
+        h = vk_hooks::look_up(vulkan, GetModuleHandleW(L"winevulkan.dll"));
+        std::printf("INFO vkCreateInstance: exported at %p, resolved to %p\n", h.exported, h.resolved);
+        check(h.exported && h.exported == h.resolved && !h.bypass, "this system's resolver hands out the exported function");
+        FreeLibrary(vulkan);
+    } else {
+        std::printf("INFO no vulkan-1.dll here (error %lu): its resolver is not checked\n", GetLastError());
+    }
 
     std::printf("%s: %d failed\n", g_failed ? "FAILED" : "ok", g_failed);
     return g_failed ? 1 : 0;

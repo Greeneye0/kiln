@@ -82,8 +82,8 @@ enum: None, PetFollow, PetCombat, Ridden, Quarantine, Vehicle, PetStay, EngineGu
 ## FlightMomentum `0.2.58` — Coasting and turning limits for momentum flight.
 - `FlightMomentum()`
 - `FlightMomentum(float DecelerationMetresPerSecondSquared, float TurnDegreesPerSecond)`
-- `DecelerationMetresPerSecondSquared { get; init; } -> float` — Braking and coasting deceleration, 0.1 to 60 m/s2.
-- `TurnDegreesPerSecond { get; init; } -> float` — Maximum change of horizontal velocity direction, 5 to 720 degrees/s.
+- `DecelerationMetresPerSecondSquared { get; init; } -> float` — Braking and coasting deceleration in m/s2: any finite value above zero.
+- `TurnDegreesPerSecond { get; init; } -> float` — Maximum change of horizontal velocity direction in degrees/s: any finite value above zero.
 
 ## FlightPhase `0.2.58` — The server flight controller phase for this lease transition.
 enum: Grounded, TakingOff, Airborne, Landing, TimedOut, LostAuthority
@@ -91,10 +91,10 @@ enum: Grounded, TakingOff, Airborne, Landing, TimedOut, LostAuthority
 ## FlightProfile `0.2.58` — Limits held for one flight lease transition.
 - `FlightProfile()`
 - `FlightProfile(float HorizontalMetresPerSecond, float ClimbMetresPerSecond, float AccelerationMetresPerSecondSquared, float CeilingMetres)`
-- `AccelerationMetresPerSecondSquared { get; init; } -> float` — Maximum acceleration, 0.5 to 60 m/s2.
-- `CeilingMetres { get; init; } -> float` — Maximum commanded rise above the loaded surface, 2 to 200 m.
-- `ClimbMetresPerSecond { get; init; } -> float` — Maximum vertical speed, 0.5 to 20 m/s.
-- `HorizontalMetresPerSecond { get; init; } -> float` — Maximum horizontal speed, 0.5 to 60 m/s.
+- `AccelerationMetresPerSecondSquared { get; init; } -> float` — Maximum acceleration in m/s2: any finite value above zero.
+- `CeilingMetres { get; init; } -> float` — Maximum commanded rise above the loaded surface in m: any value above zero, `Single.PositiveInfinity` for none.
+- `ClimbMetresPerSecond { get; init; } -> float` — Maximum vertical speed in m/s: any finite value above zero.
+- `HorizontalMetresPerSecond { get; init; } -> float` — Maximum horizontal speed in m/s: any finite value above zero.
 
 ## FlightResult `0.2.58` — The outcome of a server flight operation.
 enum: Accepted, Unavailable, NoAuthority, UnsupportedBody, NotReady, NotStarted, LandingAborted
@@ -103,7 +103,7 @@ enum: Accepted, Unavailable, NoAuthority, UnsupportedBody, NotReady, NotStarted,
 - `FlightState()`
 - `FlightState(FlightPhase Phase, FlightResult Result, ulong CommandStep, Vector3 CommandedVelocity, float? ClearanceMetres)`
 - `ClearanceMetres { get; init; } -> float?` — The last loaded surface reading below the body, or null when unavailable.
-- `CommandedVelocity { get; init; } -> Vector3` — World velocity sent to the controller in m/s.
+- `CommandedVelocity { get; init; } -> Vector3` — World velocity Kiln gave the engine in m/s, cut at the side of the world.
 - `CommandStep { get; init; } -> ulong` — The most recent accepted input's server step, or zero before input.
 - `Phase { get; init; } -> FlightPhase` — The body's current phase.
 - `Result { get; init; } -> FlightResult` — The outcome of the operation.

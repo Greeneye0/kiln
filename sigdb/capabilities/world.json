@@ -60,6 +60,27 @@
       "confidence": "checked",
       "note": "Since 4c25571a (game update 27054986: AggroTarget 0x1b0 -> 0x1a8, DynamicAggro 0xb20 -> 0xaf0) the layout is read from kiln.types by name at kiln.world's on_ready; an unknown or broken layout refuses every operation from ready() with the reason (no more silent 'available while off'). The element types (AggroTarget, AggroTargetPathQuery, TargetInfo) are reached through the StaticArray fields, not by name. kiln.combat (shelter) and kiln.creatures (PreferTarget) write through it."
     },
+    "kiln.internal.world.airborne": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 1,
+      "game": false,
+      "api": [
+        "KilnWorldAirborneInternalApi.set",
+        "KilnWorldAirborneInternalApi.riding"
+      ],
+      "evidence": [
+        "native/services/world/kiln_world_airborne_internal.h:1-11",
+        "native/services/world/rider_airborne.cpp:27-32",
+        "native/services/world/rider_airborne.cpp:42-46"
+      ],
+      "confidence": "checked",
+      "note": "Kiln's own notes, no game memory: kiln.creature_control says which creatures are in the air, and kiln.world answers the riding switches it read from kiln.json. The rider rescue reads the notes when a ride ends. Without the table creature_control.flight.ridden stays off and a ride that ends in the air is placed as on the ground."
+    },
     "kiln.world": {
       "kind": "service",
       "sides": [
@@ -106,7 +127,7 @@
             "native/services/world/wraps.h:14 kEntryUpdateAt 0x28",
             "native/services/world/teleport.cpp:37 Teleport size 80"
           ],
-          "at": "native/services/world/world.cpp:538",
+          "at": "native/services/world/world.cpp:540",
           "layouts": [
             "keen::ecs::DynamicAggro@size",
             "keen::ecs::SelectedTargets@size"
@@ -118,7 +139,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_world.h:48",
-        "native/services/world/world.cpp:497-546"
+        "native/services/world/world.cpp:499-548"
       ],
       "confidence": "checked",
       "note": "The highest class of its table: an available table admits every member; the per-path detail is in the rows (world.programs, world.queue, world.teleport, systems.wraps, world.tracked_writes, world.ecs_write, world.named_write, kiln.internal.world.aitarget). It does not register at all when neither world.entities nor world.programs resolved."
@@ -186,7 +207,7 @@
       ],
       "evidence": [
         "native/services/world/wraps.cpp:941-949",
-        "native/services/world/world.cpp:506",
+        "native/services/world/world.cpp:508",
         "managed/services/Kiln.Systems/Define.cs:155-180"
       ],
       "confidence": "checked"
@@ -385,7 +406,7 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/world.json:620",
+        "sigdb/symbols/server.d/world.json:655",
         "native/services/world/writes.cpp:588-593",
         "native/services/world/writes.cpp:473-485",
         "native/services/world/writes.cpp:886"
@@ -425,8 +446,8 @@
         }
       ],
       "evidence": [
-        "native/services/world/world.cpp:86",
-        "native/services/world/world.cpp:188",
+        "native/services/world/world.cpp:87",
+        "native/services/world/world.cpp:189",
         "native/services/world/teleport.cpp:290-297"
       ],
       "confidence": "checked",
@@ -551,9 +572,9 @@
         "EntitySet"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world.json:588",
-        "native/services/world/world.cpp:122",
-        "native/services/world/world.cpp:186",
+        "sigdb/symbols/server.d/world.json:623",
+        "native/services/world/world.cpp:123",
+        "native/services/world/world.cpp:187",
         "native/services/queries/queries.cpp:315"
       ],
       "confidence": "checked",
@@ -656,9 +677,9 @@
         "KilnWorldApi.component_hash"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world.json:520",
-        "native/services/world/world.cpp:82",
-        "native/services/world/world.cpp:120-122"
+        "sigdb/symbols/server.d/world.json:555",
+        "native/services/world/world.cpp:83",
+        "native/services/world/world.cpp:121-123"
       ],
       "confidence": "checked",
       "note": "Reads the components/templates registries and the entity map to name components; read only."
@@ -672,8 +693,8 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/world.json:543",
-        "native/services/world/world.cpp:84",
+        "sigdb/symbols/server.d/world.json:578",
+        "native/services/world/world.cpp:85",
         "native/services/world/programs.cpp:1030-1041"
       ],
       "confidence": "checked",
@@ -688,9 +709,9 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/world.json:534",
-        "native/services/world/world.cpp:83",
-        "native/services/world/world.cpp:147-155"
+        "sigdb/symbols/server.d/world.json:569",
+        "native/services/world/world.cpp:84",
+        "native/services/world/world.cpp:148-156"
       ],
       "confidence": "checked",
       "note": "Reads the singleton name map (generic keen hash map fields); read only."
@@ -771,8 +792,8 @@
         "EcsPrograms"
       ],
       "evidence": [
-        "native/services/world/world.cpp:183",
-        "native/services/world/world.cpp:136-143",
+        "native/services/world/world.cpp:184",
+        "native/services/world/world.cpp:137-144",
         "native/services/world/programs.cpp:902-991",
         "native/services/world/programs.cpp:1074",
         "native/services/world/world_internal.h:46-63"
@@ -866,7 +887,7 @@
       ],
       "evidence": [
         "native/services/world/programs.cpp:1461",
-        "native/services/world/world.cpp:114-119",
+        "native/services/world/world.cpp:115-120",
         "native/services/world/programs.cpp:1456-1492",
         "native/services/world/programs.cpp:1461"
       ],
@@ -959,7 +980,7 @@
       ],
       "evidence": [
         "native/services/world/programs.cpp:1519-1528",
-        "native/services/world/world.cpp:116",
+        "native/services/world/world.cpp:117",
         "native/services/world/writes.cpp:108-122"
       ],
       "confidence": "checked",
@@ -1004,7 +1025,7 @@
         }
       ],
       "evidence": [
-        "native/services/world/world.cpp:131-134",
+        "native/services/world/world.cpp:132-135",
         "native/services/world/wraps.cpp:898-910",
         "native/services/world/wraps.cpp:212-234",
         "native/services/world/wraps.cpp:995-1018"
@@ -1099,8 +1120,8 @@
         "World.Teleport"
       ],
       "evidence": [
-        "native/services/world/world.cpp:85",
-        "native/services/world/world.cpp:125-129",
+        "native/services/world/world.cpp:86",
+        "native/services/world/world.cpp:126-130",
         "native/services/world/teleport.cpp:318-336",
         "native/services/world/teleport.cpp:697-713",
         "native/services/world/transform_layout.h:20-100"
@@ -1159,7 +1180,7 @@
         "managed/services/Kiln.World/WorldCapabilities.cs:50-86",
         "native/services/world/writes.cpp:96-156",
         "native/services/world/programs.cpp:1550-1554",
-        "native/services/world/world.cpp:88-92"
+        "native/services/world/world.cpp:89-93"
       ],
       "confidence": "checked",
       "note": "Needs world.programs, items.fuel's captured WriteOther/JobTracker/JobWriteFlag, world.read_other and world.names (WorldCapabilities.Needs). Which bytes are written is the caller's (its type and offsets); kiln.world only bounds them by the slice the game returns."
@@ -1625,6 +1646,151 @@
       ],
       "confidence": "checked",
       "note": "Kiln-internal table over kiln.world's entity lifetime ledger for kiln.creature_control, kiln.playeranim and kiln.queries: reads only (the hooks are world.entity_incarnation's). Published on both sides; ready() refuses wherever the ledger does not cover the server world (including unqualified builds), and its consumers then keep their nonplayer identity rows held."
+    },
+    "world.rider_mount_ids": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 3,
+      "inputs": {
+        "literals": [
+          "native/services/world/rider_mount_contact.cpp:27 actor state flag 39 = flying",
+          "native/services/world/rider_mount_contact.cpp:75 metres above the step height that the movement shape takes at least: 0.25"
+        ],
+        "layouts": [
+          "keen::ecs::MovementColliderConfig.height",
+          "keen::ecs::MovementColliderConfig.maxStepHeightVoxels",
+          "keen::ecs::CurrentTransform.transform",
+          "keen::WorldTransform.scale"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the second entity id the physics queries of a ridden creature's movement step leave out, when the game chose none: a rider's, in flight any, on the ground one on a low seat (a register, only for a creature somebody sits on)",
+          "via": [
+            "world/RiderContactId",
+            "rules/ResolveActorCollider",
+            "world/CurrentEntityId"
+          ],
+          "constants": [
+            "world/actor.state"
+          ]
+        }
+      ],
+      "hooks": [
+        {
+          "symbol": "rules/ResolveActorCollider",
+          "mode": "observe",
+          "at": "native/services/world/rider_mount_contact.cpp:152-153"
+        },
+        {
+          "symbol": "world/RiderContactId",
+          "mode": "steer",
+          "at": "native/services/world/rider_mount_contact.cpp:162"
+        }
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/world.json:408",
+        "native/services/world/rider_mount_contact.cpp:99-103",
+        "docs/re/rider-mount-contact.md:44"
+      ],
+      "confidence": "checked",
+      "note": "Server world only (a hosted server's too). Hooked the first time somebody sits. Without the feature a mount collides with its riders as before, apart from what world.rider_mount_sweep removes. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
+    },
+    "world.rider_mount_sweep": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 3,
+      "inputs": {
+        "literals": [
+          "native/services/world/rider_mount_contact.cpp:27 actor state flag 39 = flying",
+          "native/services/world/rider_mount_contact.cpp:75 metres above the step height that the movement shape takes at least: 0.25"
+        ],
+        "layouts": [
+          "keen::ecs::MovementColliderConfig.height",
+          "keen::ecs::MovementColliderConfig.maxStepHeightVoxels",
+          "keen::ecs::CurrentTransform.transform",
+          "keen::WorldTransform.scale"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a ridden creature's riders' hits (in flight all, on the ground those on low seats) are removed from the hit list its sweep got from the shape search, on the sweep's stack frame: the other hits move up and the count goes down",
+          "via": [
+            "world/RiderContactSweep",
+            "rules/ResolveActorCollider",
+            "world/CurrentEntityId"
+          ],
+          "constants": [
+            "world/riderContact.hits",
+            "queries/hit.entity",
+            "queries/hit.stride",
+            "world/actor.state"
+          ]
+        }
+      ],
+      "hooks": [
+        {
+          "symbol": "rules/ResolveActorCollider",
+          "mode": "observe",
+          "at": "native/services/world/rider_mount_contact.cpp:152-153"
+        },
+        {
+          "symbol": "world/RiderContactSweep",
+          "mode": "steer",
+          "at": "native/services/world/rider_mount_contact.cpp:168"
+        }
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/world.json:421",
+        "native/services/world/rider_mount_contact.cpp:111-128",
+        "docs/re/rider-mount-contact.md:44"
+      ],
+      "confidence": "checked",
+      "note": "Server world only. Only inside the ridden creature's own movement step. Without the feature only one rider is left out, through world.rider_mount_ids. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
+    },
+    "world.rider_mount_push": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.world",
+      "class": 3,
+      "inputs": {},
+      "writes": [
+        {
+          "what": "the creature the push away from a falling player has just looked up is answered as gone when that player sits on it (a register, only for a creature the player rides): the push then moves every creature but the rider's own mount",
+          "via": [
+            "world/RiderContactPush",
+            "world/CurrentEntityId"
+          ],
+          "constants": [
+            "world/riderContact.found"
+          ]
+        }
+      ],
+      "hooks": [
+        {
+          "symbol": "world/RiderContactPush",
+          "mode": "steer",
+          "at": "native/services/world/rider_mount_contact.cpp:186"
+        }
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/world.json:434",
+        "native/services/world/rider_mount_contact.cpp:133-145",
+        "docs/re/rider-mount-contact.md:27-41"
+      ],
+      "confidence": "checked",
+      "note": "Server world only (a hosted server's too). Hooked the first time somebody sits. Without the feature a ridden creature is pushed away from its own rider as before: up to 2 m/s off its ordered speed. kiln.world lowers the row itself when the place cannot be hooked (attachments.cpp contact_missing())."
     }
   }
 }

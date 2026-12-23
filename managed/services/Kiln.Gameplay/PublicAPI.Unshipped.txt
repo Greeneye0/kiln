@@ -1,1 +1,48 @@
 #nullable enable
+[KILNX038]Kiln.RideDrive
+[KILNX038]Kiln.RideDrive.Seat = 0 -> Kiln.RideDrive
+[KILNX038]Kiln.RideDrive.Mod = 1 -> Kiln.RideDrive
+[KILNX038]Kiln.RideExit
+[KILNX038]Kiln.RideExit.Normal = 0 -> Kiln.RideExit
+[KILNX038]Kiln.RideExit.SafeFall = 1 -> Kiln.RideExit
+[KILNX038]Kiln.RideExit.LetGo = 2 -> Kiln.RideExit
+[KILNX038]Kiln.RideMoveStatus
+[KILNX038]Kiln.RideMoveStatus.Refused = 0 -> Kiln.RideMoveStatus
+[KILNX038]Kiln.RideMoveStatus.Moving = 1 -> Kiln.RideMoveStatus
+[KILNX038]Kiln.RideMoveStatus.There = 2 -> Kiln.RideMoveStatus
+[KILNX038]Kiln.RideMove
+[KILNX038]Kiln.RideMove.RideMove() -> void
+[KILNX038]Kiln.RideMove.RideMove(Kiln.RideMoveStatus Status, Kiln.RideReason Reason, Kiln.AttachmentOffset Offset) -> void
+[KILNX038]Kiln.RideMove.Deconstruct(out Kiln.RideMoveStatus Status, out Kiln.RideReason Reason, out Kiln.AttachmentOffset Offset) -> void
+[KILNX038]Kiln.RideMove.Status.get -> Kiln.RideMoveStatus
+[KILNX038]Kiln.RideMove.Status.init -> void
+[KILNX038]Kiln.RideMove.Reason.get -> Kiln.RideReason
+[KILNX038]Kiln.RideMove.Reason.init -> void
+[KILNX038]Kiln.RideMove.Offset.get -> Kiln.AttachmentOffset
+[KILNX038]Kiln.RideMove.Offset.init -> void
+[KILNX038]Kiln.RideMove.Equals(Kiln.RideMove other) -> bool
+[KILNX038]override Kiln.RideMove.GetHashCode() -> int
+[KILNX038]static Kiln.RideMove.operator !=(Kiln.RideMove left, Kiln.RideMove right) -> bool
+[KILNX038]static Kiln.RideMove.operator ==(Kiln.RideMove left, Kiln.RideMove right) -> bool
+~[KILNX038]override Kiln.RideMove.Equals(object obj) -> bool
+~[KILNX038]override Kiln.RideMove.ToString() -> string
+[KILNX038]Kiln.RideSeat.Drive.get -> Kiln.RideDrive
+[KILNX038]Kiln.RideSeat.Drive.init -> void
+[KILNX038]Kiln.RideSnapshot.Lease.get -> Kiln.ControlLeaseId
+[KILNX038]Kiln.RideSnapshot.Lease.init -> void
+[KILNX038]Kiln.RideSnapshot.Offset.get -> Kiln.AttachmentOffset
+[KILNX038]Kiln.RideSnapshot.Offset.init -> void
+[KILNX038]Kiln.RideSnapshot.MovingTo.get -> Kiln.AttachmentOffset?
+[KILNX038]Kiln.RideSnapshot.MovingTo.init -> void
+[KILNX038]Kiln.RideSnapshot.Drive.get -> Kiln.RideDrive
+[KILNX038]Kiln.RideSnapshot.Drive.init -> void
+[KILNX038]Kiln.RideSnapshot.FlightPhase.get -> Kiln.FlightPhase
+[KILNX038]Kiln.RideSnapshot.FlightPhase.init -> void
+[KILNX038]static Kiln.RideSeats.TakeOff(Kiln.RideSessionId ride) -> Kiln.FlightState
+[KILNX038]static Kiln.RideSeats.TakeOff(Kiln.RideSessionId ride, Kiln.FlightTakeOff takeOff) -> Kiln.FlightState
+[KILNX038]static Kiln.RideSeats.Land(Kiln.RideSessionId ride) -> Kiln.LandingCheck
+[KILNX038]static Kiln.RideSeats.Land(Kiln.RideSessionId ride, Kiln.FlightLanding landing) -> Kiln.LandingCheck
+[KILNX038]static Kiln.RideSeats.ReadFlight(Kiln.RideSessionId ride) -> Kiln.FlightReading
+[KILNX038]static Kiln.RideSeats.Move(Kiln.RideSessionId ride, Kiln.AttachmentOffset to) -> Kiln.RideMove
+[KILNX038]static Kiln.RideSeats.SetDrive(Kiln.RideSessionId ride, Kiln.RideDrive drive) -> Kiln.RideSnapshot
+[KILNX038]static Kiln.RideSeats.EndAs(Kiln.RideSessionId ride, Kiln.RideExit how) -> Kiln.RideSnapshot

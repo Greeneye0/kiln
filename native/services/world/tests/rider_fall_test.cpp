@@ -576,10 +576,71 @@ static void test_player_rider_fall_hold() {
     std::puts("PASS player rider fall hold: bound to connection, machine and join; machine swap, outage, reconnect withdraw it");
 }
 
+// Getting off (since 0.2.0-dev.33.28): the hold goes over into falling. The fall record is still reset and fall damage suppressed,
+// the velocity is zeroed once at that moment and then left to the game, so the rider walks or falls at its speed.
+static void test_falling_hold() {
+    ++fake_world_session;
+    kw::g_world.store(0x70000);
+    reset_slot(16, 2, 0x10f, 5);
+    const uint64_t s16 = kiln::entitystamp::player(0x10f, 5);
+    KilnTickInfo tick{};
+    tick.size = sizeof tick;
+    tick.world_kind = KILN_WORLD_SERVER;
+    tick.step = 700;
+    kw::rider_fall::pre(&tick);
+    KilnHandle h = 0;
+    assert(svc_fall->begin(fake_world_session, 16, 2, s16, &h) == KILN_OK && h);
+    assert(svc_fall->set_falling);
+    auto next = [&](FakeVelocity v) {
+        fake_slots[16].velocity = v;
+        fake_slots[16].fall = {1, 1, {}, 75.0f, 25.0f, 0.0f};
+        ++tick.step;
+        kw::rider_fall::pre(&tick);
+    };
+    auto velocity_is = [&](float x, float y, float z) {
+        const auto& v = fake_slots[16].velocity;
+        return v.x == x && v.y == y && v.z == z;
+    };
+    next({3, -9, 4});  // carried: the velocity is held at zero
+    assert(velocity_is(0, 0, 0));
+    fake_slots[16].velocity = {5, -2, 1};
+    assert(svc_fall->set_falling(h, true) && velocity_is(0, 0, 0));  // zeroed once, at the switch
+    fake_slots[16].pos.y = 41.0;
+    next({1, -20, 0});
+    assert(velocity_is(1, -20, 0));  // left to the game
+    assert(fake_slots[16].fall.was_falling == 0 && fake_slots[16].fall.distance == 0.0f &&
+           std::fabs(fake_slots[16].fall.altitude - 41.0f) < 1e-6f);  // the record is still reset
+    assert(svc_fall->valid(h) && svc_fall->suppress(16, 0x70000, &fake_slots[16].fall.percentage, tick.step));
+    fake_slots[16].velocity = {2, -5, 0};
+    assert(svc_fall->set_falling(h, true) && velocity_is(2, -5, 0));  // asking again zeroes nothing
+    next({6, -30, 6});
+    assert(velocity_is(6, -30, 6));
+    // The same hold taken over by a new ride is carried again.
+    assert(svc_fall->set_falling(h, false));
+    next({3, 3, 3});
+    assert(velocity_is(0, 0, 0));
+    // The records can't be read at the switch: the next Pre that reads them zeroes the velocity, once.
+    fake_slots[16].has_fall = false;
+    fake_slots[16].velocity = {7, -7, 7};
+    assert(svc_fall->set_falling(h, true) && velocity_is(7, -7, 7));
+    fake_slots[16].has_fall = true;
+    next({7, -7, 7});
+    assert(velocity_is(0, 0, 0));
+    next({8, -8, 8});
+    assert(velocity_is(8, -8, 8));
+    fake_on_tick = false;
+    assert(!svc_fall->set_falling(h, false));  // tick thread only
+    fake_on_tick = true;
+    assert(svc_fall->release(h) == KILN_OK && !svc_fall->set_falling(h, true));  // a released hold takes no mode
+    kw::rider_fall::stopping();
+    std::puts("PASS falling hold: record reset, velocity zeroed once and then the game's");
+}
+
 int main(int argc, char**) {
     process_side = argc > 1 ? KILN_SIDE_CLIENT : KILN_SIDE_SERVER;
     test_book_fall_holds();
     test_service_lifecycle_handshake_and_no_global_target_bonus();
     test_player_rider_fall_hold();
+    test_falling_hold();
     return 0;
 }

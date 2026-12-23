@@ -12,8 +12,7 @@ struct MomentumTuning {
 };
 
 inline bool valid_momentum(const MomentumTuning& v) {
-    return v.deceleration_mps2 >= 0.1f && v.deceleration_mps2 <= 60 &&
-           v.turn_degrees_per_second >= 5 && v.turn_degrees_per_second <= 720;
+    return positive(v.deceleration_mps2) && positive(v.turn_degrees_per_second);
 }
 
 inline float momentum_approach(float current, float target, float acceleration, float deceleration, float dt) {
@@ -30,11 +29,12 @@ inline float momentum_approach(float current, float target, float acceleration, 
 }
 
 inline FlightVector momentum_velocity(const FlightVector& velocity, const FlightVector& input,
-                                       const FlightTuning& limits, const MomentumTuning& tuning, float dt, float clearance) {
+                                       const FlightTuning& limits, const MomentumTuning& tuning, float dt, float clearance,
+                                       bool coasting = false) {
     if (clearance < 0 || dt <= 0) return {};
     const float input_length = std::hypot(input.x, input.z);
     const float measured_speed = std::hypot(velocity.x, velocity.z);
-    const float current_speed = std::min(measured_speed, limits.horizontal_mps);
+    const float current_speed = coasting ? measured_speed : std::min(measured_speed, limits.horizontal_mps);
     const float target_speed = input_length * limits.horizontal_mps;
     const float speed = momentum_approach(current_speed, target_speed, limits.acceleration_mps2, tuning.deceleration_mps2, dt);
     float heading = measured_speed > 0 ? std::atan2(velocity.z, velocity.x) : std::atan2(input.z, input.x);
@@ -46,8 +46,9 @@ inline FlightVector momentum_velocity(const FlightVector& velocity, const Flight
     }
     const float y = momentum_approach(velocity.y, input.y * limits.climb_mps, limits.acceleration_mps2, tuning.deceleration_mps2, dt);
     const float up = std::max(0.0f, (limits.ceiling_metres - clearance) / dt);
-    return {speed * std::cos(heading), std::clamp(y, -limits.climb_mps, std::min(up, limits.climb_mps)),
-            speed * std::sin(heading)};
+    const float rise = coasting ? std::max(limits.climb_mps, velocity.y) : limits.climb_mps;
+    const float sink = coasting ? std::max(limits.climb_mps, -velocity.y) : limits.climb_mps;
+    return {speed * std::cos(heading), std::clamp(y, -sink, std::min(up, rise)), speed * std::sin(heading)};
 }
 
 }  // namespace kcc

@@ -5924,6 +5924,7 @@
       "emfTooNew": "需要 {dep}；你的版本 {found} 太新。",
       "emfWithEmf": "它随 EMF 的发布包提供：用“添加模组”添加 EMF 的 zip。",
       "emfUpdateWithEmf": "更新的版本随 EMF 的发布包提供：用“添加模组”添加 EMF 的 zip。",
+      "emfLuaKiln": "Kiln 自带这个版本：请更新 Kiln；如果添加过 EMF 自己的 lua 模组，请将其移除。",
       "emfSwitchOn": "在此列表中启用它。",
       "emfNotLoadingTip": "原因见它自己的那一行。",
       "emfTooNewTip": "请寻找此模组的更新。",
@@ -9196,6 +9197,17 @@
         "worldsNote": "受影响的本地存档：{worlds}。",
         "cappedTitle": "建筑内存扩展已达上限",
         "capped": "上次游戏时，Kiln 未能为建筑分配更多内存。请检查可用内存和 {config} 中的 {setting} 上限。如果手动设置了 {setting}，请确认其值是否过低。"
+      },
+      "embervale-toolkit": {
+        "title": "已安装 Embervale Toolkit",
+        "text": "游戏文件夹中的 {file} 属于 Embervale Toolkit。还没有人测试过它与 Kiln 一起使用。",
+        "probablyTitle": "可能安装了 Embervale Toolkit",
+        "probably": "Kiln 不认识 {file}，但它旁边有 {sign}，所以可能安装了 Embervale Toolkit。如果你已经移除了 Toolkit，{file} 就来自其他模组。还没有人测试过 Toolkit 与 Kiln 一起使用。",
+        "here": "游戏文件夹中有 Embervale Toolkit（{toolkitFile}）。",
+        "hereProbably": "游戏文件夹中可能有 Embervale Toolkit：Kiln 不认识 {toolkitFile}，而且它旁边有 {toolkitSign}。",
+        "writerLikely": "如果你在用它的 Tweaks 或 Creations，它们很可能就是原因，因为它们会修改这些文件。Kiln 无法判断是谁写入的。解决办法：在 Toolkit 中关闭它们，或者让 Steam 验证文件。",
+        "writerAlso": "它的 Tweaks 和 Creations 也可能修改这些文件。",
+        "again": "Steam 验证会把 Tweaks 和 Creations 从这些文件中移除。如果在 Toolkit 中重新安装它们，此消息可能会再次出现。"
       },
       "compat-layers": {
         "title": "{programs} 启用了 Windows 兼容性设置",

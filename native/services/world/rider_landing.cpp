@@ -2,6 +2,7 @@
 // gate: binder frame (body and standing reads on the exact qualified server, protected by the stock move permit)
 #include "../../core/src/services/rider_realm.h"
 #include "kiln_game_enum.hpp"
+#include "rider_airborne.h"
 #include "rider_fall_internal.h"
 #include "rider_landing.h"
 #include "rider_landing_checks.h"
@@ -23,11 +24,17 @@ constexpr uint32_t kMovementCollider = 0x0499889eu;
 constexpr uint32_t kMovementConfig = 0x82255e68u;
 constexpr uint32_t kActor = 0x009e8b34u;
 constexpr uint32_t kPlayerSpawnPoint = 0x08060e71u;
+constexpr uint32_t kAttachment = 0x73d5ab7du;  // EntityAttachment
+constexpr size_t kAttachmentSize = 44;
+constexpr uint64_t kNoField = UINT64_MAX;
+constexpr int kMostLinks = 8;  // Kiln's own bound: a prop on a prop on a creature, and never round a ring
 constexpr uint32_t kVoxels = 1, kColliders = 2;
 constexpr uint32_t kPadSlots = 4 * 1024 * 1024;
 // find() refuses unless its output could hold every live entity (the world map's count), not only the matches: a
 // world holds about 13k entities (dedicated lab, 27054986), so the buffer is sized well above that.
 constexpr uint32_t kPadMax = 128 * 1024;
+// How far a rider hangs under the creature they got off, at most: past it, the creature is somewhere else by now.
+constexpr double kHangs = 10.0;
 // Settled standing tolerances around a target, metres. A body raised further was pushed out of something.
 constexpr double kHorizontal = 0.2, kBelow = 0.25, kLift = 0.15;
 // The stock resolver reports ground slightly above the feet while it is resolving a penetration.
@@ -90,6 +97,8 @@ struct MovementLayout {
     uint64_t width, height, scale, ready, enabled, contact, walkable, result_set, spheroid, emergency, distance;
     uint64_t player_spheroid, prevent_fall, attachment, stuck_timer;
     uint64_t grounded, dead;
+    uint64_t water, climbing, hook;  // other ways a fall is over; 0 where the game has no such flag
+    uint64_t hangs_on = kNoField;    // in EntityAttachment: what an entity hangs on
     bool ok = false;
 };
 
@@ -107,7 +116,7 @@ MovementLayout resolve_body() {
     constexpr std::string_view results = "keen::ecs::MovementCollisionResults";
     constexpr std::string_view state = "keen::actor::StateFlag";
     uint64_t collider_results = 0, value = 0, base_transform = 0;
-    // kiln-game-value: kiln.types CurrentTransform, MovementCollider, MovementColliderConfig and nested fields
+    // kiln-game-value: kiln.types CurrentTransform, EntityAttachment, MovementCollider, MovementColliderConfig and nested fields
     l.ok = type_size(t, cfg) == 32 && type_size(t, move) == 84 &&
         type_size(t, "keen::ecs::CurrentTransform") == 56 &&
         own(cfg, "width", 32, sizeof(float), &l.width) && own(cfg, "height", 32, sizeof(float), &l.height) &&
@@ -130,7 +139,14 @@ MovementLayout resolve_body() {
         *at += collider_results + value;
     l.grounded = bit(t, state, "Grounded", 64);
     l.dead = bit(t, state, "Dead", 64);
+    l.water = bit(t, state, "FloatingOnWater", 64) | bit(t, state, "UnderWater", 64);
+    l.climbing = bit(t, state, "Climbing", 64);
+    l.hook = bit(t, state, "AttachedToHook", 64);
     l.ok = l.ok && l.grounded && l.dead;
+    constexpr std::string_view attachment = "keen::ecs::EntityAttachment";
+    uint64_t parent = 0;
+    if (type_size(t, attachment) == kAttachmentSize && own(attachment, "attachedToEntityId", kAttachmentSize, 4, &parent))
+        l.hangs_on = parent;
     return l;
 }
 
@@ -220,14 +236,49 @@ Verdict los_clear(const Frame& frame, uint32_t realm, const KilnVec3& at, const 
     return Verdict::Clear;
 }
 
+// The creature's ID still names the body the rider got off. A later body with the same ID counts like any other.
+bool still_there(const KilnAttachmentKey& creature) {
+    KilnObjectRef ref{};
+    return creature.entity && creature.generation &&
+           core_entity_open(creature.world, creature.entity, &ref) == KILN_OK && ref.generation == creature.generation;
+}
+
+// What an entity hangs on in the engine, 0 for nothing.
+KilnEntity carrier(KilnEntity entity) {
+    const auto& l = movement_layout();
+    std::array<uint8_t, kAttachmentSize> link{};
+    uint32_t parent = 0;
+    if (l.hangs_on != kNoField && copy_component(entity, kAttachment, link))
+        std::memcpy(&parent, link.data() + l.hangs_on, sizeof parent);
+    return parent;
+}
+
+// Ground contact on `support` is none: it is a creature in the air, the one the rider left or another they fell onto, or
+// something that hangs on it. Its back moves away under them, and what they have above it is still a fall.
+bool in_the_air(const KilnAttachmentKey& rider, KilnEntity support, const Left& left) {
+    for (int depth = 0; support && depth < kMostLinks; ++depth, support = carrier(support)) {
+        KilnObjectRef ref{};
+        const bool known = core_entity_open(rider.world, support, &ref) == KILN_OK && ref.generation;
+        if (known ? airborne::in_air(support, ref.generation) : left.in_air && support == left.creature.entity) return true;
+    }
+    return false;
+}
+
 // Any entity origin in the box, through the integrated kiln.queries origin check (one scan per server step for
-// everyone). Recovery requests no exclusions, so callers keep the rider's own origin out of the box.
-Verdict origins(const Frame& frame, const RiderLandingProofRequest& box, const char** why) {
+// everyone). Callers keep the rider's own origin out of the box. `skip` (the creature the rider got off) is not counted;
+// a build without a qualified entity lifetime refuses that, and then it counts.
+Verdict origins(const Frame& frame, const RiderLandingProofRequest& box, const char** why, KilnEntity skip = 0) {
     KilnQueryEntityRequest request{sizeof request, KILN_QUERY_SHAPE_BOX, box.center, box.half_extents};
     KilnQueryEntityResult result{};
     result.size = sizeof result;
-    const auto rc = frame.query->placement_origins_by(kSafetyQueryOwner, &request, nullptr, 0, &result);
-    const std::string_view reason(result.reason.ptr ? result.reason.ptr : "", result.reason.len);
+    auto rc = frame.query->placement_origins_by(kSafetyQueryOwner, &request, skip ? &skip : nullptr, skip ? 1 : 0, &result);
+    std::string_view reason(result.reason.ptr ? result.reason.ptr : "", result.reason.len);
+    if (skip && reason == "EntityLifetimeUnverified") {
+        result = {};
+        result.size = sizeof result;
+        rc = frame.query->placement_origins_by(kSafetyQueryOwner, &request, nullptr, 0, &result);
+        reason = {result.reason.ptr ? result.reason.ptr : "", result.reason.len};
+    }
     if (rc != KILN_OK || !result.ok) {
         const auto refusal = origin_refusal(reason);
         *why = refusal.why;
@@ -237,16 +288,16 @@ Verdict origins(const Frame& frame, const RiderLandingProofRequest& box, const c
     return Verdict::Clear;
 }
 
-// One placement volume query, without exclusions. A positive contact always blocks. A negative collider answer is
+// One placement volume query; `excluded` colliders don't count. A positive contact always blocks. A negative collider answer is
 // accepted only with verified residency; shape registration is not yet qualified on this build, so a resident
 // negative is accepted as "no known contact", never as proof: the post-move native verification is the authority.
 Verdict volume(const Frame& frame, uint32_t realm, const KilnVec3& center, const KilnVec3& half, uint32_t checks,
-               bool* contact, const char** why) {
+               bool* contact, const char** why, const KilnEntity* excluded = nullptr, uint32_t count = 0) {
     KilnQueryEntityRequest box{sizeof box, KILN_QUERY_SHAPE_BOX, center, half};
     KilnQueryEntityResult result{};
     result.size = sizeof result;
     *contact = false;
-    const auto rc = frame.query->placement_volume_by(kSafetyQueryOwner, realm, &box, nullptr, 0, checks, &result);
+    const auto rc = frame.query->placement_volume_by(kSafetyQueryOwner, realm, &box, excluded, count, checks, &result);
     const std::string_view reason(result.reason.ptr ? result.reason.ptr : "", result.reason.len);
     if (reason == "BudgetExceeded" || reason == "FrameBudget" || reason == "WorldChanged") return *why = "VolumeBudget", Verdict::Pending;
     if (rc != KILN_OK) return *why = "VolumeRefused", Verdict::Unresolved;
@@ -304,7 +355,8 @@ Verdict full_check(const Frame& frame, Candidate& c, uint64_t step, bool final_c
     if (!body_for(c.rider, &width, &height) || position(c.rider.entity, &at) != KILN_OK)
         return *why = "BodyUnavailable", Verdict::Unresolved;
     if (dead(c.rider.entity)) return *why = "Dead", Verdict::Unresolved;
-    if (!route_matches(frame, c, at)) return *why = "RouteChanged", Verdict::Blocked;
+    const KilnVec3 start = c.has_start ? c.start : at;
+    if (!route_matches(frame, c, start)) return *why = "RouteChanged", Verdict::Blocked;
     const auto feet = position_of(c.feet);
     RiderLandingProofRequest body{}, self{};
     if (!envelope(feet, width, height, &body) || !envelope(at, width, height, &self))
@@ -334,7 +386,7 @@ Verdict full_check(const Frame& frame, Candidate& c, uint64_t step, bool final_c
         if (final_check || c.route == recover::Destination::Nearby) return *why = "NoSupport", Verdict::Blocked;
     }
     // A stock pad is a local exit too. Recheck the path even when its offset is still current.
-    if (const auto v = los_clear(frame, realm, at, feet, why); v != Verdict::Clear) return v;
+    if (const auto v = los_clear(frame, realm, start, feet, why); v != Verdict::Clear) return v;
     if (const auto v = origins(frame, reach, why); v != Verdict::Clear) return v;
     RiderLandingProofRequest volume_box{};
     if (!(supported ? voxel_box(body, surface, &volume_box) : prop_floor_box(body, &volume_box)))
@@ -547,7 +599,7 @@ KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback
     uint32_t realm = 0;
     if (!frame.ready() || !fall || !fall->valid || !fall->valid(protection) || !frame.realm->resolve(&c.rider, &realm) ||
         realm != c.realm || realm != 0 || !frame.stock->ready() || !rider_position(c.rider, &at) ||
-        !route_matches(frame, c, at)) return KILN_ERR_UNAVAILABLE;
+        !route_matches(frame, c, c.has_start ? c.start : at)) return KILN_ERR_UNAVAILABLE;
     flight.candidate = c;
     flight.refusal = "";
     flight.abandoned = false;
@@ -573,19 +625,75 @@ KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback
     return KILN_OK;
 }
 
-bool grounded(const KilnAttachmentKey& rider) {
+// The state flags of a rider who lives, 0 where they can't be read.
+static uint64_t live_state(const KilnAttachmentKey& rider) {
     KilnTickInfo tick{};
-    if (!now(&tick) || !F.dead || L.actor_state < 0) return false;
+    if (!now(&tick) || !F.dead || L.actor_state < 0) return 0;
     const auto& l = movement_layout();
     uint32_t size = 0;
     uint64_t state = 0;
     const auto* actor = static_cast<const uint8_t*>(component(rider.entity, kActor, &size));
     if (!actor || static_cast<uint32_t>(L.actor_state) + 8 > size || !seh_copy(&state, actor + L.actor_state, sizeof state))
-        return false;
-    return (state & l.grounded) && !(state & l.dead);
+        return 0;
+    return state & l.dead ? 0 : state;
 }
 
-Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char** why, Probe* probe) {
+bool grounded_flag(const KilnAttachmentKey& rider) { return live_state(rider) & movement_layout().grounded; }
+
+bool grounded(const KilnAttachmentKey& rider, const Left& left) {
+    const uint64_t state = live_state(rider);
+    const auto& l = movement_layout();
+    // Water, a ladder or a hook end a fall as ground does.
+    if (state & (l.water | l.climbing | l.hook)) return true;
+    if (!(state & l.grounded)) return false;
+    // The flag alone ends a fall that would do damage if it were stale: where the movement results say there is no
+    // contact, or the contact is with a creature in the air, it is not ground.
+    std::array<uint8_t, 84> movement{};
+    if (!l.ok || !copy_component(rider.entity, kMovementCollider, movement) || !movement[l.result_set]) return true;
+    uint32_t support = 0;
+    std::memcpy(&support, movement.data() + l.attachment, sizeof support);
+    return movement[l.contact] && !in_the_air(rider, support, left);
+}
+
+recover::Body clear_body(const KilnAttachmentKey& rider, const Left& left, const KilnAttachmentKey* others, uint32_t others_count,
+                         const char** why) {
+    KilnTickInfo tick{};
+    if (!now(&tick)) return *why = "WrongPhase", recover::Body::Unknown;
+    const Frame frame;
+    double width = 0, height = 0;
+    KilnVec3 at{};
+    uint32_t realm = 0;
+    if (!frame.ready() || !frame.realm->resolve(&rider, &realm) || realm != 0)
+        return *why = "RealmUnavailable", recover::Body::Unknown;
+    RiderLandingProofRequest body{}, over{};
+    // From just above the feet, so ground the rider touches is not inside it.
+    if (!body_for(rider, &width, &height) || position(rider.entity, &at) != KILN_OK ||
+        !envelope(at, width, height, &body) || !upper_box(body, kPropFloorGap, &over))
+        return *why = "BodyUnavailable", recover::Body::Unknown;
+    // One ID that names nobody now would refuse the whole query, so only bodies that are still there.
+    std::array<KilnEntity, 9> excluded{rider.entity};  // as many as kiln.queries takes
+    uint32_t count = 1;
+    if (still_there(left.creature)) excluded[count++] = left.creature.entity;
+    for (uint32_t i = 0; i < others_count && count < excluded.size(); ++i)
+        if (still_there(others[i])) excluded[count++] = others[i].entity;
+    bool contact = false;
+    const auto v = volume(frame, realm, over.center, over.half_extents, kVoxels | kColliders, &contact, why,
+                          excluded.data(), count);
+    if (contact) return recover::Body::Stuck;
+    return v == Verdict::Clear ? recover::Body::Clear : v == Verdict::Pending ? recover::Body::Busy : recover::Body::Unknown;
+}
+
+bool free_start(const KilnAttachmentKey& rider, const Left& left, KilnVec3* start) {
+    KilnVec3 at{}, feet{};
+    if (!still_there(left.creature) || !rider_position(rider, &at) || position(left.creature.entity, &feet) != KILN_OK)
+        return false;
+    const double dx = feet.x - at.x, dy = feet.y - at.y, dz = feet.z - at.z;
+    if (!(dy > 0) || !(dx * dx + dy * dy + dz * dz <= kHangs * kHangs)) return false;
+    *start = feet;
+    return true;
+}
+
+Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char** why, Probe* probe, const Left& left) {
     Probe local{};
     Probe& p = probe ? *probe : local;
     p = {};
@@ -628,13 +736,14 @@ Verdict verify(const KilnAttachmentKey& rider, const Candidate* at, const char**
     if (p.emergency) return *why = "EmergencyGround", Verdict::Blocked;
     if (!std::isfinite(p.ground_distance) || p.ground_distance < kPenetration) return *why = "GroundAboveFeet", Verdict::Blocked;
     if (!p.contact) return *why = "NoGroundContact", Verdict::Pending;
+    if (in_the_air(rider, p.attachment, left)) return *why = "OnAFlyingCreature", Verdict::Pending;
     if (!p.walkable) return *why = "GroundNotWalkable", Verdict::Pending;
     if (!(p.state & l.grounded)) return *why = "NotGrounded", Verdict::Pending;
     RiderLandingProofRequest body{}, upper{}, cells{};
     if (!envelope(here, width, height, &body) || !upper_box(body, kOwnOriginGap, &upper) ||
         !settled_voxel_box(body, here.y, &cells)) return *why = "BodyEnvelope", Verdict::Unresolved;
     // The rider's own origin is at its feet, below the origin box.
-    const auto o = origins(frame, upper, why);
+    const auto o = origins(frame, upper, why, still_there(left.creature) ? left.creature.entity : 0);
     p.origin_checked = o == Verdict::Clear || o == Verdict::Blocked;
     p.origin_hit = o == Verdict::Blocked;
     if (o != Verdict::Clear) return o;

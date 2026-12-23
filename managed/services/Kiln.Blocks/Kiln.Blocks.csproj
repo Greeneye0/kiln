@@ -8,7 +8,7 @@
     <AssemblyName>Kiln.Blocks</AssemblyName>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <NoWarn>$(NoWarn);CS1591;CS1573;KILNX037</NoWarn>
+    <NoWarn>$(NoWarn);CS1591;CS1573;KILNX037;KILNX038</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <!-- The lab test drives what the block types do not reach yet (a wielder's program without an item). -->

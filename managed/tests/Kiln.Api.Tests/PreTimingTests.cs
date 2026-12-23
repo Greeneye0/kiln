@@ -53,6 +53,50 @@ public sealed class PreTimingTests : KilnTest
     }
 
     [Fact]
+    public void The_steps_GC_pause_is_what_passed_since_the_step_began()
+    {
+        PreTiming.BeginStep();
+        Assert.Equal(0, PreTiming.StepPauseMs());
+        _pause += TimeSpan.FromMilliseconds(12.5);
+        Assert.Equal(12.5, PreTiming.StepPauseMs(), 3);
+        PreTiming.BeginStep();
+        Assert.Equal(0, PreTiming.StepPauseMs());
+    }
+
+    [Fact]
+    public void The_totals_name_what_the_time_and_the_allocations_went_to()
+    {
+        // the owner's hosted world: "host" took 6.5-9 s a minute and no line said which handlers
+        byte[]? kept = null;
+        ServiceTick.Add("kiln long", (in TickInfo _) => Spend(3));
+        ServiceTick.Add("kiln hungry", (in TickInfo _) => { Spend(1); kept = new byte[1 << 20]; });
+        PreTiming.TakeTotals();
+        for (var i = 0; i < 4; i++)
+        {
+            PreTiming.BeginStep();
+            Step();
+        }
+        var lines = PreTiming.TakeTotals();
+        GC.KeepAlive(kept);
+        Assert.StartsWith("handlers by time, 16.0 ms in all: kiln long (Pre) 12.0 ms / 4 (max 3.0), ", lines[0]);
+        Assert.Matches(@"in all: kiln hungry \(Pre\) 4\.0 ms / 4 \(max 1\.0\), 409[6-9] KB", lines[1]);
+        Assert.StartsWith("handlers by time, 0.0 ms in all: ", PreTiming.TakeTotals()[0]);  // they start over
+    }
+
+    [Fact]
+    public void What_hooks_allocate_between_the_Pre_and_the_Post_is_not_the_first_Posts()
+    {
+        var post = new PreTiming.Label("mod quiet", "Post");
+        PreTiming.BeginStep();
+        var kept = new byte[1 << 20];  // a hook's handler, in the game's own step
+        PreTiming.BeginWork();
+        PreTiming.Account(post, PreTiming.TicksOf(1));
+        PreTiming.EndWork();
+        GC.KeepAlive(kept);
+        Assert.Matches(@"mod quiet \(Post\) 1\.0 ms / 1 \(max 1\.0\), [0-9] KB", PreTiming.TakeTotals()[1]);
+    }
+
+    [Fact]
     public void A_slow_handler_whose_step_waited_for_a_GC_says_so()
     {
         // 0.2.0-dev.32.37, the owner's hosted world under Wine: "kiln gc pacing took 1341 ms in Pre", and the stats line's GC

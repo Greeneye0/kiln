@@ -5559,6 +5559,7 @@
       "emfTooNew": "Precisa de {dep}; você tem {found}, novo demais.",
       "emfWithEmf": "Ele vem no lançamento do EMF: adicione o zip do EMF com Adicionar mods.",
       "emfUpdateWithEmf": "Uma versão mais nova vem no lançamento do EMF: adicione o zip do EMF com Adicionar mods.",
+      "emfLuaKiln": "O Kiln já traz esta versão: atualize o Kiln e remova o mod lua do EMF, se você o adicionou.",
       "emfSwitchOn": "Ative-o nesta lista.",
       "emfNotLoadingTip": "A linha dele diz por quê.",
       "emfTooNewTip": "Procure uma atualização deste mod.",
@@ -8809,6 +8810,17 @@
         "worldsNote": "Saves locais afetados: {worlds}.",
         "cappedTitle": "A expansão da memória de construção atingiu o limite",
         "capped": "Na última sessão, o Kiln não conseguiu ampliar a memória para construções. Confira a RAM disponível e o limite {setting} em {config}. Se você ajustou {setting} manualmente, o valor pode estar baixo demais."
+      },
+      "embervale-toolkit": {
+        "title": "O Embervale Toolkit está instalado",
+        "text": "{file}, na pasta do jogo, pertence ao Embervale Toolkit. Ninguém o testou junto com o Kiln.",
+        "probablyTitle": "O Embervale Toolkit provavelmente está instalado",
+        "probably": "O Kiln não conhece {file}, mas {sign} está ao lado, então o Embervale Toolkit provavelmente está instalado. Se você removeu o toolkit, {file} é de outro mod. Ninguém testou o toolkit junto com o Kiln.",
+        "here": "O Embervale Toolkit está na pasta do jogo ({toolkitFile}).",
+        "hereProbably": "O Embervale Toolkit provavelmente está na pasta do jogo: o Kiln não conhece {toolkitFile}, e {toolkitSign} está ao lado.",
+        "writerLikely": "Se você usa os Tweaks ou Creations dele, eles são a causa provável, porque alteram esses arquivos. O Kiln não sabe quem os gravou. O que ajuda: desative-os no toolkit, ou deixe a Steam verificar os arquivos.",
+        "writerAlso": "Os Tweaks e Creations dele também podem alterar esses arquivos.",
+        "again": "A verificação da Steam remove os Tweaks e Creations desses arquivos. Se você os instalar de novo no toolkit, esta mensagem pode voltar."
       },
       "compat-layers": {
         "title": "Há configurações de compatibilidade do Windows ativas para {programs}",

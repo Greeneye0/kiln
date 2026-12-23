@@ -8,6 +8,7 @@
 #include "../rider_landing.h"
 #include "../rider_landing_checks.h"
 #include "../rider_recovery_destinations.h"
+#include "../kiln_world_airborne_internal.h"
 #include "../rider_recovery_teleport.h"
 #include "../world_internal.h"
 #include "../wraps.h"
@@ -290,7 +291,10 @@ KilnResult move(const Candidate& c, uint64_t protection, KilnTeleportFn callback
 }
 bool moving() { return flight.ticket != 0; }
 const char* last_refusal() { return refusal; }
-Verdict verify(const KilnAttachmentKey&, const Candidate*, const char** why, Probe* probe) {
+Left last_left{};                     // what verify(), grounded() and clear_body() were told about the creature left
+recover::Body body_answer = recover::Body::Clear;
+Verdict verify(const KilnAttachmentKey&, const Candidate*, const char** why, Probe* probe, const Left& left) {
+    last_left = left;
     if (probe) {
         *probe = {};
         probe->here = verify_here;
@@ -303,8 +307,31 @@ void abandon(uint64_t ticket) {
     if (ticket && flight.ticket == ticket) flight.abandoned = true;
 }
 bool grounded_answer = false;
-bool grounded(const KilnAttachmentKey&) { return grounded_answer; }
+bool grounded(const KilnAttachmentKey&, const Left& left) {
+    last_left = left;
+    return grounded_answer;
+}
+bool flag_answer = false;
+bool grounded_flag(const KilnAttachmentKey&) { return flag_answer; }
+bool start_answer = false;            // free_start(): the creature's feet are above the rider's, at y 52
+bool free_start(const KilnAttachmentKey&, const Left&, KilnVec3* start) {
+    if (start_answer) *start = {101.0, 52.0, 100.0};
+    return start_answer;
+}
+std::vector<KilnEntity> last_others;
+recover::Body clear_body(const KilnAttachmentKey&, const Left& left, const KilnAttachmentKey* others, uint32_t count,
+                         const char** why) {
+    last_left = left;
+    last_others.clear();
+    for (uint32_t i = 0; i < count; ++i) last_others.push_back(others[i].entity);
+    *why = body_answer == recover::Body::Stuck ? "VoxelInBody" : "";
+    return body_answer;
+}
 }  // namespace landing
+namespace airborne {
+uint32_t riding_bits = 99;  // what the provider told the internal world table at its start
+void set_riding(uint32_t bits) { riding_bits = bits; }
+}  // namespace airborne
 }  // namespace kw
 
 using kw::landing::Verdict;
@@ -312,6 +339,7 @@ using kw::recover::Destination;
 using kw::recover::Place;
 
 static const KilnAttachmentKey rider{1, 3, 11, 12};
+static const KilnAttachmentKey kNoCreature{};
 
 static void reset() {
     step = 100;
@@ -545,6 +573,35 @@ static void carry_settings() {
     assert(broken.players && broken.note.find("not valid JSON") != std::string::npos);
     assert(carry("[1, 2]", true).players && carry("[1, 2]", true).note.empty());
     std::puts("PASS kiln.json riding.playerCarry: default on, side sections, comments, wrong types keep the default");
+
+    // riding.playerFlight: the same rules, key by key.
+    assert(carry("", true).flight && carry("{}", true).flight && carry(client_off, true).flight);
+    const auto off = carry(R"({"riding": {"playerFlight": false}})", true);
+    assert(!off.flight && off.players && off.note.empty());
+    const char* split_flight = R"({"riding": {"playerFlight": false}, "server": {"riding": {"playerFlight": true}}})";
+    assert(carry(split_flight, true).flight && !carry(split_flight, false).flight);
+    const char* client_flight = R"({"client": {"riding": {"playerFlight": false}}})";
+    assert(carry(client_flight, true).flight && !carry(client_flight, false).flight);
+    const auto one_each = carry(R"({"riding": {"playerCarry": false}, "server": {"riding": {"playerFlight": false}}})", true);
+    assert(!one_each.players && !one_each.flight);
+    const auto wrong_flight = carry(R"({"riding": {"playerFlight": "no", "playerCarry": false}})", true);
+    assert(wrong_flight.flight && !wrong_flight.players && wrong_flight.note.find("riding.playerFlight") != std::string::npos);
+    const auto broken_flight = carry(R"({"riding": {"playerFlight": false})", true);
+    assert(broken_flight.flight && broken_flight.note.find("not valid JSON") != std::string::npos);
+
+    // kiln.world's start hands both switches to the internal world table; a missing file is the defaults.
+    kiln_json(nullptr);
+    start_world_service(false);
+    assert(kw::airborne::riding_bits == (KILN_WORLD_RIDING_CARRY | KILN_WORLD_RIDING_FLIGHT));
+    kiln_json(R"({"riding": {"playerFlight": false}})");
+    start_world_service(false);
+    assert(kw::airborne::riding_bits == KILN_WORLD_RIDING_CARRY && kw::rider_recovery_player_carry());
+    kiln_json(R"({"riding": {"playerCarry": false}})");
+    start_world_service(false);
+    assert(kw::airborne::riding_bits == KILN_WORLD_RIDING_FLIGHT);
+    kiln_json(nullptr);
+    start_world_service(false);
+    std::puts("PASS kiln.json riding.playerFlight: default on, side sections, wrong types; both switches reach the table");
 }
 
 // The player source (player carry on, the default): a real player's server admits the exact in-game player of the
@@ -738,14 +795,70 @@ int main() {
     std::filesystem::create_directories(data_dir);
     kw::rider_recovery_provider_ready();
     assert(provider && provider->place && provider->settled && provider->placement_refused &&
-           provider->standing_here && provider->forget && provider->on_ground);
-    // on_ground is the game's own Grounded flag, read as is (no Kiln check of that ground).
+           provider->standing_here && provider->forget && provider->on_ground && provider->look);
+    // The creature the rider got off reaches the standing checks and the body look, with whether it is in the air.
+    {
+        const KilnAttachmentKey key{16, 3, 11, 12}, mount{900, 4, 11, 0};
+        const auto told = [&](bool in_air) {
+            return kw::landing::last_left.creature.entity == mount.entity &&
+                   kw::landing::last_left.creature.generation == mount.generation && kw::landing::last_left.in_air == in_air;
+        };
+        ++step;
+        provider->standing_here(&key, &mount, true);
+        assert(told(true));
+        provider->on_ground(&key, &mount, false);
+        assert(told(false));
+        kw::landing::body_answer = kw::recover::Body::Stuck;
+        assert(provider->look(&key, &mount, nullptr, 0) == kw::recover::Body::Stuck && told(true));
+        for (const auto answer : {kw::recover::Body::Unknown, kw::recover::Body::Busy, kw::recover::Body::Clear}) {
+            kw::landing::body_answer = answer;
+            assert(provider->look(&key, &mount, nullptr, 0) == answer && kw::landing::last_others.empty());
+        }
+        assert(provider->look(nullptr, &mount, nullptr, 0) == kw::recover::Body::Unknown);
+        const KilnAttachmentKey others[]{{17, 3, 11, 13}, {18, 3, 11, 14}};
+        provider->look(&key, &mount, others, 2);
+        assert(kw::landing::last_others == (std::vector<KilnEntity>{17, 18}));
+        provider->look(&key, &mount, nullptr, 2);
+        assert(kw::landing::last_others.empty());
+        provider->forget(&key);
+    }
+    // Inside something under the creature they got off: the ways out start at that creature's feet, until one was taken.
+    for (const bool under : {true, false}) {
+        reset();
+        const double y = under ? 52.0 : 50.0;
+        kw::landing::start_answer = under;
+        kw::landing::body_answer = kw::recover::Body::Stuck;
+        assert(provider->look(&rider, &kNoCreature, nullptr, 0) == kw::recover::Body::Stuck);
+        assert(provider->place(&rider, Destination::Nearby, 0, 9) == Place::Accepted);
+        assert(last_submitted.has_start == under && last_submitted.feet[1] == kw::m_to_fixed(y));
+        refuse_next = true, refusal = "PathBlocked";
+        advance(), advance();
+        assert(!moves && provider->placement_refused(&rider));
+        assert(provider->place(&rider, Destination::Escape, 0, 9) == Place::Accepted);
+        assert(last_submitted.has_start == under && last_submitted.base[1] == kw::m_to_fixed(y));
+        advance(), advance();
+        verify_answer = Verdict::Blocked;
+        ++step;
+        assert(moves == 1 && !provider->settled(&rider) && provider->placement_refused(&rider));
+        assert(provider->place(&rider, Destination::Nearby, 0, 9) == Place::Accepted);
+        assert(!last_submitted.has_start && last_submitted.feet[1] == kw::m_to_fixed(50.0));
+        provider->forget(&rider);
+    }
+    reset();
+    kw::landing::body_answer = kw::recover::Body::Clear;
+    // on_ground is the game's own view, read as is (no Kiln check of that ground); with no creature named, for a ride that
+    // ended on the ground, only the Grounded flag.
     {
         const KilnAttachmentKey key{16, 3, 11, 12};
         kw::landing::grounded_answer = true;
-        assert(provider->on_ground(&key));
+        assert(provider->on_ground(&key, &kNoCreature, false));
         kw::landing::grounded_answer = false;
-        assert(!provider->on_ground(&key) && !provider->on_ground(nullptr));
+        assert(!provider->on_ground(&key, &kNoCreature, false) && !provider->on_ground(nullptr, &kNoCreature, false));
+        kw::landing::flag_answer = true;
+        assert(provider->on_ground(&key, nullptr, false) && !provider->on_ground(&key, &kNoCreature, false));
+        kw::landing::flag_answer = false, kw::landing::grounded_answer = true;
+        assert(!provider->on_ground(&key, nullptr, false) && !provider->on_ground(nullptr, nullptr, false));
+        kw::landing::grounded_answer = false;
     }
     lab_admission_gating();
     carry_settings();
@@ -783,7 +896,7 @@ int main() {
         assert(moves == 0 && !flight.ticket);
         bool standing = false;
         for (int i = 0; i < 8 && !standing; ++i) {
-            standing = provider->standing_here(&rider);
+            standing = provider->standing_here(&rider, &kNoCreature, false);
             advance();
         }
         assert(standing && moves == 0);
@@ -808,7 +921,7 @@ int main() {
         check_answer = Verdict::Clear;
         bool standing = false;
         for (int i = 0; i < 8 && !standing; ++i) {
-            standing = provider->standing_here(&rider);
+            standing = provider->standing_here(&rider, &kNoCreature, false);
             assert(!provider->settled(&rider));
             advance();
         }
@@ -1042,7 +1155,7 @@ int main() {
         bool standing = false;
         for (int i = 0; i < 6 && !standing; ++i) {
             verify_here.x += 0.10;  // walking horizontally at 6 m/s
-            standing = provider->standing_here(&rider);
+            standing = provider->standing_here(&rider, &kNoCreature, false);
             advance();
         }
         assert(standing);
@@ -1053,7 +1166,7 @@ int main() {
         standing = false;
         for (int i = 0; i < 10 && !standing; ++i) {
             verify_here.y += 0.02;  // stock resolver lifting out of a prop
-            standing = provider->standing_here(&rider);
+            standing = provider->standing_here(&rider, &kNoCreature, false);
             advance();
         }
         assert(!standing);
@@ -1067,12 +1180,12 @@ int main() {
         for (int i = 0; i < 8; ++i) {
             verify_here.x += 0.08;
             verify_here.y -= 0.022;
-            standing = provider->standing_here(&rider);
+            standing = provider->standing_here(&rider, &kNoCreature, false);
             assert(!standing);
             advance();
         }
         for (int i = 0; i < 6 && !standing; ++i) {
-            standing = provider->standing_here(&rider);
+            standing = provider->standing_here(&rider, &kNoCreature, false);
             advance();
         }
         assert(standing);
@@ -1083,25 +1196,25 @@ int main() {
         verify_here = {100.0, 50.0, 100.0};
         for (int i = 0; i < 3; ++i) {
             verify_here.x += 0.10;
-            assert(!provider->standing_here(&rider));
+            assert(!provider->standing_here(&rider, &kNoCreature, false));
             advance();
         }
         verify_answer = Verdict::Pending;
         verify_why = "OriginBudget";
-        assert(!provider->standing_here(&rider));
+        assert(!provider->standing_here(&rider, &kNoCreature, false));
         advance();
         verify_answer = Verdict::Clear;
         verify_here.x += 0.10;
-        assert(!provider->standing_here(&rider));  // 4th clear
+        assert(!provider->standing_here(&rider, &kNoCreature, false));  // 4th clear
         advance();
         verify_here.x += 0.10;
-        assert(provider->standing_here(&rider));   // 5th clear -> LateStanding
+        assert(provider->standing_here(&rider, &kNoCreature, false));   // 5th clear -> LateStanding
 
         reset();
         verify_answer = Verdict::Clear;
         verify_here = {100.0, std::numeric_limits<double>::quiet_NaN(), 100.0};
         for (int i = 0; i < 8; ++i) {
-            assert(!provider->standing_here(&rider));
+            assert(!provider->standing_here(&rider, &kNoCreature, false));
             advance();
         }
         std::puts("PASS standing_here accepts horizontal walking while still rejecting vertical resolver lift");

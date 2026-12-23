@@ -1131,3 +1131,104 @@ fn quick_check_time_with_a_big_loader() {
         }
     }
 }
+
+// ---------------------------------------------------------------- the other questions that read a loader (embervale-toolkit review)
+
+/// The check of `fx` while every piece after a file's first takes longer than the whole budget.
+fn slow_check(fx: &Fx) -> Quick {
+    loader_read::SLOW_DISK.set(Duration::from_secs(3));
+    let q = check(&fx.input(), Duration::from_secs(2));
+    loader_read::SLOW_DISK.set(Duration::ZERO);
+    q
+}
+
+fn data_reason(q: &Quick) -> Option<&str> {
+    q.findings.iter().find(|f| f.id == "game-data-not-steam").map(|f| f.args["reason"].as_str())
+}
+
+/// The time ran out over the data files: no finding about them, and the check says so.
+fn assert_not_compared(q: &Quick) {
+    assert_eq!(data_reason(q), None, "{}", log_line(q));
+    assert!(q.timed_out && q.skipped.iter().any(|s| s == "game data: not checked (out of time)"), "{:?}", q.skipped);
+}
+
+/// EML's own loader reported that it wrote the files. Whether ShroudForge owns them as well takes a look at every other
+/// loader, and one of those comes from a slow disk: without that look the advice for EML alone could be wrong.
+#[test]
+fn whether_shroudforge_owns_the_data_files_is_asked_within_the_time() {
+    let fx = Fx::new("slow-owner");
+    let kfc = b"steam's own header file";
+    fx.steam_lists(&[("enshrouded.kfc", kfc.len() as u64, Some(sha1_of(kfc))), ("enshrouded.kfc_resources", 64, None)]);
+    fx.write("enshrouded.kfc", b"a modded header, longer than steam's one");
+    fx.write("enshrouded.kfc_resources", &[0u8; 64]);
+    fx.write(
+        crate::prestart::EML_JSON,
+        br#"{"format":1,"pid":6100,"phase":"aside","aside":"C:\\Games\\Enshrouded\\dbghelp.dll is loaded: EML's own loader patched the game files this start","loaders":["C:\\Games\\Enshrouded\\dbghelp.dll"]}"#,
+    );
+    fx.write("dbghelp.dll", &crate::pe::build_test_dll(&["MiniDumpWriteDump"], EML_TEXT));
+    big_loader(&fx, "winmm.dll", &["timeGetTime"], SF_TEXT, 3 * loader_read::PIECE, None);
+    assert_not_compared(&slow_check(&fx));
+    // with time: ShroudForge's own loader is there too, so it is not EML's alone, as on the page
+    assert_eq!(data_reason(&fx.quick()), Some("size"));
+    assert_eq!(scan(&fx.input()).findings.iter().find(|f| f.id == "game-data-not-steam").unwrap().args["reason"], "size");
+    std::fs::remove_file(fx.game.join("winmm.dll")).unwrap();
+    assert_eq!(data_reason(&fx.quick()), Some("standaloneEml"));
+}
+
+/// Whether Kiln's own pass or another loader changed the files after Steam's check: that looks at every loader too.
+#[test]
+fn whether_another_loader_rewrites_the_data_files_is_asked_within_the_time() {
+    let fx = Fx::new("slow-loop");
+    let kfc = b"steam's own header file";
+    fx.steam_lists(&[("enshrouded.kfc", kfc.len() as u64, Some(sha1_of(kfc))), ("enshrouded.kfc_resources", 64, None)]);
+    fx.write("enshrouded.kfc", b"a modded header, longer than steam's one");
+    fx.write("enshrouded.kfc_resources", &[0u8; 64]);
+    let now = crate::util::now_unix();
+    verify_record(&fx, "waiting", now - 3600);
+    for name in DATA_FILES {
+        touch(&fx, name, now - 1210);
+    }
+    hosted_sf_pass(&fx, now - 1300, now - 1200);
+    big_loader(&fx, "winmm.dll", &["timeGetTime"], SF_TEXT, 3 * loader_read::PIECE, None);
+    assert_not_compared(&slow_check(&fx));
+    assert_eq!(data_reason(&fx.quick()), Some("verifyLoop"));
+}
+
+/// The header kiln-eml recorded as its own output is digested before Play when it is small enough: in pieces, in time.
+#[test]
+fn a_header_is_digested_within_the_time() {
+    let fx = Fx::new("slow-header");
+    let header = vec![7u8; 3 * loader_read::PIECE as usize];
+    fx.steam_lists(&[("enshrouded.kfc", 23, Some(sha1_of(b"steam's own header file"))), ("enshrouded.kfc_resources", 64, None)]);
+    fx.write("enshrouded.kfc", &header);
+    fx.write("enshrouded.kfc_resources", &[0u8; 64]);
+    let digest = |b: &[u8]| serde_json::json!({"size": b.len(), "sha256": crate::hash::sha256_hex(b)});
+    fx.write("kiln/eml/ownership/enshrouded.json", serde_json::json!({
+        "format": 1, "stem": "enshrouded",
+        "files": {"enshrouded.kfc": digest(&header), "enshrouded.kfc_resources": digest(&[0u8; 64])},
+        "backups": {"enshrouded.kfc.bak": digest(b"steam's own header file")},
+    }).to_string().as_bytes());
+    let now = crate::util::now_unix();
+    verify_record(&fx, "waiting", now - 3600);
+    for name in DATA_FILES.into_iter().chain(["kiln/eml/ownership/enshrouded.json"]) {
+        touch(&fx, name, now - 1200);
+    }
+    assert_not_compared(&slow_check(&fx));
+    assert_eq!(data_reason(&fx.quick()), Some("size"), "kiln-eml's own pass is no other loader's");
+}
+
+/// With kiln.json on Kiln's interpreter, who hosts the ShroudForge drop-ins depends on every file under a loader's name,
+/// `steam_api64.dll` too, which the check itself does not look at.
+#[cfg(feature = "sfi-scan")]
+#[test]
+fn who_hosts_the_shroudforge_dropins_is_asked_within_the_time() {
+    let fx = Fx::new("slow-gate");
+    fx.write(crate::paths::game::PROFILE, br#"{"format": 1, "id": "p", "generation": 1, "dropins": ["shroudforge"], "mods": {}}"#);
+    fx.write("kiln/kiln.json", br#"{"preview": ["kiln-sfi.interpreter"], "shroudforge": {"backend": "kiln"}}"#);
+    fx.write("winmm.dll", &crate::pe::build_test_dll(&["timeGetTime"], SF_TEXT));
+    big_loader(&fx, "steam_api64.dll", &["SteamAPI_Init", "SteamAPI_RunCallbacks"], b"valve", 3 * loader_read::PIECE, None);
+    let q = slow_check(&fx);
+    assert!(q.findings.is_empty(), "{}", log_line(&q));
+    assert!(q.timed_out && q.skipped.iter().any(|s| s == "loaders: winmm.dll: out of time"), "{:?}", q.skipped);
+    assert!(!fx.quick().timed_out);
+}

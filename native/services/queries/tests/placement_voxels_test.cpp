@@ -127,10 +127,16 @@ int main() {
     }
     {
         Fixture f;
-        for (auto value : {KILN_VOXEL_MAKE(1, 1), KILN_VOXEL_MAKE(138, 0), KILN_VOXEL_MAKE(0, 255)}) {
+        for (auto value : {KILN_VOXEL_MAKE(1, 1), KILN_VOXEL_MAKE(138, 254), KILN_VOXEL_MAKE(0, 255)}) {
             f.cells[{3, 3, 3}] = value;
             check(f.run().status == VoxelPlacementStatus::Unresolved, "thin, shape-dependent and anomalous voxels do not prove clearance");
         }
+    }
+    {
+        // The game paints the air next to a surface with the surface's material (docs/re/build.md).
+        Fixture f;
+        f.cells[{3, 3, 3}] = KILN_VOXEL_MAKE(138, 0);
+        check(f.run().status == VoxelPlacementStatus::Clear, "a cell with fill 0 is air, whatever its material");
     }
     {
         Fixture f;

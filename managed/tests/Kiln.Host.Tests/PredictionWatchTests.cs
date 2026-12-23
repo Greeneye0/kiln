@@ -1,0 +1,477 @@
+// SPDX-License-Identifier: MIT
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Xunit;
+
+namespace Kiln.Host.Tests;
+
+/// <summary>The local player out of the game's prediction (PredictionWatch.cs): when kiln.log says so, and when it keeps
+/// quiet. The rates are recorded ones, per minute of tick-stats.jsonl (rollbacks/s = the prediction line's rate - clock_rate,
+/// the step's cost = its step_ms.p50): the owner's session of 2026-12-22 whose player fell out about 14:58, two smooth ones,
+/// and healthy minutes out of players' reports that have few rollbacks or cheap steps.</summary>
+public sealed class PredictionWatchTests
+{
+    private static readonly DateTime Start = new(2026, 12, 22, 14, 57, 0);
+
+    private readonly PredictionHistory _history = new();
+    private readonly List<PredictionRule.Line> _lines = [];
+    private readonly PredictionRule _rule;
+    private DateTime _end = Start;
+
+    public PredictionWatchTests() => _rule = new PredictionRule(_history);
+
+    // `checks` checks of 5 s each with these rates
+    private void Feed(int checks, double steps, double rollbacks, double ms, double server = 60, double client = 60, bool quiet = false,
+        float gapMs = 0, float gapAgeMs = 0)
+    {
+        for (var i = 0; i < checks; i++)
+        {
+            _end = _end.AddSeconds(5);
+            if (_rule.Step(new(_end, 5, steps, rollbacks, ms, server, client, quiet, gapMs, gapAgeMs)) is { } line) _lines.Add(line);
+        }
+    }
+
+    private void Lost(int checks) => Feed(checks, 60, 0.1, 0.07);
+    private void Healthy(int checks) => Feed(checks, 110, 48, 0.31);
+
+    [Fact]
+    public void A_healthy_session_says_nothing()
+    {
+        Healthy(200);
+        Assert.Empty(_lines);
+    }
+
+    [Fact]
+    public void Less_than_two_bad_minutes_say_nothing()
+    {
+        Healthy(1);
+        Lost(23);
+        Healthy(1);
+        Lost(23);
+        Assert.Empty(_lines);
+    }
+
+    [Fact]
+    public void Two_bad_minutes_say_it_once_with_what_happened_around_their_start()
+    {
+        _history.Note(HistoryKind.Ride, "began", new DateTime(2026, 12, 22, 14, 57, 14));
+        _history.Note(HistoryKind.Autosave, null, new DateTime(2026, 12, 22, 14, 58, 18));
+        _end = new DateTime(2026, 12, 22, 14, 58, 15);
+        Healthy(1);
+        Feed(1, 60, 0.1, 0.07, server: 47.1, gapMs: 105, gapAgeMs: 18_000);
+        // what happens after the first bad check is not around their start
+        _history.Note(HistoryKind.Autosave, null, new DateTime(2026, 12, 22, 14, 58, 48));
+        Feed(23, 60, 0.1, 0.07, server: 55);
+        var line = Assert.Single(_lines);
+        Assert.True(line.Warning);
+        Assert.Equal(
+            "prediction: the local player seems to be out of the game's prediction since 14:58:20 (0.1 rollbacks/s, 48.0 before; " +
+            "0.07 ms a step, 0.31 before). If movement jitters, leave the world and join it again, or restart the game. Around that " +
+            "time: longest server gap 105 ms at 14:58:07, server 47.1 steps/s; last seen: autosave 14:58:18, ride began 14:57:14; " +
+            "not seen: teleport, mode change, respawn.", line.Text);
+        Lost(120);  // ten more minutes: no second line
+        Assert.Single(_lines);
+    }
+
+    [Fact]
+    public void Two_good_checks_say_it_is_predicted_again_and_a_new_episode_is_said_again()
+    {
+        Healthy(1);
+        Lost(24);
+        Healthy(1);
+        Assert.Single(_lines);
+        Lost(1);  // one good check alone is not a recovery, and the episode goes on
+        Healthy(1);
+        Assert.Single(_lines);
+        Healthy(1);
+        Assert.Equal(2, _lines.Count);
+        Assert.False(_lines[1].Warning);
+        // out since the start of the first bad check (14:57:05), back 28 checks later
+        Assert.Equal("prediction: the local player is predicted again after 140 s (48.0 rollbacks/s, 0.31 ms a step)", _lines[1].Text);
+        Healthy(5);
+        Assert.Equal(2, _lines.Count);
+        Lost(24);
+        Assert.Equal(3, _lines.Count);
+    }
+
+    [Fact]
+    public void A_player_never_seen_predicted_says_nothing()
+    {
+        Lost(200);
+        Assert.Empty(_lines);
+    }
+
+    [Fact]
+    public void A_quiet_check_says_nothing_and_starts_the_count_again()
+    {
+        Healthy(1);
+        Feed(50, 60, 0.1, 0.07, quiet: true);
+        Assert.Empty(_lines);
+        Lost(23);
+        Feed(1, 60, 0.1, 0.07, quiet: true);
+        Lost(23);
+        Assert.Empty(_lines);
+        Lost(1);
+        Assert.Single(_lines);
+    }
+
+    [Theory]
+    [InlineData(39.9, 60)]  // a server world that struggles, is paused or in the menu
+    [InlineData(60, 44.9)]  // too few frames a second to tell
+    [InlineData(60, 0)]     // a client world that stands still
+    public void A_slow_moment_is_neither_bad_nor_good(double server, double client)
+    {
+        Healthy(1);
+        Feed(200, 60, 0.1, 0.07, server, client);
+        Assert.Empty(_lines);
+        // the owner's bad session dipped below 45 steps/s now and then: that does not start its two minutes again
+        Lost(20);
+        Feed(3, 60, 0.1, 0.07, server, client);
+        Lost(3);
+        Assert.Empty(_lines);
+        Lost(1);
+        Assert.Single(_lines);
+    }
+
+    [Fact]
+    public void Between_ten_and_twenty_rollbacks_changes_nothing()
+    {
+        Healthy(1);
+        Feed(60, 70, 15, 0.07);
+        Assert.Empty(_lines);
+        Lost(20);
+        Feed(5, 70, 15, 0.07);
+        Lost(4);
+        Assert.Single(_lines);
+        Healthy(1);
+        Feed(5, 70, 15, 0.07);
+        Healthy(1);
+        Assert.Equal(2, _lines.Count);
+    }
+
+    [Theory]
+    [InlineData(40, 0.07)]   // the prediction world itself is slow
+    [InlineData(90, 0.07)]   // replays still on top
+    [InlineData(60, 0.16)]   // the steps cost what a predicted player's do
+    public void What_does_not_look_like_it_breaks_the_row(double steps, double ms)
+    {
+        Healthy(1);
+        Feed(100, steps, 0.1, ms);
+        Lost(23);
+        Feed(1, steps, 0.1, ms);
+        Lost(23);
+        Assert.Empty(_lines);
+    }
+
+    // One minute of play as twelve checks with that minute's mean rates.
+    private void Minute(int hour, int minute, double steps, double rollbacks, double ms, double server, double client)
+    {
+        _end = new DateTime(2026, 12, 22, hour, minute, 0);
+        Feed(12, steps, rollbacks, ms, server, client);
+    }
+
+    [Fact]
+    public void The_bad_sessions_rates_give_one_line_since_its_first_bad_minute_and_no_recovery()
+    {
+        Minute(14, 57, 103.04, 34.81, 0.306, 51.35, 54.18);
+        Minute(14, 58, 88.03, 18.77, 0.223, 41.88, 50.19);  // the mixed minute: in between
+        Assert.Empty(_lines);
+        (double Steps, double Rollbacks, double Ms, double Server, double Client)[] after =
+        [
+            (59.99, 0, 0.07, 54.81, 56.01), (60.01, 0, 0.069, 49.75, 51.92), (59.98, 0, 0.07, 50.58, 56.94),
+            (60.0, 0, 0.071, 47.45, 54.56), (60.0, 0, 0.072, 44.08, 54.57), (60.01, 0, 0.069, 52.37, 51.13),
+            (60.03, 0.03, 0.067, 58.26, 56.48), (60.17, 0.12, 0.067, 57.6, 58.41), (60.03, 0.03, 0.077, 52.01, 53.61),
+            (61.57, 0.84, 0.07, 52, 55), (61.69, 1.67, 0.071, 52, 55), (59.98, 0, 0.07, 52, 55), (60.01, 0, 0.07, 52, 55),
+            (64.48, 4.45, 0.065, 52, 55), (64.85, 4.58, 0.069, 52, 55), (64.2, 4.09, 0.064, 52, 55),
+        ];
+        var minute = 59;
+        var hour = 14;
+        foreach (var (steps, rollbacks, ms, server, client) in after)
+        {
+            Minute(hour, minute, steps, rollbacks, ms, server, client);
+            if (++minute == 60) (hour, minute) = (15, 0);
+        }
+        var line = Assert.Single(_lines);
+        Assert.True(line.Warning);
+        Assert.Contains("since 14:59:00 (0.0 rollbacks/s, 34.8 before; 0.07 ms a step, 0.31 before)", line.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_smooth_sessions_rates_say_nothing()
+    {
+        (double Steps, double Rollbacks, double Server)[] minutes =
+        [
+            // 15:17-15:24
+            (115.26, 50.3, 39.05), (113.69, 52.86, 58.17), (108.6, 47.51, 59.74), (107.22, 43.81, 59.88),
+            (104.09, 42.95, 57.34), (103.92, 43.28, 59.82), (103.27, 42.83, 59.68), (102.68, 39.89, 58.72),
+            // 15:41-15:47
+            (117.5, 50.1, 56.72), (117.18, 53.4, 59.25), (114.67, 53.5, 59.59), (116.76, 54.35, 57.17), (113.0, 49.12, 59.0),
+            (113.54, 51.58, 59.7), (107.24, 45.94, 58.68),
+        ];
+        foreach (var (steps, rollbacks, server) in minutes) Feed(12, steps, rollbacks, 0.27, server, 59);
+        Assert.Empty(_lines);
+    }
+
+    // Players' reports, healthy games: by rollbacks and steps alone each of these looks like a player out of the prediction.
+    [Theory]
+    [InlineData(60.68, 0.68, 0.218, 59.98, 17.26)]  // 17-28 frames a second (one player's whole session of 12-05)
+    [InlineData(61.43, 1.44, 0.226, 59.98, 22.46)]
+    [InlineData(69.17, 9.14, 0.273, 60, 28.1)]
+    [InlineData(60.37, 0.27, 0.214, 60, 19.02)]     // another player's, 12-06
+    [InlineData(72, 8.63, 0.148, 58.68, 28.33)]     // and cheap steps too, 12-16
+    public void Few_frames_a_second_are_no_fault(double steps, double rollbacks, double ms, double server, double client)
+    {
+        Feed(12, 85, 25, 0.45, 60, 50);  // the same game at more frames a second, before
+        Feed(120, steps, rollbacks, ms, server, client);
+        Assert.Empty(_lines);
+    }
+
+    [Fact]
+    public void A_screen_in_step_with_the_server_is_no_fault()
+    {
+        // 12-15, client and server both at 60.0: minutes of 12-36 rollbacks/s, so some of their checks have next to none
+        for (var i = 0; i < 60; i++)
+        {
+            Feed(4, 95, 35, 0.29);
+            Feed(30, 60.5, 0.5, 0.30);
+        }
+        Assert.Empty(_lines);
+    }
+
+    [Fact]
+    public void Cheap_steps_with_rollbacks_are_no_fault()
+    {
+        Feed(100, 106, 40, 0.425);
+        Feed(200, 105.6, 41, 0.118, 59.2, 48.2);  // 12-21: some of what a player does costs the prediction a third
+        Assert.Empty(_lines);
+    }
+
+    // ---- the watch: samples about once a second ----
+
+    private sealed class World
+    {
+        public readonly PredictionHistory History = new();
+        public readonly PredictionWatch Watch;
+        public readonly List<PredictionRule.Line> Lines = [];
+        public long Ms = 1_000_000;
+        private ulong _server, _client, _prediction, _rollbacks, _ns;
+        public PredictionWatch.Player Player = new(7, false, 0);
+        public bool Out;  // the counters look like a player out of the prediction
+
+        public World() => Watch = new PredictionWatch(History);
+
+        public void Run(double seconds)
+        {
+            for (var i = 0; i < (int)seconds; i++)
+            {
+                Ms += 1000;
+                _server += 60;
+                _client += 60;
+                var steps = Out ? 60u : 108u;
+                _prediction += steps;
+                _ns += steps * (Out ? 70_000u : 310_000u);
+                _rollbacks += Out ? 0u : 48u;
+                var now = Start.AddMilliseconds(Ms - 1_000_000);
+                if (Watch.Sample(Ms, now, new(_server, _client, _prediction, _rollbacks, _ns, 0, 0), Player) is { } line) Lines.Add(line);
+            }
+        }
+    }
+
+    [Fact]
+    public void A_player_who_falls_out_is_named_after_two_minutes_and_again_when_it_is_back()
+    {
+        var w = new World();
+        w.Run(61);  // the end of a check
+        w.Out = true;
+        w.Run(119);
+        Assert.Empty(w.Lines);
+        w.Run(12);
+        var line = Assert.Single(w.Lines);
+        Assert.Contains("0.0 rollbacks/s, 48.0 before; 0.07 ms a step, 0.31 before", line.Text, StringComparison.Ordinal);
+        w.Out = false;
+        w.Run(16);
+        Assert.Equal(2, w.Lines.Count);
+        Assert.False(w.Lines[1].Warning);
+    }
+
+    [Theory]
+    [InlineData("none")]
+    [InlineData("dead")]
+    [InlineData("unknown")]
+    public void No_living_local_player_says_nothing(string what)
+    {
+        var w = new World();
+        w.Run(60);
+        w.Out = true;
+        w.Player = what switch { "none" => default, "dead" => new(7, true, 0), _ => new(7, null, 0) };
+        w.Run(600);
+        Assert.Empty(w.Lines);
+    }
+
+    // The first thirty seconds after an entity appears, a respawn or a teleport are quiet: the two minutes count from there.
+    [Theory]
+    [InlineData("entity", "last seen: nothing")]
+    [InlineData("respawn", "last seen: respawn 14:58:03")]
+    [InlineData("teleport", "last seen: teleport 14:58:03")]
+    public void Where_the_game_loads_it_is_quiet_for_thirty_seconds(string what, string words)
+    {
+        var w = new World();
+        w.Run(60);
+        w.Out = true;
+        w.Player = new(7, what == "respawn", 0);
+        w.Run(2);
+        w.Player = what switch { "entity" => new(8, false, 0), "respawn" => new(7, false, 0), _ => new(7, false, 1) };
+        w.Run(30 + 119);
+        Assert.Empty(w.Lines);
+        w.Run(16);
+        Assert.Contains(words, Assert.Single(w.Lines).Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_long_time_without_samples_is_not_a_check_of_play()
+    {
+        var w = new World();
+        w.Run(60);
+        w.Out = true;
+        for (var i = 0; i < 5; i++)
+        {
+            w.Run(100);
+            w.Ms += 60_000;  // the world stood still
+        }
+        Assert.Empty(w.Lines);
+    }
+
+    [Fact]
+    public void A_new_world_forgets_the_last_one()
+    {
+        var w = new World();
+        w.History.Note(HistoryKind.Ride, "began", Start);
+        w.Run(60);
+        w.Watch.Reset();
+        Assert.Equal("nothing; not seen: ride, autosave, teleport, mode change, respawn", w.History.Describe());
+        w.Out = true;  // this world's player was never seen predicted
+        w.Run(600);
+        Assert.Empty(w.Lines);
+    }
+
+    [Fact]
+    public void The_history_names_the_newest_first_and_a_kinds_latest_note()
+    {
+        var h = new PredictionHistory();
+        h.Note(HistoryKind.Teleport, null, Start.AddSeconds(5));
+        h.Note(HistoryKind.Mode, "(flight on)", Start.AddSeconds(30));
+        h.Note(HistoryKind.Autosave, null, Start.AddSeconds(10));
+        h.Note(HistoryKind.Autosave, null, Start.AddSeconds(40));
+        Assert.Equal("autosave 14:57:40, mode change (flight on) 14:57:30, teleport 14:57:05; not seen: ride, respawn", h.Describe());
+    }
+
+    // ---- what the host reads, through fake native tables ----
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ClientState
+    {
+        public uint Size, Side, Session, Generation, LocalPlayer, Flags, ClientSession, ServerSession;
+        public ulong ClientSteps, ServerSteps;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private unsafe struct ClientTable
+    {
+        public uint Size, Version;
+        public delegate* unmanaged[Cdecl]<ClientState*, int> State;
+    }
+
+    private static unsafe void* s_client, s_combat, s_world, s_tickStats;
+    private static byte s_teleports = 3;
+    private static float s_gc;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe void* FakeService(KilnStr name, uint minVersion) => name.ToString() switch
+    {
+        "kiln.client" => s_client,
+        "kiln.combat" => s_combat,
+        "kiln.world" => s_world,
+        "kiln.internal.tickstats.host" => s_tickStats,
+        _ => null,
+    };
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int FakeState(ClientState* s)
+    {
+        (s->Side, s->Session, s->LocalPlayer, s->Flags) = (1, 2, 7, 1);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int FakeHealth(uint entity, CombatHealthNative* h)
+    {
+        if (entity != 7 || h->Size < (uint)sizeof(CombatHealthNative)) return 1;
+        h->Dead = 1;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe void* FakeComponent(uint entity, uint hash, uint* size)
+    {
+        if (entity != 7 || hash != 0xbffe34ef) return null;
+        *size = 16;
+        fixed (byte* p = &s_teleports) return p;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void FakeNoteGc(float ms) => s_gc = ms;
+
+    private static unsafe HostRuntime Runtime(KilnApi* api)
+    {
+        var host = (HostRuntime)RuntimeHelpers.GetUninitializedObject(typeof(HostRuntime));
+        typeof(HostRuntime).GetField("_api", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(host, Pointer.Box(api, typeof(KilnApi*)));
+        return host;
+    }
+
+    [Fact]
+    public unsafe void The_host_reads_the_local_players_death_and_teleports_and_tells_the_steps_gc_pause()
+    {
+        var client = new ClientTable { Size = (uint)sizeof(ClientTable), Version = 1, State = &FakeState };
+        var combat = new CombatHealthTable { Size = (uint)sizeof(CombatHealthTable), Version = 2, Health = &FakeHealth };
+        var world = new WorldPrefix { Header = new ServiceHeader { Size = (uint)sizeof(WorldPrefix), Version = 4 }, Component = &FakeComponent };
+        var stats = new HostRuntime.TickStatsHostApi { Size = (uint)sizeof(HostRuntime.TickStatsHostApi), Version = 3, NoteGc = &FakeNoteGc };
+        var api = new KilnApi { Service = &FakeService };
+        var backend = Backend.Current;
+        var pause = TimeSpan.FromSeconds(10);
+        try
+        {
+            s_client = &client;
+            s_combat = &combat;
+            s_world = &world;
+            s_tickStats = &stats;
+            var host = Runtime(&api);
+            Backend.Current = host;
+            var player = host.ReadLocalPlayer();
+            Assert.Equal(new PredictionWatch.Player(7, true, 3), player);
+
+            PreTiming.ResetForTests();
+            PreTiming.Pause = () => pause;
+            PreTiming.BeginStep();
+            s_gc = -1;
+            host.NoteGcPause();
+            Assert.Equal(-1, s_gc);  // no pause in this step: nothing told
+            pause += TimeSpan.FromMilliseconds(42);
+            host.NoteGcPause();
+            Assert.Equal(42, s_gc, 3);
+
+            stats.Version = 2;  // an older core has no note_gc
+            s_gc = -1;
+            var older = Runtime(&api);
+            older.NoteGcPause();
+            Assert.Equal(-1, s_gc);
+        }
+        finally
+        {
+            Backend.Current = backend;
+            s_client = s_combat = s_world = s_tickStats = null;
+            PreTiming.ResetForTests();
+        }
+    }
+}

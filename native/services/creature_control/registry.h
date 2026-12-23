@@ -178,6 +178,9 @@ public:
     bool with_flight_authority(KilnOwner owner, KilnHandle lease, const KilnControlBodyKey& key,
                                uint64_t transition_sequence, bool allow_ridden,
                                bool (*write)(void*) = nullptr, void* data = nullptr, bool moving_input = false) const;
+    // The owner's own lease on this body that may fly once it is granted, and isn't yet: a body nobody is near (kWaitForReady),
+    // an action that still runs, a base lease that resumes. A failed, ended, preempted or strange lease is none.
+    bool waiting_for_flight(KilnOwner owner, KilnHandle lease, const KilnControlBodyKey& key, bool allow_ridden) const;
     KilnResult quarantine(const KilnControlBodyKey& key, uint32_t cause);  // any thread, no game call
     KilnResult body_retired(KilnOwner owner, const KilnControlBodyKey& key);
     KilnResult spawn_mover(KilnOwner owner, const KilnMoverSpawnCommand& command, KilnControlState* out);

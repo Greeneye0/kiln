@@ -16,6 +16,9 @@
 // slowest handler in that step (a Kiln service tick handler, a queued event, a part of Kiln.Host's own step or
 // "mod <id>"'s Pre) when it took at least 50 ms; the host names it through kiln.internal.tickstats.host
 // (tickstats_internal.h). A fixed-size copy: the step allocates nothing for it.
+// Since 0.2.0-dev.33.28, worst.gcMs is optional, after hostSlow: the process's .NET garbage collection pauses between the
+// host's Pre and Post of that step, so a handler that was only interrupted is not taken for the cause. And the prediction
+// world's line carries "rollbacks": its steps per second whose clock did not go forward (each replay has one), after total_ms.
 // Each part is {max, total, over50}: its longest call, the sum over the window, and the calls longer than 50 ms. The fields
 // before "subs" keep their names and meanings. The tick thread only adds numbers into slots sized when the subscriber lists
 // change (Part::add, beat); owner names are looked up and the line is formatted when it is written, once a minute. Pure, so
@@ -139,13 +142,59 @@ struct OwnerMs {
     float ms = 0;
 };
 
-// The managed host's slowest handler in one step (worst.hostSlow, since 0.2.0-dev.32.17): fixed size, so keeping it
-// allocates nothing. ms 0: none.
+// What the managed host said of one step: its slowest handler (worst.hostSlow, since 0.2.0-dev.32.17; ms 0: none) and
+// the step's garbage collection pause (worst.gcMs, since 0.2.0-dev.33.28; gc_ms 0: none). Fixed size, so keeping it
+// allocates nothing.
 inline constexpr size_t kHostSlowName = 64;  // with its terminating 0
 struct HostSlow {
     float ms = 0;
     uint32_t len = 0;
     char name[kHostSlowName] = {};
+    float gc_ms = 0;
+};
+
+// A pause told again (the Pre's end, then the Post's) only grows; a number that is not a positive time is ignored.
+inline void note_gc(HostSlow& h, float ms) {
+    if (ms > h.gc_ms && std::isfinite(ms)) h.gc_ms = ms;
+}
+
+// One prediction-world step's share of KilnPredictionState::prediction_ns: at most 1 ms, so a step the system interrupted
+// does not hide what a usual one costs (0.05-0.5 ms).
+inline uint64_t prediction_step_ns(double ms) {
+    return ms > 0 ? static_cast<uint64_t>((ms < 1.0 ? ms : 1.0) * 1e6) : 0;
+}
+
+// The longest gap between two server-world steps in the last minute (kiln.internal.tickstats.host prediction_state):
+// one slot per 5 s, written and read on that world's thread, no allocation.
+struct RecentGap {
+    static constexpr int kSlots = 12;
+    static constexpr double kSlotMs = 5000.0;
+    struct Slot {
+        int64_t index = -1;
+        float ms = 0;
+        double at = 0;
+    };
+    Slot slot[kSlots];
+    void add(float ms, double now) {
+        const int64_t index = static_cast<int64_t>(now / kSlotMs);
+        Slot& s = slot[index % kSlots];
+        if (s.index != index) s = Slot{index, ms, now};
+        else if (ms > s.ms) {
+            s.ms = ms;
+            s.at = now;
+        }
+    }
+    // The longest gap of the last minute and how long ago it ended; 0, 0 when there is none.
+    void get(double now, float* ms, float* age_ms) const {
+        const int64_t index = static_cast<int64_t>(now / kSlotMs);
+        *ms = 0;
+        *age_ms = 0;
+        for (const Slot& s : slot)
+            if (s.index >= 0 && s.index > index - kSlots && s.ms > *ms) {
+                *ms = s.ms;
+                *age_ms = static_cast<float>(now - s.at);
+            }
+    }
 };
 
 // A handler of `ms` replaces a faster one (and only that). A name longer than kHostSlowName - 1 bytes is cut at a
@@ -254,6 +303,9 @@ struct Line {
     bool has_total = false;
     Pcts total;
     double total_mean = 0;
+    // since 0.2.0-dev.33.28, the prediction world's rollbacks per second; absent on the other worlds' lines
+    bool has_rollbacks = false;
+    double rollbacks = 0;
     // Per-minute hook handler totals (totalMs, calls, top 8 targets) over the 60 s window; absent when empty so lines
     // without measured hook activity keep their older shape byte for byte.
     kiln::hooks::timing::WindowHooks window_hooks;
@@ -267,7 +319,7 @@ struct Line {
 inline bool reserved_key(const std::string& k) {
     static const char* const kOwn[] = {"time",  "world",      "steps",     "rate",   "clock_rate", "step_ms",
                                        "pre_ms", "post_ms",   "interval_ms", "subs", "post_parts", "pre_parts",
-                                       "worst", "tasks",      "paused_ms", "impact", "total_ms",   "hooks"};
+                                       "worst", "tasks",      "paused_ms", "impact", "total_ms",   "hooks",  "rollbacks"};
     for (const char* o : kOwn)
         if (k == o) return true;
     return false;
@@ -513,6 +565,7 @@ inline std::string format(const Line& l) {
             detail::escape(out, std::string(l.worst_host_slow.name, std::min<size_t>(l.worst_host_slow.len, kHostSlowName - 1)));
             appendf(out, "\",\"ms\":%.3f}", fin(l.worst_host_slow.ms));
         }
+        if (l.worst_host_slow.gc_ms > 0) appendf(out, ",\"gcMs\":%.3f", fin(l.worst_host_slow.gc_ms));
         out += '}';
     }
     if (l.has_tasks) {
@@ -532,6 +585,7 @@ inline std::string format(const Line& l) {
     if (l.has_total)
         appendf(out, ",\"total_ms\":{\"p50\":%.3f,\"p99\":%.3f,\"max\":%.3f,\"mean\":%.4f}", fin(l.total.p50), fin(l.total.p99),
                 fin(l.total.max), fin(l.total_mean));
+    if (l.has_rollbacks) appendf(out, ",\"rollbacks\":%.2f", fin(l.rollbacks));
     if (!l.window_hooks.empty()) {
         appendf(out, ",\"hooks\":{\"totalMs\":%.3f,\"calls\":%llu,\"top\":", fin(l.window_hooks.total_ms),
                 static_cast<unsigned long long>(l.window_hooks.calls));

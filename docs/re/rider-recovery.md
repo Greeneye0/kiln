@@ -32,17 +32,47 @@ same player, session and body can take over the already armed fall hold. A faile
 
 ## Fall protection after release
 
-While protected, Kiln resets fall state and velocity before each simulation step. This slows descent.
-Ordinary damage still applies. After voluntary dismount or release in place, the first of these
-conditions ends protection.
+The hold has two modes. While the rider is carried, Kiln resets their fall record and sets their velocity to zero before
+each simulation step; without the second they are flung off. Once they are off with no move coming (they got off, they
+were forced off in the air, or a forced exit found no spot in time), what holds them depends on the ride's end. Ordinary
+damage applies in both.
 
-- Kiln confirms the rider is standing.
-- The game reports `Grounded` for 15 consecutive clocks (a quarter second).
-- The drop has lasted 300 clocks (five seconds), even without a removal confirmation.
+**On the ground**, for an ordinary or a forced end, it stays as while they were carried, so they sink slowly. The first of
+these ends protection: Kiln confirms they stand, the game reports `Grounded` for 15 consecutive clocks (a quarter second),
+300 clocks (five seconds) have passed, even without a removal confirmation, or protection is lost. It covers the drop from
+a seat, not a longer fall from a cliff.
 
-The forced search and the drop have separate time limits. The drop timer starts on release in place,
-or on the first voluntary request. It cannot cover a longer fall from a cliff. Death, replacement,
-disconnect or world stop ends protection immediately.
+**From a creature in the air, and for an exit the mod chose** (since 0.2.0-dev.33.28), only the fall record is reset. The
+velocity belongs to the game, zeroed once as they get off, so they can walk in the next step and fall at the game's speed
+without fall damage. The first of these ends protection:
+
+- Kiln confirms the rider is standing. The creature just left doesn't count against that, by its generation, so another
+  creature that reuses its ID still does.
+- For 15 consecutive clocks (a quarter second) the game has them on the ground, in water, climbing or on a hook. Where
+  the game's movement results can be read, `Grounded` counts only with ground contact, and contact with any creature that is
+  itself in the air doesn't count, the one just left or another, nor with something that hangs on it. Once that creature
+  has landed, it counts again.
+- 9000 clocks (150 seconds) have passed, even without a removal confirmation. This frees the slot; there are 16. The world
+  is 2,560 m high and a player falls at 20 m/s at most, so the longest fall takes 128 seconds.
+
+The forced search and the hold have separate time limits. The hold's timer starts on release in place, or on the first
+voluntary request. Death, replacement, disconnect or world stop ends protection immediately. A step in which the second hold
+can't protect, because the roster or the fall record can't be read, doesn't end it: the next good step protects the fall
+again, and new rides wait until every rider is off.
+
+A forced exit while the creature is in the air is not placed: the rider falls at once, at any height, with the hold above.
+A protected fall is harmless, while a placement would hold them still and finds nothing on a steep slope. One look at the
+rider's body box comes first, and only a rider with something inside it (a wall, a treetop) is placed. The rider, the
+creature just left and its other riders don't count as something inside. A rider who is inside something below the feet of
+that creature, because it was upside down just above the ground, is searched a place from the creature's feet: its collider
+kept those free, while a search from the rider's own feet would start in the ground. Without an answer within 5 steps the
+rider falls.
+A step in which no query was free doesn't count towards those 5, for up to 15 more steps. A forced exit on the ground is
+placed as described above, with the drop on the ground as its last resort.
+
+`kiln.attachments` `end_as` chooses the exit. A safe fall keeps the falling hold until the rider stands, on the ground too.
+A safe fall in the air takes the same look first: a rider who is stuck in something is placed. Letting go never looks and
+drops the hold with the detach, so the fall can kill.
 
 ## How Kiln checks a destination
 
@@ -159,8 +189,10 @@ only as that exact bot; a complete bot roster without a live bot in the slot mov
 roster or input outage refuses (never falls through). The lab drill opens only the lab source.
 
 Kiln reads `kiln/kiln.json` once when `kiln.world` starts. Set `"riding": {"playerCarry": false}`
-to turn off player carry. A boolean in the `server` section overrides that value for a dedicated
-server. The `client` section applies to hosted or solo worlds. Missing settings keep the default.
+to turn off player carry, or since 0.2.0-dev.33.28 `"riding": {"playerFlight": false}` to turn off only flying
+seats and take-offs (`creature_control.flight.ridden`); riding on the ground goes on then. Both follow
+the same rules: a boolean in the `server` section overrides the one above it for a dedicated server,
+the `client` section applies to hosted or solo worlds, and missing settings keep the default.
 Invalid JSON or an invalid value produces a warning. A marked lab can still admit its own bots.
 An unmarked lab exercises the normal player path.
 

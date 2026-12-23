@@ -26,4 +26,7 @@ struct KilnAttachmentSafetyApi {
     // The owned component has been verified removed, lost its exact child, or its world stopped.
     // This does not release recovery protection. The provider completes recovery under its own lifetime.
     void(KILN_CALL* complete_end)(KilnHandle protection, uint32_t reason);
+    // The exit a mod chose (KILN_ATTACH_EXIT_*), in place of prepare_end(VOLUNTARY). As there, a refusal changes no
+    // protection. Appended to v1 (header.size tells).
+    KilnResult(KILN_CALL* prepare_exit)(KilnHandle protection, uint32_t exit);
 };

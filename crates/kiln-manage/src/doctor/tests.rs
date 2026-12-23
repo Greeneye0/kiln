@@ -4,6 +4,8 @@ use super::*;
 use crate::game::PathMode;
 use crate::steam::{SteamFlavor, SteamRoot};
 
+mod embervale;
+
 const APP: u32 = crate::CLIENT_APP_ID;
 const DEPOT: &str = "1203621";
 const MANIFEST: &str = "5550001112223334445";
