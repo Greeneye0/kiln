@@ -19,8 +19,9 @@ hints and notices use the polite imperative ("Закройте игру", "Вы�
 
 ## Plural forms
 one, few, many, other everywhere English has a plural. `other` (fractions) uses the genitive singular ("1,5 мода").
-Where English `.one` has no `{count}` (the check refuses adding it), the Russian `one` form has no number either; for
-21, 31... it then reads as "one" (e.g. `deck.home.sfModSkipped.one` "один мод пропущен", `shell.startProgress.basisSame.one`).
+Russian's `one` is also 21, 31...: its text carries `{count}` even where English's `.one` has none ("Не хватает {count} мода").
+A few older texts stay without the number where the count cannot reach 21 (`shell.startProgress.basisSame.one`,
+at most 10 starts) or where it would read worse for one (`foreignClashNotice.title.one` «Два мода…», lists of names).
 Many count texts with no plural pair in English were rephrased as "Label: {n}" ("Найдено: {count}") to avoid wrong case endings.
 
 ## Glossary
@@ -69,7 +70,7 @@ Many count texts with no plural pair in English were rephrased as "Label: {n}" (
 | respec | сброс навыков |
 | skill points | очки навыков |
 | perk | перк |
-| buff | бафф |
+| buff | усиление (the game's word) |
 | crafting station | станция крафта |
 | craft | изготавливать |
 | the Flame / Flame level | Пламя / уровень Пламени |
@@ -88,7 +89,7 @@ Many count texts with no plural pair in English were rephrased as "Label: {n}" (
 | pack (Crucible, Pack Studio) | сборка |
 | lock (an object) / to lock, unlock | замок / запереть, отпереть |
 | locks (settings players cannot change) | блокировки, заблокировать |
-| kick / ban | удалить / заблокировать |
+| kick / ban | удалить / заблокировать; where the verb stands alone, name the object («Удалять и блокировать игроков») |
 | raid | набег |
 | spawner | точка появления |
 | zone shape: box | параллелепипед |
@@ -96,6 +97,13 @@ Many count texts with no plural pair in English were rephrased as "Label: {n}" (
 | Keep / Reset / Set (server characters) | «Оставить» / «Сбросить» / «Задать» |
 | Stay / Don't save / Save and leave | «Остаться» / «Не сохранять» / «Сохранить и уйти» |
 | Repair | «Починить» |
+| God mode | режим бога |
+| powers (an admin's: god mode, stamina...) | способности («сила» is the Strength attribute) |
+| capture (server characters) | «Создать профиль»; «взять» from a character. Not «снять», which the file uses for "take off" |
+| chat commands (beside teams) | чат-команды («команда» alone is a team there) |
+| the header buttons that link a server | «Удалённый сервер Kiln», «Арендованный сервер» |
+| Keep / Lose Some / Lose All Progress (world setting choices) | «Сохранение прогресса», «Частичная потеря прогресса», «Полная потеря прогресса» (the game's imperatives do not read as choices of a list) |
+| one item's category | the game's noun in the singular («Снаряд», «Спецпредмет») |
 
 ### The game's own words
 | English | Russian |
