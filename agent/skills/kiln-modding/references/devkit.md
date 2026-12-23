@@ -61,7 +61,8 @@ KL6xx licences. Findings can carry `fixes`.
 | KILN180 to KILN182 (dev.29+) | a typed-hook descriptor it cannot use, no `Hooks` service, a sigdb file that is not JSON | fix the descriptor |
 
 Experimental ids are errors until the project opts in with `NoWarn`: `KILNX001` lab members (never in a mod players
-install), `KILNX002` not proven in a client (`SteamGuard`) and `KILNX037` character looks. For each API you use, add its id:
+install), `KILNX002` not proven in a client (`SteamGuard`), `KILNX037` character looks and `KILNX038` flying on a creature.
+For each API you use, add its id:
 `<NoWarn>$(NoWarn);KILNX037</NoWarn>`, for example. Registries, the Gate and the game-look UI need none since 1.0.0.
 Experimental APIs are outside the additive promise. `KILNX003` for `WorldConcurrent` is retired:
 Since 0.2.0-dev.30.7, mod API 0.2.16 (no longer experimental).

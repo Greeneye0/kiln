@@ -79,7 +79,8 @@ if (!r.Ok) c.Reply($"not equipped: {r.Reason}");                                
   builds carry their full version (`0.2.0-dev.32.9`). Declare the lowest mod API the mod needs in `apiVersion`: a bare
   version admits that API or later. Anything new in dev.32.9 needs `"apiVersion": "0.2.37"` ([manifest.md](manifest.md)).
 - **`[Experimental]` ids:** `KILNX001` lab and test members (hidden; a build error unless the project adds it to
-  `NoWarn`), `KILNX002` API not yet proven in a real client, `KILNX037` character looks. Each needs its own opt-in, such as
+  `NoWarn`), `KILNX002` API not yet proven in a real client, `KILNX037` character looks, `KILNX038` flying on a
+  creature. Each needs its own opt-in, such as
   `<NoWarn>$(NoWarn);KILNX037</NoWarn>`, and none is covered by the additive-API promise. `KILNX031` (registries),
   `KILNX032` (the Gate), `KILNX033` (game-look UI) and `KILNX034` (spell preview numbers) are normal API since 1.0.0.
   The task-thread world reads and writes (`WorldConcurrent` and its types) first shipped in dev.29.18 under
