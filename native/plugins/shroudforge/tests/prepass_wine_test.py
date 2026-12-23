@@ -262,4 +262,37 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-prepass-wine-', dir=build.paren
         assert not (game / 'kiln/state/prepass.stop').exists()
         print('PASS real-prepass-exe-cancel')
 
+        # 9. Review regression: --runtime-dir outside <game>/kiln/plugins/shroudforge is refused.
+        outside = root / 'outside-runtime'
+        outside.mkdir(parents=True)
+        shutil.copyfile(build / 'runtime.dll', outside / 'shroudforge-runtime.dll')
+        (outside / 'version.json').write_text(json.dumps({'version': '1.8.5'}))
+        res = subprocess.run(
+            ['wine', str(prepass_exe), '--game', wpath(game), '--side', 'server',
+             '--runtime-dir', wpath(outside), '--no-profile-gate'],
+            env=call_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30,
+        )
+        out = res.stdout.decode(errors='replace')
+        assert res.returncode == 1 and '--runtime-dir' in out, f'expected refusal, rc={res.returncode}\n{out}'
+        print('PASS real-prepass-exe-refuses-outside-runtime-dir')
+
+        # 10. Review regression: DLL search order ignores game-folder proxy DLLs (version.dll / winmm.dll)
+        #     even when shroudforge-runtime.dll imports them and cwd is the game folder.
+        game_hijack, log_hijack = setup_game('real-prepass-exe-dll-hijack')
+        (game_hijack / 'enshrouded_server.exe').write_bytes(b'MZ-fake-server')
+        shutil.copyfile(build / 'runtime_imports.dll', game_hijack / 'kiln/plugins/shroudforge/shroudforge-runtime.dll')
+        shutil.copyfile(build / 'proxy.dll', game_hijack / 'version.dll')
+        shutil.copyfile(build / 'proxy.dll', game_hijack / 'winmm.dll')
+        hijack_env = dict(env, KILN_SF_TEST_LOG=wpath(log_hijack))
+        res = subprocess.run(
+            ['wine', str(prepass_exe), '--game', wpath(game_hijack), '--side', 'server', '--no-profile-gate'],
+            cwd=str(game_hijack),
+            env=hijack_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=40,
+        )
+        out = res.stdout.decode(errors='replace')
+        assert res.returncode == 0, f'dll-hijack exit {res.returncode}\n{out}'
+        calls = log_hijack.read_text().splitlines() if log_hijack.exists() else []
+        assert not any('proxy' in c.lower() for c in calls), f'game-folder proxy DLL was loaded! calls={calls}'
+        print('PASS real-prepass-exe-dll-search-order')
+
 print('sf prepass wine: all checks passed')

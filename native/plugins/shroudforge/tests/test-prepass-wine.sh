@@ -13,7 +13,7 @@ if [[ ! -f $tb/build.ninja ]]; then
     -DCMAKE_TOOLCHAIN_FILE="$repo/native/cmake/clang-cl-xwin.cmake" \
     -DCMAKE_BUILD_TYPE=Release -Wno-author -Wno-deprecated
 fi
-cmake --build "$tb" --target sfhost prepass_holder unrelated_holder runtime good_kfc eml
+cmake --build "$tb" --target sfhost prepass_holder unrelated_holder runtime runtime_imports proxy good_kfc eml
 prepass_exe=$KILN_OUT/prepass/win/bin/kiln-prepass.exe
-[[ -f $prepass_exe ]] || "$repo/tools/prepass/native/build.sh" --windows >/dev/null
+"$repo/tools/prepass/native/build.sh" --windows >/dev/null
 python3 -I "$here/prepass_wine_test.py" "$tb/bin" "$KILN_OUT/cmake/bin/plugins/kiln-shroudforge.dll" "$prepass_exe"

@@ -273,6 +273,105 @@ int main() {
         check(!came_from_prepass(rec_json, reused, "enshrouded").from_prepass, "ran in start: no hit");
     }
 
+    // 8. Review regression: create_time == 0 or non-"running" record must NEVER call terminate_verified.
+    {
+        TempDir d("no-terminate-weak-record");
+        Record done_rec;
+        done_rec.status = "done";
+        done_rec.pid = 7777;
+        done_rec.create_time = 555666777;
+        done_rec.target = "enshrouded";
+        write_file(d.path / kStateRel, serialize_record(done_rec));
+
+        bool terminated = false;
+        Ops ops;
+        ops.cooperative_wait_ms = 50;
+        ops.terminate_wait_ms = 50;
+        ops.poll_step_ms = 25;
+        ops.try_acquire_lock = [] { return false; };
+        ops.terminate_verified = [&](uint32_t, uint64_t) {
+            terminated = true;
+            return true;
+        };
+        ops.sleep_ms = [](uint32_t) {};
+        ops.now_unix = [] { return int64_t(1798062500); };
+
+        const auto res = settle(d.path, "enshrouded", ops);
+        check(res.kind == SettleKind::TimedOut && !terminated, "non-running record must not terminate");
+
+        // Running record with create_time == 0 must also refuse terminate_verified.
+        Record zero_ct;
+        zero_ct.status = "running";
+        zero_ct.pid = 7777;
+        zero_ct.create_time = 0;
+        zero_ct.target = "enshrouded";
+        write_file(d.path / kStateRel, serialize_record(zero_ct));
+        terminated = false;
+        const auto res2 = settle(d.path, "enshrouded", ops);
+        check(res2.kind == SettleKind::TimedOut && !terminated, "create_time == 0 must not terminate");
+    }
+
+    // 9. Review regression: shared client+server folder where dead client prepass left interrupted stage
+    //    and server starts next -> must repair rec->target ("enshrouded") too.
+    {
+        TempDir d("shared-folder-other-stem");
+        write_file(d.path / "enshrouded.kfc", "orig-client-kfc");
+        write_file(d.path / "enshrouded.kfc_resources", "HALF-CLIENT-RES");
+        const auto stage = d.path / ".enshrouded.shroudforge-stage";
+        write_file(stage / "enshrouded.kfc.rollback", "orig-client-kfc");
+        write_file(stage / "enshrouded.kfc_resources.rollback", "orig-client-res");
+        write_file(stage / "pending.json", R"([["enshrouded.kfc_resources",true],["enshrouded.kfc",true]])");
+        Record running;
+        running.status = "running";
+        running.pid = 9001;
+        running.create_time = 424242;
+        running.target = "enshrouded";
+        running.side = "client";
+        write_file(d.path / kStateRel, serialize_record(running));
+
+        Ops ops;
+        ops.try_acquire_lock = [] { return true; };
+        ops.release_lock = [] {};
+        ops.now_unix = [] { return int64_t(1798062600); };
+
+        const auto res = settle(d.path, "enshrouded_server", ops);
+        check(res.kind == SettleKind::RepairedDead, "shared folder: RepairedDead");
+        check(read_file(d.path / "enshrouded.kfc_resources") == "orig-client-res",
+              "shared folder: client stage repaired on server start");
+        check(!fs::exists(stage), "shared folder: client stage removed");
+    }
+
+    // 10. Review regression: LockState::Unavailable (e.g. read-only folder) returns Idle with 0 ms wait when clean,
+    //     and Error with 0 ms wait when an interrupted stage needs repair (never 8s TimedOut hang).
+    {
+        TempDir d("unavailable-clean");
+        Ops ops;
+        ops.cooperative_wait_ms = 500;
+        ops.terminate_wait_ms = 500;
+        ops.try_acquire_lock_state = [] { return LockState::Unavailable; };
+        ops.sleep_ms = [](uint32_t) {};
+        const auto res = settle(d.path, "enshrouded", ops);
+        check(res.kind == SettleKind::Idle && res.waited_ms == 0, "unavailable clean -> Idle, 0 ms wait");
+
+        // Dirty stage present + Unavailable lock -> Error immediately, 0 ms wait.
+        write_file(d.path / ".enshrouded.shroudforge-stage/pending.json", "[]");
+        const auto res2 = settle(d.path, "enshrouded", ops);
+        check(res2.kind == SettleKind::Error && res2.waited_ms == 0, "unavailable dirty -> Error, 0 ms wait");
+    }
+
+    // 11. Review regression: keep_lock = true retains prepass.lock on Idle/RepairedDead/StoppedRunning so a late
+    //     kiln-prepass.exe cannot race in before reserve_writer().
+    {
+        TempDir d("keep-lock");
+        bool released = false;
+        Ops ops;
+        ops.keep_lock = true;
+        ops.try_acquire_lock_state = [] { return LockState::Acquired; };
+        ops.release_lock = [&] { released = true; };
+        const auto res = settle(d.path, "enshrouded", ops);
+        check(res.kind == SettleKind::Idle && !released, "keep_lock retains lock on Idle");
+    }
+
     if (failures) return 1;
     std::printf("sf prepass guard: all checks passed\n");
     return 0;

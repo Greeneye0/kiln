@@ -217,14 +217,25 @@ bool write_json_atomic(const fs::path& path, const std::string& content) {
     if (path.has_parent_path()) fs::create_directories(path.parent_path(), ec);
     auto tmp = path;
     tmp += L".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out) return false;
-        out.write(content.data(), static_cast<std::streamsize>(content.size()));
-        out.flush();
-        if (!out) return false;
+    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    bool ok = true;
+    const char* p = content.data();
+    size_t left = content.size();
+    while (left > 0) {
+        const DWORD chunk = static_cast<DWORD>(std::min<size_t>(left, 1u << 20));
+        DWORD written = 0;
+        if (!WriteFile(h, p, chunk, &written, nullptr) || written == 0) {
+            ok = false;
+            break;
+        }
+        p += written;
+        left -= written;
     }
-    if (!win_atomic_replace(tmp, path)) {
+    if (ok && !FlushFileBuffers(h)) ok = false;
+    CloseHandle(h);
+    if (!ok || !win_atomic_replace(tmp, path)) {
         fs::remove(tmp, ec);
         return false;
     }
@@ -472,6 +483,10 @@ void print_result(const ksf::prepass_guard::Record& r) {
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    // Lock DLL search order to System32 only before loading any dependency (prevents game-folder DLL hijacking).
+    SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
+    SetDllDirectoryW(L"");
+
     fs::path game;
     fs::path runtime_dir;
     std::string side;
@@ -513,7 +528,13 @@ int wmain(int argc, wchar_t** argv) {
         std::fprintf(stderr, "kiln-prepass: missing %s in game directory\n", exe_name.c_str());
         return kExitFailed;
     }
-    if (runtime_dir.empty()) runtime_dir = canonical_game / L"kiln" / L"plugins" / L"shroudforge";
+    const fs::path bundled_runtime_dir = canonical_game / L"kiln" / L"plugins" / L"shroudforge";
+    if (runtime_dir.empty()) {
+        runtime_dir = bundled_runtime_dir;
+    } else if (!safe_path(runtime_dir, bundled_runtime_dir)) {
+        std::fprintf(stderr, "kiln-prepass: --runtime-dir must stay inside <game>/kiln/plugins/shroudforge\n");
+        return kExitFailed;
+    }
 
     ksf::prepass_guard::Record rec;
     rec.format = 1;
@@ -567,18 +588,25 @@ int wmain(int argc, wchar_t** argv) {
         return kExitBusy;
     }
 
-    // Repair any leftover interrupted transaction from a previously killed pass.
-    const auto repair = ksf::prepass_guard::recover_stage(canonical_game, stem, win_atomic_replace);
-    if (!repair.ok) {
-        rec.status = "failed";
+    // Re-check game process and stop flag AFTER acquiring both locks (closes the start race window).
+    if (game_process_running_in(canonical_game)) {
+        rec.status = "busy";
+        rec.reason = "game process started while acquiring locks";
+        print_result(rec);
+        return kExitBusy;
+    }
+    if (fs::exists(stop_path, ec)) {
+        fs::remove(stop_path, ec);
+        rec.status = "stopped";
         rec.completed_at = static_cast<int64_t>(std::time(nullptr));
-        rec.reason = "could not repair previous interrupted stage: " + repair.error;
+        rec.reason = "stop requested while acquiring locks";
         write_json_atomic(state_path, ksf::prepass_guard::serialize_record(rec));
         print_result(rec);
-        return kExitFailed;
+        return kExitCanceled;
     }
 
-    // Publish the "running" record atomically before touching any game asset files.
+    // Publish the "running" record and arm the stop watchdog BEFORE touching or repairing any game asset files,
+    // so a game start during rollback recovery sees our live PID/createTime and stop event immediately.
     rec.status = "running";
     if (!write_json_atomic(state_path, ksf::prepass_guard::serialize_record(rec))) {
         rec.status = "failed";
@@ -647,6 +675,15 @@ int wmain(int argc, wchar_t** argv) {
         print_result(rec);
         return exit_code;
     };
+
+    // Repair any leftover interrupted transaction from a previously killed pass.
+    const auto repair = ksf::prepass_guard::recover_stage(canonical_game, stem, win_atomic_replace);
+    if (!repair.ok) {
+        return finish_with("failed", kExitFailed, "could not repair previous interrupted stage: " + repair.error);
+    }
+    if (stop_flag.load(std::memory_order_relaxed)) {
+        return finish_with("stopped", kExitCanceled, "stop requested before starting asset pass");
+    }
 
     // Seed bundled profiles (same as plugin.cpp) and run exact profile gate check.
     seed_profiles(canonical_game, runtime_dir / L"profiles");

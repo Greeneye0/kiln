@@ -31,6 +31,12 @@
 #include <string_view>
 #include <vector>
 
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
 #include "nlohmann/json.hpp"
 #include "startup_pass.h"
 
@@ -201,19 +207,33 @@ inline std::optional<std::string> read_small_file(const std::filesystem::path& p
 inline bool copy_regular_file(const std::filesystem::path& src, const std::filesystem::path& dst) {
     std::ifstream in(src, std::ios::binary);
     if (!in) return false;
-    std::ofstream out(dst, std::ios::binary | std::ios::trunc);
+    std::FILE* out = nullptr;
+#ifdef _WIN32
+    out = _wfopen(dst.c_str(), L"wb");
+#else
+    out = std::fopen(dst.c_str(), "wb");
+#endif
     if (!out) return false;
     char buf[65536];
+    bool ok = true;
     while (in) {
         in.read(buf, sizeof buf);
-        const auto got = in.gcount();
-        if (got > 0) {
-            out.write(buf, got);
-            if (!out) return false;
+        const auto got = static_cast<size_t>(in.gcount());
+        if (got > 0 && std::fwrite(buf, 1, got, out) != got) {
+            ok = false;
+            break;
         }
     }
-    out.flush();
-    return static_cast<bool>(out);
+    if (ok && std::fflush(out) != 0) ok = false;
+    if (ok) {
+#ifdef _WIN32
+        if (_commit(_fileno(out)) != 0) ok = false;
+#else
+        if (fsync(fileno(out)) != 0) ok = false;
+#endif
+    }
+    if (std::fclose(out) != 0) ok = false;
+    return ok;
 }
 
 inline bool valid_stem(std::string_view stem) {
@@ -449,8 +469,15 @@ inline bool has_unclean_artifacts(const std::filesystem::path& game_dir, std::st
     return false;
 }
 
+enum class LockState {
+    Acquired,     // exclusive lock acquired by caller
+    Held,         // lock actively held by another process (sharing/lock violation)
+    Unavailable,  // lock file/dir cannot be opened (e.g. read-only folder, access denied, reparse point)
+};
+
 struct Ops {
     std::function<bool()> try_acquire_lock;
+    std::function<LockState()> try_acquire_lock_state;
     std::function<void()> release_lock;
     std::function<void()> signal_stop;
     std::function<bool(uint32_t pid, uint64_t create_time)> terminate_verified;
@@ -460,6 +487,7 @@ struct Ops {
     uint32_t cooperative_wait_ms = kCooperativeWaitMs;
     uint32_t terminate_wait_ms = kTerminateWaitMs;
     uint32_t poll_step_ms = kPollStepMs;
+    bool keep_lock = false;  // retain prepass.lock on success so a late prepass cannot race in
 };
 
 enum class SettleKind {
@@ -487,9 +515,33 @@ inline SettleResult settle(const std::filesystem::path& game_dir, std::string_vi
     const auto state_path = game_dir / kStateRel;
     const auto stop_path = game_dir / kStopRel;
     const auto now = [&]() -> int64_t { return ops.now_unix ? ops.now_unix() : 0; };
+    const auto try_lock = [&]() -> LockState {
+        if (ops.try_acquire_lock_state) return ops.try_acquire_lock_state();
+        if (ops.try_acquire_lock) return ops.try_acquire_lock() ? LockState::Acquired : LockState::Held;
+        return LockState::Unavailable;
+    };
     const auto remove_stop = [&]() {
         std::error_code ec;
         std::filesystem::remove(stop_path, ec);
+    };
+    const auto repair_stems = [&](const std::optional<Record>& rec) -> RepairResult {
+        auto r = recover_stage(game_dir, stem, ops.atomic_replace);
+        if (!r.ok) return r;
+        if (rec && !rec->target.empty() && rec->target != stem && detail::valid_stem(rec->target) &&
+            has_unclean_artifacts(game_dir, rec->target)) {
+            const auto other = recover_stage(game_dir, rec->target, ops.atomic_replace);
+            if (!other.ok) return other;
+            r.repaired = r.repaired || other.repaired;
+            r.had_pending = r.had_pending || other.had_pending;
+            r.cleaned_stage = r.cleaned_stage || other.cleaned_stage;
+            r.cleaned_partial = r.cleaned_partial || other.cleaned_partial;
+        }
+        return r;
+    };
+    const auto dirty_for = [&](const std::optional<Record>& rec) -> bool {
+        if (has_unclean_artifacts(game_dir, stem)) return true;
+        return rec && !rec->target.empty() && rec->target != stem && detail::valid_stem(rec->target) &&
+               has_unclean_artifacts(game_dir, rec->target);
     };
     const auto mark_interrupted = [&](const std::optional<Record>& prev, const std::string& why, bool repaired) {
         Record rec = prev.value_or(Record{});
@@ -514,21 +566,34 @@ inline SettleResult settle(const std::filesystem::path& game_dir, std::string_vi
     } unlock{ops.release_lock, false};
 
     // Fast path: try to acquire prepass.lock immediately.
-    if (ops.try_acquire_lock && ops.try_acquire_lock()) {
+    const LockState initial = try_lock();
+    if (initial == LockState::Unavailable) {
+        const auto rec = parse_record(detail::read_small_file(state_path));
+        const bool stale_running = rec && rec->status == "running";
+        if (!stale_running && !dirty_for(rec)) {
+            out.kind = SettleKind::Idle;
+            return out;
+        }
+        out.kind = SettleKind::Error;
+        out.detail = "prepass.lock could not be opened while an interrupted pre-start pass needs repair";
+        return out;
+    }
+    if (initial == LockState::Acquired) {
         unlock.held = true;
         remove_stop();
         const auto rec = parse_record(detail::read_small_file(state_path));
         const bool stale_running = rec && rec->status == "running";
-        const bool dirty = has_unclean_artifacts(game_dir, stem);
+        const bool dirty = dirty_for(rec);
         if (!stale_running && !dirty) {
             out.kind = SettleKind::Idle;
+            if (ops.keep_lock) unlock.held = false;
             return out;
         }
         if (rec) {
             out.holder_pid = rec->pid;
             out.holder_started_at = rec->started_at;
         }
-        out.repair = recover_stage(game_dir, stem, ops.atomic_replace);
+        out.repair = repair_stems(rec);
         if (!out.repair.ok) {
             out.kind = SettleKind::Error;
             out.detail = out.repair.error;
@@ -543,6 +608,7 @@ inline SettleResult settle(const std::filesystem::path& game_dir, std::string_vi
                          ? "a previous pre-start pass (pid " + std::to_string(out.holder_pid) +
                                ") ended unexpectedly; repaired before game start"
                          : "repaired interrupted ShroudForge asset stage before game start";
+        if (ops.keep_lock) unlock.held = false;
         return out;
     }
 
@@ -555,36 +621,44 @@ inline SettleResult settle(const std::filesystem::path& game_dir, std::string_vi
     if (ops.signal_stop) ops.signal_stop();
 
     const uint32_t step = ops.poll_step_ms ? ops.poll_step_ms : kPollStepMs;
-    auto wait_for_lock = [&](uint32_t budget_ms) -> bool {
+    auto wait_for_lock = [&](uint32_t budget_ms) -> LockState {
         uint32_t elapsed = 0;
         while (elapsed < budget_ms) {
             const uint32_t nap = (std::min)(step, budget_ms - elapsed);
             if (ops.sleep_ms) ops.sleep_ms(nap);
             elapsed += nap;
             out.waited_ms += nap;
-            if (ops.try_acquire_lock && ops.try_acquire_lock()) {
+            const LockState st = try_lock();
+            if (st == LockState::Acquired) {
                 unlock.held = true;
-                return true;
+                return LockState::Acquired;
             }
+            if (st == LockState::Unavailable) return LockState::Unavailable;
         }
-        return false;
+        return LockState::Held;
     };
 
-    bool acquired = wait_for_lock(ops.cooperative_wait_ms);
-    if (!acquired) {
-        // Still running after cooperative grace window: terminate only after verified identity check.
+    LockState st = wait_for_lock(ops.cooperative_wait_ms);
+    if (st == LockState::Held) {
+        // Still running after cooperative grace window: terminate only when record says "running" with a verified
+        // (pid, createTime != 0) identity.
         const auto rec = parse_record(detail::read_small_file(state_path));
-        if (rec && rec->pid != 0) {
+        if (rec && rec->status == "running" && rec->pid != 0 && rec->create_time != 0) {
             out.holder_pid = rec->pid;
             out.holder_started_at = rec->started_at;
             if (ops.terminate_verified && ops.terminate_verified(rec->pid, rec->create_time)) {
                 out.terminated = true;
             }
         }
-        acquired = wait_for_lock(ops.terminate_wait_ms);
+        st = wait_for_lock(ops.terminate_wait_ms);
     }
 
-    if (!acquired) {
+    if (st == LockState::Unavailable) {
+        out.kind = SettleKind::Error;
+        out.detail = "prepass.lock became unavailable while waiting for background pre-start pass";
+        return out;
+    }
+    if (st != LockState::Acquired) {
         out.kind = SettleKind::TimedOut;
         out.detail = "background ShroudForge pre-start pass (pid " + std::to_string(out.holder_pid) +
                      ") did not release its lock within " + std::to_string(out.waited_ms) + " ms";
@@ -595,15 +669,16 @@ inline SettleResult settle(const std::filesystem::path& game_dir, std::string_vi
     const auto rec_after = parse_record(detail::read_small_file(state_path));
     const bool finished_cleanly = !out.terminated && rec_after &&
                                   (rec_after->status == "done" || rec_after->status == "already-applied") &&
-                                  !has_unclean_artifacts(game_dir, stem);
+                                  !dirty_for(rec_after);
     if (finished_cleanly) {
         out.kind = SettleKind::FinishedBeforeStart;
         out.detail = "background ShroudForge pre-start pass finished cleanly while this start waited (" +
                      std::to_string(out.waited_ms) + " ms)";
+        if (ops.keep_lock) unlock.held = false;
         return out;
     }
 
-    out.repair = recover_stage(game_dir, stem, ops.atomic_replace);
+    out.repair = repair_stems(rec_after);
     if (!out.repair.ok) {
         out.kind = SettleKind::Error;
         out.detail = out.repair.error;
@@ -619,6 +694,7 @@ inline SettleResult settle(const std::filesystem::path& game_dir, std::string_vi
     out.detail = std::string(out.terminated ? "terminated" : "stopped") +
                  " running ShroudForge pre-start pass (pid " + std::to_string(out.holder_pid) + ", waited " +
                  std::to_string(out.waited_ms) + " ms)";
+    if (ops.keep_lock) unlock.held = false;
     return out;
 }
 
