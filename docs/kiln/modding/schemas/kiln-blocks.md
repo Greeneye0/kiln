@@ -739,6 +739,7 @@ A creature: its body, animation, AI and behaviour.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `addComponents` | array of string |  | Components of the game's types the creature's own template gets, zeroed, when the creature it is made from has none; tweak gives their fields values. Only for a body of your own. |
 | `ai` | [ref](#ref) or [ai](#ai) |  |  |
 | `animation` | [ref](#ref) or [animation](#animation) |  |  |
 | `behaviour` | [ref](#ref) or [behaviour](#behaviour) |  |  |
@@ -747,6 +748,7 @@ A creature: its body, animation, AI and behaviour.
 | `name` | string |  |  |
 | `spawns` | array of [creatureSpawn](#creaturespawn) |  |  |
 | `stats` | [creatureStats](#creaturestats) |  |  |
+| `tweak` | [tweak](#tweak) |  |  |
 | `was` | string |  |  |
 
 ## creatureAttack

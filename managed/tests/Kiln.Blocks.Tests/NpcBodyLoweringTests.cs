@@ -470,6 +470,30 @@ public sealed class NpcBodyLoweringTests : IDisposable
 
     private const string StockFlyer = "Enemy_Vulture_Hover_Roaming_Coldheights";
 
+    // 0.2.0-dev.33.28: the creature's own template gets components the model it is made from has none of, empty or with values
+    [Fact]
+    public void A_creature_gives_its_own_template_components_and_values()
+    {
+        using var fixture = new CookedBody();
+        var low = fixture.LowerCreatureJson("""{"addComponents":["GenericFeetIKComponent","ScaleComponent"],"tweak":{"ScaleComponent.uniformScale":1.5}}""");
+        var added = Added(low);
+        Assert.Contains("GenericFeetIKComponent", added);
+        Assert.Single(added, "ScaleComponent");
+        Assert.Equal(1.5, (double)low.Json["templateTweak"]!["ScaleComponent.uniformScale"]!);
+    }
+
+    [Theory]
+    [InlineData("""{"addComponents":["GenericFeetIKComponent"]}""", "addComponents")]
+    [InlineData("""{"tweak":{"ScaleComponent.uniformScale":2}}""", "tweak")]
+    public void A_game_body_has_no_template_of_its_own_to_give_anything(string extra, string field)
+    {
+        using var fixture = new CookedBody();
+        var block = JsonNode.Parse(extra)!.AsObject();
+        block["body"] = "vukah";
+        var error = Assert.Throws<BlockError>(() => Compiler.Lower(new ModBlocks("my-mod", 1), "plain", BlockJson.Parse<CreatureBlock>(block.ToJsonString())));
+        Assert.Equal(field, error.Field);
+    }
+
     private static JsonObject Template(Lowered low) => low.Json["templates"]![0]!.AsObject();
 
     private static JsonObject Fields(Lowered low) => low.Json["templates"]![0]!["fields"]!.AsObject();
@@ -858,6 +882,18 @@ public sealed class NpcBodyLoweringTests : IDisposable
             graph["flightRoles"] = rows;
             Vector["animation"]!["flightRoles"] = mapping;
             return rows;
+        }
+
+        /// <summary>This fixture's creature of its own body, as blocks/*.json writes it, with <paramref name="extra"/>'s keys.</summary>
+        internal Lowered LowerCreatureJson(string extra)
+        {
+            var block = JsonNode.Parse(extra)!.AsObject();
+            block["name"] = "Tobin Steed";
+            block["body"] = Vector["body"]!.DeepClone();
+            block["animation"] = Vector["animation"]!.DeepClone();
+            block["ai"] = new JsonObject { ["like"] = "vukah", ["moves"] = false };
+            var mod = new ModBlocks(Vector["mod"]!.GetValue<string>(), 1) { ManifestClients = "mod", BootDirectory = root };
+            return Compiler.Lower(mod, "tobin", BlockJson.Parse<CreatureBlock>(block.ToJsonString())).Low;
         }
 
         internal Lowered LowerCreature(BodyBlock body, AIBlock ai) => LowerCreature(body, ai, out _);

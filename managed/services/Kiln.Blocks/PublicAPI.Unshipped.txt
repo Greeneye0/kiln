@@ -42,3 +42,7 @@ static readonly Kiln.CarryStyle.SingleNoShield -> Kiln.CarryStyle!
 static readonly Kiln.CarryStyle.Staff -> Kiln.CarryStyle!
 static readonly Kiln.CarryStyle.TwoHanded -> Kiln.CarryStyle!
 static readonly Kiln.CarryStyle.Wand -> Kiln.CarryStyle!
+Kiln.CreatureBlock.AddComponents.get -> System.Collections.Generic.IReadOnlyList<string!>?
+Kiln.CreatureBlock.AddComponents.init -> void
+Kiln.CreatureBlock.Tweak.get -> Kiln.FieldValues!
+Kiln.CreatureBlock.Tweak.init -> void

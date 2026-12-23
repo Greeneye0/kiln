@@ -233,6 +233,25 @@ other visual parts you want the view to frame.
 `visualBounds` leaves the model's culling bounds, navigation `size` and collision geometry independent. `CreatureHandle.VisualBounds`
 and `NpcHandle.VisualBounds` give the declared box to [`BodyFraming.Orbit`](../services/camera.md#body-orbit).
 
+### Components the model's creature lacks
+Since 0.2.0-dev.33.28. A creature of a body of your own gets a template of its own, made from the creature its AI names (`ai.template`, the Vukah by default). `addComponents` gives **that
+template** components of the game's types which the base has none of, zeroed. Their fields are filled by `ai.tune` (strings) or by the creature's `tweak` (any JSON value; it is written when
+content is ready and wins). The game's creature stays as it is, so no resource patch on it is needed:
+
+```json
+"creatures": {
+  "war-horse": {
+    "body": "horse-body",
+    "animation": "horse-moves",
+    "addComponents": ["SlopeAlignment", "GenericFeetIKComponent"],
+    "ai": { "like": "vukah", "tune": { "AnimationGraphComponent2.hasPostProcessGraph": "true" } }
+  }
+}
+```
+
+In C#: `AddComponents = ["GenericFeetIKComponent"]`, `Tweak = { ... }`. A component it has already stays as it is. A game body's template is the game's, so both keys are refused there.
+Kiln doesn't say what a component does: what the game does with an empty one is the game's own affair.
+
 ### Model physics
 Since 0.2.0-dev.31 a body of your own can carry **cloth** (`ModelClothBlock`: a primitive of its model the game simulates as cloth) and **bone
 chains** (`ModelChainBlock`: 2 to 8 joints of its skeleton that swing). They are cooked into the model when the mod builds; the game simulates them
