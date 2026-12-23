@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+using System.Numerics;
+
 namespace Kiln;
 
 internal readonly record struct RideCandidate(ulong World, EntityId Body, uint Generation, EntityId Rider, ulong Owner, string Mod);
@@ -57,12 +59,14 @@ internal interface IRideBinding
 }
 
 /// <summary>Owns the reservation and the rollback order. The same transitions serve mod code and operator commands.</summary>
-internal sealed class RideSeatCoordinator(Action<string>? say = null)
+internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<RiderWay>? show = null)
 {
     private const int Capacity = 256;
     private const double BoardSeconds = 2;
     // A move that is not confirmed after this many steps is given up (the attachment service gives up after 8 tries).
     private const int MoveSteps = 30;
+    // A screen may still draw the last way this long after its end: a move without a duration has to say so there.
+    private const double ShownAfter = 1;
     private readonly Dictionary<RideSessionId, Entry> _rides = [];
     private readonly Dictionary<RideSessionId, (ulong Owner, RideSnapshot Snapshot)> _ended = [];
     private readonly Queue<RideSessionId> _previous = [];
@@ -189,12 +193,21 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null)
         return entry.Snapshot;
     }
 
-    internal RideMove Move(RideSessionId id, ulong owner, AttachmentOffset to)
+    internal RideMove Move(RideSessionId id, ulong owner, AttachmentOffset to, double over = 0)
     {
         if (Riding(id, owner) is not { } entry) return new(RideMoveStatus.Refused, RideReason.Stale, default);
         if (!RideSeats.ValidateOffset(to)) return new(RideMoveStatus.Refused, RideReason.InvalidSeat, entry.Offset);
         if (entry.EndPending is not null) return new(RideMoveStatus.Refused, RideReason.Voluntary, entry.Offset);
         var active = entry.Status == RideStatus.Active;
+        if (over > 0 && !(active && entry is { Way: null, Sent: null } && to == entry.Offset))
+        {
+            entry.Way = new(entry.Way?.Now, to, over);
+            entry.Show = (to, over);
+            return new(RideMoveStatus.Moving, RideReason.None, entry.Offset);
+        }
+        entry.Way = null;
+        // A way still drawn to another place, or not at its end yet, is over now. Asking again says nothing new.
+        entry.Show = entry.ShownFor > 0 && (entry.ShownTo != to || entry.ShownFor > ShownAfter) ? (to, 0) : null;
         if (active && entry.Sent is null && to == entry.Offset)
         {
             entry.Wanted = null;
@@ -243,7 +256,35 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null)
             if (entry.Wanted == sent) entry.Wanted = null;
         }
         if (entry.Wanted == entry.Offset) entry.Wanted = null;
-        _ = Send(entry);  // a refusal drops the wish; the rider stays where they are
+        if (Send(entry) != RideReason.None) Stay(entry);  // a refusal drops the wish; the rider stays where they are
+    }
+
+    // The way is over before its end, and the ride goes on: the screens near take the rider back to where they are.
+    private static void Stay(Entry entry)
+    {
+        if (entry.Way is null) return;
+        entry.Way = null;
+        entry.Wanted = null;
+        entry.Show = entry.ShownFor > 0 ? (entry.Sent ?? entry.Offset, 0) : null;
+    }
+
+    // Each step of an active ride: the way goes on, and the screens near hear of a new one, once a step at most.
+    private void Walk(Entry entry, double seconds)
+    {
+        var step = seconds > 0 ? seconds : 0;
+        entry.ShownFor = Math.Max(0, entry.ShownFor - step);
+        if (entry.Show is { } told)
+        {
+            entry.Show = null;
+            entry.ShownFor = told.Over + ShownAfter;
+            entry.ShownTo = told.To;
+            show?.Invoke(new(entry.Binding.Candidate.Rider, entry.Binding.Candidate.Body, told.To, (float)told.Over));
+        }
+        if (entry.Way is not { } way) return;
+        way.From ??= entry.Wanted ?? entry.Sent ?? entry.Offset;
+        way.Passed += step;
+        entry.Wanted = way.Now;
+        if (way.Left <= 0) entry.Way = null;
     }
 
     internal RideSnapshot End(RideSessionId id, ulong owner, bool forced = false, RideExit how = RideExit.Normal)
@@ -275,8 +316,12 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null)
             if (entry.Binding.Authority != RideAuthority.Ready) return Close(entry, RideReason.AuthorityLost, Lease);
             if (entry.Hold is not { IsInstalled: true }) return Close(entry, RideReason.ActionsUnavailable, ActionHold);
         }
-        // SafeFall and LetGo don't land first.
-        if (how != RideExit.Normal) return TryVoluntaryDetach(entry, how);
+        // SafeFall and LetGo don't land first, and let go wherever the rider is on their way.
+        if (how != RideExit.Normal)
+        {
+            Stay(entry);
+            return TryVoluntaryDetach(entry, how);
+        }
         if (entry.LandingPending) return entry.Snapshot;
         if (entry.Status == RideStatus.Active)
         {
@@ -305,7 +350,7 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null)
                 (current.Status == AttachmentStatus.Refused && IsTerminalAttachmentLoss(current.Reason)))
                 return Close(entry, ReasonFromAttachment(current.Reason), Relation(current.Reason), detach: current.Reason != AttachmentReason.Voluntary);
             // A move is on its way: the service would answer Busy. The end follows by itself.
-            if (entry.Sent is not null)
+            if (entry.Sent is not null || entry.Way is not null)
             {
                 entry.EndPending = how;
                 return entry.Snapshot;
@@ -462,8 +507,9 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null)
                       detach: why != AttachmentReason.Voluntary);
                 return;
             }
+            Walk(entry, seconds);
             Follow(entry, currentAttachment.Value);
-            if (entry.EndPending is { } how && entry.Sent is null)
+            if (entry.EndPending is { } how && entry.Sent is null && entry.Way is null)
             {
                 entry.EndPending = null;
                 _ = End(entry.Id, entry.Binding.Candidate.Owner, how: how);
@@ -527,6 +573,7 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null)
         }
         entry.Status = RideStatus.Exiting;
         entry.Wanted = entry.Sent = null;
+        entry.Way = null;
         entry.EndPending = null;
         if (entry.Reason == RideReason.None) entry.Reason = reason;
         entry.ForceDetach |= detach || entry.AcquiringAttachment;
@@ -585,6 +632,25 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null)
 
     private static RideSnapshot Refused(RideReason reason) => new(default, default, "", RideStatus.Refused, reason);
 
+    // A move with a duration. From is known once the ride is active: a way asked for while boarding starts then.
+    private sealed class Way(AttachmentOffset? from, AttachmentOffset to, double over)
+    {
+        internal AttachmentOffset? From = from;
+        internal readonly AttachmentOffset To = to;
+        internal double Passed;
+        internal double Left => Math.Max(0, over - Passed);
+        internal AttachmentOffset? Now
+        {
+            get
+            {
+                if (From is not { } start || Left <= 0) return From is null ? null : To;
+                var part = (float)(Passed / over);
+                return new(Vector3.Lerp(start.Position, To.Position, part),
+                    Quaternion.Normalize(Quaternion.Slerp(start.Orientation, To.Orientation, part)));
+            }
+        }
+    }
+
     private sealed class Entry(RideSessionId id, IRideBinding binding)
     {
         internal readonly RideSessionId Id = id;
@@ -596,6 +662,10 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null)
         internal AttachmentOffset Offset;          // the confirmed place, once active
         internal AttachmentOffset? Wanted, Sent;   // the newest place asked for, and the one on its way
         internal int SentSteps;
+        internal Way? Way;
+        internal (AttachmentOffset To, double Over)? Show;  // still to be told to the screens near
+        internal double ShownFor;                           // seconds one of them may still draw the last way told
+        internal AttachmentOffset ShownTo;                  // and where that one ends
         internal RideExit? EndPending;             // an end that waits for the move to finish
         internal double BoardingTime;
         internal RideStatus Status = RideStatus.Boarding;
@@ -606,7 +676,8 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null)
             Lease = Lease is not null ? Binding.ControlLease : default,
             Offset = Offset,
             // The newest place asked for. Back to where the rider still is counts too while another place is on its way.
-            MovingTo = Sent is null && Wanted == Offset ? null : Wanted ?? Sent,
+            MovingTo = Way is { } way ? way.To : Sent is null && Wanted == Offset ? null : Wanted ?? Sent,
+            MoveLeft = Way is { } left ? TimeSpan.FromSeconds(Math.Min(left.Left, TimeSpan.MaxValue.TotalSeconds / 2)) : default,
             Drive = Binding.DriveMode,
             FlightPhase = Binding.Phase,
         };

@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Kiln.ContractTests;
 
-public sealed unsafe class RidePlayerFlightTests : FakeTableTest
+public sealed unsafe partial class RidePlayerFlightTests : FakeTableTest
 {
     private const uint Body = 4096, Rider = 1;
     private static readonly AttachmentOffset Saddle = new(new Vector3(0, 2, 0), Quaternion.Identity);
@@ -672,7 +672,7 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
         (S.Veto, S.HoldLost, S.LeaseWaits, S.ReadFails, S.Refusal) = (false, false, false, false, default);
         HostAccess.Current = Mod;
         foreach (var id in _boarded) RideSeats.EndAs(id, RideExit.LetGo);
-        Step(3);
+        Walk(4);
         Mod.Retire();
         CreatureControlNative.SwapTableForTest(_control.Table, _control.Overridden);
         IdentitySources.Entities = _entities;

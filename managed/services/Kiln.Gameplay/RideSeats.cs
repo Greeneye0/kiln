@@ -9,7 +9,7 @@ namespace Kiln;
 [TickThreadOnly]
 public static class RideSeats
 {
-    private static readonly RideSeatCoordinator Seats = new(line => Backend.Current.Log(0, LogLevel.Info, line));
+    private static readonly RideSeatCoordinator Seats = new(line => Backend.Current.Log(0, LogLevel.Info, line), RiderViews.Tell);
     private static readonly Dictionary<ModContext, Func<string?>> Owners = [];
     private static IDisposable? _tick;
     private static int _tickGeneration = -1;
@@ -262,6 +262,27 @@ public static class RideSeats
     /// 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public static RideMove Move(RideSessionId ride, AttachmentOffset to) => Seats.Move(ride, Caller().Owner, to);
+
+    /// <summary>Moves the rider's place on the creature in <paramref name="over"/>: straight from where they are, at an even
+    /// pace. Players with this Kiln see every frame of it, not the server's steps. Since 0.2.0-dev.33.28.</summary>
+    /// <remarks>
+    /// <para>The newest call wins and goes on from where the rider is now. For a curve, call again before the last piece is
+    /// over and aim that far ahead: every 0.1 seconds to the place 0.15 seconds from now. Waiting for
+    /// <see cref="RideMoveStatus.There"/> between two pieces makes the rider stand still each time.</para>
+    /// <para>On the server the rider follows the same line in steps, so range, hits and a fall go by the way too.
+    /// <see cref="RideSnapshot.MovingTo"/> and <see cref="RideSnapshot.MoveLeft"/> tell what is left of it.
+    /// <see cref="End"/> waits for the end of the way; <see cref="RideExit.SafeFall"/> and <see cref="RideExit.LetGo"/> don't.
+    /// <see cref="Move(RideSessionId, AttachmentOffset)"/> breaks it off and puts the rider there at once, and so does a
+    /// duration of zero.</para>
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="over"/> is negative.</exception>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public static RideMove Move(RideSessionId ride, AttachmentOffset to, TimeSpan over)
+    {
+        var owner = Caller();
+        ArgumentOutOfRangeException.ThrowIfLessThan(over, TimeSpan.Zero);
+        return Seats.Move(ride, owner.Owner, to, over.TotalSeconds);
+    }
 
     /// <summary>Chooses who steers: Kiln's seat, or only the mod. Since 0.2.0-dev.33.28.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Not a <see cref="RideDrive"/>.</exception>

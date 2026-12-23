@@ -34,6 +34,8 @@
 [KILNX038]Kiln.RideSnapshot.Offset.init -> void
 [KILNX038]Kiln.RideSnapshot.MovingTo.get -> Kiln.AttachmentOffset?
 [KILNX038]Kiln.RideSnapshot.MovingTo.init -> void
+[KILNX038]Kiln.RideSnapshot.MoveLeft.get -> System.TimeSpan
+[KILNX038]Kiln.RideSnapshot.MoveLeft.init -> void
 [KILNX038]Kiln.RideSnapshot.Drive.get -> Kiln.RideDrive
 [KILNX038]Kiln.RideSnapshot.Drive.init -> void
 [KILNX038]Kiln.RideSnapshot.FlightPhase.get -> Kiln.FlightPhase
@@ -44,5 +46,6 @@
 [KILNX038]static Kiln.RideSeats.Land(Kiln.RideSessionId ride, Kiln.FlightLanding landing) -> Kiln.LandingCheck
 [KILNX038]static Kiln.RideSeats.ReadFlight(Kiln.RideSessionId ride) -> Kiln.FlightReading
 [KILNX038]static Kiln.RideSeats.Move(Kiln.RideSessionId ride, Kiln.AttachmentOffset to) -> Kiln.RideMove
+[KILNX038]static Kiln.RideSeats.Move(Kiln.RideSessionId ride, Kiln.AttachmentOffset to, System.TimeSpan over) -> Kiln.RideMove
 [KILNX038]static Kiln.RideSeats.SetDrive(Kiln.RideSessionId ride, Kiln.RideDrive drive) -> Kiln.RideSnapshot
 [KILNX038]static Kiln.RideSeats.EndAs(Kiln.RideSessionId ride, Kiln.RideExit how) -> Kiln.RideSnapshot

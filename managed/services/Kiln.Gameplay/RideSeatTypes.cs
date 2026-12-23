@@ -65,7 +65,7 @@ public enum RideMoveStatus
     There = 2,
 }
 
-/// <summary>The answer to <see cref="RideSeats.Move"/>. Since 0.2.0-dev.33.28.</summary>
+/// <summary>The answer to <see cref="RideSeats.Move(RideSessionId, AttachmentOffset)"/>. Since 0.2.0-dev.33.28.</summary>
 /// <param name="Status">Whether the move is accepted, on its way or done.</param>
 /// <param name="Reason">Why it was refused, else <see cref="RideReason.None"/>.</param>
 /// <param name="Offset">The last confirmed place.</param>
@@ -199,10 +199,15 @@ public readonly record struct RideSnapshot(
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public AttachmentOffset Offset { get; init; }
 
-    /// <summary>The newest place asked for with <see cref="RideSeats.Move"/>, until the rider is confirmed there; else null.
+    /// <summary>The newest place asked for with <see cref="RideSeats.Move(RideSessionId, AttachmentOffset)"/>, until the rider is confirmed there; else null.
     /// Since 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public AttachmentOffset? MovingTo { get; init; }
+
+    /// <summary>What is left of a move with a duration, on the server's clock. Zero without one, and while the rider's last
+    /// step is being confirmed. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public TimeSpan MoveLeft { get; init; }
 
     /// <summary>Who steers. Since 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]

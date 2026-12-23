@@ -49,6 +49,19 @@ Sessions 3/4 actually observed EntityAttachment on client-world rider, and sessi
 was not explained by the bit census; do not conclude all carry components always arrive or never arrive.
 Real-player character save/restore of carries remains untested; synthetic player bodies do not prove it.
 
+### What a player's game draws of it (0.2.0-dev.33.28) [static]
+
+- `client_entity_attachment` (flags 0x201; read `EntityAttachment`, write and other-read `RenderTransform`; the same contract
+  on all six stored client builds) puts the child at the target's `RenderTransform` with the newest `Offset` applied, in every
+  client step. Nothing eases between two offsets. The server sends at most one change through every two of its steps, so a
+  rider who is moved at 4 m/s is drawn in jumps of about 13 cm. War Horse saw this in game as jitter while getting on.
+- It is the only program of the client world that reads `EntityAttachment` (`sigdb/programs/client`; the other reader,
+  `server_entity_attachment`, has flags 0x200 and doesn't run there). So a wrap can swap `Offset` for the place of this
+  frame right before the program and put the server's back right after it, and nothing else sees it. The drawn models, held
+  items and what `slot_attachment` places follow from `RenderTransform` and Kiln's slot retarget.
+- Kiln does that for riders on a move with a duration only (`native/services/world/rider_view.h`). The server tells the
+  clients near where the rider goes and how long it takes (channel `kiln:riders`).
+
 ## Input, animation and possession [static] [refl] [lab]
 
 Steering overwrite/removal contracts are in creatures §15. Engine order: steering_locomotion → locomotion_state →

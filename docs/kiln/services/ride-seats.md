@@ -155,6 +155,36 @@ looking and lands, and `/paperwing sky` carries its rider 80 m up.
 once confirmed; the newest place wins while an earlier one is on its way. `RideSnapshot.Offset` is the confirmed place and
 `MovingTo` the one asked for. An `End` while a move is pending is noted and follows by itself.
 
+With a duration, `RideSeats.Move(ride, offset, over)` takes the rider there in a straight line at an even pace: for getting on
+and off, sliding back in the saddle, or changing sides. The server can move a rider only about 30 times a second, which
+looks jerky on a creature that stands still. With a duration, players who have this Kiln see every frame of the way
+instead. Others see the server's steps, as without one.
+
+```csharp
+using System.Numerics;
+
+// Up from the left stirrup in a small arc. Call it every 0.1 seconds with the time since the start, until it returns true.
+private bool ClimbOn(RideSessionId ride, AttachmentOffset stirrup, AttachmentOffset saddle, double seconds)
+{
+    const double all = 0.8;
+    if (RideSeats.Inspect(ride).Status != RideStatus.Active) return false;
+    var then = Math.Min(seconds + 0.15, all);  // aim a little ahead, but never past the end
+    var part = (float)(then / all);
+    var place = Vector3.Lerp(stirrup.Position, saddle.Position, part) + Vector3.UnitY * (0.3f * MathF.Sin(MathF.PI * part));
+    var turn = Quaternion.Slerp(stirrup.Orientation, saddle.Orientation, part);
+    var move = RideSeats.Move(ride, new AttachmentOffset(place, turn), TimeSpan.FromSeconds(Math.Max(0, then - seconds)));
+    return move.Status == RideMoveStatus.There;
+}
+```
+
+- The newest call wins and goes on from where the rider is now. One call is enough for a straight way. For a curve, aim a
+  little ahead and call again before that piece is over, as above, with the time that is really left. Waiting for `There` between two pieces makes the
+  rider stop each time.
+- `RideSnapshot.MovingTo` is the end of the way, `MoveLeft` the time left, and `Offset` where the server has the rider
+  now. The server follows the same line, a few hundredths of a second behind the picture. Range, hits and a fall go by it.
+- `End` waits until the rider is there. `SafeFall` and `LetGo` don't wait. A `Move` without a duration breaks the way off
+  and puts the rider there at once.
+
 ### What happens to a rider and a creature in the air
 
 `SafeFall` below means: a natural fall, the glider can be used, and no fall damage until they stand, swim or hang on

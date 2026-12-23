@@ -3,6 +3,7 @@
 // Client-side AnimationGraphSlotComponent retargeting around client_entity_attachment (KILN_WORLD_CLIENT only).
 #include "client_attachment_slots.h"
 #include "client_attachment_slots_math.h"
+#include "rider_view.h"
 
 #include <atomic>
 #include <cstdint>
@@ -78,6 +79,7 @@ struct CollectCtx {
     uintptr_t client_world = 0;
     int32_t rt_write_slot = -1;
     StashBuffer* stash = nullptr;
+    rider_view::Swaps* riders = nullptr;  // somebody is on their way
 };
 
 // POD-only SEH helpers (no objects with destructors in __try frames).
@@ -178,6 +180,7 @@ bool check_reflected_component(const KilnTypesApi* types, std::string_view quali
 uint32_t KILN_CALL collect_before(uint64_t* iter, uint32_t, KilnEntity entity, void* user) {
     auto& c = *static_cast<CollectCtx*>(user);
     if (!entity) return 0;
+    if (c.riders) c.riders->before(c.slice, iter, entity);
 
     uint32_t rt_size = 0;
     uint8_t writable = 0;
@@ -263,10 +266,12 @@ void KILN_CALL wrap_client_entity_attachment(KilnGameSlice* slice, void*) {
     }
 
     StashBuffer stash;
-    CollectCtx collect{slice, client_world, rt_slot, &stash};
+    rider_view::Swaps riders;
+    CollectCtx collect{slice, client_world, rt_slot, &stash, rider_view::drawing() ? &riders : nullptr};
     const KilnResult iter_rc = game_slice_iterate(slice, &collect_before, &collect);
 
     const KilnResult orig_rc = game_slice_run_original(slice);
+    riders.put_back();
     if (iter_rc != KILN_OK || orig_rc != KILN_OK || stash.size() == 0 ||
         g_faulted.load(std::memory_order_acquire))
         return;
@@ -294,6 +299,7 @@ void KILN_CALL wrap_client_entity_attachment(KilnGameSlice* slice, void*) {
 void disable_wrap(const char* why) {
     g_failed = true;
     g_render_tf_write_slot.store(-1, std::memory_order_release);
+    rider_view::off();
     if (g_wrap) {
         game_program_unwrap(g_wrap);
         g_wrap = 0;
@@ -338,12 +344,14 @@ void ready() {
         return;
     }
     g_enabled = true;
+    rider_view::ready();
     KW_I("client_attachment_slots: ready (RenderTransform %u B, AnimationGraphSlotComponent %u B, %u slots x %u B)",
          g_layout.render_transform_size, g_layout.anim_slot_size, g_layout.slot_count, g_layout.slot_stride);
 }
 
 bool pre(const KilnTickInfo*) {
     if (!g_enabled || g_failed) return false;
+    rider_view::tick();
     if (g_faulted.load(std::memory_order_acquire)) {
         disable_wrap("SEH fault while reading or updating AnimationGraphSlotComponent");
         return false;
@@ -395,6 +403,7 @@ bool pre(const KilnTickInfo*) {
         return false;
     }
     g_render_tf_write_slot.store(rt_slot, std::memory_order_release);
+    rider_view::session(idx);
     g_checked_session = session;
     if (!g_wrap) {
         KilnHandle h = 0;
@@ -427,12 +436,14 @@ void world_event(const KilnWorldEvent* event) {
     if (event->event != KILN_WORLD_STOPPING && event->event != KILN_WORLD_STARTED) return;
     g_checked_session = 0;
     g_render_tf_write_slot.store(-1, std::memory_order_release);
+    rider_view::off();
 }
 
 void shutdown() {
     g_enabled = false;
     g_checked_session = 0;
     g_render_tf_write_slot.store(-1, std::memory_order_release);
+    rider_view::off();
     if (g_wrap) {
         game_program_unwrap(g_wrap);
         g_wrap = 0;
