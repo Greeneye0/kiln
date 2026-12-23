@@ -79,6 +79,11 @@ internal static class AudioRelay
     /// for one still goes to every client).</summary>
     internal const int KeepUnended = 4096;
 
+    /// <summary>How many stops of an unloaded mod's relayed sounds go out per server tick. A mod that played thousands of
+    /// sounds the server can't see end must not send all their stops in one step: kiln.net's queue of frames the game
+    /// refuses for now holds 8192 for all clients together, and other mods' messages wait in it too.</summary>
+    internal const int StopsPerTick = 256;
+
     private static readonly object Lock = new();
     private static NetChannel? _channel;
     private static uint _nextToken;
@@ -87,7 +92,8 @@ internal static class AudioRelay
     private static readonly Dictionary<uint, SoundHandle> Received = new();    // client: server token -> local sound
     private static readonly Dictionary<uint, Sent_> Tokens = new();            // server: relayed sounds (Sent_)
     private static readonly Queue<(object Message, EntityId Player)> Outbox = new();  // server: sets made off the tick thread
-    private static IDisposable? _tick;
+    private static readonly Queue<uint> UnloadStops = new();  // server: an unloaded mod's relayed sounds, StopsPerTick a tick
+    private static IDisposable? _tick, _stopping;
     private static long _sent, _received;
 
     public static bool Open => _channel is not null;
@@ -128,6 +134,7 @@ internal static class AudioRelay
                     Flush();
                     Loops();
                 });
+                _stopping ??= WatchStop();
             }
             catch (Exception e)
             {
@@ -191,6 +198,7 @@ internal static class AudioRelay
         if (cue.IsNone) return SoundHandle.None;
         Start();
         var owner = ModContext.CurrentMod;
+        if (owner is { Alive: false }) owner = null;  // a late call: relayed as before, but nothing here keeps the gone mod
         if (owner is not null) AudioCore.Owner();  // its sounds stop on the clients too when it unloads (Retire)
         var token = NextToken();
         var m = new PlayMsg(kind, (byte)scene, cue.Cue, at, entity, Math.Clamp(volume, 0f, 1f), fadeNs, token);
@@ -267,13 +275,15 @@ internal static class AudioRelay
         var send = _channel is not null && !Client.IsClientThread;
         if (send) Services.RequireTickThread("Sound.Stop (server relay)");
         SoundHandle local;
+        bool known;
         lock (Lock)
         {
             HostLocal.Remove(h.Value, out local);
-            Tokens.Remove(h.Value);
+            known = Tokens.Remove(h.Value);
         }
         if (!local.IsNone) Sound.Stop(local, fade);
         if (send && _channel is { } ch) Interlocked.Add(ref _sent, ch.SendToAll(new StopMsg(h.Value, fadeNs)));
+        else if (known) Send(new StopMsg(h.Value, fadeNs), EntityId.None);  // a host's client thread: with the next server tick
     }
 
     /// <summary>Server: a relayed sound's new volume: kept for VolumeOf, set on the host's own copy, and sent to the clients
@@ -348,9 +358,11 @@ internal static class AudioRelay
     public static SoundHandle PlayLoop(SoundId cue, EntityId entity, WorldPosition at, float volume, float radius)
     {
         if (cue.IsNone) return SoundHandle.None;
+        var owner = ModContext.CurrentMod;
+        if (owner is { Alive: false }) return SoundHandle.None;  // a late call: no unload would ever end the loop
+        if (!(radius > 0)) radius = 60;  // a cue cooked with a range of 0, as PlayAt and PlayOn take it
         if (!CueLoops(cue)) return Play(KindOn, cue, SoundScene.Game, at, entity, volume, radius, 0, EntityId.None);
         Start();
-        var owner = ModContext.CurrentMod;
         if (owner is not null) AudioCore.Owner();  // Retire ends it
         var token = NextToken();
         var play = new PlayMsg(KindOn, (byte)SoundScene.Game, cue.Cue, at, entity, Math.Clamp(volume, 0f, 1f), 0, token);
@@ -429,7 +441,8 @@ internal static class AudioRelay
                 return;
             }
             play = play with { At = at };
-            lock (Lock) loop.Play = loop.Play with { At = at };
+            lock (Lock)
+                if (loop.Play.Entity == play.Entity) loop.Play = loop.Play with { At = at };  // else a SetPosition came meanwhile
         }
         foreach (var listener in listeners)
         {
@@ -442,7 +455,13 @@ internal static class AudioRelay
             else if (d > loop.Radius * LoopLeave && loop.Hearing.Remove(listener.Key))
                 Tell(listener.Key, new StopMsg(token, LoopGapNs));
         }
-        loop.Hearing.RemoveWhere(key => !listeners.Any(x => ReferenceEquals(x.Key, key)));  // left the game
+        // Left the game, or has no place for now (a respawn): told to stop, since a client that has a place again is told to
+        // play again.
+        foreach (var key in loop.Hearing.Where(key => !listeners.Any(x => ReferenceEquals(x.Key, key))).ToList())
+        {
+            loop.Hearing.Remove(key);
+            Tell(key, new StopMsg(token, LoopGapNs));
+        }
         HearAsHost(token, loop, play, pitch);
     }
 
@@ -454,8 +473,9 @@ internal static class AudioRelay
         ModContext? owner;
         lock (Lock)
         {
+            if (!Tokens.TryGetValue(token, out var s)) return;  // ended meanwhile
             HostLocal.TryGetValue(token, out local);
-            owner = Tokens.TryGetValue(token, out var s) ? s.Owner : null;
+            owner = s.Owner;
         }
         var playing = !local.IsNone && Sound.State(local) is SoundState.Pending or SoundState.Playing;
         var d = me.DistanceTo(play.At);
@@ -474,7 +494,13 @@ internal static class AudioRelay
             }
             if (local.IsNone) return;
             if (pitch > 0) Sound.SetPitch(local, pitch);
-            lock (Lock) HostLocal[token] = local;
+            bool ended;
+            lock (Lock)
+            {
+                ended = !Tokens.ContainsKey(token);  // its mod unloaded on another thread since
+                if (!ended) HostLocal[token] = local;
+            }
+            if (ended) Sound.Stop(local);
         }
         else if (d > loop.Radius * LoopLeave && playing)
         {
@@ -551,7 +577,7 @@ internal static class AudioRelay
             lock (Lock) Outbox.Enqueue((m, player));
             return;
         }
-        Flush();
+        FlushOutbox(ch);
         SendNow(ch, m, player);
     }
 
@@ -568,10 +594,27 @@ internal static class AudioRelay
         Interlocked.Add(ref _sent, n);
     }
 
-    /// <summary>The service tick (tick thread): sends the sets made off it since.</summary>
-    internal static void Flush()
+    /// <summary>The service tick (tick thread): sends the sets made off it since, then at most <see cref="StopsPerTick"/>
+    /// of the stops unloaded mods left.</summary>
+    internal static void Flush() => Flush(StopsPerTick);
+
+    private static void Flush(int stops)
     {
         if (_channel is not { } ch) return;
+        FlushOutbox(ch);
+        for (var i = 0; i < stops; i++)
+        {
+            uint token;
+            lock (Lock)
+            {
+                if (!UnloadStops.TryDequeue(out token)) return;
+            }
+            SendNow(ch, new StopMsg(token, UnloadFade.Ticks * 100), EntityId.None);
+        }
+    }
+
+    private static void FlushOutbox(NetChannel ch)
+    {
         while (true)
         {
             (object Message, EntityId Player) next;
@@ -584,23 +627,50 @@ internal static class AudioRelay
     }
 
     /// <summary>A mod unloads: its relayed sounds stop on the clients too (50 ms, as its own sounds do), a host's own copies
-    /// with them, and the server forgets them. Kiln's cleanup, not the mod's call: any thread (off the tick thread the
-    /// stops go out with the next tick, as a set does), so it never throws half-way.</summary>
+    /// with them, and the server forgets them. The clients' stops go out from the next server tick, at most
+    /// <see cref="StopsPerTick"/> a tick, and only for sounds that may still play (a cooked one-shot past its length has
+    /// ended there). When the server stops no tick follows: on the tick thread they go out at once, with any still waiting.
+    /// Kiln's cleanup, not the mod's call: any thread, and it never throws.</summary>
     public static void Retire(ModContext mod)
     {
-        List<(uint Token, SoundHandle Local)> mine;
-        lock (Lock)
+        try
         {
-            mine = Tokens.Where(kv => ReferenceEquals(kv.Value.Owner, mod))
-                .Select(kv => (kv.Key, HostLocal.Remove(kv.Key, out var local) ? local : SoundHandle.None)).ToList();
-            foreach (var (t, _) in mine) Tokens.Remove(t);
+            List<(uint Token, bool Plays, SoundHandle Local)> mine;
+            lock (Lock)
+            {
+                mine = Tokens.Where(kv => ReferenceEquals(kv.Value.Owner, mod))
+                    .Select(kv => (kv.Key, Plays(kv.Value), HostLocal.Remove(kv.Key, out var local) ? local : SoundHandle.None))
+                    .ToList();
+                foreach (var (t, plays, _) in mine)
+                {
+                    Tokens.Remove(t);
+                    if (plays && _channel is not null) UnloadStops.Enqueue(t);
+                }
+            }
+            foreach (var (_, _, local) in mine)
+                if (!local.IsNone) Sound.Stop(local, UnloadFade);
+            if (Lifecycle.Phase == ServerPhase.Stopping && Game.IsTickThread) Flush(int.MaxValue);
         }
-        foreach (var (t, local) in mine)
+        catch (Exception e)
         {
-            if (!local.IsNone) Sound.Stop(local, UnloadFade);
-            Send(new StopMsg(t, UnloadFade.Ticks * 100), EntityId.None);
+            AudioLog.Warn($"{mod.Info.Id} unloaded: its relayed sounds could not all be stopped: {e.Message}");
         }
     }
+
+    /// <summary>The server stops (or a hosted world ends): no tick follows, so the stops an earlier unload left waiting go out
+    /// now, before the mods unload. Kiln's own handler: <see cref="Start"/> subscribes it with no mod current.</summary>
+    internal static EventSubscription WatchStop() =>
+        Events.On<ServerStoppingEvent>(static _ =>
+        {
+            try
+            {
+                if (Game.IsTickThread) Flush(int.MaxValue);
+            }
+            catch (Exception e)
+            {
+                AudioLog.Warn($"server stopping: the relayed stops still waiting could not all be sent: {e.Message}");
+            }
+        }, EventPriority.Lowest);
 
     private static readonly TimeSpan UnloadFade = TimeSpan.FromMilliseconds(50);
 
@@ -665,11 +735,14 @@ internal static class AudioRelay
             KindMusic => AudioCore.PlayLocal(cue, scene, AudioNative.MusicSlot, EntityId.None, default, m.Volume, m.FadeNs),
             _ => AudioCore.PlayLocal(cue, scene, 0, EntityId.None, default, m.Volume, 0),
         };
+        SoundHandle before;
         lock (Lock)
         {
             if (Received.Count > 1024) PruneReceived();
+            Received.Remove(m.Token, out before);
             if (!h.IsNone) Received[m.Token] = h;
         }
+        if (!before.IsNone) Sound.Stop(before);  // the same sound sent again (a loop): one of it plays
         AudioLog.Debug($"server sound {KindName(m.Kind)} {cue} -> {h}");
     }
 
@@ -775,7 +848,7 @@ internal static class AudioRelay
     {
         get
         {
-            lock (Lock) return Outbox.Count;
+            lock (Lock) return Outbox.Count + UnloadStops.Count;
         }
     }
 

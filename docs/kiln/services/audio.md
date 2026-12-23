@@ -153,7 +153,7 @@ server reads the last volume sent (a fade's target: the server does not see the 
 that per sound until it is stopped, its mod unloads, the next `PlayMusic` replaces a music track, or a mod's cooked
 one-shot has played its length plus the cooked-length margin; a sound whose end it cannot know (a game cue, a loop)
 is kept until stopped, at least the 4096 newest. When a mod unloads, the server stops its relayed sounds on the
-clients (50 ms fade), as a client does with its own.
+clients (50 ms fade), as a client does with its own, at most 256 a tick.
 
 Messages (`AudioRelay.cs`, little-endian): 1 `Play` {u8 kind (0 2D-for-player, 1 at, 2 on, 3 music, 4 2D), u8 scene,
 Guid cue, f64 x y z, u32 entity, f32 volume, i64 fadeNs, u32 token}; 2 `Stop` {u32 token, i64 fadeNs}; 3 `Voice` {u8
@@ -483,7 +483,9 @@ sound (ids match) answers the remote entity-id question (C9).
 - Pitch: Kiln hands the game the pitch each frame while the sound lives (a loop's next take starts at the cue's own), so
   for up to a frame after a take starts it plays at the cue's pitch.
 - `PlayLoopOn` on a server knows a client's distance by its player's position, twice a second. A client whose own world
-  doesn't have the creature yet plays the loop where the creature was then, without following.
+  doesn't have the creature yet plays the loop where the creature was then and follows it once it is there, within 10 m
+  of that place. When a client's game drops the creature while its player stays within one and a half times the radius,
+  the loop ends there until the player has been farther away once: choose a radius in which the game shows the creature.
 - The relay has no feedback: server handles cannot be observed; `VolumeOf` there reads the last volume sent, and a
   remote handle's position has no read on the server (`Info` is the client's).
 - Without kiln.ui (no `kiln.ui.tick`) sounds start only in game (client steps).
