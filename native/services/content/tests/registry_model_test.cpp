@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <stdexcept>
 
 #include "../registry/model.h"
@@ -41,6 +42,8 @@ void fog_types();
 std::vector<uint8_t> fog_bytes();
 void marker_types();
 std::vector<uint8_t> marker_bytes(const std::vector<std::pair<uint32_t, bool>>& kinds);
+bool slow_member(const kc::rbytes::Node& at, const std::string& path, nlohmann::json* out, std::string* why, bool typed = false);
+void edge_types();
 }
 }  // namespace kc
 
@@ -1871,8 +1874,10 @@ void whole_base_fast_vs_slow_parity(const std::string& dir) {
             if (path.size() > 3 && path.compare(path.size() - 3, 3, "#*]") == 0) {
                 const size_t open = path.rfind('[');
                 json lst;
-                if (open == std::string::npos || !kc::rbytes::member_typed(root, path.substr(0, open), &lst, why) || !lst.is_array()) return false;
-                const std::string want = lc(path.substr(open + 1, path.size() - open - 4));
+                if (open == std::string::npos || !kc::rbtest::slow_member(root, path.substr(0, open), &lst, why, true) || !lst.is_array()) return false;
+                const std::string in = path.substr(open + 1, path.size() - open - 2);
+                if (in.empty() || std::isdigit(static_cast<unsigned char>(in[0])) || in.size() <= 2) return *why = "bad selector", false;
+                const std::string want = lc(in.substr(0, in.size() - 2));
                 const std::string want_last = want.rfind("::") == std::string::npos ? want : want.substr(want.rfind("::") + 2);
                 json filtered = json::array();
                 for (const auto& el : lst) {
@@ -1885,7 +1890,7 @@ void whole_base_fast_vs_slow_parity(const std::string& dir) {
                 *out = std::move(filtered);
                 return true;
             }
-            return kc::rbytes::member(root, path, out, why);
+            return kc::rbtest::slow_member(root, path, out, why, false);
         }
         std::string digest() override { return view.digest(); }
         std::vector<std::pair<KilnAssetKey, std::string>> keys_read() const override { return read; }
@@ -1942,6 +1947,159 @@ void whole_base_fast_vs_slow_parity(const std::string& dir) {
     size_t sz = 999;
     check(kc::rbytes::list_size(cn, "impactValues.simple", &sz, &why) && sz == 2, "parity config: list_size reads simple count");
     check(!kc::rbytes::list_size(cn, "impactValues", &sz, &why), "parity config: non-array returns false for list_size");
+
+    // Part D: client-only registries (difficultyUi, fog, intro, mapZoom, mapMarkerLooks) fast vs true slow reference
+    {
+        kc::rbtest::ui_bundle_types();
+        kc::rbtest::fog_types();
+        kc::rbtest::marker_types();
+        map::RegMap crm;
+        std::vector<std::string> cerrs;
+        check(map::load_dir(dir, "client", std::string(64, '0'), &crm, &cerrs), "parity client: regmap loads");
+        BytesView cbv;
+        std::map<uint32_t, std::vector<KilnAssetKey>> ctypes;
+        auto add_c = [&](const std::string& type, const std::string& guid, std::vector<uint8_t> raw) {
+            cbv.res[guid] = std::string(raw.begin(), raw.end());
+            ctypes[kiln::boot_gd::fnv1a32(type)].push_back(key_of(guid, type));
+        };
+        add_c("keen::FbUiBundle", "46e14df6-fb8f-4f66-9463-e23b9e19e48e", kc::rbtest::ui_bundle_bytes());
+        add_c("keen::VolumetricFog3Resource", "55ea8659-a6c6-400f-9734-2b392524400c", kc::rbtest::fog_bytes());
+        add_c("keen::MapMarkerRegistryResource", "d165e819-0000-4000-8000-000000000001",
+              kc::rbtest::marker_bytes({{0x1095684eu, true}, {0x22334455u, false}}));
+        model::Need cneed;
+        for (const char* r : {"difficultyUi", "fog", "intro", "mapZoom", "mapMarkerLooks"}) {
+            cneed.registries.insert(r);
+            cneed.traits.insert(r);
+            if (const auto* rs = schema.registry(r))
+                for (const auto& [fn, f] : rs->fields)
+                    if (fn.find("[]") == std::string::npos) cneed.fields[r].insert(fn);
+        }
+        auto clive = model::live_source(cbv, [&ctypes](uint32_t type, std::vector<KilnAssetKey>* out) {
+            const auto it = ctypes.find(type);
+            if (it != ctypes.end()) *out = it->second;
+            return true;
+        });
+        model::Model cm_fast(*clive, crm, schema);
+        BaseModel cb_fast;
+        cm_fast.fill(cneed, &cb_fast);
+        const std::string cfast = dump_all(cm_fast, cb_fast);
+
+        OldLiveSource cold(cbv, ctypes);
+        model::Model cm_slow(cold, crm, schema);
+        BaseModel cb_slow;
+        cm_slow.fill(cneed, &cb_slow);
+        const std::string cslow = dump_all(cm_slow, cb_slow);
+        check(cfast == cslow, "parity client: all 5 client-only registries fast vs true slow are byte-identical");
+        check(cb_fast.registries.at("difficultyUi").size() == 1 && cb_fast.registries.at("fog").size() == 1 &&
+              cb_fast.registries.at("intro").size() == 1 && cb_fast.registries.at("mapZoom").size() == 1 &&
+              cb_fast.registries.at("mapMarkerLooks").size() == 2,
+              "parity client: all 5 client-only registries decoded entries");
+    }
+
+    // Part E: edge cases (negatives, u64, NaN/Inf, strings with quotes/backslashes/empty, bitmask flags list_size,
+    // empty arrays, deep structs > kDepth, damaged out-of-bounds offsets, invalid [#*]/[0#*], error parity, stoul overflow)
+    {
+        kc::rbtest::edge_types();
+        const std::string text_val = "Quote \"here\" \\ slash & spaces!";
+        std::string eb(88 + text_val.size(), '\0');
+        auto put = [&](size_t at, auto v) { std::memcpy(&eb[at], &v, sizeof v); };
+        put(0, uint8_t{1});
+        put(1, int8_t{-42});
+        put(2, int16_t{-12345});
+        put(4, int32_t{-1000000});
+        put(8, int64_t{-9000000000000ll});
+        put(16, uint64_t{18446744073709551610ull});
+        put(24, std::numeric_limits<float>::quiet_NaN());
+        put(32, -std::numeric_limits<double>::infinity());
+        put(40, int64_t{-2500000000ll});  // negative keen::Time
+        put(48, int8_t{-1});              // Mood::Sad
+        put(49, uint8_t{(1u << 0) | (1u << 5) | (1u << 7)});  // Alpha, Gamma, remainder bit 7
+        put(52, int32_t{88 - 52});
+        put(56, uint32_t{static_cast<uint32_t>(text_val.size())});
+        std::memcpy(&eb[88], text_val.data(), text_val.size());
+        put(60, int32_t{0});   // emptyArr: count 0
+        put(64, uint32_t{0});
+        put(68, int32_t{0});   // empty BlobOptional
+        put(72, int32_t{-777});  // deep[27].leaf
+        put(76, int32_t{88 - 76});
+        put(80, uint32_t{static_cast<uint32_t>(text_val.size())});
+
+        kc::rbytes::Node en;
+        check(kc::rbytes::root(eb.data(), eb.size(), "test::EdgeBag", &en, &why), "parity edge: root: " + why);
+        for (const char* ps : {"", "b", "s8", "s16", "s32", "s64", "u64", "f32", "f64", "t", "mood", "flags",
+                               "text", "emptyArr", "opt", "deep", "deep.next.next.next.next.next", "noField"}) {
+            const std::string p(ps);
+            json jf, js;
+            std::string wf, ws;
+            const bool of = kc::rbytes::member(en, p, &jf, &wf);
+            const bool os = kc::rbtest::slow_member(en, p, &js, &ws, false);
+            check(of == os, "parity edge: member ok matches slow on " + p);
+            if (of) check(jf.dump() == js.dump(), "parity edge: member JSON matches slow on " + p + ": " + jf.dump() + " vs " + js.dump());
+            else check(wf == ws, "parity edge: member error matches slow on " + p + ": " + wf + " vs " + ws);
+            std::string wh;
+            check(kc::rbytes::has(en, p, &wh) == os, "parity edge: has() matches slow on " + p);
+            size_t ls = 999;
+            const bool lso = kc::rbytes::list_size(en, p, &ls, &wh);
+            check(lso == (os && js.is_array()), "parity edge: list_size bool matches slow on " + p);
+            if (lso) check(ls == js.size(), "parity edge: list_size count matches slow on " + p);
+        }
+        // Unknown root type error parity
+        std::string w1, w2;
+        kc::rbytes::Node badn;
+        check(!kc::rbytes::root(eb.data(), eb.size(), "test::NoSuchType", &badn, &w1) &&
+              w1 == "this game build has no struct type test::NoSuchType",
+              "parity edge: unknown root type error unchanged");
+        // Invalid [#*] and [0#*] selectors must fail on LiveSource::member just as jwalk does
+        {
+            const auto seq_key = key_of(g(701), "keen::actor::ActorSequenceResource");
+            const model::Place sp{seq_key, "keen::actor::ActorSequenceResource", "", -1};
+            json out;
+            std::string w;
+            check(!live_src->member(sp, "subSequences[0].events[#*]", &out, &w), "parity edge: empty [#*] selector is refused");
+            check(!live_src->member(sp, "subSequences[0].events[0#*]", &out, &w), "parity edge: digit [0#*] selector is refused");
+        }
+        // Damaged resource: corrupt self-relative offsets pointing way past buffer must never read out of bounds (ASan!)
+        {
+            std::string bad_tmpl(16, '\0');
+            const int32_t bad_rel = 0x1000000;
+            const uint32_t bad_cnt = 10;
+            std::memcpy(&bad_tmpl[8], &bad_rel, 4);
+            std::memcpy(&bad_tmpl[12], &bad_cnt, 4);
+            kc::rbytes::Node bn;
+            check(kc::rbytes::root(bad_tmpl.data(), bad_tmpl.size(), "keen::ecs::TemplateResource", &bn, &why), "damaged tmpl root");
+            std::string w;
+            check(!kc::rbytes::has(bn, "Health", &w), "damaged tmpl: out-of-bounds components BlobArray returns false without OOB read");
+            std::string bad_cfg(16, '\0');
+            std::memcpy(&bad_cfg[0], &bad_rel, 4);
+            std::memcpy(&bad_cfg[4], &bad_cnt, 4);
+            check(kc::rbytes::root(bad_cfg.data(), bad_cfg.size(), "test::Buffish", &bn, &why), "damaged cfg root");
+            json cj;
+            check(kc::rbytes::member(bn, "impactValues.0xfe2ff8bc", &cj, &w) && cj.is_null(),
+                  "damaged cfg: out-of-bounds simple BlobArray does not read OOB");
+            // Damaged BlobOptional and BlobString pointing past end of buffer
+            std::string bad_opt(88, '\0');
+            std::memcpy(&bad_opt[68], &bad_rel, 4);
+            std::memcpy(&bad_opt[52], &bad_rel, 4);
+            std::memcpy(&bad_opt[56], &bad_cnt, 4);
+            check(kc::rbytes::root(bad_opt.data(), bad_opt.size(), "test::EdgeBag", &bn, &why), "damaged opt root");
+            json sj;
+            std::string sw;
+            const bool mf = kc::rbytes::member(bn, "opt.n", &cj, &w);
+            const bool ms = kc::rbtest::slow_member(bn, "opt.n", &sj, &sw, false);
+            check(mf == ms && cj == sj && cj.is_null(), "damaged opt: OOB BlobOptional matches slow (null) without OOB read");
+            check(kc::rbytes::has(bn, "opt.n", &w) == ms, "damaged opt: has() matches slow on OOB BlobOptional");
+            check(kc::rbytes::member(bn, "text", &cj, &w) && cj == "", "damaged string: OOB BlobString returns empty without OOB read");
+        }
+        // Overflowing numeric index in Model::value() [idx] shortcut must not throw std::out_of_range
+        {
+            map::RegMap orm = rm;
+            orm.registries["abilities"].rows["length"].paths = {"subSequences[99999999999999999999999].length"};
+            model::Model om(*live_src, orm, schema);
+            std::string w;
+            const auto ov = om.value("abilities", 0, "length", &w);
+            check(!ov.has_value(), "parity edge: overflowing [idx] does not throw and fails cleanly");
+        }
+    }
 }
 
 int main(int argc, char** argv) {

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -193,8 +194,10 @@ const json* jwalk_ptr(const json& root, const std::string& path, bool tmpl, std:
             if (e == std::string::npos) return *why = "\"[\" without \"]\" in " + path, nullptr;
             const std::string in = path.substr(i + 1, e - i - 1);
             if (!cur->is_array()) return *why = path.substr(0, i) + " is not a list", nullptr;
-            if (!in.empty() && !std::isdigit(static_cast<unsigned char>(in[0])) && in.size() > 2 && in.compare(in.size() - 2, 2, "#*") == 0)
+            if (!in.empty() && !std::isdigit(static_cast<unsigned char>(in[0])) && in.size() > 2 && in.compare(in.size() - 2, 2, "#*") == 0) {
+                if (e + 1 != path.size()) *why = "\"[" + in + "]\" ends a path";
                 return nullptr;  // caller uses jwalk for filtered lists
+            }
             if (!in.empty() && !std::isdigit(static_cast<unsigned char>(in[0]))) {
                 const size_t h = in.find('#');
                 std::string want = in.substr(0, h);
@@ -1548,14 +1551,19 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
         if (open != std::string::npos && open > 0 && close != std::string::npos && close > open + 1 &&
             std::all_of(p0.begin() + static_cast<std::ptrdiff_t>(open) + 1, p0.begin() + static_cast<std::ptrdiff_t>(close),
                         [](char ch) { return std::isdigit(static_cast<unsigned char>(ch)) != 0; })) {
-            const unsigned long idx = std::stoul(p0.substr(open + 1, close - open - 1));
-            std::string w;
-            size_t len = 0;
-            if (!is_hooks) {
-                if (src_.list_size(place, p0.substr(0, open), &len, &w) && len <= idx) return done(Value{}, "");
-            } else {
-                json j;
-                if (!get(p0, &j, &w) && get(p0.substr(0, open), &j, &w) && j.is_array() && j.size() <= idx) return done(Value{}, "");
+            unsigned long idx = 0;
+            const char* num_begin = p0.data() + open + 1;
+            const char* num_end = p0.data() + close;
+            const auto parsed = std::from_chars(num_begin, num_end, idx);
+            if (parsed.ec == std::errc() && parsed.ptr == num_end) {
+                std::string w;
+                size_t len = 0;
+                if (!is_hooks) {
+                    if (src_.list_size(place, p0.substr(0, open), &len, &w) && len <= idx) return done(Value{}, "");
+                } else {
+                    json j;
+                    if (!get(p0, &j, &w) && get(p0.substr(0, open), &j, &w) && j.is_array() && j.size() <= idx) return done(Value{}, "");
+                }
             }
         }
     }

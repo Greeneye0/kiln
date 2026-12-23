@@ -2,10 +2,12 @@
 // kiln.content registry stage: the game's bytes through its reflection (model_bytes.h).
 #include "model_bytes.h"
 
+#include <cctype>
 #include <charconv>
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <new>
 #include <string_view>
 
 #include "../gamedata.h"
@@ -101,6 +103,24 @@ bool inside(const Node& root, uintptr_t address, size_t count) {
 bool contains(const Node& root, uintptr_t address, size_t count) {
     return inside(root, address, count) || gd::config_add_bytes(root.begin, root.size, address, count);
 }
+// Bound gd::read_resource_bytes / gd::resolve / gd::node_json to a buffer-backed Node's span (never suspends an outer
+// scope when root.size == 0).
+struct SpanScope {
+    union Storage {
+        gd::ResourceReadScope guard;
+        Storage() {}
+        ~Storage() {}
+    } storage_;
+    bool on_ = false;
+    explicit SpanScope(const Node& root) : on_(root.size != 0) {
+        if (on_) ::new (&storage_.guard) gd::ResourceReadScope(gd::ResourceReadScope::Span{root.begin, root.size}, &gd::config_add_bytes);
+    }
+    ~SpanScope() {
+        if (on_) storage_.guard.~ResourceReadScope();
+    }
+    SpanScope(const SpanScope&) = delete;
+    SpanScope& operator=(const SpanScope&) = delete;
+};
 nlohmann::json json_of(const gd::Node& n, int depth, const Node& root, bool typed = false, Budget* b = nullptr);
 
 bool same_ci(std::string_view a, std::string_view b) {
@@ -139,13 +159,14 @@ bool parse_hex_u32(std::string_view s, uint32_t* out) {
     return true;
 }
 
-gd::Node deref_fast(gd::Node n) {
+gd::Node deref_fast(gd::Node n, const Node& root) {
     for (int i = 0; i < 6 && n.t; ++i) {
         if (n.t->kind == gd::K_TYPEDEF) {
             n.t = n.t->resolved();
             continue;
         }
         if (n.t->kind == gd::K_BLOBVAR) {
+            if (!contains(root, n.addr, 12)) return gd::Node{};
             uint32_t h = 0, sz = 0;
             uintptr_t d = 0;
             if (!gd::blob_variant(n.addr, &h, &d, &sz) || !h) return gd::Node{};
@@ -154,6 +175,7 @@ gd::Node deref_fast(gd::Node n) {
             continue;
         }
         if (n.t->kind == gd::K_BLOBOPT) {
+            if (!contains(root, n.addr, 4)) return gd::Node{};
             int32_t rel = 0;
             if (!gd::read_resource_bytes(n.addr, &rel, 4) || !rel) return gd::Node{};
             const gd::TType* in = n.t->inner();
@@ -185,7 +207,7 @@ int resolve_simple(const Node& at, const std::string& path, gd::Node* out) {
         const std::string_view seg(path.data() + pos, end - pos);
         pos = end;
 
-        const gd::Node n = deref_fast(cur);
+        const gd::Node n = deref_fast(cur, at);
         if (!n.t) return 0;
         if (first && at.tmpl && !field_sv(n.t, seg)) {
             const gd::TField* comps = field_sv(n.t, "components");
@@ -194,12 +216,15 @@ int resolve_simple(const Node& at, const std::string& path, gd::Node* out) {
             if (!ct || ct->kind != gd::K_BLOBARRAY) return -1;
             const gd::TType* el = ct->inner() ? ct->inner()->resolved() : nullptr;
             if (!el || el->kind != gd::K_BLOBVAR) return -1;
+            if (!contains(at, n.addr + comps->offset, 8)) return 0;
             uintptr_t d = 0;
             uint32_t c = 0;
             if (!gd::blob_array(n.addr + comps->offset, &d, &c)) return 0;
             const uint32_t es = el->size ? el->size : 12;
             const uint32_t lim = std::min(c, 100000u);
-            if (c && !gd::ResourceReadScope::contains(d, static_cast<size_t>(lim) * es)) return 0;
+            if (c && (!d || lim > SIZE_MAX / es || !contains(at, d, static_cast<size_t>(lim) * es) ||
+                      !gd::ResourceReadScope::contains(d, static_cast<size_t>(lim) * es)))
+                return 0;
             bool found = false;
             for (uint32_t i = 0; i < lim; ++i) {
                 const uintptr_t ea = d + static_cast<uintptr_t>(i) * es;
@@ -226,21 +251,25 @@ int resolve_simple(const Node& at, const std::string& path, gd::Node* out) {
                 const gd::TField* af = field_sv(n.t, arr);
                 if (!af) continue;
                 const gd::TType* art = af->type() ? af->type()->resolved() : nullptr;
-                if (!art || art->kind != gd::K_BLOBARRAY) continue;
+                if (!art) continue;
+                if (art->kind != gd::K_BLOBARRAY) return -1;
                 const gd::TType* el = art->inner() ? art->inner()->resolved() : nullptr;
                 if (!el) continue;
+                if (!contains(at, n.addr + af->offset, 8)) continue;
                 uintptr_t d = 0;
                 uint32_t c = 0;
                 if (!gd::blob_array(n.addr + af->offset, &d, &c)) continue;
                 const uint32_t es = el->size ? el->size : 12;
                 const uint32_t lim = std::min(c, 100000u);
-                if (c && !gd::ResourceReadScope::contains(d, static_cast<size_t>(lim) * es)) continue;
+                if (c && (!d || lim > SIZE_MAX / es || !contains(at, d, static_cast<size_t>(lim) * es) ||
+                          !gd::ResourceReadScope::contains(d, static_cast<size_t>(lim) * es)))
+                    continue;
                 for (uint32_t i = 0; i < lim; ++i) {
-                    const gd::Node cn = deref_fast(gd::Node{el, d + static_cast<uintptr_t>(i) * es});
+                    const gd::Node cn = deref_fast(gd::Node{el, d + static_cast<uintptr_t>(i) * es}, at);
                     if (!cn.t) continue;
                     const gd::TField* idf = field_sv(cn.t, "configId");
                     uint32_t id = 0;
-                    if (idf) gd::read_resource_bytes(cn.addr + idf->offset, &id, 4);
+                    if (idf && contains(at, cn.addr + idf->offset, 4)) gd::read_resource_bytes(cn.addr + idf->offset, &id, 4);
                     if (id == want_id) last = cn, found = true;
                 }
             }
@@ -261,7 +290,7 @@ int resolve_simple(const Node& at, const std::string& path, gd::Node* out) {
         first = false;
     }
     if (first) return -1;
-    gd::Node n = deref_fast(cur);
+    gd::Node n = deref_fast(cur, at);
     if (!n.t) return 0;
     if (in_config && n.t->kind == gd::K_STRUCT && config_addr == n.addr) {
         if (const gd::TField* v = field_sv(n.t, "value")) n = gd::Node{v->type(), n.addr + v->offset};
@@ -395,7 +424,9 @@ nlohmann::json json_of(const gd::Node& n, int depth, const Node& root, bool type
         return leaf_plain(leaf, bytes, b);
     }
     if (t->kind == gd::K_BLOBSTRING && depth > 0) {
-        std::string s = gd::blob_string(n.addr);
+        uintptr_t sd = 0;
+        uint32_t sl = 0;
+        std::string s = (gd::blob_array(n.addr, &sd, &sl) && (!sl || (sd && contains(root, sd, sl)))) ? gd::blob_string(n.addr) : std::string();
         return take(b, s.size() + 2) ? nlohmann::json(std::move(s)) : nlohmann::json(nullptr);
     }
     if (t->kind == gd::K_ARRAY || t->kind == gd::K_BLOBARRAY) {
@@ -483,6 +514,7 @@ bool root(const void* data, size_t len, const std::string& type, Node* out, std:
 }
 
 bool elements(const Node& at, const std::string& path, std::vector<Node>* out, std::string* why) {
+    const SpanScope scope(at);
     out->clear();
     std::vector<gd::Resolved> rs;
     std::string err;
@@ -493,6 +525,7 @@ bool elements(const Node& at, const std::string& path, std::vector<Node>* out, s
 
 bool has(const Node& at, const std::string& path, std::string* why) {
     if (path.empty()) return true;
+    const SpanScope scope(at);
     gd::Node fast;
     const int rc = resolve_simple(at, path, &fast);
     if (rc == 1) return true;
@@ -510,15 +543,19 @@ bool has(const Node& at, const std::string& path, std::string* why) {
 }
 
 bool list_size(const Node& at, const std::string& path, size_t* count_out, std::string* why) {
+    const SpanScope scope(at);
     gd::Node n{};
     size_t resolved_count = 0;
     if (path.empty()) {
-        n = node_of(at);
+        n = deref_fast(node_of(at), at);
         resolved_count = 1;
     } else {
         const int rc = resolve_simple(at, path, &n);
         if (rc == 1) {
             resolved_count = 1;
+        } else if (rc == 0) {
+            if (why) *why = path + ": nothing there";
+            return false;
         } else {
             std::vector<gd::Resolved> rs;
             std::string err;
@@ -537,7 +574,16 @@ bool list_size(const Node& at, const std::string& path, size_t* count_out, std::
     const gd::TType* t = n.t ? n.t->resolved() : nullptr;
     if (!t || !contains(at, n.addr, t->size)) return false;
     Field leaf;
-    if (t->kind != gd::K_BLOBVAR && gd::leaf_of(n.t, &leaf)) return false;
+    if (t->kind != gd::K_BLOBVAR && gd::leaf_of(n.t, &leaf)) {
+        if (leaf.vt == KILN_CV_INT && leaf.enum_kind == KILN_CONTENT_FLAGS && leaf.en) {
+            uint8_t bytes[16] = {};
+            if (!contains(at, n.addr + leaf.offset, leaf.bytes) || !gd::read_resource_bytes(n.addr + leaf.offset, bytes, leaf.bytes))
+                return false;
+            *count_out = leaf_plain(leaf, bytes, nullptr).size();
+            return true;
+        }
+        return false;
+    }
     if (t->kind != gd::K_ARRAY && t->kind != gd::K_BLOBARRAY) return false;
     const gd::TType* el = t->inner() ? t->inner()->resolved() : nullptr;
     if (!el || !el->size) return false;
@@ -551,7 +597,8 @@ bool list_size(const Node& at, const std::string& path, size_t* count_out, std::
 }
 
 int member_variants(const Node& at, const std::string& list_path, const std::string& type_sel, nlohmann::json* out, std::string* why) {
-    if (list_path.empty()) return -1;
+    if (list_path.empty() || type_sel.empty() || std::isdigit(static_cast<unsigned char>(type_sel[0]))) return -1;
+    const SpanScope scope(at);
     std::vector<gd::Resolved> rs;
     std::string err;
     if (!gd::resolve(at.tmpl ? gd::Root::Template : gd::Root::Plain, node_of(at), list_path, &rs, &err) || rs.empty())
@@ -597,6 +644,7 @@ namespace {
 // over the budget, false and nothing kept
 template <class One>
 bool member_of(const Node& at, const std::string& path, nlohmann::json* out, std::string* why, Budget* b, One one) {
+    const SpanScope scope(at);
     if (path.empty()) {
         nlohmann::json v = one(node_of(at));
         if (spent(b)) return over("the resource", why);
