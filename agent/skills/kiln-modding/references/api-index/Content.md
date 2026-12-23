@@ -646,6 +646,7 @@ enum: None, Bool, Int, Float, Time, Guid
 - `Get(string key) -> GameDataEntry?` — The entry for a key, or null.
 - `Get(uint id) -> GameDataEntry?` — The entry with this id, or null.
 - `GetBudget() -> CapacityQueryResult` `0.2.4` — `Content.Buffs` only: Kiln's room for buff clones, all mods together, for this process.
+- `GetCreatureBudget() -> CapacityQueryResult` `upcoming` — `Content.Templates` and `Content.Sequences` only: the room left for creatures in the running world.
 - `GetEnumerator() -> IEnumerator<GameDataEntry>` — Every entry of the registry, in order.
 - `GetRegistration(Guid registrationId) -> DefinitionRegistrationResult` `0.2.4` — `Content.Buffs` only: what became of a definition since its `GameDataRegistry.Define` call, by its...
 - `IsClone(Guid guid) -> bool` — The entry is a clone (an "add" definition), not one of the game's.

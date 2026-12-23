@@ -68,6 +68,10 @@ it alone, and writes the same entries a client would into a manifest that lacks 
 entries by what they are (assets.cpp, load_manifest). The cook of 0.2.0-dev.26 marked them "side": "client" in the server's copy
 instead, which made that copy another file than the players'; a cook with update_manifest takes such a mark out again.
 
+Model steps that make the same render data (the same glTF files, skeleton and "attach": looks of one mesh) name one .blob file in
+assets.json and it is written once (cook/shared.py). A manifest that names a copy per model stays as it is, and a player's or a server's
+copy of a mod is never changed to share.
+
 Outside assets/cooked a cook writes only what follows from the mod's own files, the same bytes on every machine, and only when
 they differ: the entries in assets/assets.json (update_manifest) and the material blocks made from a glTF
 (blocks/<stem>.materials.json). A mod that ships them cooked once is not changed by a cook anywhere.
@@ -79,7 +83,7 @@ from pathlib import Path
 
 from kfc.archive import ResourceKey
 
-from . import cookpaths as CP, features as FT, material as MB, physics as PH, steps as S, worn as W
+from . import cookpaths as CP, features as FT, material as MB, physics as PH, shared as SH, steps as S, worn as W
 
 OPS = ("model", "visual", "worn")
 TOOL = "modelcook"
@@ -485,6 +489,14 @@ def _made_here(path, mod_dir, mod_files):
         return False
 
 
+def _json_list(file, key):
+    """The objects of a list in a JSON file a cook wrote before; none when it is not there or does not read."""
+    try:
+        return [x for x in json.loads(CP.fs_path(file).read_text())[key] if isinstance(x, dict)]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
 def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
     p = Path(path).absolute()  # cookpaths puts a relative path on the recipe's folder
     doc = load(p, given)
@@ -515,6 +527,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
         in_report[iid] = dict(inputs[iid], sha256=S.sha256(k.read(key)), layout=f"0x{tt['layout']:08x}")
 
     files, entries, reports = {}, [], []
+    looks = []  # the models' entries, for those that can share a mesh (cook/shared.py): an NPC body's deferred ones do not
     mod_dir = _mod_dir(p)
     turned_on = FT.experimental(doc, str(p))
     physics = physics_of(p, doc)
@@ -605,10 +618,12 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
                 guid, mode = S.model_identity(_model_guid(doc, st, inputs, p), inputs[base_id]["guid"] if base_id else None, st.get("mode"))
                 generated = S.model_entries(guid, mode, f"{out}/{stem}.bin", f"{out}/{stem}.blob")
                 entries.extend(generated)
-                if deferred:
-                    deferred_files.update(e["file"] for e in generated)
                 reports.append({"op": op, "step": i, "name": st.get("name") or stem, "guid": guid,
                                 "ok": True, "skipped": SKIPPED, "warnings": from_gltf})
+                if deferred:
+                    deferred_files.update(e["file"] for e in generated)
+                else:
+                    looks.append(SH.Model(generated, SH.mesh_key(base_dir, st), report=reports[-1]))
                 continue
             f, e, r = S.model(k, t, gl, inputs[base_id]["guid"] if base_id else None, guid=_model_guid(doc, st, inputs, p),
                               mode=st.get("mode"), name=st.get("name"), material=material,
@@ -625,6 +640,8 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
         entries.extend(e)
         if deferred:
             deferred_files.update(entry["file"] for entry in e)
+        elif op == "model":
+            looks.append(SH.Model(e, SH.mesh_key(base_dir, st), data=f[e[0]["file"]], report=r))
         reports.append(r)
 
     if own is not None:
@@ -648,6 +665,9 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
             outputs[_checked(p, CP.cooked, mod_dir / rel, f"the output {rel}")] = data
     mp = _checked(p, CP.manifest, base_dir / "assets.json")
     report_file = _checked(p, CP.cooked, base_dir / out / report_name(doc), "the cook's report")
+    man = json.loads(mp.read_text()) if mp.exists() else {"format": 1, "entries": []}
+    SH.place(looks, man.get("entries", []), CP.installed(p))
+    entries = SH.entries(entries, looks)
     for f, data in outputs.items():
         _checked(f, CP.write, data)
     for f, data in own_files.items():
@@ -663,7 +683,6 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
         except AB.BlocksError as e:
             raise RecipeError(str(e)) from e
     # the committed assets.json must name every ordinary output exactly as cooked: a client's outputs on either side
-    man = json.loads(mp.read_text()) if mp.exists() else {"format": 1, "entries": []}
     eager = [e for e in man.get("entries", []) if e.get("file") in deferred_files]
     if eager and update_manifest:
         man["entries"] = [e for e in man["entries"] if e.get("file") not in deferred_files]
@@ -691,9 +710,29 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
             # as matching above, and repairing another entry is no reason to take it out)
             keep = [x for x in man.get("entries", []) if (x.get("kind"), x.get("file")) not in want]
             authored = {(x.get("kind"), x.get("file")): x for x in marked}
-            man["entries"] = keep + [authored.get((e["kind"], e["file"]), e) for e in entries]
+            man["entries"] = SH.without_unused(keep + [authored.get((e["kind"], e["file"]), e) for e in entries], looks)
         _checked(mp, CP.write, (json.dumps(man, indent=2) + "\n").encode())
         missing, mismatched = [], []
+
+    # A copy nothing names any more (its mesh is stored once now, or its step is gone) is deleted: it would ship with the mod. A
+    # server makes no meshes and judges none left over. Only the bytes a cook wrote are deleted, never another file of that name, and one
+    # that cannot be (read-only, or open in another program) is no reason to fail: it is said, and the cook is good.
+    left_over = []
+    if not server:
+        named = man.get("entries", []) + entries + _json_list(mod_dir / "assets/cooked/npc-bodies.v1.json", "entries")
+        last = {o.get("file"): o.get("sha256") for o in _json_list(report_file, "outputs") if isinstance(o.get("file"), str)}
+        for rel in sorted(SH.unnamed(looks, files, last, named)):
+            try:
+                gone = CP.cooked(p, base_dir / rel, rel)
+            except CP.Refused:
+                continue  # an old report names a file outside assets/cooked: not one of ours
+            mine = files.pop(rel, None)
+            outputs.pop(gone, None)
+            try:
+                if CP.fs_path(gone).is_file() and S.sha256(CP.fs_path(gone).read_bytes()) in (last.get(rel), S.sha256(mine or b"")):
+                    CP.fs_path(gone).unlink()
+            except OSError as e:
+                left_over.append(f"{rel}: nothing names this mesh any more, and it could not be deleted ({e.strerror or e}): delete it before you ship the cooked files")
 
     missing += body_missing
     mismatched += body_mismatched + ([] if update_manifest else eager)
@@ -701,8 +740,8 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
     sources = set(sources_of(doc, p))
     sources.update(os.path.relpath(f, base_dir) for f in sidecars)
     report = {
-        "recipe": str(p), "recipe_sha256": S.sha256(_recipe_bytes(p, given)), "ok": ok,
-        "game": dict({"kfc": str(k.path), "version": k.version, "exe_sha256": exe_sha256}, **({"side": "server"} if server else {})),
+        "recipe": CP.named(p), "recipe_sha256": S.sha256(_recipe_bytes(p, given)), "ok": ok,
+        "game": dict({"kfc": Path(k.path).name, "version": k.version, "exe_sha256": exe_sha256}, **({"side": "server"} if server else {})),
         "inputs": in_report,
         "sources": {src: S.sha256((base_dir / src).read_bytes()) for src in sorted(sources) if not _made_here(base_dir / src, mod_dir, mod_files)},
         "outputs": [{"file": Path(os.path.relpath(f, base_dir.resolve())).as_posix(), "size": len(d), "sha256": S.sha256(d)} for f, d in outputs.items()],
@@ -720,6 +759,9 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
         warning = FT.warning(turned_on)
         if warning:
             report["warnings"] = [warning]
+    if left_over:
+        report["warnings"] = report.get("warnings", []) + left_over
+    report = CP.private(report, p, CP.game_dir_of(getattr(k, "path", None)))  # it ships with a mod that ships its cooked files
     report_bytes = (json.dumps(report, indent=2) + "\n").encode()
     _checked(report_file, CP.write, report_bytes)
     # what this cook wrote into assets/cooked, recorded in the game it read: what that game's kiln.assets loads (cookpaths.receipt)

@@ -1501,3 +1501,34 @@ void bind_service() {
 }
 
 }  // namespace kc::registry::stage
+
+namespace kc::gd {
+
+// The room left for creatures (gamedata_creature_room.cpp): the new templates and action sequences this start's other loaders
+// wrote into the game's data. kiln-eml (in kiln mode too) and Kiln's hosted ShroudForge keep a journal of their pass; the
+// player's own installed ShroudForge and other loaders keep none, and then what they added is not known.
+bool loader_additions(std::map<std::string, std::string>* templates, std::map<std::string, std::string>* sequences) {
+    const registry::ArchiveBase base = registry::stage::archive_writer();
+    const auto says = [&](const char* key, const char* value) {
+        return base.archive.is_object() && base.archive.contains(key) && base.archive[key] == value;
+    };
+    // the game's data as shipped, as far as kiln-eml can tell; without kiln-eml's word (source "none") nobody can
+    if (base.writer == "none") return says("source", "kiln-eml");
+    const bool sf = base.writer == "shroudforge-hosted" || base.writer == "shroudforge-installed";
+    if (!sf && base.writer != "kiln-eml") return false;  // "external"
+    std::string generation, why;
+    const std::optional<std::string> text = sf ? registry::stage::hosted_journal(&generation, &why) : registry::stage::archive_journal(&generation, &why);
+    if (text) {
+        const registry::ArchiveJournal j = registry::parse_archive_journal(*text, generation, sf ? "shroudforge" : "kiln-eml");
+        if (j.state == "read") {
+            bool whole = !j.truncated && !j.unattributed.truncated;
+            for (const auto& package : j.packages) whole = whole && !package.truncated;
+            *templates = j.template_creators, *sequences = j.sequence_creators;
+            return whole;
+        }
+    }
+    // no record of this start: a kiln-mode start whose pass changed nothing (or put the game's own data back) wrote nothing
+    return !sf && says("phase", "idle") && registry::stage::launch_backend() == "kiln";
+}
+
+}  // namespace kc::gd

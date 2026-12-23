@@ -8855,6 +8855,14 @@
           "other": "Sua Biblioteca contém {count} arquivos de runtime do Kiln ou .NET importados como mods ({files}). Eles não são mods e poluem sua lista. Feche o jogo, remova os que estiverem em algum perfil e depois abra Configurações > Mods e perfis > Biblioteca > Limpar."
         }
       },
+      "creature-room": {
+        "title": "Quase não há mais espaço para criaturas de mods",
+        "text": "O jogo tem um número fixo de vagas para modelos de criatura e para sequências de ação (o que uma criatura faz quando é ferida, atordoada ou morre), e os mods usam quase todas. Uma criatura ou animação de mod que não couber é recusada.",
+        "template": "Modelos de criatura: restam {templateLeft} de {templateOf}.",
+        "templateUsers": "Quem mais usa modelos: {templateUsers}.",
+        "sequence": "Sequências de ação: restam {sequenceLeft} de {sequenceOf}.",
+        "sequenceUsers": "Quem mais usa sequências de ação: {sequenceUsers}."
+      },
       "missing-content": {
         "title": "Um mundo foi carregado sem conteúdo de mods com que foi salvo",
         "text": "O mundo foi salvo com estas coisas de mods, e este início não as tem. O que delas havia no mundo, o jogo deixou de fora, com tudo o que havia dentro, e o próximo salvamento do mundo torna isso definitivo. Se você removeu o mod de propósito, não há nada a fazer.",
@@ -8919,6 +8927,7 @@
         "shroudforgeOffServer": "Remova a pasta colocada manualmente de {mods} de mods/ no servidor.\nAdicione o mod por “Adicionar mods” para que o Kiln coloque sua própria cópia ativada e reinicie o servidor."
       },
       "runtime-in-library": "Se alguma dessas DLLs de runtime foi adicionada a um perfil, remova-a primeiro do perfil.\nFeche o Enshrouded, abra Configurações > Mods e perfis > Biblioteca e clique em Limpar para remover as cópias sem uso.",
+      "creature-room": "Para ver quanto cada mod usa, um administrador digita /kiln.templates no chat.\nSe criaturas de um mod estiverem faltando ou não reagirem, desative ou remova um dos mods que mais usam e inicie de novo.",
       "missing-content": {
         "copied": "Feche o jogo ou pare o servidor. Não continue jogando neste mundo antes disso: a cópia não tem nada do que acontecer depois.\nInstale de novo o mod que falta. Se ele está instalado mas teve erros, atualize ou repare.\nNa página de saves (em um servidor: na página Backups dele), restaure a cópia marcada como \"cópia de segurança do conteúdo de mods\". Ela repõe só este mundo.\nInicie de novo pelo Kiln.",
         "notCopied": "Copie sua pasta de saves para um lugar seguro antes de continuar jogando: a pasta \"backup\" dela tem saves mais antigos do próprio jogo.\nInstale de novo o mod que falta. Se ele está instalado mas teve erros, atualize ou repare.\nSe as coisas sumiram, reponha um save de antes disso e inicie de novo pelo Kiln.",

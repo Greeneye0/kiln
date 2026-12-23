@@ -1,0 +1,329 @@
+// SPDX-License-Identifier: MIT
+// kiln.content: the room left for creatures in the running world (0.2.0-dev.33.28; docs/kiln/services/gamedata.md "Room").
+// creature_room.h counts and words it; this file reads the world's template table and action sequence map, says who added
+// what, and tells kiln.log, the kiln.templates command and kiln.gamedata's creature_budget. One world is looked at, the one
+// kiln.content serves (the server's in a hosted game), so nothing is counted twice over the server's and the client's
+// tables. Nothing is said of a table that cannot be read or that does not hold together.
+// gate: binder definitions (the room left in the template table and the action sequence map, read only: it writes no game memory)
+#include <windows.h>
+
+#include <algorithm>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <string>
+
+#include "creature_room.h"
+#include "gamedata.h"
+#include "kiln_manifest_json.hpp"
+#include "refs.h"
+#include "services/kiln_assets.h"
+#include "services/kiln_capacity.h"
+#include "services/kiln_capacity_util.hpp"
+#include "services/kiln_chat_commands.h"
+
+namespace kc::gd {
+namespace {
+
+using json = nlohmann::json;
+
+room::Layout g_layout;
+bool g_on = false;
+
+// The two tables, in this order in everything that is kept per table.
+constexpr size_t kTemplates = 0, kSequences = 1;
+
+std::mutex g_room_mu;  // what is below; never held while calling out (a refusal comes in with the store and clone locks held)
+room::Voice g_voice;
+room::Settle g_settle;
+uintptr_t g_world = 0;  // the world g_settle looks at
+unsigned g_map_misses = 0;  // looks at that world that found no sequence map
+std::optional<room::Room> g_rooms[2];  // that world's last count
+KilnCapacityInfo g_budget[2]{};
+kiln::capacity::Revision g_revision;
+
+bool read_memory(uintptr_t at, void* out, size_t n) { return rd(at, out, n); }
+room::MapLayout map_layout() { return {E.hm_cap, E.hm_count, E.hm_bits, E.hm_keys}; }
+
+// The loaders' records are of this start's archive: read once, at the first count (no lock held).
+struct Loaders {
+    bool recorded = false;
+    std::map<room::Guid, std::string> added[2];  // GUID -> package
+};
+const Loaders& loaders() {
+    static const Loaders found = [] {
+        Loaders l;
+        std::map<std::string, std::string> text[2];
+        l.recorded = loader_additions(&text[kTemplates], &text[kSequences]);
+        for (const size_t i : {kTemplates, kSequences})
+            for (const auto& [guid, package] : text[i])
+                if (room::Guid g; guid_parse(guid, g.data())) l.added[i].emplace(g, package);
+        return l;
+    }();
+    return found;
+}
+
+// The world kiln.content serves, on its own thread; 0: none, or another thread.
+uintptr_t world_here() {
+    const uintptr_t w = active_world();
+    return w && g_api->on_world_thread(active_kind()) ? w : 0;
+}
+
+// A mod's name as its kiln.mod.json gives it, by id: one line, not overlong.
+std::map<std::string, std::string> mod_names() {
+    std::map<std::string, std::string> out;
+    for (const auto& dir : mod_folder_list()) {
+        std::ifstream f(dir / L"kiln.mod.json", std::ios::binary);
+        if (!f) continue;
+        const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        const json j = ::kiln::manifest_json::parse(text);
+        if (!j.is_object() || !j.contains("id") || !j["id"].is_string() || !j.contains("name") || !j["name"].is_string()) continue;
+        std::string name = j["name"].get<std::string>();
+        for (char& c : name)
+            if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f) c = ' ';
+        if (name.size() > 48) {
+            size_t end = 48;
+            while (end && (static_cast<unsigned char>(name[end]) & 0xc0) == 0x80) --end;  // not inside a UTF-8 sequence
+            name.resize(end);
+        }
+        if (!name.empty()) out.emplace(j["id"].get<std::string>(), std::move(name));
+    }
+    return out;
+}
+
+// GUID text -> the mod of each resource of `type` that a mod added (kiln.assets' asset registry; an older one: none).
+std::map<std::string, std::string> asset_mods(uint32_t type) {
+    std::map<std::string, std::string> out;
+    const KilnAssetsApi* A = assets_api();
+    if (!A || A->header.size < offsetof(KilnAssetsApi, ref_remove) + sizeof(void*) || !A->registry_json) return out;
+    size_t n = 0;
+    A->registry_json(nullptr, 0, &n);
+    if (!n || n > (size_t{64} << 20)) return out;
+    std::string text(n + 4096, '\0');
+    size_t got = 0;
+    if (A->registry_json(text.data(), text.size(), &got) != KILN_OK) return out;
+    text.resize(std::min(got, text.size()));
+    const json j = json::parse(text, nullptr, false);
+    if (!j.is_object() || !j.contains("entries") || !j["entries"].is_array()) return out;
+    char mark[32];
+    std::snprintf(mark, sizeof mark, ":resource.%08x/", type);
+    for (const json& e : j["entries"]) {
+        if (!e.is_object() || !e.contains("id") || !e["id"].is_string()) continue;
+        const std::string id = e["id"].get<std::string>();
+        const size_t at = id.find(mark);
+        if (at == std::string::npos) continue;
+        std::string mod = id.substr(0, at);
+        if (mod == "game" && e.contains("layers") && e["layers"].is_array())
+            for (const json& l : e["layers"])
+                if (l.is_object() && l.contains("mod") && l["mod"].is_string() && !l["mod"].get<std::string>().empty()) {
+                    mod = l["mod"].get<std::string>();
+                    break;
+                }
+        if (mod != "game") out.emplace(lower(id.substr(at + std::strlen(mark), 36)), std::move(mod));
+    }
+    return out;
+}
+
+// A resource the game itself does not have, served by a mod through kiln.assets.
+bool is_new_resource(const room::Guid& guid, uint32_t type) {
+    const KilnAssetsApi* A = assets_api();
+    if (!A || A->header.size < offsetof(KilnAssetsApi, resource_is_new) + sizeof(void*) || !A->resource_is_new) return false;
+    KilnAssetKey key{};
+    std::memcpy(key.guid, guid.data(), 16);
+    key.type = type;
+    return A->resource_is_new(&key) != 0;
+}
+
+// Who added each template (kTemplates) or action sequence the game itself does not have: a mod through Kiln, else a loader.
+// `guids`: those to ask for besides the definitions' (a template whose mod took it away stays in the world's table).
+std::map<room::Guid, room::Added> additions(size_t table, uint32_t type, std::vector<room::Guid> guids) {
+    const std::map<room::Guid, CreatureDef> defs = creature_defs(table == kTemplates ? KILN_GD_TEMPLATES : KILN_GD_SEQUENCES);
+    const std::map<std::string, std::string> names = mod_names();
+    const auto named = [&](const std::string& mod, const char* unknown) {
+        const auto it = names.find(mod);
+        return room::Added{mod.empty() ? unknown : it == names.end() ? mod : it->second};
+    };
+    std::map<room::Guid, room::Added> out;
+    std::optional<std::map<std::string, std::string>> assets;  // read only for a new resource no definition made
+    for (const auto& [guid, def] : defs) guids.push_back(guid);
+    for (const room::Guid& g : guids) {
+        if (out.count(g) || !is_new_resource(g, type)) continue;
+        if (const auto d = defs.find(g); d != defs.end()) {
+            out.emplace(g, d->second.animation ? room::Added{"player animations"}
+                                               : named(d->second.mod, d->second.from_server ? "the server's mods" : "other mods"));
+            continue;
+        }
+        if (!assets) assets = asset_mods(type);
+        const auto a = assets->find(guid_text(g.data()));
+        out.emplace(g, named(a == assets->end() ? std::string() : a->second, "other mods"));
+    }
+    for (const auto& [guid, package] : loaders().added[table])
+        out.emplace(guid, room::Added{package.empty() ? std::string(room::kOtherLoaders) : package, true});
+    return out;
+}
+
+// One world's template table, with who added what. nullopt: not measured.
+std::optional<room::Room> measure_templates(uintptr_t world) {
+    const TType* type = type_named("keen::ecs::TemplateResource");
+    std::vector<room::Guid> listed;
+    if (!g_on || !type || !res_list(type->hash, &listed)) return std::nullopt;
+    room::Table table;
+    if (!room::read_table(&read_memory, world, g_layout, &table) || !room::plausible(table, {listed.begin(), listed.end()})) {
+        static bool told = false;
+        if (!told) LOGW("gamedata: the world's template table does not read as templates on this game build: no count of the room left");
+        told = true;
+        return std::nullopt;
+    }
+    return room::tally(table, additions(kTemplates, type->hash, table.guids), loaders().recorded);
+}
+
+// The same for the world's action sequence map. Its keys are ids (FNV-1a of a sequence's GUID).
+std::optional<room::Room> measure_sequences(uintptr_t world) {
+    const TType* type = type_named("keen::actor::ActorSequenceResource");
+    const uintptr_t map = g_on && type ? creature_sequence_map(world) : 0;
+    room::Ids ids;
+    std::vector<room::Guid> listed;
+    if (!map || !room::read_ids(&read_memory, map, map_layout(), &ids) || !res_list(type->hash, &listed)) return std::nullopt;
+    std::map<uint32_t, room::Added> added;
+    for (const auto& [guid, who] : additions(kSequences, type->hash, listed)) added.emplace(fnv1a(guid.data(), 16), who);
+    return room::tally(ids, added, loaders().recorded);
+}
+
+// ---- budget ----------------------------------------------------------------------------------------------------------
+// g_room_mu held.
+void publish_budget_locked(size_t i) {
+    KilnCapacityInfo n{};
+    n.size = sizeof n;
+    const auto scope = kiln::capacity::Scope::process();
+    if (!g_rooms[i]) {
+        kiln::capacity::not_ready(&n, KILN_CAPACITY_NOT_READY, scope, 0);
+    } else if (const room::Counts c = room::counts(*g_rooms[i]); c.known) {
+        kiln::capacity::publish(&n, c.capacity, c.game, c.mods, c.loaders, scope, 0, false);
+    } else {
+        kiln::capacity::not_ready(&n, KILN_CAPACITY_UNKNOWN_EXTERNAL, scope, 0);
+    }
+    KilnCapacityInfo old = g_budget[i];
+    old.revision = 0;
+    n.revision = old.size && std::memcmp(&old, &n, sizeof n) == 0 ? g_budget[i].revision : g_revision.next();
+    g_budget[i] = n;
+}
+
+// A refusal's words from the world's last count: it comes in with the store and clone locks held, so nothing is counted here.
+// Before the first count it adds nothing; the warning of that count names every mod's share of a full table.
+std::string users_of(uintptr_t world, uint32_t section) {
+    const size_t i = section == KILN_GD_TEMPLATES ? kTemplates : kSequences;
+    std::lock_guard lock(g_room_mu);
+    return g_world == world && g_rooms[i] ? room::users(*g_rooms[i]) : std::string();
+}
+
+// kiln.templates (the console, kilnctl cmd, an admin's chat): the whole list by mod. Server world's tick thread.
+void KILN_CALL on_command(const KilnChatCommandRequest*, KilnChatCommandReplyFn reply, void* reply_user, void*) {
+    const auto say = [&](uint32_t kind, const std::string& text) {
+        KilnChatCommandReply r{};
+        r.size = sizeof r, r.kind = kind, r.text = KilnStr{text.data(), text.size()};
+        reply(&r, reply_user);
+    };
+    try {
+        const uintptr_t w = world_here();
+        const std::optional<room::Room> t = w ? measure_templates(w) : std::nullopt;
+        if (!t) return say(KILN_CHAT_COMMAND_REPLY_FAILED, "no world is running, or its template table cannot be read");
+        const std::optional<room::Room> s = measure_sequences(w);
+        for (const std::string& text : room::report(*t, s ? &*s : nullptr)) say(KILN_CHAT_COMMAND_REPLY_LINE, text);
+        say(KILN_CHAT_COMMAND_REPLY_DONE, {});
+    } catch (...) {
+        say(KILN_CHAT_COMMAND_REPLY_FAILED, "the count failed");
+    }
+}
+
+}  // namespace
+
+bool creature_room_boot() {
+    g_on = g_api->constant(KilnStr{"world.storage", 13}, &g_layout.storage) == KILN_OK &&
+           g_api->constant(KilnStr{"gamedata/tmpl.array", 19}, &g_layout.tmpl_array) == KILN_OK &&
+           g_api->constant(KilnStr{"gamedata/tarr.count", 19}, &g_layout.count) == KILN_OK &&
+           g_api->constant(KilnStr{"gamedata/tarr.cap", 17}, &g_layout.cap) == KILN_OK &&
+           g_api->constant(KilnStr{"gamedata/tinfo.size", 19}, &g_layout.record) == KILN_OK && g_layout.valid();
+    if (!g_on) {
+        LOGI("gamedata: the room left for creatures is not counted on this build (the template table is not resolved)");
+        return false;
+    }
+    g_creature_users = &users_of;
+    constexpr char kName[] = "kiln.templates", kHelp[] = "The room left for creature templates and action sequences, and what each mod uses";
+    const auto* commands = static_cast<const KilnChatCommandsApi*>(
+        g_api->service(KilnStr{KILN_CHAT_COMMANDS_SERVICE, sizeof(KILN_CHAT_COMMANDS_SERVICE) - 1}, KILN_CHAT_COMMANDS_VERSION));
+    if (commands && commands->header.size >= offsetof(KilnChatCommandsApi, set) + sizeof(void*) && commands->set) {
+        KilnChatCommandSpec spec{};
+        spec.size = sizeof spec;
+        spec.name = KilnStr{kName, sizeof kName - 1};
+        spec.description = KilnStr{kHelp, sizeof kHelp - 1};
+        if (commands->set(g_owner, &spec, &on_command, nullptr) != KILN_OK) LOGW("gamedata: the kiln.templates command was refused");
+    }
+    return true;
+}
+
+// Every 25th step: the counts alone; the tables themselves only when a count changed and then held.
+void creature_room_tick(uint64_t step) {
+    if (!g_on || step % 25 != 17) return;
+    const uintptr_t w = world_here();
+    if (!w) return;
+    uintptr_t array = 0;
+    uint64_t templates = 0, cap = 0;
+    if (!room::template_count(&read_memory, w, g_layout, &array, &templates, &cap) || !templates) return;  // none yet: the world is loading
+    bool look_for_map = false;
+    {
+        std::lock_guard lock(g_room_mu);
+        if (g_world != w) g_world = w, g_map_misses = 0, g_settle.reset(), g_rooms[kTemplates].reset(), g_rooms[kSequences].reset();
+        look_for_map = g_map_misses < 20;  // a search over the registry's fields: not for ever on a build where it fails
+    }
+    uint32_t sequences = UINT32_MAX;
+    const uintptr_t map = look_for_map ? creature_sequence_map(w) : 0;
+    const bool mapped = room::id_count(&read_memory, map, map_layout(), &sequences);
+    {
+        std::lock_guard lock(g_room_mu);
+        if (look_for_map && !map) ++g_map_misses;
+        if (!g_settle.look(templates << 32 | (mapped ? sequences : UINT32_MAX))) return;
+    }
+    const std::optional<room::Room> t = measure_templates(w);
+    if (!t) return;
+    const std::optional<room::Room> s = mapped ? measure_sequences(w) : std::nullopt;
+    room::Said said;
+    {
+        std::lock_guard lock(g_room_mu);
+        g_rooms[kTemplates] = t, g_rooms[kSequences] = s;
+        publish_budget_locked(kTemplates);
+        publish_budget_locked(kSequences);
+        said = g_voice.say(*t, s ? &*s : nullptr);
+    }
+    if (said.line) LOGI("%s", said.line->c_str());
+    for (const std::string& warning : said.warnings) LOGW("%s", warning.c_str());
+}
+
+void creature_room_reset() {
+    std::lock_guard lock(g_room_mu);
+    g_settle.reset();
+    g_world = 0;
+    g_map_misses = 0;
+    for (size_t i : {kTemplates, kSequences}) {
+        g_rooms[i].reset();
+        publish_budget_locked(i);
+    }
+}
+
+void creature_budget(uint32_t section, KilnCapacityInfo* out) {
+    const size_t i = section == KILN_GD_SEQUENCES ? kSequences : kTemplates;
+    std::lock_guard lock(g_room_mu);
+    if (!g_budget[i].size) {
+        kiln::capacity::not_ready(out, KILN_CAPACITY_NOT_READY, kiln::capacity::Scope::process(), g_revision.current());
+        return;
+    }
+    const uint32_t size = out->size;
+    std::memcpy(out, &g_budget[i], sizeof g_budget[i]);
+    out->size = size;
+}
+
+}  // namespace kc::gd

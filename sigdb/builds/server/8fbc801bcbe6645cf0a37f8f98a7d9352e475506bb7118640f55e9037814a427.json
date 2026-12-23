@@ -44,9 +44,9 @@
     }
   },
   "declared": {
-    "symbols": 1390,
-    "constants": 1487,
-    "features": 334
+    "symbols": 1391,
+    "constants": 1488,
+    "features": 335
   },
   "features": {
     "abilities.attributes": true,
@@ -382,7 +382,8 @@
     "world.slice_record": true,
     "world.systems": true,
     "world.teleport": true,
-    "world.write": true
+    "world.write": true,
+    "gamedata.template_records": true
   },
   "symbols": {
     "AddLogListener": "0x549430",
@@ -2733,7 +2734,8 @@
     "world/teleport.applied": "0x48",
     "world/teleport.find_ground": "0x49",
     "world/teleport.target_entity": "0x38",
-    "world/world.may_finalize": "0xe19558"
+    "world/world.may_finalize": "0xe19558",
+    "gamedata/tinfo.size": "0xa8"
   },
   "services": {
     "core": {
@@ -4042,6 +4044,7 @@
         "@gamedata/RegisterTemplateInfo.comp_count2": "static",
         "@gamedata/RegisterTemplateInfo.dynamic_default": "static",
         "@gamedata/RegisterTemplateInfo.dynamic_spans": "static",
+        "@gamedata/RegisterTemplateInfo.entry": "static",
         "@gamedata/RegisterTemplateInfo.fields": "static",
         "@gamedata/RegisterTemplateInfo.span1": "static",
         "@gamedata/RegisterTemplateInfo.span2": "static",
@@ -4076,6 +4079,7 @@
         "gamedata/span.inline_cap": "static",
         "gamedata/tarr.cap": "static",
         "gamedata/tarr.count": "static",
+        "gamedata/tinfo.size": "static",
         "gamedata/tmpl.array": "static",
         "gamedata/tmplinfo.dyn_span_shift": "static",
         "gamedata/tmplinfo.dyn_spans": "static",
@@ -4091,6 +4095,7 @@
         "gamedata.perk_map_layout": "static",
         "gamedata.template_clones": "static",
         "gamedata.template_dynamic_spans": "static",
+        "gamedata.template_records": "static",
         "gamedata.template_span_layout": "static"
       }
     },

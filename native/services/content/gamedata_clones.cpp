@@ -462,7 +462,8 @@ bool template_room(Def& d, uintptr_t world, uintptr_t* storage, uint64_t* cap) {
     const uint64_t keep = d.placeholder && owner_label(d.owner) != "server sync" ? kStandInReserve : 0;
     if (count + 1 + keep > *cap) {
         d.state = "error", d.problem = "the world's template table is full (" + std::to_string(count) + " of " + std::to_string(*cap) + ")" +
-                                       (keep ? "; its last " + std::to_string(keep) + " places are kept for mods that are loaded" : "");
+                                       (keep ? "; its last " + std::to_string(keep) + " places are kept for mods that are loaded" : "") +
+                                       (g_creature_users ? g_creature_users(world, KILN_GD_TEMPLATES) : std::string());
         return false;
     }
     return true;
@@ -653,12 +654,14 @@ bool ensure_seq(Def& d, uintptr_t world, bool replace = true) {
     std::string err;
     const uintptr_t map = seq_map_of(world, &err);
     if (!map || !map_put(map, fnv1a(d.guid, 16), d.data, "sequence registry", &err, replace)) {
-        if (outcome.reason != err) LOGW("gamedata: sequence %s in %s world: %s", d.name.c_str(), wname(world), err.c_str());
+        const std::string users =
+            err == "the sequence registry is full" && g_creature_users ? g_creature_users(world, KILN_GD_SEQUENCES) : std::string();
+        if (outcome.reason != err) LOGW("gamedata: sequence %s in %s world: %s%s", d.name.c_str(), wname(world), err.c_str(), users.c_str());
         outcome.reason = err;
         // A full map cannot grow here; a missing reflected type cannot appear in this session.
         // Discovery/read failures can recover while a world's registries load. Bound those retries too.
         outcome.permanent = err == "the sequence registry is full" || err.find("not in the reflection") != std::string::npos || ++outcome.attempts >= 20;
-        d.state = "error", d.problem = std::string(wname(world)) + " world: " + err;
+        d.state = "error", d.problem = std::string(wname(world)) + " world: " + err + users;
         return false;
     }
     d.sequence_failures.erase(world);
@@ -3478,6 +3481,24 @@ QuietPoint::~QuietPoint() {
     g_quiet_world = prev_;
     g_quiet_id = prev_id_;
     --g_quiet_depth;
+}
+
+std::map<std::array<uint8_t, 16>, CreatureDef> creature_defs(uint32_t section) {
+    std::lock_guard l1(store_mutex());  // before g_mu, as everywhere: owner_label below takes it
+    std::lock_guard lock(g_mu);
+    std::map<std::array<uint8_t, 16>, CreatureDef> out;
+    for (const Def& d : g_defs)
+        if (d.section == section && d.data) out.emplace(guid_key(d.guid), CreatureDef{d.mod, owner_label(d.owner) == "server sync"});
+    if (section == KILN_GD_SEQUENCES)
+        for (const auto& [id, d] : g_animation_sequences) out.emplace(guid_key(d.guid), CreatureDef{{}, false, true});
+    return out;
+}
+
+uintptr_t creature_sequence_map(uintptr_t world) {
+    std::lock_guard l1(store_mutex());
+    std::lock_guard lock(g_mu);
+    std::string err;
+    return seq_map_of(world, &err);
 }
 
 void clones_boot() {

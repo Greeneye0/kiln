@@ -8855,6 +8855,14 @@
           "other": "Tu biblioteca contiene {count} archivos del entorno de ejecución de Kiln o .NET importados como mods ({files}). No son mods y saturan tu lista. Cierra el juego, quita los que estén en algún perfil y luego abre Configuración > Mods y perfiles > Biblioteca > Limpiar."
         }
       },
+      "creature-room": {
+        "title": "Casi no queda sitio para más criaturas de mods",
+        "text": "El juego tiene un número fijo de huecos para plantillas de criatura y para secuencias de acción (lo que hace una criatura cuando la hieren, la aturden o muere), y los mods usan casi todos. Una criatura o animación de un mod que no quepa se rechaza.",
+        "template": "Plantillas de criatura: quedan {templateLeft} de {templateOf}.",
+        "templateUsers": "Quién usa más plantillas: {templateUsers}.",
+        "sequence": "Secuencias de acción: quedan {sequenceLeft} de {sequenceOf}.",
+        "sequenceUsers": "Quién usa más secuencias de acción: {sequenceUsers}."
+      },
       "missing-content": {
         "title": "Se cargó un mundo sin contenido de mods con el que se guardó",
         "text": "El mundo se guardó con estas cosas de mods, y este inicio no las tiene. Lo que hubiera de ellas en el mundo, el juego lo omitió, con todo lo que tenía dentro, y al guardar el mundo la próxima vez eso es definitivo. Si quitaste el mod a propósito, no tienes que hacer nada.",
@@ -8919,6 +8927,7 @@
         "shroudforgeOffServer": "Quita la carpeta colocada manualmente para {mods} de mods/ en el servidor.\nAñade el mod con «Añadir mods» para que Kiln coloque su propia copia activada y reinicia el servidor."
       },
       "runtime-in-library": "Si alguna de esas DLL del entorno de ejecución se añadió a un perfil, quítala primero del perfil.\nCierra Enshrouded, luego abre Configuración > Mods y perfiles > Biblioteca y haz clic en Limpiar para quitar las copias sin usar.",
+      "creature-room": "Para ver cuánto usa cada mod, un administrador escribe /kiln.templates en el chat.\nSi faltan criaturas de un mod o no reaccionan, desactiva o quita uno de los mods que más usan y vuelve a iniciar.",
       "missing-content": {
         "copied": "Cierra el juego o detén el servidor. No sigas jugando antes en este mundo: la copia no incluye nada de lo que pase después.\nVuelve a instalar el mod que falta. Si está instalado pero tuvo errores, actualízalo o repáralo.\nEn la página de partidas (en un servidor, en su página de copias de seguridad), restaura la copia marcada como «copia de seguridad del contenido de mods». Solo repone este mundo.\nVuelve a iniciar con Kiln.",
         "notCopied": "Copia tu carpeta de partidas a un lugar seguro antes de seguir jugando: su carpeta «backup» tiene partidas anteriores del propio juego.\nVuelve a instalar el mod que falta. Si está instalado pero tuvo errores, actualízalo o repáralo.\nSi las cosas ya no están, repón una partida anterior a eso y vuelve a iniciar con Kiln.",

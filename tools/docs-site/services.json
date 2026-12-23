@@ -753,6 +753,10 @@
           "members": 3
         },
         {
+          "name": "gamedata.creature_budget",
+          "members": 1
+        },
+        {
           "name": "gamedata.template_clones",
           "members": 2
         },
@@ -800,11 +804,11 @@
         },
         {
           "name": "creature_control.flight.landing",
-          "members": 5
+          "members": 6
         },
         {
           "name": "creature_control.flight.profiles",
-          "members": 2
+          "members": 3
         },
         {
           "name": "creature_control.ground",
@@ -862,6 +866,10 @@
         },
         {
           "name": "villagers.walk",
+          "members": 1
+        },
+        {
+          "name": "visuals.creature_model",
           "members": 1
         }
       ],
@@ -2272,6 +2280,10 @@
         {
           "name": "visuals.creature_attachments",
           "members": 2
+        },
+        {
+          "name": "visuals.creature_model",
+          "members": 1
         },
         {
           "name": "visuals.equipment",

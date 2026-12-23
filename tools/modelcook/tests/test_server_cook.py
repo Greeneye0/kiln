@@ -24,7 +24,8 @@ import dirhash  # noqa: E402  (the reference of kdh1 and of a mod's identity)
 import fakegame as F  # noqa: E402
 from cook import recipe as R  # noqa: E402
 
-SKIPPED_FILES = {"cooked/a.bin", "cooked/a.blob", "cooked/b.bin", "cooked/b.blob", "cooked/c.bin", "cooked/c.blob"}
+# what the manifest names of the models' files: b and c are looks of a's mesh, so their entries name a.blob (cook/shared.py)
+SKIPPED_FILES = {"cooked/a.bin", "cooked/a.blob", "cooked/b.bin", "cooked/c.bin"}
 
 
 def marked_by_dev26(manifest_text):
@@ -41,6 +42,13 @@ def outside_cooked(mod):
     mod = Path(mod)
     return {f.relative_to(mod).as_posix(): f.read_bytes() for f in sorted(mod.rglob("*"))
             if f.is_file() and f.relative_to(mod).parts[:2] != ("assets", "cooked")}
+
+
+def naming(folder, root):
+    """The files under `folder` whose bytes hold `root`, a folder of this computer, in either of its spellings."""
+    needles = {str(root), str(Path(root).resolve())}
+    needles |= {json.dumps(n)[1:-1] for n in needles}
+    return sorted(f.relative_to(folder).as_posix() for f in Path(folder).rglob("*") if f.is_file() and any(n.encode() in f.read_bytes() for n in needles))
 
 
 class ServerCook(unittest.TestCase):
@@ -76,6 +84,53 @@ class ServerCook(unittest.TestCase):
         self.assertTrue(self.client_report["ok"])
         self.assertFalse(any(s.get("skipped") for s in self.client_report["steps"]))
         self.assertNotIn("side", self.client_report["game"])
+
+    def test_nothing_a_cook_writes_names_a_folder_of_this_computer(self):
+        """A mod that ships its cooked files ships the reports with them: names and paths relative to the mod only."""
+        server = self._server_mod("mod-private-server")
+        R.run(server, self.server, self.t, update_manifest=True)
+        for mod, game in ((self.mod_client, self.client), (server.parent.parent, self.server)):
+            self.assertEqual(naming(mod, self.root), [], mod.name)
+            rep = json.loads((mod / "assets/cooked/cook-report.json").read_text())
+            self.assertEqual((rep["recipe"], rep["game"]["kfc"]), ("assets/cook.json", Path(game.path).name))
+        # a report as an older cook wrote it, full paths and all, is as fresh as before: nobody has to cook again for this
+        rp = server.parent / "cooked" / "cook-report.json"
+        old = json.loads(rp.read_text())
+        old["recipe"], old["game"]["kfc"] = str(server), str(self.server.path)
+        rp.write_text(json.dumps(old, indent=2) + "\n")
+        self.assertFalse(R.needs_cook(server))
+
+    def test_a_message_in_a_report_names_no_folder(self):
+        from cook import cookpaths as CP
+        mod = self.root / "mod-messages"
+        r = F.write_mod(mod, self.recipe)
+        game = Path(self.client.path).parent
+        home = Path.home()
+        beside = f"{mod}-backup/x"
+        rep = CP.private({"warnings": [f"{mod}/src/a.glb: too big", f"not in {game}/enshrouded.kfc (wrong side?)",
+                                       f"[Errno 2] No such file or directory: '{home}/art/a.png'", f"the folder {mod} is read", beside],
+                          "sources": {"../src/a.glb": "h"}, "count": 3, "ok": True}, r, game)
+        self.assertEqual(rep["warnings"][:4], ["src/a.glb: too big", "not in <game>/enshrouded.kfc (wrong side?)",
+                                              "[Errno 2] No such file or directory: '~/art/a.png'", "the folder . is read"])
+        self.assertTrue(rep["warnings"][4].endswith("mod-messages-backup/x"), rep["warnings"][4])  # another folder, not the mod's
+        self.assertEqual((rep["sources"], rep["count"], rep["ok"]), ({"../src/a.glb": "h"}, 3, True))
+
+    def test_folders_of_a_drive_and_a_share_and_parts_of_other_names(self):
+        from cook import cookpaths as CP
+        folders = [("D:\\Mods\\Horse", ""), ("\\\\nas\\art\\Horse", ""), ("E:\\Steam\\Enshrouded", "<game>"), ("C:\\Users\\Some Body", "~")]
+        said = {
+            "D:\\Mods\\Horse\\src\\a.glb: too big": "src\\a.glb: too big",
+            "d:/mods/horse/src/a.glb: too big": "src/a.glb: too big",
+            "No such file: 'D:\\\\Mods\\\\Horse\\\\src\\\\a.glb'": "No such file: 'src\\\\a.glb'",
+            "D:\\Mods\\Horse is read. So is D:\\Mods\\Horse.": ". is read. So is ..",
+            "\\\\nas\\art\\Horse\\a.png": "a.png",
+            "E:\\Steam\\Enshrouded\\enshrouded.kfc": "<game>\\enshrouded.kfc",
+            "C:\\Users\\Some Body\\x.png": "~\\x.png",
+            "D:\\Mods\\Horse-old\\a.glb": "D:\\Mods\\Horse-old\\a.glb",
+        }
+        self.assertEqual(CP._without_folders(list(said), folders, True), list(said.values()))
+        self.assertEqual(CP._without_folders(["/backup/w/horse/a.glb", "/w/horse/a.glb", "/mnt/home/me/a.glb"], [("/w/horse", ""), ("/home/me", "~")], False),
+                         ["/backup/w/horse/a.glb", "a.glb", "/mnt~/a.glb"])
 
     def test_server_skips_models_and_cooks_the_rest(self):
         r = self._server_mod("mod-server")

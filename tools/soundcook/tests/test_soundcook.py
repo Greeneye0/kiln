@@ -470,6 +470,13 @@ def _synthetic_game(d, server=False):
     return snd_guid, cue_guid, vo_guid
 
 
+def naming(folder, root):
+    """The files under `folder` whose bytes hold `root`, a folder of this computer, in either of its spellings."""
+    needles = {str(root), str(Path(root).resolve())}
+    needles |= {json.dumps(n)[1:-1] for n in needles}
+    return sorted(f.relative_to(folder).as_posix() for f in Path(folder).rglob("*") if f.is_file() and any(n.encode() in f.read_bytes() for n in needles))
+
+
 class OverrideTests(unittest.TestCase):
     """Overrides against a synthetic game (nothing from the real one)."""
 
@@ -521,6 +528,17 @@ class OverrideTests(unittest.TestCase):
         self.assertEqual(v["languages"], [self.cue, str(uuid.uuid5(uuid.UUID(NS), "cue:line.de")), R.NULL_GUID,
                                           R.NULL_GUID, self.cue])
         self.assertEqual(modes["line"][0], "override")
+
+    def test_nothing_it_writes_names_a_folder_of_this_computer(self):
+        g = recipe.Game(self.game_dir)
+        self.addCleanup(g.close)
+        r = recipe.run(self.path, g, NATIVE, update_manifest=True, log=lambda m: None)
+        self.assertTrue(r["ok"], json.dumps(r["steps"], indent=1)[:3000])
+        for folder in (self.tmp.name, REPO):
+            self.assertEqual(naming(self.root, folder), [], folder)
+        rep = json.loads((self.root / "assets" / "cooked" / "cook-report.json").read_text())
+        self.assertEqual((rep["recipe"], rep["game"]["kfc"]), ("assets/cook.json", g.kfc.path.name))
+        self.assertEqual(rep["native"] and rep["native"]["path"], NATIVE and Path(NATIVE.path).name)
 
     def test_dedicated_server_skips_client_only_bases(self):
         sdir = Path(self.tmp.name) / "server"

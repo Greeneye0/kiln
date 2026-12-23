@@ -1194,10 +1194,36 @@
         "GameDataRegistry.GetBudget"
       ],
       "evidence": [
-        "native/services/content/gamedata_api.cpp:592-597"
+        "native/services/content/gamedata_api.cpp:601-606"
       ],
       "confidence": "checked",
       "note": "reported available with the table; answers how many buff clones fit (a read)"
+    },
+    "gamedata.creature_budget": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "gamedata.template_records"
+        ],
+        "capabilities": [
+          "kiln.gamedata"
+        ]
+      },
+      "api": [
+        "GameDataRegistry.GetCreatureBudget"
+      ],
+      "evidence": [
+        "native/services/content/gamedata_api.cpp:607-608",
+        "native/services/content/gamedata_creature_room.cpp:317-327"
+      ],
+      "confidence": "checked",
+      "note": "reported available when the template table is resolved; answers how much of the world's template table and action sequence map is left (a read; its own readiness says when a table was not counted)"
     },
     "gamedata.buff_lookup": {
       "kind": "sigdb-feature",
@@ -1333,8 +1359,8 @@
       "producer": "kiln.gamedata",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/gamedata.json:356",
-        "sigdb/symbols/client.d/gamedata.json:356"
+        "sigdb/symbols/server.d/gamedata.json:384",
+        "sigdb/symbols/client.d/gamedata.json:384"
       ],
       "confidence": "checked",
       "note": "the PerkRegistry loader's call of the engine's HashMap create, the create itself and the header it writes (bits, keys, values, limit): what Kiln needs to grow a world's perk id map (gamedata.perk_room)"
@@ -1451,6 +1477,21 @@
       "confidence": "checked",
       "note": "Only a clone whose definition says startsOnGround is touched, and only when its list holds exactly one entry of that type whose default has the state None. Otherwise nothing is written and kiln.log says once that creatures that can fly may start in the air."
     },
+    "gamedata.template_records": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 1,
+      "evidence": [
+        "sigdb/symbols/server.d/gamedata.json:332",
+        "sigdb/symbols/client.d/gamedata.json:332"
+      ],
+      "confidence": "checked",
+      "note": "where a world's TemplateInfo array is, its count and capacity, and the size of a record: what Kiln needs to read the table (gamedata.creature_budget)"
+    },
     "gamedata.template_span_layout": {
       "kind": "sigdb-feature",
       "sides": [
@@ -1460,8 +1501,8 @@
       "producer": "kiln.gamedata",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/client.d/gamedata.json:50",
-        "sigdb/symbols/server.d/gamedata.json:50"
+        "sigdb/symbols/client.d/gamedata.json:62",
+        "sigdb/symbols/server.d/gamedata.json:62"
       ],
       "confidence": "checked"
     },
@@ -1620,8 +1661,8 @@
         "GameDataRegistry"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_gamedata.h:50",
-        "native/services/content/gamedata_api.cpp:584"
+        "native/core/abi/services/kiln_gamedata.h:53",
+        "native/services/content/gamedata_api.cpp:593"
       ],
       "confidence": "checked"
     },

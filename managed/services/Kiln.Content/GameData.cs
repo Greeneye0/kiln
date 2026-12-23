@@ -63,6 +63,18 @@ internal static unsafe class GameDataNative
         public delegate* unmanaged[Cdecl]<ulong, byte*, KilnDefinitionReply*, byte*, nuint, nuint*, int> BuffRegistration;
     }
 
+    /// <summary>The table with the member appended in 0.2.0-dev.33.28 (kiln_gamedata.h: creature_budget).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CreatureTable
+    {
+        public BuffTable V1Buffs;
+        public delegate* unmanaged[Cdecl]<uint, KilnCapacityInfo*, int> CreatureBudget;
+    }
+
+    /// <summary>The room left for creatures, or null when kiln.gamedata is missing or older than 0.2.0-dev.33.28.</summary>
+    public static CreatureTable* Creatures(Table* t) =>
+        t != null && t->Header.Size >= (uint)sizeof(CreatureTable) ? (CreatureTable*)t : null;
+
     /// <summary>The most bytes a define or receipt report takes (the native side asks for this much before it does anything).</summary>
     public const int AnswerReport = 4096;
 
@@ -725,6 +737,35 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
         var rc = t->BuffBudget(&n);
         if (rc != ContentNative.Ok) throw new InvalidOperationException($"GameDataRegistry.GetBudget: {ContentNative.Message(rc)}");
         return BuffBudgetWatch.Seen(CapacityMapping.ToResult(n));
+    }
+
+    /// <summary>
+    /// <see cref="Content.Templates"/> and <see cref="Content.Sequences"/> only: the room left for creatures in the running
+    /// world. A creature definition takes one place in the world's template table, and each action sequence a mod adds
+    /// (a creature with a body of its own has several) one id in the world's action sequence map; both have a fixed size
+    /// and the game's own fill most of them. <see cref="CapacityInfo.Capacity"/> is the table's room as this game build has
+    /// it, <see cref="CapacityInfo.GameUsed"/> the game's own, <see cref="CapacityInfo.KilnUsed"/> what mods Kiln runs
+    /// added, <see cref="CapacityInfo.Reserved"/> what other loaders added (EML, ShroudForge). The numbers are those of the
+    /// last count: a world's tables are counted shortly after they fill and again when a count changes. Before that and
+    /// between worlds the answer is not ready (<c>NotReady</c>); <c>UnknownExternal</c> when another loader changed the
+    /// game's data and kept no record, so the game's own cannot be told apart. A snapshot: any thread, never a game call.
+    /// </summary>
+    /// <exception cref="ArgumentException">Called on another registry than <see cref="Content.Templates"/> or
+    /// <see cref="Content.Sequences"/>.</exception>
+    /// <exception cref="KilnUnavailableException"><c>gamedata.creature_budget</c>: kiln.gamedata is missing or older.</exception>
+    [AnyThread]
+    [RequiresCapability("gamedata.creature_budget")]
+    public CapacityQueryResult GetCreatureBudget()
+    {
+        if (Section != GameDataSection.Templates && Section != GameDataSection.Sequences)
+            throw new ArgumentException($"GameDataRegistry.GetCreatureBudget is for Content.Templates and Content.Sequences only, not {Section}",
+                nameof(Section));
+        var t = GameDataNative.Creatures(Content.GD);
+        if (t == null) throw ContentCaps.Off(ContentCaps.CreatureBudget, "this kiln.gamedata does not count the room left for creatures (update Kiln)");
+        var n = KilnCapacityInfo.New();
+        var rc = t->CreatureBudget((uint)Section, &n);
+        if (rc != ContentNative.Ok) throw new InvalidOperationException($"GameDataRegistry.GetCreatureBudget: {ContentNative.Message(rc)}");
+        return CapacityMapping.ToResult(n);
     }
 
     /// <summary>

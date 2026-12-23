@@ -10709,6 +10709,14 @@
           "other": "Twoja biblioteka zawiera {count} pliku środowiska uruchomieniowego Kiln lub .NET zaimportowanego jako mod ({files}). To nie są mody i zaśmiecają listę. Zamknij grę, usuń te dodane do profilu, a następnie otwórz Ustawienia > Mody i profile > Biblioteka > Wyczyść."
         }
       },
+      "creature-room": {
+        "title": "Prawie nie ma już miejsca na kolejne stworzenia z modów",
+        "text": "Gra ma stałą liczbę miejsc na szablony stworzeń i na sekwencje akcji (to, co stworzenie robi, gdy zostaje zranione, ogłuszone lub ginie), a mody zajmują prawie wszystkie. Stworzenie lub animacja z moda, które się nie mieszczą, są odrzucane.",
+        "template": "Szablony stworzeń: wolne {templateLeft} z {templateOf}.",
+        "templateUsers": "Najwięcej szablonów używają: {templateUsers}.",
+        "sequence": "Sekwencje akcji: wolne {sequenceLeft} z {sequenceOf}.",
+        "sequenceUsers": "Najwięcej sekwencji akcji używają: {sequenceUsers}."
+      },
       "missing-content": {
         "title": "Świat został wczytany bez treści z modów, z którymi go zapisano",
         "text": "Świat zapisano z tymi rzeczami z modów, a ten start ich nie ma. To, co z nich było w świecie, gra pominęła razem z całą zawartością, a następny zapis świata czyni to ostatecznym. Jeśli mod został usunięty celowo, nie trzeba nic robić.",
@@ -10773,6 +10781,7 @@
         "shroudforgeOffServer": "Usuń ręcznie umieszczony folder dla {mods} z mods/ na serwerze.\nDodaj mod przez „Dodaj mody”, aby Kiln umieścił własną włączoną kopię, a następnie uruchom serwer ponownie."
       },
       "runtime-in-library": "Jeśli którekolwiek z tych bibliotek DLL zostały dodane do profilu, najpierw usuń je z profilu.\nZamknij Enshrouded, następnie otwórz Ustawienia > Mody i profile > Biblioteka i kliknij Wyczyść, aby usunąć nieużywane kopie.",
+      "creature-room": "Aby zobaczyć, ile używa każdy mod, administrator wpisuje na czacie /kiln.templates.\nJeśli brakuje stworzeń z moda lub nie reagują, wyłącz albo usuń jeden z modów, które używają najwięcej, i uruchom ponownie.",
       "missing-content": {
         "copied": "Zamknij grę albo zatrzymaj serwer. Nie graj wcześniej dalej w tym świecie: kopia nie zawiera niczego, co dzieje się później.\nZainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nNa stronie zapisów (dla serwera: na jego stronie Kopie zapasowe) przywróć kopię oznaczoną „kopia ochronna treści z modów”. Przywraca tylko ten świat.\nUruchom ponownie przez Kiln.",
         "notCopied": "Zanim zagrasz dalej, skopiuj folder zapisów w bezpieczne miejsce: w jego folderze „backup” są starsze zapisy samej gry.\nZainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nJeśli rzeczy zniknęły, przywróć zapis sprzed tego, a potem uruchom ponownie przez Kiln.",

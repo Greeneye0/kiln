@@ -8855,6 +8855,14 @@
           "other": "Deine Bibliothek enthält {count} als Mods importierte Kiln- oder .NET-Laufzeitdateien ({files}). Sie sind keine Mods und überladen deine Mod-Liste. Schließe das Spiel, entferne alle Einträge, die einem Profil hinzugefügt wurden, und öffne dann Einstellungen > Mods & Profile > Bibliothek > Aufräumen."
         }
       },
+      "creature-room": {
+        "title": "Kaum noch Platz für weitere Mod-Kreaturen",
+        "text": "Das Spiel hat eine feste Zahl von Plätzen für Kreaturenvorlagen und für Aktionssequenzen (was eine Kreatur tut, wenn sie verletzt wird, betäubt ist oder stirbt), und Mods belegen fast alle. Eine Kreatur oder Animation eines Mods, die nicht mehr passt, wird abgelehnt.",
+        "template": "Kreaturenvorlagen: {templateLeft} von {templateOf} frei.",
+        "templateUsers": "Die meisten Vorlagen belegen: {templateUsers}.",
+        "sequence": "Aktionssequenzen: {sequenceLeft} von {sequenceOf} frei.",
+        "sequenceUsers": "Die meisten Aktionssequenzen belegen: {sequenceUsers}."
+      },
       "missing-content": {
         "title": "Eine Welt wurde ohne Mod-Inhalte geladen, mit denen sie gespeichert wurde",
         "text": "Die Welt wurde mit diesen Dingen aus Mods gespeichert, und dieser Start hat sie nicht. Was davon in der Welt war, hat das Spiel weggelassen, samt allem, was darin war. Mit dem nächsten Speichern der Welt ist das endgültig. Wenn du den Mod absichtlich entfernt hast, ist nichts zu tun.",
@@ -8919,6 +8927,7 @@
         "shroudforgeOffServer": "Entferne den manuell abgelegten Ordner für {mods} aus mods/ auf dem Server.\nFüge die Mod über „Mods hinzufügen“ hinzu, damit Kiln eine eigene eingeschaltete Kopie ablegt, und starte den Server neu."
       },
       "runtime-in-library": "Falls einige dieser Laufzeit-DLLs einem Profil hinzugefügt wurden, entferne sie zuerst aus dem Profil.\nSchließe Enshrouded, öffne dann Einstellungen > Mods & Profile > Bibliothek und klicke auf Aufräumen, um ungenutzte Kopien zu entfernen.",
+      "creature-room": "Was jeder Mod belegt, sieht ein Admin, wenn er /kiln.templates in den Chat eingibt.\nFehlen Kreaturen eines Mods oder reagieren sie nicht, deaktiviere oder entferne einen der Mods, die am meisten belegen, und starte neu.",
       "missing-content": {
         "copied": "Schließe das Spiel oder stoppe den Server. Spiele vorher nicht in dieser Welt weiter: Die Kopie enthält nichts von dem, was danach passiert.\nInstalliere den fehlenden Mod wieder. Ist er installiert, hatte aber Fehler, aktualisiere oder repariere ihn.\nStelle auf der Seite Spielstände (bei einem Server: auf seiner Seite Sicherungen) die Kopie mit der Bezeichnung „Sicherheitskopie für Mod-Inhalte“ wieder her. Sie ersetzt nur diese Welt.\nStarte wieder über Kiln.",
         "notCopied": "Kopiere deinen Spielstandordner an einen sicheren Ort, bevor du weiterspielst: In seinem Ordner „backup“ liegen ältere Spielstände des Spiels selbst.\nInstalliere den fehlenden Mod wieder. Ist er installiert, hatte aber Fehler, aktualisiere oder repariere ihn.\nSind die Dinge weg, setze einen Spielstand von davor ein und starte dann wieder über Kiln.",

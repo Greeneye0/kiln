@@ -320,6 +320,10 @@
 
   <Target Name="_KilnDeployPackageBuild" DependsOnTargets="KilnPack" Condition="'$(KilnDeployPackage)' == 'true'" />
 
+  <UsingTask TaskName="Kiln.Sdk.KilnCookReports" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" Condition="'$(KilnRepoMode)' != 'true'" />
+  <UsingTask TaskName="Kiln.Sdk.KilnCookReports" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" Condition="'$(KilnRepoMode)' == 'true'" />
+  <UsingTask TaskName="Kiln.Sdk.KilnCookMeshes" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" Condition="'$(KilnRepoMode)' != 'true'" />
+  <UsingTask TaskName="Kiln.Sdk.KilnCookMeshes" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" Condition="'$(KilnRepoMode)' == 'true'" />
   <!-- dotnet build -t:KilnPack: a read-only .kiln (zip, manifest at root), plus a Nexus zip holding only that package.
        Build completes its bakes before _KilnModFiles enumerates the output, so generated blocks are packaged too. -->
   <Target Name="KilnPack" DependsOnTargets="Build;_KilnModFiles">
@@ -339,6 +343,10 @@
     </ItemGroup>
     <RemoveDir Directories="$(_KilnPackStage)" />
     <Copy SourceFiles="@(_KilnPackFile)" DestinationFiles="@(_KilnPackFile->'$(_KilnPackStage)%(RecursiveDir)%(Filename)%(Extension)')" />
+    <!-- A mod that ships assets/cooked ships the cook's reports: an older cook wrote this computer's folders into them. -->
+    <KilnCookReports Root="$(_KilnPackStage)" />
+    <!-- Looks of one mesh name one blob (the cook). Where the players cook, the packed assets.json names one per model again. -->
+    <KilnCookMeshes Root="$(_KilnPackStage)" />
     <!-- Exclusions and generated output can change the package after compilation. Recheck the final files. -->
     <KilnLibraryPackage Condition="'$(_KilnLibraryGenerated)' != ''" Root="$(_KilnPackStage)" Source="$(KilnManifestSource)" />
     <MakeDir Directories="$(_KilnPackDir)" />

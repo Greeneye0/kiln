@@ -535,7 +535,7 @@ NONPHYSICS = {
     "recipe/a.bin": "d9662336178377a2dfeee359c64837eaad673ea57890fdf206fe8d0b55eb53b0",
     "recipe/a.blob": "5661b0b0cafc7872b4ce8f1ba6b0fd77844627ae05cdcc15e8b4d304c4a94dce",
     "recipe/b.bin": "d9662336178377a2dfeee359c64837eaad673ea57890fdf206fe8d0b55eb53b0",
-    "recipe/b.blob": "5661b0b0cafc7872b4ce8f1ba6b0fd77844627ae05cdcc15e8b4d304c4a94dce",
+    # no recipe/b.blob: b is a look of a's mesh, and its entry names a.blob (cook/shared.py)
     "recipe/golem.bin": "e5ed3772bf76c83e17bb129f2300713fe43de06aedfe9983775a24b1ab9f63ef",
     "recipe/golem.blob": "326ec307387482441974247f5cecebd74e11575718ab34cf51832c2918cf80a5",
     "recipe/golem.model.json": "8654c1e084c9ba45d492a751dc72353e3cc46ed27136117aa5b37afe76a06e00",
