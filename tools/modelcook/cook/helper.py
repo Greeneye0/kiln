@@ -19,7 +19,7 @@ def main():
     os.close(null)
     os.dup2(2, 1)
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C is the cook's: it ends its helpers
-    if hasattr(os, "nice"):
+    if hasattr(os, "nice") and os.environ.get("KILN_COOK_PLAY") != "1":
         os.nice(10)  # the person at this machine comes first (Windows: the cook starts its helpers below normal)
     try:
         with open("/proc/self/oom_score_adj", "w", encoding="ascii") as f:

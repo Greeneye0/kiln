@@ -25,6 +25,8 @@ import time
 from collections import deque
 from pathlib import Path, PurePosixPath
 
+from . import places as P
+
 HELPER = Path(__file__).resolve().parent / "helper.py"
 SAME = None  # in a helper's answer, a blob that is the one it sent last: the looks of one mesh stay one object in the cook
 PER_HELPER = 700 << 20   # the free memory each helper asks for, at least
@@ -112,6 +114,8 @@ def free_memory():
             if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s)):
                 return None
             return min(s.available, s.available_page)  # what Windows still promises can be less than what is free: a small page file, a game running
+        if sys.platform == "darwin":
+            return P._darwin_free_memory()
         with open("/proc/meminfo", encoding="ascii") as f:
             for line in f:
                 if line.startswith("MemAvailable:"):
@@ -124,17 +128,17 @@ def free_memory():
 
 
 class Slots:
-    """This machine's places for helpers, half as many as it has threads, shared by every cook of this user that runs: one locked file for each. A lock
-    goes with its process, so a cook that is killed leaves no place taken."""
+    """This machine's places for helpers, half as many as it has threads (all but one at Play), shared by every cook
+    of this user that runs: one locked file for each. A lock goes with its process, so a cook that is killed leaves no
+    place taken."""
 
     def __init__(self, folder=None, count=None):
-        self.count = count if count is not None else max(1, threads() // 2)
-        user = os.getuid() if hasattr(os, "getuid") else ""
-        self.folder = Path(folder) if folder is not None else Path(tempfile.gettempdir()) / f"kiln-cook-slots{user}"
+        self.folder = P.default_folder(folder)
+        self.count = count if count is not None else P.cap_for(threads(), P.is_play(self.folder), False)
         self.held = []
 
     def take(self, wanted):
-        """Up to `wanted` free places. -> how many were taken. Where places cannot be kept at all, `wanted` up to the machine's half."""
+        """Up to `wanted` free places. -> how many were taken. Where places cannot be kept at all, `wanted` up to the machine's cap."""
         wanted = min(wanted, self.count)
         try:
             self.folder.mkdir(mode=0o700, exist_ok=True)
@@ -161,16 +165,7 @@ class Slots:
 
 def _lock(fd):
     """Whether this file is now ours alone."""
-    try:
-        if os.name == "nt":
-            import msvcrt
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        return False
-    return True
+    return P.lock_ex(fd)
 
 
 def setting(asked=None):
@@ -196,7 +191,9 @@ def plan(jobs, most, source_bytes, slots=None, each=PER_HELPER):
     if most < 2 or source_bytes < WORTH:
         return 0, None
     free = free_memory()
-    wanted = 0 if free is None else min(threads() // 2, most, int((free - RESERVE) // max(each, PER_HELPER)))
+    play = P.is_play(slots.folder if slots is not None else None)
+    cap = P.cap_for(threads(), play, False)
+    wanted = 0 if free is None else min(cap, most, int((free - RESERVE) // max(each, PER_HELPER)))
     if wanted < 2:
         return 0, None
     slots = slots or Slots()
@@ -227,10 +224,13 @@ def _say(line):
 class Farm:
     """Helpers that make jobs; result(n) waits for the n-th of them. work: a function of a module, which a helper calls once with `context` for the
     function it then hands each piece to, and that yields one answer per job (None: the cook makes that one). pieces: the jobs, by their place in the
-    list, as a helper is handed them. unpack(answer, state): what the cook makes of an answer, with a state of its own for each piece."""
+    list, as a helper is handed them. unpack(answer, state): what the cook makes of an answer, with a state of its own for each piece.
 
-    def __init__(self, work, context, jobs, pieces, helpers, slots=None, unpack=None, tool="modelcook", warn=None):
-        self.jobs, self.slots, self.unpack, self.tool, self.warn = jobs, slots, unpack, tool, warn or _say
+    When `places` (a `places.Places`) is given, helpers ask for more places and yield excess ones between two pieces, and
+    a cook that started with zero free places gets helpers as places free up."""
+
+    def __init__(self, work, context, jobs, pieces, helpers, slots=None, unpack=None, tool="modelcook", warn=None, places=None, initial_fds=None):
+        self.jobs, self.slots, self.unpack, self.tool, self.warn, self.places = jobs, slots, unpack, tool, warn or _say, places
         self.opening = pickle.dumps((work, context), pickle.HIGHEST_PROTOCOL)  # raises when it cannot be handed over: then there are no helpers
         todo = list(pieces)
         self.todo = deque(todo)
@@ -241,38 +241,153 @@ class Farm:
         self.closed = False  # no helper is handed anything more
         self.warned = False
         self.alive = 0
+        self.warmed = 0
         self.threads = []
-        for _ in range(min(helpers, len(todo))):
-            th = threading.Thread(target=self._drive, daemon=True)
-            with self.cond:
-                self.alive += 1
-            try:
-                th.start()
-            except RuntimeError:  # the system gives no more threads: as many helpers as there are
-                with self.cond:
-                    self.alive -= 1
-                break
+        self._last_grow = 0.0
+        self._last_play = places.is_play(force=True) if places is not None else False
+        if initial_fds is not None:
+            for fd in initial_fds[:len(todo)]:
+                if not self._spawn(fd):
+                    if places is not None:
+                        places.release_one(fd)
+                    break
+            for fd in initial_fds[len(todo):]:
+                if places is not None:
+                    places.release_one(fd)
+            self._update_waiting_locked()
+        else:
+            for _ in range(min(helpers, len(todo))):
+                if not self._spawn(None):
+                    break
+
+    def _spawn(self, slot_fd):
+        """Starts one helper driver thread (owns `slot_fd` if given). Returns False if closed or the OS refuses a thread."""
+        th = threading.Thread(target=self._drive, args=(slot_fd,), daemon=True)
+        with self.cond:
+            if self.closed:
+                return False
+            self.alive += 1
             self.threads.append(th)
+        try:
+            th.start()
+        except RuntimeError:  # the system gives no more threads: as many helpers as there are
+            with self.cond:
+                self.alive -= 1
+                if th in self.threads:
+                    self.threads.remove(th)
+            return False
+        return True
 
     def _start(self):
         cmd = [sys.executable] + (["-I"] if sys.flags.isolated else []) + (["-X", "utf8"] if sys.flags.utf8_mode else []) + (["-B"] if sys.flags.dont_write_bytecode else []) + [str(HELPER)]
-        low = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)  # Windows; elsewhere the helper lowers itself
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, **({"creationflags": low} if low else {}))
+        play = self.places.is_play() if self.places is not None else P.is_play()
+        kw = {}
+        if os.name == "nt":
+            low = 0 if play else getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+            kw["creationflags"] = 0x08000000 | low
+        elif play:
+            kw["env"] = dict(os.environ, **{P.ENV_PLAY: "1"})
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, **kw)
         with self.cond:
             self.procs.append(proc)
             if self.closed:
                 proc.kill()
         return proc
 
-    def _drive(self):
-        """One helper: it is handed one piece after the other, until none is left or it fails."""
+    def _update_waiting_locked(self):
+        """With self.cond held: marks `wait` while we have queued work, memory fits, and we hold fewer than our fair share."""
+        if self.places is None:
+            return
+        if self.closed or not self.todo:
+            self.places.set_waiting(False)
+            return
+        pending = max(0, self.alive - self.warmed)
+        want = min(len(self.todo) + self.alive, self.places.fair_share())
+        need_peer = self.alive < want and self.places._memory_slots(pending_warmup=pending) > 0
+        self.places.set_waiting(need_peer)
+
+    def _grow(self, force=False):
+        """Asks `self.places` for newly freed places (and updates Windows helper priority if Play started)."""
+        if self.places is None:
+            return
+        now = time.monotonic()
+        with self.cond:
+            if self.closed or not self.todo:
+                self.places.set_waiting(False)
+                return
+            if not force and self.alive > 0 and now - self._last_grow < 0.1:
+                return
+            self._last_grow = now
+            todo_len = len(self.todo)
+            alive = self.alive
+            pending = max(0, alive - self.warmed)
+            procs = list(self.procs)
+        play = self.places.is_play(force=force)
+        if play != self._last_play:
+            self._last_play = play
+            if os.name == "nt":
+                for proc in procs:
+                    if proc.poll() is None:
+                        P.set_priority(proc, play)
+        new_fds = self.places.take_more(todo_len + alive, pending_warmup=pending, force_play=force)
+        for fd in new_fds:
+            with self.cond:
+                still_need = not self.closed and bool(self.todo)
+            if not still_need or not self._spawn(fd):
+                self.places.release_one(fd)
+        with self.cond:
+            self._update_waiting_locked()
+
+    def _drop_todo_locked(self, n):
+        """With self.cond held: removes job `n` from `self.todo` when the cook makes `n` itself."""
+        for i, pc in enumerate(self.todo):
+            if n in pc:
+                pc.remove(n)
+                if not pc:
+                    del self.todo[i]
+                return
+
+    def _retire_proc(self, proc):
+        if proc is None:
+            return
+        try:
+            if proc.stdin:
+                proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=2.0)
+        except subprocess.TimeoutExpired:
+            try:
+                proc.kill()
+                proc.wait(timeout=2.0)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        for pipe in (proc.stdin, proc.stdout):
+            if pipe:
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
+
+    def _drive(self, slot_fd=None):
+        """One helper: it is handed one piece after the other, until none is left, `places` asks it back, or it fails."""
         piece = []
+        proc = None
+        is_warm = False
         try:
             proc = self._start()
             pickle.dump([str(p) for p in sys.path], proc.stdin)
             proc.stdin.write(self.opening)
             proc.stdin.flush()
             while True:
+                with self.cond:
+                    if self.closed or not self.todo:
+                        return
+                    todo_len = len(self.todo)
+                if self.places is not None and slot_fd is not None and is_warm:
+                    if self.places.should_yield(slot_fd, todo_len):
+                        return
                 with self.cond:
                     if self.closed or not self.todo:
                         return
@@ -288,6 +403,12 @@ class Farm:
                     with self.cond:
                         self.done[piece.pop(0)] = made
                         self.cond.notify_all()
+                if not is_warm:
+                    is_warm = True
+                    with self.cond:
+                        self.warmed += 1
+                if self.places is not None:
+                    self._grow()
         except Exception as e:  # no helper, or one that died: its steps are made by the cook
             with self.cond:
                 say = not (self.closed or self.warned)
@@ -295,19 +416,31 @@ class Farm:
             if say:
                 self.warn(f"{self.tool}: a helper process failed ({type(e).__name__}: {e}): going on without it")
         finally:
+            if slot_fd is not None:
+                self._retire_proc(proc)
             with self.cond:
                 self.alive -= 1
+                if is_warm:
+                    self.warmed = max(0, self.warmed - 1)
                 for n in piece:
                     self.done.setdefault(n, None)
                 self.cond.notify_all()
+            if self.places is not None and slot_fd is not None:
+                self.places.release_one(slot_fd)
+            with self.cond:
+                self._update_waiting_locked()
 
     def result(self, n):
         """What a helper made of job n, or None when the cook has to make it itself. A helper that does not answer for STUCK seconds is ended; when that
         does not help either, all are."""
+        if self.places is not None:
+            self._grow(force=self.alive == 0)
         with self.cond:
             waited, ended = 0.0, False
             while n not in self.done:
                 if not self.alive or self.closed:
+                    self._drop_todo_locked(n)
+                    self._update_waiting_locked()
                     return None
                 t = time.monotonic()
                 self.cond.wait(0.5)  # not for good: Ctrl+C gets through on every system
@@ -337,9 +470,10 @@ class Farm:
         with self.cond:
             self._end()
             procs = list(self.procs)
+            threads_list = list(self.threads)
         until = time.monotonic() + 10
         ended = True
-        for th in self.threads:
+        for th in threads_list:
             th.join(max(0.0, until - time.monotonic()))
             ended = ended and not th.is_alive()
         for proc in procs:
@@ -356,20 +490,37 @@ class Farm:
                         pass
         if self.slots:
             self.slots.release()
+        if self.places:
+            self.places.close()
 
 
-def start(work, context, jobs, wanted, source_bytes, pieces=None, unpack=None, tool="modelcook", warn=None, each=PER_HELPER):
+def start(work, context, jobs, wanted, source_bytes, pieces=None, unpack=None, tool="modelcook", warn=None, each=PER_HELPER, folder=None):
     """A Farm for these jobs when --jobs `wanted` and this machine call for one, else None. pieces: by default every job alone. each: the memory one
     helper takes, if that is more than PER_HELPER."""
     pieces = pieces if pieces is not None else [[n] for n in range(len(jobs))]
-    helpers, slots = plan(wanted, len(pieces), source_bytes, each=each)
-    if not helpers:
+    if wanted == 1 or len(pieces) < 1:
         return None
+    if wanted > 1:
+        helpers = min(wanted, len(pieces))
+        try:
+            return Farm(work, context, jobs, pieces, helpers, None, unpack, tool, warn)
+        except Exception as e:
+            (warn or _say)(f"{tool}: no helper processes ({type(e).__name__}: {e}): one after the other")
+            return None
+    if len(pieces) < 2 or source_bytes < WORTH:
+        return None
+    if threads() <= 2 or free_memory() is None:
+        return None
+    pl = P.Places(folder=folder, each=each, threads_fn=threads, free_memory_fn=free_memory)
+    fds = pl.take_more(len(pieces), force_play=True)
+    if len(fds) == 1 and pl.active_peers() == 1 and pl._memory_slots() < 2:
+        pl.release_one(fds.pop())
+    # Even when 0 places are free right now (another cook holds them), keep the Farm with `pl` so it asks again
+    # between pieces and takes places as soon as they become free.
     try:
-        return Farm(work, context, jobs, pieces, helpers, slots, unpack, tool, warn)
+        return Farm(work, context, jobs, pieces, len(fds), None, unpack, tool, warn, places=pl, initial_fds=fds)
     except Exception as e:  # e.g. a game reader that cannot be pickled, or no thread to start
-        if slots:
-            slots.release()
+        pl.close()
         (warn or _say)(f"{tool}: no helper processes ({type(e).__name__}: {e}): one after the other")
         return None
 
@@ -379,7 +530,7 @@ def start_models(k, t, jobs, wanted, mesh_bytes, warn=None):
     if not jobs or wanted == 1:
         return None
     largest = max(sum(mesh_bytes.get(f, 0) for f in args[0]) for args, _, _ in jobs)
-    return start(models, (k, t), jobs, wanted, sum(mesh_bytes.values()), pieces=chunks(jobs, wanted or max(1, threads() // 2)), unpack=_whole_blobs, warn=warn,
+    return start(models, (k, t), jobs, wanted, sum(mesh_bytes.values()), pieces=chunks(jobs, wanted or P.target_threads(threads_fn=threads)), unpack=_whole_blobs, warn=warn,
                  each=(100 << 20) + PER_BYTE * largest)
 
 
