@@ -35,7 +35,7 @@
 use super::status::{Compatibility, Coverage, UnknownReason, UpdateState};
 use crate::manifest::{expand_asset, ModKind, Side, UpdateChannel};
 use crate::release_binding::{self, ReleaseBinding};
-use crate::semver::{ApiRequirement, SemVersion};
+use crate::semver::{self, ApiRequirement, SemVersion};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 
@@ -497,16 +497,20 @@ pub(super) fn compatibility_for_kind(declared: Option<&Declared>, api_version: &
     if api_ok && side_ok { Compatibility::Compatible } else { Compatibility::Incompatible }
 }
 
-/// Of a candidate that does not load here ([`compatibility_for_kind`]): a newer Kiln would load it. false: it is made for
-/// an older one.
+/// The candidate does not load here ([`compatibility_for_kind`]), and an update of Kiln would bring one that loads it.
 pub(crate) fn asks_newer_kiln(declared: &Declared, api_version: &str, kind: ModKind) -> bool {
     let Some(current) = SemVersion::try_parse(api_version) else { return false };
     let Ok(requirement) = ApiRequirement::try_parse(&declared.api_version) else { return false };
     if kind == ModKind::Kiln {
         requirement.asks_newer_here(&current)
     } else {
-        !requirement.range.satisfies(&current) && !requirement.range.ends_below(&current)
+        semver::update_helps(&requirement.range, &current, crate::profile::KILN_API, |v| requirement.range.satisfies(v))
     }
+}
+
+/// It does not load here either, and an update of Kiln is no help: it is made for an older one.
+pub(crate) fn asks_older_kiln(declared: &Declared, api_version: &str, kind: ModKind) -> bool {
+    compatibility_for_kind(Some(declared), api_version, None, kind) == Compatibility::Incompatible && !asks_newer_kiln(declared, api_version, kind)
 }
 
 /// Compares an installed Kiln mod with a source's selection.

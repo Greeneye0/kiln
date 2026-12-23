@@ -116,7 +116,7 @@ fn a_refusal_on_a_0_x_launcher_says_what_to_do() {
     ]);
 }
 
-/// "Update Kiln" is said only where a newer Kiln would load the mod.
+/// "Update Kiln" is said only where the Kiln an update brings, this launcher's or a later one, would load the mod.
 #[test]
 fn only_what_a_newer_kiln_loads_asks_for_one() {
     let asks = |api: &str, on: &str| ApiRequirement::parse(api).unwrap().asks_newer_here(&v(on));
@@ -127,7 +127,7 @@ fn only_what_a_newer_kiln_loads_asks_for_one() {
     for api in ["0.2.x", "=0.2.60", ">=0.2 <1", "^0.2", "0.2", "0.2.74", "1.0", "*"] {
         assert!(!asks(api, "1.0.0"), "{api}");
     }
-    assert!(asks("0.2.50", "0.2.20") && !asks("0.1.x", "0.2.20"));
+    assert!(asks("0.2.50", "0.2.20") && !asks("0.1.x", "0.2.20") && !asks("~0.2.50", "0.2.20"));
 }
 
 #[test]

@@ -7,7 +7,8 @@ use crate::manifest::{Clients, KilnManifest, ModKind, RunSide, Side, KILN_ID, KI
 use crate::paths::DataDirs;
 use crate::profile::{Profile, ProfileMod};
 use crate::resolver::ModState;
-use crate::semver::{SemVersion, VersionRange};
+use crate::semver::{self, SemVersion, VersionRange};
+use crate::updates::github_select::{self, Declared};
 use crate::updates::status::Compatibility;
 use crate::Result;
 
@@ -152,15 +153,41 @@ pub(in crate::updates) fn needs(dirs: &DataDirs, r: &LibraryRef) -> Vec<(String,
         .unwrap_or_default()
 }
 
-/// The `kiln` range of a Library entry that asks for a newer Kiln than one of `games` has: exactly the mods a cook lets
-/// wait for an update of Kiln ([`VersionRange::asks_newer_kiln`]).
+/// The `kiln` range of a Library entry that one of `games` does not meet, and would with an update of Kiln.
 pub(super) fn needs_kiln(dirs: &DataDirs, r: &LibraryRef, games: &[Runtime]) -> Option<String> {
-    kiln_range_where(&manifest(dirs, r)?, games, VersionRange::asks_newer_kiln)
+    kiln_range_where(&manifest(dirs, r)?, games, newer_helps)
 }
 
-/// The `kiln` range of `manifest` that the loader refuses in one of `games`: it asks for a newer Kiln or an older one.
-pub(super) fn refuses_kiln(manifest: &KilnManifest, games: &[Runtime]) -> Option<String> {
-    kiln_range_where(manifest, games, |range, has| !range.satisfies_kiln(has))
+/// The same for the mod API. Only a Kiln mod names one (a plain DLL's manifest is read as this launcher's own).
+pub(super) fn needs_api(manifest: &KilnManifest, kind: ModKind, games: &[Runtime]) -> Option<String> {
+    let d = declared(manifest, kind)?;
+    games.iter().filter_map(|g| g.kiln.as_ref()).any(|(_, has)| github_select::asks_newer_kiln(&d, has, kind)).then_some(d.api_version)
+}
+
+/// What `manifest` asks for, as the player reads it ("mod API 0.2.x", "Kiln <1"), when one of `games` does not load it and
+/// an update of Kiln is no help. It comes before [`needs_api`] and [`needs_kiln`]: another game's Kiln may be too old for
+/// the same mod, and updating that one is no help either.
+pub(super) fn older_kiln(manifest: &KilnManifest, kind: ModKind, games: &[Runtime]) -> Option<String> {
+    declared(manifest, kind).and_then(|d| older_api(&d, kind, games))
+        .or_else(|| kiln_range_where(manifest, games, |range, has| !range.satisfies_kiln(has) && !newer_helps(range, has)).map(|r| format!("Kiln {r}")))
+}
+
+/// [`older_kiln`] for what a source says before the download.
+pub(super) fn older_api(d: &Declared, kind: ModKind, games: &[Runtime]) -> Option<String> {
+    games.iter().filter_map(|g| g.kiln.as_ref()).any(|(_, has)| github_select::asks_older_kiln(d, has, kind)).then(|| asked(d, kind))
+}
+
+/// What a source's word on the Kiln is about: the mod API, or for a kind that names none its `kiln` range.
+pub(super) fn asked(d: &Declared, kind: ModKind) -> String {
+    format!("{} {}", if kind == ModKind::Kiln { "mod API" } else { "Kiln" }, d.api_version)
+}
+
+fn declared(manifest: &KilnManifest, kind: ModKind) -> Option<Declared> {
+    (kind == ModKind::Kiln).then(|| Declared { side: manifest.side, api_version: manifest.api_version.clone() })
+}
+
+fn newer_helps(range: &VersionRange, has: &SemVersion) -> bool {
+    semver::update_helps(range, has, crate::VERSION, |v| range.satisfies_kiln(v))
 }
 
 fn kiln_range_where(manifest: &KilnManifest, games: &[Runtime], says: impl Fn(&VersionRange, &SemVersion) -> bool) -> Option<String> {
@@ -230,4 +257,68 @@ pub(super) fn breaks(ctx: &Ctx, games: &[Runtime], before: &Profile, after: &Pro
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::{PathMode, Platform};
+
+    fn on(kilns: &[(&str, &str)]) -> Vec<Runtime> {
+        let game = GameInstall {
+            id: "g".into(), kind: GameKind::Client, path: "g".into(), exe: "enshrouded.exe".into(), app_id: crate::CLIENT_APP_ID, library: None,
+            platform: Platform::Proton, prefix: None, build_id: None, exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
+        };
+        // (no version: a Kiln that cannot be told)
+        kilns.iter().map(|(kiln, api)| Runtime { game: game.clone(), side: RunSide::Client, kiln: (!kiln.is_empty()).then(|| (kiln.to_string(), api.to_string())) }).collect()
+    }
+
+    const OLD: (&str, &str) = ("0.2.0-dev.33.1", "0.2.60");
+    const NOW: (&str, &str) = ("1.0.0", "1.0.0");
+
+    /// (what it is made for, the mod API to update for, the Kiln to update for)
+    fn says(api: &str, kiln: &str, kilns: &[(&str, &str)]) -> (Option<String>, Option<String>, Option<String>) {
+        let m = crate::manifest::parse_kiln(&format!(r#"{{"id": "lamp", "version": "1.0.0", "apiVersion": "{api}", "entryAssembly": "M.dll", "dependencies": {{"kiln": "{kiln}"}}}}"#)).unwrap();
+        let games = on(kilns);
+        (older_kiln(&m, ModKind::Kiln, &games), needs_api(&m, ModKind::Kiln, &games), kiln_range_where(&m, &games, newer_helps))
+    }
+
+    #[test]
+    fn an_update_of_kiln_is_asked_for_only_where_it_helps() {
+        let fits = (None, None, None);
+        let older = |what: &str| Some(what.to_string());
+        assert_eq!(says("0.2", ">=0.2", &[OLD, NOW]), fits);
+        assert_eq!(says("0.2.x", "*", &[OLD]), fits);
+        assert_eq!(says("0.2.x", "*", &[NOW]).0, older("mod API 0.2.x"));
+        assert_eq!(says("0.2", "<1", &[NOW]).0, older("Kiln <1"));
+        // one game's Kiln is too old for it and the other's too new, in either order
+        for games in [[OLD, NOW], [NOW, OLD]] {
+            assert_eq!(says("~0.2.70", "*", &games).0, older("mod API ~0.2.70"));
+        }
+        // the game's Kiln is before it, and the one an update brings is past it
+        assert_eq!(says("~0.2.70", "*", &[OLD]), (older("mod API ~0.2.70"), None, None));
+        assert_eq!(says("0.2", ">=0.2.0-dev.33.20 <0.3", &[OLD]), (older("Kiln >=0.2.0-dev.33.20 <0.3"), None, None));
+        // a bare version is carried to 1.x
+        assert_eq!(says("0.2.70", "*", &[OLD]), (None, older("0.2.70"), None));
+        // a range with a gap: the next part is ahead
+        assert_eq!(says("0.2.x || >=99", "*", &[NOW]), (None, older("0.2.x || >=99"), None));
+        assert_eq!(says("0.2", "0.2.x || >=99", &[NOW]), (None, None, older("0.2.x || >=99")));
+        // nothing is said about a Kiln that cannot be told
+        assert_eq!(says("0.1.x", "<0.1", &[("", "")]), fits);
+    }
+
+    /// A plain DLL has no mod API: only its `kiln` range counts.
+    #[test]
+    fn a_plain_dll_asks_for_no_mod_api() {
+        let native = |kiln: &str| {
+            let text = format!(r#"{{"id": "glow", "version": "1.0.0", "dlls": ["glow.dll"], "kiln": "{kiln}"}}"#);
+            crate::profile::native_as_manifest(&crate::manifest::parse_native(&text).unwrap())
+        };
+        let (old, now) = (on(&[OLD]), on(&[NOW]));
+        assert_eq!((needs_api(&native(">=0.2"), ModKind::Native, &old), older_kiln(&native(">=0.2"), ModKind::Native, &old)), (None, None));
+        assert_eq!(older_kiln(&native("<1"), ModKind::Native, &now).as_deref(), Some("Kiln <1"));
+        // its source may say that range before the download
+        let d = Declared { side: Side::Both, api_version: "0.2.x".into() };
+        assert_eq!(older_api(&d, ModKind::Native, &now).as_deref(), Some("Kiln 0.2.x"));
+    }
 }

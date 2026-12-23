@@ -908,7 +908,7 @@ fn an_update_can_be_taken_back_before_the_start_and_is_still_offered() {
 fn a_version_that_needs_a_newer_kiln_than_the_server_has_does_not_go_in() {
     let w = world("newer-kiln");
     w.seed(server_mod("lamp", "1.0.0"));
-    w.release(Mod { api: "0.3", ..server_mod("lamp", "1.1.0") });
+    w.release(Mod { api: "0.2.50", ..server_mod("lamp", "1.1.0") });
     let plan = w.plan(&["lamp"]);
     assert!(plan.groups.is_empty(), "{:?}", plan.groups);
     assert_eq!(plan.blocked[0].why, Why::NeedsNewerKiln, "{:?}", plan.blocked);
@@ -947,7 +947,8 @@ fn a_version_whose_kiln_range_the_server_does_not_meet_does_not_go_in() {
     assert_eq!((lamp.code, lamp.detail), (ErrorCode::Unsupported, Some(json!({"needsKiln": ">=1.0.0-beta.1"}))));
     assert_eq!(lamp.message, "LAMP 1.1.0 needs a newer Kiln on this server (Kiln >=1.0.0-beta.1). Update Kiln there first.");
     let bell = failed("bell");
-    assert_eq!((bell.code, bell.detail), (ErrorCode::Refused, None), "{}", bell.message);
+    assert_eq!((bell.code, bell.detail), (ErrorCode::Refused, None));
+    assert_eq!(bell.message, "BELL 1.1.0 is made for an older Kiln (Kiln <0.1) and doesn't load on this server. It stays as it is.");
     assert_eq!(w.versions(), ["bell 1.0.0", "cart 1.0.0", "lamp 1.0.0"]);
 
     // the Library has it now: the row says it without a download

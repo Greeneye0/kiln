@@ -235,14 +235,15 @@ fn verdict(ctx: &Ctx, games: &[Runtime], s: &ModUpdateStatus, version: &str, in_
     let fit = judge(side);
     // (the Library's own version has its manifest here to read; of any other the download says it)
     let needs_kiln = in_library.then(|| env::needs_kiln(ctx.dirs, r, games)).flatten();
+    let older = declared.and_then(|d| env::older_api(d, r.kind, games))
+        .or_else(|| in_library.then(|| env::older_kiln(&env::manifest(ctx.dirs, r)?, r.kind, games)).flatten());
+    if let Some(asks) = older {
+        return Err(blocked(s, Why::Unavailable, for_an_older_kiln(name, version, &asks, false), None));
+    }
     if fit == Compatibility::Incompatible {
         if judge(None) == Compatibility::Incompatible {
-            let newer = |d: &Declared| games.iter().filter_map(|g| g.kiln.as_ref()).any(|(_, has)| github_select::asks_newer_kiln(d, has, r.kind));
-            if let Some(d) = declared.filter(|d| needs_kiln.is_none() && !newer(d)) {
-                return Err(blocked(s, Why::Unavailable, for_an_older_kiln(name, version, &d.api_version, false), None));
-            }
             let api = declared.map(|d| d.api_version.clone());
-            let needs = api.as_deref().map(|a| format!(" (mod API {a})")).unwrap_or_default();
+            let needs = declared.map(|d| format!(" ({})", env::asked(d, r.kind))).unwrap_or_default();
             let message = format!("{name} {version} needs a newer Kiln{needs}. Update Kiln first.");
             return Err(Blocked { needs_kiln, ..blocked(s, Why::NeedsNewerKiln, message, api) });
         }

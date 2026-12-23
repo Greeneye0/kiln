@@ -2,14 +2,14 @@
 
 use super::env::{self, authors, in_library, manifest, name_of, needs, newer, version_of, Runtime};
 use super::planning::canceled;
-use super::{needs_newer_kiln, Ctx, Failed, Fetched, Group, Plan, PlanMod, Ready, ReadyMod, Source};
+use super::{for_an_older_kiln, needs_newer_kiln, Ctx, Failed, Fetched, Group, Plan, PlanMod, Ready, ReadyMod, Source};
 use crate::fetch::{Meter, PinnedFile, Stop};
 use crate::library::LibraryRef;
 use crate::manifest::ModKind;
 use crate::net::Client;
 use crate::paths::DataDirs;
 use crate::profile::{Profile, ProfileMod};
-use crate::semver::{ApiRequirement, SemVersion, VersionRange};
+use crate::semver::VersionRange;
 use crate::task::Progress;
 use crate::updates::choice::{self, Choice};
 use crate::updates::{github, history, receipt};
@@ -443,12 +443,14 @@ pub(super) fn obstacle(ctx: &Ctx, games: &[Runtime], profile: &Profile, mods: &[
     let after = changed(profile, mods);
     let broken = env::breaks(ctx, games, profile, &after)?;
     let Some(first) = broken.first() else { return Ok(None) };
-    // a new version that needs a newer Kiln than a game has
-    for m in mods.iter().filter(|m| broken.iter().any(|b| b.kind == m.kind && b.id == m.id)) {
-        let Some(api) = manifest(ctx.dirs, &m.to).map(|x| x.api_version) else { continue };
-        let range = env::needs_kiln(ctx.dirs, &m.to, games);
-        let api = ApiRequirement::try_parse(&api).is_ok_and(|needs| games.iter().filter_map(|g| g.kiln.as_ref())
-            .any(|(_, has)| SemVersion::try_parse(has).is_some_and(|has| needs.asks_newer_here(&has)))).then_some(api);
+    // a new version for an older Kiln than a game has, or for a newer one
+    let new: Vec<_> = mods.iter().filter(|m| broken.iter().any(|b| b.kind == m.kind && b.id == m.id))
+        .filter_map(|m| Some((m, manifest(ctx.dirs, &m.to)?))).collect();
+    if let Some((m, asks)) = new.iter().find_map(|(m, x)| Some((m, env::older_kiln(x, m.kind, games)?))) {
+        return Ok(Some((Error::new(ErrorCode::Refused, for_an_older_kiln(&m.name, &m.to.version, &asks, false)), None)));
+    }
+    for (m, x) in &new {
+        let (api, range) = (env::needs_api(x, m.kind, games), env::needs_kiln(ctx.dirs, &m.to, games));
         if api.is_some() || range.is_some() {
             return Ok(Some((needs_newer_kiln(m, api.as_deref(), range.as_deref(), false), api)));
         }
