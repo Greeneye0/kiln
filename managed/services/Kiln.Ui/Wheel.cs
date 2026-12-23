@@ -16,7 +16,7 @@ public sealed record UiWheelOptions
     /// cref="UiWheel.HoldShift"/>, <see cref="UiWheel.HoldCtrl"/>, <see cref="UiWheel.HoldAlt"/>, a letter such as
     /// <c>'Q'</c>...): releasing it picks the highlighted entry, or cancels in the middle. A tap (released within 300 ms
     /// with nothing highlighted) leaves the wheel open for a click. A key that is not held as the wheel opens counts as
-    /// no key: a left click picks. No mouse buttons and no left/right-specific codes (VK_LSHIFT...).</summary>
+    /// no key: a left click picks (a press of it that reaches the wheel just after the opening still counts as held). No mouse buttons and no left/right-specific codes (VK_LSHIFT...).</summary>
     public uint HoldKey { get; init; }
 }
 

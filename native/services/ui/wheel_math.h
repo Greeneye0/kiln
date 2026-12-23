@@ -6,7 +6,8 @@
 // The rules follow EMF's documented wheel (EmfWheel in native/plugins/emf/include/emf/emf_api.h, MIT): 8 entries per page
 // and the mouse wheel turns the page; a left click on a highlighted entry picks; Esc or a right click cancel; with a hold
 // key, releasing it picks the highlighted entry and cancels in the centre, except that a quick tap (released within
-// 300 ms with nothing highlighted) leaves the wheel open for a click.
+// 300 ms with nothing highlighted) leaves the wheel open for a click. The hold key counts when it is down as the wheel
+// opens, or when its down reaches the wheel just after (HoldStart).
 //
 // Layout: the entries of the page share the ring equally, the first one centred at the top and the rest clockwise. The
 // pointer's highlight is the sector it is in; nothing is highlighted inside the centre hole (the dead zone), however far
@@ -162,6 +163,30 @@ struct Inputs {
     int turn = 0;               // +1 = next page, -1 = previous (the mouse wheel)
     bool hold_released = false; // the hold key was released since the last step
     uint64_t release_ms = 0;    // when, on the same clock as Model's `opened_ms`
+    bool hold_pressed = false;  // the hold key went down since the last step (the first down, if there were several)
+    bool hold_repeat = false;   // that down was a repeat: the key was down before it
+    uint64_t press_ms = 0;      // when, on the same clock
+};
+
+// The hold key's downs after the wheel opened. A mod can open the wheel before the window thread has handled the down
+// of the key that opened it (the mod polls the key, the wheel hears of it by message), so the wheel opens in click mode
+// with the key held. Such a down turns hold mode on: a repeat always (the key was down before), a new press only
+// within kTapMs of the opening (a wheel opened for clicking stays one when that key is pressed later). Once the key was
+// up after the opening (a release, or a new press that came too late) nothing turns it on again.
+struct HoldStart {
+    bool over = false;  // the hold key was up after the wheel opened
+
+    // Takes this step's down and release; true when the down turns hold mode on. The down goes first: a release in the
+    // same step then finds hold mode on.
+    bool step(const Inputs& in, bool hold, uint64_t opened_ms) {
+        bool on = false;
+        if (in.hold_pressed && !hold && !over) {
+            on = in.hold_repeat || in.press_ms < opened_ms + kTapMs;
+            if (!on) over = true;
+        }
+        if (in.hold_released) over = true;
+        return on;
+    }
 };
 
 struct Step {
@@ -192,6 +217,7 @@ public:
 
     Step step(const Inputs& in) {
         Step out;
+        if (start_.step(in, hold_, opened_ms_)) hold_ = true;
         if (in.escape || in.right_click) {
             out.kind = Step::Cancel;
             out.page = page_;
@@ -225,6 +251,7 @@ private:
     bool hold_;
     uint64_t opened_ms_;
     float dead_;
+    HoldStart start_;
     int page_ = 0;
     int highlight_ = -1;
 };
@@ -461,6 +488,7 @@ public:
 
     Step step(const Inputs& in) {
         Step out;
+        if (start_.step(in, hold_, opened_ms_)) hold_ = true;
         const bool back = in.escape || in.right_click;
         if (back) {
             if (open_.empty()) {
@@ -570,6 +598,7 @@ private:
 
     Tree tree_;
     bool hold_ = false;
+    HoldStart start_;
     uint64_t opened_ms_ = 0;
     RingSet radii_;
     std::vector<int32_t> open_;   // per ring but the last: the entry whose sub-entries the next ring shows
