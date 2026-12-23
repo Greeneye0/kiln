@@ -126,17 +126,21 @@ changes: the cooked files, `assets/assets.json`, the report and the error of a f
 - **One mesh is made once.** Looks of one mesh (the same glTF files, `"skeleton"`, `"attach"`, `"base"`, `"bounds"`,
   `"pixelSizes"`, `"globalScale"` and physics) read, bind and build it once. A further coat takes a small fraction of
   the first.
-- **Different meshes are made side by side**, by helper processes. The cook takes as many as the machine carries while
-  it stays usable: at most half of its threads, no more than its free memory holds, one number for all cooks that run at
-  once, at a lowered priority, and none for a small mod. In a container its own limits count, not the machine's. If a
-  helper cannot be started, the cook makes the models one after the other; one that dies, or does not answer for four
-  minutes, leaves its models to the cook.
+- **Different meshes are made side by side**, by helper processes. Every cook running for this user (parallel mod cooks,
+  model helpers, and the compiled clip helper) draws from one shared budget of places (`kiln-cook-slots<uid>` on Unix,
+  `kiln-cook-slots` on Windows): half the machine's threads in the background at lowest priority (capped at two places
+  when another game keeps the machine more than half busy), expanding to all threads but one at normal priority while
+  Play waits. Memory is checked before every new helper, helpers yield between pieces when another cook waits or when
+  background free memory drops below reserve, and a small mod spawns none. In a container its own limits count, not the
+  machine's. If a helper cannot be started, the cook makes the models one after the other; one that dies, or does not
+  answer for four minutes, leaves its models to the cook.
 - **A clip reads its own animation only.** An animation of a glTF file is decoded when a clip is cooked from it, so a
   file with a hundred animations is not decoded a hundred times. A broken animation that no clip uses is not noticed.
 - **Clips are made side by side.** Plain linear clips from `.glb` files are cooked by `kiln` or the launcher itself across
-  worker threads (up to half the machine's threads, or `KILN_COOK_JOBS`; `1` runs sequentially in Python); other clips
-  (cubic or step curves, root motion, `.gltf`) and cooks run without the compiled helper fall back to Python with the same
-  bytes. A clip with `"from"` is made after the clip it comes from, by the cook itself.
+  worker threads drawn from the same shared places (half the threads in the background, at most two when another game
+  runs, all threads but one at normal priority during Play, or `KILN_COOK_JOBS`; `1` runs sequentially in Python); other
+  clips (cubic or step curves, root motion, `.gltf`) and cooks run without the compiled helper fall back to Python with
+  the same bytes. A clip with `"from"` is made after the clip it comes from, by the cook itself.
 
 `modelcook.py recipe` and `modelcook.py looks` take `--jobs N` to say the number (`1`: one after the other). For a cook
 that `kiln cook` or the launcher starts, and for `animcook.py`, the environment variable `KILN_COOK_JOBS` says it:
