@@ -31,6 +31,9 @@ if (($#)); then host 600 "$@"; exit; fi
 rc=0
 host 300 empty,mod calls,mod calls,default sleep,mod || rc=$?
 host 100 gc 10 || rc=$?
+# clr_gc.h: under a virtual memory limit that refuses the 16 GB heap range, .NET still starts, with a smaller one
+echo "under ulimit -v 12 GB:"
+(ulimit -v $((12 * 1024 * 1024)); host 100 empty,mod) || rc=$?
 echo "without the guard (reported only):"
 KILN_TEST_NO_APC_GUARD=1 host 100 calls,mod || true
 ((rc == 0)) && echo "PASS: no loop stopped a collection, and none lost a register" || echo "FAIL: rc $rc"

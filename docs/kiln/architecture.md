@@ -169,7 +169,9 @@ consumers run under a structured-exception guard: a faulting subscriber is remov
   frame has slack. No heap limit (since 0.2.0-dev.33.29; 512 MB before, under which saves of mod data failed with large
   mods). `System.GC.RegionRange` reserves 16 GB of address space for the heap, which is also the most it can reach:
   without the setting the GC reserves twice the machine's memory (at most 256 GB) and .NET does not start where that is
-  refused (a virtual memory limit). An admin's cap: `DOTNET_GCHeapHardLimit` ([dedicated-servers.md](dedicated-servers.md#memory)).
+  refused (a virtual memory limit). Where 16 GB, and as much again beside it, cannot be reserved, the native host takes
+  8, 4 or 2.5 GB through `DOTNET_GCRegionRange` before .NET starts and says so in `kiln.log` (`native/core/src/clr_gc.h`).
+  An admin's cap: `DOTNET_GCHeapHardLimit` ([dedicated-servers.md](dedicated-servers.md#memory)).
   A mod package's bytes are kept outside the managed heap. `kiln.log` gets a `memory:` line, at most once in ten
   minutes, when an out-of-memory error reaches Kiln or the machine is almost out of memory.
 - Control folder `kiln/control/<name>.cmd` → `<name>.result.json`: `mods`, `load <folder>`, `unload <id>`,

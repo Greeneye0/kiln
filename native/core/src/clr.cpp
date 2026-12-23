@@ -4,6 +4,7 @@
 #include "api.h"
 #include "clr_apc.h"
 #include "clr_diag.h"
+#include "clr_gc.h"
 #include "profile.h"
 #include "kiln_mod_files.hpp"
 #include "log.h"
@@ -119,6 +120,8 @@ static bool load_host() {
         return false;
     }
     if (set_writer) set_writer(&error_writer);
+    if (const auto range = fit_gc_region_range())
+        KLOG_W("clr: this process cannot reserve 16 GB of address space beside the game (a virtual memory limit: ulimit -v, LimitAS=); .NET's heap can reach %.1f GB", static_cast<double>(range) / (1ull << 30));
     const std::wstring exe = paths().exe.wstring();
     const std::wstring dotnet_root = root.wstring();
     hostfxr_initialize_parameters params{sizeof(params), exe.c_str(), dotnet_root.c_str()};
