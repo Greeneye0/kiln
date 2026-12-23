@@ -567,8 +567,8 @@ Client 27410447 unless said. The path is: a VFX compute module appends to an uns
 `VfxDecalsInstanceWriteback` copies the records in that order, `ClusterCullingCullDecals` marks the view clusters each can touch, and
 `DeferredLighting` blends them into the surface before lighting it. Water and transparent surfaces never take one.
 
-- **Record** `keen::ForwardDecalData`, 112 B, binding 35 of set 1, with `{u32 key, u32 index}` on binding 36 (bindings 11 and 12 are a second pair for
-  decals that shrink scattered grass). +0x00: three rows of `decalTransform` (world position relative to the camera to box coordinates, each -1 to 1);
+- **Record** `keen::ForwardDecalData`, 112 B, binding 35 of set 1, with `{u32 key, u32 index}` on binding 36 (bindings 12 and 11 are a second pair for
+  decals that shrink scattered grass, below). +0x00: three rows of `decalTransform` (world position relative to the camera to box coordinates, each -1 to 1);
   +0x30: world bounding sphere (what the cull reads); +0x40: colour, premultiplied; +0x50: emissive tint; +0x60: material index; +0x64: `normalFade`;
   +0x68, +0x6c: `layerMask` and `enableTransparencyCompositionMask`, read by no shader and written 0 by the game.
 - **Projection [spv].** `u = x*0.5+0.5`, `v = 0.5-y*0.5`, the weight falls off as `1-|z|^8`, the painted side is the box's `-row2`. Blend:
@@ -583,7 +583,29 @@ Client 27410447 unless said. The path is: a VFX compute module appends to an uns
 - **Limit [dis].** 1,024 visible records a frame, counted after frustum culling; an append past it is taken back.
 - **Headless proof.** The game's `DeferredLighting` on a real GPU over a made-up G-buffer (`tools/vfxcook/tests/decal_gpu.py`; a surface flagged unlit
   leaves right after the decal loop, showing the blended emissive), and the game's writeback and cluster culling over Kiln's records on the CPU
-  (`native/services/vfx/shaders/test/test_decal.py`, with `KILN_GAME`). A Windows client draws them; tall grass covers them.
+  (`native/services/vfx/shaders/test/test_decal.py`, with `KILN_GAME`). A Windows
+  client draws them; tall grass covers them, which is what the second list is for.
+
+#### The second list: decals that shrink grass **[data] [spv] [dis]**
+- **Record** the same `ForwardDecalData`, binding 12 of set 1, with `{u32 key, u32 index}` on binding 11. The game's modules key it on the distance to the
+  camera (float bits); order does not matter, the factors multiply.
+- **Who appends [spv] [data].** The game's decal modules of 55,668 and 223,076 B, 1,612 of its 1,778 decal entries, the four boss zone decals among them,
+  on the same conditions as the first list, with a counter and capacity of its own. The sphere's radius is twice the box's half diagonal plus
+  `VfxUpdateBuffer.detailScatteringSizeOffset` (+0x28c); grass planted outside the view looks up the nearest cell at the view's edge, so the sphere has to
+  reach further than the box. The module does not look at the scatter map.
+- **Capacity [dis]** 4,096 (+0x26c, counter +0x270); past it the append is taken back. `ClusterCullingCullDetailScatterDecals` culls them into clusters.
+- **Effect [spv].** Read by `ScatterObjectVoxelWorld_X/Y/Z` and `ScatterObjectVoxelBuilding_PX..NZ` only. For each grass instance, where it is planted and
+  inside the box: `scale *= mix(1, texel * scatterScaleFactor, colour.a * (1-|z|^8))`. `scale` multiplies the instance's size; 0 removes it, a value between
+  shrinks it. `normalFade` and `decalLayerMask` are not read. Instances are made from the voxels anew each frame, so grass returns when the decal is gone.
+- **Shape [spv] [data]** `DecalMaterialData.scatterScaleMap` (+0x18), mip 0, lying as the image does; without one nothing changes. The game's are BC4,
+  mostly 64 px. With factor 1, black removes and white leaves; a few use 2 (127 leaves, white doubles). The boss decals' maps are 0 over the painted shape,
+  hard-edged, and fuller than the albedo's alpha: close to `1 - min(1, 2 * alpha)`.
+- **Which grass [data] [spv]** all of the two `DetailScatterResource`s (world 1,387 models, building 319), the 1.3 to 1.4 m grassland high grass and the
+  wetland grass up to 2.4 m included. `BrickCulling_LateDetailScattering` and `BrickDetailScatterCullVoxels` read no decals. **[hyp]** plants and bushes
+  that are placed objects are not reached.
+- **Kiln** writes it for a decal with `flattenGrass` above 0 (`kiln_decal_grass.spv`). `test_decal.py` runs that module on the CPU, and
+  with `KILN_GAME` the game's own `ClusterCullingCullDetailScatterDecals` over its records: it marks the right cells. The shrinking itself is read from
+  the SPIR-V: no running client has shown it.
 
 ## 4. How VFX start and stop
 ### 4.1 The layers **[dis]**

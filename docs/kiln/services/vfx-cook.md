@@ -80,14 +80,18 @@ copies the whole word into the game's light list, so the module needs no change.
 
 Decal (`decals`, a list): `texture` (a PNG with alpha, 4 to 4,096, needed), `normal`, `color`, `alpha` (0 to 1), `size` (metres across, default 1), `length` (default `size`), `depth`
 (metres above and below the plane, default half the longer side, at least 0.25), `lifetime`, `fadeIn`, `fadeOut` (seconds, 0 to 86,400), `rotation` (degrees about the surface's
-normal), `offset`, `roughness` (default 0.7), `metallic` (0), `maxSlope` (5 to 180 degrees, default 66), `surfaces` (names; default all but `characters`). Each decal is one
-entry with `kiln_decal`. What it looks like and how mods use it: [modding/vfx.md](../modding/vfx.md#decals-an-image-on-the-ground).
+normal), `offset`, `roughness` (default 0.7), `metallic` (0), `maxSlope` (5 to 180 degrees, default 66), `surfaces` (names; default all but `characters`), `flattenGrass` (0 to 1,
+default 1, or 0 when `surfaces` leaves out `terrain`). Each decal is one entry with `kiln_decal`, or `kiln_decal_grass` when it flattens grass. What it looks like and how mods use it: [modding/vfx.md](../modding/vfx.md#decals-an-image-on-the-ground).
 
 - **The module.** `kiln_decal.hlsl` appends one `keen::ForwardDecalData` record (112 B) and its sort key (8 B) to the VFX update's decal list (set 1, bindings 35 and 36),
   as the game's decal modules do, and takes the record back past the list's capacity. The parameter block is `KD_*` in `kiln_vfx_params.h`. The sort key puts the newest on top and Kiln's above the game's.
   The angle of a `rotation` range comes from the instance's position and the block's seed, not from the particle's random seed, so every client draws the same one for an effect at a place. An effect that follows an entity starts where each client's copy of the entity is, so its angle can differ between clients.
 - **The images** are cooked as a material's maps are (mips, BC, the cache, streamed). Albedo: BC7 sRGB with rgb multiplied by alpha in linear light before the mips. Normal: BC5; without one, a flat
   16x16 (the game's shader reads a missing normal map as a tilted normal). Roughness and metallic: a constant 16x16 BC4, only when not 0.7 and 0. The tint stays out of the texture.
+- **Grass** (`flattenGrass` above 0). The game shrinks its scattered grass, the tall grass of a meadow included, by a second decal list (set 1, bindings 12 and 11) that its boss decals are on too
+  ([re/vfx.md](../../re/vfx.md) 3.9). `kiln_decal_grass.spv` is `kiln_decal.hlsl` built with `KILN_DECAL_GRASS`: it appends the record to that list as well, with the wider sphere the game's modules give it and `flattenGrass` × the fade × the play's
+  alpha as the colour's alpha, under the list's own capacity, and its block is 84 B (`KD_FLATTEN`). The decal's material gets a scatter map (`scatterScaleMap`, factor 1): BC4, the image's side or 64 px
+  if that is smaller, `255 × (1 − min(1, 2 × mean alpha))`, counted as a streamed texture. A decal with `flattenGrass` 0 is written as it was before the field: `kiln_decal`, no map.
 - **`keen::RenderDecal`** (one per decal of a block, GUID from `<mod>:decal:<name>:<index>`) is a render data block with its textures, patch points and feedbacks. The effect names it through a
   `keen::VfxDecalPatchPoint` in `VfxResource` at +0x44, `{at, 4, guid}`: the game writes the decal material's index into the entry's `KD_MATERIAL`.
 
@@ -180,7 +184,8 @@ remapped. Kiln's own sprite with a mod's hooks linked in gets the same set-1 mov
 The late check keeps the set-1 hash as the layout key, but reads **every used set's** list from the GPC. It passes only when the key is listed and
 every used binding's number, name, type and stride matches both that layout's per-set contract and the served modules' contract. Today that includes
 set 0 binding 2, `g_counterBuffer` (`RWByteAddressBuffer`, type 10, stride 0), as well as all 13 set-1 slots. The decal module's two slots (35, stride 112, and 36, stride 8)
-are judged alone: a change there refuses only effects with decals, and `vfx.decals` says why. A missing list or a changed binding turns
+are judged alone: a change there refuses only effects with decals, and `vfx.decals` says why. So are the grass list's two (11, stride 8, and 12, stride 112): a change there builds every decal as
+`flattenGrass` 0, with one log line. Should it show only at the late check, the effects with a flattening decal are refused. A missing list or a changed binding turns
 Kiln's particles off for that session, with a log line naming the set and binding (for example, `set 0 binding 2 (g_counterBuffer)`); game VFX are not
 affected. Up to 0.2.0-dev.32.10 the check compared the whole list's hash with one value compiled into kiln-vfx.dll (`e69e178e`), so the 2026-12-01 update, which
 added a binding no Kiln module uses, turned every mod particle off on clients 27054636 and 27063612 (`hash f4783aed, made for e69e178e`).
@@ -262,7 +267,7 @@ These aren't aborts, but the builder holds them too:
 ```sh
 tools/vfxcook/native/build.sh              # or --windows; KILN_OUT picks the build folder
 kiln-vfxcook cook --mod DIR [--mod DIR ...] --out DIR [--kfc FILE] [--cache DIR] [--pending DIR]
-kiln-vfxcook check --mod DIR ...           # the report only; --no-decals cooks as with decals turned off
+kiln-vfxcook check --mod DIR ...           # the report only; --no-decals cooks as with decals turned off, --no-grass as on a build without the grass list
 kiln-vfxcook hash FILE ...                 # 128-bit hash and ContentHash
 kiln-vfxcook modules [--layout HASH] [--bindings FILE] [--out DIR]   # the starter modules and their hashes for a binding layout ("moved": bindings placed elsewhere)
 kiln-vfxcook id MOD KIND NAME              # a block's GUID

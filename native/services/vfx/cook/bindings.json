@@ -76,6 +76,18 @@
               "stride": 8
             },
             {
+              "binding": 11,
+              "name": "g_detailScatterDecalSortData",
+              "type": 11,
+              "stride": 8
+            },
+            {
+              "binding": 12,
+              "name": "g_detailScatterDecalList",
+              "type": 11,
+              "stride": 112
+            },
+            {
               "binding": 13,
               "name": "g_emitterStates",
               "type": 11,
@@ -231,6 +243,18 @@
               "name": "g_pointLightSortData",
               "type": 11,
               "stride": 8
+            },
+            {
+              "binding": 11,
+              "name": "g_detailScatterDecalSortData",
+              "type": 11,
+              "stride": 8
+            },
+            {
+              "binding": 12,
+              "name": "g_detailScatterDecalList",
+              "type": 11,
+              "stride": 112
             },
             {
               "binding": 13,
