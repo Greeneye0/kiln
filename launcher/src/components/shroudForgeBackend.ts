@@ -1,6 +1,20 @@
 // Settings' ShroudForge card, its rules apart from React: which rows it offers and when a choice
 // may be written.
 import type { GameId, SfBackend, SfBackendCard, SfBackendPreview } from "../api/commands";
+import { hasKey, t } from "../i18n";
+
+/** The core's sentence in the launcher's language, by the code beside it; without a code, or with one this launcher does
+ *  not know, the sentence as it came. */
+export function reasonText(reason: string, code?: string): string {
+  const key = `sfBackend.backend.reason.${code}`;
+  return code && hasKey(key) ? t(key) : reason;
+}
+
+/** Why Kiln's interpreter is held, the same way; the names of the tests it waits for stay as they are. */
+export function heldText(held: string, code: SfBackendCard["interpreterHeldCode"]): string {
+  const key = `sfBackend.backend.heldReason.${code?.code}`;
+  return code && hasKey(key) && (code.code !== "checks" || code.checks) ? t(key, { checks: code.checks ?? "" }) : held;
+}
 
 /** What the card offers, in order. ShroudForge 1.8 is never one of them: it is held by the release policy, which no
  *  setting, choice or preview lifts. */
@@ -27,7 +41,7 @@ export function choiceRows(card: SfBackendCard, running: boolean): ChoiceRow[] {
   const chosen = chosenOf(card);
   const locked = running || !!card.unreadable;
   return SF_CHOICES.map((backend) => {
-    const held = backend === "kiln" ? card.interpreterHeld : undefined;
+    const held = backend === "kiln" && card.interpreterHeld ? heldText(card.interpreterHeld, card.interpreterHeldCode) : undefined;
     return { backend, checked: backend === chosen, disabled: locked || !!held, ...(held ? { held } : {}), isDefault: backend === "hosted" };
   });
 }

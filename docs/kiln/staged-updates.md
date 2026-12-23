@@ -4,7 +4,8 @@ A running server can't replace the DLLs it has loaded. A mod or Kiln update is t
 runs and **applied at the next start**, before anything loads it. The previous version is kept, so a rollback is
 possible. Kiln.Admin's `update_*` ops stage, list, cancel and roll back
 ([launcher/admin-protocol.md](launcher/admin-protocol.md) section 8). Kilnwarden (the web panel mod) uses those ops after it has
-downloaded an update and checked its signature. Kiln itself never downloads anything for this.
+downloaded an update and checked its signature. The launcher uses them too, to update a mod on a running server
+([launcher/catalog.md](launcher/catalog.md#on-a-server)). Kiln on the server never downloads anything for this.
 
 Staged updates work on dedicated servers only. A game client ignores `kiln/staged`.
 

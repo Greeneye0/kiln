@@ -15,7 +15,7 @@ import { isKilnError } from "../api/commands";
 import { qk, useGame, useGameStatus } from "../api/hooks";
 import { useT, type TFunction } from "../i18n";
 import { Badge, Banner, Button, Card, EmptyState, Modal, Skeleton, errorText, toast } from "../ui";
-import { canSave, choiceRows, draftFor, type Draft } from "./shroudForgeBackend";
+import { canSave, choiceRows, draftFor, reasonText, type Draft } from "./shroudForgeBackend";
 import { KilnNotInstalled } from "../pages/settings/parts";
 
 /** The kiln.json section this card edits; the kiln.json card leaves it out. */
@@ -140,20 +140,20 @@ function Now({ card: c }: { card: SfBackendCard }) {
       {c.last && (
         <span className="k-stack" style={{ gap: 1 }} data-testid="sf-backend-last">
           <span>{t(`${L}.last`, { name: nameOf(t, c.last.backend) })}</span>
-          {c.last.reason && <span className="k-hint">{c.last.reason}</span>}
+          {c.last.reason && <span className="k-hint">{reasonText(c.last.reason, c.last.reasonCode)}</span>}
         </span>
       )}
     </div>
   );
 }
 
-/** "Next start: X" and the core's reason under it. */
+/** "Next start: X" and the core's reason under it, in the launcher's language where it has the sentence. */
 function NextLine({ next, label }: { next: SfResolution; label: "next" | "ask.to" }) {
   const t = useT();
   return (
     <span className="k-stack" style={{ gap: 1 }} data-testid={label === "next" ? "sf-backend-next" : "sf-backend-ask-next"} data-selected={next.selected ?? "none"}>
       <span className="k-label">{t(`${L}.${label}`, { name: nameOf(t, next.selected) })}</span>
-      <span className="k-hint">{next.reason}</span>
+      <span className="k-hint">{reasonText(next.reason, next.reasonCode)}</span>
     </span>
   );
 }

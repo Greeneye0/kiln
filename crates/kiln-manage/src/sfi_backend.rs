@@ -96,6 +96,39 @@ impl Refusal {
     }
 }
 
+/// [`Resolution::reason`] without a setting: hosted, the default.
+const NO_SETTING: &str = "no kiln.json setting: hosted, the default";
+/// The same without a kiln.json that can be read.
+const NO_FILE: &str = "no kiln.json, or kiln.json does not parse: hosted, the default";
+/// The same as the core says it of a kiln.json that does not parse (launch.cpp `read_setting`; [`LastStart::reason`]).
+const NOT_PARSED: &str = "kiln.json does not parse: hosted, the default";
+/// The older setting.
+const USE_INSTALLED: &str = "kiln.json shroudforge.useInstalled: true (the older setting): installed";
+
+/// Which sentence a reason is, for a reader that has it in another language (the launcher's ShroudForge card). The
+/// sentence itself stays as it is, and one without a code is shown as it came.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReasonCode {
+    NoSetting,
+    NoFile,
+    NotParsed,
+    UseInstalled,
+}
+
+impl ReasonCode {
+    /// The code of exactly this sentence; None for any other.
+    pub fn of(reason: &str) -> Option<ReasonCode> {
+        match reason {
+            NO_SETTING => Some(ReasonCode::NoSetting),
+            NO_FILE => Some(ReasonCode::NoFile),
+            NOT_PARSED => Some(ReasonCode::NotParsed),
+            USE_INSTALLED => Some(ReasonCode::UseInstalled),
+            _ => None,
+        }
+    }
+}
+
 /// What a game's next start gets from its kiln.json and the environment, before the core's idle class and plan checks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -108,6 +141,9 @@ pub struct Resolution {
     pub refusal: Option<Refusal>,
     /// One line for a log or a card, in the core's words.
     pub reason: String,
+    /// Which sentence `reason` is, when it is one of [`ReasonCode`]'s.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason_code: Option<ReasonCode>,
     /// `KILN_SHROUDFORGE=0` with a backend selected: every ShroudForge backend stands aside that start (Kiln's
     /// interpreter included; the core's record still names the backend), and the note an EML package that needs
     /// ShroudForge's runtime shows is main's.
@@ -184,7 +220,7 @@ pub fn resolve(doc: Option<&Value>, side: RunSide, env: &Env) -> Resolution {
 
 /// `doc`: kiln.json as launch.cpp reads it (the setting); `config`: as config.cpp reads it (the preview lift).
 fn resolve_parts(doc: Option<&Value>, config: Option<&Value>, side: RunSide, env: &Env) -> Resolution {
-    let refused = |requested, refusal, reason| Resolution { requested, selected: None, source: Source::Setting, refusal: Some(refusal), reason, env_off_note: None };
+    let refused = |requested, refusal, reason| Resolution { requested, selected: None, source: Source::Setting, refusal: Some(refusal), reason, reason_code: None, env_off_note: None };
     let (requested, source, said) = match read_setting(doc) {
         Setting::Invalid(value) => {
             return refused(None, Refusal::SettingInvalid,
@@ -199,16 +235,16 @@ fn resolve_parts(doc: Option<&Value>, config: Option<&Value>, side: RunSide, env
             // the launch plan the profile names decides the rest at boot; KILN_SHROUDFORGE_RUNTIME never overrides kiln,
             // and KILN_SHROUDFORGE=0 stands the interpreter aside too
             return Resolution { requested: Some(Backend::Kiln), selected: Some(Backend::Kiln), source: Source::Setting,
-                                refusal: None, reason: "kiln.json shroudforge.backend: \"kiln\"".into(),
+                                refusal: None, reason: "kiln.json shroudforge.backend: \"kiln\"".into(), reason_code: None,
                                 env_off_note: env_off_note(env) };
         }
         Setting::Backend(b) => (b, Source::Setting, format!("kiln.json shroudforge.backend: \"{}\"", b.as_str())),
         Setting::UseInstalled => (Backend::Installed, Source::UseInstalled,
-                                  "kiln.json shroudforge.useInstalled: true (the older setting): installed".to_string()),
+                                  USE_INSTALLED.to_string()),
         Setting::Default => (Backend::Hosted, Source::Default, if doc.is_some() {
-            "no kiln.json setting: hosted, the default".to_string()
+            NO_SETTING.to_string()
         } else {
-            "no kiln.json, or kiln.json does not parse: hosted, the default".to_string()
+            NO_FILE.to_string()
         }),
     };
     // KILN_SHROUDFORGE_RUNTIME, read into 16 wchar_t as kiln-shroudforge reads it: 1 to 15 characters count
@@ -220,7 +256,8 @@ fn resolve_parts(doc: Option<&Value>, config: Option<&Value>, side: RunSide, env
         }
         None => (requested, source, said),
     };
-    Resolution { requested: Some(requested), selected: Some(selected), source, refusal: None, reason, env_off_note: env_off_note(env) }
+    let reason_code = ReasonCode::of(&reason);
+    Resolution { requested: Some(requested), selected: Some(selected), source, refusal: None, reason, reason_code, env_off_note: env_off_note(env) }
 }
 
 /// Main's note while `KILN_SHROUDFORGE=0` (only the exact value 0, as kiln-shroudforge reads it).
@@ -354,6 +391,9 @@ pub struct LastStart {
     /// `selected`, `refused` or `idle`.
     pub reason_class: Option<String>,
     pub reason: Option<String>,
+    /// Which sentence `reason` is, when it is one of [`ReasonCode`]'s.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason_code: Option<ReasonCode>,
     pub pid: Option<u64>,
 }
 
@@ -367,6 +407,9 @@ pub struct Card {
     /// Why `kiln` cannot be chosen now; None: it can. ShroudForge 1.8 is never a choice (its veto is not read here).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub interpreter_held: Option<String>,
+    /// Which sentence `interpreter_held` is, when it is one of [`crate::sfi_release::HoldCode`]'s.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interpreter_held_code: Option<crate::sfi_release::HoldCode>,
     /// With `kiln` selected for the next start: what it meets in the game folder.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub interpreter_route: Option<InterpreterRoute>,
@@ -460,10 +503,12 @@ pub fn card_bytes(game: &Path, bytes: Option<&[u8]>, side: RunSide, env: &Env) -
             Route::Legacy(_) => (None, None),
         };
     }
+    let held = interpreter_held(config, side);
     Card {
         setting: SettingView::of(read_setting(doc.as_ref())),
         next,
-        interpreter_held: interpreter_held(config, side),
+        interpreter_held_code: held.as_deref().and_then(crate::sfi_release::HoldCode::of),
+        interpreter_held: held,
         interpreter_route,
         own_loader,
         unreadable,
@@ -583,10 +628,12 @@ pub fn last_start(game: &Path) -> Option<LastStart> {
         return None;
     }
     let s = |k: &str| v.get(k).and_then(Value::as_str).map(|s| s.chars().take(1024).collect::<String>());
+    let reason = s("reason");
     Some(LastStart {
         backend: s("backend").filter(|b| b != "none"),
         reason_class: s("reasonClass"),
-        reason: s("reason"),
+        reason_code: reason.as_deref().and_then(ReasonCode::of),
+        reason,
         pid: v.get("pid").and_then(Value::as_u64),
     })
 }
@@ -956,6 +1003,56 @@ mod tests {
         let _ = std::fs::remove_dir_all(&g);
         let g = card_game("same", Some(r#"{"shroudforge": {"backend": "installed"}}"#));
         assert!(preview(&g, Some(Backend::Installed), side, &env()).unwrap().unchanged);
+        let _ = std::fs::remove_dir_all(&g);
+    }
+
+    /// The card's sentences word for word as before, each with its code beside it (the launcher translates by the code);
+    /// a sentence no code names comes without one.
+    #[test]
+    fn the_sentences_stay_and_their_codes_stand_beside_them() {
+        let of = |text: Option<&str>, env: &Env| {
+            let d = text.and_then(|t| crate::jsonc::parse(t).ok());
+            let v = serde_json::to_value(resolve(d.as_ref(), RunSide::Client, env)).unwrap();
+            (v["reason"].as_str().unwrap().to_string(), v.get("reasonCode").cloned())
+        };
+        let runtime = Env { runtime: Some("installed".into()), ..Env::default() };
+        for (text, env, reason, code) in [
+            (Some("{}"), env(), "no kiln.json setting: hosted, the default", Some(json!("noSetting"))),
+            (None, env(), "no kiln.json, or kiln.json does not parse: hosted, the default", Some(json!("noFile"))),
+            (Some("{ nope"), env(), "no kiln.json, or kiln.json does not parse: hosted, the default", Some(json!("noFile"))),
+            (Some(r#"{"shroudforge": {"useInstalled": true}}"#), env(),
+             "kiln.json shroudforge.useInstalled: true (the older setting): installed", Some(json!("useInstalled"))),
+            (Some(r#"{"shroudforge": {"backend": "hosted"}}"#), env(), "kiln.json shroudforge.backend: \"hosted\"", None),
+            (Some(r#"{"shroudforge": {"backend": "x"}}"#), env(),
+             "kiln.json shroudforge.backend: \"x\" is not \"hosted\", \"installed\" or \"kiln\"", None),
+            (Some("{}"), runtime, "KILN_SHROUDFORGE_RUNTIME=installed: installed, over no kiln.json setting: hosted, the default", None),
+        ] {
+            assert_eq!(of(text, &env), (reason.to_string(), code), "{text:?}");
+        }
+        // the hold: the text as the gate list gives it, its checks' names beside it
+        let g = card_game("codes", Some("{}"));
+        let card_of = |list| test_list::with(list, || serde_json::to_value(card(&g, RunSide::Client, &env()).unwrap()).unwrap());
+        let v = card_of(HELD_FORM);
+        assert_eq!(v["interpreterHeld"], "game test pending: sfi-backend-roundtrip, sfi-ui-page");
+        assert_eq!(v["interpreterHeldCode"], json!({"code": "checks", "checks": "sfi-backend-roundtrip, sfi-ui-page"}));
+        let v = card_of(ONE_SIDED);
+        assert_eq!((&v["interpreterHeld"], &v["interpreterHeldCode"]), (&json!(crate::sfi_release::UNLISTED_TEXT), &json!({"code": "unlisted"})));
+        let v = card_of(RELEASED_FORM);
+        assert_eq!((v.get("interpreterHeld"), v.get("interpreterHeldCode")), (None, None), "{v}");
+        // the last start: the core's own record, whose words are not kiln-manage's
+        let core = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/core/src/launch.cpp")).unwrap();
+        for text in [NO_SETTING, NOT_PARSED, USE_INSTALLED] {
+            assert!(core.contains(&format!("s.text = \"{text}\";")), "launch.cpp no longer says {text:?}");
+        }
+        std::fs::create_dir_all(g.join("kiln/state")).unwrap();
+        for (reason, code) in [("kiln.json does not parse: hosted, the default", Some(json!("notParsed"))),
+                               ("no kiln.json setting: hosted, the default", Some(json!("noSetting"))),
+                               ("a sentence of a newer core", None)] {
+            std::fs::write(g.join("kiln/state/launch.json"),
+                json!({"format": 1, "backend": "hosted", "reasonClass": "selected", "reason": reason}).to_string()).unwrap();
+            let v = card_of(RELEASED_FORM);
+            assert_eq!((v["last"]["reason"].as_str(), v["last"].get("reasonCode").cloned()), (Some(reason), code));
+        }
         let _ = std::fs::remove_dir_all(&g);
     }
 

@@ -35,17 +35,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("nexus", os.path.join(HERE, "nexus.py"))
 nexus = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(nexus)
+spec = importlib.util.spec_from_file_location("kiln_release", os.path.join(HERE, "lib", "release.py"))
+release = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(release)
 
 KEY = "test-key-not-real-0123456789"
 MOD = "4242"
 
 
-def launcher_fixture(dist, size):
+def launcher_fixture(dist, size, compiled=b""):
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w") as z:
         z.writestr("usr/bin/kiln-launcher", b"\x7fELF" + bytes(60) +
                    f"KILN-LAUNCHER-DISTRIBUTION:{dist}:self-update={int(dist == 'direct')}".encode() + b"\0" +
-                   b"KILN-LAUNCHER-RUNTIME:" + (b"fetch" if dist == "direct" else b"carried") + b"\0" + os.urandom(size))
+                   b"KILN-LAUNCHER-RUNTIME:" + (b"fetch" if dist == "direct" else b"carried") + b"\0" + compiled + b"\0" + os.urandom(size))
     return data.getvalue()
 
 
@@ -519,6 +522,19 @@ class NexusTests(unittest.TestCase):
         # the runtime alone needs no launcher build
         code, out, err = self.run_nexus(self.release("0.2.0-dev.9", nexus=False), "--only", "runtime")
         self.assertEqual(code, 0, out + err)
+
+    def test_a_nexus_build_that_can_install_mod_updates_is_refused(self):
+        # installing mod updates is the direct build's alone (release.py MOD_UPDATES): any one of its marks in the Nexus
+        # launcher stops the upload, however the build is marked
+        rel = self.release("0.2.0-dev.9")
+        deb = os.path.join(rel, "nexus", "linux", "kiln-launcher_0.2.0-dev.9_amd64.deb")
+        for what, mark in release.MOD_UPDATES:
+            with open(deb, "wb") as f:
+                f.write(launcher_fixture("nexus", 3000, compiled=mark))
+            code, out, err = self.run_nexus(rel, "--publish", "--only", "launcher-deb")
+            self.assertEqual(code, 2, out + err)
+            self.assertIn(what, err)
+            self.assertEqual(self.mock.uploads, {}, what)
 
     def test_a_file_already_on_the_page_gets_a_version(self):
         self.mock.files.append({"id": "F7", "name": "Kiln Launcher (Linux)", "versions": 1, "req": {}})

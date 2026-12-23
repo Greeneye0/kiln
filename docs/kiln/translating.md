@@ -128,6 +128,11 @@ word. It counts the texts not translated yet. The launcher's unit tests run the 
 `launcher/src/i18n/`; for the game, `KilnTextKeysTests` checks `runtime/locales/` the same way (and refuses `##`, which
 starts an ImGui id, and `%`).
 
+The launcher's check also fails on a text that is still the same as English. Translate it, or leave the key out. If it
+is meant to be the same in your language (a product name, a file name, a unit, a word both languages share), add your
+language to that key in `launcher/scripts/i18n-same.json`. That list is sorted, and an entry that is no longer needed
+fails too.
+
 ## Send it
 
 - **Preferred:** a pull request on GitHub adding `launcher/src/i18n/<language>.json` (and, for the game,

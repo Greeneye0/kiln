@@ -3445,6 +3445,9 @@ export interface SfResolution {
   refusal: "settingInvalid" | "interpreterHeld" | null;
   /** One line in the core's words. */
   reason: string;
+  /** Which sentence `reason` is (kiln_manage::sfi_backend::ReasonCode), to show it in the launcher's language; absent, or
+   *  one this launcher does not know: the sentence as it is. */
+  reasonCode?: string;
   /** KILN_SHROUDFORGE=0: main's note. */
   envOffNote: string | null;
 }
@@ -3454,6 +3457,9 @@ export interface SfBackendCard {
   next: SfResolution;
   /** Why Kiln's interpreter cannot be chosen now; absent: it can. */
   interpreterHeld?: string;
+  /** Which sentence `interpreterHeld` is (kiln_manage::sfi_release::HoldCode), as `reasonCode`; `checks`: the names of the
+   *  tests it waits for, as they are. */
+  interpreterHeldCode?: { code: string; checks?: string };
   /** With kiln selected for the next start: what it meets in the game folder. */
   interpreterRoute?: "ready" | "env-off" | "missing" | "own-loader" | "eml-r";
   ownLoader?: string;
@@ -3462,7 +3468,7 @@ export interface SfBackendCard {
   /** The kiln.json bytes this card was read from; a choice is written only over them. */
   revision: string;
   /** kiln/state/launch.json: the last start as the core froze it. */
-  last?: { backend: string | null; reasonClass: string | null; reason: string | null; pid: number | null };
+  last?: { backend: string | null; reasonClass: string | null; reason: string | null; reasonCode?: string; pid: number | null };
 }
 export interface SfBackendPreview {
   gameId: GameId;

@@ -64,6 +64,19 @@ test.describe("desktop", () => {
     await expect(page.locator(".k-page-title")).toHaveText("Settings");
   });
 
+  test("a mod row's notes follow the language at once", async ({ page }) => {
+    await page.goto("/#/");
+    await page.locator(".k-splash").waitFor({ state: "detached" });
+    const list = page.locator(".k-hero, .k-d6-load").getByRole("list");
+    await expect(list.getByText("Will not run").first()).toBeVisible();
+    await page.evaluate(async () => {
+      const i18n = (await import("/src/i18n/index.ts")) as unknown as { ensureLanguage: (p: string) => Promise<void>; setLanguage: (p: string) => void };
+      await i18n.ensureLanguage("de");
+      i18n.setLanguage("de");
+    });
+    await expect(list.getByText("Wird nicht laufen").first()).toBeVisible();
+    await expect(list.getByText("Will not run")).toHaveCount(0);
+  });
   test("System follows a Chinese system language (zh-Hans-CN, as browsers report it)", async ({ browser }) => {
     const context = await browser.newContext({ locale: "zh-CN" });
     const page = await context.newPage();

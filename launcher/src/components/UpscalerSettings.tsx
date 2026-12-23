@@ -14,6 +14,7 @@ import * as api from "../api/commands";
 import type { GameId, KilnError, Task } from "../api/commands";
 import { vendorDownload, vendorLicense, vendorPackage, vendorRemove, vendorStatus, vk, type VendorComponent, type VendorDownloadReport, type VendorStatus } from "../api/vendor";
 import { t as tr, useT } from "../i18n";
+import { enablesText } from "../pages/settings/kilnHelp";
 import { Banner, Button, EmptyState, KeyValue, Modal, ProgressBar, Skeleton, StatusPill, errorText, fmtBytes, toast, useTasks, waitTask, type Tone } from "../ui";
 
 /** What a row shows. `failed` is a download that failed (its task's reason) or files that are missing or changed. */
@@ -186,7 +187,7 @@ export const removeText = (c: VendorComponent) =>
 export function licenseFacts(c: VendorComponent): [string, string][] {
   const host = c.hosts.join(", ");
   return [
-    [tr("settings.upscalers.dialog.what"), c.enables],
+    [tr("settings.upscalers.dialog.what"), enablesText(c)],
     [tr("settings.upscalers.dialog.size"), tr("settings.upscalers.dialog.files", { count: c.files.length, size: fmtBytes(c.size) })],
     [tr("settings.upscalers.dialog.from"), tr("settings.upscalers.dialog.fromText", { host, vendor: c.vendorName, version: c.version })],
     [tr("settings.upscalers.dialog.to"), tr("settings.upscalers.dialog.toText", { folder: `kiln/vendor/${c.vendor}/${c.version}` })],
@@ -242,7 +243,7 @@ export function UpscalerRowView({ c, row, running, onDownload, onRemove, onCance
         <StatusPill tone={TONE[row.state]}>{t(`settings.upscalers.state.${row.state}`)}</StatusPill>
         <span className="k-upscaler-actions">{row.actions.map(button)}</span>
       </div>
-      <div className="k-upscaler-enables">{c.enables}</div>
+      <div className="k-upscaler-enables">{enablesText(c)}</div>
       {row.state === "downloading" && (
         <div className="k-upscaler-progress">
           <ProgressBar value={row.progress ?? 0} />
