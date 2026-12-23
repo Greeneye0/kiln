@@ -12,6 +12,9 @@ internal static unsafe class ModelColorsNative
     public const uint TailOffset = 424;
     public const uint TableSize = 456;
 
+    /// <summary>The shortest beat kiln.render takes (model_colors_core.h valid).</summary>
+    private const uint ShortestBeatMs = 50;
+
     [StructLayout(LayoutKind.Sequential)]
     public struct Entry
     {
@@ -89,7 +92,7 @@ internal static unsafe class ModelColorsNative
             Entity = record.EntityId,
             FadeMs = record.FadeMs,
             PulseLow = record.BeatLow / 255f,
-            PulseMs = record.BeatMs,
+            PulseMs = record.BeatMs == 0 ? 0u : Math.Max(record.BeatMs, ShortestBeatMs),
             PulsePhaseMs = record.BeatAgeMs,
         };
         for (var i = 0; i < 3; i++)
@@ -246,8 +249,9 @@ internal static unsafe partial class VisualsRuntime
         public long Since;
         public ModelColorsRecord? Told;  // what the other players were last sent
         public long ToldAt = long.MinValue / 2;
+        public bool Changed;             // a call or an end since the last step
+        public ushort Fade;              // of the last one that changed which colours show
         public bool Waiting;             // a change not yet sent
-        public ushort WaitingFade;
     }
 
     private static IModelColorsHost _colorsHost = LiveModelColorsHost.Instance;
@@ -258,8 +262,9 @@ internal static unsafe partial class VisualsRuntime
     private static uint _colorsServerSession;
     private static ulong _colorsStep;
 
-    private static readonly Dictionary<uint, ModelColorsRecord> SyncedColors = new();
+    private static readonly Dictionary<uint, (ModelColorsRecord Record, long At)> SyncedColors = new();
     private static uint _colorsClientSession;
+    private static uint _colorsHostSession;  // the hosted client world the server's colours were drawn in
     private static ulong _colorsNativeOwner;
     private static int _colorsBadPackets;
 
@@ -280,6 +285,7 @@ internal static unsafe partial class VisualsRuntime
             _colorsServerSession = 0;
             _colorsStep = 0;
             _colorsClientSession = 0;
+            _colorsHostSession = 0;
             _colorsNativeOwner = 0;
             _colorsBadPackets = 0;
             _colorsHost = host ?? LiveModelColorsHost.Instance;
@@ -316,6 +322,7 @@ internal static unsafe partial class VisualsRuntime
         List<ModelColorsRecord> send = [];
         lock (StateLock)
         {
+            SyncColorsServerSessionLocked();
             var now = _colorsHost.NowMs;
             if (ServerColors.TryGetValue(entity.Value, out var state) && state.Seen &&
                 (look == ModelColorsLook.Absent || (look == ModelColorsLook.Alive && state.Generation != generation)))
@@ -335,8 +342,9 @@ internal static unsafe partial class VisualsRuntime
             }
             if (state.Owners.Count == 0 && !state.Seen) state.Since = now;
             var until = colors.Duration is { } d ? now + (long)Math.Min(d.TotalMilliseconds, long.MaxValue / 4) : 0;
+            var before = Winner(state)?.Owner;
             state.Owners[owner] = new ColorsEntry { Colors = colors, Until = until, Order = ++_colorsOrder };
-            ChangedColorsLocked(entity.Value, state, Millis(colors.FadeSeconds), now, send);
+            TouchColorsLocked(state, owner, before, Millis(colors.FadeSeconds));
         }
         SendModelColors(send);
     }
@@ -351,13 +359,12 @@ internal static unsafe partial class VisualsRuntime
         EnsureStarted();
         var owner = RequireOwner(api, null, out var mod);
         WatchMod(mod);
-        List<ModelColorsRecord> send = [];
         lock (StateLock)
         {
-            if (!ServerColors.TryGetValue(entity.Value, out var state) || !state.Owners.Remove(owner)) return;
-            ChangedColorsLocked(entity.Value, state, Millis(fadeSeconds), _colorsHost.NowMs, send);
+            if (!ServerColors.TryGetValue(entity.Value, out var state)) return;
+            var before = Winner(state)?.Owner;
+            if (state.Owners.Remove(owner)) TouchColorsLocked(state, owner, before, Millis(fadeSeconds));
         }
-        SendModelColors(send);
     }
 
     internal static ShownModelColors? ModelColorsOf(EntityId entity)
@@ -367,8 +374,8 @@ internal static unsafe partial class VisualsRuntime
         lock (StateLock)
         {
             if (_colorsHost.IsClient && !_colorsHost.IsHosting)
-                return SyncedColors.TryGetValue(entity.Value, out var r)
-                    ? new ShownModelColors { Colors = ColorsOf(in r), Mine = false }
+                return SyncedColors.TryGetValue(entity.Value, out var synced)
+                    ? new ShownModelColors { Colors = ColorsOf(in synced.Record), Mine = false }
                     : null;
             if (!ServerColors.TryGetValue(entity.Value, out var state) || Winner(state) is not { } w) return null;
             var colors = w.Entry.Until == 0
@@ -425,10 +432,20 @@ internal static unsafe partial class VisualsRuntime
         return new ModelColorsRecord(entity, Rgb(c.Glow), Rgb(c.Tint), fadeMs, beat, age, low, IsClear: false);
     }
 
-    /// <summary>What shows may have changed: drawn here at once, sent to the others now or in a moment.</summary>
-    private static void ChangedColorsLocked(uint entity, ColorsEntity state, ushort fadeMs, long now, List<ModelColorsRecord> send)
+    /// <summary>A mod's call or an end. What shows is worked out once a step (<see cref="PumpModelColors"/>), so two mods
+    /// that both call every step do not take turns on the wire, and a herd's changes go out together. The fade is the
+    /// call's when its mod's colours showed before it or show after it.</summary>
+    private static void TouchColorsLocked(ColorsEntity state, ulong owner, ulong? before, ushort fadeMs)
     {
-        var record = RecordOf(entity, state, fadeMs, now);
+        if (before == owner || Winner(state)?.Owner == owner) state.Fade = fadeMs;
+        state.Changed = true;
+    }
+
+    /// <summary>What shows may have changed: drawn here at once, sent to the others now or in a moment.</summary>
+    private static void ChangedColorsLocked(uint entity, ColorsEntity state, long now, List<ModelColorsRecord> send)
+    {
+        state.Changed = false;
+        var record = RecordOf(entity, state, state.Fade, now);
         DrawColorsLocked(in record);
         if (state.Told is { } told ? told.SameLook(record) : record.IsClear)
         {
@@ -436,6 +453,7 @@ internal static unsafe partial class VisualsRuntime
         }
         else if (now - state.ToldAt >= ModelColorsSendMs)
         {
+            if (state.Waiting) record = record with { FadeMs = Math.Max(state.Fade, (ushort)ModelColorsSendMs) };
             send.Add(record);
             state.Told = record;
             state.ToldAt = now;
@@ -444,7 +462,6 @@ internal static unsafe partial class VisualsRuntime
         else
         {
             state.Waiting = true;
-            state.WaitingFade = fadeMs;
         }
     }
 
@@ -467,43 +484,43 @@ internal static unsafe partial class VisualsRuntime
 
     // ---- the server's step ----
 
+    /// <summary>Another server world: its entities are not the old one's. Also asked by the calls: a mod may set colours
+    /// in a new world before its first step.</summary>
+    private static void SyncColorsServerSessionLocked()
+    {
+        var session = _colorsHost.ServerWorldSession;
+        if (session == _colorsServerSession) return;
+        if (_colorsServerSession != 0 && ServerColors.Count > 0)
+        {
+            ServerColors.Clear();
+            DropDrawnColorsLocked();
+        }
+        _colorsServerSession = session;
+    }
+
     internal static void PumpModelColors()
     {
-        List<ModelColorsRecord> send = [];
+        List<ModelColorsRecord> send;
         List<uint>? toLook = null;
         lock (StateLock)
         {
-            var session = _colorsHost.ServerWorldSession;
-            if (session != _colorsServerSession)
-            {
-                if (_colorsServerSession != 0 && ServerColors.Count > 0)
-                {
-                    ServerColors.Clear();  // another world: its entities are not these
-                    DropDrawnColorsLocked();
-                }
-                _colorsServerSession = session;
-            }
+            SyncColorsServerSessionLocked();
             if (ServerColors.Count == 0) return;
+            send = [];
             var look = ++_colorsStep % ModelColorsLookSteps == 0;
             var now = _colorsHost.NowMs;
             List<uint>? done = null;
             foreach (var (entity, state) in ServerColors)
             {
-                ushort? ended = null;
-                foreach (var (owner, entry) in state.Owners.ToArray())
+                foreach (var (owner, entry) in state.Owners)
                 {
                     if (entry.Until == 0 || now < entry.Until) continue;
+                    var before = Winner(state)?.Owner;
                     state.Owners.Remove(owner);  // what shows next is faded to over the ended one's own time
-                    ended = Millis(entry.Colors.FadeSeconds);
+                    TouchColorsLocked(state, owner, before, Millis(entry.Colors.FadeSeconds));
                 }
-                if (ended is { } fade)
-                {
-                    ChangedColorsLocked(entity, state, fade, now, send);
-                }
-                else if (state.Waiting && now - state.ToldAt >= ModelColorsSendMs)
-                {
-                    ChangedColorsLocked(entity, state, Math.Max(state.WaitingFade, (ushort)ModelColorsSendMs), now, send);
-                }
+                if (state.Changed || (state.Waiting && now - state.ToldAt >= ModelColorsSendMs))
+                    ChangedColorsLocked(entity, state, now, send);
                 if (state.Owners.Count == 0 && !state.Waiting && now - state.ToldAt >= ModelColorsSendMs) (done ??= []).Add(entity);
                 else if (look && state.Owners.Count > 0) (toLook ??= []).Add(entity);
             }
@@ -543,15 +560,14 @@ internal static unsafe partial class VisualsRuntime
 
     internal static void OnModelColorsOwnerUnloaded(ulong owner)
     {
-        List<ModelColorsRecord> send = [];
         lock (StateLock)
         {
-            var now = _colorsHost.NowMs;
-            foreach (var (entity, state) in ServerColors)
-                if (state.Owners.Remove(owner))
-                    ChangedColorsLocked(entity, state, 0, now, send);
+            foreach (var state in ServerColors.Values)
+            {
+                var before = Winner(state)?.Owner;
+                if (state.Owners.Remove(owner)) TouchColorsLocked(state, owner, before, 0);
+            }
         }
-        SendModelColors(send);
     }
 
     internal static void OnModelColorsServerStopping()
@@ -592,17 +608,45 @@ internal static unsafe partial class VisualsRuntime
 
     private static bool HasModelColorsClientStateLocked() => SyncedColors.Count > 0;
 
+    /// <summary>kiln.render keeps colours for one client world only, and both a joining player's snapshot and a host's
+    /// first calls can come before that world begins: they are drawn again once it runs.</summary>
     internal static void PumpModelColorsClient()
     {
         lock (StateLock)
         {
-            if (SyncedColors.Count == 0 || !_colorsHost.InGame) return;
+            if (SyncedColors.Count == 0 && ServerColors.Count == 0) return;
+            if (!_colorsHost.InGame) return;
             var session = _colorsHost.ClientWorldSession;
-            if (_colorsClientSession == 0)
+            var now = _colorsHost.NowMs;
+            if (_colorsHost.IsHosting)
+            {
+                if (session == _colorsHostSession) return;
+                _colorsHostSession = session;
+                foreach (var (entity, state) in ServerColors)
+                {
+                    if (state.Owners.Count == 0) continue;
+                    var record = RecordOf(entity, state, 0, now);
+                    DrawColorsLocked(in record);
+                }
+            }
+            else if (SyncedColors.Count == 0 || session == _colorsClientSession)
+            {
+                return;
+            }
+            else if (_colorsClientSession == 0)
             {
                 _colorsClientSession = session;
+                foreach (var (record, at) in SyncedColors.Values)
+                {
+                    var again = record with
+                    {
+                        FadeMs = 0,
+                        BeatAgeMs = record.BeatMs == 0 ? (ushort)0 : (ushort)((record.BeatAgeMs + (now - at)) % record.BeatMs),
+                    };
+                    DrawColorsLocked(in again);
+                }
             }
-            else if (session != _colorsClientSession)
+            else
             {
                 SyncedColors.Clear();
                 _colorsClientSession = 0;
@@ -667,10 +711,12 @@ internal static unsafe partial class VisualsRuntime
                 _colorsClientSession = 0;
                 DropDrawnColorsLocked();
             }
+            PumpModelColorsClient();  // what came before this world began first: these make the world a known one
+            var now = _colorsHost.NowMs;
             foreach (var record in records)
             {
                 if (record.IsClear) SyncedColors.Remove(record.EntityId);
-                else SyncedColors[record.EntityId] = record;
+                else SyncedColors[record.EntityId] = (record, now);
                 DrawColorsLocked(in record);
             }
             if (_colorsHost.InGame) _colorsClientSession = _colorsHost.ClientWorldSession;

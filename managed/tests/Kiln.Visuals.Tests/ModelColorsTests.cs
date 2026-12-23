@@ -108,6 +108,9 @@ public sealed unsafe class ModelColorsTests : IDisposable
         }
     }
 
+    private static ModelColorsRecord Record(uint entity, uint glow, ushort beat = 0, ushort age = 0) =>
+        new(entity, glow, Rgb(255, 255, 255), 0, beat, age, 51, false);
+
     private static uint Rgb(uint r, uint g, uint b) => r | g << 8 | b << 16;
 
     [Fact]
@@ -263,6 +266,7 @@ public sealed unsafe class ModelColorsTests : IDisposable
     {
         _host.NowMs = 100_300;
         Set(10, Red with { Pulse = new ModelPulse(0.2f, 1f) });
+        Steps(1, 0);
         var told = Assert.Single(_host.Take());
         Assert.Equal((1000, 300, 51), (told.BeatMs, told.BeatAgeMs, told.BeatLow));
         for (var i = 0; i < 40; i++)
@@ -279,6 +283,7 @@ public sealed unsafe class ModelColorsTests : IDisposable
     {
         Set(10, Red);
         Set(20, Red);
+        Steps(1);
         _host.Take();
         _host.Alive.Remove(10);
         _host.Alive[20] = 2;  // another life of the same id
@@ -373,12 +378,114 @@ public sealed unsafe class ModelColorsTests : IDisposable
         _host.IsClient = _host.IsHosting = true;
         VisualsRuntime.PumpModelColors();  // the first world
         Set(10, Red);
-        Set(10, Blue);  // within the send pause: drawn here at once all the same
+        Set(10, Blue);  // within the send pause: drawn here in this step all the same
+        Steps(1);
         var drawn = _host.Drawn[10];
         Assert.Equal(1f, drawn.Glow[2]);
         _host.ServerWorldSession = 2;
         VisualsRuntime.PumpModelColors();
         Assert.Empty(_host.Drawn);
         Assert.Null(VisualsRuntime.ModelColorsOf(new EntityId(10)));
+    }
+
+    [Fact]
+    public void Two_mods_that_both_call_every_step_do_not_make_it_flicker_for_the_others()
+    {
+        for (var i = 0; i < 40; i++)
+        {
+            _mod = 101;
+            Set(10, Red);
+            _mod = 202;
+            Set(10, Blue);
+            Steps(1);
+        }
+        var told = Assert.Single(_host.Take());  // the later call of the step shows, on every screen
+        Assert.Equal(Rgb(0, 0, 255), told.Glow);
+    }
+
+    [Fact]
+    public void A_herd_that_changes_in_one_step_is_one_message()
+    {
+        for (var i = 1u; i <= 20; i++)
+        {
+            _host.Alive[i] = 1;
+            Set(i, Red);
+        }
+        Steps(1);
+        Assert.Equal(6 + 20 * 18, Assert.Single(_host.Broadcasts).Body.Length);
+    }
+
+    [Fact]
+    public void A_call_that_does_not_show_leaves_the_fade_of_the_one_that_does()
+    {
+        Set(10, Red);
+        Steps(1);
+        _host.Take();
+        Set(10, Blue with { FadeSeconds = 2f });  // within the send pause: told in a moment
+        _mod = 202;
+        Set(10, Red with { Priority = -1 });
+        Steps(10);
+        var told = Assert.Single(_host.Take());
+        Assert.Equal((Rgb(0, 0, 255), (ushort)2000), (told.Glow, told.FadeMs));
+    }
+
+    [Fact]
+    public void Colours_set_before_the_first_step_of_a_new_server_world_stay()
+    {
+        Steps(1);
+        Set(10, Red);
+        VisualsRuntime.OnModelColorsServerStopping();
+        Assert.Null(VisualsRuntime.ModelColorsOf(new EntityId(10)));
+        _host.ServerWorldSession = 2;
+        Set(20, Blue);
+        Steps(1);
+        Assert.NotNull(VisualsRuntime.ModelColorsOf(new EntityId(20)));
+    }
+
+    [Fact]
+    public void What_a_joining_client_was_sent_before_its_world_began_is_drawn_in_that_world()
+    {
+        _host.IsClient = true;
+        _host.InGame = false;
+        var snapshot = ModelColorsWire.Encode([Record(10, Rgb(255, 0, 0)), Record(20, Rgb(0, 255, 0), beat: 1000, age: 900)],
+            reset: true, 64 * 1024);
+        Assert.True(VisualsRuntime.OnModelColorsMessage(false, ModelColorsWire.MsgSnapshot, snapshot[0]));
+        _host.Drawn.Clear();  // kiln.render keeps nothing over a world's beginning
+        _host.ClientWorldSession = 2;
+        _host.NowMs += 300;
+        VisualsRuntime.PumpModelColorsClient();
+        Assert.Empty(_host.Drawn);  // still loading
+        _host.InGame = true;
+        VisualsRuntime.PumpModelColorsClient();
+        var drawn = _host.Drawn[10];
+        Assert.Equal(1f, drawn.Glow[0]);
+        Assert.Equal((1000u, 200u), (_host.Drawn[20].PulseMs, _host.Drawn[20].PulsePhaseMs));  // the beat went on meanwhile
+        _host.Drawn.Clear();
+        VisualsRuntime.PumpModelColorsClient();
+        Assert.Empty(_host.Drawn);  // once
+    }
+
+    [Fact]
+    public void What_a_host_set_before_its_own_client_world_began_is_drawn_in_that_world()
+    {
+        _host.IsClient = _host.IsHosting = true;
+        _host.InGame = false;
+        Set(10, Red);
+        Steps(1);
+        _host.Drawn.Clear();
+        _host.ClientWorldSession = 2;
+        _host.InGame = true;
+        VisualsRuntime.PumpModelColorsClient();
+        var drawn = _host.Drawn[10];
+        Assert.Equal(1f, drawn.Glow[0]);
+    }
+
+    [Fact]
+    public void A_beat_too_short_to_draw_is_drawn_at_the_shortest_there_is()
+    {
+        _host.IsClient = true;
+        var delta = ModelColorsWire.Encode([Record(10, Rgb(255, 0, 0), beat: 20, age: 19)], reset: false, 64 * 1024);
+        Assert.True(VisualsRuntime.OnModelColorsMessage(false, ModelColorsWire.MsgDelta, delta[0]));
+        Assert.Equal((50u, 19u), (_host.Drawn[10].PulseMs, _host.Drawn[10].PulsePhaseMs));
     }
 }
