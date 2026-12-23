@@ -11,15 +11,11 @@ namespace DocSnippets.docs_services_combat_8
     }
     public sealed partial class Snippet : Mod
     {
-#line 411 "docs/kiln/services/combat.md"
-[Subscribe]
-private void OnHurt(EntityHurtEvent e)
+#line 381 "docs/kiln/services/combat.md"
+Events.On<EntityDamagedEvent>(e =>
 {
-    if (e.TargetMaterial is { IsArmour: true } armour) Log.Info($"clang: {armour.DisplayName}");
-    if (!barded.Contains(e.Target)) return;
-    e.TargetMaterial = HitMaterial.PlateArmour;   // the sound and sparks every player gets
-    e.Amount = e.Amount * 3 / 4;                  // what the armour does to the number is the mod's own
-}
+    if (e.Attacks.HasFlag(AttackCategories.Magic) && e.OwnerPlayer == caster) spellDamage += e.Amount;
+});
 #line default
     }
 }

@@ -440,6 +440,36 @@ pub struct KilnRenderGlowStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRenderModelColors {
+    pub size: u32,
+    pub entity: KilnEntity,
+    pub glow: [f32; 3],
+    pub tint: [f32; 3],
+    pub fade_ms: u32,
+    pub priority: i32,
+    pub pulse_low: f32,
+    pub pulse_ms: u32,
+    pub pulse_phase_ms: u32,
+    pub flags: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderModelColorsStatus {
+    pub size: u32,
+    pub available: u8,
+    pub tap_installed: u8,
+    pub staged: u8,
+    pub reserved: u8,
+    pub targets: u32,
+    pub applied: u32,
+    pub uploads: u64,
+    pub marks: u64,
+    pub detail: [core::ffi::c_char; 160],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnRenderApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnRenderStatus) -> KilnResult>,
@@ -489,4 +519,9 @@ pub struct KilnRenderApi {
     pub glow_clear: Option<unsafe extern "C" fn(KilnOwner, KilnEntity) -> KilnResult>,
     pub glow_clear_owner: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
     pub glow_status: Option<unsafe extern "C" fn(*mut KilnRenderGlowStatus) -> KilnResult>,
+    pub reserved_384: [*mut core::ffi::c_void; 5],
+    pub model_colors_set: Option<unsafe extern "C" fn(KilnOwner, *const KilnRenderModelColors) -> KilnResult>,
+    pub model_colors_clear: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32) -> KilnResult>,
+    pub model_colors_clear_owner: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
+    pub model_colors_status: Option<unsafe extern "C" fn(*mut KilnRenderModelColorsStatus) -> KilnResult>,
 }

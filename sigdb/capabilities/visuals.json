@@ -1210,7 +1210,7 @@
       "writes": [
         {
           "what": "server-kept model colours of one entity sent over kiln:visuals_colors v1 (required: false) to ready Kiln clients and applied there through kiln.render model_colors_set / model_colors_clear; no game ECS or save memory is written",
-          "at": "managed/services/Kiln.Visuals/ModelColorsRuntime.cs:585"
+          "at": "managed/services/Kiln.Visuals/ModelColorsRuntime.cs:601"
         }
       ],
       "api": [

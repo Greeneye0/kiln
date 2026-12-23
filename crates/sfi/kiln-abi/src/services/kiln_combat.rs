@@ -141,6 +141,8 @@ pub struct KilnCombatEvent {
     pub cause: u8,
     pub reserved2: [u8; 2],
     pub program_id: u32,
+    pub material_a: u32,
+    pub material_b: u32,
 }
 
 #[repr(C)]

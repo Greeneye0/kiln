@@ -14,7 +14,7 @@
     "managed/services/Kiln.Visuals/Looks/BodyShapeSync.cs:504": "public bool NativePhysics",
     "managed/services/Kiln.Visuals/ModelColors.cs:74": "public static void SetModelColors",
     "managed/services/Kiln.Visuals/ModelColorsRuntime.cs:1": "// SPDX-License-Identifier",
-    "managed/services/Kiln.Visuals/ModelColorsRuntime.cs:585": "_colorsHost.NativeSet",
+    "managed/services/Kiln.Visuals/ModelColorsRuntime.cs:601": "_colorsHost.NativeSet",
     "managed/services/Kiln.Visuals/ModelColorsWire.cs:1": "// SPDX-License-Identifier",
     "managed/services/Kiln.Visuals/Visuals.cs:64": "public const string EquipmentCapability",
     "managed/services/Kiln.Visuals/Visuals.cs:67": "public const string GliderCapability",
