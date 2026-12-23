@@ -24,8 +24,13 @@ There is no limit of speed in it. A wall 1 m thick held at 90 m/s (measured in a
 | rule | `width` - 0.005 | the step height - 0.005, at least 0.095 | `height` - 0.01, or the bottom + 0.25 if that is more |
 
 The step height is `maxStepHeightVoxels` against terrain and buildings and `maxStepHeightProps` against everything else, so
-each pass casts twice, with two shapes. Taller than wide the shape is a capsule, otherwise a flat cylinder. A third shape
-around the feet belongs to a jump.
+each pass casts twice, with two shapes. Taller than wide the shape is a capsule, otherwise a flat cylinder. The one against
+props is 0.8 times as wide. Both start higher by `MovementCollider`'s first float, which the step smooths.
+
+A third shape belongs to a jump (0x3b010): 0.6 m tall, its middle 0.6 m above the feet, as wide as the first one, and 0
+where the other two have their step height. It is cast once, before the passes, while the actor's state has bit 1 and
+neither bit 0 nor bit 38, so also in the first steps of a flight that begins out of a leap. As wide as a horse it is a flat cylinder.
+Its hit can lift the body onto a ledge. Kiln leaves it as it is.
 
 The search takes the shape's offset and axis turned by the **end pose's rotation**, which the step always leaves at none.
 That is what makes a turned capsule possible without a cast of Kiln's own.
@@ -65,8 +70,8 @@ For a creature that Kiln follows and that has the state flag `Flying`:
   capsule's end, axis and radius to the sweep's frame and the rotation to both poses, and hands on a copy of the shape's
   descriptor with the turned centre, which the sweep's hit filter reads.
 
-Kiln first checks that the frame holds what the descriptor says. If it doesn't, nothing is written and
-`creature_control.flight.body` goes off for the session. Sliding, pushing out and the cut of the velocity stay the game's.
+Kiln first checks that the frame holds what the descriptor says. If it doesn't, nothing is written into that cast, and the log
+says once which value differs. After 128 such casts in a row `creature_control.flight.body` goes off for the session. Sliding, pushing out and the cut of the velocity stay the game's.
 
 **About which point it turns.** The engine turns a creature about its origin, between the feet, and has no other point. For
 `FlightVelocity.Pivot` P Kiln adds `(R_before * P - R_after * P) / dt` to the velocity of the step in which it writes

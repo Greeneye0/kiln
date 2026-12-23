@@ -134,7 +134,18 @@ bool body_known = false, hits_known = false;  // this build has the places
 bool step_tried = false, hits_tried = false;
 uint32_t body_reason = KILN_CAP_REASON_SESSION;
 std::string body_why;
-std::atomic<bool> body_faulted{false};
+std::atomic<bool> body_faulted{false}, hook_lost{false};
+// Casts whose frame isn't what their descriptor says stay the game's. The first is kept for the log; that many of them
+// in a row, with not one as Kiln knows it in between, are another game's sweep.
+constexpr uint32_t kMostOdd = 128;
+struct Odd {
+    const char* what = "";
+    float found = 0, expected = 0, width = 0, height = 0, middle = 0;
+};
+enum class OddLog { None, Taken, Ready, Told };
+Odd first_odd;  // written by the one cast that took it, read once it is Ready
+std::atomic<OddLog> odd_log{OddLog::None};
+std::atomic<uint32_t> odd_in_a_row{0};
 gf::Subscription step_sub, end_sub, shape_sub, hits_sub;
 
 KilnStr str(const char* text) { return {text, std::strlen(text)}; }
@@ -231,7 +242,17 @@ void step_ends(const StepEnd& event) {
 }
 
 bool same(float a, float b) { return std::abs(a - b) <= kSame; }
-bool no_rotation(const Quat& q) { return same(q.x, 0) && same(q.y, 0) && same(q.z, 0) && same(q.w, 1); }
+// How far a rotation is from none, by its component that differs most.
+float turned(const Quat& q) { return std::max({std::abs(q.x), std::abs(q.y), std::abs(q.z), std::abs(q.w - 1)}); }
+
+void odd_cast(const Odd& odd) {
+    auto none = OddLog::None;
+    if (odd_log.compare_exchange_strong(none, OddLog::Taken, std::memory_order_acq_rel)) {
+        first_odd = odd;
+        odd_log.store(OddLog::Ready, std::memory_order_release);
+    }
+    if (odd_in_a_row.fetch_add(1, std::memory_order_relaxed) + 1 >= kMostOdd) body_faulted.store(true, std::memory_order_release);
+}
 
 // Before each cast of the sweep: its upright shape and both poses are on its frame, made from the descriptor.
 void cast_begins(ShapeTap::ModifyEvent& event) {
@@ -240,22 +261,34 @@ void cast_begins(ShapeTap::ModifyEvent& event) {
     t_now.centre = centre;
     t_now.has_centre = true;
     if (!t_now.shaped || body_faulted.load(std::memory_order_relaxed)) return;
-    if (centre.y == 0) return;  // the step's third shape, around the feet, of a jump: not the body
+    // The float after the height is how far above the feet the shape begins, never 0 for the two shapes of the body. The
+    // step's third shape has none: a jump's, 0.6 m tall around the shins, as wide as the body. It isn't the body.
+    if (at<float>(event.shape, of.height + static_cast<int64_t>(sizeof(float))) == 0) return;
     auto* frame = static_cast<uint8_t*>(event.frameBase);
     uint8_t* capsule = frame + of.capsule;
     uint8_t* end = frame + of.poses;
     uint8_t* start = end + of.pose_bytes;
     const float width = at<float>(event.shape, of.width), height = at<float>(event.shape, of.height);
-    const float radius = at<float>(capsule, of.radius), axis = at<float>(capsule, of.axis);
+    const float radius = at<float>(capsule, of.radius);
     const auto foot = at<Vec>(capsule, of.foot);
-    // What the descriptor says stands on the frame, where Kiln takes it to be. Anything else is another game's sweep:
-    // nothing is written then, and no flight gets a body any more.
-    if (!(height > width && same(radius, width / 2) && same(axis, height - width) && same(foot.x, 0) && same(foot.z, 0) &&
-          same(foot.y, centre.y - height / 2 + radius) && no_rotation(at<Quat>(capsule, of.rotation)) &&
-          no_rotation(at<Quat>(end, of.pose_rotation)) && no_rotation(at<Quat>(start, of.pose_rotation)))) {
-        body_faulted.store(true, std::memory_order_release);
-        return;
-    }
+    // What the descriptor says stands on the frame, where Kiln takes it to be. Into a cast where it doesn't nothing is written.
+    if (!(height > width)) return odd_cast({"height", height, width, width, height, centre.y});  // a flat cylinder, not a capsule
+    const struct {
+        const char* what;
+        float found, expected;
+    } looks[] = {
+        {"radius", radius, width / 2},
+        {"length", at<float>(capsule, of.axis), height - width},
+        {"foot.x", foot.x, 0},
+        {"foot.y", foot.y, centre.y - height / 2 + radius},
+        {"foot.z", foot.z, 0},
+        {"rotation", turned(at<Quat>(capsule, of.rotation)), 0},
+        {"end pose's rotation", turned(at<Quat>(end, of.pose_rotation)), 0},
+        {"start pose's rotation", turned(at<Quat>(start, of.pose_rotation)), 0},
+    };
+    for (const auto& look : looks)
+        if (!same(look.found, look.expected)) return odd_cast({look.what, look.found, look.expected, width, height, centre.y});
+    if (odd_in_a_row.load(std::memory_order_relaxed)) odd_in_a_row.store(0, std::memory_order_relaxed);
     const Followed& body = *t_now.body;
     set(capsule, of.foot, body.foot);
     set(capsule, of.radius, body.radius);
@@ -307,7 +340,10 @@ void cast_hits(const HitsTap::Event& event) {
     }
 }
 
-void lost(KilnHandle) { body_faulted.store(true, std::memory_order_release); }
+void lost(KilnHandle) {
+    hook_lost.store(true, std::memory_order_relaxed);
+    body_faulted.store(true, std::memory_order_release);
+}
 
 // The step's entry and return, and the shape's place: for a body and for the hits alike.
 void arm_step() {
@@ -383,9 +419,18 @@ void contact_pre(uint64_t next_epoch, uint64_t next_step) {
     step = next_step;
     if (next_epoch != epoch) last.clear();
     epoch = next_epoch;
+    if (odd_log.load(std::memory_order_acquire) == OddLog::Ready) {
+        const Odd& o = first_odd;
+        logf(KILN_LOG_WARN, "a cast of a flying creature's sweep isn't as Kiln knows it and stays the game's: %s is %.4f, expected "
+                            "%.4f (shape %.3f wide, %.3f tall, its middle %.3f above the feet); told once",
+             o.what, o.found, o.expected, o.width, o.height, o.middle);
+        odd_log.store(OddLog::Told, std::memory_order_relaxed);
+    }
     if (body_faulted.load(std::memory_order_acquire) && body_reason == KILN_CAP_REASON_NONE) {
         body_reason = KILN_CAP_REASON_FAULTED;
-        body_why = "the game's sweep isn't as Kiln knows it: creatures fly with the shape they have on foot";
+        body_why = hook_lost.load(std::memory_order_relaxed)
+                       ? "Kiln's hook in the movement step is gone: creatures fly with the shape they have on foot"
+                       : "the game's sweep isn't as Kiln knows it: creatures fly with the shape they have on foot";
         logf(KILN_LOG_WARN, "a flight's own body is off: %s", body_why.c_str());
     }
 }
@@ -515,6 +560,9 @@ void contact_reset_for_test() {
     body_reason = KILN_CAP_REASON_SESSION;
     body_why.clear();
     body_faulted.store(false);
+    hook_lost.store(false);
+    odd_log.store(OddLog::None);
+    odd_in_a_row.store(0);
     t_now = {};
 }
 

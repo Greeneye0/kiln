@@ -4,6 +4,7 @@
 // on the sweep's frame, and then reads shape, poses, masks, centre and hits the way the game's sweep does.
 #include <array>
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <functional>
@@ -29,7 +30,16 @@ KilnOwner g_owner = 77;
 Broker* g_broker = nullptr;
 Layout g_layout{};
 int g_logged = 0;
-void logf(int32_t, const char*, ...) { ++g_logged; }
+std::string g_log;  // the last line
+void logf(int32_t, const char* format, ...) {
+    ++g_logged;
+    char line[512];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(line, sizeof line, format, args);
+    va_end(args);
+    g_log = line;
+}
 bool world_stopping(uint64_t) { return false; }
 }  // namespace kcc
 
@@ -205,9 +215,12 @@ void game_step(void*, void*, void*, void*, void* row, void*, void*, void*, void*
     CHECK(!std::memcmp(config.rest, g_template.rest, sizeof config.rest));
     const Shape terrain = build(config, config.step_voxels, 1), props = build(config, config.step_props, 6);
     if (g_jump_shape) {
-        Shape feet{};
-        feet.width = 0.4f, feet.height = 0.6f;
-        cast(feet, g_from, add(g_from, g_way));
+        // As the game builds it (server 0x3b010): 0.6 m tall, its middle 0.6 m up, no step height, as wide as the config.
+        Shape shins{};
+        shins.centre[1] = 0.6f;
+        shins.width = config.width - 0.005f, shins.height = 0.6f;
+        shins.mask = 0x29;
+        cast(shins, g_from, add(g_from, g_way));
     }
     V from = g_from;
     for (int pass = 0; pass < g_passes; ++pass) {
@@ -467,12 +480,21 @@ void the_body_counts_in_the_air_only() {
     CHECK(stock());
 
     // The small shape around the feet, which the step casts in a jump, stays; the others are the body.
-    pre(&kBody);
-    g_jump_shape = true;
-    move();
-    CHECK(g_casts.size() == 3 && close(g_casts[0].centre, V{}));
-    g_casts.erase(g_casts.begin());
-    CHECK(capsule(kBody, {}) && flight_body_state(nullptr) == KILN_CAP_REASON_NONE);
+    // A wide body makes it a flat cylinder, a thin one a capsule.
+    KilnFlightBody thin = kBody;
+    thin.radius = 0.2f;
+    for (const auto& body : {kBody, thin}) {
+        pre(&body);
+        g_jump_shape = true;
+        move();
+        CHECK(g_casts.size() == 3 && g_casts[0].capsule == (body.radius < 0.3f) && close(g_casts[0].centre, V{0, 0.6f, 0}));
+        if (g_casts[0].capsule) CHECK(std::abs(g_casts[0].height - 0.6f) < 1e-3f && std::abs(g_casts[0].radius - body.radius) < 1e-3f);
+        g_casts.erase(g_casts.begin());
+        CHECK(capsule(body, {}));
+        g_jump_shape = false;
+        pre(&body);
+        CHECK(flight_body_state(nullptr) == KILN_CAP_REASON_NONE && g_logged == 0);
+    }
 }
 
 void a_config_another_hook_gives_stays_the_steps() {
@@ -492,7 +514,7 @@ void a_config_another_hook_gives_stays_the_steps() {
     CHECK(g_seen_config == &scaled);
 }
 
-void another_sweep_turns_the_body_off() {
+void an_odd_cast_stays_the_games() {
     setup();
     actor(kHorse, kFlying);
     g_frame_noise = 0.1f;
@@ -501,14 +523,39 @@ void another_sweep_turns_the_body_off() {
     CHECK(g_casts.size() == 2 && close(g_casts[0].centre, V{0, 2 - 0.005f, 0}, 1e-3f));  // nothing written
     g_frame_noise = 0;
     move();
-    CHECK(stock());
+    CHECK(capsule(kBody, {}));  // the next one has the body again
     pre(&kBody);
+    CHECK(flight_body_state(nullptr) == KILN_CAP_REASON_NONE && g_logged == 1);
+    CHECK(g_log.find("radius is 0.6000, expected 0.5000") != std::string::npos);  // the config's margin: 1.0 wide
+    // However many there are, as long as others are right.
+    for (int i = 0; i < 200; ++i) {
+        g_frame_noise = i % 2 ? 0 : 0.1f;
+        pre(&kBody);
+        move();
+    }
+    pre(&kBody);
+    CHECK(flight_body_state(nullptr) == KILN_CAP_REASON_NONE && g_logged == 1);
+}
+
+void another_sweep_turns_the_body_off() {
+    setup();
+    actor(kHorse, kFlying);
+    g_frame_noise = 0.1f;
     std::string why;
-    CHECK(flight_body_state(&why) == KILN_CAP_REASON_FAULTED && !why.empty() && g_logged == 1);
+    int steps = 0;
+    for (; steps < 1000; ++steps) {
+        pre(&kBody);
+        if (flight_body_state(&why) != KILN_CAP_REASON_NONE) break;
+        move();
+        CHECK(close(g_casts[0].centre, V{0, 2 - 0.005f, 0}, 1e-3f));
+    }
+    CHECK(steps == 64);  // two casts a step
+    CHECK(flight_body_state(&why) == KILN_CAP_REASON_FAULTED && !why.empty() && g_logged == 2);
+    g_frame_noise = 0;
     move();
     CHECK(stock());
     pre(&kBody);
-    CHECK(g_logged == 1);
+    CHECK(g_logged == 2);
 }
 
 void builds_without_the_places() {
@@ -714,6 +761,7 @@ int main() {
     the_body_turns_with_the_creature();
     the_body_counts_in_the_air_only();
     a_config_another_hook_gives_stays_the_steps();
+    an_odd_cast_stays_the_games();
     another_sweep_turns_the_body_off();
     builds_without_the_places();
     a_body_kiln_takes();
