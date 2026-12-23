@@ -571,6 +571,90 @@ fn a_switched_off_library_package_keeps_its_version() {
     }
 }
 
+/// The look `key` of the built overlay.
+fn look(seen: &Seen, key: &str) -> Value {
+    seen.looks["items"].as_array().unwrap().iter().find(|i| i["key"] == format!("{ID}:{key}")).unwrap_or_else(|| panic!("{key}: {}", seen.looks)).clone()
+}
+
+/// The cook's side file of models/hat.glb in the cooked folder `at`.
+fn cooked_hat(at: &Path, attach: &str) {
+    put(&at.join("models_hat.model.json"), &serde_json::to_vec(&json!({ "format": 1, "tool": "modelcook",
+        "guid": modded_looks::derive_guid(ID, "model", "models/hat"), "name": "models/hat", "attach": attach })).unwrap());
+}
+
+/// The overlay is made before the mod is cooked (the usual order: the cook runs in the background), and only the cooked
+/// file says where the hat sits (its look is in code, its model step in no "worn" step): once it is there, the hat has its
+/// joint. A folder's cooked files are in it, a package's where the game unpacks it (`data`).
+fn cooked_later(how: As, data_dir: Option<&str>) {
+    let tag = format!("later-{how:?}-{}", data_dir.is_some());
+    let s = setup(&tag, PathMode::Copy);
+    let game = &s.game.path;
+    let mut files = mod_files("1.0.0");
+    replace(&mut files, "blocks/races.json", r#""attach":"Head""#, r#""like":"x""#);
+    let at = lay(&files, &game.join("kiln/mods"), how);
+    report(game);
+    if let Some(d) = data_dir {
+        put(&game.join("kiln/profile.json"), json!({ "dropins": true, "dataDir": d, "mods": { "kiln": [] } }).to_string().as_bytes());
+    }
+    let (inp, _, seen) = build(&s, Some(&s.game));
+    assert_eq!(look(&seen, "hat")["model"]["attach"], Value::Null, "{tag}: nothing says it yet");
+    match how {
+        As::Folder => cooked_hat(&at.join("assets/cooked"), "Head"),
+        As::Package => {
+            let content = game.join("kiln").join(data_dir.unwrap_or("data")).join(ID).join(".kiln-content");
+            // what a cook made of another version of the package says nothing of this one
+            cooked_hat(&content.join("f".repeat(64)).join("assets/cooked"), "Chest");
+            let (_, _, seen) = build(&s, Some(&s.game));
+            assert_eq!(look(&seen, "hat")["model"]["attach"], Value::Null, "{tag}: another version's cook");
+            let sha = kiln_manage::hash::sha256_file(&at).unwrap().0;
+            assert!(modded::current(&modded::collect_inputs(&s.dirs, Some(&s.game)), &s.art));
+            cooked_hat(&content.join(sha).join("assets/cooked"), "Head");
+        }
+    }
+    assert!(!modded::current(&inp, &s.art), "{tag}: the cook came after the overlay");
+    let (_, info, seen) = build(&s, Some(&s.game));
+    assert_eq!(look(&seen, "hat")["model"], json!({ "gltf": "modded/looks/race-pack/models/hat.glb", "morphs": [], "attach": "Head" }), "{tag}");
+    assert_eq!(info.problems, Vec::<String>::new(), "{tag}");
+}
+
+#[test]
+fn a_cook_after_the_overlay_gives_a_folder_its_attach_point() {
+    cooked_later(As::Folder, None);
+}
+
+#[test]
+fn a_cook_after_the_overlay_gives_a_package_its_attach_point() {
+    cooked_later(As::Package, None);
+    cooked_later(As::Package, Some("profiles/p/data"));
+}
+
+/// Before any cook the mod's own files say where a rigid model sits: a "worn" step of assets/cook.json (looks in code), which
+/// wins over a block that names the same file, as in the cook; and they win over what an older cook left.
+#[test]
+fn the_mods_own_files_give_the_attach_point_before_a_cook() {
+    for how in [As::Folder, As::Package] {
+        let s = setup(&format!("own-attach-{how:?}"), PathMode::Copy);
+        let mut files = mod_files("1.0.0");
+        let at = s.game.path.join("kiln/mods");
+        report(&s.game.path);
+        // the block alone, with an older cook's file beside it
+        let side = json!({ "guid": modded_looks::derive_guid(ID, "model", "models/hat"), "name": "models/hat", "attach": "Chest" });
+        files.insert("assets/cooked/models_hat.model.json".into(), side.to_string().into_bytes());
+        lay(&files, &at, how);
+        assert_eq!(look(&build(&s, Some(&s.game)).2, "hat")["model"]["attach"], "Head", "{how:?}: the block");
+        // the recipe names it too
+        files.insert("assets/cook.json".into(), br#"{ "steps": [{ "op": "worn", "model": "models/hat.glb", "attach": "HandL" }] }"#.to_vec());
+        lay(&files, &at, how);
+        assert_eq!(look(&build(&s, Some(&s.game)).2, "hat")["model"]["attach"], "HandL", "{how:?}: the recipe");
+        // the recipe alone: a look in code
+        replace(&mut files, "blocks/races.json", r#""attach":"Head""#, r#""like":"x""#);
+        files.remove("assets/cooked/models_hat.model.json");
+        let _ = std::fs::remove_dir_all(at.join(ID));
+        lay(&files, &at, how);
+        assert_eq!(look(&build(&s, Some(&s.game)).2, "hat")["model"]["attach"], "HandL", "{how:?}: a look in code");
+    }
+}
+
 /// What a big mod list costs (about 460 MB in 8 packages of 2000 entries): run by hand in a release build, it prints times.
 #[test]
 #[ignore = "a measurement"]
