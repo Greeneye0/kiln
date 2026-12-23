@@ -102,7 +102,8 @@ struct Bundle {
 struct FieldInfo {
     uint32_t id = 0;
     std::string name;
-    uint32_t type = 0;  // KILN_REGISTRY_TYPE_* (0 = any)
+    uint32_t type = 0;     // KILN_REGISTRY_TYPE_* (0 = any)
+    bool restore = false;  // KILN_GATE_F_RESTORE: binder keeps the value itself (no game save behind it)
 };
 struct FieldTable {
     std::string registry, schema;
@@ -200,6 +201,15 @@ struct Core {
     // Whether a matched live key names its thing now for the field's binder (a character not in game: false). A removal
     // waits for it (the core could not compare-before-write and would drop the record). Default: yes.
     virtual bool alive(const std::string& /*registry*/, uint32_t /*lock_id*/, const Key&) { return true; }
+    // Whether the field's value lives only in Kiln (KILN_GATE_F_RESTORE: no game save behind it). A keep-on-removal
+    // record of such a field stays set aside while its mod is missing instead of being dropped.
+    virtual bool restore_field(const std::string& registry, uint32_t lock_id) {
+        FieldTable t;
+        if (!fields(registry, t)) return false;
+        for (const FieldInfo& f : t.fields)
+            if (f.id == lock_id) return f.restore;
+        return false;
+    }
     // A record was set aside at this load (its key matched nothing, its mod failed to load, ...): for the core's report.
     virtual void note_parked(const std::string& /*registry*/, const std::string& /*key*/, const std::string& /*mod*/,
                              const std::string& /*why*/) {}
@@ -241,6 +251,8 @@ public:
     const std::vector<ReportRow>& rows() const { return rows_; }
     size_t carried() const { return pending_.size(); }
     size_t waiting() const;
+    // Sorted unique mod ids whose saved values wait because those mods are not installed (parked "owner_missing").
+    std::vector<std::string> missing_owners() const;
     uint32_t session_only() const { return session_only_; }
 
 private:
