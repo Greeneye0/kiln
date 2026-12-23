@@ -12,8 +12,8 @@ Below: the choices the translation made, its glossary, and what a native speaker
 it-IT loca table (read from an installed client's `enshrouded.kfc`, the same texts Kiln reads at runtime): the
 "(game)" rows below are the game's wording; change them only if the game changes them.
 
-Files: `launcher/src/i18n/it.json` (9,768 texts as of 2026-12-23) and `runtime/locales/it.json` (1,469 texts as of
-2026-12-06), every English text.
+Files: `launcher/src/i18n/it.json` (9,768 texts as of 2026-12-23) and `runtime/locales/it.json` (1,849 texts as of
+2026-12-23), every English text.
 These file totals count each plural form separately.
 `language.name`: "Italiano". Supplied plural forms: `one`, `other`. Italian's CLDR `many` (whole millions in the
 launcher) uses the same wording as `other`, which Kiln uses as the fallback; decimals also use `other`.
@@ -124,7 +124,7 @@ Buttons use the imperative ("Salva", "Aggiorna"); status lines use past particip
 | unbound | Non assegnato | (game) "Unassigned" |
 | D-pad / stick | croce (direzionale) / levetta | (game) "stick" = levetta |
 | the Gate (Kiln's registry) | il Gate | |
-| hold (live value) | blocco; "held by" = bloccato da | as in the launcher's registry page |
+| hold (live value) | blocco; "held by" = bloccato da; "Holds" over a mod's name = "Lo blocca" | as in the launcher's registry page |
 | conflict / overlap | conflitto / sovrapposizione | |
 | hosting (your world) | Stai ospitando; host | |
 | mod sync | sincronia mod | short label |
@@ -144,6 +144,30 @@ Buttons use the imperative ("Salva", "Aggiorna"); status lines use past particip
 | notice (the launcher's live strip) | avviso | |
 | release notes | note sulla versione | |
 | voiceover | voci fuori campo | |
+| Kiln Launcher (named in a game text) | il Kiln Launcher | the launcher's own name for itself; never "launcher di Kiln" |
+| part (of the HUD) | parte (f.) | "Spostata", "Nascosta" agree with it; the caption over the chosen one is "Selezione", like "Nessuna selezione" |
+| nudge / resize (HUD key hints) | Sposta / Ridimensiona | "Ritocca" reads as retouching, "Scala" is unclear as a key hint |
+| arrange (the HUD); snap | disporre ("Disponi l'HUD"); aggancio | layout = disposizione |
+| discard (changes); reset (a place, a bar) | scartare; ripristinare | |
+| player bars | barre del giocatore: barra salute / mana / vigore | (game) words for the three |
+| status list (of effects) | elenco effetti | |
+| line box (on the HUD) | riquadro di testo | |
+| screen anchors: top left ... bottom right | "in alto a sx" ... "in basso a dx"; "centro in alto", "centro in basso" | "sx" / "dx" and the short centre forms fit the narrow list |
+| UI placement (saved window positions) | posizioni (delle finestre) | |
+| HUD parts | Vitali, Potenziamenti, Barra delle azioni, Bussola, Timer del Manto, Traccia missione, Ossigeno, Registro bottino, Barra salute boss, Mirino, Chat, Notifiche, Multi-attrezzo | (game) words where the game names the part |
+| debuffs | svantaggi | (game) |
+| mining damage | danno estrazione | (game) "Mining Damage" |
+| color palettes | tavolozze di colori | (game) |
+| gem slot | slot gemma | |
+| round trip (network) | latenza | |
+| On / Off (a switch in the game) | Attivo / Spento | the launcher's words; a mod's own state is Accesa / Spenta, singular (the Mods page uses one text for the filter tab and the row's badge) |
+| chat log | log della chat | the launcher's word |
+| translucent | trasparente | the launcher's word |
+| usage (of a command) | sintassi | |
+| failed (an engine, a loader, the upscaler) | ha dato errore / "Errore di ..." | never "ha fallito" |
+| step aside for (a tool) | Kiln si fa da parte per ...; spento per ... | the text that fills {tools} starts with its own article, so no "a {tools}" |
+| frame (graphics) | fotogramma | |
+| Shift (key) | Maiusc in a sentence; "Shift" in a combination written with + (Ctrl+Shift+R) | Kiln shows keys by their English names |
 
 The Steam labels above and "Opzioni di avvio" (Launch Options) were checked against the installed client's Italian
 UI resources on 2026-12-06; they quote Steam's wording rather than translating the English labels literally.
@@ -157,6 +181,8 @@ UI resources on 2026-12-06; they quote Steam's wording rather than translating t
 - **"Lit / Out" flame wording** (servers Mods page, mod lists): rendered as Accesa / Spenta, so the flame image is weaker than in English.
 - `servers.list.namePlaceholder` "Ember Isles" became "Isole di Brace" (a sample server name).
 - `checks.verdict` PASS / FAIL as "OK" / "KO" (short, common in Italian test talk).
+- **New on 2026-12-23, in game (machine drafts)**: the screens that arrange the HUD and the player bars. Look first at
+  "Vitali" and "Barra delle azioni" (the game's labels; its tutorials also say "barra di uso rapido"), "Pannello ed effetti" for "Panel and status list", and the "sx" / "dx" short forms of the anchors.
 - English `servers.head.stoppedKiln` / `stopped` look cut ("Start runs it ."): translated as written, without the stray space.
 - Two texts were reworded only to pass the link check (the checker reads "file:" as a URL scheme): `settings.upscalers.gameRunning`, `community.send.check.zipHint`, and in game `catalog.file.unreadable`, `shroudforge.files_unreadable`. Avoid writing "file:" in future edits.
 - **New on 2026-12-23 (machine drafts)**: look first at "Tieni / Azzera / Fissa" on a server character's parts,
@@ -175,7 +201,9 @@ UI resources on 2026-12-06; they quote Steam's wording rather than translating t
 ## Not translated yet
 None on 2026-12-23: the 296 launcher texts added since 2026-12-06 (server characters, locked settings, the live notice
 strip, a mod's declared integrations, runtime parts) were filled with machine drafts that follow this glossary, and
-`runtime.part.admin`, whose English had changed, was translated again.
+`runtime.part.admin`, whose English had changed, was translated again. The same day the 183 texts English had gained
+in game (mostly arranging the HUD and the player bars) were filled the same way, and the older in-game texts were read
+again against the English, this glossary and the launcher.
 
 Before that, none on 2026-12-06: the texts English had gained since this translation (1,173 launcher texts, mostly the newer admin
 pages: bases, teams, raids, spawners, the servers overview and activity; 455 in game, mostly the settings, tools,
@@ -200,4 +228,8 @@ Italian runs longer; most are under ~130%, these are clearly over and worth a lo
 - `shell.serverNav.serverCharacters` "Personaggi del server", `admin.locks.tabLocks` "Bloccate per i giocatori",
   `liveNotice.pillNexusUpdate` "NUOVA VERSIONE SU NEXUS"
 - In game: `mods.details.load_order` "ORDINE DI CARICAMENTO", `checks.key.pass` "Segna come superato il controllo in corso"
+- In game, on the HUD screens: `gamehud.part.hotbar` "Barra delle azioni", `gamehud.part.boss` "Barra salute boss",
+  `hudarrange.x` / `.y` "Da sinistra" / "Dall'alto", `hudarrange.hint.nosnap` "Senza aggancio", `hint.scale` "Ridimensiona",
+  `config.all_defaults` "Ripristina i predefiniti",
+  `hudpage.arrange` "Disponi sullo schermo"
 - Deck tab `deck.app.tabs.settings` shortened to "Impostaz." and `addMods` to "Aggiungi" to fit.
