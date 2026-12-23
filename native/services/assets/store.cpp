@@ -388,6 +388,7 @@ struct ResItem {
     bool replaces = false;                 // an override of a key the game lacks: served in place of the new resource another owner
                                            // made, under its handle, else skipped (replace_made_locked, at every rebuild)
     KilnOwner maker = 0;                   // the owner of that resource; 0: none is served
+    uint32_t put_world = 0;                // g_world_run at the put
 };
 struct BlobItem {
     KilnOwner owner;
@@ -423,6 +424,26 @@ struct IconItem {
 };
 
 std::vector<ResItem> g_items;
+// The worlds that run now, a bit per kind, and which run of worlds it is: a new number when the first of them starts, 0 while none
+// runs (store_world). A hosted game's server world and client world are one run.
+std::mutex g_world_mu;  // leaf
+uint32_t g_worlds_up = 0, g_world_runs = 0;
+std::atomic<uint32_t> g_world_run{0};
+std::unordered_set<Key, KeyHash> g_late_said;  // under g_mu: keys whose override in a running world was named in kiln.log
+// The kinds whose registry takes its pointer in a world's first frame and never asks again in that world, so an override put while it
+// runs is always too late (FNV-1a of the type's name; docs/re/content.md "Two loader shapes"). Items, action sequences and perks are
+// asked for a frame later: a dedicated server's OnLoad is still in time for them, so nothing is said about those.
+constexpr uint32_t type_hash_of(std::string_view name) {
+    uint32_t h = 0x811c9dc5u;
+    for (char c : name) h = (h ^ static_cast<uint8_t>(c)) * 0x01000193u;
+    return h;
+}
+constexpr uint32_t kHeldKinds[] = {
+    type_hash_of("keen::ecs::TemplateResource"),       type_hash_of("keen::BalancingTable"),
+    type_hash_of("keen::BuffTypeCollectionResource"),  type_hash_of("keen::enemy::EnemyArsenalResource"),
+    type_hash_of("keen::SkillTreeResource"),           type_hash_of("keen::RecipeRegistryResource"),
+};
+static_assert(kHeldKinds[0] == 0x39768775u && kHeldKinds[1] == 0x9398e747u);  // docs/re/gamedata.md
 std::atomic<uint32_t> g_vfx_capacity{2048};
 bool g_vfx_known = false, g_vfx_ready_started = false;
 std::string g_vfx_why = "original VFX census not initialized";
@@ -638,6 +659,7 @@ void add_served(ResSnap* s, const ResItem& it, const ResSnap* known) {
     // What the game does not get (skipped, a refused VFX) must not be read or served, nor hide what is served for the key.
     if (it.skipped || (it.key.type == kVfxType && !it.handle)) return;
     Served sv{it.bytes, it.size, it.handle, it.is_new, it.registration, it.gen};
+    sv.put_world = it.put_world;
     if (it.key.type == kVfxType) {
         // an override of another owner's VFX (replace_made_locked) takes no place in the game's list: the place stays that owner's
         const auto made = it.replaces ? s->keys.find(it.key) : s->keys.end();
@@ -826,6 +848,7 @@ void put_resource_copy_locked(KilnOwner owner, const Key& k, const uint8_t* copy
             it.skipped = false, it.skip_why.clear();
             it.ctx = std::move(ctx);
             it.gen = gen;
+            it.put_world = g_world_run.load(std::memory_order_acquire);
             if (k.type == kVfxType) g_vfx_held_stale = true;  // it may hold a slot now that it did not, or no longer
             return;
         }
@@ -836,6 +859,7 @@ void put_resource_copy_locked(KilnOwner owner, const Key& k, const uint8_t* copy
     it.registration = ++g_next_resource_registration;
     it.ctx = std::move(ctx);
     it.gen = gen;
+    it.put_world = g_world_run.load(std::memory_order_acquire);
     g_items.push_back(std::move(it));
 }
 
@@ -1523,8 +1547,26 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
             for (size_t i : g_item_at[k])
                 if (g_items[i].owner == owner && g_items[i].vfx_refused) r = KILN_ERR_UNAVAILABLE;
     }
+    // A whole resource replaced while a world runs: the game's registries hold the one they got, and nothing says so but this line
+    bool late = false;
+    if ((flags & KILN_ASSET_PUT_OVERRIDE) && !(flags & KILN_ASSET_PUT_GAME_LAYOUT) && r == KILN_OK &&
+        g_world_run.load(std::memory_order_acquire) && std::find(std::begin(kHeldKinds), std::end(kHeldKinds), k.type) != std::end(kHeldKinds)) {
+        ReadGuard g;
+        const ResView* v = g_res.load(kEbrLoad);
+        const Served* sv = v ? v->key(k) : nullptr;
+        late = sv && sv->data == copy && !sv->is_new && g_late_said.insert(k).second;
+    }
+    std::string who;
+    if (late)
+        who = !mod.empty() ? "mod " + std::string(mod)
+              : scope && !scope->mod.empty() ? "mod " + scope->mod
+                                             : "owner " + std::to_string(static_cast<unsigned long long>(owner));
     lock.unlock();
     publish_omissions(reports);
+    if (late)
+        LOGW("assets: %s replaced the whole resource %s while a world runs: the game keeps the one it read when this world started, so "
+             "what uses it (creatures, for a template) changes from the next world on",
+             who.c_str(), key_str(k).c_str());
     return r;
 }
 
@@ -1620,6 +1662,28 @@ KilnResult op_resource_data(const KilnAssetKey* key, const void** ptr, size_t* l
     *ptr = sp.data;
     *len = static_cast<size_t>(sp.size);
     return KILN_OK;
+}
+
+void store_world(uint32_t kind, bool started) {
+    std::lock_guard lock(g_world_mu);
+    const uint32_t bit = kind < 32 ? 1u << kind : 0;
+    const uint32_t before = g_worlds_up;
+    g_worlds_up = started ? before | bit : before & ~bit;
+    if (!before && g_worlds_up) g_world_run.store(++g_world_runs, std::memory_order_release);
+    else if (!g_worlds_up) g_world_run.store(0, std::memory_order_release);
+}
+
+bool store_resource_late(const KilnAssetKey* key) {
+    const uint32_t run = g_world_run.load(std::memory_order_acquire);
+    if (!key || !run) return false;
+    Key k;
+    std::memcpy(k.g, key->guid, 16);
+    k.type = key->type;
+    k.part = key->part;
+    ReadGuard g;
+    const ResView* v = g_res.load(kEbrLoad);
+    const Served* sv = v ? v->key(k) : nullptr;
+    return sv && !sv->is_new && sv->put_world == run;
 }
 
 int32_t op_resource_is_new(const KilnAssetKey* key) {

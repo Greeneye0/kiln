@@ -1782,6 +1782,62 @@ void streamed_sounds(KilnOwner manifest) {
 }  // namespace
 #endif
 
+// Which override came while the worlds that run now were running (store_world, store_resource_late): the game's registries hold what was
+// served before it. A whole resource of a kind they hold is said once per key; any other kind, a new resource and a put with no world
+// running say nothing.
+void late_overrides() {
+    bool ok;
+    const uint32_t held = type_hash("keen::ecs::TemplateResource", &ok), other = 0x0badf14eu;
+    const KilnOwner a = 231, b = 232;
+    uint32_t next = 1;
+    auto fresh_key = [&](uint32_t type, bool game) {
+        char g[40];
+        std::snprintf(g, sizeof g, "1a7e0000-0000-4000-8000-%012x", next);
+        const Key k = key(g, type);
+        if (game) g_game[k] = {0x5f000u + next, "GAME"};
+        ++next;
+        return k;
+    };
+    auto late = [](const Key& k) {
+        const KilnAssetKey q = ak(k);
+        return store_resource_late(&q);
+    };
+    auto said = [&](size_t from, const Key& k) {
+        size_t n = 0;
+        for (size_t i = from; i < g_log.size(); ++i)
+            n += g_log[i].find(key_str(k)) != std::string::npos && g_log[i].find("from the next world on") != std::string::npos;
+        return n;
+    };
+    const Key early = fresh_key(held, true), during = fresh_key(held, true), plain = fresh_key(other, true), made = fresh_key(held, false),
+              nobody = fresh_key(held, true);
+    size_t from = g_log.size();
+    check(put(a, early, "EARLY", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && !late(early) && said(from, early) == 0,
+          "late: an override put while no world runs is not late, and nothing is said");
+    store_world(KILN_WORLD_SERVER, true);
+    check(!late(early) && !late(nobody), "late: a world starts: neither it nor the game's own is late");
+    check(put(a, during, "ONE", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && late(during) && said(from, during) == 1,
+          "late: put while the world runs: late, said once");
+    check(put(a, during, "TWO", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && put(b, during, "THREE", KILN_ASSET_PUT_OVERRIDE) == KILN_OK &&
+              late(during) && said(from, during) == 1,
+          "late: put again, by another mod too: still one line for the resource");
+    check(put(a, plain, "PLAIN", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && late(plain) && said(from, plain) == 0,
+          "late: a kind the game's registries do not hold: late, but not said");
+    check(put(a, made, "MADE", KILN_ASSET_PUT_NEW) == KILN_OK && !late(made) && said(from, made) == 0, "late: a new resource is not");
+    check(put(b, early, "OVER", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && late(early), "late: another mod's over the early one is");
+    check(remove(b, early) == KILN_OK && !late(early), "late: and the early one is not, once that goes");
+    store_world(KILN_WORLD_CLIENT, true);
+    check(late(during), "late: a hosted game's second world is the same run");
+    store_world(KILN_WORLD_SERVER, false);
+    check(late(during), "late: one of the two worlds still runs");
+    store_world(KILN_WORLD_CLIENT, false);
+    check(!late(during), "late: no world runs");
+    store_world(KILN_WORLD_SERVER, true);
+    check(!late(during), "late: the next world reads it from its start");
+    store_world(KILN_WORLD_SERVER, false);
+    op_revert_owner(a), op_revert_owner(b);
+    std::erase_if(g_game, [&](const auto& g) { return g.first.type == other || key_str(g.first).find("1a7e0000-0000") != std::string::npos; });
+}
+
 int main(int argc, char** argv) {
     KilnApi api{};
     api.log = log_line;
@@ -2460,6 +2516,9 @@ int main(int argc, char** argv) {
 #ifndef KILN_ASSETS_VFX_BASELINE
     streamed_sounds(manifest);
 #endif
+
+    std::puts("-- 18: overrides put while a world runs");
+    late_overrides();
 
     run_fast_path_and_ebr_tests();
 

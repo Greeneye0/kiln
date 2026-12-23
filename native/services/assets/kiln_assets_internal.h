@@ -28,12 +28,18 @@
  * SoundResource it serves, KILN_ASSETS_SOUND_*. UNKNOWN: no sound Kiln serves a blob for (a game sound, a take of 1 s or
  * less), a start where Kiln cannot see the game's reads (the content file on disk), or a sound a reload gave other bytes after
  * its earlier ones were read (the game may play those). UNREAD: no read since the start: it cannot have been heard. Any thread.
+ *
+ * resource_late(key) (appended for 1.0; check header.size): 1 when what `key` serves is an override that was put while the worlds
+ * that run now were already running, else 0. The game's registries ask for a resource once per world and keep the pointer, so in
+ * this world they hold what was served before it. kiln.content writes a field edit into the served block when this says 0, and
+ * serves an edited copy when it says 1 (resource_rules.cpp). Any thread, lock-free; never throws.
  */
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
 
 #include "kiln_api.h"
+#include "services/kiln_assets.h"
 
 #define KILN_ASSETS_INTERNAL_SERVICE "kiln.internal.assets"
 #define KILN_ASSETS_INTERNAL_VERSION 1u
@@ -53,6 +59,7 @@ typedef struct KilnAssetsInternalApi {
     uint32_t(KILN_CALL* carry_now)(const void* data, size_t offset, size_t length); /* 0.2.0-dev.32.14 */
     uint32_t(KILN_CALL* carry_scalars)(const void* data, size_t offset, size_t length, size_t stride, size_t count); /* 0.2.0-dev.32.14 */
     uint32_t(KILN_CALL* sound_take)(const uint8_t* sound_guid); /* 16 bytes; 0.2.0-dev.33.27 */
+    uint32_t(KILN_CALL* resource_late)(const KilnAssetKey* key);       /* 1.0 */
 } KilnAssetsInternalApi;
 
 #ifdef __cplusplus
