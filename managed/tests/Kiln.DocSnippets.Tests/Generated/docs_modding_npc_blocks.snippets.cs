@@ -18,7 +18,7 @@ public override void OnLoad()
     });
 }
 
-// one creature that is there already; Ai.Reset(path) gives it its template's number back
+// one creature that is there already; Reset(path) in place of Set gives it its template's number back
 void WadesDeeper(EntityId creature) => Creatures.Of(creature).Ai.Set("Locomotion.waterConfig.minSwimWaterDepth", 1.6);
 #line default
 #pragma warning restore KILN121
