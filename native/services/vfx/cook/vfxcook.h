@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "../texture_pool.h"
 #include "contenthash.h"
 #include "nlohmann/json.hpp"
 
@@ -523,7 +524,7 @@ struct BuiltTexture {
     Guid guid;
     Bytes resource, blob;
     ContentHash hash;
-    uint32_t width = 0, height = 0, levels = 0;
+    uint32_t width = 0, height = 0, levels = 0, ranges = 0;  // ranges: mipChainContentRanges
 };
 
 // PNG -> BC7 mip chain -> RenderTextureResource. Power of two, kMinTextureSide..kMaxTextureSide, or it says why not.
@@ -569,6 +570,7 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
 // ---- a whole set of mods ---------------------------------------------------------------------------------------------------------
 struct ModInput {
     std::string id;   // the manifest's id
+    std::string name = {};  // the manifest's name, for lines a player reads; empty: the id
     std::string dir;  // UTF-8, the mod's folder: textures are relative to it
     std::string side = "both", clients = "mod";
     // (file name for messages, text of a blocks/*.json or a pending definition)
@@ -686,6 +688,8 @@ struct CookResult {
     uint32_t materials_carried = 0;                      // maps from the texture cache by a carried MaterialRecord
     std::vector<std::string> carry_notes;                // why a material with a carried record was built in full
     uint64_t used_mesh_bytes = 0;
+    // Every texture served for mods' effects (their particles' PNGs): what the game's effect texture pool has to hold.
+    std::vector<kvx::texpool::Texture> effect_textures;
     GameCounts game;
     Capacity capacity;
 };

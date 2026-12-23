@@ -10653,6 +10653,12 @@
         "sequence": "Sekwencje akcji: wolne {sequenceLeft} z {sequenceOf}.",
         "sequenceUsers": "Najwięcej sekwencji akcji używają: {sequenceUsers}."
       },
+      "effect-textures": {
+        "title": "Niewidzialne efekty: brak miejsca na ich tekstury",
+        "text": "Gra trzyma tekstury wszystkich efektów w jednym bloku pamięci graficznej i nie wszystkie się zmieściły. Część efektów, z gry lub z moda, pozostaje niewidzialna.",
+        "texture": "Pierwsza, która się nie zmieściła: {texture}.",
+        "mods": "Mody z największą liczbą tekstur efektów: {mods}."
+      },
       "missing-content": {
         "title": "Świat został wczytany bez treści z modów, z którymi go zapisano",
         "text": "Świat zapisano z tymi rzeczami z modów, a ten start ich nie ma. To, co z nich było w świecie, gra pominęła razem z całą zawartością, a następny zapis świata czyni to ostatecznym. Jeśli mod został usunięty celowo, nie trzeba nic robić.",
@@ -10715,6 +10721,7 @@
       },
       "runtime-in-library": "Jeśli którekolwiek z tych bibliotek DLL zostały dodane do profilu, najpierw usuń je z profilu.\nZamknij Enshrouded, następnie otwórz Ustawienia > Mody i profile > Biblioteka i kliknij Wyczyść, aby usunąć nieużywane kopie.",
       "creature-room": "Aby zobaczyć, ile używa każdy mod, administrator wpisuje na czacie /kiln.templates.\nJeśli brakuje stworzeń z moda lub nie reagują, wyłącz albo usuń jeden z modów, które używają najwięcej, i uruchom ponownie.",
+      "effect-textures": "Zamknij grę i uruchom ją ponownie. To, co się nie zmieściło, wczyta się od nowa.\nZaktualizuj mody: nowsza wersja może mieć mniejsze tekstury.\nJeśli efekty nadal są niewidzialne, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
       "missing-content": {
         "copied": "Zamknij grę albo zatrzymaj serwer. Nie graj wcześniej dalej w tym świecie: kopia nie zawiera niczego, co dzieje się później.\nZainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nNa stronie zapisów (dla serwera: na jego stronie Kopie zapasowe) przywróć kopię oznaczoną „kopia ochronna treści z modów”. Przywraca tylko ten świat.\nUruchom ponownie przez Kiln.",
         "notCopied": "Zanim zagrasz dalej, skopiuj folder zapisów w bezpieczne miejsce: w jego folderze „backup” są starsze zapisy samej gry.\nZainstaluj ponownie brakujący mod. Jeśli jest zainstalowany, ale miał błędy, zaktualizuj go lub napraw.\nJeśli rzeczy zniknęły, przywróć zapis sprzed tego, a potem uruchom ponownie przez Kiln.",

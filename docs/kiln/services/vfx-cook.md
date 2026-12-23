@@ -189,12 +189,15 @@ The report is JSON. The result is `KILN_OK`, `KILN_ERR_INVALID_ARGUMENT` when so
               "meshes": { "game": 655, "mods": 1, "capacity": 1024 },
               "meshBytes": { "game": 17789548, "mods": 140, "capacity": 17825792, "margin": 16384 },
               "sounds": { "game": 6, "mods": 0, "capacity": 16 },
-              "curves": { "game": 8, "mods": 0, "capacity": 16 } } }
+              "curves": { "game": 8, "mods": 0, "capacity": 16 },
+              "effectTextures": { "mods": 1441792, "textures": 1 } } }
 ```
 
 - `notes`: what a block chose on purpose and is still worth knowing (`gameSpriteModule`). Kiln.Blocks logs only the `warnings`.
 - `status`: `"registered"` means the game has this block with this definition; `"pending"` means it's there from the next start. A block with errors isn't listed.
 - `stopAfterSeconds`: a conservative one-shot lifetime: delay, duration, longest particle life and spawn time at count=16. `Vfx.PlayAt` without a `lifetime` applies it on its own. It's absent when `loops` is true: such an effect keeps the rule for other VFX ([vfx.md](vfx.md)), so pass `Vfx.UntilStopped` to keep it going.
+- `budget.effectTextures` (since 0.2.0-dev.33.28): the textures of this document's effects, in bytes of the game's effect texture pool at full size, and
+  how many there are ([effect textures](../modding/vfx.md#effect-textures)).
 - `budget`: this document alone, against the game's numbers. The boot count over all mods is what decides; `build_status` returns it in the same shape, with `"fingerprint"`.
 - The manifest rule (`clients`) is checked at boot, not here. A pending file stays until deleted, even if the mod stops defining that block.
 

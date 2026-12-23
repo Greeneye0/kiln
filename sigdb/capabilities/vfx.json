@@ -13,12 +13,12 @@
       "writes": [
         {
           "what": "blocks' VFX registered",
-          "at": "native/services/vfx/boot.cpp:910"
+          "at": "native/services/vfx/boot.cpp:915"
         }
       ],
       "evidence": [
-        "native/services/vfx/boot.cpp:910",
-        "native/services/vfx/boot.cpp:1747"
+        "native/services/vfx/boot.cpp:915",
+        "native/services/vfx/boot.cpp:1754"
       ],
       "confidence": "guess",
       "note": "blocks' VFX registered into the game's VFX resources at boot"
@@ -318,6 +318,59 @@
       ],
       "confidence": "guess",
       "note": "VFX requests relayed over Kiln's channel"
+    },
+    "vfx.texture_memory": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.vfx",
+      "class": 1,
+      "confidence": "checked",
+      "evidence": [
+        "native/services/vfx/texture_pool_hook.cpp:59"
+      ],
+      "note": "the size of the graphics memory, which bounds what vfx.texture_pool adds"
+    },
+    "vfx.texture_pool": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.vfx",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "vfx.texture_memory"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "vfx/TextureLoaderCreate",
+          "mode": "steer",
+          "at": "native/services/vfx/texture_pool_hook.cpp:141"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the pool size in the settings the effects' texture loader is made with (its caller's frame), for the length of the call",
+          "via": [
+            "vfx/TextureLoaderCreate"
+          ],
+          "constants": [
+            "vfx/texture_config.pool",
+            "vfx/texture_config.skip",
+            "vfx/texture_config.slots"
+          ],
+          "at": "native/services/vfx/texture_pool_hook.cpp:85"
+        }
+      ],
+      "evidence": [
+        "native/services/vfx/texture_pool_hook.cpp:85",
+        "docs/re/vfx.md:1005"
+      ],
+      "note": "Only when mods bring effect textures. A pool the device refuses is asked for once more at the game's own size: the constructor destroys the loader it could not finish."
     }
   }
 }
