@@ -603,6 +603,10 @@ public static unsafe class ContentSync
     {
         var table = Content.GD;
         if (table == null || table->Status == null) return "";
+        // The client looks once a second. The status walks the whole game-data store for every section (10 ms in a hosted
+        // world with mods), and the count of this one section says the same: ready, available, one entry. It is also 0 off
+        // the game's thread and on anything else it cannot answer, so the status is asked then.
+        if (table->Count != null && table->Count((uint)GameDataSection.Balance) == 1) return "1";
         try
         {
             using var doc = JsonDocument.Parse(Content.GameDataStatus());

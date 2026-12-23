@@ -33,6 +33,8 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     private static bool _programNew, _changeProgramDuringRead;
     private static nint _program, _nextProgram, _programForRead;
     private static string _definitions = "[]";
+    private static int _statusCalls;
+    private static uint _balanceCount = 1;
     private static Action? _duringExport;
     private static uint _hostPlayer;
     private static bool _hostingSession = true;
@@ -112,8 +114,14 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     private static int FakeDefinitions(byte* buffer, nuint cap, nuint* length) => CopyJson(_definitions, buffer, cap, length);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int FakeGameDataStatus(byte* buffer, nuint cap, nuint* length) =>
-        CopyJson("{\"ready\":true,\"sections\":{\"balance\":{\"available\":true,\"count\":1}}}", buffer, cap, length);
+    private static int FakeGameDataStatus(byte* buffer, nuint cap, nuint* length)
+    {
+        _statusCalls++;
+        return CopyJson("{\"ready\":true,\"sections\":{\"balance\":{\"available\":true,\"count\":1}}}", buffer, cap, length);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint FakeGameDataCount(uint section) => section == (uint)GameDataSection.Balance ? _balanceCount : 0;
 
     // kiln.assets: no program of the document is a new one (a server whose mods made none), so the programs pass reads the whole
     // document and adds nothing, as on fafawanji's server
@@ -201,7 +209,9 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
     private void Setup(uint version)
     {
         _registryExport = null; _exports = 0; _exportRevision = 1; _balanceRevision = 0; AppliedDocuments.Clear();
-        _definitions = "[]"; _programNew = _changeProgramDuringRead = false; _program = _nextProgram = _programForRead = 0; _duringExport = null; _hostPlayer = 0; _hostingSession = true;
+        _definitions = "[]"; _statusCalls = 0; _balanceCount = 1; _programNew = _changeProgramDuringRead = false;
+        Swap(typeof(ContentSync), "_balanceCheckAt", default(DateTime));
+        Swap(typeof(ContentSync), "_announcedBalance", ""); _program = _nextProgram = _programForRead = 0; _duringExport = null; _hostPlayer = 0; _hostingSession = true;
         Swap(typeof(SyncPrograms), "_named", Array.Empty<SyncPrograms.Key>());
         Swap(typeof(SyncPrograms), "_namedSignature", 0UL);
         NetNative.TestTransport = _loop;
@@ -225,6 +235,7 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
         var gameData = Alloc<GameDataNative.Table>();
         gameData->Header = new ServiceHeader { Size = (uint)sizeof(GameDataNative.Table), Version = GameDataNative.Version };
         gameData->Status = &FakeGameDataStatus;
+        gameData->Count = &FakeGameDataCount;
         gameData->Definitions = &FakeDefinitions;
         Serve(GameDataNative.Service, gameData, typeof(Content), "_gd");
         Swap(typeof(Content), "_gdTried", false);
@@ -392,7 +403,32 @@ public sealed unsafe class ContentSyncTickCostTests : FakeTableTest
         return Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
     }
 
+    private static string BalanceCapability() =>
+        (string)typeof(ContentSync).GetMethod("BalanceCapability", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null)!;
+
     // ---- the tests ----
+
+    // The client looked once a second whether the server's balance table is there with kiln.gamedata's whole status (every
+    // section's changed values counted over the whole store, then JSON both ways): the peaks of "kiln content sync". The count of
+    // the one section answers it, and the status is still asked where the count cannot say.
+    [Fact]
+    public void The_look_for_the_balance_table_counts_one_section_instead_of_asking_for_the_whole_status()
+    {
+        Setup(6);
+        Join();
+        _statusCalls = 0;
+        for (var i = 0; i < 5; i++)
+        {
+            Later(1.5);
+            ClientTick();
+        }
+        Assert.Equal(0, _statusCalls);
+        Assert.Equal("1", BalanceCapability());
+        Assert.Equal(0, _statusCalls);
+        _balanceCount = 0;  // not ready, no such section, or asked from another thread: the status says which
+        Assert.Equal("1", BalanceCapability());
+        Assert.Equal(1, _statusCalls);
+    }
 
     [Fact]
     public void An_unchanged_server_builds_its_document_once()
