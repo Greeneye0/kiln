@@ -78,7 +78,7 @@ def _dispatch(a, doc, extra):
             print(f"animcook: steps of tool {tool!r}: no runner found", file=sys.stderr)
             rc = 1
             continue
-        cmd = [sys.executable] + (["-I"] if sys.flags.isolated else []) + [str(script), "--game", str(a.game)] + (["--exe", a.exe] if a.exe else []) + ["recipe", a.recipe, "--no-dispatch"] + extra
+        cmd = [sys.executable] + (["-I"] if sys.flags.isolated else []) + (["-X", "utf8"] if sys.flags.utf8_mode else []) + [str(script), "--game", str(a.game)] + (["--exe", a.exe] if a.exe else []) + ["recipe", a.recipe, "--no-dispatch"] + extra
         rc = subprocess.run(cmd).returncode or rc
     return rc
 

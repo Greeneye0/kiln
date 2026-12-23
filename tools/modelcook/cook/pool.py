@@ -255,7 +255,7 @@ class Farm:
             self.threads.append(th)
 
     def _start(self):
-        cmd = [sys.executable] + (["-I"] if sys.flags.isolated else []) + (["-B"] if sys.flags.dont_write_bytecode else []) + [str(HELPER)]
+        cmd = [sys.executable] + (["-I"] if sys.flags.isolated else []) + (["-X", "utf8"] if sys.flags.utf8_mode else []) + (["-B"] if sys.flags.dont_write_bytecode else []) + [str(HELPER)]
         low = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)  # Windows; elsewhere the helper lowers itself
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, **({"creationflags": low} if low else {}))
         with self.cond:
