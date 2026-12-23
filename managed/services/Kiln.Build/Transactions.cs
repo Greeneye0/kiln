@@ -13,6 +13,7 @@ public sealed class BuildTransaction : IDisposable
     private readonly string _caller;
     // The mod whose unload closes it: the one that opened it, also from an await that had no mod on its thread.
     private readonly ModContext? _mod;
+    private readonly long _session = Lifecycle.ServerSession;
     private bool _closed, _sealed;
     // What a late call gets (Kiln 1.0, services/README.md "Late calls"): no edit joins it, no member of it throws.
     private readonly bool _inert;
@@ -33,7 +34,7 @@ public sealed class BuildTransaction : IDisposable
         {
             if (_disposed) return;
             _disposed = true;
-            if (--transaction._pendingWater == 0 && transaction._retiring) transaction.Close();
+            if (--transaction._pendingWater == 0 && transaction._retiring) transaction.CloseIfLive();
         }
     }
     internal BuildTransaction(BuildOptions options, ModContext? mod, bool jobOwned = false)
@@ -110,11 +111,17 @@ public sealed class BuildTransaction : IDisposable
         if (_mod is not null) _mod.Retiring -= Retire;
         return _entry.HasContent ? Journal.Commit(_entry, _entry.Label) : 0;
     }
+    private void CloseIfLive()
+    {
+        if (Lifecycle.ServerSession == _session && Lifecycle.Phase is not (ServerPhase.Stopping or ServerPhase.Idle))
+            Close();
+        else Abandon();
+    }
     private void Retire()
     {
         if (_closed) return;
         _retiring = true; _sealed = true;
-        if (!PendingWater) Close();
+        if (!PendingWater) CloseIfLive();
     }
     internal void Seal() => _sealed = true;
     internal long FinishJob(bool retain)
