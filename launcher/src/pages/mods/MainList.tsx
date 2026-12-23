@@ -30,6 +30,7 @@ import { FolderNotesButton } from "../../components/FolderNotes";
 import { RecentAddsButton } from "../../shell/importResult";
 import { ConfigEditor } from "../../components/ConfigEditor";
 import { cookAgain } from "../../shell/cook";
+import { CookingTrack, useCookingAhead } from "../../shell/cookAhead";
 import { useAddMods } from "../../shell/drop";
 import { changedFilesLabel, takeOver } from "../../shell/libraryChanged";
 import { MOD_FILE_FILTERS, modFileWords } from "../../shell/modFiles";
@@ -308,6 +309,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   // the mods the launcher cooks for this game (models, animations, sounds made from the game): "Cook again" in their menu
   const cook = useQuery({ queryKey: ["cook_plan", game.id], queryFn: () => api.cookPlan(game.id) });
   const cookable = useMemo(() => new Map((cook.data ?? []).map((j) => [j.id, j])), [cook.data]);
+  // the mod the background cook works on now (it is cooked when it is installed: shell/cookAhead.tsx)
+  const cookingAhead = useCookingAhead(game.id);
   // where each mod is installed in this game: what "Open folder" opens (pages/mods/openFolder.ts)
   const folders = useModFolders(game.id, pid).data;
   const visibleRows = useMemo(() => mods.displayRows ?? displayRows(mods.rows), [mods.displayRows, mods.rows]);
@@ -1062,7 +1065,12 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     const compUpdate = comp?.lib ? updateOf(comp.kind, comp.id) : undefined;
     const rowHasUpdate = !!(r.lib && noticeable(rowUpdate, r.entry?.version));
     const compUpdateNoticeable = !!(comp?.lib && noticeable(compUpdate, comp.entry?.version));
-    const hasNoteLine = !!(r.duplicates || comp?.duplicates || r.found || r.note || r.age || restoreTarget || comp || rowHasUpdate || compUpdateNoticeable);
+    // a mod's cook, and its companion's: under way in the background, or failed
+    const cookIds = r.found ? [] : [r, comp].flatMap((x) => (x?.kind === "kiln" && x.on ? [x.id] : []));
+    const cookingNow = !!cookingAhead && cookIds.includes(cookingAhead);
+    const notCooked = cookingNow ? undefined : cookIds.map((id) => cookable.get(id)).find((j) => j?.reason === "lastFailed");
+    const hasNoteLine = !!(r.duplicates || comp?.duplicates || r.found || r.note || r.age || restoreTarget || comp || rowHasUpdate || compUpdateNoticeable
+      || cookingNow || notCooked);
     const verTitle = comp?.version
       ? t("companions.pairedVersion", { version: r.version ?? "", companionVersion: comp.version })
       : (r.lib?.versions.length ?? 0) > 1
@@ -1151,6 +1159,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               {!newLook && r.lib && <UpdateBadge status={rowUpdate} installed={r.entry?.version} canUse />}
               {comp && compUpdateNoticeable && <UpdateBadge status={compUpdate} installed={comp.entry?.version} canUse />}
               {!newLook && r.found && <span className="k-mod-where">{t("mods.order.gameFolder")}</span>}
+              {cookingNow && <CookingTrack gameId={game.id} label={t("mods.list.cooking")} />}
+              {notCooked && <span className="k-tone-warn" data-testid="mod-not-cooked" title={notCooked.last?.error ?? undefined}>{t("mods.list.notCooked")}</span>}
               {(r.duplicates || comp?.duplicates) && (
                 <button type="button" className="k-mod-companion-pill tone-warn" onClick={() => openDetails(r.key)}>
                   {t("shell.mods.duplicate")}
