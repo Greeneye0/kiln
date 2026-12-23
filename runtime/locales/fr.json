@@ -82,7 +82,7 @@
     "info": {
       "caption": "État de l'overlay",
       "title": "Runtime",
-      "text": "Santé actuelle de l'overlay et des services pour cette session.",
+      "text": "État actuel de l'overlay et des services pour cette session.",
       "services": "Services",
       "overlay": "Overlay",
       "network": "Réseau",
@@ -93,7 +93,7 @@
   },
   "commands": {
     "mods": "Mods",
-    "all": "Tout",
+    "all": "Tous",
     "search": "Rechercher des commandes",
     "refresh": "Actualiser",
     "retry": "Réessayer",
@@ -253,7 +253,7 @@
       "why": "Pourquoi",
       "configs": "Configurations",
       "configs_line": "Reçues : {count}, utilisées : {used}",
-      "configs_none": "Aucune du serveur"
+      "configs_none": "Aucune reçue du serveur"
     },
     "local": "Local",
     "ms": "{ms} ms",
@@ -297,8 +297,8 @@
       "vanilla": "Sans Kiln"
     },
     "windows": {
-      "caption": "Fenêtres du serveur",
-      "title": "Fenêtres du serveur",
+      "caption": "Fenêtres de serveur",
+      "title": "Fenêtres de serveur",
       "offers": "{server} propose cette fenêtre. Ouvrez-la pour voir ce qu'elle demande.",
       "permissions": "Permissions",
       "all_worlds": "Tous les mondes",
@@ -307,8 +307,8 @@
       "open_named": "Ouvrir {window}"
     },
     "dialog": {
-      "kicker": "{server} · Fenêtre du serveur",
-      "kicker_plain": "Fenêtre du serveur"
+      "kicker": "{server} · Fenêtre de serveur",
+      "kicker_plain": "Fenêtre de serveur"
     }
   },
   "link": {
@@ -410,7 +410,7 @@
       },
       "disable": {
         "title": "Désactiver {mod} ?",
-        "body": "{mod} sera désactivé dans ses propres paramètres ShroudForge. ShroudForge l'arrête en quelques secondes, ou au prochain lancement du jeu si le mod modifie les données du jeu. Si votre profil Kiln le contient, changez-le aussi dans le profil : le lanceur règle cet interrupteur selon le profil quand il lance le jeu.",
+        "body": "{mod} sera désactivé dans ses propres réglages ShroudForge. ShroudForge l'arrête en quelques secondes, ou au prochain lancement du jeu si le mod modifie les données du jeu. Si votre profil Kiln le contient, changez-le aussi dans le profil : le lanceur règle cet interrupteur selon le profil quand il lance le jeu.",
         "safe": "Laisser activé",
         "act": "Désactiver le mod"
       },
@@ -464,7 +464,7 @@
       "server": "Serveur uniquement"
     },
     "details": {
-      "pick_list": "Choisissez un mod dans la liste pour voir ce qu'il est, s'il s'est chargé, et ses paramètres.",
+      "pick_list": "Choisissez un mod dans la liste pour voir ce qu'il est, s'il s'est chargé, et ses réglages.",
       "pick": "Choisissez un mod pour voir ses détails.",
       "id_version": "{id}   ·   version {version}",
       "wrong": "CE QUI N'A PAS MARCHÉ",
@@ -549,7 +549,7 @@
       "whatsnew_less": "Afficher seulement la plus récente",
       "whatsnew_after": "Afficher après les mises à jour",
       "installation": "Installation",
-      "runs_on": "Tourne sur",
+      "runs_on": "Fonctionne sur",
       "load_order": "Ordre de chargement",
       "position": "Position {number}",
       "not_loaded": "Non chargé",
@@ -697,7 +697,7 @@
       "waiting": "Démarre au lancement d'un de vos mondes."
     },
     "shroudtopia": {
-      "off": "Désactivé dans les paramètres de Shroudtopia.",
+      "off": "Désactivé dans les réglages de Shroudtopia.",
       "off_help": "Dans shroudtopia/shroudtopia.json, dans le dossier config du profil, mettez active à true dans l'entrée mods nommée « {name} » (le nom de la ligne Registered mod de kiln.log). Enregistrez le fichier ; Shroudtopia le relit pendant que le jeu tourne.",
       "not_active": "Activé, mais le mod ne se déclare pas actif.",
       "not_active_help": "Kiln exécute les mods Shroudtopia via l'interface de mods de Shroudtopia 0.1.1 et continue d'appeler la fonction Activate de ce mod. Un mod fait pour une autre version du jeu, ou compilé pour un autre Shroudtopia, peut rester ainsi sans rien faire. kiln/logs/kiln.log contient ses propres lignes sous [shroudtopia:{name}] ; l'auteur du mod peut dire s'il prend en charge cette version du jeu."
@@ -717,9 +717,9 @@
     "note": {
       "aside_emf": "EMF : s'est effacé au profit du vrai EMF.",
       "aside_emf_why": "EMF : s'est effacé au profit du vrai EMF ({reason}).",
-      "shroudtopia_aside": "Aussi vu par Shroudtopia, qui s'est effacé.",
-      "aside": "Effacé : un autre chargeur {engine} exécute ces mods.",
-      "aside_why": "Effacé : un autre chargeur {engine} exécute ces mods ({reason}).",
+      "shroudtopia_aside": "Shroudtopia le voit aussi, mais reste en retrait.",
+      "aside": "En retrait : un autre chargeur {engine} exécute ces mods.",
+      "aside_why": "En retrait : un autre chargeur {engine} exécute ces mods ({reason}).",
       "emf_idle": "EMF s'est mis en veille sur cette version du jeu : {reason}",
       "eml_patched": {
         "one": "Données du jeu modifiées avant le démarrage du jeu ({count} changement).",
@@ -740,9 +740,9 @@
       "set_off": "Désactivé à ce lancement."
     },
     "sf": {
-      "hosted_menu": "ShroudForge : runtime hébergé par Kiln. Choisissez un mod pour l'activer ou le désactiver et changer ses paramètres ici (la fenêtre Modloader de ShroudForge ne tourne pas).",
-      "hosted": "ShroudForge : runtime hébergé par Kiln. Choisissez un mod pour l'activer ou le désactiver et changer ses paramètres.",
-      "self_hosted": "ShroudForge : son propre chargeur exécute les mods ; Kiln s'est effacé. Choisissez un mod pour l'activer ou le désactiver et changer ses paramètres.",
+      "hosted_menu": "ShroudForge : runtime hébergé par Kiln. Choisissez un mod pour l'activer ou le désactiver et changer ses réglages ici (la fenêtre Modloader de ShroudForge ne tourne pas).",
+      "hosted": "ShroudForge : runtime hébergé par Kiln. Choisissez un mod pour l'activer ou le désactiver et changer ses réglages.",
+      "self_hosted": "ShroudForge : son propre chargeur exécute les mods ; Kiln reste en retrait. Choisissez un mod pour l'activer ou le désactiver et changer ses réglages.",
       "not_installed": "ShroudForge n'est pas installé, ses mods ne peuvent donc pas tourner.",
       "off": "ShroudForge est désactivé à ce lancement.",
       "off_why": "ShroudForge est désactivé : {reason}.",
@@ -752,8 +752,8 @@
       "runs_it": "ShroudForge l'exécute.",
       "fix_first": "Réparez d'abord ShroudForge (voir la ligne du moteur), puis relancez le jeu.",
       "unconfirmed": "ShroudForge tourne, mais Kiln n'a pas pu lire ce qu'il dit de ce mod (voir la ligne du moteur). Cela ne prouve pas que le mod est actif.",
-      "off_in_settings": "Désactivé dans les paramètres de ShroudForge.",
-      "eml_failed_help": "Réparez d'abord ShroudForge (voir kiln.log), puis relancez le jeu. L'EML de Kiln s'est effacé et n'a pas appliqué ce mod.",
+      "off_in_settings": "Désactivé dans les réglages de ShroudForge.",
+      "eml_failed_help": "Réparez d'abord ShroudForge (voir kiln.log), puis relancez le jeu. L'EML de Kiln est resté en retrait et n'a pas appliqué ce mod.",
       "eml_aside_but": "L'EML de Kiln s'est effacé au profit de ShroudForge, mais {note}",
       "eml_off": {
         "one": "{count} des mods EML du profil est désactivé dans ShroudForge, donc rien ne l'applique à ce lancement. ShroudForge exécute les mods EML de son dossier dont l'interrupteur ShroudForge est activé.",
@@ -766,7 +766,7 @@
       "package_unreadable": "ShroudForge lit ce dossier, mais Kiln ne peut pas lire le paquet comme ShroudForge le fait ({error}) ; ShroudForge refuse un paquet qu'il ne peut pas lire.",
       "eml_switch_off": "Dans le dossier mods de ShroudForge, mais son extended.mod.json (le fichier qui contient l'interrupteur de ShroudForge) indique enabled: false, donc rien ne l'applique à ce lancement.",
       "eml_no_switch": "Dans le dossier mods de ShroudForge, mais il n'a pas de extended.mod.json, le fichier qui contient l'interrupteur de ShroudForge, et ShroudForge laisse un paquet désactivé tant que son interrupteur n'est pas activé, donc rien ne l'applique à ce lancement.",
-      "eml_press_play": "Appuyez sur Jouer dans le lanceur Kiln (ou activez de nouveau le profil) : Kiln l'active dans les paramètres de ShroudForge. Relancez ensuite le jeu.",
+      "eml_press_play": "Appuyez sur Jouer dans le lanceur Kiln (ou activez de nouveau le profil) : Kiln l'active dans les réglages de ShroudForge. Relancez ensuite le jeu.",
       "eml_other_side": "ShroudForge ne l'exécute que côté {sides}.",
       "and": " et ",
       "side_client": "client",
@@ -775,19 +775,19 @@
       "startup_failed": "La passe de démarrage de ShroudForge sur les données du jeu a échoué à ce lancement.",
       "startup_failed_why": "La passe de démarrage de ShroudForge sur les données du jeu a échoué à ce lancement : {error}",
       "startup_failed_help": "Le journal de ShroudForge contient les détails. Relancez le jeu une fois la cause corrigée.",
-      "startup_applied": "ShroudForge a appliqué ses changements de données du jeu au début de ce lancement (son enregistrement de la passe de démarrage liste ce mod). Un changement de ses paramètres s'applique au prochain lancement.",
-      "startup_current": "ShroudForge a trouvé ses changements de données du jeu d'un lancement précédent toujours à jour pour les mods de ce lancement (son enregistrement de la passe de démarrage liste ce mod). Un changement de ses paramètres s'applique au prochain lancement.",
-      "settings_unreadable": "Les paramètres de son paquet ne peuvent pas être lus ; l'activation par mod de ShroudForge n'est pas confirmée.",
-      "own_window": "C'est le runtime propre à ShroudForge qui l'exécute à ce lancement. Quand Kiln ne peut pas afficher ses paramètres, changez-les dans la fenêtre Modloader de ShroudForge (shroudforge.exe, ouverte avec la touche de menu de ShroudForge).",
-      "settings_unused": "Son extended.mod.json contient des paramètres ShroudForge, que seul ShroudForge lit : ils ne font rien tant qu'il tourne comme mod EML. Quand ShroudForge l'exécute (un mod ShroudForge dans le profil, ou l'installation propre à ShroudForge), Kiln le liste sous ShroudForge avec son interrupteur et ses paramètres.",
+      "startup_applied": "ShroudForge a appliqué ses changements de données du jeu au début de ce lancement (son enregistrement de la passe de démarrage liste ce mod). Un changement de ses réglages s'applique au prochain lancement.",
+      "startup_current": "ShroudForge a trouvé ses changements de données du jeu d'un lancement précédent toujours à jour pour les mods de ce lancement (son enregistrement de la passe de démarrage liste ce mod). Un changement de ses réglages s'applique au prochain lancement.",
+      "settings_unreadable": "Les réglages de son paquet ne peuvent pas être lus ; l'activation par mod de ShroudForge n'est pas confirmée.",
+      "own_window": "C'est le runtime propre à ShroudForge qui l'exécute à ce lancement. Quand Kiln ne peut pas afficher ses réglages, changez-les dans la fenêtre Modloader de ShroudForge (shroudforge.exe, ouverte avec la touche de menu de ShroudForge).",
+      "settings_unused": "Son extended.mod.json contient des réglages ShroudForge, que seul ShroudForge lit : ils n'ont aucun effet tant que le mod tourne comme mod EML. Quand ShroudForge l'exécute (un mod ShroudForge dans le profil, ou l'installation propre à ShroudForge), Kiln l'affiche sous ShroudForge avec son interrupteur et ses réglages.",
       "hand_off_help_live": "Activez-le ci-dessous, ou retirez le dossier et ajoutez le mod avec « Ajouter des mods » dans le lanceur Kiln. ShroudForge le démarre pendant que vous jouez.",
       "hand_off_help_next": "Activez-le ci-dessous, ou retirez le dossier et ajoutez le mod avec « Ajouter des mods » dans le lanceur Kiln. Cela s'applique au prochain lancement du jeu.",
       "no_switch_help_live": "Activez-le ci-dessous : Kiln écrit le extended.mod.json qu'écrit le Modloader de ShroudForge. ShroudForge le démarre pendant que vous jouez.",
       "no_switch_help_next": "Activez-le ci-dessous : Kiln écrit le extended.mod.json qu'écrit le Modloader de ShroudForge. Cela s'applique au prochain lancement du jeu.",
-      "off_ext": "Désactivé dans les paramètres de ShroudForge (le extended.mod.json du mod).",
-      "off_ext_repair": "Désactivé dans les paramètres de ShroudForge (le extended.mod.json du mod). {repair}",
+      "off_ext": "Désactivé dans les réglages de ShroudForge (le extended.mod.json du mod).",
+      "off_ext_repair": "Désactivé dans les réglages de ShroudForge (le extended.mod.json du mod). {repair}",
       "switch_on_below": "Activez-le ci-dessous.",
-      "repair_help": "Modifiez une fois l'un de ses paramètres, ou désactivez-le puis réactivez-le, dans le menu de Kiln : cela le répare.",
+      "repair_help": "Modifiez une fois l'un de ses réglages, ou désactivez-le puis réactivez-le, dans le menu de Kiln : cela le répare.",
       "other_side": "Il ne tourne que côté {sides}.",
       "no_runtime": "Son interrupteur est activé, mais ShroudForge n'a pas de rapport de runtime à jour pour ce mod. Cela ne prouve pas que le mod est actif.",
       "error": "ShroudForge : {error}",
@@ -865,7 +865,7 @@
       "synced": "Synchronisé : un serveur envoie sa valeur aux clients.",
       "restart": "Redémarrage requis : un changement s'applique au prochain chargement du mod.",
       "from_server": "A la valeur du serveur pendant la connexion.",
-      "server_reads": "Le serveur sur lequel vous jouez peut lire ce paramètre.",
+      "server_reads": "Le serveur sur lequel vous jouez peut lire ce réglage.",
       "soft_min": "Le curseur commence à {min} ; vous pouvez saisir une valeur plus basse.",
       "soft_max": "Le curseur s'arrête à {max} ; vous pouvez saisir une valeur plus élevée.",
       "soft_min_any": "Les valeurs inférieures à {min} sont aussi acceptées.",
@@ -957,14 +957,14 @@
       "refused": "Non enregistré : Kiln n'a pas pu modifier {file} ({why})",
       "why_link": "le fichier ou son dossier est un lien ou une jonction",
       "why_wide": "le fichier est en UTF-16 ; utilisez plutôt emf.set <mod> enabled 0|1",
-      "why_busy": "le fichier de paramètres est occupé ; réessayez",
+      "why_busy": "le fichier de réglages est occupé ; réessayez",
       "why_large": "ce n'est pas un fichier ordinaire de moins de 1 Mo"
     }
   },
   "shroudforge": {
     "labels": {
       "waits": "CE QU'IL ATTEND",
-      "settings": "INTERRUPTEUR ET PARAMÈTRES"
+      "settings": "INTERRUPTEUR ET RÉGLAGES"
     },
     "news": {
       "label": "NOUVELLES DE CE MOD",
@@ -979,26 +979,26 @@
       "glide": "Que vous planiez. Il ne modifie le planeur que pendant le vol plané, donc entre deux vols (et chaque fois que ce menu est ouvert) il indique « en attente ». C'est normal : il s'applique quand vous décollez.",
       "other": "Quelque chose dont le mod a besoin n'est pas encore là ; ses propres mots sont sous ÉTAT ci-dessus."
     },
-    "reading": "Lecture de ses paramètres...",
-    "cannot_show": "Ses paramètres ne peuvent pas être affichés : {error}",
-    "library_copy": "Ce dossier est la copie du mod dans la Bibliothèque de Kiln, que ShroudForge n'exécute pas : Kiln ne modifie donc pas ses paramètres ici. Appuyez sur Jouer dans le lanceur Kiln : Kiln place alors la copie que ShroudForge exécute, et son interrupteur et ses paramètres s'affichent ici.",
+    "reading": "Lecture de ses réglages...",
+    "cannot_show": "Ses réglages ne peuvent pas être affichés : {error}",
+    "library_copy": "Ce dossier est la copie du mod dans la Bibliothèque de Kiln, que ShroudForge n'exécute pas : Kiln ne modifie donc pas ses réglages ici. Appuyez sur Jouer dans le lanceur Kiln : Kiln place alors la copie que ShroudForge exécute, et son interrupteur et ses réglages s'affichent ici.",
     "files_unreadable": "ses fichiers n'ont pas pu être lus : {error}",
-    "value_unreadable": "la valeur du paramètre {setting} ne peut pas être lue ({error})",
-    "too_many": "trop de choix, groupes ou actions pour cette page (1000 au total au maximum). Modifiez les paramètres dans le extended.mod.json du mod ; le fichier n'a pas été modifié.",
+    "value_unreadable": "la valeur du réglage {setting} ne peut pas être lue ({error})",
+    "too_many": "trop de choix, groupes ou actions pour cette page (1000 au total au maximum). Modifiez les réglages dans le extended.mod.json du mod ; le fichier n'a pas été modifié.",
     "value_error": "une valeur ne peut pas être lue ({error})",
     "on": "Activé",
     "off": "Désactivé",
     "switch_live": "ShroudForge l'active ou le désactive pendant que vous jouez.",
     "switch_next": "L'activer ou le désactiver prend effet au prochain lancement du jeu (il modifie les données du jeu au démarrage).",
     "switch_profile": "Votre profil Kiln contient ce mod : le lanceur Kiln règle cet interrupteur selon le profil quand il lance le jeu. Pour garder un changement, faites-le aussi dans le profil.",
-    "repair": "ShroudForge refuse ce mod tant que ses paramètres n'ont pas été enregistrés une fois : une ancienne version de Kiln a écrit {settings} sans sa partie décimale.",
-    "repair_more": "ShroudForge refuse ce mod tant que ses paramètres n'ont pas été enregistrés une fois : une ancienne version de Kiln a écrit {settings} et {more} autres sans leur partie décimale.",
-    "repair_here": "{repair} Modifier n'importe quel paramètre ou son interrupteur ici le répare.",
-    "no_settings": "Ce mod n'a pas de paramètres.",
-    "other_settings": "Autres paramètres",
+    "repair": "ShroudForge refuse ce mod tant que ses réglages n'ont pas été enregistrés une fois : une ancienne version de Kiln a écrit {settings} sans sa partie décimale.",
+    "repair_more": "ShroudForge refuse ce mod tant que ses réglages n'ont pas été enregistrés une fois : une ancienne version de Kiln a écrit {settings} et {more} autres sans leur partie décimale.",
+    "repair_here": "{repair} Modifier n'importe quel réglage ou son interrupteur ici le répare.",
+    "no_settings": "Ce mod n'a pas de réglages.",
+    "other_settings": "Autres réglages",
     "hidden": {
-      "one": "{count} paramètre de plus n'est pas affiché ici (ce mod en a {total} ; la page montre les {shown} premiers). Modifiez-les dans le extended.mod.json du mod.",
-      "other": "{count} paramètres de plus ne sont pas affichés ici (ce mod en a {total} ; la page montre les {shown} premiers). Modifiez-les dans le extended.mod.json du mod."
+      "one": "{count} réglage de plus n'est pas affiché ici (ce mod en a {total} ; la page montre les {shown} premiers). Modifiez-les dans le extended.mod.json du mod.",
+      "other": "{count} réglages de plus ne sont pas affichés ici (ce mod en a {total} ; la page montre les {shown} premiers). Modifiez-les dans le extended.mod.json du mod."
     },
     "saved_to": "Enregistré dans le extended.mod.json du mod, le fichier que lisent ShroudForge et le lanceur Kiln.",
     "next_start": "S'applique au prochain lancement du jeu.",
@@ -1066,7 +1066,7 @@
   },
   "keys": {
     "help_mouse": "Cliquez sur une touche, puis appuyez sur la nouvelle : une touche, le bouton du milieu ou un bouton latéral de la souris, ou un cran de molette, avec Ctrl, Maj ou Alt si vous voulez (les clics gauche et droit ne peuvent pas être attribués). Cliquez de nouveau pour annuler ; Échap annule et ferme le menu. « Retirer » laisse une action sans touche. Enregistré dans kiln/config/keybinds.json.",
-    "help_pad": "Sélectionnez un raccourci, puis appuyez sur un bouton de la manette. Pour une combinaison, maintenez LB, RB, LT, RT, LS ou RS et appuyez sur un autre bouton. Appuyez puis relâchez un bouton maintenu pour l'attribuer seul.",
+    "help_pad": "Sélectionnez un raccourci, puis appuyez sur un bouton de la manette. Pour une combinaison, maintenez LB, RB, LT, RT, LS ou RS et appuyez sur un autre bouton. Pour attribuer l'un de ces boutons seul, appuyez dessus puis relâchez-le.",
     "help": "Cliquez sur une touche, puis appuyez sur la nouvelle. Cliquez de nouveau pour annuler ; Échap annule et ferme le menu. « Retirer » laisse une action sans touche. Enregistré dans kiln/config/keybinds.json.",
     "col_action": "Action",
     "col_key": "Touche",
@@ -1298,7 +1298,7 @@
       "noworld": "Lancez ou rejoignez un monde pour organiser le HUD.",
       "parts": "Les éléments du HUD du jeu ne peuvent pas être organisés sur cette version du jeu : {why}",
       "parts_plain": "Les éléments du HUD du jeu ne peuvent pas être organisés sur cette version du jeu. Les panneaux des mods et les cadres de texte peuvent l'être.",
-      "scale": "Les éléments du HUD du jeu ne peuvent pas être redimensionnés sur cette version du jeu. Les déplacer et les masquer fonctionne.",
+      "scale": "Les éléments du HUD du jeu ne peuvent pas être redimensionnés sur cette version du jeu. Le déplacement et le masquage fonctionnent.",
       "paused": "Le menu pause est ouvert, et le jeu n'affiche pas de HUD derrière. Fermez-le, puis {how}.",
       "other": "L'organisation se lance depuis la vue de jeu. Fermez l'écran du jeu, puis {how}.",
       "busy": "Un autre éditeur de HUD est ouvert. Fermez-le d'abord.",
@@ -1306,7 +1306,7 @@
     },
     "how": {
       "key": "appuyez sur {key}",
-      "unbound": "attribuez une touche à « Organiser le HUD » sur la page Touches, puis appuyez dessus"
+      "unbound": "attribuez une touche à « Organiser le HUD » sur la page Touches et appuyez dessus"
     },
     "info": {
       "caption": "Sélection",
@@ -1391,7 +1391,7 @@
     "status_up": "Liste d'effets vers le haut",
     "status_note": "Les buffs et debuffs commencent au bas des icônes de nourriture et s'empilent vers le haut.",
     "reset_bar": "Rétablir la barre",
-    "reset_all": "Rétablir les barres",
+    "reset_all": "Tout rétablir",
     "apply": "Appliquer",
     "discard": "Abandonner",
     "unavailable": "Impossible de modifier les barres ici : {why}",
@@ -1419,7 +1419,7 @@
     "y": "Haut",
     "scale": "Taille",
     "hidden": "Masqué en jeu",
-    "snap": "Aimanter",
+    "snap": "Accrochage",
     "nothing": "Aucune sélection",
     "label_hidden": "(masqué)",
     "apply": "Appliquer",
@@ -1431,7 +1431,7 @@
       "other": "{count} changements non appliqués"
     },
     "inner": "Dans « {outer} » : il suit ses déplacements et sa taille.",
-    "bar_note": "Une barre se déplace par unités d'interface entières et garde sa taille. Masquage, ordre et couleurs sont sur la page HUD.",
+    "bar_note": "Une barre se déplace par unités d'interface entières et garde sa taille. Le masquage, l'ordre et les couleurs se règlent sur la page HUD.",
     "lost": "L'éditeur du HUD a été fermé : un autre éditeur a pris la main.",
     "apply_failed": "Impossible d'appliquer la disposition du HUD.",
     "refused": {
@@ -1443,7 +1443,7 @@
     },
     "discard": {
       "title": "Abandonner vos changements du HUD ?",
-      "body": "Vous avez déplacé, redimensionné ou masqué des éléments du HUD sans appliquer. Abandonner remet tout comme à l'enregistrement.",
+      "body": "Vous avez déplacé, redimensionné ou masqué des éléments du HUD sans appliquer. Abandonner remet tout comme au dernier enregistrement.",
       "keep": "Continuer",
       "act": "Abandonner"
     },
@@ -1454,7 +1454,7 @@
       "scale": "Taille",
       "hide": "Masquer",
       "reset": "Rétablir",
-      "nosnap": "Sans aimant",
+      "nosnap": "Sans accrochage",
       "apply": "Appliquer",
       "cancel": "Annuler"
     }
@@ -1649,7 +1649,7 @@
         "help": "Les flèches, objets lancés, munitions de bâton, nourriture, potions et bandages ne sont pas consommés."
       },
       "mining": {
-        "label": "Dégâts de l'exploitation minière",
+        "label": "Dégâts de minage",
         "help": "Vos outils détruisent le terrain et les blocs bien plus vite."
       },
       "invulnerability": {
@@ -1933,10 +1933,10 @@
     "on": "Activé",
     "off": "Désactivé",
     "stepper": {
-      "hint": "Maj ou une gâchette : pas de 10 · Ctrl ou les deux : 100"
+      "hint": "Maj ou une gâchette : par 10 · Ctrl ou les deux gâchettes : par 100"
     },
     "items": {
-      "search": "Chercher des objets",
+      "search": "Rechercher des objets",
       "loading": "Lecture des objets du jeu…",
       "none": "Aucun objet ne correspond",
       "other": "Autre"
@@ -1944,17 +1944,17 @@
   },
   "talents": {
     "key": {
-      "category": "Compétences",
-      "open": "Ouvrir l'arbre de compétences {tree}"
+      "category": "Talents",
+      "open": "Ouvrir l'arbre de talents {tree}"
     },
-    "no_server_trees": "le serveur n'a pas d'arbres de compétences Kiln",
+    "no_server_trees": "le serveur n'a pas d'arbres de talents Kiln",
     "not_connected": "pas connecté à un serveur Kiln",
     "waiting": "En attente du serveur...",
     "points": "Points : {0} disponibles  ({1} dépensés sur {2})",
-    "select": "Choisissez une compétence.",
+    "select": "Choisissez un talent.",
     "level_cost": "Niveau {0} / {1}   Coût {2}",
-    "needs_all": "Nécessite toutes celles-ci : {0}",
-    "needs_one": "Nécessite l'une de celles-ci : {0}",
+    "needs_all": "Nécessite tous ceux-ci : {0}",
+    "needs_one": "Nécessite l'un de ceux-ci : {0}",
     "needs_points": "Nécessite {0} points dépensés dans cet arbre",
     "needs_level": "Nécessite le niveau de personnage {0}",
     "unlock": "Débloquer ({0})",
@@ -2228,7 +2228,7 @@
     "unavailable": "Le rapport du Gate n'est pas là",
     "none": "Aucun réglage n'est modifié par deux mods",
     "effective": "Changements en vigueur",
-    "records": "Données modifiées en double",
+    "records": "Données modifiées par plusieurs mods",
     "resolution": "Résolution",
     "by_order": "Ordre de chargement",
     "history": "Historique",
@@ -2279,9 +2279,9 @@
     "before_kiln": "Valeur d'avant Kiln",
     "unnamed_key": "Entrée sans nom de {map}",
     "unattributed": {
-      "shroudforge": "Le passage au démarrage d'un mod ShroudForge (Kiln n'a pas pu savoir lequel)",
-      "eml": "Le passage au démarrage d'un mod EML (Kiln n'a pas pu savoir lequel)",
-      "loader": "Le passage au démarrage d'un mod {loader} (Kiln n'a pas pu savoir lequel)"
+      "shroudforge": "La passe de démarrage d'un mod ShroudForge (Kiln n'a pas pu savoir lequel)",
+      "eml": "La passe de démarrage d'un mod EML (Kiln n'a pas pu savoir lequel)",
+      "loader": "La passe de démarrage d'un mod {loader} (Kiln n'a pas pu savoir lequel)"
     }
   },
   "content": {
@@ -2323,7 +2323,7 @@
       "crosshair": "Viseur",
       "chat": "Chat",
       "notifications": "Notifications",
-      "multitool": "Multi-outils"
+      "multitool": "Multi-outil"
     }
   },
   "settingspage": {
@@ -2334,7 +2334,7 @@
     },
     "title": "Paramètres",
     "title_short": "Paramètres",
-    "search": "Chercher Kiln, un mod ou un réglage",
+    "search": "Rechercher Kiln, un mod ou un réglage",
     "group": {
       "kiln": "Préférences de Kiln",
       "mods": "Réglages des mods"
@@ -2346,7 +2346,7 @@
     "count_page": "Sa propre page de réglages",
     "count_actions": "Actions",
     "found": "Réglages : {settings}",
-    "form_search": "Chercher dans ces réglages",
+    "form_search": "Rechercher dans ces réglages",
     "form_none": "Aucun réglage ici ne correspond à « {term} ». Effacez la recherche pour tous les voir.",
     "marker": {
       "restart": "À relancer",
