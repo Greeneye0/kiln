@@ -48,7 +48,7 @@ namespace DocSnippets.docs_services_queries_5
     {
         public async Task Run()
         {
-#line 519 "docs/kiln/services/queries.md"
+#line 523 "docs/kiln/services/queries.md"
 // No herd in the shroud: asked when a herd's place is chosen, not every step.
 if (!Capabilities.Is("queries.shroud")) return;
 var shroud = Queries.ShroudAt(place);

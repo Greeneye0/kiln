@@ -283,6 +283,22 @@ class Clips(Base):
         self.assertEqual(back["events"][2]["value"]["notifierOffset"]["orientationOffset"]["w"], 1.0)
         self.assertEqual(back["length"]["value"], 1000000000)
 
+    def test_ground_events(self):
+        # the game's own "sound and effect by the ground" notify, as its flying and walking creatures' clips have it
+        dec = Decoder(TYPES)
+        v = C.event_sequence_value(TYPES, dec, "anim_x", [{"at": 0.2, "ground": "FlyTouchDown", "slot": "Pelvis", "rayOffsetY": 1.0, "rayLength": 3.0},
+                                                          {"at": 0.4, "ground": "NPCWalk"}], 1.0, id_of=lambda i: f"00000000-0000-0000-0000-00000000000{i + 1}")
+        t = TYPES.get("keen::SequenceResource")
+        back = dec.decode(t, R.Encoder(TYPES).encode(t, v))
+        first, second = [e["value"] for e in back["events"]]
+        self.assertEqual([e["$type"].split("::")[-1] for e in back["events"]], ["EnvironmentEffectNotifierEvent"] * 2)
+        self.assertEqual((first["environmentEffectType"], first["slot"], first["rayOffsetY"], first["rayLength"]), ("FlyTouchDown", "Pelvis", 1.0, 3.0))
+        self.assertEqual((second["environmentEffectType"], second["slot"], second["rayOffsetY"], second["rayLength"]), ("NPCWalk", "Root", 0.5, 1.5))
+        self.assertNotEqual(first["eventGuid"], second["eventGuid"])
+        for bad in ("Gallop", "Count"):
+            with self.assertRaisesRegex(C.ClipError, "FlyTouchDown"):
+                C.event_sequence_value(TYPES, dec, "anim_x", [{"at": 0.1, "ground": bad}], 1.0)
+
 
 class Graphs(Base):
     def clips(self, names, dur=1.0, **kw):

@@ -501,6 +501,10 @@ if (way.Ok && way.Hit) FoldWings(way.Distance);
 | `ShapeCast(world, from, to, shape)` | `Hit`, `Distance` (how far the shape's middle gets), `Length`, `Stop`, `StartedInside`, `Free`. `CastShape.Ball(radius)` or `CastShape.Box(halfX, halfY, halfZ, yawDegrees)`, each size at most 4 m; the way at most 64 m. A radius of 0 is a line |
 | `Ok = false` | `WorldNotReady` (that world is not there), `NotLoaded` (the game has not loaded the ground there; a cast says in `Distance` how far it saw the way free), `OutOfGrid` |
 
+**Sound and dust by the ground.** For your own, `Content.TryGetVoxelMaterials()?.Get(ground.Voxel & 0xff)` names the
+ground under a hoof (`Name`: `TerrainStone`, `WoodRough`) and `Queries.WaterDepth` tells water. For the game's own effect,
+exactly on the clip, give the clip a [`ground` event](../modding/animations.md#events-by-the-ground).
+
 The surface between cells is the camera's (`CameraCollisionPolicy.Closer` reads the same cells the same way): a cell's
 fill, smoothly between cell middles. It has not been compared with the drawn ground in the game. A ball's and a box's
 surface is sampled every 0.45 m or closer and stepped 0.25 m or less, so no half-metre block slips through; the cost
