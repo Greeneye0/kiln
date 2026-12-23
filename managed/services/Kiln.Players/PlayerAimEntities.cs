@@ -3,8 +3,9 @@
 // landed BEHIND the creature under the reticle, because the voxel rays go through creatures). The view ray stops at the first
 // creature or other player along it: each one's body is a vertical capsule at its origin (its feet), sized from its template's
 // MovementColliderConfig (width, height) when Kiln.Abilities can read it, else a man-sized default. No ray of the step's ray
-// budget is used: one pass over the world's Faction entities (World.Find) and their positions, then arithmetic; at most
-// MaxBodies bodies are looked at closely per ray. Docs: docs/kiln/services/player-state.md, "Aim point".
+// budget is used: the world's Faction entities (World.Find) and their positions, then arithmetic; at most MaxBodies bodies
+// are looked at closely per ray. Which entities have a Faction is kept between steps (AimScan): asking the world for all of
+// it every step cost 1 ms and 128 KB of garbage a step. Docs: docs/kiln/services/player-state.md, "Aim point".
 using System.Numerics;
 
 namespace Kiln;
@@ -85,7 +86,7 @@ internal static class AimEntities
             }
         }
         // the round ends
-        foreach (var c in new[] { a, b })
+        void End(WorldPosition c)
         {
             double cx = start.X - c.X, cy = start.Y - c.Y, cz = start.Z - c.Z;
             var half = cx * dx + cy * dy + cz * dz;
@@ -93,34 +94,64 @@ internal static class AimEntities
             var disc = half * half - cc;
             if (disc >= 0) Take(-half - Math.Sqrt(disc));
         }
+        End(a);
+        End(b);
         return best;
     }
 
+    private readonly record struct Candidate(double Along, double FromStart, EntityId Entity, WorldPosition Feet);
+
+    private static readonly Comparison<Candidate> NearestFirst = static (a, b) =>
+        a.Along != b.Along ? a.Along.CompareTo(b.Along)
+        : a.FromStart != b.FromStart ? a.FromStart.CompareTo(b.FromStart)
+        : a.Entity.Value.CompareTo(b.Entity.Value);
+
+    // one ray's candidates, kept for the next: taken while in use (a body read that aimed again gets its own)
+    [ThreadStatic] private static List<Candidate>? _spare;
+
     /// <summary>The first body along the ray within <paramref name="length"/>: of <paramref name="candidates"/> (each with its
-    /// origin), those whose origin is near enough the ray for <see cref="MaxBody"/> are looked at nearest first, at most
-    /// <see cref="MaxBodies"/>, with <paramref name="bodyOf"/> (null: no body). Pure over its arguments.</summary>
+    /// origin; not <paramref name="self"/>), those whose origin is near enough the ray for <see cref="MaxBody"/> are looked at
+    /// nearest first, at most <see cref="MaxBodies"/>, with <paramref name="bodyOf"/> (null: no body). Pure over its
+    /// arguments.</summary>
     internal static AimEntityHit? First(WorldPosition start, Vector3 dir, double length,
-        IEnumerable<(EntityId Entity, WorldPosition Feet)> candidates, Func<EntityId, AimBody?> bodyOf)
+        IReadOnlyList<(EntityId Entity, WorldPosition Feet)> candidates, Func<EntityId, AimBody?> bodyOf, EntityId self = default)
     {
         if (!(length > 0)) return null;
-        var near = new List<(double T, EntityId E, WorldPosition Feet)>();
-        foreach (var (e, feet) in candidates)
-            if (!e.IsNone && Enter(start, dir, length, feet, MaxBody) is { } rough) near.Add((rough, e, feet));
-            else if (!e.IsNone && Near(start, feet, MaxBody)) near.Add((0, e, feet));  // a big body may stand around the start
-        AimEntityHit? best = null;
-        var looked = 0;
-        // nearest along the ray first, then nearest to the start (bodies the rough capsule holds the start in all say 0)
-        foreach (var (rough, e, feet) in near.OrderBy(n => n.T).ThenBy(n => AimMath.Distance(start, n.Feet)))
+        var near = _spare ?? [];
+        _spare = null;
+        try
         {
-            if (best is { } b && rough > b.Distance) break;  // nothing further can be nearer
-            if (looked++ >= MaxBodies) break;
-            if (bodyOf(e) is not { } body) continue;
-            body = new AimBody(Math.Min(body.Radius, MaxBody.Radius), Math.Min(body.Height, MaxBody.Height));
-            if (Enter(start, dir, length, feet, body) is not { } t) continue;
-            if (best is null || t < best.Value.Distance)
-                best = new AimEntityHit(e, t, AimMath.Along(start, dir, t), feet, body);
+            for (var i = 0; i < candidates.Count; i++)
+            {
+                var (e, feet) = candidates[i];
+                if (e.IsNone || (!self.IsNone && e == self)) continue;
+                var along = Enter(start, dir, length, feet, MaxBody);
+                // a big body may stand around the start: that one is looked at first
+                if (along is null && !Near(start, feet, MaxBody)) continue;
+                near.Add(new Candidate(along ?? 0, AimMath.Distance(start, feet), e, feet));
+            }
+            // nearest along the ray first, then nearest to the start (bodies the rough capsule holds the start in all say 0)
+            near.Sort(NearestFirst);
+            AimEntityHit? best = null;
+            var looked = 0;
+            for (var i = 0; i < near.Count; i++)
+            {
+                var (rough, _, e, feet) = near[i];
+                if (best is { } b && rough > b.Distance) break;  // nothing further can be nearer
+                if (looked++ >= MaxBodies) break;
+                if (bodyOf(e) is not { } body) continue;
+                body = new AimBody(Math.Min(body.Radius, MaxBody.Radius), Math.Min(body.Height, MaxBody.Height));
+                if (Enter(start, dir, length, feet, body) is not { } t) continue;
+                if (best is null || t < best.Value.Distance)
+                    best = new AimEntityHit(e, t, AimMath.Along(start, dir, t), feet, body);
+            }
+            return best;
         }
-        return best;
+        finally
+        {
+            near.Clear();
+            _spare = near;
+        }
     }
 
     /// <summary>Whether the ground ring at <paramref name="ring"/> lies beyond <paramref name="hit"/>'s body as the ray looks
@@ -139,33 +170,15 @@ internal static class AimEntities
 
     // ---- the world (tick thread) -------------------------------------------------------------------------------------
 
-    /// <summary>The creatures and characters of the world now (entities with a Faction) and where they stand; empty when the
-    /// world cannot be read. One pass over the entity map. Tick thread.</summary>
-    internal static List<(EntityId Entity, WorldPosition Feet)> Snapshot()
-    {
-        var list = new List<(EntityId, WorldPosition)>();
-        if (!World.Available) return list;
-        try
-        {
-            foreach (var e in World.Find("Faction"))
-                if (World.TryGetPosition(e, out var p)) list.Add((e, p));
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or KilnUnavailableException)
-        {
-            list.Clear();  // no world, not its thread: no entity stop, the voxel aim as before
-        }
-        return list;
-    }
-
-    /// <summary>The first creature or other player along the ray, of <paramref name="snapshot"/> (<see cref="Snapshot"/>), not
-    /// <paramref name="self"/>. Tick thread.</summary>
+    /// <summary>The first creature or other player along the ray, of <paramref name="candidates"/> (<see cref="AimScan.Near"/>),
+    /// not <paramref name="self"/>. Tick thread.</summary>
     internal static AimEntityHit? Along(EntityId self, WorldPosition start, Vector3 dir, double length,
-        IReadOnlyList<(EntityId Entity, WorldPosition Feet)> snapshot)
+        IReadOnlyList<(EntityId Entity, WorldPosition Feet)> candidates)
     {
-        if (snapshot.Count == 0) return null;
+        if (candidates.Count == 0) return null;
         try
         {
-            return First(start, dir, length, snapshot.Where(c => c.Entity != self), BodyOf ?? DefaultBodyOf);
+            return First(start, dir, length, candidates, BodyOf ?? DefaultBodyOf, self);
         }
         catch (Exception ex) when (ex is InvalidOperationException or KilnUnavailableException)
         {
@@ -176,4 +189,109 @@ internal static class AimEntities
     /// <summary>The body of an entity with Health and Faction (a creature, a villager, a player): <see cref="DefaultBody"/>. Tick thread.</summary>
     internal static AimBody? DefaultBodyOf(EntityId e) =>
         World.Has(e, "Health") && World.Has(e, "Faction") ? DefaultBody : null;
+}
+
+/// <summary>The creatures and characters of the world (entities with a Faction) for the aim, in buffers kept between calls:
+/// which entities they are is asked every <paramref name="lookMs"/> (0: at every call), where they stand is read for those
+/// near enough a ray. One caller at a time, tick thread.</summary>
+internal sealed class AimScan(long lookMs)
+{
+    /// <summary>How often the aim cache asks who has a Faction: a new creature stops a view that much later at most.</summary>
+    internal const long CacheLookMs = 200;
+    /// <summary>How far (metres) a creature may be from where it was last seen and still be found: 50 m/s between two looks.</summary>
+    internal const double MoveSlack = 10;
+    // the middle of the largest body above its origin: every point of that body (and of a smaller one inside it) is within
+    // this of its middle, so a ray that meets a body passes within this of it
+    private static readonly double Middle = AimEntities.MaxBody.Height / 2;
+    /// <summary>A creature whose largest body's middle, where it was last seen, is further than this from the ray is not read
+    /// again: it cannot meet it, unless it moved more than <see cref="MoveSlack"/> since.</summary>
+    internal static readonly double Reach = Middle + MoveSlack;
+
+    /// <summary>The aim cache's (kiln.AimPoint): a look every <see cref="CacheLookMs"/>.</summary>
+    internal static readonly AimScan Cache = new(CacheLookMs);
+    /// <summary><see cref="Players.AimPoint"/>'s: the world as it is at the call.</summary>
+    internal static readonly AimScan Fresh = new(0);
+
+    private readonly List<(EntityId Entity, WorldPosition Feet)> _near = [];
+    private uint[] _ids = [];
+    private WorldPosition[] _at = [];
+    private int _count;
+    private bool _looked;
+    private long _lookedMs;
+    private ulong _lookedStep;
+
+    /// <summary>The creatures that may meet the ray from <paramref name="start"/> along <paramref name="dir"/> (unit) within
+    /// <paramref name="length"/>, but not <paramref name="self"/>, each where it stands now; one that is gone since the last
+    /// look is left out. Empty when the world cannot be read (no entity stop: the voxel aim as before). The list is this
+    /// scan's, good until its next call. <paramref name="now"/> is the clock in ms, <paramref name="step"/> the Pre the call
+    /// is in: within the step of a look the places are not read a second time. Tick thread.</summary>
+    internal List<(EntityId Entity, WorldPosition Feet)> Near(EntityId self, WorldPosition start, Vector3 dir, double length, long now, ulong step)
+    {
+        _near.Clear();
+        if (!(length > 0)) return _near;
+        try
+        {
+            var looks = !_looked || now - _lookedMs >= lookMs || now < _lookedMs;
+            if (looks)
+            {
+                _lookedStep = step;
+                Look(now);
+            }
+            var current = looks || step == _lookedStep;  // the same Pre: nothing has moved since
+            for (var i = 0; i < _count; i++)
+            {
+                if (_ids[i] == self.Value || !Reaches(start, dir, length, _at[i])) continue;
+                var e = new EntityId(_ids[i]);
+                var p = _at[i];
+                if (!current)
+                {
+                    if (!World.TryGetPosition(e, out p)) continue;  // died since the look
+                    _at[i] = p;
+                }
+                _near.Add((e, p));
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or KilnUnavailableException)
+        {
+            _near.Clear();  // no world, not its thread: asked again at the next look
+            _count = 0;
+        }
+        return _near;
+    }
+
+    // whether the largest body standing at p comes within MoveSlack of the ray's segment
+    private static bool Reaches(WorldPosition start, Vector3 dir, double length, WorldPosition p)
+    {
+        double dx = p.X - start.X, dy = p.Y + Middle - start.Y, dz = p.Z - start.Z;
+        var t = Math.Clamp(dx * dir.X + dy * dir.Y + dz * dir.Z, 0, length);
+        dx -= dir.X * t;
+        dy -= dir.Y * t;
+        dz -= dir.Z * t;
+        return dx * dx + dy * dy + dz * dz <= Reach * Reach;
+    }
+
+    // who has a Faction, and where each stands now
+    private void Look(long now)
+    {
+        _looked = true;
+        _lookedMs = now;
+        _count = 0;
+        if (!World.Available) return;
+        var found = World.FindInto("Faction", ref _ids);
+        if (_at.Length < found) _at = new WorldPosition[_ids.Length];
+        for (var i = 0; i < found; i++)
+            if (World.TryGetPosition(new EntityId(_ids[i]), out var p))
+            {
+                _ids[_count] = _ids[i];
+                _at[_count++] = p;
+            }
+    }
+
+    /// <summary>Tests: forget what was seen.</summary>
+    internal void Forget()
+    {
+        _looked = false;
+        _count = 0;
+        _near.Clear();
+    }
 }

@@ -174,7 +174,8 @@ internal sealed record AimQueries(
     internal static readonly AimQueries World = new(
         static (start, end) => Queries.RaycastVoxels(start, end),
         static end => Queries.GroundBelow(end, 100),
-        static (player, start, direction, length) => AimEntities.Along(player, start, direction, length, AimEntities.Snapshot()));
+        static (player, start, direction, length) => AimEntities.Along(player, start, direction, length,
+            AimScan.Fresh.Near(player, start, direction, length, 0, 0)));
 
     internal AimTarget? Resolve(EntityId player, PlayerAim aim, WorldPosition chest, double maxRange,
         bool groundSpell, WorldPosition? cursor, bool includeEntities)

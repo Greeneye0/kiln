@@ -261,6 +261,32 @@ public static unsafe partial class World
     [TickThreadOnly]
     public static IReadOnlyList<EntityId> Find(string component) => FindCore(Tick("World.Find"), component, sets: false);
 
+    /// <summary><see cref="Find"/> into a buffer the caller keeps (no garbage): the entities' ids at its start, their count
+    /// returned; 0 when the component type does not exist in this world. A buffer too small is replaced by a larger one. For
+    /// Kiln's own passes that run many times a second (the aim's, Kiln.Players). Throws as <see cref="Find"/> does.</summary>
+    [TickThreadOnly]
+    internal static int FindInto(string component, ref uint[] buffer)
+    {
+        var t = Tick("World.Find");
+        var hash = ComponentHash(component);
+        if (buffer.Length == 0) buffer = new uint[256];
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            uint count = 0;
+            int rc;
+            fixed (uint* buf = buffer) rc = t->Find(hash, buf, (uint)buffer.Length, &count);
+            if (rc == WorldNative.BufferTooSmall)
+            {
+                buffer = new uint[Math.Max(count + 1024, (uint)buffer.Length * 2)];
+                continue;
+            }
+            if (rc == WorldNative.NotFound) return 0;
+            if (rc != WorldNative.Ok) throw new InvalidOperationException($"World.Find({component}): {WorldNative.Describe(rc)}");
+            return (int)count;
+        }
+        throw new InvalidOperationException($"World.Find({component}): the entity count kept growing");
+    }
+
     /// <summary>World.Find's pass, shared with the entity sets: with <paramref name="sets"/> a find the native side
     /// cannot do on this build throws <see cref="KilnUnavailableException"/> for <c>world.find</c> (the sets' contract);
     /// without it, the InvalidOperationException World.Find has always thrown.</summary>
