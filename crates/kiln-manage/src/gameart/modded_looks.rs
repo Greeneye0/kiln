@@ -269,6 +269,8 @@ struct Models<'a> {
     url: String,
     /// GUID (lower case) -> (file relative to the mod, attach)
     by_guid: HashMap<String, (String, Option<String>)>,
+    /// GUID a look of this mod has for a model -> the model's name and the other GUID its cooked file says
+    strays: HashMap<String, (String, String)>,
     done: HashMap<String, Value>,
     copied: HashSet<String>,
     files: usize,
@@ -288,6 +290,7 @@ impl<'a> Models<'a> {
                 hints.entry(name.to_ascii_lowercase()).or_insert_with(|| a.clone());
             }
         }
+        let mut strays: HashMap<String, (String, String)> = HashMap::new();
         // the cooked sidecars: the GUID the cook gave each model, its name as the block wrote it, where a rigid one sits
         // (what the mod's own files say of that comes first: an older cook may say another)
         for v in sidecars(&tree, mod_id, data) {
@@ -296,7 +299,13 @@ impl<'a> Models<'a> {
             let Some(file) = lower.get(&key) else { continue };
             let attach = hints.get(&key).cloned().or_else(|| v.get("attach").and_then(Value::as_str).map(str::to_string));
             by_guid.insert(guid.to_ascii_lowercase(), (file.clone(), attach));
+            let ours = derive_guid(mod_id, "model", &name.replace('\\', "/"));
+            if !guid.eq_ignore_ascii_case(&ours) {
+                strays.insert(ours, (name.to_string(), guid.to_string()));
+            }
         }
+        // one that fits is there too (a package's own beside those the cook made)
+        strays.retain(|ours, _| !by_guid.contains_key(ours));
         for (name, _) in &named {
             let key = name.to_ascii_lowercase();
             if let Some(file) = lower.get(&key) {
@@ -313,6 +322,7 @@ impl<'a> Models<'a> {
             dest: out.join(DIR).join(folder),
             url: format!("{}/{DIR}/{}", super::modded::DIR, url_path(folder)),
             by_guid,
+            strays,
             done: HashMap::new(),
             copied: HashSet::new(),
             files: 0,
@@ -329,6 +339,12 @@ impl<'a> Models<'a> {
         let guid = s.trim().trim_matches(['{', '}']).to_ascii_lowercase();
         if let Some(e) = self.done.get(&guid) {
             return e.clone();
+        }
+        if let Some((name, theirs)) = self.strays.get(&guid) {
+            problems.push(format!(
+                "{}: {what}: the cooked file of {name} has the model GUID {theirs}, and this mod's look asks for {guid}, so it is not used. It was probably cooked under another mod id: run kiln cook for this mod",
+                self.mod_id
+            ));
         }
         let e = match self.by_guid.get(&guid).cloned() {
             Some((file, attach)) => match self.copy(&file, problems) {

@@ -328,10 +328,11 @@ the library for a mod loaded from there, in `<game>/kiln/data` for a drop-in (al
 rigid model's attach point is what the mod's own `assets/cook.json` ("worn" steps) or block look entries say, so it is
 right before any cook; where they say none, the cooked model's `<stem>.model.json` does. A folder's are in its
 `assets/cooked`, a package's in `<data>/<id>/.kiln-content/<sha256>/assets/cooked`, and the status check follows both,
-so a cook that ends after the overlay was made rebuilds it. A mod that cannot be read, and an enabled profile entry
-whose files are gone, are named in `problems` (index and `source.json`). A rebuild reads at most 1 GB of one package and
-decodes no picture over 256 MB of pixels. A status check of an unchanged set reads only each package's directory and
-manifest and the file times.
+so a cook that ends after the overlay was made rebuilds it. A cooked file whose GUID is not the one the look of that
+model asks for (cooked under another mod id) is not used, and `problems` in `looks.json` names both GUIDs. A mod that
+cannot be read, and an enabled profile entry whose files are gone, are named in `problems` (index and `source.json`). A
+rebuild reads at most 1 GB of one package and decodes no picture over 256 MB of pixels. A status check of an unchanged
+set reads only each package's directory and manifest and the file times.
 
 Per item: `id` = FNV-1a-32 of the GUID's 16 bytes in memory order (kiln.content's `NewContent.IdOf`, checked against
 the lab export), `debug` = its name, `base` = its base item, names per language (`texts.<lang>.name`, else
