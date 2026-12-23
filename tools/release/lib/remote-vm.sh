@@ -21,7 +21,8 @@ WINE=11.23 WINE_DEBS=(
   "wine-staging-amd64 amd64 c0aa5cf2a5f5bb87e34299a519e18a5deefe48e4cac9c435fd6df4c207001b90"
   "wine-staging amd64 ce63839ed1e1217fdefe8194f73529ab4aaa318713eea9f6ee2b7c14d741aeac"
   "wine-staging-i386 i386 4136e836b4910ca74a4cfb2dda16e1c8344ad215c00ada218a3278bf02ad92a8")
-# what `cargo` and `rustc` are on the PC, whatever RUSTUP_TOOLCHAIN says (mise's shims put its own version first): the Windows
+# what `cargo` and `rustc` are on the PC, whatever RUSTUP_TOOLCHAIN says (mise's shims put its own version first; only a
+# rust-toolchain.toml in the folder, as Enshwick's source has, goes before it: rust_wrappers): the Windows
 # files of a release are built with it. The Linux files are built in the container, with the Dockerfile's RUST_VERSION.
 RUST_WINDOWS=1.100.1
 cmd=${1:-} home=/home/${2:-}
@@ -95,6 +96,28 @@ ensure_docker() {
   sudo setfacl -m "u:$(id -un):rw" /var/run/docker.sock && docker info >/dev/null 2>&1
 }
 
+# cargo, rustc, rustdoc in DIR, choosing the version as the PC's do; what cargo starts itself keeps cargo's version
+rust_wrappers() { # DIR
+  local t
+  for t in cargo rustc rustdoc; do
+    cat >"$1/$t" <<EOF
+#!/bin/sh
+if [ -z "\$KILN_RUST_PICKED" ]; then
+  KILN_RUST_PICKED=$RUST_WINDOWS d=\$PWD
+  while [ -n "\$d" ]; do
+    if [ -f "\$d/rust-toolchain.toml" ]; then
+      KILN_RUST_PICKED=\$(sed -n 's/^channel *= *"\(.*\)".*/\1/p' "\$d/rust-toolchain.toml"); break
+    fi
+    d=\${d%/*}
+  done
+  export KILN_RUST_PICKED
+fi
+RUSTUP_TOOLCHAIN=\$KILN_RUST_PICKED exec $runner_home/.cargo/bin/$t "\$@"
+EOF
+  done
+  chmod 755 "$1"/{cargo,rustc,rustdoc}
+}
+
 if [[ $cmd == prepare ]]; then
   # (~/.local/state/kiln is there already: the runner's own setup makes it, as root, for a link of its own)
   own=("$base" "$sdk" "$home" "$home/.local" "$home/.local/state" "$home/.local/state/kiln")
@@ -124,9 +147,7 @@ for d in "$work" "$glibc" ${build_dir:+"${build_dir%%/\{*}"}; do
 done
 bin=$base/bin
 mkdir -p "$bin" "$base/$name"
-for t in cargo rustc rustdoc; do
-  printf '#!/bin/sh\nRUSTUP_TOOLCHAIN=%s exec %s/.cargo/bin/%s "$@"\n' "$RUST_WINDOWS" "$runner_home" "$t" >"$bin/$t"
-done
+rust_wrappers "$bin"
 printf '#!/bin/sh\nexec %s/.cargo/bin/rustup "$@"\n' "$runner_home" >"$bin/rustup"
 for t in wine wineserver winepath; do printf '#!/bin/sh\nexec %s/opt/wine-staging/bin/%s "$@"\n' "$sdk/wine-$WINE" "$t" >"$bin/$t"; done
 chmod 755 "$bin"/*
