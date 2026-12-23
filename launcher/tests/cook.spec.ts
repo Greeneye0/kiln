@@ -144,6 +144,61 @@ test("a server's modpack: its Launch cooks first as Play does (the cook, then th
   await expect(page.locator(".k-head-state")).toHaveText(/Starting|Running/, { timeout: 10_000 });
 });
 
+type Ahead = { __kilnMock: { cookAhead: (gameId: string) => string | null } };
+/** A mod was installed: the backend cooks it in the background (the mock's part of commands/cook_ahead.rs). */
+const cookAhead = (page: Page) => page.evaluate(() => (window as unknown as Ahead).__kilnMock.cookAhead("client-steam"));
+
+test("a mod cooked in the background shows it on its row; Play stays usable, waits for it and cooks nothing twice", async ({ page }) => {
+  await desktop(page);
+  await page.evaluate(() => (window as unknown as Mock).__kilnMock.setCookPace(2500));
+  await setCook(page, "new-items", { reason: "notCooked" });
+  await expect(row(page, "New Items")).toBeVisible({ timeout: 10_000 });
+  await cookAhead(page);
+  await expect(row(page, "New Items").getByTestId("mod-cooking")).toContainText("Cooking");
+  await expect(row(page, "Weather Plus").getByTestId("mod-cooking")).toHaveCount(0);
+  // nothing in front, and Play can be pressed all the time: it joins the cook that runs
+  const play = page.locator(".k-door");
+  await expect(play).toBeEnabled();
+  await play.click();
+  await expect.poll(async () => (await calls(page)).filter((c) => c === "cook_run").length, { timeout: 10_000 }).toBe(1);
+  expect((await calls(page)).filter((c) => c === "launch_play")).toEqual([]);
+  await expect.poll(async () => (await calls(page)).filter((c) => c === "launch_play").length, { timeout: 15_000 }).toBe(1);
+  // cooked once: the record says done, the row is quiet again, and Play said it, not the background cook as well
+  const plan = await api<{ reason?: string }[]>(page, "cookPlan", "client-steam");
+  expect(plan.map((j) => j.reason ?? null)).toEqual([null]);
+  await expect(row(page, "New Items").getByTestId("mod-cooking")).toHaveCount(0);
+  await expect(page.locator(".k-toast", { hasText: "was not cooked" })).toHaveCount(0);
+});
+
+test("a mod the background cook could not cook is said once, and its row says it until a cook goes through", async ({ page }) => {
+  await desktop(page);
+  await setCook(page, "new-items", { reason: "notCooked", fails: TOOL_TEXT });
+  await expect(row(page, "New Items")).toBeVisible({ timeout: 10_000 });
+  await cookAhead(page);
+  const notice = page.locator(".k-toast", { hasText: "New Items was not cooked" });
+  await expect(notice).toBeVisible({ timeout: 10_000 });
+  await expect(row(page, "New Items").getByTestId("mod-not-cooked")).toHaveText("Not cooked");
+  // not tried again by itself
+  expect(await cookAhead(page)).toBeNull();
+  await expect(notice).toHaveCount(1);
+  // closed, it does not come back with the Deck view and the way back: the task list still has the ended cook
+  await notice.getByRole("button", { name: /Dismiss|Close/ }).first().click();
+  await expect(notice).toHaveCount(0);
+  await page.evaluate(() => { location.hash = "#/deck/mods"; });
+  await expect(page.locator('[data-deck-screen="mods"]')).toBeVisible({ timeout: 10_000 });
+  await page.waitForTimeout(1000);
+  await expect(page.getByText("New Items was not cooked")).toHaveCount(0);
+  await page.evaluate(() => { location.hash = "#/"; });
+  await expect(row(page, "New Items")).toBeVisible({ timeout: 10_000 });
+  await page.waitForTimeout(1000);
+  await expect(notice).toHaveCount(0);
+  // "Cook again", with the tools willing this time: the row is quiet again
+  await setCook(page, "new-items", { fails: null });
+  await row(page, "New Items").getByLabel("More for New Items").click();
+  await page.getByRole("menuitem", { name: "Cook again" }).click();
+  await expect(row(page, "New Items").getByTestId("mod-not-cooked")).toHaveCount(0, { timeout: 10_000 });
+});
+
 // The Deck view (1280×800, the pad): Play cooks first there too, and a mod that could not be cooked comes as the notice
 // that stays, with the tools' lines on the screen and closed with B.
 test.describe("in the Deck view", () => {
@@ -174,6 +229,18 @@ test.describe("in the Deck view", () => {
     expect(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 1280 && box.y + box.height <= 800, JSON.stringify(box)).toBeTruthy();
     await pad("b");
     await expect(notice).toHaveCount(0);
+  });
+
+  test("a mod's row says that it is cooked in the background, and that it was not", async ({ page }) => {
+    await page.goto("/?deck=steamdeck#/deck/mods");
+    const mod = page.getByRole("list", { name: "Mods" }).locator('[data-deck-id="mod-kiln-new-items"]');
+    await expect(mod).toBeEnabled({ timeout: 10_000 });
+    await page.evaluate(() => (window as unknown as Mock).__kilnMock.setCookPace(1500));
+    await setCook(page, "new-items", { reason: "notCooked", fails: TOOL_TEXT });
+    await cookAhead(page);
+    await expect(mod).toContainText("Cooking");
+    await expect(mod).toContainText("Not cooked", { timeout: 10_000 });
+    await expect(mod).not.toContainText("Cooking");
   });
 
   test("Y on a mod that has something to cook cooks it again, and says so or says why not", async ({ page }) => {

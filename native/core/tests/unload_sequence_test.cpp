@@ -2,6 +2,7 @@
 // Compile the real api.cpp unload block and boot.cpp exit trigger against deterministic host stubs.
 #include <algorithm>
 #include <atomic>
+#include <cstdarg>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -35,9 +36,19 @@ std::vector<DWORD> secondary_waits;
 HANDLE sequence_event = nullptr;
 bool throw_log = false;
 bool in_secondary = false;
-int logs = 0, file_reads = 0, real_exits = 0, flushes = 0, clock_reads = 0;
+int logs = 0, file_reads = 0, real_exits = 0, flushes = 0, clock_reads = 0, step_calls = 0;
+std::vector<std::string> log_lines;
 DWORD flush_wait = 0;
 bool stall_flush = false;
+enum class StallJob { None, BeforeEntry, InsideHandler };
+StallJob stall_job = StallJob::None;
+double create_takes_ms = 0, enter_takes_ms = 0;
+const char*(KILN_CALL* test_step_fn)(void) = nullptr;
+using FARPROC = void (*)(void);
+FARPROC GetProcAddress(void* m, const char* name) {
+    if (m && name && std::string_view(name) == "kiln_unload_step") return reinterpret_cast<FARPROC>(test_step_fn);
+    return nullptr;
+}
 DWORD GetCurrentThreadId() { return thread_id; }
 DWORD GetEnvironmentVariableW(const wchar_t*, wchar_t*, DWORD) { return 0; }
 HANDLE CreateEventW(void*, bool, bool, void*) { return &events[next_event++]; }
@@ -64,6 +75,11 @@ DWORD GetLastError() { return 0; }
 // a stuck file write; the exit thread's wait must still end. Nothing copies the sequence's control flow in the test.
 HANDLE CreateThread(void*, size_t, DWORD (*fn)(void*), void* arg, DWORD, void*) {
     if (stall_flush && arg == nullptr) return &events[31];
+    if (arg != nullptr && stall_job == StallJob::BeforeEntry) {
+        clock_now += create_takes_ms;
+        return &events[29];
+    }
+    if (arg != nullptr && enter_takes_ms > 0) clock_now += enter_takes_ms;
     const auto old = thread_id;
     thread_id = 2;
     fn(arg);
@@ -76,6 +92,7 @@ DWORD WaitForSingleObject(HANDLE h, DWORD ms) {
         return WAIT_OBJECT_0;  // allow the outer test to continue and verify its remaining work
     }
     if (h == &events[31]) { flush_wait = ms; clock_now += ms; return WAIT_TIMEOUT; }
+    if (h != sequence_event && stall_job != StallJob::None) { clock_now += ms; return WAIT_TIMEOUT; }
     return WAIT_OBJECT_0;
 }
 namespace kiln {
@@ -89,7 +106,19 @@ struct Capture {};
 void report(const Capture&, const char*, const void*) {}
 }
 namespace log {
-void write(int, const char*, std::string_view) { ++logs; if (throw_log) throw std::runtime_error("log fault"); }
+void write(int, const char*, std::string_view text) {
+    ++logs;
+    log_lines.emplace_back(text);
+    if (throw_log) throw std::runtime_error("log fault");
+}
+void writef(int level, const char* tag, const char* fmt, ...) {
+    char buf[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    write(level, tag, buf);
+}
 }
 namespace caps {
 bool flush() { ++flushes; return true; }
@@ -130,10 +159,10 @@ void exit_plugins_begin() {
     order_at_plugin_phase = order.size();
 }
 }
-#define KLOG_I(...) log::write(KILN_LOG_INFO, "kiln", "test log")
-#define KLOG_W(...) log::write(KILN_LOG_WARN, "kiln", "test log")
-#define KLOG_E(...) log::write(KILN_LOG_ERROR, "kiln", "test log")
-struct LoadedModule { std::string name; KilnPluginInfo info{}; bool own_service = false; };
+#define KLOG_I(...) log::writef(KILN_LOG_INFO, "kiln", __VA_ARGS__)
+#define KLOG_W(...) log::writef(KILN_LOG_WARN, "kiln", __VA_ARGS__)
+#define KLOG_E(...) log::writef(KILN_LOG_ERROR, "kiln", __VA_ARGS__)
+struct LoadedModule { std::string name; KilnPluginInfo info{}; bool own_service = false; void* module = nullptr; };
 std::vector<LoadedModule> g_modules;
 #include "unload_sequence.inc"
 #include "unload_trigger.inc"
@@ -167,13 +196,17 @@ void prepare(void (KILN_CALL* handler)(void*)) {
     clock_now = 1000;
     secondary_waits.clear();
     throw_log = false;
-    logs = file_reads = real_exits = flushes = clock_reads = 0;
+    logs = file_reads = real_exits = flushes = clock_reads = step_calls = 0;
+    log_lines.clear();
     caps::kept = 0;
     caps::exits_when_kept = -1;
     caps::plugin_phase = 0;
     caps::order_at_plugin_phase = 99;
     stall_flush = false;
     flush_wait = 0;
+    stall_job = StallJob::None;
+    create_takes_ms = enter_takes_ms = 0;
+    test_step_fn = nullptr;
     unload_prepare(true);
     sequence_event = g_unload_over;
     g_exit_next = reinterpret_cast<void*>(&fake_exit);
@@ -364,6 +397,84 @@ int main() {
     kiln::exit_call(0);
     check(joined() == "park plugin", "a plugin's handler runs after the pool parked");
     cleanup();
+
+    // ---- timeout diagnostics (KR-XWP6): distinguish pre-entry stall from a specific own-service step ----
+    auto has_log = [](std::string_view needle) {
+        return std::any_of(log_lines.begin(), log_lines.end(),
+                           [&](const std::string& line) { return line.find(needle) != std::string::npos; });
+    };
+    auto step_revoke = []() -> const char* { ++step_calls; return "presentation:owner_revoke"; };
+    auto step_fault = []() -> const char* { ++step_calls; throw std::runtime_error("step fault"); };
+    static int dummy_mod = 0;
+
+    // 1) Handler thread never entered on_unload (e.g. CreateThread / LdrInitializeThunk stall)
+    prepare(&marker);
+    delete[] kiln::g_unload_jobs; kiln::g_unload_jobs = nullptr; kiln::g_unload_count = 0; kiln::g_unload_over = nullptr;
+    kiln::g_modules = {{"kiln-tools.dll", {}, true, &dummy_mod}};
+    kiln::g_modules[0].info.size = sizeof(KilnPluginInfo);
+    kiln::g_modules[0].info.on_unload = &marker;
+    test_step_fn = step_revoke;
+    kiln::unload_prepare(false);
+    sequence_event = kiln::g_unload_over;
+    stall_job = StallJob::BeforeEntry;
+    create_takes_ms = 1200;
+    kiln::exit_call(0);
+    check(has_log("unload: kiln-tools.dll: on_unload has not returned after 3000 ms (thread never entered on_unload; CreateThread 1200 ms);") &&
+              step_calls == 0,
+          "timeout before thread entry reports CreateThread time and does not query step");
+    cleanup();
+
+    // 2) Own service entered on_unload and stalled inside a named step
+    prepare(&marker);
+    delete[] kiln::g_unload_jobs; kiln::g_unload_jobs = nullptr; kiln::g_unload_count = 0; kiln::g_unload_over = nullptr;
+    kiln::g_modules = {{"kiln-tools.dll", {}, true, &dummy_mod}};
+    kiln::g_modules[0].info.size = sizeof(KilnPluginInfo);
+    kiln::g_modules[0].info.on_unload = &marker;
+    test_step_fn = step_revoke;
+    kiln::unload_prepare(false);
+    sequence_event = kiln::g_unload_over;
+    stall_job = StallJob::InsideHandler;
+    enter_takes_ms = 15;
+    kiln::exit_call(0);
+    check(has_log("unload: kiln-tools.dll: on_unload has not returned after 3000 ms (entered after 15 ms, last step: presentation:owner_revoke);") &&
+              step_calls == 1,
+          "timeout inside own service reports entry latency and last step");
+    cleanup();
+
+    // 3) Third-party plugin timeout: never resolves or calls kiln_unload_step
+    prepare(&marker);
+    delete[] kiln::g_unload_jobs; kiln::g_unload_jobs = nullptr; kiln::g_unload_count = 0; kiln::g_unload_over = nullptr;
+    kiln::g_modules = {{"a-plugin.dll", {}, false, &dummy_mod}};
+    kiln::g_modules[0].info.size = sizeof(KilnPluginInfo);
+    kiln::g_modules[0].info.on_unload = &marker;
+    test_step_fn = step_revoke;
+    kiln::unload_prepare(true);
+    sequence_event = kiln::g_unload_over;
+    stall_job = StallJob::InsideHandler;
+    enter_takes_ms = 2;
+    kiln::exit_call(0);
+    check(has_log("unload: a-plugin.dll: on_unload has not returned after 3000 ms (entered after 2 ms);") &&
+              step_calls == 0,
+          "timeout inside plugin reports entry latency without calling kiln_unload_step");
+    cleanup();
+
+    // 4) Guarded step callback fault does not break the exit sequence
+    prepare(&marker);
+    delete[] kiln::g_unload_jobs; kiln::g_unload_jobs = nullptr; kiln::g_unload_count = 0; kiln::g_unload_over = nullptr;
+    kiln::g_modules = {{"kiln-tools.dll", {}, true, &dummy_mod}};
+    kiln::g_modules[0].info.size = sizeof(KilnPluginInfo);
+    kiln::g_modules[0].info.on_unload = &marker;
+    test_step_fn = step_fault;
+    kiln::unload_prepare(false);
+    sequence_event = kiln::g_unload_over;
+    stall_job = StallJob::InsideHandler;
+    enter_takes_ms = 4;
+    kiln::exit_call(0);
+    check(has_log("unload: kiln-tools.dll: on_unload has not returned after 3000 ms (entered after 4 ms);") &&
+              kiln::g_unload_state == 2 && real_exits == 1,
+          "fault in kiln_unload_step is caught and the exit sequence still finishes");
+    cleanup();
+
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

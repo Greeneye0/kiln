@@ -253,6 +253,19 @@ impl Drop for LockedFile {
     }
 }
 
+/// `p` as everybody finds it, whether it is there yet or not: the real path of the part that is there, the rest as
+/// written. `canonicalize` alone answers differently once the folder was made (on Windows `\\?\C:\x` after `C:\x`,
+/// anywhere below a link), and two who name a lock after it would miss each other.
+pub(crate) fn lasting_path(p: &Path) -> PathBuf {
+    let full = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+    for up in full.ancestors() {
+        if let (Ok(real), Ok(rest)) = (std::fs::canonicalize(up), full.strip_prefix(up)) {
+            return if rest.as_os_str().is_empty() { real } else { real.join(rest) };
+        }
+    }
+    full
+}
+
 /// An io error with the path in its message (the code follows the io error kind).
 pub fn io_at(path: &Path, what: &str) -> impl FnOnce(std::io::Error) -> Error {
     let p = path.display().to_string();

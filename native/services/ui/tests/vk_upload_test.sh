@@ -24,6 +24,7 @@ save('upload_resources', part(vk, 'void destroy_swap_resources(', '\nbool ensure
 save('upload_backend', part(vk, 'bool ensure_imgui_vulkan(', '// Kiln\'s own lookup'))
 save('upload_draw', part(vk, 'bool draw(VkQueue', '// ---------------------------------------------------------------------------------------------------------------'))
 save('upload_destroy_device', part(vk, 'void VKAPI_CALL hk_destroy_device(', '\nvoid remember_queue('))
+save('upload_pre_overlay', part(vk, 'bool run_pre_overlay(', '\n// Detours'))
 save('upload_hooks', part(vk, 'VkResult VKAPI_CALL hk_create_swapchain(', '// draw() under g_mu'))
 save('upload_result', part(vk, 'void present_result(', '\nVkResult VKAPI_CALL hk_present('))
 save('upload_present', part(vk, 'VkResult VKAPI_CALL hk_present(', '// Windows (Khronos loader)'))

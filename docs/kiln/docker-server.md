@@ -55,7 +55,7 @@ You can expose `/data/mods` and `/data/config` over SFTP/SMB separately from `/d
 
 Game patches often change native offsets before Kiln finishes testing build support. By default (`KILN_HOLD_UNSUPPORTED_GAME_UPDATE=true`):
 
-1. The container checks Kiln's update feed (`frostdev.io/kiln/status/feed.json`) and build packs (`downloads/packs/index.json`) first, updating `kilnctl`, the Kiln runtime, and build packs whenever a newer release exists.
+1. The container checks Kiln's update feed (`frostdev.io/kiln/status/feed.json`) and build packs (`downloads/packs/index.json`) first, updating `kilnctl`, the Kiln runtime, and build packs whenever a newer release exists. Running `kilnctl` in the container uses the updated binary automatically, and when the container image itself is older than the installed Kiln the log warns once so you know to pull a newer image for Wine and container script updates.
 2. It queries SteamCMD (`+app_info_print 2278520 +quit`) for the public branch `buildid` without touching live game files.
 3. If the remote Steam `buildid` matches a verified build in Kiln's server build support or published build packs:
    - stops the running server cleanly (if running),

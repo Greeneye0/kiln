@@ -371,6 +371,8 @@ button.k-mod-name:focus-visible { outline: 2px solid var(--k-gold-400); outline-
 .k-mod-note { display: flex; align-items: baseline; gap: 0 8px; min-width: 0; font-size: 14.5px; line-height: 1.25; color: var(--k-text-2); white-space: nowrap; overflow: hidden; }
 .k-mod-note > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .k-mod-note .k-tone-idle { color: var(--k-text-2); }
+/* a mod the background cook works on: the task list's small step track and the word */
+.k-mod-note > .k-mod-cooking { display: inline-flex; flex: none; align-items: center; gap: 6px; color: var(--k-text-1); }
 .k-mod-note .k-link { font-size: 14.5px; flex: none; }
 .k-mod-duplicates { margin-block: 12px; padding: 12px; border: 1px solid var(--k-gold-400); border-radius: 8px; overflow-wrap: anywhere; }
 .k-mod-duplicates p { margin: 6px 0; }

@@ -136,22 +136,24 @@ fn validate_zip(path: &Path) -> Result<()> {
 
 /// Serialize quick operations across threads and launcher processes. Keep the lock file: unlinking a held lock
 /// would let another process lock a different inode. Profile/game writes themselves use atomic replacement.
-pub(crate) fn lock(dirs: &DataDirs) -> Result<crate::util::LockedFile> {
+pub(crate) fn lock(dirs: &DataDirs) -> Result<QuickLock> {
     std::fs::create_dir_all(&dirs.root)?;
     let f = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(dirs.root.join("quick.lock"))?;
+    // what runs under this lock writes mods' folders and the game's profile file: a background cook stops for it
+    let asked = crate::give_way::ask(&dirs.root);
     f.lock()?;
-    Ok(crate::util::LockedFile(f))
+    Ok(QuickLock(crate::util::LockedFile(f), asked))
 }
 
 /// The quick flow's lock ([`hold`], [`try_hold`]), released when dropped.
 #[derive(Debug)]
-pub struct QuickLock(#[allow(dead_code)] crate::util::LockedFile);
+pub struct QuickLock(#[allow(dead_code)] crate::util::LockedFile, #[allow(dead_code)] crate::give_way::Asked);
 
 /// Holds the data folder the way an add, a roll back or a DLL replacement does (`quick.lock`), waiting for one that
 /// runs. The launcher's own writes of the game's profile.json (a profile page's save, an activation) take it, so they
 /// never write native.json and profile.json beside an add that does the same.
 pub fn hold(dirs: &DataDirs) -> Result<QuickLock> {
-    lock(dirs).map(QuickLock)
+    lock(dirs)
 }
 
 /// [`hold`] without waiting: None while an add or another quick operation (this process or another one) runs. The
@@ -160,7 +162,7 @@ pub fn try_hold(dirs: &DataDirs) -> Result<Option<QuickLock>> {
     std::fs::create_dir_all(&dirs.root)?;
     let f = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(dirs.root.join("quick.lock"))?;
     match f.try_lock() {
-        Ok(()) => Ok(Some(QuickLock(crate::util::LockedFile(f)))),
+        Ok(()) => Ok(Some(QuickLock(crate::util::LockedFile(f), crate::give_way::ask(&dirs.root)))),
         Err(std::fs::TryLockError::WouldBlock) => Ok(None),
         Err(std::fs::TryLockError::Error(e)) => Err(e.into()),
     }

@@ -151,6 +151,7 @@ RUN set -eux; \
     KILN_VERSION="$KILN_VERSION" \
     KILN_FEED_URL="$KILN_FEED_URL" \
     KILN_DOWNLOADS_BASE="$KILN_DOWNLOADS_BASE" \
+    KILNCTL_DEST=/opt/kiln/bin/kilnctl \
     ARTIFACTS_DIR=/tmp/build-artifacts \
     /tmp/fetch-artifacts.sh; \
     rm -rf /tmp/build-artifacts /tmp/fetch-artifacts.sh
@@ -159,6 +160,7 @@ RUN set -eux; \
 COPY scripts/kiln_docker /opt/kiln/docker/kiln_docker
 COPY scripts/_cli_env.sh /opt/kiln/docker/_cli_env.sh
 COPY scripts/entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY scripts/kilnctl /usr/local/bin/kilnctl
 COPY scripts/kiln-backup /usr/local/bin/kiln-backup
 COPY scripts/kiln-update /usr/local/bin/kiln-update
 COPY scripts/kiln-sync /usr/local/bin/kiln-sync
@@ -166,6 +168,7 @@ COPY scripts/kiln-cmd /usr/local/bin/kiln-cmd
 COPY scripts/kiln-healthcheck /usr/local/bin/kiln-healthcheck
 RUN chmod 0755 \
       /usr/local/bin/entrypoint.sh \
+      /usr/local/bin/kilnctl \
       /usr/local/bin/kiln-backup \
       /usr/local/bin/kiln-update \
       /usr/local/bin/kiln-sync \

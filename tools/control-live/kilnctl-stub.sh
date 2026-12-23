@@ -3,7 +3,8 @@
 # tools/control-live: the kilnctl the container run stages in /data/state/kiln/bin/kilnctl (the image runs that one
 # before its own, updater.resolve_kilnctl_bin). The game is the stand-in (stub_game.py): `run`, `stop`, `status` and
 # `preflight` are its; everything else, `control serve` first of all, is the image's real kilnctl.
-real=/usr/local/bin/kilnctl
+real=/opt/kiln/bin/kilnctl
+[ -x "$real" ] || real=/usr/local/bin/kilnctl
 pidf=/data/state/stub-game/pid
 case "$1" in
   run) exec python3 /data/state/control-live/stub_game.py "$@" ;;

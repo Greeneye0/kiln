@@ -9,6 +9,7 @@
 #include "kiln_hook.hpp"
 #include "include/kiln_tools_policy.h"
 #include "action_trace.h"
+#include "unload_step.h"
 
 namespace {
 namespace gf = kiln::gate::functions;
@@ -67,12 +68,16 @@ KilnStr str(const char* text) { return {text, std::strlen(text)}; }
 void kiln_tools_history_uninstall() {
     // The caller has closed/drained policy admission AND quiesced native undo/world jobs. Do not use this for a
     // mod unregister: its already-recorded native history must keep exact refunds until the world has ended.
+    kiln::tools::set_unload_step("history:unsub");
     kiln_tools_report_hook(KILN_TOOL_HOOK_HISTORY_COST, 0);
     if (g_register_exact) g_register_exact(nullptr);
     g_register_exact = nullptr;
     g_begin_sub.reset();
+    kiln::tools::set_unload_step("history:hooks_revoke");
     if (g_child && g_hooks) g_hooks->revoke_owner(g_child);
+    kiln::tools::set_unload_step("history:owner_revoke");
     if (g_child && g_api) g_api->owner_revoke(g_child);
+    kiln::tools::set_unload_step("history:done");
     g_child = 0;
     g_world = 0;
     g_tags.reset();

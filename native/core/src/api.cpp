@@ -955,10 +955,14 @@ struct UnloadJob {
     bool own_service;        // Kiln's own service: called with Kiln's exit steps, before the pool parks
     void(KILN_CALL* fn)(void*);
     void* user;
+    const char*(KILN_CALL* step)(void);  // optional own-service export "kiln_unload_step": last step reached
     HANDLE done;             // manual-reset: the handler returned, faulted, or called the exit itself
     volatile DWORD thread;   // the handler thread's id, written by that thread before the call
     volatile LONG state;
+    volatile LONG entered;   // 1 once unload_thread started running
     unsigned long code;      // the exception code when it faulted
+    double create_ms;        // now_ms() right before CreateThread
+    double enter_ms;         // elapsed ms from CreateThread to unload_thread entry
     double ms;
 };
 UnloadJob* g_unload_jobs = nullptr;  // reverse load order
@@ -994,11 +998,23 @@ bool call_unload_guarded(void(KILN_CALL* fn)(void*), void* user, unsigned long* 
     }
 }
 
+const char* call_unload_step_guarded(const char*(KILN_CALL* step)(void)) {
+    if (!step) return nullptr;
+    __try {
+        const char* s = step();
+        return s && *s ? s : nullptr;
+    } __except (1) {
+        return nullptr;
+    }
+}
+
 DWORD WINAPI unload_thread(void* p) {
     auto* j = static_cast<UnloadJob*>(p);
     j->thread = GetCurrentThreadId();
-    unsigned long code = 0;
     const double t0 = now_ms();
+    j->enter_ms = std::max(0.0, t0 - j->create_ms);
+    InterlockedExchange(&j->entered, 1);
+    unsigned long code = 0;
     const bool ok = call_unload_guarded(j->fn, j->user, &code);
     j->ms = now_ms() - t0;
     j->code = code;
@@ -1064,6 +1080,16 @@ namespace {
 bool has_unload(const LoadedModule& m) {
     return m.info.size >= offsetof(KilnPluginInfo, on_unload) + sizeof(void*) && m.info.on_unload;
 }
+template <class M>
+auto unload_step_of(const M& m) -> const char*(KILN_CALL*)(void) {
+    (void)m;
+    if constexpr (requires { m.module; }) {
+        if (m.own_service && m.module)
+            return reinterpret_cast<const char*(KILN_CALL*)(void)>(
+                GetProcAddress(m.module, "kiln_unload_step"));
+    }
+    return nullptr;
+}
 }  // namespace
 
 // The modules with an on_unload: Kiln's own services (`own_services`) or the others.
@@ -1092,6 +1118,7 @@ size_t unload_prepare(bool plugins) {
         j.own_service = m.own_service;
         j.fn = m.info.on_unload;
         j.user = m.info.user;
+        j.step = unload_step_of(m);
         j.done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         if (j.done) ++g_unload_count;
     }
@@ -1144,6 +1171,9 @@ void call_jobs(UnloadCalls& c, Pick pick) {
             break;
         }
         const DWORD wait = std::min<DWORD>(g_unload_handler_ms, static_cast<DWORD>(g_unload_total_ms - used));
+        InterlockedExchange(&j.entered, 0);
+        j.create_ms = c.t0 + used;
+        j.enter_ms = 0;
         InterlockedExchange(&j.state, kJobRunning);
         HANDLE th = CreateThread(nullptr, 0, &unload_thread, &j, 0, nullptr);
         if (!th) {
@@ -1152,6 +1182,7 @@ void call_jobs(UnloadCalls& c, Pick pick) {
             ++c.skipped;
             continue;
         }
+        const double created_ms = std::max(0.0, now_ms() - j.create_ms);
         const DWORD w = WaitForSingleObject(j.done, wait);
         CloseHandle(th);
         const LONG state = j.state;
@@ -1166,9 +1197,19 @@ void call_jobs(UnloadCalls& c, Pick pick) {
             KLOG_W("unload: %s: its on_unload ended the process itself; the sequence goes on first", j.name);
             std::snprintf(part, sizeof part, "%s%s exited", c.calls.empty() ? "" : ", ", j.name);
         } else {
-            KLOG_E("unload: %s: on_unload has not returned after %lu ms; given up (its thread ends with the process), "
-                   "the next one runs",
-                   j.name, wait);
+            if (InterlockedCompareExchange(&j.entered, 0, 0) == 0) {
+                KLOG_E("unload: %s: on_unload has not returned after %lu ms (thread never entered on_unload; CreateThread %.0f ms); "
+                       "given up (its thread ends with the process), the next one runs",
+                       j.name, wait, created_ms);
+            } else if (const char* step = call_unload_step_guarded(j.step)) {
+                KLOG_E("unload: %s: on_unload has not returned after %lu ms (entered after %.0f ms, last step: %s); "
+                       "given up (its thread ends with the process), the next one runs",
+                       j.name, wait, j.enter_ms, step);
+            } else {
+                KLOG_E("unload: %s: on_unload has not returned after %lu ms (entered after %.0f ms); "
+                       "given up (its thread ends with the process), the next one runs",
+                       j.name, wait, j.enter_ms);
+            }
             ++c.given_up;
             std::snprintf(part, sizeof part, "%s%s given up", c.calls.empty() ? "" : ", ", j.name);
         }

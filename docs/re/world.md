@@ -269,7 +269,7 @@ JobWriteFlag(ctx))` for the same block, the copy, and for an attribute `AttrChan
 | `MarkWritten` | `0x66f040` | | what a program calls for its own write slots: the same two tests on the same two bitsets, the same two callees. A component type without the save bit is marked for the save by nobody, the game's own programs included | [dis] |
 | replication bits | `registry+0x190`, one bit per component type index | same | `mov rdx,[r8+rax*8+0x190]; shr rdx,cl; test dl,1` in the mark; sigdb `world/registry.replicated` | [cap] both sides |
 | save bits | `registry+0x230`, one bit per component type index | same | `mov rdx,[rax+rdx*8+0x230]` in the mark; sigdb `world/registry.saved` | [cap] both sides |
-| which entities the save tracks | entity record `+4` id, `+0xC` u8, `+0xD` flags | | ids 1..1023 (players): only with flag 8; every other entity: when `+0xC != 0` or flag 8. The meaning of the two fields is not decoded | [dis]; meaning [hyp] |
+| which entities the save tracks | entity record `+4` id, `+0xC` u8, `+0xD` flags | | ids 1..1023 (players): only with flag 8; every other entity: when `+0xC != 0` or flag 8. `+0xC` is the template's `TemplateFamily` (server 27410843: `RegisterTemplateInfo` copies TemplateResource `+8` to TemplateInfo `+0x20`, `createEntity` that to the record, 0x628c04), so an entity of family `None` is never saved; what a tracked one needs besides: [spawn.md](spawn.md#persistence). Flag 8 is not decoded | [dis]; flag 8 [hyp] |
 
 The two bitsets are captured from the mark itself (`@world/WriteMark.bits`, feature `world.component_bits`): one
 match each on the server and on the client exe, the same two values. kiln.world reads the two bits at the world's

@@ -20,6 +20,7 @@
 
 #include "creature_room.h"
 #include "gamedata.h"
+#include "gamedata_template_room.h"
 #include "kiln_manifest_json.hpp"
 #include "refs.h"
 #include "services/kiln_assets.h"
@@ -179,7 +180,11 @@ std::optional<room::Room> measure_templates(uintptr_t world) {
         told = true;
         return std::nullopt;
     }
-    return room::tally(table, additions(kTemplates, type->hash, table.guids), loaders().recorded);
+    room::Room r = room::tally(table, additions(kTemplates, type->hash, table.guids), loaders().recorded);
+    uintptr_t storage = 0;
+    const auto larger = template_room::bridge().larger.load(std::memory_order_acquire);
+    r.larger = larger && read_memory(world + static_cast<uintptr_t>(g_layout.storage), &storage, sizeof storage) && larger(storage);
+    return r;
 }
 
 // The same for the world's action sequence map. Its keys are ids (FNV-1a of a sequence's GUID).
@@ -191,7 +196,10 @@ std::optional<room::Room> measure_sequences(uintptr_t world) {
     if (!map || !room::read_ids(&read_memory, map, map_layout(), &ids) || !res_list(type->hash, &listed)) return std::nullopt;
     std::map<uint32_t, room::Added> added;
     for (const auto& [guid, who] : additions(kSequences, type->hash, listed)) added.emplace(fnv1a(guid.data(), 16), who);
-    return room::tally(ids, added, loaders().recorded);
+    room::Room r = room::tally(ids, added, loaders().recorded);
+    const SequenceRoom grows = clones_sequence_room(world);
+    r.grows_to = grows.grows_to, r.grown = grows.grown;
+    return r;
 }
 
 // ---- budget ----------------------------------------------------------------------------------------------------------
@@ -200,12 +208,13 @@ void publish_budget_locked(size_t i) {
     KilnCapacityInfo n{};
     n.size = sizeof n;
     const auto scope = kiln::capacity::Scope::process();
+    const bool larger = g_rooms[i] && room::bigger(*g_rooms[i]);  // the template or sequence room: CapacityInfo.Expanded
     if (!g_rooms[i]) {
         kiln::capacity::not_ready(&n, KILN_CAPACITY_NOT_READY, scope, 0);
     } else if (const room::Counts c = room::counts(*g_rooms[i]); c.known) {
-        kiln::capacity::publish(&n, c.capacity, c.game, c.mods, c.loaders, scope, 0, false);
+        kiln::capacity::publish(&n, c.capacity, c.game, c.mods, c.loaders, scope, 0, larger);
     } else {
-        kiln::capacity::not_ready(&n, KILN_CAPACITY_UNKNOWN_EXTERNAL, scope, 0);
+        kiln::capacity::not_ready(&n, KILN_CAPACITY_UNKNOWN_EXTERNAL, scope, 0, larger);
     }
     KilnCapacityInfo old = g_budget[i];
     old.revision = 0;
@@ -283,6 +292,8 @@ void creature_room_tick(uint64_t step) {
     uint32_t sequences = UINT32_MAX;
     const uintptr_t map = look_for_map ? creature_sequence_map(w) : 0;
     const bool mapped = room::id_count(&read_memory, map, map_layout(), &sequences);
+    // a list Kiln could not make bigger after all is told again, with no count changed
+    if (mapped && !clones_sequence_room(w).grows_to) sequences |= 0x80000000u;
     {
         std::lock_guard lock(g_room_mu);
         if (look_for_map && !map) ++g_map_misses;

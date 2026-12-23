@@ -135,7 +135,7 @@ column (3800, 1430) = a player's house:       column (3024, 1552) = an empty pla
   UsedItem `is_dynamic, savegame_relevant, hidden`; DisableRandomLootOnDestroy `server_only, is_dynamic`.
 - Kiln spawns the same set with SpawnWrapper (immediate, tick thread). **[rt]** `place prop: 2542
   Prop_Decoration_T1_Storage_24 item 213939880 … flags Placed, Saved`; after SIGINT and kill -9 restarts `6 of 6 props
-  back` (props are entities: the game saves them anywhere).
+  back` (so they stood in a base: outside one the game saves no prop, [spawn.md](spawn.md#persistence)).
 - Player-placed props carry UsedItem (a player's chests, workbench, torches, doors: `item 4044650321` …); world props
   (scatter loot, stones) do not.
 - Child entities (lights, offers) are created inside the parent's create; Kiln lists only root entities (record
