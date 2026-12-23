@@ -66,7 +66,7 @@ int main() {
     CHECK(eml != nullptr);
     const KilnEmlArchiveApiV1* table = t_source->table();
     using Asked = unsigned(__cdecl*)();
-    const auto asked = reinterpret_cast<Asked>(GetProcAddress(eml, "standin_asked"));
+    const auto asked = reinterpret_cast<Asked>(reinterpret_cast<void*>(GetProcAddress(eml, "standin_asked")));
     CHECK(table != nullptr && table->header.size == sizeof(KilnEmlArchiveApiV1) && asked && asked() == KILN_EML_ARCHIVE_VERSION);
     // unloaded: none again (no reference was taken that kept it loaded)
     CHECK(FreeLibrary(eml) && GetModuleHandleW(L"kiln-eml.dll") == nullptr && t_source->table() == nullptr);
@@ -92,15 +92,15 @@ int main() {
     // a module of another name exporting the same getter, even one that grants, is not kiln-eml
     HMODULE other2 = LoadLibraryW(L"other-name.dll");
     using Grant = void(__cdecl*)(int);
-    if (other2) reinterpret_cast<Grant>(GetProcAddress(other2, "standin_grant"))(1);
+    if (other2) reinterpret_cast<Grant>(reinterpret_cast<void*>(GetProcAddress(other2, "standin_grant")))(1);
     CHECK(other2 != nullptr && t_source->identity(facts, &id, &why) == KILN_ERR_UNAVAILABLE && id.generation == 0);
     // kiln-eml.dll before it granted: kiln-eml's own refusal, the session-free key with this launch
     HMODULE eml2 = LoadLibraryW(L"kiln-eml.dll");
     CHECK(eml2 != nullptr);
-    const auto grant = reinterpret_cast<Grant>(GetProcAddress(eml2, "standin_grant"));
+    const auto grant = reinterpret_cast<Grant>(reinterpret_cast<void*>(GetProcAddress(eml2, "standin_grant")));
     using KeyLaunch = uint64_t(__cdecl*)();
-    const auto key_launch = reinterpret_cast<KeyLaunch>(GetProcAddress(eml2, "standin_key_launch"));
-    const auto startup_asked = reinterpret_cast<Asked>(GetProcAddress(eml2, "standin_startup_asked"));
+    const auto key_launch = reinterpret_cast<KeyLaunch>(reinterpret_cast<void*>(GetProcAddress(eml2, "standin_key_launch")));
+    const auto startup_asked = reinterpret_cast<Asked>(reinterpret_cast<void*>(GetProcAddress(eml2, "standin_startup_asked")));
     CHECK(grant && key_launch && startup_asked);
     if (grant && key_launch && startup_asked) {
         CHECK(t_source->identity(facts, &id, &why) == KILN_ERR_UNAVAILABLE && why.find("granted no archive generation") != std::string::npos &&
