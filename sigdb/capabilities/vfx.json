@@ -13,12 +13,12 @@
       "writes": [
         {
           "what": "blocks' VFX registered",
-          "at": "native/services/vfx/boot.cpp:915"
+          "at": "native/services/vfx/boot.cpp:916"
         }
       ],
       "evidence": [
-        "native/services/vfx/boot.cpp:915",
-        "native/services/vfx/boot.cpp:1754"
+        "native/services/vfx/boot.cpp:916",
+        "native/services/vfx/boot.cpp:1765"
       ],
       "confidence": "guess",
       "note": "blocks' VFX registered into the game's VFX resources at boot"
@@ -33,14 +33,14 @@
       "writes": [
         {
           "what": "the VFX capacity raised",
-          "at": "sigdb/symbols/client.d/vfx.json:655",
+          "at": "sigdb/symbols/client.d/vfx.json:719",
           "literals": [
-            "sigdb/symbols/client.d/vfx.json:655 expansion sites (see the fragment)"
+            "sigdb/symbols/client.d/vfx.json:719 expansion sites (see the fragment)"
           ]
         }
       ],
       "evidence": [
-        "sigdb/symbols/client.d/vfx.json:655"
+        "sigdb/symbols/client.d/vfx.json:719"
       ],
       "confidence": "guess",
       "note": "sites of the VFX capacity expansion (dev29 17a); no Kiln code names the feature row"
@@ -64,7 +64,7 @@
           "via": [
             "vfx/CreateInstance"
           ],
-          "at": "native/services/vfx/game.cpp:570-598"
+          "at": "native/services/vfx/game.cpp:640-668"
         }
       ],
       "evidence": [
@@ -102,13 +102,13 @@
       "class": 1,
       "inputs": {
         "literals": [
-          "native/services/vfx/game.cpp:545-546 count limit is the u32 right before the map's count ([map+0x54] vs [map+0x50])"
+          "native/services/vfx/game.cpp:615-616 count limit is the u32 right before the map's count ([map+0x54] vs [map+0x50])"
         ]
       },
       "evidence": [
-        "native/services/vfx/boot.cpp:914",
-        "native/services/vfx/boot.cpp:1753",
-        "native/services/vfx/game.cpp:545-547"
+        "native/services/vfx/boot.cpp:915",
+        "native/services/vfx/boot.cpp:1764",
+        "native/services/vfx/game.cpp:615-617"
       ],
       "confidence": "guess",
       "note": "the VFX resource budget read (count limit and state byte)"
@@ -124,7 +124,7 @@
         {
           "symbol": "vfx/CreateInstance",
           "mode": "steer",
-          "at": "native/services/vfx/game.cpp:562"
+          "at": "native/services/vfx/game.cpp:632"
         }
       ],
       "writes": [
@@ -141,15 +141,15 @@
             "vfx/map.count",
             "vfx/map.keys"
           ],
-          "at": "native/services/vfx/game.cpp:248-262"
+          "at": "native/services/vfx/game.cpp:276-290"
         }
       ],
       "api": [
         "Vfx.Play"
       ],
       "evidence": [
-        "native/services/vfx/game.cpp:248-262",
-        "native/services/vfx/game.cpp:533-569"
+        "native/services/vfx/game.cpp:276-290",
+        "native/services/vfx/game.cpp:603-639"
       ],
       "confidence": "checked",
       "note": "the guard looks the GUID up in the scene system's map (reads) and answers 0 instead of calling the game for an unknown one"
@@ -247,7 +247,7 @@
             "vfx/render.holder",
             "vfx/holder.scene"
           ],
-          "at": "native/services/vfx/game.cpp:405-409"
+          "at": "native/services/vfx/game.cpp:433-437"
         }
       ],
       "api": [
@@ -255,10 +255,10 @@
         "Vfx.MoveAvailable"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/vfx.json:304",
-        "native/services/vfx/game.cpp:586-589",
-        "native/services/vfx/core.cpp:394-400",
-        "native/services/vfx/core.cpp:863-883"
+        "sigdb/symbols/client.d/vfx.json:310",
+        "native/services/vfx/game.cpp:656-659",
+        "native/services/vfx/core.cpp:405-411",
+        "native/services/vfx/core.cpp:932-952"
       ],
       "note": "Pattern from Radiance 1.2.0 (Greeneye0, MIT; its FxMove). Only Kiln's own instances, read from the FxController entry of a live play (vfx.play's lookup), are moved; a stale handle is a no-op in the game."
     },
@@ -273,12 +273,12 @@
         {
           "symbol": "vfx/FxStart",
           "mode": "steer",
-          "at": "native/services/vfx/game.cpp:596"
+          "at": "native/services/vfx/game.cpp:669"
         },
         {
           "symbol": "vfx/FxUpdate",
           "mode": "steer",
-          "at": "native/services/vfx/game.cpp:597"
+          "at": "native/services/vfx/game.cpp:670"
         }
       ],
       "writes": [
@@ -289,12 +289,12 @@
             "vfx/FxStart",
             "vfx/FxUpdate"
           ],
-          "at": "native/services/vfx/game.cpp:570-598"
+          "at": "native/services/vfx/game.cpp:640-668"
         }
       ],
       "evidence": [
-        "native/services/vfx/game.cpp:570",
-        "native/services/vfx/game.cpp:587-593",
+        "native/services/vfx/game.cpp:640",
+        "native/services/vfx/game.cpp:657-663",
         "managed/services/Kiln.Vfx/VfxSlots.cs:22"
       ],
       "confidence": "guess",
@@ -371,6 +371,65 @@
         "docs/re/vfx.md:1016"
       ],
       "note": "Only when mods bring effect textures. A pool the device refuses is asked for once more at the game's own size: the constructor destroys the loader it could not finish."
+    },
+    "vfx.data_store": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.vfx",
+      "class": 4,
+      "confidence": "checked",
+      "hooks": [
+        {
+          "symbol": "vfx/GpuBufferCreate",
+          "mode": "steer",
+          "at": "native/services/vfx/data_store_hook.cpp:133"
+        },
+        {
+          "symbol": "vfx/OffsetAllocatorInit",
+          "mode": "steer",
+          "at": "native/services/vfx/data_store_hook.cpp:129"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the size in the descriptor the effects' data buffer is made with (its caller's frame), for the length of the call, and the same number as the size argument of its allocator's init",
+          "via": [
+            "vfx/GpuBufferCreate",
+            "vfx/OffsetAllocatorInit"
+          ],
+          "literals": [
+            "native/services/vfx/data_store.h:22 0x80000, the size the descriptor and the allocator's argument must read before either is changed",
+            "native/services/vfx/data_store.h:23 0x800, the allocator's blocks argument, compared and left as it is"
+          ],
+          "at": "native/services/vfx/data_store_hook.cpp:73"
+        }
+      ],
+      "evidence": [
+        "native/services/vfx/data_store_hook.cpp:73",
+        "docs/re/vfx.md:1042"
+      ],
+      "note": "Only when mods bring effects. The allocator gets the bigger size only when the buffer got it. A size the device refuses is asked for once more at the game's own."
+    },
+    "vfx.data_use": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.vfx",
+      "class": 1,
+      "confidence": "checked",
+      "inputs": {
+        "literals": [
+          "native/services/vfx/game.cpp:487 the allocator's u32s from +8: size, blocks, free bytes, used bytes, effects, most so far"
+        ]
+      },
+      "evidence": [
+        "native/services/vfx/game.cpp:487",
+        "docs/re/vfx.md:1042"
+      ],
+      "note": "plain guarded reads of the store's numbers for kiln.log's lines"
     }
   }
 }

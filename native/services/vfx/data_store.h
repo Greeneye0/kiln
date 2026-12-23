@@ -20,13 +20,13 @@ namespace kvx::datastore {
 
 constexpr uint32_t kKiB = 1024;
 constexpr uint32_t kGameSize = 512 * kKiB;        // 0x80000, what the game asks for
-constexpr uint32_t kGameBlocks = 0x800;           // stays: as many as the VFX table has places
+constexpr uint32_t kGameBlocks = 0x800;           // kiln-game-value: kept: the game's own call passes it on six builds (@vfx/CreateSystem.data_store); compared only
 constexpr uint32_t kReserve = 64 * kKiB;          // effects Kiln does not count (registered by a mod itself), split-up free room
 constexpr uint32_t kStep = 64 * kKiB;
 constexpr uint32_t kMaxSize = 4096 * kKiB;
 constexpr uint32_t kHoldInGameSize = 128 * kKiB;  // held at most when the store is the game's own
 constexpr uint32_t kUnknownBytes = 4 * kKiB;      // an effect whose size is not known
-constexpr size_t kResourceHead = 0x34;            // the bytes of a VfxResource that hold its size, a u32 at 0x30
+constexpr size_t kResourceHead = 0x34;            // kiln-game-value: kept: the size is VfxResource's u32 at 0x30 on six builds (@vfx/Activate.data_block reads it)
 constexpr uint32_t kIndices = 2048;               // the VFX table's places, one pending bit each
 
 struct Effect {
