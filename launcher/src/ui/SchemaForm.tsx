@@ -225,8 +225,8 @@ function outside(text: string, sep: string, from = 0): number {
 const unbracketed = (text: string) => {
   let out = "", depth = 0;
   for (const c of text) {
-    if (c === "(" || c === "（") depth++;
-    else if (c === ")" || c === "）") depth = Math.max(0, depth - 1);
+    if (c === "(") depth++;
+    else if (c === ")") depth = Math.max(0, depth - 1);
     else if (depth === 0) out += c;
   }
   return out.replace(/\s+([,.;:])/g, "$1").replace(/\s{2,}/g, " ").trim();

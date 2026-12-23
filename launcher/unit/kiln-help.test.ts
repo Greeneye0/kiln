@@ -102,10 +102,13 @@ test("a Japanese, Chinese or Korean character counts twice: a short sentence is 
   expect(commentHead("채팅 ".repeat(20))).toBeNull();
 });
 
-test("a 。 inside brackets or quotation marks ends no sentence, and full-width brackets are left out like the others", () => {
+test("a 。 inside brackets or quotation marks ends no sentence, and full-width brackets stay in the line", () => {
   const quoted = "「はい。」を押すと次の起動からこの設定が使われます。";
   expect(commentHead(quoted + "あ".repeat(60))).toBe(quoted);
-  expect(commentHead("これは十二文字より長い最初の文です（括弧の中。まだ続く）。" + "あ".repeat(60))).toBe("これは十二文字より長い最初の文です。");
+  expect(commentHead("これは十二文字より長い最初の文です（括弧の中。まだ続く）。" + "あ".repeat(60))).toBe("これは十二文字より長い最初の文です（括弧の中。まだ続く）。");
+  // the shipped Chinese: the first sentence alone, not two with the brackets taken out
+  const theme = flatten(zhCN)["settings.kilnGame.help.theme"];
+  expect(commentHead(theme)).toBe(theme.slice(0, theme.indexOf("。") + 1));
 });
 
 test("a text with nowhere to cut, a URL, a decimal point, an emoji", () => {
