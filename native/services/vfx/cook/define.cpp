@@ -752,7 +752,7 @@ void parse_decal(P& p, const ojson& v, const std::string& path, DecalDef* d) {
         return;
     }
     p.unknown(v, path, {"texture", "normal", "color", "alpha", "size", "length", "depth", "lifetime", "fadeIn", "fadeOut", "rotation", "offset",
-                        "roughness", "metallic", "maxSlope", "surfaces", "comment"});
+                        "roughness", "metallic", "maxSlope", "surfaces", "flattenGrass", "comment"});
     auto at = [&](const char* k) { return path + "." + k; };
     // A decal's image is colour and its normal map is data, whatever "linear" says: it is a particle texture's word.
     auto image = [&](const char* k, std::string* file) {
@@ -784,6 +784,7 @@ void parse_decal(P& p, const ojson& v, const std::string& path, DecalDef* d) {
     number("roughness", 0.f, 1.f, &d->roughness);
     number("metallic", 0.f, 1.f, &d->metallic);
     number("maxSlope", 5.f, 180.f, &d->max_slope);
+    number("flattenGrass", 0.f, 1.f, &d->flatten_grass);
     if ((it = find(v, "rotation")) != v.end()) p.range(*it, at("rotation"), -kHuge, kHuge, &d->rotation);
     if ((it = find(v, "offset")) != v.end()) p.vec3(*it, at("offset"), -kHuge, kHuge, d->offset);
     if ((it = find(v, "surfaces")) != v.end()) parse_surfaces(p, *it, at("surfaces"), &d->surfaces);

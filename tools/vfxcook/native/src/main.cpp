@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // kiln-vfxcook: the builder of kiln-vfx.dll as a command line (docs/kiln/services/vfx-cook.md).
 //
-//   kiln-vfxcook cook --mod DIR [--mod DIR ...] --out DIR [--kfc FILE] [--cache DIR] [--pending DIR] [--no-decals]
+//   kiln-vfxcook cook --mod DIR [--mod DIR ...] --out DIR [--kfc FILE] [--cache DIR] [--pending DIR] [--no-decals] [--no-grass]
 //        Build what the game would be served at boot: DIR/assets.json + DIR/cooked/*, report.json. 0 = all fine, 1 = errors or refusals.
 //        --no-decals: as kiln/config/vfx.json "decals": false, ground decals left out.
+//        --no-grass: as on a game build whose grass list Kiln can't use, decals built as with flattenGrass 0.
 //   kiln-vfxcook check --mod DIR [--mod DIR ...] [--kfc FILE]
 //        The same without writing anything: the report on stdout.
 //   kiln-vfxcook hash FILE ...          128-bit hash and ContentHash of files
@@ -78,7 +79,7 @@ std::string u8(const fs::path& p) {
 struct Args {
     std::vector<std::string> mods;
     std::string out, kfc, cache, pending, exe, gpc, counts, glslc, glslang, layout, bindings;
-    bool linked = false, no_decals = false;
+    bool linked = false, no_decals = false, no_grass = false;
     std::vector<std::string> rest;
 };
 Args parse(int argc, char** argv, int from) {
@@ -106,6 +107,7 @@ Args parse(int argc, char** argv, int from) {
         else if (s == "--glslang") a.glslang = next();
         else if (s == "--linked") a.linked = true;
         else if (s == "--no-decals") a.no_decals = true;
+        else if (s == "--no-grass") a.no_grass = true;
         else a.rest.push_back(s);
     }
     return a;
@@ -225,6 +227,7 @@ int cmd_cook(const Args& a, bool write) {
     opt.game = counts_of(a);
     opt.cache = folder_cache(a.cache);
     if (a.no_decals) opt.skip_decals = "--no-decals";
+    if (a.no_grass) opt.skip_grass = "--no-grass";
     std::set<Guid> game_materials;
     if (!a.kfc.empty()) {
         opt.game_has_blob = [path = a.kfc](const ContentHash& h) { return kfc_has_content(path, h); };
@@ -351,7 +354,7 @@ int cmd_modules(const Args& a) {
     }
     ojson out = ojson::array();
     int rc = 0;
-    for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model, Module::Decal}) {
+    for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model, Module::Decal, Module::DecalGrass}) {
         const ModuleInfo i = set.starter(m);
         const std::string bad = check_module(i.data, i.size);
         rc |= bad.empty() ? 0 : 1;
