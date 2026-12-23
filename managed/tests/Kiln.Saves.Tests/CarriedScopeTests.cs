@@ -142,6 +142,36 @@ public sealed unsafe class CarriedScopeTests : IDisposable
     }
 
     [Fact]
+    public void AValueTheModMadeOrdinaryAgainStaysSoAfterAnOlderKilnSavedTheWorld()
+    {
+        InstanceData.CarriedOpen = true;
+        var travels = DeclareCarried();
+        var w = _h.World;
+        _h.Get(w.Give(w.Chest(ChestTemplate, A), 1, Rec.Of(Rec.Sword)), travels).Count = 8;
+        _h.Save(1);
+        SaveAsAnOlderKiln(1, InstanceStore.WorldPrefix + "sword-mod");
+
+        _h.Restart(1, FakeInstanceWorld.Load(w.SaveGame()));
+        w = _h.World;
+        var item = w.At(w.HolderAt(ChestTemplate, A), 1);
+        TestMods.Retire(_h.Mod);
+        var next = TestMods.Create("sword-mod");  // an update of the mod keeps "travels" with the world
+        var stays = TestMods.As(next, () => InstanceData.Key<Kills>("travels"));
+        Assert.True(TestMods.As(next, () => item.Remove(stays)));
+        TestMods.As(next, () => item.Set(stays, new Kills { Count = 3 }));
+        _h.Save(2);
+        var record = _h.Bundle(2, InstanceStore.WorldPrefix + "sword-mod")!["holders"]![0]!["records"]![0]!;
+        Assert.Equal(["travels"], record["keys"]!.AsObject().Select(k => k.Key));  // the mark went with the value it was for
+        SaveAsAnOlderKiln(2, InstanceStore.WorldPrefix + "sword-mod");
+
+        _h.Restart(2, FakeInstanceWorld.Load(w.SaveGame()));
+        w = _h.World;
+        var value = Store.Instances.LiveOf(w.At(w.HolderAt(ChestTemplate, A), 1))!.Values.ByMod["sword-mod"]["travels"];
+        Assert.False(value.Carried);
+        Assert.Contains("3", value.Json);
+    }
+
+    [Fact]
     public void ANameThatKilnUsesItselfIsNoKeyOfAMod() =>
         Assert.Throws<ArgumentException>(() => TestMods.As(_h.Mod, () => InstanceData.Key<Kills>(InstanceStore.CarriedMark + "travels")));
 
