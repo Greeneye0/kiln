@@ -6,10 +6,9 @@
 // tables, says who added what and words the result; pure (no Windows, no game pointers of its own: the reader and the
 // offsets come from the caller). gamedata_creature_room.cpp is its use.
 //
-// Every number is measured. Capacity and count are the table's own. Who added a place is what is known of it: a Kiln
-// definition, a resource a mod serves as new, or a loader's change journal. The game's own are the ones nobody added, which
-// holds only while every loader's additions are recorded; else an earlier clean start's count of this build stands in, and
-// without one the game's own stay unsaid.
+// Every number is measured. Capacity and count are the table's own. Who added a place is what is known of it: a resource a
+// mod serves as new, or a loader's change journal. The game's own are the ones nobody added, which holds only while every
+// loader's additions are recorded; else the game's own stay unsaid.
 #pragma once
 #include <algorithm>
 #include <array>
@@ -18,11 +17,10 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
-
-#include "nlohmann/json.hpp"
 
 namespace kc::gd::room {
 
@@ -40,10 +38,11 @@ struct Layout {
     int64_t tmpl_array = -1;  // gamedata/tmpl.array: registry -> the TemplateInfo array header, its data pointer first
     int64_t count = -1;       // gamedata/tarr.count
     int64_t cap = -1;         // gamedata/tarr.cap
+    int64_t record = -1;      // gamedata/tinfo.size: bytes from one TemplateInfo to the next, its GUID first
     bool valid() const {
         for (const int64_t v : {storage, tmpl_array, count, cap})
             if (v < 0 || v > (int64_t{1} << 28)) return false;
-        return true;
+        return record >= static_cast<int64_t>(sizeof(Guid)) && record <= 0x10000;
     }
 };
 struct Table {
@@ -62,29 +61,8 @@ inline bool template_count(const Reader& read, uintptr_t world, const Layout& l,
     return *cap && *cap <= kMaxPlaces && *count <= *cap;
 }
 
-// Whether a GUID is a template's: the game data lists it, or a mod added it.
-using Known = std::function<bool(const Guid&)>;
-
-// The record size of the TemplateInfo array is captured nowhere (sigdb has its count and capacity, reflection does not
-// list the type), so it is found in what is read: the smallest step at which the first entries are `known` templates, by
-// their GUID, each record's first field (docs/re/gamedata.md "Templates"). A part of the size finds too few of them.
-// 0: no step reads as templates.
-inline constexpr size_t kWidestRecord = 1024;  // kiln-game-value: not a game value: how far the search for the step goes
-inline size_t record_step(const Reader& read, uintptr_t data, uint64_t count, const Known& known) {
-    const uint64_t probes = std::min<uint64_t>(count, 17);  // the first, at any step, and sixteen after it
-    for (size_t step = sizeof(Guid); step <= kWidestRecord; step += 8) {
-        uint64_t hits = 0;
-        for (uint64_t i = 1; i < probes; ++i) {
-            Guid g;
-            hits += read(data + static_cast<uintptr_t>(i) * step, g.data(), g.size()) && known(g) ? 1 : 0;
-        }
-        if (hits * 4 >= (probes ? probes - 1 : 0) * 3) return step;
-    }
-    return 0;
-}
-
 // One world's template table. false: not readable.
-inline bool read_table(const Reader& read, uintptr_t world, const Layout& l, const Known& known, Table* out) {
+inline bool read_table(const Reader& read, uintptr_t world, const Layout& l, Table* out) {
     uintptr_t array = 0, data = 0;
     uint64_t count = 0, cap = 0;
     if (!template_count(read, world, l, &array, &count, &cap)) return false;
@@ -92,8 +70,7 @@ inline bool read_table(const Reader& read, uintptr_t world, const Layout& l, con
     t.cap = cap;
     t.guids.reserve(static_cast<size_t>(count));
     if (count && (!read(array, &data, sizeof data) || !data)) return false;
-    const size_t step = count ? record_step(read, data, count, known) : sizeof(Guid);
-    if (!step) return false;
+    const size_t step = static_cast<size_t>(l.record);
     std::vector<uint8_t> block;
     for (uint64_t i = 0; i < count;) {
         const uint64_t n = std::min<uint64_t>(count - i, 512);
@@ -111,14 +88,12 @@ inline bool read_table(const Reader& read, uintptr_t world, const Layout& l, con
     return true;
 }
 
-// Whether what was read is the table: each GUID once, and at least 99 in 100 of them a template that is `known`.
-inline bool plausible(const Table& t, const Known& known) {
-    std::vector<Guid> sorted = t.guids;
-    std::sort(sorted.begin(), sorted.end());
-    if (std::adjacent_find(sorted.begin(), sorted.end()) != sorted.end()) return false;
+// Whether what was read is the table: each GUID once, and at least 99 in 100 of them a template the game data lists.
+inline bool plausible(const Table& t, const std::set<Guid>& listed) {
+    if (std::set<Guid>(t.guids.begin(), t.guids.end()).size() != t.guids.size()) return false;
     size_t unknown = 0;
-    for (const Guid& g : sorted) unknown += known(g) ? 0 : 1;
-    return unknown * 100 <= sorted.size();
+    for (const Guid& g : t.guids) unknown += listed.count(g) ? 0 : 1;
+    return unknown * 100 <= t.guids.size();
 }
 
 // A game hash map with u32 keys (the ActionSequenceRegistry's, FNV-1a of each sequence's GUID). The game's load factor keeps
@@ -168,19 +143,8 @@ struct Added {
     std::string who;
     bool loader = false;  // another loader's (EML, ShroudForge) rather than a mod Kiln runs
 };
-// nullopt: nobody is known to have added it.
-using Classify = std::function<std::optional<Added>(const Guid&)>;
-using ClassifyId = std::function<std::optional<Added>(uint32_t)>;
-
 // The one entry for what a loader added without a name.
 inline constexpr const char* kOtherLoaders = "other loaders";
-
-// What is known of the loaders' additions.
-enum class Record : uint8_t {
-    Journal,  // every loader's additions are recorded: the rest are the game's own, measured
-    Nothing,  // nothing says a loader wrote anything, and nothing proves it
-    Unknown,  // a loader wrote the game's data and kept no complete record
-};
 
 struct Who {
     std::string name;
@@ -212,43 +176,33 @@ struct Room {
     uint64_t left() const { return cap > used ? cap - used : 0; }
 };
 
-// Each entry counts once, for what `classify` says of it. `clean`: the game's own as an earlier clean start of this build
-// measured it; it splits the rest when the journals do not.
-template <class Key, class Fn>
-Room tally_keys(What what, uint64_t cap, const std::vector<Key>& keys, const Fn& classify, Record record, std::optional<uint64_t> clean) {
+// Each entry of a table counts once, for whoever `added` it. `recorded`: every loader's additions are in `added`, so the rest
+// are the game's own.
+template <class Key>
+Room tally(What what, uint64_t cap, const std::vector<Key>& keys, const std::map<Key, Added>& added, bool recorded) {
     Room r;
     r.what = what, r.cap = cap, r.used = keys.size();
     std::map<std::string, Who> by;
     uint64_t rest = 0;
     for (const Key& k : keys) {
-        const std::optional<Added> a = classify ? classify(k) : std::nullopt;
-        if (!a) {
+        const auto a = added.find(k);
+        if (a == added.end()) {
             ++rest;
             continue;
         }
-        Who& w = by[a->who];
-        w.name = a->who, w.loader = a->loader, ++w.n;
+        Who& w = by[a->second.who];
+        w.name = a->second.who, w.loader = a->second.loader, ++w.n;
     }
-    if (record == Record::Journal) {
-        r.game = rest;
-    } else if (clean && rest >= *clean) {
-        r.game = *clean;
-        if (rest > *clean) {
-            Who& w = by[kOtherLoaders];
-            w.name = kOtherLoaders, w.loader = true, w.n += rest - *clean;
-        }
-    } else if (record == Record::Nothing) {
-        r.game = rest;
-    }
+    if (recorded) r.game = rest;
     for (auto& [name, w] : by) r.by.push_back(std::move(w));
     std::stable_sort(r.by.begin(), r.by.end(), [](const Who& a, const Who& b) { return a.n > b.n; });
     return r;
 }
-inline Room tally(const Table& t, const Classify& classify, Record record, std::optional<uint64_t> clean) {
-    return tally_keys(What::Templates, t.cap, t.guids, classify, record, clean);
+inline Room tally(const Table& t, const std::map<Guid, Added>& added, bool recorded) {
+    return tally(What::Templates, t.cap, t.guids, added, recorded);
 }
-inline Room tally(const Ids& t, const ClassifyId& classify, Record record, std::optional<uint64_t> clean) {
-    return tally_keys(What::Sequences, t.cap, t.keys, classify, record, clean);
+inline Room tally(const Ids& t, const std::map<uint32_t, Added>& added, bool recorded) {
+    return tally(What::Sequences, t.cap, t.keys, added, recorded);
 }
 
 // 12454 -> "12,454".
@@ -300,11 +254,11 @@ inline std::string names(const Room& t, const Room& s, size_t named) {
     return out;
 }
 inline constexpr size_t kNamedInLine = 2;     // the status line and the warning
-inline constexpr size_t kNamedInRefusal = 12;  // a refusal says how many each mod uses
+inline constexpr size_t kNamedWhenFull = 12;  // a full table: how many each mod uses
 
 inline constexpr const char* kLineStart = "creature room: ";
 inline constexpr const char* kUnrecorded =
-    ". Another loader changed the game's data and kept no record, so what it added cannot be told apart from the game's own";
+    ". What other loaders may have added cannot be told apart from the game's own";
 
 // One table's part of the line.
 inline std::string part(const Room& r) {
@@ -314,7 +268,7 @@ inline std::string part(const Room& r) {
                (who.empty() ? "" : " (" + who + ")") + "; " + num(r.left()) + " left";
     }
     const std::string mine =
-        r.by.empty() ? "no mod through Kiln adds any" : "mods through Kiln use " + num(r.added()) + " (" + names(r.by, kNamedInLine) + ")";
+        r.by.empty() ? "no mod is known to add any" : "known mods use " + num(r.added()) + " (" + names(r.by, kNamedInLine) + ")";
     return num(r.used) + " of " + num(r.cap) + " places for " + things(r.what) + " used, " + num(r.left()) + " left, " + mine;
 }
 
@@ -335,14 +289,14 @@ inline std::string line(const Room& t, const Room* s = nullptr) {
     return out;
 }
 
-// The first words of the warning: the launcher's Doctor and the support report look for them (kiln-manage
-// doctor/creature_room.rs).
+// The launcher's Doctor and the support report read this line (kiln-manage doctor/creature_room.rs). Both sides are tested
+// against the same file, tests/creature_room_warnings.txt: a change of its words fails one of them.
 inline constexpr const char* kWarningStart = "creature room: almost full: ";
 
 inline std::string warning(const Room& r) {
     const std::string of =
         r.game ? " left of the " + num(free_room(r)) + " the game leaves free" : " left of " + num(r.cap) + " places";
-    const std::string who = names(r.by, kNamedInLine);
+    const std::string who = names(r.by, r.left() ? kNamedInLine : kNamedWhenFull);
     return kWarningStart + num(r.left()) + " " + things(r.what, r.left()) + of + (who.empty() ? "" : "; most used by " + who) + ". " +
            (r.what == What::Templates ? "A template" : "An action sequence") + " that does not fit is refused";
 }
@@ -369,7 +323,7 @@ inline std::vector<std::string> report(const Room& t, const Room* s = nullptr) {
 
 // What a refusal adds: how many each mod uses.
 inline std::string users(const Room& r) {
-    const std::string who = names(r.by, kNamedInRefusal);
+    const std::string who = names(r.by, kNamedWhenFull);
     return who.empty() ? std::string() : "; used by " + who;
 }
 
@@ -413,26 +367,6 @@ struct Settle {
     }
     void reset() { seen = told = UINT64_MAX; }
 };
-
-// The game's own as measured at a clean start, per build and table (<kiln>/data/gamedata/creature-room.json):
-// {"format": 1, "game": {"<key>": n}}.
-inline std::optional<uint64_t> remembered(const std::string& text, const std::string& key) {
-    const nlohmann::json j = nlohmann::json::parse(text, nullptr, false);
-    if (!j.is_object() || !j.contains("game") || !j["game"].is_object()) return std::nullopt;
-    const auto it = j["game"].find(key);
-    if (it == j["game"].end() || !it->is_number_unsigned() || it->get<uint64_t>() > kMaxPlaces) return std::nullopt;
-    return it->get<uint64_t>();
-}
-// The file's new text; empty: nothing to write. A smaller count replaces a larger one: data with something unrecorded in
-// it only ever counts more.
-inline std::string remember(const std::string& text, const std::string& key, uint64_t game) {
-    if (key.empty()) return {};
-    if (const auto had = remembered(text, key); had && *had <= game) return {};
-    nlohmann::json j = nlohmann::json::parse(text, nullptr, false);
-    if (!j.is_object() || !j.contains("game") || !j["game"].is_object()) j = {{"format", 1}, {"game", nlohmann::json::object()}};
-    j["game"][key] = game;
-    return j.dump();
-}
 
 // A budget's numbers (kiln_capacity.h): known only with the game's own.
 struct Counts {

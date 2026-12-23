@@ -1208,6 +1208,9 @@
       "producer": "kiln.gamedata",
       "class": 1,
       "inputs": {
+        "features": [
+          "gamedata.template_records"
+        ],
         "capabilities": [
           "kiln.gamedata"
         ]
@@ -1220,7 +1223,7 @@
         "native/services/content/gamedata_creature_room.cpp:388-398"
       ],
       "confidence": "checked",
-      "note": "reported available with the table; answers how much of the world's template table and action sequence map is left (a read; its own readiness says when a table was not counted)"
+      "note": "reported available when the template table is resolved; answers how much of the world's template table and action sequence map is left (a read; its own readiness says when a table was not counted)"
     },
     "gamedata.buff_lookup": {
       "kind": "sigdb-feature",
@@ -1473,6 +1476,21 @@
       ],
       "confidence": "checked",
       "note": "Only a clone whose definition says startsOnGround is touched, and only when its list holds exactly one entry of that type whose default has the state None. Otherwise nothing is written and kiln.log says once that creatures that can fly may start in the air."
+    },
+    "gamedata.template_records": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 1,
+      "evidence": [
+        "sigdb/symbols/server.d/gamedata.json:332",
+        "sigdb/symbols/client.d/gamedata.json:332"
+      ],
+      "confidence": "checked",
+      "note": "where a world's TemplateInfo array is, its count and capacity, and the size of a record: what Kiln needs to read the table (gamedata.creature_budget)"
     },
     "gamedata.template_span_layout": {
       "kind": "sigdb-feature",

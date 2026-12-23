@@ -37,10 +37,10 @@ ShroudForge mods add. What a loader added without saying which mod is "other loa
 a joined client is "the server's mods"; generated player-animation sequences are "player animations". A template counts
 once, also on a hosted game with its server and client worlds and after another world was loaded.
 
-**The game's own** is what is left when everything added is taken away. Kiln can only measure that when it knows every
-addition: at a start without loaders' changes, or when their change journals are complete. It remembers the number per
-game build in `kiln/data/gamedata/creature-room.json` and uses it at other starts. While a build's number is not known, the
-line gives the table's size and the places left instead, and the budget's numbers are not known.
+**The game's own** is what is left when everything added is taken away. Kiln can only say that when it knows every
+addition: at a start without loaders' changes, or when their change journals are complete. When another loader may have
+added something without a record, the line gives the table's size, the places left and what known mods use instead, blames
+nobody for the rest, and the budget is `UnknownExternal`.
 
 **The warning.** With less than a tenth of the free room left:
 
@@ -48,8 +48,8 @@ line gives the table's size and the places left instead, and the budget's number
 creature room: almost full: 126 action sequences left of the 1,926 the game leaves free; most used by War Horse 1,800. An action sequence that does not fit is refused
 ```
 
-Kiln Doctor and the support report (a server's too) show it (`creature-room-low`). A refusal for a full table also names
-how much each mod uses.
+Kiln Doctor and the support report (a server's too) show it (`creature-room-low`). When a table is full the warning lists
+what each mod uses, up to 12 by name; so does the refusal of a definition that comes after the world's first count.
 
 **Every mod's share**: `/kiln.templates` in the chat (admins).
 
@@ -58,7 +58,8 @@ how much each mod uses.
 `gamedata.creature_budget`). It is `NotReady` until a world's table was counted. C:
 `KilnGamedataApi.creature_budget(KILN_GD_TEMPLATES or KILN_GD_SEQUENCES, &info)`.
 
-When a table cannot be read, or the two looks at it do not agree, Kiln says nothing about it.
+When the template table cannot be read, or does not hold the game's templates, Kiln says nothing about either table; when
+only the action sequence map cannot be read, the line is about templates alone.
 
 ## Data packs
 Since dev.32 the registries [`buffs`](../modding/registries/buffs.md) (duration, stacking, magnitude, tick.interval),

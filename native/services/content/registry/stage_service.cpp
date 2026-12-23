@@ -21,7 +21,6 @@
 
 #include "../../../core/src/services/boot_archive_view.h"
 #include "../content.h"
-#include "../creature_room.h"
 #include "../gamedata_span_arena.h"
 #include "../pack_lowering.h"
 #include "../refs.h"
@@ -1508,11 +1507,15 @@ namespace kc::gd {
 // The room left for creatures (gamedata_creature_room.cpp): the new templates and action sequences this start's other loaders
 // wrote into the game's data. kiln-eml (in kiln mode too) and Kiln's hosted ShroudForge keep a journal of their pass; the
 // player's own installed ShroudForge and other loaders keep none, and then what they added is not known.
-room::Record loader_additions(std::map<std::string, std::string>* templates, std::map<std::string, std::string>* sequences) {
+bool loader_additions(std::map<std::string, std::string>* templates, std::map<std::string, std::string>* sequences) {
     const registry::ArchiveBase base = registry::stage::archive_writer();
-    if (base.writer == "none") return room::Record::Nothing;  // as far as kiln-eml can tell, the game's data is as shipped
+    const auto says = [&](const char* key, const char* value) {
+        return base.archive.is_object() && base.archive.contains(key) && base.archive[key] == value;
+    };
+    // the game's data as shipped, as far as kiln-eml can tell; without kiln-eml's word (source "none") nobody can
+    if (base.writer == "none") return says("source", "kiln-eml");
     const bool sf = base.writer == "shroudforge-hosted" || base.writer == "shroudforge-installed";
-    if (!sf && base.writer != "kiln-eml") return room::Record::Unknown;  // "external"
+    if (!sf && base.writer != "kiln-eml") return false;  // "external"
     std::string generation, why;
     const std::optional<std::string> text = sf ? registry::stage::hosted_journal(&generation, &why) : registry::stage::archive_journal(&generation, &why);
     if (text) {
@@ -1520,14 +1523,12 @@ room::Record loader_additions(std::map<std::string, std::string>* templates, std
         if (j.state == "read") {
             bool whole = !j.truncated && !j.unattributed.truncated;
             for (const auto& package : j.packages) whole = whole && !package.truncated;
-            for (const auto& [guid, package] : j.template_creators) templates->emplace(guid, package);
-            for (const auto& [guid, package] : j.sequence_creators) sequences->emplace(guid, package);
-            return whole ? room::Record::Journal : room::Record::Unknown;
+            *templates = j.template_creators, *sequences = j.sequence_creators;
+            return whole;
         }
     }
     // no record of this start: a kiln-mode start whose pass changed nothing (or put the game's own data back) wrote nothing
-    const bool idle = base.archive.is_object() && base.archive.contains("phase") && base.archive["phase"] == "idle";
-    return !sf && idle && registry::stage::launch_backend() == "kiln" ? room::Record::Nothing : room::Record::Unknown;
+    return !sf && says("phase", "idle") && registry::stage::launch_backend() == "kiln";
 }
 
 }  // namespace kc::gd

@@ -118,6 +118,8 @@ def check(path, side, doc):
         assert constants[k]["ok"], (path.name, k)
 
     c = {name: row["value"] for name, row in constants.items()}
+    # the room left for creatures (creature_room.h) steps through the TemplateInfo array by this size
+    assert features["gamedata.template_records"] and c["gamedata/tinfo.size"] == 0xa8, (path.name, c.get("gamedata/tinfo.size"))
     assert c["gamedata/tmpl.array"] > 0 and c["gamedata/tmpl.array"] % 8 == 0
     assert c["gamedata/span.arena"] > c["gamedata/tmpl.array"] and c["gamedata/span.arena"] % 8 == 0
     assert c["gamedata/ts.span_arena"] == c["gamedata/span.arena"] - c["gamedata/tmpl.array"]

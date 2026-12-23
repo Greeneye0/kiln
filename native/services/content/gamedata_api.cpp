@@ -589,7 +589,7 @@ const KilnGameConfigInternalApi kGameConfig = {{sizeof(KilnGameConfigInternalApi
 void gd_boot() {
     changes_boot();
     clones_boot();
-    creature_room_boot();
+    const bool creature_room = creature_room_boot();
     if (g_api->register_service(g_owner, KilnStr{KILN_GAMEDATA_SERVICE, std::strlen(KILN_GAMEDATA_SERVICE)}, &kTable) != KILN_OK) {
         LOGW("gamedata: registering kiln.gamedata failed");
         return;
@@ -604,8 +604,10 @@ void gd_boot() {
         caps && caps->report) {
         for (const char* row : {"gamedata.buff_budget", "gamedata.buff_registration"})
             caps->report(g_owner, KilnStr{row, std::strlen(row)}, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, KilnStr{"kiln.gamedata v1, 0.2.0-dev.29", 30});
-        constexpr char kRow[] = "gamedata.creature_budget", kSince[] = "kiln.gamedata v1, 0.2.0-dev.33.28";
-        caps->report(g_owner, KilnStr{kRow, sizeof kRow - 1}, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, KilnStr{kSince, sizeof kSince - 1});
+        constexpr char kRow[] = "gamedata.creature_budget";
+        const std::string text = creature_room ? "kiln.gamedata v1, 0.2.0-dev.33.28" : "this game build's template table is not resolved";
+        caps->report(g_owner, KilnStr{kRow, sizeof kRow - 1}, creature_room ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+                     creature_room ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SYMBOL_MISSING, KilnStr{text.data(), text.size()});
     }
 }
 

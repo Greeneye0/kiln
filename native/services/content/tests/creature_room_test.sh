@@ -10,4 +10,4 @@ mkdir -p "$out"
 echo "== creature-room-test (host)"
 "${CXX:-c++}" -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all \
     -I"$here/../../../third_party" "$here/creature_room_test.cpp" -o "$out/creature-room-test"
-"$out/creature-room-test"
+"$out/creature-room-test" "$here/creature_room_warnings.txt"

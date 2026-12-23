@@ -23,7 +23,6 @@
 #include <vector>
 
 #include "content.h"
-#include "creature_room.h"
 #include "nlohmann/json.hpp"
 #include "services/kiln_gamedata.h"
 #include "services/kiln_types.h"
@@ -426,20 +425,20 @@ struct CreatureDef {
     bool from_server = false;  // the content sync's: a server's definition on a joined client
     bool animation = false;    // a player animation's sequence, generated for kiln.playeranim
 };
-// Every definition of this process that takes a place in a world's tables (gamedata_clones.cpp, its own lock): templates by
-// GUID, sequences by their id in the action sequence map (FNV-1a of the GUID).
-void creature_defs(std::map<std::array<uint8_t, 16>, CreatureDef>* templates, std::map<uint32_t, CreatureDef>* sequences);
+// The definitions of one section (KILN_GD_TEMPLATES or KILN_GD_SEQUENCES, the player animations' sequences with the latter) whose
+// resource Kiln made, by GUID. Takes the store and clone locks.
+std::map<std::array<uint8_t, 16>, CreatureDef> creature_defs(uint32_t section);
 // The world's ActionSequenceRegistry map (0: not found). World thread.
 uintptr_t creature_sequence_map(uintptr_t world);
 // What this start's other loaders added, from their change journals: new templates and action sequences by GUID text ->
-// package ("" for a write of no package). The answer says how far those records go (registry/stage_service.cpp).
-room::Record loader_additions(std::map<std::string, std::string>* templates, std::map<std::string, std::string>* sequences);
-void creature_room_boot();
+// package ("" for a write of no package). false: they may have added more than that (registry/stage_service.cpp).
+bool loader_additions(std::map<std::string, std::string>* templates, std::map<std::string, std::string>* sequences);
+bool creature_room_boot();  // false: this build's template table is not resolved, nothing is counted
 void creature_room_tick(uint64_t step);
 void creature_room_reset();
 void creature_budget(uint32_t section, KilnCapacityInfo* out);  // out->size checked by the caller
-// What a refusal of a full table adds: how many each mod uses. Set by creature_room_boot; unset, a refusal says its own words
-// alone.
+// What a refusal of a full table adds: how many each mod used at the world's last count. Set by creature_room_boot; unset, a
+// refusal says its own words alone. Called with the store and clone locks held: it only reads that count.
 inline std::string (*g_creature_users)(uintptr_t world, uint32_t section) = nullptr;
 
 // ---- status / misc ----------------------------------------------------------------------------------------------

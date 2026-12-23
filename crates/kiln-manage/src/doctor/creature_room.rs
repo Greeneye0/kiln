@@ -141,9 +141,12 @@ pub(crate) fn report_finding(text: &str) -> Option<crate::report::Finding> {
 mod tests {
     use super::*;
 
-    // The lines as native/services/content/tests/creature_room_test.cpp holds them.
-    const TEMPLATES: &str = "creature room: almost full: 54 templates left of the 546 the game leaves free; most used by War Horse 492. A template that does not fit is refused";
-    const SEQUENCES: &str = "creature room: almost full: 126 action sequences left of the 1,926 the game leaves free; most used by War Horse 1,800. An action sequence that does not fit is refused";
+    // The warnings kiln.content writes: its own test (native/services/content/tests/creature_room_test.cpp) makes this very file,
+    // so neither side's words can change alone. Templates, sequences, one left without the game's own count, full.
+    const LINES: &str = include_str!("../../../../native/services/content/tests/creature_room_warnings.txt");
+    fn line(i: usize) -> &'static str {
+        LINES.lines().nth(i).unwrap()
+    }
 
     fn boot(lines: &[&str]) -> String {
         let mut log = "[I 12:00:00.100] [kiln] Kiln 0.2.0-dev.33.28 starting (pid 42)\n".to_string();
@@ -155,7 +158,7 @@ mod tests {
 
     #[test]
     fn both_tables_are_read_with_who_uses_them() {
-        let f = findings_from(&parse(&boot(&[TEMPLATES, SEQUENCES]))).unwrap();
+        let f = findings_from(&parse(&boot(&[line(0), line(1)]))).unwrap();
         assert_eq!((f.id.as_str(), f.check, f.level), ("creature-room-low", Check::CreatureRoom, Level::Warning));
         assert_eq!((f.args["templateLeft"].as_str(), f.args["templateOf"].as_str(), f.args["templateUsers"].as_str()), ("54", "546", "War Horse 492"));
         assert_eq!((f.args["sequenceLeft"].as_str(), f.args["sequenceOf"].as_str(), f.args["sequenceUsers"].as_str()), ("126", "1,926", "War Horse 1,800"));
@@ -166,21 +169,30 @@ mod tests {
 
     #[test]
     fn one_table_one_left_and_a_table_without_a_known_game_count() {
-        let one = "creature room: almost full: 1 template left of 13,000 places. A template that does not fit is refused";
-        let f = findings_from(&parse(&boot(&[one]))).unwrap();
+        let f = findings_from(&parse(&boot(&[line(2)]))).unwrap();
         assert_eq!((f.args["templateLeft"].as_str(), f.args["templateOf"].as_str()), ("1", "13,000"));
         assert!(!f.args.contains_key("templateUsers") && !f.args.contains_key("sequenceLeft"), "{:?}", f.args);
     }
 
     #[test]
+    fn every_warning_kiln_content_writes_is_read() {
+        assert_eq!(LINES.lines().count(), 4);
+        for l in LINES.lines() {
+            assert!(findings_from(&parse(&boot(&[l]))).is_some(), "not read: {l}");
+        }
+        let full = parse(&boot(&[line(3)])).templates.unwrap();
+        assert_eq!((full.left.as_str(), full.users.as_str()), ("0", "War Horse 400, More Spells 100, Bears 30, Ants 16"));
+    }
+
+    #[test]
     fn only_the_latest_boot_and_only_kiln_contents_own_lines_count() {
-        assert!(parse(&format!("{}{}", boot(&[TEMPLATES]), boot(&[]))) == Low::default());
+        assert!(parse(&format!("{}{}", boot(&[line(0)]), boot(&[]))) == Low::default());
         let again = "creature room: almost full: 40 templates left of the 546 the game leaves free; most used by War Horse 506. A template that does not fit is refused";
-        assert_eq!(parse(&boot(&[TEMPLATES, again])).templates.unwrap().left, "40");
+        assert_eq!(parse(&boot(&[line(0), again])).templates.unwrap().left, "40");
         // a mod's own line is no word of Kiln's, and the plain count is no warning
-        let spoof = format!("{}[W 12:00:09.000] [mod:warhorse] {TEMPLATES}\n", boot(&["creature room: mods use 0 of the 546 templates the game leaves free; 546 left"]));
+        let spoof = format!("{}[W 12:00:09.000] [mod:warhorse] {}\n", boot(&["creature room: mods use 0 of the 546 templates the game leaves free; 546 left"]), line(0));
         assert_eq!(parse(&spoof), Low::default());
         assert!(findings_from(&parse(&spoof)).is_none());
-        assert!(report_finding(&boot(&[SEQUENCES])).unwrap().text.contains("War Horse 1,800"));
+        assert!(report_finding(&boot(&[line(1)])).unwrap().text.contains("War Horse 1,800"));
     }
 }

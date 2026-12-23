@@ -213,7 +213,7 @@ const TType* type_named(const std::string& name) {
 void ext_world_reset() {}
 void changes_world_reset() {}
 void clones_world_reset() {}
-void creature_room_boot() {}
+bool creature_room_boot() { return false; }
 void creature_room_tick(uint64_t) {}
 void creature_room_reset() {}
 void creature_budget(uint32_t, KilnCapacityInfo*) {}

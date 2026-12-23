@@ -21,6 +21,18 @@
         }
       ]
     },
+    "@gamedata/RegisterTemplateInfo.entry": {
+      "comment": "The new entry's address: data + count * tinfo.size (imul rcx, [rbx+tarr.count], size; mov rax, [rbx]; add rax, rcx). The same on all 13 supported builds. The savegame's number-to-GUID reader multiplies by the same size and reads the GUID at the entry's start.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/RegisterTemplateInfo",
+            "size": 512
+          },
+          "pattern": "48 69 4B {gamedata/tarr.count:d8} {gamedata/tinfo.size:d32} 0F 57 C9 0F 57 C0 48 8B 03 48 03 C1"
+        }
+      ]
+    },
     "gamedata/LoadBalancingTable": {
       "comment": "Resident BalancingTable loader, server RVA 0x966da0 / client RVA 0xebef00 (builds 26430253 / 26430625). +0x06 tests the pointer and skips resolving an already-loaded table; +0x7d stores the resolved pair, +0x81 reads its pointer. All three field captures must agree at +0x20. Evidence: dev32 rbal research, Q1 Resident object.",
       "find": [
@@ -233,6 +245,9 @@
     "gamedata/tarr.count": {
       "min_votes": 1
     },
+    "gamedata/tinfo.size": {
+      "min_votes": 1
+    },
     "gamedata/buffreg.collection": {
       "min_votes": 1
     },
@@ -312,6 +327,19 @@
         "gamedata/tmpl.array",
         "gamedata/tarr.cap",
         "gamedata/tarr.count"
+      ]
+    },
+    "gamedata.template_records": {
+      "symbols": [
+        "gamedata/RegisterTemplateInfo",
+        "@gamedata/RegisterTemplateInfo.entry"
+      ],
+      "constants": [
+        "world.storage",
+        "gamedata/tmpl.array",
+        "gamedata/tarr.cap",
+        "gamedata/tarr.count",
+        "gamedata/tinfo.size"
       ]
     },
     "gamedata.template_span_layout": {

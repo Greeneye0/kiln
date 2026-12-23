@@ -3386,18 +3386,15 @@ QuietPoint::~QuietPoint() {
     --g_quiet_depth;
 }
 
-void creature_defs(std::map<std::array<uint8_t, 16>, CreatureDef>* templates, std::map<uint32_t, CreatureDef>* sequences) {
+std::map<std::array<uint8_t, 16>, CreatureDef> creature_defs(uint32_t section) {
     std::lock_guard l1(store_mutex());  // before g_mu, as everywhere: owner_label below takes it
     std::lock_guard lock(g_mu);
-    for (const Def& d : g_defs) {
-        if (d.section != KILN_GD_TEMPLATES && d.section != KILN_GD_SEQUENCES) continue;
-        const CreatureDef who{d.mod, owner_label(d.owner) == "server sync"};
-        if (d.section == KILN_GD_TEMPLATES)
-            templates->emplace(guid_key(d.guid), who);
-        else
-            sequences->emplace(fnv1a(d.guid, 16), who);
-    }
-    for (const auto& [id, definition] : g_animation_sequences) sequences->emplace(id, CreatureDef{{}, false, true});
+    std::map<std::array<uint8_t, 16>, CreatureDef> out;
+    for (const Def& d : g_defs)
+        if (d.section == section && d.data) out.emplace(guid_key(d.guid), CreatureDef{d.mod, owner_label(d.owner) == "server sync"});
+    if (section == KILN_GD_SEQUENCES)
+        for (const auto& [id, d] : g_animation_sequences) out.emplace(guid_key(d.guid), CreatureDef{{}, false, true});
+    return out;
 }
 
 uintptr_t creature_sequence_map(uintptr_t world) {

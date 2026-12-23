@@ -117,11 +117,11 @@ templates.
   `TemplateInfo* (holder = world + world.storage, const TemplateResource* data, const Guid*, bool force)` at 0x667dbd,
   then logs "[ecs%c] Initialized %,u template infos". It runs once per world, in its first ecs step (0x671910: `if (*R ==
   1 && init(R)) *R = 2`), not at app start.
-- RegisterTemplateInfo: map `storage+0x745810` (HashMap GUID → TemplateInfo*, grows by itself), TemplateInfo array
+- RegisterTemplateInfo: map `storage+0x745810` (HashMap GUID → TemplateInfo*, made for 13,000 without an allocator: it cannot grow), TemplateInfo array
   inline at `storage+0x280` `{data, count +8, cap +0x10 = 13000, grow callback +0x18}` (growing it would move the array:
   every TemplateInfo* would dangle), span arena `storage+0x2155e8` (`SmallDynamicArray<ComponentSpanEntry, 340000>`,
   `0x53020` entries * 16 B inline at `+0x28`, `alloc +0x20 = 0`). `force` 0 returns an existing GUID's info unchanged.
-  TemplateInfo (0xA8 B): GUID, interned name, family, component bitset, two spans (`+0x78`, `+0x88`) of
+  TemplateInfo (0xA8 B, `gamedata/tinfo.size` since 0.2.0-dev.33.28): GUID, interned name, family, component bitset, two spans (`+0x78`, `+0x88`) of
   `{typeIndex, data pointer into the blob}`, own index `+0x98`.
 - **Template span arena overflow (#272, since 0.2.0-dev.33)** **[dis]**: across all five measured clients (`26430625`–`27234833`) and all
   four measured servers (`26430253`–`27235125`), `storage+0x2155e8` (`gamedata/span.arena`) is referenced only in
