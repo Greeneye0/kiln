@@ -2335,7 +2335,7 @@
     },
     "title": "Configurações",
     "title_short": "Configurações",
-    "search": "Buscar o Kiln, um mod ou uma configuração",
+    "search": "Buscar Kiln, mod, configuração",
     "group": {
       "kiln": "Preferências do Kiln",
       "mods": "Configurações dos mods"

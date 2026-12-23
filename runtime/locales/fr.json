@@ -493,7 +493,7 @@
       "one": "{count} mod",
       "other": "{count} mods"
     },
-    "search": "Mods ou auteurs...",
+    "search": "Mod ou auteur",
     "sort": {
       "load_order": "Ordre de chargement",
       "name_az": "Nom de A à Z",
@@ -2335,7 +2335,7 @@
     },
     "title": "Paramètres",
     "title_short": "Paramètres",
-    "search": "Rechercher Kiln, un mod ou un réglage",
+    "search": "Chercher Kiln, mod, réglage",
     "group": {
       "kiln": "Préférences de Kiln",
       "mods": "Réglages des mods"
