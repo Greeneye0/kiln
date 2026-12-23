@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// AttachmentHandle.EndAs (Kiln 1.0): a ride ends in a chosen way. The exits reach the service with their own numbers, a
+// AttachmentHandle.EndAs (0.2.0-dev.33.28): a ride ends in a chosen way. The exits reach the service with their own numbers, a
 // refusal comes back as it is, a service without the entry ends nothing, and neither does another mod or a late call.
 using System.Numerics;
 using System.Runtime.CompilerServices;

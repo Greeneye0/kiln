@@ -215,7 +215,7 @@ public sealed class RideSeatFlightTests
         var hoverExplicit = new RideFlight(RideFlightMode.Hover, ValidProfile);
         Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFlight(hoverDefaults));
         Assert.Equal(RideReason.None, RideSeats.ValidateFlight(hoverDefaults, RideSeats.RiderSource.Lab));
-        // A player's flying seat passes since 1.0 (creature_control.flight.ridden gates it in Board).
+        // A player's flying seat passes since 0.2.0-dev.33.28 (creature_control.flight.ridden gates it in Board).
         Assert.Equal(RideReason.None, RideSeats.ValidateFlight(hoverDefaults, RideSeats.RiderSource.Player));
         Assert.Equal(RideReason.None, RideSeats.ValidateFlight(hoverExplicit, RideSeats.RiderSource.Player));
         Assert.Equal(RideReason.ProtectionUnavailable, RideSeats.ValidateFlight(hoverExplicit));
@@ -236,7 +236,7 @@ public sealed class RideSeatFlightTests
         Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Momentum, ValidProfile, null), RideSeats.RiderSource.Lab));
         Assert.Equal(RideReason.InvalidSeat, RideSeats.ValidateFlight(new RideFlight(RideFlightMode.Momentum, null, ValidMomentum), RideSeats.RiderSource.Lab));
 
-        // Kiln sets no limit of its own (1.0): any finite positive number passes, and the ceiling may be +infinity.
+        // Kiln sets no limit of its own (0.2.0-dev.33.28): any finite positive number passes, and the ceiling may be +infinity.
         foreach (var anyProfile in new[]
         {
             new FlightProfile(0.4f, 0.4f, 0.4f, 1.9f),

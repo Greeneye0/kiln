@@ -92,8 +92,10 @@ travel is scaled by the rigs' hip heights (`scale` sets it). What each field doe
 
 ### Flying creatures
 
+`looks`, `ai.flight` and flying on a ground base are new in 0.2.0-dev.33.28 and experimental: they can still change.
+
 Put `flightRoles` beside the animation's `states` in `blocks/*.json`, with the exact state names of that graph. A creature
-with them can fly. A game creature that already flies keeps its own flight data; since **1.0** a ground creature gets the
+with them can fly. A game creature that already flies keeps its own flight data; since **0.2.0-dev.33.28** a ground creature gets the
 engine's flight component from the cook, and keeps the rest of its tuning. So `"ai": { "like": "vukah" }` with
 `"flightRoles": { "grounded": "Idle", "looks": "mod" }` is a horse-sized creature that walks and flies. Clients don't need
 that data, and `CreatureHandle.FlightStates` gives the resolved state IDs (a role left out reads 0).
@@ -103,7 +105,7 @@ that data, and `CreatureHandle.FlightStates` gives the resolved state IDs (a rol
 | `looks` | What happens | Roles needed |
 |---|---|---|
 | `"game"` (default) | the game plays the `hover` or the `forward` state by itself, and sets no walking states, on the ground either | all five |
-| `"mod"` (since 1.0) | the graph's idle and moving states play on the ground and in the air, and the mod swaps them | `grounded` |
+| `"mod"` (since 0.2.0-dev.33.28) | the graph's idle and moving states play on the ground and in the air, and the mod swaps them | `grounded` |
 
 The five roles are `grounded` (the engine's `Idle`), `takeoff` and `touchdown` (one-shot states), and `hover` and
 `forward` (looping states without root motion). Each role uses a single clip. The cook names a missing or invalid role.
@@ -152,7 +154,7 @@ falling. Set `startsFlying` for one that appears in the air; a change of it whil
 of the world. A creature on a flying base starts as the game has it: in the air unless the ground is just below. On a game
 version where Kiln can't set the starting state, kiln.log says so once, and a creature that can fly may start in the air.
 
-`ai.flight` tunes the flight of a body of your own (since 1.0; in C# `AIBlock.Flight`, a `FlightBlock`):
+`ai.flight` tunes the flight of a body of your own (since 0.2.0-dev.33.28; in C# `AIBlock.Flight`, a `FlightBlock`):
 
 | Field | Default | What |
 |---|---|---|

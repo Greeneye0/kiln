@@ -53,7 +53,7 @@ enum {
     KILN_ATTACH_FORCED = 21
 };
 
-/* How end_as ends a relation (since 1.0). */
+/* How end_as ends a relation (since 0.2.0-dev.33.28). */
 enum {
     KILN_ATTACH_EXIT_NORMAL = 0,    /* as end */
     KILN_ATTACH_EXIT_SAFE_FALL = 1, /* a rider lets go where they are and falls at the game's speed, no fall damage */
@@ -134,7 +134,7 @@ typedef struct KilnAttachmentsApi {
     KilnResult(KILN_CALL* unwatch)(KilnOwner owner, KilnHandle handle);
     /* Optional tail. Ends this owner's exact relation through mandatory recovery, without allowing a veto. */
     KilnResult(KILN_CALL* force_end)(KilnOwner owner, KilnHandle handle, KilnAttachmentState* out);
-    /* Optional tail, since 1.0. Ends this owner's relation in a chosen way (KILN_ATTACH_EXIT_*). Watches can veto it, as
+    /* Optional tail, since 0.2.0-dev.33.28. Ends this owner's relation in a chosen way (KILN_ATTACH_EXIT_*). Watches can veto it, as
      * with end. */
     KilnResult(KILN_CALL* end_as)(KilnOwner owner, KilnHandle handle, uint32_t exit, KilnAttachmentState* out);
 } KilnAttachmentsApi;

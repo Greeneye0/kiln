@@ -1052,6 +1052,34 @@ creator tabs, mod presets, body shape part 2) can still change what the look hol
 </PropertyGroup>
 ```
 
+<a id="kilnx038"></a>
+## KILNX038: flying on a creature
+
+**What.** The code uses the API that lets a player fly on a creature
+([ride-seats.md](../services/ride-seats.md#flying-on-a-creature-since-020-dev3328),
+[creature-control.md](../services/creature-control.md#scripted-flight)):
+- `RideSeats.TakeOff`, `Land`, `EndAs`, `SetDrive`, `Move` and `ReadFlight`, `RideDrive`, `RideExit`, `RideMove`,
+  `RideMoveStatus`, `RideSeat.Drive`, and `RideSnapshot`'s `Drive`, `FlightPhase`, `Lease`, `MovingTo` and `Offset`.
+- `CreatureControl.TakeOff`, `DriveFlightVelocity`, `ReadFlight`, `CheckLanding`, `Land` and `CancelLanding`, with
+  `FlightTakeOff`, `TakeOffStyle`, `FlightMode`, `FlightVelocity`, `FlightReading`, `FlightGround`, `FlightLanding`,
+  `LandingStyle`, `LandingCheck`, `LandingRefusal`, `FlightPhase.Falling` and `FlightPhaseChangedEvent`.
+- The data of a flying body: `AIBlock.Flight` (`FlightBlock`), `FlightRolesBlock.Looks` (`FlightLooks`) and
+  `GameDataClone.StartsOnGround`.
+
+They are `[Experimental("KILNX038")]` until mods have flown with them. The flight calls of earlier versions
+(`StartFlight`, `StartMomentumFlight`, `DriveFlight`, `LandFlight`, `RideSeat.Flight`) need no opt-in.
+The JSON keys (`ai.flight`, `flightRoles.looks`, `startsOnGround`) are experimental too; they have no warning.
+
+**Since when.** 0.2.0-dev.33.28 (mod API 0.2.74).
+
+**Fix.** Opt in once in the mod's project file:
+
+```xml
+<PropertyGroup>
+  <NoWarn>$(NoWarn);KILNX038</NoWarn>
+</PropertyGroup>
+```
+
 ---
 
 <a id="kiln194"></a>

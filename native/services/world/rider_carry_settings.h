@@ -7,7 +7,7 @@
 //                              on a mount with fall protection and bounded recovery). false: this server admits no
 //                              player rider (mods get GuardUnavailable / RideReason.ProtectionUnavailable), and Kiln
 //                              leaves the stock teleport program unwrapped. A marked lab's bot riders are not affected.
-//     "playerFlight": true     on by default (1.0): a player in the saddle may fly on a creature. false: no player
+//     "playerFlight": true     on by default (0.2.0-dev.33.28): a player in the saddle may fly on a creature. false: no player
 //                              flies (kiln.creature_control refuses ridden flight). With playerCarry off nobody flies.
 //   }
 //

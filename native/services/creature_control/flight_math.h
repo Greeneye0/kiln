@@ -44,7 +44,7 @@ inline bool flight_input(const FlightVector& v, FlightVector* out) {
     return true;
 }
 
-// Kiln has no limits of its own (since 1.0): any finite value above zero, and an infinite ceiling for none.
+// Kiln has no limits of its own (since 0.2.0-dev.33.28): any finite value above zero, and an infinite ceiling for none.
 inline bool positive(float n) { return std::isfinite(n) && n > 0; }
 
 inline bool valid_tuning(const FlightTuning& v) {

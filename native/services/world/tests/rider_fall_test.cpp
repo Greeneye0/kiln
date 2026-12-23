@@ -576,7 +576,7 @@ static void test_player_rider_fall_hold() {
     std::puts("PASS player rider fall hold: bound to connection, machine and join; machine swap, outage, reconnect withdraw it");
 }
 
-// Getting off (since 1.0): the hold goes over into falling. The fall record is still reset and fall damage suppressed,
+// Getting off (since 0.2.0-dev.33.28): the hold goes over into falling. The fall record is still reset and fall damage suppressed,
 // the velocity is zeroed once at that moment and then left to the game, so the rider walks or falls at its speed.
 static void test_falling_hold() {
     ++fake_world_session;

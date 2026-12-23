@@ -363,7 +363,7 @@ KilnResult KILN_CALL t_land_flight(KilnOwner owner, const KilnFlightAuthority* a
     return flight_land(owner, a, site, s);
 }
 
-// The calls of 1.0 say no first: a refusal for the thread leaves no yes behind either.
+// The calls of 0.2.0-dev.33.28 say no first: a refusal for the thread leaves no yes behind either.
 KilnResult KILN_CALL t_take_off(KilnOwner owner, const KilnFlightAuthority* a, const KilnFlightTakeOff* t, KilnFlightState* s) {
     no_answer(s);
     TICK_ONLY();

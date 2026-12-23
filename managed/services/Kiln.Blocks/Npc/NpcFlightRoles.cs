@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 namespace Kiln;
 
 /// <summary>Who picks what a flying creature looks like (<see cref="FlightRolesBlock.Looks"/>).</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum FlightLooks
 {
     /// <summary>The game picks: it plays the hover or the forward state by itself, and it sets no walking states, on the ground either.</summary>
@@ -19,6 +20,7 @@ public sealed record FlightRolesBlock
 {
     /// <summary>Who picks the looks. With <see cref="FlightLooks.Game"/> (the default) every role is needed; with <see cref="FlightLooks.Mod"/>
     /// only <see cref="Grounded"/> is.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public FlightLooks Looks { get; init; }
     /// <summary>The graph's engine Idle state, used on the ground.</summary>
     public string? Grounded { get; init; }

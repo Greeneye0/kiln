@@ -70,7 +70,7 @@ float low_line(const void* arg5) {
     std::memcpy(&height, config + g_config.shape_height, sizeof height);
     std::memcpy(&step, config + g_config.shape_step, sizeof step);
     if (!std::isfinite(height) || !std::isfinite(step) || height <= 0 || step < 0) return none;
-    // kiln-game-value: kept: 0.25 is fixed in the movement shape's code (read for 1.0 flight, lane B, on 27410843:
+    // kiln-game-value: kept: 0.25 is fixed in the movement shape's code (read for ridden flight, on 27410843:
     // docs/re/rider-mount-contact.md), no member or build value holds it; 0.1 m is Kiln's own margin
     return std::max(height, step + 0.25f) + 0.1f;
 }

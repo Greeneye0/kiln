@@ -52,7 +52,7 @@ constexpr double kCornerRayMargin = 0.07;
 constexpr double kVoxelCell = 0.5, kVoxelFloorGap = 0.001953125;
 // The game deletes a creature that leaves the world sideways. A flying body's middle stays this far inside; the game
 // moves a body by at most this much time in one step.
-// kiln-game-value: kept: the most the game moves a body in one server step, measured in a lab and reviewed with the 1.0 flight design; no field of the game holds it
+// kiln-game-value: kept: the most the game moves a body in one server step, measured in a lab and reviewed with the ridden-flight design; no field of the game holds it
 constexpr double kEdgeMargin = 1, kEdgeStep = 0.05;
 constexpr uint32_t kStopSequence = 20;  // Flying.stopFlyingSequence, 16 bytes (types_guard.h)
 constexpr uint32_t kRidingSwitches = KILN_WORLD_RIDING_CARRY | KILN_WORLD_RIDING_FLIGHT;
@@ -109,7 +109,7 @@ struct Flight {
     float height = -1;
     uint64_t far_step = 0;  // the step of the last long ray that found the answer in `ground`, 0: none
     double seen_from = 0;   // the body's y when `height` was last known
-    bool answers = false;   // a call of 1.0 has used this flight: its landing answer is kept ready
+    bool answers = false;   // somebody reads this flight or wants to land it: its landing answer is kept ready
     Look below{}, chosen{};        // the landing answers: right below, and the place last asked for
     KilnVec3 chosen_at{};
     bool chosen_new = false;       // that place hasn't had its look yet
@@ -220,7 +220,7 @@ bool allowed(KilnOwner owner, const KilnFlightAuthority& a) {
            g_broker->with_flight_authority(owner, a.lease, a.body, a.transition_sequence, player_flight_allowed(), nullptr, nullptr);
 }
 
-// The calls of 1.0, about a lease that isn't allowed: one that still waits for its body is no refusal, ask again once it is
+// The calls of 0.2.0-dev.33.28, about a lease that isn't allowed: one that still waits for its body is no refusal, ask again once it is
 // Active. The calls of 33.x say NO_AUTHORITY there.
 bool waits(KilnOwner owner, const KilnFlightAuthority& a) {
     return a.body.world_epoch == epoch && !world_stopping(epoch) &&
@@ -1136,7 +1136,7 @@ struct Request {
     bool declared_coasting = false;  // momentum: own limits, but the declared coasting
     FlightTuning tuning{};
     MomentumTuning momentum{};
-    bool take_off = false;  // the 1.0 call: with a style, and it takes a flying body over at its speed
+    bool take_off = false;  // the 0.2.0-dev.33.28 call: with a style, and it takes a flying body over at its speed
     uint32_t style = KILN_TAKE_OFF_LIFT;
 };
 
@@ -1470,7 +1470,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
         logf(KILN_LOG_INFO, "flight input program #%u follows creature control broker #%u", info.engine_id, broker_id);
     status(KILN_CAP_REASON_NONE, "");
     const float dt = static_cast<float>(std::min<uint32_t>(tick->clock_delta, 12)) / 60;
-    edge = world_edge();
+    edge = flights.empty() ? Edge{} : world_edge();  // only this thread adds or removes a flight
     {
         std::lock_guard lock(flights_mu);  // the loop calls kiln.queries, kiln.world reads and the broker: none calls back here
         next_box();
@@ -1490,7 +1490,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
             }
             if (over(f)) {
                 // Something else may have made it fly again since: that is no body on the ground.
-                if (actor_flags(f.authority.body.entity, &flags) && (flags & kFlying)) look_down(f);
+                if (f.answers && actor_flags(f.authority.body.entity, &flags) && (flags & kFlying)) look_down(f);
                 else f.ground = KILN_FLIGHT_GROUND_UNKNOWN, f.height = -1, f.far_step = 0;
                 continue;
             }
@@ -1840,6 +1840,8 @@ KilnResult flight_submit_velocity(KilnOwner owner, const KilnFlightVelocity* q, 
 KilnResult flight_read(KilnOwner owner, const KilnFlightAuthority* a, KilnFlightReading* out) {
     no_answer(out);
     if (!out || out->size < sizeof *out || !a || a->body.reserved) return KILN_ERR_INVALID_ARGUMENT;
+    // Kiln's own followers (the phase event, the gaits) read flights of other mods: nothing is prepared for them.
+    const bool look_only = out->flags == static_cast<uint32_t>(KILN_FLIGHT_READING_LOOK_ONLY);
     *out = KilnFlightReading{};
     out->size = sizeof *out;
     out->phase = KILN_FLIGHT_LOST_AUTHORITY;
@@ -1878,7 +1880,7 @@ KilnResult flight_read(KilnOwner owner, const KilnFlightAuthority* a, KilnFlight
     };
     std::lock_guard lock(flights_mu);
     Flight* f = flight_of(owner, *a);
-    if (f) f->answers = true;
+    if (f && !look_only) f->answers = true;
     if (!f || (flying && over(*f))) {
         // No flight of Kiln's, or one that is over: what the engine says. A body it flies is watched from here on, for its
         // height, its landing answer and kiln.world.
@@ -1886,7 +1888,7 @@ KilnResult flight_read(KilnOwner owner, const KilnFlightAuthority* a, KilnFlight
         out->result = KILN_FLIGHT_NOT_STARTED;
         out->take_off = could_take_off();
         if (landing_ready) out->landing = KilnLandingCheck{sizeof out->landing, KILN_LANDING_NOT_FLYING, 0, 0, {}, step};
-        const Flight* watch = flight_or_watch(owner, *a, flying);
+        const Flight* watch = flight_or_watch(owner, *a, flying && !look_only);  // a look starts none
         if (!flying || !watch) return KILN_OK;
         if (landing_ready) landing_answer(*watch, true, KILN_LAND_SETTLE, nullptr, &out->landing);
         out->ground = watch->ground;

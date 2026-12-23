@@ -861,7 +861,7 @@ static void control3_landing_regressions() {
 
 static bool near(double a, double b) { return std::abs(a - b) < 1e-9; }
 
-// The creature a rider got off (1.0): its body never counts, ground on it is none while it flies, and one look at the
+// The creature a rider got off (0.2.0-dev.33.28): its body never counts, ground on it is none while it flies, and one look at the
 // rider's own body box says whether it is inside something.
 static void left_creature_and_body_look() {
     kw::F.dead = true;

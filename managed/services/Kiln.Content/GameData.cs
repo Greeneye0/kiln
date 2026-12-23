@@ -1251,6 +1251,7 @@ public sealed class GameDataClone
 
     /// <summary>Templates: a new creature of a clone that has <c>Flying</c> starts on the ground, however high it appears; it
     /// flies once it is told to. Without this, one that appears more than 0.25 m above the ground starts flying by itself.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public bool StartsOnGround { get; init; }
 
     /// <summary>Perks, buffs: the shown name / description in every language (<see cref="Texts"/> per language win).</summary>

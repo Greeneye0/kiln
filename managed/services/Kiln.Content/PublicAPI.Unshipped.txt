@@ -1,3 +1,3 @@
 #nullable enable
-Kiln.GameDataClone.StartsOnGround.get -> bool
-Kiln.GameDataClone.StartsOnGround.init -> void
+[KILNX038]Kiln.GameDataClone.StartsOnGround.get -> bool
+[KILNX038]Kiln.GameDataClone.StartsOnGround.init -> void

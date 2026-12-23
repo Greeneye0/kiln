@@ -259,8 +259,8 @@ then rename it to `test.cmd`: Kiln then never reads a half-uploaded file. Detail
 
 Restart the server after adding or removing mods.
 
-**Riding (0.2.0-dev.33.21).** Players can use [ground seats](services/ride-seats.md) supplied by mods, and since 1.0 they
-can [fly on a creature](services/ride-seats.md#flying-on-a-creature-since-10). To disable player carry, add
+**Riding (0.2.0-dev.33.21).** Players can use [ground seats](services/ride-seats.md) supplied by mods, and since 0.2.0-dev.33.28 they
+can [fly on a creature](services/ride-seats.md#flying-on-a-creature-since-020-dev3328). To disable player carry, add
 `"riding": {"playerCarry": false}` to `kiln/kiln.json` and restart the server. `"riding": {"playerFlight": false}` turns
 off only the flying. A value in the `server` section takes precedence.
 

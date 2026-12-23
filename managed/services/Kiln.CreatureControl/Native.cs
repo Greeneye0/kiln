@@ -149,7 +149,7 @@ internal static unsafe class CreatureControlNative
         public delegate* unmanaged[Cdecl]<ulong, FlightAuthority*, FlightSite*, FlightState*, int> Land;
     }
 
-    // Players' flight (1.0). profile.mode is KILN_FLIGHT_HOVER 0 or _MOMENTUM 1; flags bit 0: the profile is set.
+    // Players' flight (0.2.0-dev.33.28). profile.mode is KILN_FLIGHT_HOVER 0 or _MOMENTUM 1; flags bit 0: the profile is set.
     [StructLayout(LayoutKind.Sequential)]
     public struct FlightTakeOffCommand
     {
@@ -187,6 +187,7 @@ internal static unsafe class CreatureControlNative
 
     // KILN_FLIGHT_READING_* flags: a velocity order is in force; mode and profile are set
     public const uint ReadingVelocityDriven = 1, ReadingHasProfile = 2;
+    public const uint ReadingLookOnly = 1u << 31;  // on the way in: the flight keeps the rules it has
     public const uint VelocityHasAttitude = 1;  // FlightVelocityCommand.Flags
 
     [StructLayout(LayoutKind.Sequential)]

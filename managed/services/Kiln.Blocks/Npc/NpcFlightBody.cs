@@ -16,8 +16,33 @@ internal static class NpcFlightBody
     /// <summary>Whether the running game's template has flight data; null where that can't be read here (tests replace it).</summary>
     internal static Func<string, bool?> GameHasFlightData = ReadHasFlightData;
 
-    internal static bool HasFlightData(string template) =>
-        GameHasFlightData(template) ?? Stock.Contains(NpcCompiler.GameTemplate(template)?.Name ?? template);
+    /// <summary>The templates mods have made (tests replace it).</summary>
+    internal static Func<IEnumerable<GameDataDefinition>> Definitions = () => BlockRuntime.Host.GameDataDefinitions();
+
+    internal static bool HasFlightData(string template)
+    {
+        for (var depth = 0; ; depth++)
+        {
+            if (GameHasFlightData(template) is { } known) return known;
+            if (Stock.Contains(NpcCompiler.GameTemplate(template)?.Name ?? template)) return true;
+            // A mod's creature as base: its definition says so, or the creature that one was made from.
+            if (depth == 16 || DefinitionOf(template) is not { } made) return false;
+            if (Names(made, "removeComponents")) return false;
+            if (Names(made, "addComponents")) return true;
+            template = made.Base;
+        }
+    }
+
+    private static GameDataDefinition? DefinitionOf(string template)
+    {
+        var guid = Guid.TryParse(template, out var id) ? id : Guid.Empty;
+        return Definitions().FirstOrDefault(d => d.Section == GameDataSection.Templates && !d.IsPlaceholder &&
+            (d.Name.Equals(template, StringComparison.OrdinalIgnoreCase) || (guid != Guid.Empty && d.Guid == guid)));
+    }
+
+    private static bool Names(GameDataDefinition made, string list) =>
+        JsonNode.Parse(made.DefinitionJson)?[list] is JsonArray names &&
+        names.Any(n => n is JsonValue value && value.TryGetValue<string>(out var name) && name == Component);
 
     /// <summary>Writes into a template's fields what its flight roles and ai.flight ask for.</summary>
     /// <returns>The components its base lacks, or null, and whether the template says a new body starts on the ground. A flying

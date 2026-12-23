@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <IsPackable>false</IsPackable><IsTestProject>true</IsTestProject><OutputType>Exe</OutputType>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks><NoWarn>$(NoWarn);CS1591</NoWarn>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks><NoWarn>$(NoWarn);CS1591;KILNX038</NoWarn>
     <!-- not Kiln.CreatureControl.Tests: a namespace Kiln.CreatureControl would hide the class Kiln.CreatureControl -->
     <RootNamespace>Kiln.CreatureControlTests</RootNamespace>
   </PropertyGroup>

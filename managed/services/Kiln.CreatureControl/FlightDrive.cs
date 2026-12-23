@@ -21,7 +21,8 @@ public enum FlightPhase
     /// <summary>Off the ground without flying: knocked out of the air, or a touchdown over an edge. The rider stays seated.
     /// Ends in <see cref="Grounded"/> or <see cref="Airborne"/>. Only <see cref="CreatureControl.ReadFlight"/>, a ride and
     /// <see cref="FlightPhaseChangedEvent"/> report it; <see cref="CreatureControl.InspectFlight"/> goes on saying
-    /// <see cref="LostAuthority"/> here. Since 1.0.</summary>
+    /// <see cref="LostAuthority"/> here. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     Falling = 6,
 }
 
@@ -76,7 +77,7 @@ public static unsafe partial class CreatureControl
     /// <summary>Requests native takeoff from the ground or takes over an already-airborne compatible body.</summary>
     /// <remarks>The caller must own this exact active <see cref="ControlRole.PetFollow"/> transition. A <see cref="ControlRole.Ridden"/>
     /// transition qualifies where <c>creature_control.flight.ridden</c> is available (players can fly on a creature). The profile holds until the body
-    /// is on the ground again; the next start may bring another (since 1.0, before for the whole transition). The native
+    /// is on the ground again; the next start may bring another (since 0.2.0-dev.33.28, before for the whole transition). The native
     /// transition finishes before steering begins. This operation controls the creature alone. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
     /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
     [TickThreadOnly]
@@ -100,7 +101,7 @@ public static unsafe partial class CreatureControl
 
     /// <summary>Starts a scripted flight using bounded turns and release-to-coast momentum.</summary>
     /// <remarks>The controller starts from the creature's measured velocity. The chosen mode remains in effect
-    /// until the body is on the ground again; the next start may choose another (since 1.0, before only a new lease
+    /// until the body is on the ground again; the next start may choose another (since 0.2.0-dev.33.28, before only a new lease
     /// transition). While a flight runs, a start in another mode answers <see cref="FlightResult.NotReady"/>. A late call (code of the mod after it unloaded: from a thread, a timer or an await)
     /// asks nothing and answers <see cref="FlightResult.NoAuthority"/> (since 1.0).</remarks>
     [TickThreadOnly]
@@ -238,24 +239,26 @@ public static unsafe partial class CreatureControl
         return ConvertFlight(in state);
     }
 
-    // ---- players' flight (1.0) ----
+    // ---- players' flight (0.2.0-dev.33.28, experimental) ----
 
     /// <summary>Takes off into hover flight with the creature's own limits, or breaks off a landing and flies on: an empty
-    /// <see cref="FlightTakeOff"/>. Since 1.0.</summary>
+    /// <see cref="FlightTakeOff"/>. Since 0.2.0-dev.33.28.</summary>
     /// <remarks>A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
     /// <see cref="FlightResult.NoAuthority"/>.</remarks>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     [TickThreadOnly]
     [RequiresCapability(Caps.FlightProfiles)]
     public static FlightState TakeOff(ControlLeaseSnapshot authority) => TakeOff(authority, default);
 
     /// <summary>Takes off in a chosen way. The body is on the ground, or in a jump with <see cref="TakeOffStyle.Running"/>.
-    /// Since 1.0.</summary>
+    /// Since 0.2.0-dev.33.28.</summary>
     /// <remarks>Without a <see cref="FlightTakeOff.Profile"/> it also needs <c>creature_control.flight.profiles</c>. In the air
     /// it changes nothing: mode and limits hold until the body is on the ground again, and another mode answers
     /// <see cref="FlightResult.NotReady"/>. During a landing a take-off breaks it off, whatever mode it names, and the flight
     /// goes on in its own mode. A lease of yours that is still Pending, because nobody is near the creature for example, answers
     /// <see cref="FlightResult.NotReady"/> too: ask again with its Active snapshot. A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
     /// <see cref="FlightResult.NoAuthority"/>.</remarks>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
     public static FlightState TakeOff(ControlLeaseSnapshot authority, FlightTakeOff takeOff)
@@ -274,12 +277,13 @@ public static unsafe partial class CreatureControl
     }
 
     /// <summary>Flies at a velocity for one server step. Works in every flight mode. The last order of a step wins, whichever
-    /// <c>DriveFlight</c> it came through. Since 1.0.</summary>
+    /// <c>DriveFlight</c> it came through. Since 0.2.0-dev.33.28.</summary>
     /// <remarks>Kiln passes the velocity on as it is: no smoothing, no gravity and no limit of speed, sink or height. The
     /// creature has all of it at once, in the step after the order. Only at the side of the world Kiln stops a flying body in
     /// every mode, 1 m before the edge, because the game deletes a creature that leaves it: the body slides along there as along a wall. The game's own
     /// countdown for a player outside the world starts only past the edge itself, so a rider never sees it there. A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
     /// <see cref="FlightResult.NoAuthority"/>.</remarks>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
     public static FlightResult DriveFlightVelocity(ControlLeaseSnapshot authority, FlightVelocity velocity)
@@ -311,11 +315,12 @@ public static unsafe partial class CreatureControl
     }
 
     /// <summary>Everything about the flight that can be read. Costs no query: Kiln refreshes the readings itself. Since
-    /// 1.0.</summary>
+    /// 0.2.0-dev.33.28.</summary>
     /// <remarks>A lease of yours that is still Pending reads nothing yet: <see cref="FlightReading.Step"/> is zero, and
     /// <see cref="FlightReading.Result"/> and <see cref="FlightReading.TakeOff"/> are <see cref="FlightResult.NotReady"/>.
     /// A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
     /// <see cref="FlightResult.NoAuthority"/>.</remarks>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     [TickThreadOnly]
     [RequiresCapability(Caps.Flight)]
     public static FlightReading ReadFlight(ControlLeaseSnapshot authority)
@@ -334,13 +339,14 @@ public static unsafe partial class CreatureControl
 
     // The same reading for Kiln's own code that follows a flight in every step (the ride seats, the gait driver): under the
     // lease's own owner, without garbage, and never a throw. Default (step 0) where nothing can be read: a ride on the ground
-    // needs no flight service. Tick thread.
-    internal static FlightReading FlightOf(ulong owner, ControlLeaseSnapshot authority)
+    // needs no flight service. lookOnly: Kiln follows a mod's flight for itself, so no landing answer is prepared for it. Tick thread.
+    internal static FlightReading FlightOf(ulong owner, ControlLeaseSnapshot authority, bool lookOnly = false)
     {
         var table = PlayerFlight(Entry.ReadFlight);
         if (table == null || table->ReadFlight == null || owner == 0) return UnavailableReading();
         var key = FlightKey(authority);
         var reply = EmptyReading();
+        if (lookOnly) reply.Flags = CreatureControlNative.ReadingLookOnly;
         return table->ReadFlight(owner, &key, &reply) == CreatureControlNative.Ok ? ConvertReading(in reply) : default;
     }
 
@@ -350,43 +356,48 @@ public static unsafe partial class CreatureControl
         reading.Step != 0 && reading.Result != FlightResult.NotStarted &&
         reading.Phase is FlightPhase.TakingOff or FlightPhase.Airborne or FlightPhase.Landing or FlightPhase.Falling;
 
-    /// <summary>Whether a landing right below would be accepted, and why not. Since 1.0.</summary>
+    /// <summary>Whether a landing right below would be accepted, and why not. Since 0.2.0-dev.33.28.</summary>
     /// <remarks>For a flight started with <c>StartFlight</c> the first answer is <see cref="LandingRefusal.Pending"/>: Kiln
     /// looks from the first check, landing or <see cref="ReadFlight"/> on. A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
     /// <see cref="LandingRefusal.NoAuthority"/>.</remarks>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     [TickThreadOnly]
     [RequiresCapability(Caps.Landing)]
     public static LandingCheck CheckLanding(ControlLeaseSnapshot authority) =>
         Landing("CreatureControl.CheckLanding", authority, null, start: false);
 
-    /// <summary>Whether a landing at the given place, in the given way, would be accepted, and why not. Since 1.0.</summary>
+    /// <summary>Whether a landing at the given place, in the given way, would be accepted, and why not. Since 0.2.0-dev.33.28.</summary>
     /// <remarks>A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
     /// <see cref="LandingRefusal.NoAuthority"/>.</remarks>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     [TickThreadOnly]
     [RequiresCapability(Caps.Landing)]
     public static LandingCheck CheckLanding(ControlLeaseSnapshot authority, FlightLanding landing) =>
         Landing("CreatureControl.CheckLanding", authority, landing, start: false);
 
     /// <summary>Starts a landing on the ground right below and says why not when it can't: an empty
-    /// <see cref="FlightLanding"/>. Since 1.0.</summary>
+    /// <see cref="FlightLanding"/>. Since 0.2.0-dev.33.28.</summary>
     /// <remarks><see cref="LandingCheck.Ok"/> means the landing has begun. A late call (code of the mod after it unloaded:
     /// from a thread, a timer or an await) asks nothing and answers <see cref="LandingRefusal.NoAuthority"/>.</remarks>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     [TickThreadOnly]
     [RequiresCapability(Caps.Landing)]
     public static LandingCheck Land(ControlLeaseSnapshot authority) => Land(authority, default);
 
-    /// <summary>Starts a landing at the given place, in the given way, and says why not when it can't. Since 1.0.</summary>
+    /// <summary>Starts a landing at the given place, in the given way, and says why not when it can't. Since 0.2.0-dev.33.28.</summary>
     /// <remarks><see cref="LandingCheck.Ok"/> means the landing has begun. A late call (code of the mod after it unloaded:
     /// from a thread, a timer or an await) asks nothing and answers <see cref="LandingRefusal.NoAuthority"/>.</remarks>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     [TickThreadOnly]
     [RequiresCapability(Caps.Landing)]
     public static LandingCheck Land(ControlLeaseSnapshot authority, FlightLanding landing) =>
         Landing("CreatureControl.Land", authority, landing, start: true);
 
     /// <summary>Breaks a landing off; the creature flies on. Once the engine has taken over the touchdown it does nothing and
-    /// answers <see cref="FlightResult.NotReady"/>. Since 1.0.</summary>
+    /// answers <see cref="FlightResult.NotReady"/>. Since 0.2.0-dev.33.28.</summary>
     /// <remarks>A late call (code of the mod after it unloaded: from a thread, a timer or an await) asks nothing and answers
     /// <see cref="FlightResult.NoAuthority"/>.</remarks>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     [TickThreadOnly]
     [RequiresCapability(Caps.Landing)]
     public static FlightState CancelLanding(ControlLeaseSnapshot authority)
@@ -427,10 +438,10 @@ public static unsafe partial class CreatureControl
     // ---- the phase event ----
 
     // Each service tick (tick thread, no lock held: the event runs mod code): the flight of a lease this face acquired, for
-    // FlightPhaseChangedEvent. There is no native event. Nothing is read while nobody listens: reading a body the engine
-    // flies makes the service look at the ground below it. The first reading is only where the watching starts: a creature
-    // that was in the air already did not just take off. A lease that stops being Active while its body flew has lost
-    // authority over the flight.
+    // FlightPhaseChangedEvent. There is no native event. Nothing is read while nobody listens, and it only looks: the
+    // listener is any mod, the flight another's. The first reading is only where the watching starts: a creature that was in
+    // the air already did not just take off. A lease that stops being Active while its body flew has lost authority over the
+    // flight.
     private static void WatchFlight(Lease lease, ControlLeaseSnapshot now, ulong step)
     {
         if (!lease.Mine || lease.Owner == 0) return;
@@ -447,6 +458,7 @@ public static unsafe partial class CreatureControl
         {
             var key = FlightKey(now);
             var reply = EmptyReading();
+            reply.Flags = CreatureControlNative.ReadingLookOnly;
             if (table->ReadFlight(lease.Owner, &key, &reply) != CreatureControlNative.Ok || reply.Step == 0) return;
             phase = (FlightPhase)reply.Phase;
             step = reply.Step;

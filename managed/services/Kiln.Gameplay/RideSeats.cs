@@ -221,55 +221,63 @@ public static class RideSeats
         LiveCaller("RideSeats.Inspect", out var gone, cleanup: true) is { } owner ? Seats.Inspect(id, owner.Owner) : Late(gone, default);
 
     /// <summary>Requests a voluntary exit. Ground seats release the rider in place with fall protection for
-    /// the drop. No landing site is required. An attachment watch can veto the request. In the air (since 1.0) the creature
-    /// lands first; where it can't, the answer is Active with a reason and the ride goes on (see <see cref="EndAs"/>).
+    /// the drop. No landing site is required. An attachment watch can veto the request. In the air (since 0.2.0-dev.33.28)
+    /// the creature lands first; where it can't, the answer is Active with a reason and the ride goes on (see <see cref="EndAs"/>).
     /// From the mod's <see cref="Mod.OnUnload"/> this reports the forced exit Kiln began when the unload started. A late call
     /// (code of a mod that already unloaded: its own thread, a timer or an await that resumed after it) ends nothing (Kiln
     /// ended the mod's rides when its unload began) and answers Refused with <see cref="RideReason.OwnerUnloaded"/>.</summary>
     public static RideSnapshot End(RideSessionId id) =>
         LiveCaller("RideSeats.End", out var gone, cleanup: true) is { } owner ? Seats.End(id, owner.Owner) : Late(gone, default);
 
-    // ---- players fly on a creature (1.0): the ride of the calling mod, on the server tick. A late call does nothing and
-    // answers a refusal. ----
+    // ---- players fly on a creature (0.2.0-dev.33.28, experimental): the ride of the calling mod, on the server tick. A late call does
+    // nothing and answers a refusal. ----
 
     /// <summary>Takes off with the ridden creature in Kiln's hover flight with the creature's own limits. While a landing
     /// runs, breaks it off and flies on; <see cref="FlightResult.NotReady"/> once the engine sets the creature down. In the
-    /// air it changes nothing. Since 1.0.</summary>
+    /// air it changes nothing. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     [RequiresCapability(FlightRiddenCapability)]
     public static FlightState TakeOff(RideSessionId ride) => TakeOffRide(ride, default);
 
     /// <summary>Takes off in a chosen way: from a stand or at a run, with a flight mode and limits. They hold until the
-    /// creature is on the ground again; the next take-off may choose others. Since 1.0.</summary>
+    /// creature is on the ground again; the next take-off may choose others. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     [RequiresCapability(FlightRiddenCapability)]
     public static FlightState TakeOff(RideSessionId ride, FlightTakeOff takeOff) => TakeOffRide(ride, takeOff);
 
     /// <summary>Lands right below and rides on. The rider stays seated. The answer says why not; then the creature flies on
-    /// under control. Since 1.0.</summary>
+    /// under control. Since 0.2.0-dev.33.28.</summary>
     /// <remarks>A landing that has begun can still be broken off, by a player who walks onto the place for example:
     /// <see cref="FlightPhaseChangedEvent"/> says so, with the reason.</remarks>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     [RequiresCapability(LandingCapability)]
     public static LandingCheck Land(RideSessionId ride) => LandRide(ride, default);
 
-    /// <summary>Lands at a chosen place or at a run. Since 1.0.</summary>
+    /// <summary>Lands at a chosen place or at a run. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     [RequiresCapability(LandingCapability)]
     public static LandingCheck Land(RideSessionId ride, FlightLanding landing) => LandRide(ride, landing);
 
     /// <summary>Reads the flight of a ride: phase, velocity, height, whether it can land here or take off here. Also valid on
     /// the ground. While the ride is still boarding nothing was read yet: <see cref="FlightReading.Result"/> is
     /// <see cref="FlightResult.NotReady"/>, as for a take-off then. Where players can't fly it is
-    /// <see cref="FlightResult.Unavailable"/>, and <c>Capabilities.Why("creature_control.flight.ridden")</c> says why. Since 1.0.</summary>
+    /// <see cref="FlightResult.Unavailable"/>, and <c>Capabilities.Why("creature_control.flight.ridden")</c> says why. Since
+    /// 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public static FlightReading ReadFlight(RideSessionId ride) =>
         LiveCaller("RideSeats.ReadFlight", out _, cleanup: true) is { } owner
             ? Seats.ReadFlight(ride, owner.Owner) : CreatureControl.NoAuthorityReading();
 
     /// <summary>Moves the rider's place on the creature. The newest place wins while an earlier one is on its way. Since
-    /// 1.0.</summary>
+    /// 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public static RideMove Move(RideSessionId ride, AttachmentOffset to) =>
         LiveCaller("RideSeats.Move", out _) is { } owner
             ? Seats.Move(ride, owner.Owner, to) : new(RideMoveStatus.Refused, RideReason.OwnerUnloaded, default);
 
-    /// <summary>Chooses who steers: Kiln's seat, or only the mod. Since 1.0.</summary>
+    /// <summary>Chooses who steers: Kiln's seat, or only the mod. Since 0.2.0-dev.33.28.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Not a <see cref="RideDrive"/>.</exception>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public static RideSnapshot SetDrive(RideSessionId ride, RideDrive drive)
     {
         if (LiveCaller("RideSeats.SetDrive", out var gone) is not { } owner) return Late(gone, default);
@@ -277,11 +285,12 @@ public static class RideSeats
         return Seats.SetDrive(ride, owner.Owner, drive);
     }
 
-    /// <summary>Ends the ride in a chosen way, on the ground or in the air. Since 1.0.</summary>
+    /// <summary>Ends the ride in a chosen way, on the ground or in the air. Since 0.2.0-dev.33.28.</summary>
     /// <remarks><see cref="RideExit.Normal"/> in the air lands first. Over water, a forest or a slope the creature can't: the
     /// answer is then Active with a reason, the ride goes on, and <c>ReadFlight(ride).Landing.Refusal</c> says what is in the
     /// way. Offer the player <see cref="RideExit.SafeFall"/> at that moment, or they are stuck in the saddle.</remarks>
     /// <exception cref="ArgumentOutOfRangeException">Not a <see cref="RideExit"/>.</exception>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public static RideSnapshot EndAs(RideSessionId ride, RideExit how)
     {
         if (LiveCaller("RideSeats.EndAs", out var gone, cleanup: true) is not { } owner) return Late(gone, default);

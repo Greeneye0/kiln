@@ -865,7 +865,7 @@ static void several_riders() {
     for (const auto token : {early, a, b, c}) assert(service.outcome(token) == Outcome::None);
 }
 
-// A ride's end since 1.0: the Falling hold, the protected fall after a forced end in the air, and the chosen exits.
+// A ride's end since 0.2.0-dev.33.28: the Falling hold, the protected fall after a forced end in the air, and the chosen exits.
 static void flight_protection_cases() {
     // A normal end on the ground: the velocity is held while the removal is unconfirmed and left to the game in the
     // very step the rider is off, once.

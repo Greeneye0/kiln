@@ -8,7 +8,7 @@
     <IsTestProject>true</IsTestProject>
     <OutputType>Exe</OutputType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <NoWarn>$(NoWarn);CS1591;KILNX038</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../../mods/Kiln.Admin/GameplayHookRows.cs" Link="GameplayHookRows.cs" />

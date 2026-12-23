@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Players' flight (1.0), managed Kiln.CreatureControl: take-off, velocity orders, readings, landing checks and the phase
+// Players' flight (0.2.0-dev.33.28), managed Kiln.CreatureControl: take-off, velocity orders, readings, landing checks and the phase
 // event, over a stub of the 200-byte table. The rule these pin: an empty answer never says yes. The native behaviour is
 // native/services/creature_control/tests.
 using System.Collections.Concurrent;
@@ -34,7 +34,7 @@ public sealed unsafe class PlayerFlightTests
         public CreatureControlNative.FlightReadingReply NextReading;
         public CreatureControlNative.LandingCheckReply NextCheck;
         public int ReadRc = CreatureControlNative.Ok;
-        public uint? PreResult, PreTakeOff;  // what read_flight found in the caller's struct
+        public uint? PreResult, PreTakeOff, PreFlags;  // what read_flight found in the caller's struct
         public int Total => TakeOffCalls + DriveCalls + ReadCalls + CheckCalls + LandCalls + CancelCalls;
     }
 
@@ -67,6 +67,7 @@ public sealed unsafe class PlayerFlightTests
         _stub.LastAuthority = *a;
         _stub.PreResult = r->Result;
         _stub.PreTakeOff = r->TakeOff;
+        _stub.PreFlags = r->Flags;
         *r = _stub.NextReading;
         return _stub.ReadRc;
     }
@@ -448,6 +449,7 @@ public sealed unsafe class PlayerFlightTests
         var read = kiln.Run(() => CreatureControl.ReadFlight(Authority));
         Assert.Equal((uint)FlightResult.NotReady, _stub.PreResult);  // the caller's struct says nothing yes before the call
         Assert.Equal((uint)FlightResult.NotReady, _stub.PreTakeOff);
+        Assert.Equal(0u, _stub.PreFlags);
         Assert.Equal(FlightPhase.Falling, read.Phase);
         Assert.Equal(FlightResult.Accepted, read.Result);
         Assert.Equal(FlightResult.NotReady, read.TakeOff);
@@ -857,6 +859,8 @@ public sealed unsafe class PlayerFlightTests
         using var sub = kiln.Run(() => Events.On<FlightPhaseChangedEvent>(seen.Add));
         read(FlightPhase.Airborne, default);  // the first reading after that is where it starts
         Assert.Equal((1, 0), (_stub.ReadCalls, seen.Count));
+        // It only looks: the listener is any mod, and the flight's own mod may know only the older calls.
+        Assert.Equal(CreatureControlNative.ReadingLookOnly, _stub.PreFlags);
         read(FlightPhase.Grounded, default);
         Assert.Equal((FlightPhase.Airborne, FlightPhase.Grounded), Assert.Single(seen.Select(e => (e.Before, e.After))));
     });

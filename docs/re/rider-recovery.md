@@ -181,7 +181,7 @@ only as that exact bot; a complete bot roster without a live bot in the slot mov
 roster or input outage refuses (never falls through). The lab drill opens only the lab source.
 
 Kiln reads `kiln/kiln.json` once when `kiln.world` starts. Set `"riding": {"playerCarry": false}`
-to turn off player carry, or since 1.0 `"riding": {"playerFlight": false}` to turn off only flying
+to turn off player carry, or since 0.2.0-dev.33.28 `"riding": {"playerFlight": false}` to turn off only flying
 seats and take-offs (`creature_control.flight.ridden`); riding on the ground goes on then. Both follow
 the same rules: a boolean in the `server` section overrides the one above it for a dedicated server,
 the `client` section applies to hosted or solo worlds, and missing settings keep the default.

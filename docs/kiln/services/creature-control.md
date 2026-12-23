@@ -130,7 +130,7 @@ if (CreatureControl.Inspect(lease) is { CanDrive: true } authority)
 ```
 
 Move and Look are on the world's X/Z plane. Move is clamped to unit length. Walk, Run and Sprint use the body's
-spawned `creatures.speed.walk`, `speed.run` and `speed.sprint` in metres per second. Since 1.0 a creature with a rider runs
+spawned `creatures.speed.walk`, `speed.run` and `speed.sprint` in metres per second. Since 0.2.0-dev.33.28 a creature with a rider runs
 exactly as fast as ordered too; before, the game's push away from its own rider could make it up to 2 m/s slower or faster.
 Packs edit these defaults
 through the [creatures registry](../modding/registries/creatures.md). After a successful pack reload or unload,
@@ -194,13 +194,17 @@ is 56 bytes. Existing `bind_body` cannot claim a mover created through this path
 Since 0.2.0-dev.33.20, scripted flight and default movement profiles no longer require a flight lab.
 Check `creature_control.flight` on the dedicated server or the host, including in solo play. Kiln checks
 that it can track each creature's lifetime before every server step. Since 0.2.0-dev.33.21,
-[ground seats](ride-seats.md) carry players by default, and since 1.0 they can fly:
-[players on creatures](ride-seats.md#flying-on-a-creature-since-10) use `RideSeats`, which drives the lease of the ride.
-Since 1.0 [controlled landing](#controlled-landing) is available too.
+[ground seats](ride-seats.md) carry players by default, and since 0.2.0-dev.33.28 they can fly:
+[players on creatures](ride-seats.md#flying-on-a-creature-since-020-dev3328) use `RideSeats`, which drives the lease of the ride.
+Since 0.2.0-dev.33.28 [controlled landing](#controlled-landing) is available too.
+
+`TakeOff`, `DriveFlightVelocity`, `ReadFlight`, `CheckLanding`, `Land`, `CancelLanding`, their types and
+`FlightPhaseChangedEvent` are new in 0.2.0-dev.33.28 (mod API 0.2.74) and experimental
+([KILNX038](../modding/analyzers.md#kilnx038)): they can still change.
 
 Scripted flight requires an active `PetFollow` lease, or the lease of a ride, on a body with the native `Flying` template
 and runtime flight state. A creature of a mod gets that data from its animation's
-[flight roles](../modding/npc-blocks.md#flying-creatures), a ground creature too (since 1.0). Start the controller with `CreatureControl.StartFlight(authority, profile)`. Use the same current
+[flight roles](../modding/npc-blocks.md#flying-creatures), a ground creature too (since 0.2.0-dev.33.28). Start the controller with `CreatureControl.StartFlight(authority, profile)`. Use the same current
 snapshot with `DriveFlight(authority, move, look)` and `InspectFlight(authority)` while the transition stays active.
 
 ```csharp
@@ -213,14 +217,14 @@ if (CreatureControl.InspectFlight(authority) is { Result: FlightResult.Accepted,
     CreatureControl.DriveFlight(authority, Vector3.UnitX, Vector3.UnitX);
 ```
 
-Since 1.0 `TakeOff(authority, FlightTakeOff)` picks how to go up. `TakeOffStyle.Lift` is the takeoff described next.
+Since 0.2.0-dev.33.28 `TakeOff(authority, FlightTakeOff)` picks how to go up. `TakeOffStyle.Lift` is the takeoff described next.
 `TakeOffStyle.Running` puts a body that is walking, running or in a jump straight into flight with the speed it has, with
 no engine clip and no waiting for an action; velocity orders count from that step on. If it doesn't get into the air within
 ten steps, it is `Grounded` again. `TakeOff(authority)` without options is a lift into hover flight with the creature's own
 limits. A second flight from the ground may use another mode.
 
 **A lease of yours that is still Pending**, because nobody is near the creature for example, gets one answer from every
-flight call of 1.0: `NotReady` (`Pending` from `CheckLanding` and `Land`), and from `ReadFlight` with `Step` 0. Ask again
+flight call of 0.2.0-dev.33.28: `NotReady` (`Pending` from `CheckLanding` and `Land`), and from `ReadFlight` with `Step` 0. Ask again
 with its Active snapshot. `StartFlight`, `DriveFlight`, `InspectFlight` and `LandFlight` say `NoAuthority` there, as before.
 
 A grounded body can request native takeoff after its current action finishes. Kiln leaves root motion in charge
@@ -244,13 +248,13 @@ subscription takes both flight modes offline.
 
 Availability is reported by `creature_control.flight`. A verified server world, ordered flight input program,
 matching layout and both native velocity stores are required. The native table appends `start_flight`,
-`drive_flight` and `inspect_flight` at byte offsets 120, 128 and 136, and since 1.0 `take_off`, `drive_flight_velocity`,
+`drive_flight` and `inspect_flight` at byte offsets 120, 128 and 136, and since 0.2.0-dev.33.28 `take_off`, `drive_flight_velocity`,
 `read_flight`, `check_landing`, `land` and `cancel_landing` at 152, 160, 168, 176, 184 and 192. Check the table size
 before using them.
 
 ### Flight velocities and readings
 
-Since 1.0, `DriveFlightVelocity(authority, new FlightVelocity(metresPerSecond, look))` moves a flying body at a velocity in
+Since 0.2.0-dev.33.28, `DriveFlightVelocity(authority, new FlightVelocity(metresPerSecond, look))` moves a flying body at a velocity in
 metres per second in the world, for one server step. Kiln passes it on as it is: no smoothing, no gravity, and no limit
 of speed, sink or height, so a mod can write its own flight model. It takes the place of the velocity the engine has worked
 out, after the engine's own acceleration, so the creature has the whole new speed at once. An order given in one server step
@@ -343,7 +347,7 @@ run speed and native flight acceleration. They sample the registry when a new fl
 
 A flight that takes its limits from the registry is held to 60 m/s horizontal speed, 4 m/s vertical speed and 24 m of
 ascent clearance. A caller's own `FlightProfile` and `FlightMomentum` take any finite value above zero, and
-`CeilingMetres` also `float.PositiveInfinity` for none (since 1.0). Normal pack precedence applies.
+`CeilingMetres` also `float.PositiveInfinity` for none (since 0.2.0-dev.33.28). Normal pack precedence applies.
 A later absolute edit wins and an invalid field edit is refused with its entry and field. If the edited pack cannot be
 parsed, the pack loader keeps its last readable version. Removing an override exposes the next valid layer for future
 starts. An active flight keeps its profile. A caller's explicit limits take precedence.
@@ -354,13 +358,13 @@ Use `StartMomentumFlight(authority, profile, momentum)` to supply limits directl
 the same movement command and speed ceilings. Momentum starts from the body's measured velocity, accelerates
 toward the requested speed, and limits horizontal turning in degrees per second. Releasing the input coasts at the
 specified deceleration in m/s². A creature in the air keeps its controller: starting the other mode then returns
-`NotReady`, while a start from the ground may name it (since 1.0). During a landing a take-off breaks it off, whatever mode it
+`NotReady`, while a start from the ground may name it (since 0.2.0-dev.33.28). During a landing a take-off breaks it off, whatever mode it
 names, and the flight goes on in its own mode. A controlled landing uses its own
 slower approach in either flight mode.
 
 ### Controlled landing
 
-Check `creature_control.flight.landing`. Since 1.0 it is available on the builds Kiln supports: known shapes, terrain
+Check `creature_control.flight.landing`. Since 0.2.0-dev.33.28 it is available on the builds Kiln supports: known shapes, terrain
 and buildings are checked for clearance, but a shape the game hasn't registered yet isn't seen.
 
 `CheckLanding(authority)` and `CheckLanding(authority, landing)` say whether a landing right below, or at a given place
@@ -406,12 +410,12 @@ An unresolved or blocked site pauses commanded movement. Two simulation seconds 
 total approach time, aborts the request. If the body remains airborne, it returns to hover and `InspectFlight` reports
 `LandingAborted`; `FlightPhaseChangedEvent.Refusal` says why. The script can resume driving or choose a new site. When the
 place stays impossible, try a landing at a run or another place, and offer a rider
-[`SafeFall`](ride-seats.md#flying-on-a-creature-since-10).
+[`SafeFall`](ride-seats.md#flying-on-a-creature-since-020-dev3328).
 Releasing the lease or being preempted stops all controller writes for that transition. An unconsumed stop with no active
 action aborts after two seconds of continued flight. An unfinished touchdown times out after five seconds. Losing flight
 before a stop was sent is loss of authority. The PetFollow lease remains active for ground drive or another takeoff.
 
-Native callers check the table size before `land_flight` (offset 144) and the 1.0 entries above.
+Native callers check the table size before `land_flight` (offset 144) and the entries of 0.2.0-dev.33.28 above.
 
 ## Managed face
 ```csharp
@@ -477,8 +481,8 @@ Native callers check the table size before `land_flight` (offset 144) and the 1.
 | `creature_flight.velocity_stores` | static sigdb resolution of both active and neutral velocity store sites in `creature-flight/FlyingStep` |
 | `creature_control.flight` | Scripted hover and momentum flight requires a ready lifetime ledger, `creature_control`, `world.entity_incarnation`, `queries.voxel_ray`, `creature_flight.velocity_stores`, ordered flight input program, and both checked velocity subscriptions |
 | `creature_control.flight.profiles` | declared default hover and momentum flight profiles (`kiln:movementProfiles`): requires `creature_control.flight`, `kiln.registry.declared`, and `world.entity_incarnation` |
-| `creature_control.flight.landing` | controlled landing (`LandFlight`, `Land`, `CheckLanding`): requires `creature_control.flight`, `queries.placement_exclusions`, `queries.collider_volume` and `queries.collider_residency`. Since 1.0 an unproven collider registration no longer turns it off: a shape the game hasn't registered yet isn't seen |
-| `creature_control.flight.ridden` | since 1.0, players can fly on a creature: requires `creature_control.flight`, `attachments.player` and `"riding": { "playerFlight": true }` in `kiln.json` (the default) |
+| `creature_control.flight.landing` | controlled landing (`LandFlight`, `Land`, `CheckLanding`): requires `creature_control.flight`, `queries.placement_exclusions`, `queries.collider_volume` and `queries.collider_residency`. Since 0.2.0-dev.33.28 an unproven collider registration no longer turns it off: a shape the game hasn't registered yet isn't seen |
+| `creature_control.flight.ridden` | since 0.2.0-dev.33.28, players can fly on a creature: requires `creature_control.flight`, `attachments.player` and `"riding": { "playerFlight": true }` in `kiln.json` (the default) |
 | `creature_control` | the broker takes new leases: kiln.types matched every field path it reads or writes (below), kiln.world registered its world program and has `write_other`, kiln.creatures has the AI switch, kiln.spawn can retire bodies and kiln.hooks reports owner retirement; lowered (`faulted`) when the program does not run in a server world |
 
 The layout guard resolves every path through the game's own reflection (`kiln.types`, base classes walked) and compares

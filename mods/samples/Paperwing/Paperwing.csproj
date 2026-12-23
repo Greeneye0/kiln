@@ -9,6 +9,7 @@
     <KilnSide>both</KilnSide>
     <KilnClients>mod</KilnClients>
     <KilnServices>Blocks;Chat;CreatureControl;Creatures;Gameplay;PlayerAnim;Players;Queries;Saves;Spawn;World</KilnServices>
+    <NoWarn>$(NoWarn);KILNX038</NoWarn>  <!-- flying on a creature is experimental -->
     <KilnPackExclude>assets/cooked/**;assets/assets.json;blocks/models_*.materials.json;tests/**;Kiln.*;Microsoft.Bcl.AsyncInterfaces.*;xunit.*</KilnPackExclude>
   </PropertyGroup>
   <ItemGroup>

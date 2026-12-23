@@ -235,7 +235,7 @@ public sealed unsafe class FlightAndMoverTests
                 Assert.Throws<ArgumentNullException>(() => CreatureControl.LandFlight(null!, new WorldPosition(0, 0, 0)));
                 Assert.Throws<ArgumentNullException>(() => CreatureControl.DriveGround(null!, new GroundDriveCommand(Vector2.Zero, Vector2.Zero, GroundGait.Run)));
 
-                // Kiln sets no range of its own (1.0): only a value above zero is one, and the ceiling may be infinite.
+                // Kiln sets no range of its own (0.2.0-dev.33.28): only a value above zero is one, and the ceiling may be infinite.
                 Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartFlight(SampleAuthority, new FlightProfile(0, 4, 20, 14)));
                 Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartFlight(SampleAuthority, new FlightProfile(float.PositiveInfinity, 4, 20, 14)));
                 Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.StartFlight(SampleAuthority, new FlightProfile(6, float.NaN, 20, 14)));

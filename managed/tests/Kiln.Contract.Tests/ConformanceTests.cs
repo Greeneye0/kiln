@@ -113,8 +113,8 @@ public sealed class ConformanceTests : ContractTest
         ["attachments.visuals"] = "kiln.world's attachment service, with attachments.root and attachments.slot at its start (CreatureVisuals and its handles in Kiln.Blocks name it, since 0.2.0-dev.33; the visual commands are kiln.world's)",
         ["kiln.combat"] = "the core's service row of kiln.combat (DamageBlock.MaxHealthShareFor(EntityId) in Kiln.Blocks names it, since 0.2.0-dev.33.23: the maximum health it reads is Kiln.Combat's)",
         ["players.revive"] = "Kiln.Abilities' ReviveConnect, with its other rows (Players.Revive in Kiln.Players names it, since 0.2.0-dev.33.23: the revive program is kiln.abilities')",
-        ["creature_control.flight.ridden"] = "Kiln.CreatureControl at its start, with its other rows (RideSeats.TakeOff in Kiln.Gameplay names it, since 1.0; the flight is kiln.creature_control's)",
-        ["creature_control.flight.landing"] = "Kiln.CreatureControl at its start, with its other rows (RideSeats.Land in Kiln.Gameplay names it, since 1.0; the landing is kiln.creature_control's)",
+        ["creature_control.flight.ridden"] = "Kiln.CreatureControl at its start, with its other rows (RideSeats.TakeOff in Kiln.Gameplay names it, since 0.2.0-dev.33.28; the flight is kiln.creature_control's)",
+        ["creature_control.flight.landing"] = "Kiln.CreatureControl at its start, with its other rows (RideSeats.Land in Kiln.Gameplay names it, since 0.2.0-dev.33.28; the landing is kiln.creature_control's)",
     };
 
     internal static readonly Dictionary<string, string> ThreadBySide = new(StringComparer.Ordinal)

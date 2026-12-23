@@ -1904,7 +1904,7 @@
           "if": { "required": ["looks"], "properties": { "looks": { "const": "mod" } } },
           "else": { "required": ["takeoff", "hover", "forward", "touchdown"] },
           "properties": {
-            "looks": { "enum": ["game", "mod"], "description": "Who picks what the creature looks like in flight. \"game\" (the default): the game plays the hover or the forward state by itself and sets no walking states, on the ground either; every role is needed. \"mod\": the graph's idle and moving states play on the ground and in the air and the mod swaps them; only \"grounded\" is needed." },
+            "looks": { "enum": ["game", "mod"], "description": "Experimental (KILNX038, since 0.2.0-dev.33.28). Who picks what the creature looks like in flight. \"game\" (the default): the game plays the hover or the forward state by itself and sets no walking states, on the ground either; every role is needed. \"mod\": the graph's idle and moving states play on the ground and in the air and the mod swaps them; only \"grounded\" is needed." },
             "grounded": { "const": "Idle" },
             "takeoff": { "type": "string", "minLength": 1, "pattern": "\\S" },
             "hover": { "type": "string", "minLength": 1, "pattern": "\\S" },
@@ -2068,7 +2068,7 @@
         "tune": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Any field of the game's AI by path." },
         "flight": {
           "type": "object", "additionalProperties": false,
-          "description": "How the flight of a body of your own is set up. It needs a body that can fly: \"animation.flightRoles\", or a base that already flies. A villager doesn't fly.",
+          "description": "Experimental (KILNX038, since 0.2.0-dev.33.28). How the flight of a body of your own is set up. It needs a body that can fly: \"animation.flightRoles\", or a base that already flies. A villager doesn't fly.",
           "properties": {
             "acceleration": { "type": "number", "exclusiveMinimum": 0, "description": "Metres per second per second. Not set: the base's own where it has one, else 40." },
             "startsFlying": { "type": "boolean", "description": "True: it is in the air when it appears. Not set: false on a ground creature, which starts on the ground however high it appears, else the base's own." },

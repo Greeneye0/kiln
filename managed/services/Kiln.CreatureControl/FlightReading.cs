@@ -4,8 +4,9 @@ using System.Numerics;
 namespace Kiln;
 
 /// <summary>How a flight behaves without an order. <see cref="Hover"/> is 0, so that an empty <see cref="FlightTakeOff"/> is
-/// a hover flight. Since 1.0.</summary>
+/// a hover flight. Since 0.2.0-dev.33.28.</summary>
 /// <remarks><c>RideFlightMode</c> has other numbers: a code that needs both translates by name, never by a cast.</remarks>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum FlightMode
 {
     /// <summary>Brakes to a hover.</summary>
@@ -14,7 +15,8 @@ public enum FlightMode
     Momentum = 1,
 }
 
-/// <summary>How a creature goes over into flight. The counterpart of <see cref="LandingStyle"/>. Since 1.0.</summary>
+/// <summary>How a creature goes over into flight. The counterpart of <see cref="LandingStyle"/>. Since 0.2.0-dev.33.28.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum TakeOffStyle
 {
     /// <summary>The engine's take-off: it waits for the running action, plays the creature's take-off clip if it has one,
@@ -26,7 +28,8 @@ public enum TakeOffStyle
 }
 
 /// <summary>How to take off. An empty value is a lift from a stand into hover flight with the creature's own limits.
-/// Since 1.0.</summary>
+/// Since 0.2.0-dev.33.28.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public readonly record struct FlightTakeOff
 {
     /// <summary>What the flight does without an order.</summary>
@@ -45,24 +48,27 @@ public readonly record struct FlightTakeOff
     public TakeOffStyle Style { get; init; }
 }
 
-/// <summary>A flight order in metres per second, good for one server step. Since 1.0.</summary>
+/// <summary>A flight order in metres per second, good for one server step. Since 0.2.0-dev.33.28.</summary>
 /// <param name="MetresPerSecond">The velocity in the world. Kiln passes it on as it is: no smoothing, no gravity, no limit
 /// of speed, sink or height. The creature has all of it at once, in the step after the order, so change your orders little by
 /// little for a soft start:
 /// the flight acceleration of the creature (<c>ai.flight.acceleration</c>) counts only for hover and momentum.</param>
 /// <param name="Look">Where the creature faces in the world. Zero keeps the last facing.</param>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public readonly record struct FlightVelocity(Vector3 MetresPerSecond, Vector3 Look)
 {
     /// <summary>The body's whole rotation in the world, pitch and roll included, or null: upright and facing
     /// <see cref="Look"/>. A finite quaternion of length 1. It counts only in the air: Kiln levels the body again by itself,
     /// by at most 90 degrees a second, when an order comes without it, and from the touch-down on. Kiln sets no limit; with a rider it was measured as safe
     /// up to 80 degrees, for a roll and for the nose down. The body turns about its feet. The collider does not turn with it, and
-    /// the rider swings out by the height of the seat; a rider doesn't follow a clip that leans, so put the lean here. On a game version where Kiln can't tilt a body the order counts without it:
-    /// <see cref="FlightReading.Attitude"/> says how the body really is. Since 1.0.</summary>
+    /// the rider swings out by the height of the seat; a rider doesn't follow a clip that leans, so put the lean here. On a game
+    /// version where Kiln can't tilt a body the order counts without it: <see cref="FlightReading.Attitude"/> says how the body
+    /// really is. Since 0.2.0-dev.33.28.</summary>
     public Quaternion? Attitude { get; init; }
 }
 
-/// <summary>How a creature comes down. Since 1.0.</summary>
+/// <summary>How a creature comes down. Since 0.2.0-dev.33.28.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum LandingStyle
 {
     /// <summary>Kiln slows the creature over the place, lowers it and sets it down, as
@@ -74,7 +80,8 @@ public enum LandingStyle
     Running = 1,
 }
 
-/// <summary>Where and how to land. An empty value settles on the ground right below. Since 1.0.</summary>
+/// <summary>Where and how to land. An empty value settles on the ground right below. Since 0.2.0-dev.33.28.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public readonly record struct FlightLanding
 {
     /// <summary>The surface to land on, or null for the ground right below. At most 3 m to the side and 32 m down.</summary>
@@ -85,7 +92,8 @@ public readonly record struct FlightLanding
 }
 
 /// <summary>Whether a landing is possible, and if not, why. Only <see cref="None"/> is a yes; a later Kiln may add other
-/// reasons, so treat a value you don't know as a no. Since 1.0.</summary>
+/// reasons, so treat a value you don't know as a no. Since 0.2.0-dev.33.28.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum LandingRefusal
 {
     /// <summary>Not known yet. Ask again in a few steps; Kiln is looking. Also what an empty value says.</summary>
@@ -114,7 +122,8 @@ public enum LandingRefusal
     NoAuthority = 10,
 }
 
-/// <summary>An answer about a landing. An empty value says no (<see cref="LandingRefusal.Pending"/>). Since 1.0.</summary>
+/// <summary>An answer about a landing. An empty value says no (<see cref="LandingRefusal.Pending"/>). Since 0.2.0-dev.33.28.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public readonly record struct LandingCheck : IKilnResult
 {
     /// <summary>True when a landing is possible (a check, a reading) or has begun (a land call): exactly when
@@ -153,7 +162,8 @@ public readonly record struct LandingCheck : IKilnResult
     public ulong Step { get; init; }
 }
 
-/// <summary>What is under a flying creature. Since 1.0.</summary>
+/// <summary>What is under a flying creature. Since 0.2.0-dev.33.28.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum FlightGround
 {
     /// <summary>Kiln can't tell: nothing is loaded there or the query is off.</summary>
@@ -165,7 +175,8 @@ public enum FlightGround
 }
 
 /// <summary>One server step of a flight. An empty value says nothing yes: no result, no take-off, and a landing that has not
-/// been looked at. Since 1.0.</summary>
+/// been looked at. Since 0.2.0-dev.33.28.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public readonly record struct FlightReading
 {
     /// <summary>Ground, take-off, air, landing or falling. Also <see cref="FlightPhase.Airborne"/> for a body the engine flies
@@ -226,7 +237,8 @@ public readonly record struct FlightReading
 /// <summary>The flight of a creature went into another phase. Posted on the tick thread at the start of the step in which
 /// Kiln saw it, for every lease acquired through <see cref="CreatureControl.Acquire"/> or a ride. Watch only. The phase a
 /// creature has when its lease begins, or when the first handler subscribes, is where it starts and posts nothing. Since
-/// 1.0.</summary>
+/// 0.2.0-dev.33.28.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 [ServerOnly]
 public sealed class FlightPhaseChangedEvent : KilnEvent
 {

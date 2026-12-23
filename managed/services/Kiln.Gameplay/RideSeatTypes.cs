@@ -21,7 +21,8 @@ public readonly record struct RideFlight(
     FlightProfile? Profile = null,
     FlightMomentum? Momentum = null);
 
-/// <summary>Who steers a ridden creature. Since 1.0.</summary>
+/// <summary>Who steers a ridden creature. Since 0.2.0-dev.33.28.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum RideDrive
 {
     /// <summary>Kiln's seat turns the rider's input into movement. An order of the mod in the same step wins.</summary>
@@ -31,7 +32,8 @@ public enum RideDrive
     Mod = 1,
 }
 
-/// <summary>How a ride ends. Since 1.0.</summary>
+/// <summary>How a ride ends. Since 0.2.0-dev.33.28.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum RideExit
 {
     /// <summary>As <see cref="RideSeats.End(RideSessionId)"/>: on the ground the rider gets off in place; in the air the
@@ -48,7 +50,8 @@ public enum RideExit
     LetGo = 2,
 }
 
-/// <summary>Where a moved rider is. Since 1.0.</summary>
+/// <summary>Where a moved rider is. Since 0.2.0-dev.33.28.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum RideMoveStatus
 {
     /// <summary>Not moved. See the reason.</summary>
@@ -62,10 +65,11 @@ public enum RideMoveStatus
     There = 2,
 }
 
-/// <summary>The answer to <see cref="RideSeats.Move"/>. Since 1.0.</summary>
+/// <summary>The answer to <see cref="RideSeats.Move"/>. Since 0.2.0-dev.33.28.</summary>
 /// <param name="Status">Whether the move is accepted, on its way or done.</param>
 /// <param name="Reason">Why it was refused, else <see cref="RideReason.None"/>.</param>
 /// <param name="Offset">The last confirmed place.</param>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public readonly record struct RideMove(RideMoveStatus Status, RideReason Reason, AttachmentOffset Offset);
 
 /// <summary>A seat for one driver with an offset in the selected frame.</summary>
@@ -79,10 +83,11 @@ public readonly record struct RideSeat(
     /// <summary>The seat frame, defaulting to the body root. Any admitted rider (a player, since 0.2.0-dev.33.21) can board a root or an animated point seat; a point also needs live attachment slots.</summary>
     public AttachmentTarget Target { get; init; } = AttachmentTarget.Root;
 
-    /// <summary>Optional flight controller selection, defaulting to null for an ordinary ground seat. Chosen once at boarding. Since 1.0 a player can board a flying seat where <c>creature_control.flight.ridden</c> is available; elsewhere boarding is refused with <see cref="RideReason.ProtectionUnavailable"/>. Flight also needs native flight qualification. A ground seat (null) can take off later with <see cref="RideSeats.TakeOff(RideSessionId)"/>.</summary>
+    /// <summary>Optional flight controller selection, defaulting to null for an ordinary ground seat. Chosen once at boarding. Since 0.2.0-dev.33.28 a player can board a flying seat where <c>creature_control.flight.ridden</c> is available; elsewhere boarding is refused with <see cref="RideReason.ProtectionUnavailable"/>. Flight also needs native flight qualification. A ground seat (null) can take off later with <see cref="RideSeats.TakeOff(RideSessionId)"/>.</summary>
     public RideFlight? Flight { get; init; }
 
-    /// <summary>Who steers from the first step on. <see cref="RideSeats.SetDrive"/> changes it. Since 1.0.</summary>
+    /// <summary>Who steers from the first step on. <see cref="RideSeats.SetDrive"/> changes it. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public RideDrive Drive { get; init; } = RideDrive.Seat;
 }
 
@@ -181,26 +186,31 @@ public enum RideReason
 /// <param name="Owner">The ID of the mod that owns or requested the session, when known.</param>
 /// <param name="Status">The current session phase or request outcome.</param>
 /// <param name="Reason">The reason for a refusal or exit, or <see cref="RideReason.None"/>.</param>
-/// <remarks>To see whether a ride's status changed, compare <see cref="Status"/>, not two whole snapshots: since 1.0 they also
+/// <remarks>To see whether a ride's status changed, compare <see cref="Status"/>, not two whole snapshots: since 0.2.0-dev.33.28 they also
 /// differ when the rider's place or the flight phase changes.</remarks>
 public readonly record struct RideSnapshot(
     RideSessionId Id, EntityId Rider, string Owner, RideStatus Status, RideReason Reason)
 {
     /// <summary>The control lease of the ride, for <see cref="CreatureControl"/>. Zero before boarding got one and after the
-    /// end. Releasing it ends the ride. Since 1.0.</summary>
+    /// end. Releasing it ends the ride. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public ControlLeaseId Lease { get; init; }
 
-    /// <summary>The rider's confirmed place on the creature. <c>default</c> until the ride is active. Since 1.0.</summary>
+    /// <summary>The rider's confirmed place on the creature. <c>default</c> until the ride is active. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public AttachmentOffset Offset { get; init; }
 
     /// <summary>The newest place asked for with <see cref="RideSeats.Move"/>, until the rider is confirmed there; else null.
-    /// Since 1.0.</summary>
+    /// Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public AttachmentOffset? MovingTo { get; init; }
 
-    /// <summary>Who steers. Since 1.0.</summary>
+    /// <summary>Who steers. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public RideDrive Drive { get; init; }
 
     /// <summary>Ground, take-off, air, landing or falling. <see cref="RideSeats.ReadFlight"/> has the details. Since
-    /// 1.0.</summary>
+    /// 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public FlightPhase FlightPhase { get; init; }
 }

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT
  * Kiln-internal (NOT core/abi, NOT kiln-abi, NOT the SDK): checked with the build stamp, never an ABI promise.
  *
- * kiln.internal.world.airborne v1 (1.0): kiln.creature_control tells kiln.world when a creature it flies leaves the
+ * kiln.internal.world.airborne v1 (0.2.0-dev.33.28): kiln.creature_control tells kiln.world when a creature it flies leaves the
  * ground and when it is on it again, so that a forced end of a ride in the air goes straight to a protected fall.
  * It also answers the riding switches kiln.world read from kiln.json.
  * Published by kiln-world.dll; resolved through the KilnApi of kiln/services DLLs only (the core's kiln.internal. rule).

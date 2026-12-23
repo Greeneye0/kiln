@@ -223,7 +223,7 @@ public sealed class AttachmentHandle
 
     internal AttachmentSnapshot ForceEnd() => Attachments.ForceEnd(this);
 
-    // The ride's exits (1.0): 0 as End, 1 safe fall, 2 let go (KILN_ATTACH_EXIT_*).
+    // The ride's exits (0.2.0-dev.33.28): 0 as End, 1 safe fall, 2 let go (KILN_ATTACH_EXIT_*).
     internal AttachmentSnapshot EndAs(uint exit) => Attachments.EndAs(this, exit);
 }
 
@@ -336,7 +336,7 @@ public static unsafe class Attachments
         return table->ForceEnd(owner.Owner, handle.Id, &state) == 0 ? state.Public() : Refused(AttachmentReason.CapabilityLost);
     }
 
-    // End in a chosen way (1.0). Refused CapabilityLost where the table has no end_as; the relation then stays as it is.
+    // End in a chosen way (0.2.0-dev.33.28). Refused CapabilityLost where the table has no end_as; the relation then stays as it is.
     internal static AttachmentSnapshot EndAs(AttachmentHandle handle, uint exit)
     {
         if (LiveCaller("AttachmentHandle.End", nameof(AttachmentHandle)) is not { } owner) return Refused(AttachmentReason.OwnerUnloaded);

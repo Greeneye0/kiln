@@ -10,7 +10,7 @@ internal interface IRideAttachment
     AttachmentSnapshot Current { get; }
     AttachmentReason End(bool forced);
 
-    // 1.0, players' flight. The defaults say no.
+    // Players' flight (0.2.0-dev.33.28). The defaults say no.
     AttachmentSnapshot Update(AttachmentOffset offset) => default;
     AttachmentReason EndAs(RideExit how) => AttachmentReason.CapabilityLost;
 }
@@ -45,7 +45,7 @@ internal interface IRideBinding
     void CancelVoluntaryLanding() { }
     bool OwnerAlive { get; }
 
-    // 1.0, players' flight. The defaults say no, or nothing.
+    // Players' flight (0.2.0-dev.33.28). The defaults say no, or nothing.
     AttachmentOffset Offset => default;
     FlightPhase Phase => FlightPhase.Grounded;
     RideDrive DriveMode { get => RideDrive.Seat; set { } }
@@ -143,7 +143,7 @@ internal sealed class RideSeatCoordinator
         AttachmentReason.CapabilityLost or AttachmentReason.EngineConflict or AttachmentReason.Forced or
         AttachmentReason.Stale or AttachmentReason.Replaced;
 
-    // ---- players' flight (1.0): the mod's calls on its own ride ----
+    // ---- players' flight: the mod's calls on its own ride ----
 
     internal static FlightState NoFlight => new(FlightPhase.LostAuthority, FlightResult.NoAuthority, 0, default, null);
     internal static LandingCheck NoLanding => new() { Refusal = LandingRefusal.NoAuthority };

@@ -127,7 +127,7 @@ only covers combat modes 5/6/14 (client-render note), not size-aware mount follo
   remains inferred (camera chapter corrects riding's stronger wording). Render pin did not steady it; size-aware
   renderer-only camera/profile was still untested. No claim of an arbitrary vanilla profile transport follows.
 
-## Flying with a rider, measured for 1.0 [lab]
+## Flying with a rider, measured for 0.2.0-dev.33.28 [lab]
 
 Dedicated server 27410843, a creature on the vukah's base with `Flying` added, a bot in the saddle.
 

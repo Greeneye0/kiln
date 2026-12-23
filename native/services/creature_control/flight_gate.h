@@ -6,7 +6,7 @@
 
 namespace kcc {
 
-// Since 0.2.0-dev.33.20 scripted flight can run outside the lab. Since 1.0 a player flies on a creature too: that is a
+// Since 0.2.0-dev.33.20 scripted flight can run outside the lab. Since 0.2.0-dev.33.28 a player flies on a creature too: that is a
 // server setting (kiln.world's riding switches), not a lab session.
 inline constexpr bool kFlightUnderLedger = true;
 

@@ -35,7 +35,7 @@ inline bool read_declared_flight_profile(std::string_view text, bool momentum, b
         !(candidate.acceleration_multiplier >= 0.1f && candidate.acceleration_multiplier <= 4)) return false;
     if (momentum && (!number("deceleration", &candidate.momentum.deceleration_mps2) ||
         !number("turnRate", &candidate.momentum.turn_degrees_per_second) || !valid_momentum(candidate.momentum) ||
-        // The declared data's own ranges, as before 1.0; a flight's own limits have none.
+        // The declared data's own ranges, as before 0.2.0-dev.33.28; a flight's own limits have none.
         !(candidate.momentum.deceleration_mps2 >= 0.1f && candidate.momentum.deceleration_mps2 <= 60 &&
           candidate.momentum.turn_degrees_per_second >= 5 && candidate.momentum.turn_degrees_per_second <= 720)))
         return false;

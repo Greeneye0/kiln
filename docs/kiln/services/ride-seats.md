@@ -1,7 +1,7 @@
 # Ride seats
 
 Since **0.2.0-dev.33.21**, players can ride ground mounts on dedicated servers and in hosted or solo worlds.
-Since **1.0** they can also [fly on a creature](#flying-on-a-creature-since-10). A mod supplies the mount and seat.
+Since **0.2.0-dev.33.28** they can also [fly on a creature](#flying-on-a-creature-since-020-dev3328). A mod supplies the mount and seat.
 Player carry is on by default. To turn it off, add this setting to `kiln/kiln.json` on the machine running the world
 and restart the server or game.
 
@@ -9,7 +9,7 @@ and restart the server or game.
 { "riding": { "playerCarry": false } }
 ```
 
-`{ "riding": { "playerFlight": false } }` turns off only the flying (since 1.0). Riding on the ground goes on. Like
+`{ "riding": { "playerFlight": false } }` turns off only the flying (since 0.2.0-dev.33.28). Riding on the ground goes on. Like
 `playerCarry`, a value in the `server` section (dedicated server) or the `client` section (hosted or solo world) of
 `kiln.json` wins over the one at the top, and it is read at start. With `playerCarry` off nobody flies either.
 
@@ -46,7 +46,10 @@ nor a pending move. If the roster is temporarily unavailable, Kiln stops driving
 On marked test servers, Kiln can also admit an exact lab bot through the bot roster. Without that marker
 the native service uses the normal player record even for a bot.
 
-## Flying on a creature (since 1.0)
+## Flying on a creature (since 0.2.0-dev.33.28)
+
+This API is new in 0.2.0-dev.33.28 (mod API 0.2.74) and experimental ([KILNX038](../modding/analyzers.md#kilnx038)): a
+project that calls it opts in with `<NoWarn>$(NoWarn);KILNX038</NoWarn>`, and it can still change.
 
 A ride keeps one seat, one control lease and one session ID from boarding to getting off. Whether the creature is on the
 ground or in the air is the flight phase of that lease, and the seat follows it. The creature needs the engine's flight
@@ -78,7 +81,7 @@ If it doesn't get into the air, the phase goes back to `Grounded` and the ride g
 `RideSeat.Drive` at boarding, makes the seat steer nothing: the creature stands on the ground and hovers in the air
 (in momentum flight it coasts and doesn't sink) until the mod orders something.
 
-**Speed.** A ridden creature moves exactly as fast as ordered, on the ground and in the air. Before 1.0 the game pushed a
+**Speed.** A ridden creature moves exactly as fast as ordered, on the ground and in the air. Before 0.2.0-dev.33.28 the game pushed a
 creature away from its own rider, so it could be up to 2 m/s off, sometimes too fast; a mod that changed its speeds to make
 up for that has to take the change back. A creature whose `pushBackScale` is 0 never had it.
 
@@ -148,7 +151,7 @@ looking and lands, and `/paperwing sky` carries its rider 80 m up.
 
 ### Moving the rider
 
-`RideSeats.Move(ride, offset)` moves the rider's place on the creature (since 1.0). It answers `Moving`, then `There`
+`RideSeats.Move(ride, offset)` moves the rider's place on the creature (since 0.2.0-dev.33.28). It answers `Moving`, then `There`
 once confirmed; the newest place wins while an earlier one is on its way. `RideSnapshot.Offset` is the confirmed place and
 `MovingTo` the one asked for. An `End` while a move is pending is noted and follows by itself.
 
@@ -209,7 +212,7 @@ mode. A held `Jump` on the ground takes off again. A creature that also walks le
   momentum flight (coasts and turns within the chosen deceleration and turn-rate limits).
 - Omitting `Profile` (and `Momentum`) uses the body's spawned defaults and the declared `kiln:movementProfiles`
   registry entry (`kiln:hover` or `kiln:momentum`), requiring `creature_control.flight.profiles`.
-- A limit is any finite number above zero, and `CeilingMetres` may be `float.PositiveInfinity` for none (since 1.0).
+- A limit is any finite number above zero, and `CeilingMetres` may be `float.PositiveInfinity` for none (since 0.2.0-dev.33.28).
   An undefined mode (including `default(RideFlight)`), hover with momentum limits, half-specified momentum limits or an
   impossible number returns `RideReason.InvalidSeat`.
 - The mode is fixed for the ride's first take-off. Re-boarding the same body with a different flight configuration

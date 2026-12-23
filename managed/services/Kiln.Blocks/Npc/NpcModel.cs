@@ -424,6 +424,7 @@ public sealed partial record AIBlock : INpcBlock, IPremade
     public IDictionary<string, string>? Tune { get; init; }
     /// <summary>How it flies: for a creature of yours that can fly, with <c>flightRoles</c> in its animation or a flying creature as its
     /// <see cref="Template"/>. A value of <see cref="Tune"/> for the same field wins.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public FlightBlock? Flight { get; init; }
 
     // the premades JSON names by key (ItemParts.Part reads this field)
@@ -431,6 +432,7 @@ public sealed partial record AIBlock : INpcBlock, IPremade
 }
 
 /// <summary>How a creature of yours flies (<see cref="AIBlock.Flight"/>). A field left out keeps what the body has.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public sealed record FlightBlock
 {
     /// <summary>How fast Kiln's hover and momentum flight change speed, in m/s². 40 for a body that gets its flight data from Kiln, else the

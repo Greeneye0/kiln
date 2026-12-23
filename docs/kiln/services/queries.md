@@ -271,7 +271,7 @@ The default `RequiredCoverage` is `FullClearance`. `BodyPlacementCoverage.Sample
 An empty physics query requires independent evidence about the streamed terrain, scene cells and shape registration. `ColliderResidencyUnverified` means the required region could not be shown resident. `ColliderRegistrationUnverified` means the game has loaded the region but the build lacks qualification for the source of every intersecting shape. Either result withholds `EntityColliders` and the full candidate. A successful whole-voxel check still appears in `Coverage`. Set `RequiredCoverage = BodyPlacementCoverage.Sampled` for advisory checks that can act on point and ray samples.
 
 Call from a server tick handler between world steps. The check requires the native world-program guard. It uses at most
-ten rays from the shared ray budget. All callers share one origin scan and, independently, one volume check per step. Since 1.0 Kiln's own rider recovery has a volume check of its own beside it, so a rescue and a landing don't wait for each other.
+ten rays from the shared ray budget. All callers share one origin scan and, independently, one volume check per step. Since 0.2.0-dev.33.28 Kiln's own rider recovery has a volume check of its own beside it, so a rescue and a landing don't wait for each other.
 The origin scan includes entities without colliders. Both paths allow up to 4,194,304 hash slots.
 
 - **With a body or any explicit exclusion**, Kiln counts up to 4,096 entities with transforms **before exclusions**.
