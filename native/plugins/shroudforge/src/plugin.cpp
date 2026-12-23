@@ -1494,10 +1494,18 @@ void KILN_CALL on_ready(void*) {
             g_api->service(KilnStr{KILN_PROGRESS_SERVICE, sizeof(KILN_PROGRESS_SERVICE) - 1}, 1));
         const auto words = startup_wait::text(GetUserDefaultUILanguage());
         const auto str = [](const char* s) { return KilnStr{s, std::strlen(s)}; };
-        const uint64_t task = progress && progress->header.size >= offsetof(KilnProgressApi, step) ? progress->begin(str(words.title)) : 0;
+        const bool ok = progress && progress->header.size >= offsetof(KilnProgressApi, step) &&
+                        progress->begin && progress->update && progress->end;
+        const uint64_t task = ok ? progress->begin(str(words.title)) : 0;
+        struct End {
+            const KilnProgressApi* api;
+            uint64_t id;
+            ~End() {
+                if (id) api->end(id);
+            }
+        } end{progress, task};
         if (task) progress->update(task, str(words.line), 0, 0);  // no total: the bar moves on its own
         invoke(prepare, &prepared, g_game.wstring().c_str());
-        if (task) progress->end(task);
     }
     const double prep_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     g_tail.poll();

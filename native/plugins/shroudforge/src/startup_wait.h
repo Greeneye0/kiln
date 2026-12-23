@@ -25,7 +25,7 @@ inline Text text(uint16_t langid) {
         case 0x0c: return {"Préparation des mods ShroudForge",
                            "Cela peut prendre quelques minutes après un changement."};
         case 0x10: return {"Preparazione delle mod ShroudForge",
-                           "Può volerci qualche minuto dopo modifiche a mod o gioco."};
+                           "Può richiedere qualche minuto dopo modifiche a mod o gioco."};
         case 0x11: return {"ShroudForge モッドを準備中",
                            "モッドやゲームの変更後は、数分かかることがあります。"};
         case 0x12: return {"ShroudForge 모드를 준비하는 중",

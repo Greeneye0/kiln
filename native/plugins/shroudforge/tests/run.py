@@ -131,6 +131,8 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
             # false (the launcher then reads ShroudForge's record of the pass as this start's: kiln-manage sf_startup.rs)
             assert calls.count('prepare') == 1 and 'create' not in calls, (name, calls)
             assert status['mode'] == 'failed' and status.get('startupPrepared') is False, (name, status)
+            if verify:
+                verify(status, calls, result.stdout.decode(errors='replace'))
             print('PASS', name)
             return
         if expect_source is None:
@@ -157,7 +159,12 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
         assert calls.index('progress-begin') < calls.index('prepare') < calls.index('progress-end') < calls.index('create'), calls
         assert re.search(r'\[fake kiln\.progress\] title: .*ShroudForge', out), out
         assert re.search(r'\[fake kiln\.progress\] task 7 line: .+ \(0 of 0\)', out), out
+    def progress_fails(status, calls, out):
+        assert calls.count('progress-begin') == calls.count('progress-end') == 1, calls
+        assert calls.index('progress-begin') < calls.index('prepare') < calls.index('progress-end'), calls
+        assert 'create' not in calls, calls
     case('progress-line', extra_env={'KILN_SF_PROGRESS': '1'}, verify=progress_line)
+    case('progress-fails', installed='corrupt', extra_env={'KILN_SF_PROGRESS': '1', 'KILN_SF_FAIL_PREPARE': '1'}, verify=progress_fails)
     case('installed-corrupt', installed='corrupt')
     case('prepare-fails', installed='corrupt', extra_env={'KILN_SF_FAIL_PREPARE': '1'})
     case('installed-bad-abi', installed='bad-abi')
