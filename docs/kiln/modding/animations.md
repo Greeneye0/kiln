@@ -492,6 +492,12 @@ neither `legs` nor `along` stays where the clip has it while the leg moves, and 
 warns of one that stands on a leg. It says nothing of a second joint in the very place of the foot: such a mark keeps
 the place the clip gives the foot, so code can read how far the ground moved it.
 
+Legs the cook makes have one limit. A fade or a blend between two poses mixes the joints' places in a straight line, which
+makes a bent leg's bones shorter for that moment, and the solver then moves the foot a little even on level ground. Measured
+on a leg of 1.2 m: under 1 cm when the feet of the two poses are up to 10 cm apart in height, 2 cm at 20 cm, up to 11 cm at
+40 cm. Name states that pull the legs up high in `off`, or hang the legs on each other in the model: there it does not
+happen.
+
 **No scale.** No joint of a leg, and none above it, has a scale of its own: the solver does not know of it and puts the
 foot where no ground is. Apply the armature's scale in the model.
 
