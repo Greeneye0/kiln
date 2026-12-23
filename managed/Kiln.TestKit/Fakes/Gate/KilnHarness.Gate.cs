@@ -31,6 +31,8 @@ public sealed class HarnessGate
 
     internal void Turn(ulong step) => _fake.Turn(step);
 
+    internal void Revoke(ulong owner) => _fake.Revoke(owner);
+
     internal void End()
     {
         _fake.End();

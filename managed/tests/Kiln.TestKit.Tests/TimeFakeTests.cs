@@ -96,11 +96,39 @@ public sealed class TimeFakeTests
         Assert.Empty(next.Time.Calls);
     }
 
+    // 1.0: a speed hold is the mod's own, as on a server: the newest wins, a release or an unload ends only that mod's
+    [Fact]
+    public void TwoModsHoldTheSpeedAndAnUnloadEndsOnlyItsOwn()
+    {
+        using var kiln = new KilnHarness();
+        var first = kiln.Load<TkFakesMod>();
+        var second = kiln.Load<TkCommands.TkCommandsMod>();
+        kiln.Step(2);
+        kiln.As(second, () => Time.SetSpeed(null));  // holds nothing
+        kiln.As(first, () => Time.SetSpeed(2));
+        kiln.As(second, () => Time.SetSpeed(0));
+        Assert.Equal(0, kiln.Time.Speed);
+        Assert.Equal(2, kiln.As(first, () => Time.OwnSpeed));
+        Assert.Equal(second.Id, kiln.Run(() => Time.SpeedHolder));
+        kiln.Unload(second);
+        Assert.Equal(2, kiln.Time.Speed);
+        Assert.Equal(first.Id, kiln.Run(() => Time.SpeedHolder));
+        kiln.As(first, () => Time.SetSpeed(null));
+        Assert.Equal(1, kiln.Time.Speed);
+        Assert.Null(kiln.Run(() => Time.SpeedHolder));
+        // an admin tool's release ends everyone's; Kiln's own hold (no mod) is one more owner
+        kiln.As(first, () => Time.SetSpeed(3));
+        kiln.Run(() => Time.SetSpeed(4));
+        Assert.Equal("kiln", kiln.Run(() => Time.SpeedHolder));
+        kiln.As(first, () => Time.ReleaseAllSpeed());
+        Assert.Equal(1, kiln.Time.Speed);
+    }
+
     [Fact]
     public void TheTableMirrorsTheHeaderAsTheServiceReadsIt()
     {
-        Assert.Equal((104, 48), (Unsafe.SizeOf<TimeAbi.State>(), Unsafe.SizeOf<TimeAbi.Table>()));
+        Assert.Equal((104, 152), (Unsafe.SizeOf<TimeAbi.State>(), Unsafe.SizeOf<TimeAbi.Table>()));
         Assert.Equal(Unsafe.SizeOf<TimeAbi.State>(), Mirror.Size(typeof(Time), "NativeState"));
-        Assert.Equal(Unsafe.SizeOf<TimeAbi.Table>(), Mirror.Size(typeof(Time), "TableV2"));
+        Assert.Equal(Unsafe.SizeOf<TimeAbi.Table>(), Mirror.Size(typeof(Time), "TableV5"));
     }
 }

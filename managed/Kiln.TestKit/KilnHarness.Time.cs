@@ -25,7 +25,9 @@ public sealed partial class KilnHarness
 /// (the world exists from then; a new world's clock starts at 06:00, the start of the day phase). The day phase runs
 /// from 06:00 to 18:00 in <see cref="DayLength"/>, the night from 18:00 to 06:00 in <see cref="NightLength"/> (the game's
 /// defaults: 30 and 12 minutes). <c>Time.Set</c> jumps forward to the next time the clock shows the hour (or restarts the
-/// clock in its first cycle, mode Game); the day and night events follow the clock as Kiln.Time polls it.</para>
+/// clock in its first cycle, mode Game); the day and night events follow the clock as Kiln.Time polls it. A speed hold is
+/// the mod's own, as on a server (since 1.0): the newest wins, the one beneath comes back when it ends, and a mod's unload
+/// ends only its own.</para>
 /// <para><b>Not modelled</b> (offline): the weather (<c>time.weather</c>, <c>time.weather_choose</c>: the table, the
 /// layers, a choice, a reset), the sync probe, sleeping players speeding the clock, and saving the time with the world
 /// (a harness on the same folder starts at 06:00 again).</para>

@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: MIT
-// The fake kiln.time (native/core/abi/services/kiln_time.h: the v1 table with its later additions, without the v2 weather
-// functions) under the real Kiln.Time.
+// The fake kiln.time (native/core/abi/services/kiln_time.h: the v1 table with its later additions up to v5) under the real
+// Kiln.Time. The clock and the speed holds are modelled; the weather functions answer that there is no weather, and there is
+// no client clock.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Kiln.TestKit;
 
-/// <summary>Mirror of <c>kiln_time.h</c>'s table up to <c>time_scale_hold</c> and its state record. The sizes are
-/// pinned by tests to Kiln.Time's private mirrors.</summary>
+/// <summary>Mirror of <c>kiln_time.h</c>'s table and its state record. The sizes are pinned by tests to Kiln.Time's private
+/// mirrors.</summary>
 internal static unsafe class TimeAbi
 {
     public const string Service = "kiln.time";
-    public const uint Version = 1;  // the v1 table and its later additions: the v2 weather table and choice are not there
+    public const uint Version = 1;  // the v1 table and its later additions, by size (client_get stays null: no client clock)
     public const uint SetForward = 0, SetGame = 1;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -35,11 +36,27 @@ internal static unsafe class TimeAbi
         public delegate* unmanaged[Cdecl]<int> ResetWeather;
         public delegate* unmanaged[Cdecl]<float, int> SetTimeScale;
         public delegate* unmanaged[Cdecl]<float> TimeScaleHold;
+        // v2, the weather: not modelled, each answers that there is none
+        public delegate* unmanaged[Cdecl]<void*, uint, uint, uint*, int> WeatherTable;
+        public delegate* unmanaged[Cdecl]<void*, uint, uint, uint*, int> WeatherLayers;
+        public delegate* unmanaged[Cdecl]<ulong, void*, void*, void*, ulong*, int> WeatherSet;
+        public delegate* unmanaged[Cdecl]<uint> WeatherRoom;
+        public delegate* unmanaged[Cdecl]<ulong> WeatherChangeSeq;
+        public delegate* unmanaged[Cdecl]<ulong, void*, uint, uint, uint*, int> WeatherChanges;
+        // v3 and v4: the setters with the caller's owner; no client clock
+        public delegate* unmanaged[Cdecl]<ulong, double, uint, int> SetTimeOfDayBy;
+        public delegate* unmanaged[Cdecl]<ulong, float, int> SetTimeScaleBy;
+        public nint ClientGet;
+        // v5: a hold for each owner
+        public delegate* unmanaged[Cdecl]<ulong*, int> TimeScaleHolder;
+        public delegate* unmanaged[Cdecl]<ulong, float> TimeScaleHeldBy;
+        public delegate* unmanaged[Cdecl]<ulong, int> ReleaseTimeScales;
+        public delegate* unmanaged[Cdecl]<uint, ulong, ulong*, int*, int> WeatherHolder;
     }
 }
 
-/// <summary>The C# functions behind the fake <c>kiln.time</c> table: get, set_time_of_day, set_time_scale,
-/// time_scale_hold. reset_weather answers unavailable (the weather is not modelled).</summary>
+/// <summary>The C# functions behind the fake <c>kiln.time</c> table: the clock and the speed holds. The weather's answer
+/// that there is none.</summary>
 internal static unsafe class TimeTable
 {
     private static TimeAbi.Table* _table;
@@ -54,6 +71,18 @@ internal static unsafe class TimeTable
         t->ResetWeather = &ResetWeather;
         t->SetTimeScale = &SetTimeScale;
         t->TimeScaleHold = &TimeScaleHold;
+        t->WeatherTable = &NoWeatherList;
+        t->WeatherLayers = &NoWeatherList;
+        t->WeatherSet = &NoWeatherSet;
+        t->WeatherRoom = &NoWeatherRoom;
+        t->WeatherChangeSeq = &NoWeatherSeq;
+        t->WeatherChanges = &NoWeatherChanges;
+        t->SetTimeOfDayBy = &SetTimeOfDayBy;
+        t->SetTimeScaleBy = &SetTimeScaleBy;
+        t->TimeScaleHolder = &TimeScaleHolder;
+        t->TimeScaleHeldBy = &TimeScaleHeldBy;
+        t->ReleaseTimeScales = &ReleaseTimeScales;
+        t->WeatherHolder = &NoWeatherHolder;
         _table = t;
         return (nint)t;
     }
@@ -77,7 +106,12 @@ internal static unsafe class TimeTable
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int SetTimeOfDay(double hours, uint mode)
+    private static int SetTimeOfDay(double hours, uint mode) => SetClock(hours, mode);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetTimeOfDayBy(ulong owner, double hours, uint mode) => SetClock(hours, mode);
+
+    private static int SetClock(double hours, uint mode)
     {
         try
         {
@@ -98,14 +132,46 @@ internal static unsafe class TimeTable
     private static int ResetWeather() => FakeTables.OnTickThread ? FakeTables.Unavailable : FakeTables.WrongThread;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int SetTimeScale(float scale)
+    private static int NoWeatherList(void* into, uint cap, uint stride, uint* n)
+    {
+        if (n != null) *n = 0;
+        return FakeTables.Unavailable;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int NoWeatherSet(ulong owner, void* request, void* done, void* user, ulong* ticket) => FakeTables.Unavailable;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint NoWeatherRoom() => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static ulong NoWeatherSeq() => 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int NoWeatherChanges(ulong after, void* into, uint cap, uint stride, uint* n)
+    {
+        if (n != null) *n = 0;
+        return FakeTables.Unavailable;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int NoWeatherHolder(uint layer, ulong owner, ulong* holder, int* own) => FakeTables.Unavailable;
+
+    // set_time_scale is owner 0's hold (Kiln's own, no mod behind it)
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetTimeScale(float scale) => Hold(0, scale);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetTimeScaleBy(ulong owner, float scale) => Hold(owner, scale);
+
+    private static int Hold(ulong owner, float scale)
     {
         try
         {
             if (Fake is not { } f || FakeTables.Off(TimeFake.ScaleFeature) || !f.WorldCreated) return FakeTables.Unavailable;
             if (!FakeTables.OnTickThread) return FakeTables.WrongThread;
             if (!float.IsFinite(scale) || scale > 1000) return FakeTables.InvalidArgument;
-            f.Hold(scale < 0 ? null : scale, HostAccess.Current?.Info.Id);
+            f.Hold(owner, scale < 0 ? null : scale, HostAccess.Current?.Info.Id);
             return FakeTables.Ok;
         }
         catch
@@ -125,6 +191,53 @@ internal static unsafe class TimeTable
         catch
         {
             return -1f;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int TimeScaleHolder(ulong* owner)
+    {
+        try
+        {
+            if (owner == null) return FakeTables.InvalidArgument;
+            *owner = 0;
+            if (Fake is not { } f || FakeTables.Off(TimeFake.ScaleFeature)) return FakeTables.Unavailable;
+            *owner = f.Holder;
+            return FakeTables.Ok;
+        }
+        catch
+        {
+            return FakeTables.Internal;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static float TimeScaleHeldBy(ulong owner)
+    {
+        try
+        {
+            if (FakeTables.Off(TimeFake.ScaleFeature)) return -2f;
+            return Fake?.HeldBy(owner) ?? -1f;
+        }
+        catch
+        {
+            return -1f;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ReleaseTimeScales(ulong owner)
+    {
+        try
+        {
+            if (Fake is not { } f || FakeTables.Off(TimeFake.ScaleFeature) || !f.WorldCreated) return FakeTables.Unavailable;
+            if (!FakeTables.OnTickThread) return FakeTables.WrongThread;
+            f.ReleaseAll(HostAccess.Current?.Info.Id);
+            return FakeTables.Ok;
+        }
+        catch
+        {
+            return FakeTables.Internal;
         }
     }
 }
@@ -150,7 +263,9 @@ internal sealed class TimeFake
     private long _anchorEcsNs, _anchorGameNs;
     private uint _counter, _synced = uint.MaxValue;
     private double _hoursField;
-    private float? _held;
+    // a speed hold for each owner (0: Kiln's own), oldest first: the newest wins, as kiln.time keeps them
+    private readonly List<(ulong Owner, float Scale)> _holds = [];
+    private float? Top => _holds.Count > 0 ? _holds[^1].Scale : null;
 
     public TimeFake(KilnHarness harness)
     {
@@ -189,7 +304,7 @@ internal sealed class TimeFake
     {
         get
         {
-            lock (_lock) return _held;
+            lock (_lock) return Top;
         }
     }
 
@@ -197,7 +312,25 @@ internal sealed class TimeFake
     {
         get
         {
-            lock (_lock) return _held ?? 1f;
+            lock (_lock) return Top ?? 1f;
+        }
+    }
+
+    public ulong Holder
+    {
+        get
+        {
+            lock (_lock) return _holds.Count > 0 ? _holds[^1].Owner : 0;
+        }
+    }
+
+    public float? HeldBy(ulong owner)
+    {
+        lock (_lock)
+        {
+            foreach (var h in _holds)
+                if (h.Owner == owner) return h.Scale;
+            return null;
         }
     }
 
@@ -247,7 +380,7 @@ internal sealed class TimeFake
                 NightStartHours = NightStart,
                 DayLengthS = DayLength.TotalSeconds,
                 NightLengthS = NightLength.TotalSeconds,
-                TimeScale = _held ?? 1f,
+                TimeScale = Top ?? 1f,
                 ChangeCounter = _counter,
                 EcsTimeNs = _harness.VirtualMs * 1_000_000,
                 GameTimeNs = _gameNs,
@@ -280,14 +413,32 @@ internal sealed class TimeFake
         }
     }
 
-    public void Hold(float? scale, string? mod)
+    public void Hold(ulong owner, float? scale, string? mod)
     {
         lock (_lock)
         {
-            _held = scale;
+            _holds.RemoveAll(h => h.Owner == owner);
+            if (scale is { } s) _holds.Add((owner, s));
             Anchor();
             _calls.Add(new FakeTimeCall(_harness.CurrentStep, mod, scale is null ? "speed released" : "speed", scale ?? 1));
         }
+    }
+
+    public void ReleaseAll(string? mod)
+    {
+        lock (_lock)
+        {
+            _holds.Clear();
+            Anchor();
+            _calls.Add(new FakeTimeCall(_harness.CurrentStep, mod, "speed released", 1));
+        }
+    }
+
+    // the owner is gone (a mod unloading): its hold goes, as kiln.time drops it (no call of the mod's, so none is recorded)
+    public void Revoke(ulong owner)
+    {
+        lock (_lock)
+            if (_holds.RemoveAll(h => h.Owner == owner) > 0) Anchor();
     }
 
     public void Lengths(TimeSpan day, TimeSpan night)
@@ -325,7 +476,7 @@ internal sealed class TimeFake
         {
             var ecs = _harness.VirtualMs * 1_000_000;
             if (_harness.State is HarnessState.Starting or HarnessState.Running)
-                _gameNs += (long)((ecs - _lastEcsNs) * (double)(_held ?? 1f));
+                _gameNs += (long)((ecs - _lastEcsNs) * (double)(Top ?? 1f));
             _lastEcsNs = ecs;
             _hoursField = HoursAt(_gameNs);
             _synced = _counter;
