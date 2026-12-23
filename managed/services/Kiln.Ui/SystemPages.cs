@@ -208,18 +208,22 @@ internal static class TextFit
             }
             var line = "";
             foreach (var each in words)
-            {
-                var word = each;
-                LineBreaks.Flow(lines, ref line, ref word, width, measure);
-                var next = line.Length == 0 ? word : line + " " + word;
-                if (line.Length > 0 && measure(next) > width)
+                for (string? rest = each; rest is not null;)
                 {
+                    var word = rest;
+                    rest = LineBreaks.Flow(lines, ref line, ref word, width, measure);
+                    var next = line.Length == 0 ? word : line + " " + word;
+                    if (line.Length > 0 && measure(next) > width)
+                    {
+                        lines.Add(line);
+                        line = word;
+                    }
+                    else line = next;
+                    if (measure(line) > width) line = Ellipsize(line, width, measure);
+                    if (rest is null) continue;
                     lines.Add(line);
-                    line = word;
+                    line = "";
                 }
-                else line = next;
-                if (measure(line) > width) line = Ellipsize(line, width, measure);
-            }
             lines.Add(line);
         }
         return [.. lines];
