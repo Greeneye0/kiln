@@ -18,7 +18,8 @@ ROOT = HERE.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "samples"), str(ROOT.parent / "kfc"), str(ROOT.parent / "modelcook")]
 
 import make_golem  # noqa: E402
-from anicook import clips as C, graphgen as G, recipe as R, skeleton as K  # noqa: E402
+import shapes  # noqa: E402
+from anicook import clips as C, graphgen as G, posestack as PS, recipe as R, skeleton as K  # noqa: E402
 from anicook.gltfdoc import Channel, Doc, matrix_to_trs, qmul, qnorm  # noqa: E402
 from kfc import anim, animgraph  # noqa: E402
 from kfc.blob import Decoder  # noqa: E402
@@ -304,6 +305,76 @@ class Graphs(Base):
     def node(self, v, kind):
         return [n["value"] for n in v["nodeDefinitions"] if n["value"]["type"] == kind]
 
+    def test_the_pose_stack_is_counted(self):
+        self.assertEqual((PS.pose_bytes(164), PS.room(164), PS.room(92), PS.room(178), PS.room(255)), (7888, 16, 29, 15, 10))
+        one, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}})
+        self.assertEqual(PS.most(one), 2)  # a machine costs its deepest state and one more
+        two, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}, "rear": {"clip": "b"}})
+        self.assertEqual(PS.most(two), 2)  # however many of its changes run
+        blend = {"input": "turn", "circular": False, "clips": {"0": "a", "1": "b"}}
+        deep = {"input": "moveDirection", "circular": False, "clips": {"0": "a", "9": {"blend": blend}}}
+        v, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}, "walk": {"blend": blend}})
+        self.assertEqual(PS.most(v), 3)  # the blend's first clip lies there while the second is worked out
+        self.assertFalse(PS.new_shapes(v))
+        v, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}, "walk": {"blend": blend}, "run": {"blend": deep}})
+        self.assertEqual(PS.most(v), 4)
+        self.assertTrue(PS.new_shapes(v))
+        # a change that takes no time leaves the pose it comes from lying there
+        v, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}, "rear": {"clip": "b", "blendIn": 0}})
+        self.assertEqual(PS.most(v), 3)
+
+    def test_a_graph_that_cooks_today_is_warned_not_refused(self):
+        flat, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}, "walk": {"blend": {"input": "turn", "circular": False,
+                                                                                               "clips": {"0": "a", "1": "b"}}}})
+        blend = {"input": "turn", "circular": False, "clips": {"0": "a", "1": "b"}}
+        nested, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"},
+                                     "walk": {"blend": {"input": "moveDirection", "circular": False, "clips": {"0": "a", "9": {"blend": blend}}}}})
+        self.assertEqual(PS.check(flat, 164), ({"most": 3, "room": 16}, None, False))
+        info, said, refused = PS.check(flat, 540)  # 3 poses of 5: two to spare
+        self.assertEqual(info, {"most": 3, "room": 5})
+        self.assertIn("Close to the end", said)
+        self.assertFalse(refused)
+        info, said, refused = PS.check(flat, 1360)  # room for 2
+        self.assertIn("writes past its memory", said)
+        self.assertFalse(refused)  # it cooks today
+        self.assertTrue(PS.check(nested, 1360)[2])  # a blend inside a blend did not cook before 33.28
+        self.assertIsNone(PS.check(nested, 164)[1])
+        # a raw graph could hold one before, and may leave out fields: it is told, never refused
+        info, said, refused = PS.check(nested, 1360, raw=True)
+        self.assertEqual((info["most"], refused), (4, False))
+        self.assertIn("writes past its memory", said)
+        for broken, words in [({}, "no 'nodeDefinitions'"), ({"nodeDefinitions": [{"value": 4}], "rootNode": {"value": 1}}, "not written as")]:
+            info, said, refused = PS.check(broken, 164, raw=True)
+            self.assertEqual((info, refused), ({"room": 16}, False))
+            self.assertIn(words, said)
+        # a node whose cost has not been read is named, not guessed
+        self.node(flat, "SampleAnimationClip")[0]["type"] = "RotateBone"
+        info, said, refused = PS.check(flat, 164)
+        self.assertEqual((info, refused), ({"room": 16}, False))
+        self.assertIn("a node of the kind RotateBone", said)
+
+    def test_a_state_that_begins_in_step(self):
+        states = {"idle": {"engine": "Idle", "clip": "a"}, "trot": {"clip": "b", "sync": True},
+                  "jump": {"clip": "a", "then": "air", "sync": True}, "air": {"clip": "b", "sync": True}, "rear": {"clip": "b"}}
+        v, _, _ = self.compile(states)
+        synced = sorted(n["debugName"] for n in self.node(v, "StateMachineState") if n["syncStartTime"])
+        self.assertEqual(synced, ["air", "jump", "jump", "trot"])  # the chain's own state too, which the machine above changes to
+        plain = {k: {x: y for x, y in st.items() if x != "sync"} for k, st in states.items()}
+        self.assertFalse(any(n["syncStartTime"] for n in self.node(self.compile(plain)[0], "StateMachineState")))
+
+    def test_sync_between_groups_goes_by_the_group(self):
+        # above 34 looks the game takes "sync" from the group a change goes into, so no group mixes states with and without it
+        states = {"idle": {"engine": "Idle", "clip": "a"}}
+        states.update({f"look{i}": {"clip": "b", "sync": i % 3 == 0} for i in range(40)})
+        states["jump"] = {"clip": "c", "then": "air", "sync": True}
+        states["air"] = {"clip": "d"}
+        v, info, _ = self.compile(states, {"entry": "idle"})
+        nodes = {n["value"]["id"]["value"]: n["value"] for n in v["nodeDefinitions"]}
+        for name, st in states.items():
+            want = states["jump"]["sync"] if name == "air" else st.get("sync", False)  # the machine above changes to the chain
+            mine = {nodes[group]["syncStartTime"] for group, _, ids in self.ways(v) if int(info["states"][name]["id"], 16) in ids}
+            self.assertEqual(mine, {want}, name)
+
     def test_flat_states(self):
         v, info, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}, "slam": {"clip": "b", "blendIn": 0.1}}, {"slots": {"HandR": "hand_r"}})
         self.assertEqual(info["states"]["idle"]["id"], "0x1490bed7")
@@ -325,6 +396,87 @@ class Graphs(Base):
         # the C# rule (Kiln.Blocks BlockIds.Derive): UUIDv5 of "<mod>:<kind>:<name>" under this namespace
         import uuid
         self.assertEqual(G.derive("m", "state", "slam"), str(uuid.uuid5(uuid.UUID("6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77"), "m:state:slam")))
+
+    def ways(self, v):
+        """The outer machine's ways as [(group state's node id, seconds, the state ids asked for)]."""
+        nodes = {n["value"]["id"]["value"]: n["value"] for n in v["nodeDefinitions"]}
+        top = [m for m in self.node(v, "StateMachine") if m["debugName"] == "g"][0]
+        out = []
+        for w in top["globalTransitions"][:top["numGlobalTransitions"]]:
+            self.assertEqual(nodes[w["toState"]["value"]]["type"], "StateMachineState")
+            out.append((w["toState"]["value"], round(w["duration"], 4), [x["value"] for x in nodes[w["conditionNode"]["value"]]["values"]]))
+        return out
+
+    def test_a_change_between_groups_keeps_its_own_fade(self):
+        fades = (0.05, 0.2, 0.65)
+        states = {"idle": {"engine": "Idle", "clip": "a", "blendIn": 0.35}}
+        states.update({f"look{i}": {"clip": "b", "blendIn": fades[i % 3]} for i in range(40)})
+        states["jump"] = {"clip": "c", "blendIn": 0.12, "then": "air"}
+        states["air"] = {"clip": "d", "blendIn": 0.9}  # reached from inside the chain: the way in takes the jump's
+        v, info, _ = self.compile(states, {"entry": "idle"})
+        ways = self.ways(v)
+        for name, st in states.items():
+            want = states["jump"]["blendIn"] if name == "air" else st["blendIn"]
+            mine = [seconds for _, seconds, ids in ways if int(info["states"][name]["id"], 16) in ids]
+            self.assertEqual(mine, [round(want, 4)], name)
+        self.assertEqual(len({s for s, _, _ in ways}), 2)  # still the two groups, in the order of the block
+        self.assertEqual(len(ways), len({(s, seconds) for s, seconds, _ in ways}))  # one way for each time a group has
+        self.assertLessEqual(len(ways), 34)
+        self.assertEqual(info["warnings"], [])
+        ids = {n["value"]["id"]["value"] for n in v["nodeDefinitions"]}
+        self.assertNotIn(animgraph.fnv1a32(b"m.g.group.0"), ids)  # another shape, other names
+        self.assertIn(animgraph.fnv1a32(b"m.g.fades.0"), ids)
+
+    def test_one_fade_in_each_group_keeps_the_names(self):
+        v, _, _ = self.compile({f"s{i}": {"clip": "a", "engine": "Idle"} if i == 0 else {"clip": "a"} for i in range(40)})
+        ids = {n["value"]["id"]["value"] for n in v["nodeDefinitions"]}
+        self.assertIn(animgraph.fnv1a32(b"m.g.group.1"), ids)
+        self.assertEqual(len(self.ways(v)), 2)
+
+    def test_a_chain_tail_alone_does_not_slow_the_way_in(self):
+        states = {f"s{i}": {"clip": "a"} for i in range(40)}
+        states["s0"] = {"clip": "a", "then": "s1"}
+        states["s1"] = {"clip": "b", "blendIn": 0.9}
+        v, info, _ = self.compile(states, {"entry": "s2"})
+        self.assertEqual({seconds for _, seconds, ids in self.ways(v)}, {round(G.DEFAULT_BLEND, 4)})
+
+    def test_a_fades_curve_goes_with_the_state_it_leads_into(self):
+        states = {"idle": {"engine": "Idle", "clip": "a"}, "rear": {"clip": "b", "blendIn": 0.1, "blendCurve": "SmoothStep"},
+                  "jump": {"clip": "c", "then": "air"}, "air": {"clip": "d", "blendCurve": "SineOut"}}
+        v, info, _ = self.compile(states, {"entry": "idle"})
+        nodes = {n["value"]["id"]["value"]: n["value"] for n in v["nodeDefinitions"]}
+        machines = self.node(v, "StateMachine")
+        curves = {nodes[w["toState"]["value"]]["debugName"]: w["blendCurve"] for m in machines for w in m["globalTransitions"][:m["numGlobalTransitions"]]}
+        self.assertEqual({k: curves[k] for k in ("idle", "rear", "jump")}, {"idle": "Linear", "rear": "SmoothStep", "jump": "Linear"})
+        then = self.node(v, "StateMachineTransition")
+        self.assertEqual([t["blendCurve"] for t in then], ["SineOut"])
+        with self.assertRaisesRegex(G.GraphError, "blendCurve 'smoothstep' is not one of Linear"):
+            self.compile({"idle": {"engine": "Idle", "clip": "a", "blendCurve": "smoothstep"}})
+
+    def test_between_groups_a_change_keeps_its_curve(self):
+        states = {"idle": {"engine": "Idle", "clip": "a"}}
+        states.update({f"look{i}": {"clip": "b", "blendCurve": "SmoothStep" if i % 2 else "Linear"} for i in range(40)})
+        v, info, _ = self.compile(states, {"entry": "idle"})
+        top = [m for m in self.node(v, "StateMachine") if m["debugName"] == "g"][0]
+        nodes = {n["value"]["id"]["value"]: n["value"] for n in v["nodeDefinitions"]}
+        for name, st in states.items():
+            mine = [w["blendCurve"] for w in top["globalTransitions"][:top["numGlobalTransitions"]]
+                    if int(info["states"][name]["id"], 16) in [x["value"] for x in nodes[w["conditionNode"]["value"]]["values"]]]
+            self.assertEqual(mine, [st.get("blendCurve", "Linear")], name)
+        self.assertEqual(info["warnings"], [])
+
+    def test_more_fades_than_the_machine_has_ways(self):
+        states = {f"s{i}": {"clip": "a", "blendIn": round(0.05 + 0.01 * i, 4)} for i in range(60)}
+        v, info, _ = self.compile(states, {"entry": "s0"})
+        ways = self.ways(v)
+        self.assertEqual(len(ways), 34)
+        for name, st in states.items():
+            mine = [seconds for _, seconds, ids in ways if int(info["states"][name]["id"], 16) in ids]
+            self.assertEqual(len(mine), 1, name)
+            self.assertGreaterEqual(mine[0] + 1e-6, st["blendIn"], name)  # a shared time is the longer one
+            self.assertLess(mine[0] - st["blendIn"], 0.05, name)
+        self.assertTrue(all("34 ways between groups" in w for w in info["warnings"]))
+        self.assertEqual(len(info["warnings"]), 60 - 34)
 
     def test_more_than_34_states_nest(self):
         states = {f"s{i}": {"clip": "a"} for i in range(40)}
@@ -597,6 +749,30 @@ class Graphs(Base):
         self.compile({f"s{i}": {"blend": {"input": f"in{i}", "clips": {"0": "a", "1": "b"}}} for i in range(4)})
         self.compile({"s": {"blend": {"input": "moveDirection", "clips": {"0": "a", "1": "b"}}}})
 
+
+class Unchanged(Base):
+    """A recipe without new keys cooks to the bytes the animcook of 0.2.0-dev.33.27 wrote (shapes.py). A change here changes what a mod
+    author gets from cooking the same files again."""
+    GOLDEN = {
+        "horse": "8f525bf0d0a40afec6bbc081f4c42bbcd1c67331dd62a8ddde0c4974a24b9d32",
+        "edge": "6134281c410ebc763bf9c69ea31b6605e2b5c3895158b573eb8f50b8c8247310",
+        "grouped_alike": "8dd7b7cee216f91ce77839f29b834eb8d4a9ba9f96c85bb920a40aeb26e8a0c0",
+        "grouped_by_fade": "542c06f7c49108ecc1e0f45550903f609cdd3fd70f2c2ff461370dd5ab52c427",
+    }
+
+    def test_shapes_keep_their_bytes(self):
+        self.assertEqual(set(self.GOLDEN), set(shapes.SHAPES))
+        for name, want in self.GOLDEN.items():
+            with self.subTest(name):
+                raw, value, info = shapes.cook(G, K, R.Encoder, TYPES, self.glb, name)
+                G.check_fields(TYPES, value)
+                self.assertEqual(info["nested"], name.startswith("grouped"))
+                self.assertEqual(shapes.digest(raw), want)
+
+    def test_the_edge_is_one_full_machine(self):
+        value = shapes.cook(G, K, R.Encoder, TYPES, self.glb, "edge")[1]
+        base = [n["value"] for n in value["nodeDefinitions"] if n["value"]["type"] == "StateMachine" and n["value"]["debugName"] == "g"]
+        self.assertEqual([m["numGlobalTransitions"] for m in base], [34])
 
 class RecipeRun(Base):
     RECIPE = {"format": 1, "tool": "animcook", "mod": "m", "steps": [

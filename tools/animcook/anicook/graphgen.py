@@ -3,11 +3,12 @@
 
 The modder lists states. This module hides what the game's format wants: more than 34 states become nested machines, the way the
 game's player graph does it (an outer transition on a list of inner state ids). Rules and evidence: docs/re/npc-internals.md 2.4, 2.5."""
+import itertools
 import math
 import struct
 import uuid
 
-from kfc.animgraph import MAX_GLOBAL, STATE_INPUT, Nodes, graph_value, fnv_guid
+from kfc.animgraph import CURVES, MAX_GLOBAL, STATE_INPUT, Nodes, graph_value, fnv_guid
 from kfc.util import fnv1a32, guid_bytes
 
 BLOCK_NS = uuid.UUID("6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77")  # Kiln.Blocks' BlockIds: the same rule, so C# handles get the same ids
@@ -186,11 +187,14 @@ class Compiler:
             other = next(k for k, x in self.state_ids.items() if x[0] == value)
             raise self.err(f"states {other} and {name} have the same state id {value:#x}")
         self.state_ids[name] = (value, guid, st.get("engine"))
+        curve = st.get("blendCurve", "Linear")
+        if curve not in CURVES:
+            raise self.err(f"state {name}: blendCurve {curve!r} is not one of {', '.join(CURVES)}")
         src, dur = self.pose_source(f"state.{name}", st, f"state {name}")
         pose = self.n.pose(f"pose.{name}", src)
         cond = self.n.id_equals(f"cond.{name}", STATE_INPUT, value)
         return {"name": name, "pose": pose, "cond": cond, "value": value, "blend": float(st.get("blendIn", DEFAULT_BLEND)),
-                "restart": bool(st.get("restart", True)), "then": st.get("then"), "thenBlend": float(st.get("thenBlend", st.get("blendIn", DEFAULT_BLEND))),
+                "curve": curve, "restart": bool(st.get("restart", True)), "sync": bool(st.get("sync", False)), "then": st.get("then"), "thenBlend": float(st.get("thenBlend", st.get("blendIn", DEFAULT_BLEND))),
                 "duration": dur}
 
     def chains(self, leaves):
@@ -232,9 +236,11 @@ class Compiler:
     def chain_machine(self, chain, parent_state):
         n = self.n
         mname = f"sm.chain.{chain[0]['name']}"
-        ids = {lf["name"]: n.state(f"state.{lf['name']}", lf["name"], lf["pose"], mname, retrigger=lf["blend"], restart=lf["restart"]) for lf in chain}
-        trans = [n.transition(f"then.{lf['name']}", ids[lf["name"]], ids[lf["then"]], lf["thenBlend"], auto=True) for lf in chain if lf["then"]]
-        gt = [(ids[lf["name"]], lf["blend"], lf["cond"]) for lf in chain[1:]]
+        ids = {lf["name"]: n.state(f"state.{lf['name']}", lf["name"], lf["pose"], mname, retrigger=lf["blend"], restart=lf["restart"], sync=lf["sync"]) for lf in chain}
+        curves = {lf["name"]: lf["curve"] for lf in chain}  # a fade into a state goes by that state's curve, a `then` too
+        trans = [n.transition(f"then.{lf['name']}", ids[lf["name"]], ids[lf["then"]], lf["thenBlend"], auto=True, curve=curves[lf["then"]])
+                 for lf in chain if lf["then"]]
+        gt = [(ids[lf["name"]], lf["blend"], lf["cond"], lf["curve"]) for lf in chain[1:]]
         return n.machine(mname, chain[0]["name"], [ids[lf["name"]] for lf in chain], ids[chain[0]["name"]], parent_state=parent_state,
                          global_transitions=gt, transitions=trans)
 
@@ -247,13 +253,13 @@ class Compiler:
                 outer = f"chain.{it[0]['name']}"
                 inner = self.chain_machine(it, n.nid(outer))
                 pose = n.pose(f"pose.{outer}", inner)
-                s = n.state(outer, it[0]["name"], pose, mname, retrigger=it[0]["blend"], restart=True)
+                s = n.state(outer, it[0]["name"], pose, mname, retrigger=it[0]["blend"], restart=True, sync=it[0]["sync"])
                 cond = n.id_equals_any(f"cond.{outer}", STATE_INPUT, [lf["value"] for lf in it])
-                gt.append((s, it[0]["blend"], cond))
+                gt.append((s, it[0]["blend"], cond, it[0]["curve"]))
                 names = [lf["name"] for lf in it]
             else:
-                s = n.state(f"state.{it['name']}", it["name"], it["pose"], mname, retrigger=it["blend"], restart=it["restart"])
-                gt.append((s, it["blend"], it["cond"]))
+                s = n.state(f"state.{it['name']}", it["name"], it["pose"], mname, retrigger=it["blend"], restart=it["restart"], sync=it["sync"])
+                gt.append((s, it["blend"], it["cond"], it["curve"]))
                 names = [it["name"]]
             states.append(s)
             if entry_name in names:
@@ -265,22 +271,57 @@ class Compiler:
         items = self.chains(leaves)
         if len(items) <= MAX_GLOBAL:
             return self.machine("sm", self.name, items, entry), False
-        groups = [items[i:i + MAX_GLOBAL] for i in range(0, len(items), MAX_GLOBAL)]
+        # A state entered from another group begins where its group's own "sync" says, for every state of the group (measured), so
+        # the states with "sync" and those without are in groups of their own. Without the key the groups are the block's, in order.
+        def synced(it):
+            return (it[0] if isinstance(it, list) else it)["sync"]
+
+        parts = ([it for it in items if not synced(it)], [it for it in items if synced(it)])
+        groups = [part[i:i + MAX_GLOBAL] for part in parts for i in range(0, len(part), MAX_GLOBAL)]
         if len(groups) > MAX_GLOBAL:
             raise self.err(f"{len(leaves)} states: at most {MAX_GLOBAL * MAX_GLOBAL}")
+        ways = self.ways_into(groups)
+        # A group with more than one way in is another shape than one way per group, so its nodes have other names: a tool that
+        # knows the one-way shape finds no "group.0" and leaves the graph alone.
+        kind = "fades" if any(len(w) > 1 for w in ways) else "group"
         outer_states, gt, outer_entry = [], [], None
         for gi, group in enumerate(groups):
             flat = [x for it in group for x in (it if isinstance(it, list) else [it])]
-            outer = f"group.{gi}"
+            outer = f"{kind}.{gi}"
             inner = self.machine(f"sm.{gi}", f"group{gi}", group, entry, parent_state=n.nid(outer))
             pose = n.pose(f"pose.{outer}", inner)
-            s = n.state(outer, f"group{gi}", pose, "sm", retrigger=DEFAULT_BLEND, restart=False)
-            cond = n.id_equals_any(f"cond.{outer}", STATE_INPUT, [lf["value"] for lf in flat])
+            s = n.state(outer, f"group{gi}", pose, "sm", retrigger=DEFAULT_BLEND, restart=False, sync=synced(group[0]))
             outer_states.append(s)
-            gt.append((s, max(lf["blend"] for lf in flat), cond))
+            for i, (fade, curve, states) in enumerate(ways[gi]):
+                gt.append((s, fade, n.id_equals_any(f"cond.{outer}" + (f".{i}" if i else ""), STATE_INPUT, states), curve))
             if entry in [lf["name"] for lf in flat]:
                 outer_entry = s
         return n.machine("sm", self.name, outer_states, outer_entry, global_transitions=gt), True
+
+    def ways_into(self, groups):
+        """The ways into each group from another one -> per group [(seconds, curve, state ids)], by rising time. A change keeps the fade it
+        has inside its group (a chain's is its first state's), so a group has one way for every fade among its states. The outer machine holds
+        MAX_GLOBAL of them for all groups together: beyond that the two fades of a group that are closest share the longer one."""
+        per = []  # per group {(seconds, curve): [(the state's own (seconds, curve), its leaf)]}
+        for group in groups:
+            fades = {}
+            for it in group:
+                chain = it if isinstance(it, list) else [it]
+                fade = (chain[0]["blend"], CURVES.index(chain[0]["curve"]))
+                fades.setdefault(fade, []).extend((fade, lf) for lf in chain)
+            per.append(fades)
+        while sum(len(t) for t in per) > MAX_GLOBAL:  # no more groups than ways, so some group has two
+            # what a merge costs is how far the state furthest from its own time ends up: times don't creep up merge after merge
+            _, _, gi, short, long = min((b[0] - min(own[0] for own, _ in t[a]), a[1] != b[1], gi, a, b)
+                                        for gi, t in enumerate(per) for a, b in itertools.combinations(sorted(t), 2))
+            per[gi][long] = per[gi].pop(short) + per[gi][long]
+        for fades in per:
+            for fade in sorted(fades):
+                for own in sorted({own for own, _ in fades[fade]} - {fade}):
+                    curve = f" ({CURVES[fade[1]]})" if own[1] != fade[1] else ""
+                    self.warnings.append(f"state {', '.join(lf['name'] for o, lf in fades[fade] if o == own)}: from another group of states it fades in "
+                                         f"over {fade[0]} s{curve}, not {own[0]} s: the game holds {MAX_GLOBAL} ways between groups")
+        return [[(fade[0], CURVES[fade[1]], [lf["value"] for _, lf in t[fade]]) for fade in sorted(t)] for t in per]
 
     def bone_mask(self, layer_name, bones):
         """bones: {joint name: weight} or [joint names]. -> the mask's GUID; the resource value goes to self.masks."""

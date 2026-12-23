@@ -209,6 +209,10 @@ internal static partial class NpcCompiler
         if (a.Stagger is { } stg) CheckClip(ctx, stg, Join(path, "stagger"));
     }
 
+    // keen::anim_graph::AnimationBlendCurve, as the cook writes it (tools/kfc animgraph.CURVES)
+    private static readonly string[] BlendCurves = ["Linear", "SmoothStep", "SmootherStep", "CubicInOut", "QuinticInOut", "SineIn", "SineOut",
+        "CubicIn", "CubicOut", "QuinticIn", "QuinticOut", "ExponentialIn", "ExponentialOut"];
+
     private static void CheckClip(BlockContext ctx, Clip c, string path)
     {
         if (c == null || (c.Name == null && c.Blend == null)) throw new BlockError(ctx.Block, path, "a glTF animation's name, or a blend");
@@ -216,6 +220,8 @@ internal static partial class NpcCompiler
         if (c.BlendIn is { } blendIn && !float.IsFinite((float)blendIn))
             throw new BlockError(ctx.Block, $"{path}.blendIn", "the blend time must be finite at game precision");
         if (c.BlendIn is < 0) ctx.Tolerate($"{path}.blendIn", $"{c.BlendIn} must be at least 0; the cook writes it into the graph as written");
+        if (c.BlendCurve is { } curve && !BlendCurves.Contains(curve))
+            throw new BlockError(ctx.Block, $"{path}.blendCurve", $"\"{curve}\" is not a curve of the engine; one of {string.Join(", ", BlendCurves)}");
         // refused on every clip, also a hit clip (0.2.0-dev.30.6 loaded one): at 0 or below the clip never ends, and the hit layer leaves its
         // play state only at the clip's end, so after the first hit the creature would stay in that pose
         if (c.Speed is { } speed && (!float.IsFinite((float)speed) || (float)speed <= 0))

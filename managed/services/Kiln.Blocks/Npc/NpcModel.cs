@@ -126,6 +126,14 @@ public sealed record Clip
     public bool? RootMotion { get; init; }
     /// <summary>Seconds it blends in over.</summary>
     public double? BlendIn { get; init; }
+    /// <summary>How the weight of the fade into this state goes over <see cref="BlendIn"/>, one of the engine's curves by its name: <c>Linear</c>
+    /// (also without one), <c>SmoothStep</c>, <c>SmootherStep</c>, <c>CubicInOut</c>, <c>QuinticInOut</c>, <c>SineIn</c>, <c>SineOut</c>,
+    /// <c>CubicIn</c>, <c>CubicOut</c>, <c>QuinticIn</c>, <c>QuinticOut</c>, <c>ExponentialIn</c>, <c>ExponentialOut</c>.
+    /// Since 0.2.0-dev.33.28.</summary>
+    public string? BlendCurve { get; init; }
+    /// <summary>Begins as far through its clip as the state before it was, instead of at its first picture: a walk into a
+    /// trot keeps the stride. For clips that make the same steps in the same order. Since 0.2.0-dev.33.28.</summary>
+    public bool? Sync { get; init; }
     /// <summary>On <see cref="AnimationBlock.Hit"/>: the animation whose pose it is relative to, so it adds to whatever plays. Without one it replaces it.</summary>
     public string? Reference { get; init; }
     /// <summary>On <see cref="AnimationBlock.Hit"/>: only these joints.</summary>
@@ -148,11 +156,11 @@ public sealed record BlendSpace
     /// <summary>Value of the input -> the glTF animation that plays there.</summary>
     public IDictionary<string, string> Clips { get; init; } = new Dictionary<string, string>();
     /// <summary>Value of the input -> the blend that plays there, mixed by an input of its own. In JSON it stands among <c>clips</c>:
-    /// <c>"-1": { "blend": { ... } }</c>. Since 1.0.</summary>
+    /// <c>"-1": { "blend": { ... } }</c>. Since 0.2.0-dev.33.28.</summary>
     public IDictionary<string, BlendSpace> Nested { get; init; } = new Dictionary<string, BlendSpace>();
     /// <summary>The input wraps around, as a direction does (−180 is 180).</summary>
     public bool? Circular { get; init; }
-    /// <summary>The engine's smoothing of the input, 0.2 without it; −1: none, for a number that already changes smoothly. Since 1.0.</summary>
+    /// <summary>The engine's smoothing of the input, 0.2 without it; −1: none, for a number that already changes smoothly. Since 0.2.0-dev.33.28.</summary>
     public double? Smoothing { get; init; }
 }
 

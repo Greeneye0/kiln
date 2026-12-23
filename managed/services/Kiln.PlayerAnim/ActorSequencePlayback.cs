@@ -134,7 +134,10 @@ public static unsafe partial class ActorAnimations
     /// On a creature, the body stands still on the ground for the whole clip, at a gallop too: while an action runs the game scales the body's
     /// movement by the action's own movement factors, and a sequence of a mod sets none. For a look that leaves the walking alone, show the state
     /// with <see cref="OverrideLocomotionStates"/> instead. In a flight that Kiln drives, the flight goes on. Stop a one-shot before you land a
-    /// flying creature: the touchdown waits until it is over.</summary>
+    /// flying creature: the touchdown waits until it is over.
+    /// To let a clip finish, do not release its lease: it ends by itself after the duration it was declared with
+    /// (<see cref="AnimationPlaybackStatus.Completed"/>). <see cref="Release"/> cuts it off where it is, and the creature
+    /// fades to the state it goes back to over that state's <c>blendIn</c>.</summary>
     [ServerOnly]
     [TickThreadOnly]
     public static AnimationRequest Play(EntityId actor, string sequence, int priority = 0)

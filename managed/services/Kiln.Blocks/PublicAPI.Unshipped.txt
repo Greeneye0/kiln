@@ -317,3 +317,7 @@ Kiln.BlendSpace.Nested.get -> System.Collections.Generic.IDictionary<string!, Ki
 Kiln.BlendSpace.Nested.init -> void
 Kiln.BlendSpace.Smoothing.get -> double?
 Kiln.BlendSpace.Smoothing.init -> void
+Kiln.Clip.BlendCurve.get -> string?
+Kiln.Clip.BlendCurve.init -> void
+Kiln.Clip.Sync.get -> bool?
+Kiln.Clip.Sync.init -> void

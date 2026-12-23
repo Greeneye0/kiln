@@ -38,7 +38,7 @@ public static unsafe partial class ActorAnimations
     /// (<c>"other-mod:turn"</c>), one of the game's (<c>moveDirection</c>, <c>hitDirection</c>, <c>leanYaw</c>,
     /// <c>leanPitch</c>, <c>lookYaw</c>, <c>lookPitch</c>, <c>targetLookYaw</c>, <c>targetLookPitch</c>, <c>headYaw</c>,
     /// <c>headPitch</c>, <c>groundSpeed</c>) or a literal id (<c>"0x1A2B3C4D"</c>). Any thread. A late call of a mod's own name (code of a mod
-    /// that already unloaded) answers 0, which no hold takes. Since 1.0.</summary>
+    /// that already unloaded) answers 0, which no hold takes. Since 0.2.0-dev.33.28.</summary>
     /// <param name="name">The input's name.</param>
     /// <exception cref="ArgumentException"><paramref name="name"/> is null or empty, half of <c>mod:name</c>, or a literal
     /// that is no 32-bit id above 0.</exception>
@@ -77,7 +77,7 @@ public static unsafe partial class ActorAnimations
     /// creature is gone; <see cref="AnimationLease.Reason"/> says which. A number of the game's never gives way to a held one of
     /// another id: with no place left, the hold waits. A late call (code of a mod
     /// that already unloaded: its own thread, a timer or an await that resumed after it) holds nothing and is refused (the mod
-    /// has unloaded). Since 1.0.</summary>
+    /// has unloaded). Since 0.2.0-dev.33.28.</summary>
     /// <param name="actor">The creature.</param>
     /// <param name="input">The number's id (<see cref="GraphInputId"/>).</param>
     /// <param name="value">A finite number.</param>
@@ -105,7 +105,7 @@ public static unsafe partial class ActorAnimations
     /// <summary>A new value for a held number, from the next server step on. Cheap enough to call every step. False, with
     /// the number as it was: the lease is not the calling mod's live graph number (released, or its creature is gone), or
     /// <paramref name="value"/> is not finite. A late call (code of a mod that already unloaded: its own thread, a timer or
-    /// an await that resumed after it) changes nothing and returns false. Since 1.0.</summary>
+    /// an await that resumed after it) changes nothing and returns false. Since 0.2.0-dev.33.28.</summary>
     /// <param name="lease">The lease <see cref="HoldGraphInput"/> gave.</param>
     /// <param name="value">A finite number.</param>
     [ServerOnly]
@@ -122,7 +122,7 @@ public static unsafe partial class ActorAnimations
     /// <summary>What the creature's graph was given as <paramref name="input"/> in the last server step, whoever wrote it:
     /// the game or a mod's hold. Null when nothing gave it that number (the graph then reads 0), or there is no such creature
     /// or graph here. A held number shows from the step after the hold. A late call (code of a mod that already unloaded)
-    /// reads null. Since 1.0.</summary>
+    /// reads null. Since 0.2.0-dev.33.28.</summary>
     /// <param name="actor">The creature.</param>
     /// <param name="input">The number's id (<see cref="GraphInputId"/>).</param>
     [ServerOnly]
@@ -138,7 +138,7 @@ public static unsafe partial class ActorAnimations
 
     /// <summary>The id of the state the creature's graph was asked for in the last server step: the game's choice, or what a
     /// hold made of it (a state's id: <see cref="PlayerAnimStates.IdOf"/> of its GUID). Null when there is no such creature
-    /// or graph here. A late call (code of a mod that already unloaded) reads null. Since 1.0.</summary>
+    /// or graph here. A late call (code of a mod that already unloaded) reads null. Since 0.2.0-dev.33.28.</summary>
     /// <param name="actor">The creature.</param>
     [ServerOnly]
     [TickThreadOnly]

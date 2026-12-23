@@ -25,6 +25,9 @@ public sealed unsafe class GraphInputTests : IDisposable
     private static readonly Dictionary<ulong, Hold> Holds = [];
     private static readonly Dictionary<(uint Entity, uint Input), float> Numbers = [];
     private static readonly List<ulong> Released = [];
+    private static readonly Dictionary<(uint Entity, uint Input), (ulong Owner, float Value)> Shows = [];
+    private static float _seconds;
+    private static uint _waiting;
     private static ulong _next;
     private static (int Rc, string Why) _refuse;
     private static Guid _graph;
@@ -43,12 +46,16 @@ public sealed unsafe class GraphInputTests : IDisposable
         Holds.Clear();
         Numbers.Clear();
         Released.Clear();
+        Shows.Clear();
+        _seconds = -1;
+        _waiting = 0;
         (_next, _refuse, _graph) = (0, (0, ""), new Guid("6f0c2a1e-9b77-4d30-8e51-2d6a0c7b1f44"));
         _broken = false;
         RegistryReads.Override = _views;
         _mod = _kiln.Load<ProbeMod>(new ModManifest("graph-mod"));
         _kiln.Boot();
-        Assert.Equal(512, sizeof(Table));
+        Assert.Equal(536, sizeof(Table));
+        Assert.Equal(24, sizeof(GraphNumbersNative.Screen));
         _table->Header.Size = (uint)sizeof(Table);
         _table->Header.Version = GraphNumbersNative.Version;
         _table->Hold = &NativeHold;
@@ -58,6 +65,9 @@ public sealed unsafe class GraphInputTests : IDisposable
         _table->Get = &NativeGet;
         _table->State = &NativeState;
         _table->GraphOf = &NativeGraphOf;
+        _table->Show = &NativeShow;
+        _table->Hide = &NativeHide;
+        _table->ScreenGet = &NativeScreenGet;
         var backend = typeof(KilnHarness).Assembly.GetType("Kiln.TestKit.KitBackend")!;
         _tables = (Dictionary<string, nint>)backend.GetField("_tables", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(backend.GetProperty("Instance")!.GetValue(null))!;
@@ -188,6 +198,58 @@ public sealed unsafe class GraphInputTests : IDisposable
     }
 
     [Fact]
+    public void A_number_shown_on_this_screen_reads_back_as_the_mods_until_it_is_hidden()
+    {
+        var actor = new EntityId(2048);
+        Numbers[(2048, Turn)] = 0.25f;  // what the server gave
+        var before = _kiln.As(_mod, () => ActorAnimations.ScreenGraphOf(actor, Turn));
+        Assert.Equal(new ActorScreenGraph { State = 0x1490BED7u, Value = 0.25f }, before);
+
+        Assert.True(_kiln.As(_mod, () => ActorAnimations.ShowGraphInput(actor, Turn, -1f)));
+        var (key, shown) = Assert.Single(Shows);
+        Assert.Equal((2048u, Turn, -1f), (key.Entity, key.Input, shown.Value));
+        Assert.NotEqual(0ul, shown.Owner);
+        _seconds = 1.5f;
+        Assert.Equal(new ActorScreenGraph { State = 0x1490BED7u, Seconds = 1.5, Value = -1f, ShownByMod = true },
+            _kiln.As(_mod, () => ActorAnimations.ScreenGraphOf(actor, Turn)));
+        // no number asked about, one nothing gives the graph, and a creature this screen does not play
+        Assert.Null(_kiln.As(_mod, () => ActorAnimations.ScreenGraphOf(actor))!.Value.Value);
+        Assert.Null(_kiln.As(_mod, () => ActorAnimations.ScreenGraphOf(actor, Climb))!.Value.Value);
+        Assert.Null(_kiln.As(_mod, () => ActorAnimations.ScreenGraphOf(new EntityId(9))));
+
+        Assert.True(_kiln.As(_mod, () => ActorAnimations.HideGraphInput(actor, Turn)));
+        Assert.False(_kiln.As(_mod, () => ActorAnimations.HideGraphInput(actor, Turn)));
+        Assert.False(_kiln.As(_mod, () => ActorAnimations.ScreenGraphOf(actor, Turn))!.Value.ShownByMod);
+        Assert.True(_kiln.As(_mod, () => ActorAnimations.ShowGraphInput(actor, Turn, 1f)));
+        Assert.True(_kiln.As(_mod, () => ActorAnimations.HideGraphInput(actor)));
+        Assert.Empty(Shows);
+    }
+
+    [Fact]
+    public void A_creature_not_watched_yet_is_told_from_one_that_is_not_there()
+    {
+        _waiting = 1;
+        Assert.Equal(new ActorScreenGraph { Waiting = true }, _kiln.As(_mod, () => ActorAnimations.ScreenGraphOf(new EntityId(2048), Turn)));
+        Assert.Null(_kiln.As(_mod, () => ActorAnimations.ScreenGraphOf(new EntityId(9), Turn)));
+        _waiting = 0;
+        Assert.False(_kiln.As(_mod, () => ActorAnimations.ScreenGraphOf(new EntityId(2048), Turn))!.Value.Waiting);
+    }
+
+    [Fact]
+    public void What_cannot_be_shown_is_false_and_needs_a_mod()
+    {
+        var actor = new EntityId(2048);
+        Assert.False(_kiln.As(_mod, () => ActorAnimations.ShowGraphInput(actor, 0, 1f)));
+        Assert.False(_kiln.As(_mod, () => ActorAnimations.ShowGraphInput(actor, Turn, float.NaN)));
+        Assert.Empty(Shows);
+        Assert.Throws<InvalidOperationException>(() => ActorAnimations.ShowGraphInput(actor, Turn, 1f));  // no mod is calling
+        _tables.Remove(GraphNumbersNative.Service);
+        Assert.False(_kiln.As(_mod, () => ActorAnimations.ShowGraphInput(actor, Turn, 1f)));
+        Assert.False(_kiln.As(_mod, () => ActorAnimations.HideGraphInput(actor)));
+        Assert.Null(_kiln.As(_mod, () => ActorAnimations.ScreenGraphOf(actor)));
+    }
+
+    [Fact]
     public void Ids_are_the_graph_files_names()
     {
         Assert.Equal(0x399D81A5u, ActorAnimations.GraphInputId("leanYaw"));
@@ -272,6 +334,42 @@ public sealed unsafe class GraphInputTests : IDisposable
     private static int NativeGraphOf(uint entity, Guid* graph)
     {
         *graph = _graph;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int NativeShow(ulong owner, uint entity, uint input, float value, NativeStr* why)
+    {
+        *why = default;
+        Shows[(entity, input)] = (owner, value);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int NativeHide(ulong owner, uint entity, uint input)
+    {
+        var mine = Shows.Where(s => s.Key.Entity == entity && (input == 0 || s.Key.Input == input) && s.Value.Owner == owner)
+            .Select(s => s.Key).ToArray();
+        foreach (var key in mine) Shows.Remove(key);
+        return mine.Length > 0 ? 0 : NotFound;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int NativeScreenGet(uint entity, uint input, GraphNumbersNative.Screen* screen)
+    {
+        if (screen->Size < (uint)sizeof(GraphNumbersNative.Screen)) return 1;
+        if (entity != 2048) return NotFound;
+        screen->Waiting = _waiting;
+        screen->State = _waiting != 0 ? 0 : 0x1490BED7u;
+        screen->Seconds = _waiting != 0 ? -1 : _seconds;
+        screen->Value = 0;
+        screen->Source = GraphNumbersNative.NumberNone;
+        if (_waiting != 0) return 0;
+        if (input == 0) return 0;
+        if (Shows.TryGetValue((entity, input), out var show))
+            (screen->Value, screen->Source) = (show.Value, GraphNumbersNative.NumberShown);
+        else if (Numbers.TryGetValue((entity, input), out var v))
+            (screen->Value, screen->Source) = (v, 1);
         return 0;
     }
 }

@@ -304,10 +304,10 @@ def plan(mod_dir):
                     raise BlocksError(f"{where}, {role}: clip {c['clip']} is cooked twice with different events")
                 own[k] = e
                 st["clip"] = k
-            for k2 in ("speed", "blendIn"):
-                if k2 in c:
+            for k2 in ("speed", "blendIn", "blendCurve", "sync"):
+                if c.get(k2) is not None:  # null: not said, as Kiln.Blocks reads it
                     st[k2] = c[k2]
-            if "loop" in c:
+            if c.get("loop") is not None:
                 st["loop"] = bool(c["loop"])
             return st, c
 

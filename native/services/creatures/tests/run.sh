@@ -74,6 +74,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 # Animation state holds (After stage on locomotion_animation for downed villager poses)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
     -I"$here/../../../core/abi" "$here/anim_state_test.cpp" -o "$KILN_OUT/creatures-tests/anim-state-test"
+
+# This screen's own creature graphs (Before stage on client_update_animation_graph_2)
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
+    -I"$here/../../../core/abi" "$here/anim_screen_test.cpp" -o "$KILN_OUT/creatures-tests/anim-screen-test"
+"$KILN_OUT/creatures-tests/anim-screen-test"
 "$KILN_OUT/creatures-tests/anim-state-test"
 
 # Guard stop when enemy01 is disabled (clears guardEntityId + MK_AI directly; drops pending CMD_GUARD)

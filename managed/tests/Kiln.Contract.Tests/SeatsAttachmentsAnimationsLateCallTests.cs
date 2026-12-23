@@ -200,12 +200,21 @@ public sealed class SeatsAttachmentsAnimationsLateCallTests : ContractTest
             Assert.Equal(["release False", tick, "release False", "release False"], Shapes(old, () => $"release {ActorAnimations.Release(lease)}"));
             // PlayerAnimStates.RequestPose shares the caller check (33.23: Caller(), as the requests above)
             Assert.Equal([server, tick, refused, refused], Shapes(old, () => Request(PlayerAnimStates.RequestPose(new EntityId(16), "sit"))));
+            // the graph's numbers and Restart share it too
+            Assert.Equal([server, tick, refused, refused], Shapes(old, () => Request(ActorAnimations.HoldGraphInput(actor, 7, 1f))));
+            Assert.Equal([server, tick, "set False", "set False"], Shapes(old, () => $"set {ActorAnimations.SetGraphInput(lease, 1f)}"));
+            Assert.Equal([server, tick, "restart False", "restart False"], Shapes(old, () => $"restart {ActorAnimations.Restart(actor)}"));
+            // a client's calls on its own screen have no tick to check: false, and nothing read or watched
+            Assert.Equal(["show False", "show False", "show False", "show False"], Shapes(old, () => $"show {ActorAnimations.ShowGraphInput(actor, 7, 1f)}"));
+            Assert.Equal(["hide False", "hide False", "hide False", "hide False"], Shapes(old, () => $"hide {ActorAnimations.HideGraphInput(actor)}"));
+            Assert.Equal(["screen ", "screen ", "screen ", "screen "], Shapes(old, () => $"screen {ActorAnimations.ScreenGraphOf(actor)}"));
             var boot = Old("boot-animator", 86);
             boot.EndBoot();
             Assert.Equal(refused, Under(boot, boot, () => Request(ActorAnimations.Play(actor, "wave"))));
             Assert.Equal("release False", OnWorker(boot, () => $"release {ActorAnimations.Release(lease)}"));
         }
         finally { Kiln.Backend.Current = Backend; }
+        Assert.Contains(Backend.Lines, l => l.Contains("late-animator: ActorAnimations.ShowGraphInput was called after the mod unloaded, so it did nothing", StringComparison.Ordinal));
         Assert.Contains(Backend.Lines, l => l.Contains("late-animator: ActorAnimations.Release was called after the mod unloaded, so it did nothing", StringComparison.Ordinal));
     }
 }

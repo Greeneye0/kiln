@@ -184,6 +184,7 @@ void KILN_CALL on_ready(void*) {
     program_register(g_api->service(kstr(KILN_WORLD_SERVICE), 1));
     brains_init(g_api);
     anim_state_init(g_api);
+    anim_screen_init(g_api);
     motion_ready();
 }
 
@@ -419,6 +420,7 @@ KilnResult KILN_CALL t_ai_fields(KilnStr comp, char* buf, size_t cap, size_t* le
 }
 
 uint32_t KILN_CALL t_release_owner(KilnOwner owner) {
+    anim_screen_release_owner(owner);
     if (!on_tick()) {
         request_release(owner);
         return 0;
@@ -439,6 +441,7 @@ void owner_retired(KilnOwner owner) { t_release_owner(owner); }
 void KILN_CALL owner_retiring(KilnOwner owner, void*) {
     kiln::retire::mark(owner);
     rules_close_owner(owner);
+    anim_screen_release_owner(owner);  // any thread; a client joined elsewhere has no server tick to wait for
     if (!kiln::retire::defer<&owner_retired>(g_api, g_owner, owner)) request_release(owner);
 }
 
@@ -483,6 +486,7 @@ const KilnCreaturesApi kTable = {
     &rules_job_handler_get_api, &rules_job_handlers_api,
     &graph_input_hold_api, &graph_input_set_api, &graph_input_release_api, &graph_input_hold_state_api,
     &graph_input_get_api, &graph_state_get_api, &graph_of_api,
+    &graph_input_show_api, &graph_input_hide_api, &graph_screen_get_api,
 };
 
 }  // namespace

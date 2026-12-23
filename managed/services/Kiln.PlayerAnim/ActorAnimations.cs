@@ -22,7 +22,7 @@ public sealed class AnimationLease
     /// <summary>Why the request isn't playing, in words, when Kiln knows more than <see cref="Status"/> says; null while it
     /// plays and when there is nothing to add. A number held with <see cref="ActorAnimations.HoldGraphInput"/> says here that
     /// another hold wins, that the creature's graph has no place left, or what ended it. Other requests say nothing yet. Read
-    /// on the server tick. Since 1.0.</summary>
+    /// on the server tick. Since 0.2.0-dev.33.28.</summary>
     [ServerOnly, TickThreadOnly]
     public string? Reason { get; internal set; }
 }
@@ -136,6 +136,26 @@ public static unsafe partial class ActorAnimations
         if (request.Owner != owner) return false;
         End(request, AnimationPlaybackStatus.Released);
         return true;
+    }
+
+    /// <summary>Shows a creature's look from its first picture again: the state its animation graph is in now, whoever
+    /// chose it (the game, <see cref="OverrideLocomotion"/>, a clip from <see cref="Play"/>), begins again on the next
+    /// server step, on every player's screen, over the state's <c>blendIn</c>. Use it for the same look twice in a row,
+    /// such as two strong wing beats, without a second state of the same clips. Asked twice in one step it happens once. A
+    /// state cooked with <c>"restart": false</c> stays as it is. A late call (code of a mod that already unloaded: its own
+    /// thread, a timer or an await that resumed after it) restarts nothing and returns false. Since 0.2.0-dev.33.28.</summary>
+    /// <param name="actor">A creature or a player that moves by itself.</param>
+    /// <returns>False when there is nothing to restart it with: no such actor, no animation graph or no movement of its own,
+    /// or this game build has no way to.</returns>
+    /// <exception cref="InvalidOperationException">Off the server tick, or from code no loaded mod owns.</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    public static bool Restart(EntityId actor)
+    {
+        if (LiveCaller("ActorAnimations.Restart") is not { } owner) return false;
+        var table = GraphNumbersNative.Get();
+        return table != null && table->AnimStateSet != null &&
+            table->AnimStateSet(owner.Owner, actor.Value, 0u, GraphNumbersNative.RestartShown) == 0;
     }
 
     private static LocomotionStates HashStates(Guid? idle, Guid? moving)

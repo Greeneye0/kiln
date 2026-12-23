@@ -2,7 +2,7 @@
 // Animation state holds (anim_state.cpp): per-owner animationStateId overrides applied in an After stage on
 // locomotion_animation, with one-shot retriggerCount bumps, root-motion mask clearing, multi-owner layers, fast slice
 // skip, despawn/world-stop/owner-release cleanup, and fail-closed behaviour when reflection or slot views are absent.
-// And the held graph numbers the same stage writes into the game's per-step float places (since 1.0).
+// And the held graph numbers the same stage writes into the game's per-step float places (since 0.2.0-dev.33.28).
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -342,6 +342,7 @@ void fresh(Fake f = Fake{}) {
     kcr::s_slot_misses = 0;
     kcr::s_held = 0;
     kcr::g_left.clear();
+    kcr::g_restarts.clear();
     kcr::g_row_state = kcr::kNoReport;
     g_row = Row{};
     kcr::publish();
@@ -497,6 +498,51 @@ void test_errors_and_fail_closed() {
     anim_state_pre();
     CHECK(status().state == KILN_VILLAGER_BRAINS_FAILED);
     CHECK(anim_state_set_api(1, 99, kDieFullBody, 0) == KILN_ERR_UNAVAILABLE);
+}
+
+// A restart of whatever the graph shows: one bump, no hold, the state stays the game's.
+void test_restart_the_shown_state() {
+    fresh();
+    g.ents[70];
+    g.ents[71];
+    anim_state_pre();
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    anim_state_pre();
+
+    CHECK(anim_state_set_api(10, 70, 0, KILN_ANIM_STATE_RESTART_SHOWN) == KILN_OK);
+    CHECK(anim_state_set_api(11, 70, 0, KILN_ANIM_STATE_RESTART_SHOWN) == KILN_OK);  // twice in one step: one restart
+    uint32_t got = 1;
+    CHECK(anim_state_get_api(70, &got) == KILN_OK && got == 0);  // nothing is held
+    CHECK(status().held == 0);
+    run_locomotion_slice({70, 71});
+    CHECK(g.ents[70].state() == kIdle && g.ents[70].retrigger() == 1);
+    CHECK(g.ents[71].retrigger() == 0);
+    run_locomotion_slice({70});
+    CHECK(g.ents[70].retrigger() == 1);  // once
+    anim_state_pre();                    // taken: forgotten
+    CHECK(kcr::g_restarts.empty());
+
+    // a restart drops no hold, and beside a hold it restarts the held state
+    CHECK(anim_state_set_api(10, 70, kDeathLoop, 0) == KILN_OK);
+    CHECK(anim_state_set_api(10, 70, 0, KILN_ANIM_STATE_RESTART_SHOWN) == KILN_OK);
+    CHECK(anim_state_get_api(70, &got) == KILN_OK && got == kDeathLoop);
+    run_locomotion_slice({70});
+    CHECK(g.ents[70].state() == kDeathLoop && g.ents[70].retrigger() == 2);
+
+    // asked again after it was taken: again
+    anim_state_pre();
+    CHECK(anim_state_set_api(10, 70, 0, KILN_ANIM_STATE_RESTART_SHOWN) == KILN_OK);
+    run_locomotion_slice({70});
+    CHECK(g.ents[70].retrigger() == 3);
+
+    // refusals, and a creature that goes away takes its restart with it
+    CHECK(anim_state_set_api(10, 9999, 0, KILN_ANIM_STATE_RESTART_SHOWN) == KILN_ERR_NOT_FOUND);
+    kiln::retire::mark(301);
+    CHECK(anim_state_set_api(301, 70, 0, KILN_ANIM_STATE_RESTART_SHOWN) == KILN_ERR_REVOKED);
+    CHECK(anim_state_set_api(10, 71, 0, KILN_ANIM_STATE_RESTART_SHOWN) == KILN_OK);
+    g.ents.erase(71);
+    anim_state_pre();
+    CHECK(kcr::g_restarts.empty());
 }
 
 // ---- held graph numbers ----
@@ -904,6 +950,7 @@ int main() {
     test_downed_fall_idle_clear_and_retrigger();
     test_multi_owner_and_cleanup();
     test_errors_and_fail_closed();
+    test_restart_the_shown_state();
     test_numbers_hold_set_release();
     test_numbers_over_the_games_and_priorities();
     test_numbers_places();

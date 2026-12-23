@@ -27,7 +27,7 @@ from kfc.archive import ResourceKey
 from kfc.blob import Decoder
 from kfc.blobwrite import Encoder
 
-from . import blocks as B, clipops as CO, clips as C, cookpaths as CP, furniture as F, graphgen as G, retarget as RT, skeleton as K
+from . import blocks as B, clipops as CO, clips as C, cookpaths as CP, furniture as F, graphgen as G, posestack as PS, retarget as RT, skeleton as K
 from .gltfdoc import Doc
 
 TOOL = "animcook"
@@ -433,6 +433,11 @@ class Run:
             masks = comp.masks
             if st.get("flightRoles") is not None:
                 info["flightRoles"] = self.flight_roles(st, info["states"], comp.clips)
+        info["poses"], said, refused = PS.check(value, len(sk.names), raw="raw" in st)
+        if refused:
+            raise RecipeError(f"graph {name}: {said}")
+        if said:
+            info["warnings"].append(f"graph {name}: {said}")
         raw = self.encode(GRAPH, value)
         self.emit(f"graph_{name}", GRAPH, guid, raw, st.get("mode", "new"))
         for mname, mg, mv in masks:
@@ -441,7 +446,7 @@ class Run:
             info["furniture"] = self.furniture(comp, st, sk, guid, raw)
         side = dict(info, format=1, tool=TOOL, guid=guid, skeleton=sk.guid, mod=self.mod)
         self.files[f"{self.out}/{name}.graph.json"] = json.dumps(side, indent=1).encode() + b"\n"
-        return {"op": "graph", "name": name, "guid": guid, "bytes": len(raw), "ok": True, **{k: info[k] for k in ("nodes", "warnings") if k in info}, "states": len(info.get("states", {})), "nested": info.get("nested", False)}
+        return {"op": "graph", "name": name, "guid": guid, "bytes": len(raw), "ok": True, **{k: info[k] for k in ("nodes", "warnings", "poses") if k in info}, "states": len(info.get("states", {})), "nested": info.get("nested", False)}
 
     def furniture(self, comp, st, sk, guid, raw):
         """What Kiln.Blocks checks of a lid's or a door's graph (furniture.metadata): the bytes this cook made for it, and from what."""
