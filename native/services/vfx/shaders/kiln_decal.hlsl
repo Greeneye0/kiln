@@ -2,6 +2,9 @@
 // Kiln's ground decal: a root entry with no child. One record in the game's decal list while it lives, as kiln_light puts one light in
 // the point light list. The game sorts the list (ascending, a higher key paints on top), culls it into clusters and blends it into the
 // surface in its lighting pass, so a decal gets the scene's normal light and shadow. Parameters: kiln_vfx_params.h, KD_*.
+// Built a second time with KILN_DECAL_GRASS (kiln_decal_grass.spv, for a decal with flattenGrass above 0): the same record, and one more in
+// the list the game's grass scattering reads, as the game's boss decals write it. That pass shrinks every grass instance inside the box by
+// mix(1, the material's scatter map, color.a); the map is 0 where the image is painted (cook/material.cpp).
 #include "kiln_vfx.hlsl"
 
 // One step of a small integer mix, so the yaw depends on every word of the place and of the block.
@@ -31,6 +34,15 @@ void kStoreRow(uint base, float3 axis, float half, float3 centre)
     float4 full = float4(row, dot(row, -centre));
     g_decalList.Store4(base, asuint(full));
 }
+
+#ifdef KILN_DECAL_GRASS
+void kStoreGrassRow(uint base, float3 axis, float half, float3 centre)
+{
+    float3 row = axis / half;
+    float4 full = float4(row, dot(row, -centre));
+    g_grassDecalList.Store4(base, asuint(full));
+}
+#endif
 
 [numthreads(32, 1, 1)]
 void cs_main(uint3 id : SV_DispatchThreadID)
@@ -115,6 +127,38 @@ void cs_main(uint3 id : SV_DispatchThreadID)
                 g_decalSortData.Store(n * 8 + 4, n);
             }
         }
+#ifdef KILN_DECAL_GRASS
+        // The grass record: the same box and material. Its alpha is how hard the grass goes down now, so it follows the fades and the
+        // play's alpha but not the image's own, and a decal that paints nothing can still clear grass. The game widens the sphere it
+        // culls with, and keys these by their distance to the camera (the factors of overlapping decals multiply: no order to keep).
+        float flatten = kParamF(p.params + KD_FLATTEN);
+        float weight = saturate(saturate(flatten) * play.alpha * fade);
+        float grassRadius = radius + kUpdateF(KU_GRASS_DECAL_SIZE_OFFSET);
+        if (kFinite(float3(flatten, grassRadius, yaw)) && weight > 0.0f && all(half > 1.0e-6f) && kFinite(centre) &&
+            all(abs(centre) < (float)KILN_VFX_MAX_WORLD) && !kCulled(centre, grassRadius)) {
+            uint counterOff = kUpdateU(KU_GRASS_DECAL_COUNT);
+            uint n = kCounterAdd(counterOff, 1u);
+            if (n >= kUpdateU(KU_GRASS_DECAL_CAP)) {
+                kCounterAdd(counterOff, KILN_MINUS_ONE);
+            } else {
+                float s = sin(yaw), c = cos(yaw);
+                float3 relative = kCameraRelative(centre);
+                uint base = n * KD_RECORD_STRIDE;
+                kStoreGrassRow(base + 0x00, kQuatRotate(instRotation, float3(c, 0.0f, -s)), half.x, relative);
+                kStoreGrassRow(base + 0x10, kQuatRotate(instRotation, float3(s, 0.0f, c)), half.y, relative);
+                kStoreGrassRow(base + 0x20, kQuatRotate(instRotation, float3(0.0f, -1.0f, 0.0f)), half.z, relative);
+                g_grassDecalList.Store4(base + 0x30, asuint(float4(centre, grassRadius)));
+                g_grassDecalList.Store4(base + 0x40, asuint(float4(0.0f, 0.0f, 0.0f, weight)));
+                g_grassDecalList.Store4(base + 0x50, uint4(0u, 0u, 0u, 0u));
+                g_grassDecalList.Store(base + 0x60, material);
+                g_grassDecalList.Store(base + 0x64, kParamU(p.params + KD_NORMAL_FADE));
+                g_grassDecalList.Store(base + 0x68, 0u);
+                g_grassDecalList.Store(base + 0x6c, 0u);
+                g_grassDecalSortData.Store(n * 8, asuint(length(relative)));
+                g_grassDecalSortData.Store(n * 8 + 4, n);
+            }
+        }
+#endif
     }
 
     if (p.phase != KP_DRAW_ONLY && alive) {

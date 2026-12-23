@@ -22,6 +22,8 @@ LIGHTS = (1, 9)
 LIGHT_SORT = (1, 10)
 DECALS = (1, 35)        # ForwardDecalData, stride 112
 DECAL_SORT = (1, 36)    # {u32 key, u32 index}
+GRASS = (1, 12)         # the decals that flatten scattered grass: ForwardDecalData too
+GRASS_SORT = (1, 11)
 EMITTERS = (1, 13)
 MESHES = (1, 17)
 CHUNKS = (1, 39)
@@ -33,7 +35,7 @@ COUNTERS = (0, 2)
 # VfxUpdateBuffer
 KU = dict(time_step=0x004, split=0x008, emitter_count=0x220, cap=0x224, cap_unlit=0x228, cap_lit=0x22c, cap_shaded=0x230,
           count=0x234, count_unlit=0x238, count_lit=0x23c, count_shaded=0x240, light_cap=0x25c, light_count=0x260,
-          decal_cap=0x264, decal_count=0x268,
+          decal_cap=0x264, decal_count=0x268, grass_cap=0x26c, grass_count=0x270, grass_size_offset=0x28c,
           exposure_correction=0x288, camera_position=0x294, camera_world=0x2a4, camera_orientation=0x2d0, frustum=0x2e0,
           wind_direction=0x2b4, sun_direction=0x330)
 
@@ -70,7 +72,7 @@ class World:
     """One instance of one VFX, on its own buffers."""
 
     def __init__(self, entries, seed=1, cap=256, light_cap=64, split=False, dt=1 / 60, position=(10.0, 20.0, 30.0),
-                 prepare=None, meshes=None, resource=None, n_instances=1, decal_cap=64):
+                 prepare=None, meshes=None, resource=None, n_instances=1, decal_cap=64, grass_cap=64):
         self.entries = entries
         self.rand = random.Random(seed)
         self.parity = 0
@@ -190,7 +192,7 @@ class World:
         self.buf[COUNTERS].data.extend(b"\0" * 64)
         base = counter + 64
         self.draw_counters = dict(count=base, count_unlit=base + 4, count_lit=base + 8, count_shaded=base + 12, light=base + 16,
-                                  decal=base + 20)
+                                  decal=base + 20, grass=base + 24)
         for k in ("count", "count_unlit", "count_lit", "count_shaded"):
             up.put_u32(KU[k], self.draw_counters[k])
         up.put_u32(KU["light_count"], self.draw_counters["light"])
@@ -198,6 +200,10 @@ class World:
         up.put_u32(KU["decal_cap"], decal_cap)
         self.buf[DECALS] = Buffer("decals", 112 * max(decal_cap, 1))
         self.buf[DECAL_SORT] = Buffer("decalSort", 8 * max(decal_cap, 1))
+        up.put_u32(KU["grass_count"], self.draw_counters["grass"])
+        up.put_u32(KU["grass_cap"], grass_cap)
+        self.buf[GRASS] = Buffer("grassDecals", 112 * max(grass_cap, 1))
+        self.buf[GRASS_SORT] = Buffer("grassDecalSort", 8 * max(grass_cap, 1))
         for k in ("cap", "cap_unlit", "cap_lit", "cap_shaded"):
             up.put_u32(KU[k], cap)
         up.put_u32(KU["light_cap"], light_cap)
@@ -478,9 +484,12 @@ def light_block(lifetime=0.0, fade_in=0.0, fade_out=0.0, radius=6.0, brightness=
 
 
 def decal_block(material=7, lifetime=0.0, fade_in=0.0, fade_out=0.0, half=(0.5, 0.5, 0.25), color=(1.0, 1.0, 1.0, 1.0),
-                normal_fade=0.8, offset=(0.0, 0.0, 0.0), yaw=(0.0, 0.0), seed=0x1234):
-    """The KD_* block cook/build.cpp writes. material: the word the game patches (a material index; 0 = not loaded)."""
-    b = bytearray(P["KD_BLOCK_SIZE"])
+                normal_fade=0.8, offset=(0.0, 0.0, 0.0), yaw=(0.0, 0.0), seed=0x1234, flatten=None):
+    """The KD_* block cook/build.cpp writes. material: the word the game patches (a material index; 0 = not loaded).
+    flatten: the block of the grass module (kiln_decal_grass), one word longer."""
+    b = bytearray(P["KD_BLOCK_SIZE"] if flatten is None else P["KD_GRASS_BLOCK_SIZE"])
+    if flatten is not None:
+        struct.pack_into("<f", b, P["KD_FLATTEN"], flatten)
     struct.pack_into("<I", b, P["KD_VERSION"], P["KILN_VFX_ABI"])
     struct.pack_into("<I", b, P["KD_MATERIAL"], material)
     struct.pack_into("<f", b, P["KD_LIFETIME"], lifetime)
