@@ -23,6 +23,7 @@
 //!   tool's own text. [`cook_due`] is the launcher's whole cook: the active profile applied first, the game's lock held
 //!   ([`crate::state::lock_game`]: no start and no other cook of this game meanwhile), the due mods cooked from scratch.
 
+use crate::mod_package::PREV_PREFIX;
 use crate::cooktools::CookTools;
 use crate::game::GameInstall;
 use crate::semver::{SemVersion, VersionRange};
@@ -974,8 +975,6 @@ struct SetAside {
     _replaced: Option<crate::library::TempDir>,
 }
 
-const PREV_PREFIX: &str = ".kiln-cooked-prev-";
-
 #[cfg(test)]
 thread_local! {
     /// The next [`SetAside::restore`] on this thread fails, as a sharing violation or a permission would.
@@ -1319,10 +1318,12 @@ impl SetAside {
         note(self.put_back_tree(&cooked));
         let patience = Patience::new(HELD_WAIT);
         if let Some(game) = game {
-            for (file, _) in receipts_of(game, dir) {
+            // one that is as it was is not touched: no moment without it (a launcher killed here), no space needed
+            let (same, others): (Vec<_>, Vec<_>) = self.receipts.iter().partition(|(f, b, _)| std::fs::read(f).is_ok_and(|now| now == *b));
+            for (file, _) in receipts_of(game, dir).into_iter().filter(|(f, _)| !same.iter().any(|(s, ..)| s == f)) {
                 let _ = patience.with(|| std::fs::remove_file(&file));
             }
-            for (file, bytes, _) in &self.receipts {
+            for (file, bytes, _) in others {
                 note(patience.with(|| crate::util::write_atomic_exclusive(file, bytes)));
             }
         }
@@ -1690,10 +1691,11 @@ pub fn package_content(install: &GameInstall, package: &Path) -> Result<(crate::
 
 /// After a cook of a package's folder: the cook changed the package's own files there (a manifest or material blocks
 /// its author did not ship as a cook writes them). Kiln.Host would unpack the package again at the start, and the
-/// cook's files with it: the folder is unpacked again now, and the sentence that says so comes back.
+/// cook's files with it: the folder is unpacked again now, and the sentence that says so comes back. A set-aside that
+/// could not go yet (another program has a file of it open) is no such change: [`mend`] and the next cook see to it.
 pub fn package_changed(package: &Path, folder: &Path) -> Option<String> {
     let c = crate::mod_package::content(package).ok()?;
-    if c.complete(folder) {
+    if c.holds(folder, true) {
         return None;
     }
     let again = c.unpack(package, folder).err().map(|e| format!(" (unpacking it again failed: {})", e.message)).unwrap_or_default();
@@ -2755,6 +2757,52 @@ mod tests {
             content.unpack(&package, &folder).unwrap(); // what a cook does next
             assert_eq!(check_receipts(&game, &folder), (2, true), "{left}");
         }
+
+        // the old files could not be put back (another program has one open): neither the end of that cook nor the next
+        // one, nor `kiln cook` in a console, unpacks the package over them
+        let install = GameInstall { id: "g".into(), kind: crate::game::GameKind::Client, path: game.clone(), exe: "enshrouded.exe".into(),
+            app_id: crate::CLIENT_APP_ID, library: None, platform: crate::game::Platform::Proton, prefix: None, build_id: Some("1".into()),
+            exe_sha256: None, steam_flavor: None, path_mode: crate::game::PathMode::Copy, source: "manual".into() };
+        cook_mods(&install, std::slice::from_ref(&job), Ok(()), &mut |job, _| {
+            drop(set_aside(&job.folder, Some(&game)).unwrap());
+            std::fs::create_dir_all(cooked.join("sub")).unwrap();
+            std::fs::write(cooked.join("a.bin"), b"half").unwrap();
+            (false, "stopped".into())
+        }, &mut |_, _, _, _| {}, &|| false).unwrap();
+        assert_eq!(left_over(&folder).len(), 1, "the only cooked files there are");
+        content.unpack(&package, &folder).unwrap();
+        assert!(!content.complete(&folder), "Kiln.Host would unpack it again: it counts as due");
+        mend(&game, &job, &|| false);
+        assert!(content.complete(&folder) && check_receipts(&game, &folder) == (2, true));
+        // what else lies there is still a reason to unpack it again
+        std::fs::create_dir_all(folder.join("assets/.other")).unwrap();
+        content.unpack(&package, &folder).unwrap();
+        assert!(!folder.join("assets/.other").exists());
+    }
+
+    /// A stopped cook puts a receipt back only when it is not as it was: one that is never leaves its place, so a launcher
+    /// killed there, or a full disk, costs the mod none of its cooked files.
+    #[test]
+    fn a_receipt_the_cook_did_not_write_is_not_touched_by_putting_back() {
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-receipt-kept").unwrap();
+        let (game, folder) = cooked_mod(d.path());
+        let receipt = receipts_of(&game, &folder)[0].0.clone();
+        let written = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        std::fs::OpenOptions::new().write(true).open(&receipt).unwrap().set_modified(written).unwrap();
+        let kept = set_aside(&folder, Some(&game)).unwrap();
+        kept.restore(&folder, Some(&game)).unwrap();
+        assert_eq!(std::fs::metadata(&receipt).unwrap().modified().unwrap(), written);
+        // one it wrote over, and one it made, are put right as before
+        let bytes = std::fs::read(&receipt).unwrap();
+        let kept = set_aside(&folder, Some(&game)).unwrap();
+        let mut other: Receipt = serde_json::from_slice(&bytes).unwrap();
+        other.files.insert("cooked/new.bin".into(), "00".into());
+        for f in [receipt.clone(), receipts_dir(&game).join("new.json")] {
+            crate::util::write_json_atomic(&f, &other).unwrap();
+        }
+        kept.restore(&folder, Some(&game)).unwrap();
+        assert_eq!(std::fs::read(&receipt).unwrap(), bytes);
+        assert_eq!((receipts_of(&game, &folder).len(), check_receipts(&game, &folder)), (1, (1, true)));
     }
 
     /// Windows moves and removes no file another program has open, and no folder with one in it (a virus scanner reads
