@@ -2058,7 +2058,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
 
     // The side panel's foot at the sizes where it runs out of room, for the two states the four-button test above does not
     // draw: the owner's reset question over Keep and Reset (it ran over the heading at 150 %, and over the action's text at
-    // 100 % with 140 % text on a 16:10 screen), and a capture (Cancel and Unbind; its "Press a key" line was left out at
+    // 100 % with 140 % text on a 16:10 screen), and a capture (Add a second key, Cancel and Unbind; its "Press a key" line was left out at
     // 150 %). The question stays under the heading's last line and the text over it, and over its buttons; a capture keeps a
     // line of what to press; the buttons stay in the panel.
     [Theory]
@@ -2124,9 +2124,9 @@ public sealed unsafe class KeysPageClashTests : IDisposable
             texts = Panel();
             var press = texts.Where(t => t.Style == (uint)GameTextStyle.UiBody && t.ColorToken == UiToken.Sub).ToArray();
             Assert.NotEmpty(press);  // "Press a keyboard key to bind …", at least its first line
-            var cancel = Buttons(2);  // Cancel, Unbind
-            Assert.True(cancel >= HeadingBottom(texts) - 0.5f, $"Cancel at {cancel} over the heading's bottom {HeadingBottom(texts)}");
-            Assert.True(press.Max(t => t.Y) + KitLine(24) <= cancel + 0.5f, $"'{press[^1].Text}' runs into Cancel at {cancel}");
+            var first = Buttons(3);  // Add a second key, Cancel, Unbind
+            Assert.True(first >= HeadingBottom(texts) - 0.5f, $"the first button at {first} over the heading's bottom {HeadingBottom(texts)}");
+            Assert.True(press.Max(t => t.Y) + KitLine(24) <= first + 0.5f, $"'{press[^1].Text}' runs into the first button at {first}");
         }
         finally
         {
