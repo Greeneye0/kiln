@@ -65,8 +65,8 @@ public static partial class Audio
 
     /// <summary>
     /// Calls <paramref name="handler"/> for every sound the game is about to start on this client, before it starts:
-    /// footsteps and hooves, hits, what an animation plays, the interface, music. Kiln's and mods' own
-    /// <see cref="Kiln.Sound.Play"/> calls are not reported. The handler may change <see cref="GameSoundEvent.Volume"/>;
+    /// footsteps and hooves, hits, what an animation plays, the interface, music. Sounds Kiln and mods play through
+    /// <see cref="Kiln.Sound"/> are not reported. The handler may change <see cref="GameSoundEvent.Volume"/>;
     /// that is how one creature's one sound is made quiet. It runs on the thread the game starts the sound on, inside the
     /// game's call: decide at once (no waiting, no game calls; compare with values you already hold). An exception it
     /// throws is logged once and the handler stays. Dispose the result to stop; the handler also ends when the mod

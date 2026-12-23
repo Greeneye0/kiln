@@ -276,8 +276,8 @@ Older builds of the native audio service supply only the clip identity. With tho
 
 ## The sounds the game starts (`Audio.OnGameSound`, since 0.2.0-dev.33.28)
 `Audio.OnGameSound(handler)` calls a mod for every sound the game itself is about to start on this client, before it
-starts: footsteps and hooves, hits, what an animation plays, the interface, music. Kiln's and mods' own `Sound.Play`
-calls are not in it. The handler reads which cue, whose sound it is and where, and may change `Volume` for that one
+starts: footsteps and hooves, hits, what an animation plays, the interface, music. Sounds Kiln and mods play through
+`Sound` are not in it. The handler reads which cue, whose sound it is and where, and may change `Volume` for that one
 sound:
 
 ```csharp
