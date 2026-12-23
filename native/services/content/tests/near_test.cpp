@@ -47,6 +47,12 @@ public:
     std::vector<std::pair<uintptr_t, uintptr_t>> hidden;  // [from, to) query() calls free and reserve() refuses
     uint64_t clock = 0, queries = 0, reserves = 0, commits = 0, cost_us = 1;
     uintptr_t front_hint = 0;  // the lowest address front() may return
+    // Optional stock Wine 9.0 allocator model: requests that fit inside [wine_top_base, wine_top_end) go there
+    // bottom-up (Wine's 31 MB top reserved area); larger ones fall back to mmap_top (top-down when mmap_top_down is
+    // true, bottom-up when false, as with legacy_va_layout=1). All 0 by default, leaving bottom-up tests untouched.
+    uintptr_t wine_top_base = 0, wine_top_end = 0;
+    uintptr_t mmap_top = 0;
+    bool mmap_top_down = true;
     bool fail_commit = false, refuse_reserve = false;
     std::vector<uintptr_t> asked;  // every address query() was called with
 
@@ -119,17 +125,98 @@ public:
         return at >= it->first && at + n <= it->first + it->second;
     }
 
+    bool is_free_all(uintptr_t at, uintptr_t n) const {
+        if (!is_free(at, n)) return false;
+        for (const auto& [hf, ht] : hidden)
+            if (at < ht && at + n > hf) return false;
+        return true;
+    }
+
+    uintptr_t find_bottom_up(uintptr_t start, uintptr_t limit_end, uintptr_t n, bool check_hidden) const {
+        uintptr_t a = std::max(lim.lowest, (start + lim.granularity - 1) & ~(lim.granularity - 1));
+        for (;;) {
+            if (a + n < a || a + n > limit_end) return 0;
+            bool ok = is_free(a, n);
+            uintptr_t bump = 0;
+            if (!ok) {
+                auto it = used.upper_bound(a);
+                if (it != used.begin()) {
+                    --it;
+                    if (it->first + it->second > a) bump = it->first + it->second;
+                }
+                if (!bump) {
+                    auto next = used.lower_bound(a);
+                    if (next != used.end() && next->first < a + n) bump = next->first + next->second;
+                }
+            }
+            if (check_hidden) {
+                for (const auto& [hf, ht] : hidden) {
+                    if (hf < a + n && ht > a) {
+                        ok = false;
+                        bump = std::max(bump, ht);
+                    }
+                }
+            }
+            if (ok) return a;
+            if (!bump) return 0;
+            const uintptr_t next_a = (bump + lim.granularity - 1) & ~(lim.granularity - 1);
+            if (next_a <= a) return 0;
+            a = next_a;
+        }
+    }
+
+    uintptr_t find_top_down(uintptr_t top_end, uintptr_t n) const {
+        uintptr_t hi = std::min(top_end, lim.highest + 1) & ~(lim.granularity - 1);
+        while (hi >= n + lim.lowest) {
+            const uintptr_t lo = (hi - n) & ~(lim.granularity - 1);
+            bool blocked = false;
+            uintptr_t max_start = 0;
+            auto it = used.lower_bound(lo + n);
+            if (it != used.begin()) {
+                --it;
+                if (it->first + it->second > lo) {
+                    blocked = true;
+                    max_start = it->first;
+                }
+            }
+            for (const auto& [hf, ht] : hidden) {
+                if (hf < lo + n && ht > lo) {
+                    blocked = true;
+                    max_start = std::max(max_start, hf);
+                }
+            }
+            if (!blocked) return lo;
+            const uintptr_t next_hi = max_start & ~(lim.granularity - 1);
+            if (next_hi >= hi) break;
+            hi = next_hi;
+        }
+        return 0;
+    }
+
     uintptr_t front(uintptr_t n) override {
         n = round(n);
-        uintptr_t a = std::max(lim.lowest, (front_hint + lim.granularity - 1) & ~(lim.granularity - 1));
-        for (;;) {
-            if (a + n > lim.highest + 1) return 0;
-            if (is_free(a, n)) return a;
-            auto it = used.upper_bound(a);
-            if (it == used.begin()) return 0;
-            --it;
-            a = (it->first + it->second + lim.granularity - 1) & ~(lim.granularity - 1);
+        if (wine_top_base < wine_top_end && n <= wine_top_end - wine_top_base) {
+            if (const uintptr_t p = find_bottom_up(wine_top_base, wine_top_end, n, true)) return p;
         }
+        if (mmap_top) {
+            if (mmap_top_down) return find_top_down(mmap_top, n);
+            return find_bottom_up(mmap_top, lim.highest + 1, n, true);
+        }
+        return find_bottom_up(front_hint, lim.highest + 1, n, false);
+    }
+
+    // Simulates Wine's anon_mmap_alloc(n + granularity) + unmap_extra_space(): allocates n bytes from mmap_top and
+    // leaves a 64 KB free scrap between consecutive large allocations.
+    uintptr_t mmap_take(uintptr_t n) {
+        n = round(n);
+        const uintptr_t p = mmap_top_down ? find_top_down(mmap_top, n + lim.granularity)
+                                          : find_bottom_up(mmap_top, lim.highest + 1, n + lim.granularity, true);
+        if (!p) {
+            std::printf("SimSpace: mmap_take(%llx) out of space\n", (unsigned long long)n);
+            std::abort();
+        }
+        take(p, n);
+        return p;
     }
 
     uint64_t now_us() override { return clock; }
@@ -176,6 +263,21 @@ public:
         used.erase(r.base);
         if (at > r.base) used[r.base] = at - r.base;
         if (at + n < r.base + r.size) used[at + n] = r.base + r.size - (at + n);
+    }
+    // [at, at + n) becomes free across any number of used regions.
+    void punch_range(uintptr_t at, uintptr_t n) {
+        const uintptr_t end = at + n;
+        auto it = used.lower_bound(at);
+        if (it != used.begin()) {
+            auto prev = std::prev(it);
+            if (prev->first + prev->second > at) it = prev;
+        }
+        while (it != used.end() && it->first < end) {
+            const uintptr_t rb = it->first, re = rb + it->second;
+            it = used.erase(it);
+            if (rb < at) used[rb] = at - rb;
+            if (re > end) used[end] = re - end;
+        }
     }
 };
 
@@ -813,6 +915,275 @@ static void test_optional() {
     CHECK(sp.queries == q2, "and not repeated for the neighbourhood");
 }
 
+// Windows boot reservations must remain bit-for-bit identical before and after the Wine changes.
+static void test_windows_unchanged() {
+    std::printf("== Windows layouts: exact boot reservations unchanged\n");
+    using Pairs = std::vector<std::pair<uintptr_t, uintptr_t>>;
+    const auto snapshot = [](const NearMemory& nm) {
+        Pairs out;
+        for (const auto& a : nm.arenas()) out.emplace_back(a.base, a.size);
+        return out;
+    };
+    const auto expect = [&](const Pairs& got, const Pairs& want, const char* label) {
+        CHECK(got.size() == want.size(), "%s: arena count %zu != %zu", label, got.size(), want.size());
+        for (size_t i = 0; i < std::min(got.size(), want.size()); ++i) {
+            CHECK(got[i] == want[i], "%s[%zu]: (%llx, %llx) != (%llx, %llx)", label, i,
+                  (unsigned long long)got[i].first, (unsigned long long)got[i].second,
+                  (unsigned long long)want[i].first, (unsigned long long)want[i].second);
+        }
+    };
+    const Config cfg;
+    // 1. Default low front (0x20000000)
+    {
+        SimSpace sp;
+        sp.front_hint = 0x20000000;
+        sp.take(0x10000000, 0x2000000);
+        Logs lg;
+        NearMemory nm = make(sp, lg, cfg);
+        nm.boot();
+        Pairs want = {{0x78000000, 128 * MB}};
+        for (uintptr_t i = 0; i < 7; ++i) want.emplace_back(0x100000000ull + i * cfg.ladder_stride, 128 * MB);
+        expect(snapshot(nm), want, "windows default");
+    }
+    // 2. Native Windows 11 server front (0x2C838B70000): low arena + 7 high arenas + 16 MB pre-start spare
+    {
+        SimSpace sp;
+        sp.front_hint = 0x2C838B70000ull;
+        Logs lg;
+        NearMemory nm = make(sp, lg, cfg);
+        nm.boot();
+        Pairs want = {{0x78000000, 128 * MB}};
+        for (uintptr_t i = 0; i < 7; ++i) want.emplace_back(0x2C838B70000ull + i * cfg.ladder_stride, 128 * MB);
+        want.emplace_back(0x2C838B70000ull - cfg.ladder_stride, 16 * MB);
+        expect(snapshot(nm), want, "windows 11 high front");
+    }
+    // 3. 64 GB runtime reservation above 4 GB
+    {
+        SimSpace sp;
+        sp.take(0x100000000ull, 0x1000000000ull);
+        sp.take(0x1100010000ull, 0x10000);
+        Logs lg;
+        NearMemory nm = make(sp, lg, cfg);
+        nm.boot();
+        Pairs want = {{0x78000000, 128 * MB}};
+        for (uintptr_t i = 0; i < 7; ++i) want.emplace_back(0x1100020000ull + i * cfg.ladder_stride, 128 * MB);
+        expect(snapshot(nm), want, "windows 64 GB blocker");
+    }
+    // 4. 32-bit address space
+    {
+        SimSpace sp;
+        sp.lim.highest = 0xFFFEFFFF;
+        Logs lg;
+        NearMemory nm = make(sp, lg, cfg);
+        nm.boot();
+        expect(snapshot(nm), Pairs{{0x78000000, 128 * MB}}, "windows 32-bit");
+        CHECK(lg.warnings() == 0, "windows 32-bit: no warning");
+    }
+    // 5. Wine 11.0 (GE-Proton) server layout: bottom-up front at 0x0F530000, image/modules up to 0x1E1E00000.
+    //    Must produce the exact same reservations before and after (low 0x70000000, 7 rungs from 0x1E1E00000,
+    //    16 MB midpoint spare at 0x128F00000).
+    {
+        SimSpace sp;
+        sp.front_hint = 0x0F530000;
+        sp.take(0x78000000, 0x10000);
+        sp.take(0x13F000000ull, 0x1E1E00000ull - 0x13F000000ull);
+        Logs lg;
+        NearMemory nm = make(sp, lg, cfg);
+        nm.boot();
+        Pairs want = {{0x70000000, 128 * MB}};
+        for (uintptr_t i = 0; i < 7; ++i) want.emplace_back(0x1E1E00000ull + i * cfg.ladder_stride, 128 * MB);
+        want.emplace_back(0x128F00000ull, 16 * MB);
+        expect(snapshot(nm), want, "wine 11.0 server");
+        CHECK(lg.warnings() == 0, "wine 11.0 server: no warning");
+        const uint64_t q = sp.queries;
+        const uintptr_t buff = nm.alloc(0x8BC4DA60ull, 804816);
+        check_alloc(sp, cfg, buff, 0x8BC4DA60ull, 804816, "wine 11.0 server buff mirror");
+        CHECK(buff >= 0x70000000ull && buff < 0x78000000ull, "served from low arena (%llx)", (unsigned long long)buff);
+        CHECK(sp.queries == q, "wine 11.0 server: 0 scans");
+    }
+    // 6. Wine 11.0 (GE-Proton) client layout: bottom-up front at 0x094C0000, image/modules up to 0x1E2A50000,
+    //    exact same boot reservations, and runtime 2 MB arena around 0x20000000000 serves small + 832 KB chunks.
+    {
+        SimSpace sp;
+        sp.front_hint = 0x094C0000;
+        sp.take(0x78000000, 0x10000);
+        sp.take(0x13F000000ull, 0x1E2A50000ull - 0x13F000000ull);
+        Logs lg;
+        NearMemory nm = make(sp, lg, cfg);
+        nm.boot();
+        Pairs want = {{0x70000000, 128 * MB}};
+        for (uintptr_t i = 0; i < 7; ++i) want.emplace_back(0x1E2A50000ull + i * cfg.ladder_stride, 128 * MB);
+        want.emplace_back(0x129520000ull, 16 * MB);
+        expect(snapshot(nm), want, "wine 11.0 client");
+        CHECK(lg.warnings() == 0, "wine 11.0 client: no warning");
+        check_alloc(sp, cfg, nm.alloc(0x2000924C6A0ull, 2112), 0x2000924C6A0ull, 2112, "wine 11.0 client small");
+        check_alloc(sp, cfg, nm.alloc(0x2000183E850ull, 804816), 0x2000183E850ull, 804816, "wine 11.0 client buff mirror");
+    }
+}
+
+// Measured Wine 9.0 dedicated server layout: small VirtualAlloc(NULL) returns 0x7FFFFFD00000 inside Wine's 31 MB top
+// reserved area, while >= 64 MB falls through to Linux top-down mmap at 0x705A77FF0000. CoreCLR then reserves 16 GB
+// (or 2.5 GB under a tight ulimit -v) and game pools + the 490 MB resource block + hidden native mappings fill the space.
+static void test_wine_measured_boot() {
+    std::printf("== Wine 9.0 measured layout: front at top, game data far below in top-down mmap\n");
+    for (const uintptr_t clr_gc_size : {16 * GB, 5 * GB / 2}) {
+        SimSpace sp;
+        sp.wine_top_base = 0x7FFFFFD00000ull;
+        sp.wine_top_end = 0x7FFFFFFF0000ull;
+        sp.mmap_top = 0x705A77FF0000ull;
+        sp.mmap_top_down = true;
+        // Native Linux .so mappings sit just above mmap_top, leaving small gaps (1..32 MB) above the main frontier.
+        sp.hidden.emplace_back(0x705A77FF0000ull, 0x705A89AA0000ull);
+        sp.hidden.emplace_back(0x705A8BAA0000ull, 0x705A90C80000ull);
+        sp.hidden.emplace_back(0x705A91000000ull, 0x705AA0000000ull);
+
+        Logs lg;
+        Config cfg;
+        NearMemory nm = make(sp, lg, cfg);
+        nm.boot();
+        CHECK(sp.commits == 0, "Wine boot commits no pages");
+        CHECK(lg.warnings() == 0, "Wine boot logs no warning (%s)", lg.warning() ? lg.warning()->c_str() : "");
+        size_t near_mmap = 0;
+        for (const auto& a : nm.arenas()) {
+            if (a.base >= 0x705000000000ull && a.base < sp.mmap_top) ++near_mmap;
+            CHECK(a.base < 0x7FFF00000000ull, "no useless spare near Wine top area (%llx)", (unsigned long long)a.base);
+        }
+        CHECK(near_mmap == 7, "7 downward boot arenas placed near Linux mmap frontier (%zu)", near_mmap);
+
+        // Post-boot: CoreCLR GC region range, then Enshrouded server pools and 490 MB read-only resource block.
+        sp.mmap_take(clr_gc_size);
+        const uintptr_t attr_reg = sp.mmap_take(64 * MB);
+        sp.mmap_take(128 * MB);
+        sp.mmap_take(528 * MB);
+        sp.mmap_take(256 * MB);
+        sp.mmap_take(256 * MB);
+        sp.mmap_take(188 * MB);
+        const uintptr_t res_block = sp.mmap_take(490 * MB);
+        const uintptr_t items = res_block + 0x06B3D630ull;
+        const uintptr_t templates = res_block + 0x02F29A30ull;
+        const uintptr_t buff_coll = res_block + 0x0004DA60ull;
+        const uintptr_t world = sp.mmap_take(512 * MB);
+        const uintptr_t impact = sp.mmap_take(256 * MB);
+        // Simulate remaining fragmentation: everything around the game pools is taken (only 64 KB scraps left).
+        sp.fill(impact - 2 * GB, sp.mmap_top, 4 * MB);
+
+        const size_t boot_arenas = nm.arenas().size();
+        // 113 mods' worth of small clones and lists (~1.3 MB across items, templates, world, attributes, impacts)
+        for (int i = 0; i < 600; ++i) {
+            const uintptr_t target = (i % 4 == 0) ? items : (i % 4 == 1) ? templates : (i % 4 == 2) ? world : (i % 8 == 3 ? attr_reg : impact);
+            check_alloc(sp, cfg, nm.alloc(target, 2112), target, 2112, "113-mod small alloc");
+        }
+        // Then the 804,816-byte expanded buff table (832 KB) and its 101,000-byte lookup header (128 KB).
+        const uint64_t q_buff = sp.queries;
+        check_alloc(sp, cfg, nm.alloc(buff_coll, 804816), buff_coll, 804816, "804816-byte buff mirror");
+        CHECK(sp.queries == q_buff, "804816-byte buff mirror served from boot arena with 0 scans (clr=%llu MB)",
+              (unsigned long long)(clr_gc_size >> 20));
+        check_alloc(sp, cfg, nm.alloc(buff_coll, 101000), buff_coll, 101000, "101000-byte buff header");
+        CHECK(nm.arenas().size() == boot_arenas, "all allocations served from boot arenas without adding any (clr=%llu MB)",
+              (unsigned long long)(clr_gc_size >> 20));
+        CHECK(lg.warnings() == 0, "no warning after 113 mods + buff mirror (clr=%llu MB)",
+              (unsigned long long)(clr_gc_size >> 20));
+    }
+}
+
+// Fragmented Wine fallback (no boot arena in reach): hidden Linux mappings look MEM_FREE to VirtualQuery and fail
+// reserve(); only one ~1.1 MB true hole and 64 KB alignment scraps remain. 113 mods' worth of small requests must
+// spill into the 64 KB scraps and leave room in the big hole for the 804,816-byte buff table and its 101 KB header.
+static void test_wine_big_reserve_scraps() {
+    std::printf("== Wine fragmented fallback: small requests cannot starve the 832 KB buff table\n");
+    SimSpace sp;
+    const uintptr_t buff_coll = 0x7055C563DA60ull;
+    const uintptr_t items = buff_coll + 0x06AF0000ull;
+    const uintptr_t templates = buff_coll + 0x02EE0000ull;
+    const uintptr_t fill_lo = (buff_coll - 3 * GB) & ~uintptr_t(0xFFFF);
+    const uintptr_t fill_hi = (buff_coll + 3 * GB) & ~uintptr_t(0xFFFF);
+    sp.fill(fill_lo, fill_hi, 4 * MB);
+
+    // Hidden native Linux mappings (VirtualQuery reports MEM_FREE, VirtualAlloc refuses): matches measured server runs.
+    for (const auto& [off, sz] : std::vector<std::pair<intptr_t, uintptr_t>>{
+             {-0x50000000ll, 448 * MB}, {-0x20000000ll, 256 * MB}, {+0x28000000ll, 192 * MB},
+             {-0x0A000000ll, 64 * MB},  {+0x0E000000ll, 64 * MB},  {+0x42000000ll, 64 * MB}}) {
+        const uintptr_t base = static_cast<uintptr_t>(static_cast<intptr_t>(buff_coll & ~uintptr_t(0xFFFF)) + off);
+        sp.punch_range(base, sz);
+        sp.hidden.emplace_back(base, base + sz);
+    }
+    // One true 1152 KB (1.125 MB) hole nearest the data (outside all hidden ranges) and thirty 64 KB alignment scraps
+    // further out ([-800 MB, -560 MB), also outside all hidden ranges).
+    const uintptr_t big_hole = (buff_coll - 60 * MB) & ~uintptr_t(0xFFFF);
+    sp.punch_range(big_hole, 1152 * KB);
+    for (int i = 0; i < 30; ++i) {
+        const uintptr_t scrap = (buff_coll - 800 * MB + static_cast<uintptr_t>(i) * 8 * MB) & ~uintptr_t(0xFFFF);
+        sp.punch_range(scrap, 64 * KB);
+    }
+
+    Logs lg;
+    Config cfg;
+    NearMemory nm = make(sp, lg, cfg);
+    // 113 mods' worth of small requests (~845 KB total across 400 allocations).
+    for (int i = 0; i < 400; ++i) {
+        const uintptr_t t = (i & 1) ? items : templates;
+        check_alloc(sp, cfg, nm.alloc(t, 2112), t, 2112, "fragmented small alloc");
+    }
+    // The 804,816-byte buff mirror and its 101,000-byte header must still succeed from the preserved big hole.
+    const uintptr_t mirror = nm.alloc(buff_coll, 804816);
+    check_alloc(sp, cfg, mirror, buff_coll, 804816, "fragmented 804816-byte buff mirror");
+    CHECK(mirror >= big_hole && mirror + 804816 <= big_hole + 1152 * KB, "buff mirror lands in the preserved 1.1 MB hole");
+    check_alloc(sp, cfg, nm.alloc(buff_coll, 101000), buff_coll, 101000, "fragmented 101000-byte buff header");
+    CHECK(lg.warnings() == 0, "no warning (%s)", lg.warning() ? lg.warning()->c_str() : "");
+}
+
+// Linux legacy_va_layout=1 under Wine: small allocations still land at Wine's 31 MB top area, while large ones grow
+// bottom-up from 0x2AAAAAAA0000. The boot ladder must start upward from 0x2AAAAAAA0000, not top-down.
+static void test_wine_legacy_va_layout() {
+    std::printf("== Wine with legacy_va_layout=1: bottom-up mmap far below Wine's top area\n");
+    SimSpace sp;
+    sp.wine_top_base = 0x7FFFFFD00000ull;
+    sp.wine_top_end = 0x7FFFFFFF0000ull;
+    sp.mmap_top = 0x2AAAAAAA0000ull;
+    sp.mmap_top_down = false;
+    Logs lg;
+    Config cfg;
+    NearMemory nm = make(sp, lg, cfg);
+    nm.boot();
+    CHECK(lg.warnings() == 0, "legacy_va_layout boot: no warning");
+    size_t high = 0;
+    for (const auto& a : nm.arenas()) {
+        if (a.base >= 0x2AAAAAAA0000ull && a.base < 0x2AB200000000ull) ++high;
+    }
+    CHECK(high == 7, "7 upward arenas placed at 0x2AAAAAAA0000 (%zu)", high);
+    const uintptr_t res = sp.mmap_take(490 * MB);
+    sp.fill(res, res + 4 * GB, 4 * MB);
+    const uint64_t q = sp.queries;
+    check_alloc(sp, cfg, nm.alloc(res + 0x4DA60, 804816), res + 0x4DA60, 804816, "legacy_va_layout buff mirror");
+    CHECK(sp.queries == q, "served from boot arena with 0 scans");
+}
+
+// When boot cannot place any high arena near useful memory on a 64-bit space, log one plain warning and do not leave
+// a bogus spare below the unplaceable top address.
+static void test_wine_unplaceable_ladder_log() {
+    std::printf("== unplaceable high ladder on 64-bit: one plain warning, no bogus spare\n");
+    SimSpace sp;
+    sp.wine_top_base = 0x7FFFFFD00000ull;
+    sp.wine_top_end = 0x7FFFFFFF0000ull;
+    sp.mmap_top = 0x705A77FF0000ull;
+    sp.mmap_top_down = true;
+    // Refuse all large probes and high reservations, while leaving a 32 MB hole at 0x7FFF1FD00000 (smaller than the
+    // 64 MB probe, larger than a 16 MB spare) where old code used to place a useless spare.
+    sp.hidden.emplace_back(0x100000000ull, 0x7FFF1F000000ull);
+    sp.hidden.emplace_back(0x7FFF21000000ull, 0x7FFFFFD00000ull);
+    Logs lg;
+    Config cfg;
+    NearMemory nm = make(sp, lg, cfg);
+    nm.boot();
+    size_t high = 0;
+    for (const auto& a : nm.arenas())
+        if (a.base >= cfg.ladder_floor) ++high;
+    CHECK(high == 0, "no bogus spare placed above 4 GB (%zu)", high);
+    CHECK(lg.warnings() == 1, "one plain warning logged at boot (%d)", lg.warnings());
+    CHECK(contains(lg.warning(), "could not") || contains(lg.warning(), "no room"), "warning explains boot ladder failure: %s",
+          lg.warning() ? lg.warning()->c_str() : "(none)");
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     // every test twice: as Windows answers a query, and as Wine does
@@ -832,6 +1203,11 @@ int main() {
         test_arena_use();
         test_refused_end();
         test_optional();
+        test_windows_unchanged();
+        test_wine_measured_boot();
+        test_wine_big_reserve_scraps();
+        test_wine_legacy_va_layout();
+        test_wine_unplaceable_ladder_log();
     }
     std::printf("near-test: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
