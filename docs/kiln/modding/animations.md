@@ -532,6 +532,7 @@ public sealed class Watching : Mod
     // The nearest player within 12 metres.
     private static WorldPosition? Nearest(WorldPosition from)
     {
+        if (!Capabilities.Is("kiln.players")) return null;
         WorldPosition? best = null;
         var bestSquared = 12.0 * 12.0;
         foreach (var player in Players.All)
