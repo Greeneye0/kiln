@@ -1260,7 +1260,7 @@
       },
       "evidence": [
         "sigdb/symbols/server.d/hooks.json:355",
-        "native/core/src/services/hooks.cpp:794-795",
+        "native/core/src/services/hooks.cpp:788-789",
         "native/services/camera/camera.cpp:398"
       ],
       "confidence": "checked",

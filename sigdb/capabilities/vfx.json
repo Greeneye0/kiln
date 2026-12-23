@@ -64,7 +64,7 @@
           "via": [
             "vfx/CreateInstance"
           ],
-          "at": "native/services/vfx/game.cpp:662-690"
+          "at": "native/services/vfx/game.cpp:650-678"
         }
       ],
       "evidence": [
@@ -102,13 +102,13 @@
       "class": 1,
       "inputs": {
         "literals": [
-          "native/services/vfx/game.cpp:637-638 count limit is the u32 right before the map's count ([map+0x54] vs [map+0x50])"
+          "native/services/vfx/game.cpp:625-626 count limit is the u32 right before the map's count ([map+0x54] vs [map+0x50])"
         ]
       },
       "evidence": [
         "native/services/vfx/boot.cpp:918",
         "native/services/vfx/boot.cpp:1831",
-        "native/services/vfx/game.cpp:637-639"
+        "native/services/vfx/game.cpp:625-627"
       ],
       "confidence": "guess",
       "note": "the VFX resource budget read (count limit and state byte)"
@@ -172,7 +172,7 @@
         {
           "symbol": "vfx/CreateInstance",
           "mode": "steer",
-          "at": "native/services/vfx/game.cpp:654"
+          "at": "native/services/vfx/game.cpp:642"
         }
       ],
       "writes": [
@@ -197,7 +197,7 @@
       ],
       "evidence": [
         "native/services/vfx/game.cpp:277-291",
-        "native/services/vfx/game.cpp:625-661"
+        "native/services/vfx/game.cpp:613-649"
       ],
       "confidence": "checked",
       "note": "the guard looks the GUID up in the scene system's map (reads) and answers 0 instead of calling the game for an unknown one"
@@ -304,7 +304,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/vfx.json:310",
-        "native/services/vfx/game.cpp:678-681",
+        "native/services/vfx/game.cpp:666-669",
         "native/services/vfx/core.cpp:405-411",
         "native/services/vfx/core.cpp:934-954"
       ],
@@ -321,12 +321,12 @@
         {
           "symbol": "vfx/FxStart",
           "mode": "steer",
-          "at": "native/services/vfx/game.cpp:692"
+          "at": "native/services/vfx/game.cpp:680"
         },
         {
           "symbol": "vfx/FxUpdate",
           "mode": "steer",
-          "at": "native/services/vfx/game.cpp:693"
+          "at": "native/services/vfx/game.cpp:681"
         }
       ],
       "writes": [
@@ -337,12 +337,12 @@
             "vfx/FxStart",
             "vfx/FxUpdate"
           ],
-          "at": "native/services/vfx/game.cpp:662-690"
+          "at": "native/services/vfx/game.cpp:650-678"
         }
       ],
       "evidence": [
-        "native/services/vfx/game.cpp:662",
-        "native/services/vfx/game.cpp:679-685",
+        "native/services/vfx/game.cpp:650",
+        "native/services/vfx/game.cpp:667-673",
         "managed/services/Kiln.Vfx/VfxSlots.cs:22"
       ],
       "confidence": "guess",
@@ -432,12 +432,12 @@
         {
           "symbol": "vfx/GpuBufferCreate",
           "mode": "steer",
-          "at": "native/services/vfx/data_store_hook.cpp:162"
+          "at": "native/services/vfx/data_store_hook.cpp:163"
         },
         {
           "symbol": "vfx/OffsetAllocatorInit",
           "mode": "steer",
-          "at": "native/services/vfx/data_store_hook.cpp:158"
+          "at": "native/services/vfx/data_store_hook.cpp:159"
         }
       ],
       "writes": [
@@ -451,11 +451,11 @@
             "native/services/vfx/data_store.h:23 0x80000, the size the descriptor and the allocator's argument must read before either is changed",
             "native/services/vfx/data_store.h:24 0x800, the allocator's blocks argument, compared and left as it is"
           ],
-          "at": "native/services/vfx/data_store_hook.cpp:97"
+          "at": "native/services/vfx/data_store_hook.cpp:98"
         }
       ],
       "evidence": [
-        "native/services/vfx/data_store_hook.cpp:97",
+        "native/services/vfx/data_store_hook.cpp:98",
         "docs/re/vfx.md:1066"
       ],
       "note": "Only when mods bring effects. The allocator gets the bigger size only when the buffer got it. A size the device refuses is asked for once more at the game's own."
@@ -470,11 +470,11 @@
       "confidence": "checked",
       "inputs": {
         "literals": [
-          "native/services/vfx/game.cpp:488 the allocator's u32s from +8: size, blocks, free bytes, used bytes, effects, most so far"
+          "native/services/vfx/data_store.cpp:79 the allocator's u32s from +8: size, blocks, free bytes, used bytes, effects, most so far"
         ]
       },
       "evidence": [
-        "native/services/vfx/game.cpp:488",
+        "native/services/vfx/data_store.cpp:79",
         "docs/re/vfx.md:1066"
       ],
       "note": "plain guarded reads of the store's numbers for kiln.log's lines"
