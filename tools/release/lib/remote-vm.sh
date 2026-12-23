@@ -165,7 +165,7 @@ while read -r l; do
   die "cannot fetch the crates of $l"
 done < <(git ls-files 'Cargo.lock' '*/Cargo.lock')
 relay=$base/$name/relay
-rm -rf -- "$relay" && mkdir -p "$relay"/{req,resp}
+mkdir -p "$relay"/{req,resp}   # (the PC emptied it before this job started)
 [[ -d $base/$name/in/tauri ]] && mkdir -p "$glibc/home/.cache/tauri" && rsync -a "$base/$name/in/tauri/" "$glibc/home/.cache/tauri/"
 # Only what is named here and in in/env: nothing of the job's own settings (targets, package folders, job counts) gets in.
 say "release.sh ${args[*]} ($(nproc) CPUs)"

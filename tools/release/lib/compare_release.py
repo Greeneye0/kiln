@@ -8,7 +8,8 @@ Per file of both folders (a name in one only is a difference):
   pe-equivalent        a PE file (.exe .dll) equal once its Authenticode signature is cut off and what lib/pe_equiv.py
                        blanks (COFF time stamp, checksum, debug directory: PDB id and path; MVID) is blanked
   members-equivalent   an archive (.zip .nupkg .vsix .kiln, .tar.gz/.tgz, .deb, an AppImage's squashfs, an NSIS setup
-                       unpacked with 7z) whose member lists are equal and whose members are equivalent by these rules
+                       unpacked with 7z) whose member lists are equal and whose members are equivalent by these rules. The
+                       program in front of an AppImage's or a setup's files is a member too: "(the program itself)"
   signature            .sig (an updater signature: a new one per signing run) - expected to differ
   derived              SHA256SUMS, latest.json (the manifests hold the .sig), README.txt and nexus/README.txt (sizes,
                        SHA-256 of signed files), kiln.gametypes.json (its DLL's MVID) - compared after dropping
@@ -16,7 +17,7 @@ Per file of both folders (a name in one only is a difference):
   DIFFERENT            anything else
 Every file and archive member that is not byte for byte the same is printed with its class (members of an archive below it).
 Exit 0 when nothing is DIFFERENT. Reads only; unpacks AppImages and setups into a temporary folder."""
-import io, json, os, re, shutil, subprocess, sys, tarfile, tempfile, zipfile
+import io, json, os, re, shutil, struct, subprocess, sys, tarfile, tempfile, zipfile
 from collections import Counter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pe_equiv
@@ -75,12 +76,33 @@ def unpack_dir(root):
                 out[os.path.relpath(p, root)] = open(p, "rb").read()
     return out
 
+PROGRAM = "(the program itself)"
+
+def elf_program(b):
+    """An AppImage's runtime, without the MD5 of the whole file that its section .digest_md5 holds."""
+    b = bytearray(b)
+    shoff, size, n, names = struct.unpack_from("<Q", b, 0x28)[0], *struct.unpack_from("<HHH", b, 0x3A)
+    sec = [struct.unpack_from("<IIQQQQ", b, shoff + i * size) for i in range(n)]
+    for name, _, _, _, off, length in sec:
+        s = sec[names][4] + name
+        if bytes(b[s:b.index(0, s)]) == b".digest_md5":
+            b[off:off + length] = bytes(length)
+    return bytes(b)
+
+def pe_program(b):
+    """A setup up to the end of its last section: what stands before the packed files."""
+    b = pe_equiv.normalize(pe_equiv.unsigned(b))
+    pe = struct.unpack_from("<I", b, 0x3C)[0]
+    n, opt = struct.unpack_from("<H", b, pe + 6)[0], struct.unpack_from("<H", b, pe + 20)[0]
+    return b[:max(sum(struct.unpack_from("<II", b, pe + 24 + opt + 40 * i + 16)) for i in range(n))]
+
 def appimage_members(path, tmp):
     import release  # lib/release.py: where the squashfs starts
     off = release.appimage_offset(path)
     dst = tempfile.mkdtemp(dir=tmp)
     subprocess.run(["unsquashfs", "-q", "-n", "-o", str(off), "-d", os.path.join(dst, "r"), path], check=True, stdout=subprocess.DEVNULL)
     m = unpack_dir(os.path.join(dst, "r"))
+    m[PROGRAM] = elf_program(open(path, "rb").read(off))
     shutil.rmtree(dst)
     return m
 
@@ -88,6 +110,7 @@ def nsis_members(path, tmp):
     dst = tempfile.mkdtemp(dir=tmp)
     subprocess.run(["7z", "x", "-y", "-bso0", "-bsp0", f"-o{dst}", path], check=True)
     m = unpack_dir(dst)
+    m[PROGRAM] = pe_program(open(path, "rb").read())
     shutil.rmtree(dst)
     return m
 
