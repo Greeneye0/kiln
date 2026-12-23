@@ -123,9 +123,10 @@ class Blocks(unittest.TestCase):
         states = next(s for s in B.steps_from_blocks(self.mod, self.mod / "assets") if s["op"] == "graph")["states"]
         self.assertEqual(set(states["x"]["blend"]), {"input", "clips"})
         quiet = {"clip": "Run", "loop": None, "speed": None, "blendIn": None, "blendCurve": None, "sync": None}
-        self.write({"format": 1, "animations": {"a": dict(ANIM, states={"x": quiet, "y": "Run"})}})
+        self.write({"format": 1, "animations": {"a": dict(ANIM, sprint=quiet, states={"x": quiet, "y": "Run"})}})
         states = next(s for s in B.steps_from_blocks(self.mod, self.mod / "assets") if s["op"] == "graph")["states"]
         self.assertEqual(states["x"], states["y"])
+        self.assertEqual(states["Sprint"]["clip"], "golem.Run", "a moving state loops unless it says not to")
 
     def test_a_raw_graph_that_cooked_before_still_cooks(self):
         """A graph written node by node: with a blend inside a blend that stacks more poses than fit, and with a node the count cannot read."""
