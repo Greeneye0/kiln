@@ -27,7 +27,7 @@ var sword = Items.Read(player)!.Slots.First(s => s.IsGear && !s.IsEquipped);
 MoveResult r = await Items.Move(player, sword.Slot, chest);     // a whole stack
 if (r.Succeeded) Log.Info($"entity {r.Changes[0].ItemEntity} is now in {r.Changes[0].To}");   // the same item entity
 
-await Items.Move(chest, slot, player, count: 3);                // 3 of a stack, one item at a time
+await Items.Move(chest, slot, player, count: 3);                // 3 of a stack
 await Items.Move(chest, slot, player, toSlot: SlotId.Of(page, 2));
 MoveResult all = await Items.MoveAll(chest, other);             // the game's own move all
 MoveResult qs = await Items.QuickStack(player, chest);          // the game's own quick stack
@@ -72,6 +72,9 @@ players and the save follow, as after a drag and drop.
 - **Status** is `Done`, `Partial` (only `Done` of `Requested` fit), `NoRoom` (nothing moved), `NotEnough` (`count` is more
   than the stack), `NoInventory`, `SlotChanged` (not a slot of `from`, or empty), `Refused` (equipped; the game refused;
   `Canceled` says a rule or handler did), `Unavailable`, `Dropped`. Game-side outcomes never throw.
+- **Part of a stack** can be any amount (before 0.2.0-dev.33.29 one call stopped at 128 items). On a game build where
+  Kiln cannot find the game's function for a chosen amount, one call still moves at most 128 items of part of a stack:
+  `Move` is `Partial`, a checked move or a move within one owner is `Refused` with nothing moved, and `Message` says so.
 - It runs in the next sim step, in kiln.items' program, like give and take; the task completes on the tick thread one step
   later. A mod that unloads drops its callbacks. `Items.MovesAvailable` says whether this game build has it.
 

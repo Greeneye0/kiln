@@ -209,8 +209,24 @@ void* __fastcall fake_item_find(uint32_t id, void*) {
     return known ? g_item_bytes[id % 8] : nullptr;
 }
 
+// The game's transaction keeps one {src, dst} pair per slot transfer call in an array of 128 that cannot grow
+// (docs/re/items.md section 31): the call after that is error 0x27, before anything is taken. A merge that moves nothing
+// pops its pair again. A new FakeTx starts at none.
+constexpr uint32_t kGamePairs = 128;
+uint32_t g_pair_limit = kGamePairs;
+std::map<const void*, uint32_t> g_pairs;
+bool push_pair(const void* tx) {
+    if (!tx) return true;
+    if (g_pairs[tx] >= g_pair_limit) return false;
+    ++g_pairs[tx];
+    return true;
+}
+void pop_pair(const void* tx) {
+    if (tx) --g_pairs[tx];
+}
+
 // The game's slot transfer: mode 0 moves what fits of the whole stack (item entity and all), 2 moves one item.
-Result12* __fastcall fake_transfer(Result12* out, void*, uint64_t dst, uint64_t src, int32_t mode) {
+Result12* __fastcall fake_transfer(Result12* out, void* tx, uint64_t dst, uint64_t src, int32_t mode) {
     std::memset(out, 0, 12);
     uint8_t* d = stack(static_cast<uint32_t>(dst), static_cast<uint32_t>(dst >> 32));
     uint8_t* s = stack(static_cast<uint32_t>(src), static_cast<uint32_t>(src >> 32));
@@ -223,10 +239,11 @@ Result12* __fastcall fake_transfer(Result12* out, void*, uint64_t dst, uint64_t 
     std::memcpy(&dpide, d + 8, 4);
     if (scount == 0) return out;
     const uint32_t max = *reinterpret_cast<uint16_t*>(g_item_bytes[sitem % 8] + 0x14);
+    if (!push_pair(tx)) return out->error = 0x27, out;
     if (dcount != 0 && (ditem != sitem || spide != 0 || dpide != 0)) return out->error = 0x15, out;
     uint32_t n = std::min(scount, max - dcount);
     if (mode == 2) n = std::min(n, 1u);
-    if (n == 0) return out;
+    if (n == 0) return pop_pair(tx), out;
     const uint32_t ncount = dcount + n, rest = scount - n;
     std::memcpy(d, &sitem, 4);
     std::memcpy(d + 4, &ncount, 4);
@@ -281,6 +298,7 @@ struct FakeTx {
     void* words[0x30] = {};
     void* job_holder[2] = {};
     FakeTx() {
+        g_pairs.erase(this);
         job_holder[0] = g_storage_bytes;  // *ctx = the job; job_storage ignores it
         words[0] = job_holder;
         words[1] = g_item_bytes;
@@ -302,6 +320,7 @@ struct MoveTestFakes {
     kiln::gate::functions::ScopedFake component_map_find;
     kiln::gate::functions::ScopedFake item_find;
     kiln::gate::functions::ScopedFake slot_transfer;
+    kiln::gate::functions::ScopedFake slot_transfer_amount;
     kiln::gate::functions::ScopedFake quick_stack;
     kiln::gate::functions::ScopedFake move_all;
     kiln::gate::functions::ScopedFake tx_ctor;
@@ -357,6 +376,14 @@ void set_slot_transfer(SlotTransferTestFn fn) {
     g_fakes.slot_transfer = kiln::gate::functions::items::slotTransfer::set_fake(
         [fn](void* out, void* tx, uint64_t dst, uint64_t src, int32_t mode) -> void* {
             return fn(static_cast<Result12*>(out), tx, dst, src, mode);
+        });
+}
+using SlotTransferAmountTestFn = Result12*(__fastcall*)(Result12*, void*, uint64_t, uint64_t, uint16_t);
+void set_slot_transfer_amount(SlotTransferAmountTestFn fn) {  // null: a build without it
+    if (!fn) { g_fakes.slot_transfer_amount.reset(); return; }
+    g_fakes.slot_transfer_amount = kiln::gate::functions::items::slotTransferAmount::set_fake(
+        [fn](void* out, void* tx, uint64_t dst, uint64_t src, uint16_t amount) -> void* {
+            return fn(static_cast<Result12*>(out), tx, dst, src, amount);
         });
 }
 void set_quick_stack(QuickStackTestFn fn) {
@@ -3391,10 +3418,11 @@ void checked_move_test() {
 // merge up to the max stack (an item with HasPIDE has no room); otherwise part of a stack onto an occupied cell is error
 // 0x15, and the whole stack (mode 0) or anything into an empty cell moves, swapping with what the destination held.
 uint32_t g_game_calls = 0;
-Result12* __fastcall fake_game_transfer(Result12* out, void*, uint64_t dst, uint64_t src, int32_t mode) {
+Result12* __fastcall fake_game_transfer(Result12* out, void* tx, uint64_t dst, uint64_t src, int32_t mode) {
     std::memset(out, 0, 12);
     ++g_game_calls;
     if (dst == src) return out;
+    if (!push_pair(tx)) return out->error = 0x27, out;
     uint8_t* d = stack(KILN_SLOT_INVENTORY(dst), KILN_SLOT_INDEX(dst));
     uint8_t* s = stack(KILN_SLOT_INVENTORY(src), KILN_SLOT_INDEX(src));
     uint32_t si, sc, sp, di, dc, dp;
@@ -3413,7 +3441,7 @@ Result12* __fastcall fake_game_transfer(Result12* out, void*, uint64_t dst, uint
         uint32_t n = std::min(sp ? 1u : sc, room);
         if (mode == 1) n = std::min(n, sc / 2);
         if (mode == 2) n = std::min(n, 1u);
-        if (n == 0) return out;
+        if (n == 0) return pop_pair(tx), out;
         write(d, di, dc + n, dp);
         write(s, si, sc - n, sp);
         out->value = n;
@@ -3724,6 +3752,270 @@ void within_move_test() {
     r = run(B, KILN_SLOT_ID(B, 0), KILN_SLOT_ID(B, 1), 10);
     check(r.status == KILN_ITEMS_DONE && item_at(B, 1) == WOOD, "within: a storage move its filter allows");
     storage_guards.store(nullptr);
+}
+
+// ------------------------------------------------------------------------------------- part of a large stack ----
+// kiln#415: part of a stack was one transfer per item, so it ended at the transaction's 128 pairs. With the game's custom
+// amount call (items/SlotTransferAmount, docs/re/items.md section 31) it is one call per destination slot; a build
+// without that call keeps the old loop and says what stopped it.
+
+// The custom amount call, as server 26430253 0x1b4950 does it: min(amount, the destination's room, the source's count) in
+// one take and one put, one pair, value 0 also on success. Another item in the destination is 0x1d. With amount 0 it
+// still writes (an empty cell ends with the item id and no count), so kiln.items must never pass 0.
+uint32_t g_amount_calls = 0, g_amount_zero = 0, g_amount_eats = 0;
+Result12* __fastcall fake_amount(Result12* out, void* tx, uint64_t dst, uint64_t src, uint16_t amount) {
+    std::memset(out, 0, 12);
+    ++g_amount_calls;
+    if (!amount) ++g_amount_zero;
+    if (dst == src) return out;
+    uint8_t* d = stack(KILN_SLOT_INVENTORY(dst), KILN_SLOT_INDEX(dst));
+    uint8_t* s = stack(KILN_SLOT_INVENTORY(src), KILN_SLOT_INDEX(src));
+    uint32_t si, sc, sp, di, dc, dp;
+    std::memcpy(&si, s, 4), std::memcpy(&sc, s + 4, 4), std::memcpy(&sp, s + 8, 4);
+    std::memcpy(&di, d, 4), std::memcpy(&dc, d + 4, 4), std::memcpy(&dp, d + 8, 4);
+    if (!push_pair(tx)) return out->error = 0x27, out;
+    const bool d_empty = di == 0 || dc == 0, same = si == di && sp == dp;
+    if (!same && !d_empty) return out->error = 0x1d, out;
+    if (si == 0 || sc == 0) return out->error = 0x15, out;
+    const uint32_t max = *reinterpret_cast<uint16_t*>(g_item_bytes[si % 8] + 0x14);
+    const bool gear = (*reinterpret_cast<uint32_t*>(g_item_bytes[si % 8] + 0x5d8) & 2u) != 0;
+    const uint32_t room = d_empty ? max : gear ? 0 : max - dc;  // unsigned, as the game: it does not clamp at 0
+    const uint32_t n = std::min({uint32_t(amount), room, sp ? 1u : sc});
+    const uint32_t rest = sc - n, has = d_empty ? n : dc + n;
+    std::memcpy(s + 4, &rest, 4);
+    if (rest == 0) std::memset(s, 0, 12);
+    if (g_amount_eats) return out->error = 0x15, out;  // taken, then refused by the put (the caller rolls back)
+    std::memcpy(d, &si, 4), std::memcpy(d + 4, &has, 4), std::memcpy(d + 8, &sp, 4);
+    return out;
+}
+
+bool same_result(const KilnItemsMoveResult& a, const KilnItemsMoveResult& b) {
+    if (a.status != b.status || a.done != b.done || a.requested != b.requested || a.stacks != b.stacks ||
+        a.change_count != b.change_count || a.game_error != b.game_error || std::strcmp(a.message, b.message) != 0)
+        return false;
+    for (uint32_t i = 0; i < a.change_count; ++i) {
+        const KilnItemsMoveChange &x = a.changes[i], &y = b.changes[i];
+        if (x.from_slot != y.from_slot || x.to_slot != y.to_slot || x.item != y.item || x.amount != y.amount || x.pide != y.pide)
+            return false;
+    }
+    return true;
+}
+
+// The honest end on a build without the call: the limit of one call, never that a slot is full or has too little room.
+bool says_limit(const KilnItemsMoveResult& r) {
+    const std::string m = r.message;
+    return m.find("one call can move at most 128 items of part of a stack") != std::string::npos &&
+           m.find("room") == std::string::npos && m.find("full") == std::string::npos && m.find("fit") == std::string::npos;
+}
+
+void part_move_test() {
+    set_tx_ctor(&fake_tx_ctor);
+    set_tx_init(&fake_tx_init);
+    set_commit(&fake_tx_noop);
+    set_rollback(&fake_tx_rollback);
+    set_free_arrays(&fake_tx_noop);
+    set_slot_transfer(&fake_game_transfer);
+    E.instances_ok = true;
+    stamps().reset();
+    set_item(WOOD, 1000, false, 0, 0);
+    FakeTx tx;
+    Access a;
+    check(access_from_tx(&tx, &a), "part: usable transaction");
+    const uint64_t a0 = KILN_SLOT_ID(A, 0), a1 = KILN_SLOT_ID(A, 1), b0 = KILN_SLOT_ID(B, 0), b5 = KILN_SLOT_ID(B, 5);
+    auto witness = [](uint64_t slot) {
+        const uint32_t inv = KILN_SLOT_INVENTORY(slot), k = KILN_SLOT_INDEX(slot);
+        return count_at(inv, k) ? KilnItemsSlotWitness{item_at(inv, k), count_at(inv, k), 0, 0} : KilnItemsSlotWitness{};
+    };
+    enum How { MOVE, CHECKED, WITHIN };
+    auto run = [&](How how, uint32_t count, uint64_t to_slot, uint32_t flags = 0) {
+        MoveJob job{};
+        job.r.size = sizeof(KilnItemsMoveRequest);
+        job.r.kind = KILN_MOVE_STACK;
+        job.r.from = A;
+        job.r.to = how == WITHIN ? A : B;
+        job.r.slot = a0;
+        job.r.to_slot = to_slot;
+        job.r.count = count;
+        job.r.flags = flags;
+        if (how != MOVE) {
+            job.r.flags |= KILN_ITEMS_MOVE_CHECKED | (how == WITHIN ? KILN_ITEMS_MOVE_WITHIN : 0u);
+            job.source = witness(a0);
+            if (to_slot) job.destination = witness(to_slot);
+        }
+        KilnItemsMoveResult r{};
+        unsigned long code = 0;
+        g_game_calls = g_amount_calls = 0;
+        check(run_move(a, job, reinterpret_cast<uint8_t*>(&tx), &r, &code), "part: the move returned");
+        return r;
+    };
+    auto with_call = [](bool present) { set_slot_transfer_amount(present ? &fake_amount : nullptr); };
+    // the source: 1,000 wood in A:0; `held` wood already in `slot` (0: the slot is empty)
+    auto world = [](uint64_t slot, uint32_t held) {
+        reset_world();
+        put(A, 0, WOOD, 1000);
+        if (held) put(KILN_SLOT_INVENTORY(slot), KILN_SLOT_INDEX(slot), WOOD, held);
+    };
+    auto show = [](const KilnItemsMoveResult& r) {
+        std::printf("  (status %d, done %u of %u, error 0x%02x, %u transfer(s), %u amount call(s): %s)\n", r.status, r.done,
+                    r.requested, r.game_error, g_game_calls, g_amount_calls, r.message);
+    };
+    KilnItemsMoveResult r;
+
+    // ---- the game has the call ----
+    with_call(true);
+    for (const uint32_t n : {610u, 129u, 128u}) {
+        world(b5, 390);
+        r = run(CHECKED, n, b5);
+        const bool ok = r.status == KILN_ITEMS_DONE && r.done == n && r.requested == n && r.stacks == 1 && r.change_count == 1 &&
+                        r.changes[0].from_slot == a0 && r.changes[0].to_slot == b5 && r.changes[0].amount == n &&
+                        count_at(A, 0) == 1000 - n && count_at(B, 5) == 390 + n && g_amount_calls == 1 && g_game_calls == 0;
+        check(ok, "part: MoveChecked into a stack of 390 with room 610: all of it, one call");
+        if (!ok) show(r);
+        world(b5, 390);
+        r = run(MOVE, n, b5);
+        check(r.status == KILN_ITEMS_DONE && r.done == n && count_at(B, 5) == 390 + n && g_amount_calls == 1,
+              "part: Move into the same slot: Done, one call");
+        world(a1, 390);
+        r = run(WITHIN, n, a1);
+        const bool within_ok = r.status == KILN_ITEMS_DONE && r.done == n && r.change_count == 1 && r.changes[0].amount == n &&
+                               count_at(A, 0) == 1000 - n && count_at(A, 1) == 390 + n && g_amount_calls == 1 && g_game_calls == 0;
+        check(within_ok, "part: MoveWithin into a stack of 390: all of it, one call");
+        if (!within_ok) show(r);
+    }
+    world(b5, 0);
+    r = run(CHECKED, 610, b5);
+    check(r.status == KILN_ITEMS_DONE && r.done == 610 && item_at(B, 5) == WOOD && count_at(B, 5) == 610 && g_amount_calls == 1,
+          "part: MoveChecked into an empty slot: 610, one call");
+    world(a1, 0);
+    r = run(WITHIN, 610, a1);
+    check(r.status == KILN_ITEMS_DONE && r.done == 610 && count_at(A, 1) == 610 && g_amount_calls == 1,
+          "part: MoveWithin into an empty slot: 610, one call");
+
+    // spread: Move fills the named slot, then goes on by the same rules as ever (the first stack of the item, then empty)
+    world(b5, 900);
+    r = run(MOVE, 610, b5);
+    check(r.status == KILN_ITEMS_DONE && r.done == 610 && count_at(B, 5) == 1000 && count_at(B, 0) == 510 && r.change_count == 2 &&
+              g_amount_calls == 2,
+          "part: Move spreads from the named slot into an empty one, one call each");
+    reset_world();
+    put(A, 0, WOOD, 1000);
+    put(B, 0, WOOD, 700);
+    put(B, 3, WOOD, 800);
+    r = run(MOVE, 610, 0);
+    check(r.status == KILN_ITEMS_DONE && r.done == 610 && count_at(B, 0) == 1000 && count_at(B, 3) == 1000 &&
+              count_at(B, 1) == 110 && g_amount_calls == 3,
+          "part: Move with no slot named fills both stacks, the rest into the first empty slot");
+
+    // full and nearly full named slots: MoveChecked never goes past them; no call is made for a slot with no room
+    world(b5, 1000);
+    auto before = g_comps;
+    r = run(CHECKED, 610, b5);
+    check(r.status == KILN_ITEMS_NO_ROOM && r.done == 0 && g_comps == before && g_amount_calls == 0,
+          "part: MoveChecked into a full slot: NoRoom, no call, nothing moves");
+    world(b5, 900);
+    before = g_comps;
+    r = run(CHECKED, 610, b5);
+    check(r.status == KILN_ITEMS_NO_ROOM && std::strcmp(r.message, "the named slot has room for 100 of the 610") == 0 &&
+              g_comps == before,
+          "part: MoveChecked into a slot with room for 100: NoRoom with that room, rolled back");
+    world(b5, 1000);
+    r = run(MOVE, 610, b5);
+    check(r.status == KILN_ITEMS_DONE && count_at(B, 0) == 610 && g_amount_calls == 1,
+          "part: Move naming a full slot goes where it always went");
+    world(a1, 900);
+    r = run(WITHIN, 610, a1);
+    check(r.status == KILN_ITEMS_PARTIAL && r.done == 100 && count_at(A, 1) == 1000 && count_at(A, 0) == 900,
+          "part: MoveWithin with room for 100 of 610: Partial");
+    world(a1, 1000);
+    before = g_comps;
+    r = run(WITHIN, 610, a1);
+    check(r.status == KILN_ITEMS_NO_ROOM && g_comps == before && g_amount_calls == 0, "part: MoveWithin onto a full stack: NoRoom");
+    world(b5, 390);
+    before = g_comps;
+    r = run(CHECKED, 610, b5, KILN_ITEMS_MOVE_DRY_RUN);
+    check(r.status == KILN_ITEMS_DONE && r.done == 610 && g_comps == before, "part: a dry run says 610 would move");
+
+    // a put the game refuses after the take: everything is rolled back
+    g_amount_eats = 1;
+    for (const How how : {CHECKED, MOVE, WITHIN}) {
+        const uint64_t dst = how == WITHIN ? a1 : b5;
+        world(dst, 390);
+        before = g_comps;
+        r = run(how, 610, dst);
+        check((r.status == KILN_ITEMS_REFUSED || r.status == KILN_ITEMS_NO_ROOM) && r.done == 0 && g_comps == before,
+              "part: the game's refusal after its take: nothing moves");
+    }
+    g_amount_eats = 0;
+
+    // more destination slots than the transaction has pairs (the fake's limit lowered to 2): what moved, honestly
+    g_pair_limit = 2;
+    reset_world();
+    put(A, 0, WOOD, 1000);
+    put(B, 0, WOOD, 990);
+    put(B, 3, WOOD, 980);
+    r = run(MOVE, 610, 0);
+    const bool full_ok = r.status == KILN_ITEMS_PARTIAL && r.done == 30 && r.game_error == 0x27 &&
+                         std::strcmp(r.message, "one call moved 30 of 610: the game's transaction takes no more") == 0;
+    check(full_ok, "part: past the transaction's last pair: Partial with what moved, never that nothing more fits");
+    if (!full_ok) show(r);
+    g_pair_limit = kGamePairs;
+
+    // ---- a build without the call: the old loop, with an honest end at its limit ----
+    with_call(false);
+    for (const uint32_t n : {610u, 129u}) {
+        world(b5, 390);
+        r = run(MOVE, n, b5);
+        bool ok = r.status == KILN_ITEMS_PARTIAL && r.done == 128 && r.requested == n && count_at(B, 5) == 518 &&
+                  r.game_error == 0x27 && says_limit(r);
+        check(ok, "part, no call: Move moves 128 and says one call moves at most that many");
+        if (!ok) show(r);
+        world(b5, 390);
+        before = g_comps;
+        r = run(CHECKED, n, b5);
+        ok = r.status == KILN_ITEMS_REFUSED && r.done == 0 && r.game_error == 0x27 && g_comps == before && says_limit(r);
+        check(ok, "part, no call: MoveChecked is Refused with the limit, not NoRoom; nothing moves");
+        if (!ok) show(r);
+        world(a1, 390);
+        before = g_comps;
+        r = run(WITHIN, n, a1);
+        ok = r.status == KILN_ITEMS_REFUSED && r.done == 0 && r.game_error == 0x27 && g_comps == before && says_limit(r);
+        check(ok, "part, no call: MoveWithin is Refused with the limit; nothing moves");
+        if (!ok) show(r);
+    }
+    world(b5, 1000);
+    before = g_comps;
+    r = run(CHECKED, 610, b5);
+    check(r.status == KILN_ITEMS_NO_ROOM && g_comps == before, "part, no call: a full slot is still NoRoom");
+
+    // ---- up to 128: the same results, ledger, change list and inventories with and without the call ----
+    struct Case {
+        How how;
+        uint32_t count, held;
+        const char* what;
+    };
+    const Case cases[] = {
+        {MOVE, 128, 390, "Move 128"},       {MOVE, 128, 0, "Move 128 into an empty slot"}, {MOVE, 100, 950, "Move 100 spread"},
+        {MOVE, 7, 1000, "Move past a full slot"},  {CHECKED, 128, 390, "MoveChecked 128"}, {CHECKED, 1, 0, "MoveChecked 1"},
+        {CHECKED, 128, 900, "MoveChecked, room 100"}, {WITHIN, 128, 390, "MoveWithin 128"}, {WITHIN, 127, 0, "MoveWithin 127"},
+        {WITHIN, 128, 900, "MoveWithin, room 100"},
+    };
+    for (const Case& c : cases) {
+        const uint64_t dst = c.how == WITHIN ? a1 : b5;
+        with_call(false);
+        world(dst, c.held);
+        const KilnItemsMoveResult old = run(c.how, c.count, dst);
+        const auto after = g_comps;
+        with_call(true);
+        world(dst, c.held);
+        const KilnItemsMoveResult now = run(c.how, c.count, dst);
+        const bool same = same_result(old, now) && g_comps == after;
+        check(same, (std::string("part: as before up to 128: ") + c.what).c_str());
+        if (!same) show(old), show(now);
+    }
+    check(g_amount_zero == 0, "part: the amount call is never asked for 0");
+    with_call(false);
+    set_slot_transfer(&fake_transfer);
+    set_item(WOOD, 250, false, 0, 0);
 }
 
 // ---------------------------------------------------------------------------------------------- items received ----
@@ -4858,6 +5150,11 @@ int main(int argc, char** argv) {
         return failures ? EXIT_FAILURE : EXIT_SUCCESS;
     }
     if (mode == "storage") { storage_guard_test(); return failures ? EXIT_FAILURE : EXIT_SUCCESS; }
+    if (mode == "part") {
+        part_move_test();
+        std::printf("items move test (%s): %d failure(s)\n", mode.c_str(), failures);
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
     if (mode == "give-equip") { give_equip_test(); return failures ? EXIT_FAILURE : EXIT_SUCCESS; }
     if (mode == "take-unchanged") {
         take_unchanged_test();
@@ -4917,6 +5214,8 @@ int main(int argc, char** argv) {
     checked_move_test();
     setup_engine();
     within_move_test();
+    setup_engine();
+    part_move_test();
     setup_engine();
     logic_tests();
     issue109_logic();

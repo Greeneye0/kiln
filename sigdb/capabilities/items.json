@@ -231,8 +231,8 @@
           ],
           "literals": [
             "native/services/items/stations.cpp:621 resolved/cost stack scratch width 24 (checked against stations/stack.size)",
-            "native/services/items/engine.cpp:1559 tx accessor words w[1] items, w[2] balancing",
-            "native/services/items/engine.cpp:1562 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState",
+            "native/services/items/engine.cpp:1597 tx accessor words w[1] items, w[2] balancing",
+            "native/services/items/engine.cpp:1600 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState",
             "native/services/items/stations.cpp:1022 BasicPlayerInfos stride 0xa0 (== crafting/player.stride)",
             "native/services/items/stations.cpp:1066 player permission bit 2 CanAccessInventories",
             "native/services/items/stations.cpp:6103 blueprint frame: return slot at ctx-0x58, transaction within 0x8000 of ctx"
@@ -688,8 +688,8 @@
           ],
           "literals": [
             "native/services/items/stations.cpp:621 resolved/cost stack scratch width 24 (checked against stations/stack.size)",
-            "native/services/items/engine.cpp:1559 tx accessor words w[1] items, w[2] balancing",
-            "native/services/items/engine.cpp:1562 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState",
+            "native/services/items/engine.cpp:1597 tx accessor words w[1] items, w[2] balancing",
+            "native/services/items/engine.cpp:1600 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState",
             "native/services/items/stations.cpp:1022 BasicPlayerInfos stride 0xa0 (== crafting/player.stride)",
             "native/services/items/stations.cpp:1066 player permission bit 2 CanAccessInventories",
             "native/services/items/stations.cpp:6926 RespecPaid within 0x21a of the payer"
@@ -845,8 +845,8 @@
           ],
           "literals": [
             "native/services/items/stations.cpp:621 resolved/cost stack scratch width 24 (checked against stations/stack.size)",
-            "native/services/items/engine.cpp:1559 tx accessor words w[1] items, w[2] balancing",
-            "native/services/items/engine.cpp:1562 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState",
+            "native/services/items/engine.cpp:1597 tx accessor words w[1] items, w[2] balancing",
+            "native/services/items/engine.cpp:1600 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState",
             "native/services/items/stations.cpp:1022 BasicPlayerInfos stride 0xa0 (== crafting/player.stride)",
             "native/services/items/stations.cpp:1066 player permission bit 2 CanAccessInventories"
           ],
@@ -2378,14 +2378,14 @@
             "native/services/items/equip.cpp:337 setup flags 0x04",
             "native/services/items/equip.cpp:340 setup block offsets 0x08 ctx, 0x10 items, 0x18 balancing, 0x28-0x58 accessors, 0xA8 InventoryFull sender",
             "native/services/items/engine.h:23 Result12 {u8 error; pad; u32 zero; u32 value}",
-            "native/services/items/engine.cpp:2444 SlotSelection 216 bytes",
-            "native/services/items/engine.cpp:2451 ItemInfo +0x104 EquipmentSlotType",
-            "native/services/items/engine.cpp:2456 ItemInfo +0xCC category 8 (Ammunition), item flag bits 2 HasPIDE / 4",
-            "native/services/items/engine.cpp:2495 SlotSelection +0xa0 / +0xa4 (the bar pages)",
+            "native/services/items/engine.cpp:2496 SlotSelection 216 bytes",
+            "native/services/items/engine.cpp:2503 ItemInfo +0x104 EquipmentSlotType",
+            "native/services/items/engine.cpp:2508 ItemInfo +0xCC category 8 (Ammunition), item flag bits 2 HasPIDE / 4",
+            "native/services/items/engine.cpp:2547 SlotSelection +0xa0 / +0xa4 (the bar pages)",
             "native/services/items/moves.h:50 InventoryCategory 1 Customization, 2 Equipment, 4 Generic",
             "native/services/items/equip_logic.h:37 EquipmentSlot -> EquipmentSlotType table"
           ],
-          "at": "native/services/items/engine.cpp:2463-2533"
+          "at": "native/services/items/engine.cpp:2515-2585"
         }
       ],
       "api": [
@@ -2394,7 +2394,7 @@
       "evidence": [
         "native/services/items/items.cpp:2631-2632",
         "native/services/items/qualified_code.h:10-28",
-        "native/services/items/engine.cpp:2428-2530",
+        "native/services/items/engine.cpp:2480-2582",
         "managed/services/Kiln.Items/GiveEquip.cs:95-121"
       ],
       "confidence": "checked"
@@ -2423,10 +2423,10 @@
             "items/InventoryCommit"
           ],
           "literals": [
-            "native/services/items/engine.cpp:2466 kLinkGeneric 4 compared with EquipLocationKind's answer",
-            "native/services/items/engine.cpp:2456 ItemInfo +0xCC category 8 (Ammunition)"
+            "native/services/items/engine.cpp:2518 kLinkGeneric 4 compared with EquipLocationKind's answer",
+            "native/services/items/engine.cpp:2508 ItemInfo +0xCC category 8 (Ammunition)"
           ],
-          "at": "native/services/items/engine.cpp:2460-2466"
+          "at": "native/services/items/engine.cpp:2512-2518"
         }
       ],
       "api": [
@@ -2437,7 +2437,7 @@
       "evidence": [
         "native/services/items/items.cpp:2638-2645",
         "native/services/items/qualified_code.h:14-16",
-        "native/services/items/engine.cpp:2460-2466",
+        "native/services/items/engine.cpp:2512-2518",
         "native/services/items/equip.cpp:453-516"
       ],
       "confidence": "checked"
@@ -2600,7 +2600,7 @@
             "native/services/items/stations.cpp:5454 InteractionLock mask +0x18 bit 0 Consume",
             "native/services/items/stations.cpp:1022 BasicPlayerInfos stride 0xa0 (== crafting/player.stride)",
             "native/services/items/stations.cpp:1066 player permission bit 2 CanAccessInventories",
-            "native/services/items/engine.cpp:2030 access_from_tx_reads fixed accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState"
+            "native/services/items/engine.cpp:2068 access_from_tx_reads fixed accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState"
           ],
           "at": "native/services/items/stations.cpp:5370-5466"
         },
@@ -2645,11 +2645,12 @@
       },
       "writes": [
         {
-          "what": "stacks moved between inventories through the game's QuickStack/MoveAll/SlotTransfer inside a Kiln transaction",
+          "what": "stacks moved between inventories through the game's QuickStack/MoveAll/SlotTransfer inside a Kiln transaction; part of a stack by SlotTransferAmount where the build has it",
           "via": [
             "items/QuickStack",
             "items/MoveAll",
-            "items/SlotTransfer"
+            "items/SlotTransfer",
+            "items/SlotTransferAmount"
           ],
           "at": "native/services/items/items.cpp:2485-2493"
         }
@@ -2858,7 +2859,7 @@
         "Kiln.Items.GiveRecipeResult"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/items.json:1385",
+        "sigdb/symbols/server.d/items.json:1393",
         "native/services/items/items.cpp:2461",
         "native/services/items/engine.cpp:632-672",
         "managed/services/Kiln.Items/Items.cs:321"
@@ -3914,8 +3915,8 @@
           ],
           "literals": [
             "native/services/items/stations.cpp:621 resolved/cost stack scratch width 24 (checked against stations/stack.size)",
-            "native/services/items/engine.cpp:1559 tx accessor words w[1] items, w[2] balancing",
-            "native/services/items/engine.cpp:1562 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState"
+            "native/services/items/engine.cpp:1597 tx accessor words w[1] items, w[2] balancing",
+            "native/services/items/engine.cpp:1600 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState"
           ],
           "at": "native/services/items/stations.cpp:6594-6605"
         }
@@ -4469,8 +4470,8 @@
           ],
           "literals": [
             "native/services/items/stations.cpp:621 resolved/cost stack scratch width 24 (checked against stations/stack.size)",
-            "native/services/items/engine.cpp:1559 tx accessor words w[1] items, w[2] balancing",
-            "native/services/items/engine.cpp:1562 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState"
+            "native/services/items/engine.cpp:1597 tx accessor words w[1] items, w[2] balancing",
+            "native/services/items/engine.cpp:1600 tx accessor words w[7] Fuel, w[4] Inventory, w[3] Setup, w[5] ItemState"
           ],
           "at": "native/services/items/stations.cpp:1391-1575"
         }
@@ -5143,7 +5144,7 @@
           "via": [
             "items/InventoryCommit"
           ],
-          "at": "native/services/items/engine.cpp:1370",
+          "at": "native/services/items/engine.cpp:1405",
           "constants": [
             "items/tx.flags",
             "items/tx.pickup",
@@ -5158,7 +5159,7 @@
         "Items.PickupMovesAvailable"
       ],
       "evidence": [
-        "native/services/items/engine.cpp:1370",
+        "native/services/items/engine.cpp:1405",
         "native/services/items/items.cpp:2517"
       ],
       "confidence": "checked"

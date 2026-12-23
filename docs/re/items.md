@@ -1331,8 +1331,9 @@ owners: the same call.
   rolls back (the game's handler does; so does kiln.items).
 
 **What kiln.items does with it** (`run_move_within_impl`, engine.cpp): one mode-0 call for a whole stack (move into an empty
-cell, merge, swap), mode 2 once per item for part of a stack (into an empty cell or onto the same item; part of a stack
-onto another item is refused before the transfer, as the game errors). It never names a cell a SlotSelection names (the
+cell, merge, swap); part of a stack (into an empty cell or onto the same item) is one call of the custom-amount sibling,
+or mode 2 once per item on a build without it (section 31); part of a stack onto another item is refused before the
+transfer, as the game errors. It never names a cell a SlotSelection names (the
 commit's selection pass, section 24, re-points a selection only along the transfer, and a swap with such a cell is the
 case that goes wrong there), nor an equipment, customization or unknown page of a person; the action bar only when the
 caller allows it. Before the commit it reads the owner's pages again and rolls back anything but the planned result.
@@ -1628,3 +1629,50 @@ the line writer's remaining capacity.
 The fixtures exercise registration, identity, stale copies, restoration, generic values, buff reuse and
 row selection. Live effect changes while worn, the actual buff spawn-to-initializer sequence, visible
 compare totals, reconnects and late join remain unobserved.
+
+## 31. Part of a stack: the custom-amount transfer, and a transaction's 128 transfers (kiln#415; server 26430253 `f0d824be…`) **[dis] [fixture]**
+
+Static reading with capstone of read-only copies of the exes (no game, server or save was run).
+
+**Why a part move stopped at 128.** Each slot transfer call pushes one remap pair `{src, dst}` on `tx+0x6918` (section
+26). The transaction's constructor gives that array inline room for 128 pairs (data `+0x6918`, count `+0x6920`, capacity
+`+0x6928` = 0x80, grow `+0x6930`, allocator `+0x6938` = 0), and without an allocator it cannot grow: the push (`0x1b9ac0`)
+fails and the transfer returns error 0x27 before anything is taken. The capacity is the same on the eleven archived builds
+(servers 26430253 to 27410843, clients 26430625 to 27410447). kiln.items moved part of a stack with one mode-2 call per
+item, so the 129th failed: `Move` said "only 128 of 610 fit", a checked move into a named slot "the named slot has room
+for 128 of the 610", a move within one owner "error 0x27". The operation array (`+0xF0`, 512 entries, two per call) would
+have been the next limit.
+
+**`items/SlotTransferAmount (out, tx, dst, src, u16 amount)`** (server `0x1b4950`, client 26430625 `0x414db0`; other
+builds in sigdb/builds) is what the game's drag with a chosen amount calls (section 26). All paths:
+- `dst == src`: ok, value 0, nothing queued.
+- Either cell not found (`0x1b55b0`): error 0x1f.
+- The remap pair is pushed (error 0x27 as above) before every later check.
+- Another item id or item entity, and the destination not empty (`0x94a060`: item 0, count 0 or an unknown item is
+  empty): error 0x1d. The pair stays queued (the caller rolls back).
+- n = min(amount, room, the source's count): the room is the ItemInfo's maxStack(+0x14) for an empty destination, else
+  `0x1b5ba0` → `0x1b6860` (maxStack - count, unsigned and unclamped; 0 for HasPIDE); the count is `0x93a570`'s.
+- takeItems(n) from the source, then putItems(n) into the destination. A put that fails or leaves a remainder (such as a
+  restricted item, ItemInfo flag 4, `0x1b6ef0`): error 0x15, after the take.
+- Success: error 0 and **value 0**, unlike SlotTransfer: the caller counts from the inventory.
+- It does not stop at n = 0 (no pair popped, no early return): it queues operations of 0, and into an empty cell writes the
+  item id with count 0. Never call it with 0, or for a cell with no room. The amount is a u16 (65536 reads as 0).
+
+Against mode 2 once per item: the same takeItems and putItems underneath (into an empty cell too: takeFromSlot
+`0x1b9620` → takeItems); the commit's selection pass (`0x1af860`) walks all remap pairs and a repeated pair changes
+nothing, and items-received sums the operations' amounts. So n mode-2 calls do nothing that one amount call does not,
+apart from 2n operations and n pairs. A native hook on items/SlotTransfer does not see a part move made through the amount
+function (both registry rows are call-only, so no mod hooks either through the registry).
+
+**What kiln.items does** (engine.cpp): part of a stack is one amount call per destination slot (`move_stack_impl` asks for
+min(what is left, the slot's room) and counts from the source slot; `run_move_within_impl` makes one call and
+`within::verify` counts from the pages). A whole stack stays one mode-0 call. On a build where the symbol is not found the
+mode-2 loop stays, and at its limit the result says that one call can move at most 128 items of part of a stack
+(`PARTIAL` for a move, `REFUSED` for a checked move and a move within one owner, which roll back). One transaction still
+takes 128 transfers, that is 128 destination slots by the amount call.
+
+**The game's own bulk moves have the same limit** **[dis]**: MoveAll (`0x1b3fb0`) and QuickStack (`0x1b3830`) call the
+slot transfer once per stack. Past the 128th in one transaction, MoveAll ignores the failed call and goes on, so those
+stacks stay where they are; QuickStack stops at it. kiln.items does not change that.
+
+**Not shown:** a run in the game (no lab).
