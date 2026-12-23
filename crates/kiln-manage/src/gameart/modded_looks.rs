@@ -2,9 +2,9 @@
 //! Installed mods' character looks for the launcher's 3D preview (lane char3d-parts): `modded/looks.json` and the glTF
 //! files it names under `modded/looks/<mod>/`, read by `launcher/src/editor/kiln/look-parts.js` (`readModLooks`).
 //!
-//! Made from what Kiln.Blocks reports for each mod, `<game>/kiln/data/blocks/<mod>.json` (each block's lowered JSON,
-//! written when the game loads the mod): a hair or beard block (`bodyLook`), a body part (`bodyPart`), a character colour
-//! (`characterColor`) and a character preset (`characterPreset`). A look's `worn.model` and `worn.visualModels[].model`
+//! Made from what Kiln.Blocks reports for each mod, `data/blocks/<mod>.json` two folders above the mod ([`report_of`]; each
+//! block's lowered JSON, written when the game loads the mod): a hair or beard block (`bodyLook`), a body part
+//! (`bodyPart`), a character colour (`characterColor`) and a character preset (`characterPreset`). A look's `worn.model` and `worn.visualModels[].model`
 //! are either `item:<name>` (a game item's model) or the GUID Kiln derives from the mod's glTF path
 //! (`BlockIds.Derive(mod, "model", path without the extension)`, CosmeticCompiler.WornModelGuid, tools/modelcook
 //! cook/worn.py). The GUID is matched against the cooked models' sidecars (`assets/cooked/<stem>.model.json`: `guid`,
@@ -71,9 +71,20 @@ pub fn model_name(file: &str) -> String {
     }
 }
 
-/// Where Kiln.Blocks writes a mod's report in the game folder.
+/// Where Kiln.Blocks writes the report of a mod in the game's `kiln/mods`.
 pub fn report_path(game: &Path, mod_id: &str) -> PathBuf {
     game.join("kiln/data/blocks").join(format!("{mod_id}.json"))
+}
+
+/// The report of the mod at `dir`. Kiln writes it two folders above the folder or package it loads
+/// (`BlocksBridge.BlockReportFile`): beside a mod in the Library or in the game's profile copy, and at [`report_path`] only
+/// for a drop-in, whose old report counts while the mod has none of its own.
+fn report_of(dir: &Path, game: &Path, mod_id: &str) -> PathBuf {
+    dir.parent()
+        .and_then(Path::parent)
+        .map(|d| d.join("data/blocks").join(format!("{mod_id}.json")))
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| report_path(game, mod_id))
 }
 
 fn safe_dir(name: &str) -> String {
@@ -613,7 +624,7 @@ fn build_with(mods: &[ModSource], game: Option<&Path>, data: Option<&Path>, out:
             continue;
         }
         let enabled = m.origin != "library";
-        let report = report_path(game, mid);
+        let report = report_of(&m.dir, game, mid);
         let doc = match read_capped(&report, MAX_REPORT) {
             Ok(t) => match serde_json::from_slice::<Value>(&t) {
                 Ok(v) => Some(v),
@@ -725,7 +736,7 @@ pub fn fingerprint_lines(mods: &[ModSource], game: Option<&Path>, data: Option<&
     let Some(g) = game else { return Vec::new() };
     let mut v = Vec::new();
     for m in mods.iter().filter(|m| safe_id(m.id.trim())) {
-        let report = report_path(g, m.id.trim());
+        let report = report_of(&m.dir, g, m.id.trim());
         let has = report.is_file();
         v.push(report);
         if is_package(&m.dir) {
