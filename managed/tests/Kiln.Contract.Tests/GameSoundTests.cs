@@ -176,6 +176,8 @@ public sealed unsafe class GameSoundTests : FakeTableTest
         var other = HostAccess.CreateContext(new ModInfo("worker", "Worker", "1.0.0", "."), 79, ".");
         var ran = new List<string?>();
         HostAccess.Current = null;  // a thread of the mod's own: no callback of it is running here
+        var backend = (OfflineBackend)Kiln.Backend.Current;
+        backend.TickThread = false;
         var outer = ModAttribution.Enter(other);
         try
         {
@@ -184,6 +186,7 @@ public sealed unsafe class GameSoundTests : FakeTableTest
         finally
         {
             ModAttribution.Restore(outer);
+            backend.TickThread = true;
         }
         Start(0, 1, 0, 2, 1f);
         Assert.Equal(["worker"], ran);
@@ -191,6 +194,15 @@ public sealed unsafe class GameSoundTests : FakeTableTest
         Start(0, 1, 0, 2, 1f);
         Assert.Equal(["worker"], ran);
         Assert.Equal(["subscribe", "unsubscribe 41"], Told());
+    }
+
+    [Fact]
+    public void A_late_subscription_adds_no_handler()
+    {
+        // Kiln 1.0's late calls: a gone mod's thread, timer or await subscribes nothing, where its handler was kept as Kiln's
+        var gone = HostAccess.CreateContext(new ModInfo("late.sound", "late.sound", "1.0.0", "."), 81, ".");
+        TestKit.LateCalls.LateCall(gone, () => Audio.OnGameSound(_ => { }).Dispose(), () => (GameSounds.Count, Told().Length));
+        TestKit.LateCalls.LateCall(gone, () => Audio.OnGameSound(_ => { }), () => (GameSounds.Count, Told().Length));
     }
 
     [Fact]

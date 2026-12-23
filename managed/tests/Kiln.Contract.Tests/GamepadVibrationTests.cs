@@ -292,6 +292,8 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         var other = HostAccess.CreateContext(new ModInfo("worker", "Worker", "1.0.0", "."), 63, ".");
         var ran = new List<string?>();
         HostAccess.Current = null;  // a thread of the mod's own: no callback of it is running here
+        var backend = (OfflineBackend)Kiln.Backend.Current;
+        backend.TickThread = false;
         var outer = ModAttribution.Enter(other);
         try
         {
@@ -300,6 +302,7 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         finally
         {
             ModAttribution.Restore(outer);
+            backend.TickThread = true;
         }
         Send();
         Assert.Equal(["worker"], ran);

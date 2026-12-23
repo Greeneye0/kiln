@@ -29,7 +29,8 @@ Kiln.Abilities/SequenceUsageCost.cs	1	2	0
 Kiln.Abilities/Spells/SpellEvents.cs	0	7	0
 Kiln.Abilities/Summons.cs	2	0	0
 Kiln.Abilities/ZoneLine.cs	1	0	0
-Kiln.Audio/AudioRelay.cs	1	0	0
+Kiln.Audio/AudioRelay.cs	2	0	0
+Kiln.Audio/GameSounds.cs	1	2	0
 Kiln.Audio/GamepadVibration.cs	1	2	0
 Kiln.Audio/Sound.cs	3	0	0
 Kiln.Audio/Voiceover.cs	1	0	0
@@ -194,6 +195,7 @@ Kiln.Network/GateRequestEvent.cs	2	0	0
 Kiln.Network/ModCalls.cs	1	2	0
 Kiln.Network/Network.cs	1	0	0
 Kiln.Network/PlayerHoldProjection.cs	1	0	0
+Kiln.Network/PlayerSettingsSync.cs	1	0	0
 Kiln.Network/SteamGuardRelay.cs	1	0	0
 Kiln.Network/SteamMessages.cs	1	0	1
 Kiln.Network/VoxelStoreGate.cs	1	0	0
