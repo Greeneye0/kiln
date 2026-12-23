@@ -69,8 +69,8 @@ public static partial class Water
     /// Since 0.2.0-dev.32.17.</summary>
     [TickThreadOnly, RequiresCapability("build.water")]
     public static Task<WaterResult> Pour(WorldPosition at, double cells, double radius = .5, WaterOptions? options = null) => Point(at, cells, radius, options, false);
-    /// <summary>Calls the game's Remove with a full-cell volume and radius in metres. Same rules as Pour.
-    /// Since 0.2.0-dev.32.17.</summary>
+    /// <summary>Calls the game's Remove with a full-cell volume and radius in metres. Same radius, amount and box rules as
+    /// Pour; does not wait after a cut. Since 0.2.0-dev.32.17.</summary>
     [TickThreadOnly, RequiresCapability("build.water")]
     public static Task<WaterResult> Draw(WorldPosition at, double cells, double radius = .5, WaterOptions? options = null) => Point(at, cells, radius, options, true);
     private static async Task<WaterResult> Point(WorldPosition at, double cells, double radius, WaterOptions? options, bool draw)
@@ -165,7 +165,9 @@ public static partial class Water
         return false;
     }
     // A pour reaches the target's column and those whose middle lies within its radius.
-    private static bool PourRoom(List<(CellBox Box, ushort[] Before)> columns, WorldPosition at, double radius)
+    // freshWater: true when Write crossed a tick (e.g. a chunk wait), so water levels are sampled anew instead of using
+    // pre-wait snapshots (which could mistake a now-full column for one with room).
+    private static bool PourRoom(List<(CellBox Box, ushort[] Before)> columns, WorldPosition at, double radius, bool freshWater)
     {
         var aim = Cell(at);
         foreach (var (column, water) in columns)
@@ -173,10 +175,15 @@ public static partial class Water
             var middle = Center(column.Min);
             var (dx, dz) = (middle.X - at.X, middle.Z - at.Z);
             if ((column.X != aim.X || column.Z != aim.Z) && dx * dx + dz * dz > radius * radius) continue;
-            if (World.IsLoaded(column) && Room(World.Read(column), water, aim.Y - column.Y)) return true;
+            if (!World.IsLoaded(column)) continue;
+            var current = freshWater && World.Sample(column).Units is { } sampled ? sampled : water;
+            if (Room(World.Read(column), current, aim.Y - column.Y)) return true;
         }
         return false;
     }
+    // One-cell horizontal fringe for a Fill column; avoids wrapping at int.MinValue before World.Check rejects out-of-grid boxes.
+    private static CellBox FillReach(CellBox column) =>
+        column.X > int.MinValue && column.Z > int.MinValue ? HistoryPart.Footprint(column) : column;
 
     private enum Mode { Fill, Clear, Pour, Draw }
     private static IEnumerable<CellBox> Columns(CellBox box)
@@ -275,8 +282,8 @@ public static partial class Water
             if (slice++ == o.ColumnsPerStep) { slice = 1; await NextTick().ConfigureAwait(false); }
             if (SessionEnded(generation, mod)) { why = StopReason(mod); return null; }
             // before the checks, so that they see the world as it is after the wait
-            if (mode == Mode.Fill && real && Young(HistoryPart.Footprint(column), out _)
-                && !await Settle(HistoryPart.Footprint(column)).ConfigureAwait(false)) return null;
+            if (mode == Mode.Fill && real && Young(FillReach(column), out _)
+                && !await Settle(FillReach(column)).ConfigureAwait(false)) return null;
             o.Transaction?.Validate(o.BuildOptions);
             // A point call's whole disk is checked again immediately before writing, after all loading waits.
             why = World.Check(point ? box : column, o);
@@ -351,7 +358,7 @@ public static partial class Water
                     var uncertainFault = result.Status == WaterStatus.Fault && result.Refusal.Length == 0;
                     var expected = mode == Mode.Clear && result.Refusal.Length == 0 && result.Status is WaterStatus.Ok or WaterStatus.Fault
                         ? before.Sum(x => (int)x) : mode == Mode.Fill && uncertainFault ? amount : result.Units;
-                    if (result is (WaterStatus.Ok, 0, _) && Nothing()) dry++;  // the other columns are still filled
+                    if (result is (WaterStatus.Ok, 0, _, _) && Nothing()) dry++;  // the other columns are still filled
                     if (entry is not null) entry.WaterUnknownUnits += expected;
                     var after = await Sample(column, o.LoadTimeout, generation, mod, NextTick).ConfigureAwait(false);
                     if (after.Units is { } values)
@@ -375,6 +382,7 @@ public static partial class Water
                 DateTime? asking = null;
                 var asks = 0;
                 var reread = false;
+                var kept = false;
                 // again after a wait or an ask: every check, and every column read anew
                 while (true)
                 {
@@ -398,11 +406,11 @@ public static partial class Water
                     why = World.Check(box, o); o.Transaction?.Validate(o.BuildOptions);
                     if (why.Length == 0 && real && units > 0)
                     {
-                        Keep(box, o);
+                        if (!kept) { Keep(box, o); kept = true; }
                         // never the game's sphere pour: in a lab it added 2 or 3 of 10 cells and once left them unsimulated
                         var result = await Write(() => mode == Mode.Pour ? Writes.Add(at, units, radius, false) : Writes.Remove(at, units, radius),
                             o, box, generation, mod, NextTick).ConfigureAwait(false);
-                        if (mode == Mode.Pour && result is (WaterStatus.Ok, 0, _) && PourRoom(snapshots, at, radius))
+                        if (mode == Mode.Pour && result is (WaterStatus.Ok, 0, _, _) && PourRoom(snapshots, at, radius, result.Waited))
                         {
                             asking ??= DateTime.UtcNow;
                             if (asks++ < JournalReversal.AsksPerCell && DateTime.UtcNow - asking < o.LoadTimeout)
@@ -561,21 +569,23 @@ public static partial class Water
         ? "the mod unloaded during the water edit" : "server stopped during the water edit";
     private static bool Retry(string why) => why is "FrameBudget" or "WorldNotReady";
     // again: asked when the game answers Ok and takes nothing; true lets a tick pass and writes once more.
-    private static async Task<(WaterStatus Status, int Units, string Refusal)> Write(Func<(WaterStatus Status, int Units)> write,
+    private static async Task<(WaterStatus Status, int Units, string Refusal, bool Waited)> Write(Func<(WaterStatus Status, int Units)> write,
         WaterOptions options, CellBox box, long generation, ModContext? mod,
         Func<Task> nextTick, Func<bool>? again = null)
     {
         var start = DateTime.UtcNow;
+        var waited = false;
         while (true)
         {
-            if (SessionEnded(generation, mod)) return (WaterStatus.Off, 0, StopReason(mod));
+            if (SessionEnded(generation, mod)) return (WaterStatus.Off, 0, StopReason(mod), waited);
             options.Transaction?.Validate(options.BuildOptions);
             var refusal = World.Check(box, options);
-            if (refusal.Length > 0) return (WaterStatus.Fault, 0, refusal);
+            if (refusal.Length > 0) return (WaterStatus.Fault, 0, refusal, waited);
             var r = write();
             var retry = r.Units == 0 && (r.Status is WaterStatus.ChunkNotLoaded or WaterStatus.NotReady or WaterStatus.Budget
                 || r.Status == WaterStatus.Ok && again?.Invoke() == true);
-            if (!retry || DateTime.UtcNow - start >= options.LoadTimeout) return (r.Status, r.Units, "");
+            if (!retry || DateTime.UtcNow - start >= options.LoadTimeout) return (r.Status, r.Units, "", waited);
+            waited = true;
             await nextTick().ConfigureAwait(false);
         }
     }

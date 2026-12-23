@@ -631,4 +631,20 @@ public sealed partial class WaterTests
         });
         Assert.Equal(0, alloc);
     }
+
+    [Fact]
+    public void A_pour_whose_column_fills_during_a_chunk_wait_stays_ok()
+    {
+        using var kiln = Cutting(out var f);
+        // a 1-cell cavity under stone so the column cannot stack upward once full
+        var cave = new CellBox(64, FakeBuildTable.GroundY - 3, 64, 1, 1, 1);
+        FakeBuildTable.Pickaxe(cave);
+        kiln.Step(20);
+        f.UnloadedWrites = 1;
+        f.Waiting = () => { f.Wet[cave.Min] = 256; f.TakesNothing = () => true; };
+        var r = Finish(kiln, kiln.Run(() => Water.Pour(Middle(cave.Min), 1, .25, new() { Actor = new(97020), ColumnsPerStep = 1000 })));
+        Assert.True(r.Ok, r.Reason);
+        Assert.Equal(0, r.CellsAdded);
+        Assert.Equal(2, Adds(f));  // 1 ChunkNotLoaded + 1 Ok/0 into the now-full cell, no false unseen-cut retry
+    }
 }
