@@ -110,6 +110,7 @@ public sealed class GateViewsFakeTests
         var mod = kiln.Load<GateMod>(new ModManifest("gate-kit-unset"));
         kiln.Step();
         var wolf = GateKey.Of(new EntityId(4713));
+        Assert.Null(kiln.Gate.Get(Health, wolf));  // the kit has a Gate from here on
         var hold = kiln.As(mod, () => Gate.Hold(Health, wolf, GateHoldKind.Pin, 5));
         kiln.Step();
         Assert.Equal(5, kiln.Gate.Get(Health, wolf));

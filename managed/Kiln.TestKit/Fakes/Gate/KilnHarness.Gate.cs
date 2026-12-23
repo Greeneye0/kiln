@@ -10,7 +10,8 @@ public sealed partial class KilnHarness
 
     /// <summary>The fake of kiln.gate (created and installed on first use, gone with the harness): Kiln.Gate's calls of the mod
     /// under test land here. A one-time write is applied at the next <see cref="Step"/> (the Gate's next turn); holds apply at
-    /// every step.</summary>
+    /// every step. Until the test first reads this property the kit has no Gate: what the mod asks of it before is refused
+    /// (<c>gate:no_binder</c>), so read it before the mod runs.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
     public HarnessGate Gate => _gate ??= new HarnessGate(this);
 
