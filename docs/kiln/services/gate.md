@@ -558,8 +558,9 @@ server thread and its client world on the main thread at the same time.
 `report_json` (any thread, consistent between turns) gives `{"format": 1, "gate": {<world>: {step, turns, queued, holds,
 journal, journalDropped, applied, clamped, refused, dropped, turnUsLast, turnUsMax, holdsUsLast, holdLag, holdChecks,
 gameChanges, frameReads, frameOver}}, "holdsEnabled", "owners": [...], "instance": [{registry, field, keys, gameChanges,
-holdLag, sample, writers: [{who, kind, generation, keys, removal}]}], "raw": [...], "events": [...], "actions": [...],
-"sameTurn": [...], "removed": [...], "refusals": [{who, token, space, count}]}`. Lane G14 turns these into registry.json's
+holdLag, sample, writers: [{who, kind, generation, keys, removal, cadence, removed}]}], "raw": [...], "events": [...], "actions": [...],
+"sameTurn": [...], "removed": [...], "refusals": [{who, token, space, count}]}`. A writer with `"removed": true` (since 1.0) is
+a mod that was removed and of which nothing is in the value any more: Conflicts leaves it out. Lane G14 turns these into registry.json's
 `instance`, `raw`, `events`, `loaders` and `gate` sections, kilnctl `gate` and the launcher's Conflicts page. Each distinct
 (mod, refusal token, space) is written to kiln.log once per world.
 

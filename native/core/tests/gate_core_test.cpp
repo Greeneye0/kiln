@@ -2754,6 +2754,55 @@ void test_persistence_seams() {
           "set_view: the server's hold of a key shows in the client's journal");
 }
 
+// The writers of one field in the report, as text.
+std::string writers_of(const std::string& rep, const char* field) {
+    const std::string at = std::string("\"instance\":[");
+    size_t i = rep.find(at);
+    if (i == std::string::npos) return {};
+    i = rep.find(std::string("\"field\":\"") + field + "\"", i);
+    if (i == std::string::npos) return {};
+    i = rep.find("\"writers\":[", i);
+    return i == std::string::npos ? std::string() : rep.substr(i, rep.find("]}", i) - i);
+}
+
+// review of 1.0's trial fixes: a removed mod stayed a writer of what it had set through an old API (Time.SetSpeed, an
+// ACTION note), so Conflicts showed it against the mod that sets the value now. The row stays (the usage counts of the
+// launcher read who wrote what after a game) and says "removed".
+void test_report_removed_writers() {
+    Fixture f;
+    const KilnOwner a = f.mod("a"), b = f.mod("b"), k = f.mod("k"), h = f.mod("h");
+    const KilnGateKey key = Creatures::key(1);
+    const auto action = [&](KilnOwner o, int64_t before, int64_t after) {
+        const KilnContentValue v0 = vi(before), v1 = vi(after);
+        f.g->note(o, f.cr.field(0), &key, &v0, &v1, KILN_GATE_ACTION, ks("Time.SetSpeed"));
+    };
+    action(a, 100, 50);
+    action(b, 50, 60);
+    f.put(k, 1, 1, vf(5), KILN_GATE_OP_SET, KILN_GATE_REMOVAL_KEEP);
+    f.hold(h, 1, 1, KILN_GATE_MIN, vf(1));
+    f.turn();
+    check(!has(writers_of(report(*f.g), "health"), "removed") && !has(writers_of(report(*f.g), "stamina"), "removed"),
+          "report: a running mod's row is not removed");
+    f.core.revoke(a);
+    f.core.revoke(k);
+    f.core.revoke(h);
+    for (int i = 0; i < 4; ++i) f.turn();
+    const std::string health = writers_of(report(*f.g), "health"), stamina = writers_of(report(*f.g), "stamina");
+    check(has(health, R"({"who":"a","kind":"action","generation":0,"keys":1,"removal":"revert","removed":true})"),
+          "report: a removed mod's action says removed");
+    check(has(health, R"({"who":"b","kind":"action","generation":0,"keys":1,"removal":"revert"})"), "report: ... and the one that runs does not");
+    check(has(stamina, R"("who":"k")") && !has(stamina.substr(stamina.find(R"("who":"k")")), "removed"),
+          "report: a removed mod's value that stays (KEEP) is still its");
+    check(has(stamina.substr(0, stamina.find(R"("who":"k")")), R"("removed":true)"), "report: a removed mod's hold that ended says removed");
+    const KilnOwner a2 = f.mod("a");  // the mod is back and sets it again
+    f.turn();
+    check(has(writers_of(report(*f.g), "health"), R"("who":"a","kind":"action","generation":0,"keys":1,"removal":"revert","removed":true)"),
+          "report: a reloaded mod that did not set it again");
+    action(a2, 60, 70);
+    f.turn();
+    check(!has(writers_of(report(*f.g), "health"), "removed"), "report: ... and that did");
+}
+
 void test_report_json_and_misc() {
     Fixture f;
     const KilnOwner a = f.mod("a");
@@ -4696,6 +4745,7 @@ int main() {
     test_pending_notices_lists();
     test_session_once_save();
     test_persistence_seams();
+    test_report_removed_writers();
     test_report_json_and_misc();
     return finish("gate_core_test");
 }

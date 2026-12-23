@@ -2305,10 +2305,17 @@ struct Gate::Impl {
         return push(worlds[wk], std::move(e), false);
     }
 
-    // is the hold still there (GateHold.Ok): every way a hold ends takes its handle out of hold_handles
+    // is the hold still there (GateHold.Ok, which a mod may ask each step): every way a hold ends takes its handle out of
+    // hold_handles. Two lookups; the mod's name is read only for a hold an earlier instance of the mod took
     KilnResult hold_status(KilnOwner owner, KilnHandle h) {
         if (!owner || !h) return KILN_ERR_INVALID_ARGUMENT;
         if (const KilnResult rc = owner_ok(owner)) return rc;
+        {
+            std::lock_guard l(hmu);
+            auto it = hold_handles.find(h);
+            if (it == hold_handles.end()) return KILN_ERR_NOT_FOUND;
+            if (it->second.owner == owner) return KILN_OK;
+        }
         const OwnerSnap o = snap(owner);
         std::lock_guard l(hmu);
         auto it = hold_handles.find(h);
@@ -5913,6 +5920,7 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
     j += std::string("},\"holdsEnabled\":") + (impl_->cfg.holds ? "true" : "false");
     // owners
     j += ",\"owners\":[";
+    std::unordered_set<KilnOwner> removed_owners;
     {
         std::lock_guard l(impl_->omu);
         bool first = true;
@@ -5920,6 +5928,7 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
         for (auto& [id, o] : impl_->owners) os.push_back(&o);
         std::sort(os.begin(), os.end(), [](auto* a, auto* b) { return a->id < b->id; });
         for (const Impl::OwnerRec* o : os) {
+            if (o->revoked) removed_owners.insert(o->id);
             if (!first) j += ',';
             first = false;
             j += "{\"who\":" + jesc(o->label) + ",\"mod\":" + jesc(o->mod) + ",\"kind\":\"" + owner_kind_name(o->kind) +
@@ -5933,6 +5942,7 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
         struct Agg {
             std::map<std::string, std::tuple<std::string, uint32_t, uint64_t, std::string>> writers;  // label -> kind, gen, keys, removal
             std::map<std::string, std::string> cadence;  // label -> a hold's cadence (G14: Conflicts shows it)
+            std::set<std::string> standing;  // labels with a row or hold that still says something of the value
             uint64_t keys = 0, game = 0, lag = 0;
             std::vector<std::string> sample;
         };
@@ -5955,8 +5965,13 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
                     std::get<1>(w) = r.gen;
                     ++std::get<2>(w);
                     std::get<3>(w) = r.removal == KILN_GATE_REMOVAL_KEEP ? "keep" : "revert";
+                    // a removed mod's action (Time.SetSpeed) and what was taken back of it only tell what it did; a row that
+                    // still waits for its removal, or whose value stays by the mod's own wish, stands
+                    const bool stays = r.removal == KILN_GATE_REMOVAL_KEEP && r.kind != KILN_GATE_ACTION;
+                    if (r.orphan || stays || !removed_owners.count(r.owner)) a.standing.insert(r.label);
                 }
                 for (const Impl::HoldRec* h : c.holds) {
+                    a.standing.insert(h->label);
                     auto& w = a.writers[h->label];
                     std::get<0>(w) = std::string("hold:") + hold_name(h->kind);
                     a.cadence[h->label] = h->cadence == KILN_GATE_CADENCE_INLINE ? "inline" : h->cadence == KILN_GATE_CADENCE_CHANGE ? "change" : "step";
@@ -5981,6 +5996,7 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
                      std::to_string(std::get<1>(w)) + ",\"keys\":" + std::to_string(std::get<2>(w)) + ",\"removal\":" +
                      jesc(std::get<3>(w));
                 if (const auto cd = a.cadence.find(who); cd != a.cadence.end()) j += ",\"cadence\":\"" + cd->second + "\"";
+                if (!a.standing.count(who)) j += ",\"removed\":true";
                 j += "}";
             }
             j += "]}";

@@ -945,6 +945,16 @@ public sealed class ConflictsModelTests
         Assert.Equal("Health", rec.Title);
     }
 
+    // a mod that unloaded is no side of a live conflict any more; its row stays in the report, marked (gate_core.cpp)
+    [Fact]
+    public void ALiveValueLeavesOutAModThatWasRemoved()
+    {
+        const string two = """{ "format": 1, "fields": [], "instance": [ { "registry": "worldState", "field": "timeScale", "writers": [ { "who": "regen" }, { "who": "god-mode" }, { "who": "old-clock", "kind": "action", "removed": true } ] } ] }""";
+        Assert.Equal(["Regen", "God mode"], Assert.Single(ConflictsModel.Read(two, Names)!).Changes.Select(c => c.Who));
+        const string one = """{ "format": 1, "fields": [], "instance": [ { "registry": "worldState", "field": "timeScale", "writers": [ { "who": "regen" }, { "who": "old-clock", "kind": "action", "removed": true } ] } ] }""";
+        Assert.Empty(ConflictsModel.Read(one, Names)!);
+    }
+
     // HadToRegister's report (32.3): the hosted ShroudForge journal hit its time limit, so its unnamed bucket sits on every field
     // of the entry as an archive row (the value from before Kiln), under one mod's old patch. The native registry and the
     // launcher count no conflict: the page neither. The lines are as compose.cpp writes them: a registry edit over an archive row

@@ -1363,6 +1363,10 @@
                     "inline"
                   ],
                   "description": "A hold's: re-applied every step, when the value changes, or inline in the binder."
+                },
+                "removed": {
+                  "const": true,
+                  "description": "Since 1.0: the mod was removed (or reloaded) and nothing of it is in the value any more. The row says what it did. Absent while the mod's value or hold stands."
                 }
               }
             }
