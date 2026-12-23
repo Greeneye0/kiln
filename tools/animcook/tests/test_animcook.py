@@ -308,33 +308,42 @@ class Graphs(Base):
     def test_the_pose_stack_is_counted(self):
         self.assertEqual((PS.pose_bytes(164), PS.room(164), PS.room(92), PS.room(178), PS.room(255)), (7888, 16, 29, 15, 10))
         one, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}})
-        self.assertEqual(PS.most(one), 1)  # one state: nothing changes
+        self.assertEqual(PS.most(one), 2)  # a machine costs its deepest state and one more
         two, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}, "rear": {"clip": "b"}})
-        self.assertEqual((PS.most(two), PS.most(two, changes=0), PS.most(two, changes=5)), (4, 1, 6))
+        self.assertEqual(PS.most(two), 2)  # however many of its changes run
         blend = {"input": "turn", "circular": False, "clips": {"0": "a", "1": "b"}}
         deep = {"input": "moveDirection", "circular": False, "clips": {"0": "a", "9": {"blend": blend}}}
+        v, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}, "walk": {"blend": blend}})
+        self.assertEqual(PS.most(v), 3)  # the blend's first clip lies there while the second is worked out
+        self.assertFalse(PS.new_shapes(v))
         v, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}, "walk": {"blend": blend}, "run": {"blend": deep}})
-        self.assertEqual(PS.most(v, changes=0), 3)  # a clip held while the blend inside is made
-        self.assertEqual(PS.most(v), 6)
+        self.assertEqual(PS.most(v), 4)
         self.assertTrue(PS.new_shapes(v))
-        self.assertFalse(PS.new_shapes(two))
+        # a change that takes no time leaves the pose it comes from lying there
+        v, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}, "rear": {"clip": "b", "blendIn": 0}})
+        self.assertEqual(PS.most(v), 3)
 
     def test_a_graph_that_cooks_today_is_warned_not_refused(self):
-        flat, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}, "walk": {"blend": {"input": "turn", "clips": {"0": "a", "1": "b"}}}})
-        blend = {"input": "turn", "clips": {"0": "a", "1": "b"}}
+        flat, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}, "walk": {"blend": {"input": "turn", "circular": False,
+                                                                                               "clips": {"0": "a", "1": "b"}}}})
+        blend = {"input": "turn", "circular": False, "clips": {"0": "a", "1": "b"}}
         nested, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"},
-                                     "walk": {"blend": {"input": "moveDirection", "clips": {"0": "a", "9": {"blend": blend}}}}})
-        info, said, refused = PS.check(flat, 164)
-        self.assertEqual((info, said, refused), ({"most": 5, "room": 16, "changesAssumed": 3}, None, False))
-        info, said, refused = PS.check(flat, 255, changes=7)  # 9 poses of 10: close
-        self.assertIn("room for 10", said)
+                                     "walk": {"blend": {"input": "moveDirection", "circular": False, "clips": {"0": "a", "9": {"blend": blend}}}}})
+        self.assertEqual(PS.check(flat, 164), ({"most": 3, "room": 16}, None, False))
+        info, said, refused = PS.check(flat, 540)  # 3 poses of 5: two to spare
+        self.assertEqual(info, {"most": 3, "room": 5})
         self.assertIn("Close to the end", said)
         self.assertFalse(refused)
-        info, said, refused = PS.check(flat, 255, changes=20)
+        info, said, refused = PS.check(flat, 1360)  # room for 2
         self.assertIn("writes past its memory", said)
         self.assertFalse(refused)  # it cooks today
-        self.assertTrue(PS.check(nested, 255, changes=20)[2])  # a blend inside a blend did not cook before 33.28
+        self.assertTrue(PS.check(nested, 1360)[2])  # a blend inside a blend did not cook before 33.28
         self.assertIsNone(PS.check(nested, 164)[1])
+        # a node whose cost has not been read is named, not guessed
+        self.node(flat, "SampleAnimationClip")[0]["type"] = "RotateBone"
+        info, said, refused = PS.check(flat, 164)
+        self.assertEqual((info, refused), ({"room": 16}, False))
+        self.assertIn("a node of the kind RotateBone", said)
 
     def test_flat_states(self):
         v, info, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}, "slam": {"clip": "b", "blendIn": 0.1}}, {"slots": {"HandR": "hand_r"}})
