@@ -1735,6 +1735,8 @@ void failed_typed_restart_stays_out_of_rebuild_and_deferred_base() {
     {
         registry::stage::LiveData data;
         data.base = g.in->base;
+        data.ids = g.in->ids;
+        data.nums = g.in->nums;
         data.decoded = g.in->decoded;
         data.result = registry::compose(*g.in->schema, data.base, {}, start_mods);
         std::lock_guard lock(store_mutex());
