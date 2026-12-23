@@ -57,7 +57,7 @@ public enum OfferStatus
     None = 0,
     /// <summary>Asked for; the components land within a step or two.</summary>
     Pending = 1,
-    /// <summary>The components are on the entity: players see the prompt.</summary>
+    /// <summary>The components are on the entity: a player who comes near it sees the prompt.</summary>
     Active = 2,
     /// <summary>Being taken off.</summary>
     Removing = 3,
@@ -240,6 +240,14 @@ public static class Offers
         return b;
     }
 
+    // The game turns PlayerInRange (and with it the prompt) on at 2 m less than this number and off at 2 m more, and it
+    // measures between whole metres, which reads up to 1.73 m too far. 4 m on top: a player within the range always counts,
+    // also one who stands still (docs/re/gameplay.md, "Who sets PlayerInRange").
+    private const int RangeMargin = 4;
+
+    /// <summary>CheckPlayerInRange (1 byte, distanceInMeter): the offer's range and the game's margin.</summary>
+    internal static byte[] RangeBytes(Spec s) => [(byte)Math.Min(s.Range + RangeMargin, byte.MaxValue)];
+
     private static void SyncWorld()
     {
         var session = Lifecycle.ServerSession;
@@ -322,7 +330,7 @@ public static class Offers
         if (rc == 0 && !w.Has(entity, ClientInteractionOffer))
             rc = AddComponent(ClientInteractionOffer, new byte[12]);
         if (rc == 0 && !w.Has(entity, CheckPlayerInRange))
-            rc = AddComponent(CheckPlayerInRange, [spec.Range]);
+            rc = AddComponent(CheckPlayerInRange, RangeBytes(spec));
         var reason = rc == 0 ? "" : $"changing components was refused (kiln error {rc})";
         if (rc != 0)
         {
