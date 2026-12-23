@@ -14,6 +14,9 @@ use super::num::{
 };
 
 pub const ROOT: u16 = 0xFFFF;
+/// Upper bound on `(frames + 1) * joints` cooked in parallel workers (prevents a tiny synthetic GLB with huge
+/// timestamps from allocating gigabytes across threads; larger clips fall back cleanly to Python).
+const MAX_JOINT_FRAMES: usize = 4_000_000;
 
 pub struct Skel {
     pub parents: Vec<u16>,
@@ -346,8 +349,10 @@ pub fn cook_one(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
     let mut t1 = f64::NEG_INFINITY;
     for arr in chans.values() {
         for tr in arr.iter().flatten() {
-            t0 = t0.min(tr.times[0]);
-            t1 = t1.max(*tr.times.last()?);
+            let first = tr.times[0];
+            let last = *tr.times.last()?;
+            t0 = t0.min(first).min(last);
+            t1 = t1.max(first).max(last);
         }
     }
     if !t0.is_finite() || !t1.is_finite() {
@@ -359,6 +364,10 @@ pub fn cook_one(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
         return None;
     }
     let n = n_f as usize;
+    let max_joints = ctx.src.rest.len().max(ctx.retarget.as_ref().map_or(0, |p| p.dst.rest.len()));
+    if n.checked_add(1)?.checked_mul(max_joints)? > MAX_JOINT_FRAMES {
+        return None;
+    }
 
     let tracks_of: Vec<Option<&[Option<Track>; 3]>> = ctx.node_of.iter().map(|x| x.and_then(|node| chans.get(&node))).collect();
     let mut frames = Vec::with_capacity(n + 1);
@@ -371,7 +380,10 @@ pub fn cook_one(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
             .map(|(j, node)| {
                 if node.is_none() {
                     let r = &ctx.src.rest[j];
-                    return (r.1, r.0, r.2);
+                    if !finite_trs(r) {
+                        return None;
+                    }
+                    return Some((r.1, r.0, r.2));
                 }
                 let mut x = ctx.rest[j];
                 if let Some(ch) = tracks_of[j] {
@@ -391,9 +403,12 @@ pub fn cook_one(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
                     x = compose(ab, &x);
                 }
                 let g = to_game(&x);
-                (g.1, g.0, g.2)
+                if !finite_trs(&g) {
+                    return None;
+                }
+                Some((g.1, g.0, g.2))
             })
-            .collect();
+            .collect::<Option<Frame>>()?;
         let fr = match &ctx.retarget {
             Some(plan) => retarget_frame(plan, &ctx.src, &fr)?,
             None => fr,
@@ -510,14 +525,19 @@ pub fn cook_one(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
     raw[12..16].copy_from_slice(&pt32.to_le_bytes());
     raw[16..20].copy_from_slice(&sf32.to_le_bytes());
     let dat = (48 + hdr.len() + 15) & !15;
+    let put_i32 = |buf: &mut [u8], o: usize, x: usize| -> Option<()> {
+        let v = i32::try_from(x).ok()?;
+        buf[o..o + 4].copy_from_slice(&v.to_le_bytes());
+        Some(())
+    };
     let put_u32 = |buf: &mut [u8], o: usize, x: usize| -> Option<()> {
         let v = u32::try_from(x).ok()?;
         buf[o..o + 4].copy_from_slice(&v.to_le_bytes());
         Some(())
     };
-    put_u32(&mut raw, 0x14, 48 - 0x14)?;
+    put_i32(&mut raw, 0x14, 48 - 0x14)?;
     put_u32(&mut raw, 0x18, segs.len())?;
-    put_u32(&mut raw, 0x1c, dat - 0x1c)?;
+    put_i32(&mut raw, 0x1c, dat - 0x1c)?;
     put_u32(&mut raw, 0x20, data.len() / 16)?;
     for (o, x) in [(0x24, 60usize), (0x26, n), (0x28, joints), (0x2a, usize::from(job.is_loop))] {
         raw[o..o + 2].copy_from_slice(&(x as u16).to_le_bytes());
