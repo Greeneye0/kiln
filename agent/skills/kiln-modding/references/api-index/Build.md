@@ -910,7 +910,7 @@ enum: Unknown, Waterproof, SlowDrain, FastDrain, Boil
 - `Flags { get; init; } -> BuildFlags` — InBases, RespectZones, DryRun, Transient or GameSave.
 - `Journal { get; init; } -> bool` — Record sampled before/after columns for best-effort undo.
 - `Label { get; init; } -> string` — History label; null is treated as an empty label.
-- `LoadTimeout { get; init; } -> TimeSpan` — Maximum wait for each missing chunk or refused water read.
+- `LoadTimeout { get; init; } -> TimeSpan` — Maximum wait for each missing chunk or refused water read, and since 1.0 for ground that was just cut.
 - `Transaction { get; init; } -> BuildTransaction?` — Optional explicit journal group, with the same actor/caller.
 
 ## WaterResult `0.2.45` — Outcome of a water edit; counts include successful work before a partial refusal.

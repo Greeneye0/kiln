@@ -60,11 +60,16 @@ public sealed partial class WaterTests
         {
             kiln.StepUntil(() => Total(f) > 0, 100);
             Assert.InRange(Total(f), 1, before - 1);
-            kiln.Unload(mod, checkCollected: false);  // Kiln finishes what the mod began, as for blocks
+            // Kiln finishes what the mod began, as for blocks (nobody is left to be told: the mod's own task stays open)
+            kiln.Unload(mod, checkCollected: false);
+            kiln.StepUntil(() => kiln.Run(() => Build.RedoHistory("player:96373").Count) == 1, 100);
         }
-        kiln.StepUntil(() => undo.IsCompleted, 300, TimeSpan.FromMilliseconds(2));
-        Assert.True(undo.IsCompletedSuccessfully, undo.Exception?.ToString() ?? "the undo did not end");
-        Assert.True(undo.Result!.Complete, undo.Result.Reason);
+        else
+        {
+            kiln.StepUntil(() => undo.IsCompleted, 300, TimeSpan.FromMilliseconds(2));
+            Assert.True(undo.IsCompletedSuccessfully, undo.Exception?.ToString() ?? "the undo did not end");
+            Assert.True(undo.Result!.Complete, undo.Result.Reason);
+        }
         Assert.Equal(before, Total(f));
         Assert.Equal(0, Volatile.Read(ref offTick));
     }
