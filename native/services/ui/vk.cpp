@@ -2210,7 +2210,7 @@ bool vk_install() {
     // the first hook: Wine does not change, and later the answer would be Kiln's own function.
     static int bypass = -1;  // g_install_mu
     if (wine && bypass < 0) {
-        const vk_hooks::HandedOut h = vk_hooks::look_up(vulkan.module, GetModuleHandleW(L"winevulkan.dll"));
+        const vk_hooks::HandedOut h = vk_hooks::look_up(vulkan.module, L"winevulkan.dll");
         bypass = h.bypass ? 1 : 0;
         if (h.resolved != h.exported)
             logf(KILN_LOG_INFO, "ui: this Wine exports vkCreateInstance at %p and its vkGetInstanceProcAddr gives %p: Kiln %s", h.exported,
