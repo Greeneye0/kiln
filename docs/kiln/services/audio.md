@@ -34,7 +34,7 @@ SoundHandle h = Sound.Play2D(chime);                                   // UI sty
 Sound.PlayAt(other, new WorldPosition(x, y, z), volume: 0.8f);         // positional, Game scene
 var loop = Sound.PlayOn(hum, Client.LocalPlayer);                       // follows the entity, stops when it is gone
 Sound.SetVolume(loop, 0.3f, TimeSpan.FromMilliseconds(200));
-float? now = Sound.VolumeOf(loop);                                     // the volume Kiln last set, mid-fade too (1.0)
+float? now = Sound.VolumeOf(loop);                                     // the volume Kiln last set, mid-fade too (0.2.0-dev.33.28)
 Sound.Stop(loop, TimeSpan.FromMilliseconds(100));
 Sound.PlayMusic(SoundId.Named(Context, "music_track"), 0.8f, TimeSpan.FromSeconds(1));  // Kiln's music slot
 bool on = Sound.IsPlaying(h);                                          // Pending or Playing
@@ -86,8 +86,9 @@ Voiceover.Stop();
   in steps of one frame (UI frame or client step). A new `SetVolume` during a fade starts from the current stepped
   value; a sound that ends mid-fade (it finishes, `Stop`, world end, mod unload) drops its fade. Stop fades stay the
   game's own (`SoundStop` reads its fade). A fade-in of a streamed take that is still loading runs on the clock, so the
-  part that passes before its audio begins is not heard. `Sound.VolumeOf(h)` (since 1.0) reads the volume Kiln last
-  set, the current point of a fade included; null when the handle is not live.
+  part that passes before its audio begins is not heard.
+  `Sound.VolumeOf(h)` (since 0.2.0-dev.33.28) reads the volume Kiln last set, the current point of a fade included; null
+  when the handle is not live.
 - **Scenes** (`SoundScene`): Music, Ui, Game (the world), Ambience, LoreVoiceover. `Play2D` uses the cue's cooked
   `playScene` (Ui/Music/Ambience; `Game` would sit at the origin, so it becomes Ui). `PlayAt`/`PlayOn` use Game.
   Since 0.2.0-dev.32.16 these public Kiln ids translate by `keen::SoundSceneType` name at the client boundary, with one cached mapping. A missing or ambiguous scene refuses its own playback (`SoundHandle.None`, with a warning in `kiln.log`); other named scenes still play. `Sound.Info` returns null for an unnameable scene, and the corresponding `Sound.Status.Scenes` entry is 0 when it cannot be mapped. Relay messages keep Kiln's stable ids.
@@ -106,12 +107,47 @@ Voiceover.Stop();
 - **Fail soft**: no kiln.audio (dedicated server, unknown build, symbols missing) → `Sound.Status` null, client calls
   return `SoundHandle.None`; an unknown cue ends `Failed`/`StartFailed`.
 
+### Pitch (since 0.2.0-dev.33.28)
+`Sound.SetPitch(h, pitch, fade)` changes a playing sound's pitch, which is its **speed**: 1 is the sound as recorded,
+2 twice as fast and an octave up, 0.5 half as fast and an octave down (clamped to 0.01..16). The game keeps one pitch per
+voice, so this **replaces** the pitch the cue started with, its random part included. A fade is stepped by Kiln like a
+volume fade, from the pitch set before, from 1 when none was. `Sound.PitchOf(h)` reads it back; null while no pitch was
+set (the sound plays at the cue's own). A voice-over line or narration keeps the manager's. A sound that hasn't started
+starts at the pitch within a frame of its take being loaded. A cooked one-shot played slower is not cut at its cooked
+length (see "Cooked lengths"). A game build without the pitch setter (feature `audio.pitch`) ignores the call.
+
+### A loop on a creature, heard by others (`Sound.PlayLoopOn`, since 0.2.0-dev.33.28)
+Two ways to have every nearby player hear a creature's loop:
+- **Each client plays it** (the mod has a client part that knows which creature it is): `Sound.PlayOn` on each. It
+  follows the entity, ends when the entity is gone and stops with the mod. Change it with `SetVolume` and `SetPitch`.
+- **The server plays it**: `Sound.PlayLoopOn`. Unlike a server's `PlayOn`, which reaches who is near at that moment, it
+  is told to every Kiln client that comes near later as well (twice a second), with the volume and pitch as last set; a
+  client that goes past one and a half times the radius is told to stop.
+  **Keep one and a half times the radius inside the distance at which the game shows the creature.** A client whose game
+  drops the creature while its player is still that near loses the loop until the player has been farther away once.
+
+```csharp
+// server code (tick thread): a wind loop on a flying creature, heard by everyone within 80 m, whenever they arrive
+var wind = SoundId.Named(Context, "wind_loop");                 // a cue cooked with "loop"
+var h = Sound.PlayLoopOn(wind, creature, volume: 0.4f, radius: 80f);
+
+// each step or so, by how fast it flies (0..1): the fade covers the gap between two calls
+Sound.SetVolume(h, 0.2f + 0.8f * speed, TimeSpan.FromMilliseconds(100));
+Sound.SetPitch(h, 0.8f + 0.5f * speed, TimeSpan.FromMilliseconds(100));
+
+Sound.Stop(h, TimeSpan.FromMilliseconds(300));                  // it landed; gone creatures and unloads end it anyway
+```
+
+On a client `PlayLoopOn` is `PlayOn` (that player's own sound). A cue that doesn't loop is sent once, as `PlayOn` sends
+it. `SetPosition` ends following and moves the loop for everyone. A Kiln client from before 0.2.0-dev.33.28 hears the
+loop too, at the cue's own pitch.
+
 ### Server side (relay)
 On a hosting client only the server world's tick thread counts as server code; the main thread, the client thread and thread-pool
 continuations play on the host's own client (a thread-pool call used to count as server code, and `PlayOn` threw there).
 Server code (a dedicated server, or a hosting client's server thread; tick thread) calls the same methods:
 `PlayAt(cue, at, volume, radius)` (Kiln clients within `radius`, default the cue's max distance or 60 m), `PlayOn`,
-`PlayFor(player, cue)`, `PlayMusic`, `Play2D` (everyone), `Stop`, `SetVolume`, `SetPosition` (both since 1.0),
+`PlayFor(player, cue)`, `PlayMusic`, `Play2D` (everyone), `Stop`, `SetVolume`, `SetPosition` (both since 0.2.0-dev.33.28),
 `Voiceover.Play/PlayFor/Narrate/NarrateFor/Stop`.
 They become `kiln:audio` messages; vanilla clients have no channel and hear nothing new. A hosting client's own
 player is not a network peer, so the host plays the server's sounds itself. The handle is remote
@@ -121,31 +157,32 @@ Kiln client with the channel is connected (or the host can play locally).
 `SetVolume` and `SetPosition` on a remote handle reach the clients that play it (a 2D sound for one player: that player);
 the clients step the fade. Off the tick thread they go out with the next server tick, in call order; on it, at once
 (after any queued before). `Stop` on a remote handle stays tick-thread (it throws elsewhere, before it changes
-anything). `Sound.VolumeOf` on the server reads the last volume sent (a fade's target: the server does not see the
+anything; a host's client thread may call it, and the others get it with the next tick). `Sound.VolumeOf` on the server reads the last volume sent (a fade's target: the server does not see the
 clients step it). The server keeps that per sound until it is stopped, its mod unloads, the next `PlayMusic` replaces a
 music track, a mod's cooked one-shot has played its length plus the cooked-length margin, or, for a Game or Ambience sound
 and a `PlayOn` one, its hosted world closes (a client's world end stops those; a mod for both sides stays loaded, and its
 sounds of the world before read null in the menu and the next world; a Music or Ui sound plays on into the menu). A sound whose end it
 cannot know (any game cue, a loop) reads its last volume until one of those, also after it has ended on the clients;
 the server keeps 4096 of those (past that the game's own cues go first, oldest first, and a mod's cue cooked with `loop`
-or the music track last), and one it has let go of reads null and is not stopped on the clients when its mod unloads.
+or the music track last; a `PlayLoopOn` sound is always kept), and one it has let go of reads null and is not stopped on the clients when its mod unloads.
 The server has no read of a remote handle's position: where it plays is the clients' (`Info` there), and a `PlayOn`
 sound follows its entity, whose position the server reads itself.
 
 When a mod unloads, the server stops its relayed sounds on the clients too (50 ms fade), as a client does with its own
-(since 1.0: before, a relayed loop played on). The stops go out from the next server tick, at most 256 a tick, and
+(since 0.2.0-dev.33.28: before, a relayed loop played on). The stops go out from the next server tick, at most 256 a tick, and
 none for a cooked one-shot whose length has run out; when the server stops (or a hosted world closes) no tick follows,
 so they go out at once, with any an earlier unload left waiting (a music or UI sound would otherwise play on in a client's
-menu). A client from before 1.0 gets them too (`Stop` is
+menu). An older client gets them too (`Stop` is
 message 2). A late call (code of a mod that has unloaded) relays nothing (since 1.0).
 Relayed voice-over lines play out: the relay has no stop for one line (`Voiceover.Stop` stops them all).
 
 Messages (`AudioRelay.cs`, little-endian): 1 `Play` {u8 kind (0 2D-for-player, 1 at, 2 on, 3 music, 4 2D), u8 scene,
 Guid cue, f64 x y z, u32 entity, f32 volume, i64 fadeNs, u32 token}; 2 `Stop` {u32 token, i64 fadeNs}; 3 `Voice` {u8
 kind (1 line, 2 narrate, 3 stop all), Guid line, u32 speaker, bool hasPosition, f64 x y z, u32 token, i64 fadeNs};
-since 1.0, 4 `Volume` {u32 token, f32 volume, i64 fadeNs} and 5 `Position` {u32 token, f64 x y z}. Tokens have bit 31
-set. 4 and 5 were added without a channel version change: a client from before 1.0 drops a message id it does not
-know and plays on as before (its sound keeps its volume and place), and a server from before 1.0 never sends them. A
+since 0.2.0-dev.33.28, 4 `Volume` {u32 token, f32 volume, i64 fadeNs}, 5 `Position` {u32 token, f64 x y z} and 6 `Pitch`
+{u32 token, f32 pitch, i64 fadeNs}. Tokens have bit 31
+set. 4, 5 and 6 were added without a channel version change: a client from before 0.2.0-dev.33.28 drops a message id it does not
+know and plays on as before (its sound keeps its volume and place), and a server from before 0.2.0-dev.33.28 never sends them. A
 client applies them only to a sound it got from that server, while it is live.
 
 ### Entity ids (server → client)
@@ -239,8 +276,8 @@ if (!Audio.GamepadVibrationAvailable) Log.Info("this Kiln or game build does not
   game's sound call, before the sound plays: decide at once (no waiting, no game calls; `PadRumble.Play` is fine, it
   never waits for the controller).
 - **Handlers.** Each handler runs as its mod; an exception it throws is logged once and the handler stays. Dispose the
-  result to stop; a mod's handlers end when it unloads. Kiln keeps one native subscription for every handler and only
-  while there is one (kiln.audio hooks the game's vibration site only while someone listens).
+  result to stop; a mod's handlers end when it unloads, also one added on a thread of its own (a task, a timer). Kiln
+  keeps one native subscription while there is a handler (kiln.audio hooks the game's vibration site only then).
 - **Where.** `Audio.GamepadVibrationAvailable` is true on a game client whose Kiln has kiln.audio's vibration report
   (0.2.0-dev.32.37 or later) and found the game's vibration site on this build (feature `audio.vibration`). Elsewhere a
   handler is kept but never called. Any thread.
@@ -266,11 +303,94 @@ they use the same clip. Mods still receive every `Audio.OnGamepadVibration` even
 `PadRumble.GameRumble` reads the switch. Turning it off releases Kiln's handler and clears its repeat history.
 Older builds of the native audio service supply only the clip identity. With those builds, the delay applies per clip.
 
+## The sounds the game starts (`Audio.OnGameSound`, since 0.2.0-dev.33.28)
+`Audio.OnGameSound(handler)` calls a mod for every sound the game itself is about to start on this client, before it
+starts: footsteps and hooves, hits, what an animation plays, the interface, music. Sounds Kiln and mods play through
+`Sound` are not in it. The handler reads which cue, whose sound it is and where, and may change `Volume` for that one
+sound:
+
+```csharp
+// client code: the hooves of one creature at a third of their volume, its other sounds as they are
+var listening = Audio.OnGameSound(e =>
+{
+    if (e.Entity == horse && hooves.Contains(e.Sound)) e.Volume *= 0.3f;   // 0 silences it
+});
+```
+
+| `GameSoundEvent` | |
+|---|---|
+| `Sound` | the cue (SoundContainerResource). `DisplayName` is its GUID as text |
+| `Entity` | whose sound it is (client-world id, as `Sound.PlayOn` takes it): the entity the game names as its source, else the one the sound is attached to; `None` when it names none |
+| `AttachedTo` | the entity the sound moves with; `None` for a sound played at a place |
+| `FromAnimation` | it comes from an animation's notifier event (a clip's or an action's) |
+| `Scene`, `Position` | the game's sound scene; where it starts, in metres (null for a sound with no place) |
+| `Volume` | in and out: how loud it is about to start. Down to 0 (silent), up to 1, or to what the game asked when that is more; a value that is not a finite number is ignored |
+
+- **To find a creature's sounds**, log `e.Sound`, `e.Entity` and `e.FromAnimation` while it moves, then match those cues.
+- **Stopping a sound** here is `Volume = 0`: the game still counts it as started (a start that fails is tried again every
+  frame, so Kiln never makes it fail). A loop silenced this way stays silent until it ends.
+- **Several handlers** (of one mod or of many) get the same event one after another, in the order they were added; each
+  reads the volume the one before left. Multiply it (`e.Volume *= 0.3f`) to keep the others' change; a plain number
+  replaces it.
+- **Who hears the change.** Each client starts its own sounds, so every player who should hear the difference needs the
+  mod, and needs to know which entity it is.
+- **The handler** runs on the thread the game starts the sound on, inside its call: decide at once, from values you
+  already hold (no waiting, no game calls). It ends with `Dispose` or with the mod. kiln.audio hooks the game only while
+  some handler is there.
+- **Where.** `Audio.GameSoundsAvailable` is true on a game client whose Kiln and game build have it (feature
+  `audio.game_sounds`). On a dedicated server nothing is reported.
+- **No entity.** Sounds that a VFX's own particles make, and voice-over lines, are reported without one.
+- **Limit.** If the game changes the volume of a sound's whole group while it plays, the sound goes back to the game's
+  volume.
+
+### Hooves that follow the speed, with dust
+A horse's hoof sounds come from its clip. The handler sets each one's volume from a speed the mod already holds and
+notes where it was; the mod's next client frame takes the notes and starts its own dust there, with its own numbers and
+the colour of the ground:
+
+```csharp
+// client code. horses: your horses and how fast each goes (0..1), which your mod keeps up to date; hooves: the cues of
+// their clips; dust: your own effect (a VfxBlock); ground: the colour your mod holds for what they walk on
+var steps = new System.Collections.Concurrent.ConcurrentQueue<(EntityId Horse, WorldPosition At)>();
+
+var hoofSounds = Audio.OnGameSound(e =>
+{
+    if (!horses.TryGetValue(e.Entity, out var speed) || !hooves.Contains(e.Sound)) return;
+    e.Volume *= 0.25f + 0.75f * speed;                              // the clip has the loudest step
+    if (e.Position is { } at) steps.Enqueue((e.Entity, at));        // only noted: no game calls in here
+});
+
+var hoofDust = Events.On<RenderFrameEvent>(_ =>
+{
+    while (steps.TryDequeue(out var step))
+    {
+        var speed = horses.GetValueOrDefault(step.Horse);
+        Vfx.PlayAt(dust, step.At, parameters: new VfxParams().Set("color", ground).Set("count", 0.5f + 1.5f * speed));
+    }
+});
+```
+
+- **Why the dust is not started in the handler:** the handler runs inside the game's own sound call, where it makes no
+  game calls. It only adds to a list, and a queue because the frame may run on another thread.
+- **Volume.** A handler can turn a sound down as far as silence, but up only as far as 1 (or what the game asked, when
+  that is more). So give the clip the loudest step and turn it down.
+- **Who hears and sees it.** Every client starts its own sounds and its own `PlayAt`, so every player who should hear
+  the steps and see the dust needs the mod.
+- **The ground's colour** is the mod's own. `Queries.GroundBelow`, which names what is under a point, is server code: the
+  server part reads it on its tick and sends the client what it found.
+
 ## C (native plugins)
 `kiln_audio.h`: `status`, `play(owner, KilnAudioPlay*)` (flags `AT`, `FOLLOW`, `VERIFY`, `MUSIC_SLOT`), `stop`,
 `set_volume`, `set_position`, `state`, `info` (`KilnSoundInfo`), `stop_owner`, `voiceover_play(owner, vo, speaker,
-pos)`, `voiceover_stop`, `narrate(owner, vo, name_loca, desc_loca)`, `status_json`. Any thread. The service cannot see
+pos)`, `voiceover_stop`, `narrate(owner, vo, name_loca, desc_loca)`, `status_json`, and appended since
+0.2.0-dev.33.28 (check `header.size`) `volume`, `set_pitch(sound, pitch, fade_ns)` and `pitch(sound, &out)` (0: none
+set). Any thread. The service cannot see
 `owner_revoke`: call `stop_owner` yourself.
+
+The sounds the game starts (0.2.0-dev.33.28, appended): `subscribe_game_sound(owner, fn, user, &handle)` and
+`unsubscribe_game_sound(handle)`, with the same rules as the vibration slots below (NULL, NULL only asks).
+`fn(KilnAudioGameSound*, user)` (64 bytes): `flags` (`KILN_AUDIO_GAME_SOUND_POSITIONAL`, `ANIMATION`), `cue[16]`, `scene`
+(`KILN_AUDIO_SCENE_*` or `KILN_AUDIO_NO_SCENE`), `entity`, `attached`, `volume` (the one member to write), `position`.
 
 The game's vibration sounds (0.2.0-dev.32.37, mod API 0.2.56; appended slots, check `header.size` against the end of each):
 `subscribe_vibration(owner, fn, user, &handle)` calls `fn(const KilnAudioVibration*, user)` for every sound the game sends
@@ -292,6 +412,7 @@ means a call in flight has ended. kiln.audio hooks the game only while someone l
 | capture | `SoundScenesInit` `0x845e10(table, SoundSystem*, reverb)`, once at start-up | post-hook: SoundSystem*, scene ids [7], listener ids [7]; log `audio: sound system 0x…, scenes music=… ui=… game=…` |
 | play | `SoundStart` `0x106ee50(sys, 0, scene, &guid, &PlayParams)` → instance (0 = failed) | called from the drain past the probe (`call_downstream` below priority 0), so Kiln's own calls are not counted |
 | probe | the same, a kiln.hooks raw link (`audio/SoundStart`) | counts the game's own calls per thread for 30 s from the game's first sound, then unsubscribes (no per-sound cost after); `KILN_AUDIO_PROBE=0` turns it off, any other value keeps it all session; first call per thread and a 30 s summary in kiln.log |
+| game sounds (only while subscribed) | the FX sound functions `0x2a3000` (at a place) and `0x2a3240` (on an entity), the update `handle_notifier_events` `0x310730`, `vfx/FxStart`, `SoundStart` (client 27410447) | entity noted at the FX sound functions, kept per FX entry for a retried start; record built and volume written back at `SoundStart`; `status_json` `gameSounds` counts heard, named, from animations |
 | stop / volume / position / alive | `0x106fc50`, `0x1069c10`, `0x1069ba0`, `0x105e8e0` (= the instance lookup `0x105b580` is non-null) | per handle in the drain |
 | follow | core `GetEntityTransform(clientWorld, id)` in the client-world Pre | `SoundSetPosition` when it moved |
 | dialogue voice-over | `VoiceoverUpdate` `0x1233520(mgr)` (every frame in game, main thread); `VoiceoverRequest` `0x1232500`, `VoiceoverSetPosition` `0x1233420` | requests run in a pre-hook with the manager the game passes (no stored pointer); the post-hook reads +pending/+playing/+instance |
@@ -431,6 +552,12 @@ sound (ids match) answers the remote entity-id question (C9).
 - `Voiceover.Play` for a remote client's relayed line has no speaker entity (position only).
 - Narration cannot be withdrawn while queued behind another line; Stop applies when it reaches the head.
 - A streamed take's fade-in runs from its start on the clock (see Fades); `PlayParams` flag bits stay 0 (their meaning is [hyp]).
+- Pitch: Kiln hands the game the pitch each frame while the sound lives (a loop's next take starts at the cue's own), so
+  for up to a frame after a take starts it plays at the cue's pitch.
+- `PlayLoopOn` on a server knows a client's distance by its player's position, twice a second. A client whose own world
+  doesn't have the creature yet plays the loop where the creature was then and follows it once it is there, within 10 m
+  of that place. When a client's game drops the creature while its player stays within one and a half times the radius,
+  the loop ends there until the player has been farther away once: choose a radius in which the game shows the creature.
 - The relay has no feedback: server handles cannot be observed; `VolumeOf` there reads the last volume sent, and a
   remote handle's position has no read on the server (`Info` is the client's).
 - Without kiln.ui (no `kiln.ui.tick`) sounds start only in game (client steps).
@@ -445,7 +572,7 @@ Kiln.Audio follows [the API contract](../modding/contract.md) as far as it appli
   steps) says what `Sound.Available` and `Voiceover.Available` say there: available while a Kiln client with the
   `kiln:audio` channel is connected (or this host's own client can play), pending while the channel is open and
   nobody listens, unavailable without the channel (`needs kiln.net`), `wrong-side` in a client that only joined.
-- **Threads.** The reads (`IsPlaying`, `State`, `Info`, `Describe`, `Status`, `VolumeOf`) and `SetVolume`, `SetPosition` are `[AnyThread]`
+- **Threads.** Reads and sets (`IsPlaying`, `State`, `Info`, `Describe`, `Status`, `VolumeOf`, `PitchOf`, `SetVolume`, `SetPitch`, `SetPosition`) are `[AnyThread]`
   (kiln_audio.h: every function any thread). The play and stop calls carry no thread attribute: any thread in the
   game client, the tick thread on the server side, where they go through the relay. The analyzer rule KILN101 reads
   the code and still lists them as tick-thread calls.

@@ -15,6 +15,7 @@
 // docs/re/audio.md, "SoundSetVolume's fade"), so set_volume's fade and play's fade_in_ns were instant. Each drain now
 // hands the game the fade's value for the time (linear from where the volume stood to the target, a steady clock, so the
 // curve does not depend on the frame rate) with a fade of 0. Stop fades stay the game's: SoundStop's fade works.
+// Pitch (set_pitch) is the game's per-voice pitch, stepped the same way and handed over on every drain.
 //
 // The Gate (lane G15): kiln.audio is the binder of the client-owned kind localAudio (schema/registry/localAudio.json;
 // gate_kind.h, ../../core/src/services/client_gate.h): its views (live, voiceVolume) and its actions (play, stop,
@@ -56,6 +57,9 @@ constexpr uint64_t kKeepFinishedMs = 60000;
 constexpr int64_t kFollowGoneFadeNs = 100'000'000;  // 100 ms
 constexpr int64_t kMusicSlotMinFadeNs = 250'000'000;
 constexpr int64_t kNoFade = -1;                     // Entry::stop_fade of a narration stopped while it wasn't heard
+// set_pitch's range: the game's own floor, and a ceiling that bounds the audio thread's work (the mixer decodes a voice's
+// samples at pitch times the normal rate; docs/re/audio.md "Cue pitch").
+constexpr float kPitchMin = 0.01f, kPitchMax = 16.f;
 constexpr uint32_t kVoiceoverType = 0x53e9cf8au;    // FNV-1a("keen::VoiceoverResource"), the manager's resolve type
 constexpr uint32_t kContainerType = 0xf257640cu;    // FNV-1a("keen::SoundContainerResource"), what SoundStart resolves
 constexpr uint64_t kCatalogRefreshMs = 2000;
@@ -86,6 +90,11 @@ struct Entry {
     uint64_t fade_start = 0;
     int64_t fade_ns = 0;
     float applied = 0.f;
+    // set_pitch: the playback speed a mod set (0: none, the sound plays at its cue's own), stepped as the volume is.
+    float pitch = 0.f;        // a fade's target
+    float pitch_from = 1.f;
+    uint64_t pitch_start = 0;
+    int64_t pitch_ns = 0;
     uint32_t instance = 0;
     uint32_t thread = 0;
     uint32_t language_slot = 0xFFFFFFFFu;
@@ -162,6 +171,26 @@ void step_volume(Entry& e) {
     if (v == e.applied) return;
     g_sound_set_volume(e.instance, v, 0);
     e.applied = v;
+}
+
+// As volume_at, of a sound whose pitch was set.
+float pitch_at(const Entry& e, uint64_t now, bool* done = nullptr) {
+    const uint64_t in = now > e.pitch_start ? now - e.pitch_start : 0;
+    const bool over = e.pitch_ns <= 0 || in >= static_cast<uint64_t>(e.pitch_ns);
+    if (done) *done = over;
+    if (over) return e.pitch;
+    const double t = static_cast<double>(in) / static_cast<double>(e.pitch_ns);
+    return static_cast<float>(e.pitch_from + (static_cast<double>(e.pitch) - e.pitch_from) * t);
+}
+
+// A drain's step of a set pitch (main thread, g_mu held). Handed over on every drain, not only on a change: the game gives
+// each voice it starts the cue's own pitch (a take that finished loading, a loop's next take), and Kiln can't see which.
+void step_pitch(Entry& e) {
+    if (e.pitch == 0.f) return;
+    bool done = false;
+    const float v = pitch_at(e, fade_clock(), &done);
+    if (done) e.pitch_ns = 0;
+    g_sound_set_pitch(e.instance, v);
 }
 
 std::string guid_text(const uint8_t g[16]) {  // .NET Guid text form of the game's byte order
@@ -340,6 +369,7 @@ void start_sound(Entry& e, bool client_tick, uintptr_t world) {
     e.started_ms = now_ms();
     e.position = pos;
     e.applied = p.volume;
+    step_pitch(e);  // at once when the take is in memory; else the first drain after its voice started
     ++g_played;
     if (e.fade_in > 0) {  // started silent; the drains step it up to its volume from here
         e.info_flags |= KILN_AUDIO_INFO_FADE_IN;
@@ -386,14 +416,24 @@ void update_sound(Entry& e, bool client_tick, uintptr_t world) {
         return;
     }
     step_volume(e);
+    step_pitch(e);
     if (e.pos_req) {
         e.pos_req = false;
         e.following = false;
-        e.info_flags &= ~KILN_AUDIO_INFO_FOLLOWING;
+        e.info_flags &= ~(KILN_AUDIO_INFO_FOLLOWING | KILN_AUDIO_INFO_UNMATCHED);
         e.position = e.pos_new;
         int64_t f[3];
         fixed3(e.pos_new, f);
         g_sound_set_position(e.instance, f);
+    }
+    // VERIFY: the entity wasn't there at the start, or too far off (a creature the server has just spawned comes to a client
+    // after its sound). A sound that still plays follows it once it is within the radius of where the sound is.
+    if (!e.following && client_tick && (e.info_flags & KILN_AUDIO_INFO_UNMATCHED)) {
+        KilnVec3 ep{};
+        if (g_entity_position(world, e.entity, &ep) && dist(ep, e.position) <= e.verify_radius) {
+            e.following = true;
+            e.info_flags = (e.info_flags & ~KILN_AUDIO_INFO_UNMATCHED) | KILN_AUDIO_INFO_FOLLOWING;
+        }
     }
     if (e.following && client_tick) {
         KilnVec3 ep{};
@@ -472,6 +512,7 @@ void probe_summary(uint64_t now) {
 void drain(bool client_tick, uintptr_t world) {
     note_thread(client_tick);
     vibration_sweep();  // kiln#251, outside g_mu: a subscriber's callback may call kiln.audio
+    game_sounds_sweep();
     const uint64_t now = now_ms();
     probe_summary(now);
     std::lock_guard lk(g_mu);
@@ -973,6 +1014,46 @@ KilnResult KILN_CALL api_volume(KilnSound h, float* out) {
     return KILN_OK;
 }
 
+// The playback speed of a sound (1 = as recorded). It replaces the cue's own pitch: the game's voice keeps one number.
+KilnResult KILN_CALL api_set_pitch(KilnSound h, float pitch, int64_t fade_ns) {
+    if (!std::isfinite(pitch) || !(pitch > 0.f)) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lk(g_mu);
+    auto it = g_entries.find(h);
+    if (it == g_entries.end()) return KILN_ERR_NOT_FOUND;
+    Entry& e = it->second;
+    if (e.kind != KILN_AUDIO_KIND_SOUND || !H.pitch) return KILN_ERR_UNAVAILABLE;
+    if (final_state(e.state)) return KILN_OK;
+    const float to = std::clamp(pitch, kPitchMin, kPitchMax);
+    if (e.state == KILN_SOUND_PENDING) {
+        e.pitch = to;
+        e.pitch_ns = 0;
+        return KILN_OK;
+    }
+    const uint64_t now = fade_clock();
+    const float from = e.pitch == 0.f ? 1.f : pitch_at(e, now);  // unset: from the pitch as recorded
+    e.pitch = to;
+    e.pitch_ns = 0;
+    if (fade_ns > 0 && from != to) {
+        e.pitch_from = from;
+        e.pitch_start = now;
+        e.pitch_ns = fade_ns;
+    }
+    return KILN_OK;
+}
+
+// The pitch set on a sound (a fade's point while one runs), 0 when none was set; any thread.
+KilnResult KILN_CALL api_pitch(KilnSound h, float* out) {
+    if (!out) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lk(g_mu);
+    auto it = g_entries.find(h);
+    if (it == g_entries.end()) return KILN_ERR_NOT_FOUND;
+    const Entry& e = it->second;
+    if (e.kind != KILN_AUDIO_KIND_SOUND) return KILN_ERR_UNAVAILABLE;
+    if (final_state(e.state) || e.stop_req || kiln::retire::gone(e.owner)) return KILN_ERR_NOT_FOUND;
+    *out = e.pitch == 0.f || e.state == KILN_SOUND_PENDING ? e.pitch : pitch_at(e, fade_clock());
+    return KILN_OK;
+}
+
 KilnResult KILN_CALL api_set_position(KilnSound h, const KilnVec3* pos) {
     if (!pos || !std::isfinite(pos->x) || !std::isfinite(pos->y) || !std::isfinite(pos->z))
         return KILN_ERR_INVALID_ARGUMENT;
@@ -1139,6 +1220,14 @@ KilnResult KILN_CALL api_status_json(char* buf, size_t cap, size_t* out_len) {
                       va ? "true" : "false", vh ? "true" : "false", vs, static_cast<unsigned long long>(seen),
                       static_cast<unsigned long long>(reported), static_cast<unsigned long long>(off_main));
         j += b;
+        const GameSoundStats gs_ = game_sounds_status();
+        std::snprintf(b, sizeof b,
+                      "\"gameSounds\":{\"available\":%s,\"hooked\":%s,\"subscribers\":%u,\"heard\":%llu,\"named\":%llu,"
+                      "\"animation\":%llu,\"offMain\":%llu},",
+                      gs_.available ? "true" : "false", gs_.hooked ? "true" : "false", gs_.subscribers,
+                      static_cast<unsigned long long>(gs_.heard), static_cast<unsigned long long>(gs_.named),
+                      static_cast<unsigned long long>(gs_.animation), static_cast<unsigned long long>(gs_.off_main));
+        j += b;
     }
     j += "\"scenes\":[";
     for (int i = 0; i < KILN_AUDIO_SCENES; ++i) j += (i ? "," : "") + std::to_string(s.scenes[i]);
@@ -1183,7 +1272,8 @@ KilnResult KILN_CALL api_status_json(char* buf, size_t cap, size_t* out_len) {
 
 // the managed mirror (managed/services/Kiln.Audio/AudioNative.cs) relies on these sizes
 static_assert(sizeof(KilnAudioPlay) == 72 && sizeof(KilnSoundInfo) == 88 && sizeof(KilnAudioStatus) == 144 &&
-              sizeof(KilnAudioApi) == 128 && offsetof(KilnAudioApi, volume) == 120 && sizeof(KilnAudioVibration) == 160 && offsetof(KilnAudioVibration, duration_ns) == 40 &&
+              sizeof(KilnAudioApi) == 160 && offsetof(KilnAudioApi, volume) == 120 &&
+              offsetof(KilnAudioApi, set_pitch) == 128 && offsetof(KilnAudioApi, subscribe_game_sound) == 144 && sizeof(KilnAudioGameSound) == 64 && sizeof(KilnAudioVibration) == 160 && offsetof(KilnAudioVibration, duration_ns) == 40 &&
               offsetof(KilnAudioVibration, position) == 48 && offsetof(KilnAudioVibration, name) == 72 &&
               offsetof(KilnAudioVibration, listener) == 136);
 
@@ -1297,6 +1387,11 @@ KilnResult KILN_CALL t_set_volume(KilnSound h, float volume, int64_t fade_ns) {
     if (rc == KILN_OK) gate_kind().noted_coalesced(owner_of(h), gs::kLocalAudioActPlay, cg::world_key(), "kiln.audio set_volume");
     return rc;
 }
+KilnResult KILN_CALL t_set_pitch(KilnSound h, float pitch, int64_t fade_ns) {
+    const KilnResult rc = api_set_pitch(h, pitch, fade_ns);
+    if (rc == KILN_OK) gate_kind().noted_coalesced(owner_of(h), gs::kLocalAudioActPlay, cg::world_key(), "kiln.audio set_pitch");
+    return rc;
+}
 KilnResult KILN_CALL t_set_position(KilnSound h, const KilnVec3* position) {
     const KilnResult rc = api_set_position(h, position);
     if (rc == KILN_OK) gate_kind().noted_coalesced(owner_of(h), gs::kLocalAudioActPlay, cg::world_key(), "kiln.audio set_position");
@@ -1347,6 +1442,10 @@ const KilnAudioApi kTable = {
     &vibration_subscribe,
     &vibration_unsubscribe,
     &api_volume,
+    &t_set_pitch,
+    &api_pitch,
+    &game_sound_subscribe,
+    &game_sound_unsubscribe,
 };
 
 void KILN_CALL on_ready(void*) {

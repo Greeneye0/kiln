@@ -57,7 +57,8 @@ enum {
                                    client step, stop (100 ms fade) when it is gone. Waits for a client-world step */
     KILN_AUDIO_VERIFY = 4u,     /* with FOLLOW and AT: `position` is where the entity should be (e.g. the server's view
                                    of an entity of the same id). Follow only if the client's entity is within
-                                   verify_radius of it; else play at `position` without following (no id mapping) */
+                                   verify_radius of it; else play at `position` without following (no id mapping),
+                                   since 0.2.0-dev.33.28 until the entity is that near while the sound plays */
     KILN_AUDIO_MUSIC_SLOT = 8u, /* Kiln's music slot: stops the sound previously started with this flag (fade_in_ns,
                                    at least 250 ms) */
 };
@@ -200,6 +201,28 @@ typedef struct KilnAudioVibration {
  * rumble_play is fine: it never waits for the controller). */
 typedef void(KILN_CALL* KilnAudioVibrationFn)(const KilnAudioVibration* vibration, void* user);
 
+/* ---- the sounds the game starts (since 0.2.0-dev.33.28) ----
+ * Every sound the game itself is about to start on this client; Kiln's and mods' own (play) are not in it. A subscriber
+ * reads whose it is and may change its volume before it starts. */
+#define KILN_AUDIO_GAME_SOUND_POSITIONAL 0x1u /* position is set */
+#define KILN_AUDIO_GAME_SOUND_ANIMATION 0x2u  /* from an animation's notifier event (a clip's or an action's) */
+#define KILN_AUDIO_NO_SCENE 0xFFFFFFFFu
+
+typedef struct KilnAudioGameSound {
+    uint32_t size;       /* sizeof(KilnAudioGameSound) */
+    uint32_t flags;      /* KILN_AUDIO_GAME_SOUND_* */
+    uint8_t cue[16];     /* SoundContainerResource GUID, game byte order */
+    uint32_t scene;      /* KILN_AUDIO_SCENE_*; KILN_AUDIO_NO_SCENE for a scene Kiln does not know */
+    KilnEntity entity;   /* whose sound: the entity the game names as its source, else the one it follows; 0: it names none */
+    KilnEntity attached; /* the entity the sound is attached to (it moves with it); 0: played at a place */
+    float volume;        /* [in/out] what the game asks for (0..1). Write it to change this sound; 0 silences it */
+    KilnVec3 position;   /* metres; with KILN_AUDIO_GAME_SOUND_POSITIONAL */
+} KilnAudioGameSound;    /* 64 bytes */
+
+/* fn(sound, user) on the thread the game starts the sound on, inside its sound call: decide at once, no waiting, no
+ * game calls. */
+typedef void(KILN_CALL* KilnAudioGameSoundFn)(KilnAudioGameSound* sound, void* user);
+
 typedef struct KilnAudioApi {
     KilnServiceHeader header; /* { sizeof(KilnAudioApi), KILN_AUDIO_VERSION } */
     KilnResult(KILN_CALL* status)(KilnAudioStatus* out);
@@ -252,7 +275,7 @@ typedef struct KilnAudioApi {
     KilnResult(KILN_CALL* subscribe_vibration)(KilnOwner owner, KilnAudioVibrationFn fn, void* user, KilnHandle* out);
     KilnResult(KILN_CALL* unsubscribe_vibration)(KilnHandle subscription);
 
-    /* ---- since 1.0 (appended; check header.size >= offsetof(KilnAudioApi, volume) + sizeof(void*)) ----
+    /* ---- since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, volume) + sizeof(void*)) ----
      * volume: the get of play's volume and set_volume: the sound's volume now, 0..1, in set_volume's terms (not times the
      *   cue's own volume or the player's slider); during a fade, the point the fade has reached, as the drains hand it to
      *   the game. A PENDING sound: the volume it starts at (0 with fade_in_ns). KILN_ERR_NOT_FOUND: unknown or expired
@@ -260,6 +283,28 @@ typedef struct KilnAudioApi {
      *   revoked). KILN_ERR_UNAVAILABLE: a voice-over line or narration (their volume is the player's setting).
      *   KILN_ERR_INVALID_ARGUMENT: out NULL. Any thread. */
     KilnResult(KILN_CALL* volume)(KilnSound sound, float* out);
+
+    /* ---- since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, pitch) + sizeof(void*)) ----
+     * set_pitch: the playback speed of a sound, 1 = as recorded (2: twice as fast and an octave up). It replaces the pitch
+     *   the cue started with (the game keeps one number per voice). Above 0; clamped to 0.01..16. fade_ns: Kiln steps
+     *   from the pitch set before (from 1 when none was) to this one, as set_volume's fade. On a PENDING sound it starts at
+     *   this pitch. KILN_OK on an ended sound (nothing happens). KILN_ERR_NOT_FOUND: unknown or expired handle.
+     *   KILN_ERR_UNAVAILABLE: a voice-over line or narration, or this game build has no pitch setter (feature
+     *   audio.pitch off). KILN_ERR_INVALID_ARGUMENT: pitch not a number above 0. Any thread.
+     * pitch: the get: the pitch set (during a fade, the point it has reached), or 0 when none was set and the sound plays
+     *   at its cue's own. NOT_FOUND / UNAVAILABLE as volume (but not for a missing setter: 0). Any thread. */
+    KilnResult(KILN_CALL* set_pitch)(KilnSound sound, float pitch, int64_t fade_ns);
+    KilnResult(KILN_CALL* pitch)(KilnSound sound, float* out);
+
+    /* ---- since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, unsubscribe_game_sound) +
+     * sizeof(void*)) ----
+     * subscribe_game_sound: fn for every sound the game starts from now on (above; kiln.audio hooks the game only while
+     *   someone listens). fn and out both NULL: only asks (KILN_OK: available; nothing is subscribed or hooked).
+     *   INVALID_ARGUMENT: one of fn and out NULL. UNAVAILABLE: this build's sites were not found (feature
+     *   audio.game_sounds off). KILN_ERR_REVOKED: the owner retired (its subscriptions end with it).
+     * unsubscribe_game_sound: ends one (KILN_OK: a call in flight has ended). NOT_FOUND: not a live subscription. */
+    KilnResult(KILN_CALL* subscribe_game_sound)(KilnOwner owner, KilnAudioGameSoundFn fn, void* user, KilnHandle* out);
+    KilnResult(KILN_CALL* unsubscribe_game_sound)(KilnHandle subscription);
 } KilnAudioApi;
 
 #ifdef __cplusplus

@@ -43,9 +43,9 @@ struct VoLayout {
 };
 extern VoLayout VL;
 
-// What resolved (features audio.play / audio.voiceover / audio.narration).
+// What resolved (features audio.play / audio.voiceover / audio.narration / audio.pitch).
 struct Have {
-    bool play = false, voiceover = false, narration = false, transform = false, probe = false;
+    bool play = false, voiceover = false, narration = false, transform = false, probe = false, pitch = false;
 };
 extern Have H;
 
@@ -85,6 +85,8 @@ bool g_sound_start(uint32_t scene_id, const uint8_t guid[16], const PlayParams* 
 bool g_sound_stop(uint32_t instance, int64_t fade_ns);
 bool g_sound_set_volume(uint32_t instance, float volume, int64_t fade_ns);
 bool g_sound_set_position(uint32_t instance, const int64_t pos[3]);
+// The pitch of the instance's voices. false: it has none yet (its take still loads), or the call faulted.
+bool g_sound_set_pitch(uint32_t instance, float pitch);
 bool g_sound_is_playing(uint32_t instance, bool* out);
 // The client world's entity position (main thread, inside a client step). false = no such entity / no transform.
 bool g_entity_position(uintptr_t world, KilnEntity entity, KilnVec3* out);
@@ -106,6 +108,19 @@ void vibration_status(bool* available, bool* hooked, uint32_t* subscribers, uint
 void vibration_listener(bool ok, const KilnVec3& position);
 // audio.cpp's drain (outside its g_mu): ends the subscriptions of revoked owners and takes the tap out when nobody is left.
 void vibration_sweep();
+
+// game_sounds.cpp (kiln_audio.h subscribe_game_sound, since 0.2.0-dev.33.28): every sound the game starts.
+// game_sounds_init at game_init (feature audio.game_sounds); the rest any thread.
+struct GameSoundStats {
+    bool available, hooked;
+    uint32_t subscribers;
+    uint64_t heard, named, animation, off_main;
+};
+bool game_sounds_init();
+KilnResult game_sound_subscribe(KilnOwner owner, KilnAudioGameSoundFn fn, void* user, KilnHandle* out);
+KilnResult game_sound_unsubscribe(KilnHandle h);
+void game_sounds_sweep();  // audio.cpp's drain, outside its g_mu
+GameSoundStats game_sounds_status();
 
 // Service callbacks from the hooks (audio.cpp).
 void on_scenes_captured();

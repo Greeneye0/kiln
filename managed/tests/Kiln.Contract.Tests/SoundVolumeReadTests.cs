@@ -14,7 +14,9 @@ namespace Kiln.Contract.Tests;
 /// it) on a client, the relay's last value sent on a server, a hosting client's own copy, and what reaches a joined client.
 /// kiln.audio is a fake that keeps each sound's volume as set (the native fade stepping and its read are
 /// native/services/audio/tests/fade_test.cpp's); what these prove is the managed plumbing: the slot, the ns of a fade, the
-/// relay's records, the wire codecs both ways, the threads, and an unloading mod.</summary>
+/// relay's records, the wire codecs both ways, the threads, and an unloading mod. The same for Sound.SetPitch / PitchOf
+/// (since 0.2.0-dev.33.28, kiln:audio 6) and for Sound.PlayLoopOn: who is told to play and to stop as players come and go
+/// (kiln.net's peers and kiln.world's places are stand-ins there).</summary>
 public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
 {
     private const uint Playing = 2, StatusSystem = 8, StatusPlay = 1;
@@ -23,6 +25,8 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
     private static readonly List<(uint H, double X, double Y, double Z)> Moves = [];
     private static readonly List<(uint H, long FadeNs)> Stops = [];
     private static uint _next, _volumeCalls;
+    private static readonly Dictionary<uint, float> Pitches = [];
+    private static readonly List<(uint H, float Pitch, long FadeNs)> PitchSets = [];
     private static long _lastFadeIn;
     private static bool _onClientThread;
 
@@ -121,8 +125,27 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
         return AudioNative.Ok;
     }
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeSetPitch(uint h, float pitch, long fadeNs)
+    {
+        PitchSets.Add((h, pitch, fadeNs));
+        if (!Live.ContainsKey(h)) return AudioNative.NotFound;
+        Pitches[h] = pitch;
+        return AudioNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakePitch(uint h, float* v)
+    {
+        if (!Live.ContainsKey(h)) return AudioNative.NotFound;
+        *v = Pitches.GetValueOrDefault(h);  // 0: none set, as kiln.audio reads it
+        return AudioNative.Ok;
+    }
+
     public SoundVolumeReadTests()
     {
+        Pitches.Clear();
+        PitchSets.Clear();
         Live.Clear();
         Sets.Clear();
         Moves.Clear();
@@ -132,6 +155,13 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
         _lastFadeIn = 0;
         _onClientThread = false;
         Swap(typeof(AudioRelay), nameof(AudioRelay.NowOverride), 1000.0);
+        Swap(typeof(AudioRelay), "_loopsAt", 0.0);
+        // the relay's records are static: a loop another test left running would be told to this test's players too
+        foreach (var name in new[] { "Tokens", "HostLocal", "Received", "Outbox", "UnloadStops" })
+        {
+            var kept = typeof(AudioRelay).GetField(name, BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+            kept.GetType().GetMethod("Clear", Type.EmptyTypes)!.Invoke(kept, null);
+        }
         // kiln.types names the game's scene numbers (a local play maps its scene by name)
         EnumType("keen::SoundSceneType", 1, ("Music", 0), ("Ui", 1), ("Game", 2), ("Ambience", 3), ("LoreVoiceover", 6));
     }
@@ -155,6 +185,8 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
         t->State = &FakeState;
         t->StopOwner = &FakeStopOwner;
         t->Volume = &FakeVolume;
+        t->SetPitch = &FakeSetPitch;
+        t->Pitch = &FakePitch;
         AudioNative.SetForTests(t);
         return t;
     }
@@ -185,7 +217,6 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
     public void Volume_is_appended_after_the_vibration_slots()
     {
         Assert.Equal(120, (int)Marshal.OffsetOf<AudioNative.Table>(nameof(AudioNative.Table.Volume)));
-        Assert.Equal(128, sizeof(AudioNative.Table));
         Assert.Equal(128u, AudioNative.VolumeSize);
         Assert.Equal(120u, AudioNative.VibrationSize);  // the slots before it, as before
     }
@@ -424,10 +455,10 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
 
     /// <summary>A cooked cue of <paramref name="durationMs"/> in Kiln.Audio's cue index, as a mod's audio.json gives one;
     /// removed again by the returned action.</summary>
-    private static Action Cooked(SoundId cue, int durationMs, bool loop = false)
+    private static Action Cooked(SoundId cue, int durationMs, bool loop = false, double? range = null)
     {
         var cues = (ConcurrentDictionary<Guid, CueInfo>)typeof(CookIndex).GetField("CueByGuid", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
-        cues[cue.Cue] = new CueInfo("writer", loop ? "loop" : "shot", cue, null, SoundScene.Ui, loop, null, null, 1f, durationMs, false);
+        cues[cue.Cue] = new CueInfo("writer", loop ? "loop" : "shot", cue, null, SoundScene.Ui, loop, null, range, 1f, durationMs, false);
         return () => cues.TryRemove(cue.Cue, out _);
     }
 
@@ -581,12 +612,16 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
         var handles = new List<SoundHandle>();
         try
         {
+            Herd();
+            var creatures = Sound.PlayLoopOn(Cue, Beast, 0.6f, 40);  // the oldest, and a cue of the game's own: kept all the same
             var loop = Sound.Play2D(loopCue, 0.7f);
             handles.Add(loop);
             for (var i = 0; i < 2 * AudioRelay.KeepUnended; i++) handles.Add(Sound.Play2D(Cue, 0.5f));
             Assert.Null(Sound.VolumeOf(handles[1]));  // the oldest game cue went
             Assert.Equal(0.7f, Sound.VolumeOf(loop));  // the older loop stays
-            Assert.Equal(0.5f, Sound.VolumeOf(handles[^1]));
+            Assert.Equal(0.6f, Sound.VolumeOf(creatures));  // whoever comes near later is still told to play it
+            handles.Add(creatures);
+            Assert.Equal(0.5f, Sound.VolumeOf(handles[^2]));
         }
         finally
         {
@@ -631,10 +666,11 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
         var records = (System.Collections.ICollection)typeof(AudioRelay).GetField("Tokens", BindingFlags.Static | BindingFlags.NonPublic)!
             .GetValue(null)!;
         var at = new WorldPosition(1, 2, 3);
+        Herd();
         foreach (var play in new Func<SoundHandle>[]
                  {
                      () => Sound.PlayAt(Cue, at, 0.5f), () => Sound.Play2D(Cue), () => Sound.PlayFor(new EntityId(7), Cue),
-                     () => Sound.PlayMusic(Track),
+                     () => Sound.PlayMusic(Track), () => Sound.PlayLoopOn(Cue, Beast, 1f, 40),
                  })
             LateCalls.LateCall(Mod, () => Assert.True(play().IsNone), () => (records.Count, AudioRelay.Sent));
         // a live mod is watched once, and its unload still runs its cleanup
@@ -757,10 +793,304 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
         Assert.Equal(2, queued);
     }
 
+    // ---- pitch (since 0.2.0-dev.33.28) ----
+
+    [Fact]
+    public void Pitch_is_appended_after_volume_and_needs_the_header_to_cover_it()
+    {
+        Assert.Equal(128, (int)Marshal.OffsetOf<AudioNative.Table>(nameof(AudioNative.Table.SetPitch)));
+        Assert.Equal(136, (int)Marshal.OffsetOf<AudioNative.Table>(nameof(AudioNative.Table.Pitch)));
+        Assert.Equal(144u, AudioNative.PitchSize);
+        ClientIn(ClientState.Remote);
+        Audio(AudioNative.VolumeSize);  // an older kiln.audio: its table ends before set_pitch
+        var h = Sound.Play2D(Cue, 0.5f);
+        Sound.SetPitch(h, 2f);
+        Assert.Null(Sound.PitchOf(h));
+        Assert.Empty(PitchSets);
+    }
+
+    [Fact]
+    public void A_client_sets_a_pitch_with_a_fade_and_reads_it_back()
+    {
+        ClientIn(ClientState.Remote);
+        Audio(AudioNative.PitchSize);
+        var h = Sound.Play2D(Cue, 0.5f);
+        Assert.Null(Sound.PitchOf(h));  // none set: the cue's own
+        Sound.SetPitch(h, 1.4f, TimeSpan.FromMilliseconds(60));
+        Assert.Equal((h.Value, 1.4f, 600_000L * 100), PitchSets[^1]);
+        Assert.Equal(1.4f, Sound.PitchOf(h));
+        Sound.SetPitch(h, 99f);
+        Assert.Equal((h.Value, 16f, 0L), PitchSets[^1]);
+        Sound.SetPitch(h, 0.0001f);
+        Assert.Equal((h.Value, 0.01f, 0L), PitchSets[^1]);
+        var n = PitchSets.Count;
+        foreach (var bad in new[] { float.NaN, float.PositiveInfinity, 0f, -1f }) Sound.SetPitch(h, bad);
+        Sound.SetPitch(SoundHandle.None, 1f);
+        Assert.Equal(n, PitchSets.Count);
+        Sound.Stop(h);
+        Assert.Null(Sound.PitchOf(h));
+        Assert.Null(Sound.PitchOf(SoundHandle.None));
+    }
+
+    [Fact]
+    public void A_server_sends_a_pitch_and_the_client_that_plays_the_sound_takes_it()
+    {
+        ClientIn(null);
+        NoAudio();
+        var h = Sound.PlayAt(Cue, new WorldPosition(1, 2, 3), 0.8f);
+        Assert.Null(Sound.PitchOf(h));
+        Sound.SetPitch(h, 0.5f, TimeSpan.FromSeconds(1));
+        Assert.Equal(0.5f, Sound.PitchOf(h));
+        Sound.Stop(h);
+        Assert.Null(Sound.PitchOf(h));
+
+        var w = new NetWriter();
+        AudioRelay.EncodePitch(new AudioRelay.PitchMsg(0x8000_0104, 1.25f, 300_000_000), w);
+        var b = w.WrittenSpan.ToArray();
+        Assert.Equal(16, b.Length);  // u32 token, f32 pitch, i64 fadeNs
+        Assert.Equal(1.25f, BinaryPrimitives.ReadSingleLittleEndian(b.AsSpan(4)));
+
+        ClientIn(ClientState.Remote);
+        Audio(AudioNative.PitchSize);
+        const uint token = AudioCore.RemoteBit | 0x4321;
+        AudioRelay.Loopback(new AudioRelay.PlayMsg(AudioRelay.KindAt, (byte)SoundScene.Game, Cue.Cue, new WorldPosition(1, 2, 3), EntityId.None, 0.5f, 0, token));
+        var local = AudioRelay.ReceivedFor(token);
+        AudioRelay.Loopback(new AudioRelay.PitchMsg(token, 1.25f, 500_000_000));
+        Assert.Equal((local.Value, 1.25f, 500_000_000L), PitchSets[^1]);
+        var n = PitchSets.Count;
+        AudioRelay.Loopback(new AudioRelay.PitchMsg(token, float.NaN, 0));
+        AudioRelay.Loopback(new AudioRelay.PitchMsg(AudioCore.RemoteBit | 0x9999, 2f, 0));
+        Assert.Equal(n, PitchSets.Count);
+        AudioRelay.Loopback(new AudioRelay.StopMsg(token, 0));
+    }
+
+    // ---- PlayLoopOn (since 0.2.0-dev.33.28) ----
+
+    private static readonly EntityId Beast = new(0x500);
+    private readonly Dictionary<EntityId, WorldPosition> _places = [];
+    private readonly List<AudioRelay.Listener> _players = [];
+    private readonly List<(string To, object Message)> _told = [];
+
+    /// <summary>A server with a creature at x = 0; players are added with <see cref="Player"/>.</summary>
+    private void Herd()
+    {
+        _places[Beast] = new WorldPosition(0, 0, 0);
+        Swap(typeof(AudioRelay), nameof(AudioRelay.PlaceOverride),
+            (Func<EntityId, WorldPosition?>)(e => _places.TryGetValue(e, out var p) ? p : null));
+        Swap(typeof(AudioRelay), nameof(AudioRelay.ListenersOverride), (Func<IReadOnlyList<AudioRelay.Listener>>)(() => _players.ToArray()));
+        Swap(typeof(AudioRelay), nameof(AudioRelay.TellOverride), (Action<object, object>)((key, m) => _told.Add(((string)key, m))));
+    }
+
+    private void Player(string name, double x)
+    {
+        _players.RemoveAll(p => (string)p.Key == name);
+        _players.Add(new AudioRelay.Listener(name, new WorldPosition(x, 0, 0)));
+    }
+
+    private int _check;
+    private void NextCheck()
+    {
+        _told.Clear();
+        AudioRelay.NowOverride = 1000.0 + ++_check;
+        AudioRelay.Loops();
+    }
+
+    [Fact]
+    public void A_loop_on_a_creature_is_heard_by_those_near_and_by_those_who_come_near_later()
+    {
+        ClientIn(null);
+        NoAudio();
+        Herd();
+        var near = new string("near".ToCharArray());  // a listener's key is one object, as a NetPeer is
+        var late = new string("late".ToCharArray());
+        Player(near, 10);
+        Player(late, 500);
+        var h = Sound.PlayLoopOn(Cue, Beast, 0.7f, 40);
+        Assert.True(h.IsRemote);
+        var play = Assert.IsType<AudioRelay.PlayMsg>(Assert.Single(_told).Message);
+        Assert.Equal((AudioRelay.KindOn, Beast, 0.7f, h.Value), (play.Kind, play.Entity, play.Volume, play.Token));
+        Assert.Same(near, _told[0].To);
+        NextCheck();
+        Assert.Empty(_told);  // told once
+
+        Sound.SetVolume(h, 0.3f);
+        Sound.SetPitch(h, 1.5f);
+        _places[Beast] = new WorldPosition(480, 0, 0);  // the creature flies to the other player
+        NextCheck();
+        Assert.Collection(_told,
+            x => Assert.Equal((near, h.Value), (x.To, Assert.IsType<AudioRelay.StopMsg>(x.Message).Token)),  // left behind
+            x =>
+            {
+                var p = Assert.IsType<AudioRelay.PlayMsg>(x.Message);
+                Assert.Equal((late, 0.3f, 480.0), (x.To, p.Volume, p.At.X));  // as it is now
+            },
+            x => Assert.Equal((late, 1.5f), (x.To, Assert.IsType<AudioRelay.PitchMsg>(x.Message).Pitch)));
+
+        _places[Beast] = new WorldPosition(440, 0, 0);  // 60 m off: past 40 m, within one and a half times
+        NextCheck();
+        Assert.Empty(_told);
+        _places.Remove(Beast);  // the creature is gone
+        NextCheck();
+        Assert.Equal((late, h.Value), (_told[0].To, Assert.IsType<AudioRelay.StopMsg>(Assert.Single(_told).Message).Token));
+        Assert.Null(Sound.VolumeOf(h));
+        _places[Beast] = new WorldPosition(500, 0, 0);
+        NextCheck();
+        Assert.Empty(_told);
+    }
+
+    [Fact]
+    public void A_loop_ends_with_stop_and_with_its_mod()
+    {
+        ClientIn(null);
+        NoAudio();
+        Herd();
+        var stopped = Sound.PlayLoopOn(Cue, Beast, 1f, 40);
+        var unloaded = Sound.PlayLoopOn(Track, Beast, 1f, 40);
+        Sound.Stop(stopped);
+        Mod.Retire();
+        Player("x", 1);
+        NextCheck();
+        Assert.Empty(_told);
+        Assert.Null(Sound.VolumeOf(unloaded));
+        Assert.Throws<ArgumentException>(() => Sound.PlayLoopOn(Cue, EntityId.None));
+    }
+
+    [Fact]
+    public void A_hosting_clients_own_copy_of_a_loop_starts_and_stops_with_the_distance()
+    {
+        ClientIn(ClientState.Hosting);
+        Audio(AudioNative.PitchSize);
+        Herd();
+        var me = new EntityId(0x91);  // the fake client's local player
+        _places[me] = new WorldPosition(300, 0, 0);
+        var h = Sound.PlayLoopOn(Cue, Beast, 0.6f, 40);
+        Assert.Empty(Live);  // too far to hear
+        Sound.SetPitch(h, 2f);
+        _places[me] = new WorldPosition(5, 0, 0);
+        NextCheck();
+        var mine = Assert.Single(Live).Key;
+        Assert.Equal(2f, Pitches[mine]);
+        NextCheck();
+        Assert.Single(Live);  // still playing: not started again
+        _places[me] = new WorldPosition(100, 0, 0);
+        NextCheck();
+        Assert.Empty(Live);
+        _places[me] = new WorldPosition(5, 0, 0);
+        NextCheck();
+        Assert.Single(Live);
+        Sound.Stop(h);
+        Assert.Empty(Live);
+    }
+
+    [Fact]
+    public void A_listener_without_a_place_for_a_moment_is_told_to_stop_before_it_hears_the_loop_again()
+    {
+        ClientIn(null);
+        NoAudio();
+        Herd();
+        var one = new string("one".ToCharArray());
+        Player(one, 10);
+        var h = Sound.PlayLoopOn(Cue, Beast, 1f, 40);
+        _players.Clear();  // a respawn: connected, but nowhere
+        NextCheck();
+        Assert.Equal((one, h.Value), (_told[0].To, Assert.IsType<AudioRelay.StopMsg>(Assert.Single(_told).Message).Token));
+        Player(one, 10);
+        NextCheck();
+        Assert.IsType<AudioRelay.PlayMsg>(Assert.Single(_told).Message);
+
+        // and a client that is sent the same sound twice plays one of it
+        ClientIn(ClientState.Remote);
+        Audio(AudioNative.PitchSize);
+        var play = new AudioRelay.PlayMsg(AudioRelay.KindOn, (byte)SoundScene.Game, Cue.Cue, default, Beast, 0.5f, 0, h.Value);
+        AudioRelay.Loopback(play);
+        AudioRelay.Loopback(play);
+        Assert.Equal(AudioRelay.ReceivedFor(h.Value).Value, Assert.Single(Live).Key);
+        AudioRelay.Loopback(new AudioRelay.StopMsg(h.Value, 0));
+        Assert.Empty(Live);
+    }
+
+    [Fact]
+    public void A_loop_of_a_mod_that_has_unloaded_does_not_start()
+    {
+        ClientIn(null);
+        NoAudio();
+        Herd();
+        Player("x", 1);
+        Mod.Retire();
+        Assert.True(Sound.PlayLoopOn(Cue, Beast, 1f, 40).IsNone);  // nothing would ever end it
+        Assert.Empty(_told);
+    }
+
+    [Fact]
+    public void A_loop_cooked_with_a_range_of_zero_is_heard_within_sixty_metres()
+    {
+        ClientIn(null);
+        NoAudio();
+        Herd();
+        var flat = SoundId.Of("6b1f0c55-0a4e-4d38-9d55-2f7f1d0a0b04");
+        var uncook = Cooked(flat, 500, loop: true, range: 0);
+        try
+        {
+            Player("x", 50);
+            Sound.PlayLoopOn(flat, Beast);
+            Assert.IsType<AudioRelay.PlayMsg>(Assert.Single(_told).Message);
+        }
+        finally
+        {
+            uncook();
+        }
+    }
+
+    [Fact]
+    public void A_hosts_client_thread_can_stop_a_relayed_sound_for_everyone()
+    {
+        ClientIn(ClientState.Hosting);
+        Audio(AudioNative.PitchSize);
+        Herd();
+        _places[new EntityId(0x91)] = new WorldPosition(5, 0, 0);
+        RelayOpen();
+        var h = Sound.PlayLoopOn(Cue, Beast, 1f, 40);
+        Assert.Single(Live);
+        _onClientThread = true;
+        Backend.TickThread = false;
+        Sound.Stop(h);
+        Assert.Empty(Live);
+        Assert.Equal(1, AudioRelay.Queued);  // the other players' stop goes out with the next server tick
+        _onClientThread = false;
+        Backend.TickThread = true;
+        AudioRelay.Flush();
+        Assert.Equal(0, AudioRelay.Queued);
+    }
+
+    // 1.0: a hosted world closed while the mod stays loaded: the loop ended on the clients with that world, so no player of
+    // the next one is told to play it, and it reads null.
+    [Fact]
+    public void A_loop_ends_with_its_hosted_world()
+    {
+        ClientIn(null);
+        NoAudio();
+        Herd();
+        Player("x", 1);
+        using var phase = new ServerPhaseScope();
+        Lifecycle.Phase = ServerPhase.Running;
+        var h = Sound.PlayLoopOn(Cue, Beast, 0.5f, 40);
+        Assert.IsType<AudioRelay.PlayMsg>(Assert.Single(_told).Message);
+        Assert.Equal(0.5f, Sound.VolumeOf(h));
+        Lifecycle.Phase = ServerPhase.Idle;
+        Assert.Null(Sound.VolumeOf(h));
+        Lifecycle.Phase = ServerPhase.Booting;
+        Lifecycle.Phase = ServerPhase.Running;
+        _players.Clear();
+        Player("y", 1);
+        NextCheck();
+        Assert.Empty(_told);
+        Assert.Null(Sound.VolumeOf(h));
+    }
+
     [Fact]
     public void The_read_and_the_sets_are_any_thread()
     {
-        foreach (var name in new[] { nameof(Sound.VolumeOf), nameof(Sound.SetVolume), nameof(Sound.SetPosition) })
+        foreach (var name in new[] { nameof(Sound.VolumeOf), nameof(Sound.SetVolume), nameof(Sound.SetPosition), nameof(Sound.PitchOf), nameof(Sound.SetPitch) })
             Assert.NotNull(typeof(Sound).GetMethod(name)!.GetCustomAttribute<AnyThreadAttribute>());
     }
 }
