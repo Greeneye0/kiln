@@ -18,6 +18,7 @@ struct GroundLayout {
 struct GroundCommand {
     float move_x = 0, move_z = 0, look_x = 0, look_z = 0;
     uint8_t speed = 0;
+    float pivot = 0;  // metres along the body
 };
 
 struct GroundFeed {

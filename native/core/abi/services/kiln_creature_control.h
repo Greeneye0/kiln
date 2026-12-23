@@ -162,10 +162,11 @@ enum {
     KILN_GROUND_NO_AUTHORITY = 2,
     KILN_GROUND_UNSUPPORTED_BODY = 3,
     KILN_GROUND_JUMP_UNAVAILABLE = 4,
+    KILN_GROUND_PIVOT_UNAVAILABLE = 5, /* since 0.2.0-dev.33.28; only for a command with a pivot */
 };
 
 typedef struct KilnGroundDriveCommand {
-    uint32_t size; /* sizeof(KilnGroundDriveCommand) */
+    uint32_t size; /* sizeof(KilnGroundDriveCommand); 72 (without pivot) before 0.2.0-dev.33.28, still accepted */
     uint32_t gait;
     KilnControlBodyKey body;
     KilnHandle lease;
@@ -174,6 +175,9 @@ typedef struct KilnGroundDriveCommand {
     float look_x, look_z; /* finite; zero keeps the previous look direction */
     uint32_t jump;       /* 0 or 1: request one jump */
     uint32_t reserved;   /* 0 */
+    float pivot;         /* metres ahead of the origin between its feet (the z of KilnFlightVelocity.pivot): the point
+                            this step's turn goes about; 0: the origin, as the game turns it. -16 to 16 */
+    uint32_t reserved2;  /* 0 */
 } KilnGroundDriveCommand;
 
 typedef struct KilnMoverSpawnCommand {
@@ -512,7 +516,8 @@ static_assert(offsetof(KilnControlState, body) == 24 && offsetof(KilnControlStat
                   offsetof(KilnControlState, request_id) == 64 && offsetof(KilnControlState, transition_sequence) == 72 &&
                   offsetof(KilnControlState, notice_sequence) == 80 && offsetof(KilnControlState, reason) == 88,
               "KilnControlState offsets");
-static_assert(sizeof(KilnGroundDriveCommand) == 72 && offsetof(KilnGroundDriveCommand, move_x) == 48);
+static_assert(sizeof(KilnGroundDriveCommand) == 80 && offsetof(KilnGroundDriveCommand, move_x) == 48 &&
+              offsetof(KilnGroundDriveCommand, pivot) == 72);
 static_assert(sizeof(KilnMoverSpawnCommand) == 56 && offsetof(KilnMoverSpawnCommand, position) == 24);
 static_assert(offsetof(KilnCreatureControlApi, drive_ground) == 96 && offsetof(KilnCreatureControlApi, spawn_mover) == 104 &&
               offsetof(KilnCreatureControlApi, retire_mover) == 112 && offsetof(KilnCreatureControlApi, start_flight) == 120 &&

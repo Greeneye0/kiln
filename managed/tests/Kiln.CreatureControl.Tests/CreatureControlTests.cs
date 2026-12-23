@@ -109,7 +109,8 @@ public sealed unsafe class CreatureControlTests
         Assert.Equal(80, (int)Marshal.OffsetOf<CreatureControlNative.State>(nameof(CreatureControlNative.State.NoticeSequence)));
         Assert.Equal(88, (int)Marshal.OffsetOf<CreatureControlNative.State>("Reason"));
         Assert.Equal(8 + 11 * IntPtr.Size, sizeof(CreatureControlNative.Table));
-        Assert.Equal(72, sizeof(CreatureControlNative.GroundCommand));
+        Assert.Equal(80, sizeof(CreatureControlNative.GroundCommand));
+        Assert.Equal(72, (int)Marshal.OffsetOf<CreatureControlNative.GroundCommand>(nameof(CreatureControlNative.GroundCommand.Pivot)));
         Assert.Equal(48, (int)Marshal.OffsetOf<CreatureControlNative.GroundCommand>(nameof(CreatureControlNative.GroundCommand.MoveX)));
         Assert.Equal(96, (int)Marshal.OffsetOf<CreatureControlNative.GroundTable>(nameof(CreatureControlNative.GroundTable.DriveGround)));
         Assert.Equal(56, sizeof(CreatureControlNative.MoverSpawnCommand));

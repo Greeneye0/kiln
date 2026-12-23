@@ -33,12 +33,15 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
     -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
     "$here/flight_runtime_test.cpp" "$here/../flight.cpp" "$here/../flight_attitude.cpp" "$here/../flight_contact.cpp" \
     "$here/../registry.cpp" "$here/../lease.cpp" \
-    "$here/../program.cpp" "$here/../ground.cpp" "$here/../ground_jump.cpp" \
+    "$here/../program.cpp" "$here/../ground.cpp" "$here/../ground_jump.cpp" "$here/../ground_pivot.cpp" \
     "$here/../quarantine.cpp" "$here/../mover.cpp" -o "$out/flight-runtime-test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$here/.." -I"$here/../../../core/abi" "$here/ground_pivot_test.cpp" "$here/../ground_pivot.cpp" -o "$out/ground-pivot-test"
 "$out/flight-test"
 "$out/flight-contact-test"
 "$out/flight-runtime-test"
 "$out/ground-test"
+"$out/ground-pivot-test"
 "$out/pets-test"
 "$out/broker-test"
 python3 "$here/guard_dump_test.py"

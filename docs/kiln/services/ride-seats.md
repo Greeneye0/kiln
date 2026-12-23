@@ -29,8 +29,9 @@ The four-argument `RideSeat` constructor selects a ground root seat (`Flight = n
 `Target = AttachmentTarget.Point(serverSlot)` and `InheritScale = false`. [Resolve the server slot by name](../modding/controlled-creatures.md#attach-a-cosmetic-prop-to-a-joint)
 from the cooked point that matches the live body and use `point.OffsetMetres(parentScale)` for the offset. A point seat
 takes the same admitted riders as a root seat and also needs `attachments.slot` and an initialized slot. It runs the
-same protection and recovery checks. Losing the rider's record, the slot or protection ends the ride. Live rider
-prediction and rendering at an animated point are not yet checked in a game client.
+same protection and recovery checks. Losing the rider's record, the slot or protection ends the ride. A player's game isn't
+told of a point seat, so it draws the rider behind a moving creature, in the server's steps. For a player on a creature's back use a root
+seat with a [`Slot`](#going-with-the-creatures-back-since-020-dev3328).
 Use the attachment service directly for a cosmetic prop or creature on a qualified server point.
 
 ## Who may ride
@@ -45,6 +46,61 @@ nor a pending move. If the roster is temporarily unavailable, Kiln stops driving
 
 On marked test servers, Kiln can also admit an exact lab bot through the bot roster. Without that marker
 the native service uses the normal player record even for a bot.
+
+## Going with the creature's back (since 0.2.0-dev.33.28)
+
+A seat hangs on the creature's root. When a clip leans the body into a curve, lowers it or beats its wings, the back goes
+away from under the rider. `RideSeat.Slot` names a slot of the body, and the rider goes with that one: they move and turn
+with it in every frame, on the ground and in the air. It works for root seats, at boarding or later in the ride. A seat
+without a `Slot` is what it was.
+
+The slot is one of the game's 36 names in the body's [`slots`](../modding/npc-blocks.md#body). Map the joint there that
+should carry the rider, such as the middle of the spine: `"slots": { "Generic00": "spine_02" }`. Other joints can't be used.
+
+```csharp
+private AttachmentOffset? _backAtRest;
+
+// Call it once while the creature stands still, and keep the answer: it is the same for every creature of this model and size.
+private void ReadBack(AttachmentEntity horse) => _backAtRest ??= RideSeats.SlotPlace(horse, "Generic00");
+
+// `saddle` is the offset you use without a slot, too.
+private RideSnapshot Mount(AttachmentEntity horse, EntityId rider, AttachmentOffset saddle)
+{
+    var seat = new RideSeat(horse, saddle, BoardingRange: 3, InheritScale: true);
+    if (_backAtRest is { } rest) seat = seat with { Slot = new RideSlot("Generic00") { Rest = rest } };
+    return RideSeats.Board(seat, rider);
+}
+
+// Or later: the rider has climbed on at the stirrup, which is on the root, and goes with the back once they sit.
+private void SitDown(RideSessionId ride)
+{
+    if (_backAtRest is not { } rest) return;
+    var now = RideSeats.SetSlot(ride, new RideSlot("Generic00") { Rest = rest }, TimeSpan.FromSeconds(0.2));
+    if (now.Reason != RideReason.None) Log.Warn($"the rider stays on the root: {now.Reason}");
+}
+```
+
+- **With `Rest`** the offset means the creature at rest, as on a seat without a slot. Only what takes the slot away from
+  there takes the rider along, so nobody jumps when the slot is set. `RideSeats.SlotPlace` reads where a slot is now.
+- **Without `Rest`** the offset is one in the slot's own frame, along the joint's axes, which can point anywhere. That fits a
+  named point of the body: `new AttachmentOffset(point.OffsetMetres(scale), turn)`.
+- `SetSlot(ride, slot, over)` changes the slot during the ride and spreads the change over `over`. `null` is the root again:
+  do that before the rider climbs down, since the stirrup and the ground don't lean.
+- `RideSnapshot.Slot` is the slot, `Offset` and `Move` stay on the creature at rest, and `Placed` is where the server has the rider now.
+- The server follows the slot in its steps, so range, hits and a fall go by where the rider really is. Players with this
+  Kiln see every frame; others see the server's steps.
+- A name the game doesn't know is refused with `InvalidSeat`. A seat on a slot this body hasn't doesn't get beyond boarding
+  (`TimedOut`), and `SetSlot` answers `Unavailable` and keeps the old one. When a body loses its slots for a moment, the
+  rider stays where they were on it, on the server for as long as it lasts.
+- `Rest` belongs to one model. When the creature gets another one during the ride, its joint may lie and point elsewhere, and
+  the rider with it: call `SetSlot(ride, null)` before the change, and set the slot again with the new model's `Rest`, or
+  leave it out when `SlotPlace` answers null there.
+
+The rider's own animation doesn't know of the slot. A riding clip that bobs with the gallop bobs twice on a back that does
+the same: take it out of one of them. The game's own camera goes by the rider's place, so it moves along too. If a gallop
+shakes it too much, use a slot only while the body leans, or map a joint that moves less.
+
+Not yet seen in a real game: any of this section, the camera, aiming and held items above all.
 
 ## Flying on a creature (since 0.2.0-dev.33.28)
 
@@ -85,9 +141,9 @@ of `TakeOff` on. `Lift` needs the creature on the ground or in deep water and an
 creature away from its own rider, so it could be up to 2 m/s off, sometimes too fast; a mod that changed its speeds to make
 up for that has to take the change back. A creature whose `pushBackScale` is 0 never had it.
 
-**Leaning.** `FlightVelocity.Attitude` tilts the creature, nose and roll. The rider turns with it, but doesn't follow a clip
-that leans, so put the lean there and not into the clips. The creature turns about its feet, or about the point in
-`FlightVelocity.Pivot`: see [tilting the body](creature-control.md#tilting-the-body) and the
+**Leaning.** `FlightVelocity.Attitude` tilts the creature, nose and roll, and the rider turns with it. They follow a clip that
+leans only on a [seat with a `Slot`](#going-with-the-creatures-back-since-020-dev3328). The creature turns about its feet, or
+about the point in `FlightVelocity.Pivot`: see [tilting the body](creature-control.md#tilting-the-body) and the
 [roll below](#a-roll-about-the-middle).
 
 **Looks.** What the creature looks like in the air is picked the same way as on the ground, with
@@ -261,6 +317,36 @@ Tested against Kiln's own model of the game; not seen in a running game yet.
 once confirmed; the newest place wins while an earlier one is on its way. `RideSnapshot.Offset` is the confirmed place and
 `MovingTo` the one asked for. An `End` while a move is pending is noted and follows by itself.
 
+With a duration, `RideSeats.Move(ride, offset, over)` takes the rider there in a straight line at an even pace: for getting on
+and off, sliding back in the saddle, or changing sides. The server can move a rider only about 30 times a second, which
+looks jerky on a creature that stands still. With a duration, players who have this Kiln see every frame of the way
+instead. Others see the server's steps, as without one.
+
+```csharp
+using System.Numerics;
+
+// Up from the left stirrup in a small arc. Call it every 0.1 seconds with the time since the start, until it returns true.
+private bool ClimbOn(RideSessionId ride, AttachmentOffset stirrup, AttachmentOffset saddle, double seconds)
+{
+    const double all = 0.8;
+    if (RideSeats.Inspect(ride).Status != RideStatus.Active) return false;
+    var then = Math.Min(seconds + 0.15, all);  // aim a little ahead, but never past the end
+    var part = (float)(then / all);
+    var place = Vector3.Lerp(stirrup.Position, saddle.Position, part) + Vector3.UnitY * (0.3f * MathF.Sin(MathF.PI * part));
+    var turn = Quaternion.Slerp(stirrup.Orientation, saddle.Orientation, part);
+    var move = RideSeats.Move(ride, new AttachmentOffset(place, turn), TimeSpan.FromSeconds(Math.Max(0, then - seconds)));
+    return move.Status == RideMoveStatus.There;
+}
+```
+
+- The newest call wins and goes on from where the rider is now. One call is enough for a straight way. For a curve, aim a
+  little ahead and call again before that piece is over, as above, with the time that is really left. Waiting for `There` between two pieces makes the
+  rider stop each time.
+- `RideSnapshot.MovingTo` is the end of the way, `MoveLeft` the time left, and `Offset` where the server has the rider
+  now. The server follows the same line, a few hundredths of a second behind the picture. Range, hits and a fall go by it.
+- `End` waits until the rider is there. `SafeFall` and `LetGo` don't wait. A `Move` without a duration breaks the way off
+  and puts the rider there at once.
+
 ### What happens to a rider and a creature in the air
 
 `SafeFall` below means: a natural fall, the glider can be used, and no fall damage until they stand, swim or hang on
@@ -359,6 +445,26 @@ five seconds. A longer fall can still hurt. Ordinary damage still applies.
 
 `EndAs(ride, RideExit.SafeFall)` (since 0.2.0-dev.33.28) lets go of them at once, on the ground too: they walk or fall as the
 game has it, without fall damage until they stand, swim, climb or hang on a hook, for at most 150 seconds.
+
+**Ending where the rider stands.** `End` keeps the rider still until it sees them stand, and right beside the creature
+that can take until the quarter second is over. A mod that has walked its rider down to a place it has checked itself ends
+the ride with `EndAs(ride, RideExit.LetGo)` instead. Nothing holds or moves the rider then: they can walk in the next step,
+from exactly where they were. What the creature climbed or fell during the ride doesn't count as a fall. From there on the
+game's own rules apply, so a place more than 8 m above the ground hurts.
+
+```csharp
+// The rider's way down has ended at `ground`, a place beside the creature the mod has checked. True once they are off.
+private bool StepOff(RideSessionId ride, AttachmentOffset ground)
+{
+    var move = RideSeats.Move(ride, ground);
+    if (move.Status == RideMoveStatus.Moving) return false;  // the last step is on its way
+    if (move.Status == RideMoveStatus.There) _ = RideSeats.EndAs(ride, RideExit.LetGo);
+    return RideSeats.Inspect(ride).Status is RideStatus.Exiting or RideStatus.Ended;
+}
+```
+
+Put them beside the creature, not into it: Kiln doesn't take them out of its collider. Where the ground isn't certain,
+`SafeFall` lets go in the same way and keeps the fall harmless until they stand.
 
 **A teleport takes the rider off the seat** (since 0.2.0-dev.33.28), on the ground and in the air. It doesn't matter who
 asked for it: a mod's `Teleport.To`, a command or the game's own fast travel. The rider arrives at the target and isn't

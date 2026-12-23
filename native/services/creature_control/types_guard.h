@@ -25,6 +25,7 @@ enum class GuardUse : uint8_t {
     FlightBody = 10,    // the movement step's config: only a flight's own collision body
     Contact = 11,       // the movement step's result: only what a flying body hit
     Water = 12,         // how the body moves: only that a flight is over in the water
+    GroundPivot = 13,   // a turn about a point along the body; leaves direction and gait available
     GroundJump = 3, // the native jump consumer; leaves direction and gait available
     Ground = 2,     // the ground program; leaves the broker available
     Footprint = 1,  // pets' placement footprint: reported, does not lower creature_control
@@ -109,6 +110,16 @@ inline constexpr GuardPath kGuardPaths[] = {
     {"keen::ecs::MovementCollider", "results.m_value.hasSpheroidCollision", 75, 1, GuardUse::Contact},
     {"keen::ecs::PathWalker", "horizontalRadius", 0x38, 4, GuardUse::Footprint},
     {"keen::ecs::PathWalker", "height", 0x3c, 4, GuardUse::Footprint},
+    {"keen::ecs::CurrentTransform", "", 56, 0, GuardUse::GroundPivot},
+    {"keen::ecs::CurrentTransform", "transform.position", 0, 24, GuardUse::GroundPivot},
+    {"keen::ecs::CurrentTransform", "transform.orientation", 24, 16, GuardUse::GroundPivot},
+    {"keen::ecs::LastTransform", "transform.position", 0, 24, GuardUse::GroundPivot},
+    {"keen::ecs::MovementVector", "", 24, 0, GuardUse::GroundPivot},
+    {"keen::ecs::MovementVector", "velocity", 0, 12, GuardUse::GroundPivot},
+    {"keen::ecs::MovementVector", "movement", 12, 12, GuardUse::GroundPivot},
+    {"keen::ecs::NetworkMovementVelocity", "", 16, 0, GuardUse::GroundPivot},
+    {"keen::ecs::NetworkMovementVelocity", "speed", 0, 4, GuardUse::GroundPivot},
+    {"keen::ecs::NetworkMovementVelocity", "direction", 4, 12, GuardUse::GroundPivot},
 };
 // guard-table-end
 
@@ -121,6 +132,9 @@ struct Layout {
     uint32_t bit_active = 0, bit_ready = 50, bit_dead = 7;
     uint32_t collider_enabled = 5, collider_ground_distance = 52, collider_result_set = 80;
     uint32_t transform_scale = 40, orientation = 24;
+    uint32_t transform_size = 56, position = 0;
+    uint32_t vector_size = 24, moved_velocity = 0, moved_by = 12;           // MovementVector
+    uint32_t network_size = 16, network_speed = 0, network_direction = 4;  // NetworkMovementVelocity
     uint32_t step_voxels = 8, step_props = 12, sliding_angle = 4;  // MovementColliderConfig, SlopeConfig
     uint32_t config_size = 32, config_width = 0, config_height = 4;
     // MovementCollider.results
@@ -135,6 +149,7 @@ struct GuardResult {
     bool landing_ok = false, flight_profile_ok = false, flight_entry_ok = false, flight_run_ok = false;
     bool attitude_ok = false;
     bool flight_body_ok = false, contact_ok = false, water_ok = false;
+    bool pivot_ok = false;
     bool jump_ok = false;
     std::string jump_why;
     bool ground_ok = false;     // every Ground path matched

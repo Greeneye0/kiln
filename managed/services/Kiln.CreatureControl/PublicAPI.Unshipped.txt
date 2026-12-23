@@ -200,3 +200,6 @@
 [KILNX038]Kiln.FlightReading.Contact.init -> void
 [KILNX038]Kiln.FlightReading.Pivot.get -> System.Numerics.Vector3?
 [KILNX038]Kiln.FlightReading.Pivot.init -> void
+Kiln.GroundDriveCommand.Pivot.get -> float
+Kiln.GroundDriveCommand.Pivot.init -> void
+Kiln.GroundDriveResult.PivotUnavailable = 5 -> Kiln.GroundDriveResult

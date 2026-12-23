@@ -10,6 +10,9 @@
 //   4. End-to-end client_attachment_slots.cpp wrap lifecycle (server skip, client ready/pre/wrap,
 //      empty slice, mounted rider retargeting, >16 entity overflow, ClientEntityAnimation/DespawnLink
 //      exclusion, wrong storage, world stop/restart, and wrap refusal).
+//   5. A rider on their way (rider_view.cpp): the program sees the place of the frame, the component gets the server's back,
+//      and what the rider holds comes along.
+//   6. A rider on a slot of the mount (rider_seat.h): the program sees them where the slot of this frame puts them.
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -29,6 +32,8 @@
 #include "services/game_functions_core.h"
 #include "../client_attachment_slots.h"
 #include "../client_attachment_slots_math.h"
+#include "../rider_seat.h"
+#include "../rider_view.h"
 #include "../world_internal.h"
 #include "../wraps.h"
 #include "ai_target_builds.h"
@@ -59,6 +64,9 @@ struct FakeEntityData {
     std::vector<uint8_t> render_tf;
     std::vector<uint8_t> next_render_tf;
     std::vector<uint8_t> anim_slots;
+    std::vector<uint8_t> attachment;       // EntityAttachment as the server sent it
+    std::vector<uint8_t> seen_attachment;  // and as the program read it
+    bool follows = false;                  // the program moves the rider's x by the offset it reads
     bool has_anim_slots = false;
     bool has_anim_graph2 = false;
     bool has_client_entity_anim = false;
@@ -76,6 +84,9 @@ struct FakeWorldEnv {
     int32_t prog_index = 608;
     bool prog_present = true;
     std::vector<std::string> write_list = {"RenderTransform"};
+    std::vector<std::string> read_list = {"EntityAttachment"};
+    const void* rider_table = nullptr;
+    int read_slots = 0;
 
     KilnHandle next_wrap = 100;
     KilnHandle active_wrap = 0;
@@ -107,6 +118,8 @@ struct FakeWorldEnv {
         prog_index = 608;
         prog_present = true;
         write_list = {"RenderTransform"};
+        read_list = {"EntityAttachment"};
+        read_slots = 0;
         next_wrap = 100;
         active_wrap = 0;
         wrap_fn = nullptr;
@@ -141,6 +154,10 @@ bool KILN_CALL fake_feature(KilnStr name) {
     if (n == "world.lifecycle") return g_env.feat_lifecycle;
     return false;
 }
+KilnResult KILN_CALL fake_register_service(KilnOwner, KilnStr name, const void* table) {
+    if (std::string_view(name.ptr, name.len) == "kiln.internal.rider_view") g_env.rider_table = table;
+    return KILN_OK;
+}
 uintptr_t KILN_CALL fake_world(uint32_t kind) {
     return kind == KILN_WORLD_CLIENT ? g_env.client_world_addr : 0;
 }
@@ -170,10 +187,11 @@ bool game_programs_has_directory(uint32_t kind) {
 }
 
 int32_t KILN_CALL game_program_list(uint32_t kind, int32_t index, int32_t list, KilnStr* names, uint32_t cap) {
-    if (kind != KILN_WORLD_CLIENT || index != g_env.prog_index || list != KILN_GAME_LIST_WRITE) return -1;
-    const uint32_t n = static_cast<uint32_t>(g_env.write_list.size());
-    for (uint32_t i = 0; i < n && i < cap; ++i)
-        names[i] = KilnStr{g_env.write_list[i].data(), g_env.write_list[i].size()};
+    if (kind != KILN_WORLD_CLIENT || index != g_env.prog_index ||
+        (list != KILN_GAME_LIST_WRITE && list != KILN_GAME_LIST_READ)) return -1;
+    const auto& from = list == KILN_GAME_LIST_WRITE ? g_env.write_list : g_env.read_list;
+    const uint32_t n = static_cast<uint32_t>(from.size());
+    for (uint32_t i = 0; i < n && i < cap; ++i) names[i] = KilnStr{from[i].data(), from[i].size()};
     return static_cast<int32_t>(n);
 }
 
@@ -232,6 +250,14 @@ void* KILN_CALL game_slice_slot(KilnGameSlice*, const uint64_t* iter, int32_t li
                                 uint32_t* size, uint8_t* writable) {
     if (size) *size = 0;
     if (writable) *writable = 0;
+    if (iter == t_current_iter && list == KILN_GAME_LIST_READ && i >= 0 && static_cast<size_t>(i) < g_env.read_list.size() &&
+        g_env.read_list[static_cast<size_t>(i)] == "EntityAttachment") {
+        ++g_env.read_slots;
+        const auto rider = g_env.entities.find(t_current_iter_entity);
+        if (rider == g_env.entities.end() || rider->second.attachment.empty()) return nullptr;
+        if (size) *size = static_cast<uint32_t>(rider->second.attachment.size());
+        return rider->second.attachment.data();
+    }
     if (iter != t_current_iter || list != KILN_GAME_LIST_WRITE || i < 0 ||
         static_cast<size_t>(i) >= g_env.write_list.size())
         return nullptr;
@@ -256,6 +282,18 @@ KilnResult KILN_CALL game_slice_run_original(KilnGameSlice* slice) {
         auto it = g_env.entities.find(ptr[i]);
         if (it != g_env.entities.end() && !it->second.next_render_tf.empty()) {
             it->second.render_tf = it->second.next_render_tf;
+        }
+        if (it != g_env.entities.end() && !it->second.attachment.empty()) {
+            auto& e = it->second;
+            e.seen_attachment = e.attachment;
+            if (e.follows) {
+                float x = 0;
+                std::memcpy(&x, e.attachment.data() + 4, sizeof x);
+                int64_t place = 0;
+                std::memcpy(&place, e.render_tf.data(), sizeof place);
+                place += static_cast<int64_t>(std::llround(double(x) * 4294967296.0));
+                std::memcpy(e.render_tf.data(), &place, sizeof place);
+            }
         }
     }
     return KILN_OK;
@@ -806,6 +844,7 @@ void test_runtime_wrap_lifecycle(const std::filesystem::path& types_dir) {
     api.side = &kw::fake_side;
     api.feature = &kw::fake_feature;
     api.world = &kw::fake_world;
+    api.register_service = &kw::fake_register_service;
     kw::g_api = &api;
     kw::F.programs = true;
     kw::L.world_storage = 0x100;
@@ -855,6 +894,9 @@ void test_runtime_wrap_lifecycle(const std::filesystem::path& types_dir) {
                             out->ptr = e.anim_slots.data();
                             out->size = e.anim_slots.size();
                         }
+                    } else if (hash == kw::component_hash("RenderTransform")) {
+                        out->ptr = e.render_tf.data();
+                        out->size = e.render_tf.size();
                     } else if (hash == kw::component_hash("AnimationGraphComponent2")) {
                         if (e.has_anim_graph2) {
                             out->ptr = &kw::g_env.dummy_tag;
@@ -1168,6 +1210,190 @@ void test_runtime_wrap_lifecycle(const std::filesystem::path& types_dir) {
               "shutdown() unwraps active wrap cleanly");
         kw::client_attachment_slots::pre(nullptr);
         check(kw::g_env.active_wrap == 0, "Pre after shutdown() does not re-wrap");
+    }
+
+    // 13b. A rider on their way: the program reads the place of this frame, and the component keeps the server's.
+    {
+        namespace rv = kw::rider_view;
+        static double now = 50;
+        rv::clock = [] { return now; };
+        kw::g_env.reset();
+        kw::g_env.side = KILN_SIDE_CLIENT;
+        kw::g_env.types = types_api;
+        kw::g_env.client_world_addr = reinterpret_cast<uintptr_t>(fake_world_mem);
+        kw::g_env.client_session = 15;
+        kw::g_env.has_client_dir = true;
+        kw::client_attachment_slots::ready();
+        const auto* view = static_cast<const rv::Table*>(kw::g_env.rider_table);
+        check(view && view->header.version == 1 && view->header.size == sizeof(rv::Table), "the riders' table is published");
+        if (!view) return;
+        const rv::Pose there{{1, 0, 0}, {0, 0, 0, 1}};
+        check(view->glide(1, 77, &there, 1.0f) == KILN_ERR_UNAVAILABLE, "no wrap in a client world yet: refused");
+        kw::client_attachment_slots::pre(nullptr);
+
+        const auto ride = [&](KilnEntity id, uint32_t mount, float x) {
+            make_entity(id, true, true, false, false, rider_mask, true);
+            auto& e = kw::g_env.entities[id];
+            const rv::Attachment sent{mount, {x, 0, 0}, {0, 0, 0}, {0, 0, 0, 1}};
+            e.attachment.resize(sizeof sent);
+            std::memcpy(e.attachment.data(), &sent, sizeof sent);
+            e.follows = true;
+        };
+        const auto drawn_x = [&](KilnEntity id) {
+            float x = -1;
+            std::memcpy(&x, kw::g_env.entities[id].seen_attachment.data() + 4, sizeof x);
+            return x;
+        };
+        const auto frame = [&](double seconds) {
+            now += seconds;
+            for (auto& [id, e] : kw::g_env.entities) {
+                encode_render_transform(e.render_tf.data(), layout, old_tf);
+                fill_slots_like_605(e.anim_slots.data(), layout, old_tf, rider_mask, bones, 0x61);
+            }
+            run_slice(KILN_WORLD_CLIENT, static_cast<uint32_t>(kw::g_env.slice_entities.size()));
+        };
+        kw::g_env.entities.clear();
+        kw::g_env.slice_entities.clear();
+        ride(1, 77, 0.0f);
+        ride(2, 78, 0.25f);
+        frame(0.01);
+        check(kw::g_env.read_slots == 0 && drawn_x(1) == 0 && drawn_x(2) == 0.25f, "nobody on their way: the component isn't even looked at");
+
+        check(view->glide(1, 77, &there, 1.0f) == KILN_OK, "a way is taken");
+        check(view->glide(1, 77, nullptr, 1.0f) == KILN_ERR_INVALID_ARGUMENT, "but not one to nowhere");
+        frame(0.0);
+        const std::vector<uint8_t> sent = kw::g_env.entities[1].attachment;
+        frame(0.5);
+        check(near_f(drawn_x(1), 0.5f, 1e-4f) && drawn_x(2) == 0.25f, "half the time, half the way, and only this rider");
+        check(kw::g_env.entities[1].attachment == sent, "the server's offset is back in the component");
+        WorldTransformData held = new_tf;
+        held.position[0] += to_fixed(0.5);
+        std::vector<uint8_t> expected(layout.anim_slot_size);
+        fill_slots_like_605(expected.data(), layout, held, rider_mask, bones, 0x61);
+        compare_slots_against_reference(kw::g_env.entities[1].anim_slots.data(), expected.data(), layout, rider_mask, 2e-4f,
+                                        "what the rider holds comes along");
+        frame(0.55);
+        check(drawn_x(1) == 1.0f && kw::g_env.entities[1].attachment == sent, "at the end held there until the server's place comes");
+        std::memcpy(kw::g_env.entities[1].attachment.data() + 4, &there.at[0], sizeof(float));
+        frame(0.01);
+        const int looked = kw::g_env.read_slots;
+        frame(0.01);
+        check(drawn_x(1) == 1.0f && kw::g_env.read_slots == looked, "then the game's again");
+
+        // 13c. A rider on slot 5 of mount 90, which turns, is one and a half times as big and moves that joint every frame.
+        {
+            constexpr KilnEntity mount = 90;
+            const uint64_t mount_mask = uint64_t{1} << 5;
+            WorldTransformData stands{{to_fixed(-7), to_fixed(3), to_fixed(1000)}, {0, 0, 0, 1}, {1.5f, 1.5f, 1.5f}};
+            quat_from_axis_angle(0.3, 1.0, -0.2, 2.1, stands.orientation);
+            auto joints = make_test_bones();
+            ride(3, mount, 0.0f);
+            kw::g_env.entities[3].follows = false;
+            make_entity(mount, true, true, false, false, mount_mask, true);
+            kw::g_env.slice_entities.pop_back();  // the mount itself is attached to nothing
+            const auto moves = [&](double metres, double turn) {
+                float q[4];
+                quat_from_axis_angle(0, 0, 1, turn, q);
+                Mat3 r{};
+                const float one[3] = {1, 1, 1};
+                quat_scale_to_mat3(q, one, &r);
+                for (int c = 0; c < 3; ++c)
+                    for (int row = 0; row < 3; ++row) joints[5].col[c][row] = static_cast<float>(r.col[c][row]);
+                joints[5].col[3][0] = static_cast<float>(metres);
+                joints[5].col[3][1] = 1.0f;
+                joints[5].col[3][2] = 0.0f;
+            };
+            const auto draw = [&] {
+                frame(0.01);  // writes every entity's slots at old_tf: the mount's come after
+                auto& m = kw::g_env.entities[mount];
+                encode_render_transform(m.render_tf.data(), layout, stands);
+                fill_slots_like_605(m.anim_slots.data(), layout, stands, mount_mask, joints, 0x61);
+                now += 0.01;
+                run_slice(KILN_WORLD_CLIENT, static_cast<uint32_t>(kw::g_env.slice_entities.size()));
+                rv::Attachment seen{};
+                std::memcpy(&seen, kw::g_env.entities[3].seen_attachment.data(), sizeof seen);
+                return seen;
+            };
+            const rv::Pose rest{{0, 1.5f, 0}, {0, 0, 0, 1}}, sits{{0, 2, 0.25f}, {0, 0, 0, 1}};
+            moves(0, 0);
+            check(!rv::drawing(), "nobody on a slot yet");
+            check(view->seat(3, mount, 5, &rest, nullptr, 0) == KILN_ERR_INVALID_ARGUMENT &&
+                      view->seat(3, mount, 5, &rest, &sits, 0) == KILN_OK && rv::drawing(), "a seat is taken");
+            const std::vector<uint8_t> server = kw::g_env.entities[3].attachment;
+            auto seen = draw();
+            check(near_f(seen.local[0], 0, 1e-3f) && near_f(seen.local[1], 2, 1e-3f) && near_f(seen.local[2], 0.25f, 1e-3f) &&
+                      seen.parent == mount, "the mount at rest: where the mod put them");
+            check(kw::g_env.entities[3].attachment == server, "and the server's offset is back");
+            moves(0.4, 0);
+            seen = draw();
+            check(near_f(seen.local[0], 0.6f, 1e-3f) && near_f(seen.local[1], 2, 1e-3f), "the joint goes 40 cm on a body of 1.5: 60 cm");
+            moves(0, 3.14159265358979323846 / 2);
+            seen = draw();
+            check(near_f(seen.local[0], -0.5f, 1e-3f) && near_f(seen.local[1], 1.5f, 1e-3f) && near_f(seen.local[2], 0.25f, 1e-3f) &&
+                      near_f(seen.turn[2], 0.70711f, 1e-3f) && near_f(seen.turn[3], 0.70711f, 1e-3f),
+                  "the joint turns: the rider goes round it and turns with it");
+
+            // A way on top: half of it, still turned with the joint.
+            const rv::Pose ahead{{0, 2, 1.25f}, {0, 0, 0, 1}};
+            check(view->glide(3, mount, &ahead, 0.04f) == KILN_OK, "a way on the slot");
+            seen = draw();
+            check(near_f(seen.local[2], 0.75f, 0.02f) && near_f(seen.local[0], -0.5f, 1e-3f), "half the way, and with the joint");
+            draw();
+            seen = draw();
+            check(near_f(seen.local[2], 1.25f, 1e-3f) && near_f(seen.local[0], -0.5f, 1e-3f), "and stays at its end");
+
+            // What isn't this frame's is left alone.
+            kw::g_env.entities[mount].has_client_entity_anim = true;
+            now += 0.3;
+            seen = draw();
+            check(seen.local[2] == 0 && seen.local[1] == 0, "another program writes these slots: as the server sends");
+            kw::g_env.entities[mount].has_client_entity_anim = false;
+            view->seat(3, mount, 5, &rest, &sits, 0);
+            check(near_f(draw().local[1], 1.5f, 1e-3f), "and from the slot again");
+            view->seat(3, mount, rv::Seats::kOver, &rest, &sits, 0);
+            now += 1;
+            check(draw().local[1] == 0, "the ride is over");
+            kw::g_env.entities.erase(3);
+            kw::g_env.entities.erase(mount);
+            kw::g_env.slice_entities.pop_back();
+            rv::tick();
+        }
+
+        // The world stops in the middle of a way: the next one knows nothing of it.
+        view->glide(1, 77, &there, 9.0f);
+        check(rv::drawing(), "on the way again");
+        kw::client_attachment_slots::world_event(&stop_ev);
+        check(!rv::drawing() && view->glide(1, 77, &there, 1.0f) == KILN_ERR_UNAVAILABLE, "a stopping world ends every way");
+        kw::client_attachment_slots::shutdown();
+
+        // A build whose program doesn't read the component: riders in steps, the weapons as always.
+        kw::g_env.reset();
+        kw::g_env.side = KILN_SIDE_CLIENT;
+        kw::g_env.types = types_api;
+        kw::g_env.client_world_addr = reinterpret_cast<uintptr_t>(fake_world_mem);
+        kw::g_env.client_session = 16;
+        kw::g_env.has_client_dir = true;
+        kw::g_env.read_list = {"SomethingElse"};
+        kw::client_attachment_slots::ready();
+        kw::client_attachment_slots::pre(nullptr);
+        check(kw::g_env.active_wrap != 0 && view->glide(1, 77, &there, 1.0f) == KILN_ERR_UNAVAILABLE,
+              "without the read name only the riders' view is off");
+        kw::client_attachment_slots::shutdown();
+        aibuilds::Build other = b598f;
+        other.find("keen::ecs::Offset")->fields[2].offset = 20;
+        kw::g_env.reset();
+        kw::g_env.side = KILN_SIDE_CLIENT;
+        kw::g_env.types = aibuilds::serve(other);
+        kw::g_env.client_world_addr = reinterpret_cast<uintptr_t>(fake_world_mem);
+        kw::g_env.client_session = 17;
+        kw::g_env.has_client_dir = true;
+        kw::client_attachment_slots::ready();
+        kw::client_attachment_slots::pre(nullptr);
+        check(kw::g_env.active_wrap != 0 && view->glide(1, 77, &there, 1.0f) == KILN_ERR_UNAVAILABLE,
+              "with another EntityAttachment too");
+        kw::client_attachment_slots::shutdown();
+        kw::g_env.types = types_api;
+        aibuilds::serve(b598f);
     }
 
     // 14. Missing reflection for ClientEntityAnimation or DespawnLink fails soft in ready().
