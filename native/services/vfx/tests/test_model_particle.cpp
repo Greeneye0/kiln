@@ -501,6 +501,15 @@ void cook_tests() {
                 CHECK(!std::memcmp(&first.vfx[at + 4], s.guid.b, 16) && s.what.find("spark.png#linear") != std::string::npos);
             }
         CHECK(textures == 1);
+        // what the effects' texture pool has to hold (texture_pool.h): each served texture once, with its size, and in the report
+        CHECK(first.r.effect_textures.size() == 1);
+        if (first.r.effect_textures.size() == 1) {
+            const auto& t = first.r.effect_textures[0];
+            CHECK(t.mod == "m" && t.block_bytes == 16 && t.width && t.height && t.levels && !t.id.empty());
+            const auto report = kvb::report_json(first.r);
+            CHECK(report["budget"]["effectTextures"]["textures"] == 1 &&
+                  report["budget"]["effectTextures"]["mods"] == kvx::texpool::texture_bytes(t, 0));
+        }
         auto next = known;
         next.model_of = [](const std::string&, kvb::Guid* g, std::string*) { return *g = guid(7), kvb::CookOptions::ModelAnswer::Known; };
         next.read_file = [](const std::string&, kvb::Bytes*, std::string*) { CHECK(false); return false; };
@@ -568,6 +577,7 @@ void cook_tests() {
         for (const auto& s : shared.r.resources)
             if (s.type == kvb::kTypeTexture) ++shared_tex;
         CHECK(shared_tex == 1);
+        CHECK(shared.r.effect_textures.size() == 1);
 
         // Unseen model particle with spinAxis, orbit, spin, roll and omitted size draws as a 1 m camera-facing sprite keeping spin/roll.
         const Cooked motion_fb = cook(R"({"particles":[{"burst":2,"lifetime":3,"model":"prop:Unseen","spinAxis":[0,0,1],"spin":90,"roll":45,

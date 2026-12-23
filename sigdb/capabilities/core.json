@@ -2128,7 +2128,7 @@
         "native/core/src/tickstats_internal.h:18-24",
         "native/core/src/tickstats_internal.h:68",
         "native/core/src/api.cpp:306",
-        "native/core/src/api.cpp:468",
+        "native/core/src/api.cpp:472",
         "native/core/src/tick.cpp:396-401"
       ],
       "confidence": "checked",
@@ -2626,7 +2626,7 @@
       ],
       "evidence": [
         "native/core/src/services/boot_service.cpp:1295-1301",
-        "native/services/vfx/vfx.cpp:151"
+        "native/services/vfx/vfx.cpp:152"
       ],
       "confidence": "guess",
       "note": "staging VFX and material files into a boot generation: not in this version (always unavailable: reserved on a client, wrong-side on a server); class 3 for when it lands"

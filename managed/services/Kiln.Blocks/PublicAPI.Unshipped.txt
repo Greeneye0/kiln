@@ -112,3 +112,9 @@ override Kiln.FeetBlock.GetHashCode() -> int
 override Kiln.FeetBlock.ToString() -> string!
 static Kiln.FeetBlock.operator !=(Kiln.FeetBlock? left, Kiln.FeetBlock? right) -> bool
 static Kiln.FeetBlock.operator ==(Kiln.FeetBlock? left, Kiln.FeetBlock? right) -> bool
+Kiln.LayerBlock.Loop.get -> bool?
+Kiln.LayerBlock.Loop.init -> void
+Kiln.LayerBlock.Mode.get -> string?
+Kiln.LayerBlock.Mode.init -> void
+Kiln.LayerBlock.States.get -> System.Collections.Generic.IDictionary<Kiln.AnimState!, Kiln.Clip!>?
+Kiln.LayerBlock.States.init -> void

@@ -48,6 +48,9 @@ Export glTF 2.0 (`.glb`) with Blender's defaults (+Y up).
 the skeleton its animation names. Clips in a file of their own need both, also when the armature is the very same (joints
 pair by name).
 
+A clip's `events` belong to the clip: say them where one state plays it, and every other state, blend and layer that plays
+the same clip has them too (once and as a loop are two clips).
+
 The fields are in [npc-blocks.md](npc-blocks.md); a creature that leans into its turns and takes hills is
 [creature-turns.md](creature-turns.md).
 
@@ -134,7 +137,7 @@ model of its own needs the mod on every player's game; the build works that out 
 |---|---|
 | `... is not a file of the mod: nothing of it is cooked` | a `clips` or `model` path in the blocks is wrong, or the file is not there |
 | `no recipe here runs the animation cook` | your `assets/cook.json` runs other tools only: set `"tool": "animcook"` in it and give its other steps a `"tool"` each |
-| `clip ... is cooked twice with different events` | the same clip is played in two places with different `events`: make them equal, or export the action twice |
+| `clip ... is cooked twice with different events` | two places that play the same clip have different `events`. Events belong to the clip: say them at one place and every place that plays it has them, or export the action twice |
 | `feet: the bone ... does not lie along ...'s x axis` | turn that joint so that its -x axis aims at the next one ([Foot solvers](animations.md#foot-solvers)) |
 | `feet ... has a scale of its own` | apply the scale: in Blender, the armature in Object Mode, Object > Apply > Scale |
 | `feet: on a leg, but in neither "legs" nor "along"` | name each joint it lists in `along`, with the leg's joint it goes with |

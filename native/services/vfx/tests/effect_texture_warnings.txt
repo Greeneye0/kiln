@@ -1,0 +1,4 @@
+effect textures: no room in the game's pool for 'smoke_fog_loop_v2_albedo_8x16': effects that use it are invisible. Most used by More Spells 127 MiB, GlimmerFX 119 MiB
+effect textures: all 512 of the game's texture slots are in use: effects that need another texture are invisible. Most used by More Spells 93, GlimmerFX 77
+effect textures: no room in the game's pool for 'kiln_more-spells_ring': effects that use it are invisible. Most used by More Spells 127 MiB, GlimmerFX 119 MiB, War Horse 40 MiB, Ants 2 MiB and 1 more
+effect textures: no room in the game's pool for 'vfx_ribbon_soft': effects that use it are invisible

@@ -342,6 +342,52 @@ class HungAlready(Base):
         self.assertEqual(list(out.glob("feet_*")), [])
 
 
+class WithALayerOfStates(Base):
+    """A layer with states of its own over leg joints, in a graph with the solver: the layer is mixed in first, then the legs are made, then solved."""
+    LAYER = {"name": "lame", "mode": "override", "bones": LEGS[0], "states": {"Walk": {"clip": "horse.idle"}, "jump": {"clip": "horse.jump.once"}}}
+
+    def order(self, value, nodes):
+        """The kinds from the graph's root down to its first layer, and from the solver's root down to its input."""
+        def down(i, *through):
+            out, field = [], dict(PoseResult="input", CharacterToLocalPose="inputPoseCS", GenericFeetIKSolver="inputPose")
+            while i in nodes:
+                out.append(nodes[i]["type"])
+                if out[-1] not in field:
+                    break
+                i = nodes[i][field[out[-1]]]["value"]
+            return out
+        return down(value["rootNode"]["value"]), down(value["postProcessRootNode"]["value"])
+
+    def test_the_layer_is_mixed_before_the_legs_are_made_and_solved(self):
+        for hung in (False, True):
+            feet = FEET if not hung else {"legs": LEGS, "off": ["jump"]}
+            plain, _ = self.cook(graph_step(None, layers=[self.LAYER]), hung=hung)
+            out, report = self.cook(graph_step(feet, layers=[self.LAYER]), hung=hung)
+            value, nodes = self.graph(out)
+            before, after = self.order(value, nodes)
+            self.assertEqual(before, ["PoseResult", "LayerBlend"] if hung else ["PoseResult", "CharacterToLocalPose", "LayerBlend"], hung)
+            self.assertEqual(after, ["PoseResult", "GenericFeetIKSolver", "PostProcessInput"], hung)
+            kinds = [n["type"] for n in nodes.values()]
+            self.assertEqual((kinds.count("SaveCachedPose"), kinds.count("UseCachedPose")), (1, 1), "the layer rests on a copy of the pose below")
+            # the legs' word changes nothing of the layer and the states: the same nodes as without it
+            old = self.graph(plain)[1]
+            mine = {k: n for k, n in nodes.items() if n["type"] not in ("PoseResult", "CharacterToLocalPose", "GenericFeetIKSolver", "PostProcessInput",
+                                                                        "IdParameterEqualsConstantList")}
+            for k, n in mine.items():
+                self.assertEqual(n, old[k], hung)
+            self.assertEqual([w for w in next(s for s in report["steps"] if s["op"] == "graph")["warnings"] if "feet" in w or "layer" in w], [], hung)
+
+    def test_its_poses_are_counted(self):
+        layered, _ = self.cook(graph_step(None, layers=[self.LAYER]))
+        for feet, more in ((FEET, 0), (dict(FEET, strength="hooves"), 0)):
+            out, _ = self.cook(graph_step(feet, layers=[self.LAYER]))
+            value, _ = self.graph(out)
+            side = json.loads((out / "horse-moves.graph.json").read_text())
+            self.assertEqual(side["poses"]["most"], PS.most(value))
+            # the solver works on the finished pose, when the layers' are off the stack: it adds to the most only in a graph with less in it
+            self.assertEqual(PS.most(value), PS.most(self.graph(layered)[0]) + more)
+
+
 class Refusals(Base):
     def test_a_bone_that_does_not_lie_along_x_names_the_joint_and_what_to_do(self):
         table = [(n, p, t, FLAT if n == "fr_b" else q) for n, p, t, q in joints()]
@@ -479,6 +525,17 @@ class FromBlocks(unittest.TestCase):
                 for n in ("horse-moves", "horse-moves.horse-body"))
         for field in ("genericFeetIkNodeId", "ikChains", "feetIKSettingsReference", "numGenericFeetIKCount"):
             self.assertEqual(a[field], b[field], field)
+
+    def test_a_layer_with_states_and_feet_in_one_block(self):
+        layer = {"name": "lame", "mode": "override", "bones": LEGS[0], "states": {"walk": "Idle", "jump": {"clip": "Jump", "blendIn": 0.4}}}
+        self.write(dict(self.animation, layers=[layer]))
+        self.assertTrue(R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)["ok"])
+        for name in ("horse-moves", "horse-moves.horse-body"):
+            side = json.loads((self.mod / "assets" / "cooked" / f"{name}.graph.json").read_text())
+            value = Decoder(TYPES, max_array=1 << 26).decode(TYPES.get(GRAPH), (self.mod / "assets" / "cooked" / f"graph_{name}.bin").read_bytes())
+            kinds = [n["value"]["type"] for n in value["nodeDefinitions"]]
+            self.assertEqual((side["feet"]["count"], kinds.count("GenericFeetIKSolver"), kinds.count("LayerBlend"), kinds.count("CharacterToLocalPose")),
+                             (4, 1, 1, 1), name)
 
     def test_blocks_words_the_cook_refuses(self):
         self.write(dict(self.animation, feet={"legs": LEGS, "off": ["swim"]}))

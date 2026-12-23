@@ -245,20 +245,30 @@ Type: string or object
 
 ## animLayer
 
-Played over the states: always, or on an overlay.
+Played over the states: always, on an overlay, or one animation of its own per state (states).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `blend` | [animBlend](#animblend) |  |  |
 | `bones` | array of string |  |  |
 | `clip` | string |  |  |
+| `events` | array of object |  | Events on the clip's timeline, written into the clip: {"at": seconds, ...} with sound, vfx, foot, noise or ground. Loads since 0.2.0-dev.33.28. |
 | `fadeIn` | number |  |  |
 | `fadeOut` | number |  |  |
+| `loop` | boolean |  | Plays again when its animation ends. Default false: it plays once, so a layer that always plays wants true. Since 0.2.0-dev.33.28. |
+| `mode` | `"override"` \| `"additive"` |  | override replaces what plays, additive adds to it and needs reference. Default: additive with a reference, else override. Since 0.2.0-dev.33.28. |
 | `name` | string |  |  |
 | `overlay` | string |  |  |
 | `reference` | string |  |  |
 | `speed` | number |  |  |
+| `states` | object |  | A clip or blend of its own per state of the same animation, by the state's name (idle, walk, ... as well), in place of clip, blend and overlay. A state not named shows what plays below. The layer changes over when the body does, over that state's blendIn and blendCurve. Since 0.2.0-dev.33.28. |
 | `weight` | number |  |  |
+
+## animLayerState
+
+What a layer plays in one state: a glTF animation's name, or { "clip": name, ... }, or { "blend": ... }.
+
+Type: string or object
 
 ## animatedModel
 
