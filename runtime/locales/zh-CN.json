@@ -1557,7 +1557,7 @@
     "off": "创造模式已关闭",
     "turn_off": "关闭",
     "turn_on": "开启",
-    "admin_turns_on": "（管理员可用 /creative on <you> 为你开启）",
+    "admin_turns_on": "（管理员可用 /creative on <你的名字> 为你开启）",
     "refused": "已拒绝：{reason}",
     "needs_creative": "需要开启创造模式。",
     "paused": "游戏已暂停，恢复游戏后生效。",
@@ -2386,7 +2386,7 @@
       "soft_both": "（可输入范围外的值）",
       "exact": "精确值",
       "exact_refused": "此设置不接受该值。",
-      "raw": "# 显示原始 ID"
+      "raw": "# 原始 ID"
     },
     "kiln": {
       "name": "Kiln",

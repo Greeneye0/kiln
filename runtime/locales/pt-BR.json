@@ -2417,7 +2417,7 @@
       "soft_both": "(outros valores podem ser digitados)",
       "exact": "Valor exato",
       "exact_refused": "Esta configuração não aceita esse valor.",
-      "raw": "# Mostrar ID bruto"
+      "raw": "# ID bruto"
     },
     "kiln": {
       "name": "Kiln",

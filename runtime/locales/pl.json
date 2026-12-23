@@ -909,7 +909,7 @@
       "soft_both": "(można wpisać inne wartości)",
       "exact": "Dokładna wartość",
       "exact_refused": "To ustawienie nie przyjmuje takiej wartości.",
-      "raw": "# Pokaż surowe ID"
+      "raw": "# Surowe ID"
     },
     "kiln": {
       "name": "Kiln",

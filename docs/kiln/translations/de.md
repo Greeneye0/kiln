@@ -58,11 +58,15 @@ In the game (`runtime/locales/de.json`)
 - the two reset buttons side by side -> one "... zurücksetzen", the other "Alles auf Standard" / "Alle auf Standard"
 - creative powers -> Kräfte; server windows -> Serverfenster; mod sync -> Mod-Abgleich; round trip -> Ping
 - hosting (state) -> "Du hostest"; joining -> "Verbindet"; restart pending -> "Neustart nötig"; off this start (chip) ->
-  "Diesmal aus"; do not save (safety warning) -> "Nicht speichern", an advice
+  "Diesmal aus"; do not save (safety warning) -> "Nicht speichern!": with the exclamation mark, so the badge
+  never reads as a save dialog's "Nicht speichern" button
+- a server refuses a player or game -> ablehnen, state "Abgelehnt" (as in the launcher)
 - the Gate -> das Gate; a value a mod holds (conflicts) -> fixieren, Fixierung (as in the launcher); overlap ->
   Überschneidung; a setting's choices -> Auswahl; "Changed by" (who may) -> "Änderbar durch"
 - the player bars -> Balken (Spielerbalken, Gesundheitsbalken); a mod's panel and the plate behind the bars -> Panel;
-  line boxes -> Zeilenfelder; snap -> Einrasten
+  line boxes -> Zeilenfelder; snap -> Einrasten ("No snap" -> "Ohne Einrasten"); a HUD part's place -> Position, its
+  untouched place or size -> Standard
+- the game's open screen (inventory, map) -> das offene Menü des Spiels
 - the game's HUD parts: Vitalität, Buffs, Aktionsleiste, Kompass, Miasma-Timer, Quest-Tracker, Sauerstoff,
   Beuteprotokoll, Boss-Balken, Fadenkreuz, Chat, Benachrichtigungen, Mehrzweckwerkzeug
 - rumble -> Vibration; controller glyphs -> Controller-Symbole; blur "Dim only" -> Abdunkeln
@@ -102,8 +106,7 @@ Game terms: the game's own words, read from Enshrouded's German texts on 2026-12
   entfernen" and "als bevorzugten Spawn-Altar festlegen" are the game's.
 - Pause menu "Beenden".
 - In the game: gamehud.part.vitals is "Vitalität" (the game's word for Vitals); it may read like an attribute.
-  "Nicht speichern" on a mod's row (does it read as advice?). "Zeilenfelder" for Line boxes. "Surface" (the developer
-  tools' status page) stays English.
+  "Zeilenfelder" for Line boxes.
 - "aufbereiten" for cook (alternatives: kompilieren, bauen); "Mitlaufen" for following a log; "Rundruf" for broadcast.
 - Steam UI names quoted in hints: "Eigenschaften", "Startoptionen", "Installierte Dateien", "Spieldateien auf Fehler
   überprüfen", Deck "Zum Desktop wechseln", "Ein Nicht-Steam-Spiel zu meiner Bibliothek hinzufügen": should match
@@ -117,8 +120,8 @@ Game terms: the game's own words, read from Enshrouded's German texts on 2026-12
   {sides}." to stay grammatical.
 - English oddities kept in shape: servers.head.stopped / stoppedKiln have a space before the punctuation;
   settings.render.gpuRestart's English looks like a slip.
-- Command syntax and code words stay English: `/creative on <you>`, pre/post hook phases, dllmain/early/boot/world
-  phases, policy values verified-only / any.
+- Command syntax and code words stay English: `/creative on <dein Name>` (the name's slot is German), pre/post hook
+  phases, dllmain/early/boot/world phases, policy values verified-only / any.
 - The words that fill shell.foreignClash.placeArea ("Code des Spiels im Bereich {area}") are written as area names, so
   no German case ending depends on them.
 
