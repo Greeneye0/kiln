@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "kiln.gamedata (in kiln-content.dll): template clones. RegisterTemplateInfo (server 0x6671d0, client 0x9cb140) is the function the per-world template-info init (0x667c10 / 0x9cbb80) calls for every TemplateResource: (storage holder = world + world.storage, const TemplateResource* data, const Guid*, bool force) -> TemplateInfo*. Its TemplateInfo array is inline in the storage (tmpl.array: {data, count +tarr.count, cap +tarr.cap, grow callback}); growing it moves the array, so Kiln only appends while count < cap. Everything else (resource lookups) uses the assets.resources feature or kiln.assets. Evidence: docs/re/gamedata.md (clones). Buff clones: GetBuffType (server 0x933700 / client 0xe8c5c0 on svn 1287369) is getBuffType(u32 buffTypeId, BuffRegistry*) -> BuffType*: it reads the collection through BuffRegistry+buffreg.collection (the static hash map and the records); Kiln finds that slot at run time (the qword that holds the collection resource) and checks it against this constant when the sigdb has it; the symbol itself is only used for the self-check that the game's own lookup finds a clone (feature gamedata.buff_lookup, optional). Perk room (0.2.0-dev.33, docs/re/gamedata.md \"Perk room\"): the PerkRegistry loader makes its id map (PerkRegistry+perkreg.map, the map PerkRegistryFind reads) once per world with the engine's HashMap create (map, allocator = the registry's first qword, count = the perk list's length, halfLimit 1: 2 x next_pow2(max(16, count)) slots, limit half of them) and never grows it; Kiln calls the same create on a zeroed header of its own with a larger count, copies the game's entries in and swaps the header in on the world's thread in its Pre, so the game's allocator owns the arrays and the game frees them with the world.",
+  "comment": "kiln.gamedata (in kiln-content.dll): template clones. RegisterTemplateInfo (server 0x6671d0, client 0x9cb140) is the function the per-world template-info init (0x667c10 / 0x9cbb80) calls for every TemplateResource: (storage holder = world + world.storage, const TemplateResource* data, const Guid*, bool force) -> TemplateInfo*. Its TemplateInfo array is inline in the storage (tmpl.array: {data, count +tarr.count, cap +tarr.cap, grow callback}); growing it moves the array, so Kiln only appends while count < cap. Everything else (resource lookups) uses the assets.resources feature or kiln.assets. Evidence: docs/re/gamedata.md (clones). Buff clones: GetBuffType (server 0x933700 / client 0xe8c5c0 on svn 1287369) is getBuffType(u32 buffTypeId, BuffRegistry*) -> BuffType*: it reads the collection through BuffRegistry+buffreg.collection (the static hash map and the records); Kiln finds that slot at run time (the qword that holds the collection resource) and checks it against this constant when the sigdb has it; the symbol itself is only used for the self-check that the game's own lookup finds a clone (feature gamedata.buff_lookup, optional). Perk room (0.2.0-dev.33, docs/re/gamedata.md \"Perk room\"): the PerkRegistry loader makes its id map (PerkRegistry+perkreg.map, the map PerkRegistryFind reads) once per world with the engine's HashMap create (map, allocator = the registry's first qword, count = the perk list's length, halfLimit 1: 2 x next_pow2(max(16, count)) slots, limit half of them) and never grows it; Kiln calls the same create on a zeroed header of its own with a larger count, copies the game's entries in and swaps the header in on the world's thread in its Pre, so the game's allocator owns the arrays and the game frees them with the world. Template room (0.2.0-dev.33, docs/re/gamedata.md \"Template room\"): the table and its GUID map are inline in the world, the map cannot grow (its allocator is 0) and the destructor's SetCapacity(table, 0) frees through tarr.alloc, also 0, when cap is above tmpl.inline_cap. Kiln gives a world a larger block before the first RegisterTemplateInfo and puts the inline one back before DestroyTemplateStorage runs, both from the span arena's two hooks.",
   "symbols": {
     "gamedata/RegisterTemplateInfo": {
       "find": [
@@ -230,6 +230,110 @@
           "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 33 F6 48 8B D9 39 71 54 74 03 89 71 54 48 8B 51 {gamedata/perkmap.bits:d8} 48 85 D2 74 11 48 8B 49 18 45 33 C0 48 8B 01 FF 50 10 48 89 73 {gamedata/perkmap.bits:d8} 48 89 73 10 48 89 73 18 48 8B 53 {gamedata/perkmap.keys:d8} 48 85 D2 74 09 48 8B 4B 20 E8 ?? ?? ?? ?? 48 89 73 20 48 89 73 {gamedata/perkmap.keys:d8} 48 89 73 30 48 8B 53 {gamedata/perkmap.values:d8} 48 85 D2 74 09 48 8B 4B 38 E8 ?? ?? ?? ?? 48 89 73 38 48 89 73 {gamedata/perkmap.values:d8} 48 89 73 48 48 89 33 89 73 {gamedata/perkmap.limit:d8} 48 8B 5C 24 30 48 8B 74 24 38 48 83 C4 20 5F C3"
         }
       ]
+    },
+    "@gamedata/RegisterTemplateInfo.map": {
+      "comment": "First call of RegisterTemplateInfo: the slot finder of the GUID map (HashMap<Guid, TemplateInfo*>) at storage + tmap.map; a result of tmap.slots means no place.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/RegisterTemplateInfo",
+            "size": 128
+          },
+          "pattern": "48 8D 8F {gamedata/tmap.map:d32} E8 {gamedata/TemplateMapInsert:rel32} 45 33 DB 4C 8B C0 48 3B 87 {gamedata/tmap.slots_abs:d32}"
+        }
+      ]
+    },
+    "@gamedata/RegisterTemplateInfo.map_count": {
+      "comment": "The map count goes up before the table is looked at. Must be tmap.map + tmap.count.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/RegisterTemplateInfo",
+            "size": 512
+          },
+          "pattern": "48 8D 9F {gamedata/tmpl.array:d32} FF 87 {gamedata/tmap.count_abs:d32} 41 B7 01"
+        }
+      ]
+    },
+    "@gamedata/TemplateMapInsert.limit": {
+      "comment": "A free slot is only given while count < limit (both u32, one 8-byte word).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/TemplateMapInsert",
+            "size": 256
+          },
+          "pattern": "8B 4F {gamedata/tmap.limit:d8} 39 4F {gamedata/tmap.count:d8} 73"
+        }
+      ]
+    },
+    "@gamedata/TemplateMapInsert.grow": {
+      "comment": "At the limit the slot finder calls the map's grow.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/TemplateMapInsert",
+            "size": 256
+          },
+          "pattern": "48 8B CF 48 0F 43 D0 E8 {gamedata/TemplateMapGrow:rel32} 4C 8B 4F {gamedata/tmap.slots:d8} 84 C0 74"
+        }
+      ]
+    },
+    "@gamedata/TemplateMapGrow.no_allocator": {
+      "comment": "Grow returns false when the header's first word (the allocator) is 0, as it is for this map.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/TemplateMapGrow",
+            "size": 64
+          },
+          "pattern": "48 8B 11 48 85 D2 75 ?? 32 C0 48 81 C4 90 00 00 00"
+        }
+      ]
+    },
+    "@gamedata/DestroyTemplateStorage.table": {
+      "comment": "The last call of the destructor: SetCapacity(table, 0). With cap above tmpl.inline_cap it frees data through tarr.alloc, which is 0.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/DestroyTemplateStorage",
+            "size": 128
+          },
+          "pattern": "48 8B CF 48 89 B7 ?? ?? ?? ?? E8 {gamedata/TemplateTableSetCapacity:rel32} 48 8B 5C 24 30 48 89 77 {gamedata/tarr.alloc:d8} 48 89 77 {gamedata/tarr.grow:d8}"
+        }
+      ]
+    },
+    "@gamedata/TemplateTableSetCapacity.entry": {
+      "comment": "The template table's SetCapacity(table = {data, count, cap, ...}, newCap): it reads cap at +tarr.cap.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/TemplateTableSetCapacity",
+            "size": 64
+          },
+          "pattern": "4C 8B 71 {gamedata/tarr.cap:d8} 48 8B F2 48 8B F9 49 3B D6 75 0B"
+        }
+      ]
+    },
+    "@gamedata/TemplateTableSetCapacity.inline_reset": {
+      "comment": "With cap at or under tmpl.inline_cap SetCapacity(table, 0) only zeroes data, count and cap.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/TemplateTableSetCapacity",
+            "size": 200
+          },
+          "pattern": "F6 41 {gamedata/tarr.alloc:d8} 01 49 8B D6 74 05 BA {gamedata/tmpl.inline_cap:d32} 48 39 71 {gamedata/tarr.count:d8} 4C 8B FE 48 8B 29 4C 0F 42 79 {gamedata/tarr.count:d8} 48 89 5C 24 60 49 81 FE {gamedata/tmpl.inline_cap:d32} 77 22 48 3B F2 77 1D 33 DB 4C 89 79 {gamedata/tarr.count:d8} 48 85 F6 48 89 71 {gamedata/tarr.cap:d8} 48 8D 41 {gamedata/tarr.inline_buf:d8}"
+        }
+      ]
+    },
+    "gamedata/TemplateNumberToGuid": {
+      "comment": "The savegame's reader: u16 number (index + 1, 0 = none) to GUID through the live data pointer at world + tinfo.world_data (= world.storage + tmpl.array when the storage is inline in the world).",
+      "find": [
+        {
+          "pattern": "4C 8B C9 66 45 85 C0 75 0A 0F 57 C0 48 8B C1 0F 11 01 C3 66 41 FF C8 41 0F B7 C0 48 69 C8 {gamedata/tinfo.size:d32} 48 8B 82 {gamedata/tinfo.world_data:d32} 0F 10 04 01 49 8B C1 41 0F 11 01 C3"
+        }
+      ]
     }
   },
   "constants": {
@@ -307,6 +411,39 @@
     },
     "gamedata/tmplinfo.dyn_span_shift": {
       "min_votes": 1
+    },
+    "gamedata/tmap.map": {
+      "min_votes": 1
+    },
+    "gamedata/tmap.slots_abs": {
+      "min_votes": 1
+    },
+    "gamedata/tmap.count_abs": {
+      "min_votes": 1
+    },
+    "gamedata/tmap.limit": {
+      "min_votes": 1
+    },
+    "gamedata/tmap.count": {
+      "min_votes": 1
+    },
+    "gamedata/tmap.slots": {
+      "min_votes": 1
+    },
+    "gamedata/tarr.alloc": {
+      "min_votes": 2
+    },
+    "gamedata/tarr.grow": {
+      "min_votes": 1
+    },
+    "gamedata/tmpl.inline_cap": {
+      "min_votes": 2
+    },
+    "gamedata/tarr.inline_buf": {
+      "min_votes": 1
+    },
+    "gamedata/tinfo.world_data": {
+      "min_votes": 1
     }
   },
   "features": {
@@ -371,6 +508,41 @@
         "gamedata/ts.span_arena",
         "gamedata/ts.span_grow",
         "gamedata/ts.span_alloc"
+      ]
+    },
+    "gamedata.template_table_layout": {
+      "symbols": [
+        "gamedata/RegisterTemplateInfo",
+        "@gamedata/RegisterTemplateInfo.map",
+        "@gamedata/RegisterTemplateInfo.map_count",
+        "@gamedata/RegisterTemplateInfo.entry",
+        "@gamedata/TemplateMapInsert.limit",
+        "@gamedata/TemplateMapInsert.grow",
+        "@gamedata/TemplateMapGrow.no_allocator",
+        "@gamedata/DestroyTemplateStorage.table",
+        "@gamedata/TemplateTableSetCapacity.entry",
+        "@gamedata/TemplateTableSetCapacity.inline_reset",
+        "gamedata/TemplateMapInsert",
+        "gamedata/TemplateMapGrow",
+        "gamedata/DestroyTemplateStorage",
+        "gamedata/TemplateTableSetCapacity"
+      ],
+      "constants": [
+        "world.storage",
+        "gamedata/tmap.map",
+        "gamedata/tmap.slots_abs",
+        "gamedata/tmpl.array",
+        "gamedata/tmap.count_abs",
+        "gamedata/tarr.count",
+        "gamedata/tinfo.size",
+        "gamedata/tmap.limit",
+        "gamedata/tmap.count",
+        "gamedata/tmap.slots",
+        "gamedata/tarr.alloc",
+        "gamedata/tarr.grow",
+        "gamedata/tarr.cap",
+        "gamedata/tmpl.inline_cap",
+        "gamedata/tarr.inline_buf"
       ]
     },
     "gamedata.buff_lookup": {

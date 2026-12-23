@@ -1492,6 +1492,77 @@
       "confidence": "checked",
       "note": "where a world's TemplateInfo array is, its count and capacity, and the size of a record: what Kiln needs to read the table (gamedata.creature_budget)"
     },
+    "gamedata.template_room": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "gamedata.template_table_layout"
+        ],
+        "capabilities": [
+          "gamedata.template_span_overflow",
+          "kiln.assets"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "gamedata/RegisterTemplateInfo",
+          "mode": "steer",
+          "at": "native/services/content/gamedata_span_arena.cpp:214"
+        },
+        {
+          "symbol": "gamedata/DestroyTemplateStorage",
+          "mode": "steer",
+          "at": "native/services/content/gamedata_span_arena.cpp:237"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a world's template table (data, capacity) and its GUID map's limit point at a Kiln-owned block of 16,384 records before the world's first template; the game's inline block is put back before the storage's destructor runs",
+          "via": [
+            "gamedata/RegisterTemplateInfo",
+            "gamedata/DestroyTemplateStorage",
+            "gamedata/TemplateTableSetCapacity",
+            "gamedata/TemplateMapInsert",
+            "gamedata/TemplateMapGrow"
+          ],
+          "constants": [
+            "world.storage",
+            "gamedata/tmpl.array",
+            "gamedata/tarr.count",
+            "gamedata/tarr.cap",
+            "gamedata/tarr.grow",
+            "gamedata/tarr.alloc",
+            "gamedata/tarr.inline_buf",
+            "gamedata/tmpl.inline_cap",
+            "gamedata/tinfo.size",
+            "gamedata/tmap.map",
+            "gamedata/tmap.slots",
+            "gamedata/tmap.limit",
+            "gamedata/tmap.count",
+            "gamedata/tmap.slots_abs",
+            "gamedata/tmap.count_abs"
+          ],
+          "at": "native/services/content/gamedata_template_room.h:98-138"
+        }
+      ],
+      "api": [
+        "GameDataRegistry.Define(GameDataClone)"
+      ],
+      "evidence": [
+        "native/services/content/gamedata_template_room.h:98-138",
+        "native/services/content/gamedata_template_room.h:163-176",
+        "native/services/content/gamedata_template_room.cpp:141",
+        "native/services/content/gamedata_template_room.cpp:212"
+      ],
+      "confidence": "checked",
+      "note": "off (symbol-missing) on a build whose table layout sigdb did not verify, (service-missing) without the span arena's hooks, (policy) with expandedRoom false; the game's limit of 13,000 then stays, and a template past it is left out instead of crashing the game"
+    },
     "gamedata.template_span_layout": {
       "kind": "sigdb-feature",
       "sides": [
@@ -1505,6 +1576,21 @@
         "sigdb/symbols/server.d/gamedata.json:62"
       ],
       "confidence": "checked"
+    },
+    "gamedata.template_table_layout": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.gamedata",
+      "class": 1,
+      "evidence": [
+        "sigdb/symbols/client.d/gamedata.json:513",
+        "sigdb/symbols/server.d/gamedata.json:513"
+      ],
+      "confidence": "checked",
+      "note": "where a world's template table and its GUID map are, the two limits in the map (it cannot grow) and what the storage's destructor does with a table above its inline capacity: what Kiln needs to give a world a larger table (gamedata.template_room)"
     },
     "gamedata.template_span_overflow": {
       "kind": "service-row",
