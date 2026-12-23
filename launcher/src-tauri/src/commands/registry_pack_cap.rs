@@ -1,7 +1,8 @@
 //! Read-only preview of literal level caps, including packs added before the first game start.
 //! This is not the registry composer: relative, conditional or conflicting edits defer to its report.
+use kiln_manage::mod_package;
 use serde_json::Value;
-use std::{fs, io::Read, path::{Path, PathBuf}};
+use std::{collections::HashSet, fs, io::Read, path::{Path, PathBuf}};
 
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_FILES: usize = 1024;
@@ -18,12 +19,27 @@ fn document(path: &Path, root: &Path, remaining: &mut u64) -> Option<Value> {
     serde_json::from_slice(&bytes).ok()
 }
 
-/// `dirs` are the selected install's enabled Kiln folders (including allowed drop-ins).
+/// `dirs` are the selected install's enabled Kiln mods, each its folder or its `.kiln` (including allowed drop-ins, after
+/// the profile's). As Kiln loads them, a folder wins over a package of its id, and the first package of an id counts.
 /// Lookup budgets only bound this preview's work; they never restrict what mods can load.
 pub fn read_pack_cap(dirs: &[PathBuf]) -> Option<u32> {
     if dirs.len() > MAX_FILES { return None; }
     let (mut remaining, mut files, mut cap) = (MAX_BYTES, 0, None);
+    let mut ids: HashSet<String> = if dirs.iter().any(|d| mod_package::is_package(d)) {
+        dirs.iter().filter(|d| d.is_dir()).filter_map(|d| mod_package::id_of(d)).collect()
+    } else { HashSet::new() };
     for dir in dirs {
+        if mod_package::is_package(dir) && dir.is_file() {
+            let Some(id) = mod_package::id_of(dir) else { continue };
+            if !ids.insert(id) { continue; }
+            for (_, bytes) in mod_package::content_files(dir, &["json"], MAX_FILES, MAX_BYTES).ok()? {
+                files += 1;
+                if files > MAX_FILES { return None; }
+                remaining = remaining.checked_sub(bytes.len() as u64)?;
+                scan(&serde_json::from_slice(&bytes).ok()?, &mut cap)?;
+            }
+            continue;
+        }
         if dir.join(".disabled").exists() { continue; }
         if !dir.join("kiln.mod.json").is_file() { continue; }
         let root = dir.canonicalize().ok()?;
@@ -37,39 +53,44 @@ pub fn read_pack_cap(dirs: &[PathBuf]) -> Option<u32> {
             if !path.extension().is_some_and(|x| x.eq_ignore_ascii_case("json")) { continue; }
             files += 1;
             if files > MAX_FILES { return None; }
-            let doc = document(&path, &root, &mut remaining)?;
-            if doc.get("format").is_some_and(|v| v.as_u64() != Some(1)) { return None; }
-            let Some(registry) = doc.get("registry") else { continue };
-            for stage in ["add", "alter", "final"] {
-                let Some(edits) = registry.get(stage) else { continue };
-                for edit in edits.as_array()? {
-                    if edit.get("registry").and_then(Value::as_str) != Some("balance")
-                        || edit.get("field").and_then(Value::as_str) != Some("levelCap") { continue; }
-                    // Do not guess the result of filters, yield/exclusive, raw paths or relative operations.
-                    if stage == "add" || edit.as_object()?.keys().any(|k| !matches!(k.as_str(), "registry" | "select" | "field" | "op")) {
-                        return None;
-                    }
-                    let select = edit.get("select")?;
-                    let id = if let Some(id) = select.as_str() { id } else {
-                        let object = select.as_object()?;
-                        if object.len() != 1 { return None; }
-                        object.get("id")?.as_str()?
-                    };
-                    if !matches!(id, "game:balance" | "*") { return None; }
-                    let op = edit.get("op")?;
-                    let value = if let Some(object) = op.as_object() {
-                        if object.len() != 1 { return None; }
-                        object.get("set")?
-                    } else { op };
-                    let value = value.as_u64().filter(|n| (1..=1000).contains(n))? as u32;
-                    // Different writers need the real stage/load order and conflict rules. Identical sets are safe.
-                    if cap.is_some_and(|old| old != value) { return None; }
-                    cap = Some(value);
-                }
-            }
+            scan(&document(&path, &root, &mut remaining)?, &mut cap)?;
         }
     }
     cap
+}
+
+/// The literal cap one data file sets, into `cap`. None: an edit this preview does not guess.
+fn scan(doc: &Value, cap: &mut Option<u32>) -> Option<()> {
+    if doc.get("format").is_some_and(|v| v.as_u64() != Some(1)) { return None; }
+    let Some(registry) = doc.get("registry") else { return Some(()) };
+    for stage in ["add", "alter", "final"] {
+        let Some(edits) = registry.get(stage) else { continue };
+        for edit in edits.as_array()? {
+            if edit.get("registry").and_then(Value::as_str) != Some("balance")
+                || edit.get("field").and_then(Value::as_str) != Some("levelCap") { continue; }
+            // Do not guess the result of filters, yield/exclusive, raw paths or relative operations.
+            if stage == "add" || edit.as_object()?.keys().any(|k| !matches!(k.as_str(), "registry" | "select" | "field" | "op")) {
+                return None;
+            }
+            let select = edit.get("select")?;
+            let id = if let Some(id) = select.as_str() { id } else {
+                let object = select.as_object()?;
+                if object.len() != 1 { return None; }
+                object.get("id")?.as_str()?
+            };
+            if !matches!(id, "game:balance" | "*") { return None; }
+            let op = edit.get("op")?;
+            let value = if let Some(object) = op.as_object() {
+                if object.len() != 1 { return None; }
+                object.get("set")?
+            } else { op };
+            let value = value.as_u64().filter(|n| (1..=1000).contains(n))? as u32;
+            // Different writers need the real stage/load order and conflict rules. Identical sets are safe.
+            if cap.is_some_and(|old| old != value) { return None; }
+            *cap = Some(value);
+        }
+    }
+    Some(())
 }
 
 #[cfg(test)]
@@ -155,6 +176,39 @@ mod tests {
         assert_eq!(p.cap(), None);
         fs::File::create(p.0.join("content/bad.json")).unwrap().set_len(MAX_BYTES + 1).unwrap();
         assert_eq!(p.cap(), None);
+    }
+
+    fn package(p: &Pack, name: &str, id: &str, files: &[(&str, String)]) -> PathBuf {
+        use std::io::Write;
+        let at = p.0.join(name);
+        let mut z = zip::ZipWriter::new(fs::File::create(&at).unwrap());
+        let manifest = json!({"id":id,"name":id,"version":"1.0.0","apiVersion":"0.2"}).to_string();
+        for (name, text) in [("kiln.mod.json", manifest)].iter().chain(files) {
+            z.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(text.as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+        at
+    }
+
+    #[test]
+    fn a_packaged_mod_counts_as_its_folder_does() {
+        let p = Pack::new("packaged");
+        let data = |n: u32| json!({"format":1,"registry":{"alter":[edit(json!(n))]}}).to_string();
+        let a = package(&p, "a.kiln", "pack-a", &[("content/cap.json", data(150))]);
+        assert_eq!(read_pack_cap(&[a.clone()]), Some(150));
+        // another mod of another cap: not guessed; the same mod again (a drop-in the profile lists too): the first
+        let b = package(&p, "b.kiln", "pack-b", &[("content/cap.json", data(90))]);
+        assert_eq!(read_pack_cap(&[a.clone(), b]), None);
+        let again = package(&p, "again.kiln", "pack-a", &[("content/cap.json", data(90))]);
+        assert_eq!(read_pack_cap(&[a.clone(), again]), Some(150));
+        // a folder of its id wins over the package
+        fs::write(p.0.join("kiln.mod.json"), json!({"id":"pack-a","name":"A","version":"1.0.0","apiVersion":"0.2"}).to_string()).unwrap();
+        p.write("changes.json", edit(json!(30)));
+        assert_eq!(read_pack_cap(&[a, p.0.clone()]), Some(30));
+        // a data file that is no JSON: not guessed
+        let bad = package(&p, "bad.kiln", "pack-c", &[("content/cap.json", "no".into())]);
+        assert_eq!(read_pack_cap(&[bad]), None);
     }
 
     #[cfg(unix)]
