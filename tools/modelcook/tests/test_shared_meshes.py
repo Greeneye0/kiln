@@ -6,10 +6,13 @@ as it is, so a mod that shipped its own copies cooks as before. Made-up game (te
     python3 -m unittest discover -s tools/modelcook/tests -p test_shared_meshes.py -v
 """
 import json
+import os
+import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -119,6 +122,38 @@ class SharedMeshes(unittest.TestCase):
         self.cook(r)
         self.assertEqual(on_disk(mod), ["a.blob", "b.blob", "c.blob"])
         self.assertFalse(R.needs_cook(r))
+
+    def test_a_players_and_a_servers_copy_without_entries_get_a_copy_per_model(self):
+        """A mod shipped without its models' entries has them written by every machine's cook. One with 0.2.0-dev.33.27 names a blob per model:
+        a newer one that shared them there would make the player's mod another than the server's."""
+        r, mod = self.mod("bare")
+        texts = []
+        for name, game in (("client", self.client), ("server", self.server)):
+            copy = self.root / f"installed-{name}" / "kiln" / "mods" / "bare"
+            shutil.copytree(mod, copy)
+            (copy.parents[2] / "enshrouded_server.exe").write_bytes(b"")
+            self.cook(copy / "assets/cook.json", game)
+            self.assertEqual(blobs(copy), (sorted(OWN.values()), OWN), name)
+            texts.append((copy / "assets/assets.json").read_text())
+        with mock.patch.dict(os.environ, {"KILN_COOK_REPLACED": str(self.root / "nowhere")}):  # the launcher's cook of a Library entry
+            self.cook(r)
+        texts.append((mod / "assets/assets.json").read_text())
+        self.assertEqual(len(set(texts)), 1)
+
+    def test_a_servers_copy_keeps_a_sharing_it_cannot_judge(self):
+        """Two files that hold the same mesh: the author's cook compared the bytes, a server makes none."""
+        rec = [step("a"), step("b", "src/same.gltf", F.NEW_MODEL)]
+        r, mod = self.mod("same-bytes", rec)
+        shutil.copy(r.parent / SWORD, r.parent / "src/same.gltf")
+        self.cook(r)
+        text = write_manifest(mod, {"cooked/b.bin": "cooked/a.blob"})
+        self.cook(r)
+        self.assertEqual((mod / "assets/assets.json").read_text(), text)
+        copy = self.root / "judged" / "kiln" / "mods" / "same"
+        shutil.copytree(mod, copy)
+        (copy.parents[2] / "enshrouded_server.exe").write_bytes(b"")
+        self.cook(copy / "assets/cook.json", self.server)
+        self.assertEqual((copy / "assets/assets.json").read_text(), text)
 
     def test_the_marks_of_the_dev26_cook_are_taken_out_of_a_manifest_with_its_own_copies(self):
         r, mod = self.mod("marked")

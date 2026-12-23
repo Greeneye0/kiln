@@ -69,7 +69,8 @@ entries by what they are (assets.cpp, load_manifest). The cook of 0.2.0-dev.26 m
 instead, which made that copy another file than the players'; a cook with update_manifest takes such a mark out again.
 
 Model steps that make the same render data (the same glTF files, skeleton and "attach": looks of one mesh) name one .blob file in
-assets.json and it is written once (cook/shared.py). A manifest that names a copy per model stays as it is.
+assets.json and it is written once (cook/shared.py). A manifest that names a copy per model stays as it is, and a player's or a server's
+copy of a mod is never changed to share.
 
 Outside assets/cooked a cook writes only what follows from the mod's own files, the same bytes on every machine, and only when
 they differ: the entries in assets/assets.json (update_manifest) and the material blocks made from a glTF
@@ -600,7 +601,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
         except (CP.Refused, OSError):
             return None
 
-    SH.place(looks, man.get("entries", []), on_disk)
+    SH.place(looks, man.get("entries", []), on_disk, CP.installed(p))
     entries = SH.entries(entries, looks)
     for f, data in outputs.items():
         _checked(f, CP.write, data)
