@@ -2057,8 +2057,8 @@ pub fn cook_due_after(dirs: &crate::paths::DataDirs, install: &GameInstall, only
                       locate: &crate::cooktools::Locate, on_event: &mut dyn FnMut(usize, usize, &CookJob, Option<&str>),
                       stop: &dyn Fn() -> bool) -> Result<CookRun> {
     cook_due_after_events(dirs, install, only, before, locate, &mut |ev| match ev {
-        CookProgress::Start { done, total, job, .. } => on_event(done, total, job, None),
-        CookProgress::Line { done, total, job, line, .. } => on_event(done, total, job, Some(line)),
+        CookProgress::Start { index, total, job, .. } => on_event(index, total, job, None),
+        CookProgress::Line { index, total, job, line, .. } => on_event(index, total, job, Some(line)),
         CookProgress::End { .. } => {}
     }, stop)
 }
