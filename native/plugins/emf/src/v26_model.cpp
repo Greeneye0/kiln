@@ -593,8 +593,10 @@ std::vector<uint8_t> offer_runtime_bytes(const OfferSpec& s) {
 
 std::vector<uint8_t> offer_client_bytes() { return std::vector<uint8_t>(12, 0); }
 
+int offer_range(const OfferSpec& s) { return s.range_m ? s.range_m : kOfferDefaultRange; }
+
 std::vector<uint8_t> offer_range_bytes(const OfferSpec& s) {
-    return std::vector<uint8_t>(1, s.range_m ? s.range_m : kOfferDefaultRange);
+    return std::vector<uint8_t>(1, static_cast<uint8_t>(std::min(offer_range(s) + kOfferRangeMargin, 255)));
 }
 
 void OfferService::new_session_locked(uint32_t session) {
@@ -708,7 +710,7 @@ bool OfferService::offer(EmfWorld* w, uint32_t session, uint32_t entity, const O
         if (const auto e = entries_.find(entity); e != entries_.end()) {
             if (e->second.owner != owner) return refuse("another mod's offer is on it (" + e->second.owner + ")");
             if (offer_runtime_bytes(e->second.spec) != offer_runtime_bytes(spec) ||
-                offer_range_bytes(e->second.spec) != offer_range_bytes(spec))
+                offer_range(e->second.spec) != offer_range(spec))
                 return refuse("its offer is there already: remove it first, then offer again");
             e->second.cb = std::move(cb);  // the same offer: a new callback
             return true;
@@ -717,7 +719,7 @@ bool OfferService::offer(EmfWorld* w, uint32_t session, uint32_t entity, const O
             const auto d = dropped_.find(entity);
             if (d != dropped_.end() && d->second.owner == owner &&
                 offer_runtime_bytes(d->second.spec) == offer_runtime_bytes(spec) &&
-                offer_range_bytes(d->second.spec) == offer_range_bytes(spec) && still_ours(entity, spec)) {
+                offer_range(d->second.spec) == offer_range(spec) && still_ours(entity, spec)) {
                 State st = d->second.state;
                 dropped_.erase(d);
                 entries_[entity] = Entry{owner, spec, std::move(cb), 0};
