@@ -7,7 +7,7 @@ namespace DocSnippets.docs_services_ride_seats_1
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 125 "docs/kiln/services/ride-seats.md"
+#line 129 "docs/kiln/services/ride-seats.md"
 
 
 private void TakeOffAtARun(RideSessionId ride, Vector3 way)
@@ -30,6 +30,37 @@ private void LandOrOfferToLetGo(RideSessionId ride, EntityId rider)
 }
 
 private void LetGo(RideSessionId ride) => _ = RideSeats.EndAs(ride, RideExit.SafeFall);
+#line default
+    }
+}
+
+namespace DocSnippets.docs_services_ride_seats_2
+{
+    using System.Numerics;
+    public sealed partial class Snippet : Mod
+    {
+#line 156 "docs/kiln/services/ride-seats.md"
+
+
+private const float HardHit = 12;   // m/s into the surface
+private ulong _lastHit;
+
+private static FlightTakeOff WithRoomForTheRider() => new()
+{
+    Mode = FlightMode.Momentum,
+    Style = TakeOffStyle.Running,
+    // From 1 to 3 m above the feet, half a metre thick all around, a little ahead of them. It turns with the creature.
+    Body = new FlightBody(new Vector3(0, 1.5f, 0.1f), new Vector3(0, 2.5f, 0.1f), 0.5f),
+};
+
+// Call it once a server step. What a hit means is up to the mod: this one asks only for hard ones.
+private bool HitHard(RideSessionId ride)
+{
+    if (!Capabilities.Is("creature_control.flight.ridden")) return false;
+    if (RideSeats.ReadFlight(ride).Contact is not { } hit || hit.Step == _lastHit) return false;
+    _lastHit = hit.Step;
+    return hit.ImpactSpeed >= HardHit && hit.Kind != FlightContactKind.Player;
+}
 #line default
     }
 }

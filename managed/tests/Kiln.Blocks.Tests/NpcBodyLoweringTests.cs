@@ -697,6 +697,30 @@ public sealed class NpcBodyLoweringTests : IDisposable
         Assert.False((bool)fields["Flying.flyAfterSpawn"]!);
     }
 
+    // What a creature collides with, on foot and in the air, unless a flight brings a body of its own (docs/re/flight-body.md).
+    [Fact]
+    public void A_tune_sets_the_collider_a_creature_has_on_foot()
+    {
+        using var fixture = new CookedBody();
+        var size = Fields(LowerWithRoles(fixture, AIs.Vukah with { Moves = false }));
+        var ai = AIs.Vukah with
+        {
+            Moves = false,
+            Tune = new Dictionary<string, string>
+            {
+                ["MovementColliderConfig.width"] = "0.5", ["MovementColliderConfig.height"] = "3.25",
+                ["MovementColliderConfig.maxStepHeightVoxels"] = "1.25", ["MovementColliderConfig.maxStepHeightProps"] = "0.75",
+            },
+        };
+        var fields = Fields(LowerWithRoles(fixture, ai));
+        Assert.Equal(["0.5", "3.25", "1.25", "0.75"], new[] { "width", "height", "maxStepHeightVoxels", "maxStepHeightProps" }
+            .Select(field => fields[$"MovementColliderConfig.{field}"]!.ToJsonString()));
+        // the size of the body still says how it finds its way
+        Assert.Equal(size["PathWalker.height"]!.ToJsonString(), fields["PathWalker.height"]!.ToJsonString());
+        Assert.NotEqual("3.25", size["MovementColliderConfig.height"]!.ToJsonString());
+        Assert.False(size.ContainsKey("MovementColliderConfig.maxStepHeightVoxels"));
+    }
+
     [Theory]
     [InlineData(0d)]
     [InlineData(-1d)]

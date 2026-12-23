@@ -46,6 +46,7 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
         public Vector3 Move, Velocity;
         public CreatureControlNative.GroundCommand Ground;
         public CreatureControlNative.FlightTakeOffCommand TakeOff;
+        public CreatureControlNative.FlightContact Contact;  // step 0: it hit nothing
         public uint TakeOffAnswer;          // FlightResult
         public uint LandAnswer = (uint)LandingRefusal.None;
         public string LastOrder = "";
@@ -457,6 +458,8 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
             TakeOff = (uint)(phase == FlightPhase.Grounded || !S.Flight ? FlightResult.Accepted : FlightResult.NotReady),
             Step = ++S.Step,
             Height = S.Clearance,
+            Flags = S.Contact.Step != 0 ? CreatureControlNative.ReadingHasContact : 0,
+            Contact = S.Contact,
             Ground = (uint)FlightGround.Ground,
             Landing = new()
             {
@@ -1287,6 +1290,20 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
         var reading = RideSeats.ReadFlight(id);
         Assert.Equal((FlightPhase.Grounded, (FlightResult?)FlightResult.NotStarted, (FlightResult?)FlightResult.Accepted),
             (reading.Phase, reading.Result, reading.TakeOff));
+    }
+
+    [Fact]
+    public void ARideTakesOffWithABodyAndReadsWhatItHit()
+    {
+        var id = Ride();
+        Assert.Null(RideSeats.ReadFlight(id).Contact);
+        var body = new FlightBody(new(0, 1.5f, 0), new(0, 2.5f, 0), 0.5f);
+        Assert.Equal(FlightResult.Accepted, RideSeats.TakeOff(id, new FlightTakeOff { Body = body }).Result);
+        Assert.Equal(CreatureControlNative.TakeOffHasBody, S.TakeOff.Flags);
+        Assert.Equal((body.From, body.To, body.Radius), (S.TakeOff.Body.From, S.TakeOff.Body.To, S.TakeOff.Body.Radius));
+        S.Contact = new() { Step = 7, Kind = 2, Normal = new(0, 0, -1), Before = new(0, 0, 30) };
+        var hit = RideSeats.ReadFlight(id).Contact!.Value;
+        Assert.Equal((7ul, FlightContactKind.Building, 30f), (hit.Step, hit.Kind, hit.ImpactSpeed));
     }
 
     [Fact]

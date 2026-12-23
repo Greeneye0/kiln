@@ -215,6 +215,14 @@ void attitude_read(KilnEntity entity, float (&out)[4]) {
         std::memcpy(out, transform + g_layout.orientation, sizeof out);
 }
 
+void attitude_next(KilnEntity entity, float (&out)[4]) {
+    attitude_read(entity, out);
+    if (!wrap) return;
+    std::lock_guard lock(tilt_mu);
+    if (const auto it = bodies.find(entity); it != bodies.end() && it->second.ordered)
+        std::memcpy(out, it->second.order, sizeof out);
+}
+
 void attitude_reset_for_test() {
     std::lock_guard lock(tilt_mu);
     if (wrap && world) world->game_program_unwrap(wrap);

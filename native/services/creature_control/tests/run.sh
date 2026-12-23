@@ -21,14 +21,25 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
     -I"$here/.." -I"$here/../../../core/abi" "$here/ground_test.cpp" -o "$out/ground-test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/.." -I"$here/../../../third_party" "$here/flight_test.cpp" -o "$out/flight-test"
+# a flight's own collision body and its last contact, over the core's real dispatcher
+core=$here/../../../core
+g++ -std=c++20 -O1 -Wall -Wextra -Wno-unused-function -pthread -I"$core/abi" -I"$core/src" -I"$core/../third_party" \
+    -c "$core/src/services/game_functions_core.cpp" -o "$out/game_functions_core.o"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$here/.." -I"$core/abi" -I"$core/src" -I"$core/../third_party" \
+    "$here/flight_contact_test.cpp" "$here/../flight_contact.cpp" "$here/../flight_attitude.cpp" \
+    "$out/game_functions_core.o" -o "$out/flight-contact-test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
-    "$here/flight_runtime_test.cpp" "$here/../flight.cpp" "$here/../flight_attitude.cpp" "$here/../registry.cpp" "$here/../lease.cpp" \
+    "$here/flight_runtime_test.cpp" "$here/../flight.cpp" "$here/../flight_attitude.cpp" "$here/../flight_contact.cpp" \
+    "$here/../registry.cpp" "$here/../lease.cpp" \
     "$here/../program.cpp" "$here/../ground.cpp" "$here/../ground_jump.cpp" \
     "$here/../quarantine.cpp" "$here/../mover.cpp" -o "$out/flight-runtime-test"
 "$out/flight-test"
+"$out/flight-contact-test"
 "$out/flight-runtime-test"
 "$out/ground-test"
 "$out/pets-test"
 "$out/broker-test"
 python3 "$here/guard_dump_test.py"
+python3 -I "$here/flight_contact_sigdb_test.py"

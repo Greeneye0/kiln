@@ -25178,6 +25178,50 @@
           "notes": "In locomotion_falling_force_field, after its lookup of one creature near a player who counts as falling: null is its own way for a creature that is gone. Kiln answers null when this player sits on that creature."
         }
       ]
+    },
+    {
+      "id": "creatureFlight.bodySweep",
+      "displayName": "Creature Flight: Body Sweep",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "creature-flight/BodySweep",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "creature_flight.body_sweep",
+      "doc": "Scope anchor for the mid-function tap that gives a creature on a flight its own collision body: the collider sweep of its movement step, before the shape search.",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "shape",
+          "symbol": "creature-flight/BodySweep",
+          "mode": "modify",
+          "checked": false,
+          "mutatesMemory": true,
+          "capability": "creature_flight.body_sweep",
+          "reads": [
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "shape",
+              "reg": "r15",
+              "type": "opaquePtr"
+            }
+          ],
+          "writes": [
+            {
+              "name": "shape",
+              "reg": "r15",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "In the collider sweep, once per cast: the upright shape and both poses are on the frame ([rbp + creature-flight/sweep.capsule], [rbp + creature-flight/sweep.poses]), the step's descriptor of that shape is in r15 and is read again by the hit filter, 16-byte aligned. For a creature on a flight with a body Kiln writes the capsule and its rotation on the frame and puts its own copy of the descriptor, with the turned centre, in r15."
+        }
+      ]
     }
   ]
 }
