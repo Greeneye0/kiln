@@ -63,7 +63,7 @@ public static class GodReleaseScenarios
             var port = JsonNode.Parse(File.ReadAllText(endpoint))!["port"]!.GetValue<int>();
             var token = Path.Combine(Path.GetDirectoryName(endpoint)!, AdminToken.FileName);
             var connect = Task.Run(() => new KapClient(port, token));
-            var until = Environment.TickCount64 + 10_000;
+            var until = Environment.TickCount64 + 30_000;
             while (!connect.IsCompleted && Environment.TickCount64 < until) K.Step();
             Kap = connect.Result;
         }

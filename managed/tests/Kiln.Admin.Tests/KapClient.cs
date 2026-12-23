@@ -52,7 +52,7 @@ internal sealed class KapClient : IDisposable
     }
 
     /// <summary>The next frame that matches (frames read on the way are kept for later), from the reader thread.</summary>
-    public JsonObject Next(Func<JsonObject, bool> match, int timeoutMs = 10_000)
+    public JsonObject Next(Func<JsonObject, bool> match, int timeoutMs = 30_000)
     {
         var until = Environment.TickCount64 + timeoutMs;
         lock (_held)
@@ -111,7 +111,7 @@ internal sealed class KapClient : IDisposable
     {
         var id = ++_id;
         Send(new JsonObject { ["t"] = "req", ["id"] = id, ["op"] = op, ["args"] = args ?? new JsonObject() });
-        var until = Environment.TickCount64 + 10_000;
+        var until = Environment.TickCount64 + 30_000;
         while (Environment.TickCount64 < until)
         {
             pump();

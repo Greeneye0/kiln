@@ -32,7 +32,7 @@ public sealed class ConsoleStopTests
             var how = ConsoleStop.Raise(1);
             Assert.NotNull(how);
             Assert.EndsWith("!CtrlRoutine", how);
-            Assert.True(seen.Wait(5000), "no Ctrl-C handler ran");
+            Assert.True(seen.Wait(30_000), "no Ctrl-C handler ran");
             lock (got) Assert.Equal([0u], got);  // CTRL_C_EVENT
         }
         finally

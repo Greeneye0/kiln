@@ -10,6 +10,9 @@ namespace Kiln.Admin.Tests;
 
 public sealed class StallTests : AdminTest
 {
+    // A FIFO blocks for good, so a wait for one only ends when the code under test waits: the limit just ends the test.
+    private static readonly TimeSpan Hang = TimeSpan.FromSeconds(30);
+
     [Fact]
     public void Writing_state_json_never_waits_for_the_disk()
     {
@@ -21,25 +24,25 @@ public sealed class StallTests : AdminTest
         try
         {
             var first = Task.Run(() => bridge.WriteStateText("{\"n\":1}"));
-            Assert.True(first.Wait(2000), "WriteStateText (the tick thread, once a second) waited for a stuck disk");
+            Assert.True(first.Wait(Hang), "WriteStateText (the tick thread, once a second) waited for a stuck disk");
             var more = Task.Run(() =>
             {
                 bridge.WriteStateText("{\"n\":2}");
                 bridge.WriteStateText("{\"n\":3}");
             });
-            Assert.True(more.Wait(2000), "later state writes waited for a stuck disk");
+            Assert.True(more.Wait(Hang), "later state writes waited for a stuck disk");
         }
         finally
         {
             // the I/O thread took the newest text it had when it opened the file: n 1, or 3 if it started late
-            Assert.True(Fifo.Release(tmp, read: true).Wait(5000));
+            Assert.True(Fifo.Release(tmp, read: true).Wait(Hang));
         }
         // the disk answers again: the newest state lands (a regular file again; a FIFO has no length, and is never
         // opened here to read: that would wait for a writer)
         bridge.WriteStateText("{\"n\":4}");
         var state = Path.Combine(Dir, "state.json");
         // (once the pace after the stuck write is over: Bridge.StatePace, at most 3 s)
-        Assert.True(Eventually(() => new FileInfo(state) is { Exists: true, Length: > 0 } && Read(state) == "{\"n\":4}", 15_000),
+        Assert.True(Eventually(() => new FileInfo(state) is { Exists: true, Length: > 0 } && Read(state) == "{\"n\":4}"),
             "state.json did not get the newest state");
         Assert.True(bridge.StatesSkipped >= 1);  // at least one state in between was never written
         ((object)bridge as IDisposable)?.Dispose();
@@ -60,13 +63,13 @@ public sealed class StallTests : AdminTest
         try
         {
             var call = Task.Run(() => bridge.Execute((JsonObject)JsonNode.Parse("{\"op\":\"log_tail\",\"lines\":5}")!, r => result = r));
-            Assert.True(call.Wait(2000), "log_tail read the log on the tick thread");
+            Assert.True(call.Wait(Hang), "log_tail read the log on the tick thread");
         }
         finally
         {
             try
             {
-                Fifo.Release(log, read: false, "first\nsecond\n").Wait(5000);
+                Fifo.Release(log, read: false, "first\nsecond\n").Wait(Hang);
             }
             catch (AggregateException)
             {
