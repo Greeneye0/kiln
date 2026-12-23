@@ -168,8 +168,8 @@
         "native/services/vfx/boot.cpp:895",
         "native/services/vfx/shaders/test/test_decal.py:1"
       ],
-      "confidence": "guess",
-      "note": "the records, the module and the data are proved on the CPU and GPU harnesses; no game client has drawn one yet"
+      "confidence": "checked",
+      "note": "the records, the module and the data are proved on the CPU and GPU harnesses; a Windows client drew them on stone and props, also one that follows a character. Slopes and walls are not seen yet, and tall grass covers a decal"
     },
     "vfx.guard": {
       "kind": "sigdb-feature",
