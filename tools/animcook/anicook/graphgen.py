@@ -543,6 +543,8 @@ class Compiler:
     def with_layers(self, top):
         seen = set()
         for ls in self.spec.get("layers") or []:
+            if not isinstance(ls, dict):
+                raise self.err(f"layers: a layer is an object with a \"name\", not {ls!r}")
             if ls.get("name") in seen:
                 raise self.err(f"two layers are named {ls['name']!r}: give each a name of its own (a block's \"hit\" makes the layer \"hit\")")
             seen.add(ls.get("name"))

@@ -487,6 +487,11 @@ class Refusals(Base):
         second = graph_step(None, name="horse-other")
         said = self.refused(graph_step(FEET), second)
         self.assertIn("horse-other", said)
+        # a lid takes no "feet" (furniture.py), so it is not told to add them
+        lid = {"op": "graph", "name": "lid", "skeleton": "horse", "furniture": {"kind": "lid", "closed": "horse.idle", "lid": {
+            "open": "horse.jump.once", "opened": "horse.idle", "close": "horse.land.once"}}}
+        self.assertIn("a lid or a door takes none, give it a skeleton of its own", self.refused(graph_step(FEET), lid))
+        self.cook(graph_step({"legs": LEGS}), lid, hung=True)  # legs that hang in the model are everyone's
         out, _ = self.cook(graph_step(FEET), graph_step(dict(FEET, off=["jump"]), name="horse-other"))
         self.assertEqual(self.graph(out, "horse-other")[0]["numGenericFeetIKCount"], 4)
 

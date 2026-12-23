@@ -307,6 +307,7 @@ class Refused(Base):
                      layers=[{"name": "drop", "states": {"shut": {"clip": "lower"}}}])
         same = {"name": "drop", "mode": "additive", "reference": "shut", "clip": "lower", "overlay": "0x33b60461"}
         self.refused("chest", LID, "two layers are named 'drop'", layers=[same, same])
+        self.refused("chest", LID, "a layer is an object with a \"name\", not 'drop'", layers=["drop"])
 
 
 class Schema(Base):

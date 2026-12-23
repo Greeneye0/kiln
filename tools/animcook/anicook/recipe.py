@@ -249,7 +249,9 @@ class Run:
         for st in graphs:
             if "raw" in st or st.get("feet") is None or FT.legs_of(FT.read(st["feet"]), sk) is None:
                 raise RecipeError(f"graph {st['name']}: graph {first}'s \"feet\" hang the joints of skeleton {name!r} on each other, so every graph of it "
-                                  "needs the same \"feet\" (\"legs\" and \"along\"; \"off\" may differ)" + (": a raw graph has none" if "raw" in st else ""))
+                                  "needs the same \"feet\" (\"legs\" and \"along\"; \"off\" may differ)" +
+                                  (": a raw graph has none" if "raw" in st else
+                                   ": a lid or a door takes none, give it a skeleton of its own" if "furniture" in st else ""))
         self.legs_made.add(name)
         return hung
 
