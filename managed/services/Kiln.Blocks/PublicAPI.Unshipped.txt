@@ -221,6 +221,8 @@ Kiln.DecalBlock.FadeIn.get -> float?
 Kiln.DecalBlock.FadeIn.init -> void
 Kiln.DecalBlock.FadeOut.get -> float?
 Kiln.DecalBlock.FadeOut.init -> void
+Kiln.DecalBlock.FlattenGrass.get -> float?
+Kiln.DecalBlock.FlattenGrass.init -> void
 Kiln.DecalBlock.Length.get -> float?
 Kiln.DecalBlock.Length.init -> void
 Kiln.DecalBlock.Lifetime.get -> float?

@@ -62,8 +62,9 @@ def png(w, h, fn):
 ALPHA = {(0, 0): 255, (1, 0): 170, (0, 1): 85, (1, 1): 0}
 ART = png(64, 64, lambda x, y: (255, 255, 255, ALPHA[x // 32, y // 32]))
 BLOCKS = {
-    "x": {"decals": [{"texture": "q.png", "size": 2, "lifetime": 10, "fadeOut": 5}]},
-    "y": {"decals": [{"texture": "q.png", "size": 2, "surfaces": ["characters"]}]},
+    # flattenGrass 0: this checks the lighting, which reads no scatter map
+    "x": {"decals": [{"texture": "q.png", "size": 2, "lifetime": 10, "fadeOut": 5, "flattenGrass": 0}]},
+    "y": {"decals": [{"texture": "q.png", "size": 2, "surfaces": ["characters"], "flattenGrass": 0}]},
 }
 
 failures = 0

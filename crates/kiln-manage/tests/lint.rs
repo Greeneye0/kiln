@@ -284,6 +284,28 @@ fn block_generated_items_keep_profile_dependency_checks() {
 
 // ------------------------------------------------------------------------------------------- cross-checks ----
 
+/// A decal's "flattenGrass" (1.0) is a number from 0 to 1; anything else is refused at the field.
+#[test]
+fn a_decals_flatten_grass_is_zero_to_one() {
+    let dir = tmp("vfx-decal-grass");
+    std::fs::create_dir_all(dir.join("blocks")).unwrap();
+    let path = dir.join("blocks/vfx.json");
+    let lint = |value: &str| {
+        let doc = format!(r#"{{ "format": 1, "vfx": {{ "pool": {{ "decals": [ {{ "texture": "p.png", "flattenGrass": {value} }} ] }} }} }}"#);
+        std::fs::write(&path, &doc).unwrap();
+        lint::lint_text(&path, &doc, &opts())
+    };
+    for ok in ["0", "0.5", "1"] {
+        let r = lint(ok);
+        assert!(refuses(&r, &[]).is_empty(), "{ok}: {}", r.to_text());
+    }
+    for bad in ["1.5", "-0.1", "true"] {
+        let r = lint(bad);
+        assert!(!refuses(&r, &[]).is_empty(), "{bad}: {}", r.to_text());
+        assert!(r.diagnostics.iter().any(|d| d.pointer.as_deref() == Some("/vfx/pool/decals/0/flattenGrass")), "{bad}: {}", r.to_text());
+    }
+}
+
 /// A VFX block of the mod takes Kiln's play settings and, since 0.2.0-dev.33.28, `number0` to `number7`; anything else is KL321.
 #[test]
 fn a_vfx_blocks_numbers_are_parameters() {

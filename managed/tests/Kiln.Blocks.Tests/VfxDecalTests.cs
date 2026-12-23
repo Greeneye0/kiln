@@ -23,9 +23,9 @@ public sealed class VfxDecalTests
         {
             Normal = "vfx/pool_n.png", Color = "#802020", Alpha = 0.5f, Size = 1.6f, Length = 2f, Depth = 0.5f, Lifetime = 12f, FadeIn = 0.25f, FadeOut = 4f,
             Rotation = (0f, 360f), Offset = new Vector3(0, 0.5f, 1), Roughness = 0.2f, Metallic = 0.1f, MaxSlope = 90f,
-            Surfaces = DecalSurfaces.Terrain | DecalSurfaces.Buildings,
+            Surfaces = DecalSurfaces.Terrain | DecalSurfaces.Buildings, FlattenGrass = 0.5f,
         }))["decals"]![0]!.AsObject();
-        Assert.Equal("""{"texture":"vfx/pool.png","normal":"vfx/pool_n.png","color":"#802020","alpha":0.5,"size":1.6,"length":2,"depth":0.5,"lifetime":12,"fadeIn":0.25,"fadeOut":4,"rotation":[0,360],"offset":[0,0.5,1],"roughness":0.2,"metallic":0.1,"maxSlope":90,"surfaces":["terrain","buildings"]}""",
+        Assert.Equal("""{"texture":"vfx/pool.png","normal":"vfx/pool_n.png","color":"#802020","alpha":0.5,"size":1.6,"length":2,"depth":0.5,"lifetime":12,"fadeIn":0.25,"fadeOut":4,"rotation":[0,360],"offset":[0,0.5,1],"roughness":0.2,"metallic":0.1,"maxSlope":90,"surfaces":["terrain","buildings"],"flattenGrass":0.5}""",
             d.ToJsonString());
         // nothing a mod left out is written, so the builder's defaults alone apply
         Assert.Equal("""{"texture":"vfx/pool.png"}""", Compiler.VfxDefinition(Of(Pool))["decals"]![0]!.ToJsonString());
@@ -44,6 +44,16 @@ public sealed class VfxDecalTests
         Assert.Equal(want, d.Surfaces);
         Assert.Equal(new VfxRange(0, 90), d.Rotation);
         Assert.Equal(new Vector3(1, 2, 3), d.Offset);
+    }
+
+    [Fact]
+    public void A_data_file_says_how_far_the_grass_goes_down()
+    {
+        DecalBlock Read(string json) => Assert.Single(JsonSerializer.Deserialize<VfxBlock>($$$"""{"decals":[{{{json}}}]}""", BlockJson.SharedOptions)!.Decals!);
+        Assert.Equal(0f, Read("""{"texture":"a.png","flattenGrass":0}""").FlattenGrass);
+        Assert.Equal(0.25f, Read("""{"texture":"a.png","flattenGrass":0.25}""").FlattenGrass);
+        // left out, the builder's default applies: nothing is made up on this side
+        Assert.Null(Read("""{"texture":"a.png"}""").FlattenGrass);
     }
 
     [Theory]
@@ -77,6 +87,9 @@ public sealed class VfxDecalTests
             (Pool with { Metallic = -0.1f }, "decals[0].metallic"),
             (Pool with { MaxSlope = 4f }, "decals[0].maxSlope"),
             (Pool with { MaxSlope = 181f }, "decals[0].maxSlope"),
+            (Pool with { FlattenGrass = 1.5f }, "decals[0].flattenGrass"),
+            (Pool with { FlattenGrass = -0.1f }, "decals[0].flattenGrass"),
+            (Pool with { FlattenGrass = float.NaN }, "decals[0].flattenGrass"),
             (Pool with { Rotation = (0f, float.NaN) }, "decals[0].rotation"),
             (Pool with { Offset = new Vector3(float.NaN, 0, 0) }, "decals[0].offset"),
             (Pool with { Surfaces = (DecalSurfaces)0 }, "decals[0].surfaces"),
@@ -87,7 +100,8 @@ public sealed class VfxDecalTests
             var e = Assert.Throws<BlockError>(() => Lower(Of(decal)));
             Assert.Contains(field, e.Message);
         }
-        Lower(Of(Pool with { MaxSlope = 180f, Alpha = 0f, Lifetime = 0f, Surfaces = DecalSurfaces.All }));
+        Lower(Of(Pool with { MaxSlope = 180f, Alpha = 0f, Lifetime = 0f, Surfaces = DecalSurfaces.All, FlattenGrass = 0f }));
+        Lower(Of(Pool with { FlattenGrass = 1f }));
     }
 
     [Fact]
