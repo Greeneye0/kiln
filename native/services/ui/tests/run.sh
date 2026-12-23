@@ -110,6 +110,8 @@ bash "$here/faces_depth_gate_test.sh"
 # every *_gf_api() helper returns gf::bound() first and nothing else looks kiln.gate.functions up per call (the host
 # tests count the lookups of the helpers they drive, gf_lookup_count.h): a source check, so no build
 PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/gf_api_bound_test.py"
+# no file's private variable hides behind a shared one of the same name (all native sources; a source check too)
+PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/private_names_test.py"
 # kiln.render v8's GPU frame clock (gpu_frames_core.h, gpu_frames.cpp): the layout checks, a sample over a fake graphics
 # device (the reads' order, every refusal, the counters moving under a reader), the capability row, the service
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined '-D__declspec(x)=' -I"$here/../../../core/abi" -I"$here/stubs" \
@@ -154,6 +156,8 @@ bash "$here/overlay_core_test.sh"
 bash "$here/overlay_marking_test.sh"
 # the overlay's images, table pages and bindless slots over a fake game (overlay_store_core.cpp), with TSan
 bash "$here/overlay_store_test.sh"
+# their start (overlay_store.cpp's ready()) over a fake KilnApi: on with a build's values, else the row and the log say why
+bash "$here/overlay_ready_test.sh"
 # the overlay's game sites on read-only client exes (skips what it has no exe for)
 PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/overlay_sigdb_test.py"
 # transparent materials' hooks in the game's Grid pass (surface_shader.cpp over shader_swap.h, with mesh glow's module swap) over a

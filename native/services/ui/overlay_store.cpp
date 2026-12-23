@@ -46,8 +46,9 @@ struct Sites {
 };
 Sites g_s;
 
-const KilnApi* g_api = nullptr;
-KilnOwner g_owner = 0;
+// ui.cpp's, set before ready(). A pair of its own here would stay empty: inside namespace kui the names mean these.
+using kui::g_api;
+using kui::g_owner;
 std::atomic<bool> g_on{false};
 bool g_ui_frame = false;  // game_install hooked the UI frame (plugin main, before ready)
 
@@ -260,10 +261,8 @@ void ui_frame() {
     check_fault();
 }
 
-void ready(const KilnApi* api, KilnOwner owner) {
+void ready(const KilnApi* api, KilnOwner) {
     if (!api) return;
-    g_api = api;
-    g_owner = owner;
     const bool is_client = !(api->size >= offsetof(KilnApi, side) + sizeof(api->side) && api->side) || api->side() == KILN_SIDE_CLIENT;
     char why[160] = "";
     bool on = false;
@@ -284,6 +283,10 @@ void ready(const KilnApi* api, KilnOwner owner) {
     }
     g_core.set_available(on, why);
     g_on.store(on, std::memory_order_release);
+    if (on) return;
+    char line[224];
+    std::snprintf(line, sizeof line, "ui: character overlays are off: %s", why);
+    g_engine.log(is_client ? KILN_LOG_WARN : KILN_LOG_DEBUG, line);
 }
 
 }  // namespace kui::overlay_store

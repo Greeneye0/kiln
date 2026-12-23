@@ -167,8 +167,9 @@ std::vector<Gpu*> g_retired;
 std::unordered_set<KilnOwner> g_gone_owners;  // retired owners: they cannot make textures again
 std::atomic<uint64_t> g_bytes{0};
 std::atomic<bool> g_has_retired{false}, g_cap_dirty{true};
-const KilnApi* g_api = nullptr;
-KilnOwner g_owner = 0;
+// ui.cpp's, set before ready(). A pair of its own here would stay empty: inside namespace kui the names mean these.
+using kui::g_api;
+using kui::g_owner;
 const KilnCapsApi* g_caps = nullptr;
 std::mutex g_cap_mu;
 constexpr char kRow[] = "ui.render_texture", kWorldRow[] = "render.capture_world";
@@ -874,8 +875,6 @@ void ready(const KilnApi* api, KilnOwner owner) {
     const auto* caps = static_cast<const KilnCapsApi*>(api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
     {
         std::lock_guard lk(g_rt_mu);
-        g_api = api;
-        g_owner = owner;
         g_backend.client = !(api->size >= offsetof(KilnApi, side) + sizeof(api->side) && api->side) || api->side() == KILN_SIDE_CLIENT;
     }
     {
