@@ -293,7 +293,7 @@ var listening = Audio.OnGameSound(e =>
 | `AttachedTo` | the entity the sound moves with; `None` for a sound played at a place |
 | `FromAnimation` | it comes from an animation's notifier event (a clip's or an action's) |
 | `Scene`, `Position` | the game's sound scene; where it starts, in metres (null for a sound with no place) |
-| `Volume` | in and out, 0..1: never louder than 1 or than the game asked; NaN is ignored |
+| `Volume` | in and out: how loud it is about to start. Down to 0 (silent), up to 1, or to what the game asked when that is more; NaN is ignored |
 
 - **To find a creature's sounds**, log `e.Sound`, `e.Entity` and `e.FromAnimation` while it moves, then match those cues.
 - **Stopping a sound** here is `Volume = 0`: the game still counts it as started (a start that fails is tried again every
@@ -306,8 +306,44 @@ var listening = Audio.OnGameSound(e =>
 - **Where.** `Audio.GameSoundsAvailable` is true on a game client whose Kiln and game build have it (feature
   `audio.game_sounds`). On a dedicated server nothing is reported.
 - **No entity.** Sounds that a VFX's own particles make, and voice-over lines, are reported without one.
-- **Limit.** If
-  the game changes the volume of a sound's whole group while it plays, the sound goes back to the game's volume.
+- **Limit.** If the game changes the volume of a sound's whole group while it plays, the sound goes back to the game's
+  volume.
+
+### Hooves that follow the speed, with dust
+A horse's hoof sounds come from its clip. The handler sets each one's volume from a speed the mod already holds and
+notes where it was; the mod's next client frame takes the notes and starts its own dust there, with its own numbers and
+the colour of the ground:
+
+```csharp
+// client code. horses: your horses and how fast each goes (0..1), which your mod keeps up to date; hooves: the cues of
+// their clips; dust: your own effect (a VfxBlock); ground: the colour your mod holds for what they walk on
+var steps = new System.Collections.Concurrent.ConcurrentQueue<(EntityId Horse, WorldPosition At)>();
+
+var hoofSounds = Audio.OnGameSound(e =>
+{
+    if (!horses.TryGetValue(e.Entity, out var speed) || !hooves.Contains(e.Sound)) return;
+    e.Volume *= 0.25f + 0.75f * speed;                              // the clip has the loudest step
+    if (e.Position is { } at) steps.Enqueue((e.Entity, at));        // only noted: no game calls in here
+});
+
+var hoofDust = Events.On<RenderFrameEvent>(_ =>
+{
+    while (steps.TryDequeue(out var step))
+    {
+        var speed = horses.GetValueOrDefault(step.Horse);
+        Vfx.PlayAt(dust, step.At, parameters: new VfxParams().Set("color", ground).Set("count", 0.5f + 1.5f * speed));
+    }
+});
+```
+
+- **Why the dust is not started in the handler:** the handler runs inside the game's own sound call, where it makes no
+  game calls. It only adds to a list, and a queue because the frame may run on another thread.
+- **Volume.** A handler can turn a sound down as far as silence, but up only as far as 1 (or what the game asked, when
+  that is more). So give the clip the loudest step and turn it down.
+- **Who hears and sees it.** Every client starts its own sounds and its own `PlayAt`, so every player who should hear
+  the steps and see the dust needs the mod.
+- **The ground's colour** is the mod's own. `Queries.GroundBelow`, which names what is under a point, is server code: the
+  server part reads it on its tick and sends the client what it found.
 
 ## C (native plugins)
 `kiln_audio.h`: `status`, `play(owner, KilnAudioPlay*)` (flags `AT`, `FOLLOW`, `VERIFY`, `MUSIC_SLOT`), `stop`,
