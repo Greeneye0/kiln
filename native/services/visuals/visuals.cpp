@@ -28,6 +28,7 @@
 #include "body_physics.h"
 #include "body_scale.h"
 #include "creature_attachments.h"
+#include "creature_model.h"
 #include "model_ref.h"
 #include "seh.h"
 #include "services/kiln_model_ref.h"
@@ -907,6 +908,7 @@ void KILN_CALL owner_retiring(KilnOwner owner, void*) {
     (void)api_hide_attachments(owner, 0, nullptr, 0);
     kbs::body_retire(owner);
     kbp::physics_retire(owner);
+    kcm::creatures_retire(owner);
     g_store.retire_owner(owner);
     sync_visual_hooks();
 }
@@ -941,6 +943,7 @@ KilnResult KILN_CALL api_clear_owner(KilnOwner owner) {
     (void)api_hide_attachments(owner, 0, nullptr, 0);
     kbs::body_retire(owner);
     kbp::physics_retire(owner);
+    kcm::creatures_retire(owner);
     const KilnResult rc = g_store.clear_owner(owner);
     if (rc == KILN_OK) sync_visual_hooks();
     return rc;
@@ -990,6 +993,9 @@ const KilnVisualsApi kVisualsTable = {
     &api_hide_attachments,
     &kmr::model_bounds,
     &kbs::body_shapes,  // char-1b-body: body_scale.cpp
+    &kcm::creature_models,  // creature_model.cpp
+    &kcm::creature_model_state,
+    &kcm::model_guid,
 };
 
 void KILN_CALL on_unload(void*) {
@@ -1020,6 +1026,7 @@ void KILN_CALL on_unload(void*) {
     g_entity_tracker.reset();
     kmr::model_ref_unload();
     kav::attachments_unload();
+    kcm::creatures_unload();
     kbs::body_unload();
     kba::attach_unload();
     kbp::physics_unload();
@@ -1049,6 +1056,7 @@ void KILN_CALL on_ready(void*) {
     kbs::body_ready(g_caps, g_world);  // char-1b-body: drawn body sizes (client only)
     kba::attach_ready(g_caps, g_world);  // body-width-attach: held items on unevenly scaled bodies (client only)
     kbp::physics_ready(g_caps, g_world);  // char-1b2-body: colliders, step height, camera
+    kcm::creatures_ready(g_caps);
     if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER) {
         report_cap("visuals.attachment_draw", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
     } else if (kiln_caps_held(g_caps, ks("visuals.attachment_draw"))) {
@@ -1507,6 +1515,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g_api = api;
     g_owner = owner;
     kav::attachments_init(api, owner);
+    kcm::creatures_init(api, owner, &mem_current_entity_id);
     kbs::body_init(api, owner);
     kba::attach_init(api, owner);
     kbp::physics_init(api, owner);

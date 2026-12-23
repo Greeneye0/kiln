@@ -1,1 +1,4 @@
 #nullable enable
+Kiln.GameModelRef.ModelId.get -> System.Guid
+Kiln.GameModelRefKind.Model = 5 -> Kiln.GameModelRefKind
+static Kiln.GameModelRef.Model(System.Guid model) -> Kiln.GameModelRef

@@ -1455,3 +1455,28 @@ The server copies: `0x8928b0` (26430253), `0x89eb30` (27054986), `0x89f0c0` (270
 **Not seen:** a display heap growing in a real game (the lab runs no game client), a player on a server whose water grew
 past 40 MiB, and what a full display heap does in a game (dropped water, then the 512 MiB Fallback heap and its fatal
 break: read from the code only).
+
+## A seated player's focus (since 0.2.0-dev.33.28)
+
+The server decides what a player is sent, and what their own game predicts, by distance from `PlayerFocus.position`
+(an entity, the player too, enters the prediction set within 18 m and leaves beyond 22 m; kinds with the far flag: 98
+and 102 m, or by the hot point). One server step runs, in this order: `teleport` (#100), `player_focus` (#109, the focus
+= the body), `server_entity_attachment` (#490) and `server_slot_attachment_write` (#493, a seated body goes to its
+seat), then `world/ObserverList` and the relevance that reads the focus. **[static]**
+
+So a rider who is teleported without leaving the seat, or whose mount is, ends that step with the body in one place and
+the focus in another. Far enough apart, the player leaves their own prediction set; the next step they enter again, and
+if the entry marked for destruction has not been acknowledged by then no new one is made. Nothing repairs that until the
+player leaves the world. **[static] [seen]** (three emergency teleports of a rider on 2026-12-22: lost by the first and
+the third, back by the second.)
+
+Kiln (`native/services/world/rider_focus.cpp`) sets the focus of every seated player to their `CurrentTransform`
+position before `world/ObserverList`, on the server's storage only, where the two are more than 8 m apart (one step of
+seat motion is the game's own gap: 4.5 m at 90 m/s). Seated = the entity has `EntityAttachment` or
+`ServerSlotAttachment`; every ride is one (the game has no mount of its own, and its chairs move a player once). Left
+alone: building fly (`player_control_building_fly_mode` writes the spark's position when
+`PlayerState.buildingSparkEntityId` is set) and the free camera (`player_focus` writes the camera's position for
+`ClientPlayerFlags.IsInFreeCam`), the game's only other values of the focus on the server. No game program reads
+`PlayerFocus`, so the write needs no change mark. The fields are read by name from the running build's reflection
+(`kiln.types`); `world/ObserverList` is the pattern `world.keep_area.relevance` uses. Host test
+`native/services/world/tests/rider_focus_test.cpp`; not yet run in a game.

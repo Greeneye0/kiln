@@ -402,12 +402,14 @@ Details: [services/abilities.md](services/abilities.md#makers-and-orphaned-insta
 - Since 0.2.0-dev.33.28 a game hosting its world watches that its own player stays in the game's prediction. Every 5 s it
   looks at the prediction world. A check is bad when that world steps 50-75 times a second with fewer than 10 rollbacks a
   second **and** its steps cost less than half of what they cost this player while predicted (20 rollbacks a second or more,
-  earlier in this world). After two minutes of bad checks `kiln.log` says once:
+  earlier in this world). A check with 20 rollbacks a second or more at that low cost counts neither way: something else
+  can be predicted while the player is not. After two minutes of bad checks `kiln.log` says once:
   `prediction: the local player seems to be out of the game's prediction since 14:58:20 (0.1 rollbacks/s, 48.0 before;
   0.07 ms a step, 0.31 before). If movement jitters, leave the world and join it again, or restart the game. Around that
   time: longest server gap 105 ms at 14:58:07, server 47.1 steps/s; last seen: autosave 14:58:18, ride began 14:57:14;
   not seen: teleport, mode change, respawn.` and, after 10 s with 20 rollbacks a second or more, `prediction: the local
-  player is predicted again after 312 s (48.2 rollbacks/s, 0.31 ms a step)`.
+  player is predicted again after 312 s (48.2 rollbacks/s, 0.31 ms a step)`. When a teleport started the quiet time
+  just before the first bad check, the line says `since about` the teleport's time.
   - It cannot tell, and says nothing, below 45 client steps/s (few frames a second mean few rollbacks in a healthy game too),
     below 40 server steps/s, for a player it never saw predicted in this world, without a living local player, and in the
     30 s after its entity appears, a respawn or a teleport. No line is therefore no proof of a healthy game.

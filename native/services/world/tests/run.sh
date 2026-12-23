@@ -17,6 +17,7 @@ g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -ffunction-sections -fdata-sections
 python3 -I "$here/entity_lifetime_sigdb_test.py" Definitions Dependents
 "$here/attachment_test.sh"
 "$here/placement_find_test.sh"
+"$here/rider_focus_test.sh"
 "$here/rider_fall_test.sh"
 "$here/rider_airborne_test.sh"
 "$here/rider_pairs_test.sh"

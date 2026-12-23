@@ -1,1 +1,29 @@
 #nullable enable
+const Kiln.CreatureModels.Capability = "visuals.creature_model" -> string!
+Kiln.CreatureModelChangedEvent
+Kiln.CreatureModelChangedEvent.Before.get -> Kiln.GameModelRef
+Kiln.CreatureModelChangedEvent.Entity.get -> Kiln.EntityId
+Kiln.CreatureModelChangedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.CreatureModelChangedEvent.Now.get -> Kiln.GameModelRef
+Kiln.CreatureModelInfo
+Kiln.CreatureModelInfo.Chosen.get -> Kiln.GameModelRef
+Kiln.CreatureModelInfo.CreatureModelInfo() -> void
+Kiln.CreatureModelInfo.DisplayName.get -> string!
+Kiln.CreatureModelInfo.Entity.get -> Kiln.EntityId
+Kiln.CreatureModelInfo.Model.get -> Kiln.GameModelRef
+Kiln.CreatureModelInfo.OwnModel.get -> Kiln.GameModelRef
+Kiln.CreatureModelInfo.Reason.get -> string!
+Kiln.CreatureModelInfo.State.get -> Kiln.CreatureModelState
+Kiln.CreatureModelInfo.Template.get -> System.Guid
+Kiln.CreatureModelInfo.TemplateName.get -> string!
+Kiln.CreatureModelInfo.Variant.get -> string?
+Kiln.CreatureModels
+Kiln.CreatureModelState
+Kiln.CreatureModelState.Chosen = 2 -> Kiln.CreatureModelState
+Kiln.CreatureModelState.Loading = 1 -> Kiln.CreatureModelState
+Kiln.CreatureModelState.Own = 0 -> Kiln.CreatureModelState
+Kiln.CreatureModelState.Refused = 3 -> Kiln.CreatureModelState
+Kiln.CreatureModelStates
+static Kiln.CreatureModels.Available.get -> bool
+static Kiln.CreatureModels.TryGet(Kiln.EntityId creature, out Kiln.CreatureModelInfo info) -> bool
+static Kiln.CreatureModelStates.DisplayName(Kiln.CreatureModelState state) -> string!

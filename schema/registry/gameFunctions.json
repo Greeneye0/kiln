@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.46",
+  "version": "0.1.47",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -22923,7 +22923,7 @@
       "stability": "internal",
       "modes": [],
       "capability": "visuals.attachment_draw",
-      "doc": "Draws each dynamic model from the client world's current program slice. The visibility call can hide a single independent attachment without editing its components.",
+      "doc": "Draws each dynamic model from the client world's current program slice. Kiln can hide a single independent attachment or draw a creature with another model here without editing components.",
       "params": [
         { "name": "context", "type": "opaquePtr", "reg": "rcx" }
       ],
@@ -22944,8 +22944,65 @@
             { "name": "hide", "reg": "rcx", "type": "opaquePtr" }
           ],
           "notes": "The five-byte call reads only two bytes of Hide. For a matching attachment, pass an immutable hidden value to that single call. Preserve every other input."
+        },
+        {
+          "name": "creatureModel",
+          "symbol": "visuals/CreatureModelDraw",
+          "mode": "modify",
+          "checked": true,
+          "order": { "priority": -100 },
+          "capability": "visuals.creature_model",
+          "reads": [
+            { "name": "context", "reg": "r14", "type": "opaquePtr" },
+            { "name": "modelLo", "reg": "rbx", "type": "u64" },
+            { "name": "modelHi", "reg": "rdi", "type": "u64" },
+            { "name": "stackPtr", "reg": "rsp", "type": "opaquePtr" },
+            { "name": "frameBase", "reg": "rbp", "type": "opaquePtr" }
+          ],
+          "writes": [
+            { "name": "modelLo", "reg": "rbx", "type": "u64" },
+            { "name": "modelHi", "reg": "rdi", "type": "u64" },
+            { "name": "nextIp", "reg": "rip", "type": "opaquePtr" }
+          ],
+          "notes": "The same place as attachmentHide, its own link. With no instance yet (the component's handle at [rsp + visuals/drm.component] is zero) the chosen model's GUID goes into modelLo/modelHi and the game creates the instance with it. With an instance of another model, nextIp = visuals/ModelChanged, the game's own path for a changed model: it destroys the instance and runs this place again. RenderScene is at [rbp + visuals/drm.scene]. Preserve every other input."
         }
       ]
+    },
+    {
+      "id": "visuals.acquireModel",
+      "displayName": "Acquire Model",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "visuals/AcquireModel",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Takes one reference on a model in the client's model manager and starts loading it. No lock: call only from inside dynamic_render_model's pass.",
+      "params": [
+        { "name": "models", "reg": "rcx", "type": "opaquePtr" },
+        { "name": "guid", "reg": "rdx", "type": "opaquePtr" }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "visuals.releaseModel",
+      "displayName": "Release Model",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "visuals/ReleaseModel",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Gives one model reference back; the model is freed at once when it was the last. No lock: call only from inside dynamic_render_model's pass.",
+      "params": [
+        { "name": "models", "reg": "rcx", "type": "opaquePtr" },
+        { "name": "model", "reg": "rdx", "type": "opaquePtr" }
+      ],
+      "returns": "void"
     },
     {
       "id": "visuals.resolveSpawnEntity",

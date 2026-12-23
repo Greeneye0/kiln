@@ -366,6 +366,7 @@ internal static class AnimalsStartup
 {
     static AnimalsStartup()
     {
+        CreatureModelSync.TemplateNames = static t => Creatures.Template(t)?.Name;  // CreatureModels, joined clients too
         try { AnimalCaps.Report(); }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { /* reported at the first use */ }
         AnimalRuntime.EnsureTick();
