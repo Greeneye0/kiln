@@ -84,9 +84,9 @@
     }
   },
   "declared": {
-    "symbols": 2507,
-    "constants": 2752,
-    "features": 538
+    "symbols": 2511,
+    "constants": 2769,
+    "features": 541
   },
   "features": {
     "abilities.attributes": true,
@@ -211,6 +211,8 @@
     "crafting.respec_sources": true,
     "crafting.source_ui": true,
     "crafting.sources": true,
+    "creature_flight.body_sweep": true,
+    "creature_flight.contact_hits": true,
     "creature_flight.velocity_stores": true,
     "creatures.ai": true,
     "creatures.arsenal_writer": true,
@@ -621,6 +623,7 @@
     "world.rider_mount_push": true,
     "world.rider_mount_sweep": true,
     "world.rider_realm": true,
+    "world.rider_rock_check": true,
     "world.rider_teleport": true,
     "world.slice_record": true,
     "world.systems": true,
@@ -928,6 +931,7 @@
     "content/UiTextureGet": "0xa55590",
     "crafting/PlayerPermissions": "0x3bd770",
     "creature-flight/ActiveVelocityStore": "0x437d5c",
+    "creature-flight/BodySweep": "0x9aee44",
     "creature-flight/FlyingStep": "0x4371d0",
     "creature-flight/NeutralVelocityStore": "0x437c5a",
     "creature-flight/WriteVelocityRecord": "0x327df0",
@@ -2175,6 +2179,7 @@
     "world/GetComponentByHashWrite": "0x9b9860",
     "world/GetComponentByType": "0x9b99f0",
     "world/GuardedTeleportUpdate": "0x282120",
+    "world/InsideVoxelCollision": "0x2205f0",
     "world/IterBegin": "0x9ce8d0",
     "world/IterNext": "0x9c94b0",
     "world/JobCmdBuf": "0x9c4200",
@@ -2744,9 +2749,26 @@
     "crafting/bases.players": "0x10",
     "crafting/player.permissions": "0x9d",
     "crafting/player.stride": "0xa0",
+    "creature-flight/capsule.length": "0x54",
+    "creature-flight/capsule.offset": "0x8",
+    "creature-flight/capsule.radius": "0x50",
+    "creature-flight/capsule.rotation": "0x14",
+    "creature-flight/hit.fraction": "0x4c",
+    "creature-flight/hit.fraction_set": "0x50",
+    "creature-flight/hit.normal": "0x18",
+    "creature-flight/hit.position": "0xc",
+    "creature-flight/hit.voxel": "0x64",
+    "creature-flight/hit.voxel_set": "0x65",
     "creature-flight/iterator.dynamic": "0xc8",
     "creature-flight/iterator.template": "0x8",
     "creature-flight/iterator.velocity": "0x158",
+    "creature-flight/pose.bytes": "0x20",
+    "creature-flight/pose.rotation": "0x10",
+    "creature-flight/shape.bytes": "0x28",
+    "creature-flight/shape.height": "0x14",
+    "creature-flight/shape.width": "0x10",
+    "creature-flight/sweep.capsule": "0x40",
+    "creature-flight/sweep.poses": "0x140",
     "creatures/actor.ready_bit": "0x32",
     "creatures/actor.state": "0xbf8",
     "creatures/archetype.tpl_columns": "0x584",
@@ -7077,6 +7099,39 @@
       },
       "features": {
         "creature_flight.velocity_stores": "static"
+      }
+    },
+    "creature-flight-body": {
+      "level": "static",
+      "date": "2026-12-23",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@creature-flight/BodySweep.hits": "static",
+        "@creature-flight/BodySweep.voxel": "static",
+        "creature-flight/BodySweep": "static"
+      },
+      "constants": {
+        "creature-flight/capsule.length": "static",
+        "creature-flight/capsule.offset": "static",
+        "creature-flight/capsule.radius": "static",
+        "creature-flight/capsule.rotation": "static",
+        "creature-flight/hit.fraction": "static",
+        "creature-flight/hit.fraction_set": "static",
+        "creature-flight/hit.normal": "static",
+        "creature-flight/hit.position": "static",
+        "creature-flight/hit.voxel": "static",
+        "creature-flight/hit.voxel_set": "static",
+        "creature-flight/pose.bytes": "static",
+        "creature-flight/pose.rotation": "static",
+        "creature-flight/shape.bytes": "static",
+        "creature-flight/shape.height": "static",
+        "creature-flight/shape.width": "static",
+        "creature-flight/sweep.capsule": "static",
+        "creature-flight/sweep.poses": "static"
+      },
+      "features": {
+        "creature_flight.body_sweep": "static",
+        "creature_flight.contact_hits": "static"
       }
     },
     "creature-stats": {
@@ -12497,6 +12552,7 @@
         "world/GetComponentByHash": "static",
         "world/GetComponentByHashWrite": "static",
         "world/GetComponentByType": "static",
+        "world/InsideVoxelCollision": "static",
         "world/IterBegin": "static",
         "world/IterNext": "static",
         "world/JobCmdBuf": "static",
@@ -12597,6 +12653,7 @@
         "world.rider_mount_ids": "static",
         "world.rider_mount_push": "static",
         "world.rider_mount_sweep": "static",
+        "world.rider_rock_check": "static",
         "world.slice_record": "static",
         "world.systems": "static",
         "world.teleport": "static",

@@ -173,4 +173,10 @@ internal static class Requests
         Distance = 12.5f, OffsetX = 1, OffsetY = 2, OffsetZ = -3, OffsetWorldY = 4.5f, RotX = 0.1045285f, RotW = 0.9945219f,
         Amplitude = 0.1f, Frequency = 2, FalloffMs = 0, Seed = 0,
     };
+
+    /// <summary>The same profile, coming closer where terrain is in the way (since 0.2.0-dev.33.28).</summary>
+    public static CameraWireRequest Closer() => Profile() with
+    {
+        Collision = CameraWireAbi.CollisionCloser, BallMetres = 0.25f, LeastMetres = 1.75f, CloserInMs = 40, CloserOutMs = 700,
+    };
 }

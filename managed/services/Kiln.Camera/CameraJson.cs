@@ -84,10 +84,24 @@ internal static class CameraJson
 
     private static CameraProfile ReadProfile(JsonElement p)
     {
-        Fields(p, "profile", "follow", "distance", "offsetLocal", "offsetWorldY", "rotationMode", "rotation", "collision");
+        Fields(p, "profile", "follow", "distance", "offsetLocal", "offsetWorldY", "rotationMode", "rotation", "collision", "closer");
         return new CameraProfile(Entity(Required(p, "follow")), Float(Required(p, "distance")), Vector(Required(p, "offsetLocal")),
             Optional(p, "offsetWorldY", Float, 0f), Optional(p, "rotationMode", Name<CameraRotationMode>, CameraRotationMode.FreeOrbit),
-            MaybeValue(p, "rotation", Rotation), Optional(p, "collision", Name<CameraCollisionPolicy>, CameraCollisionPolicy.None));
+            MaybeValue(p, "rotation", Rotation), Optional(p, "collision", Name<CameraCollisionPolicy>, CameraCollisionPolicy.None))
+        {
+            Closer = Maybe(p, "closer", ReadCloser),
+        };
+    }
+
+    private static CameraCloser ReadCloser(JsonElement c)
+    {
+        Fields(c, "closer", "ballMetres", "leastMetres", "in", "out");
+        var absent = new CameraCloser();
+        return new CameraCloser
+        {
+            BallMetres = Optional(c, "ballMetres", Float, absent.BallMetres), LeastMetres = Optional(c, "leastMetres", Float, absent.LeastMetres),
+            In = Optional(c, "in", Time, absent.In), Out = Optional(c, "out", Time, absent.Out),
+        };
     }
 
     private static CameraPath ReadPath(JsonElement p)
@@ -193,6 +207,15 @@ internal static class CameraJson
                 w.WriteString("rotationMode", Name(p.RotationMode));
                 if (p.Rotation is { } q) Floats(w, "rotation", q.X, q.Y, q.Z, q.W);
                 w.WriteString("collision", Name(p.Collision));
+                if (p.Closer is { } c)
+                {
+                    w.WriteStartObject("closer");
+                    w.WriteNumber("ballMetres", c.BallMetres);
+                    w.WriteNumber("leastMetres", c.LeastMetres);
+                    w.WriteNumber("in", Ms(c.In));
+                    w.WriteNumber("out", Ms(c.Out));
+                    w.WriteEndObject();
+                }
                 w.WriteEndObject();
             }
             if (r.Path is { } path)

@@ -84,11 +84,29 @@ public sealed class CameraWireTests
         var profile = CameraWire.Mutation(CameraMessage.Apply, H, 0, Requests.Profile(), CameraWireAbi.MaxBody)!;
         Assert.True(CameraWire.TryMutation(CameraMessage.Apply, profile, CameraWireAbi.MaxBody, 256, out var p2));
         Assert.True(Requests.Profile().SameAs(p2!.Request));
+        var closer = CameraWire.Mutation(CameraMessage.Update, H, CameraWireAbi.TimingPreserve, Requests.Closer(), CameraWireAbi.MaxBody)!;
+        Assert.True(CameraWire.TryMutation(CameraMessage.Update, closer, CameraWireAbi.MaxBody, 256, out var c2));
+        Assert.True(Requests.Closer().SameAs(c2!.Request));
+        Assert.Equal((0.25f, 1.75f, 40u, 700u), (c2.Request!.BallMetres, c2.Request.LeastMetres, c2.Request.CloserInMs, c2.Request.CloserOutMs));
         var mode = new CameraWireRequest { Parts = CameraWireAbi.PartMode, InputPolicy = CameraWireAbi.StockMode, DurationMs = 5000, CameraId = 34, Transition = 2 };
         Assert.True(CameraWire.TryMutation(CameraMessage.Apply, CameraWire.Mutation(CameraMessage.Apply, H, 0, mode, CameraWireAbi.MaxBody), CameraWireAbi.MaxBody, 256, out var m2));
         Assert.Equal(mode, m2!.Request! with { Keys = mode.Keys });
         Assert.True(CameraWire.TryMutation(CameraMessage.End, CameraWire.Mutation(CameraMessage.End, H, 0, null, CameraWireAbi.MaxBody), CameraWireAbi.MaxBody, 256, out var end));
         Assert.Null(end!.Request);
+    }
+
+    // 0.2.0-dev.33.28: collision Closer. A Kiln before it refuses a whole request whose collision it does not know, and
+    // reads a profile of 42 bytes.
+    [Fact]
+    public void A_client_without_the_bit_gets_the_bytes_of_a_profile_without_collision()
+    {
+        const ulong older = CameraWireAbi.RemoteParts & ~CameraWireAbi.CapLocalCloser;
+        byte[] Bytes(CameraWireRequest r) => CameraWire.Mutation(CameraMessage.Apply, H, 0, r, CameraWireAbi.MaxBody)!;
+        Assert.Equal(Bytes(Requests.Profile()), Bytes(CameraWire.For(Requests.Closer(), older)));
+        Assert.Equal(Bytes(Requests.Closer()), Bytes(CameraWire.For(Requests.Closer(), CameraWireAbi.RemoteParts)));
+        Assert.Equal(CameraWireAbi.CloserBytes, Bytes(Requests.Closer()).Length - Bytes(Requests.Profile()).Length);
+        foreach (var r in new[] { Requests.Lens(), Requests.Path(3, 2000), Requests.Profile() }) Assert.Same(r, CameraWire.For(r, older));   // what an older Kiln reads anyway
+        Assert.False(CameraWire.TryMutation(CameraMessage.Apply, Bytes(Requests.Closer())[..^1], CameraWireAbi.MaxBody, 256, out _));          // cut short
     }
 
     [Fact]
@@ -118,7 +136,7 @@ public sealed class CameraWireTests
         Assert.Equal(CameraReasons.Bounds, CameraWire.Validate(Requests.Path(257, 120000)));
     }
 
-    public static TheoryData<string> Corruptions() => ["parts 32", "parts 0", "policy 3", "lens source 3", "rotation 3", "collision 1", "fov NaN",
+    public static TheoryData<string> Corruptions() => ["parts 32", "parts 0", "policy 3", "lens source 3", "rotation 3", "collision 2", "ball NaN", "ball -0.1", "least infinite", "least -1", "fov NaN",
         "camera id 46", "transition 3", "timing 2", "path and profile", "mode and lens", "keyed fov without keys", "first key not at 0",
         "keys out of order", "key after duration", "infinite position", "quaternion not unit", "duration 0", "duration 120001",
         "blends past duration", "priority 1001", "distance -0.2", "shake amplitude -0.1", "shake frequency -1", "falloff past duration",
@@ -135,7 +153,11 @@ public sealed class CameraWireTests
             "policy 3" => Requests.Lens() with { InputPolicy = 3 },
             "lens source 3" => Requests.Lens() with { LensSource = 3 },
             "rotation 3" => Requests.Profile() with { RotationMode = 3 },
-            "collision 1" => Requests.Profile() with { Collision = 1 },
+            "collision 2" => Requests.Profile() with { Collision = 2 },
+            "ball NaN" => Requests.Closer() with { BallMetres = float.NaN },
+            "ball -0.1" => Requests.Closer() with { BallMetres = -0.1f },
+            "least infinite" => Requests.Closer() with { LeastMetres = float.PositiveInfinity },
+            "least -1" => Requests.Closer() with { LeastMetres = -1 },
             "fov NaN" => Requests.Lens(float.NaN),
             "camera id 46" => new CameraWireRequest { Parts = CameraWireAbi.PartMode, DurationMs = 1000, CameraId = 46 },
             "transition 3" => new CameraWireRequest { Parts = CameraWireAbi.PartMode, DurationMs = 1000, Transition = 3 },

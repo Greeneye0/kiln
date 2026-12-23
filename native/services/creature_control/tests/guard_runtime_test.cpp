@@ -81,6 +81,10 @@ int main(int argc, char** argv) {
         const auto doc = Json::parse(std::ifstream(argv[i]));
         for (const auto& r : doc.at("types")) types[r.at("qualifiedName").get<std::string>()].row = r;
         if (!lookup("keen::ecs::Actor")) continue;
+        // The dumps have no dynamic components: this one is as docs/re/player-state.md found it.
+        if (!lookup("keen::ecs::DynamicLocomotion"))
+            types["keen::ecs::DynamicLocomotion"].row = Json::parse(R"({"qualifiedName": "keen::ecs::DynamicLocomotion", "kind": 18,
+                "size": 456, "fields": [{"name": "state", "offset": 89, "type": "keen::ecs::LocomotionState"}]})");
         auto good = check();
         if (good.matched != good.total) {
             std::cerr << argv[i] << " " << good.line << '\n';
@@ -99,6 +103,15 @@ int main(int argc, char** argv) {
         (*jump)["type"] = "keen::ecs::LocomotionSpeedSelector";
         const auto wrong = check();
         (*jump)["type"] = jump_type;
+        // A movement state that moved costs only the water.
+        auto& state = types.at("keen::ecs::DynamicLocomotion").row.at("fields").at(0).at("offset");
+        state = 90;
+        const auto moved = check();
+        state = 89;
+        if (!good.water_ok || moved.water_ok || !moved.broker_ok || !moved.flight_ok || !moved.flight_run_ok || !moved.ground_ok) {
+            std::cerr << "the movement state moved: " << moved.line << '\n';
+            return 1;
+        }
         auto& action = types.at("keen::actor::ActionSequence").row.at("size");
         const auto old_size = action;
         action = 1;

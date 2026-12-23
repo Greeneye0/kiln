@@ -35,6 +35,7 @@ internal static class CameraWireAbi
     public const int KeyBytes = 48;              // at_ms u32, position 3 x f64, rotation 4 x f32, fov f32
     public const int BindingBytes = 44;          // token, server nonce/epoch, client nonce/epoch, player, incarnation
     public const int CommonHeaderBytes = 84;     // binding + owner token, lease, request id, endpoint serial, revision
+    public const int CloserBytes = 16;           // after the profile when its collision is CLOSER: ball, least f32, in, out u32
     public const int BlobFixedBytes = 22;        // parts, policy, duration, blend in/out, priority, lens source
 
     // parts (KILN_CAMERA_MODE ... LENS)
@@ -44,13 +45,15 @@ internal static class CameraWireAbi
     public const byte VisualOnly = 0, StockMode = 1, AimToo = 2;
     public const byte LensNone = 0, LensConstant = 1, LensKeys = 2;
     public const byte FreeOrbit = 0, FollowHeading = 1, FixedWorld = 2;
-    public const byte CollisionNone = 0;
+    public const byte CollisionNone = 0, CollisionCloser = 1;
     public const byte TransitionNone = 0, TransitionBlink = 1, TransitionLerp = 2;
     public const byte TimingPreserve = 0, TimingRestart = 1;
     public const byte MaxCameraId = 45;          // CameraId 0..45
     // capability bits the remote end can negotiate (the local part rows)
     public const ulong CapLocalPose = 1ul << 1, CapLocalFov = 1ul << 2, CapLocalProfile = 1ul << 3, CapLocalShake = 1ul << 4;
-    public const ulong RemoteParts = CapLocalPose | CapLocalFov | CapLocalProfile | CapLocalShake;
+    // since 0.2.0-dev.33.28: the client's Kiln reads the profile's collision CLOSER (CameraWire.For leaves it out for another)
+    public const ulong CapLocalCloser = 1ul << 9;
+    public const ulong RemoteParts = CapLocalPose | CapLocalFov | CapLocalProfile | CapLocalShake | CapLocalCloser;
     // results
     public const byte CommitNone = 0, CommitServerState = 1, CommitClientFrame = 2;
     public const uint FlagMayHaveApplied = 1, FlagAlreadyEnded = 2;
@@ -111,6 +114,11 @@ internal sealed record CameraWireRequest
     public float RotY { get; init; }
     public float RotZ { get; init; }
     public float RotW { get; init; } = 1f;
+    //   with collision CLOSER
+    public float BallMetres { get; init; }
+    public float LeastMetres { get; init; }
+    public uint CloserInMs { get; init; }
+    public uint CloserOutMs { get; init; }
     // LENS (constant)
     public float FovDegrees { get; init; }
     // SHAKE
@@ -180,12 +188,18 @@ internal static class CameraWire
 
     // ---- the request blob ----
 
+    /// <summary>The request as a client that negotiated <paramref name="caps"/> can read it: what an older Kiln would refuse
+    /// the whole request for is left out, and the rest works there as before.</summary>
+    public static CameraWireRequest For(CameraWireRequest r, ulong caps) =>
+        r.Collision == CameraWireAbi.CollisionCloser && (caps & CameraWireAbi.CapLocalCloser) == 0
+            ? r with { Collision = CameraWireAbi.CollisionNone, BallMetres = 0, LeastMetres = 0, CloserInMs = 0, CloserOutMs = 0 } : r;
+
     /// <summary>The blob's size in bytes, or -1 when its structure cannot be encoded (a key count past 65535).</summary>
     public static int BlobSize(CameraWireRequest r)
     {
         long n = CameraWireAbi.BlobFixedBytes;
         if (r.Has(CameraWireAbi.PartMode)) n += 2;
-        if (r.Has(CameraWireAbi.PartProfile)) n += 42;
+        if (r.Has(CameraWireAbi.PartProfile)) n += 42 + (r.Collision == CameraWireAbi.CollisionCloser ? CameraWireAbi.CloserBytes : 0);
         if (r.Has(CameraWireAbi.PartLens) && r.LensSource == CameraWireAbi.LensConstant) n += 4;
         if (r.Has(CameraWireAbi.PartShake)) n += 16;
         if (r.Has(CameraWireAbi.PartPath))
@@ -219,9 +233,11 @@ internal static class CameraWire
         if (r.Has(CameraWireAbi.PartMode) && (r.CameraId > CameraWireAbi.MaxCameraId || r.Transition > CameraWireAbi.TransitionLerp)) return bad;
         if (r.Has(CameraWireAbi.PartProfile))
         {
-            if (r.RotationMode > CameraWireAbi.FixedWorld || r.Collision != CameraWireAbi.CollisionNone) return bad;
+            if (r.RotationMode > CameraWireAbi.FixedWorld || r.Collision > CameraWireAbi.CollisionCloser) return bad;
             if (!Finite(r.Distance, r.OffsetX, r.OffsetY, r.OffsetZ, r.OffsetWorldY, r.RotX, r.RotY, r.RotZ, r.RotW)) return bad;
             if (r.Distance < 0f) return bounds;
+            if (!Finite(r.BallMetres, r.LeastMetres)) return bad;
+            if (r.BallMetres < 0f || r.LeastMetres < 0f) return bounds;
             if (!UnitQuaternion(r.RotX, r.RotY, r.RotZ, r.RotW)) return bounds;
         }
         if (lens && r.LensSource == CameraWireAbi.LensConstant)
@@ -294,6 +310,13 @@ internal static class CameraWire
             F32(s, ref at, r.RotY);
             F32(s, ref at, r.RotZ);
             F32(s, ref at, r.RotW);
+            if (r.Collision == CameraWireAbi.CollisionCloser)
+            {
+                F32(s, ref at, r.BallMetres);
+                F32(s, ref at, r.LeastMetres);
+                U32(s, ref at, r.CloserInMs);
+                U32(s, ref at, r.CloserOutMs);
+            }
         }
         if (r.Has(CameraWireAbi.PartLens) && r.LensSource == CameraWireAbi.LensConstant) F32(s, ref at, r.FovDegrees);
         if (r.Has(CameraWireAbi.PartShake))
@@ -351,6 +374,11 @@ internal static class CameraWire
                 OffsetX = RF32(s, ref at), OffsetY = RF32(s, ref at), OffsetZ = RF32(s, ref at), OffsetWorldY = RF32(s, ref at),
                 RotX = RF32(s, ref at), RotY = RF32(s, ref at), RotZ = RF32(s, ref at), RotW = RF32(s, ref at),
             };
+            if (r.Collision == CameraWireAbi.CollisionCloser)
+            {
+                if (s.Length - at < CameraWireAbi.CloserBytes) return null;
+                r = r with { BallMetres = RF32(s, ref at), LeastMetres = RF32(s, ref at), CloserInMs = RU32(s, ref at), CloserOutMs = RU32(s, ref at) };
+            }
         }
         if ((parts & CameraWireAbi.PartLens) != 0 && lensSource == CameraWireAbi.LensConstant)
         {

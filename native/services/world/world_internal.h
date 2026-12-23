@@ -352,6 +352,8 @@ KilnResult area_register(const KilnApi* api, KilnOwner owner);  // after kiln.wo
 // ---- entities.cpp ----
 bool may_touch_world();  // tick thread or inside a program
 const void* component(KilnEntity entity, uint32_t hash, uint32_t* out_size);
+// As component(), for Kiln's own stage of a wrapped program: the step runs there, on any thread, and component() refuses.
+const void* component_in_step(KilnEntity entity, uint32_t hash, uint32_t* out_size);
 const void* template_component(KilnEntity entity, uint32_t hash, uint32_t* out_size);
 bool exists(KilnEntity entity);
 KilnResult transform(KilnEntity entity, KilnTransform* out);
@@ -370,6 +372,7 @@ void teleport_in_program(KilnProgramCtx* ctx);      // kiln.world's own program 
 KilnResult teleport(KilnOwner owner, const KilnTeleportRequest* req, uint64_t* out);
 KilnResult teleport_cancel(uint64_t id);
 uint32_t teleports_pending();
+bool teleport_pushed(KilnEntity entity);  // its Teleport component is one asked for here, not the game's or the rider recovery's
 KilnResult teleport_force_stuck(KilnEntity entity, KilnTeleportFn cb, void* user);  // self-test only
 
 // ---- selftest.cpp (labs: <kiln>/data/kiln.world/selftest) ----

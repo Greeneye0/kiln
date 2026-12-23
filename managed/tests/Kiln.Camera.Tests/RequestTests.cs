@@ -139,7 +139,7 @@ public sealed class RequestTests
         Assert.Equal(277f, Local(Follow(free with { OffsetWorldY = 277 })).Request.Profile.OffsetWorldY);
         Assert.Equal(-100.5f, Local(Follow(free with { OffsetWorldY = -100.5f })).Request.Profile.OffsetWorldY);
         Bad(Follow(free with { OffsetWorldY = float.NegativeInfinity }));
-        Bad(Follow(free with { Collision = (CameraCollisionPolicy)1 }));
+        Bad(Follow(free with { Collision = (CameraCollisionPolicy)2 }));
         Bad(Follow(free with { RotationMode = (CameraRotationMode)3 }));
         Bad(Follow(free with { Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.5f) }));   // a free orbit keeps the game's orientation
         Bad(Follow(free with { RotationMode = CameraRotationMode.FixedWorld, Rotation = new Quaternion(1, 1, 1, 1) }));
@@ -147,6 +147,35 @@ public sealed class RequestTests
         var all = Local(Follow(free) with { Lens = new CameraLens(90), Shake = new CameraShake(0.1f, 2, TimeSpan.FromSeconds(1), 42) }).Request;
         Assert.Equal(CameraNative.PartProfile | CameraNative.PartLens | CameraNative.PartShake, all.Parts);
         Assert.Equal((0.1f, 2f, 1000u, 42u), (all.Shake.Amplitude, all.Shake.Frequency, all.Shake.FalloffMs, all.Shake.Seed));
+    }
+
+    // 0.2.0-dev.33.28
+    [Fact]
+    public void A_profile_that_comes_closer_carries_its_numbers_and_the_others_carry_none()
+    {
+        var p = new CameraProfile(new EntityId(77), 8, Vector3.Zero, Collision: CameraCollisionPolicy.Closer);
+        var r = Local(Follow(p)).Request;
+        Assert.Equal((1u, 0.3f, 1.5f, 50u, 600u), (r.Profile.Collision, r.Closer.BallMetres, r.Closer.LeastMetres, r.Closer.InMs, r.Closer.OutMs));   // the defaults
+        r = Local(Follow(p with { Closer = new CameraCloser { BallMetres = 0.5f, LeastMetres = 0, In = TimeSpan.Zero, Out = TimeSpan.FromSeconds(3) } })).Request;
+        Assert.Equal((0.5f, 0f, 0u, 3000u), (r.Closer.BallMetres, r.Closer.LeastMetres, r.Closer.InMs, r.Closer.OutMs));
+        r = Local(Follow(p with { Closer = new CameraCloser { BallMetres = 0, LeastMetres = 400, In = TimeSpan.FromMinutes(1) } })).Request;   // no caps: the mod's choice
+        Assert.Equal((0f, 400f, 60000u, 600u), (r.Closer.BallMetres, r.Closer.LeastMetres, r.Closer.InMs, r.Closer.OutMs));
+        r = Local(Follow(p with { Collision = CameraCollisionPolicy.None })).Request;
+        Assert.Equal((0u, 0f, 0f, 0u, 0u), (r.Profile.Collision, r.Closer.BallMetres, r.Closer.LeastMetres, r.Closer.InMs, r.Closer.OutMs));
+        r = Local(new CameraOverride(Lens: new CameraLens(40))).Request;
+        Assert.Equal((0f, 0u), (r.Closer.BallMetres, r.Closer.OutMs));
+
+        CameraOverride With(CameraCloser closer) => Follow(p with { Closer = closer });
+        Bad(Follow(p with { Collision = CameraCollisionPolicy.None, Closer = new CameraCloser() }));   // numbers nothing would read
+        foreach (var bad in new[] { -0.01f, float.NaN, float.PositiveInfinity })
+        {
+            Bad(With(new CameraCloser { BallMetres = bad }));
+            Bad(With(new CameraCloser { LeastMetres = bad }));
+        }
+        Bad(With(new CameraCloser { In = TimeSpan.FromMilliseconds(-1) }));
+        Bad(With(new CameraCloser { Out = TimeSpan.FromMilliseconds(-1) }));
+        Bad(With(new CameraCloser { In = TimeSpan.FromTicks(5) }));   // whole milliseconds, as every time here
+        Bad(With(new CameraCloser { Out = TimeSpan.FromTicks(5) }));
     }
 
     [Fact]

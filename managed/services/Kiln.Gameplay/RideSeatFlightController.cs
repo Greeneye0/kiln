@@ -263,6 +263,11 @@ internal sealed class RideSeatFlightController
         if (state.Phase != FlightPhase.Airborne)
             return RideReason.Unavailable;
 
+        // The body isn't ready (nothing loaded where it is): the flight waits and goes on, or says itself when it is over.
+        // The seat's own patience is for a flight that never starts to answer.
+        if (reading.Step != 0 && reading.Phase == FlightPhase.Airborne && reading.Result == FlightResult.NotReady)
+            seconds = 0;
+
         if (state.Result == FlightResult.NotReady)
             return AdvanceUnready(seconds);
 

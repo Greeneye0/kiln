@@ -20,10 +20,13 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthrea
     -I"$abi" "$here/capture_test.cpp" "$here/../capture.cpp" -o "$out/capture-test"
 "$out/capture-test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" "$here/closer_test.cpp" -o "$out/closer-test"
+"$out/closer-test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" "$here/render_test.cpp" "$here/../render_tx.cpp" "$here/../sampler.cpp" "$here/../capture.cpp" "$here/../state.cpp" -o "$out/render-test"
 "$out/render-test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
-    -I"$abi" -I"$here/../../../third_party" "$here/service_test.cpp" "$here/../camera.cpp" "$here/../mode.cpp" "$here/../state.cpp" "$here/../capture.cpp" "$here/../local.cpp" "$here/../sampler.cpp" "$here/../render_tx.cpp" "$here/../bridge.cpp" -o "$out/service-test"
+    -I"$abi" -I"$here/../../../third_party" "$here/service_test.cpp" "$here/../camera.cpp" "$here/../mode.cpp" "$here/../state.cpp" "$here/../capture.cpp" "$here/../local.cpp" "$here/../voxel_source.cpp" "$here/../sampler.cpp" "$here/../render_tx.cpp" "$here/../bridge.cpp" -o "$out/service-test"
 "$out/service-test"
 "$out/service-test" no-observer
 "$out/service-test" old-world
@@ -38,8 +41,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthrea
     -I"$abi" "$here/threads_test.cpp" "$here/../mode.cpp" "$here/../state.cpp" -o "$out/threads-asan"
 "$out/threads-asan" 6000
 g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
-    -I"$abi" -I"$here/../../../core/src" -I"$here/../../../third_party" "$here/client_test.cpp" "$here/../camera.cpp" "$here/../mode.cpp" "$here/../state.cpp" "$here/../capture.cpp" "$here/../local.cpp" "$here/../sampler.cpp" "$here/../render_tx.cpp" "$here/../bridge.cpp" "$here/../../../core/src/services/game_functions_core.cpp" -o "$out/client-test"
-for scenario in ok no-constants no-capture no-mid2 no-client short-client no-state bad-reflection pose-row-off sampler-fault follow-refresh follow-transitions; do "$out/client-test" "$scenario"; done
+    -I"$abi" -I"$here/../../../core/src" -I"$here/../../../third_party" "$here/client_test.cpp" "$here/../camera.cpp" "$here/../mode.cpp" "$here/../state.cpp" "$here/../capture.cpp" "$here/../local.cpp" "$here/../voxel_source.cpp" "$here/../sampler.cpp" "$here/../render_tx.cpp" "$here/../bridge.cpp" "$here/../../../core/src/services/game_functions_core.cpp" -o "$out/client-test"
+for scenario in ok no-constants no-capture no-mid2 no-client short-client no-state bad-reflection pose-row-off sampler-fault follow-refresh follow-transitions closer no-cells; do "$out/client-test" "$scenario"; done
 # the render path and the client Pre on their own threads, under ThreadSanitizer (which warns that it does not model
 # the seqlocks' fences; a race it does see still fails the run)
 g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -Wno-tsan -fsanitize=thread -pthread \

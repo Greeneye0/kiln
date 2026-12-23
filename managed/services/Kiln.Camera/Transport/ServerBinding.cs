@@ -269,7 +269,7 @@ internal sealed class ServerBinding
         var header = new WireHeader(_binding, p.Owner, p.Lease, p.RequestId, p.Serial, p.Revision);
         var kind = p.Op switch { TransportOp.Apply => CameraMessage.Apply, TransportOp.End => CameraMessage.End, _ => CameraMessage.Update };
         var timing = p.Op == TransportOp.UpdateRestart ? CameraWireAbi.TimingRestart : CameraWireAbi.TimingPreserve;
-        p.Bytes = CameraWire.Mutation(kind, header, timing, p.Request, Math.Min(_maxBody, _o.ChannelMaxBody));
+        p.Bytes = CameraWire.Mutation(kind, header, timing, p.Request is { } request ? CameraWire.For(request, _clientCaps) : null, Math.Min(_maxBody, _o.ChannelMaxBody));
         if (p.Bytes is null)
         {
             // the negotiated limit is smaller than the one it was checked against while parked

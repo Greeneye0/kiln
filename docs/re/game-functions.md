@@ -668,6 +668,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `visuals.slotAttachment` | Attach To Slot | client | jobWorker | internal | taps only | `visuals.body_attach` | `attach/SlotAttachmentCompute` | slotWorld |
 | `build.waterMaintenance` | Maintain Water Chunks | both | any | internal | before | `build.water_wake_retry` | `build/WaterMaintenance` | - |
 | `world.riderContact` | World: Rider Contact | both | jobWorker | internal | taps only | `world.rider_mount_ids` | `world/RiderContactId` | secondEntity, sweepHits, pushLookup |
+| `world.insideVoxelCollision` | World: Inside Voxel Collision | both | jobWorker | internal | observe, before, after, cancel | `world.rider_rock_check` | `world/InsideVoxelCollision` | - |
+| `creatureFlight.bodySweep` | Creature Flight: Body Sweep | both | jobWorker | internal | taps only | `creature_flight.body_sweep` | `creature-flight/BodySweep` | shape |
 
 ## Signatures and taps
 
@@ -7879,4 +7881,27 @@ Scope anchor for the three mid-function taps that keep a seated rider from holdi
 | `secondEntity` | `world/RiderContactId` | modify | no | `world.rider_mount_ids` | secondEntity:u32 (rbx) | secondEntity:u32 (rbx) |
 | `sweepHits` | `world/RiderContactSweep` | observe (mutates memory) | no | `world.rider_mount_sweep` | frameBase:opaquePtr (rbp) | - |
 | `pushLookup` | `world/RiderContactPush` | modify | no | `world.rider_mount_push` | creature:opaquePtr (rax), frameBase:opaquePtr (rbp), found:u64 (r13), programContext:opaquePtr (r15) | creature:opaquePtr (rax) |
+
+### `world.insideVoxelCollision`
+
+Whether a player's head is in solid ground: one point above the player (1.5 m, 0.9 m when low) in a completely filled voxel cell. Asked in every step by player_control_not_predicted, only for a player who counts as falling; true starts the game's emergency teleport at once. kiln.world answers false for a player on a Kiln seat, and after getting off until Kiln's rescue is over (native/services/world/rider_rock_check.cpp).
+
+- Stable id: `0x00360292`
+- Symbol: `world/InsideVoxelCollision` (both, jobWorker, win64)
+- Stability: internal; capability: `world.rider_rock_check`
+- Parameters: programContext: opaquePtr (rcx), actor: constOpaquePtr (rdx), transform: constPtr:keen::WorldTransform (r8), voxelGrid: opaquePtr (r9)
+- Returns: `bool`
+### `creatureFlight.bodySweep`
+
+Scope anchor for the mid-function tap that gives a creature on a flight its own collision body: the collider sweep of its movement step, before the shape search.
+
+- Stable id: `0x00360293`
+- Symbol: `creature-flight/BodySweep` (both, jobWorker, win64)
+- Stability: internal; capability: `creature_flight.body_sweep`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `shape` | `creature-flight/BodySweep` | modify (mutates memory) | no | `creature_flight.body_sweep` | frameBase:opaquePtr (rbp), shape:opaquePtr (r15) | shape:opaquePtr (r15) |
 

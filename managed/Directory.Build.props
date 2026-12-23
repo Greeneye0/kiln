@@ -54,8 +54,9 @@
                    Applied, SpellAppliedEffect, SpellAppliedEffectKind, CombatPreview.PreviewSpellInstance,
                    SpellPreviewStatus.StaleSpell, and PreviewValue.Min/Max/HasBounds (docs/kiln/services/abilities.md)
          KILNX038  flying on a creature with a player (0.2.0-dev.33.28): the new flight members of Kiln.CreatureControl and
-                   Kiln.Gameplay's RideSeats, and a flying body's data in Kiln.Blocks and Kiln.Content
-                   (docs/kiln/modding/analyzers.md, docs/kiln/services/ride-seats.md)
+                   Kiln.Gameplay's RideSeats, a flying body's data in Kiln.Blocks and Kiln.Content, and Kiln.Camera's
+                   follow camera that stays out of rock (docs/kiln/modding/analyzers.md, docs/kiln/services/ride-seats.md,
+                   docs/kiln/services/camera.md)
        In use today: KILNX001 on lab and test members in Kiln.Creatures, Kiln.Items, Kiln.Players, Kiln.Quests,
        Kiln.Rules, Kiln.Saves, Kiln.Skills and Kiln.Vfx; KILNX002 on Kiln.Client's SteamGuard, Kiln.Network's
        SteamGuardRelay, Kiln.Taming's NativeTaming.PlaceBait and NativeTaming.PetStep, Kiln.Quests' LocalJournal and its

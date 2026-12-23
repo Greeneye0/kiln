@@ -31,7 +31,7 @@ enum: None, ServerMode, LocalPose, LocalFov, LocalProfile, LocalShake, RenderedS
 ## CameraChangeKind `0.2.17` — What happened to a lease (`CameraChange`).
 enum: Applied, Updated, Ended
 
-## CameraCollisionPolicy `0.2.17` — Camera collision.
+## CameraCollisionPolicy `0.2.17` — What a follow profile's camera does with terrain and buildings in its way.
 enum: None
 
 ## CameraCommitScope `0.2.17` — What an `Ok` result proves.
@@ -109,7 +109,7 @@ enum: EntityCamera, PlayerCameraSpawning, PlayerCameraSpawningDolly, PlayerCamer
 
 ## CameraProfile `0.2.17` — A camera that follows an entity at a fixed distance.
 - `CameraProfile(EntityId Follow, float Distance, Vector3 OffsetLocal, float OffsetWorldY = 0, CameraRotationMode RotationMode = CameraRotationMode.FreeOrbit, Quaternion? Rotation = null, CameraCollisionPolicy Collision = CameraCollisionPolicy.None)`
-- `Collision { get; init; } -> CameraCollisionPolicy` — Only `CameraCollisionPolicy.None`.
+- `Collision { get; init; } -> CameraCollisionPolicy` — `CameraCollisionPolicy.None`: through terrain and buildings; `CameraCollisionPolicy.Closer`: it comes closer instead.
 - `Distance { get; init; } -> float` — Metres from the pivot to the camera, 0 or more.
 - `Follow { get; init; } -> EntityId` — The entity to follow; `EntityId.None`: the local player.
 - `LockRotation { get; } -> bool` — Whether the profile fixes the orientation (any mode but `CameraRotationMode.FreeOrbit`).
