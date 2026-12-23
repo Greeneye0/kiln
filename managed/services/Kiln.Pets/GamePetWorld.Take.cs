@@ -115,21 +115,24 @@ internal sealed partial class GamePetWorld
             {
                 var c = Creatures.Of(e);
                 tag.FormerFaction = c.Faction;
-                if (request.Creature.Variant is { } variant) CreatureVariants.Apply(e, variant);
-                c.Faction = Faction.PlayerAlly;
-                try
+                int? level = null;   // wildlife has no level
+                try { level = c.Level; }
+                catch (NotSupportedException) { }
+                var scale = Math.Abs(request.Definition.Level.Scale - 1) > 1e-6 ? c.Scale : (float?)null;
+                // a creature spawned as that block has its changes already
+                if (request.Creature.Variant is { } variant && !string.Equals(CreatureVariants.Of(e)?.Id, variant, StringComparison.OrdinalIgnoreCase))
                 {
-                    var level = c.Level;
+                    CreatureVariants.Apply(e, variant);
+                    scale ??= c.Scale;
+                }
+                c.Faction = Faction.PlayerAlly;
+                if (level is not null)
+                {
                     c.Level = request.Level;
                     tag.FormerLevel = level;
                 }
-                catch (NotSupportedException) { }   // wildlife has no level
-                if (Math.Abs(request.Definition.Level.Scale - 1) > 1e-6)
-                {
-                    var scale = c.Scale;
-                    c.Scale = (float)request.Definition.Level.Scale;
-                    tag.FormerScale = scale;
-                }
+                if (Math.Abs(request.Definition.Level.Scale - 1) > 1e-6) c.Scale = (float)request.Definition.Level.Scale;
+                tag.FormerScale = scale;
             });
         }
         catch (Exception x)   // whatever it was: the creature is not left half a pet

@@ -254,7 +254,9 @@ await Pets.SummonInto(player, r.Pet.Id, other, PetRequest.New(), new PetSummonIn
 - **What happens.** The creature is held first (the broker's preparation lease: its AI and steering off), then guarded,
   put on the players' side at the pet's level and scale, and made live as a summoned body is. The pet keeps its own share
   of health unless `KeepHealth` (for `KeepBody` the default is the creature's share, for `SummonInto` the pet's own). The
-  call answers once the body is live. A refusal or a failure on the way lets the creature go as it was; nothing destroys it.
+  call answers once the body is live. A refusal or a failure on the way lets the creature go as it was; nothing destroys
+  it. One exception: a creature of the plain template taken for a creature block's pet gets that block's changes, and keeps
+  them if the taking fails after that (rare: its body never became ready).
 - **Which creature.** The definition's creature, alive, no player, no pet's body (`CreatureMismatch`, `SourceDead`,
   `NotACreature`, `AlreadyAPet`, `SourceGone`). `CreatureSaved`: the game saves it with the world (no `DoNotSave`), so a
   restart would bring it back beside the pet. `CreatureLinked`: the game removes it by itself (its spawner's despawn or a
