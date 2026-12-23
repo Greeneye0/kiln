@@ -135,9 +135,9 @@
       "evidence": [
         "native/services/assets/container_disk_win.cpp:177-208",
         "native/services/assets/container_disk_win.cpp:117-174",
-        "native/services/assets/store.cpp:1721-1740",
-        "native/services/assets/store.cpp:856-873",
-        "native/services/assets/assets.cpp:1401-1428",
+        "native/services/assets/store.cpp:1785-1804",
+        "native/services/assets/store.cpp:880-897",
+        "native/services/assets/assets.cpp:1408-1435",
         "native/services/assets/hooks.cpp:486-570"
       ],
       "confidence": "checked",
@@ -276,7 +276,7 @@
             "native/services/assets/hooks.cpp:163 0x100000000 (DataSpan.flags the game returns)",
             "native/services/assets/assets.h:107 TypeList {u8 error, pad, u32, keys, count}",
             "native/services/assets/assets.h:114 KeyOfResult {u8 error, pad, u32, key[32]}",
-            "native/services/assets/assets.h:389 0x70000000 (kSynthBase, synthetic handles)",
+            "native/services/assets/assets.h:395 0x70000000 (kSynthBase, synthetic handles)",
             "native/services/assets/hooks.cpp:183 0x12 (KeyOfResult.error for an unknown synthetic handle)",
             "native/services/assets/vfx_preflight.h:13 0xe64ee036 (the VFX resource type hash merged into ResourcesByType)"
           ],
@@ -383,7 +383,7 @@
         },
         {
           "what": "a new item's icon is a UiTextureResource Kiln builds (served through assets.resources)",
-          "at": "native/services/assets/store.cpp:1897-1950",
+          "at": "native/services/assets/store.cpp:1961-2014",
           "layouts": [
             "keen::UiTextureResource@size",
             "keen::UiTextureResource.data",
@@ -411,7 +411,7 @@
         "sigdb/symbols/client.d/assets.json:52",
         "native/services/assets/hooks.cpp:1416-1433",
         "native/services/assets/hooks.cpp:938-973",
-        "native/services/assets/store.cpp:1897-1922"
+        "native/services/assets/store.cpp:1961-1986"
       ],
       "confidence": "checked",
       "note": "assets/uitex.map is looked up (install fails without it) but not used for a write; assets/uitex.resources is not read. The install also needs assets.resources on (hooks.cpp:1289); the client sigdb declares no such feature, the client build record carries the resource symbols."
@@ -440,12 +440,12 @@
           "literals": [
             "native/services/assets/assets.h:102 DataSpan (see assets.resources)"
           ],
-          "at": "native/services/assets/assets.cpp:1684"
+          "at": "native/services/assets/assets.cpp:1691"
         }
       ],
       "evidence": [
         "native/core/abi/services/kiln_assets.h:58",
-        "native/services/assets/assets.cpp:1634-1682"
+        "native/services/assets/assets.cpp:1641-1689"
       ],
       "confidence": "checked",
       "note": "the table is published also when the hooks are off (safe idle or a failed install); each op then answers unavailable."
@@ -474,13 +474,13 @@
             "native/services/assets/vfx_preflight.h:13 0xe64ee036 (VFX resource type)",
             "native/services/assets/assets.h:107 TypeList layout"
           ],
-          "at": "native/services/assets/store.cpp:1535-1539"
+          "at": "native/services/assets/store.cpp:1577-1581"
         }
       ],
       "evidence": [
         "native/core/abi/services/kiln_assets_vfx.h:10-30",
-        "native/services/assets/assets.cpp:1198-1200",
-        "native/services/assets/store.cpp:1535-1539",
+        "native/services/assets/assets.cpp:1205-1207",
+        "native/services/assets/store.cpp:1577-1581",
         "native/services/assets/hooks.cpp:190-206"
       ],
       "confidence": "checked",
@@ -496,8 +496,8 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/services/assets/kiln_assets_internal.h:38-50",
-        "native/services/assets/assets.cpp:1684"
+        "native/services/assets/kiln_assets_internal.h:44-56",
+        "native/services/assets/assets.cpp:1691"
       ],
       "confidence": "checked",
       "note": "one function: the asset registry's generation counter (Kiln state, no game memory)."
