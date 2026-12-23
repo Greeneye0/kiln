@@ -4893,6 +4893,9 @@ export interface PackServerInstallPlan {
   /** the launcher's mods the pack leaves out: they come off into the backups (`effects.skillCosts`: warned) */
   remove: MatchRemoval[];
   notNeeded: ServerAddItem[]; refused: ServerAddItem[]; running: boolean; leftOut: string[];
+  /** The pack's Kiln range against the server's own Kiln (pack::ServerKilnFit). `has` null: no Kiln there; "unknown": its
+   *  version cannot be told. `ok` null: not known, the pack may go on; false: refused until the server's Kiln is updated. */
+  kiln: { needs: string | null; has: string | null; ok: boolean | null };
 }
 
 export const studioList = () => call<StudioSummary[]>("studio_list");

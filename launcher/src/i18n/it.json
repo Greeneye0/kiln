@@ -9033,7 +9033,10 @@
       "flowTitle": "Installazione del pacchetto su {server}",
       "stepPack": "Installazione del pacchetto sul server",
       "runningTitle": "Il server è in esecuzione",
-      "running": "Si ferma per l'installazione e riparte dopo (ti viene chiesto prima)."
+      "running": "Si ferma per l'installazione e riparte dopo (ti viene chiesto prima).",
+      "kilnHas": "Questo server ha Kiln {version}.",
+      "kilnNone": "Questo server non ha ancora Kiln.",
+      "kilnUnknown": "Non si sa quale versione di Kiln abbia questo server."
     }
   },
   "editor": {

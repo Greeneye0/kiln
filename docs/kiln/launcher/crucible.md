@@ -339,6 +339,12 @@ a Crucible code" ([servers.md](servers.md)) takes a code, a share link or a kiln
   moving mods. If a file changes before Kiln writes it, the install stops. On a failed write, Kiln puts back the
   settings it wrote and the mods it took off. It keeps later edits and tells you if a file could not be restored.
   The pack's own mods stay on the server. You can try the install again.
+- The Kiln versions the pack asks for are held against the server's own Kiln, not the launcher's (`pack::ServerKilnFit`,
+  in the plan and again in `pack::install_server`, so `kilnctl pack server` and Pack Studio's "Put on a server" have it
+  too). A pack that needs a newer one is refused before anything changes; the dialog names both versions, and **Update
+  Kiln** opens the server's page. A server without Kiln, or whose version can't be told (a core put over the installed
+  one), takes the pack as before, and the dialog says that it is not known. In that case a pack that needs a newer Kiln
+  than the launcher's still waits.
 - The dialog waits (Put on the server disabled) until "I trust {creator}'s pack" is ticked, while Crucible's checks
   found problems, and (review) when the pack needs a newer Kiln than this one, as Got a code?'s Install does.
 `install_server` reads only what it uses (`read_partial`), so the server pack without client-only mods passes every

@@ -7873,7 +7873,10 @@
       "flowTitle": "Paket kommt auf {server}",
       "stepPack": "Paket auf den Server spielen",
       "runningTitle": "Der Server läuft",
-      "running": "Er stoppt für die Installation und startet danach neu (du wirst vorher gefragt)."
+      "running": "Er stoppt für die Installation und startet danach neu (du wirst vorher gefragt).",
+      "kilnHas": "Dieser Server hat Kiln {version}.",
+      "kilnNone": "Dieser Server hat noch kein Kiln.",
+      "kilnUnknown": "Welches Kiln dieser Server hat, ist nicht bekannt."
     }
   },
   "editor": {

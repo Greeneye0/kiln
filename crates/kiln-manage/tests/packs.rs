@@ -1143,3 +1143,58 @@ fn your_own_pack_from_a_file_that_needs_a_newer_kiln_changes_nothing() {
     assert_eq!((after.generation, after.mods), (before.generation, before.mods));
     assert!(!dirs.root.join("backups").exists(), "nothing was even backed up");
 }
+
+#[test]
+fn a_pack_is_held_against_the_kiln_of_the_server_it_goes_on() {
+    let t = tmp("kiln-server");
+    let maker = DataDirs::at(t.0.join("maker"));
+    let pid = creator(&maker, &t.0);
+    let built = pack::build(&maker, &request(&pid, &t.0, "1.0.0"), &t.0.join("out"), &mut NoProgress).unwrap();
+    // each case: the pack's range, the server's Kiln (by its receipt), a core other than the receipt's, then has and ok
+    let new_core = b"a core put there by hand".as_slice();
+    let cases: [(&str, Option<&str>, Option<&str>, bool, Option<&str>, Option<bool>); 9] = [
+        ("older", Some(">=0.2.0-dev.33.28"), Some("0.2.0-dev.33.20+20261210.1a2b3c4"), false, Some("0.2.0-dev.33.20+20261210.1a2b3c4"), Some(false)),
+        ("same", Some(">=0.2.0-dev.33.28"), Some("0.2.0-dev.33.28"), false, Some("0.2.0-dev.33.28"), Some(true)),
+        ("a beta of the release", Some(">=1.0"), Some("1.0.0-beta.1"), false, Some("1.0.0-beta.1"), Some(true)),
+        ("newer than the pack", Some(">=0.2.0-dev"), Some("1.0.0"), false, Some("1.0.0"), Some(true)),
+        // this launcher is far older than 999: only the server's own Kiln counts
+        ("newer than this launcher", Some(">=999"), Some("999.0.0"), false, Some("999.0.0"), Some(true)),
+        ("no range", None, Some("0.1.0"), false, Some("0.1.0"), Some(true)),
+        ("no Kiln", Some(">=999"), None, false, None, None),
+        ("no version", Some(">=999"), Some("unknown"), false, Some("unknown"), None),
+        ("another core than the receipt's", Some(">=999"), Some("0.2.0-dev.33.20"), true, Some("unknown"), None),
+    ];
+    for (i, (what, range, kiln, by_hand, has, ok)) in cases.into_iter().enumerate() {
+        let at = t.0.join(format!("case-{i}"));
+        let (dirs, server) = (DataDirs::at(at.join("data")), at.join("server"));
+        put(&server, "enshrouded_server.json", br#"{ "name": "Isles", "queryPort": 15637, "gameSettings": { "playerHealthFactor": 1 } }"#);
+        if let Some(version) = kiln {
+            put(&server, "kiln/kiln-core.dll", if by_hand { new_core } else { b"core" });
+            put(&server, "kiln/.install.json", serde_json::json!({
+                "format": 1, "installId": "4b8e2c1a-0000-4000-8000-000000000001", "installed": "2026-12-20T12:00:00Z", "side": "server",
+                "runtime": { "version": version, "components": ["core"] },
+                "files": [{ "path": "kiln/kiln-core.dll", "sha256": kiln_manage::hash::sha256_hex(b"core") }],
+            }).to_string().as_bytes());
+        }
+        let file = with_kiln(&built.file, at.join("pack.kilnpack"), range);
+        let inst = kiln_manage::server::instance::steam_instance("pack-kiln", &server, None);
+        let sreq = pack::ServerInstallRequest { source: from_file(&file), consent: true, allow_http: false, optional: BTreeMap::new(), settings: true,
+            modpack_out: None, answers: Default::default() };
+        let settings = std::fs::read(server.join("enshrouded_server.json")).unwrap();
+        let put_on = pack::install_server(&dirs, &inst, &sreq, &mut NoProgress);
+        if ok == Some(false) {
+            let e = put_on.unwrap_err();
+            assert_eq!((e.code, e.message.as_str()), (ErrorCode::Unsupported,
+                "This pack needs Kiln >=0.2.0-dev.33.28, and this server has Kiln 0.2.0-dev.33.20+20261210.1a2b3c4. Update Kiln on the server first."), "{what}");
+            assert_eq!(e.detail.unwrap()["kiln"]["ok"], false, "{what}");
+            assert!(library::list(&dirs, None).unwrap().is_empty(), "{what}: nothing went into the Library");
+            assert!(!server.join("kiln/mods").exists() && !server.join("kiln/config").exists(), "{what}: nothing went onto the server");
+            assert_eq!(std::fs::read(server.join("enshrouded_server.json")).unwrap(), settings, "{what}");
+        } else {
+            put_on.unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            assert!(server.join("kiln/mods/alpha").is_dir(), "{what}");
+        }
+        let plan = serde_json::to_value(pack::plan_server(&dirs, &inst, &sreq, &mut NoProgress).unwrap()).unwrap();
+        assert_eq!(plan["kiln"], serde_json::json!({ "needs": range, "has": has, "ok": ok }), "{what}");
+    }
+}

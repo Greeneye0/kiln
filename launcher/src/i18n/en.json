@@ -9283,7 +9283,10 @@
       "flowTitle": "Putting the pack on {server}",
       "stepPack": "Putting the pack on the server",
       "runningTitle": "The server is running",
-      "running": "It stops for the install and starts again afterwards (you are asked first)."
+      "running": "It stops for the install and starts again afterwards (you are asked first).",
+      "kilnHas": "This server has Kiln {version}.",
+      "kilnNone": "This server has no Kiln yet.",
+      "kilnUnknown": "Which Kiln this server has is not known."
     }
   },
   "editor": {

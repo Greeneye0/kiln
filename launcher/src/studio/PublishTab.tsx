@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as api from "../api/commands";
 import type { GameId, PackServerInstallPlan, Studio, StudioPublishResult, StudioVisibility } from "../api/commands";
 import { AskHost } from "../pages/servers/ServerModsPanes";
-import { PackPlanPreview, putPack } from "../pages/servers/serverPackPut";
+import { PackPlanPreview, putPack, serverKilnOld } from "../pages/servers/serverPackPut";
 import { useGame } from "../api/hooks";
 import { useT } from "../i18n";
 import { useCommunityUi } from "../community/state";
@@ -208,12 +208,12 @@ function ServerPack({ studio: st, version, onClose }: { studio: Studio; version:
   return (
     <Modal open onClose={onClose} title={t("studio.serverPack.title", { name: st.source.name, version })}
       footer={<><Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button>
-        <Button variant="primary" loading={busy} disabled={!local.length || plan.isLoading} onClick={() => void go()} data-testid="studio-server-pack-go">{t("studio.serverPack.go")}</Button></>}>
+        <Button variant="primary" loading={busy} disabled={!local.length || plan.isLoading || serverKilnOld(p)} onClick={() => void go()} data-testid="studio-server-pack-go">{t("studio.serverPack.go")}</Button></>}>
       <p className="kst-p">{t("studio.serverPack.lead")}</p>
       {local.length === 0 ? <p className="kst-p kst-dim">{t("studio.server.none")}</p>
         : <Select value={target?.id ?? ""} onChange={setPick} aria-label={t("studio.server.pick")} options={local.map((s) => ({ value: s.id, label: s.name }))} data-testid="studio-server-pick" />}
       {plan.isLoading && <p className="kst-p kst-dim">{t("studio.serverPack.checking")}</p>}
-      {p && <PackPlanPreview plan={p} testid="studio-server-pack" />}
+      {p && target && <PackPlanPreview plan={p} server={target.id} onLeave={onClose} testid="studio-server-pack" />}
       <AskHost />
     </Modal>
   );

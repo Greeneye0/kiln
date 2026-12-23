@@ -19,7 +19,7 @@
 import type {
   Activation, BuiltPack, CrucibleInstallRequest, CrucibleInstallResult, CruciblePack, CruciblePreview, CrucibleShareRequest, CrucibleShareResult,
   CrucibleChecks, CrucibleShared, CrucibleStatus, CrucibleTrust, CrucibleUpdate, CrucibleUpdatePlan, CrucibleUpdateRequest, CrucibleUpdateResult, CrucibleVersion,
-  ImportReport, KilnError, LibraryEntry, LibraryRef, ModKind, PackIndex, PackInstallRequest, PackInstallResult, PackInstance, PackLacking, PackMod, PackPreview,
+  ImportReport, KilnError, LibraryEntry, LibraryRef, ModKind, PackIndex, PackInstallRequest, PackInstallResult, PackInstance, PackLacking, PackMod, PackPreview, PackServerInstallPlan,
   PackQueued, PackRepairResult, PackUpdateOutcome, PackUpdatePlan, OwnPack, OwnUpdateResult, PlayersPackPlan, Profile, SaveBackup,
 } from "./commands";
 import { MOD_KINDS, emptyMods } from "./kinds";
@@ -154,6 +154,9 @@ let codeSeq = 0;
 const requests: { cmd: string; args: unknown }[] = [];
 
 const latest = (p: MockPack) => p.versions.at(-1)!;
+/** What a server's Kiln says to a pack, when a test sets it (setServerKiln); else a Kiln as new as the launcher's. */
+const serverFits = new Map<string, PackServerInstallPlan["kiln"]>();
+const serverFitOf = (p: MockPack): PackServerInstallPlan["kiln"] => serverFits.get(p.pack.slug) ?? { ...fitOf(p), has: p.kilnOk === false ? "0.2.0-dev.30" : "0.2.0-dev.42" };
 const fitOf = (p: MockPack) => ({ needs: p.kiln ?? null, ok: p.kilnOk !== false });
 const passed = (): CrucibleChecks => ({ state: "done", full: true, ok: true, errors: [], warnings: [], notes: [], summary: { errors: 0, warnings: 0, notes: 0 } });
 /** Crucible's check per version (GET /codes' version.checks); a version not named here: passed. */
@@ -734,7 +737,7 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
       return d.startTask("crucible_server_preview", "Reading the Crucible pack " + p.pack.code, ["reading the pack", "downloading the server part"], () => ({
         preview: pv, gameSettings: true, settings: (pv.index.overrides ?? []).filter((o) => o.side !== "client").map((o) => o.path),
         plan: {
-          name: p.pack.title, version: v.version, running, leftOut: [], notNeeded: [], refused: [],
+          name: p.pack.title, version: v.version, running, leftOut: [], notNeeded: [], refused: [], kiln: serverFitOf(p),
           add: v.mods.filter((x) => x.kind === "kiln" || x.kind === "native").map((x) => ({ entry: refOf(x), name: x.name, action: "new", to: "kiln/" + (x.kind === "kiln" ? "mods" : "native") + "/" + x.id, side: "both", clients: "mod" })),
           remove: onServer.filter((x) => x.source && !v.mods.some((y) => y.id === x.id)).map((x) => ({ kind: x.kind ?? "kiln", folder: x.folder, id: x.id, name: x.name ?? x.id, version: x.version ?? null, byHand: false, serverOnly: false, offInProfile: false })),
         },
@@ -862,6 +865,8 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
       link: (url: string) => { links.push(url); d.emit("kiln://crucible-link", { count: links.length }); },
       /** The pack asks for a Kiln newer than this one from now on (null: no longer). */
       setKiln: (slug: string, range: string | null) => { const p = packs.find((x) => x.pack.slug === slug)!; p.kiln = range ?? undefined; p.kilnOk = range === null; },
+      /** The Kiln of the servers, held against this pack. */
+      setServerKiln: (slug: string, fit: PackServerInstallPlan["kiln"]) => { serverFits.set(slug, fit); },
       setOnline: (on: boolean) => { online = on; },
       setChecks: (versionId: string, c: CrucibleChecks) => { checks.set(versionId, clone(c)); },
       dropFromLibrary: (kind: ModKind, id: string) => { const i = d.library.findIndex((e) => e.kind === kind && e.id === id); if (i >= 0) d.library.splice(i, 1); },

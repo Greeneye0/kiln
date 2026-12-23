@@ -1788,6 +1788,50 @@ pub(crate) fn kiln_takes(range: &str, kiln: &str) -> bool {
     }
 }
 
+/// The Kiln versions a pack asks for, held against the Kiln on the server it goes on (never this launcher's).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerKilnFit {
+    pub needs: Option<String>,
+    /// The server's Kiln; `"unknown"`: its version cannot be told. None: the server has no Kiln.
+    pub has: Option<String>,
+    /// None: not known, the pack names versions and the server's is not known (or it has no Kiln). Such a pack may go on.
+    pub ok: Option<bool>,
+}
+
+fn server_kiln_fit(server: &Path, ix: &PackIndex) -> ServerKilnFit {
+    let has = server_kiln(server);
+    let known = has.as_deref().filter(|v| crate::semver::SemVersion::try_parse(v).is_some());
+    let ok = match ix.kiln.as_deref() {
+        None => Some(true),
+        Some(range) => known.map(|v| kiln_takes(range, v)),
+    };
+    ServerKilnFit { needs: ix.kiln.clone(), ok, has }
+}
+
+/// The Kiln in a server's folder here ([`crate::server::run::installed_kiln`]; a rented server's is in its copy). A core
+/// put over the one the installer wrote is not the version the receipt names: `"unknown"`.
+fn server_kiln(server: &Path) -> Option<String> {
+    const CORE: &str = "kiln/kiln-core.dll";
+    let version = crate::server::run::installed_kiln(server)?;
+    let core = server.join(CORE);
+    let written = crate::install::read_receipt(server).ok().flatten().and_then(|r| r.files.into_iter().find(|f| f.path == CORE));
+    let replaced = written.is_some_and(|f| core.is_file() && !crate::filecache::sha256(&core).is_ok_and(|sha| sha.eq_ignore_ascii_case(&f.sha256)));
+    Some(if replaced { "unknown".into() } else { version })
+}
+
+/// Refuses a pack whose `kiln` range the server's Kiln is known not to be in. The error's detail is
+/// `{kiln: ServerKilnFit}`.
+fn needs_the_servers_kiln(server: &Path, ix: &PackIndex) -> Result<()> {
+    let fit = server_kiln_fit(server, ix);
+    if fit.ok != Some(false) {
+        return Ok(());
+    }
+    Err(err(ErrorCode::Unsupported, format!("This pack needs Kiln {}, and this server has Kiln {}. Update Kiln on the server first.",
+        fit.needs.as_deref().unwrap_or_default(), fit.has.as_deref().unwrap_or_default()))
+        .with_detail(serde_json::json!({ "kiln": fit })))
+}
+
 // ================================================================================================= preview
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -3773,12 +3817,15 @@ pub struct ServerInstallPlan {
     pub plan: crate::server::manage::ExactPlan,
     /// Mods a server does not take (their kind has no server folder), by id.
     pub left_out: Vec<String>,
+    /// Whether the server's Kiln is new enough for the pack: when it is known not to be, [`install_server`] refuses it.
+    pub kiln: ServerKilnFit,
 }
 
 /// Puts the server part of a pack on a local server: its server mods (env.server not unsupported, optional ones as
 /// chosen) and the layer into the Library, then synced into the server's folders (kiln.server's sync: the launcher's
 /// mods there become exactly these; hand-placed folders stay), the overrides of both sides and the server side into
-/// `<server>/kiln/config`, the game settings into enshrouded_server.json (refused while it runs). With `modpack_out`, the
+/// `<server>/kiln/config`, the game settings into enshrouded_server.json (refused while it runs). A pack that needs a
+/// newer Kiln than the server has is refused before anything of it goes into the Library or onto the server. With `modpack_out`, the
 /// server modpack for players is built right after: the format-1 flow players already get through the join.
 pub fn install_server(dirs: &DataDirs, server: &crate::server::instance::ServerInstance, req: &ServerInstallRequest, progress: &mut dyn Progress)
     -> Result<ServerInstallResult> {
@@ -3790,7 +3837,7 @@ pub fn install_server(dirs: &DataDirs, server: &crate::server::instance::ServerI
     if req.settings && crate::server::run::status(server)?.pid.is_some() {
         return Err(err(ErrorCode::Conflict, "the server is running and rewrites its settings file: stop it first (or leave the game settings out)"));
     }
-    let (r, imported, refs, mut left_out) = server_part(dirs, req, progress)?;
+    let (r, imported, refs, mut left_out) = server_part(dirs, req, &|ix| needs_the_servers_kiln(&dir, ix), progress)?;
     // (0.2.0-dev.32.25 review) what can fail on the pack's content (an override that does not merge into the server's
     // config file, game settings its settings file does not take) fails here, before a mod comes off
     let overrides = merged_overrides(&dir.join("kiln/config"), &r, &|s| s.for_server())?;
@@ -3844,11 +3891,13 @@ pub fn install_server(dirs: &DataDirs, server: &crate::server::instance::ServerI
 
 /// The server part of a pack: fetched, its server mods (env.server not unsupported, optional ones as chosen) and the
 /// layer into the Library; the pack, what was imported, the entries for the server and the ids a server does not take.
-fn server_part(dirs: &DataDirs, req: &ServerInstallRequest, progress: &mut dyn Progress) -> Result<(ReadPack, Vec<LibraryRef>, Vec<LibraryRef>, Vec<String>)> {
+/// `fits` may refuse the pack before anything goes in.
+fn server_part(dirs: &DataDirs, req: &ServerInstallRequest, fits: &dyn Fn(&PackIndex) -> Result<()>, progress: &mut dyn Progress)
+    -> Result<(ReadPack, Vec<LibraryRef>, Vec<LibraryRef>, Vec<String>)> {
     let (zip_file, sha, _) = fetch(dirs, &req.source, req.allow_http, progress)?;
     let choices = req.optional.clone();
     let wanted = |m: &PackMod| placed_on_server(m, &choices);
-    let (r, imported) = import_pack(dirs, &zip_file, sha.as_deref(), &wanted, &|_| Ok(()), progress)?;
+    let (r, imported) = import_pack(dirs, &zip_file, sha.as_deref(), &wanted, fits, progress)?;
     let left_out: Vec<String> = r.index.mods.iter().filter(|m| m.env().server != Need::Unsupported && m.on(&choices) && !server_takes(m.kind)).map(|m| m.id.clone()).collect();
     let mut refs: Vec<LibraryRef> = r.index.mods.iter().filter(|m| wanted(m)).map(PackMod::library_ref).collect();
     if let Some(l) = &r.index.layer {
@@ -3886,12 +3935,13 @@ pub(super) fn plan_new_server(m: &PackMod, root: &Path, scratch: &Path) -> Resul
 
 /// (0.2.0-dev.32.25) What [`install_server`] would change on the server (the preview): the mods that go on or are
 /// updated, the launcher's mods the pack leaves out that come off (into the backups; the ones that change skill costs
-/// marked), and what the server does not take. The pack's mods go into the Library; the server does not change.
+/// marked), what the server does not take, and whether its Kiln is new enough. The pack's mods go into the Library; the server does not change.
 pub fn plan_server(dirs: &DataDirs, server: &crate::server::instance::ServerInstance, req: &ServerInstallRequest, progress: &mut dyn Progress)
     -> Result<ServerInstallPlan> {
-    let (r, _, refs, left_out) = server_part(dirs, req, progress)?;
+    let (r, _, refs, left_out) = server_part(dirs, req, &|_| Ok(()), progress)?;
+    let kiln = server_kiln_fit(server.local_dir()?, &r.index);
     let plan = crate::server::manage::exact_plan(dirs, server, &refs)?;
-    Ok(ServerInstallPlan { name: r.index.name.clone(), version: r.index.version.clone(), plan, left_out })
+    Ok(ServerInstallPlan { name: r.index.name.clone(), version: r.index.version.clone(), plan, left_out, kiln })
 }
 
 #[cfg(test)]

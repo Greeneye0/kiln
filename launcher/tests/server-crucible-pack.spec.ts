@@ -84,6 +84,42 @@ test("a Crucible code goes onto a stopped server from its Mods page: preview, tr
   expect(puts[0].args).toMatchObject({ serverId: "lab", versionId: "pv_cinder3", consent: true });
 });
 
+test("a pack that needs a newer Kiln than the server has stays off it; a server whose Kiln is not known says so", async ({ page }) => {
+  const serverKiln = (needs: string, has: string | null, ok: boolean | null) => page.evaluate((fit) =>
+    (window as unknown as { __kilnCrucibleMock: { setServerKiln: (slug: string, fit: unknown) => void } }).__kilnCrucibleMock.setServerKiln("cinder-trails", fit), { needs, has, ok });
+  const show = async () => {
+    await page.getByTestId("server-crucible-code").click();
+    await page.getByTestId("server-crucible-code-input").fill("K4TW-9XRB");
+    await page.getByTestId("server-crucible-open").click();
+    await expect(page.getByTestId("server-crucible-pack")).toContainText("Cinder Trails", LOAD);
+    await page.getByTestId("server-crucible-trust").check();
+  };
+  await open(page, "/servers/lab/overview");
+  await setRunning(page, false);
+  await go(page, "/servers/lab/mods");
+  await serverKiln(">=0.2.0-dev.42", "0.2.0-dev.33.20+20261210.1a2b3c4", false);
+  await show();
+  const old = page.getByTestId("server-crucible-kiln-old");
+  await expect(old).toContainText("Needs Kiln 0.2.0-dev.42 or newer. This server has Kiln 0.2.0-dev.33.20.");
+  await expect(page.getByTestId("server-crucible-put")).toBeDisabled();
+  await old.getByRole("button", { name: "Update Kiln" }).click();
+  await expect(page).toHaveURL(/#\/servers\/lab\/overview$/);
+  await expect(page.getByTestId("server-crucible-pack")).toHaveCount(0);
+  // not known: said, and the pack may go on
+  await go(page, "/servers/lab/mods");
+  await serverKiln(">=0.2.0-dev.42", "unknown", null);
+  await show();
+  await expect(page.getByTestId("server-crucible-kiln-unknown")).toHaveText("Needs Kiln 0.2.0-dev.42 or newer. Which Kiln this server has is not known.");
+  await page.getByTestId("server-crucible-other").click();
+  await serverKiln(">=0.2.0-dev.42", null, null);
+  await page.getByTestId("server-crucible-code-input").fill("K4TW-9XRB");
+  await page.getByTestId("server-crucible-open").click();
+  await expect(page.getByTestId("server-crucible-kiln-unknown")).toHaveText("Needs Kiln 0.2.0-dev.42 or newer. This server has no Kiln yet.", LOAD);
+  await page.getByTestId("server-crucible-trust").check();
+  await page.getByTestId("server-crucible-put").click();
+  await expect(page.getByText("Cinder Trails is on Lab server")).toBeVisible(LOAD);
+});
+
 test("a running server asks before it stops for a Crucible code, and a wrong code says so", async ({ page }) => {
   await open(page, "/servers/lab/overview");
   await setRunning(page, true);
