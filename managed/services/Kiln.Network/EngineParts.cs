@@ -174,7 +174,7 @@ internal static partial class NetEngine
         if (p.Parts.Hold is not null || p.State != NetPeerState.Connecting || PartsNow >= p.Parts.JoinDeadline || NetAdmission.IsLocalMachine(p) ||
             NetAdmission.InWorld(p) || !NetAdmission.CanHoldKilnPeers) return;
         // the longest a hold may last: this side's own deadline is shorter and ends it first
-        p.Parts.Hold = NetAdmission.HoldPeer(p, "kiln.network", "its Kiln handshake is still arriving", NetAdmission.MaxDeadline);
+        p.Parts.Hold = NetAdmission.HoldPeer(p, NetAdmission.Me, "its Kiln handshake is still arriving", NetAdmission.MaxDeadline);
     }
 
     private static void EndHold(NetPeer p)

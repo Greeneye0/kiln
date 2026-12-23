@@ -153,6 +153,55 @@ public sealed class AdmissionTests : IDisposable
         Assert.Contains(_net.Sent, s => Wire.DecodeReject(s.Frame).Reason.Contains("handshake"));
     }
 
+    // A handshake on its way in parts (NetEngine.HoldForParts) turns on "hold all", which holds every other joining player too.
+
+    [Theory]
+    [InlineData(0u, false)]                    // the gate would be off: nobody is held
+    [InlineData(0u, true)]
+    [InlineData(1u, true)]                     // it would hold clients without Kiln: a proved one passes
+    public void A_handshake_on_its_way_keeps_nobody_else_waiting(uint templates, bool proved)
+    {
+        NetAdmission.UpdateGate(true, false, templates);
+        var arriving = Up(A, held: true);
+        Up(B, held: true);
+        _net.Flags[A] |= NetNative.PeerProved;
+        if (proved) _net.Flags[B] |= NetNative.PeerProved;
+        using var hold = NetAdmission.HoldPeer(arriving, "kiln.network", "its Kiln handshake is still arriving", Ten);
+        Assert.Equal(NetAdmission.GateHoldAll, _gate.Mode);
+        NetAdmission.Step(DateTime.UtcNow);
+        Assert.Equal([B], _gate.Released);
+    }
+
+    [Theory]
+    [InlineData(1u, false)]                    // a client without Kiln, or one that has not said so yet: judged as ever
+    [InlineData(0u, true)]                     // another requirement decides Kiln clients: it waits for its hello as ever
+    public void A_handshake_on_its_way_lets_nobody_in_early(uint templates, bool decides)
+    {
+        NetAdmission.UpdateGate(true, false, templates);
+        using var decider = decides ? NetAdmission.OnJoin("policy", _ => null) : null;
+        var arriving = Up(A, held: true);
+        Up(B, held: true);
+        if (decides) _net.Flags[B] |= NetNative.PeerProved;
+        using var hold = NetAdmission.HoldPeer(arriving, "kiln.network", "its Kiln handshake is still arriving", Ten);
+        NetAdmission.Step(DateTime.UtcNow);
+        Assert.Empty(_gate.Released);
+    }
+
+    [Fact]
+    public void A_player_whose_handshake_cannot_be_read_is_not_refused_because_another_ones_is_on_its_way()
+    {
+        NetAdmission.UpdateGate(true, false, 0);
+        var arriving = Up(A, held: true);
+        var other = Up(B, held: true);
+        _net.Flags[B] |= NetNative.PeerProved;
+        using var hold = NetAdmission.HoldPeer(arriving, "kiln.network", "its Kiln handshake is still arriving", Ten);
+        other.State = NetPeerState.Vanilla;
+        NetAdmission.DecideVanilla(other, false, "unused", DateTime.UtcNow);
+        NetAdmission.Step(DateTime.UtcNow);
+        Assert.Equal(NetPeerState.Vanilla, other.State);
+        Assert.Equal([B], _gate.Released);
+    }
+
     private sealed class OffThreadBackend : IKilnBackend
     {
         public string Version => "test";

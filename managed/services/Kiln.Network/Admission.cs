@@ -91,7 +91,8 @@ internal static class NetAdmission
     // kiln_net.h: the gate mode that holds every peer, proved ones too, and its caps bit (kiln.net 0.2.0-dev.28)
     internal const uint GateHoldAll = NetNative.GateHoldAll, GateCanHoldAll = NetNative.GateCanHoldAll;
 
-    private const string Me = "kiln.network";
+    /// <summary>Kiln.Network itself. Its only hold on a peer is for a handshake that is still arriving (NetEngine.HoldForParts).</summary>
+    internal const string Me = "kiln.network";
 
     /// <summary>Capability rows: the controller decides joins here (a server role, kiln.net, net.gate), and kiln.net
     /// can hold Kiln clients (hold all).</summary>
@@ -221,6 +222,7 @@ internal static class NetAdmission
     private static bool _modListKnown, _builtInRefuse;
     private static uint _kilnTemplates;
     private static uint _mode = uint.MaxValue;
+    private static uint _lowerMode = NetNative.GateHold;  // the mode while no Kiln client has to be decided
     private static bool _stopping;
 
     // ---- the gate: every native gate, release and kick call of Kiln.Network goes through here ----
@@ -465,10 +467,22 @@ internal static class NetAdmission
     {
         get
         {
+            lock (Lock)
+                if (PeerHolds.Count > 0) return true;
+            return DecidesKilnPeers;
+        }
+    }
+
+    /// <summary><see cref="HoldsKilnPeers"/> without the holds for a handshake that is still arriving: such a hold is about its own peer
+    /// alone, and no other joining player waits for it or is refused because of it.</summary>
+    private static bool DecidesKilnPeers
+    {
+        get
+        {
             // Ending a hold can lower the native mode between ticks. Both lower modes release proved peers.
             if (VoxelStoreGate.HoldForCompatibility || VoxelStoreGate.OverVanillaEnvelope) return true;
             lock (Lock)
-                if (JoinHolds.Count > 0 || PeerHolds.Count > 0 || Deciders.Count > 0 || Protocols.Count > 0) return true;
+                if (JoinHolds.Count > 0 || Deciders.Count > 0 || Protocols.Count > 0 || PeerHolds.Any(h => h.Holder != Me)) return true;
             var now = DateTime.UtcNow;
             return NetEngine.ServerPeers().Any(p => (p.State == NetPeerState.Rejected || p.KickAt != null) && !NoLongerHolds(p, now));
         }
@@ -487,9 +501,8 @@ internal static class NetAdmission
         _modListKnown = modListKnown;
         _builtInRefuse = builtInRefuse;
         _kilnTemplates = kilnTemplates;
-        var refuse = VanillaRefused(builtInRefuse, out _);
-        var mode = (_stopping || HoldsKilnPeers) && CanHoldKilnPeers ? GateHoldAll : VanillaGate.GateMode(modListKnown, refuse || _stopping, kilnTemplates);
-        SetMode(mode);
+        _lowerMode = VanillaGate.GateMode(modListKnown, VanillaRefused(builtInRefuse, out _) || _stopping, kilnTemplates);
+        SetMode((_stopping || HoldsKilnPeers) && CanHoldKilnPeers ? GateHoldAll : _lowerMode);
     }
 
     /// <summary>The gate before the first server pass: hold until the mod list is known.</summary>
@@ -594,11 +607,18 @@ internal static class NetAdmission
         NetLibrarySession.Reserved?.Step(now);
         Expire(now);
         var holdAll = Gate.Read().Mode == GateHoldAll;
+        // "hold all" only for a handshake that is still arriving: kiln.net would let every other peer go that its lower mode does
+        uint? lower = holdAll && !DecidesKilnPeers ? _lowerMode : null;
         foreach (var p in NetEngine.ServerPeers())
         {
             if (p.HeldSince == null || InWorld(p) || p.KickAt != null || p.State is NetPeerState.Rejected or NetPeerState.Closed) continue;
             bool pending;
             lock (Lock) pending = PendingVanilla.Contains(p.Id);
+            if (lower is { } mode && !pending && p.State != NetPeerState.Ready && (mode == NetNative.GateOff || Proved(p)) && MayRelease(p, out _))
+            {
+                Release(p);
+                continue;
+            }
             if (!(pending || (holdAll && p.State == NetPeerState.Ready))) continue;
             if (pending && IncompleteHandshake(p))
             {
@@ -636,7 +656,9 @@ internal static class NetAdmission
     internal static int Kick(NetPeer p, uint reason) => Gate.Kick(p.Id, reason);
 
     private static bool IncompleteHandshake(NetPeer p) =>
-        p.State != NetPeerState.Ready && HoldsKilnPeers && ((NetNative.Info(p.Id)?.Flags ?? 0) & NetNative.PeerProved) != 0;
+        p.State != NetPeerState.Ready && DecidesKilnPeers && Proved(p);
+
+    private static bool Proved(NetPeer p) => ((NetNative.Info(p.Id)?.Flags ?? 0) & NetNative.PeerProved) != 0;
 
     /// <summary>Whether no hold keeps <paramref name="p"/> out right now (<paramref name="holder"/>: the first that does).</summary>
     internal static bool MayRelease(NetPeer p, out string? holder)
@@ -792,6 +814,7 @@ internal static class NetAdmission
             LoggedHolder.Clear();
         }
         _mode = uint.MaxValue;
+        _lowerMode = NetNative.GateHold;
         _modListKnown = _builtInRefuse = false;
         _kilnTemplates = 0;
         _stopping = false;
