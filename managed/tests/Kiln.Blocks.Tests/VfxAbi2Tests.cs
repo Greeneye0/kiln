@@ -149,6 +149,12 @@ public sealed class VfxAbi2Tests
     {
         foreach (var name in VfxParameterBlock.Names.Skip(1))
         {
+            // number0 to number7 are no factors: any finite number is one
+            if (name.StartsWith("number", StringComparison.Ordinal) && float.IsFinite(value))
+            {
+                VfxParameterBlock.Of(new Dictionary<string, VfxValue> { [name] = value }, (field, why) => new ArgumentException(why, field));
+                continue;
+            }
             var error = Assert.Throws<ArgumentException>(() => VfxParameterBlock.Of(
                 new Dictionary<string, VfxValue> { [name] = value }, (field, why) => new ArgumentException(why, field)));
             Assert.Equal(name, error.ParamName);

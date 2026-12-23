@@ -287,14 +287,17 @@ fn block_generated_items_keep_profile_dependency_checks() {
 #[test]
 fn a_vfx_blocks_numbers_are_parameters() {
     let dir = tmp("vfx-numbers");
-    lint_as(&dir, "kiln.mod.json", r#"{ "id": "fx", "version": "1.0.0", "apiVersion": "0.2", "license": "MIT" }"#);
-    let blocks = |parameters: &str| {
-        format!(r##"{{ "format": 1, "vfx": {{ "spark": {{ "particles": [ {{ "burst": 1 }} ] }} }},
-  "statuses": {{ "s": {{ "name": "S", "seconds": 1, "vfx": {{ "name": "spark", "parameters": {parameters} }} }} }} }}"##)
+    std::fs::create_dir_all(dir.join("blocks")).unwrap();
+    std::fs::write(dir.join("kiln.mod.json"), r#"{ "id": "fx", "version": "1.0.0", "apiVersion": "0.2", "license": "MIT" }"#).unwrap();
+    let lint = |parameters: &str| {
+        let blocks = format!(r##"{{ "format": 1, "vfx": {{ "spark": {{ "particles": [ {{ "burst": 1 }} ] }} }},
+  "statuses": {{ "s": {{ "name": "S", "seconds": 1, "vfx": {{ "name": "spark", "parameters": {parameters} }} }} }} }}"##);
+        std::fs::write(dir.join("blocks/a.json"), blocks).unwrap();
+        run(&[dir.clone()], &opts())
     };
-    let r = lint_as(&dir, "blocks/a.json", &blocks(r##"{ "color": "#ffffff", "number0": 2.5, "number7": -40 }"##));
+    let r = lint(r##"{ "color": "#ffffff", "number0": 2.5, "number7": -40 }"##);
     assert!(codes_of(&r, "KL321").is_empty(), "{}", r.to_text());
-    let r = lint_as(&dir, "blocks/a.json", &blocks(r#"{ "number8": 1 }"#));
+    let r = lint(r#"{ "number8": 1 }"#);
     let found = codes_of(&r, "KL321");
     assert_eq!(found.len(), 1, "{}", r.to_text());
     assert!(found[0].2.ends_with("it has color, size, speed, brightness, count and number0 to number7"), "{}", found[0].2);

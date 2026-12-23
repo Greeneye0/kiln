@@ -556,6 +556,8 @@ static void test_param_reads(const uint8_t known[16], const uint8_t known2[16]) 
         auto pt = at(known2, -1);
         const KilnVfx t = core_play(1, &pt);
         ticks(1);
+        const uint8_t even[4] = {};  // four equal bytes from the first read on: the VFX's own magenta has two kinds
+        core_set_param(t, color, kColor, even, 4);
         std::atomic<bool> stop{false};
         std::atomic<int> torn{0}, reads{0}, last{0};
         std::thread setter([&] {

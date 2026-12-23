@@ -190,11 +190,12 @@ class Context(unittest.TestCase):
             code, report = hooks.build_and_link(source)
             self.assertEqual(report["hooks"], ["update", "draw"])
             w = world(Sim(code), [6.0, 0.8, 0.4])
+            w.set_frame(camera_position=(0.0, 0.0, -20.0))   # looking along +z at the effect: the second example hides what is too near
             w.set_play(numbers=(1.0, 0.5))
             for _ in range(10):
                 w.tick()
                 w.check()
-            self.assertEqual(len(w.draws()), 24)
+            self.assertEqual(len(w.draws()), 24, source.splitlines()[0])
 
 
 @unittest.skipUnless(hooks.HAVE_GLSLANG, "glslangValidator not installed")
