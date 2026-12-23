@@ -118,7 +118,7 @@ export function preStartLine(prep: PreStart): string {
 /** "Starting Kiln's services: kiln-vfx, building 85 materials (14 of 31)". */
 export function stepLine(s: StartStep, prep?: PreStart | null): string {
   // kiln-eml's own progress is the detail of the early plugins (it is the finer source there)
-  if (s.id === "early-plugins" && prep) return preStartLine(prep).replace(/\.$/, "");
+  if (s.id === "early-plugins" && prep) return preStartLine(prep).replace(/[.。]$/, "");
   const detail = s.detail ? s.detail.replace(/: /g, ", ") : "";
   const counted = s.id !== "cook" && !!s.total;
   const done = Math.min(s.done ?? 0, s.total ?? 0), total = s.total;

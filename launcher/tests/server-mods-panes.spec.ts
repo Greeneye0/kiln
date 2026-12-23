@@ -163,7 +163,7 @@ test("removing a mod that changes skill costs warns first and offers to keep it"
   const ask = page.getByRole("dialog", { name: "Remove from Lab server?" });
   await expect(ask).toBeVisible();
   await expect(ask.getByTestId("mods-ask")).toContainText("Free Airborne Architect changes skill costs");
-  await expect(ask.getByTestId("mods-ask")).toContainText("Players whose talent trees rely on this mod's cheaper skills will have their whole tree reset by the game when they next join.");
+  await expect(ask.getByTestId("mods-ask")).toContainText("Players whose skill trees rely on this mod's cheaper skills will have their whole tree reset by the game when they next join.");
   await expect(ask.getByTestId("ask-keep")).toHaveText("Keep the mod");
   await expect(ask.getByTestId("ask-yes")).toHaveText("Remove anyway");
   await shot(ask, "server-mods-skill-costs");
@@ -303,7 +303,7 @@ test("Match a profile shows what goes on and comes off, with the skill-cost and 
   await expect(isle.getByRole("switch")).toBeChecked();
   await expect(architect).toHaveAttribute("data-default", "off");
   await expect(architect.getByRole("switch")).not.toBeChecked();
-  await expect(architect.locator('[data-warn="skill-costs"]')).toContainText("Players whose talent trees rely on this mod's cheaper skills will have their whole tree reset by the game when they next join.");
+  await expect(architect.locator('[data-warn="skill-costs"]')).toContainText("Players whose skill trees rely on this mod's cheaper skills will have their whole tree reset by the game when they next join.");
   await expect(preview.locator('li[data-match="remove:kiln-admin"]')).toHaveCount(0);
   await shot(match, "server-mods-match");
 
@@ -370,7 +370,7 @@ test("a rented server asks the same before a mod that changes skill costs comes 
   };
   await remove();
   const ask = page.getByRole("dialog", { name: "Remove from GTX Ember?" });
-  await expect(ask.getByTestId("mods-ask")).toContainText("Players whose talent trees rely on this mod's cheaper skills will have their whole tree reset by the game when they next join.");
+  await expect(ask.getByTestId("mods-ask")).toContainText("Players whose skill trees rely on this mod's cheaper skills will have their whole tree reset by the game when they next join.");
   await ask.getByTestId("ask-keep").click();
   await expect(ask).toBeHidden();
   await expect(page.getByTestId("rented-plan").locator("li[data-op=remove]")).toHaveCount(0);

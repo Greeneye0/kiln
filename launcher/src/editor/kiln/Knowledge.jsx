@@ -79,7 +79,7 @@ export default function Knowledge({ model, setModel }) {
             <span className="k-label">{t('editor.knowledge.above')}</span><span className="k-mono">{above === '' ? t('editor.knowledge.allLevels') : above}</span>
           </button>
         ) : (
-          <label className="k-well compact" style={{ width: 168 }}><span className="k-label">{t('editor.knowledge.above')}</span>
+          <label className="k-well compact ke-know-level"><span className="k-label">{t('editor.knowledge.above')}</span>
             <input type="number" value={above} placeholder={t('editor.knowledge.allLevels')} onChange={(e) => filter(setAbove, e.target.value)} /></label>
         )}
         <span className="k-seg" role="radiogroup" aria-label={t('editor.knowledge.show')}>

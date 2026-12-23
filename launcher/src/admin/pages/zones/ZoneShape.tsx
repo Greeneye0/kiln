@@ -7,7 +7,7 @@
 import { Box, Circle } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useAdminQuery } from "../../../api/admin";
-import { useT } from "../../../i18n";
+import { formatLocale, useT } from "../../../i18n";
 import type { GameplayStatus } from "../../types";
 import { cx } from "../../ui";
 import { zoneShapesOf } from "../../zones";
@@ -225,7 +225,7 @@ export function BoxPlan({ size, onChange }: { size: Pick<BoxSize, "x" | "z">; on
 /** The box's size in words: "24 × 40 m, 30 m high · 960 m² of ground". */
 export function BoxReadout({ size }: { size: BoxSize }) {
   const t = useT();
-  return <p className="ka-zreadout" data-testid="zone-size-readout" aria-live="polite"><b>{boxText(size)}</b><span>{t("admin.zones.shape.area", { n: boxArea(size).toLocaleString() })}</span></p>;
+  return <p className="ka-zreadout" data-testid="zone-size-readout" aria-live="polite"><b>{boxText(size)}</b><span>{t("admin.zones.shape.area", { n: boxArea(size).toLocaleString(formatLocale()) })}</span></p>;
 }
 
 /** A box's size editor: its size in words, the plan view (the Zones page; the map has its own handles), a chip for each

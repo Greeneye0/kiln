@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { useAdminCall, useAdminQuery, useHasOp } from "../../api/admin";
 import { useT } from "../../i18n";
-import { NeedsOp, withAdmin } from "../common";
+import { NeedsOp, RowActionsSpace, withAdmin } from "../common";
 import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
 import { Choice, Stepper } from "../pick/controls";
@@ -95,10 +95,10 @@ function ActiveCard({ active, recent }: { active: RaidRun[]; recent: RaidRun[] }
       actions={active.length && canStop ? <Button size="s" variant="ghost" onClick={async () => {
         if (await confirm({ title: t("admin.raids.stopAllTitle"), body: <p>{t("admin.raids.stopBody")}</p>, ok: t("admin.raids.stop") })) stop.mutate({});
       }}>{t("admin.raids.stopAll")}</Button> : null}>
-      <Table aria-label={t("admin.raids.activeTitle")} rows={rows} rowKey={(r) => r.run} maxHeight={300}
+      <Table aria-label={t("admin.raids.activeTitle")} rows={rows} rowKey={(r) => r.run} maxHeight={300} scrollX
         empty={<EmptyState title={t("admin.raids.noneRunning")} hint={t("admin.raids.noneRunningHint")} />}
         columns={[
-          { key: "n", header: t("admin.raids.name"), render: (r) => <span><b>{r.name}</b> <span className="k-hint">{r.target}</span></span> },
+          { key: "n", header: t("admin.raids.name"), width: "minmax(160px, 1fr)", render: (r) => <span><b>{r.name}</b> <span className="k-hint">{r.target}</span></span> },
           { key: "p", header: t("admin.players.colState"), width: "120px", render: (r) => phaseBadge(r, t) },
           { key: "a", header: t("admin.spawners.alive"), width: "110px", align: "right", render: (r) => t("admin.raids.aliveOf", { alive: r.alive, total: r.total, killed: r.killed }) },
           {
@@ -106,7 +106,11 @@ function ActiveCard({ active, recent }: { active: RaidRun[]; recent: RaidRun[] }
               r.phase === "over" ? "-" : r.phase === "warning" ? t("admin.spawners.inDur", { dur: dur((r.startsAt - now) / 1000) }) : t("admin.raids.endsIn", { dur: dur((r.endsAt - now) / 1000) }),
           },
           { key: "e", header: "", width: "100px", render: (r) => (r.error ? <Badge tone="err">{r.error}</Badge> : null) },
-          ...(canStop ? [{ key: "x", header: "", width: "80px", render: (r: RaidRun) => (r.phase !== "over" ? <Button size="s" variant="ghost" onClick={() => stop.mutate({ id: r.run })}>{t("admin.raids.stop")}</Button> : null) }] : []),
+          ...(canStop ? [{
+            key: "x", header: <RowActionsSpace labels={[t("admin.raids.stop")]} />, width: "max-content", render: (r: RaidRun) => (r.phase !== "over"
+              ? <span className="ka-row-actions"><Button size="s" variant="ghost" onClick={() => stop.mutate({ id: r.run })}>{t("admin.raids.stop")}</Button></span>
+              : <RowActionsSpace labels={[t("admin.raids.stop")]} />),
+          }] : []),
         ]} />
     </Card>
   );
@@ -122,10 +126,10 @@ function RaidList({ raids, groups, onEdit }: { raids: Raid[]; groups: Group[]; o
   const remove = useAdminCall<RaidsList>("raids_remove", { invalidates: ["raids_list", "groups_list", "places_list"], onError: (e) => toastError(e) });
   return (
     <Card title={t("admin.raids.raidsTitle")} sub={t("admin.raids.raidsSub")} actions={canSet ? <Button size="s" disabled={!groups.length || raids.length >= LIMITS.raids} onClick={() => onEdit("new")}>{t("admin.raids.addRaid")}</Button> : null}>
-      <Table aria-label={t("admin.raids.raidsTitle")} rows={raids} rowKey={(r) => r.id} maxHeight={360}
+      <Table aria-label={t("admin.raids.raidsTitle")} rows={raids} rowKey={(r) => r.id} maxHeight={360} scrollX
         empty={<EmptyState title={t("admin.raids.noRaids")} hint={groups.length ? t("admin.raids.noRaidsHint") : t("admin.raids.groupsFirst")} />}
         columns={[
-          { key: "n", header: t("admin.raids.name"), render: (r) => <span><b>{r.name}</b> <span className="k-hint">{r.group} → {r.zone ?? r.place}</span></span>, sort: (a, b) => a.name.localeCompare(b.name) },
+          { key: "n", header: t("admin.raids.name"), width: "minmax(160px, 1fr)", render: (r) => <span><b>{r.name}</b> <span className="k-hint">{r.group} → {r.zone ?? r.place}</span></span>, sort: (a, b) => a.name.localeCompare(b.name) },
           {
             key: "s", header: t("admin.raids.schedule"), width: "190px", render: (r) =>
               !r.enabled ? <Badge>{t("admin.map.off")}</Badge>
@@ -134,7 +138,7 @@ function RaidList({ raids, groups, onEdit }: { raids: Raid[]; groups: Group[]; o
                     : <span>{t("admin.raids.everyN", { dur: dur(r.everyMinutes * 60) })} · {r.nextAt ? t("admin.spawners.inDur", { dur: dur((r.nextAt - now) / 1000) }) : "-"}</span>,
           },
           ...(canLaunch || canSet || canRemove ? [{
-            key: "x", header: "", width: "236px", align: "right" as const, render: (r: Raid) => (
+            key: "x", header: <RowActionsSpace edged={canLaunch && t("admin.raids.launch")} labels={[canSet && t("admin.spawners.edit"), canRemove && t("common.remove")]} />, width: "max-content", align: "right" as const, render: (r: Raid) => (
               <span className="ka-row-actions">
                 {canLaunch ? <Button size="s" disabled={!!r.running} loading={launch.isPending} onClick={async () => {
                   if (await confirm({ title: t("admin.raids.launchTitle", { name: r.name }), body: <p>{t("admin.raids.launchBody", { warn: r.warnSeconds })}</p>, ok: t("admin.raids.launch") })) launch.mutate({ id: r.id });
@@ -214,15 +218,15 @@ function GroupList({ groups, onEdit }: { groups: Group[]; onEdit: (g: Group | "n
     <Card title={t("admin.raids.groupsTitle")} sub={limitWords(LIMITS.groups, (max) => t("admin.raids.groupsSub", { n: groups.length, max }), () => t("admin.raids.groupsCount", { count: groups.length }))} actions={canSet ? <Button size="s" disabled={groups.length >= LIMITS.groups} onClick={() => onEdit("new")}>{t("admin.raids.addGroup")}</Button> : null}>
       <div className="k-stack">
         {groups.length && canLaunch ? <div className="ka-inline"><span className="k-hint">{t("admin.raids.launchAt")}</span><TargetSelect {...target} onChange={setTarget} /></div> : null}
-        <Table aria-label={t("admin.raids.groupsTitle")} rows={groups} rowKey={(g) => g.name} maxHeight={320}
+        <Table aria-label={t("admin.raids.groupsTitle")} rows={groups} rowKey={(g) => g.name} maxHeight={320} scrollX
           empty={<EmptyState title={t("admin.raids.noGroups")} hint={t("admin.raids.noGroupsHint")} />}
           columns={[
-            { key: "n", header: t("admin.raids.name"), render: (g) => <b>{g.name}</b>, sort: (a, b) => a.name.localeCompare(b.name) },
+            { key: "n", header: t("admin.raids.name"), width: "minmax(160px, 1fr)", render: (g) => <b>{g.name}</b>, sort: (a, b) => a.name.localeCompare(b.name) },
             // each line by what players call the creature (a template name only in the tooltip)
-            { key: "l", header: t("admin.raids.lines"), render: (g) => <span className="k-hint" title={g.lines.map((l) => `${l.count}× ${l.what}`).join(", ")}>{g.lines.map((l, i) => <span key={i}>{i ? ", " : ""}{l.count}× <Name label={creature(l.what)} />{l.level ? ` L${l.level}` : ""}</span>)}</span> },
+            { key: "l", header: t("admin.raids.lines"), width: "minmax(90px, 1fr)", render: (g) => <span className="k-hint" title={g.lines.map((l) => `${l.count}× ${l.what}`).join(", ")}>{g.lines.map((l, i) => <span key={i}>{i ? ", " : ""}{l.count}× <Name label={creature(l.what)} />{l.level ? ` L${l.level}` : ""}</span>)}</span> },
             { key: "s", header: t("admin.spawners.count"), width: "70px", align: "right", render: (g) => g.size ?? 0 },
             ...(canLaunch || canSet || canRemove ? [{
-              key: "x", header: "", width: "236px", align: "right" as const, render: (g: Group) => (
+              key: "x", header: <RowActionsSpace edged={canLaunch && t("admin.raids.launchNow")} labels={[canSet && t("admin.spawners.edit"), canRemove && t("common.remove")]} />, width: "max-content", align: "right" as const, render: (g: Group) => (
                 <span className="ka-row-actions">
                   {canLaunch ? <Button size="s" loading={launch.isPending} onClick={() => now(g)}>{t("admin.raids.launchNow")}</Button> : null}
                   {canSet ? <Button size="s" variant="ghost" onClick={() => onEdit(g)}>{t("admin.spawners.edit")}</Button> : null}

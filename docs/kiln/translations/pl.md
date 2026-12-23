@@ -10,7 +10,8 @@ Below: the choices the translation made, its glossary, and what a native speaker
 
 **Game terms follow Enshrouded's own Polish texts.** On 2026-12-06 the game terms were checked against the game's
 pl-PL text table (read from an installed client's `enshrouded.kfc`, the same texts Kiln reads at runtime): the
-"(game)" rows below are the game's wording; change them only if the game changes them.
+"(game)" rows below are the game's wording; change them only if the game changes them. On 2026-12-23 the launcher's
+item categories, world settings, difficulty levels and talent tree were brought to the same table.
 
 As of 2026-12-23, `launcher/src/i18n/pl.json` contains 10332 text values and `runtime/locales/pl.json` contains
 1513 text values (including additional Polish plural forms; in-game figures as of 2026-12-06). Every source text is translated: 0 of 9486 launcher texts and
@@ -89,14 +90,14 @@ X {x} · Z {z}, {name} ({id}), compass letters). Machine translation by an AI ag
 | workshop (world setting) | warsztat (game): "Prędkość produkcji warsztatu" |
 | recipe | receptura (game) |
 | equipment (worn gear) / inventory | wyposażenie / ekwipunek (game: "Ekwipunek" is the inventory screen) |
-| consumables | jednorazowe (shortened from the game's "Przedmioty jednorazowego użytku", loca ID 1601110851) |
+| consumables | przedmioty jednorazowego użytku (game, loca ID 1601110851) |
 | blueprints | schematy (game) |
 | durability | trwałość (game) |
 | grappling hook | hak z liną (game) |
 | Flame Altar | Ołtarz Płomienia (game) |
 | creative mode | tryb kreatywny |
 | guided checks | testy z przewodnikiem |
-| talent tree, respec | drzewko talentów, reset (umiejętności) |
+| skill tree (the English also says "talent tree"), respec | drzewko umiejętności (game), reset umiejętności |
 | XP | PD (punkty doświadczenia) (game) |
 | Gem Forge | Kuźnia klejnotów (game) |
 | the Flame / Flame level | Płomień / poziom Płomienia |
@@ -124,7 +125,13 @@ X {x} · Z {z}, {name} ({id}), compass letters). Machine translation by an AI ag
 | level cap / skill points | maksymalny poziom / punkty umiejętności (game) |
 | combat tally / kills / deaths | bilans walk / zabójstwa / śmierci |
 | data pack | paczka danych |
-| buffs / perks / gear | wzmocnienia (game) / atuty / sprzęt (game) |
+| buffs / perks / gear | wzmocnienia (game) / ulepszenia (game) / sprzęt (game) |
+| item categories | pancerz, klejnoty broni, dodatki, przedmiot kolekcjonerski, przedmiot ozdobny (game) |
+| villagers / wildlife | wieśniacy / dzikie zwierzęta (game) |
+| body type (character creator) | budowa ciała (game) |
+| difficulty level and its choices | Poziom trudności: Domyślny, Relaks, Trudny, Przetrwanie, Własny (game) |
+| set as preferred spawn altar | ustawić jako preferowany ołtarz odrodzenia (game) |
+| Embervale | Dolina Żaru (game); the product "Embervale Toolkit" keeps its name |
 | web panel | panel webowy |
 | step (server tick) / uptime | krok / czas działania |
 | key bindings (in-game page title) | Funkcje przycisków (game, "Keybindings") |
@@ -148,11 +155,14 @@ X {x} · Z {z}, {name} ({id}), compass letters). Machine translation by an AI ag
 | Add a game / Add a Non-Steam Game (Steam's labels) | Dodaj grę / Dodaj grę spoza Steam |
 
 ## Please check
-1. **Game terms** now follow Enshrouded's Polish texts (see the "(game)" rows): Mgła, ocalali, rarity names,
-   attributes, skill-tree classes, and the world settings in `admin.gameSettings` where the game has a label for them.
-   Settings with no game label kept Kiln's wording: "Pogoda", "Osłabienie z głodu" (the game's closest is "Tryb śmierci
-   głodowej"), "Zdobywane surowce", "Premia zagrożenia", "Siła klątwy", and the tombstone options. Is "Tier" (save editor
-   item filter) better as a Polish word?
+1. **Game terms** follow Enshrouded's Polish texts (see the "(game)" rows): Mgła, ocalali, rarity names, attributes,
+   skill-tree classes, item categories, difficulty levels and the world settings in `admin.gameSettings`. No game
+   text was found for the tombstone options ("Dodaj materiały z plecaka", "Wszystko", "Bez nagrobka"). Is "Tier" (save
+   editor item filter) better as a Polish word?
+   Words we kept beside the game's: "Szablon" for a character preset (the game's "Gotowe ustawienia" reads badly with
+   a number, "Szablon 3"); "Wieśniacy" for the creature group, where the game's own "Villagers" label says
+   "Mieszczanie" and most of its other texts say "wieśniacy"; nouns for the zone permissions ("Budowanie",
+   "Rozbiórka", "Wytwarzanie"; the game has imperatives); "Kula" (the game: "Sfera").
 2. **DLSS modes**: the game table confirms Jakość (loca ID 1442456054), Wydajność (952609214), Ultrawydajność
    (318966959) and Ultrajakość (3956544914). Kiln uses Zrównoważony for Balanced; the table also has "Balance" →
    "Równowaga" (1905947454), but its menu context was not verified. Please check the Balanced label in the actual game menu
@@ -183,6 +193,8 @@ X {x} · Z {z}, {name} ({id}), compass letters). Machine translation by an AI ag
     "DO INSTALACJI" (the pill of an update that is ready) and "U każdego własna" (a config each player keeps on their own PC).
 
 ## Labels longer than about 130% of English
+The game's own long names: "Przedmioty jednorazowego użytku" (Consumables), "Surowe warunki pogodowe" (Harsh weather occurrences),
+"Częstotliwość ataków wrogów" (Enemy attack frequency), "Utrata łupów przy śmierci" (Loot loss on death).
 Most are common Polish phrases with no shorter natural form: "Uruchom ponownie" (Restart), "Kopie zapasowe" (Backups),
 "Konfiguracje" (Configs), "Przywoływanie" (Spawn), "Punkt trasy" (Waypoint), "Przygotuj ponownie" (Cook again),
 "Najczęściej polecane" (Most endorsed), "Aktualizuj" (Update), "Testy z przewodnikiem" (Guided checks), "Tryb kreatywny"

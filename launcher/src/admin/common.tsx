@@ -151,6 +151,19 @@ export function CoordInputs({ value, onChange, idPrefix, what }: { value: CoordT
   );
 }
 
+/** The room of a row's buttons (.ka-row-actions) where a table's `max-content` column has none: in the head, and in a row
+ *  without them. The buttons' words with their look, neither seen nor reachable. The head and each row are grids of their
+ *  own, so the column is equally wide in all of them only while these are the words of the other rows' buttons. `edged`: the
+ *  word of a first button that is not a ghost. */
+export function RowActionsSpace({ edged, labels }: { edged?: string | false; labels: (string | false)[] }) {
+  return (
+    <span className="ka-row-actions ka-row-actions-space" aria-hidden="true">
+      {edged ? <span className="k-btn k-btn-s">{edged}</span> : null}
+      {labels.map((label, i) => (label ? <span key={i} className="k-btn k-btn-s k-btn-ghost">{label}</span> : null))}
+    </span>
+  );
+}
+
 // ---------------------------------------------------------------- validation (extensions/kiln.py)
 
 export const STEAM_ID = /^\d{17}$/;
