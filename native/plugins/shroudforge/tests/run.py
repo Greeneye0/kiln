@@ -150,6 +150,14 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
         if verify:
             verify(status, calls, result.stdout.decode(errors='replace'))
         print('PASS', name)
+    # KR-MYH9: the startup preparation can take minutes with nothing on screen: Kiln's progress window says what it is
+    # doing for as long as it runs (the core shows it after 2 s), and is gone before the runtime starts
+    def progress_line(status, calls, out):
+        assert calls.count('progress-begin') == calls.count('progress-end') == 1, calls
+        assert calls.index('progress-begin') < calls.index('prepare') < calls.index('progress-end') < calls.index('create'), calls
+        assert re.search(r'\[fake kiln\.progress\] title: .*ShroudForge', out), out
+        assert re.search(r'\[fake kiln\.progress\] task 7 line: .+ \(0 of 0\)', out), out
+    case('progress-line', extra_env={'KILN_SF_PROGRESS': '1'}, verify=progress_line)
     case('installed-corrupt', installed='corrupt')
     case('prepare-fails', installed='corrupt', extra_env={'KILN_SF_FAIL_PREPARE': '1'})
     case('installed-bad-abi', installed='bad-abi')

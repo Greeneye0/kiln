@@ -19,6 +19,7 @@
 #include "services/kiln_hooks.h"
 #include "services/kiln_launch.h"
 #include "services/kiln_profile.h"
+#include "services/kiln_progress.h"
 #include "services/kiln_ui.h"
 static std::filesystem::path game;
 static KilnResult path(int32_t kind, char* out, size_t cap, size_t* len) {
@@ -430,7 +431,28 @@ static KilnResult c_report(KilnOwner owner, KilnStr name, uint32_t state, uint32
     return KILN_OK;
 }
 static KilnCapsApi fake_caps{};
+// A fake kiln.progress (with KILN_SF_PROGRESS): begin and end go into the call log beside the fake runtime's calls, the
+// words to stdout.
+static uint64_t pg_begin(KilnStr title) {
+    mark("progress-begin");
+    std::printf("[fake kiln.progress] title: %.*s\n", int(title.len), title.ptr);
+    return 7;
+}
+static void pg_update(uint64_t task, KilnStr line, uint64_t done, uint64_t total) {
+    std::printf("[fake kiln.progress] task %llu line: %.*s (%llu of %llu)\n", (unsigned long long)task, int(line.len), line.ptr,
+                (unsigned long long)done, (unsigned long long)total);
+}
+static void pg_end(uint64_t task) { mark(task == 7 ? "progress-end" : "progress-end-of-another-task"); }
+static KilnProgressApi fake_progress{};
 static const void* service(KilnStr name, uint32_t min) {
+    if (text(name) == KILN_PROGRESS_SERVICE) {
+        if (!GetEnvironmentVariableW(L"KILN_SF_PROGRESS", nullptr, 0) || min > KILN_PROGRESS_VERSION) return nullptr;
+        fake_progress.header = {sizeof fake_progress, KILN_PROGRESS_VERSION};
+        fake_progress.begin = pg_begin;
+        fake_progress.update = pg_update;
+        fake_progress.end = pg_end;
+        return &fake_progress;
+    }
     if (text(name) == KILN_LAUNCH_SERVICE) return launch_table();  // like the core, in every view
     if (text(name) == KILN_CAPS_SERVICE) {
         if (!GetEnvironmentVariableW(L"KILN_SF_SFI", nullptr, 0) || min > KILN_CAPS_VERSION) return nullptr;

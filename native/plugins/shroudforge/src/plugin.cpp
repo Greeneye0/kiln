@@ -76,6 +76,8 @@
 #include "kfc_host.h"
 #include "services/kiln_eml.h"
 #include "services/kiln_launch.h"
+#include "services/kiln_progress.h"
+#include "startup_wait.h"
 
 #include <psapi.h>
 
@@ -1486,7 +1488,17 @@ void KILN_CALL on_ready(void*) {
     const auto t0 = std::chrono::steady_clock::now();
     const auto started = static_cast<int64_t>(std::time(nullptr));
     bool prepared = false;
-    invoke(prepare, &prepared, g_game.wstring().c_str());
+    {
+        // the call returns only when the pass is over: Kiln's window says what the start waits for (startup_wait.h)
+        const auto* progress = static_cast<const KilnProgressApi*>(
+            g_api->service(KilnStr{KILN_PROGRESS_SERVICE, sizeof(KILN_PROGRESS_SERVICE) - 1}, 1));
+        const auto words = startup_wait::text(GetUserDefaultUILanguage());
+        const auto str = [](const char* s) { return KilnStr{s, std::strlen(s)}; };
+        const uint64_t task = progress && progress->header.size >= offsetof(KilnProgressApi, step) ? progress->begin(str(words.title)) : 0;
+        if (task) progress->update(task, str(words.line), 0, 0);  // no total: the bar moves on its own
+        invoke(prepare, &prepared, g_game.wstring().c_str());
+        if (task) progress->end(task);
+    }
     const double prep_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     g_tail.poll();
     if (!prepared) {
