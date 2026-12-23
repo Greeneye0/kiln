@@ -4339,7 +4339,7 @@ void test_water_ends_a_flight() {
         h.tick(stopped ? 1 : 2);
         CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED && !flight_owns_body(3402));
     }
-    // A take-off asks for the ground itself: none is sent for a body that swims.
+    // A lift from the ground whose body slides into the water before the engine heard of it goes on from there.
     {
         Harness h;
         CHECK(h.register_flight());
@@ -4352,8 +4352,8 @@ void test_water_ends_a_flight() {
         body.actor_flags = kReadyBit;
         body.moves = kSwims;
         h.emitted.clear();
-        h.tick(5);
-        CHECK(h.emitted.empty() && h.read(a).phase == KILN_FLIGHT_TAKING_OFF);
+        h.tick();
+        CHECK(h.emitted.size() == 1 && h.emitted[0].name == "StartFlyingEvent" && h.read(a).phase == KILN_FLIGHT_TAKING_OFF);
     }
     // Where the game's layout doesn't match, and for a flight of the older calls, water is a fall as before.
     {
@@ -4376,6 +4376,112 @@ void test_water_ends_a_flight() {
         body.moves = kSwims;
         h.tick(3);
         CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY);
+    }
+}
+
+// Out of deep water: a body that swims or dives takes off as one that stands, in both styles.
+void test_take_off_out_of_the_water() {
+    constexpr uint8_t kFalls = 2, kFlies = 3, kSwims = 9, kDives = 10;
+    const auto afloat = [](Harness& h, KilnEntity id, uint8_t water) -> KilnFlightAuthority {
+        auto& body = h.add_entity(id);
+        body.actor_flags = kReadyBit;  // the water never raises the grounded flag
+        body.moves = water;
+        body.position = {0, -1.85, 0};
+        body.velocity = {3, 0, 0};
+        body.collider_ground_distance = 12;
+        return h.authority_of(h.grant_lease(id, KILN_CONTROL_ROLE_RIDDEN));
+    };
+    for (const uint8_t water : {kSwims, kDives}) for (const uint32_t style : {KILN_TAKE_OFF_LIFT, KILN_TAKE_OFF_RUNNING}) {
+        Harness h;
+        CHECK(h.register_flight());
+        h.tick();
+        const auto a = afloat(h, 3410, water);
+        auto& body = h.entities.at(3410);
+        const auto profile = h.momentum_profile();
+        CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED && h.read(a).take_off == KILN_FLIGHT_ACCEPTED);
+        const auto s = h.take_off(a, style, &profile);
+        CHECK(s.result == KILN_FLIGHT_ACCEPTED && s.phase == KILN_FLIGHT_TAKING_OFF);
+        h.emitted.clear();
+        CHECK(h.fly(a, {4, 9, 0}) == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        CHECK(h.emitted.size() == 1 && h.emitted[0].target == 3410);
+        CHECK(!h.emitted.empty() &&
+              h.emitted[0].name == (style == KILN_TAKE_OFF_LIFT ? "StartFlyingEvent" : "EnterFlyingStateEvent"));
+        if (style == KILN_TAKE_OFF_RUNNING) {  // the order counts in the very step that takes the body out of the water
+            h.invoke_store(false, 3410);
+            const auto up = h.invoke_store(true, 3410).velocity;
+            CHECK(up.x == 4 && up.y == 9 && up.z == 0);
+        }
+        // The engine flies it from here on, however deep it still is.
+        body.actor_flags = kReadyBit | kFlyingBit;
+        body.moves = kFlies;
+        CHECK(h.fly(a, {4, 9, 0}) == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE && h.read(a).result == KILN_FLIGHT_ACCEPTED && h.stops() == 0);
+        h.invoke_store(false, 3410);
+        CHECK(h.invoke_store(true, 3410).velocity.y == 9);
+        CHECK(h.air.size() == 1 && h.air[0].in_air == 1);
+    }
+    // An action that plays holds a lift back, as on the ground; the engine is asked again until it flies.
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        const auto a = afloat(h, 3411, kSwims);
+        auto& body = h.entities.at(3411);
+        const auto profile = h.hover_profile();
+        body.action_active = true;
+        CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_ACCEPTED);
+        h.emitted.clear();
+        h.tick(5);
+        CHECK(h.emitted.empty() && h.read(a).phase == KILN_FLIGHT_TAKING_OFF);
+        body.action_active = false;
+        h.tick(40);
+        CHECK(h.emitted.size() > 1 && h.emitted[0].name == "StartFlyingEvent");
+    }
+    // A lift that never came off is over in the water too, and the next one starts there.
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        const auto a = afloat(h, 3412, kSwims);
+        const auto profile = h.hover_profile();
+        CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_ACCEPTED);
+        h.tick(55, 12);
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_TIMED_OUT);
+        CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED && h.read(a).take_off == KILN_FLIGHT_ACCEPTED);
+        const auto s = h.take_off(a, KILN_TAKE_OFF_RUNNING, &profile);
+        CHECK(s.result == KILN_FLIGHT_ACCEPTED && s.phase == KILN_FLIGHT_TAKING_OFF);
+    }
+    // In a fall there is nothing to lift from; and the older call wants the ground, as it always did.
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        const auto a = afloat(h, 3413, kFalls);
+        const auto profile = h.hover_profile();
+        CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_NOT_READY);
+        h.entities.at(3413).moves = kSwims;
+        KilnFlightState s{};
+        s.size = sizeof s;
+        CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.result == KILN_FLIGHT_NOT_READY);
+        CHECK(!flight_owns_body(3413));
+        // Begun on the ground and pushed into the water, an older flight sends nothing either.
+        auto& body = h.entities.at(3413);
+        body.actor_flags = kReadyBit | kGroundedBit;
+        body.moves = 0;
+        CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+        body.actor_flags = kReadyBit;
+        body.moves = kSwims;
+        h.emitted.clear();
+        h.tick(5);
+        CHECK(h.emitted.empty() && h.inspect(a).phase == KILN_FLIGHT_TAKING_OFF);
+    }
+    // Where the game's layout doesn't match, Kiln can't see the water: only a take-off at a run starts there.
+    {
+        Harness h;
+        CHECK(h.register_flight(true, true, true, true, true, true, true, false));
+        const auto a = afloat(h, 3414, kSwims);
+        const auto profile = h.hover_profile();
+        CHECK(h.take_off(a, KILN_TAKE_OFF_LIFT, &profile).result == KILN_FLIGHT_NOT_READY);
+        CHECK(h.take_off(a, KILN_TAKE_OFF_RUNNING, &profile).result == KILN_FLIGHT_ACCEPTED);
     }
 }
 
@@ -5249,6 +5355,7 @@ int main() {
     test_over_but_in_the_air();
     test_knocked_down_while_landing();
     test_water_ends_a_flight();
+    test_take_off_out_of_the_water();
     test_flight_waits_for_a_body_that_is_not_ready();
     test_flight_ends_when_nobody_can_steer();
     test_landing_waits_for_a_body_that_is_not_ready();

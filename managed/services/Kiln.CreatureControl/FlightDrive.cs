@@ -228,8 +228,8 @@ public static unsafe partial class CreatureControl
     [RequiresCapability(Caps.FlightProfiles)]
     public static FlightState TakeOff(ControlLeaseSnapshot authority) => TakeOff(authority, default);
 
-    /// <summary>Takes off in a chosen way. The body is on the ground, or in a jump with <see cref="TakeOffStyle.Running"/>.
-    /// Since 0.2.0-dev.33.28.</summary>
+    /// <summary>Takes off in a chosen way. The body is on the ground, in deep water, or in a jump with
+    /// <see cref="TakeOffStyle.Running"/>. Since 0.2.0-dev.33.28.</summary>
     /// <remarks>Without a <see cref="FlightTakeOff.Profile"/> it also needs <c>creature_control.flight.profiles</c>. In the air
     /// it changes nothing: mode and limits hold until the body is on the ground again, and another mode answers
     /// <see cref="FlightResult.NotReady"/>. During a landing a take-off breaks it off, whatever mode it names, and the flight

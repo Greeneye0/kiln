@@ -20,10 +20,11 @@ public enum FlightMode
 public enum TakeOffStyle
 {
     /// <summary>The engine's take-off: it waits for the running action, plays the creature's take-off clip if it has one,
-    /// and flies when that is over, as <see cref="CreatureControl.StartFlight(ControlLeaseSnapshot)"/> does.</summary>
+    /// and flies when that is over, as <see cref="CreatureControl.StartFlight(ControlLeaseSnapshot)"/> does. From the ground,
+    /// or out of deep water while the creature swims or dives.</summary>
     Lift = 0,
-    /// <summary>The creature goes over into flight in the middle of its stride or of a jump, with the speed it has: no clip
-    /// of the engine, no waiting. The mod's velocity orders count from this step on.</summary>
+    /// <summary>The creature goes over into flight in the middle of its stride, of a jump or of a swim, with the speed it has:
+    /// no clip of the engine, no waiting. The mod's velocity orders count from this step on, in the water too.</summary>
     Running = 1,
 }
 
@@ -44,7 +45,7 @@ public readonly record struct FlightTakeOff
     /// does.</summary>
     public FlightMomentum? Momentum { get; init; }
 
-    /// <summary>Lift from a stand, or go over from a run or a jump.</summary>
+    /// <summary>Lift from a stand, or go over from a run or a jump. Out of deep water both work.</summary>
     public TakeOffStyle Style { get; init; }
 
     /// <summary>What the creature collides with in the air, or null for the upright shape it has on foot. It counts while

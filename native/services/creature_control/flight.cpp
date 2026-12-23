@@ -1308,7 +1308,9 @@ KilnResult begin_flight(KilnOwner owner, const KilnFlightAuthority* a, const Req
             const bool known = actor_flags(a->body.entity, &state);
             const bool anew = f->phase == FlightPhase::Grounded ||
                               (f->phase == FlightPhase::TimedOut && known &&
-                               ((state & kFlying) ? q.take_off : (q.take_off || f->newer) && (state & kGrounded)));
+                               ((state & kFlying) ? q.take_off
+                                                  : ((q.take_off || f->newer) && (state & kGrounded)) ||
+                                                        (q.take_off && in_water(a->body.entity))));
             if (!anew) {
                 if (q.take_off && f->phase == FlightPhase::Landing) {
                     // "Fly on", whatever mode it names: the flight stays in its own.
@@ -1335,7 +1337,10 @@ KilnResult begin_flight(KilnOwner owner, const KilnFlightAuthority* a, const Req
         out->result = KILN_FLIGHT_UNAVAILABLE;
         return KILN_OK;
     }
-    if (!running && !(flags & (kFlying | kGrounded))) {
+    // The engine's take-off asks for neither ground nor water, and once it flies the water has no hold on the body: the
+    // game picks the movement state "flying" before "swimming". start_flight keeps its rule.
+    const bool afloat = q.take_off && in_water(a->body.entity);
+    if (!running && !(flags & (kFlying | kGrounded)) && !afloat) {
         out->result = KILN_FLIGHT_NOT_READY;
         return KILN_OK;
     }
@@ -1750,8 +1755,10 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
             const bool steer = flying && (f.phase == FlightPhase::Airborne || touching_down ||
                                           (f.phase == FlightPhase::Landing && !f.landing.stop_sent));
             const bool start_due = !f.start_sent || (sim_ns >= f.last_start_ns && sim_ns - f.last_start_ns >= kTakeoffRetryNs);
-            const bool start = taking_off && !flying && grounded && !action && start_due &&
-                               collider_ready(f.authority.body.entity);
+            // A lift waits for the ground's first sample; a body that swims has none below it to wait for.
+            const bool start = taking_off && !flying && !action && start_due &&
+                               (grounded ? collider_ready(f.authority.body.entity)
+                                         : f.newer && in_water(f.authority.body.entity));
             // A velocity order holds for one step; one given while the engine's take-off ran holds for the first step in
             // the air. It asks nothing of the ground below.
             const bool ordered = steer && (f.phase == FlightPhase::Airborne || touching_down) && f.velocity_order &&
@@ -2073,8 +2080,9 @@ KilnResult read_whole(KilnOwner owner, const KilnFlightAuthority* a, KilnFlightR
         const uint32_t answer = body_answer(entity, &config, &state, &action);
         if (answer != KILN_FLIGHT_ACCEPTED) return answer;
         // In a jump only a take-off at a run can start.
-        return static_cast<uint32_t>((state & (kFlying | kGrounded)) || entry_available ? KILN_FLIGHT_ACCEPTED
-                                                                                        : KILN_FLIGHT_NOT_READY);
+        return static_cast<uint32_t>((state & (kFlying | kGrounded)) || entry_available || in_water(entity)
+                                         ? KILN_FLIGHT_ACCEPTED
+                                         : KILN_FLIGHT_NOT_READY);
     };
     std::lock_guard lock(flights_mu);
     Flight* f = flight_of(owner, *a);

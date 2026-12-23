@@ -221,7 +221,7 @@ if (CreatureControl.InspectFlight(authority) is { Result: FlightResult.Accepted,
 Since 0.2.0-dev.33.28 `TakeOff(authority, FlightTakeOff)` picks how to go up. `TakeOffStyle.Lift` is the takeoff described next.
 `TakeOffStyle.Running` puts a body that is walking, running or in a jump straight into flight with the speed it has, with
 no engine clip and no waiting for an action; velocity orders count from that step on. If it doesn't get into the air within
-ten steps, it is `Grounded` again. `TakeOff(authority)` without options is a lift into hover flight with the creature's own
+ten steps, it is `Grounded` again. Both also start [out of deep water](ride-seats.md#out-of-deep-water), which `StartFlight` doesn't. `TakeOff(authority)` without options is a lift into hover flight with the creature's own
 limits. A second flight from the ground may use another mode.
 
 **A lease of yours that is still Pending**, because nobody is near the creature for example, gets one answer from every

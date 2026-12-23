@@ -71,8 +71,8 @@ answer never says yes.
 **Taking off.** `TakeOffStyle.Lift` is the engine's own take-off: it waits for a running action and plays the creature's
 take-off clip if it has one. `TakeOffStyle.Running` goes over into flight in the middle of a stride or a jump, with the
 speed the creature has: no clip and no waiting, from a gallop, a stand or a jump. A velocity order counts from the step
-of `TakeOff` on. `Lift` needs the creature on the ground and answers `NotReady` while it falls or jumps; `Running` doesn't.
-If it doesn't get into the air, the phase goes back to `Grounded` and the ride goes on.
+of `TakeOff` on. `Lift` needs the creature on the ground or in deep water and answers `NotReady` while it falls or jumps;
+`Running` doesn't. If it doesn't get into the air, the phase goes back to `Grounded` and the ride goes on.
 
 **Steering.** Kiln's seat steers by default: the rider's `Move` input, turned by their camera, with `Jump` to climb and
 `Sneak` to descend. A mod's own order for a step wins over the seat's. Use the lease of the ride
@@ -178,6 +178,49 @@ private bool HitHard(RideSessionId ride)
 
 The `Paperwing` sample (`mods/samples/Paperwing`) puts this together: `/paperwing ride` takes off at a run, steers by
 looking and lands, and `/paperwing sky` carries its rider 80 m up.
+
+### Out of deep water
+
+A creature that swims or dives takes off like one that stands: `ReadFlight(ride).TakeOff` is `Accepted` there. Use `Running`
+and order the way up in the same step. The creature leaves the water with exactly that velocity, however deep it floats:
+from the next step on the game flies it, and the water neither holds, lifts nor slows it any more. It reads `Airborne` while
+its body is still under the surface.
+
+A flying creature has no weight, so a leap needs its own arc: up, over, down. Count the way up from where the creature
+floats, not from the surface: a horse's feet are almost 2 m down, so a ledge 1 m above the water is 3 m up. Don't use a clip
+that moves the creature by itself (root motion): the game then takes the clip's way and not yours.
+
+```csharp
+using System.Numerics;
+
+private const float Pull = 14;   // m/s², the weight this leap pretends to have
+private Vector3 _leap;
+
+// One beat of the wings, from the rider's jump key: about 4 m up. `ahead` is level and 1 long.
+private bool LeapOutOfTheWater(RideSessionId ride, Vector3 ahead)
+{
+    if (!Capabilities.Is("creature_control.flight") || !Capabilities.Is("creature_control.flight.ridden")) return false;
+    if (RideSeats.ReadFlight(ride).TakeOff != FlightResult.Accepted) return false;
+    if (RideSeats.TakeOff(ride, new FlightTakeOff { Style = TakeOffStyle.Running }).Result != FlightResult.Accepted) return false;
+    _leap = ahead * 5 + Vector3.UnitY * 11;
+    return KeepLeaping(ride, 0);  // counts from this step on
+}
+
+// Once every server step after that, until the reading says Grounded: on the ledge.
+private bool KeepLeaping(RideSessionId ride, float seconds)
+{
+    if (!Capabilities.Is("creature_control.flight") || !Capabilities.Is("creature_control.flight.landing")) return false;
+    if (CreatureControl.Inspect(RideSeats.Inspect(ride).Lease) is not { CanDrive: true } lease) return false;
+    _leap.Y -= Pull * seconds;
+    // On the way down: over the ledge it lands at a run; over the water it can't, and beats its wings again.
+    if (_leap.Y < 0 && RideSeats.ReadFlight(ride).Phase == FlightPhase.Airborne &&
+        RideSeats.Land(ride, new FlightLanding { Style = LandingStyle.Running }).Refusal == LandingRefusal.Water)
+        _leap.Y = 6;
+    return CreatureControl.DriveFlightVelocity(lease, new FlightVelocity(_leap, _leap)) == FlightResult.Accepted;
+}
+```
+
+Read in the game's code and tested against Kiln's own model of it; not seen in a running game yet.
 
 ### Moving the rider
 
