@@ -32,12 +32,14 @@ public sealed class KilnCookReports : Microsoft.Build.Utilities.Task
             try
             {
                 if (JsonNode.Parse(File.ReadAllText(file)) is not JsonObject report) continue;
+                var folders = Folders(report);
                 var changed = Shorten(report, "recipe", 2) | Shorten(report["manifest"], "file", 2)
                     | Shorten(report["game"], "kfc", 1) | Shorten(report["native"], "path", 1);
-                changed |= Scrub(report);
-                if (changed)
-                    File.WriteAllText(file, report.ToJsonString(new JsonSerializerOptions
-                        { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n");
+                changed |= Scrub(report, folders);
+                if (!changed) continue;
+                File.SetAttributes(file, FileAttributes.Normal);  // the staged copy of a read-only file is read-only
+                File.WriteAllText(file, report.ToJsonString(new JsonSerializerOptions
+                    { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n");
             }
             catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or ArgumentException)
             {
@@ -58,8 +60,34 @@ public sealed class KilnCookReports : Microsoft.Build.Utilities.Task
 
     private static bool IsFull(string path) => path.StartsWith('/') || path.StartsWith('\\') || (path.Length > 2 && path[1] == ':');
 
-    /// <summary>Home folders in any text become "~". Keys stay: a report's sources are read back by them.</summary>
-    private static bool Scrub(JsonNode node)
+    /// <summary>The mod's folder and the game's as this report names them, on any drive or share, each with what stands for it in a text: the
+    /// mod's own paths begin in the mod, the game's with "&lt;game&gt;" (as the cook writes them since 0.2.0-dev.33.28).</summary>
+    private static List<(Regex Folder, string Token)> Folders(JsonObject report)
+    {
+        var found = new List<(string Folder, string Token)>();
+        void Add(JsonNode? at, string key, int names, string token)
+        {
+            if (at is not JsonObject o || o[key] is not JsonValue v || !v.TryGetValue(out string? path) || !IsFull(path)) return;
+            var end = path.Length;
+            for (var i = 0; i < names && end > 0; i++) end = path.LastIndexOfAny(['/', '\\'], end - 1);
+            if (end > 1 && path[end - 1] != ':') found.Add((path[..end], token));  // no root
+        }
+        Add(report, "recipe", 2, "");
+        Add(report["game"], "kfc", 1, "<game>/");
+        return found.OrderByDescending(f => f.Folder.Length).Select(f => (Matcher(f.Folder), f.Token)).ToList();
+    }
+
+    /// <summary>A folder with the separator behind it, however its separators are written (an error message doubles a Windows path's).</summary>
+    private static Regex Matcher(string folder)
+    {
+        const string separator = @"[\\/]+";
+        var names = folder.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).Select(Regex.Escape);
+        return new Regex(@"(?<![\w-])" + (folder[0] is '/' or '\\' ? separator : "") + string.Join(separator, names) + separator,
+            RegexOptions.CultureInvariant | (folder[0] == '/' ? RegexOptions.None : RegexOptions.IgnoreCase));
+    }
+
+    /// <summary>The mod's and the game's folder leave any text, and home folders become "~". Keys stay: a report's sources are read back by them.</summary>
+    private static bool Scrub(JsonNode node, List<(Regex Folder, string Token)> folders)
     {
         var changed = false;
         var children = node switch
@@ -72,12 +100,12 @@ public sealed class KilnCookReports : Microsoft.Build.Utilities.Task
         {
             if (value is JsonValue v && v.TryGetValue(out string? text))
             {
-                var clean = Home.Replace(text, "~");
+                var clean = Home.Replace(folders.Aggregate(text, (t, f) => f.Folder.Replace(t, f.Token)), "~");
                 if (clean == text) continue;
                 set(clean);
                 changed = true;
             }
-            else if (value is not null) changed |= Scrub(value);
+            else if (value is not null) changed |= Scrub(value, folders);
         }
         return changed;
     }

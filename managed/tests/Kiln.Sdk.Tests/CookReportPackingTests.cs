@@ -80,6 +80,16 @@ public sealed class CookReportPackingTests : IDisposable
           "warnings": [ "not in C:\\Users\\Some Body\\AppData\\Local\\x" ], "ok": true }
         """;
 
+    // folders that are no home folder and still say who or where: a drive, a share, a disk mounted under the account's name
+    private const string OldDrive = """
+        { "recipe": "D:\\Clients\\Secret\\horse\\assets\\cook.json", "game": { "kfc": "\\\\nas\\games\\Enshrouded\\enshrouded.kfc" },
+          "warnings": [ "No such file: 'd:\\\\Clients\\\\Secret\\\\horse\\\\models\\\\a.glb'", "not in \\\\nas\\games\\Enshrouded\\enshrouded.kfc", "D:\\Clients\\Secret\\horse-art\\x" ] }
+        """;
+
+    private const string OldDisk = """
+        { "recipe": "/run/media/somebody/disk/horse/assets/cook.json", "warnings": [ "/run/media/somebody/disk/horse/models/a.glb: too big" ] }
+        """;
+
     private const string Clean = """{ "recipe": "assets/cook.json",   "game": { "kfc": "enshrouded.kfc" }, "ok": true }""";
 
     [Fact]
@@ -88,6 +98,9 @@ public sealed class CookReportPackingTests : IDisposable
         Write("mod/assets/cooked/cook-report.json", OldLinux);
         Write("mod/assets/cooked/impact/cook-report.json", OldWindows);
         Write("mod/assets/cooked/cook-report.looks.json", Clean);
+        Write("mod/assets/cooked/cook-report.soundcook.json", OldDrive);
+        Write("mod/assets/cooked/cook-report.modelcook.json", OldDisk);
+        File.SetAttributes(Path.Combine(_root, "mod/assets/cooked/cook-report.modelcook.json"), FileAttributes.ReadOnly);
         Write("mod/assets/cooked/a.bin", "abc");
         Write("mod/content/notes.json", """{ "from": "/home/somebody/x" }""");
 
@@ -107,6 +120,11 @@ public sealed class CookReportPackingTests : IDisposable
         Assert.Equal("not in ~\\AppData\\Local\\x", (string?)windows["warnings"]![0]);
         Assert.DoesNotContain("somebody", files["assets/cooked/cook-report.json"]);
         Assert.DoesNotContain("Some Body", files["assets/cooked/impact/cook-report.json"]);
+        var drive = JsonNode.Parse(files["assets/cooked/cook-report.soundcook.json"])!;
+        Assert.Equal(("assets/cook.json", "enshrouded.kfc"), ((string?)drive["recipe"], (string?)drive["game"]!["kfc"]));
+        Assert.Equal(new[] { @"No such file: 'models\\a.glb'", "not in <game>/enshrouded.kfc", @"D:\Clients\Secret\horse-art\x" },
+            drive["warnings"]!.AsArray().Select(w => (string?)w));
+        Assert.Equal("models/a.glb: too big", (string?)JsonNode.Parse(files["assets/cooked/cook-report.modelcook.json"])!["warnings"]![0]);
         // a clean report and every other file are packed byte for byte, and the author's own files are not written
         Assert.Equal(Clean, files["assets/cooked/cook-report.looks.json"]);
         Assert.Equal("""{ "from": "/home/somebody/x" }""", files["content/notes.json"]);
