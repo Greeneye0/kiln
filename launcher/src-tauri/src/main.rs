@@ -79,8 +79,19 @@ fn main() {
     if mcp_argument(&args) {
         std::process::exit(kiln_launcher_lib::mcp::bridge::main());
     }
+    if kiln_manage::cookclips::is_cli_arg(&args) {
+        std::process::exit(kiln_manage::cookclips::run_stdio());
+    }
     if let Ok(exe) = std::env::current_exe() {
         kiln_manage::server::run::set_ctrl_c_helper(exe);
+    }
+    let clips_exe = if cfg!(target_os = "linux") {
+        std::env::var_os("APPIMAGE").filter(|a| !a.is_empty()).map(std::path::PathBuf::from)
+    } else {
+        None
+    };
+    if let Some(exe) = clips_exe.or_else(|| std::env::current_exe().ok()) {
+        kiln_manage::cookclips::set_helper(exe);
     }
     // `--nxm <link>` (what Kiln registers as the nxm:// handler) or a bare `nxm://` argument: another game's link goes to
     // its mod manager and this process ends; one for this game is held for the window (given to it once the data folder's

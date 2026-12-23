@@ -427,6 +427,13 @@ impl CookTools {
                 None => cmd.env_remove("KILN_SOUNDCOOK"),
             };
         }
+        if let Some(h) = crate::cookclips::helper() {
+            if h.is_file() {
+                cmd.env("KILN_COOK_CLIPS", h);
+            } else {
+                cmd.env_remove("KILN_COOK_CLIPS");
+            }
+        }
         quiet(&mut cmd);
         cmd
     }

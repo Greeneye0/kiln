@@ -499,3 +499,35 @@ fn compiled_clips_match_python_byte_for_byte_and_refuse_unsupported() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cooktools_passes_registered_helper_and_drops_it_when_replaced() {
+    use kiln_manage::cookclips::set_helper;
+    use kiln_manage::cooktools::{CookTools, Python, Source};
+    use std::collections::HashMap;
+
+    let dir = std::env::temp_dir().join(format!("kiln-cook-clips-helper-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let fake_exe = dir.join("kiln-launcher");
+    std::fs::write(&fake_exe, b"bin").unwrap();
+
+    set_helper(fake_exe.clone());
+    let tools = CookTools {
+        root: repo_root(),
+        source: Source::Checkout,
+        python: Python { program: PathBuf::from("/usr/bin/python3"), version: (3, 14), zstd: "stdlib".into(), given: false },
+        sound_helper: None,
+    };
+    let cmd = tools.command("animcook").unwrap();
+    let env: HashMap<_, _> = cmd.get_envs().map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_os_string()))).collect();
+    assert_eq!(env.get("KILN_COOK_CLIPS"), Some(&Some(fake_exe.clone().into_os_string())));
+
+    // Simulate launcher replacing itself on Linux: the registered executable path disappears.
+    std::fs::remove_file(&fake_exe).unwrap();
+    let cmd2 = tools.command("animcook").unwrap();
+    let env2: HashMap<_, _> = cmd2.get_envs().map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_os_string()))).collect();
+    assert_eq!(env2.get("KILN_COOK_CLIPS"), Some(&None), "deleted helper path must be removed from KILN_COOK_CLIPS");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
