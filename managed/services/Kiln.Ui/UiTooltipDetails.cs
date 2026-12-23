@@ -89,7 +89,7 @@ public static partial class Ui
 }
 
 /// <summary>Word, then text-element wrapping to a measured width: a word longer than the width is split between text
-/// elements (graphemes), never inside one. Empty lines stay; the order stays.</summary>
+/// elements (graphemes), never inside one; Japanese and Chinese break at <see cref="LineBreaks"/>. Empty lines stay; the order stays.</summary>
 internal static class UiTooltipWrap
 {
     public static List<string> Wrap(IEnumerable<string> lines, float width, Func<string, float> measure)
@@ -103,8 +103,11 @@ internal static class UiTooltipWrap
                 continue;
             }
             var current = new StringBuilder();
-            foreach (var word in line.Split(' '))
+            foreach (var each in line.Split(' '))
             {
+                string word = each, before = current.ToString();
+                LineBreaks.Flow(output, ref before, ref word, width, measure);
+                current.Clear().Append(before);
                 var candidate = current.Length == 0 ? word : current + " " + word;
                 if (measure(candidate) <= width)
                 {

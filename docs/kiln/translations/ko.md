@@ -9,7 +9,7 @@ since then were translated the same way, with the game's own Korean words where 
 
 Below: the choices the translation made, its glossary, and what a native speaker should look at first.
 
-Files: `launcher/src/i18n/ko.json` (9,507 texts) and `runtime/locales/ko.json` (1,817 texts). Both are complete: no text
+Files: `launcher/src/i18n/ko.json` (9,507 texts) and `runtime/locales/ko.json` (1,818 texts). Both are complete: no text
 is left in English except product, tool, file and key names, which stay as they are by rule.
 language.name: 한국어. Plural forms: `other` only.
 
@@ -72,12 +72,13 @@ language.name: 한국어. Plural forms: `other` only.
 | step (server simulation) | 스텝 (스텝/초) | stop a server | 중지 (서버를 중지하세요) |
 | reset / default / undo / search | 초기화 / 기본값 / 실행 취소 / 검색 | refresh | 새로고침 |
 | needs restart (short tag) / restart | 재시작 필요 / 다시 시작 | discard | 버리기 |
-| Do not save / Off this start | 저장 금지 / 이번엔 꺼짐 (이번 실행에서 꺼짐) | stacks to | {count}개까지 중첩 |
+| Do not save (advice to the player) / Off this start | 저장하지 마세요 / 이번엔 꺼짐 (이번 실행에서 꺼짐) | stacks to | {count}개까지 중첩 |
 | server window | 서버 창 | the Gate (conflicts) | Gate |
-| HUD part / player bars / line box | HUD 요소 / 플레이어 막대 / 줄 상자 | Arrange the HUD | HUD 배치 |
+| HUD part / player bars / line box | HUD 요소 / 플레이어 막대 / 텍스트 상자 | Arrange the HUD | HUD 배치 |
 | Arrange on screen | 화면에서 배치 | snap | 맞춤 |
 | overlap / held (a live value) / effective | 겹침 / 고정 / 적용 중 | game record (two mods change it) | 게임 데이터 항목 |
 | HUD parts: Vitals, Hotbar, Loot log | 상태 막대, 액션 바, 획득 기록 | Shroud timer, Boss bar | 어둠의 장막 타이머, 보스 체력 막대 |
+| chat log / chat history | 채팅 로그 / 채팅 기록 (a native speaker's words) | sneak / sprint (the game's words) | 잠행 / 질주 |
 
 The game's own names for rarities, attributes and skill classes:
 - Rarities: Common 보통, Uncommon 비범, Rare 희귀, Epic 에픽, Legendary 전설.
