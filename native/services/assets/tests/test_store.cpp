@@ -1833,7 +1833,37 @@ void late_overrides() {
     check(!late(during), "late: no world runs");
     store_world(KILN_WORLD_SERVER, true);
     check(!late(during), "late: the next world reads it from its start");
+    check(put(b, during, "FOUR", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && late(during), "late: put again while that one runs");
+    store_world(KILN_WORLD_SERVER, true);
+    check(!late(during), "late: a world that starts without a stop of the last one reads it from its start too");
+    store_world(KILN_WORLD_CLIENT, true);
+    check(put(b, during, "FIVE", KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "late: put in a hosted game");
+    store_world(KILN_WORLD_SERVER, true);
+    check(late(during), "late: one of two worlds starts again: the other still holds what it read");
+    store_world(KILN_WORLD_CLIENT, false);
     store_world(KILN_WORLD_SERVER, false);
+    check(!late(during), "late: both stopped");
+
+    // Whose a block is: the game's own copy keeps being the resource's under an override, and what Kiln serves is Kiln's.
+    auto data = [](const Key& k) {
+        const KilnAssetKey q = ak(k);
+        const void* p = nullptr;
+        size_t n = 0;
+        return op_resource_data(&q, &p, &n) == KILN_OK ? std::pair<const void*, size_t>{p, n} : std::pair<const void*, size_t>{nullptr, 0};
+    };
+    auto block = [](const Key& k, std::pair<const void*, size_t> b) {
+        const KilnAssetKey q = ak(k);
+        return store_resource_block(&q, b.first, b.second);
+    };
+    const auto own = data(nobody);
+    check(own.first && block(nobody, own) == KILN_ASSETS_BLOCK_GAME, "block: the game's own copy");
+    check(block(nobody, {own.first, own.second + 1}) == KILN_ASSETS_BLOCK_NONE && block(early, own) == KILN_ASSETS_BLOCK_NONE,
+          "block: another size, another resource: not its block");
+    check(put(a, nobody, "MINE", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && data(nobody).first != own.first &&
+              block(nobody, data(nobody)) == KILN_ASSETS_BLOCK_KILN,
+          "block: an override is Kiln's");
+    check(block(nobody, own) == KILN_ASSETS_BLOCK_GAME, "block: under it the game's own copy is still the resource's");
+    check(block(made, data(made)) == KILN_ASSETS_BLOCK_KILN, "block: a new resource is Kiln's");
     op_revert_owner(a), op_revert_owner(b);
     std::erase_if(g_game, [&](const auto& g) { return g.first.type == other || key_str(g.first).find("1a7e0000-0000") != std::string::npos; });
 }
@@ -2517,7 +2547,7 @@ int main(int argc, char** argv) {
     streamed_sounds(manifest);
 #endif
 
-    std::puts("-- 18: overrides put while a world runs");
+    std::puts("-- 19: overrides put while a world runs, and whose a block is");
     late_overrides();
 
     run_fast_path_and_ebr_tests();

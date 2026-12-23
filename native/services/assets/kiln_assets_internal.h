@@ -33,6 +33,11 @@
  * that run now were already running, else 0. The game's registries ask for a resource once per world and keep the pointer, so in
  * this world they hold what was served before it. kiln.content writes a field edit into the served block when this says 0, and
  * serves an edited copy when it says 1 (resource_rules.cpp). Any thread, lock-free; never throws.
+ *
+ * resource_block(key, data, length) (appended for 1.0; check header.size): whose the block [data, data + length) is,
+ * KILN_ASSETS_BLOCK_*. GAME: the game's own copy of `key` lies there now, whatever override is served over it. KILN: it is what
+ * Kiln serves for `key`; Kiln never frees such a block, so it stays readable and writable after another one is served. NONE: neither.
+ * kiln.content asks before it takes a field edit out of a block that is not the served one any more. Any thread; never throws.
  */
 #pragma once
 #include <stddef.h>
@@ -49,6 +54,10 @@
 #define KILN_ASSETS_SOUND_READ 2u
 #define KILN_ASSETS_SOUND_REFUSED 3u /* the game will refuse its bytes (kiln.log says why) */
 
+#define KILN_ASSETS_BLOCK_NONE 0u
+#define KILN_ASSETS_BLOCK_GAME 1u
+#define KILN_ASSETS_BLOCK_KILN 2u
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -59,7 +68,8 @@ typedef struct KilnAssetsInternalApi {
     uint32_t(KILN_CALL* carry_now)(const void* data, size_t offset, size_t length); /* 0.2.0-dev.32.14 */
     uint32_t(KILN_CALL* carry_scalars)(const void* data, size_t offset, size_t length, size_t stride, size_t count); /* 0.2.0-dev.32.14 */
     uint32_t(KILN_CALL* sound_take)(const uint8_t* sound_guid); /* 16 bytes; 0.2.0-dev.33.27 */
-    uint32_t(KILN_CALL* resource_late)(const KilnAssetKey* key);       /* 1.0 */
+    uint32_t(KILN_CALL* resource_late)(const KilnAssetKey* key); /* 1.0 */
+    uint32_t(KILN_CALL* resource_block)(const KilnAssetKey* key, const void* data, size_t length); /* 1.0 */
 } KilnAssetsInternalApi;
 
 #ifdef __cplusplus

@@ -425,7 +425,8 @@ struct IconItem {
 
 std::vector<ResItem> g_items;
 // The worlds that run now, a bit per kind, and which run of worlds it is: a new number when the first of them starts, 0 while none
-// runs (store_world). A hosted game's server world and client world are one run.
+// runs (store_world). A hosted game's server world and client world are one run. A kind that starts again while it is up lost its
+// last world without a stop event (the core's tick.cpp begin_world): the only one up, it is a new run.
 std::mutex g_world_mu;  // leaf
 uint32_t g_worlds_up = 0, g_world_runs = 0;
 std::atomic<uint32_t> g_world_run{0};
@@ -1667,10 +1668,10 @@ KilnResult op_resource_data(const KilnAssetKey* key, const void** ptr, size_t* l
 void store_world(uint32_t kind, bool started) {
     std::lock_guard lock(g_world_mu);
     const uint32_t bit = kind < 32 ? 1u << kind : 0;
-    const uint32_t before = g_worlds_up;
-    g_worlds_up = started ? before | bit : before & ~bit;
-    if (!before && g_worlds_up) g_world_run.store(++g_world_runs, std::memory_order_release);
-    else if (!g_worlds_up) g_world_run.store(0, std::memory_order_release);
+    const uint32_t others = g_worlds_up & ~bit;
+    g_worlds_up = started ? others | bit : others;
+    if (others) return;  // the run of the world that is up besides this one goes on
+    g_world_run.store(started ? ++g_world_runs : 0, std::memory_order_release);
 }
 
 bool store_resource_late(const KilnAssetKey* key) {
@@ -1684,6 +1685,24 @@ bool store_resource_late(const KilnAssetKey* key) {
     const ResView* v = g_res.load(kEbrLoad);
     const Served* sv = v ? v->key(k) : nullptr;
     return sv && !sv->is_new && sv->put_world == run;
+}
+
+uint32_t store_resource_block(const KilnAssetKey* key, const void* data, size_t len) {
+    if (!key || !data) return KILN_ASSETS_BLOCK_NONE;
+    Key k;
+    std::memcpy(k.g, key->guid, 16);
+    k.type = key->type;
+    k.part = key->part;
+    {
+        ReadGuard g;
+        const ResView* v = g_res.load(kEbrLoad);
+        const Served* sv = v ? v->key(k) : nullptr;
+        if (sv && sv->data == data && sv->size == len) return KILN_ASSETS_BLOCK_KILN;
+    }
+    const uintptr_t S = g_S.load();
+    const uint32_t h = game_handle(S, k);
+    DataSpan sp{};
+    return h && game_data(S, h, &sp) && sp.data == data && sp.size == len ? KILN_ASSETS_BLOCK_GAME : KILN_ASSETS_BLOCK_NONE;
 }
 
 int32_t op_resource_is_new(const KilnAssetKey* key) {
