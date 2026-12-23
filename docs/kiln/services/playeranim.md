@@ -160,6 +160,8 @@ Since 0.2.0-dev.33.28 `ActorAnimations` also sets and reads the numbers a creatu
 [a creature's numbers from C#](../modding/animations.md#a-creatures-numbers-from-c).
 `ActorAnimations.Restart` begins the look a creature shows again from its first picture
 ([the same look again](../modding/animations.md#the-same-look-again)).
+On a game client, `ShowGraphInput`, `HideGraphInput` and `ScreenGraphOf` give a number to this screen's copy of a
+creature's graph only, and read what it is doing ([what this screen shows](../modding/animations.md#what-this-screen-shows)).
 
 ## Looping player poses
 

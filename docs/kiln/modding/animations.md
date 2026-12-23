@@ -552,6 +552,43 @@ public static class Beats
 }
 ```
 
+## What this screen shows
+
+Since 0.2.0-dev.33.28. A game client plays every creature's graph itself, from what the server sends it. Three calls of
+`ActorAnimations` (`Kiln.PlayerAnim`, client, any thread) work on that copy:
+
+- `ScreenGraphOf(creature, id)`: the state the graph is asked for here, for how many seconds, and the number it is given,
+  with `ShownByMod` saying whose it is. Null until this screen has played the creature: the first call starts the
+  watching, so ask again on the next frame.
+- `ShowGraphInput(creature, id, value)`: gives the graph a number on this screen only, for what no other player needs.
+  It stays until you hide it, your mod unloads, or the creature or its world is gone.
+- `HideGraphInput(creature, id)`: the server's or the game's number is back. Without an id: every number you show on it.
+
+```csharp
+public static class Shivers
+{
+    // From client code: this player sees their mount shiver, and nobody is sent anything.
+    public static void Cold(EntityId mount, bool cold)
+    {
+        var shiver = ActorAnimations.GraphInputId("shiver");
+        if (cold) ActorAnimations.ShowGraphInput(mount, shiver, 1);
+        else ActorAnimations.HideGraphInput(mount, shiver);
+    }
+
+    // How far into its state's clip the mount is on this screen, in seconds.
+    public static double? Into(EntityId mount) => ActorAnimations.ScreenGraphOf(mount)?.Seconds;
+}
+```
+
+- A number the server holds (`HoldGraphInput`) too: this screen shows yours, everybody else the server's, and hiding
+  yours brings the server's back here. It also wins over a `Systems.Wrap` of a mod on `client_update_animation_graph_2`
+  that writes the same number. Of two mods, the one that began showing last wins.
+- A creature's graph holds 16 numbers at once, the game's included. With none free the number is not shown:
+  `ScreenGraphOf` then still answers with the game's, or with none.
+- `Seconds` counts from the last time the state was asked for or began again (`Restart`). For a clip that plays once that
+  is how far in it is; a repeating clip is at that modulo its length, and clips blended by a number share a pace of their
+  own. Null: the state began before this screen was watching.
+
 ## Player states: states of your own in the player's graph
 
 This is about the player's **animation graph**. The game's own player states (gliding, sitting, ...) are something else:
