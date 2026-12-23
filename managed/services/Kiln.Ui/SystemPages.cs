@@ -234,6 +234,12 @@ internal static class TextFit
         return text;
     }
 
+    /// <summary>The text size at which words <paramref name="wide"/> pixels wide at <paramref name="full"/> units fit
+    /// <paramref name="room"/> pixels: a whole unit, never under <paramref name="least"/> (the caller cuts what is wider still). A
+    /// translation longer than the English gets a little smaller before it is cut.</summary>
+    public static float SizeFor(float wide, float room, float full, float least) =>
+        !(room > 0) || wide <= room ? full : Math.Clamp(MathF.Floor(full * room / wide), Math.Min(least, full), full);
+
     /// <summary><paramref name="text"/>, or its start and "…" when it is wider than <paramref name="width"/>.</summary>
     public static string Ellipsize(string text, float width, Func<string, float> measure)
     {

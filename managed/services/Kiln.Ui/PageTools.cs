@@ -206,7 +206,8 @@ internal sealed class PageTools : IKilnPage
             _levelsGen = KilnText.Generation;
             _levels = [KilnText.T("toolspage.level.all"), KilnText.T("toolspage.level.info"), KilnText.T("toolspage.level.warning"), KilnText.T("toolspage.level.error")];
         }
-        var boxW = d.U(170);
+        // as wide as its longest word (a translation is longer than "All levels")
+        var boxW = Math.Clamp(_levels.Max(l => d.Measure(l, GameTextStyle.UiControl).W) + d.U(PageMods.SelectChrome), d.U(170), Math.Max(d.U(170), (x1 - x0) / 2));
         var bottom = d.Divider(x0, x1 - boxW - d.U(14), y, KilnText.T("toolspage.session_log"));
         var rowsY = Math.Max(bottom, y + d.U(58)) + d.U(6);
         // Take one snapshot for both navigation and drawing. Rotation may remove even the

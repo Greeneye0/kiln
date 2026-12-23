@@ -772,7 +772,7 @@
       "other": "Совпадает с {owner}: {action} (+ещё {count})"
     },
     "unbound": "Не назначено",
-    "listening": "Ожидание ввода…",
+    "listening": "Нажмите…",
     "pause_menu": "Меню паузы",
     "keyboard_only": "Только клавиатура",
     "window": {
@@ -1037,7 +1037,7 @@
     "off": "Режим творчества выключен",
     "turn_off": "Выключить",
     "turn_on": "Включить",
-    "admin_turns_on": "(включает админ: /creative on <you>)",
+    "admin_turns_on": "(включает админ: /creative on <ваше имя>)",
     "refused": "Отказано: {reason}",
     "needs_creative": "Нужен режим творчества.",
     "paused": "Игра на паузе: это применится, когда вы продолжите.",

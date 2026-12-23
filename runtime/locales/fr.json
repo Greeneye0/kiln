@@ -1052,7 +1052,7 @@
         "help": "Placez des blocs loin d'un Flame Altar. Ce que vous construisez hors des bases reste dans la sauvegarde."
       },
       "no_build_zones": {
-        "label": "Construire dans les zones interdites",
+        "label": "Construire en zone interdite",
         "help": "Construisez près des points d'intérêt, des donjons et des autels, là où le jeu refuse d'habitude."
       },
       "near_enemies": {

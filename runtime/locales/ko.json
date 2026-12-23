@@ -995,7 +995,7 @@
     "off": "크리에이티브 모드 꺼짐",
     "turn_off": "끄기",
     "turn_on": "켜기",
-    "admin_turns_on": "(관리자가 켭니다: /creative on <you>)",
+    "admin_turns_on": "(관리자가 켭니다: /creative on <내 이름>)",
     "refused": "거부됨: {reason}",
     "needs_creative": "크리에이티브 모드가 필요합니다.",
     "paused": "게임이 일시 정지되었습니다. 재개하면 적용됩니다.",

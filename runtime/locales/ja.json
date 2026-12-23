@@ -995,7 +995,7 @@
     "off": "クリエイティブモードはオフです",
     "turn_off": "オフにする",
     "turn_on": "オンにする",
-    "admin_turns_on": "（管理者がオンにします: /creative on <you>）",
+    "admin_turns_on": "（管理者がオンにします: /creative on <自分の名前>）",
     "refused": "拒否されました: {reason}",
     "needs_creative": "クリエイティブモードが必要です。",
     "paused": "ゲームは一時停止中です: 再開したときに反映されます。",
