@@ -226,7 +226,7 @@ function's start joins Kiln's own detour chain as a link ([below](#kilns-hook-ch
 | `find(pattern, module)` | unique match in the exe file's relocated `.text`, checked against the loaded image's headers and code section, with other live code changes kept; when the plugin cannot read the exe itself, Kiln's verified view of the same file (kiln.hooks `read_original`, the code sigdb scans; since 0.2.0-dev.31.26); if neither is available, the previous live snapshot and lookup behind hook jumps; `module` may be null or the main executable handle | **new** `OriginalCode.FindUnique` / `TryFindUnique` (reads the exe file: before every hook) | full; Linux host `native/plugins/greeneye/tests/run.sh` (short and interior patches, ambiguity, fallback); Windows host `find`, `find_wildcard`, `find_ambiguous`, `find_other_module_null`, `find_after_hook`; lab: found the game's chat-log function behind Kiln's own detour |
 | `read(p, out, n)` | the code `find` matches (since 0.2.0-dev.31.26, kiln#157): live bytes with every Greeneye slot's saved bytes laid back and, while `find`'s code is the exe file's, the file's bytes under every other recognised hook (a jump to outside the image with the nops behind it, or a call sent outside the image: Kiln's own detours, hosted ShroudForge's, other loaders'), also one written after the first `find`; a byte another mod changed in place stays the live one, as in `find` | **new** `OriginalCode.Read` (the file: before every hook) | full; Linux host `read-*` scenarios (a redirected call, a jump with nops, a later hook, an in-place patch beside a hook, a dense place); Windows host `read_before_hooks`, `read_original`; lab `lab_read` |
 | `hook(target, detour, len, prologue, n)` | ported: 12..32 bytes. At a function's start (the exe's exception table says so) it is a **link in Kiln's hook chain** ([below](#kilns-hook-chain)): the mod's original is the rest of the chain, then the game's function. Anywhere else, or when the chain cannot take it, Greeneye's own `mov rax; jmp rax` to a thunk, a trampoline that runs the original or the given prologue, chained onto an existing `mov rax`, `jmp rel32` or `jmp [rip]` | `Hooks.Detour` (Kiln's detour chain) | full; host `hook` (+1000), `short_hook_refused` declines the start; `greeneye-chain-test`, compat `greeneye_*` |
-| `redirectCall(call, detour)` | ported: points one `call rel32` at a thunk near it; where a Kiln hook holds that call, `kiln.hooks` sends it on to the mod after Kiln's handlers ([below](#a-call-kiln-hooks-too), since 0.2.0-dev.33.29) | `Hooks.Mid` at the call site | full; host `redirect_call` (+100), `greeneye-chain-test` `held-*` |
+| `redirectCall(call, detour)` | ported: points one `call rel32` at a thunk near it | `Hooks.Mid` at the call site | full; host `redirect_call` (+100) |
 | `poll()` | ported safe point | - | full; host `poll_returns` |
 | `keep(key, size)` | ported: zeroed block per key for the process life (shared across mods, as upstream) | **new** `Keep.Block` / `Keep.Span<T>` | full; host `keep_same_block` (zeroed, then the same block after a reload) |
 | `GreeneyeModStart(host)` export | called once per generation under a fault guard | `Mod.OnLoad` | full; host, lab |
@@ -269,7 +269,7 @@ line from Kiln.Chat. The same holds for every other Kiln site that tells calls o
 - **What stays Greeneye's own jump** (the mod works as before; the per-mod line in `kiln.log` says how many and why,
   `N hook(s) in Kiln's hook chain, M with Greeneye's own jump (why)`): a `hook()` at an address inside a function; a
   `prologue` that is not the game's bytes (a deliberate rewrite that Kiln's relocation would drop; kiln.log names the mod
-  and the place once); `redirectCall` (on a call a Kiln hook holds it goes through `kiln.hooks`, [below](#a-call-kiln-hooks-too)); a function `kiln.hooks` does not take (the code is protected, the registry has no
+  and the place once); `redirectCall`; a function `kiln.hooks` does not take (the code is protected, the registry has no
   free target slot, or only the last 128 are left: those are kept for Kiln's own hooks, and a function that has a Kiln
   detour already still takes a link). Where such a jump goes over a Kiln detour that was there first, Kiln's links on the
   function still see the mod's address as `caller()`; the stack walk (`kiln::game_caller`, `kiln_call_site.hpp`) is what
@@ -286,35 +286,6 @@ line from Kiln.Chat. The same holds for every other Kiln site that tells calls o
   the trampoline enters the whole chain again, the mod's own detour included, and replaces the caller record of the outer
   call: a detour that adds a chat line of its own through `ChatLogAdd` before it passes the player's line on can still
   hide that line from Kiln (the same limit as for EMF and Shroudtopia links). Leases are unchanged; the trampoline takes none.
-
-### A call Kiln hooks too
-
-Kiln has hooks on some calls inside game functions (the item viewer window, the backpack screen's slots). Such a hook
-puts its own jump over the call's five bytes. Up to 0.2.0-dev.33.28 a mod that redirected one of those calls found no
-call there and did not start (Wayfarer 0.2.0: "Could not attach UI call at 0xc2071c"). Since 0.2.0-dev.33.29 both work,
-in either order:
-
-- **Kiln's hook first.** `redirectCall` asks `kiln.hooks` (`redirect_call`,
-  [../services/hooks.md](../services/hooks.md#a-call-under-a-hook-redirect_call)), which sends the call on to the mod
-  where Kiln's chain ends: Kiln's handlers run as before, then the mod's detour, and what the mod gets back to call on is
-  what the call went to until then (the game's function, or another mod's detour). No byte of the game's code or of
-  Kiln's hook is written. `greeneye-loader.log` says `<mod>: N call(s) redirected behind a Kiln hook`, `kiln.log` names
-  the mod and Kiln's hook, and the place has `callRedirects` in `state/hooks.json`.
-- **The mod first.** The mod writes the call's destination as before; a Kiln hook placed later takes the changed call
-  with it, so its handlers run and then the call goes to the mod's thunk.
-- **Reload and stop** are as for a call the mod wrote itself: a swap only changes where the thunk goes, a generation that
-  does not take the call passes straight through, and a redirect is never taken back. It stays when Kiln's handlers on
-  the call are removed or added again.
-- **Two mods** on one call chain as before: the newer one runs first and calls on the older one.
-- **Still refused:** a place where the game's code has no `call rel32`, and a call that a Kiln hook on an earlier
-  instruction took with it. The start is declined, `greeneye-loader.log` says `<mod>: cannot redirect the call at
-  +0x...: <why>`, and for a Kiln hook `kiln.log` names it.
-- `find` and `read` keep giving the file's bytes there.
-- **What Kiln's handlers see** is the call as the game made it, before the mod's detour. A detour that changes the
-  arguments is not seen by them: when a mod moves the game's item tooltip in that call, Kiln's marks on items still step
-  aside for the place the game had chosen. A Kiln handler that sends the game past the call skips the mod's detour too.
-- **Exceptions:** the detour should catch what it raises, or what the function it calls on raises. Between the detour and
-  the game function that made the call lies Kiln's own code without unwind data, as under any Kiln hook on a call.
 
 ## Kiln C# additions
 

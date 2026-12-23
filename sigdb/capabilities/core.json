@@ -1260,7 +1260,7 @@
       },
       "evidence": [
         "sigdb/symbols/server.d/hooks.json:355",
-        "native/core/src/services/hooks.cpp:795-796",
+        "native/core/src/services/hooks.cpp:788-789",
         "native/services/camera/camera.cpp:398"
       ],
       "confidence": "checked",
@@ -1306,7 +1306,7 @@
         {
           "site": "any described game function a mod links as a typed detour (sig/<symbol>)",
           "mode": "steer",
-          "at": "native/core/src/services/hooks.cpp:744"
+          "at": "native/core/src/services/hooks.cpp:737"
         }
       ],
       "api": [
@@ -1315,7 +1315,7 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/hooks.json:358",
-        "native/core/src/services/hooks.cpp:744-761",
+        "native/core/src/services/hooks.cpp:737-754",
         "managed/services/Kiln.Hooks/HooksCapabilities.cs:13",
         "managed/services/Kiln.Sigs/Sigs.g.cs:130"
       ],
@@ -1878,7 +1878,7 @@
         {
           "site": "any caller-given address (detour, detour2, raw_detour, mid, mid2)",
           "mode": "steer",
-          "at": "native/core/src/services/hooks.cpp:576"
+          "at": "native/core/src/services/hooks.cpp:569"
         }
       ],
       "writes": [
@@ -1898,8 +1898,8 @@
       "evidence": [
         "native/core/src/services/hooks.cpp:1-20",
         "native/core/src/services/hooks.cpp:223-299",
-        "native/core/src/services/hooks.cpp:576-620",
-        "native/core/src/services/hooks.cpp:959-1009"
+        "native/core/src/services/hooks.cpp:569-613",
+        "native/core/src/services/hooks.cpp:952-1002"
       ],
       "confidence": "checked",
       "note": "the raw tier: every write and detour target comes from the caller (a mod's own sigdb fragment or scan), so the dependence on game layout is the caller's; the service is the highest class it can be without its own offsets"

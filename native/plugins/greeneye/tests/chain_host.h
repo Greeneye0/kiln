@@ -11,7 +11,6 @@
 #include <map>
 #include <mutex>
 #include <string>
-#include <utility>
 #include <vector>
 
 #ifdef KILN_GREENEYE_HAS_CHAIN
@@ -56,23 +55,10 @@ inline KilnResult place(const std::string& id, uintptr_t target, void* fn, void*
 }
 inline void revoke(KilnHandle link) { g_hooks->revoke(link); }
 #endif
-#ifdef KILN_GREENEYE_HAS_HELD_CALL
-inline void (*g_after_ask)(uintptr_t site) = nullptr;  // runs once, right after the registry said no Kiln hook holds a call
-inline KilnResult redirect(const std::string& id, uintptr_t site, uintptr_t from, uintptr_t to, uintptr_t* now) {
-    const auto it = g_owners.find(id);
-    const KilnResult rc = kgreeneye::RedirectHeld(g_hooks, it == g_owners.end() ? 3 : it->second, site, from, to, now);
-    if (!to && rc == KILN_ERR_NOT_FOUND && g_after_ask) std::exchange(g_after_ask, nullptr)(site);
-    return rc;
-}
-#endif
 inline void wire(const KilnHooksApi* hooks) {
     g_hooks = hooks;
 #ifdef KILN_GREENEYE_HAS_CHAIN
-#ifdef KILN_GREENEYE_HAS_HELD_CALL
-    static const hot::ChainFns fns{&place, &revoke, &redirect};
-#else
     static const hot::ChainFns fns{&place, &revoke};
-#endif
     hot::SetChain(&fns);
 #endif
 }

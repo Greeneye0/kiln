@@ -4120,7 +4120,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_hooks::KilnSig, ret_size) == 20);
     assert!(core::mem::offset_of!(crate::services::kiln_hooks::KilnSig, sret) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_hooks::KilnSig, pad) == 25);
-    assert!(core::mem::size_of::<crate::services::kiln_hooks::KilnHooksApi>() == 360);
+    assert!(core::mem::size_of::<crate::services::kiln_hooks::KilnHooksApi>() == 352);
     assert!(core::mem::align_of::<crate::services::kiln_hooks::KilnHooksApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_hooks::KilnHooksApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_hooks::KilnHooksApi, image_base) == 8);
@@ -4166,7 +4166,6 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_hooks::KilnHooksApi, write_owned) == 328);
     assert!(core::mem::offset_of!(crate::services::kiln_hooks::KilnHooksApi, read_owned) == 336);
     assert!(core::mem::offset_of!(crate::services::kiln_hooks::KilnHooksApi, note_owned) == 344);
-    assert!(core::mem::offset_of!(crate::services::kiln_hooks::KilnHooksApi, redirect_call) == 352);
     assert!(core::mem::size_of::<crate::services::kiln_item_costs::KilnSelectedCost>() == 80);
     assert!(core::mem::align_of::<crate::services::kiln_item_costs::KilnSelectedCost>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_item_costs::KilnSelectedCost, size) == 0);

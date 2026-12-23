@@ -552,13 +552,6 @@ KilnResult KILN_CALL h_module_scan(uintptr_t module_base, KilnStr pattern, uintp
 // The game's image, or the code of a module opened with open_module; everything else stays refused.
 bool valid_target(uintptr_t target) { return in_image(target) || in_opened_code(target); }
 
-// redirect_call: where a hook of ours covers a call of the game, the call is sent elsewhere from the chain's end
-KilnResult KILN_CALL h_redirect_call(KilnOwner owner, uintptr_t site, uintptr_t from, uintptr_t to, uintptr_t* now) {
-    if (now) *now = 0;
-    if (!valid_target(site)) return KILN_ERR_INVALID_ARGUMENT;
-    KILN_GUARD("redirect_call", KILN_ERR_INTERNAL, return chain::redirect_call(owner, site, from, to, now););
-}
-
 chain::Order order_of(const KilnHookOrder* o) {
     chain::Order r;
     // read as far as the caller's `size` covers: a plugin built before `flags` was appended passes the smaller size
@@ -1011,8 +1004,6 @@ const KilnHooksApi kTable = {
     &h_read_owned,
     // a hosted loader's own writes through the Gate (0.2.0-dev.32 round 3, G5b)
     &h_note_owned,
-    // a call of the game a Kiln hook holds, sent elsewhere (0.2.0-dev.33.29)
-    &h_redirect_call,
 };
 
 std::mutex g_ready_mutex;

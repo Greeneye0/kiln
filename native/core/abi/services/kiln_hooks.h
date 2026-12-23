@@ -540,22 +540,6 @@ typedef struct KilnHooksApi {
      * under a fault guard (KILN_ERR_NOT_FOUND when before or after cannot be read). Any thread, never waits for a turn. */
     KilnResult(KILN_CALL* note_owned)(KilnOwner owner, uintptr_t addr, const void* before, const void* after, size_t n,
                                       uint32_t removal, KilnStr source);
-
-    /* redirect_call (since 0.2.0-dev.33.29): where a Kiln hook holds a `call rel32` of the game (a mid hook or a tap on the
-     * call instruction puts its own jump over those 5 bytes), send that call to another function: the handlers on the hook
-     * run as before, and then `to` is called instead of what the call went to. `site` is the call instruction's address,
-     * `from` what it goes to now (the game's function, or what an earlier redirect set), `to` the new function, called
-     * with the call's own registers and stack and returning to the game behind the call; calling `from` from it runs what
-     * ran before. `to` 0 only asks. *now (may be NULL) gets what the call goes to after this returns, 0 when the answer is
-     * not about a call. KILN_OK: redirected (or asked, or already so). KILN_ERR_NOT_FOUND: no Kiln hook covers those
-     * bytes: the call is the caller's to patch (the registry remembers `to`'s owner for hooks.json, for a hook installed
-     * there later, which takes the changed call). KILN_ERR_UNAVAILABLE: a Kiln hook covers them but not as one call
-     * instruction starting at `site` (a hook on an earlier instruction, or the address is not a call), or the call no
-     * longer goes to `from`; kiln.log names the hook. KILN_ERR_INVALID_ARGUMENT: `site` outside the game's and opened
-     * modules' code, `to` without `from`. KILN_ERR_REVOKED: an owner that is gone. A redirect is never taken back, not
-     * by revoke or revoke_owner and not when the last handler goes: `to` must stay callable for as long as the process
-     * runs. Any thread, under threads that are calling it: every change is one aligned pointer store. */
-    KilnResult(KILN_CALL* redirect_call)(KilnOwner owner, uintptr_t site, uintptr_t from, uintptr_t to, uintptr_t* now);
 } KilnHooksApi;
 
 #ifdef __cplusplus
@@ -572,8 +556,7 @@ static_assert(offsetof(KilnHooksApi, module_scan) == 320, "module_scan is append
 static_assert(offsetof(KilnHooksApi, write_owned) == 328, "write_owned is appended at 328");
 static_assert(offsetof(KilnHooksApi, read_owned) == 336, "read_owned is appended at 336");
 static_assert(offsetof(KilnHooksApi, note_owned) == 344, "note_owned is appended at 344");
-static_assert(offsetof(KilnHooksApi, redirect_call) == 352, "redirect_call is appended at 352");
-static_assert(sizeof(KilnHooksApi) == 360, "KilnHooksApi is 360 bytes");
+static_assert(sizeof(KilnHooksApi) == 352, "KilnHooksApi is 352 bytes");
 static_assert(sizeof(KilnHooksModule) == 48, "KilnHooksModule is 48 bytes");
 #else
 _Static_assert(offsetof(KilnHooksApi, read_original) == 296, "read_original is appended at 296");
@@ -583,8 +566,7 @@ _Static_assert(offsetof(KilnHooksApi, module_scan) == 320, "module_scan is appen
 _Static_assert(offsetof(KilnHooksApi, write_owned) == 328, "write_owned is appended at 328");
 _Static_assert(offsetof(KilnHooksApi, read_owned) == 336, "read_owned is appended at 336");
 _Static_assert(offsetof(KilnHooksApi, note_owned) == 344, "note_owned is appended at 344");
-_Static_assert(offsetof(KilnHooksApi, redirect_call) == 352, "redirect_call is appended at 352");
-_Static_assert(sizeof(KilnHooksApi) == 360, "KilnHooksApi is 360 bytes");
+_Static_assert(sizeof(KilnHooksApi) == 352, "KilnHooksApi is 352 bytes");
 _Static_assert(sizeof(KilnHooksModule) == 48, "KilnHooksModule is 48 bytes");
 #endif
 

@@ -81,12 +81,7 @@ KilnResult chain_place(const std::string& id, uintptr_t target, void* fn, void**
     return PlaceLink(g_chain_hooks, owner ? owner : H.owner, id, target, fn, original, link, why, H.api, g_gf);
 }
 void chain_revoke(KilnHandle link) { g_chain_hooks->revoke(link); }
-// A redirectCall where one of Kiln's hooks holds the call (chain_place.h; hot.cpp HeldCall), under the mod's sub-owner.
-KilnResult chain_redirect(const std::string& id, uintptr_t site, uintptr_t from, uintptr_t to, uintptr_t* now) {
-    const KilnOwner owner = gate_owner_of(id);
-    return RedirectHeld(g_chain_hooks, owner ? owner : H.owner, site, from, to, now);
-}
-const hot::ChainFns g_chain_fns{&chain_place, &chain_revoke, &chain_redirect};
+const hot::ChainFns g_chain_fns{&chain_place, &chain_revoke};
 
 // bugs-1206 (owner go 12-06): a generation's own Kiln owner (kiln_greeneye_bridge, bridge.h). A plain core owner with the
 // sub-owner's name "greeneye:<id>": kiln.gate takes it as that hosted package by its name (generation 0, the same mod for

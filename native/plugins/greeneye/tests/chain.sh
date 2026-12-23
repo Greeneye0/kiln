@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Greeneye mods' hooks in kiln.hooks' chain (chain_test.cpp): hot.cpp, the production hook owner, against the real registry
-# engine, every scenario in one process under plain Wine, no game. Exit code 0 = every check passed.
+# engine, nine scenarios in one process under plain Wine, no game. Exit code 0 = every check passed.
 #   KILN_OUT=<build dir> native/plugins/greeneye/tests/chain.sh [scenario]
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
