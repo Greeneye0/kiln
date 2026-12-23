@@ -69,7 +69,7 @@
       "evidence": [
         "native/services/creature_control/control.cpp:603-605",
         "native/services/creature_control/flight_gate.h:11-29",
-        "native/services/creature_control/tests/flight_runtime_test.cpp:1678-1729",
+        "native/services/creature_control/tests/flight_runtime_test.cpp:1707-1758",
         "native/services/creature_control/flight.cpp:254-265",
         "native/services/creature_control/flight.cpp:960-964",
         "native/services/creature_control/flight.cpp:972-989",
@@ -133,7 +133,7 @@
       "api": ["RideSeats.TakeOff", "RideSeat.Flight"],
       "evidence": [
         "native/services/creature_control/flight.cpp:1038-1059",
-        "native/services/creature_control/tests/flight_runtime_test.cpp:1921-1990"
+        "native/services/creature_control/tests/flight_runtime_test.cpp:1950-2019"
       ],
       "confidence": "checked",
       "note": "Players can fly on creatures: creature_control.flight and attachments.player are available, and riding.playerFlight and riding.playerCarry are both on in kiln.json (the default). The native service reports the row; managed code only says that the service is missing."

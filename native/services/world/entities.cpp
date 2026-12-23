@@ -154,8 +154,13 @@ bool may_touch_world() { return t_in_program || g_api->on_tick_thread(); }
 
 const void* component(KilnEntity entity, uint32_t hash, uint32_t* out_size) {
     if (out_size) *out_size = 0;
+    return may_touch_world() ? component_in_step(entity, hash, out_size) : nullptr;
+}
+
+const void* component_in_step(KilnEntity entity, uint32_t hash, uint32_t* out_size) {
+    if (out_size) *out_size = 0;
     const uintptr_t world = g_world.load(std::memory_order_acquire);
-    if (!F.entities || !world || !entity || !hash || !may_touch_world()) return nullptr;
+    if (!F.entities || !world || !entity || !hash) return nullptr;
     Slice s{};
     if (!gf::world::getComponent::call(g_owner, &s, reinterpret_cast<void*>(world), hash, entity).ok() || !s.ptr)
         return nullptr;

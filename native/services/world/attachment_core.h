@@ -83,8 +83,25 @@ struct Body {
     Component component(bool animated) const { return animated ? point : root; }
 };
 
+// What Kiln knows of a teleport for a rider.
+struct Call {
+    bool teleport = false;   // one waits for the step about to run
+    bool kiln = false;       // and it was asked for through kiln.world: a mod or a command
+    bool returning = false;  // the game sends this player home now, and the rider is to stay in the seat all the same
+};
+// A seated rider whom the step about to run may teleport away.
+struct Leaving {
+    Key child;
+    KilnEntity parent = 0;
+    bool point = false;
+};
+// The parent of a seat whose rider was teleported away: no entity has this id. The game's seat programs leave a child
+// whose parent they don't find where it is.
+inline constexpr KilnEntity kNobody = ~KilnEntity{0};
+
 struct Game {
     virtual ~Game() = default;
+    virtual Call call(Key) { return {}; }
     virtual uint64_t world() = 0;
     virtual bool available() = 0;
     virtual bool point_ready(Key, uint32_t) { return false; }
@@ -132,6 +149,13 @@ public:
     KilnHandle watch(KilnOwner owner, KilnAttachmentWatchFn callback, void* user);
     bool unwatch(KilnOwner owner, KilnHandle handle);
     std::vector<Work> advance(const std::vector<Result>& results);
+    // After advance: the seated riders whose teleport is to take them away, if the step applies it. In a step the game
+    // puts the riders on their seats after it has teleported, so their seats have to let go in between
+    // (rider_departures.h). `clock` is the game's 60 Hz clock.
+    std::vector<Leaving> leaving(uint32_t clock);
+    // Before advance: the last step teleported this rider, and the seat's component has kNobody as its parent since. The
+    // relation ends like one the rider got off of: protected until they stand, and never moved by the recovery.
+    void left(KilnEntity child);
     void world_stopping();
     bool can_execute(const Work& work);
     bool idle() const { return rows_.empty(); }
@@ -155,6 +179,9 @@ private:
         bool deferred_prepare = false;
         unsigned tries = 0;
         uint64_t revision = 0;
+        bool left = false;       // a teleport took the rider off this seat
+        bool returning = false;  // the game's return home was under way at `returned_at`
+        uint32_t returned_at = 0;
     };
     struct Watch {
         KilnOwner owner;
@@ -167,6 +194,7 @@ private:
     float seat_height(const Request& seat);
     bool notify(uint32_t phase, const State& state);
     void retire(Row& row, uint32_t reason);
+    static bool ours(const Row& row, const Body& child);
     void terminal(Link& link, uint32_t reason, std::vector<State>& events);
     Row* row_for(KilnHandle handle);
     Row* child_row(KilnEntity child);

@@ -1708,6 +1708,8 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
             }
             if (flying) look_down(f);
             f.clearance = flying && f.ground == KILN_FLIGHT_GROUND_FOUND ? f.height : -1;
+            // The two modes need the ground below for their ceiling alone: with an open one they fly without it too.
+            const float height = f.clearance < 0 && std::isinf(f.tuning.ceiling_metres) ? 0 : f.clearance;
             FlightVector move{};
             bool stop = false;
             if (f.landing.active && f.waits) {
@@ -1759,15 +1761,15 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
                     std::abs(actual.y) <= f.tuning.climb_mps + 0.05f) f.coasting = false;
                 if (f.mode == KILN_FLIGHT_MOMENTUM && f.phase == FlightPhase::Airborne) {
                     // The neutral-store witness also uses the incoming measured velocity for a momentum handoff.
-                    f.velocity = momentum_velocity(actual, move, f.tuning, f.momentum, dt, f.clearance, f.coasting);
+                    f.velocity = momentum_velocity(actual, move, f.tuning, f.momentum, dt, height, f.coasting);
                 } else if (controlled) {
-                    f.velocity = hover_velocity(actual, move, f.tuning, dt, f.clearance, f.clearance >= 0, f.coasting);
-                } else if (f.newer && f.clearance >= 0) {
+                    f.velocity = hover_velocity(actual, move, f.tuning, dt, height, height >= 0, f.coasting);
+                } else if (f.newer && height >= 0) {
                     f.velocity = actual;  // until the mode takes over, the body keeps what it has: no step writes a stop
                 }
             }
             hold_inside(f.authority.body.entity, f.velocity);
-            if (!steer || (f.clearance < 0 && !as_is)) move = {};
+            if (!steer || (height < 0 && !as_is)) move = {};
             frames.push_back(Frame{f.owner, f.authority, move, has_command || ordered ? f.look : FlightVector{}, f.velocity,
                 start, stop, steer, controlled || as_is, as_is});
         }

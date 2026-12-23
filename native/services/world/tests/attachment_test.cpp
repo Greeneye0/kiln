@@ -38,6 +38,11 @@ struct FakeGame final : Game {
         if (!binding.id) binding.id = bot_id;
         return binding.id == bot_id;
     }
+    std::map<KilnEntity, Call> calls;  // the teleports that wait
+    Call call(Key key) override {
+        const auto it = calls.find(key.entity);
+        return it == calls.end() ? Call{} : it->second;
+    }
     std::map<KilnEntity, uint64_t> slots;
     std::map<KilnEntity, float> scales;  // a body without one cannot be read
     bool body_scale(Key key, float* scale) override {
@@ -742,6 +747,195 @@ void seated_riders() {
     }
 }
 
+// A teleport of a seated player. The step the test plays between two steps of the service: the game teleports, the seat
+// lets go of the rider it moved (rider_departures.h, its own test), and the next Pre is told.
+struct Ride : Fixture {
+    Key rider = game.spawn(16, true);
+    bool point;
+    KilnHandle handle = 0;
+
+    explicit Ride(bool point) : point(point) {
+        FakeGame::current = &game;
+        game.slots[a.entity] = 1;
+        handle = service.attach(12, request()).handle;
+        apply(step());
+        apply(step());
+        check(state().state == KILN_ATTACH_ACTIVE, "the rider sits");
+    }
+    ~Ride() { FakeGame::current = nullptr; }
+
+    Request request() const {
+        auto r = root(a, rider);
+        if (point) r.target = KILN_ATTACH_TARGET_POINT, r.flags = 0;
+        return r;
+    }
+    State state() { return service.query(12, handle); }
+    Body& body() { return game.entities[rider.entity].second; }
+    bool takes(uint32_t clock) {
+        const auto riders = service.leaving(clock);
+        check(riders.empty() || (riders.size() == 1 && riders[0].child.entity == rider.entity &&
+              riders[0].parent == a.entity && riders[0].point == point), "the rider, their creature and the kind of seat");
+        return !riders.empty();
+    }
+    void teleported() {
+        (point ? body().slot.parent : body().bytes.parent) = kNobody;
+        game.calls.erase(rider.entity);
+        service.left(rider.entity);
+    }
+    void over(uint32_t reason) {
+        apply(step());
+        step();
+        check(state().state == KILN_ATTACH_ENDED && state().reason == reason && game.completed == 1 &&
+              body().component(point) == Component::Absent, "the seat is gone and the relation has ended");
+    }
+};
+
+void teleported_riders() {
+    constexpr Call wanted{true, false, false}, home{true, false, true}, by_mod{true, true, true}, countdown{false, false, true};
+    for (const bool point : {false, true}) {
+        {
+            Ride r(point);
+            check(!r.takes(100), "nobody calls the rider away");
+            r.game.calls[r.rider.entity] = wanted;
+            check(r.takes(101) && r.takes(102), "a teleport takes the rider, however many steps it waits");
+            check(r.step().empty() && r.state().state == KILN_ATTACH_ACTIVE && !r.game.preparing,
+                  "until the game has applied it the rider stays seated");
+            // A mod cancelled it, in whatever order the mods run: the game never applied it.
+            r.game.calls.erase(r.rider.entity);
+            check(!r.takes(103) && r.step().empty() && r.state().state == KILN_ATTACH_ACTIVE && !r.game.preparing,
+                  "a cancelled teleport leaves the rider on the seat");
+            check(pairs_of(r).size() == 1, "and in the pair with their creature");
+
+            r.game.calls[r.rider.entity] = wanted;
+            check(r.takes(104), "the next one");
+            r.teleported();
+            check(r.state().state == KILN_ATTACH_ENDING && r.state().reason == KILN_ATTACH_VOLUNTARY && r.game.preparing == 1 &&
+                  r.game.last_exit == KILN_ATTACH_EXIT_TELEPORTED, "the ride ends as if the rider had got off");
+            check(!r.takes(105), "a rider who left is not called away again");
+            const auto removal = r.step();
+            check(removal.size() == 1 && removal[0].operation == Operation::Remove && removal[0].point == point &&
+                  pairs_of(r).empty(), "the seat's component goes, and the rider is in no pair any more");
+            check(r.service.can_execute(removal[0]), "the removal knows what the seat looks like now");
+            r.apply(removal);
+            r.step();
+            check(r.state().state == KILN_ATTACH_ENDED && r.state().reason == KILN_ATTACH_VOLUNTARY &&
+                  r.game.completed == 1 && r.game.preparing == 1 && r.game.final_reason == KILN_ATTACH_VOLUNTARY, "ended, once");
+        }
+        {
+            // The game's return home: seated through the countdown, the second until it teleports, and its teleport.
+            Ride r(point);
+            r.game.calls[r.rider.entity] = countdown;
+            check(!r.takes(100), "the countdown is over");
+            r.game.calls.erase(r.rider.entity);
+            for (uint32_t clock = 101; clock <= 160; ++clock) check(!r.takes(clock), "the game prepares its teleport");
+            r.game.calls[r.rider.entity] = wanted;
+            for (uint32_t clock = 161; clock <= 400; ++clock) check(!r.takes(clock), "its teleport, for as long as it waits");
+            check(r.step().empty() && r.state().state == KILN_ATTACH_ACTIVE, "the return home ends no ride");
+            r.game.calls.erase(r.rider.entity);
+            for (uint32_t clock = 401; clock <= 521; ++clock) check(!r.takes(clock), "nothing to take");
+            r.game.calls[r.rider.entity] = wanted;
+            check(r.takes(522), "two seconds later a teleport is a wanted one again");
+        }
+        {
+            Ride r(point);
+            r.game.calls[r.rider.entity] = home;
+            check(!r.takes(~0u) && !r.takes(0), "the return home, also while the clock wraps around");
+            r.game.calls[r.rider.entity] = by_mod;
+            check(r.takes(1), "a mod's or a command's teleport counts at any time");
+            r.teleported();
+            r.over(KILN_ATTACH_VOLUNTARY);
+        }
+        {
+            // The end was already under way, with its removal planned for the step of the teleport.
+            Ride r(point);
+            r.service.end(12, r.handle);
+            const auto removal = r.step();
+            check(removal.size() == 1, "the removal is planned");
+            r.game.calls[r.rider.entity] = wanted;
+            check(r.takes(100), "the seat is still there in this step, and would put the rider back");
+            r.teleported();
+            check(r.game.preparing == 1 && r.state().state == KILN_ATTACH_ENDING, "it doesn't end twice");
+            check(!r.service.can_execute(removal[0]), "the removal doesn't know this seat any more");
+            r.over(KILN_ATTACH_VOLUNTARY);
+        }
+        {
+            // An offset change planned for the same step.
+            Ride r(point);
+            r.service.update(12, r.handle, {{2, 3, 4}, {0, 0, 0, 1}});
+            const auto write = r.step();
+            r.game.calls[r.rider.entity] = wanted;
+            check(write.size() == 1 && r.takes(100), "called away with a change under way");
+            r.teleported();
+            check(!r.service.can_execute(write[0]), "the change isn't written any more");
+            r.over(KILN_ATTACH_VOLUNTARY);
+        }
+        {
+            Ride r(point);
+            r.game.calls[r.rider.entity] = wanted;
+            r.takes(100);
+            r.game.allow_exit = false;
+            r.teleported();
+            r.over(KILN_ATTACH_CAPABILITY_LOST);
+        }
+        {
+            // An older provider without prepare_exit.
+            Ride r(point);
+            r.game.trimmed = r.game.guard;
+            r.game.trimmed.header.size = offsetof(KilnAttachmentSafetyApi, prepare_exit);
+            r.game.use_trimmed = true;
+            r.service.end(12, r.handle);
+            r.over(KILN_ATTACH_VOLUNTARY);
+            r.handle = r.service.attach(12, r.request()).handle;
+            r.apply(r.step());
+            r.apply(r.step());
+            r.teleported();
+            check(!r.game.exits && r.game.preparing == 2 && r.state().reason == KILN_ATTACH_VOLUNTARY, "it ends the plain way");
+            r.apply(r.step());
+            r.step();
+        }
+        {
+            // Boarding: a seat put on in the step of a teleport would undo it.
+            Fixture f;
+            FakeGame::current = &f.game;
+            f.game.slots[f.a.entity] = 1;
+            const auto rider = f.game.spawn(16, true);
+            auto request = root(f.a, rider);
+            if (point) request.target = KILN_ATTACH_TARGET_POINT, request.flags = 0;
+            const auto boarding = f.service.attach(12, request).handle;
+            f.game.calls[rider.entity] = wanted;
+            check(f.step().empty() && f.service.leaving(100).empty() &&
+                  f.service.query(12, boarding).state == KILN_ATTACH_PENDING, "boarding waits for the teleport");
+            f.game.calls.erase(rider.entity);
+            f.apply(f.step());
+            f.step();
+            check(f.service.query(12, boarding).state == KILN_ATTACH_ACTIVE, "and goes on after it");
+            FakeGame::current = nullptr;
+        }
+    }
+    {
+        // Two riders: only the one who is teleported gets off. A carried creature keeps 0.2.0-dev.33.27's behaviour.
+        Fixture f;
+        FakeGame::current = &f.game;
+        f.game.any_rider = true;
+        const auto first = f.game.spawn(16, true), second = f.game.spawn(17, true);
+        f.attach(f.a, first);
+        const auto stays = f.attach(f.a, second);
+        f.attach(f.a, f.b);
+        f.game.calls[first.entity] = f.game.calls[f.b.entity] = wanted;
+        const auto riders = f.service.leaving(100);
+        check(riders.size() == 1 && riders[0].child.entity == first.entity, "one rider, no carried creature");
+        f.game.entities[first.entity].second.bytes.parent = kNobody;
+        f.service.left(first.entity);
+        f.service.left(f.b.entity);
+        f.service.left(12345);
+        f.apply(f.step());
+        f.step();
+        check(f.service.query(12, stays).state == KILN_ATTACH_ACTIVE && pairs_of(f).size() == 1 &&
+              f.game.entities[f.b.entity].second.root == Component::Present, "the others stay");
+        FakeGame::current = nullptr;
+    }
+}
+
 // How high each seat lies above its mount's origin, for the movement step to judge. Read for every step.
 void seat_heights() {
     constexpr float unknown = std::numeric_limits<float>::infinity();
@@ -1342,6 +1536,7 @@ int main() {
     forced_end_after_a_visible_write_keeps_the_guard_exit();
     chosen_exits();
     seated_riders();
+    teleported_riders();
     seat_heights();
     std::cout << checks << " attachment lifecycle checks passed\n";
 }

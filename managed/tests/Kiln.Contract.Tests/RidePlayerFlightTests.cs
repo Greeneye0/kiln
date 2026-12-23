@@ -1135,6 +1135,32 @@ public sealed unsafe class RidePlayerFlightTests : FakeTableTest
         Assert.DoesNotContain(Backend.Lines, l => l.Contains("closed by Kiln", StringComparison.Ordinal));
     }
 
+    // A teleport took the rider away: the native seat ends by itself, as if they had got off. No landing is tried, nothing
+    // detaches them a second time, and it is no ride that Kiln closed.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARiderWhoIsTeleportedAwayHasLeftTheSeat(bool landing)
+    {
+        var id = Ride();
+        Fly(id);
+        if (landing)
+        {
+            RideSeats.End(id);
+            Step(1);
+            Assert.Equal(RideStatus.Active, Now(id).Status);
+        }
+        var ends = (S.Ends, S.ForceEnds, S.EndAs.Count);
+        (S.Attachment, S.Loss) = (AttachmentStatus.Ending, AttachmentReason.Voluntary);
+        Step(1);
+        Assert.NotEqual(RideStatus.Active, Now(id).Status);
+        S.Attachment = AttachmentStatus.Ended;
+        Step(2);
+        Assert.Equal((RideStatus.Ended, RideReason.Voluntary), (Now(id).Status, Now(id).Reason));
+        Assert.Equal(ends, (S.Ends, S.ForceEnds, S.EndAs.Count));
+        Assert.DoesNotContain(Backend.Lines, l => l.Contains("closed by Kiln", StringComparison.Ordinal));
+    }
+
     // A ride Kiln closes says so once, with where that came from. One a mod or a player ends doesn't.
     [Fact]
     public void ARideThatKilnClosesSaysWhereThatCameFrom()
