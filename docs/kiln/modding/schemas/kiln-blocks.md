@@ -310,6 +310,7 @@ The game's own foot solver under the creature, so that its feet stand on the gro
 | `legs` | array of array of string | yes | Each leg: its joints from the one the solver starts with down to the foot. min items 1 max items 255 |
 | `off` | array of string |  | States in which the solver rests: your states' names, or the engine's fields ("fall"). |
 | `settings` | object |  | The game's FeetIKSettings, field by field. What you leave out is Kiln's for a four-legged creature, the values tried in the game by the War Horse mod; what a field does is read from its name. |
+| `strength` | string |  | A number of yours that sets how much of the solver shows: 0 none, 1 all. A number nobody set reads 0. min length 1 |
 
 ## animationGait
 

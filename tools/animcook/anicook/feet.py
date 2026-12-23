@@ -4,6 +4,7 @@
     "feet": { "legs": [["thigh_L", "lower_leg_L", "hind_foot_L", "r_toe_L"], ...],   // from the joint the solver starts with down to the foot
               "along": { "r_hoof_L": "r_toe_L" },                  // joints that hang on a leg's joint and go where it goes
               "off": ["jump", "leap"],                             // states in which the solver rests
+              "strength": "hooves",                                // a number of the mod's own: 0 no solver, 1 all of it
               "settings": { "raycastSettings": { "startOffset": 0.5 } } }  // the game's FeetIKSettings, field by field
 
 The solver wants legs: joints that hang on each other, their bones along the joints' own x axes. A skeleton whose legs hang already stays as it is.
@@ -18,7 +19,7 @@ from kfc.util import fnv1a32
 
 
 SETTINGS_TYPE = "keen::anim_graph::tool_graph::FeetIKSettings"
-WORDS = ("legs", "along", "off", "settings", "solver")
+WORDS = ("legs", "along", "off", "strength", "settings", "solver")
 ALONG_X = 1e-3  # how far, in metres, a leg's next joint may lie beside the x axis of the one above it
 
 # The numbers a solver has unless the mod says others: a four-legged creature's (the War Horse mod's, tried in the game). The keys are the game's
@@ -64,7 +65,7 @@ def _merge(into, given, at):
 
 
 def read(spec):
-    """The word as written -> {legs, along, off, settings (all of them), solver}. No skeleton is looked at."""
+    """The word as written -> {legs, along, off, strength, settings (all of them), solver}. No skeleton is looked at."""
     if not isinstance(spec, dict):
         raise FeetError(f"feet: an object with \"legs\", not {spec!r}")
     for k in spec:
@@ -102,11 +103,12 @@ def read(spec):
     off = spec.get("off", [])
     if not isinstance(off, list) or not all(_name(x) for x in off):
         raise FeetError(f"feet.off: a list of state names, not {off!r}")
-    if spec.get("solver") is not None and not _name(spec["solver"]):
-        raise FeetError(f"feet.solver: a name, not {spec['solver']!r}")
+    for word in ("strength", "solver"):
+        if spec.get(word) is not None and not _name(spec[word]):
+            raise FeetError(f"feet.{word}: a name, not {spec[word]!r}")
     settings = copy.deepcopy(DEFAULTS)
     _merge(settings, spec.get("settings", {}), "feet.settings")
-    return {"legs": [list(x) for x in legs], "along": dict(along), "off": list(off), "settings": settings,
+    return {"legs": [list(x) for x in legs], "along": dict(along), "off": list(off), "strength": spec.get("strength"), "settings": settings,
             "solver": spec.get("solver")}
 
 
@@ -224,8 +226,8 @@ def off_values(feet, states, state_ids, warn):
     return out
 
 
-def add(comp, value, feet):
-    """The solver behind the finished graph. `value`: the graph without it.
+def add(comp, value, feet, strength):
+    """The solver behind the finished graph. `value`: the graph without it; `strength`: the id of the number that sets it, or None.
     -> the sidecar's {solver, count}."""
     n, skeleton = comp.n, comp.skeleton
     base = f"{comp.mod}.{feet['solver'] or comp.name}.feet"
@@ -234,6 +236,8 @@ def add(comp, value, feet):
     air = n.id_equals_any("feet.air", STATE_INPUT, off) if off else 0
     chains = [fnv1a32(f"{base}.{leg[-1]}".encode()) for leg in feet["legs"]]
     solved = n.foot_solver(solver, "feet.solver", chains, n.post_input("feet.in"), air)
+    if strength is not None:  # between the pose before the solver and its own, by the mod's number
+        solved = n.blend("feet.strength", strength, [(0.0, n.post_input("feet.before")), (1.0, solved)], circular=False)
     value["postProcessRootNode"] = {"value": n.pose("feet.out", solved)}
     value["genericFeetIkNodeId"] = {"value": solver}
     value["numGenericFeetIKCount"] = len(chains)

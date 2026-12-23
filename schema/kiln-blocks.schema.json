@@ -316,6 +316,11 @@
           },
           "description": "States in which the solver rests: your states' names, or the engine's fields (\"fall\")."
         },
+        "strength": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A number of yours that sets how much of the solver shows: 0 none, 1 all. A number nobody set reads 0."
+        },
         "settings": {
           "type": "object",
           "additionalProperties": false,

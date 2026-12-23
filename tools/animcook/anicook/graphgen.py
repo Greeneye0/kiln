@@ -465,9 +465,12 @@ class Compiler:
                 self.warnings.append(f"a clip's \"ground\" event looks from slot {slot}, which this graph's \"slots\" do not set "
                                      f"to a joint below the root: it plays nothing")
         used = [x[0] for x in self.state_ids.values()]
+        strength = None
+        if self.feet and self.feet["strength"] is not None:
+            strength = self.float_input(self.feet["strength"], "feet.strength")
         self.check_places()
         value = graph_value(self.n, self.skeleton.guid, root, slots, floats=self.floats + [progress_id(v) for v in self.starts.values()], used=used)
-        solver = F.add(self, value, self.feet) if self.feet else None
+        solver = F.add(self, value, self.feet, strength) if self.feet else None
         if solver:
             value["feetIKSettingsReference"] = derive(self.mod, "feet-settings", self.feet["solver"] or self.name)
         info = {"states": {k: {"id": f"0x{v[0]:08x}", "guid": v[1], "engine": v[2]} for k, v in self.state_ids.items()},

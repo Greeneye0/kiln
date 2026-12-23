@@ -105,6 +105,8 @@ Kiln.FeetBlock.Off.get -> System.Collections.Generic.IReadOnlyList<string!>?
 Kiln.FeetBlock.Off.init -> void
 Kiln.FeetBlock.Settings.get -> System.Text.Json.Nodes.JsonObject?
 Kiln.FeetBlock.Settings.init -> void
+Kiln.FeetBlock.Strength.get -> string?
+Kiln.FeetBlock.Strength.init -> void
 override Kiln.FeetBlock.Equals(object? obj) -> bool
 override Kiln.FeetBlock.GetHashCode() -> int
 override Kiln.FeetBlock.ToString() -> string!

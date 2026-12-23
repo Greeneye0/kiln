@@ -206,7 +206,7 @@ def _feet(feet, name, states, where):
     """An animation's "feet" as its graphs' steps have it: `off` with the graph's state names (the block's "fall" is the state Fall), and one solver
     name for the block's graph and its bodies'. The words and numbers are checked here; the joints are checked against the skeleton by the cook."""
     if not isinstance(feet, dict) or "solver" in feet:
-        raise BlocksError(f"{where}, feet: an object with \"legs\", and \"along\", \"off\" or \"settings\" if wanted")
+        raise BlocksError(f"{where}, feet: an object with \"legs\", and \"along\", \"off\", \"strength\" or \"settings\" if wanted")
     try:
         F.read(feet)
     except F.FeetError as e:

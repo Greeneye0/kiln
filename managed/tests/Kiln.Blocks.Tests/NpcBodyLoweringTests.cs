@@ -502,12 +502,13 @@ public sealed class NpcBodyLoweringTests : IDisposable
         var block = BlockJson.Parse<AnimationBlock>("""
             {"clips":"models/horse.glb","idle":"Idle",
              "feet":{"legs":[["thigh_L","lower_leg_L","hind_foot_L","r_toe_L"]],"along":{"r_hoof_L":"r_toe_L"},"off":["jump","fall"],
-                     "settings":{"raycastSettings":{"startOffset":0.5}}}}
+                     "strength":"hooves","settings":{"raycastSettings":{"startOffset":0.5}}}}
             """);
         var feet = block.Feet!;
         Assert.Equal(["thigh_L", "lower_leg_L", "hind_foot_L", "r_toe_L"], feet.Legs.Single());
         Assert.Equal("r_toe_L", feet.Along!["r_hoof_L"]);
         Assert.Equal(["jump", "fall"], feet.Off!);
+        Assert.Equal("hooves", feet.Strength);
         Assert.Equal(0.5, (double)feet.Settings!["raycastSettings"]!["startOffset"]!);
         Assert.Throws<JsonException>(() => BlockJson.Parse<AnimationBlock>("""{"clips":"a.glb","feet":{"legs":[],"toes":4}}"""));
     }

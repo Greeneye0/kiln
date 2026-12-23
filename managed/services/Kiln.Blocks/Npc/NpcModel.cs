@@ -309,6 +309,9 @@ public sealed record FeetBlock
     public IReadOnlyDictionary<string, string>? Along { get; init; }
     /// <summary>States in which the solver rests, such as a jump.</summary>
     public IReadOnlyList<string>? Off { get; init; }
+    /// <summary>A number of your own that sets how much of the solver shows: 0 none, 1 all. A number nobody set reads 0, so set it when the
+    /// creature appears. Left out: all of it, always.</summary>
+    public string? Strength { get; init; }
     /// <summary>The game's <c>FeetIKSettings</c>, field by field; what you leave out is Kiln's for a four-legged creature.</summary>
     public JsonObject? Settings { get; init; }
 }

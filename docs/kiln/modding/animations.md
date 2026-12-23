@@ -410,6 +410,7 @@ the ground that is there. It goes in [`blocks/animations.json`](npc-blocks.md#an
 | `legs` | each leg's joints, from the one the solver starts with down to the foot: two or more, up to 255 legs |
 | `along` | joints that hang on a leg's joint and go where it goes, such as a sole: `{ "joint": "the one it hangs on" }`. For a rig whose legs the cook makes |
 | `off` | states in which the solver rests, by your names or the engine's |
+| `strength` | a number of yours, 0 to 1, that sets how much of the solver shows |
 | `settings` | the game's `FeetIKSettings`, field by field, each optional |
 
 **The legs.** The solver wants joints that hang on each other. A skeleton whose legs hang like that stays as it is. In a
@@ -428,12 +429,18 @@ connected, with its -x aimed at the next joint's head (Armature > Viewport Displ
 **`off`** goes by the state the game or your mod asked for. A state reached by `then` counts as the one its chain began
 with, so name that one; the cook warns when you name only a later one.
 
+**`strength`.** Without it the solver shows all of itself. With it, 0 leaves the clips as they are, 1 is the solver's work,
+and between them is a blend of the two. **A number nobody set reads 0**, so the solver does nothing until your mod holds
+it on each creature: `ActorAnimations.HoldGraphInput(creature, ActorAnimations.GraphInputId("hooves"), 1)`
+([A creature's numbers from C#](#a-creatures-numbers-from-c)). It is one of the graph's 4 numbers of its own. The blend
+has not been tried in the game.
+
 **The creature.** A creature with a body of your own and such a graph gets the game's `GenericFeetIKComponent`, with the
 solver's name and the number of legs, and `hasPostProcessGraph`, by itself. What you set yourself in `ai.tune`,
 `addComponents` or `tweak` stays. An NPC, and any creature of a game body, has the game's template, which lacks the
 component: its solver may not run, and the log says so. A graph from a `template` or a `raw` step takes no `feet`.
 
-The solver costs one pose more. It has no strength setting of its own.
+The solver costs one pose more, and `strength` one more.
 
 **`settings`.** What you leave out is Kiln's for a four-legged creature, the values the War Horse mod is played with. The
 names are the game's. What a field does is read from its name, not measured; a unit with `?` is not known.

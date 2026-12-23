@@ -455,7 +455,7 @@ fn animation_feet_are_known() {
     let dir = tmp("feet");
     let block = |feet: &str| format!(r#"{{"format": 1, "animations": {{"horse-moves": {{"clips": "horse.glb", "idle": "Idle", "feet": {feet}}}}}}}"#);
     let said = |feet: &str| refuses(&lint_as(&dir, "blocks/horse.json", &block(feet)), &[]);
-    let good = r#"{"legs": [["thigh", "shin", "toe"]], "along": {"hoof": "toe"}, "off": ["jump", "fall"],
+    let good = r#"{"legs": [["thigh", "shin", "toe"]], "along": {"hoof": "toe"}, "off": ["jump", "fall"], "strength": "hooves",
         "settings": {"raycastSettings": {"startOffset": 0.5}, "computeSettings": {"heightDifferenceSettings": {"maxFootHeightDifferenceAllowedStand": 1}}}}"#;
     assert_eq!(said(good), Vec::<String>::new());
     for bad in [

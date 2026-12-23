@@ -244,6 +244,29 @@ class Legs(Base):
         _, report = self.cook(graph_step(FEET))
         self.assertEqual([w for w in next(s for s in report["steps"] if s["op"] == "graph")["warnings"] if "feet" in w], [])
 
+    def test_a_number_of_the_mods_sets_the_solvers_strength(self):
+        out, report = self.cook(graph_step(dict(FEET, strength="hooves")))
+        value, nodes = self.graph(out)
+        top = nodes[nodes[value["postProcessRootNode"]["value"]]["input"]["value"]]
+        self.assertEqual(top["type"], "BlendSpace_1D")
+        number = fnv_guid(G.derive(MOD, "input", "hooves"))
+        self.assertEqual(top["parameterHash"]["value"], number)
+        self.assertIn({"value": number}, value["floatParameters"]["parameterIds"])
+        below, above = [nodes[i["inputId"]["value"]] for i in top["items"]]
+        self.assertEqual([i["parameterValue"] for i in top["items"]], [0.0, 1.0])
+        self.assertEqual((below["type"], above["type"]), ("PostProcessInput", "GenericFeetIKSolver"))
+        self.assertNotEqual(below["id"], nodes[above["inputPose"]["value"]]["id"])
+        # it counts among the graph's own four, and the poses it stacks are counted
+        side = json.loads((out / "horse-moves.graph.json").read_text())
+        self.assertEqual(side["floatInputs"], [f"0x{number:08x}"])
+        self.assertEqual(side["poses"]["most"], PS.most(value))
+        with self.assertRaises(R.RecipeError):
+            walk = {"engine": "Walk", "blend": {"input": "a", "clips": {"0": "horse.walk", "1": "horse.idle"}}}
+            step = graph_step(dict(FEET, strength="hooves"))
+            step["states"]["Walk"] = walk
+            step["states"].update({f"n{k}": {"blend": {"input": k, "clips": {"0": "horse.walk", "1": "horse.idle"}}} for k in "bcd"})
+            self.cook(step)
+
     def test_the_solver_counts_one_pose_and_the_finished_one_lies_there(self):
         out, _ = self.cook(graph_step(FEET))
         value, _ = self.graph(out)
@@ -294,6 +317,7 @@ class Refusals(Base):
             ({"legs": LEGS, "off": "jump"}, "feet.off"),
             ({"legs": LEGS, "toes": 4}, "feet.toes"),
             ({"along": ALONG}, "feet.legs"),
+            ({"legs": LEGS, "strength": 1}, "feet.strength"),
         ]
         for feet, said in cases:
             self.assertIn(said, self.refused(graph_step(feet)), feet)
