@@ -733,10 +733,10 @@ class Unchanged(Base):
     """A recipe without new keys cooks to the bytes the animcook of 0.2.0-dev.33.27 wrote (shapes.py). A change here changes what a mod
     author gets from cooking the same files again."""
     GOLDEN = {
-        "horse": "",
-        "edge": "",
-        "grouped_alike": "",
-        "grouped_by_fade": "",
+        "horse": "8f525bf0d0a40afec6bbc081f4c42bbcd1c67331dd62a8ddde0c4974a24b9d32",
+        "edge": "6134281c410ebc763bf9c69ea31b6605e2b5c3895158b573eb8f50b8c8247310",
+        "grouped_alike": "8dd7b7cee216f91ce77839f29b834eb8d4a9ba9f96c85bb920a40aeb26e8a0c0",
+        "grouped_by_fade": "542c06f7c49108ecc1e0f45550903f609cdd3fd70f2c2ff461370dd5ab52c427",
     }
 
     def test_shapes_keep_their_bytes(self):
