@@ -77,7 +77,8 @@ STAGES = (
              "mods/Kiln.Admin/kiln.mod.json", "mods/samples/Community/Local/**", "tools/package/admin.json",
              "runner/systemd/kiln-control@.service",
              "native/core/gates/**", "native/core/src/profile.h", "native/services/content/tests/**",
-             "native/services/vfx/cook/**", "tools/vscode/scripts/fetch-netcoredbg.mjs", "tools/sfi/**",
+             "native/services/vfx/cook/**", "native/services/vfx/tests/effect_*_warnings.txt",
+             "tools/vscode/scripts/fetch-netcoredbg.mjs", "tools/sfi/**",
              "tools/animcook/**", "tools/impact/**", "tools/kfc/**", "tools/modelcook/**", "tools/bootsnap/**")),
     # kiln-eml's archive inspector (Linux)
     ("eml-inspect", ("gpl/kiln-eml/**",)),
@@ -118,7 +119,10 @@ RELEASE_ONLY = (
     "tools/release/roadmap.py", "tools/release/api-gate.sh", "tools/release/lib/apigate.py",
     "tools/release/lib/apihistory.py", "tools/release/lib/feed.py", "tools/release/lib/serverpack.py",
     "tools/release/lib/debug-inspect.sh", "tools/release/lib/beta_guard.py", "tools/release/lib/mcp_health.py",
-    "tools/release/lib/compare_samples.py",
+    "tools/release/lib/compare_samples.py", "tools/release/lib/compare_release.py", "tools/release/lib/rust_versions.py",
+    # building on a rented machine: who signs and how the folder comes back (lib/remote-vm.sh, the toolchain there, is not here)
+    "tools/release/remote-build.sh", "tools/release/remote-verify.sh", "tools/release/lib/remote-fetch.sh",
+    "tools/release/lib/sign_relay.py", "tools/release/lib/sign-relay.sh",
     "tools/release/lib/pe_equiv.py", "tools/release/test_*.py", "tools/release/testdata/**",
     "tools/test-nexus-disabled.sh",
 )
