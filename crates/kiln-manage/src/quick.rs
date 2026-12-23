@@ -443,10 +443,15 @@ fn copy_settings(from: &Path, to: &Path, way: &mut Vec<PathBuf>) -> Result<()> {
     way.push(real);
     for e in std::fs::read_dir(from).map_err(crate::util::io_at(from, "reading"))? {
         let e = e.map_err(crate::util::io_at(from, "reading"))?;
-        let (src, dst) = (e.path(), to.join(e.file_name()));
+        let name = e.file_name();
+        let (src, dst) = (e.path(), to.join(&name));
         match behind(&src)? {
             Some(m) if m.is_dir() => copy_settings(&src, &dst, way)?,
             Some(m) if m.is_file() => {
+                // Leave lock files (e.g. .ini.lock) out: they are transient runtime guards, not player settings.
+                if name.to_string_lossy().to_ascii_lowercase().ends_with(".lock") {
+                    continue;
+                }
                 std::fs::copy(&src, &dst).map_err(crate::util::io_at(&src, "copying"))?;
             }
             _ => {}
