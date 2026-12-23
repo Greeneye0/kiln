@@ -119,7 +119,9 @@ def check(path, side, doc):
 
     c = {name: row["value"] for name, row in constants.items()}
     # the room left for creatures (creature_room.h) steps through the TemplateInfo array by this size
-    assert features["gamedata.template_records"] and c["gamedata/tinfo.size"] == 0xa8, (path.name, c.get("gamedata/tinfo.size"))
+    # (gamedata.template_records itself also needs world.storage, which another file of the side declares)
+    assert symbols["@gamedata/RegisterTemplateInfo.entry"]["ok"] and constants["gamedata/tinfo.size"]["ok"], path.name
+    assert c["gamedata/tinfo.size"] == 0xa8, (path.name, c["gamedata/tinfo.size"])
     assert c["gamedata/tmpl.array"] > 0 and c["gamedata/tmpl.array"] % 8 == 0
     assert c["gamedata/span.arena"] > c["gamedata/tmpl.array"] and c["gamedata/span.arena"] % 8 == 0
     assert c["gamedata/ts.span_arena"] == c["gamedata/span.arena"] - c["gamedata/tmpl.array"]
