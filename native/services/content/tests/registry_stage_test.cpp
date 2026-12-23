@@ -5415,6 +5415,13 @@ void indexed_list_and_map_reads(const std::string& dir) {
     check(rd_ok(2, "drops", "game:chest_a", "entries[99].item") == KILN_ERR_UNAVAILABLE &&
               out.find("entries has 2 elements, no element 99") != std::string::npos, "view 2 out-of-range reports UNAVAILABLE with count: " + out);
     check(rd_ok(2, "drops", "game:no_such_table", "entries[0].item") == KILN_ERR_NOT_FOUND, "unknown entry still reports NOT_FOUND");
+    {   // an entry without the list has no element of it (its value is none, not another kind)
+        ElementRef first;
+        first.on = true, first.list = "costs", first.index = 0;
+        Value el;
+        std::string none;
+        check(!extract_element(Value{}, first, &el, &none) && none == "costs has 0 elements, no element 0", "no list, no element: " + none);
+    }
     // Nested list, malformed indices, wildcard, empty brackets, non-list indexed -> INVALID_ARGUMENT
     check(rd_ok(2, "abilities", "game:updraft_skill", "costs[0].ignore[0]") == KILN_ERR_INVALID_ARGUMENT, "nested list index rejected");
     check(rd_ok(2, "drops", "game:chest_a", "entries[0].item[0]") == KILN_ERR_INVALID_ARGUMENT, "nested scalar index rejected");

@@ -1477,6 +1477,15 @@ void bind_drops(const std::shared_ptr<Binding>& b, const registry::FieldOutcome&
     std::vector<uintptr_t> added;
     DropAppendState built;
     const bool have = nc_drop_appends && nc_drop_appends(b->entry.id, &built) && built.sig;
+    if (tail_fo == &read_fo && !tail.items.empty()) {
+        // a read shows the stacks that are there: where a mod's appended ones could not be made, the table's own still read
+        std::vector<DropAppendItem> items;
+        if (!append_items(tail.items, &items, &why) || !nc_drop_appends || !nc_drop_appends_refresh ||
+            (have && built.sig == drop_appends_sig(items) && (!built.ok || built.stacks.size() != items.size()))) {
+            tail = DropTail{};
+            tail.v0 = game;
+        }
+    }
     bool refresh = false;  // kiln.content has to make the table's appended stacks again (or take them off)
     if (!tail.items.empty()) {
         if (g.standin_mode) return (void)fail(b, "a replayed drop list keeps the table's stacks");  // J3c: a package never appends
@@ -8047,6 +8056,10 @@ RegistryLiveStatus registry_live_status() {
     for (const auto& [h, c] : g.changes) { if (!c.order) ++status.drafts; else if (!inactive_now(c)) ++status.active; }
     return status;
 }
+uint64_t registry_live_world() {
+    std::lock_guard lock(store_mutex());
+    return g.world;
+}
 std::vector<std::pair<uint32_t, std::string>> registry_live_change_refused(KilnOwner owner, uint64_t handle) {
     std::lock_guard lock(store_mutex());
     std::vector<std::pair<uint32_t, std::string>> out;
@@ -8101,6 +8114,8 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& ra
         const KilnResult rc = registry_live_read(reg_name, id, parent, &text, exclude_mod, world);
         if (rc != KILN_OK) return rc;
         const auto list = registry::json::parse(text, nullptr, false);
+        if (list.is_null() && index.size() <= 9 && !index.empty() && index.find_first_not_of("0123456789") == std::string::npos)
+            *out = registry::no_element(parent, 0, std::stoul(index));  // the entry has no such list
         if (!list.is_array()) return KILN_ERR_INVALID_ARGUMENT;
         auto leaf = [&](const registry::json& entry) -> std::optional<registry::json> {
             if (suffix.empty()) return entry;
@@ -8127,8 +8142,8 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& ra
         size_t n = 0;
         for (char ch : index) { if (ch < '0' || ch > '9') return KILN_ERR_INVALID_ARGUMENT; n = n * 10 + static_cast<size_t>(ch - '0'); }
         if (n >= list.size()) {
-            *out = parent + " has " + std::to_string(list.size()) + (list.size() == 1 ? " element, no element " : " elements, no element ") + std::to_string(n);
-            return KILN_ERR_UNAVAILABLE;
+            *out = registry::no_element(parent, list.size(), n);  // the code stays what mods' live reads always got
+            return KILN_ERR_NOT_FOUND;
         }
         auto value = leaf(list[n]); if (!value) return KILN_ERR_UNAVAILABLE;
         std::string dumped = value->dump();

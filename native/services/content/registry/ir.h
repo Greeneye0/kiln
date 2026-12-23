@@ -278,6 +278,8 @@ struct ElementRef {
 // One indexed element of a list, for reads ("costs[0].mana", "entries[22]", "perks[1]"): strict non-negative whole-number
 // index (1..9 digits), one level of list, no wildcard "*" or empty "[]". false + *err: malformed, wildcard, or nested.
 bool indexed_read_of(const std::string& path, ElementRef* r, std::string* err);
+// "costs has 1 element, no element 5"
+std::string no_element(const std::string& list, size_t count, size_t index);
 // Extracts the element named by `elem` from a list Value. false + *why: out of range (names the element count) or not a list.
 // An omitted optional leaf of a Struct element yields Value{} (JSON null) and returns true.
 bool extract_element(const Value& list_val, const ElementRef& elem, Value* out, std::string* why);

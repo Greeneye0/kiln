@@ -404,15 +404,17 @@ bool indexed_read_of(const std::string& path, ElementRef* r, std::string* err) {
     return true;
 }
 
+std::string no_element(const std::string& list, size_t count, size_t index) {
+    return list + " has " + std::to_string(count) + (count == 1 ? " element, no element " : " elements, no element ") + std::to_string(index);
+}
+
 bool extract_element(const Value& list_val, const ElementRef& elem, Value* out, std::string* why) {
-    if (list_val.kind != Value::List) {
+    if (list_val.kind != Value::List && list_val.kind != Value::None) {
         if (why) *why = elem.list + " is not a list";
         return false;
     }
-    if (elem.index >= list_val.list.size()) {
-        if (why)
-            *why = elem.list + " has " + std::to_string(list_val.list.size()) +
-                   (list_val.list.size() == 1 ? " element, no element " : " elements, no element ") + std::to_string(elem.index);
+    if (list_val.kind == Value::None || elem.index >= list_val.list.size()) {  // none: the entry has no such list
+        if (why) *why = no_element(elem.list, list_val.kind == Value::None ? 0 : list_val.list.size(), elem.index);
         return false;
     }
     const Value& item = list_val.list[elem.index];

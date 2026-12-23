@@ -1942,7 +1942,7 @@ void ability_refused_list_edit_claims_no_moment() {
 
 // Finding 16 / lists-control: live data packs (sequences rules, not registry edits) adding stamina and fuel costs to an
 // ability's PayUsageCost event are read immediately from a background thread (world != 0) via registry_live_read, reflect
-// each pack's removal immediately, and report out-of-range indices as UNAVAILABLE with the list's length.
+// each pack's removal immediately, and say the list's length for an index past its end.
 void ability_live_pack_costs_read_from_worker_thread() {
     gd_fresh();
     const uint64_t world_id = registry_live_status().world;
@@ -1970,8 +1970,8 @@ void ability_live_pack_costs_read_from_worker_thread() {
     check(read_bg("costs[0].stamina", &v) == KILN_OK && v == "11", "worker thread reads pack-added stamina cost: " + v);
     check(read_bg("costs[0].fuel", &v) == KILN_OK && v == "13", "worker thread reads pack-added fuel cost: " + v);
     v.clear();
-    check(read_bg("costs[9].mana", &v) == KILN_ERR_UNAVAILABLE && v.find("costs has 2 elements, no element 9") != std::string::npos,
-          "out-of-range cost index reports UNAVAILABLE with element count: " + v);
+    check(read_bg("costs[9].mana", &v) == KILN_ERR_NOT_FOUND && v.find("costs has 2 elements, no element 9") != std::string::npos,
+          "a cost index past the end is NOT_FOUND, with the element count: " + v);
 
     // Unload cost-b (fuel)
     S.slots.erase({CAST, p0 + "0xc8492400"});

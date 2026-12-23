@@ -1670,6 +1670,20 @@ int main(int argc, char** argv) {
         host.reset();
     }
 
+    // ---- the running world's answer to a stable view's read, and when the composed values answer instead
+    {
+        const auto of = [](KilnResult rc, const char* text) {
+            const bool live = views::live_answers(&rc, text);
+            return std::pair{live, rc};
+        };
+        CHECK(of(KILN_OK, "7") == std::pair(true, KilnResult{KILN_OK}));
+        CHECK(of(KILN_ERR_BUFFER_TOO_SMALL, "") == std::pair(true, KilnResult{KILN_ERR_BUFFER_TOO_SMALL}));
+        CHECK(of(KILN_ERR_NOT_FOUND, "costs has 1 element, no element 5") == std::pair(true, KilnResult{KILN_ERR_UNAVAILABLE}));
+        CHECK(of(KILN_ERR_INVALID_ARGUMENT, "costs has 0 elements, no element 0") == std::pair(true, KilnResult{KILN_ERR_UNAVAILABLE}));
+        CHECK(of(KILN_ERR_UNAVAILABLE, "a reason") == std::pair(true, KilnResult{KILN_ERR_UNAVAILABLE}));
+        // an entry the world has not loaded (yet) is no unknown entry: the composed values say
+        CHECK(!of(KILN_ERR_NOT_FOUND, "").first && !of(KILN_ERR_INVALID_ARGUMENT, "").first && !of(KILN_ERR_UNAVAILABLE, "").first);
+    }
     // ---- Finding 16: stable views reading indexed list elements, leaves, raw map keys, out-of-range, nested lists, and malformed indices
     {
         Game h;

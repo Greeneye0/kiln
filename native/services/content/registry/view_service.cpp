@@ -736,6 +736,19 @@ KilnResult Service::fields(const std::string& view, std::string* out) {
     return KILN_OK;
 }
 
+bool live_answers(KilnResult* rc, const std::string& text) {
+    switch (*rc) {
+        case KILN_OK:
+        case KILN_ERR_BUFFER_TOO_SMALL: return true;
+        case KILN_ERR_NOT_FOUND:
+        case KILN_ERR_INVALID_ARGUMENT:
+            if (text.empty()) return false;
+            *rc = KILN_ERR_UNAVAILABLE;
+            return true;
+        default: return !text.empty();
+    }
+}
+
 KilnResult Service::read_stable(const View& v, const std::string& id, const std::string& field, std::string* out, size_t limit) {
     const ViewField* f = nullptr;
     const ViewField* ef = nullptr;

@@ -3701,7 +3701,7 @@ void drop_stacks_appended() {
     check(at<uint32_t>(BOAR_AT + 8) == 2 && at<float>(BOAR_S0 + 0x1C) == 0.5f, "and nothing of it is written");
 
     // In a running world, registry_live_read reads appended drop stacks via bound live slots (including defaulted count.min = 1)
-    // and reports out-of-range indices as UNAVAILABLE with the element count (never NOT_FOUND).
+    // and says the element count for an index past the end.
     g_files = {{"boar/content/a.json", R"({"registry": {"alter": [
         {"registry": "drops", "select": {"id": "game:dt_boar"}, "field": "entries", "list": {"append": [{"item": "game:sword_t2", "chance": 0.25}]}},
         {"registry": "drops", "select": {"id": "game:dt_boar"}, "field": "entries[2].count.max", "op": 5},
@@ -3722,9 +3722,18 @@ void drop_stacks_appended() {
         check(registry_live_read("drops", "game:dt_boar", "entries[3].weight", &v) == KILN_OK && std::fabs(std::stod(v) - 4.0) < 1e-6,
               "live read reaches the appended drop entry's edited weight: " + v);
         v.clear();
-        check(registry_live_read("drops", "game:dt_boar", "entries[99].item", &v) == KILN_ERR_UNAVAILABLE &&
+        check(registry_live_read("drops", "game:dt_boar", "entries[99].item", &v) == KILN_ERR_NOT_FOUND &&
                   v.find("entries has 4 elements, no element 99") != std::string::npos,
-              "out-of-range drop index returns UNAVAILABLE with element count: " + v);
+              "a drop index past the end is NOT_FOUND, with the element count: " + v);
+        // the appended stack could not be made (kiln.content said why): the table's own stacks still read
+        auto& made = g_nc_drops.at(BOAR);
+        const auto kept = made;
+        made.ok = false, made.why = "no room for it", made.stacks.clear();
+        check(registry_live_read("drops", "game:dt_boar", "entries[0].item", &v) == KILN_OK && v == "\"game:material_t1_wood_logs\"",
+              "a table whose appended stack could not be made reads its own stacks: " + v);
+        check(registry_live_read("drops", "game:dt_boar", "entries", &v) == KILN_OK && registry::json::parse(v).size() == 3,
+              "and its list is the game's three: " + v);
+        made = kept;
     }
     registry_live_world_stop();
 }

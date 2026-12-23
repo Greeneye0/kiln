@@ -204,25 +204,16 @@ ServiceEnv make_env() {
     };
     e.registry_read = [](const std::string& r, const std::string& id, const std::string& f, std::string* out, size_t limit) -> KilnResult {
         if (!declared::is_declared_name(r) && r != "knowledge") {
-            const uint64_t world = registry_live_status().world;
-            if (world != 0) {
+            if (const uint64_t world = registry_live_world()) {
                 std::string why;
                 if (!stage::runner().ensure_live_for_read(&why)) {
                     if (!why.empty()) *out = std::move(why);
                     return KILN_ERR_UNAVAILABLE;
                 }
-                registry_live_ensure_base();
+                if (!store_locked_here()) registry_live_ensure_base();  // before the lock (review4 NS1)
                 std::string live;
-                const KilnResult lrc = registry_live_read(r, id, f, &live, {}, world, nullptr, limit);
-                if (lrc == KILN_OK) {
-                    *out = std::move(live);
-                    return KILN_OK;
-                }
-                if (lrc == KILN_ERR_BUFFER_TOO_SMALL || lrc == KILN_ERR_NOT_FOUND || lrc == KILN_ERR_INVALID_ARGUMENT ||
-                    (lrc == KILN_ERR_UNAVAILABLE && !live.empty())) {
-                    *out = std::move(live);
-                    return lrc;
-                }
+                KilnResult rc = registry_live_read(r, id, f, &live, {}, world, nullptr, limit);
+                if (live_answers(&rc, live)) return *out = std::move(live), rc;
             }
         }
         return stage::runner().read(KILN_REGISTRY_VIEW_RESOLVED, r, id, f, out, limit);  // Codex R4-02: measured before it is written

@@ -218,7 +218,9 @@ bool registry_live_build_report();
 KilnResult registry_live_read(const std::string& registry, const std::string& id, const std::string& field, std::string* out,
                               const std::string& exclude_mod = {}, uint64_t world = 0, std::string* null_reason = nullptr,
                               size_t limit = SIZE_MAX);
+// An index past the list's end is NOT_FOUND, on an entry without the list INVALID_ARGUMENT; *out then says how many elements it has.
 RegistryLiveStatus registry_live_status();
+uint64_t registry_live_world();  // status().world alone (status walks every change): asked before each stable view's read. Any thread.
 // fix-gate-writes: the refusal rows (n, reason) of the owner's change: the edits its composition left out (none: not its). A client-only
 // field's skip on a server (registry::CLIENT_ONLY_SKIP_REASON) is no refusal and not among them (review-gate-writes).
 std::vector<std::pair<uint32_t, std::string>> registry_live_change_refused(KilnOwner owner, uint64_t handle);
