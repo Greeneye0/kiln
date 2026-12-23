@@ -2,7 +2,7 @@
 
 Write an effect from nothing, in `blocks/*.json` or in C#, and attach it to whatever starts it. No compiler, no game data, no GUIDs. Or use one of the game's by name.
 
-**Status.** The files, the budget and the checks are proven offline, and the effects have run on real GPUs in a test harness. Nobody has seen a Kiln-built effect in the game yet, so treat how it looks there as unproven, and say "needs a client check" until you've seen it. [What's proven](../services/vfx-cook.md).
+**Status.** The files, the budget and the checks are proven offline, and the effects have run on real GPUs in a test harness. In the game, players of the public mod More Spells have seen them on Windows and Linux, and a mod author saw additive particles and point lights following a player's head and hand on Windows. Not every kind of effect has been seen there, and a dark `"blend": "alpha"` smoke without a picture was reported as not showing ([Textures](#textures) says what smoke needs), so say "needs a client check" until you've seen yours. [What's proven](../services/vfx-cook.md).
 
 ## Start
 ```sh
@@ -148,6 +148,16 @@ module can't be used, Kiln's sprite draws the particle and kiln.log says why.
 
 ## Textures
 A PNG in the mod's `vfx/` folder, both sides a power of two, from 4 to 2048. Without one (and without a `material`, a `flipbook`, a `shader` or a `mesh`) a particle is a soft round glow: the game's own glow texture, white fading out at its edge, clamped (since 0.2.0-dev.32.37; before, a hard white square). Its `color` tints it. Kiln compresses it at boot and keeps the result. Draw light on black for `"blend": "additive"`, and use alpha for `"blend": "alpha"`. A white texture takes its colour from `color`. A particle can also take its texture, tint and light from a [material](materials.md) of its mod: `"material": "frost_steel"`.
+
+**Smoke and dust need a picture of their own.** The glow is good for things that give off light. All its fade is in its alpha and little of it is solid (half or more only across the middle quarter of the quad's width, a tenth on average), so a dark `"blend": "alpha"` smoke made of it is very faint. Give smoke a PNG, white with alpha over most of its width, let its `alpha` reach about 0.5, and don't count on the part that starts inside a body, which is hidden:
+```jsonc
+"smoke": { "particles": [ {
+  "rate": 8, "lifetime": [1.6, 2.6], "speed": [0.15, 0.35], "shape": { "sphere": 0.06 }, "spread": { "cone": 14 },
+  "acceleration": [0, 0.25, 0], "drag": 0.4, "size": { "linear": [0.2, 0.5] }, "color": ["#3a3530", "#1c1a18"],
+  "alpha": { "keys": [[0, 0], [0.15, 0.5], [0.6, 0.3], [1, 0]] }, "roll": [0, 360], "spin": [-25, 25],
+  "texture": "vfx/smoke.png", "blend": "alpha", "lit": true, "depthFade": 0.1 } ] }
+```
+Computed from the alphas, not yet seen in the game: in the middle of its column this hides most of what is behind it, where the glow at 6 a second, 0.1 to 0.42 m and `alpha` 0.4 hides about a fifth.
 
 `"flipbook": { "columns": 2, "rows": 2 }` plays a grid of frames, once over a particle's life, or at `fps`. The PNG has to divide evenly into the grid.
 
