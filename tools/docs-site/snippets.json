@@ -5,7 +5,7 @@
       "1": { "wrap": "method", "stubs": ["void DrawShelf(UiDraw ui) { }"] }
     } },
     "docs/kiln/services/server-characters.md": { "cover": "all", "fences": { "1": { "wrap": "members" } } },
-    "docs/kiln/services/ride-seats.md": { "cover": "all", "fences": { "1": { "wrap": "members" }, "2": { "wrap": "members" } } },
+    "docs/kiln/services/ride-seats.md": { "cover": "all", "fences": { "1": { "wrap": "members" }, "2": { "wrap": "members" }, "3": { "wrap": "members" } } },
     "agent/skills/kiln-modding/references/api-server-characters.md": { "cover": "all", "fences": { "1": { "wrap": "members" } } },
     "docs/kiln/services/loot-chests.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["WorldPosition at"] },

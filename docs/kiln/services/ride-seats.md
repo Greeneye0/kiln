@@ -284,6 +284,26 @@ five seconds. A longer fall can still hurt. Ordinary damage still applies.
 `EndAs(ride, RideExit.SafeFall)` (since 0.2.0-dev.33.28) lets go of them at once, on the ground too: they walk or fall as the
 game has it, without fall damage until they stand, swim, climb or hang on a hook, for at most 150 seconds.
 
+**Ending where the rider stands.** `End` keeps the rider still until it sees them stand, and right beside the creature
+that can take until the quarter second is over. A mod that has walked its rider down to a place it has checked itself ends
+the ride with `EndAs(ride, RideExit.LetGo)` instead. Nothing holds or moves the rider then: they can walk in the next step,
+from exactly where they were. What the creature climbed or fell during the ride doesn't count as a fall. From there on the
+game's own rules apply, so a place more than 8 m above the ground hurts.
+
+```csharp
+// The rider's way down has ended at `ground`, a place beside the creature the mod has checked. True once they are off.
+private bool StepOff(RideSessionId ride, AttachmentOffset ground)
+{
+    var move = RideSeats.Move(ride, ground);
+    if (move.Status == RideMoveStatus.Moving) return false;  // the last step is on its way
+    if (move.Status == RideMoveStatus.There) _ = RideSeats.EndAs(ride, RideExit.LetGo);
+    return RideSeats.Inspect(ride).Status is RideStatus.Exiting or RideStatus.Ended;
+}
+```
+
+Put them beside the creature, not into it: Kiln doesn't take them out of its collider. Where the ground isn't certain,
+`SafeFall` lets go in the same way and keeps the fall harmless until they stand.
+
 **A teleport takes the rider off the seat** (since 0.2.0-dev.33.28), on the ground and in the air. It doesn't matter who
 asked for it: a mod's `Teleport.To`, a command or the game's own fast travel. The rider arrives at the target and isn't
 hurt by the height they came from. The ride is `Ended` with `Voluntary` a step later, and kiln.log names the rider. A
