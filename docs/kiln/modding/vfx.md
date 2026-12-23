@@ -154,6 +154,31 @@ The game's own numbers are those of client 27410447. Kiln reads the VFX and mesh
 
 `kiln lint --profile <profile>` counts a whole mod list. The VS Code hover on a block's name shows what your mod uses.
 
+### Effect textures
+The game keeps the textures of all effects in one block of graphics memory, the **texture pool**: 256 MiB, or 80 MiB on a card with less than 4,596 MiB, where it also leaves the largest mip level out. Its own effects name 256.4 MiB of textures, so there is no room to spare, and a texture that finds none leaves every effect that names it **invisible**, the game's own included, for as long as something holds it: often until the game is restarted.
+
+Since 0.2.0-dev.33.28 Kiln makes the pool larger at boot once a mod brings effect textures: by what they take (at least 32 MiB), 128 KiB for each of them, which some graphics drivers need, and 16 MiB to spare. On the small cards the 32 and the 16 are 8 and 4. It never adds more than a sixteenth of the graphics memory (a thirty-second on the small cards), and the pool never grows over 1 GiB, so **a long mod list can still not fit**. When the graphics card has no room for the larger pool, the game gets its own. kiln.log says what was made:
+
+```text
+effect textures: the game's 256 MiB and 127 MiB of mods (My Mod 127) in a pool of 411 MiB
+```
+
+The pool also has a fixed number of places, 512, and the game's effects name 147 textures: all mods together can bring 365.
+
+Keep your textures small; every player pays for them in graphics memory. A texture is stored as BC7 with all its mip levels, one and a third bytes per pixel, and takes whole 64 KiB pages:
+
+| PNG | In the pool |
+|---|---|
+| 2048 × 2048 | 5.4 MiB |
+| 1024 × 1024 | 1.4 MiB |
+| 512 × 512 | 0.38 MiB |
+| 256 × 256 | 0.13 MiB |
+| 128 × 128 or smaller | 64 KiB |
+
+Half the width and height is a quarter of the memory: 93 pictures that take 127 MiB take about 32 MiB at half size. Each PNG counts once, however many of your effects name it; the same PNG in two mods is two textures. The cook's report gives your mod's own figure (`budget.effectTextures`, [below](#check-your-work)). Textures you register yourself as raw assets are not counted.
+
+While everything does not fit, Kiln holds no references for [Vfx.Preload](../services/vfx.md) and for effect blocks, so that textures can take turns in the pool; an effect then loads when it first plays.
+
 ### Lights and fog
 The game lights its volumetric fog (the haze and mist in the air) with every point light, Kiln's included, so each light shows as a soft glow, brightest at the light itself. A light's `fog` (C#: `LightBlock.Fog`) says how much of that glow it makes, from 0 to 1. The default, 1, is how every game light behaves. `"fog": 0` makes no glow in fog or mist, and the light still lights the room and everything in it the same. `"fog": 0.5` makes a glow about half as strong.
 ```jsonc

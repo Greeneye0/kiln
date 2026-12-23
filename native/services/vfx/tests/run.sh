@@ -20,6 +20,10 @@ g++ -std=c++20 -O0 -g0 -Wall -Wextra -fsanitize=address,undefined "$here/test_ge
 bash "$here/run_held.sh"
 bash "$here/run_model_particle.sh"
 
+bash "$here/run_texture_pool.sh"
+# its signatures on every stored client build (read-only; says so and passes where there are none)
+python3 -I "$here/texture_pool_sigdb_test.py"
+
 bash "$here/run_boot_build.sh"
 
 bash "$here/run_observer.sh"
