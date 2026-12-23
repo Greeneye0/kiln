@@ -407,18 +407,25 @@ void owner_hold_tests() {
     check(change_scale(-1, apply, A) && g_scale_hold == 3 && scale_holder() == B, "a release beneath the top ends the caller's only");
     change_scale(0.5f, apply, A);
     check(g_scale_hold == 0.5f && scale_holder() == A, "holding again makes it the newest");
+    change_scale(3, apply, B);
+    change_scale(3, apply, C);
+    change_scale(0.5f, apply, A);  // three owners: B, C, A
+    check(change_scale(-1, apply, C) && g_scale_hold == 0.5f && scale_held_by(B) == 3 && scale_held_by(C) == -1,
+          "three owners, the middle one released: the newest stays");
+    check(change_scale(-1, apply, A) && applied == 3 && scale_holder() == B, "... and the oldest comes back after it");
+    change_scale(0.5f, apply, A);
     check(!change_scale(-1, [](float) { return false; }, A) && g_scale_hold == 0.5f && scale_held_by(A) == 0.5f,
           "a release the game refused keeps the hold");
 
     // an unload: its own hold goes, the one beneath is followed from the next step
-    g_scale_retired = false;
-    check(retire_scale_hold(A) && g_scale_hold == 3 && scale_holder() == B && g_scale_retired.load(),
+    g_scale_retired = 0;
+    check(retire_scale_hold(A) && g_scale_hold == 3 && scale_holder() == B && g_scale_retired.load() == A,
           "the newest owner is removed: the one beneath comes back");
-    g_scale_retired = false;
+    g_scale_retired = 0;
     change_scale(2, apply, C);
     check(retire_scale_hold(B) && g_scale_hold == 2 && !g_scale_retired.load(), "removing an owner beneath changes nothing on the clock");
     check(!retire_scale_hold(B) && !retire_scale_hold(D) && g_scale_hold == 2, "removing an owner that holds nothing: nothing");
-    check(retire_scale_hold(C) && g_scale_hold == -1 && g_scale_retired.load() && scale_holder() == 0,
+    check(retire_scale_hold(C) && g_scale_hold == -1 && g_scale_retired.load() == C && scale_holder() == 0,
           "the last holder is removed: the game decides again, from the next step");
 
     // everyone's (admin tools)

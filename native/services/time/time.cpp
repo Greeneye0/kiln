@@ -60,6 +60,11 @@ struct OwnerHolds {
             if (e.owner == owner) return &e;
         return nullptr;
     }
+    const Entry* top_without(KilnOwner owner) const {  // the one that comes back when this owner's hold ends
+        for (size_t i = list.size(); i-- > 0;)
+            if (list[i].owner != owner) return &list[i];
+        return nullptr;
+    }
     bool erase(KilnOwner owner) {
         return std::erase_if(list, [owner](const Entry& e) { return e.owner == owner; }) != 0;
     }
@@ -73,7 +78,8 @@ std::mutex g_holds_mu;  // the stacks below; never held while calling the game
 // Session state for the bound server clock; negative means the game decides, including sleep acceleration.
 OwnerHolds<float> g_speed_holds;
 std::atomic<float> g_scale_hold{-1.0f};  // the top of g_speed_holds (-1: none), for reads without the lock
-std::atomic<bool> g_scale_retired{false};  // a holder's owner went and the speed to follow changed: the next Pre applies it
+// The holder's owner went and the speed to follow changed: the next Pre applies it (0: nothing to follow).
+std::atomic<KilnOwner> g_scale_retired{0};
 std::atomic<KilnOwner> g_gate_scale_owner{0};
 std::atomic<uint64_t> g_scale_refused{0};
 std::atomic<bool> g_scale_logged_refusal{false};
@@ -95,7 +101,7 @@ void reset_scale_state() {
         g_speed_holds.list.clear();
         g_scale_hold.store(-1.0f);
     }
-    g_scale_retired.store(false);
+    g_scale_retired.store(0);
     g_gate_scale_owner.store(0);
     g_gate_scale.store(-1.0f);
     g_scale_refused.store(0);
@@ -112,22 +118,18 @@ void scale_world_event(uint32_t event, uint64_t session, bool closed) {
 template <typename Apply>
 bool change_scale(float scale, Apply apply, KilnOwner owner = 0) {
     if (!valid_scale(scale)) return false;
-    const auto change = [&](OwnerHolds<float>& h) {
-        if (scale < 0.0f) h.erase(owner);
-        else h.set(owner, scale);
-    };
-    float target;
-    {
+    float target = scale;  // the newest wins
+    if (scale < 0.0f) {
         std::lock_guard lock(g_holds_mu);
-        OwnerHolds<float> next = g_speed_holds;
-        change(next);
-        target = next.top() ? next.top()->value : -1.0f;
+        const auto* next = g_speed_holds.top_without(owner);
+        target = next ? next->value : -1.0f;
     }
     const bool pinned = g_gate_scale.load() >= 0.0f;
     if (!pinned && !(target < 0.0f && g_scale_hold.load() < 0.0f) && !apply(target < 0.0f ? 1.0f : target)) return false;
     {
         std::lock_guard lock(g_holds_mu);
-        if (scale < 0.0f || !kiln::retire::gone(owner)) change(g_speed_holds);  // under the lock: no hold for a removed owner
+        if (scale < 0.0f) g_speed_holds.erase(owner);
+        else if (!kiln::retire::gone(owner)) g_speed_holds.set(owner, scale);  // under the lock: no hold for a removed owner
         g_scale_hold.store(g_speed_holds.top() ? g_speed_holds.top()->value : -1.0f);
     }
     g_scale_logged_refusal.store(false);
@@ -156,7 +158,7 @@ bool retire_scale_hold(KilnOwner owner) {
     if (!g_speed_holds.erase(owner)) return false;
     const float now = g_speed_holds.top() ? g_speed_holds.top()->value : -1.0f;
     g_scale_hold.store(now);
-    if (now != before) g_scale_retired.store(true);
+    if (now != before) g_scale_retired.store(owner);
     return true;
 }
 
@@ -1590,6 +1592,10 @@ bool apply_scale_hold(uint8_t* d, float hold) {
 
 // The speed's journal row: the caller's action, not a write the Gate takes back. kiln.time gives a removed mod's hold back
 // itself and the one beneath returns; a Gate revert to the value from before the mod would undo that.
+// A plain Gate.Write of worldState.timeScale is not put back either when the last hold ends: the clock then runs at 1. By the
+// Gate's rules a write is one write, not a hold, and the game's sleep program sets the speed it wants (1, faster while
+// everyone sleeps) at its next run whenever the clock runs at another one, so that write was over long before
+// (docs/re/time.md). A speed that must last is a hold: Time.SetSpeed or Gate.Hold.
 void note_scale(KilnOwner owner, float before, const char* source) {
     const ScaleNote n = scale_note(before, g_scale_hold.load());  // the old stack's top, beneath any Gate pin
     gate_note(owner, g_f_scale, cv_float(n.before), cv_float(n.after), source, KILN_GATE_ACTION);
@@ -2041,15 +2047,18 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
                  s.change_counter, static_cast<long long>(s.game_time_ns), static_cast<long long>(s.ecs_time_ns));
         }
     }
+    // a removed mod's hold: the one beneath, or the game's speed. Taken before the speed is read: an owner that goes in
+    // between (any thread) leaves its mark for the next Pre
+    const KilnOwner retired = g_scale_retired.load(std::memory_order_acquire) ? g_scale_retired.exchange(0) : 0;
     const float hold = effective_scale_hold();
-    const bool retired = g_scale_retired.exchange(false);  // a removed mod's hold: the one beneath, or the game's speed
     if (hold >= 0.0f || retired) {
         if (uint8_t* d = g_server_daytime.load(); g_can_scale && d) {
             float before = 0;
             const bool had = retired && read_scale(d, &before);
             apply_scale_hold(d, hold >= 0.0f ? hold : 1.0f);
-            // the Gate keeps what lies beneath its pins from these notes: it must not bring the removed mod's speed back
-            if (had) note_scale(0, before, "kiln.time: a removed mod's Time.SetSpeed ended");
+            // the Gate keeps what lies beneath its pins from these notes: it must not bring the removed mod's speed back.
+            // In the removed owner's name: kiln.time set nothing, and Conflicts shows no removed mod
+            if (had) note_scale(retired, before, "kiln.time: a removed mod's Time.SetSpeed ended");
         }
     }
     const int64_t want = g_pending_sync.load();

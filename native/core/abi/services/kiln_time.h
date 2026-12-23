@@ -250,7 +250,8 @@ typedef struct KilnTimeApi {
 
     /* set_time_of_day and set_time_scale as before (the same write at once, the same rules), and the Gate's journal of
      * worldState.timeOfDay / timeScale names `owner` (docs/kiln/services/worldstate.md): Conflicts shows who set them,
-     * and when the owner's mod is removed its value comes back off if the field still holds it. The v1 members are
+     * and when the owner's mod is removed its time of day comes back off if the field still holds it (its speed is a
+     * hold, see v5: the one beneath comes back). The v1 members are
      * journaled under kiln.time itself. KILN_ERR_INVALID_ARGUMENT for owner 0. weather_set already takes its owner. */
     KilnResult(KILN_CALL* set_time_of_day_by)(KilnOwner owner, double hours, uint32_t mode);
     KilnResult(KILN_CALL* set_time_scale_by)(KilnOwner owner, float scale);
