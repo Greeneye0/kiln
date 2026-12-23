@@ -267,7 +267,7 @@ mod tests {
     /// A sender from before claims races a reader: its recovery removes the queued name without a claim. Exactly one of
     /// them has the file, as before claims: the reader moves the file off that name before reading it, and a rename and
     /// a removal of one name cannot both succeed on Linux. macOS (APFS) does not promise that: it gave the file to both
-    /// once in some 400 rounds (mac1, 12-22). No Mac launcher is shipped, so there only a lost file fails the test.
+    /// once in some 400 rounds (on a Mac, 12-22). No Mac launcher is shipped, so there only a lost file fails the test.
     /// (On Windows the two race as they did before claims.)
     #[cfg(unix)]
     #[test]
