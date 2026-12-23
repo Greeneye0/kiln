@@ -77,6 +77,13 @@ void flat_and_partial() {
     CHECK(in.answer == Answer::Inside);
     NEAR(in.y, 7.9, 1e-12);
 
+    // in the ground by its neighbours alone (its own cell is empty): the ground's cell, never air
+    Ask pit;
+    pit.world.at = [](int x, int y, int z) { return x == 20 && y == 15 && z == 20 ? kAir : flat(x, y, z); };
+    const Ground wall = pit.ground(10.02, 7.52, 10.02);
+    CHECK(wall.answer == Answer::Inside);
+    CHECK(material_of(wall.voxel) == 1);
+
     Ask half;
     half.world.at = [](int, int y, int) { return y < 16 ? terrain(255) : y == 16 ? terrain(128) : kAir; };
     NEAR(half.ground(10, 10, 10).y, 8.25, 0.01);
@@ -194,6 +201,33 @@ void box_casts() {
     CHECK(a.box(0.3, 0.2, 2.0, quarter, 8, 10, 10, 14, 10, 10).answer == Answer::Clear);  // z side turned along the way
 }
 
+// One building block standing alone, half a metre each way, met at any height, side and angle.
+void a_lone_block_never_slips_through() {
+    Ask a;
+    a.world.at = [](int x, int y, int z) { return x == 40 && y == 40 && z == 40 ? kBlock : kAir; };
+    const double middle = 20.25, turn = 0.7853981633974483;
+    int slipped = 0, asked = 0;
+    const auto meets = [&](const Cast& c) { ++asked, slipped += c.answer != Answer::Hit; };
+    for (int side = -10; side <= 10; ++side)
+        for (int up = -3; up <= 3; ++up)
+            for (int phase = 0; phase < 4; ++phase) {
+                const double s = 0.15 * side, u = 0.06 * up, p = 0.0625 * phase + 0.011;
+                // spread wings (2 x 0.3 x 0.6) on their way along z, and turned with the flight along (1, 0, 1)
+                meets(a.box(2.0, 0.3, 0.6, 0, middle + s, middle + u, 15 + p, middle + s, middle + u, 25 + p));
+                const double sx = s * std::cos(turn), sz = -s * std::sin(turn);
+                meets(a.box(2.0, 0.3, 0.6, turn, middle + sx - 3 - p, middle + u, middle + sz - 3 - p, middle + sx + 3, middle + u, middle + sz + 3));
+                // a body (1.2 x 1.6 x 2.4) on its side's way, and a big ball
+                meets(a.box(0.6, 0.8, 1.2, turn, middle + sx * 0.3 - 3 - p, middle + u, middle + sz * 0.3 - 3 - p, middle + sx * 0.3 + 3, middle + u, middle + sz * 0.3 + 3));
+                meets(a.ball(2.5, middle + s, middle + u, 14 + p, middle + s, middle + u, 26 + p));
+            }
+    if (slipped) std::printf("a lone block slipped through %d of %d casts\n", slipped, asked);
+    CHECK(asked > 2000 && slipped == 0);
+    // solid to its faces, not further: a line beside it passes, a line just inside does not
+    CHECK(a.ball(0, 20.01, 20.01, 15, 20.01, 20.01, 25).answer == Answer::Hit);
+    CHECK(a.ball(0, 19.95, 20.25, 15, 19.95, 20.25, 25).answer == Answer::Clear);
+    NEAR(a.ball(0, 20.25, 20.25, 15, 20.25, 20.25, 25).distance, 5.0, 0.01);
+}
+
 void casts_say_what_they_could_not_see() {
     Ask a;
     a.world.at = flat;
@@ -201,6 +235,13 @@ void casts_say_what_they_could_not_see() {
     const Cast c = a.ball(0.5, 28, 10, 10, 40, 10, 10);
     CHECK(c.answer == Answer::NotLoaded);
     CHECK(c.distance > 2.5 && c.distance < 3.6);
+    // the last stretch before a wall is seen as well: a step at x 12 m, and nothing loaded above it (y 12 m, a block's edge)
+    Ask above;
+    above.world.at = [](int x, int, int) { return x >= 24 ? kBlock : kAir; };
+    above.world.unloaded = [](int x, int y, int) { return x >= 24 && y >= 24; };
+    const Cast last = above.box(0.25, 0.5, 0.25, 0, 10, 12, 10, 14, 12, 10);
+    CHECK(last.answer == Answer::NotLoaded);
+    NEAR(last.distance, 1.5, 1e-9);
     Ask broken;
     broken.world.broken = true;
     CHECK(broken.ball(0.5, 8, 10, 10, 14, 10, 10).answer == Answer::ReadFailed);
@@ -216,6 +257,7 @@ int main() {
     cache_is_kept_and_grows_old();
     ball_casts();
     box_casts();
+    a_lone_block_never_slips_through();
     casts_say_what_they_could_not_see();
     if (g_failed) {
         std::printf("cells_test: %d failed\n", g_failed);

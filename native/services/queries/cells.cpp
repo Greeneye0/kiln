@@ -81,7 +81,7 @@ void say(int32_t level, const std::string& text) {
     if (g_api && g_api->log) g_api->log(g_owner, level, KilnStr{text.data(), text.size()});
 }
 
-// No object with a destructor in these frames, as __try requires. False: it faulted.
+// No object with a destructor in these frames, as __try requires. False: it faulted (in the host tests: it threw).
 bool guarded_ready(uintptr_t fn, uintptr_t wrapper, const float* point4, bool* out) {
 #ifdef _WIN32
     __try {
@@ -91,8 +91,12 @@ bool guarded_ready(uintptr_t fn, uintptr_t wrapper, const float* point4, bool* o
         return false;
     }
 #else
-    *out = reinterpret_cast<ReadyFn>(fn)(reinterpret_cast<void*>(wrapper), point4);
-    return true;
+    try {
+        *out = reinterpret_cast<ReadyFn>(fn)(reinterpret_cast<void*>(wrapper), point4);
+        return true;
+    } catch (...) {
+        return false;
+    }
 #endif
 }
 bool guarded_read(uintptr_t fn, uintptr_t wrapper, const ReadRequest* request, bool* out) {
@@ -104,8 +108,12 @@ bool guarded_read(uintptr_t fn, uintptr_t wrapper, const ReadRequest* request, b
         return false;
     }
 #else
-    *out = reinterpret_cast<ReadFn>(fn)(request, reinterpret_cast<void*>(wrapper));
-    return true;
+    try {
+        *out = reinterpret_cast<ReadFn>(fn)(request, reinterpret_cast<void*>(wrapper));
+        return true;
+    } catch (...) {
+        return false;
+    }
 #endif
 }
 
@@ -280,10 +288,14 @@ KilnResult admit(uint32_t world, const char** reason) {
     return KILN_OK;
 }
 
-// Latches both calls off after the game's reader faulted. Under b.mutex.
+// Latches both calls off after the game's reader faulted. Not under a world's lock: who listens to the row's state is
+// called from in here, and may ask a question of its own. (A question that got in meanwhile faults into the same latch.)
 void fault(Bound& b) {
-    unbind_locked(b);
     if (!g_on.exchange(false)) return;
+    {
+        std::lock_guard lock(b.mutex);
+        unbind_locked(b);
+    }
     say(KILN_LOG_ERROR, "queries: the game's voxel reader faulted: queries.cells is off for this process");
     report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "the game's voxel reader faulted");
 }
@@ -315,8 +327,8 @@ KilnResult KILN_CALL t_cells_ground(KilnOwner, const KilnQueryGroundRequest* req
         if (!b.now.wrapper) return refuse(out, KQC_STR("WorldNotReady"));
         GameCells source(b.now);
         g = kc::ground_below(b.now.grid, b.cache, source, steady_ns(), req->from.x, req->from.y, req->from.z, req->max_down);
-        if (g.answer == kc::Answer::ReadFailed) fault(b);
     }
+    if (g.answer == kc::Answer::ReadFailed) fault(b);
     switch (g.answer) {
         case kc::Answer::ReadFailed: return KILN_ERR_UNAVAILABLE;
         case kc::Answer::NotLoaded: return refuse(out, KQC_STR("NotLoaded"));
@@ -359,8 +371,8 @@ KilnResult KILN_CALL t_cells_cast(KilnOwner, const KilnQueryCastRequest* req, Ki
         if (!b.now.wrapper) return refuse(out, KQC_STR("WorldNotReady"));
         GameCells source(b.now);
         c = kc::cast(b.now.grid, b.cache, source, steady_ns(), shape, from, to);
-        if (c.answer == kc::Answer::ReadFailed) fault(b);
     }
+    if (c.answer == kc::Answer::ReadFailed) fault(b);
     out->length = length;
     out->distance = c.distance;
     const double along = length > 0 ? c.distance / length : 0;

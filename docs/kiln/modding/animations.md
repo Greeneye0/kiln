@@ -95,11 +95,17 @@ node outside the skeleton is an error; a joint the animation doesn't touch holds
 #### Events by the ground
 
 `{ "at": 0.2, "ground": "FlyTouchDown", "slot": "Pelvis" }` writes the game's own notify for a sound and an effect chosen
-by the ground (since 0.2.0-dev.33.28): the game looks straight down from the slot and plays its own sound and effect of
-that kind for what it finds. The kinds are the game's: `NPCWalk`, `FlyLiftOff`, `FlyTouchDown`, `FlyHoverFlap`,
+by the ground (since 0.2.0-dev.33.28): the game looks down from the slot, along the body's own down (on a body that is
+tilted, its belly's side), and plays its own sound and effect of that kind for what it finds there, water included. Each
+player's own game does it, for any creature, a mod's own skeleton as well. The kinds are the game's: `NPCWalk`, `FlyLiftOff`, `FlyTouchDown`, `FlyHoverFlap`,
 `FlyCrashDown` and the player's `PlayerWalk`, `PlayerRun`, `PlayerSprint`, `PlayerJump`, `PlayerJumpLandSoft`,
 `PlayerJumpLandHard`, `PlayerFallDamage`, `PlayerSlide`, `PlayerLadder`, `PlayerDodgerollStart`, `PlayerDodgerollEnd`.
 `rayOffsetY` (default 0.5) is how far above the slot it starts to look and `rayLength` (default 1.5) how far down.
+
+**Name a slot that the creature's `slots` set** ([`graph`](#graph), or the body in a block), to a joint below the root,
+such as the foot that lands: `"FootL"`. From a slot that is not set the game plays nothing and says nothing. That is also
+the default, `Root`, on most rigs. The cook warns about it when the graph has `slots`. Nothing is played either when the
+game has no sound or effect of that kind for the ground it finds. Read in the game's code, not yet tried in the game.
 
 You choose the kind, the game chooses what it sounds and looks like on each ground. For a sound or an effect of your own
 by the ground, ask [`Queries.GroundHeight`](../services/queries.md#ground-height-and-shape-casts-since-020-dev3328) in

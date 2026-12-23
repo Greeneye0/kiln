@@ -191,6 +191,21 @@ public sealed unsafe class CellsTests
                 Queries.ShapeCast(WorldKind.Client, A, B, shape);
             }
             Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 4096);
+            // nor does a frame that is refused (a world that is still loading)
+            foreach (var refusal in new[] { "NotLoaded", "WorldNotReady", "OutOfGrid" })
+            {
+                Refusal = refusal;
+                Assert.Equal(refusal, Queries.GroundHeight(WorldKind.Client, A).Reason);
+                before = GC.GetAllocatedBytesForCurrentThread();
+                for (var i = 0; i < 400; i++)
+                {
+                    Queries.GroundHeight(WorldKind.Client, A);
+                    Queries.ShapeCast(WorldKind.Client, A, B, shape);
+                }
+                Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 4096);
+            }
+            Refusal = "SomethingNew";
+            Assert.Equal("SomethingNew", Queries.GroundHeight(WorldKind.Client, A).Reason);
         });
     }
 }
