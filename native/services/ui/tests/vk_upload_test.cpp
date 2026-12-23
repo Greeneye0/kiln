@@ -20,6 +20,7 @@
 #include "../overlay_color.h"
 #include "../overlay_guard.h"
 #include "../image_budget.h"
+#include "../pre_overlay_list.h"
 #include "services/kiln_render.h"
 #include "../../../third_party/imgui/backends/imgui_impl_vulkan.cpp"
 #include "imgui_internal.h"
@@ -202,6 +203,11 @@ struct DriverState {
     const char* fail_call_name = nullptr;
     VkResult fail_result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
     std::vector<VkFence> submit_order;
+
+    // The swapchain's image list, one answer a question that takes the images (the last one from then on): first handle and count. A frame
+    // generation mod's vulkan-1.dll answered two such questions about one swapchain with different lists (KR-JPQD).
+    std::vector<std::pair<uintptr_t, uint32_t>> swap_answers{{0x500000, 3}};
+    uint32_t swap_asked = 0;
 };
 
 DriverState g_drv;
@@ -769,9 +775,12 @@ VkResult VKAPI_CALL drv_present(VkQueue, const VkPresentInfoKHR* p) {
     return VK_SUCCESS;
 }
 
-VkResult VKAPI_CALL drv_get_swapchain_images(VkDevice, VkSwapchainKHR sc, uint32_t* n, VkImage* out) {
-    *n = 3;
-    if (out) for (uint32_t i = 0; i < 3; ++i) out[i] = reinterpret_cast<VkImage>(reinterpret_cast<uintptr_t>(sc) * 10 + i);
+VkResult VKAPI_CALL drv_get_swapchain_images(VkDevice, VkSwapchainKHR, uint32_t* n, VkImage* out) {
+    const auto [first, count] = g_drv.swap_answers[std::min<size_t>(g_drv.swap_asked, g_drv.swap_answers.size() - 1)];
+    *n = count;
+    if (!out) return VK_SUCCESS;
+    for (uint32_t i = 0; i < count; ++i) out[i] = reinterpret_cast<VkImage>(first + i);
+    ++g_drv.swap_asked;
     return VK_SUCCESS;
 }
 VkResult VKAPI_CALL drv_create_swapchain(VkDevice, const VkSwapchainCreateInfoKHR*, const VkAllocationCallbacks*, VkSwapchainKHR* out) {
@@ -882,8 +891,17 @@ struct DeviceOps final : vkext::Ops {
     void remove_texture(uint64_t) override {}
 };
 vk_present::QueueUse present_queue(Device&, VkQueue, uint32_t* family) { *family = 0; return vk_present::QueueUse::drawable; }
-bool run_pre_overlay(VkQueue, const VkPresentInfoKHR*, VkSemaphore*) { return false; }
-
+// vk.cpp's pre-overlay subscribers, without the owner ledger and the fault guard (SEH)
+struct PreOverlaySub {
+    KilnHandle handle;
+    KilnOwner owner;
+    KilnUiPreOverlayFn fn;
+    KilnUiSwapchainGoneFn gone;
+    void* user;
+};
+std::vector<PreOverlaySub> g_pre_overlay;
+bool drop_retired_pre_overlay(size_t) { return false; }
+bool guarded_pre_overlay_fn(KilnUiPreOverlayFn fn, const KilnUiPreOverlay* p, void** out, void* user, bool*) { return fn(p, out, user); }
 std::vector<ImTextureData*> g_frame_textures;
 bool g_draw_text = true;
 bool g_draw_extra_glyphs = false;
@@ -914,6 +932,7 @@ bool build_frame(float width, float height, float) {
 #include "upload_draw_under_test.inc"
 #include "upload_destroy_device_under_test.inc"
 #include "upload_hooks_under_test.inc"
+#include "upload_pre_overlay_under_test.inc"
 
 bool guarded_draw(VkQueue q, const VkPresentInfoKHR* p, VkSemaphore* wait, uint64_t t, bool covered, bool*) {
     std::lock_guard lk(g_mu);
@@ -1495,6 +1514,77 @@ void test_wedged_drain_is_one_aggregate_wait() {
     for (auto& t : textures) t.DestroyPixels();
 }
 
+// What a pre-overlay subscriber (kiln.screen) is handed. It takes no frame, so the game's semaphores stay the overlay's to wait on.
+struct Seen {
+    int calls = 0;
+    uintptr_t image = 0;
+    std::vector<uintptr_t> list;  // kiln.ui's own list, past the end of the public struct (pre_overlay_list.h)
+} g_seen;
+
+bool KILN_CALL see_frame(const KilnUiPreOverlay* p, void**, void*) {
+    ++g_seen.calls;
+    g_seen.image = reinterpret_cast<uintptr_t>(p->image);
+    g_seen.list.clear();
+    if (p->size >= sizeof(KilnUiPreOverlayList)) {
+        const auto* l = reinterpret_cast<const KilnUiPreOverlayList*>(p);
+        for (uint32_t i = 0; i < l->image_count; ++i) g_seen.list.push_back(reinterpret_cast<uintptr_t>(l->images[i]));
+    }
+    return false;
+}
+
+void watch_frames(bool on) {
+    g_seen = Seen{};
+    g_pre_overlay.clear();
+    if (on) g_pre_overlay.push_back({1, 0, see_frame, nullptr, nullptr});
+    g_pre_demand = on ? 1 : 0;
+}
+
+uintptr_t view_of(VkSwapchainKHR swap, uint32_t index) {
+    const Swap& s = g_swaps[swap];
+    return index < s.views.size() ? g_drv.view_image[reinterpret_cast<uintptr_t>(s.views[index])] : 0;
+}
+
+// 8. KR-JPQD: one swapchain, two answers. The subscriber's image and the overlay's are the same one, because both use one list.
+void test_one_image_list_for_overlay_and_subscriber() {
+    TestSession s;
+    s.setup();
+    g_drv.swap_answers = {{0x500000, 3}, {0x900000, 3}};
+    watch_frames(true);
+    s.present_frame(1);
+    check(g_seen.calls == 1, "the pre-overlay subscriber gets the frame");
+    check(g_seen.image == view_of(s.swap, 1), "the subscriber's image is the one the overlay draws on");
+    check(g_seen.list.size() == 3 && g_seen.list[1] == g_seen.image, "the subscriber gets the whole list, with the frame's image in it");
+    check(g_drv.swap_asked == 1, "the swapchain is asked for its images once for both");
+    check(!g_failed, "the overlay stays on");
+    s.teardown();
+    watch_frames(false);
+}
+
+// 9. A presented image past the end of the list: it is read once more, and the overlay's views with it. A second time: off.
+void test_image_past_the_list_is_read_once_more() {
+    TestSession s;
+    s.setup();
+    g_drv.swap_answers = {{0x500000, 2}, {0x900000, 3}};
+    watch_frames(true);
+    s.present_frame(0);
+    check(g_seen.calls == 1 && g_seen.list.size() == 2 && view_of(s.swap, 0) == 0x500000, "the first list is used");
+    const uint32_t drawn = g_drv.overlay_submits;
+    s.present_frame(2);
+    check(!g_failed, "an image past the list turns nothing off the first time");
+    check(g_seen.calls == 2 && g_seen.image == 0x900002 && g_seen.list.size() == 3, "the subscriber gets the list read again");
+    check(view_of(s.swap, 2) == 0x900002, "the overlay's views are made again for that list");
+    check(g_drv.overlay_submits == drawn + 1, "and it draws the frame");
+    s.present_frame(1);
+    check(!g_failed && g_seen.image == 0x900001 && g_drv.swap_asked == 2, "from then on the new list is used, without asking again");
+    g_drv.swap_answers.push_back({0xa00000, 5});
+    s.present_frame(3);
+    check(g_failed, "an image past the list a second time turns the overlay off");
+    check(g_seen.calls == 3, "the subscriber gets no frame kiln.ui has no image for");
+    signal_all_non_wedged();  // the game waits for its device before it destroys it (Kiln, turned off, waits no more)
+    s.teardown();
+    watch_frames(false);
+}
+
 } // namespace bridge
 
 int main() {
@@ -1505,6 +1595,8 @@ int main() {
     bridge::test_oom_staging_cleanup_and_ring_integrity();
     bridge::test_present_queue_change_orders_uploads();
     bridge::test_wedged_drain_is_one_aggregate_wait();
+    bridge::test_one_image_list_for_overlay_and_subscriber();
+    bridge::test_image_past_the_list_is_read_once_more();
     std::printf("vk_upload: %d checks, %d failures\n", g_checks, g_errors);
     return g_errors ? 1 : 0;
 }
