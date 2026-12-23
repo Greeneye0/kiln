@@ -2537,7 +2537,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightTakeOff, reserved) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightTakeOff, profile) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightTakeOff, body) == 48);
-    assert!(core::mem::size_of::<crate::services::kiln_creature_control::KilnFlightVelocity>() == 88);
+    assert!(core::mem::size_of::<crate::services::kiln_creature_control::KilnFlightVelocity>() == 104);
     assert!(core::mem::align_of::<crate::services::kiln_creature_control::KilnFlightVelocity>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightVelocity, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightVelocity, flags) == 4);
@@ -2549,6 +2549,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightVelocity, look_y) == 64);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightVelocity, look_z) == 68);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightVelocity, attitude) == 72);
+    assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightVelocity, pivot) == 88);
+    assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightVelocity, reserved) == 100);
     assert!(core::mem::size_of::<crate::services::kiln_creature_control::KilnFlightLanding>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_creature_control::KilnFlightLanding>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightLanding, size) == 0);
@@ -2564,7 +2566,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnLandingCheck, reserved) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnLandingCheck, site) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnLandingCheck, step) == 40);
-    assert!(core::mem::size_of::<crate::services::kiln_creature_control::KilnFlightReading>() == 288);
+    assert!(core::mem::size_of::<crate::services::kiln_creature_control::KilnFlightReading>() == 304);
     assert!(core::mem::align_of::<crate::services::kiln_creature_control::KilnFlightReading>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightReading, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightReading, phase) == 4);
@@ -2585,6 +2587,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightReading, attitude) == 160);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightReading, body) == 176);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightReading, contact) == 208);
+    assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightReading, pivot) == 288);
+    assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnFlightReading, reserved2) == 300);
     assert!(core::mem::size_of::<crate::services::kiln_creature_control::KilnCreatureControlApi>() == 200);
     assert!(core::mem::align_of::<crate::services::kiln_creature_control::KilnCreatureControlApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_creature_control::KilnCreatureControlApi, header) == 0);
