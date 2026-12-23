@@ -489,7 +489,8 @@ what, and the graph works out each joint from the one it hangs on. Your model an
 root is neither moved nor turned, and a joint comes after the one it hangs on among the root's children. A skeleton with
 some joints hung and others not is refused. Name every joint that belongs to a leg: a twist joint or a sole that is in
 neither `legs` nor `along` stays where the clip has it while the leg moves, and the mesh between stretches. The cook
-warns of one that stands on a leg.
+warns of one that stands on a leg. It says nothing of a second joint in the very place of the foot: such a mark keeps
+the place the clip gives the foot, so code can read how far the ground moved it.
 
 **No scale.** No joint of a leg, and none above it, has a scale of its own: the solver does not know of it and puts the
 foot where no ground is. Apply the armature's scale in the model.

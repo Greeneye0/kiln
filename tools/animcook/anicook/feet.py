@@ -190,10 +190,13 @@ def legs_of(feet, sk):
 
 def left_behind(feet, sk):
     """{joint: the leg's joint next to it} of the joints that stand on a leg and stay on the root, in a rig whose legs the cook makes: when the solver
-    moves the leg they stay where the clip has them, and the mesh stretches. `sk`: the skeleton as the model has it, places in the body."""
+    moves the leg they stay where the clip has them, and the mesh stretches. `sk`: the skeleton as the model has it, places in the body.
+    One in the very place of the foot, or of a joint that goes along with it, is a mark, there on purpose: it keeps the place the clip gives it."""
     want, tops, out = wanted(feet, sk), {sk.index[leg[0]] for leg in feet["legs"]}, {}
+    ends = {sk.index[leg[-1]] for leg in feet["legs"]}
+    ends |= {i for i, up in want.items() if up in ends}
     for i, name in enumerate(sk.names):
-        if i == 0 or i in want or i in tops:
+        if i == 0 or i in want or i in tops or any(math.dist(sk.rest[i][0], sk.rest[e][0]) < 1e-4 for e in ends):
             continue
         for leg in feet["legs"]:
             at = [sk.rest[sk.index[j]][0] for j in leg]

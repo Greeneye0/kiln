@@ -300,6 +300,14 @@ class LeftBehind(Base):
         table = joints() + [("hip_l", "root", (0.2, 1.22, -0.45), FLAT), ("tail", "root", (0.0, 0.9, -0.9), FLAT), ("belly", "root", (0.0, 0.8, 0.0), FLAT)]
         self.assertEqual(self.said(FEET, table=table), [])
 
+    def test_a_second_joint_in_the_very_place_of_the_foot_is_there_on_purpose(self):
+        # it keeps the place the clip gives the foot: how far the two are apart says how far the ground moved it
+        at = {n: (p, q) for n, _, p, q in joints()}
+        self.assertEqual(self.said(FEET, table=joints() + [("fl_sole", "root", *at["fl_hoof"]), ("hr_sole", "root", *at["hr_d"])]), [])
+        (x, y, z), q = at["fl_hoof"]
+        self.assertEqual(len(self.said(FEET, table=joints() + [("fl_tip", "root", (x, y, z + 0.02), q)])), 1)
+        self.assertEqual(len(self.said(FEET, table=joints() + [("fl_twist", "root", *at["fl_b"])])), 1, "a twist joint often stands in the knee")
+
 
 class SaidOnly(Base):
     """What cooks and will not do what it looks like: a warning, not an error."""
