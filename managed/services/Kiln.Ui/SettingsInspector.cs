@@ -177,7 +177,10 @@ internal sealed class SettingsInspector
             ui.PlaceNextWidget(x0, rawY - 14 * s * g, x0 + rawW, rawY + 14 * s * g);
         }
         else ui.PlaceNextWidget(x1 - rawW, rawY - 14 * s * g, x1, rawY + 14 * s * g);
-        ui.CheckOption(raw + "##raw", ref _raw, new UiWidgetOptions { Compact = true });
+        // words wider than the whole column (the largest Kiln size and text scale) are smaller, not cut
+        var rawFull = t.TypeOf(GameTextStyle.UiControl).Size;
+        using (ui.TokenOverride(UiKit.Sized(t, GameTextStyle.UiControl, TextFit.SizeFor(rawNeed - 40 * s, rawW - 40 * s, rawFull, 14))))
+            ui.CheckOption(raw + "##raw", ref _raw, new UiWidgetOptions { Compact = true });
         var titleLh = SettingsDraw.LineHeight(ui, t, TitleStyle, s);
         y = SettingsDraw.Paragraph(ui, t, f.Label, TitleStyle, UiToken.Ink, x0, top + TitleMiddle * s + below - titleLh / 2, w, s);
         var bodyLh = SettingsDraw.LineHeight(ui, t, AboutStyle, s);
