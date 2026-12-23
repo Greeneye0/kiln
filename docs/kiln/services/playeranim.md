@@ -338,3 +338,49 @@ In `assets/player-states.json`: `"fall": { "clip": "thrown-off", "kind": "pose",
   the way. For a beginning that all should see, start it `In` 0.1 to 0.2 seconds.
 - Where `anim.pose_numbers` is unavailable, a pose that plays once shows its last frame from the start, and a timed one
   loops from some place in its clip.
+
+## Two bodies from one moment
+
+Since 0.2.0-dev.33.28 a creature's sequence can begin at a moment of the server's clock, as a pose can. Give both the same
+`AnimationStart`, and every screen draws them from the same moment: the horse kicks out, and in the same picture its rider
+leaves the saddle.
+
+In the creature's animations the state is `timed` (`"states": { "buck": { "clip": "Buck", "timed": true } }`, in C#
+`new Clip("Buck") { Timed = true }`), and its sequence is declared with `DefineTimedSequence`. The mod has `"boot": true`.
+
+```csharp
+public sealed class Bucking : Mod
+{
+    public override void OnBoot(BootContext boot)
+    {
+        var buck = BlockIds.Derive(boot.ModId, "state", "buck");
+        if (!ActorAnimations.DefineTimedSequence(boot, "buck", buck, TimeSpan.FromSeconds(1.8)))
+            throw new InvalidOperationException("Could not declare the buck");
+        var fall = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("fall") { Clip = "thrown-off", Loop = false });
+        if (fall.Status == PlayerAnimStateStatus.Refused) throw new InvalidOperationException(fall.Reason);
+    }
+
+    // On the server tick: both begin 0.15 seconds from now.
+    public void Throw(EntityId horse, EntityId rider)
+    {
+        var start = AnimationStart.In(TimeSpan.FromSeconds(0.15));
+        var buck = ActorAnimations.PlayFrom(horse, "buck", start, priority: 30);
+        var fall = PlayerAnimStates.RequestPoseFrom(rider, "fall", start, priority: 30);
+        if (!buck.Ok || !fall.Ok) Log.Warn($"Throw refused: {buck.Reason ?? fall.Reason}");
+    }
+}
+```
+
+- What is the same is the place in both clips, on each screen by itself. Two screens show it as far apart as their pictures
+  of the server's world are, as with everything else.
+- The 0.15 seconds are for the way: until the start both show the first picture of their clip, so nobody misses it. Without
+  them (`AnimationStart.Now`) both are still at the same place, once a screen has heard of them.
+- The rider's own screen hears of the pose from the server too, like all others.
+- The sequence's duration counts from the step in which the creature takes it up. Make it longer than the clip by the wait, and by as
+  much as the creature should stay at its last picture (a clip that doesn't loop).
+- `ActorAnimations.SetStart` and `StartOf` work on the creature's lease as on the pose's.
+- A `timed` state is one clip, without `speed`, `then`, a blend or root motion, and only such a sequence plays it. Shown another
+  way (`OverrideLocomotionStates`), it has no start and stands at the end of its clip. It needs one of the four places a creature's
+  graph has for inputs of its own, two of them when the graph has more than one timed state; the cook counts them.
+- `Capabilities.Get("anim.pose_numbers")` covers this too. The game's action goes first, as with every sequence: a horse that
+  staggers from a hit bucks after that, from the place in the clip where it is by then.

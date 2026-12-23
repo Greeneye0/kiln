@@ -449,6 +449,7 @@
                     "id": { "type": "string", "description": "A given state id: a GUID or 0x<hash>. Default: follows from the mod and the state's name." },
                     "blendIn": { "type": "number", "minimum": 0, "default": 0.2 },
                     "restart": { "type": "boolean", "default": true },
+                    "timed": { "type": "boolean", "default": false, "description": "The server's clock says where in its clip it is. Only for a state that a sequence declared with ActorAnimations.DefineTimedSequence plays; one clip, no speed, then or root motion." },
                     "then": { "type": "string", "description": "Moves on to this state by itself when the clip ends." },
                     "thenBlend": { "type": "number", "minimum": 0 },
                     "clip": {}, "blend": {}, "loop": {}, "speed": {}

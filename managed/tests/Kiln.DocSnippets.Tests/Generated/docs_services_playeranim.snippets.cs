@@ -82,3 +82,29 @@ public sealed class Thrown : Mod
 }
 #line default
 }
+
+namespace DocSnippets.docs_services_playeranim_7
+{
+#line 352 "docs/kiln/services/playeranim.md"
+public sealed class Bucking : Mod
+{
+    public override void OnBoot(BootContext boot)
+    {
+        var buck = BlockIds.Derive(boot.ModId, "state", "buck");
+        if (!ActorAnimations.DefineTimedSequence(boot, "buck", buck, TimeSpan.FromSeconds(1.8)))
+            throw new InvalidOperationException("Could not declare the buck");
+        var fall = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("fall") { Clip = "thrown-off", Loop = false });
+        if (fall.Status == PlayerAnimStateStatus.Refused) throw new InvalidOperationException(fall.Reason);
+    }
+
+    // On the server tick: both begin 0.15 seconds from now.
+    public void Throw(EntityId horse, EntityId rider)
+    {
+        var start = AnimationStart.In(TimeSpan.FromSeconds(0.15));
+        var buck = ActorAnimations.PlayFrom(horse, "buck", start, priority: 30);
+        var fall = PlayerAnimStates.RequestPoseFrom(rider, "fall", start, priority: 30);
+        if (!buck.Ok || !fall.Ok) Log.Warn($"Throw refused: {buck.Reason ?? fall.Reason}");
+    }
+}
+#line default
+}

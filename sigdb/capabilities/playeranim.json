@@ -17,8 +17,8 @@
         ]
       },
       "evidence": [
-        "native/services/playeranim/playback.cpp:55-85",
-        "native/services/playeranim/playback.cpp:421-437"
+        "native/services/playeranim/playback.cpp:60-90",
+        "native/services/playeranim/playback.cpp:435-451"
       ],
       "confidence": "checked",
       "note": "Nonplayer animation capture and recapture run only while kiln.internal.world.lifetime covers the server world (world.entity_incarnation): a capture without an incarnation refuses, and every write recaptures and compares it."
@@ -34,12 +34,12 @@
       "writes": [
         {
           "what": "a player's animation state set",
-          "at": "native/services/playeranim/playeranim.cpp:439"
+          "at": "native/services/playeranim/playeranim.cpp:443"
         }
       ],
       "evidence": [
-        "native/services/playeranim/playeranim.cpp:393",
-        "native/services/playeranim/playeranim.cpp:439"
+        "native/services/playeranim/playeranim.cpp:397",
+        "native/services/playeranim/playeranim.cpp:443"
       ],
       "confidence": "guess",
       "note": "players' animation states played by Kiln"
@@ -67,7 +67,7 @@
             "keen::ecs::ServerActionSequenceData.animationFloatInputRequests",
             "keen::ecs::ActionSequenceAnimationFloatInputRequest.value"
           ],
-          "at": "native/services/playeranim/numbers.cpp:115-135"
+          "at": "native/services/playeranim/numbers.cpp:128-148"
         },
         {
           "what": "the same numbers in the graph's float places, over one no node reads or into an empty one",
@@ -76,21 +76,34 @@
             "keen::AnimationGraphFloatInput.hash",
             "keen::AnimationGraphFloatInput.value"
           ],
-          "at": "native/services/playeranim/numbers.cpp:138-157"
+          "at": "native/services/playeranim/numbers.cpp:173-195"
+        },
+        {
+          "what": "when a creature's sequence on the server's clock began, in the graph's float places after the game's: over its own id, else into an empty one",
+          "layouts": [
+            "keen::ecs::ServerAnimationGraphInput.animationInputs",
+            "keen::AnimationGraphFloatInput.hash",
+            "keen::AnimationGraphFloatInput.value"
+          ],
+          "at": "native/services/playeranim/numbers.cpp:152-170"
         }
       ],
       "api": [
         "PlayerAnimStates.DefinePlayerPose",
         "PlayerAnimStates.SetPoseInput",
+        "PlayerAnimStates.RequestPoseFrom",
+        "ActorAnimations.DefineTimedSequence",
+        "ActorAnimations.PlayFrom",
+        "ActorAnimations.SetStart",
         "KilnPlayerAnimApi.pose_numbers"
       ],
       "evidence": [
-        "native/services/playeranim/numbers.cpp:167-173",
-        "native/services/playeranim/numbers.cpp:289-307",
+        "native/services/playeranim/numbers.cpp:206-212",
+        "native/services/playeranim/numbers.cpp:265-293",
         "docs/re/npc-internals.md:257"
       ],
       "confidence": "checked",
-      "note": "stages after actor_animation and around locomotion_animation in the server world, around locomotion_animation in the player's own prediction, each held to the program's contract; an absent program or field makes the row unavailable with its name. Without the prediction's stages the numbers are still right there."
+      "note": "stages after actor_animation and around locomotion_animation in the server world, around locomotion_animation in the player's own prediction (for creatures only the one after locomotion_animation in the server world), each held to the program's contract; an absent program or field makes the row unavailable with its name. Without the prediction's stages the numbers are still right there."
     },
     "anim.villager_states": {
       "kind": "service-row",
@@ -102,11 +115,11 @@
       "writes": [
         {
           "what": "a villager's animation state set",
-          "at": "native/services/playeranim/playeranim.cpp:110"
+          "at": "native/services/playeranim/playeranim.cpp:114"
         }
       ],
       "evidence": [
-        "native/services/playeranim/playeranim.cpp:110"
+        "native/services/playeranim/playeranim.cpp:114"
       ],
       "confidence": "guess",
       "note": "villagers' animation states played by Kiln"
@@ -127,7 +140,7 @@
       "writes": [
         {
           "what": "see anim.player_states",
-          "at": "native/services/playeranim/playeranim.cpp:439"
+          "at": "native/services/playeranim/playeranim.cpp:443"
         }
       ],
       "evidence": [

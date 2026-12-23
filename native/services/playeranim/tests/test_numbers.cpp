@@ -222,7 +222,9 @@ float number(const Body& b, uint32_t id, float none = -1) {
 
 constexpr uint32_t kDaytime = 0x3cda2798, kGliderTime = 0xac322f74;
 bool hit = false;  // a hit adds its direction
+int more = 0;      // numbers of a creature's own
 void animate(uint32_t kind, std::map<KilnEntity, Body>& bodies) {
+    const auto player = [](KilnEntity e) { return e <= kiln::entitystamp::kMaxPlayerId; };
     for (auto& [e, b] : bodies) {
         std::memset(b.input.data() + kPlacesAt, 0, 128);
         for (int i = 0; i < 4; ++i)
@@ -235,12 +237,13 @@ void animate(uint32_t kind, std::map<KilnEntity, Body>& bodies) {
         append(b, 1001, 1);
         append(b, kSpareFloats[1], 2);
         append(b, kSpareFloats[0], 3);
-        for (uint32_t i = 3; i < 13; ++i) append(b, 1001 + i, static_cast<float>(i));
+        for (uint32_t i = 3; i < (player(e) ? 13u : 11u + more); ++i) append(b, 1001 + i, static_cast<float>(i));  // 12 on a creature
         if (hit) append(b, kSpareFloats[2], 4);
         append(b, kGliderTime, 5);
     }
     stages(kind, "locomotion_animation", KILN_WRAP_AFTER, bodies);
-    for (auto& [e, b] : bodies) append(b, kDaytime, 6);
+    for (auto& [e, b] : bodies)
+        if (player(e)) append(b, kDaytime, 6);
 }
 
 // One step: Pre, what was asked for begins, the server's animation, then the client's prediction with what the server sent.
@@ -261,9 +264,11 @@ void step(int count = 1) {
     }
 }
 
-constexpr uint32_t kSide = 501, kAhead = 502, kStart = 503;
+constexpr uint32_t kSide = 501, kAhead = 502, kStart = 503, kBuckStart = 504, kShakeStart = 505;
 constexpr KilnEntity kRider = 7, kOther = 8, kWolf = 5'000;
 KilnPaSequence pose(int64_t time) { return {77, 1, time}; }
+KilnPaSequence buck(int64_t time) { return {90, 1, time}; }  // a creature's, on the server's clock
+KilnPaSequence shake(int64_t time) { return {91, 1, time}; }
 KilnPaTarget target(KilnEntity e) { return {e, server.at(e).generation, 9, server.at(e).layout, 9}; }
 
 KilnWorldApi world{};
@@ -283,13 +288,14 @@ void start(std::vector<uint32_t> spare = {kSpareFloats.begin(), kSpareFloats.end
     wrap_answer = KILN_OK;
     no_space = 0;
     hit = false;
+    more = 0;
     predicting = true;
     TypeDb db;
     types(db, requests, with_end);
     n::bind(&api, 1, &world, &caps);
     n::load(db);
     std::sort(spare.begin(), spare.end());
-    n::use({{kSide, kAhead, kStart}, {kStart}, spare});
+    n::use({{kSide, kAhead, kStart}, {kStart}, spare, {kBuckStart, kShakeStart}});
     server[kRider], server[kOther], server[kWolf], client[kRider];
     step(2);
     no_space = 0;
@@ -500,7 +506,88 @@ void refusals() {
     check(set(kRider, pose(10), {{999, 1}}) == KILN_ERR_INVALID_ARGUMENT, "a number no pose reads is refused");
     check(set(kRider, pose(10), {{kSide, NAN}}) == KILN_ERR_INVALID_ARGUMENT, "so is one that is no number");
     check(set(kRider, pose(10), {{kSide, 1}, {kSide, 2}}) == KILN_ERR_INVALID_ARGUMENT, "and one given twice");
-    check(set(kWolf, pose(10), {{kSide, 1}}) == KILN_ERR_INVALID_ARGUMENT, "and a creature");
+    server.at(kWolf).play(buck(10));
+    check(set(kWolf, buck(10), {{kSide, 1}}) == KILN_ERR_INVALID_ARGUMENT, "and a creature takes only the start of a sequence of its own");
+    check(set(kRider, pose(10), {{kBuckStart, 1}}) == KILN_ERR_INVALID_ARGUMENT, "which a player does not");
+}
+
+// A creature's sequence on the server's clock, beside a player's pose with the same start.
+void two_bodies() {
+    start();
+    Body &rider = server.at(kRider), &wolf = server.at(kWolf);
+    rider.pending = pose(10);
+    wolf.pending = buck(10);
+    check(set(kRider, pose(10), {{KILN_PA_NUMBER_START, 100.5f}}) == KILN_OK && set(kWolf, buck(10), {{KILN_PA_NUMBER_START, 100.5f}}) == KILN_OK,
+          "a player and a creature are given one start");
+    step();
+    check(number(rider, kStart) == 100.5f && number(wolf, kBuckStart) == 100.5f && wolf.input_marks == 1, "and both graphs have it in the same step");
+    check(wolf.actor_marks == 0 && wolf.requests_of(kBuckStart) == 0 && number(wolf, 1001) == 1 && number(wolf, 1011) == 10 && number(wolf, kGliderTime) == 5 &&
+              number(wolf, kSide) == -1 && no_space == 0,
+          "the creature's Actor stays as it is, and so do the game's numbers");
+    check(n::status().held == 1 && n::status().creatures == 1, "the status counts them apart");
+    check(set(kWolf, buck(10), {{KILN_PA_NUMBER_START, 90}}) == KILN_OK, "it can be moved while it plays");
+    step(3);
+    check(number(wolf, kBuckStart) == 90 && wolf.input_marks == 4, "and stays, step after step");
+    // the next sequence, while this one's picture fades
+    wolf.pending = shake(20);
+    set(kWolf, shake(20), {{KILN_PA_NUMBER_START, 120}});
+    step();
+    check(number(wolf, kShakeStart) == 120 && number(wolf, kBuckStart) == 90, "the next sequence's start comes while the last one still fades");
+    step(5);
+    check(number(wolf, kBuckStart) == 90, "for half a second");
+    step(2);
+    check(number(wolf, kBuckStart) == -1 && number(wolf, kShakeStart) == 120, "then the last one's goes");
+    // the same again while it fades
+    wolf.pending = shake(30);
+    set(kWolf, shake(30), {{KILN_PA_NUMBER_START, 130}});
+    step();
+    int places = 0;
+    for (int i = 0; i < 16; ++i) places += n::load_at<uint32_t>(wolf.input.data() + kPlacesAt + i * 8) == kShakeStart;
+    check(number(wolf, kShakeStart) == 130 && places == 1, "the same sequence again has one start, the new one");
+    step();
+    wolf.play({});
+    step();
+    check(number(wolf, kShakeStart) == 130, "a sequence that ended keeps its start for the fade");
+    step(6);
+    const int marks = wolf.input_marks;
+    step(2);
+    check(number(wolf, kShakeStart) == -1 && wolf.input_marks == marks && n::status().creatures == 0, "then the creature is left alone");
+    // never taken up
+    wolf.pending = buck(40);
+    set(kWolf, buck(40), {{KILN_PA_NUMBER_START, 140}});
+    wolf.pending = {};
+    step();
+    check(number(wolf, kBuckStart) == -1 && n::status().creatures == 0, "a sequence that never began leaves nothing");
+    // no place
+    more = 4;
+    wolf.pending = buck(50);
+    set(kWolf, buck(50), {{KILN_PA_NUMBER_START, 150}});
+    step();
+    check(number(wolf, kBuckStart) == -1 && number(wolf, kGliderTime) == 5 && n::status().dropped == 1, "a creature whose places are all taken goes without, and it is counted");
+    more = 0;
+    step();
+    check(number(wolf, kBuckStart) == 150, "until there is one again");
+    server.erase(kWolf);
+    step();
+    check(n::status().creatures == 0, "a creature that is gone is forgotten");
+}
+
+// No pose of a player's reads a number, only a creature's sequence does.
+void creatures_only() {
+    start();
+    for (auto& p : n::parts) p.wrap = 0, p.on = false;
+    wraps.clear();
+    logged.clear();
+    n::use({{}, {}, {}, {kBuckStart}});
+    step(2);
+    check(wraps.size() == 1 && wraps.begin()->second.program == "locomotion_animation" && wraps.begin()->second.stage == KILN_WRAP_AFTER &&
+              wraps.begin()->second.kind == KILN_WORLD_SERVER && std::string(n::status().state) == "on" && logged.empty(),
+          "for creatures alone one program is wrapped, on the server");
+    Body& wolf = server.at(kWolf);
+    wolf.pending = buck(10);
+    set(kWolf, buck(10), {{KILN_PA_NUMBER_START, 7}});
+    step();
+    check(number(wolf, kBuckStart) == 7 && server.at(kRider).input_marks == 0, "and it writes the creature's start and nothing else");
 }
 
 void without_stages() {
@@ -565,7 +652,9 @@ KilnResult still(const KilnPaTarget* t) {
     return std::memcmp(&now, t, sizeof now) ? KILN_ECS_ERR_STALE : KILN_OK;
 }
 int64_t clock() { return no_clock ? 0 : now; }
-uint32_t start_number(uint32_t sequence) { return sequence == pose(0).id ? kStart : 0; }
+uint32_t start_number(uint32_t sequence) {
+    return sequence == pose(0).id ? kStart : sequence == buck(0).id ? kBuckStart : sequence == shake(0).id ? kShakeStart : 0;
+}
 bool active_sequence(const uint8_t* actor, size_t size, KilnPaSequence* out) {
     if (size != kActorSize || !actor[kPlaying]) return false;
     std::memcpy(out, actor + kSequenceAt, sizeof *out);
@@ -604,6 +693,8 @@ int main() {
     game_goes_first();
     ends();
     refusals();
+    two_bodies();
+    creatures_only();
     without_stages();
     std::cout << (failures ? "FAILED " + std::to_string(failures) : "all of a pose's numbers' checks passed") << "\n";
     return failures ? 1 : 0;

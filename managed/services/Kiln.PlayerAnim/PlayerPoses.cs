@@ -63,7 +63,8 @@ public sealed record PlayerAnimBlend
     public double? Smoothing { get; init; }
 }
 
-/// <summary>When an animation begins, on the server's clock: for <see cref="PlayerAnimStates.RequestPoseFrom"/>. Every
+/// <summary>When an animation begins, on the server's clock: for a player's pose
+/// (<see cref="PlayerAnimStates.RequestPoseFrom"/>) and a creature's sequence (<see cref="ActorAnimations.PlayFrom"/>). Every
 /// screen counts from the same moment, whenever it hears of it. <c>default</c>: when the animation is first played. Since
 /// 0.2.0-dev.33.28.</summary>
 public readonly record struct AnimationStart
@@ -289,7 +290,7 @@ public static unsafe partial class ActorAnimations
     /// (<see cref="AnimationStart.Now"/>). Every screen follows with its next news from the server. Since
     /// 0.2.0-dev.33.28.</summary>
     /// <param name="lease">The lease of a pose on the server's clock (<see cref="PlayerAnimPose.Timed"/>, or one that plays
-    /// once).</param>
+    /// once), or of a sequence declared with <see cref="DefineTimedSequence"/>.</param>
     /// <param name="start">When it begins, or began; <c>default</c>: now.</param>
     /// <returns>False when nothing was set: the lease is not the calling mod's or is over, it is not a sequence's, or
     /// the numbers of a mod's own are off on this build (capability <c>anim.pose_numbers</c>).</returns>
@@ -299,7 +300,7 @@ public static unsafe partial class ActorAnimations
     public static bool SetStart(AnimationLease lease, AnimationStart start)
     {
         if (!TryOwn(lease, out var request) || request.Sequence == 0) return false;
-        if (request.Inputs is not { Timed: true } inputs) throw new ArgumentException(NoStart, nameof(lease));
+        if (request.Inputs is not { Timed: true } inputs) throw new ArgumentException(request.Resume ? NoStart : NoSequenceStart, nameof(lease));
         if (inputs.Off || (start.At ?? ServerClock()) is not { } at) return false;
         inputs.BeginAt(at);
         SendNow(request);

@@ -44,6 +44,8 @@ override Kiln.PlayerAnimBlend.ToString() -> string!
 override Kiln.PlayerAnimPose.Equals(object? obj) -> bool
 override Kiln.PlayerAnimPose.GetHashCode() -> int
 override Kiln.PlayerAnimPose.ToString() -> string!
+static Kiln.ActorAnimations.DefineTimedSequence(Kiln.BootContext! boot, string! name, System.Guid state, System.TimeSpan duration) -> bool
+static Kiln.ActorAnimations.PlayFrom(Kiln.EntityId actor, string! sequence, Kiln.AnimationStart start, int priority = 0) -> Kiln.AnimationRequest!
 static Kiln.ActorAnimations.SetStart(Kiln.AnimationLease! lease, Kiln.AnimationStart start) -> bool
 static Kiln.ActorAnimations.StartOf(Kiln.AnimationLease! lease) -> Kiln.AnimationStart?
 static Kiln.AnimationStart.Ago(System.TimeSpan played) -> Kiln.AnimationStart

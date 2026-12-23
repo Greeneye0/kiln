@@ -60,6 +60,18 @@ class Blocks(unittest.TestCase):
         self.assertTrue(clips["golem.Idle"]["loop"] and not clips["golem.Slam.once"]["loop"], "the engine's moving states loop, your own play once")
         self.assertEqual(steps[0]["gltf"], "../models/golem.glb", "paths are the recipe's")
 
+    def test_timed_states(self):
+        self.write({"format": 1, "animations": {"golem-moves": dict(ANIM, states={"slam": {"clip": "Slam", "timed": True}, "rest": "Step"})}})
+        states = next(s for s in B.steps_from_blocks(self.mod, self.mod / "assets") if s.get("name") == "golem-moves")["states"]
+        self.assertEqual(states["slam"], {"clip": "golem.Slam.once", "timed": True})
+        self.assertNotIn("timed", states["rest"])
+        for field in ("stagger", "idle"):
+            with self.subTest(field=field):
+                self.write({"format": 1, "animations": {"golem-moves": dict(ANIM, **{field: {"clip": "Slam", "timed": True}})}})
+                with self.assertRaises(B.BlocksError) as e:
+                    B.steps_from_blocks(self.mod, self.mod / "assets")
+                self.assertIn("timed", str(e.exception))
+
     def test_reaction_defaults(self):
         self.write({"format": 1, "animations": {"plain": {"clips": "models/golem.glb", "idle": "Idle", "walk": "WalkF", "run": "Run"}}})
         states = next(s for s in B.steps_from_blocks(self.mod, self.mod / "assets") if s.get("name") == "plain")["states"]

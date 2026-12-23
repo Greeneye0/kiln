@@ -32,9 +32,8 @@ from pathlib import Path
 
 from kfc import modjson as J
 from kfc.animgraph import fnv_guid
-from kfc.util import fnv1a32
 
-from .graphgen import ENGINE_FLOATS, derive
+from .graphgen import ENGINE_FLOATS, derive, start_id
 
 FORMAT = 1
 FILE_NAME = "player-states.json"
@@ -75,11 +74,6 @@ def game_float(v):
 def number_id(mod, name):
     """The id of a number of the mod's own in an animation graph."""
     return fnv_guid(derive(mod, "input", name))
-
-
-def start_id(state):
-    """The id of the number that says when a state placed by the clock began, from the state's own id: FNV-1a-32 carried on over "start"."""
-    return fnv1a32("start", state)
 
 
 def state_guid(mod, name):

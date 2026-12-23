@@ -59,6 +59,8 @@ internal sealed class ClipConverter : JsonConverter<Clip>
         public AnimState? Then { get; init; }
         public bool? RootMotion { get; init; }
         public double? BlendIn { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? Timed { get; init; }
         public string? Reference { get; init; }
         public IReadOnlyList<string>? Bones { get; init; }
     }
@@ -68,11 +70,11 @@ internal sealed class ClipConverter : JsonConverter<Clip>
         if (r.TokenType == JsonTokenType.String) return new Clip(r.GetString()!);
         var s = JsonSerializer.Deserialize<Shape>(ref r, o) ?? throw new JsonException("a clip is a name or an object");
         if (s.Name == null && s.Blend == null) throw new JsonException("a clip needs \"clip\" (a glTF animation's name) or \"blend\"");
-        return new Clip { Name = s.Name, Blend = s.Blend, Speed = s.Speed, Loop = s.Loop, Then = s.Then, RootMotion = s.RootMotion, BlendIn = s.BlendIn, Reference = s.Reference, Bones = s.Bones };
+        return new Clip { Name = s.Name, Blend = s.Blend, Speed = s.Speed, Loop = s.Loop, Then = s.Then, RootMotion = s.RootMotion, BlendIn = s.BlendIn, Timed = s.Timed, Reference = s.Reference, Bones = s.Bones };
     }
 
     public override void Write(Utf8JsonWriter w, Clip v, JsonSerializerOptions o) =>
-        JsonSerializer.Serialize(w, new Shape { Name = v.Name, Blend = v.Blend, Speed = v.Speed, Loop = v.Loop, Then = v.Then, RootMotion = v.RootMotion, BlendIn = v.BlendIn, Reference = v.Reference, Bones = v.Bones }, o);
+        JsonSerializer.Serialize(w, new Shape { Name = v.Name, Blend = v.Blend, Speed = v.Speed, Loop = v.Loop, Then = v.Then, RootMotion = v.RootMotion, BlendIn = v.BlendIn, Timed = v.Timed, Reference = v.Reference, Bones = v.Bones }, o);
 }
 
 // A rule's "when": kiln.creatures' data-pack forms ({ "healthBelow": 0.5 }, { "custom": "name" }, the game's { "type": ... }). Names follow from the

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// kiln.playeranim: the numbers of a mod's own that a player's pose reads ("blend" in player-states.json; since 0.2.0-dev.33.28).
+// kiln.playeranim: the numbers of a mod's own that a player's pose reads ("blend" in player-states.json; since 0.2.0-dev.33.28), and the
+// start of a creature's sequence.
 //
 // The way a number goes. The server keeps it in the player's Actor.currentServerAction.animationFloatInputRequests, four places of
 // {id, end time, value} the game has for a sequence's own numbers. actor_animation copies them into the graph's 16 float places in the
@@ -19,6 +20,11 @@
 // A start time is a number like the others: the second of the server's clock at which the clip was at its first picture. The graph subtracts it
 // from its own time (GameplayStateProgression), so every screen shows the same place in the clip, whenever it hears of the pose, and a pose that
 // plays once cannot be played a second time by a message that comes late or twice.
+//
+// A creature's sequence on the server's clock (ActorAnimations.DefineTimedSequence) has a start too, and nothing else here: with the same start
+// as a player's pose, both bodies are drawn from the same moment on every screen. Its Actor goes to no client that predicts it, so the stage
+// after locomotion_animation writes the number straight into its graph's places, behind the game's own and before those kiln.creatures holds for
+// mods (its stage has the higher priority and runs last). The cook keeps a place for it in a graph with such states (graphgen.timed_clip).
 //
 // Threads: load, use, server_pre, client_pre and pose_numbers run where no slice of the server world runs (boot, Pre, or the tick thread
 // outside programs), so the stages read what is held without a lock. Two slices can run at once, but a player is in one of them.
@@ -41,7 +47,8 @@ struct Ids {
     std::vector<uint32_t> own;    // ids of mods, the start times too, sorted
     std::vector<uint32_t> start;  // the start times of the poses on the server's clock, sorted
     std::vector<uint32_t> spare;  // MergeResult::spare_floats
-    bool has(uint32_t id) const;
+    std::vector<uint32_t> creature;  // the start times of creatures' sequences, sorted; none of them in `own`
+    bool has(uint32_t id) const;     // a player's
 };
 
 // Where the game keeps the requests in an Actor and the float places in a graph's input.
@@ -63,6 +70,8 @@ void take_out(uint8_t* places, const Layout& l, const Ids& ids);
 // Writes the own numbers the requests hold: over a spare one, else into an empty place, the last one left to the game. A start that only fades comes
 // after the numbers of the pose that plays, and is not counted when it finds none.
 void put_in(uint8_t* places, const uint8_t* requests, const Layout& l, const Ids& ids, uint32_t* dropped);
+// Writes one number of a creature's over the place with its id (`over`; else leaves that), else into the first empty one. False when there is none.
+bool put_one(uint8_t* places, const Layout& l, const KilnPaNumber& number, bool over);
 
 void bind(const KilnApi* api, KilnOwner owner, const KilnWorldApi* world, const KilnCapsApi* caps);
 void load(const TypeDb& db);  // the layouts, at boot
@@ -73,7 +82,7 @@ KilnResult KILN_CALL pose_numbers(const KilnPaTarget* target, const KilnPaSequen
 struct Status {
     const char* state;  // "unused", "waiting", "on" or "off"
     std::string reason;
-    size_t numbers, held;
+    size_t numbers, held, creatures;  // held: players
     uint64_t dropped;
 };
 Status status();

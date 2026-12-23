@@ -21,3 +21,5 @@
 [KILNX038]override Kiln.FlightBlock.ToString() -> string!
 [KILNX038]static Kiln.FlightBlock.operator !=(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
 [KILNX038]static Kiln.FlightBlock.operator ==(Kiln.FlightBlock? left, Kiln.FlightBlock? right) -> bool
+Kiln.Clip.Timed.get -> bool?
+Kiln.Clip.Timed.init -> void

@@ -171,6 +171,8 @@ def check_flight_roles(roles, states, clips, where):
         state = states[name]
         if not isinstance(state, dict) or not isinstance(state.get("clip"), str):
             raise BlocksError(f"{path}: needs a single cooked clip")
+        if state.get("timed"):
+            raise BlocksError(f"{path}: a timed state is played by a sequence of the mod's, not by the game")
         if role == "grounded" and state.get("engine") != "Idle":
             raise BlocksError(f"{path}: the engine's grounded Idle state is required")
         if name in used:
@@ -280,7 +282,9 @@ def plan(mod_dir):
                     raise BlocksError(f"{where}, {role}: clip {c['clip']} is cooked twice with different events")
                 own[k] = e
                 st["clip"] = k
-            for k2 in ("speed", "blendIn"):
+            if c.get("timed") and not role.startswith("states."):
+                raise BlocksError(f"{where}, {role}: timed is for a state of \"states\", which a sequence of the mod's plays")
+            for k2 in ("speed", "blendIn", "timed"):
                 if k2 in c:
                     st[k2] = c[k2]
             if "loop" in c:

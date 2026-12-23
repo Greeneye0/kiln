@@ -91,9 +91,11 @@ struct ActorSequenceDefinition {
     uint64_t generation;
     Guid state;
     uint32_t duration;
+    bool timed;  // begins at a moment of the server's clock: the state's clip counts from the number start_id gives
 };
 std::map<std::pair<std::string, std::string>, ActorSequenceDefinition> g_actor_sequences;
 std::map<std::pair<std::string, std::string>, std::pair<uint64_t, ojson>> g_boot_poses;
+std::vector<uint32_t> g_creature_starts;  // the start numbers of the served ones that are timed
 
 // What came of it.
 ojson g_report;
@@ -456,7 +458,7 @@ std::string status_text() {
                {"encode", g_times.split.encode}};
     o["changed"] = g_changes;
     const numbers::Status n = numbers::status();
-    o["poseNumbers"] = {{"state", n.state}, {"numbers", n.numbers}, {"players", n.held}, {"dropped", n.dropped}};
+    o["poseNumbers"] = {{"state", n.state}, {"numbers", n.numbers}, {"players", n.held}, {"creatures", n.creatures}, {"dropped", n.dropped}};
     if (!n.reason.empty()) o["poseNumbers"]["reason"] = n.reason;
     o["villager"] = villager_status();
     return o.dump(1, ' ', false, ojson::error_handler_t::replace);
@@ -529,7 +531,7 @@ void declare_state_refs() {
 }
 
 // Sets the state from the report, logs one line (and one per refused state), writes the status.
-// The numbers the live poses of the served graph read (numbers.h). Empty when it is the game's own.
+// The numbers the live poses of the served graph read (numbers.h), none when it is the game's own, and the starts of creatures' sequences.
 std::vector<uint32_t> g_spare;
 void use_numbers() {
     numbers::Ids ids;
@@ -539,11 +541,12 @@ void use_numbers() {
                 for (const auto& [name, id] : st.numbers()) ids.own.push_back(id);
                 if (st.timed) ids.own.push_back(start_id(st.id)), ids.start.push_back(start_id(st.id));
             }
-        for (auto* list : {&ids.own, &ids.start}) {
-            std::sort(list->begin(), list->end());
-            list->erase(std::unique(list->begin(), list->end()), list->end());
-        }
         ids.spare = g_spare;
+    }
+    ids.creature = g_creature_starts;
+    for (auto* list : {&ids.own, &ids.start, &ids.creature}) {
+        std::sort(list->begin(), list->end());
+        list->erase(std::unique(list->begin(), list->end()), list->end());
     }
     numbers::use(std::move(ids));
 }
@@ -819,8 +822,10 @@ void actor_resources() {
         Guid::parse(derive(mod, "state", "actor-animation/" + name), &id);
         if (!playback::register_sequence(*g_db, id, def.state, def.duration, mod + "." + name))
             PA_W("playeranim: %s/%s: animation sequence could not be served", mod.c_str(), name.c_str());
-        else
-            PA_I("playeranim: %s/%s: animation-only sequence %s", mod.c_str(), name.c_str(), id.text().c_str());
+        else {
+            PA_I("playeranim: %s/%s: animation-only sequence %s%s", mod.c_str(), name.c_str(), id.text().c_str(), def.timed ? ", on the server's clock" : "");
+            if (def.timed) g_creature_starts.push_back(start_id(fnv_guid(def.state)));
+        }
     }
 }
 
@@ -887,6 +892,14 @@ void merge_boot_poses() {
 }
 
 void watch_mods();
+void subscribe_ticks();
+
+// No player state is merged: what creatures' sequences on the server's clock need still runs.
+void only_creatures() {
+    if (g_creature_starts.empty()) return;
+    use_numbers();
+    subscribe_ticks();
+}
 
 void KILN_CALL on_resources_ready(void*) {
     std::lock_guard lock(g_mu);
@@ -907,6 +920,7 @@ void KILN_CALL on_resources_ready(void*) {
     }
     villager_publish();
     if (g_state.load() != KILN_PA_WAITING) {  // neither files nor boot poses requested a player merge
+        only_creatures();
         write_status();
         return;
     }
@@ -923,6 +937,7 @@ void KILN_CALL on_resources_ready(void*) {
             g_state.store(KILN_PA_UNTOUCHED);
             g_row_text = "no player states in this boot generation";
             report_row();
+            only_creatures();
             write_status();
             return;
         }
@@ -983,10 +998,14 @@ void KILN_CALL on_client_tick(const KilnTickInfo*, void*) {
     look_at_mods();
 }
 
-// The server world's ticks, and on a client its own world's (a joined client has no server world).
 void watch_mods() {
     g_mods_file = to_path(api_path(KILN_PATH_STATE)) / L"mods.json";
     for (const auto& [id, dir] : g_dir_of) g_watched.insert(id);
+    subscribe_ticks();
+}
+
+// The server world's ticks, and on a client its own world's (a joined client has no server world).
+void subscribe_ticks() {
     KilnHandle h = 0;
     if (g_api->subscribe_tick(g_self, KILN_TICK_PRE, &on_tick, nullptr, &h) != KILN_OK) PA_W("playeranim: no server tick: mods that go or change are not reported");
     if (g_api->side() == KILN_SIDE_CLIENT && g_api->size >= offsetof(KilnApi, subscribe_world_tick) + sizeof(void*) &&
@@ -1288,10 +1307,11 @@ StageAnswer decide_define(KilnStr json, std::unique_lock<std::mutex>& lock) {
             !Guid::parse(doc.at("state").get<std::string>(), &target) || target.zero())
             return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "\"state\": a GUID and \"duration\": 6 to 216000 ticks of 60 Hz");
         const auto duration = static_cast<uint32_t>(ticks.get<uint64_t>());
+        const bool timed = doc.value("timed", false);  // ActorAnimations.DefineTimedSequence
         const auto it = g_actor_sequences.find(key);
         if (it == g_actor_sequences.end())
-            return {KILN_OK, {}, [key, generation, target, duration] { g_actor_sequences.emplace(key, ActorSequenceDefinition{generation, target, duration}); }};
-        if (it->second.generation == generation && it->second.duration == duration && it->second.state == target) return {};
+            return {KILN_OK, {}, [key, generation, target, duration, timed] { g_actor_sequences.emplace(key, ActorSequenceDefinition{generation, target, duration, timed}); }};
+        if (it->second.generation == generation && it->second.duration == duration && it->second.state == target && it->second.timed == timed) return {};
         return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "already declared in this start's OnBoot with another definition");
     } catch (const ojson::exception&) {
         return refuse_define(KILN_ERR_INVALID_ARGUMENT, "a definition has \"mod\", \"name\" and \"generation\", then \"playerState\", \"pose\", "

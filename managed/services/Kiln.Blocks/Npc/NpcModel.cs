@@ -126,6 +126,11 @@ public sealed record Clip
     public bool? RootMotion { get; init; }
     /// <summary>Seconds it blends in over.</summary>
     public double? BlendIn { get; init; }
+    /// <summary>On a state of <see cref="AnimationBlock.States"/>: the server's clock says where in its clip it is, so every screen shows the
+    /// same place, and it can begin at the same moment as a player's pose. Only for a state that a sequence declared with
+    /// <c>ActorAnimations.DefineTimedSequence</c> plays; played in another way it stands at the end of its clip. One clip, without
+    /// <see cref="Speed"/>, <see cref="Then"/> or root motion. Since 0.2.0-dev.33.28.</summary>
+    public bool? Timed { get; init; }
     /// <summary>On <see cref="AnimationBlock.Hit"/>: the animation whose pose it is relative to, so it adds to whatever plays. Without one it replaces it.</summary>
     public string? Reference { get; init; }
     /// <summary>On <see cref="AnimationBlock.Hit"/>: only these joints.</summary>

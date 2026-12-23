@@ -380,6 +380,46 @@ class Graphs(Base):
         v, info, _ = self.compile({"s": {"blend": {"input": "mine", "clips": {"0": "a", "1": "b"}}}})
         self.assertEqual(int(info["floatInputs"][0], 16), animgraph.fnv_guid(G.derive("m", "input", "mine")))
 
+    def test_a_timed_state(self):
+        v, info, _ = self.compile({"i": {"clip": "a"}, "buck": {"clip": "b", "loop": False, "timed": True}})
+        clips = self.node(v, "SampleAnimationClip")
+        start, = self.node(v, "GameplayStateProgression")
+        number = G.start_id(int(info["states"]["buck"]["id"], 16))
+        self.assertEqual(start["gameplayStateSwitchTimeHash"]["value"], number)
+        self.assertEqual([(c["progressionPin"]["value"], c["loop"], c["loopMode"]) for c in clips], [(0, True, "Auto"), (start["id"]["value"], False, "Auto")])
+        self.assertEqual([p["value"] for p in v["floatParameters"]["parameterIds"]], [number], "the graph lists the number it reads")
+        self.assertEqual((info["starts"], info["floatInputs"]), ({"buck": f"0x{number:08x}"}, []))
+        ids = [n["value"]["id"]["value"] for n in v["nodeDefinitions"]]
+        self.assertLess(ids.index(start["id"]["value"]), ids.index(clips[1]["id"]["value"]), "a node stands before the one that reads it")
+        # without the key, or with it off, nothing changes
+        plain, off = ({"i": {"clip": "a"}, "buck": dict({"clip": "b", "loop": False}, **x)} for x in ({}, {"timed": False}))
+        (v1, i1, _), (v2, i2, _) = self.compile(plain), self.compile(off)
+        self.assertEqual((v1, i1), (v2, i2))
+        self.assertNotIn("starts", i1)
+
+    def test_a_timed_state_refuses(self):
+        clip = {"clip": "b", "timed": True}
+        moving = self.clips(["a", "b", "c", "d", "e"])
+        moving["b"]["rootMotion"] = True
+        for states, clips, word in [({"i": dict(clip, engine="Idle")}, None, "a state of its own"), ({"i": dict(clip, id="0x12345678")}, None, "a state of its own"),
+                                    ({"i": {"timed": True, "blend": {"input": "x", "clips": {"0": "a", "1": "b"}}}}, None, "one clip"),
+                                    ({"i": dict(clip, speed=2)}, None, "speed"), ({"i": dict(clip, then="j"), "j": {"clip": "a"}}, None, "then"),
+                                    ({"i": clip, "j": {"clip": "a", "then": "i"}}, None, "j goes on to it"), ({"i": clip}, moving, "root motion"),
+                                    ({"i": dict(clip, timed=1)}, None, "true or false")]:
+            with self.subTest(word=word):
+                with self.assertRaises(G.GraphError) as e:
+                    self.compile(states, clips=clips)
+                self.assertIn(word, str(e.exception))
+
+    def test_a_timed_state_has_its_place(self):
+        own = {f"s{i}": {"blend": {"input": f"in{i}", "clips": {"0": "a", "1": "b"}}} for i in range(3)}
+        self.compile(dict(own, t={"clip": "a", "timed": True}))
+        with self.assertRaises(G.GraphError) as e:
+            self.compile(dict(own, t={"clip": "a", "timed": True}, u={"clip": "b", "timed": True}))
+        self.assertIn("3 float inputs of its own and 2 for its timed states", str(e.exception))
+        own.pop("s0")
+        self.compile(dict(own, **{f"t{i}": {"clip": "a", "timed": True} for i in range(6)}))
+
     def test_layer_with_overlay_and_mask(self):
         v, info, c = self.compile({"i": {"clip": "a"}}, {"layers": [{"name": "f", "overlay": "hit", "clip": "b", "reference": "c", "weight": 0.5, "bones": ["arm_r"]}]})
         lb = self.node(v, "LayerBlend")[0]

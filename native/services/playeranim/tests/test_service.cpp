@@ -1063,6 +1063,25 @@ bool boot_state_staging_tests() {
     say(once.rc == KILN_OK && timed.rc == KILN_OK && kept && both.rc == KILN_ERR_INVALID_ARGUMENT && both.reason.find("timed") != std::string::npos &&
             staged("b", "both") == g_boot_poses.end(),
         "define_json: a pose that plays once and one on the server's clock are staged, a contradiction is refused with the reader's reason");
+    // DefineTimedSequence: a creature's sequence on the server's clock.
+    const auto sequence_form = [](ojson more) {
+        ojson definition = {{"mod", "b"}, {"generation", 7}, {"name", "buck"}, {"state", "55555555-5555-5555-5555-555555555555"}, {"duration", 60}};
+        definition.update(more);
+        return definition;
+    };
+    const DefineAnswer buck = define_json(sequence_form({{"timed", true}})), again = define_json(sequence_form({{"timed", true}})),
+                       plain = define_json(sequence_form(ojson::object())), no_bool = define_json(sequence_form({{"name", "other"}, {"timed", 1}}));
+    const auto def = g_actor_sequences.find({"b", "buck"});
+    say(buck.rc == KILN_OK && again.rc == KILN_OK && def != g_actor_sequences.end() && def->second.timed && plain.rc == KILN_ERR_INVALID_ARGUMENT &&
+            plain.reason.find("another definition") != std::string::npos && no_bool.rc == KILN_ERR_INVALID_ARGUMENT && !g_actor_sequences.contains({"b", "other"}),
+        "define_json: a sequence on the server's clock is staged, and is another definition than one without");
+    g_actor_sequences.erase({"b", "buck"});
+    g_creature_starts = {9, 3, 9};
+    use_numbers();
+    const size_t counted = numbers::status().numbers;
+    g_creature_starts.clear();
+    use_numbers();
+    say(counted == 2 && numbers::status().numbers == 0, "the starts of creatures' sequences are among the numbers without a merged graph");
     g_boot_poses.erase({"b", "fall"});
     g_boot_poses.erase({"b", "swing"});
 

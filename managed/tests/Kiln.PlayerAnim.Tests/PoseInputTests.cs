@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// The inputs of a pose's blend: declared (DefinePlayerPose), set (SetPoseInput) and read back (PoseInputOf), over a fake
-// kiln.playeranim table that plays one sequence of one player.
+// The inputs of a pose's blend: declared (DefinePlayerPose), set (SetPoseInput) and read back (PoseInputOf), and when a pose or a
+// creature's sequence begins (AnimationStart), over a fake kiln.playeranim table that plays one sequence of one player and one of each creature.
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -15,7 +15,7 @@ public sealed unsafe class PoseInputTests
 {
     private const string ModId = "sway-mod";
     private static readonly uint Side = Input(ModId, "side"), Ahead = Input(ModId, "ahead");
-    private static readonly EntityId Rider = new(1);
+    private static readonly EntityId Rider = new(1), Horse = new(5000);
 
     private static ulong _session, _layout;
     private static uint _calls;
@@ -24,6 +24,7 @@ public sealed unsafe class PoseInputTests
     private static Native.Ticket _active, _pending;
     private static int _numbersRc, _defineRc;
     private static string _report = "", _json = "";
+    private static readonly Dictionary<uint, Native.Ticket> Creatures = []; // what each plays
     private static readonly List<(Native.Ticket Ticket, (uint, float)[] Numbers)> Sent = [];
 
     private static void LastIs(float side, float ahead) => Assert.Equal(new[] { (Side, side), (Ahead, ahead) }, Sent[^1].Numbers);
@@ -309,6 +310,85 @@ public sealed unsafe class PoseInputTests
         Assert.Equal(AnimationPlaybackStatus.Playing, kiln.As(mod, () => pose.Status));
     });
 
+    private static readonly Guid Buck = new("55555555-5555-5555-5555-555555555555");
+    private const string BuckJson = "{\"mod\":\"sway-mod\",\"generation\":7,\"name\":\"buck\",\"state\":\"55555555-5555-5555-5555-555555555555\",\"duration\":96";
+
+    private static bool Sequence(KilnHarness kiln, ModHandle mod, bool timed, string name = "buck") => InBoot(kiln, mod, boot => timed
+        ? ActorAnimations.DefineTimedSequence(boot, name, Buck, TimeSpan.FromSeconds(1.6))
+        : ActorAnimations.DefineSequence(boot, name, Buck, TimeSpan.FromSeconds(1.6)));
+
+    [Fact]
+    public void A_creature_and_a_player_begin_at_one_moment() => Run((kiln, mod) =>
+    {
+        _clock = 8_000_000_000;
+        Assert.True(Sequence(kiln, mod, timed: true));
+        Assert.Equal(BuckJson + ",\"timed\":true}", _json);
+        var (horse, rider) = kiln.As(mod, () =>
+        {
+            var start = AnimationStart.In(TimeSpan.FromSeconds(0.25));
+            return (ActorAnimations.PlayFrom(Horse, "buck", start).Lease!, PlayerAnimStates.RequestPoseFrom(Rider, "fall", start).Lease!);
+        });
+        _clock = 8_100_000_000;
+        kiln.Step(3);
+        Assert.Equal(2, Sent.Count);
+        Assert.Contains(Sent, s => s.Ticket == Creatures[Horse.Value]);
+        Assert.Contains(Sent, s => s.Ticket == _active);
+        Assert.All(Sent, s => Assert.Equal((Native.StartNumber, 8.25f), Assert.Single(s.Numbers)));
+        kiln.As(mod, () =>
+        {
+            Assert.Equal(TimeSpan.FromSeconds(8.25), ActorAnimations.StartOf(horse)!.Value.At);
+            Assert.Equal(ActorAnimations.StartOf(horse), ActorAnimations.StartOf(rider));
+            Assert.True(ActorAnimations.SetStart(horse, AnimationStart.Now));
+            Assert.Equal((Creatures[Horse.Value], 3), (Sent[^1].Ticket, Sent.Count));
+            LastStart(8.1f);
+        });
+    });
+
+    [Fact]
+    public void A_timed_sequence_without_a_start_begins_when_it_is_played() => Run((kiln, mod) =>
+    {
+        Sequence(kiln, mod, timed: true);
+        _clock = 4_000_000_000;
+        var first = kiln.As(mod, () => ActorAnimations.Play(Horse, "buck").Lease!);
+        kiln.Step(2);
+        LastStart(4f);
+        kiln.As(mod, () => ActorAnimations.Release(first));
+        kiln.Step(2);
+        _clock = 6_000_000_000;
+        kiln.As(mod, () => Assert.True(ActorAnimations.PlayFrom(Horse, "buck", default).Ok));
+        kiln.Step(2);
+        Assert.Equal(2, Sent.Count);
+        LastStart(6f);
+    });
+
+    [Fact]
+    public void A_sequence_without_a_start_says_so() => Run((kiln, mod) =>
+    {
+        Assert.True(Sequence(kiln, mod, timed: false, "rear"));
+        Assert.Equal(BuckJson.Replace("\"buck\"", "\"rear\"") + "}", _json); // as before
+        kiln.As(mod, () =>
+        {
+            var refused = ActorAnimations.PlayFrom(Horse, "rear", AnimationStart.Now);
+            Assert.False(refused.Ok);
+            Assert.Contains("DefineTimedSequence", refused.Reason);
+            Assert.Contains("RequestPoseFrom", ActorAnimations.PlayFrom(Rider, "rear", AnimationStart.Now).Reason);
+            var plain = ActorAnimations.Play(Horse, "rear").Lease!;
+            Assert.Null(ActorAnimations.StartOf(plain));
+            Assert.Contains("DefineTimedSequence", Assert.Throws<ArgumentException>(() => ActorAnimations.SetStart(plain, default)).Message);
+        });
+        kiln.Step(2);
+        Assert.NotEqual(default, Creatures[Horse.Value]);
+        Assert.Empty(Sent);
+    });
+
+    [Fact]
+    public void An_older_native_side_takes_no_sequence_with_a_start() => Run((kiln, mod) =>
+    {
+        Assert.False(Sequence(kiln, mod, timed: true, "late"));
+        Assert.Equal("", _json);
+        Assert.True(Sequence(kiln, mod, timed: false, "late"));
+    }, size: (uint)sizeof(Native.Table) - 3 * (uint)sizeof(nint));
+
     private static readonly PlayerAnimPose Sway = new("sway")
     {
         BlendIn = 0.5f,
@@ -377,12 +457,15 @@ public sealed unsafe class PoseInputTests
         return (BootContext)frame.Invoke(null, [ModId, 7ul, true, true])!;
     }
 
-    private static PlayerAnimDefineResult Declare(KilnHarness kiln, ModHandle mod, PlayerAnimPose pose) => kiln.As(mod, () =>
+    private static PlayerAnimDefineResult Declare(KilnHarness kiln, ModHandle mod, PlayerAnimPose pose) =>
+        InBoot(kiln, mod, boot => PlayerAnimStates.DefinePlayerPose(boot, pose));
+
+    private static T InBoot<T>(KilnHarness kiln, ModHandle mod, Func<BootContext, T> declare) => kiln.As(mod, () =>
     {
         var current = typeof(BootContext).Assembly.GetType("Kiln.BootFrame")!.GetField("Current", BindingFlags.Static | BindingFlags.NonPublic)!;
         var boot = Frame();
         current.SetValue(null, boot);
-        try { return PlayerAnimStates.DefinePlayerPose(boot, pose); }
+        try { return declare(boot); }
         finally { current.SetValue(null, null); }
     });
 
@@ -402,6 +485,7 @@ public sealed unsafe class PoseInputTests
         _report = "{}";
         _json = "";
         Sent.Clear();
+        Creatures.Clear();
         Native.Table table = default;
         *(uint*)&table = size == 0 ? (uint)sizeof(Native.Table) : size;
         ((uint*)&table)[1] = Native.Version;
@@ -462,7 +546,7 @@ public sealed unsafe class PoseInputTests
     private static int PoseNumbers(Native.Target* target, Native.Ticket* ticket, Native.Number* numbers, uint count)
     {
         if (!Same(target)) return 101;
-        if (*ticket != _active && *ticket != _pending) return 105;
+        if (target->Entity != Rider.Value ? *ticket != Creatures.GetValueOrDefault(target->Entity) : *ticket != _active && *ticket != _pending) return 105;
         var values = new (uint, float)[count];
         for (var i = 0; i < count; i++) values[i] = (numbers[i].Id, numbers[i].Value);
         Sent.Add((*ticket, values));
@@ -497,6 +581,12 @@ public sealed unsafe class PoseInputTests
     private static int SequenceFrame(Native.Target* target, Native.Frame* frame)
     {
         if (!Same(target)) return 101;
+        if (target->Entity != Rider.Value)
+        {
+            var plays = Creatures.GetValueOrDefault(target->Entity);
+            *frame = new Native.Frame { Active = plays, Playing = plays.Id != 0 ? 1u : 0u };
+            return 0;
+        }
         *frame = new Native.Frame { Active = _active, Pending = _pending, Playing = _playing ? 1u : 0u };
         return 0;
     }
@@ -505,6 +595,12 @@ public sealed unsafe class PoseInputTests
     private static int SequenceChange(Native.Target* target, uint asset, Native.Ticket* expected, Native.Ticket* queued)
     {
         if (!Same(target)) return 101;
+        if (target->Entity != Rider.Value)
+        {
+            if (*expected != Creatures.GetValueOrDefault(target->Entity)) return 105;
+            *queued = Creatures[target->Entity] = asset == 0 ? default : new Native.Ticket(asset, ++_calls, _clock);
+            return 0;
+        }
         if (expected->Id != 0 ? *expected != _active : _playing) return 105;
         var ticket = asset == 0 ? default : new Native.Ticket(asset, ++_calls, _clock);
         if (_queue) _pending = ticket;

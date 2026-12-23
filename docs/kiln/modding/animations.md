@@ -271,6 +271,7 @@ its name.
 | `blend` | `{ "input", "clips": { "value": clip }, "circular", "smoothing" }`: a blend space on a float input |
 | `then` | moves on to that state when its clip ends |
 | `loop`, `speed`, `blendIn`, `restart` | playback and how it is entered |
+| `timed` | `true`: the server's clock says where in its clip it is, so it can begin [at the same moment as a player's pose](../services/playeranim.md#two-bodies-from-one-moment). For a state that a sequence declared with `ActorAnimations.DefineTimedSequence` plays. Since 0.2.0-dev.33.28 |
 
 A float input is an engine name (`moveDirection`, `leanYaw`, `lookPitch`, ...) or a name of your own, which a sequence sets
 with `SetAnimationFloatInputEvent` (with a `duration`, on a body with Locomotion).

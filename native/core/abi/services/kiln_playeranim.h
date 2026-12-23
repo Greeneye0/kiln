@@ -140,7 +140,8 @@ typedef struct KilnPlayerAnimApi {
     /* A transient OnBoot declaration: {"mod","generation","name","playerState"} (a player-states.json entry, checked
      * at once), {"mod","generation","name","pose"} or {"mod","generation","name","state","duration"}. kiln.boot must
      * have the mod in its OnBoot at that generation, and the generation must commit before resources are served.
-     * Duration is in 60 Hz ticks. The report is {"status":"pending"} or {"status":"refused","reason"}; *out_len is
+     * Duration is in 60 Hz ticks. "timed": true (since 0.2.0-dev.33.28) beside a "state" that the mod's cook made timed: the sequence takes a
+     * start on the server's clock (pose_numbers). The report is {"status":"pending"} or {"status":"refused","reason"}; *out_len is
      * its length, and a report buffer too small for it is KILN_ERR_BUFFER_TOO_SMALL with nothing staged (a null
      * report stages without one). KILN_ERR_UNAVAILABLE without a generation and after the resource-ready callback. */
     KilnResult(KILN_CALL* define_json)(KilnStr json, char* report, size_t capacity, size_t* out_len);
@@ -194,6 +195,7 @@ typedef struct KilnPlayerAnimApi {
     /* Any thread. KILN_ERR_NOT_FOUND: no live pose of the mod with that name. */
     KilnResult(KILN_CALL* pose_info)(KilnStr mod, KilnStr name, KilnPaPoseInfo* out);
     /* Server tick outside programs. The numbers a player's pose reads, from the next step on until this pose ends; count 0 lets go of them.
+     * A creature takes one, KILN_PA_NUMBER_START, for a sequence declared "timed".
      * `sequence`: what sequence_change gave for the pose, pending or active (KILN_ECS_ERR_CONFLICT when it is neither).
      * Every client draws them; the player's own from its prediction. KILN_ERR_UNAVAILABLE: this build has no place for them (capability
      * anim.pose_numbers says why); the pose then plays with each at 0. */

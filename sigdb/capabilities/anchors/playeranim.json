@@ -3,11 +3,17 @@
   "area": "playeranim",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/playeranim.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
+    "docs/re/npc-internals.md:257": "| `0x168af2e0` | `DynamicLocomotion",
     "native/core/abi/services/kiln_playeranim.h:38": "#define KILN_PLAYERANIM_SERVICE",
-    "native/services/playeranim/playback.cpp:55-85": "// Nonplayer actors:",
-    "native/services/playeranim/playback.cpp:421-437": {"text": "KilnResult KILN_CALL capture", "offset": 1},
-    "native/services/playeranim/playeranim.cpp:110": "constexpr const char* kVillagerRow",
-    "native/services/playeranim/playeranim.cpp:393": "const char* name = \"",
-    "native/services/playeranim/playeranim.cpp:439": "o[\"capability\"] = {{\""
+    "native/services/playeranim/numbers.cpp:128-148": "uint32_t KILN_CALL request_one",
+    "native/services/playeranim/numbers.cpp:152-170": "void creature_one(const",
+    "native/services/playeranim/numbers.cpp:173-195": "uint32_t KILN_CALL around_one",
+    "native/services/playeranim/numbers.cpp:206-212": "Part parts[] = {",
+    "native/services/playeranim/numbers.cpp:265-293": "void follow(Part& part",
+    "native/services/playeranim/playback.cpp:60-90": "// Nonplayer actors:",
+    "native/services/playeranim/playback.cpp:435-451": {"text": "KilnResult KILN_CALL capture", "offset": 1},
+    "native/services/playeranim/playeranim.cpp:114": "constexpr const char* kVillagerRow",
+    "native/services/playeranim/playeranim.cpp:397": "const char* name = \"",
+    "native/services/playeranim/playeranim.cpp:443": "o[\"capability\"] = {{\""
   }
 }
