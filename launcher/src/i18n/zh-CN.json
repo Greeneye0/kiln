@@ -4486,7 +4486,21 @@
       "x11Software": "启动器不使用 GPU 绘制时不会使用此选项。",
       "x11Yours": "以你的 GDK_BACKEND={value} 为准。",
       "x11NextOn": "启动器可以自行切换到 X11",
-      "x11NextOff": "下次启动继续使用 Wayland"
+      "x11NextOff": "下次启动继续使用 Wayland",
+      "force": "在 NVIDIA 上强制使用 GPU 渲染",
+      "forceIntro": "Linux 版启动器内置 Ubuntu 的 WebKit，它在所有 NVIDIA 显卡上都不使用 GPU 渲染。此开关用于解除这一限制（WEBKIT_FORCE_DMABUF_RENDERER=1，并使用共享内存 WEBKIT_DMABUF_RENDERER_FORCE_SHM=1）。正常启动时默认关闭：开启后，部分 NVIDIA 驱动会崩溃或显示黑屏窗口。如果在 NVIDIA 上的普通启动未能画出界面，下次启动可能会尝试一次共享内存方式，成功后会记住。手动关闭此开关也会停用这种自动恢复。如果共享内存方式启动失败，启动器会自行关闭此开关。下次启动生效。",
+      "forceOff": "本次启动保留该限制。",
+      "forceBlocked": "受该限制影响，本次启动使用软件渲染：开启此项可尝试使用 GPU。",
+      "forceOn": "本次启动已绕过该限制进行渲染。",
+      "forceFailed": "上次开启此项时启动失败，因此本次启动不做任何强制，开关将关闭。",
+      "recoveryTitle": "启动器渲染已恢复",
+      "forceRecovery": "上一次 NVIDIA 正常启动始终未能确认画面可见。本次启动正在尝试一次共享内存 GPU 渲染；如果窗口成功显示，会针对当前安装和显示后端记住这一方式。",
+      "forceRecovered": "对当前安装和显示后端而言，共享内存是最近一次可用的自动渲染方式。关闭此开关也会停用自动恢复。",
+      "forceUnguarded": "无法写入启动崩溃保护记录，因此本次启动不做任何强制，开关将关闭。",
+      "forceUnused": "在没有 NVIDIA 显卡、使用软件渲染或没有 WebKit 的 DMA-BUF 渲染器时，不使用此项。",
+      "forceYours": "以你自己设置的 WEBKIT_FORCE_DMABUF_RENDERER 或 WEBKIT_DMABUF_RENDERER_FORCE_SHM 为准。",
+      "forceNextOn": "下次启动将绕过 Ubuntu WebKit 对 NVIDIA 的限制进行渲染",
+      "forceNextOff": "下次启动将保留 Ubuntu WebKit 对 NVIDIA 的限制"
     },
     "dev": {
       "mock": "开发者选项：显示示例数据",
@@ -4532,13 +4546,15 @@
         "dlss": "Kiln 暂不应用 DLSS 设置，帧率上限和性能监控仍可用。",
         "frameCapUpscaler": "Kiln 暂停应用帧率上限、DLSS 设置和超分辨率选项，性能监控照常显示。",
         "overlay": "Kiln 暂停应用帧率上限、DLSS 设置和超分辨率选项，Kiln 叠加层也会让开：只有开启“仍然绘制 Kiln 叠加层”时才显示性能监控。",
+        "overlayFrameGen": "Kiln 暂停应用帧率上限、DLSS 设置和超分辨率选项，Kiln 叠加层也会让开：它无法与 OptiScaler 的帧生成一起绘制，因此无论是否开启“仍然绘制 Kiln 叠加层”，性能监控都不会显示。",
         "upscaler": "游戏目录中有其他超分辨率工具的文件（{file}）",
         "upscalerOnly": "Kiln 暂停应用超分辨率选项，帧率上限、DLSS 设置和性能监控仍可用。"
       },
       "overlayAnyway": {
         "label": "仍然绘制 Kiln 叠加层（与帧生成同时使用时可能在启动时崩溃）",
         "hint": "从下次启动游戏起，Kiln 的窗口、HUD 和模组页面会与 {tools} 一同显示。如果游戏随后在启动时关闭，请关闭此项：开启期间，Kiln 每次启动都会重试。",
-        "hintNoTool": "Kiln 叠加层会在每次启动游戏时绘制，包括在叠加层启动过程中关闭的那次之后。关闭此项可让 Kiln 重新自行决定。"
+        "hintNoTool": "Kiln 叠加层会在每次启动游戏时绘制，包括在叠加层启动过程中关闭的那次之后。关闭此项可让 Kiln 重新自行决定。",
+        "hintFrameGen": "与 OptiScaler 的帧生成同时使用时，此项无法绘制 Kiln 叠加层：游戏画面由 OptiScaler 自己的队列呈现，绘制会在第一帧就关闭。若要显示 Kiln 叠加层，请将 OptiScaler.ini 中 [FrameGen] 下的 FGInput 和 FGOutput 设为 auto（超分辨率功能保留）。"
       },
       "labels": {
         "fpsCap": "帧率上限",
@@ -4595,6 +4611,7 @@
         "changedNow": "已改选 {upscaler}，将在游戏下次初始化 FSR 或重启后生效。",
         "restartNow": "重启游戏后可使用 {upscaler}。重启前会继续使用游戏自带的 FSR 3。",
         "detail": "详细信息 · {detail}",
+        "asideFiles": "Kiln 因游戏目录中的这些文件而让开：{files}。",
         "plan": {
           "amd": "在游戏图形设置中选择 FSR 3 后，Kiln 将改用 AMD FSR 3.1。也可选择试用 FSR 4。",
           "amdFsr3": "在游戏图形设置中选择 FSR 3 后，Kiln 将改用 AMD FSR 3.1。",
@@ -4640,6 +4657,8 @@
       "failedTitle": "{name} 下载失败",
       "size": "{host} · {size}",
       "partial": "已下载 {done}，将从断点继续。",
+      "files": "{vendor} 的超分辨率组件文件（{package} {version}）",
+      "filesVersion": "{vendor} 的超分辨率组件文件（版本 {version}）",
       "installed": "版本 {version}，占用 {size}。",
       "update": "已下载 {installed} 版。新版 {version} 可从 {host} 下载，大小为 {size}。",
       "state": {
@@ -4820,7 +4839,7 @@
       "desktop": "在任务栏和程序坞中也显示 Kiln 图标。",
       "folderNotes": "每条新提示只显示一次。",
       "folderNotesMore": "包括 Kiln 保持原样的文件夹、保留的模组文件和你自己的文件夹。关闭后，只有已停用模组仍可能从原文件夹加载时才会提醒。可在模组列表上方的「提示」查看全部记录。",
-      "dailyUpdates": "查看模组指定的页面，仅提示更新。",
+      "dailyUpdates": "读取模组的页面和 Crucible 整合包，绝不安装任何内容。",
       "typeToConfirm": "关闭后，点击即可移除模组。",
       "keepVersions": "每个模组单独保留，可在模组菜单中回退。设为 0 则不保留。",
       "keepVersionsMore": "更新模组时，Kiln 会保留旧版本和当时的设置。",
@@ -4837,6 +4856,7 @@
       "updateState": "当前启动器",
       "noGpu": "启动器窗口持续黑屏时可使用此项。",
       "x11": "可让高分辨率屏幕上的界面渲染更快，但画面会变得不那么清晰。",
+      "forceDmabuf": "适用于 NVIDIA 显卡。默认关闭。",
       "sandbox": "建议保持开启，除非启动器窗口打不开。",
       "trayKeep": "关闭窗口会把 Kiln 隐藏到托盘。从托盘图标退出。",
       "trayKeepMore": "Kiln 会继续检查更新并照看你的服务器。再次启动 Kiln 会让窗口回来。",
@@ -4897,6 +4917,11 @@
         "scale": "界面大小",
         "chatHistory": "聊天记录",
         "chatCompletion": "聊天自动补全",
+        "offlineChat": "离线聊天",
+        "chatLinks": "聊天中的链接",
+        "chatClicks": "可点击的聊天行",
+        "chatLog": "聊天日志",
+        "wheelRings": "轮盘圈层",
         "outlines": "模组绘制的轮廓",
         "kilnMenusAndNotices": "在游戏菜单和通知中显示 Kiln"
       }
