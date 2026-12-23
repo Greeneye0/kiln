@@ -31,7 +31,8 @@ send_releases() {
     fixes+=(--include="/kiln-*/$f") own+=(--include="/$f")
   done
   "${ssh[@]}" "$host" "rm -rf '$to/last' '$to'/kiln-* && mkdir -p '$dir/sdk'" || return 1
-  rsync -rtL -e "$rsh" "${fixes[@]}" --include='/kiln-*/sdk/' --exclude='*' "$releases/" "$host:$to/" || return 1
+  # The first build into a new place: release.sh makes that folder, so there are no fixes in it yet.
+  [[ ! -d $releases ]] || rsync -rtL -e "$rsh" "${fixes[@]}" --include='/kiln-*/sdk/' --exclude='*' "$releases/" "$host:$to/" || return 1
   rsync -rtL -e "$rsh" "${own[@]}" --exclude='*' "$last/" "$host:$dir/" || return 1
   rsync -rtL -e "$rsh" "$package" "$host:$dir/sdk/"
 }

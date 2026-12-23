@@ -424,6 +424,11 @@ class FetchTest(unittest.TestCase):
         self.assertEqual({"in/env", "kiln-1.0.2/README.txt", "last/kiln-1.0.0/sdk/Kiln.Api.1.0.0.nupkg"}
                          | {f"{f}/{n}" for f in ("kiln-1.0.1", "last/kiln-1.0.0") for n in tells}, got)
         self.assertEqual((True, False), (os.path.isdir(there + "/kiln-1.0.2/sdk"), os.path.exists(there + "/kiln-1.0.1/sdk")))
+        # nothing beside --out yet: the last full release still goes over, and no earlier run's fixes stay
+        r = self.sh(f'ssh=(bash "$d/ssh")\nsend_releases "$d/old/kiln-1.0.0/sdk/Kiln.Api.1.0.0.nupkg" "$d/none" "{there}"')
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual((["in", "last"], ["kiln-1.0.0"]), (sorted(os.listdir(there)), os.listdir(there + "/last")))
+        self.assertTrue(os.path.isfile(there + "/last/kiln-1.0.0/sdk/Kiln.Api.1.0.0.nupkg"))
         open(d + "/dead", "w").close()
         self.assertNotEqual(0, self.sh(f'ssh=(bash "$d/ssh")\nsend_releases "$d/old/kiln-1.0.0/sdk/Kiln.Api.1.0.0.nupkg" "$d/new" "{there}"').returncode)
 
