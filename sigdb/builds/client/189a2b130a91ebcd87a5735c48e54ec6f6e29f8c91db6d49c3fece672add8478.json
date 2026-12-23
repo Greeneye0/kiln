@@ -84,9 +84,9 @@
     }
   },
   "declared": {
-    "symbols": 2548,
-    "constants": 2807,
-    "features": 550
+    "symbols": 2555,
+    "constants": 2812,
+    "features": 552
   },
   "features": {
     "abilities.attributes": true,
@@ -599,6 +599,8 @@
     "vfx.guard": true,
     "vfx.move": true,
     "vfx.play": true,
+    "vfx.texture_memory": true,
+    "vfx.texture_pool": true,
     "vfx.usage": true,
     "visuals.attachment_draw": true,
     "visuals.body_attach": true,
@@ -12455,6 +12457,8 @@
         "@vfx/SceneSimPool.place": "static",
         "@vfx/SetParameter.resource": "static",
         "@vfx/SimAlloc.count": "static",
+        "@vfx/TextureLoaderCreate.config": "static",
+        "@vfx/TextureLoaderCreate.refused": "static",
         "caps/VfxCreateSystem": "static",
         "caps/VfxInitResources": "static",
         "caps/VfxMapAllocate": "static",
@@ -12542,6 +12546,8 @@
         "vfx.guard": "static",
         "vfx.move": "static",
         "vfx.play": "static",
+        "vfx.texture_memory": "static",
+        "vfx.texture_pool": "static",
         "vfx.usage": "static"
       }
     },

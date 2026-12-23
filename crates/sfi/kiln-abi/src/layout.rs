@@ -11248,8 +11248,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxApi, define_vfx_result) == 120);
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxApi, vfx_registration) == 128);
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxApi, r#move) == 136);
-    assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxApi, reserved_144) == 144);
-    assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxApi, reserved_152) == 152);
+    assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxApi, get_param) == 144);
+    assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxApi, get_block) == 152);
     assert!(core::mem::offset_of!(crate::services::kiln_vfx::KilnVfxApi, usage) == 160);
     assert!(core::mem::size_of::<crate::services::kiln_villager_guard::KilnVillagerDowned>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_villager_guard::KilnVillagerDowned>() == 8);
