@@ -19,7 +19,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "samples"), str(ROOT.parent / "kfc"), str(
 
 import make_golem  # noqa: E402
 import shapes  # noqa: E402
-from anicook import clips as C, graphgen as G, recipe as R, skeleton as K  # noqa: E402
+from anicook import clips as C, graphgen as G, posestack as PS, recipe as R, skeleton as K  # noqa: E402
 from anicook.gltfdoc import Channel, Doc, matrix_to_trs, qmul, qnorm  # noqa: E402
 from kfc import anim, animgraph  # noqa: E402
 from kfc.blob import Decoder  # noqa: E402
@@ -304,6 +304,37 @@ class Graphs(Base):
 
     def node(self, v, kind):
         return [n["value"] for n in v["nodeDefinitions"] if n["value"]["type"] == kind]
+
+    def test_the_pose_stack_is_counted(self):
+        self.assertEqual((PS.pose_bytes(164), PS.room(164), PS.room(92), PS.room(178), PS.room(255)), (7888, 16, 29, 15, 10))
+        one, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}})
+        self.assertEqual(PS.most(one), 1)  # one state: nothing changes
+        two, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}, "rear": {"clip": "b"}})
+        self.assertEqual((PS.most(two), PS.most(two, changes=0), PS.most(two, changes=5)), (4, 1, 6))
+        blend = {"input": "turn", "circular": False, "clips": {"0": "a", "1": "b"}}
+        deep = {"input": "moveDirection", "circular": False, "clips": {"0": "a", "9": {"blend": blend}}}
+        v, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}, "walk": {"blend": blend}, "run": {"blend": deep}})
+        self.assertEqual(PS.most(v, changes=0), 3)  # a clip held while the blend inside is made
+        self.assertEqual(PS.most(v), 6)
+        self.assertTrue(PS.new_shapes(v))
+        self.assertFalse(PS.new_shapes(two))
+
+    def test_a_graph_that_cooks_today_is_warned_not_refused(self):
+        flat, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}, "walk": {"blend": {"input": "turn", "clips": {"0": "a", "1": "b"}}}})
+        blend = {"input": "turn", "clips": {"0": "a", "1": "b"}}
+        nested, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"},
+                                     "walk": {"blend": {"input": "moveDirection", "clips": {"0": "a", "9": {"blend": blend}}}}})
+        info, said, refused = PS.check(flat, 164)
+        self.assertEqual((info, said, refused), ({"most": 5, "room": 16, "changesAssumed": 3}, None, False))
+        info, said, refused = PS.check(flat, 255, changes=7)  # 9 poses of 10: close
+        self.assertIn("room for 10", said)
+        self.assertIn("Close to the end", said)
+        self.assertFalse(refused)
+        info, said, refused = PS.check(flat, 255, changes=20)
+        self.assertIn("writes past its memory", said)
+        self.assertFalse(refused)  # it cooks today
+        self.assertTrue(PS.check(nested, 255, changes=20)[2])  # a blend inside a blend did not cook before 33.28
+        self.assertIsNone(PS.check(nested, 164)[1])
 
     def test_flat_states(self):
         v, info, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"}, "slam": {"clip": "b", "blendIn": 0.1}}, {"slots": {"HandR": "hand_r"}})

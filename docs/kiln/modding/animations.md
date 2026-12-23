@@ -336,6 +336,14 @@ Additive layers need a `reference` clip. `bones` limits a layer to exactly those
 its own, counted over the whole graph, blends inside blends included; 255 joints; a clip's joints against its skeleton (by the
 hierarchy hash); a blend or layer's unknown clip or bone (with its place: `state run: blend -1: blend 9`).
 
+**Poses while it blends** (since 0.2.0-dev.33.28). The game gives each animated creature 131,072 bytes to stack poses
+in, whatever its skeleton, and does not check the end: with 92 joints 29 poses fit, with 164 joints 16, with 255 joints 10.
+A clip costs one pose while it is blended; every blend inside a blend, every layer and every change of state still running
+costs one more. The cook counts the most a graph can need, assuming three changes at once in each of its state machines
+(how many the game really lets run is not known), and puts it in its report (`poses`: `most`, `room`,
+`changesAssumed`). It warns when two poses or fewer are left. It refuses a graph that needs more than fit only when the
+graph has a blend inside a blend; every graph that cooked before still cooks.
+
 ### What it writes
 
 Into `<out>` (default `cooked/`), listed in `assets/assets.json` with `--update-manifest`:
