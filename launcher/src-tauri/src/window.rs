@@ -637,6 +637,7 @@ struct Tracker {
     enabled: bool,
     deck_fullscreen: bool,
     bounds: WindowBounds,
+    last_min_size: Option<(u32, u32)>,
     current: WindowState,
     persisted: Option<WindowState>,
     dirty: bool,
@@ -658,6 +659,7 @@ static TRACKER: LazyLock<TrackerHandle> = LazyLock::new(|| TrackerHandle {
         enabled: false,
         deck_fullscreen: false,
         bounds: WindowBounds::default(),
+        last_min_size: None,
         current: WindowState::default(),
         persisted: None,
         dirty: false,
@@ -839,6 +841,7 @@ pub fn create_main_window<R: tauri::Runtime>(app: &mut tauri::App<R>) -> tauri::
         t.enabled = false;
         t.deck_fullscreen = false;
         t.bounds = bounds;
+        t.last_min_size = Some((plan.min_width, plan.min_height));
         t.current = plan.initial_state;
         t.persisted = match outcome {
             LoadOutcome::Valid(s) => Some(s),
@@ -920,6 +923,7 @@ pub fn create_main_window<R: tauri::Runtime>(app: &mut tauri::App<R>) -> tauri::
         if let Some(adjust) = plan_post_build_clamp(&plan, bounds, post_area, position_supported) {
             if let Some((mw, mh)) = adjust.min_size {
                 let _ = w.set_min_size(Some(tauri::LogicalSize::new(f64::from(mw), f64::from(mh))));
+                TRACKER.state.lock().unwrap_or_else(|e| e.into_inner()).last_min_size = Some((mw, mh));
             }
             if let Some((cw, ch)) = adjust.size {
                 let _ = w.set_size(tauri::LogicalSize::new(f64::from(cw), f64::from(ch)));
@@ -1137,10 +1141,50 @@ fn worker_loop<R: tauri::Runtime>(app: tauri::AppHandle<R>, gen_id: u64) {
     }
 }
 
-fn min_size_for_scale_change(bounds: WindowBounds, monitor: MonitorWorkArea, new_scale: f64) -> (u32, u32) {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ScaleAdjust {
+    min_size: (u32, u32),
+    shrink_to: Option<(u32, u32)>,
+}
+
+fn adjust_for_scale_change(
+    bounds: WindowBounds,
+    monitor: MonitorWorkArea,
+    new_scale: f64,
+    current_logical: Option<(u32, u32)>,
+    skip_shrink: bool,
+) -> ScaleAdjust {
     let updated = MonitorWorkArea { scale_factor: new_scale, ..monitor };
-    let (_, _, mw, mh) = clamp_to_bounds(bounds.default_width, bounds.default_height, bounds, Some(updated));
-    (mw, mh)
+    let Some((max_w, max_h)) = updated.logical_size() else {
+        return ScaleAdjust { min_size: (bounds.min_width, bounds.min_height), shrink_to: None };
+    };
+    let eff_min_w = bounds.min_width.min(max_w);
+    let eff_min_h = bounds.min_height.min(max_h);
+    let shrink_to = if !skip_shrink
+        && let Some((cw, ch)) = current_logical
+        && (cw > max_w || ch > max_h)
+    {
+        Some((cw.clamp(eff_min_w, max_w), ch.clamp(eff_min_h, max_h)))
+    } else {
+        None
+    };
+    ScaleAdjust { min_size: (eff_min_w, eff_min_h), shrink_to }
+}
+
+#[cfg(test)]
+fn min_size_for_scale_change(bounds: WindowBounds, monitor: MonitorWorkArea, new_scale: f64) -> (u32, u32) {
+    adjust_for_scale_change(bounds, monitor, new_scale, None, true).min_size
+}
+
+fn min_size_for_monitor_change(
+    bounds: WindowBounds,
+    monitor: MonitorWorkArea,
+    last_min_size: Option<(u32, u32)>,
+) -> Option<(u32, u32)> {
+    monitor.logical_size()?;
+    let (_, _, mw, mh) = clamp_to_bounds(bounds.default_width, bounds.default_height, bounds, Some(monitor));
+    let next = (mw, mh);
+    (last_min_size != Some(next)).then_some(next)
 }
 
 pub fn on_window_event<R: tauri::Runtime>(window: &tauri::Window<R>, event: &tauri::WindowEvent) {
@@ -1151,7 +1195,7 @@ pub fn on_window_event<R: tauri::Runtime>(window: &tauri::Window<R>, event: &tau
         tauri::WindowEvent::Resized(_)
         | tauri::WindowEvent::Moved(_)
         | tauri::WindowEvent::ScaleFactorChanged { .. } => {
-            if let tauri::WindowEvent::ScaleFactorChanged { scale_factor, .. } = event {
+            if let tauri::WindowEvent::ScaleFactorChanged { scale_factor, new_inner_size, .. } = event {
                 let (deck_fullscreen, bounds) = {
                     let t = TRACKER.state.lock().unwrap_or_else(|e| e.into_inner());
                     (t.deck_fullscreen, t.bounds)
@@ -1159,12 +1203,37 @@ pub fn on_window_event<R: tauri::Runtime>(window: &tauri::Window<R>, event: &tau
                 if !deck_fullscreen
                     && let Ok(Some(m)) = window.current_monitor()
                 {
-                    let (mw, mh) = min_size_for_scale_change(bounds, monitor_work_area_of(&m), *scale_factor);
-                    let _ = window.set_min_size(Some(tauri::LogicalSize::new(f64::from(mw), f64::from(mh))));
+                    let logical_now = physical_to_logical(new_inner_size.width, new_inner_size.height, *scale_factor)
+                        .or_else(|| window.inner_size().ok().and_then(|s| physical_to_logical(s.width, s.height, *scale_factor)));
+                    let skip_shrink = window.is_maximized().unwrap_or(false)
+                        || window.is_fullscreen().unwrap_or(false)
+                        || window.is_minimized().unwrap_or(false);
+                    let adjust = adjust_for_scale_change(bounds, monitor_work_area_of(&m), *scale_factor, logical_now, skip_shrink);
+                    TRACKER.state.lock().unwrap_or_else(|e| e.into_inner()).last_min_size = Some(adjust.min_size);
+                    let _ = window.set_min_size(Some(tauri::LogicalSize::new(
+                        f64::from(adjust.min_size.0),
+                        f64::from(adjust.min_size.1),
+                    )));
+                    if let Some((w, h)) = adjust.shrink_to {
+                        let _ = window.set_size(tauri::LogicalSize::new(f64::from(w), f64::from(h)));
+                    }
                 }
             }
             if matches!(event, tauri::WindowEvent::Moved(_)) && is_wayland_window(window) {
                 return;
+            }
+            if matches!(event, tauri::WindowEvent::Moved(_)) {
+                let (deck_fullscreen, bounds, last_min_size) = {
+                    let t = TRACKER.state.lock().unwrap_or_else(|e| e.into_inner());
+                    (t.deck_fullscreen, t.bounds, t.last_min_size)
+                };
+                if !deck_fullscreen
+                    && let Ok(Some(m)) = window.current_monitor()
+                    && let Some((mw, mh)) = min_size_for_monitor_change(bounds, monitor_work_area_of(&m), last_min_size)
+                {
+                    TRACKER.state.lock().unwrap_or_else(|e| e.into_inner()).last_min_size = Some((mw, mh));
+                    let _ = window.set_min_size(Some(tauri::LogicalSize::new(f64::from(mw), f64::from(mh))));
+                }
             }
             if matches!(event, tauri::WindowEvent::Resized(_)) && window.is_maximized().unwrap_or(false) {
                 TRACKER
@@ -2311,5 +2380,36 @@ mod tests {
         assert_eq!(min_size_for_scale_change(b, fhd, 2.0), (960, 520));
         // Back to 100% restores the normal desktop floor.
         assert_eq!(min_size_for_scale_change(b, fhd, 1.0), (DEFAULT_MIN_WIDTH, DEFAULT_MIN_HEIGHT));
+    }
+
+    #[test]
+    fn scale_change_shrinks_oversized_unmaximized_window_to_fit_work_area() {
+        let b = WindowBounds::default();
+        let fhd = mon(0, 0, 1920, 1040, 1.0);
+        // A 1280x800 normal window when 1080p switches to 200% (960x520 work area) shrinks to fit instead of overflowing.
+        assert_eq!(
+            adjust_for_scale_change(b, fhd, 2.0, Some((1280, 800)), false),
+            ScaleAdjust { min_size: (960, 520), shrink_to: Some((960, 520)) }
+        );
+        // Already fits inside 960x520: only updates min_size, does not resize.
+        assert_eq!(
+            adjust_for_scale_change(b, fhd, 2.0, Some((900, 500)), false),
+            ScaleAdjust { min_size: (960, 520), shrink_to: None }
+        );
+        // Maximized or fullscreen window: updates min_size only, leaves OS state alone.
+        assert_eq!(
+            adjust_for_scale_change(b, fhd, 2.0, Some((1280, 800)), true),
+            ScaleAdjust { min_size: (960, 520), shrink_to: None }
+        );
+    }
+
+    #[test]
+    fn monitor_move_reclamps_min_size_only_when_floor_changes() {
+        let b = WindowBounds::default();
+        let small = mon(1920, 0, 1024, 600, 1.0);
+        let large = mon(0, 0, 1920, 1040, 1.0);
+        assert_eq!(min_size_for_monitor_change(b, small, Some((DEFAULT_MIN_WIDTH, DEFAULT_MIN_HEIGHT))), Some((1024, 600)));
+        assert_eq!(min_size_for_monitor_change(b, small, Some((1024, 600))), None);
+        assert_eq!(min_size_for_monitor_change(b, large, Some((1024, 600))), Some((DEFAULT_MIN_WIDTH, DEFAULT_MIN_HEIGHT)));
     }
 }

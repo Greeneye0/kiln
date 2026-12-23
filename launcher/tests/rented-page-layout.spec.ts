@@ -211,6 +211,13 @@ for (const [label, size] of [
       });
       expect(app.right, `${look} Play .k-app right fits viewport`).toBeLessThanOrEqual(app.vw);
       expect(app.bottom, `${look} Play .k-app bottom fits viewport`).toBeLessThanOrEqual(app.vh);
+      if (look === "new") {
+        // Play's command card must keep its intrinsic height when stacked to one column at narrow scaled viewports.
+        const cmd = await box(page.locator(".k-d6-command"));
+        const playBtn = await box(page.locator(".k-d6-play"));
+        expect(cmd.height, `${label} .k-d6-command does not collapse`).toBeGreaterThan(150);
+        expect(playBtn.y + playBtn.height, `${label} Play button stays inside .k-d6-command`).toBeLessThanOrEqual(cmd.y + cmd.height + 1);
+      }
     }
     await mycelia(page);
     const app = await page.locator(".k-app").evaluate((el) => {

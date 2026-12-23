@@ -21,7 +21,7 @@ export interface CardProps extends Omit<HTMLAttributes<HTMLElement>, "title"> {
 /** A titled group on the sheet: small-caps head, the hint beside it, actions on the right. */
 export function Card({ title, sub, actions, footer, glow: _glow, flush: _flush, className, children, ...rest }: CardProps) {
   const Title = useContext(CardLevel) === 3 ? "h3" : "h2";
-  const hasBody = Children.toArray(children).some((c) => c !== "");
+  const hasBody = Children.toArray(children).some((c) => typeof c !== "string" || c.trim() !== "");
   return (
     <section className={["k-card", className].filter(Boolean).join(" ")} {...rest}>
       {(title || sub || actions) && (

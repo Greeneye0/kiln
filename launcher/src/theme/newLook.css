@@ -1364,7 +1364,11 @@
   .k-d6-grid { min-height: 0; gap: 12px; }
 }
 @media (max-width: 860px) {
-  .k-d6-grid { grid-template-columns: minmax(0, 1fr); }
+  .k-d6-grid { grid-template-columns: minmax(0, 1fr); flex: none; }
+  /* In a single stacked column, size containment on both axes collapses .k-d6-command's intrinsic block height to 0. */
+  .k-d6-command { container-type: inline-size; }
+  .k-d6-hero { flex: none; height: clamp(76px, 18vh, 130px); min-height: 76px; max-height: 130px; }
+  .k-d6-load, :root[data-look="new"] .k-d6-load .k-mods-body { overflow: visible; }
 }
 
 /* ========================================================================
