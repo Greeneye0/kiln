@@ -44,7 +44,8 @@ internal static class AimEntities
     {
         var r = Math.Max(0.01, Math.Min(body.Radius, body.Height / 2));
         var h = Math.Max(2 * r, body.Height);
-        return (feet with { Y = feet.Y + r }, feet with { Y = feet.Y + h - r }, r);
+        // h - r first: for a ball (h = 2r) both ends are then the same number, never the upper one below the lower
+        return (feet with { Y = feet.Y + r }, feet with { Y = feet.Y + (h - r) }, r);
     }
 
     /// <summary>Whether <paramref name="p"/> is within <paramref name="slack"/> metres of the body on <paramref name="feet"/>.</summary>
