@@ -2285,7 +2285,7 @@ public static unsafe class ContentSync
         using (var s = new ContentNative.Utf8(source))
             fixed (byte* b = buf)
                 rc = t->ApplyJson(_owner, j.Str, s.Str, b, cap, &len);
-        if (rc == ContentNative.Ok) GameDataSectionStarter.MarkDirty();
+        if (rc == ContentNative.Ok) GameDataMissing.MarkDirty();
         var (applied, errors) = ReadApplyReport(Encoding.UTF8.GetString(buf, 0, (int)Math.Min(len, (nuint)(cap - 1))));
         if (rc != ContentNative.Ok && errors.Count == 0) errors.Add(ContentNative.Message(rc));
         return (applied, errors, rc);

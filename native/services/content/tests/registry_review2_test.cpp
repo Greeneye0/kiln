@@ -11,6 +11,7 @@
 #include <ctime>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "../registry/report.h"
 

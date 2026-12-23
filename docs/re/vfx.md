@@ -552,7 +552,7 @@ Pipeline compile time, no cache, on the same two GPUs:
 | `Transparent_Forward` (graphics) | 91 ms | - |
 
 **What this leaves open:** whether the game accepts the modules and serves them through kiln.assets; its real camera, exposure and fog values; its radix sort; which queue it
-dispatches on; the Lit and Shaded paths with real lighting; the sampler modes a cooked effect names, since the harness draws with one sampler; Windows drivers.
+dispatches on; the Lit and Shaded paths with real lighting; the sampler modes a cooked effect names, since the harness draws with one sampler; Windows drivers. (Effects have since been seen in the game, so it does take the modules: [modding/vfx.md](../kiln/modding/vfx.md).)
 
 **Validation.** `test_gpu.py --validate` runs any stage under `VK_LAYER_KHRONOS_validation`. `sync`, the default, adds synchronization validation. `gpuav` adds GPU-assisted
 validation with robust access off, unlike the game, so it can see out-of-bounds shader access and bad descriptors. Each run first breaks a rule on purpose and stops if the layer
@@ -1021,7 +1021,7 @@ situation), the LUTs `colorGradingFogRegular/FogDangerous/LowHealth` (`RenderTex
 | Particle ABI | All 2,921 modules fit `VfxUpdatePipelineLayout`. The instance layouts match reflection |
 | A Kiln-compiled module has the same outer shape | A stub compiled locally with `glslc` (GLSL and HLSL) and `glslangValidator`: SPIR-V 1.5, `LocalSize 32 1 1`, `spirv-val --target-env vulkan1.2 --scalar-block-layout` passes, interface inside the layout, HLSL gives entry `cs_main` (GLSL gives `main`, a one-word rename). Not run on a GPU |
 | Content hash | §6.2 |
-| Kiln's built VFX have the game's shape | `tools/vfxcook/tests`: decoded and re-encoded byte-identical through `tools/kfc`; the rules in `tools/kfc/kfc/vfx.py` pass on 1,575 of 1,575 game VFX, 638 of 638 meshes, 145 of 145 textures, and on what `kiln-vfxcook` writes. Not seen in a game |
+| Kiln's built VFX have the game's shape | `tools/vfxcook/tests`: decoded and re-encoded byte-identical through `tools/kfc`; the rules in `tools/kfc/kfc/vfx.py` pass on 1,575 of 1,575 game VFX, 638 of 638 meshes, 145 of 145 textures, and on what `kiln-vfxcook` writes. Effects seen in a game since (0.2.0-dev.33.28), not every kind |
 | VFX mesh format | Quad and triangle decode exactly; positions fit the stored bounding spheres |
 | Kiln's materials have the game's shape | `tools/vfxcook/tests/test_material.py`: all 3,458 game materials read and rewrite byte-identical through the builder's own writer, the rules in `tools/kfc/kfc/material.py` hold for all of them and for what `kiln-vfxcook` writes. The game's G-buffer shader reads them on real GPUs (§5.4). Not seen in a game |
 | **In the game** | The game's own VFX played through kiln.vfx, and its guards: §4.5. Kiln's modules and materials: nothing yet. Offscreen on real GPUs: §3.8, §5.4 |

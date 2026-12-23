@@ -269,7 +269,11 @@ export function ModDetails({
               <FolderOpen size={16} aria-hidden />{t("mods.list.openFolder")}
             </Button>
           )}
-          <Menu label={t("mods.list.moreFor", { name: displayTitle })} icon={<MoreHorizontal />} items={inspector.menu} variant="secondary" />
+          {/* a mod found in the game folder can have nothing left for ⋯ (Open folder has its own button): no button
+              then. Asked at every render, so it comes and goes with the mod's state */}
+          {inspector.menu().length > 0 && (
+            <Menu label={t("mods.list.moreFor", { name: displayTitle })} icon={<MoreHorizontal />} items={inspector.menu} variant="secondary" />
+          )}
         </div>
       ) : (actions?.toggle || actions?.remove) && (
         // a group named by the title: a screen reader says whose Turn off and Remove these are

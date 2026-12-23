@@ -2143,6 +2143,31 @@ void test_placeholder_taken_over() {
     check(rc != KILN_OK && error.find("restart the server") != std::string::npos, "and the answer says what helps: " + error);
 }
 
+// Two mods' perks whose GUIDs have one hash, which is the id in the game's list: the first stays there, the second is refused
+// with both names, and what is defined after it still loads. The first defined again is still its own.
+void test_perk_id_of_another() {
+    std::printf("-- test_perk_id_of_another\n");
+    const char *first = "0a78e813-b3c8-0447-b41f-976c9df27190", *second = "a2033f18-a558-a186-76fa-a20008fe3de0";
+    uint8_t a[16], b[16];
+    kc::guid_parse(first, a), kc::guid_parse(second, b);
+    const uint32_t id = kc::fnv1a(a, 16);
+    check(id == kc::fnv1a(b, 16), "setup: one hash for the two GUIDs");
+    std::string rep;
+    const auto define = [&](KilnOwner owner, const char* guid, const char* name) {
+        return clones_define(owner, KILN_GD_PERKS, kc::gjson({{"guid", guid}, {"name", name}, {"base", "Base_Perk"}}).dump(), false,
+                             "content/test.json", &rep);
+    };
+    check(define(10, first, "Perk_First") == KILN_OK, "setup: the first perk " + rep);
+    const uintptr_t held = fake::perk_map->find(id);
+    check(held != 0, "setup: the game's list has it");
+    check(define(11, second, "Perk_Second") != KILN_OK && rep.find("perk Perk_Second (") != std::string::npos &&
+              rep.find("already perk Perk_First's (") != std::string::npos,
+          "the second is refused and both are named: " + rep);
+    check(fake::perk_map->find(id) == held, "the first is still the one in the game's list");
+    check(define(11, "70000000-0000-4000-8000-000000000031", "Perk_Third") == KILN_OK, "the mod's next perk loads " + rep);
+    check(define(10, first, "Perk_First") == KILN_OK && fake::perk_map->find(id) == held, "the first defined again is its own " + rep);
+}
+
 }  // namespace
 
 int main() {
@@ -2157,6 +2182,7 @@ int main() {
     test_clone_with_an_override_waiting();
     test_overrides_between_worlds();
     test_placeholder_taken_over();
+    test_perk_id_of_another();
     std::printf("clone-components-test: %d checks passed, %d failed\n", checks - failed, failed);
     return failed ? 1 : 0;
 }

@@ -4,7 +4,7 @@ Turns a definition, written in JSON or C#, into the game's `VfxResource` data. N
 compiler. `kiln.vfx` runs the builder at boot, and `kiln-vfxcook` runs the same code offline. For playing effects from code, see
 [vfx.md](vfx.md). Format research: `docs/re/vfx.md`.
 
-**Status:** the data passes every check below and has run on real GPUs in a standalone Vulkan harness. It has not been seen in the game client yet.
+**Status:** the data passes every check below and has run on real GPUs in a standalone Vulkan harness. Effects built this way have been seen in the game client (the public mod More Spells on Windows and Linux; additive particles, point lights and images on the ground on Windows); not every kind has ([modding/vfx.md](../modding/vfx.md)).
 
 | Layer | Where |
 |---|---|

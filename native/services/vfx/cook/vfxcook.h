@@ -521,8 +521,8 @@ struct MaterialDef {
 inline bool is_surface(const MaterialDef& d) { return d.kind == "transparent"; }
 // "6f…-…" (.NET Guid text) -> the game's byte order. false: not a GUID.
 bool parse_guid(const std::string& text, Guid* out);
-// The game's soft round glow (keen::RenderTextureResource, 2048x2048 BC7 sRGB, white fading to nothing at its edge in colour and
-// alpha; 704 of the game's VFX on client 27234833 draw with it): what a sprite with no texture, material, flipbook or shader of its
+// The game's soft round glow (keen::RenderTextureResource, 2048x2048 BC7 sRGB, white all over, its alpha fading to nothing at
+// its edge; 704 of the game's VFX on client 27234833 draw with it): what a sprite with no texture, material, flipbook or shader of its
 // own draws with, clamped, instead of a hard white square (since 0.2.0-dev.32.37). Every client has it: it is the game's.
 inline constexpr const char* kSoftGlowTexture = "ca679703-db31-473c-bc47-52f188bb8ff9";  // kiln-game-value: kept: a game texture GUID (data, any build that ships it)
 Guid soft_glow_texture();

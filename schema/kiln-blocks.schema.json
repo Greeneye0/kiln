@@ -324,7 +324,7 @@
         "settings": {
           "type": "object",
           "additionalProperties": false,
-          "description": "The game's FeetIKSettings, field by field. What you leave out is Kiln's for a four-legged creature, the values tried in the game by the War Horse mod. \"No effect measured\": it changed nothing in the game's solver run outside the game.",
+          "description": "The game's FeetIKSettings, field by field. What you leave out is Kiln's for a four-legged creature, the values tried in the game by a creature mod. \"No effect measured\": it changed nothing in the game's solver run outside the game.",
           "properties": {
             "computeSettings": {
               "type": "object",

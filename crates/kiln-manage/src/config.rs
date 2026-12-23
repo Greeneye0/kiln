@@ -168,6 +168,9 @@ pub struct NativeModSwitch {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeUserState {
+    /// 0 only while reading a file written by hand without it: [`read_native_state`] makes it 1 (kiln-core never looks at
+    /// it), and every write writes 1.
+    #[serde(default)]
     pub format: u32,
     #[serde(default)]
     pub mods: BTreeMap<String, NativeModSwitch>,
@@ -728,6 +731,18 @@ pub fn read_native_state(config_dir: &Path) -> Result<NativeUserState> {
         s.format = 1;
     }
     Ok(s)
+}
+
+/// The switches in `<configDir>/native.json` as kiln-core reads them (native_mods.cpp, read_user_state): each entry with
+/// a true or false "enabled", whatever else the file holds. [`read_native_state`] refuses the whole file for one entry it
+/// does not know. A key that is no mod id switches nothing and is left out ([`write_native_state`] refuses it). Empty
+/// when there is no file or it is not JSON.
+pub(crate) fn native_switches(config_dir: &Path) -> BTreeMap<String, NativeModSwitch> {
+    let doc = read_json_file(&config_dir.join(NATIVE_STATE)).ok().flatten();
+    doc.as_ref().and_then(|d| d.get("mods")).and_then(|m| m.as_object()).into_iter().flatten()
+        .filter(|(id, _)| crate::manifest::is_mod_id(id) && !id.ends_with('\n'))
+        .filter_map(|(id, v)| Some((id.clone(), NativeModSwitch { enabled: Some(v.get("enabled")?.as_bool()?) })))
+        .collect()
 }
 
 pub fn write_native_state(config_dir: &Path, state: &NativeUserState) -> Result<()> {
