@@ -70,3 +70,9 @@ test("the short line ends a Japanese or Chinese sentence at its own full stop", 
   const first = "これは十二文字より長い最初の文です。";
   expect(commentHead(first + "あ".repeat(90))).toBe(first);
 });
+
+test("a Japanese, Chinese or Korean character counts twice: a short sentence is cut off the next, never broken", () => {
+  const first = "これは十二文字より長い最初の文です。";
+  expect(commentHead(first + "あ".repeat(40))).toBe(first);
+  expect(commentHead("채팅 ".repeat(20))).toBeNull();
+});
