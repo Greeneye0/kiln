@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the spawns registry. The game's natural spawners: the spawn points in the world that bring enemies and wildlife near players (a wolf pack's den, a scattering of critters). How many each brings, how far from itself, how often and how many may live at once. Read at each spawner's update, also by spawners already in the world.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/spawns.md")]
 public sealed partial class SpawnerEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -52,7 +51,6 @@ public sealed partial class SpawnerEntry : IRegistryEntry
 }
 
 /// <summary>How many creatures one spawn brings.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/spawns.md")]
 public sealed partial class SpawnerAmount
 {
     private readonly IRegistryCells _c;
@@ -69,7 +67,6 @@ public sealed partial class SpawnerAmount
 }
 
 /// <summary>How far from the spawner, in metres, its creatures appear.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/spawns.md")]
 public sealed partial class SpawnerRange
 {
     private readonly IRegistryCells _c;
@@ -86,7 +83,6 @@ public sealed partial class SpawnerRange
 }
 
 /// <summary>How long the spawner waits between spawns, in seconds (a random time between min and max), and before its first.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/spawns.md")]
 public sealed partial class SpawnerTimeout
 {
     private readonly IRegistryCells _c;

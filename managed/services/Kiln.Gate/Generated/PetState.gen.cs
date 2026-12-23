@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>One pet's live state (Kiln.Pets' roster record) and one tame attempt's (Kiln.Taming), on the server: what Kiln.Pets and Kiln.Taming publish, read through the Gate, and the held taming refunds, saved with the world. Kiln.Pets' and Kiln.Taming's own APIs keep their signatures; their requests are counted per mod. The Gate's instance registry petState: one value per pet key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class PetState
 {
     /// <summary>The registry's name: <c>petState</c>.</summary>

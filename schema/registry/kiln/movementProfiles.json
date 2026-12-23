@@ -3,9 +3,8 @@
   "registry": "kiln:movementProfiles",
   "declaredBy": "kiln",
   "typeName": "KilnMovementProfiles",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "kiln",
   "doc": "Limits for creatures driven with Kiln's default scripted flight profile. A new lease transition samples the resolved profile. Explicit profiles take precedence.",
   "ids": {

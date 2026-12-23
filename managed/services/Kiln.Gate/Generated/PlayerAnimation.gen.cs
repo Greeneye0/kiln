@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>The player animation graph as kiln.playeranim merged mods' states into it on this process (a view; the states themselves are assets, lane G12). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned). The Gate's instance registry playerAnimation: one value per world key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class PlayerAnimation
 {
     /// <summary>The registry's name: <c>playerAnimation</c>.</summary>

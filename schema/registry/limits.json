@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "limits",
   "typeName": "Limits",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "Limits the game's code holds as fixed numbers, not data: Kiln answers the game's own check with the registry's value through a hook of its own, installed only when the value is not the game's. The game reads each at every check; Kiln takes the value at start.",
   "ids": {
     "game": "game:limits",

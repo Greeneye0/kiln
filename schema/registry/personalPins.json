@@ -1,9 +1,8 @@
 {
   "registrySchema": 1,
   "registry": "personalPins",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX032",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "The current player's own map pins (kiln.pins: the pins the game saves with the character, not kiln.markers' session markers). Client-owned: it lives only in the game client's own Gate, an action applies there and is never sent; a server refuses it (gate:client_owned). Kiln keeps no copy: the game saves the pins. Creating one takes a whole pin spec, so it stays Kiln.Markers' Markers.Pins.CreateAsync.",
   "kind": "instance",
   "key": "world",

@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>The terrain surface tables as kiln.surfaces cooked them for this process's world tables (a view). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned). The Gate's instance registry localSurfaces: one value per world key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class LocalSurfaces
 {
     /// <summary>The registry's name: <c>localSurfaces</c>.</summary>

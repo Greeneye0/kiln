@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "storage",
   "typeName": "Storage",
-  "version": "0.1.2",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "What a base's containers give its crafting: which placed containers count as the base's crafting stock (the linked storage a station's fill and crafting from base storage take from), which of them take area deposits, and which placed things are its water sources; and the random loot the world's loot chests and loot containers give when they are opened (loot). Entries are the game's templates of containers (anything placed or spawned with an inventory: chests, production stations, villagers, loot containers) and of water sources. A crafting stock container counts for the base it stands in: the base's build zone is its reach (balance.buildzoneSizesPerAltarLevel).",
   "ids": {
     "game": "game:<the template's stable name>",

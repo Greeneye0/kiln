@@ -4,7 +4,7 @@ Generated from schema/registry/assets.json by tools/registrygen/registrygen.py: 
 
 References to the game's and the mods' assets (models, textures, materials, sounds, VFX, animations, impact programs, icons, UI images, other resources and content blobs), never their bytes: the bytes stay in files and in kiln.assets' blob catalog. Every way a mod serves bytes for an asset (assets/assets.json, Kiln.Assets, a VFX block, a player animation state, a generated impact program, a sound replacement) is a layer of the asset's entry with its owner; the last layer is served, a new-SDK mod's (generation 1) above every old-SDK one whatever the load order (two stacks), the report names every layer and the conflict, and removing a mod takes its layers off. Ids: game:<kind>/<resource id>[/<part>] for an asset the game has, <mod>:<kind>/<resource id> for one a mod adds, game:blob/<size>-<h0>-<h1>-<h2> for a content blob, <mod>:<kind>/<name> for a reference a Kiln service declared (a VFX block, a player state).
 
-- Key: an asset id; side: both; version 0.1.0, experimental (KILNX032)
+- Key: an asset id; side: both; version 1.0.0
 - A write is a layer of the writing mod (kiln.assets keeps each owner's layers; the last one is served). Removing the mod takes its layers off. Kiln.Gate: `AssetRegistry.<Field>`; refs: `assets[<asset id>].<field>`. The report: registry.json's `assets` member (every entry with a layer, its layers and the conflicts).
 
 | Field | Type | Applies | Notes |

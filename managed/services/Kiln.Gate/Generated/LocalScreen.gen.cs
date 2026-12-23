@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>Full-screen effects on this client's picture (kiln.screen: exposure, contrast, saturation, tint, vignette, a fill colour). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned). The Gate's instance registry localScreen: one value per world key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class LocalScreen
 {
     /// <summary>The registry's name: <c>localScreen</c>.</summary>

@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>One holder's inventories (a player, a chest, a villager): a read view of its slots, and the game's own inventory actions (give, take, move, equip, unequip, rename) owned by the mod that asks. Keyed by the holder entity (h:&lt;entity&gt;). The Gate's instance registry inventoryState: one value per holder key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class InventoryState
 {
     /// <summary>The registry's name: <c>inventoryState</c>.</summary>

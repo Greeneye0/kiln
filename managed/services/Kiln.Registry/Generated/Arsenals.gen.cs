@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the arsenals registry. The enemies' arsenals: the attacks an enemy chooses from, with their chances, threat and ranges. Enemies of one kind share an arsenal, so an edit reaches every enemy that uses it, also those already in the world (an enemy reads its arsenal at each decision).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/arsenals.md")]
 public sealed partial class ArsenalEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -29,7 +28,6 @@ public sealed partial class ArsenalEntry : IRegistryEntry
 }
 
 /// <summary>The arsenal's attacks in the game's order. Index i in a field path (attacks[2].chance) is that order. An arsenal keeps its attacks: only their values change (no attack is added or removed).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/arsenals.md")]
 public sealed partial class RegistryArsenalAttack
 {
     private readonly IRegistryCells _c;

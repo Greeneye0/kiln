@@ -3,9 +3,8 @@
   "registry": "kiln:stationMenus",
   "declaredBy": "kiln",
   "typeName": "KilnStationMenu",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "The crafting-menu layouts of mods' own workshops (station menu tabs), one entry per layout by its definition id (<mod>:<key>). A data pack or code moves a recipe to another tab or set (placement[i].tab, placement[i].set) and picks the icon a tab shows (tabs[i].icon); the tabs, sets and their names stay the layout's. Server: joined players get the moved layout with the server's menus.",
   "ids": {

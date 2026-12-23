@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>The running server world's live values: the time of day and the clock's speed, the weather of each layer, the world settings and the Mother Flame's level. The server owns them; the game sends them to every player itself (the day/night clock, the weather sync, the settings block). A write applies at the Gate's next turn and the game carries on from it; a hold is re-applied until released. The Gate's instance registry worldState: one value per world key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class WorldState
 {
     /// <summary>The registry's name: <c>worldState</c>.</summary>

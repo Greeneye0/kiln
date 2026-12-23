@@ -4,7 +4,7 @@ Generated from schema/registry/localScreen.json by tools/registrygen/registrygen
 
 Full-screen effects on this client's picture (kiln.screen: exposure, contrast, saturation, tint, vignette, a fill colour). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned).
 
-- Key: `world` (one value per world); side: client; version 0.1.0, experimental (KILNX032)
+- Key: `world` (one value per world); side: client; version 1.0.0
 - Read-only: mods read these values; the Gate refuses a write or a hold of any of them; the actions below are requests of their own. A read can still fail: on the wrong side or thread, or for a key with no value. Kiln.Gate: `LocalScreen.<Field>`; refs: `localScreen[<key>].<field>`.
 
 | Field | Type | Holds | Cadence | Saved | Notes |

@@ -4,7 +4,7 @@
 
 The four named world-setting presets: Default, Relaxed, Hard and Survival. Each holds the 38 settings used when a dedicated server starts or a hosting client establishes its world session. A change takes effect after a restart, including for an existing world using that named preset, not immediately in a running world. Custom uses its own saved or configured settings and the separate difficulty bounds registry. Only the server or hosting client needs the preset mod: the game sends the chosen settings block to joining players, which do not select their own local preset. The menu has independent preset copies; editing this registry does not change its descriptions or slider choices. Numeric ranges are the storage types' full ranges, not the game's stock difficulty bounds; time values are seconds. Since 0.2.0-dev.32.2.
 
-Schema version 0.1.0, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.DifficultyPresetEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 1.0.0, stable (frozen by the API 1.0.0 contract: additive only). C# entry type `Kiln.Registry.DifficultyPresetEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 

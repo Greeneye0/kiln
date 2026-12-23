@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the storage registry. What a base's containers give its crafting: which placed containers count as the base's crafting stock (the linked storage a station's fill and crafting from base storage take from), which of them take area deposits, and which placed things are its water sources; and the random loot the world's loot chests and loot containers give when they are opened (loot). Entries are the game's templates of containers (anything placed or spawned with an inventory: chests, production stations, villagers, loot containers) and of water sources. A crafting stock container counts for the base it stands in: the base's build zone is its reach (balance.buildzoneSizesPerAltarLevel).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/storage.md")]
 public sealed partial class StorageEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -46,7 +45,6 @@ public sealed partial class StorageEntry : IRegistryEntry
 }
 
 /// <summary>How many random loot rolls opening the container gives: a number from min to max.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/storage.md")]
 public sealed partial class StorageLootSlots
 {
     private readonly IRegistryCells _c;
@@ -63,7 +61,6 @@ public sealed partial class StorageLootSlots
 }
 
 /// <summary>The random loot a container gives when a player opens it: the game's loot chests (game:lootchest_*) and loot containers (game:lootcontainer_*, such as the bodies and searchable objects placed in the world). A container rolls its random items once, the first time it is opened: one that was opened keeps what it held, and an edit reaches the containers that load after it (a start's edit, a data pack, reaches every container of the world). Every loot chest and loot container has a slots count, and so have the players' own chests (nothing rolls theirs: a placed chest of a player never gives random items); a container without one (a production station, a villager, an animal's feeder) has no value of these fields: it reads null and an edit of it is refused for that entry; select the ones that have it with "has": ["component:randomLootSlotCount"]. A container holds a fixed number of slots (8 on nearly all loot containers) and rolls no random items at all when slots.min is above that.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/storage.md")]
 public sealed partial class StorageLoot
 {
     private readonly IRegistryCells _c;

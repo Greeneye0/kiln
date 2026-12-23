@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the skills registry. The nodes of the game's skill tree: what each costs in skill points, how much it gives (and how that grows with its level), how many levels it has, its kind and class, the nodes it is linked with and the ability it unlocks.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/skills.md")]
 public sealed partial class SkillNodeEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -57,7 +56,6 @@ public sealed partial class SkillNodeEntry : IRegistryEntry
 }
 
 /// <summary>The node's kind: a root of the tree, an attribute, an active skill (it unlocks an ability) or a passive skill.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/skills.md")]
 public enum SkillNodeKind
 {
     /// <summary>root</summary>
@@ -76,7 +74,6 @@ internal static class SkillNodeKindNames
 }
 
 /// <summary>The class the node belongs to (its colour on the skill screen).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/skills.md")]
 public enum SkillNodeClass
 {
     /// <summary>warrior</summary>

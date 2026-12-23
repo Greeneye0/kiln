@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "arsenals",
   "typeName": "Arsenal",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "The enemies' arsenals: the attacks an enemy chooses from, with their chances, threat and ranges. Enemies of one kind share an arsenal, so an edit reaches every enemy that uses it, also those already in the world (an enemy reads its arsenal at each decision).",
   "ids": {
     "game": "game:<stable name>",

@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>The game's world map as this client draws it (kiln.map: read in each UI frame; mods' right-click entries are Kiln.Map's). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned). The Gate's instance registry localMap: one value per world key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class LocalMap
 {
     /// <summary>The registry's name: <c>localMap</c>.</summary>

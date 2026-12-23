@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "drops",
   "typeName": "DropTable",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "The game's drop tables (default inventories): what a container, an enemy or a plant gives, with counts and chances.",
   "ids": {
     "game": "game:<stable name>",

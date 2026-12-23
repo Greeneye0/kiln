@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>Sounds this client plays (kiln.audio: cues in a scene, voice-over lines, narration). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned). The Gate's instance registry localAudio: one value per world key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class LocalAudio
 {
     /// <summary>The registry's name: <c>localAudio</c>.</summary>

@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>A joined client's read-only copy of the local player's skill tree as the game client holds it (kiln.skills.client): a view of server-owned data. The Gate's instance registry clientSkills: one value per world key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class ClientSkillCache
 {
     /// <summary>The registry's name: <c>clientSkills</c>.</summary>

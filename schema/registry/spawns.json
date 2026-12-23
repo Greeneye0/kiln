@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "spawns",
   "typeName": "Spawner",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "The game's natural spawners: the spawn points in the world that bring enemies and wildlife near players (a wolf pack's den, a scattering of critters). How many each brings, how far from itself, how often and how many may live at once. Read at each spawner's update, also by spawners already in the world.",
   "ids": {
     "game": "game:<the spawner's stable name>",

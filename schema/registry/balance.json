@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "balance",
   "typeName": "Balance",
-  "version": "0.1.5",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "The game's balance table: experience and levels, the flame's altars and water sources, base fog resistance, durability, sockets and perk unlock costs. Kiln writes it at the start, so an edit applies after a restart (the game reads most of it at each use; Kiln has no live back-end for it yet).",
   "ids": {
     "game": "game:balance",

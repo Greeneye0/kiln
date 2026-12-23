@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>The game's own UI on this client as Kiln's mods change it (kiln.ui.values and its siblings: item detail values and lines, slot tints and bars, the native chest row, the Gem Forge's grid; Kiln's details window). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned). The Gate's instance registry localUi: one value per world key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class LocalUi
 {
     /// <summary>The registry's name: <c>localUi</c>.</summary>

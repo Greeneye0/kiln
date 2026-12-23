@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the terrainMaterials registry. The game's terrain materials (soil, stone, ores, sand): what digging each one takes and gives back. The server reads them at each dig; Kiln writes them before the game reads its tables, so an edit takes effect at the next start. A MaterialTweakBlock of the same field lies below a registry edit.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/terrainMaterials.md")]
 public sealed partial class TerrainMaterialEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;

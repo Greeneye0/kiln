@@ -11,7 +11,7 @@
 
 namespace kiln::gate::schema {
 
-// assets 0.1.0: key asset, side both
+// assets 1.0.0: key asset, side both
 inline constexpr const char kAssetRegistryRegistry[] = "assets";
 inline constexpr uint32_t kAssetRegistryKey = KILN_GATE_KEY_ASSET;
 inline constexpr uint32_t kAssetRegistrySpace = KILN_GATE_SPACE_ASSET;

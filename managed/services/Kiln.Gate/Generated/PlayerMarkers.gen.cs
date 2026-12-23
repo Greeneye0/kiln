@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>Markers the server sends to one player (kiln.markers' server layers; e:0 is not a key: the broadcast layer is noted under the sender only). Server-owned: what one player is sent, never another's view. The Gate's instance registry playerMarkers: one value per entity key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class PlayerMarkers
 {
     /// <summary>The registry's name: <c>playerMarkers</c>.</summary>

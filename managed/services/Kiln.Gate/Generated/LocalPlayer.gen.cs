@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>This client's local player as the client sees it (kiln.client: the local player's entity and session, its crosshair trace) and the input Kiln sends through its own input path (building input). Client-owned (owner decision 12): it lives only in the game client's own Gate, a write or action applies there and is never sent; a server refuses it (gate:client_owned). The Gate's instance registry localPlayer: one value per world key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class LocalPlayer
 {
     /// <summary>The registry's name: <c>localPlayer</c>.</summary>

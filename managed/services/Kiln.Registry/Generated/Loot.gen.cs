@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the loot registry. How an item drops as random loot: its stack size and its rarities. One entry per item that can drop.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/loot.md")]
 public sealed partial class ItemLootEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -36,7 +35,6 @@ public sealed partial class ItemLootEntry : IRegistryEntry
 }
 
 /// <summary>The stack size of a drop.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/loot.md")]
 public sealed partial class ItemLootStack
 {
     private readonly IRegistryCells _c;
@@ -61,7 +59,6 @@ public sealed partial class ItemLootStack
 }
 
 /// <summary>The rarities a drop may roll.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/loot.md")]
 [global::System.Flags]
 public enum RegistryRarities : uint
 {

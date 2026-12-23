@@ -4,7 +4,7 @@ Generated from schema/registry/clientStations.json by tools/registrygen/registry
 
 A joined client's read-only copy of the game client's own station cache (kiln.stations.client): a view of server-owned data.
 
-- Key: `world` (one value per world); side: client; version 0.1.0, experimental (KILNX032)
+- Key: `world` (one value per world); side: client; version 1.0.0
 - Read-only: mods read these values; the Gate refuses a write or a hold of any of them. A read can still fail: on the wrong side or thread, or for a key with no value. Kiln.Gate: `ClientStationCache.<Field>`; refs: `clientStations[<key>].<field>`.
 
 | Field | Type | Holds | Cadence | Saved | Notes |

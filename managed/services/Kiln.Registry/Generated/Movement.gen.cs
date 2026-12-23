@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the movement registry. How player characters move: the steps they climb, the falls that hurt them, the slopes they slide down, and how much of the map their game reveals around them. One entry per player template; game:1_player is the one the game makes every player's character from. Gameplay values: a player's game predicts its own character's movement from its own copy, so the server and its players need the same values. Since 0.2.0-dev.32.1.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/movement.md")]
 public sealed partial class MovementEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -47,7 +46,6 @@ public sealed partial class MovementEntry : IRegistryEntry
 }
 
 /// <summary>The character's step heights, in metres: one over the terrain and built blocks, one over placed objects. Read at every step of the character's movement, also by characters already in the world.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/movement.md")]
 public sealed partial class MovementStepHeight
 {
     private readonly IRegistryCells _c;
@@ -64,7 +62,6 @@ public sealed partial class MovementStepHeight
 }
 
 /// <summary>How long a fall must be to hurt, in metres. A fall between start and lethal costs that share of the character's maximum health ((distance - start) / (lethal - start)); a start at or above lethal turns fall damage off. Read at every landing.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/movement.md")]
 public sealed partial class MovementFallDamage
 {
     private readonly IRegistryCells _c;
@@ -81,7 +78,6 @@ public sealed partial class MovementFallDamage
 }
 
 /// <summary>Which ground is too steep to stand on, in degrees. A character takes these when it is made (each time a player joins a world), so they apply from the next start, and every player needs the same ones.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/movement.md")]
 public sealed partial class MovementSlope
 {
     private readonly IRegistryCells _c;
@@ -106,7 +102,6 @@ public sealed partial class MovementSlope
 }
 
 /// <summary>Values the template carries for sliding. No game code reads them on this game build (the game's slide uses fixed numbers of its own), so edits of them stay refused.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/movement.md")]
 public sealed partial class MovementSlide
 {
     private readonly IRegistryCells _c;

@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "lootRules",
   "typeName": "LootRules",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "editsPerCall": 4096,
   "doc": "World-wide random loot rules: the rarity weights a random roll uses where its table (randomLoot) has none of its own.",
   "ids": {

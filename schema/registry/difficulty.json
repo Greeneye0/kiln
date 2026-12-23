@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "difficulty",
   "typeName": "Difficulty",
-  "version": "0.1.1",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "The bounds of the world's difficulty settings: for each setting a world can choose, the lowest and the highest value the game accepts. The game keeps a world's own (Custom) settings inside them when it reads the settings at start; the presets (Default, Relaxed, Hard, Survival) keep their own values. Setting names are the server's enshrouded_server.json \"gameSettings\" keys, as Kiln's settings service names them. Kiln's settings service (kiln.settings) reports these bounds as each setting's own range (Min/Max) without limiting a mod's value to them (since 0.2.0-dev.32); for a value a mod sets outside them it widens the bound as that mod's own layer here (stage final, source kiln.settings), from the next start, so the game keeps the value: see docs/kiln/services/settings.md. Each bound reaches what its value's type holds (a factor's float32, a duration's 64-bit nanoseconds in whole seconds, flameLevelFogRemoval's byte; since 0.1.1), so any value a mod sets is kept after a restart. The game's admin menu and the launcher's server settings keep the game's bounds.",
   "ids": {
     "game": "game:difficulty",

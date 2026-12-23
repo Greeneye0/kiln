@@ -3,9 +3,8 @@
   "registry": "kiln:lootTables",
   "declaredBy": "kiln",
   "typeName": "KilnLootTable",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "Kiln's loot tables: the tables mods define as loot table blocks, rolled by Kiln when a creature of a block dies, by code, or by whatever names them. One entry per table (<mod>:<table>). A data pack or code edits how often a table rolls and each stack's counts, chance and weight; its stacks and their items stay the block's.",
   "ids": {

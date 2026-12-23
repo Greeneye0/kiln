@@ -4,7 +4,7 @@ Generated from schema/registry/localTexts.json by tools/registrygen/registrygen.
 
 The game's own texts on a game client, per language and with the game's markup: a read-only view of its text tables. It belongs to the game client's own Gate and answers in the main menu and on a joined client too. A dedicated server's data has no texts: every read, write and hold there is refused. The key is a language and a page: localTexts[de-de].count, localTexts[de-de:3].texts (without a page: page 0). At most 256 language names from keys are kept while the game runs (a further one is gate:no_key). A read runs on the calling thread, and the first count, pages or texts of a language parses its whole table there (the two languages read last stay parsed). Content.TextIn, Content.TryGetTexts and Content.LoadTextsAsync read the tables on a worker and keep them: most mods use those.
 
-- Key: `language` (one value per language); side: client; version 0.1.0, experimental (KILNX032)
+- Key: `language` (one value per language); side: client; version 1.0.0
 - Read-only: mods read these values; the Gate refuses a write or a hold of any of them. A read can still fail: on the wrong side or thread, or for a key with no value. Kiln.Gate: `LocalTexts.<Field>`; refs: `localTexts[<key>].<field>`.
 
 | Field | Type | Holds | Cadence | Saved | Notes |

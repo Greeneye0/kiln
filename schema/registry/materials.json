@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "materials",
   "typeName": "BuildingMaterial",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "doc": "The game's building materials: what digging each one takes (hardness, health, the class of tool that breaks it best) and gives back. The server reads them at each dig; Kiln writes them before the game reads its tables, so an edit takes effect at the next start. A MaterialTweakBlock of the same field lies below a registry edit.",
   "ids": {
     "game": "game:building_<n>",

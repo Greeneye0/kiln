@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>A player's camera as the server sets it (kiln.camera's SERVER_MODE: a stock camera mode for a time, reaching vanilla clients; REMOTE_VISUAL: a render-only lease sent to that player's Kiln client). Server-owned: one player's camera, never another's. The Gate's instance registry playerCamera: one value per entity key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class PlayerCamera
 {
     /// <summary>The registry's name: <c>playerCamera</c>.</summary>

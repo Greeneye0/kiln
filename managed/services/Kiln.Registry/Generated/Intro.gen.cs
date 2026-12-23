@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the intro registry. The timing of the start-up logos and the main menu's fade-in on this player's game, in seconds. Client-authored: each player's own game applies it after a restart; it is never sent to a server or compared when a player joins. The logos play right after the game starts: whether Kiln's values are in place before the first logo shows is not known yet. Not checked in a real game yet. Since 0.2.0-dev.32.2.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/intro.md")]
 public sealed partial class IntroEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;

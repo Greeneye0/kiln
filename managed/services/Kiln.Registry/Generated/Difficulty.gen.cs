@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the difficulty registry. The bounds of the world's difficulty settings: for each setting a world can choose, the lowest and the highest value the game accepts. The game keeps a world's own (Custom) settings inside them when it reads the settings at start; the presets (Default, Relaxed, Hard, Survival) keep their own values. Setting names are the server's enshrouded_server.json "gameSettings" keys, as Kiln's settings service names them. Kiln's settings service (kiln.settings) reports these bounds as each setting's own range (Min/Max) without limiting a mod's value to them (since 0.2.0-dev.32); for a value a mod sets outside them it widens the bound as that mod's own layer here (stage final, source kiln.settings), from the next start, so the game keeps the value: see docs/kiln/services/settings.md. Each bound reaches what its value's type holds (a factor's float32, a duration's 64-bit nanoseconds in whole seconds, flameLevelFogRemoval's byte; since 0.1.1), so any value a mod sets is kept after a restart. The game's admin menu and the launcher's server settings keep the game's bounds.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -106,7 +105,6 @@ public sealed partial class DifficultyEntry : IRegistryEntry
 }
 
 /// <summary>The setting for players' health (playerHealthFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyPlayerHealthFactor
 {
     private readonly IRegistryCells _c;
@@ -123,7 +121,6 @@ public sealed partial class DifficultyPlayerHealthFactor
 }
 
 /// <summary>The setting for players' mana (playerManaFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyPlayerManaFactor
 {
     private readonly IRegistryCells _c;
@@ -140,7 +137,6 @@ public sealed partial class DifficultyPlayerManaFactor
 }
 
 /// <summary>The setting for players' stamina (playerStaminaFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyPlayerStaminaFactor
 {
     private readonly IRegistryCells _c;
@@ -157,7 +153,6 @@ public sealed partial class DifficultyPlayerStaminaFactor
 }
 
 /// <summary>The setting for players' body heat (playerBodyHeatFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyPlayerBodyHeatFactor
 {
     private readonly IRegistryCells _c;
@@ -174,7 +169,6 @@ public sealed partial class DifficultyPlayerBodyHeatFactor
 }
 
 /// <summary>The setting for players' diving time (playerDivingTimeFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyPlayerDivingTimeFactor
 {
     private readonly IRegistryCells _c;
@@ -191,7 +185,6 @@ public sealed partial class DifficultyPlayerDivingTimeFactor
 }
 
 /// <summary>The setting for how long food buffs last (foodBuffDurationFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyFoodBuffDurationFactor
 {
     private readonly IRegistryCells _c;
@@ -208,7 +201,6 @@ public sealed partial class DifficultyFoodBuffDurationFactor
 }
 
 /// <summary>The setting for the time from hungry to starving (fromHungerToStarving).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyFromHungerToStarving
 {
     private readonly IRegistryCells _c;
@@ -225,7 +217,6 @@ public sealed partial class DifficultyFromHungerToStarving
 }
 
 /// <summary>The setting for players' time in the Shroud (shroudTimeFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyShroudTimeFactor
 {
     private readonly IRegistryCells _c;
@@ -242,7 +233,6 @@ public sealed partial class DifficultyShroudTimeFactor
 }
 
 /// <summary>The setting for mining damage (miningDamageFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyMiningDamageFactor
 {
     private readonly IRegistryCells _c;
@@ -259,7 +249,6 @@ public sealed partial class DifficultyMiningDamageFactor
 }
 
 /// <summary>The setting for how fast plants grow (plantGrowthSpeedFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyPlantGrowthSpeedFactor
 {
     private readonly IRegistryCells _c;
@@ -276,7 +265,6 @@ public sealed partial class DifficultyPlantGrowthSpeedFactor
 }
 
 /// <summary>The setting for how much resources drop (resourceDropStackAmountFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyResourceDropStackAmountFactor
 {
     private readonly IRegistryCells _c;
@@ -293,7 +281,6 @@ public sealed partial class DifficultyResourceDropStackAmountFactor
 }
 
 /// <summary>The setting for how fast workshops make things (factoryProductionSpeedFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyFactoryProductionSpeedFactor
 {
     private readonly IRegistryCells _c;
@@ -310,7 +297,6 @@ public sealed partial class DifficultyFactoryProductionSpeedFactor
 }
 
 /// <summary>The setting for what salvaging an upgraded perk gives back (perkUpgradeRecyclingFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyPerkUpgradeRecyclingFactor
 {
     private readonly IRegistryCells _c;
@@ -327,7 +313,6 @@ public sealed partial class DifficultyPerkUpgradeRecyclingFactor
 }
 
 /// <summary>The setting for what upgrading a weapon costs (perkCostFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyPerkCostFactor
 {
     private readonly IRegistryCells _c;
@@ -344,7 +329,6 @@ public sealed partial class DifficultyPerkCostFactor
 }
 
 /// <summary>The setting for experience from combat (experienceCombatFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyExperienceCombatFactor
 {
     private readonly IRegistryCells _c;
@@ -361,7 +345,6 @@ public sealed partial class DifficultyExperienceCombatFactor
 }
 
 /// <summary>The setting for experience from mining (experienceMiningFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyExperienceMiningFactor
 {
     private readonly IRegistryCells _c;
@@ -378,7 +361,6 @@ public sealed partial class DifficultyExperienceMiningFactor
 }
 
 /// <summary>The setting for experience from exploring and quests (experienceExplorationQuestsFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyExperienceExplorationQuestsFactor
 {
     private readonly IRegistryCells _c;
@@ -395,7 +377,6 @@ public sealed partial class DifficultyExperienceExplorationQuestsFactor
 }
 
 /// <summary>The setting for enemies' damage (enemyDamageFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyEnemyDamageFactor
 {
     private readonly IRegistryCells _c;
@@ -412,7 +393,6 @@ public sealed partial class DifficultyEnemyDamageFactor
 }
 
 /// <summary>The setting for enemies' health (enemyHealthFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyEnemyHealthFactor
 {
     private readonly IRegistryCells _c;
@@ -429,7 +409,6 @@ public sealed partial class DifficultyEnemyHealthFactor
 }
 
 /// <summary>The setting for enemies' stamina (enemyStaminaFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyEnemyStaminaFactor
 {
     private readonly IRegistryCells _c;
@@ -446,7 +425,6 @@ public sealed partial class DifficultyEnemyStaminaFactor
 }
 
 /// <summary>The setting for how far enemies see and hear (enemyPerceptionRangeFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyEnemyPerceptionRangeFactor
 {
     private readonly IRegistryCells _c;
@@ -463,7 +441,6 @@ public sealed partial class DifficultyEnemyPerceptionRangeFactor
 }
 
 /// <summary>The setting for bosses' damage (bossDamageFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyBossDamageFactor
 {
     private readonly IRegistryCells _c;
@@ -480,7 +457,6 @@ public sealed partial class DifficultyBossDamageFactor
 }
 
 /// <summary>The setting for bosses' health (bossHealthFactor).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyBossHealthFactor
 {
     private readonly IRegistryCells _c;
@@ -497,7 +473,6 @@ public sealed partial class DifficultyBossHealthFactor
 }
 
 /// <summary>The setting for how often enemies attack (threatBonus).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyThreatBonus
 {
     private readonly IRegistryCells _c;
@@ -514,7 +489,6 @@ public sealed partial class DifficultyThreatBonus
 }
 
 /// <summary>The setting for how long a day lasts (dayTimeDuration).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyDayTimeDuration
 {
     private readonly IRegistryCells _c;
@@ -531,7 +505,6 @@ public sealed partial class DifficultyDayTimeDuration
 }
 
 /// <summary>The setting for how long a night lasts (nightTimeDuration).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyNightTimeDuration
 {
     private readonly IRegistryCells _c;
@@ -548,7 +521,6 @@ public sealed partial class DifficultyNightTimeDuration
 }
 
 /// <summary>The setting for the Flame level from which the Shroud lifts where players build (flameLevelFogRemoval).</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/difficulty.md")]
 public sealed partial class DifficultyFlameLevelFogRemoval
 {
     private readonly IRegistryCells _c;

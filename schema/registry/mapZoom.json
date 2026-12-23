@@ -3,9 +3,8 @@
   "registrySchema": 1,
   "registry": "mapZoom",
   "typeName": "MapZoom",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "side": "client",
   "doc": "How far the map zooms on this player's game: the scale of each of the map's zoom levels. A look, not a rule: the server has no map screen. Client-authored: each player's own game applies it after a restart; it is never sent to a server or compared when a player joins. Not checked in a real game yet. Since 0.2.0-dev.32.2.",
   "ids": {

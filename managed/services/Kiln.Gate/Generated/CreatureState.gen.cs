@@ -4,7 +4,6 @@
 namespace Kiln;
 
 /// <summary>One creature's, NPC's or player's live values on the server: health, attributes, god mode, kiln.creatures' per-entity values, its relations, and the actions that hurt, heal, kill, command or lease it. Server-owned (a joined client reads the game's own replicated values and sends requests). The old APIs (Combat, Attributes, CreatureRef) keep their signatures and write at once as before; the Gate journals those writes under the calling mod. The Gate's instance registry creatureState: one value per entity key.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class CreatureState
 {
     /// <summary>The registry's name: <c>creatureState</c>.</summary>

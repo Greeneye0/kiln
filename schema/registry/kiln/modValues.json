@@ -3,9 +3,8 @@
   "registry": "kiln:modValues",
   "declaredBy": "kiln",
   "typeName": "KilnModValue",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "The mod values mods define (Kiln.ModValues: counters, currencies, experience), one entry per definition (<owner>:<id>). Read-only: a definition is its mod's contract with the saved values (a change needs the mod's new version); the values themselves stay in the mod-values ledger.",
   "ids": {

@@ -3,9 +3,8 @@
   "registry": "kiln:rarityRolls",
   "declaredBy": "kiln",
   "typeName": "KilnRarityRoll",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "Rarity at creation: which rarity an item comes out at when the game crafts it, loot makes it or a give asks for none. One entry per rule a mod defines (a rarityRolls block, <mod>:<rule>); the items a rule names stay the rule's. A data pack or code edits a rule's sources and weights.",
   "ids": {

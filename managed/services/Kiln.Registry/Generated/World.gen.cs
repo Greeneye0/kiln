@@ -4,7 +4,6 @@
 namespace Kiln.Registry;
 
 /// <summary>An entry of the world registry. The world's build rules from its scene: the boxes where nobody may build (around points of interest and dungeons), and the playable areas of the big dungeons. The game takes them when it loads the world.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/world.md")]
 public sealed partial class WorldEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -33,7 +32,6 @@ public sealed partial class WorldEntry : IRegistryEntry
 }
 
 /// <summary>The zone's lowest corner</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/world.md")]
 public sealed partial class WorldNoBuildZoneMin
 {
     private readonly IRegistryCells _c;
@@ -54,7 +52,6 @@ public sealed partial class WorldNoBuildZoneMin
 }
 
 /// <summary>The zone's highest corner</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/world.md")]
 public sealed partial class WorldNoBuildZoneMax
 {
     private readonly IRegistryCells _c;
@@ -75,7 +72,6 @@ public sealed partial class WorldNoBuildZoneMax
 }
 
 /// <summary>The world's no-build zones: boxes in which nothing may be built. Clear the list to build anywhere the other rules allow (a base's build zone, the Shroud, enemies nearby). The game's no-build zones of furniture and creatures are not in this list.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/world.md")]
 public sealed partial class WorldNoBuildZone
 {
     private readonly IRegistryCells _c;
@@ -93,7 +89,6 @@ public sealed partial class WorldNoBuildZone
 }
 
 /// <summary>The area's lowest corner</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/world.md")]
 public sealed partial class WorldPlayableAreaMin
 {
     private readonly IRegistryCells _c;
@@ -114,7 +109,6 @@ public sealed partial class WorldPlayableAreaMin
 }
 
 /// <summary>The area's highest corner</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/world.md")]
 public sealed partial class WorldPlayableAreaMax
 {
     private readonly IRegistryCells _c;
@@ -135,7 +129,6 @@ public sealed partial class WorldPlayableAreaMax
 }
 
 /// <summary>The playable areas of the world's big dungeons: boxes the game keeps players inside while they are in that dungeon (it puts a player who leaves one back). Clear the list to lift those bounds. An area appended here is a plain box: it is not marked as a big dungeon and names no map marker.</summary>
-[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/world.md")]
 public sealed partial class WorldPlayableArea
 {
     private readonly IRegistryCells _c;

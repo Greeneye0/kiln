@@ -3,9 +3,8 @@
   "registry": "kiln:toolFamilies",
   "declaredBy": "kiln",
   "typeName": "KilnToolFamily",
-  "version": "0.1.0",
-  "stability": "experimental",
-  "experimentalId": "KILNX031",
+  "version": "1.0.0",
+  "stability": "stable",
   "backend": "binder",
   "doc": "The tool families mods define through kiln.tools (a terrain tool, its material pool and what its two actions do), one entry per family by its tool's 32-bit item id (kiln:tool_<id in hex>). Read-only in this release: a family is its mod's definition.",
   "ids": {
