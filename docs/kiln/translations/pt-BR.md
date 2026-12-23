@@ -93,13 +93,7 @@ Files: `launcher/src/i18n/pt-BR.json`, `runtime/locales/pt-BR.json` (worktree de
 - Game words (things of the game, the world settings and their choices) are the ones of the game's own pt-BR texts. Not found
   there, and so still a translator's choice: "respec" (redistribuir), "server characters" (personagens) and the Flame Altar's
   abandon and reclaim (abandonar, retomar).
-- World settings carry the game's names even where the launcher's English says it another way: Random enemy spawns
-  "Quantidade de inimigos", Simultaneous attackers "Ataques simultâneos de inimigos", Threat bonus "Frequência de ataque de
-  inimigos", Starving debuff "Modo inanição", Hunger to starving "Tempo até estar faminto", On death "Inventário perdido ao
-  morrer", Resource drops "Quantidade de espólios", Perk cost "Custo de aprimoramento de arma", Perk recycling refund
-  "Rendimento da reciclagem de aprimoramento de equipamento", Curse strength "Chance de maldição", Startling a tame
-  "Repercussão do susto na domesticação". Which game name belongs to which setting was judged from what the setting does:
-  compare with the game's own server settings screen.
+- World settings (`admin.gameSettings.*`) carry the game's names.
 - The glossary above is what the launcher's texts use. Kiln's in-game texts (`runtime/locales/pt-BR.json`) still have some
   earlier words ("Névoa" for the Shroud, "Projetos" for blueprints, "gema", "Jornada").
 - "Runtime" (nav tab and the Kiln runtime) and "loader" are kept as English loanwords; "Saves", "Logs", "Mods",

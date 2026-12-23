@@ -117,5 +117,5 @@ test("the page in German: German words and numbers, the identifiers as the value
   expect(html).toContain("0,25 bis 4");
   expect(html).toContain('<option value="Survival" selected="">Überleben</option>');
   for (const r of rights) expect(html).toContain(esc(rightLabel(r)));
-  for (const english of ["Health:", "Item durability", "What goes into your tombstone", "Kick &amp; ban", ">Player<", ">Enemies<"]) expect(html).not.toContain(english);
+  for (const english of ["Health:", "Gear durability", "What goes into your tombstone", "Kick &amp; ban", ">Player<", ">Enemies<"]) expect(html).not.toContain(english);
 });

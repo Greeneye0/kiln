@@ -128,8 +128,8 @@ Answered in review 1 (SantiagoAgudelo369 on #93, and the game's own es-ES texts)
   la Llama, supervivientes, Calor corporal, Mochila and estación de fabricación (it says both "estaciones de
   fabricación" and "mesas de creación"). World settings named as in the game: Tiempo en el Velo, Vigor, Vigor / Daño /
   Salud de los enemigos, Daño / Salud de los jefes, Daño de extracción, XP de extracción, Duración de ventajas de la
-  comida, Mantener progreso, Poco común. "Penalización por inanición", "Ventajas" and "Bonificación de amenaza" have no
-  label of the same English in the game and stay. "Recorrido" (Journey) is Kiln's own creative-menu word and stays.
+  comida, Mantener progreso, Poco común. "Ventajas" has no label of the same English in
+  the game and stays. "Recorrido" (Journey) is Kiln's own creative-menu word and stays.
 - **World settings, rarities and classes.** Answered from the game's own texts: a world setting has the label of the
   game's server settings even where Kiln's English words it differently: Turbulencias al planear, Fenómenos
   meteorológicos adversos, Cantidad de enemigos, Velocidad de crecimiento de plantas, Cantidad de botín, Velocidad de

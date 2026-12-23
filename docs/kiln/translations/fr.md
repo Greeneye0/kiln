@@ -133,8 +133,9 @@ The main terms:
 - servers.list.namePlaceholder: "Ember Isles" became "Îles de braise" (an example name only).
 
 ## More to check (from the parts)
-- admin.gameSettings.*: a few labels have no word in the game (Starving debuff, Hunger to starving, On death, Weather,
-  Resource drops, Plant growth, Random enemy spawns, Startling a tame) and are Kiln's wording.
+- admin.gameSettings.*: the names are the game's own. Four differ where the game's French reads oddly: "Durée du jour" (game:
+  "Durée en jour"), "Conditions météorologiques difficiles", "Vitesse de croissance des plantes" and "Effrayer un animal en
+  l'apprivoisant" (game: "Apprivoiser la réaction de surprise").
 - admin.zones.actionHint.altar: the game has no French for "abandon" and "reclaim" in the altar's menu; "abandonner"
   and "récupérer" are Kiln's.
 - Steam client names in the Deck help (deck.help.*): Bibliothèque, Propriétés, Options de lancement, Passer au bureau,
@@ -150,7 +151,7 @@ French is longer on most very short English labels. The notable ones:
 - Respec -> Réinitialiser; Owners -> Propriétaires; Skill points -> Points de compétence; Heal to full -> Soigner entièrement
 - Overview -> Vue d'ensemble; Backups -> Copies de secours; Configs -> Configurations; Modpack -> Pack de mods
 - On / Off -> Activé / Désactivé; Up -> Remonter; Places -> Emplacements; Hold -> Maintenir; Live -> En direct
-- Fog removal flame level -> Niveau de Flamme pour dissiper la Brume
+- Required flame level for Shroud removal -> Niveau de Flamme requis pour la suppression de la Brume
 - Save report instead -> Enregistrer le rapport à la place; Sign in with Discord to send -> Se connecter avec Discord pour envoyer
 - Check for mod updates once a day -> Rechercher les mises à jour des mods une fois par jour
 - In game: menu.title Mod Manager -> Gestionnaire de mods; mods.captions.pause_entries -> ENTRÉES DU MENU PAUSE;

@@ -735,7 +735,6 @@
       "weatherFrequency": "Eventi atmosferici avversi",
       "randomSpawnerAmount": "Quantità di nemici",
       "flameLevelFogRemoval": "Livello della Fiamma richiesto per la rimozione del Manto",
-      "flameLevelFogRemovalHint": "Livello della Fiamma a cui si dirada la nebbia del Manto",
       "dayTimeDuration": "Durata giorno",
       "nightTimeDuration": "Durata notte",
       "miningDamageFactor": "Danno estrazione",

@@ -887,7 +887,6 @@
       "weatherFrequency": "Raue Wetterbedingungen",
       "randomSpawnerAmount": "Menge der Feinde",
       "flameLevelFogRemoval": "Erforderliche Flammenstufe für die Entfernung des Miasmas",
-      "flameLevelFogRemovalHint": "Flammenstufe, ab der sich das Miasma lichtet",
       "dayTimeDuration": "Tagesdauer",
       "nightTimeDuration": "Nachtdauer",
       "miningDamageFactor": "Bergbau-Schaden",

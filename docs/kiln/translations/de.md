@@ -76,7 +76,7 @@ Game terms: the game's own words, read from Enshrouded's German texts on 2026-12
 - DLSS modes: Qualität / Ausgewogen / Leistung / Ultra-Leistung / Ultra-Qualität
 - world settings (admin.gameSettings.*): the names of the game's difficulty settings (Spieler-Gesundheit is
   shortened to Gesundheit under the group Spieler; "Raue Wetterbedingungen", "Menge der Feinde", "Feindliche
-  Angriffsfrequenz" for Threat bonus, "Fluch-Chance" for Curse strength); difficulty presets: Standard, Entspannt,
+  Angriffsfrequenz", "Fluch-Chance"); difficulty presets: Standard, Entspannt,
   Schwierig, Überleben, Benutzerdefiniert. Where the game's text lacks a hyphen (Kampf XP, Gleiter Turbulenzen,
   Ausrüstungs-Upgrade Zerlegungsausbeute), ours has it.
 

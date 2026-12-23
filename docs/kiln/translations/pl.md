@@ -193,8 +193,8 @@ X {x} · Z {z}, {name} ({id}), compass letters). Machine translation by an AI ag
     "DO INSTALACJI" (the pill of an update that is ready) and "U każdego własna" (a config each player keeps on their own PC).
 
 ## Labels longer than about 130% of English
-The game's own long names: "Przedmioty jednorazowego użytku" (Consumables), "Surowe warunki pogodowe" (Weather),
-"Częstotliwość ataków wrogów" (Threat bonus), "Utrata łupów przy śmierci" (On death).
+The game's own long names: "Przedmioty jednorazowego użytku" (Consumables), "Surowe warunki pogodowe" (Harsh weather occurrences),
+"Częstotliwość ataków wrogów" (Enemy attack frequency), "Utrata łupów przy śmierci" (Loot loss on death).
 Most are common Polish phrases with no shorter natural form: "Uruchom ponownie" (Restart), "Kopie zapasowe" (Backups),
 "Konfiguracje" (Configs), "Przywoływanie" (Spawn), "Punkt trasy" (Waypoint), "Przygotuj ponownie" (Cook again),
 "Najczęściej polecane" (Most endorsed), "Aktualizuj" (Update), "Testy z przewodnikiem" (Guided checks), "Tryb kreatywny"

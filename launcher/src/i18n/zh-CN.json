@@ -561,7 +561,6 @@
       "weatherFrequency": "恶劣天气频率",
       "randomSpawnerAmount": "随机刷怪数量",
       "flameLevelFogRemoval": "驱散瘴气所需的灵火等级",
-      "flameLevelFogRemovalHint": "达到此灵火等级后，瘴气会消散",
       "dayTimeDuration": "白昼时长",
       "nightTimeDuration": "夜晚时长",
       "miningDamageFactor": "采矿伤害",
