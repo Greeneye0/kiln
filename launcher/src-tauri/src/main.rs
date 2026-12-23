@@ -51,6 +51,12 @@ fn mcp_argument(args: &[String]) -> bool {
 }
 
 fn main() {
+    // `<launcher> --cook-clips`: hidden compiled skeletal clip cooker for animcook. Checked on raw OS strings before
+    // `args()` (never panics on non-UTF-8 argv[0]), before single-instance locking, update checks, or any window.
+    let args_os: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if kiln_manage::cookclips::is_cli_arg_os(&args_os) {
+        std::process::exit(kiln_manage::cookclips::run_stdio());
+    }
     // `<launcher> --kiln-ctrl-c <pid>`: the short-lived helper that sends a Windows server its Ctrl-C (Stop), so the
     // launcher itself never attaches to the server's console (kiln_manage::server::run::set_ctrl_c_helper)
     let args: Vec<String> = std::env::args().collect();
@@ -79,18 +85,17 @@ fn main() {
     if mcp_argument(&args) {
         std::process::exit(kiln_launcher_lib::mcp::bridge::main());
     }
-    if kiln_manage::cookclips::is_cli_arg(&args) {
-        std::process::exit(kiln_manage::cookclips::run_stdio());
-    }
     if let Ok(exe) = std::env::current_exe() {
         kiln_manage::server::run::set_ctrl_c_helper(exe);
     }
-    let clips_exe = if cfg!(target_os = "linux") {
+    let appimage = if cfg!(target_os = "linux") {
         std::env::var_os("APPIMAGE").filter(|a| !a.is_empty()).map(std::path::PathBuf::from)
     } else {
         None
     };
-    if let Some(exe) = clips_exe.or_else(|| std::env::current_exe().ok()) {
+    if let Some(exe) = appimage {
+        kiln_manage::cookclips::set_helper_from_env(exe);
+    } else if let Ok(exe) = std::env::current_exe() {
         kiln_manage::cookclips::set_helper(exe);
     }
     // `--nxm <link>` (what Kiln registers as the nxm:// handler) or a bare `nxm://` argument: another game's link goes to

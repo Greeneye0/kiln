@@ -26,6 +26,13 @@ RESP_MAGIC = b"KCR1"
 STATUS_FALLBACK = 0
 STATUS_OK = 1
 STUCK = pool.STUCK  # seconds to wait for one clip before ending the helper and falling back to Python
+MAX_RAW_LEN = 256 << 20  # 256 MiB cap for a single clip payload
+MAX_WARNINGS = 1024
+MAX_WARN_LEN = 64 << 10
+READ_CHUNK = 1 << 20
+
+_DISABLED = set()
+_DISABLED_LOCK = threading.Lock()
 
 _U8 = struct.Struct("<B")
 _U32 = struct.Struct("<I")
@@ -37,7 +44,18 @@ _OUT_META = struct.Struct("<IdBII3dI")
 
 
 def _say(line):
-    print(line, file=sys.stderr, flush=True)
+    try:
+        print(line, file=sys.stderr, flush=True)
+    except UnicodeEncodeError:
+        print(line.encode("ascii", "replace").decode("ascii"), file=sys.stderr, flush=True)
+
+
+def _disable(exe, msg, warn=None):
+    with _DISABLED_LOCK:
+        first = exe not in _DISABLED
+        _DISABLED.add(exe)
+    if first:
+        (warn or _say)(msg)
 
 
 def _pack_str(s):
@@ -45,10 +63,20 @@ def _pack_str(s):
     return _U32.pack(len(b)) + b
 
 
+def _is_exact_f64_num(x):
+    return type(x) is float or (type(x) is int and abs(x) <= (1 << 53))
+
+
 def _pack_trs(trs):
     t, q, s = trs
+    # Whole numbers in a quaternion (e.g. a hand-edited .skeleton.json with [1, 1e-8, 1e-8, 0]) change
+    # Python 3.14's sum() when a non-zero int precedes a float; Rust only sees f64, so hand back to Python.
+    if any(type(c) is not float for c in q):
+        raise ValueError("non-float quaternion component")
+    if any(not _is_exact_f64_num(c) for c in (*t, *s)):
+        raise ValueError("non-exact numeric TRS component")
     vals = (float(t[0]), float(t[1]), float(t[2]),
-            float(q[0]), float(q[1]), float(q[2]), float(q[3]),
+            q[0], q[1], q[2], q[3],
             float(s[0]), float(s[1]), float(s[2]))
     if not all(math.isfinite(x) for x in vals):
         raise ValueError("non-finite TRS")
@@ -68,7 +96,7 @@ def _read_exact(stream, n):
         return b""
     buf = bytearray()
     while len(buf) < n:
-        chunk = stream.read(n - len(buf))
+        chunk = stream.read(min(n - len(buf), READ_CHUNK))
         if not chunk:
             raise EOFError("unexpected end of compiled clip stream")
         buf.extend(chunk)
@@ -82,13 +110,19 @@ def _read_one(stream):
     if status != STATUS_OK:
         raise ValueError(f"unknown status {status}")
     raw_len = _U32.unpack(_read_exact(stream, 4))[0]
+    if raw_len > MAX_RAW_LEN:
+        raise ValueError(f"clip payload too large ({raw_len} bytes)")
     raw = _read_exact(stream, raw_len)
     frames, duration, is_loop, segments, keys, err_rot, err_pos, err_scale, warn_count = _OUT_META.unpack(
         _read_exact(stream, _OUT_META.size)
     )
+    if warn_count > MAX_WARNINGS:
+        raise ValueError(f"too many warnings ({warn_count})")
     warnings = []
     for _ in range(warn_count):
         wlen = _U32.unpack(_read_exact(stream, 4))[0]
+        if wlen > MAX_WARN_LEN:
+            raise ValueError(f"warning too large ({wlen} bytes)")
         warnings.append(_read_exact(stream, wlen).decode("utf-8"))
     info = {
         "frames": frames,
@@ -150,9 +184,14 @@ def _pack_request(path, doc, sk, rt, jobs, threads):
     for anim_name, loop, tol, rm_cfg in jobs:
         if not isinstance(anim_name, str):
             return None
-        rot_t = float(tol.get("rotation", 0.0005))
-        pos_t = float(tol.get("position", 0.0002))
-        scl_t = float(tol.get("scale", 0.0005))
+        raw_rot = tol.get("rotation", 0.0005)
+        raw_pos = tol.get("position", 0.0002)
+        raw_scl = tol.get("scale", 0.0005)
+        if any(not _is_exact_f64_num(v) for v in (raw_rot, raw_pos, raw_scl)):
+            return None
+        rot_t = float(raw_rot)
+        pos_t = float(raw_pos)
+        scl_t = float(raw_scl)
         if not (math.isfinite(rot_t) and math.isfinite(pos_t) and math.isfinite(scl_t)):
             return None
         # Only clips with root_motion is None are eligible (rootMotion: false also changes loop-seam warnings).
@@ -174,48 +213,66 @@ def _is_glb(path):
 class Native:
     """Drives one `<kiln> --cook-clips` process for a clips step, with the same `result(n)` / `close()` shape as `pool.Farm`."""
 
-    def __init__(self, proc, req, count, warn=None):
+    def __init__(self, proc, req, count, exe="", warn=None):
         self.proc = proc
         self.req = req
         self.count = count
+        self.exe = exe
         self.warn = warn or _say
         self.cond = threading.Condition()
         self.done = {}
+        self.want = 0
         self.alive = True
         self.closed = False
         self.warned = False
         self.completed = False
+        # Write stdin in a dedicated thread so a misbehaving child that writes stdout without reading stdin
+        # cannot deadlock the reader thread while the request fills the OS pipe buffer.
+        self.writer = threading.Thread(target=self._write_stdin, daemon=True)
+        self.writer.start()
         self.thread = threading.Thread(target=self._drive, daemon=True)
         self.thread.start()
 
-    def _drive(self):
+    def _write_stdin(self):
         try:
+            self.proc.stdin.write(self.req)
+        except OSError:
+            pass
+        finally:
             try:
-                self.proc.stdin.write(self.req)
+                self.proc.stdin.close()
             except OSError:
                 pass
-            finally:
-                try:
-                    self.proc.stdin.close()
-                except OSError:
-                    pass
+
+    def _drive(self):
+        try:
             magic = _read_exact(self.proc.stdout, 4)
             if magic != RESP_MAGIC:
                 raise ValueError(f"unexpected header {magic!r}")
             for i in range(self.count):
+                with self.cond:
+                    while len(self.done) >= 32 and i > self.want and not self.closed:
+                        self.cond.wait(0.5)
+                    if self.closed:
+                        break
                 made = _read_one(self.proc.stdout)
                 with self.cond:
                     self.done[i] = made
                     self.cond.notify_all()
             with self.cond:
-                self.completed = True
+                if not self.closed:
+                    self.completed = True
         except Exception as e:
             with self.cond:
                 say = not (self.closed or self.warned)
                 self.warned = True
                 self._kill_locked()
             if say:
-                self.warn(f"animcook: compiled clip helper failed ({type(e).__name__}: {e}): falling back to Python")
+                msg = f"animcook: compiled clip helper failed ({type(e).__name__}: {e}): falling back to Python"
+                if self.exe:
+                    _disable(self.exe, msg, self.warn)
+                else:
+                    self.warn(msg)
         finally:
             with self.cond:
                 self.alive = False
@@ -232,6 +289,9 @@ class Native:
     def result(self, n):
         """Return `(raw, info, None, None)` for job `n`, or `None` so Python cooks it."""
         with self.cond:
+            if n > self.want:
+                self.want = n
+                self.cond.notify_all()
             waited = 0.0
             while n not in self.done:
                 if not self.alive or self.closed:
@@ -246,9 +306,15 @@ class Native:
                 self.closed = True
                 self._kill_locked()
                 if say:
-                    self.warn(f"animcook: compiled clip helper did not answer for {STUCK:.0f} seconds: falling back to Python")
+                    msg = f"animcook: compiled clip helper did not answer for {STUCK:.0f} seconds: falling back to Python"
+                    if self.exe:
+                        _disable(self.exe, msg, self.warn)
+                    else:
+                        self.warn(msg)
                 return None
-            return self.done.pop(n)
+            made = self.done.pop(n)
+            self.cond.notify_all()
+            return made
 
     def close(self):
         """End the helper immediately if it has not finished, close its pipes, and return promptly."""
@@ -275,21 +341,32 @@ class Native:
                 self.proc.wait(timeout=2.0)
             except subprocess.TimeoutExpired:
                 pass
-        self.thread.join(timeout=2.0)
-        if not self.thread.is_alive():
-            for pipe in (self.proc.stdin, self.proc.stdout):
-                try:
-                    if pipe:
-                        pipe.close()
-                except OSError:
-                    pass
+        until = time.monotonic() + 2.0
+        self.thread.join(timeout=max(0.0, until - time.monotonic()))
+        self.writer.join(timeout=max(0.0, until - time.monotonic()))
+        if not self.writer.is_alive() and self.proc.stdin:
+            try:
+                self.proc.stdin.close()
+            except OSError:
+                pass
+        if not self.thread.is_alive() and self.proc.stdout:
+            try:
+                self.proc.stdout.close()
+            except OSError:
+                pass
 
 
 def start(path, doc, sk, rt, jobs, wanted=0, warn=None):
     """Start the compiled clip helper for a step if `KILN_COOK_CLIPS` points to a usable binary and at least one
     job is eligible; otherwise return `None` so the caller uses Python."""
     exe = os.environ.get(ENV, "").strip()
-    if not exe or not jobs or not os.path.isfile(exe):
+    if not exe or not jobs:
+        return None
+    with _DISABLED_LOCK:
+        if exe in _DISABLED:
+            return None
+    if not os.path.isfile(exe):
+        _disable(exe, "animcook: compiled clip helper is not available: falling back to Python", warn)
         return None
     if not any(rm_cfg is None for _, _, _, rm_cfg in jobs):
         return None
@@ -310,6 +387,6 @@ def start(path, doc, sk, rt, jobs, wanted=0, warn=None):
     try:
         proc = subprocess.Popen([exe, ARG], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **kw)
     except OSError as e:
-        (warn or _say)(f"animcook: compiled clip helper could not start ({type(e).__name__}: {e}): falling back to Python")
+        _disable(exe, f"animcook: compiled clip helper could not start ({type(e).__name__}: {e}): falling back to Python", warn)
         return None
-    return Native(proc, req, len(jobs), warn=warn)
+    return Native(proc, req, len(jobs), exe=exe, warn=warn)

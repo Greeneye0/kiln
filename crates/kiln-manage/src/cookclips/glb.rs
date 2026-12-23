@@ -6,11 +6,34 @@
 //! out-of-bounds views) returns `None` so Python's `anicook` handles that file or clip directly.
 
 use std::collections::HashMap;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use serde_json::Value;
 
 use super::num::{Quat, qnorm, slerp};
+
+const MAX_JSON_CHUNK: usize = 128 * 1024 * 1024;
+const MAX_EMPTY_ACCESSOR_VALS: usize = 1_000_000;
+
+fn req_usize(v: &Value) -> Option<usize> {
+    usize::try_from(v.as_u64()?).ok()
+}
+
+fn opt_usize(obj: &Value, key: &str) -> Option<usize> {
+    match obj.get(key) {
+        None | Some(Value::Null) => Some(0),
+        Some(v) => req_usize(v),
+    }
+}
+
+fn opt_bool(obj: &Value, key: &str) -> Option<bool> {
+    match obj.get(key) {
+        None | Some(Value::Null) => Some(false),
+        Some(v) => v.as_bool(),
+    }
+}
 
 pub struct Glb {
     pub doc: Value,
@@ -56,10 +79,56 @@ impl Track {
 }
 
 impl Glb {
-    /// Read a `.glb` file. Returns `None` for non-`.glb`, missing JSON chunk, or truncated/invalid containers.
+    /// Read a `.glb` file directly chunk-by-chunk (without double-buffering the BIN chunk).
+    /// Returns `None` for non-`.glb`, missing JSON chunk, or truncated/invalid containers.
     pub fn read(path: &Path) -> Option<Glb> {
-        let raw = std::fs::read(path).ok()?;
-        Self::from_bytes(&raw)
+        let mut f = File::open(path).ok()?;
+        let file_len = usize::try_from(f.metadata().ok()?.len()).ok()?;
+        if file_len < 12 {
+            return None;
+        }
+        let mut hdr = [0u8; 12];
+        f.read_exact(&mut hdr).ok()?;
+        if &hdr[0..4] != b"glTF" {
+            return None;
+        }
+        let total = u32::from_le_bytes(hdr[8..12].try_into().ok()?) as usize;
+        if total < 12 || total > file_len {
+            return None;
+        }
+        let mut o = 12usize;
+        let mut doc: Option<Value> = None;
+        let mut bin: Option<Vec<u8>> = None;
+        while o < total {
+            if total - o < 8 {
+                return None;
+            }
+            let mut ch = [0u8; 8];
+            f.read_exact(&mut ch).ok()?;
+            let clen = u32::from_le_bytes(ch[0..4].try_into().ok()?) as usize;
+            let ctype = u32::from_le_bytes(ch[4..8].try_into().ok()?);
+            let start = o.checked_add(8)?;
+            let end = start.checked_add(clen)?;
+            if end > total {
+                return None;
+            }
+            if ctype == 0x4E4F534A {
+                if clen > MAX_JSON_CHUNK {
+                    return None;
+                }
+                let mut buf = vec![0u8; clen];
+                f.read_exact(&mut buf).ok()?;
+                doc = Some(serde_json::from_slice(&buf).ok()?);
+            } else if ctype == 0x004E4942 && bin.is_none() {
+                let mut buf = vec![0u8; clen];
+                f.read_exact(&mut buf).ok()?;
+                bin = Some(buf);
+            } else {
+                f.seek(SeekFrom::Current(i64::try_from(clen).ok()?)).ok()?;
+            }
+            o = end;
+        }
+        Some(Glb { doc: doc?, bin: bin.unwrap_or_default() })
     }
 
     pub fn from_bytes(raw: &[u8]) -> Option<Glb> {
@@ -78,6 +147,9 @@ impl Glb {
         let mut doc: Option<Value> = None;
         let mut bin: Option<Vec<u8>> = None;
         while o < total {
+            if total - o < 8 {
+                return None;
+            }
             let clen = u(o)?;
             let ctype = u(o + 4)?;
             let start = o.checked_add(8)?;
@@ -86,6 +158,9 @@ impl Glb {
                 return None;
             }
             if ctype == 0x4E4F534A {
+                if clen > MAX_JSON_CHUNK {
+                    return None;
+                }
                 doc = Some(serde_json::from_slice(&raw[start..end]).ok()?);
             } else if ctype == 0x004E4942 && bin.is_none() {
                 bin = Some(raw[start..end].to_vec());
@@ -113,17 +188,20 @@ impl Glb {
         if n != want_comps {
             return None;
         }
-        let count = a.get("count")?.as_u64()? as usize;
+        let count = req_usize(a.get("count")?)?;
         let total_vals = count.checked_mul(n)?;
         if total_vals > 64 * 1024 * 1024 {
             return None;
         }
         let Some(bv_idx_val) = a.get("bufferView") else {
+            if total_vals > MAX_EMPTY_ACCESSOR_VALS {
+                return None;
+            }
             return Some(vec![0.0; total_vals]);
         };
-        let bv_idx = bv_idx_val.as_u64()? as usize;
+        let bv_idx = req_usize(bv_idx_val)?;
         let bv = self.doc.get("bufferViews")?.as_array()?.get(bv_idx)?;
-        let buf_idx = bv.get("buffer")?.as_u64()? as usize;
+        let buf_idx = req_usize(bv.get("buffer")?)?;
         if buf_idx != 0 {
             return None;
         }
@@ -132,25 +210,24 @@ impl Glb {
         if buf0.get("uri").is_some_and(|v| !v.is_null()) {
             return None;
         }
-        let bv_off = bv.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
-        let acc_off = a.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let bv_off = opt_usize(bv, "byteOffset")?;
+        let acc_off = opt_usize(a, "byteOffset")?;
         let base = bv_off.checked_add(acc_off)?;
-        let norm = a.get("normalized").and_then(Value::as_bool).unwrap_or(false);
+        let norm = opt_bool(a, "normalized")?;
         let comp_type = a.get("componentType")?.as_u64()?;
         let (size, top): (usize, f64) = match comp_type {
             5120 => (1, 127.0),
             5121 => (1, 255.0),
             5122 => (2, 32767.0),
             5123 => (2, 65535.0),
-            5125 => (4, 0.0),
+            // 5125 (UNSIGNED_INT) stays Python int in cook/gltf.py and its squares can exceed f64's 53-bit exact range:
+            // hand back to Python so exact integer sum() runs there.
             5126 => (4, 0.0),
             _ => return None,
         };
         let packed = size.checked_mul(n)?;
-        let stride = match bv.get("byteStride").and_then(Value::as_u64) {
-            Some(0) | None => packed,
-            Some(s) => s as usize,
-        };
+        let stride_raw = opt_usize(bv, "byteStride")?;
+        let stride = if stride_raw == 0 { packed } else { stride_raw };
         if count > 0 {
             let last_end = base.checked_add(stride.checked_mul(count - 1)?)?.checked_add(packed)?;
             if last_end > self.bin.len() {
@@ -167,7 +244,6 @@ impl Glb {
                     5121 => self.bin[o] as f64,
                     5122 => i16::from_le_bytes([self.bin[o], self.bin[o + 1]]) as f64,
                     5123 => u16::from_le_bytes([self.bin[o], self.bin[o + 1]]) as f64,
-                    5125 => u32::from_le_bytes([self.bin[o], self.bin[o + 1], self.bin[o + 2], self.bin[o + 3]]) as f64,
                     5126 => f32::from_le_bytes([self.bin[o], self.bin[o + 1], self.bin[o + 2], self.bin[o + 3]]) as f64,
                     _ => return None,
                 };
@@ -190,10 +266,11 @@ impl Glb {
         let anims = self.doc.get("animations")?.as_array()?;
         let mut found: Option<&Value> = None;
         for (ai, a) in anims.iter().enumerate() {
-            let name = a.get("name").and_then(Value::as_str).filter(|s| !s.is_empty());
-            let matched = match name {
-                Some(n) => n == anim_name,
-                None => anim_name == format!("animation{ai}"),
+            let matched = match a.get("name") {
+                None | Some(Value::Null) => anim_name == format!("animation{ai}"),
+                Some(Value::String(s)) if s.is_empty() => anim_name == format!("animation{ai}"),
+                Some(Value::String(s)) => s == anim_name,
+                Some(_) => false,
             };
             if matched {
                 found = Some(a);
@@ -205,7 +282,10 @@ impl Glb {
         let mut out: HashMap<usize, [Option<Track>; 3]> = HashMap::new();
         for ch in channels {
             let Some(target) = ch.get("target") else { continue };
-            let Some(node) = target.get("node").and_then(Value::as_u64) else { continue };
+            let node_val = match target.get("node") {
+                None | Some(Value::Null) => continue,
+                Some(v) => v,
+            };
             let Some(path) = target.get("path").and_then(Value::as_str) else { continue };
             let (which, comps, rot) = match path {
                 "translation" => (0, 3, false),
@@ -213,14 +293,18 @@ impl Glb {
                 "scale" => (2, 3, false),
                 _ => continue,
             };
-            let s_idx = ch.get("sampler")?.as_u64()? as usize;
+            let node = req_usize(node_val)?;
+            let s_idx = req_usize(ch.get("sampler")?)?;
             let s = samplers.get(s_idx)?;
-            let interp = s.get("interpolation").and_then(Value::as_str).unwrap_or("LINEAR");
+            let interp = match s.get("interpolation") {
+                None | Some(Value::Null) => "LINEAR",
+                Some(v) => v.as_str()?,
+            };
             if interp != "LINEAR" {
                 return None;
             }
-            let in_acc = s.get("input")?.as_u64()? as usize;
-            let out_acc = s.get("output")?.as_u64()? as usize;
+            let in_acc = req_usize(s.get("input")?)?;
+            let out_acc = req_usize(s.get("output")?)?;
             let times = self.accessor(in_acc, 1)?;
             let values = self.accessor(out_acc, comps)?;
             if times.is_empty() || values.len() != times.len() * comps {
@@ -229,7 +313,10 @@ impl Glb {
             if !times.iter().all(|x| x.is_finite()) || !values.iter().all(|x| x.is_finite()) {
                 return None;
             }
-            out.entry(node as usize).or_default()[which] = Some(Track { times, values, rot });
+            if !times.windows(2).all(|w| w[0] <= w[1]) {
+                return None;
+            }
+            out.entry(node).or_default()[which] = Some(Track { times, values, rot });
         }
         if out.is_empty() {
             return None;

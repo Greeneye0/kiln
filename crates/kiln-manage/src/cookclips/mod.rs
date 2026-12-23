@@ -12,9 +12,10 @@ pub mod glb;
 pub mod num;
 
 use std::collections::HashSet;
+use std::ffi::OsString;
 use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 
 use clip::{ClipJob, ClipOut, RetargetPlan, Skel, StepContext, cook_one};
@@ -29,17 +30,52 @@ pub const RESP_MAGIC: &[u8; 4] = b"KCR1";
 pub const STATUS_FALLBACK: u8 = 0;
 pub const STATUS_OK: u8 = 1;
 
-static HELPER: OnceLock<PathBuf> = OnceLock::new();
+struct HelperInfo {
+    path: PathBuf,
+    from_current_exe: bool,
+}
 
-/// Registers the program (`kiln` or `kiln-launcher`) that handles [`ARG`], so [`crate::cooktools`] can
-/// pass it to `animcook` via `KILN_COOK_CLIPS`.
+static HELPER: OnceLock<HelperInfo> = OnceLock::new();
+
+/// Registers the program (`kiln` or `kiln-launcher`, from `current_exe()`) that handles [`ARG`], so
+/// [`crate::cooktools`] can pass it to `animcook` via `KILN_COOK_CLIPS`.
 pub fn set_helper(exe: PathBuf) {
-    let _ = HELPER.set(exe);
+    let _ = HELPER.set(HelperInfo { path: exe, from_current_exe: true });
+}
+
+/// Registers an external wrapper path (such as Linux `$APPIMAGE`) that handles [`ARG`].
+pub fn set_helper_from_env(exe: PathBuf) {
+    let _ = HELPER.set(HelperInfo { path: exe, from_current_exe: false });
 }
 
 /// The registered [`ARG`] helper executable, if the current process registered itself.
 pub fn helper() -> Option<&'static Path> {
-    HELPER.get().map(PathBuf::as_path)
+    HELPER.get().map(|h| h.path.as_path())
+}
+
+fn is_deleted_linux_path(p: &Path) -> bool {
+    cfg!(target_os = "linux") && p.to_string_lossy().ends_with(" (deleted)")
+}
+
+/// Whether `path` looks like a runnable helper executable on disk right now.
+pub fn is_usable_helper_path(path: &Path) -> bool {
+    path.is_absolute() && !is_deleted_linux_path(path) && crate::util::is_executable(path)
+}
+
+/// The registered helper path only if it currently exists, is executable, and (for non-AppImage Linux
+/// binaries) the running process's own executable has not been unlinked/replaced since startup.
+pub fn usable_helper() -> Option<&'static Path> {
+    let info = HELPER.get()?;
+    let _ = info.from_current_exe;
+    let p = info.path.as_path();
+    if !is_usable_helper_path(p) {
+        return None;
+    }
+    #[cfg(target_os = "linux")]
+    if info.from_current_exe && std::env::current_exe().ok().is_some_and(|cur| is_deleted_linux_path(&cur)) {
+        return None;
+    }
+    Some(p)
 }
 
 const MAX_THREADS: usize = 64;
@@ -49,6 +85,11 @@ const MAX_STRING_LEN: usize = 1024 * 1024;
 
 /// Exact argument match (`<program> --cook-clips` and nothing else).
 pub fn is_cli_arg(args: &[String]) -> bool {
+    matches!(args, [_, flag] if flag == ARG)
+}
+
+/// Exact argument match on raw OS strings (never panics on non-UTF-8 `argv[0]`).
+pub fn is_cli_arg_os(args: &[OsString]) -> bool {
     matches!(args, [_, flag] if flag == ARG)
 }
 
@@ -308,50 +349,74 @@ pub fn run_request<R: Read, W: Write>(reader: R, mut writer: W) -> io::Result<()
         return Ok(());
     }
 
-    let workers = req.threads.min(req.jobs.len()).max(1);
+    let job_count = req.jobs.len();
+    let workers = req.threads.min(job_count).max(1);
     if workers == 1 {
         for job in &req.jobs {
-            let res = cook_one(&ctx, job);
+            let res = catch_unwind(AssertUnwindSafe(|| cook_one(&ctx, job))).unwrap_or(None);
             write_result(&mut writer, res.as_ref())?;
         }
         return Ok(());
     }
 
-    let next_job = AtomicUsize::new(0);
-    let cancelled = AtomicBool::new(false);
-    let slots: Mutex<Vec<Option<Option<ClipOut>>>> = Mutex::new((0..req.jobs.len()).map(|_| None).collect());
-    let ready = Condvar::new();
+    struct PoolState {
+        next_take: usize,
+        next_write: usize,
+        cancelled: bool,
+        slots: Vec<Option<Option<ClipOut>>>,
+    }
+    let max_ahead = workers.saturating_mul(4).max(1);
+    let pool = Mutex::new(PoolState {
+        next_take: 0,
+        next_write: 0,
+        cancelled: false,
+        slots: (0..job_count).map(|_| None).collect(),
+    });
+    let cv = Condvar::new();
 
     let mut write_err: Option<io::Error> = None;
     std::thread::scope(|scope| {
         for _ in 0..workers {
             scope.spawn(|| {
                 loop {
-                    if cancelled.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    let i = next_job.fetch_add(1, Ordering::Relaxed);
-                    if i >= req.jobs.len() {
-                        break;
-                    }
-                    let res = cook_one(&ctx, &req.jobs[i]);
-                    let mut guard = slots.lock().unwrap();
-                    guard[i] = Some(res);
-                    ready.notify_one();
+                    let i = {
+                        let mut st = pool.lock().unwrap();
+                        loop {
+                            if st.cancelled || st.next_take >= job_count {
+                                break None;
+                            }
+                            if st.next_take < st.next_write.saturating_add(max_ahead) {
+                                let idx = st.next_take;
+                                st.next_take += 1;
+                                break Some(idx);
+                            }
+                            st = cv.wait(st).unwrap();
+                        }
+                    };
+                    let Some(i) = i else { break };
+                    let res = catch_unwind(AssertUnwindSafe(|| cook_one(&ctx, &req.jobs[i]))).unwrap_or(None);
+                    let mut st = pool.lock().unwrap();
+                    st.slots[i] = Some(res);
+                    cv.notify_all();
                 }
             });
         }
 
-        for i in 0..req.jobs.len() {
+        for i in 0..job_count {
             let res = {
-                let mut guard = slots.lock().unwrap();
-                while guard[i].is_none() {
-                    guard = ready.wait(guard).unwrap();
+                let mut st = pool.lock().unwrap();
+                while st.slots[i].is_none() {
+                    st = cv.wait(st).unwrap();
                 }
-                guard[i].take().unwrap()
+                let r = st.slots[i].take().unwrap();
+                st.next_write = i + 1;
+                cv.notify_all();
+                r
             };
             if let Err(e) = write_result(&mut writer, res.as_ref()) {
-                cancelled.store(true, Ordering::Relaxed);
+                let mut st = pool.lock().unwrap();
+                st.cancelled = true;
+                cv.notify_all();
                 write_err = Some(e);
                 break;
             }

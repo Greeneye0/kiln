@@ -132,8 +132,10 @@ changes: the cooked files, `assets/assets.json`, the report and the error of a f
   minutes, leaves its models to the cook.
 - **A clip reads its own animation only.** An animation of a glTF file is decoded when a clip is cooked from it, so a
   file with a hundred animations is not decoded a hundred times. A broken animation that no clip uses is not noticed.
-- **Clips are made side by side** by the same helpers, under the same limits. A clip with `"from"` is made after the clip
-  it comes from, by the cook itself.
+- **Clips are made side by side.** Plain linear clips from `.glb` files are cooked by `kiln` or the launcher itself across
+  worker threads (up to half the machine's threads, or `KILN_COOK_JOBS`; `1` runs sequentially in Python); other clips
+  (cubic or step curves, root motion, `.gltf`) and cooks run without the compiled helper fall back to Python with the same
+  bytes. A clip with `"from"` is made after the clip it comes from, by the cook itself.
 
 `modelcook.py recipe` and `modelcook.py looks` take `--jobs N` to say the number (`1`: one after the other). For a cook
 that `kiln cook` or the launcher starts, and for `animcook.py`, the environment variable `KILN_COOK_JOBS` says it:
