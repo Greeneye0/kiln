@@ -32,8 +32,8 @@
 - `Key { get; } -> string` — The stable text form of a portable reference: `item:0x<8 hex digits>`, `prop:<template name>` or `model:<GUID>`.
 - `Kind { get; } -> GameModelRefKind` — What this reference names.
 - `const MaxPropKeyBytes = 127 -> int` — The longest prop key in UTF-8 bytes (the native record keeps 127 and a terminator).
-- `static Model(Guid model) -> GameModelRef` `upcoming` — The model with this GUID (a `keen::RenderModel`: one of the game's, or a mod's cooked model).
-- `ModelId { get; } -> Guid` `upcoming` — The model's GUID of a `GameModelRefKind.Model` reference; `Guid.Empty` otherwise.
+- `static Model(Guid model) -> GameModelRef` `0.2.74` — The model with this GUID (a `keen::RenderModel`: one of the game's, or a mod's cooked model).
+- `ModelId { get; } -> Guid` `0.2.74` — The model's GUID of a `GameModelRefKind.Model` reference; `Guid.Empty` otherwise.
 - `static None { get; } -> GameModelRef` — No model.
 - `static operator !=(GameModelRef a, GameModelRef b) -> bool` — Inequality.
 - `static operator ==(GameModelRef a, GameModelRef b) -> bool` — Equality (`GameModelRef.Equals`).
@@ -42,7 +42,7 @@
 - `static TryParse(string? text, out GameModelRef value) -> bool` — Reads the text form `GameModelRef.Key` gives for a portable reference (`item:0x1234abcd`, `item:305441741`...
 
 ## GameModelRefKind `0.2.61` — What a `GameModelRef` names.
-enum: None, Item, Prop, LiveVisual, Model `upcoming`
+enum: None, Item, Prop, LiveVisual, Model `0.2.74`
 
 ## GameModelRefKinds `0.2.61` — Display names of `GameModelRefKind` values.
 - `static DisplayName(GameModelRefKind kind) -> string` — A readable name of `kind`, never null or empty.

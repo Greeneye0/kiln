@@ -119,10 +119,10 @@ enum: Accepted, Unavailable, NoAuthority, UnsupportedBody, NotReady, NotStarted,
 - `Move { get; init; } -> Vector2` — Horizontal direction and intensity in world X/Z, clamped to unit length.
 - `static operator !=(GroundDriveCommand left, GroundDriveCommand right) -> bool`
 - `static operator ==(GroundDriveCommand left, GroundDriveCommand right) -> bool`
-- `Pivot { get; init; } -> float` `upcoming` — The point the body turns about, in metres ahead of its feet (the place of its transform, its middle seen from...
+- `Pivot { get; init; } -> float` `0.2.74` — The point the body turns about, in metres ahead of its feet (the place of its transform, its middle seen from...
 
 ## GroundDriveResult `0.2.58` — The result of submitting a ground drive command.
-enum: Queued, Unavailable, NoAuthority, UnsupportedBody, JumpUnavailable, PivotUnavailable `upcoming`
+enum: Queued, Unavailable, NoAuthority, UnsupportedBody, JumpUnavailable, PivotUnavailable `0.2.74`
 
 ## GroundGait `0.2.58` — The creature's configured ground gait.
 enum: Walk, Run, Sprint

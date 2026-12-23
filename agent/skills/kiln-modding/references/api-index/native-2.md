@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.73): part 2 of 4
+# Native ABI rows (mod API 0.2.74): part 2 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -115,7 +115,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gamedata.h `KilnGamedataApi.buff_budget` @136 `0.2.4` — buff clones that answer: appended since 0.2.0-dev.29 (version stays 1).
 - kiln_gamedata.h `KilnGamedataApi.define_buff_result` @144 `0.2.4` — Defines a buff clone (clone_json as define(): {"guid", "name", "base", "fields", "displayName"...
 - kiln_gamedata.h `KilnGamedataApi.buff_registration` @152 `0.2.4` — The answer for registration_id now (what became of the definition since: registered, superseded by a later...
-- kiln_gamedata.h `KilnGamedataApi.creature_budget` @160 `upcoming` — the room left for creatures: appended since 0.2.0-dev.33.28 (version stays 1).
+- kiln_gamedata.h `KilnGamedataApi.creature_budget` @160 `0.2.74` — the room left for creatures: appended since 0.2.0-dev.33.28 (version stays 1).
 
 ## services/kiln_gameplay.h — service `kiln.gameplay`
 ### KilnGameplayApi — 160 bytes
@@ -590,5 +590,5 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_npcai.h `KilnNpcAiApi.status` @80 `0.2.0` — Thread-safe; entity counts and mapped count describe the last Pre.
 - kiln_npcai.h `KilnNpcAiApi.entity_lifetime` @88 `0.2.0` — Added in v1; check header.size.
 - kiln_npcai.h `KilnNpcAiApi.tick_step` @96 `0.2.0` — Added in v1; check header.size.
-- kiln_npcai.h `KilnNpcAiApi.sight_set` @104 `upcoming` — Added in v1 (0.2.0-dev.33.28); check header.size.
-- kiln_npcai.h `KilnNpcAiApi.sight_get` @112 `upcoming` — What counts for e now, a setting made in this step included.
+- kiln_npcai.h `KilnNpcAiApi.sight_set` @104 `0.2.74` — Added in v1 (0.2.0-dev.33.28); check header.size.
+- kiln_npcai.h `KilnNpcAiApi.sight_get` @112 `0.2.74` — What counts for e now, a setting made in this step included.

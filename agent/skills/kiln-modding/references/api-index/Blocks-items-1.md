@@ -98,7 +98,7 @@
 ## BodyPart — A body part or a worn piece a look hides while it is worn.
 enum: Head, Hair, EyeBrow, Beard, Neck, Collar, Chest, Waist, Crotch, UpperArms, LowerArms, Hands, UpperLegs, LowerLegs, Feet, ArmorHead, ArmorUpperBody, ArmorArms, ArmorLowerBody, ArmorFeet, RingLeft, RingRight, Shield, MainHand
 
-## CarryStyle `upcoming` — How a thing is carried: the game's weapon families (`keen::PrimaryAnimationSet`), by which a player's poses are picked.
+## CarryStyle `0.2.74` — How a thing is carried: the game's weapon families (`keen::PrimaryAnimationSet`), by which a player's poses are picked.
 - `static readonly Bow -> CarryStyle` — A bow.
 - `DisplayName { get; } -> string` — The name to show for it.
 - `static readonly DualWield -> CarryStyle` — A weapon in each hand.

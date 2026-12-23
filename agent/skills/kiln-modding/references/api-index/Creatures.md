@@ -325,7 +325,7 @@ enum: Ordinary, Elite, Boss
 - `Inspect() -> CreatureInfo?` — A full snapshot, or null when the entity does not exist.
 - `Level { get; set; } -> int` — Level (1..its level max).
 - `Loot { get; } -> CreatureRef.LootAccess` — Loot labels, slots, the random-loot switch, and the level, node and tier of its death loot.
-- `Model { get; set; } -> GameModelRef` `upcoming` — The model the creature is drawn with, as the server tells everyone: a mod's choice, or else its template's own...
+- `Model { get; set; } -> GameModelRef` `0.2.74` — The model the creature is drawn with, as the server tells everyone: a mod's choice, or else its template's own...
 - `Phase { get; } -> uint` — The creature's phase as a rule's `Is.InPhase` sees it: FNV-1a of the phase's GUID, 0 for none.
 - `PreferTarget(EntityId target, double seconds = 5, float threat = 5000) -> void` — Holds `target` as the creature's combat target for `seconds`, then the game chooses again: it sends the game's...
 - `ReleaseTarget() -> void` — Lets go of a target held with `CreatureRef.PreferTarget`: the game chooses again.
@@ -384,7 +384,7 @@ enum: Ordinary, Elite, Boss
 ## CreatureSpawnOptions — Options for `Creatures.Spawn`.
 - `DespawnOnUnload { get; init; } -> bool` — Destroy the creature when the spawning mod unloads (default true; false leaves it, with the variant's changes reverted).
 - `Flags { get; init; } -> SpawnFlags` — Spawn behaviour switches, passed to the spawn (`SpawnOptions.Flags`).
-- `Model { get; init; } -> GameModelRef` `upcoming` — The model the creature is drawn with from the start (`CreatureRef.Model`, as a layer of the spawning mod)...
+- `Model { get; init; } -> GameModelRef` `0.2.74` — The model the creature is drawn with from the start (`CreatureRef.Model`, as a layer of the spawning mod)...
 - `Tag { get; init; } -> string?` — A label stored with the tracked spawn record (`SpawnOptions.Tag`), so cleanup can select by it.
 
 ## CreatureSpawnRule — A natural-spawn rule: creatures of `CreatureSpawnRule.Template` that random spawners create become `CreatureSpawnRule.Variant` with `CreatureSpawnRule.Chance`.

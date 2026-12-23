@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.73): part 1 of 4
+# Native ABI rows (mod API 0.2.74): part 1 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -158,7 +158,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_attachments.h `KilnAttachmentsApi.watch` @48 `0.2.58`
 - kiln_attachments.h `KilnAttachmentsApi.unwatch` @56 `0.2.58`
 - kiln_attachments.h `KilnAttachmentsApi.force_end` @64 `0.2.58` — Optional tail.
-- kiln_attachments.h `KilnAttachmentsApi.end_as` @72 `upcoming` — Optional tail, since 0.2.0-dev.33.28.
+- kiln_attachments.h `KilnAttachmentsApi.end_as` @72 `0.2.74` — Optional tail, since 0.2.0-dev.33.28.
 ### KilnAttachmentPointsApi — 16 bytes
 - kiln_attachments.h `KilnAttachmentPointsApi.observe_point` @8 `0.2.58` — Read-only, tick thread.
 
@@ -184,11 +184,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_audio.h `KilnAudioApi.status_json` @96 — Diagnostics as JSON (status, live handles, the game's SoundStart threads). out_len gets the full length.
 - kiln_audio.h `KilnAudioApi.subscribe_vibration` @104 `0.2.56` — since 0.2.0-dev.32.37 (mod API 0.2.56): the game's vibration sounds (above); check header.size ----...
 - kiln_audio.h `KilnAudioApi.unsubscribe_vibration` @112 `0.2.56`
-- kiln_audio.h `KilnAudioApi.volume` @120 `upcoming` — since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, volume) + sizeof(void*)) ----...
-- kiln_audio.h `KilnAudioApi.set_pitch` @128 `upcoming` — since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, pitch) + sizeof(void*)) ----...
-- kiln_audio.h `KilnAudioApi.pitch` @136 `upcoming`
-- kiln_audio.h `KilnAudioApi.subscribe_game_sound` @144 `upcoming` — since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, unsubscribe_game_sound) +...
-- kiln_audio.h `KilnAudioApi.unsubscribe_game_sound` @152 `upcoming`
+- kiln_audio.h `KilnAudioApi.volume` @120 `0.2.74` — since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, volume) + sizeof(void*)) ----...
+- kiln_audio.h `KilnAudioApi.set_pitch` @128 `0.2.74` — since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, pitch) + sizeof(void*)) ----...
+- kiln_audio.h `KilnAudioApi.pitch` @136 `0.2.74`
+- kiln_audio.h `KilnAudioApi.subscribe_game_sound` @144 `0.2.74` — since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, unsubscribe_game_sound) +...
+- kiln_audio.h `KilnAudioApi.unsubscribe_game_sound` @152 `0.2.74`
 
 ## services/kiln_base_count.h — service `kiln.rules.base_count`
 ### KilnBaseCountApi — 24 bytes
@@ -268,9 +268,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_camera.h `KilnCameraApi.bind_transport` @64 `0.2.17` — Framework-private: one bridge at a time; the table is copied. unbind after the bridge drained its work.
 - kiln_camera.h `KilnCameraApi.unbind_transport` @72 `0.2.17`
 - kiln_camera.h `KilnCameraApi.transport_ended` @80 `0.2.17` — The client ended a remote lease by itself.
-- kiln_camera.h `KilnCameraApi.lease_info` @88 `upcoming` — In 0.2.0-dev.33.28 both answer KILN_ERR_UNAVAILABLE: they come with 1.0, and only their places are kept.
-- kiln_camera.h `KilnCameraApi.leases_of` @96 `upcoming`
-- kiln_camera.h `KilnCameraApi.kick` @104 `upcoming` — since 0.2.0-dev.33.28 (check header.size >= sizeof(KilnCameraApi)) ---- Pushes the view of a visual lease...
+- kiln_camera.h `KilnCameraApi.lease_info` @88 `0.2.74` — In 0.2.0-dev.33.28 both answer KILN_ERR_UNAVAILABLE: they come with 1.0, and only their places are kept.
+- kiln_camera.h `KilnCameraApi.leases_of` @96 `0.2.74`
+- kiln_camera.h `KilnCameraApi.kick` @104 `0.2.74` — since 0.2.0-dev.33.28 (check header.size >= sizeof(KilnCameraApi)) ---- Pushes the view of a visual lease...
 
 ## services/kiln_caps.h — service `kiln.caps`
 ### KilnCapsApi — 64 bytes
@@ -537,12 +537,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creature_control.h `KilnCreatureControlApi.drive_flight` @128 `0.2.58`
 - kiln_creature_control.h `KilnCreatureControlApi.inspect_flight` @136 `0.2.58`
 - kiln_creature_control.h `KilnCreatureControlApi.land_flight` @144 `0.2.58` — Fly down to a caller-selected supported surface within 3 m horizontally and 32 m below.
-- kiln_creature_control.h `KilnCreatureControlApi.take_off` @152 `upcoming` — Since 0.2.0-dev.33.28.
-- kiln_creature_control.h `KilnCreatureControlApi.drive_flight_velocity` @160 `upcoming` — One server step at a velocity.
-- kiln_creature_control.h `KilnCreatureControlApi.read_flight` @168 `upcoming` — The newest reading of the flight, prepared by the server each step: costs no query.
-- kiln_creature_control.h `KilnCreatureControlApi.check_landing` @176 `upcoming` — Whether a landing would be accepted now: right below (landing NULL), or as the landing says.
-- kiln_creature_control.h `KilnCreatureControlApi.land` @184 `upcoming` — Starts a landing, or says why not.
-- kiln_creature_control.h `KilnCreatureControlApi.cancel_landing` @192 `upcoming` — Breaks a landing off; the body flies on.
+- kiln_creature_control.h `KilnCreatureControlApi.take_off` @152 `0.2.74` — Since 0.2.0-dev.33.28.
+- kiln_creature_control.h `KilnCreatureControlApi.drive_flight_velocity` @160 `0.2.74` — One server step at a velocity.
+- kiln_creature_control.h `KilnCreatureControlApi.read_flight` @168 `0.2.74` — The newest reading of the flight, prepared by the server each step: costs no query.
+- kiln_creature_control.h `KilnCreatureControlApi.check_landing` @176 `0.2.74` — Whether a landing would be accepted now: right below (landing NULL), or as the landing says.
+- kiln_creature_control.h `KilnCreatureControlApi.land` @184 `0.2.74` — Starts a landing, or says why not.
+- kiln_creature_control.h `KilnCreatureControlApi.cancel_landing` @192 `0.2.74` — Breaks a landing off; the body flies on.
 
 ## services/kiln_creatures.h — service `kiln.creatures`
 ### KilnCreaturesApi — 536 bytes
@@ -599,16 +599,16 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creatures.h `KilnCreaturesApi.anim_state_status` @408 `0.2.54` — Any thread.
 - kiln_creatures.h `KilnCreaturesApi.villager_return_to_post` @416 `0.2.58` — Tick thread (since 0.2.0-dev.33).
 - kiln_creatures.h `KilnCreaturesApi.target_forget` @424 `0.2.60` — Tick thread (since 0.2.0-dev.33.2; CreatureRef.ForgetTarget, VillagerCombat.ClearTarget).
-- kiln_creatures.h `KilnCreaturesApi.control_target` @432 `upcoming`
-- kiln_creatures.h `KilnCreaturesApi.rules_job_handler_get` @440 `upcoming`
-- kiln_creatures.h `KilnCreaturesApi.rules_job_handlers` @448 `upcoming`
-- kiln_creatures.h `KilnCreaturesApi.graph_input_hold` @456 `upcoming` — since 0.2.0-dev.33.28: numbers of a creature's animation graph, held by mods (appended; a reader checks...
-- kiln_creatures.h `KilnCreaturesApi.graph_input_set` @464 `upcoming`
-- kiln_creatures.h `KilnCreaturesApi.graph_input_release` @472 `upcoming`
-- kiln_creatures.h `KilnCreaturesApi.graph_input_hold_state` @480 `upcoming`
-- kiln_creatures.h `KilnCreaturesApi.graph_input_get` @488 `upcoming`
-- kiln_creatures.h `KilnCreaturesApi.graph_state_get` @496 `upcoming`
-- kiln_creatures.h `KilnCreaturesApi.graph_of` @504 `upcoming`
-- kiln_creatures.h `KilnCreaturesApi.graph_input_show` @512 `upcoming` — since 0.2.0-dev.33.28: this screen's own creature graphs (appended; a reader checks header.size >= 536)...
-- kiln_creatures.h `KilnCreaturesApi.graph_input_hide` @520 `upcoming`
-- kiln_creatures.h `KilnCreaturesApi.graph_screen_get` @528 `upcoming`
+- kiln_creatures.h `KilnCreaturesApi.control_target` @432 `0.2.74`
+- kiln_creatures.h `KilnCreaturesApi.rules_job_handler_get` @440 `0.2.74`
+- kiln_creatures.h `KilnCreaturesApi.rules_job_handlers` @448 `0.2.74`
+- kiln_creatures.h `KilnCreaturesApi.graph_input_hold` @456 `0.2.74` — since 0.2.0-dev.33.28: numbers of a creature's animation graph, held by mods (appended; a reader checks...
+- kiln_creatures.h `KilnCreaturesApi.graph_input_set` @464 `0.2.74`
+- kiln_creatures.h `KilnCreaturesApi.graph_input_release` @472 `0.2.74`
+- kiln_creatures.h `KilnCreaturesApi.graph_input_hold_state` @480 `0.2.74`
+- kiln_creatures.h `KilnCreaturesApi.graph_input_get` @488 `0.2.74`
+- kiln_creatures.h `KilnCreaturesApi.graph_state_get` @496 `0.2.74`
+- kiln_creatures.h `KilnCreaturesApi.graph_of` @504 `0.2.74`
+- kiln_creatures.h `KilnCreaturesApi.graph_input_show` @512 `0.2.74` — since 0.2.0-dev.33.28: this screen's own creature graphs (appended; a reader checks header.size >= 536)...
+- kiln_creatures.h `KilnCreaturesApi.graph_input_hide` @520 `0.2.74`
+- kiln_creatures.h `KilnCreaturesApi.graph_screen_get` @528 `0.2.74`

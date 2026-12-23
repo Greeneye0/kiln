@@ -1038,3 +1038,53 @@ kiln.vfx (`texture_pool.h`, `texture_pool_hook.cpp`) hooks the constructor once 
 effects' call puts a pool size into the config that holds the mods' textures too; the game's own value is back in it right after
 the call. When the game cannot allocate that pool, the call is made once more with the game's own. Nothing of this was seen in a
 running game yet.
+
+## 11. The effects' data store **[dis]**
+Every loaded effect's `gpuResourceData` (§2.3; the bytes are at VfxResource `+0x30`) takes one block of **one buffer of 0x80000
+bytes (512 KiB)**, handed out by an offset allocator of 0x800 blocks. `VfxCreateSystem` makes both once a process, after the
+texture loader (§10):
+
+```
+desc.size = 0x80000                                   ; a local {u64 size; u32 usage; u8 ...}
+buffer    = GpuBufferCreate(device, &desc)            ; null when the device refuses
+view      = the whole buffer
+OffsetAllocatorInit(sys+0x1c60, host, 0x80000, 0x800) ; size, blocks
+```
+
+`GpuBufferCreate` has 7 callers and `OffsetAllocatorInit` 26, so a hook answers only for this function's two return addresses.
+
+| Build | GpuBufferCreate | its return | OffsetAllocatorInit | its return | Activate's block code |
+|---|---|---|---|---|---|
+| 26430625 | `0xfd34c0` | `0x19969b` | `0x8be1d0` | `0x1996e2` | `0x1b0010` |
+| 27054636 | `0xff6000` | `0x19ba4b` | `0x8c45d0` | `0x19ba92` | `0x1b22f0` |
+| 27063612 | `0xff6ae0` | `0x19ba4b` | `0x8c4540` | `0x19ba92` | `0x1b22f0` |
+| 27093864 | `0xff7370` | `0x19b95b` | `0x8c4640` | `0x19b9a2` | `0x1b2200` |
+| 27234833 | `0xff76a0` | `0x19b9ab` | `0x8c4a30` | `0x19b9f2` | `0x1b2250` |
+| 27410447 | `0xff7770` | `0x19b9ab` | `0x8c4ac0` | `0x19b9f2` | `0x1b2250` |
+
+Fields, the same on the six builds:
+
+| Where | What |
+|---|---|
+| sys `+0x1c60` (`vfx/sys.data_store`) | the allocator: `+0x08` u32 size, `+0x10` u32 free bytes, `+0x14` u32 used bytes, `+0x18` u32 effects in it, `+0x1c` u32 most effects so far |
+| sys `+0x2130` (`vfx/sys.idle_count`) | u32: loaded effects nobody uses, which the game throws out when it needs room |
+| sys `+0x20f8` (`caps/vfx.pending`) | pointer to 2,048 bits, one per index of the VFX table: wanted, not loaded yet |
+| VfxResource `+0x30` | u32: the bytes this effect takes in the store |
+| VFX table record `+0x58` | u32: the block the effect has in the store, 0: none yet (Activate tries for it every frame while the effect is pending) |
+
+- **Full store.** Activate (`0x1b1d90` on 27410447) throws out the effect unused longest, one after another, until the new one
+  fits. An effect in use, and one somebody holds a reference on, is never thrown out. When nothing is left to throw out, the
+  effect stays not ready: it is tried again every frame, **without any log line**, and a play that ends before there is room
+  never shows. A reference taken with Resolve and never given back (Kiln's preload) keeps its block for the session.
+- **A bigger store is safe by reading.** 0x80000 stands in the effect code at the two places above only. The buffer's view takes
+  the whole buffer, the draw binding takes its size from the view, the destructor (`0x19f130`) uses no size, offsets per layer
+  are full u32 byte offsets, and the shader reads `g_resourceDataBuffer.Load(offset)`.
+- The game's 1,611 effects have 5,743,972 bytes of data together (median 3,060, largest 24,324), so the store holds about 147 of
+  them at a time.
+
+kiln.vfx (`data_store.h`, `data_store_hook.cpp`) hooks both functions once mods bring effects, the allocator's first, and only
+for these two calls: the buffer and then the allocator get 512 KiB + the mods' bytes + 64 KiB (steps of 64 KiB, at most 4 MiB).
+The allocator takes its size from the grown buffer only, made right before it on the same thread, so it is never larger than the buffer. When the device refuses, the
+buffer is made once more at the game's size. Kiln holds effects only up to the added part (at most 128 KiB when the store is not
+grown). `native/services/vfx/tests/data_store_sigdb_test.py` pins the site and the allocator's code on the six builds. Nothing of
+this was seen in a running game yet.

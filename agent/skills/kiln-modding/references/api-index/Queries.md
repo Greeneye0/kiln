@@ -62,7 +62,7 @@ enum: None, VoxelSupportSamples, VoxelHeadroomSamples, EntityOrigins, VoxelVolum
 ## BodyPlacementStatus `0.2.58` — The answer of a single placement query.
 enum: Unresolved, Blocked, PendingBudget, Candidate
 
-## CastShape `upcoming` — A ball or a box for `Queries.ShapeCast`.
+## CastShape `0.2.74` — A ball or a box for `Queries.ShapeCast`.
 - `static Ball(double radius) -> CastShape` — A ball of this radius.
 - `static Box(double halfX, double halfY, double halfZ, double yawDegrees = 0) -> CastShape` — A box of these half sizes, turned `yawDegrees` about the vertical.
 - `Equals(CastShape other) -> bool`
@@ -147,7 +147,7 @@ enum: Origin
 - `Total { get; init; } -> int` — How many entities matched in all.
 - `Truncated { get; init; } -> bool` — True when more matched than `Entities` holds.
 
-## GroundHeightReading `upcoming` — How high the ground is under a point (`Queries.GroundHeight`).
+## GroundHeightReading `0.2.74` — How high the ground is under a point (`Queries.GroundHeight`).
 - `GroundHeightReading()`
 - `GroundHeightReading(bool Ok, string? Reason, bool Found, double Height)`
 - `Found { get; init; } -> bool` — True when there is ground within the reach asked for.
@@ -174,7 +174,7 @@ enum: Voxels, Doors
 - `Request { get; } -> ulong` — The request's id (`QueryPathTicket.Request`).
 - `TerminalStatus { get; } -> QueryPathStatus?` — How the request ended; null while it is not over.
 
-## PlayableBoundsReading `upcoming` — The area players are kept inside (`Queries.PlayableBounds`).
+## PlayableBoundsReading `0.2.74` — The area players are kept inside (`Queries.PlayableBounds`).
 - `PlayableBoundsReading(bool Ok, string? Reason, WorldPosition Min, WorldPosition Max)`
 - `MarginHorizontal { get; init; } -> double` — The game's horizontal margin, as it gave it (not applied to the box).
 - `MarginVertical { get; init; } -> double` — The game's vertical margin, as it gave it (not applied to the box).
@@ -186,29 +186,29 @@ enum: Voxels, Doors
 ## Queries `0.2.3` — Questions about the server world, answered at once on the tick thread.
 - `static CancelPath(ulong request) -> QueryCancelResult` — Cancels a request of the calling mod that has not ended.
 - `static CanReach(QueryPathRequest request, CancellationToken cancellationToken = default(CancellationToken)) -> Task<QueryReachabilityResult>` — Whether `To` can be walked to from `From`: the same search as `Queries.FindPath`, its route thrown away.
-- `static CellsAvailable { get; } -> bool` `upcoming` — True when `Queries.GroundHeight` and `Queries.ShapeCast` work here.
+- `static CellsAvailable { get; } -> bool` `0.2.74` — True when `Queries.GroundHeight` and `Queries.ShapeCast` work here.
 - `static CheckBodyPlacement(BodyPlacementRequest request) -> BodyPlacementResult` `0.2.58` — Checks one body destination in the current server world.
 - `static EntitiesInBox(WorldPosition center, WorldPosition halfExtents, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` — The entities whose origin is inside the box around `center` that reaches `halfExtents` along each world axis...
 - `static EntitiesInSphere(WorldPosition center, double radius, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` — The entities whose origin is at most `radius` metres from `center`, nearest first.
 - `static FindPath(QueryPathRequest request, CancellationToken cancellationToken = default(CancellationToken)) -> Task<QueryPathResult>` — `Queries.RequestPath` as a task.
 - `static GroundBelow(WorldPosition from, double maxDown = 100, byte realm = 0) -> VoxelRayResult` — The first voxel surface below `from`, at most `maxDown` metres down: a roof or a floor above the terrain is that...
-- `static GroundHeight(WorldKind world, WorldPosition from, double maxDown = 4) -> GroundHeightReading` `upcoming` — How high the ground is at or under `from`, at most `maxDown` metres down, in the server's world or in the world the...
+- `static GroundHeight(WorldKind world, WorldPosition from, double maxDown = 4) -> GroundHeightReading` `0.2.74` — How high the ground is at or under `from`, at most `maxDown` metres down, in the server's world or in the world the...
 - `static LineOfSightBetween(WorldPosition from, WorldPosition to, LineOfSight sight = LineOfSight.Voxels, byte realm = 0) -> VoxelSightResult` `0.2.56` — Whether anything of `sight` stands between two points, and how far along (since 0.2.0-dev.32.37).
 - `const MaxBodyPlacementExclusions = 8 -> int` `0.2.58` — The maximum number of explicit entity exclusions, in addition to the body.
 - `const MaxBodyPlacementRays = 10 -> int` `0.2.58` — The maximum number of voxel rays asked by one placement check.
-- `const MaxCastLength = 64 -> double` `upcoming` — The longest `Queries.ShapeCast`, in metres.
-- `const MaxCastSize = 4 -> double` `upcoming` — The largest ball radius and box half size of `Queries.ShapeCast`, in metres.
+- `const MaxCastLength = 64 -> double` `0.2.74` — The longest `Queries.ShapeCast`, in metres.
+- `const MaxCastSize = 4 -> double` `0.2.74` — The largest ball radius and box half size of `Queries.ShapeCast`, in metres.
 - `const MaxEntities = 4096 -> int` — The most entities an overlap returns.
 - `const MaxPathDistance = 200 -> double` — The farthest apart `From` and `To` of a path request may be, in metres.
 - `const MaxRayLength = 256 -> double` — The longest ray, in metres.
 - `const MaxWaterPoints = 1024 -> int` `0.2.42` — The former water grid point limit, no longer enforced.
 - `const MaxWaterRise = 16 -> double` `0.2.42` — The former water rise limit, no longer enforced.
-- `static PlayableBounds() -> PlayableBoundsReading` `upcoming` — The box the game keeps players inside, as it last set it in the server world.
+- `static PlayableBounds() -> PlayableBoundsReading` `0.2.74` — The box the game keeps players inside, as it last set it in the server world.
 - `static RaycastVoxels(WorldPosition from, WorldPosition to, byte realm = 0) -> VoxelRayResult` — The first voxel surface on the segment from `from` to `to`.
 - `static RequestPath(QueryPathRequest request) -> QueryPathTicket` — Asks for a walking route.
 - `static RevalidateBodyPlacement(BodyPlacementCandidate candidate, BodyPlacementRequest request) -> BodyPlacementResult` `0.2.58` — Repeats the checks with the supplied current request.
-- `static ShapeCast(WorldKind world, WorldPosition from, WorldPosition to, CastShape shape) -> ShapeCastReading` `upcoming` — How far a ball or a box is free on the straight way from `from` to `to` (its middle), in the server's world or in...
-- `static ShroudAt(WorldPosition at) -> ShroudReading` `upcoming` — Whether `at` is in the shroud, and whether a player can live there, by the game's own shroud sample of the server world.
+- `static ShapeCast(WorldKind world, WorldPosition from, WorldPosition to, CastShape shape) -> ShapeCastReading` `0.2.74` — How far a ball or a box is free on the straight way from `from` to `to` (its middle), in the server's world or in...
+- `static ShroudAt(WorldPosition at) -> ShroudReading` `0.2.74` — Whether `at` is in the shroud, and whether a player can live there, by the game's own shroud sample of the server world.
 - `static VoxelLineOfSight(EntityId from, EntityId to, VoxelSightOptions? options = null) -> VoxelSightResult` — Whether voxels stand between two entities: a voxel ray from one's position to the other's, each with its offset...
 - `static VoxelLineOfSightBetween(WorldPosition from, WorldPosition to, VoxelSightOptions? options = null) -> VoxelSightResult` `0.2.56` — Whether voxels stand between two points (since 0.2.0-dev.32.37): the point-to-point form of...
 - `static WaterArea(WorldPosition center, double halfExtent, double spacing, double maxRise = 0) -> WaterAreaReading` `0.2.42` — The server's water over the square of half side `halfExtent` round `center`, every `spacing` metres along X and Z at...
@@ -275,7 +275,7 @@ enum: Pending, Found, Partial, NoPath, NoStartNode, NoTargetNode, IterationLimit
 - `Reason { get; init; } -> string?` — Why nothing is known; null when `QueryReachabilityResult.Ok`.
 - `Status { get; init; } -> QueryPathStatus` — How the search that answered ended.
 
-## ShapeCastReading `upcoming` — How far a shape is free on its way (`Queries.ShapeCast`).
+## ShapeCastReading `0.2.74` — How far a shape is free on its way (`Queries.ShapeCast`).
 - `ShapeCastReading()`
 - `ShapeCastReading(bool Ok, string? Reason, bool Hit, double Distance, double Length, WorldPosition Stop)`
 - `Distance { get; init; } -> double` — Metres the shape is free from the start: `ShapeCastReading.Length` when nothing is in the way.
@@ -287,10 +287,10 @@ enum: Pending, Found, Partial, NoPath, NoStartNode, NoTargetNode, IterationLimit
 - `StartedInside { get; init; } -> bool` — The shape is already in something where it starts (`ShapeCastReading.Distance` 0).
 - `Stop { get; init; } -> WorldPosition` — Where the shape's middle is after `ShapeCastReading.Distance`.
 
-## ShroudKind `upcoming` — What the shroud is at a place (`Queries.ShroudAt`), as the game tells it apart for a player.
+## ShroudKind `0.2.74` — What the shroud is at a place (`Queries.ShroudAt`), as the game tells it apart for a player.
 enum: None, Cleared, Shroud, Deadly
 
-## ShroudReading `upcoming` — The shroud at one point.
+## ShroudReading `0.2.74` — The shroud at one point.
 - `ShroudReading(bool Ok, string? Reason, WorldPosition At, bool InShroud, ShroudKind Kind)`
 - `At { get; init; } -> WorldPosition` — The point asked about.
 - `Deadly { get; } -> bool` — A player cannot live there (`ShroudKind.Deadly`).

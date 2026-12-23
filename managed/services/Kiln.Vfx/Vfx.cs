@@ -747,8 +747,8 @@ public static unsafe partial class Vfx
         return h.IsRemote ? VfxRelay.Move(h, to, rotation) : VfxCore.MoveLocal(h, to, rotation);
     }
 
-    /// <summary>Client: holds a reference on the VFX for the session, so its first real play does not start late (pipelines load in the
-    /// background on first use). No effect on a server.</summary>
+    /// <summary>Client: keeps the VFX loaded for the session while there is room for it, so its first real play does not start late
+    /// (pipelines load in the background on first use); else it loads when it first plays. No effect on a server.</summary>
     public static void Preload(VfxId vfx)
     {
         var t = VfxNative.T;

@@ -97,8 +97,8 @@ function findingWords(t: TFunction, f: DoctorFinding): { title: string; text: st
     ]);
     return { title, text: [text, ...parts].filter(Boolean).join(" ") };
   }
-  if (f.check === "effect-textures") {
-    const parts = (["texture", "mods"] as const).map((k) => (f.args[k] && hasKey(`${base}.${k}`) ? t(`${base}.${k}`, args) : ""));
+  if (f.check === "effect-textures" || f.check === "effect-data") {
+    const parts = (["texture", "effect", "mods"] as const).map((k) => (f.args[k] && hasKey(`${base}.${k}`) ? t(`${base}.${k}`, args) : ""));
     return { title, text: [text, ...parts].filter(Boolean).join(" ") };
   }
   if (f.check === "compat-layers" || f.check === "embervale-toolkit") {
