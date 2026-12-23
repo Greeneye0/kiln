@@ -144,7 +144,9 @@ mkdir -p "$r/tmp" "$r/last"
 ((resume)) || : >"$r/signed.jsonl"
 (cd "$r/last" && 7z x -y -bso0 -bsp0 "$last_setup" '$PLUGINSDIR/*.dll') || die "cannot read the last setup's plugins"
 export "${runner^^}_JOB_TIMEOUT=18000"
-setsid "$tools/run" exec "$repo" --whole-machine "Kiln $version, the release build" --only "$runner" --need py314 --need docker -- \
+whole=(--whole-machine "Kiln $version, the release build")
+((preflight)) && whole=()   # it signs nothing and is short: an ordinary job
+setsid "$tools/run" exec "$repo" "${whole[@]}" --only "$runner" --need py314 --need docker -- \
   bash tools/release/lib/remote-vm.sh build "$USER" "$name" >"$r/build.log" 2>&1 &
 job=$!
 py=$(sed -n 's/^VERSION=\(.*\)$/\1/p' "$repo/tools/package/fetch-python.sh")
@@ -159,6 +161,13 @@ json.dump({"ssh": sys.argv[3:3 + n], "signer": sys.argv[3 + n:], "host": "$host"
   "foreign_dirs": ["$nsis/share/nsis/Plugins/x86-unicode", "$r/last"], "key": "$key", "tauri": ["$tauri"]},
   open(sys.argv[1], "w"), indent=1)
 PY
+if ((preflight)); then
+  rc=0; wait "$job" || rc=$?
+  job=""
+  grep -E 'release: |preflight' "$r/build.log" | tail -20 || true
+  ((rc == 0)) || { tail -25 "$r/build.log" >&2; die "the preflight failed ($r/build.log)"; }
+  say "preflight passed"; exit 0
+fi
 # a relay that broke ends the build: it would wait an hour for each signature
 { python3 -I "$lib/sign_relay.py" serve "$r/relay.json" || { e=$?; kill -TERM -- "-$job" 2>/dev/null || true; exit "$e"; }; } \
   > >(tee -a "$r/relay.log") 2>&1 & relay=$!
@@ -168,10 +177,6 @@ job=""
 wait "$relay" || rrc=$?
 relay=""
 grep -E '(PASS|FAIL)  |[]] == ' "$r/build.log" | sed 's/^\[[^]]*\] //' || true
-if ((preflight)); then
-  ((rc == 0)) || { tail -25 "$r/build.log" >&2; die "the preflight failed ($r/build.log)"; }
-  say "preflight passed"; exit 0
-fi
 
 # ---------------------------------------------------------------- 4: back
 say "pulling the results"
