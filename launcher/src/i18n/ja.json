@@ -5255,6 +5255,7 @@
       "reasonModChanged": "前回のクック以降にモッドが変更されました",
       "reasonGameChanged": "前回のクック以降にゲームがアップデートされました",
       "reasonLastFailed": "前回のクックに失敗しました",
+      "reasonNewerKiln": "クックに使われた Kiln より新しい Kiln が必要です",
       "reasonFilesGone": "クック済みのファイルがないか、変更されています",
       "reasonAsked": "指示されたため",
       "notCookedText": "{name}:\n{error}",

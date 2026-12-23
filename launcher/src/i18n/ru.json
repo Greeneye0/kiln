@@ -5560,6 +5560,7 @@
       "reasonModChanged": "мод изменился после последнего запекания",
       "reasonGameChanged": "игра обновилась после последнего запекания",
       "reasonLastFailed": "последнее запекание не удалось",
+      "reasonNewerKiln": "ему нужен более новый Kiln, чем тот, которым он был запечён",
       "reasonFilesGone": "его запечённые файлы пропали или изменены",
       "reasonAsked": "вы попросили",
       "notCookedText": "{name}:\n{error}",

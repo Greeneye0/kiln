@@ -5727,6 +5727,7 @@
       "reasonModChanged": "自上次构建资源后，模组已更改",
       "reasonGameChanged": "自上次构建资源后，游戏已更新",
       "reasonLastFailed": "上次资源构建失败",
+      "reasonNewerKiln": "它需要的 Kiln 版本比构建其资源时使用的更新",
       "reasonFilesGone": "已构建的资源缺失或已更改",
       "reasonAsked": "你要求重新构建",
       "notCookedText": "{name}：\n{error}",

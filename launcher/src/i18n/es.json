@@ -5352,6 +5352,7 @@
       "reasonModChanged": "el mod cambió desde su último procesado",
       "reasonGameChanged": "el juego se actualizó desde su último procesado",
       "reasonLastFailed": "su último procesado falló",
+      "reasonNewerKiln": "necesita un Kiln más nuevo que el que lo procesó",
       "reasonFilesGone": "sus archivos procesados ya no están o se modificaron",
       "reasonAsked": "lo pediste tú",
       "notCookedText": "{name}:\n{error}",

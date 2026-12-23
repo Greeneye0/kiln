@@ -6556,6 +6556,7 @@
       "reasonModChanged": "la mod è cambiata dall'ultima compilazione",
       "reasonGameChanged": "il gioco è stato aggiornato dall'ultima compilazione",
       "reasonLastFailed": "la sua ultima compilazione è fallita",
+      "reasonNewerKiln": "richiede un Kiln più recente di quello con cui è stata compilata",
       "reasonFilesGone": "i suoi file compilati non ci sono più o sono stati modificati",
       "reasonAsked": "l'hai chiesto tu",
       "notCookedText": "{name}:\n{error}",

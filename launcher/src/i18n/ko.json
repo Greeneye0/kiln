@@ -5444,6 +5444,7 @@
       "reasonModChanged": "마지막 쿡 이후 모드가 바뀌었습니다",
       "reasonGameChanged": "마지막 쿡 이후 게임이 업데이트되었습니다",
       "reasonLastFailed": "마지막 쿡이 실패했습니다",
+      "reasonNewerKiln": "쿡할 때 쓴 Kiln보다 더 새로운 Kiln이 필요합니다",
       "reasonFilesGone": "쿡된 파일이 없거나 바뀌었습니다",
       "reasonAsked": "직접 요청했습니다",
       "notCookedText": "{name}:\n{error}",

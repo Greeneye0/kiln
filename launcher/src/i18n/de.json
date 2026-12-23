@@ -5352,6 +5352,7 @@
       "reasonModChanged": "die Mod hat sich seit der letzten Aufbereitung geändert",
       "reasonGameChanged": "das Spiel wurde seit der letzten Aufbereitung aktualisiert",
       "reasonLastFailed": "ihre letzte Aufbereitung ist fehlgeschlagen",
+      "reasonNewerKiln": "sie braucht ein neueres Kiln als das, mit dem sie aufbereitet wurde",
       "reasonFilesGone": "ihre aufbereiteten Dateien fehlen oder wurden geändert",
       "reasonAsked": "du hast es angefordert",
       "notCookedText": "{name}:\n{error}",

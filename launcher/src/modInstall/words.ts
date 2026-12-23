@@ -111,7 +111,10 @@ export function failedSentence(t: TFunction, f: Failed): { text: string; detail:
       const stops = (f.error.detail as { stops?: unknown } | null | undefined)?.stops;
       return typeof stops === "string" ? { text: t("modInstall.fail.stops", { other: stops }), detail: null } : say("refused", true);
     }
-    case "unsupported": return f.api ? say("needsKiln") : say("unsupported", true);
+    case "unsupported": {
+      const range = (f.error.detail as { needsKiln?: unknown } | null | undefined)?.needsKiln;
+      return f.api || typeof range === "string" ? say("needsKiln") : say("unsupported", true);
+    }
     case "conflict": return say("changed", true);
     case "not_found": return say("gone", true);
     case "permission": case "io": return say("disk", true);

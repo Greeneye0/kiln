@@ -1266,8 +1266,9 @@ fn asks_newer_kiln(range: &str, by: Option<&str>) -> bool {
     }
 }
 
-/// Whether `range` asks for a newer Kiln than `has`: it does not take `has`, nor any Kiln before it.
-fn asks_more_than(range: &VersionRange, has: &SemVersion) -> bool {
+/// Whether `range` asks for a newer Kiln than `has`: it does not take `has`, nor any Kiln before it. Mod updates say
+/// "needs a newer Kiln" by it too (`updates::apply`).
+pub(crate) fn asks_more_than(range: &VersionRange, has: &SemVersion) -> bool {
     !range.satisfies_kiln(has) && !range.admits_kiln_before(has)
 }
 
@@ -1848,6 +1849,17 @@ mod tests {
         assert_eq!(due(Some("0.2.0-dev.33.29"), ">=0.2.0-dev.33.28"), None, "the same floor, a newer Kiln");
         assert_eq!(due(Some("0.2.0"), ">=0.2.0-dev.33.28"), None, "the release is newer than its dev builds");
         assert_eq!(due(Some("0.2.0-dev.33.1"), ">=0.2.0-dev.33.29"), Some(CookReason::NewerKiln));
+        // from 0.2 to 1.0: a mod that asks for a beta is cooked again once, one with a 0.2 floor 1.0 cooked is not
+        assert_eq!(due(None, ">=1.0.0-beta.1"), Some(CookReason::NewerKiln));
+        assert_eq!(due(Some("0.2.0-dev.33.28+20261223.abc1234"), ">=1.0.0-beta.1"), Some(CookReason::NewerKiln));
+        assert_eq!(due(Some("0.2.0-dev.33.28+20261223.abc1234"), ">=1.0"), Some(CookReason::NewerKiln));
+        for by in ["1.0.0-beta.1", "1.0.0-beta.2", "1.0.0"] {
+            assert_eq!(due(Some(by), ">=0.2.0-dev.33.28"), None, "{by}");
+            assert_eq!(due(Some(by), ">=1.0.0-beta.1"), None, "{by}");
+            assert_eq!(due(Some(by), ">=1.0"), None, "{by}: a range that names no beta takes them");
+        }
+        assert_eq!(due(Some("1.0.0-beta.1+20270101.abc1234"), ">=1.0.0-beta.2"), Some(CookReason::NewerKiln));
+        assert_eq!(due(Some("1.0.0"), ">=1.0.0-beta.2"), None, "the release is newer than its betas");
         // asks for more than the tools that cooked it, which are the ones that would cook it again: not at every start
         assert_eq!(due(Some(crate::VERSION), ">=999.0.0"), None);
         // a local test build (VERSION with build metadata, or the tree's current release + ".local")
@@ -1873,7 +1885,20 @@ mod tests {
             (">=0.2.0-dev.33.27", "0.2.0-dev.33.27.local+20261223.ee07f6f"),
             (">=0.2.0-dev.33.9", "0.2.0-dev.33.28"),
             (">=0.2.0-dev.33.28", "0.2.0"),
+            // 1.0 has all a mod of 0.2 asks for, from its first beta on
             (">=0.2.0-dev.33.28", "1.0.0-beta.1"),
+            (">=0.2.0-dev.33.28", "1.0.0"),
+            // a beta before its release, as the versions say
+            (">=1.0.0-beta.1", "1.0.0-beta.1"),
+            (">=1.0.0-beta.1", "1.0.0-beta.2"),
+            (">=1.0.0-beta.9", "1.0.0-beta.10"),
+            (">=1.0.0-beta.1", "1.0.0-beta.1.local+20261223.ee07f6f"),
+            (">=1.0.0-beta.1", "1.0.0"),
+            (">=1.0.0-beta.2", "1.0.1-beta.1"),
+            // a range that names no beta takes the betas of its release
+            (">=1.0", "1.0.0-beta.1"),
+            (">=1.0.0", "1.0.0-beta.1"),
+            ("^1", "1.0.0-beta.1"),
             (" >=  0.2.0-dev.33.28 ", "0.2.0-dev.33.28"),
             ("^0.2.0-dev.33.28", "0.2.0-dev.33.28"),
             ("~0.2.0-dev.33.28", "0.2.0-dev.33.28.local"),
@@ -1897,6 +1922,13 @@ mod tests {
             ("=0.2.0-dev.33.28", "0.2.0-dev.33.27"),
             (">=0.3", "0.2.0-dev.33.28"),
             (">=1.0.0-beta.1", "0.2.0-dev.33.28"),
+            (">=1.0", "0.2.0-dev.33.28"),
+            ("^1.0.0", "0.2.0-dev.33.28"),
+            (">=1.0.0-beta.2", "1.0.0-beta.1"),
+            (">=1.0.0-beta.10", "1.0.0-beta.9"),
+            (">=1.0.0-beta.2", "1.0.0-beta.1.local+20261223.ee07f6f"),
+            (">=1.0.1", "1.0.0"),
+            (">=1.0.1-beta.1", "1.0.0"),
         ] {
             assert!(!VersionRange::try_parse(range).unwrap().satisfies_kiln(&v(has)), "the loader refuses {range} on {has}");
             assert!(waits(range, has), "{range} on {has}");
@@ -1904,6 +1936,8 @@ mod tests {
         // a mod for an older Kiln only waits for nothing (the loader says what is wrong), nor does one without a range, a
         // broken one, or a game whose Kiln nobody knows
         assert!(!waits("<0.2.0-dev.33.20", "0.2.0-dev.33.28"));
+        assert!(!waits("^0.2.0-dev.33.28", "1.0.0-beta.1"));
+        assert!(!waits("<1.0", "1.0.0"));
         assert!(!waits("not a range", "0.2.0-dev.33.28"));
         assert!(waits_for_kiln(None, Some(&v("0.2.0-dev.33.27"))).is_none());
         assert!(waits_for_kiln(Some(">=0.2.0-dev.33.28"), None).is_none());

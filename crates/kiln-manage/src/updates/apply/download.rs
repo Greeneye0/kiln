@@ -2,7 +2,7 @@
 
 use super::env::{self, authors, in_library, manifest, name_of, needs, newer, version_of, Runtime};
 use super::planning::canceled;
-use super::{Ctx, Failed, Fetched, Group, Plan, PlanMod, Ready, ReadyMod, Source};
+use super::{needs_newer_kiln, Ctx, Failed, Fetched, Group, Plan, PlanMod, Ready, ReadyMod, Source};
 use crate::fetch::{Meter, PinnedFile, Stop};
 use crate::library::LibraryRef;
 use crate::manifest::ModKind;
@@ -444,15 +444,13 @@ pub(super) fn obstacle(ctx: &Ctx, games: &[Runtime], profile: &Profile, mods: &[
     let broken = env::breaks(ctx, games, profile, &after)?;
     let Some(first) = broken.first() else { return Ok(None) };
     // a new version that needs a newer Kiln than a game has
-    for m in mods {
+    for m in mods.iter().filter(|m| broken.iter().any(|b| b.kind == m.kind && b.id == m.id)) {
         let Some(api) = manifest(ctx.dirs, &m.to).map(|x| x.api_version) else { continue };
-        let Ok(needs) = ApiRequirement::try_parse(&api) else { continue };
-        let too_new = broken.iter().any(|b| b.kind == m.kind && b.id == m.id)
-            && games.iter().filter_map(|g| g.kiln.as_ref())
-                .any(|(_, has)| SemVersion::try_parse(has).is_some_and(|has| !needs.admits_here(&has)));
-        if too_new {
-            let message = format!("{} {} needs a newer Kiln (mod API {api}). Update Kiln first.", m.name, m.to.version);
-            return Ok(Some((Error::new(ErrorCode::Unsupported, message), Some(api))));
+        let range = env::needs_kiln(ctx.dirs, &m.to, games);
+        let api = ApiRequirement::try_parse(&api).is_ok_and(|needs| games.iter().filter_map(|g| g.kiln.as_ref())
+            .any(|(_, has)| SemVersion::try_parse(has).is_some_and(|has| !needs.admits_here(&has)))).then_some(api);
+        if api.is_some() || range.is_some() {
+            return Ok(Some((needs_newer_kiln(m, api.as_deref(), range.as_deref(), false), api)));
         }
     }
     let names = mods.iter().map(|m| m.name.as_str()).collect::<Vec<_>>().join(", ");

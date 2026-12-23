@@ -206,6 +206,36 @@ fn a_mod_cooked_by_an_older_kiln_than_it_asks_for_is_cooked_again_once() {
     assert!(play(&s.0, &game, &old, None).is_empty());
 }
 
+/// From 0.2 to 1.0 and on: a mod that asks for a beta waits on 33.28 and is cooked with that beta, one that asks for the
+/// next beta waits on this one. A 0.2 floor that 33.28 cooked for costs no cook, by a beta or by the release after it.
+#[test]
+fn a_beta_is_waited_for_and_a_floor_below_it_costs_no_cook() {
+    let s = scratch("beta");
+    let [new, beta1, beta2, release] = [NEW, "1.0.0-beta.1", "1.0.0-beta.2", "1.0.0"].map(|v| tools(&s.0, v));
+    if !runs(&new) {
+        return;
+    }
+    let game = game(&s.0);
+    installed(&game, NEW);
+    mods(&game, &[("horse", Some(NEEDS_NEW)), ("lift", Some(">=1.0.0-beta.1")), ("moon", Some(">=1.0.0-beta.2")), ("plain", Some(">=1.0"))]);
+    let run = play(&s.0, &game, &new, None);
+    assert_eq!(ids(&run), [("horse", true), ("lift", false), ("moon", false), ("plain", false)], "{run:?}");
+    assert!(run[1].2.contains(">=1.0.0-beta.1") && run[1].2.contains(NEW) && run[1].2.contains("update Kiln first"), "{}", run[1].2);
+
+    installed(&game, "1.0.0-beta.1");
+    assert_eq!(due(&game).remove(0), ("horse".to_string(), String::new()));
+    let run = play(&s.0, &game, &beta1, None);
+    assert_eq!(ids(&run), [("lift", true), ("moon", false), ("plain", true)], "{run:?}");
+    assert_eq!(blob(&game, "lift").as_deref(), Some("cooked by 1.0.0-beta.1"));
+
+    installed(&game, "1.0.0-beta.2");
+    assert_eq!(ids(&play(&s.0, &game, &beta2, None)), [("moon", true)]);
+    installed(&game, "1.0.0");
+    assert_eq!(due(&game), pairs(&[("horse", ""), ("lift", ""), ("moon", ""), ("plain", "")]));
+    assert!(play(&s.0, &game, &release, None).is_empty());
+    assert_eq!(blob(&game, "horse").as_deref(), Some("cooked by 0.2.0-dev.33.28"));
+}
+
 /// A mod above the installed Kiln waits for the update: not cooked, and the player is told why.
 #[test]
 fn a_mod_above_the_installed_kiln_waits_for_the_update() {

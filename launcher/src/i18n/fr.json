@@ -5377,6 +5377,7 @@
       "reasonModChanged": "le mod a changé depuis sa dernière préparation",
       "reasonGameChanged": "le jeu a été mis à jour depuis sa dernière préparation",
       "reasonLastFailed": "sa dernière préparation a échoué",
+      "reasonNewerKiln": "il demande un Kiln plus récent que celui avec lequel il a été préparé",
       "reasonFilesGone": "ses fichiers préparés ont disparu ou ont été modifiés",
       "reasonAsked": "vous l'avez demandé",
       "notCookedText": "{name} :\n{error}",

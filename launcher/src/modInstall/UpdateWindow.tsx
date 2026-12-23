@@ -366,7 +366,7 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
                     <div className="k-mi-actions">
                       {retry && <Button size="s" data-deck-autofocus="" loading={busy === f.group} disabled={waits(f.group)} onClick={() => void again(f, null)}>{t("modInstall.tryAgain")}</Button>}
                       {asks && <Button size="s" loading={busy === f.group} disabled={waits(f.group)} onClick={() => void again(f, questionAbout(f))}>{t("modInstall.result.updateAnyway")}</Button>}
-                      {f.api && f.kiln && (
+                      {f.kiln && (
                         <BlockedActions at={at} blocked={{ kind: "kiln", id: f.group, name: f.names.join(", "), version: null, why: "needs-newer-kiln", message: "", api: f.api, pageUrl: null, kiln: f.kiln }} />
                       )}
                       {f.error.code === "hash_mismatch" && <PageLink url={pageOf(f)}>{t("modInstall.openPage")}</PageLink>}
