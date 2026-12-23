@@ -32,6 +32,7 @@ test("TaskProgress renders ongoing wording in English for active tasks", () => {
     ["Update Kiln 0.2.0 to 0.2.1", "Updating Kiln 0.2.0 to 0.2.1"],
     ["Repair Kiln 0.2.0", "Repairing Kiln 0.2.0"],
     ["Cook mods", "Cooking mods"],
+    ["Cook mods in the background", "Cooking mods in the background"],
     ["Installing a pack", "Installing a pack"],
     ["Syncing mods to srv", "Syncing mods to srv"],
     ["Updating srv (SteamCMD)", "Updating srv (SteamCMD)"],
@@ -69,6 +70,7 @@ test("TaskProgress translates active task titles in every built-in language", ()
     setLanguage(tag);
     for (const raw of [
       "Installing Kiln 0.2.0-dev",
+      "Cook mods in the background",
       "Preparing game art",
       "Extracting map art",
       "Preparing character art",

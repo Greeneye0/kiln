@@ -5950,6 +5950,7 @@
       "importingEditorArt": "Editor-Grafiken werden importiert",
       "importingMapAssets": "Kartendaten werden importiert",
       "cookingMods": "Mods werden gekocht",
+      "cookingModsBackground": "Mods werden im Hintergrund gekocht",
       "cookingMod": "{name} wird gekocht",
       "bootSnapshot": "Spieldaten für OnBoot-Mods werden vorbereitet",
       "updatingLauncher": "Launcher wird aktualisiert",

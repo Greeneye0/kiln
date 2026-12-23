@@ -7520,6 +7520,7 @@
       "importingEditorArt": "Importowanie grafik edytora",
       "importingMapAssets": "Importowanie zasobów mapy",
       "cookingMods": "Gotowanie modów",
+      "cookingModsBackground": "Gotowanie modów w tle",
       "cookingMod": "Gotowanie {name}",
       "bootSnapshot": "Przygotowywanie danych gry dla modów OnBoot",
       "updatingLauncher": "Aktualizowanie launchera",

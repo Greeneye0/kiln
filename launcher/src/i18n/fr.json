@@ -5983,6 +5983,7 @@
       "importingEditorArt": "Importation des images de l'éditeur",
       "importingMapAssets": "Importation des ressources de la carte",
       "cookingMods": "Cuisson des mods",
+      "cookingModsBackground": "Cuisson des mods en arrière-plan",
       "cookingMod": "Cuisson de {name}",
       "bootSnapshot": "Préparation des données de jeu pour les mods OnBoot",
       "updatingLauncher": "Mise à jour du lanceur",

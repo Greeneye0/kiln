@@ -59,7 +59,7 @@ test("the cook shows its progress as a task: the mod and then each line the tool
   await expect(play).toBeEnabled({ timeout: 10_000 });
   await play.click();
   await page.locator(".k-tray-btn").click();
-  const task = page.getByRole("dialog", { name: "Tasks" }).locator(".k-task", { hasText: "Cook mods" });
+  const task = page.getByRole("dialog", { name: "Tasks" }).locator(".k-task", { hasText: "Cooking mods" });
   await expect(task.locator(".k-task-msg")).toHaveText("Cooking New Items (1 of 1)", { timeout: 10_000 });
   await expect(task.locator(".k-task-msg")).toHaveText("New Items: kiln: cooking assets/cook.json (modelcook)", { timeout: 8_000 });
   await expect(task.locator(".k-task-pct")).toBeVisible();

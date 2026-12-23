@@ -7484,6 +7484,7 @@
       "importingEditorArt": "Importing editor art",
       "importingMapAssets": "Importing map assets",
       "cookingMods": "Cooking mods",
+      "cookingModsBackground": "Cooking mods in the background",
       "cookingMod": "Cooking {name}",
       "bootSnapshot": "Preparing game data for OnBoot mods",
       "updatingLauncher": "Updating the launcher",

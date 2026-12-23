@@ -6373,6 +6373,7 @@
       "importingEditorArt": "正在导入编辑器素材",
       "importingMapAssets": "正在导入地图资源",
       "cookingMods": "正在烘焙模组",
+      "cookingModsBackground": "正在后台烘焙模组",
       "cookingMod": "正在烘焙 {name}",
       "bootSnapshot": "正在为 OnBoot 模组准备游戏数据",
       "updatingLauncher": "正在更新启动器",

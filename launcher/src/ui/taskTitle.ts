@@ -20,6 +20,8 @@ const EXACT: Record<string, string> = {
   "Import map assets": "ui.taskTitles.importingMapAssets",
   "Cooking mods": "ui.taskTitles.cookingMods",
   "Cook mods": "ui.taskTitles.cookingMods",
+  "Cooking mods in the background": "ui.taskTitles.cookingModsBackground",
+  "Cook mods in the background": "ui.taskTitles.cookingModsBackground",
   "Game data for OnBoot mods": "ui.taskTitles.bootSnapshot",
   "Updating the launcher": "ui.taskTitles.updatingLauncher",
   "Update the launcher": "ui.taskTitles.updatingLauncher",

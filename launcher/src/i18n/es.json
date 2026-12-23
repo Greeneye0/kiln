@@ -5950,6 +5950,7 @@
       "importingEditorArt": "Importando arte del editor",
       "importingMapAssets": "Importando recursos del mapa",
       "cookingMods": "Cocinando mods",
+      "cookingModsBackground": "Cocinando mods en segundo plano",
       "cookingMod": "Cocinando {name}",
       "bootSnapshot": "Preparando datos del juego para mods OnBoot",
       "updatingLauncher": "Actualizando el launcher",

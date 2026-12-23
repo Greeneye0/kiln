@@ -5834,6 +5834,7 @@
       "importingEditorArt": "エディターの画像をインポート中",
       "importingMapAssets": "マップのアセットをインポート中",
       "cookingMods": "MOD をクック中",
+      "cookingModsBackground": "バックグラウンドで MOD をクック中",
       "cookingMod": "{name} をクック中",
       "bootSnapshot": "OnBoot MOD 用のゲームデータを準備中",
       "updatingLauncher": "ランチャーを更新中",

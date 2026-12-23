@@ -6200,6 +6200,7 @@
       "importingEditorArt": "Импортируем графику редактора",
       "importingMapAssets": "Импортируем ресурсы карты",
       "cookingMods": "Собираем моды",
+      "cookingModsBackground": "Собираем моды в фоне",
       "cookingMod": "Собираем {name}",
       "bootSnapshot": "Готовим данные игры для OnBoot-модов",
       "updatingLauncher": "Обновляем лаунчер",

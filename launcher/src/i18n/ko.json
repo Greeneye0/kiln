@@ -6095,6 +6095,7 @@
       "importingEditorArt": "편집기 아트 가져오는 중",
       "importingMapAssets": "지도 에셋 가져오는 중",
       "cookingMods": "모드 쿠킹 중",
+      "cookingModsBackground": "백그라운드에서 모드 쿠킹 중",
       "cookingMod": "{name} 쿠킹 중",
       "bootSnapshot": "OnBoot 모드용 게임 데이터 준비 중",
       "updatingLauncher": "런처 업데이트 중",
