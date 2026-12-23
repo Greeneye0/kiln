@@ -232,7 +232,7 @@ public sealed class EmfWindowsTests : IDisposable
         Assert.False(UiEngine.Key(new UiNative.Key { Size = 24, Vk = 0x72, Down = 1, Captured = 1 }));
         ConfirmPanel.ResetForTests();
         // while another screen sits on top: close_key does not close the window underneath
-        using (var cover = Ui.Screen("Cover", _ => { }))
+        using (var cover = global::Kiln.Ui.Screen("Cover", _ => { }))
         {
             cover.Open();
             Assert.True(cover.IsOpen);
