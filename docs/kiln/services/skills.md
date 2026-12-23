@@ -1225,6 +1225,7 @@ Skills.Register(new TalentTree
 var h = Skills.HolderOf(player);                                  // TalentHolder(SteamId, Entity) { Character }; HolderOf(characterKey) offline
 Skills.Unlock("mymod:talents", "a", h);                           // TalentResult(Ok, Reason, Level, Points)
 Skills.Lock / Respec / Grant(tree, h, points) / Points(tree, h) / State(tree, h) / LevelOf / Has(player, tree, node)
+var s = Skills.State("mymod:talents", h);                         // a copy: s.Levels, s.Granted, s.Revision; writing it changes nothing
 [Subscribe] void OnUnlocking(TalentUnlockingEvent e) { if (...) { e.Reason = "not yet"; e.Cancel(); } }
 [Subscribe] void OnChanged(TalentChangedEvent e) { ... }
 ```

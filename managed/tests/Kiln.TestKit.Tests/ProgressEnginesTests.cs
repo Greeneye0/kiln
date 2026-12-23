@@ -63,6 +63,26 @@ public sealed class ProgressEnginesTests
     }
 
     [Fact]
+    public void TheStateReadIsACopyThatChangesNothing()
+    {
+        var (kiln, ada) = Start();
+        using var _ = kiln;
+        var read = kiln.Run(() =>
+        {
+            var s = Skills.State("tk-progress:arts", Skills.HolderOf(ada.Entity));
+            s.Levels["core"] = 1;  // without spark and flare, and without the points
+            s.Granted = 40;
+            return s;
+        });
+        Assert.Equal("talents: 2 of 2 (0 spent); spark=0,flare=0,core=0,forbidden=0", Said(kiln.RunCommand(ada, "tks-state")));
+        kiln.RunCommand(ada, "tks-unlock spark");
+        Assert.False(read.Levels.ContainsKey("spark"));  // as it was when read
+        var now = kiln.Run(() => Skills.State("tk-progress:arts", Skills.HolderOf(ada.Entity)));
+        Assert.Equal((1, 1, 0), (now.Levels.Count, now.Levels["spark"], now.Granted));
+        Assert.True(now.Revision > read.Revision);
+    }
+
+    [Fact]
     public void AHandlerCanRefuseAnUnlock()
     {
         var (kiln, ada) = Start();

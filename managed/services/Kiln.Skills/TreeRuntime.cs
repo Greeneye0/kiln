@@ -7,7 +7,8 @@ using System.Text.Json.Nodes;
 
 namespace Kiln;
 
-/// <summary>A character's state in one tree, as stored in carried character data ("talents:&lt;tree id&gt;").</summary>
+/// <summary>A character's state in one tree, as stored in carried character data ("talents:&lt;tree id&gt;").
+/// <see cref="Skills.State(string, TalentHolder)"/> gives a copy of it: writing into one changes nothing.</summary>
 public sealed class TalentTreeState
 {
     /// <summary>node id -> level (1..MaxLevel); absent = locked.</summary>
@@ -21,6 +22,11 @@ public sealed class TalentTreeState
     public int LastGameTotal { get; set; }
     /// <summary>+1 per change.</summary>
     public long Revision { get; set; }
+
+    internal TalentTreeState Copy() => new()
+    {
+        Levels = new(Levels, Levels.Comparer), Granted = Granted, LastLevel = LastLevel, LastGameTotal = LastGameTotal, Revision = Revision,
+    };
 }
 
 /// <summary>A character's points in one tree.</summary>
@@ -496,12 +502,16 @@ public static partial class Skills
         SkillsInternals.Warn($"{e.Tree.Id}: imported state of {h} costs {pts.Spent} of {pts.Total} points: reset for free, as the game does at login");
     }
 
-    /// <summary>A character's state in a tree (live object; the player need not be online). Tick thread.</summary>
+    /// <summary>A character's state in a tree as it is now (the player need not be online). A copy since 1.0: writing into it
+    /// changes nothing, and it does not follow later changes. Change a state with
+    /// <see cref="Unlock(string, string, TalentHolder, bool)"/>, <see cref="Lock(string, string, TalentHolder, bool)"/>,
+    /// <see cref="Respec(string, TalentHolder, bool)"/> and <see cref="Grant(string, TalentHolder, int)"/>. Tick
+    /// thread.</summary>
     [TickThreadOnly]
     public static TalentTreeState State(string tree, TalentHolder holder)
     {
         Game.AssertTickThread();
-        return StateOf(Need(tree), holder);
+        return StateOf(Need(tree), holder).Copy();
     }
 
     /// <summary>A character's state in a tree, for a player in game: <see cref="State(string, TalentHolder)"/> with

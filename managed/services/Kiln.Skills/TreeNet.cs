@@ -328,7 +328,7 @@ internal static class TalentCommands
             c.Reply($"{tree.Name}: {r}");
             return;
         }
-        var s = Skills.State(tree.Id, h);
+        var s = Skills.StateOf(Skills.Need(tree.Id), h);  // only read here: no copy needed
         c.Reply($"{tree.Name}: {Skills.Points(tree.Id, h)}");
         foreach (var n in tree.Nodes)
             c.Reply($"  {n.Id}: {n.Name} {s.Levels.GetValueOrDefault(n.Id)}/{n.MaxLevel}, cost {n.Cost}" +
