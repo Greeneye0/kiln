@@ -1621,7 +1621,7 @@
         "help": "Placez des blocs loin d'un Autel de la Flamme. Ce que vous construisez hors des bases reste dans la sauvegarde."
       },
       "no_build_zones": {
-        "label": "Construire dans les zones interdites",
+        "label": "Construire en zone interdite",
         "help": "Construisez près des points d'intérêt, des donjons et des autels, là où le jeu refuse d'habitude."
       },
       "near_enemies": {
@@ -2417,7 +2417,7 @@
       "soft_both": "(on peut saisir d'autres valeurs)",
       "exact": "Valeur exacte",
       "exact_refused": "Ce réglage n'accepte pas cette valeur.",
-      "raw": "# Afficher l'ID brut"
+      "raw": "# ID brut"
     },
     "kiln": {
       "name": "Kiln",

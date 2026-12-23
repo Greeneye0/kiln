@@ -78,15 +78,15 @@ public sealed class HudFitTests
     [Fact]
     public void WordsThatFitKeepTheirSize()
     {
-        Assert.Equal(24, HudFit.Size(200, 274, 24, 20));
+        Assert.Equal(24, TextFit.SizeFor(200, 274, 24, 20));
         Assert.Equal((21f, false), HudFit.Switches(140, 40, 344, 1, 21));
     }
 
     [Fact]
     public void LongerWordsGetSmallerAndThenALineEach()
     {
-        Assert.Equal(22, HudFit.Size(290, 274, 24, 20));
-        Assert.Equal(20, HudFit.Size(900, 274, 24, 20));  // the caller cuts the rest
+        Assert.Equal(22, TextFit.SizeFor(290, 274, 24, 20));
+        Assert.Equal(20, TextFit.SizeFor(900, 274, 24, 20));  // the caller cuts the rest
         // Russian: 148 + 101 at 21 units, 228 pixels for both
         Assert.Equal((19f, false), HudFit.Switches(148, 101, 344, 1, 21));
         Assert.Equal((21f, true), HudFit.Switches(230, 120, 344, 1, 21));

@@ -701,10 +701,10 @@ internal static class HudArrange
                     var e = entry!;
                     // a long name (Russian's for Vitals) is smaller before it is cut
                     var room = x1 - x0 - k.U(70);
-                    var size = HudFit.Size(k.Measure(HudNames.Of(e), GameTextStyle.UiListName, 24).Width, room, 24, 20);
+                    var size = TextFit.SizeFor(k.Measure(HudNames.Of(e), GameTextStyle.UiListName, 24).Width, room, 24, 20);
                     var content = PageHud.RowOf(e, badge: false, k, room, size) with { Height = 60 };
                     var disabled = !e.HasRect || paused;
-                    using var type = ui.TokenOverride(Sized(k, GameTextStyle.UiListName, size));
+                    using var type = ui.TokenOverride(UiKit.Sized(k.Tokens, GameTextStyle.UiListName, size));
                     if (ui.ListRow("##kiln.hudarrange.r" + e.Key, content, new UiWidgetOptions { Selected = e.Key == c.Selected, Disabled = disabled, Compact = true }) && !disabled)
                         c.Select(e.Key);
                 }
@@ -721,16 +721,6 @@ internal static class HudArrange
                 ui.MeasureStyledText(KilnText.T("hudarrange.snap"), GameTextStyle.UiControl).Width, width, k.U(1),
                 k.Tokens.TypeOf(GameTextStyle.UiControl).Size);
 
-        private static readonly Dictionary<UiTypeToken, UiTokenOverride> Sizes = [];
-
-        // a style at a smaller size, for a widget that takes no size of its own
-        private static UiTokenOverride Sized(UiKit k, GameTextStyle style, float size)
-        {
-            var type = k.Tokens.TypeOf(style) with { Size = size };
-            if (Sizes.TryGetValue(type, out var o)) return o;
-            if (Sizes.Count >= 64) Sizes.Clear();
-            return Sizes[type] = new UiTokenOverride().SetType(style, type);
-        }
 
         // The selection's numbers: its place and scale with steppers, the hide and snap switches, a word for an inner part.
         private void DrawDetails(UiDraw ui, UiKit k, float x0, float y, float x1, (float Size, bool Stack) switches, bool paused)
@@ -772,7 +762,7 @@ internal static class HudArrange
             var hid = sel is { Layout.Hidden: true };
             k.At(x0, y);
             using (ui.PushVar(UiStyleVar.ItemSpacing, k.U(12), k.U(4)))
-            using (ui.TokenOverride(Sized(k, GameTextStyle.UiControl, switches.Size)))
+            using (ui.TokenOverride(UiKit.Sized(k.Tokens, GameTextStyle.UiControl, switches.Size)))
             {
                 if (ui.Toggle(KilnText.T("hudarrange.hidden") + "##kiln.hudarrange.hidden", ref hid, new UiWidgetOptions { Disabled = sel is not { Editable: true } || HudBarItems.IsBar(sel) || paused, Compact = true }))
                     c.ToggleHidden();
@@ -861,11 +851,6 @@ internal static class HudFit
     private const float Track = 46 + 6, Gap = 12;
     private const float LeastSwitchText = 18;
 
-    /// <summary>The text size at which words <paramref name="wide"/> pixels wide at <paramref name="full"/> units fit
-    /// <paramref name="room"/> pixels: a whole unit, never under <paramref name="least"/>.</summary>
-    internal static float Size(float wide, float room, float full, float least) =>
-        !(room > 0) || wide <= room ? full : Math.Clamp(MathF.Floor(full * room / wide), Math.Min(least, full), full);
-
     /// <summary>Two compact switches (Hidden in play, Snap) with words this wide (pixels at <paramref name="full"/> units) in
     /// <paramref name="width"/> pixels at <paramref name="unit"/> pixels a unit: the size of their words, and whether they
     /// need a line each even so (then at the full size).</summary>
@@ -873,7 +858,7 @@ internal static class HudFit
     {
         float room = width - (2 * Track + Gap) * unit, words = first + second;
         if (words <= room) return (full, false);
-        var size = Size(words, room, full, LeastSwitchText);
+        var size = TextFit.SizeFor(words, room, full, LeastSwitchText);
         return size > 0 && words * size / full <= room ? (size, false) : (full, true);
     }
 }

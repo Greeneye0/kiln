@@ -883,7 +883,7 @@
       "soft_both": "(si possono scrivere altri valori)",
       "exact": "Valore esatto",
       "exact_refused": "Non è un valore accettato da questa impostazione.",
-      "raw": "# Mostra l'ID grezzo"
+      "raw": "# ID grezzo"
     },
     "kiln": {
       "name": "Kiln",

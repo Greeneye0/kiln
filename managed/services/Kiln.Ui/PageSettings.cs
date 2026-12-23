@@ -939,9 +939,15 @@ internal sealed partial class PageSettings : IKilnPage
         var backItem = ui.LastItem;
         if (backItem.Focused) ctx.Focused("back");
         SettingsDraw.Text(ui, t, px + 32 * s, py + 39 * s - bh / 2, back, GameTextStyle.UiControl, backItem.Hovered ? UiToken.Ink : UiToken.CaptionGold);
-        // plates 16 and 17: the title's middle 91 units under the panel's top
-        var th = ui.MeasureStyledText(name, GameTextStyle.UiScreenTitle).Height;
-        SettingsDraw.Text(ui, t, px + 33 * s, py + 91 * s - th / 2, name, GameTextStyle.UiScreenTitle);
+        // plates 16 and 17: the title's middle 91 units under the panel's top; a name too long for the panel is smaller, then cut
+        var room = p.WindowWidth - 2 * 33 * s;
+        var full = t.TypeOf(GameTextStyle.UiScreenTitle).Size;
+        var size = TextFit.SizeFor(ui.MeasureStyledText(name, GameTextStyle.UiScreenTitle).Width, room, full, 26);
+        using (ui.TokenOverride(UiKit.Sized(t, GameTextStyle.UiScreenTitle, size)))
+        {
+            var th = ui.MeasureStyledText(name, GameTextStyle.UiScreenTitle).Height;
+            SettingsDraw.Text(ui, t, px + 33 * s, py + 91 * s - th / 2, SettingsDraw.Fit(ui, name, GameTextStyle.UiScreenTitle, room), GameTextStyle.UiScreenTitle);
+        }
     }
 
     // An owner's form that threw while it was drawn (a mod's settings of a shape the form mishandles, the player's report of

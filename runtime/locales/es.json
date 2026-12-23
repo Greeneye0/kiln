@@ -2417,7 +2417,7 @@
       "soft_both": "(puedes escribir otros valores)",
       "exact": "Valor exacto",
       "exact_refused": "Esta opción no admite ese valor.",
-      "raw": "# Mostrar el ID interno"
+      "raw": "# ID interno"
     },
     "kiln": {
       "name": "Kiln",

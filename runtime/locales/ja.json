@@ -1557,7 +1557,7 @@
     "off": "クリエイティブモードはオフです",
     "turn_off": "オフにする",
     "turn_on": "オンにする",
-    "admin_turns_on": "（管理者がオンにします: /creative on <you>）",
+    "admin_turns_on": "（管理者がオンにします: /creative on <自分の名前>）",
     "refused": "拒否されました: {reason}",
     "needs_creative": "クリエイティブモードが必要です。",
     "paused": "ゲームは一時停止中です: 再開したときに反映されます。",
@@ -2386,7 +2386,7 @@
       "soft_both": "（範囲外の値も入力できます）",
       "exact": "正確な値",
       "exact_refused": "この設定には使えない値です。",
-      "raw": "# 内部 ID を表示"
+      "raw": "# 内部 ID"
     },
     "kiln": {
       "name": "Kiln",
