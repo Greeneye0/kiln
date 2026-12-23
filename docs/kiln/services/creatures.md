@@ -660,6 +660,16 @@ binder, one claim under `owner`: [villager-combat.md](villager-combat.md#native)
 `VillagerCombat.ClearTarget`). Game-state functions return
 `KILN_ERR_WRONG_THREAD` off the tick thread. Native plugins: `api->service({"kiln.creatures", 14}, 1)` in `on_ready`.
 
+**The graph numbers (since 0.2.0-dev.33.28).** Appended after `target_forget`; the three rows between, `control_target`,
+`rules_job_handler_get` and `rules_job_handlers`, are 1.0's and answer `KILN_ERR_UNAVAILABLE` in this release.
+`header.size` >= 512: `graph_input_hold`, `graph_input_set`, `graph_input_release`, `graph_input_hold_state` (tick; a
+number a mod holds in a creature's graph, written behind the game's own by the same After stage as the held states),
+`graph_input_get`, `graph_state_get` and `graph_of` (tick; what the graph got in the last step, and which graph it is);
+`anim_state_set` with `KILN_ANIM_STATE_RESTART_SHOWN` begins the shown state again and holds nothing. `header.size` >=
+536, on a game client, any thread: `graph_input_show`, `graph_input_hide` and `graph_screen_get`, the same for one
+screen's own copy, by a Before stage on `client_update_animation_graph_2`. In C#: `ActorAnimations`
+([animations.md](../modding/animations.md#a-creatures-numbers-from-c)).
+
 **The formula values (since 0.2.0-dev.32.17).** `KilnCreaturesStatus` ends with `health_growth_per_level` and
 `attribute_points_per_level`: the two numbers of the game's creature formulas that are in its code, not its data
 (MaxHealth's growth per level, `(1 + level x growth)^4`; a player's expected attribute points per level in an attack's
@@ -676,6 +686,9 @@ Idle (no subscribers, no changes): two mid hooks that load one atomic, one Pre c
 map, and the marks program returning at once. With state-event subscribers: a thread-local store per HandleCondition
 and a locked push per SetState (a few per second per active creature). Each creature with state costs one entity-record
 lookup per Pre (despawn check) plus one slot lookup per private copy.
+Graph numbers and held states: nothing until a mod holds one; then a look through the entity ids of each slice of
+`locomotion_animation`, and the game's iterator only over slices with such a creature. The same goes on a game client for
+the creatures a mod shows a number on or asks about with `graph_screen_get`.
 
 ## Test
 
