@@ -13,6 +13,7 @@
 //   sampler-fault  GetComponent answers another size in a world: the follow profile off until the next world
 //   follow-refresh mid_select refreshes follow targets post-SimStep on ticked == 0 and ticked == 1 frames
 //   follow-transitions FOLLOW_HEADING turning, renewal update, late-join target arrival, blend-out teardown & world 2
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -21,6 +22,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "services/kiln_camera.h"
@@ -62,6 +64,10 @@ const std::map<std::string, int64_t> kConstants = {
     {"camera/render.pose_block2", 4616904},  {"camera/render.pose_tail", 4616920},    {"camera/render.near", 4616928},
     {"camera/render.far", 4616932},          {"camera/render.selected_fov", 4616936}, {"camera/render.proj_aspect", 4625336},
     {"camera/render.proj_near", 4625340},    {"camera/render.proj_far", 4625344},     {"camera/render.proj_fov", 4625348},
+    // the client world's cells (voxel_source.cpp), small numbers of this test's own
+    {"build/grid.interface", 0x40},          {"build/wrapper.world", 0x08},           {"build/voxel.level", 6},
+    {"build/world.initialized", 0x10},       {"build/world.store", 0x18},             {"build/store.unavailable", 0x20},
+    {"build/world.origin", 0x30},            {"build/world.levels", 0x80},            {"build/level.stride", 0x40},
 };
 
 // ---- kiln.hooks (owner observer) + kiln.gate.functions (real GameFunctionsCore) ----
@@ -210,6 +216,55 @@ void fake_get_component(Slice* out, uintptr_t world, uint32_t hash, uint32_t ent
     }
 }
 
+// ---- ecs::VoxelGrid of the client world: 128 m each way round the origin, half-metre cells, two tiles along x and z ----
+constexpr int32_t kTile = 128;
+constexpr float kBaseSize = 32.0f;     // of level 0: 32 / 2^6 = 0.5 m
+uint8_t grid_mem[0x100], wrapper_mem[0x40], voxels_mem[0x400], store_mem[0x40];
+int32_t wall_from_z = INT32_MIN, wall_to_z = INT32_MIN;  // world cells: a wall across all x and y between them
+bool cells_ready = true, cells_there = true;
+uint32_t cell_reads = 0, cells_asked = 0;
+struct CellRequest {
+    uint16_t* data;
+    uint64_t count;
+    uint32_t dims[3], level;
+    int32_t origin[3];
+    uint32_t pad;
+};
+bool fake_cells_ready(void* wrapper, const float* at) {
+    CHECK(wrapper == wrapper_mem && (reinterpret_cast<uintptr_t>(at) & 15) == 0);
+    CHECK(at[0] >= -64 && at[0] < 64 && at[2] >= -64 && at[2] < 64);
+    ++cells_asked;
+    return cells_ready;
+}
+bool fake_cells_read(const CellRequest* r, void* wrapper) {
+    CHECK(wrapper == wrapper_mem && cells_ready && r->count == 512 && r->level == 6 && r->dims[0] == 8 && r->dims[1] == 8 && r->dims[2] == 8);
+    for (int a = 0; a < 3; ++a) CHECK(r->origin[a] >= 0 && r->origin[a] % 8 == 0);
+    CHECK(r->origin[0] < 2 * kTile && r->origin[2] < 2 * kTile);
+    ++cell_reads;
+    for (uint32_t i = 0; i < 512; ++i) {
+        const int32_t z = r->origin[2] + static_cast<int32_t>(i / 64);
+        r->data[i] = z >= wall_from_z && z < wall_to_z ? 0xff05 : 0;  // full of the terrain's material 5
+    }
+    return true;
+}
+template <class T> void poke(uint8_t* at, T v) { std::memcpy(at, &v, sizeof v); }
+void make_grid() {
+    poke(grid_mem + 0x40, reinterpret_cast<uintptr_t>(wrapper_mem));
+    poke(grid_mem + 0x48, reinterpret_cast<uintptr_t>(&fake_cells_read));
+    poke(grid_mem + 0x58, reinterpret_cast<uintptr_t>(&fake_cells_ready));
+    poke(wrapper_mem + 0x08, reinterpret_cast<uintptr_t>(voxels_mem));
+    poke(voxels_mem + 0x10, uint32_t(1));
+    poke(voxels_mem + 0x18, reinterpret_cast<uintptr_t>(store_mem));
+    const float origin[3] = {-64, 0, -64};
+    std::memcpy(voxels_mem + 0x30, origin, sizeof origin);
+    const uint32_t level[4] = {kTile, kTile, 2, 2};
+    std::memcpy(voxels_mem + 0x80 + 6 * 0x40, level, sizeof level);
+}
+uintptr_t KILN_CALL singleton(uintptr_t w, KilnStr name) {
+    CHECK(w == kWorld && str(name) == "ecs::VoxelGrid");
+    return cells_there ? reinterpret_cast<uintptr_t>(grid_mem) : 0;
+}
+
 // ---- the core ----
 const KilnCameraApi* camera = nullptr;
 std::vector<std::pair<KilnWorldEventFn, void*>> world_subs;
@@ -231,7 +286,10 @@ KilnResult KILN_CALL publish(KilnOwner, KilnStr name, const void* t) {
     camera = static_cast<const KilnCameraApi*>(t);
     return KILN_OK;
 }
-bool KILN_CALL feature(KilnStr name) { return !(scenario == "pose-row-off" && str(name) == "camera.local_pose"); }
+bool KILN_CALL feature(KilnStr name) {
+    const std::string n = str(name);
+    return !(scenario == "pose-row-off" && n == "camera.local_pose") && !(scenario == "no-cells" && n == "build.read");
+}
 void KILN_CALL log(KilnOwner, int32_t, KilnStr) {}
 uint32_t KILN_CALL side() { return KILN_SIDE_CLIENT; }
 bool KILN_CALL on_thread(uint32_t kind) { return kind == KILN_WORLD_CLIENT || kind == KILN_WORLD_SERVER; }
@@ -253,6 +311,9 @@ KilnResult KILN_CALL symbol(KilnStr name, uintptr_t* out) {
     if (n == "camera/RenderFovSelected") return *out = kSelectAt, KILN_OK;
     if (n == "camera/VisualFrameReady" && scenario != "no-capture") return *out = kCaptureAt, KILN_OK;
     if (n == "GetComponent") return *out = reinterpret_cast<uintptr_t>(&fake_get_component), KILN_OK;
+    if (n == "build/VoxelGridRead") return *out = reinterpret_cast<uintptr_t>(&fake_cells_read), KILN_OK;
+    if (n == "build/VoxelGridReady") return *out = reinterpret_cast<uintptr_t>(&fake_cells_ready), KILN_OK;
+    if (n == "build/voxel.base_size") return *out = reinterpret_cast<uintptr_t>(&kBaseSize), KILN_OK;
     return KILN_ERR_NOT_FOUND;
 }
 KilnResult KILN_CALL constant(KilnStr name, int64_t* out) {
@@ -351,7 +412,9 @@ uint64_t local_bits() {
     return m;
 }
 
-constexpr uint64_t kWrites = KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE;
+// what goes with the follow profile: without its target's position there is nothing to keep clear of rock, and no speed
+constexpr uint64_t kFollow = KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT;
+constexpr uint64_t kWrites = KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_SHAKE | KILN_CAMERA_CAP_LOCAL_KICK | kFollow;
 
 }  // namespace
 
@@ -371,6 +434,7 @@ int main(int argc, char** argv) {
     if (scenario == "bad-reflection") t_rt.size = 160;
     set_transform(render_transform, 0, 1, 0);
     set_transform(horse_transform, 10, 0, 0);
+    make_grid();
 
     kiln::gate::GameFunctionsEnv env{};
     env.side = KILN_SIDE_CLIENT;
@@ -417,6 +481,7 @@ int main(int argc, char** argv) {
     api.subscribe_world_tick = &sub_tick;
     api.symbol = &symbol;
     api.constant = &constant;
+    api.singleton = &singleton;
     KilnPluginInfo info{};
     CHECK(kiln_plugin_main(&api, kService, &info) == KILN_OK);
     CHECK(camera && client_pre && info.on_ready);
@@ -429,7 +494,7 @@ int main(int argc, char** argv) {
         CHECK(hooks.empty());
         CHECK(local_bits() == 0);
         const uint32_t reason = scenario == "no-mid2" ? KILN_CAP_REASON_SERVICE_OLDER : KILN_CAP_REASON_SYMBOL_MISSING;
-        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.rendered_snapshot"}) unavailable(r, reason);
+        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer", "camera.local_motion", "camera.local_tilt", "camera.local_kick", "camera.rendered_snapshot"}) unavailable(r, reason);
         v.size = sizeof v;
         CHECK(camera->get_visual(&v, &why) == KILN_ERR_UNAVAILABLE);
         std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
@@ -438,7 +503,7 @@ int main(int argc, char** argv) {
     if (scenario == "no-capture") {
         CHECK(hooks.size() == 1 && hooks[0].at == kSelectAt);
         CHECK(local_bits() == 0);
-        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.rendered_snapshot"})
+        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer", "camera.local_motion", "camera.local_tilt", "camera.local_kick", "camera.rendered_snapshot"})
             unavailable(r, KILN_CAP_REASON_SYMBOL_MISSING, "camera/VisualFrameReady");
         std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
         return 0;
@@ -455,7 +520,7 @@ int main(int argc, char** argv) {
         KilnCameraLease lease = 0;
         CHECK(camera->apply(kAuthor, &q, &lease, &on_done, &d) == KILN_ERR_UNAVAILABLE && !lease);
         CHECK(local_bits() == KILN_CAMERA_CAP_RENDERED_SNAPSHOT);
-        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake"})
+        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer", "camera.local_motion", "camera.local_tilt", "camera.local_kick"})
             unavailable(r, scenario == "no-client" ? KILN_CAP_REASON_SERVICE_MISSING : KILN_CAP_REASON_SERVICE_OLDER, "kiln.client");
         std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
         return 0;
@@ -464,27 +529,112 @@ int main(int argc, char** argv) {
     if (scenario == "bad-reflection" || scenario == "pose-row-off") {
         if (scenario == "bad-reflection") {
             // a path and a shake read no position: only the follow profile needs the sampler
-            CHECK(local_bits() == ((kWrites & ~KILN_CAMERA_CAP_LOCAL_PROFILE) | KILN_CAMERA_CAP_RENDERED_SNAPSHOT));
-            unavailable("camera.local_profile", KILN_CAP_REASON_SYMBOL_MISSING, "RenderTransform");
+            CHECK(local_bits() == ((kWrites & ~kFollow) | KILN_CAMERA_CAP_RENDERED_SNAPSHOT));
+            for (const char* r : {"camera.local_profile", "camera.local_closer", "camera.local_motion", "camera.local_tilt"}) unavailable(r, KILN_CAP_REASON_SYMBOL_MISSING, "RenderTransform");
             for (const char* r : {"camera.local_pose", "camera.local_shake"}) available(r);
         } else {
-            CHECK(local_bits() == (kWrites & ~KILN_CAMERA_CAP_LOCAL_POSE) + KILN_CAMERA_CAP_RENDERED_SNAPSHOT);
-            unavailable("camera.local_pose", KILN_CAP_REASON_SYMBOL_MISSING, "camera.local_pose");
+            // no place of the camera to write: no push either
+            CHECK(local_bits() == (kWrites & ~(KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_KICK)) + KILN_CAMERA_CAP_RENDERED_SNAPSHOT);
+            for (const char* r : {"camera.local_pose", "camera.local_kick"}) unavailable(r, KILN_CAP_REASON_SYMBOL_MISSING, "camera.local_pose");
             available("camera.local_profile");
         }
         std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
         return 0;
     }
-    for (const char* r : {"camera.local_pose", "camera.local_profile", "camera.local_shake"}) available(r);
-    CHECK(local_bits() == (kWrites | KILN_CAMERA_CAP_RENDERED_SNAPSHOT));
+    for (const char* r : {"camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_motion", "camera.local_tilt", "camera.local_kick"}) available(r);
+    if (scenario == "no-cells") {
+        // terrain cannot be read on this build: only staying clear of it is off, and a profile that asks for it still works
+        CHECK(local_bits() == ((kWrites & ~KILN_CAMERA_CAP_LOCAL_CLOSER) | KILN_CAMERA_CAP_RENDERED_SNAPSHOT));
+        unavailable("camera.local_closer", KILN_CAP_REASON_SYMBOL_MISSING, "build.read");
+    } else {
+        available("camera.local_closer");
+        CHECK(local_bits() == (kWrites | KILN_CAMERA_CAP_RENDERED_SNAPSHOT));
+    }
 
     world_event(KILN_WORLD_STARTED, 1);
+    if (scenario == "closer" || scenario == "no-cells") {
+        // The camera is asked 8 m behind the horse at z 0, 2 m up: z -8. A wall fills the cells from z -6 to -4 (its near
+        // face at -4): the camera stops with its 0.3 m ball touching it.
+        wall_from_z = 116, wall_to_z = 120;  // (-6 + 64) / 0.5 and (-4 + 64) / 0.5
+        KilnCameraRequest fq{};
+        fq.size = sizeof fq;
+        fq.endpoint = KILN_CAMERA_LOCAL_VISUAL;
+        fq.parts = KILN_CAMERA_PROFILE;
+        fq.duration_ms = 60000;
+        fq.profile.size = sizeof fq.profile;
+        fq.profile.follow_entity = 5;
+        fq.profile.distance = 8.0f;
+        fq.profile.offset_world_y = 2.0f;
+        fq.profile.rotation_mode = KILN_CAMERA_FREE_ORBIT;
+        fq.profile.rotation[3] = 1.0f;
+        fq.profile.collision_policy = KILN_CAMERA_COLLISION_NONE;
+        Done none, closer;
+        KilnCameraLease held = 0;
+        CHECK(camera->apply(kAuthor, &fq, &held, &on_done, &none) == KILN_OK && held);
+        pre();
+        frame();
+        v.size = sizeof v;
+        CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
+        CHECK(std::fabs(v.pose.position[2] + 8.0) < 1e-6 && v.held_closer_metres == 0);
+        CHECK(!cells_asked && !cell_reads);  // nobody asked to stay clear of anything: the cells are not looked at
+        fq.profile.collision_policy = KILN_CAMERA_COLLISION_CLOSER;
+        fq.closer = KilnCameraCloser{0.3f, 1.5f, 0, 0};
+        pre();  // the first one's answer: an update of a lease that is still waiting for its frame would replace it
+        CHECK(camera->update(kAuthor, held, KILN_CAMERA_PRESERVE_TIMELINE, &fq, &on_done, &closer) == KILN_OK);
+        pre();
+        frame();
+        pre();
+        CHECK(none.seen && none.r.ok && closer.seen && closer.r.ok);
+        CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
+        if (scenario == "no-cells") {
+            CHECK(std::fabs(v.pose.position[2] + 8.0) < 1e-6 && v.held_closer_metres == 0 && !cell_reads);
+            std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
+            return 0;
+        }
+        // the cells' fill is read between their centres: the face lies at -4 within half a cell
+        CHECK(v.pose.position[2] > -4.0 && v.pose.position[2] < -3.0 && std::fabs(v.pose.position[1] - 2.0) < 1e-6);
+        CHECK(std::fabs(v.held_closer_metres - (v.pose.position[2] + 8.0)) < 1e-4);
+        CHECK(cell_reads > 0 && cell_reads < 32 && cells_asked == cell_reads);
+        std::printf("  a wall at -4 m: the camera stands at %.3f m, held %.3f m, %u blocks read\n", v.pose.position[2], v.held_closer_metres, cell_reads);
+        // the next frame knows the blocks
+        const uint32_t before = cell_reads;
+        frame();
+        CHECK(cell_reads == before);
+
+        // a caller of the released size gets its 96 bytes and nothing after them
+        KilnCameraVisual old;
+        std::memset(&old, 0x5a, sizeof old);
+        old.size = KILN_CAMERA_VISUAL_V1_BYTES;
+        CHECK(camera->get_visual(&old, &why) == KILN_OK && old.valid == 1 && old.size == KILN_CAMERA_VISUAL_V1_BYTES);
+        CHECK(std::fabs(old.pose.position[2] - v.pose.position[2]) < 1e-3);
+        uint8_t rest[sizeof old - KILN_CAMERA_VISUAL_V1_BYTES];
+        std::memcpy(rest, reinterpret_cast<const uint8_t*>(&old) + KILN_CAMERA_VISUAL_V1_BYTES, sizeof rest);
+        for (const uint8_t b : rest) CHECK(b == 0x5a);
+
+        // the next world has no grid yet (it is still loading), then one whose tiles are not there yet, then all of it
+        Done over;
+        CHECK(camera->end(kAuthor, held, &on_done, &over) == KILN_OK);
+        world_event(KILN_WORLD_STOPPING, 1);
+        world_event(KILN_WORLD_STARTED, 2);
+        cells_there = false;
+        Done again;
+        CHECK(camera->apply(kAuthor, &fq, &held, &on_done, &again) == KILN_OK && held);
+        pre();
+        frame();
+        CHECK(camera->get_visual(&v, &why) == KILN_OK && std::fabs(v.pose.position[2] + 8.0) < 1e-6 && cell_reads == before);
+        cells_there = true, cells_ready = false;
+        frame();
+        CHECK(camera->get_visual(&v, &why) == KILN_OK && std::fabs(v.pose.position[2] + 8.0) < 1e-6 && cell_reads == before);
+        available("camera.local_closer");
+        std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
+        return 0;
+    }
     if (scenario == "sampler-fault") {
         component_size = 160;  // the component is not the checked size any more
         pre();
-        CHECK(local_bits() == ((kWrites & ~KILN_CAMERA_CAP_LOCAL_PROFILE) | KILN_CAMERA_CAP_RENDERED_SNAPSHOT));
+        CHECK(local_bits() == ((kWrites & ~kFollow) | KILN_CAMERA_CAP_RENDERED_SNAPSHOT));
         for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_shake"}) available(r);
-        unavailable("camera.local_profile", KILN_CAP_REASON_FAULTED, "next world");
+        for (const char* r : {"camera.local_profile", "camera.local_closer", "camera.local_motion", "camera.local_tilt"}) unavailable(r, KILN_CAP_REASON_FAULTED, "next world");
         // the next world starts healthy
         component_size = 176;
         world_event(KILN_WORLD_STOPPING, 1);
@@ -544,6 +694,27 @@ int main(int argc, char** argv) {
             CHECK(std::fabs(v.pose.position[0] - xs[i]) < 1e-6 && std::fabs(v.pose.position[1] - 2.0) < 1e-6 && std::fabs(v.pose.position[2] - (-4.0)) < 1e-6);
         }
 
+        // What the horse's own movement adds comes from those same reads: at 60 m/s (on the real clock) the camera falls 2 m
+        // back and turns around a point 3 m ahead.
+        fq.motion.speed_row_count = 2;
+        fq.motion.speed_rows[0] = {0, 0, 0, 0}, fq.motion.speed_rows[1] = {40, 2, 0, 0};
+        fq.motion.lead_seconds = 0.1f, fq.motion.lead_most_metres = 3;
+        Done fm;
+        CHECK(camera->update(kAuthor, flease, KILN_CAMERA_PRESERVE_TIMELINE, &fq, &on_done, &fm) == KILN_OK);
+        pre();
+        const auto start = std::chrono::steady_clock::now();
+        bool there = false;
+        for (int i = 0; i < 2000 && !there; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(3));
+            const double horse_x = 11 + 60 * std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            set_transform(horse_transform, horse_x, 0, 0);
+            if (i % 2) pre();
+            frame();
+            CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
+            there = v.target_speed > 45 && v.target_speed < 80 && std::fabs(v.pose.position[0] - horse_x - 3) < 1e-3 && std::fabs(v.pose.position[2] + 6.0) < 1e-3;
+        }
+        CHECK(fm.seen && fm.r.ok && there);
+
         // Dismount / clear_follow (camera->end): stops render-path GetComponent calls immediately.
         Done fend;
         CHECK(camera->end(kAuthor, flease, &on_done, &fend) == KILN_OK);
@@ -586,7 +757,7 @@ int main(int argc, char** argv) {
         component_size = 160;
         set_transform(horse_transform, 12.0, 0, 0);
         frame();
-        CHECK(local_bits() == ((kWrites & ~KILN_CAMERA_CAP_LOCAL_PROFILE) | KILN_CAMERA_CAP_RENDERED_SNAPSHOT));
+        CHECK(local_bits() == ((kWrites & ~kFollow) | KILN_CAMERA_CAP_RENDERED_SNAPSHOT));
         CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
         CHECK(std::fabs(v.pose.position[0] - 0.0) < 1e-6 && std::fabs(v.pose.position[1] - 1.7) < 1e-6);  // stock pose
         const uint64_t hf = horse_reads;
@@ -666,18 +837,19 @@ int main(int argc, char** argv) {
         pre();
         CHECK(d_upd.seen && d_upd.r.ok && d_upd.r.revision == 2);
 
-        // 5. End with blend_out_ms > 0 while horse despawns mid-blend-out: zero GetComponent calls, stays off stock pose.
+        // 5. End with blend_out_ms > 0 while horse despawns mid-blend-out: one GetComponent call that finds it gone (the view
+        //    moves along with a horse that is there), then none; stays off stock pose.
         Done d_end;
         CHECK(camera->end(kAuthor, lease, &on_done, &d_end) == KILN_OK);
         horse_present = false;
         const uint64_t hr = horse_reads, pr = player_reads;
         frame();
-        CHECK(horse_reads == hr && player_reads == pr);
+        CHECK(horse_reads == hr + 1 && player_reads == pr);
         CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
         CHECK(v.pose.position[0] > 3.5);  // still near (4, 2, 0) at start of blend-out, not snapped to stock (0, 1.7, 0)
 
         pre();
-        CHECK(horse_reads == hr);  // Pre must also stop sampling the released target.
+        CHECK(horse_reads == hr + 1);  // Pre must also stop sampling the target that is gone.
 
         // 6. World teardown clears mid-blend-out camera cleanly, and World 2 starts healthy.
         world_event(KILN_WORLD_STOPPING, 1);
@@ -702,7 +874,7 @@ int main(int argc, char** argv) {
 
     // get_visual: arguments, then no frame yet
     pre();
-    v.size = sizeof v - 1;
+    v.size = KILN_CAMERA_VISUAL_V1_BYTES - 1;
     CHECK(camera->get_visual(&v, &why) == KILN_ERR_INVALID_ARGUMENT);
     v.size = sizeof v;
     CHECK(camera->get_visual(&v, nullptr) == KILN_ERR_INVALID_ARGUMENT);

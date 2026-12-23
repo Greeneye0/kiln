@@ -10,7 +10,9 @@
     modelcook.py visual --base-template GUID --model GUID --guid GUID --assets DIR [--name NAME] [--stem S]
     modelcook.py validate DIR/cooked/NAME.bin [--blob NAME.blob] [--against GUID] [--gltf IN.gltf]
     modelcook.py looks MODDIR [--mod ID] [--update-manifest] [--check]
-                                         the looks a mod's blocks/*.json name, for a mod with no assets/cook.json of modelcook's (that recipe cooks them itself)
+                                         the looks a mod's blocks/*.json name, for a mod with no assets/cook.json of modelcook's (that recipe cooks them itself);
+                                         for a body or animation with files that no recipe cooks, writes assets/cook.json and cooks it
+                                         (in the author's project only: an installed mod's own files stay as they are)
     modelcook.py skeleton OUT.glb [--body male|female|none]
                                          the player's skeleton to weight against, from your own game, with a body to model around: it stays on your machine
 
@@ -37,7 +39,7 @@ sys.path.insert(0, str(HERE.parent / "kfc"))
 sys.path.insert(0, str(HERE.parent / "animcook"))
 
 from anicook import blocks as B  # noqa: E402
-from cook import gltf, recipe, skin, steps  # noqa: E402
+from cook import cookpaths, gltf, recipe, skin, steps  # noqa: E402
 from cook.validate import validate  # noqa: E402
 from kfc.archive import Kfc  # noqa: E402
 from kfc.cli import DEFAULT_GAME, _exe_for  # noqa: E402
@@ -150,7 +152,8 @@ def cmd_cook(a):
                                     material=a.material, material_map=mm, pixel_sizes=a.pixel_size, stem=a.stem,
                                     target=steps.game_target(k, t, a.skeleton) if a.skeleton else None, global_scale=a.global_scale)
     _write(a.assets, files, entries)
-    (Path(a.assets) / "cooked" / f"{Path(r['bin']).stem}.report.json").write_text(json.dumps(r, indent=2) + "\n")
+    said = cookpaths.private(r, Path(a.assets) / "cook.json", Path(a.game).expanduser())
+    (Path(a.assets) / "cooked" / f"{Path(r['bin']).stem}.report.json").write_text(json.dumps(said, indent=2) + "\n")
     print(json.dumps({x: r[x] for x in ("guid", "mode", "bin", "bin_size", "blob_size", "ok", "checks")}, indent=2))
     return 0 if r["ok"] else 1
 
@@ -176,6 +179,45 @@ def cmd_validate(a):
     return 0 if r["ok"] else 1
 
 
+def _runs_animcook(mod_dir):
+    """A recipe of the mod runs the animation cook, so its blocks' bodies and animations are cooked (a modelcook recipe takes their steps in)."""
+    for f in mod_dir.glob("*/cook.json"):
+        try:
+            doc = json.loads(f.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue  # its own cook says what is wrong with it
+        if not isinstance(doc, dict):
+            continue
+        if doc.get("tool", recipe.TOOL) in ("animcook", recipe.TOOL) or any(st.get("tool") == "animcook" for st in doc.get("steps", [])):
+            return True
+    return False
+
+
+def _creature(a, real):
+    """A body or an animation with files in blocks/*.json and no recipe that cooks it: writes assets/cook.json (or makes the one of the
+    sound blocks, soundcook `blocks`, run the animation cook too) and cooks it. A recipe of the modder's own is not rewritten, and neither is an installed mod (cmd_looks)."""
+    if real.exists():
+        doc = json.loads(real.read_text(encoding="utf-8-sig"))
+        sounds = set(doc.get("blockSounds", []))
+        if doc.get("tool") != "soundcook" or any(f"{st.get('op')}:{st.get('name')}" not in sounds for st in doc.get("steps", [])):
+            print(f"{real}: blocks/*.json have a body or an animation with files, and no recipe here runs the animation cook. In this file set "
+                  "\"tool\": \"animcook\", and give each step it has a \"tool\" of its own (\"soundcook\" for a sound or a cue).")
+            return 1
+        doc.update(tool="animcook", steps=[{"tool": "soundcook", **st} for st in doc["steps"]])
+    else:
+        doc = {"format": 1, "tool": "animcook", "out": "cooked", "steps": [], **({"mod": a.mod} if a.mod else {})}
+    if a.check:
+        print("cook needed")
+        return 1
+    if real.parent.is_symlink():
+        raise recipe.RecipeError(f"{real.parent} is a link. A cook writes into the mod's own folders only, never through a link")
+    cookpaths.write(real, (json.dumps(doc, indent=2) + "\n").encode())
+    print(f"written {real}: it cooks the bodies and animations of blocks/*.json (keep it with the mod)")
+    import subprocess
+    cmd = [sys.executable] + (["-I"] if sys.flags.isolated else []) + [str(DISPATCH["animcook"]), "--game", str(a.game)] + (["--exe", a.exe] if a.exe else [])
+    return subprocess.run(cmd + ["recipe", str(real)] + (["--update-manifest"] if a.update_manifest else [])).returncode
+
+
 def cmd_looks(a):
     mod_dir = Path(a.mod_dir)
     real = mod_dir / "assets" / "cook.json"
@@ -185,7 +227,13 @@ def cmd_looks(a):
     path, doc = recipe.looks_recipe(mod_dir, a.mod)
     # the steps name the mod's files from assets/, which a mod with only blocks may not have yet
     path.parent.mkdir(parents=True, exist_ok=True)
-    if not recipe.own_steps(recipe.load(path, doc)):
+    asked = recipe.load(path, doc)
+    if "animcook" in recipe.other_tools(asked) and not _runs_animcook(mod_dir):
+        if not cookpaths.installed(real):
+            return _creature(a, real)
+        print("blocks/*.json have a body or an animation with files, and no recipe of the mod cooks it: only its author can add one "
+              "(kiln cook in the mod's project writes assets/cook.json, which the mod then ships)")
+    if not recipe.own_steps(asked):
         print("no looks")
         return 0
     if a.check:
@@ -258,7 +306,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         return {"recipe": cmd_recipe, "cook": cmd_cook, "visual": cmd_visual, "validate": cmd_validate, "skeleton": cmd_skeleton, "looks": cmd_looks}[a.cmd](a)
-    except (steps.StepError, recipe.RecipeError, steps.RM.CookError, gltf.GltfError, skin.SkinError) as e:
+    except (steps.StepError, recipe.RecipeError, steps.RM.CookError, gltf.GltfError, skin.SkinError, cookpaths.Refused) as e:
         print(f"modelcook: {e}", file=sys.stderr)
         return 2
 

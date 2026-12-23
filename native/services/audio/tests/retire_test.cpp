@@ -61,6 +61,7 @@ bool g_sound_stop(uint32_t instance, int64_t fade_ns) {
 }
 bool g_sound_set_volume(uint32_t, float, int64_t) { return true; }
 bool g_sound_set_position(uint32_t, const int64_t[3]) { return true; }
+bool g_sound_set_pitch(uint32_t, float) { return true; }
 bool g_sound_is_playing(uint32_t, bool* out) { return *out = true, true; }
 bool g_entity_position(uintptr_t, KilnEntity, KilnVec3*) { return false; }
 bool g_vo_request(uintptr_t, const uint8_t guid[16], KilnEntity) {
@@ -100,6 +101,7 @@ bool stopped_with(uint32_t instance, int64_t fade) {
 
 bool vibration_container_test();
 bool vibration_lifecycle_test();
+bool game_sounds_test();
 
 int main() {
     using namespace kau;
@@ -150,6 +152,7 @@ int main() {
 
     check(vibration_container_test(), "the vibration tap identifies the container independently of the clip");
     check(vibration_lifecycle_test(), "the vibration tap cleans up on self-unsubscribe/fault, keeps tokens monotonic, and skips reporting empty sweeps");
+    check(game_sounds_test(), "a game sound start names whose it is, and a subscriber may change its volume");
     std::printf("audio retire_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

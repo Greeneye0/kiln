@@ -676,6 +676,7 @@ internal static partial class Compiler
         var fields = new Dictionary<string, object>();
         if (sheltered is { } roof) fields["requiresSheltered"] = roof;
         if (r.Comfort is { } comfort) fields["comfortLevel"] = comfort;
+        RecipeKnowledge.Require(ctx, low, r.Unlock, $"{path}.unlock", fields);
         var props = NeededProps(ctx, r.NeedsProps, $"{path}.needsProps", out var waiting);
         if (props == null)
         {

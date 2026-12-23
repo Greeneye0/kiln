@@ -255,7 +255,7 @@ class RecipeTests(unittest.TestCase):
         self.assertTrue(r["ok"], json.dumps(r["steps"], indent=1)[:2000])
         man = json.loads((self.mod / "assets.json").read_text())
         files = {e["file"] for e in man["entries"]}
-        self.assertEqual(files, {"cooked/a.bin", "cooked/a.blob", "cooked/b.bin", "cooked/b.blob", "cooked/v.bin"})
+        self.assertEqual(files, {"cooked/a.bin", "cooked/a.blob", "cooked/b.bin", "cooked/v.bin"})  # b draws a's mesh: one blob
         modes = {e["guid"]: e["mode"] for e in man["entries"] if e["kind"] == "resource"}
         self.assertEqual(modes["22222222-0000-4000-8000-000000000002"], "override")
         self.assertEqual(modes["44444444-0000-4000-8000-000000000004"], "new")
@@ -264,7 +264,7 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(v["components"][1]["value"]["attachmentSlot"], "HandR")
         self.assertFalse(self.recipe.needs_cook(self.recipe_path))
         self.assertEqual(set(r["inputs"]), {"model", "visual"})
-        (self.mod / "cooked" / "b.blob").write_bytes(b"tampered")
+        (self.mod / "cooked" / "a.blob").write_bytes(b"tampered")  # the mesh b draws too
         self.assertTrue(self.recipe.needs_cook(self.recipe_path))
 
     def test_foreign_steps_are_left_to_their_tool(self):

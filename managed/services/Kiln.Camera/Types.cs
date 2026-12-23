@@ -37,6 +37,25 @@ public enum CameraCapability : ulong
     Remote = 1 << 6,
     /// <summary><c>camera.resource_profile</c>: reserved; never set.</summary>
     ResourceProfile = 1 << 7,
+    /// <summary><c>camera.local_closer</c>: a follow profile that stays out of terrain and buildings
+    /// (<see cref="CameraCollisionPolicy.Closer"/>). Without it the profile works as with
+    /// <see cref="CameraCollisionPolicy.None"/>. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    LocalCloser = 1 << 9,
+    /// <summary><c>camera.local_motion</c>: a follow profile that goes by its target's own movement
+    /// (<see cref="CameraProfile.BySpeed"/>, <see cref="CameraProfile.Lead"/>). Without it the profile works as if they were
+    /// not set. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    LocalMotion = 1 << 10,
+    /// <summary><c>camera.local_kick</c>: a short push of the view (<see cref="Camera.Kick"/>). Without it nothing happens, and
+    /// the answer says so. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    LocalKick = 1 << 11,
+    /// <summary><c>camera.local_tilt</c>: a follow profile whose picture leans into its target's turns
+    /// (<see cref="CameraProfile.Tilt"/>) and trembles with its speed (<see cref="CameraSpeedRow.TrembleMetres"/>). Without it
+    /// the profile works as if they were not set. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    LocalTilt = 1 << 12,
 }
 
 /// <summary>What a request may touch besides the picture.</summary>
@@ -61,11 +80,18 @@ public enum CameraRotationMode
     FixedWorld = 2,
 }
 
-/// <summary>Camera collision. This version has none: an authored view can clip terrain and buildings.</summary>
+/// <summary>What a follow profile's camera does with terrain and buildings in its way.</summary>
 public enum CameraCollisionPolicy
 {
     /// <summary>No collision: the camera goes where the request puts it, through terrain and buildings.</summary>
     None = 0,
+    /// <summary>The camera never stands in terrain or a building: where it is tight it comes closer to the point it turns
+    /// around, and goes back softly when there is room (<see cref="CameraProfile.Closer"/> has the numbers). Water,
+    /// creatures, players and props (trees, doors, furniture) are never in the way. A client that cannot do it (no
+    /// <see cref="CameraCapability.LocalCloser"/>, e.g. a Kiln before 0.2.0-dev.33.28) shows the profile as with
+    /// <see cref="None"/>. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    Closer = 1,
 }
 
 /// <summary>How the game moves into a locked stock mode.</summary>
@@ -169,7 +195,7 @@ public enum CameraReason
     StaleWorld = 12,
     /// <summary>A <see cref="CameraUpdateTiming.Preserve"/> update of a lease that has no time left.</summary>
     ExpiredUpdate = 13,
-    /// <summary>Reserved for camera collision, which this version does not have.</summary>
+    /// <summary>Reserved: camera collision never refuses a request (<see cref="CameraCollisionPolicy"/>).</summary>
     Collision = 14,
     /// <summary>The player's client did not answer within 3 seconds; see <see cref="CameraResult.MayHaveApplied"/>.</summary>
     TransportTimeout = 15,
@@ -242,8 +268,73 @@ public sealed record CameraKey(TimeSpan At, CameraPose Pose, float? FieldOfViewD
 /// the player).</param>
 public sealed record CameraPath(IReadOnlyList<CameraKey> Keys);
 
-/// <summary>A camera that follows an entity at a fixed distance. It has no collision: it can clip terrain and
-/// buildings.</summary>
+/// <summary>How a <see cref="CameraCollisionPolicy.Closer"/> camera keeps clear of terrain and buildings. A ball goes from
+/// the point the camera turns around toward the camera's place, and the camera stops where the ball touches. Any finite
+/// number of 0 or more is taken. Since 0.2.0-dev.33.28.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+public sealed record CameraCloser
+{
+    /// <summary>The ball's radius in metres: how far the camera stays from rock. 0.3 m unless set.</summary>
+    public float BallMetres { get; init; } = 0.3f;
+    /// <summary>The camera does not come nearer to the point it turns around than this, in metres, unless its place at that
+    /// distance is in rock too. 1.5 m unless set.</summary>
+    public float LeastMetres { get; init; } = 1.5f;
+    /// <summary>How long coming closer takes, in whole milliseconds: after that long 95 % of the way is done. It starts at once
+    /// and ends softly; a camera that would stand in rock meanwhile is out of it in the same frame. 50 ms unless set.</summary>
+    public TimeSpan In { get; init; } = TimeSpan.FromMilliseconds(50);
+    /// <summary>How long going back takes once there is room, in whole milliseconds: after that long 95 % of the way is done. It
+    /// starts and ends softly. 600 ms unless set.</summary>
+    public TimeSpan Out { get; init; } = TimeSpan.FromMilliseconds(600);
+}
+
+/// <summary>What a follow camera adds at one speed of its target (<see cref="CameraProfile.BySpeed"/>). Since
+/// 0.2.0-dev.33.28.</summary>
+/// <param name="MetresPerSecond">The target's speed, all three directions together: 0 or more.</param>
+/// <param name="AddMetres">Added to the profile's distance; negative: nearer. The distance never goes below 0.</param>
+/// <param name="AddDegrees">Added to the vertical field of view (the request's <see cref="CameraLens"/>, or the game's
+/// own); negative: narrower. The lens stays inside 1 to 179 degrees. Needs <see cref="CameraCapability.LocalFov"/>.</param>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+public sealed record CameraSpeedRow(float MetresPerSecond, float AddMetres = 0, float AddDegrees = 0)
+{
+    /// <summary>How far the camera trembles at that speed, in metres: 0 or more, and never further than this from its place. It
+    /// trembles <see cref="CameraProfile.TrembleHz"/> times a second in its own axes; the view's direction does not change.
+    /// 0 unless set: still. Needs <see cref="CameraCapability.LocalTilt"/>. Since 0.2.0-dev.33.28.</summary>
+    public float TrembleMetres { get; init; }
+}
+
+/// <summary>The point a follow camera turns around runs ahead of its target along the flight: by the target's velocity
+/// times <see cref="Seconds"/>, at most <see cref="MostMetres"/>. In a dive the ground comes into the picture. The view's
+/// direction does not change. Since 0.2.0-dev.33.28.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+public sealed record CameraLead
+{
+    /// <summary>How far ahead, in seconds of flight; negative: behind. 0.12 s unless set.</summary>
+    public float Seconds { get; init; } = 0.12f;
+    /// <summary>Never further than this, in metres. 4 m unless set.</summary>
+    public float MostMetres { get; init; } = 4f;
+    /// <summary>How long a change takes, in whole milliseconds: after about this time it has arrived, softly at both ends.
+    /// 800 ms unless set.</summary>
+    public TimeSpan Ease { get; init; } = TimeSpan.FromMilliseconds(800);
+}
+
+/// <summary>The picture leans into the turns of a follow camera's target: by <see cref="DegreesPerTurnRate"/> for each degree
+/// a second its heading turns, at most <see cref="MostDegrees"/>, always to the inside of the turn. Only the heading counts,
+/// seen from above: never the target's own lean, so a barrel roll or a loop leans nothing. Seen from the side it leans less, from
+/// the front the other way round. The view's direction does not change. Since 0.2.0-dev.33.28.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+public sealed record CameraTilt
+{
+    /// <summary>Degrees of lean for each degree a second of turning; negative: to the outside. 4/90 unless set: 4 degrees when
+    /// the target turns by 90 degrees a second.</summary>
+    public float DegreesPerTurnRate { get; init; } = 4f / 90f;
+    /// <summary>Never more than this, in degrees. 5 unless set.</summary>
+    public float MostDegrees { get; init; } = 5f;
+    /// <summary>How long a change takes, in whole milliseconds: after about this time it has arrived, softly at both ends.
+    /// 350 ms unless set.</summary>
+    public TimeSpan Ease { get; init; } = TimeSpan.FromMilliseconds(350);
+}
+
+/// <summary>A camera that follows an entity at a fixed distance.</summary>
 /// <param name="Follow">The entity to follow; <see cref="EntityId.None"/>: the local player.</param>
 /// <param name="Distance">Metres from the pivot to the camera, 0 or more. Not added to the game's own distance, and
 /// not scaled with the target.</param>
@@ -251,13 +342,46 @@ public sealed record CameraPath(IReadOnlyList<CameraKey> Keys);
 /// <param name="OffsetWorldY">The pivot's offset straight up, metres.</param>
 /// <param name="RotationMode">Where the orientation comes from.</param>
 /// <param name="Rotation">See <see cref="CameraRotationMode"/>; null is identity.</param>
-/// <param name="Collision">Only <see cref="CameraCollisionPolicy.None"/>.</param>
+/// <param name="Collision"><see cref="CameraCollisionPolicy.None"/>: through terrain and buildings;
+/// <see cref="CameraCollisionPolicy.Closer"/>: it comes closer instead.</param>
 public sealed record CameraProfile(EntityId Follow, float Distance, Vector3 OffsetLocal,
     float OffsetWorldY = 0, CameraRotationMode RotationMode = CameraRotationMode.FreeOrbit,
     Quaternion? Rotation = null, CameraCollisionPolicy Collision = CameraCollisionPolicy.None)
 {
     /// <summary>Whether the profile fixes the orientation (any mode but <see cref="CameraRotationMode.FreeOrbit"/>).</summary>
     public bool LockRotation => RotationMode != CameraRotationMode.FreeOrbit;
+
+    /// <summary>The numbers of <see cref="CameraCollisionPolicy.Closer"/>; null: its defaults. Only together with that
+    /// policy. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public CameraCloser? Closer { get; init; }
+
+    /// <summary>What the camera adds at which speed of its target: up to 16 rows with rising speeds and straight lines
+    /// between them; the first row also holds below its speed, the last one above. Null: nothing, at any speed. The player's
+    /// own game measures the speed in every frame, from the places it draws the target at: that of the point
+    /// <see cref="OffsetLocal"/> names, so a target that rolls about that point just flies on. Profiles compare this list by
+    /// reference: keep the rows in one list of your own. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public IReadOnlyList<CameraSpeedRow>? BySpeed { get; init; }
+
+    /// <summary>How long the camera takes to follow a change of speed in <see cref="BySpeed"/>, in whole milliseconds: after
+    /// about this time it has arrived, softly at both ends. 600 ms unless set. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public TimeSpan SpeedEase { get; init; } = TimeSpan.FromMilliseconds(600);
+
+    /// <summary>The point the camera turns around runs ahead of the target; null: it stays with it. Since
+    /// 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public CameraLead? Lead { get; init; }
+
+    /// <summary>The picture leans into the target's turns; null: it stays upright. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public CameraTilt? Tilt { get; init; }
+
+    /// <summary>How many times a second the camera trembles where a row of <see cref="BySpeed"/> says so
+    /// (<see cref="CameraSpeedRow.TrembleMetres"/>): 0 or more. 9 unless set. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public float TrembleHz { get; init; } = 9f;
 }
 
 /// <summary>A shake that moves the camera without turning it. Equal seeds give equal shakes.</summary>
@@ -335,7 +459,36 @@ public sealed record CameraChange(CameraLease Lease, ulong Revision, CameraChang
 /// <param name="Age">How old the snapshot was when it was read; never above 250 ms.</param>
 public sealed partial record CameraVisualSnapshot(CameraPose Pose, float FieldOfViewDegrees,
     float AspectRatio, float NearPlane, float FarPlane, ulong Frame,
-    ulong TargetSampleStep, uint SessionGeneration, TimeSpan Age);
+    ulong TargetSampleStep, uint SessionGeneration, TimeSpan Age)
+{
+    /// <summary>How many metres nearer than its profile asks terrain or a building held a
+    /// <see cref="CameraCollisionPolicy.Closer"/> camera in this frame; 0: it stood where it was asked to. Since
+    /// 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public float HeldCloserMetres { get; init; }
+
+    /// <summary>How fast the target of its follow profile moves in this frame, as the camera sees it: metres a second, all
+    /// three directions together, smoothed over about 0.1 s. 0 without a follow profile. This is the speed
+    /// <see cref="CameraProfile.BySpeed"/> goes by. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public float TargetSpeed { get; init; }
+
+    /// <summary>How fast the heading of that target turns in this frame, as the camera sees it: degrees a second, smoothed over
+    /// about 0.1 s; positive: toward its own +X side. 0 without a follow profile. This is what <see cref="CameraProfile.Tilt"/>
+    /// goes by. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public float TargetTurnRate { get; init; }
+
+    /// <summary>How far <see cref="CameraProfile.Tilt"/> leans the picture in this frame, in degrees, with the sign of
+    /// <see cref="TargetTurnRate"/>; 0: upright. It is part of <see cref="Pose"/> already. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public float TiltDegrees { get; init; }
+
+    /// <summary>What <see cref="Camera.Kick"/> adds to the camera's place in this frame, in metres in the camera's own axes
+    /// (+X, +Y up, +Z forward). It is part of <see cref="Pose"/> already. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public Vector3 KickMetres { get; init; }
+}
 
 /// <summary>A world point on the screen.</summary>
 /// <param name="WithinDepth">Past the near plane and at or before the far plane.</param>

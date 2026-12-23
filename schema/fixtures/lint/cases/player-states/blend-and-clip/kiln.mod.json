@@ -1,0 +1,9 @@
+{
+  "id": "fixture-ps-blend-and-clip",
+  "name": "Fixture: player states, blend-and-clip",
+  "version": "1.0.0",
+  "apiVersion": "0.2",
+  "side": "both",
+  "clients": "mod",
+  "license": "MIT"
+}

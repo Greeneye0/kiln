@@ -170,7 +170,7 @@ internal sealed partial class PetRoster
                     rv.LaidAsideAt = _world.Now;
                 }
                 if (_world.Now < rv.SearchAgainAt) return;
-                var spot = _world.SafeGround(p.Anchor!.Value, 0, 2, rv.Def, rv.Creature, op.Owner.Entity.Id);
+                if (!Look(op.Search ??= new(), p.Anchor!.Value, 0, 2, rv.Def, rv.Creature, op.Owner.Entity.Id, out var spot, out var notLooked)) return;   // next step
                 if (spot is null)
                 {
                     if (rv.LaidAside && _world.Now - rv.LaidAsideAt < DecorPartsSeconds)
@@ -178,7 +178,7 @@ internal sealed partial class PetRoster
                         rv.SearchAgainAt = _world.Now + PlacementRetrySeconds;   // its parts may still be there: searched again
                         return;
                     }
-                    EndChannel(op, p, "NoSafeGround: no safe ground at the recovery anchor", PetChangeCause.Channel);
+                    EndChannel(op, p, notLooked ?? "NoSafeGround: no safe ground at the recovery anchor", PetChangeCause.Channel);
                     return;
                 }
                 var level = rv.Def.Level.Mode == PetLevelMode.OwnerAtSummon ? op.Owner.Level : rv.Def.Level.Mode == PetLevelMode.Fixed ? rv.Def.Level.Level : p.Level;
@@ -192,6 +192,7 @@ internal sealed partial class PetRoster
                 {
                     Pet = p.Id, Owner = p.Owner, OwnerSession = op.Owner.Session, Definition = rv.Def, Creature = rv.Creature!, Position = spot.Value,
                     Level = Math.Clamp(level, 1, PetDefinitionRules.MaxLevel), HealthFraction = rv.Def.Revive.HealthFraction, Preview = true,
+                    MaxHealth = p.OwnMaxHealth,
                 }, out var spawnRefused);
                 if (body is null)
                 {
@@ -256,6 +257,7 @@ internal sealed partial class PetRoster
                     EndChannel(op, p, op.Costs.Count > 0 ? PaidForNothing : "BodyNotReady", PetChangeCause.Channel);
                     return;
                 }
+                var doing = OrderStateOf(p, op.Body!);
                 var events = new List<Func<PetChange, PetChangeEvent>> { c => new PetRevivedEvent(c) };
                 if (p.Order != PetOrder.Follow || !p.Target.IsNone) events.Add(c => new PetCommandChangedEvent(c));
                 Mutate(p, op.OperationId, PetChangeCause.Request, s =>
@@ -269,6 +271,7 @@ internal sealed partial class PetRoster
                     s.WantsSummoned = true;
                     s.Order = PetOrder.Follow;
                     s.Target = EntityRef.None;
+                    s.OrderState = doing;
                     s.Level = op.Level;
                     if (read.HealthMax > 0)
                     {

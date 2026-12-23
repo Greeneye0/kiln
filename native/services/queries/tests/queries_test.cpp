@@ -528,6 +528,11 @@ static void service_start(uint32_t minimum) {
             reported_reasons[row] = reason;
             return KILN_OK;
         }
+        if (row == "queries.cells") {
+            // said once at ready, available or not by this fixture's symbols; cells_service_test.cpp covers the service
+            CHECK(state == KILN_CAP_AVAILABLE || text.len > 0);
+            return KILN_OK;
+        }
         CHECK(row == "queries.voxel_ray" || row == "queries.ground" || row == "queries.line_of_sight" || row == "queries.path" || row == "queries.reachability" ||
               row == "queries.water" || row == "queries.water_write" || row == "queries.water_lakes");
         CHECK(reason == KILN_CAP_REASON_FAULTED);

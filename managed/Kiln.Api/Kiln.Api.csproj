@@ -60,6 +60,7 @@
     <InternalsVisibleTo Include="Kiln.Quests" />
     <InternalsVisibleTo Include="Kiln.Rules" />
     <InternalsVisibleTo Include="Kiln.PlayerAnim" />
+    <InternalsVisibleTo Include="Kiln.PlayerAnim.Tests" />
     <InternalsVisibleTo Include="Kiln.Blocks" />
     <!-- dev.28 06a: Kiln.Systems (program wraps) and its tests -->
     <InternalsVisibleTo Include="Kiln.Systems" />

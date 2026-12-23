@@ -90,6 +90,13 @@ function findingWords(t: TFunction, f: DoctorFinding): { title: string; text: st
     const copy = f.args.reason && hasKey(`${base}.${f.args.reason}`) ? t(`${base}.${f.args.reason}`, args) : "";
     return { title, text: [text, ...parts, copy].filter(Boolean).join(" ") };
   }
+  if (f.check === "creature-room") {
+    const parts = (["template", "sequence"] as const).flatMap((table) => [
+      f.args[`${table}Left`] && hasKey(`${base}.${table}`) ? t(`${base}.${table}`, args) : "",
+      f.args[`${table}Users`] && hasKey(`${base}.${table}Users`) ? t(`${base}.${table}Users`, args) : "",
+    ]);
+    return { title, text: [text, ...parts].filter(Boolean).join(" ") };
+  }
   if (f.check === "compat-layers" || f.check === "embervale-toolkit") {
     const reason = f.args.reason;
     const rTitle = reason && hasKey(`${base}.${reason}Title`) ? t(`${base}.${reason}Title`, args) : title;

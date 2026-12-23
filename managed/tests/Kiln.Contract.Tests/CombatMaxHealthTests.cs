@@ -142,6 +142,36 @@ public sealed unsafe class CombatMaxHealthTests : FakeTableTest
     }
 
     [Fact]
+    public void A_set_is_sent_as_exactly_and_is_the_mods_like_a_raise()
+    {
+        ServeTable(withMaxHealth: true);
+        var r = Combat.SetMaxHealth(new EntityId(5000), 60);
+        Assert.True(r.Ok);
+        Assert.Equal(["raise 77 5000 -60 size 32"], Calls);  // kiln_combat.h: a negative value is "exactly"
+
+        // out of range: refused here, never sent (0 is no release, a negative is not a way round the range)
+        Calls.Clear();
+        foreach (var bad in new[] { 0, -60, 1_000_000_001 })
+            Assert.Equal(MaxHealthRefusal.InvalidValue, Combat.SetMaxHealth(new EntityId(5000), bad).Refusal);
+        Assert.Empty(Calls);
+
+        Mod.Retire();
+        Assert.Contains("release_owner 77", Calls);
+    }
+
+    [Fact]
+    public void A_services_own_set_is_held_under_its_owner_and_outlives_the_mod()
+    {
+        ServeTable(withMaxHealth: true);
+        Assert.True(Combat.SetMaxHealthAs(9001, new EntityId(5000), 60, "Pets").Ok);
+        Assert.True(Combat.SetMaxHealthAs(9001, new EntityId(5000), 0, "Pets").Ok);  // 0 ends it
+        Assert.Equal(["raise 9001 5000 -60 size 32", "release 9001 5000"], Calls);
+        Calls.Clear();
+        Mod.Retire();
+        Assert.DoesNotContain(Calls, c => c.StartsWith("release_owner", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void An_older_runtime_is_a_typed_unavailable()
     {
         ServeTable(withMaxHealth: false);

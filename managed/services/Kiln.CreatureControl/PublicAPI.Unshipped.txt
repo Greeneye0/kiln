@@ -32,6 +32,8 @@
 [KILNX038]Kiln.FlightVelocity.Look.init -> void
 [KILNX038]Kiln.FlightVelocity.Attitude.get -> System.Numerics.Quaternion?
 [KILNX038]Kiln.FlightVelocity.Attitude.init -> void
+[KILNX038]Kiln.FlightVelocity.Pivot.get -> System.Numerics.Vector3?
+[KILNX038]Kiln.FlightVelocity.Pivot.init -> void
 [KILNX038]Kiln.FlightVelocity.Equals(Kiln.FlightVelocity other) -> bool
 [KILNX038]override Kiln.FlightVelocity.GetHashCode() -> int
 [KILNX038]static Kiln.FlightVelocity.operator !=(Kiln.FlightVelocity left, Kiln.FlightVelocity right) -> bool
@@ -41,6 +43,7 @@
 [KILNX038]Kiln.LandingStyle
 [KILNX038]Kiln.LandingStyle.Settle = 0 -> Kiln.LandingStyle
 [KILNX038]Kiln.LandingStyle.Running = 1 -> Kiln.LandingStyle
+[KILNX038]Kiln.LandingStyle.Drop = 2 -> Kiln.LandingStyle
 [KILNX038]Kiln.FlightLanding
 [KILNX038]Kiln.FlightLanding.FlightLanding() -> void
 [KILNX038]Kiln.FlightLanding.Site.get -> Kiln.WorldPosition?
@@ -142,3 +145,61 @@
 [KILNX038]static Kiln.CreatureControl.Land(Kiln.ControlLeaseSnapshot! authority) -> Kiln.LandingCheck
 [KILNX038]static Kiln.CreatureControl.Land(Kiln.ControlLeaseSnapshot! authority, Kiln.FlightLanding landing) -> Kiln.LandingCheck
 [KILNX038]static Kiln.CreatureControl.CancelLanding(Kiln.ControlLeaseSnapshot! authority) -> Kiln.FlightState
+[KILNX038]Kiln.FlightTakeOff.Body.get -> Kiln.FlightBody?
+[KILNX038]Kiln.FlightTakeOff.Body.init -> void
+[KILNX038]Kiln.FlightBody
+[KILNX038]Kiln.FlightBody.FlightBody() -> void
+[KILNX038]Kiln.FlightBody.FlightBody(System.Numerics.Vector3 From, System.Numerics.Vector3 To, float Radius) -> void
+[KILNX038]Kiln.FlightBody.Deconstruct(out System.Numerics.Vector3 From, out System.Numerics.Vector3 To, out float Radius) -> void
+[KILNX038]Kiln.FlightBody.From.get -> System.Numerics.Vector3
+[KILNX038]Kiln.FlightBody.From.init -> void
+[KILNX038]Kiln.FlightBody.To.get -> System.Numerics.Vector3
+[KILNX038]Kiln.FlightBody.To.init -> void
+[KILNX038]Kiln.FlightBody.Radius.get -> float
+[KILNX038]Kiln.FlightBody.Radius.init -> void
+[KILNX038]Kiln.FlightBody.Equals(Kiln.FlightBody other) -> bool
+[KILNX038]override Kiln.FlightBody.GetHashCode() -> int
+[KILNX038]static Kiln.FlightBody.operator !=(Kiln.FlightBody left, Kiln.FlightBody right) -> bool
+[KILNX038]static Kiln.FlightBody.operator ==(Kiln.FlightBody left, Kiln.FlightBody right) -> bool
+~[KILNX038]override Kiln.FlightBody.Equals(object obj) -> bool
+~[KILNX038]override Kiln.FlightBody.ToString() -> string
+[KILNX038]Kiln.FlightContactKind
+[KILNX038]Kiln.FlightContactKind.Unknown = 0 -> Kiln.FlightContactKind
+[KILNX038]Kiln.FlightContactKind.Terrain = 1 -> Kiln.FlightContactKind
+[KILNX038]Kiln.FlightContactKind.Building = 2 -> Kiln.FlightContactKind
+[KILNX038]Kiln.FlightContactKind.Prop = 3 -> Kiln.FlightContactKind
+[KILNX038]Kiln.FlightContactKind.Creature = 4 -> Kiln.FlightContactKind
+[KILNX038]Kiln.FlightContactKind.Player = 5 -> Kiln.FlightContactKind
+[KILNX038]Kiln.FlightContact
+[KILNX038]Kiln.FlightContact.FlightContact() -> void
+[KILNX038]Kiln.FlightContact.Step.get -> ulong
+[KILNX038]Kiln.FlightContact.Step.init -> void
+[KILNX038]Kiln.FlightContact.Kind.get -> Kiln.FlightContactKind
+[KILNX038]Kiln.FlightContact.Kind.init -> void
+[KILNX038]Kiln.FlightContact.DisplayName.get -> string!
+[KILNX038]Kiln.FlightContact.Entity.get -> Kiln.EntityId?
+[KILNX038]Kiln.FlightContact.Entity.init -> void
+[KILNX038]Kiln.FlightContact.Position.get -> Kiln.WorldPosition?
+[KILNX038]Kiln.FlightContact.Position.init -> void
+[KILNX038]Kiln.FlightContact.Normal.get -> System.Numerics.Vector3
+[KILNX038]Kiln.FlightContact.Normal.init -> void
+[KILNX038]Kiln.FlightContact.VelocityBefore.get -> System.Numerics.Vector3
+[KILNX038]Kiln.FlightContact.VelocityBefore.init -> void
+[KILNX038]Kiln.FlightContact.VelocityAfter.get -> System.Numerics.Vector3
+[KILNX038]Kiln.FlightContact.VelocityAfter.init -> void
+[KILNX038]Kiln.FlightContact.ImpactSpeed.get -> float
+[KILNX038]Kiln.FlightContact.Equals(Kiln.FlightContact other) -> bool
+[KILNX038]override Kiln.FlightContact.GetHashCode() -> int
+[KILNX038]static Kiln.FlightContact.operator !=(Kiln.FlightContact left, Kiln.FlightContact right) -> bool
+[KILNX038]static Kiln.FlightContact.operator ==(Kiln.FlightContact left, Kiln.FlightContact right) -> bool
+~[KILNX038]override Kiln.FlightContact.Equals(object obj) -> bool
+~[KILNX038]override Kiln.FlightContact.ToString() -> string
+[KILNX038]Kiln.FlightReading.Body.get -> Kiln.FlightBody?
+[KILNX038]Kiln.FlightReading.Body.init -> void
+[KILNX038]Kiln.FlightReading.Contact.get -> Kiln.FlightContact?
+[KILNX038]Kiln.FlightReading.Contact.init -> void
+[KILNX038]Kiln.FlightReading.Pivot.get -> System.Numerics.Vector3?
+[KILNX038]Kiln.FlightReading.Pivot.init -> void
+Kiln.GroundDriveCommand.Pivot.get -> float
+Kiln.GroundDriveCommand.Pivot.init -> void
+Kiln.GroundDriveResult.PivotUnavailable = 5 -> Kiln.GroundDriveResult

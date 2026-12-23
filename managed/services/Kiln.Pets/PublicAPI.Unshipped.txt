@@ -1,1 +1,40 @@
 #nullable enable
+Kiln.PetRefusal.GroundNotLooked = 72 -> Kiln.PetRefusal
+Kiln.PetOrderState
+Kiln.PetOrderState.CarriedOut = 1 -> Kiln.PetOrderState
+Kiln.PetOrderState.None = 0 -> Kiln.PetOrderState
+Kiln.PetOrderState.Starting = 2 -> Kiln.PetOrderState
+Kiln.PetOrderState.Unknown = 5 -> Kiln.PetOrderState
+Kiln.PetOrderState.WaitingForBody = 3 -> Kiln.PetOrderState
+Kiln.PetOrderState.WaitingUnderRide = 4 -> Kiln.PetOrderState
+Kiln.PetOrderStateChangedEvent
+Kiln.PetSnapshot.OrderState.get -> Kiln.PetOrderState
+Kiln.PetSnapshot.OrderState.init -> void
+Kiln.PetViewEntry.OrderState.get -> Kiln.PetOrderState
+Kiln.PetViewEntry.OrderState.init -> void
+Kiln.PetRefusal.NoHealth = 73 -> Kiln.PetRefusal
+Kiln.PetSnapshot.OwnMaxHealth.get -> int?
+Kiln.PetSnapshot.OwnMaxHealth.init -> void
+static Kiln.Pets.SetMaxHealth(Kiln.PlayerRef owner, Kiln.PetId pet, int? maximum, Kiln.PetRequest! request) -> System.Threading.Tasks.Task<Kiln.PetResult!>!
+Kiln.PetAdoptOptions.KeepBody.get -> bool
+Kiln.PetAdoptOptions.KeepBody.init -> void
+Kiln.PetRefusal.AlreadyOut = 77 -> Kiln.PetRefusal
+Kiln.PetRefusal.CreatureLinked = 75 -> Kiln.PetRefusal
+Kiln.PetRefusal.CreatureSaved = 74 -> Kiln.PetRefusal
+Kiln.PetRefusal.Downed = 76 -> Kiln.PetRefusal
+Kiln.PetSummonIntoOptions
+Kiln.PetSummonIntoOptions.<Clone>$() -> Kiln.PetSummonIntoOptions!
+Kiln.PetSummonIntoOptions.Equals(Kiln.PetSummonIntoOptions? other) -> bool
+Kiln.PetSummonIntoOptions.KeepHealth.get -> bool
+Kiln.PetSummonIntoOptions.KeepHealth.init -> void
+Kiln.PetSummonIntoOptions.PetSummonIntoOptions() -> void
+override Kiln.PetSummonIntoOptions.Equals(object? obj) -> bool
+override Kiln.PetSummonIntoOptions.GetHashCode() -> int
+override Kiln.PetSummonIntoOptions.ToString() -> string!
+static Kiln.PetSummonIntoOptions.operator !=(Kiln.PetSummonIntoOptions? left, Kiln.PetSummonIntoOptions? right) -> bool
+static Kiln.PetSummonIntoOptions.operator ==(Kiln.PetSummonIntoOptions? left, Kiln.PetSummonIntoOptions? right) -> bool
+static Kiln.Pets.SetFree(Kiln.PlayerRef owner, Kiln.PetId pet, Kiln.PetRequest! request) -> System.Threading.Tasks.Task<Kiln.PetResult!>!
+Kiln.PetReleasedEvent.FreedBody.get -> Kiln.EntityRef
+static Kiln.Pets.SummonInto(Kiln.PlayerRef owner, Kiln.PetId pet, Kiln.EntityRef creature, Kiln.PetRequest! request, Kiln.PetSummonIntoOptions? options = null) -> System.Threading.Tasks.Task<Kiln.PetResult!>!
+Kiln.PetDefinition.AlsoTakes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.PetDefinition.AlsoTakes.init -> void

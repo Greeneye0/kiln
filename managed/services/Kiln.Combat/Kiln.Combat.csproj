@@ -15,6 +15,7 @@
     <InternalsVisibleTo Include="Kiln.Abilities" />
     <!-- villager combat (since 0.2.0-dev.31.33): the villager death guard's table (VillagerGuard) is Kiln.Creatures' to drive -->
     <InternalsVisibleTo Include="Kiln.Creatures" />
+    <InternalsVisibleTo Include="Kiln.Pets" />
     <InternalsVisibleTo Include="Kiln.Abilities.Tests" />
     <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
     <!-- kiln#244 (0.2.0-dev.32.37): the loot container's fill inputs (LootContainerFill) over a fake world, DropsOpenGuard -->
@@ -30,6 +31,8 @@
     <InternalsVisibleTo Include="Kiln.TestKit" />
   </ItemGroup>
   <ItemGroup>
+    <!-- HitMaterial's words and names (since 0.2.0-dev.33.28): the game's data, made by tools/kfc hit-materials -->
+    <EmbeddedResource Include="Data/hit-materials.tsv" LogicalName="Kiln.Combat.hit-materials.tsv" />
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
     <!-- action speed (since 0.2.0-dev.31.30): the kiln:speed relay, the joined-client test, the roster -->
     <ProjectReference Include="../Kiln.Network/Kiln.Network.csproj" Private="false" />

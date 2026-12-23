@@ -59,7 +59,22 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 # Animation state holds (After stage on locomotion_animation for downed villager poses)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
     -I"$here/../../../core/abi" "$here/anim_state_test.cpp" -o "$KILN_OUT/creatures-tests/anim-state-test"
+
+# This screen's own creature graphs (Before stage on client_update_animation_graph_2)
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
+    -I"$here/../../../core/abi" "$here/anim_screen_test.cpp" -o "$KILN_OUT/creatures-tests/anim-screen-test"
+"$KILN_OUT/creatures-tests/anim-screen-test"
 "$KILN_OUT/creatures-tests/anim-state-test"
+
+# The same stage beside kiln.playeranim's on one player's numbers. GC drops what the pose's stages need of their own service.
+g++ -std=c++20 -O1 -Wall -Wextra -ffunction-sections -fdata-sections -I"$here/../../playeranim" -I"$here/../../../third_party" \
+    -I"$here/../../playeranim/tests/platform" -I"$here/../../../core/abi" -c "$here/../../playeranim/numbers.cpp" \
+    -o "$KILN_OUT/creatures-tests/pose-numbers.o"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" -I"$here/../../playeranim" -I"$here/../../../third_party" \
+    -I"$here/../../../core/abi" "$here/one_player_test.cpp" "$KILN_OUT/creatures-tests/pose-numbers.o" \
+    -o "$KILN_OUT/creatures-tests/one-player-test"
+"$KILN_OUT/creatures-tests/one-player-test"
 
 # Guard stop when enemy01 is disabled (clears guardEntityId + MK_AI directly; drops pending CMD_GUARD)
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
@@ -74,3 +89,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections
     -I"$here/stubs" -I"$here/../../../core/abi" "$here/program_queue_test.cpp" "$here/../layers.cpp" \
     -o "$KILN_OUT/creatures-tests/program-queue-test"
 "$KILN_OUT/creatures-tests/program-queue-test"
+
+# 1.0's three table rows held ahead of the graph numbers (since 0.2.0-dev.33.28): their answers and every offset
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
+    -I"$here/../../../core/abi" "$here/rows_1_0_test.cpp" -o "$KILN_OUT/creatures-tests/rows-1-0-test"
+"$KILN_OUT/creatures-tests/rows-1-0-test"

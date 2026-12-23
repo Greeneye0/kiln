@@ -16,6 +16,7 @@
 #include "services/kiln_labbot.h"
 #include "../combat/gate_note.h"
 #include "flight_gate.h"
+#include "ground_pivot.h"
 #include "internal.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_creatures.h"
@@ -223,6 +224,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     }
     ground_program_update(epoch, broker_id, tick ? tick->step : 0);
     ground_jump_pre(ground_ready(epoch) ? epoch : 0, tick);
+    ground_pivot_pre(ground_ready(epoch) ? epoch : 0, tick);
     const uint32_t delta = tick ? std::min<uint32_t>(tick->clock_delta, 60u) : 0;  // 60 Hz clock; one step at most 1 s
     g_sim_ns += static_cast<uint64_t>(delta) * kSecond / 60;
     std::vector<Op> ops;
@@ -521,6 +523,7 @@ void KILN_CALL on_ready(void*) {
         jump_report(KILN_CAP_REASON_FAULTED, why);
     } else {
         ground_report(KILN_CAP_REASON_SESSION, "awaiting a server world with ordered creature control programs");
+        ground_pivot_init(W, guard.pivot_ok);
         constexpr char jump_row[] = "creature_control.ground.jump";
         if (kiln_caps_held(g_caps, KilnStr{jump_row, sizeof jump_row - 1})) {
             jump_report(KILN_CAP_REASON_POLICY, "ground jump is held by capability policy");
@@ -537,6 +540,7 @@ void KILN_CALL on_ready(void*) {
         landing_report(reason, text);
         flight_profiles_report(reason, text);
         ridden_report(reason, text);
+        flight_body_report(reason, text);
     };
     const bool flight_allowed = kFlightUnderLedger || flight_lab_present();
     if (!g_lifetime || !flight_allowed) {
@@ -554,7 +558,8 @@ void KILN_CALL on_ready(void*) {
     } else if (!guard.ground_ok || !guard.flight_ok) {
         flight_all_off(KILN_CAP_REASON_SYMBOL_MISSING,
                        "flight layout guard: " + (guard.ground_ok ? guard.flight_why : guard.ground_why));
-    } else if (!flight_register(W, guard.landing_ok, guard.flight_profile_ok, guard.flight_entry_ok, guard.flight_run_ok, guard.attitude_ok, &why)) {
+    } else if (!flight_register(W, guard.landing_ok, guard.flight_profile_ok, guard.flight_entry_ok, guard.flight_run_ok, guard.attitude_ok,
+                                guard.flight_body_ok, guard.contact_ok, guard.water_ok, &why)) {
         flight_all_off(KILN_CAP_REASON_SYMBOL_MISSING, why);
     } else {
         flight_report(KILN_CAP_REASON_SESSION, "awaiting an ordered flight program in the server world");
@@ -654,6 +659,14 @@ void landing_report(uint32_t reason, const std::string& why) {
 
 void ridden_report(uint32_t reason, const std::string& why) {
     constexpr char row[] = "creature_control.flight.ridden";
+    if (g_caps && g_caps->report)
+        g_caps->report(g_owner, KilnStr{row, sizeof row - 1},
+                       reason == KILN_CAP_REASON_NONE ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+                       reason, KilnStr{why.data(), why.size()});
+}
+
+void flight_body_report(uint32_t reason, const std::string& why) {
+    constexpr char row[] = "creature_control.flight.body";
     if (g_caps && g_caps->report)
         g_caps->report(g_owner, KilnStr{row, sizeof row - 1},
                        reason == KILN_CAP_REASON_NONE ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,

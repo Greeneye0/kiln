@@ -79,6 +79,8 @@ struct ArchiveJournal {
     Package unattributed;           // id empty: writes made while no entrypoint ran
     // Distinct new root TemplateResources, by GUID. Empty creator means unattributed.
     std::map<std::string, std::string> template_creators;
+    // The same for new ActorSequenceResources (each takes a place in the world's action sequence map).
+    std::map<std::string, std::string> sequence_creators;
     // format 2 "notApplied": the plan's packages whose pregame Lua the committed run did not apply, in the plan's order
     struct NotApplied {
         std::string id, version, kind, content, reason;  // content: contentSha256 (empty: null); reason: one line

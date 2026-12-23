@@ -32,7 +32,7 @@
     "managed/services/Kiln.Build/Water.cs:172-180": {"text": "foreach (var column in", "offset": 1},
     "managed/services/Kiln.Build/WaterWorld.cs:85-103": "internal sealed class NativeWaterWrites",
     "managed/services/Kiln.Build/WaterWorld.cs:88": "public (WaterStatus Status, int Units) Add",
-    "managed/services/Kiln.Content/GameData.cs:106": "(\"structures\", \"Kiln",
+    "managed/services/Kiln.Content/GameData.cs:118": "(\"structures\", \"Kiln",
     "managed/services/Kiln.Network/VoxelStoreGate.cs:162-275": "/// <summary>Mip-aware",
     "native/core/abi/services/kiln_build.h:48": "\ntypedef uint16_t KilnVoxel;",
     "native/plugins/emf/src/api_terrain.cpp:58": "if ((flags & EMF_BREAK_TERRAIN",

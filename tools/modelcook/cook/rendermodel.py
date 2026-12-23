@@ -100,6 +100,10 @@ PHYSICS_LAYOUTS = {
                                                 "particleRadius": (0x58, "keen::uint16"), "bendStiffnessTipScale": (0x5a, "keen::uint8"), "gravityScale": (0x5b, "keen::uint8"),
                                                 "angleLimitCos": (0x5c, "keen::StaticArray<keen::uint16,7>"), "count": (0x6a, "keen::uint16")}),
         "keen::Matrix43": (64, {"rot": (0x0, "keen::Matrix33"), "pos": (0x30, "keen::Vector3")}),
+        "keen::RenderModelColliderData": (20, {"hasSkinning": (0x0, "keen::bool"), "spheres": (0x4, "keen::BlobArray<keen::RenderClothColliderSphere>"),
+                                               "capsules": (0xc, "keen::BlobArray<keen::RenderClothColliderCapsule>")}),
+        "keen::RenderClothColliderSphere": (24, {"center": (0x0, "keen::float3"), "radius": (0xc, "keen::float32"), "skinningData": (0x10, "keen::RenderClothColliderSkinningData")}),
+        "keen::RenderClothColliderSkinningData": (8, {"jointIndices": (0x0, "keen::StaticArray<keen::uint8,4>"), "jointWeights": (0x4, "keen::StaticArray<keen::uint8,4>")}),
     },
 }
 
@@ -217,14 +221,24 @@ def cloth_block(meshes, primitives, collider, skinned):
 NO_COLLIDER = {"hasSkinning": False, "ignoreClothCollider": False, "spheres": [], "capsules": [], "instances": []}
 
 
-def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None, cloth=None, chains=None):
+def _bounds(mn, mx, bounds):
+    """The box a step's "bounds" makes of the exact one (mn, mx, game space). bounds is in the file's axes, where the game mirrors x, and
+    only ever makes the box larger: a box smaller than the vertices would have the model culled while it is in view."""
+    lo = (-bounds["max"][0], bounds["min"][1], bounds["min"][2])
+    hi = (-bounds["min"][0], bounds["max"][1], bounds["max"][2])
+    return [min(a, b) for a, b in zip(mn, lo)], [max(a, b) for a, b in zip(mx, hi)]
+
+
+def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None, cloth=None, chains=None, bounds=None):
     """lods: [[prepared primitive (game space), ...] per LOD]; materials: [{material guid, renderEffectId,
     materialFlags}] indexed by primitive["material_slot"]; base: a decoded vanilla RenderModel (dict) whose other
     fields are kept (empty cloth/sdf are forced). skin: {"hierarchy": skeleton GUID, "hierarchyJointCount", "globalScale"} for a skinned model,
     whose primitives carry "influences" (cook/skin.py). morphs: the blend shapes it has, by their keen::BlendShapeFlags name (skin.morph_names), whose deltas the
     primitives carry in "morphs". cloth: cloth_block()'s, for a model with cloth (one LOD): its primitives get their clothMeshIndex and a vertex
     group of their own. chains: {"data": keen::RenderModelChainData, "smap": skinningMap, "model_index": {skeleton joint: palette slot}}
-    (cook/chains.py) for a model with bone chains: its palette replaces the plain sorted one. Returns (desc dict, renderData bytes)."""
+    (cook/chains.py) for a model with bone chains: its palette replaces the plain sorted one. bounds: {"min", "max"} in the file's axes, a box
+    the model's own is widened to, for one that moves past its bind pose; with it the spheres and wholeModelRadius cover that box, every
+    mesh's too. Positions are stored as without it. Returns (desc dict, renderData bytes)."""
     morphs = list(morphs or [])
     cloth_of = cloth["primitives"] if cloth else {}
     if cloth and len(lods) != 1:
@@ -286,6 +300,13 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
     blob = vdata + sdata + mdata + mpad + idata
     c, r = G.bounding_sphere(allp)
     radius = max((q[0] ** 2 + q[1] ** 2 + q[2] ** 2) ** 0.5 for q in allp)
+    if bounds:
+        mn, mx = _bounds(mn, mx, bounds)
+        c = tuple((mn[i] + mx[i]) / 2 for i in range(3))
+        r = sum(((mx[i] - mn[i]) / 2) ** 2 for i in range(3)) ** 0.5
+        radius = sum(max(abs(mn[i]), abs(mx[i])) ** 2 for i in range(3)) ** 0.5
+        for mesh in meshes:  # a part is culled by its own sphere
+            mesh["boundingSphere"] = {"center": _vec(c), "radius": float(r)}
     h = content_hash(blob)
     d = dict(base)
     d.update({

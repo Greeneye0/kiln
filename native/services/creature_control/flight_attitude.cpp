@@ -207,12 +207,26 @@ void attitude_commit() {
     logf(KILN_LOG_WARN, "flight attitude is off in this world: no stage on actor_rotation with its CurrentTransform write");
 }
 
+void attitude_want() {
+    if (can_write && !refused) wanted = true;
+}
+
+bool attitude_turns() { return wrap && !write_failed.load(std::memory_order_relaxed); }
+
 void attitude_read(KilnEntity entity, float (&out)[4]) {
     if (!transform_hash) return;
     uint32_t size = 0;
     const auto* transform = static_cast<const uint8_t*>(world->component(entity, transform_hash, &size));
     if (transform && size >= g_layout.orientation + sizeof out)
         std::memcpy(out, transform + g_layout.orientation, sizeof out);
+}
+
+void attitude_next(KilnEntity entity, float (&out)[4]) {
+    attitude_read(entity, out);
+    if (!wrap) return;
+    std::lock_guard lock(tilt_mu);
+    if (const auto it = bodies.find(entity); it != bodies.end() && it->second.ordered)
+        std::memcpy(out, it->second.order, sizeof out);
 }
 
 void attitude_reset_for_test() {

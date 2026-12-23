@@ -26,7 +26,7 @@
         "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:766-776",
         "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:811-826",
         "managed/services/Kiln.Blocks/Affixes/Affixes.cs:57",
-        "docs/kiln/services/caps.md:260"
+        "docs/kiln/services/caps.md:262"
       ],
       "confidence": "checked",
       "note": "follows saves.instance_data: rolls are Kiln's per-item instance data (Kiln.Saves), no game write of their own; the stat changes are blocks.affixes.effects."
@@ -63,7 +63,7 @@
       "evidence": [
         "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:778-805",
         "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:283-321",
-        "docs/kiln/services/caps.md:261"
+        "docs/kiln/services/caps.md:263"
       ],
       "confidence": "checked",
       "note": "managed only: the game writes are Impact programs that kiln.abilities registers and runs (abilities.programs / abilities.natives carry the layouts); pending until the world's program registry has taken them."
@@ -248,7 +248,7 @@
       "evidence": [
         "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:21-49",
         "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:63-82",
-        "docs/kiln/services/caps.md:497"
+        "docs/kiln/services/caps.md:499"
       ],
       "confidence": "checked",
       "note": "a move that names a player state also needs anim.player_states (caps.md:355); that is checked per move, not by this row. The client gate can hold the row (RequireFollowUps)."

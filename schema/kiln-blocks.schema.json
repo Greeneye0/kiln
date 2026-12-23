@@ -1066,7 +1066,8 @@
         "needsProps": { "type": "array", "maxItems": 8, "items": { "type": "string", "minLength": 1 }, "description": "Props that have to stand near a manual station: blocks with provides, by name (\"other-mod:name\" for another mod's). The game's automated factory path has no nearby-prop context, so factory block recipes refuse this field." },
         "identity": { "$ref": "#/$defs/identity" },
         "menuGroup": { "type": "string", "pattern": "^0[xX][0-9a-fA-F]{1,8}/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$", "description": "The tab of the game's crafting menu that lists it, one the game has (CraftingGroups in C#): \"0x<workshop>/<tab GUID>\", or with \"/<subcategory GUID>\". Its workshop is the station's (\"hand\": 0x00000000). Default: Kiln picks the place (since 0.2.0-dev.30.5)." },
-        "trackCrafted": { "type": "boolean", "description": "Keeps the game's \"crafted once\" mark of the recipe; a knowledge block with trigger craft puts it in the game's knowledge table (since 0.2.0-dev.30.5)." }
+        "trackCrafted": { "type": "boolean", "description": "Keeps the game's \"crafted once\" mark of the recipe; a knowledge block with trigger craft puts it in the game's knowledge table (since 0.2.0-dev.30.5)." },
+        "unlock": { "type": "string", "pattern": "^(always|knowledge:\\S.*)$", "x-kiln-message": "\"always\" or \"knowledge:<name>\"", "description": "Who has it in the crafting menu: \"always\" (the default), or \"knowledge:<name>\", a player with that knowledge: a bool or a counter your quests/*.json declares under \"knowledge\" (another mod's: knowledge:other-mod:name) (since 0.2.0-dev.33.28)." }
       },
       "additionalProperties": false
     },
@@ -1151,7 +1152,8 @@
       "description": "What an item looks like. Empty: its starter's look.",
       "properties": {
         "like": { "$ref": "#/$defs/itemRef", "description": "An item whose whole look this takes: held or worn model, dropped model, collection model and icon." },
-        "model": { "type": "string", "description": "The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients \"mod\")." },
+        "model": { "type": "string", "description": "The model alone: item:<name>, or the GUID of a model your assets/assets.json serves (then clients \"mod\"). A potion or food with a GUID here and a \"carry\" shows it in the right hand too (\"None\": held plainly); without \"carry\" the hand stays as it was. Every other item keeps its starter's held model." },
+        "carry": { "enum": ["None", "SingleAndShield", "SingleNoShield", "DualWield", "TwoHanded", "Bow", "Staff", "Wand", "GreatSword"], "description": "How the item is carried: the pose a player takes with it, as with the game's weapons of that family. Default: the starter's. On a potion or food with a model of your own, it also puts that model in the hand." },
         "icon": { "type": "string", "anyOf": [ { "$ref": "#/$defs/iconPng" }, { "not": { "pattern": "\\.[pP][nN][gG]$" } } ], "x-kiln-message": "item:<name>, an item's GUID, or a PNG in the mod's folder by a path relative to it (no full path, no '..')", "description": "The icon alone: item:<name>, or a PNG in the mod's folder (then clients \"mod\")." },
         "dropped": { "$ref": "#/$defs/itemRef", "description": "An item whose model this shows lying on the ground." },
         "tint": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "The colour of the parts the game lets you tint." },
@@ -1832,7 +1834,7 @@
     },
     "animClip": {
       "description": "What a state plays: a glTF animation's name, or { \"clip\": name, ... }, or { \"blend\": ... }.",
-      "oneOf": [{"type": "string", "minLength": 1}, {"type": "object", "additionalProperties": false, "anyOf": [{"required": ["clip"]}, {"required": ["blend"]}], "properties": {"clip": {"type": "string", "minLength": 1, "description": "The glTF animation."}, "blend": {"$ref": "#/$defs/animBlend"}, "speed": {"type": "number", "description": "Faster above 1.", "exclusiveMinimum": 0}, "loop": {"type": "boolean"}, "then": {"type": "string", "description": "The state it moves on to when its clip ends."}, "rootMotion": {"type": "boolean"}, "blendIn": {"type": "number", "description": "Seconds it blends in over.", "minimum": 0}, "reference": {"type": "string", "description": "On hit: the animation its pose is relative to."}, "bones": {"type": "array", "items": {"type": "string"}}}}]
+      "oneOf": [{"type": "string", "minLength": 1}, {"type": "object", "additionalProperties": false, "anyOf": [{"required": ["clip"]}, {"required": ["blend"]}], "properties": {"clip": {"type": "string", "minLength": 1, "description": "The glTF animation."}, "blend": {"$ref": "#/$defs/animBlend"}, "speed": {"type": "number", "description": "Faster above 1.", "exclusiveMinimum": 0}, "loop": {"type": "boolean"}, "then": {"type": "string", "description": "The state it moves on to when its clip ends."}, "rootMotion": {"type": "boolean"}, "blendIn": {"type": "number", "description": "Seconds it blends in over.", "minimum": 0}, "blendCurve": {"enum": ["Linear", "SmoothStep", "SmootherStep", "CubicInOut", "QuinticInOut", "SineIn", "SineOut", "CubicIn", "CubicOut", "QuinticIn", "QuinticOut", "ExponentialIn", "ExponentialOut"], "description": "How the weight of the fade into this state goes over blendIn. Default Linear."}, "sync": {"type": "boolean", "description": "Begins as far through its clip as the state before it was. Default false."}, "timed": {"type": "boolean", "description": "On a state of \"states\": the server's clock says where in its clip it is. Only for a state that a sequence declared with ActorAnimations.DefineTimedSequence plays; one clip, no speed, then or rootMotion."}, "reference": {"type": "string", "description": "On hit: the animation its pose is relative to."}, "bones": {"type": "array", "items": {"type": "string"}}}}]
     },
     "animBlend": {
       "type": "object",
@@ -1840,10 +1842,18 @@
       "required": ["clips"],
       "description": "Animations mixed by an input.",
       "properties": {
-        "input": { "type": "string", "description": "moveDirection, hitDirection, lookYaw, ..., or a name of your own." },
-        "clips": { "type": "object", "propertyNames": { "pattern": "^[ \\t\\r\\n]*[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \\t\\r\\n]*$" }, "additionalProperties": { "type": "string" }, "minProperties": 2, "description": "Finite numeric input positions (decimal or scientific notation) mapped to clip names. kiln lint checks finite values." },
-        "circular": { "type": "boolean" }
+        "input": { "type": "string", "description": "moveDirection, hitDirection, lookYaw, groundSpeed, ..., or a name of your own (<mod>:<name> for another mod's)." },
+        "clips": { "type": "object", "propertyNames": { "pattern": "^[ \\t\\r\\n]*[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \\t\\r\\n]*$" }, "additionalProperties": { "oneOf": [ { "type": "string" }, { "$ref": "#/$defs/animBlendItem" } ] }, "minProperties": 2, "description": "Finite numeric input positions (decimal or scientific notation) mapped to clip names, or to { \"blend\": ... } with an input of its own. kiln lint checks finite values." },
+        "circular": { "type": "boolean" },
+        "smoothing": { "type": "number", "minimum": -1, "description": "The engine's smoothing of the input, 0.2 without it; -1: none." }
       }
+    },
+    "animBlendItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blend"],
+      "description": "A blend as an item of a blend.",
+      "properties": { "blend": { "allOf": [ { "$ref": "#/$defs/animBlend" } ], "required": ["input"] } }
     },
     "animLayer": {
       "type": "object",
@@ -2038,7 +2048,19 @@
         "damping": { "type": "number", "minimum": 0, "maximum": 0.99, "default": 0.01 },
         "stiffness": { "type": "number", "minimum": 1, "maximum": 1000000, "default": 10000 },
         "bendStiffness": { "type": "number", "minimum": 0, "maximum": 1000000, "default": 5 },
-        "particleRadius": { "type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "Metres." }
+        "particleRadius": { "type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "Metres." },
+        "colliders": { "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/chainSphere" }, "description": "Spheres the chain does not pass through, in bind pose (metres, glTF axes). Since 0.2.0-dev.33.28." }
+      }
+    },
+    "chainSphere": {
+      "type": "object",
+      "required": ["type", "x", "y", "z", "radius", "joint"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "sphere" },
+        "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" },
+        "radius": { "type": "number", "exclusiveMinimum": 0, "maximum": 8, "description": "Metres." },
+        "joint": { "type": "string", "minLength": 1, "description": "The joint it follows (name or j<index>)." }
       }
     },
     "ai": {
@@ -2243,7 +2265,9 @@
         "behaviour": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/behaviour" } ] },
         "stats": { "$ref": "#/$defs/creatureStats" },
         "spawns": { "type": "array", "items": { "$ref": "#/$defs/creatureSpawn" } },
-        "drops": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/lootTable" } ], "description": "What it drops when it dies, besides what the game gives it: a lootTables block by name, or a table written here. Kiln rolls it where the death is reported." }
+        "drops": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/lootTable" } ], "description": "What it drops when it dies, besides what the game gives it: a lootTables block by name, or a table written here. Kiln rolls it where the death is reported." },
+        "addComponents": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Components of the game's types the creature's own template gets, zeroed, when the creature it is made from has none; tweak gives their fields values. Only for a body of your own." },
+        "tweak": { "$ref": "#/$defs/tweak" }
       }
     },
     "npcMotions": {
@@ -5773,7 +5797,7 @@
       },
       "additionalProperties": false
     },
-    "pet": {"type": "object", "required": ["creature"], "description": "A pet: its creature, name, level, movement, revive, targets, what it becomes when it goes down, its limits and its HUD. Its id is <mod id>:<name>.", "properties": {"creature": {"anyOf": [{"type": "string", "pattern": "^game:[a-z0-9_.~-]+$", "description": "A game creature by its creatures registry id (game:enemy_wildbeast_wolf_earlygame)."}, {"$ref": "#/$defs/ref"}, {"$ref": "#/$defs/creature"}], "description": "The creature its body is: a game creature by its creatures registry id, a creature block of this mod (by name, or \"other-mod:name\"), or one written here."}, "name": {"type": "string", "minLength": 1, "maxLength": 64, "description": "The name owners read; default: the creature's own."}, "was": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "The name before a rename: the pet id comes from the oldest name, so records keep their pets."}, "level": {"$ref": "#/$defs/petLevel"}, "movement": {"$ref": "#/$defs/petMovement"}, "revive": {"$ref": "#/$defs/petRevive"}, "targets": {"$ref": "#/$defs/petTargets"}, "downed": {"$ref": "#/$defs/petDowned"}, "limits": {"$ref": "#/$defs/petLimits"}, "hud": {"$ref": "#/$defs/petHud"}, "comment": {"type": "string"}}, "additionalProperties": false},
+    "pet": {"type": "object", "required": ["creature"], "description": "A pet: its creature, name, level, movement, revive, targets, what it becomes when it goes down, its limits and its HUD. Its id is <mod id>:<name>.", "properties": {"creature": {"anyOf": [{"type": "string", "pattern": "^game:[a-z0-9_.~-]+$", "description": "A game creature by its creatures registry id (game:enemy_wildbeast_wolf_earlygame)."}, {"$ref": "#/$defs/ref"}, {"$ref": "#/$defs/creature"}], "description": "The creature its body is: a game creature by its creatures registry id, a creature block of this mod (by name, or \"other-mod:name\"), or one written here."}, "alsoTakes": {"type": "array", "items": {"anyOf": [{"type": "string", "pattern": "^game:[a-z0-9_.~-]+$", "description": "A game creature by its creatures registry id."}, {"$ref": "#/$defs/ref"}, {"$ref": "#/$defs/creature"}]}, "description": "Further creatures whose living body this pet also takes (Pets.SummonInto, Pets.Adopt), each named as creature is. A taken body stays what it is; the next one is made of creature. Default none."}, "name": {"type": "string", "minLength": 1, "maxLength": 64, "description": "The name owners read; default: the creature's own."}, "was": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "The name before a rename: the pet id comes from the oldest name, so records keep their pets."}, "level": {"$ref": "#/$defs/petLevel"}, "movement": {"$ref": "#/$defs/petMovement"}, "revive": {"$ref": "#/$defs/petRevive"}, "targets": {"$ref": "#/$defs/petTargets"}, "downed": {"$ref": "#/$defs/petDowned"}, "limits": {"$ref": "#/$defs/petLimits"}, "hud": {"$ref": "#/$defs/petHud"}, "comment": {"type": "string"}}, "additionalProperties": false},
     "petLevel": {"type": "object", "description": "Its level and size.", "properties": {"mode": {"enum": ["fixed", "ownerAtTame", "ownerAtSummon"], "description": "Where the level comes from (default fixed)."}, "level": {"type": "integer", "minimum": 1, "maximum": 255, "description": "The level for fixed: 1 up to the creature's highest level (default 1)."}, "scale": {"type": "number", "minimum": 0.25, "maximum": 4, "description": "The body's uniform scale (default 1)."}}, "additionalProperties": false},
     "petMovement": {"type": "object", "description": "How it follows: the mod's distances and catch-up.", "properties": {"mode": {"enum": ["queryInput", "engineGuard", "brain"], "description": "queryInput (default): Kiln walks it along walk-only routes; engineGuard: the game's own guard keeps it near; brain: its creature block's own brain moves it (a creature block with a brain)."}, "followDistance": {"type": "number", "minimum": 1, "maximum": 10, "description": "Metres from the owner where it stops (default 3)."}, "repathSeconds": {"type": "number", "minimum": 0.1, "maximum": 5, "description": "Seconds between new routes (default 0.5)."}, "runDistance": {"type": "number", "minimum": 1, "maximum": 30, "description": "Farther than this it runs, at least followDistance (default 10)."}, "catchUpDistance": {"type": "number", "minimum": 10, "maximum": 160, "description": "Farther than this it is put next to its owner on safe ground, with allowCatchUp (default 60)."}, "stuckSeconds": {"type": "number", "minimum": 1, "maximum": 30, "description": "Seconds without progress before a stuck pet catches up (default 5)."}, "groundSearchMeters": {"type": "number", "minimum": 0.5, "maximum": 8, "description": "How far up and down Kiln looks for ground at a catch-up spot (default 4)."}, "allowCatchUp": {"type": "boolean", "description": "Whether a far or stuck pet is put next to its owner (default true)."}}, "additionalProperties": false},
     "petRevive": {"type": "object", "description": "How a downed pet is revived: the owner channels next to its recovery anchor.", "properties": {"allowed": {"type": "boolean", "description": "False: Kiln's revive is off for this pet (default true)."}, "channelSeconds": {"type": "number", "minimum": 0.1, "maximum": 60, "description": "Seconds the owner channels (default 3)."}, "rangeMeters": {"type": "number", "minimum": 1, "maximum": 8, "description": "Metres between owner and anchor while channelling (default 3)."}, "healthFraction": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "The share of its maximum health it comes back with (default 0.5)."}, "cost": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["item"], "properties": {"item": {"$ref": "#/$defs/itemRef"}, "count": {"type": "integer", "minimum": 1, "maximum": 999, "description": "How many (default 1)."}}, "additionalProperties": false}], "description": "What it costs (a plain stack item), taken when the channel completes; null: free."}, "cancelOnObservedOwnerDamage": {"type": "boolean", "description": "The owner being hurt cancels the channel (default true)."}, "cancelOnMovement": {"type": "boolean", "description": "The owner moving more than maxOwnerDisplacement cancels it (default true)."}, "maxOwnerDisplacement": {"type": "number", "minimum": 0.1, "maximum": 2, "description": "Metres (default 0.75)."}}, "additionalProperties": false},

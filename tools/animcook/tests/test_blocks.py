@@ -7,13 +7,15 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "samples"), str(ROOT.parent / "kfc"), str(ROOT.parent / "modelcook")]
 
 import make_golem  # noqa: E402
-from anicook import blocks as B, graphgen as G, recipe as R  # noqa: E402
+from anicook import blocks as B, graphgen as G, posestack as PS, recipe as R  # noqa: E402
+from kfc.animgraph import fnv_guid  # noqa: E402
 from kfc.refl import TypeDb  # noqa: E402
 
 TYPES = TypeDb.load(ROOT / "types" / "anim-types.json")
@@ -60,6 +62,18 @@ class Blocks(unittest.TestCase):
         self.assertTrue(clips["golem.Idle"]["loop"] and not clips["golem.Slam.once"]["loop"], "the engine's moving states loop, your own play once")
         self.assertEqual(steps[0]["gltf"], "../models/golem.glb", "paths are the recipe's")
 
+    def test_timed_states(self):
+        self.write({"format": 1, "animations": {"golem-moves": dict(ANIM, states={"slam": {"clip": "Slam", "timed": True}, "rest": "Step"})}})
+        states = next(s for s in B.steps_from_blocks(self.mod, self.mod / "assets") if s.get("name") == "golem-moves")["states"]
+        self.assertEqual(states["slam"], {"clip": "golem.Slam.once", "timed": True})
+        self.assertNotIn("timed", states["rest"])
+        for field in ("stagger", "idle"):
+            with self.subTest(field=field):
+                self.write({"format": 1, "animations": {"golem-moves": dict(ANIM, **{field: {"clip": "Slam", "timed": True}})}})
+                with self.assertRaises(B.BlocksError) as e:
+                    B.steps_from_blocks(self.mod, self.mod / "assets")
+                self.assertIn("timed", str(e.exception))
+
     def test_reaction_defaults(self):
         self.write({"format": 1, "animations": {"plain": {"clips": "models/golem.glb", "idle": "Idle", "walk": "WalkF", "run": "Run"}}})
         states = next(s for s in B.steps_from_blocks(self.mod, self.mod / "assets") if s.get("name") == "plain")["states"]
@@ -81,6 +95,72 @@ class Blocks(unittest.TestCase):
         self.assertFalse(R.needs_cook(self.mod / "assets" / "cook.json"))
         self.write({"format": 1, "creatures": {"golem": {"body": BODY, "animation": dict(ANIM, run="Slam")}}})
         self.assertTrue(R.needs_cook(self.mod / "assets" / "cook.json"), "editing a block asks for a cook")
+
+    def test_a_blend_inside_a_blend(self):
+        by_speed = lambda slow, fast: {"blend": {"input": "moveDirection", "circular": False, "clips": {"2": slow, "5": fast}}}
+        run = {"blend": {"input": "turn", "circular": False, "clips": {"-1": by_speed("WalkF", "Step"), "0": by_speed("Run", "WalkB"), "1": "Slam"}}}
+        self.write({"format": 1, "animations": {"a": dict(ANIM, run=run)}})
+        steps = B.steps_from_blocks(self.mod, self.mod / "assets")
+        clips = next(s for s in steps if s["op"] == "clips")["clips"]
+        self.assertTrue(all(clips[f"golem.{n}"]["loop"] for n in ("WalkF", "Step", "Run", "WalkB", "Slam")), "every clip under a moving state loops")
+        blend = next(s for s in steps if s["op"] == "graph")["states"]["Run"]["blend"]
+        self.assertEqual(blend["clips"]["-1"], {"blend": {"input": "moveDirection", "clips": {"2": "golem.WalkF", "5": "golem.Step"}, "circular": False}})
+        self.assertEqual(blend["clips"]["1"], "golem.Slam")
+        rep = R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)
+        self.assertTrue(rep["ok"], rep)
+        side = json.loads((self.mod / "assets" / "cooked" / "a.graph.json").read_text())
+        self.assertIn(f"0x{fnv_guid(G.derive('golem-mod', 'input', 'turn')):08x}", side["floatInputs"])
+        for bad, words in [({"blend": {"clips": {"0": "Run"}}}, "states.x: blend 1: a blend inside a blend needs input and clips"),
+                           ({"blend": {"input": "t", "clips": {}}}, "states.x: blend 1: a blend inside a blend needs input and clips"),
+                           ({"clip": "Run"}, "states.x: blend 1: an animation's name or {\"blend\""),
+                           ({"blend": {"input": "t", "clips": {"5": "Run", "9": 4}}}, "states.x: blend 1: blend 9: an animation's name or {\"blend\""),
+                           ({"blend": {"input": "t", "clips": {"5": "Run"}}}, "states.x: blend 1: a blend mixes two animations or more"),
+                           ({"blend": {"input": "t", "clips": {"5": "Run", "1e39": "Run"}}}, "states.x: blend 1: '1e39' must be a finite blend position"),
+                           ({"blend": {"input": "t", "clips": {"5": "Run", "1_0": "Run"}}}, "states.x: blend 1: '1_0' must be a finite blend position"),
+                           ({"blend": {"input": "t", "clips": {"5": "Run", "9": "Run"}, "smoothing": -2}}, "states.x: blend 1: smoothing -2"),
+                           ({"blend": {"input": "t", "clips": {"5": "Run", "9": "Run"}, "smoothing": 1e39}}, "states.x: blend 1: smoothing 1e+39")]:
+            with self.subTest(bad=bad):
+                self.write({"format": 1, "animations": {"a": dict(ANIM, states={"x": {"blend": {"input": "turn", "clips": {"0": "Run", "1": bad}}}})}})
+                with self.assertRaises(R.RecipeError) as e:
+                    R.load(self.mod / "assets" / "cook.json")
+                self.assertIn(words, str(e.exception))
+        # Kiln.Blocks refuses a blend of one animation when the mod loads: so does the cook
+        self.write({"format": 1, "animations": {"a": dict(ANIM, states={"x": {"blend": {"input": "turn", "clips": {"0": "Run"}}}})}})
+        with self.assertRaises(R.RecipeError) as e:
+            R.load(self.mod / "assets" / "cook.json")
+        self.assertIn("states.x: a blend mixes two animations or more", str(e.exception))
+        # null is "not said", as Kiln.Blocks reads it
+        said = {"blend": {"input": "turn", "circular": None, "smoothing": None, "clips": {"0": "Run", "1": "Slam"}}}
+        self.write({"format": 1, "animations": {"a": dict(ANIM, states={"x": said})}})
+        states = next(s for s in B.steps_from_blocks(self.mod, self.mod / "assets") if s["op"] == "graph")["states"]
+        self.assertEqual(set(states["x"]["blend"]), {"input", "clips"})
+        quiet = {"clip": "Run", "loop": None, "speed": None, "blendIn": None, "blendCurve": None, "sync": None}
+        self.write({"format": 1, "animations": {"a": dict(ANIM, sprint=quiet, states={"x": quiet, "y": "Run"})}})
+        states = next(s for s in B.steps_from_blocks(self.mod, self.mod / "assets") if s["op"] == "graph")["states"]
+        self.assertEqual(states["x"], states["y"])
+        self.assertEqual(states["Sprint"]["clip"], "golem.Run", "a moving state loops unless it says not to")
+
+    def test_a_raw_graph_that_cooked_before_still_cooks(self):
+        """A graph written node by node: with a blend inside a blend that stacks more poses than fit, and with a node the count cannot read."""
+        blend = lambda depth: {"input": "turn", "circular": False, "clips": {"0": "Run", "1": {"blend": blend(depth - 1)} if depth else "WalkF"}}
+        self.write({"format": 1, "animations": {"a": dict(ANIM, states={"x": {"blend": blend(3)}})}})
+        value = {}
+        real = R.Run.encode
+        def keep(run, kind, v):
+            if kind == R.GRAPH:
+                value["graph"] = v
+            return real(run, kind, v)
+        with mock.patch.object(R.Run, "encode", keep):
+            self.assertTrue(R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)["ok"])
+        (self.mod / "assets" / "mine.json").write_text(json.dumps(value["graph"]))
+        self.write({"format": 1})
+        (self.mod / "assets" / "cook.json").write_text(json.dumps({"format": 1, "tool": "animcook", "steps": [
+            {"op": "skeleton", "name": "golem", "gltf": "../models/golem.glb"}, {"op": "graph", "name": "mine", "skeleton": "golem", "raw": "mine.json"}]}))
+        with mock.patch.object(PS, "ROOM_BYTES", 5 * PS.pose_bytes(4)):
+            rep = R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)
+        self.assertTrue(rep["ok"], rep)
+        step = next(s for s in rep["steps"] if s["op"] == "graph")
+        self.assertIn("writes past its memory", " ".join(step["warnings"]))
 
     def test_a_comma_before_a_bracket_in_quotes_stays(self):
         self.write({"format": 1, "animations": {"golem-moves": dict(ANIM, idle="Idle (low,] calm)")}})
@@ -110,6 +190,22 @@ class Blocks(unittest.TestCase):
         with self.assertRaises(R.RecipeError) as e:
             R.load(self.mod / "assets" / "cook.json")
         self.assertIn("states.Idle", str(e.exception))
+
+    def test_a_layer_by_your_own_number(self):
+        """A head that turns: an additive layer with a bone mask, its pose a blend on the mod's own input, over whatever the states play."""
+        look = {"name": "look", "reference": "Ref", "bones": ["head"],
+                "blend": {"input": "watchYaw", "circular": False, "clips": {"-1": "Slam", "0": "Ref", "1": "Flinch"}}}
+        self.write({"format": 1, "animations": {"a": dict(ANIM, layers=[look])}})
+        graph = next(s for s in B.steps_from_blocks(self.mod, self.mod / "assets") if s["op"] == "graph")
+        layer = next(x for x in graph["layers"] if x["name"] == "look")
+        self.assertEqual((layer["mode"], layer["bones"], layer["blend"]["input"]), ("additive", ["head"], "watchYaw"))
+        self.assertNotIn("overlay", layer, "it plays all the time")
+        rep = R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)
+        self.assertTrue(rep["ok"], rep)
+        cooked = self.mod / "assets" / "cooked"
+        side = json.loads((cooked / "a.graph.json").read_text())
+        self.assertIn(f"0x{fnv_guid(G.derive('golem-mod', 'input', 'watchYaw')):08x}", side["floatInputs"])
+        self.assertTrue((cooked / "mask_a.look.bin").exists(), "the layer moves only the joints it names")
 
     def write_rig(self):
         """The golem's animations on a rig of other joint names (models/rig.gltf), as an animation pack from another tool would be."""

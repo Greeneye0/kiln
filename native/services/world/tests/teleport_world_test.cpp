@@ -59,8 +59,46 @@ int32_t game_program_list(uint32_t, int32_t, int32_t, KilnStr*, uint32_t) { std:
 KilnResult game_program_wrap(KilnOwner, uint32_t, int32_t, int32_t, int32_t, KilnWrapStageFn, void*, KilnHandle*) { std::abort(); }
 KilnResult game_wrap_info(KilnHandle, KilnGameWrapInfo*) { std::abort(); }
 void* game_slice_slot(KilnGameSlice*, const uint64_t*, int32_t, int32_t, uint32_t*, uint8_t*) { std::abort(); }
-KilnResult game_slice_run_original(KilnGameSlice*) { std::abort(); }
+bool game_moves = false;
+uint8_t applied = 0;
+KilnEntity seat = 900;
+KilnResult game_slice_run_original(KilnGameSlice*) {
+    if (game_moves) applied = 1;
+    return KILN_OK;
+}
 KilnResult game_slice_iterate(KilnGameSlice*, KilnSliceEntityFn, void*) { std::abort(); }
+}
+
+// The wrapped program: a seated rider's seat lets go when the game's own update has moved them, in the server world.
+static void a_teleported_rider_leaves_the_seat() {
+    using namespace kw;
+    const departures::Rider rider{16, 900, false};
+    KilnGameSlice slice{};
+    slice.size = sizeof slice;
+    slice.count = 2;
+    const auto run = [&](uint32_t kind, bool moves, uint8_t before) {
+        slice.world_kind = kind;
+        applied = before, seat = 900, game_moves = moves;
+        departures::publish({&rider, 1}, [](const departures::Rider&) { return departures::Seat{&applied, &seat}; });
+        guarded_teleport_slice(&slice, nullptr);
+        return departures::gone().size() == 1 && seat == attachments::kNobody;
+    };
+    assert(run(KILN_WORLD_SERVER, true, 0));
+    assert(!run(KILN_WORLD_SERVER, false, 0) && seat == 900);  // still looks for ground
+    assert(!run(KILN_WORLD_SERVER, false, 1) && seat == 900);  // cancelled
+    assert(!run(KILN_WORLD_CLIENT, true, 0) && seat == 900);   // the client world of a player who hosts
+    departures::publish({}, nullptr);
+
+    // Which teleports were asked for through kiln.world: from the step they are in the engine.
+    for (const auto state : {QUEUED, STAGED, PUSHED, REMOVING}) for (const bool guarded : {false, true}) {
+        auto q = std::make_unique<Request>();
+        q->entity = 16;
+        q->state = state;
+        if (guarded) q->guarded = std::make_unique<RiderRecoveryTeleportRequest>();
+        g_active.push_back(std::move(q));
+        assert(teleport_pushed(16) == (state == PUSHED && !guarded) && !teleport_pushed(17));
+        g_active.clear();
+    }
 }
 
 static uint32_t process_side;
@@ -68,6 +106,7 @@ static bool looked_up, qualified;
 int main(int argc, char**) {
     using namespace kw;
     process_side = argc > 1 ? KILN_SIDE_CLIENT : KILN_SIDE_SERVER;
+    a_teleported_rider_leaves_the_seat();
     // The process may prepare the private service in the menu. Missing program
     // and unqualified images still refuse before any game state is touched.
     KilnApi api{};

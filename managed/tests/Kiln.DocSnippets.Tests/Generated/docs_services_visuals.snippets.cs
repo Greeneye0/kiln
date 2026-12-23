@@ -195,3 +195,23 @@ if (Visuals.Available && Visuals.BodyAvailable)
         }
     }
 }
+
+namespace DocSnippets.docs_services_visuals_7
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 381 "docs/kiln/services/visuals.md"
+private readonly Dictionary<EntityId, int> offers = [];
+
+private async Task Offer(EntityId player, ItemId treat)
+{
+    if (!Visuals.Available) return;
+    var mine = offers.GetValueOrDefault(player) + 1;
+    offers[player] = mine;
+    Visuals.Set(player, VisualOverride.Show(VisualSlot.MainHand, treat, priority: 100, flags: VisualOverrideFlags.ApplyWhenEmpty));
+    await Task.Delay(TimeSpan.FromSeconds(3));                                // comes back on the tick thread
+    if (offers[player] == mine) Visuals.Clear(player, VisualSlot.MainHand);   // not when a newer offer took over
+}
+#line default
+    }
+}

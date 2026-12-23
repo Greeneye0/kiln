@@ -8,3 +8,34 @@ static Kiln.Vfx.TryGet(Kiln.VfxHandle h, string! parameter, out System.Numerics.
 static Kiln.Vfx.TryGet(Kiln.VfxHandle h, string! parameter, out bool value) -> bool
 static Kiln.Vfx.TryGet(Kiln.VfxHandle h, string! parameter, out float value) -> bool
 static Kiln.Vfx.TryGet(Kiln.VfxHandle h, string! parameter, out int value) -> bool
+Kiln.VfxPoolUse
+Kiln.VfxPoolUse.Deconstruct(out int Running, out int Max, out int Peak) -> void
+Kiln.VfxPoolUse.Equals(Kiln.VfxPoolUse other) -> bool
+Kiln.VfxPoolUse.Max.get -> int
+Kiln.VfxPoolUse.Max.init -> void
+Kiln.VfxPoolUse.Peak.get -> int
+Kiln.VfxPoolUse.Peak.init -> void
+Kiln.VfxPoolUse.Running.get -> int
+Kiln.VfxPoolUse.Running.init -> void
+Kiln.VfxPoolUse.VfxPoolUse() -> void
+Kiln.VfxPoolUse.VfxPoolUse(int Running, int Max, int Peak) -> void
+Kiln.VfxUsage
+Kiln.VfxUsage.Effects.get -> Kiln.VfxPoolUse
+Kiln.VfxUsage.Effects.init -> void
+Kiln.VfxUsage.Equals(Kiln.VfxUsage other) -> bool
+Kiln.VfxUsage.Instances.get -> Kiln.VfxPoolUse
+Kiln.VfxUsage.Instances.init -> void
+Kiln.VfxUsage.Simulating.get -> Kiln.VfxPoolUse
+Kiln.VfxUsage.Simulating.init -> void
+Kiln.VfxUsage.VfxUsage() -> void
+override Kiln.VfxPoolUse.GetHashCode() -> int
+override Kiln.VfxUsage.GetHashCode() -> int
+static Kiln.Vfx.Usage.get -> Kiln.VfxUsage?
+static Kiln.VfxPoolUse.operator !=(Kiln.VfxPoolUse left, Kiln.VfxPoolUse right) -> bool
+static Kiln.VfxPoolUse.operator ==(Kiln.VfxPoolUse left, Kiln.VfxPoolUse right) -> bool
+static Kiln.VfxUsage.operator !=(Kiln.VfxUsage left, Kiln.VfxUsage right) -> bool
+static Kiln.VfxUsage.operator ==(Kiln.VfxUsage left, Kiln.VfxUsage right) -> bool
+~override Kiln.VfxPoolUse.Equals(object obj) -> bool
+~override Kiln.VfxPoolUse.ToString() -> string
+~override Kiln.VfxUsage.Equals(object obj) -> bool
+~override Kiln.VfxUsage.ToString() -> string

@@ -208,6 +208,10 @@ internal static class NpcCompiler
         if (a.Stagger is { } stg) CheckClip(ctx, stg, Join(path, "stagger"));
     }
 
+    // keen::anim_graph::AnimationBlendCurve, as the cook writes it (tools/kfc animgraph.CURVES)
+    private static readonly string[] BlendCurves = ["Linear", "SmoothStep", "SmootherStep", "CubicInOut", "QuinticInOut", "SineIn", "SineOut",
+        "CubicIn", "CubicOut", "QuinticIn", "QuinticOut", "ExponentialIn", "ExponentialOut"];
+
     private static void CheckClip(BlockContext ctx, Clip c, string path)
     {
         if (c == null || (c.Name == null && c.Blend == null)) throw new BlockError(ctx.Block, path, "a glTF animation's name, or a blend");
@@ -215,6 +219,8 @@ internal static class NpcCompiler
         if (c.BlendIn is { } blendIn && !float.IsFinite((float)blendIn))
             throw new BlockError(ctx.Block, $"{path}.blendIn", "the blend time must be finite at game precision");
         if (c.BlendIn is < 0) ctx.Tolerate($"{path}.blendIn", $"{c.BlendIn} must be at least 0; the cook writes it into the graph as written");
+        if (c.BlendCurve is { } curve && !BlendCurves.Contains(curve))
+            throw new BlockError(ctx.Block, $"{path}.blendCurve", $"\"{curve}\" is not a curve of the engine; one of {string.Join(", ", BlendCurves)}");
         // refused on every clip, also a hit clip (0.2.0-dev.30.6 loaded one): at 0 or below the clip never ends, and the hit layer leaves its
         // play state only at the clip's end, so after the first hit the creature would stay in that pose
         if (c.Speed is { } speed && (!float.IsFinite((float)speed) || (float)speed <= 0))
@@ -222,16 +228,35 @@ internal static class NpcCompiler
         if (c.Blend is { } b)
         {
             if (c.Name != null) throw new BlockError(ctx.Block, $"{path}.blend", "choose either a clip or a blend");
-            if (string.IsNullOrWhiteSpace(b.Input)) throw new BlockError(ctx.Block, $"{path}.blend.input", "a blend needs a named input");
-            if (b.Clips is not { Count: >= 2 }) throw new BlockError(ctx.Block, $"{path}.blend.clips", "a blend mixes two animations or more");
-            foreach (var (k, name) in b.Clips)
-            {
-                // refused also when not finite (0.2.0-dev.30.6 loaded "NaN" and "1e999"): the cook wrote it into the game's blend space, NaN weights
-                if (!float.TryParse(k, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var point) || !float.IsFinite(point))
-                    throw new BlockError(ctx.Block, $"{path}.blend.clips", $"\"{k}\" must be a finite blend position");
-                if (string.IsNullOrWhiteSpace(name)) throw new BlockError(ctx.Block, $"{path}.blend.clips[{k}]", "a glTF animation name is required");
-            }
+            CheckBlend(ctx, b, $"{path}.blend", []);
         }
+    }
+
+    // `outer`: the blends this one is inside of. C# can put a blend into its own dictionary, which would never end.
+    private static void CheckBlend(BlockContext ctx, BlendSpace b, string path, List<BlendSpace> outer)
+    {
+        if (outer.Exists(o => ReferenceEquals(o, b))) throw new BlockError(ctx.Block, path, "a blend cannot be inside itself");
+        outer.Add(b);
+        if (string.IsNullOrWhiteSpace(b.Input)) throw new BlockError(ctx.Block, $"{path}.input", "a blend needs a named input");
+        if ((b.Clips?.Count ?? 0) + (b.Nested?.Count ?? 0) < 2) throw new BlockError(ctx.Block, $"{path}.clips", "a blend mixes two animations or more");
+        if (b.Smoothing is { } smoothing && !float.IsFinite((float)smoothing))
+            throw new BlockError(ctx.Block, $"{path}.smoothing", "the smoothing must be finite at game precision");
+        if (b.Smoothing is < -1) throw new BlockError(ctx.Block, $"{path}.smoothing", $"{b.Smoothing} must be at least -1 (none)");
+        foreach (var k in (b.Clips?.Keys ?? []).Concat(b.Nested?.Keys ?? []))
+        {
+            // refused also when not finite (0.2.0-dev.30.6 loaded "NaN" and "1e999"): the cook wrote it into the game's blend space, NaN weights
+            if (!float.TryParse(k, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var point) || !float.IsFinite(point))
+                throw new BlockError(ctx.Block, $"{path}.clips", $"\"{k}\" must be a finite blend position");
+        }
+        foreach (var (k, name) in b.Clips ?? new Dictionary<string, string>())
+            if (string.IsNullOrWhiteSpace(name)) throw new BlockError(ctx.Block, $"{path}.clips[{k}]", "a glTF animation name is required");
+        foreach (var (k, inner) in b.Nested ?? new Dictionary<string, BlendSpace>())
+        {
+            if (b.Clips?.ContainsKey(k) == true) throw new BlockError(ctx.Block, $"{path}.clips[{k}]", "a value has a clip or a blend, not both");
+            if (inner == null) throw new BlockError(ctx.Block, $"{path}.clips[{k}]", "a blend is required");
+            CheckBlend(ctx, inner, $"{path}.clips[{k}].blend", outer);
+        }
+        outer.RemoveAt(outer.Count - 1);
     }
 
     private static void CheckAi(BlockContext ctx, AIBlock a, string path)
@@ -582,6 +607,12 @@ internal static class NpcCompiler
         if (!own && ai.Flight != null)
             throw new BlockError(ctx.Block, "ai.flight", $"the game's {body.Template} is used as it is: flight tuning is for a body of your own");
 
+        if (c.AddComponents?.Any(string.IsNullOrWhiteSpace) == true) throw new BlockError(ctx.Block, "addComponents", "a component is named by its type (\"GenericFeetIKComponent\")");
+        if (!own && c.AddComponents is { Count: > 0 })
+            throw new BlockError(ctx.Block, "addComponents", $"the game's {body.Template} is used as it is: components go on the template of a body of your own");
+        if (!own && c.Tweak.Count > 0)
+            throw new BlockError(ctx.Block, "tweak", $"the game's {body.Template} is used as it is: fields are set on the template of a body of your own");
+
         // the template: a game body's own, or a new one for a body of yours
         string template;
         var templateGuid = Guid.Empty;
@@ -593,8 +624,10 @@ internal static class NpcCompiler
             var fields = TemplateFields(ctx, body, ai, graph, model, box, moves);
             var flightBody = NpcFlightBody.Lower(ctx, fields, ai, flight, aiBase);
             // the base creature's gear hangs on its own slots: a body of your own does without it
-            low.Clone("templates", templateGuid, template, aiBase, fields, addComponents: flightBody.Add, removeComponents: GearOf(aiBase),
+            var added = c.AddComponents is { Count: > 0 } mine ? (flightBody.Add ?? []).Concat(mine).Distinct(StringComparer.Ordinal).ToList() : flightBody.Add;
+            low.Clone("templates", templateGuid, template, aiBase, fields, addComponents: added, removeComponents: GearOf(aiBase),
                 startsOnGround: flightBody.StartsOnGround);
+            if (c.Tweak.Count > 0) low.Tweak(ctx.Block, "templates", template, c.Tweak);
             // and its hit, stun and death sequences play this animation's states, not the base creature's
             low.AfterCommit(() => NpcReactions.Add(ctx.Mod, key, name, aiBase, template, graph));
         }

@@ -126,6 +126,168 @@ public sealed class ProtocolTests
         Assert.Equal(1000ul, rig.Client.ActiveLease);
     }
 
+    // 0.2.0-dev.33.28: an older Kiln's client refuses a whole request with a collision it does not know. The server leaves that
+    // part out for it, in an Apply and in an Update, and the follow camera works there as before.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_profile_that_comes_closer_reaches_an_older_client_without_that_part(bool older)
+    {
+        var rig = new Rig(clientCaps: older ? CameraWireAbi.RemoteParts & ~CameraWireAbi.CapLocalCloser : CameraWireAbi.RemoteParts);
+        rig.Bind();
+        var want = older ? Requests.Profile() : Requests.Closer();
+        Assert.Equal(!older, (rig.Server.ClientCaps & CameraWireAbi.CapLocalCloser) != 0);   // what Camera.GetCapabilities(Remote, player) tells the mod
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Closer());
+        rig.Tick();
+        Assert.True(Last(rig).Ok);
+        Assert.True(want.SameAs(Assert.Single(rig.Endpoint.Started).Request));
+        rig.Advance(1000);
+        rig.Submit(TransportOp.UpdateRestart, lease: 1000, revision: 2, request: Requests.Closer() with { Distance = 20 });
+        rig.Tick();
+        Assert.True(Last(rig).Ok);
+        Assert.True((want with { Distance = 20 }).SameAs(rig.Endpoint.Started[^1].Request));
+    }
+
+    // The same for a profile that goes by its target's movement; each part by itself.
+    [Theory]
+    [InlineData(CameraWireAbi.CapLocalMotion)]
+    [InlineData(CameraWireAbi.CapLocalCloser)]
+    [InlineData(CameraWireAbi.CapLocalMotion | CameraWireAbi.CapLocalCloser)]
+    [InlineData(CameraWireAbi.CapLocalTilt)]
+    [InlineData(CameraWireAbi.CapLocalTilt | CameraWireAbi.CapLocalMotion)]
+    [InlineData(CameraWireAbi.CapLocalTilt | CameraWireAbi.CapLocalMotion | CameraWireAbi.CapLocalCloser | CameraWireAbi.CapLocalKick)]   // 0.2.0-dev.33.27
+    [InlineData(0ul)]
+    public void A_profile_that_goes_by_speed_reaches_an_older_client_without_that_part(ulong missing)
+    {
+        var rig = new Rig(clientCaps: CameraWireAbi.RemoteParts & ~missing);
+        rig.Bind();
+        var closer = Requests.Closer();
+        var all = Requests.Tilt() with { Collision = closer.Collision, BallMetres = closer.BallMetres, LeastMetres = closer.LeastMetres, CloserInMs = closer.CloserInMs, CloserOutMs = closer.CloserOutMs };
+        var want = (missing & CameraWireAbi.CapLocalTilt) != 0 ? Requests.Motion() : Requests.Tilt();
+        if ((missing & CameraWireAbi.CapLocalMotion) != 0)
+            want = (missing & CameraWireAbi.CapLocalTilt) != 0 ? Requests.Profile()
+                : Requests.Profile() with { Parts = Requests.Profile().Parts | CameraWireAbi.PartTilt, TiltPerRate = 0.045f, TiltMost = 5, TiltEaseMs = 350 };
+        if ((missing & CameraWireAbi.CapLocalCloser) == 0)
+            want = want with { Collision = closer.Collision, BallMetres = closer.BallMetres, LeastMetres = closer.LeastMetres, CloserInMs = closer.CloserInMs, CloserOutMs = closer.CloserOutMs };
+        Assert.Equal(CameraWireAbi.RemoteParts & ~missing, rig.Server.ClientCaps);
+        rig.Submit(TransportOp.Apply, lease: 1000, request: all);
+        rig.Tick();
+        Assert.True(Last(rig).Ok);
+        Assert.True(want.SameAs(Assert.Single(rig.Endpoint.Started).Request));
+    }
+
+    // 0.2.0-dev.33.28: a push. Sent once, never answered, and it touches nothing of the lease.
+    [Fact]
+    public void A_push_reaches_the_shown_camera_once_and_is_no_request()
+    {
+        var rig = Bound();
+        Assert.Equal(CameraReasons.UnknownLease, rig.Server.Kick(5, 1000, Requests.Beat));   // nothing is shown
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Profile());
+        rig.Tick();
+        var before = (rig.Results.Count, rig.SentToServer.Count, rig.Count(CameraMessage.Apply), rig.Count(CameraMessage.Update));
+        Assert.Equal(CameraReasons.None, rig.Server.Kick(5, 1000, Requests.Beat));
+        Assert.Equal(CameraReasons.None, rig.Server.Kick(5, 1000, Requests.Beat with { X = 1 }));
+        rig.Pump();
+        Assert.Equal([(1000ul, Requests.Beat), (1000ul, Requests.Beat with { X = 1 })], rig.Endpoint.Kicks);
+        Assert.Equal(before, (rig.Results.Count, rig.SentToServer.Count, rig.Count(CameraMessage.Apply), rig.Count(CameraMessage.Update)));   // no answer
+        // twice on the way, or late behind a newer one: once
+        var bodies = rig.SentToClient.Where(m => m.Id == CameraMessage.Kick).Select(m => m.Body).ToArray();
+        foreach (var body in bodies) rig.Client.Receive(CameraMessage.Kick, body);
+        Assert.Equal(2, rig.Endpoint.Kicks.Count);
+        // another author's, another lease's, one with wrong numbers: said so, nothing sent
+        Assert.Equal(CameraReasons.UnknownLease, rig.Server.Kick(6, 1000, Requests.Beat));
+        Assert.Equal(CameraReasons.UnknownLease, rig.Server.Kick(5, 1001, Requests.Beat));
+        Assert.Equal(CameraReasons.Bounds, rig.Server.Kick(5, 1000, Requests.Beat with { Y = float.NaN }));
+        Assert.Equal(2, rig.Count(CameraMessage.Kick));
+        // lost: it was only a push
+        rig.DropToClient = (id, _) => id == CameraMessage.Kick;
+        Assert.Equal(CameraReasons.None, rig.Server.Kick(5, 1000, Requests.Beat));
+        rig.Advance(2000);
+        Assert.Equal((3, 2), (rig.Count(CameraMessage.Kick), rig.Endpoint.Kicks.Count));
+        rig.DropToClient = (_, _) => false;
+        rig.Submit(TransportOp.End, lease: 1000);
+        rig.Tick();
+        Assert.True(Last(rig).Ok);
+        Assert.Equal(CameraReasons.UnknownLease, rig.Server.Kick(5, 1000, Requests.Beat));
+        rig.Client.Receive(CameraMessage.Kick, CameraWire.Kick(new KickMessage(rig.Server.Binding, 5, 1000, 99, Requests.Beat)));   // it came behind the end
+        Assert.Equal(2, rig.Endpoint.Kicks.Count);
+        rig.Server.Close(CameraEndReasons.PlayerLeft);
+        Assert.Equal(CameraReasons.PeerUnavailable, rig.Server.Kick(5, 1000, Requests.Beat));
+    }
+
+    [Fact]
+    public void A_push_goes_with_a_request_that_is_on_its_way()
+    {
+        var rig = Bound(r => r.Endpoint.Auto = false);
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Profile());
+        rig.Pump();
+        Assert.Single(rig.Endpoint.Started);   // the client works on it, no frame has shown it yet
+        Assert.Equal(CameraReasons.None, rig.Server.Kick(5, 1000, Requests.Beat));
+        rig.Pump();
+        Assert.Equal((1000ul, Requests.Beat), Assert.Single(rig.Endpoint.Kicks));
+        rig.Submit(TransportOp.End, lease: 1000);
+        Assert.Equal(CameraReasons.UnknownLease, rig.Server.Kick(5, 1000, Requests.Beat));   // the end is on its way
+    }
+
+    [Fact]
+    public void An_older_client_is_never_sent_a_push()
+    {
+        var rig = new Rig(clientCaps: CameraWireAbi.RemoteParts & ~CameraWireAbi.CapLocalKick);
+        rig.Bind();
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Profile());
+        rig.Tick();
+        Assert.True(Last(rig).Ok);
+        Assert.Equal(CameraReasons.ClientCapability, rig.Server.Kick(5, 1000, Requests.Beat));
+        rig.Pump();
+        Assert.Equal(0, rig.Count(CameraMessage.Kick));
+        // and a client that never offered it takes none
+        rig.Client.Receive(CameraMessage.Kick, CameraWire.Kick(new KickMessage(rig.Server.Binding, 5, 1000, 1, Requests.Beat)));
+        Assert.Empty(rig.Endpoint.Kicks);
+    }
+
+    [Fact]
+    public void Pushes_are_limited_to_10_a_second_with_a_burst_of_16_apart_from_the_requests()
+    {
+        var rig = Bound();
+        rig.Submit(TransportOp.Apply, lease: 1000);
+        rig.Tick();
+        for (var i = 0; i < 16; i++) Assert.Equal(CameraReasons.None, rig.Server.Kick(5, 1000, Requests.Beat));
+        Assert.Equal(CameraReasons.RateLimit, rig.Server.Kick(5, 1000, Requests.Beat));
+        rig.Submit(TransportOp.UpdatePreserve, lease: 1000, revision: 2);   // a request still goes out
+        rig.Tick();
+        Assert.True(Last(rig).Ok);
+        rig.Now += 100;
+        Assert.Equal(CameraReasons.None, rig.Server.Kick(5, 1000, Requests.Beat));
+        Assert.Equal(CameraReasons.RateLimit, rig.Server.Kick(5, 1000, Requests.Beat));
+        rig.Pump();
+        Assert.Equal(17, rig.Endpoint.Kicks.Count);
+    }
+
+    [Fact]
+    public void A_new_binding_counts_its_pushes_from_the_start()
+    {
+        var rig = Bound();
+        rig.Submit(TransportOp.Apply, lease: 1000);
+        rig.Tick();
+        for (var i = 0; i < 5; i++) rig.Server.Kick(5, 1000, Requests.Beat);
+        rig.Pump();
+        var old = rig.SentToClient.Last(m => m.Id == CameraMessage.Kick).Body;
+        rig.Server = rig.NewServer(incarnation: 78);   // the player came back: a new connection's binding, the client's world is the same
+        rig.Server.PeerReady();
+        rig.Client = rig.NewClient(0xC11E48, 4);
+        rig.Client.Start();
+        rig.Pump();
+        rig.Tick();
+        rig.Submit(TransportOp.Apply, lease: 2000);
+        rig.Tick();
+        rig.Client.Receive(CameraMessage.Kick, old);   // of the binding before: nothing
+        Assert.Equal(5, rig.Endpoint.Kicks.Count);
+        Assert.Equal(CameraReasons.None, rig.Server.Kick(5, 2000, Requests.Beat));
+        rig.Pump();
+        Assert.Equal(2000ul, rig.Endpoint.Kicks[^1].Lease);
+        Assert.Equal(6, rig.Endpoint.Kicks.Count);
+    }
+
     [Fact]
     public void A_request_larger_than_the_negotiated_body_is_refused_BodyTooLarge_before_sending()
     {

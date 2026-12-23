@@ -142,6 +142,33 @@ public sealed unsafe class CookedLengthTests : ManagedReflectionTest
         lock (Sounds) Assert.Equal("22, 23, 25", string.Join(", ", Stopped));
     }
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetPitch(uint h, float pitch, long fadeNs) => AudioNative.Ok;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Pitch(uint h, float* pitch) => AudioNative.Ok;
+
+    /// <summary>A one-shot set to play slower (Sound.SetPitch) runs longer than cooked: it is not cut at its cooked length.
+    /// One set faster keeps the cooked length and margin.</summary>
+    [Fact]
+    public void A_one_shot_set_to_a_lower_pitch_is_cut_later()
+    {
+        Swap(typeof(Lengths), "PitchOf", (Func<Guid, (double, double)?>)(_ => null));
+        AudioNative.T->SetPitch = &SetPitch;
+        AudioNative.T->Pitch = &Pitch;
+        var cue = Guid.NewGuid();
+        // 10 s at 0.5 is 20 s, and a quarter on top: cut 25 s after the start
+        foreach (var (h, pitch, ago) in new[] { (41u, 0.5f, 13_000L), (42u, 0.5f, 26_000L), (43u, 2f, 13_000L) })
+        {
+            lock (Sounds) Sounds[h] = Playing(Dialogue, ago);
+            Lengths.Track(new SoundHandle(h), 10_000, null, cue);
+            Sound.SetPitch(new SoundHandle(h), pitch);
+        }
+        Assert.True(SpinWait.SpinUntil(() => { lock (Sounds) return Stopped.IsSupersetOf([42u, 43u]); }, 5000));
+        Thread.Sleep(300);  // and a few more looks
+        lock (Sounds) Assert.Equal("42, 43", string.Join(", ", Stopped));
+    }
+
     private const string Container = "keen::SoundContainerResource";
     private static readonly Dictionary<Guid, byte[]> Containers = [];
 

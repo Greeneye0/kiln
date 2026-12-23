@@ -20,7 +20,7 @@ public sealed unsafe class VisualsFakeTests
         Assert.Equal(64, sizeof(VisualsNative.Table));
         Assert.Equal(88, sizeof(VisualsNative.TableV2));
         Assert.True(T != null);
-        Assert.Equal((uint)sizeof(VisualsNative.TableV2), ((uint*)T)[0]);
+        Assert.Equal((uint)sizeof(VisualsNative.TableCreatures), ((uint*)T)[0]);
         Assert.Equal(2u, ((uint*)T)[1]);
 #pragma warning disable KILNX037 // experimental body-parts capability
         Assert.Contains(Coverage.All, r => r.Area == "Visuals" &&

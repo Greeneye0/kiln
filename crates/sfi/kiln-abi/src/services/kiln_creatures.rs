@@ -5,6 +5,7 @@ use crate::*;
 pub use super::kiln_spawn::*;
 pub type KilnCreatureListenerFn = Option<unsafe extern "C" fn(*const KilnCreatureEvent, u32, *mut core::ffi::c_void) -> u32>;
 pub type KilnRuleJobFn = Option<unsafe extern "C" fn(KilnEntity, u32, u32, *mut core::ffi::c_void) -> u32>;
+pub const KILN_ANIM_STATE_RESTART_SHOWN: u32 = 2;
 pub const KILN_ANIM_STATE_RETRIGGER: u32 = 1;
 pub const KILN_CF_COUNT: i32 = 14;
 pub const KILN_CF_DAMAGE: i32 = 10;
@@ -30,6 +31,9 @@ pub const KILN_CREATURE_CMD_CONTROL: i32 = 5;
 pub const KILN_CREATURE_CMD_GUARD: i32 = 2;
 pub const KILN_CREATURE_CMD_HEAL: i32 = 4;
 pub const KILN_CREATURE_CMD_STOP_GUARD: i32 = 3;
+pub const KILN_CREATURE_CT_GONE: i32 = 4;
+pub const KILN_CREATURE_CT_HOLDS: i32 = 1;
+pub const KILN_CREATURE_CT_PENDING: i32 = 2;
 pub const KILN_CREATURE_ENEMY: i32 = 1;
 pub const KILN_CREATURE_EV_STATE: i32 = 1;
 pub const KILN_CREATURE_EV_TARGET: i32 = 2;
@@ -54,6 +58,10 @@ pub const KILN_CREATURE_T_SAVED: i32 = 4;
 pub const KILN_CREATURE_T_WEAKSPOT: i32 = 32;
 pub const KILN_CREATURE_VILLAGER: i32 = 4;
 pub const KILN_CREATURE_WILDLIFE: i32 = 2;
+pub const KILN_GRAPH_INPUT_APPLIED: i32 = 1;
+pub const KILN_GRAPH_INPUT_NO_PLACE: i32 = 2;
+pub const KILN_GRAPH_INPUT_OUTRANKED: i32 = 3;
+pub const KILN_GRAPH_INPUT_WAITING: i32 = 0;
 pub const KILN_NPC_CMD_GOTO: i32 = 1;
 pub const KILN_NPC_CMD_RESET: i32 = 0;
 pub const KILN_NPC_DECISION_EAT: u32 = 6;
@@ -98,6 +106,9 @@ pub const KILN_RULE_WORK_ACTION: i32 = 1;
 pub const KILN_RULE_WORK_CONDITION: i32 = 2;
 pub const KILN_RULE_WORK_GONE: i32 = 4;
 pub const KILN_RULE_WORK_PICK: i32 = 3;
+pub const KILN_SCREEN_NUMBER_GAME: u32 = 1;
+pub const KILN_SCREEN_NUMBER_NONE: u32 = 0;
+pub const KILN_SCREEN_NUMBER_SHOWN: u32 = 2;
 pub const KILN_VILLAGER_BRAINS_ACTIVE: i32 = 3;
 pub const KILN_VILLAGER_BRAINS_FAILED: i32 = 4;
 pub const KILN_VILLAGER_BRAINS_OFF: i32 = 0;
@@ -187,6 +198,15 @@ pub struct KilnCreatureEvent {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnCreatureControlTarget {
+    pub size: u32,
+    pub target: KilnEntity,
+    pub flags: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnNpcCommand {
     pub size: u32,
     pub r#type: u32,
@@ -245,6 +265,14 @@ pub struct KilnRuleWork {
     pub id: u32,
     pub target: KilnEntity,
     pub step: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRuleJobHandlerInfo {
+    pub size: u32,
+    pub id: u32,
+    pub owner: KilnOwner,
 }
 
 #[repr(C)]
@@ -351,6 +379,17 @@ pub struct KilnCreatureCalmResult {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnCreatureScreenGraph {
+    pub size: u32,
+    pub state_id: u32,
+    pub seconds: f32,
+    pub value: f32,
+    pub source: u32,
+    pub waiting: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnAnimStateStatus {
     pub size: u32,
     pub state: u32,
@@ -419,4 +458,17 @@ pub struct KilnCreaturesApi {
     pub anim_state_status: Option<unsafe extern "C" fn(*mut KilnAnimStateStatus) -> KilnResult>,
     pub villager_return_to_post: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnVec3) -> KilnResult>,
     pub target_forget: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnEntity) -> KilnResult>,
+    pub control_target: Option<unsafe extern "C" fn(KilnEntity, *mut KilnCreatureControlTarget) -> KilnResult>,
+    pub rules_job_handler_get: Option<unsafe extern "C" fn(u32, *mut KilnRuleJobHandlerInfo) -> KilnResult>,
+    pub rules_job_handlers: Option<unsafe extern "C" fn(*mut KilnRuleJobHandlerInfo, u32, *mut u32) -> KilnResult>,
+    pub graph_input_hold: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, f32, i32, *mut u64, *mut KilnStr) -> KilnResult>,
+    pub graph_input_set: Option<unsafe extern "C" fn(KilnOwner, u64, f32) -> KilnResult>,
+    pub graph_input_release: Option<unsafe extern "C" fn(KilnOwner, u64) -> KilnResult>,
+    pub graph_input_hold_state: Option<unsafe extern "C" fn(KilnOwner, u64, *mut u32) -> KilnResult>,
+    pub graph_input_get: Option<unsafe extern "C" fn(KilnEntity, u32, *mut f32) -> KilnResult>,
+    pub graph_state_get: Option<unsafe extern "C" fn(KilnEntity, *mut u32) -> KilnResult>,
+    pub graph_of: Option<unsafe extern "C" fn(KilnEntity, *mut KilnGuid) -> KilnResult>,
+    pub graph_input_show: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, f32, *mut KilnStr) -> KilnResult>,
+    pub graph_input_hide: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32) -> KilnResult>,
+    pub graph_screen_get: Option<unsafe extern "C" fn(KilnEntity, u32, *mut KilnCreatureScreenGraph) -> KilnResult>,
 }

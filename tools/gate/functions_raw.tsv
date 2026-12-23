@@ -17,6 +17,7 @@ native/plugins/shroudtopia/src/context.cpp	raw_hook 5
 native/services/assets/hooks.cpp	fn_cast 5, symbol_lookup 2
 native/services/build/build.cpp	symbol_lookup 2
 native/services/build/regions.cpp	symbol_lookup 1
+native/services/camera/voxel_source.cpp	fn_cast 4, symbol_lookup 1
 native/services/characters/character_editor.cpp	symbol_lookup 4
 native/services/characters/server_transport.cpp	fn_cast 2, raw_hook 2, symbol_lookup 1
 native/services/chat/chat.cpp	symbol_lookup 1
@@ -52,6 +53,7 @@ native/services/net/steam_messages.cpp	fn_cast 10
 native/services/npcspeech/npcspeech.cpp	symbol_lookup 2
 native/services/players/action_holds.cpp	raw_hook 3, symbol_lookup 3
 native/services/players/player_input.cpp	raw_hook 1, symbol_lookup 1
+native/services/queries/cells.cpp	fn_cast 4, symbol_lookup 1
 native/services/queries/queries.cpp	symbol_lookup 1
 native/services/queries/water.cpp	symbol_lookup 1
 native/services/repl/messages.cpp	symbol_lookup 5
@@ -88,6 +90,7 @@ native/services/ui/menu_page.cpp	symbol_lookup 3
 native/services/ui/menu_scroll.cpp	symbol_lookup 2
 native/services/ui/ngx_param.h	fn_cast 6
 native/services/ui/vk.cpp	raw_hook 6
+native/services/visuals/creature_model.cpp	symbol_lookup 1
 native/services/world/area.cpp	symbol_lookup 2
 native/services/world/teleport.cpp	symbol_lookup 1
 native/services/world/wraps.cpp	fn_cast 1

@@ -95,7 +95,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_example.h `KilnExampleApi.steps` @8
 
 ## services/kiln_gamedata.h — service `kiln.gamedata`
-### KilnGamedataApi — 160 bytes
+### KilnGamedataApi — 168 bytes
 - kiln_gamedata.h `KilnGamedataApi.status` @8 — JSON {ready, sections: {name: {available, count, changed}}, configs, externals, definitions, detail}.
 - kiln_gamedata.h `KilnGamedataApi.count` @16
 - kiln_gamedata.h `KilnGamedataApi.entry_at` @24
@@ -115,6 +115,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gamedata.h `KilnGamedataApi.buff_budget` @136 `0.2.4` — buff clones that answer: appended since 0.2.0-dev.29 (version stays 1).
 - kiln_gamedata.h `KilnGamedataApi.define_buff_result` @144 `0.2.4` — Defines a buff clone (clone_json as define(): {"guid", "name", "base", "fields", "displayName"...
 - kiln_gamedata.h `KilnGamedataApi.buff_registration` @152 `0.2.4` — The answer for registration_id now (what became of the definition since: registered, superseded by a later...
+- kiln_gamedata.h `KilnGamedataApi.creature_budget` @160 `upcoming` — the room left for creatures: appended since 0.2.0-dev.33.28 (version stays 1).
 
 ## services/kiln_gameplay.h — service `kiln.gameplay`
 ### KilnGameplayApi — 160 bytes

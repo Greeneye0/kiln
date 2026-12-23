@@ -27,12 +27,14 @@ this machine made from this game.
 import hashlib
 import json
 import os
+import re
 import time
 from pathlib import Path
 
 COOKED = ("assets", "cooked")
 MANIFEST = ("assets", "assets.json")
 BLOCKS = "blocks"
+GAME_FILES = ("enshrouded.exe", "enshrouded_server.exe", "enshrouded.kfc", "enshrouded_server.kfc")
 OUT_HINT = ' Use "out": "cooked" in assets/cook.json, or "../assets/cooked/<name>" in a recipe of another folder.'
 NAME_HINT = ' Give the step a plain name or stem: no "/", no "..".'
 
@@ -69,6 +71,19 @@ def mod_root(recipe_path):
         if fs_path(d / "kiln.mod.json").is_file():
             return d
     return p.parent.parent
+
+
+def installed(recipe_path):
+    """Whether the mod of this recipe is a player's or a server's copy, not its author's project: the launcher cooks it (KILN_COOK_REPLACED,
+    crates/kiln-manage/src/cook.rs), or it lies in a game's kiln folder or in the folder a .kiln package is unpacked into. There a cook writes
+    into the mod's own files only what every release's cook writes: the other machines of a session may run another one, and the mod's
+    identity has to stay the same on all of them. A link to a project is the project."""
+    if os.environ.get("KILN_COOK_REPLACED"):
+        return True
+    for d in Path(os.path.realpath(mod_root(recipe_path))).parents:
+        if d.name == ".kiln-content" or d.name.lower() == "kiln" and any(fs_path(d.parent / f).is_file() for f in GAME_FILES):
+            return True
+    return False
 
 
 def _no_climb_out_of_a_link(target):
@@ -239,6 +254,54 @@ def write(path, data):
             raise
         return logical
     raise Refused(f"{path.parent}: no free temporary file name")
+
+
+def named(path):
+    """A file of a mod as a report names it: its path in the mod's folder ("assets/cook.json")."""
+    full = Path(os.path.abspath(path))
+    try:
+        return full.relative_to(mod_root(full)).as_posix()
+    except ValueError:
+        return full.name
+
+
+def private(report, recipe_path, game=None):
+    """`report` with no folder of this computer in its text: a mod that ships its cooked files ships the reports with them, and the account's
+    name is part of those folders. In a message the mod's folder is left out ("src/a.glb"), the game's reads "<game>", the cook tools' "<kiln>"
+    and the home folder "~". Keys (a report's "sources" are read back) and what is no text stay as they are."""
+    folders = []
+    for folder, token in ((mod_root(recipe_path), ""), (game, "<game>"), (Path(__file__).resolve().parents[2], "<kiln>"), (os.path.expanduser("~"), "~")):
+        if folder is None:
+            continue
+        for full in {os.path.abspath(folder), os.path.realpath(folder)}:
+            if os.path.dirname(full) == full:
+                continue  # a root ("/", "C:\\") is part of every path and says nothing about anyone
+            folders.append((full, token))
+    return _without_folders(report, folders, os.name == "nt")
+
+
+def _without_folders(report, folders, ignore_case):
+    """private() for these (full path, what stands for it), a Windows drive's and a network share's too."""
+    # as written, with forward slashes, and as an OSError quotes a Windows path
+    rules = {(form, token) for full, token in folders for form in (full, full.replace("\\", "/"), full.replace("\\", "\\\\"))}
+    # The longest first: the mod and the game may lie in the home folder. A folder's name ends at a separator or at the end of the word, and
+    # begins where the path does: "/mods/a" is no part of "/backup/mods/a". The home folder goes wherever it stands, the account's name is in it
+    rules = [(re.compile(("" if token == "~" else r"(?<![\w-])") + re.escape(form) + r"(\\\\|[\\/])?(?(1)|(?=$|[\s'\":,;()\[\]<>]|\.(?:\s|$)))",
+                         re.IGNORECASE if ignore_case else 0), token)
+             for form, token in sorted(rules, key=lambda r: (-len(r[0]), r))]
+
+    def scrub(value):
+        if isinstance(value, str):
+            for pattern, token in rules:
+                value = pattern.sub(lambda m: (token + m[1] if token else "") if m[1] else token or ".", value)
+            return value
+        if isinstance(value, (list, tuple)):
+            return [scrub(x) for x in value]
+        if isinstance(value, dict):
+            return {k: scrub(v) for k, v in value.items()}
+        return value
+
+    return scrub(report)
 
 
 RECEIPTS = ("kiln", "state", "cook-receipts")

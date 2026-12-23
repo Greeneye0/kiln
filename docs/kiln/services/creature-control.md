@@ -108,7 +108,7 @@ The native `drive_ground` table member and managed `CreatureControl.DriveGround`
 that its ground program has a greater engine registration ID than the broker program and declares a conflicting
 write of `ActorInput`. The program validates the owner, winning lease, world, body generation and transition
 sequence immediately before the write. Native callers check that the table covers `drive_ground` first; its byte offset
-is 96. The ABI command is 72 bytes.
+is 96. The ABI command is 80 bytes since 0.2.0-dev.33.28 (`pivot` at 72); the 72 bytes from before are still accepted.
 
 ## Drive on the ground
 
@@ -170,6 +170,34 @@ if (CreatureControl.DriveGround(authority, command) == GroundDriveResult.JumpUna
     CreatureControl.DriveGround(authority, command with { Jump = false });
 ```
 
+### Turn about the hind legs (since 0.2.0-dev.33.28)
+
+The game turns every body about its feet, the point `CurrentTransform` names. `Pivot` names another point: metres ahead of
+them, negative behind, within 16 m. That is the Z of `FlightVelocity.Pivot`. A horse that turns on the spot stands on its hind legs and brings the front around:
+
+```csharp
+using System.Numerics;
+
+static GroundDriveResult TurnOnTheSpot(ControlLeaseSnapshot authority, Vector2 facing)
+{
+    if (!Capabilities.Is("creature_control.ground")) return GroundDriveResult.Unavailable;
+    var turn = new GroundDriveCommand(Vector2.Zero, facing, GroundGait.Walk) { Pivot = -0.8f };
+    var answer = CreatureControl.DriveGround(authority, turn);
+    return answer == GroundDriveResult.PivotUnavailable
+        ? CreatureControl.DriveGround(authority, turn with { Pivot = 0 })
+        : answer;
+}
+```
+
+Send it with every command of the turn; a command without a pivot turns the body about its feet again. Kiln moves the
+body right after the game turned it, before the game looks for walls, so a wall stops this move like any other. The move
+isn't walking: the creature's animations and the other players see a body that stands. How fast the body turns stays the
+game's (`Look` says where to). It works while the body walks, too.
+
+The body's place does change: the feet go around the pivot. A mod that works out a speed from two places of the body
+sees that move. `PivotUnavailable` means that nothing was queued, because this build or this world has no such stage; the
+example then turns about the feet.
+
 ## Own a no-AI ground mover
 
 `CreatureControl.SpawnGroundMover(template, displayName, position)` creates a transient body from a mod's template
@@ -221,7 +249,7 @@ if (CreatureControl.InspectFlight(authority) is { Result: FlightResult.Accepted,
 Since 0.2.0-dev.33.28 `TakeOff(authority, FlightTakeOff)` picks how to go up. `TakeOffStyle.Lift` is the takeoff described next.
 `TakeOffStyle.Running` puts a body that is walking, running or in a jump straight into flight with the speed it has, with
 no engine clip and no waiting for an action; velocity orders count from that step on. If it doesn't get into the air within
-ten steps, it is `Grounded` again. `TakeOff(authority)` without options is a lift into hover flight with the creature's own
+ten steps, it is `Grounded` again. Both also start [out of deep water](ride-seats.md#out-of-deep-water), which `StartFlight` doesn't. `TakeOff(authority)` without options is a lift into hover flight with the creature's own
 limits. A second flight from the ground may use another mode.
 
 **A lease of yours that is still Pending**, because nobody is near the creature for example, gets one answer from every
@@ -238,7 +266,8 @@ Inspect the lease again and start a fresh flight. An active transition keeps its
 Drive input is world space. The X/Z length is clamped to one, Y is clamped to −1 through +1, and zero look
 preserves facing. Input expires after the next server step. The hover controller then brakes toward zero.
 A loaded terrain or building surface below the flyer determines the ceiling for commanded ascent. If the
-surface cannot be read, the controller holds a neutral target. The first flight step and any interruption
+surface cannot be read, the controller holds a neutral target. With `CeilingMetres` at `float.PositiveInfinity` it needs no
+surface and flies on (since 0.2.0-dev.33.28). Kiln keeps a flyer away from neither ground nor walls, in any mode. The first flight step and any interruption
 must confirm a velocity-store write under neutral input before nonzero drive input resumes. Actual motion remains in the
 engine, and the creature's own animation uses `ActorInput`. If lifetime tracking, the ordered input program or the terrain
 query becomes unavailable, Kiln discards the flight state. Start a new flight after recovery. Release the lease
@@ -265,8 +294,8 @@ momentum, not for these orders. They work in every flight mode, and need no know
 facing. The last order of a step wins, whether it came through this call or `DriveFlight`.
 Without a new order the flight mode takes over from the velocity the body has: hover brakes, momentum coasts.
 It is `Accepted` while the creature takes off, and `NotReady` while a `Settle` landing owns the body (`CancelLanding`
-gives it back). A body that hits something keeps its order and slides along it or stays there: compare `Velocity` with
-`CommandedVelocity` in the reading. `CommandedVelocity` is what Kiln gave the engine: your order as it came, but for the
+gives it back). A body that hits something keeps its order and slides along it or stays there: see
+[`FlightReading.Contact`](#what-a-flying-creature-collides-with). `CommandedVelocity` is what Kiln gave the engine: your order as it came, but for the
 part that is cut at the side of the world. The game deletes a creature that leaves the world sideways, so Kiln stops a flying body
 1 m before the side of the world, in every flight mode; at the top it stops nothing.
 
@@ -299,11 +328,20 @@ upright, facing `Look`. `FlightReading.Attitude` is the rotation the body has, o
 
 - With a rider it was measured as safe up to **80 degrees**, for a roll to the side and for the nose down: speed, height, the
   seat and a touchdown at a run all hold. Kiln sets no limit; more than that hasn't been measured yet.
-- **The body turns about its feet,** the point `CurrentTransform` names, not about its middle. Upside down all of it is below
-  that point, and the rider by the height of the seat and their own. For a roll about the middle, let your velocity orders
-  carry the feet around it, or stay that much higher above the ground.
-- **The collider doesn't turn.** Wing tips, and a rider who hangs out to the side, can dip into the ground or a wall.
-- **The rider swings out** by the height of the seat: 2.6 m up and 80 degrees of roll puts them about 2.6 m to the side.
+- **The body turns about its feet,** the point `CurrentTransform` names, unless the order names another one in
+  `FlightVelocity.Pivot`: metres from the feet, X to the creature's right, Y up, Z ahead. That point then flies at
+  `MetresPerSecond`, and the feet swing round it. Name the middle of the body for a roll or a loop on the spot; about the feet,
+  all of an upside-down body is below them, and the rider by the height of the seat and their own.
+  - Kiln adds the feet's way to the velocity of the same step in which the body turns, so nothing comes a step late. Don't
+    add a way of your own to the velocity as well.
+  - `FlightReading.Velocity`, `CommandedVelocity` and the velocities of a `Contact` are the point's: the swing isn't in them.
+    `FlightReading.Pivot` is the point of the newest order. `Height` still counts from the feet.
+  - A point counts only together with an attitude. A body that Kiln levels by itself turns about its feet again, so give the
+    attitudes back to level too.
+- **The collider a creature has on foot doesn't turn.** Wing tips, and a rider who hangs out to the side, can dip into the
+  ground or a wall. A [body of the flight's own](#what-a-flying-creature-collides-with) turns with the creature.
+- **The rider swings out** by the height of the seat: 2.6 m up and 80 degrees of roll puts them about 2.6 m to the side. With a
+  `Pivot` it is their distance from that point.
 - **Kiln levels the body again by itself,** by at most 90 degrees a second, in the air and on the ground: when an order comes
   without an attitude, from the touchdown on, and also after the lease, the ride or the mod has ended. For another speed, give
   your own `Attitude` in each step until the body is level; from the touchdown on Kiln's speed always counts. It goes back the
@@ -315,11 +353,56 @@ upright, facing `Look`. `FlightReading.Attitude` is the rotation the body has, o
 
 What a player sees of it in a real game client hasn't been checked yet.
 
+#### What a flying creature collides with
+
+Without anything else it is the shape the creature has on foot: small, upright, over the feet, from the step height up to
+`MovementColliderConfig.height`. Everything outside of it goes through rock and walls, a rider too.
+
+`FlightTakeOff.Body` gives the flight a body of its own: one capsule between two points in metres from the creature's feet (X
+to its right, Y up, Z ahead). It turns with the creature, pitch and roll included, about the same point (the feet, or the
+`Pivot` of the order), counts only while the engine flies it, and at the touch-down the usual shape is back.
+
+For a rider, half a metre thick all around and from 1 to 3 m up, that is
+`Body = new FlightBody(new Vector3(0, 1.5f, 0.1f), new Vector3(0, 2.5f, 0.1f), 0.5f)`; the
+[example with a ride](ride-seats.md#flying-on-a-creature-since-020-dev3328) also reads the hits.
+
+- The game sweeps the whole way of a step and stops the body at the surface, however fast it is. It cuts off the part of the
+  speed that goes into the surface and leaves the rest, so a body slides along a wall, and over a meadow at its full
+  speed over the ground.
+- A creature that takes off under a roof lower than its body starts inside it. The game pushes it out over the next steps.
+- Kiln's landing checks look at the size the creature has on foot.
+- `FlightReading.Body` says which body counts. It is null when the take-off named none, or when this game version can't take one
+  (`creature_control.flight.body`); then the creature flies with its usual shape.
+
+`FlightReading.Contact` is the last thing the creature hit since the take-off: the step, the kind (`Terrain`, `Building`,
+`Prop`, `Creature`, `Player` or `Unknown`), which way the surface faces, the velocity before and after, and `ImpactSpeed`, how
+fast it went into the surface. The ground under the feet counts too, so a dive into a meadow is a contact. Kiln only tells: no
+damage, no stop, no bounce. A few things to know:
+
+- It is a step old: you read in one step what happened in the one before.
+- While the creature keeps pushing against a wall there is a new contact in every step. A graze along a wall that costs less
+  than a tenth of the step's way is none, because the game doesn't report it.
+- A prop or creature **under the feet** mostly reads `Unknown`: the game names it only sometimes.
+- Kiln watches from the first `ReadFlight` of a flight on. A ride is read from its start.
+
+Neither has been seen in a running game yet.
+
 `FlightPhaseChangedEvent` is posted on the server at the start of the step in which Kiln saw a phase change, for every
 lease taken through `CreatureControl` or a ride: the lease, the body, the phase before and after, and why a landing was
 broken off. It is watch-only. `Falling` is a new phase: the creature is off the ground without flying (knocked out of
 the air, or a touchdown over an edge) and ends up `Grounded` or `Airborne`. Only `ReadFlight`, rides and the event report
 it; `InspectFlight` keeps saying `LostAuthority` there.
+A creature that swims or dives is `Grounded` too, also when it slides into the water after a landing at a run: it doesn't
+have to stand there first, and your ground orders count again at once.
+
+**A creature that isn't ready for gameplay keeps its flight.** The game takes that word back while the terrain or the scene
+around the creature isn't loaded, for example when the players near it are suddenly far away. It holds the creature in its
+place then. The flight waits with its orders, `ReadFlight` says `NotReady` in the phase `Airborne`, and it goes on by itself
+once the creature is ready again. After 30 seconds it is over (`LostAuthority`). A dead or removed creature ends its flight at
+once.
+
+**kiln.log says why a flight ended by itself.** One line when it turns to `LostAuthority`, `TimedOut` or `Falling`, or waits and
+goes on, with the reason, the speed, the height and the place.
 
 **A flight that uses only the older calls keeps their rules** (`StartFlight`, `StartMomentumFlight`, `DriveFlight`,
 `InspectFlight`, `LandFlight`), whatever other mods on the server do. Knocked out of the air it is over: `LostAuthority`, also in
@@ -327,6 +410,107 @@ the event, until there is a new lease. A take-off that timed out isn't tried aga
 flew already is stopped in its first step under Kiln. The first `TakeOff`, `DriveFlightVelocity`, `ReadFlight`,
 `CheckLanding` or `Land` of your mod on a flight moves that flight to the newer rules on this page. Listening to the event
 does not. A flight on a ride always has the newer ones.
+
+#### Flying without a rider
+
+Every flight call takes a lease of the mod's own, so a creature without a rider flies, turns, hits and lands with the same
+calls as a ridden one. Only `RideSeats` needs a ride. Which lease to ask for depends on whose creature it is:
+
+- **A creature of the game or of your mod**, a wild one too: `ControlRole.PetFollow`. Its AI is off while you hold it and comes
+  back when you release it.
+- **A pet of `Kiln.Pets`**: `ControlRole.Ridden`. The pet's own `PetFollow` lease belongs to `Kiln.Pets`, and a second one is
+  refused as `Busy`; `Ridden` stands above it, with a rider or without. The pet's lease waits meanwhile: `Kiln.Pets` neither
+  walks the pet nor puts it next to its owner, however far it flies. After your release it goes on following. It needs
+  `creature_control.flight.ridden` as well.
+
+What to know before the first flight:
+
+- **The lease may be refused.** Somebody rides the pet, or another mod holds the creature: `Acquire` answers `Ok = false` with a
+  reason that starts with `Busy`. There is nothing to give back then. Ask again a little later.
+- **Land first, wait until it stands, then release.** Neither Kiln nor `Kiln.Pets` lands a creature that is given back in the air.
+  The landing is over when `ReadFlight` says `Grounded`, not when `Land` says Ok.
+- **Somebody wants to get on.** A pet you hold can't be mounted: a seat needs the same `Ridden` lease, so `RideSeats.Board` is
+  refused with `RideReason.AuthorityLost`. Bring the pet down, release, then board; that may be the same step. A creature you
+  hold with `PetFollow` can be mounted, and the ride takes it from you: your lease can't drive any more (`CanDrive` is false).
+- The game runs a creature only while a player is near it. A lease on one that sleeps stays `Pending`, and a creature you fly
+  away from everybody can stop where it is until somebody comes.
+
+This is the whole way of a pegasus that flies beside its owner and comes down when they do. Kiln has no mode of its own for
+it: when it takes off, how fast it is and how high it flies are yours to choose. `FlyTo` alone, with `stay` false, brings a
+creature to a place, for one that comes when it is called.
+
+```csharp
+using System.Numerics;
+
+private const float Above = 8, Fastest = 14;   // metres over the place, m/s
+private Task<ControlLeaseId?>? _held;          // asked for or held
+private int _pause;                            // steps until it asks again
+
+// Once every server step. wantsOn: the owner asked for the saddle. Board them when this says true.
+private bool Accompany(PetSnapshot pet, WorldPosition owner, bool ownerFlies, bool wantsOn)
+{
+    if (_pause > 0) _pause--;
+    if (_held is null)
+    {
+        if (!ownerFlies || wantsOn || _pause > 0) return wantsOn;
+        _held = Take(pet.Body, pet: true);
+    }
+    if (!_held.IsCompleted) return false;
+    if (_held.Result is not { } lease) _pause = 60;      // refused: somebody rides it. Again in a while
+    else if (FlyTo(lease, pet.Body, new WorldPosition(owner.X + 4, owner.Y, owner.Z), stay: ownerFlies && !wantsOn)) return false;
+    _held = null;                                        // down and given back: Kiln.Pets walks it again
+    return wantsOn;
+}
+
+// Asks for the creature. Null: somebody rides it, or it isn't yours to take.
+private static async Task<ControlLeaseId?> Take(EntityRef creature, bool pet)
+{
+    if (!Capabilities.Is("kiln.creature_control") || !Capabilities.Is("creature_control")) return null;
+    if (!Capabilities.Is("creature_control.flight") || !Capabilities.Is("creature_control.flight.landing")) return null;
+    if (pet && !Capabilities.Is("creature_control.flight.ridden")) return null;
+    var asked = CreatureControl.Acquire(creature, pet ? ControlRole.Ridden : ControlRole.PetFollow, CreatureControl.NewRequestId());
+    if (!asked.Ok) return null;
+    if ((await CreatureControl.WaitActive(asked.Lease, 5)).Ok) return asked.Lease;
+    _ = CreatureControl.Release(asked.Lease);
+    return null;
+}
+
+// Once every server step until it says false: up, over to the place, down on it, and given back.
+private static bool FlyTo(ControlLeaseId lease, EntityRef creature, WorldPosition place, bool stay)
+{
+    if (!Capabilities.Is("kiln.creature_control") || !Capabilities.Is("creature_control.flight")) return false;
+    if (!Capabilities.Is("creature_control.flight.landing")) return false;
+    if (CreatureControl.Inspect(lease) is not { CanDrive: true } now || World.Position(creature.Id) is not { } at)
+    {
+        _ = CreatureControl.Release(lease);   // it is gone, or somebody got on a creature of your own
+        return false;
+    }
+    var way = new Vector3((float)(place.X - at.X), 0, (float)(place.Z - at.Z));
+    var there = way.Length() < 3;
+    var flight = CreatureControl.ReadFlight(now);
+    if (flight.Phase == FlightPhase.LostAuthority || (flight.Phase == FlightPhase.Grounded && there && !stay))
+    {
+        _ = CreatureControl.Release(lease);   // it stands: now it may go. Or its flight is lost for good
+        return false;
+    }
+    if (flight.Phase == FlightPhase.Grounded || flight.Result == FlightResult.NotStarted)
+    {
+        if (flight.TakeOff != FlightResult.Accepted) return true;   // not yet
+        _ = CreatureControl.TakeOff(now, new FlightTakeOff { Style = TakeOffStyle.Running });
+    }
+    if (flight.Phase == FlightPhase.Landing) return true;           // it comes down by itself
+    if (there && !stay && CreatureControl.Land(now).Ok) return true;
+    // Straight there, slower the nearer it is. Where it can't land it waits above: give it another place.
+    var up = Math.Clamp((float)(place.Y + Above - at.Y), -4, 6);
+    var level = there ? Vector3.Zero : Vector3.Normalize(way) * MathF.Min(Fastest, way.Length());
+    _ = CreatureControl.DriveFlightVelocity(now, new FlightVelocity(level + Vector3.UnitY * up, level));
+    return true;
+}
+```
+
+The way isn't checked for you: `FlightReading.Contact` says when the creature hit something, and a ray along the way sees it
+earlier. The calls and both leases are tested against Kiln's own model of the game; the example compiles, and nobody has
+seen it in a running game yet.
 
 ### Movement profiles
 
@@ -414,6 +598,22 @@ falls after the touch. It needs a creature whose
 animation leaves the `touchdown` [flight role](../modding/npc-blocks.md#flying-creatures) empty: with a touchdown
 sequence the body would stand still while it plays, so `Running` is refused as `Unavailable`.
 
+`LandingStyle.Drop` is no landing but the end of the flight, right where the creature is. Nothing is checked: not the ground,
+the slope, the space or the water. The stop goes to the engine in the next step, and one step later the creature is out of flight. It
+also takes over a landing that runs. It is refused only when there is nothing to stop (`NotFlying`) or while the creature isn't
+ready (`Pending`). Use it for a creature that lies on a hillside after a crash, or for a flight that ends in the water. What the
+creature does then is the game's:
+
+| What is there | The creature | `ReadFlight` says |
+|---|---|---|
+| ground less steep than its `slidingAngle` | stands. All the game's own flyers and the vukah have 80 degrees, so they stand on a slope of 50. A player's is 55 | `Grounded` |
+| steeper ground, or from `slidingMaterialMinAngle` (30) on where the ground itself is slippery | slides until it gets flatter | `Grounded` |
+| ground steeper than its `fallDamageAngle` (85), or nothing under its feet | falls | `Falling`, then `Grounded` or, if it takes off again, `Airborne` |
+| deep water | swims | `Grounded` |
+
+The angles are the creature's `SlopeConfig`. A creature with a touchdown clip plays it first. A lean you gave it is taken
+back smoothly. All of this is read in the game's code, not seen in a running game yet.
+
 An unresolved or blocked site pauses commanded movement. Two simulation seconds without a verified site, or 30 seconds
 total approach time, aborts the request. If the body remains airborne, it returns to hover and `InspectFlight` reports
 `LandingAborted`; `FlightPhaseChangedEvent.Refusal` says why. The script can resume driving or choose a new site. When the
@@ -491,6 +691,8 @@ Native callers check the table size before `land_flight` (offset 144) and the en
 | `creature_control.flight.profiles` | declared default hover and momentum flight profiles (`kiln:movementProfiles`): requires `creature_control.flight`, `kiln.registry.declared`, and `world.entity_incarnation` |
 | `creature_control.flight.landing` | controlled landing (`LandFlight`, `Land`, `CheckLanding`): requires `creature_control.flight`, `queries.placement_exclusions`, `queries.collider_volume` and `queries.collider_residency`. Since 0.2.0-dev.33.28 an unproven collider registration no longer turns it off: a shape the game hasn't registered yet isn't seen |
 | `creature_control.flight.ridden` | since 0.2.0-dev.33.28, players can fly on a creature: requires `creature_control.flight`, `attachments.player` and `"riding": { "playerFlight": true }` in `kiln.json` (the default) |
+| `creature_control.flight.body` | since 0.2.0-dev.33.28, a flight can have a collision body of its own (`FlightTakeOff.Body`): requires `creature_control.flight` and `creature_flight.body_sweep`. Without it creatures fly with the shape they have on foot |
+| `creature_flight.contact_hits` | since 0.2.0-dev.33.28, static sigdb resolution of the hit list in the movement step's sweep. Without it `FlightReading.Contact` still comes, with the kind `Unknown` at walls and roofs |
 | `creature_control` | the broker takes new leases: kiln.types matched every field path it reads or writes (below), kiln.world registered its world program and has `write_other`, kiln.creatures has the AI switch, kiln.spawn can retire bodies and kiln.hooks reports owner retirement; lowered (`faulted`) when the program does not run in a server world |
 
 The layout guard resolves every path through the game's own reflection (`kiln.types`, base classes walked) and compares

@@ -1,1 +1,20 @@
 #nullable enable
+Kiln.TestKit.FakeCreatureModelRefusal
+Kiln.TestKit.FakeCreatureModelRefusal.LoadFailed = 4 -> Kiln.TestKit.FakeCreatureModelRefusal
+Kiln.TestKit.FakeCreatureModelRefusal.NoOwnModel = 6 -> Kiln.TestKit.FakeCreatureModelRefusal
+Kiln.TestKit.FakeCreatureModelRefusal.NotLoaded = 3 -> Kiln.TestKit.FakeCreatureModelRefusal
+Kiln.TestKit.FakeCreatureModelRefusal.NotSwapped = 5 -> Kiln.TestKit.FakeCreatureModelRefusal
+Kiln.TestKit.FakeCreatureModelRefusal.Skeleton = 2 -> Kiln.TestKit.FakeCreatureModelRefusal
+Kiln.TestKit.FakeCreatureModelRefusal.UnknownModel = 1 -> Kiln.TestKit.FakeCreatureModelRefusal
+Kiln.TestKit.HarnessCreatureModels
+Kiln.TestKit.HarnessCreatureModels.Draw(Kiln.EntityId creature) -> void
+Kiln.TestKit.HarnessCreatureModels.Drawn(Kiln.EntityId creature) -> Kiln.GameModelRef
+Kiln.TestKit.HarnessCreatureModels.Hold(Kiln.EntityId creature) -> void
+Kiln.TestKit.HarnessCreatureModels.ModelOf(Kiln.GameModelRef model) -> Kiln.GameModelRef
+Kiln.TestKit.HarnessCreatureModels.Refuse(Kiln.GameModelRef model, Kiln.TestKit.FakeCreatureModelRefusal reason) -> void
+Kiln.TestKit.KilnHarness.CreatureModels.get -> Kiln.TestKit.HarnessCreatureModels!
+Kiln.TestKit.FakeCameraCall.KickMetres.get -> System.Numerics.Vector3
+Kiln.TestKit.FakeCameraCall.KickMetres.init -> void
+Kiln.TestKit.FakeCameraCallKind.Kick = 3 -> Kiln.TestKit.FakeCameraCallKind
+Kiln.TestKit.HarnessPets.SetAsleep(Kiln.PetId pet, bool asleep = true) -> void
+Kiln.TestKit.HarnessPets.SetRidden(Kiln.PetId pet, bool ridden = true) -> void

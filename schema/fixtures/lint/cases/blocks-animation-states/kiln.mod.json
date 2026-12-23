@@ -1,0 +1,1 @@
+{ "id": "fixture-animation-states", "version": "1.0.0", "apiVersion": "0.2", "side": "both", "clients": "mod", "license": "MIT", "entryAssembly": "Fixture.dll" }

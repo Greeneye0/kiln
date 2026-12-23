@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+using System.Numerics;
+
 namespace Kiln;
 
 internal readonly record struct RideCandidate(ulong World, EntityId Body, uint Generation, EntityId Rider, ulong Owner, string Mod);
@@ -32,6 +34,8 @@ internal interface IRideBinding
     IRideActionHold? HoldActions();
     IRideAttachment? Attach(out RideReason reason);
     RideReason Drive(double seconds);
+    // What the last refused Drive ran into, for the log.
+    string? Cause => null;
     VoluntaryLandingStart BeginVoluntaryLanding(out RideReason reason)
     {
         reason = RideReason.None;
@@ -47,6 +51,13 @@ internal interface IRideBinding
 
     // Players' flight (0.2.0-dev.33.28). The defaults say no, or nothing.
     AttachmentOffset Offset => default;
+
+    // A rider who goes with a slot of the body (RideSlots.cs). A point seat hangs on one already.
+    RideSlot? Slot => null;
+    bool OnRoot => true;
+    AttachmentOffset? SlotPlace(byte slot) => BodySlots.Place(Candidate.Body, slot);
+    IRideAttachment? Attach(AttachmentOffset at, out RideReason reason) => Attach(out reason);
+
     FlightPhase Phase => FlightPhase.Grounded;
     RideDrive DriveMode { get => RideDrive.Seat; set { } }
     FlightState TakeOff(FlightTakeOff takeOff) => new(FlightPhase.Grounded, FlightResult.Unavailable, 0, default, null);
@@ -55,12 +66,16 @@ internal interface IRideBinding
 }
 
 /// <summary>Owns the reservation and the rollback order. The same transitions serve mod code and operator commands.</summary>
-internal sealed class RideSeatCoordinator
+internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<RiderWay>? show = null, Action<RiderOnSlot>? sit = null)
 {
     private const int Capacity = 256;
     private const double BoardSeconds = 2;
     // A move that is not confirmed after this many steps is given up (the attachment service gives up after 8 tries).
     private const int MoveSteps = 30;
+    // A screen may still draw the last way this long after its end: a move without a duration has to say so there.
+    private const double ShownAfter = 1;
+    // A seat on a slot is told again, for players who came near since. A screen that hears nothing for 5 seconds forgets it.
+    private const double SlotAgain = 2;
     private readonly Dictionary<RideSessionId, Entry> _rides = [];
     private readonly Dictionary<RideSessionId, (ulong Owner, RideSnapshot Snapshot)> _ended = [];
     private readonly Queue<RideSessionId> _previous = [];
@@ -86,8 +101,11 @@ internal sealed class RideSeatCoordinator
         if (_rides.Count >= Capacity) return Refused(RideReason.Unavailable);
         var reason = binding.Validate(checkRange: true);
         if (reason != RideReason.None) return Refused(reason);
+        var number = BodySlots.None;
+        if (binding.Slot is { } slot && (reason = ReasonFor(binding, slot, out number)) != RideReason.None) return Refused(reason);
         var id = new RideSessionId(key.World, key.Body, key.Generation, ++_next);
         var entry = new Entry(id, binding);
+        if (binding.Slot is not null) Seat(entry, binding.Slot, number, 0);
         _rides.Add(id, entry);
         try
         {
@@ -97,7 +115,7 @@ internal sealed class RideSeatCoordinator
         }
         catch
         {
-            Close(entry, RideReason.Unavailable, recordHistory: false);
+            Close(entry, RideReason.Unavailable, "an error while boarding", recordHistory: false);
             throw;
         }
     }
@@ -187,12 +205,77 @@ internal sealed class RideSeatCoordinator
         return entry.Snapshot;
     }
 
-    internal RideMove Move(RideSessionId id, ulong owner, AttachmentOffset to)
+    // ---- a rider who goes with a slot of the body ----
+
+    private static RideReason ReasonFor(IRideBinding binding, RideSlot slot, out byte number)
+    {
+        number = BodySlots.None;
+        if (!binding.OnRoot || (slot.Rest is { } rest && !RideSeats.ValidateOffset(rest))) return RideReason.InvalidSeat;
+        if (!BodySlots.Readable) return RideReason.Unavailable;
+        if (BodySlots.Number(slot.Name) is not { } known) return RideReason.InvalidSeat;
+        number = known;
+        return RideReason.None;
+    }
+
+    private static void Seat(Entry entry, RideSlot? slot, byte number, double over)
+    {
+        entry.Attachment?.Begin(entry.Sent);
+        entry.Follow.Set(slot, number, over);
+        entry.SlotIn = 0;
+        entry.SlotNews = true;
+        entry.Moved = true;  // an update of the attachment may be on its way from here on
+    }
+
+    internal RideSnapshot SetSlot(RideSessionId id, ulong owner, RideSlot? slot, double over)
+    {
+        if (Riding(id, owner) is not { } entry) return Inspect(id, owner);
+        if (entry.EndPending is not null || slot == entry.Follow.Slot) return entry.Snapshot;
+        var number = BodySlots.None;
+        if (slot is { } named)
+        {
+            var refused = ReasonFor(entry.Binding, named, out number);
+            // While boarding the seat waits for the slot, as one that began with it.
+            if (refused == RideReason.None && entry.Status == RideStatus.Active && entry.Binding.SlotPlace(number) is null)
+                refused = RideReason.Unavailable;
+            if (refused != RideReason.None) return entry.Snapshot with { Reason = refused };
+        }
+        Seat(entry, slot, number, over);
+        return entry.Snapshot;
+    }
+
+    // Each step of an active ride, before the screens hear of a new way: that one begins at the place told here.
+    private void Sit(Entry entry, double seconds)
+    {
+        var step = seconds > 0 ? seconds : 0;
+        var follow = entry.Follow;
+        entry.SlotIn -= step;
+        if (entry.SlotNews || (!follow.Rests && entry.SlotIn <= 0))
+        {
+            entry.SlotNews = false;
+            entry.SlotIn = SlotAgain;
+            var place = entry.Show is null ? entry.Newest : entry.ShownFor > ShownAfter ? entry.ShownTo : entry.Sent ?? entry.Offset;
+            sit?.Invoke(new(entry.Binding.Candidate.Rider, entry.Binding.Candidate.Body, follow.Number, follow.Rest, place, (float)follow.Left));
+        }
+        follow.Pass(step);
+    }
+
+    internal RideMove Move(RideSessionId id, ulong owner, AttachmentOffset to, double over = 0)
     {
         if (Riding(id, owner) is not { } entry) return new(RideMoveStatus.Refused, RideReason.Stale, default);
         if (!RideSeats.ValidateOffset(to)) return new(RideMoveStatus.Refused, RideReason.InvalidSeat, entry.Offset);
         if (entry.EndPending is not null) return new(RideMoveStatus.Refused, RideReason.Voluntary, entry.Offset);
         var active = entry.Status == RideStatus.Active;
+        if (over > 0 && !(active && entry is { Way: null, Sent: null } && to == entry.Offset))
+        {
+            entry.Way = new(entry.Way?.Now, to, over);
+            entry.Show = (to, over);
+            return new(RideMoveStatus.Moving, RideReason.None, entry.Offset);
+        }
+        // A way still drawn to another place, or not at its end yet, is over now. Asking again says nothing new. A screen that
+        // draws the rider on a slot goes by what it is told, not by the attachment.
+        entry.Show = entry.ShownFor > 0 && (entry.ShownTo != to || entry.ShownFor > ShownAfter) ||
+                     !entry.Follow.Rests && to != entry.Newest ? (to, 0) : null;
+        entry.Way = null;
         if (active && entry.Sent is null && to == entry.Offset)
         {
             entry.Wanted = null;
@@ -241,7 +324,35 @@ internal sealed class RideSeatCoordinator
             if (entry.Wanted == sent) entry.Wanted = null;
         }
         if (entry.Wanted == entry.Offset) entry.Wanted = null;
-        _ = Send(entry);  // a refusal drops the wish; the rider stays where they are
+        if (Send(entry) != RideReason.None) Stay(entry);  // a refusal drops the wish; the rider stays where they are
+    }
+
+    // The way is over before its end, and the ride goes on: the screens near take the rider back to where they are.
+    private static void Stay(Entry entry)
+    {
+        if (entry.Way is null) return;
+        entry.Way = null;
+        entry.Wanted = null;
+        entry.Show = entry.ShownFor > 0 ? (entry.Sent ?? entry.Offset, 0) : null;
+    }
+
+    // Each step of an active ride: the way goes on, and the screens near hear of a new one, once a step at most.
+    private void Walk(Entry entry, double seconds)
+    {
+        var step = seconds > 0 ? seconds : 0;
+        entry.ShownFor = Math.Max(0, entry.ShownFor - step);
+        if (entry.Show is { } told)
+        {
+            entry.Show = null;
+            entry.ShownFor = told.Over + ShownAfter;
+            entry.ShownTo = told.To;
+            show?.Invoke(new(entry.Binding.Candidate.Rider, entry.Binding.Candidate.Body, told.To, (float)told.Over));
+        }
+        if (entry.Way is not { } way) return;
+        way.From ??= entry.Wanted ?? entry.Sent ?? entry.Offset;
+        way.Passed += step;
+        entry.Wanted = way.Now;
+        if (way.Left <= 0) entry.Way = null;
     }
 
     internal RideSnapshot End(RideSessionId id, ulong owner, bool forced = false, RideExit how = RideExit.Normal)
@@ -258,23 +369,27 @@ internal sealed class RideSeatCoordinator
             }
             return entry.Snapshot;
         }
-        if (forced) return Close(entry, RideReason.Forced, detach: true);
+        if (forced) return Close(entry, RideReason.Forced, "an operator");
         if (entry.Attachment is { } attachment)
         {
             var current = attachment.Current;
             if (current.Status is AttachmentStatus.Ending or AttachmentStatus.Ended ||
                 (current.Status == AttachmentStatus.Refused && IsTerminalAttachmentLoss(current.Reason)))
-                return Close(entry, ReasonFromAttachment(current.Reason), detach: current.Reason != AttachmentReason.Voluntary);
+                return Close(entry, ReasonFromAttachment(current.Reason), Relation(current.Reason), detach: current.Reason != AttachmentReason.Voluntary);
         }
         if (entry.Status == RideStatus.Active)
         {
             var validation = entry.Binding.Validate(checkRange: false);
-            if (validation != RideReason.None) return Close(entry, validation, detach: true);
-            if (entry.Binding.Authority != RideAuthority.Ready) return Close(entry, RideReason.AuthorityLost, detach: true);
-            if (entry.Hold is not { IsInstalled: true }) return Close(entry, RideReason.ActionsUnavailable, detach: true);
+            if (validation != RideReason.None) return Close(entry, validation, SeatCheck);
+            if (entry.Binding.Authority != RideAuthority.Ready) return Close(entry, RideReason.AuthorityLost, Lease);
+            if (entry.Hold is not { IsInstalled: true }) return Close(entry, RideReason.ActionsUnavailable, ActionHold);
         }
-        // SafeFall and LetGo don't land first.
-        if (how != RideExit.Normal) return TryVoluntaryDetach(entry, how);
+        // SafeFall and LetGo don't land first, and let go wherever the rider is on their way.
+        if (how != RideExit.Normal)
+        {
+            Stay(entry);
+            return TryVoluntaryDetach(entry, how);
+        }
         if (entry.LandingPending) return entry.Snapshot;
         if (entry.Status == RideStatus.Active)
         {
@@ -288,7 +403,7 @@ internal sealed class RideSeatCoordinator
                 case VoluntaryLandingStart.Refused:
                     return entry.Snapshot with { Reason = landingReason };
                 default:
-                    return Close(entry, landingReason == RideReason.None ? RideReason.Unavailable : landingReason, detach: true);
+                    return Close(entry, landingReason == RideReason.None ? RideReason.Unavailable : landingReason, Landing);
             }
         }
         return TryVoluntaryDetach(entry);
@@ -301,9 +416,9 @@ internal sealed class RideSeatCoordinator
             var current = attachment.Current;
             if (current.Status is AttachmentStatus.Ending or AttachmentStatus.Ended ||
                 (current.Status == AttachmentStatus.Refused && IsTerminalAttachmentLoss(current.Reason)))
-                return Close(entry, ReasonFromAttachment(current.Reason), detach: current.Reason != AttachmentReason.Voluntary);
+                return Close(entry, ReasonFromAttachment(current.Reason), Relation(current.Reason), detach: current.Reason != AttachmentReason.Voluntary);
             // A move is on its way: the service would answer Busy. The end follows by itself.
-            if (entry.Sent is not null)
+            if (entry.Sent is not null || entry.Way is not null)
             {
                 entry.EndPending = how;
                 return entry.Snapshot;
@@ -322,11 +437,11 @@ internal sealed class RideSeatCoordinator
                     attachment.Current.Status == AttachmentStatus.Active)
                     return entry.Snapshot with { Reason = RideReason.Unavailable };
                 if (IsTerminalAttachmentLoss(endReason))
-                    return Close(entry, ReasonFromAttachment(endReason), detach: true);
+                    return Close(entry, ReasonFromAttachment(endReason), Relation(endReason));
                 return entry.Snapshot with { Reason = ReasonFromAttachment(endReason) };
             }
         }
-        return Close(entry, RideReason.Voluntary, detach: false);
+        return Close(entry, RideReason.Voluntary, "the rider", detach: false);
     }
 
     /// <summary>The body a rider sits on in an active ride seat (kiln.pets: is an owner's mount in the air?), or null.</summary>
@@ -344,7 +459,7 @@ internal sealed class RideSeatCoordinator
     {
         foreach (var entry in _rides.Values.Where(e => e.Binding.Candidate.Owner == owner).ToArray())
         {
-            try { Close(entry, RideReason.OwnerUnloaded); }
+            try { Close(entry, RideReason.OwnerUnloaded, "its mod unloading"); }
             catch (Exception e) { log(e); }
         }
     }
@@ -357,7 +472,7 @@ internal sealed class RideSeatCoordinator
             catch (Exception e)
             {
                 log(e);
-                try { Close(entry, RideReason.Unavailable); }
+                try { Close(entry, RideReason.Unavailable, $"an error in its step ({e.GetType().Name})"); }
                 catch (Exception cleanup) { log(cleanup); }
             }
         }
@@ -376,13 +491,13 @@ internal sealed class RideSeatCoordinator
         var current = entry.Binding.Validate(checkRange: boarding);
         if (current != RideReason.None)
         {
-            Close(entry, current);
+            Close(entry, current, SeatCheck);
             return;
         }
         var authority = entry.Binding.Authority;
         if (authority == RideAuthority.Lost || (entry.Hold != null && authority != RideAuthority.Ready))
         {
-            Close(entry, RideReason.AuthorityLost);
+            Close(entry, RideReason.AuthorityLost, Lease);
             return;
         }
         if (boarding)
@@ -391,7 +506,7 @@ internal sealed class RideSeatCoordinator
             else if (double.IsFinite(seconds) && seconds > 0) entry.BoardingTime += seconds;
             if (entry.BoardingTime > BoardSeconds)
             {
-                Close(entry, RideReason.TimedOut);
+                Close(entry, RideReason.TimedOut, Boarding);
                 return;
             }
             if (authority != RideAuthority.Ready) return;
@@ -400,23 +515,25 @@ internal sealed class RideSeatCoordinator
                 entry.Hold = entry.Binding.HoldActions();
                 if (entry.Hold == null)
                 {
-                    Close(entry, RideReason.ActionsUnavailable);
+                    Close(entry, RideReason.ActionsUnavailable, ActionHold);
                     return;
                 }
             }
         }
         if (entry.Hold is not { IsInstalled: true })
         {
-            if (!boarding || entry.Attachment != null) Close(entry, RideReason.ActionsUnavailable);
+            if (!boarding || entry.Attachment != null) Close(entry, RideReason.ActionsUnavailable, ActionHold);
             return;
         }
         if (boarding)
         {
             if (entry.Attachment == null)
             {
+                if (!entry.Follow.Ready) return;  // the body's graph hasn't placed the slot yet
+                var (at, put) = (entry.Binding.Offset, entry.Follow.Put(entry.Binding.Offset));
                 // A native callback may reenter End before Attach returns its handle.
                 entry.AcquiringAttachment = true;
-                try { entry.Attachment = entry.Binding.Attach(out current); }
+                try { entry.Attachment = entry.Binding.Attach(put, out current) is { } made ? new(made, entry.Follow, at, put) : null; }
                 finally { entry.AcquiringAttachment = false; }
                 if (entry.Status == RideStatus.Exiting)
                 {
@@ -425,12 +542,12 @@ internal sealed class RideSeatCoordinator
                 }
                 if (entry.Attachment == null)
                 {
-                    Close(entry, current);
+                    Close(entry, current, "the attachment, refused");
                     return;
                 }
                 if (!entry.Hold.IsInstalled)
                 {
-                    Close(entry, RideReason.ActionsUnavailable);
+                    Close(entry, RideReason.ActionsUnavailable, ActionHold);
                     return;
                 }
             }
@@ -439,24 +556,32 @@ internal sealed class RideSeatCoordinator
             {
                 case AttachmentStatus.Pending: return;
                 case AttachmentStatus.Active: break;
-                default: Close(entry, ReasonFromAttachment(currentAttachment.Reason)); return;
+                default:
+                    Close(entry, ReasonFromAttachment(currentAttachment.Reason), Relation(currentAttachment.Reason),
+                          detach: currentAttachment.Reason != AttachmentReason.Voluntary);
+                    return;
             }
             current = entry.Binding.Validate(checkRange: true);
             if (current == RideReason.None && entry.Binding.Authority != RideAuthority.Ready) current = RideReason.AuthorityLost;
             if (current == RideReason.None && !entry.Hold.IsInstalled) current = RideReason.ActionsUnavailable;
-            if (current != RideReason.None) { Close(entry, current); return; }
+            if (current != RideReason.None) { Close(entry, current, Boarding); return; }
         }
         else
         {
             var currentAttachment = entry.Attachment?.Current;
             if (currentAttachment is not { Status: AttachmentStatus.Active })
             {
-                var reason = currentAttachment is { } snap ? ReasonFromAttachment(snap.Reason) : RideReason.AttachmentRefused;
-                Close(entry, reason);
+                var why = currentAttachment is { } snap ? snap.Reason : AttachmentReason.None;
+                // Voluntary: a teleport took the rider off, and the seat is ending as if they had got off.
+                Close(entry, currentAttachment is null ? RideReason.AttachmentRefused : ReasonFromAttachment(why), Relation(why),
+                      detach: why != AttachmentReason.Voluntary);
                 return;
             }
+            Sit(entry, seconds);
+            Walk(entry, seconds);
             Follow(entry, currentAttachment.Value);
-            if (entry.EndPending is { } how && entry.Sent is null)
+            entry.Attachment!.Step(free: entry is { EndPending: null, Sent: null, Wanted: null });
+            if (entry.EndPending is { } how && entry.Sent is null && entry.Way is null)
             {
                 entry.EndPending = null;
                 _ = End(entry.Id, entry.Binding.Candidate.Owner, how: how);
@@ -477,14 +602,15 @@ internal sealed class RideSeatCoordinator
                         return;
                     default:
                         entry.LandingPending = false;
-                        Close(entry, landingReason == RideReason.None ? RideReason.Unavailable : landingReason);
+                        Close(entry, landingReason == RideReason.None ? RideReason.Unavailable : landingReason, Landing);
                         return;
                 }
             }
         }
 
         current = entry.Binding.Drive(seconds);
-        if (current != RideReason.None) Close(entry, current);
+        if (current != RideReason.None)
+            Close(entry, current, entry.Binding.Cause is { } cause ? $"the drive step: {cause}" : "the drive step");
         else if (entry.Status == RideStatus.Boarding)
         {
             entry.Status = RideStatus.Active;
@@ -495,20 +621,33 @@ internal sealed class RideSeatCoordinator
 
     private RideSnapshot RefuseBoard(Entry entry, RideReason reason)
     {
-        Close(entry, reason, recordHistory: false);
+        Close(entry, reason, Boarding, recordHistory: false);
         return Refused(reason);
     }
 
-    private RideSnapshot Close(Entry entry, RideReason reason, bool detach = true, bool recordHistory = true)
+    // Where a close came from, for the log.
+    private const string SeatCheck = "the seat's check of rider and creature", Lease = "its control lease",
+        ActionHold = "the hold on the rider's actions", Boarding = "boarding", Landing = "its landing";
+
+    private static string Relation(AttachmentReason why) => $"the attachment ({why})";
+
+    private RideSnapshot Close(Entry entry, RideReason reason, string from, bool detach = true, bool recordHistory = true)
     {
         if (entry.Status == RideStatus.Ended) return entry.Snapshot;
+        // A ride that somebody got off, or that never began, needs no line. One Kiln closes says once where that came from.
+        if (reason != RideReason.Voluntary && recordHistory && entry.Status != RideStatus.Exiting)
+            say?.Invoke($"kiln rides: ride {entry.Id} of {entry.Binding.Candidate.Mod} closed by Kiln while {entry.Status}: " +
+                        $"{reason}, from {from} (flight: {entry.Binding.Phase})");
         if (entry.LandingPending)
         {
             entry.LandingPending = false;
             entry.Binding.CancelVoluntaryLanding();
         }
+        if (!entry.Follow.Rests && entry.Status == RideStatus.Active)
+            sit?.Invoke(new(entry.Binding.Candidate.Rider, entry.Binding.Candidate.Body, BodySlots.Over, RidePlaces.Root, RidePlaces.Root, 0));
         entry.Status = RideStatus.Exiting;
         entry.Wanted = entry.Sent = null;
+        entry.Way = null;
         entry.EndPending = null;
         if (entry.Reason == RideReason.None) entry.Reason = reason;
         entry.ForceDetach |= detach || entry.AcquiringAttachment;
@@ -567,17 +706,44 @@ internal sealed class RideSeatCoordinator
 
     private static RideSnapshot Refused(RideReason reason) => new(default, default, "", RideStatus.Refused, reason);
 
+    // A move with a duration. From is known once the ride is active: a way asked for while boarding starts then.
+    private sealed class Way(AttachmentOffset? from, AttachmentOffset to, double over)
+    {
+        internal AttachmentOffset? From = from;
+        internal readonly AttachmentOffset To = to;
+        internal double Passed;
+        internal double Left => Math.Max(0, over - Passed);
+        internal AttachmentOffset? Now
+        {
+            get
+            {
+                if (From is not { } start || Left <= 0) return From is null ? null : To;
+                var part = (float)(Passed / over);
+                return new(Vector3.Lerp(start.Position, To.Position, part),
+                    Quaternion.Normalize(Quaternion.Slerp(start.Orientation, To.Orientation, part)));
+            }
+        }
+    }
+
     private sealed class Entry(RideSessionId id, IRideBinding binding)
     {
         internal readonly RideSessionId Id = id;
         internal readonly IRideBinding Binding = binding;
         internal IDisposable? Lease;
         internal IRideActionHold? Hold;
-        internal IRideAttachment? Attachment;
+        internal SlotSeat? Attachment;
+        internal readonly SlotFollow Follow = new(binding.SlotPlace);
+        internal double SlotIn;                    // seconds until its seat on a slot is told again
+        internal bool SlotNews;                    // a change of it that nobody was told of yet
         internal bool AcquiringAttachment, ForceDetach, LandingPending, Moved;
         internal AttachmentOffset Offset;          // the confirmed place, once active
         internal AttachmentOffset? Wanted, Sent;   // the newest place asked for, and the one on its way
         internal int SentSteps;
+        internal Way? Way;
+        internal AttachmentOffset Newest => Way?.To ?? Wanted ?? Sent ?? Offset;
+        internal (AttachmentOffset To, double Over)? Show;  // still to be told to the screens near
+        internal double ShownFor;                           // seconds one of them may still draw the last way told
+        internal AttachmentOffset ShownTo;                  // and where that one ends
         internal RideExit? EndPending;             // an end that waits for the move to finish
         internal double BoardingTime;
         internal RideStatus Status = RideStatus.Boarding;
@@ -587,8 +753,11 @@ internal sealed class RideSeatCoordinator
         {
             Lease = Lease is not null ? Binding.ControlLease : default,
             Offset = Offset,
+            Slot = Follow.Slot,
+            Placed = Status == RideStatus.Boarding ? default : Attachment?.Put ?? Offset,
             // The newest place asked for. Back to where the rider still is counts too while another place is on its way.
-            MovingTo = Sent is null && Wanted == Offset ? null : Wanted ?? Sent,
+            MovingTo = Way is { } way ? way.To : Sent is null && Wanted == Offset ? null : Wanted ?? Sent,
+            MoveLeft = Way is { } left ? TimeSpan.FromSeconds(Math.Min(left.Left, TimeSpan.MaxValue.TotalSeconds / 2)) : default,
             Drive = Binding.DriveMode,
             FlightPhase = Binding.Phase,
         };

@@ -12,6 +12,42 @@ struct FlightVector {
     float x = 0, y = 0, z = 0;
 };
 
+// A vector of a body's own axes in the world. `q`: x, y, z, w, of length 1.
+inline FlightVector rotated(const float (&q)[4], const float (&v)[3]) {
+    const double x = q[0], y = q[1], z = q[2], w = q[3];
+    const double tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]);
+    return {static_cast<float>(v[0] + w * tx + y * tz - z * ty), static_cast<float>(v[1] + w * ty + z * tx - x * tz),
+            static_cast<float>(v[2] + w * tz + x * ty - y * tx)};
+}
+
+// How fast the feet have to move in a step of `seconds` for a body that turns from one rotation to the other to keep
+// `point` (in its own axes, from the feet) where it is.
+inline FlightVector turn_velocity(const float (&from)[4], const float (&to)[4], const float (&point)[3], double seconds) {
+    if (!(seconds > 0)) return {};
+    const FlightVector was = rotated(from, point), is = rotated(to, point);
+    return {static_cast<float>((was.x - is.x) / seconds), static_cast<float>((was.y - is.y) / seconds),
+            static_cast<float>((was.z - is.z) / seconds)};
+}
+
+// What Kiln gave the engine in one step, and how much of it only turned the body about a point of it.
+struct FlightTurn {
+    FlightVector given, turn;
+};
+
+// A measured velocity without the turn's part. Where the game cut the speed at a surface, that part is cut as much.
+inline FlightVector without_turn(const FlightVector& measured, const FlightTurn& last) {
+    const FlightVector& t = last.turn;
+    const double size = std::sqrt(double{t.x} * t.x + double{t.y} * t.y + double{t.z} * t.z);
+    if (!(size > 1e-6)) return measured;
+    const double x = t.x / size, y = t.y / size, z = t.z / size;
+    const double gave = last.given.x * x + last.given.y * y + last.given.z * z;
+    const double is = measured.x * x + measured.y * y + measured.z * z;
+    const double left = std::abs(gave) > 1e-3 ? std::clamp(is / gave, 0.0, 1.0) : 1;
+    const double change = (gave - size) * left - is;
+    return {static_cast<float>(measured.x + x * change), static_cast<float>(measured.y + y * change),
+            static_cast<float>(measured.z + z * change)};
+}
+
 struct FlightTuning {
     float horizontal_mps, climb_mps, acceleration_mps2, ceiling_metres;
 };

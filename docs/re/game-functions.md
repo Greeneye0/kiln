@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.46, stable
+- Version: 0.1.47, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -370,6 +370,11 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `audio.voiceoverSetPosition` | Audio: Voiceover Set Position | client | clientMain | service | call | `audio.voiceover` | `audio/VoiceoverSetPosition` | - |
 | `audio.voiceoverUpdate` | Audio: Voiceover Update | client | clientMain | service | observe, before, after | `-` | `audio/VoiceoverUpdate` | - |
 | `audio.voiceoverLorePush` | Audio: Voiceover Lore Push | client | clientMain | service | call | `audio.narration` | `audio/VoiceoverLorePush` | - |
+| `audio.voiceSetPitch` | Audio: Voice Set Pitch | client | clientMain | service | call | `audio.pitch` | `audio/VoiceSetPitch` | - |
+| `audio.instanceLookup` | Audio: Instance Lookup | client | clientMain | service | call | `audio.play` | `audio/InstanceLookup` | - |
+| `audio.fxSoundAt` | Audio: FX Sound At A Place | client | clientMain | service | before, after | `audio.game_sounds` | `audio/FxSoundAt` | - |
+| `audio.fxSoundAttached` | Audio: FX Sound On An Entity | client | clientMain | service | before, after | `audio.game_sounds` | `audio/FxSoundAttached` | - |
+| `audio.clipEvents` | Audio: Animation Notifier Events | client | clientMain | service | before, after | `audio.game_sounds` | `audio/NotifierEvents` | - |
 | `audio.soundPlay` | Audio: Sound Play | client | clientMain | service | observe | `-` | `audio/SoundPlay` | vibration |
 | `chat.markSent` | Chat: Mark Sent | both | serverTick | service | call | `chat.send` | `chat/MarkSent` | - |
 | `gameplay.placeBlueprint` | Gameplay: Place Blueprint | both | jobWorker | service | observe, before, after, cancel, override | `-` | `gameplay/PlaceBlueprint` | placeBlueprintMaterial |
@@ -606,7 +611,9 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `quests.assignNpc` | Assign Survivor to Bed | both | jobWorker | internal | taps only | `survivors.staff` | `survivors/AssignNpcProgram` | staffBed |
 | `quests.npcSummonListGrow` | Quests: Npc Summon List Grow | client | clientMain | internal | before | `quests.npc_summon_room` | `quests/NpcSummonListGrow` | - |
 | `tools.brushQueryFrame` | Tools: Brush Query Frame | client | clientMain | internal | taps only | `tools.brush_families` | `tools/BrushQueryFrame` | queryFrame |
-| `visuals.dynamicRenderModel` | Draw Dynamic Model | client | clientMain | internal | taps only | `visuals.attachment_draw` | `visuals/DynamicRenderModel` | attachmentHide |
+| `visuals.dynamicRenderModel` | Draw Dynamic Model | client | clientMain | internal | taps only | `visuals.attachment_draw` | `visuals/DynamicRenderModel` | attachmentHide, creatureModel |
+| `visuals.acquireModel` | Acquire Model | client | clientMain | internal | call | `-` | `visuals/AcquireModel` | - |
+| `visuals.releaseModel` | Release Model | client | clientMain | internal | call | `-` | `visuals/ReleaseModel` | - |
 | `visuals.resolveSpawnEntity` | Visuals: Resolve Spawn Entity | both | jobWorker | internal | taps only | `visuals.glider` | `visuals/ResolveSpawnEntity` | resolveMid |
 | `items.getItemVolume` | Get Item Volume | both | any | advanced | call, observe, before, after, cancel, override | `items.volume` | `items/GetItemVolume` | - |
 | `weather.sampleAt` | Weather Sample At | both | serverTick | advanced | call, observe, before, after, cancel, override | `weather.sample` | `weather/SampleAt` | - |
@@ -666,6 +673,9 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `visuals.slotAttachment` | Attach To Slot | client | jobWorker | internal | taps only | `visuals.body_attach` | `attach/SlotAttachmentCompute` | slotWorld |
 | `build.waterMaintenance` | Maintain Water Chunks | both | any | internal | before | `build.water_wake_retry` | `build/WaterMaintenance` | - |
 | `world.riderContact` | World: Rider Contact | both | jobWorker | internal | taps only | `world.rider_mount_ids` | `world/RiderContactId` | secondEntity, sweepHits, pushLookup |
+| `world.insideVoxelCollision` | World: Inside Voxel Collision | both | jobWorker | internal | observe, before, after, cancel | `world.rider_rock_check` | `world/InsideVoxelCollision` | - |
+| `creatureFlight.bodySweep` | Creature Flight: Body Sweep | both | jobWorker | internal | taps only | `creature_flight.body_sweep` | `creature-flight/BodySweep` | shape |
+| `npcai.sightRange` | Npcai: Sight Range | both | jobWorker | internal | taps only | `npcai.sight` | `npcai/SightRange` | seenFrom |
 
 ## Signatures and taps
 
@@ -4365,6 +4375,56 @@ Game function audio/VoiceoverLorePush.
 - Parameters: voManager: opaquePtr (rcx), guid: opaquePtr (rdx), nameTag: u32 (r8d), descTag: u32 (r9d), version: u16 (stack0)
 - Returns: `void`
 
+### `audio.voiceSetPitch`
+
+Sets the playback speed of one playing voice (1 = as recorded).
+
+- Stable id: `0x00360298`
+- Symbol: `audio/VoiceSetPitch` (client, clientMain, win64)
+- Stability: service; capability: `audio.pitch`
+- Parameters: soundSystem: opaquePtr (rcx), voice: u32 (edx), pitch: f32 (xmm2)
+- Returns: `void`
+
+### `audio.instanceLookup`
+
+Finds a sound instance by its id (null when it has ended).
+
+- Stable id: `0x00360299`
+- Symbol: `audio/InstanceLookup` (client, clientMain, win64)
+- Stability: service; capability: `audio.play`
+- Parameters: soundSystem: opaquePtr (rcx), instance: u32 (edx)
+- Returns: `opaquePtr`
+
+### `audio.fxSoundAt`
+
+Starts a game sound at a place (returns the FX handle). The first field of params is the entity whose sound it is.
+
+- Stable id: `0x0036029a`
+- Symbol: `audio/FxSoundAt` (client, clientMain, win64)
+- Stability: service; capability: `audio.game_sounds`
+- Parameters: fxController: u64 (rcx), guid: opaquePtr (rdx), now: s64 (r8), position: opaquePtr (r9), params: opaquePtr (stack0), timing: opaquePtr (stack1)
+- Returns: `u32`
+
+### `audio.fxSoundAttached`
+
+Starts a game sound that moves with an entity (returns the FX handle). The first field of attach is that entity.
+
+- Stable id: `0x0036029b`
+- Symbol: `audio/FxSoundAttached` (client, clientMain, win64)
+- Stability: service; capability: `audio.game_sounds`
+- Parameters: fxController: u64 (rcx), source: u32 (edx), guid: opaquePtr (r8), now: s64 (r9), attach: opaquePtr (stack0), params: opaquePtr (stack1), timing: opaquePtr (stack2)
+- Returns: `u32`
+
+### `audio.clipEvents`
+
+The update that plays what animation events ask for (sounds, effects): a sound started inside it is an animation's.
+
+- Stable id: `0x0036029c`
+- Symbol: `audio/NotifierEvents` (client, clientMain, win64)
+- Stability: service; capability: `audio.game_sounds`
+- Parameters: context: opaquePtr (rcx)
+- Returns: `void`
+
 ### `audio.soundPlay`
 
 The sound system's start of one queued sound request (main thread). Tapped by kiln.audio where it sends a container with gamepad vibration on to the vibration output (kiln#251).
@@ -7191,7 +7251,7 @@ Client terrain brush picker frame around call to tools/BrushQuery (client.d/tool
 
 ### `visuals.dynamicRenderModel`
 
-Draws each dynamic model from the client world's current program slice. The visibility call can hide a single independent attachment without editing its components.
+Draws each dynamic model from the client world's current program slice. Kiln can hide a single independent attachment or draw a creature with another model here without editing components.
 
 - Stable id: `0x00360262`
 - Symbol: `visuals/DynamicRenderModel` (client, clientMain, win64)
@@ -7202,6 +7262,27 @@ Draws each dynamic model from the client world's current program slice. The visi
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `attachmentHide` | `visuals/AttachmentHideCall` | modify | yes | `visuals.attachment_draw` | context:opaquePtr (r14), modelLo:u64 (rbx), modelHi:u64 (rdi), hide:opaquePtr (rcx) | hide:opaquePtr (rcx) |
+| `creatureModel` | `visuals/CreatureModelDraw` | modify | yes | `visuals.creature_model` | context:opaquePtr (r14), modelLo:u64 (rbx), modelHi:u64 (rdi), stackPtr:opaquePtr (rsp), frameBase:opaquePtr (rbp) | modelLo:u64 (rbx), modelHi:u64 (rdi), nextIp:opaquePtr (rip) |
+
+### `visuals.acquireModel`
+
+Takes one reference on a model in the client's model manager and starts loading it. No lock: call only from inside dynamic_render_model's pass.
+
+- Stable id: `0x00360295`
+- Symbol: `visuals/AcquireModel` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: models: opaquePtr (rcx), guid: opaquePtr (rdx)
+- Returns: `opaquePtr`
+
+### `visuals.releaseModel`
+
+Gives one model reference back; the model is freed at once when it was the last. No lock: call only from inside dynamic_render_model's pass.
+
+- Stable id: `0x0036029e`
+- Symbol: `visuals/ReleaseModel` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: models: opaquePtr (rcx), model: opaquePtr (rdx)
+- Returns: `void`
 
 ### `visuals.resolveSpawnEntity`
 
@@ -7856,4 +7937,42 @@ Scope anchor for the three mid-function taps that keep a seated rider from holdi
 | `secondEntity` | `world/RiderContactId` | modify | no | `world.rider_mount_ids` | secondEntity:u32 (rbx) | secondEntity:u32 (rbx) |
 | `sweepHits` | `world/RiderContactSweep` | observe (mutates memory) | no | `world.rider_mount_sweep` | frameBase:opaquePtr (rbp) | - |
 | `pushLookup` | `world/RiderContactPush` | modify | no | `world.rider_mount_push` | creature:opaquePtr (rax), frameBase:opaquePtr (rbp), found:u64 (r13), programContext:opaquePtr (r15) | creature:opaquePtr (rax) |
+
+### `world.insideVoxelCollision`
+
+Whether a player's head is in solid ground: one point above the player (1.5 m, 0.9 m when low) in a completely filled voxel cell. Asked in every step by player_control_not_predicted, only for a player who counts as falling; true starts the game's emergency teleport at once. kiln.world answers false for a player on a Kiln seat, and after getting off until Kiln's rescue is over (native/services/world/rider_rock_check.cpp).
+
+- Stable id: `0x00360292`
+- Symbol: `world/InsideVoxelCollision` (both, jobWorker, win64)
+- Stability: internal; capability: `world.rider_rock_check`
+- Parameters: programContext: opaquePtr (rcx), actor: constOpaquePtr (rdx), transform: constPtr:keen::WorldTransform (r8), voxelGrid: opaquePtr (r9)
+- Returns: `bool`
+
+### `creatureFlight.bodySweep`
+
+Scope anchor for the mid-function tap that gives a creature on a flight its own collision body: the collider sweep of its movement step, before the shape search.
+
+- Stable id: `0x00360293`
+- Symbol: `creature-flight/BodySweep` (both, jobWorker, win64)
+- Stability: internal; capability: `creature_flight.body_sweep`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `shape` | `creature-flight/BodySweep` | modify (mutates memory) | no | `creature_flight.body_sweep` | frameBase:opaquePtr (rbp), shape:opaquePtr (r15) | shape:opaquePtr (r15) |
+
+### `npcai.sightRange`
+
+Scope anchor for the mid-function tap in the enemies' gather by sight (native/services/npcai/npcai.cpp): how far a foe sees one candidate.
+
+- Stable id: `0x003602a0`
+- Symbol: `npcai/SightRange` (both, jobWorker, win64)
+- Stability: internal; capability: `npcai.sight`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `seenFrom` | `npcai/SightRange` | modify | no | `npcai.sight` | seen:u32 (rbx), alarmed:u8 (r12b), frameBase:opaquePtr (rbp), distance:f32 (xmm2) | distance:f32 (xmm2) |
 

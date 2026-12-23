@@ -2262,6 +2262,40 @@ inline constexpr KilnSigArg kParams_Audio_VoiceoverLorePush[] = {
     {{"version", 7}, KILN_SIG_U16, 2u},
 };
 
+inline constexpr KilnSigArg kParams_Audio_VoiceSetPitch[] = {
+    {{"soundSystem", 11}, KILN_SIG_PTR, 8u},
+    {{"voice", 5}, KILN_SIG_U32, 4u},
+    {{"pitch", 5}, KILN_SIG_F32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Audio_InstanceLookup[] = {
+    {{"soundSystem", 11}, KILN_SIG_PTR, 8u},
+    {{"instance", 8}, KILN_SIG_U32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Audio_FxSoundAt[] = {
+    {{"fxController", 12}, KILN_SIG_U64, 8u},
+    {{"guid", 4}, KILN_SIG_PTR, 8u},
+    {{"now", 3}, KILN_SIG_S64, 8u},
+    {{"position", 8}, KILN_SIG_PTR, 8u},
+    {{"params", 6}, KILN_SIG_PTR, 8u},
+    {{"timing", 6}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Audio_FxSoundAttached[] = {
+    {{"fxController", 12}, KILN_SIG_U64, 8u},
+    {{"source", 6}, KILN_SIG_U32, 4u},
+    {{"guid", 4}, KILN_SIG_PTR, 8u},
+    {{"now", 3}, KILN_SIG_S64, 8u},
+    {{"attach", 6}, KILN_SIG_PTR, 8u},
+    {{"params", 6}, KILN_SIG_PTR, 8u},
+    {{"timing", 6}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Audio_ClipEvents[] = {
+    {{"context", 7}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr TapDesc kTaps_Audio_SoundPlay[] = {
     {"vibration", "audio/SoundPlayVibration", "audio.vibration", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RSI | KILN_GF_REG_R13 | KILN_GF_REG_RDI | KILN_GF_REG_RAX, 0ull},
 };
@@ -3570,10 +3604,21 @@ inline constexpr TapDesc kTaps_Tools_BrushQueryFrame[] = {
 
 inline constexpr TapDesc kTaps_Visuals_DynamicRenderModel[] = {
     {"attachmentHide", "visuals/AttachmentHideCall", "visuals.attachment_draw", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_R14 | KILN_GF_REG_RBX | KILN_GF_REG_RDI | KILN_GF_REG_RCX, KILN_GF_REG_RCX},
+    {"creatureModel", "visuals/CreatureModelDraw", "visuals.creature_model", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_R14 | KILN_GF_REG_RBX | KILN_GF_REG_RDI | KILN_GF_REG_RSP | KILN_GF_REG_RBP, KILN_GF_REG_RBX | KILN_GF_REG_RDI | KILN_GF_REG_RIP, nullptr, nullptr, -100},
 };
 
 inline constexpr KilnSigArg kParams_Visuals_DynamicRenderModel[] = {
     {{"context", 7}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Visuals_AcquireModel[] = {
+    {{"models", 6}, KILN_SIG_PTR, 8u},
+    {{"guid", 4}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Visuals_ReleaseModel[] = {
+    {{"models", 6}, KILN_SIG_PTR, 8u},
+    {{"model", 5}, KILN_SIG_PTR, 8u},
 };
 
 inline constexpr TapDesc kTaps_Visuals_ResolveSpawnEntity[] = {
@@ -3909,6 +3954,21 @@ inline constexpr TapDesc kTaps_World_RiderContact[] = {
     {"secondEntity", "world/RiderContactId", "world.rider_mount_ids", KILN_GF_TAP_MODIFY, false, KILN_GF_REG_RBX, KILN_GF_REG_RBX},
     {"sweepHits", "world/RiderContactSweep", "world.rider_mount_sweep", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RBP, 0ull},
     {"pushLookup", "world/RiderContactPush", "world.rider_mount_push", KILN_GF_TAP_MODIFY, false, KILN_GF_REG_RAX | KILN_GF_REG_RBP | KILN_GF_REG_R13 | KILN_GF_REG_R15, KILN_GF_REG_RAX},
+};
+
+inline constexpr KilnSigArg kParams_World_InsideVoxelCollision[] = {
+    {{"programContext", 14}, KILN_SIG_PTR, 8u},
+    {{"actor", 5}, KILN_SIG_PTR, 8u},
+    {{"transform", 9}, KILN_SIG_PTR, 8u},
+    {{"voxelGrid", 9}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr TapDesc kTaps_CreatureFlight_BodySweep[] = {
+    {"shape", "creature-flight/BodySweep", "creature_flight.body_sweep", KILN_GF_TAP_MODIFY, false, KILN_GF_REG_RBP | KILN_GF_REG_R15, KILN_GF_REG_R15},
+};
+
+inline constexpr TapDesc kTaps_Npcai_SightRange[] = {
+    {"seenFrom", "npcai/SightRange", "npcai.sight", KILN_GF_TAP_MODIFY, false, KILN_GF_REG_RBX | KILN_GF_REG_R12 | KILN_GF_REG_RBP | KILN_GF_REG_XMM2, KILN_GF_REG_XMM2},
 };
 
 inline constexpr FuncDesc kFunctions[] = {
@@ -4268,6 +4328,11 @@ inline constexpr FuncDesc kFunctions[] = {
     {"audio.voiceoverSetPosition", "Audio: Voiceover Set Position", "audio/VoiceoverSetPosition", "audio.voiceover", 0x00360152u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"audio.voiceoverUpdate", "Audio: Voiceover Update", "audio/VoiceoverUpdate", "", 0x00360153u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"audio.voiceoverLorePush", "Audio: Voiceover Lore Push", "audio/VoiceoverLorePush", "audio.narration", 0x00360154u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 5u, 1u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"audio.voiceSetPitch", "Audio: Voice Set Pitch", "audio/VoiceSetPitch", "audio.pitch", 0x00360298u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"audio.instanceLookup", "Audio: Instance Lookup", "audio/InstanceLookup", "audio.play", 0x00360299u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"audio.fxSoundAt", "Audio: FX Sound At A Place", "audio/FxSoundAt", "audio.game_sounds", 0x0036029au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 6u, 2u, KILN_SIG_U32, 4u, false, nullptr, 0u},
+    {"audio.fxSoundAttached", "Audio: FX Sound On An Entity", "audio/FxSoundAttached", "audio.game_sounds", 0x0036029bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 7u, 3u, KILN_SIG_U32, 4u, false, nullptr, 0u},
+    {"audio.clipEvents", "Audio: Animation Notifier Events", "audio/NotifierEvents", "audio.game_sounds", 0x0036029cu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"audio.soundPlay", "Audio: Sound Play", "audio/SoundPlay", "", 0x00360240u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE, 2u, 0u, KILN_SIG_U32, 4u, false, kTaps_Audio_SoundPlay, 1u},
     {"chat.markSent", "Chat: Mark Sent", "chat/MarkSent", "chat.send", 0x00360155u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_SERVER_TICK, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"gameplay.placeBlueprint", "Gameplay: Place Blueprint", "gameplay/PlaceBlueprint", "", 0x00360156u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_U8, 1u, false, kTaps_Gameplay_PlaceBlueprint, 1u, "kiln.set,kiln.shroudforge,kiln.npcai", "kiln.creatures,kiln.build,kiln.rules", 0},
@@ -4504,7 +4569,9 @@ inline constexpr FuncDesc kFunctions[] = {
     {"quests.assignNpc", "Assign Survivor to Bed", "survivors/AssignNpcProgram", "survivors.staff", 0x0036025eu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Quests_AssignNpc, 1u},
     {"quests.npcSummonListGrow", "Quests: Npc Summon List Grow", "quests/NpcSummonListGrow", "quests.npc_summon_room", 0x0036025du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 3u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
     {"tools.brushQueryFrame", "Tools: Brush Query Frame", "tools/BrushQueryFrame", "tools.brush_families", 0x0036022bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Tools_BrushQueryFrame, 1u},
-    {"visuals.dynamicRenderModel", "Draw Dynamic Model", "visuals/DynamicRenderModel", "visuals.attachment_draw", 0x00360262u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Visuals_DynamicRenderModel, 1u},
+    {"visuals.dynamicRenderModel", "Draw Dynamic Model", "visuals/DynamicRenderModel", "visuals.attachment_draw", 0x00360262u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Visuals_DynamicRenderModel, 2u},
+    {"visuals.acquireModel", "Acquire Model", "visuals/AcquireModel", "", 0x00360295u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"visuals.releaseModel", "Release Model", "visuals/ReleaseModel", "", 0x0036029eu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"visuals.resolveSpawnEntity", "Visuals: Resolve Spawn Entity", "visuals/ResolveSpawnEntity", "visuals.glider", 0x0036022cu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Visuals_ResolveSpawnEntity, 1u},
     {"items.getItemVolume", "Get Item Volume", "items/GetItemVolume", "items.volume", 0x0036022du, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_ADVANCED, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"weather.sampleAt", "Weather Sample At", "weather/SampleAt", "weather.sample", 0x0036022eu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_SERVER_TICK, KILN_GF_STABILITY_ADVANCED, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 4u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
@@ -4564,6 +4631,9 @@ inline constexpr FuncDesc kFunctions[] = {
     {"visuals.slotAttachment", "Attach To Slot", "attach/SlotAttachmentCompute", "visuals.body_attach", 0x00360289u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Visuals_SlotAttachment, 1u},
     {"build.waterMaintenance", "Maintain Water Chunks", "build/WaterMaintenance", "build.water_wake_retry", 0x0036028bu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"world.riderContact", "World: Rider Contact", "world/RiderContactId", "world.rider_mount_ids", 0x00360291u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_World_RiderContact, 3u},
+    {"world.insideVoxelCollision", "World: Inside Voxel Collision", "world/InsideVoxelCollision", "world.rider_rock_check", 0x00360292u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL, 4u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"creatureFlight.bodySweep", "Creature Flight: Body Sweep", "creature-flight/BodySweep", "creature_flight.body_sweep", 0x00360293u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_CreatureFlight_BodySweep, 1u},
+    {"npcai.sightRange", "Npcai: Sight Range", "npcai/SightRange", "npcai.sight", 0x003602a0u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Npcai_SightRange, 1u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
@@ -4925,6 +4995,11 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 2u, kParams_Audio_VoiceoverSetPosition, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Audio_VoiceoverUpdate, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 5u, kParams_Audio_VoiceoverLorePush, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Audio_VoiceSetPitch, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Audio_InstanceLookup, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 6u, kParams_Audio_FxSoundAt, KILN_SIG_U32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 7u, kParams_Audio_FxSoundAttached, KILN_SIG_U32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Audio_ClipEvents, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Audio_SoundPlay, KILN_SIG_U32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Chat_MarkSent, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Gameplay_PlaceBlueprint, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
@@ -5162,6 +5237,8 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 3u, kParams_Quests_NpcSummonListGrow, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Visuals_DynamicRenderModel, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Visuals_AcquireModel, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Visuals_ReleaseModel, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Items_GetItemVolume, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Weather_SampleAt, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
@@ -5220,6 +5297,9 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 4u, kParams_Visuals_CameraEvaluateProfile, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Build_WaterMaintenance, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 4u, kParams_World_InsideVoxelCollision, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
 };
 

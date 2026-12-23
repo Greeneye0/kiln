@@ -18,6 +18,8 @@
 
 #include "../../core/src/entity_stamp.h"
 #include "kiln_game_enum.hpp"
+#include "attachment_core.h"
+#include "rider_departures.h"
 #include "rider_recovery_teleport.h"
 #include "rider_spawn_pad.h"
 #include "rider_teleport_permit.h"
@@ -186,7 +188,10 @@ void KILN_CALL guarded_teleport_slice(KilnGameSlice* slice, void*) {
             }
         }
     }
+    departures::Waiting waited;
+    if (slice->world_kind == kServer) departures::waiting(waited);
     game_slice_run_original(slice);
+    departures::let_go(waited, attachments::kNobody);
 }
 
 bool KILN_CALL guarded_ready() {
@@ -505,6 +510,14 @@ bool teleport_init() {
 uint32_t teleports_pending() {
     std::lock_guard lock(g_mutex);
     return static_cast<uint32_t>(g_incoming.size() + g_active.size());
+}
+
+// Whether the Teleport component on this entity is one asked for here (a mod, a command), not one of the game's or of the
+// rider recovery.
+bool teleport_pushed(KilnEntity entity) {
+    std::lock_guard lock(g_mutex);
+    return std::any_of(g_active.begin(), g_active.end(),
+                       [&](const auto& q) { return q->entity == entity && !q->guarded && q->state == PUSHED; });
 }
 
 KilnResult teleport(KilnOwner owner, const KilnTeleportRequest* req, uint64_t* out) {

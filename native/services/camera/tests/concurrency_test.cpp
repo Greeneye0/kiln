@@ -58,7 +58,7 @@ int concurrency_main() {
     CHECK(RenderLayout::make([](const char* n, int64_t* out) { auto it = kConstants.find(n); return it != kConstants.end() && (*out = it->second, true); }, &layout, &why));
     frames.set_layout(layout);
     frames.set_selection_hooked(true);
-    backend.set_serving(kAllLocal);
+    backend.set_serving(kFeel);
     core.set_backend(KILN_CAMERA_LOCAL_VISUAL, &backend);
     core.set_writes(true);
     KilnHandle h = 0;
@@ -133,6 +133,7 @@ int concurrency_main() {
 
     std::vector<KilnCameraKey> keys = {key(0, 0, 10, 0), key(500, 3, 10, 0)};
     constexpr int kRounds = 600;
+    int kicked = 0;
     std::vector<Result> results(2 * kRounds);
     uint64_t step = 1;
     uint32_t epoch = 1;
@@ -155,6 +156,11 @@ int concurrency_main() {
         KilnCameraLease lease = 0;
         core.apply(100 + i, &q, &lease, &on_done, &results[i], kOnClient);
         for (int k = 0; k < 6; ++k) {
+            if (lease && k % 2) {  // pushed while it is drawn
+                const KilnCameraKick push{sizeof(KilnCameraKick), {0.1f, -0.2f, 0}, 1, 2};
+                uint32_t why = 0;
+                if (core.kick(100 + i, lease, &push, &why, kOnClient) == KILN_OK && !why) ++kicked;
+            }
             source.horse_x.store(static_cast<int64_t>((3.0 + 0.05 * (i * 6 + k)) * kFixedOne), std::memory_order_relaxed);
             uint32_t t[kSampleSlots];
             const uint32_t n = backend.targets(t, kSampleSlots - 1);
@@ -173,7 +179,7 @@ int concurrency_main() {
             last_step.store(0, std::memory_order_release);
             ++epoch;
             sampler.world_started(epoch);
-            backend.set_serving(kAllLocal);
+            backend.set_serving(kFeel);
             core.world_started(kClient, epoch);
             frames.world_started(epoch, kWorld);
         }
@@ -194,6 +200,7 @@ int concurrency_main() {
     CHECK(drawn.load() > 1000 && reads.load() > 0 && refreshes.load() > 0);
     CHECK(ok > kRounds / 10);         // requests were drawn and confirmed while everything else went on
     CHECK(core.live_leases() == 0);   // nothing is left holding the camera
+    CHECK(kicked > kRounds / 10);     // pushes went in while frames were drawn
     std::printf("camera concurrency: PASS (%llu frames, %llu refreshes, %d applied of %d, %zu events, %u plans held)\n",
                 static_cast<unsigned long long>(drawn.load()), static_cast<unsigned long long>(refreshes.load()), ok, kRounds,
                 env.lines.size(), backend.plans_held());

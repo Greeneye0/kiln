@@ -3,6 +3,7 @@
 (root motion) and AnimationSequenceContainer with a SequenceResource (events). Formats: docs/re/npc-internals.md 2.1-2.3."""
 import math
 import struct
+import uuid
 
 from kfc import anim
 
@@ -227,8 +228,9 @@ def finish_clip(frames, n, skel, anim_name, loop=None, tolerance=None, root_moti
     return raw, info, rm, lv
 
 
-def event_sequence_value(types, dec, name, events, length_s):
-    """A SequenceResource from an event list: {at, sound | vfx | foot | noise, slot, ...}. Times in seconds."""
+def event_sequence_value(types, dec, name, events, length_s, id_of=None):
+    """A SequenceResource from an event list: {at, sound | vfx | foot | noise | ground, slot, ...}. Times in seconds.
+    `id_of(i)` gives event i its own id where the game's event type has one (ground)."""
     def zero(tn):
         t = types.get(tn)
         return dec.decode(t, b"\0" * t["size"])
@@ -256,8 +258,20 @@ def event_sequence_value(types, dec, name, events, length_s):
             t = "keen::actor::TriggerNoiseEvent"
             v = zero(t)
             v["range"] = float(e["noise"])
+        elif "ground" in e:
+            # the game casts a ray down from the slot and plays its own sound and effect for what it hits
+            t = "keen::EnvironmentEffectNotifierEvent"
+            v = zero(t)
+            kinds = [x["name"] for x in types.get("keen::EnvironmentEffectType")["values"] if x["name"] != "Count"]
+            if e["ground"] not in kinds:
+                raise ClipError(f"event {i}: ground is one of {', '.join(kinds)}")
+            v.update(environmentEffectType=e["ground"], rayOffsetY=float(e.get("rayOffsetY", 0.5)), rayLength=float(e.get("rayLength", 1.5)),
+                     eventGuid=id_of(i) if id_of else str(uuid.uuid5(uuid.NAMESPACE_URL, f"kiln:{name}:event:{i}")))
+            v["slot"] = e.get("slot", "Root")
+            if "attach" in v:
+                v["attach"] = bool(e.get("attach", True))
         else:
-            raise ClipError(f"event {i}: needs sound, vfx, foot or noise")
+            raise ClipError(f"event {i}: needs sound, vfx, foot, noise or ground")
         v["time"] = ns
         if "notifierOffset" in v:
             v["notifierOffset"]["orientationOffset"] = {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0}

@@ -490,6 +490,14 @@ internal static class CharacterStore
         return all;
     }
 
+    /// <summary>One carried value of Kiln's own, as stored; null: none.</summary>
+    internal static string? CarriedJson(CharacterKey c, string mod, string key)
+    {
+        var store = SavesRuntime.Store;
+        store.EnsureOpen();
+        return store.FindBundle(Scope(CharacterData.CarriedPrefix, c, mod))?.Keys.GetValueOrDefault(key)?.Json;
+    }
+
     /// <summary>Replaces what the character carries (live objects a service holds are detached: it asks again).</summary>
     internal static void Replace(CharacterKey c, IReadOnlyDictionary<string, Dictionary<string, string>> mods)
     {

@@ -269,7 +269,7 @@ hook on the compute). That holds for a uniform scale; with unequal axes the spli
   and when the parent lookup fails (C 0x30927d -> `0x9b0220`) it skips writing `RenderTransform` altogether.
 - An in-place AFTER multiply stage on `client_entity_attachment` is therefore **unsafe**: missing parents would compound
   scale every frame, and a scaled mount's parent `RenderTransform` already carries the mount's scale (double-scaling).
-  Kiln does not wrap `client_entity_attachment`. By contrast, `render_transform_init` has the exact same
+  Kiln's own wrap of `client_entity_attachment` (kiln-world, `client_attachment_slots.cpp`) scales nothing. By contrast, `render_transform_init` has the exact same
   `read: ["CurrentTransform"]`, `write: ["RenderTransform"]` contract as `render_transform` and is wrapped to avoid the
   1-frame spawn pop.
 

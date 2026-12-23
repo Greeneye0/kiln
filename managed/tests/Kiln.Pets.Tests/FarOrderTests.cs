@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Kiln.PetsTests;
 
-public sealed unsafe class FarOrderTests : IDisposable
+public sealed unsafe partial class FarOrderTests : IDisposable
 {
     public sealed class RiderMod : Mod { }
 
@@ -119,8 +119,8 @@ public sealed unsafe class FarOrderTests : IDisposable
         public PetOwner? Owner(PlayerRef who, out string? reason) => _w.Owner(who, out reason);
         public PetOwner? OnlineOwner(CharacterKey key) => _w.OnlineOwner(key);
         public IReadOnlyList<PetOwner> OnlineOwners() => _w.OnlineOwners();
-        public WorldPosition? SafeGround(WorldPosition near, double min, double max, PetDefinition d, PetCreatureInfo? c, EntityId owner) =>
-            _w.SafeGround(near, min, max, d, c, owner);
+        public WorldPosition? SafeGround(WorldPosition near, double min, double max, PetDefinition d, PetCreatureInfo? c, EntityId owner, PlacementSearch? s = null) =>
+            _w.SafeGround(near, min, max, d, c, owner, s);
 
         public PetBody? CreateBody(PetBodyRequest request, out string? reason)
         {
@@ -163,6 +163,8 @@ public sealed unsafe class FarOrderTests : IDisposable
             return Refuse-- <= 0 && Controls[body.Entity.Id.Value].SetOrder(order, ControlRole.PetFollow, out reason);
         }
 
+        public PetOrderState OrderState(PetBody body) => Controls[body.Entity.Id.Value].OrderState;
+
         public bool Retire(PetBody body, PetChangeCause cause)
         {
             var id = body.Entity.Id.Value;
@@ -174,6 +176,8 @@ public sealed unsafe class FarOrderTests : IDisposable
             return _w.Retire(body, cause);
         }
 
+        public bool CanSetMaxHealth(out string? reason) => _w.CanSetMaxHealth(out reason);
+        public bool SetMaxHealth(PetBody body, int maximum, double share, out string? reason) => _w.SetMaxHealth(body, maximum, share, out reason);
         public int? OwnerHealth(PetOwner owner) => _w.OwnerHealth(owner);
         public PetTargetInfo Classify(EntityRef target) => _w.Classify(target);
         public void SyncHostility(IReadOnlyCollection<(CharacterKey A, CharacterKey B)> pairs) => _w.SyncHostility(pairs);
@@ -181,6 +185,11 @@ public sealed unsafe class FarOrderTests : IDisposable
         public bool HoldDecor(PetBody decor) => _w.HoldDecor(decor);
         public PetSourceReading? ReadSource(EntityRef creature) => _w.ReadSource(creature);
         public bool RemoveSource(EntityRef creature) => _w.RemoveSource(creature);
+        public PetHeld? HoldCreature(EntityRef creature, PetId pet, out string? reason) => _w.HoldCreature(creature, pet, out reason);
+        public PetBodyPoll PollHeld(PetHeld held, double since, out string? reason) => _w.PollHeld(held, since, out reason);
+        public void FreeCreature(PetHeld held) => _w.FreeCreature(held);
+        public PetBody? TakeBody(PetHeld held, PetBodyRequest request, out string? reason) => _w.TakeBody(held, request, out reason);
+        public bool TurnLoose(PetBody body, out string? reason) => _w.TurnLoose(body, out reason);
     }
 
     // ---- driving ----
@@ -446,6 +455,7 @@ public sealed unsafe class FarOrderTests : IDisposable
     [InlineData("logout")]
     [InlineData("death")]
     [InlineData("world end")]
+    [InlineData("unload")]
     public void What_ends_a_body_ends_it_at_once_while_an_order_waits(string how)
     {
         Summon();
@@ -456,6 +466,8 @@ public sealed unsafe class FarOrderTests : IDisposable
         Seconds(1);
         Command(PetOrder.Follow);
         Seconds(2);
+        Assert.Equal(PetOrderState.WaitingForBody, Doing);
+        _events.Clear();
         var entity = _entity;
         switch (how)
         {
@@ -464,9 +476,14 @@ public sealed unsafe class FarOrderTests : IDisposable
             case "logout": _w.Leave(_a); break;
             case "death": _w.Bodies[entity].Dead = true; break;
             case "world end": _w.WorldEpoch = 2; break;
+            case "unload": _kiln.Run(() => _roster.Unload(["mod-a:wolf"])); break;
         }
         Step(3);
         Assert.False(_w.Bodies.ContainsKey(entity));
+        // no body, nothing carried out; the removal's own events carry that, no event of the order's state after it
+        Assert.Equal(PetOrderState.None, _roster.Get(_pet)?.OrderState ?? PetOrderState.None);
+        Assert.All(_events.OfType<PetBodyRetiredEvent>(), e => Assert.Equal(PetOrderState.None, e.Change.After.OrderState));
+        Assert.Empty(Told);
         Assert.Equal(how == "death" ? 1 : 0, _events.OfType<PetDownedEvent>().Count());
         Assert.Empty(_kiln.FindLogs("order is carried out"));
     }
@@ -535,10 +552,44 @@ public sealed unsafe class FarOrderTests : IDisposable
         Unhurt(body);
         Assert.Equal(asked, Acquired);
         Assert.DoesNotContain(_changed, s => s.IsTerminal);
+        Assert.Equal(PetOrderState.WaitingForBody, Doing);
         _asleep = false;
         Seconds(8);
         Unhurt(body);
         Assert.True(_kiln.Run(() => Control.CanDrive));
+        Assert.Equal(PetOrderState.CarriedOut, Doing);
+    }
+
+    // docs/kiln/services/creature-control.md, "Flying without a rider": a mod flies a pet under a Ridden lease of its own
+    [Fact]
+    public void A_mod_that_holds_the_pet_moves_it_alone_and_it_follows_again_afterwards()
+    {
+        Summon();
+        var body = Pet().Body;
+        var mod = _kiln.Load<RiderMod>(new ModManifest("pet-flyer"));
+        var held = _kiln.As(mod, () => CreatureControl.Acquire(Raw, ControlRole.Ridden, CreatureControl.NewRequestId()));
+        Assert.True(held.Ok, held.Reason);
+        Seconds(1);
+        Assert.True(_kiln.Run(() => CreatureControl.Inspect(held.Lease))!.CanDrive);
+        _m.Writes.Clear();
+        _m.Teleports.Clear();
+        // it flies up and away: past the follow distance, then past the catch-up distance
+        foreach (var x in new double[] { 30, 95 })
+        {
+            _m.At[_entity] = new WorldPosition(x, 40, 10);
+            Seconds(10);
+            Assert.Equal(new WorldPosition(x, 40, 10), _m.At[_entity]);
+        }
+        Assert.Empty(_m.Writes);
+        Assert.Empty(_m.Teleports);
+        Unhurt(body);
+        // down again near its owner, and given back
+        _m.At[_entity] = new WorldPosition(30, 0, 10);
+        _ = _kiln.As(mod, () => CreatureControl.Release(held.Lease));
+        Seconds(3);
+        Assert.Contains(_m.Writes, w => w.Move != System.Numerics.Vector3.Zero);
+        Assert.Empty(_m.Teleports);
+        Unhurt(body);
     }
 
     [Fact]

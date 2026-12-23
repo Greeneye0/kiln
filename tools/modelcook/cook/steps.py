@@ -13,7 +13,7 @@ from kfc.blob import Decoder
 from kfc.blobwrite import Encoder
 from kfc.util import guid_bytes, guid_text
 
-from . import chains as CH, fabric as FB, features as FT, gltf, material as MB, physics as PH, rendermodel as RM, skin as SK
+from . import chains as CH, fabric as FB, features as FT, geometry as G, gltf, material as MB, physics as PH, rendermodel as RM, skin as SK
 from .validate import validate
 
 
@@ -200,6 +200,21 @@ def _colliders(physics, target, offset=(0.0, 0.0, 0.0)):
             "instances": instances}
 
 
+def _chain_collider(chain, target, swinging):
+    """One chain's keen::RenderModelColliderData: its spheres in the bind pose, written as a cloth's. swinging: {skeleton joint: the chain that
+    swings it} of the model: the game moves a sphere with its joint's animated pose, so one on a swinging joint would stay behind."""
+    if not chain.colliders:
+        return dict(CH.EMPTY_COLLIDER)
+    for i, x in enumerate(chain.colliders):
+        j = joint_index(target, x.joint) if x.joint is not None else None
+        if j in swinging:
+            raise StepError(f"{chain.where}.colliders[{i}].joint: joint {x.joint!r} swings in {swinging[j]}: a sphere follows its joint's animated "
+                            "pose, not the swing. Name a joint that does not swing (the one the chain hangs from)")
+    spheres = [{"center": FB._v3(FB.to_game((x.x, x.y, x.z))), "radius": x.radius,
+                "skinningData": _collider_skin(target, x.joint, f"{chain.where}.colliders[{i}]")} for i, x in enumerate(chain.colliders)]
+    return {"hasSkinning": True, "spheres": spheres, "capsules": []}
+
+
 def _cloth(t, doc, lod0, physics, target, features, global_scale, swinging=None, offset=(0.0, 0.0, 0.0)):
     """The cloth of a model step: its RenderClothMesh per entry, its colliders, which primitives they are (rendermodel.cloth_block). doc: LOD 0's glTF,
     bound; lod0: its prepared primitives (game space). swinging: {skeleton joint: the chain that swings it} of the same model: a cloth vertex may
@@ -271,23 +286,25 @@ def _chains(t, physics, target, attach, lods, features, global_scale, mod, anima
                                 "animation in this version (the game simulates it); take its channels out of the clip")
         smap, index = CH.palette(lods, plan)
         data, report = CH.chain_data(plan, target, index, mod, physics.model)
+        swinging = {j: c.where for c, path, _ in plan.chains for j in path}
+        data["chainColliders"] = [_chain_collider(c, target, swinging) for c, _, _ in plan.chains]
     except CH.ChainError as e:
         raise StepError(str(e)) from e
     ordinary = smap[:len(smap) - len(plan.simulated)]
-    swinging = {j: c.where for c, path, _ in plan.chains for j in path}
     return {"data": data, "smap": smap, "model_index": index, "report": report, "palette": ordinary + plan.simulated, "swinging": swinging}
 
 
 def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None, material_map=None,
           pixel_sizes=None, stem=None, subdir="cooked", target=None, global_scale=None, own_materials=None, attach=None,
-          physics=None, features=frozenset(), mod=None, animated=None):
+          physics=None, features=frozenset(), mod=None, animated=None, bounds=None):
     """glTF (one file per LOD, LOD 0 first) -> RenderModel .bin + renderData .blob. `base` is a game model whose materials are the defaults, or None. With `target`
     (a skin.Target) the model is skinned on that skeleton, and with `attach` too (a slot's name or j<index>) rigid on one of its joints. Morph targets named as keen::BlendShapeFlags
     become blend shapes. own_materials {"blocks", "mod"}: the mod's MaterialBlocks, which material and material_map may name.
     physics: the model's physics.ModelPhysics (cloth: one LOD, unit globalScale, no morph target on a cloth primitive; chains: a skeleton of the
     mod's own); features: the cook features the recipe turns on (cook/features.py), which have to include the ones the physics needs. mod: the
     mod's id (a chain's GUID follows from it); animated: {joint name: [clip, ...]} of the clips cooked for this skeleton, which no swinging
-    joint may be in.
+    joint may be in. bounds: {"min", "max"} in the file's axes that the model's stored box, spheres and radius are widened to (rendermodel.build);
+    the side file keeps the exact box, which creature blocks size and aim by.
     Returns (files {relative name: bytes}, entries, report)."""
     if physics is not None and physics.cloth and len(gltf_files) > 1:
         raise StepError(f"{physics.where}.cloth: the model has {len(gltf_files) - 1} more LOD file(s): a model with cloth has one LOD in this version")
@@ -339,7 +356,7 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
             p["material_slot"] = slot_for(prim)
             lod.append(p)
         lods.append(lod)
-    SK.check_limits(lods, pixel_sizes, materials)
+    SK.check_limits(lods, pixel_sizes, materials, skinned=target is not None)
     name = name or Path(gltf_files[0]).stem
     morphs = []
     if target is not None:
@@ -359,7 +376,11 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
     attach_offset = (-target.bind[joint][0][3], target.bind[joint][1][3], target.bind[joint][2][3]) if joint is not None else (0.0, 0.0, 0.0)  # as skin.attach
     cloth = _cloth(t, docs[0], lods[0], physics, target, features, global_scale, chains["swinging"] if chains else None, attach_offset) \
         if physics is not None and physics.cloth else None
-    desc, blob = RM.build(lods, materials, base_desc, name, pixel_sizes, skin=skin, morphs=morphs, cloth=cloth, chains=chains)
+    mn, mx = G.bounds([q for lod in lods for p in lod for q in p["positions"]])
+    exact_box = {"min": dict(zip("xyz", map(float, mn))), "max": dict(zip("xyz", map(float, mx)))}
+    if bounds and joint is not None:  # "bounds" is in the file's axes, and an attached model's file has its origin at the joint
+        bounds = {side: [float(v) + o for v, o in zip(bounds[side], attach_offset)] for side in ("min", "max")}
+    desc, blob = RM.build(lods, materials, base_desc, name, pixel_sizes, skin=skin, morphs=morphs, cloth=cloth, chains=chains, bounds=bounds)
     data = RM.encode(t, desc)
     stem = stem or name
     fb, fo = f"{subdir}/{stem}.bin", f"{subdir}/{stem}.blob"
@@ -379,11 +400,13 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
                            "spheres": len(cloth["collider"]["spheres"]), "capsules": len(cloth["collider"]["capsules"]), "skinned": cloth["data"]["hasSkinning"]}
     if chains:
         report["chains"] = chains["report"]
+    if bounds:
+        report["bounds"] = desc["boundingBox"]  # the box that is stored: the exact one, widened
     entries = model_entries(out_guid, mode, fb, fo)
     files = {fb: data, fo: blob}
     if target is not None:
         side = {"format": 1, "tool": "modelcook", "guid": out_guid, "name": name, "skeleton": target.guid, "joints": desc["skinningMap"], "lods": len(desc["lods"]),
-                "materials": [m["material"] for m in materials], "boundingBox": desc["boundingBox"], "globalScale": desc["globalScale"], "morphs": morphs}
+                "materials": [m["material"] for m in materials], "boundingBox": exact_box, "globalScale": desc["globalScale"], "morphs": morphs}
         if attach is not None:
             side["attach"] = str(attach)
         if physics is not None:  # what Kiln.Blocks checks a body's cloth and chains against (physics.spec_hash): a body asks for what was cooked, or is refused

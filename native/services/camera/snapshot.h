@@ -109,6 +109,7 @@ struct Snapshot {
     double position[3] = {0, 0, 0};
     float rotation[4] = {0, 0, 0, 1};
     float fov = 0, aspect = 0, near_plane = 0, far_plane = 0;  // radians for fov
+    float held = 0, target_speed = 0, target_turn = 0, tilt = 0, kick[3] = {0, 0, 0}, pad = 0;  // KilnCameraVisual's, in its order
 };
 static_assert(sizeof(Snapshot) % 8 == 0, "copied as whole words");
 
@@ -162,6 +163,8 @@ public:
         float fov = 0;       // radians, as handed to the game's store
         int64_t position[3] = {0, 0, 0};
         float rotation[4] = {0, 0, 0, 0};
+        float held = 0, target_speed = 0, target_turn = 0, tilt = 0, kick[3] = {0, 0, 0};  // for the snapshot
+        uint32_t pad = 0;
     };
     // The selection hook, after select() gave `selection`: what it wrote, for this frame's capture to check.
     void expect(uint64_t selection, const Expected& e);
@@ -195,7 +198,7 @@ private:
         uint32_t epoch = 0, pad = 0;
         Expected expected;
     };
-    static_assert(sizeof(Expected) == 56 && sizeof(Pending) % 8 == 0, "copied as whole words");
+    static_assert(sizeof(Expected) == 88 && sizeof(Pending) % 8 == 0, "copied as whole words");
     struct OutcomeSlot {
         std::atomic<uint64_t> seq{0}, gen{0}, frame{0}, matched{0};
     };

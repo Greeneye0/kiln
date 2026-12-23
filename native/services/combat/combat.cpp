@@ -109,7 +109,7 @@ void boot(const KilnApi* api, KilnOwner owner);
 namespace kc::res {  // costregen.cpp: kiln.combat.resources (Combat.OnCost, Combat.OnRegen), published by this plugin too
 void boot(const KilnApi* api, KilnOwner owner);
 }  // namespace kc::res
-static_assert(sizeof(KilnCombatEvent) == 144, "KilnCombatEvent layout (managed mirror: Kiln.Combat/Native.cs)");
+static_assert(sizeof(KilnCombatEvent) == 152, "KilnCombatEvent layout (managed mirror: Kiln.Combat/Native.cs)");
 static_assert(sizeof(KilnAttributeIds) == 28 && sizeof(KilnAttributeValue) == 40, "attribute layouts (managed mirror: Kiln.Combat/Native.cs)");
 
 namespace {
@@ -152,6 +152,7 @@ bool g_health_ok = false, g_hits_ok = false, g_deaths_ok = false;
 // The HitCandidate's two transforms a damage request writes (reflected_hit.h), by name from the build's reflection at
 // on_ready (resolve_reflected). ok false: damage() refuses alone.
 DamageLayout DL;
+MaterialLayout ML;  // the hit's two materials (reflected_hit.h; 0.2.0-dev.33.28)
 std::atomic<bool> g_falls_ok{false}, g_regen_ok{false}, g_attr_ok{false};
 std::atomic<const KilnRiderFallApi*> g_rider_fall{nullptr};  // dev.33: kiln.world's scoped rider fall protection
 // High 32 bits = world generation, low 32 bits = pending tl_fall_restore count for that generation.
@@ -448,6 +449,7 @@ void fill_from_hit(KilnCombatEvent& ev, const uint8_t* r) {
     const float* d = reinterpret_cast<const float*>(r + HitOffsets::direction);
     ev.direction = KilnVec3{d[0], d[1], d[2]};
     ev.push_back = get<uint8_t>(r, HitOffsets::push_back);
+    read_materials(r, ML, &ev.material_a, &ev.material_b);
 }
 
 // ============================================================================ the conclusion hook (worker thread) ==
@@ -1923,6 +1925,10 @@ void on_pre_impl(const KilnTickInfo* tick) {
             c_canceled.fetch_add(1);
             continue;
         }
+        // what the hit's sound and sparks go by: a side the listener changed goes to every hit of the group, the others stay
+        uint32_t was_a = 0, was_b = 0;
+        read_materials(held[g.leader].rec.b, ML, &was_a, &was_b);
+        for (size_t m : g.members) write_materials(held[m].rec.b, ML, was_a, was_b, ev.material_a, ev.material_b);
         const int32_t amount = std::max(0, ev.amount);
         if (amount == std::abs(hc)) continue;
         // Every hit of the group gets the decided amount, so whichever one the conclusion keeps applies it.
@@ -2811,16 +2817,20 @@ KilnResult mh_enter(KilnOwner owner, KilnEntity e, KilnMaxHealth* out, bool writ
 void mh_fill(KilnMaxHealth* out, KilnOwner owner, const kc::maxhp::Reading& r, const kc::maxhp::Entry* en) {
     out->current = r.current;
     out->max = r.max;
-    out->bonus = en ? std::max(en->applied, 0) : 0;
+    out->bonus = en ? en->applied : 0;  // negative when a set lowered it
     out->natural = r.max - out->bonus;
     out->target = en ? en->target() : 0;
-    if (en && owner)
+    if (en && owner) {
         if (auto it = en->targets.find(owner); it != en->targets.end()) out->own_target = it->second;
+        if (auto it = en->exact.find(owner); it != en->exact.end()) out->own_target = it->second;
+    }
 }
 
 KilnResult t_max_health_raise(KilnOwner owner, KilnEntity e, int32_t at_least, KilnMaxHealth* out) {
     if (KilnResult rc = mh_enter(owner, e, out, true); rc != KILN_OK) return rc;
-    if (at_least < 1 || at_least > KILN_MAX_HEALTH_TARGET_MAX) return out->refusal = KILN_MAX_HEALTH_REFUSAL_VALUE, KILN_ERR_INVALID_ARGUMENT;
+    const bool exactly = at_least < 0;  // since 0.2.0-dev.33.28: exactly -at_least, higher or lower
+    const int64_t value = exactly ? -static_cast<int64_t>(at_least) : at_least;
+    if (value < 1 || value > KILN_MAX_HEALTH_TARGET_MAX) return out->refusal = KILN_MAX_HEALTH_REFUSAL_VALUE, KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_mh_mu);
     // bugs-1206: under the book's lock, which the owner's posted release takes too: refused, or released after it
     if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
@@ -2840,7 +2850,7 @@ KilnResult t_max_health_raise(KilnOwner owner, KilnEntity e, int32_t at_least, K
         }
     }
     uint32_t refusal = KILN_MAX_HEALTH_REFUSAL_NONE;
-    kc::maxhp::Entry* en = g_mh_book.raise(e, owner, at_least, mh_identity_of(now), &refusal);
+    kc::maxhp::Entry* en = g_mh_book.raise(e, owner, static_cast<int32_t>(value), mh_identity_of(now), &refusal, exactly);
     if (!en) {
         mh_fill(out, owner, r, nullptr);
         out->refusal = refusal;
@@ -3791,6 +3801,10 @@ void resolve_reflected() {
     E.transform_ok = check_transform_layout(T, &why);
     if (!E.transform_ok) LOGW("transforms: off (%s): damage requests refuse and events carry no position", why.c_str());
     HB = hit_bits(T);
+    why.clear();
+    ML = check_material_layout(T, H.size, &why);
+    if (!ML.ok) LOGW("hit materials: off (%s): events carry none and writes do nothing", why.c_str());
+    why.clear();
     if (!HB.killing_blow || !HB.healing || !HB.force_interrupt)
         LOGW("hit flags: keen::ecs::HitEventFlags lacks %s%s%s on this build (kiln.types): damage requests that need one refuse; "
              "events report lethal hits without the KillingBlow bit; a pet's rule counts every hit as an interrupt",

@@ -773,6 +773,7 @@
       "synced": "Synced: a server sends its value to clients.",
       "restart": "Requires a restart: a change applies when the mod loads again.",
       "from_server": "Holds the server's value while connected.",
+      "server_reads": "The server you play on can read this setting.",
       "soft_min": "The slider starts at {min}; a lower value can be typed.",
       "soft_max": "The slider stops at {max}; a higher value can be typed.",
       "soft_min_any": "Lower values than {min} are allowed too.",

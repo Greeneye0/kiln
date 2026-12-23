@@ -408,6 +408,10 @@ internal static class ConfigScreens
         return true;
     }
 
+    /// <summary>For an entry marked <c>[Personal(ServerReads = true)]</c>: that its value goes to the server the player is on.
+    /// Always said, connected or not; null for any other entry.</summary>
+    internal static string? ServerReads(ConfigEntry e) => e.ServerReads ? KilnText.T("config.describe.server_reads") : null;
+
     internal static string Describe(ConfigEntry e)
     {
         var lines = new List<string>();
@@ -427,6 +431,7 @@ internal static class ConfigScreens
         if (e.Synced) lines.Add(KilnText.T("config.describe.synced"));
         if (e.RequiresRestart) lines.Add(KilnText.T("config.describe.restart"));
         if (e.FromServer) lines.Add(KilnText.T("config.describe.from_server"));
+        if (ServerReads(e) is { } reads) lines.Add(reads);
         return string.Join("\n", lines);
     }
 

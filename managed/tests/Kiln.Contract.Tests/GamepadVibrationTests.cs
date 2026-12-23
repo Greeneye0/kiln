@@ -199,7 +199,7 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         Assert.Equal(40, (int)Marshal.OffsetOf<AudioNative.Vibration>(nameof(AudioNative.Vibration.DurationNs)));
         Assert.Equal(48, (int)Marshal.OffsetOf<AudioNative.Vibration>(nameof(AudioNative.Vibration.Position)));
         Assert.Equal(72, (int)Marshal.OffsetOf<AudioNative.Vibration>(nameof(AudioNative.Vibration.Name)));
-        Assert.Equal((int)AudioNative.VibrationSize, sizeof(AudioNative.Table));
+        Assert.Equal((int)AudioNative.VibrationSize, (int)Marshal.OffsetOf<AudioNative.Table>(nameof(AudioNative.Table.Volume)));  // the volume read is appended after (since 1.0)
         Assert.Equal((int)AudioNative.V1Size, (int)Marshal.OffsetOf<AudioNative.Table>(nameof(AudioNative.Table.SubscribeVibration)));
     }
 
@@ -261,6 +261,29 @@ public sealed unsafe class GamepadVibrationTests : FakeTableTest
         Send();
         Assert.Equal((2, 3), (throws, calls));
         Assert.Equal(1, GamepadVibrations.Count);
+    }
+
+    [Fact]
+    public void A_handler_added_on_a_mods_own_thread_ends_with_that_mod()
+    {
+        var other = HostAccess.CreateContext(new ModInfo("worker", "Worker", "1.0.0", "."), 63, ".");
+        var ran = new List<string?>();
+        HostAccess.Current = null;  // a thread of the mod's own: no callback of it is running here
+        var outer = ModAttribution.Enter(other);
+        try
+        {
+            Audio.OnGamepadVibration(_ => ran.Add(ModContext.CurrentMod?.Info.Id));
+        }
+        finally
+        {
+            ModAttribution.Restore(outer);
+        }
+        Send();
+        Assert.Equal(["worker"], ran);
+        other.Retire();
+        Send();
+        Assert.Equal(["worker"], ran);
+        Assert.Equal(0, GamepadVibrations.Count);
     }
 
     [Fact]

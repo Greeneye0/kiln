@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// A seeded fuzz of channel kiln.camera v1's nine decoders (chapter 03 §4.6): every truncation of a valid body, trailing
+// A seeded fuzz of channel kiln.camera v1's ten decoders (chapter 03 §4.6): every truncation of a valid body, trailing
 // bytes, random bodies, random single-byte mutations, and counts and lengths at and over the limits. No exception
 // escapes, a refused decode leaves no partial message, and an accepted one re-encodes to its own bytes (and a request
 // passes Validate). The same malformed bodies then go through both bindings' Receive: they change nothing and send
@@ -43,6 +43,7 @@ public sealed class DecoderFuzzTests
         Small<EndedMessage>(CameraMessage.Ended, CameraWire.TryEnded, m => CameraWire.Ended(m)),
         Small<HeartbeatMessage>(CameraMessage.Heartbeat, CameraWire.TryHeartbeat, m => CameraWire.Heartbeat(m)),
         Small<StatusMessage>(CameraMessage.Status, CameraWire.TryStatus, m => CameraWire.Status(m)),
+        Small<KickMessage>(CameraMessage.Kick, CameraWire.TryKick, m => CameraWire.Kick(m)),
     ];
 
     private static Codec Of(CameraMessage id) => Codecs.Single(c => c.Id == id);
@@ -63,7 +64,7 @@ public sealed class DecoderFuzzTests
         ],
         CameraMessage.Apply =>
         [
-            .. new[] { Requests.Path(), Requests.Path(3, 2000), Requests.Profile(), Requests.Lens(), ModeRequest }
+            .. new[] { Requests.Path(), Requests.Path(3, 2000), Requests.Profile(), Requests.Closer(), Requests.Motion(), Requests.Tilt(), Requests.Lens(), ModeRequest }
                 .Select(r => CameraWire.Mutation(CameraMessage.Apply, h, 0, r, CameraWireAbi.MaxBody)!),
         ],
         CameraMessage.Update =>
@@ -85,6 +86,7 @@ public sealed class DecoderFuzzTests
             CameraWire.Heartbeat(new HeartbeatMessage(h.Binding, 5, 18, 0, 0)),
         ],
         CameraMessage.Status => [CameraWire.Status(new StatusMessage(h.Binding, 4, h.Lease, h.Revision, 100, 500))],
+        CameraMessage.Kick => [CameraWire.Kick(new KickMessage(h.Binding, h.OwnerToken, h.Lease, 1, Requests.Beat)), CameraWire.Kick(new KickMessage(h.Binding, h.OwnerToken, h.Lease, 2, new WireKick(1, 0, 0, 0, 1)))],
         _ => throw new ArgumentOutOfRangeException(nameof(id)),
     };
 
@@ -313,7 +315,7 @@ public sealed class DecoderFuzzTests
         Assert.Equal(1000ul, cli.Client.ActiveLease);
         var hdr = new WireHeader(cli.Client.Binding, 5, 1000, 9, 0, 2);
         object CameraState() => (cli.Client.State, cli.Client.Binding, cli.Client.ActiveLease, cli.Client.ActiveRevision, cli.Client.TombstoneCount,
-            cli.Client.AllowedCaps, cli.Endpoint.Started.Count, cli.Endpoint.Cancelled.Count, cli.Endpoint.Released.Count);
+            cli.Client.AllowedCaps, cli.Endpoint.Started.Count, cli.Endpoint.Cancelled.Count, cli.Endpoint.Released.Count + cli.Endpoint.Kicks.Count);
         object AllState() => (CameraState(), cli.Client.HighestSerial, cli.Client.AckCount, cli.SentToServer.Count);
         var camera = CameraState();
         ulong fresh = 1_000_000;

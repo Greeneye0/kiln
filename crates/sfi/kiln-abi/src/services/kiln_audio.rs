@@ -4,6 +4,7 @@
 use crate::*;
 pub type KilnSound = u32;
 pub type KilnAudioVibrationFn = Option<unsafe extern "C" fn(*const KilnAudioVibration, *mut core::ffi::c_void)>;
+pub type KilnAudioGameSoundFn = Option<unsafe extern "C" fn(*mut KilnAudioGameSound, *mut core::ffi::c_void)>;
 pub const KILN_AUDIO_AT: i32 = 1;
 pub const KILN_AUDIO_END_ENTITY_GONE: i32 = 3;
 pub const KILN_AUDIO_END_FINISHED: i32 = 1;
@@ -19,6 +20,8 @@ pub const KILN_AUDIO_END_TIMEOUT: i32 = 6;
 pub const KILN_AUDIO_END_WORLD_ENDED: i32 = 10;
 pub const KILN_AUDIO_FOLLOW: i32 = 2;
 pub const KILN_AUDIO_FRAMES: i32 = 32;
+pub const KILN_AUDIO_GAME_SOUND_ANIMATION: u32 = 2;
+pub const KILN_AUDIO_GAME_SOUND_POSITIONAL: u32 = 1;
 pub const KILN_AUDIO_HAS_NARRATION: i32 = 4;
 pub const KILN_AUDIO_HAS_PLAY: i32 = 1;
 pub const KILN_AUDIO_HAS_VOICEOVER: i32 = 2;
@@ -31,6 +34,7 @@ pub const KILN_AUDIO_KIND_SOUND: i32 = 1;
 pub const KILN_AUDIO_KIND_VOICEOVER: i32 = 2;
 pub const KILN_AUDIO_MANAGER: i32 = 16;
 pub const KILN_AUDIO_MUSIC_SLOT: i32 = 8;
+pub const KILN_AUDIO_NO_SCENE: u32 = 4294967295;
 pub const KILN_AUDIO_PROBE: i32 = 64;
 pub const KILN_AUDIO_SCENES: i32 = 7;
 pub const KILN_AUDIO_SCENE_AMBIENCE: i32 = 3;
@@ -128,6 +132,19 @@ pub struct KilnAudioVibration {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnAudioGameSound {
+    pub size: u32,
+    pub flags: u32,
+    pub cue: [u8; 16],
+    pub scene: u32,
+    pub entity: KilnEntity,
+    pub attached: KilnEntity,
+    pub volume: f32,
+    pub position: KilnVec3,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnAudioApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnAudioStatus) -> KilnResult>,
@@ -144,4 +161,9 @@ pub struct KilnAudioApi {
     pub status_json: Option<unsafe extern "C" fn(*mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
     pub subscribe_vibration: Option<unsafe extern "C" fn(KilnOwner, KilnAudioVibrationFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
     pub unsubscribe_vibration: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
+    pub volume: Option<unsafe extern "C" fn(KilnSound, *mut f32) -> KilnResult>,
+    pub set_pitch: Option<unsafe extern "C" fn(KilnSound, f32, i64) -> KilnResult>,
+    pub pitch: Option<unsafe extern "C" fn(KilnSound, *mut f32) -> KilnResult>,
+    pub subscribe_game_sound: Option<unsafe extern "C" fn(KilnOwner, KilnAudioGameSoundFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
+    pub unsubscribe_game_sound: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
 }

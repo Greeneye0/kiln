@@ -81,6 +81,11 @@ public sealed class CreatureSpawnOptions
     /// <summary>Destroy the creature when the spawning mod unloads (default true; false leaves it, with the
     /// variant's changes reverted).</summary>
     public bool DespawnOnUnload { get; init; } = true;
+
+    /// <summary>The model the creature is drawn with from the start (<see cref="CreatureRef.Model"/>, as a layer of the
+    /// spawning mod); <see cref="GameModelRef.None"/>, the default, keeps its template's own. A model this game can't use
+    /// is logged, and the creature still spawns. Since 0.2.0-dev.33.28.</summary>
+    public GameModelRef Model { get; init; }
 }
 
 /// <summary>A natural-spawn rule: creatures of <see cref="Template"/> that random spawners create become
@@ -338,6 +343,12 @@ public static class CreatureVariants
         return true;
     }
 
+    // the creature is somebody else's now (a pet's body, Kiln.Pets): the unload of the mod that spawned it leaves it
+    internal static void ForgetDespawn(EntityId e)
+    {
+        foreach (var list in Despawn.Values) list.Remove(e);
+    }
+
     internal static IReadOnlyList<string> ApplyTo(EntityId entity, Entry e, bool natural)
     {
         var v = e.Variant;
@@ -365,6 +376,7 @@ public static class CreatureVariants
         if (v.DisableFeatures != 0) Try("features off", () => c.Features.Disable(v.DisableFeatures));
         foreach (var (path, val) in v.Ai) Try($"ai {path}", () => c.Ai.Set(path, val));
         Applied[entity] = v.Id;
+        CreatureModelLayers.SetVariant(entity, v.Id);
         if (v.Persist && e.Owner.Mod is { } mod) Persist(mod, entity, v.Id);
         if (errors.Count > 0)
             Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Creatures: variant {v.Id} on {entity}: " + string.Join("; ", errors));
@@ -382,6 +394,7 @@ public static class CreatureVariants
         var id = await Spawn.Entity(e.BaseName, pos, yaw, new SpawnOptions { Tag = o.Tag, Flags = o.Flags });
         if (o.DespawnOnUnload && mod != null && !TrackDespawn(mod, id)) return id;  // the mod is gone: no layers for it
         ApplyTo(id, e, natural: false);
+        CreatureModelLayers.ApplySpawn(mod, id, o.Model);
         return id;
     }
 
@@ -389,7 +402,8 @@ public static class CreatureVariants
     {
         var mod = ModContext.CurrentMod;
         var id = await Spawn.Entity(template, position, yaw, new SpawnOptions { Tag = o.Tag, Flags = o.Flags });  // completes at once (SpawnVariant)
-        if (o.DespawnOnUnload && mod != null) TrackDespawn(mod, id);
+        if (o.DespawnOnUnload && mod != null && !TrackDespawn(mod, id)) return id;
+        CreatureModelLayers.ApplySpawn(mod, id, o.Model);
         return id;
     }
 

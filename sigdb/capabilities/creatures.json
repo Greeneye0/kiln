@@ -55,11 +55,58 @@
         "CreatureControl"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:94-109",
+        "native/services/creatures/creatures.cpp:95-110",
         "native/services/creatures/ai.cpp:133-143"
       ],
       "confidence": "guess",
       "note": "the mid handlers' register changes were not read line by line; the feature words are the AI-off layer creature control relies on"
+    },
+    "creatures.animation": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.creatures",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.creatures",
+          "systems.wraps",
+          "kiln.types"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the animation state a mod holds on a creature (anim_state_set), written behind locomotion_animation, with the retrigger count and the root motion mask",
+          "layouts": [
+            "keen::ecs::ServerAnimationGraphInput.animationStateId",
+            "keen::ecs::ServerAnimationGraphInput.retriggerCount",
+            "keen::ecs::ServerAnimationGraphInput.animationRootMotionMask"
+          ],
+          "at": "native/services/creatures/anim_state.cpp:351-404"
+        },
+        {
+          "what": "the graph numbers mods hold (graph_input_hold): the game's place of the same id, else the first empty one",
+          "layouts": [
+            "keen::ecs::ServerAnimationGraphInput.animationInputs",
+            "keen::AnimationGraphFloatInput.hash",
+            "keen::AnimationGraphFloatInput.value"
+          ],
+          "at": "native/services/creatures/anim_state.cpp:318-349"
+        }
+      ],
+      "api": [
+        "ActorAnimations.HoldGraphInput",
+        "ActorAnimations.SetGraphInput",
+        "KilnCreaturesApi.anim_state_set"
+      ],
+      "evidence": [
+        "native/services/creatures/anim_state.cpp:522-541",
+        "native/services/creatures/anim_state.cpp:459-484",
+        "docs/re/npc-internals.md:227-262"
+      ],
+      "confidence": "checked",
+      "note": "the After stage on locomotion_animation; an absent program or field makes the row unavailable with its name"
     },
     "creatures.arsenal_writer": {
       "kind": "sigdb-feature",
@@ -112,7 +159,7 @@
         "CreatureRules.Arsenal"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:114-118"
+        "native/services/creatures/creatures.cpp:115-119"
       ],
       "confidence": "checked",
       "note": "ArsenalFind called to look an arsenal up (a read)"
@@ -182,7 +229,7 @@
         "Creatures.IsReady"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:111-113"
+        "native/services/creatures/creatures.cpp:112-114"
       ],
       "confidence": "checked",
       "note": "the actor's ready bit read from its state word"
@@ -199,7 +246,7 @@
         "Creatures"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:117-127"
+        "native/services/creatures/creatures.cpp:118-128"
       ],
       "confidence": "checked",
       "note": "the game's type reflection read to name creature fields"
@@ -272,7 +319,7 @@
         "Creatures.Components"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:84-96"
+        "native/services/creatures/creatures.cpp:85-97"
       ],
       "confidence": "checked",
       "note": "component and template-component lookups through the entity map (reads)"
@@ -317,8 +364,8 @@
         "Creatures"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:108-111",
-        "native/services/creatures/creatures.cpp:162"
+        "native/services/creatures/creatures.cpp:109-112",
+        "native/services/creatures/creatures.cpp:163"
       ],
       "confidence": "checked",
       "note": "the FSM transition table's address is kept in fn.transition_table and only logged (creatures.cpp:167); no code in native/services reads or writes through it"
@@ -356,7 +403,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_creatures.h:27",
-        "native/services/creatures/creatures.cpp:77-137"
+        "native/services/creatures/creatures.cpp:78-138"
       ],
       "confidence": "guess",
       "note": "highest class of its table (creatures.ai)"

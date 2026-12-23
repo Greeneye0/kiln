@@ -76,6 +76,8 @@ such a block, says where it belongs, and C# names the data file's block instead.
 | `Retarget` | The clips are authored on a rig of their own (an animation pack, another tool's skeleton): they play on `Skeleton`, a body's, by pairing joints. See below |
 
 A clip is a glTF animation's name. A state machine takes at most 34 transitions: the cook nests machines past that, and you list states.
+A state with `Timed = true` (`"timed": true`) can begin at the same moment as a player's pose, on every screen
+([playeranim.md](../services/playeranim.md#two-bodies-from-one-moment)).
 
 **Clips from another rig.** An animation pack rarely uses your body's joint names or proportions. Point `Clips` at the pack, `Skeleton` at the body's
 skeleton, and pair the joints:
@@ -233,10 +235,30 @@ other visual parts you want the view to frame.
 `visualBounds` leaves the model's culling bounds, navigation `size` and collision geometry independent. `CreatureHandle.VisualBounds`
 and `NpcHandle.VisualBounds` give the declared box to [`BodyFraming.Orbit`](../services/camera.md#body-orbit).
 
+### Components the model's creature lacks
+Since 0.2.0-dev.33.28. A creature of a body of your own gets a template of its own, made from the creature its AI names (`ai.template`, the Vukah by default). `addComponents` gives **that
+template** components of the game's types which the base has none of, zeroed. Their fields are filled by `ai.tune` (strings) or by the creature's `tweak` (any JSON value; it is written when
+content is ready and wins). The game's creature stays as it is, so no resource patch on it is needed:
+
+```json
+"creatures": {
+  "war-horse": {
+    "body": "horse-body",
+    "animation": "horse-moves",
+    "addComponents": ["SlopeAlignment", "GenericFeetIKComponent"],
+    "ai": { "like": "vukah", "tune": { "AnimationGraphComponent2.hasPostProcessGraph": "true" } }
+  }
+}
+```
+
+In C#: `AddComponents = ["GenericFeetIKComponent"]`, `Tweak = { ... }`. A component it has already stays as it is. A game body's template is the game's, so both keys are refused there.
+Kiln doesn't say what a component does: what the game does with an empty one is the game's own affair.
+
 ### Model physics
 Since 0.2.0-dev.31 a body of your own can carry **cloth** (`ModelClothBlock`: a primitive of its model the game simulates as cloth) and **bone
 chains** (`ModelChainBlock`: 2 to 8 joints of its skeleton that swing). They are cooked into the model when the mod builds; the game simulates them
-on players' machines. The fields, ranges and rules are those of `assets/physics.json` ([models.md](models.md#physics)). Like every body with files,
+on players' machines. The fields, ranges and rules are those of `assets/physics.json` ([models.md](models.md#physics)); since
+0.2.0-dev.33.28 a chain too may name spheres it does not pass through (`ModelChainBlock.Colliders`, at most 4). Like every body with files,
 it is written in blocks/*.json:
 ```json
 "bodies": { "caped": { "model": "models/caped.glb",
@@ -369,6 +391,29 @@ An `NpcBlock` villager keeps the game's own AI and refuses `ai` and `behaviour`.
 the distance within which a target it sees is engaged at once (`combatCommitmentSetup.gain.inRange.range`). `aggroSetup` is not its sight on this game
 build: `viewRange` only sizes the search for candidates (never below 64 m, so `Sight` sets it too beyond that), and `aggroRange` and
 `viewConeHalfAngle` are not read. Details: [creatures.md](../services/creatures.md).
+
+### Where it begins to swim
+A creature without a rider swims from a certain depth of water on. The game has one number for it, `Locomotion.waterConfig.minSwimWaterDepth`, in metres.
+It begins to swim where the water at its feet is at least that deep, and walks again where the water is no deeper than that down to
+the ground. There is no second number, so a gap between the two can't be set. Whether it goes into water at all is another matter: most enemies walk around it.
+
+```csharp
+public override void OnLoad()
+{
+    // every creature of a block of your own
+    Blocks.Define("wader", new CreatureBlock
+    {
+        Body = Bodies.Vukah,
+        AI = AIs.Vukah with { Tune = new Dictionary<string, string> { ["Locomotion.waterConfig.minSwimWaterDepth"] = "1.6" } },
+    });
+}
+
+// one creature that is there already; Ai.Reset(path) gives it its template's number back
+void WadesDeeper(EntityId creature) => Creatures.Of(creature).Ai.Set("Locomotion.waterConfig.minSwimWaterDepth", 1.6);
+```
+
+In a data pack, for a template of your own ([gamedata.md](../services/gamedata.md)): `"fields": { "Locomotion.waterConfig.minSwimWaterDepth": 1.6 }`.
+`minDiveWaterDepth` beside it is the depth for diving. Read from the game's code, not tried in a running game yet.
 
 ## Server and client
 A creature's arsenal, variant and spawn rules belong to the server world. A server writes them as the mod loads. A game client loads mods off the tick

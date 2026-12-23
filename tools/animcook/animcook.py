@@ -43,7 +43,7 @@ TYPES_FILE = HERE / "types" / "anim-types.json"
 DISPATCH = {"modelcook": HERE.parent / "modelcook" / "modelcook.py", "soundcook": HERE.parent / "soundcook" / "soundcook.py"}
 NODE_PREFIX = "keen::anim_graph::runtime_graph::"
 ROOTS = list(recipe.USED_TYPES) + ["keen::SfxNotifierEvent", "keen::VfxNotifierEvent", "keen::LeftFootPlantingEvent", "keen::RightFootPlantingEvent",
-                                   "keen::actor::TriggerNoiseEvent"]
+                                   "keen::actor::TriggerNoiseEvent", "keen::EnvironmentEffectNotifierEvent"]
 
 
 def _exe_of(game):
@@ -241,7 +241,7 @@ def cmd_player_graph(a):
         print(f"player states: warning: {warning}")
     data, rep = PG.merge(raw, t, mods, clips)
     rep["errors"] = sorted(errors)
-    rep["graphSource"], rep["types"] = src, tinfo.get("source")
+    rep["graphSource"], rep["types"] = Path(src).name if getattr(a, "graph", None) else src, tinfo.get("source")
     for e in rep["errors"]:
         print(f"player states: {e}")
     for e in rep["states"]:

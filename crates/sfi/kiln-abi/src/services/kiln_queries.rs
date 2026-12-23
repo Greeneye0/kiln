@@ -19,13 +19,18 @@ pub const KILN_PATH_PROFILE_CALM: u32 = 0;
 pub const KILN_PATH_PROFILE_GUARD: u32 = 1;
 pub const KILN_PATH_SWIM: u32 = 64;
 pub const KILN_PATH_WALK: u32 = 1;
+pub const KILN_QUERIES_CELLS_SERVICE: &[u8] = b"kiln.queries.cells\0";
+pub const KILN_QUERIES_CELLS_VERSION: u32 = 1;
 pub const KILN_QUERIES_SERVICE: &[u8] = b"kiln.queries\0";
 pub const KILN_QUERIES_VERSION: u32 = 1;
+pub const KILN_QUERY_CAST_MAX_HALF: f64 = 4.0;
+pub const KILN_QUERY_CAST_MAX_LENGTH: f64 = 64.0;
 pub const KILN_QUERY_COVERAGE_MAX_CELLS: u32 = 6400;
 pub const KILN_QUERY_PATH_MAX_DISTANCE: f64 = 200.0;
 pub const KILN_QUERY_PATH_MAX_POINTS: u32 = 4096;
 pub const KILN_QUERY_PATH_NO_GAME_RESULT: u32 = 4294967295;
 pub const KILN_QUERY_RAY_MAX_LENGTH: f64 = 256.0;
+pub const KILN_QUERY_SHAPE_BALL: u32 = 0;
 pub const KILN_QUERY_SHAPE_BOX: u32 = 1;
 pub const KILN_QUERY_SHAPE_SPHERE: u32 = 0;
 pub const KILN_QUERY_SHROUD_WEIGHTS: u32 = 18;
@@ -409,4 +414,61 @@ pub struct KilnQueriesApi {
     pub coverage: Option<unsafe extern "C" fn(u32, *const KilnVec3, *const KilnVec3, *mut KilnQueryCoverage) -> KilnResult>,
     pub water_lakes: Option<unsafe extern "C" fn(KilnOwner, *mut KilnQueryWaterLake, u32, *mut KilnQueryWaterLakesResult) -> KilnResult>,
     pub water_lake_set: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryWaterLakeSetRequest, *mut KilnQueryWaterLakeSetResult) -> KilnResult>,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnQueryGroundRequest {
+    pub size: u32,
+    pub world: u32,
+    pub from: KilnVec3,
+    pub max_down: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnQueryGroundResult {
+    pub size: u32,
+    pub ok: u32,
+    pub reason: KilnStr,
+    pub found: u32,
+    pub inside: u32,
+    pub y: f64,
+    pub voxel: u16,
+    pub reserved: u16,
+    pub reserved2: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnQueryCastRequest {
+    pub size: u32,
+    pub world: u32,
+    pub from: KilnVec3,
+    pub to: KilnVec3,
+    pub shape: u32,
+    pub reserved: u32,
+    pub half: KilnVec3,
+    pub yaw_degrees: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnQueryCastResult {
+    pub size: u32,
+    pub ok: u32,
+    pub reason: KilnStr,
+    pub hit: u32,
+    pub inside: u32,
+    pub distance: f64,
+    pub length: f64,
+    pub stop: KilnVec3,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnQueriesCellsApi {
+    pub header: KilnServiceHeader,
+    pub ground: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryGroundRequest, *mut KilnQueryGroundResult) -> KilnResult>,
+    pub cast: Option<unsafe extern "C" fn(KilnOwner, *const KilnQueryCastRequest, *mut KilnQueryCastResult) -> KilnResult>,
 }

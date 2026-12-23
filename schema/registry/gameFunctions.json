@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.46",
+  "version": "0.1.47",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -13137,6 +13137,191 @@
       "stackArgs": 1
     },
     {
+      "id": "audio.voiceSetPitch",
+      "displayName": "Audio: Voice Set Pitch",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "audio/VoiceSetPitch",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "call"
+      ],
+      "params": [
+        {
+          "name": "soundSystem",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "voice",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "pitch",
+          "type": "f32",
+          "reg": "xmm2"
+        }
+      ],
+      "returns": "void",
+      "capability": "audio.pitch",
+      "doc": "Sets the playback speed of one playing voice (1 = as recorded)."
+    },
+    {
+      "id": "audio.instanceLookup",
+      "displayName": "Audio: Instance Lookup",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "audio/InstanceLookup",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "call"
+      ],
+      "params": [
+        {
+          "name": "soundSystem",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "instance",
+          "type": "u32",
+          "reg": "edx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "capability": "audio.play",
+      "doc": "Finds a sound instance by its id (null when it has ended)."
+    },
+    {
+      "id": "audio.fxSoundAt",
+      "displayName": "Audio: FX Sound At A Place",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "audio/FxSoundAt",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "params": [
+        {
+          "name": "fxController",
+          "type": "u64",
+          "reg": "rcx"
+        },
+        {
+          "name": "guid",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "now",
+          "type": "s64",
+          "reg": "r8"
+        },
+        {
+          "name": "position",
+          "type": "opaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "params",
+          "type": "opaquePtr",
+          "reg": "stack0"
+        },
+        {
+          "name": "timing",
+          "type": "opaquePtr",
+          "reg": "stack1"
+        }
+      ],
+      "returns": "u32",
+      "capability": "audio.game_sounds",
+      "doc": "Starts a game sound at a place (returns the FX handle). The first field of params is the entity whose sound it is.",
+      "stackArgs": 2
+    },
+    {
+      "id": "audio.fxSoundAttached",
+      "displayName": "Audio: FX Sound On An Entity",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "audio/FxSoundAttached",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "params": [
+        {
+          "name": "fxController",
+          "type": "u64",
+          "reg": "rcx"
+        },
+        {
+          "name": "source",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "guid",
+          "type": "opaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "now",
+          "type": "s64",
+          "reg": "r9"
+        },
+        {
+          "name": "attach",
+          "type": "opaquePtr",
+          "reg": "stack0"
+        },
+        {
+          "name": "params",
+          "type": "opaquePtr",
+          "reg": "stack1"
+        },
+        {
+          "name": "timing",
+          "type": "opaquePtr",
+          "reg": "stack2"
+        }
+      ],
+      "returns": "u32",
+      "capability": "audio.game_sounds",
+      "doc": "Starts a game sound that moves with an entity (returns the FX handle). The first field of attach is that entity.",
+      "stackArgs": 3
+    },
+    {
+      "id": "audio.clipEvents",
+      "displayName": "Audio: Animation Notifier Events",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "audio/NotifierEvents",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "params": [
+        {
+          "name": "context",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void",
+      "capability": "audio.game_sounds",
+      "doc": "The update that plays what animation events ask for (sounds, effects): a sound started inside it is an animation's."
+    },
+    {
       "id": "audio.soundPlay",
       "displayName": "Audio: Sound Play",
       "side": "client",
@@ -22923,7 +23108,7 @@
       "stability": "internal",
       "modes": [],
       "capability": "visuals.attachment_draw",
-      "doc": "Draws each dynamic model from the client world's current program slice. The visibility call can hide a single independent attachment without editing its components.",
+      "doc": "Draws each dynamic model from the client world's current program slice. Kiln can hide a single independent attachment or draw a creature with another model here without editing components.",
       "params": [
         { "name": "context", "type": "opaquePtr", "reg": "rcx" }
       ],
@@ -22944,8 +23129,65 @@
             { "name": "hide", "reg": "rcx", "type": "opaquePtr" }
           ],
           "notes": "The five-byte call reads only two bytes of Hide. For a matching attachment, pass an immutable hidden value to that single call. Preserve every other input."
+        },
+        {
+          "name": "creatureModel",
+          "symbol": "visuals/CreatureModelDraw",
+          "mode": "modify",
+          "checked": true,
+          "order": { "priority": -100 },
+          "capability": "visuals.creature_model",
+          "reads": [
+            { "name": "context", "reg": "r14", "type": "opaquePtr" },
+            { "name": "modelLo", "reg": "rbx", "type": "u64" },
+            { "name": "modelHi", "reg": "rdi", "type": "u64" },
+            { "name": "stackPtr", "reg": "rsp", "type": "opaquePtr" },
+            { "name": "frameBase", "reg": "rbp", "type": "opaquePtr" }
+          ],
+          "writes": [
+            { "name": "modelLo", "reg": "rbx", "type": "u64" },
+            { "name": "modelHi", "reg": "rdi", "type": "u64" },
+            { "name": "nextIp", "reg": "rip", "type": "opaquePtr" }
+          ],
+          "notes": "The same place as attachmentHide, its own link. With no instance yet (the component's handle at [rsp + visuals/drm.component] is zero) the chosen model's GUID goes into modelLo/modelHi and the game creates the instance with it. With an instance of another model, nextIp = visuals/ModelChanged, the game's own path for a changed model: it destroys the instance and runs this place again. RenderScene is at [rbp + visuals/drm.scene]. Preserve every other input."
         }
       ]
+    },
+    {
+      "id": "visuals.acquireModel",
+      "displayName": "Acquire Model",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "visuals/AcquireModel",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Takes one reference on a model in the client's model manager and starts loading it. No lock: call only from inside dynamic_render_model's pass.",
+      "params": [
+        { "name": "models", "reg": "rcx", "type": "opaquePtr" },
+        { "name": "guid", "reg": "rdx", "type": "opaquePtr" }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "visuals.releaseModel",
+      "displayName": "Release Model",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "visuals/ReleaseModel",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Gives one model reference back; the model is freed at once when it was the last. No lock: call only from inside dynamic_render_model's pass.",
+      "params": [
+        { "name": "models", "reg": "rcx", "type": "opaquePtr" },
+        { "name": "model", "reg": "rdx", "type": "opaquePtr" }
+      ],
+      "returns": "void"
     },
     {
       "id": "visuals.resolveSpawnEntity",
@@ -25176,6 +25418,143 @@
             }
           ],
           "notes": "In locomotion_falling_force_field, after its lookup of one creature near a player who counts as falling: null is its own way for a creature that is gone. Kiln answers null when this player sits on that creature."
+        }
+      ]
+    },
+    {
+      "id": "world.insideVoxelCollision",
+      "displayName": "World: Inside Voxel Collision",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/InsideVoxelCollision",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before",
+        "after",
+        "cancel"
+      ],
+      "capability": "world.rider_rock_check",
+      "doc": "Whether a player's head is in solid ground: one point above the player (1.5 m, 0.9 m when low) in a completely filled voxel cell. Asked in every step by player_control_not_predicted, only for a player who counts as falling; true starts the game's emergency teleport at once. kiln.world answers false for a player on a Kiln seat, and after getting off until Kiln's rescue is over (native/services/world/rider_rock_check.cpp).",
+      "params": [
+        {
+          "name": "programContext",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "actor",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "transform",
+          "type": "constPtr:keen::WorldTransform",
+          "reg": "r8"
+        },
+        {
+          "name": "voxelGrid",
+          "type": "opaquePtr",
+          "reg": "r9"
+        }
+      ],
+      "returns": "bool"
+    },
+    {
+      "id": "creatureFlight.bodySweep",
+      "displayName": "Creature Flight: Body Sweep",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "creature-flight/BodySweep",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "creature_flight.body_sweep",
+      "doc": "Scope anchor for the mid-function tap that gives a creature on a flight its own collision body: the collider sweep of its movement step, before the shape search.",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "shape",
+          "symbol": "creature-flight/BodySweep",
+          "mode": "modify",
+          "checked": false,
+          "mutatesMemory": true,
+          "capability": "creature_flight.body_sweep",
+          "reads": [
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "shape",
+              "reg": "r15",
+              "type": "opaquePtr"
+            }
+          ],
+          "writes": [
+            {
+              "name": "shape",
+              "reg": "r15",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "In the collider sweep, once per cast: the upright shape and both poses are on the frame ([rbp + creature-flight/sweep.capsule], [rbp + creature-flight/sweep.poses]), the step's descriptor of that shape is in r15 and is read again by the hit filter, 16-byte aligned. For a creature on a flight with a body Kiln writes the capsule and its rotation on the frame and puts its own copy of the descriptor, with the turned centre, in r15."
+        }
+      ]
+    },
+    {
+      "id": "npcai.sightRange",
+      "displayName": "Npcai: Sight Range",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "npcai/SightRange",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "npcai.sight",
+      "doc": "Scope anchor for the mid-function tap in the enemies' gather by sight (native/services/npcai/npcai.cpp): how far a foe sees one candidate.",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "seenFrom",
+          "symbol": "npcai/SightRange",
+          "mode": "modify",
+          "checked": false,
+          "capability": "npcai.sight",
+          "reads": [
+            {
+              "name": "seen",
+              "reg": "rbx",
+              "type": "u32"
+            },
+            {
+              "name": "alarmed",
+              "reg": "r12b",
+              "type": "u8"
+            },
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "distance",
+              "reg": "xmm2",
+              "type": "f32"
+            }
+          ],
+          "writes": [
+            {
+              "name": "distance",
+              "reg": "xmm2",
+              "type": "f32"
+            }
+          ],
+          "notes": "Once for each foe and each candidate near it, before the test of distance and angle: distance is how many metres away this foe sees this candidate, with all of the game's own factors in it. Kiln multiplies it by what mods set for the candidate, only while alarmed is 0. The ProgramContext is at [rbp + npcai/sight.context]."
         }
       ]
     }

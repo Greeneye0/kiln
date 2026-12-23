@@ -517,6 +517,13 @@ KilnResult KILN_CALL t_buff_budget(KilnCapacityInfo* out) {
     return KILN_OK;
 }
 
+KilnResult KILN_CALL t_creature_budget(uint32_t section, KilnCapacityInfo* out) {
+    if (!out || out->size < sizeof(KilnCapacityInfo) || (section != KILN_GD_TEMPLATES && section != KILN_GD_SEQUENCES))
+        return KILN_ERR_INVALID_ARGUMENT;
+    creature_budget(section, out);
+    return KILN_OK;
+}
+
 KilnResult answer(KilnResult rc, const std::string& rep, char* report, size_t cap, size_t* len) {
     copy_out(rep, report, cap, len);
     return rc;
@@ -543,10 +550,11 @@ const KilnGamedataApi kTable = {
     {sizeof(KilnGamedataApi), KILN_GAMEDATA_VERSION},
     &t_status, &t_count, &t_entry_at, &t_find, &t_get, &t_get_json, &t_set, &t_set_json, &t_reset, &t_fields, &t_dump,
     &t_configs, &t_register_section, &t_unregister_section, &t_define, &t_definitions,
-    &t_buff_budget, &t_define_buff_result, &t_buff_registration,
+    &t_buff_budget, &t_define_buff_result, &t_buff_registration, &t_creature_budget,
 };
-static_assert(sizeof(KilnGamedataApi) == 160 && offsetof(KilnGamedataApi, buff_budget) == 136 &&
-                  offsetof(KilnGamedataApi, define_buff_result) == 144 && offsetof(KilnGamedataApi, buff_registration) == 152,
+static_assert(sizeof(KilnGamedataApi) == 168 && offsetof(KilnGamedataApi, buff_budget) == 136 &&
+                  offsetof(KilnGamedataApi, define_buff_result) == 144 && offsetof(KilnGamedataApi, buff_registration) == 152 &&
+                  offsetof(KilnGamedataApi, creature_budget) == 160,
               "kiln.gamedata's table grows at its end only");
 
 KilnResult KILN_CALL t_define(KilnOwner owner, uint32_t section, KilnStr json, char* report, size_t cap, size_t* len) {
@@ -581,6 +589,7 @@ const KilnGameConfigInternalApi kGameConfig = {{sizeof(KilnGameConfigInternalApi
 void gd_boot() {
     changes_boot();
     clones_boot();
+    const bool creature_room = creature_room_boot();
     if (g_api->register_service(g_owner, KilnStr{KILN_GAMEDATA_SERVICE, std::strlen(KILN_GAMEDATA_SERVICE)}, &kTable) != KILN_OK) {
         LOGW("gamedata: registering kiln.gamedata failed");
         return;
@@ -592,9 +601,14 @@ void gd_boot() {
     // the rows of the members appended in 0.2.0-dev.29: there with the table (a world not loaded yet is the answers'
     // readiness, not a missing capability); gamedata.expanded_buff_room follows the reservation (gamedata_clones.cpp)
     if (const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
-        caps && caps->report)
+        caps && caps->report) {
         for (const char* row : {"gamedata.buff_budget", "gamedata.buff_registration"})
             caps->report(g_owner, KilnStr{row, std::strlen(row)}, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, KilnStr{"kiln.gamedata v1, 0.2.0-dev.29", 30});
+        constexpr char kRow[] = "gamedata.creature_budget";
+        const std::string text = creature_room ? "kiln.gamedata v1, 0.2.0-dev.33.28" : "this game build's template table is not resolved";
+        caps->report(g_owner, KilnStr{kRow, sizeof kRow - 1}, creature_room ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+                     creature_room ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_SYMBOL_MISSING, KilnStr{text.data(), text.size()});
+    }
 }
 
 void gd_owner_revoked(KilnOwner owner) { clones_owner_revoked(owner); }
@@ -646,6 +660,7 @@ void gd_world_reset() {
         for (uint32_t s = KILN_GD_TEMPLATES; s <= KILN_GD_BALANCE; ++s) greg(s).clear();
     }
     g_ready.store(false);
+    creature_room_reset();
     // after the world's own put-backs above: no refresh of the config vocabulary (another thread's report) and no other read
     // reaches the game's resources until the next world is ready; the game may free them now (back to the menu, its exit)
     res_world_stopped();
@@ -656,6 +671,7 @@ void gd_tick(uint64_t step) {
     if (!g_ready.load()) return;
     if (step % 25 == 7) changes_tick();
     clones_tick(step);
+    creature_room_tick(step);
 }
 
 }  // namespace kc

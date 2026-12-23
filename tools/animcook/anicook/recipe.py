@@ -27,7 +27,7 @@ from kfc.archive import ResourceKey
 from kfc.blob import Decoder
 from kfc.blobwrite import Encoder
 
-from . import blocks as B, clipops as CO, clips as C, cookpaths as CP, graphgen as G, retarget as RT, skeleton as K
+from . import blocks as B, clipops as CO, clips as C, cookpaths as CP, graphgen as G, posestack as PS, retarget as RT, skeleton as K
 from .gltfdoc import Doc
 
 TOOL = "animcook"
@@ -281,7 +281,8 @@ class Run:
             events = c.get("events") or []
             seq_values = []
             if events:
-                seq_values = [C.event_sequence_value(self.t, self.dec, f"anim_{name}", events, info["duration"])]
+                seq_values = [C.event_sequence_value(self.t, self.dec, f"anim_{name}", events, info["duration"],
+                                                     id_of=lambda i: G.derive(self.mod, "clip-event", f"{name}.{i}"))]
             elif seqs:
                 seq_values = [dict(s, name=f"anim_{name}") for s in seqs]
             if seq_values:
@@ -303,6 +304,8 @@ class Run:
             self.clips[name] = {"guid": guid, "duration": info["duration"], "loop": info["loop"], "rootMotion": rm is not None,
                                 "rootRotation": rot, "events": bool(seq_values), "skeleton": sk.guid}
             self.side["clips"][name] = dict(self.clips[name], frames=info["frames"], bytes=info["bytes"])
+            if any("ground" in e for e in events):
+                self.clips[name]["groundSlots"] = sorted({str(e.get("slot", "Root")) for e in events if "ground" in e})
             sources[name] = CO.Source(name, anim.parse(raw), sk, rm=CO.path_of(rm) if rm is not None else None, sequences=seq_values)
             results.append(dict(info, name=name, guid=guid, mode=mode, ok=good))
         out = {"op": "clips", "gltf": st.get("gltf"), "skeleton": sk.guid, "clips": results, "ok": ok}
@@ -426,13 +429,18 @@ class Run:
             masks = comp.masks
             if st.get("flightRoles") is not None:
                 info["flightRoles"] = self.flight_roles(st, info["states"], comp.clips)
+        info["poses"], said, refused = PS.check(value, len(sk.names), raw="raw" in st)
+        if refused:
+            raise RecipeError(f"graph {name}: {said}")
+        if said:
+            info["warnings"].append(f"graph {name}: {said}")
         raw = self.encode(GRAPH, value)
         self.emit(f"graph_{name}", GRAPH, guid, raw, st.get("mode", "new"))
         for mname, mg, mv in masks:
             self.emit(f"mask_{mname}", "keen::anim_graph::BoneMaskResource", mg, self.encode("keen::anim_graph::BoneMaskResource", mv))
         side = dict(info, format=1, tool=TOOL, guid=guid, skeleton=sk.guid, mod=self.mod)
         self.files[f"{self.out}/{name}.graph.json"] = json.dumps(side, indent=1).encode() + b"\n"
-        return {"op": "graph", "name": name, "guid": guid, "bytes": len(raw), "ok": True, **{k: info[k] for k in ("nodes", "warnings") if k in info}, "states": len(info.get("states", {})), "nested": info.get("nested", False)}
+        return {"op": "graph", "name": name, "guid": guid, "bytes": len(raw), "ok": True, **{k: info[k] for k in ("nodes", "warnings", "poses") if k in info}, "states": len(info.get("states", {})), "nested": info.get("nested", False)}
 
     def flight_roles(self, graph, states, clips):
         name, mapping = graph["name"], graph["flightRoles"]
@@ -523,10 +531,11 @@ class Run:
         missing += body_missing
         mismatched += body_mismatched + ([] if update_manifest else eager)
         ok = all(r.get("ok") for r in self.reports) and not missing and not mismatched
-        rep = {"recipe": str(self.p), "recipe_sha256": sha256(self.p.read_bytes()), "ok": ok, "mod": self.mod, "game": game_info, "types": types_info,
+        rep = {"recipe": CP.named(self.p), "recipe_sha256": sha256(self.p.read_bytes()), "ok": ok, "mod": self.mod, "game": game_info, "types": types_info,
                "sources": {s: sha256((self.dir / s).read_bytes()) for s in sources_of(self.doc, self.dir)},
                "outputs": [{"file": rel, "size": len(d), "sha256": sha256(d)} for rel, d in self.files.items()],
                "manifest": {"missing": missing, "mismatched": mismatched}, "steps": self.reports}
+        rep = CP.private(rep, self.p, CP.game_dir_of(getattr(self.k, "path", None)))  # it ships with a mod that ships its cooked files
         report_bytes = (json.dumps(rep, indent=2) + "\n").encode()
         try:
             CP.write(report_file, report_bytes)

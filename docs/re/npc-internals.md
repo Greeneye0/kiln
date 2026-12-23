@@ -253,9 +253,23 @@ So **a custom graph must define at least Idle, plus Walk and Run if it moves and
 | `0x6728f981`, `0x3c857884` | `currentLookYawAngle`, `currentLookPitchAngle`, degrees | look |
 | `0x8a0ff150`, `0xe8aad2a8` | `currentToTargetLookYawAngle`, `…PitchAngle`, degrees | look at target |
 | `0x198e319e`, `0x85218118` | `currentHeadLookAtYawAngle`, `…PitchAngle`, degrees | head look |
-| `0xe9046158`, `0x31e304e7`, `0x251ea4f4`, `0xac322f74`, `0x168af2e0` | computed; `0x168af2e0` = `DynamicLocomotion+0x184 ledgeHeight` | the player's graph mainly; not named here |
+| `0xe9046158`, `0x31e304e7`, `0x251ea4f4` | computed | the player's graph mainly; not named here |
+| `0x168af2e0` | `DynamicLocomotion+0x184 ledgeHeight` | written for a player in every step; **no node of the player's graph reads it**, nor `0x8a0ff150` and `0x232a4502` (client 27410447, graph `21319e83-…` decoded) |
+| `0xac322f74` | computed, a time | in the player's graph only the clip of `Gliding_Loop_FullBody` |
+| `0x3cda2798` | the time of day, from `player_daytime_animation_input_2` | in the player's graph only the state `Sleep` of `SM_Sleep_FullBody` |
 
 Inputs are capped per entity: `AnimationGraphInputs` holds **16 float, 8 uint, 17 bool, 2 int, 4 id** (`[animation] No space for animation graph float input` otherwise) **[refl]**. Sequences can set floats and bools by GUID (`SetAnimationFloatInputEvent`, `SetAnimationBoolInputEvent` **[refl]**; setters by GUID `0x74fd40`, `0x74fc90`), so a mod's own inputs need no code: invent a GUID, put FNV(GUID) in the graph's list, set it from a sequence **[rt server]**. Three limits, all seen on the lab **[rt server]**: `SetAnimationFloatInputEvent` is handled in `actor_locomotion` (setter `0x7719d0`), so the body needs Locomotion; the request lives for the event's `duration` (0 sets nothing that lasts), with at most 4 requests at a time (`animationFloatInputRequests[4]`); and a standing Vukah already fills **12 of the 16** float slots by itself (`28bb2ff6 e9046158 31e304e7 3c857884 e8aad2a8 8a0ff150 198e319e 85218118 251ea4f4 399d81a5 a6a829b0 ac322f74`), which leaves **4 for a mod's own**. The game's data never uses this event.
+
+**Who fills the float places, and when [dis] (server 27235125 and 27410843, client 27234833 and 27410447: the same order).** Programs whose access conflicts run in the order the game registers them (docs/re/world.md). `server_clear_animation_graph_inputs` (31st) keeps the last step's inputs beside and zeroes the places. The setter (server 27410843: `0x756880`) then appends to the first empty place without looking for the id, and answers "no space" when none is left; the readers take the first match and stop at the first empty place, so an absent number reads 0. Behind `locomotion_animation` (353rd) four more programs write `ServerAnimationGraphInput` before `server_to_network_animation_graph_input` (358th) copies it:
+
+| Program | Runs for | Appends |
+|---|---|---|
+| `ranged_weapon_animation` | weapons drawn in a hand (`RangedWeaponRender`) | no number, the state |
+| `toggle_animation` | doors, chests (`ToggleAnimation`) | no number, the state |
+| `player_daytime_animation_input_2` | **players** (`PlayerState`) | **one**, the time of day (GUID at `0xbf5db0`) |
+| `server_fishing_rod_animation` | fishing rods (`FishingRodRender`) | up to four |
+
+Only a player has both `Locomotion` and a later writer. Kiln's held numbers are written right behind `locomotion_animation` (`native/services/creatures/anim_state.cpp`), so on a creature the game's numbers are all in already, and on a player Kiln leaves the last place free.
 
 **How it runs, server and client [refl] [rt]:**
 ```
@@ -267,6 +281,8 @@ server: sequences, AI, locomotion_animation -> ServerAnimationGraphInput
 client: network_to_client_animation_graph_input -> ClientAnimationGraphInput, client_animationgraph_input_lerp
         client_update_animation_graph_2, update_animation_graph_pose_2, pose_model_2 -> the drawn pose
 ```
+**What is sent, and which time counts [dis]** (client 189a2b13). `server_to_network_animation_graph_input` (`0x34e2d0`) compares the 568 bytes of the server's and the network's input and copies and marks them only when one differs, so a number that changes in every step is sent in every step. `network_to_client_animation_graph_input` (`0x345630`) copies them anew for every picture. The lerp after it touches six of the game's own ids. Both graph programs ask `0x9c2f40` for the time: in a client's world the view's own (`+0x78`, nanoseconds, moves with every picture; the view's kind `+0xa1` is 2), else the world's clock times its period (`+0x6c`, `+0x50`). The node `GameplayStateProgression` turns that time into a float and subtracts the start, a float too: 8 ms steps after a day and a half, 31 ms after four days, 250 ms after a month. `FloatParameter` gives a float input as it is, 0 when the entity has none of the id. So Kiln's clips on the server's clock read a `FloatParameter` that `native/services/playeranim/numbers.cpp` fills.
+
 **Both sides need the same graph and clips.** The server's matter: root motion and slot positions are gameplay. A vanilla server-side change to a clip therefore changes melee hit positions, as `docs/re/abilities.md` 5 suspected: `SpawnImpact` colliders with an `attachmentSlot` read these slots, whose values follow the clip **[rt for the slots; hyp for the impact]**.
 
 ### 2.6 Proof in the lab **[rt]**
@@ -489,6 +505,35 @@ whose Faction is not on the players' side): every slot naming them as `0x167e80`
 three writes of `0x13f0ff` and `nextAllowedTargetChangeTime` = 0, so the next pass picks its best other Alarmed slot at once or stays
 without a target. A target held by kiln.creatures' `target_prefer` (that time = INT64_MAX, "never") is left as it is. Not checked in a
 running game yet: whether a client shows anything odd for an enemy that drops a target this way (the AI-off path already does it).
+
+### 3.8 From how far a foe sees one candidate **[dis]** (wh-sight, 2026-12-22)
+Static, server 27410843 / client 27410447, capstone. For `FoeSight` (docs/kiln/modding/npc-ai.md). The function is `enemy_combat_targets`' inner
+gather by sight, server `0x141fb0`, client `0x384930`: once for each foe, with a loop over the candidates its `movement_sensor` found.
+
+- **The distance.** Before the loop, the foe's own part: `combatCommitmentSetup.view.range` (+0x1f0) x `waterRangeFactor` (+0x1fc) when it stands
+  in water x `nightRangeFactor` (+0x1f8) at night x the world's `enemyPerceptionRangeFactor` (GameSettings +0x64; not for a foe with `Boss`).
+  A sleeping foe (state 0x19) leaves early. In the loop, the candidate's part: x 0.5 when it sneaks (Actor flag 21), then
+  x `knownTargetsRangeFactor` (+0x1f4) only when this foe has an Alarmed slot for it. So six factors on top of the range. The Actor flag `Invisible` isn't read.
+- **Where it is finished:** server `0x1423ab`, client `0x384d2b`. Both branches of the last factor meet there: xmm2 the distance, ebx the
+  candidate, r12b 1 for "alarmed about it already". Then the only call of the distance and angle test (server `0x13ed90`): in sight when the
+  distance is at most xmm2 and the angle fits. Kiln's tap multiplies xmm2 when r12b is 0 and a mod set the candidate; never to infinity, since
+  0 x infinity is no number and the test takes that as in sight.
+- **Which world:** the function's ProgramContext lies in its frame, `[rbp+0x108]` (`[rbp+0x138]` on 26430253 / 26430625); sigdb captures the offset.
+- **The limit above 1:** the sensor's radius is max(`aggroSetup.viewRange`, 64 m), set when it is made (server `0x1018f0`), so nobody beyond it is a candidate.
+- **Not through here:** hearing (`NoiseEvent`), hits, `CallForHelpEvent`, `EnemyIsHelpingEvent`, `EnemyAttackStartedEvent`. The last three ask `Hostile` (3.6).
+
+The place is found once in each of the 11 archived executables: `native/services/npcai/tests/sight_sigdb_test.py`. Not run in a game yet.
+
+### 3.9 Where a creature begins and stops swimming **[dis]** (wh-sight, 2026-12-22)
+Static, server 27410843. One function, `0x1c5cc0`, answers "swim, dive or neither" for a mover each step from its template's `Locomotion`
+(reached through the entity's template slot) and two lengths: the water's depth at its feet, and the height of its feet above the ground below.
+
+- **Begins:** `depth >= waterConfig.minSwimWaterDepth` (`Locomotion` +0x1fc; the compare at `0x1c600f`, client `0x4289ef`).
+- **Stops:** `depth + height <= minSwimWaterDepth` (`0x1c5d1c`): the same number against the water down to the ground, since a swimmer floats.
+- `minDiveWaterDepth` (+0x200) and `divingAutoTriggerMinDistanceToSurface` (+0x204) are read beside it for diving.
+
+So one number decides both and the template has no second one. Kiln's template paths reach it. The field and both compares are checked by
+`native/services/npcai/tests/swim_depth_test.py` on the 11 archived executables. Not tried in a game yet.
 
 ## 4. BehaviourBlock: what it decides to do
 

@@ -2657,6 +2657,15 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                 if (mm.key == "class" && field == Some("game")) || (mm.key == "menu" && mm.value.as_str().is_some() && obj.iter().any(|x| x.key == "nodes")) {
                     continue;
                 }
+                // a body's attachment point names one of the body's engine slots ("Generic00"), no armor slot block
+                if mm.key == "attachmentPoints" {
+                    for point in mm.value.as_array().into_iter().flatten() {
+                        for x in point.as_object().into_iter().flatten().filter(|x| x.key != "slot") {
+                            walk(&x.value, Some(x.key.as_str()), out);
+                        }
+                    }
+                    continue;
+                }
                 // a cosmetic's slot is a vanity slot, not an armor slot block
                 if mm.key == "slot" && obj.iter().any(|x| x.key == "look") {
                     continue;
@@ -2693,6 +2702,49 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
             let workshop = field == Some("station") && text.starts_with("0x");
             if !workshop && !premades.contains(&text) {
                 out.push((text.to_string(), kinds, what, n.span));
+            }
+        }
+    }
+    // The animation graphs: the blocks of "animations", and those written in place under a body's or an NPC's "animation".
+    fn graphs<'a>(n: &'a Node, out: &mut Vec<&'a Node>) {
+        if let Some(obj) = n.as_object() {
+            for mm in obj {
+                if mm.key == "animations" {
+                    out.extend(mm.value.as_object().into_iter().flatten().map(|b| &b.value));
+                } else if mm.key == "animation" && mm.value.get("idle").is_some() {
+                    out.push(&mm.value);
+                } else {
+                    graphs(&mm.value, out);
+                }
+            }
+        } else if let Some(arr) = n.as_array() {
+            for x in arr {
+                graphs(x, out);
+            }
+        }
+    }
+    // A graph's clips: the "then" of one names a state of that graph, no effect block. Gives where each stands, and those no state
+    // answers to (Kiln.Blocks' CheckAnimation: your own states by their exact name, the engine's that have a clip in any case).
+    // A graph from a premade ("like") or the game's ("template") has states this file doesn't show: none is judged.
+    fn clip_states(graph: &Node, seen: &mut HashSet<usize>, missing: &mut Vec<(String, Span)>) {
+        const ENGINE: [&str; 10] = ["Idle", "Walk", "Run", "Sprint", "IdleCombat", "Fall", "IdleSneak", "Sneak", "Dead", "Stun"];
+        let Some(fields) = graph.as_object() else { return };
+        let engine = |key: &str| ENGINE.iter().copied().find(|e| e.eq_ignore_ascii_case(key));
+        let states: Vec<_> = graph.get("states").and_then(Node::as_object).into_iter().flatten().collect();
+        let mut names: Vec<&str> = states.iter().map(|s| s.key.as_str()).chain(fields.iter().filter_map(|f| engine(&f.key))).collect();
+        names.sort_unstable();
+        names.dedup();
+        let judged = graph.get("like").is_none() && graph.get("template").is_none();
+        let clips = states.iter().map(|s| (&s.value, true)).chain(fields.iter().filter_map(|f| {
+            let own = engine(&f.key).is_some();
+            (own || matches!(f.key.as_str(), "hit" | "stagger")).then_some((&f.value, own))
+        }));
+        for (clip, checked) in clips {
+            let Some(then) = clip.get("then") else { continue };
+            let Some(text) = then.as_str() else { continue };
+            seen.insert(then.span.start);
+            if checked && judged && !names.contains(&engine(text).unwrap_or(text)) {
+                missing.push((format!("no state \"{text}\" in this animation (Kiln.Blocks refuses it at load); it has {}", names.join(", ")), then.span));
             }
         }
     }
@@ -2738,6 +2790,11 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         if word.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" }
     }
     let game = cat.and_then(|c| c.section("items"));
+    let looks: HashMap<&str, &Node> = files
+        .iter()
+        .flat_map(|f| f.root.as_ref().and_then(|r| r.get("looks")).and_then(Node::as_object).into_iter().flatten())
+        .map(|b| (b.key.as_str(), &b.value))
+        .collect();
     for f in &files {
         let mut names = vec![];
         let mut item_names = vec![];
@@ -2779,8 +2836,17 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                 }
             }
         }
+        let (mut states, mut missing) = (HashSet::new(), vec![]);
+        if let Some(r) = &f.root {
+            let mut found = vec![];
+            graphs(r, &mut found);
+            for graph in found {
+                clip_states(graph, &mut states, &mut missing);
+            }
+        }
+        out.diags.extend(missing.into_iter().map(|(message, span)| Diagnostic::new(&f.display, codes::BLOCK_REF, span, &message)));
         for (name, kinds, what, span) in names {
-            if name.contains(':') || code.mentions(&name) || (kinds.contains(&"vfx") && is_guid(&name)) {
+            if states.contains(&span.start) || name.contains(':') || code.mentions(&name) || (kinds.contains(&"vfx") && is_guid(&name)) {
                 continue;
             }
             // a game status: its id or GUID. The catalog knows the ids.
@@ -2879,6 +2945,63 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                         }
                     }
                 }
+            }
+        }
+        // KL316: a model of the mod's own lies on the ground as itself, but these keep the held model of the game item they start from
+        // (Kiln.Blocks makes a held template for a potion or food whose look says "carry", and for any look with a vfx or moving parts).
+        for section in ["weapons", "wands", "items", "abilities"] {
+            for b in f.root.as_ref().and_then(|r| r.get(section)).and_then(Node::as_object).into_iter().flatten() {
+                // an ability's item is an item block too, a potion unless it says otherwise (Kiln.Blocks' DefineAbility)
+                let ability = section == "abilities";
+                let Some(item) = (if ability { b.value.get("item") } else { Some(&b.value) }) else { continue };
+                // hand_less: the game holds it in no hand, so only a held template of Kiln's puts it there
+                let (noun, hand_less) = if section != "items" && !ability {
+                    ("a weapon", false)
+                } else {
+                    // as Kiln.Blocks finds the kind of an item block that does not say it
+                    let kind = item.get("kind").and_then(Node::as_str).or_else(|| {
+                        if ability {
+                            return Some("consumable");
+                        }
+                        [("tool", "tool"), ("ammo", "ammo"), ("feeds", "food"), ("heals", "consumable"), ("onUse", "consumable")]
+                            .into_iter()
+                            .find_map(|(key, kind)| item.get(key).map(|_| kind))
+                    });
+                    match kind {
+                        Some("consumable") => ("a potion", true),
+                        Some("food") => ("food", true),
+                        Some("tool") => ("a tool", false),
+                        Some("ammo") => ("an arrow", false),
+                        Some("watering-can") => ("a watering can", false),
+                        Some("water-pouch") => ("a water pouch", false),
+                        _ => continue,
+                    }
+                };
+                let Some(visual) = item.get("visual") else { continue };
+                // written in place, or the name of a look of this mod's (another mod's is not read)
+                let look = match visual.as_str() {
+                    Some(name) => {
+                        let own = m.id.as_deref().and_then(|id| name.strip_prefix(id)?.strip_prefix(':')).unwrap_or(name);
+                        match looks.get(own) {
+                            Some(look) => *look,
+                            None => continue,
+                        }
+                    }
+                    None => visual,
+                };
+                let Some(model) = look.get("model").filter(|x| x.as_str().is_some_and(is_guid)) else { continue };
+                let carried = hand_less && look.get("carry").is_some();
+                if carried || look.get("vfx").is_some() || look.get("animated").is_some() || item.get("tweak").is_some_and(|t| t.get("equipment.visualEntity").is_some()) {
+                    continue;
+                }
+                let span = if visual.as_str().is_some() { visual.span } else { model.span };
+                let why = if hand_less {
+                    format!("the game holds {noun} in no hand. Give the look a \"carry\" (Kiln then makes a held template with your model; \"None\" holds it plainly)")
+                } else {
+                    format!("{noun} keeps the held model of the game item it starts from. Give the look a \"vfx\" (Kiln then makes a held template with your model)")
+                };
+                out.push(Diagnostic::new(&f.display, codes::LOOK_GROUND_ONLY, span, &format!(
+                    "block \"{}\": its model shows lying on the ground only, not in the hand: {why}, or point \"tweak\": {{ \"equipment.visualEntity\": ... }} at a template of your own", b.key)));
             }
         }
         // KL406: a rolled item's recipe tooltip shows what a craft does not make (Kiln.Blocks refuses it at load)

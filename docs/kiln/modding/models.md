@@ -147,6 +147,9 @@ files, and outside one folder nothing differs.
   player's game compares it with leave `assets/cooked` out (the mod's identity,
   [launcher/contracts.md](../launcher/contracts.md) 5.11). A server's cook makes no models and its report names the
   server's files; neither makes it another mod.
+- **The reports name nothing of your computer** (since 0.2.0-dev.33.28): files by their path in the mod, the game as
+  `<game>`, a home folder as `~`. A mod that ships its cooked files ships the reports with them. `kiln pack` takes the
+  folders out of a report an older cook wrote, so nothing has to be cooked again for it.
 - **`"out"` is `assets/cooked` or a folder in it.** `"cooked"` in `assets/cook.json`, `"../assets/cooked/impact"` in
   `impact/cook.json`. Every cook tool refuses another place and says what to change:
   `"out": "built" is …, outside the mod's assets/cooked folder (…). A cook writes only there …`. The same check
@@ -167,6 +170,17 @@ files, and outside one folder nothing differs.
   machine changes your mod, and a machine that has not cooked yet has the same mod as one that has. A mod that ships
   without them still cooks to the same files everywhere, but an uncooked copy of it is another mod than a cooked one.
 - A manifest a hand wrote is left as it is: a cook that finds every entry there does not write the file again.
+- **Looks of one mesh are stored once** (since 0.2.0-dev.33.28). Model steps with the same glTF files (`gltf` and
+  `lods`), `skeleton` and `attach` make the same `.blob`, whatever their materials, so the cook writes it once and each
+  model's entry in `assets.json` names that one file. Twenty coats or armour mixes of a creature add one small `.bin`
+  each. There is nothing to write in the recipe. Where a package leaves the cooked files out, `kiln pack` gives each
+  model its own file name again, so that every player's cook agrees with the manifest. So give players what `kiln pack`
+  makes, not a copy of your project or build folder: a Kiln before 0.2.0-dev.33.28 that cooks such a copy rewrites its
+  `assets.json`, and that player then has another mod than the server.
+  A manifest that already names a copy per model is left as it is: to have it written the shared way, take the models'
+  entries out of `assets.json` and cook once; the cook deletes the copies it made that nothing names any more. If you
+  ship the cooked files, also empty your build's output folder once, or the old copies in it are packed.
+  A cook on a player's PC or a server never changes a mod to share its meshes.
 
 What happens after a game update: the cooked bytes change (cook again), `assets/assets.json` does not, unless the update
 changes which files a step makes. That is the one case a cook adds entries on a player's machine: a clip taken from one of
@@ -190,6 +204,9 @@ updated, as the cooked clips do.
     `skeleton`, and left out with a warning elsewhere; sparse ones (Blender's shape keys) are read.
   - A mesh node named `reference_*` is left out: a body to model around.
   - Node transforms are applied.
+  - A model **without a skin** takes at most 12 materials and, since 0.2.0-dev.33.28, 64 meshes in all its LODs together (a mesh is
+    one primitive of one LOD). The game ends on a 65th, so the cook refuses it and says how many there are. A skinned model takes 32
+    materials ([Limits](#limits)) and its meshes are not counted.
 - **UVs.** Top-left origin, as glTF. With the base model's material, your UVs sample its textures. ModelSample maps
   its cubes onto the Bronze Sword's steel and leather.
 - **LODs.** One LOD is fine (346 vanilla models have one). For more, add coarser files in `lods` and thresholds in
@@ -257,6 +274,24 @@ GUID whichever tool runs first.
 | `material`, `materialMap`, `base` | What to draw with. One is needed. `base` (a game model) gives the default materials, and is optional on a skinned model |
 | `guid`, `mode` | Without `base` or with `"mode": "new"`, the GUID follows from `<mod>:model:<name>`. For an override: `"guid": "@input"`, `"mode": "override"` |
 | `globalScale` | Rarely needed, see [below](#globalscale) |
+| `bounds` | A wider box for a model that moves past its bind pose, see [below](#bounds) |
+
+### bounds
+
+A cooked model's box is the exact size of its vertices in the bind pose, as in the game's own models. A wing that is raised, a neck that stretches or a long cloth goes outside that box. Give the
+box the model needs, and the cook stores the larger of the two:
+
+```json
+{ "op": "model", "gltf": "src/dragon.glb", "skeleton": "dragon", "material": "@some_material",
+  "bounds": { "min": [-4.0, -0.2, -2.5], "max": [4.0, 4.5, 2.5] } }
+```
+
+- Metres, in the glTF file's axes (`+Y` up), with the model's origin where the file has it. With `attach` the box moves to the joint together with the model.
+- It only grows the box. A `max` below the vertices' own leaves that side as it was.
+- The model's bounding sphere, every mesh's sphere and `wholeModelRadius` follow the box. Positions and the blob are stored as without it.
+- `<stem>.model.json` keeps the exact box, so a creature's `size` and what the server aims by don't change.
+- A step of `cook.json` takes it. A look or a body that only `blocks/*.json` names has no step: write one for its file, and it wins over the block.
+- Whether this cures a model that disappears at some angles hasn't been seen in a game: how the renderer culls an animated mesh wasn't read.
 
 ### Authoring
 
@@ -280,7 +315,7 @@ The sample `tools/modelcook/samples/rigged_figure.py` writes such a creature wit
 | Vertices per primitive | 65,535 | u16 indices | error |
 | LODs | 8 | the most in any of the game's 10,470 models; the limit in the engine wasn't found | error |
 | `pixelSizes` | one per LOD, 0 first, rising | the game's data | error |
-| Materials | 12 | the most in any game model; the loader keeps a growing array | error |
+| Materials | 32 (since 0.2.0-dev.33.28; before: 12) | the cook's own number: the loader keeps a growing array. No game model has more than 12 and nobody has seen more drawn in the game | error |
 | Material's effect | `Pbr` | every skinned model of the game | error |
 
 A coarser LOD may use fewer materials (101 of the game's models do) and any joints of the skeleton. Primitives with identical vertices share a vertex group, as the game's LODs do.
@@ -413,7 +448,7 @@ model; only the behaviour is a copy of the Vukah's.
 **If the first check fails and you want the second:** quit, `build-assets.py --no-override`, build and deploy again. The Vukah then keeps its own model.
 
 **What to note even when it passes:**
-- a culling pop: the model's box is the exact bind-pose bounds, as in the game's own models, and how the renderer culls a mesh animated outside it wasn't read;
+- a culling pop: the model's box is the exact bind-pose bounds, as in the game's own models (a step's [`bounds`](#bounds) widens it), and how the renderer culls a mesh animated outside it wasn't read;
 - whether the far LOD (back away about 50 m) is the coarser body, with no jump in pose;
 - whether the shadow follows the pose.
 
@@ -467,10 +502,42 @@ One file names every model's physics, by the model file's path in the mod (as a 
 | `damping` (chain) | 0.01, [0, 0.99] | |
 | `stiffness`, `bendStiffness` (chain) | 10000, [1, 1000000]; 5, [0, 1000000] | the game's own coefficients |
 | `particleRadius` | 0, [0, 1] m | stored in millimetres |
+| `colliders` (chain, since 0.2.0-dev.33.28) | none, at most 4 | spheres `{ "type": "sphere", "x", "y", "z", "radius", "joint" }` the chain does not pass through, written like a cloth's. Spheres only: the game reads no capsule for a chain, and gives a chain with more than 4 none of them |
 
 Everything else is fixed: cloth wind 2, drag 0.6, lift 0.3, linear inertia 0.6, angular and centrifugal inertia 0.3, tether stiffness 0.6, phase
 compression 0.8 and stretch 1, motion stiffness 1, friction 0.5, solver 300 Hz, motion radii 4 m; chains gravity 9.81, linear inertia 0.2, angular
 and centrifugal inertia 0.2, friction 0.1, drag 0, compression 0.7, stretch 1, motion radii 1, 2, 3, 3, 3, 3, 3 m, no angle limit.
+
+### A mane and a tail
+A horse of the mod's own, with a mane of three joints hanging from the second neck joint and a tail of four hanging from the pelvis:
+
+```json
+{ "format": 1,
+  "models": {
+    "models/horse.gltf": {
+      "chains": [
+        { "rootJoint": "mane_0", "tipJoint": "mane_2", "particleMassKg": 0.3, "particleRadius": 0.03,
+          "colliders": [ { "type": "sphere", "x": 0, "y": 1.45, "z": 0.45, "radius": 0.14, "joint": "neck_1" },
+                         { "type": "sphere", "x": 0, "y": 1.65, "z": 0.62, "radius": 0.11, "joint": "neck_2" } ] },
+        { "rootJoint": "tail_0", "tipJoint": "tail_3", "particleMassKg": 0.6, "damping": 0.05,
+          "colliders": [ { "type": "sphere", "x": 0, "y": 1.1, "z": -0.55, "radius": 0.24, "joint": "pelvis" },
+                         { "type": "sphere", "x": 0, "y": 0.8, "z": -0.6, "radius": 0.17, "joint": "pelvis" } ] } ] } } }
+```
+
+The sphere centres are in the model file's own coordinates, in the pose it was bound in: put an empty where the neck and the
+rump are in Blender and copy its place (glTF has y up, so Blender's z is `y` here and Blender's -y is `z`). A sphere
+follows its joint, so it stays with the neck when the clips move it. Weight the mane's and the tail's vertices to their
+own joints.
+
+**What the game does with chains and with cloth** (read in the client's code; nobody has seen a Kiln-cooked one move yet):
+
+| | Bone chains | Cloth |
+|---|---|---|
+| Gravity | Yes | Yes |
+| Wind | **No**: the game works out the wind for a chain and does not use it | Yes (fixed strength) |
+| What it does not pass through | Spheres, at most 4 per chain | Spheres and capsules, at most 32 spheres a model |
+| Together with animation | The joint the chain hangs from follows the clips; the chain's own joints only swing (no clip may move them) | Pinned particles follow the animated model, the rest swing around it |
+| LODs | Any number | One |
 
 **Rules the cook checks** (each refusal names the field):
 - **Cloth:** every triangle has an area and three particles (after welding), a face once (no back faces), an edge in at most two triangles, every
@@ -480,7 +547,8 @@ and centrifugal inertia 0.2, friction 0.1, drag 0, compression 0.7, stretch 1, m
   game's animations, so none of their joints can swing. The root's parent stays animated (the anchor), a chain is 2 to 8 joints (more would overrun
   the game's fixed storage), no joint swings in two chains, nothing hangs below a swinging joint, bones are rigid and unit scale, links have a
   length and a chain is at most 32.7675 m long. **No clip of the skeleton animates a swinging joint**, root included (the clips steps and the
-  animations of the mod's blocks are read).
+  animations of the mod's blocks are read). A chain's `colliders` are at most 4 spheres, each naming a joint
+  of the skeleton that does not swing (a sphere follows its joint's animated pose, not the swing).
 - **Cloth and chains on one model:** a cloth vertex may not be weighted to a swinging joint (the cloth would follow the joint's animated pose,
   not the swing).
 - Not written, refused where asked: sleeves, simulated morph targets, per-vertex stiffness, a second cloth LOD, scaled physics.

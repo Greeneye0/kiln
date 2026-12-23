@@ -17,10 +17,13 @@ g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -ffunction-sections -fdata-sections
 python3 -I "$here/entity_lifetime_sigdb_test.py" Definitions Dependents
 "$here/attachment_test.sh"
 "$here/placement_find_test.sh"
+"$here/rider_focus_test.sh"
 "$here/rider_fall_test.sh"
 "$here/rider_airborne_test.sh"
 "$here/rider_pairs_test.sh"
+"$here/rider_departures_test.sh"
 "$here/rider_mount_contact_test.sh"
+"$here/rider_rock_check_test.sh"
 "$here/rider_landing_test.sh"
 "$here/rider_realm_test.sh"
 "$here/rider_recovery_test.sh"
@@ -50,6 +53,8 @@ fi
 echo "private origin scan: Windows builds keep the 3 ms deadline and refuse the test deadline"
 "$here/rider_landing_budget_test.sh"
 "$here/client_attachment_slots_test.sh"
+"$here/rider_view_test.sh"
+"$here/rider_seat_test.sh"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../third_party" -I"$here/../../../core/abi" "$here/boot_test.cpp" -o "$out/boot_test"
 "$out/boot_test"
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \

@@ -73,6 +73,46 @@ inline DamageLayout check_damage_layout(const KilnTypesApi* T, bool transform_ok
     return out;
 }
 
+// The two materials the game picks a hit's sound and sparks by (BaseHitEvent.materialA: what hit, materialB: what was
+// hit), keen::MaterialFeedbackId words in the hit record, which applyHitToEntity copies into the HitEvent clients get.
+// Since 0.2.0-dev.33.28. ok false: neither is read nor written (the events carry 0).
+struct MaterialLayout {
+    int64_t a = -1, b = -1;
+    bool ok = false;
+};
+inline MaterialLayout check_material_layout(const KilnTypesApi* T, int64_t record_size, std::string* why) {
+    MaterialLayout out;
+    if (!T) return *why = "kiln.types is not available", out;
+    int64_t at[2] = {-1, -1};
+    const char* name[2] = {"materialA", "materialB"};
+    for (int i = 0; i < 2; ++i) {
+        uint32_t size = 0;
+        if (!reflected_field(T, "keen::ecs::HitCandidate", name[i], &at[i], &size) || size != sizeof(uint32_t) || at[i] < 0 ||
+            at[i] > record_size - static_cast<int64_t>(sizeof(uint32_t)))
+            return *why = std::string("keen::ecs::HitCandidate.") + name[i] + " is not a 4-byte word of the hit record on this build", out;
+    }
+    out.a = at[0], out.b = at[1], out.ok = true;
+    return out;
+}
+inline void read_materials(const uint8_t* rec, const MaterialLayout& m, uint32_t* a, uint32_t* b) {
+    *a = *b = 0;
+    if (!m.ok) return;
+    std::memcpy(a, rec + m.a, sizeof *a);
+    std::memcpy(b, rec + m.b, sizeof *b);
+}
+// Writes what a listener changed, each side for itself: `was_a` and `was_b` are what its event said. The hits of one impact
+// share one event (the leader's), and each may have struck another part: a side nobody changed keeps the hit's own material.
+// True when the record changed.
+inline bool write_materials(uint8_t* rec, const MaterialLayout& m, uint32_t was_a, uint32_t was_b, uint32_t a, uint32_t b) {
+    if (!m.ok) return false;
+    uint32_t now_a = 0, now_b = 0;
+    read_materials(rec, m, &now_a, &now_b);
+    const bool write_a = a != was_a && a != now_a, write_b = b != was_b && b != now_b;
+    if (write_a) std::memcpy(rec + m.a, &a, sizeof a);
+    if (write_b) std::memcpy(rec + m.b, &b, sizeof b);
+    return write_a || write_b;
+}
+
 // The keen::ecs::HitEventFlags bits Kiln sets or tests, by name; 0 = the name is not on this build.
 inline HitBits hit_bits(const KilnTypesApi* T) {
     HitBits b;

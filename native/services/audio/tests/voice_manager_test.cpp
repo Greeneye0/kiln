@@ -202,6 +202,7 @@ bool g_sound_start(uint32_t, const uint8_t guid[16], const PlayParams*, uint32_t
 bool g_sound_stop(uint32_t inst, int64_t fade) { return stop(inst, fade), true; }
 bool g_sound_set_volume(uint32_t, float, int64_t) { return true; }
 bool g_sound_set_position(uint32_t, const int64_t[3]) { return true; }
+bool g_sound_set_pitch(uint32_t, float) { return true; }
 bool g_sound_is_playing(uint32_t inst, bool* out) { return *out = inst && g_alive.count(inst), inst != 0; }  // as game.cpp: no call for 0
 bool g_entity_position(uintptr_t, KilnEntity, KilnVec3*) { return false; }
 bool g_vo_request(uintptr_t, const uint8_t guid[16], KilnEntity speaker) { return request(guid, speaker), true; }

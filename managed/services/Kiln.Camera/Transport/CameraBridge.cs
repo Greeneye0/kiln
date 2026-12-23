@@ -225,6 +225,18 @@ internal sealed class CameraBridgeHost
         }
     }
 
+    /// <summary>KilnCameraTransport.kick (server Pre, outside kiln.camera's locks): one push for a lease this bridge carries. It
+    /// is sent at once and nothing follows. The reason why not, or <see cref="CameraReasons.None"/>.</summary>
+    public ushort Kick(ulong author, ulong lease, in WireKick kick)
+    {
+        lock (_server)
+        {
+            if (!_routes.TryGetValue(lease, out var key)) return CameraReasons.UnknownLease;
+            if (key is null) return (_local.LocalCaps() & CameraWireAbi.CapLocalKick) == 0 ? CameraReasons.ClientCapability : _host.Kick(lease, kick);
+            return _peers.TryGetValue(key, out var p) ? p.Binding.Kick(Token(author), lease, kick) : CameraReasons.PeerUnavailable;
+        }
+    }
+
     // A refused apply never became a lease (one that timed out was already let go on the client by its binding): its route
     // goes with the answer, so a mod retrying against a refusing client does not grow the table.
     private Action<TransportResult> ForgetIfRefused(ulong lease, Action<TransportResult> done) => r =>
@@ -409,7 +421,7 @@ internal sealed class CameraBridgeHost
     /// <summary>The channel's raw handler (any thread): copies the message into the role's queue.</summary>
     public void OnRaw(object peer, bool toServer, ushort message, ReadOnlySpan<byte> body)
     {
-        if (message > (ushort)CameraMessage.Status || body.Length > CameraWireAbi.MaxBody) return;
+        if (message > (ushort)CameraMessage.Kick || body.Length > CameraWireAbi.MaxBody) return;
         var queue = toServer ? _serverInbox : _clientInbox;
         if (queue.Count >= 1024) return;  // a flood is dropped (retries and deadlines cover a lost message)
         queue.Enqueue((peer, (CameraMessage)message, body.ToArray()));

@@ -18,6 +18,13 @@ public sealed class AnimationLease
     /// <summary>The status of this request. Read on the server tick.</summary>
     [ServerOnly, TickThreadOnly]
     public AnimationPlaybackStatus Status { get; internal set; }
+
+    /// <summary>Why the request isn't playing, in words, when Kiln knows more than <see cref="Status"/> says; null while it
+    /// plays and when there is nothing to add. A number held with <see cref="ActorAnimations.HoldGraphInput"/> says here that
+    /// another hold wins, that the creature's graph has no place left, or what ended it. Other requests say nothing yet. Read
+    /// on the server tick. Since 0.2.0-dev.33.28.</summary>
+    [ServerOnly, TickThreadOnly]
+    public string? Reason { get; internal set; }
 }
 
 /// <summary>The life of an animation request.</summary>
@@ -113,9 +120,29 @@ public static unsafe partial class ActorAnimations
         // mod's requests ended when its unload began, and Step ended a gone world's requests, so the lookup misses.
         if (ModContext.CurrentMod is not { } owner)
             throw new InvalidOperationException("ActorAnimations requests belong to a loaded mod");
-        if (!Requests.TryGetValue(lease, out var request) || request.Owner != owner) return false;
+        if (!Requests.TryGetValue(lease, out var request)) return ReleaseGraphInput(lease, owner);
+        if (request.Owner != owner) return false;
         End(request, AnimationPlaybackStatus.Released);
         return true;
+    }
+
+    /// <summary>Shows a creature's look from its first picture again: the state its animation graph is in now, whoever
+    /// chose it (the game, <see cref="OverrideLocomotion"/>, a clip from <see cref="Play"/>), begins again on the next
+    /// server step, on every player's screen, over the state's <c>blendIn</c>. Use it for the same look twice in a row,
+    /// such as two strong wing beats, without a second state of the same clips. Asked twice in one step it happens once. A
+    /// state cooked with <c>"restart": false</c> stays as it is. Since 0.2.0-dev.33.28.</summary>
+    /// <param name="actor">A creature or a player that moves by itself.</param>
+    /// <returns>False when there is nothing to restart it with: no such actor, no animation graph or no movement of its own,
+    /// or this game build has no way to.</returns>
+    /// <exception cref="InvalidOperationException">Off the server tick, or from code no loaded mod owns.</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    public static bool Restart(EntityId actor)
+    {
+        var owner = Caller();
+        var table = GraphNumbersNative.Get();
+        return table != null && table->AnimStateSet != null &&
+            table->AnimStateSet(owner.Owner, actor.Value, 0u, GraphNumbersNative.RestartShown) == 0;
     }
 
     private static LocomotionStates HashStates(Guid? idle, Guid? moving)
@@ -149,19 +176,23 @@ public static unsafe partial class ActorAnimations
             layers.Target = request.Target;
         Requests.Add(request.Lease, request);
         layers.Requests.Add(request);
-        _tick ??= ServiceTick.Add("kiln.playeranim runtime", Step);
-        if (Owners.Add(request.Owner))
-        {
-            var owner = request.Owner;
-            owner.UnloadStarting += () =>
-            {
-                foreach (var item in Requests.Values.Where(r => r.Owner == owner).ToArray())
-                    End(item, AnimationPlaybackStatus.Released);
-                Owners.Remove(owner);
-                return null;
-            };
-        }
+        Watch(request.Owner);
         return new(request.Lease, null);
+    }
+
+    // The step that keeps requests up to date, and the end of a mod's requests when it unloads.
+    private static void Watch(ModContext owner)
+    {
+        _tick ??= ServiceTick.Add("kiln.playeranim runtime", Step);
+        if (!Owners.Add(owner)) return;
+        owner.UnloadStarting += () =>
+        {
+            foreach (var item in Requests.Values.Where(r => r.Owner == owner).ToArray())
+                End(item, AnimationPlaybackStatus.Released);
+            EndGraphInputs(owner);
+            Owners.Remove(owner);
+            return null;
+        };
     }
 
     private static void End(Request request, AnimationPlaybackStatus status)
@@ -173,6 +204,7 @@ public static unsafe partial class ActorAnimations
 
     private static void Step(in TickInfo tick)
     {
+        StepGraphInputs();
         if (Layers.Count == 0) return;
         var table = PlayerAnimNative.Get();
         foreach (var (target, layers) in Layers)
@@ -185,6 +217,7 @@ public static unsafe partial class ActorAnimations
             }
             TickLocomotion(table, layers);
             TickSequence(table, layers, tick.Clock);
+            SendPoseInputs(table, layers);
             if (layers.Requests.Count == 0 && !layers.HasLocomotion && layers.Sequence is null) Layers.Remove(target);
         }
     }
@@ -307,5 +340,6 @@ public static unsafe partial class ActorAnimations
         public PlayerAnimNative.Target LayerKey => SameSpawn(Target);
         public uint Duration;
         public bool Resume;
+        public PoseInputs? Inputs;
     }
 }

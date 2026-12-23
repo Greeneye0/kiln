@@ -121,6 +121,9 @@ internal sealed class ServerBinding
     // rate limit: a token bucket of RateBurst refilled at RatePerSecond (Apply and Update; End is never refused)
     private double _tokens = RateBurst;
     private long _tokensAt;
+    private double _kickTokens = RateBurst;   // the same for Kick, by itself: pushes never keep a request from going out
+    private long _kickTokensAt;
+    private ulong _kicks;                     // the last push's sequence
 
     public ServerBinding(ServerBindingOptions options)
     {
@@ -128,7 +131,7 @@ internal sealed class ServerBinding
         if (options.ServerNonce == 0 || options.ServerEpoch == 0 || options.Player == 0)
             throw new ArgumentException("a binding needs a nonzero server nonce, server epoch and player");
         _incarnation = options.Incarnation;
-        _tokensAt = options.Clock();
+        _tokensAt = _kickTokensAt = options.Clock();
     }
 
     public ServerBindingState State => _state;
@@ -262,6 +265,24 @@ internal sealed class ServerBinding
         // that is not ready yet, from the request)
     }
 
+    /// <summary>One push for a lease the client shows, or is about to: sent at once, never answered and never sent again (one
+    /// that is lost was only a push). The reason why not, or <see cref="CameraReasons.None"/>.</summary>
+    public ushort Kick(ulong owner, ulong lease, in WireKick kick)
+    {
+        if (_state == ServerBindingState.Closed) return CameraReasons.PeerUnavailable;
+        var goes = _pending is { Bytes: not null } p && p.Lease == lease && p.Owner == owner;
+        if (goes ? _pending!.Op == TransportOp.End : _active is not { } a || a.Lease != lease || a.Owner != owner) return CameraReasons.UnknownLease;
+        if ((ClientCaps & CameraWireAbi.CapLocalKick) == 0) return CameraReasons.ClientCapability;
+        if (!CameraWire.Valid(kick)) return CameraReasons.Bounds;
+        var now = _o.Clock();
+        _kickTokens = Math.Min(RateBurst, _kickTokens + (now - _kickTokensAt) * RatePerSecond / 1000.0);
+        _kickTokensAt = now;
+        if (_kickTokens < 1) return CameraReasons.RateLimit;
+        _kickTokens -= 1;
+        _o.Send(CameraMessage.Kick, CameraWire.Kick(new KickMessage(_binding, owner, lease, ++_kicks, kick)));
+        return CameraReasons.None;
+    }
+
     private void SendPending(Pending p, long now)
     {
         p.Serial = ++_serial;
@@ -269,7 +290,7 @@ internal sealed class ServerBinding
         var header = new WireHeader(_binding, p.Owner, p.Lease, p.RequestId, p.Serial, p.Revision);
         var kind = p.Op switch { TransportOp.Apply => CameraMessage.Apply, TransportOp.End => CameraMessage.End, _ => CameraMessage.Update };
         var timing = p.Op == TransportOp.UpdateRestart ? CameraWireAbi.TimingRestart : CameraWireAbi.TimingPreserve;
-        p.Bytes = CameraWire.Mutation(kind, header, timing, p.Request, Math.Min(_maxBody, _o.ChannelMaxBody));
+        p.Bytes = CameraWire.Mutation(kind, header, timing, p.Request is { } request ? CameraWire.For(request, _clientCaps) : null, Math.Min(_maxBody, _o.ChannelMaxBody));
         if (p.Bytes is null)
         {
             // the negotiated limit is smaller than the one it was checked against while parked

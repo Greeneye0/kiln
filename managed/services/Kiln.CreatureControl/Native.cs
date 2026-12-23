@@ -69,6 +69,8 @@ internal static unsafe class CreatureControlNative
         public ulong Lease, TransitionSequence;
         public float MoveX, MoveZ, LookX, LookZ;
         public uint Jump, Reserved;
+        public float Pivot;
+        public uint Reserved2;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -149,12 +151,24 @@ internal static unsafe class CreatureControlNative
         public delegate* unmanaged[Cdecl]<ulong, FlightAuthority*, FlightSite*, FlightState*, int> Land;
     }
 
-    // Players' flight (0.2.0-dev.33.28). profile.mode is KILN_FLIGHT_HOVER 0 or _MOMENTUM 1; flags bit 0: the profile is set.
+    // KILN_TAKE_OFF_* flags
+    public const uint TakeOffHasProfile = 1, TakeOffHasBody = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FlightBody
+    {
+        public Vector3 From, To;
+        public float Radius;
+        public uint Reserved;
+    }
+
+    // Players' flight (0.2.0-dev.33.28). profile.mode is KILN_FLIGHT_HOVER 0 or _MOMENTUM 1.
     [StructLayout(LayoutKind.Sequential)]
     public struct FlightTakeOffCommand
     {
         public uint Size, Style, Flags, Reserved;
         public FlightProfile Profile;
+        public FlightBody Body;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -164,6 +178,8 @@ internal static unsafe class CreatureControlNative
         public FlightAuthority Authority;
         public Vector3 Velocity, Look;
         public fixed float Attitude[4];
+        public Vector3 Pivot;  // with VelocityHasPivot
+        public uint Reserved;
     }
 
     // flags bit 0: the site is set, else right below
@@ -185,10 +201,22 @@ internal static unsafe class CreatureControlNative
         public ulong Step;
     }
 
-    // KILN_FLIGHT_READING_* flags: a velocity order is in force; mode and profile are set
-    public const uint ReadingVelocityDriven = 1, ReadingHasProfile = 2;
+    // KILN_FLIGHT_READING_* flags: a velocity order is in force; mode and profile, the body, the contact, the pivot are set
+    public const uint ReadingVelocityDriven = 1, ReadingHasProfile = 2, ReadingHasBody = 4, ReadingHasContact = 8,
+        ReadingHasPivot = 16;
     public const uint ReadingLookOnly = 1u << 31;  // on the way in: the flight keeps the rules it has
-    public const uint VelocityHasAttitude = 1;  // FlightVelocityCommand.Flags
+    public const uint VelocityHasAttitude = 1, VelocityHasPivot = 2;  // FlightVelocityCommand.Flags; a pivot only with an attitude
+
+    public const uint ContactHasPosition = 1;  // FlightContact.Flags
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FlightContact
+    {
+        public ulong Step;
+        public FlightSite Position;
+        public uint Entity, Kind, Flags;  // kind KILN_FLIGHT_CONTACT_*
+        public Vector3 Normal, Before, After;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct FlightReadingReply
@@ -202,6 +230,10 @@ internal static unsafe class CreatureControlNative
         public LandingCheckReply Landing;
         public uint LandingBroken, Reserved;
         public fixed float Attitude[4];  // x, y, z, w: as measured; all zero when nothing was read
+        public FlightBody Body;
+        public FlightContact Contact;
+        public Vector3 Pivot;
+        public uint Reserved2;
     }
 
     /// <summary>The 200-byte table: the entries after <c>land_flight</c>. Each is checked against header.size by itself.</summary>

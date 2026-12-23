@@ -3,9 +3,12 @@
 
 The modder lists states. This module hides what the game's format wants: more than 34 states become nested machines, the way the
 game's player graph does it (an outer transition on a list of inner state ids). Rules and evidence: docs/re/npc-internals.md 2.4, 2.5."""
+import itertools
+import math
+import struct
 import uuid
 
-from kfc.animgraph import MAX_GLOBAL, STATE_INPUT, Nodes, graph_value, fnv_guid
+from kfc.animgraph import CURVES, MAX_GLOBAL, STATE_INPUT, Nodes, graph_value, fnv_guid
 from kfc.util import fnv1a32, guid_bytes
 
 BLOCK_NS = uuid.UUID("6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77")  # Kiln.Blocks' BlockIds: the same rule, so C# handles get the same ids
@@ -13,6 +16,18 @@ BLOCK_NS = uuid.UUID("6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77")  # Kiln.Blocks' Blo
 
 def derive(mod, kind, name):
     return str(uuid.uuid5(BLOCK_NS, f"{mod}:{kind}:{name}"))
+
+
+def start_id(state):
+    """The id of the number that says when a state placed by the server's clock began, from the state's own id: FNV-1a-32 carried on over "start".
+    It travels; no graph reads it."""
+    return fnv1a32("start", state)
+
+
+def progress_id(state):
+    """The id of the number a graph reads instead: the seconds since then, written by Kiln right before the graph is evaluated
+    (native/services/playeranim/numbers.h says why)."""
+    return fnv1a32("progress", state)
 
 
 # The state ids the engine itself sets (locomotion_animation's table; `Dead`, `Stun` from the game's own sequences). docs/re/npc-internals.md 2.5
@@ -24,7 +39,8 @@ ENGINE_GUIDS = {"Idle": "2e701760-3fb1-4e08-b14a-4e012cac15d0", "Walk": "a26eaa6
                 "Dead": "7e2728b2-32b2-4481-a470-5d5848409427", "Stun": "1477d689-8d8c-424c-bb5e-6f4cf42b2ac8"}
 # Float inputs locomotion_animation writes (hash = FNV-1a of a GUID in the exe). Unknown names are the mod's own inputs.
 ENGINE_FLOATS = {"moveDirection": 0x28BB2FF6, "hitDirection": 0x232A4502, "leanYaw": 0x399D81A5, "leanPitch": 0xA6A829B0, "lookYaw": 0x6728F981,
-                 "lookPitch": 0x3C857884, "targetLookYaw": 0x8A0FF150, "targetLookPitch": 0xE8AAD2A8, "headYaw": 0x198E319E, "headPitch": 0x85218118}
+                 "lookPitch": 0x3C857884, "targetLookYaw": 0x8A0FF150, "targetLookPitch": 0xE8AAD2A8, "headYaw": 0x198E319E, "headPitch": 0x85218118,
+                 "groundSpeed": 0x251EA4F4}  # smoothed, metres per second
 OVERLAYS = {"hit": 0xC6B6F9D4}  # HitReactionConfig.hitReactionOverlay of the game's creatures
 SLOTS = ["Root", "Head", "Chest", "Pelvis", "FootL", "FootR", "FootRL", "FootRR", "HandR", "HandL", "KneeR", "KneeL", "ArmL", "Block", "HandPalmR",
          "HandPalmL"] + [f"Generic{i:02d}" for i in range(20)]
@@ -38,6 +54,15 @@ class GraphError(Exception):
     pass
 
 
+def game_float(v):
+    """`v` as the game's 32-bit float holds it, or None: no number, not finite, or too large for one."""
+    try:
+        v = struct.unpack("<f", struct.pack("<f", float(v)))[0]
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return v if math.isfinite(v) else None
+
+
 def _hash_of(v):
     return int(v, 16) if isinstance(v, str) and v.startswith("0x") else fnv1a32(guid_bytes(v))
 
@@ -48,6 +73,7 @@ class Compiler:
         self.mod, self.name, self.spec, self.skeleton, self.clips = mod, name, spec, skeleton, clips
         self.n = Nodes(f"{mod}.{name}")
         self.floats = []
+        self.starts = {}  # timed state -> its id: its start and the number its clip reads come from it
         self.state_ids = {}
         self.masks = []
 
@@ -58,15 +84,27 @@ class Compiler:
         c = self.clips.get(ref)
         if c is None:
             raise self.err(f"{where}: no clip {ref!r} (this recipe has {', '.join(sorted(self.clips)) or 'none'})")
+        self.ground.update(c.get("groundSlots") or ())
         return c
 
     def float_input(self, name, where):
-        if isinstance(name, str) and name.startswith("0x"):
-            h = int(name, 16)
+        if not isinstance(name, str) or not name.strip():
+            raise self.err(f"{where}: a float input is a name, not {name!r}")
+        if name.startswith("0x"):
+            try:
+                h = int(name, 16)
+            except ValueError:
+                h = 0
+            if not 0 < h <= 0xFFFFFFFF:
+                raise self.err(f"{where}: float input {name!r} is not a 32-bit id above 0")
         elif name in ENGINE_FLOATS:
             h = ENGINE_FLOATS[name]
         else:
-            h = fnv_guid(derive(self.mod, "input", name))
+            # "other-mod:turn" is that mod's number, as ActorAnimations.GraphInputId reads it
+            mod, colon, own = name.partition(":")
+            if colon and not (mod and own):
+                raise self.err(f"{where}: float input {name!r}: write \"name\" or \"mod-id:name\"")
+            h = fnv_guid(derive(mod, "input", own) if colon else derive(self.mod, "input", name))
         if h not in self.floats:
             self.floats.append(h)
         extra = len(set(self.floats) - ENGINE_FLOATS_IN_USE)
@@ -104,21 +142,87 @@ class Compiler:
                           has_sequences=bool(c.get("events")), speed=speed, additive=additive,
                           root_rotation=bool(c.get("rootRotation"))), c["duration"]
         if "blend" in st:
-            b = st["blend"]
-            if "input" not in b or not b.get("clips"):
-                raise self.err(f"{where}: a blend needs input and clips")
-            items = []
-            for v, ref in sorted(((float(k), r) for k, r in b["clips"].items()), key=lambda x: x[0]):
-                c = self.clip(ref, where)
-                items.append((v, c["guid"], c["duration"], bool(c.get("events"))))
-            durs = {round(i[2], 4) for i in items}
-            if len(durs) > 1:
-                self.warnings.append(f"{where}: blended clips differ in length ({', '.join(str(d) for d in sorted(durs))} s): feet may slide")
-            h = self.float_input(b["input"], where)
-            first = self.clip(next(iter(b["clips"].values())), where)
-            return n.blend(f"blend.{key}", h, items, loop=st.get("loop", first["loop"]), circular=bool(b.get("circular", True)),
-                           smoothing=float(b.get("smoothing", 0.2)), additive=additive, speed=speed), items[0][2]
+            node, dur, *_ = self.blend_source(f"blend.{key}", st, st["blend"], where, additive, speed)
+            return node, dur
         raise self.err(f"{where}: needs clip or blend")
+
+    def blend_source(self, key, st, b, where, additive=None, speed=None):
+        """A blend space whose items are clips or blend spaces again ({"blend": ...}), as deep as they are written. The engine takes the other node as
+        an item (the player's own graph does; the game's graphs go three deep). -> (node id, duration, loop, every clip length under it)."""
+        if not isinstance(b, dict) or "input" not in b or not isinstance(b.get("clips"), dict) or not b["clips"]:
+            raise self.err(f"{where}: a blend needs input and clips")
+        smoothing = b.get("smoothing", 0.2)
+        if game_float(smoothing) is None:
+            raise self.err(f"{where}: smoothing {smoothing!r} is not a number the game can hold")
+        rows = []
+        for k, ref in b["clips"].items():
+            if game_float(k) is None:
+                raise self.err(f"{where}: {k!r} is not a number the game can hold: the clips of a blend are keyed by the input's value")
+            rows.append((float(k), k, ref))
+        rows.sort(key=lambda r: r[0])
+        for (v, k, _), (v2, k2, _) in zip(rows, rows[1:]):
+            if game_float(v) == game_float(v2):
+                self.warnings.append(f"{where}: {k!r} and {k2!r} are the same value: only one of the two can be seen")
+        # where an additive layer blends blends, a clip beside them is sampled by a node of its own: every pose is made additive once, where it is sampled
+        over_blends = any(isinstance(ref, dict) for _, _, ref in rows)
+        items, found = [], {}
+        for v, k, ref in rows:
+            here = f"{where}: blend {k}"
+            if isinstance(ref, str):
+                c = self.clip(ref, here)
+                dur, loop, lengths = c["duration"], c["loop"], {round(c["duration"], 4)}
+                if additive and over_blends:
+                    items.append((v, self.n.clip(f"{key}/{k}", c["guid"], dur, loop=st.get("loop", loop), root_motion=bool(c.get("rootMotion")),
+                                                 has_sequences=bool(c.get("events")), additive=additive, root_rotation=bool(c.get("rootRotation")))))
+                else:
+                    items.append((v, c["guid"], dur, bool(c.get("events"))))
+            elif isinstance(ref, dict) and set(ref) == {"blend"}:
+                if isinstance(ref["blend"], dict) and isinstance(ref["blend"].get("clips"), dict) and len(ref["blend"]["clips"]) == 1:
+                    raise self.err(f"{here}: a blend mixes two clips or more: for one, write its name")
+                node, dur, loop, lengths = self.blend_source(f"{key}/{k}", st, ref["blend"], here, additive)
+                items.append((v, node))
+            else:
+                raise self.err(f"{here}: a clip's name or {{\"blend\": ...}}, not {ref!r}")
+            found[k] = (dur, loop, lengths)
+        under = set().union(*(x[2] for x in found.values()))
+        if len({frozenset(x[2]) for x in found.values()}) > 1:
+            self.warnings.append(f"{where}: blended clips differ in length ({', '.join(str(d) for d in sorted(under))} s): feet may slide")
+        h = self.float_input(b["input"], where)
+        loop = found[next(iter(b["clips"]))][1]
+        # a state's speed plays the whole blend, so only the outermost space carries it
+        node = self.n.blend(key, h, items, loop=st.get("loop", loop), circular=bool(b.get("circular", True)),
+                            smoothing=float(smoothing), additive=None if over_blends else additive, speed=speed)
+        return node, found[rows[0][1]][0], loop, under
+
+    def timed_clip(self, name, st, value, guid):
+        """The clip of a state on the server's clock: its place is the number progress_id(value), the seconds since the state began, which Kiln
+        writes while a sequence of ActorAnimations.DefineTimedSequence plays it (native/services/playeranim/numbers.h). Returns (node id, duration)."""
+        where = f"state {name}: timed"
+        if guid is None or "engine" in st:
+            raise self.err(f"{where}: only a state of its own, which a sequence plays (ActorAnimations.DefineTimedSequence)")
+        if "clip" not in st or "blend" in st:
+            raise self.err(f"{where}: it needs one clip")
+        for k in ("speed", "then", "sync"):
+            if st.get(k):
+                raise self.err(f"{where}: the clock says where in its clip it is: no \"{k}\"")
+        before = next((k for k, x in self.spec["states"].items() if x.get("then") == name), None)
+        if before is not None:
+            raise self.err(f"{where}: {before} goes on to it by itself, without a start")
+        c = self.clip(st["clip"], f"state {name}")
+        if c.get("rootMotion") or c.get("rootRotation"):
+            raise self.err(f"{where}: its clip cannot have root motion")
+        self.starts[name] = value
+        since = self.n.float_input(f"start.{name}", progress_id(value))
+        return self.n.clip(f"clip.state.{name}", c["guid"], c["duration"], loop=st.get("loop", c["loop"]), has_sequences=bool(c.get("events")),
+                           progression=since), c["duration"]
+
+    def check_places(self):
+        """A timed state's start needs a place beside the graph's own inputs, and a second one begins while the first one's picture fades."""
+        own, starts = len(set(self.floats) - ENGINE_FLOATS_IN_USE), min(len(self.starts), 2)
+        free = LIMITS["floats"] - len(ENGINE_FLOATS_IN_USE)
+        if starts and own + starts > free:
+            raise self.err(f"{own} float inputs of its own and {starts} for its timed states (one that begins while another fades). An entity holds "
+                           f"{LIMITS['floats']} and the engine fills {len(ENGINE_FLOATS_IN_USE)} on a creature that moves: {free} are left")
 
     def leaf(self, name, st):
         """Writes one state's source, pose and condition. The state node itself follows when its machine is known."""
@@ -127,11 +231,17 @@ class Compiler:
             other = next(k for k, x in self.state_ids.items() if x[0] == value)
             raise self.err(f"states {other} and {name} have the same state id {value:#x}")
         self.state_ids[name] = (value, guid, st.get("engine"))
-        src, dur = self.pose_source(f"state.{name}", st, f"state {name}")
+        curve = st.get("blendCurve", "Linear")
+        if curve not in CURVES:
+            raise self.err(f"state {name}: blendCurve {curve!r} is not one of {', '.join(CURVES)}")
+        timed = st.get("timed") or False
+        if not isinstance(timed, bool):
+            raise self.err(f"state {name}: timed is true or false")
+        src, dur = self.timed_clip(name, st, value, guid) if timed else self.pose_source(f"state.{name}", st, f"state {name}")
         pose = self.n.pose(f"pose.{name}", src)
         cond = self.n.id_equals(f"cond.{name}", STATE_INPUT, value)
         return {"name": name, "pose": pose, "cond": cond, "value": value, "blend": float(st.get("blendIn", DEFAULT_BLEND)),
-                "restart": bool(st.get("restart", True)), "then": st.get("then"), "thenBlend": float(st.get("thenBlend", st.get("blendIn", DEFAULT_BLEND))),
+                "curve": curve, "restart": bool(st.get("restart", True)), "sync": bool(st.get("sync", False)), "then": st.get("then"), "thenBlend": float(st.get("thenBlend", st.get("blendIn", DEFAULT_BLEND))),
                 "duration": dur}
 
     def chains(self, leaves):
@@ -173,9 +283,11 @@ class Compiler:
     def chain_machine(self, chain, parent_state):
         n = self.n
         mname = f"sm.chain.{chain[0]['name']}"
-        ids = {lf["name"]: n.state(f"state.{lf['name']}", lf["name"], lf["pose"], mname, retrigger=lf["blend"], restart=lf["restart"]) for lf in chain}
-        trans = [n.transition(f"then.{lf['name']}", ids[lf["name"]], ids[lf["then"]], lf["thenBlend"], auto=True) for lf in chain if lf["then"]]
-        gt = [(ids[lf["name"]], lf["blend"], lf["cond"]) for lf in chain[1:]]
+        ids = {lf["name"]: n.state(f"state.{lf['name']}", lf["name"], lf["pose"], mname, retrigger=lf["blend"], restart=lf["restart"], sync=lf["sync"]) for lf in chain}
+        curves = {lf["name"]: lf["curve"] for lf in chain}  # a fade into a state goes by that state's curve, a `then` too
+        trans = [n.transition(f"then.{lf['name']}", ids[lf["name"]], ids[lf["then"]], lf["thenBlend"], auto=True, curve=curves[lf["then"]])
+                 for lf in chain if lf["then"]]
+        gt = [(ids[lf["name"]], lf["blend"], lf["cond"], lf["curve"]) for lf in chain[1:]]
         return n.machine(mname, chain[0]["name"], [ids[lf["name"]] for lf in chain], ids[chain[0]["name"]], parent_state=parent_state,
                          global_transitions=gt, transitions=trans)
 
@@ -188,13 +300,13 @@ class Compiler:
                 outer = f"chain.{it[0]['name']}"
                 inner = self.chain_machine(it, n.nid(outer))
                 pose = n.pose(f"pose.{outer}", inner)
-                s = n.state(outer, it[0]["name"], pose, mname, retrigger=it[0]["blend"], restart=True)
+                s = n.state(outer, it[0]["name"], pose, mname, retrigger=it[0]["blend"], restart=True, sync=it[0]["sync"])
                 cond = n.id_equals_any(f"cond.{outer}", STATE_INPUT, [lf["value"] for lf in it])
-                gt.append((s, it[0]["blend"], cond))
+                gt.append((s, it[0]["blend"], cond, it[0]["curve"]))
                 names = [lf["name"] for lf in it]
             else:
-                s = n.state(f"state.{it['name']}", it["name"], it["pose"], mname, retrigger=it["blend"], restart=it["restart"])
-                gt.append((s, it["blend"], it["cond"]))
+                s = n.state(f"state.{it['name']}", it["name"], it["pose"], mname, retrigger=it["blend"], restart=it["restart"], sync=it["sync"])
+                gt.append((s, it["blend"], it["cond"], it["curve"]))
                 names = [it["name"]]
             states.append(s)
             if entry_name in names:
@@ -206,22 +318,57 @@ class Compiler:
         items = self.chains(leaves)
         if len(items) <= MAX_GLOBAL:
             return self.machine("sm", self.name, items, entry), False
-        groups = [items[i:i + MAX_GLOBAL] for i in range(0, len(items), MAX_GLOBAL)]
+        # A state entered from another group begins where its group's own "sync" says, for every state of the group (measured), so
+        # the states with "sync" and those without are in groups of their own. Without the key the groups are the block's, in order.
+        def synced(it):
+            return (it[0] if isinstance(it, list) else it)["sync"]
+
+        parts = ([it for it in items if not synced(it)], [it for it in items if synced(it)])
+        groups = [part[i:i + MAX_GLOBAL] for part in parts for i in range(0, len(part), MAX_GLOBAL)]
         if len(groups) > MAX_GLOBAL:
             raise self.err(f"{len(leaves)} states: at most {MAX_GLOBAL * MAX_GLOBAL}")
+        ways = self.ways_into(groups)
+        # A group with more than one way in is another shape than one way per group, so its nodes have other names: a tool that
+        # knows the one-way shape finds no "group.0" and leaves the graph alone.
+        kind = "fades" if any(len(w) > 1 for w in ways) else "group"
         outer_states, gt, outer_entry = [], [], None
         for gi, group in enumerate(groups):
             flat = [x for it in group for x in (it if isinstance(it, list) else [it])]
-            outer = f"group.{gi}"
+            outer = f"{kind}.{gi}"
             inner = self.machine(f"sm.{gi}", f"group{gi}", group, entry, parent_state=n.nid(outer))
             pose = n.pose(f"pose.{outer}", inner)
-            s = n.state(outer, f"group{gi}", pose, "sm", retrigger=DEFAULT_BLEND, restart=False)
-            cond = n.id_equals_any(f"cond.{outer}", STATE_INPUT, [lf["value"] for lf in flat])
+            s = n.state(outer, f"group{gi}", pose, "sm", retrigger=DEFAULT_BLEND, restart=False, sync=synced(group[0]))
             outer_states.append(s)
-            gt.append((s, max(lf["blend"] for lf in flat), cond))
+            for i, (fade, curve, states) in enumerate(ways[gi]):
+                gt.append((s, fade, n.id_equals_any(f"cond.{outer}" + (f".{i}" if i else ""), STATE_INPUT, states), curve))
             if entry in [lf["name"] for lf in flat]:
                 outer_entry = s
         return n.machine("sm", self.name, outer_states, outer_entry, global_transitions=gt), True
+
+    def ways_into(self, groups):
+        """The ways into each group from another one -> per group [(seconds, curve, state ids)], by rising time. A change keeps the fade it
+        has inside its group (a chain's is its first state's), so a group has one way for every fade among its states. The outer machine holds
+        MAX_GLOBAL of them for all groups together: beyond that the two fades of a group that are closest share the longer one."""
+        per = []  # per group {(seconds, curve): [(the state's own (seconds, curve), its leaf)]}
+        for group in groups:
+            fades = {}
+            for it in group:
+                chain = it if isinstance(it, list) else [it]
+                fade = (chain[0]["blend"], CURVES.index(chain[0]["curve"]))
+                fades.setdefault(fade, []).extend((fade, lf) for lf in chain)
+            per.append(fades)
+        while sum(len(t) for t in per) > MAX_GLOBAL:  # no more groups than ways, so some group has two
+            # what a merge costs is how far the state furthest from its own time ends up: times don't creep up merge after merge
+            _, _, gi, short, long = min((b[0] - min(own[0] for own, _ in t[a]), a[1] != b[1], gi, a, b)
+                                        for gi, t in enumerate(per) for a, b in itertools.combinations(sorted(t), 2))
+            per[gi][long] = per[gi].pop(short) + per[gi][long]
+        for fades in per:
+            for fade in sorted(fades):
+                for own in sorted({own for own, _ in fades[fade]} - {fade}):
+                    curve = f" ({CURVES[fade[1]]})" if own[1] != fade[1] else ""
+                    self.warnings.append(f"state {', '.join(lf['name'] for o, lf in fades[fade] if o == own)}: from another group of states it fades in "
+                                         f"over {fade[0]} s{curve}, not {own[0]} s: the game holds {MAX_GLOBAL} ways between groups")
+        return [[(fade[0], CURVES[fade[1]], [lf["value"] for _, lf in t[fade]]) for fade in sorted(t)] for t in per]
 
     def bone_mask(self, layer_name, bones):
         """bones: {joint name: weight} or [joint names]. -> the mask's GUID; the resource value goes to self.masks."""
@@ -285,6 +432,7 @@ class Compiler:
         spec = self.spec
         self.warnings = []
         self.overlays = {}
+        self.ground = set()  # the slots the used clips' ground events look from
         states = spec.get("states") or {}
         if not states:
             raise self.err("no states")
@@ -304,13 +452,22 @@ class Compiler:
             if joint not in self.skeleton.index:
                 raise self.err(f"slot {slot}: joint {joint!r} is not in the skeleton")
             slots[SLOTS.index(slot)] = self.skeleton.index[joint]
+        # the game reads the first joint as "not set", and a ground event from a slot that is not set plays nothing (a graph
+        # without slots says nothing: a block's plain graph has none, its bodies' graphs have theirs)
+        for slot in sorted(self.ground, key=str) if slots else ():
+            if not (slot in SLOTS and slots.get(SLOTS.index(slot))):
+                self.warnings.append(f"a clip's \"ground\" event looks from slot {slot}, which this graph's \"slots\" do not set "
+                                     f"to a joint below the root: it plays nothing")
         used = [x[0] for x in self.state_ids.values()]
-        value = graph_value(self.n, self.skeleton.guid, root, slots, floats=self.floats, used=used)
+        self.check_places()
+        value = graph_value(self.n, self.skeleton.guid, root, slots, floats=self.floats + [progress_id(v) for v in self.starts.values()], used=used)
         info = {"states": {k: {"id": f"0x{v[0]:08x}", "guid": v[1], "engine": v[2]} for k, v in self.state_ids.items()},
                 "entry": entry, "nested": nested, "nodes": len(self.n.nodes),
                 "floatInputs": [f"0x{h:08x}" for h in self.floats], "overlays": {k: f"0x{v:08x}" for k, v in self.overlays.items()},
                 "slots": {SLOTS[i]: j for i, j in slots.items()}, "jointCount": len(self.skeleton.names),
                 "slotJoints": {SLOTS[i]: self.skeleton.names[j] for i, j in slots.items()}, "warnings": self.warnings}
+        if self.starts:
+            info["starts"] = {k: f"0x{start_id(v):08x}" for k, v in self.starts.items()}
         return value, info
 
 

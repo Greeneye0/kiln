@@ -341,9 +341,15 @@ public static unsafe partial class PlayerAnimStates
     {
         ArgumentNullException.ThrowIfNull(mod);
         ArgumentNullException.ThrowIfNull(name);
+        return Derive(mod, "state", name);
+    }
+
+    // UUIDv5 of <mod>:<kind>:<name> in Kiln's id namespace (BlockIds.Derive and animcook's derive).
+    internal static Guid Derive(string mod, string kind, string name)
+    {
         Span<byte> ns = stackalloc byte[16];
         Namespace.TryWriteBytes(ns, bigEndian: true, out _);
-        var text = Encoding.UTF8.GetBytes($"{mod}:state:{name}");
+        var text = Encoding.UTF8.GetBytes($"{mod}:{kind}:{name}");
         var all = new byte[16 + text.Length];
         ns.CopyTo(all);
         text.CopyTo(all, 16);

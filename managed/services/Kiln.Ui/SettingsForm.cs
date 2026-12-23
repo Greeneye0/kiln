@@ -87,6 +87,9 @@ internal sealed record SettingField
     /// <summary>What it does (a config entry's comment); null: none.</summary>
     public string? Description { get; init; }
 
+    /// <summary>A line of Kiln's own under the description (that the server reads the entry); null: none.</summary>
+    public string? Note { get; init; }
+
     /// <summary>The caption of the group it starts or belongs to; null: the owner's first, uncaptioned group.</summary>
     public string? Section { get; init; }
 
@@ -774,6 +777,7 @@ internal static class ConfigFields
             Key = Key(f, e),
             Label = label,
             Description = e.Comment,
+            Note = ConfigScreens.ServerReads(e),
             Section = section,
             Kind = kind,
             Value = ToSetting(e, kind, shown),

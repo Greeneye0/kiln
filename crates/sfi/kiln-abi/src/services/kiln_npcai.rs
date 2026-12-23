@@ -29,6 +29,17 @@ pub struct KilnNpcAiStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnNpcAiSight {
+    pub size: u32,
+    pub available: u32,
+    pub factor: f32,
+    pub seconds: f32,
+    pub own_factor: f32,
+    pub own_seconds: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnNpcAiApi {
     pub header: KilnServiceHeader,
     pub owner_open: Option<unsafe extern "C" fn(KilnStr) -> u32>,
@@ -43,4 +54,6 @@ pub struct KilnNpcAiApi {
     pub status: Option<unsafe extern "C" fn(*mut KilnNpcAiStatus) -> KilnResult>,
     pub entity_lifetime: Option<unsafe extern "C" fn(KilnEntity) -> u64>,
     pub tick_step: Option<unsafe extern "C" fn() -> u64>,
+    pub sight_set: Option<unsafe extern "C" fn(u32, KilnEntity, f32, f32) -> KilnResult>,
+    pub sight_get: Option<unsafe extern "C" fn(u32, KilnEntity, *mut KilnNpcAiSight) -> KilnResult>,
 }

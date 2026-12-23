@@ -1,8 +1,23 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "kiln.audio on the game client (enshrouded.exe 26430625 / svn 1287369). Evidence: docs/re/audio.md section 3, docs/kiln/services/audio.md. Keen's sound system (SoundSystem at app+0x21f80) plays a SoundContainerResource GUID in a scene: SoundStart(sys, 0, scene, &guid, &PlayParams{u64 0, i64 x/y/z 32.32 m, f32 volume, u8, u8 flags}) -> u32 instance id (index 20 bits, generation 12 bits; 0 = failed); SoundStop(sys, inst, fadeNs), SoundSetVolume(sys, inst, f32 0..1, fadeNs), SoundSetPosition(sys, inst, const i64[3]*), SoundIsPlaying(sys, inst) = the instance still exists (all four go through the instance lookup InstanceLookup(sys, inst)). SoundScenesInit(table, sys, reverb) runs once at start-up from the client state machine and fills table u32 scene[7] (keen::SoundSceneType Music, Ui, Game, Ambience, CharacterCreation, GlobalVoicechat, LoreVoiceover) and listener[7] at +0x1c. The voice-over manager (one per client game): VoiceoverRequest(mgr, &voGuid, speakerEntity, languageHint) sets the pending line (+vo.pending GUID, +vo.speaker, +vo.start); VoiceoverUpdate(mgr) (every frame, main thread) stops the old line and starts the new one in scene +vo.scene at +vo.position with volume +vo.volume, picking languages[slot of +vo.language]; VoiceoverSetPosition(mgr, const i64[3]*); VoiceoverLorePush(mgr, &voGuid, nameLoca, descriptionLoca, u16 version) is the lore (narration) queue push of the LoreVoiceover program (queue of +vo.lore_max entries of +vo.lore_stride bytes (0x10 of 0x48 on 26430625 and 27054636) that ends at the count byte +vo.lore_count, both captured per build: the stride from the queue's erase (lea rdx, [entry + stride]), the maximum from the push's two full-queue compares; mode byte +vo.lore_mode: 0 play now, 1 queue, else drop; the head entry plays in scene +vo.lore_scene). SoundIsPlaying has no unique body (four 0x14-byte twins), so it is captured from its callers. Vibration (kiln#251, client 27234833, docs/re/pad-rumble.md): SoundPlay(sys, request, ...) (the sound system's per-request start, under SoundStart's queue) sends a container with gamepadVibration on, for a request flagged for the local pad, to the gamepad vibration output; SoundPlayVibration is the site right after that decision (rsi container, r13 the chosen entry, rdi the request, al its flags; vib.skip: the flag bit that skips the pad outputs), before the test of the output's id at sys+vib.channel (0 on PC: never created); vib.entry_sound: the entry's SoundResource GUID, vib.extra: the container's extraRumble (BlobOptional), vib.intensity: gamepadVibrationIntensity, vib.position / vib.position_z: the request's 32.32 position.",
+  "comment": "kiln.audio on the game client (enshrouded.exe 26430625 / svn 1287369). Evidence: docs/re/audio.md section 3, docs/kiln/services/audio.md. Keen's sound system (SoundSystem at app+0x21f80) plays a SoundContainerResource GUID in a scene: SoundStart(sys, 0, scene, &guid, &PlayParams{u64 0, i64 x/y/z 32.32 m, f32 volume, u8, u8 flags}) -> u32 instance id (index 20 bits, generation 12 bits; 0 = failed); SoundStop(sys, inst, fadeNs), SoundSetVolume(sys, inst, f32 0..1, fadeNs), SoundSetPosition(sys, inst, const i64[3]*), SoundIsPlaying(sys, inst) = the instance still exists (all four go through the instance lookup InstanceLookup(sys, inst)). SoundScenesInit(table, sys, reverb) runs once at start-up from the client state machine and fills table u32 scene[7] (keen::SoundSceneType Music, Ui, Game, Ambience, CharacterCreation, GlobalVoicechat, LoreVoiceover) and listener[7] at +0x1c. The voice-over manager (one per client game): VoiceoverRequest(mgr, &voGuid, speakerEntity, languageHint) sets the pending line (+vo.pending GUID, +vo.speaker, +vo.start); VoiceoverUpdate(mgr) (every frame, main thread) stops the old line and starts the new one in scene +vo.scene at +vo.position with volume +vo.volume, picking languages[slot of +vo.language]; VoiceoverSetPosition(mgr, const i64[3]*); VoiceoverLorePush(mgr, &voGuid, nameLoca, descriptionLoca, u16 version) is the lore (narration) queue push of the LoreVoiceover program (queue of +vo.lore_max entries of +vo.lore_stride bytes (0x10 of 0x48 on 26430625 and 27054636) that ends at the count byte +vo.lore_count, both captured per build: the stride from the queue's erase (lea rdx, [entry + stride]), the maximum from the push's two full-queue compares; mode byte +vo.lore_mode: 0 play now, 1 queue, else drop; the head entry plays in scene +vo.lore_scene). SoundIsPlaying has no unique body (four 0x14-byte twins), so it is captured from its callers. Pitch (since 0.2.0-dev.33.28): VoiceSetPitch(sys, voiceId, f32 pitch) writes the voice's pitch (+0x34, clamped to 0.01 and up; the game's own code never calls it); the voice ids of an instance are at +inst.voice (main), +inst.voice2 and +inst.voice3 (the pad's), as SoundSetPosition reads them. Vibration (kiln#251, client 27234833, docs/re/pad-rumble.md): SoundPlay(sys, request, ...) (the sound system's per-request start, under SoundStart's queue) sends a container with gamepadVibration on, for a request flagged for the local pad, to the gamepad vibration output; SoundPlayVibration is the site right after that decision (rsi container, r13 the chosen entry, rdi the request, al its flags; vib.skip: the flag bit that skips the pad outputs), before the test of the output's id at sys+vib.channel (0 on PC: never created); vib.entry_sound: the entry's SoundResource GUID, vib.extra: the container's extraRumble (BlobOptional), vib.intensity: gamepadVibrationIntensity, vib.position / vib.position_z: the request's 32.32 position. Game sounds (since 0.2.0-dev.33.28, client 27410447, docs/re/audio.md): the two functions every sound of the world goes through before FxStart. FxSoundAt(fxc, &guid, now, &pos, &params, &timing): params+0 is the source entity, which the FX entry does not keep; FxSoundAttached(fxc, source, &guid, now, &attach, &params, &timing): attach+0 the entity it sits on (entry+0x88). Both write the entry's start time (fx.start_time) and GUID (fx.guid). NotifierEvents is the update handle_notifier_events, which plays what animation notifier events ask for.",
   "constants": {
+    "audio/fx.guid": {
+      "min_votes": 2
+    },
+    "audio/fx.start_time": {
+      "min_votes": 2
+    },
+    "audio/inst.voice": {
+      "min_votes": 1
+    },
+    "audio/inst.voice2": {
+      "min_votes": 1
+    },
+    "audio/inst.voice3": {
+      "min_votes": 1
+    },
     "audio/vo.language": {
       "min_votes": 2
     },
@@ -77,6 +92,60 @@
     }
   },
   "symbols": {
+    "audio/FxSoundAt": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 4C 89 74 24 20 55 48 8D 6C 24 ?? 48 81 EC ?? ?? 00 00 48 8B 42 08 4D 8B F1 48 0B 02 49 8B D8 48 8B F2 48 8B F9 74"
+        }
+      ]
+    },
+    "@audio/FxSoundAt.entry": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "audio/FxSoundAt",
+            "size": 320
+          },
+          "pattern": "41 C6 02 00 49 89 9A {audio/fx.start_time:d32} 0F 10 06 48 8B 75 ?? 41 0F 11 52 50 66 89 45 ?? 41 0F 11 82 {audio/fx.guid:d32} 44 8B 06"
+        }
+      ]
+    },
+    "audio/FxSoundAttached": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 70 49 8B 40 08 49 8B F9 49 0B 00 49 8B E8 8B DA 48 8B F1 74"
+        }
+      ]
+    },
+    "@audio/FxSoundAttached.attach": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "audio/FxSoundAttached",
+            "size": 128
+          },
+          "pattern": "48 8B 8C 24 A0 00 00 00 C6 02 00 8B 01 89 82 88 00 00 00"
+        }
+      ]
+    },
+    "@audio/FxSoundAttached.entry": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "audio/FxSoundAttached",
+            "size": 320
+          },
+          "pattern": "48 89 BA {audio/fx.start_time:d32} 4C 8B C7 0F B6 41 10 88 42 01 0F 10 45 00 48 8B 84 24 B0 00 00 00 0F 11 82 {audio/fx.guid:d32}"
+        }
+      ]
+    },
+    "audio/NotifierEvents": {
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 48 08 55 53 56 57 41 56 41 57 48 8D A8 ?? ?? FF FF 48 81 EC ?? ?? 00 00 0F 29 70 A8 48 8D 95 A0 00 00 00 0F 29 78 98 41 B8 50 00 00 00"
+        }
+      ]
+    },
     "audio/SoundStart": {
       "find": [
         {
@@ -113,6 +182,46 @@
       "find": [
         {
           "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 49 8B F0 48 8B F9 E8 {audio/InstanceLookup:rel32} 48 8B D8 48 85 C0 74 ?? 0F 10 06 8B 50 ?? 4C 8B C6 48 8B CF 0F 11 40 ?? F2 0F 10 4E 10 F2 0F 11 48"
+        }
+      ]
+    },
+    "@audio/SoundSetPosition.voices": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "audio/SoundSetPosition",
+            "size": 128
+          },
+          "pattern": "8B 50 {audio/inst.voice:d8} 4C 8B C6 48 8B CF 0F 11 40 ??"
+        }
+      ]
+    },
+    "@audio/SoundSetPosition.voices2": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "audio/SoundSetPosition",
+            "size": 128
+          },
+          "pattern": "8B 53 {audio/inst.voice2:d8} 4C 8B C6 48 8B CF E8 ?? ?? ?? ?? 8B 53 {audio/inst.voice3:d8} 4C 8B C6"
+        }
+      ]
+    },
+    "audio/VoiceSetPitch": {
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 08 48 89 70 10 F3 0F 11 50 18 57 48 81 EC A0 00 00 00 0F 29 70 E8 33 FF 0F 28 F2 8B DA F3 0F 5F 35 ?? ?? ?? ?? 48 8B F1"
+        }
+      ]
+    },
+    "@audio/VoiceSetPitch.field": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "audio/VoiceSetPitch",
+            "size": 320
+          },
+          "pattern": "8B 02 0F BA F0 1F 3B C3 75 ?? 48 85 D2 48 8D 42 08 48 0F 45 F8 48 85 FF 74 ?? F3 0F 11 77 34"
         }
       ]
     },
@@ -266,6 +375,21 @@
     }
   },
   "features": {
+    "audio.game_sounds": {
+      "symbols": [
+        "audio/SoundStart",
+        "audio/FxSoundAt",
+        "@audio/FxSoundAt.entry",
+        "audio/FxSoundAttached",
+        "@audio/FxSoundAttached.attach",
+        "@audio/FxSoundAttached.entry",
+        "audio/NotifierEvents"
+      ],
+      "constants": [
+        "audio/fx.guid",
+        "audio/fx.start_time"
+      ]
+    },
     "audio.play": {
       "symbols": [
         "audio/SoundStart",
@@ -276,6 +400,20 @@
         "audio/SoundIsPlaying",
         "audio/InstanceLookup",
         "audio/SoundScenesInit"
+      ]
+    },
+    "audio.pitch": {
+      "symbols": [
+        "audio/VoiceSetPitch",
+        "@audio/VoiceSetPitch.field",
+        "audio/InstanceLookup",
+        "@audio/SoundSetPosition.voices",
+        "@audio/SoundSetPosition.voices2"
+      ],
+      "constants": [
+        "audio/inst.voice",
+        "audio/inst.voice2",
+        "audio/inst.voice3"
       ]
     },
     "audio.voiceover": {

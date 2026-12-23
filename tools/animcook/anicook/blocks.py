@@ -26,6 +26,7 @@ joints (anicook/retarget.py) and the skeleton stays the body's.
 """
 import json
 import os
+import re
 import warnings
 from collections import Counter
 from pathlib import Path
@@ -33,6 +34,7 @@ from pathlib import Path
 from kfc import modjson as J
 
 from . import bodyrig
+from .graphgen import game_float
 from .playerstates import f32
 
 ENGINE_FIELDS = {"idle": "Idle", "walk": "Walk", "run": "Run", "sprint": "Sprint", "idleCombat": "IdleCombat", "fall": "Fall", "idleSneak": "IdleSneak",
@@ -41,6 +43,7 @@ LOOPED = {"Idle", "Walk", "Run", "Sprint", "IdleCombat", "IdleSneak", "Sneak"}
 DERIVED = ("IdleCombat", "Fall")  # states a graph gets from Idle when the block leaves them out (and Stagger, Stun, Dead: see plan())
 FLIGHT_ROLES = {"grounded": True, "takeoff": False, "hover": True, "forward": True, "touchdown": False}
 SECTIONS = ("animations", "bodies")
+BLEND_VALUE = re.compile(r"\s*[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?\s*", re.A)  # as schema/kiln-blocks.schema.json writes it
 INLINE = ("creatures", "npcs")
 
 
@@ -76,7 +79,7 @@ def clip_spec(v, role=None):
 
 def clip_key(skeleton, animation, loop_default, c):
     """The clip's name in the cook, and its clips-step entry."""
-    loop = c.get("loop", loop_default)
+    loop = loop_default if c.get("loop") is None else c["loop"]
     key = f"{skeleton}.{animation}" + ("" if loop else ".once")
     entry = {"animation": animation, "loop": bool(loop)}
     if c.get("rootMotion"):
@@ -115,6 +118,11 @@ def _in_mod(mod_dir, f):
     root = Path(mod_dir).resolve()
     p = (root / f).resolve()
     return p.is_relative_to(root) and p.is_file()
+
+
+def _missing(where, file):
+    """A file a block names is not in the mod: said by the cook, which otherwise would only cook less."""
+    warnings.warn(f"{where}: {file} is not a file of the mod: nothing of it is cooked", stacklevel=2)
 
 
 def _speed_gaits(bands, states, where):
@@ -171,6 +179,8 @@ def check_flight_roles(roles, states, clips, where):
         state = states[name]
         if not isinstance(state, dict) or not isinstance(state.get("clip"), str):
             raise BlocksError(f"{path}: needs a single cooked clip")
+        if state.get("timed"):
+            raise BlocksError(f"{path}: a timed state is played by a sequence of the mod's, not by the game")
         if role == "grounded" and state.get("engine") != "Idle":
             raise BlocksError(f"{path}: the engine's grounded Idle state is required")
         if name in used:
@@ -220,7 +230,9 @@ def plan(mod_dir):
         source = Path(mod_dir) / model if isinstance(model, str) and _in_mod(mod_dir, model) else None
         wanted_slots = bodyrig.check_points(b, source, where, BlocksError)
         if source is None:
-            continue  # Kiln.Blocks names the missing file
+            if isinstance(model, str):
+                _missing(where, model)
+            continue  # Kiln.Blocks names it at start too
         sk = skeleton_of(where, b["model"], b)
         models.append({"tool": "modelcook", "op": "model", "gltf": b["model"], "skeleton": sk, "name": model_name(b["model"]),
                        "stem": model_name(b["model"]).replace("/", "_"), "materials": "gltf", "mode": "new", "comment": f"{where}"})
@@ -244,6 +256,7 @@ def plan(mod_dir):
                 raise BlocksError(f"{where}.gaits: speed gaits need an authored graph")
             continue
         if not _in_mod(mod_dir, b["clips"]):
+            _missing(where, b["clips"])
             continue
         file = b["clips"]
         if b.get("retarget") is not None and b.get("retarget") is not False:
@@ -260,30 +273,53 @@ def plan(mod_dir):
             sk = skeleton_of(where, file, b)
         own = clips.setdefault((sk, file), {})
 
+        def blend_of(bl, c, loop_default, at):
+            """A blend with its animations as the cook's clip names; an item may be a blend again ({"blend": ...}), with its own input.
+            Refuses what Kiln.Blocks refuses when the mod loads (NpcCompiler.CheckBlend)."""
+            if not isinstance(bl, dict) or not isinstance(bl.get("clips"), dict):
+                raise BlocksError(f"{at}: a blend needs input and clips")
+            if len(bl["clips"]) < 2:
+                raise BlocksError(f"{at}: a blend mixes two animations or more")
+            smoothing = bl.get("smoothing")
+            if smoothing is not None and (isinstance(smoothing, (bool, str)) or game_float(smoothing) is None or smoothing < -1):
+                raise BlocksError(f"{at}: smoothing {smoothing!r}: -1 (none) or more, and finite at game precision")
+            keys = {}
+            for value, anim in bl["clips"].items():
+                here = f"{at}: blend {value}"
+                if not BLEND_VALUE.fullmatch(value) or game_float(value) is None:
+                    raise BlocksError(f"{at}: {value!r} must be a finite blend position")
+                if isinstance(anim, str):
+                    k, e = clip_key(sk, anim, loop_default, c)
+                    own[k] = e
+                    keys[str(value)] = k
+                elif isinstance(anim, dict) and set(anim) == {"blend"}:
+                    inner = anim["blend"]
+                    if not isinstance(inner, dict) or not inner.get("input") or not inner.get("clips"):
+                        raise BlocksError(f"{here}: a blend inside a blend needs input and clips")
+                    keys[str(value)] = {"blend": blend_of(inner, c, loop_default, here)}
+                else:
+                    raise BlocksError(f"{here}: an animation's name or {{\"blend\": ...}}, not {anim!r}")
+            out = {"input": bl.get("input", "moveDirection"), "clips": keys}
+            out.update({k2: bl[k2] for k2 in ("circular", "smoothing") if bl.get(k2) is not None})  # null: not said, as Kiln.Blocks reads it
+            return out
+
         def source(role, v, loop_default):
             c = clip_spec(v, f"{where}, {role}")
             st = {}
             if "blend" in c:
-                bl = c["blend"]
-                keys = {}
-                for at, anim in (bl.get("clips") or {}).items():
-                    k, e = clip_key(sk, anim, loop_default, c)
-                    own[k] = e
-                    keys[str(at)] = k
-                st["blend"] = {"input": bl.get("input", "moveDirection"), "clips": keys}
-                for k2 in ("circular", "smoothing"):
-                    if k2 in bl:
-                        st["blend"][k2] = bl[k2]
+                st["blend"] = blend_of(c["blend"], c, loop_default, f"{where}, {role}")
             else:
                 k, e = clip_key(sk, c["clip"], loop_default, c)
                 if own.get(k, e) != e:
                     raise BlocksError(f"{where}, {role}: clip {c['clip']} is cooked twice with different events")
                 own[k] = e
                 st["clip"] = k
-            for k2 in ("speed", "blendIn"):
-                if k2 in c:
+            if c.get("timed") and not role.startswith("states."):
+                raise BlocksError(f"{where}, {role}: timed is for a state of \"states\", which a sequence of the mod's plays")
+            for k2 in ("speed", "blendIn", "blendCurve", "sync", "timed"):
+                if c.get(k2) is not None:  # null: not said, as Kiln.Blocks reads it
                     st[k2] = c[k2]
-            if "loop" in c:
+            if c.get("loop") is not None:
                 st["loop"] = bool(c["loop"])
             return st, c
 

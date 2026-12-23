@@ -26,7 +26,7 @@
  * Sides: both (a mod's player states need "side": "both" and "clients": "mod" in its kiln.mod.json, or they are
  * refused). Graph queries may run on any thread. Runtime actor operations require the server tick thread outside
  * world programs. Strings stay valid for the life of the process.
- * The graph merge capabilities are anim.player_states and anim.villager_states.
+ * The graph merge capabilities are anim.player_states and anim.villager_states; anim.pose_numbers is a pose's own numbers.
  */
 #ifndef KILN_PLAYERANIM_H
 #define KILN_PLAYERANIM_H
@@ -98,6 +98,22 @@ typedef struct KilnPaFrame {
     uint32_t dead, playing;
 } KilnPaFrame;
 
+/* What a live pose of a mod reads beside its clip (pose_info). */
+#define KILN_PA_POSE_NUMBERS 3 /* the most it reads: two numbers of the mod's own and its start time */
+typedef struct KilnPaPoseInfo {
+    uint32_t size;   /* set by the caller */
+    uint32_t start;  /* the id of the number that says when it began ("loop": false, "timed"); 0 for a pose that begins on each screen when it comes */
+    uint32_t count;  /* the numbers of the mod's own its "blend" reads */
+    uint32_t numbers[KILN_PA_POSE_NUMBERS - 1]; /* FNV-1a-32 of BlockIds.Derive(mod, "input", name)'s bytes */
+} KilnPaPoseInfo;
+
+#define KILN_PA_NUMBER_START 0u /* the id that stands for the start of what the sequence plays, in seconds of the server's clock (KilnPaSequence.time) */
+typedef struct KilnPaNumber {
+    uint32_t id;
+    uint32_t reserved; /* 0 */
+    double value;      /* a pose reads a float; a start is exact to the microsecond */
+} KilnPaNumber;
+
 typedef struct KilnPlayerAnimApi {
     KilnServiceHeader header; /* { sizeof(KilnPlayerAnimApi), KILN_PLAYERANIM_VERSION } */
 
@@ -125,7 +141,8 @@ typedef struct KilnPlayerAnimApi {
     /* A transient OnBoot declaration: {"mod","generation","name","playerState"} (a player-states.json entry, checked
      * at once), {"mod","generation","name","pose"} or {"mod","generation","name","state","duration"}. kiln.boot must
      * have the mod in its OnBoot at that generation, and the generation must commit before resources are served.
-     * Duration is in 60 Hz ticks. The report is {"status":"pending"} or {"status":"refused","reason"}; *out_len is
+     * Duration is in 60 Hz ticks. "timed": true (since 0.2.0-dev.33.28) beside a "state" that the mod's cook made timed: the sequence takes a
+     * start on the server's clock (pose_numbers). The report is {"status":"pending"} or {"status":"refused","reason"}; *out_len is
      * its length, and a report buffer too small for it is KILN_ERR_BUFFER_TOO_SMALL with nothing staged (a null
      * report stages without one). KILN_ERR_UNAVAILABLE without a generation and after the resource-ready callback. */
     KilnResult(KILN_CALL* define_json)(KilnStr json, char* report, size_t capacity, size_t* out_len);
@@ -174,6 +191,19 @@ typedef struct KilnPlayerAnimApi {
      * owned pending trigger or stop the owned active sequence. Never overwrite an unrelated pending trigger. */
     KilnResult(KILN_CALL* sequence_change)(const KilnPaTarget* target, uint32_t sequence, const KilnPaSequence* expected,
                                           KilnPaSequence* queued);
+
+    /* ---- a pose's numbers (appended in 0.2.0-dev.33.28; check header.size before calling) ---- */
+    /* Any thread. KILN_ERR_NOT_FOUND: no live pose of the mod with that name. */
+    KilnResult(KILN_CALL* pose_info)(KilnStr mod, KilnStr name, KilnPaPoseInfo* out);
+    /* Server tick outside programs. The numbers a player's pose reads, from the next step on until this pose ends; count 0 lets go of them.
+     * A creature takes one, KILN_PA_NUMBER_START, for a sequence declared "timed".
+     * `sequence`: what sequence_change gave for the pose, pending or active (KILN_ECS_ERR_CONFLICT when it is neither).
+     * Every client draws them; the player's own from its prediction. KILN_ERR_UNAVAILABLE: this build has no place for them (capability
+     * anim.pose_numbers says why); the pose then plays with each at 0. */
+    KilnResult(KILN_CALL* pose_numbers)(const KilnPaTarget* target, const KilnPaSequence* sequence, const KilnPaNumber* numbers, uint32_t count);
+    /* Server tick outside programs. The server world's clock in this step, in nanoseconds: what KilnPaSequence.time counts.
+     * KILN_ERR_UNAVAILABLE when it cannot be read. */
+    KilnResult(KILN_CALL* clock)(int64_t* now);
 } KilnPlayerAnimApi;
 
 #ifdef __cplusplus

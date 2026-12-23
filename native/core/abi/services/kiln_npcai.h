@@ -8,7 +8,9 @@
  * and otherwise lets the game answer. Rows and pairs work on the pointer forms only (the game passes the Faction
  * components of the two entities; Kiln maps them back in Pre, when no job runs); the by-value forms see the table.
  * Relations are directional: a's answer about b. Hooks go in when the first relation is set and come out when the last
- * is gone. World stops discard all settings. docs/kiln/modding/npc-ai.md, docs/re/npc-internals.md 3.6. */
+ * is gone. World stops discard all settings.
+ * Since 0.2.0-dev.33.28 also from how much of its sight a foe sees one entity (sight_set), with a hook of its own.
+ * docs/kiln/modding/npc-ai.md, docs/re/npc-internals.md 3.6. */
 #ifndef KILN_NPCAI_H
 #define KILN_NPCAI_H
 #include "../kiln_api.h"
@@ -38,6 +40,16 @@ typedef struct KilnNpcAiStatus {
     uint64_t answered;        /* of those, answered by Kiln (not the game) */
     uint64_t by_pair, by_row, by_table;
 } KilnNpcAiStatus;
+
+/* From how much of its sight a foe that isn't alarmed about an entity yet sees it. Since 0.2.0-dev.33.28. */
+typedef struct KilnNpcAiSight {
+    uint32_t size;        /* in: sizeof(KilnNpcAiSight) */
+    uint32_t available;   /* 1: sight_set works now; 0: no server world runs here, or this build has no place for the hook */
+    float factor;         /* what counts: every owner's factor, multiplied; 1 without a setting */
+    float seconds;        /* until the first of them runs out; negative: none does */
+    float own_factor;     /* this owner's; 1 without a setting */
+    float own_seconds;    /* until this owner's runs out; negative: it doesn't, or there is none */
+} KilnNpcAiSight;
 
 typedef struct KilnNpcAiApi {
     KilnServiceHeader header; /* { sizeof(KilnNpcAiApi), KILN_NPCAI_VERSION } */
@@ -69,6 +81,15 @@ typedef struct KilnNpcAiApi {
     uint64_t(KILN_CALL* entity_lifetime)(KilnEntity e);
     /* Added in v1; check header.size. Current server step, including calls before this service's Pre. 0: no tick. */
     uint64_t(KILN_CALL* tick_step)(void);
+    /* Added in v1 (0.2.0-dev.33.28); check header.size. Foes that aren't alarmed about entity e yet see it from factor x
+     * the distance the game gives them: 0 never, 1 clears this owner's setting, above 1 from farther. factor: finite, 0 or
+     * more. seconds: 0..86400, finite; 0: until cleared. One setting for each owner and entity, the last set counts;
+     * several owners' multiply. From the next Pre. Ends with the entity, the world, the owner. Sight only: hearing, being
+     * hit and other foes' calls for help are not touched. Tick thread. */
+    KilnResult(KILN_CALL* sight_set)(uint32_t owner, KilnEntity e, float factor, float seconds);
+    /* What counts for e now, a setting made in this step included. An entity without a setting, or none (0): KILN_OK and
+     * factor 1. Tick thread. */
+    KilnResult(KILN_CALL* sight_get)(uint32_t owner, KilnEntity e, KilnNpcAiSight* out);
 } KilnNpcAiApi;
 
 #ifdef __cplusplus

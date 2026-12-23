@@ -56,6 +56,13 @@ done
     -I"$abi" -I"$here/.." "$here/visuals_core_test.cpp" "$here/../visuals_core.cpp" -o "$out/visuals-core-tsan"
 "$out/visuals-core-tsan" --threads-only
 
+# Creature models (creature_model_core.h): the swap, the references taken and given back, hiding beside it
+for sanitizer in address,undefined thread; do
+    "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize="$sanitizer" -pthread \
+        -I"$abi" -I"$here/.." "$here/creature_model_test.cpp" -o "$out/creature-model-$sanitizer"
+    "$out/creature-model-$sanitizer"
+done
+
 # Body shapes (char-1b-body, body_scale_core.h): table, owner rows, drawn scale, label copies; lock-free reads under TSan
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" -I"$here/.." "$here/body_scale_test.cpp" -o "$out/body-scale-asan"

@@ -33,7 +33,7 @@ internal interface IPetMover
     /// <summary>Puts the body at <paramref name="to"/> (exactly, no ground search: the spot was validated).</summary>
     bool Teleport(PetBody body, WorldPosition to);
     /// <summary>A validated spot near <paramref name="near"/>; the owner and the pet itself never count as in the way.</summary>
-    WorldPosition? SafeGround(WorldPosition near, double min, double max, PetDefinition def, EntityId owner, EntityId pet);
+    WorldPosition? SafeGround(WorldPosition near, double min, double max, PetDefinition def, EntityId owner, EntityId pet, PlacementSearch? search = null);
     /// <summary>The game's guard keeps the body near the entity (EngineGuard).</summary>
     void Guard(PetBody body, EntityId owner);
     /// <summary>The game's AI attacks the target (PetCombat: the target preferred, threat added).</summary>
@@ -71,6 +71,7 @@ internal sealed class PetFollower
     private EntityRef _attacking;
     private (WorldPosition To, double At)? _catchUp;
     private double _catchUpBlockedUntil = double.NegativeInfinity;
+    private readonly PlacementSearch _search = new();   // a catch-up's look for the ground, over steps
     internal const double CatchUpBackoffSeconds = 10;
     /// <summary>The wait after a failed search or request (no safe ground, a refused teleport, no route) before the next one:
     /// each is world work, never repeated every step.</summary>
@@ -512,11 +513,13 @@ internal sealed class PetFollower
         _route = null;
         Halt(body, m);
         if (now < _catchUpBlockedUntil) return;   // the last try failed or did not settle: wait before another checked one
-        var spot = m.SafeGround(owner.Position, 2, 4, def, owner.Entity.Id, body.Entity.Id);
+        if (now > _search.Until + PetRoster.LookForGroundSeconds) _search.Restart();   // left over from a catch-up given up
+        var spot = m.SafeGround(owner.Position, 2, 4, def, owner.Entity.Id, body.Entity.Id, _search);
+        if (!PetRoster.Looked(_search, now, ref spot, out var notLooked)) return;   // the step's queries were used up: on next step
         if (spot is null)
         {
             _catchUpBlockedUntil = now + RetrySeconds;
-            Limited = "NoSafeGround: no validated spot near the owner to catch up to";
+            Limited = notLooked ?? "NoSafeGround: no validated spot near the owner to catch up to";
             return;
         }
         if (!m.Teleport(body, spot.Value))

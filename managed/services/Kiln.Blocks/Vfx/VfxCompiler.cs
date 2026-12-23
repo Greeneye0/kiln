@@ -44,6 +44,9 @@ internal static partial class Compiler
         // from a data file: the bytes the boot build read, so an unchanged block is known to be the same one
         ctx.Mod.VfxRaw.Remove(name, out var raw);
         handle.Status = Build(ctx, low, name, raw ?? definition.ToJsonString(), guid);
+        // the content-ready pass loads the shaders of the mod's effects early (FinishVfx): also for a mod with nothing but effects
+        var own = ctx.Mod;
+        low.AfterCommit(() => BlockRuntime.Hook(own));
         return handle;
     }
 
@@ -310,7 +313,7 @@ internal static partial class Compiler
         if (p.Model is { } model)
         {
             if (model.IsNone) fail($"{at}.model", "names no model: leave \"model\" out for a quad");
-            if (!model.IsPortable) fail($"{at}.model", "a live model belongs to one entity and is never stored: give an item: or prop: key (GameModelRef.Item, GameModelRef.Prop)");
+            if (!model.IsNone && model.Kind is not (GameModelRefKind.Item or GameModelRefKind.Prop)) fail($"{at}.model", "takes an item's or a template's model: give an item: or prop: key (GameModelRef.Item, GameModelRef.Prop)");
         }
         var isModel = p.Model != null;
         if (p.FallbackTexture is { } fallback)

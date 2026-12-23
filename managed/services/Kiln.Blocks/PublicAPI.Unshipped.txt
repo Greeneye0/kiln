@@ -25,3 +25,66 @@ Kiln.ParticleAlign.Ground = 2 -> Kiln.ParticleAlign
 Kiln.ParticleAlign.Across = 3 -> Kiln.ParticleAlign
 Kiln.ParticleBlock.AlignAxis.get -> System.Numerics.Vector3?
 Kiln.ParticleBlock.AlignAxis.init -> void
+Kiln.CarryStyle
+Kiln.CarryStyle.<Clone>$() -> Kiln.CarryStyle!
+Kiln.CarryStyle.DisplayName.get -> string!
+Kiln.CarryStyle.Equals(Kiln.CarryStyle? other) -> bool
+Kiln.CarryStyle.Key.get -> string!
+Kiln.VisualBlock.Carry.get -> Kiln.CarryStyle?
+Kiln.VisualBlock.Carry.init -> void
+override Kiln.CarryStyle.Equals(object? obj) -> bool
+override Kiln.CarryStyle.GetHashCode() -> int
+override Kiln.CarryStyle.ToString() -> string!
+static Kiln.CarryStyle.operator !=(Kiln.CarryStyle? left, Kiln.CarryStyle? right) -> bool
+static Kiln.CarryStyle.operator ==(Kiln.CarryStyle? left, Kiln.CarryStyle? right) -> bool
+static readonly Kiln.CarryStyle.Bow -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.DualWield -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.GreatSword -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.None -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.SingleAndShield -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.SingleNoShield -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.Staff -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.TwoHanded -> Kiln.CarryStyle!
+static readonly Kiln.CarryStyle.Wand -> Kiln.CarryStyle!
+Kiln.CreatureBlock.AddComponents.get -> System.Collections.Generic.IReadOnlyList<string!>?
+Kiln.CreatureBlock.AddComponents.init -> void
+Kiln.CreatureBlock.Tweak.get -> Kiln.FieldValues!
+Kiln.CreatureBlock.Tweak.init -> void
+Kiln.RecipeBlock.Unlock.get -> string?
+Kiln.RecipeBlock.Unlock.init -> void
+Kiln.BlendSpace.Nested.get -> System.Collections.Generic.IDictionary<string!, Kiln.BlendSpace!>!
+Kiln.BlendSpace.Nested.init -> void
+Kiln.BlendSpace.Smoothing.get -> double?
+Kiln.BlendSpace.Smoothing.init -> void
+Kiln.Clip.BlendCurve.get -> string?
+Kiln.Clip.BlendCurve.init -> void
+Kiln.Clip.Sync.get -> bool?
+Kiln.Clip.Sync.init -> void
+Kiln.PetBlock.AlsoTakes.get -> System.Collections.Generic.IReadOnlyList<Kiln.PartRef<Kiln.CreatureBlock!>!>!
+Kiln.PetBlock.AlsoTakes.init -> void
+Kiln.FoeSight
+Kiln.FoeSightFactor
+Kiln.FoeSightFactor.<Clone>$() -> Kiln.FoeSightFactor!
+Kiln.FoeSightFactor.Equals(Kiln.FoeSightFactor? other) -> bool
+Kiln.FoeSightFactor.Factor.get -> double
+Kiln.FoeSightFactor.Factor.init -> void
+Kiln.FoeSightFactor.FoeSightFactor() -> void
+Kiln.FoeSightFactor.Mine.get -> double?
+Kiln.FoeSightFactor.Mine.init -> void
+Kiln.FoeSightFactor.MineSeconds.get -> double?
+Kiln.FoeSightFactor.MineSeconds.init -> void
+Kiln.FoeSightFactor.Seconds.get -> double?
+Kiln.FoeSightFactor.Seconds.init -> void
+override Kiln.FoeSightFactor.Equals(object? obj) -> bool
+override Kiln.FoeSightFactor.GetHashCode() -> int
+override Kiln.FoeSightFactor.ToString() -> string!
+static Kiln.FoeSight.Available.get -> bool
+static Kiln.FoeSight.Of(Kiln.EntityId seen) -> Kiln.FoeSightFactor!
+static Kiln.FoeSight.Reset(Kiln.EntityId seen) -> void
+static Kiln.FoeSight.Set(Kiln.EntityId seen, double factor, double seconds = 0) -> void
+static Kiln.FoeSightFactor.operator !=(Kiln.FoeSightFactor? left, Kiln.FoeSightFactor? right) -> bool
+static Kiln.FoeSightFactor.operator ==(Kiln.FoeSightFactor? left, Kiln.FoeSightFactor? right) -> bool
+Kiln.Clip.Timed.get -> bool?
+Kiln.Clip.Timed.init -> void
+Kiln.ModelChainBlock.Colliders.get -> System.Collections.Generic.IReadOnlyList<Kiln.ClothColliderBlock!>!
+Kiln.ModelChainBlock.Colliders.init -> void

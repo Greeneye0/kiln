@@ -43,6 +43,40 @@ public sealed class PetsFakeTests
     }
 
     [Fact]
+    public void A_test_puts_a_pets_body_to_sleep_or_rides_it_and_sees_its_order_wait_and_end()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        var a = HarnessPets.Character(20);
+        var ada = kiln.Pets.Join(a, new WorldPosition(10, 0, 10));
+        Assert.True(kiln.Run(() => Kiln.Pets.Define(new PetDefinition { Id = "kit-test:hound", Creature = "game:enemy_wildbeast_wolf" })).Ok);
+        var pet = Settle(kiln, () => Kiln.Pets.Grant(ada, "kit-test:hound", PetRequest.New())).Pet!.Id;
+        Assert.True(Settle(kiln, () => Kiln.Pets.Summon(ada, pet, PetRequest.New())).Ok);
+        var told = new List<PetOrderState>();
+        using var sub = Events.On<PetOrderStateChangedEvent>(e => told.Add(e.Change.After.OrderState));
+        PetOrderState Doing() => kiln.Pets.Of(a).Single().OrderState;
+        Assert.Equal(PetOrderState.CarriedOut, Doing());
+
+        kiln.Pets.SetAsleep(pet);
+        kiln.Step(2);
+        Assert.Equal(PetOrderState.WaitingForBody, Doing());   // nothing moves it while nobody is near
+        var stay = Settle(kiln, () => Kiln.Pets.Command(ada, pet, PetOrder.Stay, EntityRef.None, PetRequest.New()));
+        Assert.Equal(PetOrderState.WaitingForBody, stay.Pet!.OrderState);
+        kiln.Pets.SetAsleep(pet, false);
+        kiln.Step(2);
+        Assert.Equal(PetOrderState.CarriedOut, Doing());
+
+        kiln.Pets.SetRidden(pet);
+        kiln.Step(2);
+        Assert.Equal(PetOrderState.WaitingUnderRide, Doing());
+        kiln.Pets.SetRidden(pet, false);
+        kiln.Step(2);
+        Assert.Equal(PetOrderState.CarriedOut, Doing());
+        Assert.Equal([PetOrderState.WaitingForBody, PetOrderState.CarriedOut, PetOrderState.WaitingUnderRide, PetOrderState.CarriedOut], told);
+        Assert.Throws<ArgumentException>(() => kiln.Pets.SetAsleep(PetId.None));
+    }
+
+    [Fact]
     public void A_feed_taming_takes_the_selected_bait_and_tames_on_the_kits_world()
     {
         using var kiln = new KilnHarness();

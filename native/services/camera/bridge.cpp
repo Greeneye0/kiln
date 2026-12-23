@@ -2,6 +2,8 @@
 #include "bridge.h"
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
+#include <cstring>
 #include <limits>
 #include <mutex>
 #include <utility>
@@ -50,10 +52,12 @@ KilnOwner TransportBinding::Call::owner() const { return state_ ? state_->owner 
 uint64_t TransportBinding::Call::generation() const { return state_ ? state_->generation : 0; }
 
 KilnResult TransportBinding::bind(KilnOwner owner, const KilnCameraTransport* table) {
-    if (!owner || !table || table->header.size < sizeof(KilnCameraTransport) || table->header.version != 1 ||
+    if (!owner || !table || table->header.size < offsetof(KilnCameraTransport, kick) || table->header.version != 1 ||
         !table->submit || !table->caps || !table->retire) return KILN_ERR_INVALID_ARGUMENT;
     // Copy exactly the known prefix, never an advertised tail. The caller may discard its stack table on return.
-    KilnCameraTransport copy = *table;
+    KilnCameraTransport copy{};
+    std::memcpy(&copy, table, offsetof(KilnCameraTransport, kick));
+    if (table->header.size >= sizeof copy) copy.kick = table->kick;  // else a bridge without kicks
     copy.header.size = sizeof(KilnCameraTransport);
     std::lock_guard<std::mutex> lock(state_->mutex);
     if (state_->owner) return KILN_ERR_INVALID_ARGUMENT;
@@ -138,7 +142,8 @@ namespace {
 std::mutex g_self_m;
 RemoteBackend* g_self = nullptr;
 
-constexpr uint64_t kLocalParts = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE;
+constexpr uint64_t kLocalParts = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE |
+                                 KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_KICK | KILN_CAMERA_CAP_LOCAL_TILT;
 }  // namespace
 
 RemoteBackend::RemoteBackend(Core* core) : core_(core) {
@@ -249,6 +254,23 @@ bool RemoteBackend::known(KilnCameraLease lease, KilnOwner* author, uint32_t* ep
             seen = true;
         }
     return seen;
+}
+
+uint32_t RemoteBackend::kick(KilnOwner owner, KilnCameraLease lease, const KilnCameraKick& kick) {
+    {
+        // only behind a request that went out: one that still waits here has no view to push
+        std::lock_guard<std::mutex> lock(m_);
+        KilnOwner author = 0;
+        uint32_t epoch = 0;
+        uint64_t revision = 0;
+        if (!known(lease, &author, &epoch, &revision)) return KILN_CAMERA_REASON_UNKNOWN_LEASE;
+    }
+    const auto call = binding_.acquire();
+    if (!call) return KILN_CAMERA_REASON_PEER_UNAVAILABLE;
+    if (!call.table()->kick) return KILN_CAMERA_REASON_CLIENT_CAPABILITY;
+    uint32_t reason = KILN_CAMERA_REASON_NONE;
+    if (call.table()->kick(owner, lease, &kick, &reason) != KILN_OK) return KILN_CAMERA_REASON_PEER_UNAVAILABLE;
+    return reason <= KILN_CAMERA_REASON_BODY_TOO_LARGE ? reason : static_cast<uint32_t>(KILN_CAMERA_REASON_PEER_UNAVAILABLE);
 }
 
 bool RemoteBackend::release(KilnCameraLease lease, uint64_t revision) {

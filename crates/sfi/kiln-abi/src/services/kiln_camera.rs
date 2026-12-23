@@ -8,14 +8,23 @@ pub type KilnCameraChanged = Option<unsafe extern "C" fn(*const KilnCameraChange
 pub const KILN_CAMERA_AIM_TOO: i32 = 2;
 pub const KILN_CAMERA_ALREADY_ENDED: i32 = 2;
 pub const KILN_CAMERA_APPLIED: i32 = 1;
+pub const KILN_CAMERA_CAP_LOCAL_CLOSER: u64 = 512;
 pub const KILN_CAMERA_CAP_LOCAL_FOV: u64 = 4;
+pub const KILN_CAMERA_CAP_LOCAL_KICK: u64 = 2048;
+pub const KILN_CAMERA_CAP_LOCAL_MOTION: u64 = 1024;
 pub const KILN_CAMERA_CAP_LOCAL_POSE: u64 = 2;
 pub const KILN_CAMERA_CAP_LOCAL_PROFILE: u64 = 8;
 pub const KILN_CAMERA_CAP_LOCAL_SHAKE: u64 = 16;
+pub const KILN_CAMERA_CAP_LOCAL_TILT: u64 = 4096;
 pub const KILN_CAMERA_CAP_REMOTE: u64 = 64;
 pub const KILN_CAMERA_CAP_RENDERED_SNAPSHOT: u64 = 32;
 pub const KILN_CAMERA_CAP_RESOURCE_PROFILE: u64 = 128;
 pub const KILN_CAMERA_CAP_SERVER_MODE: u64 = 1;
+pub const KILN_CAMERA_CLOSER_BALL_METRES: f32 = 0.3;
+pub const KILN_CAMERA_CLOSER_IN_MS: u32 = 50;
+pub const KILN_CAMERA_CLOSER_LEAST_METRES: f32 = 1.5;
+pub const KILN_CAMERA_CLOSER_OUT_MS: u32 = 600;
+pub const KILN_CAMERA_COLLISION_CLOSER: i32 = 1;
 pub const KILN_CAMERA_COLLISION_NONE: i32 = 0;
 pub const KILN_CAMERA_COMMIT_CLIENT_FRAME: i32 = 2;
 pub const KILN_CAMERA_COMMIT_NONE: i32 = 0;
@@ -38,6 +47,10 @@ pub const KILN_CAMERA_END_WORLD_STOPPED: i32 = 5;
 pub const KILN_CAMERA_FIXED_WORLD: i32 = 2;
 pub const KILN_CAMERA_FOLLOW_HEADING: i32 = 1;
 pub const KILN_CAMERA_FREE_ORBIT: i32 = 0;
+pub const KILN_CAMERA_LEASE_ACTIVE: i32 = 2;
+pub const KILN_CAMERA_LEASE_ENDING: i32 = 3;
+pub const KILN_CAMERA_LEASE_PENDING: i32 = 1;
+pub const KILN_CAMERA_LEASE_UPDATE_PENDING: i32 = 1;
 pub const KILN_CAMERA_LENS: i32 = 16;
 pub const KILN_CAMERA_LENS_CONSTANT: i32 = 1;
 pub const KILN_CAMERA_LENS_KEYS: i32 = 2;
@@ -45,7 +58,9 @@ pub const KILN_CAMERA_LENS_NONE: i32 = 0;
 pub const KILN_CAMERA_LOCAL_VISUAL: i32 = 2;
 pub const KILN_CAMERA_MAX_DURATION_MS: u32 = 120000;
 pub const KILN_CAMERA_MAX_KEYS: u32 = 256;
+pub const KILN_CAMERA_MAX_KICKS: u32 = 16;
 pub const KILN_CAMERA_MAX_PENDING: u32 = 64;
+pub const KILN_CAMERA_MAX_SPEED_ROWS: u32 = 16;
 pub const KILN_CAMERA_MAY_HAVE_APPLIED: i32 = 1;
 pub const KILN_CAMERA_MODE: i32 = 1;
 pub const KILN_CAMERA_PATH: i32 = 2;
@@ -80,6 +95,7 @@ pub const KILN_CAMERA_REASON_TRANSPORT_TIMEOUT: i32 = 15;
 pub const KILN_CAMERA_REASON_UNKNOWN_LEASE: i32 = 3;
 pub const KILN_CAMERA_REASON_WRONG_ENDPOINT: i32 = 5;
 pub const KILN_CAMERA_REMOTE_VISUAL: i32 = 3;
+pub const KILN_CAMERA_REQUEST_V1_BYTES: u32 = 128;
 pub const KILN_CAMERA_RESTART_TIMELINE: i32 = 1;
 pub const KILN_CAMERA_SERVER_MODE: i32 = 1;
 pub const KILN_CAMERA_SERVICE: &[u8] = b"kiln.camera\0";
@@ -91,6 +107,7 @@ pub const KILN_CAMERA_TRANSITION_NONE: i32 = 0;
 pub const KILN_CAMERA_UPDATED: i32 = 2;
 pub const KILN_CAMERA_VERSION: u32 = 1;
 pub const KILN_CAMERA_VISUAL_ONLY: i32 = 0;
+pub const KILN_CAMERA_VISUAL_V1_BYTES: u32 = 96;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -133,6 +150,54 @@ pub struct KilnCameraShake {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnCameraCloser {
+    pub ball_metres: f32,
+    pub least_metres: f32,
+    pub in_ms: u32,
+    pub out_ms: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnCameraSpeedRow {
+    pub speed: f32,
+    pub metres: f32,
+    pub degrees: f32,
+    pub tremble_metres: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnCameraMotion {
+    pub speed_row_count: u32,
+    pub speed_ease_ms: u32,
+    pub lead_seconds: f32,
+    pub lead_most_metres: f32,
+    pub lead_ease_ms: u32,
+    pub tremble_hz: f32,
+    pub speed_rows: [KilnCameraSpeedRow; 16],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnCameraTilt {
+    pub degrees_per_turn_rate: f32,
+    pub most_degrees: f32,
+    pub ease_ms: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnCameraKick {
+    pub size: u32,
+    pub metres: [f32; 3],
+    pub rise_ms: u32,
+    pub fall_ms: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnCameraRequest {
     pub size: u32,
     pub parts: u32,
@@ -152,6 +217,9 @@ pub struct KilnCameraRequest {
     pub shake: KilnCameraShake,
     pub key_count: u32,
     pub keys: *const KilnCameraKey,
+    pub closer: KilnCameraCloser,
+    pub motion: KilnCameraMotion,
+    pub tilt: KilnCameraTilt,
 }
 
 #[repr(C)]
@@ -203,6 +271,29 @@ pub struct KilnCameraVisual {
     pub aspect: f32,
     pub near_plane: f32,
     pub far_plane: f32,
+    pub held_closer_metres: f32,
+    pub target_speed: f32,
+    pub target_turn_rate: f32,
+    pub tilt_degrees: f32,
+    pub kick_metres: [f32; 3],
+    pub reserved2: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnCameraLeaseInfo {
+    pub size: u32,
+    pub state: u32,
+    pub endpoint: u32,
+    pub player_entity: u32,
+    pub local_generation: u32,
+    pub flags: u32,
+    pub owner: KilnOwner,
+    pub lease: KilnCameraLease,
+    pub revision: u64,
+    pub elapsed_ms: u32,
+    pub reserved: u32,
+    pub request: KilnCameraRequest,
 }
 
 #[repr(C)]
@@ -212,6 +303,7 @@ pub struct KilnCameraTransport {
     pub submit: Option<unsafe extern "C" fn(KilnOwner, u32, KilnCameraLease, u64, *const KilnCameraRequest, KilnCameraDone, *mut core::ffi::c_void) -> KilnResult>,
     pub caps: Option<unsafe extern "C" fn(KilnEntity, *mut u64) -> KilnResult>,
     pub retire: Option<unsafe extern "C" fn(KilnOwner)>,
+    pub kick: Option<unsafe extern "C" fn(KilnOwner, KilnCameraLease, *const KilnCameraKick, *mut u32) -> KilnResult>,
 }
 
 #[repr(C)]
@@ -228,4 +320,7 @@ pub struct KilnCameraApi {
     pub bind_transport: Option<unsafe extern "C" fn(KilnOwner, *const KilnCameraTransport) -> KilnResult>,
     pub unbind_transport: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
     pub transport_ended: Option<unsafe extern "C" fn(KilnOwner, KilnCameraLease, u64, u32, u32, KilnStr) -> KilnResult>,
+    pub lease_info: Option<unsafe extern "C" fn(KilnCameraLease, *mut KilnCameraLeaseInfo, *mut KilnCameraKey, u32) -> KilnResult>,
+    pub leases_of: Option<unsafe extern "C" fn(u32, KilnEntity, *mut KilnCameraLease, u32, *mut u32) -> KilnResult>,
+    pub kick: Option<unsafe extern "C" fn(KilnOwner, KilnCameraLease, *const KilnCameraKick, *mut u32) -> KilnResult>,
 }

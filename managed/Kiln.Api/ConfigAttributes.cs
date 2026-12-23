@@ -258,6 +258,14 @@ public sealed class PersonalAttribute(string? why = null) : Attribute
 {
     /// <summary>The reason as given, trimmed; "" when there is none.</summary>
     public string Why { get; } = why?.Trim() ?? "";
+
+    /// <summary>The server this player joins may read the entry (<see cref="ConfigFile.PlayerValue"/>): the player's game
+    /// sends its value there when they join and when it changes. Nothing else leaves their PC; without this nothing does.
+    /// A text entry carries what the player typed, so mark single entries, not a whole class. What arrives is the player's
+    /// word: for their comfort, not for a rule.
+    /// The innermost <c>[Personal]</c> counts (entry, then section, then config class). docs/kiln/config.md. Since
+    /// 0.2.0-dev.33.28.</summary>
+    public bool ServerReads { get; set; }
 }
 
 /// <summary>Not part of the config file.</summary>
