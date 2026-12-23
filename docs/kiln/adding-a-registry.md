@@ -87,8 +87,8 @@ would change nothing, so it is refused.
 
 ### 2.2 Schema rows and registrygen
 
-- Add `schema/registry/<r>.json` (`registrySchema: 1`, `version: "0.1.0"`, `stability: "experimental"`,
-  `experimentalId: "KILNX031"`, `ids` rule text, `fields`). Kiln words only: registrygen refuses game type names, `keen::`
+- Add `schema/registry/<r>.json` (`registrySchema: 1`, `ids` rule text, `fields`; a new registry may start at `version: "0.1.0"` with
+  `stability: "experimental"` and an `experimentalId` of its own, or be stable at `1.0.0` from its first release). Kiln words only: registrygen refuses game type names, `keen::`
   names and hex offsets (`GAME_WORDS`, registrygen.py).
 - Every number gets a range that fits its storage (ruled after the first IR review);
   every leaf has `applies` (its own or its parent's); ops must fit the type (`OPS_FOR`).
@@ -314,7 +314,7 @@ registry over one needs no kiln.content kind:
 
 - Generated: `Kiln.Registry/Generated/<R>.gen.cs` and the catalog. Hand-written: the registry property on `RegistryStage`
   (RegistryStage.cs:35-44: `RegistryEntries<TEntry>` for a keyed registry, a single entry for a singleton like balance).
-- New public lines go in `PublicAPI.Unshipped.txt` only, under KILNX031; no version bump (the coordinator bumps once).
+- New public lines go in `PublicAPI.Unshipped.txt` only (under the registry's id while it is experimental); no version bump (the coordinator bumps once).
 - Analyzers: KILN122 (declared points without an override) and KILN123 (invalid points) are registry-independent;
   nothing to add unless the registry brings a new authoring shape.
 - Offline authoring (`KilnHarness.Registry.Seed`/`Author`) is generic by registry name; add a TestKit case if the registry

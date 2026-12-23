@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "comment": "GemSample's tweak of a game gem as a registry edit (0.2.0-dev.32, experimental): the Gem of Bleeding's bleed lasts 1.5 times as long (9 s at the gem's first level instead of 6; the game still grows it with the gem's level). Before dev.32 this was the items section's impactValues.0x3ff81f2b (the data pack path keeps working). The new Gem of Deep Cuts in gems.json is a kiln.gamedata item of this mod, which the registry does not edit: its numbers stay in its own definition.",
+  "comment": "GemSample's tweak of a game gem as a registry edit (0.2.0-dev.32): the Gem of Bleeding's bleed lasts 1.5 times as long (9 s at the gem's first level instead of 6; the game still grows it with the gem's level). Before dev.32 this was the items section's impactValues.0x3ff81f2b (the data pack path keeps working). The new Gem of Deep Cuts in gems.json is a kiln.gamedata item of this mod, which the registry does not edit: its numbers stay in its own definition.",
   "registry": {
     "alter": [
       {

@@ -239,8 +239,8 @@ A wild dog, cat, goat, bunny, catdeer, turkey, yak, capybara or sanddigger tames
 
 Kiln does not change any of it. `NativeTaming.Read` shows where an animal is, the native events report progress and the
 tame, and `NativeTaming.PetStep(creature, player)` lets a server mod make a step for a player in game (the game counts
-it: lab-proven; a player who is not in game is refused, `OwnerOffline`). `PetStep(creature)`, with nobody named, is
-still experimental (KILNX002) until a real client shows the pet animation; opt in with `NoWarn` KILNX002.
+it: lab-proven; a player who is not in game is refused, `OwnerOffline`). `PetStep(creature)`
+makes the step with nobody named.
 
 `NativeTaming.PlaceBait` puts the animal's favourite bait in front of it or where you say. You get the bait's id only if
 this animal chooses it. The task can return none, for example if a player picks the bait up first. Your mod decides the

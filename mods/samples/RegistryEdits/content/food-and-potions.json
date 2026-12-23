@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "comment": "dev.32 (experimental, items 0.1.3): an item's own numbers as registry fields. Black coffee's buff lasts 90 minutes instead of 55 and gives 20 more maximum stamina; the T4 health potion heals 1000 instead of 800 (a whole number: a fraction would be refused); the Gem of Burning burns 2 more per tick and twice as long. Each takes effect at the next use, or for the gem when its weapon is next equipped or taken into the hand. Docs: docs/kiln/modding/registries/README.md.",
+  "comment": "dev.32 (items 0.1.3): an item's own numbers as registry fields. Black coffee's buff lasts 90 minutes instead of 55 and gives 20 more maximum stamina; the T4 health potion heals 1000 instead of 800 (a whole number: a fraction would be refused); the Gem of Burning burns 2 more per tick and twice as long. Each takes effect at the next use, or for the gem when its weapon is next equipped or taken into the hand. Docs: docs/kiln/modding/registries/README.md.",
   "registry": {
     "alter": [
       { "registry": "items", "select": "game:food_t6_dish_hydration_coffeeblack", "field": "buff.duration", "op": 5400 },

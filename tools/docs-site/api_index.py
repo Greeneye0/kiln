@@ -109,7 +109,7 @@ SERVICES = {
                   ["api-world.md", "world-programs.md"], ["typegen.md", "services/types.md", "modding/ecs-programs.md"]),
     "Kiln.Gameplay": ("Gameplay", "Player and world interaction events, protection zones, offers", ["api-world.md", "gameplay.md"],
                       ["services/gameplay.md", "modding/offers.md"]),
-    "Kiln.Gate": ("Gate", "The Gate: every game value by registry field and key; one-time writes, holds, actions, frame leases, the raw tier (experimental, KILNX032)",
+    "Kiln.Gate": ("Gate", "The Gate: every game value by registry field and key; one-time writes, holds, actions, frame leases, the raw tier",
                   [], ["services/gate.md", "modding/manifest.md"]),
     "Kiln.Hooks": ("Hooks", "Hooks (advanced tier): detours, symbols, memory, the game's original code", ["api-hooks.md"], ["services/hooks.md", "hooks.md"]),
     "Kiln.Items": ("Items", "Items in inventories: give, take, move, equip, gear state, rarity and upgrades, exact costs with receipts (ItemCosts)", ["api-items.md", "api-gear.md"],

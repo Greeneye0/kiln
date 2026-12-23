@@ -79,9 +79,9 @@ if (!r.Ok) c.Reply($"not equipped: {r.Reason}");                                
   builds carry their full version (`0.2.0-dev.32.9`). Declare the lowest mod API the mod needs in `apiVersion`: a bare
   version admits that API or later. Anything new in dev.32.9 needs `"apiVersion": "0.2.37"` ([manifest.md](manifest.md)).
 - **`[Experimental]` ids:** `KILNX001` lab and test members (hidden; a build error unless the project adds it to
-  `NoWarn`), `KILNX002` API not yet proven in a real client; `KILNX031` registries, `KILNX032` the Gate, `KILNX033` the
-  game-look UI (UiKit, widget set, menu sections). Each needs its own opt-in, such as
-  `<NoWarn>$(NoWarn);KILNX033</NoWarn>`, and none is covered by the additive-API promise.
+  `NoWarn`), `KILNX002` API not yet proven in a real client, `KILNX037` character looks. Each needs its own opt-in, such as
+  `<NoWarn>$(NoWarn);KILNX037</NoWarn>`, and none is covered by the additive-API promise. `KILNX031` (registries),
+  `KILNX032` (the Gate), `KILNX033` (game-look UI) and `KILNX034` (spell preview numbers) are normal API since 1.0.0.
   The task-thread world reads and writes (`WorldConcurrent` and its types) first shipped in dev.29.18 under
   `KILNX003`. Since 0.2.0-dev.30.7, mod API 0.2.16 (no longer experimental). No opt-in is needed now.
   dev.28's `KILNX028` (capacity types) is not needed from dev.29 on.
@@ -148,7 +148,7 @@ look a type up here before you guess its entry.
 | `Creatures` | `Creatures`, `CreatureVariants`, `Arsenals`, `Villagers`; the plain members of `Is` and `Act` |
 | `Game` | `Ecs`: a typed struct for each game component and event (generated per game build; Kiln.Game) |
 | `Gameplay` | `Gameplay`, `Offers` |
-| `Gate` | `Gate`, `GateField<T>`, `GateTransaction`, `GateActions`; experimental (`KILNX032`) |
+| `Gate` | `Gate`, `GateField<T>`, `GateTransaction`, `GateActions` |
 | `Hooks` | `Hooks`, `Symbols`, `Memory`, `OriginalCode`, `Keep` |
 | `Items` | `Items`, `Gear`, `ItemInfo`, `ItemRarity`, `ItemCategory`, `EquipmentSlot`, `InventorySlot`, `GearState`, `GearResult`, `RarityUpgradeRule`, `UpgradeResult`, `EquipOptions`, `PlayerStorageAmmoOptions`; since dev.32 `ItemCosts`, `ItemSelection`, `CostReceipt` |
 | `Map` | `Map`, `MapMenu`, `MapActions`, `MapGameMenu`, `MapFog`, `MapGameMarkers` |
@@ -161,7 +161,7 @@ look a type up here before you guess its entry.
 | `Players` | `Players`, `Player`, `PlayerStates`, `Bans`, `PlayerCharacters` |
 | `Queries` | `Queries` |
 | `Quests` | `Quests`, `WorldProgress`, `Knowledge`, `Dialogues`, `Journal`, `NativeQuests`, `QuestInput` |
-| `Registry` | `Registries`, `RegistryViews`, `RegistrySchema`, `RegistryStage`, the entry types; experimental (`KILNX031`): [api-registry.md](api-registry.md). `Mod.OnRegistry`, `RegistryContext` and `RegistryEntryPoints` are Kiln.Api |
+| `Registry` | `Registries`, `RegistryViews`, `RegistrySchema`, `RegistryStage`, the entry types: [api-registry.md](api-registry.md). `Mod.OnRegistry`, `RegistryContext` and `RegistryEntryPoints` are Kiln.Api |
 | `Rules` | `Rules`, `NoClip`, `Creative` |
 | `Saves` | `Saves`, `WorldData`, `PlayerData`, `EntityData`, `InstanceData`, `CharacterData` |
 | `Settings` | `Settings` |
@@ -173,7 +173,7 @@ look a type up here before you guess its entry.
 | `Terrain` | `Terrain` |
 | `Time` | `Time` |
 | `Tools` | `TerrainToolAction`, `TerrainToolMode`, `ToolMaterials`, `ToolMaterialSnapshot` |
-| `Ui` | `Ui` (`Ui.Menus`, `Ui.Screens`, `Ui.Crafting`, `Ui.Inventory`, `Ui.Tooltip`, `Ui.Values`, `Ui.World`, `Ui.DamageNumbers`, `Ui.EnemyBars`), `DamageNumberEvent`, `DamageNumberSnapshot` (dev.32.30), `EnemyBarKind`, `EnemyBarSnapshot` (dev.32.34), `UiCharacterPreview`, `Hud`, `KeyBindings`, `KeyInput`, `KeyChord`, `UiText`, `UiDraw`, `StatusLines`, `Color`, `SlotMark`, `ToolInput` (dev.32.16); experimental (`KILNX033`): `UiKit`, `ModIcons`, `UiGameArt`, `UiGameLook` |
+| `Ui` | `Ui` (`Ui.Menus`, `Ui.Screens`, `Ui.Crafting`, `Ui.Inventory`, `Ui.Tooltip`, `Ui.Values`, `Ui.World`, `Ui.DamageNumbers`, `Ui.EnemyBars`), `DamageNumberEvent`, `DamageNumberSnapshot` (dev.32.30), `EnemyBarKind`, `EnemyBarSnapshot` (dev.32.34), `UiCharacterPreview`, `Hud`, `KeyBindings`, `KeyInput`, `KeyChord`, `UiText`, `UiDraw`, `StatusLines`, `Color`, `SlotMark`, `ToolInput` (dev.32.16), `UiKit`, `ModIcons`, `UiGameArt`, `UiGameLook` |
 | `Vfx` | `Vfx`, `ScreenEffects` |
 | `Visuals` | `Visuals`, `VisualSlot`, `VisualOverride`, `VisualOverrideFlags` (dev.32.30) |
 | `World` | `World`, `WorldConcurrent`, `ComponentChanges`, `Teleport`, `Nearby` |

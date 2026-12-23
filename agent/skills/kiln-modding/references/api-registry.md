@@ -3,13 +3,12 @@
 Part of the mod API guides ([api.md](api.md) is the index). Here: what a registry is, the registries and what each one holds,
 the three ways to edit one (a data pack's `registry` section, `Mod.OnRegistry`, `Registries.Change`), when an edit takes effect,
 re-authoring a pass when settings change (`Registries.Reauthor`), the per-call edit cap, the read-only views over everything else,
-and what a joined player sees. **Experimental (`KILNX031`)**: the shape may change in any release until a registry is marked
-stable; at API 1.0.0 the stable ones are frozen (additive only). [api-index/INDEX.md](api-index/INDEX.md) leaves experimental API
-out: registries, the Gate, UiKit and the widget set. For registries, read `docs/kiln/modding/registries/README.md` and the linked
+and what a joined player sees. Every registry is stable and frozen since mod API 1.0.0 (additive only). The signatures are in
+[api-index/INDEX.md](api-index/INDEX.md). For what a field means, read `docs/kiln/modding/registries/README.md` and the linked
 per-registry pages (every field, its type, range, when it applies and what a joined client sees), or `RegistrySchema` in code.
 The Gate and UI guides are in [docs-map.md](docs-map.md).
 
-- Assembly: `Registry` in `KilnServices`, plus `<NoWarn>$(NoWarn);KILNX031</NoWarn>`. `Mod.OnRegistry`, `RegistryContext` and
+- Assembly: `Registry` in `KilnServices` (before 1.0.0 also `<NoWarn>$(NoWarn);KILNX031</NoWarn>`). `Mod.OnRegistry`, `RegistryContext` and
   `[RegistryEntryPoints]` are Kiln.Api (always there).
 - Pages: `docs/kiln/modding/registries/README.md`, `views.md`, `docs/kiln/services/registry.md`, wiki
   https://frostdev.io/kiln/wiki/registries, `new-registries`, `loot-rules`. Samples: `RegistryEdits` (C# and a data pack),
@@ -55,11 +54,11 @@ the game's entries, `<your mod id>:<name>` for yours (`game` and `kiln` are rese
 | `lootRules` (dev.32) | one, `game:loot` | `rarityWeights.common` to `.legendary`: the world-wide rarity weights | no |
 | `randomLoot` (dev.32) | every random loot table (`game:labels_<8 hex>`, `game:world_<8 hex>_<8 hex>`) | `level`, `levelOffset`, `levelOffsetRange`, `rarity.<rarity>.mode` and `.weight` | no |
 | `difficultyPresets`, `difficultyUi`, `fog`, `mapZoom`, `intro`, `mapMarkerLooks` (dev.32.2) | the four world-setting presets; the settings menu's slider steps; the fog's look; the map's zoom levels; the start-up timing; how the map treats each marker kind. The last five are client-authored: each player's own game (restart) | fields, lists | no |
-| `assets` (dev.32, KILNX032) | the Gate's asset registry: references to the game's and mods' models, textures, sounds, ... with their layers | `override` through Kiln.Gate | no |
+| `assets` (dev.32) | the Gate's asset registry: references to the game's and mods' models, textures, sounds, ... with their layers | `override` through Kiln.Gate | no |
 | `<mod>:<name>`, `kiln:<name>` | a registry a mod declares (`registries/<name>.json`, `Registries.Declare`), and Kiln's own data (`kiln:rarityRolls`, `kiln:lootTables`, ...) | as its declaration says | no |
 
 The client-owned kinds (`localCamera`, `localScreen`, `localAudio`, ...) and the instance registries (`creatureState`, `itemState`,
-...) belong to the Gate (KILNX032), not to this stage: you read them with `Gate.Read` and ask with `Gate.Act`. The table in
+...) belong to the Gate, not to this stage: you read them with `Gate.Read` and ask with `Gate.Act`. The table in
 `docs/kiln/modding/registries/README.md` ("Every registry") is the whole list with a page for each; it is the one to trust when a
 registry here is missing.
 

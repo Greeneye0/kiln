@@ -1,6 +1,6 @@
 # Registry views: one typed view over every registry and resource type
 
-Since 0.2.0-dev.32 (experimental, `KILNX031`). One read-only view over everything Kiln can name in the game's data:
+Since 0.2.0-dev.32. One read-only view over everything Kiln can name in the game's data:
 
 - **stable views** are the registries (`items`, `recipes`, `loot`, `drops`, `balance` and every registry a later schema
   adds): their fields read what the registry resolved, mapped and proven per game build as the registry is. They are written

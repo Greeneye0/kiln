@@ -157,14 +157,13 @@ Client, `Kiln.Ui`. See `docs/kiln/ui.md` under "Mod HUD panels" for separate pan
   label or calling covered providers. EMF's Lua lines and the game's own HUD are separate.
 
 ## Mod windows in the game's look and UiKit (dev.32.2+, UiKit dev.32.9+)
-Kiln.Ui, client. Experimental (`KILNX033`): opt in once with `<NoWarn>$(NoWarn);KILNX033</NoWarn>`; names, tokens and widget options
-can still change. A mod built with this kit asks for mod API 0.2.35 (the widget set) or 0.2.37 (`UiKit`), so an older Kiln refuses to
+Kiln.Ui, client. Normal API since 1.0.0 (before it, opt in once with `<NoWarn>$(NoWarn);KILNX033</NoWarn>`). A mod built with this kit asks for mod API 0.2.35 (the widget set) or 0.2.37 (`UiKit`), so an older Kiln refuses to
 load it instead of failing at the first call. Pages: `docs/kiln/modding/game-look-ui.md` (the guide), `docs/kiln/modding/ui-kit.md`,
 `docs/kiln/modding/mod-icons.md`; `docs/kiln/kiln-menu.md` shows players the menu. Not yet seen in a real game with a mod's own page.
 - **The window.** A `Ui.Window` or `Ui.Screen` of a mod built for 0.2.35 or later gets the game's frame, a title row with a close
   button, a solid reading surface, the world dimmed and blurred behind it (`UiWindowOptions.Backdrop = false` keeps it sharp,
   `TitleBar = false` drops the title row) and the player's UI scale. dev.32.37+: the title row shows the mod's own icon
-  (`UiWindowOptions.TitleMark` / `UiScreenOptions.TitleMark`, KILNX033, default `UiTitleMark.OwnerIcon`; Kiln's mark when the
+  (`UiWindowOptions.TitleMark` / `UiScreenOptions.TitleMark`, default `UiTitleMark.OwnerIcon`; Kiln's mark when the
   mod has no icon; a default change, no rebuild needed); `TitleMark = UiTitleMark.KilnMark` keeps Kiln's mark, `UiTitleMark.Of(image)` or a `UiImage` shows any
   image while it lives (Kiln does not own it), `UiTitleMark.Of(ModIcons.Of(id))` another mod's picture. Plain ImGui drawn inside takes the look's colours and font:
   `ui.TokenLook()`. Leave `Style` at `UiStyle.Player` and define no theme: a custom `UiThemeSpec` takes the frame away. A screen's
@@ -183,7 +182,7 @@ load it instead of failing at the first call. Pages: `docs/kiln/modding/game-loo
   becomes a Settings form with no code; `Ui.AddSettingsActions(modId, new UiSettingsActions { ... })` adds a row of buttons under it.
   `Ui.AddMenuSection(modId, new UiMenuSection { Title, Draw, ... })` (mod API 0.2.36) adds a page of your own to the menu's rail: two
   per mod, refused with a reason on the handle (`Added`, `RefusedReason`) and never thrown; `Ui.OpenMenuSection(modId)` opens it.
-  `Ui.OpenSettings(modId)` (experimental `KILNX033`) opens the menu's **Settings** section on your mod's settings form (the directory with no mod
+  `Ui.OpenSettings(modId)` opens the menu's **Settings** section on your mod's settings form (the directory with no mod
   named; false when the mod has nothing in Settings or the overlay is unavailable). `await Ui.Confirm(title, body, yes, no, token)` asks a yes or no (the safe choice focused). `Ui.OpenEntityScreen`,
   `Ui.CreateCharacterPreview` and `Ui.CharacterPreviewCapability` open the game's own screens and draw a character (check their
   capabilities first). Since 0.2.0-dev.32.30, `UiCharacterPreview.Rotation` gets or sets the preview's yaw angle in radians from
@@ -204,8 +203,8 @@ load it instead of failing at the first call. Pages: `docs/kiln/modding/game-loo
   numbers of your own.
 - **Never ship the game's art.** The font, UI textures, sounds and glyphs are read from the player's own game while it runs; where
   one cannot be read, the kit draws Kiln's flat fallback.
-- `UiKit`, the widget set and the game look are left out of [api-index/](api-index/INDEX.md) (experimental): read the pages above and
-  the XML docs of Kiln.Api. Sample (the repository's UI preview): `tools/ui-preview/Kiln.Ui.Preview/KitSample.cs`.
+- The signatures of `UiKit`, the widget set and the game look are in [api-index/](api-index/INDEX.md); how to use them is in the
+  pages above. Sample (the repository's UI preview): `tools/ui-preview/Kiln.Ui.Preview/KitSample.cs`.
 
 ## The game's key-hint bar and compass (dev.32.13+)
 Kiln.Ui, client only; not yet seen in a running game. Page: `docs/kiln/services/game-hud.md`.

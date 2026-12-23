@@ -6,5 +6,5 @@
   "side": "server",
   "clients": "kiln",
   "license": "MIT",
-  "description": "A data pack for the skills and stations registries (since 0.2.0-dev.32, KILNX031): Airborne Architect costs no skill points, every active skill costs one point less, and every recipe of the forge takes half as long. Kiln clients get the costs and durations from the server (their skill screen and crafting menu follow); vanilla clients show the game's numbers."
+  "description": "A data pack for the skills and stations registries (since 0.2.0-dev.32): Airborne Architect costs no skill points, every active skill costs one point less, and every recipe of the forge takes half as long. Kiln clients get the costs and durations from the server (their skill screen and crafting menu follow); vanilla clients show the game's numbers."
 }

@@ -30,7 +30,7 @@ keep `"advanced": true` in the authored manifest for those hosts. Check capabili
 
 | Surface | Tier | Notes |
 |---|---|---|
-| Registries: `schema/registry/*.json`, Kiln ids (`game:<stable name>`, `<mod>:<name>`), Kiln fields | Stable | experimental (KILNX031) until marked stable; then frozen |
+| Registries: `schema/registry/*.json`, Kiln ids (`game:<stable name>`, `<mod>:<name>`), Kiln fields | Stable | frozen since mod API 1.0.0 (additive only) |
 | `Kiln.Registry`: the typed entries, `RegistryStage` (and `Entries(name)`), `RegistrySchema`, `Registries.Change` / `Read` / `Ready` | Stable | [registries/README.md](registries/README.md) |
 | `Mod.OnRegistry`, `[RegistryEntryPoints]`, `RegistryContext` (Kiln.Api) | Stable | |
 | A data pack's `registry` section (`content/*.json`) | Stable | [registries/README.md](registries/README.md) |

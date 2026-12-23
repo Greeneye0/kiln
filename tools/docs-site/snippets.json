@@ -93,7 +93,7 @@
       "5": { "wrap": "method", "stubs": ["EntityId player"] }
     } },
     "docs/kiln/config.md": { "cover": "listed", "fences": {
-      "2": { "wrap": "file", "nowarn": ["KILNX033: the display tags are the in-game UI rebuild's experimental surface, as the page says"] },
+      "2": { "wrap": "file" },
       "3": { "wrap": "file" },
       "4": { "wrap": "file" }
     } },

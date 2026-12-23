@@ -17,14 +17,8 @@ docs; [ui.md](../ui.md) has the rest of Kiln.Ui (windows, screens, HUD lines, ke
 
 ## Opting in
 
-The new API is experimental while the rebuild settles: `[Experimental("KILNX033")]`, so the compiler stops at its first
-use until you opt in ([analyzers.md](analyzers.md#kilnx033)). Names and token sets can still change.
-
-```xml
-<PropertyGroup>
-  <NoWarn>$(NoWarn);KILNX033</NoWarn>
-</PropertyGroup>
-```
+The API is normal API since 1.0.0: nothing to opt into. An SDK before 1.0.0 stops at its first use until the project adds
+`KILNX033` to `NoWarn` ([analyzers.md](analyzers.md#kilnx033)).
 
 A mod built with the 0.2.0-dev.32.2 dev kit asks for mod API 0.2.35 (the 0.2.0-dev.32.9 kit asks for 0.2.37), so older
 Kilns refuse it. Nothing you already call changed its name or its arguments.
@@ -76,7 +70,7 @@ not suit your window.
 
 ### The title row's mark (since 0.2.0-dev.32.37)
 
-The picture at the start of the title row is `UiWindowOptions.TitleMark` / `UiScreenOptions.TitleMark` (KILNX033, a
+The picture at the start of the title row is `UiWindowOptions.TitleMark` / `UiScreenOptions.TitleMark` (a
 `UiTitleMark`; GitHub issue 256):
 
 **The default changed in 0.2.0-dev.32.37:** a mod whose windows wear the frame and that ships an icon now shows its icon
@@ -857,7 +851,7 @@ caption only shows while a mod has a section; without one the rail is the six se
 - **Opening it.** `Ui.OpenMenuSection(modId)` opens the menu on your first section, `Ui.OpenMenuSection(modId, "map",
   "place:12")` on the section `"map"` with a target its `Open` callback handles (push a route, select a row). False when
   the mod has no such section.
-- **Opening the Settings section.** `Ui.OpenSettings(modId)` (experimental `KILNX033`) opens the menu on **Settings** — on your mod's settings form
+- **Opening the Settings section.** `Ui.OpenSettings(modId)` opens the menu on **Settings** — on your mod's settings form
   when it has something there (a typed config, a page of its own, an action row, or EMF settings; false and nothing opens
   when it has none or Kiln's overlay is unavailable), on the directory with no mod named (`Ui.OpenSettings()`). Your own rail
   sections open with `Ui.OpenMenuSection`.

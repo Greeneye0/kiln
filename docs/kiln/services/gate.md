@@ -12,7 +12,7 @@ native mods and hosted loaders read and write through the Gate (directly, throug
 became a front-end of it). The Gate holds the policy: owners, order, the queue, holds, the journal, removal, the report,
 budgets and sides. It knows no game layout.
 
-## From C# (`Kiln.Gate`, experimental KILNX032)
+## From C# (`Kiln.Gate`)
 
 A field, a key and a value. Every call answers with a result to check; nothing here throws for a refusal.
 

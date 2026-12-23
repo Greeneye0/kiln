@@ -165,7 +165,7 @@ result; new submissions after the stop are refused as unavailable rather than le
 A request and a catch-up belong to the character that plays the entity when they are made: if it leaves first, they end with
 "player left", also when another character gets the same entity right after.
 
-### The journal on a joined client (since 0.2.0-dev.33.17, experimental)
+### The journal on a joined client (since 0.2.0-dev.33.17)
 Everything above reads the server world, so it works on a dedicated server or the host. A client that joined someone
 else's server has no server world, but the game keeps its own copy of the knowledge its journal shows (the client
 world's `G38Knowledge`, filled from what the server sends). `LocalJournal` reads that copy through the client's own
@@ -174,7 +174,6 @@ Minimap). A client-only mod can show what the player has found without a server 
 to the server, and the client only sees what the server has sent it.
 
 ```csharp
-#pragma warning disable KILNX002   // or <NoWarn>$(NoWarn);KILNX002</NoWarn> in the project
 using Kiln;
 
 // once (any thread): the requirements to follow, in the order the states come back
@@ -229,8 +228,8 @@ when the states change. A new version with identical answers leaves the revision
 It works the same on a hosting client: there it reads the host's own client copy, not the server world. How the
 client's code was found, and the static proof on every client build: [docs/re/quests.md](../../re/quests.md) "The
 joined client's journal". The C side: `KilnKnowledgeApi.local_watch` / `local_read` / `local_unwatch` (appended at 336
-in 0.2.0-dev.33.17; check `header.size` first). Experimental (`KILNX002`, [analyzers](../modding/analyzers.md#kilnx002)):
-it matches every client build's code. In the game (Maskinen's check, 0.2.0-dev.33.24, game build 1326332, kiln#329) all
+in 0.2.0-dev.33.17; check `header.size` first). It
+matches every client build's code. In the game (Maskinen's check, 0.2.0-dev.33.24, game build 1326332, kiln#329) all
 10,910 knowledge ids matched the server in Shared and Personal watches when hosting, and so did every id the server's data
 has when joined to a dedicated server. New grants arrived about 250 ms later. 12 ids are only in the client's data, not in
 the dedicated server's: they read `Unmet`. Lore collected in ordinary play shows up live: a player joined to a dedicated

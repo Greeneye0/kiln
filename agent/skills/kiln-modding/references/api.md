@@ -6,8 +6,8 @@ The guides below keep the how-to prose, rules and examples with the common signa
 the mod API that added them and the first sentence of their doc, are in [api-index/](api-index/INDEX.md): generated each release, one
 file per assembly named by its `KilnServices` entry, and `native.md` for the native ABI rows. Grep it
 (`grep -rn "BlockAt" api-index/`) before you write a signature; the XML docs and the generated API reference
-([docs-map.md](docs-map.md)) have the long text. The index leaves experimental API out: for registries, the Gate and the
-game-look UI / UiKit, read their guides instead. Talents, quests, NPCs and sounds:
+([docs-map.md](docs-map.md)) have the long text. The index leaves experimental API out: for character looks
+(`KILNX037`), read their guide instead. Talents, quests, NPCs and sounds:
 [quests-talents-sounds.md](quests-talents-sounds.md). Queries, terrain, refusable events, watches, stations and gems:
 [gameplay.md](gameplay.md). Kiln tasks: [tasks.md](tasks.md). OnBoot and resource patches: [boot.md](boot.md).
 
@@ -21,7 +21,7 @@ game-look UI / UiKit, read their guides instead. Talents, quests, NPCs and sound
 | Content registries and game data (items, recipes, buffs), creatures and variants, abilities and Impact natives, **explosions at a position** (`Explosions.Explode`, dev.32.37), assets | [api-content.md](api-content.md) |
 | **Impact instances** (dev.32.37+): read the server's impact pool and instances, track a program or template, `ImpactOrphanedEvent`, end an orphan (`Abilities.Impacts.Release`, `AutoRelease`), `WatchPressure` | [api-content.md](api-content.md#abilities) |
 | **Registries** (dev.31 and dev.32): the registries (`items` to `randomLoot`, and the rest of the list in api-registry.md), a data pack's `registry` section, `OnRegistry`, `Registries.Change`, **`Registries.Reauthor`**, the edit cap per call, `RegistryViews`, what a joined client sees | [api-registry.md](api-registry.md) |
-| Live state through the Gate (`Gate.Read`, `Hold`, `Write`, `Act`; experimental KILNX032, dev.32) | `docs/kiln/services/gate.md` |
+| Live state through the Gate (`Gate.Read`, `Hold`, `Write`, `Act`; dev.32) | `docs/kiln/services/gate.md` |
 | Names for players (`DisplayName`, `DisplayNameSource`; `Items.DisplayName` can return null) | [api-items.md](api-items.md#items); `docs/kiln/modding/display-names.md` |
 | **Pets** (dev.32): `PetBlock`, `Pets.Grant/Summon/Command/Revive`, going down, revive costs, PvP by your rule, the owner's bar; the game's own tamed animals (`Animals`: needs, feeders, beds, `Reset`) | [api-pets.md](api-pets.md) |
 | **Taming** (dev.32): `TamingBlock`, `Taming.Begin/Advance`, steps with exact costs, refunds, the game's own taming | [api-taming.md](api-taming.md) |

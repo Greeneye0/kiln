@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * kiln.ui.theme v1 (native/services/ui, client only; experimental since 0.2.0-dev.32.x, KILNX033): the foundation of
+ * kiln.ui.theme v1 (native/services/ui, client only; since 0.2.0-dev.32.x): the foundation of
  * Kiln's game-look UI (the approved design "Kiln in Embervale"). A table of its own next to kiln.ui (whose tail other
  * work appends to). Kiln ships no game font, texture or sound: everything of the game's is read from the player's own
  * game files at run time, and where it cannot be read the UI stays usable (flat colours, the system font, silence).
@@ -24,7 +24,7 @@
  *
  * Every function is safe to call when the overlay does not draw (drawing off, a server): it answers
  * KILN_ERR_UNAVAILABLE or does nothing. Check header.size >= offsetof(KilnUiThemeApi, member) + sizeof(void*) before
- * calling a member added after v1's. Guide: docs/kiln/ui.md "Game-look foundation (experimental)".
+ * calling a member added after v1's. Guide: docs/kiln/ui.md "Game-look foundation".
  */
 #ifndef KILN_UI_THEME_H
 #define KILN_UI_THEME_H

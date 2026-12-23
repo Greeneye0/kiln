@@ -82,6 +82,6 @@ the game's look also show your icon in their title row on their own (`UiWindowOp
 [game-look-ui.md](game-look-ui.md#the-title-rows-mark-since-020-dev3237)). A mod without an icon keeps Kiln's mark there,
 not its engine's emblem.
 
-For tools: `kiln_manage::mod_icons` (Rust) and Kiln.Ui's `ModIcons` (C#, experimental KILNX033) apply these rules;
+For tools: `kiln_manage::mod_icons` (Rust) and Kiln.Ui's `ModIcons` (C#) apply these rules;
 `schema/fixtures/mod-icons/cases.json` holds the cases both are tested on. The emblems are in
 `launcher/src/assets/mod-icons/`.

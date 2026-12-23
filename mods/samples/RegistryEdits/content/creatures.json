@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "comment": "dev.32 (experimental): the creatures, arsenals and perks registries as a data pack. Every Vukah enemy sees half again as far; early-game wolves spawn at level 12 (when their spawner sets no level of its own); the Vukah warrior's arsenal picks each attack half as often; one perk grants 10 more; the white wild dog takes 3 pettings to tame instead of 2. Docs: docs/kiln/modding/registries/README.md.",
+  "comment": "dev.32: the creatures, arsenals and perks registries as a data pack. Every Vukah enemy sees half again as far; early-game wolves spawn at level 12 (when their spawner sets no level of its own); the Vukah warrior's arsenal picks each attack half as often; one perk grants 10 more; the white wild dog takes 3 pettings to tame instead of 2. Docs: docs/kiln/modding/registries/README.md.",
   "registry": {
     "alter": [
       { "registry": "creatures", "select": { "id": "game:enemy_vukah_*", "has": ["enemy"] }, "field": "sight.range", "op": { "mul": 1.5 } },

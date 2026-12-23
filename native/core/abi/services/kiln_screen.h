@@ -131,7 +131,7 @@ typedef struct KilnScreenApi {
      * backdrop (below), fading by its fade_out (at once when immediate). */
     uint32_t(KILN_CALL* stop_owner)(KilnOwner owner, int32_t immediate);
 
-    /* ---- the backdrop (appended in 0.2.0-dev.32.2, experimental: fields and defaults may still change; check
+    /* ---- the backdrop (appended in 0.2.0-dev.32.2; check
      * header.size >= offsetof(KilnScreenApi, backdrop_status) + sizeof(void*) before calling these) ----
      * The world behind Kiln's menu and windows, calmed like behind the game's own tabbed menus: blurred with the game's frosted-glass
      * recipe (three halvings, a Gaussian of sigma 1.2 at an eighth of the size, highlights soft-clipped from 0.6 with a 0.4 shoulder),

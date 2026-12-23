@@ -6,7 +6,6 @@
 // time, makes the weakest burn (game:buff_748645cd) burn harder and faster, at game start and again whenever the world loads or the
 // mod is reloaded, and logs what the registry reads. The burn's raw map (buffs.configs, the raw tier) shows one config by the game's
 // id: Kiln proves the edit's read, write and revert, never what the config does.
-#pragma warning disable KILNX031
 using Kiln;
 using Kiln.Registry;
 

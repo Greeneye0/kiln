@@ -157,7 +157,7 @@ Kiln changes none of that.
   animal keeps `TamedBy` while nobody listens. Without a readable serial it goes by id, as before. `TamedBy` is the
   session's memory, never saved, and an animal whose area the server unloads and loads again comes back as a new one.
 - `NativeTaming.PetStep(creature, player)` makes one step of the game's taming for a player in game (lab-proven on the
-  server; a player who is not there is `OwnerOffline`); `PetStep(creature)` with nobody named stays experimental (KILNX002).
+  server; a player who is not there is `OwnerOffline`); `PetStep(creature)` names nobody.
   `NativeTaming.Hook(creature, new NativeTamingHook { Progress, BaitEaten, Tamed })` hooks the game's taming of your
   creatures; `Tamed` answers `NativeTamedOutcome.Keep` (the farm animal stays) or `Remove` (you made your own result). `NativeTaming.PlaceBait(creature, at, distance)`
   (experimental, KILNX002) places the animal's favourite bait and answers it only when the animal chose it (else none). It

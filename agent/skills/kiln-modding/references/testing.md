@@ -130,9 +130,9 @@ var n = kiln.Run(() => Players.Count);          // Kiln API only through Run/As:
   read `Bodies`, `Of`, `HostilePairs`; one player per character across both, a clean start per harness;
   [api-pets.md](api-pets.md), [api-taming.md](api-taming.md)). **No fake for `ItemCosts` yet, and the kit's taming wears no
   tools:** test those rules as plain functions and the flow on a local server.
-- `KilnHarness.Gate` (dev.32+, mod API 0.2.33, KILNX032): seed fields with `Set`, inspect `Writes` and `Holds`, and
+- `KilnHarness.Gate` (dev.32+, mod API 0.2.33): seed fields with `Set`, inspect `Writes` and `Holds`, and
   advance a `Step` to apply writes. It tests the mod's Gate use, not the game's mappings.
-- `KilnHarness.Views` (dev.32+, mod API 0.2.33, KILNX031): `Add` seeds a view's entries and `Calls` counts queries;
+- `KilnHarness.Views` (dev.32+, mod API 0.2.33): `Add` seeds a view's entries and `Calls` counts queries;
   it tests the mod's registry-view reads without a game.
 - Gaps: a service that caches "no table" (`Kiln.Ui` render, `kiln.net` at the first channel) is asked once per process, so
   a later test can pass where it should be skipped: read the service's `Available` in the test. No client/server pair.

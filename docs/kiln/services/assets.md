@@ -247,7 +247,7 @@ assets, never their bytes (they stay in the mods' files and in the blob catalog)
   VFX block: `<mod>:vfx/<block>`, used by its VFX resource). The namespace does not make another entry: one resource key is
   one entry. A retexture's or an icon's pixel blob is a layer of the texture or icon, not an asset of its own.
 - **The report**: `registry_json` (C: `kiln_assets.h`; C#: `Assets.RegistryJson()`, typed `Assets.Registry()` and
-  `Assets.RegistryEntry(id)`, KILNX032) lists every asset with a layer: kind, whether the game has it, where the served bytes
+  `Assets.RegistryEntry(id)`) lists every asset with a layer: kind, whether the game has it, where the served bytes
   come from (game, file, code, kiln), the winner, every layer (who, mod, the layer's generation, via, origin, source, label,
   served, state: beneath, pending until the game's resources are up, skipped or refused with the reason) and what uses it,
   plus a conflict line (`overridden`) for each asset two owners layer. These three build the whole registry when a layer

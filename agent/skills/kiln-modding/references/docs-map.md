@@ -75,7 +75,7 @@ exact costs of [api-items.md](api-items.md#exact-costs-and-receipts-dev32), bake
 | Hooks, patches, typed hooks (Native tier) | `hooks` |
 | Forge concepts | `forge` |
 | Kiln's menus in the game, chat history, other mods' slash commands, graphics tools | `in-game` |
-| Stable names for game data; edit it from a data pack or `OnRegistry` (dev.31+, experimental) | `registries` |
+| Stable names for game data; edit it from a data pack or `OnRegistry` (dev.31+) | `registries` |
 | Registry additions since dev.32 (creatures, skills, buffs, world rules, limits ...), views | `new-registries` |
 | How random loot rolls: rarity weights and levels, following a setting (`Registries.Reauthor`, dev.32) | `loot-rules` |
 | Pets: records, summon, orders, going down, revives (dev.32) | `pets` |
@@ -281,13 +281,13 @@ dev.32 and its patches (pages in the repository's `docs/kiln/`; mod API 0.2.33 i
 | Effect replay of ShroudForge and EML packages; the hosted journal | `modding/registries/README.md` "Effect replay", `shroudforge-compat.md` |
 | Analyzer hints that name a registry field (KILN124, KILN125), KILN122, KILN123 | `modding/analyzers.md` |
 | World-map clicks, a right-click menu on the map, map actions with your permission check, the map view (`Kiln.Map`, kiln#154; dev.32+); dev.32.12+ the game's own marker under the cursor (`MapView.GameMarker`); the explored map (fog), more zoom steps, hiding/re-typing/showing the game's own map markers (dev.32.13+) | `services/map.md` |
-| Live writes, holds, actions, keys, transactions and client requests through the Gate (`Kiln.Gate`, KILNX032); built for the Gate (`"gate": 1`, generation 1); removal, revert and the journal | `services/gate.md`, `network.md` "The Gate in multiplayer" |
+| Live writes, holds, actions, keys, transactions and client requests through the Gate (`Kiln.Gate`); built for the Gate (`"gate": 1`, generation 1); removal, revert and the journal | `services/gate.md`, `network.md` "The Gate in multiplayer" |
 | A registry of your own that other mods edit (`registries/<name>.json`, `Registries.Declare`, `ChangeDeclared`); Kiln's `kiln:rarityRolls`, `kiln:lootTables`, `kiln:stationMenus`, `kiln:playerRules`, `kiln:gemSockets` | `modding/registries/declared.md` |
 | Running-world state through the Gate | `services/worldstate.md` |
 | dev.32.2+: personal map pins, saved with the character | `services/pins.md` |
-| dev.32.2+: mod windows in the game's look, tokens, UI scale, text styles, game art, controller glyphs, the widget set (`ActionButton`, `ValueSlider`, `UiScrollList`, ...), settings forms and action buttons in the Kiln menu (KILNX033) | `modding/game-look-ui.md`; mod icons `modding/mod-icons.md`; the player's menu `kiln-menu.md` |
-| dev.32.37+: your mod's icon (or Kiln's mark, or any image) in a game-look window's title row: `UiWindowOptions.TitleMark`, `UiScreenOptions.TitleMark`, `UiTitleMark` (KILNX033) | `modding/game-look-ui.md` |
-| dev.32.9+: a mod window that looks exactly like Kiln's pages: `UiKit` (book and inspector split, `BookHead`, `InspectorTop`, `Divider`, `Pair`, `Hit`, `Tile`, `EmptyState`), `ModIcons.Image`, `UiGameArt.Image` (KILNX033) | `modding/ui-kit.md` |
+| dev.32.2+: mod windows in the game's look, tokens, UI scale, text styles, game art, controller glyphs, the widget set (`ActionButton`, `ValueSlider`, `UiScrollList`, ...), settings forms and action buttons in the Kiln menu | `modding/game-look-ui.md`; mod icons `modding/mod-icons.md`; the player's menu `kiln-menu.md` |
+| dev.32.37+: your mod's icon (or Kiln's mark, or any image) in a game-look window's title row: `UiWindowOptions.TitleMark`, `UiScreenOptions.TitleMark`, `UiTitleMark` | `modding/game-look-ui.md` |
+| dev.32.9+: a mod window that looks exactly like Kiln's pages: `UiKit` (book and inspector split, `BookHead`, `InspectorTop`, `Divider`, `Pair`, `Hit`, `Tile`, `EmptyState`), `ModIcons.Image`, `UiGameArt.Image` | `modding/ui-kit.md` |
 | dev.32.9+: change a hit's damage (`Combat.OnDamageCalculated`, `DamageCalculation`, `DamageByType`) | `services/combat.md` "Damage calculation"; sample CritMultiplies |
 | dev.32.9+: attack speed per weapon category and the game's combo hand-overs (`GameComboSpeed`) | `modding/action-speed.md`, `services/combat.md`; sample WeaponSpeeds |
 | dev.32.9+: talent changes through the player's own input (`ClientSkills`, hosted worlds only) | `services/skills.md` "From the local player's client"; sample TalentLoadout |

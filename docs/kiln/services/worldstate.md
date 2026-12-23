@@ -5,7 +5,7 @@ actions that change it, owned by the mod that asks, journaled, reverted when the
 Conflicts. Schema: `schema/registry/worldState.json` (fields, holds, actions); generated page:
 `docs/kiln/modding/registries/worldState.md`; the Gate itself: `docs/kiln/services/gate.md`.
 
-## For mods (Kiln.Gate, experimental KILNX032)
+## For mods (Kiln.Gate)
 
 ```csharp
 Gate.Write(WorldState.TimeOfDay, GateKey.World, 13.5 * 3600);           // 13:30, once: the clock carries on from it

@@ -1,5 +1,5 @@
 {
-  // The storage registry (Kiln 0.2.0-dev.32, experimental KILNX031). Entries are the templates of containers and water
+  // The storage registry (Kiln 0.2.0-dev.32). Entries are the templates of containers and water
   // sources, by the template's id. docs/kiln/modding/registries/storage.md and README "Stations, recipes and the base's storage".
   "format": 1,
   "registry": {

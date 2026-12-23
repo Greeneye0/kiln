@@ -151,7 +151,7 @@ Never deploy to a server players are using. Use a separate local test server.
   are C# 14 extension members (PublicAPI lists them under `AiRulesApi`). The table:
   [references/api-contract.md](references/api-contract.md#which-assembly-holds-a-type-kilnservices).
 - **Changes are layers.** They come off when the mod unloads. Do content changes in `Content.OnReady(...)`.
-- **Game data: registry first (dev.31+, experimental `KILNX031`).** Where a registry has the field (`items.maxStack`,
+- **Game data: registry first (dev.31+, normal API since 1.0.0).** Where a registry has the field (`items.maxStack`,
   `creatures.health.perPlayer`, `lootRules.rarityWeights.legendary`), edit it by Kiln id from a data pack's `registry` section or
   `Mod.OnRegistry`, not by the game's paths. A pass reads the values below its own layers, so `x * 2` never stacks. One call takes at
   most the registry's edit cap (4,096; `randomLoot` 16,384): over it the whole call is refused (logged, never thrown). Settings or
@@ -162,7 +162,7 @@ Never deploy to a server players are using. Use a separate local test server.
   mapping up to date across game updates. Names of the game's own (data pack sections with game paths, `Content.Items.Get(x).Set(...)`,
   `ContentEntry` paths, resource patches) are the Advanced tier: no opt-in, and KILN124 (info) names the registry field that covers
   a path. Hooks, symbols and raw memory are Native APIs. Check each game build for compatibility. See `docs/kiln/modding/tiers.md`.
-- **Live state: the Gate (dev.32, mod API 0.2.33, experimental `KILNX032`).** Values go through registries by Kiln field; live
+- **Live state: the Gate (dev.32, mod API 0.2.33, normal API since 1.0.0).** Values go through registries by Kiln field; live
   state through `Kiln.Gate` (`GateField<T>`, `Gate.Read`, `Hold`, `Write`, `Act`): journaled, and given back when the mod
   unloads. Game memory read or written by address outside it draws KILN140 (info). Kiln.Sdk stamps `"gate": 1` into the manifest:
   a generation-1 mod's relative ops (`mul`, `add`, `raiseOnly`, `lowerOnly`) stack on the value beneath them in load order,
@@ -177,8 +177,8 @@ Never deploy to a server players are using. Use a separate local test server.
 - **Mod UI (dev.32.2+, mod API 0.2.35; `UiKit` dev.32.9+, 0.2.37).** A `Ui.Window` or `Ui.Screen` of a mod built for 0.2.35 or
   later wears the game's look. Leave `Style` at `UiStyle.Player` and set no theme of your own: a custom `UiThemeSpec` (or
   `Style = UiStyle.Kiln`) takes the frame away. For a page that looks like Kiln's own, use `UiKit` (book and inspector, rows,
-  tiles, item slots, empty states) over the widget set (`ui.ActionButton`, `ListRow`, `UiScrollList`, ...). Both are experimental:
-  `<NoWarn>$(NoWarn);KILNX033</NoWarn>`. Show names, never an id line under one (an id only on hover or in a raw view), and give a
+  tiles, item slots, empty states) over the widget set (`ui.ActionButton`, `ListRow`, `UiScrollList`, ...). Both are normal API
+  since 1.0.0. Show names, never an id line under one (an id only on hover or in a raw view), and give a
   choice as a picker (`Dropdown`, `Toggle`, item slots), not a text field. Never ship the game's art: the font, textures and sounds
   are read from the player's own game. [references/api-ui.md](references/api-ui.md#mod-windows-in-the-games-look-and-uikit-dev322-uikit-dev329).
 - **Names for players (dev.31.35+, mod API 0.2.32).** Every Kiln type that names a game thing a player sees has a `DisplayName`: a

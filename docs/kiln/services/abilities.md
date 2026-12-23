@@ -621,8 +621,8 @@ bool safe = Abilities.IsImmune(player.Entity, GameBuffs.Ids.Hemotoxin_5ac4f364);
   with the attachment on, applyBuff never gives it to them, and the paths that do are not seen by any native call, so
   there is nothing to observe; where the attachment is refused an observer is refused too.)
 
-**What a buff's game data lets a mod change** (the `buffs` registry, [registries/buffs.md](../modding/registries/buffs.md),
-KILNX031): `duration` (the time of an application that gives none), `stacking` (keep, refresh, replace), `magnitude` (its
+**What a buff's game data lets a mod change** (the `buffs` registry, [registries/buffs.md](../modding/registries/buffs.md)):
+`duration` (the time of an application that gives none), `stacking` (keep, refresh, replace), `magnitude` (its
 one amount: a burn's or poison's damage per tick, a slow's share, a regeneration's points), `tick.interval` (a ticking
 buff's wait between ticks) and the raw `configs` map; `kind` and `saved` read only. A BuffType record also holds
 `factionExcludeMask` and `despawnOnDeath` (docs/re/abilities.md section 10), not registry fields yet. Immunity is the
@@ -662,7 +662,7 @@ public sealed class Hardy : Mod
     // 3. A cleanse of your own (a command, an item use): every debuff off, through the game's removal
     public Task<IReadOnlyList<BuffRemoveResult>> Cleanse(Player p) => Abilities.RemoveBuffs(p.Entity, BuffSlots.Debuff);
 
-    // 4. Change the debuffs instead of blocking them: the registry (KILNX031)
+    // 4. Change the debuffs instead of blocking them: the registry
     public override void OnRegistry(RegistryContext context)
     {
         if (!Kiln.Registry.Registries.Available) return;
@@ -1251,8 +1251,8 @@ else if (p.Ok)
 |---|---|---|
 | `CombatPreview.Context(actor)` → `CombatPreviewContext?` | `[ServerOnly][TickThreadOnly]` | `Revision` (64-bit) of: each worn item (its entity, stamp, level, unlocked enhancements, gem), the held item, the unlocked talents (node and level: talents re-spent with the same points are another revision), the effects on the caster (buff and level). Null for an entity that is not a player character |
 | `CombatPreview.PreviewSpell(actor, staff, spell, spellRank, target, expectedContextRevision)` → `SpellCombatPreview` | `[ServerOnly][TickThreadOnly]` | the preview; a refusal is a result: `StaleContext` (with the current revision), `StaleStaff` (the ref names no item or another one now), `NotOwned` (not in the caster's inventories or storages), `NotAStaff`, `NotASpell`, `NotAPlayer`. Auto-resolves unlocked perks for an owned spell in the spell slot, backpack, or a mod storage (`Items.RegisterPlayerStorage`) when all owned copies agree |
-| `CombatPreview.PreviewSpellInstance(actor, staff, spell, target, expectedContextRevision)` → `SpellCombatPreview` | `[ServerOnly][TickThreadOnly][KILNX034]` | same read-only preview taking an owned spell's `ItemInstanceRef` (equipped, in backpack, or in a mod storage), using its exact `Level` and `PerksUnlocked`; refuses a stale spell ref with `SpellPreviewStatus.StaleSpell` (or `NotOwned` / `NotASpell`) |
-| `SpellCombatPreview` (`IKilnResult`) | value | `HitDamage` (per kind), `BaseHitDamage`, `CritProbability`, `CritFactor`, `CritDamage`, `ExpectedDamagePerCycle`, `CastInterval` (each a `PreviewValue`: `Value`, `Unit`, `Gap`, `Why`; since KILNX034 follow-up `Min`, `Max`, `HasBounds` for proven bounds on gaps), the staff's and spell's levels and powers, their names (`DisplayName`, `DisplayNameSource`), `Effects` (every input: `Included` or named as left out, with `DisplayName`); since 0.2.0-dev.32.25 (KILNX034) `Hit`, `HitMax`, `CritDamageMax`, `HitsPerCast`, `ChargeTime`, `FireTime`, `DamagePerSecond`, `Applied` (below) |
+| `CombatPreview.PreviewSpellInstance(actor, staff, spell, target, expectedContextRevision)` → `SpellCombatPreview` | `[ServerOnly][TickThreadOnly]` | same read-only preview taking an owned spell's `ItemInstanceRef` (equipped, in backpack, or in a mod storage), using its exact `Level` and `PerksUnlocked`; refuses a stale spell ref with `SpellPreviewStatus.StaleSpell` (or `NotOwned` / `NotASpell`) |
+| `SpellCombatPreview` (`IKilnResult`) | value | `HitDamage` (per kind), `BaseHitDamage`, `CritProbability`, `CritFactor`, `CritDamage`, `ExpectedDamagePerCycle`, `CastInterval` (each a `PreviewValue`: `Value`, `Unit`, `Gap`, `Why`; since 0.2.0-dev.32.26 `Min`, `Max`, `HasBounds` for proven bounds on gaps), the staff's and spell's levels and powers, their names (`DisplayName`, `DisplayNameSource`), `Effects` (every input: `Included` or named as left out, with `DisplayName`); since 0.2.0-dev.32.25 `Hit`, `HitMax`, `CritDamageMax`, `HitsPerCast`, `ChargeTime`, `FireTime`, `DamagePerSecond`, `Applied` (below) |
 
 What the preview maps:
 - **The hit's damage per kind**, as the game writes a cast's `Damage` config (docs/re/abilities.md section 2): the staff's
@@ -1265,14 +1265,13 @@ What the preview maps:
 - Since 0.2.0-dev.32.25: the hit, the critical hit, the hits per cast, the cast times and the effects the hit puts on
   (below).
 
-### The hit, the critical hit, the cast times and the effects (since 0.2.0-dev.32.25, KILNX034)
+### The hit, the critical hit, the cast times and the effects (since 0.2.0-dev.32.25)
 
 The preview now runs the rest of the game's damage code (`ApplyDamage`) on the hit, against the neutral target, with the
-caster's own attributes and the previewed staff swapped in. The new members are `[Experimental("KILNX034")]`
-([analyzers.md](../modding/analyzers.md#kilnx034)); the older ones keep their names and meaning.
+caster's own attributes and the previewed staff swapped in. The new members are normal API since
+1.0.0 ([analyzers.md](../modding/analyzers.md#kilnx034)); the older ones keep their names and meaning.
 
 ```csharp
-#pragma warning disable KILNX034
 var p = CombatPreview.PreviewSpell(player, staffRef, fireball, 0, SpellTargetProfile.Neutral, ctx.Revision);
 if (p.Ok && p.Hit.Known)
     label.Text = p.HitMax.Value == p.Hit.Value ? $"{p.Hit.Value:0}" : $"{p.Hit.Value:0}-{p.HitMax.Value:0}";  // a bolt's spread: a range
@@ -1289,7 +1288,7 @@ foreach (var e in p.Applied)                                     // a burn, a sl
 | `ExpectedDamagePerCycle` | `HitsPerCast x ((1 - p) x Hit + p x CritDamage)` (existed; it now has a number when all its parts are known and nothing reacts to the hit; bounded zones, multi-spawns and random-spread bolts carry proven `Min` / `Max` bounds) |
 | `ChargeTime`, `FireTime` | how long the cast charges and fires, in s: the larger of the staff's and the spell's time, times the caster's `RangedCombat_Spell_ChargeDurationMod` / `_FireDurationMod`, in the game's float steps |
 | `CastInterval`, `DamagePerSecond` | gaps (exact timing depends on simulation step rounding and input timing); for non-channelled spells, `CastInterval.Min` is the proven lower bound `ChargeTime + FireTime` (non-channelled spells skip `FireEaseOut` and re-enter `AimAndCharge` after `Fire`) and `DamagePerSecond.Max` is the proven upper bound `(ExpectedDamagePerCycle.Value ?? ExpectedDamagePerCycle.Max) / CastInterval.Min` |
-| `PreviewValue.Min`, `Max`, `HasBounds` | `[KILNX034]` optional exact proven bounds alongside a `NotMapped` gap (null when no bound is proven) |
+| `PreviewValue.Min`, `Max`, `HasBounds` | optional exact proven bounds alongside a `NotMapped` gap (null when no bound is proven) |
 | `Applied` | `SpellAppliedEffect` per effect the hit puts on: `Kind` (`Periodic` damage, `Debuff`, `Buff` on the caster; since the next release from the effect's own program, see below), `Duration`, and for periodic damage `TickInterval` and `DamagePerTick` (gaps, with the reason read from the program); `Id`, `DisplayName`, `DisplayNameSource` |
 
 How the numbers are made:

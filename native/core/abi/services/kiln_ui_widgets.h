@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * kiln.ui.widgets v1 (native/services/ui, client only; experimental since 0.2.0-dev.32.2, KILNX033): the game-look widget
+ * kiln.ui.widgets v1 (native/services/ui, client only; since 0.2.0-dev.32.2): the game-look widget
  * set of Kiln's redesigned UI (the approved design "Kiln in Embervale", plate 13 "Default components"), drawn by Kiln in
  * Dear ImGui with the game's own art, type and sounds through kiln.ui.theme (kiln_ui_theme.h). Kiln.Ui's pages, managed
  * mods (UiDraw.ActionButton, Toggle, ValueSlider, ...) and native plugins share this one implementation, which keeps each
@@ -23,7 +23,7 @@
  * Every drawing call is for a frame callback (KilnUiFrameFn) inside a window or a child; elsewhere it draws nothing and
  * answers 0 / false. Texts are UTF-8 KilnStr (ImGui id rules for ids: "##" hides the rest, ids are scoped by push_id).
  * Check header.size >= offsetof(KilnUiWidgetsApi, member) + sizeof(void*) before calling a member added after v1's.
- * Guide: docs/kiln/ui.md "Game-look widgets (experimental)".
+ * Guide: docs/kiln/ui.md "Game-look widgets".
  */
 #ifndef KILN_UI_WIDGETS_H
 #define KILN_UI_WIDGETS_H
