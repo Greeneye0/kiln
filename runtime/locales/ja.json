@@ -1506,6 +1506,9 @@
     "render_off_errors": "{mod}: 描画ハンドラーをオフにしました（エラー）",
     "render_off_slow": "{mod}: 描画ハンドラーをオフにしました（遅すぎるため）"
   },
+  "saves": {
+    "not_saved": "Kiln は一部のモッドデータを保存できませんでした。どのデータかは kiln.log にあります。"
+  },
   "modstart": {
     "title": {
       "other": "Kiln: {count} 個のモッドが起動しませんでした。"

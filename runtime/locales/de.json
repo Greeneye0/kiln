@@ -1523,6 +1523,9 @@
     "render_off_errors": "{mod}: ein Render-Handler wurde abgeschaltet (Fehler)",
     "render_off_slow": "{mod}: ein Render-Handler wurde abgeschaltet (zu langsam)"
   },
+  "saves": {
+    "not_saved": "Kiln konnte einige Mod-Daten nicht speichern; kiln.log sagt, welche."
+  },
   "modstart": {
     "title": {
       "one": "Kiln: {count} Mod ist nicht gestartet.",

@@ -1736,6 +1736,9 @@
     "render_off_errors": "{mod}: un gestore di rendering è stato disattivato (errori)",
     "render_off_slow": "{mod}: un gestore di rendering è stato disattivato (troppo lento)"
   },
+  "saves": {
+    "not_saved": "Kiln non è riuscito a salvare alcuni dati delle mod; kiln.log dice quali."
+  },
   "modstart": {
     "title": {
       "one": "Kiln: {count} mod non si è avviata.",

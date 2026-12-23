@@ -1506,6 +1506,9 @@
     "render_off_errors": "{mod}：一个渲染处理程序因出错而停用",
     "render_off_slow": "{mod}：一个渲染处理程序因耗时过长而停用"
   },
+  "saves": {
+    "not_saved": "Kiln 未能保存部分模组数据；具体是哪些见 kiln.log。"
+  },
   "modstart": {
     "title": {
       "other": "Kiln：{count} 个模组未能启动。"

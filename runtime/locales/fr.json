@@ -1523,6 +1523,9 @@
     "render_off_errors": "{mod} : un gestionnaire d'affichage a été désactivé (erreurs)",
     "render_off_slow": "{mod} : un gestionnaire d'affichage a été désactivé (trop lent)"
   },
+  "saves": {
+    "not_saved": "Kiln n'a pas pu enregistrer certaines données de mods ; kiln.log indique lesquelles."
+  },
   "modstart": {
     "title": {
       "one": "Kiln : {count} mod n'a pas démarré.",

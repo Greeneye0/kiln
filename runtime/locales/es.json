@@ -1523,6 +1523,9 @@
     "render_off_errors": "{mod}: se desactivó un manejador de renderizado (errores)",
     "render_off_slow": "{mod}: se desactivó un manejador de renderizado (demasiado lento)"
   },
+  "saves": {
+    "not_saved": "Kiln no pudo guardar algunos datos de mods; kiln.log indica cuáles."
+  },
   "modstart": {
     "title": {
       "one": "Kiln: {count} mod no se inició.",

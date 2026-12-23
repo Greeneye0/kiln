@@ -1614,6 +1614,9 @@
     "render_off_errors": "{mod}: wyłączono obsługę renderowania (błędy)",
     "render_off_slow": "{mod}: wyłączono obsługę renderowania (zbyt wolna)"
   },
+  "saves": {
+    "not_saved": "Kiln nie mógł zapisać części danych modów; kiln.log podaje, których."
+  },
   "modstart": {
     "title": {
       "one": "Kiln: {count} mod się nie uruchomił.",

@@ -1506,6 +1506,9 @@
     "render_off_errors": "{mod}: 렌더링 핸들러를 껐습니다 (오류)",
     "render_off_slow": "{mod}: 렌더링 핸들러를 껐습니다 (너무 느림)"
   },
+  "saves": {
+    "not_saved": "Kiln이 일부 모드 데이터를 저장하지 못했습니다. 어떤 데이터인지는 kiln.log에 있습니다."
+  },
   "modstart": {
     "title": {
       "other": "Kiln: 모드 {count}개가 시작되지 않았습니다."
