@@ -4,6 +4,7 @@
 // what, and tells kiln.log, the kiln.templates command and kiln.gamedata's creature_budget. One world is looked at, the one
 // kiln.content serves (the server's in a hosted game), so nothing is counted twice over the server's and the client's
 // tables. Nothing is said of a table that cannot be read or that does not hold together.
+// gate: binder definitions (the room left in the template table and the action sequence map, read only: it writes no game memory)
 #include <windows.h>
 
 #include <algorithm>
@@ -186,16 +187,15 @@ room::Added added_by_loader(const std::string& package) {
 // One world's template table, with who added what. nullopt: not measured.
 std::optional<room::Room> measure_templates(uintptr_t world) {
     const TType* type = type_named("keen::ecs::TemplateResource");
-    room::Table table;
-    if (!g_on || !type || !room::read_table(&read_memory, world, g_layout, &table)) return std::nullopt;
-
+    std::vector<std::array<uint8_t, 16>> resources;
+    if (!g_on || !type || !res_list(type->hash, &resources)) return std::nullopt;
+    const std::set<room::Guid> listed(resources.begin(), resources.end());
     std::map<room::Guid, CreatureDef> defs;
     std::map<uint32_t, CreatureDef> unused;
     creature_defs(&defs, &unused);
-    std::vector<std::array<uint8_t, 16>> resources;
-    if (!res_list(type->hash, &resources)) return std::nullopt;
-    const std::set<room::Guid> listed(resources.begin(), resources.end());
-    if (!room::plausible(table, [&](const room::Guid& g) { return listed.count(g) || defs.count(g) || is_new_resource(g, type->hash); })) {
+    const room::Known known = [&](const room::Guid& g) { return listed.count(g) || defs.count(g) || is_new_resource(g, type->hash); };
+    room::Table table;
+    if (!room::read_table(&read_memory, world, g_layout, known, &table) || !room::plausible(table, known)) {
         static bool told = false;
         if (!told) LOGW("gamedata: the world's template table does not read as templates on this game build: no count of the room left");
         told = true;

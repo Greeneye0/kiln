@@ -46,11 +46,6 @@ struct Layout {
         return true;
     }
 };
-// sizeof(keen::ecs::TemplateInfo), the GUID first (docs/re/gamedata.md "Templates"). No sigdb capture gives it: what is read
-// with it is used only when the GUIDs it finds are templates the game data or a mod knows (plausible), so another size says
-// nothing instead of something wrong.
-inline constexpr size_t kTemplateInfoBytes = 0xA8;  // kiln-game-value: docs/re/gamedata.md, checked against the GUIDs at run time
-
 struct Table {
     uint64_t cap = 0;
     std::vector<Guid> guids;  // every template of the table, in its order
@@ -67,8 +62,29 @@ inline bool template_count(const Reader& read, uintptr_t world, const Layout& l,
     return *cap && *cap <= kMaxPlaces && *count <= *cap;
 }
 
+// Whether a GUID is a template's: the game data lists it, or a mod added it.
+using Known = std::function<bool(const Guid&)>;
+
+// The record size of the TemplateInfo array is captured nowhere (sigdb has its count and capacity, reflection does not
+// list the type), so it is found in what is read: the smallest step at which the first entries are `known` templates, by
+// their GUID, each record's first field (docs/re/gamedata.md "Templates"). A part of the size finds too few of them.
+// 0: no step reads as templates.
+inline constexpr size_t kWidestRecord = 1024;  // kiln-game-value: not a game value: how far the search for the step goes
+inline size_t record_step(const Reader& read, uintptr_t data, uint64_t count, const Known& known) {
+    const uint64_t probes = std::min<uint64_t>(count, 17);  // the first, at any step, and sixteen after it
+    for (size_t step = sizeof(Guid); step <= kWidestRecord; step += 8) {
+        uint64_t hits = 0;
+        for (uint64_t i = 1; i < probes; ++i) {
+            Guid g;
+            hits += read(data + static_cast<uintptr_t>(i) * step, g.data(), g.size()) && known(g) ? 1 : 0;
+        }
+        if (hits * 4 >= (probes ? probes - 1 : 0) * 3) return step;
+    }
+    return 0;
+}
+
 // One world's template table. false: not readable.
-inline bool read_table(const Reader& read, uintptr_t world, const Layout& l, Table* out) {
+inline bool read_table(const Reader& read, uintptr_t world, const Layout& l, const Known& known, Table* out) {
     uintptr_t array = 0, data = 0;
     uint64_t count = 0, cap = 0;
     if (!template_count(read, world, l, &array, &count, &cap)) return false;
@@ -76,14 +92,17 @@ inline bool read_table(const Reader& read, uintptr_t world, const Layout& l, Tab
     t.cap = cap;
     t.guids.reserve(static_cast<size_t>(count));
     if (count && (!read(array, &data, sizeof data) || !data)) return false;
+    const size_t step = count ? record_step(read, data, count, known) : sizeof(Guid);
+    if (!step) return false;
     std::vector<uint8_t> block;
     for (uint64_t i = 0; i < count;) {
         const uint64_t n = std::min<uint64_t>(count - i, 512);
-        block.resize(static_cast<size_t>(n) * kTemplateInfoBytes);
-        if (!read(data + static_cast<uintptr_t>(i) * kTemplateInfoBytes, block.data(), block.size())) return false;
+        // up to the last GUID, not the last record's end: nothing past the array is asked for
+        block.resize(static_cast<size_t>(n - 1) * step + sizeof(Guid));
+        if (!read(data + static_cast<uintptr_t>(i) * step, block.data(), block.size())) return false;
         for (uint64_t k = 0; k < n; ++k) {
             Guid g;
-            std::memcpy(g.data(), block.data() + static_cast<size_t>(k) * kTemplateInfoBytes, g.size());
+            std::memcpy(g.data(), block.data() + static_cast<size_t>(k) * step, g.size());
             t.guids.push_back(g);
         }
         i += n;
@@ -93,7 +112,7 @@ inline bool read_table(const Reader& read, uintptr_t world, const Layout& l, Tab
 }
 
 // Whether what was read is the table: each GUID once, and at least 99 in 100 of them a template that is `known`.
-inline bool plausible(const Table& t, const std::function<bool(const Guid&)>& known) {
+inline bool plausible(const Table& t, const Known& known) {
     std::vector<Guid> sorted = t.guids;
     std::sort(sorted.begin(), sorted.end());
     if (std::adjacent_find(sorted.begin(), sorted.end()) != sorted.end()) return false;

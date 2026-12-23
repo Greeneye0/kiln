@@ -19,7 +19,7 @@ void check(bool ok, const std::string& what) {
 using room::Record;
 constexpr auto kJournal = Record::Journal;
 constexpr auto kUnknown = Record::Unknown;
-void equal(const std::string& got, const std::string& want, const std::string& what) {
+void same(const std::string& got, const std::string& want, const std::string& what) {
     if (got != want) std::printf("FAIL %s\n  got:  %s\n  want: %s\n", what.c_str(), got.c_str(), want.c_str()), ++g_failed;
 }
 
@@ -37,13 +37,15 @@ uint32_t number(const room::Guid& g) {
 
 // ---- a made-up world ----
 constexpr room::Layout kLayout{/*storage*/ 0x40, /*array*/ 0x280, /*count*/ 8, /*cap*/ 0x10};
+constexpr size_t kRecord = 0xa8;  // the game's TemplateInfo today; the reader is not told
 struct World {
     std::vector<uint8_t> world = std::vector<uint8_t>(0x100), registry = std::vector<uint8_t>(0x500), infos;
-    World(uint32_t templates, uint64_t cap, uint32_t first = 1) {
-        infos.resize(std::max<size_t>(templates, 1) * room::kTemplateInfoBytes, 0xee);
+    World(uint32_t templates, uint64_t cap, uint32_t first = 1, size_t record = kRecord) {
+        // sized to the array exactly: the sanitizer sees a read past it
+        infos.resize(std::max<size_t>(templates, 1) * record, 0xee);
         for (uint32_t i = 0; i < templates; ++i) {
             const room::Guid g = guid(first + i);
-            std::memcpy(&infos[i * room::kTemplateInfoBytes], g.data(), 16);
+            std::memcpy(&infos[i * record], g.data(), 16);
         }
         put(world, kLayout.storage, reinterpret_cast<uintptr_t>(registry.data()));
         put(registry, kLayout.tmpl_array, reinterpret_cast<uintptr_t>(infos.data()));
@@ -88,10 +90,11 @@ room::Ids ids(uint32_t count, uint64_t slots) {
     return out;
 }
 
+const room::Known kTemplate = [](const room::Guid& g) { return number(g) >= 1 && g[15] == 0x5a; };
 room::Table table(uint32_t templates, uint64_t cap) {
     World w(templates, cap);
     room::Table t;
-    check(room::read_table(kRead, w.address(), kLayout, &t), "a world's table is read");
+    check(room::read_table(kRead, w.address(), kLayout, kTemplate, &t), "a world's table is read");
     return t;
 }
 
@@ -125,16 +128,16 @@ void reading() {
         World w(10, 13000);
         World::put(w.registry, kLayout.tmpl_array + kLayout.cap, uint64_t{9});
         room::Table x;
-        check(!room::read_table(kRead, w.address(), kLayout, &x), "more templates than places: not a table");
+        check(!room::read_table(kRead, w.address(), kLayout, kTemplate, &x), "more templates than places: not a table");
     }
     {
         World w(10, 13000);
         World::put(w.world, kLayout.storage, uintptr_t{0});
         room::Table x;
-        check(!room::read_table(kRead, w.address(), kLayout, &x), "no storage: nothing is read");
+        check(!room::read_table(kRead, w.address(), kLayout, kTemplate, &x), "no storage: nothing is read");
         room::Layout off = kLayout;
         off.count = -1;
-        check(!room::read_table(kRead, w.address(), off, &x), "an offset this build did not verify: nothing is read");
+        check(!room::read_table(kRead, w.address(), off, kTemplate, &x), "an offset this build did not verify: nothing is read");
     }
     {
         World w(10, 13000);
@@ -142,6 +145,21 @@ void reading() {
         uint64_t count = 0, cap = 0;
         check(room::template_count(kRead, w.address(), kLayout, &array, &count, &cap) && count == 10 && cap == 13000 && array,
               "the count alone");
+    }
+    // the record size is found in what is read: today's, a smaller and a larger one, and one that is three of another
+    for (const size_t record : {size_t{0x40}, size_t{0xa8}, size_t{0xf0}, size_t{0x1f8}}) {
+        World w(100, 13000, 1, record);
+        room::Table x;
+        check(room::read_table(kRead, w.address(), kLayout, kTemplate, &x) && x.guids.size() == 100 && x.guids.back() == guid(100),
+              "records of another size are read: " + std::to_string(record));
+    }
+    {
+        World w(100, 13000);
+        room::Table x;
+        check(!room::read_table(kRead, w.address(), kLayout, [](const room::Guid&) { return false; }, &x),
+              "no step reads as templates: nothing is said");
+        World one(1, 13000);
+        check(room::read_table(kRead, one.address(), kLayout, kTemplate, &x) && x.guids == std::vector<room::Guid>{guid(1)}, "one template");
     }
     // what was read is the table only when its GUIDs are templates
     const room::Table known = table(1000, 13000);
@@ -180,25 +198,25 @@ void counting() {
     const room::Table t = table(12454 + 312, 13000);
     const room::Room r = room::tally(t, owners(example()), kJournal, std::nullopt);
     check(r.game && *r.game == 12454 && r.added() == 312 && r.left() == 234, "the game's own is what nobody added");
-    equal(room::line(r), "creature room: mods use 312 of the 546 templates the game leaves free (War Horse 190, More Spells 80, 4 others 42); 234 left",
+    same(room::line(r), "creature room: mods use 312 of the 546 templates the game leaves free (War Horse 190, More Spells 80, 4 others 42); 234 left",
           "the line");
     // the same templates listed by the mods in another order give the same line
     std::vector<Owner> back = example();
     std::reverse(back.begin(), back.end());
-    equal(room::line(room::tally(t, owners(back), kJournal, std::nullopt)), room::line(r), "load order does not change the line");
+    same(room::line(room::tally(t, owners(back), kJournal, std::nullopt)), room::line(r), "load order does not change the line");
     // two claims of one template count it once (the first answer is taken)
     std::vector<Owner> twice = example();
     twice.push_back({12455, 190, "Copy Cat"});
     check(room::tally(t, owners(twice), kJournal, std::nullopt).added() == 312, "no template counts twice");
     // three or fewer contributors are all named
-    equal(room::line(room::tally(table(12454 + 6, 13000), owners({{12455, 1, "B"}, {12456, 3, "C"}, {12459, 2, "A"}}), kJournal, std::nullopt)),
+    same(room::line(room::tally(table(12454 + 6, 13000), owners({{12455, 1, "B"}, {12456, 3, "C"}, {12459, 2, "A"}}), kJournal, std::nullopt)),
           "creature room: mods use 6 of the 546 templates the game leaves free (C 3, A 2, B 1); 540 left", "three are all named, largest first");
-    equal(room::line(room::tally(table(12454, 13000), owners({}), kJournal, std::nullopt)),
+    same(room::line(room::tally(table(12454, 13000), owners({}), kJournal, std::nullopt)),
           "creature room: mods use 0 of the 546 templates the game leaves free; 546 left", "no mod adds any");
     // what a loader added without a name is one entry
     const room::Room l = room::tally(table(12454 + 50, 13000), owners({{12455, 40, "other loaders", true}, {12495, 10, "eml:bears", true}}),
                                      kJournal, std::nullopt);
-    equal(room::line(l), "creature room: mods use 50 of the 546 templates the game leaves free (other loaders 40, eml:bears 10); 496 left",
+    same(room::line(l), "creature room: mods use 50 of the 546 templates the game leaves free (other loaders 40, eml:bears 10); 496 left",
           "what loaders added");
     check(l.loaders() == 50, "the loaders' share is told apart from Kiln's mods'");
 }
@@ -209,17 +227,17 @@ void unrecorded() {
     const std::vector<Owner> kiln{{12455 + 58, 150, "War Horse"}, {12455 + 58 + 150, 50, "More Spells"}};
     const room::Room unknown = room::tally(t, owners(kiln), kUnknown, std::nullopt);
     check(!unknown.game, "the game's own is not known then");
-    equal(room::line(unknown),
+    same(room::line(unknown),
           "creature room: 12,712 of 13,000 places for templates used, 288 left, mods through Kiln use 200 (War Horse 150, More Spells 50). "
           "Another loader changed the game's data and kept no record, so what it added cannot be told apart from the game's own",
           "nothing that is not measured");
-    equal(room::line(room::tally(table(100, 13000), owners({}), kUnknown, std::nullopt)),
+    same(room::line(room::tally(table(100, 13000), owners({}), kUnknown, std::nullopt)),
           "creature room: 100 of 13,000 places for templates used, 12,900 left, no mod through Kiln adds any. Another loader changed the "
           "game's data and kept no record, so what it added cannot be told apart from the game's own",
           "no Kiln mod either");
     const room::Room remembered = room::tally(t, owners(kiln), kUnknown, 12454);
     check(remembered.game && *remembered.game == 12454, "the count an earlier clean start of this build measured");
-    equal(room::line(remembered),
+    same(room::line(remembered),
           "creature room: mods use 258 of the 546 templates the game leaves free (War Horse 150, other loaders 58, More Spells 50); 288 left",
           "the rest is the other loader's");
     check(remembered.loaders() == 58, "... and counted as a loader's");
@@ -240,12 +258,12 @@ void warnings() {
     // 546 free: under 10 % is under 54.6 left
     check(!room::low(at(491)), "55 left of 546: no warning");
     check(room::low(at(492)), "54 left of 546: warning");
-    equal(room::warning(at(492)),
+    same(room::warning(at(492)),
           "creature room: almost full: 54 templates left of the 546 the game leaves free; most used by War Horse 492. A template that does "
           "not fit is refused",
           "the warning names the largest contributors");
     check(room::low(at(546)) && at(546).left() == 0, "full");
-    equal(room::warning(room::tally(table(12990, 13000), owners({{1, 20, "War Horse"}}), kUnknown, std::nullopt)),
+    same(room::warning(room::tally(table(12990, 13000), owners({{1, 20, "War Horse"}}), kUnknown, std::nullopt)),
           "creature room: almost full: 10 templates left of 13,000 places; most used by War Horse 20. A template that does not fit is "
           "refused",
           "without the game's own, only what is measured");
@@ -259,8 +277,8 @@ void warnings() {
 
 void refusal() {
     const room::Room r = room::tally(table(12454 + 312, 13000), owners(example()), kJournal, std::nullopt);
-    equal(room::users(r), "; used by War Horse 190, More Spells 80, Bears 20, Ants 12, Crows 6, Doors 4", "the refusal says how many each mod uses");
-    equal(room::users(room::tally(table(12, 13000), owners({}), kJournal, std::nullopt)), "", "nobody: nothing added to the refusal");
+    same(room::users(r), "; used by War Horse 190, More Spells 80, Bears 20, Ants 12, Crows 6, Doors 4", "the refusal says how many each mod uses");
+    same(room::users(room::tally(table(12, 13000), owners({}), kJournal, std::nullopt)), "", "nobody: nothing added to the refusal");
     std::vector<Owner> many;
     static const char* const names[] = {"m00", "m01", "m02", "m03", "m04", "m05", "m06", "m07", "m08", "m09", "m10", "m11", "m12", "m13"};
     for (uint32_t i = 0; i < 14; ++i) many.push_back({1 + i * 20, 20 - i, names[i]});
@@ -280,7 +298,7 @@ void both() {
     const room::Room s = sequences(q, 1204);
     check(s.what == room::What::Sequences && s.game == std::optional<uint64_t>(2170) && s.added() == 1204 && s.left() == 722,
           "the sequences' numbers");
-    equal(room::line(t, &s),
+    same(room::line(t, &s),
           "creature room: mods use 312 of the 546 templates and 1,204 of the 1,926 action sequences the game leaves free (templates / "
           "action sequences: War Horse 190 / 1,020, More Spells 80 / 96, 4 others 42 / 88); 234 templates and 722 action sequences left; "
           "action sequences run out first",
@@ -288,19 +306,19 @@ void both() {
     // templates shorter than sequences
     const room::Room t2 = room::tally(table(12454 + 500, 13000), owners({{12455, 500, "Deco"}}), kJournal, std::nullopt);
     const room::Room s2 = sequences({{2171, 100, "Deco"}}, 100);
-    equal(room::line(t2, &s2),
+    same(room::line(t2, &s2),
           "creature room: mods use 500 of the 546 templates and 100 of the 1,926 action sequences the game leaves free (templates / "
           "action sequences: Deco 500 / 100); 46 templates and 1,826 action sequences left; templates run out first",
           "templates run out first");
     const room::Room t0 = room::tally(table(12454, 13000), owners({}), kJournal, std::nullopt);
     const room::Room s0 = sequences({}, 0);
-    equal(room::line(t0, &s0),
+    same(room::line(t0, &s0),
           "creature room: mods use 0 of the 546 templates and 0 of the 1,926 action sequences the game leaves free; 546 templates and "
           "1,926 action sequences left",
           "nothing added: nothing runs out first");
     // one table known, the other not (no clean start measured the sequences yet)
     const room::Room u = sequences({}, 40, kUnknown);
-    equal(room::line(t0, &u),
+    same(room::line(t0, &u),
           "creature room: mods use 0 of the 546 templates the game leaves free; 546 left; 2,210 of 4,096 places for action sequences "
           "used, 1,886 left, no mod through Kiln adds any. Another loader changed the game's data and kept no record, so what it added "
           "cannot be told apart from the game's own",
@@ -310,13 +328,13 @@ void both() {
     const room::Room s3 = sequences({{2171, 1800, "War Horse"}}, 1800);
     const room::Said said = v.say(t0, &s3);
     check(said.line && said.warnings.size() == 1, "one warning: the sequences");
-    equal(said.warnings.empty() ? "" : said.warnings[0],
+    same(said.warnings.empty() ? "" : said.warnings[0],
           "creature room: almost full: 126 action sequences left of the 1,926 the game leaves free; most used by War Horse 1,800. An "
           "action sequence that does not fit is refused",
           "the sequence warning");
     check(v.say(t2, &s3).warnings.size() == 1, "the templates' warning, the sequences' already said");
     check(v.say(t0, &s3).warnings.empty(), "nothing new");
-    equal(room::users(s3), "; used by War Horse 1,800", "a refused sequence names the users too");
+    same(room::users(s3), "; used by War Horse 1,800", "a refused sequence names the users too");
     const room::Counts c = room::counts(s);
     check(c.known && c.capacity == 4096 && c.game == 2170 && c.mods == 1204 && c.loaders == 0, "the sequence budget");
 }
@@ -325,12 +343,12 @@ void reporting() {
     const room::Room t = room::tally(table(12454 + 270, 13000), owners({{12455, 190, "War Horse"}, {12645, 80, "More Spells"}}), kJournal, std::nullopt);
     std::vector<std::string> r = room::report(t);
     check(r.size() == 5, "the line, a heading, a row per mod, the table");
-    equal(r.size() == 5 ? r[2] + "|" + r[3] + "|" + r[4] : "",
+    same(r.size() == 5 ? r[2] + "|" + r[3] + "|" + r[4] : "",
           "  War Horse: 190|  More Spells: 80|templates: 13,000 places, 12,454 the game's own, 12,724 used, 276 left", "the list by mod");
     const room::Room s = sequences({{2171, 1020, "War Horse"}}, 1020);
     r = room::report(t, &s);
     check(r.size() == 6, "both tables");
-    equal(r.size() == 6 ? r[1] + "|" + r[2] + "|" + r[3] + "|" + r[5] : "",
+    same(r.size() == 6 ? r[1] + "|" + r[2] + "|" + r[3] + "|" + r[5] : "",
           "by mod (templates / action sequences):|  War Horse: 190 / 1,020|  More Spells: 80 / 0|action sequences: 4,096 places, 2,170 the "
           "game's own, 3,190 used, 906 left",
           "both, by mod");
@@ -369,7 +387,7 @@ void remembering() {
     check(room::remembered(one, "aa") == std::optional<uint64_t>(12460) && !room::remembered(one, "bb"), "kept per build");
     const std::string lower = room::remember(one, "aa", 12454);
     check(room::remembered(lower, "aa") == std::optional<uint64_t>(12454), "a cleaner start's smaller count replaces it");
-    equal(room::remember(lower, "aa", 12500), "", "a larger one does not (data with something unrecorded in it): nothing to write");
+    same(room::remember(lower, "aa", 12500), "", "a larger one does not (data with something unrecorded in it): nothing to write");
     check(room::remembered(room::remember(lower, "bb", 7), "aa") == std::optional<uint64_t>(12454), "another build's is added beside it");
 }
 
