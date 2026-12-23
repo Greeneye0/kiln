@@ -940,8 +940,8 @@ LandingTick update_landing(Flight& f, uint64_t sim_ns, bool flying, bool grounde
                 // A stuck touchdown clip still owns root motion. Never resume
                 // velocity writes merely because its time budget ran out.
                 f.phase = flying && !action ? FlightPhase::Airborne
-                          : !flying && !grounded ? FlightPhase::Falling
-                                                 : FlightPhase::TimedOut;
+                          : f.newer && !flying && !grounded ? FlightPhase::Falling
+                                                            : FlightPhase::TimedOut;
             }
         }
         return {};
@@ -963,7 +963,8 @@ LandingTick update_landing(Flight& f, uint64_t sim_ns, bool flying, bool grounde
         abandon_landing(f, !flying ? uint32_t{KILN_LANDING_NOT_FLYING}
                            : land.why != KILN_LANDING_PENDING ? land.why
                            : too_long ? uint32_t{KILN_LANDING_TOO_FAR} : uint32_t{KILN_LANDING_BLOCKED});
-        f.phase = flying ? FlightPhase::Airborne : FlightPhase::Falling;
+        // For the older calls a flight that ends in the air is over: they know no fall that comes to the ground.
+        f.phase = flying ? FlightPhase::Airborne : f.newer ? FlightPhase::Falling : FlightPhase::LostAuthority;
         return {};
     }
     if (answer != KILN_LANDING_OK) return {};

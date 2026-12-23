@@ -5341,6 +5341,57 @@ void test_older_calls_keep_their_rules(bool followed) {
     }
 }
 
+// A LandFlight that never comes to the ground, by the answers of 0.2.0-dev.33.27: out of flight before the stop event the
+// flight is over at once, after it the landing times out in 5 s. Neither answer changes with what the body does later.
+void test_older_landing_keeps_its_answers(bool followed) {
+    for (const bool stopped : {false, true}) {
+        for (const uint64_t later : {kGroundedBit, kFlyingBit}) {
+            Harness h;
+            CHECK(h.register_flight());
+            auto& body = h.add_entity(3325);
+            body.position = {0, stopped ? 0.4 : 5.0, 0};
+            body.velocity = {};
+            const auto a = h.authority_of(h.grant_lease(3325));
+            const auto profile = h.hover_profile();
+            const auto pass = [&](int steps, uint32_t clock_delta) {
+                for (int i = 0; i < steps; ++i) {
+                    h.tick(1, clock_delta);
+                    if (followed) h.look(a);
+                }
+            };
+            KilnFlightState s{}; s.size = sizeof s;
+            CHECK(flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+            pass(1, 1);
+            h.invoke_store(false, 3325);
+            pass(1, 1);
+            h.invoke_store(true, 3325);
+            const KilnVec3 site{0, 0, 0};
+            CHECK(flight_land(kOwner, &a, &site, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+            pass(1, 1);
+            CHECK(h.emitted.size() == (stopped ? 1u : 0u));
+            const auto over = [&] {
+                const auto now = h.inspect(a);
+                return now.phase == (stopped ? KILN_FLIGHT_TIMED_OUT : KILN_FLIGHT_LOST_AUTHORITY) &&
+                       now.result == (stopped ? KILN_FLIGHT_LANDING_ABORTED : KILN_FLIGHT_NO_AUTHORITY) &&
+                       h.drive(a, {1, 0, 0}) == (stopped ? KILN_FLIGHT_NOT_STARTED : KILN_FLIGHT_NO_AUTHORITY) &&
+                       flight_start(kOwner, &a, &profile, &s) == KILN_OK && s.phase == now.phase && !flight_owns_body(3325);
+            };
+            body.actor_flags = kReadyBit;  // neither flying nor on the ground
+            pass(1, 1);
+            if (stopped) {
+                CHECK(h.inspect(a).phase == KILN_FLIGHT_LANDING);
+                pass(29, 10);
+                CHECK(h.inspect(a).phase == KILN_FLIGHT_LANDING);
+                pass(2, 10);
+            }
+            CHECK(over());
+            body.actor_flags = kReadyBit | later;
+            pass(5, 1);
+            CHECK(over());
+        }
+    }
+}
+
 // One long server step alone breaks no landing off: it looks again before it gives up.
 void test_landing_through_a_hiccup() {
     Harness h;
@@ -5786,6 +5837,8 @@ int main() {
     test_no_looks_for_an_older_flight();
     test_older_calls_keep_their_rules(false);
     test_older_calls_keep_their_rules(true);
+    test_older_landing_keeps_its_answers(false);
+    test_older_landing_keeps_its_answers(true);
     test_nobody_flies_reads_nothing();
     test_landing_through_a_hiccup();
     test_running_goes_down_to_the_ground();
