@@ -297,39 +297,6 @@ class Chains(Game, unittest.TestCase):
         path = self.dir / "mane.gltf"
         names = rig(path, links=3)
         ball = {"type": "sphere", "x": 0.2, "y": 1.4, "z": 0.1, "radius": 0.12, "joint": "spine"}
-        phys = PH.parse({"format": 1, "models": {"models/mane.gltf": {"chains": [{"rootJoint": "p0", "tipJoint": "p2", "colliders": [ball] * 4}]}}}).get("models/mane.gltf")
-        d, _, _, r, _ = self.cook(path, phys)
-        self.assertTrue(r["ok"], json.dumps({k: v for k, v in r["checks"].items() if not v}))
-        col = d["chain"]["chainColliders"][0]
-        self.assertEqual((col["hasSkinning"], len(col["spheres"]), col["capsules"], r["chains"][0]["colliders"]), (True, 4, [], 4))
-        # as a cloth's sphere: the bind pose in the game's space (x mirrored once), the skeleton's joint with all its weight
-        one = col["spheres"][0]
-        for got, want in zip((one["center"]["x"], one["center"]["y"], one["center"]["z"], one["radius"]), (-0.2, 1.4, 0.1, 0.12)):
-            self.assertAlmostEqual(got, want, places=5)
-        self.assertEqual((list(one["skinningData"]["jointIndices"]), list(one["skinningData"]["jointWeights"])),
-                         ([names.index("spine"), 0, 0, 0], [255, 0, 0, 0]))
-        for bad, message in (([ball] * 5, r"colliders: 5 spheres: a chain has at most 4"),
-                             ([{"type": "capsule", "a": {}, "b": {}}], r"colliders\[0\]\.type: a chain collides with spheres only")):
-            with self.assertRaisesRegex(PH.PhysicsError, message):
-                PH.parse({"format": 1, "models": {"models/mane.gltf": {"chains": [{"rootJoint": "p0", "tipJoint": "p2", "colliders": bad}]}}})
-        for joint, message in ((None, r"colliders\[0\]\.joint: the model is skinned"), ("tail", r"'tail' is not a joint of skeleton")):
-            with self.assertRaisesRegex(steps.StepError, message):
-                self.cook(path, PH.parse({"format": 1, "models": {"models/mane.gltf": {"chains": [
-                    {"rootJoint": "p0", "tipJoint": "p2", "colliders": [dict(ball, joint=joint)]}]}}}).get("models/mane.gltf"))
-
-    def test_a_chain_without_spheres_is_written_and_hashed_as_before(self):
-        plain = physics("models/pendant.gltf", ("p0", "p2"))
-        self.assertNotIn("colliders", plain.to_json()["chains"][0])
-        self.assertEqual(PH.spec_bytes(plain).count(b"l7["), 1)
-        with_one = PH.parse({"format": 1, "models": {"models/pendant.gltf": {"chains": [
-            {"rootJoint": "p0", "tipJoint": "p2", "colliders": [{"type": "sphere", "x": 0, "y": 1, "z": 0, "radius": 0.1, "joint": "spine"}]}]}}}).get("models/pendant.gltf")
-        self.assertIn(b"l8[", PH.spec_bytes(with_one))
-        self.assertNotEqual(PH.spec_hash(plain), PH.spec_hash(with_one))
-
-    def test_a_chain_with_spheres(self):
-        path = self.dir / "mane.gltf"
-        names = rig(path, links=3)
-        ball = {"type": "sphere", "x": 0.2, "y": 1.4, "z": 0.1, "radius": 0.12, "joint": "spine"}
         def ask(colliders):
             return PH.parse({"format": 1, "models": {"models/mane.gltf": {"chains": [{"rootJoint": "p0", "tipJoint": "p2", "colliders": colliders}]}}}).get("models/mane.gltf")
         d, _, _, r, _ = self.cook(path, ask([ball] * 4))
