@@ -9,7 +9,7 @@
     "managed/services/Kiln.Quests/KnowledgeEvents.cs:222-352": "/// <summary>What kind",
     "managed/services/Kiln.Quests/WorldCatalog.cs:152-191": "/// <summary>The map discoveries (kindred-api):",
     "native/core/abi/services/kiln_survivors.h:55": "#define KILN_SURVIVORS_SERVICE",
-    "native/services/players/progression.cpp:1347-1376": "// Quest rewards kiln",
+    "native/services/players/progression.cpp:1552-1581": "// Quest rewards kiln",
     "native/services/quests/flame.cpp:181-203": "uint32_t* attr_slot(",
     "native/services/quests/flame.cpp:261-320": "void apply_one(KilnProgramCtx",
     "native/services/quests/flame.cpp:298": "if (!write_u32(slot,",

@@ -18,6 +18,9 @@ g++ "${flags[@]}" "$here/knowledge_points_test.cpp" -o "$out/knowledge_points_te
 "$out/knowledge_points_test"
 g++ "${flags[@]}" "$here/progression_caches_test.cpp" -o "$out/progression_caches_test"
 "$out/progression_caches_test"
+# the game's answers kept while nothing they depend on changed (KR-HV2G)
+g++ "${flags[@]}" -Werror "$here/progression_kept_test.cpp" -o "$out/progression_kept_test"
+"$out/progression_kept_test"
 g++ "${flags[@]}" "$here/progression_refresh_test.cpp" -o "$out/progression_refresh_test"
 "$out/progression_refresh_test"
 g++ "${flags[@]}" -Werror "$here/progression_plan_test.cpp" -o "$out/progression_plan_test"

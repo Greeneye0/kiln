@@ -146,6 +146,11 @@ Read from the bytes of server 26430253 (`f0d824be…`) and client 26430625 (`5d9
   the version-checked UnlockSkillAction: unlock 0xbbc60 (link check, cost, SkillNodeSet, knowledge context 0 via
   0x9a3cd0), unlearn 0xbbab0 (SkillNodeSet off, rebuild, connectivity, pay 0xb9230 = remove `0x41a792dc` × cost; undo on
   failure), reset 0xb9a00 (pay the whole spent sum unless free).
+- Read again on server 27410843 **[dis]** (0.2.0-dev.33.28): `SkillPointsSpent` 0x933be0 calls nothing and writes only its own
+  stack, and its three callers (reset 0xbb3e0, unlock 0xbd640, `LoginCheck` 0xe1f50) hand it the player's own PlayerSkillsUi: it can
+  run on that component. `SkillPointsTotal` 0xac220 writes only its result. `SkillUiRebuild` 0x93ef60 clears the masks first and
+  copies `changeCount` last, so a node id the tree does not know leaves them short and the counts different.
+  `player_skilltree` 0xd6510 rebuilds when the counts differ, after a join check and after every action that worked.
 - `handle_skill_impacts` #205 then spawns / removes the nodes' impact programs from PlayerSkillsUi every step;
   `server_progress_scaling` #505 derives the attribute points.
 - Tree resource 108ac23f-…: **[rt]** "tree 243 nodes: Root 12, PassiveSkill 123, ActiveSkill 43, Attribute 65, 91 with
