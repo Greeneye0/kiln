@@ -156,8 +156,11 @@ inline bool clear_pivot(VoxelField* w, const BallPoints& ball, const CloserLimit
     return found;
 }
 
-// 2 to 4. The camera on the way from `start` (free) to `asked`: where it may be now.
-inline Vec3 clear_view(VoxelField* w, const BallPoints& ball, const CloserLimits& c, const Vec3& start, const Vec3& asked, double dt, bool fresh, CloserState* s) {
+// 2 to 4. The camera on the way from `start` (free) to `asked`: where it may be now. `opens`: a blend from a view that was not
+// held clear from here (the game's own, which goes nearer to a wall than the ball, or stands behind a post) began less than
+// `in_ms` ago. It starts at that view and comes closer from there; only out of rock itself it is in the same frame.
+inline Vec3 clear_view(VoxelField* w, const BallPoints& ball, const CloserLimits& c, const Vec3& start, const Vec3& asked, double dt, bool fresh, bool opens,
+                       CloserState* s) {
     const Vec3 way = asked - start;
     const double full = length(way);
     if (!(full > 1e-6)) {
@@ -170,10 +173,11 @@ inline Vec3 clear_view(VoxelField* w, const BallPoints& ball, const CloserLimits
     const double need = full - clear;
     double held = std::min(s->held, full);
     if (fresh) {
-        held = need, s->held_speed = 0;
+        held = opens ? 0 : need, s->held_speed = 0;
     } else if (held < need) {
         held = need + (held - need) * left_after(dt, c.in_s), s->held_speed = 0;
-        if (ball.touches(w, start + dir * (full - held))) held = need;  // it would stand in rock: out of it now
+        const Vec3 at = start + dir * (full - held);
+        if (opens ? w->solid(at) >= 0.5 : ball.touches(w, at)) held = need;  // it would stand in rock: out of it now
     } else {
         double over = held - need;
         settle(&over, &s->held_speed, dt, c.out_s);
@@ -226,11 +230,11 @@ public:
         return f;
     }
     // Where the camera that is asked to be at `asked` may be in this frame; f.state.held says how much nearer that is.
-    // `anew`: `asked` starts from the view that was on screen, which was held closer already.
-    Vec3 keep(Frame* f, const Vec3& asked, bool anew) {
+    // `anew`: `asked` starts from the view that was on screen, which was held closer already. `opens`: see clear_view().
+    Vec3 keep(Frame* f, const Vec3& asked, bool anew, bool opens = false) {
         if (!f->on) return asked;
         if (anew) f->state.held = f->state.held_speed = 0;
-        if (f->clear) return clear_view(field_.get(), ball_, f->limits, f->start, asked, f->dt, f->fresh, &f->state);
+        if (f->clear) return clear_view(field_.get(), ball_, f->limits, f->start, asked, f->dt, f->fresh, opens, &f->state);
         // inside rock all over: nothing to stay clear of, softly back to the place that was asked for
         const Vec3 way = asked - f->pivot;
         const double full = length(way);

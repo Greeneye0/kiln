@@ -153,12 +153,12 @@ void test_least() {
     const auto from_start = [&](const Vec3& p) { return 100 - p.z; };
     CloserState s;
     f->begin(1, 0);
-    Vec3 p = clear_view(f.get(), ball, c, start, asked, 0, true, &s);
+    Vec3 p = clear_view(f.get(), ball, c, start, asked, 0, true, false, &s);
     CHECK(near(from_start(p), 1.5, 1e-6) && near(s.held, 6.5, 1e-6));
     s.held = 7.75, s.held_speed = 0;  // it stood at 0.25 m
     double before = 0.25;
     for (int i = 0; i < 120; ++i) {
-        p = clear_view(f.get(), ball, c, start, asked, 0.016, false, &s);
+        p = clear_view(f.get(), ball, c, start, asked, 0.016, false, false, &s);
         CHECK(!ball.touches(f.get(), p) && from_start(p) >= before - 1e-6 && from_start(p) < 0.42);
         before = from_start(p);
     }
@@ -166,7 +166,7 @@ void test_least() {
     pole = 0;
     f->begin(2, 0);
     for (int i = 0; i < 60; ++i) {
-        const Vec3 q = clear_view(f.get(), ball, c, start, asked, 0.016, false, &s);
+        const Vec3 q = clear_view(f.get(), ball, c, start, asked, 0.016, false, false, &s);
         CHECK(from_start(q) >= from_start(p) - 1e-9 && from_start(q) - from_start(p) < 0.6);  // softly on
         p = q;
     }

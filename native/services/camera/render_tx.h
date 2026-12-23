@@ -195,6 +195,7 @@ private:
         View from;              // blend-in origin
         Hold from_hold;         //   and the target it moves along with
         double from_held = 0;   //   and how much nearer than asked rock held it (metres)
+        bool opens = false;     //   nothing had kept it clear of rock for this target (COLLISION_CLOSER)
         bool releasing = false;
         int64_t release_start_ns = 0;
         View release_from;

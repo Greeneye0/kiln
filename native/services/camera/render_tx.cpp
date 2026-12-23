@@ -461,6 +461,7 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             // out of rock: first the point the camera turns around, and the camera with it
             const Vec3 pivot = a.position + rotate(a.rotation, {0, 0, 1}) * static_cast<double>(q.profile.distance);
             out->closer = closer_.turn(q, t->entity, pt, &pivot, natural_had_override, now);
+            if (first) r.opens = q.blend_in_ms && out->closer.fresh;
             a.position = a.position + out->closer.state.shift;
             if (!r.from_hold.entity) r.from_hold = hold_on(*t);
             carry(&r.from, &r.from_hold, t);
@@ -475,7 +476,8 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
         const double out_w = blend_out_weight(elapsed, q.duration_ms, q.blend_out_ms);
         View in = mix(r.from, a, in_w);
         // then the way from there to the camera. The game's own view keeps clear by itself.
-        in.position = closer_.keep(&out->closer, in.position, first && q.blend_in_ms);
+        const bool opens = r.opens && now - r.commit_ns < static_cast<int64_t>(q.closer.in_ms) * 1'000'000;
+        in.position = closer_.keep(&out->closer, in.position, first && q.blend_in_ms, opens);
         out->view = mix(in, natural, out_w);
         out->held = (r.from_held * (1 - in_w) + out->closer.state.held) * (1 - out_w);
     }

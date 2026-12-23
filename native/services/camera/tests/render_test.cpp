@@ -1829,6 +1829,38 @@ void test_closer_blends_and_takeover() {
     CHECK(g.pose_is_stock());
 }
 
+void test_closer_opens() {
+    // The game's own camera stands 0.1 m before a wall, nearer than the ball: a blend from it starts there, not 0.2 m further in
+    CloserRig g;
+    g.world_cells.at = [](double, double, double z) { return z < 96 ? kWall : kAir; };
+    g.set_stock(100, 51.5, 96.1);
+    g.show(g.follow(8, 600));
+    CHECK(near(g.position(), {100, 51.5, 96.1}, 1e-6) && g.held() == 0);
+    double before = g.position().z;
+    for (int i = 0; i < 60; ++i) {
+        g.tick();
+        CHECK(g.solid(g.position()) < 0.5 && std::fabs(g.position().z - before) < 0.15);
+        before = g.position().z;
+    }
+    CHECK(near(g.position().z, 96.3, 0.02));
+    // and behind a post: it starts there too, comes round in front within `in_ms`, and no frame stands inside the post
+    CloserRig p;
+    p.world_cells.at = [](double x, double, double z) { return x > 99.5 && x < 100.5 && z > 97 && z < 97.5 ? kWall : kAir; };
+    p.show(p.follow(8, 600));
+    CHECK(near(p.position(), {100, 51.5, 96}, 1e-6));
+    for (int i = 0; i < 5; ++i) {
+        p.tick();
+        CHECK(p.solid(p.position()) < 0.5);
+    }
+    CHECK(near(p.position().z, 97.8, 0.03));
+    // without a blend it is a cut: clear in its first frame
+    CloserRig c;
+    c.world_cells.at = g.world_cells.at;
+    c.set_stock(100, 51.5, 96.1);
+    c.show(c.follow());
+    CHECK(near(c.position().z, 96.3, 0.02));
+}
+
 void test_closer_end_blends_out() {
     // End while the creature flies on, backwards over a wall's edge: the view it leaves stays out of rock too
     CloserRig g;
@@ -2165,6 +2197,7 @@ int main(int argc, char** argv) {
                  {"closer_pole", test_closer_thin_pole},
                  {"closer_cave", test_closer_cave_mouth},
                  {"closer_blends", test_closer_blends_and_takeover},
+                 {"closer_opens", test_closer_opens},
                  {"closer_end", test_closer_end_blends_out},
                  {"closer_modes", test_closer_other_modes},
                  {"closer_compat", test_closer_compatibility},
