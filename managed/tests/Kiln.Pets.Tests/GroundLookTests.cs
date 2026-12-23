@@ -268,6 +268,54 @@ public sealed class GroundLookTests : IDisposable
     }
 
     [Fact]
+    public void An_order_during_an_adopts_waiting_summon_is_busy_and_the_pet_still_comes()
+    {
+        _t.World.Join(_t.A, new WorldPosition(10, 0, 10));
+        _t.World.Sources[4001] = new PetSourceReading(true, false, false, new Guid("11111111-0000-0000-0000-000000000001"), 100, 100);
+        _t.World.LandNotLoaded = true;
+        var adopted = _t.Run(_t.Roster.Submit(new PetRoster.Op
+        {
+            Kind = PetRoster.Kind.Adopt, OperationId = Guid.NewGuid(), OwnerKey = _t.A, Who = _t.Who(_t.A),
+            Definition = "mod-a:wolf", Target = new EntityRef(new EntityId(4001), 1), Adopt = new PetAdoptOptions { Summon = true }, Payload = "adopt1",
+        }));
+        Assert.True(adopted.Ok, adopted.Reason);
+        _t.Step(10);
+
+        var stay = _t.Run(_t.Roster.Submit(new PetRoster.Op
+        {
+            Kind = PetRoster.Kind.Command, OperationId = Guid.NewGuid(), OwnerKey = _t.A, Who = _t.Who(_t.A),
+            Pet = adopted.Pet!.Id, Order = PetOrder.Stay, Payload = "stay",
+        }));
+        Assert.False(stay.Ok);
+        Assert.StartsWith("Busy", stay.Reason);
+
+        _t.World.LandNotLoaded = false;
+        _t.Step(40);
+        Assert.Equal(PetPresence.Live, _t.Roster.Get(adopted.Pet.Id)!.Presence);
+    }
+
+    [Fact]
+    public void A_summon_asked_for_takes_the_place_of_an_adopts_waiting_one()
+    {
+        _t.World.Join(_t.A, new WorldPosition(10, 0, 10));
+        _t.World.Sources[4001] = new PetSourceReading(true, false, false, new Guid("11111111-0000-0000-0000-000000000001"), 100, 100);
+        _t.World.LandNotLoaded = true;
+        var adopted = _t.Run(_t.Roster.Submit(new PetRoster.Op
+        {
+            Kind = PetRoster.Kind.Adopt, OperationId = Guid.NewGuid(), OwnerKey = _t.A, Who = _t.Who(_t.A),
+            Definition = "mod-a:wolf", Target = new EntityRef(new EntityId(4001), 1), Adopt = new PetAdoptOptions { Summon = true }, Payload = "adopt1",
+        }));
+        Assert.True(adopted.Ok, adopted.Reason);
+        _t.Step(10);
+        var asked = _t.Roster.Submit(_t.Op(PetRoster.Kind.Summon, _t.A, adopted.Pet!.Id));
+        _t.Step(10);
+        _t.World.LandNotLoaded = false;
+        var r = _t.Run(asked, 60);
+        Assert.True(r.Ok, r.Reason);
+        Assert.Single(_t.World.Bodies);
+    }
+
+    [Fact]
     public void Login_summon_keeps_retrying_past_request_bound_and_never_blocks_dismiss_or_other_pets()
     {
         var pet = _t.Summoned(_t.A);
