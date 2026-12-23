@@ -3,7 +3,7 @@
 // counts them from kiln.combat's damage and death events (Ops.Tally.cs, observe only); the page reads combat_tally once
 // and then follows the "tally" topic (pushed when something changed). Sort by a column's head; Reset starts counting again.
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNarrow } from "../../ui/useNarrow";
 import { useAdminCall, useAdminQuery } from "../../api/admin";
 import { formatLocale, useT } from "../../i18n";

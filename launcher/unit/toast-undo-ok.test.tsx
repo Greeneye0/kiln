@@ -145,7 +145,7 @@ test("(33.25) each folded notice's buttons name their notice for a screen reader
   registerLocale("fr", fr);
   setLanguage("fr");
   const french = renderToStaticMarkup(<ToastCard item={fold} close={() => {}} />);
-  expect(french).toContain('aria-label="OK : Kept 0"');
+  expect(french).toContain('aria-label="OK\u00a0: Kept 0"');
   // a title with no words: the label stays the name
   expect(earlierButtonName("OK", <span />)).toBeUndefined();
   expect(titleText(["a", 1, null, false, <i key="x">b</i>])).toBe("a1b");
