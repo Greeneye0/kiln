@@ -16,6 +16,8 @@ All functions are pure; `parse` and `build` are exact inverses over the game's d
 tools/kfc/tests/test_anim.py).
 """
 import base64
+import bisect
+import functools
 import json
 import math
 import struct
@@ -177,8 +179,10 @@ def build(clip):
 ORIENT_TANGENT_SCALE = 1.0 / 131072.0  # server 0xbdc7b0: 2^-17 per frame
 
 
+@functools.lru_cache(maxsize=1 << 14)
 def _key_frames(mask, start):
-    return [start + i for i in range(64) if (mask >> i) & 1]
+    """The frames a track has keys at. Kept: a clip is sampled frame after frame, and each asks every track again."""
+    return tuple(start + i for i in range(64) if (mask >> i) & 1)
 
 
 def _hermite(v0, t0, v1, t1, u, dt):
@@ -197,13 +201,7 @@ def _seg_index(clip, frame_int):
 def _sample_track(t, seg_start, f, vscale, tscale, comps):
     frames = _key_frames(t.mask, seg_start)
     # the two keys around f; the game takes bits below min(f - start + 1, 63) as "at or before"
-    k = min(int(f) - seg_start + 1, 63)
-    lo = None
-    for i, fr in enumerate(frames):
-        if fr - seg_start < k:
-            lo = i
-    if lo is None:
-        lo = 0
+    lo = max(bisect.bisect_left(frames, seg_start + min(int(f) - seg_start + 1, 63)) - 1, 0)
     hi = min(lo + 1, len(frames) - 1)
     f0, f1 = frames[lo], frames[hi]
     dt = float(f1 - f0)
@@ -273,21 +271,65 @@ def _clamp16(x):
     return max(-32767, min(32767, int(round(x))))
 
 
-def _fit_track(values, first, last, eval_err, tol):
-    """Pick key frames in [first, last] for one track: start with the ends, add the worst frame until every frame is
-    within tol. `eval_err(keys, f)` returns the error at frame f with those keys."""
+@functools.lru_cache(maxsize=SEGMENT_FRAMES + 1)
+def _between(span):
+    """The four weights of `_hermite` (for v0, t0 * dt, v1, t1 * dt) at every frame between two keys `span` frames apart."""
+    out = []
+    for i in range(1, span):
+        u = i / float(span)
+        u2 = u * u
+        u3 = u2 * u
+        out.append((2 * u3 - 3 * u2 + 1, u3 - 2 * u2 + u, -2 * u3 + 3 * u2, u3 - u2))
+    return out
+
+
+def _worst_between(values, tans, a, b, comps, tol):
+    """The frame between the keys a and b that is farthest off its value, the first one of equals: (error, frame), or None when all are within tol.
+    The numbers are `_hermite`'s to the last bit: which frame gets a key, and so the clip's bytes, hangs on them."""
+    dt = float(b - a)
+    v0, v1 = values[a], values[b]
+    d0, d1 = [t * dt for t in tans[a]], [t * dt for t in tans[b]]
+    x0, y0, z0 = v0[:3]
+    x1, y1, z1 = v1[:3]
+    dx0, dy0, dz0 = d0[:3]
+    dx1, dy1, dz1 = d1[:3]
+    worst, at = tol, None
+    for f, (h0, h1, h2, h3) in enumerate(_between(b - a), a + 1):
+        v = values[f]
+        big = 0.0
+        e = abs(x0 * h0 + dx0 * h1 + x1 * h2 + dx1 * h3 - v[0])
+        if e > big:
+            big = e
+        e = abs(y0 * h0 + dy0 * h1 + y1 * h2 + dy1 * h3 - v[1])
+        if e > big:
+            big = e
+        e = abs(z0 * h0 + dz0 * h1 + z1 * h2 + dz1 * h3 - v[2])
+        if e > big:
+            big = e
+        if comps == 4:
+            e = abs(v0[3] * h0 + d0[3] * h1 + v1[3] * h2 + d1[3] * h3 - v[3])
+            if e > big:
+                big = e
+        if big > worst:
+            worst, at = big, f
+    return None if at is None else (worst, at)
+
+
+def _fit_track(values, tans, first, last, comps, tol):
+    """Pick key frames in [first, last] for one track: start with the ends, add the worst frame (the first one of equals) until every frame is
+    within tol. A new key changes nothing outside the two keys it lies between: only its two halves are looked at again."""
     keys = [first, last]
+    worst = [_worst_between(values, tans, first, last, comps, tol)]  # of each pair of neighbouring keys
     while True:
-        worst, worst_e = None, tol
-        for a, b in zip(keys, keys[1:]):
-            for f in range(a + 1, b):
-                e = eval_err(a, b, f)
-                if e > worst_e:
-                    worst, worst_e = f, e
-        if worst is None:
+        at = None
+        for i, w in enumerate(worst):
+            if w is not None and (at is None or w[0] > worst[at][0]):
+                at = i
+        if at is None:
             return keys
-        keys.append(worst)
-        keys.sort()
+        a, f, b = keys[at], worst[at][1], keys[at + 1]
+        keys.insert(at + 1, f)
+        worst[at:at + 1] = [_worst_between(values, tans, a, f, comps, tol), _worst_between(values, tans, f, b, comps, tol)]
 
 
 def _tangents(frames_v):
@@ -349,18 +391,7 @@ def encode(frames, default_pose, hierarchy_hash, fps=60, loop=False, rot_tol=0.0
                     ch.constant.append((j, tuple(_clamp16(first[k] / vscale) for k in range(comps))))
                     continue
 
-                def err(a, b, f):
-                    dt = float(b - a)
-                    u = (f - a) / dt
-                    t0, t1 = tans[j][a], tans[j][b]
-                    v0, v1 = tracks[j][a], tracks[j][b]
-                    worst = 0.0
-                    for c in range(comps):
-                        h = _hermite(v0[c], t0[c], v1[c], t1[c], u, dt)
-                        worst = max(worst, abs(h - tracks[j][f][c]))
-                    return worst
-
-                keys = _fit_track(vals, start, end, err, tol)
+                keys = _fit_track(tracks[j], tans[j], start, end, comps, tol)
                 t = Track(j)
                 for f in keys:
                     t.mask |= 1 << (f - start)
