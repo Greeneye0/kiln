@@ -3387,6 +3387,7 @@ QuietPoint::~QuietPoint() {
 }
 
 void creature_defs(std::map<std::array<uint8_t, 16>, CreatureDef>* templates, std::map<uint32_t, CreatureDef>* sequences) {
+    std::lock_guard l1(store_mutex());  // before g_mu, as everywhere: owner_label below takes it
     std::lock_guard lock(g_mu);
     for (const Def& d : g_defs) {
         if (d.section != KILN_GD_TEMPLATES && d.section != KILN_GD_SEQUENCES) continue;
