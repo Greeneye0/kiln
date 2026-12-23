@@ -721,16 +721,7 @@ internal static partial class NetEngine
         {
             // a client re-announcing its channels (a client mod (un)loaded). A mandatory protocol is checked before this
             // fast path: a client that dropped it is refused, whatever modSync says (NetAdmission)
-            if (VoxelStoreGate.PeerRefusal(p) is { } voxelReason)
-            {
-                NetAdmission.RefusePeer(p, voxelReason, VoxelStoreGate.AdmissionHolder);
-                return;
-            }
-            if (NetAdmission.MissingProtocol(p) is { } dropped)
-            {
-                NetAdmission.RefusePeer(p, dropped, "kiln.network");
-                return;
-            }
+            if (RefusedByRequirement(p)) return;
             // the routes to what it has are set at once; to what only a WELCOME in parts tells it, when it has that
             SendWelcome(p, hello.Nonce, p.Warnings, delivered: () => Reach(p));
             Reannounced(p);
@@ -738,8 +729,19 @@ internal static partial class NetEngine
         }
         if (p.State == NetPeerState.Rejected) return;
         if (Decide(p, hello, allowShared: true) is not { } join) return;
-        // a WELCOME in parts lets the client in once it has all of it
-        if (SendWelcome(p, hello.Nonce, join.Warnings, join.Properties, join.ServerMods, () => Complete(p, join))) Complete(p, join);
+        // a WELCOME in parts lets the client in once it has all of it; the world may have outgrown its game meanwhile
+        if (SendWelcome(p, hello.Nonce, join.Warnings, join.Properties, join.ServerMods, () => { if (!RefusedByRequirement(p)) Complete(p, join); }))
+            Complete(p, join);
+    }
+
+    /// <summary>The requirements no policy and no handler waives, checked again after the join's decision: true when
+    /// <paramref name="p"/> no longer meets one and was refused.</summary>
+    private static bool RefusedByRequirement(NetPeer p)
+    {
+        if (VoxelStoreGate.PeerRefusal(p) is { } voxelReason) NetAdmission.RefusePeer(p, voxelReason, VoxelStoreGate.AdmissionHolder);
+        else if (NetAdmission.MissingProtocol(p) is { } dropped) NetAdmission.RefusePeer(p, dropped, NetAdmission.Me);
+        else return false;
+        return true;
     }
 
     /// <summary>The second half of a Ready client's new hello: the routes to it, then what hangs on them.</summary>

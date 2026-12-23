@@ -59,4 +59,30 @@ public sealed partial class HandshakeLimitTests
         Assert.Empty(HoldsOf(P));
         Assert.False(NetEngine.ServerPeers().Single(p => p.Id == P).Parts.Open);
     }
+
+    // ------------------------------------------------------------------------------------------------ the world changes meanwhile
+
+    [Fact]
+    public void A_world_that_outgrew_the_players_game_while_the_WELCOME_was_on_its_way_refuses_it()
+    {
+        var over = false;
+        VoxelStoreGate.TestStatsProvider = () => new VoxelStoreGate.Snapshot
+        {
+            ServerActive = true, DynamicEnabled = true, ServerPoolCount = 1, ServerChunks = over ? 31_000u : 20_000u, ServerTruePhysical = 28UL << 20,
+        };
+        try
+        {
+            BigPack();
+            var server = Start(P);
+            for (var i = 0; i < 20 && Count(P, Wire.Type.Offer) == 0; i++) Round(P);
+            Assert.Equal(NetPeerState.Connecting, server.State);
+            over = true;
+            server.Properties = new Dictionary<string, string>();  // a game that cannot hold such a world
+            Deliver(P);
+            Assert.Equal(NetPeerState.Rejected, server.State);
+            Assert.Equal(1, Count(P, Wire.Type.Reject));
+            Assert.Equal(0, Logged("joined with Kiln"));
+        }
+        finally { VoxelStoreGate.ResetForTests(); }
+    }
 }
