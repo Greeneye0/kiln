@@ -282,6 +282,8 @@ var result = await Camera.Set(rider, new CameraOverride(Profile: air, Duration: 
 - **`BySpeed`:** up to 16 rows with rising speeds. Between two rows the camera goes in a straight line; below the first
   and above the last one that row holds. The metres are added to `Distance` (never below 0), the degrees to the
   request's `Lens` or to the game's own field of view (never outside 1 to 179).
+  Keep the rows in one list of your own (`static readonly`): two profiles with equal rows in different lists are not equal,
+  so a mod that updates only when its profile has changed would update in every step.
 - **`Lead`:** the point the camera turns around moves by the target's velocity times `Seconds`, at most `MostMetres`:
   the ground comes into the picture in a dive, the sky in a climb, the inside of a turn in a turn.
 - **Every ease means the same:** after about that time a change has arrived (95 % of it), softly at both ends; zero is
