@@ -1,0 +1,711 @@
+// SPDX-License-Identifier: MIT
+// A Lua mod's window in the game's look (kiln#417). kiln-emf owns the window (one at a time, its events on the world's
+// thread, its lines in kiln.log) and offers the one that asked for `look = "game"` through its private service
+// "kiln.emf.window" v1 (native/plugins/emf/src/window_service.h has the table, the consumer rule and the limits). From the
+// UI tick this holds kiln-emf's claim (renewed every second or so, it lasts five seconds there), copies the window when
+// its generation moved and keeps one game screen open for it: the rows as a list on the left, the detail rows as a card
+// on the right, the actions as buttons pinned to the card's bottom. What the player does (a click, a text box's confirmed text, closing it) goes back through the service's
+// `event`; the mod's callback runs later, on its world's thread. Without the service (an older kiln-emf, no EMF mods) or
+// with Kiln's drawing off nothing happens here and kiln-emf draws every window the plain way, as it always did.
+using System.Runtime.InteropServices;
+using System.Runtime.Loader;
+using System.Text;
+
+namespace Kiln;
+
+/// <summary>One widget of the window, as the service gives it (EmfUiWidget and what kiln.emf.window adds).</summary>
+internal sealed record EmfWindowRow(uint Type, uint Flags, string Key, string Text, string Tooltip, string Subtitle, string Trailing,
+    string Badge, string Hint, uint Count, float Value, uint Rgba, uint Icon, uint Fps, int Max, float Height)
+{
+    internal const uint Text_ = 0, Heading = 1, Button = 2, Row = 3, Slot = 4, Bar = 5, Separator = 6, Image = 7;
+    internal const uint SameLineFlag = 0x01, DisabledFlag = 0x02, SelectedFlag = 0x04, DimFlag = 0x08, EmptyFlag = 0x10, LockedFlag = 0x20,
+        InputFlag = 0x100;
+
+    internal bool SameLine => (Flags & SameLineFlag) != 0;
+    internal bool Disabled => (Flags & (DisabledFlag | LockedFlag)) != 0;
+    internal bool Selected => (Flags & SelectedFlag) != 0;
+    internal bool Dim => (Flags & DimFlag) != 0;
+    internal bool Input => (Flags & InputFlag) != 0;
+    /// <summary>A widget whose click is the mod's (a button, row, slot or picture with a key that is not disabled).</summary>
+    internal bool Clickable => Key.Length > 0 && !Input && (Flags & DisabledFlag) == 0 && Type is Button or Row or Slot or Image;
+}
+
+/// <summary>The open window: which opening it is, its two panes and the buttons pinned under the right one (under the
+/// list when there is no detail).</summary>
+internal sealed record EmfWindowModel(uint Serial, string Id, string Title, string Counter, IReadOnlyList<EmfWindowRow> Rows,
+    IReadOnlyList<EmfWindowRow> Detail, IReadOnlyList<EmfWindowRow> Actions);
+
+/// <summary>What the drawer needs of kiln-emf's window, as one seam (tests have a fake; <see cref="EmfWindowNative"/> is the table).</summary>
+internal interface IEmfWindowService
+{
+    /// <summary>Goes up whenever the window opens, changes or closes. Cheap, no lock: every tick may ask.</summary>
+    uint Generation { get; }
+
+    /// <summary>The window in the game's look that is open now (null: none) and the generation of exactly that; false when it
+    /// could not be read (asked again at the next tick).</summary>
+    bool TryRead(out uint generation, out EmfWindowModel? window);
+
+    /// <summary>Holds (true) or gives up (false) kiln-emf's claim: while it holds, kiln-emf leaves such a window to Kiln.Ui.</summary>
+    void Claim(bool on);
+
+    /// <summary>What the player did in the opening <paramref name="serial"/>; false when it no longer applies.</summary>
+    bool Event(uint serial, uint kind, string key, string text);
+
+    /// <summary>A picture's frame as an image of Kiln's own, or null when there is none (yet).</summary>
+    UiImage? Image(uint icon, uint frame);
+}
+
+/// <summary>The table of kiln.emf.window v1 and its structs (window_service.h).</summary>
+internal static unsafe class EmfWindowNative
+{
+    internal const int Ok = 0, BufferTooSmall = 5;
+    internal const uint MaxItems = 528, Click = 1, RightClick = 2, Closed = 3, InputEvent = 4;
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Text
+    {
+        public uint Offset, Length;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Item
+    {
+        public uint Type, Flags, Count, Value, Rgba, Icon, Fps, Max;
+        public float Height;
+        public uint Pane;
+        public Text Key, Label, Tooltip, Subtitle, Trailing, Badge, Hint;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Snapshot
+    {
+        public uint Size, Generation, Open, Serial, CloseVk, Reserved;
+        public Text Id, Title, Counter;
+        public Item* Items;
+        public uint ItemCapacity, ItemCount;
+        public byte* Texts;
+        public uint TextCapacity, TextUsed;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Table
+    {
+        public ServiceHeader Header;
+        public delegate* unmanaged[Cdecl]<uint> Generation;
+        public delegate* unmanaged[Cdecl]<Snapshot*, int> Snapshot;
+        public delegate* unmanaged[Cdecl]<uint, void> Claim;
+        public delegate* unmanaged[Cdecl]<uint, uint, NativeStr, NativeStr, int> Event;
+        public delegate* unmanaged[Cdecl]<uint, uint, ulong*, uint*, uint*, uint> Image;
+    }
+
+    /// <summary>The table's functions, or null when the table is missing, older or has a slot empty.</summary>
+    internal static IEmfWindowService? Of(Table* table) =>
+        table is null || table->Header.Size < (uint)sizeof(Table) || table->Header.Version < 1 || table->Generation == null
+        || table->Snapshot == null || table->Claim == null || table->Event == null || table->Image == null ? null : new Native(table);
+
+    /// <summary>A kiln-emf that registered the service, else null. A table found is kept (it lives as long as the process); a
+    /// miss is asked again after a few seconds (kiln-emf may start after Kiln.Ui does), not every tick.</summary>
+    internal static IEmfWindowService? Find()
+    {
+        var now = Environment.TickCount64;
+        lock (Gate)
+        {
+            if (_found is not null) return _found;
+            if (_missAt != long.MinValue && now - _missAt < RetryMs) return null;
+            _missAt = now;
+            try { _found = Of(Services.Get<Table>("kiln.emf.window", 1)); }
+            catch (Exception) { _found = null; }  // no backend: no service
+            return _found;
+        }
+    }
+
+    internal const long RetryMs = 5000;
+    private static readonly object Gate = new();
+    private static IEmfWindowService? _found;
+    private static long _missAt = long.MinValue;
+
+    internal static void ResetForTests()
+    {
+        lock (Gate)
+        {
+            _found = null;
+            _missAt = long.MinValue;
+        }
+    }
+
+    private sealed class Native(Table* table) : IEmfWindowService
+    {
+        private readonly Table* _t = table;
+        private Item[] _items = new Item[64];
+        private byte[] _texts = new byte[8192];
+        private readonly Dictionary<ulong, UiImage> _images = [];
+
+        public uint Generation => _t->Generation();
+
+        public void Claim(bool on) => _t->Claim(on ? 1u : 0u);
+
+        public bool TryRead(out uint generation, out EmfWindowModel? window)
+        {
+            generation = 0;
+            window = null;
+            for (var attempt = 0; attempt < 3; attempt++)
+            {
+                fixed (Item* items = _items)
+                fixed (byte* texts = _texts)
+                {
+                    var s = new Snapshot
+                    {
+                        Size = (uint)sizeof(Snapshot), Items = items, ItemCapacity = (uint)_items.Length, Texts = texts,
+                        TextCapacity = (uint)_texts.Length,
+                    };
+                    var r = _t->Snapshot(&s);
+                    if (r == BufferTooSmall)
+                    {
+                        if (s.ItemCount > MaxItems || s.TextUsed > 1 << 20) return false;
+                        if (s.ItemCount > _items.Length) _items = new Item[s.ItemCount];
+                        if (s.TextUsed > _texts.Length) _texts = new byte[s.TextUsed];
+                        continue;
+                    }
+                    if (r != Ok || s.ItemCount > s.ItemCapacity || s.TextUsed > s.TextCapacity) return false;
+                    generation = s.Generation;
+                    if (s.Open == 0) return true;
+                    var all = _texts;
+                    var used = s.TextUsed;
+                    string Str(Text t) => t.Length == 0 || t.Offset > used || t.Length > used - t.Offset ? "" : Encoding.UTF8.GetString(all, (int)t.Offset, (int)t.Length);
+                    List<EmfWindowRow> rows = [], detail = [], actions = [];
+                    for (var i = 0; i < (int)s.ItemCount; i++)
+                    {
+                        ref readonly var it = ref items[i];
+                        (it.Pane == 2 ? actions : it.Pane == 1 ? detail : rows).Add(new EmfWindowRow(it.Type, it.Flags, Str(it.Key), Str(it.Label), Str(it.Tooltip),
+                            Str(it.Subtitle), Str(it.Trailing), Str(it.Badge), Str(it.Hint), it.Count, Math.Clamp(it.Value / 1000f, 0, 1), it.Rgba,
+                            it.Icon, it.Fps, (int)Math.Clamp(it.Max, 0, 256), float.IsFinite(it.Height) ? it.Height : 0));
+                    }
+                    window = new EmfWindowModel(s.Serial, Str(s.Id), Str(s.Title), Str(s.Counter), rows, detail, actions);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public bool Event(uint serial, uint kind, string key, string text)
+        {
+            return _t->Event(serial, kind, Utf8.Of(key), Utf8.Of(text)) == Ok;
+        }
+
+        // The frames stay kiln-emf's (KilnOwned: disposing one frees nothing). Render thread only.
+        public UiImage? Image(uint icon, uint frame)
+        {
+            if (icon == 0) return null;
+            ulong handle = 0;
+            uint w = 0, h = 0;
+            if (_t->Image(icon, frame, &handle, &w, &h) == 0 || handle == 0) return null;
+            if (_images.TryGetValue(handle, out var image)) return image;
+            if (_images.Count >= 4096) _images.Clear();
+            image = new UiImage { Handle = handle, Width = (int)w, Height = (int)h, KilnOwned = true };
+            _images[handle] = image;
+            return image;
+        }
+    }
+}
+
+/// <summary>The screen the window is drawn on, as one seam (tests have a fake).</summary>
+internal interface IEmfWindowSurface
+{
+    bool IsOpen { get; }
+    void Open(string title, bool twoPanes);
+    void Close();
+}
+
+/// <summary>The window's keeper: the claim, the copy and the screen. <see cref="Tick"/> on the UI tick thread, the drawing on
+/// the render thread.</summary>
+internal static class EmfWindows
+{
+    /// <summary>How often the claim is renewed (kiln-emf's lasts five seconds).</summary>
+    internal const long ClaimEveryMs = 1000;
+
+    /// <summary>Finds the service (a test gives its fake).</summary>
+    internal static Func<IEmfWindowService?> Finder = EmfWindowNative.Find;
+
+    /// <summary>The clock of the claim, in milliseconds (tests give their own).</summary>
+    internal static Func<long> Clock = static () => Environment.TickCount64;
+
+    /// <summary>Whether Kiln's overlay draws (tests give their own); when false, Kiln.Ui does not claim kiln-emf's windows.</summary>
+    internal static Func<bool> DrawingEnabled = static () => UiNative.DrawingOffReason == null;
+
+    /// <summary>Makes the screen (a test gives its fake): <c>draw</c> for its frames, <c>closed</c> when it closed for any reason.</summary>
+    internal static Func<Action<UiDraw>, Action, IEmfWindowSurface> MakeSurface = static (draw, closed) => new ScreenSurface(draw, closed);
+
+    private static readonly object Gate = new();
+    private static IEmfWindowService? _service;
+    private static IEmfWindowSurface? _surface;
+    private static uint _generation;
+    private static bool _synced, _claimed;
+    private static long _claimedAt;
+    private static int _unloadHooked;
+    private static bool _closing;  // this side is closing the screen: its Closed is not the player's
+    private static EmfWindowModel? _window;  // the open window (Volatile: the render thread reads it)
+    private static readonly EmfWindowView View = new();
+
+    /// <summary>The window shown now (tests).</summary>
+    internal static EmfWindowModel? Shown => Volatile.Read(ref _window);
+
+    /// <summary>Every game UI frame: holds and renews the claim, copies the window when kiln-emf's generation moved and opens,
+    /// retitles or closes the screen to match. Nothing happens when there is no service or Kiln's overlay drawing is off.</summary>
+    internal static void Tick()
+    {
+        lock (Gate)
+        {
+            if (!DrawingEnabled())
+            {
+                ReleaseLocked(releaseClaim: true);
+                return;
+            }
+            var service = Finder();
+            if (service is null)
+            {
+                ReleaseLocked(releaseClaim: false);
+                return;
+            }
+            if (!ReferenceEquals(service, _service))
+            {
+                ReleaseLocked(releaseClaim: true);
+                _service = service;
+            }
+            var now = Clock();
+            if (!_claimed || now - _claimedAt >= ClaimEveryMs || now < _claimedAt)
+            {
+                service.Claim(true);
+                _claimed = true;
+                _claimedAt = now;
+                HookUnload();
+            }
+            var generation = service.Generation;
+            if (_synced && generation == _generation) return;
+            if (!service.TryRead(out var read, out var window)) return;  // asked again at the next tick
+            _generation = read;
+            _synced = true;
+            ShowLocked(window);
+        }
+    }
+
+    private static void ShowLocked(EmfWindowModel? window)
+    {
+        var before = Volatile.Read(ref _window);
+        Volatile.Write(ref _window, window);
+        if (window is null)
+        {
+            CloseSurfaceLocked();
+            return;
+        }
+        _surface ??= MakeSurface(Draw, OnSurfaceClosed);
+        // another opening, or the same one with a pane more or less: the screen opens anew at its size
+        var again = before is not null && (before.Serial != window.Serial || (before.Detail.Count > 0) != (window.Detail.Count > 0));
+        if (again) CloseSurfaceLocked();
+        Volatile.Write(ref _window, window);
+        _surface.Open(window.Title.Length > 0 ? window.Title : window.Id, window.Detail.Count > 0);
+    }
+
+    private static void CloseSurfaceLocked()
+    {
+        if (_surface is not { IsOpen: true }) return;
+        _closing = true;
+        try { _surface.Close(); }
+        finally { _closing = false; }
+    }
+
+    // The screen closed: by the player (its X, Esc, B) unless this side did it. kiln-emf then tells the mod.
+    private static void OnSurfaceClosed()
+    {
+        IEmfWindowService? service;
+        EmfWindowModel? window;
+        lock (Gate)
+        {
+            if (_closing) return;
+            service = _service;
+            window = Volatile.Read(ref _window);
+            Volatile.Write(ref _window, null);
+        }
+        if (service is not null && window is not null) service.Event(window.Serial, EmfWindowNative.Closed, "", "");
+    }
+
+    private static void Draw(UiDraw ui)
+    {
+        var window = Volatile.Read(ref _window);
+        var service = _service;
+        if (window is null || service is null) return;
+        View.Draw(ui, window, service);
+    }
+
+    // The claim and the screen belong to this Kiln.Ui load: hand the window back to kiln-emf immediately on unload.
+    private static void HookUnload()
+    {
+        if (Interlocked.Exchange(ref _unloadHooked, 1) != 0) return;
+        try
+        {
+            var context = AssemblyLoadContext.GetLoadContext(typeof(EmfWindows).Assembly);
+            if (context != null) context.Unloading += static _ => Shutdown();
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException) { }
+    }
+
+    /// <summary>Kiln.Ui stops: gives up kiln-emf's claim immediately (kiln-emf draws the window again) and closes the screen.</summary>
+    internal static void Shutdown()
+    {
+        lock (Gate) ReleaseLocked(releaseClaim: true);
+    }
+
+    private static void ReleaseLocked(bool releaseClaim)
+    {
+        if (releaseClaim && _claimed && _service is not null) _service.Claim(false);
+        Volatile.Write(ref _window, null);
+        CloseSurfaceLocked();
+        _service = null;
+        _generation = 0;
+        _synced = false;
+        _claimed = false;
+        _claimedAt = 0;
+    }
+
+    internal static void ResetForTests()
+    {
+        lock (Gate)
+        {
+            ReleaseLocked(releaseClaim: false);
+            _surface = null;
+        }
+        Finder = EmfWindowNative.Find;
+        Clock = static () => Environment.TickCount64;
+        DrawingEnabled = static () => UiNative.DrawingOffReason == null;
+        MakeSurface = static (draw, closed) => new ScreenSurface(draw, closed);
+    }
+
+    /// <summary>The game screen: Kiln's own (no mod's), wide for two panes and narrow for one.</summary>
+    private sealed class ScreenSurface(Action<UiDraw> draw, Action closed) : IEmfWindowSurface
+    {
+        internal const float Wide = 1560, Narrow = 940, High = 940;
+        private UiScreen? _screen;
+
+        public bool IsOpen => _screen is { IsOpen: true };
+
+        public void Open(string title, bool twoPanes)
+        {
+            if (_screen is null)
+            {
+                var outer = ModContext.CurrentMod;
+                ModContext.CurrentMod = null;  // Kiln's own screen, not the mod whose tick happened to start it
+                try
+                {
+                    using var noModFlow = ModAttribution.WithoutModFlow();
+                    _screen = Ui.Screen(title + "###kiln.emf.window", draw, new UiScreenOptions { Width = twoPanes ? Wide : Narrow, Height = High });
+                }
+                finally
+                {
+                    ModContext.CurrentMod = outer;
+                }
+                _screen.Closed += closed;
+            }
+            _screen.Title = title + "###kiln.emf.window";
+            if (_screen.IsOpen) return;
+            _screen.Resize(twoPanes ? Wide : Narrow, High);
+            _screen.Open();
+        }
+
+        public void Close() => _screen?.Close();
+    }
+}
+
+/// <summary>Draws the window with the kit: the rows as a list in a book pane, the detail rows as a card, the actions as
+/// the card's buttons. Render thread only.</summary>
+internal sealed class EmfWindowView
+{
+    private readonly UiKit _kit = new();
+    private readonly UiScrollList _list = new() { Selected = -1 };
+    private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+    private readonly Dictionary<string, Box> _boxes = [];
+    private readonly List<EmfWindowRow> _listRows = [], _footButtons = [];
+    private uint _serial;
+    private EmfWindowModel? _laidOut;
+    private string? _focusKey;
+    private UiHint[]? _hints;
+
+    /// <summary>A text box's text while the player has it: the mod's text is taken again only when they are not typing.</summary>
+    private sealed class Box
+    {
+        public string Text = "", From = "";
+        public bool Typing;
+    }
+
+    /// <summary>What a text box shows after the mod sent <paramref name="incoming"/>: the player's own text while they type,
+    /// else the mod's when it changed (the rule of window_update: it never replaces what is being typed).</summary>
+    internal static string BoxText(string shown, string from, string incoming, bool typing) =>
+        typing || incoming == from ? shown : incoming;
+
+    /// <summary>A text cut to <paramref name="max"/> characters (not bytes; a surrogate pair is one), 0 = no limit.</summary>
+    internal static string Cut(string text, int max)
+    {
+        if (max <= 0) return text;
+        var info = new System.Globalization.StringInfo(text);
+        return info.LengthInTextElements <= max ? text : info.SubstringByTextElements(0, max);
+    }
+
+    private UiImage? Picture(IEmfWindowService service, EmfWindowRow row) =>
+        row.Icon == 0 ? null : service.Image(row.Icon, row.Fps > 0 ? (uint)(_clock.Elapsed.TotalSeconds * row.Fps) : 0);
+
+    private static void Click(IEmfWindowService service, EmfWindowModel window, EmfWindowRow row)
+    {
+        if (row.Clickable) service.Event(window.Serial, EmfWindowNative.Click, row.Key, "");
+    }
+
+    internal void Draw(UiDraw ui, EmfWindowModel window, IEmfWindowService service)
+    {
+        if (window.Serial != _serial)  // another opening: nothing of the last one's typing or focus is kept
+        {
+            _serial = window.Serial;
+            _boxes.Clear();
+            _focusKey = null;
+            _list.Selected = -1;
+            _laidOut = null;
+        }
+        var k = _kit.Begin(ui);
+        var area = k.ContentArea;
+        _hints ??= [new(UiHintAction.Confirm, KilnText.T("shell.hints.choose")), new(UiHintAction.Back, KilnText.T("shell.hints.back"))];
+        var hintH = k.U(k.Tokens.Metric(UiMetric.FooterHeight) * 0.7f);
+        var body = new UiRect(area.X, area.Y, area.Width, area.Height - hintH - k.U(10));
+        var twoPanes = window.Detail.Count > 0;
+        var (book, info) = twoPanes ? k.Split(body) : (body, default);
+
+        k.At(book.X, book.Y);
+        if (ui.BeginGamePanel("##kemf.book", UiPanelStyle.Book, book.Width / k.Scale, book.Height / k.Scale))
+        {
+            try { DrawList(ui, k, book, window, service); }
+            finally { ui.EndGamePanel(); }
+        }
+        if (twoPanes)
+        {
+            k.At(info.X, info.Y);
+            if (ui.BeginGamePanel("##kemf.info", UiPanelStyle.Framed, info.Width / k.Scale, info.Height / k.Scale))
+            {
+                try { DrawDetail(ui, k, info, window, service); }
+                finally { ui.EndGamePanel(); }
+            }
+        }
+        var (barW, _) = ui.MeasureHintBar(_hints);
+        ui.PlaceNextWidget(area.X + area.Width - barW, area.Y + area.Height - hintH, area.X + area.Width, area.Y + area.Height);
+        ui.HintBar(_hints);
+    }
+
+    // The left pane: every row but the buttons as a list row, the buttons in the pane's foot.
+    private void DrawList(UiDraw ui, UiKit k, UiRect book, EmfWindowModel window, IEmfWindowService service)
+    {
+        if (!ReferenceEquals(window, _laidOut))
+        {
+            _laidOut = window;
+            _listRows.Clear();
+            _footButtons.Clear();
+            foreach (var r in window.Rows) (r.Type == EmfWindowRow.Button ? _footButtons : _listRows).Add(r);
+            if (window.Detail.Count == 0) _footButtons.AddRange(window.Actions);  // one pane: its foot has them
+            // the controller's place stays on its row when rows come and go: by key, else on the row the mod marks
+            var at = _focusKey is null ? -1 : _listRows.FindIndex(r => r.Key == _focusKey);
+            if (at < 0) at = _listRows.FindIndex(r => r.Selected);
+            _list.Selected = at;
+        }
+        k.BookHead(book, window.Title.Length > 0 ? window.Title : window.Id, window.Counter.Length > 0 ? window.Counter : null);
+        var (search, list, foot) = k.BookLayout(book);
+        var top = search.Y;  // no search box: the list starts where it would be
+        k.At(list.X, top);
+        if (ui.BeginChild("##kemf.rows", list.Width, list.Y + list.Height - top, UiChildFlags.NavFlattened,
+                UiWindowFlags.NoBackground | UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse))
+        {
+            if (_list.Begin(ui, "kemf.list", _listRows.Count, k.Tokens.Metric(UiMetric.LibraryRow)))
+            {
+                foreach (var i in _list.Visible)
+                {
+                    var r = _listRows[i];
+                    var caption = r.Type is EmfWindowRow.Heading or EmfWindowRow.Separator;
+                    var title = r.Type == EmfWindowRow.Slot && (r.Flags & EmfWindowRow.EmptyFlag) != 0 && r.Text.Length == 0 ? "-" : r.Text;
+                    var trailing = r.Trailing.Length > 0 ? r.Trailing : r.Count > 0 ? "x" + UiKit.CountText(r.Count) : null;
+                    var row = caption
+                        ? new UiRowContent { Subtitle = r.Text.Length > 0 ? r.Text : r.Trailing }
+                        : new UiRowContent
+                        {
+                            Title = title, Subtitle = r.Subtitle.Length > 0 ? r.Subtitle : null, Trailing = trailing,
+                            Badge = r.Badge.Length > 0 ? r.Badge : null, Icon = Picture(service, r),
+                        };
+                    var off = caption || r.Disabled || !r.Clickable;
+                    if (ui.ListRow("##kemf.row" + i, row, new UiWidgetOptions { Selected = r.Selected, Disabled = off }))
+                    {
+                        _focusKey = r.Key;
+                        Click(service, window, r);
+                    }
+                    if (r.Tooltip.Length > 0) ui.InfoTip(r.Tooltip);
+                }
+                if (_list.SelectionMoved && _list.Selected >= 0 && _list.Selected < _listRows.Count) _focusKey = _listRows[_list.Selected].Key;
+                _list.End();
+            }
+        }
+        ui.EndChild();
+        var mid = k.BookFoot(foot, _listRows.Count == 0 ? null : k.RangeText(_list));
+        var right = foot.X + foot.Width;
+        for (var i = _footButtons.Count - 1; i >= 0; i--)  // from the right, in the mod's order
+        {
+            var b = _footButtons[i];
+            var (w, h) = k.ButtonSize(b.Text, compact: true);
+            if (k.ButtonAt(right - w, mid - h / 2, b.Text + "##kemf.foot" + i, UiButtonKind.Secondary,
+                    new UiWidgetOptions { Compact = true, Disabled = b.Disabled, Selected = b.Selected }))
+                Click(service, window, b);
+            if (b.Tooltip.Length > 0) ui.InfoTip(b.Tooltip);
+            right -= w + k.U(10);
+        }
+    }
+
+    // The right pane: a heading first is the card's top (picture, caption, name); the rows flow down from there; the
+    // window's actions are pinned to the bottom.
+    private void DrawDetail(UiDraw ui, UiKit k, UiRect info, EmfWindowModel window, IEmfWindowService service)
+    {
+        var rows = window.Detail;
+        float x0 = info.X + k.U(35), x1 = info.X + info.Width - k.U(35);
+        var bottom = k.InspectorFootBottom(info);
+        var gap = k.U(10);
+        var first = 0;
+        float y;
+        if (rows[0].Type == EmfWindowRow.Heading)
+        {
+            y = k.InspectorTop(info, Picture(service, rows[0]), rows[0].Subtitle, rows[0].Text);
+            first = 1;
+        }
+        else
+        {
+            y = info.Y + k.U(30);
+        }
+        var pinned = rows.Count;
+        var bh = k.ButtonHeight();
+
+        // the actions, in lines of up to four from the bottom
+        var n = window.Actions.Count;
+        var lines = (n + 3) / 4;
+        var flowBottom = bottom - lines * (bh + gap);
+        for (var i = 0; i < n; i++)
+        {
+            var b = window.Actions[i];
+            int line = i / 4, inLine = Math.Min(4, n - line * 4), col = i % 4;
+            var w = (x1 - x0 - gap * (inLine - 1)) / inLine;
+            float bx = x0 + col * (w + gap), by = bottom - (lines - line) * (bh + gap) + gap;
+            ui.PlaceNextWidget(bx, by, bx + w, by + bh);
+            if (ui.ActionButton(b.Text + "##kemf.pin" + i, i == 0 ? UiButtonKind.Primary : UiButtonKind.Secondary,
+                    new UiWidgetOptions { Disabled = b.Disabled, Selected = b.Selected }))
+                Click(service, window, b);
+            if (b.Tooltip.Length > 0) ui.InfoTip(b.Tooltip);
+        }
+
+        // the flow: a row under the last one, or beside it with same_line
+        float lineX = x0, lineY = y, lineH = 0;
+        for (var i = first; i < pinned; i++)
+        {
+            var r = rows[i];
+            var beside = r.SameLine && i > first;
+            float x = beside ? lineX : x0, top = beside ? lineY : lineY + lineH + (i > first ? k.U(8) : 0);
+            if (top >= flowBottom) break;  // no room: the rest is not drawn
+            float w = 0, h = 0;
+            var id = "##kemf.d" + i;
+            switch (r.Type)
+            {
+                case EmfWindowRow.Text_ when r.Input:
+                {
+                    // the box takes the line up to a button that stands beside it
+                    var next = i + 1 < pinned && rows[i + 1].SameLine && rows[i + 1].Type == EmfWindowRow.Button ? rows[i + 1] : null;
+                    var reserve = next is null ? 0 : k.ButtonSize(next.Text).Width + gap;
+                    w = Math.Max(k.U(120), x1 - x - reserve);
+                    h = bh;
+                    if (!_boxes.TryGetValue(r.Key, out var box)) _boxes[r.Key] = box = new Box { Text = r.Text, From = r.Text };
+                    box.Text = BoxText(box.Text, box.From, r.Text, box.Typing);
+                    if (!box.Typing) box.From = r.Text;
+                    ui.PlaceNextWidget(x, top, x + w, top + h);
+                    // bytes for the widget (four a character at most); the characters are cut here
+                    if (ui.TextBox(id, ref box.Text, r.Hint, (r.Max > 0 ? r.Max : 64) * 4, new UiWidgetOptions { Disabled = r.Disabled }))
+                        box.Text = Cut(box.Text, r.Max > 0 ? r.Max : 64);
+                    var state = ui.LastWidget;
+                    if (state.GestureBegin) box.Typing = true;
+                    if (state.Submitted)
+                    {
+                        box.Typing = false;
+                        box.From = r.Text;
+                        service.Event(window.Serial, EmfWindowNative.InputEvent, r.Key, box.Text);
+                    }
+                    else if (state.Cancelled || state.GestureEnd)
+                    {
+                        box.Typing = false;  // left without confirming: nothing is sent
+                    }
+                    break;
+                }
+                case EmfWindowRow.Text_:
+                    w = x1 - x;
+                    h = k.Paragraph(x, top, w, r.Text, GameTextStyle.UiBody, 21, r.Dim || r.Disabled ? UiToken.Sub : UiToken.Ink, maxLines: 6,
+                        lineGap: 1.3f);
+                    if (r.Trailing.Length > 0) k.Text(x1, top, r.Trailing, GameTextStyle.UiBody, 21, UiToken.Sub, TextAlign.Right);
+                    break;
+                case EmfWindowRow.Heading:
+                case EmfWindowRow.Separator:
+                    if (r.Text.Length > 0 || r.Trailing.Length > 0 || r.Subtitle.Length > 0)
+                    {
+                        var end = k.Divider(x0, x1, top, r.Text, r.Trailing.Length > 0 ? r.Trailing : r.Subtitle.Length > 0 ? r.Subtitle : null);
+                        h = end - top;
+                    }
+                    else
+                    {
+                        k.Rule(x0, x1, top + k.U(6));
+                        h = k.U(12);
+                    }
+                    x = x0;
+                    w = x1 - x0;
+                    break;
+                case EmfWindowRow.Button:
+                {
+                    (w, h) = k.ButtonSize(r.Text);
+                    if (k.ButtonAt(x, top, r.Text + id, UiButtonKind.Secondary, new UiWidgetOptions { Disabled = r.Disabled, Selected = r.Selected },
+                            x1 - x))
+                        Click(service, window, r);
+                    w = Math.Min(w, x1 - x);
+                    break;
+                }
+                case EmfWindowRow.Row:
+                case EmfWindowRow.Slot:
+                {
+                    w = x1 - x;
+                    h = k.U(64);
+                    ui.PlaceNextWidget(x, top, x + w, top + h);
+                    var content = new UiRowContent
+                    {
+                        Title = r.Text, Subtitle = r.Subtitle.Length > 0 ? r.Subtitle : null,
+                        Trailing = r.Trailing.Length > 0 ? r.Trailing : r.Count > 0 ? "x" + UiKit.CountText(r.Count) : null,
+                        Badge = r.Badge.Length > 0 ? r.Badge : null, Icon = Picture(service, r), SmallIcon = true, Height = 64,
+                    };
+                    if (ui.ListRow(id, content, new UiWidgetOptions { Selected = r.Selected, Disabled = r.Disabled })) Click(service, window, r);
+                    break;
+                }
+                case EmfWindowRow.Bar:
+                    w = x1 - x;
+                    h = k.U(30);
+                    ui.PlaceNextWidget(x, top, x + w, top + k.U(26));
+                    ui.Meter(id, r.Value, r.Text.Length > 0 ? r.Text : null);
+                    break;
+                case EmfWindowRow.Image:
+                {
+                    h = k.U((r.Height > 0 ? r.Height : 6) * 24);
+                    var picture = Picture(service, r);
+                    w = picture is { Height: > 0 } ? Math.Min(x1 - x, h * picture.Width / picture.Height) : h;
+                    if (picture is not null)
+                    {
+                        k.At(x, top);
+                        ui.Image(picture, w, h);
+                        if (r.Clickable && k.Hit(id, x, top, x + w, top + h).Clicked) Click(service, window, r);
+                    }
+                    break;
+                }
+            }
+            if (r.Tooltip.Length > 0 && r.Type is not (EmfWindowRow.Heading or EmfWindowRow.Separator)) ui.InfoTip(r.Tooltip);
+            lineH = beside ? Math.Max(lineH, h) : h;
+            lineY = top;
+            lineX = x + w + gap;
+        }
+    }
+}
