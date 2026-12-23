@@ -91,7 +91,10 @@ private void SitDown(RideSessionId ride)
   Kiln see every frame; others see the server's steps.
 - A name the game doesn't know is refused with `InvalidSeat`. A seat on a slot this body hasn't doesn't get beyond boarding
   (`TimedOut`), and `SetSlot` answers `Unavailable` and keeps the old one. When a body loses its slots for a moment, the
-  rider stays where they were on it.
+  rider stays where they were on it, on the server for as long as it lasts.
+- `Rest` belongs to one model. When the creature gets another one during the ride, its joint may lie and point elsewhere, and
+  the rider with it: call `SetSlot(ride, null)` before the change, and set the slot again with the new model's `Rest`, or
+  leave it out when `SlotPlace` answers null there.
 
 The rider's own animation doesn't know of the slot. A riding clip that bobs with the gallop bobs twice on a back that does
 the same: take it out of one of them. The game's own camera goes by the rider's place, so it moves along too. If a gallop
