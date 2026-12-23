@@ -86,6 +86,12 @@ public readonly record struct RideSeat(
     /// <summary>Optional flight controller selection, defaulting to null for an ordinary ground seat. Chosen once at boarding. Since 0.2.0-dev.33.28 a player can board a flying seat where <c>creature_control.flight.ridden</c> is available; elsewhere boarding is refused with <see cref="RideReason.ProtectionUnavailable"/>. Flight also needs native flight qualification. A ground seat (null) can take off later with <see cref="RideSeats.TakeOff(RideSessionId)"/>.</summary>
     public RideFlight? Flight { get; init; }
 
+    /// <summary>A slot of the body the rider goes with, from the first step on. Null, the default: they go with the body's root.
+    /// Needs <see cref="AttachmentTarget.Root"/>. <see cref="RideSeats.SetSlot"/> changes it during the ride. A seat on a slot
+    /// the game doesn't know is refused with <see cref="RideReason.InvalidSeat"/>; one on a slot the body hasn't doesn't get
+    /// beyond boarding (<see cref="RideReason.TimedOut"/>). Since 0.2.0-dev.33.28.</summary>
+    public RideSlot? Slot { get; init; }
+
     /// <summary>Who steers from the first step on. <see cref="RideSeats.SetDrive"/> changes it. Since 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public RideDrive Drive { get; init; } = RideDrive.Seat;
@@ -195,7 +201,15 @@ public readonly record struct RideSnapshot(
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public ControlLeaseId Lease { get; init; }
 
-    /// <summary>The rider's confirmed place on the creature. <c>default</c> until the ride is active. Since 0.2.0-dev.33.28.</summary>
+    /// <summary>The slot of the body the rider goes with, or null: with its root. Since 0.2.0-dev.33.28.</summary>
+    public RideSlot? Slot { get; init; }
+
+    /// <summary>Where the server has the rider on the creature's root now, what a <see cref="Slot"/> did to them included.
+    /// Without a slot the same as <see cref="Offset"/>. <c>default</c> until the ride is active. Since 0.2.0-dev.33.28.</summary>
+    public AttachmentOffset Placed { get; init; }
+
+    /// <summary>The rider's confirmed place on the creature, with a <see cref="Slot"/> the one on a creature at rest.
+    /// <c>default</c> until the ride is active. Since 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public AttachmentOffset Offset { get; init; }
 

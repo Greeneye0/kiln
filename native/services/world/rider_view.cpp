@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // gate: binder frame (kiln.world: the drawn place of a rider on their way, around client_entity_attachment)
-// The game's side of rider_view.h: the component's layout, its list slot, the swap around the program and the table that
-// Kiln.Gameplay hands the server's message to.
+// The game's side of rider_view.h and rider_seat.h: the component's layout, its list slot, the swap around the program and the
+// table that Kiln.Gameplay hands the server's messages to.
 #include "rider_view.h"
+#include "rider_seat.h"
 
 #include <chrono>
 #include <cstddef>
@@ -23,15 +24,16 @@ double steady() {
 }
 
 Book g_book;
+Seats g_seats;
 std::atomic<int32_t> g_slot{-1};      // EntityAttachment among the program's read names, while the wrap stands
 std::atomic<bool> g_faulted{false};
 bool g_layout = false, g_published = false, g_told_off = false;
-int g_told = 0;                       // ways in kiln.log at Info in this client world; later ones are Debug
+int g_told = 0;                       // ways and seats in kiln.log at Info in this client world; later ones are Debug
 constexpr int kTold = 8;
 
 void tell_off(const char* why) {
     if (std::exchange(g_told_off, true)) return;
-    KW_W("rider_view: off (%s). Riders who are moved with a duration are drawn in the server's steps", why);
+    KW_W("rider_view: off (%s). Riders on a way and on a slot of the mount are drawn in the server's steps", why);
 }
 
 bool float_lanes(const KilnTypesApi* types, const aitarget::reflect::Type& type, std::string_view lanes) {
@@ -65,19 +67,33 @@ bool layout_fits(const KilnTypesApi* types) {
         float_lanes(types, orientation, "xyzw");
 }
 
+bool stands() { return g_slot.load(std::memory_order_acquire) >= 0 && !g_faulted.load(std::memory_order_acquire); }
+
 KilnResult KILN_CALL glide(uint32_t rider, uint32_t body, const Pose* to, float seconds) {
     if (!to) return KILN_ERR_INVALID_ARGUMENT;
-    if (g_slot.load(std::memory_order_acquire) < 0 || g_faulted.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
-    return g_book.glide(rider, body, *to, seconds, clock()) ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
+    if (!stands()) return KILN_ERR_UNAVAILABLE;
+    // On a slot the way is one with the mount at rest, and its end the new place. The way first: a frame drawn between the two
+    // calls begins it at the old place.
+    Pose from{};
+    const bool seated = g_seats.base(rider, body, &from);
+    if (!g_book.glide(rider, body, *to, seconds, clock(), seated ? &from : nullptr)) return KILN_ERR_INVALID_ARGUMENT;
+    if (seated) g_seats.rebase(rider, body, *to);
+    return KILN_OK;
 }
 
-constexpr Table g_table{{sizeof(Table), 1}, &glide};
+KilnResult KILN_CALL seat(uint32_t rider, uint32_t body, uint32_t slot, const Pose* rest, const Pose* base, float over) {
+    if (!rest || !base) return KILN_ERR_INVALID_ARGUMENT;
+    if (!stands()) return KILN_ERR_UNAVAILABLE;
+    return g_seats.set(rider, body, slot, *rest, *base, over, clock()) ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
+}
+
+constexpr Table g_table{{sizeof(Table), 1}, &glide, &seat};
 
 }  // namespace
 
 double (*clock)() = &steady;
 
-void Swaps::before(KilnGameSlice* slice, const uint64_t* iter, KilnEntity rider) {
+void Swaps::before(KilnGameSlice* slice, const uint64_t* iter, KilnEntity rider, uintptr_t world, SlotReader place_of) {
     uint32_t size = 0;
     uint8_t writable = 0;
     void* place = game_slice_slot(slice, iter, KILN_GAME_LIST_READ, g_slot.load(std::memory_order_acquire), &size, &writable);
@@ -90,7 +106,20 @@ void Swaps::before(KilnGameSlice* slice, const uint64_t* iter, KilnEntity rider)
     Pose sent{}, drawn{};
     std::memcpy(sent.at, swap.sent.local, sizeof sent.at);
     std::memcpy(sent.turn, swap.sent.turn, sizeof sent.turn);
-    if (!sound(sent) || !g_book.draw(rider, swap.sent.parent, sent, clock(), &drawn)) return;
+    if (!sound(sent)) return;
+    const double now = clock();
+    const uint32_t body = swap.sent.parent;
+    uint32_t slot = Seats::kNone;
+    Pose at{};
+    if (g_seats.count() && g_seats.asks(rider, body, sent, now, &slot, &at)) {
+        const Pose base = at;
+        g_book.draw(rider, body, base, now, &at);  // on a way too: that one is with the mount at rest
+        Pose joint{};
+        const bool read = slot != Seats::kNone && place_of(world, body, slot, &joint);
+        if (!g_seats.draw(rider, slot, at, sent, read ? &joint : nullptr, now, &drawn)) return;
+    } else if (!g_book.draw(rider, body, sent, now, &drawn)) {
+        return;
+    }
     swap.drawn = swap.sent;
     std::memcpy(swap.drawn.local, drawn.at, sizeof drawn.at);
     std::memcpy(swap.drawn.turn, drawn.turn, sizeof drawn.turn);
@@ -110,7 +139,7 @@ void Swaps::put_back() {
 }
 
 bool drawing() {
-    return g_book.count() && g_slot.load(std::memory_order_acquire) >= 0 && !g_faulted.load(std::memory_order_acquire);
+    return (g_book.count() || g_seats.count()) && stands();
 }
 
 void ready() {
@@ -145,6 +174,7 @@ void session(int32_t program) {
 void tick() {
     if (g_faulted.load(std::memory_order_acquire) && g_slot.exchange(-1, std::memory_order_acq_rel) >= 0) {
         g_book.clear();
+        g_seats.clear();
         tell_off("a fault while swapping a rider's offset");
     }
     for (const Drawn& way : g_book.take(clock())) {
@@ -153,11 +183,18 @@ void tick() {
                     "(as sent: %.1f cm)%s", way.rider, way.body, way.frames, way.seconds, way.step * 100, way.sent_step * 100,
              way.arrived ? "" : ", not to the end");
     }
+    for (const Sat& sat : g_seats.take(clock())) {
+        logf(g_told++ < kTold ? KILN_LOG_INFO : KILN_LOG_DEBUG,
+             "rider_view: drew rider %u on slot %u of %u: %u frames in %.1f s, at most %.1f cm from the server's place, %u frames "
+             "in which the slot could not be read", sat.rider, sat.slot, sat.body, sat.frames, sat.seconds, sat.beside * 100,
+             sat.blind);
+    }
 }
 
 void off() {
     g_slot.store(-1, std::memory_order_release);
     g_book.clear();
+    g_seats.clear();
     g_told = 0;
 }
 

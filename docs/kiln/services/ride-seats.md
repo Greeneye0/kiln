@@ -29,8 +29,9 @@ The four-argument `RideSeat` constructor selects a ground root seat (`Flight = n
 `Target = AttachmentTarget.Point(serverSlot)` and `InheritScale = false`. [Resolve the server slot by name](../modding/controlled-creatures.md#attach-a-cosmetic-prop-to-a-joint)
 from the cooked point that matches the live body and use `point.OffsetMetres(parentScale)` for the offset. A point seat
 takes the same admitted riders as a root seat and also needs `attachments.slot` and an initialized slot. It runs the
-same protection and recovery checks. Losing the rider's record, the slot or protection ends the ride. Live rider
-prediction and rendering at an animated point are not yet checked in a game client.
+same protection and recovery checks. Losing the rider's record, the slot or protection ends the ride. A player's game isn't
+told of a point seat, so it draws the rider behind a moving creature, in the server's steps. For a player on a creature's back use a root
+seat with a [`Slot`](#going-with-the-creatures-back-since-020-dev3328).
 Use the attachment service directly for a cosmetic prop or creature on a qualified server point.
 
 ## Who may ride
@@ -45,6 +46,58 @@ nor a pending move. If the roster is temporarily unavailable, Kiln stops driving
 
 On marked test servers, Kiln can also admit an exact lab bot through the bot roster. Without that marker
 the native service uses the normal player record even for a bot.
+
+## Going with the creature's back (since 0.2.0-dev.33.28)
+
+A seat hangs on the creature's root. When a clip leans the body into a curve, lowers it or beats its wings, the back goes
+away from under the rider. `RideSeat.Slot` names a slot of the body, and the rider goes with that one: they move and turn
+with it in every frame, on the ground and in the air. It works for root seats, at boarding or later in the ride. A seat
+without a `Slot` is what it was.
+
+The slot is one of the game's 36 names in the body's [`slots`](../modding/npc-blocks.md#body). Map the joint there that
+should carry the rider, such as the middle of the spine: `"slots": { "Generic00": "spine_02" }`. Other joints can't be used.
+
+```csharp
+private AttachmentOffset? _backAtRest;
+
+// Call it once while the creature stands still, and keep the answer: it is the same for every creature of this model and size.
+private void ReadBack(AttachmentEntity horse) => _backAtRest ??= RideSeats.SlotPlace(horse, "Generic00");
+
+// `saddle` is the offset you use without a slot, too.
+private RideSnapshot Mount(AttachmentEntity horse, EntityId rider, AttachmentOffset saddle)
+{
+    var seat = new RideSeat(horse, saddle, BoardingRange: 3, InheritScale: true);
+    if (_backAtRest is { } rest) seat = seat with { Slot = new RideSlot("Generic00") { Rest = rest } };
+    return RideSeats.Board(seat, rider);
+}
+
+// Or later: the rider has climbed on at the stirrup, which is on the root, and goes with the back once they sit.
+private void SitDown(RideSessionId ride)
+{
+    if (_backAtRest is not { } rest) return;
+    var now = RideSeats.SetSlot(ride, new RideSlot("Generic00") { Rest = rest }, TimeSpan.FromSeconds(0.2));
+    if (now.Reason != RideReason.None) Log.Warn($"the rider stays on the root: {now.Reason}");
+}
+```
+
+- **With `Rest`** the offset means the creature at rest, as on a seat without a slot. Only what takes the slot away from
+  there takes the rider along, so nobody jumps when the slot is set. `RideSeats.SlotPlace` reads where a slot is now.
+- **Without `Rest`** the offset is one in the slot's own frame, along the joint's axes, which can point anywhere. That fits a
+  named point of the body: `new AttachmentOffset(point.OffsetMetres(scale), turn)`.
+- `SetSlot(ride, slot, over)` changes the slot during the ride and spreads the change over `over`. `null` is the root again:
+  do that before the rider climbs down, since the stirrup and the ground don't lean.
+- `RideSnapshot.Slot` is the slot, `Offset` and `Move` stay on the creature at rest, and `Placed` is where the server has the rider now.
+- The server follows the slot in its steps, so range, hits and a fall go by where the rider really is. Players with this
+  Kiln see every frame; others see the server's steps.
+- A name the game doesn't know is refused with `InvalidSeat`. A seat on a slot this body hasn't doesn't get beyond boarding
+  (`TimedOut`), and `SetSlot` answers `Unavailable` and keeps the old one. When a body loses its slots for a moment, the
+  rider stays where they were on it.
+
+The rider's own animation doesn't know of the slot. A riding clip that bobs with the gallop bobs twice on a back that does
+the same: take it out of one of them. The game's own camera goes by the rider's place, so it moves along too. If a gallop
+shakes it too much, use a slot only while the body leans, or map a joint that moves less.
+
+Not yet seen in a real game: any of this section, the camera, aiming and held items above all.
 
 ## Flying on a creature (since 0.2.0-dev.33.28)
 
@@ -85,8 +138,8 @@ If it doesn't get into the air, the phase goes back to `Grounded` and the ride g
 creature away from its own rider, so it could be up to 2 m/s off, sometimes too fast; a mod that changed its speeds to make
 up for that has to take the change back. A creature whose `pushBackScale` is 0 never had it.
 
-**Leaning.** `FlightVelocity.Attitude` tilts the creature, nose and roll. The rider turns with it, but doesn't follow a clip
-that leans, so put the lean there and not into the clips. See
+**Leaning.** `FlightVelocity.Attitude` tilts the creature, nose and roll, and the rider turns with it. They follow a clip that
+leans only on a [seat with a `Slot`](#going-with-the-creatures-back-since-020-dev3328). See
 [tilting the body](creature-control.md#tilting-the-body).
 
 **Looks.** What the creature looks like in the air is picked the same way as on the ground, with

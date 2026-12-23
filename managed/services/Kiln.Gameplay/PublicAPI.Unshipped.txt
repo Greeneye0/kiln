@@ -49,3 +49,25 @@
 [KILNX038]static Kiln.RideSeats.Move(Kiln.RideSessionId ride, Kiln.AttachmentOffset to, System.TimeSpan over) -> Kiln.RideMove
 [KILNX038]static Kiln.RideSeats.SetDrive(Kiln.RideSessionId ride, Kiln.RideDrive drive) -> Kiln.RideSnapshot
 [KILNX038]static Kiln.RideSeats.EndAs(Kiln.RideSessionId ride, Kiln.RideExit how) -> Kiln.RideSnapshot
+Kiln.RideSeat.Slot.get -> Kiln.RideSlot?
+Kiln.RideSeat.Slot.init -> void
+Kiln.RideSlot
+Kiln.RideSlot.Deconstruct(out string! Name) -> void
+Kiln.RideSlot.Equals(Kiln.RideSlot other) -> bool
+Kiln.RideSlot.Name.get -> string!
+Kiln.RideSlot.Name.init -> void
+Kiln.RideSlot.Rest.get -> Kiln.AttachmentOffset?
+Kiln.RideSlot.Rest.init -> void
+Kiln.RideSlot.RideSlot() -> void
+Kiln.RideSlot.RideSlot(string! Name) -> void
+Kiln.RideSnapshot.Placed.get -> Kiln.AttachmentOffset
+Kiln.RideSnapshot.Placed.init -> void
+Kiln.RideSnapshot.Slot.get -> Kiln.RideSlot?
+Kiln.RideSnapshot.Slot.init -> void
+override Kiln.RideSlot.GetHashCode() -> int
+static Kiln.RideSeats.SetSlot(Kiln.RideSessionId ride, Kiln.RideSlot? slot, System.TimeSpan over = default(System.TimeSpan)) -> Kiln.RideSnapshot
+static Kiln.RideSeats.SlotPlace(Kiln.AttachmentEntity body, string! slot) -> Kiln.AttachmentOffset?
+static Kiln.RideSlot.operator !=(Kiln.RideSlot left, Kiln.RideSlot right) -> bool
+static Kiln.RideSlot.operator ==(Kiln.RideSlot left, Kiln.RideSlot right) -> bool
+~override Kiln.RideSlot.Equals(object obj) -> bool
+~override Kiln.RideSlot.ToString() -> string

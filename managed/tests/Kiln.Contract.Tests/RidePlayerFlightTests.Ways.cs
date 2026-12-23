@@ -273,6 +273,7 @@ public sealed unsafe partial class RidePlayerFlightTests
         var table = Alloc<RiderViews.Table>();
         table->Header = new ServiceHeader { Size = (uint)sizeof(RiderViews.Table), Version = 1 };
         table->Glide = &Glide;
+        table->Seat = &SeatOn;
         Backend.Tables[RiderViews.ServiceName] = (nint)table;
         Assert.True(RiderViews.Draw(way));
         Assert.Equal([(Rider, Body, way.To, 0.15f)], Drawn);

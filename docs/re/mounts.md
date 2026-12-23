@@ -59,8 +59,19 @@ Real-player character save/restore of carries remains untested; synthetic player
   `server_entity_attachment`, has flags 0x200 and doesn't run there). So a wrap can swap `Offset` for the place of this
   frame right before the program and put the server's back right after it, and nothing else sees it. The drawn models, held
   items and what `slot_attachment` places follow from `RenderTransform` and Kiln's slot retarget.
-- Kiln does that for riders on a move with a duration only (`native/services/world/rider_view.h`). The server tells the
-  clients near where the rider goes and how long it takes (channel `kiln:riders`).
+- Kiln does that for riders on a move with a duration (`native/services/world/rider_view.h`) and for riders whose seat names a
+  slot (`rider_seat.h`). The server tells the clients near where the rider goes and how long it takes, or which slot they go with
+  (channel `kiln:riders`).
+- A slot can be read there: `update_animation_graph_slots_2` runs before `client_entity_attachment` and writes the
+  `AnimationGraphSlotComponent` from the mount's `RenderTransform` of the same frame (each column is
+  `R(body) * diag(scale) * joint`, the origin is the body's position). Bodies with `ClientEntityAnimation` are left out:
+  `client_entity_animation` writes theirs at any time. On the server the slots fit the body's transform at the end of
+  each step ([lab] above: 0.0000 m), so a read in the next step's start is consistent.
+- Why such a rider stays on the root relation: `ServerSlotAttachment` doesn't arrive at the clients, so a rider on one is
+  drawn at the replicated transform: they trail the mount and jump (session 5 below: up to 0.96 m in one frame).
+  `EntityAttachment` arrives, and Kiln's protection, recovery and flight know it.
+- `player_camera_control` and `player_camera_transform` read `RenderTransform` too, so the player's own camera should go with the
+  drawn place. Nobody has looked at that in the game.
 
 ## Input, animation and possession [static] [refl] [lab]
 

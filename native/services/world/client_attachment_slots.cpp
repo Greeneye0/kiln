@@ -3,8 +3,10 @@
 // Client-side AnimationGraphSlotComponent retargeting around client_entity_attachment (KILN_WORLD_CLIENT only).
 #include "client_attachment_slots.h"
 #include "client_attachment_slots_math.h"
+#include "rider_seat.h"
 #include "rider_view.h"
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -33,6 +35,7 @@ constexpr std::string_view kRenderTransformQualified = "keen::ecs::RenderTransfo
 SlotComponentLayout g_layout{};
 bool g_enabled = false;
 bool g_failed = false;
+uint32_t g_render_tf_hash = 0;
 uint32_t g_anim_slot_hash = 0;
 uint32_t g_anim_graph_hash = 0;
 uint32_t g_client_entity_anim_hash = 0;
@@ -79,7 +82,7 @@ struct CollectCtx {
     uintptr_t client_world = 0;
     int32_t rt_write_slot = -1;
     StashBuffer* stash = nullptr;
-    rider_view::Swaps* riders = nullptr;  // somebody is on their way
+    rider_view::Swaps* riders = nullptr;  // somebody is on their way, or goes with a slot
 };
 
 // POD-only SEH helpers (no objects with destructors in __try frames).
@@ -177,10 +180,34 @@ bool check_reflected_component(const KilnTypesApi* types, std::string_view quali
     return true;
 }
 
+// rider_view::SlotReader: the slots #605 wrote in this frame, from the transform the program is about to copy. #607 writes those
+// of a body with ClientEntityAnimation at any time, so these are left alone, as below.
+bool place_of_slot(uintptr_t world, KilnEntity body, uint32_t slot, rider_view::Pose* out) {
+    Slice slots{}, transform{};
+    WorldTransformData at{};
+    std::array<uint8_t, 4096> copy;
+    if (g_layout.anim_slot_size > copy.size()) return false;
+    const ComponentProbe entity_anim = probe_component(world, g_client_entity_anim_hash, body);
+    if (entity_anim == ComponentProbe::Present) return false;
+    if (entity_anim == ComponentProbe::Faulted || !call_get_component(world, g_anim_slot_hash, body, &slots) ||
+        !call_get_component(world, g_render_tf_hash, body, &transform)) {
+        g_faulted.store(true, std::memory_order_release);
+        return false;
+    }
+    if (!slots.ptr || slots.size != g_layout.anim_slot_size || !transform.ptr || transform.size != g_layout.render_transform_size)
+        return false;
+    if (!seh_copy(copy.data(), slots.ptr, g_layout.anim_slot_size) ||
+        !seh_read_render_transform(static_cast<const uint8_t*>(transform.ptr), g_layout, &at)) {
+        g_faulted.store(true, std::memory_order_release);
+        return false;
+    }
+    return rider_view::slot_place(copy.data(), g_layout.anim_slot_size, g_layout, at, slot, out);
+}
+
 uint32_t KILN_CALL collect_before(uint64_t* iter, uint32_t, KilnEntity entity, void* user) {
     auto& c = *static_cast<CollectCtx*>(user);
     if (!entity) return 0;
-    if (c.riders) c.riders->before(c.slice, iter, entity);
+    if (c.riders) c.riders->before(c.slice, iter, entity, c.client_world, &place_of_slot);
 
     uint32_t rt_size = 0;
     uint8_t writable = 0;
@@ -334,6 +361,7 @@ void ready() {
              g_layout.anim_slot_hash, g_anim_slot_hash);
         return;
     }
+    g_render_tf_hash = component_hash("RenderTransform");
     g_anim_graph_hash = component_hash("AnimationGraphComponent2");
     g_client_entity_anim_hash = component_hash("ClientEntityAnimation");
     g_despawn_link_hash = component_hash("DespawnLink");

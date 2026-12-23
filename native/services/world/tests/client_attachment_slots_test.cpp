@@ -12,6 +12,7 @@
 //      exclusion, wrong storage, world stop/restart, and wrap refusal).
 //   5. A rider on their way (rider_view.cpp): the program sees the place of the frame, the component gets the server's back,
 //      and what the rider holds comes along.
+//   6. A rider on a slot of the mount (rider_seat.h): the program sees them where the slot of this frame puts them.
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -31,6 +32,7 @@
 #include "services/game_functions_core.h"
 #include "../client_attachment_slots.h"
 #include "../client_attachment_slots_math.h"
+#include "../rider_seat.h"
 #include "../rider_view.h"
 #include "../world_internal.h"
 #include "../wraps.h"
@@ -892,6 +894,9 @@ void test_runtime_wrap_lifecycle(const std::filesystem::path& types_dir) {
                             out->ptr = e.anim_slots.data();
                             out->size = e.anim_slots.size();
                         }
+                    } else if (hash == kw::component_hash("RenderTransform")) {
+                        out->ptr = e.render_tf.data();
+                        out->size = e.render_tf.size();
                     } else if (hash == kw::component_hash("AnimationGraphComponent2")) {
                         if (e.has_anim_graph2) {
                             out->ptr = &kw::g_env.dummy_tag;
@@ -1274,6 +1279,85 @@ void test_runtime_wrap_lifecycle(const std::filesystem::path& types_dir) {
         const int looked = kw::g_env.read_slots;
         frame(0.01);
         check(drawn_x(1) == 1.0f && kw::g_env.read_slots == looked, "then the game's again");
+
+        // 13c. A rider on slot 5 of mount 90, which turns, is one and a half times as big and moves that joint every frame.
+        {
+            constexpr KilnEntity mount = 90;
+            const uint64_t mount_mask = uint64_t{1} << 5;
+            WorldTransformData stands{{to_fixed(-7), to_fixed(3), to_fixed(1000)}, {0, 0, 0, 1}, {1.5f, 1.5f, 1.5f}};
+            quat_from_axis_angle(0.3, 1.0, -0.2, 2.1, stands.orientation);
+            auto joints = make_test_bones();
+            ride(3, mount, 0.0f);
+            kw::g_env.entities[3].follows = false;
+            make_entity(mount, true, true, false, false, mount_mask, true);
+            kw::g_env.slice_entities.pop_back();  // the mount itself is attached to nothing
+            const auto moves = [&](double metres, double turn) {
+                float q[4];
+                quat_from_axis_angle(0, 0, 1, turn, q);
+                Mat3 r{};
+                const float one[3] = {1, 1, 1};
+                quat_scale_to_mat3(q, one, &r);
+                for (int c = 0; c < 3; ++c)
+                    for (int row = 0; row < 3; ++row) joints[5].col[c][row] = static_cast<float>(r.col[c][row]);
+                joints[5].col[3][0] = static_cast<float>(metres);
+                joints[5].col[3][1] = 1.0f;
+                joints[5].col[3][2] = 0.0f;
+            };
+            const auto draw = [&] {
+                frame(0.01);  // writes every entity's slots at old_tf: the mount's come after
+                auto& m = kw::g_env.entities[mount];
+                encode_render_transform(m.render_tf.data(), layout, stands);
+                fill_slots_like_605(m.anim_slots.data(), layout, stands, mount_mask, joints, 0x61);
+                now += 0.01;
+                run_slice(KILN_WORLD_CLIENT, static_cast<uint32_t>(kw::g_env.slice_entities.size()));
+                rv::Attachment seen{};
+                std::memcpy(&seen, kw::g_env.entities[3].seen_attachment.data(), sizeof seen);
+                return seen;
+            };
+            const rv::Pose rest{{0, 1.5f, 0}, {0, 0, 0, 1}}, sits{{0, 2, 0.25f}, {0, 0, 0, 1}};
+            moves(0, 0);
+            check(!rv::drawing(), "nobody on a slot yet");
+            check(view->seat(3, mount, 5, &rest, nullptr, 0) == KILN_ERR_INVALID_ARGUMENT &&
+                      view->seat(3, mount, 5, &rest, &sits, 0) == KILN_OK && rv::drawing(), "a seat is taken");
+            const std::vector<uint8_t> server = kw::g_env.entities[3].attachment;
+            auto seen = draw();
+            check(near_f(seen.local[0], 0, 1e-3f) && near_f(seen.local[1], 2, 1e-3f) && near_f(seen.local[2], 0.25f, 1e-3f) &&
+                      seen.parent == mount, "the mount at rest: where the mod put them");
+            check(kw::g_env.entities[3].attachment == server, "and the server's offset is back");
+            moves(0.4, 0);
+            seen = draw();
+            check(near_f(seen.local[0], 0.6f, 1e-3f) && near_f(seen.local[1], 2, 1e-3f), "the joint goes 40 cm on a body of 1.5: 60 cm");
+            moves(0, 3.14159265358979323846 / 2);
+            seen = draw();
+            check(near_f(seen.local[0], -0.5f, 1e-3f) && near_f(seen.local[1], 1.5f, 1e-3f) && near_f(seen.local[2], 0.25f, 1e-3f) &&
+                      near_f(seen.turn[2], 0.70711f, 1e-3f) && near_f(seen.turn[3], 0.70711f, 1e-3f),
+                  "the joint turns: the rider goes round it and turns with it");
+
+            // A way on top: half of it, still turned with the joint.
+            const rv::Pose ahead{{0, 2, 1.25f}, {0, 0, 0, 1}};
+            check(view->glide(3, mount, &ahead, 0.04f) == KILN_OK, "a way on the slot");
+            seen = draw();
+            check(near_f(seen.local[2], 0.75f, 0.02f) && near_f(seen.local[0], -0.5f, 1e-3f), "half the way, and with the joint");
+            draw();
+            seen = draw();
+            check(near_f(seen.local[2], 1.25f, 1e-3f) && near_f(seen.local[0], -0.5f, 1e-3f), "and stays at its end");
+
+            // What isn't this frame's is left alone.
+            kw::g_env.entities[mount].has_client_entity_anim = true;
+            now += 0.3;
+            seen = draw();
+            check(seen.local[2] == 0 && seen.local[1] == 0, "another program writes these slots: as the server sends");
+            kw::g_env.entities[mount].has_client_entity_anim = false;
+            view->seat(3, mount, 5, &rest, &sits, 0);
+            check(near_f(draw().local[1], 1.5f, 1e-3f), "and from the slot again");
+            view->seat(3, mount, rv::Seats::kOver, &rest, &sits, 0);
+            now += 1;
+            check(draw().local[1] == 0, "the ride is over");
+            kw::g_env.entities.erase(3);
+            kw::g_env.entities.erase(mount);
+            kw::g_env.slice_entities.pop_back();
+            rv::tick();
+        }
 
         // The world stops in the middle of a way: the next one knows nothing of it.
         view->glide(1, 77, &there, 9.0f);

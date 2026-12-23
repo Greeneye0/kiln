@@ -7,6 +7,8 @@
 // from those two. Right before client_entity_attachment reads the component its offset is swapped for that place, and right
 // after put back. No other program of the client world reads it.
 //
+// A rider whose seat names a slot of the mount's body goes with that slot in the same way (rider_seat.h).
+//
 // A rider nobody told anything about is not touched at all.
 #pragma once
 #include <algorithm>
@@ -109,7 +111,8 @@ public:
     // How many riders are on their way. 0: nothing to do for this frame.
     uint32_t count() const { return count_.load(std::memory_order_acquire); }
 
-    bool glide(uint32_t rider, uint32_t body, const Pose& to, double seconds, double now) {
+    // `from`: where they begin when they aren't drawn yet. Null: at the offset the server sent.
+    bool glide(uint32_t rider, uint32_t body, const Pose& to, double seconds, double now, const Pose* from = nullptr) {
         if (!rider || !body || !sound(to) || !std::isfinite(seconds) || seconds < 0) return false;
         const std::lock_guard lock(mutex_);
         prune_locked(now);  // so a row found here is a live one
@@ -133,6 +136,11 @@ public:
             } else {
                 row->begun = false;
             }
+        }
+        if (!row->begun && from) {
+            row->begun = true;
+            row->from = *from;
+            row->began = now;
         }
         row->to = to;
         row->told = now;
@@ -253,8 +261,11 @@ struct Table {
     KilnServiceHeader header;
     // KILN_ERR_UNAVAILABLE: this game draws riders as the server sends them.
     KilnResult (KILN_CALL* glide)(uint32_t rider, uint32_t body, const Pose* to, float seconds);
+    // The rider goes with `slot` of the body (Seats::kNone: with its root again, Seats::kOver: the ride is over). `rest` is
+    // where that slot is with the mount at rest, `base` where the rider is then.
+    KilnResult (KILN_CALL* seat)(uint32_t rider, uint32_t body, uint32_t slot, const Pose* rest, const Pose* base, float over);
 };
-static_assert(sizeof(Table) == sizeof(KilnServiceHeader) + sizeof(void*));
+static_assert(sizeof(Table) == sizeof(KilnServiceHeader) + 2 * sizeof(void*));
 
 // keen::ecs::EntityAttachment, checked against the game's own types in ready().
 struct Attachment {
@@ -263,10 +274,13 @@ struct Attachment {
 };
 static_assert(sizeof(Attachment) == 44);  // kiln-game-value: rider_view.cpp layout_fits checks size and offsets by name
 
+// Where a slot of a body is in this frame, on its root (client_attachment_slots.cpp). False: not to be read now.
+using SlotReader = bool (*)(uintptr_t world, KilnEntity body, uint32_t slot, Pose* out);
+
 // The offsets swapped in one slice, on the worker that runs it.
 class Swaps {
 public:
-    void before(KilnGameSlice* slice, const uint64_t* iter, KilnEntity rider);
+    void before(KilnGameSlice* slice, const uint64_t* iter, KilnEntity rider, uintptr_t world, SlotReader place_of);
     void put_back();
 
 private:
@@ -280,7 +294,7 @@ private:
 void ready();                        // on_ready of a client: checks the layout and publishes the table
 void session(int32_t program);       // the wrap stands in this client world: finds the component's list slot
 void tick();                         // client Pre: a line for what was drawn, and for a fault
-bool drawing();                      // somebody is on their way
+bool drawing();                      // somebody is on their way, or goes with a slot
 void off();                          // the world stops, or the wrap is gone
 
 extern double (*clock)();            // seconds, steady (tests set their own)
