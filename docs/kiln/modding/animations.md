@@ -310,7 +310,10 @@ Additive layers need a `reference` clip. `bones` limits a layer to exactly those
 
 **What the compiler does for you:**
 - **More than 34 states.** A machine holds at most 34 global transitions. Past that, states go into nested machines, each
-  entered on a list of ids. You name states; the graph's shape is not your concern.
+  entered on a list of ids. You name states; the graph's shape is not your concern. A change keeps its state's `blendIn`
+  also when it leads from one of these groups into another (since 0.2.0-dev.33.28; before, it took the longest of the whole
+  group): cook again to get that. A group holds one way in for each different `blendIn` among its states, 34 ways for all
+  groups together; with more, the two closest times share the longer one and the cook says which states.
 - **Chains.** A `then` sequence becomes its own machine, entered from outside. Inside one machine a global transition on the
   first state would pull it back as long as the input holds that id.
 - **Layers.** An overlay becomes the rest, play, play-again pattern of the game's own graphs.

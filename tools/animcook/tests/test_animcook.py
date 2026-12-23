@@ -327,6 +327,62 @@ class Graphs(Base):
         import uuid
         self.assertEqual(G.derive("m", "state", "slam"), str(uuid.uuid5(uuid.UUID("6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77"), "m:state:slam")))
 
+    def ways(self, v):
+        """The outer machine's ways as [(group state's node id, seconds, the state ids asked for)]."""
+        nodes = {n["value"]["id"]["value"]: n["value"] for n in v["nodeDefinitions"]}
+        top = [m for m in self.node(v, "StateMachine") if m["debugName"] == "g"][0]
+        out = []
+        for w in top["globalTransitions"][:top["numGlobalTransitions"]]:
+            self.assertEqual(nodes[w["toState"]["value"]]["type"], "StateMachineState")
+            out.append((w["toState"]["value"], round(w["duration"], 4), [x["value"] for x in nodes[w["conditionNode"]["value"]]["values"]]))
+        return out
+
+    def test_a_change_between_groups_keeps_its_own_fade(self):
+        fades = (0.05, 0.2, 0.65)
+        states = {"idle": {"engine": "Idle", "clip": "a", "blendIn": 0.35}}
+        states.update({f"look{i}": {"clip": "b", "blendIn": fades[i % 3]} for i in range(40)})
+        states["jump"] = {"clip": "c", "blendIn": 0.12, "then": "air"}
+        states["air"] = {"clip": "d", "blendIn": 0.9}  # reached from inside the chain: the way in takes the jump's
+        v, info, _ = self.compile(states, {"entry": "idle"})
+        ways = self.ways(v)
+        for name, st in states.items():
+            want = states["jump"]["blendIn"] if name == "air" else st["blendIn"]
+            mine = [seconds for _, seconds, ids in ways if int(info["states"][name]["id"], 16) in ids]
+            self.assertEqual(mine, [round(want, 4)], name)
+        self.assertEqual(len({s for s, _, _ in ways}), 2)  # still the two groups, in the order of the block
+        self.assertEqual(len(ways), len({(s, seconds) for s, seconds, _ in ways}))  # one way for each time a group has
+        self.assertLessEqual(len(ways), 34)
+        self.assertEqual(info["warnings"], [])
+        ids = {n["value"]["id"]["value"] for n in v["nodeDefinitions"]}
+        self.assertNotIn(animgraph.fnv1a32(b"m.g.group.0"), ids)  # another shape, other names
+        self.assertIn(animgraph.fnv1a32(b"m.g.fades.0"), ids)
+
+    def test_one_fade_in_each_group_keeps_the_names(self):
+        v, _, _ = self.compile({f"s{i}": {"clip": "a", "engine": "Idle"} if i == 0 else {"clip": "a"} for i in range(40)})
+        ids = {n["value"]["id"]["value"] for n in v["nodeDefinitions"]}
+        self.assertIn(animgraph.fnv1a32(b"m.g.group.1"), ids)
+        self.assertEqual(len(self.ways(v)), 2)
+
+    def test_a_chain_tail_alone_does_not_slow_the_way_in(self):
+        states = {f"s{i}": {"clip": "a"} for i in range(40)}
+        states["s0"] = {"clip": "a", "then": "s1"}
+        states["s1"] = {"clip": "b", "blendIn": 0.9}
+        v, info, _ = self.compile(states, {"entry": "s2"})
+        self.assertEqual({seconds for _, seconds, ids in self.ways(v)}, {round(G.DEFAULT_BLEND, 4)})
+
+    def test_more_fades_than_the_machine_has_ways(self):
+        states = {f"s{i}": {"clip": "a", "blendIn": round(0.05 + 0.01 * i, 4)} for i in range(60)}
+        v, info, _ = self.compile(states, {"entry": "s0"})
+        ways = self.ways(v)
+        self.assertEqual(len(ways), 34)
+        for name, st in states.items():
+            mine = [seconds for _, seconds, ids in ways if int(info["states"][name]["id"], 16) in ids]
+            self.assertEqual(len(mine), 1, name)
+            self.assertGreaterEqual(mine[0] + 1e-6, st["blendIn"], name)  # a shared time is the longer one
+            self.assertLess(mine[0] - st["blendIn"], 0.05, name)
+        self.assertTrue(all("34 ways between groups" in w for w in info["warnings"]))
+        self.assertEqual(len(info["warnings"]), 60 - 34)
+
     def test_more_than_34_states_nest(self):
         states = {f"s{i}": {"clip": "a"} for i in range(40)}
         states["idle"] = {"engine": "Idle", "clip": "b"}

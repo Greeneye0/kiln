@@ -268,19 +268,45 @@ class Compiler:
         groups = [items[i:i + MAX_GLOBAL] for i in range(0, len(items), MAX_GLOBAL)]
         if len(groups) > MAX_GLOBAL:
             raise self.err(f"{len(leaves)} states: at most {MAX_GLOBAL * MAX_GLOBAL}")
+        ways = self.ways_into(groups)
+        # A group with more than one way in is another shape than one way per group, so its nodes have other names: a tool that
+        # knows the one-way shape finds no "group.0" and leaves the graph alone.
+        kind = "fades" if any(len(w) > 1 for w in ways) else "group"
         outer_states, gt, outer_entry = [], [], None
         for gi, group in enumerate(groups):
             flat = [x for it in group for x in (it if isinstance(it, list) else [it])]
-            outer = f"group.{gi}"
+            outer = f"{kind}.{gi}"
             inner = self.machine(f"sm.{gi}", f"group{gi}", group, entry, parent_state=n.nid(outer))
             pose = n.pose(f"pose.{outer}", inner)
             s = n.state(outer, f"group{gi}", pose, "sm", retrigger=DEFAULT_BLEND, restart=False)
-            cond = n.id_equals_any(f"cond.{outer}", STATE_INPUT, [lf["value"] for lf in flat])
             outer_states.append(s)
-            gt.append((s, max(lf["blend"] for lf in flat), cond))
+            for i, (fade, states) in enumerate(ways[gi]):
+                gt.append((s, fade, n.id_equals_any(f"cond.{outer}" + (f".{i}" if i else ""), STATE_INPUT, states)))
             if entry in [lf["name"] for lf in flat]:
                 outer_entry = s
         return n.machine("sm", self.name, outer_states, outer_entry, global_transitions=gt), True
+
+    def ways_into(self, groups):
+        """The ways into each group from another one -> per group [(seconds, state ids)], by rising time. A change keeps the fade it has
+        inside its group (a chain's is its first state's), so a group has one way for every fade among its states. The outer machine holds
+        MAX_GLOBAL of them for all groups together: beyond that the two times of a group that are closest share the longer one."""
+        per = []  # per group {seconds: [(the state's own seconds, its leaf)]}
+        for group in groups:
+            times = {}
+            for it in group:
+                chain = it if isinstance(it, list) else [it]
+                times.setdefault(chain[0]["blend"], []).extend((chain[0]["blend"], lf) for lf in chain)
+            per.append(times)
+        while sum(len(t) for t in per) > MAX_GLOBAL:  # no more groups than ways, so some group has two
+            # what a merge costs is how far the state furthest from its own time ends up: times don't creep up merge after merge
+            _, gi, short, long = min((b - min(own for own, _ in t[a]), gi, a, b) for gi, t in enumerate(per) for a, b in zip(sorted(t), sorted(t)[1:]))
+            per[gi][long] = per[gi].pop(short) + per[gi][long]
+        for times in per:
+            for seconds in sorted(times):
+                for own in sorted({own for own, _ in times[seconds]} - {seconds}):
+                    self.warnings.append(f"state {', '.join(lf['name'] for o, lf in times[seconds] if o == own)}: from another group of states it fades in "
+                                         f"over {seconds} s, not {own} s: the game holds {MAX_GLOBAL} ways between groups")
+        return [[(seconds, [lf["value"] for _, lf in t[seconds]]) for seconds in sorted(t)] for t in per]
 
     def bone_mask(self, layer_name, bones):
         """bones: {joint name: weight} or [joint names]. -> the mask's GUID; the resource value goes to self.masks."""
