@@ -86,7 +86,7 @@ class Interface(unittest.TestCase):
 class Numbers(unittest.TestCase):
     def test_no_shipped_module_asks_isnan_or_isinf(self):
         # A driver's compiler may drop both (OpIsNan 156, OpIsInf 157): the modules test a number by comparison.
-        files = [*BUILD.glob("*.spv"), *(ROOT / "native/services/screen/shaders/build").glob("*.spv")]
+        files = [*BUILD.rglob("*.spv"), *(ROOT / "native/services/screen/shaders/build").glob("*.spv")]
         modules = {path.name: struct.unpack(f"<{path.stat().st_size // 4}I", path.read_bytes()) for path in files}
         for path in (ROOT / "native/services/ui/shaders").glob("*_spv.h"):  # kiln.ui's, as words in a header
             for name, body in re.findall(r"(\w+)\[\] = \{(.*?)\};", path.read_text(), re.S):

@@ -199,7 +199,7 @@ float kPlayAge(uint inst)
     if (kInstU(inst, KX_BASE + KX_MAGIC) != KX_MAGIC_VALUE)
         return 0.0f;
     float a = kInstF(inst, KX_BASE + KX_AGE);
-    return (isnan(a) || isinf(a) || a <= 0.0f) ? 0.0f : min(a, (float)KX_MAX_AGE);
+    return kFinite1(a) && a > 0.0f ? min(a, (float)KX_MAX_AGE) : 0.0f;
 }
 
 // The working set of one particle: what every entry reads first.
