@@ -113,10 +113,10 @@ what it says.
 The cook tools run by hand (`python3 tools/modelcook/modelcook.py ...`) write no receipt: what they make is for a
 development server with `"cooked": "any"`, or is cooked again through Kiln.
 
-## Many models
+## Many models and clips
 
-A mod with many model steps cooks them in two ways that save time, both since 0.2.0-dev.33.28, and neither changes what
-is written: the cooked files, `assets/assets.json`, the report and the error of a failing step are the same.
+A mod with many model steps or many clips cooks them faster since 0.2.0-dev.33.28, and nothing about what is written
+changes: the cooked files, `assets/assets.json`, the report and the error of a failing step are the same.
 
 - **One mesh is made once.** Looks of one mesh (the same glTF files, `"skeleton"`, `"attach"`, `"base"`, `"bounds"`,
   `"pixelSizes"`, `"globalScale"` and physics) read, bind and build it once. A further coat takes a small fraction of
@@ -126,15 +126,21 @@ is written: the cooked files, `assets/assets.json`, the report and the error of 
   once, at a lowered priority, and none for a small mod. If a helper cannot be started, the cook makes the models one
   after the other.
 
+- **A clip reads its own animation only.** An animation of a glTF file is decoded when a clip is cooked from it, so a
+  file with a hundred animations is not decoded a hundred times. A broken animation that no clip uses is not noticed.
+- **Clips are made side by side** by the same helpers, under the same limits. A clip with `"from"` is made after the clip
+  it comes from, by the cook itself.
+
 `modelcook.py recipe` and `modelcook.py looks` take `--jobs N` to say the number (`1`: one after the other). For a cook
-that `kiln cook` or the launcher starts, the environment variable `KILN_COOK_JOBS` says it:
+that `kiln cook` or the launcher starts, and for `animcook.py`, the environment variable `KILN_COOK_JOBS` says it:
 
 ```sh
 KILN_COOK_JOBS=1 kiln cook my-mod
 python3 tools/modelcook/modelcook.py recipe my-mod/assets/cook.json --jobs 4
 ```
 
-While it works, a cook with several models prints a line before each: `modelcook: model 41 of 228`.
+While it works, a cook with several models or clips prints a line before each: `modelcook: model 41 of 228`,
+`animcook: clip 120 of 449`.
 
 ## For authors
 

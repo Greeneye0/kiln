@@ -1,16 +1,17 @@
 # SPDX-License-Identifier: MIT
-"""Several models side by side: the model steps of a recipe made by helper processes (helper.py), with the same result as one after the other.
+"""Several models or clips side by side: the jobs of a cook made by helper processes (helper.py), with the same result as one after the other. modelcook
+hands them model steps (models() below), animcook the clips of a step (anicook/clips.py).
 
-The cook stays the one that reads the recipe, keeps the order and writes: a helper is handed model steps, makes each one as the cook would (steps.model)
-and sends back its files, entries and report. It writes nothing. A step a helper could not make, for any reason, is made by the cook itself in its turn, so an
-error is the one of the first step that fails, and a machine where no helper starts cooks one after the other.
+The cook stays the one that reads the recipe, keeps the order and writes: a helper is handed jobs, makes each one as the cook would and sends back what it
+made. It writes nothing. A job a helper could not make, for any reason, is made by the cook itself in its turn, so an error is the one of the first that
+fails, and a machine where no helper starts cooks one after the other.
 
 A helper is started the same way on every system, as `python [-I] helper.py`, and shares nothing with the cook but its two pipes: what Windows does when it
 starts a process, and what works with the Python the launcher brings.
 
-How many (the cook's --jobs): 1 is none. A number above that is what the author or the server said. Without one (0) it is what this machine can carry while
-it stays usable: at most half of its threads, no more than its free memory holds, one number for all cooks that run at once, and none for a small mod. Helpers
-run at a lowered priority."""
+How many (the cook's --jobs, or KILN_COOK_JOBS): 1 is none. A number above that is what the author or the server said. Without one (0) it is what this
+machine can carry while it stays usable: at most half of its threads, no more than its free memory holds, one number for all cooks that run at once, and none
+for a small mod. Helpers run at a lowered priority."""
 import os
 import pickle
 import subprocess
@@ -24,7 +25,7 @@ HELPER = Path(__file__).resolve().parent / "helper.py"
 SAME = None  # in a helper's answer, a blob that is the one it sent last: the looks of one mesh stay one object in the cook
 PER_HELPER = 700 << 20   # the free memory each helper asks for
 RESERVE = 1536 << 20     # and what is left free beside them, for the person at the machine
-WORTH = 1 << 20          # bytes of glTF under which a mod is cooked sooner than its helpers have started
+WORTH = 1 << 20          # bytes of source files under which a cook is done sooner than its helpers have started
 CHUNK = 64               # a mesh with more looks than this may be shared out (a look of a made mesh costs a hundredth of making it)
 
 
@@ -108,17 +109,30 @@ def _lock(fd):
     return True
 
 
-def plan(jobs, meshes, source_bytes, slots=None):
-    """How many helpers for a cook with `meshes` different meshes, made of `source_bytes` of glTF, asked for with --jobs `jobs` (0: as the machine
-    carries). -> (helpers, the Slots to give back or None). 0 helpers: the cook makes everything itself."""
-    if jobs == 1 or meshes < 1:
+def setting(asked=None):
+    """--jobs, else KILN_COOK_JOBS (for a cook that `kiln cook` or the launcher starts), else 0: as the machine carries. ValueError says what is wrong."""
+    if asked is None:
+        asked = os.environ.get("KILN_COOK_JOBS", "").strip() or 0
+    try:
+        n = int(asked)
+    except ValueError:
+        n = -1
+    if n < 0:
+        raise ValueError(f"KILN_COOK_JOBS {asked!r}: how many are made side by side (1: one after the other; 0: as the machine carries)")
+    return n
+
+
+def plan(jobs, most, source_bytes, slots=None):
+    """How many helpers for a cook with `most` pieces of work that can run at once, made of `source_bytes` of sources, asked for with --jobs `jobs` (0: as
+    the machine carries). -> (helpers, the Slots to give back or None). 0 helpers: the cook makes everything itself."""
+    if jobs == 1 or most < 1:
         return 0, None
     if jobs > 1:
-        return jobs, None
-    if meshes < 2 or source_bytes < WORTH:
+        return min(jobs, most), None
+    if most < 2 or source_bytes < WORTH:
         return 0, None
     free = free_memory()
-    wanted = 0 if free is None else min(threads() // 2, int((free - RESERVE) // PER_HELPER))
+    wanted = 0 if free is None else min(threads() // 2, most, int((free - RESERVE) // PER_HELPER))
     if wanted < 2:
         return 0, None
     slots = slots or Slots()
@@ -142,13 +156,19 @@ def chunks(jobs, helpers):
     return sorted(pieces)
 
 
-class Farm:
-    """Helpers that make model steps. jobs: [(args, kwargs, mesh id)] of steps.model, in step order; result(n) waits for the n-th."""
+def _say(line):
+    print(line, file=sys.stderr, flush=True)
 
-    def __init__(self, k, t, jobs, helpers, slots=None, warn=None):
-        self.jobs, self.slots, self.warn = jobs, slots, warn or (lambda line: print(line, file=sys.stderr, flush=True))
-        self.opening = pickle.dumps((k, t), pickle.HIGHEST_PROTOCOL)  # raises when the game cannot be handed over: then there are no helpers
-        todo = chunks(jobs, helpers)
+
+class Farm:
+    """Helpers that make jobs; result(n) waits for the n-th of them. work: a function of a module, which a helper calls once with `context` for the
+    function it then hands each piece to, and that yields one answer per job (None: the cook makes that one). pieces: the jobs, by their place in the
+    list, as a helper is handed them. unpack(answer, state): what the cook makes of an answer, with a state of its own for each piece."""
+
+    def __init__(self, work, context, jobs, pieces, helpers, slots=None, unpack=None, tool="modelcook", warn=None):
+        self.jobs, self.slots, self.unpack, self.tool, self.warn = jobs, slots, unpack, tool, warn or _say
+        self.opening = pickle.dumps((work, context), pickle.HIGHEST_PROTOCOL)  # raises when it cannot be handed over: then there are no helpers
+        todo = list(pieces)
         self.todo = deque(todo)
         self.done = {}
         self.cond = threading.Condition()
@@ -178,7 +198,6 @@ class Farm:
             pickle.dump([str(p) for p in sys.path], proc.stdin)
             proc.stdin.write(self.opening)
             proc.stdin.flush()
-            last = None
             while True:
                 with self.cond:
                     if self.closed or not self.todo:
@@ -186,16 +205,11 @@ class Farm:
                     piece = list(self.todo.popleft())
                 pickle.dump([self.jobs[n] for n in piece], proc.stdin, pickle.HIGHEST_PROTOCOL)
                 proc.stdin.flush()
+                state = {}
                 while piece:
                     made = pickle.load(proc.stdout)
-                    if made is not None:
-                        files = made[0]
-                        for name, data in files.items():
-                            if name.endswith(".blob"):
-                                if data is SAME:
-                                    files[name] = last
-                                else:
-                                    last = data
+                    if self.unpack:
+                        made = self.unpack(made, state)
                     with self.cond:
                         self.done[piece.pop(0)] = made
                         self.cond.notify_all()
@@ -204,7 +218,7 @@ class Farm:
                 say = not (self.closed or self.warned)
                 self.warned = True
             if say:
-                self.warn(f"modelcook: a helper process failed ({type(e).__name__}: {e}): going on without it")
+                self.warn(f"{self.tool}: a helper process failed ({type(e).__name__}: {e}): going on without it")
         finally:
             with self.cond:
                 self.alive -= 1
@@ -213,7 +227,7 @@ class Farm:
                 self.cond.notify_all()
 
     def result(self, n):
-        """(files, entries, report) of step n, or None when the cook has to make it itself."""
+        """What a helper made of job n, or None when the cook has to make it itself."""
         with self.cond:
             while n not in self.done:
                 if not self.alive:
@@ -241,33 +255,62 @@ class Farm:
             self.slots.release()
 
 
-def start(k, t, jobs, wanted, source_bytes, warn=None):
-    """A Farm for these model steps when --jobs `wanted` and this machine call for one, else None."""
-    helpers, slots = plan(wanted, len({mesh for _, _, mesh in jobs}), source_bytes)
+def start(work, context, jobs, wanted, source_bytes, pieces=None, unpack=None, tool="modelcook", warn=None):
+    """A Farm for these jobs when --jobs `wanted` and this machine call for one, else None. pieces: by default every job alone."""
+    pieces = pieces if pieces is not None else [[n] for n in range(len(jobs))]
+    helpers, slots = plan(wanted, len(pieces), source_bytes)
     if not helpers:
         return None
     try:
-        return Farm(k, t, jobs, helpers, slots, warn)
+        return Farm(work, context, jobs, pieces, helpers, slots, unpack, tool, warn)
     except Exception as e:  # e.g. a game reader that cannot be pickled, or no thread to start
         if slots:
             slots.release()
-        (warn or (lambda line: print(line, file=sys.stderr, flush=True)))(f"modelcook: no helper processes ({type(e).__name__}: {e}): one model after the other")
+        (warn or _say)(f"{tool}: no helper processes ({type(e).__name__}: {e}): one after the other")
         return None
+
+
+def start_models(k, t, jobs, wanted, source_bytes, warn=None):
+    """start() for model steps: jobs [(args, kwargs, mesh id)] of steps.model, in step order."""
+    return start(models, (k, t), jobs, wanted, source_bytes, pieces=chunks(jobs, max(1, threads() // 2)) if jobs else [], unpack=_whole_blobs, warn=warn)
+
+
+def _whole_blobs(answer, state):
+    """A model step's answer with every blob in it: a helper sends a blob it sent before for the same piece as SAME."""
+    if answer is not None:
+        files = answer[0]
+        for name, data in files.items():
+            if name.endswith(".blob"):
+                if data is SAME:
+                    files[name] = state["blob"]
+                else:
+                    state["blob"] = data
+    return answer
 
 
 # ---------------------------------------------------------------------------------------------------- the helper's side ----
 
 def serve(messages, out):
-    """A helper's work: `messages` gives the opening (the game), then the pieces; `out` takes one answer for each step."""
+    """A helper's work: `messages` gives the opening (what to do, and with what), then the pieces; `out` takes one answer for each job."""
+    work, context = messages()
+    piece = work(context)
+    while True:
+        for answer in piece(messages()):
+            out.write(pickle.dumps(answer, pickle.HIGHEST_PROTOCOL))
+            out.flush()
+
+
+def models(game):
+    """A helper's work on model steps: each made as the cook would, the looks of one mesh from one (reuse.Shared)."""
     from . import steps as S
     from .reuse import Shared
-    k, t = messages()
+    k, t = game
     shared = Shared(())
-    last = None
-    while True:
-        piece = messages()
-        shared.left.update(mesh for _, _, mesh in piece)
-        for args, kwargs, mesh in piece:
+
+    def piece(jobs):
+        shared.left.update(mesh for _, _, mesh in jobs)
+        last = None
+        for args, kwargs, mesh in jobs:
             try:
                 files, entries, report = S.model(k, t, *args, shared=shared, mesh=mesh, **kwargs)
                 for name, data in files.items():
@@ -276,10 +319,11 @@ def serve(messages, out):
                             files[name] = SAME
                         else:
                             last = data
-                answer = pickle.dumps((files, entries, report), pickle.HIGHEST_PROTOCOL)
+                answer = files, entries, report
             except Exception:  # the cook makes this step itself, and says what is wrong as it always does
-                answer = pickle.dumps(None)
-                last = None  # nothing was sent: the next blob goes in full
+                answer = None
+                last = None  # the cook got nothing: the next blob goes in full
             shared.used(mesh)
-            out.write(answer)
-            out.flush()
+            yield answer
+
+    return piece

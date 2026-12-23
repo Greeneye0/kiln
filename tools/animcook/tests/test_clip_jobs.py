@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: MIT
-"""A file with many clips: a clip decodes its own animation only, and a finished clip is kept as its bytes until a later "from" names it.
+"""A file with many clips: a clip decodes its own animation only, and the clips of a step are made side by side by helper processes (modelcook's
+cook/pool.py, the one the models use), with the same files, report, progress and error as one after the other. KILN_COOK_JOBS says how many.
 
     python3 -m unittest discover -s tools/animcook/tests -p test_clip_jobs.py -v
 """
 import contextlib
 import io
 import json
+import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -34,6 +37,7 @@ CLIPS = {"idle": {"animation": "Idle", "loop": True},
          "idle2": {"animation": "Idle"},
          "slow": {"from": "quick", "speed": 0.5}}
 RETARGETED = {"r_walk": {"animation": "WalkF"}, "r_slam": {"animation": "Slam"}, "r_idle": {"animation": "Idle", "loop": True}}
+COUNT = len(CLIPS) + len(RETARGETED)
 
 
 def recipe(clips=CLIPS, retargeted=RETARGETED):
@@ -143,6 +147,67 @@ class KeptClips(Base):
         got = self.decoded({"walk": {"animation": "WalkF", "loop": True}, "idle": {"animation": "Idle"}, "back": {"from": "walk", "reverse": True},
                             "fast": {"from": "walk", "speed": 2.0}})
         self.assertEqual(got, ["walk"])
+
+
+class SideBySide(Base):
+    def cook(self, jobs, doc=None):
+        r, mod = self.mod(doc or recipe())
+        said = io.StringIO()
+        with mock.patch.dict(os.environ, KILN_COOK_JOBS=jobs), contextlib.redirect_stdout(said):
+            report = R.Run(r, TYPES).run(update_manifest=True)
+        self.assertTrue(report["ok"], json.dumps(report, indent=1)[:3000])
+        return report, snapshot(mod), said.getvalue().splitlines()
+
+    def helpers_only(self):
+        """While this is on, the cook itself cannot sample a clip from the glTF."""
+        return mock.patch.object(C, "make_clip", side_effect=AssertionError("made by the cook, not by a helper"))
+
+    def test_the_same_files_report_and_progress_as_one_after_the_other(self):
+        one = self.cook("1")
+        with self.helpers_only():
+            three = self.cook("3")
+        self.assertEqual(one[1], three[1])
+        self.assertEqual(one[0], three[0])
+        self.assertEqual(one[2], [f"animcook: clip {n} of {COUNT}" for n in range(1, COUNT + 1)])
+        self.assertEqual(one[2], three[2])
+
+    def test_the_error_is_the_first_failing_clips_and_nothing_is_written(self):
+        cases = [
+            (dict(CLIPS, left={"animation": "Nope"}, back={"animation": "Also nope"}), "clip left: golem.glb: no animation 'Nope'"),
+            (dict(CLIPS, quick={"from": "nothing", "speed": 2}, back={"animation": "Nope"}), "no clip 'nothing'"),
+        ]
+        for clips, words in cases:
+            said = []
+            for jobs in ("1", "3"):
+                r, mod = self.mod(recipe(clips))
+                before = snapshot(mod)
+                with mock.patch.dict(os.environ, KILN_COOK_JOBS=jobs), contextlib.redirect_stdout(io.StringIO()):
+                    with self.assertRaises(R.RecipeError) as e:
+                        R.Run(r, TYPES).run(update_manifest=True)
+                said.append(str(e.exception))
+                self.assertEqual(snapshot(mod), before)
+            self.assertIn(words, said[0])
+            self.assertEqual(said[0], said[1])
+
+    def test_no_helper_leaves_the_clips_to_the_cook(self):
+        from cook import pool
+        one = self.cook("1")
+        err = io.StringIO()
+        with mock.patch.object(pool.subprocess, "Popen", side_effect=OSError("no processes left")), contextlib.redirect_stderr(err):
+            three = self.cook("3")
+        self.assertEqual((one[1], one[2]), (three[1], three[2]))
+        self.assertIn("a helper process failed (OSError: no processes left)", err.getvalue())
+
+    def test_the_command_under_isolated_python(self):
+        got = []
+        for jobs in ("1", "3"):
+            r, mod = self.mod(recipe())
+            p = subprocess.run([sys.executable, "-I", str(ROOT / "animcook.py"), "--no-game", "recipe", str(r), "--update-manifest", "--no-dispatch"],
+                               capture_output=True, text=True, timeout=600, env=dict(os.environ, KILN_COOK_JOBS=jobs))
+            self.assertEqual((p.returncode, p.stderr), (0, ""), p.stdout + p.stderr)
+            got.append((p.stdout, snapshot(mod)))
+        self.assertEqual(got[0], got[1])
+        self.assertIn(f"animcook: clip {COUNT} of {COUNT}\n", got[0][0])
 
 
 if __name__ == "__main__":

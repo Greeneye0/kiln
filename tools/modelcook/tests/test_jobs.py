@@ -146,9 +146,9 @@ print(recipe.run({str(r)!r}, Kfc({str(self.root / "client")!r}), fakegame.types(
 class HowMany(unittest.TestCase):
     BIG = 100 << 20
 
-    def plan(self, jobs=0, meshes=20, source=BIG, threads=16, free=64 << 30, folder=None):
+    def plan(self, jobs=0, most=20, source=BIG, threads=16, free=64 << 30, folder=None):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(pool, "threads", return_value=threads), mock.patch.object(pool, "free_memory", return_value=free):
-            n, slots = pool.plan(jobs, meshes, source, slots=pool.Slots(folder or d))
+            n, slots = pool.plan(jobs, most, source, slots=pool.Slots(folder or d))
             if slots and not folder:
                 slots.release()
             return n if not folder else (n, slots)
@@ -163,12 +163,13 @@ class HowMany(unittest.TestCase):
         self.assertEqual(self.plan(free=None), 0)
 
     def test_none_for_a_small_cook(self):
-        self.assertEqual(self.plan(meshes=1), 0)
+        self.assertEqual(self.plan(most=1), 0)
         self.assertEqual(self.plan(source=1000), 0)
 
     def test_the_setting_wins(self):
         self.assertEqual(self.plan(jobs=1), 0)
         self.assertEqual(self.plan(jobs=12, threads=2, free=None, source=10), 12)
+        self.assertEqual(self.plan(jobs=12, most=3), 3)
 
     def test_one_number_for_all_cooks_at_once(self):
         with tempfile.TemporaryDirectory() as d:

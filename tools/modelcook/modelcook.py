@@ -42,7 +42,7 @@ sys.path.insert(0, str(HERE.parent / "kfc"))
 sys.path.insert(0, str(HERE.parent / "animcook"))
 
 from anicook import blocks as B  # noqa: E402
-from cook import cookpaths, gltf, recipe, skin, steps  # noqa: E402
+from cook import cookpaths, gltf, pool, recipe, skin, steps  # noqa: E402
 from cook.validate import validate  # noqa: E402
 from kfc.archive import Kfc  # noqa: E402
 from kfc.cli import DEFAULT_GAME, _exe_for  # noqa: E402
@@ -55,15 +55,11 @@ def _say(line):
 
 
 def _jobs(a):
-    """--jobs, else KILN_COOK_JOBS (for a cook that `kiln cook` or the launcher starts), else 0: as the machine carries."""
-    asked = a.jobs if a.jobs is not None else os.environ.get("KILN_COOK_JOBS", "").strip() or 0
+    """--jobs, else KILN_COOK_JOBS, else 0: as the machine carries (cook/pool.py)."""
     try:
-        n = int(asked)
-    except ValueError:
-        n = -1
-    if n < 0:
-        raise recipe.RecipeError(f"KILN_COOK_JOBS {asked!r}: a number of models made side by side (1: one after the other; 0: as the machine carries)")
-    return n
+        return pool.setting(getattr(a, "jobs", None))
+    except ValueError as e:
+        raise recipe.RecipeError(str(e)) from e
 
 
 def _ctx(a):
@@ -102,7 +98,8 @@ def _dispatch(a, doc, extra):
         cmd = [sys.executable] + (["-I"] if sys.flags.isolated else []) + [str(script), "--game", str(a.game)] + (["--exe", a.exe] if a.exe else []) + \
               ["recipe", a.recipe, "--no-dispatch"] + extra
         print(f"modelcook: {tool} steps -> {' '.join(cmd[1:])}", file=sys.stderr)
-        rc = subprocess.run(cmd).returncode or rc
+        jobs = getattr(a, "jobs", None)
+        rc = subprocess.run(cmd, env=None if jobs is None else dict(os.environ, KILN_COOK_JOBS=str(jobs))).returncode or rc
     return rc
 
 

@@ -7,7 +7,7 @@ import uuid
 
 from kfc import anim
 
-from .gltfdoc import compose, qinv, qmul, qnorm, qrot, to_game
+from .gltfdoc import Doc, compose, qinv, qmul, qnorm, qrot, to_game
 from .skeleton import SYNTHETIC_ROOT
 
 FPS = 60
@@ -148,7 +148,6 @@ def animated_joints(path, animations=None, retarget_map=None):
     """The joints a glTF file's animations move, by node name ({name: [animation, ...]}): every animation, or the named ones. With a retarget's
     "map" (its source joint -> target joint; equal names pair by themselves) the names are the target skeleton's. tools/modelcook refuses a model
     whose bone chain swings a joint that a clip of its skeleton animates (cook/chains.py: a swinging joint carries no animation)."""
-    from .gltfdoc import Doc
     doc = Doc(path)
     out = {}
     for name, chans in doc.animations().items():
@@ -195,6 +194,32 @@ def sample_animation(doc, anim_name, skel):
     n = max(1, round((t1 - t0) * FPS))
     frames = [sample_track(doc, chans, skel, node_of_joint, f, n, t0, t1) for f in range(n + 1)]
     return frames, n
+
+
+def make_clip(doc, anim_name, skel, retarget=None, loop=None, tolerance=None, root_motion=None):
+    """One clip of a glTF animation: cook_clip, or with a retarget's plan the animation sampled on its own rig and moved onto `skel`."""
+    if retarget is None:
+        return cook_clip(doc, anim_name, skel, loop=loop, tolerance=tolerance, root_motion=root_motion)
+    frames, n = sample_animation(doc, anim_name, retarget.src)
+    return finish_clip([retarget.frame(f) for f in frames], n, skel, anim_name, loop=loop, tolerance=tolerance, root_motion=root_motion)
+
+
+def helper_clips(step):
+    """The work of a helper process on the clips of a step (modelcook's cook/pool.py). step: its glTF file, skeleton and retarget plan; the file is
+    read once. A job: (animation, loop, tolerance, root motion)."""
+    path, skel, retarget = step
+    doc = None
+
+    def piece(jobs):
+        nonlocal doc
+        for anim_name, loop, tolerance, root_motion in jobs:
+            try:
+                doc = doc or Doc(path)
+                yield make_clip(doc, anim_name, skel, retarget, loop, tolerance, root_motion)
+            except Exception:  # the cook makes this clip itself, and says what is wrong as it always does
+                yield None
+
+    return piece
 
 
 def finish_clip(frames, n, skel, anim_name, loop=None, tolerance=None, root_motion=None):

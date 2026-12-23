@@ -477,7 +477,7 @@ def _make_models(k, t, plan, jobs, say):
     Model steps of one mesh share it (cook/reuse.py), and with --jobs they are made side by side (cook/pool.py); which makes no difference to the result."""
     models = [x["model"] for x in plan if "model" in x]
     shared = RU.Shared(mesh for _, _, mesh in models)
-    farm = pool.start(k, t, models, jobs, _source_bytes(models)) if models else None
+    farm = pool.start_models(k, t, models, jobs, _source_bytes(models)) if models else None
     n = 0
     try:
         for step in plan:
