@@ -811,8 +811,8 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
     missing = [e for e in entries if (e["kind"], e["file"]) not in have]
     mismatched = [e for e in entries if (e["kind"], e["file"]) in have and have[(e["kind"], e["file"])] != e]
     if update_manifest and (missing or mismatched or stale):
-        drop = mine | {(e.get("kind"), e.get("file")) for e in stale}
-        man["entries"] = [x for x in man.get("entries", []) if (x.get("kind"), x.get("file")) not in drop] + entries
+        drop = {(e.get("kind"), e.get("file")) for e in stale}
+        man["entries"] = CP.placed([x for x in man.get("entries", []) if (x.get("kind"), x.get("file")) not in drop], entries)
         man.setdefault("format", 1)
         CP.write(manifest_file, (json.dumps(man, indent=2) + "\n").encode())
         missing, mismatched, stale = [], [], []

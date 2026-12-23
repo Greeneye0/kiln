@@ -5617,6 +5617,17 @@
           "upscaler": "another upscaler tool (AMD's or Intel's upscaler files next to the game, or a changed FSR 3 pass)",
           "unknown": "another graphics tool"
         }
+      },
+      "help": {
+        "fpsCap": "Kiln's frame cap: the game renders at most this many frames a second (0: off; 1 to 19 count as 20). Applies at once. With the game's own frame limit or V-Sync on too, the lowest limit decides",
+        "dlssPreset": "DLSS render preset while the game upscales with DLSS (not DLAA): default leaves it to the game and DLSS; J and K are DLSS 4's transformer models, L and M the newer ones of DLSS 4.5. Applies when the game next sets up DLSS (loading a world, or changing the DLSS mode or the resolution in the game's settings). The NVIDIA app's DLSS override wins over it. A DLSS setting turned on for the first time while the game runs applies from the next game start",
+        "dlssScale": "DLSS render size: game (DLSS's own for the game's DLSS mode), perMode (the four scales below, one per DLSS mode) or custom (the render scale below for every mode). DLAA always renders at full size. Applies when the game next sets up DLSS. A DLSS setting turned on for the first time while the game runs applies from the next game start",
+        "dlssRenderScale": "With the DLSS render size custom: render width and height as a share of the output (0.67 = 67 %)",
+        "dlssQualityScale": "With the DLSS render size perMode: the render scale of DLSS Quality (the default is DLSS's own)",
+        "dlssBalancedScale": "With the DLSS render size perMode: the render scale of DLSS Balanced (the default is DLSS's own)",
+        "dlssPerformanceScale": "With the DLSS render size perMode: the render scale of DLSS Performance (the default is DLSS's own)",
+        "dlssUltraPerformanceScale": "With the DLSS render size perMode: the render scale of DLSS Ultra Performance (the default is DLSS's own)",
+        "readout": "A small readout in a corner of the game: rendered and output frames a second, frame time, the upscaler, its mode, render and output size, and the DLSS preset"
       }
     },
     "upscalers": {
@@ -5684,6 +5695,10 @@
         "unreadable": "The licence text could not be read",
         "privacy": "Kiln asks {host} for these files and sends nothing else. {host} sees your IP address and a user agent that names Kiln and its version.",
         "agree": "I agree, download"
+      },
+      "enables": {
+        "amd": "AMD's FSR upscalers (FSR 4 on recent AMD cards, FSR 3.1 on other cards) and FSR frame generation, for Kiln to run behind the game's FSR 3 option.",
+        "intel": "Intel's XeSS upscaler (it also runs on AMD and NVIDIA cards), for Kiln to run behind the game's FSR 3 option."
       }
     },
     "art": {
@@ -5814,7 +5829,7 @@
       "desktop": "With Kiln's icon in the taskbar and dock.",
       "folderNotes": "Each note shows once, when it is new.",
       "folderNotesMore": "About folders Kiln left as they are, mod files it kept and your own folders. Off: only a folder that may still run a mod you switched off. Notes above your mods has them all.",
-      "dailyUpdates": "Reads your mods' pages. Never installs anything.",
+      "dailyUpdates": "Reads your mods' pages and Crucible packs. Never installs anything.",
       "typeToConfirm": "Off: removing a mod is one click.",
       "keepVersions": "Per mod, for Roll back in its menu. 0 keeps none.",
       "keepVersionsMore": "At an update, Kiln keeps the mod's earlier version and the settings it had.",
@@ -5900,6 +5915,21 @@
         "wheelRings": "Wheel rings",
         "outlines": "Mods' outlines",
         "kilnMenusAndNotices": "Show Kiln in the game's menus and notices"
+      },
+      "help": {
+        "look": "Look of Kiln's in-game menus and windows: the game's, the game's see-through, Kiln's classic ember, or a theme a mod offers",
+        "theme": "With the look \"theme\": the theme (<mod id>:<name>; Kiln's in-game Look setting lists the ones your mods offer)",
+        "background": "Window background opacity of the translucent look",
+        "scale": "Size of Kiln's in-game UI on top of the display's scale",
+        "chatHistory": "Chat history: Up/Down recall sent lines; Ctrl+R searches them (Ctrl+Shift+R moves newer); / commands persist across restarts",
+        "chatCompletion": "Chat completion: Tab suggests the Kiln commands you may use in the HUD and Social chat (needs Kiln on the server); on by default, switch it off to keep Tab the game's own",
+        "offlineChat": "Offline chat: The game's own chat in a world you play offline (Enter opens it; commands run, other text shows only to you, nothing is sent); on by default, switch it off to keep an offline world without chat",
+        "chatLinks": "Links in chat: Links in servers' and mods' chat lines, offered when you click a line; each asks first (Open/Copy/Cancel with the site's full name, https only); on by default, switch it off to never offer them",
+        "chatClicks": "Clickable chat lines: Kiln's chat lines you can click (a server's /help pages, mods' buttons); while the chat is open, a hint under the mouse says what a click does; on by default, switch it off to keep every chat line plain text",
+        "chatLog": "Chat log: The last lines of the game's chat kept for Kiln's chat log (2000 by default, ui.chatLogLines), in memory only: cleared when the game ends, never written to a file; on by default, switch it off to keep none",
+        "wheelRings": "Wheel rings: A mod's wheel shows the entries under an entry as a ring outside it; on by default, switch it off for one ring that lists every choice with its group's name before it",
+        "outlines": "Mods' outlines on things in the world (Ui.World.Outline) against the game's own highlight: game-first (the building cursor's highlight shows over a mod's outline), mods-first (mods' outlines show over it; another tool's highlight, such as Greeneye's Quick Deposit, always shows) or off (no mod outlines). Applies from the next game start",
+        "kilnMenusAndNotices": "Show Kiln in the game's menus and notices: Turn off to hide Kiln's Mods entry, footer line and What's new window. The entry is in the main menu and the pause menu, the line at the bottom of the main menu. Your mods keep working, anything you need to act on still shows (a mod that did not start, a broken install, a crash or overlay warning), and Kiln's menu still opens with its key (Insert unless you changed it). Turn it back on here"
       }
     },
     "kilnFile": {
@@ -5915,7 +5945,23 @@
         "faultWindow": "Fault window",
         "stopTimeout": "Time a mod gets to stop",
         "testTimeout": "Time a mod test gets",
-        "crashReports": "Crash reports"
+        "crashReports": "Crash reports",
+        "developerDebugging": "Developer debugging"
+      },
+      "help": {
+        "opacity": "Opacity of Kiln's whole in-game UI, text included",
+        "overlay": "Kiln's in-game overlay: auto (Kiln decides; it steps aside on its own for NVIDIA Streamline, OptiScaler and after a start that closed while the overlay was starting), off (the same as KILN_UI_OVERLAY=0: key bindings, the Mods entry and mods' menu rows keep working; Kiln's windows, HUDs, the Mods page and the readout do not show) or on (the same as KILN_UI_OVERLAY=1: drawn anyway, next to those tools too and at every start, also after one that closed while the overlay was starting; at your own risk, it may crash at start with frame generation). Applies from the next game start",
+        "policy": "Choose what Kiln does on unverified game builds",
+        "logLevel": "kiln.log detail",
+        "clr": "Start .NET and managed mods",
+        "plugins": "Load Kiln plugins",
+        "nativePolicy": "When native mods load",
+        "faultLimit": "Faults before a mod is switched off",
+        "faultWindow": "Fault window in seconds (0 = ever)",
+        "stopTimeout": "Time a mod gets to stop",
+        "testTimeout": "Time a mod test gets",
+        "crashReports": "Write crash reports",
+        "developerDebugging": "Developer debugging: lets a mod author attach a debugger (kiln debug, VS Code) to this game or server. A debugger can pause the whole game. Leave off unless you debug mods. Applies from the next start"
       }
     },
     "tabs": {
@@ -6797,6 +6843,7 @@
       "reasonModChanged": "the mod changed since its last cook",
       "reasonGameChanged": "the game was updated since its last cook",
       "reasonLastFailed": "its last cook failed",
+      "reasonNewerKiln": "it needs a newer Kiln than the one it was cooked with",
       "reasonFilesGone": "its cooked files are gone or were changed",
       "reasonAsked": "you asked",
       "notCookedText": "{name}:\n{error}",
@@ -9738,6 +9785,18 @@
       "default": "Default",
       "held": "Held",
       "heldWhy": "Not available in this Kiln build: {reason}",
+      "reason": {
+        "noSetting": "no kiln.json setting: hosted, the default",
+        "noFile": "no kiln.json, or kiln.json does not parse: hosted, the default",
+        "notParsed": "kiln.json does not parse: hosted, the default",
+        "useInstalled": "kiln.json shroudforge.useInstalled: true (the older setting): installed"
+      },
+      "heldReason": {
+        "checks": "game test pending: {checks}",
+        "veto": "game test pending: the release policy (this Kiln build records no final ShroudForge 1.8.x; kiln.json \"preview\" does not lift it)",
+        "unlisted": "game test pending: the release policy (this build's gate list does not hold it on both sides; kiln.json \"preview\" does not lift it)",
+        "unreadable": "game test pending: the release policy (this build's gate list cannot be read; kiln.json \"preview\" does not lift it)"
+      },
       "set": {
         "default": "Nothing set: the default.",
         "explicit": "Chosen: {name}.",
@@ -10516,6 +10575,12 @@
         "texture": "The first one left out: {texture}.",
         "mods": "Mods with the most effect textures: {mods}."
       },
+      "effect-data": {
+        "title": "Effects turned invisible: no room for their data",
+        "text": "The game keeps the data of all loaded effects in one block of graphics memory, and there was no room for all of them. Some effects, the game's own or a mod's, stay invisible.",
+        "effect": "The first one left out: {effect}.",
+        "mods": "Mods with the most effect data: {mods}."
+      },
       "missing-content": {
         "title": "A world was loaded without mod content it was saved with",
         "text": "The world was saved with these things from mods, and this start does not have them. Whatever of them was in the world, the game left out, with everything inside it, and the world's next save makes that final. If you removed the mod on purpose, there is nothing to do.",
@@ -10582,6 +10647,7 @@
       "runtime-in-library": "If any of those runtime DLLs were added to a profile, remove them from the profile first.\nClose Enshrouded, then open Settings > Mods & profiles > Library and click Clean up to remove unused copies.",
       "creature-room": "To see what each mod uses, an admin types /kiln.templates in the chat.\nIf creatures from a mod are missing or do not react, turn off or remove one of the mods that use the most, then start again.",
       "effect-textures": "Close the game and start it again. What found no room is loaded anew.\nUpdate your mods: a newer version may use smaller textures.\nIf effects stay invisible, send a support report from Kiln so we can see what takes the room.",
+      "effect-data": "Close the game and start it again.\nUpdate Kiln and your mods.\nIf effects stay invisible, send a support report from Kiln so we can see what takes the room.",
       "missing-content": {
         "copied": "Close the game, or stop the server. Don't play on in this world first: the copy has nothing of what happens after it was made.\nInstall the missing mod again. If it is installed but had errors, update or repair it.\nOn the Saves page (for a server: its Backups page), restore the copy marked \"safety copy for mod content\". It puts back this world only.\nStart through Kiln again.",
         "notCopied": "Copy your save folder to a safe place before you play on: its \"backup\" folder has the game's own older saves.\nInstall the missing mod again. If it is installed but had errors, update or repair it.\nIf the things are gone, put back a save from before that, then start through Kiln again.",
@@ -11321,7 +11387,8 @@
       "sharedHint": "Leave this off unless you know your server accepts another version.",
       "newer": "A newer Kiln Launcher saved these choices, so automatic updates are off.",
       "unreadable": "Kiln can't read the saved choices, so automatic updates are off. Changing one saves them again.",
-      "notSaved": "The choice wasn't saved"
+      "notSaved": "The choice wasn't saved",
+      "checkMore": "Off: Kiln checks when you press Check for updates above your mods, and still once a day while automatic updates are on. The check itself only looks for newer versions."
     },
     "server": {
       "live": "Ready. Live at the next restart.",
@@ -11372,7 +11439,13 @@
         "part": "The connection broke off in the middle. Maybe only part of this update is on the server. When it answers again, take the update back, or restart the server and see what loads.",
         "needsStop": "This can only change while the server is stopped. Stop it, then try again.",
         "busy": "Another update of this server is going on. Try again in a moment."
-      }
-    }
+      },
+      "unknown": {
+        "one": "Kiln can't tell whether {count} of these mods fits this server.",
+        "other": "Kiln can't tell whether {count} of these mods fit this server."
+      },
+      "unknownFit": "Kiln can't tell whether {name} {version} fits this server."
+    },
+    "whereHint": "Kiln looks there for newer versions, and downloads from there when it updates the mod."
   }
 }

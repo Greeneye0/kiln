@@ -61,11 +61,12 @@ export function waitingSentence(t: TFunction, w: Pick<Waiting, "rules"> & Partia
   return w.blocked && w.blocked !== "not-newer" ? shortWhy(t, w.blocked) : "";
 }
 
-/** What the player has to know before pressing Update, per mod of a plan. */
-export function planReasons(t: TFunction, m: PlanMod): string[] {
+/** What the player has to know before pressing Update, per mod of a plan. `server`: the plan is for a dedicated
+ *  server, which is what the mod has to fit then. */
+export function planReasons(t: TFunction, m: PlanMod, server = false): string[] {
   const out: string[] = [];
   const who = { name: m.name, version: m.version };
-  if (m.fit === "unknown") out.push(t("modInstall.ask.unknownFit", who));
+  if (m.fit === "unknown") out.push(t(server ? "modInstall.server.unknownFit" : "modInstall.ask.unknownFit", who));
   if (m.sharedWithServer) out.push(t("modInstall.ask.shared", who));
   if (m.dataTooBig) out.push(t("modInstall.ask.dataTooBig", who));
   return out;
@@ -111,7 +112,10 @@ export function failedSentence(t: TFunction, f: Failed): { text: string; detail:
       const stops = (f.error.detail as { stops?: unknown } | null | undefined)?.stops;
       return typeof stops === "string" ? { text: t("modInstall.fail.stops", { other: stops }), detail: null } : say("refused", true);
     }
-    case "unsupported": return f.api ? say("needsKiln") : say("unsupported", true);
+    case "unsupported": {
+      const range = (f.error.detail as { needsKiln?: unknown } | null | undefined)?.needsKiln;
+      return f.api || typeof range === "string" ? say("needsKiln") : say("unsupported", true);
+    }
     case "conflict": return say("changed", true);
     case "not_found": return say("gone", true);
     case "permission": case "io": return say("disk", true);

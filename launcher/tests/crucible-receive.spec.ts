@@ -134,7 +134,11 @@ test("Kiln too old blocks; a pack taken down and offline say so", async ({ page 
   await page.getByTestId("crucible-trust").check();
   await expect(page.getByTestId("crucible-install")).toBeDisabled();
   await expect(page.getByTestId("crucible-install-only")).toBeDisabled();
-  await page.keyboard.press("Escape");
+  // only a newer launcher brings a newer Kiln: its updates open
+  await page.getByTestId("crucible-kiln-old").getByRole("button", { name: "Update Kiln" }).click();
+  await expect(page).toHaveURL(/#\/settings#updates$/);
+  await expect(page.getByTestId("crucible-preview")).toHaveCount(0);
+  await page.evaluate(() => { location.hash = "#/"; });
   await code(page, "W3RX-8TDN");
   await expect(page.getByTestId("crucible-code-error")).toHaveText("This pack is no longer on Crucible.");
   await crucible(page, (h) => h.setOnline(false));

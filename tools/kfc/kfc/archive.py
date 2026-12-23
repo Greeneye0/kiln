@@ -222,6 +222,10 @@ class Kfc:
         self._chunk_cache_max = chunk_cache
         self._dat_files = {}
 
+    def __reduce__(self):
+        """Pickled as how to open it again, not as what has been read and the files held open: the helpers of a model cook open the game for themselves."""
+        return type(self), (self.path, self._chunk_cache_max, self.stem, self._resources)
+
     @classmethod
     def unpatched(cls, path, chunk_cache=6):
         """The game's own archive in a folder whose archive a mod loader patched, or None when it is as the game

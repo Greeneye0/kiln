@@ -12,15 +12,20 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <mutex>
 #include <random>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "../game.h"
 
 static int g_drop_warnings = 0, g_drop_lines = 0;  // start_params' "dropped at the start" lines: warnings, and all of them
 static int g_gone_warnings = 0;                    // plays that failed as their entity is not there, at a level a player sees
+static std::mutex g_log_mu;
+static std::vector<std::pair<int, std::string>> g_log;  // every line kiln.vfx wrote, with its level
+static std::atomic<uint64_t> g_ms_ahead{0};  // moves kiln.vfx's clock forward
 
 namespace kvx {
 void vlog(int level, const char* fmt, ...) {
@@ -35,10 +40,12 @@ void vlog(int level, const char* fmt, ...) {
     }
     if (level != KILN_LOG_DEBUG && std::strstr(buf, "the entity is gone")) ++g_gone_warnings;
     if (std::getenv("VFX_TEST_LOG")) std::printf("  log[%d] %s\n", level, buf);
+    std::lock_guard lk(g_log_mu);
+    g_log.emplace_back(level, buf);
 }
 uint32_t thread_id() { return 7; }
 uint64_t now_ms() {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    return g_ms_ahead + std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 }  // namespace kvx
 
@@ -744,7 +751,7 @@ static void test_drop_lines_bounded(const uint8_t known2[16]) {
     ticks(1);
 }
 
-// preload (since 1.0): a VFX already taken or waiting takes no second place in the queue, and past 256 waiting a request is refused
+// preload (since 1.0): a VFX already taken or waiting takes no second place in the queue, and past 2,048 waiting (the places of the VFX table) a request is refused
 // (KILN_ERR_BUFFER_TOO_SMALL), not answered KILN_OK and dropped, so Vfx.IsPreloaded never says true for one kiln.vfx did not take.
 static void test_preload_queue(const uint8_t known2[16]) {
     const uint64_t asked = sim_preloads();
@@ -757,13 +764,13 @@ static void test_preload_queue(const uint8_t known2[16]) {
         return g;
     };
     bool ok = core_preload(known2) == KILN_OK && core_preload(known2) == KILN_OK;  // the second is no new request
-    for (int i = 0; i < 255; ++i) ok = ok && core_preload(other(i)) == KILN_OK;      // 256 different VFX wait
-    check(ok, "preload queue: 256 different VFX wait, a repeated one counted once");
-    check(core_preload(other(255)) == KILN_ERR_BUFFER_TOO_SMALL, "preload queue: the 257th different VFX is refused, not answered OK");
+    for (int i = 0; i < 2047; ++i) ok = ok && core_preload(other(i)) == KILN_OK;     // 2,048 different VFX wait
+    check(ok, "preload queue: 2,048 different VFX wait, a repeated one counted once");
+    check(core_preload(other(2047)) == KILN_ERR_BUFFER_TOO_SMALL, "preload queue: the 2,049th different VFX is refused, not answered OK");
     check(core_preload(known2) == KILN_OK && core_preload(other(3)) == KILN_OK, "preload queue: one already waiting is still OK when full");
     ticks(1);
     check(sim_preloads() == asked + 1, "preload queue: the game is asked once for the registered one");
-    check(core_preload(other(255)) == KILN_OK, "preload queue: drained, a new request is taken again");
+    check(core_preload(other(2047)) == KILN_OK, "preload queue: drained, a new request is taken again");
     ticks(1);
 }
 
@@ -967,6 +974,121 @@ static void test_decal_effects(const uint8_t known[16], const uint8_t known2[16]
           "age: a VFX without Kiln's block is untouched");
     core_stop(game, 1);
     ticks(1);
+}
+
+// ---- the effects' data store (data_store.h): the queue holds as many as the VFX table, preloads stop at what the store has room for,
+// and the watch says when they are ready and what stays out ----
+static int logged(const char* part, int level = -1) {
+    std::lock_guard lk(g_log_mu);
+    int n = 0;
+    for (const auto& [l, line] : g_log) n += (level < 0 || l == level) && line.find(part) != std::string::npos;
+    return n;
+}
+
+static std::array<uint8_t, 16> nth_guid(uint8_t family, uint32_t n) {
+    std::array<uint8_t, 16> g{};
+    g[0] = family, g[1] = static_cast<uint8_t>(n), g[2] = static_cast<uint8_t>(n >> 8), g[8] = 0x80, g[15] = 1;
+    return g;
+}
+
+static void test_data_store(const uint8_t built[16]) {
+    // two effects are held already (the preloads above), of 4 KiB each: a size that is not known
+    const uint64_t before = sim_preloads();
+    for (uint32_t i = 0; i < 300; ++i) {
+        const auto g = nth_guid(0xa0, i);
+        sim_add_known(g.data());
+        core_preload(g.data());
+    }
+    ticks(1);
+    check(sim_preloads() == before + 300, "data store: 300 preloads before an update are 300 asked");
+    check(logged("effect data: 302 effects stay loaded for the session (1208 KiB)") == 1, "data store: one line for what is held");
+
+    sim_set_data_bytes(1024);
+    sim_set_hold_limit(1218 * 1024);
+    for (uint32_t i = 0; i < 20; ++i) {
+        const auto g = nth_guid(0xb0, i);
+        sim_add_known(g.data());
+        core_preload(g.data());
+    }
+    ticks(1);
+    check(sim_preloads() == before + 310, "data store: past the limit nothing is held");
+    check(logged("effect data: 312 effects stay loaded for the session (1218 KiB), 10 load when they first play") == 1,
+          "data store: what is not held is counted");
+
+    sim_set_hold_limit(1219 * 1024);
+    core_preload(built);  // one the simulated game always had counts like one that was added
+    const auto last = nth_guid(0xc0, 0);
+    sim_add_known(last.data());
+    core_preload(last.data());
+    ticks(1);
+    check(sim_preloads() == before + 311 && logged("effect data: 313 effects stay loaded for the session (1219 KiB), 11 load when they first play") == 1,
+          "data store: a game effect that is held counts too");
+
+    // the queue: as many as the VFX table has places, and one warning
+    const int unknown = logged("vfx: preload: unknown VFX");
+    int taken = 0;
+    for (uint32_t i = 0; i < 2100; ++i) taken += core_preload(nth_guid(0xd0, i).data()) == KILN_OK;
+    check(taken == 2048, "data store: what the full queue does not take is answered so");
+    check(logged("vfx: preload: 2048 VFX are waiting already") == 1, "data store: a full queue is said once");
+    ticks(1);
+    check(logged("vfx: preload: unknown VFX") - unknown == 2048, "data store: 2,048 were queued");
+
+    // the watch: ready once nothing held is pending, then what is pending too long, by name
+    datastore::Use use;
+    use.size = 1024 * 1024, use.used = 400 * 1024, use.free = use.size - use.used, use.effects = 312, use.most = 312;
+    const uint32_t not_held = kSimKnown + 300 + 10;  // the 11th of the second lot
+    use.pending[0] = uint64_t{1} << 1;  // the second one the simulated game knows, which is held
+    sim_set_data_use(&use);
+    g_ms_ahead += 1000;
+    ticks(1);
+    check(logged("are ready after") == 0, "data store: not ready while a held effect is pending");
+    use.pending[0] = 0;
+    use.pending[not_held / 64] = uint64_t{1} << (not_held % 64);
+    sim_set_data_use(&use);
+    g_ms_ahead += 1000;
+    ticks(1);
+    check(logged("effect data: all 313 are ready after ") == 1, "data store: ready");
+    g_ms_ahead += 1600;
+    ticks(1);
+    check(logged("effect data: 'a game effect ") == 1 && logged("is not ready after 1.5 s") == 1, "data store: a pending effect is said");
+    core_set_build_hooks(nullptr, nullptr, nullptr, nullptr, [](const uint8_t*) { return std::string("more-spells:fire_burst"); });
+    use.pending[(not_held + 1) / 64] |= uint64_t{1} << ((not_held + 1) % 64);
+    sim_set_data_use(&use);
+    g_ms_ahead += 1000;
+    ticks(1);
+    g_ms_ahead += 1600;
+    ticks(1);
+    check(logged("effect data: 'more-spells:fire_burst' is not ready after 1.5 s") == 1, "data store: with a built VFX's own name");
+
+    // a full store: a warning; an effect that only waits is none
+    use.idle = 0, use.used = use.size - 1024, use.free = 1024;
+    use.pending[(not_held + 2) / 64] |= uint64_t{1} << ((not_held + 2) % 64);
+    sim_set_data_use(&use);
+    sim_set_data_missing(5 * 1024);
+    g_ms_ahead += 1000;
+    ticks(1);
+    g_ms_ahead += 1600;
+    ticks(1);
+    check(logged("effect data: no room for 'more-spells:fire_burst' (5 KiB): the store's 1024 KiB are taken by 312 effects") >= 1 &&
+              logged("effect data: no room", KILN_LOG_WARN) == logged("effect data: no room"),
+          "data store: no room is a warning");
+    check(logged("is not ready after 1.5 s", KILN_LOG_INFO) == logged("is not ready after 1.5 s"), "data store: waiting is none");
+
+    // an effect that takes nothing in the store counts nothing
+    sim_set_data_bytes(0);
+    const uint64_t held = sim_preloads();
+    const auto light = nth_guid(0xe0, 0);
+    sim_add_known(light.data());
+    core_preload(light.data());
+    ticks(1);
+    check(sim_preloads() == held + 1 && logged("effect data: 314 effects stay loaded for the session (1219 KiB)") == 1,
+          "data store: a full limit does not keep out what takes nothing");
+
+    core_set_build_hooks(nullptr, nullptr, nullptr);
+    sim_set_data_use(nullptr);
+    sim_set_data_missing(0);
+    sim_set_data_bytes(-1);
+    sim_set_hold_limit(UINT32_MAX);
 }
 
 int main(int argc, char** argv) {
@@ -1497,6 +1619,7 @@ int main(int argc, char** argv) {
     ticks(1);
 
     test_decal_effects(known, known2, built);
+    test_data_store(built);
 
     std::printf("%d PASS, %d FAIL\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

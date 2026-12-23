@@ -914,6 +914,34 @@ fn a_version_that_needs_a_newer_kiln_than_the_server_has_does_not_go_in() {
     assert_eq!(plan.blocked[0].why, Why::NeedsNewerKiln, "{:?}", plan.blocked);
 }
 
+/// The Kiln its `dependencies` ask for is the server's, whatever the players have: nothing is staged or written that the
+/// server's loader would refuse at the next start.
+#[test]
+fn a_version_whose_kiln_range_the_server_does_not_meet_does_not_go_in() {
+    let w = world("newer-kiln-range");
+    for id in ["lamp", "bell", "cart"] {
+        w.seed(server_mod(id, "1.0.0"));
+    }
+    w.release(Mod { deps: &[("kiln", ">=1.0.0-beta.1")], ..server_mod("lamp", "1.1.0") });
+    w.release(Mod { deps: &[("kiln", "<0.1")], ..server_mod("bell", "1.1.0") });
+    w.release(Mod { deps: &[("kiln", ">=0.2")], ..server_mod("cart", "1.1.0") });
+    let plan = w.plan(&["lamp", "bell", "cart"]);
+    assert_eq!(plan.groups.len(), 3, "no source says it before the download: {:?}", plan.blocked);
+    let fetched = server::fetch(&w.ctx(), &w.server, &plan, None, &mut NoProgress).unwrap();
+    assert_eq!(fetched.ready.iter().map(|r| r.group.as_str()).collect::<Vec<_>>(), ["kiln/cart"]);
+    let failed = |id: &str| fetched.failed.iter().find(|f| f.mods == [format!("kiln/{id}")]).map(|f| f.error.clone()).unwrap();
+    let lamp = failed("lamp");
+    assert_eq!((lamp.code, lamp.detail), (ErrorCode::Unsupported, Some(json!({"needsKiln": ">=1.0.0-beta.1"}))));
+    assert_eq!(lamp.message, "LAMP 1.1.0 needs a newer Kiln on this server (Kiln >=1.0.0-beta.1). Update Kiln there first.");
+    let bell = failed("bell");
+    assert_eq!((bell.code, bell.detail), (ErrorCode::Refused, None), "{}", bell.message);
+    assert_eq!(w.versions(), ["bell 1.0.0", "cart 1.0.0", "lamp 1.0.0"]);
+
+    // the Library has it now: the row says it without a download
+    let b = w.plan(&["lamp"]).blocked.remove(0);
+    assert_eq!((b.why, b.needs_kiln.as_deref()), (Why::NeedsNewerKiln, Some(">=1.0.0-beta.1")), "{b:?}");
+}
+
 #[test]
 fn a_server_whose_kiln_cannot_stage_says_what_to_do() {
     let w = world("old-kiln");

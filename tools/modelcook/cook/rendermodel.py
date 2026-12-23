@@ -157,6 +157,9 @@ def prepare(prim):
     return G.to_game(p)
 
 
+_POS, _WORD, _UV = struct.Struct("<II"), struct.Struct("<I"), struct.Struct("<ee")
+
+
 def quantization(all_positions):
     """positionOffset/positionScale the way the game's cooker picks them (checked on vanilla models: the bounding
     box grown on every side by 20 % of its largest half extent)."""
@@ -171,16 +174,17 @@ def quantization(all_positions):
 def encode_group(p, off, sc):
     n = len(p["positions"])
     out = bytearray()
-    for q in p["positions"]:
-        out += struct.pack("<II", *kmesh.pack_pos21(q, sc, off))
-    for v in p["normals"]:
-        out += struct.pack("<I", kmesh.pack_1010102(v[0], v[1], v[2], 1))
-    for v in p["tangents"]:
-        out += struct.pack("<I", kmesh.pack_1010102(v[0], v[1], v[2], 1 if v[3] >= 0 else -1))
+    out += b"".join(_POS.pack(*kmesh.pack_pos21(q, sc, off)) for q in p["positions"])
+    out += b"".join([_WORD.pack(kmesh.pack_1010102(v[0], v[1], v[2], 1)) for v in p["normals"]])
+    out += b"".join([_WORD.pack(kmesh.pack_1010102(v[0], v[1], v[2], 1 if v[3] >= 0 else -1)) for v in p["tangents"]])
+    seen = {}  # colours repeat: most models have one
     for c in p["colors"]:
-        out += bytes(max(0, min(255, int(round(x * 255)))) for x in c[:4])
-    for uv in p["uvs"]:
-        out += struct.pack("<ee", uv[0], uv[1])
+        key = tuple(c[:4])
+        got = seen.get(key)
+        if got is None:
+            got = seen[key] = bytes(max(0, min(255, int(round(x * 255)))) for x in key)
+        out += got
+    out += b"".join([_UV.pack(uv[0], uv[1]) for uv in p["uvs"]])
     assert len(out) == 24 * n
     return bytes(out)
 
@@ -188,6 +192,11 @@ def encode_group(p, off, sc):
 # keen::RenderEffectId values whose models' meshes are written P/8/none (the Grid pipeline's vertex input). Everything else is PNTCT/24/x21y21z21.
 HALF_EFFECTS = frozenset({"Grid"})
 HALF_MAX = 65504.0  # the largest finite f16
+
+
+def half_slots(materials):
+    """The slots whose meshes are written P/8/none: what the vertex data takes from a model's materials."""
+    return tuple(i for i, m in enumerate(materials) if m["renderEffectId"] in HALF_EFFECTS)
 
 
 def encode_half_group(p, where="primitive"):

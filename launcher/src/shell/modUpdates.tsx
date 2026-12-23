@@ -8,14 +8,14 @@ import { useEffect, useState } from "react";
 import * as api from "../api/commands";
 import type { ModRow } from "./mods";
 import type { ModKind } from "../api/commands";
-import { useGame, useGameStatus, useNexusEnabled, useSettings } from "../api/hooks";
+import { useDistribution, useGame, useGameStatus, useNexusEnabled, useSettings } from "../api/hooks";
 import * as nx from "../api/nexus";
 import * as up from "../api/updates";
 import type { CheckReport, ModUpdateStatus, UpdatesRequest, UpdatesSpec } from "../api/updates";
 import { Badge, Banner, Button, Field, KeyValue, Modal, Select, Skeleton, TextInput, errorText, fmtAgo, toast, useTasks } from "../ui";
 import { t, useT } from "../i18n";
 import { openCrucibleUpdate } from "./CrucibleUpdate";
-import { afterDailyCheck, foundDetail, useAutomaticSettings } from "../modInstall";
+import { afterDailyCheck, foundDetail, useAutomaticSettings, whereHint } from "../modInstall";
 
 const inFlight = new Map<string, Promise<CheckReport>>();
 
@@ -203,6 +203,7 @@ export function UpdateSourceModal({ target, onClose }: { target: { kind: ModKind
   // shown above (state and source rows) and stays saved; the form starts at GitHub for a new choice.
   const nexusEnabled = useNexusEnabled();
   const savedNexusOff = !nexusEnabled && status?.source?.provider === "nexus";
+  const dist = useDistribution();
   const [provider, setProvider] = useState<"github" | "nexus">("github");
   const [repository, setRepository] = useState("");
   const [tagPattern, setTagPattern] = useState("");
@@ -297,7 +298,7 @@ export function UpdateSourceModal({ target, onClose }: { target: { kind: ModKind
         {error && <Banner tone="err" title={t("shell.modUpdates.notSaved")}>{error}</Banner>}
         {savedNexusOff && status.source && <Banner tone="info" title={t("shell.modUpdates.nexusOff")}>{t("shell.modUpdates.nexusOffBody", { destination: status.source.destination })}</Banner>}
         {loading ? <Skeleton lines={4} /> : <>
-        <Field label={t("shell.modUpdates.where")} htmlFor="us-provider" hint={t("shell.modUpdates.whereHint")}>
+        <Field label={t("shell.modUpdates.where")} htmlFor="us-provider" hint={whereHint(dist)}>
           <Select id="us-provider" value={chosen} onChange={(v) => { setProvider(v as "github" | "nexus"); setConflict(null); }} options={providers} />
         </Field>
         {chosen === "github" ? (

@@ -1,7 +1,7 @@
 //! Newer versions of installed mods: the check that finds them, and the launcher's own updates.
 //!
-//! A check asks whether a newer version is published, and where. It ends in a notice and a link: it downloads no mod,
-//! installs none, changes no profile and reloads nothing. Nothing in the game makes a request: only the launcher and
+//! A check asks whether a newer version is published, and where. It only reads: it downloads no mod, installs none,
+//! changes no profile and reloads nothing. Nothing in the game makes a request: only the launcher and
 //! `kiln updates check` call this module. (`crate::crucible::mod_updates::install` is the player's "Install" of a
 //! Crucible candidate, outside the check.)
 //!

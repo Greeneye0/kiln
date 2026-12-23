@@ -797,9 +797,10 @@ public static unsafe partial class Vfx
         return h.IsRemote ? VfxRelay.Move(h, to, rotation) : VfxCore.MoveLocal(h, to, rotation);
     }
 
-    /// <summary>Client: holds a reference on the VFX for the session, so its first real play does not start late (pipelines load in the
-    /// background on first use). No effect on a server. A request kiln.vfx doesn't take (it can't reach the game, or 256 other VFX
-    /// already wait for the game's VFX system) is dropped: <see cref="IsPreloaded"/> reads false for it.</summary>
+    /// <summary>Client: keeps the VFX loaded for the session while there is room for it, so its first real play does not start late
+    /// (pipelines load in the background on first use); else it loads when it first plays. No effect on a server. A request kiln.vfx
+    /// doesn't take (it can't reach the game, or 2,048 other VFX already wait for the game's VFX system) is dropped:
+    /// <see cref="IsPreloaded"/> reads false for it.</summary>
     /// <seealso cref="IsPreloaded"/>
     public static void Preload(VfxId vfx)
     {
@@ -823,11 +824,12 @@ public static unsafe partial class Vfx
         }
     }
 
-    /// <summary>Client: <see cref="Preload"/> asked kiln.vfx to hold <paramref name="vfx"/> in this session, and it took the request.
+    /// <summary>Client: <see cref="Preload"/> asked kiln.vfx to keep <paramref name="vfx"/> loaded in this session, and it took the request.
     /// Process-wide: kiln.vfx takes each VFX's preload once and never releases it (it has no owner), so this stays true after the
-    /// mod that asked unloads, and answers for every mod. It says the request was taken: a VFX the game doesn't have is ignored at
-    /// the game's next update of its effects, as a play of it is (see <see cref="IsKnown"/>). False for a request kiln.vfx did not
-    /// take (it could not reach the game, or 256 VFX already waited for the game's VFX system), on a server (no kiln.vfx), for a
+    /// mod that asked unloads, and answers for every mod. It says the request was taken, not that the VFX is loaded: one there is no
+    /// room for loads when it first plays, and one the game doesn't have is ignored at the game's next update of its effects, as a
+    /// play of it is (see <see cref="IsKnown"/>). False for a request kiln.vfx did not
+    /// take (it could not reach the game, or 2,048 VFX already waited for the game's VFX system), on a server (no kiln.vfx), for a
     /// game name not resolved yet (a <see cref="Preload"/> of a name waits for it), and for a late call of a mod that has
     /// unloaded. Any thread. Since 1.0.</summary>
     /// <seealso cref="Preload"/>
@@ -1211,7 +1213,7 @@ internal static unsafe class VfxCore
     public static bool ReadsFor(string api) => ModContext.TryCaller(api, out _);
 
     /// <summary>The VFX kiln.vfx took a <see cref="Vfx.Preload"/> of in this process (<see cref="Vfx.IsPreloaded"/>, since 1.0): a
-    /// preload holds the VFX for the session, whoever asked.</summary>
+    /// preload is for the session, whoever asked.</summary>
     internal static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, byte> Preloaded = new();
 
     /// <summary>kiln.vfx's info tail (since 1.0): the play's own values as given, a move's rotation over its own. A play at a position

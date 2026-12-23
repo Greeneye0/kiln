@@ -35,6 +35,9 @@ void publish(const std::vector<uint8_t>& m, uint32_t, uint32_t, uint32_t off_rea
 // boot.cpp tells the effect texture pool what it served (texture_pool_hook.h): a taken-back build must clear it
 static unsigned pool_clears = 0;
 namespace texpool { struct None {}; static void set_mods(const std::vector<None>& textures) { pool_clears += textures.empty(); } }
+// and the effect data store's plan (data_store_hook.h)
+static unsigned store_clears = 0;
+namespace datastore { struct None {}; static void set_mods(const std::vector<None>& effects) { store_clears += effects.empty(); } }
 namespace ledger = kvx::ledger;  // boot.cpp's code is in namespace kvx; here it is included at file scope
 using kvx::BuildFailure;
 #include "boot_build_impl.inc"
@@ -102,9 +105,10 @@ int main() {
     check(refusals == 1, "failed serving reaches the required-participant refusal check");
     check(surface_offs == 1 && surface_forgets >= 1, "failed serving drops the surface module and its row says why");
     check(resources.empty() && blobs.empty(), "failed serving rolls back before returning");
-    const unsigned clears = pool_clears;
+    const unsigned clears = pool_clears, stores = store_clears;
     build_forget(); check(resources.empty() && blobs.empty(), "rollback removes all served data");
     check(pool_clears == clears + 1, "rollback takes the mods' textures out of the effect texture pool's plan");
+    check(store_clears == stores + 1, "and their effects out of the effect data store's");
     fail_type = kvb::kTypeVfx;
     res.type = kvb::kTypeMaterial; res.override = true; res.mod = "reskin"; r.resources.push_back(res);
     check(serve(r), "ordinary on_ready retains its per-VFX fallback");

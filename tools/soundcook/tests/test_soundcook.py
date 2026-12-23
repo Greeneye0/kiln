@@ -389,6 +389,16 @@ class RecipeTests(unittest.TestCase):
         self.assertTrue(self.run_recipe(update_manifest=True)["ok"])
         files = {e["file"] for e in json.loads((self.root / "assets" / "assets.json").read_text())["entries"]}
         self.assertNotIn("cooked/sound/music.cue.bin", files)
+        # a finished file of the author's for a cooked sound stays after the cook's entry: the later one wins
+        path = self.root / "assets" / "assets.json"
+        want = json.loads(path.read_text())["entries"]
+        at = next(i for i, e in enumerate(want) if e["file"] == "cooked/sound/chime.sound.bin")
+        want.insert(at + 1, dict(want[at], file="own/chime.bin"))
+        for given in ([dict(e, mode="override") if e["file"] == "cooked/sound/chime.sound.bin" else e for e in want],
+                      [e for e in want if e["file"] != "cooked/sound/chime.sound.bin"]):
+            path.write_text(json.dumps({"format": 1, "entries": given}))
+            self.assertTrue(self.run_recipe(update_manifest=True)["ok"])
+            self.assertEqual(json.loads(path.read_text())["entries"], want)
 
     @unittest.skipUnless(NATIVE, "kiln-soundcook not built")
     def test_python_path_gives_the_same_files(self):

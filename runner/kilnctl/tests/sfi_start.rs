@@ -66,6 +66,8 @@ fn activate_and_play_once_print_the_warnings_of_a_kiln_mode_start() {
     assert!(out.contains("activated profile"), "{out}");
     assert!(out.contains(&format!("WARNING: no ShroudForge package runs this start ({code})")), "{out}");
     assert!(out.contains("a headless start asks nobody"), "{out}");
+    // the codes the launcher translates the core's sentences by are the launcher's alone
+    assert!(!out.contains("reasonCode") && !out.contains("HeldCode"), "{out}");
     let o = kilnctl(&t, &["client", "play-once", "profile", "--profile", &id, "--dir", &dir]);
     let out = text(&o);
     assert!(o.status.success(), "{out}");

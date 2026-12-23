@@ -154,6 +154,7 @@ let codeSeq = 0;
 const requests: { cmd: string; args: unknown }[] = [];
 
 const latest = (p: MockPack) => p.versions.at(-1)!;
+const fitOf = (p: MockPack) => ({ needs: p.kiln ?? null, ok: p.kilnOk !== false });
 const passed = (): CrucibleChecks => ({ state: "done", full: true, ok: true, errors: [], warnings: [], notes: [], summary: { errors: 0, warnings: 0, notes: 0 } });
 /** Crucible's check per version (GET /codes' version.checks); a version not named here: passed. */
 const checks = new Map<string, CrucibleChecks>([
@@ -250,7 +251,7 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
       // an instance without its base has nothing to repair from (crucible::preview_of: lacking_of(..).ok())
       ...(instanceOf(p.pack.slug) ? { repair: (() => { try { return lackingOf(instanceOf(p.pack.slug)!); } catch { return null; } })() } : {}),
       game: { builds: p.builds, current: cur, fits: !p.builds.length || cur === null || p.builds.includes(cur) },
-      kiln: { needs: p.kiln ?? null, ok: p.kilnOk !== false },
+      kiln: fitOf(p),
       trusted: !!p.pack.owner && trust.some((x) => x.id === p.pack.owner!.id),
       own: ownOf(p, v),
     };
@@ -568,11 +569,11 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
       const from = p.versions.find((x) => x.version === i.version);
       const { plan } = planFor(pid);
       return [{ profile: pid, pack: p.pack.slug, name: p.pack.title, from: { version: i.version, number: from?.number ?? null }, to: { versionId: v.id, version: v.version, number: v.number },
-        by: p.pack.owner?.name ?? null, counts: { added: plan.mods.added.length, updated: plan.mods.updated.length, removed: plan.mods.removed.length } }];
+        by: p.pack.owner?.name ?? null, counts: { added: plan.mods.added.length, updated: plan.mods.updated.length, removed: plan.mods.removed.length }, kiln: fitOf(p) }];
     }),
     crucible_update_plan: (a): CrucibleUpdatePlan => {
-      const { v, plan } = planFor(String(a.profileId));
-      return { versionId: v.id, download: Math.round(v.mods.filter((x) => !inLibrary(x.kind, x.id, x.version)).reduce((s, x) => s + x.mb, 0) * MB), plan };
+      const { p, v, plan } = planFor(String(a.profileId));
+      return { versionId: v.id, download: Math.round(v.mods.filter((x) => !inLibrary(x.kind, x.id, x.version)).reduce((s, x) => s + x.mb, 0) * MB), plan, kiln: fitOf(p) };
     },
     crucible_update: (a) => updateTask("crucible_update", String(a.gameId), a.request as CrucibleUpdateRequest),
     // a newer .kilnpack of an installed pack (pack_update_plan / pack_update): the mock plans it as Crucible's newest
@@ -858,6 +859,8 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
     (window as unknown as { __kilnCrucibleMock?: unknown }).__kilnCrucibleMock = {
       /** A kiln://crucible link, as the OS hands it to the launcher. */
       link: (url: string) => { links.push(url); d.emit("kiln://crucible-link", { count: links.length }); },
+      /** The pack asks for a Kiln newer than this one from now on (null: no longer). */
+      setKiln: (slug: string, range: string | null) => { const p = packs.find((x) => x.pack.slug === slug)!; p.kiln = range ?? undefined; p.kilnOk = range === null; },
       setOnline: (on: boolean) => { online = on; },
       setChecks: (versionId: string, c: CrucibleChecks) => { checks.set(versionId, clone(c)); },
       dropFromLibrary: (kind: ModKind, id: string) => { const i = d.library.findIndex((e) => e.kind === kind && e.id === id); if (i >= 0) d.library.splice(i, 1); },

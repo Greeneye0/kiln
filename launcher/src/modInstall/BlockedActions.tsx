@@ -8,11 +8,12 @@ import { safeExternalUrl } from "../pages/mods/details";
 import { checkNow } from "../shell/modUpdates";
 import { Button, toast } from "../ui";
 import { keyOf, serverOf, type Blocked } from "./api";
-import { askPage, closeWindow, manage, type Target } from "./flows";
+import { askPage, closeWindow, detailsOf, manage, type Target } from "./flows";
 import { useOnDeck } from "./Frame";
 
 /** `all`: every mod the button is for, when one line stands for many. `first`: the Deck's page starts on the button.
- *  `moved`: its update source moved, which another check does not change: on the Deck the mod's page has the button. */
+ *  `moved`: its update source moved, which another check does not change: the mod's details have the button that
+ *  confirms the new one (the Deck: its page). */
 export function BlockedActions({ at, blocked: b, all = [b], onChecked, first, moved }: {
   at: Target; blocked: Blocked; all?: Blocked[]; onChecked?: () => void; first?: boolean; moved?: boolean;
 }) {
@@ -34,7 +35,8 @@ export function BlockedActions({ at, blocked: b, all = [b], onChecked, first, mo
   const go = (to: string) => { closeWindow(); navigate(to); };
   const start = first ? { "data-deck-autofocus": "" } : {};
   const button =
-    deck && moved ? <Button size="s" onClick={() => {
+    moved ? <Button size="s" onClick={() => {
+      if (!deck) return go(detailsOf(keyOf(b)));
       if (!/^\/deck(\/mods)?\/?$/.test(pathname)) navigate("/deck/mods");
       askPage(keyOf(b));
     }}>{t("newLook.deck.modDetails")}</Button>

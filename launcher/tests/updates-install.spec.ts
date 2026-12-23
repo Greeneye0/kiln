@@ -224,6 +224,61 @@ test("a check that failed or is old says Couldn't check, offers no Update and ne
   await expect(night).toContainText("Couldn't check");
 });
 
+/** The check found another place to update from. */
+async function sourceMoved(page: Page, mod: string) {
+  await updatesMock(page, "set", mod, { state: "unknown", reason: "source_conflict", candidateVersion: null });
+  await page.evaluate(async () => {
+    const m = (await import("/src/api/updates.ts")) as unknown as { updatesCheck: (r: unknown) => Promise<unknown> };
+    await m.updatesCheck({ offline: true });
+  });
+}
+
+for (const look of ["new", "classic"] as const) test(`a moved update source: Update all and the row lead to the mod's details, where it is confirmed (${look} look)`, async ({ page }) => {
+  await open(page, { look });
+  await expect(page.getByTestId("update-all")).toHaveAttribute("data-count", "2", { timeout: 10_000 });
+  await sourceMoved(page, "new-items");
+  // another check answers the same, so the row offers none
+  const blocked = row(page, "New Items").getByTestId("row-blocked");
+  await expect(blocked).toContainText("Couldn't check");
+  await expect(blocked.getByRole("button")).toHaveText("Details");
+
+  await page.getByTestId("update-all").click();
+  const line = win(page).getByTestId("update-blocked").filter({ hasText: "The update source of New Items has moved. It has to be confirmed first." });
+  await expect(line.getByRole("button")).toHaveText("Details");
+  await shot(page, `source-moved-window-${look}`);
+  await line.getByRole("button").click();
+  await expect(win(page)).toHaveCount(0);
+  await expect(details(page)).toContainText("example-org/new-items");
+  await expect(details(page).getByRole("button", { name: "Check again" })).toHaveCount(0);
+  await shot(page, `source-moved-details-${look}`);
+  const confirms = async () => (await updatesMock(page, "calls") as { source?: unknown }[]).filter((c) => c.source);
+  expect(await confirms()).toEqual([]);
+
+  // and from the row
+  await page.getByTestId("mod-details-close").click();
+  await expect(details(page)).toHaveCount(0);
+  await blocked.getByRole("button", { name: "Details" }).click();
+  await updatesMock(page, "set", "new-items", {}); // what the check says once the yes is in
+  await details(page).getByRole("button", { name: "Use the new source" }).click();
+  await expect(toast(page, "The new source is accepted")).toBeVisible();
+  expect(await confirms()).toEqual([{ source: { action: "confirm", kind: "kiln", id: "new-items" } }]);
+  await expect(details(page).getByTestId("row-update")).toHaveText("Update 1.1.0");
+  await expect(page.getByTestId("details-new-source")).toHaveCount(0);
+});
+
+test("a moved source of a mod of the Library alone can be confirmed too: a server's page leads there", async ({ page }) => {
+  await open(page, { query: "&mock=ready" });
+  await expect(updateButton(page, "New Items")).toBeVisible({ timeout: 10_000 });
+  await sourceMoved(page, "night-sky");
+  await page.evaluate(() => { location.hash = `#/?inspect=${encodeURIComponent("kiln/night-sky")}`; });
+  await expect(page.getByTestId("details-new-source")).toBeVisible();
+  await expect(details(page).getByRole("radio")).toHaveCount(0);
+  await updatesMock(page, "set", "night-sky", {});
+  await page.getByTestId("details-new-source").click();
+  await expect(toast(page, "The new source is accepted")).toBeVisible();
+  await expect(details(page)).toHaveCount(0);
+});
+
 test("a download that isn't the file its page lists changes nothing, can be tried again, and links the page", async ({ page }) => {
   await open(page, { seed: { mods: { "kiln/weather-plus": { offer: "1.5.0", fail: { code: "hash_mismatch", message: "x" }, failTimes: 1 } } } });
   await updateButton(page, "Weather Plus").click({ timeout: 10_000 });

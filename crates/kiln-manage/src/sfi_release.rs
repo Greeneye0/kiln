@@ -38,6 +38,37 @@ pub const UNLISTED_TEXT: &str = "game test pending: the release policy (this bui
 /// A list that cannot be read (kiln-manage only: the core's build stops on such a list).
 pub const UNREADABLE_TEXT: &str = "game test pending: the release policy (this build's gate list cannot be read; kiln.json \"preview\" does not lift it)";
 
+/// Which of the sentences above a hold's text is, for a reader that has them in another language (the launcher's
+/// ShroudForge card). The text itself stays as it is: the core shares it, and a text without a code is shown as it came.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "code", rename_all = "camelCase")]
+pub enum HoldCode {
+    /// [`GATE_TEXT`] and the names of the row's checks, as the list has them.
+    Checks { checks: String },
+    /// [`VETO_TEXT`].
+    Veto,
+    /// [`UNLISTED_TEXT`].
+    Unlisted,
+    /// [`UNREADABLE_TEXT`].
+    Unreadable,
+}
+
+impl HoldCode {
+    /// The code of [`Hold::text`]; None for any other text.
+    pub fn of(text: &str) -> Option<HoldCode> {
+        match text {
+            VETO_TEXT => Some(HoldCode::Veto),
+            UNLISTED_TEXT => Some(HoldCode::Unlisted),
+            UNREADABLE_TEXT => Some(HoldCode::Unreadable),
+            _ => {
+                let checks = text.strip_prefix(GATE_TEXT)?;
+                // a sentence of the policy this build does not know is no list of names
+                (!checks.is_empty() && !checks.starts_with("the release policy")).then(|| HoldCode::Checks { checks: checks.into() })
+            }
+        }
+    }
+}
+
 /// native/core/gates/sfi.json as this build was made with it.
 const SHIPPED_LIST: &str = include_str!("../../../native/core/gates/sfi.json");
 
@@ -396,6 +427,22 @@ mod tests {
         }
         assert_eq!(GATE_TEXT, "game test pending: ");
         assert!(repo_file("native/core/abi/services/kiln_caps.h").contains(r#"#define KILN_CAP_GATE_TEXT "game test pending: ""#));
+    }
+
+    /// Each sentence has its code, the checks' names as they stand; a sentence this build does not know has none.
+    #[test]
+    fn a_text_has_the_code_of_its_sentence() {
+        for (text, code) in [
+            (VETO_TEXT, json!({"code": "veto"})),
+            (UNLISTED_TEXT, json!({"code": "unlisted"})),
+            (UNREADABLE_TEXT, json!({"code": "unreadable"})),
+            ("game test pending: 04-m03, a b", json!({"code": "checks", "checks": "04-m03, a b"})),
+        ] {
+            assert_eq!(serde_json::to_value(HoldCode::of(text)).unwrap(), code, "{text}");
+        }
+        for text in ["", "held", GATE_TEXT, "Game test pending: a", "game test pending: the release policy (a newer one)"] {
+            assert_eq!(HoldCode::of(text), None, "{text:?}");
+        }
     }
 
     /// Nothing at run time opens the veto: this module reads no environment variable and no file (its unit tests' list

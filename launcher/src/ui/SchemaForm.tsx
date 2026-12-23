@@ -29,7 +29,8 @@ export interface SchemaFormProps {
    *  without one is named from its key. */
   labels?: Record<string, string>;
   optionLabels?: Record<string, Record<string, string>>;
-  /** A long comment shows its first clause, with More for the rest (Settings: one line of help per row). */
+  /** A long comment shows its first clause, with More for the rest (Settings' kiln.json rows alone: one line of help per
+   *  row). Without it, as in mods' own settings, a comment always shows whole. */
   clamp?: boolean;
 }
 
@@ -200,16 +201,21 @@ function EntryRow({ entry: e, value, onChange, onReset, error, pending, disabled
 
 /** The longest line of help a row shows whole. */
 const LINE = 90;
+/** Takes more room than that line: a Chinese, Japanese or Korean character is two wide. */
+const long = (s: string) => s.length + (s.match(/[\u3000-\u9fff\uac00-\ud7a3\uff00-\uff60]/g)?.length ?? 0) > LINE;
 const foldWords = (s: string) => s.normalize("NFD").replace(/\p{M}+/gu, "").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const upperFirst = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1);
+
+/** Parentheses, and the full-width ones and quotation marks of Chinese and Japanese (a 。 inside them ends no sentence). */
+const OPEN = "(（「『", CLOSE = ")）」』";
 
 /** Where `sep` first stands outside parentheses in `text`, from `from` on (-1: nowhere). */
 function outside(text: string, sep: string, from = 0): number {
   let depth = 0;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (c === "(") depth++;
-    else if (c === ")") depth = Math.max(0, depth - 1);
+    if (OPEN.includes(c)) depth++;
+    else if (CLOSE.includes(c)) depth = Math.max(0, depth - 1);
     if (depth === 0 && i >= from && text.startsWith(sep, i)) return i;
   }
   return -1;
@@ -237,19 +243,25 @@ function subjectOnly(subject: string, label?: string): boolean {
 
 /** A clause of `text` short enough for one line: the text as it is, without its parentheses, or its first clause. */
 function oneLine(text: string, label?: string): string {
-  if (text.length <= LINE) return text;
+  if (!long(text)) return text;
   const plain = unbracketed(text);
   // the plain text, unless all it says is the row's name ("The theme" for Theme)
   const bare = (s: string) => foldWords(s).replace(/^the /, "");
-  if (plain.length <= LINE && (!label || bare(plain) !== bare(label))) return plain;
+  if (!long(plain) && (!label || bare(plain) !== bare(label))) return plain;
   let at = -1;
-  for (const sep of [": ", ". ", "; "]) {
+  // 。 and ； end a clause in Japanese and Chinese, which leave no space after them
+  for (const sep of [": ", ". ", "; ", "。", "；"]) {
     const i = outside(plain, sep, 12);
     if (i >= 12 && i <= LINE && (at < 0 || i < at)) at = i;
   }
-  if (at > 0) return plain.slice(0, at) + (plain[at] === "." ? "." : "");
-  const cut = plain.lastIndexOf(" ", 80);
-  return `${plain.slice(0, cut > 20 ? cut : 80)}…`;
+  if (at > 0) return plain.slice(0, at) + (plain[at] === "." || plain[at] === "。" ? plain[at] : "");
+  // nowhere to cut: a text of few characters shows whole rather than losing words
+  if (text.length <= LINE) return text;
+  const space = plain.lastIndexOf(" ", 80);
+  let cut = space > 20 ? space : 80;
+  // never inside a character of two units (an emoji)
+  if (/[\ud800-\udbff]/.test(plain[cut - 1] ?? "")) cut--;
+  return `${plain.slice(0, cut)}…`;
 }
 
 /** A long comment's line of help (null: the comment is short enough to show whole). The part before the colon is kept
@@ -257,7 +269,7 @@ function oneLine(text: string, label?: string): string {
  *  ('With the DLSS render size custom: render width…', "Kiln's frame cap: the game renders…", "Chat history: Up/Down…"),
  *  the line is the clause after it. Either way the line is cut at its first clause, parentheses left out. */
 export function commentHead(text: string, label?: string): string | null {
-  if (text.length <= LINE) return null;
+  if (!long(text)) return null;
   const colon = outside(text, ": ");
   const body = colon > 0 && subjectOnly(text.slice(0, colon), label) ? upperFirst(text.slice(colon + 2).trim()) : text;
   const head = oneLine(body, label);

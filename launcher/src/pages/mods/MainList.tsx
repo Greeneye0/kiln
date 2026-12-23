@@ -360,7 +360,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     // ask made again is a new address
     const show = params.get("show"), inspect = params.get("inspect");
     if (show === "updates") { setText(""); setKind(""); setSide(""); setUpdatesOnly(true); }
-    if (inspect) setPendingInspect(inspect);
+    // (its row must not be filtered away)
+    if (inspect) { setKind(""); setSide(""); setUpdatesOnly(false); setPendingInspect(inspect); }
     if (show || inspect) {
       const next = new URLSearchParams(params);
       next.delete("show");
@@ -1473,7 +1474,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                 menu: () => menu(detailMod, true),
               } : undefined}
               companion={detailCompanion(detailMod)}
-              modUpdate={mi && detailMod.entry ? {
+              modUpdate={mi && (detailMod.entry || mi.sourceMoved(detailMod)) ? {
                 panel: <DetailsUpdate mi={mi} mod={detailMod} />,
                 companion: detailMod.pairedCompanion && <DetailsUpdate mi={mi} mod={detailMod.pairedCompanion} />,
               } : undefined}

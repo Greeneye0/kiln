@@ -171,7 +171,8 @@ files, and outside one folder nothing differs.
   without them still cooks to the same files everywhere, but an uncooked copy of it is another mod than a cooked one.
 - A manifest a hand wrote is left as it is: a cook that finds every entry there does not write the file again.
 - **Looks of one mesh are stored once** (since 0.2.0-dev.33.28). Model steps with the same glTF files (`gltf` and
-  `lods`), `skeleton` and `attach` make the same `.blob`, whatever their materials, so the cook writes it once and each
+  `lods`), `skeleton` and `attach` make the same `.blob`, whatever their materials (only looks that make different parts
+  transparent have one each), so the cook writes it once and each
   model's entry in `assets.json` names that one file. Twenty coats or armour mixes of a creature add one small `.bin`
   each. There is nothing to write in the recipe. Where a package leaves the cooked files out, `kiln pack` gives each
   model its own file name again, so that every player's cook agrees with the manifest. So give players what `kiln pack`
