@@ -355,6 +355,14 @@ KilnResult KILN_CALL graph_input_get_api(KilnEntity e, uint32_t input, float* ou
 KilnResult KILN_CALL graph_state_get_api(KilnEntity e, uint32_t* out_state_id);
 KilnResult KILN_CALL graph_of_api(KilnEntity e, KilnGuid* out);
 
+// ---------------------------------------------------------------------------------------------- anim_screen.cpp ----
+// This screen's own creature graphs: one Before stage on client_update_animation_graph_2 (a game client only).
+void anim_screen_init(const KilnApi* api);
+void anim_screen_release_owner(KilnOwner owner);
+KilnResult KILN_CALL graph_input_show_api(KilnOwner owner, KilnEntity e, uint32_t input, float value, KilnStr* out_reason);
+KilnResult KILN_CALL graph_input_hide_api(KilnOwner owner, KilnEntity e, uint32_t input);
+KilnResult KILN_CALL graph_screen_get_api(KilnEntity e, uint32_t input, KilnCreatureScreenGraph* out);
+
 // 0.2.47 typed movement facts and owner-scoped GoTo queue (motion.cpp).
 KilnResult KILN_CALL npc_motion_api(KilnEntity, KilnNpcMotionSnapshot*);
 KilnResult KILN_CALL npc_go_to_api(KilnOwner, KilnEntity, KilnVec3);

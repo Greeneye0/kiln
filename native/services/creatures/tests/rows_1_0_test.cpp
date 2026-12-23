@@ -24,7 +24,7 @@ int main() {
     CHECK(offsetof(KilnCreaturesApi, rules_job_handler_get) == 440);
     CHECK(offsetof(KilnCreaturesApi, rules_job_handlers) == 448);
     CHECK(offsetof(KilnCreaturesApi, graph_input_hold) == 456);
-    CHECK(sizeof(KilnCreaturesApi) == 512);
+    CHECK(sizeof(KilnCreaturesApi) == 536);
 
     KilnCreatureControlTarget target;
     std::memset(&target, 0xEE, sizeof target);
