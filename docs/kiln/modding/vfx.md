@@ -158,6 +158,60 @@ A `Vfx` field takes what `Define` returned or a block's name. [blocks.md](blocks
 ```
 From code: `Vfx.PlayAt(burst, position)`, `Vfx.PlayOn(burst, entity, Slot.HandR)`, `Vfx.Stop(handle)` ([services/vfx.md](../services/vfx.md)). Data is better for what every player must see, since code only reaches Kiln clients near it, and a joiner doesn't see what started before.
 
+## Where a joint is drawn
+`Vfx.PlayOn(vfx, body, slot, offset)` makes an effect follow a joint: the game moves it, and nothing below is needed for that. Since
+0.2.0-dev.33.28 your own code can also ask **where this screen draws a slot**, and how fast it is going, on a game client:
+
+```csharp
+var tip = new Vector3(0, 0, 0.4f);   // metres along the joint's right, up and forward, at body scale 1
+if (Vfx.ScreenSlotOf(horse, Slot.Generic03, out var why, tip) is { } wing && wing.Velocity.Length() > 12f)
+    Vfx.PlayAt(vapour, wing.Position);
+```
+By the point's name ([`attachmentPoints`](npc-blocks.md)), the body's scale already in what is drawn:
+```csharp
+if (horseType.AttachmentPoints.ScreenSlotOf("hoof.FL", horse, out var why) is { } hoof && hoof.Velocity.Y < -1f && hoof.Position.Y < ground + 0.1)
+    Vfx.PlayAt(dust, hoof.Position);
+horseType.AttachmentPoints.PlayOn("hoof.FL", sparks, horse, scale);   // follows the joint; an unknown name throws and lists the body's names
+```
+
+| You get | What it is |
+|---|---|
+| `Position` | where it is in the world |
+| `Right`, `Up`, `Forward`, `Rotation` | the joint's axes as drawn, without any scale |
+| `Velocity` | metres a second over the last tenth of a second or less, the body's way and its animation together. Zero on the first frame, and right after a teleport |
+| `Age` | how old the picture is: the last frame |
+
+| `why` | |
+|---|---|
+| `Drawn` | the answer is there |
+| `Waiting` | nobody asked about this body lately: ask again on the next frame |
+| `NotOnScreen` | this screen doesn't draw the body (out of range, gone, no animated skeleton) |
+| `NoSuchSlot` | the body's rig puts no joint in that slot |
+| `Unavailable` | not a game client, or this game build can't be read (kiln.log says why) |
+
+Ask every frame for as long as you need it: some twenty points a frame cost next to nothing. Kiln watches a body from the first ask and
+stops 2 seconds after the last; it watches 64 bodies at once. A server has no picture: decide there from the game's own state.
+
+### Which slot name for which joint
+A slot is a numbered place, 36 of them: a body's [`slots`](npc-blocks.md#named-attachment-points) or your recipe's
+[`graph`](animations.md#graph) say which joint each name is, and any name may point at any joint (points may share a slot, each with
+its own offset). Kiln and your own code read no meaning into a name. The game's **data** does where it names one, and it
+then reads whatever joint you put there:
+
+| Slot | What the game reads there | For a creature of your own |
+|---|---|---|
+| `Root` | where effects, sounds and events go when none names a slot | leave it the root |
+| `HandR`, `HandL` | held items hang there, and the server reads them while a weapon attacks | the hands of a body that holds something |
+| `ArmL` | a held shield | free on a body with no shield |
+| `FootL`, `FootR`, `FootRL`, `FootRR` | the steps and `ground` events that name them | the feet |
+| `Head`, `Chest`, `Pelvis` | whatever asks for that part by name, such as a status effect with `"slot": "chest"` | put them where the name says |
+| `KneeR`, `KneeL`, `Block`, `HandPalmR`, `HandPalmL` | the player's and some creatures' rigs set them; no code that reads one of these names by itself was found | free |
+| `Generic00` to `Generic19` | no fixed meaning | free: take these first for lanterns, bells and banners |
+
+Not settled: an ability or a template of the game that your creature uses can name a slot in its data (a hit shape, a projectile's
+start, a camera, the point others aim at), and those were not listed here. If your creature uses one and something starts from
+the wrong place, move your point to another slot.
+
 ## The game's VFX
 Write `"game:<name>"`, or `VfxRef.Game("<name>")` and `VfxId.Game("<name>")` in C#. VFX have no names of their own, so the name is a template that carries it or a sequence that plays it. Nothing from the game goes into your mod, and vanilla VFX need no `clients: "mod"`.
 ```sh

@@ -3,11 +3,13 @@
 // Client-side AnimationGraphSlotComponent retargeting around client_entity_attachment (KILN_WORLD_CLIENT only).
 #include "client_attachment_slots.h"
 #include "client_attachment_slots_math.h"
+#include "drawn_slots.h"
 #include "rider_seat.h"
 #include "rider_view.h"
 
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -45,6 +47,22 @@ KilnHandle g_wrap = 0;
 uint64_t g_checked_session = 0;
 std::atomic<int32_t> g_render_tf_write_slot{-1};
 std::atomic<bool> g_faulted{false};
+
+// Where a mod reads a body's slots on its own screen (drawn_slots.h): a copy of its own, which goes on when the wrap is off.
+constexpr char kDrawnService[] = "kiln.internal.drawn_slots";
+drawn_slots::Book g_drawn;
+std::atomic<bool> g_drawn_on{false};
+bool g_drawn_published = false;
+
+KilnResult KILN_CALL read_drawn(uint32_t body, uint32_t slot, const float* offset, drawn_slots::Answer* out) {
+    if (!body || !offset || !out || out->size < sizeof(drawn_slots::Answer)) return KILN_ERR_INVALID_ARGUMENT;
+    for (int i = 0; i < 3; ++i)
+        if (!std::isfinite(offset[i])) return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_drawn_on.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
+    *out = g_drawn.read(body, slot, offset, rider_view::clock());
+    return KILN_OK;
+}
+constexpr drawn_slots::Table kDrawnTable{{sizeof(drawn_slots::Table), 1}, &read_drawn};
 
 struct StashedEntity {
     KilnEntity entity = 0;
@@ -202,6 +220,29 @@ bool place_of_slot(uintptr_t world, KilnEntity body, uint32_t slot, rider_view::
         return false;
     }
     return rider_view::slot_place(copy.data(), g_layout.anim_slot_size, g_layout, at, slot, out);
+}
+
+// The bodies a mod asks about, copied at the start of a client step: what the game wrote for the last picture. Costs nothing
+// while nobody asks.
+void copy_drawn() {
+    if (!g_drawn_on.load(std::memory_order_relaxed) || !g_drawn.count()) return;
+    const uintptr_t world = g_api->world(KILN_WORLD_CLIENT);
+    if (!world) return;
+    const double now = rider_view::clock();
+    static std::vector<uint32_t> bodies;  // only the client world's thread runs this
+    static std::vector<uint8_t> copy;
+    g_drawn.wanted(now, &bodies);
+    copy.resize(g_layout.anim_slot_size);
+    for (const uint32_t body : bodies) {
+        Slice slots{};
+        if (!call_get_component(world, g_anim_slot_hash, body, &slots)) {
+            g_drawn_on.store(false, std::memory_order_release);
+            KW_W("drawn slots: off (world.getComponent faulted)");
+            return;
+        }
+        const bool here = slots.ptr && slots.size == g_layout.anim_slot_size && seh_copy(copy.data(), slots.ptr, copy.size());
+        g_drawn.copied(body, here ? copy.data() : nullptr, g_layout, now);
+    }
 }
 
 uint32_t KILN_CALL collect_before(uint64_t* iter, uint32_t, KilnEntity entity, void* user) {
@@ -373,11 +414,15 @@ void ready() {
     }
     g_enabled = true;
     rider_view::ready();
+    if (!g_drawn_published && g_api->register_service)
+        g_drawn_published = g_api->register_service(g_owner, kstr(kDrawnService), &kDrawnTable) == KILN_OK;
+    g_drawn_on.store(g_drawn_published, std::memory_order_release);
     KW_I("client_attachment_slots: ready (RenderTransform %u B, AnimationGraphSlotComponent %u B, %u slots x %u B)",
          g_layout.render_transform_size, g_layout.anim_slot_size, g_layout.slot_count, g_layout.slot_stride);
 }
 
 bool pre(const KilnTickInfo*) {
+    copy_drawn();
     if (!g_enabled || g_failed) return false;
     rider_view::tick();
     if (g_faulted.load(std::memory_order_acquire)) {
@@ -465,10 +510,13 @@ void world_event(const KilnWorldEvent* event) {
     g_checked_session = 0;
     g_render_tf_write_slot.store(-1, std::memory_order_release);
     rider_view::off();
+    g_drawn.clear();
 }
 
 void shutdown() {
     g_enabled = false;
+    g_drawn_on.store(false, std::memory_order_release);
+    g_drawn.clear();
     g_checked_session = 0;
     g_render_tf_write_slot.store(-1, std::memory_order_release);
     rider_view::off();

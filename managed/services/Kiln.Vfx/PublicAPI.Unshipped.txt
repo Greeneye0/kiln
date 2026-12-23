@@ -39,3 +39,29 @@ static Kiln.VfxUsage.operator ==(Kiln.VfxUsage left, Kiln.VfxUsage right) -> boo
 ~override Kiln.VfxPoolUse.ToString() -> string
 ~override Kiln.VfxUsage.Equals(object obj) -> bool
 ~override Kiln.VfxUsage.ToString() -> string
+Kiln.ScreenSlot
+Kiln.ScreenSlot.Age.get -> System.TimeSpan
+Kiln.ScreenSlot.Age.init -> void
+Kiln.ScreenSlot.Equals(Kiln.ScreenSlot other) -> bool
+Kiln.ScreenSlot.Forward.get -> System.Numerics.Vector3
+Kiln.ScreenSlot.Position.get -> Kiln.WorldPosition
+Kiln.ScreenSlot.Position.init -> void
+Kiln.ScreenSlot.Right.get -> System.Numerics.Vector3
+Kiln.ScreenSlot.Rotation.get -> System.Numerics.Quaternion
+Kiln.ScreenSlot.Rotation.init -> void
+Kiln.ScreenSlot.ScreenSlot() -> void
+Kiln.ScreenSlot.Up.get -> System.Numerics.Vector3
+Kiln.ScreenSlot.Velocity.get -> System.Numerics.Vector3
+Kiln.ScreenSlot.Velocity.init -> void
+Kiln.ScreenSlotState
+Kiln.ScreenSlotState.Drawn = 0 -> Kiln.ScreenSlotState
+Kiln.ScreenSlotState.NoSuchSlot = 3 -> Kiln.ScreenSlotState
+Kiln.ScreenSlotState.NotOnScreen = 2 -> Kiln.ScreenSlotState
+Kiln.ScreenSlotState.Unavailable = 4 -> Kiln.ScreenSlotState
+Kiln.ScreenSlotState.Waiting = 1 -> Kiln.ScreenSlotState
+override Kiln.ScreenSlot.GetHashCode() -> int
+static Kiln.ScreenSlot.operator !=(Kiln.ScreenSlot left, Kiln.ScreenSlot right) -> bool
+static Kiln.ScreenSlot.operator ==(Kiln.ScreenSlot left, Kiln.ScreenSlot right) -> bool
+static Kiln.Vfx.ScreenSlotOf(Kiln.EntityId body, Kiln.Slot slot, out Kiln.ScreenSlotState state, System.Numerics.Vector3 offset = default(System.Numerics.Vector3)) -> Kiln.ScreenSlot?
+~override Kiln.ScreenSlot.Equals(object obj) -> bool
+~override Kiln.ScreenSlot.ToString() -> string
