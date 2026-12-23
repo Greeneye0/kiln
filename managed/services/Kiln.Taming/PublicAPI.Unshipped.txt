@@ -5,3 +5,5 @@ Kiln.TamingBeginningEvent.Reason.get -> string!
 Kiln.TamingBeginningEvent.Reason.set -> void
 Kiln.TamingCommittingEvent.Reason.get -> string!
 Kiln.TamingCommittingEvent.Reason.set -> void
+*REMOVED*[KILNX002]static Kiln.NativeTaming.PetStep(Kiln.EntityId creature) -> Kiln.NativeStepResult!
+static Kiln.NativeTaming.PetStep(Kiln.EntityId creature) -> Kiln.NativeStepResult!

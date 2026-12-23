@@ -11,7 +11,6 @@ namespace Kiln.Registry;
 
 /// <summary>The kind of a raw map key's value: the config's own type on that entry (one config id can be another kind on
 /// another entry).</summary>
-[Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md")]
 public enum RegistryRawKind
 {
     /// <summary>A signed 32-bit whole number: a fraction is refused where the edit is written, never rounded.</summary>
@@ -35,7 +34,6 @@ public enum RegistryRawKind
 }
 
 /// <summary>One key of a raw map: the config id, its kind on the entry and its value.</summary>
-[Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md")]
 public readonly record struct RegistryRawValue
 {
     internal RegistryRawValue(uint key, RegistryRawKind kind, object? value, IReadOnlyList<string> values, string? named = null)
@@ -87,7 +85,7 @@ public readonly record struct RegistryRawValue
 /// that is a named field's place on the entry is that field: one value, the later edit wins, Conflicts shows both. An edit names
 /// a key the entry carries; it adds none, except on a map that adds keys (<see cref="RegistryFieldSpec.AddsKeys"/>,
 /// <c>items.configs</c>), where <see cref="Set(uint, double)"/> of a key the entry lacks adds the config.</summary>
-[Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md"), RegistryThreadOnly]
+[RegistryThreadOnly]
 public sealed class RegistryRawMap : IReadOnlyCollection<RegistryRawValue>
 {
     private readonly IRegistryCells _c;

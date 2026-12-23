@@ -22,7 +22,6 @@ public sealed unsafe partial class UiDraw
     /// would; it hides again when the pointer moves. For a window that takes the focus on a press of your own (Dear ImGui
     /// shows it only after a navigation move). Nothing on an older kiln.ui. Since 0.2.0-dev.32.24.
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public void ShowFocus()
     {
         var t = WidgetsNative.T3;
@@ -55,7 +54,6 @@ public static unsafe partial class Ui
         /// your own (<see cref="KeyBindings.Register(string, string, Action?, string?, string?)"/> with
         /// <see cref="KeyBinding.OnGameScreens"/>: a key or controller button works on the game's screens only with it). Any thread. Since 0.2.0-dev.32.24.
         /// </summary>
-        [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
         public static bool FocusPanel(IDisposable panel)
         {
             ArgumentNullException.ThrowIfNull(panel);
@@ -72,7 +70,6 @@ public static unsafe partial class Ui
 
         /// <summary>Whether <paramref name="panel"/> has the keyboard and the controller now (<see cref="FocusPanel"/>).
         /// Any thread.</summary>
-        [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
         public static bool PanelFocused(IDisposable panel)
         {
             ArgumentNullException.ThrowIfNull(panel);
@@ -81,7 +78,6 @@ public static unsafe partial class Ui
 
         /// <summary>Gives the keyboard and the controller back to the game's screen from whichever panel has them (none:
         /// nothing). Any thread. Since 0.2.0-dev.32.24.</summary>
-        [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
         public static void ReturnFocus()
         {
             if (_focus is null) return;

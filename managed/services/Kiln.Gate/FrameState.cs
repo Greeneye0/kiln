@@ -11,7 +11,6 @@ namespace Kiln;
 /// <c>frame[e:4711].ai.target</c>. A transform write is a tracked write of the entity's CurrentTransform in the next step
 /// (its mod must list <c>CurrentTransform</c> under <c>"writes"</c>); a hold is re-applied after the game's programs every
 /// step. Reads on the tick thread are live.</summary>
-[Experimental("KILNX032")]
 public static class FrameState
 {
     /// <summary>The kind's name: <c>frame</c>.</summary>

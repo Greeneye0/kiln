@@ -89,7 +89,6 @@ public enum IconState
 /// <param name="Source">What gave the bytes: <c>file:&lt;path&gt;</c>, code, kiln, or the asset a Gate override names.</param>
 /// <param name="Served">True for the layer whose bytes the game gets (the last registration).</param>
 /// <param name="State">Null when served; beneath, pending (until the game's resources are up), skipped: ..., refused: ...</param>
-[Experimental("KILNX032")]
 public sealed record AssetLayer(string Who, string? Mod, int Generation, string Via, string Origin, string Source, bool Served, string? State);
 
 /// <summary>One asset of the asset registry: a reference to a game's or a mod's asset with every layer on it (DESIGN 6.1).</summary>
@@ -100,7 +99,6 @@ public sealed record AssetLayer(string Who, string? Mod, int Generation, string 
 /// <param name="Winner">The served layer's mod (or owner), or null when none is served yet.</param>
 /// <param name="Layers">Every layer, in the order kiln.assets keeps them (the last served one wins).</param>
 /// <param name="UsedBy">What Kiln knows references the asset (declared references, other assets' overrides).</param>
-[Experimental("KILNX032")]
 public sealed record AssetRegistryRow(string Id, string Kind, bool Game, string Source, string? Winner, IReadOnlyList<AssetLayer> Layers,
     IReadOnlyList<string> UsedBy)
 {
@@ -594,7 +592,6 @@ public static unsafe partial class Assets
     /// <summary>The asset registry as registry.json's <c>assets</c> member has it (docs/kiln/modding/registries/assets.md):
     /// every asset with a layer, each layer's owner, the served one, the conflicts. <c>{"available":false}</c> on a kiln.assets
     /// without it. Any thread.</summary>
-    [Experimental("KILNX032")]
     public static string RegistryJson()
     {
         var t = TReg;
@@ -639,12 +636,10 @@ public static unsafe partial class Assets
 
     /// <summary>The asset registry's entries (<see cref="RegistryJson"/>, typed): every asset some mod or Kiln service layers,
     /// in id order. Empty on a kiln.assets without the registry. Any thread.</summary>
-    [Experimental("KILNX032")]
     public static IReadOnlyList<AssetRegistryRow> Registry() => AssetRegistryRow.Parse(RegistryJson());
 
     /// <summary>One asset of the registry by its id (<c>game:texture/&lt;id&gt;</c>, <c>&lt;mod&gt;:vfx/&lt;block&gt;</c>), or null when
     /// nothing layers it. Any thread.</summary>
-    [Experimental("KILNX032")]
     public static AssetRegistryRow? RegistryEntry(string assetId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(assetId);

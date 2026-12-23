@@ -59,7 +59,6 @@ public static partial class Registries
     /// <exception cref="RegistryContextException">The callback has returned or the mod unloaded (the context expired).</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>kiln.registry</c> is off.</exception>
     [RegistryThreadOnly, RequiresCapability("kiln.registry")]
-    [Experimental("KILNX031")]
     public static RegistryStage For(RegistryContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -71,7 +70,7 @@ public static partial class Registries
 /// <summary>A callback's stage: its typed entries, read as the pass sees the registries, and its buffered edits (the docs' word
 /// for it; RegistryViews' read-only views are another thing). Nothing is submitted until the handler succeeds.
 /// Ordinary assignments and Alter target the alter pass; Final is explicit. The host preserves all-mod pass ordering.</summary>
-[Experimental("KILNX031"), RegistryThreadOnly]
+[RegistryThreadOnly]
 public sealed class RegistryStage
 {
     internal readonly RegistryContext Context;
@@ -627,7 +626,7 @@ public sealed class RegistryStage
 }
 
 /// <summary>A registry's typed entries. Selections use Kiln id patterns, never game reflection names.</summary>
-[Experimental("KILNX031"), RegistryThreadOnly]
+[RegistryThreadOnly]
 public sealed class RegistryEntries<T> where T : IRegistryEntry
 {
     private readonly RegistryStage _stage;
@@ -674,7 +673,7 @@ public sealed class RegistryEntries<T> where T : IRegistryEntry
 
 /// <summary>A view's entries for edits (<see cref="RegistryStage.View"/>): every edit is a registry edit of the field that covers
 /// the view's path. Since 0.2.0-dev.32.</summary>
-[Experimental("KILNX031"), RegistryThreadOnly]
+[RegistryThreadOnly]
 public sealed class RegistryViewEdits
 {
     private readonly RegistryStage _stage;
@@ -700,7 +699,7 @@ public sealed class RegistryViewEdits
 }
 
 /// <summary>One view entry for edits (<see cref="RegistryStage.View"/>). Since 0.2.0-dev.32.</summary>
-[Experimental("KILNX031"), RegistryThreadOnly]
+[RegistryThreadOnly]
 public sealed class RegistryViewEdit
 {
     private readonly RegistryStage _stage;

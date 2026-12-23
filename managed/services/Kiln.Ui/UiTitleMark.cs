@@ -18,7 +18,6 @@ namespace Kiln;
 /// var win = Ui.Window("Weather", Draw, new UiWindowOptions { TitleMark = UiTitleMark.KilnMark });    // Kiln's mark
 /// var log = Ui.Window("Log", DrawLog, new UiWindowOptions { TitleMark = Ui.LoadImage("log-mark.png") }); // a picture of yours
 /// </code></example>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiTitleMark
 {
     private enum Kind { OwnerIcon, Kiln, Image, Icon }

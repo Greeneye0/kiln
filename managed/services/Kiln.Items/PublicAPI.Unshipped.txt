@@ -1,2 +1,62 @@
 #nullable enable
 Kiln.GearValuesStatus.ModUnloaded = 3 -> Kiln.GearValuesStatus
+*REMOVED*[KILNX033]Kiln.GameItemCatalog
+Kiln.GameItemCatalog
+*REMOVED*[KILNX033]Kiln.GameItemEntry
+Kiln.GameItemEntry
+*REMOVED*[KILNX033]Kiln.GameItemEntry.<Clone>$() -> Kiln.GameItemEntry!
+Kiln.GameItemEntry.<Clone>$() -> Kiln.GameItemEntry!
+*REMOVED*[KILNX033]Kiln.GameItemEntry.Category.get -> Kiln.ItemCategory?
+Kiln.GameItemEntry.Category.get -> Kiln.ItemCategory?
+*REMOVED*[KILNX033]Kiln.GameItemEntry.Category.init -> void
+Kiln.GameItemEntry.Category.init -> void
+*REMOVED*[KILNX033]Kiln.GameItemEntry.DebugName.get -> string?
+Kiln.GameItemEntry.DebugName.get -> string?
+*REMOVED*[KILNX033]Kiln.GameItemEntry.DebugName.init -> void
+Kiln.GameItemEntry.DebugName.init -> void
+*REMOVED*[KILNX033]Kiln.GameItemEntry.Deconstruct(out Kiln.ItemId Id, out string! DisplayName, out string? EnglishName, out Kiln.ItemCategory? Category, out string? DebugName, out bool Named) -> void
+Kiln.GameItemEntry.Deconstruct(out Kiln.ItemId Id, out string! DisplayName, out string? EnglishName, out Kiln.ItemCategory? Category, out string? DebugName, out bool Named) -> void
+*REMOVED*[KILNX033]Kiln.GameItemEntry.DisplayName.get -> string!
+Kiln.GameItemEntry.DisplayName.get -> string!
+*REMOVED*[KILNX033]Kiln.GameItemEntry.DisplayName.init -> void
+Kiln.GameItemEntry.DisplayName.init -> void
+*REMOVED*[KILNX033]Kiln.GameItemEntry.EnglishName.get -> string?
+Kiln.GameItemEntry.EnglishName.get -> string?
+*REMOVED*[KILNX033]Kiln.GameItemEntry.EnglishName.init -> void
+Kiln.GameItemEntry.EnglishName.init -> void
+*REMOVED*[KILNX033]Kiln.GameItemEntry.Equals(Kiln.GameItemEntry? other) -> bool
+Kiln.GameItemEntry.Equals(Kiln.GameItemEntry? other) -> bool
+*REMOVED*[KILNX033]Kiln.GameItemEntry.GameItemEntry(Kiln.ItemId Id, string! DisplayName, string? EnglishName, Kiln.ItemCategory? Category, string? DebugName, bool Named) -> void
+Kiln.GameItemEntry.GameItemEntry(Kiln.ItemId Id, string! DisplayName, string? EnglishName, Kiln.ItemCategory? Category, string? DebugName, bool Named) -> void
+*REMOVED*[KILNX033]Kiln.GameItemEntry.Id.get -> Kiln.ItemId
+Kiln.GameItemEntry.Id.get -> Kiln.ItemId
+*REMOVED*[KILNX033]Kiln.GameItemEntry.Id.init -> void
+Kiln.GameItemEntry.Id.init -> void
+*REMOVED*[KILNX033]Kiln.GameItemEntry.Matches(string? search) -> bool
+Kiln.GameItemEntry.Matches(string? search) -> bool
+*REMOVED*[KILNX033]Kiln.GameItemEntry.Named.get -> bool
+Kiln.GameItemEntry.Named.get -> bool
+*REMOVED*[KILNX033]Kiln.GameItemEntry.Named.init -> void
+Kiln.GameItemEntry.Named.init -> void
+*REMOVED*[KILNX033]override Kiln.GameItemEntry.Equals(object? obj) -> bool
+override Kiln.GameItemEntry.Equals(object? obj) -> bool
+*REMOVED*[KILNX033]override Kiln.GameItemEntry.GetHashCode() -> int
+override Kiln.GameItemEntry.GetHashCode() -> int
+*REMOVED*[KILNX033]override Kiln.GameItemEntry.ToString() -> string!
+override Kiln.GameItemEntry.ToString() -> string!
+*REMOVED*[KILNX033]static Kiln.GameItemCatalog.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameItemEntry!>!
+static Kiln.GameItemCatalog.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameItemEntry!>!
+*REMOVED*[KILNX033]static Kiln.GameItemCatalog.Get(Kiln.ItemId id) -> Kiln.GameItemEntry?
+static Kiln.GameItemCatalog.Get(Kiln.ItemId id) -> Kiln.GameItemEntry?
+*REMOVED*[KILNX033]static Kiln.GameItemCatalog.Named.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameItemEntry!>!
+static Kiln.GameItemCatalog.Named.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameItemEntry!>!
+*REMOVED*[KILNX033]static Kiln.GameItemCatalog.Ready.get -> bool
+static Kiln.GameItemCatalog.Ready.get -> bool
+*REMOVED*[KILNX033]static Kiln.GameItemCatalog.Revision.get -> long
+static Kiln.GameItemCatalog.Revision.get -> long
+*REMOVED*[KILNX033]static Kiln.GameItemCatalog.Search(string? search, Kiln.ItemCategory? category = null) -> System.Collections.Generic.IReadOnlyList<Kiln.GameItemEntry!>!
+static Kiln.GameItemCatalog.Search(string? search, Kiln.ItemCategory? category = null) -> System.Collections.Generic.IReadOnlyList<Kiln.GameItemEntry!>!
+*REMOVED*[KILNX033]static Kiln.GameItemEntry.operator !=(Kiln.GameItemEntry? left, Kiln.GameItemEntry? right) -> bool
+static Kiln.GameItemEntry.operator !=(Kiln.GameItemEntry? left, Kiln.GameItemEntry? right) -> bool
+*REMOVED*[KILNX033]static Kiln.GameItemEntry.operator ==(Kiln.GameItemEntry? left, Kiln.GameItemEntry? right) -> bool
+static Kiln.GameItemEntry.operator ==(Kiln.GameItemEntry? left, Kiln.GameItemEntry? right) -> bool

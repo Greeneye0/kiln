@@ -31,7 +31,6 @@ public sealed unsafe partial class UiScrollList
     ///     _list.End();
     /// }
     /// </code></example>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public void SetCaptions(IEnumerable<int>? rows)
     {
         var sorted = rows is null ? [] : rows.Where(r => r >= 0).Select(r => (uint)r).Distinct().Order().ToArray();
@@ -51,11 +50,9 @@ public sealed unsafe partial class UiScrollList
     }
 
     /// <summary>Whether <paramref name="row"/> is a section caption (<see cref="SetCaptions"/>).</summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool IsCaption(int row) => row >= 0 && Array.BinarySearch(_captions, (uint)row) >= 0;
 
     /// <summary>The caption rows, ascending.</summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public IReadOnlyList<int> Captions => Array.ConvertAll(_captions, r => (int)r);
 }
 
@@ -68,7 +65,6 @@ public sealed unsafe partial class UiDraw
     /// <see cref="UiScrollList.SetCaptions"/> so the selection steps over it. Outside a list it is
     /// <see cref="SectionDivider"/>. Since 0.2.0-dev.32.24 (an older kiln.ui draws a plain row). Experimental (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public void ListCaption(string caption, string? trailing = null)
     {
         ArgumentNullException.ThrowIfNull(caption);

@@ -30,7 +30,6 @@ public enum SpellPreviewStatus
     NotAPlayer = 6,
     /// <summary>The spell ref passed to <see cref="CombatPreview.PreviewSpellInstance"/> names no item now, or another item
     /// (a stale stamp). Since 0.2.0-dev.32.26.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = CombatPreview.Kilnx034Url)]
     StaleSpell = 7,
 }
 
@@ -60,17 +59,14 @@ public readonly record struct PreviewValue(double? Value, string Unit, PreviewGa
     /// <summary>Exact proven lower bound when <see cref="Value"/> is a gap (for example, at least 1 hit in a bounded zone or
     /// at least <c>ChargeTime + FireTime</c> for a non-channelled cast interval); null when no lower bound is proven.
     /// Since 0.2.0-dev.32.26.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = CombatPreview.Kilnx034Url)]
     public double? Min { get; init; }
 
     /// <summary>Exact proven upper bound when <see cref="Value"/> is a gap (for example, at most <c>floor(lifetime / timer) + 1</c>
     /// hits in a zone, at most <c>ExpectedMax / CastInterval.Min</c> damage per second); null when no upper bound is proven.
     /// Since 0.2.0-dev.32.26.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = CombatPreview.Kilnx034Url)]
     public double? Max { get; init; }
 
     /// <summary>True when <see cref="Min"/> or <see cref="Max"/> carries a proven bound. Since 0.2.0-dev.32.26.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = CombatPreview.Kilnx034Url)]
     public bool HasBounds => Min.HasValue || Max.HasValue;
 
     internal static PreviewValue Of(double value, string unit) => new(value, unit, PreviewGap.None, null);
@@ -133,7 +129,6 @@ public enum PreviewEffectKind
 public sealed record PreviewEffect(string Id, string DisplayName, DisplayNameSource DisplayNameSource, PreviewEffectKind Kind, bool Included, string Detail);
 
 /// <summary>What kind of effect a spell's hit puts on (kiln#166). Since 0.2.0-dev.32.25.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx034")]
 public enum SpellAppliedEffectKind
 {
     /// <summary>Damage over time on the target: the effect's own program deals damage again and again (a burn, a poison).</summary>
@@ -153,7 +148,6 @@ public enum SpellAppliedEffectKind
 /// <param name="Duration">How long it lasts, in s (the hit's own duration, else the effect's default).</param>
 /// <param name="TickInterval">For periodic damage, the time between two ticks, in s.</param>
 /// <param name="DamagePerTick">For periodic damage, the damage of one tick.</param>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx034")]
 public sealed record SpellAppliedEffect(string Id, string DisplayName, DisplayNameSource DisplayNameSource, SpellAppliedEffectKind Kind,
     PreviewValue Duration, PreviewValue TickInterval, PreviewValue DamagePerTick);
 
@@ -228,43 +222,35 @@ public sealed record SpellCombatPreview(SpellPreviewStatus Status, string? Reaso
     /// hit's attack modifier, then the caster's damage and magic damage attributes, rounded as the game rounds. For a hit
     /// with a random factor (a bolt's spread), the hit at the lowest factor; <see cref="HitMax"/> at the highest.
     /// Since 0.2.0-dev.32.25.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = Kilnx034Url)]
     public PreviewValue Hit { get; init; } = NoHit;
 
     /// <summary>The hit at the highest random factor; the same as <see cref="Hit"/> for a hit without one. Since 0.2.0-dev.32.25.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = Kilnx034Url)]
     public PreviewValue HitMax { get; init; } = NoHit;
 
     /// <summary>The critical hit at the highest random factor; the same as <see cref="CritDamage"/> for a hit without one.
     /// Since 0.2.0-dev.32.25.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = Kilnx034Url)]
     public PreviewValue CritDamageMax { get; init; } = NoHit;
 
     /// <summary>How many direct hits one cast lands on one target: 1 for a projectile, or the explosion it ends in, whose
     /// damage call may run for every collision of a step (the game keeps one hit per target and impact in a step). A zone that
     /// can hit the same target again, several spawns and a channelled spell are gaps (bounded zones and multi-spawn casts carry
     /// proven <see cref="PreviewValue.Min"/> and <see cref="PreviewValue.Max"/> bounds). Since 0.2.0-dev.32.25.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = Kilnx034Url)]
     public PreviewValue HitsPerCast { get; init; } = PreviewValue.NotApplicable("hits per cast", "not evaluated");
 
     /// <summary>How long the cast charges, in s: the larger of the staff's and the spell's charge time, times the caster's
     /// Spell_ChargeDurationMod, as the game's cast builder computes it. Since 0.2.0-dev.32.25.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = Kilnx034Url)]
     public PreviewValue ChargeTime { get; init; } = PreviewValue.NotApplicable("s", "not evaluated");
 
     /// <summary>How long the cast fires, in s: the larger of the staff's and the spell's fire time, times the caster's
     /// Spell_FireDurationMod. Since 0.2.0-dev.32.25.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = Kilnx034Url)]
     public PreviewValue FireTime { get; init; } = PreviewValue.NotApplicable("s", "not evaluated");
 
     /// <summary>The damage per second: for a channelled spell while it channels, for another spell
     /// <see cref="ExpectedDamagePerCycle"/> over <see cref="CastInterval"/>. Since 0.2.0-dev.32.25.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = Kilnx034Url)]
     public PreviewValue DamagePerSecond { get; init; } = PreviewValue.NotApplicable("damage points per s", "not evaluated");
 
     /// <summary>The effects the spell's hit puts on (periodic damage, debuffs, buffs on the caster), listed apart from the
     /// hit (a copy). Since 0.2.0-dev.32.25.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = Kilnx034Url)]
     public IReadOnlyList<SpellAppliedEffect> Applied { get => _applied; init => _applied = Array.AsReadOnly(value.ToArray()); }
 
     internal static SpellCombatPreview Refused(SpellPreviewStatus status, string why, EntityId actor, ulong revision, ItemInstanceRef staff, ItemId spell)
@@ -429,7 +415,6 @@ public static class CombatPreview
     /// <exception cref="ArgumentException">A none actor, staff or spell, or a null target.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <exception cref="KilnUnavailableException">Item instances (<c>items.instances</c>) or the content registries are off.</exception>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX034", UrlFormat = Kilnx034Url)]
     [ServerOnly]
     [TickThreadOnly]
     public static SpellCombatPreview PreviewSpellInstance(EntityId actor, ItemInstanceRef staff, ItemInstanceRef spell,

@@ -70,7 +70,6 @@ public sealed unsafe partial class UiDraw
     /// name="y1"/>) screen pixels instead of going at the cursor, for a page laid out by hand; the cursor does not move. Only
     /// the next widget. Experimental (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public void PlaceNextWidget(float x0, float y0, float x1, float y1)
     {
         var w = W;
@@ -86,7 +85,6 @@ public sealed unsafe partial class UiDraw
     /// child or a hidden table column), this is cleared to default. <see cref="InfoTip"/> leaves it on the widget it is the
     /// tip of. Default outside a draw callback or without kiln.ui.widgets. Experimental (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public UiWidgetState LastWidget
     {
         get
@@ -125,7 +123,6 @@ public sealed unsafe partial class UiDraw
     /// </summary>
     /// <example><c>if (ui.ActionButton("Remove", UiButtonKind.Destructive, new() { Disabled = busy })) AskFirst();</c></example>
     /// <example><c>if (ui.ActionButton("+##count", UiButtonKind.Secondary, new() { Repeat = true, Width = 48 })) count++;</c></example>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool ActionButton(string label, UiButtonKind kind = UiButtonKind.Primary, UiWidgetOptions options = default)
     {
         ArgumentNullException.ThrowIfNull(label);
@@ -141,7 +138,6 @@ public sealed unsafe partial class UiDraw
     /// On / Off in the player's language). A click, A or Enter flips <paramref name="value"/>; true on that frame (sound
     /// Toggle). Experimental (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool Toggle(string label, ref bool value, UiWidgetOptions options = default)
     {
         ArgumentNullException.ThrowIfNull(label);
@@ -162,7 +158,6 @@ public sealed unsafe partial class UiDraw
     /// A check box in the game's look with <paramref name="label"/> after it. A click, A or Enter flips <paramref
     /// name="value"/>; true on that frame. Experimental (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool CheckOption(string label, ref bool value, UiWidgetOptions options = default)
     {
         ArgumentNullException.ThrowIfNull(label);
@@ -195,7 +190,6 @@ public sealed unsafe partial class UiDraw
     /// of <see cref="LastWidget"/> after it (since 0.2.0-dev.32.24). A non-linear track: the <see cref="UiSliderScale"/>
     /// overload. A label of only an id ("##volume") draws no label. Experimental (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool ValueSlider(string label, ref float value, float min, float max, float step = 0, string format = "",
         UiWidgetOptions options = default)
     {
@@ -217,7 +211,6 @@ public sealed unsafe partial class UiDraw
     /// A or Enter opens the list in the game's pop-up box. True on the frame a choice sets <paramref name="index"/>. An index
     /// outside the choices shows the box empty. Experimental (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool Dropdown(string label, ref int index, IReadOnlyList<string> choices, UiWidgetOptions options = default)
     {
         ArgumentNullException.ThrowIfNull(label);
@@ -242,7 +235,6 @@ public sealed unsafe partial class UiDraw
     /// fit (or holds a NUL) is shown cut and disabled, and <paramref name="text"/> stays as it is. A label of only an id
     /// ("##name") draws no label. Experimental (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool TextBox(string label, ref string text, string placeholder = "", int maxBytes = 256, UiWidgetOptions options = default)
     {
         ArgumentNullException.ThrowIfNull(label);
@@ -272,7 +264,6 @@ public sealed unsafe partial class UiDraw
     /// UTF-8 are typed (a longer term set by code is kept whole). Experimental (KILNX033).
     /// </summary>
     /// <example><c>if (ui.SearchField("##find", ref _term, "Search mods")) _list.ScrollToTop();</c></example>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool SearchField(string id, ref string text, string placeholder = "", UiWidgetOptions options = default)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -303,7 +294,6 @@ public sealed unsafe partial class UiDraw
     /// gold rule under it. A click, or left / right while focused, sets <paramref name="selected"/>; true on that frame (sound
     /// Tab). Experimental (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool TabStrip(string id, IReadOnlyList<string> labels, ref int selected, UiWidgetOptions options = default)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -322,7 +312,6 @@ public sealed unsafe partial class UiDraw
     /// A section caption in gold capitals, the diamond-tipped rule, and <paramref name="trailing"/> in muted type at its right
     /// end; an empty caption draws the rule alone. Experimental (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public void SectionDivider(string caption, string? trailing = null)
     {
         ArgumentNullException.ThrowIfNull(caption);
@@ -334,7 +323,6 @@ public sealed unsafe partial class UiDraw
     /// A key and value pair over a hairline (the key in the secondary colour on the left, the value right-aligned), as a
     /// mod's details show its version or author. Answers what it did (hover, focus). Experimental (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public UiWidgetResult ValueRow(string key, string value, UiWidgetOptions options = default)
     {
         ArgumentNullException.ThrowIfNull(key);
@@ -349,7 +337,6 @@ public sealed unsafe partial class UiDraw
     /// A state badge: <paramref name="tone"/>'s glyph and <paramref name="text"/> in its colour on a tinted ground ("On",
     /// "Needs restart"). Words always come with the colour. Answers what it did (hover). Experimental (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public UiWidgetResult StateBadge(string text, UiTone tone, UiWidgetOptions options = default)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -364,7 +351,6 @@ public sealed unsafe partial class UiDraw
     /// button for mouse players too. For a custom key legend or a dimmed hint use <see cref="HintBar"/>. Experimental
     /// (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool KeyHint(UiHintAction action, string label)
     {
         ArgumentNullException.ThrowIfNull(label);
@@ -381,7 +367,6 @@ public sealed unsafe partial class UiDraw
     /// </summary>
     /// <example><c>static readonly UiHint[] Foot = [new(UiHintAction.Confirm, "Select"), new(UiHintAction.Back, "Back")];</c> once,
     /// then <c>ui.HintBar(Foot);</c> every frame (a list written in the call is a new one each frame).</example>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public int HintBar(IReadOnlyList<UiHint> hints)
     {
         ArgumentNullException.ThrowIfNull(hints);
@@ -407,7 +392,6 @@ public sealed unsafe partial class UiDraw
     /// ui.PlaceNextWidget(foot.X + foot.Width - barW, foot.Y, foot.X + foot.Width, foot.Y + foot.Height);
     /// ui.HintBar(Foot);
     /// </code></example>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public (float Width, float Height) MeasureHintBar(IReadOnlyList<UiHint> hints)
     {
         ArgumentNullException.ThrowIfNull(hints);
@@ -426,7 +410,6 @@ public sealed unsafe partial class UiDraw
     /// read <c>LastWidget</c> before or after it alike. For a line in the layout instead use <see cref="InfoLine"/>.
     /// Experimental (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public UiWidgetResult InfoTip(string text, UiWidgetOptions options = default)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -440,7 +423,6 @@ public sealed unsafe partial class UiDraw
     /// form), not as a pop-up. It is a widget in the layout: after it <see cref="LastWidget"/> is the line's (read the
     /// widget before's state first), and an <see cref="InfoTip"/> after it is the line's tip. Experimental (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public UiWidgetResult InfoLine(string text, UiWidgetOptions options = default)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -454,7 +436,6 @@ public sealed unsafe partial class UiDraw
     /// The focus outline (gold, outside the rectangle) around (<paramref name="x0"/>, <paramref name="y0"/>)-(<paramref
     /// name="x1"/>, <paramref name="y1"/>) screen pixels, for rows a page draws by hand. Experimental (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public void FocusRing(float x0, float y0, float x1, float y1)
     {
         var w = W;
@@ -467,7 +448,6 @@ public sealed unsafe partial class UiDraw
     /// much). True: draw its contents, then call <see cref="EndGamePanel"/>. False: nothing to draw, do not call
     /// EndGamePanel. Panels nest. Experimental (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool BeginGamePanel(string id, UiPanelStyle style, float width = 0, float height = 0)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -476,7 +456,6 @@ public sealed unsafe partial class UiDraw
     }
 
     /// <summary>Ends a panel <see cref="BeginGamePanel"/> returned true for. Experimental (KILNX033).</summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public void EndGamePanel()
     {
         var w = W;
@@ -490,7 +469,6 @@ public sealed unsafe partial class UiDraw
     /// at the cursor; inside a <see cref="UiScrollList"/>, the next row's place. <see cref="UiWidgetOptions.Selected"/> draws
     /// the selected band; focus draws the cream fill. True when clicked or activated (A, Enter). Experimental (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool ListRow(string id, in UiRowContent row, UiWidgetOptions options = default)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -512,7 +490,6 @@ public sealed unsafe partial class UiDraw
     /// A card (an image, a small capitals caption over a title, a second line). <see cref="UiWidgetOptions.Width"/> in UI
     /// units: 0 fits its content, negative fills the line. True when clicked or activated (A). Experimental (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool Card(string id, in UiCardContent card, UiWidgetOptions options = default)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -532,7 +509,6 @@ public sealed unsafe partial class UiDraw
     /// null: empty), its shape and outline tinted by <paramref name="rarity"/> (null: the plain slot). True when clicked or
     /// activated (A). Experimental (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool ItemSlotTile(string id, UiImage? icon, Color? rarity = null, UiWidgetOptions options = default)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -567,7 +543,6 @@ public sealed unsafe partial class UiDraw
     /// A progress bar in the game's look (its loading-bar art) filled to <paramref name="fraction"/> (0 to 1) with
     /// <paramref name="label"/> after it ("3 / 6"; null: none). Experimental (KILNX033).
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public UiWidgetResult Meter(string id, float fraction, string? label = null, UiWidgetOptions options = default)
     {
         ArgumentNullException.ThrowIfNull(id);

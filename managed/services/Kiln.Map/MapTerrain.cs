@@ -21,7 +21,6 @@ namespace Kiln;
 /// Both take a moment, so make the first calls from a task, not the game's frame. Every member works on any thread and
 /// never waits for another thread's first load (it answers "not available" meanwhile); a grid is read row by row, so
 /// other threads' reads wait at most for one row.</remarks>
-[Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public static class MapTerrain
 {
     /// <summary>The world the heights cover: x (east) and z (north) from 0 to 10,240 m.</summary>

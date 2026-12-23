@@ -32,7 +32,6 @@ namespace Kiln;
 ///     Draw = (ui, page) => ui.Text($"{Lit} lanterns lit"),
 /// });
 /// </code></example>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiMenuSection
 {
     /// <summary>Tells your sections apart (<see cref="Ui.OpenMenuSection"/>); never shown to the player. Null or blank:
@@ -89,7 +88,6 @@ public sealed class UiMenuSection
 /// render thread, while the section is the one shown and has not been removed (one from an <c>await</c>'s continuation on
 /// your mod's scheduler, or from a section you disposed, does nothing). Experimental (KILNX033).
 /// </summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiMenuPageContext
 {
     private readonly MenuSections.Entry? _entry;
@@ -196,7 +194,6 @@ public sealed class UiMenuPageContext
 /// section, one Id twice, a full rail) is not shown: <see cref="Added"/> is false and <see cref="RefusedReason"/> says why
 /// (kiln.log has the same line). Experimental (KILNX033).
 /// </summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiMenuSectionHandle : IDisposable
 {
     private readonly Action? _dispose;
@@ -250,7 +247,6 @@ public static unsafe partial class Ui
     /// if (!lanterns.Added) Log.Warn(lanterns.RefusedReason!);
     /// </code></example>
     [ClientOnly]
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public static UiMenuSectionHandle AddMenuSection(string modId, UiMenuSection section)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modId);
@@ -272,7 +268,6 @@ public static unsafe partial class Ui
     /// </summary>
     /// <example><c>Ui.OpenMenuSection("lantern-keeper", target: "lantern:12")</c></example>
     [ClientOnly]
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public static bool OpenMenuSection(string modId, string? sectionId = null, string? target = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modId);
@@ -290,7 +285,6 @@ public static unsafe partial class Ui
     /// </summary>
     /// <example><c>Ui.OpenSettings("lantern-keeper")</c></example>
     [ClientOnly, AnyThread]
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public static bool OpenSettings(string? modId = null)
     {
         if (!UiNative.Available || UiNative.DrawingOffReason is not null || ModsBackend.Current?.Side == ModSide.Server || KilnShell.Disabled)

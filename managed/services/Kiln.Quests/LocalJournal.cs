@@ -10,7 +10,6 @@ using System.Runtime.CompilerServices;
 namespace Kiln;
 
 /// <summary>One query's state in a <see cref="LocalJournalWatch"/>. Since 0.2.0-dev.33.17.</summary>
-[Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public enum LocalJournalState : byte
 {
     /// <summary>Not read: no client world, the first read has not run, or the game could not answer this query (an id
@@ -23,7 +22,6 @@ public enum LocalJournalState : byte
 }
 
 /// <summary>Where a <see cref="LocalJournalWatch"/> stands. Since 0.2.0-dev.33.17.</summary>
-[Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public enum LocalJournalStatus
 {
     /// <summary>Not available here: <see cref="LocalJournalReading.Reason"/> says why (a dedicated server, a build
@@ -39,7 +37,6 @@ public enum LocalJournalStatus
 
 /// <summary>One read of a <see cref="LocalJournalWatch"/>: a state per query, in the order the queries were given, all
 /// from one pass (never half old, half new). Since 0.2.0-dev.33.17.</summary>
-[Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public sealed class LocalJournalReading
 {
     internal LocalJournalReading(string displayName, LocalJournalStatus status, string? reason, ulong revision,
@@ -88,7 +85,6 @@ public sealed class LocalJournalReading
 /// <summary>A list of requirements the client keeps reading from its own journal (<see cref="LocalJournal.Watch"/>).
 /// Reads run in the client world's step, again whenever the client's knowledge changes; read the result from any
 /// thread. Dispose it to stop; it also ends when its mod unloads. Since 0.2.0-dev.33.17.</summary>
-[Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public sealed unsafe class LocalJournalWatch : IDisposable
 {
     private ulong _id;
@@ -175,7 +171,6 @@ public sealed unsafe class LocalJournalWatch : IDisposable
 /// the client sees what the server has sent it. On the server use <see cref="Knowledge.Query"/>. Since
 /// 0.2.0-dev.33.17 (kiln#329). Experimental (<c>KILNX002</c>): checked against every client build's code, and
 /// in the game on 0.2.0-dev.33.24, hosting and joined, where it matched the server.</summary>
-[Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public static unsafe class LocalJournal
 {
     /// <summary>The former limit of 4096 queries per watch. This is now the number of journal queries Kiln

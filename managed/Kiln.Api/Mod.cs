@@ -78,7 +78,7 @@ public abstract class Mod
     /// not be called at all: when its code, files and configuration and every other input of the start are those of a start the
     /// registry kept a plan of, the edits they made then are taken again. Do per-start work that is not a registry edit (a field,
     /// a log line) in <see cref="OnLoad"/>.</summary>
-    [RegistryThreadOnly, System.Diagnostics.CodeAnalysis.Experimental("KILNX031")]
+    [RegistryThreadOnly]
     public virtual void OnRegistry(RegistryContext context) { }
 
     /// <summary>Called once before the mod is unloaded (server shutdown, reload, unload of a dependency, or disable).</summary>
@@ -129,7 +129,6 @@ public sealed record ModInfo(string Id, string Name, string Version, string Dire
     /// read (a warning in kiln.log says why). Whether the file is there and readable is not checked here: Kiln.Ui's
     /// <c>ModIcons</c> reads it and gives the default emblem of the mod's engine for a missing or unreadable file, as
     /// Kiln's menus and the launcher show it. Since 0.2.0-dev.32.2.</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033")]
     public string? Icon { get; init; }
 
     /// <summary>The mod's notes per version from its <c>kiln.mod.json</c> <c>"changelog"</c>, newest first; empty when it has none or

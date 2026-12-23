@@ -15,7 +15,6 @@ namespace Kiln;
 /// <param name="X0">The text column's left edge.</param>
 /// <param name="X1">The text column's right edge (the rail is right of it).</param>
 /// <param name="Top">The first line's top, the scroll included: lay the body out down from here.</param>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public readonly record struct UiBody(float X0, float X1, float Top)
 {
     /// <summary>The text column's width in pixels.</summary>
@@ -37,7 +36,6 @@ public sealed partial class UiKit
     /// <paramref name="compact"/>) and at least <paramref name="minUnits"/>; the theme's button height (40 units compact).
     /// For laying out a row of buttons (right-aligned, two side by side) before drawing them. Since 0.2.0-dev.32.24.
     /// </summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public (float Width, float Height) ButtonSize(string label, bool compact = false, float minUnits = 0)
     {
         ArgumentNullException.ThrowIfNull(label);
@@ -50,7 +48,6 @@ public sealed partial class UiKit
 
     /// <summary>The game button's height in pixels: the theme's (<see cref="UiMetric.ButtonHeight"/>), 40 units
     /// <paramref name="compact"/>. Since 0.2.0-dev.32.24.</summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public float ButtonHeight(bool compact = false) => U(compact ? CompactButtonHeightUnits : Tokens.Metric(UiMetric.ButtonHeight));
 
     /// <summary>
@@ -64,7 +61,6 @@ public sealed partial class UiKit
     /// var (w, h) = k.ButtonSize("Clear all", compact: true);
     /// if (k.ButtonAt(right - w, y, "Clear all", UiButtonKind.Secondary, new() { Compact = true })) ClearAll();
     /// </code></example>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool ButtonAt(float x, float y, string label, UiButtonKind kind = UiButtonKind.Secondary, UiWidgetOptions options = default,
         float maxWidth = 0)
     {
@@ -78,7 +74,6 @@ public sealed partial class UiKit
     }
 
     /// <summary>The rectangle of the last <see cref="ButtonAt"/> in screen pixels.</summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public UiRect LastButton { get; private set; }
 
     /// <summary>
@@ -97,7 +92,6 @@ public sealed partial class UiKit
     /// if (k.ButtonAt(body.X0, y, "Pin", UiButtonKind.Secondary, new() { Compact = true })) Pin(entry);
     /// k.EndBody(k.LastButton.Y + k.LastButton.Height);
     /// </code></example>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public UiBody BeginBody(string id, float x0, float x1, float top, float bottom)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -110,7 +104,6 @@ public sealed partial class UiKit
 
     /// <summary>Ends <see cref="BeginBody"/>: the body scrolls as far as <paramref name="end"/> (the bottom of what you drew,
     /// in the same scrolled pixels as <see cref="UiBody.Top"/>) and its rail shows when it is longer than its region.</summary>
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public void EndBody(float end)
     {
         var ui = Draw;

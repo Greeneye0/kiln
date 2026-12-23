@@ -9,7 +9,7 @@ namespace Kiln.Registry;
 /// back-end Kiln's older APIs use (a kiln.gamedata clone for creatures, impacts, buffs, perks and abilities, a kiln.skills node
 /// for skills, a kiln.content definition for items and recipes), and what those older APIs and blocks define is a registry
 /// entry too (registry.json lists it under its mod's Kiln id, and other mods' registry edits reach it).</remarks>
-[Experimental("KILNX031"), RegistryThreadOnly]
+[RegistryThreadOnly]
 public static class RegistryEntryOperations
 {
     /// <summary>Adds a new item under the current mod's stable id, inheriting a stable entry's shape and values.

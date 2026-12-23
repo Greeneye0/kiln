@@ -15,7 +15,6 @@ namespace Kiln;
 /// One button of a mod's action row in Settings (<see cref="UiSettingsActions"/>). Experimental (KILNX033).
 /// </summary>
 /// <example><c>new UiSettingsAction("Apply to lanterns", Relight) { Kind = UiButtonKind.Primary }</c></example>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiSettingsAction
 {
     /// <summary>A button with <paramref name="label"/> that runs <paramref name="onClick"/>.</summary>
@@ -50,7 +49,6 @@ public sealed class UiSettingsAction
 /// design): <c>new UiSettingsActions { Description = "Relight the nearby lanterns.", Buttons = [apply, restore] }</c>.
 /// Experimental (KILNX033).
 /// </summary>
-[Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class UiSettingsActions
 {
     /// <summary>The row's caption; null: "&lt;mod name&gt; actions".</summary>
@@ -91,7 +89,6 @@ public static unsafe partial class Ui
     /// });
     /// </code></example>
     [ClientOnly]
-    [Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public static IDisposable AddSettingsActions(string modId, UiSettingsActions actions)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modId);

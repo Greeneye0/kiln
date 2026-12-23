@@ -16,7 +16,6 @@ namespace Kiln;
 
 /// <summary>The picture a mod shows in Kiln's menus and the launcher: its own icon, or the default emblem of its engine
 /// (<see cref="ModIcons"/>). Since 0.2.0-dev.32.2.</summary>
-[Experimental("KILNX033")]
 public sealed class ModIcon
 {
     internal ModIcon(string emblem, string? path, byte[] png)
@@ -54,7 +53,7 @@ public sealed class ModIcon
 /// ShroudForge, EML, XHL, EMF or Shroudtopia mod), else <see cref="Convention"/> (<c>mod-icon.png</c>) at the root of the
 /// mod's folder, which any framework's mod can ship. Kiln's Mods and Settings pages and the Kiln Launcher show the same. Any thread; a file is read at most once
 /// while it stays the same. Since 0.2.0-dev.32.2.</summary>
-[Experimental("KILNX033"), AnyThread]
+[AnyThread]
 public static class ModIcons
 {
     /// <summary>The file name of a mod's icon in every framework: <c>mod-icon.png</c> at the root of the mod's folder (no

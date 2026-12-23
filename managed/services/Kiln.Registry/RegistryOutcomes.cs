@@ -16,7 +16,6 @@ namespace Kiln.Registry;
 
 /// <summary>What became of one registry field the calling mod edited (<see cref="Registries.Outcomes"/>): who won it, the mod's
 /// own value and the value in force; or, for an edit the stage refused, why. Since 0.2.0-dev.32.1.</summary>
-[Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md")]
 public sealed class RegistryFieldOutcome
 {
     internal RegistryFieldOutcome(string registry, RegistryId? id, string? field, string displayName)
@@ -89,7 +88,6 @@ public static partial class Registries
     /// </code></example>
     [AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod's code that calls it
-    [Experimental("KILNX031")]
     public static IReadOnlyList<RegistryFieldOutcome> Outcomes() => OutcomesFor(Backend.Current, OutcomesCaller(Assembly.GetCallingAssembly()));
 
     /// <summary><see cref="Outcomes"/> through a given backend (tests: never the process-wide one).</summary>

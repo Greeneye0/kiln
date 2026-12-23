@@ -1,1 +1,107 @@
 #nullable enable
+*REMOVED*[KILNX032]Kiln.AssetLayer
+Kiln.AssetLayer
+*REMOVED*[KILNX032]Kiln.AssetLayer.<Clone>$() -> Kiln.AssetLayer!
+Kiln.AssetLayer.<Clone>$() -> Kiln.AssetLayer!
+*REMOVED*[KILNX032]Kiln.AssetLayer.AssetLayer(string! Who, string? Mod, int Generation, string! Via, string! Origin, string! Source, bool Served, string? State) -> void
+Kiln.AssetLayer.AssetLayer(string! Who, string? Mod, int Generation, string! Via, string! Origin, string! Source, bool Served, string? State) -> void
+*REMOVED*[KILNX032]Kiln.AssetLayer.Deconstruct(out string! Who, out string? Mod, out int Generation, out string! Via, out string! Origin, out string! Source, out bool Served, out string? State) -> void
+Kiln.AssetLayer.Deconstruct(out string! Who, out string? Mod, out int Generation, out string! Via, out string! Origin, out string! Source, out bool Served, out string? State) -> void
+*REMOVED*[KILNX032]Kiln.AssetLayer.Equals(Kiln.AssetLayer? other) -> bool
+Kiln.AssetLayer.Equals(Kiln.AssetLayer? other) -> bool
+*REMOVED*[KILNX032]Kiln.AssetLayer.Generation.get -> int
+Kiln.AssetLayer.Generation.get -> int
+*REMOVED*[KILNX032]Kiln.AssetLayer.Generation.init -> void
+Kiln.AssetLayer.Generation.init -> void
+*REMOVED*[KILNX032]Kiln.AssetLayer.Mod.get -> string?
+Kiln.AssetLayer.Mod.get -> string?
+*REMOVED*[KILNX032]Kiln.AssetLayer.Mod.init -> void
+Kiln.AssetLayer.Mod.init -> void
+*REMOVED*[KILNX032]Kiln.AssetLayer.Origin.get -> string!
+Kiln.AssetLayer.Origin.get -> string!
+*REMOVED*[KILNX032]Kiln.AssetLayer.Origin.init -> void
+Kiln.AssetLayer.Origin.init -> void
+*REMOVED*[KILNX032]Kiln.AssetLayer.Served.get -> bool
+Kiln.AssetLayer.Served.get -> bool
+*REMOVED*[KILNX032]Kiln.AssetLayer.Served.init -> void
+Kiln.AssetLayer.Served.init -> void
+*REMOVED*[KILNX032]Kiln.AssetLayer.Source.get -> string!
+Kiln.AssetLayer.Source.get -> string!
+*REMOVED*[KILNX032]Kiln.AssetLayer.Source.init -> void
+Kiln.AssetLayer.Source.init -> void
+*REMOVED*[KILNX032]Kiln.AssetLayer.State.get -> string?
+Kiln.AssetLayer.State.get -> string?
+*REMOVED*[KILNX032]Kiln.AssetLayer.State.init -> void
+Kiln.AssetLayer.State.init -> void
+*REMOVED*[KILNX032]Kiln.AssetLayer.Via.get -> string!
+Kiln.AssetLayer.Via.get -> string!
+*REMOVED*[KILNX032]Kiln.AssetLayer.Via.init -> void
+Kiln.AssetLayer.Via.init -> void
+*REMOVED*[KILNX032]Kiln.AssetLayer.Who.get -> string!
+Kiln.AssetLayer.Who.get -> string!
+*REMOVED*[KILNX032]Kiln.AssetLayer.Who.init -> void
+Kiln.AssetLayer.Who.init -> void
+*REMOVED*[KILNX032]Kiln.AssetRegistryRow
+Kiln.AssetRegistryRow
+*REMOVED*[KILNX032]Kiln.AssetRegistryRow.<Clone>$() -> Kiln.AssetRegistryRow!
+Kiln.AssetRegistryRow.<Clone>$() -> Kiln.AssetRegistryRow!
+*REMOVED*[KILNX032]Kiln.AssetRegistryRow.AssetRegistryRow(string! Id, string! Kind, bool Game, string! Source, string? Winner, System.Collections.Generic.IReadOnlyList<Kiln.AssetLayer!>! Layers, System.Collections.Generic.IReadOnlyList<string!>! UsedBy) -> void
+Kiln.AssetRegistryRow.AssetRegistryRow(string! Id, string! Kind, bool Game, string! Source, string? Winner, System.Collections.Generic.IReadOnlyList<Kiln.AssetLayer!>! Layers, System.Collections.Generic.IReadOnlyList<string!>! UsedBy) -> void
+*REMOVED*[KILNX032]Kiln.AssetRegistryRow.Deconstruct(out string! Id, out string! Kind, out bool Game, out string! Source, out string? Winner, out System.Collections.Generic.IReadOnlyList<Kiln.AssetLayer!>! Layers, out System.Collections.Generic.IReadOnlyList<string!>! UsedBy) -> void
+Kiln.AssetRegistryRow.Deconstruct(out string! Id, out string! Kind, out bool Game, out string! Source, out string? Winner, out System.Collections.Generic.IReadOnlyList<Kiln.AssetLayer!>! Layers, out System.Collections.Generic.IReadOnlyList<string!>! UsedBy) -> void
+*REMOVED*[KILNX032]Kiln.AssetRegistryRow.Equals(Kiln.AssetRegistryRow? other) -> bool
+Kiln.AssetRegistryRow.Equals(Kiln.AssetRegistryRow? other) -> bool
+*REMOVED*[KILNX032]Kiln.AssetRegistryRow.Game.get -> bool
+Kiln.AssetRegistryRow.Game.get -> bool
+*REMOVED*[KILNX032]Kiln.AssetRegistryRow.Game.init -> void
+Kiln.AssetRegistryRow.Game.init -> void
+*REMOVED*[KILNX032]Kiln.AssetRegistryRow.Id.get -> string!
+Kiln.AssetRegistryRow.Id.get -> string!
+*REMOVED*[KILNX032]Kiln.AssetRegistryRow.Id.init -> void
+Kiln.AssetRegistryRow.Id.init -> void
+*REMOVED*[KILNX032]Kiln.AssetRegistryRow.Kind.get -> string!
+Kiln.AssetRegistryRow.Kind.get -> string!
+*REMOVED*[KILNX032]Kiln.AssetRegistryRow.Kind.init -> void
+Kiln.AssetRegistryRow.Kind.init -> void
+*REMOVED*[KILNX032]Kiln.AssetRegistryRow.Layers.get -> System.Collections.Generic.IReadOnlyList<Kiln.AssetLayer!>!
+Kiln.AssetRegistryRow.Layers.get -> System.Collections.Generic.IReadOnlyList<Kiln.AssetLayer!>!
+*REMOVED*[KILNX032]Kiln.AssetRegistryRow.Layers.init -> void
+Kiln.AssetRegistryRow.Layers.init -> void
+*REMOVED*[KILNX032]Kiln.AssetRegistryRow.Source.get -> string!
+Kiln.AssetRegistryRow.Source.get -> string!
+*REMOVED*[KILNX032]Kiln.AssetRegistryRow.Source.init -> void
+Kiln.AssetRegistryRow.Source.init -> void
+*REMOVED*[KILNX032]Kiln.AssetRegistryRow.UsedBy.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.AssetRegistryRow.UsedBy.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*[KILNX032]Kiln.AssetRegistryRow.UsedBy.init -> void
+Kiln.AssetRegistryRow.UsedBy.init -> void
+*REMOVED*[KILNX032]Kiln.AssetRegistryRow.Winner.get -> string?
+Kiln.AssetRegistryRow.Winner.get -> string?
+*REMOVED*[KILNX032]Kiln.AssetRegistryRow.Winner.init -> void
+Kiln.AssetRegistryRow.Winner.init -> void
+*REMOVED*[KILNX032]override Kiln.AssetLayer.Equals(object? obj) -> bool
+override Kiln.AssetLayer.Equals(object? obj) -> bool
+*REMOVED*[KILNX032]override Kiln.AssetLayer.GetHashCode() -> int
+override Kiln.AssetLayer.GetHashCode() -> int
+*REMOVED*[KILNX032]override Kiln.AssetLayer.ToString() -> string!
+override Kiln.AssetLayer.ToString() -> string!
+*REMOVED*[KILNX032]override Kiln.AssetRegistryRow.Equals(object? obj) -> bool
+override Kiln.AssetRegistryRow.Equals(object? obj) -> bool
+*REMOVED*[KILNX032]override Kiln.AssetRegistryRow.GetHashCode() -> int
+override Kiln.AssetRegistryRow.GetHashCode() -> int
+*REMOVED*[KILNX032]override Kiln.AssetRegistryRow.ToString() -> string!
+override Kiln.AssetRegistryRow.ToString() -> string!
+*REMOVED*[KILNX032]static Kiln.AssetLayer.operator !=(Kiln.AssetLayer? left, Kiln.AssetLayer? right) -> bool
+static Kiln.AssetLayer.operator !=(Kiln.AssetLayer? left, Kiln.AssetLayer? right) -> bool
+*REMOVED*[KILNX032]static Kiln.AssetLayer.operator ==(Kiln.AssetLayer? left, Kiln.AssetLayer? right) -> bool
+static Kiln.AssetLayer.operator ==(Kiln.AssetLayer? left, Kiln.AssetLayer? right) -> bool
+*REMOVED*[KILNX032]static Kiln.AssetRegistryRow.operator !=(Kiln.AssetRegistryRow? left, Kiln.AssetRegistryRow? right) -> bool
+static Kiln.AssetRegistryRow.operator !=(Kiln.AssetRegistryRow? left, Kiln.AssetRegistryRow? right) -> bool
+*REMOVED*[KILNX032]static Kiln.AssetRegistryRow.operator ==(Kiln.AssetRegistryRow? left, Kiln.AssetRegistryRow? right) -> bool
+static Kiln.AssetRegistryRow.operator ==(Kiln.AssetRegistryRow? left, Kiln.AssetRegistryRow? right) -> bool
+*REMOVED*[KILNX032]static Kiln.Assets.Registry() -> System.Collections.Generic.IReadOnlyList<Kiln.AssetRegistryRow!>!
+static Kiln.Assets.Registry() -> System.Collections.Generic.IReadOnlyList<Kiln.AssetRegistryRow!>!
+*REMOVED*[KILNX032]static Kiln.Assets.RegistryEntry(string! assetId) -> Kiln.AssetRegistryRow?
+static Kiln.Assets.RegistryEntry(string! assetId) -> Kiln.AssetRegistryRow?
+*REMOVED*[KILNX032]static Kiln.Assets.RegistryJson() -> string!
+static Kiln.Assets.RegistryJson() -> string!

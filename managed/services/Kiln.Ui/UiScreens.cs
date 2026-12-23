@@ -76,7 +76,6 @@ public sealed record UiScreenOptions
     /// for a screen laid out in fixed pixels times Ui.Scale for that look (see <see cref="UiWindowOptions.ClassicLook"/>).
     /// Default false. Ignored with <see cref="Theme"/> or <see cref="UiStyle.Kiln"/>.</summary>
     /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool ClassicLook { get; init; }
 
     /// <summary>The picture at the start of the title row when the window wears the game look's frame: <see cref="UiTitleMark.OwnerIcon"/>
@@ -89,7 +88,6 @@ public sealed record UiScreenOptions
     /// has no frame or no title row (<see cref="TitleBar"/> false, a theme of your own,
     /// <see cref="UiStyle.Kiln"/>, <see cref="ClassicLook"/>, <see cref="FullScreen"/>). A null value is Kiln's mark.</summary>
     /// <remarks>Since 0.2.0-dev.32.37 (GitHub issue 256). Experimental (KILNX033).</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public UiTitleMark? TitleMark { get; init; } = UiTitleMark.OwnerIcon;
 }
 

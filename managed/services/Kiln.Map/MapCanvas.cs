@@ -46,7 +46,6 @@ public static partial class Map
 /// <summary>The outline a map canvas cuts the map to (<see cref="MapCanvasView.Shape"/>). Since 0.2.0-dev.33.17,
 /// experimental (<c>KILNX002</c>): checked against the game's UI code in Kiln's tests, and in a player's game on
 /// 0.2.0-dev.33.26.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public enum MapCanvasShape
 {
     /// <summary>The whole <see cref="MapCanvasView.Clip"/> rectangle.</summary>
@@ -92,7 +91,6 @@ public sealed record MapCanvasView(MapWorldBounds World, UiRect Clip, string Dis
     /// <see cref="MapCanvasShape.Round"/>, the circle inscribed in <see cref="Clip"/> (an ellipse when it is not square).
     /// The centre, scale, <see cref="VisibleWorld"/> and <see cref="ToUi(double, double)"/> are the same for both. Since
     /// 0.2.0-dev.33.17 (kiln#329), experimental (<c>KILNX002</c>).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
     public MapCanvasShape Shape { get; init; }
 
     /// <summary>UI units per world metre the canvas draws at: the smaller of the rectangle's width over the world's width
@@ -193,7 +191,6 @@ public sealed class MapCanvas : IDisposable
     /// <summary>The most pieces a <see cref="MapCanvasShape.Round"/> canvas draws the map in, each a full map draw cut
     /// to its piece: the circle's inscribed square and four caps of up to six strips (kiln_map.h
     /// KILN_MAP_CANVAS_ROUND_PIECES). Since 0.2.0-dev.33.17, experimental (<c>KILNX002</c>).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
     public const int RoundPieces = 25;
 
     internal MapCanvas(ModContext? mod, MapCanvasView view)

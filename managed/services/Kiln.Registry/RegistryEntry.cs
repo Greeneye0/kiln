@@ -26,7 +26,7 @@ namespace Kiln.Registry;
 /// </code></example>
 /// <seealso cref="RegistrySchema"/>
 /// <seealso cref="RegistryStage.Entries(string)"/>
-[Experimental("KILNX031"), RegistryThreadOnly]
+[RegistryThreadOnly]
 public sealed class RegistryEntry : IRegistryEntry
 {
     private readonly IRegistryCells _cells;

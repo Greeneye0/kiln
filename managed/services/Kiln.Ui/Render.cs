@@ -381,43 +381,30 @@ public enum GameTextStyle : uint
     /// <summary>Menu button hints: small regular white text.</summary>
     Hint = 8,
     /// <summary>Kiln's screen title: 46 units, bold capitals, tracked (the design's type scale, at the UI scale and the player's text scale). Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     UiScreenTitle = 32,
     /// <summary>Kiln's window and detail titles: 43 units, bold. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     UiWindowTitle = 33,
     /// <summary>Kiln's subsection titles: 30 units, bold. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     UiSubsection = 34,
     /// <summary>A row's name in Kiln's lists: 25 units, bold. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     UiListName = 35,
     /// <summary>Kiln's body text: 24 units. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     UiBody = 36,
     /// <summary>Values, choices and hints: 21 units. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     UiControl = 37,
     /// <summary>Second lines and metadata: 18 units, the secondary colour. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     UiSecondary = 38,
     /// <summary>Caps captions: 16 units, bold capitals, widely tracked. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     UiCaption = 39,
     /// <summary>Small origin marks and labels: 14 units, bold gold capitals. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     UiMark = 40,
     /// <summary>State tabs: 18 units, bold capitals. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     UiTab = 41,
     /// <summary>A button's label: 21 units, bold, the buttons' cream. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     UiButton = 42,
     /// <summary>A key cap's legend: 15 units, bold, dark. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     UiKeycap = 43,
     /// <summary>An empty field's hint: 22 units, italic. Experimental (KILNX033).</summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     UiPlaceholder = 44,
 }
 

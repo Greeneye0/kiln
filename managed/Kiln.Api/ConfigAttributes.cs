@@ -87,7 +87,6 @@ public sealed class RangeAttribute(double min, double max) : Attribute
     /// entries carry it; a blank unit, one longer than 12 characters or one with a control character is ignored (a warning
     /// in the mod's log names the entry). Command arguments ignore it. Since 0.2.0-dev.32.2 (mod API 0.2.35).</summary>
     /// <example><c>[Range(40, 240, 10, Unit = "m")] public int TrackingRadius { get; set; } = 160;</c></example>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public string? Unit { get; set; }
 }
 
@@ -101,7 +100,6 @@ public sealed class RangeAttribute(double min, double max) : Attribute
 /// </code></example>
 /// <param name="color">The colour, <c>#RRGGBB</c> (hex digits in either case).</param>
 [AttributeUsage(AttributeTargets.Field)]
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class SwatchAttribute(string color) : Attribute
 {
     /// <summary>The colour as given (<c>#RRGGBB</c>).</summary>
@@ -122,7 +120,6 @@ public sealed class SwatchAttribute(string color) : Attribute
 /// mod adds is known by its debug name only where the world's item list is loaded; name it by its id (known wherever Kiln
 /// knows the item's name).</param>
 [AttributeUsage(AttributeTargets.Field)]
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class ItemIconAttribute(string item) : Attribute
 {
     /// <summary>The item as given: a debug name or an id.</summary>
@@ -152,7 +149,6 @@ public sealed class ItemIconAttribute(string item) : Attribute
 /// }
 /// </code></example>
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed class PreviewImageAttribute : Attribute
 {
     private int _frameWidth, _frameHeight, _frameCount;
@@ -201,7 +197,6 @@ public sealed class PreviewImageAttribute : Attribute
 /// (<see cref="PreviewImageAttribute"/>): a normalized mod-relative PNG path and, for sprite sheets, positive frame
 /// dimensions in pixels, frame count and finite positive rate in frames per second. Display only; never persisted.</summary>
 /// <param name="Path">Normalized mod-relative path to the PNG asset using <c>/</c> separators.</param>
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
 public sealed record ConfigPreview(string Path)
 {
     /// <summary>Width of one sprite-sheet frame in pixels; 0 for a static image.</summary>

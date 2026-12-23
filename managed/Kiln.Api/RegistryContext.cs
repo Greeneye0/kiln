@@ -6,7 +6,7 @@ using System.Text;
 namespace Kiln;
 
 /// <summary>When registry edits run. A context has exactly one point; the declaration attribute accepts the four automatic flags.</summary>
-[Flags, Experimental("KILNX031")]
+[Flags]
 public enum RegistryEntryPoint
 {
     /// <summary>At resources-ready, before game data is consumed. The default for an OnRegistry override.</summary>
@@ -23,7 +23,6 @@ public enum RegistryEntryPoint
 }
 
 /// <summary>The registry's all-mod passes. Ordinary assignments target Alter; Final is explicit.</summary>
-[Experimental("KILNX031")]
 public enum RegistryPhase
 {
     /// <summary>All mods' add pass.</summary>
@@ -37,7 +36,6 @@ public enum RegistryPhase
 
 /// <summary>Which pass of an entry point a callback is, and on which thread Kiln runs it (since 0.2.0-dev.32). Kiln authors one
 /// pass of a mod at a time: a mod's pass state need not be thread-safe, even when its passes run on different threads.</summary>
-[Experimental("KILNX031")]
 public enum RegistryPassKind
 {
     /// <summary>The entry point's own pass: GameStart's at resources-ready; ModLoad's, WorldLoad's, HotReload's and a
@@ -53,7 +51,6 @@ public enum RegistryPassKind
 }
 
 /// <summary>Completed registry snapshot readiness, separate from an author's Add/Alter/Final passes.</summary>
-[Experimental("KILNX031")]
 public enum RegistryReadyPhase
 {
     /// <summary>The complete game-start registry is ready.</summary>
@@ -63,7 +60,7 @@ public enum RegistryReadyPhase
 }
 
 /// <summary>Declares the automatic points of a Mod subclass without executing its code. Manual transactions are explicit.</summary>
-[AttributeUsage(AttributeTargets.Class, Inherited = true), Experimental("KILNX031")]
+[AttributeUsage(AttributeTargets.Class, Inherited = true)]
 public sealed class RegistryEntryPointsAttribute : Attribute
 {
     /// <summary>Declares one or more automatic points. Zero, Manual and unknown bits are invalid.</summary>
@@ -81,11 +78,9 @@ public sealed class RegistryEntryPointsAttribute : Attribute
 /// <param name="Token">Kiln's process-local number for the world; never a game address.</param>
 /// <param name="Kind">Whether it is a server or a client world.</param>
 /// <param name="Id">The world's save folder name, when Kiln knows it and it is bound to this world; else null.</param>
-[Experimental("KILNX031")]
 public readonly record struct RegistryWorld(ulong Token, WorldKind Kind, string? Id);
 
 /// <summary>Why a registry context cannot be used.</summary>
-[Experimental("KILNX031")]
 public enum RegistryContextError
 {
     /// <summary>The callback returned.</summary>
@@ -105,7 +100,6 @@ public enum RegistryContextError
 }
 
 /// <summary>A closed, retired, wrong-thread or otherwise invalid registry context. No native pointer is accessed first.</summary>
-[Experimental("KILNX031")]
 public sealed class RegistryContextException : InvalidOperationException
 {
     /// <summary>Creates a typed context error.</summary>
@@ -116,7 +110,6 @@ public sealed class RegistryContextException : InvalidOperationException
 
 /// <summary>The host-owned frame of Mod.OnRegistry. Use Kiln.Registry.Registries.For(context) for typed access.
 /// Operations expire when the callback returns or the mod retires; immutable identity metadata remains a snapshot.</summary>
-[Experimental("KILNX031")]
 public sealed class RegistryContext
 {
     private readonly WeakReference<ModContext> _owner;

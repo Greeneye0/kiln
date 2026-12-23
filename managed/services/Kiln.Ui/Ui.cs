@@ -745,7 +745,6 @@ public sealed record UiWindowOptions
     /// and dimmed as the player's setting says (Kiln's backdrop, like behind the game's own menus). False keeps the world sharp
     /// for this window: a utility the player keeps open while playing, or a window that is part of your HUD. Default true.</summary>
     /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool Backdrop { get; init; } = true;
 
     /// <summary>Draws the window as Kiln drew windows before 0.2.0-dev.32.2, as it still draws those of mods made for an older mod
@@ -758,7 +757,6 @@ public sealed record UiWindowOptions
     /// frame, with the colours you changed; ClassicLook is that look without a theme, the player's translucent setting included.
     /// Ignored with <see cref="Theme"/> or <see cref="UiStyle.Kiln"/>, which are drawn as they always were.</summary>
     /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public bool ClassicLook { get; init; }
 
     /// <summary>The picture at the start of the title row when the window wears the game look's frame: <see cref="UiTitleMark.OwnerIcon"/>
@@ -771,7 +769,6 @@ public sealed record UiWindowOptions
     /// has no frame or no title row (<see cref="TitleBar"/> false, a theme of your own,
     /// <see cref="UiStyle.Kiln"/>, <see cref="ClassicLook"/>). A null value is Kiln's mark.</summary>
     /// <remarks>Since 0.2.0-dev.32.37 (GitHub issue 256). Experimental (KILNX033).</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public UiTitleMark? TitleMark { get; init; } = UiTitleMark.OwnerIcon;
 
     private float _contentScale = 1;
@@ -1086,7 +1083,6 @@ public sealed class HudLine : IDisposable
     /// Null (the default): none. The line keeps the image only while you do: dispose it after the line. Any thread.</summary>
     /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
     [AnyThread]
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public UiImage? Icon { get; set; }
 
     /// <summary>A value drawn bold after the text and a dot ("Cinderwatch · 84 m": the text "Cinderwatch", the value "84 m"), in
@@ -1094,7 +1090,6 @@ public sealed class HudLine : IDisposable
     /// Any thread.</summary>
     /// <remarks>Since 0.2.0-dev.32.2. Experimental (KILNX033).</remarks>
     [AnyThread]
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX033", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx033")]
     public string? Value { get; set; }
 
     /// <summary>Shown only on the game's play HUD: the line is left out while one of the game's menus covers the world
