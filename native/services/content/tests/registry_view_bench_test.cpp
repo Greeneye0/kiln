@@ -719,11 +719,11 @@ int main() {
     // than reading one field a call (whose reads this lane made cheaper too), in a few thousand calls and member reads
     const double before = old.map_ms + old.templates_ms + old.chunks_ms, after = b.map_ms + b.templates_ms + b.chunks_ms;
     std::printf("the index's reads: %.0f ms one field a call, %.0f ms batched (%.1fx)\n", before, after, before / after);
-    // The bounds lie between that base and what the slowest runner needs (hz2: 2.1 us, 20.9 us and 0.88 ms in one run; the first
-    // was over the 2 us it had before 0.2.0-dev.33.29).
+    // The bounds lie between that base and what the slowest runner needs (hz2 under load: 2.4 us, 22.0 us and 1.32 ms in one run; the first
+    // and the last were over the 2 us and 1 ms they had before 0.2.0-dev.33.29).
     CHECK(b.map_ms * 1000 / kTemplates <= 6.0);        // the GUID map: at most 6 us a template
     CHECK(b.templates_ms * 1000 / kTemplates <= 45.0);  // a template's eight fields: at most 45 us
-    CHECK(b.chunks_ms / kParts <= 1.5);                 // a chunk part: at most 1.5 ms
+    CHECK(b.chunks_ms / kParts <= 2.0);                 // a chunk part: at most 2 ms
     // The batching's saving is asserted on what does not move between machines and runs: a tenth of the calls and under a third of
     // the JSON (37,146 answers and 188.1 MB one field a call, 3,209 and 51.8 MB batched). Its time only has to be lower: the two
     // routes' time ratio moved between 1.5x and 3.0x on one runner for the same code (b3317-train-fixes), so the 2x it had to reach
