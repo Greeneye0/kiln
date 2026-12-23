@@ -56,6 +56,9 @@ impl Limits {
         quiet: Some(Duration::from_secs(10 * 60)),
         step: Some(Duration::from_secs(120)),
     };
+    /// A background cook's ([`crate::cook_ahead`]): the same, but its short steps run behind everything else the
+    /// computer does and may take longer before they count as hung.
+    pub const BACKGROUND: Limits = Limits { step: Some(Duration::from_secs(10 * 60)), ..Limits::LAUNCHER };
 }
 
 /// How [`cook_folder`] runs.
@@ -257,7 +260,7 @@ fn lower_priority() {
             const IOPRIO_WHO_PROCESS: libc::c_int = 1;
             const IOPRIO_IDLE: libc::c_int = 3 << 13;
             libc::syscall(libc::SYS_ioprio_set, IOPRIO_WHO_PROCESS, 0, IOPRIO_IDLE);
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong);
         }
     }
 }
@@ -1534,7 +1537,13 @@ pub fn package_changed(package: &Path, folder: &Path) -> Option<String> {
 /// receipts. A mod whose folder is not there (not activated yet) is left out. Nothing is written.
 pub fn plan(install: &GameInstall) -> Result<Vec<CookJob>> {
     let Some(file) = crate::profile::read_game_profile(&install.path)? else { return Ok(Vec::new()) };
-    Ok(profile_jobs(install, &file, &read_state(&install.path), &game_build(install), false))
+    Ok(profile_jobs(install, &file, &read_state(&install.path), &game_build(install), false, &|| false).unwrap_or_default())
+}
+
+/// [`plan`] that `stop()` ends between two mods (it hashes every file of each): None then.
+pub(crate) fn plan_until(install: &GameInstall, stop: &dyn Fn() -> bool) -> Result<Option<Vec<CookJob>>> {
+    let Some(file) = crate::profile::read_game_profile(&install.path)? else { return Ok(Some(Vec::new())) };
+    Ok(profile_jobs(install, &file, &read_state(&install.path), &game_build(install), false, stop))
 }
 
 /// The Kiln the game has, as its install receipt names it (None: no receipt, or one that cannot be read).
@@ -1556,15 +1565,20 @@ pub(crate) fn failed_mods(install: &GameInstall, file: &crate::profile::ProfileF
         return Vec::new();
     }
     let installed = installed_kiln(install);
-    profile_jobs(install, file, &state, &build, true).into_iter()
+    profile_jobs(install, file, &state, &build, true, &|| false).unwrap_or_default().into_iter()
         .filter(|job| job.reason == Some(CookReason::LastFailed) && crate::manifest::is_mod_id(&job.id))
         .filter(|job| waits_for_kiln(job.kiln.as_deref(), installed.as_ref()).is_none())
         .map(|job| job.id.trim_end().to_owned()).collect()
 }
 
-fn profile_jobs(install: &GameInstall, file: &crate::profile::ProfileFile, state: &CookedState, build: &str, failures_only: bool) -> Vec<CookJob> {
+/// None: `stop()` said stop (asked before each mod).
+fn profile_jobs(install: &GameInstall, file: &crate::profile::ProfileFile, state: &CookedState, build: &str, failures_only: bool,
+                stop: &dyn Fn() -> bool) -> Option<Vec<CookJob>> {
     let mut jobs = Vec::new();
     for (m, folder) in crate::launch::kiln_folders(install, file) {
+        if stop() {
+            return None;
+        }
         if failures_only && !state.mods.get(&m.id).is_some_and(|last| !last.ok && last.game_build == build) {
             continue;
         }
@@ -1598,7 +1612,38 @@ fn profile_jobs(install: &GameInstall, file: &crate::profile::ProfileFile, state
         let reason = needs_cook(last.as_ref(), &identity, build, kiln.as_deref(), intact);
         jobs.push(CookJob { id: m.id.clone(), name, folder, package: package.map(|(p, _)| p), identity, kiln, reason, last });
     }
-    jobs
+    Some(jobs)
+}
+
+impl CookJob {
+    /// Whether the mod is still there (a player may delete its folder by hand while it is cooked).
+    fn there(&self) -> bool {
+        self.package.clone().unwrap_or_else(|| self.folder.join(crate::hash::MOD_MANIFEST)).is_file()
+    }
+}
+
+/// Puts the cooked files back that a cook which was killed (the launcher crashed, the power went) left set aside in
+/// `job`'s folder, when `assets/cooked` is missing: for a mod that may not be cooked soon. Nothing while a cook of the
+/// folder runs, or while it is `in_use` (another game that loads it runs).
+pub(crate) fn mend(job: &CookJob, in_use: &dyn Fn() -> bool) {
+    if left_over(&job.folder).is_empty() || std::fs::symlink_metadata(job.folder.join("assets/cooked")).is_ok() || in_use() {
+        return;
+    }
+    if let Ok(_held) = crate::state::lock_cook_folder(&job.folder, Duration::ZERO, &|| false, "a cook of it runs") {
+        let _ = put_back_cooked(&job.folder);
+    }
+}
+
+/// After a cook of a mod whose folder was deleted meanwhile: the empty folders its tool made there again go (never one
+/// that holds anything).
+pub(crate) fn clear_stub(job: &CookJob) {
+    if job.package.is_none() && !job.there() {
+        let assets = job.folder.join("assets");
+        let _ = std::fs::remove_dir(assets.join("cooked"));
+        if std::fs::remove_dir(&assets).is_ok() {
+            let _ = std::fs::remove_dir(&job.folder);
+        }
+    }
 }
 
 /// How one mod's cook ended ([`cook_mods`]).
@@ -1664,8 +1709,8 @@ pub fn cook_mods(install: &GameInstall, jobs: &[CookJob], tools: std::result::Re
 /// `refuse(job)` (a 32.25 review leftover): Some(why) leaves the mod as it is, not even unpacked, and records it as not
 /// cooked with that sentence. The launcher asks whether another game that shares the package's data folder runs
 /// ([`used_elsewhere`]) there: unpacking a package whose folder is not complete replaces that folder under the other
-/// game. `gave_way` (a background cook, [`crate::cook_ahead`]): a cook that `stop()` ended is not a failed cook, so
-/// its mod's record stays what it was (`Canceled`).
+/// game. `gave_way` (a background cook, [`crate::cook_ahead`]): a cook that `stop()` ended, that `refuse` refuses now, or
+/// whose mod was deleted meanwhile is not a failed cook, so its mod's record stays what it was (`Canceled`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn cook_mods_unless(install: &GameInstall, jobs: &[CookJob], tools: std::result::Result<Option<String>, String>,
                                refuse: &dyn Fn(&CookJob) -> Option<String>,
@@ -1714,7 +1759,7 @@ pub(crate) fn cook_mods_unless(install: &GameInstall, jobs: &[CookJob], tools: s
                 }
             },
         };
-        if !ok && gave_way && stop() {
+        if !ok && gave_way && (stop() || refuse(job).is_some() || !job.there()) {
             return Err(Error::new(ErrorCode::Canceled, "the cook was stopped"));
         }
         // The identity after the cook is the one before it: a cook writes only into assets/cooked. It is read again all

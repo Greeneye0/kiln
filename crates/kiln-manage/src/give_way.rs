@@ -12,7 +12,7 @@ use crate::util::LockedFile;
 use std::cell::Cell;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::marker::PhantomData;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// How long [`ask`] waits for a background cook to let go. A cook looks every tenth of a second, then only stops its
@@ -24,13 +24,16 @@ thread_local! {
     static BACKGROUND: Cell<u32> = const { Cell::new(0) };
 }
 
-fn file(place: &Path, ext: &str) -> Option<File> {
+fn lock_dir() -> PathBuf {
+    std::env::temp_dir().join("kiln-cook-locks")
+}
+
+fn file(dir: &Path, place: &Path, ext: &str) -> std::io::Result<File> {
     use sha2::Digest;
     let real = std::fs::canonicalize(place).unwrap_or_else(|_| place.to_path_buf());
-    let dir = std::env::temp_dir().join("kiln-cook-locks");
-    std::fs::create_dir_all(&dir).ok()?;
+    std::fs::create_dir_all(dir)?;
     let key = crate::hash::hex(&sha2::Sha256::digest(real.to_string_lossy().as_bytes())[..12]);
-    OpenOptions::new().create(true).truncate(false).read(true).write(true).open(dir.join(format!("{key}.{ext}"))).ok()
+    OpenOptions::new().create(true).truncate(false).read(true).write(true).open(dir.join(format!("{key}.{ext}")))
 }
 
 /// What [`ask`] holds: no background cook starts at its place while it lives.
@@ -48,12 +51,13 @@ pub fn ask(place: &Path) -> Asked {
     if BACKGROUND.get() > 0 {
         return nobody;
     }
-    let Some(want) = file(place, "want") else { return nobody };
+    let dir = lock_dir();
+    let Ok(want) = file(&dir, place, "want") else { return nobody };
     if want.lock_shared().is_err() {
         return nobody;
     }
     let want = LockedFile(want);
-    if let Some(run) = file(place, "run") {
+    if let Ok(run) = file(&dir, place, "run") {
         let start = Instant::now();
         while matches!(run.try_lock(), Err(TryLockError::WouldBlock)) && start.elapsed() < WAIT {
             std::thread::sleep(Duration::from_millis(20));
@@ -67,42 +71,60 @@ pub fn ask(place: &Path) -> Asked {
 /// thread that made it: what that thread locks itself asks nobody.
 #[derive(Debug)]
 pub struct Background {
+    dir: PathBuf,
     places: Vec<(LockedFile, File)>,
     _this_thread: PhantomData<*const ()>,
 }
 
+/// A look holds the file for a moment itself, and two background cooks (two games of one data folder, a second launcher)
+/// look at the same one: a file that is held is looked at again, a few milliseconds apart. Whoever asks holds it until
+/// the cook has let go.
 fn is_wanted(want: &File) -> bool {
-    match want.try_lock() {
-        Ok(()) => {
-            let _ = want.unlock();
-            false
+    for look in 0..4 {
+        if look > 0 {
+            std::thread::sleep(Duration::from_millis(5));
         }
-        Err(TryLockError::WouldBlock) => true,
-        Err(TryLockError::Error(_)) => false,
+        match want.try_lock() {
+            Ok(()) => {
+                let _ = want.unlock();
+                return false;
+            }
+            Err(TryLockError::WouldBlock) => {}
+            Err(TryLockError::Error(_)) => return false,
+        }
     }
+    true
 }
 
-/// Starts a background cook's work at `places`; None while someone asks for one of them (or the lock files cannot be
-/// made).
-pub fn background(places: &[&Path]) -> Option<Background> {
+/// Starts a background cook's work at `places`; None while someone asks for one of them. Err: the lock files cannot be
+/// made (a temp folder that is read-only, full or another user's): nobody could ask it off, so none runs, and trying
+/// again shortly helps nothing.
+pub fn background(places: &[&Path]) -> std::io::Result<Option<Background>> {
+    background_in(lock_dir(), places)
+}
+
+fn background_in(dir: PathBuf, places: &[&Path]) -> std::io::Result<Option<Background>> {
     BACKGROUND.set(BACKGROUND.get() + 1);
-    let mut held = Background { places: Vec::new(), _this_thread: PhantomData };
-    places.iter().all(|p| held.add(p)).then_some(held)
+    let mut held = Background { dir, places: Vec::new(), _this_thread: PhantomData };
+    for p in places {
+        if !held.add(p)? {
+            return Ok(None);
+        }
+    }
+    Ok(Some(held))
 }
 
 impl Background {
-    /// Works at one more place; false while someone asks for it.
-    pub fn add(&mut self, place: &Path) -> bool {
-        let (Some(run), Some(want)) = (file(place, "run"), file(place, "want")) else { return false };
-        if run.lock_shared().is_err() {
-            return false;
-        }
+    /// Works at one more place; false while someone asks for it. Err as [`background`].
+    pub fn add(&mut self, place: &Path) -> std::io::Result<bool> {
+        let (run, want) = (file(&self.dir, place, "run")?, file(&self.dir, place, "want")?);
+        run.lock_shared()?;
         let run = LockedFile(run);
         if is_wanted(&want) {
-            return false;
+            return Ok(false);
         }
         self.places.push((run, want));
-        true
+        Ok(true)
     }
 
     /// Someone asks for one of the places: the cook stops and lets go.
@@ -131,9 +153,9 @@ mod tests {
         let d = place("give-way-off");
         let asked = ask(d.path());
         // another thread: this one's background would not see its own ask any differently, the files say it
-        assert!(background(&[d.path()]).is_none());
+        assert!(background(&[d.path()]).unwrap().is_none());
         drop(asked);
-        let held = background(&[d.path()]).unwrap();
+        let held = background(&[d.path()]).unwrap().unwrap();
         assert!(!held.wanted());
     }
 
@@ -144,7 +166,7 @@ mod tests {
         let (up, ready) = std::sync::mpsc::channel();
         std::thread::scope(|s| {
             s.spawn(|| {
-                let held = background(&[d.path()]).unwrap();
+                let held = background(&[d.path()]).unwrap().unwrap();
                 up.send(()).unwrap();
                 while !held.wanted() {
                     std::thread::sleep(Duration::from_millis(10));
@@ -161,7 +183,7 @@ mod tests {
     #[test]
     fn a_background_cook_does_not_ask_itself_and_another_place_is_not_disturbed() {
         let (a, b) = (place("give-way-own"), place("give-way-other"));
-        let held = background(&[a.path()]).unwrap();
+        let held = background(&[a.path()]).unwrap().unwrap();
         let start = Instant::now();
         let _own = ask(a.path()); // its own thread: no wait, and nothing wanted
         assert!(start.elapsed() < Duration::from_secs(5) && !held.wanted());
@@ -171,5 +193,33 @@ mod tests {
             });
         });
         assert!(!held.wanted());
+    }
+
+    /// Two games of one data folder cook at the same time, or two launchers do: each looks whether somebody asks for the
+    /// folder, and neither takes the other's look for that.
+    #[test]
+    fn two_background_cooks_do_not_take_each_others_look_for_an_ask() {
+        let d = place("give-way-two");
+        std::thread::scope(|s| {
+            for _ in 0..2 {
+                s.spawn(|| {
+                    let held = background(&[d.path()]).unwrap().expect("nobody asks");
+                    let until = Instant::now() + Duration::from_secs(2);
+                    while Instant::now() < until {
+                        assert!(!held.wanted(), "stopped although nobody asked");
+                        std::thread::sleep(Duration::from_micros(500));
+                    }
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn lock_files_that_cannot_be_made_are_an_error_not_somebody_asking() {
+        let d = place("give-way-none");
+        let file = d.path().join("a-file");
+        std::fs::write(&file, b"").unwrap();
+        assert!(background_in(file.join("locks"), &[d.path()]).is_err());
+        assert_eq!(BACKGROUND.get(), 0);
     }
 }

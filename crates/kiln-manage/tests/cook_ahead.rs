@@ -50,13 +50,18 @@ while (ctl / (mod.name + '.hold')).exists() and time.time() < until:
 if (ctl / (mod.name + '.fail')).exists():
     print('error: the stand-in says no')
     sys.exit(1)
+if (ctl / (mod.name + '.spoil')).exists():
+    # its receipt names other bytes than are there: due again although it was cooked
+    spoiled = b'x'
+else:
+    spoiled = b''
 data = ('cooked ' + mod.name + ' ' + (mod / 'data.txt').read_text()).encode()
 (out / 'horse.blob').write_bytes(data)
 if os.environ.get('KILN_COOK_RECEIPT') == '1':
     receipts = game / 'kiln' / 'state' / 'cook-receipts'
     receipts.mkdir(parents=True, exist_ok=True)
     (receipts / (mod.name + '.json')).write_text(json.dumps({'format': 1, 'tool': 'modelcook', 'mod': str(mod),
-        'recipe': 'assets/cook.json', 'files': {'cooked/horse.blob': hashlib.sha256(data).hexdigest()}}))
+        'recipe': 'assets/cook.json', 'files': {'cooked/horse.blob': hashlib.sha256(data + spoiled).hexdigest()}}))
 print('ok: 1 file(s)')
 "#;
 
@@ -497,6 +502,186 @@ fn adding_a_mod_while_another_cooks_does_not_wait_for_the_cook() {
     });
     w.release("first");
     assert_eq!(cooked(&w.pass(&ahead)), mods(&[("first", true), ("second", true)]));
+}
+
+/// A mod that is due again right after its cook (something changes its cooked files, here a receipt that never fits)
+/// is not cooked at every wake: once by the background, then by Play as before.
+#[test]
+fn a_mod_a_cook_does_not_settle_is_not_cooked_at_every_wake() {
+    let Some(w) = world("unsettled") else { return };
+    let ahead = Ahead::default();
+    profile(&w.game, &["a"]);
+    put(w.ctl("a.spoil"), "");
+    assert_eq!(cooked(&w.pass(&ahead)), mods(&[("a", true)]));
+    assert!(cook::plan(&w.game).unwrap()[0].reason.is_some(), "still due");
+    for (n, id) in ["b", "c", "d"].into_iter().enumerate() {
+        // each wake finds something changed: only that is cooked
+        let ids: Vec<&str> = ["a", "b", "c", "d"][..n + 2].to_vec();
+        profile(&w.game, &ids);
+        assert_eq!(cooked(&w.pass(&ahead)), mods(&[(id, true)]));
+    }
+    assert_eq!(w.runs(), ["a", "b", "c", "d"]);
+    // a new version of it is another matter
+    write_mod(&w.game, "a", "two");
+    assert_eq!(cooked(&w.pass(&ahead)), mods(&[("a", true)]));
+}
+
+/// The cook's record cannot be written (a read-only or full game folder): said, and not cooked again at every wake.
+#[test]
+fn a_record_that_cannot_be_written_does_not_repeat_the_cook() {
+    let Some(w) = world("no-record") else { return };
+    let ahead = Ahead::default();
+    profile(&w.game, &["a"]);
+    put(w.game.path.join("kiln/state/cooked.json/in-the-way"), ""); // a folder where the record goes
+    assert!(matches!(w.pass(&ahead).stop, Stop::Failed(_)));
+    for n in 0..3 {
+        write_mod(&w.game, "zz", &format!("{n}")); // something changed: the plan is read again
+        profile(&w.game, &["a"]);
+        assert_eq!(w.pass(&ahead).stop, Stop::Done);
+    }
+    assert_eq!(w.runs(), ["a"]);
+}
+
+/// Another profile while a mod cooks: its copy of the same mod is another folder, and is cooked too.
+#[test]
+fn the_same_mod_in_another_profiles_folder_is_cooked_there_too() {
+    let Some(w) = world("other-profile") else { return };
+    let ahead = Ahead::default();
+    profile(&w.game, &["a"]);
+    let theirs = w.game.path.join("kiln/profiles/q/kiln/a");
+    kiln_manage::util::copy_tree(&folder(&w.game, "a"), &theirs).unwrap();
+    let switch = || put(w.game.path.join("kiln/profile.json"), &json!({ "format": 1, "id": "q", "generation": 1,
+        "mods": { "kiln": [{ "id": "a", "path": "profiles/q/kiln/a", "enabled": true }] } }).to_string());
+    w.hold("a");
+    std::thread::scope(|s| {
+        let round = s.spawn(|| w.pass(&ahead));
+        w.started("a");
+        switch();
+        w.release("a");
+        assert_eq!(cooked(&round.join().unwrap()), mods(&[("a", true), ("a", true)]));
+    });
+    assert_eq!(std::fs::read_to_string(theirs.join("assets/cooked/horse.blob")).unwrap(), "cooked a one");
+}
+
+/// The player deletes the mod's folder by hand while it cooks: no failed cook is said or recorded, no empty folder is
+/// left, and the same mod installed again is cooked.
+#[test]
+fn a_mod_deleted_by_hand_while_it_cooks_is_no_failed_cook() {
+    let Some(w) = world("deleted") else { return };
+    let ahead = Ahead::default();
+    profile(&w.game, &["a"]);
+    w.hold("a");
+    std::thread::scope(|s| {
+        let round = s.spawn(|| w.pass(&ahead));
+        w.started("a");
+        std::fs::remove_dir_all(folder(&w.game, "a")).unwrap();
+        w.release("a");
+        let r = round.join().unwrap();
+        assert_eq!((r.stop, r.run.mods.len()), (Stop::Asked, 0));
+    });
+    assert!(!folder(&w.game, "a").exists());
+    assert!(!w.game.path.join("kiln/state/cooked.json").exists());
+    assert_eq!(cooked(&w.pass(&ahead)), mods(&[]));
+    write_mod(&w.game, "a", "one");
+    assert_eq!(cooked(&w.pass(&ahead)), mods(&[("a", true)]));
+}
+
+/// A cook that was killed left the old cooked files set aside. A mod the background does not cook now gets them back.
+#[test]
+fn what_a_killed_cook_left_aside_is_put_back_though_the_mod_is_not_cooked() {
+    let Some(w) = world("killed") else { return };
+    profile(&w.game, &["a"]);
+    assert_eq!(cooked(&w.pass(&Ahead::default())), mods(&[("a", true)]));
+    write_mod(&w.game, "a", "two");
+    put(w.ctl("a.fail"), "");
+    assert_eq!(cooked(&w.pass(&Ahead::default())), mods(&[("a", false)]));
+    let assets = folder(&w.game, "a").join("assets");
+    let aside = assets.join(".kiln-cooked-prev-0123456789ab");
+    std::fs::create_dir(&aside).unwrap();
+    std::fs::rename(assets.join("cooked"), aside.join("cooked")).unwrap();
+    assert!(cooked(&w.pass(&Ahead::default())).is_empty(), "a failed cook is not repeated");
+    assert_eq!(blob(&w.game, "a").as_deref(), Some("cooked a one"));
+}
+
+/// Finding a Python can take seconds (the first time the tools are unpacked too): nobody waits for that.
+#[cfg(unix)]
+#[test]
+fn nobody_waits_while_the_tools_are_looked_for() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(mut w) = world("locate") else { return };
+    let real = kiln_manage::cooktools::locate(&w.locate).unwrap().python.program;
+    let slow = w.root.0.join("bin/python3");
+    let (looking, go) = (w.ctl("looking"), w.ctl("go"));
+    put(w.ctl("x"), "");
+    put(slow.clone(), &format!("#!/bin/sh\n: > '{}'\nn=0\nwhile [ ! -e '{}' ] && [ $n -lt 80 ]; do sleep 0.1; n=$((n+1)); done\nexec '{}' \"$@\"\n",
+        looking.display(), go.display(), real.display()));
+    std::fs::set_permissions(&slow, std::fs::Permissions::from_mode(0o755)).unwrap();
+    w.locate.python = Some(slow);
+    let ahead = Ahead::default();
+    profile(&w.game, &["a"]);
+    std::thread::scope(|s| {
+        let round = s.spawn(|| w.pass(&ahead));
+        wait_for("the Python to be asked", || looking.is_file());
+        let since = Instant::now();
+        drop(state::lock_game(&w.game.path, Duration::ZERO, &|| false).expect("never refused"));
+        drop(kiln_manage::quick::hold(&w.dirs).unwrap());
+        assert!(since.elapsed() < Duration::from_secs(2), "waited {:?}", since.elapsed());
+        put(go.clone(), "");
+        assert_eq!(cooked(&round.join().unwrap()), mods(&[("a", true)]));
+    });
+}
+
+/// The player is in another install of the game: no cook beside it, and one that runs stops.
+#[cfg(target_os = "linux")]
+#[test]
+fn another_games_client_stops_the_cook_too() {
+    let Some(w) = world("other-client") else { return };
+    let other = game_at(&w.root.0, "other");
+    kiln_manage::game::write_record(&w.dirs, &w.game, None).unwrap();
+    kiln_manage::game::write_record(&w.dirs, &other, None).unwrap();
+    let ahead = Ahead::default();
+    profile(&w.game, &["a"]);
+    w.hold("a");
+    let exe = other.path.join("enshrouded.exe");
+    std::fs::copy("/bin/sleep", &exe).unwrap();
+    std::thread::scope(|s| {
+        let round = s.spawn(|| w.pass(&ahead));
+        w.started("a");
+        let mut game = std::process::Command::new(&exe).arg("60").current_dir(&other.path).spawn().unwrap();
+        let r = round.join().unwrap();
+        let _ = game.kill();
+        let _ = game.wait();
+        assert_eq!((r.stop, r.run.mods.len()), (Stop::Running, 0));
+    });
+    w.release("a");
+    assert_eq!(cooked(&w.pass(&ahead)), mods(&[("a", true)]));
+}
+
+/// The background cook does not answer (a disk that hangs): Cancel lets the player go on after a while.
+#[test]
+fn a_canceled_play_does_not_wait_for_ever() {
+    let Some(w) = world("stuck") else { return };
+    let ahead = Ahead::default();
+    profile(&w.game, &["a"]);
+    let (stuck, free) = (std::sync::atomic::AtomicBool::new(false), std::sync::atomic::AtomicBool::new(false));
+    use std::sync::atomic::Ordering::SeqCst;
+    std::thread::scope(|s| {
+        let round = s.spawn(|| ahead.pass(&w.dirs, &w.game, &w.locate, &mut |_, _, _, _| {
+            stuck.store(true, SeqCst);
+            let until = Instant::now() + Duration::from_secs(40);
+            while !free.load(SeqCst) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }, &|| false));
+        wait_for("the round to hang", || stuck.load(SeqCst));
+        let since = Instant::now();
+        let joined = ahead.join(&mut |_, _, _, _| {}, &|| true);
+        let took = since.elapsed();
+        free.store(true, SeqCst);
+        assert!(joined.cooked.is_empty());
+        assert!(took < Duration::from_secs(20), "waited {took:?}");
+        assert_eq!(round.join().unwrap().stop, Stop::Canceled);
+    });
 }
 
 /// Measures what a wake costs when nothing is due: ten cookable mods of 100 files of 100 KiB each (100 MiB).
