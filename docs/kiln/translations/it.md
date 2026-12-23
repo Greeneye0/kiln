@@ -12,7 +12,8 @@ Below: the choices the translation made, its glossary, and what a native speaker
 it-IT loca table (read from an installed client's `enshrouded.kfc`, the same texts Kiln reads at runtime): the
 "(game)" rows below are the game's wording; change them only if the game changes them.
 
-Files: `launcher/src/i18n/it.json` (7,321 texts) and `runtime/locales/it.json` (1,469 texts), every English text.
+Files: `launcher/src/i18n/it.json` (9,768 texts as of 2026-12-23) and `runtime/locales/it.json` (1,469 texts as of
+2026-12-06), every English text.
 These file totals count each plural form separately.
 `language.name`: "Italiano". Supplied plural forms: `one`, `other`. Italian's CLDR `many` (whole millions in the
 launcher) uses the same wording as `other`, which Kiln uses as the fallback; decimals also use `other`.
@@ -96,6 +97,7 @@ Buttons use the imperative ("Salva", "Aggiorna"); status lines use past particip
 | Power (Steam Deck menu) | On/Off | Steam `steamui/localization/steamui_italian-json.js`: `Power` |
 | Add a Non-Steam Game to My Library | Aggiungi un gioco non di Steam alla Libreria... | Steam `public/steamui_italian.txt`: `Steam_menu_AddShortcut` |
 | Add Selected Programs | Aggiungi i programmi scelti | Steam `public/steamui_italian.txt`: `steam_addshortcuts_AddSelectedPrograms` |
+| Add a game; Add a Non-Steam Game | Aggiungi un gioco; Aggiungi gioco non di Steam | Steam: the Library's button and its entry (`Steam_AddNonSteamGame`), checked 2026-12-23 |
 | team (admin, PvP) | squadra; leader = capo | "Squadre e PvP", "/team" commands keep their English names |
 | friendly fire | fuoco amico | |
 | safe zone / PvP zone | zona sicura / zona PvP | |
@@ -125,6 +127,19 @@ Buttons use the imperative ("Salva", "Aggiorna"); status lines use past particip
 | toast (notice) | notifica | |
 | (launcher) drawing / renderer | disegno / renderer | "Questo avvio disegna senza GPU" |
 | developer tools | strumenti per sviluppatori | |
+| Runtime (the launcher's page) | Runtime | "in Runtime", "nella pagina Runtime"; no other word for the page |
+| part (of Kiln's runtime) | componente | the Runtime page's column and "Parts missing" say "Parti" |
+| part (of a server character's profile) | parte | |
+| server characters | personaggi del server | |
+| starting profile; "Starter {n}" | profilo di partenza; "Base {n}" | "fresh" is a profile's name: «fresh» |
+| capture (a character, a profile) | acquisire | |
+| Keep / Reset / Set (the rule for a part of a character) | Tieni / Azzera / Imposta | |
+| lock a mod setting; Locked for players | bloccare; Bloccate per i giocatori | base objects stay "chiudere a chiave" |
+| integration (between mods); member (of a community library) | integrazione; membro | |
+| wire (a protocol's version) | formato di rete | |
+| notice (the launcher's live strip) | avviso | |
+| release notes | note sulla versione | |
+| voiceover | voci fuori campo | |
 
 The Steam labels above and "Opzioni di avvio" (Launch Options) were checked against the installed client's Italian
 UI resources on 2026-12-06; they quote Steam's wording rather than translating the English labels literally.
@@ -139,6 +154,9 @@ UI resources on 2026-12-06; they quote Steam's wording rather than translating t
 - `checks.verdict` PASS / FAIL as "OK" / "KO" (short, common in Italian test talk).
 - English `servers.head.stoppedKiln` / `stopped` look cut ("Start runs it ."): translated as written, without the stray space.
 - Two texts were reworded only to pass the link check (the checker reads "file:" as a URL scheme): `settings.upscalers.gameRunning`, `community.send.check.zipHint`, and in game `catalog.file.unreadable`, `shroudforge.files_unreadable`. Avoid writing "file:" in future edits.
+- **New on 2026-12-23 (machine drafts)**: look first at "Tieni / Azzera / Imposta" on a server character's parts,
+  "formato di rete" for a protocol's wire version, "voci fuori campo" for voiceover, and "Potenziamenti", which names
+  both a character's buffs and an item's upgrades (the game's word for both).
 - **New on 2026-12-06 (machine drafts; reviewed against English and game texts, not yet by a native speaker)**: the admin pages for teams and PvP, bases and locks, raids,
   spawners and places (`admin.teams.*`, `admin.bases.*`, `admin.raids.*`, `admin.spawners.*`, zone shapes), the
   servers overview, list, activity and wizard, the settings sections and search, and in game the settings, tools,
@@ -150,7 +168,11 @@ UI resources on 2026-12-06; they quote Steam's wording rather than translating t
   quotes the area name in «» so every area word fits one sentence.
 
 ## Not translated yet
-None on 2026-12-06: the texts English had gained since this translation (1,173 launcher texts, mostly the newer admin
+None on 2026-12-23: the 296 launcher texts added since 2026-12-06 (server characters, locked settings, the live notice
+strip, a mod's declared integrations, runtime parts) were filled with machine drafts that follow this glossary, and
+`runtime.part.admin`, whose English had changed, was translated again.
+
+Before that, none on 2026-12-06: the texts English had gained since this translation (1,173 launcher texts, mostly the newer admin
 pages: bases, teams, raids, spawners, the servers overview and activity; 455 in game, mostly the settings, tools,
 server, mods, keys and conflicts pages; a plural group counted as one) were filled the same day with machine drafts
 that follow this glossary. Texts added to English later show in English until someone adds them;
@@ -170,5 +192,7 @@ Italian runs longer; most are under ~130%, these are clearly over and worth a lo
 - `shell.serverNav.combat` / `admin.pages.combat` "Combattimento"
 - `settings.graphics.labels.dlssScale` "Dimensione di rendering DLSS"
 - `shell.drop.dropsUnavailable` / `ui.dropZone.dropsUnavailable` "Trascinamento file non disponibile"
+- `shell.serverNav.serverCharacters` "Personaggi del server", `admin.locks.tabLocks` "Bloccate per i giocatori",
+  `liveNotice.pillNexusUpdate` "NUOVA VERSIONE SU NEXUS", `servers.characters.equipment` "Equipaggiamento"
 - In game: `mods.details.load_order` "ORDINE DI CARICAMENTO", `checks.key.pass` "Segna come superato il controllo in corso"
 - Deck tab `deck.app.tabs.settings` shortened to "Impostaz." and `addMods` to "Aggiungi" to fit.
