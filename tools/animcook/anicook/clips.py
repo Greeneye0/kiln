@@ -6,6 +6,7 @@ import struct
 import uuid
 
 from kfc import anim
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 
 from .gltfdoc import Doc, compose, qinv, qmul, qnorm, qrot, to_game
 from .skeleton import SYNTHETIC_ROOT

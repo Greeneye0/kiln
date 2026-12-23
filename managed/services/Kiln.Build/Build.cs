@@ -261,28 +261,34 @@ public static partial class Build
     }
 
     private static readonly object WaitLock = new();
-    private static List<TaskCompletionSource> _waiting = [];
+    private static List<Action> _waiting = [];
     private static IDisposable? _waitTick;
 
-    // Completes at the next service tick (tick thread, no mod context): Kiln's own code has no mod scheduler to wait on.
-    internal static Task NextServiceTick()
+    // Runs action on the next service tick (tick thread, no mod context, no SynchronizationContext capture).
+    internal static void OnNextServiceTick(Action action)
     {
-        var next = new TaskCompletionSource();
         lock (WaitLock)
         {
-            _waiting.Add(next);
+            _waiting.Add(action);
             _waitTick ??= ServiceTick.Add("kiln.build waits", static (in TickInfo _) =>
             {
-                List<TaskCompletionSource> due;
+                List<Action> due;
                 lock (WaitLock)
                 {
                     if (_waiting.Count == 0) return;
                     due = _waiting;
                     _waiting = [];
                 }
-                foreach (var w in due) w.TrySetResult();
+                foreach (var w in due) w();
             });
         }
+    }
+
+    // Completes at the next service tick (tick thread, no mod context): Kiln's own code has no mod scheduler to wait on.
+    internal static Task NextServiceTick()
+    {
+        var next = new TaskCompletionSource();
+        OnNextServiceTick(() => next.TrySetResult());
         return next.Task;
     }
 
@@ -491,8 +497,18 @@ public static partial class Build
             sh.OriginMod = new NativeStr { Ptr = ob, Len = (nuint)originBytes.Length };
             rc = BuildNative.By(t, out var owner) is var by && by != null ? by->RunShapeBy(owner, &sh, &r) : t->RunShape(&sh, &r);
         }
+        // Only these operations can open cells (Replace turns unpainted building blocks to air in shapes.cpp); one that
+        // faulted may have opened some before it did (RecentCuts.cs). A dry run opens nothing.
+        var opens = (o.Flags & BuildFlags.DryRun) == 0 && op is ShapeOp.Dig or ShapeOp.Flatten or ShapeOp.Smooth or ShapeOp.Replace;
+        if (rc == BuildNative.Internal && opens) RecentCuts.Note(box);
         var result = ToResult(rc, &r, box);
-        if (entry is not null && before is not null && result.Changed) entry.AddCells(box, before, Read(box));
+        if (entry is not null && before is not null && result.Changed)
+        {
+            var after = Read(box);
+            if (opens) RecentCuts.Note(box, after, default, before);  // before the history takes the arrays over
+            entry.AddCells(box, before, after);
+        }
+        else if (result.Changed && opens) RecentCuts.Note(box);
         Finish(kind, box, o, result, entry);
         return result;
     }
@@ -534,11 +550,13 @@ public static partial class Build
         BuildNative.Result r;
         r.Size = (uint)sizeof(BuildNative.Result);
         // the guard: after the BuildEditingEvent handlers, and nothing that runs a mod's code between it and the commit
+        var was = before;  // what was there, when this call read it
         if (!expected.IsEmpty)
         {
             var now = before;
             if (now is null && !TryRead(box, out now)) return NotLoaded(box);
             if (!Unchanged(now, expected, mask)) return Stale(box);
+            was = now;
         }
         int rc;
         fixed (Voxel* c = cells)
@@ -550,6 +568,10 @@ public static partial class Build
             w.OriginMod = new NativeStr { Ptr = ob, Len = (nuint)originBytes.Length };
             rc = BuildNative.By(t, out var owner) is var by && by != null ? by->WriteCellsBy(owner, &w, &r) : t->WriteCells(&w, &r);
         }
+        // The cells this write opened, for a water call that follows (RecentCuts.cs); a faulted one may have opened some.
+        const uint Nothing = BuildNative.RZone | BuildNative.RBase | BuildNative.RNotLoaded | BuildNative.RDryRun;
+        if ((o.Flags & BuildFlags.DryRun) == 0 && (rc == BuildNative.Internal || r.CellsChanged > 0 && (r.Flags & Nothing) == 0))
+            RecentCuts.Note(box, cells, mask, was);
         // A native block writer can fail after committing some blocks. New grouped/job callers must retain that
         // slice too, before ToResult throws, or a cancel would lose precisely the partially written cells.
         if (rc == BuildNative.Internal && entry is not null && before is not null && o.Transaction is { } transaction)

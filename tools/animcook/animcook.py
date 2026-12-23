@@ -32,6 +32,7 @@ sys.path.insert(0, str(HERE.parent / "modelcook"))
 
 from cook.gltf import GltfError  # noqa: E402
 from kfc import anim  # noqa: E402
+from kfc.adding import sum  # noqa: E402  # match Python 3.14 float rounding across 3.10+
 from kfc.archive import Kfc  # noqa: E402
 from kfc.refl import TypeDb  # noqa: E402
 

@@ -14,6 +14,7 @@ bind matrices stay places in the body. docs/kiln/modding/animations.md "Foot sol
 import copy
 import math
 
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.animgraph import STATE_INPUT
 from kfc.util import fnv1a32
 

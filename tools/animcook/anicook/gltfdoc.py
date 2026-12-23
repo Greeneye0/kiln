@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from cook.gltf import GltfError, _accessor, _load  # tools/modelcook
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 
 
 def to_game(t, q, s):

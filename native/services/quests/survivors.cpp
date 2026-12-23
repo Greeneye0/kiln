@@ -372,6 +372,7 @@ struct Req {
     KilnEntity spawned = 0, moved_entity = 0;
     uint64_t spawn_ms = 0, spawn_step = 0;
     bool reset_sent = false;
+    bool stood_at_place = false;
     // beds
     KilnEntity npc = 0, old_bed = 0, displaced = 0;
     KilnSurvivorState displaced_before{};
@@ -635,6 +636,7 @@ void step_summon(Req& r, uint64_t now, uint64_t step) {
             if (home_of(ents[0], &home) && distance(home, want) <= 0.05 && W->position(ents[0], &pos) == KILN_OK &&
                 distance(pos, want) <= 1.0) {
                 r.moved_entity = ents[0];
+                r.stood_at_place = true;
                 r.stage = 12;
                 return;
             }
@@ -689,7 +691,6 @@ void step_summon(Req& r, uint64_t now, uint64_t step) {
             if (C->npc_command(&c) == KILN_OK) r.reset_sent = true;
         }
         r.stage = 12;
-        return;
     }
     if (r.stage == 12) {
         g_ent_step = ~0ull;
@@ -698,7 +699,9 @@ void step_summon(Req& r, uint64_t now, uint64_t step) {
         KilnVec3 home{}, pos{};
         const bool alive = W->exists(e) && ents.size() == 1 && ents[0] == e;
         const bool home_ok = alive && home_of(e, &home) && distance(home, want) <= 0.05;
-        const bool pos_ok = alive && W->position(e, &pos) == KILN_OK && distance(pos, want) <= 1.0;
+        const bool pos_now = alive && W->position(e, &pos) == KILN_OK && distance(pos, want) <= 1.0;
+        if (home_ok && pos_now) r.stood_at_place = true;
+        const bool pos_ok = pos_now || r.stood_at_place;
         const bool settled = !r.spawned || (now - r.spawn_ms >= 3000 && step >= r.spawn_step + 2);
         RosterEntry cur;
         const bool unlocked = roster_at(r.roster.index, &cur) && (cur.npc.unlock.id == 0 || cur.npc.unlocked == 1);

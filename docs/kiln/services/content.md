@@ -104,6 +104,16 @@ too.
   `structures`, `Content.RegisterSection`), new items and recipes from `add` lists, and the `registry` section.
 - The content generation grows by one, so the [content sync](../sync.md) sends joined Kiln clients the new state, and
   `Content.OnReady` handlers and `ContentReadyEvent` run again (`Reload` true), as after any pack reload.
+- **Timing after `Mods.ReloadAsync` / `Mods.UnloadAsync`:** those tasks complete as soon as Kiln.Host has reloaded or
+  unloaded the mod's assembly. `kiln.content` re-applies data packs on its next world `Pre` tick, after which
+  `ContentReadyEvent` (`Reload` true) and `Content.OnReady` run. Wait for that event before reading reloaded pack fields
+  or item names.
+- **Added items on reload and unload:** an `items.add` item redefined in a reloaded pack answers with its new name and
+  description at the next ask once packs have re-applied. If its pack or mod is unloaded, the item is marked orphaned
+  and stays registered — and keeps its name and description in `Items.DisplayName` / `DisplayNameIn` / `DescriptionIn` —
+  until the process restarts so saved stacks stay named. A `registry` section's `add` / `remove` entries (including an
+  added item's texts) are `GameStart`-only: changing or removing them on a live reload reports `RestartRequired` and
+  keeps the start-time entry and texts until restart ([registries README](../modding/registries/README.md#entry-add-and-remove-gamestart-only)).
 - A reload of a mod without data packs re-applies nothing. Its own `Content.OnReady` handlers still run once for the new
   load (`Reload` false, no other mod's handler runs), at the next tick or the one after while kiln.content checks that no
   packs apply.
@@ -994,10 +1004,12 @@ collectors; both prepare before the game's entry point:
 - **Deterministic ids**: `id = FNV-1a(GUID)`. Two definitions with the same id, or a definition whose id or debug name
   is a game item's, are refused for that world (logged, `State` `error`).
 - **Mod unload** (Forge's missing mappings): the items stay registered until the process ends, so stacks of them in
-  inventories and chests stay valid and are never cut; the recipes leave their station's list (no longer listed or
-  craftable; their ids still resolve). Lab: `unload newcontent-test` → "item Kiln_Test_Emberblade stays registered
-  until the server restarts (saved stacks are kept)", "recipe … taken off its station". **Reload**: the same GUIDs
-  registered again are adopted (`State` `adopted`) and the recipes listed again. A pack's definitions follow the pack.
+  inventories and chests stay valid and are never cut; they also keep their names and descriptions in
+  `Items.DisplayName`, `DisplayNameIn` and `DescriptionIn` until restart so those stacks stay named. The recipes leave
+  their station's list (no longer listed or craftable; their ids still resolve). Lab: `unload newcontent-test` → "item
+  Kiln_Test_Emberblade stays registered until the server restarts (saved stacks are kept)", "recipe … taken off its
+  station". **Reload**: the same GUIDs registered again are adopted (`State` `adopted`) and the recipes listed again. A
+  pack's definitions follow the pack.
 - **Redefinition** (same GUID, other values, e.g. a reload with a changed mod): a new clone is built and the
   registries are re-pointed at it; the old memory stays valid. Field layers other mods had on the old clone are lost
   until their next application.

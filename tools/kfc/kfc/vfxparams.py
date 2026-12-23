@@ -18,6 +18,8 @@ when its rows come out the same, "svn=<old>,<new>" in the header keeps the catal
 import struct
 from functools import reduce
 
+from .adding import sum  # match Python 3.14 float rounding across 3.10+
+
 # Names the game hashes for its parameters. A hash with no name here stays a hash ("#1a2b3c4d"); the server takes
 # either. Recovered by hashing: docs/re/vfx.md 2.6 lists the common ones.
 NAMES = """

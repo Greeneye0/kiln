@@ -725,13 +725,16 @@ public static partial class Build
             }
             if (rc != BuildNative.Ok && rc != BuildNative.Internal) Check(rc, "apply patches");
             var done = (int)Math.Min(r.Done, (uint)count);
-            if (entry is not null)
-                for (var i = 0; i < done; i++)
-                {
-                    var was = before.AsSpan(i * per, per);
-                    var now = after.AsSpan(i * per, per);
-                    if (!was.SequenceEqual(now)) entry.AddCells(BlockBox(origins, i, edge), was.ToArray(), now.ToArray());
-                }
+            for (var i = 0; i < done; i++)
+            {
+                var was = before.AsSpan(i * per, per);
+                var now = after.AsSpan(i * per, per);
+                if (was.SequenceEqual(now)) continue;
+                RecentCuts.Note(BlockBox(origins, i, edge), now, default, was);
+                entry?.AddCells(BlockBox(origins, i, edge), was.ToArray(), now.ToArray());
+            }
+            // the block the writer faulted at may hold cells it opened
+            if (rc == BuildNative.Internal && r.At < (uint)count) RecentCuts.Note(BlockBox(origins, (int)r.At, edge));
             var kept = (r.Flags & BuildNative.RKept) != 0;
             if (rc == BuildNative.Internal)
             {
