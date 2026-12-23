@@ -76,6 +76,7 @@ public sealed unsafe class MapPinSizeTests : MapTestBase, IDisposable
     [InlineData(-0.5)]
     [InlineData(double.NaN)]
     [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
     [InlineData(1e39)]
     [InlineData(1e-50)]
     public void A_bad_scale_is_an_argument_error_and_sets_nothing(double scale)
@@ -124,8 +125,12 @@ public sealed unsafe class MapPinSizeTests : MapTestBase, IDisposable
     [Fact]
     public void A_late_call_sets_nothing()
     {
-        LateCalls.LateCall(Mod("pins.late", 93), () => MapPinSize.SetScale(0.5), () => $"sent={_sent.Count}",
-            refused: LateCalls.IsUnloadingRefusal);
+        var mod = Mod("pins.late", 93);
+        LateCalls.LateCall(mod, () => MapPinSize.SetScale(0.5).Dispose(), () => $"sent={_sent.Count}",
+            LateCallShapes.OnTick | LateCallShapes.DeadOnWorker,
+            e => e is KilnUnavailableException && e.Message.Contains("is unloading", StringComparison.Ordinal));
+        LateCalls.LateCall(mod, () => MapPinSize.SetScale(0.5).Dispose(), () => $"sent={_sent.Count}",
+            LateCallShapes.NullUnderFlow, static _ => false);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
@@ -142,10 +147,16 @@ public sealed unsafe class MapPinSizeTests : MapTestBase, IDisposable
         Assert.Equal(48, (int)Marshal.OffsetOf<MapNative.MarkersTable>(nameof(MapNative.MarkersTable.PinScale)));
         MapNative.MarkersTable table = default;
         table.Header.Version = 4;
-        table.Header.Size = 56;
+        table.Header.Size = (uint)MapNative.MarkersV4Size;
         table.SetPinScale = &Set;
         table.PinScale = &Get;
         Assert.True(MapNative.V4(&table) == &table);
+        table.Header.Version = 5;  // future v5 table: v4 prefix still valid
+        table.Header.Size = (uint)MapNative.MarkersV4Size + 8;
+        Assert.True(MapNative.V4(&table) == &table);
+        table.Header.Version = 4;  // short size
+        table.Header.Size = (uint)MapNative.MarkersV3Size;
+        Assert.True(MapNative.V4(&table) == null);
         table.Header.Version = 3;  // kiln-markers up to 33.x
         table.Header.Size = (uint)MapNative.MarkersV3Size;
         Assert.True(MapNative.V4(&table) == null);

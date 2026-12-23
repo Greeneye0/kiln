@@ -13,6 +13,7 @@ namespace Kiln;
 /// session. Since 1.0.0.</summary>
 /// <remarks>
 /// <para>Experimental (KILNX002): not yet seen in a game.</para>
+/// <para>The pin's hover and click area does not follow the drawn size.</para>
 /// <para>Capability: <c>markers.map_pin_size</c> (<see cref="Available"/>: kiln-markers' hook on the game's map pin draw,
 /// on measured game builds). After Worst Map (GreeneyeDS, worst-map-mod-enshrouded, MIT).</para>
 /// </remarks>

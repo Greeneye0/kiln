@@ -49,3 +49,8 @@ static Kiln.MapTerrain.ReadHeights(Kiln.MapWorldBounds area, int columns, int ro
 static Kiln.MapTerrain.UnavailableReason.get -> string!
 *REMOVED*[KILNX002]static Kiln.MapTerrain.World.get -> Kiln.MapWorldBounds
 static Kiln.MapTerrain.World.get -> Kiln.MapWorldBounds
+[KILNX002]Kiln.MapPinSize
+[KILNX002]static Kiln.MapPinSize.Available.get -> bool
+[KILNX002]static Kiln.MapPinSize.Scale.get -> double
+[KILNX002]static Kiln.MapPinSize.SetScale(double scale) -> System.IDisposable!
+[KILNX002]static Kiln.MapPinSize.UnavailableReason.get -> string!

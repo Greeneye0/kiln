@@ -266,8 +266,10 @@ internal static unsafe class MapNative
         public double X, Y, Z;
     }
 
-    /// <summary>kiln.markers.map's table size with its v2 members, and with its v3 member.</summary>
-    public static readonly int MarkersV2Size = sizeof(ServiceHeader) + 3 * sizeof(nint), MarkersV3Size = sizeof(ServiceHeader) + 4 * sizeof(nint);
+    /// <summary>kiln.markers.map's table size with its v2, v3 and v4 members.</summary>
+    public static readonly int MarkersV2Size = sizeof(ServiceHeader) + 3 * sizeof(nint),
+        MarkersV3Size = sizeof(ServiceHeader) + 4 * sizeof(nint),
+        MarkersV4Size = sizeof(ServiceHeader) + 6 * sizeof(nint);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct GameRowDetail
@@ -294,7 +296,7 @@ internal static unsafe class MapNative
 
     // Exercises the size check with old and new tables in the host tests.
     internal static MarkersTable* V4(MarkersTable* t) =>
-        t != null && t->Header.Version >= 4 && t->Header.Size >= sizeof(MarkersTable) && t->SetPinScale != null && t->PinScale != null
+        t != null && t->Header.Version >= 4 && t->Header.Size >= MarkersV4Size && t->SetPinScale != null && t->PinScale != null
             ? t : null;
 
     private static Table* _table;
