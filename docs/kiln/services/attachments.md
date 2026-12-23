@@ -41,6 +41,9 @@ server-wide availability. A voluntary end needs no landing spot. A forced end ca
 nearby. While the creature is in the air a forced end protects the fall instead of placing them (since
 0.2.0-dev.33.28). See [getting off](ride-seats.md#getting-off).
 
+A seated player stays in their own game's prediction when they or their mount are moved far in one step and they stay
+seated (since 0.2.0-dev.33.28): the server goes by where the seat holds them, not by where the move aimed.
+
 Native callers: since 0.2.0-dev.33.28 `kiln.attachments` also has `end_as` (offset 72; the table is 80 bytes). `0` is the ordinary
 end, `1` a safe fall (no fall damage until they stand, swim or hang on something; in the air a rider who is stuck in
 something is placed) and `2` lets go with no protection. A
