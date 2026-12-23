@@ -447,14 +447,18 @@ private void Calm(EntityId horse)
   ([materials](../modding/materials.md)). `Tint` shows at any hour.
 - **A material, or this?** The material's `emissive` and `tint` are cooked into the model and are the same on every
   creature that uses it. `SetModelColors` is for one creature, and can change while it lives.
+- **`SetHeldGlow`, or this?** [`Visuals.SetHeldGlow`](#held-weapon-mesh-glow-since-020-dev3310) puts a light of any
+  colour and strength on the weapon in somebody's hand, also on plain steel. `SetModelColors` adds no light: it turns down
+  what the creature's own material gives off, and leaves what the creature holds alone. Both work at the same time.
 - **How often to call.** Call it when something changes, or every step if that is easier: a client is sent at most about
   four changes a second for one creature and eases between them. For a value that follows speed, four calls a second with
   `FadeSeconds = 0.25f` look smooth. For a glow that swells and falls, do not call at all: `Pulse` beats on every client
   by itself.
 - **How long.** Until `ClearModelColors`, its `Duration`, the mod's unload, or the creature is gone; a dead creature's
   body keeps it. A later entity with the same id does not get it. Nothing is saved: set it again after a load.
-- **Two mods on one creature.** The higher `Priority` shows, at the same priority the later call; when it ends the other
-  one comes back, eased. `Visuals.ModelColorsOf` says what shows and whether it is the calling mod's.
+- **Two mods on one creature.** The higher `Priority` shows, at the same priority the later call (what shows is
+  worked out once a step, so two mods that both call every step do not make it flicker); when it ends the other one comes
+  back, eased. `Visuals.ModelColorsOf` says what shows and whether it is the calling mod's.
 - It colours the creature's own model, all of it at once (there is no choosing one material). Not a player's or a
   villager's body, and not the things attached to the creature (a saddle that is an attachment keeps its own look). Chests
   and stations are drawn by the same system as creatures and should take it too; plain props and voxel builds do not. Read
