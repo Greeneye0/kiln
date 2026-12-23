@@ -765,7 +765,8 @@ typedef struct KilnCreaturesApi {
      *   the server's value for the same number. One value per owner, creature and number; of two owners the one that began
      *   to show it last wins. It ends with graph_input_hide, with `owner`, with the creature and with the client world.
      *   KILN_OK; KILN_ERR_INVALID_ARGUMENT (owner, entity or input 0, a value that is not finite), KILN_ERR_REVOKED,
-     *   KILN_ERR_NOT_FOUND (this screen has no such creature), KILN_ERR_UNAVAILABLE (no game client, or this build has no such write; *out_reason says which in words,
+     *   KILN_ERR_NOT_FOUND (this screen has no such creature), KILN_ERR_UNAVAILABLE (no game client, or this build has no
+     *   such write; *out_reason says which in words,
      *   process-lifetime text).
      * graph_input_hide: ends `owner`'s value of `input` on `entity` (input 0: every number of this owner on it); the
      *   server's value is back with the next step. KILN_ERR_NOT_FOUND: this owner shows nothing there.

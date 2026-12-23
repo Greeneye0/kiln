@@ -248,6 +248,7 @@ private:
         View release_from, release_from_aim;
         Hold release_hold;
         double release_held = 0;
+        bool release_opened = false;   //   its lens was opened by the target's speed, or on the way back from that
         Vec3 release_left, release_left_aim;  // where the last frame stood on that side of the blend
         double release_left_held = 0;  //   and how much nearer rock held it there
         Vec3 release_shift, release_moved;  // COLLISION_CLOSER: its turning point's shift then, and how far that has gone since

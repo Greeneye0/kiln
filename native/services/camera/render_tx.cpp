@@ -193,6 +193,7 @@ uint32_t LocalBackend::kick(KilnOwner, KilnCameraLease lease, const KilnCameraKi
     if (!(caps() & KILN_CAMERA_CAP_LOCAL_KICK)) return KILN_CAMERA_REASON_CLIENT_CAPABILITY;
     std::lock_guard<std::mutex> lock(m_);
     if (!(active_ && active_->lease == lease) && !(staged_ && staged_->lease == lease)) return KILN_CAMERA_REASON_UNKNOWN_LEASE;
+    kicks_.only(active_ ? active_->lease : 0, staged_ ? staged_->lease : 0);
     if (!kicks_.add(lease, kick, clock_->now_ns())) return KILN_CAMERA_REASON_BUSY;
     publish_mail();
     return KILN_CAMERA_REASON_NONE;
@@ -586,8 +587,11 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             r.release_from = natural_had_override ? last_view(last_out_) : natural;
             r.release_from_aim = natural_had_override ? last_view(last_aim_) : natural;
             r.release_held = natural_had_override ? last_held_ : 0;
+            r.release_opened = natural_had_override && last_opened_;
             began = true;
         }
+        // the lens too goes all the way with this blend, whatever is left of the one before
+        if (r.release_opened && (r_caps_ & KILN_CAMERA_CAP_LOCAL_FOV)) out->opened = out->fov = true;
         if (r.follow && !p.adrift.load(std::memory_order_acquire)) {
             const Sample* t = usable_sample(samples.find(q.profile.follow_entity), p.epoch, now);
             if (t && !r.release_hold.entity) r.release_hold = hold_on(*t);
@@ -665,7 +669,7 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             a.position = a.position + out->motion.lead + out->closer.state.shift;
             still = a;
             // it leans and trembles about where it is; where it looks stays (after the pivot above, which reads its rotation)
-            a.rotation = leaned(a.rotation, out->motion);
+            a.rotation = leaned(a.rotation, &out->motion);
             a.position = a.position + rotate(a.rotation, tremble_offset(out->motion));
             if (!r.from_hold.entity) r.from_hold = hold_on(*t);
             carry_both(&r.from, &r.from_aim, &r.from_hold, t);

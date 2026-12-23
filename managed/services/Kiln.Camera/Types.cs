@@ -371,7 +371,8 @@ public sealed record CameraProfile(EntityId Follow, float Distance, Vector3 Offs
     /// <summary>What the camera adds at which speed of its target: up to 16 rows with rising speeds and straight lines
     /// between them; the first row also holds below its speed, the last one above. Null: nothing, at any speed. The player's
     /// own game measures the speed in every frame, from the places it draws the target at: that of the point
-    /// <see cref="OffsetLocal"/> names, so a target that rolls about that point just flies on. Since 0.2.0-dev.33.28.</summary>
+    /// <see cref="OffsetLocal"/> names, so a target that rolls about that point just flies on. Profiles compare this list by
+    /// reference: keep the rows in one list of your own. Since 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public IReadOnlyList<CameraSpeedRow>? BySpeed { get; init; }
 

@@ -40,6 +40,13 @@ struct Kicks {
     uint32_t n = 0;
     Kick at[KILN_CAMERA_MAX_KICKS];
 
+    // Forgets the kicks of every lease but these two (0: none): those have no view any more.
+    void only(KilnCameraLease a, KilnCameraLease b) {
+        uint32_t left = 0;
+        for (uint32_t i = 0; i < n; ++i)
+            if (at[i].lease == a || at[i].lease == b) at[left++] = at[i];
+        n = left;
+    }
     // False: too many run already.
     bool add(KilnCameraLease lease, const KilnCameraKick& k, int64_t now) {
         uint32_t left = 0;

@@ -51,6 +51,9 @@ struct MotionState {
     double degrees = 0, degrees_speed = 0;  //   and view added
     Vec3 lead, lead_speed;                  // LEAD: how far the turning point is ahead
     double tilt = 0, tilt_speed = 0;        // TILT: how far the picture leans (degrees, the turn's sign)
+    double lean = 0;                        //   what of it the last picture showed (leaned())
+    double rest = 0, rest_speed = 0;        //   and what is left of a lean the heading turned away from at once
+    bool swung = false;                     //   it did that in this frame
     double tremble = 0, tremble_speed = 0;  // the tremble's size (metres)
     double phase = 0;                       //   and how far its waves are (radians)
 };
@@ -64,6 +67,7 @@ inline void look(const Quat& target, double* yaw, double* level) {
 // The target's next place, and how it stands there. What counts is how `local` moves, the point of the target its profile
 // turns around (offset_local): a body that rolls about its middle swings its feet round, and flies straight all the same.
 inline void watch(MotionState* s, const Vec3& at, const Quat& rotation, int64_t at_ns, const Vec3& local = {}) {
+    s->swung = false;
     if (at_ns == s->at_ns) return;  // the same copy again
     const double dt = static_cast<double>(at_ns - s->at_ns) / 1e9;
     const Vec3 moved = at + rotate(rotation, local) - (s->at + rotate(s->rotation, local));
@@ -71,6 +75,8 @@ inline void watch(MotionState* s, const Vec3& at, const Quat& rotation, int64_t 
     look(rotation, &s->yaw, &s->level);
     s->at = at, s->rotation = rotation, s->at_ns = at_ns;
     if (!(dt > 0)) return;
+    const double turned = std::remainder(s->yaw - yaw, 2 * kPi) * (180 / kPi);
+    s->swung = std::fabs(turned) > kTurnedAway || std::fabs(turned) > kTurnSpeed * dt;
     if (length(moved - s->velocity * dt) > kLeapMetres && (length(moved) > kLeapSpeed * dt || !s->leapt)) {
         s->leapt = true;
         return;
@@ -78,8 +84,7 @@ inline void watch(MotionState* s, const Vec3& at, const Quat& rotation, int64_t 
     s->leapt = false;
     const double share = 1 - std::exp(-dt / kVelocitySeconds);
     s->velocity = s->velocity + (moved * (1 / dt) - s->velocity) * share;
-    const double turned = std::remainder(s->yaw - yaw, 2 * kPi) * (180 / kPi);
-    if (std::fabs(turned) > kTurnedAway || std::fabs(turned) > kTurnSpeed * dt) return;
+    if (s->swung) return;
     const double counts = clamp01((std::min(level, s->level) - kSteep) / (kLevel - kSteep));
     s->turn += (turned / dt * counts - s->turn) * share;
 }
@@ -122,6 +127,8 @@ inline void follow_motion(MotionState* s, const KilnCameraMotion& m, const KilnC
     ease_to(&s->tremble, &s->tremble_speed, row.tremble_metres, dt, by);
     ease_to(&s->lead, &s->lead_speed, lead, dt, ahead);
     ease_to(&s->tilt, &s->tilt_speed, tilt, dt, t.ease_ms / 1000.0);
+    settle(&s->rest, &s->rest_speed, dt, t.ease_ms / 1000.0);
+    if (!(most > 0)) s->swung = false;  // no lean to keep
     s->phase += 2 * kPi * m.tremble_hz * dt;
 }
 
@@ -133,12 +140,15 @@ inline Vec3 tremble_offset(const MotionState& s) {
 }
 
 // The picture at `q` leaned by the tilt: the camera's upper edge goes to the inside of the turn. The view's direction stays.
-inline Quat leaned(const Quat& q, const MotionState& s) {
-    if (s.tilt == 0) return q;
+inline Quat leaned(const Quat& q, MotionState* s) {
     // seen along the heading all of it, from the side nothing, from the front the other way round
     const Vec3 right = rotate(q, {1, 0, 0});
-    const double along = right.x * std::cos(s.yaw) - right.z * std::sin(s.yaw);
-    const double half = -s.tilt * along * (kPi / 360);
+    const double now = s->tilt * (right.x * std::cos(s->yaw) - right.z * std::sin(s->yaw));
+    // a heading that is another one at once (over the top of a loop, set down): the picture stays, and goes on softly
+    if (s->swung) s->rest = s->lean - now, s->rest_speed = 0;
+    s->lean = now + s->rest;
+    if (s->lean == 0) return q;
+    const double half = -s->lean * (kPi / 360);
     return normalize(mul(q, Quat{0, 0, std::sin(half), std::cos(half)}));
 }
 

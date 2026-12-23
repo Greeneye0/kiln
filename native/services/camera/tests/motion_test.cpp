@@ -229,6 +229,17 @@ void test_turn() {
     CHECK(s.turn == 0);
     watch(&s, {}, turned(120), s.at_ns + 16 * kMs);
     CHECK(s.turn == 0);
+    // and a picture that leans then stays as it is, whether the view goes along with the heading or not
+    for (double by : {30.0, 90.0, 120.0, 180.0})
+        for (double view : {0.0, by}) {
+            MotionState l;
+            l.tilt = 4;
+            leaned({}, &l);
+            CHECK(near(l.lean, 4, 1e-12));
+            watch(&l, {}, turned(by), 16 * kMs);
+            leaned(turned(view), &l);
+            CHECK(near(l.lean, 4, 1e-9) && l.turn == 0);
+        }
     // the lean: to the inside, at most the most, arrived (95 %) after the time that was asked, softly
     s.turn = 90;
     double before = 0, first = 0, fastest = 0;
@@ -244,15 +255,15 @@ void test_turn() {
     for (int i = 0; i < 1000; ++i) follow_motion(&s, {}, lean, 0.002, false);
     CHECK(near(s.tilt, -5, 1e-3));
     // what it does to a picture that looks along the heading, from the side, from the front
-    s.tilt = 5, s.yaw = radians(30);
-    const auto edge = [&](double view) { return rotate(leaned(turned(view), s), {0, 1, 0}); };
+    s.tilt = 5, s.yaw = radians(30), s.swung = false;
+    const auto edge = [&](double view) { return rotate(leaned(turned(view), &s), {0, 1, 0}); };
     const Vec3 inside = rotate(turned(30), {1, 0, 0});  // the target's right: where it turns to
     for (double view : {30.0, 210.0}) CHECK(near(edge(view), Vec3{0, std::cos(radians(5)), 0} + inside * std::sin(radians(5)), 1e-9));
     CHECK(near(edge(120), {0, 1, 0}, 1e-9));
-    CHECK(near(rotate(leaned(turned(77, 33), s), {0, 0, 1}), rotate(turned(77, 33), {0, 0, 1}), 1e-12));  // the direction stays
+    CHECK(near(rotate(leaned(turned(77, 33), &s), {0, 0, 1}), rotate(turned(77, 33), {0, 0, 1}), 1e-12));  // the direction stays
     s.tilt = 0;
     const Quat q = turned(77, 33);
-    CHECK(leaned(q, s).x == q.x && leaned(q, s).w == q.w);
+    CHECK(leaned(q, &s).x == q.x && leaned(q, &s).w == q.w);
 }
 
 void test_tremble() {

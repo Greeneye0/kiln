@@ -171,9 +171,12 @@ young animal, a number your mod rolled when the pet was tamed.
 ```csharp
 using Kiln;
 
+if (!Capabilities.Is(Pets.RecordsCapability)) return;   // records are kept on the server only
 PetResult r = await Pets.SetMaxHealth(player, pet, 450, PetRequest.New());
+if (!r.Ok) return;   // nothing changed
 // r.Pet.OwnMaxHealth 450, r.Pet.HealthMax 450, r.Pet.Health: the share it had
 r = await Pets.SetMaxHealth(player, pet, null, PetRequest.New());   // its creature's own again
+if (!r.Ok) Log.Info($"still 450: {r.Reason}");
 ```
 
 - **Kept with the pet.** It is in the record: it holds through dismiss, summon, revive, a logout, a server restart and a
@@ -246,12 +249,16 @@ owner keeps: the same entity, no second body and no moment without one. `PetAdop
 creature that becomes a new pet.
 
 ```csharp
+if (!Capabilities.Is(Pets.RecordsCapability)) return;
+if (!Capabilities.Is(Pets.SummonCapability)) return;
 // a wild horse the owner has just won over: it stays where it is and is theirs
 PetResult r = await Pets.Adopt(player, "war:horse", horse, PetRequest.New(), new PetAdoptOptions { KeepBody = true });
 if (!r.Ok) return;   // nothing changed: no record, and the horse is as it was
 // with that pet put away, another horse can become its body
-await Pets.Dismiss(player, r.Pet!.Id, PetRequest.New());
-await Pets.SummonInto(player, r.Pet.Id, other, PetRequest.New(), new PetSummonIntoOptions { KeepHealth = true });
+PetResult away = await Pets.Dismiss(player, r.Pet!.Id, PetRequest.New());
+if (!away.Ok) return;
+PetResult taken = await Pets.SummonInto(player, r.Pet.Id, other, PetRequest.New(), new PetSummonIntoOptions { KeepHealth = true });
+if (!taken.Ok) Log.Info($"the other horse stays as it was: {taken.Reason}");
 ```
 
 - **What happens.** The creature is held first (the broker's preparation lease: its AI and steering off), then guarded,
@@ -298,7 +305,9 @@ await Pets.SummonInto(player, r.Pet.Id, other, PetRequest.New(), new PetSummonIn
 the same entity, and the record is released.
 
 ```csharp
+if (!Capabilities.Is(Pets.SummonCapability)) return;
 PetResult r = await Pets.SetFree(player, pet, PetRequest.New());
+if (!r.Ok) Log.Info($"not set free: {r.Reason}");
 // PetReleasedEvent.FreedBody is the creature; a released pet with a removed body has none there
 ```
 

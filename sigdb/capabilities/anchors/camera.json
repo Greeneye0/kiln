@@ -48,8 +48,10 @@
     "native/services/camera/render_tx.cpp:367-377": "bool LocalBackend::aim_publish",
     "native/services/camera/render_tx.cpp:379-428": "bool LocalBackend::aim_settle",
     "native/services/camera/render_tx.cpp:504": "profile.distance = static_cast",
+    "native/services/camera/render_tx.cpp:508": "profile.distance = static_cast",
     "native/services/camera/render_tx.cpp:611": "closer_.begin(can_write",
     "native/services/camera/render_tx.cpp:657": "closer_.begin(can_write",
+    "native/services/camera/render_tx.cpp:661": "closer_.begin(can_write",
     "native/services/camera/voxel_source.cpp:90-118": "bool setup(const KilnApi"
   }
 }

@@ -79,7 +79,7 @@ def clip_spec(v, role=None):
 
 def clip_key(skeleton, animation, loop_default, c):
     """The clip's name in the cook, and its clips-step entry."""
-    loop = c.get("loop", loop_default)
+    loop = loop_default if c.get("loop") is None else c["loop"]
     key = f"{skeleton}.{animation}" + ("" if loop else ".once")
     entry = {"animation": animation, "loop": bool(loop)}
     if c.get("rootMotion"):
