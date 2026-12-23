@@ -75,11 +75,10 @@ public sealed class RegistryDeclaredTests : IDisposable
     }
 
     [Fact]
-    public void ANamedEditIsAvailableToAnOrdinaryExperimentalRegistryMod()
+    public void ANamedEditIsNormalApi()
     {
         var method = typeof(DataRegistry).GetMethod(nameof(DataRegistry.SetDeclaredNumber))!;
-        var marker = Assert.Single(method.GetCustomAttributes(typeof(System.Diagnostics.CodeAnalysis.ExperimentalAttribute), false));
-        Assert.Equal("KILNX031", ((System.Diagnostics.CodeAnalysis.ExperimentalAttribute)marker).DiagnosticId);
+        Assert.Empty(method.GetCustomAttributes(typeof(System.Diagnostics.CodeAnalysis.ExperimentalAttribute), false));
     }
 
     [Fact]

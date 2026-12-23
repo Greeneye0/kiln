@@ -122,7 +122,7 @@ public sealed class ApiShapeTests
             Assert.False(obsolete!.IsError);  // a warning: the mod still builds
             Assert.Contains("ItemLootEntry.Rarity", obsolete.Message);
         }
-        Assert.NotEmpty(old.GetCustomAttributes(typeof(System.Diagnostics.CodeAnalysis.ExperimentalAttribute), false));  // KILNX031, as shipped
+        Assert.Empty(old.GetCustomAttributes(typeof(System.Diagnostics.CodeAnalysis.ExperimentalAttribute), false));  // normal API since 1.0
     }
 
     private static bool Hidden(System.Reflection.MemberInfo member) =>

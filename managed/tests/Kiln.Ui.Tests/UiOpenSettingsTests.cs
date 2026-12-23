@@ -576,13 +576,11 @@ public sealed class OpenSettingsTests : IDisposable
     }
 
     [Fact]
-    public void OpenSettingsCarriesClientOnlyAnyThreadAndExperimentalAttributes()
+    public void OpenSettingsCarriesClientOnlyAndAnyThreadAndIsNormalApi()
     {
         var method = typeof(UiSettingsActions).Assembly.GetType("Kiln.Ui")!.GetMethod("OpenSettings")!;
         Assert.NotNull(method.GetCustomAttribute<ClientOnlyAttribute>());
         Assert.NotNull(method.GetCustomAttribute<AnyThreadAttribute>());
-        var exp = method.GetCustomAttribute<ExperimentalAttribute>();
-        Assert.NotNull(exp);
-        Assert.Equal("KILNX033", exp.DiagnosticId);
+        Assert.Null(method.GetCustomAttribute<ExperimentalAttribute>());
     }
 }

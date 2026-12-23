@@ -425,14 +425,14 @@ public sealed class NativeAttributionTests : IDisposable
     }
 
     // owner 11-27: PetStep for a player is a normal API (no KILNX002): its server side is lab-proven, and a mod uses it to
-    // name who made a step. PetStep(creature), the one with nobody named, stays experimental until a real client shows it.
+    // name who made a step. PetStep(creature), the one with nobody named, is one since 1.0.
     [Fact]
-    public void PetStep_for_a_player_is_not_experimental_and_PetStep_alone_still_is()
+    public void Neither_PetStep_is_experimental()
     {
         static bool Experimental(params Type[] args) => typeof(NativeTaming).GetMethod(nameof(NativeTaming.PetStep), args)!
             .GetCustomAttributes(typeof(System.Diagnostics.CodeAnalysis.ExperimentalAttribute), false).Length > 0;
         Assert.False(Experimental(typeof(EntityId), typeof(PlayerRef)));
-        Assert.True(Experimental(typeof(EntityId)));
+        Assert.False(Experimental(typeof(EntityId)));
     }
 
     // Two mods' hooks may overlap (one on game:animal_wildlife_*, another on game:animal_wildlife_dog_*): the most

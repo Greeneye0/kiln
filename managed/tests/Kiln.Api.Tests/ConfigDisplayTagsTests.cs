@@ -52,7 +52,7 @@ public sealed class BadTagsConfig
 public sealed class ConfigDisplayTagsTests : KilnTest
 {
     [Fact]
-    public void The_tags_are_additive_and_experimental()
+    public void The_tags_are_additive_and_normal_API()
     {
         // the shipped record shape stays: 11 positional parameters, the new members are init-only with empty defaults
         Assert.Single(typeof(ConfigEntry).GetConstructors(), c => c.GetParameters().Length == 11);
@@ -66,7 +66,7 @@ public sealed class ConfigDisplayTagsTests : KilnTest
                      typeof(SwatchAttribute), typeof(ItemIconAttribute), typeof(RangeAttribute).GetProperty(nameof(RangeAttribute.Unit))!,
                      typeof(ConfigEntry).GetProperty(nameof(ConfigEntry.Unit))!,
                  })
-            Assert.Equal("KILNX033", m.GetCustomAttribute<ExperimentalAttribute>()?.DiagnosticId);
+            Assert.Null(m.GetCustomAttribute<ExperimentalAttribute>());  // normal API since 1.0
         // the option tags on an entry are Kiln's own (its settings form), not public API: no parallel lists kept for good
         foreach (var name in new[] { nameof(ConfigEntry.OptionColors), nameof(ConfigEntry.OptionItems) })
         {
