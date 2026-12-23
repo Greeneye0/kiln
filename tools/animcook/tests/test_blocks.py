@@ -278,6 +278,47 @@ class Blocks(unittest.TestCase):
                     G.Compiler("golem-mod", "a", graph, sk, {n: {"guid": G.derive("golem-mod", "clip", n), "duration": 1.0, "loop": True,
                                                               "rootMotion": False, "events": False} for n in names}).compile()
 
+    # ------------------------------------------------------------------------------------ a clip's events belong to the clip
+
+    STEPS = [{"at": 0.1, "foot": "left"}, {"at": 0.6, "foot": "right"}]
+
+    def test_events_said_once_go_for_every_place_that_plays_the_clip(self):
+        with_events = {"clip": "WalkF", "events": self.STEPS}
+        for what, anim in {
+            "a blend after it": {"walk": with_events, "run": {"blend": {"input": "t", "clips": {"0": "WalkF", "1": "Run"}}}},
+            "a blend before it": {"walk": {"blend": {"input": "t", "clips": {"0": "WalkF", "1": "WalkB"}}}, "run": with_events},
+            "a state without them after it": {"walk": with_events, "run": "WalkF"},
+            "a state without them before it": {"walk": "WalkF", "run": with_events},
+            "a layer": {"walk": with_events, "layers": [{"name": "legs", "bones": ["spine"], "states": {"walk": "WalkF", "run": "WalkF"}}]},
+            "said in the layer": {"walk": "WalkF", "layers": [{"name": "legs", "bones": ["spine"], "states": {"walk": with_events}}]}}.items():
+            with self.subTest(what):
+                _, clips = self.layered(*anim.get("layers", []), **{k: v for k, v in anim.items() if k != "layers"})
+                self.assertEqual(clips["golem.WalkF"].get("events"), self.STEPS)
+        # a reference is the same clip played once
+        slam = {"clip": "Slam", "events": [{"at": 0.2, "noise": 8}]}
+        for states, layer in [({"slam": slam}, {"name": "l", "clip": "Step", "reference": "Slam"}), ({"slam": "Slam"}, dict(slam, name="l", reference="Slam"))]:
+            _, clips = self.layered(layer, states=states)
+            self.assertEqual(clips["golem.Slam.once"].get("events"), slam["events"])
+        _, clips = self.layered(states={"slam": slam}, hit={"clip": "Flinch", "reference": "Slam"})
+        self.assertEqual(clips["golem.Slam.once"].get("events"), slam["events"])
+
+    def test_a_hit_clip_with_events_needs_no_stagger(self):
+        hit = {"clip": "Flinch", "events": [{"at": 0.1, "noise": 4}]}
+        graph, clips = self.layered(hit=hit)
+        self.assertEqual(graph["states"]["Stagger"]["clip"], "golem.Flinch.once")
+        self.assertEqual(clips["golem.Flinch.once"]["events"], hit["events"])
+
+    def test_two_lists_of_events_for_one_clip_are_refused_with_both_places(self):
+        other = [{"at": 0.3, "noise": 1}]
+        for anim, places in [
+            ({"walk": {"clip": "WalkF", "events": self.STEPS}, "run": {"clip": "WalkF", "events": other}}, ("walk", "run")),
+            ({"walk": {"clip": "WalkF", "events": self.STEPS}, "run": {"blend": {"input": "t", "clips": {"0": "WalkF", "1": "Run"}}, "events": other}}, ("walk", "run")),
+            ({"walk": {"clip": "WalkF", "events": self.STEPS}, "layers": [{"name": "l", "clip": "WalkF", "loop": True, "events": other}]}, ("walk", "layers[0]"))]:
+            with self.subTest(places=places), self.assertRaises(B.BlocksError) as e:
+                self.layered(*anim.get("layers", []), **{k: v for k, v in anim.items() if k != "layers"})
+            for word in ("animation a", "clip WalkF", "different events", *places):
+                self.assertIn(word, str(e.exception))
+
     # ------------------------------------------------------------------------------------ words a block does not know
 
     STRANGE = [

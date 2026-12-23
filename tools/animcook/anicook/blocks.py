@@ -275,6 +275,7 @@ def plan(mod_dir, installed=False):
     blocks = read(mod_dir)
     _check_words(blocks, installed)
     skeletons, clips, graphs, models = {}, {}, [], []
+    events_of = {}  # (skeleton, file, clip) -> the block and place that said its events
     physics, physics_of = [], {}
     retargets, wanted = {}, []
 
@@ -339,6 +340,18 @@ def plan(mod_dir, installed=False):
             sk = skeleton_of(where, file, b)
         own = clips.setdefault((sk, file), {})
 
+        def cook(k, e, at):
+            """A clip the graph plays, on the list of what is cooked. Its events are the clip's: said at one place, they go for each that plays it."""
+            if e.get("events"):
+                had = own.get(k, {}).get("events")
+                if had and had != e["events"]:
+                    raise BlocksError(f"{at}: clip {e['animation']} is cooked twice with different events: {events_of[(sk, file, k)]} has others. "
+                                      "Events belong to the clip: say them at one place")
+                events_of.setdefault((sk, file, k), at)
+            elif k in own:
+                return
+            own[k] = e
+
         def blend_of(bl, c, loop_default, at):
             """A blend with its animations as the cook's clip names; an item may be a blend again ({"blend": ...}), with its own input.
             Refuses what Kiln.Blocks refuses when the mod loads (NpcCompiler.CheckBlend)."""
@@ -356,7 +369,7 @@ def plan(mod_dir, installed=False):
                     raise BlocksError(f"{at}: {value!r} must be a finite blend position")
                 if isinstance(anim, str):
                     k, e = clip_key(sk, anim, loop_default, c)
-                    own[k] = e
+                    cook(k, e, here)
                     keys[str(value)] = k
                 elif isinstance(anim, dict) and set(anim) == {"blend"}:
                     inner = anim["blend"]
@@ -376,9 +389,7 @@ def plan(mod_dir, installed=False):
                 st["blend"] = blend_of(c["blend"], c, loop_default, f"{where}, {role}")
             else:
                 k, e = clip_key(sk, c["clip"], loop_default, c)
-                if own.get(k, e) != e:
-                    raise BlocksError(f"{where}, {role}: clip {c['clip']} is cooked twice with different events")
-                own[k] = e
+                cook(k, e, f"{where}, {role}")
                 st["clip"] = k
             if c.get("timed") and not role.startswith("states."):
                 raise BlocksError(f"{where}, {role}: timed is for a state of \"states\", which a sequence of the mod's plays")
@@ -433,8 +444,8 @@ def plan(mod_dir, installed=False):
             st, c = source("hit", b["hit"], False)
             lay = dict({"name": "hit", "overlay": "hit", "mode": "override" if not c.get("reference") else "additive"}, **st)
             if c.get("reference"):
-                lay["reference"], _ = clip_key(sk, c["reference"], False, {})
-                own[lay["reference"]] = {"animation": c["reference"], "loop": False}
+                lay["reference"], e = clip_key(sk, c["reference"], False, {})
+                cook(lay["reference"], e, f"{where}, hit.reference")
             if c.get("bones"):
                 lay["bones"] = c["bones"]
             layers.append(lay)
@@ -476,8 +487,8 @@ def plan(mod_dir, installed=False):
                 if ly.get(k2) is not None:
                     lay[k2] = ly[k2]
             if ly.get("reference"):
-                lay["reference"], _ = clip_key(sk, ly["reference"], False, {})
-                own[lay["reference"]] = {"animation": ly["reference"], "loop": False}
+                lay["reference"], e = clip_key(sk, ly["reference"], False, {})
+                cook(lay["reference"], e, f"{where}, layers[{i}].reference")
             layers.append(lay)
         base = {"tool": "animcook", "op": "graph", "name": name, "skeleton": sk, "states": states, "comment": where}
         if roles is not None:
