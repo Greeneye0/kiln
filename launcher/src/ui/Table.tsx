@@ -29,6 +29,8 @@ export interface TableProps<R> {
   maxHeight?: number;
   /** Fill the space the parent gives it and scroll inside (lists scroll inside the sheet). */
   fill?: boolean;
+  /** For columns with least widths: where the box is narrower, the head and the rows scroll sideways as one (not with `fill`). */
+  scrollX?: boolean;
   onRowClick?: (row: R) => void;
   selectedKey?: string | null;
   /** Extra class per row ("fresh": a new row arrives flushed with ember). */
@@ -38,7 +40,7 @@ export interface TableProps<R> {
 }
 
 export function Table<R>({
-  columns, rows, rowKey, rowHeight = 46, grow, height, maxHeight = 520, fill, onRowClick, selectedKey, rowClass, empty, ...rest
+  columns, rows, rowKey, rowHeight = 46, grow, height, maxHeight = 520, fill, scrollX, onRowClick, selectedKey, rowClass, empty, ...rest
 }: TableProps<R>) {
   const t = useT();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -53,6 +55,8 @@ export function Table<R>({
     ...(grow ? { getItemKey: (i: number) => rowKey(sorted[i], i) } : {}) });
   const template = columns.map((c) => c.width ?? "minmax(0, 1fr)").join(" ");
   const bodyHeight = fill ? undefined : height ?? Math.min(maxHeight, Math.max(sorted.length, 1) * rowHeight);
+  // the rows' box has a scrollbar: the head leaves the same room, else the rows are too narrow for the head's columns
+  const gutter = scrollX && bodyHeight !== undefined && sorted.length * rowHeight > bodyHeight;
   // Enter and Space open the row only when the row itself has focus: a button or field inside it keeps its own keys
   const keyNav = (e: React.KeyboardEvent, row: R) => {
     if (e.target !== e.currentTarget) return;
@@ -60,7 +64,7 @@ export function Table<R>({
   };
 
   return (
-    <div className={"k-table" + (fill ? " k-table-fill" : "")} role="table" aria-label={rest["aria-label"]} aria-rowcount={sorted.length}>
+    <div className={"k-table" + (fill ? " k-table-fill" : "") + (scrollX ? " k-table-x" : "") + (gutter ? " k-table-gutter" : "")} role="table" aria-label={rest["aria-label"]} aria-rowcount={sorted.length}>
       <div className="k-table-head" role="row" style={{ gridTemplateColumns: template }}>
         {columns.map((c) => (
           <div key={c.key} role="columnheader" className={"k-table-cell" + (c.align === "right" ? " right" : "")}

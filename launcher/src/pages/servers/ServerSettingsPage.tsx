@@ -9,6 +9,8 @@ import * as api from "../../api/commands";
 import { Banner, Button, Card, Field, IconButton, NumberInput, Page, Select, Skeleton, Slider, TextArea, TextInput, Toggle, errorText, toast } from "../../ui";
 import { sk, type GameSettingSpec, type ServerSettingsX } from "./serverApi";
 import { groupsToSave, withOriginalNames, type Group } from "./serverGroups";
+import { numberText, presetLabel, rightLabel, settingWords } from "./settingsWords";
+import { groupLabel } from "../../admin/gameSettings";
 import { useT } from "../../i18n";
 import { useMarkUnsaved } from "../../shell/unsaved";
 import { useLeaveGuard } from "../../shell/leaveGuard";
@@ -19,12 +21,13 @@ const NS_PER_MIN = 60e9;
 
 function Setting({ spec, value, onChange, disabled }: { spec: GameSettingSpec; value: unknown; onChange: (v: unknown) => void; disabled: boolean }) {
   const t = useT();
-  const label = spec.label + (spec.hint ? ` (${spec.hint})` : "");
+  const { label: name, hint, options } = settingWords(spec);
+  const label = name + (hint ? ` (${hint})` : "");
   switch (spec.kind) {
     case "bool":
-      return <Toggle checked={!!value} onChange={onChange} label={spec.label} hint={spec.hint || undefined} disabled={disabled} />;
+      return <Toggle checked={!!value} onChange={onChange} label={name} hint={hint || undefined} disabled={disabled} />;
     case "enum":
-      return <Field label={label}><Select value={String(value ?? "")} onChange={onChange} options={spec.options ?? []} disabled={disabled} /></Field>;
+      return <Field label={label}><Select value={String(value ?? "")} onChange={onChange} options={options} disabled={disabled} /></Field>;
     case "minutes":
       return (
         <Field label={label}>
@@ -36,8 +39,8 @@ function Setting({ spec, value, onChange, disabled }: { spec: GameSettingSpec; v
       return <Field label={label}><NumberInput integer min={spec.min} max={spec.max} value={typeof value === "number" ? value : null} onCommit={onChange} disabled={disabled} /></Field>;
     default:
       return (
-        <Field label={`${spec.label}: ${typeof value === "number" ? value.toFixed(2) : "-"}`} hint={spec.hint || t("servers.settings.range", { min: spec.min, max: spec.max })}>
-          <Slider value={typeof value === "number" ? value : 1} min={spec.min ?? 0} max={spec.max ?? 1} step={0.05} onCommit={onChange} disabled={disabled} aria-label={spec.label} />
+        <Field label={`${name}: ${typeof value === "number" ? numberText(value, 2) : "-"}`} hint={hint || t("servers.settings.range", { min: numberText(spec.min), max: numberText(spec.max) })}>
+          <Slider value={typeof value === "number" ? value : 1} min={spec.min ?? 0} max={spec.max ?? 1} step={0.05} onCommit={onChange} disabled={disabled} aria-label={name} />
         </Field>
       );
   }
@@ -102,7 +105,7 @@ export default function ServerSettingsPage() {
           <Field label={t("servers.settings.serverName")}><TextInput value={String(cur.name ?? "")} onChange={(e) => set("name", e.target.value)} disabled={running} /></Field>
           <Field label={t("servers.settings.playerSlots")}><NumberInput integer min={1} max={16} value={(cur.slotCount as number) ?? null} onCommit={(v) => set("slotCount", v)} disabled={running} /></Field>
           <Field label={t("servers.settings.queryPort")}><NumberInput integer min={1024} max={65535} value={(cur.queryPort as number) ?? null} onCommit={(v) => set("queryPort", v)} disabled={running} /></Field>
-          <Field label={t("servers.settings.preset")}><Select value={String(cur.gameSettingsPreset ?? "Default")} onChange={(v) => set("gameSettingsPreset", v)} options={schema?.presets ?? []} disabled={running} /></Field>
+          <Field label={t("servers.settings.preset")}><Select value={String(cur.gameSettingsPreset ?? "Default")} onChange={(v) => set("gameSettingsPreset", v)} options={(schema?.presets ?? []).map((p) => ({ value: p, label: presetLabel(p) }))} disabled={running} /></Field>
           <Field label={t("servers.settings.voiceMode")}><Select value={String(cur.voiceChatMode ?? "Proximity")} onChange={(v) => set("voiceChatMode", v)} options={[{ value: "Proximity", label: t("servers.settings.proximity") }, { value: "Global", label: t("servers.settings.global") }]} disabled={running} /></Field>
           <Field label={t("servers.settings.chat")}>
             <div className="k-row" style={{ gap: 20, minHeight: 34 }}>
@@ -113,7 +116,7 @@ export default function ServerSettingsPage() {
         </div>
       </Card>
       {[...byGroup.entries()].map(([group, specs]) => (
-        <Card key={group} title={group} sub={group === "Player" ? t("servers.settings.playerSub") : undefined}>
+        <Card key={group} title={groupLabel(group)} sub={group === "Player" ? t("servers.settings.playerSub") : undefined}>
           <div className="k-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12 }}>
             {specs.map((s) => <Setting key={s.key} spec={s} value={(cur.gameSettings as Json)[s.key]} onChange={(v) => setGame(s.key, v)} disabled={running} />)}
           </div>
@@ -129,7 +132,7 @@ export default function ServerSettingsPage() {
               <Field label={t("servers.settings.password")}><TextInput mono value={g.password ?? ""} onChange={(e) => setGroups(groups.map((x, j) => (j === i ? { ...x, password: e.target.value } : x)))} disabled={running} /></Field>
               <Field label={t("servers.settings.reserved")}><NumberInput integer min={0} max={16} value={g.reservedSlots ?? 0} onCommit={(v) => setGroups(groups.map((x, j) => (j === i ? { ...x, reservedSlots: v } : x)))} disabled={running} /></Field>
               {(schema?.permissions ?? []).map((p) => (
-                <Toggle key={p.key} label={p.label} checked={!!(g[p.field] ?? g[p.key])} disabled={running}
+                <Toggle key={p.key} label={rightLabel(p)} checked={!!(g[p.field] ?? g[p.key])} disabled={running}
                   onChange={(v) => setGroups(groups.map((x, j) => (j === i ? { ...x, [p.key]: v, [p.field]: v } : x)))} />
               ))}
               <IconButton icon={<Trash2 size={16} />} label={t("servers.settings.removeGroup")} disabled={running || groups.length <= 1} onClick={() => setGroups(groups.filter((_, j) => j !== i))} />

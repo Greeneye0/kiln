@@ -163,7 +163,7 @@ pub const EN: &[(&str, &str)] = &[
     ("line.serverMods", "Removed: {names}"),
     ("line.backedUp", "They go into the launcher's backups: Undo on the server's Mods page puts them back."),
     ("line.byHand", "Also mods someone put on the server by hand."),
-    ("line.skillCosts", "Players whose talent trees rely on a removed mod's cheaper skills will have their whole tree reset by the game when they next join."),
+    ("line.skillCosts", "Players whose skill trees rely on a removed mod's cheaper skills will have their whole tree reset by the game when they next join."),
     ("line.changesCharacters", "It adds mods that change characters when players join."),
     ("line.replaceByHand", "It replaces mods someone put on the server by hand (they go into the launcher's backups)."),
     ("line.doctorRestoreEml", "Kiln keeps {file} in Doctor's backups, restores it from {backupFile} and checks both game files against Steam again."),

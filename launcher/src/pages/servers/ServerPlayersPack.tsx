@@ -17,7 +17,7 @@ import type { CrucibleShareResult, LibraryEntry, PlayersPackPart, PlayersPackPic
 import { useLibrary } from "../../api/hooks";
 import { useT } from "../../i18n";
 import { ModIcon } from "../../shell/modIcons";
-import { Banner, Button, Card, IconButton, Modal, TextInput, WellInput, runTask, toast } from "../../ui";
+import { Banner, Button, Card, IconButton, Modal, TextInput, WellInput, fmtTime, runTask, toast } from "../../ui";
 import { LinkRows, changeWords } from "../../crucible/Share";
 import { copyText, crucibleError, useCrucibleOn } from "../../crucible/state";
 import { clientOnly, pickRows } from "./playersPack";
@@ -97,7 +97,7 @@ function PlayersPackCard({ id, name, rented }: { id: string; name: string; rente
             {p.gameSettings ? " " + t("servers.playersPack.withGame") : ""}</p>
           {rented && (
             <div className="k-row" style={{ gap: 8, alignItems: "center" }} data-testid="players-pack-rented">
-              <span className="k-hint">{read.data ? t("servers.playersPack.rentedRead", { when: new Date(read.data.read).toLocaleString() }) : t("servers.playersPack.rentedNotRead")}</span>
+              <span className="k-hint">{read.data ? t("servers.playersPack.rentedRead", { when: fmtTime(read.data.read) }) : t("servers.playersPack.rentedNotRead")}</span>
               <span className="k-spacer" />
               <Button size="s" loading={reading} onClick={() => void readSettings()} data-testid="players-pack-read">{t("servers.playersPack.rentedReadButton")}</Button>
             </div>
