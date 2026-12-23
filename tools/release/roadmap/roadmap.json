@@ -9002,13 +9002,6 @@
           "kind": "fix"
         },
         {
-          "title": "Kiln's overlay under CrossOver",
-          "text": "Kiln's overlay should now appear under CrossOver on macOS. Thanks to tomcool420 for finding out why and fixing it (#413). Kiln still doesn't support macOS.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
           "title": "Changes to a mod's own items",
           "text": "A mod can change its own items when content is ready without a wait of several seconds, in the load order with other mods' edits.",
           "area": "api",
