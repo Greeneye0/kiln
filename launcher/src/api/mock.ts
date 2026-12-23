@@ -81,6 +81,7 @@ const MODE = typeof location !== "undefined" ? new URLSearchParams(location.sear
 // The default seed still exercises a refused connection and a failed boot.
 const READY = MODE === "ready";
 const FRESH = MODE === "fresh" || MODE === "empty" || MODE === "no-steam";
+const LONG_COOK_NAME = typeof location !== "undefined" && new URLSearchParams(location.search).has("longCookName");
 /** `?dist=nexus`: the Nexus Mods build (app_info.distribution "nexus": no self-update; mockUpdate.ts answers
  *  "disabled"). Anything else: a direct build. */
 export const MOCK_DISTRIBUTION: Distribution = typeof location !== "undefined" && new URLSearchParams(location.search).get("dist") === "nexus" ? "nexus" : "direct";
@@ -235,7 +236,7 @@ interface MockManifest { id: string; name: string; version: string; side: "clien
 
 const seedMods: Record<ModKind, MockManifest[]> = {
   kiln: [
-    { id: "new-items", name: "New Items", version: "1.0.0", side: "both", description: "Cloned weapons and armor", clients: "kiln" },
+    { id: "new-items", name: LONG_COOK_NAME ? "Ancient Citadel Expanded Crafting & Creature Overhaul Redux Edition" : "New Items", version: "1.0.0", side: "both", description: "Cloned weapons and armor", clients: "kiln" },
     { id: "big-stacks", name: "Big Stacks", version: "0.3.1", side: "server", description: "Larger stack sizes", clients: "none" },
     { id: "more-hotbars", name: "More Hotbars", version: "2.1.0", side: "client", requires: { "ui-lib": "^1.0" }, description: "Two extra hotbars" },
     { id: "night-sky", name: "Night Sky", version: "0.9.0", side: "client", incompatible: ["weather-plus"], description: "Darker nights" },

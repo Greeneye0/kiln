@@ -200,9 +200,9 @@ test("a mod the background cook could not cook is said once, and its row says it
 });
 
 test("several mods cook side by side in one task with steady progress, long names, and one failure", async ({ page }) => {
-  await desktop(page);
+  await page.goto("/?longCookName=1#/");
+  await page.locator(".k-splash").waitFor({ state: "detached" });
   const longName = "Ancient Citadel Expanded Crafting & Creature Overhaul Redux Edition";
-  await page.evaluate((n) => (window as unknown as Mock).__kilnMock.renameMod("new-items", n), longName);
   await page.evaluate(() => (window as unknown as Mock).__kilnMock.setCookPace(2500));
   await setCook(page, "new-items", { reason: "notCooked" });
   await setCook(page, "more-hotbars", { reason: "notCooked", fails: TOOL_TEXT });
@@ -275,14 +275,13 @@ test.describe("in the Deck view", () => {
   });
 
   test("several rows show Cooking side by side on Deck including long names and one failure", async ({ page }) => {
-    await page.goto("/?deck=steamdeck#/deck/mods");
+    await page.goto("/?deck=steamdeck&longCookName=1#/deck/mods");
     const list = page.getByRole("list", { name: "Mods" });
     const first = list.locator('[data-deck-id="mod-kiln-new-items"]');
     const second = list.locator('[data-deck-id="mod-kiln-more-hotbars"]');
     const third = list.locator('[data-deck-id="mod-kiln-weather-plus"]');
     await expect(first).toBeEnabled({ timeout: 10_000 });
-    const longName = "Ancient Citadel Expanded Crafting & Creature Overhaul Redux Edition";
-    await page.evaluate((n) => (window as unknown as Mock).__kilnMock.renameMod("new-items", n), longName);
+    await expect(first).toContainText("Ancient Citadel Expanded Crafting & Creature Overhaul Redux Edition");
     await page.evaluate(() => (window as unknown as Mock).__kilnMock.setCookPace(2500));
     await setCook(page, "new-items", { reason: "notCooked" });
     await setCook(page, "more-hotbars", { reason: "notCooked", fails: TOOL_TEXT });
