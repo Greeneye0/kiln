@@ -23,10 +23,15 @@ public sealed class KilnCookMeshes : Microsoft.Build.Utilities.Task
     {
         var file = Path.Combine(Root, "assets", "assets.json");
         if (!File.Exists(file)) return true;
-        JsonNode? document;
-        try { document = JsonNode.Parse(File.ReadAllText(file)); }
-        catch (Exception e) when (e is JsonException or IOException) { return true; }  // the cook and kiln lint say so
-        if ((document as JsonObject)?["entries"] is not JsonArray entries) return true;
+        try { NameOwnBlobs(file); }
+        catch (Exception e) when (e is JsonException or ArgumentException) { }  // no JSON, or a key twice: packed as it is; the cook and kiln lint say so
+        return true;
+    }
+
+    private void NameOwnBlobs(string file)
+    {
+        var document = JsonNode.Parse(File.ReadAllText(file));
+        if ((document as JsonObject)?["entries"] is not JsonArray entries) return;
 
         static string Text(JsonNode? node) => node is JsonValue value && value.TryGetValue(out string? text) ? text : "";
         // a cooked model's resource entry, the blob it names and the blob a cook of its own would name
@@ -48,8 +53,8 @@ public sealed class KilnCookMeshes : Microsoft.Build.Utilities.Task
                 entries.Insert(entries.IndexOf(entry), new JsonObject { ["kind"] = "blob", ["file"] = own });
             changed = true;
         }
-        if (changed)
-            File.WriteAllText(file, document!.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n");
-        return true;
+        if (!changed) return;
+        File.SetAttributes(file, FileAttributes.Normal);  // the staged copy of a read-only file is read-only
+        File.WriteAllText(file, document!.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n");
     }
 }

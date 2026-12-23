@@ -87,6 +87,7 @@ public sealed class CookMeshPackingTests : IDisposable
     public void A_package_the_player_cooks_names_a_blob_per_model()
     {
         Mod();
+        File.SetAttributes(Path.Combine(_root, "mod/assets/assets.json"), FileAttributes.ReadOnly);  // some source control does this
         var files = Pack("assets/cooked/**");
         Assert.DoesNotContain("assets/cooked/a.blob", files.Keys);
         var entries = JsonNode.Parse(files["assets/assets.json"])!["entries"]!.AsArray();
@@ -103,6 +104,15 @@ public sealed class CookMeshPackingTests : IDisposable
             "resource data/d.bin data/shared.blob",  // not a cooked model's: the author's own
         }, lines);
         Assert.Equal(Shared, File.ReadAllText(Path.Combine(_root, "mod/assets/assets.json")));
+    }
+
+    [Theory]
+    [InlineData("""{ "format": 1, "entries": [ { "kind": "blob", "kind": "blob", "file": "cooked/a.blob" } ] }""")]
+    [InlineData("""{ "format": 1, "entries": [ """)]
+    public void A_manifest_that_does_not_read_is_packed_as_it_is(string text)
+    {
+        Write("mod/assets/assets.json", text);
+        Assert.Equal(text, Pack("assets/cooked/**")["assets/assets.json"]);
     }
 
     [Fact]
