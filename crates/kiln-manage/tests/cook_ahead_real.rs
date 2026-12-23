@@ -270,6 +270,7 @@ fn b_whoever_comes_gets_the_game_as_it_was() {
     let (whole, _) = cooked_once(&w, &w.packages()[..1]);
     w.update_game();
     let mut before = w.cooked();
+    let folder = w.folder(&w.due()[0]);
     let ahead = Ahead::default();
     let mut waits = Vec::new();
     // `KILN_TRIAL_PARTS`: other moments (a mod that cooks for minutes)
@@ -281,23 +282,31 @@ fn b_whoever_comes_gets_the_game_as_it_was() {
         if n < 2 {
             let _ = std::fs::remove_dir_all(w.dirs.root.join("cooktools")); // unpacked again
         }
-        let (waited, ran, stop) = std::thread::scope(|s| {
+        let (waited, ran, finished, stop) = std::thread::scope(|s| {
             let round = s.spawn(|| w.pass(&ahead));
             std::thread::sleep(whole.mul_f64(part) + Duration::from_millis(30));
             let ran = w.tools();
             let since = Instant::now();
             let held = state::lock_game(&w.game.path, Duration::from_secs(10), &|| false).unwrap_or_else(|e| panic!("refused at {part}: {}", e.message));
             let waited = ms(since);
-            w.nothing_runs("the lock is held");
-            same(&w.cooked(), &before, &format!("asked at {part} of the cook"));
+            assert!(w.aside(&folder.join("assets")).is_none(), "asked at {part}: a set-aside stayed while the lock is held");
+            // cooktools::locate probes Python outside the game lock, and a tool that just exited can still be closing
+            wait_for("a probe to end", Duration::from_secs(2), || w.tools() == 0);
+            let finished = w.due().is_empty();
+            if finished {
+                same(&files_only(&w.cooked()), &files_only(&before), &format!("asked at {part} of the cook"));
+                assert!(cook::check_receipts(&w.game.path, &folder).1, "asked at {part}: receipts do not fit");
+            } else {
+                same(&w.cooked(), &before, &format!("asked at {part} of the cook"));
+            }
             drop(held);
-            (waited, ran, round.join().unwrap().stop)
+            (waited, ran, finished, round.join().unwrap().stop)
         });
         println!("ASK at {:>5.1} s: {ran} tool(s) ran, lock after {waited} ms, {stop:?}", whole.mul_f64(part).as_secs_f64());
         waits.push(waited);
         assert!(waited < 10_000, "{waited} ms");
-        if stop == Stop::Done {
-            w.update_game(); // who asked was there before the cook began: it ran to its end afterwards
+        if finished || stop == Stop::Done {
+            w.update_game(); // the cook had ended just before the ask, or ran to its end afterwards
             before = w.cooked();
         }
     }
