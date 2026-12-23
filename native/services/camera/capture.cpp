@@ -234,7 +234,7 @@ void Frames::capture(const Renderer& r) {
     std::memcpy(&pose, raw, sizeof pose);
     const uint64_t frame = frames_.fetch_add(1, std::memory_order_acq_rel) + 1;
     const Expected& e = p.expected;
-    float held = 0;
+    float held = 0, target_speed = 0;
     if (e.gen) {
         // what the selection wrote is what this frame shows, or something after us changed it
         bool same = read;
@@ -244,7 +244,7 @@ void Frames::capture(const Renderer& r) {
         }
         if (same && (e.wrote & kWroteFov)) same = std::fabs(lens[3] - e.fov) <= 1e-5f;
         push_outcome(e.gen, frame, same);
-        if (same) held = e.held;
+        if (same) held = e.held, target_speed = e.target_speed;
     }
     if (!read) {
         if (fault) faulted_.store(true, std::memory_order_release);  // and no snapshot of this world any more
@@ -272,6 +272,7 @@ void Frames::capture(const Renderer& r) {
     s.far_plane = lens[2];
     s.fov = lens[3];
     s.held = held;
+    s.target_speed = target_speed;
     // an old frame that was in flight when the world stopped cannot publish as live
     if (epoch_.load(std::memory_order_acquire) != epoch) return;
     store_.publish(s);
@@ -283,6 +284,7 @@ uint32_t Frames::get_visual(KilnCameraVisual* out) const {
     // a caller older than a field has no room for it: nothing is written past its size
     const uint32_t size = out->size;
     const bool has_held = size >= offsetof(KilnCameraVisual, held_closer_metres) + sizeof out->held_closer_metres;
+    const bool has_speed = size >= offsetof(KilnCameraVisual, target_speed) + sizeof out->target_speed;
     std::memset(out, 0, size < sizeof *out ? size : sizeof *out);
     out->size = size;
     Snapshot s;
@@ -307,6 +309,7 @@ uint32_t Frames::get_visual(KilnCameraVisual* out) const {
     out->near_plane = s.near_plane;
     out->far_plane = s.far_plane;
     if (has_held) out->held_closer_metres = s.held;
+    if (has_speed) out->target_speed = s.target_speed;
     return 0;
 }
 

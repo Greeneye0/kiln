@@ -109,7 +109,7 @@ struct Snapshot {
     double position[3] = {0, 0, 0};
     float rotation[4] = {0, 0, 0, 1};
     float fov = 0, aspect = 0, near_plane = 0, far_plane = 0;  // radians for fov
-    float held = 0, pad = 0;   // metres nearer than its profile asks (KilnCameraVisual.held_closer_metres)
+    float held = 0, target_speed = 0;  // KilnCameraVisual.held_closer_metres, target_speed
 };
 static_assert(sizeof(Snapshot) % 8 == 0, "copied as whole words");
 
@@ -163,7 +163,7 @@ public:
         float fov = 0;       // radians, as handed to the game's store
         int64_t position[3] = {0, 0, 0};
         float rotation[4] = {0, 0, 0, 0};
-        float held = 0, pad = 0;  // for the snapshot: metres nearer than its profile asks
+        float held = 0, target_speed = 0;  // for the snapshot
     };
     // The selection hook, after select() gave `selection`: what it wrote, for this frame's capture to check.
     void expect(uint64_t selection, const Expected& e);

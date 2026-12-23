@@ -66,6 +66,27 @@ public sealed class JsonTests
         var part = Read("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"collision":"Closer","closer":{"out":900}}}""").Profile!.Closer!;
         Assert.Equal(new CameraCloser { Out = TimeSpan.FromMilliseconds(900) }, part);   // what it leaves out has its default
     }
+
+    [Fact]
+    public void A_profile_that_goes_by_its_targets_movement_round_trips()
+    {
+        // 0.2.0-dev.33.28
+        var plain = new CameraProfile(new EntityId(12), 8, new Vector3(0, 2, 0));
+        var text = Write(new CameraOverride(Profile: plain));
+        Assert.DoesNotContain("peed", text);   // not set: as before
+        Assert.DoesNotContain("lead", text);
+        var air = plain with
+        {
+            BySpeed = [new(0, -1), new(20), new(45, 2.5f, 14)], SpeedEase = TimeSpan.FromMilliseconds(750),
+            Lead = new CameraLead { Seconds = 0.2f, MostMetres = 3, Ease = TimeSpan.FromSeconds(1) },
+        };
+        var back = Read(Write(new CameraOverride(Profile: air))).Profile!;
+        Assert.Equal(air.BySpeed, back.BySpeed!);
+        Assert.Equal(air with { BySpeed = null }, back with { BySpeed = null });
+        back = Read("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"bySpeed":[{"metresPerSecond":3}],"lead":{}}}""").Profile!;
+        Assert.Equal([new CameraSpeedRow(3)], back.BySpeed!);   // what it leaves out has its default
+        Assert.Equal((TimeSpan.FromMilliseconds(600), new CameraLead()), (back.SpeedEase, back.Lead));
+    }
     [Fact]
     public void A_top_down_base_view_from_300_m_reads_from_json()
     {
@@ -116,6 +137,14 @@ public sealed class JsonTests
     [InlineData("""{"profile":{"follow":-1,"distance":10,"offsetLocal":[0,0,0]}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"collision":"Stock"}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"closer":{}}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"bySpeed":{}}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"bySpeed":[{}]}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"bySpeed":[{"metresPerSecond":2},{"metresPerSecond":1}]}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"bySpeed":[{"metresPerSecond":2,"metres":1}]}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"speedEase":null}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"speedEase":0.5}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"lead":{"most":4}}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"lead":{"mostMetres":-4}}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"collision":"Closer","closer":{"ball":1}}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"collision":"Closer","closer":{"ballMetres":-1}}}""")]
     [InlineData("""{"path":{"keys":[{"at":0,"pose":{"position":[0,0,0],"rotation":[0,0,0,1]}},{"at":1,"pose":{"position":[0,0,0],"rotation":[0,0,0,1]},"fieldOfViewDegrees":40}]}}""")]

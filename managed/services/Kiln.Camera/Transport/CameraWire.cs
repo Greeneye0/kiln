@@ -40,7 +40,10 @@ internal static class CameraWireAbi
 
     // parts (KILN_CAMERA_MODE ... LENS)
     public const uint PartMode = 1, PartPath = 2, PartProfile = 4, PartShake = 8, PartLens = 16;
-    public const uint KnownParts = PartMode | PartPath | PartProfile | PartShake | PartLens;
+    // since 0.2.0-dev.33.28, on the wire only (native has no such part): what a profile makes of its target's movement, last in the blob
+    public const uint PartMotion = 32;
+    public const int MotionBytes = 17, SpeedRowBytes = 12, MaxSpeedRows = 16;   // rows u8, ease u32, lead seconds, most f32, ease u32; speed, metres, degrees f32
+    public const uint KnownParts = PartMode | PartPath | PartProfile | PartShake | PartLens | PartMotion;
     // input policy, lens source, rotation mode, collision, transition, update timing
     public const byte VisualOnly = 0, StockMode = 1, AimToo = 2;
     public const byte LensNone = 0, LensConstant = 1, LensKeys = 2;
@@ -53,7 +56,8 @@ internal static class CameraWireAbi
     public const ulong CapLocalPose = 1ul << 1, CapLocalFov = 1ul << 2, CapLocalProfile = 1ul << 3, CapLocalShake = 1ul << 4;
     // since 0.2.0-dev.33.28: the client's Kiln reads the profile's collision CLOSER (CameraWire.For leaves it out for another)
     public const ulong CapLocalCloser = 1ul << 9;
-    public const ulong RemoteParts = CapLocalPose | CapLocalFov | CapLocalProfile | CapLocalShake | CapLocalCloser;
+    public const ulong CapLocalMotion = 1ul << 10;   // and PartMotion
+    public const ulong RemoteParts = CapLocalPose | CapLocalFov | CapLocalProfile | CapLocalShake | CapLocalCloser | CapLocalMotion;
     // results
     public const byte CommitNone = 0, CommitServerState = 1, CommitClientFrame = 2;
     public const uint FlagMayHaveApplied = 1, FlagAlreadyEnded = 2;
@@ -78,6 +82,9 @@ internal static class CameraEndReasons
         CapabilityLost = 7, OwnerRetired = 8, PeerDisconnected = 9, AuthorityTimeout = 10, SafetyRejected = 11,
         TransportTimeout = 12, CancelledBeforeApply = 13;
 }
+
+/// <summary>One of a profile's rows by speed.</summary>
+internal readonly record struct WireSpeedRow(float Speed, float Metres, float Degrees);
 
 /// <summary>One key of a path: at_ms, position (double metres), rotation (x, y, z, w), keyed FOV (0 unless LENS_KEYS).</summary>
 internal readonly record struct WireKey(uint AtMs, double X, double Y, double Z, float Qx, float Qy, float Qz, float Qw, float Fov);
@@ -119,6 +126,12 @@ internal sealed record CameraWireRequest
     public float LeastMetres { get; init; }
     public uint CloserInMs { get; init; }
     public uint CloserOutMs { get; init; }
+    // MOTION: the profile's rows by speed and its lead
+    public WireSpeedRow[] SpeedRows { get; init; } = [];
+    public uint SpeedEaseMs { get; init; }
+    public float LeadSeconds { get; init; }
+    public float LeadMostMetres { get; init; }
+    public uint LeadEaseMs { get; init; }
     // LENS (constant)
     public float FovDegrees { get; init; }
     // SHAKE
@@ -131,8 +144,9 @@ internal sealed record CameraWireRequest
 
     public bool Has(uint part) => (Parts & part) != 0;
 
-    /// <summary>Same fields, keys compared by value (the record's default compares the array by reference).</summary>
-    public bool SameAs(CameraWireRequest? o) => o is not null && this with { Keys = [] } == o with { Keys = [] } && Keys.AsSpan().SequenceEqual(o.Keys);
+    /// <summary>Same fields, keys and rows compared by value (the record's default compares the arrays by reference).</summary>
+    public bool SameAs(CameraWireRequest? o) => o is not null && this with { Keys = [], SpeedRows = [] } == o with { Keys = [], SpeedRows = [] }
+        && Keys.AsSpan().SequenceEqual(o.Keys) && SpeedRows.AsSpan().SequenceEqual(o.SpeedRows);
 }
 
 /// <summary>The four ids every binding message carries: token, both worlds' nonces and epochs, the player and its
@@ -190,9 +204,14 @@ internal static class CameraWire
 
     /// <summary>The request as a client that negotiated <paramref name="caps"/> can read it: what an older Kiln would refuse
     /// the whole request for is left out, and the rest works there as before.</summary>
-    public static CameraWireRequest For(CameraWireRequest r, ulong caps) =>
-        r.Collision == CameraWireAbi.CollisionCloser && (caps & CameraWireAbi.CapLocalCloser) == 0
-            ? r with { Collision = CameraWireAbi.CollisionNone, BallMetres = 0, LeastMetres = 0, CloserInMs = 0, CloserOutMs = 0 } : r;
+    public static CameraWireRequest For(CameraWireRequest r, ulong caps)
+    {
+        if (r.Collision == CameraWireAbi.CollisionCloser && (caps & CameraWireAbi.CapLocalCloser) == 0)
+            r = r with { Collision = CameraWireAbi.CollisionNone, BallMetres = 0, LeastMetres = 0, CloserInMs = 0, CloserOutMs = 0 };
+        if (r.Has(CameraWireAbi.PartMotion) && (caps & CameraWireAbi.CapLocalMotion) == 0)
+            r = r with { Parts = r.Parts & ~CameraWireAbi.PartMotion, SpeedRows = [], SpeedEaseMs = 0, LeadSeconds = 0, LeadMostMetres = 0, LeadEaseMs = 0 };
+        return r;
+    }
 
     /// <summary>The blob's size in bytes, or -1 when its structure cannot be encoded (a key count past 65535).</summary>
     public static int BlobSize(CameraWireRequest r)
@@ -206,6 +225,11 @@ internal static class CameraWire
         {
             if (r.Keys.Length > ushort.MaxValue) return -1;
             n += 2 + (long)r.Keys.Length * CameraWireAbi.KeyBytes;
+        }
+        if (r.Has(CameraWireAbi.PartMotion))
+        {
+            if (r.SpeedRows.Length > byte.MaxValue) return -1;
+            n += CameraWireAbi.MotionBytes + (long)r.SpeedRows.Length * CameraWireAbi.SpeedRowBytes;
         }
         return n > int.MaxValue ? -1 : (int)n;
     }
@@ -240,6 +264,20 @@ internal static class CameraWire
             if (r.BallMetres < 0f || r.LeastMetres < 0f) return bounds;
             if (!UnitQuaternion(r.RotX, r.RotY, r.RotZ, r.RotW)) return bounds;
         }
+        if (r.Has(CameraWireAbi.PartMotion))
+        {
+            if (!r.Has(CameraWireAbi.PartProfile)) return bad;
+            if (r.SpeedRows.Length > CameraWireAbi.MaxSpeedRows) return bounds;
+            if (!Finite(r.LeadSeconds, r.LeadMostMetres)) return bad;
+            if (r.LeadMostMetres < 0f) return bounds;
+            for (var i = 0; i < r.SpeedRows.Length; i++)
+            {
+                var row = r.SpeedRows[i];
+                if (!Finite(row.Speed, row.Metres, row.Degrees)) return bad;
+                if (i == 0 ? row.Speed < 0f : row.Speed <= r.SpeedRows[i - 1].Speed) return bounds;
+            }
+        }
+        else if (r.SpeedRows.Length != 0) return bad;
         if (lens && r.LensSource == CameraWireAbi.LensConstant)
         {
             if (!float.IsFinite(r.FovDegrees)) return bad;
@@ -342,6 +380,20 @@ internal static class CameraWire
                 F32(s, ref at, k.Fov);
             }
         }
+        if (r.Has(CameraWireAbi.PartMotion))
+        {
+            U8(s, ref at, (byte)r.SpeedRows.Length);
+            U32(s, ref at, r.SpeedEaseMs);
+            F32(s, ref at, r.LeadSeconds);
+            F32(s, ref at, r.LeadMostMetres);
+            U32(s, ref at, r.LeadEaseMs);
+            foreach (var row in r.SpeedRows)
+            {
+                F32(s, ref at, row.Speed);
+                F32(s, ref at, row.Metres);
+                F32(s, ref at, row.Degrees);
+            }
+        }
     }
 
     // Reads a blob from s[at..end] (end = the body's end): the structure first, the key count against the bytes left and
@@ -401,6 +453,16 @@ internal static class CameraWire
                 keys[i] = new WireKey(RU32(s, ref at), RF64(s, ref at), RF64(s, ref at), RF64(s, ref at), RF32(s, ref at), RF32(s, ref at),
                     RF32(s, ref at), RF32(s, ref at), RF32(s, ref at));
             r = r with { Keys = keys };
+        }
+        if ((parts & CameraWireAbi.PartMotion) != 0)
+        {
+            if (s.Length - at < CameraWireAbi.MotionBytes) return null;
+            int count = RU8(s, ref at);
+            r = r with { SpeedEaseMs = RU32(s, ref at), LeadSeconds = RF32(s, ref at), LeadMostMetres = RF32(s, ref at), LeadEaseMs = RU32(s, ref at) };
+            if (count > CameraWireAbi.MaxSpeedRows || count * CameraWireAbi.SpeedRowBytes > s.Length - at) return null;
+            var rows = new WireSpeedRow[count];
+            for (var i = 0; i < count; i++) rows[i] = new WireSpeedRow(RF32(s, ref at), RF32(s, ref at), RF32(s, ref at));
+            r = r with { SpeedRows = rows };
         }
         return Validate(r, maxKeys) == CameraReasons.None ? r : null;
     }

@@ -178,6 +178,49 @@ public sealed class RequestTests
         Bad(With(new CameraCloser { Out = TimeSpan.FromTicks(5) }));
     }
 
+    // 0.2.0-dev.33.28
+    [Fact]
+    public void A_profile_that_goes_by_its_targets_movement_carries_its_rows_and_its_lead()
+    {
+        var p = new CameraProfile(new EntityId(77), 8, Vector3.Zero);
+        CameraNative.Motion Of(CameraProfile profile) => Local(Follow(profile)).Request.Motion;
+        // not set: as before, all of it zero, whatever SpeedEase says
+        foreach (var none in new[] { p, p with { BySpeed = [] }, p with { SpeedEase = TimeSpan.FromSeconds(2) }, p with { Lead = new CameraLead { Seconds = 0 } }, p with { Lead = new CameraLead { MostMetres = 0 } } })
+        {
+            var m = Of(none);
+            Assert.Equal((0u, 0u, 0f, 0f, 0u), (m.SpeedRowCount, m.SpeedEaseMs, m.LeadSeconds, m.LeadMostMetres, m.LeadEaseMs));
+        }
+        var rows = new CameraSpeedRow[] { new(0, -1), new(20), new(45, 2.5f, 14) };
+        var by = Of(p with { BySpeed = rows });
+        Assert.Equal((3u, 600u, 0f), (by.SpeedRowCount, by.SpeedEaseMs, by.LeadSeconds));
+        Assert.Equal(rows, Enumerable.Range(0, 3).Select(i => new CameraSpeedRow(by.Rows[i].Speed, by.Rows[i].Metres, by.Rows[i].Degrees)));
+        Assert.Equal((0f, 0u), (by.Rows[3].Speed, by.Rows[15].Reserved));
+        var lead = Of(p with { Lead = new CameraLead(), SpeedEase = TimeSpan.Zero, BySpeed = rows[..1] });
+        Assert.Equal((1u, 0u, 0.12f, 4f, 800u), (lead.SpeedRowCount, lead.SpeedEaseMs, lead.LeadSeconds, lead.LeadMostMetres, lead.LeadEaseMs));
+        // any finite number is the mod's choice: a lead behind the target, a huge row, 16 rows
+        Assert.Equal(-2f, Of(p with { Lead = new CameraLead { Seconds = -2, MostMetres = 1e9f } }).LeadSeconds);
+        Assert.Equal(16u, Of(p with { BySpeed = [.. Enumerable.Range(0, 16).Select(i => new CameraSpeedRow(i, -1e6f, 720))] }).SpeedRowCount);
+
+        Bad(Follow(p with { BySpeed = [.. Enumerable.Range(0, 17).Select(i => new CameraSpeedRow(i))] }));
+        Bad(Follow(p with { BySpeed = [new(-1)] }));
+        Bad(Follow(p with { BySpeed = [new(5), new(5)] }));
+        Bad(Follow(p with { BySpeed = [new(5), new(4)] }));
+        Bad(Follow(p with { BySpeed = [new(5), null!] }));
+        Bad(Follow(p with { BySpeed = rows, SpeedEase = TimeSpan.FromMilliseconds(-1) }));
+        Bad(Follow(p with { BySpeed = rows, SpeedEase = TimeSpan.FromTicks(5) }));
+        Bad(Follow(p with { SpeedEase = TimeSpan.FromMilliseconds(-1) }));   // also while nothing uses it
+        Bad(Follow(p with { Lead = new CameraLead { MostMetres = -1 } }));
+        Bad(Follow(p with { Lead = new CameraLead { Ease = TimeSpan.FromTicks(5) } }));
+        foreach (var bad in new[] { float.NaN, float.PositiveInfinity })
+        {
+            Bad(Follow(p with { BySpeed = [new(bad)] }));
+            Bad(Follow(p with { BySpeed = [new(1, bad)] }));
+            Bad(Follow(p with { BySpeed = [new(1, 0, bad)] }));
+            Bad(Follow(p with { Lead = new CameraLead { Seconds = bad } }));
+            Bad(Follow(p with { Lead = new CameraLead { MostMetres = bad } }));
+        }
+    }
+
     [Fact]
     public void A_shake_is_any_finite_strength_and_fades_inside_the_duration()
     {

@@ -46,7 +46,7 @@ public sealed unsafe class CameraFakeTests
     [Fact]
     public void TheTableIsTheHeadersV1()
     {
-        Assert.Equal(144, sizeof(CameraAbi.Request));
+        Assert.Equal(424, sizeof(CameraAbi.Request));
         Assert.Equal(72, sizeof(CameraAbi.Result));
         Assert.Equal(72, sizeof(CameraAbi.Change));
         Assert.Equal(88, sizeof(CameraAbi.Table));
@@ -64,11 +64,11 @@ public sealed unsafe class CameraFakeTests
         kiln.Step(2);
         nint tag = 0x3c01;
         // records the fake reads in native memory: a lambda run on the tick thread may not take a local's address
-        var mem = (byte*)NativeMemory.AllocZeroed(1024);
+        var mem = (byte*)NativeMemory.AllocZeroed(2048);
         var req = (CameraAbi.Request*)mem;
-        var lease = (ulong*)(mem + 256);
-        var handle = (ulong*)(mem + 320);
-        var mask = (ulong*)(mem + 384);
+        var lease = (ulong*)(mem + 1024);
+        var handle = (ulong*)(mem + 1088);
+        var mask = (ulong*)(mem + 1152);
         try
         {
             Assert.Equal(FakeTables.Ok, T->Subscribe(0, &OnChange, (void*)tag, handle));
@@ -149,7 +149,7 @@ public sealed unsafe class CameraFakeTests
             Assert.Equal(FakeTables.Ok, T->Capabilities(CameraAbi.ServerMode, 7, mask));
             Assert.Equal(1ul, *mask);
             Assert.Equal(FakeTables.Ok, T->Capabilities(CameraAbi.Local, 0, mask));
-            Assert.Equal(2ul | 4 | 8 | 16 | CameraAbi.LocalCloser, *mask);
+            Assert.Equal(2ul | 4 | 8 | 16 | CameraAbi.LocalCloser | CameraAbi.LocalMotion, *mask);
             kiln.Capabilities.Override(CameraFake.ModeRow, false, "switched off by the test");
             Assert.Equal(FakeTables.Ok, T->Capabilities(CameraAbi.ServerMode, 7, mask));
             Assert.Equal(0ul, *mask);
@@ -157,7 +157,7 @@ public sealed unsafe class CameraFakeTests
             Assert.Equal(FakeTables.Unavailable, kiln.Run(() => T->Apply(6, req, lease, &OnDone, (void*)tag)));
             Assert.Equal(calls, kiln.Camera.Calls.Count);
             kiln.Capabilities.ClearOverride(CameraFake.ModeRow);
-            Assert.Equal(FakeTables.Unavailable, T->GetVisual(mem + 512, (uint*)(mem + 640)));  // not modelled
+            Assert.Equal(FakeTables.Unavailable, T->GetVisual(mem + 1216, (uint*)(mem + 1536)));  // not modelled
             Assert.Equal(FakeTables.Ok, T->Unsubscribe(*handle));
             Assert.Equal(FakeTables.NotFound, T->Unsubscribe(*handle));
         }

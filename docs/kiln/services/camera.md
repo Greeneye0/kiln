@@ -261,6 +261,48 @@ var result = await Camera.Set(rider, new CameraOverride(Profile: profile, Durati
   profile as with `CameraCollisionPolicy.None`, and the request is `Ok`. `Camera.GetCapabilities(CameraEndpoint.Remote,
   player)` has `CameraCapability.LocalCloser` when this player's game does it.
 
+### A follow camera that goes by its target's flight: BySpeed, Lead
+
+Since 0.2.0-dev.33.28 (experimental, `KILNX038`), a profile can say once how the view goes along with its target's own
+movement. The player's client works it out in every frame, so nothing has to arrive in time: one `Camera.Set` for the
+whole flight is enough. The view's direction stays the player's, whatever the target does.
+
+```csharp
+var air = new CameraProfile(pegasus, Distance: 8, OffsetLocal: Vector3.Zero, OffsetWorldY: 2,
+    Collision: CameraCollisionPolicy.Closer)
+{
+    // metres a second, metres added to the distance, degrees added to the view
+    BySpeed = [new(0, -1), new(20), new(45, 2.5f, 14)],
+    SpeedEase = TimeSpan.FromMilliseconds(600),
+    Lead = new CameraLead { Seconds = 0.12f, MostMetres = 4, Ease = TimeSpan.FromMilliseconds(800) },
+};
+var result = await Camera.Set(rider, new CameraOverride(Profile: air, Duration: TimeSpan.FromSeconds(120)));
+```
+
+- **`BySpeed`:** up to 16 rows with rising speeds. Between two rows the camera goes in a straight line; below the first
+  and above the last one that row holds. The metres are added to `Distance` (never below 0), the degrees to the
+  request's `Lens` or to the game's own field of view (never outside 1 to 179).
+- **`Lead`:** the point the camera turns around moves by the target's velocity times `Seconds`, at most `MostMetres`:
+  the ground comes into the picture in a dive, the sky in a climb, the inside of a turn in a turn.
+- **Every ease means the same:** after about that time a change has arrived (95 % of it), softly at both ends; zero is
+  at once. `CameraCloser.Out` counts the same way.
+- **The speed** is the target's own, all three directions together. The client takes it from the places it draws the
+  target at, in every frame, and smooths it over about 0.1 s, so it is right for anything a profile can follow and has no
+  steps between two updates from the server. A camera that has just begun knows no speed: it starts as at 0 and eases
+  from there (`CameraBlend.In` hides that).
+- **`OffsetLocal` names the point whose speed counts:** the target's place plus `OffsetLocal`, turned with the target. A
+  target's place is at its feet; a creature that rolls about its middle swings them round in a circle, and a profile
+  with `OffsetLocal.Y` at the height of that middle sees it fly straight on. `OffsetWorldY` and the lead don't count.
+- **A target that is put somewhere else** (a teleport) did not fly there: the camera goes along in the same frame, and
+  the speed stays what it was. A jump of less than 2 m counts as movement: then the view gives by some centimetres.
+- **With `Closer`,** the lead never puts the turning point on the other side of a wall or a roof.
+- **Together with blends:** a camera that takes over with a blend, `Camera.Update` and `Camera.End` start from what the
+  view is right then, the field of view too. Two cameras on the same target go on from the same speed.
+- **What it does right now:** `Camera.GetVisual().Snapshot.TargetSpeed` is the speed the camera of that frame went by.
+- **A client that cannot do it** (a Kiln before 0.2.0-dev.33.28, or the row `camera.local_motion` is off) shows the
+  profile without these parts, and the request is `Ok`. `Camera.GetCapabilities(CameraEndpoint.Remote, player)` has
+  `CameraCapability.LocalMotion` when this player's game does it.
+
 Limits: there is no distance from the player. A key or a camera position Kiln derives may be anywhere inside the world
 bound, ±1,000,000 m on each axis. A path, a shake and a lens read no position of the player and run on the clock alone,
 through a hitch too; only a follow profile reads one, its target's, copied each client step. A camera that would leave the
@@ -363,7 +405,8 @@ does not tell the two versions apart.
 A path has 1–256 keys, first at 0, strictly increasing whole-millisecond times no later than its duration. Every key
 has a lens or none does; keyed lenses cannot combine with a standalone lens. Blends are nonnegative whole
 milliseconds with In + Out ≤ Duration. A `CameraCloser`'s metres are any finite value of 0 or more and its times whole
-milliseconds of 0 or more; it is refused without `Collision: Closer`. Rotational shake, splines, looping and
+milliseconds of 0 or more; it is refused without `Collision: Closer`. `BySpeed` has at most 16 rows, their speeds 0 or
+more and strictly rising; its other numbers and `Lead.Seconds` are any finite value, `Lead.MostMetres` 0 or more. Rotational shake, splines, looping and
 `AimToo` are not implemented (`AimToo` refuses `InputPolicyUnsupported`).
 
 `request.ToJson()` / `CameraOverride.FromJson(...)` use camelCase properties, exact enum names, integer milliseconds, `[x,y,z]`

@@ -13,6 +13,7 @@
 //   sampler-fault  GetComponent answers another size in a world: the follow profile off until the next world
 //   follow-refresh mid_select refreshes follow targets post-SimStep on ticked == 0 and ticked == 1 frames
 //   follow-transitions FOLLOW_HEADING turning, renewal update, late-join target arrival, blend-out teardown & world 2
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -21,6 +22,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "services/kiln_camera.h"
@@ -410,8 +412,8 @@ uint64_t local_bits() {
     return m;
 }
 
-// what goes with the follow profile: without its target's position there is nothing to keep clear of rock
-constexpr uint64_t kFollow = KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_CLOSER;
+// what goes with the follow profile: without its target's position there is nothing to keep clear of rock, and no speed
+constexpr uint64_t kFollow = KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION;
 constexpr uint64_t kWrites = KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_SHAKE | kFollow;
 
 }  // namespace
@@ -492,7 +494,7 @@ int main(int argc, char** argv) {
         CHECK(hooks.empty());
         CHECK(local_bits() == 0);
         const uint32_t reason = scenario == "no-mid2" ? KILN_CAP_REASON_SERVICE_OLDER : KILN_CAP_REASON_SYMBOL_MISSING;
-        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer", "camera.rendered_snapshot"}) unavailable(r, reason);
+        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer", "camera.local_motion", "camera.rendered_snapshot"}) unavailable(r, reason);
         v.size = sizeof v;
         CHECK(camera->get_visual(&v, &why) == KILN_ERR_UNAVAILABLE);
         std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
@@ -501,7 +503,7 @@ int main(int argc, char** argv) {
     if (scenario == "no-capture") {
         CHECK(hooks.size() == 1 && hooks[0].at == kSelectAt);
         CHECK(local_bits() == 0);
-        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer", "camera.rendered_snapshot"})
+        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer", "camera.local_motion", "camera.rendered_snapshot"})
             unavailable(r, KILN_CAP_REASON_SYMBOL_MISSING, "camera/VisualFrameReady");
         std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
         return 0;
@@ -518,7 +520,7 @@ int main(int argc, char** argv) {
         KilnCameraLease lease = 0;
         CHECK(camera->apply(kAuthor, &q, &lease, &on_done, &d) == KILN_ERR_UNAVAILABLE && !lease);
         CHECK(local_bits() == KILN_CAMERA_CAP_RENDERED_SNAPSHOT);
-        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer"})
+        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer", "camera.local_motion"})
             unavailable(r, scenario == "no-client" ? KILN_CAP_REASON_SERVICE_MISSING : KILN_CAP_REASON_SERVICE_OLDER, "kiln.client");
         std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
         return 0;
@@ -528,7 +530,7 @@ int main(int argc, char** argv) {
         if (scenario == "bad-reflection") {
             // a path and a shake read no position: only the follow profile needs the sampler
             CHECK(local_bits() == ((kWrites & ~kFollow) | KILN_CAMERA_CAP_RENDERED_SNAPSHOT));
-            for (const char* r : {"camera.local_profile", "camera.local_closer"}) unavailable(r, KILN_CAP_REASON_SYMBOL_MISSING, "RenderTransform");
+            for (const char* r : {"camera.local_profile", "camera.local_closer", "camera.local_motion"}) unavailable(r, KILN_CAP_REASON_SYMBOL_MISSING, "RenderTransform");
             for (const char* r : {"camera.local_pose", "camera.local_shake"}) available(r);
         } else {
             CHECK(local_bits() == (kWrites & ~KILN_CAMERA_CAP_LOCAL_POSE) + KILN_CAMERA_CAP_RENDERED_SNAPSHOT);
@@ -538,7 +540,7 @@ int main(int argc, char** argv) {
         std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
         return 0;
     }
-    for (const char* r : {"camera.local_pose", "camera.local_profile", "camera.local_shake"}) available(r);
+    for (const char* r : {"camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_motion"}) available(r);
     if (scenario == "no-cells") {
         // terrain cannot be read on this build: only staying clear of it is off, and a profile that asks for it still works
         CHECK(local_bits() == ((kWrites & ~KILN_CAMERA_CAP_LOCAL_CLOSER) | KILN_CAMERA_CAP_RENDERED_SNAPSHOT));
@@ -631,7 +633,7 @@ int main(int argc, char** argv) {
         pre();
         CHECK(local_bits() == ((kWrites & ~kFollow) | KILN_CAMERA_CAP_RENDERED_SNAPSHOT));
         for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_shake"}) available(r);
-        for (const char* r : {"camera.local_profile", "camera.local_closer"}) unavailable(r, KILN_CAP_REASON_FAULTED, "next world");
+        for (const char* r : {"camera.local_profile", "camera.local_closer", "camera.local_motion"}) unavailable(r, KILN_CAP_REASON_FAULTED, "next world");
         // the next world starts healthy
         component_size = 176;
         world_event(KILN_WORLD_STOPPING, 1);
@@ -690,6 +692,27 @@ int main(int argc, char** argv) {
             CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
             CHECK(std::fabs(v.pose.position[0] - xs[i]) < 1e-6 && std::fabs(v.pose.position[1] - 2.0) < 1e-6 && std::fabs(v.pose.position[2] - (-4.0)) < 1e-6);
         }
+
+        // What the horse's own movement adds comes from those same reads: at 60 m/s (on the real clock) the camera falls 2 m
+        // back and turns around a point 3 m ahead.
+        fq.motion.speed_row_count = 2;
+        fq.motion.speed_rows[0] = {0, 0, 0, 0}, fq.motion.speed_rows[1] = {40, 2, 0, 0};
+        fq.motion.lead_seconds = 0.1f, fq.motion.lead_most_metres = 3;
+        Done fm;
+        CHECK(camera->update(kAuthor, flease, KILN_CAMERA_PRESERVE_TIMELINE, &fq, &on_done, &fm) == KILN_OK);
+        pre();
+        const auto start = std::chrono::steady_clock::now();
+        bool there = false;
+        for (int i = 0; i < 2000 && !there; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(3));
+            const double horse_x = 11 + 60 * std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            set_transform(horse_transform, horse_x, 0, 0);
+            if (i % 2) pre();
+            frame();
+            CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
+            there = v.target_speed > 45 && v.target_speed < 80 && std::fabs(v.pose.position[0] - horse_x - 3) < 1e-3 && std::fabs(v.pose.position[2] + 6.0) < 1e-3;
+        }
+        CHECK(fm.seen && fm.r.ok && there);
 
         // Dismount / clear_follow (camera->end): stops render-path GetComponent calls immediately.
         Done fend;

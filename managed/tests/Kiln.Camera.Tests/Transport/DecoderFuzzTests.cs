@@ -63,7 +63,7 @@ public sealed class DecoderFuzzTests
         ],
         CameraMessage.Apply =>
         [
-            .. new[] { Requests.Path(), Requests.Path(3, 2000), Requests.Profile(), Requests.Closer(), Requests.Lens(), ModeRequest }
+            .. new[] { Requests.Path(), Requests.Path(3, 2000), Requests.Profile(), Requests.Closer(), Requests.Motion(), Requests.Lens(), ModeRequest }
                 .Select(r => CameraWire.Mutation(CameraMessage.Apply, h, 0, r, CameraWireAbi.MaxBody)!),
         ],
         CameraMessage.Update =>

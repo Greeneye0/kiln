@@ -220,15 +220,18 @@ public sealed class CameraTests
         kiln.Capabilities.ClearOverride("camera.local_pose");
         kiln.Capabilities.ClearOverride("camera.local_profile");
         const CameraCapability parts = CameraCapability.LocalPose | CameraCapability.LocalFov | CameraCapability.LocalProfile | CameraCapability.LocalShake;
-        Assert.Equal(parts | CameraCapability.LocalCloser, kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.Local)));
-        // a follow camera that comes closer needs no row of its own: without it the profile works as before, and the bit says so
+        Assert.Equal(parts | CameraCapability.LocalCloser | CameraCapability.LocalMotion, kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.Local)));
+        // a follow camera that comes closer or goes by its target's movement needs no row of its own: without it the profile works
+        // as before, and the bit says so
         kiln.Capabilities.Override("camera.local_closer", false, "switched off by the test");
+        kiln.Capabilities.Override("camera.local_motion", false, "switched off by the test");
         Assert.Equal(parts, kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.Local)));
-        var closer = follow with { Profile = follow.Profile! with { Collision = CameraCollisionPolicy.Closer } };
+        var closer = follow with { Profile = follow.Profile! with { Collision = CameraCollisionPolicy.Closer, BySpeed = [new(20), new(45, 2.5f, 14)], Lead = new() } };
         var held = kiln.As(mod, () => Camera.Update(lens.Result.Lease, closer));
         kiln.Step();
         Assert.True(held.Result.Ok);
         kiln.Capabilities.ClearOverride("camera.local_closer");
+        kiln.Capabilities.ClearOverride("camera.local_motion");
         Assert.Equal(CameraCapability.ServerMode, kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.ServerMode)));
         Assert.Throws<ArgumentException>(() => kiln.Run(() => Camera.GetCapabilities((CameraEndpoint)9)));
 

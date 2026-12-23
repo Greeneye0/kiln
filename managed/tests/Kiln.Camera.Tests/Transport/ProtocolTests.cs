@@ -148,6 +148,27 @@ public sealed class ProtocolTests
         Assert.True((want with { Distance = 20 }).SameAs(rig.Endpoint.Started[^1].Request));
     }
 
+    // The same for a profile that goes by its target's movement; each part by itself.
+    [Theory]
+    [InlineData(CameraWireAbi.CapLocalMotion)]
+    [InlineData(CameraWireAbi.CapLocalCloser)]
+    [InlineData(CameraWireAbi.CapLocalMotion | CameraWireAbi.CapLocalCloser)]
+    [InlineData(0ul)]
+    public void A_profile_that_goes_by_speed_reaches_an_older_client_without_that_part(ulong missing)
+    {
+        var rig = new Rig(clientCaps: CameraWireAbi.RemoteParts & ~missing);
+        rig.Bind();
+        var all = Requests.Motion() with { Collision = CameraWireAbi.CollisionCloser, BallMetres = 0.25f, LeastMetres = 1.75f, CloserInMs = 40, CloserOutMs = 700 };
+        var want = (missing & CameraWireAbi.CapLocalCloser) != 0 ? Requests.Motion() : all;
+        if ((missing & CameraWireAbi.CapLocalMotion) != 0)
+            want = (missing & CameraWireAbi.CapLocalCloser) != 0 ? Requests.Profile() : Requests.Closer();
+        Assert.Equal(CameraWireAbi.RemoteParts & ~missing, rig.Server.ClientCaps);
+        rig.Submit(TransportOp.Apply, lease: 1000, request: all);
+        rig.Tick();
+        Assert.True(Last(rig).Ok);
+        Assert.True(want.SameAs(Assert.Single(rig.Endpoint.Started).Request));
+    }
+
     [Fact]
     public void A_request_larger_than_the_negotiated_body_is_refused_BodyTooLarge_before_sending()
     {

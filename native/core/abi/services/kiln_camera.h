@@ -129,6 +129,7 @@ enum { KILN_CAMERA_MAY_HAVE_APPLIED = 1, KILN_CAMERA_ALREADY_ENDED = 2 };
 #define KILN_CAMERA_CAP_RESOURCE_PROFILE  (UINT64_C(1) << 7) /* reserved: never set by v1 */
 /* bit 8 belongs to 1.0 (KILN_CAMERA_CAP_LOCAL_AIM) */
 #define KILN_CAMERA_CAP_LOCAL_CLOSER      (UINT64_C(1) << 9) /* COLLISION_CLOSER (since 0.2.0-dev.33.28) */
+#define KILN_CAMERA_CAP_LOCAL_MOTION      (UINT64_C(1) << 10) /* KilnCameraRequest.motion (since 0.2.0-dev.33.28) */
 
 #define KILN_CAMERA_MAX_KEYS 256u
 #define KILN_CAMERA_MAX_DURATION_MS 120000u
@@ -175,6 +176,26 @@ typedef struct KilnCameraCloser {
 #define KILN_CAMERA_CLOSER_IN_MS 50u
 #define KILN_CAMERA_CLOSER_OUT_MS 600u
 
+/* PROFILE: what the camera makes of its target's own movement, all of it worked out on the player's client in every frame.
+ * All zero: nothing. The speed is the target's in all three directions, as this client sees it move (metres a second).
+ *   speed_rows: how much distance (metres) and field of view (degrees) is added at a speed; straight lines between the rows,
+ *     the first row's values below it and the last one's above. Speeds rise strictly from 0 or more. The distance never goes
+ *     below 0 and the lens stays inside 1 to 179 degrees. Added degrees need KILN_CAMERA_CAP_LOCAL_FOV.
+ *   lead: the point the camera turns around moves by the target's velocity times lead_seconds, at most lead_most_metres. The
+ *     direction of the view does not change.
+ * *_ease_ms: how long (95 %) a change takes to show, softly. Finite numbers; the most and the ease 0 or more. */
+#define KILN_CAMERA_MAX_SPEED_ROWS 16u
+typedef struct KilnCameraSpeedRow {
+    float speed, metres, degrees;
+    uint32_t reserved; /* 0 */
+} KilnCameraSpeedRow;
+typedef struct KilnCameraMotion {
+    uint32_t speed_row_count, speed_ease_ms; /* 0 to KILN_CAMERA_MAX_SPEED_ROWS rows */
+    float lead_seconds, lead_most_metres;
+    uint32_t lead_ease_ms, reserved; /* 0 */
+    KilnCameraSpeedRow speed_rows[16];
+} KilnCameraMotion;
+
 /* Grows at its end only: `size` is what the caller knows, at least KILN_CAMERA_REQUEST_V1_BYTES. */
 #define KILN_CAMERA_REQUEST_V1_BYTES 128u
 typedef struct KilnCameraRequest {
@@ -190,6 +211,7 @@ typedef struct KilnCameraRequest {
     const KilnCameraKey* keys; /* PATH: 1..KILN_CAMERA_MAX_KEYS, copied before the call returns; otherwise NULL, 0 */
     /* ---- since 0.2.0-dev.33.28 (a smaller `size`: the KILN_CAMERA_CLOSER_* numbers) ---- */
     KilnCameraCloser closer; /* PROFILE with COLLISION_CLOSER */
+    KilnCameraMotion motion; /* PROFILE */
 } KilnCameraRequest;
 
 typedef struct KilnCameraResult {
@@ -216,7 +238,7 @@ typedef struct KilnCameraVisual {
     float fov_y_radians, aspect, near_plane, far_plane;
     /* ---- since 0.2.0-dev.33.28 ---- */
     float held_closer_metres; /* COLLISION_CLOSER: how much nearer than its profile asks rock holds the camera; 0: not held */
-    uint32_t reserved2;       /* 0 */
+    float target_speed;       /* PROFILE: how fast its target flies, as the camera sees it (m/s, all three directions) */
 } KilnCameraVisual;
 
 typedef void(KILN_CALL* KilnCameraDone)(const KilnCameraResult* result, void* user);

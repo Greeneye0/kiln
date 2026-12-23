@@ -88,6 +88,10 @@ public sealed class CameraWireTests
         Assert.True(CameraWire.TryMutation(CameraMessage.Update, closer, CameraWireAbi.MaxBody, 256, out var c2));
         Assert.True(Requests.Closer().SameAs(c2!.Request));
         Assert.Equal((0.25f, 1.75f, 40u, 700u), (c2.Request!.BallMetres, c2.Request.LeastMetres, c2.Request.CloserInMs, c2.Request.CloserOutMs));
+        var motion = CameraWire.Mutation(CameraMessage.Update, H, CameraWireAbi.TimingPreserve, Requests.Motion(), CameraWireAbi.MaxBody)!;
+        Assert.True(CameraWire.TryMutation(CameraMessage.Update, motion, CameraWireAbi.MaxBody, 256, out var v2));
+        Assert.True(Requests.Motion().SameAs(v2!.Request) && !Requests.Profile().SameAs(v2.Request));
+        Assert.Equal((new WireSpeedRow(45, 2.5f, 14), 650u, 0.12f, 4f, 800u), (v2.Request!.SpeedRows[2], v2.Request.SpeedEaseMs, v2.Request.LeadSeconds, v2.Request.LeadMostMetres, v2.Request.LeadEaseMs));
         var mode = new CameraWireRequest { Parts = CameraWireAbi.PartMode, InputPolicy = CameraWireAbi.StockMode, DurationMs = 5000, CameraId = 34, Transition = 2 };
         Assert.True(CameraWire.TryMutation(CameraMessage.Apply, CameraWire.Mutation(CameraMessage.Apply, H, 0, mode, CameraWireAbi.MaxBody), CameraWireAbi.MaxBody, 256, out var m2));
         Assert.Equal(mode, m2!.Request! with { Keys = mode.Keys });
@@ -107,6 +111,34 @@ public sealed class CameraWireTests
         Assert.Equal(CameraWireAbi.CloserBytes, Bytes(Requests.Closer()).Length - Bytes(Requests.Profile()).Length);
         foreach (var r in new[] { Requests.Lens(), Requests.Path(3, 2000), Requests.Profile() }) Assert.Same(r, CameraWire.For(r, older));   // what an older Kiln reads anyway
         Assert.False(CameraWire.TryMutation(CameraMessage.Apply, Bytes(Requests.Closer())[..^1], CameraWireAbi.MaxBody, 256, out _));          // cut short
+        // and what it makes of its target's movement: a part bit of its own, last in the blob
+        const ulong before = older & ~CameraWireAbi.CapLocalMotion;
+        Assert.Equal(Bytes(Requests.Profile()), Bytes(CameraWire.For(Requests.Motion(), before)));
+        Assert.Equal(Bytes(Requests.Motion()), Bytes(CameraWire.For(Requests.Motion(), older)));
+        Assert.Equal(CameraWireAbi.MotionBytes + 3 * CameraWireAbi.SpeedRowBytes, Bytes(Requests.Motion()).Length - Bytes(Requests.Profile()).Length);
+        Assert.False(CameraWire.TryMutation(CameraMessage.Apply, Bytes(Requests.Motion())[..^1], CameraWireAbi.MaxBody, 256, out _));
+        var lying = Bytes(Requests.Motion() with { SpeedRows = [] });
+        Assert.True(CameraWire.TryMutation(CameraMessage.Apply, lying, CameraWireAbi.MaxBody, 256, out _));   // a lead alone
+        lying[^CameraWireAbi.MotionBytes] = 1;                                                                 // a row it does not hold
+        Assert.False(CameraWire.TryMutation(CameraMessage.Apply, lying, CameraWireAbi.MaxBody, 256, out _));
+        Assert.Equal(CameraReasons.Bounds, CameraWire.Validate(Requests.Motion() with { SpeedRows = [.. Enumerable.Range(0, 17).Select(i => new WireSpeedRow(i, 0, 0))] }));
+    }
+
+    // The bridge's two conversions: what native hands to the server's binding is what the player's client applies.
+    [Fact]
+    public unsafe void A_request_comes_through_the_native_shape_unchanged()
+    {
+        foreach (var r in new[] { Requests.Lens(), Requests.Path(3, 2000), Requests.Profile(), Requests.Closer(), Requests.Motion(), Requests.Motion() with { SpeedRows = [], SpeedEaseMs = 0 } })
+        {
+            var keys = new CameraNative.Key[Math.Max(1, r.Keys.Length)];
+            var q = CameraNativeWire.ToNative(r, keys);
+            Assert.Equal(0u, q.Parts & CameraWireAbi.PartMotion);   // native has no such part
+            fixed (CameraNative.Key* k = keys)
+            {
+                q.Keys = r.Keys.Length == 0 ? null : k;
+                Assert.True(r.SameAs(CameraNativeWire.FromNative(&q)), $"parts {r.Parts}");
+            }
+        }
     }
 
     [Fact]
@@ -136,7 +168,7 @@ public sealed class CameraWireTests
         Assert.Equal(CameraReasons.Bounds, CameraWire.Validate(Requests.Path(257, 120000)));
     }
 
-    public static TheoryData<string> Corruptions() => ["parts 32", "parts 0", "policy 3", "lens source 3", "rotation 3", "collision 2", "ball NaN", "ball -0.1", "least infinite", "least -1", "fov NaN",
+    public static TheoryData<string> Corruptions() => ["parts 64", "motion without profile", "speed NaN", "speed -1", "speeds not rising", "row infinite", "lead NaN", "most -1", "parts 0", "policy 3", "lens source 3", "rotation 3", "collision 2", "ball NaN", "ball -0.1", "least infinite", "least -1", "fov NaN",
         "camera id 46", "transition 3", "timing 2", "path and profile", "mode and lens", "keyed fov without keys", "first key not at 0",
         "keys out of order", "key after duration", "infinite position", "quaternion not unit", "duration 0", "duration 120001",
         "blends past duration", "priority 1001", "distance -0.2", "shake amplitude -0.1", "shake frequency -1", "falloff past duration",
@@ -148,7 +180,14 @@ public sealed class CameraWireTests
     {
         CameraWireRequest r = what switch
         {
-            "parts 32" => Requests.Lens() with { Parts = CameraWireAbi.PartLens | 32 },
+            "parts 64" => Requests.Lens() with { Parts = CameraWireAbi.PartLens | 64 },
+            "motion without profile" => Requests.Lens() with { Parts = CameraWireAbi.PartLens | CameraWireAbi.PartMotion },
+            "speed NaN" => Requests.Motion() with { SpeedRows = [new(float.NaN, 0, 0)] },
+            "speed -1" => Requests.Motion() with { SpeedRows = [new(-1, 0, 0)] },
+            "speeds not rising" => Requests.Motion() with { SpeedRows = [new(2, 0, 0), new(2, 1, 0)] },
+            "row infinite" => Requests.Motion() with { SpeedRows = [new(2, float.PositiveInfinity, 0)] },
+            "lead NaN" => Requests.Motion() with { LeadSeconds = float.NaN },
+            "most -1" => Requests.Motion() with { LeadMostMetres = -1 },
             "parts 0" => Requests.Lens() with { Parts = 0, LensSource = 0 },
             "policy 3" => Requests.Lens() with { InputPolicy = 3 },
             "lens source 3" => Requests.Lens() with { LensSource = 3 },

@@ -41,6 +41,17 @@ bool unit_quaternion(float* q) {
 // from 180 degrees that the render path and the snapshot check (at 0 or 180, tan(fov/2) has no finite, nonzero value).
 bool lens_degrees(float v) { return std::isfinite(v) && v >= 1.0f && v <= 179.0f; }
 
+bool valid_motion(const KilnCameraMotion& m) {
+    if (m.reserved || m.speed_row_count > KILN_CAMERA_MAX_SPEED_ROWS) return false;
+    if (!std::isfinite(m.lead_seconds) || !std::isfinite(m.lead_most_metres) || m.lead_most_metres < 0.0f) return false;
+    for (uint32_t i = 0; i < m.speed_row_count; ++i) {
+        const KilnCameraSpeedRow& r = m.speed_rows[i];
+        if (r.reserved || !std::isfinite(r.speed) || !std::isfinite(r.metres) || !std::isfinite(r.degrees)) return false;
+        if (i ? r.speed <= m.speed_rows[i - 1].speed : r.speed < 0.0f) return false;
+    }
+    return true;
+}
+
 uint32_t scope_of(uint32_t endpoint) { return endpoint == KILN_CAMERA_SERVER_MODE ? KILN_CAMERA_COMMIT_SERVER_STATE : KILN_CAMERA_COMMIT_CLIENT_FRAME; }
 
 }  // namespace
@@ -110,6 +121,7 @@ bool validate(const KilnCameraRequest* r, Stored* out) {
             if (p.collision_policy == KILN_CAMERA_COLLISION_CLOSER)
                 for (float v : {q.closer.ball_metres, q.closer.least_metres})
                     if (!std::isfinite(v) || v < 0.0f) return false;
+            if (!valid_motion(q.motion)) return false;
             // a distance is 0 or more; how far, and how far the pivot is moved, is the mod's choice
             if (!std::isfinite(p.distance) || p.distance < 0.0f) return false;
             for (float v : p.offset_local)
@@ -137,6 +149,10 @@ bool validate(const KilnCameraRequest* r, Stored* out) {
     }
     q.profile.size = sizeof(KilnCameraProfile);
     if (q.profile.collision_policy != KILN_CAMERA_COLLISION_CLOSER) q.closer = KilnCameraCloser{};
+    if (!(q.parts & KILN_CAMERA_PROFILE)) q.motion = KilnCameraMotion{};
+    if (!q.motion.speed_row_count) q.motion.speed_ease_ms = 0;  // no rows, no way back to nothing
+    if (q.motion.lead_seconds == 0 || q.motion.lead_most_metres == 0) q.motion.lead_seconds = q.motion.lead_most_metres = 0, q.motion.lead_ease_ms = 0;
+    for (uint32_t i = q.motion.speed_row_count; i < KILN_CAMERA_MAX_SPEED_ROWS; ++i) q.motion.speed_rows[i] = KilnCameraSpeedRow{};
     if (!(q.parts & KILN_CAMERA_SHAKE)) q.shake = KilnCameraShake{};
     q.size = sizeof(KilnCameraRequest);
     q.key_count = static_cast<uint32_t>(out->keys.size());

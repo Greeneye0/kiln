@@ -179,4 +179,11 @@ internal static class Requests
     {
         Collision = CameraWireAbi.CollisionCloser, BallMetres = 0.25f, LeastMetres = 1.75f, CloserInMs = 40, CloserOutMs = 700,
     };
+
+    /// <summary>The same profile, going by its target's movement (since 0.2.0-dev.33.28).</summary>
+    public static CameraWireRequest Motion() => Profile() with
+    {
+        Parts = Profile().Parts | CameraWireAbi.PartMotion, SpeedRows = [new(0, -1, 0), new(20, 0, 0), new(45, 2.5f, 14)], SpeedEaseMs = 650,
+        LeadSeconds = 0.12f, LeadMostMetres = 4, LeadEaseMs = 800,
+    };
 }

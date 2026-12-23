@@ -40,6 +40,7 @@
 
 #include "closer.h"
 #include "follow_hold.h"
+#include "motion.h"
 #include "profile.h"
 #include "sampler.h"
 #include "shake.h"
@@ -78,6 +79,13 @@ struct Plan {
 
     bool pose() const { return (request.req.parts & (KILN_CAMERA_PATH | KILN_CAMERA_PROFILE | KILN_CAMERA_SHAKE)) != 0; }
     bool lens() const { return (request.req.parts & KILN_CAMERA_LENS) != 0; }
+    // Its view opens or narrows with the target's speed (over the lens, or over the game's own field of view).
+    bool opens() const {
+        const KilnCameraMotion& m = request.req.motion;
+        for (uint32_t i = 0; i < m.speed_row_count; ++i)
+            if (m.speed_rows[i].degrees != 0) return true;
+        return false;
+    }
     // A profile's target: its follow entity, or the local player for 0. 0 when the plan has no profile.
     uint32_t follow() const {
         if (!(request.req.parts & KILN_CAMERA_PROFILE)) return 0;
@@ -196,6 +204,7 @@ private:
         Hold from_hold;         //   and the target it moves along with
         double from_held = 0;   //   and how much nearer than asked rock held it (metres)
         bool opens = false;     //   nothing had kept it clear of rock for this target (COLLISION_CLOSER)
+        bool from_opened = false;  //   and it was opened by the speed
         bool releasing = false;
         int64_t release_start_ns = 0;
         View release_from;
@@ -208,9 +217,11 @@ private:
     struct Output {
         View view;
         bool pose = false, fov = false;  // which channels are written
+        bool opened = false;             //   the lens for the target's speed (or on the way back from it)
         Hold hold;                       // the target of this frame's view
         CloserCamera::Frame closer;      // what COLLISION_CLOSER did with it
         double held = 0;                 //   and how much nearer than asked it is drawn (metres)
+        MotionState motion;              // what the target's own movement did with it
     };
     struct Report {
         enum Kind { Committed, Rejected, Ended, Released } kind = Committed;
@@ -270,8 +281,11 @@ private:
     View last_out_;
     Hold last_hold_;                // the target last_out_ was drawn for, and where it was then
     double last_held_ = 0;          // how much nearer than asked rock held it
+    bool last_opened_ = false;      // its lens was opened by the target's speed
     bool last_overridden_ = false;  // last frame's view was ours
     CloserCamera closer_;
+    MotionCamera motion_;
+    uint64_t r_caps_ = 0;  // this frame's capability bits
     SampleSet r_samples_{};
     std::atomic<uint64_t> c_frames_{0}, c_pose_{0}, c_fov_{0}, c_faults_{0};
     RefreshFn refresh_ = nullptr;

@@ -284,9 +284,14 @@ namespace Kiln.CameraTransport
             }
             var profile = (q->Parts & CameraWireAbi.PartProfile) != 0;
             var closer = profile && q->Profile.Collision == CameraNative.CollisionCloser;
+            var motion = profile ? q->Motion : default;
+            var rows = new WireSpeedRow[Math.Min(motion.SpeedRowCount, (uint)CameraWireAbi.MaxSpeedRows)];
+            for (var i = 0; i < rows.Length; i++) rows[i] = new WireSpeedRow(motion.Rows[i].Speed, motion.Rows[i].Metres, motion.Rows[i].Degrees);
+            var moves = rows.Length > 0 || motion.LeadSeconds != 0;   // native leaves a lead of nothing out
             return new CameraWireRequest
             {
-                Parts = q->Parts, InputPolicy = (byte)q->InputPolicy, DurationMs = q->DurationMs, BlendInMs = q->BlendInMs, BlendOutMs = q->BlendOutMs,
+                SpeedRows = rows, SpeedEaseMs = motion.SpeedEaseMs, LeadSeconds = motion.LeadSeconds, LeadMostMetres = motion.LeadMostMetres, LeadEaseMs = motion.LeadEaseMs,
+                Parts = q->Parts | (moves ? CameraWireAbi.PartMotion : 0), InputPolicy = (byte)q->InputPolicy, DurationMs = q->DurationMs, BlendInMs = q->BlendInMs, BlendOutMs = q->BlendOutMs,
                 Priority = q->Priority, LensSource = (byte)q->LensSource, CameraId = q->CameraId, Transition = q->Transition,
                 FollowEntity = profile ? q->Profile.Follow : 0, RotationMode = profile ? (byte)q->Profile.RotationMode : (byte)0,
                 Collision = profile ? (byte)q->Profile.Collision : (byte)0, Distance = profile ? q->Profile.Distance : 0,
@@ -312,7 +317,7 @@ namespace Kiln.CameraTransport
             }
             var q = new CameraNative.Request
             {
-                Size = (uint)sizeof(CameraNative.Request), Parts = r.Parts, Endpoint = CameraNative.EndpointLocal, Player = 0, InputPolicy = r.InputPolicy,
+                Size = (uint)sizeof(CameraNative.Request), Parts = r.Parts & ~CameraWireAbi.PartMotion, Endpoint = CameraNative.EndpointLocal, Player = 0, InputPolicy = r.InputPolicy,
                 DurationMs = r.DurationMs, BlendInMs = r.BlendInMs, BlendOutMs = r.BlendOutMs, Priority = r.Priority, LensSource = r.LensSource,
                 FovDegrees = r.FovDegrees, CameraId = r.CameraId, Transition = r.Transition, KeyCount = (uint)r.Keys.Length,
             };
@@ -333,6 +338,13 @@ namespace Kiln.CameraTransport
                 q.Profile.Qz = r.RotZ;
                 q.Profile.Qw = r.RotW;
                 q.Closer = new CameraNative.Closer { BallMetres = r.BallMetres, LeastMetres = r.LeastMetres, InMs = r.CloserInMs, OutMs = r.CloserOutMs };
+                q.Motion.SpeedRowCount = (uint)r.SpeedRows.Length;
+                q.Motion.SpeedEaseMs = r.SpeedEaseMs;
+                q.Motion.LeadSeconds = r.LeadSeconds;
+                q.Motion.LeadMostMetres = r.LeadMostMetres;
+                q.Motion.LeadEaseMs = r.LeadEaseMs;
+                for (var i = 0; i < r.SpeedRows.Length; i++)
+                    q.Motion.Rows[i] = new CameraNative.SpeedRow { Speed = r.SpeedRows[i].Speed, Metres = r.SpeedRows[i].Metres, Degrees = r.SpeedRows[i].Degrees };
             }
             if (r.Has(CameraWireAbi.PartShake))
                 q.Shake = new CameraNative.Shake { Amplitude = r.Amplitude, Frequency = r.Frequency, FalloffMs = r.FalloffMs, Seed = r.Seed };

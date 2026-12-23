@@ -19,7 +19,7 @@ internal static unsafe class CameraNative
     public const uint MayHaveApplied = 1, AlreadyEnded = 2;
     // KilnCameraProfile.collision_policy
     public const uint CollisionNone = 0, CollisionCloser = 1;
-    public const int MaxKeys = 256, MaxDurationMs = 120000;
+    public const int MaxKeys = 256, MaxDurationMs = 120000, MaxSpeedRows = 16;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Pose
@@ -59,6 +59,28 @@ internal static unsafe class CameraNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct SpeedRow
+    {
+        public float Speed, Metres, Degrees;
+        public uint Reserved;
+    }
+
+    [System.Runtime.CompilerServices.InlineArray(MaxSpeedRows)]
+    public struct SpeedRows
+    {
+        private SpeedRow _first;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Motion
+    {
+        public uint SpeedRowCount, SpeedEaseMs;
+        public float LeadSeconds, LeadMostMetres;
+        public uint LeadEaseMs, Reserved;
+        public SpeedRows Rows;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct Request
     {
         public uint Size, Parts, Endpoint, Player;
@@ -72,6 +94,7 @@ internal static unsafe class CameraNative
         public uint KeyCount;
         public Key* Keys;
         public Closer Closer;
+        public Motion Motion;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -98,7 +121,7 @@ internal static unsafe class CameraNative
         public Pose Pose;
         public float FovRadians, Aspect, Near, Far;
         public float HeldCloserMetres;
-        public uint Reserved2;
+        public float TargetSpeed;
     }
 
     [StructLayout(LayoutKind.Sequential)]

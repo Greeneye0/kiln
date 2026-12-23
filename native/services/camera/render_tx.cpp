@@ -37,7 +37,7 @@ const Sample* usable_sample(const Sample* t, uint32_t epoch, int64_t now) {
 }
 
 constexpr uint64_t kLocalBits = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE |
-                                KILN_CAMERA_CAP_LOCAL_CLOSER;
+                                KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION;
 constexpr uint32_t kGraveyardMax = 64;
 
 }  // namespace
@@ -50,8 +50,9 @@ uint64_t LocalBackend::caps() const {
     uint64_t bits = serving_.load(std::memory_order_acquire) & kLocalBits;
     const uint32_t fe = sample_fault_epoch_.load(std::memory_order_acquire);
     if (fe && fe == frames_->epoch()) bits &= ~KILN_CAMERA_CAP_LOCAL_PROFILE;
-    // staying clear of rock is a part of the follow profile
-    if (closer_faulted() || !(bits & KILN_CAMERA_CAP_LOCAL_PROFILE)) bits &= ~KILN_CAMERA_CAP_LOCAL_CLOSER;
+    // staying clear of rock and going by the target's movement are parts of the follow profile
+    if (closer_faulted()) bits &= ~KILN_CAMERA_CAP_LOCAL_CLOSER;
+    if (!(bits & KILN_CAMERA_CAP_LOCAL_PROFILE)) bits &= ~(KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION);
     return bits;
 }
 
@@ -390,6 +391,7 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
         r.commit_ns = now;
         r.from = !natural_had_override ? natural : r.follow ? last_view() : last_out_;
         r.from_held = natural_had_override ? last_held_ : 0;
+        r.from_opened = natural_had_override && last_opened_;
         // a Preserve update of the same lease with the same target and rotation mode keeps the heading it had
         if (p.update && !p.restart && run_active_.lease == p.lease && run_active_.follow == r.follow && run_active_.mode == r.mode) r.heading = run_active_.heading;
     }
@@ -398,9 +400,13 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
     const double elapsed = static_cast<double>(now - t0) / 1e6;
 
     out->pose = p.pose();
-    out->fov = p.lens();
+    // a view that opened with the speed blends back to the game's own lens too, not only its place
+    const bool closes = r.from_opened && now - r.commit_ns < static_cast<int64_t>(q.blend_in_ms) * 1'000'000;
+    out->opened = (p.opens() || closes) && (r_caps_ & KILN_CAMERA_CAP_LOCAL_FOV);
+    out->fov = p.lens() || out->opened;
     out->hold = {};
     out->closer = {};
+    out->motion = {};
     out->held = 0;
     const int64_t release = p.release_ns.load(std::memory_order_acquire);
     // an expired lease is skipped before anything else: the stock view wins and the client Pre reports it
@@ -419,8 +425,11 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             const Sample* t = usable_sample(samples.find(q.profile.follow_entity), p.epoch, now);
             if (t && !r.release_hold.entity) r.release_hold = hold_on(*t);
             carry(&r.release_from, &r.release_hold, t);
-            if (t) out->hold = r.release_hold, out->closer = closer_.turn(q, t->entity, sample_position(*t), nullptr, nullptr, natural_had_override, now);
-            else {
+            if (t) {
+                out->hold = r.release_hold;
+                out->motion = motion_.follow(q, *t, natural_had_override, now);
+                out->closer = closer_.turn(q, t->entity, sample_position(*t), nullptr, nullptr, {}, natural_had_override, now);
+            } else {
                 // gone: the view it leaves stays where it is, as near as rock held it in the last frame
                 p.adrift.store(true, std::memory_order_release);
                 if (!began) r.release_from.position = r.release_left, r.release_held += r.release_left_held, r.release_moved = {};
@@ -462,15 +471,19 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             }
             const Vec3 pt = sample_position(*t);
             const Quat qt{t->rotation[0], t->rotation[1], t->rotation[2], t->rotation[3]};
-            if (profile_view(q.profile, pt, qt, natural.rotation, &r.heading, &a.position, &a.rotation) != ProfileResult::Ok) {
+            // what its movement adds: distance, and the turning point ahead of it (the lens below)
+            out->motion = motion_.follow(q, *t, natural_had_override, now);
+            KilnCameraProfile profile = q.profile;
+            profile.distance = static_cast<float>(std::max(0.0, profile.distance + out->motion.metres));
+            if (profile_view(profile, pt, qt, natural.rotation, &r.heading, &a.position, &a.rotation) != ProfileResult::Ok) {
                 *code = KILN_CAMERA_REASON_TARGET_UNAVAILABLE;  // straight up or down, and no heading yet
                 return Eval::Refused;
             }
             // out of rock: first the point the camera turns around, and the camera with it
-            const Vec3 pivot = a.position + rotate(a.rotation, {0, 0, 1}) * static_cast<double>(q.profile.distance);
-            out->closer = closer_.turn(q, t->entity, pt, &pivot, &a.position, natural_had_override, now);
+            const Vec3 pivot = a.position + rotate(a.rotation, {0, 0, 1}) * static_cast<double>(profile.distance);
+            out->closer = closer_.turn(q, t->entity, pt, &pivot, &a.position, out->motion.lead, natural_had_override, now);
             if (first) r.opens = q.blend_in_ms && out->closer.fresh;
-            a.position = a.position + out->closer.state.shift;
+            a.position = a.position + out->motion.lead + out->closer.state.shift;
             if (!r.from_hold.entity) r.from_hold = hold_on(*t);
             carry(&r.from, &r.from_hold, t);
             out->hold = r.from_hold;
@@ -480,6 +493,7 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             a.position = a.position + rotate(a.rotation, shake_offset(q.shake, elapsed, q.duration_ms));
         }
         if (q.lens_source == KILN_CAMERA_LENS_CONSTANT) a.fov = radians(q.fov_y_degrees);
+        if (p.opens()) a.fov = std::clamp(a.fov + radians(out->motion.degrees), radians(1), radians(179));
         const double in_w = blend_in_weight(static_cast<double>(now - r.commit_ns) / 1e6, q.blend_in_ms);
         const double out_w = blend_out_weight(elapsed, q.duration_ms, q.blend_out_ms);
         View in = mix(r.from, a, in_w);
@@ -609,6 +623,7 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
         return p && p->request.req.profile.collision_policy == KILN_CAMERA_COLLISION_CLOSER && p->usable(epoch);
     };
     closer_.begin(can_write && (live_caps & KILN_CAMERA_CAP_LOCAL_CLOSER) && (stays_clear(r_staged_) || stays_clear(r_active_)), epoch, now);
+    r_caps_ = live_caps;
     Output out;
     Plan* shown = nullptr;
     if (can_write) {
@@ -666,6 +681,7 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
     Frames::Expected ex;
     ex.gen = shown->gen;
     ex.held = static_cast<float>(out.held);
+    ex.target_speed = static_cast<float>(length(out.motion.velocity));
     if (out.pose) {
         EnginePose w = np;  // the scale and what follows the 52 value bytes stay the game's
         Quat q = out.view.rotation;
@@ -708,8 +724,10 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
     last_out_ = out.view;
     last_hold_ = out.hold;
     last_held_ = out.held;
+    last_opened_ = out.opened;
     last_overridden_ = true;
     closer_.shown(out.closer);
+    motion_.shown(out.motion);
 }
 
 }  // namespace kcam

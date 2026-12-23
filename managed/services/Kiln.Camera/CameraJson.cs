@@ -84,12 +84,41 @@ internal static class CameraJson
 
     private static CameraProfile ReadProfile(JsonElement p)
     {
-        Fields(p, "profile", "follow", "distance", "offsetLocal", "offsetWorldY", "rotationMode", "rotation", "collision", "closer");
+        Fields(p, "profile", "follow", "distance", "offsetLocal", "offsetWorldY", "rotationMode", "rotation", "collision", "closer", "bySpeed", "speedEase", "lead");
         return new CameraProfile(Entity(Required(p, "follow")), Float(Required(p, "distance")), Vector(Required(p, "offsetLocal")),
             Optional(p, "offsetWorldY", Float, 0f), Optional(p, "rotationMode", Name<CameraRotationMode>, CameraRotationMode.FreeOrbit),
             MaybeValue(p, "rotation", Rotation), Optional(p, "collision", Name<CameraCollisionPolicy>, CameraCollisionPolicy.None))
         {
             Closer = Maybe(p, "closer", ReadCloser),
+            BySpeed = Maybe(p, "bySpeed", ReadBySpeed),
+            SpeedEase = Optional(p, "speedEase", Time, SpeedEaseAbsent),
+            Lead = Maybe(p, "lead", ReadLead),
+        };
+    }
+
+    private static readonly TimeSpan SpeedEaseAbsent = new CameraProfile(default, 0, default).SpeedEase;
+
+    private static IReadOnlyList<CameraSpeedRow> ReadBySpeed(JsonElement rows)
+    {
+        if (rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() > CameraNative.MaxSpeedRows)
+            throw Bad($"bySpeed must be an array of at most {CameraNative.MaxSpeedRows} rows");
+        var list = new List<CameraSpeedRow>(rows.GetArrayLength());
+        foreach (var row in rows.EnumerateArray())
+        {
+            Fields(row, "bySpeed row", "metresPerSecond", "addMetres", "addDegrees");
+            list.Add(new CameraSpeedRow(Float(Required(row, "metresPerSecond")), Optional(row, "addMetres", Float, 0f), Optional(row, "addDegrees", Float, 0f)));
+        }
+        return list;
+    }
+
+    private static CameraLead ReadLead(JsonElement l)
+    {
+        Fields(l, "lead", "seconds", "mostMetres", "ease");
+        var absent = new CameraLead();
+        return new CameraLead
+        {
+            Seconds = Optional(l, "seconds", Float, absent.Seconds), MostMetres = Optional(l, "mostMetres", Float, absent.MostMetres),
+            Ease = Optional(l, "ease", Time, absent.Ease),
         };
     }
 
@@ -214,6 +243,28 @@ internal static class CameraJson
                     w.WriteNumber("leastMetres", c.LeastMetres);
                     w.WriteNumber("in", Ms(c.In));
                     w.WriteNumber("out", Ms(c.Out));
+                    w.WriteEndObject();
+                }
+                if (p.BySpeed is { } rows)
+                {
+                    w.WriteStartArray("bySpeed");
+                    foreach (var row in rows)
+                    {
+                        w.WriteStartObject();
+                        w.WriteNumber("metresPerSecond", row.MetresPerSecond);
+                        w.WriteNumber("addMetres", row.AddMetres);
+                        w.WriteNumber("addDegrees", row.AddDegrees);
+                        w.WriteEndObject();
+                    }
+                    w.WriteEndArray();
+                }
+                if (p.SpeedEase != SpeedEaseAbsent) w.WriteNumber("speedEase", Ms(p.SpeedEase));
+                if (p.Lead is { } lead)
+                {
+                    w.WriteStartObject("lead");
+                    w.WriteNumber("seconds", lead.Seconds);
+                    w.WriteNumber("mostMetres", lead.MostMetres);
+                    w.WriteNumber("ease", Ms(lead.Ease));
                     w.WriteEndObject();
                 }
                 w.WriteEndObject();

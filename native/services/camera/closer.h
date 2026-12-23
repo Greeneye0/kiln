@@ -25,6 +25,7 @@
 #include <memory>
 
 #include "cam_math.h"
+#include "ease.h"
 #include "services/kiln_camera.h"
 #include "voxel_field.h"
 
@@ -121,22 +122,8 @@ struct CloserState {
     Vec3 shift;                // how far the turning point is moved out of rock
     Vec3 shift_speed;
     Vec3 arm;                  // the turning point as the profile asks for it, from the target's position
+    Vec3 lead;                 //   and how far it runs ahead of there (motion.h)
 };
-
-// The share of a way that is left after dt when it is done (95 %) in `seconds`.
-inline double left_after(double dt, double seconds) { return seconds > 0 ? std::exp(-3.0 * dt / seconds) : 0.0; }
-
-// One exact step of a critically damped spring: x goes to 0, 95 % of it in `seconds`, and starts and ends softly.
-inline void settle(double* x, double* speed, double dt, double seconds) {
-    if (!(seconds > 0)) {
-        *x = *speed = 0;
-        return;
-    }
-    const double w = 4.744 / seconds, b = *speed + w * *x, e = std::exp(-w * dt);
-    const double next = (*x + b * dt) * e;
-    *speed = (b - w * (*x + b * dt)) * e;
-    *x = next;
-}
 
 struct CloserLimits {
     double in_s = 0, out_s = 0, least = 0;
@@ -179,21 +166,22 @@ inline bool costs_no_room(VoxelField* w, const BallPoints& ball, const Vec3& piv
     return least <= 0 || free_length(w, ball, pivot + next, dir, full) >= least;
 }
 
-// 1. The turning point out of rock: how far the camera is moved with it, softly. `start` is the free place the ball goes
-// from: the turning point as it is moved now, or on the way in, for the few frames that takes, the place it goes to.
-// `arm`: from the turning point to the camera; null: a view that is on its way out, whose turning point does not go back.
+// 1. The turning point (`at`, and `lead` ahead of it) out of rock: how far the camera is moved with it, softly. `start` is the
+// free place the ball goes from: the turning point as it is moved now, or on the way in, for the few frames that takes, the
+// place it goes to. A lead goes only as far as the ball does: never to the other side of a thin roof. `arm`: from the turning
+// point to the camera; null: a view that is on its way out, whose turning point does not go back.
 // False: the target is inside rock all over (there is nothing to stay clear of; the camera goes where it was asked).
-inline bool clear_pivot(VoxelField* w, const BallPoints& ball, const CloserLimits& c, const Vec3& pivot, const Vec3& target, const Vec3* arm, double dt,
-                        bool fresh, CloserState* s, Vec3* start) {
-    const bool found = free_pivot(w, ball, pivot, target, start);
+inline bool clear_pivot(VoxelField* w, const BallPoints& ball, const CloserLimits& c, const Vec3& at, const Vec3& lead, const Vec3& target, const Vec3* arm,
+                        double dt, bool fresh, CloserState* s, Vec3* start) {
+    const bool found = free_pivot(w, ball, at, target, start);
+    if (const double ahead = length(lead); found && ahead > 1e-6) {
+        const Vec3 dir = lead * (1 / ahead);
+        *start = *start + dir * free_length(w, ball, *start, dir, ahead);
+    }
     if (found && arm) make_room(w, ball, c.least, *arm, target, start);
-    const Vec3 want = found ? *start - pivot : Vec3{};
+    const Vec3 pivot = at + lead, want = found ? *start - pivot : Vec3{};
     Vec3 next = s->shift, speed = s->shift_speed;
-    const auto back = [&] {
-        Vec3 d = next - want;
-        settle(&d.x, &speed.x, dt, c.out_s), settle(&d.y, &speed.y, dt, c.out_s), settle(&d.z, &speed.z, dt, c.out_s);
-        next = want + d;
-    };
+    const auto back = [&] { ease_to(&next, &speed, want, dt, c.out_s); };
     if (fresh || length(s->shift - want) < 0.0005) {
         next = want, speed = {};
     } else if (!found) {
@@ -264,10 +252,11 @@ public:
     // Once per frame, before turn(). `wanted`: a request of this frame stays clear of rock (otherwise nothing is read).
     void begin(bool wanted, uint32_t epoch, int64_t now) { there_ = wanted && field_ && field_->begin(epoch, now); }
 
-    // The turning point of this frame, and the camera's place as the profile asks for it. The caller moves the camera by
-    // state.shift. `last_shown`: the last frame drew a camera of ours. An End has neither of its own any more (both null): it
-    // keeps the last turning point.
-    Frame turn(const KilnCameraRequest& q, uint32_t entity, const Vec3& target, const Vec3* pivot, const Vec3* camera, bool last_shown, int64_t now) {
+    // The turning point of this frame (`pivot`, and `lead` ahead of it), and the camera's place as the profile asks for it,
+    // without the lead. The caller moves the camera by state.shift. `last_shown`: the last frame drew a camera of ours. An
+    // End has neither of its own any more (both null): it keeps the last turning point.
+    Frame turn(const KilnCameraRequest& q, uint32_t entity, const Vec3& target, const Vec3* pivot, const Vec3* camera, const Vec3& lead, bool last_shown,
+               int64_t now) {
         Frame f;
         if (!there_ || q.profile.collision_policy != KILN_CAMERA_COLLISION_CLOSER) return f;
         const bool kept = last_shown && last_.entity == entity && now >= last_.ns;  // however long that frame took
@@ -276,10 +265,11 @@ public:
         if (kept) f.state = last_, f.dt = static_cast<double>(now - last_.ns) / 1e9;
         f.limits = limits_of(q.closer);
         ball_.set(q.closer.ball_metres);
-        f.pivot = pivot ? *pivot : target + last_.arm;
-        f.state.entity = entity, f.state.ns = now, f.state.arm = f.pivot - target;
-        const Vec3 arm = pivot && camera ? *camera - *pivot : Vec3{};
-        f.clear = clear_pivot(field_.get(), ball_, f.limits, f.pivot, target, pivot && camera ? &arm : nullptr, f.dt, f.fresh, &f.state, &f.start);
+        const Vec3 at = pivot ? *pivot : target + last_.arm, arm = pivot && camera ? *camera - *pivot : Vec3{};
+        f.state.entity = entity, f.state.ns = now, f.state.arm = at - target;
+        if (pivot) f.state.lead = lead;
+        f.pivot = at + f.state.lead;
+        f.clear = clear_pivot(field_.get(), ball_, f.limits, at, f.state.lead, target, pivot && camera ? &arm : nullptr, f.dt, f.fresh, &f.state, &f.start);
         return f;
     }
     // Where the camera that is asked to be at `asked` may be in this frame; f.state.held says how much nearer that is.

@@ -4,6 +4,7 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Kiln;
+using Kiln.CameraTransport;
 using Xunit;
 
 namespace CameraTests;
@@ -18,7 +19,8 @@ public sealed unsafe class AbiTests
         Assert.Equal(52, sizeof(CameraNative.Profile));
         Assert.Equal(16, sizeof(CameraNative.Shake));
         Assert.Equal(16, sizeof(CameraNative.Closer));
-        Assert.Equal(144, sizeof(CameraNative.Request));
+        Assert.Equal((16, 280), (sizeof(CameraNative.SpeedRow), sizeof(CameraNative.Motion)));
+        Assert.Equal(424, sizeof(CameraNative.Request));
         Assert.Equal(72, sizeof(CameraNative.Result));
         Assert.Equal(72, sizeof(CameraNative.Change));
         Assert.Equal(104, sizeof(CameraNative.Visual));
@@ -33,11 +35,13 @@ public sealed unsafe class AbiTests
         Assert.Equal(116, (int)((byte*)&r.KeyCount - start));
         Assert.Equal(120, (int)((byte*)&r.Keys - start));
         Assert.Equal(128, (int)((byte*)&r.Closer - start));   // since 0.2.0-dev.33.28: after the released 128 bytes
+        Assert.Equal((144, 24), ((int)((byte*)&r.Motion - start), (int)((byte*)&r.Motion.Rows - (byte*)&r.Motion)));
         CameraNative.Result result = default;
         Assert.Equal(56, (int)((byte*)&result.Reason - (byte*)&result));
         CameraNative.Visual visual = default;
         Assert.Equal(80, (int)((byte*)&visual.FovRadians - (byte*)&visual));
         Assert.Equal(96, (int)((byte*)&visual.HeldCloserMetres - (byte*)&visual));   // after the released 96 bytes
+        Assert.Equal(100, (int)((byte*)&visual.TargetSpeed - (byte*)&visual));
     }
 
     private static string Header()
@@ -98,6 +102,9 @@ public sealed unsafe class AbiTests
         Assert.Equal(h["CAP_REMOTE"], (long)CameraCapability.Remote);
         Assert.Equal(h["CAP_RESOURCE_PROFILE"], (long)CameraCapability.ResourceProfile);
         Assert.Equal(h["CAP_LOCAL_CLOSER"], (long)CameraCapability.LocalCloser);
+        Assert.Equal((h["CAP_LOCAL_MOTION"], h["CAP_LOCAL_MOTION"]), ((long)CameraCapability.LocalMotion, (long)CameraWireAbi.CapLocalMotion));
+        var rows = int.Parse(Regex.Match(Header(), @"#define\s+KILN_CAMERA_MAX_SPEED_ROWS\s+(\d+)u").Groups[1].Value);
+        Assert.Equal((rows, rows), (CameraNative.MaxSpeedRows, CameraWireAbi.MaxSpeedRows));
         Assert.Equal((h["SERVER_MODE"], h["LOCAL_VISUAL"], h["REMOTE_VISUAL"]), ((long)CameraEndpoint.ServerMode, (long)CameraEndpoint.Local, (long)CameraEndpoint.Remote));
         Assert.Equal((h["VISUAL_ONLY"], h["STOCK_MODE"], h["AIM_TOO"]), ((long)CameraInputPolicy.VisualOnly, (long)CameraInputPolicy.StockMode, (long)CameraInputPolicy.AimToo));
         Assert.Equal((h["FREE_ORBIT"], h["FOLLOW_HEADING"], h["FIXED_WORLD"]),
