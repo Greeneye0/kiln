@@ -109,13 +109,25 @@ thresholds, by pattern) is in all 5 server and 6 client builds kept, from 264302
   shifted right by 32. With `d` = `CheckPlayerInRange.distanceInMeter`:
   - without `PlayerInRange`: on when a player is at most `d - 2` away (0 when `d` is 0 or 1) (S `0x64ca54`, C `0x9b3c54`);
   - with it: off when every player is farther than `d + 2` (S `0x64c8e1`, C `0x9b3ae1`).
+- **More than three players in a server world** (`[world+0x380]` > 3) with AVX on the machine: another loop in the same job,
+  eight players at a time, that leaves out the limits themselves: on when a player is *nearer* than `d - 2`, off when every
+  player is at `d + 2` or farther. `d` = 0, 1 or 2 then never lights.
 - **Then:** at most 32 changes a job and step (the rest in the next). S `0x605b00` puts the component on or takes it off at the
   next world update, before that step's job. An entity that loses `CheckPlayerInRange` keeps the `PlayerInRange` it has.
 - `interaction_offer` (S `0xa8c90`, `with PlayerInRange`) then sets `isOffered`. It does not run without the component, so the
   byte keeps its last value once the players have left; the prompt then ends by `interaction_query_new`'s own geometry.
 - **So `d` = 4 lights at 2 m,** not at 4: a player 2.4 to 4 m away stays dark until he or the entity enters another whole
   metre that brings the two within 2. Cutting to whole metres can add up to 1.73 m, so `d` = range + 4 is the
-  smallest margin that lights at every point within any range. `Offers` writes that (255 at most).
+  smallest margin that lights at every point within any range, for any number of players. `Offers` and EMF's offers write
+  that (255 at most).
+- **What a player sees is narrower.** `interaction_query_new` (S `0xa9170`, C `0x2ad240`) takes a lit offer as a candidate only
+  within 1.25 m of the entity's collision shape (2.5 m round the building spark in build mode): S `0xa4720`, `0xa50f0`,
+  distance S `0xa44a0`; C `0x2a8410`. So the margin shows no prompt 2 to 6 m outside the range. `Offers` measures its range
+  to the entity's position: only on a body that reaches farther than range - 1.25 m from it can a prompt show that is then
+  declined.
+- **The game's own data** (server 27410843, 12454 templates): every template with an offer has `CheckPlayerInRange`, at 100
+  (1983), 32 (604), 5 (40), 4 (22) or 255 (21), never 0. 362 of the 1724 looks a prop can start from have neither. A component
+  Kiln adds to a template starts zeroed, so a placed block's offer gets 32 there.
 
 ## 5. Building and terraforming (hooks; no player in the lab, so installed-and-silent only)
 
