@@ -393,7 +393,7 @@ What a tool that generates creature bodies needs:
 | File | What |
 |---|---|
 | `<stem>.bin`, `<stem>.blob` | The RenderModel and its GPU data, listed in `assets.json` with `--update-manifest` |
-| `<stem>.model.json` | `{ guid, name, skeleton, joints, lods, materials, boundingBox, globalScale, morphs, attach }`: what a template or a block needs, without the binary |
+| `<stem>.model.json` | `{ guid, name, skeleton, joints, lods, materials, boundingBox, globalScale, morphs, attach }`: what a template or a block needs, without the binary. A dedicated server makes no model, but writes this file for one a creature can have, with `guid`, `name`, `skeleton`, `boundingBox` and `attach` only |
 | `cook-report.json` | `steps[i]`: `guid`, `mode`, `checks`, `warnings`, `skin` |
 
 **Using it in a template:**

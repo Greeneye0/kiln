@@ -724,10 +724,10 @@ publication. The prepared material bridge is still required before that closure 
 graph replacement is supported; body resources belong to the process's boot generation. `clients: mod` and
 `side: both` are required. Never override a vanilla template GUID to bypass content admission.
 
-On a dedicated server the cook makes no renderer output, so there is no `<model>.model.json` next to the graph. There
-the NPC block takes the model's GUID from the `keen::RenderModel` row of `assets/cooked/npc-bodies.v1.json` that is
-marked `skippedOnServer` (its file is `assets/cooked/<model path with / as _>.bin`), and it skips the bounds check:
-each player's game checks the bounds against its own cooked model. A game client always reads the sidecar.
+On a dedicated server the cook makes no model, but it writes the `<model>.model.json` next to the graph all the same: the
+model's GUID, skeleton and bounds, which the NPC block checks there as each player's game does. A server that cooked the mod
+with a Kiln before 0.2.0-dev.33.28 has no such file. There the block takes the GUID from the `keen::RenderModel` row of
+`assets/cooked/npc-bodies.v1.json` that is marked `skippedOnServer`, and it skips the bounds check. Cook the mod again to get the file.
 
 #### Is the body there? `NpcBodies.Status`
 

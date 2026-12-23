@@ -522,7 +522,7 @@ internal static partial class NpcCompiler
         return (guid, skeleton, j["boundingBox"]);
     }
 
-    /// <summary>On a dedicated server whose cook skipped the renderer (no <c>&lt;stem&gt;.model.json</c>): the model's GUID from the body
+    /// <summary>On a dedicated server cooked before 0.2.0-dev.33.28, whose cook wrote no <c>&lt;stem&gt;.model.json</c>: the model's GUID from the body
     /// manifest assets/cooked/npc-bodies.v1.json, its <c>keen::RenderModel</c> row for <c>&lt;stem&gt;.bin</c> marked
     /// <c>skippedOnServer</c>. Null on a game client, with the sidecar there, or without such a row (then the sidecar is missing).</summary>
     private static Guid? ServerModel(BlockContext ctx, string mod, string model)
@@ -1455,7 +1455,7 @@ internal static partial class NpcCompiler
             if (graph.Feet != null || animation.Block.Feet != null)
                 ctx.Tolerate("animation.feet", "an NPC's template is the game's and gets no foot solver component: its feet stay as the clips have them");
             points = BodyPoints.Cooked(ctx, body.Block, graph);
-            // A dedicated server's cook makes no renderer output (no <stem>.model.json): its model GUID is in the body manifest, and
+            // A dedicated server's cook before 0.2.0-dev.33.28 wrote no <stem>.model.json: its model GUID is in the body manifest, and
             // the bounds are the client's to check (a game client always has the sidecar its cook made)
             Guid model, skeleton;
             JsonNode? box = null;
