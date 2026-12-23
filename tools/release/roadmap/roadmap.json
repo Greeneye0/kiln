@@ -8909,7 +8909,7 @@
         },
         {
           "title": "More room for effects from mods",
-          "text": "The game has two fixed stores for effects, one for their pictures and one for their data. When mods filled them, effects could stay invisible. Kiln makes both bigger by what your mods bring, as far as the graphics card allows, and Kiln Doctor says when something still doesn't fit.",
+          "text": "The game has two fixed stores for effects, one for their pictures and one for their data. When mods fill them, new effects may not show. Kiln makes both bigger by what your mods bring, as far as the graphics card allows, and Kiln Doctor says when something still doesn't fit.",
           "area": "core",
           "kind": "improved",
           "gamePending": true
