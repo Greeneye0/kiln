@@ -1220,7 +1220,7 @@
       ],
       "evidence": [
         "native/services/content/gamedata_api.cpp:607-608",
-        "native/services/content/gamedata_creature_room.cpp:388-398"
+        "native/services/content/gamedata_creature_room.cpp:317-327"
       ],
       "confidence": "checked",
       "note": "reported available when the template table is resolved; answers how much of the world's template table and action sequence map is left (a read; its own readiness says when a table was not counted)"
@@ -1237,7 +1237,7 @@
         "GameDataRegistry.GetBuff"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:3420",
+        "native/services/content/gamedata_clones.cpp:3417",
         "native/services/content/gamedata_clones.cpp:2431-2456",
         "native/services/players/playerstate.cpp:1049-1055",
         "native/services/players/playerstate.cpp:1516",
@@ -1271,7 +1271,7 @@
             "gamedata/tarr.cap",
             "gamedata/tarr.count"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:3414-3419"
+          "at": "native/services/content/gamedata_clones.cpp:3411-3416"
         }
       ],
       "api": [
@@ -1359,8 +1359,8 @@
       "producer": "kiln.gamedata",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/gamedata.json:356",
-        "sigdb/symbols/client.d/gamedata.json:356"
+        "sigdb/symbols/server.d/gamedata.json:384",
+        "sigdb/symbols/client.d/gamedata.json:384"
       ],
       "confidence": "checked",
       "note": "the PerkRegistry loader's call of the engine's HashMap create, the create itself and the header it writes (bits, keys, values, limit): what Kiln needs to grow a world's perk id map (gamedata.perk_room)"
@@ -1428,15 +1428,15 @@
             "gamedata/tarr.cap",
             "gamedata/tarr.count"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:3414-3419"
+          "at": "native/services/content/gamedata_clones.cpp:3411-3416"
         }
       ],
       "api": [
         "GameDataRegistry.Define(GameDataClone)"
       ],
       "evidence": [
-        "native/services/content/gamedata_clones.cpp:3409-3419",
-        "native/services/content/gamedata_clones.cpp:3409-3419"
+        "native/services/content/gamedata_clones.cpp:3406-3416",
+        "native/services/content/gamedata_clones.cpp:3406-3416"
       ],
       "confidence": "checked"
     },
@@ -1501,8 +1501,8 @@
       "producer": "kiln.gamedata",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/client.d/gamedata.json:50",
-        "sigdb/symbols/server.d/gamedata.json:50"
+        "sigdb/symbols/client.d/gamedata.json:62",
+        "sigdb/symbols/server.d/gamedata.json:62"
       ],
       "confidence": "checked"
     },
@@ -1653,7 +1653,7 @@
           "constants": [
             "gamedata/tmpl.array"
           ],
-          "at": "native/services/content/gamedata_clones.cpp:3414-3419"
+          "at": "native/services/content/gamedata_clones.cpp:3411-3416"
         }
       ],
       "api": [
