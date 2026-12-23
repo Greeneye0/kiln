@@ -2,7 +2,8 @@
 // through System and every language the launcher has a file for, as Settings, Language does on the desktop), launcher
 // updates (the row says when the last check was and why one failed; Check toasts the answer), fullscreen, the loaded
 // profile (a background feature: the Mods screen shows its switches), the notes about mod folders (the switch, and the
-// last activation's notes to read again: components/FolderNotes.tsx), the data folder (../DataFolder.tsx), Quit.
+// last activation's notes to read again: components/FolderNotes.tsx), the usage counts' switch and what was last sent
+// (../UsageRows.tsx), the data folder (../DataFolder.tsx), Quit.
 // The last line names what the Deck detection saw (for testers' reports).
 // (dev.29.18) For a client with Kiln in it: the upscaler behind the game's FSR 3 option, what runs, and the vendor
 // files with their licence screen, progress and Remove (../Upscaler.tsx).
@@ -24,6 +25,7 @@ import { useNexusAccount } from "../../shell/catalogInstall";
 import { runTask, toast } from "../../ui";
 import { DeckDataFolderRow } from "../DataFolder";
 import { DeckUpscalerRows } from "../Upscaler";
+import { DeckUsageRows } from "../UsageRows";
 import { otherFolderProfile } from "../../shell/dataFolderText";
 import { ProfileDialog, QuitDialog } from "../dialogs";
 import { useGlyphPref, type GlyphPref } from "../glyphs";
@@ -276,6 +278,7 @@ export default function Settings() {
             {channelRow}
             {versionsRow}
             {testBuildsRow}
+            <DeckUsageRows />
             <DeckDataFolderRow />
             {quitRow}
           </>
@@ -299,6 +302,7 @@ export default function Settings() {
             <DeckCommunityRow />
             {notesRow}
             {game && <DeckUpscalerRows game={game} />}
+            <DeckUsageRows />
             <DeckDataFolderRow />
             {quitRow}
           </>

@@ -5764,6 +5764,15 @@
       "nexusOut": "Nexus: nie zalogowano",
       "advanced": "Rysowanie, piaskownica, kiln.json"
     },
+    "usage": {
+      "send": "Wysyłaj, które funkcje Kiln są w kodzie moich modów",
+      "sendHint": "Po grze frostdev.io dostaje nazwy własnych funkcji Kiln znalezionych w kodzie twoich modów i twoją wersję Kiln.",
+      "sendMore": "Launcher tworzy podsumowanie na tym komputerze, po zamknięciu gry, z plików stanu Kiln i plików twoich modów. Mówi ono, które własne hooki, funkcje gry i rejestry Kiln są w kodzie twoich modów, ile twoich modów ma każdy z nich (3 oznacza trzy lub więcej), i podaje twoją wersję Kiln. Nie mówi, co działało w grze. Nie wymienia twoich modów i pomija każdą nazwę wymyśloną przez mod. Nie zawiera konta, żadnego ID twojego ani twojego komputera, ani nazwy gry, serwera, świata czy postaci. frostdev.io dodaje liczby do sum dziennych i nie przechowuje ani podsumowania, ani twojego adresu sieciowego. Nic nie jest wysyłane dla serwera dedykowanego ani gdy uruchamiasz grę bez launchera. Wyłączone: nic nie jest tworzone ani wysyłane, a ostatnie podsumowanie zapisane na tym komputerze jest usuwane.",
+      "last": "Co ostatnio wysłano",
+      "lastHint": "Tekst ostatniego podsumowania, zapisany na tym komputerze. Wyłączenie go usuwa.",
+      "lastNone": "Nic jeszcze nie wysłano.",
+      "lastFailed": "Nie udało się go odczytać."
+    },
     "rows": {
       "backUpSaves": "Wyłączone: Graj nie kopiuje twoich zapisów.",
       "backUpSavesMore": "Kiln kopiuje twoje zapisy przy graniu, gdy mody się zmieniły albo gra startuje bez swoich modów. Gdy to wyłączysz, rób własną kopię zapasową. Kopie, które robisz na stronie Zapisy, i ich przywracanie działają jak dotąd. Świat zapisany bez modów może stracić to, co dodały.",
@@ -8301,7 +8310,7 @@
     },
     "privacy": {
       "title": "Co jest wysyłane i przechowywane",
-      "never": "Nic nie jest wysyłane, dopóki nie naciśniesz przycisku na ekranie, który pokazuje, co pójdzie.",
+      "never": "Strona Społeczność nic nie wysyła, dopóki nie naciśniesz przycisku na ekranie, który pokazuje, co pójdzie.",
       "signInTitle": "Gdy się logujesz",
       "signIn": "Kiln dostaje twoje ID użytkownika, nazwę i zdjęcie z Discorda. frostdev.io trzyma je, dopóki jesteś zalogowany. Nigdy nie dostaje twojego e-maila, hasła, wiadomości, znajomych ani serwerów.",
       "join": "Jeśli zaznaczysz Dołącz też, frostdev.io doda cię do Discorda Kiln jeden raz, od razu.",

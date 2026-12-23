@@ -590,7 +590,7 @@ class StageGlue(Scratch):
 
 class ReleaseKeys(Scratch):
     """Run the real key-writing shell fragment, without compiling or accessing release credentials."""
-    def keys(self, *, out=None, baseline="", site="", signing_file="", env_overrides=None):
+    def keys(self, *, out=None, baseline="", site="", signing_file="", to_publish=0, env_overrides=None):
         text = (HERE / "release.sh").read_text()
         start = text.index("{\n  printf 'version=%s\\nname=%s")
         end = text.index("\norder=(cook-tools cli)", start)
@@ -608,6 +608,7 @@ class ReleaseKeys(Scratch):
             "set -euo pipefail",
             "version=9.9.9 name=9.9.9 build_id=9.9.9 channel=stable",
             "launcher_only=0 skip_windows=0 host_build=1 nexus_build=1 tooling=commit overlay_sum='' notes=''",
+            f"to_publish={to_publish}",
             "signing=0; [[ -z $KILN_AUTHENTICODE_ENV ]] || signing=1",
             'resume_py() { python3 -I "$lib/resume.py" "$@"; }',
             "rustc() { echo 'rustc test'; }; dotnet() { echo 'dotnet test'; }",
@@ -626,6 +627,14 @@ class ReleaseKeys(Scratch):
         after = self.keys(out=self.root / "another-release")
         rows = resume.plan(self.work, self.root, "c1", resume.NAMES, after, True)
         self.assertEqual([a for a, *_ in rows], ["reuse"] * (len(resume.NAMES) - 2) + ["run", "run"])
+
+    def test_a_trial_that_becomes_the_release_builds_its_launchers_again(self):
+        before, after = self.keys(), self.keys(to_publish=1)
+        for st in resume.NAMES:
+            resume.write_stamp(self.work, st, "c1", before[st], [self.output(st + ".bin")])
+        actions = {st: a for st, (a, *_) in zip(resume.NAMES, resume.plan(self.work, self.root, "c1", resume.NAMES, after, True))}
+        self.assertEqual((actions["runtime"], actions["launcher-linux"], actions["folder"]), ("reuse", "run", "run"))
+        self.assertTrue(all(actions[st] == "run" for st in resume.NAMES if st.startswith("launcher")), actions)
 
     def test_compiler_and_windows_sdk_overrides_change_the_build_key(self):
         before = self.keys()

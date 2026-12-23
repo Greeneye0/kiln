@@ -60,6 +60,8 @@ pub mod state;
 pub mod supervise;
 /// (0.2.0-dev.32.9) The tray icon and "Keep running in the tray when closed".
 pub mod tray;
+/// (1.0) Which of Kiln's own names the loaded mods use: made and sent after a game this launcher started.
+pub mod usage_counts;
 pub mod watch;
 /// The page's web process ending (Linux: reload once, then a native fallback screen) and a close that never waits for a
 /// dead page (0.2.0-dev.31.13).
@@ -457,6 +459,7 @@ pub fn run() {
             #[cfg(feature = "self-update")] commands::mod_updates::mod_updates_server_went_back,
             commands::app::app_desktop_set,
             commands::app::app_locales,
+            commands::app::app_usage_last,
             commands::app::app_sandbox_set,
             commands::app::app_dialog_default,
             commands::app::app_dialog_remember,

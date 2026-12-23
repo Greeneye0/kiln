@@ -79,6 +79,9 @@ done
 # reads it, or nothing is done
 grep -Eq 'from commit [0-9a-f]{7,40}' "$dir/README.txt" 2>/dev/null ||
   { echo "$dir was not built from a commit (a test build of a working tree?): never published" >&2; exit 1; }
+if grep -q '^Built without --to-publish' "$dir/README.txt"; then
+  echo "WARNING: built without release.sh --to-publish: players' launchers of this folder send no usage counts (releasing.md, \"The build that goes to players\")" >&2
+fi
 ask() { ((yes)) && return 0; read -r -p "$1 [y/N] " a; [[ $a == y || $a == Y ]]; }
 # every remote command goes through r: printed instead of run in a dry run
 r() { if ((dry)); then printf 'would run:'; printf ' %q' "$@"; echo; else "$@"; fi; }

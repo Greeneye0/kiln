@@ -229,6 +229,13 @@ pub fn start_time(pid: u32) -> Option<std::time::SystemTime> {
     imp::start_time(pid)
 }
 
+/// Whether the process has `key=value` in the environment it was started with (Linux: `/proc/<pid>/environ`). False where
+/// it cannot be read, and always on Windows and macOS.
+pub fn has_env(pid: u32, key: &str, value: &str) -> bool {
+    let want = format!("{key}={value}");
+    std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|env| env.split(|&b| b == 0).any(|v| v == want.as_bytes()))
+}
+
 /// `start_time` as RFC 3339 UTC (`2026-11-06T13:05:09Z`).
 pub fn start_rfc3339(pid: u32) -> Option<String> {
     start_time(pid).map(|t| crate::util::rfc3339(crate::util::unix(t)))
@@ -678,6 +685,27 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The mark of a direct start (the launcher's usage counts) reaches the program a runner starts, and no other has it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_variable_given_to_a_program_is_read_back_from_its_child() {
+        let mut runner = std::process::Command::new("sh")
+            .args(["-c", "sleep 30 & echo $!; wait"])
+            .env("KILN_TEST_MARK", "one")
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(runner.stdout.take().unwrap()), &mut line).unwrap();
+        let child: u32 = line.trim().parse().unwrap();
+        let found = [("KILN_TEST_MARK", "one"), ("KILN_TEST_MARK", "on"), ("KILN_TEST_MARK", "two"), ("TEST_MARK", "one")].map(|(k, v)| has_env(child, k, v));
+        // SAFETY: a signal to the sleep this test started.
+        unsafe { libc::kill(child as libc::pid_t, libc::SIGKILL) };
+        let _ = runner.wait();
+        assert_eq!(found, [true, false, false, false]);
+        assert!(!has_env(std::process::id(), "KILN_TEST_MARK", "one"));
+    }
 
     #[test]
     fn windows_game_candidates_with_unreadable_image_paths_refuse_changes() {

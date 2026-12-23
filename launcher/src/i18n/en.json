@@ -5814,6 +5814,15 @@
       "kilnjson": "Kiln's file",
       "developer": "Developer"
     },
+    "usage": {
+      "send": "Send which Kiln features are in my mods' code",
+      "sendHint": "After a game, frostdev.io gets the names of Kiln's own features found in your mods' code, and your Kiln version.",
+      "sendMore": "The launcher makes it on this computer, after the game has closed, from Kiln's own status files and your mods' files. It says which of Kiln's own hooks, game functions and registries are in your mods' code, how many of your mods have each one (3 means three or more), and your Kiln version. It does not say what ran in the game. It does not name your mods, and it leaves out any name a mod made up. It carries no account, no ID of you or your computer, and no game, server, world or character name. frostdev.io adds the numbers to daily totals and keeps neither the summary nor your network address. Nothing is sent for a dedicated server, or when you start the game without the launcher. Off: nothing is made or sent, and the last summary kept on this computer is deleted.",
+      "last": "What was last sent",
+      "lastHint": "The text of the last summary, kept on this computer. Turning this off deletes it.",
+      "lastNone": "Nothing has been sent yet.",
+      "lastFailed": "It could not be read."
+    },
     "rows": {
       "backUpSaves": "Off: Play makes no copy of your saves.",
       "backUpSavesMore": "Kiln copies your saves at Play when the mods changed, or when the game starts without its mods. With this off, keep a backup of your own. Backups you make on the Saves page, and restoring them, work as before. A world saved without its mods can lose what they added.",
@@ -8229,7 +8238,7 @@
     },
     "privacy": {
       "title": "What is sent and kept",
-      "never": "Nothing is sent until you press a button on a screen that shows what goes.",
+      "never": "The Community page sends nothing until you press a button on a screen that shows what goes.",
       "signInTitle": "When you sign in",
       "signIn": "Kiln gets your Discord user ID, name and picture. frostdev.io keeps them while you're signed in. It never gets your email, your password, your messages, your friends or your servers.",
       "join": "If you tick Also join, frostdev.io adds you to the Kiln Discord once, right then.",

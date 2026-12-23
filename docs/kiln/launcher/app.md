@@ -842,7 +842,8 @@ Two requests let frostdev.io count how much Kiln is used. Neither carries anythi
 to frostdev.io with `Accept: application/json`, the channel (stable, dev or beta) in the path, and a user agent that
 names the program, plus the HTTP library's standard `Host` and `Accept-Encoding` lines; no query, no body, no cookie,
 no install or player id, no mod list, no game or server name. Like any web request, it reaches frostdev.io (through
-Cloudflare) from your network address.
+Cloudflare) from your network address. Since Kiln 1.0 one more message says which of Kiln's features are in your
+mods' code; it is described below the runtime download, and it has a switch.
 
 - **The update check** (direct builds only; the Nexus Mods build has none): `GET
   https://frostdev.io/kiln/updates/<channel>/latest.json` with the updater's agent `tauri-plugin-updater/<version>`,
@@ -867,6 +868,41 @@ When you install Kiln, or once after a launcher update when a game has Kiln, the
 `https://frostdev.io/kiln/downloads/<version>/runtime/`, or from Kiln's releases on GitHub when that does not work. It is a
 `GET` for a file with a fixed name, with the user agent `kiln/<version>`, and where to go on when part of it is here already (`Range`).
 It says nothing about you, your game or your mods. When the runtime is on the PC already, nothing is asked.
+
+**Which of Kiln's features are in your mods' code** (Kiln 1.0; every build, direct and Nexus Mods). After a game you
+started with the launcher has closed, the launcher sends one `POST` to `https://frostdev.io/kiln/usage/<channel>` with
+`Content-Type: application/json`, the agent `kiln-launcher`, no cookie and no id:
+
+```json
+{"v":1,"kiln":"1.0.0","used":{"hooks":{"…":2},"gameFunctions":{"…":1},"registries":{"items":3}}}
+```
+
+- `kiln`: the version of Kiln that ran, with `+beta.N` for a test build.
+- `used`: which of Kiln's own hooks, game functions and registries are in your mods' code, from Kiln's own list
+  (`launcher/src-tauri/usage/names.json`, made from Kiln's sources by `tools/launcher/usage_names.py`). The number is how
+  many of the loaded mods have it (3: three or more). It does not say that any of it ran.
+- No mod's name, id, version, author or file name, no number of mods, no name a mod made up, no account, install or
+  device id, no game, server, world or character name, no path and no error text.
+
+It is made after the game has closed, from `kiln/state/mods.json` (which mods loaded), the reference tables of those
+mods' DLLs, in a folder or a `.kiln` package (metadata only: no code of a mod is loaded or run), `registry.json`,
+`hooks.json` (native mods only) and `boot.json`. Kiln's own parts are left out. Lua mods and mods for other loaders appear
+only where `registry.json` or `hooks.json` names them. Reading stops after 30 s, and then nothing is sent.
+
+The switch is Settings > Updates & online > What Kiln sends, "Send which Kiln features are in my mods' code", on by
+default. Off, nothing is made, read or sent, and the last message kept on your computer is deleted. Off stays off through
+updates, a settings file that lost the choice, and one that cannot be read (`state/usage-counts-off` in the data folder
+says it too).
+
+Nothing is sent for a dedicated server, for a game started without the launcher, under `KILN_LAUNCH_DRY_RUN`, or when no
+mod was loaded. A game counts as started by the launcher when its process began within 30 s of the launcher asking Steam
+(Steam starts it the same way for its own Play button), or, for a direct start, when it is the very process the launcher
+started. Where that cannot be told, nothing is sent: a Steam that took longer, a game that was started again within a
+moment, a launcher that was closed while the game ran. Only a build made to be published sends (`release.sh
+--to-publish`, [releasing.md](releasing.md)); a trial, a test build and a build by hand send nothing. One request a game at
+most, in its own thread, 5 s, no retry, no redirect followed, one line in launcher.log. Settings shows the last message,
+kept as `state/usage-counts-last.json` in the data folder. frostdev.io adds the numbers to
+daily totals and keeps neither the message nor your network address. Code: `src-tauri/src/usage_counts.rs` (when and where), `crates/kiln-manage/src/usage_counts/` (what is in it).
 
 frostdev.io answers the first two without an access log: nginx keeps none for `/kiln/updates/`, and none for
 `/kiln/game-start/` once that location (a 204, frostdev.io's `ops/public-site.nginx.conf`) is deployed, which has to

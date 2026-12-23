@@ -369,6 +369,7 @@ pub const NAMES: &[&str] = &[
     "mod_updates_server_told", "mod_updates_server_preview", "mod_updates_server_back", "mod_updates_server_written", "mod_updates_server_went_back",
     "app_desktop_set",
     "app_locales",
+    "app_usage_last",
     "app_sandbox_set",
     "app_dialog_default",
     "app_dialog_remember",

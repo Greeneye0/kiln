@@ -796,7 +796,7 @@ One-time setup (frostdev.io):
 Each release:
 1. Commit and push the release commit (`main`). For a stable release, `VERSION` is `X.Y.Z-dev`.
 2. `V=$(tools/release/version.sh dev)` (or `stable`).
-3. `tools/release/release.sh $V --notes docs/kiln/release-notes/$V.md --preflight-only` (a few minutes: the roadmap,
+3. `tools/release/release.sh $V --to-publish --notes docs/kiln/release-notes/$V.md --preflight-only` (a few minutes: the roadmap,
    the notes, the API gate, the agent API index and the doc gate, nothing built; for a stable release
    `KILN_API_BASELINE=<the last full release folder>/sdk/Kiln.Api.<its version>.nupkg` is required: "A stable release and
    the release before it"), then the same without
@@ -983,7 +983,7 @@ asked (`publish.sh --sdk-site`, "A test build's SDK" below).
 1. Commit and push. `VERSION` stays `X.Y.Z-dev`; the test build carries the version of the release it leads to:
    `V=$(tools/release/version.sh dev)` (the number the final build will have, or the one planned for it) and the next
    beta number `B` (1 for the first test build of `V`, then 2, ...; never reuse one).
-2. `tools/release/release.sh $V --beta $B` → `~/Kiln-release/kiln-$V-beta.$B/`. All checks must say PASS (a test
+2. `tools/release/release.sh $V --beta $B --to-publish` → `~/Kiln-release/kiln-$V-beta.$B/`. All checks must say PASS (a test
    build's checks: the folder has no nexus/ and only the beta channel's manifests, its files are signed for
    `$V+beta.$B`). The launcher has `KILN_LAUNCHER_CHANNEL=beta`, `KILN_LAUNCHER_BETA=$B` baked in (`build.rs`); its
    README.txt and RELEASE-NOTES.md say "test build". Try the AppImage: the header says "Beta $B".
@@ -1001,7 +1001,7 @@ asked (`publish.sh --sdk-site`, "A test build's SDK" below).
    by hand over 0.2.0-dev.28 (the AppImage replaced, the setup run), it stays on the beta channel by itself (baked in),
    takes the copy from before the beta at its first start, and can switch back to the release in one click. From
    0.2.0-dev.29 on, the switch is in every launcher: Settings > Updates > Channel.
-7. **The final build:** `release.sh $V` as always. It also writes `updates/frostdev.io/beta/latest.json`, and
+7. **The final build:** `release.sh $V --to-publish` as always. It also writes `updates/frostdev.io/beta/latest.json`, and
    publish.sh moves the beta channel to it only after reading and comparing both frostdev.io and GitHub beta manifests. A newer build on either host, an unreadable manifest or an invalid version preserves both beta pointers and produces a closing warning; the release itself still publishes. `--no-beta-channel` always preserves Beta. `--force-beta-channel` explicitly overrides missing/newer live evidence (unless `--no-beta-channel` is also supplied). These checks precede either pointer update; they do not serialize concurrent publishing processes.
 8. **A bad test build:** publish the next beta number. Testers on the bad one are offered it; a switch back to the
    release always works.
@@ -1040,6 +1040,14 @@ does not count. `=term` matches only with the capitals as written: for a name th
 SDK's own pages and code may use in the ordinary sense.
 
 How a mod author uses a beta's feed and goes back: [mdk.md](../modding/mdk.md#a-test-builds-sdk).
+
+**The build that goes to players: `--to-publish`.** A trial run of a commit is built by the same command as the
+release, so nothing in it tells the two apart. Say it: `release.sh $V ... --to-publish` for the folder that will be
+published, a test build for the beta channel (`--beta N`) included. Only the launchers of such a folder send the usage
+counts ([app.md](app.md), "What the launcher sends"). Without the option they send nothing, README.txt says so, and
+publish.sh warns: publishing such a folder harms nobody, the counts are only missing. It is refused with `--worktree`
+and `--host-build`. A trial that turns out good becomes the release with the same command plus `--resume --to-publish`,
+which builds the launchers and everything after them again. Tests: `python3 -I tools/release/test_worktree_guard.py`.
 
 **Trial runs of the working tree.** `--worktree` builds the working tree (uncommitted and untracked files too)
 instead of a commit, for test runs only: it needs an explicit `--out` that is not a release folder

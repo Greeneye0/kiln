@@ -4594,6 +4594,15 @@
       "nexusOut": "Nexus: nicht angemeldet",
       "advanced": "Darstellung, Sandbox, kiln.json"
     },
+    "usage": {
+      "send": "Senden, welche Kiln-Funktionen im Code meiner Mods stehen",
+      "sendHint": "Nach einem Spiel bekommt frostdev.io die Namen von Kilns eigenen Funktionen, die im Code deiner Mods stehen, und deine Kiln-Version.",
+      "sendMore": "Der Launcher erstellt die Übersicht auf diesem PC, nachdem das Spiel beendet ist, aus Kilns eigenen Statusdateien und den Dateien deiner Mods. Darin steht, welche von Kilns eigenen Hooks, Spielfunktionen und Registern im Code deiner Mods stehen, wie viele deiner Mods sie jeweils haben (3 heißt drei oder mehr) und deine Kiln-Version. Was im Spiel davon lief, steht nicht darin. Deine Mods werden nicht genannt, und Namen, die sich ein Mod selbst ausgedacht hat, bleiben weg. Sie enthält kein Konto, keine ID von dir oder deinem PC und keinen Namen von Spiel, Server, Welt oder Charakter. frostdev.io zählt die Zahlen zu Tagessummen zusammen und behält weder die Übersicht noch deine Netzwerkadresse. Für einen dedizierten Server oder wenn du das Spiel ohne den Launcher startest, wird nichts gesendet. Aus: Es wird nichts erstellt oder gesendet, und die letzte Übersicht auf diesem PC wird gelöscht.",
+      "last": "Was zuletzt gesendet wurde",
+      "lastHint": "Der Text der letzten Übersicht, auf diesem PC gespeichert. Ausschalten löscht ihn.",
+      "lastNone": "Es wurde noch nichts gesendet.",
+      "lastFailed": "Er konnte nicht gelesen werden."
+    },
     "rows": {
       "backUpSaves": "Aus: Spielen legt keine Kopie deiner Spielstände an.",
       "backUpSavesMore": "Kiln kopiert deine Spielstände beim Spielen, wenn sich die Mods geändert haben oder das Spiel ohne seine Mods startet. Ist das aus, leg selbst eine Sicherung an. Sicherungen, die du auf der Seite Spielstände machst, und das Wiederherstellen funktionieren wie bisher. Eine Welt, die ohne ihre Mods gespeichert wird, kann verlieren, was die Mods hinzugefügt haben.",
@@ -6877,7 +6886,7 @@
     },
     "privacy": {
       "title": "Was gesendet und gespeichert wird",
-      "never": "Nichts wird gesendet, bevor du auf einem Bildschirm, der zeigt, was gesendet wird, einen Knopf drückst.",
+      "never": "Die Community-Seite sendet nichts, bevor du auf einem Bildschirm, der zeigt, was gesendet wird, einen Knopf drückst.",
       "signInTitle": "Wenn du dich anmeldest",
       "signIn": "Kiln erhält deine Discord-Benutzer-ID, deinen Namen und dein Bild. frostdev.io speichert sie, solange du angemeldet bist. Es erhält nie deine E-Mail, dein Passwort, deine Nachrichten, deine Freunde oder deine Server.",
       "join": "Wenn du Auch beitreten ankreuzt, fügt frostdev.io dich einmalig, genau dann, zum Kiln-Discord hinzu.",
