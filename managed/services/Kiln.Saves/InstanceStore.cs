@@ -2613,6 +2613,7 @@ internal sealed partial class InstanceStore
                 if (character.IsNone || character.IsAccountOnly || RetiredVisit(entity, visit) || playersRead.Contains((entity.Value, character, visit))) continue;
                 var entry = EntryOfCharacter(character, create: true)!;
                 IReadOnlyList<InstanceItem>? list = null;
+                Dictionary<uint, int>? known = null;
                 var preInit = false;
                 if (reads)
                 {
@@ -2629,14 +2630,18 @@ internal sealed partial class InstanceStore
                             // shutdown save in one step (a player's log, 2026-12-04: both at step 149740).
                             if (!w.HasInventory(entity)) continue;
                             list = null;
+                            // Their own inventory can be there while their extra storage is not restored yet: a client's answer
+                            // is waited for at a join, and a new character joins at its first world save. The list is not
+                            // whole, but the items read in it now are in the file this save sends.
+                            var ownInitialized = false;
+                            if (w is StorageInstanceWorld stw)
+                            {
+                                var own = stw.ReadPhysical(entity, out ownInitialized);
+                                if (ownInitialized) known = own.ToDictionary(i => i.Ref.Entity.Id.Value, i => i.Place.FlatSlot);
+                            }
                             var hadVisitState = (entry.IsBound && entry.Bound == entity && (visit == 0 || entry.BoundVisit == visit) && entry.Matched) ||
                                                 entry.States.Any(st => st.Entity == entity && (visit == 0 || st.Visit == visit) && !st.PreInit);
-                            if (!hadVisitState)
-                            {
-                                var ownInitialized = false;
-                                if (w is StorageInstanceWorld stw) stw.ReadPhysical(entity, out ownInitialized);
-                                preInit = !ownInitialized;
-                            }
+                            preInit = !hadVisitState && !ownInitialized;
                         }
                     }
                     catch (KilnUnavailableException)
@@ -2654,7 +2659,7 @@ internal sealed partial class InstanceStore
                     if (betweenSteps) entry.NoteRead(gen, w.Step);
                 }
                 else if (!preInit) WaitedUnread(entry, entity, visit);
-                AddState(entry, gen, entity, list, visit: visit, preInit: preInit);
+                AddState(entry, gen, entity, list, known, visit: visit, preInit: preInit);
             }
         }
 
