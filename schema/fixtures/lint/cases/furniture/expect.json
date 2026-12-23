@@ -30,7 +30,23 @@
       "col": 5,
       "file": "assets/cook.json",
       "line": 12,
-      "message": "furniture makes the states itself: leave out states, entry, raw and flightRoles",
+      "message": "furniture makes the states itself: leave out states, entry, raw, flightRoles and feet",
+      "severity": "error"
+    },
+    {
+      "code": "KL109",
+      "col": 5,
+      "file": "assets/cook.json",
+      "line": 14,
+      "message": "furniture makes the states itself: leave out states, entry, raw, flightRoles and feet",
+      "severity": "error"
+    },
+    {
+      "code": "KL109",
+      "col": 5,
+      "file": "assets/cook.json",
+      "line": 18,
+      "message": "a layer of furniture has no states: give it a clip or a blend",
       "severity": "error"
     }
   ]
