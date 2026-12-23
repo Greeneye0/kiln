@@ -109,6 +109,34 @@ internal static unsafe partial class VfxNative
         }
     }
 
+    /// <summary>KilnVfxUsage (since 0.2.0-dev.33.28).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Pools
+    {
+        public uint Size, Effects, EffectsMax, EffectsPeak, Instances, InstancesMax, InstancesPeak, Simulating, SimulatingMax,
+            SimulatingPeak;
+    }
+
+    /// <summary>The table with usage, appended in 0.2.0-dev.33.28 (kiln_vfx.h) after two members kept for others.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct UsageTable
+    {
+        public MoveTable Move;
+        public nint Reserved144, Reserved152;
+        public delegate* unmanaged[Cdecl]<Pools*, int> GetUsage;
+    }
+
+    /// <summary>kiln.vfx's usage, or null: no kiln.vfx here, or one older than that.</summary>
+    public static delegate* unmanaged[Cdecl]<Pools*, int> UsageFn
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < (uint)((int)Marshal.OffsetOf<UsageTable>(nameof(UsageTable.GetUsage)) + sizeof(nint))) return null;
+            return ((UsageTable*)t)->GetUsage;
+        }
+    }
+
     /// <summary>The most bytes a define or receipt report takes (the native side asks for this much before it does anything).</summary>
     public const int AnswerReport = 4096;
 

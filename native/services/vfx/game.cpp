@@ -40,6 +40,9 @@ struct Layout {
     int64_t render_holder = -1, holder_scene = -1, fxc_render = -1, fxc_world = -1, fxc_pool = -1;
     int64_t fx_guid = -1, fx_vfx_handle = -1, fx_has_end = -1, fx_end_time = -1, fx_has_finish = -1, fx_finish_time = -1;
     int64_t reg_map = -1, reg_limit = -1, init_state = -1;  // the resource budget's reads (sigdb client.d/vfx.json)
+    // Vfx.Usage's reads (feature vfx.usage): the FxController's pool, the scene's instances, the graphics card's simulations
+    int64_t pool_live = -1, pool_peak = -1, pool_chunks = -1, pool_chunk = -1, inst_cap = -1, inst_live = -1, sim = -1,
+            sim_cap = -1, sim_live = -1;
 } L;
 // Why the registry cannot be read on this build (nullptr: it can). Set once, in real_game.
 const char* g_reg_missing = "kiln.vfx's signatures are not resolved";
@@ -50,6 +53,7 @@ struct ParamSpan {
 };
 
 bool g_can_move = false;      // false: vfx.move or vfx.setTransform is off on this build
+bool g_can_count = false;     // false: vfx.usage is off on this build
 bool g_has_transform = false; // false: world.getEntityTransform is unresolved
 KilnOwner g_owner = 0;
 
@@ -465,6 +469,34 @@ public:
 
     const char* registry_missing() const override { return g_reg_missing; }
 
+    bool usage(void* fxc, PoolUse* out) override {
+        if (!g_can_count || !fxc) return false;
+        const uintptr_t pool = reinterpret_cast<uintptr_t>(fxc) + L.fxc_pool;
+        const uintptr_t scene = scene_of(reinterpret_cast<uintptr_t>(fxc));
+        uint64_t live = 0, peak = 0, chunks = 0, chunk = 0, inst_cap = 0, sim_cap = 0;
+        uint32_t inst = 0, sim = 0;
+        if (!scene || !seh_read(pool + L.pool_live, &live, sizeof live) || !seh_read(pool + L.pool_peak, &peak, sizeof peak) ||
+            !seh_read(pool + L.pool_chunks, &chunks, sizeof chunks) || !seh_read(pool + L.pool_chunk, &chunk, sizeof chunk) ||
+            !seh_read(scene + L.inst_cap, &inst_cap, sizeof inst_cap) || !seh_read(scene + L.inst_live, &inst, sizeof inst) ||
+            !seh_read(scene + L.sim + L.sim_cap, &sim_cap, sizeof sim_cap) ||
+            !seh_read(scene + L.sim + L.sim_live, &sim, sizeof sim))
+            return false;
+        // a layout that is not the expected one answers nothing rather than nonsense
+        constexpr uint64_t kMost = 1u << 20;
+        if (!chunks || chunks > kMost || !chunk || chunk > kMost || chunks * chunk > kMost || live > chunks * chunk ||
+            peak > chunks * chunk || !inst_cap || inst_cap > kMost || inst > inst_cap || !sim_cap || sim_cap > inst_cap ||
+            sim > sim_cap)
+            return false;
+        out->effects = static_cast<uint32_t>(live);
+        out->effects_max = static_cast<uint32_t>(chunks * chunk);
+        out->effects_peak = static_cast<uint32_t>(peak);
+        out->instances = inst;
+        out->instances_max = static_cast<uint32_t>(inst_cap);
+        out->simulating = sim;
+        out->simulating_max = static_cast<uint32_t>(sim_cap);
+        return true;
+    }
+
     const char* bytes_missing() const override {
         if (L.sys_table < 0 || L.slot_resource < 0 || L.map_vals < 0 || L.table_capacity < 0)
             return "the constants vfx/sys.vfx_table, vfx/vfx_slot.resource vfx/map.vals and caps/vfx.table_capacity_offset did not resolve on this game build";
@@ -551,6 +583,11 @@ Game* real_game(const KilnApi* api, KilnOwner owner) {
     // moving a live instance has its own feature: without it only Vfx.Move is off (capability vfx.move)
     g_can_move = feat("vfx.move") && gf::vfx::setTransform::is_resolved();
     if (!g_can_move) KV_W("vfx: feature vfx.move is off on this game build (sigdb client.d/vfx.json): effects play, Vfx.Move answers Unavailable");
+    g_can_count = feat("vfx.usage") && cst("vfx/pool.live", &L.pool_live) && cst("vfx/pool.peak", &L.pool_peak) &&
+                  cst("vfx/pool.chunks", &L.pool_chunks) && cst("vfx/pool.chunk_capacity", &L.pool_chunk) &&
+                  cst("vfx/scene.instance_capacity", &L.inst_cap) && cst("vfx/scene.instance_live", &L.inst_live) &&
+                  cst("vfx/scene.sim", &L.sim) && cst("vfx/sim.capacity", &L.sim_cap) && cst("vfx/sim.live", &L.sim_live);
+    if (!g_can_count) KV_W("vfx: feature vfx.usage is off on this game build (sigdb client.d/vfx.json): Vfx.Usage answers nothing");
     g_has_transform = gf::world::getEntityTransform::is_resolved();
     if (!g_has_transform) KV_W("vfx: GetEntityTransform missing: effects on an entity won't start");
     auto start_sub = gf::vfx::fxStart::before(owner, &on_fx_start_before, 0, 0, "vfx/FxStart");

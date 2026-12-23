@@ -133,6 +133,11 @@ struct Registry {
     uint32_t init_state = 0;        // VfxInitResources' state byte: 0 enlist, 1 waiting for mesh and curve data, 2 ready
 };
 
+// What the game's three effect pools hold now (KilnVfxUsage without the peaks Kiln keeps itself).
+struct PoolUse {
+    uint32_t effects = 0, effects_max = 0, effects_peak = 0, instances = 0, instances_max = 0, simulating = 0, simulating_max = 0;
+};
+
 // ---- what the queue needs from the game; all called inside an FxController update, with Kiln's lock held ----
 
 struct Frame {
@@ -172,6 +177,9 @@ public:
     virtual const char* bytes_missing() const = 0;
     // Moving a live instance (since 0.2.0-dev.32.12, feature vfx.move): the game's VfxSetTransform on the VFX scene. A stale
     // instance is a no-op in the game. Not pure, so an embedder without it (an older test double) answers "cannot".
+    // How full the effect pools are (since 0.2.0-dev.33.28, feature vfx.usage). false: not known on this build, or a read failed.
+    // FxController update thread only, not inside the queue's lock. Not pure, as can_move.
+    virtual bool usage(void* /*fxc*/, PoolUse* /*out*/) { return false; }
     virtual bool can_move() const { return false; }
     virtual void set_transform(const Frame& /*f*/, uint32_t /*instance*/, const WorldTransform& /*t*/) {}
 };
@@ -197,6 +205,7 @@ int32_t core_is_registered(const uint8_t guid[16]);
 KilnResult core_preload(const uint8_t guid[16]);
 KilnResult core_bind_guid(KilnVfx vfx, const uint8_t guid[16]);
 KilnResult core_status_json(char* buf, size_t cap, size_t* out_len);
+KilnResult core_usage(KilnVfxUsage* out);
 
 // Supplied by the embedder (vfx.cpp, tests).
 void vlog(int level, const char* fmt, ...);
