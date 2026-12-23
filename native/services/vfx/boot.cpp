@@ -67,6 +67,7 @@ struct Built {
     uint64_t served = 0;      // a VFX: a hash of the VfxResource bytes kiln.assets serves
     uint32_t served_size = 0;
     bool decals = false;      // it draws ground decals
+    bool grass = false;       // and one of them flattens grass (kiln_decal_grass)
 };
 std::map<kvb::Guid, Built> g_built;
 std::set<kvb::Guid> g_foreign;  // Kiln VFX whose GUID the game's table resolves to other data: refused like unknown ones
@@ -124,6 +125,7 @@ std::map<std::pair<std::string, std::string>, SurfaceServed> g_surface_tags;
 uint32_t g_next_surface_tag = 1;
 std::atomic<bool> g_off{false};           // the late check failed
 std::atomic<bool> g_decals_off{false};    // the late check found the decal list's bindings changed: effects with decals are refused
+std::atomic<bool> g_grass_off{false};     // or the grass list's: effects whose decals flatten grass are refused
 std::atomic<bool> g_late_done{true};      // nothing to check until something was built
 // Kiln's particle modules for this game's binding layout (cook/bindings.json): chosen in on_ready from the running build, used by every
 // build of this process (boot and definitions from code), and what the late check compares the game's own list with. Under g_mu.
@@ -1307,6 +1309,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             for (const kvb::BuiltBlock& b : r.blocks) {
                 g_built[b.guid] = Built{b.definition, !b.loops, b.length, b.mod + ":" + b.name};
                 g_built[b.guid].decals = b.decals != 0;
+                g_built[b.guid].grass = b.flattens;
             }
             for (const kvb::BuiltMaterialBlock& m : r.materials) {
                 // Replacements share the game material's GUID across mods: they are known by mod and GUID.
@@ -1594,6 +1597,16 @@ void build_on_update(void* fxc) {
                 KV_E("vfx: this game build changed the decal list's bindings (%s): effects with ground decals don't play until Kiln is updated; "
                      "other effects are not affected",
                      c.decals_why.c_str());
+            } else if (!c.grass_ok) {
+                // the same for the grass module; a definition from code after this is built without flattening
+                {
+                    std::lock_guard lk(g_mu);
+                    g_modules.grass_off = "this game build changed the grass list's bindings: " + c.grass_why;
+                }
+                g_grass_off.store(true);
+                KV_E("vfx: this game build changed the grass list's bindings (%s): effects whose ground decals flatten grass don't play until Kiln "
+                     "is updated; other effects are not affected",
+                     c.grass_why.c_str());
             }
             return;
         }
@@ -1607,7 +1620,8 @@ void build_on_update(void* fxc) {
 }
 
 bool build_refuses(const uint8_t guid[16]) {
-    if (!g_off.load(std::memory_order_acquire) && !g_any_foreign.load(std::memory_order_acquire) && !g_decals_off.load(std::memory_order_acquire))
+    if (!g_off.load(std::memory_order_acquire) && !g_any_foreign.load(std::memory_order_acquire) && !g_decals_off.load(std::memory_order_acquire) &&
+        !g_grass_off.load(std::memory_order_acquire))
         return false;
     kvb::Guid g;
     std::memcpy(g.b, guid, 16);
@@ -1615,7 +1629,8 @@ bool build_refuses(const uint8_t guid[16]) {
     if (g_foreign.count(g)) return true;
     const auto it = g_built.find(g);
     if (it == g_built.end()) return false;
-    return g_off.load(std::memory_order_acquire) || (g_decals_off.load(std::memory_order_acquire) && it->second.decals);
+    return g_off.load(std::memory_order_acquire) || (g_decals_off.load(std::memory_order_acquire) && it->second.decals) ||
+           (g_grass_off.load(std::memory_order_acquire) && it->second.grass);
 }
 
 int64_t build_one_shot_ns(const uint8_t guid[16], float speed) {
