@@ -1878,6 +1878,26 @@ void test_closer_slow_frame() {
     CHECK(near(g.position().z, 92, 0.001));
 }
 
+void test_closer_end_target_goes() {
+    // End, the creature flies on toward a wall and is gone before the blend out is over: the view stays where it was held
+    CloserRig g;
+    g.world_cells.at = [](double, double, double z) { return z < 95 ? kWall : kAir; };
+    const KilnCameraLease lease = g.show(g.follow(8, 0, 800));
+    for (int i = 0; i < 20; ++i) g.tick();
+    Result r;
+    CHECK(g.core.end(30, lease, &on_done, &r, kOnClient) == KILN_OK);
+    for (int i = 0; i < 16; ++i) g.move({100, 50, 100 - 0.05 * i}), g.tick();
+    double before = g.position().z;
+    CHECK(before > 95.3 && before < 95.6);
+    g.source.at.erase(5);
+    for (int i = 0; i < 45; ++i) {
+        g.tick();
+        CHECK(g.solid(g.position()) < 0.5 && std::fabs(g.position().z - before) < 0.05);
+        before = g.position().z;
+    }
+    CHECK(r.seen && r.r.ok && g.pose_is_stock());
+}
+
 void test_closer_end_blends_out() {
     // End while the creature flies on, backwards over a wall's edge: the view it leaves stays out of rock too
     CloserRig g;
@@ -2216,6 +2236,7 @@ int main(int argc, char** argv) {
                  {"closer_blends", test_closer_blends_and_takeover},
                  {"closer_opens", test_closer_opens},
                  {"closer_slow", test_closer_slow_frame},
+                 {"closer_end_gone", test_closer_end_target_goes},
                  {"closer_end", test_closer_end_blends_out},
                  {"closer_modes", test_closer_other_modes},
                  {"closer_compat", test_closer_compatibility},

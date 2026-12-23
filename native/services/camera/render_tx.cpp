@@ -420,7 +420,11 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             if (t && !r.release_hold.entity) r.release_hold = hold_on(*t);
             carry(&r.release_from, &r.release_hold, t);
             if (t) out->hold = r.release_hold, out->closer = closer_.turn(q, t->entity, sample_position(*t), nullptr, natural_had_override, now);
-            else p.adrift.store(true, std::memory_order_release);  // gone: the view it leaves stays where it is
+            else {
+                // gone: the view it leaves stays where it is, as near as rock held it in the last frame
+                p.adrift.store(true, std::memory_order_release);
+                if (!began) r.release_from.position = r.release_left, r.release_held += r.release_left_held;
+            }
         }
         const double w = q.blend_out_ms ? smoothstep(static_cast<double>(now - r.release_start_ns) / 1e6 / q.blend_out_ms) : 1.0;
         if (w >= 1.0) {
@@ -431,6 +435,7 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
         // the view it leaves moves with its target: it stays clear of rock on the way too (the game's own does by itself)
         View left = r.release_from;
         left.position = closer_.keep(&out->closer, left.position, began);
+        r.release_left = left.position, r.release_left_held = out->closer.state.held;
         out->view = mix(left, natural, w);
         out->held = (r.release_held + out->closer.state.held) * (1 - w);
     } else {
