@@ -4,6 +4,7 @@
 // restoring the size after a normal draw and after an exception unwind, two mods and owner retirement order, bad
 // numbers, unavailable states (dedicated server, missing feature/constants/hooks), lazy hook installation and hook
 // refusal rollback.
+#include <algorithm>
 #include <cmath>
 #include <cstdarg>
 #include <cstdint>
@@ -79,6 +80,9 @@ struct SubRec {
     KilnGameFuncFn fn = nullptr;
     void* user = nullptr;
     KilnGameFuncDestroyFn destroy = nullptr;
+    KilnGameFuncDisabledFn on_disabled = nullptr;
+    uint32_t flags = 0;
+    uint64_t seq = 0;
     bool active = true;
 };
 
@@ -95,6 +99,7 @@ struct FakeEnv {
     std::vector<SubRec> subs;
     std::vector<uint32_t> install_phases;
     KilnHandle next_handle = 1;
+    uint64_t next_seq = 1;
 } F;
 
 std::string sv(KilnStr s) { return s.ptr ? std::string(s.ptr, s.len) : std::string(); }
@@ -135,14 +140,18 @@ KilnResult KILN_CALL fake_gf_info(uint32_t func_id, KilnGameFuncInfo* out) {
     return KILN_OK;
 }
 
-KilnResult KILN_CALL fake_gf_subscribe(KilnOwner, const KilnGameFuncSubDesc* desc, KilnGameFuncFn fn, void* user,
+KilnResult KILN_CALL fake_gf_subscribe(KilnOwner owner, const KilnGameFuncSubDesc* desc, KilnGameFuncFn fn, void* user,
                                        KilnHandle* out) {
     if (desc->func_id != gf::markers::mapIconDraw::kStableId) return KILN_ERR_NOT_FOUND;
     if (desc->phase == KILN_GF_PHASE_AFTER && F.fail_after_sub) return KILN_ERR_UNAVAILABLE;
     if (desc->phase == KILN_GF_PHASE_BEFORE && F.fail_before_sub) return KILN_ERR_UNAVAILABLE;
     const KilnHandle h = F.next_handle++;
+    const KilnGameFuncDisabledFn on_dis =
+        desc->size >= offsetof(KilnGameFuncSubDesc, on_disabled) + sizeof desc->on_disabled ? desc->on_disabled : nullptr;
     F.install_phases.push_back(desc->phase);
-    F.subs.push_back({h, desc->func_id, desc->phase, desc->priority, fn, user, desc->destroy_user, true});
+    F.subs.push_back(
+        {h, desc->func_id, desc->phase, desc->priority, fn, user, desc->destroy_user, on_dis, desc->flags, F.next_seq++, true});
+    (void)owner;
     *out = h;
     return KILN_OK;
 }
@@ -211,8 +220,9 @@ void reset_env() {
     gf::bind(&g_gfa);
 }
 
-// Dispatches markers.mapIconDraw as game_functions_core.cpp does: BEFORE (priority DESC), original, AFTER (priority ASC),
-// running AFTER with KILN_GF_CALL_UNWINDING when the original throws.
+// Dispatches markers.mapIconDraw as game_functions_core.cpp does: BEFORE (priority DESC, seq ASC), original,
+// AFTER (priority ASC, seq DESC; only subscribers reached if cancelled), running AFTER with KILN_GF_CALL_UNWINDING
+// when the original throws.
 template <typename OriginalFn>
 void dispatch_draw(void* canvas, const void* entry, void* item, OriginalFn&& orig) {
     KilnCallFrame frame{};
@@ -224,27 +234,39 @@ void dispatch_draw(void* canvas, const void* entry, void* item, OriginalFn&& ori
     call.func_id = gf::markers::mapIconDraw::kStableId;
     call.frame = &frame;
 
-    std::vector<const SubRec*> befores, afters;
+    // Snapshot handles so recursive draws see a stable plan even if subscriptions exist in F.subs.
+    std::vector<SubRec> befores, afters;
     for (const auto& s : F.subs) {
         if (!s.active || s.func_id != call.func_id) continue;
-        if (s.phase == KILN_GF_PHASE_BEFORE) befores.push_back(&s);
-        else if (s.phase == KILN_GF_PHASE_AFTER) afters.push_back(&s);
+        if (s.phase == KILN_GF_PHASE_BEFORE) befores.push_back(s);
+        else if (s.phase == KILN_GF_PHASE_AFTER) afters.push_back(s);
     }
-    for (const SubRec* s : befores) {
-        call.handle = s->handle;
-        s->fn(&call, s->user);
-        if (call.flags & KILN_GF_CALL_CANCELLED) break;
+    auto outer = [](const SubRec& a, const SubRec& b) {
+        return a.priority != b.priority ? a.priority > b.priority : a.seq < b.seq;
+    };
+    std::sort(befores.begin(), befores.end(), outer);
+    std::sort(afters.begin(), afters.end(), [&](const SubRec& a, const SubRec& b) { return outer(b, a); });
+
+    const SubRec* canceller = nullptr;
+    for (const auto& s : befores) {
+        call.handle = s.handle;
+        s.fn(&call, s.user);
+        if (call.flags & KILN_GF_CALL_CANCELLED) {
+            canceller = &s;
+            break;
+        }
     }
 
     auto run_after = [&](bool unwinding) {
         if (unwinding) call.flags |= KILN_GF_CALL_UNWINDING;
-        for (const SubRec* s : afters) {
-            call.handle = s->handle;
-            s->fn(&call, s->user);
+        for (const auto& s : afters) {
+            if (canceller && !outer(s, *canceller) && s.priority != canceller->priority) continue;
+            call.handle = s.handle;
+            s.fn(&call, s.user);
         }
     };
 
-    if (!(call.flags & KILN_GF_CALL_CANCELLED)) {
+    if (!canceller) {
         try {
             orig(reinterpret_cast<void*>(frame.gpr[0]), reinterpret_cast<const void*>(frame.gpr[1]),
                  reinterpret_cast<void*>(frame.gpr[2]));
@@ -254,6 +276,16 @@ void dispatch_draw(void* canvas, const void* entry, void* item, OriginalFn&& ori
         }
     }
     run_after(false);
+}
+
+void simulate_owner_fault_disable() {
+    for (auto& s : F.subs) {
+        if (!s.active) continue;
+        s.active = false;
+        if (s.on_disabled) s.on_disabled(s.handle, s.user);
+        if (s.destroy && s.user) s.destroy(s.user);
+        s.user = nullptr;
+    }
 }
 
 // Encodes one Kiln map row with a custom-pin icon type through the real map_list.cpp encoder.
@@ -471,6 +503,8 @@ void test_hook_draw_throw_and_two_mods() {
     CHECK_EQ(F.install_phases[1], KILN_GF_PHASE_BEFORE);
     CHECK_EQ(F.subs[0].priority, -1000);
     CHECK_EQ(F.subs[1].priority, -1000);
+    CHECK_EQ(F.subs[0].flags, KILN_GF_SUB_NO_CALLER);
+    CHECK_EQ(F.subs[1].flags, KILN_GF_SUB_NO_CALLER);
     // repeated step does not re-hook
     kmk::pin_size_client_post();
     CHECK_EQ(F.subs.size(), 2u);
@@ -564,6 +598,139 @@ void test_hook_draw_throw_and_two_mods() {
     CHECK(drawn == 70.0f);
     CHECK(read_f32(item.data(), kItemSizeOff) == 70.0f);
 
+    // 6. reentrant / nested MapIconDraw on the same thread: outer own pin is restored even when inner draws
+    // another own pin, a non-own marker, the same item, or when scale changes to 1.0 in between.
+    CHECK_EQ(kmk::pin_scale_set(200, 0.5), KILN_OK);
+    std::vector<uint8_t> item_b(0x80, 0);
+    write_f32(item.data(), kItemSizeOff, 70.0f);
+    write_f32(item_b.data(), kItemSizeOff, 40.0f);
+    float outer_drawn = 0.0f, inner_drawn = 0.0f;
+    // 6a: outer own pin -> inner own pin (different item)
+    dispatch_draw(&canvas, own_entry.data(), item.data(), [&](void* c, const void*, void* it) {
+        outer_drawn = read_f32(static_cast<const uint8_t*>(it), kItemSizeOff);
+        dispatch_draw(c, own_entry.data(), item_b.data(), [&](void*, const void*, void* it2) {
+            inner_drawn = read_f32(static_cast<const uint8_t*>(it2), kItemSizeOff);
+        });
+        CHECK(read_f32(item_b.data(), kItemSizeOff) == 40.0f);
+        CHECK(read_f32(item.data(), kItemSizeOff) == 35.0f);
+    });
+    CHECK(outer_drawn == 35.0f);
+    CHECK(inner_drawn == 20.0f);
+    CHECK(read_f32(item.data(), kItemSizeOff) == 70.0f);
+
+    // 6b: outer own pin -> inner non-own marker (Kiln row)
+    dispatch_draw(&canvas, own_entry.data(), item.data(), [&](void* c, const void*, void*) {
+        dispatch_draw(c, kiln_entry.data(), item_b.data(), [&](void*, const void*, void* it2) {
+            inner_drawn = read_f32(static_cast<const uint8_t*>(it2), kItemSizeOff);
+        });
+    });
+    CHECK(inner_drawn == 40.0f);
+    CHECK(read_f32(item.data(), kItemSizeOff) == 70.0f);
+
+    // 6c: outer own pin -> inner draw on the SAME item after scale flipped to 1.0 (must not restore outer early!)
+    dispatch_draw(&canvas, own_entry.data(), item.data(), [&](void* c, const void*, void* it) {
+        CHECK(read_f32(static_cast<const uint8_t*>(it), kItemSizeOff) == 35.0f);
+        CHECK_EQ(kmk::pin_scale_set(200, 1.0), KILN_OK);
+        dispatch_draw(c, own_entry.data(), it, [&](void*, const void*, void* it2) {
+            inner_drawn = read_f32(static_cast<const uint8_t*>(it2), kItemSizeOff);
+        });
+        CHECK(read_f32(static_cast<const uint8_t*>(it), kItemSizeOff) == 35.0f);
+    });
+    CHECK(inner_drawn == 35.0f);
+    CHECK(read_f32(item.data(), kItemSizeOff) == 70.0f);
+
+    // 6d: outer own pin -> inner own pin on the SAME item, inner throws and unwinds through outer
+    CHECK_EQ(kmk::pin_scale_set(200, 0.5), KILN_OK);
+    caught = false;
+    try {
+        dispatch_draw(&canvas, own_entry.data(), item.data(), [&](void* c, const void*, void* it) {
+            dispatch_draw(c, own_entry.data(), it, [&](void*, const void*, void* it2) {
+                inner_drawn = read_f32(static_cast<const uint8_t*>(it2), kItemSizeOff);
+                throw std::runtime_error("inner draw fault");
+            });
+        });
+    } catch (const std::runtime_error&) {
+        caught = true;
+    }
+    CHECK(caught);
+    CHECK(inner_drawn == 17.5f);
+    CHECK(read_f32(item.data(), kItemSizeOff) == 70.0f);
+
+    // 7. another mod's outer BEFORE/AFTER (priority 0) setting its own size: Kiln scales it and restores what that
+    // mod set so its AFTER sees its own value and restores the caller's original.
+    float other_after_saw = 0.0f;
+    float other_saved = 0.0f;
+    auto other_b = gf::markers::mapIconDraw::before(
+        999,
+        [&](gf::markers::mapIconDraw::BeforeEvent& ev) {
+            auto* p = static_cast<uint8_t*>(ev.item);
+            other_saved = read_f32(p, kItemSizeOff);
+            write_f32(p, kItemSizeOff, 100.0f);
+        },
+        0, 0, "other/before");
+    auto other_a = gf::markers::mapIconDraw::after(
+        999,
+        [&](gf::markers::mapIconDraw::AfterEvent& ev) {
+            auto* p = static_cast<uint8_t*>(ev.item);
+            other_after_saw = read_f32(p, kItemSizeOff);
+            write_f32(p, kItemSizeOff, other_saved);
+        },
+        0, 0, "other/after");
+    CHECK(other_b.ok() && other_a.ok());
+    drawn = 0.0f;
+    dispatch_draw(&canvas, own_entry.data(), item.data(), [&](void*, const void*, void* it) {
+        drawn = read_f32(static_cast<const uint8_t*>(it), kItemSizeOff);
+    });
+    CHECK(drawn == 50.0f);
+    CHECK(other_after_saw == 100.0f);
+    CHECK(read_f32(item.data(), kItemSizeOff) == 70.0f);
+    other_b.reset();
+    other_a.reset();
+
+    // 8. an inner BEFORE (priority -2000) that replaces ev.item with another buffer: Kiln's AFTER still restores
+    // the original item that Kiln's BEFORE mutated.
+    std::vector<uint8_t> temp_item(0x80, 0);
+    write_f32(temp_item.data(), kItemSizeOff, 99.0f);
+    auto swap_b = gf::markers::mapIconDraw::before(
+        998,
+        [&](gf::markers::mapIconDraw::BeforeEvent& ev) { ev.item = temp_item.data(); },
+        -2000, 0, "inner/swap");
+    CHECK(swap_b.ok());
+    drawn = 0.0f;
+    dispatch_draw(&canvas, own_entry.data(), item.data(), [&](void*, const void*, void* it) {
+        drawn = read_f32(static_cast<const uint8_t*>(it), kItemSizeOff);
+    });
+    CHECK(drawn == 99.0f);
+    CHECK(read_f32(item.data(), kItemSizeOff) == 70.0f);
+    CHECK(read_f32(temp_item.data(), kItemSizeOff) == 99.0f);
+    swap_b.reset();
+
+    // 9. an inner BEFORE cancelling / skipping the original after Kiln's BEFORE ran: Kiln's AFTER still restores.
+    auto cancel_b = gf::markers::mapIconDraw::before(
+        997,
+        [](gf::markers::mapIconDraw::BeforeEvent&) {},
+        -2000, 0, "inner/cancel");
+    CHECK(cancel_b.ok());
+    // inject raw cancel flag via the last active subscription
+    for (auto& s : F.subs) {
+        if (s.active && s.handle == cancel_b.handle()) {
+            s.fn = [](KilnGameFuncCall* c, void*) { c->flags |= KILN_GF_CALL_CANCELLED; };
+        }
+    }
+    bool orig_ran = false;
+    dispatch_draw(&canvas, own_entry.data(), item.data(), [&](void*, const void*, void*) { orig_ran = true; });
+    CHECK(!orig_ran);
+    CHECK(read_f32(item.data(), kItemSizeOff) == 70.0f);
+    cancel_b.reset();
+
+    // 10. gate disables the hook after a fault: capability drops to FAULTED and pin_scale_get reports UNAVAILABLE/1.
+    simulate_owner_fault_disable();
+    CHECK_EQ(kmk::g_reports["markers.map_pin_size"].state, KILN_CAP_UNAVAILABLE);
+    CHECK_EQ(kmk::g_reports["markers.map_pin_size"].reason, KILN_CAP_REASON_FAULTED);
+    CHECK_EQ(kmk::pin_scale_get(&scale), KILN_ERR_UNAVAILABLE);
+    CHECK(scale == 1.0);
+
+    CHECK_EQ(kmk::pin_scale_set(200, 0.0), KILN_OK);
     cleanup_subs();
     kmk_test::end("hook_draw_throw_and_two_mods");
 }
@@ -599,6 +766,73 @@ void test_hook_refused() {
     kmk_test::end("hook_refused");
 }
 
+void test_pure_stack_overflow_and_unpaired() {
+    kmk_test::begin();
+    const PinSizeLayout layout{kItemSizeOff, kOwnPinOff};
+    std::vector<uint8_t> own_entry(kEntrySize, 0);
+    own_entry[kOwnPinOff] = 1;
+    std::vector<uint8_t> non_own(kEntrySize, 0);
+
+    kmk::PinSizeStack st;
+    // unpaired pop on empty stack is a no-op
+    st.pop(layout);
+    CHECK_EQ(st.depth, 0u);
+    CHECK_EQ(st.overflow, 0u);
+
+    // unpaired before (no matching after): buried frame is not touched by subsequent matched draws
+    std::vector<uint8_t> buried(0x80, 0);
+    write_f32(buried.data(), kItemSizeOff, 70.0f);
+    CHECK(st.push(layout, own_entry.data(), buried.data(), 0.5));
+    CHECK_EQ(st.depth, 1u);
+    CHECK(read_f32(buried.data(), kItemSizeOff) == 35.0f);
+    // subsequent matched non-own draw does not pop buried
+    std::vector<uint8_t> item(0x80, 0);
+    write_f32(item.data(), kItemSizeOff, 50.0f);
+    CHECK(!st.push(layout, non_own.data(), item.data(), 0.5));
+    CHECK_EQ(st.depth, 2u);
+    st.pop(layout);
+    CHECK_EQ(st.depth, 1u);
+    CHECK(read_f32(buried.data(), kItemSizeOff) == 35.0f);
+    // subsequent matched own draw scales and restores itself without touching buried
+    CHECK(st.push(layout, own_entry.data(), item.data(), 0.5));
+    CHECK(read_f32(item.data(), kItemSizeOff) == 25.0f);
+    st.pop(layout);
+    CHECK(read_f32(item.data(), kItemSizeOff) == 50.0f);
+    CHECK_EQ(st.depth, 1u);
+    st.pop(layout);
+    CHECK(read_f32(buried.data(), kItemSizeOff) == 70.0f);
+    CHECK_EQ(st.depth, 0u);
+
+    // fill to kMaxDepth, then overflow: extra draws write no byte and their pops do not pop kMaxDepth-1
+    std::vector<std::vector<uint8_t>> items(kmk::PinSizeStack::kMaxDepth + 2, std::vector<uint8_t>(0x80, 0));
+    for (size_t i = 0; i < items.size(); ++i) write_f32(items[i].data(), kItemSizeOff, 70.0f + static_cast<float>(i));
+    for (size_t i = 0; i < kmk::PinSizeStack::kMaxDepth; ++i) {
+        CHECK(st.push(layout, own_entry.data(), items[i].data(), 0.5));
+    }
+    CHECK_EQ(st.depth, kmk::PinSizeStack::kMaxDepth);
+    CHECK_EQ(st.overflow, 0u);
+    CHECK(!st.push(layout, own_entry.data(), items[kmk::PinSizeStack::kMaxDepth].data(), 0.5));
+    CHECK(!st.push(layout, own_entry.data(), items[kmk::PinSizeStack::kMaxDepth + 1].data(), 0.5));
+    CHECK_EQ(st.overflow, 2u);
+    CHECK(read_f32(items[kmk::PinSizeStack::kMaxDepth].data(), kItemSizeOff) == 70.0f + static_cast<float>(kmk::PinSizeStack::kMaxDepth));
+    CHECK(read_f32(items[kmk::PinSizeStack::kMaxDepth + 1].data(), kItemSizeOff) ==
+          70.0f + static_cast<float>(kmk::PinSizeStack::kMaxDepth + 1));
+
+    // popping the two overflowed frames leaves depth == kMaxDepth untouched
+    st.pop(layout);
+    st.pop(layout);
+    CHECK_EQ(st.overflow, 0u);
+    CHECK_EQ(st.depth, kmk::PinSizeStack::kMaxDepth);
+    CHECK(read_f32(items[kmk::PinSizeStack::kMaxDepth - 1].data(), kItemSizeOff) ==
+          0.5f * (70.0f + static_cast<float>(kmk::PinSizeStack::kMaxDepth - 1)));
+    for (size_t i = kmk::PinSizeStack::kMaxDepth; i-- > 0;) {
+        st.pop(layout);
+        CHECK(read_f32(items[i].data(), kItemSizeOff) == 70.0f + static_cast<float>(i));
+    }
+    CHECK_EQ(st.depth, 0u);
+    kmk_test::end("pure_stack_overflow_and_unpaired");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -608,6 +842,7 @@ int main(int argc, char** argv) {
     }
     test_pure_scales_and_order();
     test_pure_begin_end();
+    test_pure_stack_overflow_and_unpaired();
     test_bad_numbers_and_unavailable();
     test_hook_draw_throw_and_two_mods();
     return kmk_test::finish("pin_size_test");

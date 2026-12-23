@@ -47,6 +47,19 @@ struct PinSizeSaved {
     float value = 0;          // its size before
 };
 
+// Bounded per-thread stack of active draws so reentrant draws unwind LIFO without clobbering an outer draw's saved
+// size, and draws past kMaxDepth write no byte they cannot restore.
+struct PinSizeStack {
+    // kiln-game-value: not a game value: Kiln's own nesting bound for reentrant pin draws
+    static constexpr size_t kMaxDepth = 16;
+    PinSizeSaved frames[kMaxDepth]{};
+    size_t depth = 0;
+    size_t overflow = 0;
+
+    bool push(const PinSizeLayout& layout, const uint8_t* entry, uint8_t* item, double scale);
+    void pop(const PinSizeLayout& layout);
+};
+
 // Before the draw: an own pin's size times `scale`, what was there into `saved` (cleared first). False, nothing written:
 // not an own pin, scale 1, or a size or product that is no positive finite number.
 bool pin_size_begin(const PinSizeLayout& layout, const uint8_t* entry, uint8_t* item, double scale, PinSizeSaved* saved);
