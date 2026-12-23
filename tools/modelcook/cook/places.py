@@ -20,6 +20,7 @@ Background rules:
 - Play waiting (`play` locked): all threads but one (`max(1, threads - 1)`), normal priority.
 """
 import ctypes
+import errno
 import os
 import subprocess
 import sys
@@ -42,6 +43,10 @@ MAX_PEERS = 64
 
 # ---------------------------------------------------------------------------------------------------- locking ----
 
+_LOCK_OK = 1
+_LOCK_BUSY = 0
+_LOCK_UNSUPPORTED = -1
+
 if os.name == "nt":
     import msvcrt
 
@@ -49,6 +54,9 @@ if os.name == "nt":
     _LOCKFILE_EXCLUSIVE_LOCK = 0x00000002
     _NORMAL_PRIORITY_CLASS = 0x00000020
     _BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
+    _WIN_ERROR_SHARING_VIOLATION = 32
+    _WIN_ERROR_LOCK_VIOLATION = 33
+    _K32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
     class _Overlapped(ctypes.Structure):
         _fields_ = [
@@ -59,35 +67,46 @@ if os.name == "nt":
             ("hEvent", ctypes.c_void_p),
         ]
 
-    def _win_lock(fd, flags):
+    _K32.LockFileEx.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.POINTER(_Overlapped)]
+    _K32.LockFileEx.restype = ctypes.c_int
+    _K32.UnlockFileEx.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.POINTER(_Overlapped)]
+    _K32.UnlockFileEx.restype = ctypes.c_int
+
+    def _win_lock_state(fd, flags):
         try:
-            k32 = ctypes.windll.kernel32
-            k32.LockFileEx.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.POINTER(_Overlapped)]
-            k32.LockFileEx.restype = ctypes.c_int
             handle = msvcrt.get_osfhandle(fd)
             ov = _Overlapped()
-            return bool(k32.LockFileEx(ctypes.c_void_p(handle), flags, 0, 1, 0, ctypes.byref(ov)))
+            ctypes.set_last_error(0)
+            if _K32.LockFileEx(ctypes.c_void_p(handle), flags, 0, 1, 0, ctypes.byref(ov)):
+                return _LOCK_OK
+            err = ctypes.get_last_error()
+            if err in (_WIN_ERROR_LOCK_VIOLATION, _WIN_ERROR_SHARING_VIOLATION):
+                return _LOCK_BUSY
+            return _LOCK_UNSUPPORTED
         except (OSError, AttributeError):
-            return False
+            return _LOCK_UNSUPPORTED
 
     def _win_unlock(fd):
         try:
-            k32 = ctypes.windll.kernel32
-            k32.UnlockFileEx.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.POINTER(_Overlapped)]
-            k32.UnlockFileEx.restype = ctypes.c_int
             handle = msvcrt.get_osfhandle(fd)
             ov = _Overlapped()
-            k32.UnlockFileEx(ctypes.c_void_p(handle), 0, 1, 0, ctypes.byref(ov))
+            _K32.UnlockFileEx(ctypes.c_void_p(handle), 0, 1, 0, ctypes.byref(ov))
         except (OSError, AttributeError):
             pass
 
+    def _lock_ex_state(fd):
+        return _win_lock_state(fd, _LOCKFILE_EXCLUSIVE_LOCK | _LOCKFILE_FAIL_IMMEDIATELY)
+
+    def _lock_sh_state(fd):
+        return _win_lock_state(fd, _LOCKFILE_FAIL_IMMEDIATELY)
+
     def lock_ex(fd):
         """Exclusive non-blocking lock on byte 0 (matches Rust File::try_lock)."""
-        return _win_lock(fd, _LOCKFILE_EXCLUSIVE_LOCK | _LOCKFILE_FAIL_IMMEDIATELY)
+        return _lock_ex_state(fd) == _LOCK_OK
 
     def lock_sh(fd):
         """Shared non-blocking lock on byte 0 (matches Rust File::try_lock_shared)."""
-        return _win_lock(fd, _LOCKFILE_FAIL_IMMEDIATELY)
+        return _lock_sh_state(fd) == _LOCK_OK
 
     def unlock(fd):
         _win_unlock(fd)
@@ -107,21 +126,29 @@ if os.name == "nt":
 else:
     import fcntl
 
-    def lock_ex(fd):
-        """Exclusive non-blocking flock (matches Rust File::try_lock on Unix)."""
+    _POSIX_BUSY = (errno.EAGAIN, errno.EACCES, getattr(errno, "EWOULDBLOCK", errno.EAGAIN))
+
+    def _lock_ex_state(fd):
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return True
-        except OSError:
-            return False
+            return _LOCK_OK
+        except OSError as e:
+            return _LOCK_BUSY if e.errno in _POSIX_BUSY else _LOCK_UNSUPPORTED
+
+    def _lock_sh_state(fd):
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return _LOCK_OK
+        except OSError as e:
+            return _LOCK_BUSY if e.errno in _POSIX_BUSY else _LOCK_UNSUPPORTED
+
+    def lock_ex(fd):
+        """Exclusive non-blocking flock (matches Rust File::try_lock on Unix)."""
+        return _lock_ex_state(fd) == _LOCK_OK
 
     def lock_sh(fd):
         """Shared non-blocking flock (matches Rust File::try_lock_shared on Unix)."""
-        try:
-            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-            return True
-        except OSError:
-            return False
+        return _lock_sh_state(fd) == _LOCK_OK
 
     def unlock(fd):
         try:
@@ -132,6 +159,25 @@ else:
     def set_priority(proc, play):
         """Unix processes inherit priority / check KILN_COOK_PLAY at start; unprivileged nice cannot be lowered."""
         _ = (proc, play)
+
+_DEFAULT_LOCK_EX = lock_ex
+_DEFAULT_LOCK_SH = lock_sh
+
+
+def _lock_sh_retry(fd, tries=20, delay=0.005):
+    """Shared lock with brief retries so a 5 us concurrent probe does not defeat PlayHold or set_waiting."""
+    for attempt in range(tries):
+        if attempt > 0:
+            time.sleep(delay)
+        if lock_sh is _DEFAULT_LOCK_SH:
+            st = _lock_sh_state(fd)
+            if st == _LOCK_OK:
+                return True
+            if st == _LOCK_UNSUPPORTED:
+                return False
+        elif lock_sh(fd):
+            return True
+    return False
 
 
 def default_folder(path=None):
@@ -152,6 +198,11 @@ def _prepare_dir(dir_path):
         st = os.lstat(dir_path)
         if dir_path.is_symlink() or (hasattr(os, "getuid") and st.st_uid != os.getuid()):
             return False
+        if hasattr(os, "chmod") and hasattr(os, "getuid"):
+            try:
+                os.chmod(dir_path, 0o700)
+            except OSError:
+                pass
         return True
     except OSError:
         return False
@@ -164,18 +215,32 @@ def _open_lock(path):
         return None
 
 
+def _open_lock_existing(path):
+    try:
+        return os.open(path, os.O_RDWR | getattr(os, "O_NOFOLLOW", 0))
+    except OSError:
+        return None
+
+
 def _is_shared_held(path):
     """True when another process holds a shared lock on `path`. Retries briefly so two readers probing at the same
-    millisecond do not mistake each other for a holder (the same rule as kiln-manage::give_way::is_wanted)."""
-    fd = _open_lock(path)
+    millisecond do not mistake each other for a holder (the same rule as kiln-manage::give_way::is_wanted). Never
+    creates `path` when probing and treats unsupported locking (e.g. network drives returning ENOSYS) as not held."""
+    p = Path(path)
+    if not p.exists():
+        return False
+    fd = _open_lock_existing(p)
     if fd is None:
         return False
     try:
         for look in range(4):
             if look > 0:
                 time.sleep(0.005)
-            if lock_ex(fd):
+            st = _lock_ex_state(fd) if lock_ex is _DEFAULT_LOCK_EX else (_LOCK_OK if lock_ex(fd) else _LOCK_BUSY)
+            if st == _LOCK_OK:
                 unlock(fd)
+                return False
+            if st == _LOCK_UNSUPPORTED:
                 return False
         return True
     finally:
@@ -199,7 +264,7 @@ class PlayHold:
         if _prepare_dir(self.folder):
             fd = _open_lock(self.folder / "play")
             if fd is not None:
-                if lock_sh(fd):
+                if _lock_sh_retry(fd):
                     self.fd = fd
                 else:
                     os.close(fd)
@@ -255,7 +320,7 @@ def _group_memory(groups):
         used = _parse_int(_read_text(g / "memory.current") or _read_text(g / "memory.usage_in_bytes"))
         if limits and used is not None:
             stat = dict(x.split(" ", 1) for x in _read_text(g / "memory.stat").splitlines() if " " in x)
-            files = sum(_parse_int(stat.get(x, "0")) or 0 for x in ("inactive_file", "active_file"))
+            files = (_parse_int(stat.get("inactive_file", "0")) or 0) + (_parse_int(stat.get("active_file", "0")) or 0)
             out.append(max(0, min(limits) - max(0, used - files)))
     return min(out, default=None)
 
@@ -300,7 +365,7 @@ def _darwin_free_memory():
         count = ctypes.c_uint32(ctypes.sizeof(info) // 4)
         HOST_VM_INFO64 = 4
         if libc.host_statistics64(host, HOST_VM_INFO64, ctypes.byref(info), ctypes.byref(count)) == 0:
-            avail_pages = int(info.free_count) + int(info.inactive_count) + int(info.purgeable_count)
+            avail_pages = int(info.free_count) + int(info.inactive_count)
             return avail_pages * int(page)
     except (OSError, AttributeError, ValueError):
         pass
@@ -327,7 +392,7 @@ def _parse_vm_stat(text):
             parts = line.split("page size of", 1)[1].split()
             if parts and parts[0].isdigit():
                 page = int(parts[0])
-        elif line.startswith(("Pages free:", "Pages inactive:", "Pages purgeable:")):
+        elif line.startswith(("Pages free:", "Pages inactive:")):
             val = line.split(":", 1)[1].strip().rstrip(".")
             if val.isdigit():
                 pages += int(val)
@@ -540,9 +605,9 @@ class Places:
     and expands when Play starts or peers finish. Every lock is held by an OS file descriptor, so a dead process leaves
     nothing taken."""
 
-    def __init__(self, folder=None, each=PER_HELPER, reserve=RESERVE, threads_fn=None, free_memory_fn=None, busy_fn=None):
+    def __init__(self, folder=None, each=PER_HELPER, min_each=PER_HELPER, reserve=RESERVE, threads_fn=None, free_memory_fn=None, busy_fn=None):
         self.folder = default_folder(folder)
-        self.each = max(each, PER_HELPER)
+        self.each = max(each, min_each)
         self.reserve = reserve
         self._threads_fn = threads_fn
         self._free_memory_fn = free_memory_fn
@@ -552,6 +617,7 @@ class Places:
         self.held = {}  # fd -> slot index (negative keys for fallback when lock dir is unusable)
         self._fallback_next = -1
         self._farm_fd = None
+        self._farm_idx = None
         self._wait_fd = None
         self._play_cached = False
         self._play_at = -1.0
@@ -580,30 +646,38 @@ class Places:
             fd = _open_lock(self.folder / f"peer{i}")
             if fd is None:
                 return
-            if lock_ex(fd):
+            st = _lock_ex_state(fd) if lock_ex is _DEFAULT_LOCK_EX else (_LOCK_OK if lock_ex(fd) else _LOCK_BUSY)
+            if st == _LOCK_OK:
                 self._farm_fd = fd
+                self._farm_idx = i
                 return
             os.close(fd)
+            if st == _LOCK_UNSUPPORTED:
+                return
 
     def _active_peers_locked(self):
-        """Counts active peers holding `peer0..peerN` locks (at least 1 for ourselves)."""
+        """Counts active peers holding `peer0..peerN` locks (at least 1 for ourselves), skipping our own peer file."""
         if not self.folder.is_dir() or self.folder.is_symlink():
             return 1
-        count = 0
+        count = 1 if self._farm_fd is not None else 0
         limit = max(MAX_PEERS, self._threads())
-        # Stop scanning after a small run of empty slots beyond our own index only if files do not exist.
         for i in range(limit):
+            if i == self._farm_idx:
+                continue
             p = self.folder / f"peer{i}"
             if not p.exists():
                 continue
-            fd = _open_lock(p)
+            fd = _open_lock_existing(p)
             if fd is None:
                 continue
             try:
-                if lock_ex(fd):
+                st = _lock_ex_state(fd) if lock_ex is _DEFAULT_LOCK_EX else (_LOCK_OK if lock_ex(fd) else _LOCK_BUSY)
+                if st == _LOCK_OK:
                     unlock(fd)
-                else:
+                elif st == _LOCK_BUSY:
                     count += 1
+                else:
+                    break
             finally:
                 os.close(fd)
         return max(1, count)
@@ -653,7 +727,7 @@ class Places:
                 if self._wait_fd is None and _prepare_dir(self.folder):
                     fd = _open_lock(self.folder / "wait")
                     if fd is not None:
-                        if lock_sh(fd):
+                        if _lock_sh_retry(fd):
                             self._wait_fd = fd
                         else:
                             os.close(fd)
@@ -702,10 +776,19 @@ class Places:
                 fd = _open_lock(self.folder / f"slot{i}")
                 if fd is None:
                     continue
-                if lock_ex(fd):
+                st = _lock_ex_state(fd) if lock_ex is _DEFAULT_LOCK_EX else (_LOCK_OK if lock_ex(fd) else _LOCK_BUSY)
+                if st == _LOCK_OK:
                     self.held[fd] = i
                     held_indices.add(i)
                     taken.append(fd)
+                elif st == _LOCK_UNSUPPORTED:
+                    os.close(fd)
+                    for _ in range(ask - len(taken)):
+                        tok = self._fallback_next
+                        self._fallback_next -= 1
+                        self.held[tok] = -1
+                        taken.append(tok)
+                    break
                 else:
                     os.close(fd)
             return taken
@@ -725,7 +808,10 @@ class Places:
         """Called by a helper driver between two pieces. True means this helper should exit and give its place back."""
         if todo_len <= 0:
             return True
-        cap = self.cap()
+        play = self.is_play()
+        busy = False if play else (bool(self._busy_fn()) if self._busy_fn is not None else self._meter.busy())
+        cap = cap_for(self._threads(), play, busy)
+        free = None if play else self._free_memory()
         now = time.monotonic()
         with self._lock:
             if self._closed:
@@ -733,6 +819,10 @@ class Places:
             if fd in self._yielding_fds:
                 return True
             effective = len(self.held) - len(self._yielding_fds)
+            # Background memory pressure: yield helpers before pushing the machine into swap.
+            if not play and free is not None and free < self.reserve and effective > 0:
+                self._yielding_fds.add(fd)
+                return True
             # Cap shrank (another game started, or Play ended): give back excess places down to cap.
             if effective > cap and effective > 0:
                 self._yielding_fds.add(fd)
@@ -761,6 +851,7 @@ class Places:
             extra = [fd for fd in (self._wait_fd, self._farm_fd) if fd is not None]
             self._wait_fd = None
             self._farm_fd = None
+            self._farm_idx = None
         for fd in fds + extra:
             try:
                 os.close(fd)

@@ -60,6 +60,21 @@ def build(log=print):
     return p
 
 
+def _is_play():
+    try:
+        from cook import places
+        return places.is_play()
+    except ImportError:
+        return os.environ.get("KILN_COOK_PLAY") == "1"
+
+
+def _win_creationflags():
+    if os.name != "nt":
+        return 0
+    low = 0 if _is_play() else getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+    return 0x08000000 | low
+
+
 class Native:
     def __init__(self, path):
         self.path = Path(path)
@@ -94,7 +109,8 @@ class Native:
 
     def _json(self, args):
         # (it writes UTF-8 everywhere; a name of a file in it must not become an error of its own)
-        r = subprocess.run([str(self.path)] + [str(a) for a in args], capture_output=True, encoding="utf-8", errors="replace")
+        kw = {"creationflags": _win_creationflags()} if os.name == "nt" else {}
+        r = subprocess.run([str(self.path)] + [str(a) for a in args], capture_output=True, encoding="utf-8", errors="replace", **kw)
         try:
             out = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
         except json.JSONDecodeError:

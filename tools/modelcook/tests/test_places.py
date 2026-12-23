@@ -153,7 +153,7 @@ class PlacesRules(unittest.TestCase):
             "Pages inactive:                           2000.\n"
             "Pages purgeable:                           500.\n"
         )
-        self.assertEqual(places._parse_vm_stat(vm), 3500 * 16384)
+        self.assertEqual(places._parse_vm_stat(vm), 3000 * 16384)
         self.assertIsNone(places._parse_vm_stat(""))
 
         # Windows low-priority CPU delta helper (excludes background cooks without negative jumps).
@@ -308,10 +308,123 @@ class SecondCookGetsPlaces(unittest.TestCase):
                         finally:
                             farm_play.close()
                 self.assertEqual(play_nice, parent_nice, "Play helper keeps parent (normal) priority")
-                self.assertEqual(bg_nice, min(19, parent_nice + 10), "background helper lowers priority")
+                self.assertEqual(bg_nice, 19, "background helper runs at lowest Unix priority (nice 19)")
             finally:
                 sys.path.remove(d)
                 sys.modules.pop("nicework", None)
+
+
+class ReviewHardening(unittest.TestCase):
+    def test_typedb_from_exe_handles_corrupt_and_readonly_cache_atomically(self):
+        import json
+        sys.path.insert(0, str(HERE.parents[1] / "kfc"))
+        from kfc import refl
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            fake_exe = root / "fake.exe"
+            fake_exe.write_bytes(b"fake-exe-payload")
+            import hashlib
+            h = hashlib.sha256(b"fake-exe-payload").hexdigest()
+            sample_dump = {"exe_sha256": h, "image_base": 0x140000000, "count": 1, "types": [{"name": "keen::Foo", "hash": 1, "kind": 0}]}
+            # 1. Half-written / corrupt cache file (from another concurrent cook) must not crash TypeDb.from_exe.
+            types_dir = root / "out" / "types"
+            types_dir.mkdir(parents=True)
+            cache_file = types_dir / f"{h[:16]}.json"
+            cache_file.write_text("{truncated", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"KILN_OUT": str(root / "out")}), \
+                    mock.patch.object(refl, "extract", return_value=sample_dump) as ex:
+                db = refl.TypeDb.from_exe(fake_exe)
+                self.assertEqual(db.get("keen::Foo")["hash"], 1)
+                self.assertEqual(ex.call_count, 1)
+            # Cache is now valid JSON with matching sha256.
+            self.assertEqual(json.loads(cache_file.read_text(encoding="utf-8"))["exe_sha256"], h)
+            # 2. Read-only cache dir must fall back cleanly instead of failing the cook.
+            ro_out = root / "ro"
+            (ro_out / "types").mkdir(parents=True)
+            if os.name != "nt":
+                os.chmod(ro_out / "types", 0o500)
+                try:
+                    with mock.patch.dict(os.environ, {"KILN_OUT": str(ro_out)}), \
+                            mock.patch.object(refl, "extract", return_value=sample_dump):
+                        db = refl.TypeDb.from_exe(fake_exe)
+                        self.assertEqual(db.get("keen::Foo")["hash"], 1)
+                finally:
+                    os.chmod(ro_out / "types", 0o700)
+
+    @unittest.skipIf(os.name == "nt", "Unix fcntl.flock ENOSYS simulation")
+    def test_unsupported_locking_on_network_drive_does_not_fake_play_or_wait(self):
+        import errno
+        import fcntl
+        with tempfile.TemporaryDirectory() as d:
+            p = places.Places(folder=d, threads_fn=lambda: 8, free_memory_fn=lambda: 64 << 30, busy_fn=lambda: False)
+            try:
+                (Path(d) / "play").write_bytes(b"")
+                (Path(d) / "wait").write_bytes(b"")
+                with mock.patch.object(fcntl, "flock", side_effect=OSError(errno.ENOSYS, "Function not implemented")):
+                    self.assertFalse(places.is_play(d), "ENOSYS must not look like Play is held")
+                    self.assertFalse(p._someone_waiting_locked(), "ENOSYS must not look like someone waits")
+            finally:
+                p.close()
+
+    def test_play_hold_and_wait_survive_transient_probe_contention(self):
+        with tempfile.TemporaryDirectory() as d:
+            calls = [0]
+            real_lock_sh = places.lock_sh
+
+            def busy_once(fd):
+                calls[0] += 1
+                if calls[0] in (1, 3):
+                    return False
+                return real_lock_sh(fd)
+
+            with mock.patch.object(places, "lock_sh", side_effect=busy_once):
+                with places.PlayHold(d) as hold:
+                    self.assertIsNotNone(hold.fd, "PlayHold must retry past a transient probe lock")
+                p = places.Places(folder=d, threads_fn=lambda: 8, free_memory_fn=lambda: 64 << 30, busy_fn=lambda: False)
+                try:
+                    p.set_waiting(True)
+                    self.assertIsNotNone(p._wait_fd, "set_waiting must retry past a transient probe lock")
+                finally:
+                    p.close()
+
+    def test_should_yield_shrinks_helpers_under_memory_pressure(self):
+        free = [places.RESERVE + 4 * places.PER_HELPER]
+        with tempfile.TemporaryDirectory() as d:
+            p = places.Places(folder=d, threads_fn=lambda: 8, free_memory_fn=lambda: free[0], busy_fn=lambda: False)
+            try:
+                fds = p.take_more(4)
+                self.assertEqual(len(fds), 4)
+                free[0] = places.RESERVE // 2
+                self.assertTrue(p.should_yield(fds[-1], todo_len=5), "must yield helpers when free memory drops below reserve")
+            finally:
+                p.close()
+
+    def test_solo_cook_with_memory_for_only_one_helper_does_not_spawn_farm(self):
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch.object(pool, "threads", return_value=8), \
+                    mock.patch.object(pool, "free_memory", return_value=places.RESERVE + places.PER_HELPER), \
+                    mock.patch.object(places, "BusyMeter", return_value=mock.Mock(busy=lambda *a, **kw: False)):
+                farm = pool.start(pool.models, (None, None), [0, 1, 2], 0, 2 << 20, folder=d)
+                if farm is not None:
+                    farm.close()
+                self.assertIsNone(farm, "solo cook with room for only 1 helper should run in-process instead of spawning 1 helper")
+
+    def test_active_peers_does_not_reopen_own_peer_lock(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = places.Places(folder=d, threads_fn=lambda: 8, free_memory_fn=lambda: 64 << 30, busy_fn=lambda: False)
+            try:
+                opened = []
+                real_open = os.open
+
+                def spy_open(path, *a, **kw):
+                    opened.append(Path(path).name)
+                    return real_open(path, *a, **kw)
+
+                with mock.patch.object(os, "open", side_effect=spy_open):
+                    self.assertEqual(p.active_peers(), 1)
+                self.assertNotIn("peer0", opened, "must not reopen own peer lock file (unsafe on POSIX/NFS)")
+            finally:
+                p.close()
 
 
 class ByteParityAcrossThreads(Base):

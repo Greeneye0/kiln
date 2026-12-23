@@ -314,13 +314,16 @@ class Farm:
             return
         now = time.monotonic()
         with self.cond:
-            if self.closed or not self.todo:
+            if self.closed:
+                self.places.set_waiting(False)
+                return
+            todo_len = len(self.todo)
+            if not todo_len and os.name != "nt":
                 self.places.set_waiting(False)
                 return
             if not force and self.alive > 0 and now - self._last_grow < 0.1:
                 return
             self._last_grow = now
-            todo_len = len(self.todo)
             alive = self.alive
             pending = max(0, alive - self.warmed)
             procs = list(self.procs)
@@ -331,6 +334,9 @@ class Farm:
                 for proc in procs:
                     if proc.poll() is None:
                         P.set_priority(proc, play)
+        if not todo_len:
+            self.places.set_waiting(False)
+            return
         new_fds = self.places.take_more(todo_len + alive, pending_warmup=pending, force_play=force)
         for fd in new_fds:
             with self.cond:
@@ -421,6 +427,8 @@ class Farm:
             if slot_fd is not None:
                 self._retire_proc(proc)
             with self.cond:
+                if slot_fd is not None and proc in self.procs:
+                    self.procs.remove(proc)
                 self.alive -= 1
                 if is_warm:
                     self.warmed = max(0, self.warmed - 1)
@@ -447,6 +455,12 @@ class Farm:
                 t = time.monotonic()
                 self.cond.wait(0.5)  # not for good: Ctrl+C gets through on every system
                 waited += min(time.monotonic() - t, 1.0)  # a machine that slept has not waited
+                if n not in self.done and self.places is not None and not self.closed and (self.todo or os.name == "nt"):
+                    self.cond.release()
+                    try:
+                        self._grow()
+                    finally:
+                        self.cond.acquire()
                 if n in self.done or waited < (10.0 if ended else STUCK):
                     continue
                 proc = self.at.get(n)
@@ -516,7 +530,8 @@ def start(work, context, jobs, wanted, source_bytes, pieces=None, unpack=None, t
     pl = P.Places(folder=folder, each=each, threads_fn=threads, free_memory_fn=free_memory)
     fds = pl.take_more(len(pieces), force_play=True)
     if len(fds) == 1 and pl.active_peers() == 1 and pl._memory_slots() < 2:
-        pl.release_one(fds.pop())
+        pl.close()
+        return None
     # Even when 0 places are free right now (another cook holds them), keep the Farm with `pl` so it asks again
     # between pieces and takes places as soon as they become free.
     try:
