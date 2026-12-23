@@ -862,6 +862,25 @@
       "hideFound": "Ocultar achados",
       "chestLevel": "Nível do baú",
       "chestLevelTo": "até",
+      "chestLevelMin": "Nível mínimo do baú",
+      "chestLevelMax": "Nível máximo do baú",
+      "resetChestLevelTip": "Redefinir nível do baú para 5–50",
+      "showFoundTip": "Mostrar marcadores marcados como achados",
+      "activeFiltersLabel": "Filtros ativos do mapa",
+      "filterChestLevelRange": "Nível do baú {min}–{max}",
+      "filterChestLevelSingle": "Nível do baú {level}",
+      "filterHiddenCount": "{n} ocultos",
+      "filterFoundHidden": {
+        "one": "{count:N0} achado oculto",
+        "other": "{count:N0} achados ocultos"
+      },
+      "catCountFiltered": "{shown}/{total}",
+      "catCountFilteredTip": "{label} ({shown} de {total} visíveis)",
+      "markersHiddenNote": {
+        "one": "{count:N0} marcador nas categorias ativadas está oculto pelos filtros ativos.",
+        "other": "{count:N0} marcadores nas categorias ativadas estão ocultos pelos filtros ativos."
+      },
+      "finderChestLevelNote": "Filtrado para nível do baú {range}.",
       "toggleGroup": "Mostrar ou ocultar o grupo inteiro",
       "mapLook": "Visual do mapa",
       "contourEvery": "Curvas de nível a cada",

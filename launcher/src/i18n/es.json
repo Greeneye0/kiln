@@ -862,6 +862,25 @@
       "hideFound": "Ocultar encontrados",
       "chestLevel": "Nivel de cofre",
       "chestLevelTo": "a",
+      "chestLevelMin": "Nivel mínimo de cofre",
+      "chestLevelMax": "Nivel máximo de cofre",
+      "resetChestLevelTip": "Restablecer nivel de cofre a 5–50",
+      "showFoundTip": "Mostrar marcadores marcados como encontrados",
+      "activeFiltersLabel": "Filtros activos del mapa",
+      "filterChestLevelRange": "Nivel de cofre {min}–{max}",
+      "filterChestLevelSingle": "Nivel de cofre {level}",
+      "filterHiddenCount": "{n} ocultos",
+      "filterFoundHidden": {
+        "one": "{count:N0} encontrado oculto",
+        "other": "{count:N0} encontrados ocultos"
+      },
+      "catCountFiltered": "{shown}/{total}",
+      "catCountFilteredTip": "{label} ({shown} de {total} visibles)",
+      "markersHiddenNote": {
+        "one": "{count:N0} marcador de categorías activas oculto por los filtros.",
+        "other": "{count:N0} marcadores de categorías activas ocultos por los filtros."
+      },
+      "finderChestLevelNote": "Filtrado a nivel de cofre {range}.",
       "toggleGroup": "Mostrar u ocultar todo el grupo",
       "mapLook": "Aspecto del mapa",
       "contourEvery": "Curvas de nivel cada",

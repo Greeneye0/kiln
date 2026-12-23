@@ -858,6 +858,25 @@
       "hideFound": "発見済みを隠す",
       "chestLevel": "宝箱のレベル",
       "chestLevelTo": "～",
+      "chestLevelMin": "宝箱の最小レベル",
+      "chestLevelMax": "宝箱の最大レベル",
+      "resetChestLevelTip": "宝箱のレベルを 5–50 にリセット",
+      "showFoundTip": "発見済みのマーカーを表示",
+      "activeFiltersLabel": "有効なマップフィルター",
+      "filterChestLevelRange": "宝箱のレベル {min}–{max}",
+      "filterChestLevelSingle": "宝箱のレベル {level}",
+      "filterHiddenCount": "{n} 件非表示",
+      "filterFoundHidden": {
+        "one": "発見済み {count:N0} 件を非表示",
+        "other": "発見済み {count:N0} 件を非表示"
+      },
+      "catCountFiltered": "{shown}/{total}",
+      "catCountFilteredTip": "{label}（{total} 件中 {shown} 件表示）",
+      "markersHiddenNote": {
+        "one": "有効なカテゴリーのマーカー {count:N0} 件がフィルターで非表示です。",
+        "other": "有効なカテゴリーのマーカー {count:N0} 件がフィルターで非表示です。"
+      },
+      "finderChestLevelNote": "宝箱のレベル {range} で絞り込み中。",
       "toggleGroup": "グループ全体の表示/非表示",
       "mapLook": "マップの外観",
       "contourEvery": "等高線の間隔",

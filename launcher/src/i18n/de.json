@@ -862,6 +862,25 @@
       "hideFound": "Gefundene ausblenden",
       "chestLevel": "Truhenstufe",
       "chestLevelTo": "bis",
+      "chestLevelMin": "Minimale Truhenstufe",
+      "chestLevelMax": "Maximale Truhenstufe",
+      "resetChestLevelTip": "Truhenstufe auf 5–50 zurücksetzen",
+      "showFoundTip": "Als gefunden markierte Marker anzeigen",
+      "activeFiltersLabel": "Aktive Kartenfilter",
+      "filterChestLevelRange": "Truhenstufe {min}–{max}",
+      "filterChestLevelSingle": "Truhenstufe {level}",
+      "filterHiddenCount": "{n} ausgeblendet",
+      "filterFoundHidden": {
+        "one": "{count:N0} gefunden ausgeblendet",
+        "other": "{count:N0} gefundene ausgeblendet"
+      },
+      "catCountFiltered": "{shown}/{total}",
+      "catCountFilteredTip": "{label} ({shown} von {total} angezeigt)",
+      "markersHiddenNote": {
+        "one": "{count:N0} Marker in aktiven Kategorien ist durch aktive Filter ausgeblendet.",
+        "other": "{count:N0} Marker in aktiven Kategorien sind durch aktive Filter ausgeblendet."
+      },
+      "finderChestLevelNote": "Gefiltert auf Truhenstufe {range}.",
       "toggleGroup": "Ganze Gruppe ein- oder ausblenden",
       "mapLook": "Kartenansicht",
       "contourEvery": "Höhenlinien alle",

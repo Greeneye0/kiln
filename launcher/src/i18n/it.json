@@ -1039,6 +1039,25 @@
       "hideFound": "Nascondi trovati",
       "chestLevel": "Livello cassa",
       "chestLevelTo": "a",
+      "chestLevelMin": "Livello minimo cassa",
+      "chestLevelMax": "Livello massimo cassa",
+      "resetChestLevelTip": "Ripristina il livello cassa a 5–50",
+      "showFoundTip": "Mostra gli indicatori segnati come trovati",
+      "activeFiltersLabel": "Filtri mappa attivi",
+      "filterChestLevelRange": "Livello cassa {min}–{max}",
+      "filterChestLevelSingle": "Livello cassa {level}",
+      "filterHiddenCount": "{n} nascosti",
+      "filterFoundHidden": {
+        "one": "{count:N0} trovato nascosto",
+        "other": "{count:N0} trovati nascosti"
+      },
+      "catCountFiltered": "{shown}/{total}",
+      "catCountFilteredTip": "{label} ({shown} di {total} mostrati)",
+      "markersHiddenNote": {
+        "one": "{count:N0} indicatore nelle categorie attive è nascosto dai filtri attivi.",
+        "other": "{count:N0} indicatori nelle categorie attive sono nascosti dai filtri attivi."
+      },
+      "finderChestLevelNote": "Filtrato sul livello cassa {range}.",
       "toggleGroup": "Mostra o nascondi l'intero gruppo",
       "mapLook": "Aspetto della mappa",
       "contourEvery": "Curve di livello ogni",

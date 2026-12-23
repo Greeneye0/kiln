@@ -869,6 +869,25 @@
       "hideFound": "Masquer les trouvés",
       "chestLevel": "Niveau du coffre",
       "chestLevelTo": "à",
+      "chestLevelMin": "Niveau minimum du coffre",
+      "chestLevelMax": "Niveau maximum du coffre",
+      "resetChestLevelTip": "Réinitialiser le niveau du coffre à 5–50",
+      "showFoundTip": "Afficher les repères marqués comme trouvés",
+      "activeFiltersLabel": "Filtres actifs de la carte",
+      "filterChestLevelRange": "Niveau du coffre {min}–{max}",
+      "filterChestLevelSingle": "Niveau du coffre {level}",
+      "filterHiddenCount": "{n} masqués",
+      "filterFoundHidden": {
+        "one": "{count:N0} trouvé masqué",
+        "other": "{count:N0} trouvés masqués"
+      },
+      "catCountFiltered": "{shown}/{total}",
+      "catCountFilteredTip": "{label} ({shown} sur {total} affichés)",
+      "markersHiddenNote": {
+        "one": "{count:N0} repère dans les catégories activées est masqué par les filtres actifs.",
+        "other": "{count:N0} repères dans les catégories activées sont masqués par les filtres actifs."
+      },
+      "finderChestLevelNote": "Filtré sur le niveau du coffre {range}.",
       "toggleGroup": "Afficher ou masquer tout le groupe",
       "mapLook": "Apparence de la carte",
       "contourEvery": "Courbes de niveau tous les",

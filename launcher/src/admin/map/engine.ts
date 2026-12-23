@@ -20,6 +20,7 @@ import { draggedRadius, type AltarShape, type MapBox } from "./altars";
 import { dragGrip, gripAt, planBox, type Grip, type Plan } from "./zonebox";
 import { GameMapLayer, Height, WORLD } from "./gamemap";
 import { DEFAULT_READABILITY, SIZE_SCALE, markerRadius, type MapReadability, type MapSize } from "./readability";
+import { DEFAULT_CHEST_LV, levelOutside, normalizeChestLv } from "./filters";
 import { ART_FILE_TIMEOUT_MS, ART_JSON_TIMEOUT_MS, hostedInit } from "./artSource";
 import { NEUTRAL_PIN, REMOTE_INIT, chestIconUrls, deadIcon, finderIconUrls, iconUrls, isRemoteUrl, liveIconUrls, loadFindData, type FindSource } from "./finder";
 
@@ -217,7 +218,56 @@ interface ImgMarkerOptions extends L.CircleMarkerOptions {
   opacity?: number;
 }
 // Leaflet's private renderer fields
-type Internal = { _radius: number; _point: L.Point; _renderer: { _ctx: CanvasRenderingContext2D | null }; _map: L.Map; options: ImgMarkerOptions; redraw: () => void };
+type Internal = { _radius: number; _point: L.Point; _renderer: { _ctx: CanvasRenderingContext2D | null; _drawing?: boolean }; _map: L.Map; options: ImgMarkerOptions; redraw: () => void; _empty: () => boolean };
+
+/** A marker's look (icon, its ring, its drop shadow) drawn once per icon and size into a small canvas: each frame then
+ *  copies it with one unscaled drawImage. Drawing every marker with a canvas shadow (a blur per marker per frame) was
+ *  most of the time a zoom or a filter change took. Sizes come from markerRadius at 0.25 zoom steps, so the cache stays
+ *  small; the oldest sprites go first past SPRITE_MAX. */
+type Sprite = { canvas: HTMLCanvasElement; half: number; scale: number };
+const SPRITES = new Map<string, Sprite>();
+const SPRITE_MAX = 500;
+const imgIds = new WeakMap<object, number>();
+let nextImgId = 1;
+function sprite(im: Img, s: number, ring: string | null, item: boolean): Sprite {
+  let id = imgIds.get(im);
+  if (!id) imgIds.set(im, (id = nextImgId++));
+  // Leaflet's canvas is twice the size on any screen with more than one pixel per CSS pixel (its Browser.retina)
+  const m = L.Browser.retina ? 2 : 1;
+  const key = `${id}|${Math.round(s * 4)}|${ring ?? ""}|${item ? 1 : 0}|${m}`;
+  const hit = SPRITES.get(key);
+  if (hit) return hit;
+  // room for the ring's stroke and the shadows: a canvas blur fades out by 1.5 × shadowBlur bitmap pixels (the ring's
+  // glow 6, the icon's shadow 4 plus its 1 px offset), whatever the scale; less room is less to copy per marker
+  const half = Math.ceil((item || ring ? s * 0.55 + 1.1 : s / 2) + Math.ceil((ring ? 9 : 7) / m) + 1);
+  const c = document.createElement("canvas");
+  c.width = c.height = half * 2 * m;
+  const ctx = c.getContext("2d")!;
+  ctx.scale(m, m);
+  ctx.translate(half, half);
+  // the same strokes, blur and offsets the markers were drawn with one by one (a shadow's blur and offset are in the
+  // bitmap's pixels whatever the transform, as on Leaflet's own scaled canvas)
+  if (item || ring) {
+    ctx.beginPath();
+    ctx.arc(0, 0, s * 0.55, 0, Math.PI * 2);
+    ctx.fillStyle = "#0e0d0ccc";
+    ctx.fill();
+    ctx.lineWidth = ring ? 2.2 : 1.5;
+    ctx.strokeStyle = ring || "#c9a24a";
+    if (ring) { ctx.shadowColor = ring; ctx.shadowBlur = 6; }
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+  ctx.shadowColor = "#000c";
+  ctx.shadowBlur = 4;
+  ctx.shadowOffsetY = 1;
+  const k = item || ring ? 0.82 : 1;
+  ctx.drawImage(im, -(s * k) / 2, -(s * k) / 2, s * k, s * k);
+  const out = { canvas: c, half, scale: m };
+  SPRITES.set(key, out);
+  if (SPRITES.size > SPRITE_MAX) SPRITES.delete(SPRITES.keys().next().value!);
+  return out;
+}
 const ImgMarker = L.CircleMarker.extend({
   options: { scale: 1, stroke: false, fill: false, ring: null, item: false, opacity: 1, dot: null },
   _project(this: Internal) {
@@ -233,12 +283,17 @@ const ImgMarker = L.CircleMarker.extend({
     return base + (sized && (this.options.item || this.options.ring) ? this._radius * 0.1 : 0);
   },
   _updatePath(this: Internal) {
-    const o = this.options, p = this._point, ctx = this._renderer._ctx, s = this._radius * 2;
+    // as Leaflet's own circles (Canvas._updateCircle): draw only inside the renderer's redraw, and only what is in view.
+    // Without this every marker drew itself again each time it was projected or added (zoom, a filter change) on top of
+    // the redraw that follows, and markers outside the view were drawn too
+    const r = this._renderer;
+    if (!r._drawing || this._empty()) return;
+    const o = this.options, p = this._point, ctx = r._ctx, s = this._radius * 2;
     if (!ctx) return;
-    ctx.save();
-    ctx.globalAlpha = o.opacity ?? 1;
     const im = o.img;
     if (!im || im.failed) {
+      ctx.save();
+      ctx.globalAlpha = o.opacity ?? 1;
       // no icon, or none of its URLs answered (no art, a name the art does not have): the entry's dot, else a neutral
       // pin; never nothing
       ctx.beginPath();
@@ -253,28 +308,46 @@ const ImgMarker = L.CircleMarker.extend({
     }
     if (!im.complete || !im.naturalWidth) {
       im.waiting.add(this as never);
-      ctx.restore();
       return;
     }
-    if (o.item || o.ring) {
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, s * 0.55, 0, Math.PI * 2);
-      ctx.fillStyle = "#0e0d0ccc";
-      ctx.fill();
-      ctx.lineWidth = o.ring ? 2.2 : 1.5;
-      ctx.strokeStyle = o.ring || "#c9a24a";
-      if (o.ring) { ctx.shadowColor = o.ring; ctx.shadowBlur = 6; }
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-    }
-    ctx.shadowColor = "#000c";
-    ctx.shadowBlur = 4;
-    ctx.shadowOffsetY = 1;
-    const k = o.item || o.ring ? 0.82 : 1;
-    ctx.drawImage(im, p.x - (s * k) / 2, p.y - (s * k) / 2, s * k, s * k);
-    ctx.restore();
+    const sp = sprite(im, s, o.ring ?? null, !!o.item);
+    // on whole bitmap pixels: a 1:1 copy, no resampling
+    const m = sp.scale, w = sp.canvas.width / m;
+    ctx.globalAlpha = o.opacity ?? 1;
+    ctx.drawImage(sp.canvas, Math.round((p.x - sp.half) * m) / m, Math.round((p.y - sp.half) * m) / m, w, w);
+    ctx.globalAlpha = 1;
   },
 }) as unknown as new (ll: L.LatLngExpression, o: ImgMarkerOptions) => L.CircleMarker & { options: ImgMarkerOptions; redraw: () => void };
+
+/** Leaflet's canvas renderer, but a view change that keeps the canvas's size clears it instead of setting its width and
+ *  height again. Leaflet sets them at every zoomend, moveend and viewreset (three times per zoom step), and each time
+ *  the browser makes the whole bitmap anew: twice the map's size plus padding, four times that on a high-DPI screen. */
+type CanvasInternal = {
+  _map: L.Map & { _animatingZoom?: boolean }; _bounds: L.Bounds; _container: HTMLCanvasElement; _ctx: CanvasRenderingContext2D;
+  fire: (type: string) => void;
+};
+const MarkerCanvas = L.Canvas.extend({
+  _update(this: CanvasInternal) {
+    if (this._map._animatingZoom && this._bounds) return;
+    (L.Renderer.prototype as unknown as { _update: () => void })._update.call(this);
+    const b = this._bounds, c = this._container, size = b.getSize(), m = L.Browser.retina ? 2 : 1, ctx = this._ctx;
+    const min = b.min!;
+    L.DomUtil.setPosition(c, min);
+    if (c.width !== m * size.x || c.height !== m * size.y) {
+      c.width = m * size.x;
+      c.height = m * size.y;
+      c.style.width = `${size.x}px`;
+      c.style.height = `${size.y}px`;
+    } else {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, c.width, c.height);
+    }
+    // as Leaflet: scaled on a high-DPI screen, then moved so paths keep their coordinates where the canvas moved
+    ctx.setTransform(m, 0, 0, m, 0, 0);
+    ctx.translate(-min.x, -min.y);
+    this.fire("update");
+  },
+}) as unknown as new (o: L.RendererOptions) => L.Canvas;
 
 interface PlayerMk {
   mk: L.Marker;
@@ -316,8 +389,13 @@ export class MapEngine {
   private decor: L.SVG;
   private catLayers: Record<string, L.LayerGroup> = {};
   private pointMk: (L.CircleMarker & { options: ImgMarkerOptions })[] = [];
+  /** the category layer each marker is in now (null: filtered out), so applyMarkers moves only what changed */
+  private pointIn: (string | null)[] = [];
   private labelLayer: L.LayerGroup | null = null;
+  /** the finder's markers: one group per finder (`finderKey`), kept while that finder is on, so a change of the chest
+   *  level or another finder only adds or removes what changed instead of making thousands of markers again */
   private finderLayer: L.LayerGroup | null = null;
+  private finderSets = new Map<string, { group: L.LayerGroup; chests: { mk: L.Layer; lv: number; on: boolean }[] }>();
   private live: L.LayerGroup;
   private enemyLayer: L.LayerGroup;
   private zoneLayer: L.LayerGroup;
@@ -347,7 +425,7 @@ export class MapEngine {
   follow: number | null = null;
   route: Route | null = null;
   active = true;
-  chestLv: [number, number] = [5, 50];
+  chestLv: [number, number] = [...DEFAULT_CHEST_LV];
   surfaceOnly = false;
   private readability: MapReadability = { ...DEFAULT_READABILITY };
 
@@ -395,7 +473,7 @@ export class MapEngine {
     map.createPane("live");
     map.getPane("live")!.style.zIndex = "650";
     this.decor = L.svg({ pane: "decor" });
-    this.icons = L.canvas({ padding: 0.3, tolerance: 2 });
+    this.icons = new MarkerCanvas({ padding: 0.3, tolerance: 2 });
     this.altarLayer = L.layerGroup().addTo(map);
     this.zoneLayer = L.layerGroup().addTo(map);
     this.draftLayer = L.layerGroup().addTo(map);
@@ -539,6 +617,12 @@ export class MapEngine {
   /** "Try again": the icons none of whose URLs answered are made anew at the next setFinders. */
   forgetFailedImgs(): void {
     for (const [k, im] of this.imgs) if (im.failed) this.imgs.delete(k);
+    this.dropFinderSets();
+  }
+  /** The finder's markers are made again at the next setFinders (another source, or its icons tried again). */
+  private dropFinderSets(): void {
+    for (const s of this.finderSets.values()) s.group.remove();
+    this.finderSets.clear();
   }
   /** A marker icon of the map art (`i/<name>`). */
   private artImg(name: string | null | undefined): Img | null {
@@ -564,6 +648,7 @@ export class MapEngine {
     this.lang = D.lang;
     this.english = { cats: D.cats.map((c) => c.label), points: D.points.map((p) => p[4]), labels: D.labels.map((l) => l[0]) };
     for (const c of D.cats) this.catLayers[c.id] = L.layerGroup();
+    this.pointIn = [];
     D.points.forEach((p, i) => {
       const [ci, x, z, y, , , , img] = p;
       const c = D.cats[ci];
@@ -616,15 +701,24 @@ export class MapEngine {
   applyMarkers(vis: Record<string, boolean>, names: boolean, found: number[], hideFound: boolean, chestLv: [number, number]) {
     const D = this.D;
     if (!D) return;
-    this.chestLv = chestLv;
+    this.chestLv = normalizeChestLv(chestLv);
     const f = new Set(found);
-    for (const g of Object.values(this.catLayers)) g.clearLayers();
+    // only the markers whose place changed move (a slider step moves the few at its edge, not all of them)
     this.pointMk.forEach((mk, i) => {
       const p = D.points[i];
       const isF = f.has(i);
-      mk.options.opacity = isF ? 0.35 : 1;
-      if ((hideFound && isF) || this.lvOut(p[6])) return;
-      this.catLayers[D.cats[p[0]].id].addLayer(mk);
+      const opacity = isF ? 0.35 : 1;
+      const want = (hideFound && isF) || this.lvOut(p[6]) ? null : D.cats[p[0]].id;
+      const had = this.pointIn[i] ?? null;
+      if (want !== had) {
+        if (had) this.catLayers[had].removeLayer(mk);
+        mk.options.opacity = opacity;
+        if (want) this.catLayers[want].addLayer(mk);
+        this.pointIn[i] = want;
+      } else if (mk.options.opacity !== opacity) {
+        mk.options.opacity = opacity;
+        if (want && this.map.hasLayer(mk)) mk.redraw();
+      }
     });
     for (const c of D.cats) {
       const g = this.catLayers[c.id];
@@ -635,7 +729,7 @@ export class MapEngine {
     else this.labelLayer?.remove();
   }
   private lvOut(lv: number) {
-    return !!lv && (lv < this.chestLv[0] || lv > this.chestLv[1]);
+    return levelOutside(lv, this.chestLv[0], this.chestLv[1]);
   }
 
   // ------------------------------------------------------------------ finder ("Find & filter")
@@ -650,6 +744,8 @@ export class MapEngine {
     if (mine !== this.findGen) throw new Error("superseded");
     // another source (the art's copy, another build of the API): its pts.bin, chests.json and ore.json are read anew
     if (this.findSrc?.data !== src.data) { this.PTS = null; this.CH = null; this.ORE = null; }
+    // markers made from the last source (its icons, its data) are made again from this one
+    if (this.findSrc?.data !== src.data || this.findSrc?.icons.join("\n") !== src.icons.join("\n")) this.dropFinderSets();
     this.F = F;
     this.findSrc = src;
     this.dropsBy = {};
@@ -677,9 +773,10 @@ export class MapEngine {
     if (kinds.has("ore") && !this.ORE) { const ore = (await (await get("ore.json")).json()) as NonNullable<MapEngine["ORE"]>; if (same()) this.ORE = ore; }
   }
 
-  async setFinders(finders: Finder[], surfaceOnly: boolean) {
+  async setFinders(finders: Finder[], surfaceOnly: boolean, chestLv?: readonly [number, number]) {
     const gen = ++this.finderGen;
     this.surfaceOnly = surfaceOnly;
+    if (chestLv) this.chestLv = normalizeChestLv(chestLv);
     const F = this.F;
     if (!F) return;
     try {
@@ -689,61 +786,90 @@ export class MapEngine {
       return;
     }
     if (gen !== this.finderGen) return;
-    const g = L.layerGroup();
+    const parent = (this.finderLayer ??= L.layerGroup().addTo(this.map));
+    const wanted = new Set<string>();
     for (const f of finders) {
-      const e = F[f.kind]?.[f.slug];
-      if (!e) continue;
-      const img = this.img(finderIconUrls(this.findSrc, e.img));
-      const color = e.color || KIND_COLOR[f.kind];
-      const add = (x: number, z: number, opts: ImgMarkerOptions & { sub?: string }, t: string | (() => string)) => {
-        const mk = new ImgMarker(this.toLL(x, z), { renderer: this.icons, size: () => this.readability.iconSize, img, dot: img ? null : color, fallback: color, ...opts });
-        mk.bindTooltip(t, { direction: "top", offset: [0, -8], className: "ka-tip" });
-        const open = (ev: L.LeafletMouseEvent) => { this.stop(ev); this.cb.menu({ kind: "marker", pos: { x, z, y: null }, name: e.n, sub: opts.sub ?? "" }, this.point(ev)); };
+      if (!F[f.kind]?.[f.slug]) continue;
+      // ore depends on "surface only", chests on the chest level (applied below, without making the markers again)
+      const key = `${f.kind}:${f.slug}${f.kind === "ore" ? `:${surfaceOnly ? 1 : 0}` : ""}`;
+      wanted.add(key);
+      let set = this.finderSets.get(key);
+      if (!set) {
+        const built = this.buildFinder(F, f, surfaceOnly);
+        if (!built) continue;
+        this.finderSets.set(key, (set = built));
+      }
+      for (const c of set.chests) {
+        const on = !this.lvOut(c.lv);
+        if (on === c.on) continue;
+        c.on = on;
+        if (on) set.group.addLayer(c.mk);
+        else set.group.removeLayer(c.mk);
+      }
+      if (!parent.hasLayer(set.group)) parent.addLayer(set.group);
+    }
+    for (const [key, set] of this.finderSets) {
+      if (wanted.has(key)) continue;
+      parent.removeLayer(set.group);
+      this.finderSets.delete(key);
+    }
+  }
+
+  /** One finder's markers (a creature's spawns, a plant's spots, ore, the chests holding an item). Chest markers are made
+   *  for every chest with their level, and shown by setFinders' chest level. */
+  private buildFinder(F: FindData, f: Finder, surfaceOnly: boolean): { group: L.LayerGroup; chests: { mk: L.Layer; lv: number; on: boolean }[] } | null {
+    const e = F[f.kind]?.[f.slug];
+    if (!e) return null;
+    const g = L.layerGroup();
+    const chests: { mk: L.Layer; lv: number; on: boolean }[] = [];
+    const img = this.img(finderIconUrls(this.findSrc, e.img));
+    const color = e.color || KIND_COLOR[f.kind];
+    const add = (x: number, z: number, opts: ImgMarkerOptions & { sub?: string }, t: string | (() => string)) => {
+      const mk = new ImgMarker(this.toLL(x, z), { renderer: this.icons, size: () => this.readability.iconSize, img, dot: img ? null : color, fallback: color, ...opts });
+      mk.bindTooltip(t, { direction: "top", offset: [0, -8], className: "ka-tip" });
+      const open = (ev: L.LeafletMouseEvent) => { this.stop(ev); this.cb.menu({ kind: "marker", pos: { x, z, y: null }, name: e.n, sub: opts.sub ?? "" }, this.point(ev)); };
+      mk.on("click", open);
+      mk.on("contextmenu", open);
+      g.addLayer(mk);
+    };
+    if ((f.kind === "spawns" || f.kind === "gather") && this.PTS && e.o) {
+      const [o, n] = e.o;
+      const drops = f.kind === "spawns" ? this.dropsBy[f.slug] ?? [] : [];
+      const sub = f.kind === "spawns" ? (e.boss ? tr("admin.map.boss") : tr("admin.map.creatureSpawn")) : e.g ?? "";
+      const t = () => tip(e.n, esc(sub), drops.length ? `<em>${esc(tr("admin.map.drops", { list: `${drops.slice(0, 8).join(", ")}${drops.length > 8 ? "…" : ""}` }))}</em>` : "");
+      for (let i = o; i < o + n; i++) add(this.PTS[2 * i] / 6, this.PTS[2 * i + 1] / 6, { item: f.kind === "gather", scale: e.boss ? 1.2 : 0.9, sub }, t);
+    } else if (f.kind === "chests" && this.CH) {
+      // the chest's item in its tooltip: only once its icon has loaded (no broken picture)
+      const item = img;
+      // one pin per chest type (a common item is in thousands of chests: its URLs are not made per chest)
+      const pins = new Map<number, Img | null>();
+      const pin = (type: number) => {
+        if (!pins.has(type)) pins.set(type, this.img(chestIconUrls(this.root, this.findSrc, type)));
+        return pins.get(type)!;
+      };
+      for (const ci of this.CH.items[f.slug] ?? []) {
+        const [x, z, y, type, lv] = this.CH.chests[ci];
+        const mk = new ImgMarker(this.toLL(x, z), { renderer: this.icons, size: () => this.readability.iconSize, img: pin(type), fallback: CHEST_COLOR[type] ?? KIND_COLOR.chests, scale: 0.9 });
+        mk.bindTooltip(() => `${item && !item.failed && item.complete && item.naturalWidth ? `<img class="ka-tipimg" src="${esc(item.currentSrc || item.src)}" alt="">` : ""}${tip(e.n, esc(withLevel(chestName(type), lv)), `<em>${esc(posTxt({ x, z, y }))}</em>`)}`, { direction: "top", offset: [0, -8], className: "ka-tip" });
+        const open = (ev: L.LeafletMouseEvent) => { this.stop(ev); this.cb.menu({ kind: "marker", pos: { x, z, y }, name: tr("admin.map.chestOf", { chest: chestName(type), item: e.n }), sub: "" }, this.point(ev)); };
         mk.on("click", open);
         mk.on("contextmenu", open);
-        g.addLayer(mk);
-      };
-      if ((f.kind === "spawns" || f.kind === "gather") && this.PTS && e.o) {
-        const [o, n] = e.o;
-        const drops = f.kind === "spawns" ? this.dropsBy[f.slug] ?? [] : [];
-        const sub = f.kind === "spawns" ? (e.boss ? tr("admin.map.boss") : tr("admin.map.creatureSpawn")) : e.g ?? "";
-        const t = () => tip(e.n, esc(sub), drops.length ? `<em>${esc(tr("admin.map.drops", { list: `${drops.slice(0, 8).join(", ")}${drops.length > 8 ? "…" : ""}` }))}</em>` : "");
-        for (let i = o; i < o + n; i++) add(this.PTS[2 * i] / 6, this.PTS[2 * i + 1] / 6, { item: f.kind === "gather", scale: e.boss ? 1.2 : 0.9, sub }, t);
-      } else if (f.kind === "chests" && this.CH) {
-        // the chest's item in its tooltip: only once its icon has loaded (no broken picture)
-        const item = img;
-        // one pin per chest type (a common item is in thousands of chests: its URLs are not made per chest)
-        const pins = new Map<number, Img | null>();
-        const pin = (type: number) => {
-          if (!pins.has(type)) pins.set(type, this.img(chestIconUrls(this.root, this.findSrc, type)));
-          return pins.get(type)!;
-        };
-        for (const ci of this.CH.items[f.slug] ?? []) {
-          const [x, z, y, type, lv] = this.CH.chests[ci];
-          if (this.lvOut(lv)) continue;
-          const mk = new ImgMarker(this.toLL(x, z), { renderer: this.icons, size: () => this.readability.iconSize, img: pin(type), fallback: CHEST_COLOR[type] ?? KIND_COLOR.chests, scale: 0.9 });
-          mk.bindTooltip(() => `${item && !item.failed && item.complete && item.naturalWidth ? `<img class="ka-tipimg" src="${esc(item.currentSrc || item.src)}" alt="">` : ""}${tip(e.n, esc(withLevel(chestName(type), lv)), `<em>${esc(posTxt({ x, z, y }))}</em>`)}`, { direction: "top", offset: [0, -8], className: "ka-tip" });
-          const open = (ev: L.LeafletMouseEvent) => { this.stop(ev); this.cb.menu({ kind: "marker", pos: { x, z, y }, name: tr("admin.map.chestOf", { chest: chestName(type), item: e.n }), sub: "" }, this.point(ev)); };
-          mk.on("click", open);
-          mk.on("contextmenu", open);
-          g.addLayer(mk);
-        }
-      } else if (f.kind === "ore" && this.ORE) {
-        for (const [x, z, vol, surf, depth] of this.ORE[f.slug] ?? []) {
-          if (surfaceOnly && !surf) continue;
-          const scale = (16 + 10 * Math.min(1, Math.log10(Math.max(1, vol)) / 4)) / 24;
-          add(x, z, { scale, opacity: surf ? 1 : 0.45, ring: f.slug.startsWith("archaic-essence") ? "#ff5ad8" : null, sub: tr("admin.map.ore") },
-            () => {
-              const volume = vol.toLocaleString(formatLocale() ?? "en-US");
-              return tip(e.n, esc(depth > 0
-                ? surf ? tr("admin.map.oreDepth", { vol: volume, depth }) : tr("admin.map.oreBuriedDepth", { vol: volume, depth })
-                : surf ? tr("admin.map.oreVolume", { vol: volume }) : tr("admin.map.oreBuried", { vol: volume })));
-            });
-        }
+        chests.push({ mk, lv, on: false });
+      }
+    } else if (f.kind === "ore" && this.ORE) {
+      for (const [x, z, vol, surf, depth] of this.ORE[f.slug] ?? []) {
+        if (surfaceOnly && !surf) continue;
+        const scale = (16 + 10 * Math.min(1, Math.log10(Math.max(1, vol)) / 4)) / 24;
+        add(x, z, { scale, opacity: surf ? 1 : 0.45, ring: f.slug.startsWith("archaic-essence") ? "#ff5ad8" : null, sub: tr("admin.map.ore") },
+          () => {
+            const volume = vol.toLocaleString(formatLocale() ?? "en-US");
+            return tip(e.n, esc(depth > 0
+              ? surf ? tr("admin.map.oreDepth", { vol: volume, depth }) : tr("admin.map.oreBuriedDepth", { vol: volume, depth })
+              : surf ? tr("admin.map.oreVolume", { vol: volume }) : tr("admin.map.oreBuried", { vol: volume })));
+          });
       }
     }
-    this.finderLayer?.remove();
-    this.finderLayer = g.addTo(this.map);
+    return { group: g, chests };
   }
 
   flyTo(x: number, z: number, zoom: number) {

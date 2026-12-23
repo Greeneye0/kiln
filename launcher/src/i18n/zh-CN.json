@@ -858,6 +858,25 @@
       "hideFound": "隐藏已找到的标记",
       "chestLevel": "宝箱等级",
       "chestLevelTo": "至",
+      "chestLevelMin": "最低宝箱等级",
+      "chestLevelMax": "最高宝箱等级",
+      "resetChestLevelTip": "将宝箱等级重置为 5–50",
+      "showFoundTip": "显示已找到的标记",
+      "activeFiltersLabel": "当前地图筛选",
+      "filterChestLevelRange": "宝箱等级 {min}–{max}",
+      "filterChestLevelSingle": "宝箱等级 {level}",
+      "filterHiddenCount": "已隐藏 {n} 个",
+      "filterFoundHidden": {
+        "one": "已隐藏 {count:N0} 个已找到",
+        "other": "已隐藏 {count:N0} 个已找到"
+      },
+      "catCountFiltered": "{shown}/{total}",
+      "catCountFilteredTip": "{label}（已显示 {shown}/{total}）",
+      "markersHiddenNote": {
+        "one": "已启用分类中有 {count:N0} 个标记被当前筛选隐藏。",
+        "other": "已启用分类中有 {count:N0} 个标记被当前筛选隐藏。"
+      },
+      "finderChestLevelNote": "已筛选宝箱等级 {range}。",
       "toggleGroup": "显示或隐藏整组",
       "mapLook": "地图外观",
       "contourEvery": "等高线间距",

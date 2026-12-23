@@ -858,6 +858,25 @@
       "hideFound": "찾은 것 숨기기",
       "chestLevel": "상자 레벨",
       "chestLevelTo": "~",
+      "chestLevelMin": "최소 상자 레벨",
+      "chestLevelMax": "최대 상자 레벨",
+      "resetChestLevelTip": "상자 레벨을 5–50으로 초기화",
+      "showFoundTip": "찾은 것으로 표시된 마커 보기",
+      "activeFiltersLabel": "활성 지도 필터",
+      "filterChestLevelRange": "상자 레벨 {min}–{max}",
+      "filterChestLevelSingle": "상자 레벨 {level}",
+      "filterHiddenCount": "{n}개 숨김",
+      "filterFoundHidden": {
+        "one": "찾은 항목 {count:N0}개 숨김",
+        "other": "찾은 항목 {count:N0}개 숨김"
+      },
+      "catCountFiltered": "{shown}/{total}",
+      "catCountFilteredTip": "{label} ({total}개 중 {shown}개 표시)",
+      "markersHiddenNote": {
+        "one": "활성 카테고리의 마커 {count:N0}개가 필터로 숨겨졌습니다.",
+        "other": "활성 카테고리의 마커 {count:N0}개가 필터로 숨겨졌습니다."
+      },
+      "finderChestLevelNote": "상자 레벨 {range}로 필터링됨.",
       "toggleGroup": "그룹 전체 보이기/숨기기",
       "mapLook": "지도 모양",
       "contourEvery": "등고선 간격",
