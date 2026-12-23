@@ -256,6 +256,59 @@ pub(crate) fn small_entry(path: &Path, name: &str, max: u64) -> Option<Vec<u8>> 
 #[cfg(not(feature = "zip"))]
 pub(crate) fn small_entry(_: &Path, _: &str, _: u64) -> Option<Vec<u8>> { None }
 
+/// A package opened to read single entries of it (the Editor's art: gameart::mod_tree): only after the checks an install
+/// makes ([`archive_until`]), then one entry at a time by its name. Nothing is extracted.
+#[cfg(feature = "zip")]
+pub(crate) struct Reader {
+    zip: zip::ZipArchive<std::fs::File>,
+    /// Every file entry by its name, with its size.
+    files: std::collections::BTreeMap<String, u64>,
+}
+
+#[cfg(feature = "zip")]
+impl Reader {
+    /// `stop`: as [`archive_until`] asks it.
+    pub(crate) fn open(path: &Path, stop: &dyn Fn() -> bool) -> Result<Reader> {
+        let mut zip = archive_until(path, stop)?;
+        let mut files = std::collections::BTreeMap::new();
+        for i in 0..zip.len() {
+            let entry = zip.by_index(i).map_err(zip_error)?;
+            if !entry.is_dir() {
+                files.insert(entry.name().map_err(zip_error)?.into_owned(), entry.size());
+            }
+        }
+        Ok(Reader { zip, files })
+    }
+
+    pub(crate) fn files(&self) -> &std::collections::BTreeMap<String, u64> {
+        &self.files
+    }
+
+    /// The bytes of the file entry `name` (exactly) when it is at most `max` bytes.
+    pub(crate) fn read(&mut self, name: &str, max: u64) -> Result<Vec<u8>> {
+        use std::io::Read;
+        let entry = self.zip.by_name(name).map_err(zip_error)?;
+        let size = entry.size();
+        if size > max { return Err(Error::invalid(format!("larger than {} MB", (max >> 20).max(1)))); }
+        let mut bytes = Vec::new();
+        entry.take(size.saturating_add(1)).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 != size { return Err(Error::invalid(format!(".kiln entry size mismatch: {name}"))); }
+        Ok(bytes)
+    }
+}
+
+/// What a package says it holds, from its directory alone: its entry names, and its kiln.mod.json when that is at most
+/// `max` bytes. Nothing is checked: this only decides which packages to open ([`Reader::open`] checks them). None: not a
+/// zip that can be read.
+#[cfg(feature = "zip")]
+pub(crate) fn peek(path: &Path, max: u64) -> Option<(Vec<String>, Option<Vec<u8>>)> {
+    let zip = zip::ZipArchive::new(std::fs::File::open(path).ok()?).ok()?;
+    let names = zip.file_names().filter_map(|n| n.ok().map(|n| n.to_string())).collect();
+    Some((names, small_entry(path, crate::manifest::KILN_MANIFEST, max)))
+}
+#[cfg(not(feature = "zip"))]
+pub(crate) fn peek(_: &Path, _: u64) -> Option<(Vec<String>, Option<Vec<u8>>)> { None }
+
 /// Whether a file entry of a package (its name as the package holds it) is something to cook: a recipe
 /// (`<folder>/cook.json`) or blocks (`blocks/<name>.json`), as `cook::has_recipe` says of a folder.
 fn cook_input(name: &str) -> bool {

@@ -12,9 +12,14 @@
 //! images it names, every file inside the mod's folder) and named by its url under the editor art (`modded/looks/...`).
 //! The morph targets a glTF names (`meshes[].extras.targetNames`) go with it: the blend shapes the preview may raise.
 //!
+//! A mod is its folder or its packaged `.kiln`, read from the package itself ([`super::mod_tree`]). A package usually
+//! comes without cooked sidecars, so a rigid model's `attach` is then taken from the mod's own blocks files or cook
+//! recipe, which the cook takes it from.
+//!
 //! No report (the game has not loaded the mod yet, or there is no game): the mod has no looks here. A look (or one of its
 //! `visualModels`) whose model is not found has `model: null`; the preview then draws the game's own look there
 //! (look-parts.js falls back, never blank, and says so).
+use super::mod_tree::{inside, is_package, read_capped, ModTree, Trees};
 use super::modded::{item_id, ModSource};
 use super::work::write_file;
 use crate::Result;
@@ -22,6 +27,7 @@ use serde_json::{json, Map, Value};
 use sha1::{Digest, Sha1};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 /// The file in `modded/` (and the folder of the copied models next to it).
 pub const FILE: &str = "looks.json";
@@ -130,82 +136,11 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// A file's bytes when it is a file of at most `max` bytes (read through `take`, so a file that grows meanwhile is
-/// still cut off); `Err` says why not.
-fn read_capped(path: &Path, max: u64) -> std::result::Result<Vec<u8>, String> {
-    use std::io::Read;
-    let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    if !f.metadata().map_err(|e| e.to_string())?.is_file() {
-        return Err("not a file".into());
-    }
-    let mut b = Vec::new();
-    f.take(max + 1).read_to_end(&mut b).map_err(|e| e.to_string())?;
-    if b.len() as u64 > max {
-        return Err(format!("larger than {} MB", (max >> 20).max(1)));
-    }
-    Ok(b)
-}
-
 /// A glTF `uri` a url parser can only resolve against the model's own url: no scheme or drive (`:`), not absolute or a
 /// host (`/`, `//`), and none of what a parser drops or reads as a slash (spaces at the ends, tabs, newlines, `\`). The
 /// renderer fetches the uri as the file writes it, so anything else could leave the mod's copied folder or the machine.
 fn plain_uri(uri: &str) -> bool {
     !uri.is_empty() && uri.trim() == uri && !uri.starts_with('/') && !uri.chars().any(|c| c.is_control() || c == '\\' || c == ':')
-}
-
-/// A path relative to the mod's folder that stays inside it (no `..` out, not absolute), with forward slashes.
-fn inside(rel: &str) -> Option<String> {
-    let mut parts: Vec<&str> = Vec::new();
-    let p = rel.replace('\\', "/");
-    if p.starts_with('/') || p.contains(':') {
-        return None;
-    }
-    for seg in p.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                parts.pop()?;
-            }
-            s => parts.push(s),
-        }
-    }
-    (!parts.is_empty()).then(|| parts.join("/"))
-}
-
-/// The mod's `.glb` / `.gltf` files (relative, forward slashes), a bounded walk that skips hidden folders and links.
-fn gltf_files(root: &Path) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut stack = vec![(root.to_path_buf(), 0usize)];
-    let mut seen = 0usize;
-    while let Some((dir, depth)) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
-        for e in rd.flatten() {
-            seen += 1;
-            if seen > MAX_WALK {
-                return out;
-            }
-            let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') {
-                continue;
-            }
-            let Ok(ft) = e.file_type() else { continue };
-            let path = e.path();
-            if ft.is_dir() {
-                if depth + 1 < MAX_DEPTH {
-                    stack.push((path, depth + 1));
-                }
-            } else if ft.is_file() {
-                let lower = name.to_ascii_lowercase();
-                if lower.ends_with(".glb") || lower.ends_with(".gltf") {
-                    if let Ok(rel) = path.strip_prefix(root) {
-                        out.push(rel.to_string_lossy().replace('\\', "/"));
-                    }
-                }
-            }
-        }
-    }
-    out.sort();
-    out
 }
 
 /// The morph target names of a glTF's JSON (`meshes[].extras.targetNames`, then the primitives'), each once, in order.
@@ -239,12 +174,40 @@ fn glb_json(b: &[u8]) -> Option<Value> {
     serde_json::from_slice(&b[20..20 + len]).ok()
 }
 
+/// The `attach` the mod's own files give a model, by the model's name in lower case: the look in a blocks file that names
+/// the file, or a "worn" step of its cook recipe (tools/modelcook cook/worn.py: what the cooked sidecar says is from these).
+fn attach_hints(tree: &ModTree) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let mut take = |look: &Value| {
+        let Some(attach) = look.get("attach").and_then(Value::as_str) else { return };
+        let files = [look.get("model"), look.get("female")];
+        let variants = look.get("variants").and_then(Value::as_object).into_iter().flat_map(Map::values);
+        for f in files.into_iter().flatten().chain(variants).filter_map(Value::as_str) {
+            out.entry(model_name(f).to_ascii_lowercase()).or_insert_with(|| attach.to_string());
+        }
+    };
+    for f in block_files(tree) {
+        let Some(doc) = read_jsonc(tree, &f, MAX_BLOCKS) else { continue };
+        let entries = |sec: &str| doc.get(sec).and_then(Value::as_object).into_iter().flat_map(Map::values);
+        entries("wornLooks").for_each(&mut take);
+        for sec in ["cosmetics", "armor", "hair", "beards", "bodyParts"] {
+            entries(sec).filter_map(|c| c.get("look")).for_each(&mut take);
+        }
+        entries("armorSets").filter_map(Value::as_object).flat_map(Map::values).for_each(&mut take);
+    }
+    let recipe = read_jsonc(tree, "assets/cook.json", MAX_BLOCKS);
+    for step in recipe.as_ref().and_then(|r| r.get("steps")).and_then(Value::as_array).into_iter().flatten() {
+        if step.get("op").and_then(Value::as_str) == Some("worn") {
+            take(step);
+        }
+    }
+    out
+}
+
 /// One mod's models: its glTF files by derived GUID and the cooked sidecars', copied once each.
 struct Models<'a> {
     mod_id: &'a str,
-    dir: &'a Path,
-    /// The mod's folder with every link and junction resolved: everything read must be under it.
-    root: Option<PathBuf>,
+    tree: Rc<ModTree>,
     dest: PathBuf,
     url: String,
     /// GUID (lower case) -> (file relative to the mod, attach)
@@ -257,29 +220,29 @@ struct Models<'a> {
 }
 
 impl<'a> Models<'a> {
-    fn new(m: &'a ModSource, mod_id: &'a str, folder: &str, out: &Path) -> Self {
-        let files = gltf_files(&m.dir);
+    fn new(tree: Rc<ModTree>, mod_id: &'a str, folder: &str, out: &Path) -> Self {
+        let files = tree.gltf_files(MAX_WALK, MAX_DEPTH);
         let mut by_guid: HashMap<String, (String, Option<String>)> = HashMap::new();
         let lower: HashMap<String, String> = files.iter().map(|f| (model_name(f).to_ascii_lowercase(), f.clone())).collect();
         // the cooked sidecars: the GUID the cook gave each model, its name as the block wrote it, where a rigid one sits
-        for side in std::fs::read_dir(m.dir.join("assets/cooked")).into_iter().flatten().flatten() {
-            let p = side.path();
-            if !p.to_string_lossy().ends_with(".model.json") {
+        for side in tree.list("assets/cooked", "json") {
+            if !side.ends_with(".model.json") {
                 continue;
             }
-            let Some(v) = read_capped(&p, MAX_SIDECAR).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { continue };
+            let Some(v) = tree.read(Path::new(&side), MAX_SIDECAR).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { continue };
             let (Some(guid), Some(name)) = (v.get("guid").and_then(Value::as_str), v.get("name").and_then(Value::as_str)) else { continue };
             let Some(file) = lower.get(&name.replace('\\', "/").to_ascii_lowercase()) else { continue };
             let attach = v.get("attach").and_then(Value::as_str).map(str::to_string);
             by_guid.insert(guid.to_ascii_lowercase(), (file.clone(), attach));
         }
+        let hints = attach_hints(&tree);
         for f in &files {
-            by_guid.entry(derive_guid(mod_id, "model", &model_name(f))).or_insert_with(|| (f.clone(), None));
+            let name = model_name(f);
+            by_guid.entry(derive_guid(mod_id, "model", &name)).or_insert_with(|| (f.clone(), hints.get(&name.to_ascii_lowercase()).cloned()));
         }
         Models {
             mod_id,
-            dir: &m.dir,
-            root: std::fs::canonicalize(&m.dir).ok(),
+            tree,
             dest: out.join(DIR).join(folder),
             url: format!("{}/{DIR}/{}", super::modded::DIR, url_path(folder)),
             by_guid,
@@ -314,18 +277,14 @@ impl<'a> Models<'a> {
         e
     }
 
-    /// The file at `rel` (already free of `..` and absolute forms, [`inside`]), read only when it really is inside the
-    /// mod's folder: a symlink or a junction anywhere on its way that leads out of the folder refuses it.
+    /// The file at `rel` (already free of `..` and absolute forms, [`inside`]), read only when it really is in the mod
+    /// ([`ModTree::read_inside`]).
     fn read(&self, rel: &str, problems: &mut Vec<String>) -> Option<Vec<u8>> {
-        let real = std::fs::canonicalize(self.dir.join(rel)).ok().filter(|r| self.root.as_ref().is_some_and(|root| r.starts_with(root)));
-        let Some(p) = real.filter(|r| r.is_file()) else {
-            problems.push(format!("{}: {rel}: not a file in the mod's folder", self.mod_id));
-            return None;
-        };
-        match read_capped(&p, MAX_FILE) {
+        match self.tree.read_inside(rel, MAX_FILE) {
             Ok(b) => Some(b),
             Err(e) => {
-                problems.push(format!("{}: {rel}: {e}", self.mod_id));
+                let why = e.unwrap_or_else(|| "not a file in the mod's folder".into());
+                problems.push(format!("{}: {rel}: {why}", self.mod_id));
                 None
             }
         }
@@ -451,39 +410,21 @@ fn game_styles() -> &'static HashMap<String, u32> {
     })
 }
 
-/// A JSON file Kiln reads (comments and trailing commas allowed), at most `max` bytes.
-fn read_jsonc(p: &Path, max: u64) -> Option<Value> {
-    let b = read_capped(p, max).ok()?;
-    super::modded::parse_jsonc(&String::from_utf8_lossy(&b)).ok()
+/// A JSON file of the mod as Kiln reads it (comments and trailing commas allowed), at most `max` bytes; `Err` says why
+/// not.
+fn jsonc(tree: &ModTree, rel: &str, max: u64) -> std::result::Result<Value, String> {
+    let b = tree.read(Path::new(rel), max)?;
+    super::modded::parse_jsonc(&String::from_utf8_lossy(&b)).map_err(|e| e.message)
+}
+
+fn read_jsonc(tree: &ModTree, rel: &str, max: u64) -> Option<Value> {
+    jsonc(tree, rel, max).ok()
 }
 
 /// The mod's `blocks/*.json` and `blocks/generated/*.json` (Kiln.Blocks reads both), sorted.
-fn block_files(dir: &Path) -> Vec<PathBuf> {
-    let mut v = Vec::new();
-    for sub in ["blocks", "blocks/generated"] {
-        let mut f: Vec<PathBuf> = std::fs::read_dir(dir.join(sub))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("json")))
-            .collect();
-        f.sort();
-        v.extend(f);
-    }
-    v
-}
-
-/// The DLLs at the top of the mod's folder (its entry assembly among them), sorted.
-fn root_dlls(dir: &Path) -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("dll")))
-        .collect();
-    v.sort();
+fn block_files(tree: &ModTree) -> Vec<String> {
+    let mut v = tree.list("blocks", "json");
+    v.extend(tree.list("blocks/generated", "json"));
     v
 }
 
@@ -496,11 +437,17 @@ struct ModFiles {
 }
 
 impl ModFiles {
-    fn read(dir: &Path, with_dlls: bool) -> Self {
+    fn read(mod_id: &str, tree: &ModTree, with_dlls: bool, problems: &mut Vec<String>) -> Self {
         let mut names = HashMap::new();
         let mut has_looks = false;
-        for f in block_files(dir) {
-            let Some(doc) = read_jsonc(&f, MAX_BLOCKS) else { continue };
+        for f in block_files(tree) {
+            let doc = match jsonc(tree, &f, MAX_BLOCKS) {
+                Ok(doc) => doc,
+                Err(e) => {
+                    problems.push(format!("{mod_id}: {f}: {e}"));
+                    continue;
+                }
+            };
             for sec in LOOK_SECTIONS {
                 let Some(blocks) = doc.get(sec).and_then(Value::as_object) else { continue };
                 has_looks |= !blocks.is_empty();
@@ -512,8 +459,9 @@ impl ModFiles {
             }
         }
         if with_dlls && !has_looks {
-            has_looks = root_dlls(dir).iter().any(|d| {
-                read_capped(d, MAX_DLL).is_ok_and(|b| {
+            // the DLLs at the top of the mod (its entry assembly among them)
+            has_looks = tree.list("", "dll").iter().any(|d| {
+                tree.read(Path::new(d), MAX_DLL).is_ok_and(|b| {
                     // each type name in the metadata's strings: "...Block\0" preceded by one of the look types
                     b.windows(6).enumerate().any(|(i, w)| {
                         w == b"Block\0" && LOOK_TYPES.iter().any(|t| i + 6 >= t.len() && &b[i + 6 - t.len()..i + 6] == *t
@@ -527,8 +475,8 @@ impl ModFiles {
 }
 
 /// The mod's name from its `kiln.mod.json` (else its id).
-fn mod_name(dir: &Path, id: &str) -> String {
-    read_jsonc(&dir.join("kiln.mod.json"), MAX_BLOCKS)
+fn mod_name(tree: &ModTree, id: &str) -> String {
+    read_jsonc(tree, "kiln.mod.json", MAX_BLOCKS)
         .and_then(|v| v.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()).map(String::from))
         .unwrap_or_else(|| id.to_string())
 }
@@ -544,8 +492,7 @@ impl Models<'_> {
         if let Some(e) = self.done.get(&format!("picture:{rel}")) {
             return e.clone();
         }
-        let real = std::fs::canonicalize(self.dir.join(&rel)).ok().filter(|r| self.root.as_ref().is_some_and(|root| r.starts_with(root)));
-        let got = real.and_then(|p| read_capped(&p, MAX_PICTURE).ok()).filter(|b| b.starts_with(b"\x89PNG\r\n\x1a\n"));
+        let got = self.tree.read_inside(&rel, MAX_PICTURE).ok().filter(|b| b.starts_with(b"\x89PNG\r\n\x1a\n"));
         let url = match got {
             Some(b) if self.put(&rel, &b, problems) => json!(format!("{}/{}", self.url, url_path(&rel))),
             Some(_) => Value::Null,
@@ -572,20 +519,33 @@ fn unlock_of(v: Option<&Value>) -> Value {
 /// whether its looks are known (`report`) and, when not, whether it has looks Kiln has not read yet (`pending`: start the
 /// game once with it on).
 pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
+    build_with(mods, game, out, &mut Trees::default(), &[])
+}
+
+/// [`build`] with the mods the overlay has opened already, and the problems it found before them.
+fn build_with(mods: &[ModSource], game: Option<&Path>, out: &Path, trees: &mut Trees, found: &[String]) -> Value {
     let mut items = Vec::new();
     let mut colors = Vec::new();
     let mut presets = Vec::new();
     let mut listed = Vec::new();
-    let mut problems: Vec<String> = Vec::new();
+    let mut problems: Vec<String> = found.to_vec();
     let mut seen = HashSet::new();
     let mut folders = HashSet::new();
     for m in mods {
         // the first of an id wins, any case (as the launcher's mod list: unique_mod_ids)
         let mid = m.id.trim();
-        if mid.is_empty() || !seen.insert(mid.to_lowercase()) {
+        if mid.is_empty() || seen.contains(&mid.to_lowercase()) {
             continue;
         }
-        let Some(game) = game else { break };
+        let tree = match trees.get(&m.dir, &|| false) {
+            Ok(tree) => tree,
+            Err(e) => {
+                problems.push(e);
+                continue;
+            }
+        };
+        seen.insert(mid.to_lowercase());
+        let Some(game) = game else { continue };
         if !safe_id(mid) {
             problems.push(format!("{mid:?}: the mod's id is not a plain file name; its looks are skipped"));
             continue;
@@ -614,8 +574,8 @@ pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
         let blocks = doc.as_ref().and_then(|d| d.get("blocks")).and_then(Value::as_object);
         // what the mod's files name: the colours' and presets' names; an enabled mod without a report that has looks is
         // one the game has not loaded yet (its DLL is only looked into then)
-        let files = ModFiles::read(&m.dir, enabled && blocks.is_none());
-        listed.push(json!({ "id": mid, "name": mod_name(&m.dir, mid), "enabled": enabled, "report": blocks.is_some(),
+        let files = ModFiles::read(mid, &tree, enabled && blocks.is_none(), &mut problems);
+        listed.push(json!({ "id": mid, "name": mod_name(&tree, mid), "enabled": enabled, "report": blocks.is_some(),
             "pending": enabled && blocks.is_none() && files.has_looks }));
         let Some(blocks) = blocks else { continue };
         let blocks: BTreeMap<&String, &Value> = blocks.iter().collect();
@@ -635,7 +595,7 @@ pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
                     continue;
                 };
                 let worn = b.get("worn").cloned().unwrap_or(Value::Null);
-                let ms = models.get_or_insert_with(|| Models::new(m, mid, &folder, out));
+                let ms = models.get_or_insert_with(|| Models::new(tree.clone(), mid, &folder, out));
                 let model = ms.entry(worn.get("model"), &format!("{name}.model"), &mut problems);
                 let mut variants = Vec::new();
                 for (i, v) in worn.get("visualModels").and_then(Value::as_array).into_iter().flatten().enumerate() {
@@ -681,7 +641,7 @@ pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
                     "enabled": enabled }));
             }
             if let Some(p) = b.get("characterPreset").filter(|p| p.is_object()) {
-                let ms = models.get_or_insert_with(|| Models::new(m, mid, &folder, out));
+                let ms = models.get_or_insert_with(|| Models::new(tree.clone(), mid, &folder, out));
                 let preview = ms.picture(p.get("preview"), &mut problems);
                 presets.push(json!({ "id": p.get("id"), "key": key, "mod": mid, "base": p.get("base"), "parts": p.get("parts"),
                     "name": named(name), "group": p.get("group").filter(|g| g.as_str().is_some_and(|s| !s.trim().is_empty())),
@@ -695,8 +655,8 @@ pub fn build(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Value {
 }
 
 /// Writes `<out>/looks.json` (and the models under `<out>/looks/`): `out` is the new `modded/` folder being made.
-pub fn write(mods: &[ModSource], game: Option<&Path>, out: &Path) -> Result<Value> {
-    let v = build(mods, game, out);
+pub(super) fn write(mods: &[ModSource], game: Option<&Path>, out: &Path, trees: &mut Trees, found: &[String]) -> Result<Value> {
+    let v = build_with(mods, game, out, trees, found);
     crate::util::write_json_atomic(&out.join(FILE), &v)?;
     Ok(v)
 }
@@ -710,9 +670,23 @@ pub fn fingerprint_lines(mods: &[ModSource], game: Option<&Path>) -> Vec<PathBuf
         let report = report_path(g, m.id.trim());
         let has = report.is_file();
         v.push(report);
-        v.extend(block_files(&m.dir));
+        if is_package(&m.dir) {
+            v.push(m.dir.clone());
+            continue;
+        }
+        let tree = |sub: &str, ext: &str| {
+            std::fs::read_dir(m.dir.join(sub))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case(ext)))
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        v.extend(tree("blocks", "json"));
+        v.extend(tree("blocks/generated", "json"));
         if !has && m.origin != "library" {
-            v.extend(root_dlls(&m.dir));
+            v.extend(tree("", "dll"));
         }
     }
     v
@@ -990,7 +964,7 @@ mod tests {
         put(&report_path(&game, id), serde_json::to_vec(&report).unwrap().as_slice());
         let out = root.join("out/modded");
         let mods = [ModSource { id: id.into(), dir: dir.clone(), origin: "profile".into() }];
-        let v = write(&mods, Some(&game), &out).unwrap();
+        let v = write(&mods, Some(&game), &out, &mut Trees::default(), &[]).unwrap();
         assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(out.join(FILE)).unwrap()).unwrap(), v);
         let item = |k: &str| v["items"].as_array().unwrap().iter().find(|i| i["key"] == format!("{id}:{k}")).cloned().unwrap();
         let braids_v = item("braids");

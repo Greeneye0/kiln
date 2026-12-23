@@ -300,7 +300,7 @@ map-data point.
   "Dornenfeste"), search finds "Dornenfeste"; without `game/` the map shows the local set's 57 categories and no language
   choice; with both, the game's markers and the local finder.
 
-## Items added by Kiln mods (`modded.rs`, `MODDED_RECIPE` 1)
+## Items added by Kiln mods (`modded.rs`, `MODDED_RECIPE` 5)
 The save editor names and draws items of Kiln mods, in saves that hold them and in its catalog. The launcher writes an
 overlay next to the art, `<data>/editor-assets/modded/{items.json, icons/*.webp, source.json}`, and the editor merges it
 into its item tables before it reads a save (`gamedata.js mergeModded`; launcher/src/editor/UPSTREAM.md).
@@ -315,6 +315,17 @@ Definitions (first source per GUID wins):
    (`kiln/profile.json`, game-side paths translated), `<game>/kiln/mods/*` (not `.disabled`) and the launcher library
    (`library/kiln/*/*`).
 
+A mod is its folder or its packaged `.kiln`, and both give the same overlay: items, icons, retextures and looks
+(`looks.json`, `looks/`). A package is read in place (`mod_tree.rs`), after the same checks an install makes; nothing is
+unpacked next to it or cached, and the only copies are the overlay's own (models capped per mod, the whole folder
+replaced by each rebuild). Which copy counts follows Kiln's own load: a folder wins over a package of the same id, a
+mod the profile lists wins over a drop-in, and an enabled version wins over the library's. `kiln pack` leaves
+`assets/cooked` out, so where a rigid model has no cooked sidecar its attach point comes from the mod's own block look
+entries or `assets/cook.json`. A mod that cannot be read, and an enabled profile entry whose files are gone, are named
+in `problems` (index and `source.json`). A rebuild inflates each package once to check it (about 3.4 s for 8 packages
+of 463 MB packed, 720 MB unpacked, release build, peak memory under 20 MB); a status check of an unchanged set reads
+only the list of names, the manifest and the file times (under 3 ms for the same set).
+
 Per item: `id` = FNV-1a-32 of the GUID's 16 bytes in memory order (kiln.content's `NewContent.IdOf`, checked against
 the lab export), `debug` = its name, `base` = its base item, names per language (`texts.<lang>.name`, else
 `displayName`, else the name; `pt-*` → `pt`), `rarity` and `maxStack` from `fields`. The editor copies the base item's
@@ -326,7 +337,8 @@ PNG (`iconFile` in exports, a `Z:\…` path under Proton translated; relative to
 extracted icon. Model and other kitbash references never change the icon (icons are baked per item GUID). PNGs are
 fitted into 96x96 lossless WebP. `assets.json` `texture` entries that retexture a vanilla item icon become icon
 overrides of that vanilla item. Status: `modded.current` compares a fingerprint of every input (paths, sizes, mtimes
-of the exports, packs, `assets.json`, PNGs, the art's build) with the one recorded in `modded/source.json`.
+of the exports, packs, `assets.json`, PNGs, the `.kiln` files, the art's build) with the one recorded in
+`modded/source.json`.
 
 Saves: the editor finds a character's lists by known item ids, so the overlay is merged before a save is read. A
 stack no table knows (an item of a newer game version or DLC than Kiln's lists, or of a mod that is not installed)
