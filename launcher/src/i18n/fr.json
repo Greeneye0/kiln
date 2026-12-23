@@ -747,7 +747,7 @@
       "noItemSearch": "item_search n'est pas disponible",
       "enterXyz": "Saisissez x, y et z.",
       "coordsRange": "Coordonnées hors limites.",
-      "yHeight": "y (hauteur)",
+      "yHeight": "y (haut.)",
       "steamIdFormat": "Un SteamID64 compte 17 chiffres (7656119…).",
       "nodeNoMinus": "Indiquez le nœud sans '-' ; choisissez plutôt Refuser.",
       "nodeFormat": "Les nœuds de permission sont des mots séparés par des points, faits de a-z 0-9 _ - : (un .* final couvre tout ce qui est en dessous)."
@@ -3476,6 +3476,7 @@
       "overSsh": "{host} via SSH",
       "since": "depuis {time}",
       "updateWord": "MAJ",
+      "updateKiln": "MAJ Kiln",
       "updateTitle": "Kiln {version} est disponible",
       "perSecond": "{rate}/s",
       "healthTitle": "Étapes par seconde : {rate} sur la dernière minute",

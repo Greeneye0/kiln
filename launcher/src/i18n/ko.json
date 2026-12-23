@@ -3529,6 +3529,7 @@
       "overSsh": "{host} (SSH)",
       "since": "{time}부터",
       "updateWord": "업데이트",
+      "updateKiln": "Kiln 업데이트",
       "updateTitle": "Kiln {version} 버전이 나왔습니다",
       "perSecond": "{rate}/초",
       "healthTitle": "초당 스텝 수: 최근 1분 {rate}",

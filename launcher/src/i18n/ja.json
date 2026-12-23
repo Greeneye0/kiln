@@ -3529,6 +3529,7 @@
       "overSsh": "{host}（SSH 経由）",
       "since": "{time} から",
       "updateWord": "更新",
+      "updateKiln": "Kiln を更新",
       "updateTitle": "Kiln {version} が公開されました",
       "perSecond": "{rate}/秒",
       "healthTitle": "1 秒あたりのステップ数: 直近 1 分は {rate}",

@@ -4,24 +4,12 @@
 // and then follows the "tally" topic (pushed when something changed). Sort by a column's head; Reset starts counting again.
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { useNarrow } from "../../ui/useNarrow";
 import { useAdminCall, useAdminQuery } from "../../api/admin";
 import { formatLocale, useT } from "../../i18n";
 import { dealt, killsPerDeath, tallyRows, tallyTotals, useTallyTopic } from "../api/stats-admin";
 import type { TallyRow } from "../types";
 import { Button, Card, EmptyState, NameId, Stat, Stats, Table, confirm, toastError, toastOk, whenS } from "../ui";
-
-/** True in a window as narrow as a phone's: the table keeps the columns that fit (the rest are in the totals above it). */
-function useNarrow(px = 640) {
-  const [narrow, setNarrow] = useState(() => typeof matchMedia === "function" && matchMedia(`(max-width: ${px}px)`).matches);
-  useEffect(() => {
-    if (typeof matchMedia !== "function") return;
-    const m = matchMedia(`(max-width: ${px}px)`);
-    const on = () => setNarrow(m.matches);
-    m.addEventListener("change", on);
-    return () => m.removeEventListener("change", on);
-  }, [px]);
-  return narrow;
-}
 
 const fmtN = (n: number) => Number(n).toLocaleString(formatLocale() ?? "en-US");
 const fmtKd = (r: TallyRow) => killsPerDeath(r).toLocaleString(formatLocale() ?? "en-US", { maximumFractionDigits: 1 });

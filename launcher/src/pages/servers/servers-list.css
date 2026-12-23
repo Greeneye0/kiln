@@ -14,6 +14,8 @@
 .k-srow-health .k-mono { font-size: 14.5px; }
 .k-srow-kiln { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 100%; }
 .k-srow-kiln > .k-mono { font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; }
+.k-srow-kiln.tight { flex-wrap: wrap; gap: 0 8px; }
+.k-srow-kiln.tight > .k-mono { white-space: normal; line-height: 1.2; }
 .k-srow-runs { font-size: 15.5px; }
 .k-srow-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
 

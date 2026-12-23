@@ -3489,6 +3489,7 @@
       "overSsh": "{host}（SSH）",
       "since": "于 {time} 停止",
       "updateWord": "更新",
+      "updateKiln": "更新 Kiln",
       "updateTitle": "Kiln {version} 已发布",
       "perSecond": "{rate}/秒",
       "healthTitle": "最近一分钟每秒执行 {rate} 个模拟步",

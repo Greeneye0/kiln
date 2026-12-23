@@ -3707,6 +3707,7 @@
       "overSsh": "{host} over SSH",
       "since": "since {time}",
       "updateWord": "Update",
+      "updateKiln": "Update Kiln",
       "updateTitle": "Kiln {version} is out",
       "perSecond": "{rate}/s",
       "healthTitle": "Steps per second: {rate} in the last minute",

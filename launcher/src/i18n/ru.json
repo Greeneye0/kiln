@@ -887,7 +887,7 @@
       "noItemSearch": "item_search недоступен",
       "enterXyz": "Введите x, y и z.",
       "coordsRange": "Координаты вне допустимых пределов.",
-      "yHeight": "y (высота)",
+      "yHeight": "y (выс.)",
       "steamIdFormat": "В SteamID64 17 цифр (7656119…).",
       "nodeNoMinus": "Укажите узел без '-'; вместо этого выберите «Запретить».",
       "nodeFormat": "Узлы разрешений — это слова через точку из a-z 0-9 _ - : (.* в конце охватывает всё ниже)."
@@ -3736,6 +3736,7 @@
       "overSsh": "{host} по SSH",
       "since": "с {time}",
       "updateWord": "Обновление",
+      "updateKiln": "Обновить Kiln",
       "updateTitle": "Вышел Kiln {version}",
       "perSecond": "{rate}/с",
       "healthTitle": "Шагов в секунду: {rate} за последнюю минуту",
@@ -11657,7 +11658,7 @@
       "profiles": "Переключать, копировать профили модов и делиться ими"
     },
     "modsTitle": "Моды",
-    "litCount": "Включено {on} из {total}",
+    "litCount": "Вкл. {on} из {total}",
     "runtimeLabel": "Рантайм Kiln",
     "runtimeReady": "Готов",
     "nextStart": "Изменения модов вступят в силу при следующем запуске.",

@@ -12,7 +12,7 @@ import * as api from "../../api/commands";
 import type { RuntimeBundle } from "../../api/commands";
 import { qk, usePoll } from "../../api/hooks";
 import {
-  Banner, Button, ConfirmDanger, EmptyState, Field, Modal, NameId, Page, PageHeader, PathPicker, Skeleton, Table, TextInput, errorText, toast, type Column,
+  Banner, Button, ConfirmDanger, EmptyState, Field, Modal, NameId, Page, PageHeader, PathPicker, Skeleton, Table, TextInput, errorText, toast, useNarrow, type Column,
 } from "../../ui";
 import { useT } from "../../i18n";
 import { TICKS } from "../ticks";
@@ -129,6 +129,7 @@ export default function ServersPage() {
   const nav = useNavigate();
   const qc = useQueryClient();
   const q = useServers();
+  const narrow = useNarrow(1270);
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const [linking, setLinking] = useState(false);
@@ -202,14 +203,15 @@ export default function ServersPage() {
     }
   };
   const names = Object.fromEntries(list.map((s) => [s.id, s.name]));
+  // a window under its default width: where a server runs is on its page, and the Kiln column keeps a version's room
   const cols: Column<ServerRow>[] = [
-    { key: "name", header: t("servers.list.server"), width: "minmax(170px, 1.35fr)", sort: (a, b) => a.srv.name.localeCompare(b.srv.name), render: (r) => <NameId name={r.srv.name} id={r.srv.id} /> },
-    { key: "state", header: t("servers.list.state"), width: "minmax(170px, 1.15fr)", render: (r) => <StateCell row={r} now={now} since={stoppedSince(entries, r.srv.id)} /> },
+    { key: "name", header: t("servers.list.server"), width: narrow ? "minmax(150px, 1.35fr)" : "minmax(160px, 1.35fr)", sort: (a, b) => a.srv.name.localeCompare(b.srv.name), render: (r) => <NameId name={r.srv.name} id={r.srv.id} /> },
+    { key: "state", header: t("servers.list.state"), width: "minmax(180px, 1.15fr)", render: (r) => <StateCell row={r} now={now} since={stoppedSince(entries, r.srv.id)} /> },
     { key: "players", header: t("servers.list.online"), width: "64px", align: "right", render: (r) => <OnlineCell row={r} /> },
-    { key: "health", header: t("servers.list.health"), width: "112px", render: (r) => <HealthCell row={r} /> },
-    { key: "kiln", header: t("servers.list.kiln"), width: "minmax(0, 182px)", render: (r) => <KilnCell row={r} /> },
-    { key: "runner", header: t("servers.list.runsOn"), width: "minmax(0, 150px)", render: (r) => <RunsOnCell srv={r.srv} /> },
-    { key: "act", header: t("servers.list.actions"), width: "232px", align: "right", render: (r) => <ActionsCell row={r} act={act} target={newest?.version ?? null} /> },
+    { key: "health", header: t("servers.list.health"), width: "120px", render: (r) => <HealthCell row={r} /> },
+    { key: "kiln", header: t("servers.list.kiln"), width: "minmax(0, 182px)", render: (r) => <KilnCell row={r} tight={narrow} /> },
+    ...(narrow ? [] : [{ key: "runner", header: t("servers.list.runsOn"), width: "minmax(0, 136px)", render: (r: ServerRow) => <RunsOnCell srv={r.srv} /> }]),
+    { key: "act", header: t("servers.list.actions"), width: "252px", align: "right", render: (r) => <ActionsCell row={r} act={act} target={newest?.version ?? null} /> },
   ];
   const say = q.isLoading ? t("servers.list.reading") : q.error ? errorText(q.error) : !list.length ? t("servers.list.noneYet") : listSentence(rows, t);
   return (

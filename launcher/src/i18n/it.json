@@ -711,7 +711,7 @@
       "noItemSearch": "item_search non è disponibile",
       "enterXyz": "Inserisci x, y e z.",
       "coordsRange": "Coordinate fuori dai limiti.",
-      "yHeight": "y (altezza)",
+      "yHeight": "y (alt.)",
       "steamIdFormat": "Uno SteamID64 ha 17 cifre (7656119…).",
       "nodeNoMinus": "Indica il nodo senza '-'; scegli invece Nega.",
       "nodeFormat": "I nodi dei permessi sono parole separate da punti con a-z 0-9 _ - : (un .* finale vale per tutto ciò che sta sotto)."
@@ -3592,6 +3592,7 @@
       "overSsh": "{host} tramite SSH",
       "since": "da {time}",
       "updateWord": "Aggiorna",
+      "updateKiln": "Aggiorna Kiln",
       "updateTitle": "È uscito Kiln {version}",
       "perSecond": "{rate}/s",
       "healthTitle": "Step al secondo: {rate} nell'ultimo minuto",
