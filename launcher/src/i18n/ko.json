@@ -4243,6 +4243,7 @@
         "frameCap": "Kiln의 프레임 제한과 DLSS 설정은 비켜섭니다. 정보 표시는 계속 작동합니다.",
         "frameCapUpscaler": "Kiln의 프레임 제한, DLSS 설정, 업스케일러 선택은 비켜섭니다. 정보 표시는 계속 작동합니다.",
         "overlay": "Kiln의 프레임 제한, DLSS 설정, 업스케일러 선택은 비켜서고 Kiln 오버레이도 비켜섭니다. 정보 표시는 '그래도 Kiln 오버레이 그리기'가 켜져 있을 때만 보입니다.",
+        "overlayFrameGen": "Kiln의 프레임 제한, DLSS 설정, 업스케일러 선택은 비켜서고 Kiln 오버레이도 비켜섭니다. OptiScaler의 프레임 생성과 함께는 오버레이를 그릴 수 없으므로 '그래도 Kiln 오버레이 그리기'를 켜든 끄든 정보 표시는 보이지 않습니다.",
         "dlss": "Kiln의 DLSS 설정은 비켜섭니다. 프레임 제한과 정보 표시는 계속 작동합니다.",
         "upscaler": "게임 옆에 다른 업스케일러 도구의 파일이 있습니다 ({file})",
         "upscalerOnly": "Kiln의 업스케일러 선택은 비켜섭니다. 프레임 제한, DLSS 설정, 정보 표시는 계속 작동합니다."
@@ -4250,7 +4251,8 @@
       "overlayAnyway": {
         "label": "그래도 Kiln 오버레이 그리기 (프레임 생성과 함께 쓰면 시작할 때 충돌할 수 있음)",
         "hint": "다음 게임 시작부터 Kiln의 창, HUD, 모드 페이지가 {tools} 옆에서도 표시됩니다. 그 뒤 게임이 시작할 때 꺼지면 이 설정을 끄세요. 켜져 있는 동안 Kiln은 시작할 때마다 다시 시도합니다.",
-        "hintNoTool": "Kiln 오버레이는 시작 중에 꺼진 게임 다음에도 게임을 시작할 때마다 그려집니다. Kiln이 다시 판단하게 하려면 이 설정을 끄세요."
+        "hintNoTool": "Kiln 오버레이는 시작 중에 꺼진 게임 다음에도 게임을 시작할 때마다 그려집니다. Kiln이 다시 판단하게 하려면 이 설정을 끄세요.",
+        "hintFrameGen": "OptiScaler의 프레임 생성과 함께 쓰면 이 설정으로도 Kiln 오버레이를 그릴 수 없습니다. 게임 프레임이 OptiScaler 자체 대기열에서 표시되어 첫 프레임에서 그리기가 꺼집니다. Kiln 오버레이를 보려면 OptiScaler.ini의 [FrameGen]에서 FGInput과 FGOutput을 auto로 설정하세요(업스케일링은 그대로 유지됩니다)."
       },
       "labels": {
         "fpsCap": "프레임 제한",
@@ -4306,6 +4308,7 @@
         "changedNow": "그 게임이 시작된 뒤 {upscaler}을(를) 골랐습니다. 게임이 다음에 FSR을 준비할 때, 또는 다음 실행부터 적용됩니다.",
         "restartNow": "{upscaler}을(를) 쓰려면 게임을 다시 시작하세요. 그때까지는 게임 자체의 FSR 3가 실행됩니다.",
         "detail": "자세히: {detail}",
+        "asideFiles": "Kiln이 비켜서게 만드는 게임 옆의 파일: {files}.",
         "plan": {
           "amd": "게임 그래픽 설정에서 FSR 3를 고르면 Kiln이 그 자리에서 AMD FSR 3.1을 실행합니다. FSR 4는 실험적 선택지로 고를 수 있습니다.",
           "amdFsr3": "게임 그래픽 설정에서 FSR 3를 고르면 Kiln이 그 자리에서 AMD FSR 3.1을 실행합니다.",
@@ -4355,6 +4358,8 @@
       "failedTitle": "{name}을(를) 다운로드하지 못했습니다",
       "size": "{host}에서 {size}.",
       "partial": "이미 {done} 받았습니다. 그 지점부터 이어서 다운로드합니다.",
+      "files": "{vendor}의 업스케일러 파일 ({package} {version})",
+      "filesVersion": "{vendor}의 업스케일러 파일 (버전 {version})",
       "installed": "버전 {version}, 디스크 {size}.",
       "update": "버전 {installed}을(를) 받았습니다. 버전 {version}이(가) 나왔습니다: {host}에서 {size}.",
       "state": {
@@ -4509,7 +4514,7 @@
       "desktop": "작업 표시줄과 독에 Kiln 아이콘을 표시합니다.",
       "folderNotes": "알림은 새로 생겼을 때 한 번만 표시됩니다.",
       "folderNotesMore": "Kiln이 그대로 둔 폴더, 보관한 모드 파일, 직접 만든 폴더에 대한 알림입니다. 꺼짐: 끈 모드를 아직 실행할 수 있는 폴더만 알립니다. 모드 목록 위의 알림에서 전부 볼 수 있습니다.",
-      "dailyUpdates": "모드 페이지를 읽기만 하며, 아무것도 설치하지 않습니다.",
+      "dailyUpdates": "모드 페이지와 Crucible 팩을 읽기만 하며, 아무것도 설치하지 않습니다.",
       "typeToConfirm": "꺼짐: 클릭 한 번으로 모드를 제거합니다.",
       "keepVersions": "모드별로, 모드 메뉴의 되돌리기에 씁니다. 0이면 보관하지 않습니다.",
       "keepVersionsMore": "업데이트할 때 Kiln이 모드의 이전 버전과 그때의 설정을 보관합니다.",
@@ -5011,6 +5016,9 @@
   "sfSelfHostedNotice": {
     "title": "ShroudForge 자체 로더가 설치되어 있습니다",
     "manage": "ShroudForge를 Kiln이 관리"
+  },
+  "emlRNotice": {
+    "interpreter": "EML-R 로더가 게임 폴더에 있는 동안에는 Kiln의 ShroudForge 인터프리터가 비켜섭니다. EML-R이 해당 모드를 직접 실행할 수 있기 때문입니다."
   },
   "shroudlinkNotice": {
     "title": "Shroudlink 클라이언트 애드온",
@@ -6093,7 +6101,9 @@
       "default": "기본값 {value}",
       "resetLabel": "{name}을(를) 기본값으로 초기화",
       "removeItem": "{item} 삭제",
-      "addItem": "{type} 추가"
+      "addItem": "{type} 추가",
+      "more": "자세히",
+      "less": "간략히"
     },
     "taskProgress": {
       "titleFailed": "{title} 실패",
@@ -7357,7 +7367,7 @@
         "loot": "전리품",
         "drops": "드롭",
         "added": "새 아이템",
-        "raw": "Raw JSON"
+        "raw": "원본 JSON"
       },
       "lint": {
         "line": "데이터 검사: {errors}, {warnings}",
