@@ -26492,7 +26492,7 @@
         },
         "characters.decodeEntity": {
           "id": 652,
-          "since": "0.1.46",
+          "since": "0.1.48",
           "kind": "function",
           "side": "server",
           "stability": "internal",
@@ -26515,7 +26515,7 @@
         },
         "decisions.buildBlockLoop": {
           "id": 653,
-          "since": "0.1.46",
+          "since": "0.1.48",
           "kind": "function",
           "side": "both",
           "stability": "service",
@@ -26545,7 +26545,7 @@
         },
         "decisions.buildPropLoop": {
           "id": 654,
-          "since": "0.1.46",
+          "since": "0.1.48",
           "kind": "function",
           "side": "both",
           "stability": "service",
@@ -26574,7 +26574,7 @@
         },
         "decisions.buildCursorTransform": {
           "id": 655,
-          "since": "0.1.46",
+          "since": "0.1.48",
           "kind": "function",
           "side": "both",
           "stability": "service",
@@ -26596,7 +26596,7 @@
         },
         "render.allocateBindlessRange": {
           "id": 656,
-          "since": "0.1.47",
+          "since": "0.1.48",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -26618,7 +26618,7 @@
         },
         "world.riderContact": {
           "id": 657,
-          "since": "0.1.48",
+          "since": "0.1.46",
           "kind": "function",
           "side": "both",
           "stability": "internal",
@@ -26673,7 +26673,7 @@
         },
         "world.insideVoxelCollision": {
           "id": 658,
-          "since": "0.1.50",
+          "since": "0.1.46",
           "kind": "function",
           "side": "both",
           "stability": "internal",
@@ -26699,7 +26699,7 @@
         },
         "creatureFlight.bodySweep": {
           "id": 659,
-          "since": "0.1.50",
+          "since": "0.1.46",
           "kind": "function",
           "side": "both",
           "stability": "internal",
@@ -26730,7 +26730,7 @@
         },
         "visuals.acquireModel": {
           "id": 661,
-          "since": "0.1.50",
+          "since": "0.1.47",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -26751,7 +26751,7 @@
         },
         "audio.voiceSetPitch": {
           "id": 664,
-          "since": "0.1.50",
+          "since": "0.1.47",
           "kind": "function",
           "side": "client",
           "stability": "service",
@@ -26773,7 +26773,7 @@
         },
         "audio.instanceLookup": {
           "id": 665,
-          "since": "0.1.50",
+          "since": "0.1.47",
           "kind": "function",
           "side": "client",
           "stability": "service",
@@ -26794,7 +26794,7 @@
         },
         "audio.fxSoundAt": {
           "id": 666,
-          "since": "0.1.50",
+          "since": "0.1.47",
           "kind": "function",
           "side": "client",
           "stability": "service",
@@ -26820,7 +26820,7 @@
         },
         "audio.fxSoundAttached": {
           "id": 667,
-          "since": "0.1.50",
+          "since": "0.1.47",
           "kind": "function",
           "side": "client",
           "stability": "service",
@@ -26847,7 +26847,7 @@
         },
         "audio.clipEvents": {
           "id": 668,
-          "since": "0.1.50",
+          "since": "0.1.47",
           "kind": "function",
           "side": "client",
           "stability": "service",
@@ -26868,7 +26868,7 @@
         },
         "visuals.releaseModel": {
           "id": 670,
-          "since": "0.1.50",
+          "since": "0.1.47",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -26889,7 +26889,7 @@
         },
         "npcai.sightRange": {
           "id": 672,
-          "since": "0.1.50",
+          "since": "0.1.46",
           "kind": "function",
           "side": "both",
           "stability": "internal",
