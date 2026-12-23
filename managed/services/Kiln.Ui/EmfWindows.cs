@@ -423,6 +423,7 @@ internal sealed class EmfWindowView
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     private readonly Dictionary<string, Box> _boxes = [];
     private readonly List<EmfWindowRow> _listRows = [], _footButtons = [];
+    private bool _pictures;  // some list row has a picture: every row keeps the slot for one
     private uint _serial;
     private EmfWindowModel? _laidOut;
     private string? _focusKey;
@@ -504,6 +505,7 @@ internal sealed class EmfWindowView
             _footButtons.Clear();
             foreach (var r in window.Rows) (r.Type == EmfWindowRow.Button ? _footButtons : _listRows).Add(r);
             if (window.Detail.Count == 0) _footButtons.AddRange(window.Actions);  // one pane: its foot has them
+            _pictures = _listRows.Exists(r => r.Icon != 0);
             // the controller's place stays on its row when rows come and go: by key, else on the row the mod marks
             var at = _focusKey is null ? -1 : _listRows.FindIndex(r => r.Key == _focusKey);
             if (at < 0) at = _listRows.FindIndex(r => r.Selected);
@@ -524,18 +526,36 @@ internal sealed class EmfWindowView
                     var caption = r.Type is EmfWindowRow.Heading or EmfWindowRow.Separator;
                     var title = r.Type == EmfWindowRow.Slot && (r.Flags & EmfWindowRow.EmptyFlag) != 0 && r.Text.Length == 0 ? "-" : r.Text;
                     var trailing = r.Trailing.Length > 0 ? r.Trailing : r.Count > 0 ? "x" + UiKit.CountText(r.Count) : null;
+                    // no row has a picture: no empty slot for one. The list's one-line row then, with the two lines
+                    // drawn over it when the row has a second one (as Kiln's own log list does)
+                    var twoLines = !caption && !_pictures && r.Subtitle.Length > 0;
                     var row = caption
                         ? new UiRowContent { Subtitle = r.Text.Length > 0 ? r.Text : r.Trailing }
                         : new UiRowContent
                         {
-                            Title = title, Subtitle = r.Subtitle.Length > 0 ? r.Subtitle : null, Trailing = trailing,
-                            Badge = r.Badge.Length > 0 ? r.Badge : null, Icon = Picture(service, r),
+                            Title = twoLines ? null : title, Subtitle = _pictures && r.Subtitle.Length > 0 ? r.Subtitle : null, Trailing = trailing,
+                            Badge = r.Badge.Length > 0 ? r.Badge : null, Icon = Picture(service, r), SmallIcon = !_pictures,
                         };
                     var off = caption || r.Disabled || !r.Clickable;
                     if (ui.ListRow("##kemf.row" + i, row, new UiWidgetOptions { Selected = r.Selected, Disabled = off }))
                     {
                         _focusKey = r.Key;
                         Click(service, window, r);
+                    }
+                    if (twoLines)
+                    {
+                        var st = ui.LastWidget;
+                        if (st.Width > 0)
+                        {
+                            var fill = st.Focused && k.NavVisible;
+                            var (_, nh) = k.Measure("Ag", GameTextStyle.UiListName, 23);
+                            var (_, sh) = k.Measure("Ag", GameTextStyle.UiSecondary, 18);
+                            float tx = st.MinX + k.U(11), room = st.Width * 0.55f, ty = (st.MinY + st.MaxY) / 2 - (nh + k.U(4) + sh) / 2;
+                            k.Text(tx, ty, k.Fit(title, GameTextStyle.UiListName, 23, room), GameTextStyle.UiListName, 23,
+                                off ? UiToken.Sub : fill ? UiToken.FocusInk : UiToken.Ink);
+                            k.Text(tx, ty + nh + k.U(4), k.Fit(r.Subtitle, GameTextStyle.UiSecondary, 18, room), GameTextStyle.UiSecondary, 18,
+                                fill ? UiToken.FocusSub : UiToken.Sub);
+                        }
                     }
                     if (r.Tooltip.Length > 0) ui.InfoTip(r.Tooltip);
                 }
@@ -597,6 +617,16 @@ internal sealed class EmfWindowView
             if (b.Tooltip.Length > 0) ui.InfoTip(b.Tooltip);
         }
 
+        // a button with a sign for a label ("+") is a small square one
+        float ButtonW(EmfWindowRow b) => b.Text.Length <= 2 ? bh : k.ButtonSize(b.Text).Width;
+        // the room the buttons standing beside row i take
+        float Reserve(int i)
+        {
+            float sum = 0;
+            for (var j = i + 1; j < pinned && rows[j].SameLine && rows[j].Type == EmfWindowRow.Button; j++) sum += ButtonW(rows[j]) + gap;
+            return sum;
+        }
+
         // the flow: a row under the last one, or beside it with same_line
         float lineX = x0, lineY = y, lineH = 0;
         for (var i = first; i < pinned; i++)
@@ -612,9 +642,7 @@ internal sealed class EmfWindowView
                 case EmfWindowRow.Text_ when r.Input:
                 {
                     // the box takes the line up to a button that stands beside it
-                    var next = i + 1 < pinned && rows[i + 1].SameLine && rows[i + 1].Type == EmfWindowRow.Button ? rows[i + 1] : null;
-                    var reserve = next is null ? 0 : k.ButtonSize(next.Text).Width + gap;
-                    w = Math.Max(k.U(120), x1 - x - reserve);
+                    w = Math.Max(k.U(120), x1 - x - Reserve(i));
                     h = bh;
                     if (!_boxes.TryGetValue(r.Key, out var box)) _boxes[r.Key] = box = new Box { Text = r.Text, From = r.Text };
                     box.Text = BoxText(box.Text, box.From, r.Text, box.Typing);
@@ -638,11 +666,17 @@ internal sealed class EmfWindowView
                     break;
                 }
                 case EmfWindowRow.Text_:
-                    w = x1 - x;
-                    h = k.Paragraph(x, top, w, r.Text, GameTextStyle.UiBody, 21, r.Dim || r.Disabled ? UiToken.Sub : UiToken.Ink, maxLines: 6,
+                {
+                    // the text leaves room for the buttons that stand beside it, and is centred on their height then
+                    var reserve = Reserve(i);
+                    w = x1 - x - reserve;
+                    var ty = reserve > 0 ? top + Math.Max(0, (bh - k.LineHeight(GameTextStyle.UiBody, 21)) / 2) : top;
+                    h = k.Paragraph(x, ty, w, r.Text, GameTextStyle.UiBody, 21, r.Dim || r.Disabled ? UiToken.Sub : UiToken.Ink, maxLines: 6,
                         lineGap: 1.3f);
-                    if (r.Trailing.Length > 0) k.Text(x1, top, r.Trailing, GameTextStyle.UiBody, 21, UiToken.Sub, TextAlign.Right);
+                    if (r.Trailing.Length > 0) k.Text(x + w, ty, r.Trailing, GameTextStyle.UiBody, 21, UiToken.Sub, TextAlign.Right);
+                    if (reserve > 0) h = Math.Max(h + (ty - top), bh);
                     break;
+                }
                 case EmfWindowRow.Heading:
                 case EmfWindowRow.Separator:
                     if (r.Text.Length > 0 || r.Trailing.Length > 0 || r.Subtitle.Length > 0)
@@ -660,11 +694,11 @@ internal sealed class EmfWindowView
                     break;
                 case EmfWindowRow.Button:
                 {
-                    (w, h) = k.ButtonSize(r.Text);
-                    if (k.ButtonAt(x, top, r.Text + id, UiButtonKind.Secondary, new UiWidgetOptions { Disabled = r.Disabled, Selected = r.Selected },
-                            x1 - x))
+                    w = Math.Min(ButtonW(r), x1 - x);
+                    h = bh;
+                    if (k.ButtonAt(x, top, r.Text + id, UiButtonKind.Secondary,
+                            new UiWidgetOptions { Disabled = r.Disabled, Selected = r.Selected, Width = w / k.Scale }, x1 - x))
                         Click(service, window, r);
-                    w = Math.Min(w, x1 - x);
                     break;
                 }
                 case EmfWindowRow.Row:
