@@ -219,6 +219,8 @@ void Broker::terminate(uint32_t slot, uint32_t state, uint32_t result, const std
     l.reason = reason;
     l.releasing = false;
     l.terminal_ns = now_;
+    l.ended = ++ended_;
+    owners_[l.owner].ended.push_back(slot);
     if (l.body != kNone && bodies_[l.body].used) {
         Body& b = bodies_[l.body];
         b.leases.erase(std::remove(b.leases.begin(), b.leases.end(), slot), b.leases.end());

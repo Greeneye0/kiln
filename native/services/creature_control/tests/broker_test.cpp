@@ -798,6 +798,59 @@ void test_ended_leases_make_room() {
     for (const auto& line : w.game.lines) CHECK(line.find("Open leases by holder") == std::string::npos);  // nothing was refused
 }
 
+// Which of them goes: the one that ended first of the owner who has the most, whatever the clock said then.
+void test_the_first_to_end_makes_room() {
+    const auto role = [](uint32_t i) { return i % 2 ? KILN_CONTROL_ROLE_PET_STAY : KILN_CONTROL_ROLE_PET_FOLLOW; };
+    {
+        // two owners with as many each: the older end goes, and then whoever has more
+        World w;
+        w.add(2000);
+        w.add(2001);
+        const auto a = w.bind(2000), b = w.bind(2001, kOther);
+        std::vector<KilnControlState> as, bs;
+        for (uint32_t i = 0; i < kLeaseSlots / 2; ++i) {
+            as.push_back(w.acquire(a, role(i)));
+            bs.push_back(w.acquire(b, role(i), kOther));
+            if (i % 250 == 249) w.step();
+        }
+        CHECK(w.query(as[0].lease).lease_state == KILN_CONTROL_RELEASED && w.query(bs[0].lease).lease_state == KILN_CONTROL_RELEASED);
+        const uint32_t next = kLeaseSlots / 2;
+        CHECK(w.acquire(b, role(next), kOther).lease != 0);
+        CHECK(w.query(as[0].lease).result == KILN_CONTROL_RESULT_EXPIRED_HANDLE);
+        CHECK(w.query(bs[0].lease).lease_state == KILN_CONTROL_RELEASED);
+        CHECK(w.acquire(a, role(next)).lease != 0);
+        CHECK(w.query(bs[0].lease).result == KILN_CONTROL_RESULT_EXPIRED_HANDLE);
+        CHECK(w.query(as[1].lease).lease_state == KILN_CONTROL_RELEASED && w.query(bs[1].lease).lease_state == KILN_CONTROL_RELEASED);
+    }
+    {
+        // the next world's clock starts anew: what ended in the last one is older all the same
+        World w;
+        w.add(2000);
+        w.step(1000);
+        std::vector<KilnControlState> all;
+        const auto was = w.bind(2000);
+        for (uint32_t i = 0; i < 100; ++i) all.push_back(w.acquire(was, role(i)));
+        w.broker.set_world(2, "test");
+        w.now = 0;
+        w.step();
+        const auto key = w.bind(2000);
+        for (uint32_t i = 100; i < kLeaseSlots; ++i) {
+            all.push_back(w.acquire(key, role(i)));
+            if (i % 500 == 0) w.step();
+        }
+        CHECK(w.query(all[0].lease).lease_state == KILN_CONTROL_RELEASED);
+        for (uint32_t i = 0; i < 101; ++i) {
+            CHECK(w.acquire(key, role(i)).lease != 0);
+            CHECK(w.query(all[i].lease).result == KILN_CONTROL_RESULT_EXPIRED_HANDLE);
+            CHECK(w.query(all[i + 1].lease).result != KILN_CONTROL_RESULT_EXPIRED_HANDLE);
+        }
+        // the ten minutes still end them, wherever they are in the order
+        w.step(25 * 603);
+        CHECK(w.query(all.back().lease).result == KILN_CONTROL_RESULT_EXPIRED_HANDLE);
+        CHECK(w.acquire(key, role(1)).lease != 0 && w.broker.live_leases() == 1);
+    }
+}
+
 // Every lease that can be open is: the refusal stays, nobody's live lease is taken, and the log says who has them.
 void test_a_full_table_names_its_holders() {
     World w;
@@ -1796,6 +1849,7 @@ int main() {
     test_snapshot_failure_is_bounded();
     test_owner_retirement();
     test_ended_leases_make_room();
+    test_the_first_to_end_makes_room();
     test_a_full_table_names_its_holders();
     test_quarantine_during_body_slot_reuse();
     test_one_lease_and_takeover();

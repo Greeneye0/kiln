@@ -232,6 +232,7 @@ private:
         bool was_active = false;   // it was Active when released (Released vs Canceled)
         bool owner_unloaded = false;
         uint64_t terminal_ns = 0;
+        uint64_t ended = 0;        // the how-manieth lease to end it was: the clock starts anew with a world, this does not
         uint64_t order = 0;        // admission order (ties between equal priorities: the earlier wins)
         KilnControlState last{};   // the last published state (for notices)
         bool published = false;
@@ -273,6 +274,7 @@ private:
         std::deque<KilnControlState> queue;               // notices
         uint64_t notice_seq = 0;
         bool resync = false;
+        std::deque<uint32_t> ended;                       // the slots of its ended leases that are still kept, in the order they ended
     };
 
     // registry.cpp
@@ -343,6 +345,7 @@ private:
     std::atomic<uint64_t> serial_high_{0};  // highest serial issued (any slot)
     uint64_t serial_ = 0;
     std::vector<uint32_t> free_slots_;
+    uint64_t ended_ = 0;  // leases that ended so far (Lease::ended)
 
     std::unordered_map<KilnOwner, OwnerRec> owners_;
     mutable std::mutex owner_mu_;

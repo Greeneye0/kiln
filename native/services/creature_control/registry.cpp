@@ -314,23 +314,17 @@ uint32_t Broker::alloc_lease() {
     // them makes room: the oldest ended one of the owner that has the most. An owner that starts and stops in a loop loses
     // its own old answers and no other's, and nobody is refused for it. A live lease is never touched. The handle that made
     // room reads ExpiredHandle, never the lease that has the slot now (its serial), and its request id ExpiredRequest.
+    // While the table is full this runs for every new lease: it looks at the owners, not at the slots.
     if (free_slots_.empty()) {
-        std::unordered_map<KilnOwner, uint32_t> ended;
-        for (const Lease& l : leases_)
-            if (l.used && has_ended(l.state)) ++ended[l.owner];
-        uint32_t oldest = kNone;
-        for (uint32_t i = 0; i < kLeaseSlots; ++i) {
-            const Lease& l = leases_[i];
-            if (!l.used || !has_ended(l.state)) continue;
-            if (oldest != kNone) {
-                const Lease& o = leases_[oldest];
-                const uint32_t mine = ended[l.owner], best = ended[o.owner];
-                if (mine != best ? mine < best : std::pair(l.terminal_ns, l.order) > std::pair(o.terminal_ns, o.order)) continue;
-            }
-            oldest = i;
+        const OwnerRec* most = nullptr;
+        for (const auto& [owner, o] : owners_) {
+            if (o.ended.empty()) continue;
+            if (!most || o.ended.size() > most->ended.size() ||
+                (o.ended.size() == most->ended.size() && leases_[o.ended.front()].ended < leases_[most->ended.front()].ended))
+                most = &o;
         }
-        if (oldest == kNone) return kNone;
-        free_lease(oldest);
+        if (!most) return kNone;
+        free_lease(most->ended.front());
     }
     const uint32_t slot = free_slots_.back();
     free_slots_.pop_back();
@@ -343,6 +337,8 @@ void Broker::free_lease(uint32_t slot) {
     if (const auto it = owners_.find(l.owner); it != owners_.end()) {
         auto r = it->second.requests.find(l.request_id);
         if (r != it->second.requests.end() && r->second == l.handle) it->second.requests.erase(r);
+        auto& ended = it->second.ended;  // nearly always the first
+        if (const auto e = std::find(ended.begin(), ended.end(), slot); e != ended.end()) ended.erase(e);
     }
     {
         std::lock_guard lock(pub_[slot].mu);
