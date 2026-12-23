@@ -8,6 +8,7 @@ use kiln_manage::engine_mods::{self, PlaceReport};
 use kiln_manage::library::{self, LibraryRef};
 use kiln_manage::paths::DataDirs;
 use kiln_manage::profile::{self, Profile, ProfileMod};
+use kiln_manage::shroudforge;
 use kiln_manage::task::NoProgress;
 use std::path::{Path, PathBuf};
 
@@ -245,4 +246,48 @@ fn a_changed_greeneye_file_is_kept_aside_and_the_update_goes_in() {
     assert_eq!(rep.removed, ["greeneye:worstmap"], "{rep:?}");
     assert!(!copy.exists());
     assert_eq!(std::fs::read(s.kept("greeneye/worstmap/map.dll.kept-2")).unwrap(), b"another build");
+}
+
+#[test]
+fn a_copy_the_player_replaced_by_hand_follows_the_profiles_switch() {
+    let mut s = Set::new("replaced");
+    let v1 = s.import("p1", |d| portals(d, "1.0.0"));
+    s.sf(&v1, true);
+    s.place();
+    let copy = s.game.join("mods/portals");
+    std::fs::remove_dir_all(&copy).unwrap();
+    // a newer copy by hand: no Kiln marker and no ShroudForge switch file, so ShroudForge keeps it off
+    put(&copy, "mod.json", br#"{"id":"portals","name":"Portals","version":"1.5.0"}"#);
+    put(&copy, "src/mod.lua", b"-- by hand\nreturn {}");
+    let rep = s.place();
+    assert!(shroudforge::read_mod(&copy).unwrap().enabled, "{rep:?}");
+    assert_eq!(rep.switched, ["shroudforge:portals"], "{rep:?}");
+    assert!(rep.retained.iter().any(|r| r.path == copy && !r.off && r.reason.contains("Kiln switched it on")), "{rep:?}");
+    assert_eq!(std::fs::read(copy.join("src/mod.lua")).unwrap(), b"-- by hand\nreturn {}");
+    assert!(!copy.join(".kiln-library.json").exists() && !copy.join("THIRD-PARTY-NOTICES.txt").exists(), "nothing of Kiln's goes into it");
+    let rep = s.place();
+    assert!(rep.switched.is_empty() && rep.retained.iter().any(|r| r.reason.contains("switch there is on")), "{rep:?}");
+    // off in the profile: off there too
+    s.sf(&v1, false);
+    let rep = s.place();
+    assert!(!shroudforge::read_mod(&copy).unwrap().enabled, "{rep:?}");
+    assert!(rep.retained.iter().any(|r| r.off && r.reason.contains("Kiln switched it off")), "{rep:?}");
+}
+
+#[test]
+fn a_replaced_copy_kiln_cannot_switch_says_why() {
+    let mut s = Set::new("replaced-other");
+    let v1 = s.import("p1", |d| portals(d, "1.0.0"));
+    s.sf(&v1, true);
+    s.place();
+    let copy = s.game.join("mods/portals");
+    std::fs::remove_dir_all(&copy).unwrap();
+    put(&copy, "mod.json", br#"{"id":"elsewhere","name":"Elsewhere","version":"1.0.0"}"#);
+    let rep = s.place();
+    assert!(!copy.join("extended.mod.json").exists() && rep.switched.is_empty(), "{rep:?}");
+    assert!(rep.retained.iter().any(|r| r.reason.contains("another mod (elsewhere)")), "{rep:?}");
+    put(&copy, "mod.json", br#"{"id":"portals","version":"two"}"#);
+    let rep = s.place();
+    assert!(!copy.join("extended.mod.json").exists(), "{rep:?}");
+    assert!(rep.retained.iter().any(|r| r.reason.contains("cannot read what is there")), "{rep:?}");
 }

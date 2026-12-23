@@ -3586,6 +3586,58 @@ fn marker_at<'a>(receipts: &'a [Placement], path: &Path) -> Option<&'a Marker> {
     receipts.iter().find(|r| same_folder(&r.path, path)).map(|r| &r.marker)
 }
 
+/// A folder where Kiln placed a copy and that Kiln now keeps as it is, because the player put a copy of their own there
+/// or changed Kiln's: every file in it stays theirs, but ShroudForge's switch in it follows the profile, which still means
+/// this mod (KR-64BE: two hand-replaced copies stayed switched off, and nothing said why). Not switched on: Kiln's own
+/// copy (its marker is there) whose switch file says off, which someone chose in it. Gives the sentence about the
+/// folder: what was done, or why the mod does not run from there. It starts with [`OFF_IN_PROFILE`] for a mod that is off.
+/// None: Kiln placed no copy at `dst`, or nothing that can be switched is there.
+#[allow(clippy::too_many_arguments)]
+fn switch_in_kept(game: &Path, receipts: &[Placement], rep: &mut PlaceReport, tag: &str, dst: &Path, library: &Path, on: bool) -> Option<String> {
+    let placed = marker_at(receipts, dst)?;
+    if refuse_symlink_path(game, &dst.join("extended.mod.json")).is_err() || !dst.is_dir() { return None; }
+    let (lead, join) = if on { ("It is on in the profile", "but") } else { (OFF_IN_PROFILE, "and") };
+    let m = match crate::shroudforge::read_mod(dst) {
+        Ok(m) => m,
+        Err(e) => return Some(format!("{lead}, {join} ShroudForge cannot read what is there ({}), so it does not run from there.",
+            reason_at(dst, e.message))),
+    };
+    let ours = sf_package_id(library).unwrap_or_else(|| placed.id.clone());
+    if m.id != ours {
+        return Some(format!("{lead}, {join} what is there now is another mod ({}), so Kiln leaves its switch as it is.", m.id));
+    }
+    let server = game.join(crate::game::SERVER_EXE).is_file();
+    if on && let Some(crate::shroudforge::SfOff::Side(why)) = crate::shroudforge::switched_off(dst, server) {
+        return Some(format!("{lead}, but {why}, so ShroudForge does not run it {}.", if server { "on this server" } else { "in this game" }));
+    }
+    let word = if on { "on" } else { "off" };
+    if m.extended && m.enabled == on {
+        return Some(format!("{lead}, and ShroudForge's switch there is {word}."));
+    }
+    if on && m.extended && marker(dst).as_ref() == Some(placed) {
+        return Some(format!("{lead}, but it is switched off in ShroudForge's settings there, and Kiln leaves your changed copy as it is, \
+            so it may not run. Switch it on in the game (Mods > ShroudForge), or remove the folder so that Kiln places its own."));
+    }
+    Some(match crate::shroudforge::set_enabled(dst, on) {
+        Ok(_) => {
+            rep.switched.push(tag.to_string());
+            format!("{lead}, and Kiln switched it {word} in ShroudForge's settings there.")
+        }
+        Err(e) => format!("{lead}, {join} Kiln could not switch it {word} in ShroudForge's settings there ({}).", reason_at(dst, e.message)),
+    })
+}
+
+/// [`switch_in_kept`] for a copy that stays while the profile lists its mod `m` as off (not: a mod taken off the profile,
+/// whose folder the player may have taken over).
+#[allow(clippy::too_many_arguments)]
+fn switch_off_in_kept(dirs: &DataDirs, game: &Path, receipts: &[Placement], rep: &mut PlaceReport, tag: &str, dst: &Path, kind: ModKind,
+                      m: &crate::profile::ProfileMod) -> Option<String> {
+    if m.enabled { return None; }
+    let library = crate::library::path_of(dirs, &crate::library::LibraryRef {
+        kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() }).ok()?;
+    switch_in_kept(game, receipts, rep, tag, dst, &library, false)
+}
+
 /// A reason for keeping `path`, without the path an error message starts with (the path is shown beside it).
 fn reason_at(path: &Path, message: String) -> String {
     message.strip_prefix(&format!("{}: ", path.display())).map(str::to_owned).unwrap_or(message)
@@ -3631,7 +3683,13 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
             let have = match if replacing { owned_to_replace(game_dir, &receipts, &dst, kind, &m.id, &mut rep.kept_files) }
                 else { owned(game_dir, &receipts, &dst, kind, &m.id) } {
                 Ok(h) => h,
-                Err(e) => { retain_runs(&mut rep, tag(&m.id), &dst, e.message, still_runs(kind, m.enabled, marker_at(&receipts, &dst), Some(&want))); continue; }
+                Err(e) => {
+                    let switched = (kind == ModKind::ShroudForge)
+                        .then(|| switch_in_kept(game_dir, &receipts, &mut rep, &tag(&m.id), &dst, &src, m.enabled)).flatten();
+                    let runs = switched.unwrap_or_else(|| still_runs(kind, m.enabled, marker_at(&receipts, &dst), Some(&want)));
+                    retain_runs(&mut rep, tag(&m.id), &dst, e.message, runs);
+                    continue;
+                }
             };
             if have.is_none() && (dst.exists() || (kind == ModKind::ShroudForge && crate::shroudforge::other_holder(&root, &src, &dst).is_some())) {
                 own_folder(&mut rep, tag(&m.id), crate::shroudforge::other_holder(&root, &src, &dst).as_deref().filter(|_| !dst.exists()).unwrap_or(&dst), m.enabled, kind);
@@ -4037,7 +4095,12 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
             let have = match if replacing { owned_to_replace(game_dir, &receipts, &dst, kind, &m.id, &mut rep.kept_files) }
                 else { owned(game_dir, &receipts, &dst, kind, &m.id) } {
                 Ok(h) => h,
-                Err(e) => { retain_runs(&mut rep, tag(&m.id), &dst, e.message, still_runs(kind, true, marker_at(&receipts, &dst), Some(&want))); continue; }
+                Err(e) => {
+                    let switched = sf_reads(&dst).then(|| switch_in_kept(game_dir, &receipts, &mut rep, &tag(&m.id), &dst, src, true)).flatten();
+                    let runs = switched.unwrap_or_else(|| still_runs(kind, true, marker_at(&receipts, &dst), Some(&want)));
+                    retain_runs(&mut rep, tag(&m.id), &dst, e.message, runs);
+                    continue;
+                }
             };
             if have.is_none() && dst.exists() {
                 own_eml_folder(&mut rep, tag(&m.id), &dst, sf_reads(&dst), server);
@@ -4126,14 +4189,27 @@ fn place_with(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Pat
                         }
                     }
                     Ok(Mine::Changed(files)) => { retain_runs(&mut rep, tag(id), dst, changed_reason(&files), still_runs(kind, false, None, None)); continue; }
-                    Ok(_) => { retain_runs(&mut rep, tag(id), dst, "placement ownership could not be verified (its marker is not the receipt's)", still_runs(kind, false, None, None)); continue; }
+                    Ok(_) => {
+                        // a hand copy Kiln switched on while the profile had the mod on is switched off with it
+                        let switched = list.iter().find(|m| &m.id == id && sf_reads(dst))
+                            .and_then(|m| switch_off_in_kept(dirs, game_dir, &receipts, &mut rep, &tag(id), dst, kind, m));
+                        let runs = switched.unwrap_or_else(|| still_runs(kind, false, None, None));
+                        retain_runs(&mut rep, tag(id), dst, "placement ownership could not be verified (its marker is not the receipt's)", runs);
+                        continue;
+                    }
                     Err(e) => { retain_runs(&mut rep, tag(id), dst, e.message, still_runs(kind, false, None, None)); continue; }
                 }
             } else {
                 let have = match owned_to_replace(game_dir, &receipts, dst, kind, id, &mut rep.kept_files) {
                     Ok(Some(h)) => h,
                     Ok(None) => { retain_runs(&mut rep, tag(id), dst, "placement ownership could not be verified", still_runs(kind, false, None, None)); continue; }
-                    Err(e) => { retain_runs(&mut rep, tag(id), dst, e.message, still_runs(kind, false, None, None)); continue; }
+                    Err(e) => {
+                        let switched = list.iter().find(|m| &m.id == id && sf_reads(dst))
+                            .and_then(|m| switch_off_in_kept(dirs, game_dir, &receipts, &mut rep, &tag(id), dst, kind, m));
+                        let runs = switched.unwrap_or_else(|| still_runs(kind, false, None, None));
+                        retain_runs(&mut rep, tag(id), dst, e.message, runs);
+                        continue;
+                    }
                 };
                 if kind == ModKind::Eml && keep_sf_values(dirs, game_dir, &mut receipts, &mut rep, tag(id), dst).is_some() { continue; }
                 match keep_player_files(game_dir, dst, kind, id, &have.player) {

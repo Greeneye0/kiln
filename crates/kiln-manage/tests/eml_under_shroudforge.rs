@@ -1869,3 +1869,26 @@ fn a_package_chaining_its_helper_dll_still_reads_its_eml_mods_in_the_game_folder
     assert!(r.notes.iter().any(|n| n.text.contains("rusty_boot.dll reads it") && n.text.contains(r"mods\rusty_core")), "{:?}", r.notes);
     assert!(r.imported.iter().any(|x| x.kind == ModKind::Native && x.id == "rusty_boot"), "{r:?}");
 }
+
+/// KR-64BE: the player replaced Kiln's copies with newer ones by hand. Those had no switch file, so ShroudForge kept them
+/// off, and the launcher said nothing about it.
+#[test]
+fn an_eml_copy_the_player_replaced_by_hand_is_switched_as_the_profile_says() {
+    let s = setup("replaced");
+    let city = import(&s.dirs, &legacy(&s.t.0, "rusty_city", "0.5.0"), ModKind::Eml, "rusty_city");
+    let mut p = s.profile(vec![pm(&city, true)]);
+    engine_mods::place(&s.dirs, &p, &s.game).unwrap();
+    let copy = s.game.join("mods/rusty_city");
+    std::fs::remove_dir_all(&copy).unwrap();
+    put(&copy, "mod.json", br#"{"id":"rusty_city","name":"World Edit","version":"0.2.0","capabilities":["patch"]}"#);
+    put(&copy, "src/mod.lua", b"-- by hand\nreturn {}");
+    let rep = engine_mods::place(&s.dirs, &p, &s.game).unwrap();
+    assert!(shroudforge::read_mod(&copy).unwrap().enabled, "{rep:?}");
+    assert!(rep.switched.contains(&"eml:rusty_city".to_string()), "{rep:?}");
+    assert!(rep.retained.iter().any(|r| r.path == copy && r.reason.contains("Kiln switched it on")), "{rep:?}");
+    assert_eq!(std::fs::read(copy.join("src/mod.lua")).unwrap(), b"-- by hand\nreturn {}");
+    p.mods.eml.iter_mut().for_each(|m| m.enabled = false);
+    let rep = engine_mods::place(&s.dirs, &p, &s.game).unwrap();
+    assert!(!shroudforge::read_mod(&copy).unwrap().enabled, "{rep:?}");
+    assert!(rep.retained.iter().any(|r| r.path == copy && r.off && r.reason.contains("Kiln switched it off")), "{rep:?}");
+}
