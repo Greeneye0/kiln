@@ -122,3 +122,47 @@ open(report, "w").write(json.dumps(rep, indent=2) + "\n")
     assert_eq!(hash::mod_identity(&server_mod).unwrap(), hash::mod_identity(&client_mod).unwrap());
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+/// A recipe of animcook's with a model step for a body of the blocks, and a worn look only the blocks name: the recipe's own
+/// run takes in both, no looks run comes after it, and the mod's own files stay as shipped. What a looks run of an older Kiln
+/// left (its receipt names other bytes) goes with the next cook, so nothing is due at the next start.
+#[test]
+fn a_recipe_of_animcooks_with_model_steps_gets_no_looks_run() {
+    let root = std::env::temp_dir().join(format!("kiln-cli-cook-looks-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (m, game) = (root.join("mod"), root.join("server"));
+    std::fs::create_dir_all(game.join("kiln/state")).unwrap();
+    if !fake(&root, "server", &m) {
+        std::fs::remove_dir_all(&root).unwrap();
+        return;
+    }
+    std::fs::remove_file(m.join("CMakeLists.txt")).unwrap();
+    for d in ["models", "blocks"] {
+        std::fs::create_dir_all(m.join(d)).unwrap();
+    }
+    std::fs::copy(m.join("assets/src/golem.glb"), m.join("models/golem.glb")).unwrap();
+    std::fs::copy(m.join("assets/src/sword.gltf"), m.join("models/hat.gltf")).unwrap();
+    let any = "11111111-0000-4000-8000-000000000001";
+    std::fs::write(m.join("blocks/b.json"), format!(r#"{{ "format": 1, "bodies": {{ "golem": {{ "model": "models/golem.glb" }} }},
+        "wornLooks": {{ "hat": {{ "model": "models/hat.gltf", "attach": "Head", "materials": {{ "*": "{any}" }} }} }} }}"#)).unwrap();
+    std::fs::write(m.join("assets/cook.json"), format!(r#"{{ "format": 1, "tool": "animcook", "steps": [{{ "tool": "modelcook", "op": "model",
+        "gltf": "../models/golem.glb", "skeleton": "golem", "material": "{any}", "name": "models/golem", "stem": "models_golem" }}] }}"#)).unwrap();
+    use kiln_manage::{cook as kc, hash::mod_identity};
+    let said = |o: std::process::Output| {
+        let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+        assert!(o.status.success() && !text.contains("cooking the looks"), "{text}");
+        text
+    };
+    let text = said(cook(&root, &m, &game));
+    assert!(text.contains("model models/hat: skipped") && text.matches("model models/golem: skipped").count() == 1, "{text}");
+    assert!(!m.join("blocks/models_golem.materials.json").exists());
+    let shipped = mod_identity(&m).unwrap();
+    std::fs::remove_dir_all(m.join("assets/cooked")).unwrap();
+    std::fs::write(kc::receipts_dir(&game).join("old.json"), serde_json::json!({ "format": 1, "tool": "modelcook.looks", "mod": m,
+        "recipe": "assets/cook.json", "files": { "cooked/models_golem.bin": "0".repeat(64) } }).to_string()).unwrap();
+    said(cook(&root, &m, &game));
+    assert_eq!(mod_identity(&m).unwrap(), shipped);
+    assert!(kc::check_receipts(&game, &m).1 && !kc::receipts_dir(&game).join("old.json").exists());
+    assert!(said(cook(&root, &m, &game)).contains("up to date"));
+    std::fs::remove_dir_all(&root).unwrap();
+}
