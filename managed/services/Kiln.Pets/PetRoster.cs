@@ -669,7 +669,8 @@ internal sealed partial class PetRoster
     {
         if (p.Body is null || TryRead(p.Body) is not { } r) return;
         if (!r.Exists || r.Lethal) return;
-        if (r.HealthMax > 0)
+        // unchanged: the record's share is the exact one, the body's whole numbers are not (33% of a maximum of 1 is 1 of 1)
+        if (r.HealthMax > 0 && (r.Health != p.Health || r.HealthMax != p.HealthMax))
         {
             p.Health = r.Health;
             p.HealthMax = r.HealthMax;

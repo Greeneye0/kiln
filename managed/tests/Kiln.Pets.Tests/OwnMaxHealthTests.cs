@@ -64,6 +64,18 @@ public sealed class OwnMaxHealthTests : IDisposable
     }
 
     [Fact]
+    public void A_very_small_maximum_does_not_heal_a_pet_that_is_dismissed_with_it()
+    {
+        var pet = Hurt(33);
+        Assert.True(Set(pet.Id, 1).Ok);
+        _t.Step(2);
+        Assert.True(_t.Do(PetRoster.Kind.Dismiss, _t.A, pet.Id).Ok);
+        var r = Set(pet.Id, 100);
+        Assert.True(r.Ok, r.Reason);
+        Assert.Equal((33, 100), (r.Pet!.Health, r.Pet.HealthMax));
+    }
+
+    [Fact]
     public void It_holds_through_dismiss_summon_and_a_restart()
     {
         var pet = Hurt();
