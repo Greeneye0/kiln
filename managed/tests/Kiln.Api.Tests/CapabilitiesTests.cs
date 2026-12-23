@@ -314,7 +314,10 @@ public sealed class CapabilitiesTests : KilnTest
         Assert.False(Capabilities.Is("no.such"));
         Assert.Equal(new Capability("no.such", CapabilityState.Unavailable, CapabilityReason.Unknown,
             "no capability of this name is registered", ""), Capabilities.Get("no.such"));
-        Assert.Equal("no.such is unavailable: no capability of this name is registered (unknown).", Capabilities.Why("no.such"));
+        // a managed service's row (visuals.held_glow in OnLoad) is not there before the service's first use: Why says so
+        Assert.Equal("no.such is unavailable: no capability of this name is registered (unknown). If one of Kiln's managed services " +
+            "has it, it is reported at that service's first use: ask again then.", Capabilities.Why("no.such"));
+        Assert.Equal("kiln.such is unavailable: no capability of this name is registered (unknown).", Capabilities.Why("kiln.such"));
         Assert.Throws<ArgumentNullException>(() => Capabilities.Is(null!));
     }
 
