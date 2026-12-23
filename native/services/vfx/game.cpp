@@ -22,6 +22,7 @@
 
 #include "game.h"
 #include "resource_read.h"
+#include "texture_pool_hook.h"
 #include "game_functions/vfx.g.h"
 #include "game_functions/world.g.h"
 
@@ -434,6 +435,8 @@ public:
         }
         return r.value;
     }
+
+    bool may_hold() const override { return texpool::hold_textures(); }
 
     void preload(const Frame& f, const uint8_t guid[16]) override {
         const uintptr_t sys = sys_of_scene(scene_of(reinterpret_cast<uintptr_t>(f.fxc)));

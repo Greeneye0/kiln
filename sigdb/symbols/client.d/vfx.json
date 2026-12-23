@@ -113,6 +113,33 @@
     },
     "caps/vfx.init_state": {
       "min_votes": 1
+    },
+    "vfx/texture_config.pool": {
+      "min_votes": 1
+    },
+    "vfx/texture_config.skip": {
+      "min_votes": 1
+    },
+    "vfx/texture_config.slots": {
+      "min_votes": 1
+    },
+    "vfx/device.properties": {
+      "min_votes": 1
+    },
+    "vfx/device_properties.memory": {
+      "min_votes": 1
+    },
+    "vfx/device.bindless": {
+      "min_votes": 1
+    },
+    "vfx/ranges.free_head": {
+      "min_votes": 1
+    },
+    "vfx/range_node.range": {
+      "min_votes": 1
+    },
+    "vfx/range_node.next": {
+      "min_votes": 1
     }
   },
   "symbols": {
@@ -374,6 +401,104 @@
           "pattern": "0F B6 8E {caps/vfx.init_state:d32} 85 C9 74"
         }
       ]
+    },
+    "vfx/TextureLoaderCreate": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 20 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 ?? 48 81 EC ?? ?? 00 00 48 8B 01 4C 8B EA 41 B1 08 C6 44 24 20 00 BA ?? ?? 00 00 41 B8 08 00 00 00 4C 8B E1 FF 50 08"
+        }
+      ]
+    },
+    "@vfx/TextureLoaderCreate.config": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/TextureLoaderCreate",
+            "size": 1536
+          },
+          "pattern": "45 8B 45 {vfx/texture_config.slots:d8} 41 0F B6 55 ?? 48 8B 4E ?? E8 {vfx/TextureSlotsAllocate:rel32} 48 89 86 ?? ?? 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "vfx/TextureLoaderCreate",
+            "size": 1536
+          },
+          "pattern": "4D 8B 45 {vfx/texture_config.pool:d8} 33 D2 88 45 ?? 49 8B C0 48 F7 76 ??"
+        },
+        {
+          "scope": {
+            "symbol": "vfx/TextureLoaderCreate",
+            "size": 1536
+          },
+          "pattern": "41 8B 4D {vfx/texture_config.skip:d8} 48 8B C6 89 8E ?? ?? 00 00"
+        }
+      ]
+    },
+    "vfx/TextureLoaderEffectsReturn": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "caps/VfxCreateSystem",
+            "size": 6000
+          },
+          "pattern": "49 8B 84 24 ?? ?? 00 00 48 89 45 ?? 41 8B 84 24 ?? ?? 00 00 89 45 ?? 41 8B 84 24 ?? ?? 00 00 89 45 ?? 44 88 ?? ?? E8 {vfx/TextureLoaderCreate:rel32} 48 89 83 ?? ?? 00 00",
+          "offset": 43
+        }
+      ]
+    },
+    "vfx/GraphicsTextureSettings": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 57 48 83 EC 70 48 8B D9 49 8B F9 48 8B 09 E8 {vfx/GraphicsDeviceProperties:rel32} F2 0F 10 05 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? 0F 10 15 ?? ?? ?? ?? 4C 8B D0 BA 02 00 00 00 F2 0F 11 44 24 30 4C 8B 80 {vfx/device_properties.memory:d32} 4C 3B 01"
+        }
+      ]
+    },
+    "@vfx/GraphicsDeviceProperties.offset": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/GraphicsDeviceProperties",
+            "size": 8
+          },
+          "pattern": "48 8D 81 {vfx/device.properties:d32} C3"
+        }
+      ]
+    },
+    "@vfx/TextureSlotsAllocate.ranges": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/TextureSlotsAllocate",
+            "size": 64
+          },
+          "pattern": "48 81 C1 {vfx/device.bindless:d32} 48 8D 55 ?? 41 B9 01 00 00 00 E8 {vfx/DescriptorRangeAllocate:rel32}"
+        }
+      ]
+    },
+    "@vfx/DescriptorRangeAllocate.free": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/DescriptorRangeAllocate",
+            "size": 336
+          },
+          "pattern": "4C 8B 59 {vfx/ranges.free_head:d8} 33 DB 41 8B F1 41 8B E8 48 8B FA 4C 8B F1 4D 85 DB 0F 84"
+        },
+        {
+          "scope": {
+            "symbol": "vfx/DescriptorRangeAllocate",
+            "size": 336
+          },
+          "pattern": "4D 8B 53 {vfx/range_node.range:d8} 33 D2 41 8B C2 4D 8B C2 F7 F6 49 C1 E8 20"
+        },
+        {
+          "scope": {
+            "symbol": "vfx/DescriptorRangeAllocate",
+            "size": 336
+          },
+          "pattern": "4D 8B 5B {vfx/range_node.next:d8} 4D 85 DB 75"
+        }
+      ]
     }
   },
   "features": {
@@ -479,6 +604,44 @@
         "caps/vfx.pending_bits",
         "caps/vfx.pending_count",
         "caps/vfx.init_state"
+      ]
+    },
+    "vfx.texture_pool": {
+      "symbols": [
+        "caps/VfxCreateSystem",
+        "vfx/TextureLoaderCreate",
+        "@vfx/TextureLoaderCreate.config",
+        "vfx/TextureLoaderEffectsReturn"
+      ],
+      "constants": [
+        "vfx/texture_config.pool",
+        "vfx/texture_config.skip",
+        "vfx/texture_config.slots"
+      ]
+    },
+    "vfx.texture_memory": {
+      "symbols": [
+        "vfx/GraphicsTextureSettings",
+        "vfx/GraphicsDeviceProperties",
+        "@vfx/GraphicsDeviceProperties.offset"
+      ],
+      "constants": [
+        "vfx/device.properties",
+        "vfx/device_properties.memory"
+      ]
+    },
+    "vfx.texture_slots": {
+      "symbols": [
+        "vfx/TextureSlotsAllocate",
+        "@vfx/TextureSlotsAllocate.ranges",
+        "vfx/DescriptorRangeAllocate",
+        "@vfx/DescriptorRangeAllocate.free"
+      ],
+      "constants": [
+        "vfx/device.bindless",
+        "vfx/ranges.free_head",
+        "vfx/range_node.range",
+        "vfx/range_node.next"
       ]
     }
   }

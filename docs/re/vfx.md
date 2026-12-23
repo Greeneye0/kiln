@@ -983,3 +983,31 @@ RE, offline:
 In the running game:
 - A kiln.assets blob under a Keen hash; `bundleId` on mod blobs; first-play latency; whether re-running the enumeration is safe.
 - What the value behind `0x1ad320`'s per-chunk pointer is, which decides when an instance goes.
+
+## 10. The effects' texture pool **[dis] [logs]**
+Addresses are RVAs of client 27410447 (exe `189a2b13…`); the six builds from 26430625 on have the same shape
+(`native/services/vfx/tests/texture_pool_sigdb_test.py`). 26404966 was not checked: no copy of its executable.
+
+- The textures of every effect live in **one device memory allocation**, made with the effects' texture loader
+  (constructor `0x18a0a0`, called from `VfxCreateSystem` at `0x19ab85`). Its settings: config `+0x20` pool bytes (u64),
+  `+0x28` mip levels to leave out, `+0x2c` texture slots; `+0x00` is the device.
+- The values come from the renderer's settings (`+0x58` pool, `+0x60` levels, `+0x50` slots), filled by a table picked by the
+  card's graphics memory (`0xfb740`; table at `0x14057e0`): below 4,596 MiB **80 MiB with one level left out**, else
+  **256 MiB** at full size. **512 slots** (written at `0x859b2a`). A larger card does not get a larger pool.
+- The game's 1,611 effects name 147 textures: 256.4 MiB at full size, 64.1 at half. The pool is made for the game alone.
+- No room: the loader logs `[graphics] Could not create texture '<name>'` (`0x18ca6d`; the offset allocator of the pool,
+  loader `+0x30`, said no) and the record keeps its error (`+0x38` = 14) **as long as anyone holds it** (references `+0x34`;
+  freed at `0x189c30`). A texture is only made when its record is new (acquire `0x18b020` -> create `0x18c6d0`), so room that
+  appears later does not heal a record that is still held. Effects that are not playing keep their textures until the game
+  evicts them.
+- The allocation itself (`0x18a535`) can fail: the constructor then logs `failed to allocate texture loader device memory`,
+  cleans up and returns null. Such a loader serves no effect texture at all.
+- A second loader of the same kind exists (`0x104b8b`, fixed 128 MiB and 512 slots, not the effects'; whose it is was not
+  traced). Its call and the effects' are the constructor's only two.
+- The slots are a range of bindless descriptors (device `+0x8d0`, `+0x8c8` on 26430625; a free list of `{u32 offset, u32 count}`
+  nodes, head `+0x50`, next `+0x8`, range `+0x10`). The loader's tables are all sized from the config's slot count.
+- Graphics memory: `*(u64*)(device + 0x280 + 0x188)`.
+
+kiln.vfx (`texture_pool.h`, `texture_pool_hook.cpp`) hooks the constructor, and only for the effects' call writes a pool that
+holds the mods' textures too, and more slots when a free descriptor range is there. When the game cannot allocate it, smaller
+pools are tried, the last one the game's own. Nothing of this was seen in a running game yet.
