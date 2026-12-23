@@ -200,6 +200,27 @@ public sealed class TakeBodyTests : IDisposable
         Assert.Empty(World.Bodies);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_creature_held_for_one_pet_is_not_adopted_as_another(bool keepBody)
+    {
+        var pet = Owned();
+        Creature();
+        World.HoldSteps = 3;
+        var first = Into(pet);
+        _t.Step(1);
+        var second = _t.Run(_t.Roster.Submit(new PetRoster.Op
+        {
+            Kind = PetRoster.Kind.Adopt, OperationId = Guid.NewGuid(), OwnerKey = _t.A, Who = _t.Who(_t.A), Definition = "mod-a:wolf",
+            Target = new EntityRef(new EntityId(Wild), 1), Adopt = new PetAdoptOptions { KeepBody = keepBody }, Payload = "adopt",
+        }));
+        Assert.StartsWith("Busy", second.Reason);
+        Assert.Empty(World.Removed);
+        Assert.True(_t.Run(first).Ok);
+        Assert.Equal(pet, Assert.Single(_t.Roster.Of(_t.A)).Id);
+    }
+
     // ---- Adopt, keeping the body ----
 
     [Fact]

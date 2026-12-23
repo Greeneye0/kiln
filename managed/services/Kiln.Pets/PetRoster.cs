@@ -1330,7 +1330,7 @@ internal sealed partial class PetRoster
         var options = op.Adopt ?? new PetAdoptOptions();
         if (SourceProblem(op.Target, def, creature, out var src) is { } problem)
             Complete(op, false, problem, null);
-        else if (_taking.Any(t => t.Op.Target.Id == op.Target.Id))
+        else if (_taking.Any(t => t.Op.Target.Id == op.Target.Id) || _pets.Values.Any(x => x.Running?.Held?.Creature.Id == op.Target.Id))
             Complete(op, false, "Busy: the creature is being taken already", null);
         else if (options.KeepBody)
             AdoptInBody(op, def, creature, owner, src, options);
