@@ -98,6 +98,12 @@ public static partial class Water
         Ensure(); CheckBox(box); return await Run(box, Options(options), Mode.Fill, default, 0, 0);
     }
     /// <summary>Clears water inside the box with the game's altar operation, sliced by column. Since 0.2.0-dev.32.17.</summary>
+    /// <remarks>Water flows while a multi-tick clear sweeps across a large pool, so one pass can leave water that flowed
+    /// into already-cleared columns (repeat until dry) and the game's simulation loses volume while water moves and
+    /// spreads. Because the game's clear returns no removed volume, Kiln records each column from its pre-clear sample
+    /// (quantized downward in ~1.6 cm / 8-of-256-cell steps); across a large multi-pass drain, simulation loss and
+    /// sampling precision together can leave an undo restoring noticeably less water than the pool started with (up to
+    /// about 11% on a 30 m pool drained over several passes).</remarks>
     [TickThreadOnly, RequiresCapability("build.water")]
     public static async Task<WaterResult> Clear(CellBox box, WaterOptions? options = null)
     {

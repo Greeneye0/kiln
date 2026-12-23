@@ -227,7 +227,13 @@ their water unchanged for 40 minutes). Nothing makes water stay inside the selec
 a clear; Kiln save boxes do not disable the game's keep-lake-level rule. `Water.BehaviourOf(material)` reads the
 current resource by enum name. Unknown data returns `Unknown`. See [water boot settings](../modding/resource-patches.md#water-settings).
 `Water.Column(x, z, yMin, yMax)` samples cells in the half-open height interval. Samples are stored in 1/256-cell units,
-but the underlying `Queries.WaterDepth` has about 2 cm precision: these are estimates, not an exact layer decoder.
+but the underlying `Queries.WaterDepth` steps down in ~1.6 cm (8-of-256-cell) increments: these are estimates, not an
+exact layer decoder. A full top cell reads 249 of 256 units (about 0.03 cell short per column), and a re-pour of that
+sampled amount reads 241 on the next check. On a large pool, `Water.Clear` sweeps column by column over multiple ticks
+while live water flows back into already-cleared columns (draining a wide pool can take several passes). Because the
+game's clear returns no removed volume, Kiln records each column from its pre-clear sample, and the game's own water
+simulation also loses volume while water moves and spreads; across a multi-pass drain of a large pool (30 m wide over
+4 passes), undo can restore up to about 11% less water than the pool started with.
 
 `WaterOptions` carries `Actor`, `Flags`, `Transaction`, `Journal`, `Label`, `LoadTimeout`, `ColumnsPerStep` and
 `BasePermission`. Pours never use the game's sphere fill: in a lab it added 2 or 3 of 10 cells.
@@ -298,7 +304,12 @@ the available recorded volume and preserves conflicts;
 `UndoResult.WaterRestored` and `WaterMissing` are in full-cell volumes. Missing water of at least 1% of what the edit
 recorded, or of a cell, makes `Complete` false with “some water had flowed or drained away since”, and so does nothing
 restored of recorded water (a small pour that flowed away). Less is within the sampling's precision (a full basin's
-sampled top cell can read 248 of 256 units) and still counts as complete, `WaterMissing` saying how much. Recorded reversal credit is capped to the operation's actual reported
+sampled top cell reads 249 of 256 units) and still counts as complete, `WaterMissing` saying how much. On small fills
+(such as 2×2×1 or 2×2×2 cells), that per-column sampling gap (~0.03 cell per top cell, ~0.11 cell across 4 columns)
+exceeds 1% of the fill and marks `Complete` false even when undo dries the area; on large multi-tick fills or drains,
+the 1-cell threshold and live flow loss can mark `Complete` false even when the shortfall is small. Inspect
+`Refusal`, `WaterRestored`, `WaterMissing` and `Reason` rather than treating `Complete == false` on a water edit as a
+failed undo. Recorded reversal credit is capped to the operation's actual reported
 volume: water flowing into an after-sample must not make undo remove more than the edit poured. Redo contains only the part undo actually restored. History is
 session-only and water undo is best effort, not an exact rewind of a flowing simulation.
 

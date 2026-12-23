@@ -34,7 +34,12 @@ public sealed record JournalInfo(long Id, string Owner, string Label, BuildEditK
 /// <param name="CellsKept">Conflicting cells left alone.</param>
 /// <param name="PropsRemoved">Props removed by this reversal.</param>
 /// <param name="PropsRestored">Props restored by this reversal.</param>
-/// <param name="Complete">All changes succeeded without conflicts.</param>
+/// <param name="Complete">All changes succeeded without conflicts. For water edits, live simulation flow and sampling
+/// precision (~2 cm, 8 of 256 cell units) mean water can settle or lose volume while flowing or draining; any shortfall
+/// of at least 1% of recorded water or 1 full cell (or nothing restored of recorded water) sets <see cref="Complete"/>
+/// to false even when the area is visually dry or refilled. Check <see cref="WaterRestored"/>,
+/// <see cref="WaterMissing"/>, <see cref="Refusal"/> and <see cref="Reason"/> rather than treating false as a failed
+/// undo.</param>
 public sealed record UndoResult(long Id, string Label, long CellsRestored, long CellsKept, int PropsRemoved, int PropsRestored,
     bool Complete)
 {
