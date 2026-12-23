@@ -1,0 +1,49 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "kiln.npcai: how far a foe sees one player or creature (FoeSight, since 0.2.0-dev.33.28). Shared with the client, for worlds a client hosts. Evidence: docs/re/npc-internals.md 3.8.",
+  "symbols": {
+    "npcai/SightRange": {
+      "comment": "since 0.2.0-dev.33.28: enemy_combat_targets' gather by sight, once for each foe and each candidate near it, where the candidate's sight distance is finished: xmm2 holds it with the template's range, water, night, the world's perception setting, sneaking and knownTargetsRangeFactor (+0x1f4, only for an alarmed one) in it, ebx the candidate, r12b 1 when this foe is alarmed about it already. The tap at +18 is where both ways meet, before the call that tests distance and angle (server 0x1423ab, client 0x384d2b on 27410843 / 27410447)",
+      "find": [
+        {
+          "pattern": "45 84 E4 74 0D 48 8B 44 24 ?? F3 0F 59 90 F4 01 00 00 ?? 8B ?? ?? 4C 8D 4D ?? F2 0F 10 44 24 ??",
+          "offset": 18
+        }
+      ]
+    },
+    "@npcai/SightRange.context": {
+      "comment": "the same function reads its ProgramContext back from its frame (npcai/sight.context, from rbp); the second strategy is 26430253 / 26430625",
+      "find": [
+        {
+          "scope": {
+            "symbol": "npcai/SightRange",
+            "size": 768
+          },
+          "pattern": "4C 8B BD {npcai/sight.context:d32} 4D 8B C5 49 8B CF 48 8B D6 E8"
+        },
+        {
+          "scope": {
+            "symbol": "npcai/SightRange",
+            "size": 768
+          },
+          "pattern": "48 8B BD {npcai/sight.context:d32} 44 0F 2F 44 08 04"
+        }
+      ]
+    }
+  },
+  "features": {
+    "npcai.sight": {
+      "comment": "since 0.2.0-dev.33.28: a mod scales how far foes that are not alarmed yet see one player or creature (FoeSight). One register written, only for an entity a mod set; nothing hooked until a mod sets one.",
+      "symbols": [
+        "npcai/SightRange",
+        "spawn/DestroyEntity"
+      ],
+      "constants": [
+        "npcai/sight.context",
+        "world.storage",
+        "storage.kind"
+      ]
+    }
+  }
+}

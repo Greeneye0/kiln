@@ -4,7 +4,12 @@
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/npcai.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
     "native/core/abi/services/kiln_npcai.h:1-10": "/* SPDX-License-Identifier",
-    "native/services/npcai/npcai.cpp:340-353": "const char* const kNames",
-    "native/services/npcai/npcai.cpp:352": "if (gf::npcai::factionHostile"
+    "native/services/npcai/npcai.cpp:352-365": "const char* const kNames",
+    "native/services/npcai/npcai.cpp:364": "if (gf::npcai::factionHostileValue",
+    "native/services/npcai/npcai.cpp:453": "void on_sight(SightTap",
+    "native/services/npcai/npcai.cpp:459": "if (g_sight_gate.owns",
+    "native/services/npcai/npcai.cpp:476": "g_sight_sub = SightTap",
+    "native/services/npcai/npcai.cpp:876": "KilnResult KILN_CALL sight_set",
+    "sigdb/symbols/server.d/npcai-sight.json:6": "\"npcai/SightRange\": {"
   }
 }

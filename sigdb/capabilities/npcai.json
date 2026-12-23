@@ -14,12 +14,12 @@
         {
           "symbol": "npcai/FactionHostile",
           "mode": "steer",
-          "at": "native/services/npcai/npcai.cpp:352"
+          "at": "native/services/npcai/npcai.cpp:364"
         },
         {
           "symbol": "npcai/FactionFriend",
           "mode": "steer",
-          "at": "native/services/npcai/npcai.cpp:352"
+          "at": "native/services/npcai/npcai.cpp:364"
         }
       ],
       "writes": [
@@ -32,7 +32,7 @@
             "npcai/FactionFriendOpt",
             "npcai/FactionFriendValue"
           ],
-          "at": "native/services/npcai/npcai.cpp:340-353"
+          "at": "native/services/npcai/npcai.cpp:352-365"
         }
       ],
       "api": [
@@ -41,7 +41,44 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_npcai.h:1-10",
-        "native/services/npcai/npcai.cpp:340-353"
+        "native/services/npcai/npcai.cpp:352-365"
+      ],
+      "confidence": "checked"
+    },
+    "npcai.sight": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.npcai",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "npcai/SightRange",
+          "mode": "steer",
+          "at": "native/services/npcai/npcai.cpp:476"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the distance (xmm2) from which a foe that isn't alarmed about a candidate yet sees it, times what mods set for that candidate",
+          "via": [
+            "npcai/SightRange"
+          ],
+          "constants": [
+            "npcai/sight.context"
+          ],
+          "at": "native/services/npcai/npcai.cpp:459"
+        }
+      ],
+      "api": [
+        "FoeSight"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/npcai-sight.json:6",
+        "native/services/npcai/npcai.cpp:453",
+        "native/services/npcai/npcai.cpp:876"
       ],
       "confidence": "checked"
     }

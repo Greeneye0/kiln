@@ -35,4 +35,14 @@ public sealed class BlocksContractTests : ContractTest
         AssertRequires(Method(typeof(Factions), "Between", typeof(EntityId), typeof(EntityId)), "kiln.npcai");
         AssertHas<TickThreadOnlyAttribute>(Method(typeof(Factions), "Between", typeof(EntityId), typeof(EntityId)));
     }
+
+    [Fact]
+    public void FoeSight_names_its_capability_and_only_Set_throws_without_kiln_npcai()
+    {
+        var set = Method(typeof(FoeSight), "Set", typeof(EntityId), typeof(double), typeof(double));
+        AssertRequires(set, "npcai.sight");
+        AssertHas<TickThreadOnlyAttribute>(set);
+        Assert.False(FoeSight.Available);
+        Assert.Equal(new FoeSightFactor(), FoeSight.Of(new EntityId(1)));
+    }
 }

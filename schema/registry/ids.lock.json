@@ -26736,6 +26736,39 @@
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []
+        },
+        "npcai.sightRange": {
+          "id": 672,
+          "since": "0.1.46",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "npcai/SightRange",
+          "modes": [],
+          "taps": [
+            "seenFrom"
+          ],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "seenFrom",
+              "mode": "modify",
+              "checked": false,
+              "reads": [
+                "seen:u32@rbx",
+                "alarmed:u8@r12b",
+                "frameBase:opaquePtr@rbp",
+                "distance:f32@xmm2"
+              ],
+              "writes": [
+                "distance:f32@xmm2"
+              ]
+            }
+          ]
         }
       },
       "retired": {},

@@ -250,6 +250,7 @@ internal static class AiRuntime
     {
         var t = AiNative.T;
         if (t != null) t->OwnerRelease(AiNative.Owner(mod));
+        AiNative.ReleaseSight(mod);
         lock (Gate)
         {
             Watched.Remove(mod);
