@@ -108,7 +108,7 @@
     "managed/services/Kiln.Blocks/World/UpgradeStations.cs:168-185": "/// <summary>The row",
     "managed/services/Kiln.Blocks/World/UpgradeStations.cs:249": "try { task = Items.UpgradeRarity",
     "managed/services/Kiln.Saves/InstanceCapabilities.cs:1-60": "// SPDX-License-Identifier",
-    "managed/services/Kiln.Saves/InstanceStore.cs:294": "internal const string Capability",
+    "managed/services/Kiln.Saves/InstanceStore.cs:309": "internal const string Capability",
     "managed/services/Kiln.Saves/InstanceSync.cs:805-837": "internal static void ReportCapability",
     "managed/services/Kiln.Saves/InstanceSynced.cs:143": "internal const string",
     "managed/services/Kiln.World/WorldConcurrent.cs:337-361": "public static ConcurrentRead<ConcurrentEntity",

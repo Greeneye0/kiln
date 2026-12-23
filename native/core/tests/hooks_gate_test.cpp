@@ -949,7 +949,12 @@ void test_patches(const Mod& mod) {
     check(H->unpatch(h1) == KILN_OK && code[0] == 0, "unpatch restores it as before");
     turn();
     check(has(report(), "\"outcome\":\"unpatched\""), "...and its raw entry closes, unpatched");
+    const uint8_t lower[2] = {0x11, 0x11}, upper[2] = {0x22, 0x22};
+    KilnHandle h3 = 0, h4 = 0;
+    check(mod.patch(H, o, p + 16, lower, 2, &h3) == KILN_OK && mod.patch(H, o, p + 16, upper, 2, &h4) == KILN_OK && code[16] == 0x22,
+          "a second patch of the same bytes by the same owner");
     check(H->revoke_owner(o) == KILN_OK && code[8] == 0, "revoke_owner restores the rest");
+    check(code[16] == 0 && code[17] == 0, "...newest first: the bytes from before both patches, not the first one's");
     turn();
     check(has(report(), "\"outcome\":\"restored\""), "...closed, restored");
     // a RAW_PATCH of game code through kiln.gate (a generation-1 owner): restored when its owner retires

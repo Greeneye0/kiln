@@ -5,13 +5,17 @@ import { parse } from "jsonc-parser";
 import { Catalog, CatalogEntry } from "./catalog";
 
 export const VFX_LIMITS = {
-  vfx: { capacity: 2048, game: 1611 },
+  // capacity: the table the game makes; larger: the one Kiln can make it make (native/services/vfx/expand.h)
+  vfx: { capacity: 2048, larger: 4096, game: 1611 },
   meshes: { capacity: 1024, game: 655 },
   meshBytes: { capacity: 17_825_792, game: 17_789_548, margin: 16_384 },
   sounds: { capacity: 16, game: 6 },
   quadBytes: 140,
   entries: 55,
 };
+
+/** The Kiln that makes the game's table larger. */
+export const VFX_LARGER_SINCE = "0.2.0-dev.33.29";
 
 export type VfxPlace =
   | { kind: "reference"; holder: (string | number)[] }
@@ -136,8 +140,10 @@ export function budgetLines(need: VfxNeed, gameVfx?: number): string[] {
   const game = gameVfx && gameVfx > 0 ? gameVfx : l.vfx.game;
   const bytes = need.meshes.size * l.quadBytes;
   const room = l.meshBytes.capacity - l.meshBytes.game - l.meshBytes.margin;
+  const own = l.vfx.capacity - game;
   return [
-    `VFX: ${n(need.blocks.size)} of the ${n(l.vfx.capacity - game)} left for all mods (${n(l.vfx.capacity)}, the game uses ${n(game)})`,
+    `VFX: ${n(need.blocks.size)} of the ${n(l.vfx.larger - game)} left for all mods (${n(l.vfx.larger)}, the game uses ${n(game)})`,
+    ...(need.blocks.size > own ? [`More than ${n(own)} VFX needs Kiln ${VFX_LARGER_SINCE} or newer`] : []),
     `Meshes: ${n(need.meshes.size)} of ${n(l.meshes.capacity - l.meshes.game)}`,
     `Mesh memory: ${n(bytes)} of ${n(room)} bytes`,
     `Sounds in VFX: ${n(need.sounds.size)} of ${n(l.sounds.capacity - l.sounds.game)}`,
@@ -149,7 +155,7 @@ export function overBudget(need: VfxNeed, gameVfx?: number): boolean {
   const l = VFX_LIMITS;
   const game = gameVfx && gameVfx > 0 ? gameVfx : l.vfx.game;
   return (
-    need.blocks.size > l.vfx.capacity - game ||
+    need.blocks.size > l.vfx.larger - game ||
     need.meshes.size > l.meshes.capacity - l.meshes.game ||
     need.meshes.size * l.quadBytes > l.meshBytes.capacity - l.meshBytes.game - l.meshBytes.margin ||
     need.sounds.size > l.sounds.capacity - l.sounds.game

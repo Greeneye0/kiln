@@ -54,8 +54,7 @@ internal static partial class Compiler
         var mod = ctx.Mod;
         var name = handle.Name;
         var guid = handle.Guid;
-        var status = VfxNative.BuildStatusJson();
-        if (status == null)
+        if (StartRefusals(mod) is not { } refused)
         {
             // Nothing is built on this side. What would overflow a client's game is still the author's to hear.
             if (handle.Block.Replaces != null) return VfxBlockStatus.NotHere;
@@ -72,7 +71,7 @@ internal static partial class Compiler
             }
             return VfxBlockStatus.NotHere;
         }
-        foreach (var refused in VfxRefusals(status, mod.Id)) throw new BlockError(ctx.Block, null, refused);
+        if (refused.Count > 0) throw new BlockError(ctx.Block, null, refused[0]);
 
         var document = $"{{\"format\":1,\"mod\":{JsonSerializer.Serialize(mod.Id)},\"dir\":{JsonSerializer.Serialize(BlocksBridge.ModDirectory(mod.Id))},\"materials\":{{{JsonSerializer.Serialize(name)}:{blockJson}}}}}";
         var report = VfxNative.DefineJson(document, mod.Owner) ?? "";
@@ -83,8 +82,7 @@ internal static partial class Compiler
         if (result == VfxBlockStatus.Pending)
             low.AfterCommit(() =>
             {
-                var (text, toast) = VfxNative.PendingNote("material", name, mod.Id,
-                    VfxNative.BakedNames(BlocksBridge.ModDirectory(mod.Id), mod.Id).Contains($"materials/{name}"));
+                var (text, toast) = VfxNative.PendingNote("material", name, mod.Id, IsBaked(mod, $"materials/{name}"));
                 lock (mod.Warnings)
                     if (!mod.Warnings.Contains(text)) mod.Warnings.Add(text);
                 mod.ReportDirty = true;

@@ -481,6 +481,24 @@ void cook_tests() {
         const Cooked c = cook(std::string(R"({"particles":[)") + bad + "]}", kvb::CookOptions{});
         CHECK(has(c.r.errors, "particles[0].spinAxis"));
     }
+    // Past the table's room a mod goes whole, is said once and takes no part of the data store's share: the store is made
+    // for the effects that are really served.
+    {
+        std::vector<kvb::ModInput> mods(3);
+        const char* effects[3] = {R"("one":{"particles":[{"burst":1}]})",
+                                  R"("two":{"particles":[{"burst":1}]},"three":{"particles":[{"burst":1}]})",
+                                  R"("four":{"particles":[{"burst":1}]})"};
+        for (size_t i = 0; i < mods.size(); ++i) {
+            mods[i].id = std::string(1, static_cast<char>('a' + i)), mods[i].side = "client", mods[i].clients = "mod";
+            mods[i].documents.emplace_back("blocks/a.json", std::string(R"({"format":1,"vfx":{)") + effects[i] + "}}");
+        }
+        kvb::CookOptions full;
+        full.capacity.vfx = full.game.vfx + 2;
+        const auto r = kvb::cook_mods(mods, full);
+        CHECK(r.used_vfx == 2 && r.effect_data.size() == 2 && r.refused_mods.size() == 1 && r.mod_errors.count("b") &&
+              r.mod_errors.at("b").size() == 1);
+        for (const auto& e : r.effect_data) CHECK(e.mod != "b");
+    }
     // One effect, two missing particles with different fallback choices and a known sibling. On the next start the
     // same definition uses the carried model without needing the fallback files or another registration.
     {

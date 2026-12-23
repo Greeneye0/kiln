@@ -62,7 +62,7 @@ public sealed class EndphaseClientCheckMod : Mod
                 break;
             }
             case "spawn":
-                _ = Spawned(c, me, Template(c.ArgOrDefault(1) ?? "villager"), 1, _ => { });
+                _ = Spawned(c, me, Template(c.ArgOrDefault(1) ?? "villager"), 1, _ => { }, "");
                 break;
             case "crowd":
             {
@@ -70,8 +70,7 @@ public sealed class EndphaseClientCheckMod : Mod
                 _ = Spawned(c, me, Template(c.ArgOrDefault(2) ?? "villager"), n, e =>
                 {
                     if (Visuals.OverlayAvailable) Visuals.SetOverlay(e, Layer("splash", 1f, 1f));
-                });
-                Say(c, $"{n} characters with an overlay. Read the frame time now, then /look sweep and read it again.");
+                }, Visuals.OverlayAvailable ? " with an overlay. Read the frame time now, then /look sweep and read it again." : ", without overlays: they are unavailable here.");
                 break;
             }
             case "sweep":
@@ -216,18 +215,18 @@ public sealed class EndphaseClientCheckMod : Mod
     private static string Template(string kind) => kind.ToLowerInvariant() switch
     {
         "wolf" => "Enemy_Wildbeast_Wolf_earlygame",
-        "villager" => "NPC_Townsfolk_Male_Villager_08_fisher_Trader",
+        "villager" => "NPC_Workshop_Fisher_Trader",
         "vukah" => "Enemy_Vukah_Melee",
         "goat" => "Animal_Wildlife_T1_Goat_AG2",
         _ => kind,
     };
 
-    private async Task Spawned(CommandContext c, EntityId me, string template, int n, Action<EntityId> then)
+    private async Task Spawned(CommandContext c, EntityId me, string template, int n, Action<EntityId> then, string seen)
     {
+        var made = 0;
         try
         {
             var (at, _) = Ahead(me, 4);
-            var made = 0;
             for (var i = 0; i < n; i++)
             {
                 var spot = new WorldPosition(at.X + (i % 8 - 3.5 * Math.Min(1, n - 1)) * 1.2, at.Y + 0.1, at.Z + (i / 8) * 1.5);
@@ -236,11 +235,12 @@ public sealed class EndphaseClientCheckMod : Mod
                 made++;
                 then(e);
             }
-            Log.Info($"endcheck: spawned {made} {template}");
+            Say(c, $"{made} {template}{seen}");
         }
         catch (Exception e)
         {
-            Log.Warn($"endcheck: {template}: stopped at {e.GetType().Name}: {e.Message}");
+            Log.Warn($"endcheck: {template}: {made} of {n}, then {e.GetType().Name}: {e.Message}");
+            c.Reply($"{made} of {n} {template}, then it stopped: {e.Message}");
         }
     }
 

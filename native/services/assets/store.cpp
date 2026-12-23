@@ -427,6 +427,26 @@ std::atomic<uint32_t> g_vfx_capacity{2048};
 bool g_vfx_known = false, g_vfx_ready_started = false;
 std::string g_vfx_why = "original VFX census not initialized";
 VfxKeys g_vfx_stock, g_vfx_lifetime;  // bound additions hold room for the rest of the game process
+// Every distinct key that holds a slot (stock, the game's list, lifetime, waiting additions), kept so that thousands of puts
+// cost thousands of lookups. A new addition is inserted; anything that can take one away only marks it for a rebuild.
+VfxKeys g_vfx_held;
+std::vector<Key> g_vfx_held_game;  // the game list it was built from
+bool g_vfx_held_stale = true;
+std::unordered_set<std::string> g_vfx_mod_names;  // interned for Served::mod; never erased
+// The listing limit (vfx_listing): read without a lock by the type-list hook.
+std::atomic<uint32_t> g_vfx_listed{2048};
+std::atomic<bool> g_vfx_live{false};
+// kiln.vfx's answer for a larger table (set_room_request): asked once, with no store lock held.
+using VfxRoomFn = uint32_t(KILN_CALL*)(void*, uint32_t);
+KilnOwner g_vfx_room_owner = 0;
+VfxRoomFn g_vfx_room_fn = nullptr;
+void* g_vfx_room_user = nullptr;
+bool g_vfx_room_asked = false;
+std::mutex g_vfx_ask_mu;  // held across the call, so that a second caller waits for the answer; taken before g_mu
+thread_local bool t_vfx_asking = false;
+std::mutex g_vfx_req_mu;  // the two maps below; taken alone, under g_mu or under a view's merged_mu
+std::set<std::string> g_vfx_required;
+std::map<KilnOwner, std::string> g_vfx_owner_mods;
 // Keys put with KILN_ASSET_PUT_PIN, and the owner that pinned each: process-lived. A pinned key's item is the only item of that key (a
 // pin is refused while another owner has one) and stays: no put, no removal and no revert_owner takes it, the pinning owner's included.
 std::unordered_map<Key, KilnOwner, KeyHash> g_pinned;
@@ -483,18 +503,37 @@ VfxKeys vfx_reserved_locked() {
     return held;
 }
 
-bool vfx_room_locked(const Key& k, uintptr_t S, std::string* why) {
-    if (!g_vfx_known) { *why = g_vfx_why; return false; }
-    VfxKeys all = g_vfx_stock;
-    if (S) {
-        std::vector<Key> original;
-        if (!game_vfx_keys(S, &original)) { *why = "original VFX type enumeration unreadable"; return false; }
-        all.insert(original.begin(), original.end());
+const VfxKeys& vfx_held_locked(const std::vector<Key>& game) {
+    if (g_vfx_held_stale || game != g_vfx_held_game) {
+        g_vfx_held = vfx_reserved_locked();
+        g_vfx_held.insert(g_vfx_stock.begin(), g_vfx_stock.end());
+        g_vfx_held.insert(game.begin(), game.end());
+        g_vfx_held_game = game;
+        g_vfx_held_stale = false;
     }
-    const VfxKeys held = vfx_reserved_locked();
-    all.insert(held.begin(), held.end());
-    all.insert(k);
-    if (all.size() <= g_vfx_capacity.load()) return true;
+    return g_vfx_held;
+}
+
+// The game's own VFX list, read once for a put or a bind pass. S 0: the game has none yet.
+struct GameVfx {
+    bool read = false, ok = false;
+    std::vector<Key> keys;
+    VfxKeys set;
+    bool load(uintptr_t S) {
+        if (read) return ok;
+        read = true;
+        ok = !S || game_vfx_keys(S, &keys);
+        if (!ok) keys.clear();
+        set.insert(keys.begin(), keys.end());
+        return ok;
+    }
+};
+
+bool vfx_room_locked(const Key& k, uintptr_t S, GameVfx& game, std::string* why) {
+    if (!g_vfx_known) { *why = g_vfx_why; return false; }
+    if (!game.load(S)) { *why = "original VFX type enumeration unreadable"; return false; }
+    const VfxKeys& held = vfx_held_locked(game.keys);
+    if (held.size() + (held.count(k) ? 0 : 1) <= g_vfx_capacity.load()) return true;
     *why = "VFX capacity exhausted (stock, other loaders and reserved additions)";
     return false;
 }
@@ -506,7 +545,7 @@ void vfx_refusal(KilnOwner owner, const Key& k, const std::string& why) {
 
 void queue_omission_locked(ResItem& it, const std::string& why, std::vector<ResourceOmission>* reports) {
     if (std::find(it.omissions.begin(), it.omissions.end(), why) != it.omissions.end()) return;
-    reports->push_back({it.owner, it.key, it.mod, why});
+    reports->push_back({it.owner, it.key, it.mod, why, false, it.replaces});
     it.omissions.push_back(why);
 }
 
@@ -536,7 +575,7 @@ void rebuild_content_locked(bool admitting = false) {
     }
 }
 
-void bind_item_locked(ResItem& it, uintptr_t S, std::vector<ResourceOmission>* reports) {
+void bind_item_locked(ResItem& it, uintptr_t S, GameVfx& game, std::vector<ResourceOmission>* reports) {
     if (it.bound || !S) return;
     it.vfx_refused = false;
     if (std::exchange(it.replaces, false)) it.is_new = false, it.handle = 0;  // another owner's handle, not one it serves
@@ -562,20 +601,20 @@ void bind_item_locked(ResItem& it, uintptr_t S, std::vector<ResourceOmission>* r
         }
         if (it.key.type == kVfxType) {
             std::string why;
-            std::vector<Key> original;
             // A failed key lookup must never turn an original resource into a synthetic alias.
             if (g_vfx_stock.count(it.key)) why = "stock VFX key could not bind to its original handle";
-            else if (!game_vfx_keys(S, &original)) why = "original VFX type enumeration unreadable";
-            else if (std::find(original.begin(), original.end(), it.key) != original.end())
-                why = "other-loader VFX key could not bind to its original handle";
-            else vfx_room_locked(it.key, S, &why);
+            else if (!game.load(S)) why = "original VFX type enumeration unreadable";
+            else if (game.set.count(it.key)) why = "other-loader VFX key could not bind to its original handle";
+            else vfx_room_locked(it.key, S, game, &why);
             if (!why.empty()) {
                 queue_omission_locked(it, why, reports);
                 it.bound = true, it.is_new = false, it.handle = 0;
                 it.vfx_refused = true;
+                g_vfx_held_stale = true;  // its reservation goes
                 return;
             }
             g_vfx_lifetime.insert(it.key);
+            if (!g_vfx_held_stale) g_vfx_held.insert(it.key);
         }
         it.is_new = true;
         it.handle = kSynthBase + g_next_synth++;
@@ -584,7 +623,8 @@ void bind_item_locked(ResItem& it, uintptr_t S, std::vector<ResourceOmission>* r
 }
 
 void bind_resources_locked(uintptr_t S, std::vector<ResourceOmission>* reports) {
-    for (auto& it : g_items) bind_item_locked(it, S, reports);
+    GameVfx game;
+    for (auto& it : g_items) bind_item_locked(it, S, game, reports);
     touch();
 }
 
@@ -597,7 +637,13 @@ void reindex_locked() {
 void add_served(ResSnap* s, const ResItem& it, const ResSnap* known) {
     // What the game does not get (skipped, a refused VFX) must not be read or served, nor hide what is served for the key.
     if (it.skipped || (it.key.type == kVfxType && !it.handle)) return;
-    const Served sv{it.bytes, it.size, it.handle, it.is_new, it.registration, it.gen};
+    Served sv{it.bytes, it.size, it.handle, it.is_new, it.registration, it.gen};
+    if (it.key.type == kVfxType) {
+        // an override of another owner's VFX (replace_made_locked) takes no place in the game's list: the place stays that owner's
+        const auto made = it.replaces ? s->keys.find(it.key) : s->keys.end();
+        if (made != s->keys.end()) sv.owner = made->second.owner, sv.mod = made->second.mod;
+        else sv.owner = it.owner, sv.mod = &*g_vfx_mod_names.insert(it.mod).first;
+    }
     // the last bound item of a key is served, a generation-1 one over every generation-0 one (two stacks, owner Q1)
     auto serve = [&](Served& at, bool fresh) {
         if (fresh || sv.generation >= at.generation) at = sv;
@@ -780,9 +826,11 @@ void put_resource_copy_locked(KilnOwner owner, const Key& k, const uint8_t* copy
             it.skipped = false, it.skip_why.clear();
             it.ctx = std::move(ctx);
             it.gen = gen;
+            if (k.type == kVfxType) g_vfx_held_stale = true;  // it may hold a slot now that it did not, or no longer
             return;
         }
     at.push_back(g_items.size());
+    if (k.type == kVfxType && !(flags & KILN_ASSET_PUT_OVERRIDE) && !g_vfx_held_stale) g_vfx_held.insert(k);
     ResItem it{owner, k, copy, len, flags};
     it.mod = std::move(origin);
     it.registration = ++g_next_resource_registration;
@@ -858,7 +906,11 @@ Reverted revert_owners_locked(const std::vector<KilnOwner>& owners) {
         return n - v.size();
     };
     Reverted r;
-    r.resources = re(g_items, [&](const ResItem& it) { return of(it.owner) && !g_pinned.count(it.key); });
+    r.resources = re(g_items, [&](const ResItem& it) {
+        if (!of(it.owner) || g_pinned.count(it.key)) return false;
+        if (it.key.type == kVfxType) g_vfx_held_stale = true;
+        return true;
+    });
     r.blobs = re(g_blobs, [&](const BlobItem& b) { return of(b.owner); });
     for (auto& i : g_iconv)
         if (of(i.owner)) i.state->store(KILN_ICON_NONE);
@@ -883,6 +935,7 @@ void drain_retired_locked() {
         g_retire_due.store(false);
     }
     if (owners.empty()) return;
+    if (std::find(owners.begin(), owners.end(), g_vfx_room_owner) != owners.end()) g_vfx_room_fn = nullptr;
     const Reverted r = revert_owners_locked(owners);
     for (const KilnOwner o : owners)
         LOGD("assets: owner %llu was revoked: its registrations are taken off", static_cast<unsigned long long>(o));
@@ -920,23 +973,99 @@ void cleanup_worker() {
 
 }  // namespace
 
+// Only the registration that was left out, while it is still the live one: not a replacement's, not a retry's. And with it every
+// other item served under its handle: the resource made and the overrides of it are one VFX.
+static void queue_current_locked(const std::vector<ResourceRegistration>& omitted, const char* why,
+                                 std::vector<ResourceOmission>* reports) {
+    for (const ResourceRegistration& r : omitted) {
+        const auto at = g_item_at.find(r.key);
+        if (at == g_item_at.end()) continue;
+        uint32_t handle = 0;
+        for (size_t i : at->second)
+            if (const ResItem& it = g_items[i]; it.registration == r.registration && it.bound && it.is_new) handle = it.handle;
+        for (size_t i : at->second)
+            if (ResItem& it = g_items[i]; handle && it.bound && it.is_new && it.handle == handle) queue_omission_locked(it, why, reports);
+    }
+}
+
 void report_vfx_omissions(const std::vector<ResourceRegistration>& omitted, const char* why) {
     if (omitted.empty()) return;
     std::vector<ResourceOmission> reports;
     {
         StoreLock lock;
         drain_retired_locked();
-        for (const ResourceRegistration& r : omitted) {
-            const auto at = g_item_at.find(r.key);
-            if (at == g_item_at.end()) continue;
-            uint32_t handle = 0;
-            for (size_t i : at->second)
-                if (const ResItem& it = g_items[i]; it.registration == r.registration && it.bound && it.is_new) handle = it.handle;
-            for (size_t i : at->second)  // the one made, and the overrides of it: one VFX
-                if (ResItem& it = g_items[i]; handle && it.bound && it.is_new && it.handle == handle) queue_omission_locked(it, why, &reports);
-        }
+        queue_current_locked(omitted, why, &reports);
     }
     publish_omissions(reports);
+}
+
+void report_vfx_trim(const std::vector<std::vector<ResourceRegistration>>& mods, uint32_t room, uint32_t left) {
+    struct Line {
+        ResourceOmission first;  // stands for the mod: one line here and one fault to kiln.boot, not one per effect
+        size_t effects;          // the mod's own, or its overrides of the left-out mod's
+        Served made;             // one of the left-out effects: whose they are
+    };
+    std::vector<Line> lines;
+    {
+        StoreLock lock;
+        drain_retired_locked();
+        for (const std::vector<ResourceRegistration>& regs : mods) {
+            std::vector<ResourceOmission> reports;
+            queue_current_locked(regs, "the game's effect table is full", &reports);
+            if (reports.empty()) continue;  // said already, or gone since
+            const ResView* v = g_res.load(std::memory_order_acquire);
+            const Served* made = v ? v->key(reports.front().key) : nullptr;
+            // The left-out mod itself, and each mod with overrides of its effects: nothing of those is seen either.
+            std::map<std::pair<KilnOwner, std::string>, size_t> at;
+            for (ResourceOmission& r : reports) {
+                const auto [line, fresh] = at.try_emplace({r.replaces ? r.owner : 0, r.replaces ? r.mod : std::string()}, lines.size());
+                if (!fresh) {
+                    if (r.replaces) ++lines[line->second].effects;
+                    continue;
+                }
+                r.quiet = true;
+                const size_t effects = r.replaces ? 1 : regs.size();
+                lines.push_back({std::move(r), effects, made ? *made : Served{}});
+            }
+        }
+    }
+    const auto name = [](const Served& sv) {
+        std::string who = vfx_mod_of(sv).mod, label;
+        if (who.empty()) who = owner_mod(sv.owner, &label);
+        return !who.empty() ? who : !label.empty() ? label : "owner " + std::to_string(static_cast<unsigned long long>(sv.owner));
+    };
+    for (Line& l : lines) {
+        Served by;
+        by.owner = l.first.owner, by.mod = &l.first.mod;
+        const std::string who = name(by);
+        // A mod's own code over the effects Kiln built from its files: another owner, the same mod. Its own line says it.
+        if (l.first.replaces && l.made.owner && who == name(l.made)) continue;
+        l.first.why = std::to_string(l.effects) + (l.first.replaces ? " override(s) of another mod's effects not loaded, as that mod's are not" : " effect(s) not loaded") +
+                      ": the game's effect table has room for " + std::to_string(room) + " and " + std::to_string(left) + " are left";
+        LOGW("assets: %s: %s. The rest of the mod works.", who.c_str(), l.first.why.c_str());
+        report_resource_omission(l.first);
+    }
+}
+
+void vfx_required_mods(std::set<std::string> mods) {
+    std::lock_guard lock(g_vfx_req_mu);
+    g_vfx_required = std::move(mods);
+    g_vfx_owner_mods.clear();
+}
+void vfx_required_owner(KilnOwner owner, const std::string& mod) {
+    std::lock_guard lock(g_vfx_req_mu);
+    g_vfx_required.insert(mod);
+    g_vfx_owner_mods[owner] = mod;
+}
+VfxMod vfx_mod_of(const Served& sv) {
+    VfxMod m;
+    if (sv.mod) m.mod = *sv.mod;
+    std::lock_guard lock(g_vfx_req_mu);
+    if (m.mod.empty())
+        if (const auto it = g_vfx_owner_mods.find(sv.owner); it != g_vfx_owner_mods.end()) m.mod = it->second;
+    m.required = !m.mod.empty() && g_vfx_required.count(m.mod) != 0;
+    m.group = m.mod.empty() ? "owner " + std::to_string(static_cast<unsigned long long>(sv.owner)) : "mod " + m.mod;
+    return m;
 }
 
 void store_owner_retired(KilnOwner owner) {
@@ -973,6 +1102,8 @@ void vfx_preflight_start(const std::wstring& path, uint32_t capacity) {
     StoreLock lock;
     if (g_vfx_ready_started || g_S.load()) return;
     g_vfx_capacity.store(capacity ? capacity : 2048);
+    if (!g_vfx_live.load()) g_vfx_listed.store(capacity ? capacity : 2048);  // read from the unpatched code: the stock number
+    g_vfx_held_stale = true;
     try {
         g_vfx_known = read_vfx_census(std::filesystem::path(path), &g_vfx_stock, &g_vfx_why);
     } catch (...) {
@@ -985,6 +1116,25 @@ void vfx_preflight_start(const std::wstring& path, uint32_t capacity) {
 }
 
 uint32_t vfx_capacity() { return g_vfx_capacity.load(); }
+VfxListing vfx_listing() {
+    const uint32_t listed = g_vfx_listed.load();
+    return {listed, g_vfx_live.load() || g_vfx_capacity.load() <= listed};
+}
+KilnResult KILN_CALL op_vfx_set_live_capacity(KilnOwner owner, uint32_t capacity) {
+    if (!owner || !capacity || capacity > 4096) return KILN_ERR_INVALID_ARGUMENT;
+    g_vfx_listed.store(capacity);
+    g_vfx_live.store(true);
+    return KILN_OK;
+}
+KilnResult KILN_CALL op_vfx_set_room_request(KilnOwner owner, uint32_t(KILN_CALL* fn)(void*, uint32_t), void* user) {
+    if (!owner) return KILN_ERR_INVALID_ARGUMENT;
+    StoreLock lock;
+    drain_retired_locked();
+    if (retired_locked(owner, "VFX room request")) return KILN_ERR_REVOKED;
+    g_vfx_room_owner = owner, g_vfx_room_fn = fn, g_vfx_room_user = user;
+    g_vfx_room_asked = false;
+    return KILN_OK;
+}
 
 KilnResult KILN_CALL op_vfx_budget(KilnAssetsVfxBudget* out) {
     if (!out || out->size < sizeof(KilnAssetsVfxBudget)) return KILN_ERR_INVALID_ARGUMENT;
@@ -1257,6 +1407,34 @@ void sounds_of_blob_locked(KilnOwner owner, const HashK& h, uint32_t gen, bool o
     if (resources) rebuild_resources_locked();
 }
 
+// A new effect that does not fit asks kiln.vfx for the larger table, once, before the game's resources start. The put's
+// own check decides afterwards.
+static void vfx_ask_room(const Key& k) {
+    if (t_vfx_asking) return;  // a put from inside the answer
+    std::lock_guard asking(g_vfx_ask_mu);
+    VfxRoomFn fn = nullptr;
+    void* user = nullptr;
+    uint32_t need = 0;
+    {
+        StoreLock lock;
+        drain_retired_locked();
+        if (!g_vfx_room_fn || g_vfx_room_asked || g_vfx_ready_started || g_S.load() || !g_vfx_known || g_vfx_stock.count(k)) return;
+        const VfxKeys& held = vfx_held_locked({});
+        need = static_cast<uint32_t>(held.size() + (held.count(k) ? 0 : 1));
+        if (need <= g_vfx_capacity.load()) return;
+        g_vfx_room_asked = true;
+        fn = g_vfx_room_fn, user = g_vfx_room_user;
+    }
+    t_vfx_asking = true;
+    const uint32_t got = fn(user, need);
+    t_vfx_asking = false;
+    StoreLock lock;
+    if (!g_vfx_ready_started && !g_S.load() && got == 4096 && got > g_vfx_capacity.load()) {
+        g_vfx_capacity.store(got);
+        LOGI("assets: VFX capacity raised to %u: %u effects were asked for", got, need);
+    }
+}
+
 static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const void* data, size_t len, uint32_t flags,
                                std::string_view mod) {
     if (!key || (!data && len)) return KILN_ERR_INVALID_ARGUMENT;
@@ -1269,6 +1447,7 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
     // the layer's generation (two stacks): asks the Gate's owner table, so before the store's lock
     const RegCtx* scope = RegScope::current();
     const uint32_t gen = layer_generation(owner, !mod.empty() ? std::string(mod) : scope ? scope->mod : std::string(), scope);
+    if (k.type == kVfxType && !(flags & KILN_ASSET_PUT_OVERRIDE)) vfx_ask_room(k);
     StoreLock lock;
     drain_retired_locked();
     if (retired_locked(owner, "resource", &k)) return KILN_ERR_REVOKED;
@@ -1292,9 +1471,10 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
                      static_cast<unsigned long long>(owner), key_str(k).c_str(), static_cast<unsigned long long>(g_items[i].owner));
                 return KILN_ERR_UNAVAILABLE;
             }
+    GameVfx game;
     if (k.type == kVfxType && !(flags & KILN_ASSET_PUT_OVERRIDE) && !g_vfx_stock.count(k) && !game_handle(g_S.load(), k)) {
         std::string why;
-        if (!vfx_room_locked(k, g_S.load(), &why)) {
+        if (!vfx_room_locked(k, g_S.load(), game, &why)) {
             vfx_refusal(owner, k, why);
             return KILN_ERR_UNAVAILABLE;
         }
@@ -1333,7 +1513,7 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
     const uintptr_t S = g_S.load();
     if (fresh) {
         ResItem& it = g_items.back();
-        bind_item_locked(it, S, &reports);
+        bind_item_locked(it, S, game, &reports);
         if (it.bound) add_resource_locked(it);
         if (it.vfx_refused) r = KILN_ERR_UNAVAILABLE;
     } else {  // a replaced resource, or another owner's under the same key: everything again, as the order of items decides
@@ -1376,6 +1556,7 @@ KilnResult op_resource_remove(KilnOwner owner, const KilnAssetKey* key) {
                                  [&](const ResItem& it) { return it.owner == owner && it.key == k; }),
                   g_items.end());
     if (g_items.size() != n) {
+        if (k.type == kVfxType) g_vfx_held_stale = true;
         touch();
         reindex_locked();
         rebuild_resources_locked();
@@ -1465,19 +1646,23 @@ KilnResult op_resource_list(uint32_t type, KilnAssetKey* out, size_t cap, size_t
         std::vector<Key> original, extra, merged;
         const bool readable = game_vfx_keys(S, &original);
         std::vector<ResourceRegistration> omitted;
+        const VfxListing listing = vfx_listing();
+        VfxTrim trim;
         {
             ReadGuard g;
             if (const ResView* v = g_res.load(kEbrLoad)) {
                 v->new_keys(type, &extra);
-                vfx_omitted(*v, extra, original, &omitted);
+                if (!readable) vfx_omitted(*v, extra, original, &omitted);
+                else vfx_list(*v, original, extra, listing.capacity, &merged, &trim);
+            } else if (readable) {
+                vfx_merge(original, extra, listing.capacity, &merged);
             }
         }
         if (!readable) {
             report_vfx_omissions(omitted, "original VFX type enumeration unreadable or unsupported");
             return KILN_ERR_UNAVAILABLE;
         }
-        if (!vfx_merge(original, extra, vfx_capacity(), &merged))
-            report_vfx_omissions(omitted, "actual merged VFX enumeration exceeds capacity");
+        if (listing.final && !trim.mods.empty()) report_vfx_trim(trim.mods, trim.room, trim.left);
         if (out_count) *out_count = merged.size();
         if (cap < merged.size()) return KILN_ERR_BUFFER_TOO_SMALL;
         if (!out && !merged.empty()) return KILN_ERR_INVALID_ARGUMENT;

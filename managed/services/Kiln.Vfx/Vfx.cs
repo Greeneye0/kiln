@@ -799,7 +799,7 @@ public static unsafe partial class Vfx
 
     /// <summary>Client: keeps the VFX loaded for the session while there is room for it, so its first real play does not start late
     /// (pipelines load in the background on first use); else it loads when it first plays. No effect on a server. A request kiln.vfx
-    /// doesn't take (it can't reach the game, or 2,048 other VFX already wait for the game's VFX system) is dropped:
+    /// doesn't take (it can't reach the game, or 4,096 other VFX already wait for the game's VFX system) is dropped:
     /// <see cref="IsPreloaded"/> reads false for it.</summary>
     /// <seealso cref="IsPreloaded"/>
     public static void Preload(VfxId vfx)
@@ -829,7 +829,7 @@ public static unsafe partial class Vfx
     /// mod that asked unloads, and answers for every mod. It says the request was taken, not that the VFX is loaded: one there is no
     /// room for loads when it first plays, and one the game doesn't have is ignored at the game's next update of its effects, as a
     /// play of it is (see <see cref="IsKnown"/>). False for a request kiln.vfx did not
-    /// take (it could not reach the game, or 2,048 VFX already waited for the game's VFX system), on a server (no kiln.vfx), for a
+    /// take (it could not reach the game, or 4,096 VFX already waited for the game's VFX system), on a server (no kiln.vfx), for a
     /// game name not resolved yet (a <see cref="Preload"/> of a name waits for it), and for a late call of a mod that has
     /// unloaded. Any thread. Since 1.0.</summary>
     /// <seealso cref="Preload"/>
@@ -921,12 +921,20 @@ public static unsafe partial class Vfx
     /// <summary>
     /// Client: the game's VFX resources for this process, all mods together (chapter 17's budget). The game's VFX system holds a
     /// fixed number of them, and registering one more than that aborts the game, so Kiln refuses a mod that would not fit.
-    /// <see cref="CapacityInfo.Capacity"/> is that number as kiln.vfx reads it from the game's own table (2,048 on the game client
-    /// 26430625); <see cref="CapacityInfo.GameUsed"/> the game's own VFX (1,575 there, counted in its archive);
-    /// <see cref="CapacityInfo.KilnUsed"/> Kiln's VFX of loaded mods that the game's table holds with the bytes Kiln served;
-    /// <see cref="CapacityInfo.Reserved"/> the rest of the table: VFX of a mod that is no longer loaded (they stay until the
-    /// process ends) and other loaders' resources. <see cref="CapacityInfo.Available"/> is what is left for new VFX, which the
-    /// game lists once per start: a new one is there from the next start (<c>Blocks.Define(name, VfxBlock, options)</c>).
+    /// <para><b>The numbers say what fits from the next start on.</b> The game lists its VFX once, before mods load, so a VFX
+    /// defined now is there after a restart, and Kiln makes the game's table larger only at a start whose mods need it. A count
+    /// of the running start alone would refuse what the next one has room for.</para>
+    /// <para><see cref="CapacityInfo.Capacity"/> is the most VFX one start can hold on this game and Kiln: 4,096, or 2,048 (the
+    /// game's own table) where the larger one is off. <c>Capabilities.Why("vfx.expanded_room")</c> says why it is off: the
+    /// player's <c>"expandedRoom": false</c> in <c>kiln/config/vfx.json</c>, a game build it is not checked on, or a table that
+    /// did not come out as Kiln asked. <see cref="CapacityInfo.Expanded"/> says <i>this</i> start's table is the larger one.
+    /// <see cref="CapacityInfo.GameUsed"/> is the game's own VFX (1,611 on client 27410447, counted in its archive), which leaves
+    /// mods 2,485, or 437. <see cref="CapacityInfo.KilnUsed"/> is Kiln's VFX of loaded mods that the game's table holds with the
+    /// bytes Kiln served. <see cref="CapacityInfo.Reserved"/> is the rest that is spoken for: VFX of a mod that is no longer
+    /// loaded (they stay until the process ends), other loaders' resources, and new VFX already accepted for the next start
+    /// (<c>Blocks.Define(name, VfxBlock, options)</c>). <see cref="CapacityInfo.Available"/> is what still fits, from the next
+    /// start on. If the larger table turns out to be off after a VFX was accepted, those that no longer fit are refused, and
+    /// their <c>Blocks.GetVfxRegistration</c> says why.</para>
     /// <para>Ready once kiln.vfx has read the table, at the first update of a client world (the main menu has none); before that
     /// <c>NotReady</c>, with no counts: nothing is assumed. <c>UnknownExternalUsage</c> when the game's own count could not be
     /// read from its archive, <c>AccountingMismatch</c> when the table's counts do not add up. A change posts
