@@ -643,19 +643,24 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
         missing, mismatched = [], []
 
     # A copy nothing names any more (its mesh is stored once now, or its step is gone) is deleted: it would ship with the mod. A
-    # server makes no meshes and judges none left over.
+    # server makes no meshes and judges none left over. Only the bytes a cook wrote are deleted, never another file of that name, and one
+    # that cannot be (read-only, or open in another program) is no reason to fail: it is said, and the cook is good.
+    left_over = []
     if not server:
         named = man.get("entries", []) + entries + _json_list(mod_dir / "assets/cooked/npc-bodies.v1.json", "entries")
-        last = [o.get("file") for o in _json_list(report_file, "outputs")]
+        last = {o.get("file"): o.get("sha256") for o in _json_list(report_file, "outputs") if isinstance(o.get("file"), str)}
         for rel in sorted(SH.unnamed(looks, files, last, named)):
             try:
                 gone = CP.cooked(p, base_dir / rel, rel)
             except CP.Refused:
                 continue  # an old report names a file outside assets/cooked: not one of ours
-            files.pop(rel, None)
+            mine = files.pop(rel, None)
             outputs.pop(gone, None)
-            if CP.fs_path(gone).is_file():
-                CP.fs_path(gone).unlink()
+            try:
+                if CP.fs_path(gone).is_file() and S.sha256(CP.fs_path(gone).read_bytes()) in (last.get(rel), S.sha256(mine or b"")):
+                    CP.fs_path(gone).unlink()
+            except OSError as e:
+                left_over.append(f"{rel}: nothing names this mesh any more, and it could not be deleted ({e.strerror or e}): delete it before you ship the cooked files")
 
     missing += body_missing
     mismatched += body_mismatched + ([] if update_manifest else eager)
@@ -675,6 +680,8 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
         warning = FT.warning(turned_on)
         if warning:
             report["warnings"] = [warning]
+    if left_over:
+        report["warnings"] = report.get("warnings", []) + left_over
     report = CP.private(report, p, CP.game_dir_of(getattr(k, "path", None)))  # it ships with a mod that ships its cooked files
     report_bytes = (json.dumps(report, indent=2) + "\n").encode()
     _checked(report_file, CP.write, report_bytes)

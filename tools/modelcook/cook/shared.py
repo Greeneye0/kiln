@@ -111,9 +111,11 @@ def named_blobs(manifest_entries):
 
 
 def unnamed(models, files, last_outputs, manifest_entries):
-    """The .blob files to delete: a model's own, or one the last cook wrote and this one does not, that no entry names."""
+    """The .blob files to delete: a model's own, or one the last cook wrote and this one does not, that no entry names. Where names ignore
+    case (Windows), "Sword.blob" of the last cook is the file this one wrote as "sword.blob": such a name is in use too."""
     ours = {m.fo for m in models} | {f for f in last_outputs if isinstance(f, str) and f.endswith(".blob") and f not in files}
-    return ours - named_blobs(manifest_entries)
+    used = {f.casefold() for f in named_blobs(manifest_entries)}
+    return {f for f in ours if f.casefold() not in used}
 
 
 def without_unused(manifest_entries, models):

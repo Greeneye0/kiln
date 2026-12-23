@@ -19,7 +19,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 
 import fakegame as F  # noqa: E402
-from cook import recipe as R  # noqa: E402
+from cook import recipe as R, shared as SH  # noqa: E402
 
 SWORD, OTHER = "src/sword.gltf", "src/other.gltf"
 C_MODEL, D_MODEL = "0c0c0c0c-0000-4000-8000-00000000000c", "0d0d0d0d-0000-4000-8000-00000000000d"  # D: an entry of no step
@@ -193,6 +193,38 @@ class SharedMeshes(unittest.TestCase):
         self.cook(r)
         self.assertEqual(blobs(mod), (["cooked/a.blob", "cooked/c.blob"], SHARED))
         self.assertEqual(on_disk(mod), ["a.blob", "c.blob"])
+
+    def _leave_over(self, name):
+        """A mod cooked with a copy per model whose entries are taken out: the next cook has b.blob to delete."""
+        r, mod = self.mod(name)
+        self.cook(r)
+        write_manifest(mod, OWN)
+        self.cook(r)
+        return r, mod
+
+    def test_a_file_of_the_modders_own_in_a_left_over_copys_place_is_kept(self):
+        r, mod = self._leave_over("own-file")
+        rec = json.loads(r.read_text())
+        rec["steps"].pop(1)
+        r.write_text(json.dumps(rec, indent=1))
+        (mod / "assets/assets.json").unlink()
+        (mod / "assets/cooked/b.blob").write_bytes(b"theirs")
+        self.cook(r)
+        self.assertEqual((mod / "assets/cooked/b.blob").read_bytes(), b"theirs")
+
+    def test_a_left_over_copy_that_cannot_be_deleted_is_said_and_the_cook_is_good(self):
+        r, mod = self._leave_over("read-only")
+        (mod / "assets/assets.json").unlink()
+        with mock.patch.object(Path, "unlink", side_effect=PermissionError(13, "Permission denied")):
+            rep = self.cook(r)
+        self.assertEqual(blobs(mod)[1], SHARED)
+        self.assertTrue(any("cooked/b.blob" in w and "Permission denied" in w for w in rep["warnings"]), rep.get("warnings"))
+        self.assertFalse(R.needs_cook(r))
+
+    def test_a_name_that_differs_only_in_case_is_the_same_file(self):
+        """On Windows "Sword.blob" of the last cook is the file this one wrote as "sword.blob"."""
+        named = [{"kind": "blob", "file": "cooked/sword.blob"}]
+        self.assertEqual(SH.unnamed([], {"cooked/sword.blob": b""}, ["cooked/Sword.blob", "cooked/old.blob"], named), {"cooked/old.blob"})
 
     def test_a_blob_another_entry_names_is_kept(self):
         r, mod = self.mod("kept")
