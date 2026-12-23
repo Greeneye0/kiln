@@ -524,6 +524,8 @@ KilnResult KILN_CALL t_creature_budget(uint32_t section, KilnCapacityInfo* out) 
     return KILN_OK;
 }
 
+KilnResult KILN_CALL t_waiting(char* buf, size_t cap, size_t* len) { return copy_res(waiting_json(), buf, cap, len); }
+
 KilnResult answer(KilnResult rc, const std::string& rep, char* report, size_t cap, size_t* len) {
     copy_out(rep, report, cap, len);
     return rc;
@@ -550,11 +552,11 @@ const KilnGamedataApi kTable = {
     {sizeof(KilnGamedataApi), KILN_GAMEDATA_VERSION},
     &t_status, &t_count, &t_entry_at, &t_find, &t_get, &t_get_json, &t_set, &t_set_json, &t_reset, &t_fields, &t_dump,
     &t_configs, &t_register_section, &t_unregister_section, &t_define, &t_definitions,
-    &t_buff_budget, &t_define_buff_result, &t_buff_registration, &t_creature_budget,
+    &t_buff_budget, &t_define_buff_result, &t_buff_registration, &t_creature_budget, &t_waiting,
 };
-static_assert(sizeof(KilnGamedataApi) == 168 && offsetof(KilnGamedataApi, buff_budget) == 136 &&
+static_assert(sizeof(KilnGamedataApi) == 176 && offsetof(KilnGamedataApi, buff_budget) == 136 &&
                   offsetof(KilnGamedataApi, define_buff_result) == 144 && offsetof(KilnGamedataApi, buff_registration) == 152 &&
-                  offsetof(KilnGamedataApi, creature_budget) == 160,
+                  offsetof(KilnGamedataApi, creature_budget) == 160 && offsetof(KilnGamedataApi, waiting) == 168,
               "kiln.gamedata's table grows at its end only");
 
 KilnResult KILN_CALL t_define(KilnOwner owner, uint32_t section, KilnStr json, char* report, size_t cap, size_t* len) {

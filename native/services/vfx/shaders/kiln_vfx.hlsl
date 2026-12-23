@@ -156,18 +156,20 @@ float3 kCameraRelative(float3 world)
 // One 32-bit half float from f.
 uint kHalf(float f) { return f32tof16(f) & 0xffffu; }
 
+// A float that is neither NaN nor infinite. A comparison, not isnan/isinf: a driver's fast-math can't fold it away.
+bool kFinite1(float x) { return abs(x) <= 3.4028234e38f; }
 // Per-play parameters (KX_*), read from the instance's user block. They are factors on what the block says, all 1 (white) when the
 // block isn't Kiln's: a start that passed no block can't make a Kiln effect vanish.
 float kPlayFactor(uint inst, uint off)
 {
     float f = kInstF(inst, KX_BASE + off);
-    return (isnan(f) || isinf(f)) ? 1.0f : clamp(f, 0.0f, (float)KX_MAX_FACTOR);
+    return kFinite1(f) ? clamp(f, 0.0f, (float)KX_MAX_FACTOR) : 1.0f;
 }
 // The effect's own numbers (KX_NUMBERS): four of them from "first" on. 0 when the block isn't Kiln's, and for one that isn't finite.
 float kNumber(uint inst, uint i)
 {
     float f = kInstF(inst, KX_BASE + KX_NUMBERS + i * 4);
-    return (isnan(f) || isinf(f)) ? 0.0f : f;
+    return kFinite1(f) ? f : 0.0f;
 }
 float4 kNumbers(uint inst, uint first)
 {
@@ -204,7 +206,7 @@ float kPlayAge(uint inst)
     if (kInstU(inst, KX_BASE + KX_MAGIC) != KX_MAGIC_VALUE)
         return 0.0f;
     float a = kInstF(inst, KX_BASE + KX_AGE);
-    return (isnan(a) || isinf(a) || a <= 0.0f) ? 0.0f : min(a, (float)KX_MAX_AGE);
+    return kFinite1(a) && a > 0.0f ? min(a, (float)KX_MAX_AGE) : 0.0f;
 }
 
 // The working set of one particle: what every entry reads first.

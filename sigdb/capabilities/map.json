@@ -144,17 +144,17 @@
         {
           "symbol": "ui/MapFogLayer",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map_canvas.cpp:900"
+          "at": "native/core/src/services/ui_map_canvas.cpp:918"
         },
         {
           "symbol": "ui/MapCanvasGridGate",
           "mode": "steer",
-          "at": "native/core/src/services/ui_map_canvas.cpp:903"
+          "at": "native/core/src/services/ui_map_canvas.cpp:921"
         },
         {
           "symbol": "ui/PlayHudClose",
           "mode": "observe",
-          "at": "native/core/src/services/ui_map_canvas.cpp:904"
+          "at": "native/core/src/services/ui_map_canvas.cpp:922"
         }
       ],
       "writes": [
@@ -169,7 +169,7 @@
             "map/canvas.layer",
             "map/canvas.active_command"
           ],
-          "at": "native/core/src/services/ui_map_canvas.cpp:501-529"
+          "at": "native/core/src/services/ui_map_canvas.cpp:507-535"
         },
         {
           "what": "the canvas widget node's rectangle (the map's projection into the canvas) for the length of its own draw, put back before the scope closes",
@@ -177,7 +177,7 @@
             "ui/scope.node",
             "ui/node.rect"
           ],
-          "at": "native/core/src/services/ui_map_canvas.cpp:592"
+          "at": "native/core/src/services/ui_map_canvas.cpp:600"
         },
         {
           "what": "the play state's UI draw list: one scope per drawn canvas, inside it the clip rectangle pushed, the game's map drawn with a view block of Kiln's (zoom, world size, fit), the clip popped and the scope closed, before the play state's root frame closes",
@@ -197,7 +197,7 @@
             "map/view.size",
             "map/view.fit"
           ],
-          "at": "native/core/src/services/ui_map_canvas.cpp:534-628"
+          "at": "native/core/src/services/ui_map_canvas.cpp:541-635"
         }
       ],
       "api": [
@@ -213,9 +213,9 @@
         "sigdb/symbols/client.d/map-canvas.json:182",
         "native/core/src/services/ui_map_canvas.cpp:71-79",
         "native/core/src/services/ui_map_canvas.cpp:96-108",
-        "native/core/src/services/ui_map_canvas.cpp:212-231",
-        "native/core/src/services/ui_map_canvas.cpp:683-765",
-        "native/core/src/services/ui_map_canvas.cpp:834-895",
+        "native/core/src/services/ui_map_canvas.cpp:217-236",
+        "native/core/src/services/ui_map_canvas.cpp:700-782",
+        "native/core/src/services/ui_map_canvas.cpp:852-913",
         "native/core/tests/map_canvas_pan_sigdb_test.py:171",
         "native/core/tests/ui_map_canvas_test.inc:623"
       ],

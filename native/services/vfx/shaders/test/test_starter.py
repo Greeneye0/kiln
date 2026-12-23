@@ -10,6 +10,7 @@ What this cannot show: GPU behaviour (test_gpu.py covers that), whether the game
 """
 import math
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -80,6 +81,24 @@ class Interface(unittest.TestCase):
     def test_modules_stay_small(self):
         for code in (EMITTER, SPRITE, LIGHT):
             self.assertLess(len(code), 60_000)
+
+
+class Numbers(unittest.TestCase):
+    def test_no_shipped_module_asks_isnan_or_isinf(self):
+        # A driver's compiler may drop both (OpIsNan 156, OpIsInf 157): the modules test a number by comparison.
+        files = [*BUILD.rglob("*.spv"), *(ROOT / "native/services/screen/shaders/build").glob("*.spv")]
+        modules = {path.name: struct.unpack(f"<{path.stat().st_size // 4}I", path.read_bytes()) for path in files}
+        for path in (ROOT / "native/services/ui/shaders").glob("*_spv.h"):  # kiln.ui's, as words in a header
+            for name, body in re.findall(r"(\w+)\[\] = \{(.*?)\};", path.read_text(), re.S):
+                modules[f"{path.name} {name}"] = [int(w, 16) for w in re.findall(r"0x[0-9a-fA-F]+", body)]
+        self.assertGreater(len(modules), 10)
+        for name, words in sorted(modules.items()):
+            self.assertEqual(words[0], 0x07230203, name)
+            at, asked = 5, 0
+            while at < len(words):
+                asked += words[at] & 0xffff in (156, 157)
+                at += max(words[at] >> 16, 1)
+            self.assertEqual(asked, 0, name)
 
 
 class Burst(unittest.TestCase):

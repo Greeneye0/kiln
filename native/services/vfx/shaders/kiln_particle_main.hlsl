@@ -156,7 +156,7 @@ void cs_main(uint3 id : SV_DispatchThreadID)
         float alpha = saturate(look.alpha);
         float3 color = look.color;
         if (look.visible && mesh != 0 && max(scale.x, max(scale.y, scale.z)) > 0.0f && alpha > 0.0f && kFinite(color) && kFinite(scale) &&
-            !isnan(look.roll) && !isinf(look.roll) && g_vfxMeshes.Load(mesh * 32 + 12) != 0) {
+            kFinite1(look.roll) && g_vfxMeshes.Load(mesh * 32 + 12) != 0) {
             // VfxMeshLayout.boundingSphere sizes the cull. Its centre counts as extra radius: conservative, never culls too much.
             float3 sphereCenter = float3(asfloat(g_vfxMeshes.Load(mesh * 32 + 16)), asfloat(g_vfxMeshes.Load(mesh * 32 + 20)), asfloat(g_vfxMeshes.Load(mesh * 32 + 24)));
             float cullRadius = (length(sphereCenter) + asfloat(g_vfxMeshes.Load(mesh * 32 + 28))) * max(scale.x, max(scale.y, scale.z));

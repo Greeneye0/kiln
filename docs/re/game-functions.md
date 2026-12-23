@@ -149,6 +149,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `items.attrChangedU32` | Attribute Changed U32 | both | any | service | call | `items.gear` | `items/AttrChangedU32` | - |
 | `items.recipeApply` | Recipe Apply | both | any | service | call, observe, before, after | `-` | `items/RecipeApply` | - |
 | `items.slotTransfer` | Inventory Slot Transfer | both | jobWorker | service | call | `items.move` | `items/SlotTransfer` | - |
+| `items.slotTransferAmount` | Inventory Slot Transfer Amount | both | jobWorker | service | call | `items.move` | `items/SlotTransferAmount` | - |
 | `items.quickStack` | Inventory Quick Stack | both | jobWorker | service | call, before, after, cancel, override | `-` | `items/QuickStack` | - |
 | `items.moveAll` | Inventory Move All | both | jobWorker | service | call, before, after, cancel, override | `-` | `items/MoveAll` | - |
 | `items.unequipItem` | Unequip Item | both | jobWorker | service | call | `-` | `items/UnequipItem` | - |
@@ -2109,6 +2110,16 @@ Moves a stack (mode 0 all, 1 half, 2 one) from src slot to dst slot inside a tra
 - Symbol: `items/SlotTransfer` (both, jobWorker, win64)
 - Stability: service; capability: `items.move`
 - Parameters: resultOut: sretPtr (rcx), tx: opaquePtr (rdx), dstSlot: slotId (r8), srcSlot: slotId (r9), mode: s32 (stack0)
+- Returns: `opaquePtr`
+
+### `items.slotTransferAmount`
+
+Moves a chosen number of items (1 to 65535) from src slot to dst slot inside a transaction: what fits of it, with result value 0 (count the slot to see what moved). Never pass 0.
+
+- Stable id: `0x003602a1`
+- Symbol: `items/SlotTransferAmount` (both, jobWorker, win64)
+- Stability: service; capability: `items.move`
+- Parameters: resultOut: sretPtr (rcx), tx: opaquePtr (rdx), dstSlot: slotId (r8), srcSlot: slotId (r9), amount: u16 (stack0)
 - Returns: `opaquePtr`
 
 ### `items.quickStack`

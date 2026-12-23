@@ -1160,6 +1160,9 @@ const uint8_t* live_stack(const Access& a, uint64_t slot) {
     return inv ? inv + 12 * KILN_SLOT_INDEX(slot) : nullptr;
 }
 
+// The count in a cell live_stack returned.
+uint32_t stack_count(const uint8_t* cell) { return rd<uint32_t>(cell, 4); }
+
 bool read_pages_impl(const Access& a, KilnEntity e, PageSet* out, bool* initialized) {
     out->n = 0;
     const auto* setup = static_cast<const uint8_t*>(other_sized(a, A_SETUP, e, kSetupSize));
@@ -1262,6 +1265,18 @@ bool matches_witness(const Stack* cell, const KilnItemsSlotWitness& witness) {
            (!witness.pide || (witness.stamp && stamp_for(witness.pide, witness.item) == witness.stamp));
 }
 
+// One transaction takes 128 slot transfers (a {src, dst} pair per call in an array that cannot grow, docs/re/items.md
+// section 31): the call after that fails with this game error.
+// kiln-game-value: kept: the transfer's result byte for a full array, 0x27 on all 11 archived builds (lane items-part-3329)
+constexpr uint32_t kTxFull = 0x27;
+
+// Whether part of a stack moves by the game's custom-amount call (kiln#415). Never for an item with an item entity: the
+// game's put writes it with a count of 1 whatever the amount, so the rest would be gone (one at a time each piece gets a
+// slot of its own). Nor for a max stack of 0, whose room is 0 by the amount call and one item per empty slot without it.
+bool part_by_amount(bool gear, uint32_t max_stack) {
+    return !gear && max_stack != 0 && gf::items::slotTransferAmount::is_resolved();
+}
+
 uint32_t move_stack_impl(const Access& a, void* tx, KilnEntity from, uint64_t slot, KilnEntity to, uint32_t count,
                          uint64_t to_slot, bool allow_equipped, bool actionbar, MoveOutcome* mo, const MoveJob* checked = nullptr) {
     *mo = MoveOutcome{};
@@ -1305,12 +1320,17 @@ uint32_t move_stack_impl(const Access& a, void* tx, KilnEntity from, uint64_t sl
     DestRules rules;
     dest_rules_for(a, to, tp, actionbar, info, &rules);
     const bool whole = want == first.count;
+    // Part of a stack (kiln#415): the game's custom-amount call moves it in one take and one put per destination slot.
+    // Without it (part_by_amount, or a build that has no such call) one item per slot transfer, of which one transaction
+    // takes 128.
+    const bool by_amount = !whole && part_by_amount(gear, max_stack);
     uint32_t moved = 0;
     bool placed_first = false;
     for (uint32_t guard = 0; guard < 200000 && moved < want; ++guard) {
         if (!read_pages_impl(a, to, &tp, nullptr)) break;
         const uint8_t* cur = live_stack(a, slot);
-        if (!cur || rd<uint32_t>(cur, 0) != first.item || rd<uint32_t>(cur, 4) == 0) break;
+        const uint32_t before = cur ? stack_count(cur) : 0;  // what the source slot holds
+        if (!cur || rd<uint32_t>(cur, 0) != first.item || before == 0) break;
         uint64_t dst = 0;
         const char* refusal = "";
         const uint64_t named = checked || !placed_first ? to_slot : 0;
@@ -1325,8 +1345,19 @@ uint32_t move_stack_impl(const Access& a, void* tx, KilnEntity from, uint64_t sl
         }
         if (where != DestKind::Found || (checked && to_slot && dst != to_slot)) break;
         if (!storage_accepts(to, first.item, gear, dst)) break;
+        // What the custom-amount call is asked for: what the slot can take. Never 0 (into an empty cell it would still write
+        // the item, with no count); its result value stays 0, so what moved is counted from the source slot.
+        uint32_t amount = 0;
+        if (by_amount) {
+            const Stack* there = checked_cell(tp, dst);
+            const uint32_t held = there && !is_empty(*there) ? there->count : 0;
+            if (held >= max_stack) break;
+            amount = std::min(want - moved, max_stack - held);
+        }
         alignas(8) Result12 r[3] = {};
-        const auto tr = gf::items::slotTransfer::call(items_owner(), &r[0], tx, dst, slot, whole ? 0 : 2);
+        const auto tr = by_amount ? gf::items::slotTransferAmount::call(items_owner(), &r[0], tx, dst, slot,
+                                                                        static_cast<uint16_t>(amount))
+                                  : gf::items::slotTransfer::call(items_owner(), &r[0], tx, dst, slot, whole ? 0 : 2);
         if (!gf_ok(tr)) {
             if (t_gf_faulted) return 0;
             return move_why(mo, KILN_ITEMS_UNAVAILABLE, "the game's slot transfer is not available"), 0;
@@ -1335,12 +1366,24 @@ uint32_t move_stack_impl(const Access& a, void* tx, KilnEntity from, uint64_t sl
             mo->error = r[0].error;
             break;
         }
-        if (r[0].value == 0) break;
+        uint32_t n = r[0].value;
+        if (by_amount) {
+            const uint8_t* now = live_stack(a, slot);
+            const uint32_t after = now ? stack_count(now) : before;
+            n = after < before ? before - after : 0;
+        }
+        if (n == 0) break;
         if (named != 0 && dst == named) mo->named = named;
-        moved += r[0].value;
+        moved += n;
         placed_first = true;
     }
     if (moved >= want) return mo->status = KILN_ITEMS_DONE, moved;
+    // the transaction's limit, not a lack of room: never say that nothing more fits
+    if (moved > 0 && mo->error == kTxFull) {
+        const char* why = !whole && !by_amount ? "one call can move at most %u items of part of a stack, not %u"
+                                                : "one call moved %u of %u: the game's transaction takes no more";
+        return move_why(mo, KILN_ITEMS_PARTIAL, why, moved, want), moved;
+    }
     if (moved > 0) return move_why(mo, KILN_ITEMS_PARTIAL, "only %u of %u fit", moved, want), moved;
     if (mo->error) return move_why(mo, KILN_ITEMS_REFUSED, "the game refused the transfer (error 0x%02x)", mo->error), 0;
     if (rules.person) return move_why(mo, KILN_ITEMS_NO_ROOM, "no room in entity %u's backpack for item 0x%08x", to, first.item), 0;
@@ -1500,8 +1543,11 @@ void run_move_impl(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMo
         if (wrong) move_fail(res, KILN_ITEMS_REFUSED, "the exact move would not land as requested");
         // All of it went where it should, but the named slot had room for only part of the count: NoRoom, like a
         // named slot that has none (the move is rolled back below, so nothing moves).
-        else if (r.to_slot && res->done != res->requested)
-            move_fail(res, KILN_ITEMS_NO_ROOM, "the named slot has room for %u of the %u", res->done, res->requested);
+        else if (r.to_slot && res->done != res->requested) {
+            // Stopped by the transaction's limit, not by the slot's room: Refused, with the reason already in the message
+            if (res->game_error == kTxFull) res->status = KILN_ITEMS_REFUSED;
+            else move_fail(res, KILN_ITEMS_NO_ROOM, "the named slot has room for %u of the %u", res->done, res->requested);
+        }
     }
     for (const Change& c : landed) {
         if (!storage_accepts(r.to, c.item, c.pide != 0, c.to_slot)) {
@@ -2177,10 +2223,19 @@ void run_move_within_impl(const Access& a, const MoveJob& job, uint8_t* tx, Kiln
     fill_setup_for(a, 0, 0, setup);
     if (!gf_tx_open(tx, setup))
         return within_fail(res, KILN_ITEMS_UNAVAILABLE, "the game's inventory transaction is unavailable");
-    uint32_t error = 0;
-    for (uint32_t i = 0; i < p.calls; ++i) {
+    // Part of a stack (mode 2) is one custom-amount call where the build has it (kiln#415), for what the destination can
+    // take (never 0: plan() refuses a full one). Its result value stays 0; within::verify counts from the pages.
+    const uint32_t held = is_empty(p.dst) ? 0 : p.dst.count;
+    uint32_t amount = 0;
+    if (p.mode == 2 && sf.max_stack > held && part_by_amount(sf.gear, sf.max_stack))
+        amount = std::min(r.count, sf.max_stack - held);
+    const uint32_t calls = amount ? 1 : p.calls;
+    uint32_t error = 0, taken = 0;  // taken: the calls before the one that failed
+    for (uint32_t i = 0; i < calls; ++i) {
         alignas(8) Result12 out[3] = {};
-        const auto tr = gf::items::slotTransfer::call(items_owner(), &out[0], tx, r.to_slot, r.slot, p.mode);
+        const auto tr = amount ? gf::items::slotTransferAmount::call(items_owner(), &out[0], tx, r.to_slot, r.slot,
+                                                                     static_cast<uint16_t>(amount))
+                               : gf::items::slotTransfer::call(items_owner(), &out[0], tx, r.to_slot, r.slot, p.mode);
         if (!gf_ok(tr)) {
             if (t_gf_faulted) return;
             gf_tx_rollback(tx);
@@ -2189,16 +2244,21 @@ void run_move_within_impl(const Access& a, const MoveJob& job, uint8_t* tx, Kiln
         }
         if (out[0].error != 0) {
             error = out[0].error;
+            taken = i;
             break;
         }
-        if (out[0].value == 0) break;  // the destination is full (a merge one item at a time)
+        if (!amount && out[0].value == 0) break;  // the destination is full (a merge one item at a time)
     }
     // the writes are in place before the commit: the owner's pages must hold the planned result and nothing else changed
     read_pages_impl(a, owner, &v[1], nullptr);
     if (t_gf_faulted) return;
     const within::Outcome outcome = within::verify(p, v[0].p, v[0].n, v[1].p, v[1].n, r.count);
     res->game_error = error;
-    if (error) {
+    if (error == kTxFull && p.mode == 2 && taken) {  // one item per call, and the transaction takes no more of them
+        res->status = KILN_ITEMS_REFUSED;
+        std::snprintf(res->message, sizeof res->message, "one call can move at most %u items of part of a stack, not %u", taken,
+                      r.count);
+    } else if (error) {
         res->status = KILN_ITEMS_REFUSED;
         std::snprintf(res->message, sizeof res->message, "the game refused the move (error 0x%02x); rolled back", error);
     } else if (!outcome.ok) {

@@ -322,7 +322,8 @@ void player_guard(const Access& a, KilnEntity e, PlayerGuard* g);
 // Into a person (a player or an NPC) it lands only where choose_destination (moves.h) allows: the Generic pages, the
 // worn backpack's included, or a named `to_slot` the item may enter (issue #109).
 // Returns the items moved; *status is KILN_ITEMS_DONE, PARTIAL, NO_ROOM, NOT_ENOUGH, SLOT_CHANGED or REFUSED, *error the
-// game's error code of the last failing transfer, why a reason in words.
+// game's error code of the last failing transfer, why a reason in words. Part of a stack goes by the game's custom-amount
+// call, one per destination slot; on a build without it, one item per call, which one transaction allows 128 times.
 struct MoveOutcome {
     int32_t status = KILN_ITEMS_DONE;
     uint32_t error = 0;

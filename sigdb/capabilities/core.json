@@ -1381,7 +1381,8 @@
           "via": [
             "items/QuickStack",
             "items/MoveAll",
-            "items/SlotTransfer"
+            "items/SlotTransfer",
+            "items/SlotTransferAmount"
           ],
           "at": "managed/services/Kiln.Items/ItemsCapabilities.cs:422"
         }
