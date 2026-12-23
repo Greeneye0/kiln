@@ -6010,6 +6010,8 @@ void registry_live_install(RegistryLive in) {
     std::lock_guard lock(store_mutex());
     if (g.world) fog_disarm();
     g.in = std::make_shared<RegistryLive>(std::move(in));
+    if (!g.in->schema) g.in->schema = std::make_shared<const registry::Schema>(registry_schema());
+    if (!g.in->regmap) g.in->regmap = std::make_shared<const rmap::RegMap>();
     ++g.epoch, ++g.bind_epoch;
     snapshot_stage();
     g.entry_catalog = g.stage_result->definitions;
@@ -6022,8 +6024,6 @@ void registry_live_install(RegistryLive in) {
     g.changes.clear(); g.dead.clear(); g.world = 0; g.world_kind = KILN_WORLD_KINDS; g.front_end_gen = 0;
     { std::lock_guard retiring(g_retiring_mu); g_retiring.clear(); }
 
-    if (!g.in->schema) g.in->schema = std::make_shared<const registry::Schema>(registry_schema());
-    if (!g.in->regmap) g.in->regmap = std::make_shared<const rmap::RegMap>();
     index_base();
     g.hashes.clear();
     g.applied = false;

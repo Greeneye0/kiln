@@ -1671,10 +1671,14 @@ void failed_typed_restart_stays_out_of_rebuild_and_deferred_base() {
         g.entry_failures[{"items", "m:missing"}] = "entry unavailable in this world";
         rebuild_entry_stage();
         compose_changes();
+        report(false);
     }
     {
         const auto r = registry_live_result();
-        if (!r || r->fields.count(cap)) errs += "rebuild_entry_stage revived failed levelCap; ";
+        if (!r) errs += "rebuild_entry_stage missing report; ";
+        else if (r->fields.count(cap)) errs += "rebuild_entry_stage revived failed levelCap; ";
+        else if (!r->fields.count(sp) || r->fields.at(sp).result != registry::Value::integer(7))
+            errs += "rebuild_entry_stage lost written skillPointsPerLevel; ";
         const std::string c = read_field("levelCap"), s = read_field("skillPointsPerLevel");
         if (c != "25" || s != "7") errs += "rebuild_entry_stage reads=(" + c + "," + s + ") want (25,7); ";
     }
@@ -1685,10 +1689,14 @@ void failed_typed_restart_stays_out_of_rebuild_and_deferred_base() {
         data.result = registry::compose(*g.in->schema, data.base, {}, g.in->mods);
         std::lock_guard lock(store_mutex());
         install_live_base(std::move(data));
+        report(false);
     }
     {
         const auto r = registry_live_result();
-        if (!r || r->fields.count(cap)) errs += "install_live_base revived failed levelCap; ";
+        if (!r) errs += "install_live_base missing report; ";
+        else if (r->fields.count(cap)) errs += "install_live_base revived failed levelCap; ";
+        else if (!r->fields.count(sp) || r->fields.at(sp).result != registry::Value::integer(7))
+            errs += "install_live_base lost written skillPointsPerLevel; ";
         const std::string c = read_field("levelCap"), s = read_field("skillPointsPerLevel");
         if (c != "25" || s != "7") errs += "install_live_base reads=(" + c + "," + s + ") want (25,7); ";
     }
