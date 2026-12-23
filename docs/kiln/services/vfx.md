@@ -241,11 +241,17 @@ what another loader added to it, the resources Kiln admitted and every `vfx` blo
 game's entry point: five values of `VfxSystemCreate`, written only over the stock ones, the record memory first and the map's
 limit last (`expand.h`; on any failure they are put back and the start goes on with 2,048). Otherwise nothing is written.
 
-Then, when the game has built its table and before it lists a VFX (the entry of `VfxInitResources`, state 0), kiln.vfx reads what
-the table really holds: the smallest of its count limit, record capacity, pending bits and map slots less one and, for a table
-larger than the game's own, of the records its code allocates and fills. Each new renderer's table is read again. kiln.assets
-lists the mods' VFX to the game only up to that number, by whole mods (a mod the start requires first), with one line for each mod
-left out, and the budget reports it. kiln.log says one of:
+An ordinary start (at most 437 mod effects, no other loader that changes the table) hooks nothing for this and reads nothing back:
+the table is the one of the game's code. Only where Kiln makes it larger, or where one of the five values in the game's code is not
+the game's own (another loader, another exe; looked at when Kiln starts and again when the game's resources start), kiln.vfx hooks
+the entry of `VfxInitResources`. There, when the game has built its table and before it lists a VFX (state 0), it reads what the
+table really holds: the smallest of its count limit, record capacity, pending bits and map slots less one and, for a table larger
+than the game's own, of the records its code allocates and fills. The hook goes in before the five values are written: when it
+cannot, they are not written. It stays for the session, because each new renderer's table is read again; every other call returns
+at once. kiln.assets lists the mods' VFX to the game only up to that number, by whole mods (a mod the start requires first), with
+one line for each mod left out, and the budget reports it.
+
+kiln.log says one of these, once: a start whose table was read says it then, every other one when the game's resources start.
 
 ```text
 vfx: the game's effect table holds 4096 (2048 without Kiln): 1611 the game's, 2485 for mods
@@ -254,8 +260,8 @@ vfx: the larger effect table is off: <why>; room for 437 mod effects
 ```
 
 It needs all of: a game client; the build record has `caps.vfx.expansion_sites` qualified (client 27410447); the guard is on; the
-read at `VfxInitResources` is installed; `"expandedRoom"` in `kiln/config/vfx.json` is not `false`. The capability row
-`vfx.expanded_room` says which is missing. No failure here stops the start, and none lets the game register more than its table
+hook at `VfxInitResources` can be installed; `"expandedRoom"` in `kiln/config/vfx.json` is not `false`. The capability row
+`vfx.expanded_room` says which is missing; the hook is tried, and so missing, only in a start that needs it. No failure here stops the start, and none lets the game register more than its table
 holds.
 
 - **Another loader that changes the same values.** Before Kiln: the values are not the stock ones, so Kiln writes nothing, and mods
@@ -273,7 +279,7 @@ With the larger table, what counts loaded effects by table index or by number fo
 makes bigger gets room for 4,096 effects at once (the game's is 2,048; [docs/re/vfx.md](../../re/vfx.md) 11), as many effects can
 wait to be held, and the lines about the store (ready, late, no room) cover every index.
 
-`KILN_VFX_TEST_LIVE_LIMIT=<n>` lowers the number read, never raises it: for tests of the trimmed list. Not established: an effect
+`KILN_VFX_TEST_LIVE_LIMIT=<n>` lowers the number read, never raises it, in a start that reads one: for tests of the trimmed list. Not established: an effect
 at index 2,048 or above has not been played in a running game ([docs/re/vfx.md](../../re/vfx.md) 4.3.3).
 
 ## The resource budget (since 0.2.0-dev.29)

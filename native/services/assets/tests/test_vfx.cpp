@@ -378,6 +378,14 @@ size_t lines(const std::string& text) {
     for (const std::string& l : g_log) n += l.find(text) != std::string::npos;
     return n;
 }
+// An ordinary start: the game's own table, which kiln.vfx does not read back (expand_runtime.h). Nothing waits for a live number.
+void ordinary() {
+    const VfxListing listing = vfx_listing();
+    check(listing.capacity == 2048 && listing.final, "the game's own table is settled without a live reading");
+    check(mod_effects("mod.a", 20000, 473) == 473 && mod_effects("mod.b", 30000, 1) == 0, "2048 - 1575 = 473 new effects are admitted, and no more");
+    g_S = 1; on_resource_system_ready(1);
+    check(hook_list().size() == 2048 && listed().size() == 2048 && !lines("not loaded"), "and exactly those are listed");
+}
 // The admission limit is 4096 but the game's table has not been read: never more than the stock number is listed.
 void listed_stock() {
     check(op_vfx_set_capacity(100, 4096) == KILN_OK, "kiln.vfx records the larger table");
@@ -571,7 +579,7 @@ int main(int argc, char** argv) {
     if (mode != "unknown") start(path, mode == "boundary-any" || mode == "boundary-new" ? 2048 :
                                           mode == "originals" ? 1575 : mode == "concurrent" ? 1600 :
                                           mode == "provenance-final" ? 1579 : mode == "own-override" ? 1577 : mode == "server" ? vfx_start_capacity(false, 0) :
-                                          mode == "listed-stock" || mode == "live-full" || mode == "trim" || mode == "held" ||
+                                          mode == "ordinary" || mode == "listed-stock" || mode == "live-full" || mode == "trim" || mode == "held" ||
                                                   mode.rfind("room", 0) == 0 ? 2048 : 1576);
 #endif
     if (mode == "boundary-any" || mode == "boundary-new") boundary(mode == "boundary-any" ? 0 : KILN_ASSET_PUT_NEW);
@@ -590,6 +598,7 @@ int main(int argc, char** argv) {
     else if (mode == "provenance-final") provenance_final();
     else if (mode == "provenance-unreadable") provenance_unreadable();
     else if (mode == "provenance-retry") provenance_retry();
+    else if (mode == "ordinary") ordinary();
     else if (mode == "listed-stock") listed_stock();
     else if (mode == "live-full") live_full();
     else if (mode == "server") server();

@@ -76,9 +76,9 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
 void KILN_CALL on_sim_tick(const KilnTickInfo*, void*) { sim_update(); }
 
 bool guard_on() { return core_game() && core_game()->has_guard(); }
-// What the game's VFX table really holds (expand_runtime.h), for the resource budget.
+// What the game's VFX table really holds (expand_runtime.h), for the resource budget. 0: nothing was read.
 void table_read(uint32_t limit, bool failed) {
-    ledger::set_table(limit);
+    if (limit) ledger::set_table(limit);
     if (failed) ledger::set_growable(0);
 }
 

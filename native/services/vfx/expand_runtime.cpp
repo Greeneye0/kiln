@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder vfx (kiln.vfx raises the VFX resource table's size through kiln.hooks and reads it back; expand.h)
-// gate: raw-function mid hook on caps/VfxInitResources reads the table the game just built; nothing is called
+// gate: raw-function mid hook on caps/VfxInitResources reads the table the game just built, only where it is not the stock one; nothing is called
 #include "expand_runtime.h"
 
 #include <algorithm>
@@ -36,6 +36,9 @@ const T* service(const KilnApi* api, const char* name, uint32_t version, size_t 
 std::mutex g_mu;  // everything below, but the atomics
 Start g_start;
 bool g_started = false, g_written = false, g_registered = false;
+bool g_told = false;     // kiln.assets says when the game's resources start
+bool g_reading = false;  // the read at VfxInitResources is installed
+uintptr_t g_init = 0;    // VfxInitResources; 0: the table cannot be read on this game build
 Handles g_handles{};
 Fields g_fields{};
 std::string g_off;  // why this process cannot have the larger table; empty: it can
@@ -109,6 +112,10 @@ void log_read_locked(uint32_t limit) {
              mods);
 }
 
+// The read of the table the game is about to fill, once. It stays in for the process: a renderer made again has a table of its own, and
+// kiln.hooks leaves the jump in the game's code also when the hook is taken out. false: it cannot be installed, and `off` says why.
+bool install_read_locked();
+
 // One renderer's table, at state 0: before the game lists a single VFX into it.
 void read_live(uintptr_t sys) {
     Start s;
@@ -157,8 +164,83 @@ void on_init(KilnRegisters& r) {
     read_live(sys);
 }
 
-void KILN_CALL on_resources(void*) { g_resources.store(true); }
+bool install_read_locked() {
+    if (g_reading) return true;
+    if (!g_init) return false;
+    if (!g_hook.install<KilnRegisters>(g_start.api, g_start.owner, g_init, &on_init, "vfx/InitResources")) {
+        KV_W("vfx: could not hook VfxInitResources: %s", g_hook.error());
+        off_locked(KILN_CAP_REASON_FAULTED, "the read of the game's VFX table could not be installed");
+        return false;
+    }
+    return g_reading = true;
+}
+
+// The game's resources start, once, on the game's thread and before the game makes its VFX system. Nothing is written from now on. The
+// table is the game's own unless Kiln wrote it (then its read is in) or its code was changed by somebody else, maybe only after start().
+void KILN_CALL on_resources(void*) {
+    std::lock_guard lock(g_mu);
+    if (g_resources.exchange(true)) return;
+    HookCode code(g_start);
+    if (!g_reading && code_changed(code)) {
+        install_read_locked();
+        report_row_locked();
+    }
+    if (!g_reading) log_read_locked(kStockResources);  // else the read says it
+}
 uint32_t KILN_CALL on_room(void*, uint32_t need) { return room_for(need); }
+
+// Has kiln.assets call on_resources; again and again until its service is there. Without g_mu: it answers at once when they started.
+bool watch_resources() {
+    const KilnApi* api = nullptr;
+    {
+        std::lock_guard lock(g_mu);
+        if (!g_started || g_told) return g_told;
+        api = g_start.api;
+    }
+    const auto* assets = service<KilnAssetsApi>(api, KILN_ASSETS_SERVICE, 1, offsetof(KilnAssetsApi, when_resources_ready) + sizeof(void*));
+    if (!assets || !assets->when_resources_ready || assets->when_resources_ready(&on_resources, nullptr) != KILN_OK) return false;
+    std::lock_guard lock(g_mu);
+    return g_told = true;
+}
+
+uint32_t room_for_locked(uint32_t need) {
+    if (!g_started || !g_off.empty()) return kStockResources;
+    if (g_written) return kExpandedResources;
+    if (need <= kStockResources) return kStockResources;
+    const bool late = g_resources.load();
+    if (!late && !g_told) {
+        KV_W("vfx: %u effects are wanted, but kiln.assets cannot say when the game's resources start: the table stays at 2048", need);
+        return kStockResources;
+    }
+    // The read first: a larger table nobody looks at is not written.
+    if (!late && !install_read_locked()) {
+        report_row_locked();
+        return kStockResources;
+    }
+    HookCode code(g_start);
+    const Result r = apply(code, late, g_handles);
+    switch (r.status) {
+        case Status::installed:
+            g_written = true;
+            KV_I("vfx: the mods of this start need room for %u effects in all: the game's table is made for 4096", need);
+            report_row_locked();
+            return kExpandedResources;
+        case Status::late:  // only this start: the next one can write it
+            KV_W("vfx: %u effects are wanted after the game's resources started: the table stays at 2048 until the next start", need);
+            return kStockResources;
+        case Status::differs:
+            off_locked(KILN_CAP_REASON_FAULTED, std::string("the game's ") + r.what + " is not the stock value (changed by another loader?)");
+            break;
+        case Status::write:
+            off_locked(KILN_CAP_REASON_FAULTED, std::string("the game's ") + r.what + " could not be written");
+            break;
+        case Status::restore:
+            off_locked(KILN_CAP_REASON_FAULTED, std::string("the game's ") + r.what + " could not be written, and not all of it undone");
+            break;
+    }
+    report_row_locked();
+    return kStockResources;
+}
 
 }  // namespace
 
@@ -181,7 +263,8 @@ void start(const Start& s) {
         else if (!s.guard_on || !s.guard_on())
             off_locked(KILN_CAP_REASON_FAULTED, "the VFX guard is off");
 
-        // The read of the table the game is about to fill: also when nothing is enlarged (another loader's table is a fact).
+        // Where the table can be read on this build. The read goes in with the larger table, and here only for a table that is not the
+        // game's own (another loader's table is a fact, also when nothing is enlarged).
         HookCode code(s);
         uintptr_t init = 0;
         int64_t state = 0;
@@ -191,21 +274,16 @@ void start(const Start& s) {
         } else {
             g_hooks.store(kiln::hooks_v2(s.api), std::memory_order_release);
             g_state_offset.store(static_cast<uintptr_t>(state), std::memory_order_relaxed);
-            if (!g_hook.install<KilnRegisters>(s.api, s.owner, init, &on_init, "vfx/InitResources")) {
-                KV_W("vfx: could not hook VfxInitResources: %s", g_hook.error());
-                off_locked(KILN_CAP_REASON_FAULTED, "the read of the game's VFX table could not be installed");
-            }
+            g_init = init;
+            if (code_changed(code)) install_read_locked();
         }
-        if (const auto* assets = service<KilnAssetsApi>(s.api, KILN_ASSETS_SERVICE, 1,
-                                                        offsetof(KilnAssetsApi, when_resources_ready) + sizeof(void*));
-            assets && assets->when_resources_ready && assets->when_resources_ready(&on_resources, nullptr) != KILN_OK && g_off.empty())
-            KV_I("vfx: kiln.assets cannot say when the game's resources start: the table is written only before the game's entry");
         report_row_locked();
     }
     register_room_request();
 }
 
 bool register_room_request() {
+    watch_resources();
     std::lock_guard lock(g_mu);
     if (!g_started) return false;
     if (g_registered) return true;
@@ -216,33 +294,17 @@ bool register_room_request() {
 }
 
 uint32_t room_for(uint32_t need) {
-    std::lock_guard lock(g_mu);
-    if (!g_started || !g_off.empty()) return kStockResources;
-    if (g_written) return kExpandedResources;
-    if (need <= kStockResources) return kStockResources;
-    HookCode code(g_start);
-    const Result r = apply(code, g_resources.load(), g_handles);
-    switch (r.status) {
-        case Status::installed:
-            g_written = true;
-            KV_I("vfx: the mods of this start need room for %u effects in all: the game's table is made for 4096", need);
-            report_row_locked();
-            return kExpandedResources;
-        case Status::late:  // only this start: the next one can write it
-            KV_W("vfx: %u effects are wanted after the game's resources started: the table stays at 2048 until the next start", need);
-            return kStockResources;
-        case Status::differs:
-            off_locked(KILN_CAP_REASON_FAULTED, std::string("the game's ") + r.what + " is not the stock value (changed by another loader?)");
-            break;
-        case Status::write:
-            off_locked(KILN_CAP_REASON_FAULTED, std::string("the game's ") + r.what + " could not be written");
-            break;
-        case Status::restore:
-            off_locked(KILN_CAP_REASON_FAULTED, std::string("the game's ") + r.what + " could not be written, and not all of it undone");
-            break;
+    watch_resources();
+    uint32_t room = 0;
+    void (*table_read)(uint32_t, bool) = nullptr;
+    {
+        std::lock_guard lock(g_mu);
+        const bool possible = g_off.empty();
+        room = room_for_locked(need);
+        if (possible && !g_off.empty()) table_read = g_start.table_read;  // asked for after the build, too: the budget counts on it
     }
-    report_row_locked();
-    return kStockResources;
+    if (table_read) table_read(0, true);
+    return room;
 }
 
 uint32_t growable() {
@@ -267,7 +329,8 @@ void note_game(uint32_t game_vfx) {
 void reset_for_test() {
     std::lock_guard lock(g_mu);
     g_start = {};
-    g_started = g_written = g_registered = false;
+    g_started = g_written = g_registered = g_told = g_reading = false;
+    g_init = 0;
     g_handles = {};
     g_fields = {};
     g_off.clear();

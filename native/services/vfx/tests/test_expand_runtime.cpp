@@ -68,6 +68,10 @@ struct World {
     uint32_t (*room)(void*, uint32_t) = nullptr;
     void* room_user = nullptr;
     int room_registrations = 0;
+    void (*ready)(void*) = nullptr;  // when_resources_ready
+    void* ready_user = nullptr;
+    bool ready_refused = false;
+    int hooks = 0;  // hooks installed
     std::vector<uint32_t> live;                   // set_live_capacity
     std::vector<std::pair<uint32_t, bool>> read;  // Start::table_read
     uint32_t state = 0, reason = 0;               // the capability row
@@ -148,6 +152,7 @@ void tables() {
     g_hooks_api.unpatch = &do_unpatch;
     g_hooks_api.mid2 = [](KilnOwner, uintptr_t target, const KilnHookOrder*, KilnMidFn fn, void* user, KilnHandle* out) -> KilnResult {
         if (w.hook_refused) return KILN_ERR_UNAVAILABLE;
+        ++w.hooks;
         w.mid = fn, w.mid_user = user, w.mid_target = target;
         *out = 100;
         return KILN_OK;
@@ -161,6 +166,8 @@ void tables() {
     g_internal_api.unpatch_code = &do_unpatch;
     g_assets_api.header = {sizeof g_assets_api, 1};
     g_assets_api.when_resources_ready = [](void (*fn)(void*), void* user) -> KilnResult {
+        if (w.ready_refused) return KILN_ERR_UNAVAILABLE;
+        w.ready = fn, w.ready_user = user;
         if (w.resources_started) fn(user);
         return KILN_OK;
     };
@@ -243,6 +250,18 @@ void table(uint32_t n, uintptr_t sys = kSys) {
 // One of the five values as the constructor's code has it now.
 void code_value(uintptr_t at, uint32_t v) { std::memcpy(w.at(at, sizeof v), &v, sizeof v); }
 
+// The game's resource service is up: kiln.assets says so once, before the game makes its VFX system.
+void resources() {
+    if (!w.ready) return check(false, "nobody asked when the resources start");
+    w.resources_started = true;
+    w.ready(w.ready_user);
+}
+int times(const char* part) {
+    int n = 0;
+    for (const auto& line : w.log) n += line.find(part) != std::string::npos;
+    return n;
+}
+
 // One call of VfxInitResources with the system in state `state`.
 void frame(uint8_t state, uintptr_t sys = kSys) {
     if (!w.mid) {
@@ -265,20 +284,24 @@ bool has(const std::string& s, const char* part) { return s.find(part) != std::s
 void test_ready_and_written() {
     fresh();
     start();
-    check(w.mid_target == kInit && w.room && w.room_registrations == 1, "the read and the room request are installed");
+    check(w.hooks == 0 && w.room && w.room_registrations == 1, "the room request is registered, and the game's code is as it was: no hook");
     check(w.patches() == 0 && ex::growable() == kExpandedResources, "nothing is written before a mod needs it");
     check(w.state == KILN_CAP_AVAILABLE && w.reason == KILN_CAP_REASON_NONE &&
               has(w.text, "this start's effect table holds 2048, the next start can hold 4096"),
           "the row names this start's 2048 and the next start's 4096: " + w.text);
-    check(ex::room_for(2048) == kStockResources && w.patches() == 0, "what the game's table holds needs no write");
+    check(ex::room_for(2048) == kStockResources && w.patches() == 0 && w.hooks == 0, "what the game's table holds needs no write and no hook");
     check(ex::places() == kStockResources, "the table of this start: 2,048");
     ex::note_game(1611);
     check(w.room(w.room_user, 2049) == kExpandedResources && w.code_patches == 5 && w.raw_patches == 0,
           "one more writes the five values, through kiln.internal.hooks");
+    check(w.hooks == 1 && w.mid_target == kInit, "and installs the read of the table at VfxInitResources");
     check(has(w.text, "holds 4096, the next start can hold 4096") && w.state == KILN_CAP_AVAILABLE, "the row then says 4096: " + w.text);
     check(ex::places() == kExpandedResources, "and 4,096 once it is written: what the effect data store gives blocks for");
     check(ex::room_for(3000) == kExpandedResources && ex::room_for(5) == kExpandedResources && w.patches() == 5,
           "once written it stays, and is not written again");
+    check(w.hooks == 1, "nor hooked again");
+    resources();
+    check(w.hooks == 1 && !logged("the game's effect table holds"), "the resources start: the read will say what the table holds");
 
     table(4096);
     frame(0);
@@ -301,14 +324,23 @@ void test_no_internal_hooks() {
     check(ex::room_for(2049) == kExpandedResources && w.raw_patches == 5 && w.code_patches == 0, "without it kiln.hooks patches");
 }
 
+// An ordinary start: at most 437 mod effects, no other loader. Nothing is hooked and nothing written, as before the larger table was
+// there, and everything that is told about the table is settled once the game's resources start.
 void test_not_needed() {
     fresh();
+    const auto original = w.code;
     start();
     ex::note_game(1611);
-    table(2048);
-    frame(0);
-    check(w.live == std::vector<uint32_t>{2048} && w.read == std::vector<std::pair<uint32_t, bool>>{{2048, false}},
-          "a stock table nobody enlarged is no failure");
+    check(ex::room_for(1611 + 437) == kStockResources, "437 mod effects fit the game's table");
+    check(!logged("the game's effect table holds"), "a mod can still ask for more: nothing is said yet");
+    resources();
+    check(w.hooks == 0 && w.patches() == 0 && w.code == original, "no hook, no write");
+    check(w.live.empty() && w.read.empty(), "kiln.assets and the ledger keep their own number, the one of the game's code");
+    check(ex::places() == kStockResources, "the store's allocator keeps the game's number");
+    check(times("the game's effect table holds") == 1, "the line comes once");
+    w.ready(w.ready_user);
+    check(times("the game's effect table holds") == 1, "and not again");
+    check(ex::room_for(3000) == kStockResources && w.hooks == 0 && w.patches() == 0, "after that nothing is written or hooked any more");
     check(ex::growable() == kExpandedResources && w.state == KILN_CAP_AVAILABLE && has(w.text, "holds 2048, the next start can hold 4096"),
           "the next start can still be larger: " + w.text);
     check(logged("holds 2048: 1611 the game's, 437 for mods (Kiln makes it 4096 when mods need more)"), "the counts are logged");
@@ -350,11 +382,12 @@ void test_two_renderers() {
 void test_state_unreadable() {
     fresh();
     start();
-    table(2048);
+    ex::room_for(2500);
+    table(4096);
     w.state_unreadable = true;
     frame(0);
     frame(0);
-    check(w.live == std::vector<uint32_t>{2048} && w.read.size() == 1, "read once, as a system that has not listed yet");
+    check(w.live == std::vector<uint32_t>{4096} && w.read.size() == 1, "read once, as a system that has not listed yet");
 }
 
 // Another module changed the constructor's code after Kiln, or before it: no more is listed than the records it makes, although
@@ -375,11 +408,61 @@ void test_code_changed() {
     for (const uintptr_t at : {kPendingSite + 0x0a, kTableSite + 0x22, kTableSite + 0x2d, kMapSite + 0x13}) code_value(at, 0x1000);
     code_value(kTableSite + 0x01, 0xc0000);
     start();
+    check(w.hooks == 1 && w.mid_target == kInit, "a table that is not the game's own is read, also when no mod needs more");
     check(ex::room_for(2500) == kStockResources && w.patches() == 0, "a table another loader made is not written over");
+    resources();
+    check(w.hooks == 1 && !logged("the game's effect table holds"), "read once, and what it holds is said by the read");
     check(ex::places() == kExpandedResources, "the store's allocator needs a block for each of its places too");
     table(4096);
     frame(0);
-    check(w.live == std::vector<uint32_t>{4096} && w.read == std::vector<std::pair<uint32_t, bool>>{{4096, false}}, "and is used as it is");
+    check(w.live == std::vector<uint32_t>{4096} && w.read == std::vector<std::pair<uint32_t, bool>>{{0, true}, {4096, false}},
+          "and is used as it is: Kiln makes no larger one, and what it holds is read");
+}
+
+// Every one of the five values counts, also one that is changed only after Kiln's start.
+void test_foreign_value() {
+    for (const uintptr_t at : {kTableSite + 0x01, kPendingSite + 0x0a, kTableSite + 0x22, kTableSite + 0x2d, kMapSite + 0x13}) {
+        for (const bool later : {false, true}) {
+            fresh();
+            const auto change = [&] { code_value(at, at == kTableSite + 0x01 ? 0x90000 : 0xc00); };
+            if (!later) change();
+            start();
+            check(w.hooks == (later ? 0 : 1), "changed before Kiln: read from the start on");
+            if (later) change();
+            resources();
+            check(w.hooks == 1 && w.patches() == 0, std::string("one value that is not the game's: the table is read, ") + (later ? "changed after" : "before") + " Kiln");
+            table(2048);
+            frame(0);
+            check(w.live == std::vector<uint32_t>{2048} && w.read.size() == 1 && times("the game's effect table holds") == 1, "and said once");
+        }
+    }
+    fresh();
+    code_value(kMapSite + 0x13, 0x1000);
+    start(false);
+    check(w.hooks == 1, "\"expandedRoom\": false: another loader's table is read all the same");
+    fresh();
+    w.symbols.erase("caps/VfxTableAllocationSite");
+    start();
+    resources();
+    check(w.hooks == 0 && logged("the game's effect table holds"), "values that do not resolve say nothing about another loader: no hook");
+}
+
+// The larger table without its read is not written: Kiln would list effects by a number nobody looked at.
+void test_read_refused() {
+    fresh();
+    const auto original = w.code;
+    w.hook_refused = true;
+    start();
+    ex::note_game(1611);
+    check(ex::growable() == kExpandedResources && w.state == KILN_CAP_AVAILABLE, "nobody asked yet: possible");
+    check(ex::room_for(3000) == kStockResources && w.patches() == 0 && w.code == original, "the read is refused: nothing is written");
+    check(ex::growable() == 0 && w.state == KILN_CAP_UNAVAILABLE && w.reason == KILN_CAP_REASON_FAULTED && has(w.text, "could not be installed") &&
+              has(w.text, "holds 2048, the next start can hold 2048"),
+          "and why: " + w.text);
+    check(w.read == std::vector<std::pair<uint32_t, bool>>{{0, true}}, "the ledger hears that no larger table comes");
+    resources();
+    check(logged("the larger effect table is off") && logged("the larger effect table is off: the read of the game's VFX table could not be installed; room for"),
+          "and the log says what is left");
 }
 
 // What the effect data store's allocator is made for: the table the game's code makes, whoever wrote it, never below the game's
@@ -447,16 +530,13 @@ void test_env_lowers_only() {
 }
 
 void test_late() {
-    for (const bool by_assets : {true, false}) {
+    for (const bool known : {true, false}) {
         fresh();
-        w.resources_started = by_assets;
+        w.resources_started = known, w.ready_refused = !known;
         start();
-        if (!by_assets) {
-            table(2048);
-            frame(2);
-        }
-        check(ex::room_for(3000) == kStockResources && w.patches() == 0,
-              std::string("the game's resources are starting: nothing is written (") + (by_assets ? "kiln.assets" : "VfxInitResources") + ")");
+        check(ex::room_for(3000) == kStockResources && w.patches() == 0 && w.hooks == 0,
+              known ? "the game's resources are starting: nothing is written or hooked"
+                    : "kiln.assets cannot say when they start: nothing is written or hooked");
         check(ex::growable() == kExpandedResources, "the next start still can");
         check(ex::places() == kStockResources, "the store's allocator keeps the game's number");
     }
@@ -480,7 +560,6 @@ void test_off() {
         {"no guard", [] { w.guard = false; }, true, KILN_CAP_REASON_FAULTED, "the VFX guard is off"},
         {"no init symbol", [] { w.symbols.erase("caps/VfxInitResources"); }, true, KILN_CAP_REASON_SYMBOL_MISSING, "cannot be read"},
         {"no state offset", [] { w.constants.erase("caps/vfx.init_state"); }, true, KILN_CAP_REASON_SYMBOL_MISSING, "cannot be read"},
-        {"the read is refused", [] { w.hook_refused = true; }, true, KILN_CAP_REASON_FAULTED, "could not be installed"},
     };
     for (const Case& c : cases) {
         fresh();
@@ -494,14 +573,11 @@ void test_off() {
               name + ": the row says why: " + w.text);
         check(logged("the larger effect table is off"), name + ": logged");
         check(w.room != nullptr, name + ": the request is still answered");
-        const bool readable = std::string(c.text) != "cannot be read" && std::string(c.text) != "could not be installed";
-        check((w.mid != nullptr) == readable, name + ": the read is installed exactly where it can be");
-        if (w.mid) {  // what the table holds is read all the same
-            table(2048);
-            frame(0);
-            check(w.live == std::vector<uint32_t>{2048} && w.read == std::vector<std::pair<uint32_t, bool>>{{2048, false}},
-                  name + ": the table is still read");
-        }
+        ex::note_game(1611);
+        resources();
+        check(w.hooks == 0 && w.live.empty() && w.read.empty(), name + ": no hook, also when mods want more");
+        check(logged(("the larger effect table is off: " + w.text.substr(0, w.text.find(": this start's")) + "; room for 437 mod effects").c_str()),
+              name + ": the line says what is left");
     }
 }
 
@@ -521,6 +597,7 @@ void test_write_refused() {
                   has(w.text, "could not be written"),
               "write " + std::to_string(k + 1) + " fails: undone, and no larger table");
         check(ex::places() == kStockResources, "write " + std::to_string(k + 1) + " fails: the store's allocator keeps the game's number");
+        check(w.read == std::vector<std::pair<uint32_t, bool>>{{0, true}}, "write " + std::to_string(k + 1) + " fails: the ledger hears that no larger table comes");
         w.patch_fail_at = -1;
         check(ex::room_for(3000) == kStockResources && w.code == original, "it is not tried again");
     }
@@ -536,7 +613,7 @@ void test_write_refused() {
         const uint32_t stock = 2048;
         std::memcpy(w.sys.data() + 0x1c28, &stock, sizeof stock);
         frame(0);
-        check(w.live == std::vector<uint32_t>{2048} && w.read == std::vector<std::pair<uint32_t, bool>>{{2048, false}}, name + "the map takes 2,048");
+        check(w.live == std::vector<uint32_t>{2048} && !w.read.empty() && w.read.back() == std::pair<uint32_t, bool>{2048, false}, name + "the map takes 2,048");
     }
 }
 
@@ -547,6 +624,7 @@ void test_assets_later() {
     start();
     check(w.room_registrations == 0 && !ex::register_room_request(), "kiln.assets' VFX service is not there yet");
     w.assets_vfx = true;
+    check(w.hooks == 0, "and no hook");
     check(ex::register_room_request() && ex::register_room_request() && w.room_registrations == 1, "registered once, later");
     start(false);
     check(ex::growable() == kExpandedResources && w.room_registrations == 1, "a second start() changes nothing");
@@ -574,6 +652,8 @@ int main() {
     test_two_renderers();
     test_state_unreadable();
     test_code_changed();
+    test_foreign_value();
+    test_read_refused();
     test_places();
     test_older_assets();
     test_env_lowers_only();

@@ -101,6 +101,9 @@ uint32_t code_records(Code& code);
 // The table the constructor's code makes as it reads now, whoever wrote it: the smallest of the five values, the record bytes counted
 // in records. 0: a site does not resolve or cannot be read.
 uint32_t code_places(Code& code);
+// One of the five values reads as something else than the game's own: another loader's, or another exe's. A value that does not
+// resolve or cannot be read is no sign of either.
+bool code_changed(Code& code);
 
 }  // namespace expansion
 }  // namespace kvx

@@ -635,7 +635,8 @@ KilnResult KILN_CALL op_vfx_set_capacity(KilnOwner owner, uint32_t capacity);
 KilnResult KILN_CALL op_vfx_resource_put(KilnOwner owner, KilnStr mod, const KilnAssetKey* key,
                                       const void* data, size_t len, uint32_t flags);
 uint32_t vfx_capacity();  // the admission limit for new keys
-// What the game's list may hold: the stock number until kiln.vfx has read the table itself (set_live_capacity).
+// What the game's list may hold: the number in the game's code, until kiln.vfx has read the table itself (set_live_capacity: only
+// where it made the table larger, or where the code is not the game's own).
 // `final`: that number will not rise any more, so what does not fit now is really not loaded. Lock-free.
 struct VfxListing {
     uint32_t capacity;

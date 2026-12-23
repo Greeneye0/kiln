@@ -130,7 +130,7 @@
         {
           "symbol": "caps/VfxInitResources",
           "mode": "observe",
-          "at": "native/services/vfx/expand_runtime.cpp:194"
+          "at": "native/services/vfx/expand_runtime.cpp:170"
         }
       ],
       "writes": [
@@ -148,18 +148,18 @@
             "caps/vfx.table_capacity",
             "caps/vfx.map_limit_request"
           ],
-          "at": "native/services/vfx/expand.cpp:54-79"
+          "at": "native/services/vfx/expand.cpp:57-82"
         }
       ],
       "api": [
         "Vfx.ResourceBudget"
       ],
       "evidence": [
-        "native/services/vfx/expand_runtime.cpp:80-90",
-        "native/services/vfx/expand_runtime.cpp:218-246"
+        "native/services/vfx/expand_runtime.cpp:83-93",
+        "native/services/vfx/expand_runtime.cpp:206-243"
       ],
       "confidence": "guess",
-      "note": "static audit of client 27410447 and host tests only: an effect at index 2,048 or above has not been seen in the game"
+      "note": "the hook goes in only before the five values are written, or where they are not the game's own: an ordinary start has none. static audit of client 27410447 and host tests only: an effect at index 2,048 or above has not been seen in the game"
     },
     "vfx.guard": {
       "kind": "sigdb-feature",
@@ -416,7 +416,7 @@
       ],
       "evidence": [
         "native/services/vfx/texture_pool_hook.cpp:85",
-        "docs/re/vfx.md:1040"
+        "docs/re/vfx.md:1041"
       ],
       "note": "Only when mods bring effect textures. A pool the device refuses is asked for once more at the game's own size: the constructor destroys the loader it could not finish."
     },
@@ -456,7 +456,7 @@
       ],
       "evidence": [
         "native/services/vfx/data_store_hook.cpp:98",
-        "docs/re/vfx.md:1066"
+        "docs/re/vfx.md:1067"
       ],
       "note": "Only when mods bring effects. The allocator gets the bigger size only when the buffer got it. A size the device refuses is asked for once more at the game's own."
     },
@@ -475,7 +475,7 @@
       },
       "evidence": [
         "native/services/vfx/data_store.cpp:79",
-        "docs/re/vfx.md:1066"
+        "docs/re/vfx.md:1067"
       ],
       "note": "plain guarded reads of the store's numbers for kiln.log's lines"
     }

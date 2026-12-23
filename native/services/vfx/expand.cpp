@@ -39,13 +39,16 @@ bool undo_from(Code& code, size_t count, const std::array<uintptr_t, kSiteCount>
     return true;
 }
 
+// The address of a site's immediate; 0: it does not resolve.
+uintptr_t address_of(Code& code, const Site& site) {
+    uintptr_t symbol = 0;
+    return code.symbol(site.symbol, &symbol) && symbol ? symbol + site.offset : 0;
+}
+
 // The address of each site's immediate; the name of the first that does not resolve.
 const char* resolve(Code& code, std::array<uintptr_t, kSiteCount>& at) {
-    for (size_t i = 0; i < kSiteCount; ++i) {
-        uintptr_t symbol = 0;
-        if (!code.symbol(kSites[i].symbol, &symbol) || !symbol) return kSites[i].name;
-        at[i] = symbol + kSites[i].offset;
-    }
+    for (size_t i = 0; i < kSiteCount; ++i)
+        if (!(at[i] = address_of(code, kSites[i]))) return kSites[i].name;
     return nullptr;
 }
 
@@ -136,6 +139,15 @@ uint32_t code_places(Code& code) {
         smallest = std::min(smallest, i == kRecordBytesSite ? value / kRecordBytes : value);
     }
     return smallest;
+}
+
+bool code_changed(Code& code) {
+    for (const Site& site : kSites) {
+        const uintptr_t at = address_of(code, site);
+        uint32_t value = 0;
+        if (at && code.read(at, &value, sizeof value) && value != site.original) return true;
+    }
+    return false;
 }
 
 }  // namespace kvx::expansion
