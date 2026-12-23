@@ -334,6 +334,15 @@ Layers play over the states: always on, or through an `overlay` such as `hit`, t
 Additive layers need a `reference` clip. `bones` limits a layer to exactly those joints, not their children: a list, or
 `{ joint: weight }`. `weight`, `fadeIn`, `fadeOut` and `mode` (`additive`, `override`) tune it.
 
+A movement of your own on top of the gait, such as a tail swish or heavy breathing, with a strength of your own, is such
+a layer: blend from the reference pose, which adds nothing, to the movement, and hold the number
+[from C#](#a-creatures-numbers-from-c). At 0 the gait plays as it is, at 1 the whole movement is added.
+
+```json
+"layers": [ { "name": "swish", "reference": "Still", "bones": ["tail_01", "tail_02"],
+  "blend": { "input": "swish", "circular": false, "clips": { "0": "Still", "1": "Swish" } } } ]
+```
+
 **What the compiler does for you:**
 - **More than 34 states.** A machine holds at most 34 global transitions. Past that, states go into nested machines, each
   entered on a list of ids. You name states; the graph's shape is not your concern. A change keeps its state's `blendIn`
@@ -357,6 +366,11 @@ change has `"blendIn": 0`. A layer and a leg solver cost one more too. The cook 
 when fewer than three poses are left to spare. It refuses a graph that needs more than fit only when the graph has a blend
 inside a blend; every graph that cooked before still cooks. A `raw` graph with a node the count does not know is not
 counted, and the warning names the node.
+
+**Foot solvers.** The cook adds none, and the game's solver has no strength setting, only `disableIK`. A graph that is
+given one after the cook can weaken it with a blend by a number of your own between the pose before the solver and the
+pose after it: at 0 the clips as they are, at 1 the solver's work, at the cost of one pose more. The game blends two poses
+by a number; around a solver this has not been tried.
 
 ### What it writes
 
@@ -565,6 +579,12 @@ public static class Beats
     public static bool Again(EntityId pegasus) => ActorAnimations.Restart(pegasus);
 }
 ```
+
+## A clip that ends, and one that is let go
+
+`ActorAnimations.Play` gives a lease on the creature. To let a clip finish, do not release it: the clip ends by itself
+after the duration its sequence was declared with. `Release` cuts it off where it is, and the creature fades to the state
+it goes back to over that state's `blendIn`. There is no separate fade for the way out.
 
 ## What this screen shows
 
