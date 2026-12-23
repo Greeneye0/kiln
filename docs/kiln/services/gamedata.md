@@ -29,7 +29,7 @@ sizes and the counts are read from the world's template table and the action seq
 **The line.** Once a world's templates are in, `kiln.log` has one line; again only when the numbers change:
 
 ```
-creature room: mods use 312 of the 546 templates and 1,204 of the 1,926 action sequences the game leaves free (templates / action sequences: War Horse 190 / 1,020, More Spells 80 / 96, 4 others 42 / 88); 234 templates and 722 action sequences left; action sequences run out first
+creature room: mods use 312 of the 546 templates and 1,204 of the 1,926 action sequences the game leaves free (templates / action sequences: a creature mod 190 / 1,020, More Spells 80 / 96, 4 others 42 / 88); 234 templates and 722 action sequences left; action sequences run out first
 ```
 
 It counts everything added, however: clones, pack templates, `creature` blocks, resource files of a mod, and what EML and
@@ -45,7 +45,7 @@ nobody for the rest, and the budget is `UnknownExternal`.
 **The warning.** With less than a tenth of the free room left:
 
 ```
-creature room: almost full: 126 action sequences left of the 1,926 the game leaves free; most used by War Horse 1,800. An action sequence that does not fit is refused
+creature room: almost full: 126 action sequences left of the 1,926 the game leaves free; most used by a creature mod 1,800. An action sequence that does not fit is refused
 ```
 
 Kiln Doctor and the support report (a server's too) show it (`creature-room-low`). When a table is full the warning lists

@@ -527,7 +527,7 @@ The solver comes last, after all layers, also those over leg joints, and stands 
 finished pose: three poses in all, four with `strength`, so it adds to [the most a graph needs](#a-blend-inside-a-blend) only
 where that is less.
 
-**`settings`.** What you leave out is Kiln's for a four-legged creature, the values the War Horse mod is played with. The
+**`settings`.** What you leave out is Kiln's for a four-legged creature, the values a creature mod is played with. The
 names are the game's. What each does was measured with the game's own solver outside the game, on a four-legged rig that
 stood, walked and fell on level ground, slopes and steps.
 
@@ -552,7 +552,7 @@ The others changed nothing there, which does not say that they never do: `blendI
 `minFootAnkleAngle` 115, `maxFootAnkleAngle` 125, `horizontalHeelMaxOffset` 11, `verticalHeelMaxOffset` 10,
 `blendInVelocity` 10, `blendOutVelocity` 25.
 
-A field the game does not have is an error. Only four legs with these values have been seen in the game (War Horse);
+A field the game does not have is an error. Only four legs with these values have been seen in the game (a creature mod);
 outside the game, 1 to 60 legs of 3 to 12 joints work.
 
 ### What it writes

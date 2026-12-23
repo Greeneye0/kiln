@@ -228,7 +228,7 @@ Placement-helper text never appears in `AnimalInfo.DisplayName`. `Spawn.Inspect`
 | `ItemInfo` | the game's text of the item's name tag, Kiln's catalog, the mod's name, derived from `Name` (`Label` is the same) |
 | `InventorySlot`, `PlayerItem` | as `ItemInfo.DisplayName`, of the item the game shows in the slot or hand (since 0.2.0-dev.32.1: [The item the game shows](#the-item-the-game-shows)); "Empty" for an empty slot, "Nothing" for no item: never empty |
 | `StationStack` | as `ItemInfo.DisplayName` ("Nothing" for no item: never empty) |
-| `CreatureHandle` (dev.33) | the block's `Name` (Mod), the game creature's name if using a game body and the catalog is ready, then the block key in words (`war-horse` gives "War Horse"). Kiln resolves the name on each read. |
+| `CreatureHandle` (dev.33) | the block's `Name` (Mod), the game creature's name if using a game body and the catalog is ready, then the block key in words (`grey-wolf` gives "Grey Wolf"). Kiln resolves the name on each read. |
 | `CreatureTemplate`, `TemplateInfo` | Kiln's catalog, derived from `Name` |
 | `CreatureInfo`, `TrackedEntity` | the template's `DisplayName`, derived from the template name, the entity id |
 | `EntityInfo` (since 0.2.0-dev.33.7) | the name of the item that placed it (`ItemId`) — only where the template's record says a saved, non-expiring placed prop (transient or expiring templates such as projectiles and bait, wild or tamed animals, NPCs/villagers and unreadable records keep the chain below) — then the template's `DisplayName`, derived from the template name, the entity id |
