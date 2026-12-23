@@ -322,10 +322,140 @@ fn ensure_default_makes_my_mods_once() {
     assert_eq!(first.profile.name, DEFAULT_PROFILE);
     assert!(first.profile.mods.kiln.is_empty());
     assert_eq!(profile::read_game_profile(&g.path).unwrap().unwrap().id, first.profile.id);
+    // a game without kiln/config: the profile starts with only what Kiln writes itself
+    assert_eq!(files(&dirs.profile(&first.profile.id).join("config")).keys().collect::<Vec<_>>(), ["native.json"]);
     let second = quick::ensure_default_with(&dirs, &g, false).unwrap().unwrap();
     assert!(!second.created && second.activation.is_none());
     assert_eq!(second.profile.id, first.profile.id);
     assert_eq!(profile::list(&dirs).unwrap().len(), 1);
+}
+
+/// Every file below `dir`, by its '/'-separated path.
+fn files(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(d) = pending.pop() {
+        for e in std::fs::read_dir(&d).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                pending.push(p);
+            } else {
+                out.insert(p.strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/"), std::fs::read(&p).unwrap());
+            }
+        }
+    }
+    out
+}
+
+/// What a player who used Kiln without the launcher has in `kiln/config`; `native.json` is written by hand (a comment,
+/// no "format": kiln-core reads it so).
+fn players_settings(g: &GameInstall) -> PathBuf {
+    let config = g.path.join("kiln/config");
+    put(&config, "keybinds.json", br#"{"format":1,"bindings":{"night-owl.lamp":"F7"}}"#);
+    put(&config, "night-owl.json", b"{ \"brightness\": 9 }\n");
+    put(&config, ".schema/night-owl.json", b"{}");
+    put(&config, "emf/beast.ini", b"[beast]\nenabled=0\n");
+    put(&config, "native.json", b"// no flying here\n{ \"mods\": { \"flight\": { \"enabled\": false } } }\n");
+    config
+}
+
+/// Without a profile the game reads `kiln/config`; "My mods" reads its own folder, which holds the same settings, so
+/// opening the launcher once changes none of them.
+#[test]
+fn my_mods_takes_the_settings_the_game_read_without_a_profile() {
+    let t = tmp("settings");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let g = game(&t.0);
+    let config = players_settings(&g);
+    // set read only by hand or by an archive tool
+    let mut perms = std::fs::metadata(config.join("night-owl.json")).unwrap().permissions();
+    perms.set_readonly(true);
+    std::fs::set_permissions(config.join("night-owl.json"), perms).unwrap();
+    let before = files(&config);
+
+    let first = quick::ensure_default_with(&dirs, &g, false).unwrap().unwrap();
+    assert!(first.created);
+    let kept = dirs.profile("my-mods").join("config");
+    assert_eq!(files(&kept), before);
+    assert!(!std::fs::metadata(kept.join("night-owl.json")).unwrap().permissions().readonly(), "the copy takes a new value");
+    // the folder the game's profile.json names from now on
+    let read = profile::read_game_profile(&g.path).unwrap().unwrap().config_dir.unwrap();
+    assert_eq!(read, "profiles/my-mods/config");
+    assert_eq!(files(&g.path.join("kiln").join(&read)), before);
+    assert_eq!(files(&config), before, "the originals stay");
+
+    // only the making copies: a later start leaves the profile's settings alone
+    put(&config, "keybinds.json", b"{}");
+    put(&config, "later.json", b"{}");
+    quick::ensure_default_with(&dirs, &g, false).unwrap().unwrap();
+    assert_eq!(files(&kept), before);
+}
+
+/// A drop makes "My mods" the same way. A native mod dropped with it has its switch written into `native.json`; the one
+/// the player turned off stays off.
+#[test]
+fn a_first_drop_keeps_the_settings_and_the_native_mod_that_is_off() {
+    let t = tmp("settings-drop");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let g = game(&t.0);
+    let config = players_settings(&g);
+    let before = files(&config);
+    let native = t.0.join("src/speed");
+    put(&native, "native.json", br#"{ "format": 1, "id": "speed", "version": "1.0.0", "dlls": ["speed.dll"] }"#);
+    put(&native, "speed.dll", b"MZ speed");
+
+    let r = quick::add_with(&dirs, &g, &[native], false, &mut NoProgress).unwrap();
+    assert!(r.created && r.applied, "{r:?}");
+    for dir in [dirs.profile("my-mods").join("config"), g.path.join("kiln/profiles/my-mods/config")] {
+        let st = kiln_manage::config::read_native_state(&dir).unwrap();
+        assert_eq!((st.mods["flight"].enabled, st.mods["speed"].enabled), (Some(false), Some(true)));
+        assert_eq!(std::fs::read(dir.join("keybinds.json")).unwrap(), before["keybinds.json"]);
+    }
+    assert_eq!(files(&config), before);
+}
+
+/// Profiles the player has keep their own settings: nothing from `kiln/config` goes into one.
+#[test]
+fn a_profile_that_exists_takes_no_settings() {
+    let t = tmp("settings-own");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let g = game(&t.0);
+    players_settings(&g);
+    profile::create(&dirs, "Ember run", None).unwrap();
+    let kept = dirs.profile("ember-run").join("config");
+    assert!(quick::ensure_default_with(&dirs, &g, false).unwrap().is_none());
+    assert!(files(&kept).is_empty());
+    // activated by hand, then resumed after a reinstall of Kiln: still only what Kiln writes itself
+    profile::activate(&dirs, "ember-run", &g).unwrap();
+    kiln_uninstalled(&g);
+    assert!(quick::ensure_default_with(&dirs, &g, false).unwrap().is_some());
+    assert_eq!(files(&kept).keys().collect::<Vec<_>>(), ["native.json"]);
+    assert_eq!(profile::list(&dirs).unwrap().len(), 1);
+}
+
+/// Settings that cannot be copied (a link out of the folder is not followed): no profile, the game keeps reading
+/// `kiln/config`, and the next start tries again.
+#[cfg(unix)]
+#[test]
+fn settings_that_cannot_be_copied_leave_no_profile() {
+    let t = tmp("settings-link");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let g = game(&t.0);
+    let config = players_settings(&g);
+    put(&t.0, "elsewhere/shared.json", b"{}");
+    std::os::unix::fs::symlink(t.0.join("elsewhere"), config.join("shared")).unwrap();
+
+    let e = quick::ensure_default_with(&dirs, &g, false).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Refused);
+    assert!(e.message.starts_with("Kiln could not copy your settings from ") && e.message.contains("shared")
+        && !e.message.contains("rollback failed"), "{}", e.message);
+    assert!(profile::list(&dirs).unwrap().is_empty());
+    assert!(!dirs.profile("my-mods").exists());
+    assert!(!g.path.join("kiln/profile.json").exists());
+
+    std::fs::remove_file(config.join("shared")).unwrap();
+    assert!(quick::ensure_default_with(&dirs, &g, false).unwrap().unwrap().created);
+    assert_eq!(files(&dirs.profile("my-mods").join("config")), files(&config));
 }
 
 #[test]

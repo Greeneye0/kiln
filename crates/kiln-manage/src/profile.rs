@@ -2442,8 +2442,13 @@ fn config_host_dir(dirs: &DataDirs, profile: &Profile, install: &GameInstall, mo
     }
 }
 
-/// The profile's native switches into `<configDir>/native.json` (other mods' switches stay).
+/// The profile's native switches into `<configDir>/native.json` (other mods' switches stay). A profile that lists no
+/// native mod has none to add: a file that is there stays as the player wrote it (what kiln-core can read of it and the
+/// launcher cannot would be lost in a rewrite, and a key that is no mod id would refuse the activation).
 fn write_native_switches(config_dir: &Path, profile: &Profile) -> Result<()> {
+    if profile.mods.native.is_empty() && config_dir.join(crate::config::NATIVE_STATE).is_file() {
+        return Ok(());
+    }
     let mut st = crate::config::read_native_state(config_dir).unwrap_or_default();
     st.format = 1;
     for m in &profile.mods.native {

@@ -415,8 +415,40 @@ fn active_here(dirs: &DataDirs, install: &GameInstall) -> Result<std::result::Re
     }
 }
 
-/// Makes "My mods" (every drop-in folder on) and activates it. Cleanup failures are reported; an in-use backing
-/// profile is kept when the game started during activation.
+/// Copies the game's `kiln/config` (key bindings, HUD layout, the mods' settings, which native mods are off) into
+/// `to`, the empty config folder of a new "My mods". A game without a profile reads `kiln/config`, a profile its own
+/// folder only: without this the player finds everything at its default. The originals stay. A link in it is refused
+/// (`util::copy_tree`), and so is the profile: its settings would be missing there.
+fn take_settings_along(install: &GameInstall, to: &Path) -> Result<()> {
+    let from = install.path.join(crate::paths::game::CONFIG);
+    let copy = || -> Result<()> {
+        match std::fs::metadata(&from) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(crate::util::io_at(&from, "reading")(e)),
+        }
+        let copied = crate::util::copy_tree(&from, to);
+        // a copy keeps a read-only mark: the settings must stay savable, and a half-made profile removable
+        let writable = crate::util::make_tree_writable(to);
+        copied?;
+        writable?;
+        crate::durable::flush_contents(to)
+    };
+    copy().map_err(|e| {
+        let what = if e.code == ErrorCode::Refused { " Put the file or folder itself in the link's place." } else { "" };
+        Error {
+            message: format!("Kiln could not copy your settings from {} into the new profile \"{DEFAULT_PROFILE}\", so it \
+                was not made and the game still reads them where they are. {}.{what}", from.display(),
+                e.message.trim_end_matches('.')),
+            ..e
+        }
+    })
+}
+
+/// Makes "My mods" (every drop-in folder on), gives it the settings the game reads now ([`take_settings_along`]) and
+/// activates it. Cleanup failures are reported; an in-use backing profile is kept when the game started during
+/// activation.
 fn create_default(dirs: &DataDirs, install: &GameInstall) -> Result<Target> {
     let made = profile::create(dirs, DEFAULT_PROFILE, None)?;
     let id = made.id.clone();
@@ -425,6 +457,7 @@ fn create_default(dirs: &DataDirs, install: &GameInstall) -> Result<Target> {
     // what loaded before (the legacy layout loads every drop-in folder) keeps loading
     p.dropins = ModKind::ALL.into_iter().filter(|k| *k != ModKind::Xhl).collect();
     let p = profile::save(dirs, &p).map_err(undo)?;
+    take_settings_along(install, &dirs.profile(&p.id).join("config")).map_err(undo)?;
     let a = profile::activate_locked(dirs, &p.id, install).map_err(undo)?;
     Ok(Target { profile: p, created: true, activation: Some(a), resumed: false })
 }

@@ -168,6 +168,8 @@ pub struct NativeModSwitch {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeUserState {
+    /// Missing in a file written by hand: format 1, as kiln-core reads it.
+    #[serde(default)]
     pub format: u32,
     #[serde(default)]
     pub mods: BTreeMap<String, NativeModSwitch>,
