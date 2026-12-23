@@ -38,8 +38,7 @@ internal static partial class Compiler
     private static VfxBlockStatus BuildMaterial(BlockContext ctx, Lowered low, string name, string blockJson, Guid guid)
     {
         var mod = ctx.Mod;
-        var status = VfxNative.BuildStatusJson();
-        if (status == null)
+        if (StartRefusals(mod) is not { } refused)
         {
             // Nothing is built on this side. What would overflow a client's game is still the author's to hear.
             var count = Blocks.AllMods.Sum(m => m.Handles.Values.Count(h => h is MaterialBlockHandle && h.Name != name));
@@ -47,7 +46,7 @@ internal static partial class Compiler
                 throw new BlockError(ctx.Block, null, $"over the game's limit: it has room for {MaterialRoom} new materials across all mods, and {count} are defined already. A client refuses a whole mod that does not fit");
             return VfxBlockStatus.NotHere;
         }
-        foreach (var refused in VfxRefusals(status, mod.Id)) throw new BlockError(ctx.Block, null, refused);
+        if (refused.Count > 0) throw new BlockError(ctx.Block, null, refused[0]);
 
         var document = $"{{\"format\":1,\"mod\":{JsonSerializer.Serialize(mod.Id)},\"dir\":{JsonSerializer.Serialize(BlocksBridge.ModDirectory(mod.Id))},\"materials\":{{{JsonSerializer.Serialize(name)}:{blockJson}}}}}";
         var report = VfxNative.DefineJson(document, mod.Owner) ?? "";
@@ -58,8 +57,7 @@ internal static partial class Compiler
         if (result == VfxBlockStatus.Pending)
             low.AfterCommit(() =>
             {
-                var (text, toast) = VfxNative.PendingNote("material", name, mod.Id,
-                    VfxNative.BakedNames(BlocksBridge.ModDirectory(mod.Id), mod.Id).Contains($"materials/{name}"));
+                var (text, toast) = VfxNative.PendingNote("material", name, mod.Id, IsBaked(mod, $"materials/{name}"));
                 lock (mod.Warnings)
                     if (!mod.Warnings.Contains(text)) mod.Warnings.Add(text);
                 mod.ReportDirty = true;

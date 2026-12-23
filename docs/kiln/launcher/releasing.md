@@ -555,6 +555,48 @@ Tests: `python3 -I tools/release/test_resume.py` (the stamps, half-written and d
 git repository's changed paths, the export sync, the preflight's place before any compile, release.sh's stage glue and
 its new options' first checks; nothing is built).
 
+### Building on a rented machine
+`tools/release/remote-build.sh` runs the whole build on hz2 (16 processor cores of its own) and leaves this PC with
+copying, signing and reading. The options and the environment are release.sh's, all four paths under `/mnt/`:
+
+```
+KILN_GLIBC_DIR=... KILN_API_BASELINE=... KILN_SITE_DIR=... KILN_NEXUS_ENABLED=0 \
+  tools/release/remote-build.sh $V --commit REV --out DIR --work DIR --notes FILE [--preflight-only | --resume]
+tools/release/remote-verify.sh $V --commit REV --out DIR --work DIR --last DIR    # the last release's folder
+```
+
+REV is the checkout's HEAD, or a commit under it when only `tools/release/` and this page changed since. The folder is
+`DIR.unchecked` until every check on the PC has passed, so a folder at `--out` is whole and good; `<work>/remote/result` says how
+the run ended (`rc=0 ...`). remote-verify.sh only reads: run it before publishing. `KILN_REMOTE_HOLD=FILE` makes a file for the
+length of the build, for tools that start jobs on the machine by themselves and look for it.
+
+- **No key leaves the PC.** release.sh there has none; `authenticode.sh sign` and the updater step put a request into a
+  folder (`lib/sign-relay.sh`), and `lib/sign_relay.py` on the PC fetches the file, checks it, signs it and sends it
+  back over one SSH connection. Signing everything at the end is not possible: the launchers hold the signed runtime zip,
+  `kiln` holds the signed soundcook helper, and version.json files name signed files' hashes.
+- **What it signs is a closed list**, by path and with a count per run: the PE files the last release's runtime has (the
+  folder of `KILN_API_BASELINE`), `kiln.exe`, `kilnctl.exe`, the soundcook helper, the library checker, the launcher with
+  its setup and uninstaller; Python's files and the NSIS plugins only when their bytes are those of the PC's copies. The
+  updater key signs this version's AppImage and a setup this run signed, once each. Anything else is refused and the build
+  stops; a run in which something was refused fails even when the build went on. The PC judges the names before it fetches
+  anything, and checks and signs its own copy. What it cannot judge is the code inside Kiln's own files: they are what the
+  machine built, so nobody else may have access to it. A
+  runtime with a **new** DLL or program needs its path named: `KILN_REMOTE_SIGN_NEW="kiln/plugins/x/kiln-x.dll"`.
+- **Nothing is signed while another job runs there.** From the start of the build the script holds every slot of the
+  machine; jobs that were there first are waited for, never stopped. `<work>/remote/signed.jsonl` lists each signed file with
+  its SHA-256 before and after.
+- **The same files as here.** `lib/remote-vm.sh` installs this PC's versions of LLVM, .NET, CMake, ninja and Rust (sums in
+  the script; remote-build.sh stops when the PC has another version), and NSIS, cargo-xwin, the MSVC CRT/SDK and the Linux
+  build image are the PC's own copies. The home folder, `--work` and `KILN_GLIBC_DIR` have the PC's paths there, since
+  some of them end up in files. `lib/compare_release.py A B` compares two release folders file by file.
+- **Afterwards, on the PC:** that the fetched folder is byte for byte the one the build stamped, SHA256SUMS, the updater signatures, the Authenticode signatures, that every signed file in the
+  folder is in the list above, the scan for secrets (with the real ones, which the machine cannot know), the API record and the Nexus dry run.
+- When it stops half-way, the same command with `--resume` goes on, as long as the machine lives (it is deleted when nothing
+  has used it for about half an hour). After a change of the signing settings or keys `--resume` is refused. `--preflight-only` is an ordinary job and signs nothing.
+
+Tests: `python3 -I tools/release/test_remote_release.py` (what the relay signs and refuses, a request's whole way, no
+signature beside another job, and that an old, changed or partly fetched folder is not taken).
+
 ## Linux builds (the Ubuntu 22.04 container)
 Every Linux ELF file of a release (the launcher's AppImage, deb and rpm, `kilnctl`, `kiln`) is compiled and bundled
 in a Docker container, Ubuntu 22.04 with glibc 2.35 (`tools/release/linux-build/`). Why: a Linux binary needs the

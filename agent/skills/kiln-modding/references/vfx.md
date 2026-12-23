@@ -25,9 +25,11 @@ https://frostdev.io/kiln/wiki/status.
 
 ## Rules that matter
 - A new VFX needs `side` both and `clients` `mod` (KL211). Only naming the game's VFX doesn't.
-- All mods together share room for 437 new VFX, 369 meshes, about 20 KB of mesh memory and 10 sounds in VFX (KL320; client 27410447). Past a limit Kiln refuses the whole mod.
+- All mods together share room for 2,485 new VFX, 369 meshes, about 20 KB of mesh memory and 10 sounds in VFX (KL320; client 27410447). Past a limit Kiln refuses the whole mod.
+  The game's own table has room for 437. Past that a mod needs `"kiln": ">=0.2.0-dev.33.29"` in `dependencies`, and on a game build Kiln has not checked, or with
+  `{"expandedRoom": false}` in `kiln/config/vfx.json`, only 437 fit.
   dev.29+: `Vfx.ResourceBudget` reads what is left from the game's own table once a client world runs; asset-file and
-  native VFX count too. `Blocks.Define(name, vfxBlock, options)` answers registered, accepted for the next start, or
+  native VFX count too, and its numbers say what fits from the next start on. `Blocks.Define(name, vfxBlock, options)` answers registered, accepted for the next start, or
   refused (`Blocks.GetVfxRegistration(id)`).
 - A VFX block's `sound` is counted but not played yet. No decals, fog, custom meshes or custom shaders yet.
 - From code, a play reaches only Kiln clients near it, and joiners don't see it. For what every player must see, attach it to data.

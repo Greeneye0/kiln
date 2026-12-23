@@ -118,6 +118,8 @@ KilnResult KILN_CALL k_symbol(KilnStr name, uintptr_t* out) {
     return it == symbols.end() ? KILN_ERR_NOT_FOUND : (*out = it->second, KILN_OK);
 }
 KilnApi g_api{};
+uint32_t g_places = 2048;  // the places of the game's VFX table (expand_runtime.h places)
+uint32_t table_places() { return g_places; }
 
 void start() {
     g_hooks_table.header = {sizeof(KilnHooksApi), KILN_HOOKS_VERSION};
@@ -126,7 +128,7 @@ void start() {
     g_api.size = sizeof g_api;
     g_api.service = &k_service, g_api.feature = &k_feature, g_api.symbol = &k_symbol;
     g_free = 64 * 1024 * KiB;
-    ds::start(&g_api, 1);
+    ds::start(&g_api, 1, &table_places);
 }
 
 // The game makes its store's buffer from `from`: through Kiln's handler where it is hooked. The descriptor must be the caller's own after.
@@ -147,6 +149,12 @@ void game_inits(uintptr_t from = kAllocatorReturn, uint32_t size = 0x80000, uint
                             ? reinterpret_cast<uintptr_t (*)(void*, void*, uint32_t, uint32_t)>(g_init_handler)(&g_allocator, &g_host, size, blocks)
                             : init_allocator(&g_allocator, &g_host, size, blocks);
     check(r == 0x5151 && g_inits.back().self == &g_allocator && g_inits.back().host == &g_host, "the init's other arguments and result pass through");
+    check(g_inits.back().blocks == (g_inits.back().size > size ? g_places : blocks), "a block for each place of the table, but only in a store that is bigger");
+}
+// The plan never says more blocks than the allocator got, however the store ended up the game's.
+void check_plan() {
+    const ds::Plan p = ds::current_plan();
+    check(p.state == ds::State::grown ? p.blocks == g_places : p.blocks == ds::kGameBlocks && p.size == ds::kGameSize, "the plan is what the game has");
 }
 // The whole of the game's setup: the buffer, then the allocator of its size.
 void game_starts() {
@@ -180,7 +188,7 @@ void with_mods() {
     game_makes();
     check(g_buffers.size() == 2 && g_buffers[1].desc.size == 1024 * KiB && g_buffers[1].desc.usage == 3, "the store's buffer is bigger, nothing else changes");
     game_inits();
-    check(g_inits.back().size == 1024 * KiB && g_inits.back().blocks == 0x800, "the allocator gets the same number, with the game's blocks");
+    check(g_inits.back().size == 1024 * KiB, "the allocator gets the same number");
     check_fits();
     check(said(KILN_LOG_INFO, "and 414 KiB of mods (More Spells 414) in a store of 1024 KiB"), "the boot line");
     check(ds::hold_limit() == 512 * KiB && ds::current_plan().state == ds::State::grown && !g_writes, "what was added may be held; no raw writes");
@@ -360,6 +368,34 @@ void taken_back() {
     check(g_buffers.back().desc.size == 1024 * KiB && g_inits.back().size == 1024 * KiB, "and the bigger store");
 }
 
+// Kiln made the VFX table for 4,096: the store's allocator has 2,048 blocks, one per loaded effect, and Kiln holds up to 2,485 mod
+// effects. Without a block for each place nothing else, the game's own effects included, could load any more.
+void larger_table() {
+    g_places = 4096;
+    start();
+    ds::set_mods(effects());
+    game_starts();
+    check(g_inits.back().size == 1024 * KiB && g_inits.back().blocks == 0x1000, "4,096 places: the grown store has a block for each");
+    check(said(KILN_LOG_INFO, "in a store of 1024 KiB with room for 4096 effects at once"), "said");
+    check_fits();
+}
+void larger_table_store_not_grown() {
+    g_places = 4096;
+    g_textures_fit = false;
+    start();
+    ds::set_mods(effects());
+    game_starts();
+    check(g_inits.back().size == 0x80000 && g_inits.back().blocks == 0x800, "the store is the game's: its blocks too");
+}
+void larger_table_refused() {
+    g_places = 4096;
+    start();
+    ds::set_mods(effects());
+    g_free = 512 * KiB;
+    game_starts();
+    check(g_inits.back().size == 0x80000 && g_inits.back().blocks == 0x800, "the device refuses the larger buffer: the game's numbers");
+}
+
 }  // namespace
 
 namespace kvx::texpool {
@@ -375,6 +411,7 @@ void kvx::vlog(int level, const char* fmt, ...) {
     g_said.emplace_back(level, text);
 }
 
+// Every case with the game's VFX table and with the larger one.
 int main() {
     const std::pair<const char*, void (*)()> cases[] = {{"without mods", without_mods}, {"with mods", with_mods}, {"refused", refused},
         {"textures do not fit", textures_do_not_fit}, {"other size", other_size}, {"unreadable", unreadable},
@@ -383,19 +420,24 @@ int main() {
         {"leftover, taken back", leftover_taken_back}, {"leftover, refused", leftover_refused}, {"no buffer at all", no_buffer_at_all},
         {"second store", second_store}, {"another thread", another_thread}, {"buffer hook refused", buffer_hook_refused},
         {"allocator hook refused", allocator_hook_refused}, {"unknown build", unknown_build}, {"no use reads", no_use_reads},
-        {"never seen", never_seen}, {"taken back", taken_back}};
+        {"never seen", never_seen}, {"taken back", taken_back}, {"larger table", larger_table},
+        {"larger table, store not grown", larger_table_store_not_grown}, {"larger table, refused", larger_table_refused}};
     int failed = 0;
-    for (const auto& [name, run] : cases) {
-        std::printf("-- %s\n", name);
-        std::fflush(stdout);
-        const pid_t child = fork();
-        if (!child) {
-            run();
+    for (const uint32_t places : {2048u, 4096u}) {
+        for (const auto& [name, run] : cases) {
+            std::printf("-- %s (a table of %u)\n", name, places);
             std::fflush(stdout);
-            _exit(g_failed != 0);
+            const pid_t child = fork();
+            if (!child) {
+                g_places = places;
+                run();
+                check_plan();
+                std::fflush(stdout);
+                _exit(g_failed != 0);
+            }
+            int status = 1;
+            if (child < 0 || waitpid(child, &status, 0) != child || status) ++failed, std::printf("FAIL %s: status %d\n", name, status);
         }
-        int status = 1;
-        if (child < 0 || waitpid(child, &status, 0) != child || status) ++failed, std::printf("FAIL %s: status %d\n", name, status);
     }
     std::printf("data-store-hook-test: %s\n", failed ? "FAILED" : "all passed");
     return failed ? 1 : 0;

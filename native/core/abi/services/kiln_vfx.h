@@ -21,10 +21,12 @@
  *  - The service cannot see owner_revoke: call stop_owner when an owner goes away (Kiln.Vfx does for mods).
  * The resource budget (since 0.2.0-dev.29, members after bind_guid; chapter 17.1 §5, I1, I5)
  *  - The game's VFX system holds a fixed number of VFX resources (its count limit: 2,048 on client 27410447, of which the
- *    game's own 1,611 leave 437 for mods). resource_budget reads it, define_vfx_result defines a VFX with an answer
- *    (registered in this process, accepted for the next start, or refused with a code) and vfx_registration reads that
- *    answer again by its registration id. Shapes: kiln_capacity.h. Nothing of it changes the game: the count limit is
- *    the game's own (a larger table is chapter 17.1 §4, not this). */
+ *    game's own 1,611 leave 437 for mods; kiln.vfx makes it 4,096 at a start whose mods need more, expand.h).
+ *    resource_budget reads it, define_vfx_result defines a VFX with an answer (registered in this process, accepted for
+ *    the next start, or refused with a code) and vfx_registration reads that answer again by its registration id. Shapes:
+ *    kiln_capacity.h. The budget's numbers say what fits from the next start on: capacity is what one start can hold
+ *    (4,096, or 2,048 where the larger table is off), EXPANDED that this start's table is the larger one, reserved
+ *    includes definitions accepted for the next start. */
 #ifndef KILN_VFX_H
 #define KILN_VFX_H
 #include "../kiln_api.h"
@@ -185,11 +187,14 @@ typedef struct KilnVfxApi {
     KilnResult(KILN_CALL* bind_guid)(KilnVfx vfx, const uint8_t guid[16]);
 
     /* ---- the resource budget: appended since 0.2.0-dev.29 (version stays 1). Check header.size covers a member ---- */
-    /* The VFX resources of the game's VFX system (process scope; units: resource records). capacity = the count limit the
-     * game enforces, read from its VFX system (sys + caps/vfx.map + caps/vfx.map_limit_relative); game_used = the game's
-     * own VfxResources (counted in its archive); kiln_used = Kiln's VFX of loaded mods that are in the game's table with
-     * the bytes Kiln served; reserved = the rest of the table: Kiln's VFX of a mod that is no longer loaded (they stay for
-     * the process), and resources of other loaders (the table's count less the game's and Kiln's). readiness NOT_READY
+    /* The VFX resources of the game's VFX system (process scope; units: resource records), counted from the next start on
+     * since 0.2.0-dev.33.29. capacity = what the next start's table can hold: the running table's count limit, read from
+     * the game's VFX system (sys + caps/vfx.map + caps/vfx.map_limit_relative) and no more than the whole table holds, or
+     * the 4,096 kiln.vfx can make it for while that is possible (flag EXPANDED: the running table is that larger one);
+     * game_used = the game's own VfxResources (counted in its archive); kiln_used = Kiln's VFX of loaded mods that are in
+     * the game's table with the bytes Kiln served; reserved = the rest: Kiln's VFX of a mod that is no longer loaded (they
+     * stay for the process), resources of other loaders (the table's count less the game's and Kiln's), and new VFX
+     * accepted for the next start. readiness NOT_READY
      * until kiln.vfx read the table at an FxController update of a client world with the system's state ready (2);
      * ACCOUNTING_MISMATCH when the counts do not add up; UNKNOWN_EXTERNAL when the game's own count could not be read
      * from its archive. A snapshot the update thread keeps: never a read of game memory. Any thread.
