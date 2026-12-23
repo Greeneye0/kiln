@@ -169,7 +169,7 @@
         "native/services/vfx/shaders/test/test_decal.py:1"
       ],
       "confidence": "checked",
-      "note": "the records, the module and the data are proved on the CPU and GPU harnesses; a Windows client drew them on stone and props, also one that follows a character. Slopes and walls are not seen yet, nor that the grass under a decal goes down (flattenGrass)"
+      "note": "the records, the module and the data are proved on the CPU and GPU harnesses; a Windows client drew them on stone and props, also one that follows a character. The grass under a decal goes down and comes back with it (flattenGrass), seen in a tall meadow. Slopes and walls are not seen yet"
     },
     "vfx.guard": {
       "kind": "sigdb-feature",
