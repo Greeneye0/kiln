@@ -447,7 +447,9 @@ typedef struct KilnUiWheel {
                                no mouse buttons, no VK_LSHIFT-style codes: refused) that the player holds while the wheel is
                                open: releasing it picks the highlighted entry (in the centre: cancels). A tap (released within
                                300 ms with nothing highlighted) leaves the wheel open for a click. 0, or a key that is not
-                               held when the wheel opens: no key, a left click picks */
+                               held when the wheel opens: no key, a left click picks. A press that reaches the wheel just
+                               after it opened counts as held: a repeat, or a new press within 300 ms of the opening, as
+                               long as the key was not released in between */
 } KilnUiWheel;
 
 /* Called once when the wheel ends, on the render thread inside the overlay frame (keep it short; when the overlay turns
