@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Since 1.0 undo, redo and job rollback all move water and blocks in the same order:
 // draw recorded water out, then cells, then props, then pour recorded water back.
-// Actors 96350-96372.
+// Actors 96350-96373.
 using System.Reflection;
 using Kiln;
 using Kiln.TestKit;
@@ -28,6 +28,46 @@ public sealed partial class WaterTests
 
     private static void AssertBox(KilnHarness kiln, CellBox box, Voxel expected) =>
         Assert.All(kiln.Run(() => Build.Read(box)), v => Assert.Equal(expected, v));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_mods_undo_that_cuts_and_pours_more_than_a_tick_of_water_stays_on_the_tick_thread(bool unloads)
+    {
+        // A real server, 1.0 before its release: the wait after a cut goes on in Kiln's own tick, outside the mod's
+        // context. The next wait was for the mod's scheduler, and .NET then went on in the thread pool, where reading
+        // water throws. The fake waits here as the game's side does (BuildWaterWorld.NextTick).
+        using var kiln = Start(out var f);
+        var mod = kiln.Load<TerrainFixture>(new ModManifest("water-undo-wide"));
+        kiln.Step(2);
+        const uint actor = 96373;
+        var wide = new CellBox(64, FakeBuildTable.GroundY, 64, 300, 1, 1);  // more columns than two ticks of water take
+        for (var x = 0; x < wide.SizeX; x++) f.Wet[new(wide.X + x, wide.Y, wide.Z)] = 256;
+        var before = Total(f);
+        var tx = kiln.Run(() => Build.BeginTransaction(new() { Actor = new(actor), Label = "drain and build" }));
+        var clear = kiln.Run(() => Water.Clear(wide, new() { Actor = new(actor), Transaction = tx, ColumnsPerStep = 1000 }));
+        Assert.True(Finish(kiln, clear).Ok, clear.Result.Reason);
+        WriteBox(kiln, wide with { SizeX = 1 }, Voxel.Of(3), tx.Options);
+        kiln.Run(() => tx.Commit());
+        Assert.Equal(0, Total(f));
+
+        f.NextTickWith = new BuildWaterWorld().NextTick;
+        var offTick = 0;
+        f.SampleRefusal = _ => { if (!Game.IsTickThread) Interlocked.Increment(ref offTick); return null; };
+        f.WaterWriting = () => { if (!Game.IsTickThread) Interlocked.Increment(ref offTick); };
+        var undo = kiln.As(mod, () => Build.Undo("player:96373"));
+        if (unloads)
+        {
+            kiln.StepUntil(() => Total(f) > 0, 100);
+            Assert.InRange(Total(f), 1, before - 1);
+            kiln.Unload(mod, checkCollected: false);  // Kiln finishes what the mod began, as for blocks
+        }
+        kiln.StepUntil(() => undo.IsCompleted, 300, TimeSpan.FromMilliseconds(2));
+        Assert.True(undo.IsCompletedSuccessfully, undo.Exception?.ToString() ?? "the undo did not end");
+        Assert.True(undo.Result!.Complete, undo.Result.Reason);
+        Assert.Equal(before, Total(f));
+        Assert.Equal(0, Volatile.Read(ref offTick));
+    }
 
     [Fact]
     public async Task Clear_then_build_undo_redo_undo_preserves_water_and_orders_blocks_before_pour_and_draw_before_blocks()
