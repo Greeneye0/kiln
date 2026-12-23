@@ -63,8 +63,9 @@ public sealed record PlayableBoundsReading(bool Ok, string? Reason, WorldPositio
 
 // The game's sample: 18 weights ([0] no fog, [1] to [16] fog levels 0 to 15, [17] removed fog), sorted as the server
 // program that gives a creature its fog type does: cleared, free, or the first level that has three quarters. Below that
-// it keeps what the creature had; a point has no "before", so the larger side answers, as the game's other test on the
-// same weights (free only when the free weight is above every level's).
+// it keeps what the creature had; a point has no "before", so the largest of the three answers: cleared, free, or the
+// thickest level (between free air and a level as the game's other test on the same weights: free only when the free
+// weight is above every level's).
 internal static class ShroudRules
 {
     public const int Weights = 18, Removed = 17;
@@ -81,6 +82,7 @@ internal static class ShroudRules
             if (w[i] >= Decided) return (Above(i, progress), i - 1, false);
             if (w[i] > w[most]) most = i;
         }
+        if (w[Removed] > 0 && w[Removed] >= free && w[Removed] >= w[most]) return (ShroudKind.Cleared, -1, true);
         if (!(w[most] > 0) || w[most] < free) return (ShroudKind.None, -1, true);
         return (Above(most, progress), most - 1, true);
     }

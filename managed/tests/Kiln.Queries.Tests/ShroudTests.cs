@@ -114,6 +114,11 @@ public sealed unsafe class ShroudTests
         Assert.Equal((ShroudKind.Deadly, 3, true), ShroudRules.Classify(With((0, 0.5f), (4, 0.5f)), 3));
         Assert.Equal((ShroudKind.Shroud, 2, true), ShroudRules.Classify(With((2, 0.4f), (3, 0.6f)), 3));
         Assert.Equal((ShroudKind.None, -1, true), ShroudRules.Classify(With(), 3));
+        // the edge of what a Flame has cleared (cleared air counts in the free weight too): mostly cleared is not shroud
+        Assert.Equal((ShroudKind.Cleared, -1, true), ShroudRules.Classify(With((0, 0.6f), (17, 0.6f), (3, 0.4f)), 3));
+        Assert.Equal((ShroudKind.Cleared, -1, true), ShroudRules.Classify(With((0, 0.8f), (17, 0.6f), (3, 0.2f)), 3));
+        Assert.Equal((ShroudKind.Shroud, 2, true), ShroudRules.Classify(With((0, 0.4f), (17, 0.4f), (3, 0.6f)), 3));
+        Assert.Equal((ShroudKind.None, -1, true), ShroudRules.Classify(With((0, 0.8f), (17, 0.2f), (3, 0.2f)), 3));
     }
 
     [Fact]
