@@ -1257,6 +1257,13 @@ bool matches_witness(const Stack* cell, const KilnItemsSlotWitness& witness) {
 // kiln-game-value: kept: the transfer's result byte for a full array, 0x27 on all 11 archived builds (lane items-part-3329)
 constexpr uint32_t kTxFull = 0x27;
 
+// Whether part of a stack moves by the game's custom-amount call (kiln#415). Never for an item with an item entity: the
+// game's put writes it with a count of 1 whatever the amount, so the rest would be gone (one at a time each piece gets a
+// slot of its own). Nor for a max stack of 0, whose room is 0 by the amount call and one item per empty slot without it.
+bool part_by_amount(bool gear, uint32_t max_stack) {
+    return !gear && max_stack != 0 && gf::items::slotTransferAmount::is_resolved();
+}
+
 uint32_t move_stack_impl(const Access& a, void* tx, KilnEntity from, uint64_t slot, KilnEntity to, uint32_t count,
                          uint64_t to_slot, bool allow_equipped, bool actionbar, MoveOutcome* mo, const MoveJob* checked = nullptr) {
     *mo = MoveOutcome{};
@@ -1300,9 +1307,10 @@ uint32_t move_stack_impl(const Access& a, void* tx, KilnEntity from, uint64_t sl
     DestRules rules;
     dest_rules_for(a, to, tp, actionbar, info, &rules);
     const bool whole = want == first.count;
-    // Part of a stack (kiln#415): the game's custom-amount call moves it in one take and one put per destination slot. A
-    // build without that call moves one item per slot transfer, of which one transaction takes 128.
-    const bool by_amount = !whole && gf::items::slotTransferAmount::is_resolved();
+    // Part of a stack (kiln#415): the game's custom-amount call moves it in one take and one put per destination slot.
+    // Without it (part_by_amount, or a build that has no such call) one item per slot transfer, of which one transaction
+    // takes 128.
+    const bool by_amount = !whole && part_by_amount(gear, max_stack);
     uint32_t moved = 0;
     bool placed_first = false;
     for (uint32_t guard = 0; guard < 200000 && moved < want; ++guard) {
@@ -2206,7 +2214,7 @@ void run_move_within_impl(const Access& a, const MoveJob& job, uint8_t* tx, Kiln
     // take (never 0: plan() refuses a full one). Its result value stays 0; within::verify counts from the pages.
     const uint32_t held = is_empty(p.dst) ? 0 : p.dst.count;
     uint32_t amount = 0;
-    if (p.mode == 2 && sf.max_stack > held && gf::items::slotTransferAmount::is_resolved())
+    if (p.mode == 2 && sf.max_stack > held && part_by_amount(sf.gear, sf.max_stack))
         amount = std::min(r.count, sf.max_stack - held);
     const uint32_t calls = amount ? 1 : p.calls;
     uint32_t error = 0, taken = 0;  // taken: the calls before the one that failed

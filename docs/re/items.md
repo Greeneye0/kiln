@@ -882,7 +882,8 @@ pass-through lookup statuses as well as 0/0x11/0x15/0x1f. Add/remove Result12 co
 
 [static] Current S/C transaction entries: ctor `0x3ed10/0x2219f0`, init `0x1b9300/0x419140`, commit
 `0x1af860/0x40fe30`, rollback `0x1b8310/0x418150`, array cleanup `0x3ee60/0x221b40`.
-Storage 0x71b0, setup 0xf0, flags `+0x71a8`; 512 inline **growable** 0x34-byte ops, not a hard operation cap.
+Storage 0x71b0, setup 0xf0, flags `+0x71a8`; 512 inline 0x34-byte ops, a hard cap (corrected in section 31: the
+constructor gives the array no allocator, so it cannot grow).
 Commit itself rolls back if tx `+0xb0 & 0x40`, or InventoryEmptyState accessor `+0xa0` is null with touched inventories.
 Calling commit alone does not prove success; verify final state. Always finalize once and free grown arrays once.
 Current entity still supplies player identity, not tx.operator; a valid declared entity-program context is required.
@@ -1312,8 +1313,8 @@ owners: the same call.
 
 **`items/SlotTransfer (out, tx, dst, src, mode)` (`0x1b4550`), all paths:**
 - `dst == src` (entity and index byte): ok, value 0, nothing queued.
-- Both cells looked up (`0x1b55b0`, error 0x1f); one remap pair `{src, dst}` pushed on `tx+0x6918` (`0x1b9ac0`, a growable
-  array; error 0x27 only when it cannot grow).
+- Both cells looked up (`0x1b55b0`, error 0x1f); one remap pair `{src, dst}` pushed on `tx+0x6918` (`0x1b9ac0`, 128
+  pairs, no allocator to grow with: error 0x27 when full, section 31).
 - **Same item id and same item entity** (`[src] == [dst]`, `[src+8] == [dst+8]`: two plain stacks of one item) → merge:
   the source's count (`0x93a570`: 1 for a stack with an item entity), the destination's room (`0x1b6860`: `maxStack(+0x14) -
   count`, 0 for an item with HasPIDE, the max stack for an empty cell); n = min(count, room), mode 1 → also at most count / 2,
@@ -1652,8 +1653,14 @@ builds in sigdb/builds) is what the game's drag with a chosen amount calls (sect
   empty): error 0x1d. The pair stays queued (the caller rolls back).
 - n = min(amount, room, the source's count): the room is the ItemInfo's maxStack(+0x14) for an empty destination, else
   `0x1b5ba0` → `0x1b6860` (maxStack - count, unsigned and unclamped; 0 for HasPIDE); the count is `0x93a570`'s.
-- takeItems(n) from the source, then putItems(n) into the destination. A put that fails or leaves a remainder (such as a
-  restricted item, ItemInfo flag 4, `0x1b6ef0`): error 0x15, after the take.
+- takeItems(n) from the source, then putItems(n) into the destination. A put that fails or leaves a remainder: error 0x15,
+  after the take. putItems refuses for: no ItemInfo or slot 0; an item with its own inventory put into itself (ItemInfo flag
+  4, `0x1b6ef0`: a bag); the write lookup of the cell failing (`0x1b61c0`, the lookup that just found it to read); another
+  item, HasPIDE or no room in the destination (checked before the take); a full operation array (512). It looks at no
+  equipment rule, allow list or action bar. With a plain item, a cell with room and an amount that fits, only the full
+  array is left.
+- **An item with HasPIDE (ItemInfo flag 2) is written with count 1, whatever n was, and the call reports success:** the
+  rest is gone. Never call it for such an item with more than one.
 - Success: error 0 and **value 0**, unlike SlotTransfer: the caller counts from the inventory.
 - It does not stop at n = 0 (no pair popped, no early return): it queues operations of 0, and into an empty cell writes the
   item id with count 0. Never call it with 0, or for a cell with no room. The amount is a u16 (65536 reads as 0).
@@ -1666,13 +1673,21 @@ function (both registry rows are call-only, so no mod hooks either through the r
 
 **What kiln.items does** (engine.cpp): part of a stack is one amount call per destination slot (`move_stack_impl` asks for
 min(what is left, the slot's room) and counts from the source slot; `run_move_within_impl` makes one call and
-`within::verify` counts from the pages). A whole stack stays one mode-0 call. On a build where the symbol is not found the
-mode-2 loop stays, and at its limit the result says that one call can move at most 128 items of part of a stack
-(`PARTIAL` for a move, `REFUSED` for a checked move and a move within one owner, which roll back). One transaction still
-takes 128 transfers, that is 128 destination slots by the amount call.
+`within::verify` counts from the pages). A whole stack stays one mode-0 call. Gear (HasPIDE or an item entity) and an item
+with a max stack of 0 keep the mode-2 loop (`part_by_amount`). On a build where the symbol is not found that loop stays for
+every item, and at its limit the result says that one call can move at most 128 items of part of a stack: `PARTIAL` for a
+move and for a checked move that names no slot (what moved is kept), `REFUSED` for a checked move into a named slot and a
+move within one owner (rolled back). One transaction still takes 128 transfers, that is 128 destination slots by the
+amount call. A transfer handler's `move` runs in the game's own transaction, which kiln.items does not roll back; it takes
+one of that transaction's pairs per destination slot, where the loop took one per item.
 
-**The game's own bulk moves have the same limit** **[dis]**: MoveAll (`0x1b3fb0`) and QuickStack (`0x1b3830`) call the
-slot transfer once per stack. Past the 128th in one transaction, MoveAll ignores the failed call and goes on, so those
-stacks stay where they are; QuickStack stops at it. kiln.items does not change that.
+**The game's own bulk moves** **[dis]** (one transaction each; kiln.items does not change them):
+- QuickStack (`0x1b3830`) calls the slot transfer once per source and destination stack it pairs. At the 129th it ends with
+  that error (`0x1b3bbe` → `0x1b3f38`) and the whole transaction is rolled back: kiln.items says `REFUSED`, nothing moved.
+- MoveAll (`0x1b3fb0`) goes over the source twice. The first pass tops up started stacks with the slot transfer and ignores
+  its errors, 0x27 included. The second (`0x1b434e`) takes each stack that is left with takeItems and places it with
+  `0x1b4d10` → `0x1b72e0` / putItems, which uses no remap pair; what does not fit goes back into its slot. So stacks past
+  the 128th transfer are not left behind. Its limit is the operation array, two operations per stack at least (error 0x27,
+  the whole move rolls back, `REFUSED`): out of reach for one InventorySetup, whose 16 pages hold 128 stacks.
 
 **Not shown:** a run in the game (no lab).

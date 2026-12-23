@@ -254,6 +254,37 @@ Result12* __fastcall fake_transfer(Result12* out, void* tx, uint64_t dst, uint64
     return out;
 }
 
+// The custom amount call, as server 26430253 0x1b4950 does it: min(amount, the destination's room, the source's count) in
+// one take and one put, one pair, value 0 also on success. Another item in the destination is 0x1d. With amount 0 it
+// still writes (an empty cell ends with the item id and no count), so kiln.items must never pass 0. The put writes a count
+// of 1 for an item with HasPIDE, whatever was taken, and reports success: the rest would be gone.
+uint32_t g_amount_calls = 0, g_amount_zero = 0, g_amount_eats = 0;
+Result12* __fastcall fake_amount(Result12* out, void* tx, uint64_t dst, uint64_t src, uint16_t amount) {
+    std::memset(out, 0, 12);
+    ++g_amount_calls;
+    if (!amount) ++g_amount_zero;
+    if (dst == src) return out;
+    uint8_t* d = stack(KILN_SLOT_INVENTORY(dst), KILN_SLOT_INDEX(dst));
+    uint8_t* s = stack(KILN_SLOT_INVENTORY(src), KILN_SLOT_INDEX(src));
+    uint32_t si, sc, sp, di, dc, dp;
+    std::memcpy(&si, s, 4), std::memcpy(&sc, s + 4, 4), std::memcpy(&sp, s + 8, 4);
+    std::memcpy(&di, d, 4), std::memcpy(&dc, d + 4, 4), std::memcpy(&dp, d + 8, 4);
+    if (!push_pair(tx)) return out->error = 0x27, out;
+    const bool d_empty = di == 0 || dc == 0, same = si == di && sp == dp;
+    if (!same && !d_empty) return out->error = 0x1d, out;
+    if (si == 0 || sc == 0) return out->error = 0x15, out;
+    const uint32_t max = *reinterpret_cast<uint16_t*>(g_item_bytes[si % 8] + 0x14);
+    const bool gear = (*reinterpret_cast<uint32_t*>(g_item_bytes[si % 8] + 0x5d8) & 2u) != 0;
+    const uint32_t room = d_empty ? max : gear ? 0 : max - dc;  // unsigned, as the game: it does not clamp at 0
+    const uint32_t n = std::min({uint32_t(amount), room, sp ? 1u : sc});
+    const uint32_t rest = sc - n, has = gear ? 1 : d_empty ? n : dc + n;
+    std::memcpy(s + 4, &rest, 4);
+    if (rest == 0) std::memset(s, 0, 12);
+    if (g_amount_eats) return out->error = 0x15, out;  // taken, then refused by the put (the caller rolls back)
+    std::memcpy(d, &si, 4), std::memcpy(d + 4, &has, 4), std::memcpy(d + 8, &sp, 4);
+    return out;
+}
+
 // One whole-inventory move: from's stacks into to's, only the items to already has (quick stack), or all.
 __declspec(noinline) uint32_t move_inventory(uint32_t from, uint32_t to, bool only_known) {
     uint32_t moved = 0;
@@ -716,7 +747,7 @@ std::vector<KilnItemsTransferReport> g_reports;
 void KILN_CALL on_report(const KilnItemsTransferReport* r, void*) { g_reports.push_back(*r); }
 
 // A handler that keeps a slot, moves one stack itself and reads inventories.
-uint32_t g_handler_moved = 0, g_handler_read = 0;
+uint32_t g_handler_moved = 0, g_handler_read = 0, g_handler_count = 0;  // count: of the stack it moves, 0 = all of it
 KilnSlotId g_handler_keep = 0, g_handler_move = 0;
 bool g_handler_cancel = false;
 void KILN_CALL native_handler(const KilnItemsTransferEvent* ev, const KilnItemsTransferHost* host, void*) {
@@ -729,7 +760,7 @@ void KILN_CALL native_handler(const KilnItemsTransferEvent* ev, const KilnItemsT
     KilnItemsSlot slots[32];
     g_handler_read = host->read(ev->ctx, ev->from, slots, 32);
     if (g_handler_keep) host->keep(ev->ctx, g_handler_keep);
-    if (g_handler_move) g_handler_moved = host->move(ev->ctx, g_handler_move, ev->to, 0);
+    if (g_handler_move) g_handler_moved = host->move(ev->ctx, g_handler_move, ev->to, g_handler_count);
     if (g_handler_cancel) host->cancel(ev->ctx);
 }
 void KILN_CALL faulting_handler(const KilnItemsTransferEvent*, const KilnItemsTransferHost*, void*) {
@@ -743,6 +774,16 @@ Result12* call_qs(uint32_t to, uint32_t from, FakeTx& tx, Result12* out) {
 Result12* call_ma(uint32_t from, uint32_t to, FakeTx& tx, Result12* out) {
     const auto r = kiln::gate::functions::items::moveAll::invoke_for_test(out, &tx, from, to, 1u, uint8_t(1));
     return r.ok() ? static_cast<Result12*>(r.value) : out;
+}
+
+void set_item(uint32_t id, uint16_t max_stack, bool gear, uint8_t equip_type, uint8_t category) {
+    uint8_t* b = g_item_bytes[id % 8];
+    std::memset(b, 0, 0x700);
+    std::memcpy(b + 0x14, &max_stack, 2);
+    const uint32_t flags = gear ? 2u : 0u;
+    std::memcpy(b + 0x5d8, &flags, 4);
+    b[0x104] = equip_type;
+    b[0xCC] = category;
 }
 
 void fill_for_transfer() {
@@ -887,6 +928,44 @@ void hook_tests() {
     g_vanilla_calls = 0;
     call_qs(B, A, tx, out);
     check(g_vanilla_calls == 0 && out[0].value == 4 && count_at(A, 0) == 9, "a handler's cancel skips the game's function; its own move still counts");
+    // a handler that moves part of a stack (kiln#415). Its move is in the game's transaction, which Kiln never rolls back:
+    // what it is told moved must have arrived.
+    g_handler_move = KILN_SLOT_ID(A, 0);
+    set_item(WOOD, 1000, false, 0, 0);
+    set_item(IRON, 10, true, 0, 0);  // HasPIDE, and no item entity in the slot (broken data)
+    for (const bool present : {true, false}) {
+        set_slot_transfer_amount(present ? &fake_amount : nullptr);
+        FakeTx part;
+        fill_for_transfer();
+        put(A, 0, WOOD, 1000);
+        g_handler_count = 610;
+        g_handler_moved = g_amount_calls = 0;
+        call_qs(B, A, part, out);
+        const uint32_t n = present ? 610 : 128;
+        const bool part_ok = g_handler_moved == n && out[0].value == n && count_at(A, 0) == 1000 - n && count_at(B, 0) == 100 + n &&
+                             g_pairs[&part] == (present ? 1u : 128u) && g_amount_calls == (present ? 1u : 0u);
+        check(part_ok, present ? "a handler moves 610 of a stack of 1,000: all of it, one of the transaction's 128 transfers"
+                               : "...without the game's amount call: 128, and it is told so");
+        if (!part_ok) std::printf("  (moved %u, value %u, source %u, target %u, %u pair(s))\n", g_handler_moved, out[0].value,
+                                  count_at(A, 0), count_at(B, 0), g_pairs[&part]);
+        FakeTx gear;
+        fill_for_transfer();
+        put(A, 0, IRON, 5);
+        put(A, 1, 0, 0);
+        put(B, 1, 0, 0);
+        g_handler_count = 3;
+        g_handler_moved = 0;
+        call_ma(A, B, gear, out);
+        const bool gear_ok = g_handler_moved == 3 && count_at(A, 0) == 2 && total(IRON, {B, B2}) == 3;
+        check(gear_ok, "a handler moves 3 of 5 pieces of gear without an item entity: 3 arrive, none is lost");
+        if (!gear_ok) std::printf("  (moved %u, source %u, target %u)\n", g_handler_moved, count_at(A, 0), total(IRON, {B, B2}));
+    }
+    set_slot_transfer_amount(nullptr);
+    set_item(WOOD, 250, false, 0, 0);
+    set_item(IRON, 100, false, 0, 0);
+    g_handler_count = 0;
+    xfer_deliver();
+    g_reports.clear();
     g_handler_cancel = false;
     g_handler_move = 0;
     // a handler that faults is skipped; the transfer goes on
@@ -2274,15 +2353,6 @@ void make_player_q(bool backpack_worn) {
 }
 void fill_page(uint32_t inv, uint32_t item, uint32_t count) {
     for (uint32_t k = 0; k < 8; ++k) put(inv, k, item, count);
-}
-void set_item(uint32_t id, uint16_t max_stack, bool gear, uint8_t equip_type, uint8_t category) {
-    uint8_t* b = g_item_bytes[id % 8];
-    std::memset(b, 0, 0x700);
-    std::memcpy(b + 0x14, &max_stack, 2);
-    const uint32_t flags = gear ? 2u : 0u;
-    std::memcpy(b + 0x5d8, &flags, 4);
-    b[0x104] = equip_type;
-    b[0xCC] = category;
 }
 bool page_empty(uint32_t inv) {
     for (uint32_t k = 0; k < 8; ++k) if (count_at(inv, k) != 0) return false;
@@ -3759,36 +3829,6 @@ void within_move_test() {
 // amount call (items/SlotTransferAmount, docs/re/items.md section 31) it is one call per destination slot; a build
 // without that call keeps the old loop and says what stopped it.
 
-// The custom amount call, as server 26430253 0x1b4950 does it: min(amount, the destination's room, the source's count) in
-// one take and one put, one pair, value 0 also on success. Another item in the destination is 0x1d. With amount 0 it
-// still writes (an empty cell ends with the item id and no count), so kiln.items must never pass 0.
-uint32_t g_amount_calls = 0, g_amount_zero = 0, g_amount_eats = 0;
-Result12* __fastcall fake_amount(Result12* out, void* tx, uint64_t dst, uint64_t src, uint16_t amount) {
-    std::memset(out, 0, 12);
-    ++g_amount_calls;
-    if (!amount) ++g_amount_zero;
-    if (dst == src) return out;
-    uint8_t* d = stack(KILN_SLOT_INVENTORY(dst), KILN_SLOT_INDEX(dst));
-    uint8_t* s = stack(KILN_SLOT_INVENTORY(src), KILN_SLOT_INDEX(src));
-    uint32_t si, sc, sp, di, dc, dp;
-    std::memcpy(&si, s, 4), std::memcpy(&sc, s + 4, 4), std::memcpy(&sp, s + 8, 4);
-    std::memcpy(&di, d, 4), std::memcpy(&dc, d + 4, 4), std::memcpy(&dp, d + 8, 4);
-    if (!push_pair(tx)) return out->error = 0x27, out;
-    const bool d_empty = di == 0 || dc == 0, same = si == di && sp == dp;
-    if (!same && !d_empty) return out->error = 0x1d, out;
-    if (si == 0 || sc == 0) return out->error = 0x15, out;
-    const uint32_t max = *reinterpret_cast<uint16_t*>(g_item_bytes[si % 8] + 0x14);
-    const bool gear = (*reinterpret_cast<uint32_t*>(g_item_bytes[si % 8] + 0x5d8) & 2u) != 0;
-    const uint32_t room = d_empty ? max : gear ? 0 : max - dc;  // unsigned, as the game: it does not clamp at 0
-    const uint32_t n = std::min({uint32_t(amount), room, sp ? 1u : sc});
-    const uint32_t rest = sc - n, has = d_empty ? n : dc + n;
-    std::memcpy(s + 4, &rest, 4);
-    if (rest == 0) std::memset(s, 0, 12);
-    if (g_amount_eats) return out->error = 0x15, out;  // taken, then refused by the put (the caller rolls back)
-    std::memcpy(d, &si, 4), std::memcpy(d + 4, &has, 4), std::memcpy(d + 8, &sp, 4);
-    return out;
-}
-
 bool same_result(const KilnItemsMoveResult& a, const KilnItemsMoveResult& b) {
     if (a.status != b.status || a.done != b.done || a.requested != b.requested || a.stacks != b.stacks ||
         a.change_count != b.change_count || a.game_error != b.game_error || std::strcmp(a.message, b.message) != 0)
@@ -3947,6 +3987,28 @@ void part_move_test() {
     }
     g_amount_eats = 0;
 
+    // items whose put is not a plain count: with and without the call the same, one item per slot, nothing lost
+    for (const bool gear : {true, false}) {  // HasPIDE but no item entity in the slot (broken data); a max stack of 0
+        set_item(IRON, gear ? 10 : 0, gear, 0, 0);
+        std::map<std::pair<uint32_t, uint32_t>, std::vector<uint8_t>> after;
+        KilnItemsMoveResult old{};
+        for (const bool present : {false, true}) {
+            with_call(present);
+            reset_world();
+            put(A, 0, IRON, 5);
+            r = run(MOVE, 3, 0);
+            const bool each = r.status == KILN_ITEMS_DONE && r.done == 3 && count_at(A, 0) == 2 && count_at(B, 0) == 1 &&
+                              count_at(B, 1) == 1 && count_at(B, 2) == 1 && total(IRON, {A, A2, B, B2}) == 5 && g_amount_calls == 0;
+            check(each, gear ? "part: gear without an item entity goes one per slot, never by amount: nothing is lost"
+                             : "part: an item with a max stack of 0 goes one per slot, never by amount");
+            if (!each) show(r);
+            if (!present) old = r, after = g_comps;
+        }
+        check(same_result(old, r) && g_comps == after, "part: such an item moves as on a build without the call");
+    }
+    set_item(IRON, 100, false, 0, 0);
+    with_call(true);
+
     // more destination slots than the transaction has pairs (the fake's limit lowered to 2): what moved, honestly
     g_pair_limit = 2;
     reset_world();
@@ -3974,6 +4036,12 @@ void part_move_test() {
         r = run(CHECKED, n, b5);
         ok = r.status == KILN_ITEMS_REFUSED && r.done == 0 && r.game_error == 0x27 && g_comps == before && says_limit(r);
         check(ok, "part, no call: MoveChecked is Refused with the limit, not NoRoom; nothing moves");
+        if (!ok) show(r);
+        world(b5, 390);
+        r = run(CHECKED, n, 0);
+        ok = r.status == KILN_ITEMS_PARTIAL && r.done == 128 && r.game_error == 0x27 && count_at(A, 0) == 872 &&
+             count_at(B, 5) == 518 && says_limit(r);
+        check(ok, "part, no call: MoveChecked that names no slot is Partial, as Move: 128 moved, with the limit");
         if (!ok) show(r);
         world(a1, 390);
         before = g_comps;
@@ -4075,6 +4143,17 @@ Result12* __fastcall rx_transfer(Result12* out, void* tx, uint64_t dst, uint64_t
     if (out->error == 0 && out->value) {
         op_add(4, src, item, out->value, pide);
         op_add(5, dst, item, out->value, pide);
+    }
+    return out;
+}
+// the custom amount call: the same two ops, with the whole amount in each
+Result12* __fastcall rx_amount(Result12* out, void* tx, uint64_t dst, uint64_t src, uint16_t amount) {
+    const uint32_t inv = KILN_SLOT_INVENTORY(src), k = KILN_SLOT_INDEX(src);
+    const uint32_t item = item_at(inv, k), pide = pide_at(inv, k), before = count_at(inv, k);
+    fake_amount(out, tx, dst, src, amount);
+    if (out->error == 0) {
+        op_add(4, src, item, before - count_at(inv, k), pide);
+        op_add(5, dst, item, before - count_at(inv, k), pide);
     }
     return out;
 }
@@ -4307,6 +4386,23 @@ void received_test() {
           "as pickup: the commit sees the pickup bit, operator = the player, source = the chest, the knowledge queue");
     check(g_rx_got.size() == 1 && rx_at(g_rx_got, 0).count == 5 && (rx_at(g_rx_got, 0).flags & KILN_RECEIVED_PICKUP) && rx_at(g_rx_got, 0).source == A,
           "as pickup: one row of 5 with PICKUP, from the chest");
+
+    // 3b. part of a large stack like a pickup (kiln#415): one take and one put of 610, so one pickup notice and one row of 610
+    g_rx_got.clear();
+    received_world();
+    set_item(WOOD, 1000, false, 0, 0);
+    set_slot_transfer_amount(&rx_amount);
+    put(A2, 3, WOOD, 1000);
+    KilnItemsMoveResult rl = move(A, KILN_SLOT_ID(A2, 3), P, 610, KILN_ITEMS_MOVE_AS_PICKUP);
+    received_deliver();
+    check(rl.status == KILN_ITEMS_DONE && rl.done == 610 && count_at(A2, 3) == 390 && total(WOOD, {P}) == 610 &&
+              g_rx_ops.size() == 2 * 0x34 && (g_rx_seen.flags & 1),
+          "as pickup, part of a large stack: 610 of 1,000 in one take and one put");
+    check(g_rx_got.size() == 1 && rx_at(g_rx_got, 0).count == 610 && rx_at(g_rx_got, 0).item == WOOD && rx_at(g_rx_got, 0).player == P &&
+              (rx_at(g_rx_got, 0).flags & KILN_RECEIVED_PICKUP),
+          "as pickup, part of a large stack: one row of 610 with PICKUP");
+    set_slot_transfer_amount(nullptr);
+    set_item(WOOD, 250, false, 0, 0);
 
     // 4. like a pickup, but a dry run, and into no room: never armed, nothing committed, no row
     g_rx_got.clear();

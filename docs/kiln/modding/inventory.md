@@ -74,7 +74,10 @@ players and the save follow, as after a drag and drop.
   `Canceled` says a rule or handler did), `Unavailable`, `Dropped`. Game-side outcomes never throw.
 - **Part of a stack** can be any amount (before 0.2.0-dev.33.29 one call stopped at 128 items). On a game build where
   Kiln cannot find the game's function for a chosen amount, one call still moves at most 128 items of part of a stack:
-  `Move` is `Partial`, a checked move or a move within one owner is `Refused` with nothing moved, and `Message` says so.
+  `Move`, and `MoveChecked` without a destination, is `Partial`; `MoveChecked` into a named slot and `MoveWithin` are
+  `Refused` with nothing moved. `Message` says so.
+- A `QuickStack` is one game transaction of at most 128 slot transfers, one for each pair of stacks it merges. Only two very
+  large inventories need more; it is `Refused` with nothing moved then, and `Move` can take the stacks one by one.
 - It runs in the next sim step, in kiln.items' program, like give and take; the task completes on the tick thread one step
   later. A mod that unloads drops its callbacks. `Items.MovesAvailable` says whether this game build has it.
 
