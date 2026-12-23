@@ -123,6 +123,17 @@ templates.
   `0x53020` entries * 16 B inline at `+0x28`, `alloc +0x20 = 0`). `force` 0 returns an existing GUID's info unchanged.
   TemplateInfo (0xA8 B, `gamedata/tinfo.size` since 0.2.0-dev.33.28): GUID, interned name, family, component bitset, two spans (`+0x78`, `+0x88`) of
   `{typeIndex, data pointer into the blob}`, own index `+0x98`.
+- **Template room (since 0.2.0-dev.33.29)** **[dis]**, signatures checked on all 13 recorded builds (sigdb feature
+  `gamedata.template_table_layout`): 13,000 is in the storage constructor, the table's `SetCapacity` and world
+  creation (which sizes the GUID map and the name table). The constructor, `RegisterTemplateInfo`, `SetCapacity` and the
+  savegame's number-to-GUID reader use the table's memory, all through `data`; the reader computes
+  `data + (number - 1) * 0xA8`, so the table is one block. The GUID map at `storage+0x745810` has 32,768 slots,
+  `{limit, count}` at `+0x50` (one 8-byte word) and no allocator. `DestroyTemplateStorage` destroys that map, then
+  the span arena, then calls `SetCapacity(table, 0)`: with `cap <= 13000` it zeroes three words, above it frees
+  through `alloc`, which is 0. So Kiln (`gamedata_template_room.{h,cpp}`) writes `data`, the map's limit and then
+  `cap` before a world's first template, only when the table is as the game made it, and puts `cap`, `count` and
+  `data` back before the destructor runs, from the span arena's two hooks. Saves hold GUIDs; no network code was
+  found that reads the number. Not tried in a running game yet.
 - **Template span arena overflow (#272, since 0.2.0-dev.33)** **[dis]**: across all five measured clients (`26430625`–`27234833`) and all
   four measured servers (`26430253`–`27235125`), `storage+0x2155e8` (`gamedata/span.arena`) is referenced only in
   `storage_ctor` (init inline buffer at `+0x28`, cap `0x53020`, `alloc = 0`) and twice in `RegisterTemplateInfo`
@@ -266,8 +277,9 @@ past the cap and the client's join was refused ("perks.add level-scaler-debug.he
   on the server and 182 on the client, so only the loader's call names the perk map's create (the body is byte-identical
   on every build in sigdb).
 - 372 game perks on Patch #2, both sides (lab logs): 1,024 slots, limit 512, **room for 140 mod perks**. Later loader
-  calls insert loaded Perk resources through the slot finder (S `0x961a50`, `slot < cap`) with no load check; **nothing in
-  the game grows or rebuilds the map** after the first load.
+  calls insert loaded Perk resources through the slot finder (S `0x961a50`, `slot < cap`) with no load check. The game
+  has an insert that grows such a map at its limit (read on 27410843 / 27410447: insert S `0x961c30` / C `0xeca030`,
+  grow S `0x973ee0` / C `0xedb690`), but Kiln writes its entries itself, so for Kiln's perks the limit is the room.
 - **Who writes it** **[dis]** (review 2026-12-14, S 27235125 / C 27234833). Only the loader: its pending loop (while
   byte registry+`0xe8` and u32 registry+`0xe0`; the pending set at registry+`0x40`) asks for each perk resource again
   and inserts it at S `0x97e6a6` (bit, count, key, value; the header is read again at each insert). The loader runs on
@@ -396,8 +408,9 @@ On a build where the layout does not verify the perk is refused:
   a stopped world dropping its copies; a perk that waited registering at the next Pre; no stale reason left.
 - Other id maps Kiln inserts into: the ActionSequenceRegistry's (the same HashMap: 2,170 sequences → 8,192 slots, about
   1,926 free), the items map (4,335 → 16,384, about 3,857), the recipes map (2,570 → 8,192, about 1,526); Kiln's own
-  workshop map (its 3/4 rule over 0x80 slots, 46 taken: about 50); the template array (capped at 13,000 with 12,454 the
-  game's, cannot grow: growing moves the array, `gamedata/tmpl.array`); buffs are Kiln's own collection (4,096). Only
+  workshop map (its 3/4 rule over 0x80 slots, 46 taken: about 50); the template array (13,000 with 12,454 the
+  game's; growing it would move the array, `gamedata/tmpl.array`, so Kiln swaps in 16,384 places before the first
+  template when mods need them, "Template room" above); buffs are Kiln's own collection (4,096). Only
   the perk map had the small room.
 
 ## 6. In a client **[rt]**
