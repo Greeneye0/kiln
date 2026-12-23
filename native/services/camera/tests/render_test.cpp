@@ -2546,9 +2546,17 @@ void test_motion_blends_and_takeover() {
     CHECK(g.core.end(30, lease, &on_done, &r, kOnClient) == KILN_OK);
     smooth(1);
     CHECK(g.pose_is_stock() && near(g.degrees(), kNaturalDegrees, 1e-6) && g.fov_reg == kNaturalFov);
+    // a camera without rows takes over and is ended while the lens is still on its way back: that goes on with End's blend
+    put(g.air(true, true, 500), 3, 30);
+    smooth(3);
+    const KilnCameraLease brief = put(g.air(false, false, 500, 800), 4, 31);
+    CHECK(g.degrees() > kNaturalDegrees + 8);
+    CHECK(g.core.end(31, brief, &on_done, &r, kOnClient) == KILN_OK);
+    smooth(1);
+    CHECK(g.pose_is_stock() && g.fov_reg == kNaturalFov);
     // without blends: as asked, at once
     q = g.air(false, false);
-    q.priority = 3;
+    q.priority = 5;
     g.show(q);
     g.fly();
     CHECK(near(g.arm(), {0, 0, -8}, 1e-5) && g.fov_reg == kNaturalFov);
@@ -2749,6 +2757,27 @@ void test_tilt() {
         }
         CHECK(near(g.lean(), 4 * std::cos(radians(off)), 0.03));
     }
+    // turned away at once in the middle of a turn, on the spot or set down somewhere else, with a view of its own or one that
+    // goes along: the picture does not flip over
+    for (const Vec3& away : {Vec3{}, Vec3{300, 0, 0}})
+        for (double by : {60.0, 120.0, 180.0})
+            for (uint32_t mode : {KILN_CAMERA_FREE_ORBIT, KILN_CAMERA_FOLLOW_HEADING}) {
+                FeelRig f;
+                KilnCameraRequest q = f.leaning();
+                q.profile.rotation_mode = mode;
+                f.show(q);
+                for (yaw = 0; yaw < 180; yaw += 1.44) f.look = about_y(yaw), f.head(yaw, 24);
+                before = f.lean();
+                CHECK(near(before, 4, 0.02));
+                f.move(f.creature + away);
+                if (mode == KILN_CAMERA_FOLLOW_HEADING) f.look = about_y(yaw + by);
+                for (int i = 0; i < 80; ++i) {
+                    f.head(yaw + by, 24);
+                    CHECK(std::fabs(f.lean() - before) < 0.6);
+                    before = f.lean();
+                }
+                CHECK(near(before, 0, 0.05));
+            }
 }
 
 void test_tilt_not_from_a_roll() {
@@ -2974,13 +3003,15 @@ void test_kick_edges() {
     CHECK(w.kick(lease, {0, 0.01, 0}, 50, 50) == 0);
     // another mod takes the camera over: the kicks were the old lease's
     CHECK(w.kick(lease, {0, -1, 0}, 100, 5000) == 0);
-    w.fly_for(0.1);
+    w.fly_for(0.12);  // the short one is over: sixteen long ones
+    while (w.kick(lease, {0, 0.001, 0}, 100, 5000) == 0) {}
     q = w.follow();
     q.priority = 1;
-    w.show(q, 31);
+    const KilnCameraLease second = w.show(q, 31);
     w.fly(10);
     CHECK(near(w.arm(), {0, 0, -8}, 1e-5) && w.visual().kick_metres[1] == 0);
     CHECK(w.kick(lease, {0, 1, 0}, 100, 100) == KILN_CAMERA_REASON_UNKNOWN_LEASE);
+    CHECK(w.kick(second, {0, 0.1, 0}, 50, 50, 31) == 0);  // and take no room from the new one's
     // a game whose camera's place cannot be written
     FeelRig n(kFeel & ~KILN_CAMERA_CAP_LOCAL_KICK);
     lease = n.show(n.follow());

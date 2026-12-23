@@ -48,7 +48,7 @@
       "writes": [
         {
           "what": "nothing of its own: the follow profile's position (camera.local_profile), nearer to its pivot",
-          "at": "native/services/camera/render_tx.cpp:657"
+          "at": "native/services/camera/render_tx.cpp:661"
         }
       ],
       "api": [
@@ -118,7 +118,7 @@
       "writes": [
         {
           "what": "nothing of its own: the position the visual lease writes anyway (camera.local_pose)",
-          "at": "native/services/camera/render_tx.cpp:504"
+          "at": "native/services/camera/render_tx.cpp:508"
         }
       ],
       "api": [
@@ -145,7 +145,7 @@
       "writes": [
         {
           "what": "nothing of its own: the follow profile's position (camera.local_profile) and the field of view (camera.local_fov)",
-          "at": "native/services/camera/render_tx.cpp:504"
+          "at": "native/services/camera/render_tx.cpp:508"
         }
       ],
       "api": [
@@ -296,7 +296,7 @@
       "writes": [
         {
           "what": "nothing of its own: the follow profile's pose (camera.local_profile)",
-          "at": "native/services/camera/render_tx.cpp:504"
+          "at": "native/services/camera/render_tx.cpp:508"
         }
       ],
       "api": [
