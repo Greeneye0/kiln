@@ -11,6 +11,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.archive import Kfc, ResourceKey
 from kfc.blob import Decoder
 from kfc.cli import blob_string_at
