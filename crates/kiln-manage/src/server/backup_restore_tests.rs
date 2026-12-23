@@ -224,6 +224,8 @@ fn a_tarball_restores_and_keeps_everything_it_replaces() {
     let s = Server::new();
     let name = s.backup();
     s.play_on();
+    // left by a restore that was killed: deleted by the next one
+    s.put(".kiln-restore-killed/savegame/3ad85aea", b"half a world");
     let (r, last) = s.restore(&name);
     r.unwrap();
     assert!(last.starts_with(&format!("restored {name}; what it replaced is in ")), "{last}");
@@ -433,6 +435,16 @@ fn a_tarball_made_before_the_save_folder_was_renamed_goes_into_the_new_one() {
     assert_eq!(s.get(SAVE), b"the old folder, not used any more");
 }
 
+/// With a config that cannot be read the save folder is not known: the old default is not taken for it.
+#[test]
+fn the_save_folder_is_not_guessed() {
+    let s = Server::new();
+    let name = s.backup();
+    s.play_on();
+    s.put(crate::server::game::CONFIG, b"{");
+    s.assert_refused(&name, &[crate::server::game::CONFIG, "nothing was changed"]);
+}
+
 #[test]
 fn the_server_folder_as_save_folder_is_never_moved() {
     let s = Server::new();
@@ -542,6 +554,57 @@ fn a_tarball_that_holds_only_a_link_to_the_save_is_refused() {
     s.assert_refused(name, &["only a link", "nothing was changed"]);
 }
 
+/// The disk of a linked save folder is not connected: no new folder takes the link's place, and a backup says why it failed.
+#[cfg(unix)]
+#[test]
+fn a_link_that_leads_nowhere_is_an_error() {
+    let s = Server::new();
+    let name = s.backup();
+    std::fs::remove_dir_all(s.dir.join("savegame")).unwrap();
+    let elsewhere = linked(&s, "savegame");
+    std::fs::remove_dir(&elsewhere).unwrap();
+    s.assert_refused(&name, &["a link to a folder that is not there", "nothing was changed"]);
+    std::fs::create_dir(&elsewhere).unwrap();
+    s.put(SAVE, b"world");
+    std::os::unix::fs::symlink("nowhere", elsewhere.join("latest")).unwrap();
+    // GNU tar fails, bsdtar stores such a link
+    if let Err(e) = create(&s.instance, &mut crate::task::NoProgress) {
+        assert!(e.message.contains("savegame/latest") && e.message.contains("leads nowhere"), "{}", e.message);
+    }
+}
+
+/// kiln/data/worlds as a link is stored as the link: the backup has no records, and today's do not stay beside its save.
+#[cfg(unix)]
+#[test]
+fn a_tarball_that_holds_only_a_link_to_the_world_records_has_none() {
+    let s = Server::empty();
+    let elsewhere = linked(&s, "kiln/data/worlds");
+    s.put(SAVE, b"world of the backup");
+    let name = s.backup();
+    s.put(SAVE, b"world of today");
+    s.put(WORLD, b"records of today");
+    let (r, last) = s.restore(&name);
+    r.unwrap();
+    assert!(last.contains("holds no world records: today's were put aside"), "{last}");
+    assert_eq!(s.get(SAVE), b"world of the backup");
+    assert!(!is_link(&s.dir.join("kiln/data/worlds")));
+    assert_eq!(std::fs::read(elsewhere.join("3ad85aea/7/world.json")).unwrap(), b"records of today");
+}
+
+/// An archive made by hand whose names lead out of the folder it is unpacked into.
+#[cfg(unix)]
+#[test]
+fn an_archive_cannot_write_outside_the_staging_folder() {
+    let s = Server::new();
+    std::fs::write(s.root.join("outside.txt"), b"x").unwrap();
+    std::fs::create_dir_all(s.backups()).unwrap();
+    let name = "local-savegame-20261201-120000Z.tar.gz";
+    let made = crate::hostenv::command("tar").arg("-czPf").arg(s.backups().join(name)).arg("-C").arg(&s.dir)
+        .args(["savegame", "../outside.txt"]).status().unwrap();
+    assert!(made.success());
+    s.assert_refused(name, &["could not be unpacked", "nothing was changed"]);
+}
+
 /// A Kiln.Saves backup as the service writes it: the world file, its records, and backup.json with every file.
 fn saves_backup(s: &Server, files: &[(&str, &[u8])]) -> String {
     let name = "20261201-120000-manual";
@@ -600,7 +663,9 @@ fn a_damaged_kiln_backup_changes_nothing() {
     s.assert_refused(&name, &["incomplete or damaged (worlds/", "nothing was changed"]);
     std::fs::remove_dir_all(dir.join("savegame")).unwrap();
     s.assert_refused(&name, &["nothing was changed"]);
-    s.assert_no_staging();
+    std::fs::write(dir.join("backup.json"), br#"{"format":1,"name":"manual"}"#).unwrap();
+    std::fs::create_dir(dir.join("savegame")).unwrap();
+    s.assert_refused(&name, &["lists no files", "nothing was changed"]);
 }
 
 #[test]

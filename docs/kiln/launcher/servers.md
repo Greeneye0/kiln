@@ -589,8 +589,9 @@ list's right-click menu have Open folder for a server on this PC.
     zips from Kilnwarden 0.1.5 on (staged for the next start); without it, copy the mods into its `kiln/mods` there.
 - **backups**: Kiln.Saves backups (`kiln/backups/<stamp>-<name>/`, made with the admin op `backup_create` while the
   server runs: consistent, right after a save) and kilnctl tarballs (`<backup_dir>/<id>-savegame-<stamp>.tar.gz`,
-  savegame + kiln/data, made when the server is stopped or has no admin). Restore when stopped: the current save and
-  `kiln/data/worlds` move to `<backup_dir>/before-restore-<stamp>/` first. While running, a Kiln.Saves backup is staged
+  savegame + kiln/data, made when the server is stopped or has no admin). Restore when stopped: the backup is unpacked
+  and checked first; then the current save, `kiln/data/worlds` and every other file of `kiln/data` the backup replaces
+  move to `<backup_dir>/before-restore-<stamp>/`, all of it or nothing. While running, a Kiln.Saves backup is staged
   for the next start (`backup_restore`); tarballs need a stopped server. Steam servers keep tarballs in
   `<data>/backups/servers/<id>/`, never inside the Steam library. Since 0.2.0-dev.32.9 a third kind, marked "before
   mods off": `<backup_dir>/<id>-before-mods-off/<stamp>/`, made by a start whose world loads without Kiln's mods
