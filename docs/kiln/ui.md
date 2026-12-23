@@ -1845,7 +1845,9 @@ var wheel = Ui.OpenWheelTree(entries, pick => Log.Info(pick.DisplayName),   // "
 - The mouse wheel turns the page of the ring the pointer is in (8 entries a page in every ring).
 - At most `UiWheel.MaxRings` (3) rings. `Ui.OpenWheelTree` throws `ArgumentException` for an entry in a fourth ring, a null
   entry, label or `Children`, and names the entry's path. The rings are sized from the screen's height and the
-  interface scale, so three of them fit a Steam Deck's 800 lines.
+  interface scale, so three of them fit a Steam Deck's 800 lines. At a large interface scale the letters grow but three
+  rings have no room to, so long names are cut sooner (the full name stands under the wheel): use a third ring only
+  where it helps.
 - The entries are read once, as the wheel opens: changing your lists afterwards does not change the wheel.
 - Entries without any children open on every Kiln that has the wheel. Entries with children need kiln.ui's
   `wheel_open_tree` (1.0): on an older kiln-ui.dll `Ui.OpenWheelTree` returns null for them.

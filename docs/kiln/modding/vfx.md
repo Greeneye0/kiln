@@ -2,7 +2,7 @@
 
 Write an effect from nothing, in `blocks/*.json` or in C#, and attach it to whatever starts it. No compiler, no game data, no GUIDs. Or use one of the game's by name.
 
-**Status.** The files, the budget and the checks are proven offline, and the effects have run on real GPUs in a test harness. Nobody has seen a Kiln-built effect in the game yet, so treat how it looks there as unproven, and say "needs a client check" until you've seen it. [What's proven](../services/vfx-cook.md).
+**Status.** The files, the budget and the checks are proven offline, and the effects have run on real GPUs in a test harness. Additive particles with a light, on the head and in the hand, and images on the ground have been seen in the game on Windows. For anything else, dark or `"blend": "alpha"` smoke above all, say "needs a client check" until you've seen it. [What's proven](../services/vfx-cook.md).
 
 ## Start
 ```sh
