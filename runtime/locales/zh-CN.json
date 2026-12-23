@@ -203,10 +203,10 @@
     "no_masked": "此游戏中的 Kiln 无法绘制服务器窗口（其 kiln-ui.dll 不支持掩码输入框）。请更新 Kiln。",
     "none_offered": "此服务器没有向你提供任何窗口。",
     "pick": "在上方选择一个窗口即可打开。",
-    "opening": "正在打开...",
+    "opening": "正在打开…",
     "open_again": "重新打开",
     "never_password": "切勿在此输入你的 Steam、Discord 或游戏密码。",
-    "sending": "正在发送...",
+    "sending": "正在发送…",
     "confirm_yes": "是",
     "confirm_no": "否",
     "not_sent": "未发送：{why}",
@@ -229,7 +229,7 @@
     "sync_caption": "模组同步",
     "menus": {
       "caption": "服务器菜单",
-      "text": "此服务器提供自己的菜单（来自它的 shroudlink 扩展）。",
+      "text": "此服务器提供自己的菜单（来自它的 shroudlink 插件）。",
       "open": "打开服务器菜单"
     },
     "sync": {
@@ -275,7 +275,7 @@
       "hosting": "房主",
       "online": "在线",
       "vanilla": "未装 Kiln",
-      "refused": "已拒绝",
+      "refused": "加入被拒",
       "joining": "加入中",
       "offline": "离线"
     },
@@ -375,7 +375,7 @@
     "meta": {
       "connected": "已连接",
       "vanilla": "服务器未装 Kiln",
-      "refused": "已拒绝",
+      "refused": "加入被拒",
       "joining": "加入中",
       "hosting": "房主"
     },
@@ -512,7 +512,7 @@
       "error": "错误",
       "restart": "需重启",
       "not_loaded": "未加载",
-      "do_not_save": "先别存档",
+      "do_not_save": "请勿保存",
       "off_this_start": "本次未启用"
     },
     "list": {
@@ -590,7 +590,7 @@
       "metadata_reason_unreadable": "无法读取文件"
     },
     "safety": {
-      "do_not_save": "先别存档",
+      "do_not_save": "请勿保存",
       "off_this_start": "本次未启用",
       "hide": "隐藏提示",
       "hidden": "提示已隐藏。进入世界、出现新警告以及每次存档时会再次显示。"
@@ -1314,7 +1314,7 @@
       "moved": "已移动",
       "fixed": "固定",
       "hidden": "已隐藏",
-      "shown": "显示"
+      "shown": "显示中"
     },
     "inner": "它位于{outer}内部：移动或缩放{outer}时会带着它一起变化。",
     "hide": "隐藏",
@@ -1434,7 +1434,7 @@
     "hint": {
       "move": "移动",
       "nudge": "微调",
-      "pick": "选取",
+      "pick": "选择",
       "scale": "缩放",
       "hide": "隐藏",
       "reset": "重置",
@@ -1762,7 +1762,7 @@
       "upgrades": "升级次数",
       "upgrades_tip": "每次升级提高 1 级，与工作台相同。设为 5 即可升满，实际上限取决于物品稀有度。",
       "gem_slot": "宝石插槽",
-      "journey_level": "开启「仅已发现」后，物品等级不会超过你的角色等级。",
+      "journey_level": "勾选「仅已发现」后，物品最高与你的角色同级。",
       "count": "数量",
       "take": "领取 {count}",
       "place": "放置……",
