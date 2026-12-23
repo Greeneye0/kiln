@@ -5,8 +5,12 @@
 #undef NDEBUG
 #include <cassert>
 #include <cstdio>
+#include <deque>
+#include <functional>
 #include <map>
 #include <set>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include "attachment_visibility.h"
@@ -35,13 +39,12 @@ struct Game {
     std::map<uint32_t, Body> bodies;
     uint32_t drawing = 0;  // the creature the program is on
     std::set<uint64_t> loading, broken;  // by Guid.lo
-    std::vector<Guid> pool;               // acquired models, stable addresses
+    std::deque<Guid> pool;               // acquired models, stable addresses
     int held = 0, acquired = 0, released = 0, lookups = 0;
     int manager = 0;
     bool waits = true, destroys = true, hidden = false;
     uint32_t next_handle = 1;
-
-    Game() { pool.reserve(64); }
+    std::function<void()> meanwhile;  // runs once in the middle of a step: another thread's set
 
     bool current(void* context, uint32_t* id) {
         assert(context == this);
@@ -50,7 +53,7 @@ struct Game {
         return true;
     }
     bool template_matches(uint32_t entity, const Guid& t) { return templates.count(entity) && templates[entity] == t; }
-    bool gone(uint32_t entity) { return !templates.count(entity); }
+    bool gone(uint32_t entity, const Guid& t) { return !template_matches(entity, t); }
     bool handle(void* stack, uint32_t* out) {
         assert(stack == &templates);
         *out = bodies[drawing].handle;
@@ -58,6 +61,7 @@ struct Game {
     }
     void* models(void* frame) {
         assert(frame == &bodies);
+        if (auto now = std::exchange(meanwhile, nullptr)) now();
         return &manager;
     }
     bool drawn(void* frame, uint32_t h, void** model, Guid* guid) {
@@ -407,6 +411,65 @@ void the_newest_mod_wins_and_the_older_comes_back() {
     assert(!w.row(8000) && !w.table.wanted() && !w.game.held);
 }
 
+// The tick thread takes the row away (or changes it) while the tap is in the middle of that creature.
+void a_row_that_goes_in_the_middle_of_a_step_leaves_nothing_behind() {
+    {
+        World w;  // no body yet: the game must not make one with a model nobody chooses any more
+        assert(w.set(1, 8000, kArmour) == KILN_OK);
+        w.game.meanwhile = [&] { assert(w.clear(1, 8000) == KILN_OK); };
+        assert(w.draw(8000).argument == kHorse && w.game.bodies[8000].model == kHorse);
+        assert(!w.row(8000) && !w.table.wanted());
+    }
+    {
+        World w;  // a body: no swap for a row that is gone, and the reference goes back
+        give_body(w);
+        assert(w.set(1, 8000, kArmour) == KILN_OK);
+        w.game.meanwhile = [&] { assert(w.clear(1, 8000) == KILN_OK); };
+        assert(!w.draw(8000).jumps && w.game.bodies[8000].model == kHorse && !w.row(8000));
+        w.draw(8000);
+        assert(!w.game.held && w.game.acquired == w.game.released && !w.table.wanted());
+    }
+    {
+        World w;  // changed instead: the new one is drawn in the end
+        assert(w.set(1, 8000, kArmour) == KILN_OK);
+        w.game.meanwhile = [&] { assert(w.set(1, 8000, kBlack) == KILN_OK); };
+        for (int i = 0; i < 4; ++i) w.draw(8000);
+        assert(w.game.bodies[8000].model == kBlack && w.seen(8000).state == kcm::kChosen && !w.game.held);
+    }
+}
+
+// Under ThreadSanitizer: a tick thread changes rows while the program draws.
+void rows_change_while_the_program_draws() {
+    World w;
+    give_body(w);
+    std::thread tick([&] {
+        for (int i = 0; i < 2000; ++i) {
+            assert(w.set(1, 8000, i % 3 ? kArmour : kBlack) == KILN_OK);
+            if (i % 2) assert(w.clear(1, 8000) == KILN_OK);
+            kcm::Seen s{};
+            (void)w.table.query(8000, &s);
+        }
+        assert(w.clear(1, 8000) == KILN_OK);
+    });
+    for (int i = 0; i < 4000; ++i) w.draw(8000);
+    tick.join();
+    for (int i = 0; i < 4; ++i) w.draw(8000);
+    assert(w.game.bodies[8000].model == kHorse && !w.game.held && w.game.acquired == w.game.released);
+    assert(!w.row(8000) && !w.table.wanted());
+}
+
+void a_revert_ends_when_another_creature_has_the_id() {
+    World w;
+    assert(w.set(1, 8000, kArmour) == KILN_OK);
+    w.draw(8000);
+    w.draw(8000);
+    assert(w.clear(1, 8000) == KILN_OK && w.row(8000));
+    w.game.templates[8000] = kCowTemplate;
+    w.own = kBlack;
+    w.run(9000, 2s);
+    assert(!w.row(8000) && !w.table.wanted());
+}
+
 void a_row_refused_when_set_changes_nothing() {
     World w;
     give_body(w);
@@ -425,6 +488,11 @@ void replace_makes_the_table_exactly_the_rows_and_the_table_is_bounded() {
     for (uint32_t i = 0; i < kcm::kMaxCreatures; ++i) many.push_back({20000 + i, kHorseTemplate, kArmour, kHorse, 0});
     assert(w.table.set(1, many.data(), static_cast<uint32_t>(many.size()), 0) == KILN_ERR_BUFFER_TOO_SMALL);
     assert(!w.row(20000));  // nothing of a refused batch is applied
+    // a full table can be replaced by another full one: the old rows don't count
+    assert(w.table.set(1, many.data(), static_cast<uint32_t>(many.size()), kcm::kReplace) == KILN_OK && !w.row(8001));
+    for (auto& r : many) r.entity += 10000;
+    assert(w.table.set(1, many.data(), static_cast<uint32_t>(many.size()), kcm::kReplace) == KILN_OK);
+    assert(!w.row(20000) && w.row(30000));
 }
 
 }  // namespace
@@ -441,6 +509,9 @@ int main() {
     a_jump_that_removes_nothing_does_not_loop();
     without_the_loading_fields_the_swap_is_at_once();
     the_newest_mod_wins_and_the_older_comes_back();
+    a_row_that_goes_in_the_middle_of_a_step_leaves_nothing_behind();
+    rows_change_while_the_program_draws();
+    a_revert_ends_when_another_creature_has_the_id();
     a_row_refused_when_set_changes_nothing();
     replace_makes_the_table_exactly_the_rows_and_the_table_is_bounded();
     std::puts("creature-model: PASS");

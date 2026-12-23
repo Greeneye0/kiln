@@ -45,11 +45,12 @@ internal static class CreatureModelSync
 {
     private const int Ok = VisualsNative.Ok;
     private const uint UnknownModel = 1, Skeleton = 2, NoOwnModel = 6;  // KILN_VISUALS_MODEL_REASON_*
-    private const int UnseenLogMs = 5000, PruneEveryMs = 1000, PollAtOnce = 256;
+    private const int UnseenLogMs = 5000, PruneEveryMs = 1000, PollAtOnce = 256, TidyAfterMs = 2000;
 
     /// <summary>What a game watches for one creature it draws.</summary>
     private sealed class Watch
     {
+        public Guid Template;     // whose look this is: the id can be given to another creature
         public Guid? Drawn;       // the model last seen drawn
         public long Since;        // when the row came to this game
         public bool Seen, ToldUnseen, ToldRefused, ToldDrawn;
@@ -67,6 +68,8 @@ internal static class CreatureModelSync
     private static readonly Dictionary<uint, int> Misses = new();
     private static bool _dirty;  // this game's native table lags its rows
     private static uint _clientSession, _serverSession;
+    private static int _pollAt;   // where the next poll of more than PollAtOnce creatures goes on
+    private static long? _tidyAt; // when native kiln.visuals is asked to take its draw link out, if nothing needs it
     private static long _pruned;
     private static int _badFrames, _nativeFaults;
     private static bool _started;
@@ -77,6 +80,9 @@ internal static class CreatureModelSync
 
     /// <summary>The server's world changed or ended: every row went (Kiln.Creatures drops its layers).</summary>
     internal static event Action? ServerReset;
+
+    /// <summary>The creature of this template is gone and its row went (Kiln.Creatures drops its layers).</summary>
+    internal static event Action<EntityId, Guid>? CreatureGone;
 
     /// <summary>A template's name, set by Kiln.Creatures (its catalog).</summary>
     internal static Func<Guid, string?>? TemplateNames { get; set; }
@@ -93,6 +99,8 @@ internal static class CreatureModelSync
             Misses.Clear();
             _dirty = false;
             _clientSession = _serverSession = 0;
+            _pollAt = 0;
+            _tidyAt = null;
             _pruned = 0;
             _badFrames = _nativeFaults = 0;
             _started = false;
@@ -169,7 +177,7 @@ internal static class CreatureModelSync
             if (empty) Rows.Remove(row.Entity);
             else Rows[row.Entity] = row;
             Misses.Remove(row.Entity);
-            if (_host.IsClient) WatchLocked(row.Entity);
+            if (_host.IsClient) WatchLocked(row.Entity, template);
         }
         var limit = _host.MaxMessageBytes;
         var frames = empty ? CreatureModelWire.EncodeClear([row.Entity], limit) : CreatureModelWire.EncodeSet([row], limit);
@@ -182,7 +190,8 @@ internal static class CreatureModelSync
             reason is UnknownModel or Skeleton or NoOwnModel ? ReasonText(reason) : null;
     }
 
-    /// <summary>Server: a new server world (or none): every row goes. Clients drop theirs with their own world.</summary>
+    /// <summary>Server: a new server world (or none: hosting ended): every row goes. Clients drop theirs with their own
+    /// world.</summary>
     internal static void ClearAll()
     {
         uint[] drop;
@@ -191,7 +200,15 @@ internal static class CreatureModelSync
             drop = [.. Rows.Keys];
             Rows.Clear();
             Misses.Clear();
-            if (drop.Length != 0 && _host.IsClient)
+            _tidyAt = _host.NowMs + TidyAfterMs;
+            if (!_host.IsServer && Received.Count != 0)
+            {
+                // the next server's rows came before this game noticed that hosting ended: only the old ones go
+                foreach (var e in drop)
+                    if (!Received.ContainsKey(e)) { Watches.Remove(e); Unsettled.Remove(e); }
+                _dirty = true;
+            }
+            else if (drop.Length != 0 && _host.IsClient)
             {
                 Watches.Clear();
                 Unsettled.Clear();
@@ -247,6 +264,7 @@ internal static class CreatureModelSync
                 if (misses < 2) continue;
             }
             Publish(new EntityId(row.Entity), row.Template, Guid.Empty, null);
+            CreatureGone?.Invoke(new EntityId(row.Entity), row.Template);
         }
     }
 
@@ -268,7 +286,7 @@ internal static class CreatureModelSync
                     if (reset)
                     {
                         _clientSession = _host.ClientWorldSession;
-                        foreach (var e in Received.Keys) WatchLocked(e);
+                        foreach (var r in Received.Values) WatchLocked(r.Entity, r.Template);
                         Received.Clear();
                     }
                     else AdoptSessionLocked();
@@ -276,7 +294,7 @@ internal static class CreatureModelSync
                     {
                         if (Received.Count >= CreatureModelWire.MaxRows && !Received.ContainsKey(r.Entity)) break;
                         Received[r.Entity] = r;
-                        WatchLocked(r.Entity);
+                        WatchLocked(r.Entity, r.Template);
                     }
                     _dirty = true;
                 }
@@ -290,7 +308,7 @@ internal static class CreatureModelSync
                 {
                     AdoptSessionLocked();
                     foreach (var e in entities)
-                        if (Received.Remove(e)) WatchLocked(e);
+                        if (Received.Remove(e, out var was)) WatchLocked(e, was.Template);
                     _dirty = true;
                 }
                 ApplyNative();
@@ -312,6 +330,7 @@ internal static class CreatureModelSync
             Unsettled.Clear();
             _clientSession = 0;
             _dirty = false;
+            _tidyAt = _host.NowMs + TidyAfterMs;
         }
         _host.NativeModels([], VisualsNative.CreatureModelsReplace | VisualsNative.CreatureModelsDrop);
     }
@@ -335,6 +354,7 @@ internal static class CreatureModelSync
                     Unsettled.Clear();
                     _clientSession = now;
                     _dirty = false;
+                    _tidyAt = _host.NowMs + TidyAfterMs;
                     dropped = true;
                 }
             }
@@ -362,10 +382,12 @@ internal static class CreatureModelSync
         }
     }
 
-    private static void WatchLocked(uint entity)
+    private static void WatchLocked(uint entity, Guid template)
     {
-        if (!Watches.TryGetValue(entity, out var w)) Watches[entity] = w = new Watch();
+        if (!Watches.TryGetValue(entity, out var w) || w.Template != template)
+            Watches[entity] = w = new Watch { Template = template };
         w.Since = _host.NowMs;
+        _tidyAt = w.Since + TidyAfterMs;
         w.ToldUnseen = w.ToldRefused = w.ToldDrawn = false;
         w.Seen = false;
         Unsettled.Add(entity);
@@ -376,17 +398,24 @@ internal static class CreatureModelSync
         uint[] entities;
         lock (Gate)
         {
-            if (Unsettled.Count == 0) return;
-            entities = [.. Unsettled.Take(PollAtOnce)];
+            if (Unsettled.Count == 0 && _tidyAt is null) return;
+            if (Unsettled.Count <= PollAtOnce) entities = [.. Unsettled];
+            else
+            {
+                // creatures out of view stay open for long: every one gets its turn
+                if (_pollAt >= Unsettled.Count) _pollAt = 0;
+                entities = [.. Unsettled.Skip(_pollAt).Take(PollAtOnce)];
+                _pollAt += entities.Length;
+            }
         }
         foreach (var e in entities) PollOne(e);
         lock (Gate)
         {
-            // taken from the front: put the ones still open at the back, so that more than PollAtOnce all get a turn
-            if (Unsettled.Count <= PollAtOnce) return;
-            foreach (var e in entities)
-                if (Unsettled.Remove(e)) Unsettled.Add(e);
+            if (Unsettled.Count != 0 || _tidyAt is not { } at || _host.NowMs < at) return;
+            _tidyAt = null;
         }
+        // Changes no row. The last revert and the last reference are done by now: native takes its draw link out.
+        _host.NativeModels([], 0);
     }
 
     private static void PollOne(uint entity)
@@ -424,6 +453,17 @@ internal static class CreatureModelSync
             return;
         }
         watch.Seen = true;
+        if (watch.Drawn is { } last && last != state.Drawn && _host.Template(new EntityId(entity)) is { } template &&
+            template != watch.Template)
+        {
+            // another creature has the id: it didn't change its look
+            lock (Gate)
+            {
+                Unsettled.Remove(entity);
+                Watches.Remove(entity);
+            }
+            return;
+        }
         var before = watch.Drawn ?? (state.Revision >= 2 ? state.Own : (Guid?)null);
         watch.Drawn = state.Drawn;
         if (before is { } was && was != state.Drawn)
@@ -518,9 +558,8 @@ internal static class CreatureModelSync
             _serverTick?.Dispose();
             _serverTick = ServiceTick.Add("kiln creature models", static (in TickInfo _) =>
             {
-                if (!_host.IsServer) return;
-                ServerTick();
-                if (_host.IsClient) ClientTick();
+                ServerTick();  // also after hosting ended: a joined client's server session is 0, which drops the host's rows
+                if (_host.IsServer && _host.IsClient) ClientTick();
             });
         }
         try

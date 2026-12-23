@@ -12,8 +12,8 @@ public enum CreatureModelState
     Loading = 1,
     /// <summary>Drawn with the chosen model.</summary>
     Chosen = 2,
-    /// <summary>The chosen model can't be used here (<see cref="CreatureModelInfo.Reason"/> says why); the creature keeps
-    /// the model it had.</summary>
+    /// <summary>The chosen model can't be used here (<see cref="CreatureModelInfo.Reason"/> says why); the creature wears
+    /// its own model.</summary>
     Refused = 3,
 }
 

@@ -13,6 +13,8 @@ void model_ref_report(const KilnCapsApi* caps);                       // on_read
 void model_ref_unload();                                              // on_unload
 // The resolver for this plugin (creature_model.cpp): kiln.internal.model_ref's resolve.
 KilnResult resolve(const KilnModelRef* ref, KilnModelDescriptor* out);
+// The model a template names, without reading the model itself. KILN_ERR_NOT_FOUND: no such template, or it names none.
+KilnResult template_own_model(const uint8_t template_guid[16], uint8_t out[16]);
 // A resident model's skeleton (RenderModel.hierarchy; all zero: a rigid model). KILN_ERR_NOT_FOUND: no such model in
 // this game. KILN_ERR_UNAVAILABLE: this process can't tell (no model data, or not ready).
 KilnResult skeleton(const uint8_t model_guid[16], uint8_t out[16]);

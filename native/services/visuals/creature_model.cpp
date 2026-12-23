@@ -13,9 +13,11 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "creature_model_core.h"
@@ -102,10 +104,13 @@ struct Game {
         return client_entity(entity, &ref, &why) && g_world->ecs_template_uuid(g_owner, &ref, guid) == KILN_OK &&
                Guid::of(guid) == templ;
     }
-    bool gone(uint32_t entity) {
+    // Nothing has the id any more, or another creature does.
+    bool gone(uint32_t entity, const Guid& templ) {
         KilnObjectRef ref{};
         KilnResult why = KILN_OK;
-        return !client_entity(entity, &ref, &why) && why == KILN_ERR_NOT_FOUND;
+        if (!client_entity(entity, &ref, &why)) return why == KILN_ERR_NOT_FOUND;
+        uint8_t guid[16];
+        return g_world->ecs_template_uuid(g_owner, &ref, guid) == KILN_OK && !(Guid::of(guid) == templ);
     }
     // [rsp + drm.component] points to the creature's ModelComponent: the render instance's handle is its first field.
     bool handle(void* stack, uint32_t* out) {
@@ -198,20 +203,6 @@ bool sync_hook() {
 
 bool tick_thread() { return g_api && g_api->on_tick_thread && g_api->on_tick_thread(); }
 
-// The template's own model. KILN_ERR_NOT_FOUND: no such template, or it names no model.
-KilnResult template_model(const uint8_t templ[16], uint8_t out[16]) {
-    KilnModelRef ref{};
-    ref.size = sizeof ref;
-    ref.kind = KILN_MODEL_REF_TEMPLATE;
-    std::memcpy(ref.template_guid, templ, 16);
-    KilnModelDescriptor d{};
-    d.size = sizeof d;
-    if (const KilnResult rc = kmr::resolve(&ref, &d); rc != KILN_OK) return rc;
-    if (!(d.flags & KILN_MODEL_HAS_MODEL)) return d.reason ? KILN_ERR_UNAVAILABLE : KILN_ERR_NOT_FOUND;
-    std::memcpy(out, d.model_guid, 16);
-    return KILN_OK;
-}
-
 // Why a creature whose own model is `own` could not wear `model`; kNone also when this game can't tell.
 uint32_t refusal(const uint8_t own[16], const uint8_t model[16]) {
     uint8_t mine[16], theirs[16];
@@ -272,7 +263,11 @@ void creatures_ready(const KilnCapsApi* caps) {
     g_caps = caps;
     g_server = g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER;
     if (g_server) {
-        g_ready.store(world_reads());
+        if (!world_reads()) {
+            report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "need kiln.world's entity reads");
+            return;
+        }
+        g_ready.store(true, std::memory_order_release);
         report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "a dedicated server says what to draw; players' games draw it");
         return;
     }
@@ -326,20 +321,26 @@ KilnResult KILN_CALL creature_models(KilnOwner owner, const KilnVisualsCreatureM
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
     std::vector<Row> in;
     in.reserve(count);
+    std::map<std::pair<Guid, Guid>, std::pair<Guid, uint32_t>> known;  // a herd in one look is checked once
     for (uint32_t i = 0; i < count; ++i) {
         KilnVisualsCreatureModel r{};
         std::memcpy(&r, reinterpret_cast<const uint8_t*>(rows) + static_cast<size_t>(i) * row_size, sizeof r);
         Row row{r.entity_id, Guid::of(r.template_guid), Guid::of(r.model_guid), {}, kNone};
         if (!row.model.zero()) {
             if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
-            uint8_t own[16]{};
-            const KilnResult rc = template_model(r.template_guid, own);
-            if (rc == KILN_ERR_NOT_FOUND) row.refusal = kNoOwnModel;
-            else if (rc != KILN_OK) return rc == KILN_ERR_WRONG_THREAD ? rc : KILN_ERR_UNAVAILABLE;
-            else {
-                row.own = Guid::of(own);
-                if (!(row.own == row.model)) row.refusal = refusal(own, r.model_guid);
+            const auto [at, fresh] = known.try_emplace({row.templ, row.model});
+            if (fresh) {
+                uint8_t own[16]{};
+                const KilnResult rc = kmr::template_own_model(r.template_guid, own);
+                if (rc == KILN_ERR_NOT_FOUND) at->second.second = kNoOwnModel;
+                else if (rc != KILN_OK) return rc == KILN_ERR_WRONG_THREAD ? rc : KILN_ERR_UNAVAILABLE;
+                else {
+                    at->second.first = Guid::of(own);
+                    if (!(at->second.first == row.model)) at->second.second = refusal(own, r.model_guid);
+                }
             }
+            row.own = at->second.first;
+            row.refusal = at->second.second;
         }
         in.push_back(row);
     }
@@ -359,8 +360,11 @@ KilnResult KILN_CALL creature_model_state(uint32_t entity_id, KilnVisualsCreatur
     std::memset(out, 0, sizeof *out);
     out->size = size;
     (void)sync_hook();  // the last revert is done: the hook goes
+    uint8_t templ[16]{};
+    const KilnResult here = entity_template(entity_id, templ);
     Seen s;
-    if (g_table.query(entity_id, &s)) {
+    // a row of a creature whose id another one has now says nothing about this one
+    if (g_table.query(entity_id, &s) && (here != KILN_OK || Guid::of(templ) == s.templ)) {
         out->state = s.state;
         out->reason = s.reason;
         out->revision = s.revision;
@@ -368,9 +372,8 @@ KilnResult KILN_CALL creature_model_state(uint32_t entity_id, KilnVisualsCreatur
         (s.revision ? s.drawn : s.own).put(out->drawn_model);
         return KILN_OK;
     }
-    uint8_t templ[16]{};
-    if (const KilnResult rc = entity_template(entity_id, templ); rc != KILN_OK) return rc;
-    if (const KilnResult rc = template_model(templ, out->own_model); rc != KILN_OK)
+    if (here != KILN_OK) return here;
+    if (const KilnResult rc = kmr::template_own_model(templ, out->own_model); rc != KILN_OK)
         return rc == KILN_ERR_NOT_FOUND || rc == KILN_ERR_WRONG_THREAD ? rc : KILN_ERR_UNAVAILABLE;
     out->state = KILN_VISUALS_MODEL_OWN;
     std::memcpy(out->drawn_model, out->own_model, 16);

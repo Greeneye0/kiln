@@ -10,7 +10,9 @@
 // the instance, not remembered.
 //
 // Threads: set, retire and query from tick threads; apply only from inside the program (the client's world thread). The
-// lock is never held across a call into the game.
+// lock is never held across a call into the game, and a model nobody changed takes none: the program keeps its own
+// pointer to the plan and asks for the lock only when a newer plan is out. A row can change in the middle of a step, so
+// the tap tells the table first (publish) and touches the game's registers only when the row still stands.
 #pragma once
 #include <algorithm>
 #include <atomic>
@@ -73,6 +75,7 @@ struct Row {
 };
 
 struct Seen {
+    Guid templ;
     uint32_t state = kOwn, reason = kNone;
     uint32_t revision = 0;  // 0 until a body of this creature was seen; then +1 for every other model seen on it
     Guid own, drawn;        // drawn is zero while revision is 0
@@ -111,10 +114,13 @@ class Table {
     std::map<uint32_t, std::map<KilnOwner, Choice>> choices_;
     std::map<uint32_t, Entry> entries_;  // one per entity: the newest choice, or a revert on its way
     std::shared_ptr<const Plan> plan_;
+    std::atomic<uint64_t> version_{0};  // of plan_
     uint64_t sequence_ = 0, generation_ = 0;
     std::atomic<bool> planned_{false};
     std::atomic<uint32_t> reverting_{0};
     // The tap's own.
+    std::shared_ptr<const Plan> mine_;
+    uint64_t mine_version_ = 0;
     std::vector<std::shared_ptr<Track>> holders_;
     std::atomic<uint32_t> held_{0};
     Clock::time_point stepped_{};
@@ -135,10 +141,20 @@ class Table {
         planned_.store(!next->empty(), std::memory_order_release);
         reverting_.store(reverts, std::memory_order_release);
         plan_ = next->empty() ? nullptr : std::move(next);
+        version_.fetch_add(1, std::memory_order_release);
     }
-    std::shared_ptr<const Plan> snapshot() {
-        std::lock_guard lock(mu_);
-        return plan_;
+    // The tap's plan. Entries of the last one are gone after this call.
+    const Plan* current_plan() {
+        if (version_.load(std::memory_order_acquire) != mine_version_) {
+            std::shared_ptr<const Plan> next;
+            {
+                std::lock_guard lock(mu_);
+                next = plan_;
+                mine_version_ = version_.load(std::memory_order_relaxed);
+            }
+            mine_.swap(next);  // the old one is freed here, outside the lock
+        }
+        return mine_.get();
     }
     void erase_locked(std::map<uint32_t, Entry>::iterator it) {
         it->second.track->dropped.store(true, std::memory_order_release);
@@ -198,13 +214,15 @@ class Table {
         held_.fetch_sub(1, std::memory_order_acq_rel);
     }
 
-    void publish(const Entry& e, uint32_t state, uint32_t reason, bool dirty) {
+    // False: the row changed meanwhile, and nothing may be done for the old one.
+    bool publish(const Entry& e, uint32_t state, uint32_t reason, bool dirty) {
         std::lock_guard lock(mu_);
         const auto it = entries_.find(e.entity);
-        if (it == entries_.end() || it->second.generation != e.generation) return;  // the row changed meanwhile
+        if (it == entries_.end() || it->second.generation != e.generation) return false;
         e.track->seen.state = state;
         e.track->seen.reason = reason;
         e.track->dirty = dirty;
+        return true;
     }
     void observe(Track& t, const Guid& model) {
         std::lock_guard lock(mu_);
@@ -238,10 +256,10 @@ class Table {
         }
         if (!reverting_.load(std::memory_order_acquire) || clock_ - swept_ < kUnseen) return;
         swept_ = clock_;
-        const auto plan = snapshot();
+        const Plan* plan = current_plan();
         if (!plan) return;
         for (const Entry& e : *plan)
-            if (e.model.zero() && game.gone(e.entity)) finish(e);
+            if (e.model.zero() && game.gone(e.entity, e.templ)) finish(e);
     }
 
     template <class Event, class Game>
@@ -267,12 +285,12 @@ class Table {
             t.jumped = false;
             t.waiting = {};
             const bool other = !(target == e.own);
+            if (e.model.zero() && !other) return finish(e);
+            if (!publish(e, t.refusal ? kRefused : other ? kLoading : kOwn, t.refusal, other)) return;
             if (other) {
                 event.modelLo = target.lo;
                 event.modelHi = target.hi;
             }
-            if (e.model.zero() && !other) return finish(e);
-            publish(e, t.refusal ? kRefused : other ? kLoading : kOwn, t.refusal, other);
             return;
         }
 
@@ -334,9 +352,9 @@ class Table {
                 return;
             }
         }
+        if (!publish(e, pending(), t.refusal, true)) return;
         event.nextIp = game.model_changed();
         t.jumped = true;
-        publish(e, pending(), t.refusal, true);
     }
 
 public:
@@ -347,18 +365,25 @@ public:
         for (uint32_t i = 0; i < count; ++i)
             if (!rows[i].entity || (!rows[i].model.zero() && rows[i].templ.zero())) return KILN_ERR_INVALID_ARGUMENT;
         std::lock_guard lock(mu_);
-        std::vector<uint32_t> touched;
-        size_t added = 0;
-        for (uint32_t i = 0; i < count; ++i)
-            if (!rows[i].model.zero() && !choices_.count(rows[i].entity)) ++added;
-        if (choices_.size() + added > kMaxCreatures) return KILN_ERR_BUFFER_TOO_SMALL;
+        std::vector<uint32_t> touched, listed;
         if (flags & kReplace) {
-            std::vector<uint32_t> listed;
             listed.reserve(count);
             for (uint32_t i = 0; i < count; ++i) listed.push_back(rows[i].entity);
             std::sort(listed.begin(), listed.end());
+        }
+        const auto dropped = [&](uint32_t entity, const std::map<KilnOwner, Choice>& choice) {
+            return (flags & kReplace) && choice.count(owner) && !std::binary_search(listed.begin(), listed.end(), entity);
+        };
+        size_t after = 0;  // changed creatures once this is applied
+        for (const auto& [entity, choice] : choices_) after += choice.size() > 1 || !dropped(entity, choice);
+        for (uint32_t i = 0; i < count; ++i) after += !rows[i].model.zero() && !choices_.count(rows[i].entity);
+        if (after > kMaxCreatures) return KILN_ERR_BUFFER_TOO_SMALL;
+        if (flags & kReplace) {
             for (auto& [entity, choice] : choices_)
-                if (!std::binary_search(listed.begin(), listed.end(), entity) && choice.erase(owner)) touched.push_back(entity);
+                if (dropped(entity, choice)) {
+                    choice.erase(owner);
+                    touched.push_back(entity);
+                }
             if (flags & kDrop) {  // reverts on their way go too
                 for (const auto& [entity, e] : entries_)
                     if (e.model.zero()) touched.push_back(entity);
@@ -404,19 +429,30 @@ public:
         if (it == entries_.end()) return false;
         *out = it->second.track->seen;
         out->own = it->second.own;
+        out->templ = it->second.templ;
         return true;
     }
 
     // Does the tap have anything to do: rows, or references to give back.
     bool wanted() const { return planned_.load(std::memory_order_acquire) || held_.load(std::memory_order_acquire); }
 
-    // From inside the program, after attachment hiding had the registers with the creature's own model.
+    // From inside the program, after attachment hiding had the registers with the creature's own model. The clock (tests
+    // give their own) is read only when something waits or a changed creature is drawn.
     template <class Event, class Game>
-    void apply(Event& event, Game& game, Clock::time_point now = Clock::now()) {
-        if (stepped_ != Clock::time_point{}) clock_ += std::clamp<Clock::duration>(now - stepped_, {}, kStepAtMost);
-        stepped_ = now;
-        if (held_.load(std::memory_order_acquire) || reverting_.load(std::memory_order_acquire)) sweep(event, game);
-        const auto plan = snapshot();
+    void apply(Event& event, Game& game, Clock::time_point now = {}) {
+        bool timed = false;
+        const auto advance = [&] {
+            if (timed) return;
+            timed = true;
+            if (now == Clock::time_point{}) now = Clock::now();
+            if (stepped_ != Clock::time_point{}) clock_ += std::clamp<Clock::duration>(now - stepped_, {}, kStepAtMost);
+            stepped_ = now;
+        };
+        if (held_.load(std::memory_order_acquire) || reverting_.load(std::memory_order_acquire)) {
+            advance();
+            sweep(event, game);
+        }
+        const Plan* plan = current_plan();
         if (!plan) return;
         const Guid own{event.modelLo, event.modelHi};
         auto i = std::lower_bound(plan->begin(), plan->end(), own, [](const Entry& e, const Guid& g) { return e.own < g; });
@@ -428,6 +464,7 @@ public:
                              [&](const Entry& e, uint32_t id) { return e.own == own && e.entity < id; });
         if (i == plan->end() || !(i->own == own) || i->entity != entity) return;
         if (!game.template_matches(entity, i->templ)) return;
+        advance();
         step(event, game, *i);
     }
 };

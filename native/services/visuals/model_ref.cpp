@@ -452,6 +452,19 @@ KilnResult resolve(const KilnModelRef* ref, KilnModelDescriptor* out) {
     return t_resolve(ref, out);
 }
 
+KilnResult template_own_model(const uint8_t template_guid[16], uint8_t out[16]) {
+    const auto* gd = svc<KilnGamedataApi>(KILN_GAMEDATA_SERVICE, 1);
+    if (!gd || gd->header.size < offsetof(KilnGamedataApi, get) + sizeof gd->get || !gd->get || !gd->find)
+        return KILN_ERR_UNAVAILABLE;
+    KilnModelDescriptor d{};
+    d.size = sizeof d;
+    if (const KilnResult rc = template_model(gd, template_guid, &d); rc != KILN_OK)
+        return rc == KILN_ERR_NOT_FOUND || rc == KILN_ERR_WRONG_THREAD ? rc : KILN_ERR_UNAVAILABLE;
+    if (!(d.flags & KILN_MODEL_HAS_MODEL)) return KILN_ERR_NOT_FOUND;
+    std::memcpy(out, d.model_guid, 16);
+    return KILN_OK;
+}
+
 KilnResult skeleton(const uint8_t model_guid[16], uint8_t out[16]) {
     std::vector<uint8_t> copy;
     ModelLayout l;

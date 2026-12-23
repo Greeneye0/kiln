@@ -58,7 +58,7 @@ public sealed class BardingMod : Mod
 ```
 
 `State` goes `Own`, `Loading`, `Chosen`; `Refused` (with `Reason`) when this game can't use the model, and then the
-creature keeps the look it had. While a change is under way `Model` is what is drawn now and `Chosen` what was asked.
+creature wears its own. While a change is under way `Model` is what is drawn now and `Chosen` what was asked.
 
 ## Pets
 
@@ -94,8 +94,8 @@ client a body and the message travel separately, so the own look can show for a 
 | `visuals.creature_model_loading` | Client | The model's loading fields. Without them Kiln swaps at once and `visuals.creature_model`'s detail says so |
 
 Cost: nothing in a session where no creature got another model. From the first one on, one lookup per creature drawn with
-a dynamic model and step; after the last one goes back, the draw link stays in place with nothing in it until the game
-closes, so such a session keeps a very small cost. A change costs what a creature coming into view costs.
+a dynamic model and step, without a lock; a few seconds after the last one goes back Kiln takes its draw link out again. A
+change costs what a creature coming into view costs.
 
 ## Testing without the game
 

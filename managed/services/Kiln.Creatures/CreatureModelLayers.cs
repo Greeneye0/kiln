@@ -20,7 +20,11 @@ internal static class CreatureModelLayers
     private static readonly Dictionary<uint, Entry> ByEntity = new();
     private static long _seq;
 
-    static CreatureModelLayers() => CreatureModelSync.ServerReset += Clear;
+    static CreatureModelLayers()
+    {
+        CreatureModelSync.ServerReset += Clear;
+        CreatureModelSync.CreatureGone += ForgetGone;
+    }
 
     /// <summary>The creature's template and spawn serial now, null when nothing has the id (tests replace it).</summary>
     internal static Func<EntityId, (Guid Template, ulong Serial)?> Identity { get; set; } = static e =>
@@ -82,7 +86,7 @@ internal static class CreatureModelLayers
         {
             var en = Live(creature, now) ?? (ByEntity[creature.Value] = new Entry { Serial = now.Serial, Template = now.Template });
             en.Variant = variant;
-            Publish(creature, en);
+            if (Publish(creature, en) is not null && en.Layers.Count == 0) ByEntity.Remove(creature.Value);  // the list is full
         }
     }
 
@@ -135,6 +139,14 @@ internal static class CreatureModelLayers
     internal static void Clear()
     {
         lock (Gate) ByEntity.Clear();
+    }
+
+    /// <summary>The creature is gone, and so is its row: a long-running server doesn't keep every creature it ever had.
+    /// </summary>
+    private static void ForgetGone(EntityId creature, Guid template)
+    {
+        lock (Gate)
+            if (ByEntity.TryGetValue(creature.Value, out var en) && en.Template == template) ByEntity.Remove(creature.Value);
     }
 
     /// <summary>The creature's entry while the id is still the creature's; another's is dropped (under Gate).</summary>
