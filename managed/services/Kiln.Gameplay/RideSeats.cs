@@ -9,7 +9,7 @@ namespace Kiln;
 [TickThreadOnly]
 public static class RideSeats
 {
-    private static readonly RideSeatCoordinator Seats = new(line => Backend.Current.Log(0, LogLevel.Info, line), RiderViews.Tell, RiderViews.Tell);
+    private static readonly RideSeatCoordinator Seats = new(line => Backend.Current.Log(0, LogLevel.Info, line), RiderViews.Tell, RiderViews.Tell, RiderViews.Tell);
     private static readonly Dictionary<ModContext, Func<string?>> Owners = [];
     private static IDisposable? _tick;
     private static int _tickGeneration = -1;
@@ -342,6 +342,31 @@ public static class RideSeats
         if (drive is not (RideDrive.Seat or RideDrive.Mod)) throw new ArgumentOutOfRangeException(nameof(drive), drive, null);
         return Seats.SetDrive(ride, owner.Owner, drive);
     }
+
+    /// <summary>How far the flying creature leans ahead of the server on its rider's own screen: they see their steering at once
+    /// instead of a ping later. Nobody else sees it, and the flight stays as it is. Since 0.2.0-dev.33.28.</summary>
+    /// <remarks><para>Call it once when the ride begins, and again whenever something changes: at any moment, in the air too, and as often as you
+    /// like. A change is always eased. <see cref="FlightLead.Off"/> switches it off, which is also how to compare the two in one
+    /// flight. It stays set for the whole ride and counts only in the air: see <see cref="FlightLead"/>.</para>
+    /// <para>A rider without this Kiln sees the creature as the server sends it. In the rider's own game
+    /// <see cref="FlightLead.Drawn"/> says what it adds.</para></remarks>
+    /// <param name="ride">The ride.</param>
+    /// <param name="lead">How far, and how this flight leans.</param>
+    /// <exception cref="ArgumentOutOfRangeException">A number is outside of what its property names.</exception>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public static RideSnapshot SetFlightLead(RideSessionId ride, FlightLead lead)
+    {
+        if (LiveCaller("RideSeats.SetFlightLead", out var gone) is not { } owner) return Late(gone, default);
+        if (!lead.IsOff && !lead.Sound) throw new ArgumentOutOfRangeException(nameof(lead), lead, null);
+        return Seats.SetFlightLead(ride, owner.Owner, lead);
+    }
+
+    /// <summary>The lead of a ride as it was set last, <see cref="FlightLead.Off"/> when none was, or null: no such ride of the calling
+    /// mod's. Since 0.2.0-dev.33.28.</summary>
+    /// <param name="ride">The ride.</param>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public static FlightLead? FlightLeadOf(RideSessionId ride) =>
+        LiveCaller("RideSeats.FlightLeadOf", out _, cleanup: true) is { } owner ? Seats.FlightLeadOf(ride, owner.Owner) : null;
 
     /// <summary>Ends the ride in a chosen way, on the ground or in the air. Since 0.2.0-dev.33.28.</summary>
     /// <remarks><see cref="RideExit.Normal"/> in the air lands first. Over water, a forest or a slope the creature can't: the

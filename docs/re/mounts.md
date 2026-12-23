@@ -72,6 +72,25 @@ Real-player character save/restore of carries remains untested; synthetic player
   `EntityAttachment` arrives, and Kiln's protection, recovery and flight know it.
 - `player_camera_control` and `player_camera_transform` read `RenderTransform` too, so the player's own camera should go with the
   drawn place. Nobody has looked at that in the game.
+- **The mount's own row**, client 27410447: `render_transform` (551; with a teleport count `render_transform_with_teleport`, 554)
+  reckons `RenderTransform` anew in every client step, also in frames without a tick, from its own keyframes and never from the row it
+  wrote before. So what a wrap adds right after it is gone in the next frame and can't build up. A mount with Hermite
+  keyframes is drawn 2/30 s behind the server, any other 1/30 s. The two programs never share an entity: 551 leaves out what has a
+  `RenderTeleportCount`, 554 asks for one. Each writes position, orientation and scale of every entity it visits, on every branch
+  (`0x2f8df0`, `0x2ffff0` with its fallback at `0x30097e`, and the copy at `0x318edc` after a teleport), whether it moved or not.
+- **Who reads that row afterwards in the same frame**: effects (556 to 567), `client_update_animation_graph_2` (600),
+  `update_animation_graph_slots_2` (605), `client_entity_attachment` (608), `slot_attachment` (609) and the player's camera
+  (618, 619). `collider_client` (482) runs before it and reads the row of the frame before.
+- **Two readers write the player's input**: `client_cursor` and `client_player_trigger_parry` read the player's own `RenderTransform`,
+  so a rider's drawn place. The cursor's ray starts at the camera ([client.md](client.md)); from the row it takes where the player
+  stands, as the middle of a search. A mount that is only drawn banked moves that by the rider's distance from the pivot times the
+  lean (0.6 m and 15 degrees: 16 cm), never the direction.
+- **The rider's input** is in `ClientPlayerInput` before the client world's first program: written on the main thread, in ticked
+  frames only (the view's quaternion and the move stick; Kiln takes the offsets from the game's reflection).
+- In some states `player_camera_control` takes the *yaw* of the rider's drawn orientation, never its roll or pitch. The camera
+  is what the rider's view input comes from, so a mount drawn turned to the side can steer itself; one drawn banked can't, as long as
+  its rider faces ahead or back. The yaw of a rider who sits sideways changes with the bank once the nose is up or down.
+- Kiln leans the rider's own mount there (`native/services/world/flight_lead.h`, `RideSeats.SetFlightLead`). Not seen in the game.
 
 ## Input, animation and possession [static] [refl] [lab]
 

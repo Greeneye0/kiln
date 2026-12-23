@@ -84,3 +84,62 @@ static Kiln.RideSlot.operator !=(Kiln.RideSlot left, Kiln.RideSlot right) -> boo
 static Kiln.RideSlot.operator ==(Kiln.RideSlot left, Kiln.RideSlot right) -> bool
 ~override Kiln.RideSlot.Equals(object obj) -> bool
 ~override Kiln.RideSlot.ToString() -> string
+[KILNX038]Kiln.FlightLead
+[KILNX038]Kiln.FlightLead.FlightLead() -> void
+[KILNX038]static Kiln.FlightLead.Off.get -> Kiln.FlightLead
+[KILNX038]static Kiln.FlightLead.Drawn.get -> Kiln.FlightLeadReading
+[KILNX038]Kiln.FlightLead.IsOff.get -> bool
+[KILNX038]Kiln.FlightLead.Bank.get -> float
+[KILNX038]Kiln.FlightLead.Bank.init -> void
+[KILNX038]Kiln.FlightLead.Nose.get -> float
+[KILNX038]Kiln.FlightLead.Nose.init -> void
+[KILNX038]Kiln.FlightLead.Turn.get -> float
+[KILNX038]Kiln.FlightLead.Turn.init -> void
+[KILNX038]Kiln.FlightLead.MostBank.get -> float
+[KILNX038]Kiln.FlightLead.MostBank.init -> void
+[KILNX038]Kiln.FlightLead.MostClimb.get -> float
+[KILNX038]Kiln.FlightLead.MostClimb.init -> void
+[KILNX038]Kiln.FlightLead.MostDive.get -> float
+[KILNX038]Kiln.FlightLead.MostDive.init -> void
+[KILNX038]Kiln.FlightLead.ViewForFullBank.get -> float
+[KILNX038]Kiln.FlightLead.ViewForFullBank.init -> void
+[KILNX038]Kiln.FlightLead.Answer.get -> System.TimeSpan
+[KILNX038]Kiln.FlightLead.Answer.init -> void
+[KILNX038]Kiln.FlightLead.Pivot.get -> System.Numerics.Vector3
+[KILNX038]Kiln.FlightLead.Pivot.init -> void
+[KILNX038]Kiln.FlightLead.Ease.get -> System.TimeSpan
+[KILNX038]Kiln.FlightLead.Ease.init -> void
+[KILNX038]Kiln.FlightLead.Equals(Kiln.FlightLead other) -> bool
+[KILNX038]override Kiln.FlightLead.GetHashCode() -> int
+[KILNX038]static Kiln.FlightLead.operator !=(Kiln.FlightLead left, Kiln.FlightLead right) -> bool
+[KILNX038]static Kiln.FlightLead.operator ==(Kiln.FlightLead left, Kiln.FlightLead right) -> bool
+~[KILNX038]override Kiln.FlightLead.Equals(object obj) -> bool
+~[KILNX038]override Kiln.FlightLead.ToString() -> string
+[KILNX038]Kiln.FlightLeadState
+[KILNX038]Kiln.FlightLeadState.None = 0 -> Kiln.FlightLeadState
+[KILNX038]Kiln.FlightLeadState.Leading = 1 -> Kiln.FlightLeadState
+[KILNX038]Kiln.FlightLeadState.Waiting = 2 -> Kiln.FlightLeadState
+[KILNX038]Kiln.FlightLeadState.NoInput = 3 -> Kiln.FlightLeadState
+[KILNX038]Kiln.FlightLeadState.Unavailable = 4 -> Kiln.FlightLeadState
+[KILNX038]Kiln.FlightLeadReading
+[KILNX038]Kiln.FlightLeadReading.FlightLeadReading() -> void
+[KILNX038]Kiln.FlightLeadReading.State.get -> Kiln.FlightLeadState
+[KILNX038]Kiln.FlightLeadReading.State.init -> void
+[KILNX038]Kiln.FlightLeadReading.Mount.get -> Kiln.EntityId
+[KILNX038]Kiln.FlightLeadReading.Mount.init -> void
+[KILNX038]Kiln.FlightLeadReading.Bank.get -> float
+[KILNX038]Kiln.FlightLeadReading.Bank.init -> void
+[KILNX038]Kiln.FlightLeadReading.Nose.get -> float
+[KILNX038]Kiln.FlightLeadReading.Nose.init -> void
+[KILNX038]Kiln.FlightLeadReading.Turn.get -> float
+[KILNX038]Kiln.FlightLeadReading.Turn.init -> void
+[KILNX038]Kiln.FlightLeadReading.Delay.get -> System.TimeSpan
+[KILNX038]Kiln.FlightLeadReading.Delay.init -> void
+[KILNX038]Kiln.FlightLeadReading.Equals(Kiln.FlightLeadReading other) -> bool
+[KILNX038]override Kiln.FlightLeadReading.GetHashCode() -> int
+[KILNX038]static Kiln.FlightLeadReading.operator !=(Kiln.FlightLeadReading left, Kiln.FlightLeadReading right) -> bool
+[KILNX038]static Kiln.FlightLeadReading.operator ==(Kiln.FlightLeadReading left, Kiln.FlightLeadReading right) -> bool
+~[KILNX038]override Kiln.FlightLeadReading.Equals(object obj) -> bool
+~[KILNX038]override Kiln.FlightLeadReading.ToString() -> string
+[KILNX038]static Kiln.RideSeats.SetFlightLead(Kiln.RideSessionId ride, Kiln.FlightLead lead) -> Kiln.RideSnapshot
+[KILNX038]static Kiln.RideSeats.FlightLeadOf(Kiln.RideSessionId ride) -> Kiln.FlightLead?

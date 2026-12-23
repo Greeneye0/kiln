@@ -31,6 +31,7 @@
 #include "snapshot.h"
 #include "state.h"
 #include "voxel_source.h"
+#include "../world/flight_lead_view.h"
 
 namespace kcam {
 namespace gf = kiln::gate::functions;
@@ -119,6 +120,10 @@ int guarded_component(uintptr_t world, uint32_t entity, void* out, uint32_t want
 #endif
 }
 
+// kiln-world leans the mount a player rides ahead of the server (services/world/flight_lead.cpp). The camera follows the
+// server's flight: its horizon, its lag and what it reads from a turn know nothing of that lean.
+const kw::flight_lead::Table* g_lead = nullptr;
+
 struct GameSource : SampleSource {
     bool enabled = false;
     // Main thread, either in client Pre or synchronously in on_fov_selected after ClientWorld::Update / SimStep finishes all
@@ -131,6 +136,11 @@ struct GameSource : SampleSource {
         const int rc = guarded_component(world, entity, raw, kPoseValueBytes);  // the current WorldTransform at +0
         if (rc < 0) return Read::Fault;
         if (rc == 0) return Read::Absent;
+        if (g_lead) {
+            kw::flight_lead::Pose drawn;  // the WorldTransform's first 40 bytes: position and orientation
+            std::memcpy(&drawn, raw, sizeof drawn);
+            if (g_lead->without(entity, &drawn)) std::memcpy(raw, &drawn, sizeof drawn);
+        }
         std::memcpy(out, raw, sizeof *out);
         return Read::Ok;
     }
@@ -275,6 +285,10 @@ void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
     if (!e || e->kind != KILN_WORLD_CLIENT) return;
     if (e->event == KILN_WORLD_STARTED) {
         g_last_step.store(0, std::memory_order_release);
+        if (!g_lead) {  // kiln-world publishes it in its on_ready, before any world
+            const auto* lead = static_cast<const kw::flight_lead::Table*>(g_api->service(str(kw::flight_lead::kService), 1));
+            if (lead && lead->header.size >= sizeof *lead && lead->without) g_lead = lead;
+        }
         g_sampler.world_started(e->session);
         if (g_backend) g_backend->set_serving(g_serving);  // a new world starts healthy
         g_frames.world_started(e->session, static_cast<uint64_t>(e->world));  // the event's own world, as a number

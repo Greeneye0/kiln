@@ -119,6 +119,7 @@ data, which the cook adds to a ground creature when its animation has
 | `RideSeats.ReadFlight(ride)` | phase, velocity, height, whether it can land here or take off here. Also valid on the ground |
 | `RideSeats.Land(ride)` / `Land(ride, FlightLanding)` | lands and rides on; the rider stays seated. `FlightLanding` picks a place and `Settle` or `Running` |
 | `RideSeats.EndAs(ride, RideExit)` | ends the ride in a chosen way, on the ground or in the air |
+| `RideSeats.SetFlightLead(ride, FlightLead)` / `FlightLeadOf(ride)` | how far the creature [leans ahead of the server](#leaning-at-once-on-the-riders-screen) on its rider's own screen |
 
 All of them run on the server tick, work only on the calling mod's ride, and answer with a refusal when called late.
 `TakeOff` needs `creature_control.flight.ridden`; `Land` needs `creature_control.flight.landing`. An empty or refused
@@ -308,6 +309,67 @@ private void RollOn(RideSessionId ride, Vector3 way, float degrees)
     _ = CreatureControl.DriveFlightVelocity(lease, new FlightVelocity(way, way) { Attitude = attitude, Pivot = Middle });
 }
 ```
+
+Tested against Kiln's own model of the game; not seen in a running game yet.
+
+### Leaning at once on the rider's screen
+
+The server flies the creature, so a rider sees their steering late: the key goes to the server, the server leans the
+creature, and the lean comes back. That is about a tenth of a second plus their ping. With a lead, the rider's own game begins to bank and
+to lift or lower the nose in the same frame, and the server's answer takes over as it arrives.
+
+```csharp
+using System.Numerics;
+
+// How this mod's flight leans. The numbers need not be exact.
+private static readonly FlightLead Wings = new()
+{
+    Bank = 15, Nose = 8,                            // the most it goes ahead, in degrees; 0 switches one of them off
+    MostBank = 45, MostClimb = 30, MostDive = 40,   // the flight's own greatest: the lead never leans past them
+    ViewForFullBank = 35,                           // looking this far aside gives all of the bank
+    Answer = TimeSpan.FromSeconds(0.6),             // how long this flight takes to lean, without the ping
+    Pivot = new Vector3(0, 1.4f, 0.1f),             // the same point as in FlightVelocity.Pivot
+};
+
+// Once, when the ride has begun. It stays set until the ride ends and counts only in the air.
+private void LeadTheRider(RideSessionId ride) => _ = RideSeats.SetFlightLead(ride, Wings);
+
+// A roll or a dive of the mod's own isn't what the keys ask for: off before it begins, on again when it is over.
+private void Roll(RideSessionId ride, bool begins) => _ = RideSeats.SetFlightLead(ride, begins ? FlightLead.Off : Wings);
+
+// For a key or a chat command: with and without, in one flight.
+private void Compare(RideSessionId ride)
+{
+    if (RideSeats.FlightLeadOf(ride) is { } now) _ = RideSeats.SetFlightLead(ride, now.IsOff ? Wings : FlightLead.Off);
+}
+
+// In the rider's own game, for a line on the screen while testing.
+[ClientOnly]
+private static string LeadNow()
+{
+    var lead = FlightLead.Drawn;
+    return $"{lead.State}: bank {lead.Bank:0.0}, nose {lead.Nose:0.0}, {lead.Delay.TotalMilliseconds:0} ms ahead";
+}
+```
+
+- **It is a picture.** Only the rider sees it, with themselves and what they hold leaning along. Where the creature is, how
+  it flies, what it hits and what everybody else sees stays the server's. A [camera](camera.md) with a `Follow` goes by the server's
+  flight, so the horizon doesn't lean with it.
+- **What it adds.** Kiln reckons from the rider's keys and view what the next answers of the server will change, and adds
+  just that. In a long full turn it adds nothing. It assumes that a held left or right means all of `MostBank`, that looking
+  aside banks, and that the nose goes after the view. A flight that steers in another way needs smaller numbers or
+  none. It needs no capability check.
+- **When it counts.** Only while the creature is `Airborne`. Kiln eases it off for a take-off, a landing, while the ride
+  ends, and for a third of a second after each contact; after a teleport it starts from nothing. If a flight doesn't follow
+  the keys, the lean is gone after about one answer.
+- **Changing it.** At any time, in the air too, and as often as you like. It always eases over `Ease` (0.3 s) and never jumps.
+- **`Turn` is 0, and is best left there.** In some of its states the game's own camera goes after the way the rider faces,
+  and the rider's view steers. A turn shown early can then steer the flight by itself. With a camera of the mod's own
+  that doesn't happen.
+- **How much it helps** depends on the ping. In Kiln's own model the first 5 degrees of a bank show after 0.1 s, instead of
+  0.17 s at a ping of 50 ms, 0.25 s at 150 ms and 0.38 s at 300 ms. At 50 ms and less there is little to gain.
+- **A rider without this Kiln** sees the creature as before. `FlightLead.Drawn` says why nothing shows: no lead, waiting, no
+  input to read, or not on this game version.
 
 Tested against Kiln's own model of the game; not seen in a running game yet.
 

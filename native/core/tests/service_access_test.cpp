@@ -307,6 +307,14 @@ void managed_host_view() {
     check(api_register_service_services(1, riders, &holds_tbl) == KILN_OK &&
               api_service_managed_host(riders, 1) == &holds_tbl && !api_service(riders, 1),
           "only the host and Kiln services see the riders' view");
+    constexpr char lead_name[] = "kiln.internal.flight_lead";
+    const KilnStr lead{lead_name, sizeof lead_name - 1};
+    check(api_register_service(1, lead, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service_services(2, lead, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT,
+          "a mod cannot publish kiln.internal.flight_lead ahead of kiln-world");
+    check(api_register_service_services(1, lead, &holds_tbl) == KILN_OK &&
+              api_service_managed_host(lead, 1) == &holds_tbl && !api_service(lead, 1),
+          "only the host and Kiln services see the flight lead");
     check(api_register_service_services(1, holds_link, &holds_tbl) == KILN_OK,
           "a Kiln service publishes kiln.internal.player_action_holds_link_v2");
     check(api_service_managed_host(holds_link, 2) == &holds_tbl,

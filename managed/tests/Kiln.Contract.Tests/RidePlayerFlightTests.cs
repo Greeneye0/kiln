@@ -1509,7 +1509,8 @@ public sealed unsafe partial class RidePlayerFlightTests : FakeTableTest
     private static string Nos(RideSessionId id) => string.Join("; ",
         Say(RideSeats.TakeOff(id)), Say(RideSeats.TakeOff(id, default)), Say(RideSeats.Land(id)), Say(RideSeats.Land(id, default)),
         Say(RideSeats.ReadFlight(id)), Say(RideSeats.Move(id, Front)), Say(RideSeats.SetDrive(id, RideDrive.Mod)),
-        Say(RideSeats.EndAs(id, RideExit.SafeFall)), Say(RideSeats.Move(id, Front, Sec(1))), Say(RideSeats.SetSlot(id, null)));
+        Say(RideSeats.EndAs(id, RideExit.SafeFall)), Say(RideSeats.Move(id, Front, Sec(1))), Say(RideSeats.SetSlot(id, null)),
+        Say(RideSeats.SetFlightLead(id, new FlightLead())), $"{RideSeats.FlightLeadOf(id)}");
 
     private static string Say(FlightState s) => $"{s.Phase} {s.Result}";
     private static string Say(LandingCheck c) => $"{c.Refusal} {c.Ok}";
@@ -1522,7 +1523,8 @@ public sealed unsafe partial class RidePlayerFlightTests : FakeTableTest
 
     private const string Stranger =
         "LostAuthority NoAuthority; LostAuthority NoAuthority; NoAuthority False; NoAuthority False; " +
-        "LostAuthority NoAuthority NoAuthority NoAuthority; Refused Stale; Refused Stale; Refused Stale; Refused Stale; Refused Stale";
+        "LostAuthority NoAuthority NoAuthority NoAuthority; Refused Stale; Refused Stale; Refused Stale; Refused Stale; Refused Stale; " +
+        "Refused Stale; ";
 
     [Fact]
     public void AnotherModsRideAndAnUnknownOneAnswerNoAndChangeNothing()
@@ -1548,7 +1550,7 @@ public sealed unsafe partial class RidePlayerFlightTests : FakeTableTest
         Assert.Equal(
             "LostAuthority NoAuthority; LostAuthority NoAuthority; NoAuthority False; NoAuthority False; " +
             "LostAuthority NoAuthority NoAuthority NoAuthority; Refused OwnerUnloaded; Refused OwnerUnloaded; Refused OwnerUnloaded; " +
-            "Refused OwnerUnloaded; Refused OwnerUnloaded",
+            "Refused OwnerUnloaded; Refused OwnerUnloaded; Refused OwnerUnloaded; ",
             Assert.Single(answers));
 
         // The unloading instance's own call keeps the refusal every ride call has always had.
@@ -1558,6 +1560,7 @@ public sealed unsafe partial class RidePlayerFlightTests : FakeTableTest
                      () => RideSeats.Land(id, default), () => RideSeats.ReadFlight(id), () => RideSeats.Move(id, Front),
                      () => RideSeats.SetDrive(id, RideDrive.Mod), () => RideSeats.EndAs(id, RideExit.LetGo),
                      () => RideSeats.Move(id, Front, Sec(1)), () => RideSeats.SetSlot(id, null),
+                     () => RideSeats.SetFlightLead(id, new FlightLead()),
                      () => RideSeats.SlotPlace(default, "Generic00"),
                  })
             LateCalls.LateCall(old, call, Native, LateCallShapes.OnTick,
