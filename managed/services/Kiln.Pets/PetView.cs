@@ -53,6 +53,9 @@ public sealed record PetViewEntry
     public WorldPosition? RecoveryAnchor { get; init; }
     /// <summary>Its order.</summary>
     public PetOrder RequestedOrder { get; init; }
+    /// <summary>What its order is doing (<see cref="PetSnapshot.OrderState"/>): <see cref="PetOrderState.Unknown"/> from a
+    /// server before 0.2.0-dev.33.28, which does not say. Treat a value you don't know as waiting. Since 0.2.0-dev.33.28.</summary>
+    public PetOrderState OrderState { get; init; } = PetOrderState.Unknown;
     /// <summary>Its level.</summary>
     public int Level { get; init; }
     /// <summary>Its health now (0 while it is down).</summary>
@@ -84,6 +87,16 @@ public sealed record PetViewEntry
 /// <param name="Entries">The pets (at most 128).</param>
 public sealed record PetOwnerView(ulong WorldEpoch, ulong CharacterSession, ulong Sequence, IReadOnlyList<PetViewEntry> Entries);
 
+/// <summary>What the orders of a view's pets are doing (kiln:pets message 4), for the view of the same session and
+/// sequence.</summary>
+internal sealed record PetViewOrders(ulong WorldEpoch, ulong CharacterSession, ulong Sequence, IReadOnlyDictionary<PetId, PetOrderState> States)
+{
+    /// <summary>The view with each entry's <see cref="PetViewEntry.OrderState"/>, when these are its states.</summary>
+    public PetOwnerView Into(PetOwnerView v) =>
+        v.WorldEpoch != WorldEpoch || v.CharacterSession != CharacterSession || v.Sequence != Sequence ? v
+            : v with { Entries = v.Entries.Select(e => States.TryGetValue(e.Id, out var s) ? e with { OrderState = s } : e).ToList().AsReadOnly() };
+}
+
 /// <summary>Whether this game's view of its owner's pets is current. Since 0.2.0-dev.32.</summary>
 public enum PetViewState
 {
@@ -103,11 +116,16 @@ public enum PetViewState
 /// <param name="WidthPixels">The bar's width at UI scale 1, 80..600.</param>
 public sealed record PetHudOptions(bool Enabled = true, bool RecoveryMarkers = true, double AnchorX = 0.03, double AnchorY = 0.72, double WidthPixels = 220);
 
-/// <summary>The wire codec of kiln:pets v1 (message 1: the owner's view). Bounds are checked before anything is allocated.</summary>
+/// <summary>The wire codec of kiln:pets v1 (message 1: the owner's view; message 4: what its pets' orders are doing).
+/// Bounds are checked before anything is allocated.</summary>
 internal static class PetViewCodec
 {
     public const byte Protocol = 1;
     public const ushort ViewMessage = 1;
+    // since 0.2.0-dev.33.28, sent just before the view it belongs to. A message of its own: a game before 0.2.0-dev.33.28 refuses a longer view entry,
+    // and ignores a message it does not know
+    public const ushort OrdersMessage = 4;
+    private const int OrderBytes = 17;   // a pet's id and its PetOrderState
     public const int MaxBytes = 64 * 1024, MaxEntries = 128, MaxEntryBytes = 384, MaxLabelBytes = 64, MaxDefinitionBytes = 128;
 
     private const byte HasBody = 1, HasAnchor = 2, HasRevive = 4, Bar = 8, Marker = 16;
@@ -154,6 +172,47 @@ internal static class PetViewCodec
         }
         if (w.Length > MaxBytes) throw new ArgumentException($"a view is at most {MaxBytes} bytes");
         return w.ToArray();
+    }
+
+    public static byte[] WriteOrders(PetOwnerView v)
+    {
+        if (v.Entries.Count > MaxEntries) throw new ArgumentException($"at most {MaxEntries} pets in a view");
+        var w = new NetWriter(27 + v.Entries.Count * OrderBytes);
+        w.Byte(Protocol).UInt64(v.WorldEpoch).UInt64(v.CharacterSession).UInt64(v.Sequence).UInt16((ushort)v.Entries.Count);
+        Span<byte> id = stackalloc byte[16];
+        foreach (var x in v.Entries)
+        {
+            x.Id.Value.TryWriteBytes(id);
+            w.Raw(id).Byte((byte)x.OrderState);
+        }
+        return w.ToArray();
+    }
+
+    /// <summary>Reads message 4, or null with why it was refused. A state of a later Kiln is kept as it is.</summary>
+    public static PetViewOrders? ReadOrders(ReadOnlySpan<byte> data, out string? error)
+    {
+        error = null;
+        var r = new Reader(data);
+        try
+        {
+            if (r.U8() != Protocol) { error = "protocol"; return null; }
+            var (epoch, session, seq) = (r.U64(), r.U64(), r.U64());
+            var count = r.U16();
+            if (count > MaxEntries) { error = "too many entries"; return null; }
+            var states = new Dictionary<PetId, PetOrderState>(count);
+            for (var i = 0; i < count; i++)
+            {
+                var id = new PetId(new Guid(r.Take(16)));
+                states[id] = (PetOrderState)r.U8();
+            }
+            if (!r.End) { error = "trailing bytes"; return null; }
+            return new PetViewOrders(epoch, session, seq, states);
+        }
+        catch (FormatException e)
+        {
+            error = e.Message;
+            return null;
+        }
     }
 
     private static void Str(NetWriter w, string s, int max)
@@ -281,6 +340,10 @@ internal sealed class PetViewCache
     private PetOwnerView? _view;
     private double _at = double.NegativeInfinity;
     private PetViewState _state = PetViewState.Disconnected;
+    private PetViewOrders? _orders;   // the newest order states: they come just before their view
+
+    /// <summary>Order states (message 4) for the view that follows them.</summary>
+    public void Orders(PetViewOrders o) => _orders = o;
 
     public PetOwnerView? View => Volatile.Read(ref _view);
     public PetViewState State => _state;
@@ -296,7 +359,7 @@ internal sealed class PetViewCache
         }
         else if (have is not null && v.CharacterSession == have.CharacterSession && v.WorldEpoch == have.WorldEpoch && v.Sequence <= have.Sequence)
             return false;
-        Volatile.Write(ref _view, v);
+        Volatile.Write(ref _view, _orders?.Into(v) ?? v);
         _at = now;
         _state = PetViewState.Current;
         return true;
@@ -318,6 +381,7 @@ internal sealed class PetViewCache
     {
         var had = _view is not null || _state != PetViewState.Disconnected;
         Volatile.Write(ref _view, null);
+        _orders = null;
         _state = PetViewState.Disconnected;
         _at = double.NegativeInfinity;
         return had;
@@ -345,7 +409,8 @@ internal static class PetHudLayout
                      .Take(MaxRows))
         {
             var fraction = e.Maximum <= 0 ? 0f : Math.Clamp((float)e.Current / e.Maximum, 0f, 1f);
-            var status = e.Transition == PetTransition.Reviving ? "Recovering" : e.Life == PetLife.Downed ? "Downed" : "Ready";
+            var status = e.Transition == PetTransition.Reviving ? "Recovering" : e.Life == PetLife.Downed ? "Downed"
+                : e.OrderState == PetOrderState.WaitingForBody ? "Waiting" : "Ready";
             rows.Add(new Row(e, x, y + rows.Count * 24 * scale, w, 14 * scale, fraction, status));
         }
         return rows;

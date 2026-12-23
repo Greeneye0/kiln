@@ -20,5 +20,5 @@ internal sealed class PetsFake : IKitFake
 
     public void AddCoverage(List<CoverageRow> rows) => rows.Add(new CoverageRow("Kiln.Pets (KilnHarness.Pets)", CoverageKind.RecordingFake,
         ["pets.records", "pets.summon", "pets.control", "pets.follow", "pets.fight", "pets.downed"],
-        "the real roster on the kit's world: owners the test joins, bodies the kit keeps (no game entity, no walking), downs the test makes, the hostile pairs; no save receipts, no owner's view"));
+        "the real roster on the kit's world: owners the test joins, bodies the kit keeps (no game entity, no walking), downs, sleeping bodies and rides the test makes, the hostile pairs; no save receipts, no owner's view"));
 }

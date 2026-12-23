@@ -14,16 +14,35 @@ internal sealed record PetBodyRequest
     public required ulong OwnerSession { get; init; }
     public required PetDefinition Definition { get; init; }
     public required PetCreatureInfo Creature { get; init; }
+    /// <summary>A taken creature that is one the definition also takes (<see cref="PetDefinition.AlsoTakes"/>): it stays as it
+    /// is, with no variant and no scale of the definition's.</summary>
+    public bool AsItIs { get; init; }
     public required WorldPosition Position { get; init; }
     public required int Level { get; init; }
     public required double HealthFraction { get; init; }
+    /// <summary>The pet's own maximum health (<see cref="Pets.SetMaxHealth"/>); 0: its creature's.</summary>
+    public int MaxHealth { get; init; }
     /// <summary>A revive's body: an inert preview until its cost is paid (19d §4.5); a summon's body activates when ready.</summary>
     public bool Preview { get; init; }
+}
+
+/// <summary>A creature of the world under Kiln's hold, on its way to being a pet's body.</summary>
+internal sealed class PetHeld(EntityRef creature, ulong worldEpoch)
+{
+    public EntityRef Creature { get; } = creature;
+    public ulong WorldEpoch { get; } = worldEpoch;
+    /// <summary>The world's own state for it.</summary>
+    public object? Tag { get; set; }
 }
 
 /// <summary>A body the world made for a pet (a staging body until <see cref="IPetWorld.Activate"/>).</summary>
 internal sealed class PetBody(EntityRef entity, ulong worldEpoch, ulong generation)
 {
+    /// <summary>It is a creature of the world that was taken over, not one the world made: it is let go, never destroyed,
+    /// while it is not a pet's live body yet.</summary>
+    public bool Taken { get; init; }
+    /// <summary>What a taken body really is; null for a body the world made (the definition's creature).</summary>
+    public PetCreatureInfo? Creature { get; set; }
     public EntityRef Entity { get; } = entity;
     public ulong WorldEpoch { get; } = worldEpoch;
     public ulong Generation { get; } = generation;
@@ -73,15 +92,33 @@ internal interface IPetWorld
     /// <summary>A safe spot on the ground within <paramref name="minRadius"/>..<paramref name="maxRadius"/> of
     /// <paramref name="near"/> for a body of <paramref name="definition"/>; null when none. <paramref name="owner"/> (the
     /// owner's player entity, standing at or next to <paramref name="near"/>) never counts as an entity in the way.</summary>
-    WorldPosition? SafeGround(WorldPosition near, double minRadius, double maxRadius, PetDefinition definition, PetCreatureInfo? creature, EntityId owner);
+    WorldPosition? SafeGround(WorldPosition near, double minRadius, double maxRadius, PetDefinition definition, PetCreatureInfo? creature, EntityId owner, PlacementSearch? search = null);
     /// <summary>Makes a protected staging body now (synchronously, on the tick), or null with the reason.</summary>
     PetBody? CreateBody(PetBodyRequest request, out string? reason);
     /// <summary>Whether a staging body is ready (health initialized, placed, quiet); Failed after its bound with the reason.</summary>
     PetBodyPoll Poll(PetBody body, double since, out string? reason);
     /// <summary>A ready staging body becomes the pet's live body (its native row activated, its base lease taken).</summary>
     bool Activate(PetBody body, out string? reason);
+    /// <summary>Holds a creature of the world that may become a pet's body: the broker's preparation lease (its AI stands
+    /// still). Null with the reason: nothing changed.</summary>
+    PetHeld? HoldCreature(EntityRef creature, PetId pet, out string? reason);
+    /// <summary>Whether the held creature can be taken yet; Failed after its bound with the reason.</summary>
+    PetBodyPoll PollHeld(PetHeld held, double since, out string? reason);
+    /// <summary>Lets a held creature go as it was.</summary>
+    void FreeCreature(PetHeld held);
+    /// <summary>The held creature becomes a staging body, as <see cref="CreateBody"/>'s is. Null with the reason: the
+    /// creature is free again, as it was.</summary>
+    PetBody? TakeBody(PetHeld held, PetBodyRequest request, out string? reason);
+    /// <summary>A body stops being a pet's and lives on as a creature: unguarded, on its own side and AI again. False with
+    /// the reason: it stays as it was.</summary>
+    bool TurnLoose(PetBody body, out string? reason);
     /// <summary>The body now.</summary>
     PetBodyReading Read(PetBody body);
+    /// <summary>Whether a body's maximum can be set here at all.</summary>
+    bool CanSetMaxHealth(out string? reason);
+    /// <summary>Gives a live body the maximum <paramref name="maximum"/> (0: its own again) and puts its health at
+    /// <paramref name="share"/> of it.</summary>
+    bool SetMaxHealth(PetBody body, int maximum, double share, out string? reason);
     /// <summary>The owner's health now (null: unknown): a revive channel watches it.</summary>
     int? OwnerHealth(PetOwner owner);
     /// <summary>A would-be attack target, as the game has it now.</summary>
@@ -90,6 +127,8 @@ internal interface IPetWorld
     void SyncHostility(IReadOnlyCollection<(CharacterKey A, CharacterKey B)> pairs);
     /// <summary>A live body's order: its base lease (Follow, Stay) or a PetCombat lease (Attack). Admission only.</summary>
     bool Order(PetBody body, PetOrder order, EntityRef target, out string? reason);
+    /// <summary>What a live body's order is doing now, from its leases as the last read or order found them.</summary>
+    PetOrderState OrderState(PetBody body);
     /// <summary>Removes the body (its producers revoked first) and confirms it is gone; false when it is still there.</summary>
     bool Retire(PetBody body, PetChangeCause cause);
     /// <summary>A downed pet's decorative body (PetDownedOutcome.Body): an inert body of the pet's creature at
@@ -112,7 +151,11 @@ internal interface IPetWorld
 /// <param name="Template">Its template.</param>
 /// <param name="Health">Its health.</param>
 /// <param name="HealthMax">Its maximum health (0: unknown).</param>
-internal readonly record struct PetSourceReading(bool Alive, bool IsPlayer, bool IsPet, Guid Template, int Health, int HealthMax);
+internal readonly record struct PetSourceReading(bool Alive, bool IsPlayer, bool IsPet, Guid Template, int Health, int HealthMax)
+{
+    /// <summary>The creature block it was spawned as (its kiln.creatures variant); null: none.</summary>
+    public string? Variant { get; init; }
+}
 
 /// <summary>The per-character record documents in the world's save, with the receipts of what each staging serialized.</summary>
 internal interface IPetStore

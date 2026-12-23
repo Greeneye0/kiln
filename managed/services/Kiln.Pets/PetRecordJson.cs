@@ -24,6 +24,8 @@ internal sealed record PetRecordData
     public int Level { get; init; } = 1;
     public double HealthFraction { get; init; } = 1;
     public int LastHealthMax { get; init; }
+    /// <summary>The pet's own maximum health (<see cref="Pets.SetMaxHealth"/>); 0: its creature's.</summary>
+    public int MaxHealth { get; init; }
     public WorldPosition? RecoveryAnchor { get; init; }
     public string? AnchorWorld { get; init; }
     public ulong StateRevision { get; init; }
@@ -66,6 +68,7 @@ internal static class PetRecordJson
             ["lastHealthMax"] = Math.Max(0, p.LastHealthMax),
             ["stateRevision"] = p.StateRevision,
         };
+        if (p.MaxHealth > 0) o["maxHealth"] = p.MaxHealth;  // since 33.28; absent for the others, as before
         if (p.RecoveryAnchor is { } a && double.IsFinite(a.X) && double.IsFinite(a.Y) && double.IsFinite(a.Z))
             o["recoveryAnchor"] = new JsonObject { ["world"] = p.AnchorWorld ?? "", ["x"] = a.X, ["y"] = a.Y, ["z"] = a.Z };
         else o["recoveryAnchor"] = null;
@@ -127,6 +130,7 @@ internal static class PetRecordJson
                     Level = Math.Max(1, o["level"]?.GetValue<int>() ?? 1),
                     HealthFraction = Math.Clamp(o["healthFraction"]?.GetValue<double>() ?? 1, 0, 1),
                     LastHealthMax = Math.Max(0, o["lastHealthMax"]?.GetValue<int>() ?? 0),
+                    MaxHealth = Math.Clamp(o["maxHealth"]?.GetValue<int>() ?? 0, 0, Pets.MaxOwnHealth),
                     RecoveryAnchor = anchor,
                     AnchorWorld = world,
                     StateRevision = o["stateRevision"]?.GetValue<ulong>() ?? 0,

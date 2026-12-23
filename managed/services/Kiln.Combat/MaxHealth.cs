@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
-// Combat.RaiseMaxHealth / ReleaseMaxHealth / GetMaxHealth (since 0.2.0-dev.32.11): a creature's maximum health, raised
-// server side through the game's own max-health modifier (the Health_Max_Adder attribute that food, rings and armour add
+// Combat.RaiseMaxHealth / ReleaseMaxHealth / GetMaxHealth (since 0.2.0-dev.32.11) and SetMaxHealth (since
+// 0.2.0-dev.33.28): a creature's maximum health, changed server side through the game's own max-health modifier (the Health_Max_Adder attribute that food, rings and armour add
 // to), so every client sees it through the game's NetworkHealth. Native: kiln_combat.h max_health_*; evidence
 // docs/re/combat.md "Maximum health"; usage docs/kiln/services/combat.md "Maximum health".
 namespace Kiln;
 
-/// <summary>Why <see cref="Combat.RaiseMaxHealth"/>, <see cref="Combat.ReleaseMaxHealth"/> or
-/// <see cref="Combat.GetMaxHealth"/> did nothing.</summary>
+/// <summary>Why <see cref="Combat.RaiseMaxHealth"/>, <see cref="Combat.SetMaxHealth"/>,
+/// <see cref="Combat.ReleaseMaxHealth"/> or <see cref="Combat.GetMaxHealth"/> did nothing.</summary>
 public enum MaxHealthRefusal
 {
     /// <summary>Nothing was refused.</summary>
@@ -31,18 +31,19 @@ public enum MaxHealthRefusal
     NoIdentity = 7,
 }
 
-/// <summary>An entity's maximum health and Kiln's raise of it (<see cref="Combat.RaiseMaxHealth"/>,
-/// <see cref="Combat.ReleaseMaxHealth"/>, <see cref="Combat.GetMaxHealth"/>). When the call was refused
+/// <summary>An entity's maximum health and Kiln's share of it (<see cref="Combat.RaiseMaxHealth"/>,
+/// <see cref="Combat.SetMaxHealth"/>, <see cref="Combat.ReleaseMaxHealth"/>, <see cref="Combat.GetMaxHealth"/>). When the call was refused
 /// (<see cref="Ok"/> false) the numbers are the entity's as far as they could be read, else 0.</summary>
 /// <param name="Entity">The entity.</param>
 /// <param name="Refusal">Why the call did nothing; <see cref="MaxHealthRefusal.None"/> when it worked.</param>
 /// <param name="Current">Health now (after the call).</param>
 /// <param name="Max">The maximum now.</param>
-/// <param name="Natural">The maximum without Kiln's raise: what the game makes of the creature's level, the player count
+/// <param name="Natural">The maximum without Kiln's share: what the game makes of the creature's level, the player count
 /// and its buffs.</param>
-/// <param name="Bonus">What Kiln adds now: <c>Max - Natural</c>, 0 when the creature's own maximum is high enough.</param>
-/// <param name="Target">The highest "at least" any mod holds on the entity, 0 when none.</param>
-/// <param name="OwnTarget">The calling mod's own "at least", 0 when it holds none.</param>
+/// <param name="Bonus">What Kiln adds now: <c>Max - Natural</c>. 0 when the creature's own maximum is high enough for
+/// every "at least"; negative when a <see cref="Combat.SetMaxHealth"/> holds it below its own maximum.</param>
+/// <param name="Target">The highest value any mod holds on the entity ("at least" or "exactly"), 0 when none.</param>
+/// <param name="OwnTarget">The calling mod's own value ("at least" or "exactly"), 0 when it holds none.</param>
 public sealed record MaxHealthResult(EntityId Entity, MaxHealthRefusal Refusal, int Current, int Max, int Natural, int Bonus,
     int Target, int OwnTarget) : IKilnResult
 {
@@ -83,8 +84,8 @@ public static unsafe partial class Combat
     /// game sees the new maximum through the game's normal sync. Never lowers it: a creature whose own maximum is already
     /// <paramref name="atLeast"/> or more is unchanged (<see cref="MaxHealthResult.Bonus"/> 0). The current health keeps its
     /// share of the maximum (the game's own rule: a full creature stays full, one at half stays at half).
-    /// <para>Held by the calling mod until <see cref="ReleaseMaxHealth"/> or its unload; a second call replaces its value.
-    /// Several mods: the highest value wins. Kiln keeps it every step: when the creature's own maximum moves (its level, the
+    /// <para>Held by the calling mod until <see cref="ReleaseMaxHealth"/> or its unload; a second call (of this or of
+    /// <see cref="SetMaxHealth"/>) replaces its value. Several mods: the highest value wins. Kiln keeps it every step: when the creature's own maximum moves (its level, the
     /// number of players, a buff) Kiln's share follows, and when the game's enemy scaling resets the current health to its
     /// base maximum Kiln puts it back at its share.</para>
     /// <para>For this session only: the game does not save health, so a server restart, a world reload or the creature's
@@ -101,9 +102,26 @@ public static unsafe partial class Combat
     [RequiresCapability(CombatCaps.MaxHealth)]
     public static MaxHealthResult RaiseMaxHealth(EntityId entity, int atLeast) => MaxHealthCall(entity, MaxHealthOp.Raise, atLeast, "Combat.RaiseMaxHealth");
 
-    /// <summary>Ends the calling mod's <see cref="RaiseMaxHealth"/> of <paramref name="entity"/>: its maximum falls back
-    /// to another mod's raise or to its own value at once, the current health keeping its share. Ok also when the mod
-    /// held none.</summary>
+    /// <summary>Sets <paramref name="entity"/>'s maximum health to <paramref name="maximum"/>, higher or lower than its own,
+    /// server side and through the same game modifier as <see cref="RaiseMaxHealth"/>, so every player's game shows it.
+    /// The current health keeps its share of the maximum (a creature at half stays at half: nothing heals or hurts it).
+    /// <para>For a creature that is yours to size (a mount, a companion). Held by the calling mod until
+    /// <see cref="ReleaseMaxHealth"/> or its unload, and replaced by its next call of this or of
+    /// <see cref="RaiseMaxHealth"/>. With several mods on one creature the highest value wins, of either kind: a "set" of 50
+    /// next to another mod's "at least 80" gives 80, and two sets give the higher one.</para>
+    /// <para>Kept and ended as a raise is: for this session only, not for players, and only on a creature Kiln can
+    /// identify.</para></summary>
+    /// <param name="entity">A creature, NPC or animal with health.</param>
+    /// <param name="maximum">The maximum it should have, 1 to 1,000,000,000.</param>
+    /// <returns>The values after the call; <see cref="MaxHealthResult.Ok"/> false with the refusal otherwise.</returns>
+    /// <remarks>Tick thread only. Capability <c>combat.max_health</c>. Since 0.2.0-dev.33.28.</remarks>
+    [TickThreadOnly]
+    [RequiresCapability(CombatCaps.MaxHealth)]
+    public static MaxHealthResult SetMaxHealth(EntityId entity, int maximum) => MaxHealthCall(entity, MaxHealthOp.Set, maximum, "Combat.SetMaxHealth");
+
+    /// <summary>Ends the calling mod's <see cref="RaiseMaxHealth"/> or <see cref="SetMaxHealth"/> of
+    /// <paramref name="entity"/>: its maximum goes to another mod's value or back to its own at once, the current health
+    /// keeping its share. Ok also when the mod held none.</summary>
     /// <remarks>Tick thread only. Capability <c>combat.max_health</c>. Since 0.2.0-dev.32.11.</remarks>
     [TickThreadOnly]
     [RequiresCapability(CombatCaps.MaxHealth)]
@@ -117,9 +135,14 @@ public static unsafe partial class Combat
     [RequiresCapability(CombatCaps.MaxHealth)]
     public static MaxHealthResult GetMaxHealth(EntityId entity) => MaxHealthCall(entity, MaxHealthOp.Get, 0, "Combat.GetMaxHealth");
 
-    private enum MaxHealthOp { Raise, Release, Get }
+    private enum MaxHealthOp { Raise, Set, Release, Get }
 
-    private static MaxHealthResult MaxHealthCall(EntityId entity, MaxHealthOp op, int atLeast, string api)
+    /// <summary>A service's own "exactly" (or its end, <paramref name="maximum"/> 0) under an owner of the service's,
+    /// whatever mod's call it runs in: a pet's own maximum is the pet's, not one mod's.</summary>
+    internal static MaxHealthResult SetMaxHealthAs(ulong owner, EntityId entity, int maximum, string api) =>
+        MaxHealthCall(entity, maximum == 0 ? MaxHealthOp.Release : MaxHealthOp.Set, maximum, api, owner);
+
+    private static MaxHealthResult MaxHealthCall(EntityId entity, MaxHealthOp op, int value, string api, ulong heldBy = 0)
     {
         Used();
         Services.RequireTickThread(api);
@@ -127,21 +150,22 @@ public static unsafe partial class Combat
         var t = CombatNative.V5;
         if (t == null) return new MaxHealthResult(entity, MaxHealthRefusal.Unavailable, 0, 0, 0, 0, 0, 0);  // an older runtime
         // 1..1,000,000,000: anything else is refused here, the native is not asked (0 is never a release)
-        if (op == MaxHealthOp.Raise && atLeast is < 1 or > MaxHealthTargetMax)
+        if (op is MaxHealthOp.Raise or MaxHealthOp.Set && value is < 1 or > MaxHealthTargetMax)
             return new MaxHealthResult(entity, MaxHealthRefusal.InvalidValue, 0, 0, 0, 0, 0, 0);
-        var owner = Services.CallerOwner;
+        var owner = heldBy != 0 ? heldBy : Services.CallerOwner;
         if (owner == 0 && op != MaxHealthOp.Get) owner = KilnOwnOwner;  // Kiln's own calls (no mod): one shared owner of Kiln's
         CombatNative.MaxHealth m = default;
         m.Size = (uint)sizeof(CombatNative.MaxHealth);
         var rc = op switch
         {
-            MaxHealthOp.Raise => t->MaxHealthRaise(owner, entity.Value, atLeast, &m),
+            MaxHealthOp.Raise => t->MaxHealthRaise(owner, entity.Value, value, &m),
+            MaxHealthOp.Set => t->MaxHealthRaise(owner, entity.Value, -value, &m),  // kiln_combat.h: negative = exactly
             MaxHealthOp.Release => t->MaxHealthRelease(owner, entity.Value, &m),
             _ => t->MaxHealthGet(Services.CallerOwner, entity.Value, &m),
         };
         if (rc == CombatNative.ErrWrongThread) throw new InvalidOperationException($"{api}: not on the tick thread");
         var refusal = rc == CombatNative.Ok ? MaxHealthRefusal.None : RefusalOf(m.Refusal, rc);
-        if (rc == CombatNative.Ok && op == MaxHealthOp.Raise) WatchMaxHealth(ModContext.CurrentMod);
+        if (rc == CombatNative.Ok && heldBy == 0 && op is MaxHealthOp.Raise or MaxHealthOp.Set) WatchMaxHealth(ModContext.CurrentMod);
         return new MaxHealthResult(entity, refusal, m.Current, m.Max, m.Natural, m.Bonus, m.Target, m.OwnTarget);
     }
 

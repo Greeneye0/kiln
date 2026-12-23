@@ -232,6 +232,14 @@ public sealed record PetDefinition
     /// no combat AI, so an attack order is <c>CannotFight</c> and EngineGuard is refused); flying bodies wait for riding
     /// flight.</summary>
     public required string Creature { get; init; }
+    /// <summary>Further creatures whose living body a pet of this definition also takes (<see cref="Pets.SummonInto"/>,
+    /// <see cref="Pets.Adopt"/>), each named as <see cref="Creature"/> is: a game creature or a creature block. A wild horse
+    /// for a pet whose own creature is the tame one, say. A taken body of one of these stays what it is (Kiln gives it no
+    /// variant and no scale of this definition); its side, level, own maximum health and share of health are set as for any
+    /// taken body. The next body (dismiss and summon, restart, revive) is made of <see cref="Creature"/>. A creature block is
+    /// recognised by its variant: a creature spawned as another block of the same template is not it. Empty by default.
+    /// Since 0.2.0-dev.33.28.</summary>
+    public IReadOnlyList<string> AlsoTakes { get; init; } = [];
     /// <summary>The name owners read (1 to 64 UTF-8 bytes), as a <c>PetBlock</c>'s <c>Name</c> is; null: the creature's own.
     /// A pet's resolved name is <see cref="PetSnapshot.DisplayName"/>.</summary>
     public string? Name { get; init; }
@@ -281,6 +289,9 @@ internal static class PetDefinitionRules
         if (!ValidId(d.Id)) return ("id", $"\"{d.Id}\" is not a Kiln id <mod id>:<name> (lower case letters, digits, '-', '_', '.')");
         if (d.Creature is null || !ValidId(d.Creature)) return ("creature", $"\"{d.Creature}\" is not a creature's Kiln id (game:<name> or <mod id>:<name>)");
         if (d.Name is { } n && (n.Length == 0 || System.Text.Encoding.UTF8.GetByteCount(n) > 64)) return ("name", "a name is 1 to 64 UTF-8 bytes");
+        if (d.AlsoTakes is null) return ("alsoTakes", "null (leave it out for none)");
+        for (var i = 0; i < d.AlsoTakes.Count; i++)
+            if (!ValidId(d.AlsoTakes[i])) return ($"alsoTakes[{i}]", $"\"{d.AlsoTakes[i]}\" is not a creature's Kiln id (game:<name> or <mod id>:<name>)");
         return CheckLevel(d.Level, levelMax) ?? CheckMovement(d.Movement) ?? CheckRevive(d.Revive) ?? CheckTargets(d.Targets) ?? CheckLimits(d.Limits)
                ?? (Enum.IsDefined(d.Downed.Outcome) ? null : ("downed.outcome", $"{d.Downed.Outcome} is not an outcome"));
     }

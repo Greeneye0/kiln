@@ -17,10 +17,18 @@ internal sealed class FlatProbe : IPlacementProbe
     public int Rays = int.MaxValue, Queries = int.MaxValue;
     /// <summary>The entity query after that many throws.</summary>
     public int FailsAfter = int.MaxValue;
+    /// <summary>Where there is ground (null: everywhere).</summary>
+    public Func<WorldPosition, bool>? Land;
     public bool Ground => true;
     public bool Origins => true;
-    public double? Floor(WorldPosition from, double down) => Rays-- > 0 ? 0 : null;
-    public bool Clear(WorldPosition from, WorldPosition to) => Rays-- > 0;
+    public bool Spent { get; private set; }
+    public double? Floor(WorldPosition from, double down) => Take() && (Land?.Invoke(from) ?? true) ? 0 : null;
+    public bool Clear(WorldPosition from, WorldPosition to) => Take();
+    private bool Take()
+    {
+        Spent = Rays <= 0;
+        return Rays-- > 0;
+    }
 
     public IReadOnlyList<EntityId>? Near(WorldPosition center, double radius, EntityId exclude)
     {
@@ -47,6 +55,54 @@ public sealed class PlacementTests : IDisposable
     }
 
     public void Dispose() => PetPlacement.Probe = new PetPlacement.QueriesProbe();
+
+    // row 20: the rays of a step are shared by all mods; a search they run out on goes on in the next step
+    [Fact]
+    public void A_search_the_steps_rays_run_out_on_goes_on_where_it_stopped()
+    {
+        _probe.Land = at => at.X < 7;   // only the 4 m ring's western spot, the 21st candidate
+        var search = new PlacementSearch();
+        var world = new GamePetWorld();
+        _probe.Rays = 10;
+        Assert.Null(world.SafeGround(_at, 2, 4, _def, null, _owner, search));
+        Assert.True(search.NotLooked);
+        WorldPosition? spot = null;
+        var steps = 1;
+        for (; spot is null && steps < 20; steps++)
+        {
+            _probe.Rays = 10;
+            spot = world.SafeGround(_at, 2, 4, _def, null, _owner, search);
+        }
+        Assert.NotNull(spot);
+        Assert.False(search.NotLooked);
+        Assert.True(spot.Value.X < 7);
+        Assert.Equal(3, steps);   // 20 candidates of one ray each, then the six of the one that holds
+    }
+
+    [Fact]
+    public void A_search_starts_over_where_the_owner_went()
+    {
+        var search = new PlacementSearch();
+        var world = new GamePetWorld();
+        _probe.Land = _ => false;
+        _probe.Rays = 10;
+        Assert.Null(world.SafeGround(_at, 2, 4, _def, null, _owner, search));
+        var moved = new WorldPosition(100, 0, 10);
+        _probe.Land = at => at.Z > 11.4 && Math.Abs(at.X - 100) < 0.6;   // only straight ahead of where the owner is now
+        _probe.Rays = 10;
+        var spot = world.SafeGround(moved, 2, 4, _def, null, _owner, search);
+        Assert.NotNull(spot);
+        Assert.Equal(12, Math.Round(spot.Value.Z, 3));
+    }
+
+    [Fact]
+    public void A_search_that_is_through_and_found_nothing_is_no_ground_not_unlooked()
+    {
+        var search = new PlacementSearch();
+        _probe.Land = _ => false;
+        Assert.Null(new GamePetWorld().SafeGround(_at, 2, 4, _def, null, _owner, search));
+        Assert.False(search.NotLooked);
+    }
 
     [Fact]
     public void The_owner_standing_there_never_blocks_its_pets_anchor_body_or_revive()

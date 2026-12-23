@@ -200,6 +200,23 @@ public sealed class PetBlockTests : IDisposable
     }
 
     [Fact]
+    public void A_pet_names_further_creatures_it_takes_as_its_creature_is_named()
+    {
+        var mod = Mod("pets-also");
+        Compiler.Define(mod, "wild", new CreatureBlock { Body = Bodies.Vukah });
+        var cs = Pet(mod, "horse", new PetBlock
+        {
+            Creature = "game:enemy_wildbeast_wolf", AlsoTakes = ["wild", "game:enemy_vukah_melee", new CreatureBlock { Body = Bodies.Vukah }],
+        });
+        Assert.Equal(["pets-also:wild", "game:enemy_vukah_melee", "pets-also:horse.also2"], cs["alsoTakes"]!.AsArray().Select(n => n!.GetValue<string>()));
+        var json = Pet(mod, "mare", BlockJson.Parse<PetBlock>("""{ "creature": "game:enemy_wildbeast_wolf", "alsoTakes": ["wild", "game:enemy_vukah_melee"] }"""));
+        Assert.Equal(["pets-also:wild", "game:enemy_vukah_melee"], json["alsoTakes"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.Null(Pet(mod, "plain", new PetBlock { Creature = "wild" })["alsoTakes"]);
+        var missing = Assert.Throws<BlockError>(() => Compiler.Lower(mod, "p", new PetBlock { Creature = "wild", AlsoTakes = ["wild", "nowhere"] }));
+        Assert.Equal("alsoTakes[1]", missing.Field);
+    }
+
+    [Fact]
     public void A_name_that_is_no_creature_is_refused()
     {
         var mod = Mod("pets-f");

@@ -171,6 +171,12 @@ public static class PetsClient
             else PetsRuntime.Log(LogLevel.Debug, $"Kiln.Pets: a pet command's answer was refused: {bad}");
             return;
         }
+        if (id == PetViewCodec.OrdersMessage && ctx.Sender.IsServer)
+        {
+            if (PetViewCodec.ReadOrders(body, out var why) is { } orders) Receive(orders);
+            else PetsRuntime.Log(LogLevel.Debug, $"Kiln.Pets: a view's order states were refused: {why}");
+            return;
+        }
         if (id != PetViewCodec.ViewMessage || !ctx.Sender.IsServer) return;
         var view = PetViewCodec.Read(body, out var error);
         if (view is null)
@@ -181,10 +187,19 @@ public static class PetsClient
         Receive(view);
     }
 
+    internal static void Receive(PetViewOrders orders)
+    {
+        lock (Gate) Cache.Orders(orders);
+    }
+
     internal static bool Receive(PetOwnerView view)
     {
         bool taken;
-        lock (Gate) taken = Cache.Accept(view, Now);
+        lock (Gate)
+        {
+            taken = Cache.Accept(view, Now);
+            if (taken) view = Cache.View!;   // with its order states
+        }
         if (!taken) return false;
         Events.Enqueue(new PetOwnerViewChangedEvent(view));
         PostState();

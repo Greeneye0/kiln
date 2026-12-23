@@ -306,6 +306,20 @@ change made the game re-base it (`base 119 -> 417: current 417 -> 1000 of 1000`,
 fixes (identity by generation, else stamp; signed modifiers): 36 PASS / 0 FAIL; kiln.world's `entity_open` answered STALE
 for a creature right after its first raise, and its spawn stamp decided.
 
+**An exact maximum (since 0.2.0-dev.33.28).** `Combat.SetMaxHealth` gives a creature of yours the maximum you name, also
+a lower one than its own:
+
+```csharp
+using Kiln;
+
+MaxHealthResult s = Combat.SetMaxHealth(mount, 250);     // exactly 250, up or down
+// s.Max 250, s.Natural 511, s.Bonus -261, s.Current (the share it had: half stays half)
+Combat.ReleaseMaxHealth(mount);                          // back to its own maximum
+```
+
+It is held and ended like a raise (per mod, this session, never a player), and a mod holds one of the two on a creature:
+its later call replaces the earlier one. With several mods the highest value wins, of either kind.
+
 **Recipe: a guarding companion as strong as its owner.**
 
 ```csharp
@@ -696,7 +710,7 @@ whose baseline did not hold it (the latest death on a tie): `drops_core.h`, host
 `max_health_raise(owner, entity, at_least, KilnMaxHealth*)`, `max_health_release(owner, entity, out)`, `max_health_get(owner,
 entity, out)`; `KilnMaxHealth {size, refusal, current, max, natural, bonus, target, own_target}` (32 bytes),
 `KILN_MAX_HEALTH_REFUSAL_*` (none, no health, player, value, unavailable, full, no world, no identity),
-`KILN_MAX_HEALTH_TARGET_MAX` 1,000,000,000. Tick thread, and `WRONG_THREAD` from inside a world program's step (kiln.world
+`KILN_MAX_HEALTH_TARGET_MAX` 1,000,000,000. Since 0.2.0-dev.33.28 a negative `at_least` is "exactly `-at_least`". Tick thread, and `WRONG_THREAD` from inside a world program's step (kiln.world
 `in_program`, checked before any Health read); owner 0 is refused for raise and release; `release_owner` ends an owner's
 raises at the next Pre. Identity: kiln.world `entity_open`'s generation (three tries when it answers STALE), else
 kiln.spawn's stamp; neither: `NO_IDENTITY`.

@@ -12,7 +12,7 @@ internal static unsafe class PetsNative
     public const int Ok = 0, InvalidArgument = 1, NotFound = 2, Unavailable = 3, WrongThread = 4, BufferTooSmall = 5;
 
     public const uint Guarded = 1, DownPending = 2, Retiring = 4, Retired = 8, ProtectionLost = 16, Staging = 32;
-    public const uint BindStaging = 1;
+    public const uint BindStaging = 1, BindLoose = 2;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Id128 { public ulong Lo, Hi; }

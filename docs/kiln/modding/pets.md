@@ -63,7 +63,14 @@ Blocks.Define("duelist", new PetBlock
     Limits = new PetLimits { LivePerCharacter = 2 },
     Hud = new PetHudPolicy { RecoveryMarker = false },
 });
+
+// a pet that also takes the living body of another creature (a wild one its owner won over); its next body is Creature
+var wild = Blocks.Define("wild-wolf", new CreatureBlock { Body = Bodies.Vukah });
+Blocks.Define("tamed", new PetBlock { Creature = wolf, AlsoTakes = [wild] });
 ```
+
+`AlsoTakes` (JSON `"alsoTakes": ["wild-wolf"]`, since 0.2.0-dev.33.28) is for `Pets.SummonInto` and `Pets.Adopt`: see
+[a creature itself as the pet's body](../services/pets.md#a-creature-itself-as-the-pets-body-since-020-dev3328).
 
 Or in `blocks/*.json`, section `pets`, the same fields:
 

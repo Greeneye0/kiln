@@ -94,14 +94,19 @@ internal sealed partial class GamePetWorld
     private partial bool SetOrder(PetBody body, PetOrder order, EntityRef target, out string? reason)
     {
         var tag = Tag(body);
-        if (tag.Control is not { } c || tag.Request.Definition.Movement.Mode == PetMovementMode.Brain)
+        reason = null;
+        if (tag.Control is not { } c) return true;
+        if (tag.Request.Definition.Movement.Mode == PetMovementMode.Brain)
         {
             // a brain pet's orders move no lease: its brain reads them (NpcControl.Pet) and decides
-            reason = null;
+            c.Noted(order);
             return true;
         }
         return c.SetOrder(order, PetControl.FollowRole(tag.Request.Definition), out reason);
     }
+
+    public PetOrderState OrderState(PetBody body) =>
+        Tag(body) is { Control: { } c, Quarantined: false } ? c.OrderState : PetOrderState.None;   // quarantined: on its way out
 
     private partial bool Detach(PetBody body, PetChangeCause cause)
     {

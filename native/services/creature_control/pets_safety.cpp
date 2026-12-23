@@ -52,7 +52,22 @@ int PetSafety::find_key(const KilnControlBodyKey& key) const {
     return i;
 }
 
+// The row of a body that stays in the world as nobody's pet. One that was caught going down (or lost its protection) is
+// kept: its body is retired, as ever.
+KilnResult PetSafety::loose(const KilnControlBodyKey& key) {
+    std::lock_guard lock(tick_mu_);
+    const int i = find_key(key);
+    if (i < 0) return KILN_ERR_NOT_FOUND;
+    if (rows_[i].flags.load(std::memory_order_acquire) & (KILN_PET_SAFETY_DOWN_PENDING | KILN_PET_SAFETY_PROTECTION_LOST))
+        return KILN_ERR_INVALID_ARGUMENT;
+    rows_[i].entity.store(0, std::memory_order_release);
+    count_.fetch_sub(1, std::memory_order_acq_rel);
+    return KILN_OK;
+}
+
 KilnResult PetSafety::bind(const KilnPetSafetyBinding& b) {
+    if (b.size >= sizeof(KilnPetSafetyBinding) && (b.flags & KILN_PET_BIND_LOOSE))
+        return b.flags == KILN_PET_BIND_LOOSE && !b.reserved && !b.body.reserved ? loose(b.body) : KILN_ERR_INVALID_ARGUMENT;
     if (b.size < sizeof(KilnPetSafetyBinding) || b.reserved || b.body.reserved || !b.body.entity || !b.body.body_generation ||
         !b.body.world_epoch || (b.pet.lo == 0 && b.pet.hi == 0) || (b.owner.character.lo == 0 && b.owner.character.hi == 0) ||
         (b.hostile_factions & kNeverFair) || b.pvp > KILN_PET_PVP_BY_MOD_RULE || (b.flags & ~KILN_PET_BIND_STAGING) ||

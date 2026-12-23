@@ -56,3 +56,5 @@ Kiln.Clip.BlendCurve.get -> string?
 Kiln.Clip.BlendCurve.init -> void
 Kiln.Clip.Sync.get -> bool?
 Kiln.Clip.Sync.init -> void
+Kiln.PetBlock.AlsoTakes.get -> System.Collections.Generic.IReadOnlyList<Kiln.PartRef<Kiln.CreatureBlock!>!>!
+Kiln.PetBlock.AlsoTakes.init -> void

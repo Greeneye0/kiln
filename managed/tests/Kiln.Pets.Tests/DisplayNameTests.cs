@@ -140,8 +140,10 @@ public sealed class PetDisplayNameTests : IDisposable
         Grant("mod-a:hound");
         var entries = _roster.ViewOf(_a);
         Assert.Equal(new[] { "Fen Wolf", "Rex" }, entries.Select(e => e.DisplayName).Order().ToArray());
-        var back = PetViewCodec.Read(PetViewCodec.Write(new PetOwnerView(1, 2, 3, entries)), out var error)!;
+        var sent = new PetOwnerView(1, 2, 3, entries);
+        var back = PetViewCodec.Read(PetViewCodec.Write(sent), out var error)!;
         Assert.Null(error);
+        back = PetViewCodec.ReadOrders(PetViewCodec.WriteOrders(sent), out _)!.Into(back);   // what the orders do is message 4
         Assert.Equal(entries, back.Entries);
         Assert.Equal(DisplayNameSource.Catalog, back.Entries.Single(e => e.Label == "Fen Wolf").DisplayNameSource);
         Assert.Equal(DisplayNameSource.Mod, back.Entries.Single(e => e.Label == "Rex").DisplayNameSource);
