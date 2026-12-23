@@ -247,8 +247,8 @@ if (!Audio.GamepadVibrationAvailable) Log.Info("this Kiln or game build does not
   game's sound call, before the sound plays: decide at once (no waiting, no game calls; `PadRumble.Play` is fine, it
   never waits for the controller).
 - **Handlers.** Each handler runs as its mod; an exception it throws is logged once and the handler stays. Dispose the
-  result to stop; a mod's handlers end when it unloads. Kiln keeps one native subscription for every handler and only
-  while there is one (kiln.audio hooks the game's vibration site only while someone listens).
+  result to stop; a mod's handlers end when it unloads, also one added on a thread of its own (a task, a timer). Kiln
+  keeps one native subscription while there is a handler (kiln.audio hooks the game's vibration site only then).
 - **Where.** `Audio.GamepadVibrationAvailable` is true on a game client whose Kiln has kiln.audio's vibration report
   (0.2.0-dev.32.37 or later) and found the game's vibration site on this build (feature `audio.vibration`). Elsewhere a
   handler is kept but never called. Any thread.

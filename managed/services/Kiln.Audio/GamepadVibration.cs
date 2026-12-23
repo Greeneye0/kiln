@@ -5,6 +5,7 @@
 // such sound when the game sends it there; mods hear it through Audio.OnGamepadVibration, Kiln's own "Controller rumble"
 // setting through GameRumble. One native subscription (Kiln's own owner) serves every managed handler; it exists only while
 // a handler does (kiln.audio hooks the game only while someone listens). docs/kiln/services/audio.md, docs/re/pad-rumble.md.
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -61,10 +62,12 @@ public static partial class Audio
     ///     PadRumble.Play(e.Controller, 0.5f * e.Intensity, 0.2f * e.Intensity, TimeSpan.FromMilliseconds(150), fade: true));
     /// </code></example>
     /// <exception cref="ArgumentNullException"><paramref name="handler"/> is null.</exception>
+    [MethodImpl(MethodImplOptions.NoInlining)]  // GetCallingAssembly: the mod, when it subscribes on a thread of its own
     public static IDisposable OnGamepadVibration(Action<GamepadVibrationEvent> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return GamepadVibrations.Add(ModContext.CurrentMod, handler);
+        return GamepadVibrations.Add(ModContext.CurrentMod ?? ModContext.OwnerOf(handler) ??
+            ModAttribution.Calling("Audio.OnGamepadVibration", Assembly.GetCallingAssembly()), handler);
     }
 }
 
