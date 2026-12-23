@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <map>
 #include <memory>
 #include <string>
@@ -54,6 +55,8 @@ struct World {
     int wrapped = 0;
     std::map<uint32_t, Entity> entities;
     std::atomic<int> looked{0};
+    bool try_the_lock = false;  // each question to the game: is somebody else let into the table meanwhile?
+    int asked = 0, shut_out = 0;
     const void* table = nullptr;
     std::vector<std::string> log;
 } w;
@@ -314,6 +317,12 @@ void setup(const std::filesystem::path& types) {
             auto* out = static_cast<kw::Slice*>(result);
             *out = kw::Slice{};
             if (w.fault && hash == w.fault) return {KILN_GF_ERR_FAULTED, nullptr};
+            if (w.try_the_lock) {
+                static std::vector<std::future<void>> late;  // one that is shut out ends after this call
+                auto answer = std::async(std::launch::async, [] { fl::Reading r{}; r.size = sizeof r, (void)table().read(&r); });
+                ++w.asked;
+                if (answer.wait_for(std::chrono::seconds(2)) != std::future_status::ready) ++w.shut_out, late.push_back(std::move(answer));
+            }
             const auto it = w.entities.find(entity);
             if (it == w.entities.end()) return {KILN_OK, result};
             static thread_local uint32_t attachment[11];
@@ -367,6 +376,15 @@ void a_ride(const KilnTypesApi* types) {
     check(table().without(fake::kOther, &other) == 0 && same(other, level(9, 50)), "nobody else changes");
     check(table().without(fake::kHorse, &elsewhere) == 0 && same(elsewhere, level(0, 500)), "nor a pose that wasn't drawn here");
     check(table().without(fake::kRider, &elsewhere) == 0 && same(elsewhere, level(0, 500)), "nor a rider far away from it");
+
+    // The game is asked with no lock held: whoever wants the table meanwhile gets in
+    tell(fl::kOver), fly(80), tell();
+    w.asked = w.shut_out = 0, w.try_the_lock = true;
+    fl::pre();
+    w.try_the_lock = false;
+    check(w.asked >= 3 && w.shut_out == 0, "the game is never called with the lock held");
+    steer(0), fly(20), steer(1), fly(24);
+    check(!same(pose_of(fake::kHorse), level()), "and on it goes");
 
     // The program with the teleport writes the same row: the stage there does the same
     fake::now += 1 / 60.0;

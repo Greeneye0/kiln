@@ -61,7 +61,7 @@ struct One {
     uint32_t rider = 0, body = 0;
     What what = kOver;
     double told = 0, round_trip = -1;
-    bool attached = false, probed = false, hermite = true;
+    bool attached = false, hermite = true;
     double drawn = 0, rested = 0;  // when it was drawn last, and since when nothing is left to ease
     Lead lead;
 };
@@ -417,6 +417,13 @@ bool pre() {
     const uint32_t player = g_client->state(&client) == KILN_OK && (client.flags & KILN_CLIENT_LOCAL_PLAYER) ? client.local_player : 0;
     const Input input = player ? read_input(world, player) : Input{};
     const uint32_t mount = player ? parent_of(world, player) : 0;
+    // How the game smooths this mount, asked without the lock.
+    bool smoothed = true;
+    if (mount) {
+        Slice s{};
+        if (!component(world, g_fields.hermite_hash, mount, &s)) g_faulted.store(true, std::memory_order_release);
+        smoothed = s.ptr != nullptr;
+    }
     const double now = clock();
     bool wanted = false;
     {
@@ -425,12 +432,7 @@ bool pre() {
         for (size_t i = 0; i < g_ones.size();) {
             One& one = g_ones[i];
             one.attached = one.rider == player && mount && one.body == mount;
-            if (one.attached && !one.probed) {
-                Slice s{};
-                if (!component(world, g_fields.hermite_hash, one.body, &s)) g_faulted.store(true, std::memory_order_release);
-                one.hermite = s.ptr != nullptr;
-                one.probed = true;
-            }
+            if (one.attached) one.hermite = smoothed;
             const bool on = counts(one, now), still = one.lead.rests() || now - one.drawn > kUndrawn;
             if (on || !still) one.rested = now;
             // On a mount that isn't the rider's yet (the ride's first steps) it waits for the next word of the server.
