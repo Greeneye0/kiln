@@ -75,6 +75,53 @@ internal sealed class ClipConverter : JsonConverter<Clip>
         JsonSerializer.Serialize(w, new Shape { Name = v.Name, Blend = v.Blend, Speed = v.Speed, Loop = v.Loop, Then = v.Then, RootMotion = v.RootMotion, BlendIn = v.BlendIn, Reference = v.Reference, Bones = v.Bones }, o);
 }
 
+// { "input": "turn", "clips": { "-1": { "blend": { ... } }, "0": "Run" } }: a value of "clips" is an animation's name, or a blend with its input
+internal sealed class BlendSpaceConverter : JsonConverter<BlendSpace>
+{
+    private sealed record Shape
+    {
+        public string? Input { get; init; } = "moveDirection";
+        public Dictionary<string, JsonElement>? Clips { get; init; }
+        public bool? Circular { get; init; }
+        public double? Smoothing { get; init; }
+    }
+
+    private sealed record Item
+    {
+        public BlendSpace? Blend { get; init; }
+    }
+
+    public override BlendSpace? Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
+    {
+        var s = JsonSerializer.Deserialize<Shape>(ref r, o) ?? throw new JsonException("a blend is an object");
+        var clips = new Dictionary<string, string>();
+        var nested = new Dictionary<string, BlendSpace>();
+        foreach (var (at, v) in s.Clips ?? [])
+        {
+            if (v.ValueKind == JsonValueKind.Object)
+            {
+                BlendSpace? inner;
+                try { inner = v.Deserialize<Item>(o)?.Blend; }
+                catch (JsonException e) { throw new JsonException($"clips[{at}]: {e.Message}", e); }  // the whole way down to the fault
+                if (inner == null) throw new JsonException($"clips[{at}]: an animation's name, or {{ \"blend\": ... }}");
+                if (!v.GetProperty("blend").TryGetProperty("input", out _)) throw new JsonException($"clips[{at}]: a blend inside a blend needs an input");
+                nested[at] = inner;
+            }
+            else if (v.ValueKind is JsonValueKind.String or JsonValueKind.Null) clips[at] = v.GetString()!;
+            else throw new JsonException($"clips[{at}]: an animation's name, or {{ \"blend\": ... }}");
+        }
+        return new BlendSpace { Input = s.Input!, Clips = clips, Nested = nested, Circular = s.Circular, Smoothing = s.Smoothing };
+    }
+
+    public override void Write(Utf8JsonWriter w, BlendSpace v, JsonSerializerOptions o)
+    {
+        var clips = new Dictionary<string, JsonElement>();
+        foreach (var (at, name) in v.Clips ?? new Dictionary<string, string>()) clips[at] = JsonSerializer.SerializeToElement(name, o);
+        foreach (var (at, inner) in v.Nested ?? new Dictionary<string, BlendSpace>()) clips[at] = JsonSerializer.SerializeToElement(new Item { Blend = inner }, o);
+        JsonSerializer.Serialize(w, new Shape { Input = v.Input, Clips = clips, Circular = v.Circular, Smoothing = v.Smoothing }, o);
+    }
+}
+
 // A rule's "when": kiln.creatures' data-pack forms ({ "healthBelow": 0.5 }, { "custom": "name" }, the game's { "type": ... }). Names follow from the
 // block's mod, which only the compile knows: kept as written until then.
 internal sealed class RuleConditionsConverter : JsonConverter<IReadOnlyList<RuleCondition>>

@@ -158,6 +158,20 @@ enum {
     KILN_CREATURE_CMD_CONTROL = 5,    /* RegisterControlledCombatTargetEvent {attacker = entity, target} */
 };
 
+/* control_target (1.0's; in this release the row only answers KILN_ERR_UNAVAILABLE). */
+enum {
+    KILN_CREATURE_CT_HOLDS = 1u << 0,   /* the creature has the game's ControlCombatTarget and Actor, the two components
+                                           control_combat_target iterates (it can hold a target) */
+    KILN_CREATURE_CT_PENDING = 1u << 1, /* target is a command Kiln queued or sent that the game's field does not show yet */
+    KILN_CREATURE_CT_GONE = 1u << 2,    /* the held id names no entity any more (despawned): target reads 0 */
+};
+typedef struct KilnCreatureControlTarget {
+    uint32_t size;     /* set to sizeof(KilnCreatureControlTarget) before calling */
+    KilnEntity target; /* the held target, 0 = none */
+    uint32_t flags;    /* KILN_CREATURE_CT_* */
+    uint32_t reserved; /* 0 */
+} KilnCreatureControlTarget;
+
 /* Villager commands (npc_command): the game's NpcCommandEvent, read by npc_active_behavior; it addresses an NPC by NpcId
  * (FNV-1a-32 of its template GUID, ActiveNpcState.npcId), not by entity.
  *  RESET: teleports the NPC to `position` / `rotation`, makes that its home (ActiveNpcStateSaved.spawnPosition) and restarts its
@@ -254,6 +268,14 @@ enum {
 /* Runs on a job thread inside the sim step. Conditions return nonzero for true; actions ignore the result. `id` is the
  * handler id, `arg` the payload's slot. */
 typedef uint32_t(KILN_CALL* KilnRuleJobFn)(KilnEntity entity, uint32_t id, uint32_t arg, void* user);
+
+/* One job handler read back (1.0's; rules_job_handler_get, rules_job_handlers, which only answer KILN_ERR_UNAVAILABLE in
+ * this release). */
+typedef struct KilnRuleJobHandlerInfo {
+    uint32_t size;   /*  0  set by the caller: sizeof(KilnRuleJobHandlerInfo); a list's out[0].size is its stride */
+    uint32_t id;     /*  4  the handler id, as rules_job_handler took it and KILN_RC_JOB / KILN_RA_JOB rules name it */
+    KilnOwner owner; /*  8  the owner that registered it (never 0) */
+} KilnRuleJobHandlerInfo; /* 16 bytes */
 
 typedef struct KilnAttackOverride {
     uint32_t size;
@@ -392,6 +414,14 @@ typedef struct KilnAnimStateStatus {
     uint64_t retriggers;  /* retriggerCount bumps by the stage */
     char detail[160];     /* in words, NUL-terminated */
 } KilnAnimStateStatus;
+
+/* graph_input_hold_state (since 1.0): what became of a held graph number in the last step */
+enum {
+    KILN_GRAPH_INPUT_WAITING = 0,  /* not written yet */
+    KILN_GRAPH_INPUT_APPLIED = 1,  /* written the last time the game ran this creature's locomotion_animation */
+    KILN_GRAPH_INPUT_NO_PLACE = 2, /* no place was left for it that time: not written */
+    KILN_GRAPH_INPUT_OUTRANKED = 3 /* another hold of the same number on this creature wins */
+};
 
 typedef struct KilnCreaturesApi {
     KilnServiceHeader header; /* { sizeof(KilnCreaturesApi), KILN_CREATURES_VERSION } */
@@ -624,6 +654,54 @@ typedef struct KilnCreaturesApi {
      *   build; the reason is in kiln.log once per change); KILN_ERR_BUFFER_TOO_SMALL (the binder's queue is full).
      * Check header.size first. */
     KilnResult(KILN_CALL* target_forget)(KilnOwner owner, KilnEntity entity, KilnEntity target);
+
+    /* ---- 1.0's three rows between target_forget and the graph numbers, here so that the graph numbers sit at 1.0's offsets.
+     * Until 1.0 each answers KILN_ERR_UNAVAILABLE whatever it is given, with its out parameters cleared (a struct keeps its
+     * size; *count reads 0). A reader that went by header.size alone calls nothing that isn't there. ---- */
+    KilnResult(KILN_CALL* control_target)(KilnEntity entity, KilnCreatureControlTarget* out);
+    KilnResult(KILN_CALL* rules_job_handler_get)(uint32_t id, KilnRuleJobHandlerInfo* out);
+    KilnResult(KILN_CALL* rules_job_handlers)(KilnRuleJobHandlerInfo* out, uint32_t capacity, uint32_t* count);
+
+    /* ---- since 0.2.0-dev.33.28: numbers of a creature's animation graph, held by mods (appended; a reader checks header.size >= 512,
+     * offsetof(KilnCreaturesApi, graph_of) + sizeof(void*), and uses none of them with a smaller table) ----
+     * A creature's animation graph reads float inputs by id (FNV-1a-32 of the input's GUID bytes): the game's own
+     * (moveDirection, leanYaw, ...) and a mod graph's. ServerAnimationGraphInput has a fixed number of places for them, the
+     * game clears them every step and fills them again, and server_to_network_animation_graph_input sends them to every
+     * player. The same After stage on locomotion_animation as anim_state_set writes the held numbers, after the game's: a
+     * held number the game writes too wins while held; a released one is gone with the next step, and the game's value (or
+     * 0, what a graph reads for a number nobody gives) is back. Only bodies the game runs locomotion_animation for.
+     * The game's numbers come first: a hold never takes a place from one. On a player one place stays free for the number
+     * the game adds after this stage (the time of day).
+     * Holds go with `owner`, with the creature (also when its id names another one) and at a server world stop.
+     *
+     * graph_input_hold: tick thread. Holds `value` as input `input` of `entity`'s graph from the next server step on.
+     *   Holds of one number on one creature: the higher `priority` wins, equal priority keeps the first. KILN_OK with
+     *   *out_hold (never 0, never used again). Else *out_hold 0 and, when `out_reason` is not NULL, *out_reason says why in
+     *   words (process-lifetime text): KILN_ERR_INVALID_ARGUMENT (owner, entity or input 0, a value that is not finite,
+     *   out_hold NULL), KILN_ERR_WRONG_THREAD, KILN_ERR_REVOKED (a retired owner), KILN_ERR_NOT_FOUND (no such creature, or
+     *   no animation graph or locomotion on this body), KILN_ERR_BUFFER_TOO_SMALL (no place free: the game's numbers and the
+     *   held ones fill the graph's places), KILN_ERR_UNAVAILABLE (no server world, or this build has no such write).
+     * graph_input_set: tick thread. A new value for `owner`'s hold, from the next step on; allocates nothing. KILN_OK,
+     *   KILN_ERR_NOT_FOUND (no such hold of this owner: released, or its creature is gone), KILN_ERR_INVALID_ARGUMENT (not
+     *   finite), KILN_ERR_WRONG_THREAD.
+     * graph_input_release: tick thread. KILN_OK, KILN_ERR_NOT_FOUND (no such hold of this owner), KILN_ERR_WRONG_THREAD.
+     * graph_input_hold_state: tick thread. *out = KILN_GRAPH_INPUT_*. KILN_ERR_NOT_FOUND as for set. KILN_ERR_UNAVAILABLE:
+     *   the stage stopped working in this process: the hold is there, and nothing writes it any more.
+     * graph_input_get: tick thread. What the graph of `entity` got as `input` in the last step, whoever wrote it.
+     *   KILN_ERR_NOT_FOUND: nothing gave it that number (the graph reads 0), or there is no such creature or graph here.
+     * graph_state_get: tick thread. The state id the creature's graph was asked for in the last step
+     *   (ServerAnimationGraphInput.animationStateId). KILN_ERR_NOT_FOUND: no such creature or graph here.
+     * graph_of: tick thread. The graph resource of the creature's template (AnimationGraphResourceComponent2.animationGraph,
+     *   game byte order). KILN_ERR_NOT_FOUND: no such creature, or it has no graph.
+     * All: KILN_ERR_UNAVAILABLE without a server world or on a build whose reflection lacks the fields. */
+    KilnResult(KILN_CALL* graph_input_hold)(KilnOwner owner, KilnEntity entity, uint32_t input, float value, int32_t priority,
+                                            uint64_t* out_hold, KilnStr* out_reason);
+    KilnResult(KILN_CALL* graph_input_set)(KilnOwner owner, uint64_t hold, float value);
+    KilnResult(KILN_CALL* graph_input_release)(KilnOwner owner, uint64_t hold);
+    KilnResult(KILN_CALL* graph_input_hold_state)(KilnOwner owner, uint64_t hold, uint32_t* out);
+    KilnResult(KILN_CALL* graph_input_get)(KilnEntity entity, uint32_t input, float* out_value);
+    KilnResult(KILN_CALL* graph_state_get)(KilnEntity entity, uint32_t* out_state_id);
+    KilnResult(KILN_CALL* graph_of)(KilnEntity entity, KilnGuid* out);
 } KilnCreaturesApi;
 
 #if defined(__cplusplus) && (defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__))
@@ -632,6 +710,13 @@ static_assert(sizeof(KilnAnimStateStatus) == 200, "KilnAnimStateStatus (managed 
 static_assert(offsetof(KilnCreaturesApi, anim_state_set) == 392, "KilnCreaturesApi.anim_state_set (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerAnimStateNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, villager_return_to_post) == 416, "KilnCreaturesApi.villager_return_to_post (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerPostNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, target_forget) == 424, "KilnCreaturesApi.target_forget (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerTargetForgetNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, control_target) == 432, "KilnCreaturesApi.control_target (1.0's row; no managed mirror in this release)");
+static_assert(offsetof(KilnCreaturesApi, rules_job_handler_get) == 440, "KilnCreaturesApi.rules_job_handler_get (1.0's row; no managed mirror in this release)");
+static_assert(offsetof(KilnCreaturesApi, rules_job_handlers) == 448, "KilnCreaturesApi.rules_job_handlers (1.0's row; no managed mirror in this release)");
+static_assert(offsetof(KilnCreaturesApi, graph_input_hold) == 456, "KilnCreaturesApi.graph_input_hold (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
+static_assert(sizeof(KilnCreaturesApi) == 512, "KilnCreaturesApi ends after graph_of (append rows after it; managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
+static_assert(sizeof(KilnCreatureControlTarget) == 16, "KilnCreatureControlTarget (1.0's row; no managed mirror in this release)");
+static_assert(sizeof(KilnRuleJobHandlerInfo) == 16 && offsetof(KilnRuleJobHandlerInfo, owner) == 8, "KilnRuleJobHandlerInfo (1.0's row; no managed mirror in this release)");
 #endif
 
 #ifdef __cplusplus

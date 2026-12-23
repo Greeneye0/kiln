@@ -16,6 +16,7 @@
 #include "game_functions/items.g.h"
 #include "game_functions/world.g.h"
 #include "internal.h"
+#include "rows_1_0.h"
 #include "../owner_retire.h"
 #include "services/kiln_spawn.h"
 #include "services/kiln_world.h"
@@ -479,6 +480,9 @@ const KilnCreaturesApi kTable = {
     &npc_motion_api, &npc_go_to_api, &npc_go_to_drop_api, &calm_api, &calm_ready_api,
     &anim_state_set_api, &anim_state_get_api, &anim_state_status_api,
     &villager_return_to_post_api, &target_forget_api,
+    &control_target_later, &rules_job_handler_get_later, &rules_job_handlers_later,  // 1.0's (rows_1_0.h)
+    &graph_input_hold_api, &graph_input_set_api, &graph_input_release_api, &graph_input_hold_state_api,
+    &graph_input_get_api, &graph_state_get_api, &graph_of_api,
 };
 
 }  // namespace

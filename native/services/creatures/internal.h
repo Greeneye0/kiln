@@ -345,6 +345,15 @@ void anim_state_world_event(const KilnWorldEvent* ev);
 KilnResult KILN_CALL anim_state_set_api(KilnOwner owner, KilnEntity e, uint32_t state_id, uint32_t flags);
 KilnResult KILN_CALL anim_state_get_api(KilnEntity e, uint32_t* out_state_id);
 KilnResult KILN_CALL anim_state_status_api(KilnAnimStateStatus* out);
+// Held graph numbers, written by the same stage (since 1.0)
+KilnResult KILN_CALL graph_input_hold_api(KilnOwner owner, KilnEntity e, uint32_t input, float value, int32_t priority,
+                                          uint64_t* out_hold, KilnStr* out_reason);
+KilnResult KILN_CALL graph_input_set_api(KilnOwner owner, uint64_t hold, float value);
+KilnResult KILN_CALL graph_input_release_api(KilnOwner owner, uint64_t hold);
+KilnResult KILN_CALL graph_input_hold_state_api(KilnOwner owner, uint64_t hold, uint32_t* out);
+KilnResult KILN_CALL graph_input_get_api(KilnEntity e, uint32_t input, float* out_value);
+KilnResult KILN_CALL graph_state_get_api(KilnEntity e, uint32_t* out_state_id);
+KilnResult KILN_CALL graph_of_api(KilnEntity e, KilnGuid* out);
 
 // 0.2.47 typed movement facts and owner-scoped GoTo queue (motion.cpp).
 KilnResult KILN_CALL npc_motion_api(KilnEntity, KilnNpcMotionSnapshot*);
@@ -373,7 +382,7 @@ constexpr uint32_t Faction = ecs_hash("Faction"), Level = ecs_hash("Level"), Sca
                    Targets = ecs_hash("SelectedTargets"), Actor = ecs_hash("Actor"), Health = ecs_hash("Health"),
                    Arsenal = ecs_hash("EnemyArsenalReference"), EnemyScaling = ecs_hash("EnemyScaling"),
                    Scaling = ecs_hash("DynamicEnemyScaling"), PathWalker = ecs_hash("DynamicPathWalker"),
-                   ServerAnimInput = ecs_hash("ServerAnimationGraphInput");
+                   ServerAnimInput = ecs_hash("ServerAnimationGraphInput"), PlayerState = ecs_hash("PlayerState");
 }  // namespace H
 
 }  // namespace kcr

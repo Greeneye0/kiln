@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: MIT
+// Mirror of the graph number rows of kiln.creatures' table (native/core/abi/services/kiln_creatures.h, appended at 456 since
+// 1.0; the table is 512 bytes with them). The stage that writes the numbers is that service's, so ActorAnimations calls it.
+using System.Runtime.InteropServices;
+
+namespace Kiln;
+
+internal static unsafe class GraphNumbersNative
+{
+    public const string Service = "kiln.creatures";
+    public const uint Version = 1;
+
+    /// <summary>KILN_GRAPH_INPUT_APPLIED: written the last time the game ran the creature's locomotion.</summary>
+    public const uint Applied = 1;
+    /// <summary>KILN_GRAPH_INPUT_NO_PLACE.</summary>
+    public const uint NoPlace = 2;
+    /// <summary>KILN_GRAPH_INPUT_OUTRANKED.</summary>
+    public const uint Outranked = 3;
+    /// <summary>KILN_ERR_NOT_FOUND.</summary>
+    public const int NotFound = 2;
+    /// <summary>KILN_ERR_UNAVAILABLE.</summary>
+    public const int Unavailable = 3;
+
+    [StructLayout(LayoutKind.Explicit, Size = 512)]
+    public struct Table
+    {
+        [FieldOffset(0)] public ServiceHeader Header;
+        [FieldOffset(456)] public delegate* unmanaged[Cdecl]<ulong, uint, uint, float, int, ulong*, NativeStr*, int> Hold;
+        [FieldOffset(464)] public delegate* unmanaged[Cdecl]<ulong, ulong, float, int> Set;
+        [FieldOffset(472)] public delegate* unmanaged[Cdecl]<ulong, ulong, int> Release;
+        [FieldOffset(480)] public delegate* unmanaged[Cdecl]<ulong, ulong, uint*, int> HoldState;
+        [FieldOffset(488)] public delegate* unmanaged[Cdecl]<uint, uint, float*, int> Get;
+        [FieldOffset(496)] public delegate* unmanaged[Cdecl]<uint, uint*, int> State;
+        [FieldOffset(504)] public delegate* unmanaged[Cdecl]<uint, Guid*, int> GraphOf;
+    }
+
+    /// <summary>The table, or null: no kiln.creatures, or one older than 0.2.0-dev.33.28.</summary>
+    public static Table* Get() => Services.Get<Table>(Service, Version);
+}

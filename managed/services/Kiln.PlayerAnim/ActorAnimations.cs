@@ -18,6 +18,13 @@ public sealed class AnimationLease
     /// <summary>The status of this request. Read on the server tick.</summary>
     [ServerOnly, TickThreadOnly]
     public AnimationPlaybackStatus Status { get; internal set; }
+
+    /// <summary>Why the request isn't playing, in words, when Kiln knows more than <see cref="Status"/> says; null while it
+    /// plays and when there is nothing to add. A number held with <see cref="ActorAnimations.HoldGraphInput"/> says here that
+    /// another hold wins, that the creature's graph has no place left, or what ended it. Other requests say nothing yet. Read
+    /// on the server tick. Since 0.2.0-dev.33.28.</summary>
+    [ServerOnly, TickThreadOnly]
+    public string? Reason { get; internal set; }
 }
 
 /// <summary>The life of an animation request.</summary>
@@ -113,7 +120,8 @@ public static unsafe partial class ActorAnimations
         // mod's requests ended when its unload began, and Step ended a gone world's requests, so the lookup misses.
         if (ModContext.CurrentMod is not { } owner)
             throw new InvalidOperationException("ActorAnimations requests belong to a loaded mod");
-        if (!Requests.TryGetValue(lease, out var request) || request.Owner != owner) return false;
+        if (!Requests.TryGetValue(lease, out var request)) return ReleaseGraphInput(lease, owner);
+        if (request.Owner != owner) return false;
         End(request, AnimationPlaybackStatus.Released);
         return true;
     }
@@ -149,19 +157,23 @@ public static unsafe partial class ActorAnimations
             layers.Target = request.Target;
         Requests.Add(request.Lease, request);
         layers.Requests.Add(request);
-        _tick ??= ServiceTick.Add("kiln.playeranim runtime", Step);
-        if (Owners.Add(request.Owner))
-        {
-            var owner = request.Owner;
-            owner.UnloadStarting += () =>
-            {
-                foreach (var item in Requests.Values.Where(r => r.Owner == owner).ToArray())
-                    End(item, AnimationPlaybackStatus.Released);
-                Owners.Remove(owner);
-                return null;
-            };
-        }
+        Watch(request.Owner);
         return new(request.Lease, null);
+    }
+
+    // The step that keeps requests up to date, and the end of a mod's requests when it unloads.
+    private static void Watch(ModContext owner)
+    {
+        _tick ??= ServiceTick.Add("kiln.playeranim runtime", Step);
+        if (!Owners.Add(owner)) return;
+        owner.UnloadStarting += () =>
+        {
+            foreach (var item in Requests.Values.Where(r => r.Owner == owner).ToArray())
+                End(item, AnimationPlaybackStatus.Released);
+            EndGraphInputs(owner);
+            Owners.Remove(owner);
+            return null;
+        };
     }
 
     private static void End(Request request, AnimationPlaybackStatus status)
@@ -173,6 +185,7 @@ public static unsafe partial class ActorAnimations
 
     private static void Step(in TickInfo tick)
     {
+        StepGraphInputs();
         if (Layers.Count == 0) return;
         var table = PlayerAnimNative.Get();
         foreach (var (target, layers) in Layers)

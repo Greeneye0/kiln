@@ -1,1 +1,7 @@
 #nullable enable
+static Kiln.ActorAnimations.GraphInputId(string! name) -> uint
+static Kiln.ActorAnimations.GraphInputOf(Kiln.EntityId actor, uint input) -> float?
+static Kiln.ActorAnimations.GraphStateOf(Kiln.EntityId actor) -> uint?
+static Kiln.ActorAnimations.HoldGraphInput(Kiln.EntityId actor, uint input, float value, int priority = 0) -> Kiln.AnimationRequest!
+static Kiln.ActorAnimations.SetGraphInput(Kiln.AnimationLease! lease, float value) -> bool
+Kiln.AnimationLease.Reason.get -> string?
