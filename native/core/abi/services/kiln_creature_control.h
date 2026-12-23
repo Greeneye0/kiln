@@ -175,8 +175,8 @@ typedef struct KilnGroundDriveCommand {
     float look_x, look_z; /* finite; zero keeps the previous look direction */
     uint32_t jump;       /* 0 or 1: request one jump */
     uint32_t reserved;   /* 0 */
-    float pivot;         /* metres along the body from its middle, + to the front: the point this step's turn goes about;
-                            0: the body's middle, as the game turns it. -100 to 100 */
+    float pivot;         /* metres ahead of the origin between its feet (the z of KilnFlightVelocity.pivot): the point
+                            this step's turn goes about; 0: the origin, as the game turns it. -16 to 16 */
     uint32_t reserved2;  /* 0 */
 } KilnGroundDriveCommand;
 

@@ -21,9 +21,9 @@ public enum GroundGait
 /// <param name="Jump">Requests one jump on a supported body and build.</param>
 public readonly record struct GroundDriveCommand(Vector2 Move, Vector2 Look, GroundGait Gait, bool Jump = false)
 {
-    /// <summary>The point the body turns about, in metres along the body from its middle: negative is behind the middle,
-    /// positive in front of it, 0 (the default) the middle itself, as the game turns every body. From -100 to 100.
-    /// A horse that turns on the spot about its hind legs has its pivot at about -0.8.</summary>
+    /// <summary>The point the body turns about, in metres ahead of its feet (the place of its transform, its middle seen from
+    /// above): negative is behind it, 0 (the default) the feet themselves, as the game turns every body. From -16 to 16, the
+    /// Z of <c>FlightVelocity.Pivot</c>. A horse that turns on the spot about its hind legs has its pivot at about -0.8.</summary>
     /// <remarks>Kiln moves the body with each part of the turn so that this point stays where it is. A wall stops that move
     /// like any other. It doesn't count as walking, neither for the body's animations nor for the other players. The metres
     /// are the world's and don't grow with the body's scale. The pivot holds for this one command, at any speed: give it with
@@ -55,8 +55,8 @@ public static unsafe partial class CreatureControl
     /// <remarks>Read a current snapshot after a lease becomes active. The most recent accepted command for the
     /// body wins. With no refresh, the next update neutralizes movement while that transition still owns input.
     /// Game locomotion can first consume the new input in the following step.</remarks>
-    /// <exception cref="ArgumentException">A direction is non-finite, the gait is invalid, or the pivot isn't between -100
-    /// and 100 metres.</exception>
+    /// <exception cref="ArgumentException">A direction is non-finite, the gait is invalid, or the pivot isn't between -16
+    /// and 16 metres.</exception>
     /// <exception cref="InvalidOperationException">Not on the server tick thread.</exception>
     [TickThreadOnly]
     [RequiresCapability(Caps.Ground)]
@@ -66,8 +66,8 @@ public static unsafe partial class CreatureControl
         if (!float.IsFinite(command.Move.X) || !float.IsFinite(command.Move.Y) ||
             !float.IsFinite(command.Look.X) || !float.IsFinite(command.Look.Y) || !Enum.IsDefined(command.Gait))
             throw new ArgumentException("ground direction must be finite and the gait must be defined", nameof(command));
-        if (!(MathF.Abs(command.Pivot) <= 100))
-            throw new ArgumentException("the pivot must be between -100 and 100 metres along the body", nameof(command));
+        if (!(MathF.Abs(command.Pivot) <= 16))
+            throw new ArgumentException("the pivot of a ground command must be within 16 m of the creature's feet", nameof(command));
         Services.RequireTickThread("CreatureControl.DriveGround");
 
         var table = CreatureControlNative.T;

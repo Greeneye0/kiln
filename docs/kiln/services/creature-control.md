@@ -172,8 +172,8 @@ if (CreatureControl.DriveGround(authority, command) == GroundDriveResult.JumpUna
 
 ### Turn about the hind legs (since 0.2.0-dev.33.28)
 
-The game turns every body about its own middle. `Pivot` names another point: metres along the body, negative behind the
-middle, positive in front of it. A horse that turns on the spot stands on its hind legs and brings the front around:
+The game turns every body about its feet, the point `CurrentTransform` names. `Pivot` names another point: metres ahead of
+them, negative behind, within 16 m. That is the Z of `FlightVelocity.Pivot`. A horse that turns on the spot stands on its hind legs and brings the front around:
 
 ```csharp
 static GroundDriveResult TurnOnTheSpot(ControlLeaseSnapshot authority, Vector2 facing)
@@ -186,14 +186,14 @@ static GroundDriveResult TurnOnTheSpot(ControlLeaseSnapshot authority, Vector2 f
 }
 ```
 
-Send it with every command of the turn; a command without a pivot turns the body about its middle again. Kiln moves the
+Send it with every command of the turn; a command without a pivot turns the body about its feet again. Kiln moves the
 body right after the game turned it, before the game looks for walls, so a wall stops this move like any other. The move
 isn't walking: the creature's animations and the other players see a body that stands. How fast the body turns stays the
 game's (`Look` says where to). It works while the body walks, too.
 
-The body's place does change: the middle goes around the pivot. A mod that works out a speed from two places of the body
+The body's place does change: the feet go around the pivot. A mod that works out a speed from two places of the body
 sees that move. `PivotUnavailable` means that nothing was queued, because this build or this world has no such stage; the
-example then turns about the middle.
+example then turns about the feet.
 
 ## Own a no-AI ground mover
 

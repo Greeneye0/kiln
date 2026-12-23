@@ -12,8 +12,9 @@
 
 namespace kcc {
 
-// Metres, either way: far beyond any body, near enough that one step can't sweep the body across the world.
-constexpr float kMaxPivot = 100;
+// Metres, either way: beyond any body, near enough that one step can't sweep the body across the world. As for a flight's
+// pivot (flight.cpp kFarthestPoint).
+constexpr float kMaxPivot = 16;
 
 void ground_pivot_init(const KilnWorldApi* world, bool layout_ok);
 // Every Pre: the orders of the last step hold in this one. epoch 0: no usable server world.

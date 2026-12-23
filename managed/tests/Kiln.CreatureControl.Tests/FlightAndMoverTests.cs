@@ -249,7 +249,7 @@ public sealed unsafe class FlightAndMoverTests
                 Assert.Throws<ArgumentException>(() => CreatureControl.LandFlight(SampleAuthority, new WorldPosition(double.NaN, 0, 0)));
                 Assert.Throws<ArgumentException>(() => CreatureControl.DriveGround(SampleAuthority, new GroundDriveCommand(new Vector2(float.NaN, 0), Vector2.Zero, GroundGait.Run)));
                 Assert.Throws<ArgumentException>(() => CreatureControl.DriveGround(SampleAuthority, new GroundDriveCommand(Vector2.Zero, Vector2.Zero, (GroundGait)99)));
-                foreach (var pivot in new[] { float.NaN, float.NegativeInfinity, 100.5f })
+                foreach (var pivot in new[] { float.NaN, float.NegativeInfinity, 16.5f, -16.5f })
                     Assert.Throws<ArgumentException>(() => CreatureControl.DriveGround(SampleAuthority, new GroundDriveCommand(Vector2.Zero, Vector2.UnitX, GroundGait.Walk) { Pivot = pivot }));
                 Assert.Throws<ArgumentException>(() => CreatureControl.SpawnGroundMover(Guid.Empty, "Cart", new WorldPosition(0, 0, 0)));
                 Assert.Throws<ArgumentException>(() => CreatureControl.SpawnGroundMover(Guid.NewGuid(), "  ", new WorldPosition(0, 0, 0)));

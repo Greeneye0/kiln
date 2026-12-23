@@ -2530,6 +2530,13 @@ void test_running_take_off() {
     CHECK(body.read_input_world_move().x == 0);  // the held order ended with the attempt
     CHECK(h.emitted.size() == 1);
     CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
+    // A pivot is within 16 m of the feet, as a flight's. A caller from before it sends the shorter command.
+    for (const float pivot : {16.5f, -16.5f, std::nanf("")}) {
+        command.pivot = pivot;
+        CHECK(ground_submit(kOwner, &command, &result) == KILN_ERR_INVALID_ARGUMENT);
+    }
+    command.size = offsetof(KilnGroundDriveCommand, pivot);
+    CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
 }
 
 // The seat orders the creature to stand in every step in which the mod steers. In the step of the take-off that is no
