@@ -46,10 +46,10 @@ public sealed unsafe class CameraFakeTests
     [Fact]
     public void TheTableIsTheHeadersV1()
     {
-        Assert.Equal(424, sizeof(CameraAbi.Request));
+        Assert.Equal(440, sizeof(CameraAbi.Request));
         Assert.Equal(72, sizeof(CameraAbi.Result));
         Assert.Equal(72, sizeof(CameraAbi.Change));
-        Assert.Equal(88, sizeof(CameraAbi.Table));
+        Assert.Equal((112, 24), (sizeof(CameraAbi.Table), sizeof(CameraAbi.Push)));
         Assert.True(T != null);
         Assert.Equal((uint)sizeof(CameraAbi.Table), ((uint*)T)[0]);  // header: size, version
         Assert.Equal(1u, ((uint*)T)[1]);
@@ -131,17 +131,27 @@ public sealed unsafe class CameraFakeTests
                 $"done 999999 ok=0 reason={CameraAbi.UnknownLease} flags=0 rev=0"], Take(tag));
             Assert.Empty(kiln.Camera.Leases);
 
+            // a push is answered in the call: only an applied visual lease of the caller takes one (this one is over)
+            var push = (CameraAbi.Push*)(mem + 1600);
+            var reason = (uint*)(mem + 1664);
+            *push = new CameraAbi.Push { Size = (uint)sizeof(CameraAbi.Push), Y = 0.1f, FallMs = 200 };
+            Assert.Equal(FakeTables.Ok, kiln.Run(() => T->Kick(3, third, push, reason)));
+            Assert.Equal(CameraAbi.UnknownLease, *reason);
+            Assert.Equal(FakeTables.InvalidArgument, kiln.Run(() => T->Kick(3, third, null, reason)));
+
             // a lease the test lets run out ends expired at the next step
             *req = Mode(8, 1);
             Assert.Equal(FakeTables.Ok, kiln.Run(() => T->Apply(5, req, lease, &OnDone, (void*)tag)));
             var fourth = *lease;
             kiln.Step();
             Take(tag);
+            Assert.Equal(FakeTables.Ok, kiln.Run(() => T->Kick(5, fourth, push, reason)));
+            Assert.Equal(CameraAbi.LeaseKind, *reason);
             Assert.True(kiln.Camera.Expire(fourth));
             Assert.False(kiln.Camera.Expire(fourth));
             kiln.Step();
             Assert.Equal([$"change {fourth} kind=3 end={CameraAbi.EndExpired} rev=1"], Take(tag));
-            Assert.Equal("AAAAUUAAAEEEEA", string.Concat(kiln.Camera.Calls.Select(c => c.Kind.ToString()[0])));
+            Assert.Equal("AAAAUUAAAEEEEKAK", string.Concat(kiln.Camera.Calls.Select(c => c.Kind.ToString()[0])));
             Assert.Equal([0u, CameraAbi.AlreadyOwned, CameraAbi.Busy, 0u, CameraAbi.ForeignOwner, 0u, CameraAbi.Busy, CameraAbi.Busy, 0u],
                 kiln.Camera.Calls.Take(9).Select(c => c.Refusal));
 
@@ -149,7 +159,7 @@ public sealed unsafe class CameraFakeTests
             Assert.Equal(FakeTables.Ok, T->Capabilities(CameraAbi.ServerMode, 7, mask));
             Assert.Equal(1ul, *mask);
             Assert.Equal(FakeTables.Ok, T->Capabilities(CameraAbi.Local, 0, mask));
-            Assert.Equal(2ul | 4 | 8 | 16 | CameraAbi.LocalCloser | CameraAbi.LocalMotion, *mask);
+            Assert.Equal(2ul | 4 | 8 | 16 | CameraAbi.LocalCloser | CameraAbi.LocalMotion | CameraAbi.LocalKick | CameraAbi.LocalTilt, *mask);
             kiln.Capabilities.Override(CameraFake.ModeRow, false, "switched off by the test");
             Assert.Equal(FakeTables.Ok, T->Capabilities(CameraAbi.ServerMode, 7, mask));
             Assert.Equal(0ul, *mask);

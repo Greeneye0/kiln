@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
-// KilnCameraMotion's maths without a game or a renderer (motion.h): the speed out of the places a target is drawn at, the
-// rows, the lead, and the soft ways. render_test.cpp has them inside the render transaction.
+// KilnCameraMotion's and KilnCameraTilt's maths without a game or a renderer (motion.h): the speed and the turn out of the
+// places a target is drawn at, the rows, the lead, the lean, the tremble, and the soft ways; and the kicks (kick.h). render_test.cpp has them inside the render transaction.
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
+#include "../kick.h"
 #include "../motion.h"
 
 static int checks;
@@ -124,12 +125,12 @@ void test_soft() {
     int n = 0;
     for (int frame : {2, 10, 50}) {
         MotionState s;
-        follow_motion(&s, m, 0, true);
+        follow_motion(&s, m, {}, 0, true);
         CHECK(near(s.metres, -1) && s.degrees == 0 && length(s.lead) == 0);
         s.velocity = {0, 0, 45};  // from a hover to full speed at once
         double before = s.metres, first = 0, fastest = 0;
         for (int t = frame; t <= 3000; t += frame) {
-            follow_motion(&s, m, frame / 1000.0, false);
+            follow_motion(&s, m, {}, frame / 1000.0, false);
             const double d = s.metres - before;
             if (t == frame) first = d;
             fastest = std::fmax(fastest, d);
@@ -149,13 +150,13 @@ void test_soft() {
     now.speed_ease_ms = now.lead_ease_ms = 0;
     MotionState s;
     s.velocity = {0, -20, 0};
-    follow_motion(&s, now, 0.016, false);
+    follow_motion(&s, now, {}, 0.016, false);
     CHECK(near(s.metres, 0) && near(s.lead, {0, -2.4, 0}, 1e-6));
     now.lead_seconds = -0.1f;
-    follow_motion(&s, now, 0.016, false);
+    follow_motion(&s, now, {}, 0.016, false);
     CHECK(near(s.lead, {0, 2, 0}, 1e-6));
     // nothing asked: nothing, whatever was there before
-    follow_motion(&s, KilnCameraMotion{}, 0.016, false);
+    follow_motion(&s, KilnCameraMotion{}, {}, 0.016, false);
     CHECK(s.metres == 0 && s.degrees == 0 && length(s.lead) == 0);
 }
 
@@ -188,9 +189,126 @@ void test_kept() {
     CHECK(near(camera.follow(q, t, true, now + kMs).metres, -1));
 }
 
+Quat turned(double yaw, double pitch = 0, double roll = 0) {
+    const auto about = [](double degrees, int axis) {
+        Quat q{0, 0, 0, std::cos(radians(degrees) / 2)};
+        (axis == 0 ? q.x : axis == 1 ? q.y : q.z) = std::sin(radians(degrees) / 2);
+        return q;
+    };
+    return mul(about(yaw, 1), mul(about(-pitch, 0), about(roll, 2)));
+}
+
+void test_turn() {
+    // The heading's turn, degrees a second, positive to the target's own right; whatever it does besides
+    const KilnCameraTilt lean{4.0f / 90, 5, 350, 0};
+    for (int frame : {5, 16, 40}) {
+        MotionState s;
+        s.at_ns = 1, look({}, &s.yaw, &s.level);
+        double yaw = 0;
+        const auto turn = [&](double rate, double seconds, double pitch, double roll) {
+            for (double t = 0; t < seconds; t += frame / 1000.0) {
+                yaw += rate * frame / 1000;
+                watch(&s, {}, turned(yaw, pitch, roll * t), s.at_ns + frame * kMs);
+            }
+        };
+        turn(90, 1, 0, 0);
+        CHECK(near(s.turn, 90, 0.1));
+        turn(-200, 1.7, 30, 400);  // round and round, through the back, nose up, rolling
+        CHECK(near(s.turn, -200, 0.1));
+        turn(0, 1, 60, 720);
+        CHECK(near(s.turn, 0, 0.1));
+        turn(90, 1, 80, 0);  // steep: it counts less
+        CHECK(s.turn > 10 && s.turn < 40);
+        turn(90, 1, 88, 0);  // all but straight up: not at all
+        CHECK(near(s.turn, 0, 0.1));
+    }
+    // not a turn: round in one step, or faster than anything turns
+    MotionState s;
+    s.at_ns = 1, look({}, &s.yaw, &s.level);
+    watch(&s, {}, turned(100), s.at_ns + 200 * kMs);
+    CHECK(s.turn == 0);
+    watch(&s, {}, turned(120), s.at_ns + 16 * kMs);
+    CHECK(s.turn == 0);
+    // the lean: to the inside, at most the most, arrived (95 %) after the time that was asked, softly
+    s.turn = 90;
+    double before = 0, first = 0, fastest = 0;
+    for (int t = 2; t <= 350; t += 2) {
+        follow_motion(&s, {}, lean, 0.002, false);
+        const double d = s.tilt - before;
+        if (t == 2) first = d;
+        fastest = std::fmax(fastest, d), before = s.tilt;
+        CHECK(d > 0 && s.tilt < 4);
+    }
+    CHECK(near(s.tilt, 3.8, 0.02) && first < fastest / 10);
+    s.turn = -500;
+    for (int i = 0; i < 1000; ++i) follow_motion(&s, {}, lean, 0.002, false);
+    CHECK(near(s.tilt, -5, 1e-3));
+    // what it does to a picture that looks along the heading, from the side, from the front
+    s.tilt = 5, s.yaw = radians(30);
+    const auto edge = [&](double view) { return rotate(leaned(turned(view), s), {0, 1, 0}); };
+    const Vec3 inside = rotate(turned(30), {1, 0, 0});  // the target's right: where it turns to
+    for (double view : {30.0, 210.0}) CHECK(near(edge(view), Vec3{0, std::cos(radians(5)), 0} + inside * std::sin(radians(5)), 1e-9));
+    CHECK(near(edge(120), {0, 1, 0}, 1e-9));
+    CHECK(near(rotate(leaned(turned(77, 33), s), {0, 0, 1}), rotate(turned(77, 33), {0, 0, 1}), 1e-12));  // the direction stays
+    s.tilt = 0;
+    const Quat q = turned(77, 33);
+    CHECK(leaned(q, s).x == q.x && leaned(q, s).w == q.w);
+}
+
+void test_tremble() {
+    KilnCameraMotion m = air();
+    m.speed_rows[2].tremble_metres = 0.1f, m.tremble_hz = 9;
+    CHECK(near(row_at(m, 32.5).tremble_metres, 0.05, 1e-6) && row_at(m, 20).tremble_metres == 0 && near(row_at(m, 90).tremble_metres, 0.1, 1e-6));
+    MotionState s;
+    s.velocity = {0, 0, 45};
+    double most = 0;
+    for (int i = 0; i < 20000; ++i) {
+        follow_motion(&s, m, {}, 0.001, false);
+        most = std::fmax(most, length(tremble_offset(s)));
+        CHECK(length(tremble_offset(s)) <= s.tremble + 1e-12);
+    }
+    CHECK(near(s.tremble, 0.1, 1e-6) && most > 0.06);
+    s.tremble = 0;
+    CHECK(length(tremble_offset(s)) == 0);
+}
+
+void test_kicks() {
+    KilnCameraKick k{sizeof(KilnCameraKick), {0, -0.3f, 0}, 100, 400};
+    CHECK(valid_kick(&k) && !valid_kick(nullptr));
+    const auto bad = [&](void (*change)(KilnCameraKick&)) {
+        KilnCameraKick b = k;
+        change(b);
+        return !valid_kick(&b);
+    };
+    CHECK(bad([](KilnCameraKick& b) { b.size = 0; }) && bad([](KilnCameraKick& b) { b.metres[2] = NAN; }) && bad([](KilnCameraKick& b) { b.metres[0] = INFINITY; }));
+    CHECK(bad([](KilnCameraKick& b) { b.metres[0] = 2e6f; }) && bad([](KilnCameraKick& b) { b.rise_ms = b.fall_ms = 0; }));
+    CHECK(bad([](KilnCameraKick& b) { b.rise_ms = 0xffffffffu, b.fall_ms = 2; }) && bad([](KilnCameraKick& b) { b.fall_ms = KILN_CAMERA_MAX_DURATION_MS; }));
+    Kicks all;
+    bool running = false;
+    const int64_t t0 = 1000 * kMs;
+    CHECK(all.add(7, k, t0));
+    CHECK(near(all.offset(7, t0, &running), {}) && running);
+    CHECK(near(all.offset(7, t0 + 50 * kMs, &running), {0, -0.15, 0}, 1e-6) && near(all.offset(7, t0 + 100 * kMs, &running), {0, -0.3, 0}, 1e-6));
+    CHECK(near(all.offset(7, t0 + 300 * kMs, &running), {0, -0.15, 0}, 1e-6) && running);
+    CHECK(near(all.offset(7, t0 + 500 * kMs, &running), {}) && !running);
+    CHECK(near(all.offset(8, t0 + 50 * kMs, &running), {}) && !running);  // another lease's
+    CHECK(near(all.offset(7, t0 - 1, &running), {}));                     // a clock that went back
+    k.rise_ms = 0;
+    CHECK(all.add(7, k, t0 + 100 * kMs) && near(all.offset(7, t0 + 100 * kMs, &running), {0, -0.6, 0}, 1e-6));
+    k.rise_ms = 100, k.fall_ms = 0;
+    CHECK(all.add(8, k, t0) && near(all.offset(8, t0 + 99 * kMs, &running), {0, -0.3, 0}, 1e-3) && near(all.offset(8, t0 + 100 * kMs, &running), {}));
+    // full, and room again when they are over
+    while (all.n < KILN_CAMERA_MAX_KICKS) CHECK(all.add(9, k, t0));
+    CHECK(!all.add(9, k, t0 + 50 * kMs) && all.n == KILN_CAMERA_MAX_KICKS);
+    CHECK(all.add(9, k, t0 + 200 * kMs) && all.n == 3);
+}
+
 }  // namespace
 
 int main() {
+    test_turn();
+    test_tremble();
+    test_kicks();
     test_rows();
     test_velocity();
     test_leaps();

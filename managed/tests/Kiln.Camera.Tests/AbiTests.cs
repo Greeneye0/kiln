@@ -20,12 +20,13 @@ public sealed unsafe class AbiTests
         Assert.Equal(16, sizeof(CameraNative.Shake));
         Assert.Equal(16, sizeof(CameraNative.Closer));
         Assert.Equal((16, 280), (sizeof(CameraNative.SpeedRow), sizeof(CameraNative.Motion)));
-        Assert.Equal(424, sizeof(CameraNative.Request));
+        Assert.Equal((16, 24), (sizeof(CameraNative.Tilt), sizeof(CameraNative.KickPush)));
+        Assert.Equal(440, sizeof(CameraNative.Request));
         Assert.Equal(72, sizeof(CameraNative.Result));
         Assert.Equal(72, sizeof(CameraNative.Change));
-        Assert.Equal(104, sizeof(CameraNative.Visual));
-        Assert.Equal(88, sizeof(CameraNative.Table));
-        Assert.Equal(32, sizeof(CameraNative.Transport));
+        Assert.Equal(128, sizeof(CameraNative.Visual));
+        Assert.Equal(112, sizeof(CameraNative.Table));
+        Assert.Equal(40, sizeof(CameraNative.Transport));
         CameraNative.Request r = default;
         var start = (byte*)&r;
         Assert.Equal(32, (int)((byte*)&r.Priority - start));
@@ -36,12 +37,19 @@ public sealed unsafe class AbiTests
         Assert.Equal(120, (int)((byte*)&r.Keys - start));
         Assert.Equal(128, (int)((byte*)&r.Closer - start));   // since 0.2.0-dev.33.28: after the released 128 bytes
         Assert.Equal((144, 24), ((int)((byte*)&r.Motion - start), (int)((byte*)&r.Motion.Rows - (byte*)&r.Motion)));
+        Assert.Equal(424, (int)((byte*)&r.Tilt - start));
         CameraNative.Result result = default;
         Assert.Equal(56, (int)((byte*)&result.Reason - (byte*)&result));
         CameraNative.Visual visual = default;
         Assert.Equal(80, (int)((byte*)&visual.FovRadians - (byte*)&visual));
         Assert.Equal(96, (int)((byte*)&visual.HeldCloserMetres - (byte*)&visual));   // after the released 96 bytes
         Assert.Equal(100, (int)((byte*)&visual.TargetSpeed - (byte*)&visual));
+        Assert.Equal((104, 108, 112), ((int)((byte*)&visual.TargetTurnRate - (byte*)&visual), (int)((byte*)&visual.TiltDegrees - (byte*)&visual), (int)((byte*)&visual.KickX - (byte*)&visual)));
+        // the entries this Kiln added: lease_info and leases_of keep the places they have in 1.0, the push comes behind them
+        CameraNative.Table table = default;
+        Assert.Equal((88, 96, 104), ((int)((byte*)&table.LeaseInfo - (byte*)&table), (int)((byte*)&table.LeasesOf - (byte*)&table), (int)((byte*)&table.Kick - (byte*)&table)));
+        CameraNative.Transport transport = default;
+        Assert.Equal(32, (int)((byte*)&transport.Kick - (byte*)&transport));
     }
 
     private static string Header()
@@ -103,6 +111,9 @@ public sealed unsafe class AbiTests
         Assert.Equal(h["CAP_RESOURCE_PROFILE"], (long)CameraCapability.ResourceProfile);
         Assert.Equal(h["CAP_LOCAL_CLOSER"], (long)CameraCapability.LocalCloser);
         Assert.Equal((h["CAP_LOCAL_MOTION"], h["CAP_LOCAL_MOTION"]), ((long)CameraCapability.LocalMotion, (long)CameraWireAbi.CapLocalMotion));
+        Assert.Equal((h["CAP_LOCAL_KICK"], h["CAP_LOCAL_KICK"]), ((long)CameraCapability.LocalKick, (long)CameraWireAbi.CapLocalKick));
+        Assert.Equal((h["CAP_LOCAL_TILT"], h["CAP_LOCAL_TILT"]), ((long)CameraCapability.LocalTilt, (long)CameraWireAbi.CapLocalTilt));
+        Assert.Equal(int.Parse(Regex.Match(Header(), @"#define\s+KILN_CAMERA_MAX_KICKS\s+(\d+)u").Groups[1].Value), CameraNative.MaxKicks);
         var rows = int.Parse(Regex.Match(Header(), @"#define\s+KILN_CAMERA_MAX_SPEED_ROWS\s+(\d+)u").Groups[1].Value);
         Assert.Equal((rows, rows), (CameraNative.MaxSpeedRows, CameraWireAbi.MaxSpeedRows));
         Assert.Equal((h["SERVER_MODE"], h["LOCAL_VISUAL"], h["REMOTE_VISUAL"]), ((long)CameraEndpoint.ServerMode, (long)CameraEndpoint.Local, (long)CameraEndpoint.Remote));

@@ -37,8 +37,13 @@ const Sample* usable_sample(const Sample* t, uint32_t epoch, int64_t now) {
 }
 
 constexpr uint64_t kLocalBits = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE |
-                                KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION;
+                                KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_KICK | KILN_CAMERA_CAP_LOCAL_TILT;
 constexpr uint32_t kGraveyardMax = 64;
+
+bool in_world(const Vec3& p) {
+    int64_t f;
+    return metres_to_fixed(p.x, &f) && metres_to_fixed(p.y, &f) && metres_to_fixed(p.z, &f);
+}
 
 }  // namespace
 
@@ -52,7 +57,7 @@ uint64_t LocalBackend::caps() const {
     if (fe && fe == frames_->epoch()) bits &= ~KILN_CAMERA_CAP_LOCAL_PROFILE;
     // staying clear of rock and going by the target's movement are parts of the follow profile
     if (closer_faulted()) bits &= ~KILN_CAMERA_CAP_LOCAL_CLOSER;
-    if (!(bits & KILN_CAMERA_CAP_LOCAL_PROFILE)) bits &= ~(KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION);
+    if (!(bits & KILN_CAMERA_CAP_LOCAL_PROFILE)) bits &= ~(KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT);
     return bits;
 }
 
@@ -149,6 +154,15 @@ void LocalBackend::drop(KilnCameraLease lease) {
     if (changed) publish_mail();
 }
 
+uint32_t LocalBackend::kick(KilnOwner, KilnCameraLease lease, const KilnCameraKick& kick) {
+    if (!(caps() & KILN_CAMERA_CAP_LOCAL_KICK)) return KILN_CAMERA_REASON_CLIENT_CAPABILITY;
+    std::lock_guard<std::mutex> lock(m_);
+    if (!(active_ && active_->lease == lease) && !(staged_ && staged_->lease == lease)) return KILN_CAMERA_REASON_UNKNOWN_LEASE;
+    if (!kicks_.add(lease, kick, clock_->now_ns())) return KILN_CAMERA_REASON_BUSY;
+    publish_mail();
+    return KILN_CAMERA_REASON_NONE;
+}
+
 void LocalBackend::world_stopped(uint32_t epoch) {
     (void)epoch;
     frames_->world_stopping();  // the render path compares a plan's epoch with this: nothing of that world is written
@@ -167,6 +181,7 @@ void LocalBackend::publish_mail() {
     std::lock_guard<std::mutex> lock(mail_m_);
     mail_active_ = active_;
     mail_staged_ = staged_;
+    mail_kicks_ = kicks_;
     mail_gen_ = mail_count_;
 }
 
@@ -363,9 +378,7 @@ bool LocalBackend::safe(const Output& o) {
     if (o.fov && !lens_ok(o.view.fov)) return false;
     if (!o.pose) return true;
     Quat q = o.view.rotation;
-    if (!finite(o.view.position) || !engine_unit(&q)) return false;
-    int64_t f;
-    return metres_to_fixed(o.view.position.x, &f) && metres_to_fixed(o.view.position.y, &f) && metres_to_fixed(o.view.position.z, &f);
+    return finite(o.view.position) && engine_unit(&q) && in_world(o.view.position);
 }
 
 LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural, bool natural_had_override, const SampleSet& samples, int64_t now,
@@ -399,7 +412,17 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
     if (!t0) t0 = p.restart || !p.t0_ns ? now : p.t0_ns;
     const double elapsed = static_cast<double>(now - t0) / 1e6;
 
-    out->pose = p.pose();
+    bool kicked = false;
+    const Vec3 kick = r_kicks_.offset(p.lease, now, &kicked);
+    out->kick = {};
+    out->pose = p.pose() || kicked;  // a lens alone moves nothing but then
+    // one that would leave the world is not shown: never the reason why a lease ends
+    const auto pushed = [&](View v) {
+        const Vec3 to = v.position + rotate(v.rotation, kick);
+        if (kicked && in_world(to)) v.position = to, out->kick = kick;
+        return v;
+    };
+    if (!p.pose()) r.from.position = natural.position, r.from.rotation = natural.rotation;
     // a view that opened with the speed blends back to the game's own lens too, not only its place
     const bool closes = r.from_opened && now - r.commit_ns < static_cast<int64_t>(q.blend_in_ms) * 1'000'000;
     out->opened = (p.opens() || closes) && (r_caps_ & KILN_CAMERA_CAP_LOCAL_FOV);
@@ -443,6 +466,10 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
         }
         // the view it leaves moves with its target: it stays clear of rock on the way too (the game's own does by itself)
         View left = r.release_from;
+        if (!p.pose()) {
+            const View at = pushed(natural);
+            left.position = at.position, left.rotation = at.rotation;
+        }
         // and moves with its turning point when that meets rock on the way
         if (out->closer.on && began) r.release_shift = out->closer.state.shift;
         if (out->closer.on) r.release_moved = out->closer.state.shift - r.release_shift;
@@ -484,6 +511,9 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             out->closer = closer_.turn(q, t->entity, pt, &pivot, &a.position, out->motion.lead, natural_had_override, now);
             if (first) r.opens = q.blend_in_ms && out->closer.fresh;
             a.position = a.position + out->motion.lead + out->closer.state.shift;
+            // it leans and trembles about where it is; where it looks stays (after the pivot above, which reads its rotation)
+            a.rotation = leaned(a.rotation, out->motion);
+            a.position = a.position + rotate(a.rotation, tremble_offset(out->motion));
             if (!r.from_hold.entity) r.from_hold = hold_on(*t);
             carry(&r.from, &r.from_hold, t);
             out->hold = r.from_hold;
@@ -492,6 +522,7 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             // after the path, the profile or the game's pose; Q stays
             a.position = a.position + rotate(a.rotation, shake_offset(q.shake, elapsed, q.duration_ms));
         }
+        a = pushed(a);
         if (q.lens_source == KILN_CAMERA_LENS_CONSTANT) a.fov = radians(q.fov_y_degrees);
         if (p.opens()) a.fov = std::clamp(a.fov + radians(out->motion.degrees), radians(1), radians(179));
         const double in_w = blend_in_weight(static_cast<double>(now - r.commit_ns) / 1e6, q.blend_in_ms);
@@ -528,6 +559,7 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
     if (mail_m_.try_lock()) {
         if (mail_gen_ != r_gen_) {
             std::shared_ptr<Plan> a = mail_active_, s = mail_staged_;
+            r_kicks_ = mail_kicks_;
             const uint64_t g = mail_gen_;
             mail_m_.unlock();
             r_active_.swap(a);
@@ -682,6 +714,9 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
     ex.gen = shown->gen;
     ex.held = static_cast<float>(out.held);
     ex.target_speed = static_cast<float>(length(out.motion.velocity));
+    ex.target_turn = static_cast<float>(out.motion.turn);
+    ex.tilt = static_cast<float>(out.motion.tilt);
+    ex.kick[0] = static_cast<float>(out.kick.x), ex.kick[1] = static_cast<float>(out.kick.y), ex.kick[2] = static_cast<float>(out.kick.z);
     if (out.pose) {
         EnginePose w = np;  // the scale and what follows the 52 value bytes stay the game's
         Quat q = out.view.rotation;

@@ -47,6 +47,15 @@ public enum CameraCapability : ulong
     /// not set. Since 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     LocalMotion = 1 << 10,
+    /// <summary><c>camera.local_kick</c>: a short push of the view (<see cref="Camera.Kick"/>). Without it nothing happens, and
+    /// the answer says so. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    LocalKick = 1 << 11,
+    /// <summary><c>camera.local_tilt</c>: a follow profile whose picture leans into its target's turns
+    /// (<see cref="CameraProfile.Tilt"/>) and trembles with its speed (<see cref="CameraSpeedRow.TrembleMetres"/>). Without it
+    /// the profile works as if they were not set. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    LocalTilt = 1 << 12,
 }
 
 /// <summary>What a request may touch besides the picture.</summary>
@@ -285,7 +294,13 @@ public sealed record CameraCloser
 /// <param name="AddDegrees">Added to the vertical field of view (the request's <see cref="CameraLens"/>, or the game's
 /// own); negative: narrower. The lens stays inside 1 to 179 degrees. Needs <see cref="CameraCapability.LocalFov"/>.</param>
 [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
-public sealed record CameraSpeedRow(float MetresPerSecond, float AddMetres = 0, float AddDegrees = 0);
+public sealed record CameraSpeedRow(float MetresPerSecond, float AddMetres = 0, float AddDegrees = 0)
+{
+    /// <summary>How far the camera trembles at that speed, in metres: 0 or more, and never further than this from its place. It
+    /// trembles <see cref="CameraProfile.TrembleHz"/> times a second in its own axes; the view's direction does not change.
+    /// 0 unless set: still. Needs <see cref="CameraCapability.LocalTilt"/>. Since 0.2.0-dev.33.28.</summary>
+    public float TrembleMetres { get; init; }
+}
 
 /// <summary>The point a follow camera turns around runs ahead of its target along the flight: by the target's velocity
 /// times <see cref="Seconds"/>, at most <see cref="MostMetres"/>. In a dive the ground comes into the picture. The view's
@@ -300,6 +315,23 @@ public sealed record CameraLead
     /// <summary>How long a change takes, in whole milliseconds: after about this time it has arrived, softly at both ends.
     /// 800 ms unless set.</summary>
     public TimeSpan Ease { get; init; } = TimeSpan.FromMilliseconds(800);
+}
+
+/// <summary>The picture leans into the turns of a follow camera's target: by <see cref="DegreesPerTurnRate"/> for each degree
+/// a second its heading turns, at most <see cref="MostDegrees"/>, always to the inside of the turn. Only the heading counts,
+/// seen from above: never the target's own lean, so a barrel roll or a loop leans nothing. Seen from the side it leans less, from
+/// the front the other way round. The view's direction does not change. Since 0.2.0-dev.33.28.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+public sealed record CameraTilt
+{
+    /// <summary>Degrees of lean for each degree a second of turning; negative: to the outside. 4/90 unless set: 4 degrees when
+    /// the target turns by 90 degrees a second.</summary>
+    public float DegreesPerTurnRate { get; init; } = 4f / 90f;
+    /// <summary>Never more than this, in degrees. 5 unless set.</summary>
+    public float MostDegrees { get; init; } = 5f;
+    /// <summary>How long a change takes, in whole milliseconds: after about this time it has arrived, softly at both ends.
+    /// 350 ms unless set.</summary>
+    public TimeSpan Ease { get; init; } = TimeSpan.FromMilliseconds(350);
 }
 
 /// <summary>A camera that follows an entity at a fixed distance.</summary>
@@ -340,6 +372,15 @@ public sealed record CameraProfile(EntityId Follow, float Distance, Vector3 Offs
     /// 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public CameraLead? Lead { get; init; }
+
+    /// <summary>The picture leans into the target's turns; null: it stays upright. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public CameraTilt? Tilt { get; init; }
+
+    /// <summary>How many times a second the camera trembles where a row of <see cref="BySpeed"/> says so
+    /// (<see cref="CameraSpeedRow.TrembleMetres"/>): 0 or more. 9 unless set. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public float TrembleHz { get; init; } = 9f;
 }
 
 /// <summary>A shake that moves the camera without turning it. Equal seeds give equal shakes.</summary>
@@ -430,6 +471,22 @@ public sealed partial record CameraVisualSnapshot(CameraPose Pose, float FieldOf
     /// <see cref="CameraProfile.BySpeed"/> goes by. Since 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public float TargetSpeed { get; init; }
+
+    /// <summary>How fast the heading of that target turns in this frame, as the camera sees it: degrees a second, smoothed over
+    /// about 0.1 s; positive: toward its own +X side. 0 without a follow profile. This is what <see cref="CameraProfile.Tilt"/>
+    /// goes by. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public float TargetTurnRate { get; init; }
+
+    /// <summary>How far <see cref="CameraProfile.Tilt"/> leans the picture in this frame, in degrees, with the sign of
+    /// <see cref="TargetTurnRate"/>; 0: upright. It is part of <see cref="Pose"/> already. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public float TiltDegrees { get; init; }
+
+    /// <summary>What <see cref="Camera.Kick"/> adds to the camera's place in this frame, in metres in the camera's own axes
+    /// (+X, +Y up, +Z forward). It is part of <see cref="Pose"/> already. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public Vector3 KickMetres { get; init; }
 }
 
 /// <summary>A world point on the screen.</summary>

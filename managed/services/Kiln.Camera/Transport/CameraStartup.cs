@@ -137,6 +137,7 @@ namespace Kiln.CameraTransport
                 Submit = &OnSubmit,
                 Caps = &OnCaps,
                 Retire = &OnRetire,
+                Kick = &OnKick,
             };
             return t->BindTransport(owner, &table);  // copied by kiln.camera
         }
@@ -222,6 +223,22 @@ namespace Kiln.CameraTransport
             }
         }
 
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static int OnKick(ulong author, ulong lease, CameraNative.KickPush* kick, uint* reason)
+        {
+            try
+            {
+                if (kick == null || reason == null || lease == 0) return CameraNative.InvalidArgument;
+                if (Host is not { } host) return CameraNative.Unavailable;
+                *reason = host.Kick(author, lease, new WireKick(kick->X, kick->Y, kick->Z, kick->RiseMs, kick->FallMs));
+                return CameraNative.Ok;
+            }
+            catch
+            {
+                return CameraNative.Unavailable;  // never unwind into native code
+            }
+        }
+
         private static void CallDone(nint fn, nint user, TransportResult r, uint player)
         {
             var text = r.Diagnostic is { Length: > 0 } d ? Encoding.UTF8.GetBytes(d) : [];
@@ -286,12 +303,15 @@ namespace Kiln.CameraTransport
             var closer = profile && q->Profile.Collision == CameraNative.CollisionCloser;
             var motion = profile ? q->Motion : default;
             var rows = new WireSpeedRow[Math.Min(motion.SpeedRowCount, (uint)CameraWireAbi.MaxSpeedRows)];
-            for (var i = 0; i < rows.Length; i++) rows[i] = new WireSpeedRow(motion.Rows[i].Speed, motion.Rows[i].Metres, motion.Rows[i].Degrees);
+            for (var i = 0; i < rows.Length; i++) rows[i] = new WireSpeedRow(motion.Rows[i].Speed, motion.Rows[i].Metres, motion.Rows[i].Degrees, motion.Rows[i].TrembleMetres);
             var moves = rows.Length > 0 || motion.LeadSeconds != 0;   // native leaves a lead of nothing out
+            var tilt = profile ? q->Tilt : default;                   // and a tilt of nothing, and a tremble nobody asks for
+            var feels = tilt.DegreesPerTurnRate != 0 || rows.Any(row => row.Tremble != 0);
             return new CameraWireRequest
             {
                 SpeedRows = rows, SpeedEaseMs = motion.SpeedEaseMs, LeadSeconds = motion.LeadSeconds, LeadMostMetres = motion.LeadMostMetres, LeadEaseMs = motion.LeadEaseMs,
-                Parts = q->Parts | (moves ? CameraWireAbi.PartMotion : 0), InputPolicy = (byte)q->InputPolicy, DurationMs = q->DurationMs, BlendInMs = q->BlendInMs, BlendOutMs = q->BlendOutMs,
+                TiltPerRate = tilt.DegreesPerTurnRate, TiltMost = tilt.MostDegrees, TiltEaseMs = tilt.EaseMs, TrembleHz = motion.TrembleHz,
+                Parts = q->Parts | (moves ? CameraWireAbi.PartMotion : 0) | (feels ? CameraWireAbi.PartTilt : 0), InputPolicy = (byte)q->InputPolicy, DurationMs = q->DurationMs, BlendInMs = q->BlendInMs, BlendOutMs = q->BlendOutMs,
                 Priority = q->Priority, LensSource = (byte)q->LensSource, CameraId = q->CameraId, Transition = q->Transition,
                 FollowEntity = profile ? q->Profile.Follow : 0, RotationMode = profile ? (byte)q->Profile.RotationMode : (byte)0,
                 Collision = profile ? (byte)q->Profile.Collision : (byte)0, Distance = profile ? q->Profile.Distance : 0,
@@ -317,7 +337,7 @@ namespace Kiln.CameraTransport
             }
             var q = new CameraNative.Request
             {
-                Size = (uint)sizeof(CameraNative.Request), Parts = r.Parts & ~CameraWireAbi.PartMotion, Endpoint = CameraNative.EndpointLocal, Player = 0, InputPolicy = r.InputPolicy,
+                Size = (uint)sizeof(CameraNative.Request), Parts = r.Parts & ~(CameraWireAbi.PartMotion | CameraWireAbi.PartTilt), Endpoint = CameraNative.EndpointLocal, Player = 0, InputPolicy = r.InputPolicy,
                 DurationMs = r.DurationMs, BlendInMs = r.BlendInMs, BlendOutMs = r.BlendOutMs, Priority = r.Priority, LensSource = r.LensSource,
                 FovDegrees = r.FovDegrees, CameraId = r.CameraId, Transition = r.Transition, KeyCount = (uint)r.Keys.Length,
             };
@@ -343,8 +363,10 @@ namespace Kiln.CameraTransport
                 q.Motion.LeadSeconds = r.LeadSeconds;
                 q.Motion.LeadMostMetres = r.LeadMostMetres;
                 q.Motion.LeadEaseMs = r.LeadEaseMs;
+                q.Motion.TrembleHz = r.TrembleHz;
+                q.Tilt = new CameraNative.Tilt { DegreesPerTurnRate = r.TiltPerRate, MostDegrees = r.TiltMost, EaseMs = r.TiltEaseMs };
                 for (var i = 0; i < r.SpeedRows.Length; i++)
-                    q.Motion.Rows[i] = new CameraNative.SpeedRow { Speed = r.SpeedRows[i].Speed, Metres = r.SpeedRows[i].Metres, Degrees = r.SpeedRows[i].Degrees };
+                    q.Motion.Rows[i] = new CameraNative.SpeedRow { Speed = r.SpeedRows[i].Speed, Metres = r.SpeedRows[i].Metres, Degrees = r.SpeedRows[i].Degrees, TrembleMetres = r.SpeedRows[i].Tremble };
             }
             if (r.Has(CameraWireAbi.PartShake))
                 q.Shake = new CameraNative.Shake { Amplitude = r.Amplitude, Frequency = r.Frequency, FalloffMs = r.FalloffMs, Seed = r.Seed };
@@ -402,6 +424,15 @@ namespace Kiln.CameraTransport
         {
             var t = CameraNative.T;
             return t == null ? CameraNative.Unavailable : t->End(owner, lease, &CameraBridgeStartup.OnLocalDone, (void*)key);
+        }
+
+        public void Kick(ulong owner, ulong lease, in WireKick kick)
+        {
+            var t = CameraNative.T;
+            if (t == null) return;
+            var k = new CameraNative.KickPush { Size = (uint)sizeof(CameraNative.KickPush), X = kick.X, Y = kick.Y, Z = kick.Z, RiseMs = kick.RiseMs, FallMs = kick.FallMs };
+            uint reason = 0;
+            t->Kick(owner, lease, &k, &reason);
         }
     }
 

@@ -1,1 +1,4 @@
 #nullable enable
+Kiln.TestKit.FakeCameraCall.KickMetres.get -> System.Numerics.Vector3
+Kiln.TestKit.FakeCameraCall.KickMetres.init -> void
+Kiln.TestKit.FakeCameraCallKind.Kick = 3 -> Kiln.TestKit.FakeCameraCallKind

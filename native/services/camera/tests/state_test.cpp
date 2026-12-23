@@ -106,6 +106,11 @@ struct FakeBackend : Backend {
         return release_now;
     }
     void drop(KilnCameraLease lease) override { calls.push_back("drop " + std::to_string(lease)); }
+    uint32_t kick(KilnOwner owner, KilnCameraLease lease, const KilnCameraKick& k) override {
+        calls.push_back("kick " + std::to_string(owner) + " " + std::to_string(lease) + " " + std::to_string(k.rise_ms));
+        return kick_reason;
+    }
+    uint32_t kick_reason = 0;
     void world_stopped(uint32_t epoch) override { calls.push_back("world_stopped " + std::to_string(epoch)); }
 };
 
@@ -917,6 +922,51 @@ void test_backend_ends() {
     CHECK(t.core.live_leases() == 1);
 }
 
+// ---- kicks: at once, for the owner's visual lease only; nothing waits, nothing is answered ------------------------------
+
+void test_kick() {
+    Rig t;
+    t.watch();
+    const KilnCameraKick k{sizeof(KilnCameraKick), {0, -0.2f, 0}, 80, 300};
+    uint32_t why = 99;
+    KilnCameraLease lens = 0;
+    CHECK(t.apply(kOwnerA, lens_request(), &lens, kA) == KILN_OK);
+    CHECK(t.core.kick(kOwnerA, lens, &k, &why, kOnClient) == KILN_OK && why == 0);  // before its first frame: the backend's to say
+    CHECK(t.core.committed(lens, 1, 5));
+    t.core.pre(kClient);
+    g_log.clear(), t.local.calls.clear();
+    const uint32_t waits = t.core.pending();
+    CHECK(t.core.kick(kOwnerA, lens, &k, &why, kOnClient) == KILN_OK && why == 0);
+    CHECK((t.local.calls == std::vector<std::string>{"kick 11 " + std::to_string(lens) + " 80"}));
+    t.local.kick_reason = KILN_CAMERA_REASON_BUSY;
+    CHECK(t.core.kick(kOwnerA, lens, &k, &why, kOnClient) == KILN_OK && why == KILN_CAMERA_REASON_BUSY);
+    t.core.pre(kClient);
+    CHECK(g_log.empty() && t.core.pending() == waits && t.core.active_revision(lens) == 1);
+    // whose it is not, what is no view, what is not there
+    t.local.calls.clear();
+    CHECK(t.core.kick(kOwnerB, lens, &k, &why, kOnClient) == KILN_OK && why == KILN_CAMERA_REASON_FOREIGN_OWNER);
+    CHECK(t.core.kick(kOwnerA, 9999, &k, &why, kOnClient) == KILN_OK && why == KILN_CAMERA_REASON_UNKNOWN_LEASE);
+    const KilnCameraLease mode = t.applied(kOwnerA, 5, 0, kA);
+    CHECK(t.core.kick(kOwnerA, mode, &k, &why, kOnServer) == KILN_OK && why == KILN_CAMERA_REASON_LEASE_KIND);
+    CHECK(t.core.kick(kOwnerA, lens, &k, &why, kOnServer) == KILN_ERR_WRONG_THREAD);
+    // malformed
+    KilnCameraKick bad = k;
+    bad.metres[1] = NAN;
+    CHECK(t.core.kick(kOwnerA, lens, &bad, &why, kOnClient) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(t.core.kick(kOwnerA, lens, nullptr, &why, kOnClient) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(t.core.kick(kOwnerA, lens, &k, nullptr, kOnClient) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(t.core.kick(0, lens, &k, &why, kOnClient) == KILN_ERR_INVALID_ARGUMENT && t.core.kick(kOwnerA, 0, &k, &why, kOnClient) == KILN_ERR_INVALID_ARGUMENT);
+    // one that is ending has no view to push any more; nor has a mod that is gone
+    t.local.release_now = false;
+    CHECK(t.end(kOwnerA, lens, kA) == KILN_OK);
+    CHECK(t.core.kick(kOwnerA, lens, &k, &why, kOnClient) == KILN_OK && why == KILN_CAMERA_REASON_UNKNOWN_LEASE);
+    t.core.owner_retiring(kOwnerA);
+    CHECK(t.core.kick(kOwnerA, lens, &k, &why, kOnClient) == KILN_ERR_REVOKED);
+    t.core.set_writes(false);
+    CHECK(t.core.kick(kOwnerB, lens, &k, &why, kOnClient) == KILN_ERR_UNAVAILABLE);
+    for (const std::string& c : t.local.calls) CHECK(c.rfind("kick", 0) != 0);
+}
+
 // ---- the queue ---------------------------------------------------------------------------------------------------------
 
 void test_queue_64_backpressure() {
@@ -1166,6 +1216,7 @@ int main() {
     test_end_waits_for_the_release();
     test_end_cancels_pending_work();
     test_backend_ends();
+    test_kick();
     test_queue_64_backpressure();
     test_owner_retiring_cancels_its_work();
     test_owner_zero_writes_are_refused();

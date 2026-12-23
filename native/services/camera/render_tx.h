@@ -40,6 +40,7 @@
 
 #include "closer.h"
 #include "follow_hold.h"
+#include "kick.h"
 #include "motion.h"
 #include "profile.h"
 #include "sampler.h"
@@ -153,6 +154,7 @@ public:
     void cancel_update(KilnCameraLease lease, uint64_t revision) override;
     bool release(KilnCameraLease lease, uint64_t revision) override;
     void drop(KilnCameraLease lease) override;
+    uint32_t kick(KilnOwner owner, KilnCameraLease lease, const KilnCameraKick& kick) override;
     void world_stopped(uint32_t epoch) override;
 
     // The client Pre, after the sampler and before Core::pre(kClient). True: caps() changed (a fault, a new world).
@@ -222,6 +224,7 @@ private:
         CloserCamera::Frame closer;      // what COLLISION_CLOSER did with it
         double held = 0;                 //   and how much nearer than asked it is drawn (metres)
         MotionState motion;              // what the target's own movement did with it
+        Vec3 kick;                       // what kicks add to it (the camera's axes)
     };
     struct Report {
         enum Kind { Committed, Rejected, Ended, Released } kind = Committed;
@@ -266,15 +269,18 @@ private:
     uint64_t outcome_cursor_ = 0;
     uint64_t reported_caps_ = 0;
     uint32_t epoch_ = 0;
+    Kicks kicks_;
 
     // the mailbox
     std::mutex mail_m_;
     uint64_t mail_gen_ = 0;
     std::shared_ptr<Plan> mail_active_, mail_staged_;
+    Kicks mail_kicks_;
     std::atomic<uint64_t> adopted_gen_{0};
 
     // the render path
     std::shared_ptr<Plan> r_active_, r_staged_;
+    Kicks r_kicks_;
     uint64_t r_gen_ = 0;
     Run run_active_, run_staged_;
     uint32_t last_epoch_ = 0;

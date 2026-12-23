@@ -1590,6 +1590,7 @@ constexpr uint64_t kCloser = kAllLocal | KILN_CAMERA_CAP_LOCAL_CLOSER;
 struct CloserRig : Rig {
     VoxelWorld world_cells;
     Vec3 creature{100, 50, 100};
+    Quat facing{};
     explicit CloserRig(uint64_t serving = kCloser) : Rig(serving) {
         backend.set_voxels(&world_cells);
         move(creature);
@@ -1597,7 +1598,7 @@ struct CloserRig : Rig {
     }
     void move(const Vec3& at) {
         creature = at;
-        source.put(5, at.x, at.y, at.z);
+        source.put(5, at.x, at.y, at.z, facing);
     }
     KilnCameraRequest follow(float distance = 8, uint32_t in_ms = 0, uint32_t out_ms = 0) {
         KilnCameraRequest q = lens(0, 60000);
@@ -2651,11 +2652,339 @@ void test_motion_compatibility() {
     refused([](KilnCameraMotion& m) { m.speed_rows[2].speed = INFINITY; });
     refused([](KilnCameraMotion& m) { m.speed_rows[2].metres = NAN; });
     refused([](KilnCameraMotion& m) { m.speed_rows[2].degrees = -INFINITY; });
-    refused([](KilnCameraMotion& m) { m.speed_rows[0].reserved = 1; });
-    refused([](KilnCameraMotion& m) { m.reserved = 1; });
+    refused([](KilnCameraMotion& m) { m.speed_rows[0].tremble_metres = -0.1f; });
+    refused([](KilnCameraMotion& m) { m.speed_rows[0].tremble_metres = NAN; });
+    refused([](KilnCameraMotion& m) { m.tremble_hz = -1; });
+    refused([](KilnCameraMotion& m) { m.tremble_hz = INFINITY; });
     refused([](KilnCameraMotion& m) { m.lead_seconds = NAN; });
     refused([](KilnCameraMotion& m) { m.lead_most_metres = -1; });
     refused([](KilnCameraMotion& m) { m.lead_most_metres = INFINITY; });
+}
+
+// ---- tilt, tremble and kicks -------------------------------------------------------------------------------------------
+
+constexpr uint64_t kFeel = kMotion | KILN_CAMERA_CAP_LOCAL_TILT | KILN_CAMERA_CAP_LOCAL_KICK;
+Quat about_y(double degrees) { return {0, std::sin(radians(degrees) / 2), 0, std::cos(radians(degrees) / 2)}; }
+Quat about_x(double degrees) { return {std::sin(radians(degrees) / 2), 0, 0, std::cos(radians(degrees) / 2)}; }
+Quat about_z(double degrees) { return {0, 0, std::sin(radians(degrees) / 2), std::cos(radians(degrees) / 2)}; }
+
+struct FeelRig : MotionRig {
+    explicit FeelRig(uint64_t serving = kFeel) : MotionRig(serving) {}
+    KilnCameraRequest leaning(uint32_t in_ms = 0, uint32_t out_ms = 0) {
+        KilnCameraRequest q = air(false, false, in_ms, out_ms);
+        q.tilt = KilnCameraTilt{4.0f / 90, 5, 350, 0};
+        return q;
+    }
+    KilnCameraRequest trembling(float metres = 0.05f) {
+        KilnCameraRequest q = air(true, false);
+        q.motion.speed_rows[1] = {40, 0, 0, 0};
+        q.motion.speed_rows[2] = {45, 0, 0, metres};
+        q.motion.speed_rows[0] = {0, 0, 0, 0};
+        q.motion.tremble_hz = 9;
+        return q;
+    }
+    Quat rotation() const {
+        const EnginePose p = pose();
+        return {p.rotation[0], p.rotation[1], p.rotation[2], p.rotation[3]};
+    }
+    // How far the picture leans to its right (a level view), and whether it still looks where the player does.
+    double lean() const {
+        CHECK(length(rotate(rotation(), {0, 0, 1}) - rotate(look, {0, 0, 1})) < 1e-6);
+        return -std::asin(std::clamp(rotate(rotation(), {1, 0, 0}).y, -1.0, 1.0)) * 180 / kPi;
+    }
+    // One frame of flight at `speed` toward `heading` (degrees), standing as `extra` says on top of it.
+    void head(double heading, double speed, const Quat& extra = {}) {
+        facing = mul(about_y(heading), extra);
+        velocity = rotate(about_y(heading), {0, 0, speed});
+        fly();
+    }
+    KilnCameraVisual visual() const {
+        KilnCameraVisual v{};
+        v.size = sizeof v;
+        CHECK(frames.get_visual(&v) == 0);
+        return v;
+    }
+    uint32_t kick(KilnCameraLease lease, const Vec3& m, uint32_t rise, uint32_t fall, KilnOwner owner = 30) {
+        const KilnCameraKick k{sizeof(KilnCameraKick), {static_cast<float>(m.x), static_cast<float>(m.y), static_cast<float>(m.z)}, rise, fall};
+        uint32_t why = 99;
+        CHECK(core.kick(owner, lease, &k, &why, kOnClient) == KILN_OK);
+        return why;
+    }
+};
+
+void test_tilt() {
+    FeelRig g;
+    g.show(g.leaning());
+    for (int i = 0; i < 60; ++i) g.head(0, 24);
+    CHECK(near(g.lean(), 0, 1e-9));
+    // a turn to its right at 90 degrees a second, the player's view behind it: 4 degrees to the right, softly
+    double yaw = 0, before = 0;
+    const auto turn = [&](double seconds, double rate, double most) {  // `most`: degrees in one frame
+        for (double t = 0; t < seconds; t += 0.016) {
+            yaw += rate * 0.016;
+            g.look = about_y(yaw);
+            g.head(yaw, 24);
+            CHECK(std::fabs(g.lean() - before) < most);
+            before = g.lean();
+        }
+    };
+    turn(0.1, 90, 0.25);
+    CHECK(before > 0 && before < 1);
+    turn(2, 90, 0.25);
+    CHECK(near(before, 4, 0.02) && near(g.visual().target_turn_rate, 90, 0.5) && near(g.visual().tilt_degrees, 4, 0.02));
+    turn(1.5, -90, 0.5);  // 8 degrees over
+    CHECK(near(before, -4, 0.05) && g.visual().tilt_degrees < 0);
+    // never more than the most, however sharp
+    turn(1.5, 300, 0.75);
+    CHECK(near(before, 5, 0.01));
+    // straight on: level again
+    turn(1.2, 0, 0.3);
+    CHECK(near(before, 0, 0.01));
+    // the player looks somewhere else: from the side it leans less, from the front the other way round
+    for (double off : {60.0, 90.0, 180.0}) {
+        for (double t = 0; t < 2; t += 0.016) {
+            yaw += 90 * 0.016;
+            g.look = about_y(yaw + off);
+            g.head(yaw, 24);
+        }
+        CHECK(near(g.lean(), 4 * std::cos(radians(off)), 0.03));
+    }
+}
+
+void test_tilt_not_from_a_roll() {
+    FeelRig g;
+    g.show(g.leaning());
+    // a barrel roll, a leaned glide and a bank: the heading does not turn, and the picture stays level
+    for (int i = 0; i < 300; ++i) {
+        g.head(20, 30, about_z(i * 6.0));
+        CHECK(near(g.lean(), 0, 0.001));
+    }
+    for (int i = 0; i < 120; ++i) g.head(20, 30, mul(about_x(25), about_z(70)));
+    CHECK(near(g.lean(), 0, 0.01));
+    // a loop: straight up and over the back; and one that is a little askew
+    for (double askew : {0.0, 3.0})
+        for (int i = 0; i < 260; ++i) {
+            const Quat over = mul(about_z(askew), about_x(-i * 0.016 * 90));
+            g.facing = mul(about_y(20), over);
+            g.velocity = rotate(g.facing, {0, 0, 30});
+            g.fly();
+            CHECK(std::fabs(g.lean()) < (askew == 0 ? 0.01 : 1.6));
+        }
+    // set down facing the other way, and turned round on the spot: no turn was flown
+    for (int i = 0; i < 100; ++i) g.head(20, 0);
+    g.move(g.creature + Vec3{300, 0, 0});
+    for (int i = 0; i < 40; ++i) {
+        g.head(170, 0);
+        CHECK(near(g.lean(), 0, 0.001));
+    }
+    for (int i = 0; i < 40; ++i) {
+        g.head(20, 0);
+        CHECK(near(g.lean(), 0, 0.001));
+    }
+}
+
+void test_tilt_blends_and_compatibility() {
+    FeelRig g;
+    double yaw = 0, before = 0;
+    const auto turning = [&](double seconds) {
+        for (double t = 0; t < seconds; t += 0.016) {
+            yaw += 1.44;
+            g.look = {};
+            g.facing = about_y(yaw);
+            g.velocity = {};
+            g.fly();
+            CHECK(std::fabs(g.lean() - before) < 0.6);
+            before = g.lean();
+        }
+    };
+    // in, and out to the game's own level view in the middle of a turn
+    Result r;
+    const KilnCameraLease lease = g.apply(30, g.leaning(500, 500), &r);
+    turning(0.1);
+    CHECK(r.seen && r.r.ok);
+    yaw = -90, turning(1);  // it comes round to where the view looks
+    CHECK(std::fabs(before) > 3);
+    CHECK(g.core.end(30, lease, &on_done, &r, kOnClient) == KILN_OK);
+    turning(0.6);
+    CHECK(g.pose_is_stock() && g.visual().tilt_degrees == 0);
+    // a caller older than it says nothing of it; and numbers that are none
+    KilnCameraRequest q = g.leaning();
+    q.size = offsetof(KilnCameraRequest, tilt);
+    g.show(q);
+    turning(1);
+    CHECK(near(before, 0, 1e-9));
+    KilnCameraLease none = 0;
+    const auto refused = [&](void (*change)(KilnCameraTilt&)) {
+        KilnCameraRequest b = g.leaning();
+        b.priority = 9;
+        change(b.tilt);
+        CHECK(g.core.apply(30, &b, &none, nullptr, nullptr, kOnClient) == KILN_ERR_INVALID_ARGUMENT);
+    };
+    refused([](KilnCameraTilt& t) { t.degrees_per_turn_rate = NAN; });
+    refused([](KilnCameraTilt& t) { t.most_degrees = -1; });
+    refused([](KilnCameraTilt& t) { t.most_degrees = INFINITY; });
+    refused([](KilnCameraTilt& t) { t.reserved = 1; });
+    // the bits: tilt with the profile's, kicks with the place's
+    uint64_t bits = 0;
+    CHECK(g.core.capabilities(KILN_CAMERA_LOCAL_VISUAL, 0, &bits) == KILN_OK && (bits & kFeel) == kFeel);
+    FeelRig p(kFeel & ~KILN_CAMERA_CAP_LOCAL_PROFILE);
+    CHECK(p.core.capabilities(KILN_CAMERA_LOCAL_VISUAL, 0, &bits) == KILN_OK && !(bits & KILN_CAMERA_CAP_LOCAL_TILT) && (bits & KILN_CAMERA_CAP_LOCAL_KICK));
+}
+
+void test_tremble() {
+    FeelRig g;
+    g.show(g.trembling());
+    // slower than its row: not a hair
+    g.velocity = {0, 0, 39};
+    g.fly_for(1.5);
+    CHECK(near(g.arm(), {0, 0, -8}, 1e-5));
+    // at full speed: never further than asked, on every axis, and the view's direction stays
+    g.velocity = {0, 0, 45};
+    g.fly_for(2);
+    double most = 0;
+    Vec3 sum, squares, before = g.arm();
+    constexpr int kFrames = 1000;
+    for (int i = 0; i < kFrames; ++i) {
+        g.fly();
+        const Vec3 off = g.arm() - Vec3{0, 0, -8};
+        CHECK(length(off) < 0.0501 && length(g.arm() - before) < 0.05);
+        CHECK(near(g.lean(), 0, 1e-9));
+        before = g.arm(), most = std::fmax(most, length(off)), sum = sum + off;
+        squares = squares + Vec3{off.x * off.x, off.y * off.y, off.z * off.z};
+    }
+    CHECK(most > 0.025 && length(sum) / kFrames < 0.003);
+    for (double axis : {squares.x, squares.y, squares.z}) CHECK(std::sqrt(axis / kFrames) > 0.01);
+    // and it is over with the speed
+    g.velocity = {0, 0, 10};
+    g.fly_for(2);
+    CHECK(near(g.arm(), {0, 0, -8}, 1e-4));
+    // against a wall: never into it
+    FeelRig w;
+    w.world_cells.at = [](double x, double, double) { return x > 100.5 ? kWall : kAir; };
+    KilnCameraRequest q = w.trembling(0.6f);
+    q.profile.collision_policy = KILN_CAMERA_COLLISION_CLOSER;
+    w.show(q);
+    w.velocity = {0, 0, 45};
+    for (int i = 0; i < 400; ++i) {
+        w.fly();
+        CHECK(w.solid(w.position()) < 0.5 && w.position().x < 100.5);
+    }
+}
+
+void test_kick() {
+    FeelRig g;
+    KilnCameraRequest q = g.air(false, false);
+    q.duration_ms = 3000;
+    const KilnCameraLease lease = g.show(q);
+    // down 0.3 m in 100 ms and back in 400: softly, and over by itself
+    const auto push = [&](int frames, const Vec3& to) {
+        double most = 0;
+        for (int i = 0; i < frames; ++i) {
+            const Vec3 before = g.arm();
+            g.fly(10);
+            CHECK(length(g.arm() - before) < 0.05);
+            const Vec3 off = g.arm() - Vec3{0, 0, -8};
+            CHECK(length(off - to * (length(off) / length(to))) < 1e-5);
+            const KilnCameraVisual v = g.visual();
+            CHECK(near(Vec3{v.kick_metres[0], v.kick_metres[1], v.kick_metres[2]}, off, 1e-5));
+            most = std::fmax(most, length(off));
+        }
+        return most;
+    };
+    CHECK(g.kick(lease, {0, -0.3, 0}, 100, 400) == 0);
+    CHECK(near(push(10, {0, -0.3, 0}), 0.3, 1e-5) && near(push(30, {0, -0.3, 0}), 0.3, 0.02));
+    push(12, {0, -0.3, 0});
+    CHECK(near(g.arm(), {0, 0, -8}, 1e-6));
+    // in the camera's axes: its right, whatever way it looks
+    g.look = about_y(90);
+    g.fly(10);
+    CHECK(g.kick(lease, {0.2, 0, 0}, 50, 100) == 0);
+    for (int i = 0; i < 5; ++i) g.fly(10);
+    CHECK(near(g.arm(), {-8, 0, -0.2}, 1e-5));
+    g.fly_for(0.2);
+    g.look = {};
+    // two at once add up, and an update leaves them running
+    g.fly(10);
+    CHECK(g.kick(lease, {0, 0.1, 0}, 40, 200) == 0 && g.kick(lease, {0, 0, 0.2}, 40, 200) == 0);
+    for (int i = 0; i < 2; ++i) g.fly(10);
+    Result r;
+    CHECK(g.core.update(30, lease, KILN_CAMERA_PRESERVE_TIMELINE, &q, &on_done, &r, kOnClient) == KILN_OK);
+    for (int i = 0; i < 2; ++i) g.fly(10);
+    CHECK(r.seen && r.r.ok && near(g.arm(), {0, 0.1, -7.8}, 1e-5));
+    // at once, held by nothing, and gone at once
+    g.fly_for(0.3);
+    CHECK(g.kick(lease, {0, 0.5, 0}, 0, 100) == 0);
+    g.fly(1);
+    CHECK(near(g.arm().y, 0.5, 0.01));
+    g.fly_for(0.2);
+    // one that would leave the world is not shown, and the lease lives on
+    CHECK(g.kick(lease, {1000000, 0, 0}, 1, 100) == 0);
+    g.fly(1);  // all of it now
+    CHECK(near(g.arm(), {0, 0, -8}, 1e-6) && g.visual().kick_metres[0] == 0 && g.core.live_leases() == 1);
+    // the lease's clock went on all the time: over after its own 3 s
+    int frames = 0;
+    while (g.core.live_leases() && frames < 1000) g.fly(10), ++frames;
+    CHECK(frames > 100 && frames < 200 && g.pose_is_stock());
+    CHECK(g.kick(lease, {0, 1, 0}, 100, 100) == KILN_CAMERA_REASON_UNKNOWN_LEASE);
+}
+
+void test_kick_edges() {
+    // a camera that only has a lens: the kick is added to the game's own view, which moves on; then the pose is the game's
+    FeelRig g;
+    KilnCameraRequest q = g.lens(50, 60000);
+    q.blend_in_ms = 200, q.blend_out_ms = 300;
+    const KilnCameraLease lens = g.show(q);
+    g.velocity = {0, 0, 20};
+    g.fly_for(0.05);
+    CHECK(g.pose_is_stock());
+    CHECK(g.kick(lens, {0, 0.4, 0}, 100, 300) == 0);
+    const auto above = [&] {
+        g.fly(10);
+        const Vec3 off = g.position() - Vec3{fixed_to_metres(g.stock.position[0]), fixed_to_metres(g.stock.position[1]), fixed_to_metres(g.stock.position[2])};
+        CHECK(near(off.x, 0, 1e-6) && near(off.z, 0, 1e-6));
+        return off.y;
+    };
+    for (int i = 0; i < 10; ++i) above();
+    CHECK(near(above(), 0.4, 0.03));
+    // its End in the middle: both go softly, and stay with the game's view
+    CHECK(g.core.end(30, lens, nullptr, nullptr, kOnClient) == KILN_OK);
+    double before = above();
+    for (int i = 0; i < 40; ++i) {
+        const double now = above();
+        CHECK(std::fabs(now - before) < 0.03);
+        before = now;
+    }
+    CHECK(g.pose_is_stock() && g.fov_reg == kNaturalFov && g.core.live_leases() == 0);
+    // against a wall: never into it
+    FeelRig w;
+    w.world_cells.at = [](double, double y, double) { return y > 52 ? kWall : kAir; };
+    q = w.follow();
+    KilnCameraLease lease = w.show(q);
+    CHECK(w.kick(lease, {0, 3, 0}, 100, 500) == 0);
+    for (int i = 0; i < 60; ++i) {
+        w.fly(10);
+        CHECK(w.solid(w.position()) < 0.5);
+    }
+    w.fly_for(2);  // the ceiling had pulled it in: it goes back within its 600 ms, as ever
+    CHECK(near(w.arm(), {0, 0, -8}, 1e-5) && w.held() == 0);
+    // no more than there is room for; there is again when they are over
+    for (uint32_t i = 0; i < KILN_CAMERA_MAX_KICKS; ++i) CHECK(w.kick(lease, {0, 0.01, 0}, 50, 50) == 0);
+    CHECK(w.kick(lease, {0, 0.01, 0}, 50, 50) == KILN_CAMERA_REASON_BUSY);
+    w.fly_for(0.12);
+    CHECK(w.kick(lease, {0, 0.01, 0}, 50, 50) == 0);
+    // another mod takes the camera over: the kicks were the old lease's
+    CHECK(w.kick(lease, {0, -1, 0}, 100, 5000) == 0);
+    w.fly_for(0.1);
+    q = w.follow();
+    q.priority = 1;
+    w.show(q, 31);
+    w.fly(10);
+    CHECK(near(w.arm(), {0, 0, -8}, 1e-5) && w.visual().kick_metres[1] == 0);
+    CHECK(w.kick(lease, {0, 1, 0}, 100, 100) == KILN_CAMERA_REASON_UNKNOWN_LEASE);
+    // a game whose camera's place cannot be written
+    FeelRig n(kFeel & ~KILN_CAMERA_CAP_LOCAL_KICK);
+    lease = n.show(n.follow());
+    CHECK(n.kick(lease, {0, 1, 0}, 100, 100) == KILN_CAMERA_REASON_CLIENT_CAPABILITY);
 }
 
 }  // namespace
@@ -2696,6 +3025,12 @@ int main(int argc, char** argv) {
                  {"motion_blends", test_motion_blends_and_takeover},
                  {"motion_rock", test_motion_and_rock},
                  {"motion_compat", test_motion_compatibility},
+                 {"tilt", test_tilt},
+                 {"tilt_roll", test_tilt_not_from_a_roll},
+                 {"tilt_blends", test_tilt_blends_and_compatibility},
+                 {"tremble", test_tremble},
+                 {"kick", test_kick},
+                 {"kick_edges", test_kick_edges},
                  {"pre_teardown", test_follow_pre_teardown},
                  {"expired_staged", test_expired_staged_follow},
                  {"follow_transitions", test_follow_transitions_late_join_and_teardown}};

@@ -84,19 +84,21 @@ internal static class CameraJson
 
     private static CameraProfile ReadProfile(JsonElement p)
     {
-        Fields(p, "profile", "follow", "distance", "offsetLocal", "offsetWorldY", "rotationMode", "rotation", "collision", "closer", "bySpeed", "speedEase", "lead");
+        Fields(p, "profile", "follow", "distance", "offsetLocal", "offsetWorldY", "rotationMode", "rotation", "collision", "closer", "bySpeed", "speedEase", "lead", "tilt", "trembleHz");
         return new CameraProfile(Entity(Required(p, "follow")), Float(Required(p, "distance")), Vector(Required(p, "offsetLocal")),
             Optional(p, "offsetWorldY", Float, 0f), Optional(p, "rotationMode", Name<CameraRotationMode>, CameraRotationMode.FreeOrbit),
             MaybeValue(p, "rotation", Rotation), Optional(p, "collision", Name<CameraCollisionPolicy>, CameraCollisionPolicy.None))
         {
             Closer = Maybe(p, "closer", ReadCloser),
             BySpeed = Maybe(p, "bySpeed", ReadBySpeed),
-            SpeedEase = Optional(p, "speedEase", Time, SpeedEaseAbsent),
+            SpeedEase = Optional(p, "speedEase", Time, Absent.SpeedEase),
             Lead = Maybe(p, "lead", ReadLead),
+            Tilt = Maybe(p, "tilt", ReadTilt),
+            TrembleHz = Optional(p, "trembleHz", Float, Absent.TrembleHz),
         };
     }
 
-    private static readonly TimeSpan SpeedEaseAbsent = new CameraProfile(default, 0, default).SpeedEase;
+    private static readonly CameraProfile Absent = new(default, 0, default);
 
     private static IReadOnlyList<CameraSpeedRow> ReadBySpeed(JsonElement rows)
     {
@@ -105,8 +107,8 @@ internal static class CameraJson
         var list = new List<CameraSpeedRow>(rows.GetArrayLength());
         foreach (var row in rows.EnumerateArray())
         {
-            Fields(row, "bySpeed row", "metresPerSecond", "addMetres", "addDegrees");
-            list.Add(new CameraSpeedRow(Float(Required(row, "metresPerSecond")), Optional(row, "addMetres", Float, 0f), Optional(row, "addDegrees", Float, 0f)));
+            Fields(row, "bySpeed row", "metresPerSecond", "addMetres", "addDegrees", "trembleMetres");
+            list.Add(new CameraSpeedRow(Float(Required(row, "metresPerSecond")), Optional(row, "addMetres", Float, 0f), Optional(row, "addDegrees", Float, 0f)) { TrembleMetres = Optional(row, "trembleMetres", Float, 0f) });
         }
         return list;
     }
@@ -119,6 +121,17 @@ internal static class CameraJson
         {
             Seconds = Optional(l, "seconds", Float, absent.Seconds), MostMetres = Optional(l, "mostMetres", Float, absent.MostMetres),
             Ease = Optional(l, "ease", Time, absent.Ease),
+        };
+    }
+
+    private static CameraTilt ReadTilt(JsonElement t)
+    {
+        Fields(t, "tilt", "degreesPerTurnRate", "mostDegrees", "ease");
+        var absent = new CameraTilt();
+        return new CameraTilt
+        {
+            DegreesPerTurnRate = Optional(t, "degreesPerTurnRate", Float, absent.DegreesPerTurnRate), MostDegrees = Optional(t, "mostDegrees", Float, absent.MostDegrees),
+            Ease = Optional(t, "ease", Time, absent.Ease),
         };
     }
 
@@ -254,11 +267,12 @@ internal static class CameraJson
                         w.WriteNumber("metresPerSecond", row.MetresPerSecond);
                         w.WriteNumber("addMetres", row.AddMetres);
                         w.WriteNumber("addDegrees", row.AddDegrees);
+                        if (row.TrembleMetres != 0f) w.WriteNumber("trembleMetres", row.TrembleMetres);
                         w.WriteEndObject();
                     }
                     w.WriteEndArray();
                 }
-                if (p.SpeedEase != SpeedEaseAbsent) w.WriteNumber("speedEase", Ms(p.SpeedEase));
+                if (p.SpeedEase != Absent.SpeedEase) w.WriteNumber("speedEase", Ms(p.SpeedEase));
                 if (p.Lead is { } lead)
                 {
                     w.WriteStartObject("lead");
@@ -267,6 +281,15 @@ internal static class CameraJson
                     w.WriteNumber("ease", Ms(lead.Ease));
                     w.WriteEndObject();
                 }
+                if (p.Tilt is { } tilt)
+                {
+                    w.WriteStartObject("tilt");
+                    w.WriteNumber("degreesPerTurnRate", tilt.DegreesPerTurnRate);
+                    w.WriteNumber("mostDegrees", tilt.MostDegrees);
+                    w.WriteNumber("ease", Ms(tilt.Ease));
+                    w.WriteEndObject();
+                }
+                if (p.TrembleHz != Absent.TrembleHz) w.WriteNumber("trembleHz", p.TrembleHz);
                 w.WriteEndObject();
             }
             if (r.Path is { } path)

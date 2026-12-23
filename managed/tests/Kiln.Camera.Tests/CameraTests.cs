@@ -66,6 +66,7 @@ public sealed class CameraTests
                      () => Camera.SetLocal(mode),
                      () => Camera.Update(lease, mode),
                      () => Camera.End(lease),
+                     () => Task.FromResult(Camera.Kick(lease, Vector3.UnitY, TimeSpan.Zero, TimeSpan.FromSeconds(1))),
                  })
         {
             var e = Assert.Throws<InvalidOperationException>(() => Sync0(kiln, call));
@@ -220,18 +221,22 @@ public sealed class CameraTests
         kiln.Capabilities.ClearOverride("camera.local_pose");
         kiln.Capabilities.ClearOverride("camera.local_profile");
         const CameraCapability parts = CameraCapability.LocalPose | CameraCapability.LocalFov | CameraCapability.LocalProfile | CameraCapability.LocalShake;
-        Assert.Equal(parts | CameraCapability.LocalCloser | CameraCapability.LocalMotion, kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.Local)));
-        // a follow camera that comes closer or goes by its target's movement needs no row of its own: without it the profile works
+        Assert.Equal(parts | CameraCapability.LocalCloser | CameraCapability.LocalMotion | CameraCapability.LocalTilt | CameraCapability.LocalKick, kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.Local)));
+        // a follow camera that comes closer, goes by its target's movement, leans or trembles needs no row of its own: without it the profile works
         // as before, and the bit says so
         kiln.Capabilities.Override("camera.local_closer", false, "switched off by the test");
         kiln.Capabilities.Override("camera.local_motion", false, "switched off by the test");
+        kiln.Capabilities.Override("camera.local_tilt", false, "switched off by the test");
+        kiln.Capabilities.Override("camera.local_kick", false, "switched off by the test");
         Assert.Equal(parts, kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.Local)));
-        var closer = follow with { Profile = follow.Profile! with { Collision = CameraCollisionPolicy.Closer, BySpeed = [new(20), new(45, 2.5f, 14)], Lead = new() } };
+        var closer = follow with { Profile = follow.Profile! with { Collision = CameraCollisionPolicy.Closer, BySpeed = [new(20), new(45, 2.5f, 14) { TrembleMetres = 0.03f }], Lead = new(), Tilt = new() } };
         var held = kiln.As(mod, () => Camera.Update(lens.Result.Lease, closer));
         kiln.Step();
         Assert.True(held.Result.Ok);
         kiln.Capabilities.ClearOverride("camera.local_closer");
         kiln.Capabilities.ClearOverride("camera.local_motion");
+        kiln.Capabilities.ClearOverride("camera.local_tilt");
+        kiln.Capabilities.ClearOverride("camera.local_kick");
         Assert.Equal(CameraCapability.ServerMode, kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.ServerMode)));
         Assert.Throws<ArgumentException>(() => kiln.Run(() => Camera.GetCapabilities((CameraEndpoint)9)));
 
@@ -413,6 +418,93 @@ public sealed class CameraTests
         var end = kiln.As(mod, () => Camera.End(ok.Result.Lease));
         kiln.Step();
         Assert.True(end.Result.Ok);
+    }
+
+    // 0.2.0-dev.33.28
+    [Fact]
+    public void A_push_is_answered_in_the_call_and_leaves_the_lease_as_it_is()
+    {
+        using var kiln = Started(out var mod);
+        var seen = new List<CameraChange>();
+        Action<CameraChange> handler = seen.Add;
+        var up = new Vector3(0, 0.12f, -0.05f);
+        CameraResult Kick(CameraLease lease, ModHandle? by = null) => kiln.As(by ?? mod, () => Camera.Kick(lease, up, TimeSpan.FromMilliseconds(80), TimeSpan.FromMilliseconds(220)));
+        var set = kiln.As(mod, () => Camera.SetLocal(Lens()));
+        var early = new CameraLease(kiln.Camera.Calls[^1].Lease, CameraEndpoint.Local, EntityId.None, 1);
+        Assert.Equal((false, CameraReason.UnknownLease), (Kick(early).Ok, Kick(early).ReasonCode));   // not applied yet
+        kiln.Step();
+        var lease = set.Result.Lease;
+        kiln.Run(() => Camera.Changed += handler);
+        try
+        {
+            var r = Kick(lease);
+            Assert.Null(r.Reason);
+            Assert.Equal((true, CameraReason.None, lease, 0ul, CameraCommitScope.None), (r.Ok, r.ReasonCode, r.Lease, r.Revision, r.CommitScope));
+            var call = kiln.Camera.Calls[^1];
+            Assert.Equal((FakeCameraCallKind.Kick, lease.Value, 2u, up, 300u, 0u), (call.Kind, call.Lease, call.Endpoint, call.KickMetres, call.DurationMs, call.Refusal));
+            Assert.True(Kick(lease).Ok && Kick(lease).Ok);   // they add up: the service's business
+            kiln.Step(3);
+            Assert.Empty(seen);                              // no revision, no change
+            Assert.Equal(lease.Value, Assert.Single(kiln.Camera.Leases));
+        }
+        finally
+        {
+            kiln.Run(() => Camera.Changed -= handler);
+        }
+        // another mod's lease, and one that is over
+        var other = kiln.Load<CameraProbeMod>(new ModManifest("camera-probe-2"));
+        kiln.Step();
+        var foreign = Kick(lease, other);
+        Assert.Equal((false, CameraReason.ForeignOwner), (foreign.Ok, foreign.ReasonCode));
+        Assert.NotNull(foreign.Reason);
+        kiln.As(mod, () => Camera.End(lease));
+        kiln.Step();
+        Assert.Equal((false, CameraReason.UnknownLease), (Kick(lease).Ok, Kick(lease).ReasonCode));
+        // a mode lock has no view of its own
+        var mode = kiln.As(mod, () => Camera.SetMode(Player, CameraMode.PlayerCameraSitting, Minute));
+        kiln.Step();
+        Assert.Equal((false, CameraReason.LeaseKind), (Kick(mode.Result.Lease).Ok, Kick(mode.Result.Lease).ReasonCode));
+    }
+
+    [Fact]
+    public void A_wrong_push_throws_before_the_service_is_asked_and_a_local_one_needs_its_row()
+    {
+        using var kiln = Started(out var mod);
+        var set = kiln.As(mod, () => Camera.SetLocal(Lens()));
+        kiln.Step();
+        var lease = set.Result.Lease;
+        var calls = kiln.Camera.Calls.Count;
+        void No<T>(Vector3 metres, double rises, double falls, CameraLease of) where T : Exception =>
+            Assert.Throws<T>(() => { kiln.As(mod, () => Camera.Kick(of, metres, TimeSpan.FromMilliseconds(rises), TimeSpan.FromMilliseconds(falls))); });
+        No<ArgumentException>(Vector3.UnitY, 1, 1, default);                         // no lease at all
+        No<ArgumentException>(new Vector3(0, float.NaN, 0), 1, 1, lease);
+        No<ArgumentException>(Vector3.UnitY, 0, 0, lease);
+        No<ArgumentException>(Vector3.UnitY, -1, 1, lease);
+        kiln.Capabilities.Override("camera.local_kick", false, "switched off by the test");
+        Assert.Equal("camera.local_kick", Assert.Throws<KilnUnavailableException>(() => { kiln.As(mod, () => Camera.Kick(lease, Vector3.UnitY, TimeSpan.Zero, TimeSpan.FromSeconds(1))); }).Capability);
+        Assert.Equal(calls, kiln.Camera.Calls.Count);
+    }
+
+    [Fact]
+    public void A_servers_push_goes_only_to_a_client_that_knows_it()
+    {
+        using var kiln = Started(out var mod);
+        const ulong older = (ulong)(CameraCapability.LocalPose | CameraCapability.LocalFov | CameraCapability.LocalProfile | CameraCapability.LocalShake);
+        foreach (var knows in new[] { false, true })
+        {
+            kiln.Camera.KilnClient(Player, knows ? older | (ulong)CameraCapability.LocalKick : older);
+            Assert.Equal(knows, kiln.Run(() => Camera.GetCapabilities(CameraEndpoint.Remote, Player)).HasFlag(CameraCapability.LocalKick));
+            var set = kiln.As(mod, () => Camera.Set(Player, Lens()));
+            kiln.Step();
+            Assert.True(set.Result.Ok);
+            // the row of this machine's own client says nothing about the player's
+            kiln.Capabilities.Override("camera.local_kick", false, "switched off by the test");
+            var r = kiln.As(mod, () => Camera.Kick(set.Result.Lease, Vector3.UnitZ, TimeSpan.Zero, TimeSpan.FromSeconds(1)));
+            Assert.Equal((knows, knows ? CameraReason.None : CameraReason.ClientCapability), (r.Ok, r.ReasonCode));
+            kiln.Capabilities.ClearOverride("camera.local_kick");
+            kiln.As(mod, () => Camera.End(set.Result.Lease));
+            kiln.Step();
+        }
     }
 
     // review S8 S1: Camera.Set needs camera.server_mode (a mode lock) or camera.remote (visual parts, also for the host's

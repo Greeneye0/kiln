@@ -413,8 +413,8 @@ uint64_t local_bits() {
 }
 
 // what goes with the follow profile: without its target's position there is nothing to keep clear of rock, and no speed
-constexpr uint64_t kFollow = KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION;
-constexpr uint64_t kWrites = KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_SHAKE | kFollow;
+constexpr uint64_t kFollow = KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_TILT;
+constexpr uint64_t kWrites = KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_SHAKE | KILN_CAMERA_CAP_LOCAL_KICK | kFollow;
 
 }  // namespace
 
@@ -494,7 +494,7 @@ int main(int argc, char** argv) {
         CHECK(hooks.empty());
         CHECK(local_bits() == 0);
         const uint32_t reason = scenario == "no-mid2" ? KILN_CAP_REASON_SERVICE_OLDER : KILN_CAP_REASON_SYMBOL_MISSING;
-        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer", "camera.local_motion", "camera.rendered_snapshot"}) unavailable(r, reason);
+        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer", "camera.local_motion", "camera.local_tilt", "camera.local_kick", "camera.rendered_snapshot"}) unavailable(r, reason);
         v.size = sizeof v;
         CHECK(camera->get_visual(&v, &why) == KILN_ERR_UNAVAILABLE);
         std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
@@ -503,7 +503,7 @@ int main(int argc, char** argv) {
     if (scenario == "no-capture") {
         CHECK(hooks.size() == 1 && hooks[0].at == kSelectAt);
         CHECK(local_bits() == 0);
-        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer", "camera.local_motion", "camera.rendered_snapshot"})
+        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer", "camera.local_motion", "camera.local_tilt", "camera.local_kick", "camera.rendered_snapshot"})
             unavailable(r, KILN_CAP_REASON_SYMBOL_MISSING, "camera/VisualFrameReady");
         std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
         return 0;
@@ -520,7 +520,7 @@ int main(int argc, char** argv) {
         KilnCameraLease lease = 0;
         CHECK(camera->apply(kAuthor, &q, &lease, &on_done, &d) == KILN_ERR_UNAVAILABLE && !lease);
         CHECK(local_bits() == KILN_CAMERA_CAP_RENDERED_SNAPSHOT);
-        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer", "camera.local_motion"})
+        for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_closer", "camera.local_motion", "camera.local_tilt", "camera.local_kick"})
             unavailable(r, scenario == "no-client" ? KILN_CAP_REASON_SERVICE_MISSING : KILN_CAP_REASON_SERVICE_OLDER, "kiln.client");
         std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
         return 0;
@@ -530,17 +530,18 @@ int main(int argc, char** argv) {
         if (scenario == "bad-reflection") {
             // a path and a shake read no position: only the follow profile needs the sampler
             CHECK(local_bits() == ((kWrites & ~kFollow) | KILN_CAMERA_CAP_RENDERED_SNAPSHOT));
-            for (const char* r : {"camera.local_profile", "camera.local_closer", "camera.local_motion"}) unavailable(r, KILN_CAP_REASON_SYMBOL_MISSING, "RenderTransform");
+            for (const char* r : {"camera.local_profile", "camera.local_closer", "camera.local_motion", "camera.local_tilt"}) unavailable(r, KILN_CAP_REASON_SYMBOL_MISSING, "RenderTransform");
             for (const char* r : {"camera.local_pose", "camera.local_shake"}) available(r);
         } else {
-            CHECK(local_bits() == (kWrites & ~KILN_CAMERA_CAP_LOCAL_POSE) + KILN_CAMERA_CAP_RENDERED_SNAPSHOT);
-            unavailable("camera.local_pose", KILN_CAP_REASON_SYMBOL_MISSING, "camera.local_pose");
+            // no place of the camera to write: no push either
+            CHECK(local_bits() == (kWrites & ~(KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_KICK)) + KILN_CAMERA_CAP_RENDERED_SNAPSHOT);
+            for (const char* r : {"camera.local_pose", "camera.local_kick"}) unavailable(r, KILN_CAP_REASON_SYMBOL_MISSING, "camera.local_pose");
             available("camera.local_profile");
         }
         std::printf("camera client %s: PASS (%d checks)\n", scenario.c_str(), checks);
         return 0;
     }
-    for (const char* r : {"camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_motion"}) available(r);
+    for (const char* r : {"camera.local_pose", "camera.local_profile", "camera.local_shake", "camera.local_motion", "camera.local_tilt", "camera.local_kick"}) available(r);
     if (scenario == "no-cells") {
         // terrain cannot be read on this build: only staying clear of it is off, and a profile that asks for it still works
         CHECK(local_bits() == ((kWrites & ~KILN_CAMERA_CAP_LOCAL_CLOSER) | KILN_CAMERA_CAP_RENDERED_SNAPSHOT));
@@ -633,7 +634,7 @@ int main(int argc, char** argv) {
         pre();
         CHECK(local_bits() == ((kWrites & ~kFollow) | KILN_CAMERA_CAP_RENDERED_SNAPSHOT));
         for (const char* r : {"camera.local_fov", "camera.local_pose", "camera.local_shake"}) available(r);
-        for (const char* r : {"camera.local_profile", "camera.local_closer", "camera.local_motion"}) unavailable(r, KILN_CAP_REASON_FAULTED, "next world");
+        for (const char* r : {"camera.local_profile", "camera.local_closer", "camera.local_motion", "camera.local_tilt"}) unavailable(r, KILN_CAP_REASON_FAULTED, "next world");
         // the next world starts healthy
         component_size = 176;
         world_event(KILN_WORLD_STOPPING, 1);
