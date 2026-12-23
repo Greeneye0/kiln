@@ -5,7 +5,7 @@ import { mockStoppedFile, readMockStop, type StopScript } from "./mockStoppedSta
 // a fake game that "runs" after Play. Fixtures are built on schema/examples (the contract examples).
 // Commands without a mock reject with not_implemented, like the wave-0 Rust stubs.
 import type {
-  Activation, AddReport, BootSnapshot, CapabilitiesJson, EmfDepProblem, BundlePart, RunSide, AddedMod, AdminEndpoint, AppInfo, BootJson, BootState, ConfigDocument, CookJob, CookReason, CookedMod, ConfigFileInfo, ConfigTarget, CrashReport, ReportFinding, ReportSaved, Detected, Distribution,
+  Activation, AddReport, BootSnapshot, CapabilitiesJson, EmfDepProblem, BundlePart, RunSide, AddedMod, AdminEndpoint, AppInfo, BootJson, BootState, ConfigDocument, CookJob, CookReason, CookedMod, ModCook, ConfigFileInfo, ConfigTarget, CrashReport, ReportFinding, ReportSaved, Detected, Distribution,
   FoundMod, FoundReport, ModFolder, ModFolders, GameInstall, GameStatus, ImportReport, InstallReceipt, InstallResult, InstallState, Json, KilnError, LastServer, LaunchRequest, NewerKilnMod, GraphicsToolNote, GraphicsStepAside, GraphicsStateFile,
   LaunchResult, LauncherSettings, RenderInfo, SettingsFor, SandboxInfo, DesktopInfo, LibraryEntry, LibraryRef, LibraryVersion, RollbackReport, VersionRef, TakenOver, LogFile, LogTarget, ModKind, ModpackInstallRequest, ModpackInstallResult, ModsJson,
   NativeJson, NativePlanEntry, NativeUserState, PreStart, Profile, ProfileChange, ProfileMod, ProfileSummary, ProxyClass, Rejection, RemoveReport, ResolvePreview, SettingsRemoval, RuntimeBundle, SaveBackup, SaveSlot,
@@ -515,6 +515,8 @@ const ownFolderNote = (id: string, path: string, on: boolean) => on
 /** kiln_manage::cook in the fake game: the mods with something to cook (by id), why each is due, and what its tools
  *  say when its cook fails. Tests: `__kilnMock.setCook`. */
 const cookMods = new Map<string, { reason: CookReason | null; fails?: string; last?: CookedMod }>();
+/** The background cook under way, by game (commands/cook_ahead.rs); `waiting`: the Play cooks that joined it. */
+const cookAheads = new Map<string, { waiting: ((mods: ModCook[]) => void)[] }>();
 /** How long each line of a cook task shows (tests: `__kilnMock.setCookPace`). */
 let cookStepMs = 120;
 /** What boot_snapshot_run (Play once with another profile) comes to, by profile id: absent = no mod of that start
@@ -612,6 +614,35 @@ function cookPlan(gameId: string): CookJob[] {
     const name = library.find((e) => e.kind === "kiln" && e.id === m.id)?.name ?? m.id;
     return { id: m.id, name, folder: `${g.path}/kiln/profiles/${p.id}/kiln/${m.id}`, identity: m.hash, ...(c.reason ? { reason: c.reason } : {}), ...(c.last ? { last: c.last } : {}) };
   });
+}
+
+/** One cook's outcome per job, recorded as kiln_manage::cook does. */
+function cookJobs(jobs: CookJob[]): ModCook[] {
+  return jobs.map((j) => {
+    const m = cookMods.get(j.id)!;
+    const ok = !m.fails;
+    m.last = { identity: j.identity, gameBuild: "steam:100", at: now(), ok, files: ok, ...(ok ? {} : { error: m.fails }) };
+    m.reason = ok ? null : "lastFailed";
+    return { id: j.id, name: j.name, reason: j.reason!, ok, ...(ok ? {} : { error: m.fails }) };
+  });
+}
+const cookSteps = (due: CookJob[]) => due.flatMap((j, i) => [`Cooking ${j.name} (${i + 1} of ${due.length})`, `${j.name}: kiln: cooking assets/cook.json (modelcook)`]);
+
+/** The background cook (commands/cook_ahead.rs): what is due, in a task of its own, one stage for each mod. A failed
+ *  cook is not repeated. Nothing due: no task. */
+function cookAhead(gid: string): string | null {
+  const due = cookPlan(gid).filter((j) => j.reason && j.reason !== "lastFailed");
+  if (!due.length || running[gid] || cookAheads.has(gid)) return null;
+  const ahead = { waiting: [] as ((mods: ModCook[]) => void)[] };
+  cookAheads.set(gid, ahead);
+  const lines = cookSteps(due);
+  const steps = lines.map((message, i) => ({ stage: `${gid}/${due[Math.floor(i / 2)].id}`, message }));
+  return startTask("cook_ahead", "Cook mods in the background", steps, () => {
+    cookAheads.delete(gid);
+    const mods = cookJobs(due);
+    for (const done of ahead.waiting) done(mods);
+    return { gameId: gid, mods, joined: ahead.waiting.length > 0 };
+  }, cookStepMs);
 }
 
 function summary(p: Profile): ProfileSummary {
@@ -2971,18 +3002,20 @@ const handlers: Record<string, Handler> = {
       jobs = jobs.filter((j) => j.id === one).map((j) => ({ ...j, reason: "asked" as CookReason }));
       if (!jobs.length) reject("not_found", `${one} is not a mod of this game's profile with something to cook`);
     }
+    const ahead = one ? undefined : cookAheads.get(gid);
+    // Play joins the background cook: it waits for it and cooks nothing a second time
+    if (ahead) {
+      const id = `t${++taskSeq}-cook_run`;
+      const task: Task = { id, kind: "cook_run", title: "Cook mods", state: "running", progress: 0, message: "Cooking", started: now(), finished: null };
+      emitTask(task);
+      ahead.waiting.push((mods) => emitTask({ ...task, state: "done", progress: 1, message: "Done", finished: now(), result: { mods } }));
+      return id;
+    }
     const due = jobs.filter((j) => j.reason);
-    const steps = due.flatMap((j, i) => [`Cooking ${j.name} (${i + 1} of ${due.length})`, `${j.name}: kiln: cooking assets/cook.json (modelcook)`]);
+    const steps = cookSteps(due);
     return startTask("cook_run", one ? `Cook ${one}` : "Cook mods", steps.length ? steps : ["Nothing to cook"], () => {
       if (running[gid]) reject("game_running", "Close the game first: a cook writes the files the game is using.");
-      const mods = due.map((j) => {
-        const m = cookMods.get(j.id)!;
-        const ok = !m.fails;
-        m.last = { identity: j.identity, gameBuild: "steam:100", at: now(), ok, files: ok, ...(ok ? {} : { error: m.fails }) };
-        m.reason = ok ? null : "lastFailed";
-        return { id: j.id, name: j.name, reason: j.reason!, ok, ...(ok ? {} : { error: m.fails }) };
-      });
-      return { mods };
+      return { mods: cookJobs(due) };
     }, cookStepMs);
   },
   // kiln_manage::boot_snapshot for a single start with another profile: the game data Play makes after its cook
@@ -4890,6 +4923,8 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   /** Start and restart tasks from now on name their stages (Task.stage), or not (`false`: a backend before stages). */
   namedStages: (on: boolean) => { namedStages = on; },
   setOnceBootSnapshot: (profileId: string, s: BootSnapshot | null) => { if (s) onceBootSnapshots.set(profileId, s); else onceBootSnapshots.delete(profileId); },
+  /** A background cook of this game's due mods starts, as after an add (commands/cook_ahead.rs). */
+  cookAhead: (gameId: string) => cookAhead(gameId),
   setCook: (id: string, cook: { reason?: CookReason | null; fails?: string | null } | null) => {
     if (!cook) { cookMods.delete(id); return; }
     const m = cookMods.get(id) ?? { reason: null };

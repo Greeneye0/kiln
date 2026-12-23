@@ -21,6 +21,7 @@ import { badgeWord } from "../../ui/StatusPill";
 import * as up from "../../api/updates";
 import type { ModUpdateStatus } from "../../api/updates";
 import { cookAgain } from "../../shell/cook";
+import { useCookingAhead } from "../../shell/cookAhead";
 import { useEnsureProfile } from "../../shell/firstRun";
 import { ModIcon, iconRef } from "../../shell/modIcons";
 import { modUpdatesQueryOptions, noticeable, openUpdatePage, statusOf } from "../../shell/modUpdates";
@@ -87,6 +88,9 @@ export default function Mods() {
   // the Kiln mods the launcher cooks for this game (made from the game: models, animations, sounds): Y cooks one again
   const cook = useQuery({ queryKey: ["cook_plan", game?.id ?? ""], queryFn: () => api.cookPlan(game!.id), enabled: !!game && installed });
   const cookable = new Set((cook.data ?? []).map((j) => j.id));
+  // the mod the background cook works on now (it is cooked when it is installed: shell/cookAhead.tsx)
+  const cookingAhead = useCookingAhead(game?.id ?? "");
+  const failedCooks = new Set((cook.data ?? []).filter((j) => j.reason === "lastFailed").map((j) => j.id));
   const [cooking, setCooking] = useState<string | null>(null);
 
   const fix = async (r: ModRow) => {
@@ -269,9 +273,12 @@ export default function Mods() {
     const comp = r.pairedCompanion;
     const compBadge = comp ? (r.companionOptedOut ? t("companions.pairedBadgeOff") : t("companions.pairedBadge")) : "";
     const compIssue = comp ? companionIssueNote(r, comp)?.text ?? "" : "";
+    const cookIds = r.found ? [] : [r, comp].flatMap((x) => (x?.kind === "kiln" && x.on ? [x.id] : []));
+    const cookingNow = !!cookingAhead && cookIds.includes(cookingAhead.id);
     return [
       !newLook ? (r.found ? t("deck.mods.gameFolder") : r.kind ? KIND_WORD[r.kind] : "") : "",
       r.version,
+      cookingNow ? t("deck.mods.cooking") : cookIds.some((id) => failedCooks.has(id)) ? t("deck.mods.notCooked") : "",
       newLook && !r.found && !r.on ? t("newLook.disabled") : "",
       r.duplicates || comp?.duplicates ? t("shell.mods.duplicate") : "",
       compBadge,

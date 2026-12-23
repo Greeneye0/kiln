@@ -197,7 +197,7 @@ export function TaskProgress({ task, taskId, cancel = true }: { task?: Task; tas
   const ended = tk.state === "failed" || tk.state === "canceled" ? tk.state : undefined;
   const at = ended ? Math.min(2, Math.floor((tk.progress ?? 0) * 3)) : step;
   // A cook completes even on partial failure so Play can continue. Its last progress line may be from OnBoot.
-  const mods = tk.kind === "cook_run" && tk.state === "done" ? (tk.result as CookRun | undefined)?.mods : undefined;
+  const mods = (tk.kind === "cook_run" || tk.kind === "cook_ahead") && tk.state === "done" ? (tk.result as CookRun | undefined)?.mods : undefined;
   const failed = Array.isArray(mods) ? mods.filter((m) => !m.ok) : [];
   const failure = failed.length === 1 ? t("shell.cook.oneNotCooked", { name: failed[0].name })
     : failed.length ? [t("shell.cook.manyNotCooked", { count: failed.length }), failed.map((m) => m.name).join(", ")].join(" · ") : null;
