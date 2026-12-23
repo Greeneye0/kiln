@@ -102,42 +102,46 @@ internal static class UiTooltipWrap
                 output.Add("");
                 continue;
             }
-            var current = new StringBuilder();
+            var current = "";
             foreach (var each in line.Split(' '))
             {
-                string word = each, before = current.ToString();
-                LineBreaks.Flow(output, ref before, ref word, width, measure);
-                current.Clear().Append(before);
-                var candidate = current.Length == 0 ? word : current + " " + word;
-                if (measure(candidate) <= width)
+                for (string? rest = each; rest is not null;)
                 {
-                    current.Clear().Append(candidate);
-                    continue;
-                }
-                if (current.Length > 0)
-                {
-                    output.Add(current.ToString());
-                    current.Clear();
-                }
-                if (measure(word) <= width)
-                {
-                    current.Append(word);
-                    continue;
-                }
-                // a word longer than the line: split between text elements
-                var e = StringInfo.GetTextElementEnumerator(word);
-                while (e.MoveNext())
-                {
-                    var element = e.GetTextElement();
-                    if (current.Length > 0 && measure(current + element) > width)
+                    if (rest.Length < each.Length)  // what followed a piece wider than the line
                     {
-                        output.Add(current.ToString());
-                        current.Clear();
+                        output.Add(current);
+                        current = "";
                     }
-                    current.Append(element);
+                    var word = rest;
+                    rest = LineBreaks.Flow(output, ref current, ref word, width, measure);
+                    var candidate = current.Length == 0 ? word : current + " " + word;
+                    if (measure(candidate) <= width)
+                    {
+                        current = candidate;
+                        continue;
+                    }
+                    if (current.Length > 0) output.Add(current);
+                    current = "";
+                    if (measure(word) <= width)
+                    {
+                        current = word;
+                        continue;
+                    }
+                    // a word longer than the line: split between text elements
+                    var e = StringInfo.GetTextElementEnumerator(word);
+                    while (e.MoveNext())
+                    {
+                        var element = e.GetTextElement();
+                        if (current.Length > 0 && measure(current + element) > width)
+                        {
+                            output.Add(current);
+                            current = "";
+                        }
+                        current += element;
+                    }
                 }
             }
-            output.Add(current.ToString());
+            output.Add(current);
         }
         return output;
     }

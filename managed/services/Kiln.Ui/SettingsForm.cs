@@ -679,7 +679,8 @@ internal static class SettingsText
     }
 
     /// <summary><paramref name="text"/> in lines no wider than <paramref name="width"/> (as <paramref name="measure"/> says),
-    /// broken at spaces (Japanese and Chinese at <see cref="LineBreaks"/>); a word wider than a line has a line of its own; line breaks in the text are kept.</summary>
+    /// broken at spaces (Japanese and Chinese at <see cref="LineBreaks"/>); a word wider than a line has a line of its own; line
+    /// breaks in the text are kept.</summary>
     public static IReadOnlyList<string> Wrap(string? text, float width, Func<string, float> measure)
     {
         var lines = new List<string>();
@@ -688,17 +689,21 @@ internal static class SettingsText
         {
             var line = "";
             foreach (var each in para.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-            {
-                var word = each;
-                LineBreaks.Flow(lines, ref line, ref word, width, measure);
-                var tryLine = line.Length == 0 ? word : line + " " + word;
-                if (line.Length > 0 && measure(tryLine) > width)
+                for (string? rest = each; rest is not null;)
                 {
+                    var word = rest;
+                    rest = LineBreaks.Flow(lines, ref line, ref word, width, measure);
+                    var tryLine = line.Length == 0 ? word : line + " " + word;
+                    if (line.Length > 0 && measure(tryLine) > width)
+                    {
+                        lines.Add(line);
+                        line = word;
+                    }
+                    else line = tryLine;
+                    if (rest is null) continue;
                     lines.Add(line);
-                    line = word;
+                    line = "";
                 }
-                else line = tryLine;
-            }
             lines.Add(line);
         }
         return lines;
