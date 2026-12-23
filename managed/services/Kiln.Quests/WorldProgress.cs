@@ -32,8 +32,7 @@ public static unsafe class WorldProgress
     /// <summary>True once the spires, shrines, roots and obelisks are listed.</summary>
     public static bool PlacesReady => WorldIndex.Places is not null;
 
-    /// <summary>True once the bosses are listed (every chunk of the world read: some seconds after the first call, over 20 on a
-    /// busy machine). Every chest is in memory then too (<see cref="Chests"/>).</summary>
+    /// <summary>True once the bosses are listed and every chest is in memory (some seconds after the first call).</summary>
     public static bool BossesReady => WorldIndex.Bosses is not null;
 
     /// <summary>Waits off the tick thread until the lists are ready (or failed). False on a timeout or failure. Since
