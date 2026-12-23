@@ -816,7 +816,7 @@ fn library_readers_ask_the_background_cook_off_before_reading() {
 
     run_case("server::control::sync", &mut || {
         let res = server_control::sync(&w.dirs, &server, std::slice::from_ref(&lib_ref), &mut NoProgress).unwrap();
-        assert!(res.conflicts.is_empty(), "{res:?}");
+        assert_eq!(res.len(), 1, "{res:?}");
         assert_eq!(std::fs::read_to_string(server_dir.join("kiln/mods/a/data.txt")).unwrap(), "one");
         assert!(!server_dir.join("kiln/mods/a/assets/cooked").exists(), "server copy omits client cook outputs");
     });
