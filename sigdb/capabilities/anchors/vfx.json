@@ -3,6 +3,7 @@
   "area": "vfx",
   "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/vfx.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
   "anchors": {
+    "docs/re/vfx.md:1005": "- **The allocation itself",
     "managed/services/Kiln.Vfx/VfxCapabilities.cs:14": "public const string RelayRow",
     "managed/services/Kiln.Vfx/VfxCapabilities.cs:18": "public const string ScreenRelayRow",
     "managed/services/Kiln.Vfx/VfxSlots.cs:22": "internal static bool",
@@ -34,7 +35,10 @@
     "native/services/vfx/shaders/kiln_model.hlsl:204-210": "float4 orientation =",
     "native/services/vfx/shaders/test/test_model_particle.py:1": "# SPDX-License-Identifier",
     "native/services/vfx/tests/test_model_particle.cpp:1": "// SPDX-License-Identifier",
-    "sigdb/symbols/client.d/vfx.json:289": "\"vfx/SetTransform\": {",
-    "sigdb/symbols/client.d/vfx.json:575": "\"caps.vfx.expansion_sites"
+    "native/services/vfx/texture_pool_hook.cpp:59": "if (!g_at.properties",
+    "native/services/vfx/texture_pool_hook.cpp:85": "if (p.changes()) set_pool",
+    "native/services/vfx/texture_pool_hook.cpp:141": "if (g_hook.install(g_api",
+    "sigdb/symbols/client.d/vfx.json:277": "\"vfx/SetTransform\": {",
+    "sigdb/symbols/client.d/vfx.json:539": "\"caps.vfx.expansion_sites"
   }
 }

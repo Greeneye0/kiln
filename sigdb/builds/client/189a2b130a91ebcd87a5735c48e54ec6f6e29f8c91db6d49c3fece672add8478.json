@@ -84,9 +84,9 @@
     }
   },
   "declared": {
-    "symbols": 2529,
-    "constants": 2777,
-    "features": 544
+    "symbols": 2526,
+    "constants": 2773,
+    "features": 543
   },
   "features": {
     "abilities.attributes": true,
@@ -594,7 +594,6 @@
     "vfx.play": true,
     "vfx.texture_memory": true,
     "vfx.texture_pool": true,
-    "vfx.texture_slots": true,
     "visuals.attachment_draw": true,
     "visuals.body_attach": true,
     "visuals.body_camera": true,
@@ -2152,7 +2151,6 @@
     "upscale/client.PassRecord": "0x11bf60",
     "upscale/client.ResolveHandle": "0x10586a0",
     "vfx/CreateInstance": "0x19a0f0",
-    "vfx/DescriptorRangeAllocate": "0x8c3410",
     "vfx/FxLookup": "0x2a1eb0",
     "vfx/FxPlayAt": "0x2a3830",
     "vfx/FxPlayAttached": "0x2a3700",
@@ -2168,7 +2166,6 @@
     "vfx/SetTransform": "0x1a73c0",
     "vfx/TextureLoaderCreate": "0x18a0a0",
     "vfx/TextureLoaderEffectsReturn": "0x19ab8a",
-    "vfx/TextureSlotsAllocate": "0xfea160",
     "visuals/AcquireModel": "0x103320",
     "visuals/AcquireModelFill": "0x103427",
     "visuals/AttachmentHideCall": "0x30cca4",
@@ -4836,7 +4833,6 @@
     "upscale/client.tex.view": "0x38",
     "upscale/client.tex.width": "0x10",
     "upscale/client.writer.chunk": "0x28",
-    "vfx/device.bindless": "0x8d0",
     "vfx/device.properties": "0x280",
     "vfx/device_properties.memory": "0x188",
     "vfx/fx.end_time": "0x180",
@@ -4854,9 +4850,6 @@
     "vfx/map.count": "0x1c2c",
     "vfx/map.keys": "0x1c00",
     "vfx/map.vals": "0x1c18",
-    "vfx/range_node.next": "0x8",
-    "vfx/range_node.range": "0x10",
-    "vfx/ranges.free_head": "0x50",
     "vfx/render.holder": "0xa0",
     "vfx/res.defaults": "0x74",
     "vfx/res.kill_time": "0x8",
@@ -12299,7 +12292,6 @@
         "@caps/VfxMapCountLimit": "static",
         "@caps/VfxTableInitLoop.stride": "static",
         "@vfx/CreateInstance.resource": "static",
-        "@vfx/DescriptorRangeAllocate.free": "static",
         "@vfx/Destroy.resource": "static",
         "@vfx/FxStart.vfx": "static",
         "@vfx/FxUpdate.caller": "static",
@@ -12309,7 +12301,7 @@
         "@vfx/Resolve.values": "static",
         "@vfx/SetParameter.resource": "static",
         "@vfx/TextureLoaderCreate.config": "static",
-        "@vfx/TextureSlotsAllocate.ranges": "static",
+        "@vfx/TextureLoaderCreate.refused": "static",
         "caps/VfxCreateSystem": "static",
         "caps/VfxInitResources": "static",
         "caps/VfxMapAllocate": "static",
@@ -12321,7 +12313,6 @@
         "caps/VfxTableAllocationSite": "static",
         "caps/VfxTableInitLoop": "static",
         "vfx/CreateInstance": "static",
-        "vfx/DescriptorRangeAllocate": "static",
         "vfx/FxLookup": "static",
         "vfx/FxPlayAt": "static",
         "vfx/FxPlayAttached": "static",
@@ -12336,8 +12327,7 @@
         "vfx/SetParameter": "static",
         "vfx/SetTransform": "static",
         "vfx/TextureLoaderCreate": "static",
-        "vfx/TextureLoaderEffectsReturn": "static",
-        "vfx/TextureSlotsAllocate": "static"
+        "vfx/TextureLoaderEffectsReturn": "static"
       },
       "constants": {
         "caps/vfx.alias": "static",
@@ -12355,7 +12345,6 @@
         "caps/vfx.table_capacity_offset": "static",
         "caps/vfx.table_init_count": "static",
         "caps/vfx.table_stride": "static",
-        "vfx/device.bindless": "static",
         "vfx/device.properties": "static",
         "vfx/device_properties.memory": "static",
         "vfx/fx.end_time": "static",
@@ -12373,9 +12362,6 @@
         "vfx/map.count": "static",
         "vfx/map.keys": "static",
         "vfx/map.vals": "static",
-        "vfx/range_node.next": "static",
-        "vfx/range_node.range": "static",
-        "vfx/ranges.free_head": "static",
         "vfx/render.holder": "static",
         "vfx/res.defaults": "static",
         "vfx/res.kill_time": "static",
@@ -12393,8 +12379,7 @@
         "vfx.move": "static",
         "vfx.play": "static",
         "vfx.texture_memory": "static",
-        "vfx.texture_pool": "static",
-        "vfx.texture_slots": "static"
+        "vfx.texture_pool": "static"
       }
     },
     "visual-attachments": {

@@ -2,7 +2,7 @@
 // The game's effect texture pool: how big it has to be for the mods' effect textures, and what Kiln says about it. The game
 // keeps the textures of every effect in one block of device memory (256 MiB from 4,596 MiB of graphics memory, else 80 MiB with
 // the top mip level left out) and a fixed number of texture slots (512); its own effects fill almost all of the block, so a
-// mod's textures push the game's out and both turn invisible (docs/re/vfx.md 10).
+// mod's textures push the game's out and both turn invisible (docs/re/vfx.md 10). Kiln changes the size of the block only.
 //
 // Arithmetic and wording only, no game access: texture_pool_hook.cpp puts the plan into the game. Host test:
 // tests/test_texture_pool.cpp.
@@ -12,7 +12,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -20,20 +19,21 @@
 namespace kvx::texpool {
 
 constexpr uint64_t kMiB = uint64_t{1} << 20;
-// What a texture takes in the pool is rounded up to this. The game's page is what the device asks for a 128x128 image; this is
-// at least as large, so the sum is never short.
+// A texture's levels are counted in whole pages of this size.
 constexpr uint64_t kPage = 64 * 1024;
-// On top of the mods' textures: the game's own effects name a little more (256.4 MiB) than its pool holds (256), and a long
-// session wants nearly all of them.
+// What a driver may ask for one texture beyond that: the pool charges what the device wants for the image (AMD tiles of
+// 256 KiB) and up to one alignment step in front of it.
+constexpr uint64_t kDriverRoom = 128 * 1024;
+// On top of the mods' textures, at full size (a quarter of it for each level the card leaves out): the game's own effects name
+// a little more (256.4 MiB) than its pool holds (256), and a long session wants nearly all of them.
 constexpr uint64_t kReserve = 16 * kMiB;
-// The least room for mods once one of them brings textures, at full size (a quarter of it for each level the card leaves
-// out): textures Kiln does not count (assets a mod registers itself) and pool fragmentation need room too.
-constexpr uint64_t kModRoom = 128 * kMiB;
-// The pool is one device memory allocation: never larger than this.
-constexpr uint64_t kPoolMax = 2048 * kMiB;
-constexpr uint32_t kSlotStep = 64, kSlotMax = 4096;
-// Bindless descriptors that must stay free beside the loader's: the game takes more ranges after it (8,192 seen).
-constexpr uint32_t kBindlessHeadroom = 16384;
+// The least room for mods once one of them brings textures, at full size like the reserve: textures Kiln does not count
+// (assets a mod registers itself).
+constexpr uint64_t kModRoom = 32 * kMiB;
+// The pool is one device memory allocation, and 1 GiB is the size every Vulkan driver has to allow for one.
+constexpr uint64_t kPoolMax = 1024 * kMiB;
+// The textures the game's own effects name (docs/re/vfx.md 10): each needs one of the game's slots, like a mod's.
+constexpr uint32_t kOwnTextures = 147;
 
 // One texture Kiln serves for a mod's effects.
 struct Texture {
@@ -78,33 +78,29 @@ struct Game {
     uint64_t memory = 0;
 };
 
-// The most Kiln adds to the game's pool on this card: a sixteenth of the graphics memory (at most 1 GiB), half that share on
-// a card small enough for the game to leave mip levels out.
+// The most Kiln adds to the game's pool on this card: a sixteenth of the graphics memory, half that share on a card small
+// enough for the game to leave mip levels out.
 uint64_t most_added(uint64_t memory, uint32_t skip);
 
 struct Plan {
     Game game;
     Need need;
-    uint64_t pool = 0;       // what the loader is made with
-    uint32_t slots = 0;      // and its texture slots
+    uint64_t pool = 0;         // what the loader is made with
     uint64_t short_bytes = 0;  // of the mods' textures and the reserve, what the pool has no room for
-    uint64_t refused = 0;      // the larger pool the game could not make (this plan is a smaller one)
-    bool changes() const { return pool != game.pool || slots != game.slots; }
+    uint64_t refused = 0;      // the larger pool the game could not make (this plan is then the game's own)
+    bool changes() const { return pool != game.pool; }
+    bool slots_short() const { return need.textures && uint64_t{kOwnTextures} + need.textures > game.slots; }
     // Everything of the mods fits, so Kiln may hold it for the whole session.
-    bool fits() const { return !need.textures || (!short_bytes && slots >= game.slots + need.textures); }
+    bool fits() const { return !need.textures || (!short_bytes && !slots_short()); }
 };
 
-// `active`: Kiln served at least one mod effect (only then does the game's own pool grow, by the reserve and the textures).
-// `bindless_has(n)`: whether n bindless descriptors are free in one piece; asked only before raising the slots.
-Plan plan(const Game& game, Need need, bool active, const std::function<bool(uint32_t)>& bindless_has);
+// Without textures of mods the game's own pool stays as it is.
+Plan plan(const Game& game, Need need);
+// The plan after the game could not make p's pool: its own.
+Plan refused(const Plan& p);
 
-// When the game cannot make p's pool (one allocation of device memory): the sizes to try instead, the largest first and the
-// game's own last, and the plan of one of them.
-std::vector<uint64_t> smaller_pools(const Plan& p);
-Plan smaller(const Plan& p, uint64_t pool);
-
-// The boot line, and the line for a build Kiln cannot change.
-std::string boot_line(const Plan& p);
+// The boot line; `made`: whether the game got its loader. And the line for a game build where Kiln cannot change the pool.
+std::string boot_line(const Plan& p, bool made = true);
 std::string off_line(const Need& need);
 
 // A line of the game's log that says a texture found no room.

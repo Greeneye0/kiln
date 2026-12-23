@@ -1000,14 +1000,30 @@ Addresses are RVAs of client 27410447 (exe `189a2b13…`); the six builds from 2
   freed at `0x189c30`). A texture is only made when its record is new (acquire `0x18b020` -> create `0x18c6d0`), so room that
   appears later does not heal a record that is still held. Effects that are not playing keep their textures until the game
   evicts them.
-- The allocation itself (`0x18a535`) can fail: the constructor then logs `failed to allocate texture loader device memory`,
-  cleans up and returns null. Such a loader serves no effect texture at all.
+- The pool charges a texture what the driver asks for its image (size and alignment), in pages of what it asks for a 128x128
+  image, and reserves up to one alignment step more (`0x18c6d0`, `0x8c3560`). So a texture can take more than its levels.
+- **The allocation itself (`0x18a535`) can fail**, and a second call is then safe:
+  - `0xfff160` logs `[graphics] vkAllocateMemory of ... failed`, gives its record back and returns null. No device-lost state,
+    no abort.
+  - The constructor logs `failed to allocate texture loader device memory`, destroys the half-made loader (`0x18a7b0`) and
+    returns null. Its loader is its own allocation, zero-filled (allocator flag 8), so the destructor meets only zeros and what
+    was made: it frees the bindless range (deferred, by the game's own ring), the tables and the loader.
+  - Its first argument is the allocator, not an object: every call builds a loader from nothing. The config is a local of the
+    caller, written right before the call and not read after it; the constructor keeps no pointer to it.
+  - `VfxInitResources` stores the null without a look, so a game without this loader has no effects or stops soon after.
+  - The constructor and the destructor are instruction for instruction the same on the six builds (the test pins them).
+- It is called once a start: `VfxInitResources` (`0x19a8a0`) from the renderer's init (`0x103600`).
 - A second loader of the same kind exists (`0x104b8b`, fixed 128 MiB and 512 slots, not the effects'; whose it is was not
   traced). Its call and the effects' are the constructor's only two.
 - The slots are a range of bindless descriptors (device `+0x8d0`, `+0x8c8` on 26430625; a free list of `{u32 offset, u32 count}`
-  nodes, head `+0x50`, next `+0x8`, range `+0x10`). The loader's tables are all sized from the config's slot count.
-- Graphics memory: `*(u64*)(device + 0x280 + 0x188)`.
+  nodes, head `+0x50`, next `+0x8`, range `+0x10`). The loader's tables are all sized from the config's slot count. When no range
+  is free the allocator (`0xfea160`) answers `{0, 0}` and the loader does not look: it would write over other textures'
+  descriptors. Kiln leaves the slots alone.
+- Graphics memory: `*(u64*)(device + 0x280 + 0x188)`, **the sizes of all device-local heaps added up** (`0xffe458`; `+0x180`: of
+  all heaps). The whole card, not what is free; with integrated graphics it is main memory the card may use. The game does not
+  start below 3,968 MiB of it.
 
-kiln.vfx (`texture_pool.h`, `texture_pool_hook.cpp`) hooks the constructor, and only for the effects' call writes a pool that
-holds the mods' textures too, and more slots when a free descriptor range is there. When the game cannot allocate it, smaller
-pools are tried, the last one the game's own. Nothing of this was seen in a running game yet.
+kiln.vfx (`texture_pool.h`, `texture_pool_hook.cpp`) hooks the constructor once mods bring effect textures, and only for the
+effects' call puts a pool size into the config that holds the mods' textures too; the game's own value is back in it right after
+the call. When the game cannot allocate that pool, the call is made once more with the game's own. Nothing of this was seen in a
+running game yet.

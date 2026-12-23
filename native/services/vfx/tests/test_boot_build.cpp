@@ -28,7 +28,7 @@ void build_forget();
 namespace kvx::mp { void forget() { ++mp_forgets; } }
 // boot.cpp tells the effect texture pool what it served (texture_pool_hook.h): a taken-back build must clear it
 static unsigned pool_clears = 0;
-namespace texpool { struct None {}; static void set_mods(const std::vector<None>&, bool effects) { pool_clears += !effects; } }
+namespace texpool { struct None {}; static void set_mods(const std::vector<None>& textures) { pool_clears += textures.empty(); } }
 namespace ledger = kvx::ledger;  // boot.cpp's code is in namespace kvx; here it is included at file scope
 using kvx::BuildFailure;
 #include "boot_build_impl.inc"

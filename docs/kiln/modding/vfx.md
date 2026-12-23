@@ -157,11 +157,13 @@ The game's own numbers are those of client 27410447. Kiln reads the VFX and mesh
 ### Effect textures
 The game keeps the textures of all effects in one block of graphics memory, the **texture pool**: 256 MiB, or 80 MiB on a card with less than 4,596 MiB, where it also leaves the largest mip level out. Its own effects name 256.4 MiB of textures, so there is no room to spare, and a texture that finds none leaves every effect that names it **invisible**, the game's own included, for as long as something holds it: often until the game is restarted.
 
-Since 0.2.0-dev.33.28 Kiln makes the pool larger at boot by what the mods' effect textures take, at least 128 MiB (32 MiB on the small cards) once a mod brings textures, plus 16 MiB. It never adds more than a sixteenth of the graphics memory (a thirty-second on the small cards, 1 GiB at most), so **a long mod list can still not fit**. kiln.log says what was made:
+Since 0.2.0-dev.33.28 Kiln makes the pool larger at boot once a mod brings effect textures: by what they take (at least 32 MiB), 128 KiB for each of them, which some graphics drivers need, and 16 MiB to spare. On the small cards the 32 and the 16 are 8 and 4. It never adds more than a sixteenth of the graphics memory (a thirty-second on the small cards), and the pool never grows over 1 GiB, so **a long mod list can still not fit**. When the graphics card has no room for the larger pool, the game gets its own. kiln.log says what was made:
 
 ```text
-effect textures: the game's 256 MiB and 127 MiB of mods (My Mod 127) in a pool of 400 MiB, 640 texture slots (the game's 512)
+effect textures: the game's 256 MiB and 127 MiB of mods (My Mod 127) in a pool of 411 MiB
 ```
+
+The pool also has a fixed number of places, 512, and the game's effects name 147 textures: all mods together can bring 365.
 
 Keep your textures small; every player pays for them in graphics memory. A texture is stored as BC7 with all its mip levels, one and a third bytes per pixel, and takes whole 64 KiB pages:
 

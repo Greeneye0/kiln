@@ -79,9 +79,7 @@ void sums() {
 
 void bounds() {
     check(tp::most_added(8192 * MiB, 0) == 512 * MiB, "8 GB: a sixteenth");
-    check(tp::most_added(24576 * MiB, 0) == 1024 * MiB, "never more than 1 GiB");
     check(tp::most_added(4096 * MiB, 1) == 128 * MiB, "4 GB, where the game leaves levels out: a thirty-second");
-    check(tp::most_added(2048 * MiB, 1) == 64 * MiB, "2 GB: 64 MiB");
     check(tp::most_added(0, 0) == 256 * MiB && tp::most_added(0, 1) == 32 * MiB, "graphics memory not known: the small share of each tier");
 }
 
@@ -92,72 +90,6 @@ tp::Need need_of(uint64_t mib, uint32_t textures, const char* mod = "More Spells
     return n;
 }
 
-void plans() {
-    const tp::Game big{256 * MiB, 0, 512, 8192 * MiB}, small{80 * MiB, 1, 512, 4096 * MiB};
-    const auto room = [](uint32_t) { return true; };
-    {
-        const tp::Plan p = tp::plan(big, need_of(127, 93), true, room);
-        check(p.pool == (256 + 128 + 16) * MiB && p.slots == 512 + 128 && !p.short_bytes && p.fits(),
-              "8 GB: the game's pool, at least 128 MiB for mods, the reserve; slots for them too, in steps of 64");
-    }
-    {
-        const tp::Plan p = tp::plan(big, need_of(44, 30), true, room);
-        check(p.pool == (256 + 128 + 16) * MiB, "mods with little still get 128 MiB");
-        check(tp::plan(small, need_of(5, 30), true, room).pool == (80 + 32 + 16) * MiB, "a quarter of it where the game leaves a level out");
-        const tp::Plan q = tp::plan({256 * MiB, 0, 512, 1536 * MiB}, need_of(50, 30), true, room);
-        check(q.pool == (256 + 96) * MiB && !q.short_bytes && q.fits(), "a card that cannot give the 128 MiB, but holds what the mods bring: not short");
-    }
-    {
-        const tp::Plan p = tp::plan(small, need_of(32, 93), true, room);
-        check(p.pool == (80 + 32 + 16) * MiB && !p.short_bytes && p.fits(), "4 GB: the same from 80 MiB");
-    }
-    {
-        const tp::Plan p = tp::plan(small, need_of(200, 300), true, room);
-        check(p.pool == (80 + 128) * MiB && p.short_bytes == 88 * MiB && !p.fits(), "4 GB with too much: the bound holds, what is short is known");
-    }
-    {
-        const tp::Plan p = tp::plan({256 * MiB, 0, 512, 65536 * MiB}, need_of(4000, 93), true, room);
-        check(p.pool == (256 + 1024) * MiB && p.short_bytes == (4000 + 16 - 1024) * MiB, "never more than 1 GiB on top");
-    }
-    {
-        const tp::Plan p = tp::plan({2000 * MiB, 0, 512, 24576 * MiB}, need_of(400, 93), true, room);
-        check(p.pool == tp::kPoolMax && p.short_bytes == (2000 + 416 - 2048) * MiB, "one allocation stays under 2 GiB");
-    }
-    {
-        const tp::Plan p = tp::plan({4096 * MiB, 0, 512, 24576 * MiB}, need_of(100, 93), true, room);
-        check(p.pool == 4096 * MiB, "a game pool that is already larger is left alone");
-    }
-    {
-        const tp::Plan p = tp::plan(big, need_of(0, 0), false, room);
-        check(!p.changes() && p.fits(), "no mod effects: the game's own values");
-    }
-    {
-        const tp::Plan p = tp::plan(big, need_of(0, 0), true, room);
-        check(p.pool == (256 + 16) * MiB && p.slots == 512 && p.fits(), "mod effects without textures: only the reserve");
-    }
-    {
-        uint32_t asked = 0;
-        const tp::Plan p = tp::plan(big, need_of(127, 93), true, [&](uint32_t n) { asked = n; return false; });
-        check(asked == 640 + tp::kBindlessHeadroom && p.slots == 512 && p.pool == (256 + 144) * MiB && !p.fits(),
-              "no bindless room for more slots: the game's 512, the pool still grows");
-    }
-    {
-        const tp::Plan p = tp::plan(big, need_of(4000, 9000), true, room);
-        check(p.slots == tp::kSlotMax, "at most 4096 slots");
-    }
-    {
-        const tp::Plan p = tp::plan(big, need_of(127, 93), true, room);
-        const std::vector<uint64_t> tries = tp::smaller_pools(p);
-        check(tries == std::vector<uint64_t>{(256 + 72) * MiB, (256 + 16) * MiB, 256 * MiB},
-              "a refused pool: half the addition, then the reserve alone, then the game's own");
-        const tp::Plan half = tp::smaller(p, tries[0]), own = tp::smaller(p, tries[2]);
-        check(half.refused == 400 * MiB && half.short_bytes == 71 * MiB && half.slots == 640 && !half.fits(), "the smaller plan knows what is short");
-        check(own.slots == 512 && !own.changes() && own.short_bytes == 143 * MiB, "the last try is the game's values");
-        check(tp::smaller(tp::plan(big, need_of(20, 30), true, room), (256 + 72) * MiB).fits(), "a smaller pool that still holds the mods' textures");
-        check(tp::smaller_pools(tp::plan(big, need_of(0, 0), true, room)) == std::vector<uint64_t>{256 * MiB}, "only the reserve refused: the game's own");
-    }
-}
-
 tp::Need named() {
     tp::Need n = need_of(127, 93);
     n.mods.push_back({"GlimmerFX", 119 * MiB, 77});
@@ -165,35 +97,101 @@ tp::Need named() {
     return n;
 }
 
+const tp::Game big{256 * MiB, 0, 512, 8192 * MiB}, small{80 * MiB, 1, 512, 4096 * MiB};
+
+void plans() {
+    // pages + 128 KiB a texture for the driver + 16 MiB, whole MiB
+    const tp::Plan p = tp::plan(big, need_of(127, 93));
+    check(p.pool == (256 + 155) * MiB && !p.short_bytes && p.changes() && p.fits(), "8 GB: the game's pool, the mods' textures, the driver's room, the reserve");
+    check(tp::plan(big, need_of(44, 30)).pool == (256 + 64) * MiB, "a smaller mod takes less");
+    check(tp::plan(big, named()).pool == (256 + 284) * MiB && tp::plan(big, named()).fits(), "two large mods");
+    check(tp::plan(big, need_of(5, 4)).pool == (256 + 32 + 16) * MiB, "mods with little still get 32 MiB");
+    check(tp::plan(small, need_of(1, 4)).pool == (80 + 8 + 4) * MiB, "a quarter of that, and of the reserve, where the game leaves a level out");
+    {
+        const tp::Plan q = tp::plan(small, need_of(32, 93));
+        check(q.pool == (80 + 48) * MiB && !q.short_bytes && q.fits(), "4 GB: the same from 80 MiB");
+    }
+    {
+        const tp::Plan q = tp::plan(small, need_of(200, 300));
+        check(q.pool == (80 + 128) * MiB && q.short_bytes == (200 * MiB + 300 * 128 * 1024 + 4 * MiB) - 128 * MiB && !q.fits(),
+              "4 GB with too much: the bound holds, what is short is known");
+    }
+    {
+        const tp::Plan q = tp::plan({256 * MiB, 0, 512, 640 * MiB}, need_of(5, 4));
+        check(q.pool == (256 + 40) * MiB && !q.short_bytes && q.fits(), "a card that cannot give the 32 MiB, but holds what the mods bring: not short");
+    }
+    {
+        const tp::Plan q = tp::plan({256 * MiB, 0, 512, 65536 * MiB}, need_of(4000, 93));
+        check(q.pool == 1024 * MiB && q.short_bytes && !q.fits(), "one allocation stays within the 1 GiB every driver allows");
+    }
+    check(tp::plan({2048 * MiB, 0, 512, 24576 * MiB}, need_of(100, 93)).pool == 2048 * MiB, "a game pool that is already larger is left alone");
+    {
+        const tp::Plan q = tp::plan(big, need_of(0, 0));
+        check(!q.changes() && q.pool == 256 * MiB && !q.short_bytes && q.fits(), "no textures of mods: the game's own pool");
+    }
+    check(!tp::plan(big, need_of(20, 365)).slots_short() && tp::plan(big, need_of(20, 365)).fits(), "365 textures and the game's 147 fill the 512 slots");
+    check(tp::plan(big, need_of(20, 366)).slots_short() && !tp::plan(big, need_of(20, 366)).fits(), "one more does not fit: nothing is held");
+    {
+        const tp::Plan own = tp::refused(p);
+        check(own.pool == 256 * MiB && !own.changes() && own.refused == 411 * MiB && own.short_bytes && !own.fits(),
+              "a refused pool: the game's own, which the mods' textures do not fit");
+    }
+    // Every card the game starts on (it wants 3,968 MiB): the bounds, and the game's full set beside the mods' when it fits.
+    bool bounded = true, room = true;
+    for (uint64_t memory = 3968; memory <= 49152; memory += 128)
+        for (uint32_t mib = 1; mib <= 2000; mib += 37)
+            for (const uint32_t textures : {1u, 30u, 170u}) {
+                const bool low = memory < 4596;
+                const tp::Game g{(low ? 80 : 256) * MiB, low ? 1u : 0u, 512, memory * MiB};
+                const tp::Plan q = tp::plan(g, need_of(mib, textures));
+                bounded = bounded && q.pool >= g.pool && q.pool <= tp::kPoolMax && q.pool - g.pool <= tp::most_added(g.memory, g.skip) && q.pool % MiB == 0;
+                const uint64_t own = low ? 6408 * MiB / 100 + 1 : 25640 * MiB / 100 + 1;  // the game's 147 textures
+                room = room && (!q.fits() || q.pool >= own + mib * MiB + textures * tp::kDriverRoom);
+            }
+    check(bounded, "on every card: never less than the game's pool, never over the card's share or 1 GiB");
+    check(room, "on every card: what fits leaves room for the game's whole set");
+}
+
 void words() {
-    const tp::Game big{256 * MiB, 0, 512, 8192 * MiB}, small{80 * MiB, 1, 512, 4096 * MiB};
-    const auto room = [](uint32_t) { return true; };
-    same(tp::boot_line(tp::plan(big, need_of(127, 93), true, room)),
-         "effect textures: the game's 256 MiB and 127 MiB of mods (More Spells 127) in a pool of 400 MiB, 640 texture slots (the game's 512)",
+    same(tp::boot_line(tp::plan(big, need_of(127, 93))),
+         "effect textures: the game's 256 MiB and 127 MiB of mods (More Spells 127) in a pool of 411 MiB",
          "the boot line");
-    same(tp::boot_line(tp::plan(big, named(), true, room)),
-         "effect textures: the game's 256 MiB and 246 MiB of mods (More Spells 127, GlimmerFX 119) in a pool of 518 MiB, 704 texture slots (the game's 512)",
+    same(tp::boot_line(tp::plan(big, named())),
+         "effect textures: the game's 256 MiB and 246 MiB of mods (More Spells 127, GlimmerFX 119) in a pool of 540 MiB",
          "the boot line with two mods");
-    same(tp::boot_line(tp::plan(small, need_of(200, 300), true, room)),
-         "effect textures: the game's 80 MiB and 200 MiB of mods (More Spells 200) in a pool of 208 MiB, 832 texture slots (the game's 512). "
-         "4096 MiB of graphics memory allow 128 MiB more at most: 88 MiB do not fit, and some effects will be invisible",
+    {
+        tp::Need n;
+        n.bytes = 2 * tp::kPage, n.textures = 2, n.mods.push_back({"Tiny", 2 * tp::kPage, 2});
+        same(tp::boot_line(tp::plan(big, n)), "effect textures: the game's 256 MiB and 1 MiB of mods (Tiny 1) in a pool of 304 MiB", "little is not said as 0 MiB");
+    }
+    same(tp::boot_line(tp::plan(small, need_of(200, 300))),
+         "effect textures: the game's 80 MiB and 200 MiB of mods (More Spells 200) in a pool of 208 MiB. "
+         "4096 MiB of graphics memory allow 128 MiB more at most: 114 MiB may not fit, and some effects may be invisible",
          "the boot line of a card with too little");
-    same(tp::boot_line(tp::plan(big, need_of(0, 0), true, room)),
-         "effect textures: the game's 256 MiB, mods bring none of their own, in a pool of 272 MiB, 512 texture slots",
-         "the boot line without mod textures");
-    const tp::Plan asked = tp::plan(big, need_of(127, 93), true, room);
-    same(tp::boot_line(tp::smaller(asked, 256 * MiB)),
-         "effect textures: the game could not make a pool of 400 MiB: it has its own 256 MiB, and the mods' 127 MiB (More Spells 127) share it. "
-         "Some effects will be invisible",
-         "the game refused every larger pool");
-    same(tp::boot_line(tp::smaller(asked, 328 * MiB)),
-         "effect textures: the game's 256 MiB and 127 MiB of mods (More Spells 127) in a pool of 328 MiB, 640 texture slots (the game's 512). "
-         "The game could not make a pool of 400 MiB: 71 MiB do not fit, and some effects will be invisible",
-         "a smaller pool after a refusal");
-    same(tp::off_line(need_of(127, 93)),
-         "effect textures: Kiln can't enlarge the game's pool on this game build, so the mods' 127 MiB (More Spells 127) share the game's own. "
+    same(tp::boot_line(tp::plan({80 * MiB, 1, 512, 0}, need_of(60, 40))),
+         "effect textures: the game's 80 MiB and 60 MiB of mods (More Spells 60) in a pool of 112 MiB. "
+         "The graphics memory is not known, so Kiln adds 32 MiB at most: 37 MiB may not fit, and some effects may be invisible",
+         "the boot line without the card's memory");
+    same(tp::boot_line(tp::plan({256 * MiB, 0, 512, 24576 * MiB}, need_of(800, 100))),
+         "effect textures: the game's 256 MiB and 800 MiB of mods (More Spells 800) in a pool of 1024 MiB. "
+         "One pool holds 1024 MiB at most: 61 MiB may not fit, and some effects may be invisible",
+         "the boot line of the largest pool");
+    same(tp::boot_line(tp::plan(big, need_of(20, 400))),
+         "effect textures: the game's 256 MiB and 20 MiB of mods (More Spells 20) in a pool of 342 MiB. "
+         "The mods' 400 textures and the game's 147 are more than its 512 texture slots, and some effects may be invisible",
+         "the boot line with more textures than slots");
+    const tp::Plan own = tp::refused(tp::plan(big, need_of(127, 93)));
+    same(tp::boot_line(own),
+         "effect textures: the game could not make a pool of 411 MiB: it has its own 256 MiB, and the mods' 127 MiB (More Spells 127) share it. "
          "Some effects may be invisible",
-         "a build Kiln does not know");
+         "the game could not make the larger pool");
+    same(tp::boot_line(own, false),
+         "effect textures: the game could not make a pool of 411 MiB, nor its own of 256 MiB: not enough graphics memory is free. Effects will be missing",
+         "nor its own");
+    same(tp::off_line(need_of(127, 93)),
+         "effect textures: Kiln can't enlarge the game's pool in this start, so the mods' 127 MiB (More Spells 127) share the game's own. "
+         "Some effects may be invisible",
+         "a pool Kiln cannot change");
 }
 
 void lines() {
@@ -217,9 +215,9 @@ std::vector<std::string> warnings() {
     four.mods.push_back({"Ants", 2 * MiB, 4});
     four.mods.push_back({"Bears", 1 * MiB, 2});
     return {
-        tp::warning({false, "smoke_fog_loop_v2_albedo_8x16"}, two, 704),
+        tp::warning({false, "smoke_fog_loop_v2_albedo_8x16"}, two, 512),
         tp::warning({true, ""}, two, 512),
-        tp::warning({false, "kiln_more-spells_ring"}, four, 704),
+        tp::warning({false, "kiln_more-spells_ring"}, four, 512),
         tp::warning({false, "vfx_ribbon_soft"}, need_of(0, 0), 512),
     };
 }

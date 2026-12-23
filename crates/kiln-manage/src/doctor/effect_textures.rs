@@ -1,5 +1,5 @@
 //! Effects turned invisible because the game had no room for a texture (since `0.2.0-dev.33.28`). The game keeps the textures of
-//! all effects in one block of graphics memory with a fixed number of texture slots; kiln.vfx makes both larger at boot for what
+//! all effects in one block of graphics memory with a fixed number of texture slots; kiln.vfx makes that block larger at boot for what
 //! the mods bring (native/services/vfx/texture_pool.h), and warns once when a texture still finds no room.
 //!
 //! This check reads that warning of the latest boot in `kiln/logs/kiln.log`:
@@ -174,7 +174,7 @@ mod tests {
         assert_eq!(parse(&format!("{}{}", boot(&[line(0)]), boot(&[]))), None);
         // a mod's own line is no word of Kiln's, and the boot line is no warning
         let spoof = format!("{}[W 12:00:09.000] [mod:fx] {}\n",
-            boot(&["effect textures: the game's 256 MiB and 127 MiB of mods (More Spells 127) in a pool of 400 MiB, 640 texture slots (the game's 512)"]), line(0));
+            boot(&["effect textures: the game's 256 MiB and 127 MiB of mods (More Spells 127) in a pool of 411 MiB"]), line(0));
         assert_eq!(parse(&spoof), None);
         assert!(report_finding(&boot(&[line(0)])).unwrap().text.contains("GlimmerFX 119 MiB"));
         assert!(report_finding(&boot(&[])).is_none());

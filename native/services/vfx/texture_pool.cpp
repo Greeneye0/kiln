@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <set>
+#include <utility>
 
 namespace kvx::texpool {
 namespace {
@@ -13,7 +14,8 @@ constexpr size_t kNamed = 4;  // mods a line names
 
 uint64_t round_up(uint64_t v, uint64_t step) { return (v + step - 1) / step * step; }
 
-std::string mib(uint64_t bytes) { return std::to_string((bytes + kMiB / 2) / kMiB); }
+// Whole MiB; something small is 1, not 0.
+std::string mib(uint64_t bytes) { return std::to_string(std::max<uint64_t>((bytes + kMiB / 2) / kMiB, bytes ? 1 : 0)); }
 
 // "More Spells 127, GlimmerFX 119[ MiB] and 2 more": the largest first; by bytes, or by textures.
 std::string mod_list(const std::vector<ModUse>& mods, bool count, const char* unit) {
@@ -27,9 +29,15 @@ std::string mod_list(const std::vector<ModUse>& mods, bool count, const char* un
     return out;
 }
 
+// The share of a full-size figure that is left when the card leaves `skip` levels out: a quarter for each.
+uint64_t at_size(uint64_t full, uint32_t skip) { return full >> (2 * std::min(skip, 3u)); }
+
+// What the pool should have beyond the game's own size.
+uint64_t wanted(const Need& need, uint32_t skip) { return need.bytes + need.textures * kDriverRoom + at_size(kReserve, skip); }
+
 uint64_t short_of(const Plan& p) {
-    const uint64_t wanted = p.need.bytes + kReserve, added = p.pool - p.game.pool;
-    return wanted > added ? wanted - added : 0;
+    const uint64_t want = p.need.textures ? wanted(p.need, p.game.skip) : 0, added = p.pool - p.game.pool;
+    return want > added ? want - added : 0;
 }
 
 // "the mods' 127 MiB (More Spells 127)"
@@ -57,79 +65,60 @@ Need sum(const std::vector<Texture>& textures, uint32_t skip) {
 
 uint64_t most_added(uint64_t memory, uint32_t skip) {
     if (!memory) return (skip ? 32 : 256) * kMiB;
-    return skip ? memory / 32 : std::min(memory / 16, 1024 * kMiB);
+    return memory / (skip ? 32 : 16);
 }
 
-Plan plan(const Game& game, Need need, bool active, const std::function<bool(uint32_t)>& bindless_has) {
+Plan plan(const Game& game, Need need) {
     Plan p;
     p.game = game;
     p.need = std::move(need);
     p.pool = game.pool;
-    p.slots = game.slots;
-    if (!active) return p;
-    const uint64_t room = p.need.textures ? std::max(p.need.bytes, kModRoom >> (2 * std::min(game.skip, 3u))) : 0;
-    const uint64_t target = round_up(game.pool + std::min(room + kReserve, most_added(game.memory, game.skip)), kMiB);
-    p.pool = std::max(game.pool, std::min(target, kPoolMax));
+    if (!p.need.textures) return p;
+    const uint64_t want = std::max(wanted(p.need, game.skip), at_size(kModRoom + kReserve, game.skip));
+    const uint64_t added = std::min(round_up(want, kMiB), most_added(game.memory, game.skip) / kMiB * kMiB);
+    p.pool = std::max(game.pool, std::min(game.pool + added, kPoolMax));
     p.short_bytes = short_of(p);
-    if (p.need.textures) {
-        const uint64_t all = round_up(uint64_t{game.slots} + p.need.textures, kSlotStep);
-        const uint32_t slots = static_cast<uint32_t>(std::max<uint64_t>(game.slots, std::min<uint64_t>(all, kSlotMax)));
-        if (slots > game.slots && bindless_has && bindless_has(slots + kBindlessHeadroom)) p.slots = slots;
-    }
     return p;
 }
 
-std::vector<uint64_t> smaller_pools(const Plan& p) {
-    std::vector<uint64_t> out;
-    const uint64_t added = p.pool - p.game.pool;
-    if (added / 2 > kReserve) out.push_back(p.game.pool + round_up(added / 2, kMiB));
-    if (added > kReserve) out.push_back(p.game.pool + kReserve);
-    out.push_back(p.game.pool);
-    return out;
+Plan refused(const Plan& p) {
+    Plan own = p;
+    own.refused = p.pool;
+    own.pool = p.game.pool;
+    own.short_bytes = short_of(own);
+    return own;
 }
 
-Plan smaller(const Plan& p, uint64_t pool) {
-    Plan s = p;
-    s.refused = p.pool;
-    s.pool = pool;
-    if (pool == p.game.pool) s.slots = p.game.slots;  // the last try: the game's values as they were
-    s.short_bytes = short_of(s);
-    return s;
-}
-
-std::string boot_line(const Plan& p) {
-    if (p.refused && p.pool == p.game.pool) {
-        std::string out = "effect textures: the game could not make a pool of " + mib(p.refused) + " MiB: it has its own " + mib(p.pool) + " MiB";
-        if (p.need.textures) out += ", and " + theirs(p.need) + " share it. Some effects will be invisible";
-        return out;
+std::string boot_line(const Plan& p, bool made) {
+    if (!made) {
+        std::string out = "effect textures: the game could not make ";
+        if (p.refused) out += "a pool of " + mib(p.refused) + " MiB, nor ";
+        return out + "its own of " + mib(p.pool) + " MiB: not enough graphics memory is free. Effects will be missing";
     }
-    std::string out = "effect textures: the game's " + mib(p.game.pool) + " MiB";
-    out += p.need.textures ? " and " + mib(p.need.bytes) + " MiB of mods (" + mod_list(p.need.mods, false, "") + ")"
-                           : ", mods bring none of their own,";
-    out += " in a pool of " + mib(p.pool) + " MiB, " + std::to_string(p.slots) + " texture slots";
-    if (p.slots != p.game.slots)
-        out += " (the game's " + std::to_string(p.game.slots) + ")";
-    else if (p.need.textures && p.slots < uint64_t{p.game.slots} + p.need.textures)
-        out += " (no room for more)";
-    if (p.refused) out += ". The game could not make a pool of " + mib(p.refused) + " MiB";
-    if (p.short_bytes && p.refused) {
-        out += ": " + mib(p.short_bytes) + " MiB do not fit, and some effects will be invisible";
-    } else if (p.short_bytes) {
-        const uint64_t added = p.pool - p.game.pool;
+    if (p.refused)
+        return "effect textures: the game could not make a pool of " + mib(p.refused) + " MiB: it has its own " + mib(p.pool) + " MiB, and " +
+               theirs(p.need) + " share it. Some effects may be invisible";
+    std::string out = "effect textures: the game's " + mib(p.game.pool) + " MiB and " + mib(p.need.bytes) + " MiB of mods (" +
+                      mod_list(p.need.mods, false, "") + ") in a pool of " + mib(p.pool) + " MiB";
+    if (p.short_bytes) {
+        const std::string added = mib(p.pool - p.game.pool);
         out += ". ";
-        if (p.game.memory && p.pool < kPoolMax)
-            out += mib(p.game.memory) + " MiB of graphics memory allow " + mib(added) + " MiB more at most";
-        else if (!p.game.memory)
-            out += "The graphics memory is not known, so Kiln adds " + mib(added) + " MiB at most";
+        if (p.pool >= kPoolMax)
+            out += "One pool holds " + mib(std::max(p.pool, kPoolMax)) + " MiB at most";
+        else if (p.game.memory)
+            out += mib(p.game.memory) + " MiB of graphics memory allow " + added + " MiB more at most";
         else
-            out += "One pool holds " + mib(kPoolMax) + " MiB at most";
-        out += ": " + mib(p.short_bytes) + " MiB do not fit, and some effects will be invisible";
+            out += "The graphics memory is not known, so Kiln adds " + added + " MiB at most";
+        out += ": " + mib(round_up(p.short_bytes, kMiB)) + " MiB may not fit, and some effects may be invisible";
     }
+    if (p.slots_short())
+        out += ". The mods' " + std::to_string(p.need.textures) + " textures and the game's " + std::to_string(kOwnTextures) + " are more than its " +
+               std::to_string(p.game.slots) + " texture slots, and some effects may be invisible";
     return out;
 }
 
 std::string off_line(const Need& need) {
-    return "effect textures: Kiln can't enlarge the game's pool on this game build, so " + theirs(need) +
+    return "effect textures: Kiln can't enlarge the game's pool in this start, so " + theirs(need) +
            " share the game's own. Some effects may be invisible";
 }
 

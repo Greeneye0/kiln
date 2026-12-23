@@ -128,18 +128,6 @@
     },
     "vfx/device_properties.memory": {
       "min_votes": 1
-    },
-    "vfx/device.bindless": {
-      "min_votes": 1
-    },
-    "vfx/ranges.free_head": {
-      "min_votes": 1
-    },
-    "vfx/range_node.range": {
-      "min_votes": 1
-    },
-    "vfx/range_node.next": {
-      "min_votes": 1
     }
   },
   "symbols": {
@@ -416,7 +404,7 @@
             "symbol": "vfx/TextureLoaderCreate",
             "size": 1536
           },
-          "pattern": "45 8B 45 {vfx/texture_config.slots:d8} 41 0F B6 55 ?? 48 8B 4E ?? E8 {vfx/TextureSlotsAllocate:rel32} 48 89 86 ?? ?? 00 00"
+          "pattern": "45 8B 45 {vfx/texture_config.slots:d8} 41 0F B6 55 ?? 48 8B 4E ?? E8 ?? ?? ?? ?? 48 89 86 ?? ?? 00 00"
         },
         {
           "scope": {
@@ -431,6 +419,18 @@
             "size": 1536
           },
           "pattern": "41 8B 4D {vfx/texture_config.skip:d8} 48 8B C6 89 8E ?? ?? 00 00"
+        }
+      ]
+    },
+    "@vfx/TextureLoaderCreate.refused": {
+      "comment": "What a second call after a refused pool rests on (texture_pool_hook.cpp): without its device memory the constructor logs, destroys the half-made loader and returns null.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/TextureLoaderCreate",
+            "size": 1536
+          },
+          "pattern": "48 89 46 28 48 85 C0 75 ?? 0F 10 05 ?? ?? ?? ?? 45 33 C9 4C 8D 45 ?? 48 8D 15 ?? ?? ?? ?? B1 01 0F 11 45 ?? F2 0F 10 05 ?? ?? ?? ?? F2 0F 11 45 ?? E8 ?? ?? ?? ?? 48 8D 4D ?? E8 ?? ?? ?? ?? 33 C0 EB"
         }
       ]
     },
@@ -461,42 +461,6 @@
             "size": 8
           },
           "pattern": "48 8D 81 {vfx/device.properties:d32} C3"
-        }
-      ]
-    },
-    "@vfx/TextureSlotsAllocate.ranges": {
-      "find": [
-        {
-          "scope": {
-            "symbol": "vfx/TextureSlotsAllocate",
-            "size": 64
-          },
-          "pattern": "48 81 C1 {vfx/device.bindless:d32} 48 8D 55 ?? 41 B9 01 00 00 00 E8 {vfx/DescriptorRangeAllocate:rel32}"
-        }
-      ]
-    },
-    "@vfx/DescriptorRangeAllocate.free": {
-      "find": [
-        {
-          "scope": {
-            "symbol": "vfx/DescriptorRangeAllocate",
-            "size": 336
-          },
-          "pattern": "4C 8B 59 {vfx/ranges.free_head:d8} 33 DB 41 8B F1 41 8B E8 48 8B FA 4C 8B F1 4D 85 DB 0F 84"
-        },
-        {
-          "scope": {
-            "symbol": "vfx/DescriptorRangeAllocate",
-            "size": 336
-          },
-          "pattern": "4D 8B 53 {vfx/range_node.range:d8} 33 D2 41 8B C2 4D 8B C2 F7 F6 49 C1 E8 20"
-        },
-        {
-          "scope": {
-            "symbol": "vfx/DescriptorRangeAllocate",
-            "size": 336
-          },
-          "pattern": "4D 8B 5B {vfx/range_node.next:d8} 4D 85 DB 75"
         }
       ]
     }
@@ -611,6 +575,7 @@
         "caps/VfxCreateSystem",
         "vfx/TextureLoaderCreate",
         "@vfx/TextureLoaderCreate.config",
+        "@vfx/TextureLoaderCreate.refused",
         "vfx/TextureLoaderEffectsReturn"
       ],
       "constants": [
@@ -628,20 +593,6 @@
       "constants": [
         "vfx/device.properties",
         "vfx/device_properties.memory"
-      ]
-    },
-    "vfx.texture_slots": {
-      "symbols": [
-        "vfx/TextureSlotsAllocate",
-        "@vfx/TextureSlotsAllocate.ranges",
-        "vfx/DescriptorRangeAllocate",
-        "@vfx/DescriptorRangeAllocate.free"
-      ],
-      "constants": [
-        "vfx/device.bindless",
-        "vfx/ranges.free_head",
-        "vfx/range_node.range",
-        "vfx/range_node.next"
       ]
     }
   }

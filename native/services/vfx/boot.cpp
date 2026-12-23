@@ -1281,7 +1281,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
                     }
         }
         lb.served = true;
-        texpool::set_mods(r.effect_textures, !r.blocks.empty());  // the game makes its texture pool after this
+        texpool::set_mods(r.effect_textures);  // the game makes its texture pool after this
         for (const kvb::BuiltBlock& b : r.blocks) {
             ledger::BuiltVfx v;
             std::memcpy(v.guid.data(), b.guid.b, 16);
@@ -1320,7 +1320,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
 
 // A boot generation's prepared build that is not published (chapter 08): what kiln.assets serves for it goes, and nothing is known built.
 void build_forget() {
-    texpool::set_mods({}, false);
+    texpool::set_mods({});
     std::lock_guard lk(g_mu);
     if (g_assets) {
         g_assets->revert_owner(g_self);
