@@ -2995,13 +2995,15 @@ void test_kick_edges() {
     CHECK(w.kick(lease, {0, 0.01, 0}, 50, 50) == 0);
     // another mod takes the camera over: the kicks were the old lease's
     CHECK(w.kick(lease, {0, -1, 0}, 100, 5000) == 0);
-    w.fly_for(0.1);
+    w.fly_for(0.12);  // the short one is over: sixteen long ones
+    while (w.kick(lease, {0, 0.001, 0}, 100, 5000) == 0) {}
     q = w.follow();
     q.priority = 1;
-    w.show(q, 31);
+    const KilnCameraLease second = w.show(q, 31);
     w.fly(10);
     CHECK(near(w.arm(), {0, 0, -8}, 1e-5) && w.visual().kick_metres[1] == 0);
     CHECK(w.kick(lease, {0, 1, 0}, 100, 100) == KILN_CAMERA_REASON_UNKNOWN_LEASE);
+    CHECK(w.kick(second, {0, 0.1, 0}, 50, 50, 31) == 0);  // and take no room from the new one's
     // a game whose camera's place cannot be written
     FeelRig n(kFeel & ~KILN_CAMERA_CAP_LOCAL_KICK);
     lease = n.show(n.follow());

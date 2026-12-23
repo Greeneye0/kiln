@@ -158,6 +158,7 @@ uint32_t LocalBackend::kick(KilnOwner, KilnCameraLease lease, const KilnCameraKi
     if (!(caps() & KILN_CAMERA_CAP_LOCAL_KICK)) return KILN_CAMERA_REASON_CLIENT_CAPABILITY;
     std::lock_guard<std::mutex> lock(m_);
     if (!(active_ && active_->lease == lease) && !(staged_ && staged_->lease == lease)) return KILN_CAMERA_REASON_UNKNOWN_LEASE;
+    kicks_.only(active_ ? active_->lease : 0, staged_ ? staged_->lease : 0);
     if (!kicks_.add(lease, kick, clock_->now_ns())) return KILN_CAMERA_REASON_BUSY;
     publish_mail();
     return KILN_CAMERA_REASON_NONE;
