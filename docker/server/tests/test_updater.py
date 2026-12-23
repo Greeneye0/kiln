@@ -627,6 +627,477 @@ class UpdaterTests(unittest.TestCase):
                 updater.run_steamcmd_app_update(srv, steamcmd_bin=str(fake_sc))
             self.assertEqual(len(calls.read_text().splitlines()), 2)
 
+    def test_container_kilnctl_command_prefers_staged_over_baked_and_falls_back(self) -> None:
+        docker_dir = Path(__file__).resolve().parent.parent
+        wrapper = docker_dir / "scripts" / "kilnctl"
+        dockerfile_text = (docker_dir / "Dockerfile").read_text(encoding="utf-8")
+        self.assertTrue(wrapper.is_file(), f"missing container kilnctl wrapper: {wrapper}")
+        self.assertEqual(updater.BAKED_KILNCTL, Path("/opt/kiln/bin/kilnctl"))
+        self.assertIn("COPY scripts/kilnctl /usr/local/bin/kilnctl", dockerfile_text)
+        self.assertIn("KILNCTL_DEST=/opt/kiln/bin/kilnctl", dockerfile_text)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            state_dir = root / "state"
+            baked = root / "opt-kiln" / "bin" / "kilnctl"
+            baked.parent.mkdir(parents=True)
+            baked.write_text("#!/bin/sh\nprintf 'baked:%s\\n' \"$*\"\n")
+            baked.chmod(0o755)
+
+            base_env = {
+                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                "DATA_DIR": str(root),
+                "STATE_DIR": str(state_dir),
+                "KILN_CLI_ENV": str(docker_dir / "scripts" / "_cli_env.sh"),
+                "KILN_BAKED_KILNCTL": str(baked),
+            }
+
+            # Before any auto-update: falls back to baked /opt/kiln/bin/kilnctl
+            res_baked = subprocess.run(
+                ["bash", str(wrapper), "--version", "arg with spaces"],
+                env=base_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_baked.returncode, 0, res_baked.stderr)
+            self.assertEqual(res_baked.stdout.strip(), "baked:--version arg with spaces")
+
+            # After auto-update stages /data/state/kiln/bin/kilnctl: wrapper runs the staged binary
+            staged = state_dir / "kiln" / "bin" / "kilnctl"
+            staged.parent.mkdir(parents=True)
+            staged.write_text("#!/bin/sh\nprintf 'staged:%s\\n' \"$*\"\n")
+            staged.chmod(0o755)
+
+            res_staged = subprocess.run(
+                ["bash", str(wrapper), "--version"],
+                env=base_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_staged.returncode, 0, res_staged.stderr)
+            self.assertEqual(res_staged.stdout.strip(), "staged:--version")
+
+            with mock.patch.object(updater, "BAKED_KILNCTL", baked):
+                self.assertEqual(updater.resolve_kilnctl_bin(state_dir), str(staged))
+                staged.unlink()
+                self.assertEqual(updater.resolve_kilnctl_bin(state_dir), str(baked))
+
+            # fetch-artifacts.sh default KILNCTL_DEST places the baked binary under $KILN_ROOT/bin/kilnctl
+            art_dir = root / "artifacts"
+            art_dir.mkdir()
+            (art_dir / "kilnctl").write_text("#!/bin/sh\necho baked\n")
+            make_runtime_zip(art_dir / "kiln-runtime-0.2.0-dev.33.30.zip", "0.2.0-dev.33.30", ["11111111"])
+            out_kiln = root / "fetched-opt-kiln"
+            fetch_res = subprocess.run(
+                [str(docker_dir / "scripts" / "fetch-artifacts.sh")],
+                env={
+                    **os.environ,
+                    "KILN_CHANNEL": "dev",
+                    "KILN_VERSION": "0.2.0-dev.33.30",
+                    "ARTIFACTS_DIR": str(art_dir),
+                    "KILN_ROOT": str(out_kiln),
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(fetch_res.returncode, 0, fetch_res.stderr)
+            self.assertTrue((out_kiln / "bin" / "kilnctl").is_file())
+            self.assertTrue(os.access(out_kiln / "bin" / "kilnctl", os.X_OK))
+
+    def test_container_kilnctl_wrapper_drops_root_before_running_staged(self) -> None:
+        docker_dir = Path(__file__).resolve().parent.parent
+        wrapper = docker_dir / "scripts" / "kilnctl"
+        self.assertTrue(wrapper.is_file(), f"missing container kilnctl wrapper: {wrapper}")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            fake_bin = root / "fake-bin"
+            fake_bin.mkdir()
+            calls_log = root / "calls.log"
+            (fake_bin / "id").write_text("#!/bin/sh\necho 0\n")
+            (fake_bin / "id").chmod(0o755)
+            (fake_bin / "gosu").write_text(
+                "#!/bin/sh\n"
+                f"printf 'gosu:%s\\n' \"$1\" >> {json.dumps(str(calls_log))}\n"
+                "shift\n"
+                "exec \"$@\"\n"
+            )
+            (fake_bin / "gosu").chmod(0o755)
+
+            state_dir = root / "state"
+            staged = state_dir / "kiln" / "bin" / "kilnctl"
+            staged.parent.mkdir(parents=True)
+            staged.write_text("#!/bin/sh\nprintf 'ran-staged:%s|%s\\n' \"$XDG_CONFIG_HOME\" \"$*\"\n")
+            staged.chmod(0o755)
+            baked = root / "opt-kiln" / "bin" / "kilnctl"
+            baked.parent.mkdir(parents=True)
+            baked.write_text("#!/bin/sh\necho ran-baked\n")
+            baked.chmod(0o755)
+
+            res = subprocess.run(
+                ["bash", str(wrapper), "status", "enshrouded"],
+                env={
+                    "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}",
+                    "PUID": "1026",
+                    "PGID": "100",
+                    "DATA_DIR": str(root),
+                    "STATE_DIR": str(state_dir),
+                    "XDG_CONFIG_HOME": "/data/state/xdg/config",
+                    "KILN_CLI_ENV": str(docker_dir / "scripts" / "_cli_env.sh"),
+                    "KILN_BAKED_KILNCTL": str(baked),
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(calls_log.read_text().strip(), "gosu:1026:100")
+            self.assertEqual(res.stdout.strip(), f"ran-staged:{state_dir}/xdg/config|status enshrouded")
+
+    def test_outdated_image_logged_once_when_installed_or_target_kiln_is_newer(self) -> None:
+        from kiln_docker import manager
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            env = make_env_for_root(root, UPDATE_ON_START="false", BACKUP_ON_STOP="false")
+            server_dir = root / "server"
+            state_dir = root / "state"
+            (server_dir / "enshrouded_server.exe").write_bytes(b"MZ-111")
+            (server_dir / "dinput8.dll").write_bytes(b"dll")
+            (server_dir / "steamapps").mkdir(parents=True, exist_ok=True)
+            (server_dir / "steamapps" / "appmanifest_2278520.acf").write_text('"buildid" "11111111"\n')
+            (server_dir / "kiln").mkdir(parents=True, exist_ok=True)
+            (server_dir / "kiln" / ".install.json").write_text(
+                json.dumps({"runtime": {"version": "0.2.0-dev.33.29+20261223.abcdef0"}})
+            )
+            make_runtime_zip(
+                state_dir / "kiln" / "bundles" / "kiln-runtime-0.2.0-dev.33.29.zip",
+                "0.2.0-dev.33.29",
+                ["11111111"],
+            )
+            fake_kctl = state_dir / "kiln" / "bin" / "kilnctl"
+            fake_kctl.parent.mkdir(parents=True, exist_ok=True)
+            fake_kctl.write_text("#!/bin/sh\nexit 0\n")
+            fake_kctl.chmod(0o755)
+
+            baked_version_file = root / "opt-kiln-version"
+            baked_version_file.write_text("0.2.0-dev.33.10\n")
+
+            warnings: list[str] = []
+            with mock.patch.object(updater, "BAKED_VERSION_FILE", baked_version_file), \
+                 mock.patch.object(updater, "resolve_target_kiln_release", return_value=("0.2.0-dev.33.29", "0.2.0-dev.33.29")), \
+                 mock.patch.object(updater, "fetch_packs_index", return_value={"format": 1, "packs": []}), \
+                 mock.patch.object(updater, "query_remote_steam_buildid", return_value="11111111"), \
+                 mock.patch.object(updater, "sync_build_packs"), \
+                 mock.patch.object(updater, "log_warn", side_effect=warnings.append):
+                if hasattr(updater, "reset_outdated_image_warning"):
+                    updater.reset_outdated_image_warning()
+                updater.apply_coordinated_update(environ=env)
+                updater.apply_coordinated_update(environ=env)
+
+            outdated_msgs = [w for w in warnings if "image" in w.lower() and "0.2.0-dev.33.10" in w]
+            self.assertEqual(len(outdated_msgs), 1, f"expected exactly one outdated-image warning, got: {warnings}")
+            self.assertIn("0.2.0-dev.33.29", outdated_msgs[0])
+
+            # Same version or newer baked image (pinned older target) logs nothing
+            warnings.clear()
+            baked_version_file.write_text("0.2.0-dev.33.29\n")
+            with mock.patch.object(updater, "BAKED_VERSION_FILE", baked_version_file), \
+                 mock.patch.object(updater, "log_warn", side_effect=warnings.append):
+                if hasattr(updater, "reset_outdated_image_warning"):
+                    updater.reset_outdated_image_warning()
+                updater.warn_if_image_outdated(installed_version="0.2.0-dev.33.29+20261223.abcdef0", target_version="0.2.0-dev.33.29")
+                updater.warn_if_image_outdated(installed_version="0.2.0-dev.33.10", target_version="0.2.0-dev.33.10")
+            self.assertEqual(warnings, [])
+
+            # Beta channel: +beta.2 is newer than baked +beta.1, warned once
+            warnings.clear()
+            baked_version_file.write_text("0.2.0-dev.33+beta.1\n")
+            with mock.patch.object(updater, "BAKED_VERSION_FILE", baked_version_file), \
+                 mock.patch.object(updater, "log_warn", side_effect=warnings.append):
+                if hasattr(updater, "reset_outdated_image_warning"):
+                    updater.reset_outdated_image_warning()
+                updater.warn_if_image_outdated(installed_version="0.2.0-dev.33+20261208.1111111", target_version="0.2.0-dev.33+beta.2")
+                updater.warn_if_image_outdated(installed_version="0.2.0-dev.33+20261208.1111111", target_version="0.2.0-dev.33+beta.2")
+            self.assertEqual(len(warnings), 1)
+            self.assertIn("0.2.0-dev.33+beta.1", warnings[0])
+            self.assertIn("0.2.0-dev.33+beta.2", warnings[0])
+
+            # UPDATE_ON_START=false still warns once at manager startup when installed Kiln is newer than image
+            warnings.clear()
+            baked_version_file.write_text("0.2.0-dev.33.10\n")
+            mgr = manager.ServerManager(environ=env, enable_socket=False)
+            with mock.patch.object(updater, "BAKED_VERSION_FILE", baked_version_file), \
+                 mock.patch.object(updater, "log_warn", side_effect=warnings.append):
+                if hasattr(updater, "reset_outdated_image_warning"):
+                    updater.reset_outdated_image_warning()
+                mgr._bootstrap_update()
+                mgr._bootstrap_update()
+            self.assertEqual(len(warnings), 1)
+            self.assertIn("0.2.0-dev.33.10", warnings[0])
+            self.assertIn("0.2.0-dev.33.29", warnings[0])
+
+    def test_upgraded_image_matching_target_uses_baked_kilnctl_and_clears_older_staged(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            env = make_env_for_root(root, BACKUP_BEFORE_UPDATE="false")
+            server_dir = root / "server"
+            state_dir = root / "state"
+            baked_dir = root / "opt-kiln" / "bundle"
+            baked_kctl = root / "opt-kiln" / "bin" / "kilnctl"
+            baked_ver = root / "opt-kiln" / "version"
+            baked_dir.mkdir(parents=True)
+            baked_kctl.parent.mkdir(parents=True)
+            baked_kctl.write_text("#!/bin/sh\nexit 0\n")
+            baked_kctl.chmod(0o755)
+            baked_ver.write_text("0.2.0-dev.33.30\n")
+            make_runtime_zip(baked_dir / "kiln-runtime-0.2.0-dev.33.30.zip", "0.2.0-dev.33.30", ["11111111"])
+
+            (server_dir / "enshrouded_server.exe").write_bytes(b"MZ-111")
+            (server_dir / "dinput8.dll").write_bytes(b"dll")
+            (server_dir / "steamapps").mkdir(parents=True, exist_ok=True)
+            (server_dir / "steamapps" / "appmanifest_2278520.acf").write_text('"buildid" "11111111"\n')
+            (server_dir / "kiln").mkdir(parents=True, exist_ok=True)
+            (server_dir / "kiln" / ".install.json").write_text(json.dumps({"runtime": {"version": "0.2.0-dev.33.18"}}))
+
+            # Leftover staged kilnctl from an earlier auto-update on an older image
+            old_staged = state_dir / "kiln" / "bin" / "kilnctl"
+            old_staged.parent.mkdir(parents=True, exist_ok=True)
+            old_staged.write_text("#!/bin/sh\necho old-33.18\n")
+            old_staged.chmod(0o755)
+            staged_meta = state_dir / "kiln" / "staged-release.json"
+            staged_meta.write_text(json.dumps({"format": 1, "folder": "0.2.0-dev.33.18"}))
+
+            deploy_kctl: list[str] = []
+            with mock.patch.object(updater, "BAKED_BUNDLE_DIR", baked_dir), \
+                 mock.patch.object(updater, "BAKED_KILNCTL", baked_kctl), \
+                 mock.patch.object(updater, "BAKED_VERSION_FILE", baked_ver), \
+                 mock.patch.object(updater, "resolve_target_kiln_release", return_value=("0.2.0-dev.33.30", "0.2.0-dev.33.30")), \
+                 mock.patch.object(updater, "fetch_and_stage_kiln_release", side_effect=AssertionError("should use baked image")), \
+                 mock.patch.object(updater, "fetch_packs_index", return_value={"format": 1, "packs": []}), \
+                 mock.patch.object(updater, "query_remote_steam_buildid", return_value="11111111"), \
+                 mock.patch.object(updater, "deploy_kiln_bundle", side_effect=lambda **kw: deploy_kctl.append(str(kw["kilnctl_bin"]))), \
+                 mock.patch.object(updater, "sync_build_packs"):
+                updater.apply_coordinated_update(environ=env)
+
+            self.assertEqual(deploy_kctl, [str(baked_kctl)])
+            self.assertFalse(old_staged.exists())
+            self.assertFalse(staged_meta.exists())
+            with mock.patch.object(updater, "BAKED_KILNCTL", baked_kctl):
+                self.assertEqual(updater.resolve_kilnctl_bin(state_dir), str(baked_kctl))
+
+            # A hand-placed kilnctl without staged-release.json (e.g. control-live stub) is left alone
+            old_staged.write_text("#!/bin/sh\necho custom-stub\n")
+            old_staged.chmod(0o755)
+            deploy_kctl.clear()
+            with mock.patch.object(updater, "BAKED_BUNDLE_DIR", baked_dir), \
+                 mock.patch.object(updater, "BAKED_KILNCTL", baked_kctl), \
+                 mock.patch.object(updater, "BAKED_VERSION_FILE", baked_ver), \
+                 mock.patch.object(updater, "resolve_target_kiln_release", return_value=("0.2.0-dev.33.30", "0.2.0-dev.33.30")), \
+                 mock.patch.object(updater, "fetch_and_stage_kiln_release", side_effect=AssertionError("should use baked image")), \
+                 mock.patch.object(updater, "fetch_packs_index", return_value={"format": 1, "packs": []}), \
+                 mock.patch.object(updater, "query_remote_steam_buildid", return_value="11111111"), \
+                 mock.patch.object(updater, "deploy_kiln_bundle", side_effect=lambda **kw: deploy_kctl.append(str(kw["kilnctl_bin"]))), \
+                 mock.patch.object(updater, "sync_build_packs"):
+                updater.apply_coordinated_update(environ=env)
+            self.assertTrue(old_staged.exists())
+            self.assertEqual(deploy_kctl, [str(old_staged)])
+
+    def test_container_kilnctl_refuses_root_ids_missing_env_and_empty_staged(self) -> None:
+        docker_dir = Path(__file__).resolve().parent.parent
+        wrapper = docker_dir / "scripts" / "kilnctl"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            fake_bin = root / "fake-bin"
+            fake_bin.mkdir()
+            calls_log = root / "calls.log"
+            (fake_bin / "id").write_text("#!/bin/sh\necho 0\n")
+            (fake_bin / "id").chmod(0o755)
+            (fake_bin / "gosu").write_text(
+                "#!/bin/sh\n"
+                f"printf 'gosu:%s\\n' \"$1\" >> {json.dumps(str(calls_log))}\n"
+                "shift\n"
+                "exec \"$@\"\n"
+            )
+            (fake_bin / "gosu").chmod(0o755)
+
+            state_dir = root / "state"
+            staged = state_dir / "kiln" / "bin" / "kilnctl"
+            staged.parent.mkdir(parents=True)
+            staged.write_text("#!/bin/sh\necho ran-staged\n")
+            staged.chmod(0o755)
+            baked = root / "opt-kiln" / "bin" / "kilnctl"
+            baked.parent.mkdir(parents=True)
+            baked.write_text("#!/bin/sh\necho ran-baked\n")
+            baked.chmod(0o755)
+
+            base_root_env = {
+                "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}",
+                "DATA_DIR": str(root),
+                "STATE_DIR": str(state_dir),
+                "KILN_CLI_ENV": str(docker_dir / "scripts" / "_cli_env.sh"),
+                "KILN_BAKED_KILNCTL": str(baked),
+            }
+
+            # Root or invalid PUID/PGID must be refused before gosu or staged kilnctl runs.
+            for puid, pgid in (("0", "1000"), ("1000", "0"), ("root", "1000"), ("1000", "root"), ("4294967296", "1000"), ("abc", "1000")):
+                calls_log.write_text("")
+                res = subprocess.run(
+                    ["bash", str(wrapper), "--version"],
+                    env={**base_root_env, "PUID": puid, "PGID": pgid},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(res.returncode, 0, f"PUID={puid} PGID={pgid} must fail: {res.stdout} {res.stderr}")
+                self.assertEqual(calls_log.read_text().strip(), "", f"gosu must not run for {puid}:{pgid}")
+                self.assertNotIn("ran-staged", res.stdout)
+
+            # Missing _cli_env.sh as root must never fall through and execute staged kilnctl as root.
+            res_no_env = subprocess.run(
+                ["bash", str(wrapper), "--version"],
+                env={**base_root_env, "PUID": "1000", "PGID": "1000", "KILN_CLI_ENV": str(root / "missing.sh")},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res_no_env.returncode, 0, f"missing cli_env as root must fail: {res_no_env.stdout}")
+            self.assertNotIn("ran-staged", res_no_env.stdout)
+
+            # A 0-byte executable file at the staged path must be skipped (not run as an empty script exiting 0).
+            staged.write_bytes(b"")
+            staged.chmod(0o755)
+            nonroot_env = {
+                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                "DATA_DIR": str(root),
+                "STATE_DIR": str(state_dir),
+                "KILN_CLI_ENV": str(docker_dir / "scripts" / "_cli_env.sh"),
+                "KILN_BAKED_KILNCTL": str(baked),
+            }
+            res_empty = subprocess.run(
+                ["bash", str(wrapper), "--version"],
+                env=nonroot_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_empty.returncode, 0, res_empty.stderr)
+            self.assertEqual(res_empty.stdout.strip(), "ran-baked")
+            with mock.patch.object(updater, "BAKED_KILNCTL", baked):
+                self.assertEqual(updater.resolve_kilnctl_bin(state_dir), str(baked))
+
+            # Quoting and exit codes: empty args, flags, spaces, dollar signs, and non-zero exit codes pass intact.
+            staged.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, sys\n"
+                "print(json.dumps(sys.argv[1:]))\n"
+                "sys.exit(42)\n"
+            )
+            staged.chmod(0o755)
+            tricky = ["", "-n", "--", "a b", "$HOME", "'single'"]
+            res_args = subprocess.run(
+                ["bash", str(wrapper), *tricky],
+                env={**base_root_env, "PUID": "1000", "PGID": "1000"},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_args.returncode, 42, res_args.stderr)
+            self.assertEqual(json.loads(res_args.stdout.strip()), tricky)
+
+    def test_upgraded_image_retires_stale_staged_on_startup_and_handles_existing_bundle_and_rollback(self) -> None:
+        from kiln_docker import manager
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            state_dir = root / "state"
+            server_dir = root / "server"
+            baked_dir = root / "opt-kiln" / "bundle"
+            baked_kctl = root / "opt-kiln" / "bin" / "kilnctl"
+            baked_ver = root / "opt-kiln" / "version"
+            baked_dir.mkdir(parents=True)
+            baked_kctl.parent.mkdir(parents=True)
+            baked_kctl.write_text("#!/bin/sh\nexit 0\n")
+            baked_kctl.chmod(0o755)
+            baked_ver.write_text("0.2.0-dev.33.30\n")
+            make_runtime_zip(baked_dir / "kiln-runtime-0.2.0-dev.33.30.zip", "0.2.0-dev.33.30", ["11111111"])
+
+            staged = state_dir / "kiln" / "bin" / "kilnctl"
+            staged.parent.mkdir(parents=True, exist_ok=True)
+            staged_meta = state_dir / "kiln" / "staged-release.json"
+
+            # 1. UPDATE_ON_START=false over an old volume (staged 33.18 < baked 33.30): _bootstrap_config retires stale staged.
+            staged.write_text("#!/bin/sh\necho old-33.18\n")
+            staged.chmod(0o755)
+            staged_meta.write_text(json.dumps({"format": 1, "folder": "0.2.0-dev.33.18"}))
+            env_no_upd = make_env_for_root(root, UPDATE_ON_START="false")
+            mgr = manager.ServerManager(environ=env_no_upd, enable_socket=False)
+            with mock.patch.object(updater, "BAKED_KILNCTL", baked_kctl), \
+                 mock.patch.object(updater, "BAKED_VERSION_FILE", baked_ver):
+                mgr._bootstrap_config()
+                self.assertFalse(staged.exists())
+                self.assertFalse(staged_meta.exists())
+                self.assertEqual(updater.resolve_kilnctl_bin(state_dir), str(baked_kctl))
+
+            # 2. Pinned KILN_VERSION=0.2.0-dev.33.18 keeps staged 33.18 even on a 33.30 image.
+            staged.write_text("#!/bin/sh\necho pinned-33.18\n")
+            staged.chmod(0o755)
+            staged_meta.write_text(json.dumps({"format": 1, "folder": "0.2.0-dev.33.18"}))
+            env_pin = make_env_for_root(root, UPDATE_ON_START="false", KILN_VERSION="0.2.0-dev.33.18")
+            with mock.patch.object(updater, "BAKED_KILNCTL", baked_kctl), \
+                 mock.patch.object(updater, "BAKED_VERSION_FILE", baked_ver):
+                manager.ServerManager(environ=env_pin, enable_socket=False)._bootstrap_config()
+                self.assertTrue(staged.exists())
+                self.assertEqual(updater.resolve_kilnctl_bin(state_dir), str(staged))
+
+            # 3. Rollback to an older image (33.18) over a volume with newer staged 33.30 keeps staged 33.30.
+            baked_ver.write_text("0.2.0-dev.33.18\n")
+            staged.write_text("#!/bin/sh\necho newer-33.30\n")
+            staged.chmod(0o755)
+            staged_meta.write_text(json.dumps({"format": 1, "folder": "0.2.0-dev.33.30"}))
+            with mock.patch.object(updater, "BAKED_KILNCTL", baked_kctl), \
+                 mock.patch.object(updater, "BAKED_VERSION_FILE", baked_ver):
+                manager.ServerManager(environ=env_no_upd, enable_socket=False)._bootstrap_config()
+                self.assertTrue(staged.exists())
+                self.assertEqual(updater.resolve_kilnctl_bin(state_dir), str(staged))
+
+            # 4. Upgraded image (33.30) when state_dir/kiln/bundles/ ALREADY holds kiln-runtime-0.2.0-dev.33.30.zip:
+            # must still match the baked image and retire staged without re-fetching.
+            baked_ver.write_text("0.2.0-dev.33.30\n")
+            (server_dir / "enshrouded_server.exe").write_bytes(b"MZ-111")
+            (server_dir / "dinput8.dll").write_bytes(b"dll")
+            (server_dir / "steamapps").mkdir(parents=True, exist_ok=True)
+            (server_dir / "steamapps" / "appmanifest_2278520.acf").write_text('"buildid" "11111111"\n')
+            (server_dir / "kiln").mkdir(parents=True, exist_ok=True)
+            (server_dir / "kiln" / ".install.json").write_text(json.dumps({"runtime": {"version": "0.2.0-dev.33.30"}}))
+            make_runtime_zip(state_dir / "kiln" / "bundles" / "kiln-runtime-0.2.0-dev.33.30.zip", "0.2.0-dev.33.30", ["11111111"])
+            staged.write_text("#!/bin/sh\necho dup-33.30\n")
+            staged.chmod(0o755)
+            staged_meta.write_text(json.dumps({"format": 1, "folder": "0.2.0-dev.33.30"}))
+            env_upd = make_env_for_root(root, BACKUP_BEFORE_UPDATE="false")
+            with mock.patch.object(updater, "BAKED_BUNDLE_DIR", baked_dir), \
+                 mock.patch.object(updater, "BAKED_KILNCTL", baked_kctl), \
+                 mock.patch.object(updater, "BAKED_VERSION_FILE", baked_ver), \
+                 mock.patch.object(updater, "resolve_target_kiln_release", return_value=("0.2.0-dev.33.30", "0.2.0-dev.33.30")), \
+                 mock.patch.object(updater, "fetch_and_stage_kiln_release", side_effect=AssertionError("must not re-fetch")), \
+                 mock.patch.object(updater, "fetch_packs_index", return_value={"format": 1, "packs": []}), \
+                 mock.patch.object(updater, "query_remote_steam_buildid", return_value="11111111"), \
+                 mock.patch.object(updater, "sync_build_packs"):
+                updater.apply_coordinated_update(environ=env_upd)
+            self.assertFalse(staged.exists())
+            self.assertFalse(staged_meta.exists())
+
+            # 5. Non-semver local baked version does not emit bogus outdated-image warnings.
+            warnings: list[str] = []
+            baked_ver.write_text("0.2-local\n")
+            with mock.patch.object(updater, "BAKED_VERSION_FILE", baked_ver), \
+                 mock.patch.object(updater, "log_warn", side_effect=warnings.append):
+                updater.reset_outdated_image_warning()
+                updater.warn_if_image_outdated(installed_version="0.2.0-dev.33.30", target_version="0.2.0-dev.33.30")
+            self.assertEqual(warnings, [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -72,6 +72,7 @@
 #include "sf_internal.h"
 #include "startup_pass.h"
 #include "update_failure.h"
+#include "writer_refusal.h"
 #include "contract.h"
 #include "kfc_host.h"
 #include "services/kiln_eml.h"
@@ -1037,7 +1038,8 @@ void profile_off(const profile_gate::Image& image, const std::vector<std::filesy
     finish("off", reason);
 }
 
-bool reserve_writer() {
+// False: kiln-eml did not hand it over, and *why says what happened and what to do (writer_refusal.h).
+bool reserve_writer(std::string* why) {
     HMODULE eml = GetModuleHandleW(L"kiln-eml.dll");
     if (!eml) {
         // SF is also supported without the optional EML DLL. Use the same OS lock as Rust's File::try_lock,
@@ -1099,10 +1101,41 @@ bool reserve_writer() {
     auto get = reinterpret_cast<KilnEmlServiceFn>(GetProcAddress(eml, KILN_EML_SERVICE_EXPORT));
     const KilnEmlApi* table = nullptr;
     if (!get || !invoke(get, &table, KILN_EML_VERSION) || !table || table->header.version < 2 ||
-        table->header.size < sizeof(KilnEmlApi) || !table->stand_aside) return false;
+        table->header.size < sizeof(KilnEmlApi) || !table->stand_aside) {
+        *why = writer_refusal::no_table();
+        return false;
+    }
     constexpr char reason[] = "ShroudForge owns startup asset patching and runs EML packages in its mods folder";
     KilnResult result = KILN_ERR_INTERNAL;
-    return invoke(table->stand_aside, &result, KilnStr{reason, sizeof reason - 1}) && result == KILN_OK;
+    const bool called = invoke(table->stand_aside, &result, KilnStr{reason, sizeof reason - 1});
+    if (called && result == KILN_OK) return true;
+    if (!called || result != KILN_ERR_UNAVAILABLE) {
+        *why = writer_refusal::stand_aside_failed(called, result);
+        return false;
+    }
+    // why not: its phase, and (when aside) its own record of what it stepped aside for
+    uint32_t phase = KILN_EML_COLLECTING;
+    if (!table->phase || !invoke(table->phase, &phase)) {
+        *why = writer_refusal::unknown_phase();
+        return false;
+    }
+    std::string state;
+    if (phase == KILN_EML_ASIDE && table->state_json) {
+        KilnResult state_rc = KILN_ERR_INTERNAL;
+        size_t length = 0;
+        if (invoke(table->state_json, &state_rc, static_cast<char*>(nullptr), size_t{0}, &length) &&
+            length && length <= 1024 * 1024) {
+            state.resize(length);
+            if (invoke(table->state_json, &state_rc, state.data(), state.size(), &length) &&
+                state_rc == KILN_OK && length <= state.size()) {
+                state.resize(length);
+            } else {
+                state.clear();
+            }
+        }
+    }
+    *why = writer_refusal::refused(phase, state);
+    return false;
 }
 
 // ---- "Play once: Without mods" (play_once.h) ----
@@ -1128,7 +1161,7 @@ void play_once_not_run(const std::string& why) { play_once_say(play_once::not_ru
 // start (reserve_writer; a busy install ends the start there).
 bool play_once_writer(std::string* why) {
     HMODULE eml = GetModuleHandleW(L"kiln-eml.dll");
-    if (!eml) return reserve_writer();
+    if (!eml) return reserve_writer(why);
     auto get = reinterpret_cast<KilnEmlServiceFn>(GetProcAddress(eml, KILN_EML_SERVICE_EXPORT));
     const KilnEmlApi* table = nullptr;
     uint32_t phase = KILN_EML_COLLECTING;
@@ -1472,9 +1505,9 @@ void KILN_CALL on_ready(void*) {
     if (chosen == &bundled) seed_profiles(bundled.dir / L"profiles");
     if (g_play_once) return play_once_restore();
     skip_profile_off(g_runtime);
-    if (!reserve_writer()) {
-        logf(KILN_LOG_ERROR, "ShroudForge cannot reserve the startup data writer (requires kiln-eml v2 in its early phase)");
-        return finish("failed", "EML writer is already active or incompatible; refusing a second KFC writer");
+    if (std::string why; !reserve_writer(&why)) {
+        logf(KILN_LOG_ERROR, "ShroudForge mods do not run this start: %s", why.c_str());
+        return finish("failed", why);
     }
     g_tail.start();
     // the installed ShroudForge's version.json (read above) is its app's version too: one install writes both

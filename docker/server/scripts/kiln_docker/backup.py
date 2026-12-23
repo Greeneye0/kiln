@@ -273,7 +273,11 @@ def _is_server_running_via_kilnctl() -> bool:
     from .config_sync import get_instance_name
     dirs = data_dirs()
     staged = dirs["state"] / "kiln" / "bin" / "kilnctl"
-    kilnctl = str(staged) if staged.is_file() and os.access(staged, os.X_OK) else "kilnctl"
+    try:
+        use_staged = staged.is_file() and staged.stat().st_size > 0 and os.access(staged, os.X_OK)
+    except OSError:
+        use_staged = False
+    kilnctl = str(staged) if use_staged else "kilnctl"
     inst = get_instance_name()
     res = subprocess.run([kilnctl, "status", inst], capture_output=True, text=True)
     return res.returncode == 0

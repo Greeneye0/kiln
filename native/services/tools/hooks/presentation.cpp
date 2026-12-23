@@ -17,6 +17,7 @@
 #include "services/kiln_caps.h"
 #include "services/kiln_world.h"
 #include "../ammo_runtime.h"
+#include "../unload_step.h"
 #include <deque>
 #include <algorithm>
 #include <array>
@@ -711,8 +712,11 @@ void kiln_tools_presentation_install(const KilnApi* value,KilnOwner parent) {
 }
 void kiln_tools_presentation_uninstall() {
     KilnOwner retiring_child=0;
+    kiln::tools::set_unload_step("presentation:gate");
     {std::lock_guard lock(gate);retiring_child=child;child=0;retiring=0;} // Close family admission before stopping producers.
+    kiln::tools::set_unload_step("presentation:ammo");
     ammo::stop();
+    kiln::tools::set_unload_step("presentation:unsub");
     brush_frame_sub.reset();
     selector_body_sub.reset();selector_done_sub.reset();
     identity_before_sub.reset();identity_after_sub.reset();
@@ -722,10 +726,15 @@ void kiln_tools_presentation_uninstall() {
     if(trace_tick_handle&&trace_client)trace_client->unsubscribe(trace_tick_handle);trace_tick_handle=0;trace_client=nullptr;
     clear_conflicts();
     for(auto id:{KILN_TOOL_HOOK_MATERIAL_LOOKUP,KILN_TOOL_HOOK_SELECTOR_BUILDER,KILN_TOOL_HOOK_PREVIEW,KILN_TOOL_HOOK_BRUSH_PICKER,KILN_TOOL_HOOK_IDENTITY})kiln_tools_report_hook(id,0);
+    kiln::tools::set_unload_step("presentation:caps");
     report_caps(); // Parent-owned capability reports must close before the child hooks are revoked.
+    kiln::tools::set_unload_step("presentation:families");
     {std::lock_guard lock(gate);for(const auto& [_,registration]:registrations)remove_locked(registration);registrations.clear();}
+    kiln::tools::set_unload_step("presentation:hooks_revoke");
     if(retiring_child&&hooks&&hooks->revoke_owner)hooks->revoke_owner(retiring_child);
+    kiln::tools::set_unload_step("presentation:owner_revoke");
     if(retiring_child&&api&&api->owner_revoke)api->owner_revoke(retiring_child);
+    kiln::tools::set_unload_step("presentation:done");
     ammo::reset_layout();
     gf_api=nullptr;
     brush_query_resume.store(0,std::memory_order_release);
