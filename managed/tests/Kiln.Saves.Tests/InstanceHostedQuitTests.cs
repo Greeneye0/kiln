@@ -321,6 +321,133 @@ public sealed class InstanceHostedQuitTests : IDisposable
         Assert.Null(_h.Count(w.At(back, 11)));
     }
 
+    // ---- a save before kiln.saves restored the player's extra storage ----
+
+    /// <summary>As in the game: the player's inventory answers as not ready while <paramref name="ready"/> says so.</summary>
+    private void WithStorage(Func<bool> ready) =>
+        Store.Instances.World = new StorageInstanceWorld(_h.World, p => p, p => [p], _ => ready());
+
+    // A brand-new character's storage joins at its first world save (since 0.2.0-dev.33.26) and is restored later, or not before
+    // it leaves. A save in between (an autosave, another player leaves) read the item, not the list: the value stays the item's.
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(3, true)]
+    [InlineData(2, false)]
+    public void AValueStaysOnItsItemWhenTheWorldSavesBeforeTheStorageIsRestored(int saves, bool restored)
+    {
+        var ready = true;
+        WithStorage(() => ready);
+        var w = _h.World;
+        var p = w.Join(Hero);
+        _h.Tag(w.Give(p, 10, Sword), 7);
+        _h.Tick();
+        uint revision = 1;
+        SaveAndSend(revision, p);
+        ready = false;
+        for (var i = 0; i < saves; i++) SaveAndSend(++revision, p);
+        ready = restored;
+        _h.Tick();
+        SaveAndSend(++revision, p);
+        w.Leave(p);
+        _h.Tick();
+        ready = true;
+        var back = w.Join(Hero);
+        _h.Tick();
+        Assert.Equal(7, _h.Count(w.At(back, 10)));
+        Assert.Empty(_h.Parked());
+    }
+
+    // The same for a character that came back: its storage waits for the client's answer, up to 15 s.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void AReturningCharactersValueStaysOnItsItemWhenTheWorldSavesBeforeTheStorageIsRestored(int saves)
+    {
+        var ready = true;
+        WithStorage(() => ready);
+        var w = _h.World;
+        var p = w.Join(Hero);
+        _h.Tag(w.Give(p, 10, Sword), 7);
+        _h.Tick();
+        uint revision = 1;
+        SaveAndSend(revision, p);
+        w.Leave(p);
+        _h.Tick();
+        ready = false;
+        p = w.Join(Hero);
+        for (var i = 0; i < saves; i++) SaveAndSend(++revision, p);
+        ready = true;
+        _h.Tick();
+        Assert.Equal(7, _h.Count(w.At(p, 10)));
+        SaveAndSend(++revision, p);
+        w.Leave(p);
+        _h.Tick();
+        p = w.Join(Hero);
+        _h.Tick();
+        Assert.Equal(7, _h.Count(w.At(p, 10)));
+        Assert.Empty(_h.Parked());
+    }
+
+    // The other direction: a save that could not read the item either. The character may come back with a file Kiln never saw,
+    // so the value goes on no item by itself, at no later join either; the mod can claim it.
+    [Fact]
+    public void AValueIsSetAsideWhenASaveBeforeTheStorageIsRestoredReadNothing()
+    {
+        var ready = true;
+        WithStorage(() => ready);
+        var w = _h.World;
+        var p = w.Join(Hero);
+        _h.Tag(w.Give(p, 10, Sword), 7);
+        _h.Tick();
+        SaveAndSend(1, p);
+        ready = false;
+        w.Off = true;
+        SaveAndSend(2, p);
+        w.Off = false;
+        ready = true;
+        _h.Tick();
+        SaveAndSend(3, p);
+        for (uint join = 0; join < 2; join++)
+        {
+            w.Leave(p);
+            _h.Tick();
+            p = w.Join(Hero);
+            _h.Tick();
+            Assert.Null(_h.Count(w.At(p, 10)));
+            Assert.Equal(ParkedState.SetAside, Assert.Single(_h.Parked()).State);
+            SaveAndSend(4 + join, p);
+        }
+        Assert.True(TestMods.As(_h.Mod, () => InstanceData.Claim(_h.Parked().Single(), w.At(p, 10))).Ok);
+        Assert.Equal(7, _h.Count(w.At(p, 10)));
+        Assert.Empty(_h.Parked());
+    }
+
+    // Nor does a look-alike get the value of an item that had left the inventory by that save.
+    [Fact]
+    public void ALookAlikeGetsNoValueWhenTheItemLeftBeforeTheStorageIsRestored()
+    {
+        var ready = true;
+        WithStorage(() => ready);
+        var w = _h.World;
+        var p = w.Join(Hero);
+        var sword = w.Give(p, 10, Sword);
+        _h.Tag(sword, 7);
+        _h.Tick();
+        SaveAndSend(1, p);
+        ready = false;
+        var chest = w.Chest(ChestTemplate, A);
+        w.Move(sword, chest, 0);
+        w.Give(p, 10, Sword);
+        SaveAndSend(2, p);
+        ready = true;
+        w.Crash(p);                                                 // back with that save's file
+        _h.Tick();
+        var back = w.Join(Hero);
+        _h.Tick();
+        Assert.Equal(7, _h.Count(w.At(chest, 0)));
+        Assert.Null(_h.Count(w.At(back, 10)));
+    }
+
     // ---- records set aside before 0.2.0-dev.32.18 ----
 
     /// <summary>A save as 0.2.0-dev.32.17 left it after a single player quit and the next join: the character's records
