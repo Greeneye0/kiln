@@ -268,46 +268,80 @@ pub struct CodeFacts {
     pub imports: Vec<(String, Vec<String>)>,
 }
 
-/// Imports (normal and delay-load) and the CLR flag of a PE image (file layout). Bounded: 4096 DLLs, 65 536 names.
-pub fn code_facts(b: &[u8]) -> Result<CodeFacts> {
-    if b.get(0..2) != Some(b"MZ") {
-        return Err(parse_error("no MZ header"));
-    }
-    let nt = u32_at(b, 0x3c).ok_or_else(|| parse_error("truncated DOS header"))? as usize;
-    if b.get(nt..nt.saturating_add(4)) != Some(b"PE\0\0") {
-        return Err(parse_error("no PE signature"));
-    }
-    let coff = nt + 4;
-    let nsect = u16_at(b, coff + 2).ok_or_else(|| parse_error("truncated COFF header"))? as usize;
-    let opt_size = u16_at(b, coff + 16).ok_or_else(|| parse_error("truncated COFF header"))? as usize;
-    let opt = coff + 20;
-    let magic = u16_at(b, opt).ok_or_else(|| parse_error("no optional header"))?;
-    let (ndirs_rel, dirs_rel, wide) = match magic {
-        PE32_PLUS => (108, 112, true),
-        0x10b => (92, 96, false),
-        _ => return Err(parse_error("unknown optional header")),
-    };
-    let optional = b.get(opt..opt.checked_add(opt_size).ok_or_else(|| parse_error("header overflow"))?).ok_or_else(|| parse_error("truncated optional header"))?;
-    let ndirs = (u32_at(optional, ndirs_rel).ok_or_else(|| parse_error("short optional header"))? as usize).min(opt_size.saturating_sub(dirs_rel) / 8);
-    let sections = opt + opt_size;
-    let mut list = Vec::new();
-    for i in 0..nsect.min(96) {
-        let s = sections + i * 40;
-        let (Some(size), Some(va), Some(raw)) = (u32_at(b, s + 8), u32_at(b, s + 12), u32_at(b, s + 20)) else { break };
-        let raw_size = u32_at(b, s + 16).unwrap_or(0);
-        let _ = size;
-        let len = raw_size as usize;
-        if (raw as usize).checked_add(len).is_some_and(|e| e <= b.len()) {
-            list.push((va, raw as usize, len));
+/// A PE image's headers as [`code_facts`] and [`clr_metadata`] read them: only the data directories and the file bytes
+/// behind an address.
+struct Image<'a> {
+    b: &'a [u8],
+    optional: &'a [u8],
+    dirs_rel: usize,
+    ndirs: usize,
+    /// PE32+.
+    wide: bool,
+    /// (virtual address, file offset, file size) of each section that lies inside the file.
+    sections: Vec<(u32, usize, usize)>,
+}
+
+impl<'a> Image<'a> {
+    fn new(b: &'a [u8]) -> Result<Image<'a>> {
+        if b.get(0..2) != Some(b"MZ") {
+            return Err(parse_error("no MZ header"));
         }
+        let nt = u32_at(b, 0x3c).ok_or_else(|| parse_error("truncated DOS header"))? as usize;
+        if b.get(nt..nt.saturating_add(4)) != Some(b"PE\0\0") {
+            return Err(parse_error("no PE signature"));
+        }
+        let coff = nt + 4;
+        let nsect = u16_at(b, coff + 2).ok_or_else(|| parse_error("truncated COFF header"))? as usize;
+        let opt_size = u16_at(b, coff + 16).ok_or_else(|| parse_error("truncated COFF header"))? as usize;
+        let opt = coff + 20;
+        let magic = u16_at(b, opt).ok_or_else(|| parse_error("no optional header"))?;
+        let (ndirs_rel, dirs_rel, wide) = match magic {
+            PE32_PLUS => (108, 112, true),
+            0x10b => (92, 96, false),
+            _ => return Err(parse_error("unknown optional header")),
+        };
+        let optional = b.get(opt..opt.checked_add(opt_size).ok_or_else(|| parse_error("header overflow"))?).ok_or_else(|| parse_error("truncated optional header"))?;
+        let ndirs = (u32_at(optional, ndirs_rel).ok_or_else(|| parse_error("short optional header"))? as usize).min(opt_size.saturating_sub(dirs_rel) / 8);
+        let mut sections = Vec::new();
+        for i in 0..nsect.min(96) {
+            let s = opt + opt_size + i * 40;
+            let (Some(va), Some(size), Some(raw)) = (u32_at(b, s + 12), u32_at(b, s + 16), u32_at(b, s + 20)) else { break };
+            if (raw as usize).checked_add(size as usize).is_some_and(|e| e <= b.len()) {
+                sections.push((va, raw as usize, size as usize));
+            }
+        }
+        Ok(Image { b, optional, dirs_rel, ndirs, wide, sections })
     }
-    let at = |rva: u32| -> Option<&[u8]> {
-        list.iter().find_map(|&(va, raw, size)| {
+
+    /// The file bytes from `rva` to the end of its section.
+    fn at(&self, rva: u32) -> Option<&'a [u8]> {
+        let b = self.b;
+        self.sections.iter().find_map(|&(va, raw, size)| {
             let d = rva.checked_sub(va)? as usize;
             (d < size).then(|| &b[raw + d..raw + size])
         })
-    };
-    let dir = |i: usize| -> Option<u32> { (i < ndirs).then(|| u32_at(optional, dirs_rel + i * 8)).flatten().filter(|&r| r != 0) };
+    }
+
+    /// The address of data directory `i`, if the image has one.
+    fn dir(&self, i: usize) -> Option<u32> {
+        (i < self.ndirs).then(|| u32_at(self.optional, self.dirs_rel + i * 8)).flatten().filter(|&r| r != 0)
+    }
+}
+
+/// The metadata of a .NET assembly (what its CLR header's MetaData field points at, ECMA-335 II.25.3.3), or None for
+/// anything else: a native DLL, a file that is no PE image, a header that does not fit the file.
+pub(crate) fn clr_metadata(b: &[u8]) -> Option<&[u8]> {
+    let image = Image::new(b).ok()?;
+    let clr = image.at(image.dir(14)?)?;
+    image.at(u32_at(clr, 8)?)?.get(..u32_at(clr, 12)? as usize)
+}
+
+/// Imports (normal and delay-load) and the CLR flag of a PE image (file layout). Bounded: 4096 DLLs, 65 536 names.
+pub fn code_facts(b: &[u8]) -> Result<CodeFacts> {
+    let image = Image::new(b)?;
+    let wide = image.wide;
+    let at = |rva: u32| image.at(rva);
+    let dir = |i: usize| image.dir(i);
     let cstr = |rva: u32| -> Option<String> {
         let s = at(rva)?;
         let end = s.iter().take(512).position(|&c| c == 0)?;

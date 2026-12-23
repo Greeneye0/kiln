@@ -24,6 +24,8 @@
 #           so a rewritten ids.lock.json cannot drop an id, a history step or a stable contract; and
 #           tools/registrygen/tests/test_freeze.py's rule tests on fixtures (about a second; python3 and git only)
 #   pytests the Python rule tests of tools/replinspect (python3 -m unittest)
+#   usage   tools/launcher/test_usage_names.py (a second): launcher/src-tauri/usage/names.json, the only names the
+#           launcher's usage message may hold, is what tools/launcher/usage_names.py makes from the tree
 #   bundle  tools/release/test_stage_bundle.py: tools/package/stage.sh's sigdb + regmap step run on a minimal stage (no
 #           build, well under a second), judged by kilnctl bundle create's rule: every bundle path in exactly one
 #           component, regmap/common in core only, each side's regmap beside its sigdb, and every side's install
@@ -208,6 +210,17 @@ else
   result pytests FAILED $((SECONDS - t)) "tools/replinspect rule tests:"
   grep -E -A8 '^(FAIL|ERROR):' "$work/pytests.log" | head -40
   failed+=(pytests)
+fi
+
+# usage: the list of Kiln's own names the launcher's usage message may hold, made from sigdb, schema/registry and the
+# public API records
+t=$SECONDS
+if python3 -I "$repo/tools/launcher/test_usage_names.py" >"$work/usage.log" 2>&1; then
+  result usage OK $((SECONDS - t)) "launcher/src-tauri/usage/names.json is current"
+else
+  result usage FAILED $((SECONDS - t)) "tools/launcher/test_usage_names.py (a stale list: python3 -I tools/launcher/usage_names.py):"
+  grep -E '^(FAIL|ERROR)|is stale|^  [+-] ' "$work/usage.log" | head -40
+  failed+=(usage)
 fi
 # bundle
 t=$SECONDS
