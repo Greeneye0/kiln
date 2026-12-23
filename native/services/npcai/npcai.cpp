@@ -474,6 +474,7 @@ void sight_step() {
     if (g_sight_sub || g_sight_failed) return;
     if (g_sight_sub = SightTap::modify(g_owner, &on_sight, 0, KILN_GF_SUB_NO_CALLER, "npcai.sightRange"); g_sight_sub) return;
     g_sight_failed = true;
+    g_sight.clear(), g_seen.publish({});  // nothing set counts here, and sight_get says so
     NA_W("how far foes see one entity cannot be changed here: the hook did not go in (%d); foes see as the game says", g_sight_sub.status());
 }
 

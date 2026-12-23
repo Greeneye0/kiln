@@ -209,6 +209,7 @@ int main() {
     check(sight_set(1, kPlayer, 0.5f, 0) == KILN_OK, "set before the hook is tried");
     tick(), tick(), tick();
     check(warnings == 1 && look(kPlayer, 40) == 40, "one warning, the game's distance");
+    check(get(1, kPlayer).factor == 1 && get(1, kPlayer).own_factor == 1 && g_sight.empty() && !g_seen.any(), "and the get says that nothing counts");
     check(sight_set(1, kPlayer, 0.5f, 0) == KILN_ERR_UNAVAILABLE && !get(1, kPlayer).available, "then refused");
 
     on_unload(nullptr);
