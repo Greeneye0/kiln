@@ -87,13 +87,17 @@ own native code ends that call and turns off only that mod's native functions, a
 `0bf45e82` (on `ba7f090a`, KR-2QZ6): the runtime's start never starts ShroudForge's Updater controller (`d2d07570`), so
 a standalone ShroudForge's Updater beside Kiln no longer queues, by itself, an update that puts its own loader back. The
 standalone Modloader window's Updates page (its own `shroudforge.exe`) still asks that Updater when the player clicks.
-The patch after 0.2.0-dev.33.29 pins `c5d91bf1` (branch `kiln-bugs-sf-3330`, on `0bf45e82`): the change journal checks
-its 3 s budget before each resource so it stops inside a package too, marks cut packages `truncated`, and bounds its
-`finish` pass to resources an earlier package is named on (`d47c42f3`, KR-MYH9); and while Kiln's hosted runtime runs
-(startup, every 1.5 s during play, and exit), it cancels active standalone ShroudForge system/installer (`install-latest`,
-`install-staged`) update runs, drops unowned queued system/installer entries without touching mod/modpack/schematic/uninstall/maintenance
-entries, and writes a localized warning notice into `state.json` `events` so the unchanged standalone `shroudforge.exe`
-window tells the player Kiln keeps ShroudForge up to date (`c5d91bf1`, KR-2QZ6).
+The patch after 0.2.0-dev.33.29 pins `6bd66fdf` (branch `kiln-bugs-sf-3330`, on `0bf45e82`): the change journal checks
+its 3 s budget before each resource so it stops inside a package too, marks cut packages `truncated`, bounds its
+`finish` pass to resources an earlier package is named on, and truncates an earlier package if `unattributed` overflows
+4096 entries and drops one of its resources (`d47c42f3`, `d372872d`, KR-MYH9); and while Kiln hosts this runtime
+(`kiln-shroudforge.dll` loaded, own module not standalone `dbghelp.dll`), it guards `update-queue.json` at startup, via
+a stat-cached non-blocking check every 1.5 s during play, and at exit: cancelling active standalone system/installer
+(`install-latest`, `install-staged`) update runs (deferring while a non-cancellable step is installing), cancelling only
+the system item(s) in mixed runs so mod/modpack/schematic/uninstall/maintenance installs continue untouched, dropping
+unowned queued system/installer entries and orphaned staged files when no worker runs, and writing one atomic localized
+warning notice into `state.json` `events` (preserving damaged or locked `state.json`) so the unchanged standalone
+`shroudforge.exe` window tells the player Kiln keeps ShroudForge up to date (`c5d91bf1`, `6bd66fdf`, KR-2QZ6).
 
 ## 1. How ShroudForge loads (source facts)
 
@@ -670,14 +674,17 @@ are validated before preparation. The `kiln.eml` v2 reservation prevents two sta
 6. On a writer thread next to the loop, every 2 s: mirror SF's log and publish heartbeat/status. The adapter skips SF's bootstrap update check/pending-update install
    and Debug Console. Since 0.2.0-dev.33.25 (fork `d2d07570`, KR-2QZ6) SF's own exported preparation no longer starts
    its config controller either: next to Kiln that is a standalone ShroudForge's own Updater, whose queued system update
-   put SF's own loader (1.8.5: `dbghelp.dll`) back in the game folder. Since fork `c5d91bf1` (KR-2QZ6) the hosted
-   runtime also guards `shroudforge/updates/update-queue.json` at startup, every 1.5 s during play, and at exit
-   (`kiln_system_update_guard.rs`): it cancels active standalone system/installer update runs, drops unowned queued
-   system/installer (`install-latest`, `install-staged`) entries while leaving mod/modpack/schematic/uninstall/maintenance
-   entries alone, and writes a localized warning notice into `state.json` `events` for the unchanged standalone
-   `shroudforge.exe` window. If standalone `shroudforge.exe` installs `dbghelp.dll` while the game is closed, Kiln
-   Doctor's check before Play and the Doctor page catch `outside-loader-shroudforge` (and `kiln-files` if Kiln's
-   `dinput8.dll` was moved or replaced) and offer to set it aside.
+   put SF's own loader (1.8.5: `dbghelp.dll`) back in the game folder. Since fork `6bd66fdf` (KR-2QZ6) the hosted
+   runtime (active only when `kiln-shroudforge.dll` is loaded and this module is not standalone `dbghelp.dll`) also
+   guards `shroudforge/updates/update-queue.json` at startup, via a stat-cached non-blocking check every 1.5 s during
+   play, and at exit (`kiln_system_update_guard.rs`): it cancels active standalone system/installer update runs
+   (deferring while a non-cancellable step is installing), cancels only system items in mixed runs so
+   mod/modpack/schematic/uninstall/maintenance installs continue untouched, drops unowned queued system/installer
+   (`install-latest`, `install-staged`) entries and orphaned staged files when no worker runs, and writes one atomic
+   localized warning notice into `state.json` `events` (preserving damaged or locked `state.json`) for the unchanged
+   standalone `shroudforge.exe` window. If standalone `shroudforge.exe` installs `dbghelp.dll` while the game is
+   closed, Kiln Doctor's check before Play and the Doctor page catch `outside-loader-shroudforge` (and `kiln-files`,
+   naming ShroudForge's Updater when `dinput8.dll` was moved to its recycle bin) and offer to set it aside.
 
 Startup preparation and SF's loop can run when the build policy allows mods, even if Kiln then goes idle for lack of
 symbol definitions: the adapter uses SF's own exact-build profiles and needs no Kiln hook. A declined unverified start
