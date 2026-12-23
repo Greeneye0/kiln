@@ -400,6 +400,7 @@ internal sealed class PageServer : IKilnPage
 
     private const float SwitchH = 78, RowH = 52, RingRoom = 6;
     private const float SwitchTrack = 64;  // the switch itself and the gap to its word (native widgets_state.h kToggleW, kToggleGap)
+    private const float SwitchEdge = 12, SwitchWordLeast = 16;  // the gap before the switch with its 8 units to the edge; the word's least size
     private const int TextLines = 4, ReasonLines = 6, ListRows = 4;
 
     // What the inspector keeps over the switches and the list, from all of it down. The motif goes first (as on the Keys page):
@@ -582,6 +583,36 @@ internal sealed class PageServer : IKilnPage
         }
     }
 
+    // The sizes of the two switch rows, one for both: the name's, the word's after the switch (On / Off; 0: none) and the
+    // width the switch takes with it. A narrow inspector (a large Kiln size, a long translation) takes a smaller name first,
+    // then a smaller word; where the name is still not whole the word goes: the switch shows its state by itself, but only
+    // the name says what it switches ("Desactivado" left "Ventanas del servidor" no room at all).
+    private static (float Name, float Word, float Control) SwitchFit(SystemDraw d, float width)
+    {
+        var full = d.T.TypeOf(GameTextStyle.UiControl).Size;
+        float Names(float size) => Math.Max(d.Measure(KilnText.T("server_windows.switch_all"), GameTextStyle.UiBody, size).W,
+            d.Measure(KilnText.T("server_windows.switch_here"), GameTextStyle.UiBody, size).W);
+        // as wide as the longer word in the player's language: turning the switch moves nothing
+        float Control(float size) => Math.Max(d.U(84), d.U(SwitchTrack) + 1 + Math.Max(d.Measure(KilnText.T("widgets.on"), GameTextStyle.UiControl, size).W,
+            d.Measure(KilnText.T("widgets.off"), GameTextStyle.UiControl, size).W));
+        float Size(float room, float least)
+        {
+            float size = 24;
+            while (size > least && Names(size) > room) size--;
+            return size;
+        }
+        for (var word = full; ; word = Math.Max(SwitchWordLeast, word - 2))
+        {
+            var control = Control(word);
+            var room = width - control - d.U(SwitchEdge);
+            var name = Size(room, 18);
+            if (Names(name) <= room) return (name, word, control);
+            if (word <= SwitchWordLeast) break;
+        }
+        var bare = d.U(SwitchTrack);
+        return (Size(width - bare - d.U(SwitchEdge), 14), 0, bare);
+    }
+
     // style.css .settingrow: the name and its second line on the left, the switch on the right
     private static float Switch(SystemDraw d, float x0, float x1, float y, string id, string name, string sub, ref bool value, out bool changed,
         bool disabled = false, bool focusNow = false)
@@ -590,21 +621,16 @@ internal sealed class PageServer : IKilnPage
         var cy = y + h / 2;
         var (_, nh) = d.Measure("Ag", GameTextStyle.UiBody, 24);
         var (_, sh) = d.Measure("Ag", GameTextStyle.UiSecondary, 18);
-        // the switch with its state's word (On / Off), as wide as the longer of the two in the player's language: the name's room ends before it
-        var words = Math.Max(d.Ui.MeasureStyledText(KilnText.T("widgets.on"), GameTextStyle.UiControl).Width,
-            d.Ui.MeasureStyledText(KilnText.T("widgets.off"), GameTextStyle.UiControl).Width);
-        var control = Math.Max(d.U(84), d.U(SwitchTrack) + words + 1);
-        var room = x1 - x0 - control - d.U(12);
+        var (nameSize, wordSize, control) = SwitchFit(d, x1 - x0);
+        var room = x1 - x0 - control - d.U(SwitchEdge);
         var ty = cy - (nh + d.U(4) + sh) / 2;
-        // a narrow inspector (a large Kiln size, a long translation) takes a smaller name before it cuts it: it says what the switch does
-        float size = 24;
-        while (size > 18 && d.Measure(name, GameTextStyle.UiBody, size).W > room) size--;
-        d.Text(x0, ty + (nh - d.Measure("Ag", GameTextStyle.UiBody, size).H) / 2, d.Fit(name, GameTextStyle.UiBody, size, room), GameTextStyle.UiBody, size,
+        d.Text(x0, ty + (nh - d.Measure("Ag", GameTextStyle.UiBody, nameSize).H) / 2, d.Fit(name, GameTextStyle.UiBody, nameSize, room), GameTextStyle.UiBody, nameSize,
             disabled ? UiToken.Muted : UiToken.Ink);
         d.Text(x0, ty + nh + d.U(4), d.Fit(sub, GameTextStyle.UiSecondary, 18, room), GameTextStyle.UiSecondary, 18, UiToken.Sub);
         d.Ui.PlaceNextWidget(x1 - d.U(8) - control, cy - d.U(20), x1 - d.U(8), cy + d.U(20));
         if (focusNow) d.Ui.FocusKeyboardHere();
-        changed = d.Ui.Toggle(id, ref value, new UiWidgetOptions { Disabled = disabled });
+        using (d.Ui.TokenOverride(UiKit.Sized(d.T, GameTextStyle.UiControl, wordSize > 0 ? wordSize : SwitchWordLeast)))
+            changed = d.Ui.Toggle(id, ref value, new UiWidgetOptions { Disabled = disabled, NoWord = wordSize <= 0 });
         d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.5f);
         return y + h;
     }
