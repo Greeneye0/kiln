@@ -1337,6 +1337,10 @@ kiln/backups/_before-restore-<stamp>/      safety copies and completed or rolled
 ```
 `kiln/data/worlds` is reserved (a mod with id `worlds` would clash with it).
 
+Files a mod writes itself, in its own `kiln/data/<mod id>/` or anywhere else, are not in a player's save backups, archives
+or transfers, nor in the copies Kiln makes of a world; what a mod keeps in `WorldData`, `PlayerData`, `CharacterData`,
+`EntityData` and `InstanceData` is. Only a dedicated server's whole backup (`kilnctl backup`) holds all of `kiln/data`.
+
 ## The contract (dev.27)
 
 Kiln.Saves follows [the API contract](../modding/contract.md); InstanceData took it up in dev.26 (above).

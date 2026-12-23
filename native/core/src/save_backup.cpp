@@ -1194,7 +1194,7 @@ std::vector<Folder> client_folders(const std::filesystem::path& game, const std:
             if (followed_dir(locals[i])) out.push_back({i == 0 ? "local" : "local" + std::to_string(i + 1), locals[i].lexically_normal(), true});
     }
     const fs::path data = game / "kiln" / "data";
-    if (followed_dir(data / "characters")) out.push_back({"kiln-characters", (data / "characters").lexically_normal(), false});
+    if (followed_dir(data / "characters")) out.push_back({"kiln-characters", (data / "characters").lexically_normal(), true});
     for (Folder& f : kiln_world_folders(game))
         if (followed_dir(f.path)) out.push_back(std::move(f));
     return out;
