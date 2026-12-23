@@ -63,10 +63,20 @@ def _pack_str(s):
     return _U32.pack(len(b)) + b
 
 
+def _is_exact_f64_num(x):
+    return type(x) is float or (type(x) is int and abs(x) <= (1 << 53))
+
+
 def _pack_trs(trs):
     t, q, s = trs
+    # Whole numbers in a quaternion (e.g. a hand-edited .skeleton.json with [1, 1e-8, 1e-8, 0]) change
+    # Python 3.14's sum() when a non-zero int precedes a float; Rust only sees f64, so hand back to Python.
+    if any(type(c) is not float for c in q):
+        raise ValueError("non-float quaternion component")
+    if any(not _is_exact_f64_num(c) for c in (*t, *s)):
+        raise ValueError("non-exact numeric TRS component")
     vals = (float(t[0]), float(t[1]), float(t[2]),
-            float(q[0]), float(q[1]), float(q[2]), float(q[3]),
+            q[0], q[1], q[2], q[3],
             float(s[0]), float(s[1]), float(s[2]))
     if not all(math.isfinite(x) for x in vals):
         raise ValueError("non-finite TRS")
@@ -174,9 +184,14 @@ def _pack_request(path, doc, sk, rt, jobs, threads):
     for anim_name, loop, tol, rm_cfg in jobs:
         if not isinstance(anim_name, str):
             return None
-        rot_t = float(tol.get("rotation", 0.0005))
-        pos_t = float(tol.get("position", 0.0002))
-        scl_t = float(tol.get("scale", 0.0005))
+        raw_rot = tol.get("rotation", 0.0005)
+        raw_pos = tol.get("position", 0.0002)
+        raw_scl = tol.get("scale", 0.0005)
+        if any(not _is_exact_f64_num(v) for v in (raw_rot, raw_pos, raw_scl)):
+            return None
+        rot_t = float(raw_rot)
+        pos_t = float(raw_pos)
+        scl_t = float(raw_scl)
         if not (math.isfinite(rot_t) and math.isfinite(pos_t) and math.isfinite(scl_t)):
             return None
         # Only clips with root_motion is None are eligible (rootMotion: false also changes loop-seam warnings).

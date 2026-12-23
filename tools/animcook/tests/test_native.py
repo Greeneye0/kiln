@@ -170,7 +170,8 @@ class NativeFallbackTests(unittest.TestCase):
 
         def spy_popen(*a, **kw):
             p = real_popen(*a, **kw)
-            procs.append(p)
+            if a and N.ARG in a[0]:
+                procs.append(p)
             return p
 
         err = io.StringIO()
@@ -307,6 +308,59 @@ class NativeFallbackTests(unittest.TestCase):
         self.assertEqual(err.getvalue(), "")
         self.assertEqual(files_gltf, files_ref)
         self.assertEqual(rep_gltf, rep_ref)
+
+    def test_whole_numbers_mixed_with_floats_match_or_fall_back(self):
+        # 1. A Skeleton whose rest quaternion holds a whole number (int, e.g. from a hand-edited .skeleton.json
+        # with [1, 1e-8, 1e-8, 0] where Python 3.14 sum([1, 1e-16, 1e-16, 0]) differs from float-only sum)
+        # must hand the clip back to Python because Rust only sees f64.
+        from anicook.gltfdoc import Doc
+        from anicook import skeleton as K
+        doc = Doc(self.glb)
+        sk = K.from_gltf(doc)
+        int_rest = [((0, 1, 0), (1, 1e-8, 1e-8, 0), (1, 1, 1))] + list(sk.rest[1:])
+        sk_int = K.Skeleton(sk.names, sk.parents, int_rest, nodes=sk.nodes, guid=sk.guid, source=sk.source)
+        exe = self.root / "dummy-whole-exe"
+        exe.write_text("x", encoding="utf-8")
+        jobs = [("Idle", True, {"rotation": 0, "position": 0.0002, "scale": 1}, None)]
+        with mock.patch.dict(os.environ, {"KILN_COOK_CLIPS": str(exe)}):
+            self.assertIsNone(N.start(self.glb, doc, sk_int, None, jobs, wanted=2))
+            # Huge int (> 2^53) in translation or tolerance also hands back to Python.
+            big_rest = [((1 << 60, 0, 0), (0.0, 0.0, 0.0, 1.0), (1, 1, 1))] + list(sk.rest[1:])
+            sk_big = K.Skeleton(sk.names, sk.parents, big_rest, nodes=sk.nodes, guid=sk.guid, source=sk.source)
+            self.assertIsNone(N.start(self.glb, doc, sk_big, None, jobs, wanted=2))
+            self.assertIsNone(N.start(self.glb, doc, sk, None, [("Idle", True, {"rotation": 1 << 60}, None)], wanted=2))
+        # 2. Whole numbers (0, 1) in glTF JSON node TRS + whole-number recipe tolerances with a real binary
+        # match Python 3.14 byte-for-byte.
+        real_bin = os.environ.get("KILN_TEST_COOK_CLIPS", "").strip()
+        if real_bin and os.path.isfile(real_bin):
+            # Rewrite golem.glb JSON so a node has whole-number ints mixed with floats
+            import struct as _st
+            raw = self.glb.read_bytes()
+            jlen = _st.unpack_from("<I", raw, 12)[0]
+            gjson = json.loads(raw[20:20 + jlen].decode("utf-8"))
+            gjson["nodes"][0]["translation"] = [0, 1, 0]
+            gjson["nodes"][0]["rotation"] = [1, 1e-8, 1e-8, 0]
+            gjson["nodes"][0]["scale"] = [1, 1, 1]
+            jb = json.dumps(gjson).encode("utf-8")
+            jb += b" " * (-len(jb) % 4)
+            tail = raw[20 + jlen:]
+            p_int = self.root / "golem_ints.glb"
+            p_int.write_bytes(_st.pack("<III", 0x46546C67, 2, 12 + 8 + len(jb) + len(tail))
+                              + _st.pack("<II", len(jb), 0x4E4F534A) + jb + tail)
+            d_int = Doc(p_int)
+            s_int = K.from_gltf(d_int)
+            int_jobs = [("Idle", True, {"rotation": 0, "position": 0.0002, "scale": 1}, None)]
+            with mock.patch.dict(os.environ, {"KILN_COOK_CLIPS": real_bin}):
+                farm = N.start(p_int, d_int, s_int, None, int_jobs, wanted=2)
+                self.assertIsNotNone(farm)
+                try:
+                    got = farm.result(0)
+                finally:
+                    farm.close()
+            self.assertIsNotNone(got)
+            raw_py, info_py, _, _ = C.make_clip(d_int, "Idle", s_int, None, loop=True, tolerance={"rotation": 0, "position": 0.0002, "scale": 1})
+            self.assertEqual(got[0], raw_py)
+            self.assertEqual(got[1]["keys"], info_py["keys"])
 
     def test_real_compiled_binary_when_provided(self):
         """When KILN_TEST_COOK_CLIPS names a built `kiln` binary, prove supported clips come from Rust,

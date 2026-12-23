@@ -22,7 +22,8 @@ pub fn sin(x: f64) -> f64 {
     libm::sin(x)
 }
 
-/// CPython 3.12+ `sum()` of floats started from int `0` (Neumaier compensated summation).
+/// CPython 3.14 `sum()` (and `tools/kfc/kfc/adding.py` on Python 3.10-3.13) started from int `0`:
+/// Neumaier compensated summation of floats and of whole numbers standing after a float.
 #[inline(always)]
 pub fn py_sum(xs: &[f64]) -> f64 {
     let Some((&first, rest)) = xs.split_first() else {
@@ -162,9 +163,14 @@ mod tests {
         assert_eq!(py_sum(&[1e16, 1.0, -1e16]), 1.0);
         assert_eq!(py_sum(&[1.0, 1e16, -1e16]), 1.0);
         // Four-term dot-like sum where plain left-to-right and Neumaier differ by 1 ULP:
-        // verified in CPython 3.12+: sum([1.0, 1e-16, 1e-16, 1e-16]) == 1.0000000000000002 (not 1.0)
+        // verified in CPython 3.14 (and adding.py): sum([1.0, 1e-16, 1e-16, 1e-16]) == 1.0000000000000002 (not 1.0)
         let got = py_sum(&[1.0, 1e-16, 1e-16, 1e-16]);
         assert_eq!(got.to_bits(), 1.0000000000000002f64.to_bits());
+        // Whole numbers standing between floats (Python 3.12/3.13 left ints uncompensated here; 3.14 & adding.py compensate them):
+        // verified in CPython 3.14: sum([1e-16, 1, 1e-16, -1]) == 2e-16 (3.12/3.13 gave 1e-16)
+        assert_eq!(py_sum(&[1e-16, 1.0, 1e-16, -1.0]).to_bits(), 2e-16f64.to_bits());
+        assert_eq!(py_sum(&[1.0, 0.0, 1e-16, 1e-16]).to_bits(), 1.0000000000000002f64.to_bits());
+        assert_eq!(py_sum(&[0.0, 1.0, 1e-16, 1e-16]).to_bits(), 1.0000000000000002f64.to_bits());
         // Non-finite preservation
         assert_eq!(py_sum(&[f64::INFINITY, 1.0]), f64::INFINITY);
         assert_eq!(py_sum(&[f64::NEG_INFINITY, 1.0]), f64::NEG_INFINITY);

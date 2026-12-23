@@ -634,10 +634,10 @@ doc = {
         # Node 1: root joint with mirrored negative-det matrix
         {"name": "Hüfte 左", "children": [2, 3],
          "matrix": [-1.0, 0.0, 0.0, 0.0,  0.0, 1.5, 0.0, 0.0,  0.0, 0.0, 0.8, 0.0,  0.0, 1.0, 0.0, 1.0]},
-        # Node 2: child joint with non-uniform/negative scale
-        {"name": "Arm R (1)", "translation": [-0.0, 0.4, 0.1], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [-1.25, 0.75, 2.0]},
-        # Node 3: second child joint
-        {"name": "Kopf_動作", "translation": [0.1, 0.5, -0.2], "rotation": [0.1, -0.2, 0.3, 0.92736185], "scale": [1.0, 1.0, 1.0]},
+        # Node 2: child joint with non-uniform/negative scale and whole-number ints mixed with floats
+        {"name": "Arm R (1)", "translation": [0, 0.4, 1], "rotation": [1, 1e-8, 1e-8, 0], "scale": [-1, 0.75, 2]},
+        # Node 3: second child joint with whole-number translation/scale
+        {"name": "Kopf_動作", "translation": [0, 1, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]},
         # Node 4: non-joint node
         {"name": "Camera"},
     ],
@@ -822,12 +822,18 @@ anims.append({"name": "neg_target_node", "samplers": [{"input": t_short, "output
               ]})
 jobs.append(("neg_target_node", False, {}, True, "fallback"))
 
-# 11. Empty channels & non-joint animated node -> MUST fallback cleanly
+# 11. Empty channels, non-joint animated node, and u32 (5125) rotation accessor -> MUST fallback cleanly
 anims.append({"name": "empty_chans", "samplers": [], "channels": []})
 anims.append({"name": "non_joint_cam", "samplers": [{"input": t_short, "output": p_short, "interpolation": "LINEAR"}],
               "channels": [{"sampler": 0, "target": {"node": 4, "path": "translation"}}]})
+q_u32 = add_acc(struct.pack("<8I", 3_000_000_000, 1, 1, 0, 0, 1, 1, 3_000_000_000), 5125, "VEC4", 2)
+anims.append({"name": "u32_rot", "samplers": [{"input": t_short, "output": q_u32, "interpolation": "LINEAR"}],
+              "channels": [{"sampler": 0, "target": {"node": 1, "path": "rotation"}}]})
+# Whole-number tolerances (0, 1 without decimal point) mixed with floats must match Python byte-for-byte
+jobs.append(("neg_zero", False, {"rotation": 0, "position": 0.0002, "scale": 1}, True, "ok"))
 jobs.append(("empty_chans", False, {}, True, "fallback"))
 jobs.append(("non_joint_cam", False, {}, True, "fallback"))
+jobs.append(("u32_rot", False, {}, True, "fallback"))
 
 doc["animations"] = anims
 doc["buffers"][0]["byteLength"] = len(blob)

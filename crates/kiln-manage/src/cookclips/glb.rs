@@ -220,7 +220,8 @@ impl Glb {
             5121 => (1, 255.0),
             5122 => (2, 32767.0),
             5123 => (2, 65535.0),
-            5125 => (4, 0.0),
+            // 5125 (UNSIGNED_INT) stays Python int in cook/gltf.py and its squares can exceed f64's 53-bit exact range:
+            // hand back to Python so exact integer sum() runs there.
             5126 => (4, 0.0),
             _ => return None,
         };
@@ -243,7 +244,6 @@ impl Glb {
                     5121 => self.bin[o] as f64,
                     5122 => i16::from_le_bytes([self.bin[o], self.bin[o + 1]]) as f64,
                     5123 => u16::from_le_bytes([self.bin[o], self.bin[o + 1]]) as f64,
-                    5125 => u32::from_le_bytes([self.bin[o], self.bin[o + 1], self.bin[o + 2], self.bin[o + 3]]) as f64,
                     5126 => f32::from_le_bytes([self.bin[o], self.bin[o + 1], self.bin[o + 2], self.bin[o + 3]]) as f64,
                     _ => return None,
                 };
