@@ -39,9 +39,10 @@ static_assert(KILN_CAMERA_COMMIT_NONE == 0 && KILN_CAMERA_COMMIT_SERVER_STATE ==
 static_assert(KILN_CAMERA_MAY_HAVE_APPLIED == 1 && KILN_CAMERA_ALREADY_ENDED == 2, "result flags");
 static_assert(KILN_CAMERA_CAP_SERVER_MODE == 1 && KILN_CAMERA_CAP_LOCAL_POSE == 2 && KILN_CAMERA_CAP_LOCAL_FOV == 4 && KILN_CAMERA_CAP_LOCAL_PROFILE == 8 &&
                   KILN_CAMERA_CAP_LOCAL_SHAKE == 16 && KILN_CAMERA_CAP_RENDERED_SNAPSHOT == 32 && KILN_CAMERA_CAP_REMOTE == 64 &&
-                  KILN_CAMERA_CAP_RESOURCE_PROFILE == 128 && KILN_CAMERA_CAP_LOCAL_CLOSER == 512,
+                  KILN_CAMERA_CAP_RESOURCE_PROFILE == 128 && KILN_CAMERA_CAP_LOCAL_CLOSER == 512 &&
+                  KILN_CAMERA_CAP_LOCAL_MOTION == 1024 && KILN_CAMERA_CAP_LOCAL_KICK == 2048 && KILN_CAMERA_CAP_LOCAL_TILT == 4096,
               "capability bits");
-static_assert(KILN_CAMERA_MAX_KEYS == 256 && KILN_CAMERA_MAX_DURATION_MS == 120000 && KILN_CAMERA_MAX_PENDING == 64, "limits");
+static_assert(KILN_CAMERA_MAX_KEYS == 256 && KILN_CAMERA_MAX_DURATION_MS == 120000 && KILN_CAMERA_MAX_PENDING == 64 && KILN_CAMERA_MAX_KICKS == 16, "limits");
 
 static_assert(sizeof(KilnCameraPose) == 40 && offsetof(KilnCameraPose, rotation) == 24, "pose");
 static_assert(sizeof(KilnCameraKey) == 56 && offsetof(KilnCameraKey, pose) == 8 && offsetof(KilnCameraKey, fov_y_degrees) == 48, "key");
@@ -51,17 +52,29 @@ static_assert(sizeof(KilnCameraProfile) == 52 && offsetof(KilnCameraProfile, dis
 static_assert(sizeof(KilnCameraShake) == 16, "shake");
 static_assert(sizeof(KilnCameraCloser) == 16, "closer");
 static_assert(KILN_CAMERA_REQUEST_V1_BYTES == 128 && offsetof(KilnCameraRequest, closer) == KILN_CAMERA_REQUEST_V1_BYTES, "a request's released part");
-static_assert(sizeof(KilnCameraRequest) == 144 && offsetof(KilnCameraRequest, priority) == 32 && offsetof(KilnCameraRequest, fov_y_degrees) == 40 &&
+static_assert(sizeof(KilnCameraSpeedRow) == 16 && KILN_CAMERA_MAX_SPEED_ROWS == 16 && sizeof(KilnCameraMotion) == 280 && offsetof(KilnCameraMotion, speed_rows) == 24, "motion");
+static_assert(sizeof(KilnCameraTilt) == 16 && sizeof(KilnCameraKick) == 24 && offsetof(KilnCameraKick, rise_ms) == 16, "tilt and kick");
+static_assert(sizeof(KilnCameraRequest) == 440 && offsetof(KilnCameraRequest, tilt) == 424 && offsetof(KilnCameraRequest, motion) == 144 && offsetof(KilnCameraRequest, priority) == 32 && offsetof(KilnCameraRequest, fov_y_degrees) == 40 &&
                   offsetof(KilnCameraRequest, camera_id) == 44 && offsetof(KilnCameraRequest, profile) == 48 && offsetof(KilnCameraRequest, shake) == 100 &&
                   offsetof(KilnCameraRequest, key_count) == 116 && offsetof(KilnCameraRequest, keys) == 120,
               "request");
 static_assert(sizeof(KilnCameraResult) == 72 && offsetof(KilnCameraResult, lease) == 32 && offsetof(KilnCameraResult, reason) == 56, "result");
 static_assert(sizeof(KilnCameraChange) == 72 && offsetof(KilnCameraChange, lease) == 32 && offsetof(KilnCameraChange, reason) == 56, "change");
-static_assert(sizeof(KilnCameraVisual) == 104 && offsetof(KilnCameraVisual, pose) == 40 && offsetof(KilnCameraVisual, fov_y_radians) == 80 &&
-                  offsetof(KilnCameraVisual, held_closer_metres) == KILN_CAMERA_VISUAL_V1_BYTES && KILN_CAMERA_VISUAL_V1_BYTES == 96,
+static_assert(sizeof(KilnCameraVisual) == 128 && offsetof(KilnCameraVisual, pose) == 40 && offsetof(KilnCameraVisual, fov_y_radians) == 80 &&
+                  offsetof(KilnCameraVisual, held_closer_metres) == KILN_CAMERA_VISUAL_V1_BYTES &&
+                  offsetof(KilnCameraVisual, target_speed) == 100 && offsetof(KilnCameraVisual, target_turn_rate) == 104 &&
+                  offsetof(KilnCameraVisual, tilt_degrees) == 108 && offsetof(KilnCameraVisual, kick_metres) == 112 && KILN_CAMERA_VISUAL_V1_BYTES == 96,
               "visual snapshot");
-static_assert(sizeof(KilnCameraTransport) == 32, "transport bridge v1");
-static_assert(sizeof(KilnCameraApi) == 88 && offsetof(KilnCameraApi, capabilities) == 8 && offsetof(KilnCameraApi, get_visual) == 56 &&
-                  offsetof(KilnCameraApi, transport_ended) == 80,
-              "kiln.camera v1 is 88 bytes");
+static_assert(sizeof(KilnCameraTransport) == 40 && offsetof(KilnCameraTransport, kick) == 32, "transport bridge v1 and what 0.2.0-dev.33.28 added");
+/* 1.0's lease read: declared here so that its places in the table are kept. Its info ends with the request and grows with it. */
+static_assert(KILN_CAMERA_LEASE_PENDING == 1 && KILN_CAMERA_LEASE_ACTIVE == 2 && KILN_CAMERA_LEASE_ENDING == 3 && KILN_CAMERA_LEASE_UPDATE_PENDING == 1,
+              "lease states and flags");
+static_assert(offsetof(KilnCameraLeaseInfo, flags) == 20 && offsetof(KilnCameraLeaseInfo, owner) == 24 && offsetof(KilnCameraLeaseInfo, lease) == 32 &&
+                  offsetof(KilnCameraLeaseInfo, revision) == 40 && offsetof(KilnCameraLeaseInfo, elapsed_ms) == 48 && offsetof(KilnCameraLeaseInfo, request) == 56 &&
+                  sizeof(KilnCameraLeaseInfo) == 56 + sizeof(KilnCameraRequest),
+              "lease info");
+static_assert(sizeof(KilnCameraApi) == 112 && offsetof(KilnCameraApi, capabilities) == 8 && offsetof(KilnCameraApi, get_visual) == 56 &&
+                  offsetof(KilnCameraApi, transport_ended) == 80 && offsetof(KilnCameraApi, lease_info) == 88 && offsetof(KilnCameraApi, leases_of) == 96 &&
+                  offsetof(KilnCameraApi, kick) == 104,
+              "kiln.camera v1 is 88 bytes, 104 with 1.0's lease read, 112 with the kick of 0.2.0-dev.33.28");
 #endif

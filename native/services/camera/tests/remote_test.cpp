@@ -89,7 +89,18 @@ KilnResult KILN_CALL caps(KilnEntity player, uint64_t* mask) {
     return KILN_ERR_NOT_FOUND;
 }
 void KILN_CALL retire(KilnOwner author) { g_retired.push_back(author); }
-KilnCameraTransport table() { return {{sizeof(KilnCameraTransport), 1}, &submit, &caps, &retire}; }
+struct Kicked {
+    KilnOwner author;
+    KilnCameraLease lease;
+    KilnCameraKick kick;
+};
+std::vector<Kicked> g_kicked;
+uint32_t g_kick_reason = 0;
+KilnResult KILN_CALL kick(KilnOwner author, KilnCameraLease lease, const KilnCameraKick* k, uint32_t* out_reason) {
+    g_kicked.push_back({author, lease, *k});
+    return *out_reason = g_kick_reason, KILN_OK;
+}
+KilnCameraTransport table() { return {{sizeof(KilnCameraTransport), 1}, &submit, &caps, &retire, &kick}; }
 
 // ---- what the authors saw ----
 std::vector<std::string> g_log;
@@ -203,7 +214,7 @@ void no_bridge_is_unavailable() {
     g_offered = ~0ull;  // the bridge cannot add a bit that is not a local part
     CHECK(rig.core.capabilities(KILN_CAMERA_REMOTE_VISUAL, kGuest, &mask) == KILN_OK &&
           mask == (KILN_CAMERA_CAP_REMOTE | KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE |
-                   KILN_CAMERA_CAP_LOCAL_CLOSER));
+                   KILN_CAMERA_CAP_LOCAL_CLOSER | KILN_CAMERA_CAP_LOCAL_MOTION | KILN_CAMERA_CAP_LOCAL_KICK | KILN_CAMERA_CAP_LOCAL_TILT));
     g_offered = KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE;
     // the owner-retiring observer is still required for any write
     rig.core.set_writes(false);
@@ -631,8 +642,41 @@ void answers_from_another_thread() {
 
 }  // namespace
 
+void a_kick_goes_out_at_once() {
+    Rig rig;
+    g_kicked.clear(), g_kick_reason = 0;
+    const KilnCameraKick k{sizeof(KilnCameraKick), {0.1f, -0.2f, 0}, 80, 300};
+    uint32_t why = 99;
+    const KilnCameraLease lease = apply(rig, kAuthorA, lens(kGuest), kA);
+    CHECK(rig.core.kick(kAuthorA, lease, &k, &why, kOnServer) == KILN_OK && why == KILN_CAMERA_REASON_UNKNOWN_LEASE);  // its request still waits here
+    rig.pre();
+    CHECK(rig.core.kick(kAuthorA, lease, &k, &why, kOnServer) == KILN_OK && why == 0 && g_kicked.size() == 1);  // right behind it
+    answer(g_sent[0], true, 0, 0, 1);
+    rig.pre();
+    g_log.clear();
+    CHECK(rig.core.kick(kAuthorA, lease, &k, &why, kOnServer) == KILN_OK && why == 0);
+    CHECK(g_kicked.size() == 2 && g_kicked[1].author == kAuthorA && g_kicked[1].lease == lease && g_kicked[1].kick.metres[1] == -0.2f && g_kicked[1].kick.fall_ms == 300);
+    // what the bridge says of the player's client
+    g_kick_reason = KILN_CAMERA_REASON_CLIENT_CAPABILITY;
+    CHECK(rig.core.kick(kAuthorA, lease, &k, &why, kOnServer) == KILN_OK && why == KILN_CAMERA_REASON_CLIENT_CAPABILITY);
+    rig.pre();
+    CHECK(g_log.empty() && g_sent.size() == 1 && rig.remote.outstanding() == 0);  // nothing is answered, nothing waits
+    CHECK(rig.remote.unbind(kBridge) == KILN_OK);
+    CHECK(rig.core.kick(kAuthorA, lease, &k, &why, kOnServer) == KILN_OK && why == KILN_CAMERA_REASON_PEER_UNAVAILABLE);
+    // a bridge from before kicks
+    Rig old(false);
+    auto t = table();
+    t.header.size = offsetof(KilnCameraTransport, kick);
+    CHECK(old.remote.bind(kBridge, &t) == KILN_OK);
+    const KilnCameraLease other = apply(old, kAuthorA, lens(kGuest), kA);
+    old.pre();
+    CHECK(old.core.kick(kAuthorA, other, &k, &why, kOnServer) == KILN_OK && why == KILN_CAMERA_REASON_CLIENT_CAPABILITY);
+    std::printf("  a kick goes to the bridge at once and leaves nothing behind\n");
+}
+
 int main() {
     no_bridge_is_unavailable();
+    a_kick_goes_out_at_once();
     apply_commits_on_the_clients_frame();
     refusals_keep_their_reasons();
     update_and_end_go_through_the_bridge();

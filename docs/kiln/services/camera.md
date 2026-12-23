@@ -261,6 +261,88 @@ var result = await Camera.Set(rider, new CameraOverride(Profile: profile, Durati
   profile as with `CameraCollisionPolicy.None`, and the request is `Ok`. `Camera.GetCapabilities(CameraEndpoint.Remote,
   player)` has `CameraCapability.LocalCloser` when this player's game does it.
 
+### A follow camera that goes by its target's flight: BySpeed, Lead
+
+Since 0.2.0-dev.33.28 (experimental, `KILNX038`), a profile can say once how the view goes along with its target's own
+movement. The player's client works it out in every frame, so nothing has to arrive in time: one `Camera.Set` for the
+whole flight is enough. The view's direction stays the player's, whatever the target does.
+
+```csharp
+var air = new CameraProfile(pegasus, Distance: 8, OffsetLocal: Vector3.Zero, OffsetWorldY: 2,
+    Collision: CameraCollisionPolicy.Closer)
+{
+    // metres a second, metres added to the distance, degrees added to the view
+    BySpeed = [new(0, -1), new(20), new(45, 2.5f, 14)],
+    SpeedEase = TimeSpan.FromMilliseconds(600),
+    Lead = new CameraLead { Seconds = 0.12f, MostMetres = 4, Ease = TimeSpan.FromMilliseconds(800) },
+};
+var result = await Camera.Set(rider, new CameraOverride(Profile: air, Duration: TimeSpan.FromSeconds(120)));
+```
+
+- **`BySpeed`:** up to 16 rows with rising speeds. Between two rows the camera goes in a straight line; below the first
+  and above the last one that row holds. The metres are added to `Distance` (never below 0), the degrees to the
+  request's `Lens` or to the game's own field of view (never outside 1 to 179).
+- **`Lead`:** the point the camera turns around moves by the target's velocity times `Seconds`, at most `MostMetres`:
+  the ground comes into the picture in a dive, the sky in a climb, the inside of a turn in a turn.
+- **Every ease means the same:** after about that time a change has arrived (95 % of it), softly at both ends; zero is
+  at once. `CameraCloser.Out` counts the same way.
+- **The speed** is the target's own, all three directions together. The client takes it from the places it draws the
+  target at, in every frame, and smooths it over about 0.1 s, so it is right for anything a profile can follow and has no
+  steps between two updates from the server. A camera that has just begun knows no speed: it starts as at 0 and eases
+  from there (`CameraBlend.In` hides that).
+- **`OffsetLocal` names the point whose speed counts:** the target's place plus `OffsetLocal`, turned with the target. A
+  target's place is at its feet; a creature that rolls about its middle swings them round in a circle, and a profile
+  with `OffsetLocal.Y` at the height of that middle sees it fly straight on. `OffsetWorldY` and the lead don't count.
+- **A target that is put somewhere else** (a teleport) did not fly there: the camera goes along in the same frame, and
+  the speed stays what it was. A jump of less than 2 m counts as movement: then the view gives by some centimetres.
+- **With `Closer`,** the lead never puts the turning point on the other side of a wall or a roof.
+- **Together with blends:** a camera that takes over with a blend, `Camera.Update` and `Camera.End` start from what the
+  view is right then, the field of view too. Two cameras on the same target go on from the same speed.
+- **What it does right now:** `Camera.GetVisual().Snapshot.TargetSpeed` is the speed the camera of that frame went by.
+- **A client that cannot do it** (a Kiln before 0.2.0-dev.33.28, or the row `camera.local_motion` is off) shows the
+  profile without these parts, and the request is `Ok`. `Camera.GetCapabilities(CameraEndpoint.Remote, player)` has
+  `CameraCapability.LocalMotion` when this player's game does it.
+
+### Leaning into a turn, trembling, and a push: Tilt, TrembleMetres, Kick
+
+Since 0.2.0-dev.33.28 (experimental, `KILNX038`). The first two belong to the profile and are worked out in every frame like
+the ones above; the third is a call for one moment.
+
+```csharp
+var fast = air with
+{
+    BySpeed = [new(0, -1), new(20), new(40, 2, 11), new(45, 2.5f, 14) { TrembleMetres = 0.03f }],
+    Tilt = new CameraTilt { DegreesPerTurnRate = 4f / 90, MostDegrees = 5, Ease = TimeSpan.FromMilliseconds(350) },
+};
+await Camera.Update(lease, new CameraOverride(Profile: fast, Duration: TimeSpan.FromSeconds(120)), CameraUpdateTiming.Restart);
+
+// a wing beat: 6 cm down in 90 ms, back in 260 ms
+var push = Camera.Kick(lease, new Vector3(0, -0.06f, 0), TimeSpan.FromMilliseconds(90), TimeSpan.FromMilliseconds(260));
+```
+
+- **`Tilt`** leans the picture to the inside of the turn, `DegreesPerTurnRate` degrees for each degree a second the target's
+  heading turns (seen from above), at most `MostDegrees`. The target's own lean never counts: a barrel roll leans nothing, and
+  neither does a loop, over whose top the heading points the other way at once. Where the target flies steeply up or down
+  its heading says little, so the turn counts less there, and not at all when it is nearly vertical. A player who looks at the
+  target from the side sees less of it, from the front it leans the other way: always into the turn.
+- **`TrembleMetres`** is a column of `BySpeed` like the metres and the degrees: between two rows it grows in a straight line.
+  The camera moves in its own axes, never further than that from its place, `CameraProfile.TrembleHz` times a second (9
+  unless set), and does not turn.
+- **`Camera.Kick(lease, metres, rises, falls)`** pushes the view once, in the camera's own axes (+X, +Y up, +Z forward), and is
+  over by itself. It changes neither the lease nor its clock, and an `Update` leaves it running; when the lease ends, its
+  pushes end with it. Several add up. It works on a lease of any visual kind, also one with only a lens, from the server
+  (`Set`) and on the client (`SetLocal`), on the thread of the lease's world as `Update`.
+- **A push from the server is sent once.** Nothing answers it and nothing sends it again: `Ok` says it is on its way, and it
+  begins in the frame the player's game gets it. The answer comes at once, without a task: `Busy` (16 run on that camera),
+  `RateLimit` (more than 10 a second to one player, 16 at once), `UnknownLease` (the lease has ended or was not applied
+  yet), `ClientCapability` (that player's Kiln does not know it).
+- **`Closer` holds for these three too:** a camera that is pushed or trembles toward a wall ends before it. Without `Closer` a push
+  of metres can put it into rock.
+- **What they do right now:** `Camera.GetVisual().Snapshot` has `TargetTurnRate` (degrees a second), `TiltDegrees` and
+  `KickMetres`; `Pose` holds all of it already.
+- **A client that cannot do it** shows the profile without the lean and the tremble, and the request is `Ok`:
+  `CameraCapability.LocalTilt` says so before; `CameraCapability.LocalKick` is the push.
+
 Limits: there is no distance from the player. A key or a camera position Kiln derives may be anywhere inside the world
 bound, ±1,000,000 m on each axis. A path, a shake and a lens read no position of the player and run on the clock alone,
 through a hitch too; only a follow profile reads one, its target's, copied each client step. A camera that would leave the
@@ -340,6 +422,7 @@ has both. `Update` and `End` follow the lease's stored world, even if both world
 | `SetLocal` | CLIENT Pre / client-world thread | Each requested `camera.local_*` part; Mode refuses `WrongEndpoint` |
 | `Update` | Stored owning world / tick thread | `camera.service` and the replacement's part rows |
 | `End` | Stored owning world / tick thread | `camera.service`; cleanup is allowed after a part turns off |
+| `Kick` | Stored owning world / tick thread | `camera.service`; a local lease `camera.local_kick`, a player's client must know it (else `ClientCapability`) |
 | `GetCapabilities` | Any thread | `camera.service`; bits mean feature availability, not a live frame/player |
 | `GetVisual` | Client / any thread, try-lock once | `camera.rendered_snapshot` |
 | `Changed` | Owning Pre; terminal `WorldStopped` may use the destroying thread | Event carries values only; no game access at terminal world stop |
@@ -363,7 +446,10 @@ does not tell the two versions apart.
 A path has 1–256 keys, first at 0, strictly increasing whole-millisecond times no later than its duration. Every key
 has a lens or none does; keyed lenses cannot combine with a standalone lens. Blends are nonnegative whole
 milliseconds with In + Out ≤ Duration. A `CameraCloser`'s metres are any finite value of 0 or more and its times whole
-milliseconds of 0 or more; it is refused without `Collision: Closer`. Rotational shake, splines, looping and
+milliseconds of 0 or more; it is refused without `Collision: Closer`. `BySpeed` has at most 16 rows, their speeds 0 or
+more and strictly rising; its other numbers, `Lead.Seconds` and `Tilt.DegreesPerTurnRate` are any finite value;
+`TrembleMetres`, `TrembleHz`, `Lead.MostMetres` and `Tilt.MostDegrees` 0 or more. A push is finite and inside the world bound on
+each axis, its two times whole milliseconds, together 1 ms to 120 s. Rotational shake, splines, looping and
 `AimToo` are not implemented (`AimToo` refuses `InputPolicyUnsupported`).
 
 `request.ToJson()` / `CameraOverride.FromJson(...)` use camelCase properties, exact enum names, integer milliseconds, `[x,y,z]`
@@ -446,4 +532,5 @@ need 0.2.0-dev.31.12. `Kiln.Camera.Tests` runs the protocol over a padding rig (
 
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
 
+- `Camera.Kick` → `CameraVisualSnapshot.KickMetres` on the client that shows it.
 - `Camera.Set`, `Camera.SetLocal`, `Camera.SetMode`, `Camera.Update` and `Camera.End` → the `CameraResult` they answer (its `Lease`) and the `Camera.Changed` event (each lease applied, updated or ended). On the client, `Camera.GetVisual()` is the camera's pose now. There is no read of one lease's state by the lease yet; the Gate's `PlayerCamera.Leases` and `LocalCamera.Leases` count the leases in force.

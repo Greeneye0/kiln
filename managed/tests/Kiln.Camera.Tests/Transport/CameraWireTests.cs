@@ -15,9 +15,9 @@ public sealed class CameraWireTests
     [Fact]
     public void Message_ids_are_the_chapter_s_and_never_move()
     {
-        Assert.Equal([0, 1, 2, 3, 4, 5, 6, 7, 8], Enum.GetValues<CameraMessage>().Select(m => (int)m));
+        Assert.Equal([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], Enum.GetValues<CameraMessage>().Select(m => (int)m));
         Assert.Equal(
-            ["Hello", "Welcome", "Apply", "Update", "End", "Ack", "Ended", "Heartbeat", "Status"],
+            ["Hello", "Welcome", "Apply", "Update", "End", "Ack", "Ended", "Heartbeat", "Status", "Kick"],
             Enum.GetValues<CameraMessage>().Select(m => m.ToString()));
         Assert.Equal((27, 13), (CameraReasons.BodyTooLarge, CameraEndReasons.CancelledBeforeApply));
     }
@@ -88,6 +88,17 @@ public sealed class CameraWireTests
         Assert.True(CameraWire.TryMutation(CameraMessage.Update, closer, CameraWireAbi.MaxBody, 256, out var c2));
         Assert.True(Requests.Closer().SameAs(c2!.Request));
         Assert.Equal((0.25f, 1.75f, 40u, 700u), (c2.Request!.BallMetres, c2.Request.LeastMetres, c2.Request.CloserInMs, c2.Request.CloserOutMs));
+        var motion = CameraWire.Mutation(CameraMessage.Update, H, CameraWireAbi.TimingPreserve, Requests.Motion(), CameraWireAbi.MaxBody)!;
+        Assert.True(CameraWire.TryMutation(CameraMessage.Update, motion, CameraWireAbi.MaxBody, 256, out var v2));
+        Assert.True(Requests.Motion().SameAs(v2!.Request) && !Requests.Profile().SameAs(v2.Request));
+        Assert.Equal((new WireSpeedRow(45, 2.5f, 14), 650u, 0.12f, 4f, 800u), (v2.Request!.SpeedRows[2], v2.Request.SpeedEaseMs, v2.Request.LeadSeconds, v2.Request.LeadMostMetres, v2.Request.LeadEaseMs));
+        var tilt = CameraWire.Mutation(CameraMessage.Update, H, CameraWireAbi.TimingPreserve, Requests.Tilt(), CameraWireAbi.MaxBody)!;
+        Assert.True(CameraWire.TryMutation(CameraMessage.Update, tilt, CameraWireAbi.MaxBody, 256, out var t2));
+        Assert.True(Requests.Tilt().SameAs(t2!.Request) && !Requests.Motion().SameAs(t2.Request));
+        Assert.Equal((new WireSpeedRow(45, 2.5f, 14, 0.03f), 0.045f, 5f, 350u, 9f), (t2.Request!.SpeedRows[2], t2.Request.TiltPerRate, t2.Request.TiltMost, t2.Request.TiltEaseMs, t2.Request.TrembleHz));
+        var kick = new KickMessage(B, 5, 1000, 3, Requests.Beat);
+        Assert.True(CameraWire.TryKick(CameraWire.Kick(kick), out var k2));
+        Assert.Equal(kick, k2);
         var mode = new CameraWireRequest { Parts = CameraWireAbi.PartMode, InputPolicy = CameraWireAbi.StockMode, DurationMs = 5000, CameraId = 34, Transition = 2 };
         Assert.True(CameraWire.TryMutation(CameraMessage.Apply, CameraWire.Mutation(CameraMessage.Apply, H, 0, mode, CameraWireAbi.MaxBody), CameraWireAbi.MaxBody, 256, out var m2));
         Assert.Equal(mode, m2!.Request! with { Keys = mode.Keys });
@@ -107,6 +118,93 @@ public sealed class CameraWireTests
         Assert.Equal(CameraWireAbi.CloserBytes, Bytes(Requests.Closer()).Length - Bytes(Requests.Profile()).Length);
         foreach (var r in new[] { Requests.Lens(), Requests.Path(3, 2000), Requests.Profile() }) Assert.Same(r, CameraWire.For(r, older));   // what an older Kiln reads anyway
         Assert.False(CameraWire.TryMutation(CameraMessage.Apply, Bytes(Requests.Closer())[..^1], CameraWireAbi.MaxBody, 256, out _));          // cut short
+        // and what it makes of its target's movement: a part bit of its own, last in the blob
+        const ulong before = older & ~CameraWireAbi.CapLocalMotion;
+        Assert.Equal(Bytes(Requests.Profile()), Bytes(CameraWire.For(Requests.Motion(), before)));
+        Assert.Equal(Bytes(Requests.Motion()), Bytes(CameraWire.For(Requests.Motion(), older)));
+        Assert.Equal(CameraWireAbi.MotionBytes + 3 * CameraWireAbi.SpeedRowBytes, Bytes(Requests.Motion()).Length - Bytes(Requests.Profile()).Length);
+        Assert.False(CameraWire.TryMutation(CameraMessage.Apply, Bytes(Requests.Motion())[..^1], CameraWireAbi.MaxBody, 256, out _));
+        var lying = Bytes(Requests.Motion() with { SpeedRows = [] });
+        Assert.True(CameraWire.TryMutation(CameraMessage.Apply, lying, CameraWireAbi.MaxBody, 256, out _));   // a lead alone
+        lying[^CameraWireAbi.MotionBytes] = 1;                                                                 // a row it does not hold
+        Assert.False(CameraWire.TryMutation(CameraMessage.Apply, lying, CameraWireAbi.MaxBody, 256, out _));
+        Assert.Equal(CameraReasons.Bounds, CameraWire.Validate(Requests.Motion() with { SpeedRows = [.. Enumerable.Range(0, 17).Select(i => new WireSpeedRow(i, 0, 0))] }));
+    }
+
+    // Tilt and tremble: one more part, behind the motion, with a bit of its own.
+    [Fact]
+    public void A_client_without_the_tilt_bit_gets_the_bytes_of_a_profile_without_it()
+    {
+        const ulong older = CameraWireAbi.RemoteParts & ~CameraWireAbi.CapLocalTilt;
+        byte[] Bytes(CameraWireRequest r) => CameraWire.Mutation(CameraMessage.Apply, H, 0, r, CameraWireAbi.MaxBody)!;
+        bool Decodes(byte[] body) => CameraWire.TryMutation(CameraMessage.Apply, body, CameraWireAbi.MaxBody, 256, out _);
+        var tilt = Requests.Tilt();
+        Assert.Equal(Bytes(Requests.Motion()), Bytes(CameraWire.For(Requests.Tilt(), older)));
+        Assert.Equal(Bytes(Requests.Profile()), Bytes(CameraWire.For(Requests.Tilt(), older & ~CameraWireAbi.CapLocalMotion)));
+        Assert.Same(tilt, CameraWire.For(tilt, CameraWireAbi.RemoteParts));
+        // without the rows it keeps its tilt, and has no tremble left
+        var alone = CameraWire.For(tilt, CameraWireAbi.RemoteParts & ~CameraWireAbi.CapLocalMotion);
+        Assert.Equal((CameraReasons.None, 0.045f, 0f, 0), (CameraWire.Validate(alone), alone.TiltPerRate, alone.TrembleHz, alone.SpeedRows.Length));
+        Assert.Equal(CameraWireAbi.TiltBytes, Bytes(alone).Length - Bytes(Requests.Profile()).Length);
+        // a tremble alone goes with the rows, or not at all
+        var trembles = tilt with { TiltPerRate = 0, TiltMost = 0, TiltEaseMs = 0 };
+        Assert.True(Decodes(Bytes(trembles)));
+        Assert.Equal(Bytes(Requests.Profile()), Bytes(CameraWire.For(trembles, CameraWireAbi.RemoteParts & ~CameraWireAbi.CapLocalMotion)));
+        Assert.Equal(CameraWireAbi.TiltBytes + 3 * CameraWireAbi.TrembleBytes, Bytes(tilt).Length - Bytes(Requests.Motion()).Length);
+        Assert.False(Decodes(Bytes(tilt)[..^1]));
+        // the count: none, or one for each row
+        var lying = Bytes(tilt);
+        var countAt = lying.Length - 3 * CameraWireAbi.TrembleBytes - 1;
+        Assert.Equal(3, lying[countAt]);
+        foreach (var count in new byte[] { 0, 1, 2, 4, 255 })
+        {
+            lying[countAt] = count;
+            Assert.False(Decodes(lying), $"{count} trembles for 3 rows");
+        }
+        lying[countAt] = 3;
+        Assert.True(Decodes(lying));
+        lying.AsSpan(countAt + 1).Clear();       // three that say nothing are written as none
+        Assert.False(Decodes(lying));
+        var rowless = Bytes(alone);
+        rowless[^1] = 1;                         // a tremble for a row it does not have
+        Assert.False(Decodes([.. rowless, 0, 0, 0, 63]));
+    }
+
+    [Fact]
+    public void A_push_past_its_limits_or_without_a_lease_decodes_to_nothing()
+    {
+        static bool Decodes(KickMessage m) => CameraWire.TryKick(CameraWire.Kick(m), out _);
+        var good = new KickMessage(B, 5, 1000, 3, Requests.Beat);
+        Assert.Equal(CameraWireAbi.BindingBytes + 44, CameraWire.Kick(good).Length);
+        Assert.True(Decodes(good));
+        Assert.True(Decodes(good with { Kick = new(-1_000_000, 0, 0, 0, 1) }));
+        Assert.True(Decodes(good with { Kick = new(0, 0, 0, 60000, 60000) }));
+        Assert.False(Decodes(good with { OwnerToken = 0 }));
+        Assert.False(Decodes(good with { Lease = 0 }));
+        Assert.False(Decodes(good with { Sequence = 0 }));
+        foreach (var bad in new WireKick[] { new(float.NaN, 0, 0, 1, 1), new(0, float.PositiveInfinity, 0, 1, 1), new(0, 0, 1_000_001, 1, 1), new(0, 1, 0, 0, 0), new(0, 1, 0, 60000, 60001), new(0, 1, 0, uint.MaxValue, 2) })
+        {
+            Assert.False(CameraWire.Valid(bad), bad.ToString());
+            Assert.False(Decodes(good with { Kick = bad }), bad.ToString());
+        }
+    }
+
+    // The bridge's two conversions: what native hands to the server's binding is what the player's client applies.
+    [Fact]
+    public unsafe void A_request_comes_through_the_native_shape_unchanged()
+    {
+        foreach (var r in new[] { Requests.Lens(), Requests.Path(3, 2000), Requests.Profile(), Requests.Closer(), Requests.Motion(), Requests.Motion() with { SpeedRows = [], SpeedEaseMs = 0 }, Requests.Tilt(),
+                     Requests.Profile() with { Parts = Requests.Profile().Parts | CameraWireAbi.PartTilt, TiltPerRate = -0.1f, TiltMost = 3 }, Requests.Tilt() with { TiltPerRate = 0, TiltMost = 0, TiltEaseMs = 0 } })
+        {
+            var keys = new CameraNative.Key[Math.Max(1, r.Keys.Length)];
+            var q = CameraNativeWire.ToNative(r, keys);
+            Assert.Equal(0u, q.Parts & (CameraWireAbi.PartMotion | CameraWireAbi.PartTilt));   // native has no such parts
+            fixed (CameraNative.Key* k = keys)
+            {
+                q.Keys = r.Keys.Length == 0 ? null : k;
+                Assert.True(r.SameAs(CameraNativeWire.FromNative(&q)), $"parts {r.Parts}");
+            }
+        }
     }
 
     [Fact]
@@ -136,7 +234,7 @@ public sealed class CameraWireTests
         Assert.Equal(CameraReasons.Bounds, CameraWire.Validate(Requests.Path(257, 120000)));
     }
 
-    public static TheoryData<string> Corruptions() => ["parts 32", "parts 0", "policy 3", "lens source 3", "rotation 3", "collision 2", "ball NaN", "ball -0.1", "least infinite", "least -1", "fov NaN",
+    public static TheoryData<string> Corruptions() => ["parts 128", "tilt without profile", "tilt NaN", "tilt most -1", "tremble NaN", "tremble -1", "tremble hz -1", "tremble hz NaN", "tremble without its part", "motion without profile", "speed NaN", "speed -1", "speeds not rising", "row infinite", "lead NaN", "most -1", "parts 0", "policy 3", "lens source 3", "rotation 3", "collision 2", "ball NaN", "ball -0.1", "least infinite", "least -1", "fov NaN",
         "camera id 46", "transition 3", "timing 2", "path and profile", "mode and lens", "keyed fov without keys", "first key not at 0",
         "keys out of order", "key after duration", "infinite position", "quaternion not unit", "duration 0", "duration 120001",
         "blends past duration", "priority 1001", "distance -0.2", "shake amplitude -0.1", "shake frequency -1", "falloff past duration",
@@ -148,7 +246,22 @@ public sealed class CameraWireTests
     {
         CameraWireRequest r = what switch
         {
-            "parts 32" => Requests.Lens() with { Parts = CameraWireAbi.PartLens | 32 },
+            "parts 128" => Requests.Lens() with { Parts = CameraWireAbi.PartLens | 128 },
+            "tilt without profile" => Requests.Lens() with { Parts = CameraWireAbi.PartLens | CameraWireAbi.PartTilt },
+            "tilt NaN" => Requests.Tilt() with { TiltPerRate = float.NaN },
+            "tilt most -1" => Requests.Tilt() with { TiltMost = -1 },
+            "tremble NaN" => Requests.Tilt() with { SpeedRows = [new(2, 0, 0, float.NaN)] },
+            "tremble -1" => Requests.Tilt() with { SpeedRows = [new(2, 0, 0, -1)] },
+            "tremble hz -1" => Requests.Tilt() with { TrembleHz = -1 },
+            "tremble hz NaN" => Requests.Tilt() with { TrembleHz = float.NaN },
+            "tremble without its part" => Requests.Motion() with { SpeedRows = [new(2, 0, 0, 1)] },
+            "motion without profile" => Requests.Lens() with { Parts = CameraWireAbi.PartLens | CameraWireAbi.PartMotion },
+            "speed NaN" => Requests.Motion() with { SpeedRows = [new(float.NaN, 0, 0)] },
+            "speed -1" => Requests.Motion() with { SpeedRows = [new(-1, 0, 0)] },
+            "speeds not rising" => Requests.Motion() with { SpeedRows = [new(2, 0, 0), new(2, 1, 0)] },
+            "row infinite" => Requests.Motion() with { SpeedRows = [new(2, float.PositiveInfinity, 0)] },
+            "lead NaN" => Requests.Motion() with { LeadSeconds = float.NaN },
+            "most -1" => Requests.Motion() with { LeadMostMetres = -1 },
             "parts 0" => Requests.Lens() with { Parts = 0, LensSource = 0 },
             "policy 3" => Requests.Lens() with { InputPolicy = 3 },
             "lens source 3" => Requests.Lens() with { LensSource = 3 },
@@ -185,6 +298,7 @@ public sealed class CameraWireTests
         };
         if (what != "timing 2") Assert.NotEqual(CameraReasons.None, CameraWire.Validate(r));
         var kind = what == "timing 2" ? CameraMessage.Update : CameraMessage.Apply;
+        if (what == "tremble without its part") return;   // its bytes hold no tremble: a plain motion
         // encoded past the validation, the receiver must refuse it
         var body = Raw(kind, r, what == "timing 2" ? (byte)2 : (byte)0);
         Assert.False(CameraWire.TryMutation(kind, body, CameraWireAbi.MaxBody, 256, out _));
@@ -254,6 +368,7 @@ public sealed class CameraWireTests
             ("Ended", CameraWire.Ended(new EndedMessage(H, CameraEndReasons.Expired, CameraReasons.None, 77)), b => CameraWire.TryEnded(b, out var m) ? m : null),
             ("Heartbeat", CameraWire.Heartbeat(new HeartbeatMessage(B, 4, 17, 1000, 2)), b => CameraWire.TryHeartbeat(b, out var m) ? m : null),
             ("Status", CameraWire.Status(new StatusMessage(B, 4, 0, 0, 0, 0)), b => CameraWire.TryStatus(b, out var m) ? m : null),
+            ("Kick", CameraWire.Kick(new KickMessage(B, 5, 1000, 3, Requests.Beat)), b => CameraWire.TryKick(b, out var m) ? m : null),
         };
         Assert.Contains(bodies, x => x.Body.Length % 4 != 0);   // Welcome 58, Apply 110, Ack 122, Ended 95 ...
         foreach (var (name, body, decode) in bodies)

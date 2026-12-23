@@ -23,6 +23,8 @@ public enum FakeCameraCallKind
     Update,
     /// <summary><c>Camera.End</c>.</summary>
     End,
+    /// <summary><c>Camera.Kick</c>, answered in the call (since 0.2.0-dev.33.28).</summary>
+    Kick,
 }
 
 /// <summary>A camera call that reached the fake kiln.camera (one the service would have answered through its callback;
@@ -33,11 +35,15 @@ public enum FakeCameraCallKind
 /// <param name="Endpoint">1 a server mode lock, 2 the local view, 3 a remote view (<c>CameraEndpoint</c>'s numbers).</param>
 /// <param name="Player">The player whose camera it is; none for the local view.</param>
 /// <param name="Parts">The request's parts as the service's bits: 1 mode, 2 path, 4 profile, 8 shake, 16 lens. 0 for an end.</param>
-/// <param name="DurationMs">The request's duration; 0 for an end.</param>
+/// <param name="DurationMs">The request's duration; 0 for an end; a push's two times together.</param>
 /// <param name="Priority">The request's priority; 0 for an end.</param>
 /// <param name="Refusal">0 when the fake accepted it, else the reason's number (<c>CameraReason</c>).</param>
 public readonly record struct FakeCameraCall(ulong Step, FakeCameraCallKind Kind, ulong Lease, uint Endpoint, EntityId Player, uint Parts, uint DurationMs, int Priority,
-    uint Refusal);
+    uint Refusal)
+{
+    /// <summary>A push: how far, in the camera's own axes. Since 0.2.0-dev.33.28.</summary>
+    public System.Numerics.Vector3 KickMetres { get; init; }
+}
 
 /// <summary>
 /// The fake kiln.camera of a harness (<see cref="KilnHarness.Camera"/>): Kiln.Camera's own code runs on it.
@@ -96,14 +102,15 @@ public sealed class HarnessCamera
     public int StopWorld() => CameraFake.StopWorld(State);
 
     /// <summary>Makes <paramref name="player"/>'s client a Kiln client that offers <paramref name="parts"/> (<c>CameraCapability</c>'s
-    /// local part bits: 2 pose, 4 lens, 8 profile, 16 shake, and 512 a profile that stays out of rock; the default is the first four) to a server's visual requests
+    /// local part bits: 2 pose, 4 lens, 8 profile, 16 shake, 512 a profile that stays out of rock, 1024 one that goes by its target's movement, 4096 one that
+    /// leans and trembles, 2048 a push; the default is the first four) to a server's visual requests
     /// (<c>camera.remote</c>). 0 makes it a vanilla client again.</summary>
     /// <exception cref="ArgumentException"><paramref name="player"/> is none, or <paramref name="parts"/> has a bit that is
     /// not a local part.</exception>
     public void KilnClient(EntityId player, ulong parts = 30)
     {
         if (player.IsNone) throw new ArgumentException("a player is required", nameof(player));
-        if ((parts & ~CameraAbi.LocalParts) != 0) throw new ArgumentException("only the local part bits 2, 4, 8, 16 and 512", nameof(parts));
+        if ((parts & ~CameraAbi.LocalParts) != 0) throw new ArgumentException("only the local part bits 2, 4, 8, 16, 512, 1024, 2048 and 4096", nameof(parts));
         lock (State.Lock)
         {
             if (parts == 0) State.KilnClients.Remove(player.Value);

@@ -110,6 +110,7 @@ public:
     void cancel_update(KilnCameraLease lease, uint64_t revision) override;
     bool release(KilnCameraLease lease, uint64_t revision) override;
     void drop(KilnCameraLease lease) override;
+    uint32_t kick(KilnOwner owner, KilnCameraLease lease, const KilnCameraKick& kick) override;  // on the server tick, at once
     void world_stopped(uint32_t epoch) override;
     void owner_gone(KilnOwner owner) override;
 

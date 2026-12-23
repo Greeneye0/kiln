@@ -20,13 +20,19 @@ internal static unsafe class CameraCaps
     public const string LocalShake = "camera.local_shake";
     /// <summary>A follow profile that stays out of terrain and buildings; without it the profile works as before.</summary>
     public const string LocalCloser = "camera.local_closer";
+    /// <summary>A follow profile that goes by its target's movement; without it the profile works as before.</summary>
+    public const string LocalMotion = "camera.local_motion";
+    /// <summary>A follow profile that leans into its target's turns and trembles; without it the profile works as before.</summary>
+    public const string LocalTilt = "camera.local_tilt";
+    /// <summary>A short push of the view (Camera.Kick).</summary>
+    public const string LocalKick = "camera.local_kick";
     public const string RenderedSnapshot = "camera.rendered_snapshot";
     public const string Remote = "camera.remote";
     public const string ResourceProfile = "camera.resource_profile";
 
     private const string Table = CameraNative.Service;
     private static readonly string[] LocalParts = [LocalPose, LocalFov, LocalProfile, LocalShake];
-    private static readonly string[] NativeRows = [Service, ServerMode, LocalPose, LocalFov, LocalProfile, LocalShake, LocalCloser, RenderedSnapshot, Remote, ResourceProfile];
+    private static readonly string[] NativeRows = [Service, ServerMode, LocalPose, LocalFov, LocalProfile, LocalShake, LocalCloser, LocalMotion, LocalTilt, LocalKick, RenderedSnapshot, Remote, ResourceProfile];
 
     internal static readonly ServiceCapRows Rows = new(Table, Report, everySteps: 25, refreshOnlyWithService: true);
 

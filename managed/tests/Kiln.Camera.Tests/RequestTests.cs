@@ -178,6 +178,103 @@ public sealed class RequestTests
         Bad(With(new CameraCloser { Out = TimeSpan.FromTicks(5) }));
     }
 
+    // 0.2.0-dev.33.28
+    [Fact]
+    public void A_profile_that_goes_by_its_targets_movement_carries_its_rows_and_its_lead()
+    {
+        var p = new CameraProfile(new EntityId(77), 8, Vector3.Zero);
+        CameraNative.Motion Of(CameraProfile profile) => Local(Follow(profile)).Request.Motion;
+        // not set: as before, all of it zero, whatever SpeedEase says
+        foreach (var none in new[] { p, p with { BySpeed = [] }, p with { SpeedEase = TimeSpan.FromSeconds(2) }, p with { Lead = new CameraLead { Seconds = 0 } }, p with { Lead = new CameraLead { MostMetres = 0 } } })
+        {
+            var m = Of(none);
+            Assert.Equal((0u, 0u, 0f, 0f, 0u), (m.SpeedRowCount, m.SpeedEaseMs, m.LeadSeconds, m.LeadMostMetres, m.LeadEaseMs));
+        }
+        var rows = new CameraSpeedRow[] { new(0, -1), new(20), new(45, 2.5f, 14) };
+        var by = Of(p with { BySpeed = rows });
+        Assert.Equal((3u, 600u, 0f), (by.SpeedRowCount, by.SpeedEaseMs, by.LeadSeconds));
+        Assert.Equal(rows, Enumerable.Range(0, 3).Select(i => new CameraSpeedRow(by.Rows[i].Speed, by.Rows[i].Metres, by.Rows[i].Degrees)));
+        Assert.Equal((0f, 0u), (by.Rows[3].Speed, by.SpeedEaseMs - 600));
+        var lead = Of(p with { Lead = new CameraLead(), SpeedEase = TimeSpan.Zero, BySpeed = rows[..1] });
+        Assert.Equal((1u, 0u, 0.12f, 4f, 800u), (lead.SpeedRowCount, lead.SpeedEaseMs, lead.LeadSeconds, lead.LeadMostMetres, lead.LeadEaseMs));
+        // any finite number is the mod's choice: a lead behind the target, a huge row, 16 rows
+        Assert.Equal(-2f, Of(p with { Lead = new CameraLead { Seconds = -2, MostMetres = 1e9f } }).LeadSeconds);
+        Assert.Equal(16u, Of(p with { BySpeed = [.. Enumerable.Range(0, 16).Select(i => new CameraSpeedRow(i, -1e6f, 720))] }).SpeedRowCount);
+
+        Bad(Follow(p with { BySpeed = [.. Enumerable.Range(0, 17).Select(i => new CameraSpeedRow(i))] }));
+        Bad(Follow(p with { BySpeed = [new(-1)] }));
+        Bad(Follow(p with { BySpeed = [new(5), new(5)] }));
+        Bad(Follow(p with { BySpeed = [new(5), new(4)] }));
+        Bad(Follow(p with { BySpeed = [new(5), null!] }));
+        Bad(Follow(p with { BySpeed = rows, SpeedEase = TimeSpan.FromMilliseconds(-1) }));
+        Bad(Follow(p with { BySpeed = rows, SpeedEase = TimeSpan.FromTicks(5) }));
+        Bad(Follow(p with { SpeedEase = TimeSpan.FromMilliseconds(-1) }));   // also while nothing uses it
+        Bad(Follow(p with { Lead = new CameraLead { MostMetres = -1 } }));
+        Bad(Follow(p with { Lead = new CameraLead { Ease = TimeSpan.FromTicks(5) } }));
+        foreach (var bad in new[] { float.NaN, float.PositiveInfinity })
+        {
+            Bad(Follow(p with { BySpeed = [new(bad)] }));
+            Bad(Follow(p with { BySpeed = [new(1, bad)] }));
+            Bad(Follow(p with { BySpeed = [new(1, 0, bad)] }));
+            Bad(Follow(p with { Lead = new CameraLead { Seconds = bad } }));
+            Bad(Follow(p with { Lead = new CameraLead { MostMetres = bad } }));
+        }
+    }
+
+    [Fact]
+    public void A_profile_that_leans_and_trembles_carries_both_and_nothing_while_neither_is_asked_for()
+    {
+        var p = new CameraProfile(new EntityId(77), 8, Vector3.Zero);
+        CameraNative.Request Of(CameraProfile profile) => Local(Follow(profile)).Request;
+        // not set, or a tilt of nothing: as before, all of it zero, whatever TrembleHz says
+        foreach (var none in new[] { p, p with { TrembleHz = 20 }, p with { BySpeed = [new(3)], TrembleHz = 20 }, p with { Tilt = new CameraTilt { DegreesPerTurnRate = 0 } }, p with { Tilt = new CameraTilt { MostDegrees = 0 } } })
+        {
+            var r = Of(none);
+            Assert.Equal((0f, 0f, 0u, 0f), (r.Tilt.DegreesPerTurnRate, r.Tilt.MostDegrees, r.Tilt.EaseMs, r.Motion.TrembleHz));
+        }
+        var tilt = Of(p with { Tilt = new CameraTilt() }).Tilt;
+        Assert.Equal((4f, 5f, 350u), (tilt.DegreesPerTurnRate * 90, tilt.MostDegrees, tilt.EaseMs));   // the defaults: 4 degrees at 90 a second
+        // any finite number is the mod's choice: outwards, upside down, at once
+        tilt = Of(p with { Tilt = new CameraTilt { DegreesPerTurnRate = -2, MostDegrees = 180, Ease = TimeSpan.Zero } }).Tilt;
+        Assert.Equal((-2f, 180f, 0u), (tilt.DegreesPerTurnRate, tilt.MostDegrees, tilt.EaseMs));
+        var motion = Of(p with { BySpeed = [new(0), new(40), new(55) { TrembleMetres = 0.03f }] }).Motion;
+        Assert.Equal((3u, 0f, 0.03f, 9f), (motion.SpeedRowCount, motion.Rows[1].TrembleMetres, motion.Rows[2].TrembleMetres, motion.TrembleHz));
+        Assert.Equal(0f, Of(p with { BySpeed = [new(0) { TrembleMetres = 1 }], TrembleHz = 0 }).Motion.TrembleHz);   // a still offset, as with a shake
+
+        foreach (var bad in new[] { -1f, float.NaN, float.PositiveInfinity })
+        {
+            Bad(Follow(p with { Tilt = new CameraTilt { MostDegrees = bad } }));
+            Bad(Follow(p with { BySpeed = [new(1) { TrembleMetres = bad }] }));
+            Bad(Follow(p with { TrembleHz = bad }));
+        }
+        Bad(Follow(p with { Tilt = new CameraTilt { DegreesPerTurnRate = float.NaN } }));
+        Bad(Follow(p with { Tilt = new CameraTilt { Ease = TimeSpan.FromMilliseconds(-1) } }));
+        Bad(Follow(p with { Tilt = new CameraTilt { Ease = TimeSpan.FromTicks(5) } }));
+    }
+
+    [Fact]
+    public void A_push_is_finite_metres_and_1_ms_to_120_s_long()
+    {
+        static CameraNative.KickPush Of(Vector3 metres, double rises, double falls) =>
+            CameraRequests.Kick(metres, TimeSpan.FromMilliseconds(rises), TimeSpan.FromMilliseconds(falls), "test");
+        var k = Of(new Vector3(0.1f, -0.2f, 0.3f), 80, 220);
+        Assert.Equal((24u, 0.1f, -0.2f, 0.3f, 80u, 220u), (k.Size, k.X, k.Y, k.Z, k.RiseMs, k.FallMs));
+        Assert.Equal((0u, 1u), (Of(Vector3.UnitX, 0, 1).RiseMs, Of(Vector3.UnitX, 0, 1).FallMs));
+        Assert.Equal((120000u, 0u), (Of(Vector3.Zero, 120000, 0).RiseMs, Of(Vector3.Zero, 120000, 0).FallMs));
+        void No(string parameter, Action call) => Assert.Equal(parameter, Assert.Throws<ArgumentException>(call).ParamName);
+        foreach (var bad in new[] { float.NaN, float.NegativeInfinity, 1_000_001f })
+        {
+            No("metres", () => Of(new Vector3(bad, 0, 0), 1, 1));
+            No("metres", () => Of(new Vector3(0, bad, 0), 1, 1));
+            No("metres", () => Of(new Vector3(0, 0, bad), 1, 1));
+        }
+        No("falls", () => Of(Vector3.UnitY, 0, 0));
+        No("falls", () => Of(Vector3.UnitY, 60000, 60001));
+        No("rises", () => Of(Vector3.UnitY, -1, 10));
+        No("falls", () => Of(Vector3.UnitY, 10, -1));
+        No("rises", () => CameraRequests.Kick(Vector3.UnitY, TimeSpan.FromTicks(5), TimeSpan.FromSeconds(1), "test"));
+    }
+
     [Fact]
     public void A_shake_is_any_finite_strength_and_fades_inside_the_duration()
     {

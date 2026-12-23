@@ -7,6 +7,8 @@
 #include <cmath>
 #include <cstring>
 
+#include "kick.h"
+
 namespace kcam {
 
 namespace {
@@ -40,6 +42,22 @@ bool unit_quaternion(float* q) {
 // A vertical field of view the projection can take: the whole degrees 1 to 179, inside the 0.01 rad margin from 0 and
 // from 180 degrees that the render path and the snapshot check (at 0 or 180, tan(fov/2) has no finite, nonzero value).
 bool lens_degrees(float v) { return std::isfinite(v) && v >= 1.0f && v <= 179.0f; }
+
+bool valid_motion(const KilnCameraMotion& m) {
+    if (m.speed_row_count > KILN_CAMERA_MAX_SPEED_ROWS || !std::isfinite(m.tremble_hz) || m.tremble_hz < 0.0f) return false;
+    if (!std::isfinite(m.lead_seconds) || !std::isfinite(m.lead_most_metres) || m.lead_most_metres < 0.0f) return false;
+    for (uint32_t i = 0; i < m.speed_row_count; ++i) {
+        const KilnCameraSpeedRow& r = m.speed_rows[i];
+        if (!std::isfinite(r.speed) || !std::isfinite(r.metres) || !std::isfinite(r.degrees)) return false;
+        if (!std::isfinite(r.tremble_metres) || r.tremble_metres < 0.0f) return false;
+        if (i ? r.speed <= m.speed_rows[i - 1].speed : r.speed < 0.0f) return false;
+    }
+    return true;
+}
+
+bool valid_tilt(const KilnCameraTilt& t) {
+    return !t.reserved && std::isfinite(t.degrees_per_turn_rate) && std::isfinite(t.most_degrees) && t.most_degrees >= 0.0f;
+}
 
 uint32_t scope_of(uint32_t endpoint) { return endpoint == KILN_CAMERA_SERVER_MODE ? KILN_CAMERA_COMMIT_SERVER_STATE : KILN_CAMERA_COMMIT_CLIENT_FRAME; }
 
@@ -110,6 +128,7 @@ bool validate(const KilnCameraRequest* r, Stored* out) {
             if (p.collision_policy == KILN_CAMERA_COLLISION_CLOSER)
                 for (float v : {q.closer.ball_metres, q.closer.least_metres})
                     if (!std::isfinite(v) || v < 0.0f) return false;
+            if (!valid_motion(q.motion) || !valid_tilt(q.tilt)) return false;
             // a distance is 0 or more; how far, and how far the pivot is moved, is the mod's choice
             if (!std::isfinite(p.distance) || p.distance < 0.0f) return false;
             for (float v : p.offset_local)
@@ -137,12 +156,24 @@ bool validate(const KilnCameraRequest* r, Stored* out) {
     }
     q.profile.size = sizeof(KilnCameraProfile);
     if (q.profile.collision_policy != KILN_CAMERA_COLLISION_CLOSER) q.closer = KilnCameraCloser{};
+    if (!(q.parts & KILN_CAMERA_PROFILE)) q.motion = KilnCameraMotion{}, q.tilt = KilnCameraTilt{};
+    if (!q.motion.speed_row_count) q.motion.speed_ease_ms = 0;  // no rows, no way back to nothing
+    if (!trembles(q.motion)) q.motion.tremble_hz = 0;
+    if (q.tilt.degrees_per_turn_rate == 0 || q.tilt.most_degrees == 0) q.tilt = KilnCameraTilt{};
+    if (q.motion.lead_seconds == 0 || q.motion.lead_most_metres == 0) q.motion.lead_seconds = q.motion.lead_most_metres = 0, q.motion.lead_ease_ms = 0;
+    for (uint32_t i = q.motion.speed_row_count; i < KILN_CAMERA_MAX_SPEED_ROWS; ++i) q.motion.speed_rows[i] = KilnCameraSpeedRow{};
     if (!(q.parts & KILN_CAMERA_SHAKE)) q.shake = KilnCameraShake{};
     q.size = sizeof(KilnCameraRequest);
     q.key_count = static_cast<uint32_t>(out->keys.size());
     q.keys = out->keys.empty() ? nullptr : out->keys.data();
     out->req = q;
     return true;
+}
+
+bool trembles(const KilnCameraMotion& m) {
+    for (uint32_t i = 0; i < m.speed_row_count && i < KILN_CAMERA_MAX_SPEED_ROWS; ++i)
+        if (m.speed_rows[i].tremble_metres != 0) return true;
+    return false;
 }
 
 uint64_t required_caps(const KilnCameraRequest& r) {
@@ -792,6 +823,31 @@ KilnResult Core::end(KilnOwner owner, KilnCameraLease id, KilnCameraDone done, v
     lease->end_op = std::move(op);
     const uint64_t revision = lease->revision;
     if (!b || b->release(id, revision)) finish_holder(*lease, KILN_CAMERA_END_RELEASED, KILN_CAMERA_REASON_NONE, 0, nullptr, KILN_CAMERA_REASON_CANCELLED, false);
+    return KILN_OK;
+}
+
+KilnResult Core::kick(KilnOwner owner, KilnCameraLease id, const KilnCameraKick* kick, uint32_t* out_reason, uint32_t threads) {
+    if (!id || !owner || !out_reason || !valid_kick(kick)) return KILN_ERR_INVALID_ARGUMENT;
+    const KilnCameraKick k = *kick;
+    if (!writes()) return KILN_ERR_UNAVAILABLE;
+    Backend* b = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        const auto found = leases_.find(id);
+        const Lease* lease = found == leases_.end() ? nullptr : &found->second;
+        if (lease && !(threads & (1u << world_of(lease->endpoint)))) return KILN_ERR_WRONG_THREAD;
+        if (dead(owner)) return KILN_ERR_REVOKED;
+        *out_reason = !lease                    ? KILN_CAMERA_REASON_UNKNOWN_LEASE  // never made, or over: there is no view to push
+                      : lease->owner != owner   ? KILN_CAMERA_REASON_FOREIGN_OWNER
+                      : lease->endpoint == KILN_CAMERA_SERVER_MODE ? KILN_CAMERA_REASON_LEASE_KIND
+                      : lease->state == Lease::Ending              ? KILN_CAMERA_REASON_UNKNOWN_LEASE
+                                                                   : KILN_CAMERA_REASON_NONE;
+        if (*out_reason) return KILN_OK;
+        b = backend(lease->endpoint);
+    }
+    // outside the lock: a remote one calls the bridge. The lease cannot go meanwhile but by a world stop (this is its
+    // world's own thread); the backend checks it again.
+    *out_reason = b ? b->kick(owner, id, k) : static_cast<uint32_t>(KILN_CAMERA_REASON_CLIENT_CAPABILITY);
     return KILN_OK;
 }
 

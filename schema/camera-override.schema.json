@@ -64,10 +64,40 @@
         "rotationMode": { "enum": ["FreeOrbit", "FollowHeading", "FixedWorld"], "default": "FreeOrbit" },
         "rotation": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/quaternion" }], "description": "Null means identity. FreeOrbit requires identity; FollowHeading uses a heading-local offset; FixedWorld uses an absolute quaternion." },
         "collision": { "enum": ["None", "Closer"], "default": "None", "description": "None: no collision queries, the view may clip terrain and objects. Closer (since 0.2.0-dev.33.28): the camera never stands in terrain or a building and comes closer to the point it turns around where it is tight; a client that cannot do it shows the view as with None." },
-        "closer": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/closer" }], "description": "The numbers of collision Closer, only together with it; null or absent: its defaults. Since 0.2.0-dev.33.28." }
+        "closer": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/closer" }], "description": "The numbers of collision Closer, only together with it; null or absent: its defaults. Since 0.2.0-dev.33.28." },
+        "bySpeed": { "anyOf": [{ "type": "null" }, { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/speedRow" } }], "description": "What the camera adds at which speed of its target: rising speeds, straight lines between the rows, the first and the last one hold beyond them. Since 0.2.0-dev.33.28." },
+        "speedEase": { "$ref": "#/$defs/time", "default": 600, "description": "How long the camera takes to follow a change of speed in bySpeed, softly at both ends. Since 0.2.0-dev.33.28." },
+        "lead": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/lead" }], "description": "The point the camera turns around runs ahead of the target; null or absent: it stays with it. Since 0.2.0-dev.33.28." },
+        "tilt": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/tilt" }], "description": "The picture leans into the target's turns; null or absent: it stays upright. Since 0.2.0-dev.33.28." },
+        "trembleHz": { "type": "number", "minimum": 0, "default": 9, "description": "How many times a second the camera trembles where a row of bySpeed says so. Since 0.2.0-dev.33.28." }
       },
       "if": { "required": ["closer"], "properties": { "closer": { "type": "object" } } },
       "then": { "required": ["collision"], "properties": { "collision": { "const": "Closer" } } }
+    },
+    "speedRow": {
+      "type": "object", "additionalProperties": false, "required": ["metresPerSecond"],
+      "properties": {
+        "metresPerSecond": { "type": "number", "minimum": 0, "description": "The target's speed, all three directions together." },
+        "addMetres": { "type": "number", "default": 0, "description": "Added to the profile's distance, which never goes below 0; negative: nearer." },
+        "addDegrees": { "type": "number", "default": 0, "description": "Added to the vertical field of view, which stays inside 1 to 179; negative: narrower." },
+        "trembleMetres": { "type": "number", "minimum": 0, "default": 0, "description": "How far the camera trembles, never further than this from its place." }
+      }
+    },
+    "lead": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "seconds": { "type": "number", "default": 0.12, "description": "How far ahead, in seconds of flight; negative: behind." },
+        "mostMetres": { "type": "number", "minimum": 0, "default": 4, "description": "Never further than this." },
+        "ease": { "$ref": "#/$defs/time", "default": 800, "description": "How long a change takes, softly at both ends." }
+      }
+    },
+    "tilt": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "degreesPerTurnRate": { "type": "number", "default": 0.044444446, "description": "Degrees of lean for each degree a second the target's heading turns; negative: to the outside. The default is 4 degrees at 90 degrees a second." },
+        "mostDegrees": { "type": "number", "minimum": 0, "default": 5, "description": "Never more than this." },
+        "ease": { "$ref": "#/$defs/time", "default": 350, "description": "How long a change takes, softly at both ends." }
+      }
     },
     "closer": {
       "type": "object", "additionalProperties": false,

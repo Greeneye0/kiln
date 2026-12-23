@@ -13,3 +13,6 @@ Kiln.TestKit.HarnessCreatureModels.Hold(Kiln.EntityId creature) -> void
 Kiln.TestKit.HarnessCreatureModels.ModelOf(Kiln.GameModelRef model) -> Kiln.GameModelRef
 Kiln.TestKit.HarnessCreatureModels.Refuse(Kiln.GameModelRef model, Kiln.TestKit.FakeCreatureModelRefusal reason) -> void
 Kiln.TestKit.KilnHarness.CreatureModels.get -> Kiln.TestKit.HarnessCreatureModels!
+Kiln.TestKit.FakeCameraCall.KickMetres.get -> System.Numerics.Vector3
+Kiln.TestKit.FakeCameraCall.KickMetres.init -> void
+Kiln.TestKit.FakeCameraCallKind.Kick = 3 -> Kiln.TestKit.FakeCameraCallKind

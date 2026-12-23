@@ -23,6 +23,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthrea
     -I"$abi" "$here/closer_test.cpp" -o "$out/closer-test"
 "$out/closer-test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
+    -I"$abi" "$here/motion_test.cpp" -o "$out/motion-test"
+"$out/motion-test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \
     -I"$abi" "$here/render_test.cpp" "$here/../render_tx.cpp" "$here/../sampler.cpp" "$here/../capture.cpp" "$here/../state.cpp" -o "$out/render-test"
 "$out/render-test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -pthread \

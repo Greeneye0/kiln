@@ -23,7 +23,8 @@ static std::atomic<int> caps_calls{0};
 static KilnResult KILN_CALL submit(KilnOwner, uint32_t, KilnCameraLease, uint64_t, const KilnCameraRequest*, KilnCameraDone, void*) { return KILN_OK; }
 static KilnResult KILN_CALL caps(KilnEntity, uint64_t* mask) { ++caps_calls; *mask = KILN_CAMERA_CAP_LOCAL_FOV; return KILN_OK; }
 static void KILN_CALL retire(KilnOwner) {}
-static KilnCameraTransport table() { return {{sizeof(KilnCameraTransport), 1}, &submit, &caps, &retire}; }
+static KilnResult KILN_CALL kick(KilnOwner, KilnCameraLease, const KilnCameraKick*, uint32_t* why) { return *why = 0, KILN_OK; }
+static KilnCameraTransport table() { return {{sizeof(KilnCameraTransport), 1}, &submit, &caps, &retire, &kick}; }
 
 static void shape_and_ready() {
     TransportBinding binding;
@@ -32,8 +33,15 @@ static void shape_and_ready() {
     auto t = table();
     CHECK(binding.bind(0, &t) == KILN_ERR_INVALID_ARGUMENT);
     CHECK(binding.bind(7, nullptr) == KILN_ERR_INVALID_ARGUMENT);
-    t.header.size--;
+    t.header.size = offsetof(KilnCameraTransport, kick) - 1;
     CHECK(binding.bind(7, &t) == KILN_ERR_INVALID_ARGUMENT);
+    t.header.size = offsetof(KilnCameraTransport, kick);  // a bridge from before kicks: what lies behind it is not read
+    {
+        TransportBinding older;
+        CHECK(older.bind(7, &t) == KILN_OK && older.set_ready(7, true) == KILN_OK);
+        const auto call = older.acquire();
+        CHECK(call && !call.table()->kick && call.table()->retire == &retire);
+    }
     t = table(); t.header.version = 2;
     CHECK(binding.bind(7, &t) == KILN_ERR_INVALID_ARGUMENT);
     t = table(); t.submit = nullptr;

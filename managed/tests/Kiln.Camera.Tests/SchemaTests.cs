@@ -71,6 +71,33 @@ public sealed class SchemaTests
         Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"collision":"Closer","closer":{"ball":1}}}""", false);
         Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"closer":{}}}""", false);                       // numbers nothing would read
     }
+
+    [Fact]
+    public void A_profile_that_goes_by_its_targets_movement_is_a_valid_shape()
+    {
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"bySpeed":null,"lead":null}}""", true);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"bySpeed":[{"metresPerSecond":0,"addMetres":-1},{"metresPerSecond":45,"addMetres":2.5,"addDegrees":14}],"speedEase":600,"lead":{"seconds":0.12,"mostMetres":4,"ease":800}}}""", true);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"bySpeed":[],"lead":{}}}""", true);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"bySpeed":[{"addMetres":1}]}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"bySpeed":[{"metresPerSecond":-1}]}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"bySpeed":[{"metresPerSecond":1,"degrees":3}]}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"speedEase":0.5}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"lead":{"mostMetres":-1}}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"lead":{"most":1}}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"bySpeed":["""+string.Join(',', Enumerable.Range(0, 17).Select(i => $$"""{"metresPerSecond":{{i}}}"""))+"""]}}""", false);
+    }
+    [Fact]
+    public void A_profile_that_leans_and_trembles_is_a_valid_shape()
+    {
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"tilt":null}}""", true);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"tilt":{},"trembleHz":0}}""", true);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"tilt":{"degreesPerTurnRate":-0.05,"mostDegrees":5,"ease":350},"bySpeed":[{"metresPerSecond":40},{"metresPerSecond":55,"trembleMetres":0.03}],"trembleHz":9}}""", true);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"tilt":{"mostDegrees":-1}}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"tilt":{"ease":0.5}}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"tilt":{"most":1}}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"trembleHz":-1}}""", false);
+        Check("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"bySpeed":[{"metresPerSecond":40,"trembleMetres":-1}]}}""", false);
+    }
     [Fact]
     public void Far_big_and_strong_values_are_valid_shapes()
     {

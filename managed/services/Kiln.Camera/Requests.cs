@@ -104,6 +104,8 @@ internal static class CameraRequests
             if (!Enum.IsDefined(profile.Collision)) throw Bad($"Profile.Collision {profile.Collision} is not a collision policy (None or Closer)");
             if (profile.Collision == CameraCollisionPolicy.Closer) r.Closer = Closer(profile.Closer ?? new CameraCloser(), api);
             else if (profile.Closer is not null) throw Bad("Profile.Closer needs Profile.Collision Closer");
+            r.Motion = Motion(profile, api);
+            r.Tilt = Tilt(profile, api);
             if (!float.IsFinite(profile.Distance) || profile.Distance < 0f) throw Bad($"Profile.Distance {profile.Distance} is not a finite distance of 0 metres or more");
             var o = profile.OffsetLocal;
             if (!float.IsFinite(o.X) || !float.IsFinite(o.Y) || !float.IsFinite(o.Z)) throw Bad("Profile.OffsetLocal is not a finite vector");
@@ -139,11 +141,70 @@ internal static class CameraRequests
         };
     }
 
+    private static CameraNative.Motion Motion(CameraProfile profile, string api)
+    {
+        ArgumentException Bad(string what) => new($"{api}: {what}", "request");
+        var m = new CameraNative.Motion();
+        var speedEase = Millis(profile.SpeedEase, "Profile.SpeedEase", api);
+        if (!float.IsFinite(profile.TrembleHz) || profile.TrembleHz < 0f) throw Bad($"Profile.TrembleHz {profile.TrembleHz} is not a finite 0 or more");
+        if (profile.BySpeed is { Count: > 0 } rows)
+        {
+            if (rows.Count > CameraNative.MaxSpeedRows) throw Bad($"Profile.BySpeed has at most {CameraNative.MaxSpeedRows} rows");
+            m.SpeedRowCount = (uint)rows.Count;
+            m.SpeedEaseMs = speedEase;
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i] ?? throw Bad($"Profile.BySpeed row {i} is null");
+                if (!float.IsFinite(row.MetresPerSecond) || row.MetresPerSecond < 0f) throw Bad($"Profile.BySpeed row {i}: MetresPerSecond {row.MetresPerSecond} is not a finite 0 or more");
+                if (i > 0 && row.MetresPerSecond <= rows[i - 1].MetresPerSecond) throw Bad($"Profile.BySpeed row {i} is not faster than the row before it");
+                if (!float.IsFinite(row.AddMetres) || !float.IsFinite(row.AddDegrees)) throw Bad($"Profile.BySpeed row {i} has a number that is not finite");
+                if (!float.IsFinite(row.TrembleMetres) || row.TrembleMetres < 0f) throw Bad($"Profile.BySpeed row {i}: TrembleMetres {row.TrembleMetres} is not a finite 0 metres or more");
+                m.Rows[i] = new CameraNative.SpeedRow { Speed = row.MetresPerSecond, Metres = row.AddMetres, Degrees = row.AddDegrees, TrembleMetres = row.TrembleMetres };
+                if (row.TrembleMetres != 0f) m.TrembleHz = profile.TrembleHz;
+            }
+        }
+        if (profile.Lead is { } lead)
+        {
+            if (!float.IsFinite(lead.Seconds)) throw Bad($"Profile.Lead.Seconds {lead.Seconds} is not finite");
+            if (!float.IsFinite(lead.MostMetres) || lead.MostMetres < 0f) throw Bad($"Profile.Lead.MostMetres {lead.MostMetres} is not a finite 0 metres or more");
+            var ease = Millis(lead.Ease, "Profile.Lead.Ease", api);
+            if (lead.Seconds != 0f && lead.MostMetres != 0f) (m.LeadSeconds, m.LeadMostMetres, m.LeadEaseMs) = (lead.Seconds, lead.MostMetres, ease);
+        }
+        return m;
+    }
+
+    private static CameraNative.Tilt Tilt(CameraProfile profile, string api)
+    {
+        if (profile.Tilt is not { } tilt) return default;
+        ArgumentException Bad(string what) => new($"{api}: {what}", "request");
+        if (!float.IsFinite(tilt.DegreesPerTurnRate)) throw Bad($"Profile.Tilt.DegreesPerTurnRate {tilt.DegreesPerTurnRate} is not finite");
+        if (!float.IsFinite(tilt.MostDegrees) || tilt.MostDegrees < 0f) throw Bad($"Profile.Tilt.MostDegrees {tilt.MostDegrees} is not a finite 0 degrees or more");
+        var ease = Millis(tilt.Ease, "Profile.Tilt.Ease", api);
+        return tilt.DegreesPerTurnRate == 0f || tilt.MostDegrees == 0f ? default
+            : new CameraNative.Tilt { DegreesPerTurnRate = tilt.DegreesPerTurnRate, MostDegrees = tilt.MostDegrees, EaseMs = ease };
+    }
+
+    /// <summary>A checked push of the view (native/services/camera/kick.h, valid_kick).</summary>
+    /// <exception cref="ArgumentException">It is not one the service takes.</exception>
+    public static CameraNative.KickPush Kick(Vector3 metres, TimeSpan rises, TimeSpan falls, string api)
+    {
+        foreach (var v in (ReadOnlySpan<float>)[metres.X, metres.Y, metres.Z])
+            if (!float.IsFinite(v) || Math.Abs(v) > MaxMetres) throw new ArgumentException($"{api}: {metres} is not a finite push within 1,000,000 metres", nameof(metres));
+        var kick = new CameraNative.KickPush
+        {
+            Size = (uint)System.Runtime.CompilerServices.Unsafe.SizeOf<CameraNative.KickPush>(), X = metres.X, Y = metres.Y, Z = metres.Z,
+            RiseMs = Millis(rises, "rises", api, nameof(rises)), FallMs = Millis(falls, "falls", api, nameof(falls)),
+        };
+        if ((ulong)kick.RiseMs + kick.FallMs is < 1 or > CameraNative.MaxDurationMs)
+            throw new ArgumentException($"{api}: rises {rises} and falls {falls} together are not 1 ms to 120 s", nameof(falls));
+        return kick;
+    }
+
     // A time in whole milliseconds, 0 to uint.MaxValue.
-    private static uint Millis(TimeSpan t, string what, string api)
+    private static uint Millis(TimeSpan t, string what, string api, string parameter = "request")
     {
         if (t < TimeSpan.Zero || t.Ticks % TimeSpan.TicksPerMillisecond != 0 || t.Ticks / TimeSpan.TicksPerMillisecond > uint.MaxValue)
-            throw new ArgumentException($"{api}: {what} {t} is not a time of whole milliseconds, zero or more", "request");
+            throw new ArgumentException($"{api}: {what} {t} is not a time of whole milliseconds, zero or more", parameter);
         return (uint)(t.Ticks / TimeSpan.TicksPerMillisecond);
     }
 

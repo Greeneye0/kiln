@@ -68,6 +68,9 @@ bool validate(const KilnCameraRequest* r, Stored* out);
 // The capability bits a request needs on its endpoint. 0 for a request its endpoint refuses anyway (WRONG_ENDPOINT).
 uint64_t required_caps(const KilnCameraRequest& r);
 
+// Some row of its speeds trembles.
+bool trembles(const KilnCameraMotion& m);
+
 const char* reason_text(uint32_t reason_code);
 
 // What the core hands a backend to decide: one revision of one lease.
@@ -106,6 +109,12 @@ public:
     virtual void cancel_update(KilnCameraLease lease, uint64_t revision) = 0;
     // end(): let go of the active revision. True: released now. False: Core::released follows (a blend out).
     virtual bool release(KilnCameraLease lease, uint64_t revision) = 0;
+    // One push of the lease's view (kick.h): sent or shown and forgotten. 0, or the KILN_CAMERA_REASON_* why not. Not under
+    // the core's lock.
+    virtual uint32_t kick(KilnOwner owner, KilnCameraLease lease, const KilnCameraKick& kick) {
+        (void)owner, (void)lease, (void)kick;
+        return KILN_CAMERA_REASON_CLIENT_CAPABILITY;
+    }
     // Forget the lease at once, whatever its state (owner gone, cancelled before its apply). Nothing is reported.
     virtual void drop(KilnCameraLease lease) = 0;
     // The world of this endpoint is going: everything of `epoch` is void. Any thread: atomics only, no game.
@@ -149,6 +158,7 @@ public:
     KilnResult apply(KilnOwner owner, const KilnCameraRequest* request, KilnCameraLease* out_lease, KilnCameraDone done, void* user, uint32_t threads);
     KilnResult update(KilnOwner owner, KilnCameraLease lease, uint32_t timing, const KilnCameraRequest* request, KilnCameraDone done, void* user, uint32_t threads);
     KilnResult end(KilnOwner owner, KilnCameraLease lease, KilnCameraDone done, void* user, uint32_t threads);
+    KilnResult kick(KilnOwner owner, KilnCameraLease lease, const KilnCameraKick* kick, uint32_t* out_reason, uint32_t threads);
     KilnResult subscribe(KilnOwner owner, KilnCameraChanged fn, void* user, KilnHandle* out);
     KilnResult unsubscribe(KilnHandle handle);
 
