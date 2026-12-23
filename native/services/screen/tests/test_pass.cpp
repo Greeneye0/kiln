@@ -40,6 +40,7 @@ H handle(uintptr_t v) {
 uintptr_t swapchain_first = 0x500000;  // what vkGetSwapchainImagesKHR answers: images swapchain_first + i
 uint32_t swapchain_count = 3;
 uint32_t own_questions = 0;
+VkResult fence_wait_result = VK_SUCCESS;
 std::map<uintptr_t, uintptr_t> view_image;
 std::map<uintptr_t, uint32_t> live;  // what was made and not destroyed, by handle
 uintptr_t copied_from = 0;           // the image the last recorded frame copied the game's picture from
@@ -100,7 +101,7 @@ VKAPI_ATTR void VKAPI_CALL copy_image(VkCommandBuffer, VkImage from, VkImageLayo
     copied_from = reinterpret_cast<uintptr_t>(from);
 }
 VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue, uint32_t, const VkSubmitInfo*, VkFence) { return VK_SUCCESS; }
-VKAPI_ATTR VkResult VKAPI_CALL wait_fences(VkDevice, uint32_t, const VkFence*, VkBool32, uint64_t) { return VK_SUCCESS; }
+VKAPI_ATTR VkResult VKAPI_CALL wait_fences(VkDevice, uint32_t, const VkFence*, VkBool32, uint64_t) { return fence_wait_result; }
 VKAPI_ATTR VkResult VKAPI_CALL fence_status(VkDevice, VkFence) { return VK_SUCCESS; }
 VKAPI_ATTR VkResult VKAPI_CALL reset_fences(VkDevice, uint32_t, const VkFence*) { return VK_SUCCESS; }
 VKAPI_ATTR VkResult VKAPI_CALL pipelines(VkDevice, VkPipelineCache, uint32_t n, const VkGraphicsPipelineCreateInfo*, const VkAllocationCallbacks*,
@@ -206,18 +207,18 @@ struct Frame {
     KilnUiPreOverlayList list{};
     void* wait[1] = {handle<void*>(7)};
 
-    Frame(uintptr_t first, uint32_t count, uint32_t index, bool with_list = true) {
+    Frame(uintptr_t first, uint32_t count, uint32_t index, bool with_list = true, uintptr_t swap = 0xabc, uintptr_t dev = 3) {
         for (uint32_t i = 0; i < count; ++i) images.push_back(handle<void*>(first + i));
         KilnUiPreOverlay& p = list.frame;
         p.size = with_list ? sizeof list : sizeof p;
         p.image_index = index;
         p.instance = handle<void*>(1);
         p.physical_device = handle<void*>(2);
-        p.device = handle<void*>(3);
+        p.device = handle<void*>(dev);
         p.get_instance_proc_addr = reinterpret_cast<void*>(&gipa);
         p.get_device_proc_addr = reinterpret_cast<void*>(&gdpa);
         p.queue = handle<void*>(4);
-        p.swapchain = handle<void*>(0xabc);
+        p.swapchain = handle<void*>(swap);
         p.image = images[index];
         p.wait_semaphores = wait;
         p.wait_count = 1;
@@ -229,6 +230,7 @@ struct Frame {
         p.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
         list.images = images.data();
         list.image_count = count;
+        list.magic = with_list ? kKilnUiPreOverlayListMagic : 0;
     }
 };
 
@@ -260,10 +262,13 @@ void start(uintptr_t own_first) {
     swapchain_first = own_first;
     swapchain_count = 3;
     own_questions = 0;
+    fence_wait_result = VK_SUCCESS;
+    live.clear();
     log_lines.clear();
 }
 
-// KR-JPQD: the pass's own question answers other images than kiln.ui's list. The pass draws on kiln.ui's, as the overlay does.
+// KR-JPQD: the pass's own question answers other images than kiln.ui's list. The pass draws on kiln.ui's, as the overlay does,
+// without making a second vkGetSwapchainImagesKHR call of its own.
 void the_pass_draws_on_the_given_list() {
     start(0x900000);
     kscreen::Pass pass(on_log);
@@ -271,14 +276,14 @@ void the_pass_draws_on_the_given_list() {
     check(drawn(pass, f), "the pass draws the frame");
     check(copied_from == 0x500001, "on the image kiln.ui listed for it");
     check(!pass.off(), "and it stays on");
-    check(logged("answers vkGetSwapchainImagesKHR with other images") == 1, "the log says that the swapchain answered twice differently");
+    check(own_questions == 0, "the pass does not query vkGetSwapchainImagesKHR when kiln.ui gives the list");
     Frame next(0x500000, 3, 2);
     check(drawn(pass, next) && copied_from == 0x500002, "the next image too");
     pass.gone(handle<void*>(3), nullptr);
     check(live.empty(), "everything it made is destroyed");
 }
 
-// The list changes under the same swapchain: built again once; a second change turns the pass off.
+// The list changes under the same swapchain: built again once; a second change turns the pass off and frees swapchain objects.
 void a_changed_list_is_built_for_once() {
     start(0x500000);
     kscreen::Pass pass(on_log);
@@ -291,11 +296,57 @@ void a_changed_list_is_built_for_once() {
     check(copied_from == 0x600003, "on the new images");
     check(!pass.off(), "the first change turns nothing off");
     check(logged("the swapchain's image list changed") == 1, "and it is logged");
+    const size_t before_off = live.size();
     Frame c(0x700000, 4, 0);
     swapchain_first = 0x700000;
     check(!drawn(pass, c) && pass.off(), "a second change on the same swapchain turns the pass off");
     check(logged("present of an image the swapchain did not list") == 1, "with the reason");
+    check(live.size() < before_off, "turning off destroys the old swapchain objects right away");
     pass.gone(handle<void*>(3), nullptr);
+    check(live.empty(), "everything it made is destroyed");
+}
+
+// Rebuild waits while the GPU is still using the old swapchain objects; once the fence finishes it rebuilds on the new list.
+void rebuild_waits_for_gpu_flight() {
+    start(0x500000);
+    kscreen::Pass pass(on_log);
+    Frame a(0x500000, 3, 0);
+    check(drawn(pass, a) && copied_from == 0x500000, "initial frame drawn");
+    const size_t live_in_flight = live.size();
+    fence_wait_result = VK_TIMEOUT;
+    Frame b(0x600000, 3, 1);
+    check(!pass.prepare(b.list.frame), "list change skips rebuild while GPU still uses old objects");
+    check(live.size() == live_in_flight && !pass.off(), "old objects stay alive and pass stays on while GPU busy");
+    fence_wait_result = VK_SUCCESS;
+    check(drawn(pass, b) && copied_from == 0x600001 && !pass.off(), "once GPU finishes, pass rebuilds and draws on new list");
+    pass.gone(handle<void*>(3), nullptr);
+    check(live.empty(), "everything it made is destroyed");
+}
+
+// Several swapchains at once: losing an unrelated swapchain leaves the active swapchain running; switching devices resets rebuild state.
+void several_swapchains_and_device_change() {
+    start(0x500000);
+    kscreen::Pass pass(on_log);
+    Frame s1(0x500000, 3, 0, true, 0xabc, 3);
+    check(drawn(pass, s1), "swapchain 1 draws");
+    Frame s1_changed(0x600000, 3, 0, true, 0xabc, 3);
+    check(drawn(pass, s1_changed) && !pass.off(), "swapchain 1 rebuilds once");
+    Frame s2(0x700000, 3, 1, true, 0xdef, 3);
+    check(drawn(pass, s2) && copied_from == 0x700001, "swapchain 2 draws");
+    pass.gone(handle<void*>(3), handle<void*>(0xabc));
+    Frame s2_next(0x700000, 3, 2, true, 0xdef, 3);
+    check(drawn(pass, s2_next) && copied_from == 0x700002 && !pass.off(), "losing swapchain 1 leaves swapchain 2 intact");
+    // New device reusing swapchain handle 0xabc without prior gone(dev3, nullptr) gets its own one rebuild.
+    Frame d2(0x800000, 3, 0, true, 0xdef, 9);
+    check(drawn(pass, d2) && copied_from == 0x800000, "new device builds");
+    Frame d2_changed(0x900000, 3, 0, true, 0xdef, 9);
+    check(drawn(pass, d2_changed) && !pass.off(), "new device swapchain rebuilds once");
+    // Now move to device 10 reusing handle 0xdef (which was changed_swapchain on device 9) without calling gone(9, nullptr).
+    Frame d3(0xa00000, 3, 0, true, 0xdef, 10);
+    check(drawn(pass, d3) && copied_from == 0xa00000, "third device reusing swapchain handle builds");
+    Frame d3_changed(0xb00000, 3, 0, true, 0xdef, 10);
+    check(drawn(pass, d3_changed) && !pass.off() && copied_from == 0xb00000, "new device resets changed_swapchain");
+    pass.gone(handle<void*>(10), nullptr);
     check(live.empty(), "everything it made is destroyed");
 }
 
@@ -315,7 +366,7 @@ void a_new_swapchain_starts_over() {
     pass.gone(handle<void*>(3), nullptr);
 }
 
-// A kiln.ui that gives no list (the public struct alone): the pass asks the swapchain itself, as before.
+// A kiln.ui that gives no list (the public struct alone, or an unknown extension without our magic): the pass asks the swapchain itself.
 void without_a_list_the_pass_asks() {
     start(0x500000);
     kscreen::Pass pass(on_log);
@@ -323,6 +374,13 @@ void without_a_list_the_pass_asks() {
     check(drawn(pass, f) && copied_from == 0x500002, "drawn on the swapchain's own answer");
     check(own_questions >= 1, "it asked");
     pass.gone(handle<void*>(3), nullptr);
+    start(0x500000);
+    kscreen::Pass pass2(on_log);
+    Frame unknown(0x900000, 3, 1, true);
+    unknown.list.magic = 0x12345678u;
+    unknown.list.frame.image = handle<void*>(0x500001);
+    check(drawn(pass2, unknown) && copied_from == 0x500001 && own_questions >= 1, "unknown extension without magic falls back to swapchain query");
+    pass2.gone(handle<void*>(3), nullptr);
 }
 
 }  // namespace
@@ -330,6 +388,8 @@ void without_a_list_the_pass_asks() {
 int main() {
     the_pass_draws_on_the_given_list();
     a_changed_list_is_built_for_once();
+    rebuild_waits_for_gpu_flight();
+    several_swapchains_and_device_change();
     a_new_swapchain_starts_over();
     without_a_list_the_pass_asks();
     std::printf("screen pass: %d checks, %d failures\n", checks, failures);

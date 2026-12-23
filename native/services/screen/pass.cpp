@@ -88,7 +88,7 @@ double ms_since(std::chrono::steady_clock::time_point t0) {
 const KilnUiPreOverlayList* given_list(const KilnUiPreOverlay& p) {
     if (p.size < sizeof(KilnUiPreOverlayList)) return nullptr;
     const auto* l = reinterpret_cast<const KilnUiPreOverlayList*>(&p);
-    return l->images && l->image_count ? l : nullptr;
+    return l->magic == kKilnUiPreOverlayListMagic && l->images && l->image_count ? l : nullptr;
 }
 
 }  // namespace
@@ -140,7 +140,6 @@ struct Pass::Impl {
     VkCommandPool pool = VK_NULL_HANDLE;
     // the swapchain whose images changed once under the pass, which built again for it (images_changed): a second change there turns it off
     VkSwapchainKHR changed_swapchain = VK_NULL_HANDLE;
-    bool logged_other_answer = false;
     // the swapchain's: per image
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     VkExtent2D extent{};
@@ -222,6 +221,7 @@ struct Pass::Impl {
 
     // The frame's image is the one the pass holds under its index, and kiln.ui's list, when it gives one, is the one the pass was built on.
     bool same_images(const KilnUiPreOverlay& p) const {
+        static_assert(sizeof(VkImage) == sizeof(void*));
         if (p.image_index >= images.size() || static_cast<void*>(images[p.image_index]) != p.image) return false;
         const KilnUiPreOverlayList* l = given_list(p);
         return !l || (l->image_count == images.size() && std::memcmp(l->images, images.data(), images.size() * sizeof(VkImage)) == 0);
@@ -237,22 +237,6 @@ struct Pass::Impl {
         logf(KILN_LOG_WARN, "screen: the swapchain's image list changed (the game presents image %u, %p, of the %zu the pass was built on): the pass "
              "builds again", p.image_index, p.image, images.size());
         return true;
-    }
-
-    // Once a session: this DLL's own vkGetSwapchainImagesKHR answers other images than kiln.ui's list (a tool between the game and Vulkan, such
-    // as a frame generation mod's vulkan-1.dll: KR-JPQD). The pass draws on kiln.ui's, which the overlay draws on too.
-    void note_other_answer() {
-        if (logged_other_answer) return;
-        uint32_t count = 0;
-        if (fn.vkGetSwapchainImagesKHR(device, swapchain, &count, nullptr) != VK_SUCCESS || !count || count > kMaxImages) return;
-        std::vector<VkImage> own(count);
-        if (fn.vkGetSwapchainImagesKHR(device, swapchain, &count, own.data()) != VK_SUCCESS) return;
-        own.resize(count);
-        if (own == images) return;
-        logged_other_answer = true;
-        logf(KILN_LOG_WARN, "screen: this swapchain answers vkGetSwapchainImagesKHR with other images than it answered kiln.ui (%zu, the first %p; "
-             "kiln.ui's %zu, %p): the pass draws on kiln.ui's, as Kiln's overlay does", own.size(), reinterpret_cast<void*>(own.empty() ? VK_NULL_HANDLE : own[0]),
-             images.size(), reinterpret_cast<void*>(images[0]));
     }
 
     // ---- building, on the builder thread ----------------------------------------------------------------------------------------
@@ -596,6 +580,7 @@ struct Pass::Impl {
         pool = VK_NULL_HANDLE;
         family = UINT32_MAX;
         format = VK_FORMAT_UNDEFINED;
+        changed_swapchain = VK_NULL_HANDLE;
         device = VK_NULL_HANDLE;
     }
 
@@ -808,7 +793,10 @@ bool Pass::prepare(const KilnUiPreOverlay& p, bool backdrop) {
         if (d.cstate.load(std::memory_order_acquire) == Impl::Building) return false;
         d.join_chain();
         if (!d.wait_for_flight(0)) return false;
-        if (target && !d.images_changed(p)) return false;
+        if (target && !d.images_changed(p)) {
+            d.destroy_swapchain_objects();
+            return false;
+        }
         d.destroy_swapchain_objects();
         d.forget_slowness();
     }
@@ -837,9 +825,9 @@ bool Pass::prepare(const KilnUiPreOverlay& p, bool backdrop) {
             d.turn_off("the swapchain has %u images", given->image_count);
             return false;
         }
-        const auto* first = reinterpret_cast<const VkImage*>(given->images);
-        d.images.assign(first, first + given->image_count);
-        d.note_other_answer();
+        static_assert(sizeof(VkImage) == sizeof(void*));
+        d.images.resize(given->image_count);
+        std::memcpy(d.images.data(), given->images, given->image_count * sizeof(VkImage));
     } else {
         uint32_t count = 0;
         VkResult r = d.fn.vkGetSwapchainImagesKHR(d.device, d.swapchain, &count, nullptr);

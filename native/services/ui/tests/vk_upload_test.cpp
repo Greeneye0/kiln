@@ -874,7 +874,8 @@ void mesh_glow_device_gone(VkDevice) {}
 void set_error(const char*) {}
 bool imgui_ready() { return ImGui::GetCurrentContext() != nullptr; }
 bool imgui_create(HWND, float) { return true; }
-bool want_draw() { return true; }
+bool g_want_draw = true;
+bool want_draw() { return g_want_draw; }
 void refresh_display_scale(const Swap&) {}
 VkImageUsageFlags supported_extra_usage(VkDevice, VkSurfaceKHR) { return 0; }
 void adopt_device(VkDevice) {}
@@ -1049,6 +1050,7 @@ struct TestSession {
         g_drv.fence_mode = mode;
         g_failed = false;
         g_drawing = false;
+        g_want_draw = true;
         g_frame_textures.clear();
         g_draw_text = true;
         g_draw_extra_glyphs = false;
@@ -1527,7 +1529,11 @@ bool KILN_CALL see_frame(const KilnUiPreOverlay* p, void**, void*) {
     g_seen.list.clear();
     if (p->size >= sizeof(KilnUiPreOverlayList)) {
         const auto* l = reinterpret_cast<const KilnUiPreOverlayList*>(p);
-        for (uint32_t i = 0; i < l->image_count; ++i) g_seen.list.push_back(reinterpret_cast<uintptr_t>(l->images[i]));
+        if (l->magic == kKilnUiPreOverlayListMagic && l->images) {
+            g_seen.list.resize(l->image_count);
+            static_assert(sizeof(uintptr_t) == sizeof(void*));
+            std::memcpy(g_seen.list.data(), l->images, l->image_count * sizeof(uintptr_t));
+        }
     }
     return false;
 }
@@ -1585,6 +1591,27 @@ void test_image_past_the_list_is_read_once_more() {
     watch_frames(false);
 }
 
+// 10. Pre-overlay only (overlay not drawing): a second image past the list still turns drawing off instead of leaving
+// stale handles running for lower indices.
+void test_pre_overlay_only_second_mismatch_turns_off() {
+    TestSession s;
+    s.setup();
+    g_want_draw = false;
+    g_drv.swap_answers = {{0x500000, 2}, {0x900000, 3}, {0xa00000, 5}};
+    watch_frames(true);
+    s.present_frame(0);
+    check(g_seen.calls == 1 && g_seen.image == 0x500000 && !g_failed, "initial pre-overlay frame uses first list");
+    s.present_frame(2);
+    check(g_seen.calls == 2 && g_seen.image == 0x900002 && !g_failed, "first out-of-range index re-reads list once");
+    s.present_frame(3);
+    check(g_failed, "second out-of-range index turns drawing off even when overlay is not drawing");
+    check(g_seen.calls == 2, "subscriber is not called for the out-of-range frame");
+    s.present_frame(0);
+    check(g_seen.calls == 2, "subscriber does not keep receiving stale handles after turning off");
+    s.teardown();
+    watch_frames(false);
+}
+
 } // namespace bridge
 
 int main() {
@@ -1597,6 +1624,7 @@ int main() {
     bridge::test_wedged_drain_is_one_aggregate_wait();
     bridge::test_one_image_list_for_overlay_and_subscriber();
     bridge::test_image_past_the_list_is_read_once_more();
+    bridge::test_pre_overlay_only_second_mismatch_turns_off();
     std::printf("vk_upload: %d checks, %d failures\n", g_checks, g_errors);
     return g_errors ? 1 : 0;
 }

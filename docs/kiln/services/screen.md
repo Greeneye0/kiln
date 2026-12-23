@@ -65,10 +65,9 @@ work under the same API.
 - Any failure (a pipeline or memory that can't be made, a lost device, a submit that fails, 600 frames in a row with the GPU not done, a swapchain format
   it can't read) turns it off with one line, `screen: off, the game carries on: <why>`, and the frame goes on as the game asked. Nothing retries.
 - A swapchain that changes (resize, minimise, SDR to HDR) or goes: the pass stands down, and builds again for the new one when something plays.
-- The images drawn on are the ones kiln.ui listed for the swapchain, so Kiln's effects and its overlay always draw on the same ones. A tool
-  between the game and Vulkan (a frame generation mod with its own `vulkan-1.dll`) can answer a second question about one swapchain with other
-  images; kiln.log then says so once, and 0.2.0-dev.33.29 and earlier turned kiln.screen off with `present of an image the swapchain did not
-  list`. Should the list change under the pass, it builds again once for that swapchain; a second change turns it off.
+- The images drawn on are the ones kiln.ui listed for the swapchain, so Kiln's effects and its overlay always draw on the same ones, even next
+  to a frame generation mod with its own `vulkan-1.dll`. Should the list change under the pass, it builds again once for that swapchain; a second
+  change turns it off.
 - **Off switch:** `kiln/config/screen.json` `{"enabled": false}`. The service is then not registered, and the game's swapchain is created as the game
   asks. `KILN_UI_DISABLE=1` turns it off with the overlay.
 

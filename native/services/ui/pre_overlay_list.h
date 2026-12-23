@@ -8,9 +8,11 @@
 
 #include "services/kiln_ui.h"
 
+inline constexpr uint32_t kKilnUiPreOverlayListMagic = 0x4B4C5354u;
+
 struct KilnUiPreOverlayList {
     KilnUiPreOverlay frame;
     void* const* images;   // VkImage[image_count]; frame.image is images[frame.image_index]
     uint32_t image_count;
-    uint32_t reserved;
+    uint32_t magic;        // kKilnUiPreOverlayListMagic: distinguishes this private extension from future public fields
 };

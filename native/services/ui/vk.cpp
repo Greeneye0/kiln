@@ -563,7 +563,7 @@ bool swap_images(Device& d, Swap& s, uint32_t index) {
     uint32_t n = 0;
     if (d.fn.vkGetSwapchainImagesKHR(d.device, s.swapchain, &n, nullptr) != VK_SUCCESS || n == 0 || n > 16) return false;
     std::vector<VkImage> listed(n);
-    if (d.fn.vkGetSwapchainImagesKHR(d.device, s.swapchain, &n, listed.data()) != VK_SUCCESS) return false;
+    if (d.fn.vkGetSwapchainImagesKHR(d.device, s.swapchain, &n, listed.data()) != VK_SUCCESS || n == 0 || n > listed.size()) return false;
     listed.resize(n);
     if (s.relisted)
         logf(KILN_LOG_WARN, "ui: the game presents image %u of swapchain %p, past the %zu it listed: asked again, it lists %u", index,
@@ -1085,13 +1085,20 @@ bool run_pre_overlay(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* w
     // the subscribers' work goes to the present's queue with its family: never a guessed one (vk_present.h)
     uint32_t family = 0;
     if (present_queue(d, queue, &family) != vk_present::QueueUse::drawable) return false;
-    if (!swap_images(d, *s, index)) return false;
+    if (!swap_images(d, *s, index)) {
+        if (s->relisted)
+            fail(KILN_LOG_ERROR, "its Vulkan resources could not be made",
+                 "the game presents image %u of swapchain %p, past the %zu it listed even after asking again",
+                 index, reinterpret_cast<void*>(s->swapchain), s->listed.size());
+        return false;
+    }
 
     // the public struct, with the list past its end for kiln.screen (pre_overlay_list.h)
     static_assert(sizeof(VkImage) == sizeof(void*));
     KilnUiPreOverlayList list{};
     list.images = reinterpret_cast<void* const*>(s->listed.data());
     list.image_count = static_cast<uint32_t>(s->listed.size());
+    list.magic = kKilnUiPreOverlayListMagic;
     KilnUiPreOverlay& p = list.frame;
     p.size = sizeof list;
     p.image_index = index;
