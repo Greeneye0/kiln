@@ -1617,7 +1617,7 @@
     },
     "raids": {
       "title": "Incursioni",
-      "sub": "{groups} gruppi · {raids} incursioni · {running} in corso",
+      "sub": "Gruppi: {groups} · incursioni: {raids} · in corso: {running}",
       "what_": "Incursioni e gruppi",
       "activeTitle": "In corso ora",
       "activeSub": "{n} in corso",
