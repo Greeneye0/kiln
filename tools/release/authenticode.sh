@@ -12,6 +12,14 @@ env_file=${KILN_AUTHENTICODE_ENV:-$HOME/.config/kiln-release/authenticode.env}
 cmd=${1:-}
 shift || true
 
+# On a rented machine that builds a release (KILN_SIGN_RELAY, tools/release/remote-build.sh) there are no credentials:
+# `available` is the PC's answer and the PC signs (lib/sign-relay.sh).
+if [[ -n ${KILN_SIGN_RELAY:-} ]]; then
+  case $cmd in
+    available) [[ ${KILN_SIGN_RELAY_AUTHENTICODE:-} == 1 ]]; exit ;;
+    sign) source "$(dirname "$0")/lib/sign-relay.sh"; relay_sign authenticode "$@"; exit ;;
+  esac
+fi
 case $cmd in
   available) [[ -f $env_file ]]; exit ;;
   sign|verify) ;;
