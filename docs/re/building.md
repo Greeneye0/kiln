@@ -923,7 +923,7 @@ t+8.0 s  state 1 next 0x5568cc2b  missing 0x08  [Logs x9]                 Missin
 - A clone of the forge with its own `Crafting.workshopId` 0xc0eeee01 and a recipe at the forge's workshop: `state 1 missing 0x08`, inputs present. That's the workshop gate (2.2), reported as missing materials.
 - The same recipe with its `workshopId` set to 0xc0eeee01 in memory: `state 4`, a 3 s cycle, twigs to resin. So **a workshop id that nothing else knows works on the server**.
 - A clone with `availableSlotCount` 6 runs with 6 slots (`generic 8/6`).
-- Inside a base, with `UsedItem` set: running, saved, restarted: `state 4 running 0x5568cc2b`, still cycling, twigs 96 → 92 → 86. Without those two (on open ground, no item) a placed rack didn't come back after a restart; which of the two matters wasn't split.
+- Inside a base, with `UsedItem` set: running, saved, restarted: `state 4 running 0x5568cc2b`, still cycling, twigs 96 → 92 → 86. Without those two (on open ground, no item) a placed rack didn't come back after a restart; which of the two matters wasn't split there; by the game's code it is the base ([spawn.md](spawn.md#persistence)).
 
 Not run: a player's dig or placement, permissions, anything through `player_crafting`, fuel or energy, comfort.
 
@@ -950,7 +950,7 @@ Written through the same code, with a new material in slot 85 copied from slot 4
   Answered statically on client 26430625 (0.2.0-dev.29.15): it is not. HUD 28 (FactoryCrafting) has no case in the HUD
   dispatcher's crafting switch; PlayStateUi draws it with the chest-style transfer screen `0xb9d0f0` (mode 2): docs/re/game-ui.md
   section 5, "Factory screens".
-- Why a placed rack on open ground without `UsedItem` wasn't saved (section 5).
+- ~~Why a placed rack on open ground without `UsedItem` wasn't saved (section 5).~~ The game saves props only inside a base zone ([spawn.md](spawn.md#persistence)).
 
 ## 8. Read times of the materials registries (0.2.0-dev.32, the Gate's lane G11; server f0d824be, build 26430253) **[dis] [data]**
 `materials` and `terrainMaterials` (schema/registry/) are Kiln's names for the terraforming registry's configs:

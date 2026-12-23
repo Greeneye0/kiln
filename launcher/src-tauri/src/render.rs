@@ -2091,6 +2091,8 @@ pub(crate) fn restart(how: &Relaunch) -> std::io::Error {
         return std::io::Error::other("neither $APPIMAGE nor this executable's path is known");
     };
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    // exec: no exit event. A background cook's tool ends here, its mod put back (a restart that fails lets it go on)
+    let _cooks = crate::commands::cook_ahead::leaving();
     // A normal restart is no crash; a failed forced start retains its guard until the off choice is durable.
     before_restart(how);
     log(&format!("restart: {}{}", target.display(), if appimage { " (the AppImage)" } else { "" }));
@@ -2106,6 +2108,8 @@ pub(crate) fn restart_clean<R: tauri::Runtime>(app: &tauri::AppHandle<R>, target
     use tauri::Manager;
     // Tauri 2.12.5's AppHandle::restart calls this before its direct process restart (tauri/src/app.rs).
     app.cleanup_before_exit();
+    // exec: no exit event (as in restart())
+    let _cooks = crate::commands::cook_ahead::leaving();
     // without the first start's link or file (commands::app::restart_env)
     let args: Vec<OsString> = app.env().args_os.into_iter().skip(1).collect();
     // A normal restart is no crash, just as in restart(): clear the render-start breadcrumbs.

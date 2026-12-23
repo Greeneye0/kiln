@@ -2,6 +2,7 @@
 // gate: binder definitions (extends the ECS template span arena with Kiln-owned overflow slabs on RegisterTemplateInfo and frees them on DestroyTemplateStorage, #272)
 // gate: raw-function Hooks gamedata/RegisterTemplateInfo and gamedata/DestroyTemplateStorage via kiln.hooks detour_typed_checked with original-byte verification at on_ready before any world loads
 #include "gamedata_span_arena.h"
+#include "gamedata_template_room.h"
 #include "ground_start.h"
 
 #include "services/kiln_caps.h"
@@ -208,6 +209,13 @@ KilnResult call_original_typed(KilnCallFrame* frame) {
 
 uintptr_t KILN_CALL on_register_template(KilnCallFrame* frame, void*) {
     if (!frame || !active()) return KILN_TYPED_CONTINUE;
+    // The template room first (gamedata_template_room.h): the world's table may move before its first template, and a full
+    // one leaves the template out instead of letting the game read address 0.
+    if (const auto before = template_room::bridge().before_register.load(std::memory_order_acquire);
+        before && before(static_cast<uintptr_t>(frame->gpr[0]), static_cast<uintptr_t>(frame->gpr[2]))) {
+        frame->rax = 0;
+        return KILN_TYPED_SKIP;
+    }
     Manager* mgr = state().manager;
     if (!mgr) return KILN_TYPED_CONTINUE;
     const EnsureOutcome o = mgr->ensure_room(static_cast<uintptr_t>(frame->gpr[0]), static_cast<uintptr_t>(frame->gpr[1]));
@@ -225,6 +233,11 @@ uintptr_t KILN_CALL on_destroy_storage(KilnCallFrame* frame, void*) {
     const auto& s = state();
     if (!frame || !s.hooks || !s.hooks->call_original_frame) return KILN_TYPED_CONTINUE;
     const uintptr_t ts = static_cast<uintptr_t>(frame->gpr[0]);
+    // The game's own template table back before the destructor runs (gamedata_template_room.h).
+    if (const auto before = template_room::bridge().before_destroy.load(std::memory_order_acquire); before && !before(ts)) {
+        frame->rax = 0;
+        return KILN_TYPED_SKIP;
+    }
     const KilnResult rc = call_original_typed(frame);
     if (rc == KILN_OK && s.manager) {
         const size_t freed = s.manager->release_storage(ts);

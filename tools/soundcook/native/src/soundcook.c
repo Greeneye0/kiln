@@ -33,6 +33,7 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <wchar.h>
 #endif
 
 #define KSC_VERSION 1
@@ -41,10 +42,23 @@
 /* ---------------------------------------------------------------------------------------------- files */
 static FILE* open_utf8(const char* path, const char* mode) {
 #ifdef _WIN32
-    wchar_t wp[4096], wm[8];
-    if (!MultiByteToWideChar(CP_UTF8, 0, path, -1, wp, 4096)) return NULL;
+    /* the whole path, after \\?\ (\\?\UNC\ for a share): without it Windows opens none of 260 characters or more */
+    wchar_t given[4096], full[4096 + 8], wm[8];
+    if (!MultiByteToWideChar(CP_UTF8, 0, path, -1, given, 4096)) return NULL;
     if (!MultiByteToWideChar(CP_UTF8, 0, mode, -1, wm, 8)) return NULL;
-    return _wfopen(wp, wm);
+    const DWORD n = GetFullPathNameW(given, 4096, full + 8, NULL);
+    if (n == 0 || n >= 4096) return NULL;
+    wchar_t* at = full + 8;
+    if (!wcsncmp(at, L"\\\\", 2)) {
+        if (wcsncmp(at, L"\\\\?\\", 4) && wcsncmp(at, L"\\\\.\\", 4)) {
+            at -= 6; /* \\server\share -> \\?\UNC\server\share */
+            wmemcpy(at, L"\\\\?\\UNC\\", 8);
+        }
+    } else {
+        at -= 4;
+        wmemcpy(at, L"\\\\?\\", 4);
+    }
+    return _wfopen(at, wm);
 #else
     return fopen(path, mode);
 #endif
@@ -444,7 +458,7 @@ static void usage(void) {
           stderr);
 }
 
-int main(int argc, char** argv) {
+static int run(int argc, char** argv) {
     if (argc < 2) {
         usage();
         return 2;
@@ -506,3 +520,22 @@ int main(int argc, char** argv) {
     usage();
     return 2;
 }
+
+#ifdef _WIN32
+/* main's own arguments come in the PC's old code page, where a folder's or a user's name loses letters: Windows' own,
+ * as UTF-8 */
+int wmain(int argc, wchar_t** wide) {
+    char** argv = (char**)calloc((size_t)argc + 1, sizeof *argv);
+    if (!argv) return die("out of memory");
+    for (int i = 0; i < argc; i++) {
+        const int n = WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, NULL, 0, NULL, NULL);
+        if (n <= 0 || !(argv[i] = (char*)malloc((size_t)n)) || !WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, argv[i], n, NULL, NULL))
+            return die("cannot read the arguments");
+    }
+    return run(argc, argv);
+}
+#else
+int main(int argc, char** argv) {
+    return run(argc, argv);
+}
+#endif
