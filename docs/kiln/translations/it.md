@@ -81,7 +81,11 @@ Buttons use the imperative ("Salva", "Aggiorna"); status lines use past particip
 | Gem Forge | Forgia delle gemme | (game) |
 | attributes | Costituzione, Spirito, Tempra, Forza, Destrezza, Intelligenza | (game); Endurance = Tempra |
 | skill-tree classes | Superstite, Maestro delle bestie, Ranger, Assassino, Ingannatore, Stregone, Guaritore, Mago da battaglia, Tank, Guerriero, Barbaro, Atleta | (game, see Please check) |
-| item categories | Attrezzi (tools), Strumenti (instruments), Progetti, Consumabili, Collezionabili, Valuta | (game) |
+| item categories | Attrezzi (tools), Strumenti (instruments), Progetti, Consumabili, Collezionabili, Valuta, Ornamentale / Ornamenti (cosmetic), Gemme per le armi | (game) |
+| Wildlife | Animali selvatici | (game) |
+| Embervale | Val di brace | (game); the product name "Embervale Toolkit" stays |
+| dismantle (blocks, props) | smontare | (game): "Smonta blocco", "Smonta oggetto" |
+| world settings (admin.gameSettings.*) | the names of the game's difficulty settings | (game), checked 2026-12-23: "Frequenza attacco nemici" (threat bonus), "Chance di maledizione" (curse strength), "Quantità di nemici", "Quantità bottino", "Eventi atmosferici avversi", "Bottino perduto alla morte", "Modalità fame" |
 | workbench | banco da lavoro | |
 | tombstone | lapide | |
 | grave | tomba | |
@@ -90,7 +94,7 @@ Buttons use the imperative ("Salva", "Aggiorna"); status lines use past particip
 | stamina | vigore | (game) |
 | rarity: Common ... Legendary | Comune, Non comune, Raro, Epico, Leggendario | |
 | NPC | PNG | |
-| waypoint | waypoint | |
+| waypoint | tappa | (game): "Waypoint" = "Tappa"; also the admin map's saved spots |
 | respec | redistribuire (punti) | |
 | endorsements (Nexus) | apprezzamenti | |
 | Rich Presence | Rich Presence | |
@@ -147,7 +151,8 @@ UI resources on 2026-12-06; they quote Steam's wording rather than translating t
 ## Please check (native speaker)
 - **Skill-tree class labels**: the game's texts have two words for some classes (Wizard: "Stregone" / "Stregoneria", Healer: "Guaritore" / "Guarigione", Barbarian: "Barbaro" / "Barbarie"). The editor uses the person form like the other classes; if the game's skill tree shows the other form, use that.
 - **Mod gender**: I used feminine (la mod / le mod, "accesa", "rimossa"). If you prefer masculine, many adjectives and participles need changing.
-- **Server settings names** (`admin.gameSettings.*`): the reviewed labels use the game's wording ("Tempo prima dell'inedia", "Effetti spavento durante l'addomesticamento", "Attacchi nemici simultanei", "Calmare i nemici", "Costo potenziamento arma", "Solidità dell'equipaggiamento", "Resa riciclo potenziamento equipaggiamento"). No game label was found for "Bonus minaccia" (threat bonus) and "Forza della maledizione" (curse strength): check them in the game's world settings.
+- **Server settings names** (`admin.gameSettings.*`) use the game's wording. The choices of "Bottino perduto alla morte" (Aggiungi materiali dello zaino, Tutto, Nessuna lapide) have no text in the game and are ours; so are "abbandonare" and "reclamare" in the Flame Altar menu hint.
+- **Words we kept beside the game's**: "Corporatura" (the game: "Tipo di corporatura") and "Preimpostazione" for the character creator's preset (the game says "Predefinito", which the launcher uses for "Default").
 - **"Cook" = compilare**: Kiln "cooks" mod models, animations and sounds for the game. "Compilare" is technical; "preparare" or keeping "cook" are options.
 - **"Lit / Out" flame wording** (servers Mods page, mod lists): rendered as Accesa / Spenta, so the flame image is weaker than in English.
 - `servers.list.namePlaceholder` "Ember Isles" became "Isole di Brace" (a sample server name).

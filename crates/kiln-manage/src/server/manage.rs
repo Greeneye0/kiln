@@ -56,7 +56,7 @@ pub struct RemoveOptions {
 }
 
 /// What removing a mod that changes skill costs does (the ask's words; the launcher's own are in its locales).
-pub const SKILL_COSTS_WARNING: &str = "Players whose talent trees rely on this mod's cheaper skills will have their whole tree reset by the game when they next join.";
+pub const SKILL_COSTS_WARNING: &str = "Players whose skill trees rely on this mod's cheaper skills will have their whole tree reset by the game when they next join.";
 
 /// (0.2.0-dev.32.25) What the player said yes to for a [`switch`]: switching off a mod that changes skill costs, switching
 /// on one that changes characters when players join (super::effects).

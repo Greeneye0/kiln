@@ -93,7 +93,8 @@ class Native:
             return None
 
     def _json(self, args):
-        r = subprocess.run([str(self.path)] + [str(a) for a in args], capture_output=True, text=True)
+        # (it writes UTF-8 everywhere; a name of a file in it must not become an error of its own)
+        r = subprocess.run([str(self.path)] + [str(a) for a in args], capture_output=True, encoding="utf-8", errors="replace")
         try:
             out = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
         except json.JSONDecodeError:

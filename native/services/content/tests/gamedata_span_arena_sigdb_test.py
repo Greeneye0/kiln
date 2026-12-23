@@ -96,11 +96,13 @@ def find_calls(text, tva, target):
 
 
 def lost_probes(image, side, doc):
-    """Every new probe/symbol/constant belongs only to gamedata.template_span_layout."""
+    """Every new probe/symbol/constant belongs only to gamedata.template_span_layout; the storage's destructor is
+    also what gamedata.template_table_layout (the template room) is wrapped around."""
     merged = sides.merged(ROOT / f"sigdb/symbols/{side}.json")
     for name in NEW_PROBES + NEW_SYMBOLS + NEW_CONSTANTS:
         users = {f for f, d in merged["features"].items() if name in d.get("symbols", []) + d.get("constants", [])}
-        assert users == {FEATURE}, (side, name, users)
+        expected = {FEATURE} | ({"gamedata.template_table_layout"} if name == "gamedata/DestroyTemplateStorage" else set())
+        assert users == expected, (side, name, users)
     for probe in NEW_PROBES:
         cut = copy.deepcopy(doc)
         del cut["symbols"][probe]

@@ -891,6 +891,7 @@ fn backup_failure_fails_closed_and_pending_profile_swap_settles_before_import() 
         files: 1,
         bytes: shared_bytes.len() as u64,
         manifest_sha256: set_sha,
+        character_items: false,
         entries: vec![set_entry],
     };
     std::fs::write(
@@ -932,4 +933,75 @@ fn backup_failure_fails_closed_and_pending_profile_swap_settles_before_import() 
     assert!(imp.backup_id.is_some());
     assert!(!saves::profile_saves::journal_path(&fx2.dirs, &fx2.install.id).exists());
     assert_eq!(std::fs::read(fx2.remote.join("world0.ksd")).unwrap(), b"IMPORTED-WORLD");
+}
+
+/// The item values that travel with a character are in a folder of their own in the game. A Kiln before 1.0.0 refuses a
+/// whole archive for a folder it doesn't know, so they are in it as files beside the character's record.
+#[test]
+fn the_item_values_of_characters_are_in_a_transfer_under_names_an_earlier_kiln_accepts() {
+    let id = "00112233445566778899aabbccddeeff";
+    let other = "ffeeddccbbaa99887766554433221100";
+    let src = Fixture::new("carried-src", Platform::Windows, "111111");
+    let chars = src.install.path.join("kiln/data/characters");
+    src.put(&chars.join(format!("{id}.json")), b"record");
+    src.put(&chars.join(format!("items/{id}.json")), b"kills 3");
+    src.put(&chars.join(format!("items/{id}.json.prev")), b"kills 2");
+    // where an earlier Kiln put them from a transfer: older than the ones in their place, or all there is
+    src.put(&chars.join(format!("items-{id}.json")), b"kills 1");
+    src.put(&chars.join(format!("items-{other}.json")), b"kills 7");
+    // not Kiln's: a file manager's in the folder, and a folder of somebody else
+    src.put(&chars.join("items/.directory"), b"x");
+    src.put(&chars.join("not-kilns/file.json"), b"x");
+    let saves_of = src.save_dirs("111111");
+    assert_eq!(transfer::transfer_summary_in(&src.dirs, &src.install, &saves_of).unwrap().character_data_files, 4);
+
+    let bundle = src.root.join("out/values.zip");
+    transfer::export_transfer_in(&src.dirs, &src.install, &saves_of, &bundle, TransferScope::KilnOnly, &|| Ok(false)).unwrap();
+    let mut za = zip::ZipArchive::new(std::fs::File::open(&bundle).unwrap()).unwrap();
+    let mut names: Vec<String> = (0..za.len()).map(|i| za.by_index_raw(i).unwrap().name().unwrap().to_string()).collect();
+    names.sort();
+    assert_eq!(names, [
+        TRANSFER_MANIFEST.to_string(),
+        format!("kiln/data/characters/{id}.json"),
+        format!("kiln/data/characters/items-{id}.json"),
+        format!("kiln/data/characters/items-{id}.json.prev"),
+        format!("kiln/data/characters/items-{other}.json"),
+    ].into_iter().collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>());
+
+    let dst = Fixture::new("carried-dst", Platform::Proton, "222222");
+    let there = dst.install.path.join("kiln/data/characters");
+    dst.put(&there.join(format!("items/{id}.json")), b"kills 0");
+    let dst_saves = dst.save_dirs("222222");
+    assert_eq!(transfer::inspect_transfer_in(&dst.install, &dst_saves, &bundle).unwrap().overwrite_count, 1);
+    transfer::import_transfer_in(&dst.dirs, &dst.install, &dst_saves, &bundle, true, &|| Ok(false)).unwrap();
+    assert_eq!(std::fs::read(there.join(format!("items/{id}.json"))).unwrap(), b"kills 3");
+    assert_eq!(std::fs::read(there.join(format!("items/{id}.json.prev"))).unwrap(), b"kills 2");
+    assert_eq!(std::fs::read(there.join(format!("items/{other}.json"))).unwrap(), b"kills 7");
+    assert!(!there.join(format!("items-{id}.json")).exists());
+
+    // a restore of the copy made before it brings back what the import replaced
+    let before = saves::backups(&dst.dirs, &dst.install).unwrap().into_iter().find(|b| b.reason == BackupReason::Restore).unwrap();
+    saves::restore_to(&dst.dirs, &dst.install, &saves::with_kiln_world_dirs(&dst.install, &dst_saves), &before.id).unwrap();
+    assert_eq!(std::fs::read(there.join(format!("items/{id}.json"))).unwrap(), b"kills 0");
+
+    // an earlier Kiln imported the values and played on; after the update to this one, a transfer made there and imported
+    // there puts them in their place and leaves everything newer, and the file it came from, as it was
+    let late = Fixture::new("carried-late", Platform::Proton, "333333");
+    let here = late.install.path.join("kiln/data/characters");
+    late.put(&here.join(format!("{id}.json")), b"newer record");
+    late.put(&here.join(format!("items-{id}.json")), b"kills 3");
+    let late_saves = late.save_dirs("333333");
+    let own = src.root.join("out/own.zip");
+    transfer::export_transfer_in(&late.dirs, &late.install, &late_saves, &own, TransferScope::KilnOnly, &|| Ok(false)).unwrap();
+    transfer::import_transfer_in(&late.dirs, &late.install, &late_saves, &own, true, &|| Ok(false)).unwrap();
+    assert_eq!(std::fs::read(here.join(format!("items/{id}.json"))).unwrap(), b"kills 3");
+    assert_eq!(std::fs::read(here.join(format!("{id}.json"))).unwrap(), b"newer record");
+    assert_eq!(std::fs::read(here.join(format!("items-{id}.json"))).unwrap(), b"kills 3");
+
+    // only a character's file goes into the folder: any other name stays beside the records, as it was
+    let zip = src.root.join("other-name.zip");
+    build_transfer_zip(&zip, TransferScope::KilnOnly,
+        &[("kiln/data/characters/items-CON.json", "kiln-characters", "kiln-characters", "items-CON.json", b"x")]);
+    transfer::import_transfer_in(&dst.dirs, &dst.install, &dst_saves, &zip, true, &|| Ok(false)).unwrap();
+    assert!(there.join("items-CON.json").is_file() && !there.join("items/CON.json").exists());
 }

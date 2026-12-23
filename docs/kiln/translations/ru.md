@@ -6,9 +6,12 @@ waiting for native speakers to check and improve them: [the review issue](https:
 [`runtime/locales/ru.json`](../../../runtime/locales/ru.json) (Kiln's texts in the game);
 [translating.md](../translating.md) has the format and how to test a change without building anything.
 
+The launcher texts added since then were translated the same way (December 2026), with things of the game and the world
+settings named as the game's own Russian texts name them.
+
 Below: the choices the translation made, its glossary, and what a native speaker should look at first.
 
-Files: `launcher/src/i18n/ru.json` (4010 texts), `runtime/locales/ru.json` (805 texts). Both checks pass with 0 untranslated.
+Files: `launcher/src/i18n/ru.json` (9,486 texts), `runtime/locales/ru.json` (805 texts). Both checks pass with 0 untranslated.
 
 ## Address form
 Polite "вы", lower case. Buttons and menu entries use the infinitive ("Установить", "Удалить"), as Russian software does;
@@ -16,8 +19,9 @@ hints and notices use the polite imperative ("Закройте игру", "Вы�
 
 ## Plural forms
 one, few, many, other everywhere English has a plural. `other` (fractions) uses the genitive singular ("1,5 мода").
-Where English `.one` has no `{count}` (the check refuses adding it), the Russian `one` form has no number either; for
-21, 31... it then reads as "one" (e.g. `deck.home.sfModSkipped.one` "один мод пропущен", `shell.startProgress.basisSame.one`).
+Russian's `one` is also 21, 31...: its text carries `{count}` even where English's `.one` has none ("Не хватает {count} мода").
+A few older texts stay without the number where the count cannot reach 21 (`shell.startProgress.basisSame.one`,
+at most 10 starts) or where it would read worse for one (`foreignClashNotice.title.one` «Два мода…», lists of names).
 Many count texts with no plural pair in English were rephrased as "Label: {n}" ("Найдено: {count}") to avoid wrong case endings.
 
 ## Glossary
@@ -66,12 +70,13 @@ Many count texts with no plural pair in English were rephrased as "Label: {n}" (
 | respec | сброс навыков |
 | skill points | очки навыков |
 | perk | перк |
-| buff | бафф |
+| buff | усиление (the game's word) |
 | crafting station | станция крафта |
+| craft | изготавливать |
 | the Flame / Flame level | Пламя / уровень Пламени |
 | the Shroud | Пелена |
 | survivors | выжившие |
-| base | база |
+| base (a player's) | ставка |
 | Gem Forge | Кузня самоцветов |
 | gem | самоцвет |
 | creative mode | режим творчества |
@@ -80,12 +85,50 @@ Many count texts with no plural pair in English were rephrased as "Label: {n}" (
 | support post | обращение (в поддержку) |
 | tester | тестер |
 | Play (tab) / Play (button) | вкладка «Игра» / «Играть» |
+| data pack | пакет данных |
+| pack (Crucible, Pack Studio) | сборка |
+| lock (an object) / to lock, unlock | замок / запереть, отпереть |
+| locks (settings players cannot change) | блокировки, заблокировать |
+| kick / ban | удалить / заблокировать; where the verb stands alone, name the object («Удалять и блокировать игроков») |
+| raid | набег |
+| spawner | точка появления |
+| zone shape: box | параллелепипед |
+| server characters | персонажи на сервере (menu: «Персонажи») |
+| Keep / Reset / Set (server characters) | «Оставить» / «Сбросить» / «Задать» |
+| Stay / Don't save / Save and leave | «Остаться» / «Не сохранять» / «Сохранить и уйти» |
+| Repair | «Починить» |
+| God mode | режим бога |
+| powers (an admin's: god mode, stamina...) | способности («сила» is the Strength attribute) |
+| capture (server characters) | «Создать профиль»; «взять» from a character. Not «снять», which the file uses for "take off" |
+| chat commands (beside teams) | чат-команды («команда» alone is a team there) |
+| the header buttons that link a server | «Удалённый сервер Kiln», «Арендованный сервер» |
+| Keep / Lose Some / Lose All Progress (world setting choices) | «Сохранение прогресса», «Частичная потеря прогресса», «Полная потеря прогресса» (the game's imperatives do not read as choices of a list) |
+| one item's category | the game's noun in the singular («Снаряд», «Спецпредмет») |
+
+### The game's own words
+| English | Russian |
+|---|---|
+| Flame Altar | алтарь Пламени |
+| Backpack | заплечный мешок |
+| Consumables / Ammunition / Collectibles / Cosmetics | расходуемые предметы / снаряды / ценные предметы / спецпредметы |
+| Endurance | стойкость |
+| Survivor, Trickster, Warrior, Athlete (classes) | мастер выживания, пройдоха, воитель, силач |
+| Skill tree | древо навыков |
+| Customization / Body type / Attributes | персонализация / тип тела / характеристики |
+| Wildlife | фауна |
+| Grappling hook | крюк |
+| Proximity / Global (voice chat) | близость / общее |
+| Server name | название сервера |
+| glider / workbench | планер / верстак |
+
+World settings and their choices (`admin.gameSettings.*`) use the words of the game's own server settings. The game
+abbreviates some labels for narrow boxes («Обычн.», «Легенд.»); the launcher writes them out. Screen words of the
+launcher itself (columns, buttons, units: «Позиция», «В сети», «Мёртв», «Админ», «Инвентарь») are its own.
 
 ## Please check
-- **Game terms.** I could not confirm Enshrouded's official Russian terms. Please replace with the game's own words
-  where they differ: the Shroud (I used «Пелена»), the Flame and Flame level («Пламя», «уровень Пламени»), survivors
-  roster («список выживших»), tombstone («надгробие»), glider («планер»), workbench («верстак»), the game's difficulty
-  options in `admin.gameSettings.*` (body heat, startling a tame, curse strength), and item rarities.
+- **Game words kept apart from the game's.** `recipe` is «рецепт» (the game says both «схема» and «рецепт»),
+  `Instruments` is «Музыкальные инструменты» (the game's «Инструменты» would collide with Tools), and Inventory is
+  «Инвентарь» (the game also uses it).
 - **Cook** = «запекать / запечь» (a kiln bakes; it matches the brand). A reviewer may prefer «собрать».
 - **Runtime** = «рантайм» (short for tabs). The alternative «среда выполнения» is too long for the nav.
 - **Native load phases** Dllmain, Early, Boot, World are kept in English as phase names (they match native.json values).

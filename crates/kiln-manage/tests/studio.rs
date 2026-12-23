@@ -252,6 +252,28 @@ fn the_order_puts_the_layer_last_and_picks_include_what_mods_add() {
 }
 
 #[test]
+fn the_picker_finds_what_a_packaged_mod_adds() {
+    use std::io::Write;
+    let t = tmp("picker-package");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let at = t.0.join("gamma.kiln");
+    let mut z = zip::ZipWriter::new(std::fs::File::create(&at).unwrap());
+    for (name, text) in [("kiln.mod.json", r#"{ "id": "gamma", "name": "Gamma", "version": "1.0.0", "apiVersion": "0.2" }"#),
+        ("content/items.json", r#"{ "items": { "add": [ { "name": "Gamma_Cinder", "displayName": "Cinder of Gamma" } ] } }"#)] {
+        z.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(text.as_bytes()).unwrap();
+    }
+    z.finish().unwrap();
+    let refs = import(&dirs, &[at]);
+    let mut p = profile::create(&dirs, "Ember run", None).unwrap();
+    p.mods.kiln = vec![pm(&refs, "gamma", true)];
+    profile::save(&dirs, &p).unwrap();
+    let st = studio::create(&dirs, &NewPack { name: "Ember run".into(), from: Some(p.id), id: None }).unwrap();
+    let picks = studio::pick(&dirs, &st.dir, "items", "cinder of", 10, false).unwrap();
+    assert_eq!((picks[0].name.as_str(), picks[0].from.as_deref()), ("Gamma_Cinder", Some("gamma")));
+}
+
+#[test]
 fn a_test_instance_is_the_built_pack_installed_and_replaced_by_the_next() {
     let t = tmp("test");
     let dirs = DataDirs::at(t.0.join("data"));

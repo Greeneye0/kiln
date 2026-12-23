@@ -726,9 +726,12 @@ public sealed unsafe class GameDataRegistry : IReadOnlyList<GameDataEntry>
     /// <summary>
     /// <see cref="Content.Templates"/> and <see cref="Content.Sequences"/> only: the room left for creatures in the running
     /// world. A creature definition takes one place in the world's template table, and each action sequence a mod adds
-    /// (a creature with a body of its own has several) one id in the world's action sequence map; both have a fixed size
-    /// and the game's own fill most of them. <see cref="CapacityInfo.Capacity"/> is the table's room as this game build has
-    /// it, <see cref="CapacityInfo.GameUsed"/> the game's own, <see cref="CapacityInfo.KilnUsed"/> what mods Kiln runs
+    /// (a creature with a body of its own has several) one id in the world's action sequence map. The game's own fill most
+    /// of both. Since 0.2.0-dev.33.29, on a game build Kiln has checked, a world whose mods need more gets a larger template
+    /// table before its first template (it does not grow after that), and its action sequence map grows whenever mods need
+    /// more. <see cref="CapacityInfo.Expanded"/> says that this world has the larger table, or a map that has grown.
+    /// <see cref="CapacityInfo.Capacity"/> is the room of the table this world has; for a map that can still grow it is what
+    /// it can grow to. <see cref="CapacityInfo.GameUsed"/> is the game's own, <see cref="CapacityInfo.KilnUsed"/> what mods Kiln runs
     /// added, <see cref="CapacityInfo.Reserved"/> what other loaders added (EML, ShroudForge). The numbers are those of the
     /// last count: a world's tables are counted shortly after they fill and again when a count changes. Before that and
     /// between worlds the answer is not ready (<c>NotReady</c>); <c>UnknownExternal</c> when another loader changed the

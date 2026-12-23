@@ -213,6 +213,8 @@ public static partial class InstanceData
     {
         Services.RequireTickThread("InstanceData.Key");
         WorldStore.CheckKey(name);
+        if (name.StartsWith(InstanceStore.CarriedMark, StringComparison.Ordinal))
+            throw new ArgumentException($"a key's name cannot start with '{InstanceStore.CarriedMark}': Kiln uses that itself", nameof(name));
         options ??= new InstanceKeyOptions();
         if (!Enum.IsDefined(options.Persist)) throw new ArgumentException($"unknown Persist {(int)options.Persist}", nameof(options));
         if (!Enum.IsDefined(options.Sync)) throw new ArgumentException($"unknown InstanceSync {(int)options.Sync}", nameof(options));

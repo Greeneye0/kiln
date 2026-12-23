@@ -36,7 +36,6 @@ internal static unsafe class RoutineTravelDriver
     /// <summary>The world's routine book (assignments and jobs whose effect began); null while the world's data is not there.</summary>
     internal static Func<RoutineBook?> Book = RoutineSaves.CurrentBook;
     internal static Func<long> Session = () => Lifecycle.ServerSession;
-    internal static Func<string, bool> OwnerLoaded = Mods.IsLoaded;
     internal static IRoutineLeash Leash = new GameLeash();
     internal static Func<uint, Villager?> VillagerOf = FindVillager;
     internal static Action<LogLevel, string> Log = BlocksBridge.Log;
@@ -722,8 +721,9 @@ internal static unsafe class RoutineTravelDriver
         _ => RoutineNative.WhyJobFailed,
     };
 
-    /// <summary>The world's book was restored (a world start): jobs of mods that are not loaded go; the others are replayed
-    /// when their station is defined (now, or when the mod defines it).</summary>
+    /// <summary>The world's book was restored (a world start): its jobs are replayed when their station is defined (now, or
+    /// when the mod defines it). One whose mod is not loaded waits as its saved routine does: its effect began, so what it
+    /// took may be gone and what it makes is still owed.</summary>
     public static void Restored(RoutineBook book)
     {
         CheckSession();
@@ -731,7 +731,7 @@ internal static unsafe class RoutineTravelDriver
         _restored = book;
         var seen = new HashSet<Guid>();
         book.Jobs.RemoveAll(j => j == null || j.Id == Guid.Empty || j.NpcId == 0 || j.Spot < 0 ||
-            string.IsNullOrEmpty(j.Mod) || string.IsNullOrEmpty(j.Station) || !OwnerLoaded(j.Mod) || !seen.Add(j.Id));
+            string.IsNullOrEmpty(j.Mod) || string.IsNullOrEmpty(j.Station) || !seen.Add(j.Id));
         ReplayPending(book);
     }
 
@@ -930,7 +930,6 @@ internal static unsafe class RoutineTravelDriver
         FreeOf = (e, category) => Inventory(e)?.FreeSlots(category);
         Book = RoutineSaves.CurrentBook;
         Session = () => Lifecycle.ServerSession;
-        OwnerLoaded = Mods.IsLoaded;
         Leash = new GameLeash();
         VillagerOf = FindVillager;
         Log = BlocksBridge.Log;

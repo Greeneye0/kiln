@@ -1375,18 +1375,25 @@ pub fn added_names(dirs: &DataDirs, dir: &Path) -> Result<Vec<PickHit>> {
         for m in p.mods.list(ModKind::Kiln) {
             let r = crate::library::LibraryRef { kind: ModKind::Kiln, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
             if let Ok(at) = crate::library::path_of(dirs, &r) {
-                roots.push((m.id.clone(), at));
+                // a packaged mod's data is in its `.kiln`, not beside it
+                let package = at.join(crate::mod_package::filename(&m.id));
+                roots.push((m.id.clone(), if !at.join("content").is_dir() && package.is_file() { package } else { at }));
             }
         }
     }
     roots.push((format!("{}{}", pack::LAYER_PREFIX, s.id), dir.join(LAYER_DIR)));
     let mut out = Vec::new();
     for (mod_id, root) in roots {
-        let Ok(rd) = std::fs::read_dir(root.join("content")) else { continue };
-        let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().and_then(|x| x.to_str()).is_some_and(|x| x.eq_ignore_ascii_case("json") || x.eq_ignore_ascii_case("jsonc"))).collect();
-        files.sort();
-        for f in files {
-            let Ok(b) = std::fs::read(&f) else { continue };
+        let texts: Vec<Vec<u8>> = if root.is_file() {
+            let Ok(files) = crate::mod_package::content_files(&root, &["json", "jsonc"], 4096, 64 << 20) else { continue };
+            files.into_iter().map(|f| f.1).collect()
+        } else {
+            let Ok(rd) = std::fs::read_dir(root.join("content")) else { continue };
+            let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().and_then(|x| x.to_str()).is_some_and(|x| x.eq_ignore_ascii_case("json") || x.eq_ignore_ascii_case("jsonc"))).collect();
+            files.sort();
+            files.iter().filter_map(|f| std::fs::read(f).ok()).collect()
+        };
+        for b in texts {
             let Ok(tree) = crate::jsonc::parse_tree(&crate::manifest::decode_text(&b)) else { continue };
             let v = tree.to_value();
             let Some(obj) = v.as_object() else { continue };

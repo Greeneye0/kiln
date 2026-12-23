@@ -131,14 +131,15 @@ export function HealthCell({ row }: { row: ServerRow }) {
   );
 }
 
-export function KilnCell({ row }: { row: ServerRow }) {
+/** `tight` (a narrow window): the version breaks onto a second line, and the Update word stands on the row's button alone. */
+export function KilnCell({ row, tight }: { row: ServerRow; tight?: boolean }) {
   const t = useT();
   if (!row.st) return null;
   if (!row.kiln) return <span className="k-muted">-</span>;
   return (
-    <span className="k-srow-kiln">
+    <span className={"k-srow-kiln" + (tight ? " tight" : "")}>
       <span className="k-mono" data-menu-copy={row.kiln} title={row.kiln}>{shortKiln(row.kiln)}</span>
-      {row.update && <Badge tone="warn" title={t("servers.list.updateTitle", { version: row.update })}>{t("servers.list.updateWord")}</Badge>}
+      {row.update && !(tight && !row.remote) && <Badge tone="warn" title={t("servers.list.updateTitle", { version: row.update })}>{t("servers.list.updateWord")}</Badge>}
     </span>
   );
 }
@@ -194,7 +195,7 @@ export function ActionsCell({ row, act, target }: { row: ServerRow; act: RowActi
   // the quick Update button: an update waits and the newest bundle is known (as before)
   const canKiln = !row.remote && !busy && !moving && !!st && !!target && (!!row.update || !row.kiln);
   const quick = row.update && !row.remote ? (
-    <Button size="s" variant="ghost" disabled={!canKiln} onClick={() => act.kiln(row)} aria-label={t("servers.list.updateNamed", { name })}>{t("servers.head.updateKiln")}</Button>
+    <Button size="s" variant="ghost" disabled={!canKiln} onClick={() => act.kiln(row)} aria-label={t("servers.list.updateNamed", { name })}>{t("servers.list.updateKiln")}</Button>
   ) : state === "running" && !row.remote ? (
     <Button size="s" variant="ghost" onClick={() => act.console(row)} aria-label={t("servers.list.consoleNamed", { name })}>{t("servers.list.console")}</Button>
   ) : null;

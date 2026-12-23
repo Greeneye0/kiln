@@ -2,3 +2,5 @@ creature room: almost full: 54 templates left of the 546 the game leaves free; m
 creature room: almost full: 126 action sequences left of the 1,926 the game leaves free; most used by War Horse 1,800. An action sequence that does not fit is refused
 creature room: almost full: 1 template left of 13,000 places. A template that does not fit is refused
 creature room: almost full: 0 templates left of the 546 the game leaves free; most used by War Horse 400, More Spells 100, Bears 30, Ants 16. A template that does not fit is refused
+creature room: almost full: 390 templates left of the 3,930 the larger table leaves free; most used by War Horse 3,540. A template that does not fit is refused
+creature room: almost full: 522 action sequences left of the 6,022 the larger table leaves free; most used by Bears 5,500. An action sequence that does not fit is refused

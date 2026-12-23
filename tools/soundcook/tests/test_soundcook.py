@@ -26,6 +26,7 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 TOOL = HERE.parent
@@ -39,7 +40,7 @@ import soundcook  # noqa: E402
 import tones  # noqa: E402
 from kfc import sound as S  # noqa: E402
 from kfc.archive import Kfc  # noqa: E402
-from sndcook import gamesounds as GS, pcm as P, recipe, res as R  # noqa: E402
+from sndcook import cookpaths as CP, gamesounds as GS, pcm as P, recipe, res as R  # noqa: E402
 from sndcook.native import Native, NativeError  # noqa: E402
 
 NATIVE = Native.find(log=lambda m: None)
@@ -216,6 +217,23 @@ class DecodeResampleTests(unittest.TestCase):
             with self.assertRaises(NativeError):          # 3 channels: the game plays 1, 2, 4, 6, 8
                 NATIVE.cook(q)
             self.assertEqual(NATIVE.cook(q, channels="mono")[2]["channels"], 1)
+
+    def test_any_folder(self):
+        """Names with letters outside the PC's old code page (the game's folder, or the user's, where the temporary files
+        are), and a path of more than 260 characters: Windows refuses both to a program that does not ask for them."""
+        with tempfile.TemporaryDirectory() as d:
+            odd = Path(d) / "J\u00f6rg \u017b\u00f3\u0142\u0107 \u0418\u0433\u0440\u044b \u65e5\u672c"
+            deep = odd.joinpath(*["a folder with a name of fifty characters or nearly"] * 6)
+            try:
+                for folder in (odd, deep):
+                    CP.fs_path(folder).mkdir(parents=True, exist_ok=True)
+                    tones.write_wav(CP.fs_path(folder / "tone.wav"), 44100, [[0.1] * 441])
+                    with self.subTest(len(str(folder))), mock.patch("tempfile.tempdir", str(odd)):
+                        self.assertEqual(NATIVE.cook(folder / "tone.wav")[2]["frames"], 480)
+                with self.assertRaisesRegex(NativeError, "\u65e5\u672c"):
+                    NATIVE.cook(odd / "not there.wav")
+            finally:
+                shutil.rmtree(("\\\\?\\" if os.name == "nt" else "") + str(odd))
 
 
 def _mod(root, steps, extra=None, sources=True):

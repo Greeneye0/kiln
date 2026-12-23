@@ -28,8 +28,9 @@ public sealed class RoutineAssignmentChangedEvent : KilnEvent
     /// <summary>What happened: <c>Assigned</c>, <c>Replaced</c>, <c>ManualSuspended</c> (a Reset or GoTo command reached the
     /// villager), <c>Resumed</c>, <c>Removed</c>, <c>OwnerUnloaded</c>, <c>WorldStopped</c>; at a world's start after a restart
     /// <c>Migrated</c> (the plan's Version was raised), <c>VersionNotBumped</c> or <c>Downgrade</c> (refused, the assignment kept
-    /// as <see cref="RoutineAssignmentState.VersionMismatch"/>), <c>OwnerMissing</c>, <c>DefinitionMissing</c> or
-    /// <c>OtherWorld</c> (removed). A plain rebind after a restart sends no event.</summary>
+    /// as <see cref="RoutineAssignmentState.VersionMismatch"/>), <c>DefinitionMissing</c> (the plan is not defined now: since 1.0
+    /// refused the same way, before that removed) or <c>OtherWorld</c> (removed). A plain rebind after a restart sends no event,
+    /// and neither does an assignment whose mod is not loaded: since 1.0 it stays saved and waits for the mod.</summary>
     public string Reason { get; }
     /// <summary>The world is stopping: see the remarks.</summary>
     public bool Teardown { get; }

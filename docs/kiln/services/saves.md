@@ -435,7 +435,7 @@ a rejoin only if the player's link tree comes back the same; that is not proven 
       "why": "<reason>", "since": 3011, "gone": true,
       "missed": 0,            // sessions it waited; above 0, a character's record has waited through a visit (see "Players")
       "alt": [ [2147483649, 10], [3010, 11] ],   // a player's: its slot at the other states the client may come back as (-1 not there, -3 not known, -4 neither it nor a look-alike in the player's own inventory, -2 the same as -3 from a Kiln before 0.2.0-dev.32.18; a state with no witness: its list was not read)
-      "keys": { "<key>": <the value as JSON> },
+      "keys": { "<key>": <the value as JSON>, "kiln:carried:<key>": true },   // the second entry: a mark for a Kiln before 1.0.0, see "Scope per value"
       "carried": [ "<key>", ... ] } ] } ] }   // since 1.0.0: the keys whose value is Persist.Carried (omitted: all World)
 ```
 A witness is the holder's whole list of item entities at that save (also those without data). Each mod's bundle carries
@@ -678,7 +678,10 @@ recover against the server's own items without marking the personal ledger.
   records such a join only for a login it watched from its start and whose join apply never ran; any other login without
   a join record sends nothing for the whole visit, with the same reason.
 - **Scope per value.** Each value keeps its scope with it: a record's `"carried"` list names the keys whose value is
-  Carried; a record without one (every record written before) is World. The scope follows the value through saves,
+  Carried; a record without one (every record written before) is World. A Kiln before 1.0.0 leaves that list out when it
+  saves the world but keeps every entry of `"keys"`, so each Carried value also has a mark there,
+  `"kiln:carried:<key>": true`: with the list gone, the marks say which values are Carried. A mark is no value (no mod
+  sees it), and no mod's key may start with `kiln:carried:`. The scope follows the value through saves,
   parking, claims, Build's journal and a mod's unload. A key declared again with the other kind (World against Carried)
   never reads the old bytes: `Get`, `TryGet` and `Set` throw `InvalidDataException`, the value stays as it was, and
   `Remove` is the mod's explicit choice. A paid change ([item-costs.md](item-costs.md)) sets or removes the calling
@@ -1333,6 +1336,10 @@ kiln/backups/<stamp>-<name>/backup.json, savegame/world0.ksd, worlds/<id>/{manif
 kiln/backups/_before-restore-<stamp>/      safety copies and completed or rolled-back restore journal
 ```
 `kiln/data/worlds` is reserved (a mod with id `worlds` would clash with it).
+
+Files a mod writes itself, in its own `kiln/data/<mod id>/` or anywhere else, are not in a player's save backups, archives
+or transfers, nor in the copies Kiln makes of a world; what a mod keeps in `WorldData`, `PlayerData`, `CharacterData`,
+`EntityData` and `InstanceData` is. Only a dedicated server's whole backup (`kilnctl backup`) holds all of `kiln/data`.
 
 ## The contract (dev.27)
 
