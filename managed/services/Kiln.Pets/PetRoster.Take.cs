@@ -37,14 +37,17 @@ internal sealed partial class PetRoster
         return ReferenceEquals(which, creature) ? null : PetsRuntime.BodyProblem(def, which);
     }
 
-    // a creature spawned as a block is that block, also where two blocks share a template; else the definition's own creature
-    // by its template, as it always was, then a game creature the definition also takes (a block is known by its variant)
+    // a creature spawned as a block is that block, also where two blocks share a template; a plain game creature the
+    // definition names beside its own block on the same template is that game creature; else the definition's own creature by
+    // its template, as it always was, then a game creature the definition also takes (a block is known by its variant)
     private static PetCreatureInfo? WhichCreature(PetSourceReading src, PetDefinition def, PetCreatureInfo own)
     {
         var also = def.AlsoTakes.Select(id => PetCreatures.Resolve(id, out _)).OfType<PetCreatureInfo>().Where(c => c.Template == src.Template).ToList();
         bool Spawned(PetCreatureInfo c) => c.Variant is { } v && string.Equals(v, src.Variant, StringComparison.OrdinalIgnoreCase);
-        if (own.Template == src.Template) return Spawned(own) ? own : also.FirstOrDefault(Spawned) ?? own;
-        return also.FirstOrDefault(Spawned) ?? also.FirstOrDefault(c => c.Variant is null);
+        var plain = also.FirstOrDefault(c => c.Variant is null);
+        if (own.Template == src.Template)
+            return Spawned(own) ? own : also.FirstOrDefault(Spawned) ?? (own.Variant is not null && src.Variant is null ? plain : null) ?? own;
+        return also.FirstOrDefault(Spawned) ?? plain;
     }
 
     private static double ShareOf(PetSourceReading src, double otherwise) =>

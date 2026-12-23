@@ -404,6 +404,18 @@ public sealed class TakeBodyTests : IDisposable
     }
 
     [Fact]
+    public void The_plain_game_creature_named_beside_a_block_on_its_template_stays_itself()
+    {
+        PetCreatures.RegisterBlock("mod-a:war-wolf", "mod-a:war-wolf", Wolf, "war-wolf", 30, "War Wolf");
+        Assert.True(Pets.DefineAs(new PetDefinition { Id = "mod-a:tamed", Creature = "mod-a:war-wolf", AlsoTakes = ["game:enemy_wildbeast_wolf"] }, "mod-a").Ok);
+        var pet = Owned("mod-a:tamed");
+        Horse(Wolf, null);
+        Assert.True(_t.Run(Into(pet)).Ok);
+        var asked = World.Bodies[Wild].Request;
+        Assert.Equal(("game:enemy_wildbeast_wolf", true), (asked.Creature.Id, asked.AsItIs));   // named: no changes of the block's
+    }
+
+    [Fact]
     public void A_taken_body_that_cannot_fight_is_not_sent_to_attack()
     {
         Assert.True(Pets.DefineAs(new PetDefinition { Id = "mod-a:pack", Creature = "game:enemy_wildbeast_wolf", AlsoTakes = ["game:animal_wildlife_dog"] }, "mod-a").Ok);
