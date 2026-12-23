@@ -249,7 +249,7 @@ public sealed partial class HandshakeLimitTests
         ServerStep();
         ClientStep();
         Assert.Equal(1, Logged($"(0x{P:x}): its Kiln handshake did not arrive whole in 20 s (7985 of "));
-        Assert.Equal(1, Logged("the server has Kiln, but its handshake did not arrive whole in 20 s"));
+        Assert.Equal(1, Logged("the server has Kiln, but it did not take this game's handshake whole in 20 s"));
         Assert.Equal(NetPeerState.Connecting, server.State);
         Assert.Equal(NetPeerState.Vanilla, NetEngine.ServerLink!.State);
     }

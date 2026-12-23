@@ -76,9 +76,12 @@ internal static partial class NetEngine
             }
     }
 
-    // How far the open transfer got, for the line about its deadline.
-    private static (int Have, int Length) Arrived(HandshakeParts parts) =>
-        parts.In is { } i ? (i.Have, i.Length) : parts.Out.Values.Select(o => (o.SentTo, o.Whole.Length)).FirstOrDefault();
+    // The line about a deadline: which way the open transfer went, and how far it got.
+    private static string NotWhole(HandshakeParts parts, string incoming, string outgoing)
+    {
+        var (have, length) = parts.In is { } i ? (i.Have, i.Length) : parts.Out.Values.Select(o => (o.SentTo, o.Whole.Length)).FirstOrDefault();
+        return $"{(parts.In is null ? outgoing : incoming)} whole in {PartsTimeout.TotalSeconds:0.#} s ({have} of {length} bytes)";
+    }
 
     private static Dictionary<string, string> WithMark(IReadOnlyDictionary<string, string> properties) =>
         new(properties, StringComparer.Ordinal) { [HandshakeParts.Mark] = HandshakeParts.MarkValue };
@@ -193,9 +196,8 @@ internal static partial class NetEngine
             if (p.State is NetPeerState.Rejected or NetPeerState.Closed || p.KickAt != null) parts.Drop();
             else if (parts.Open && now >= parts.Deadline)
             {
-                var (have, length) = Arrived(parts);
-                LogPeer(LogLevel.Warn, $"{p.Name} (0x{p.Id:x}): its Kiln handshake did not arrive whole in {PartsTimeout.TotalSeconds:0.#} s " +
-                                       $"({have} of {length} bytes): dropped");
+                LogPeer(LogLevel.Warn, $"{p.Name} (0x{p.Id:x}): " +
+                    NotWhole(parts, "its Kiln handshake did not arrive", "it did not take this server's Kiln handshake") + ": dropped");
                 parts.Drop();
             }
             else if (parts.Open)
@@ -331,11 +333,14 @@ internal static partial class NetEngine
         var now = PartsNow;
         if (now >= parts.Deadline && ClientWaits(link))
         {
-            var (have, length) = Arrived(parts);
-            var line = $"did not arrive whole in {PartsTimeout.TotalSeconds:0.#} s ({have} of {length} bytes)";
+            var joining = link.State == NetPeerState.Connecting;
+            var line = joining
+                ? "the server has Kiln, but " + NotWhole(parts, "its handshake did not arrive", "it did not take this game's handshake") + ": Kiln and its mods stay off here"
+                : NotWhole(parts, "an update of the server's Kiln handshake did not arrive", "the server did not take an update of this game's Kiln handshake") +
+                  ": dropped (a channel opened since the last one stays unused)";
             parts.Drop();
-            if (link.State == NetPeerState.Connecting) DeclareVanilla(link, $"the server has Kiln, but its handshake {line}: Kiln and its mods stay off here");
-            else Log(LogLevel.Warn, $"an update of the Kiln handshake {line}: dropped");
+            if (joining) DeclareVanilla(link, line);
+            else Log(LogLevel.Warn, line);
             return;
         }
         RetryParts(link, now);
