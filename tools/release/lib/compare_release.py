@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""compare_release.py A B [--names-only] [--show N]: is release folder B the same release as A, built elsewhere? For
-checking a KILN_BUILD_REMOTE=hz1 (or win1) build against a local one of the same commit and version.
+# SPDX-License-Identifier: MIT
+"""compare_release.py A B [--names-only] [--show=N]: is release folder B the same release as A, built elsewhere? For
+checking a build of tools/release/remote-build.sh (or KILN_BUILD_REMOTE=win1) against one of this PC, same commit and version.
 
 Per file of both folders (a name in one only is a difference):
   identical            the same bytes
@@ -13,7 +14,7 @@ Per file of both folders (a name in one only is a difference):
                        SHA-256 of signed files), kiln.gametypes.json (its DLL's MVID) - compared after dropping
                        those parts
   DIFFERENT            anything else
-Members that differ only as pe_equiv allows are counted, PDB files (*.pdb: the build machine's paths) are listed apart.
+Every file and archive member that is not byte for byte the same is printed with its class (members of an archive below it).
 Exit 0 when nothing is DIFFERENT. Reads only; unpacks AppImages and setups into a temporary folder."""
 import io, json, os, re, shutil, subprocess, sys, tarfile, tempfile, zipfile
 from collections import Counter
@@ -23,6 +24,7 @@ import pe_equiv
 stats = Counter()
 problems = []
 pdbs = []
+notes = []   # (name, class) of everything that is not identical, members before their archive
 
 def is_pe(name, data):
     return name.lower().endswith((".dll", ".exe")) and data[:2] == b"MZ"
@@ -117,6 +119,8 @@ def compare(name, a, b, tmp, a_path=None, b_path=None, top=False):
     def mark(cat):
         if top:
             stats[cat] += 1
+        if cat != "identical":
+            notes.append((name, cat))
         return cat != "DIFFERENT"
     low = name.lower()
     if a == b:
@@ -213,6 +217,8 @@ def main():
         shutil.rmtree(tmp, ignore_errors=True)
     print("top-level files: " + ", ".join(f"{k} {v}" for k, v in sorted(stats.items()) if not k.startswith("members")))
     print("archive members: " + ", ".join(f"{k} {v}" for k, v in sorted(stats.items()) if k.startswith("members")) + f", pdb differs {len(pdbs)}")
+    for n, cat in notes[:show * 10]:
+        print(f"  {cat:20} {n}")
     for p in problems[:show]:
         print("DIFFERENT: " + p)
     if len(problems) > show:
