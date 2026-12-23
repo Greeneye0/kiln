@@ -1393,7 +1393,7 @@
       "changedTip": "Au moins un champ diffère de la valeur du jeu",
       "needs": "Demande",
       "makes": "Produit",
-      "chance": "Chance",
+      "chance": "Probabilité",
       "weight": "Poids",
       "filterFieldsPlaceholder": "Filtrer les champs…",
       "changeableOnly": "Modifiables seulement",
@@ -3531,7 +3531,7 @@
         "origin": {
           "folder": "Dossier de mods de l'hébergeur",
           "server": "Sur le serveur",
-          "modpack": "Modpack",
+          "modpack": "Pack de mods",
           "kilnwarden": "Kilnwarden",
           "kiln": "Kiln"
         },
@@ -4280,7 +4280,21 @@
       "x11Software": "Inutilisé tant que le launcher dessine sans le GPU.",
       "x11Yours": "Ton GDK_BACKEND={value} décide.",
       "x11NextOn": "Le launcher peut passer à X11 tout seul",
-      "x11NextOff": "Le prochain démarrage reste sous Wayland"
+      "x11NextOff": "Le prochain démarrage reste sous Wayland",
+      "force": "Forcer l'affichage par le GPU avec NVIDIA",
+      "forceIntro": "Le lanceur Linux embarque le WebKit d'Ubuntu, qui affiche sans le GPU sur toutes les cartes NVIDIA. Cet interrupteur lève ce blocage (WEBKIT_FORCE_DMABUF_RENDERER=1 avec mémoire partagée, WEBKIT_DMABUF_RENDERER_FORCE_SHM=1). Il est désactivé par défaut : certains pilotes NVIDIA plantent ou affichent une fenêtre noire avec lui. Si un démarrage NVIDIA normal n'affiche rien, le suivant peut essayer une fois la mémoire partagée et s'en souvenir si cela fonctionne. Désactiver vous-même cet interrupteur désactive aussi cette récupération. Si un démarrage avec mémoire partagée échoue, le lanceur le désactive tout seul. S'applique au prochain démarrage.",
+      "forceOff": "Ce démarrage laisse le blocage tel quel.",
+      "forceBlocked": "Ce démarrage affiche sans le GPU à cause de ce blocage : activez ceci pour essayer le GPU.",
+      "forceOn": "Ce démarrage affiche en passant outre le blocage.",
+      "forceFailed": "Le démarrage précédent avec cela a échoué : celui-ci ne force rien et l'interrupteur se désactive.",
+      "recoveryTitle": "Affichage du lanceur rétabli",
+      "forceRecovery": "Le précédent démarrage NVIDIA normal n'a jamais confirmé d'image visible. Ce démarrage essaie une fois l'affichage GPU par mémoire partagée ; un démarrage réussi à l'écran est mémorisé pour cette installation et ce système d'affichage.",
+      "forceRecovered": "La mémoire partagée est le dernier moteur d'affichage automatique qui a fonctionné pour cette installation et ce système d'affichage. Désactiver cet interrupteur désactive aussi la récupération automatique.",
+      "forceUnguarded": "La protection contre les plantages au démarrage n'a pas pu être écrite : ce démarrage ne force rien et l'interrupteur se désactive.",
+      "forceUnused": "Sans effet sans NVIDIA, lors d'un affichage sans le GPU ou sans le moteur DMA-BUF de WebKit.",
+      "forceYours": "C'est votre variable WEBKIT_FORCE_DMABUF_RENDERER ou WEBKIT_DMABUF_RENDERER_FORCE_SHM qui décide.",
+      "forceNextOn": "Le prochain démarrage passera outre le blocage NVIDIA du WebKit d'Ubuntu",
+      "forceNextOff": "Le prochain démarrage ne touchera pas au blocage NVIDIA du WebKit d'Ubuntu"
     },
     "dev": {
       "mock": "Développeur : données factices de secours",
@@ -4326,6 +4340,7 @@
         "frameCap": "La limite d'images et les réglages DLSS de Kiln s'effacent ; l'indicateur fonctionne toujours.",
         "frameCapUpscaler": "La limite d'images, les réglages DLSS et le choix de mise à l'échelle de Kiln s'effacent ; l'indicateur fonctionne toujours.",
         "overlay": "La limite d'images, les réglages DLSS et le choix de mise à l'échelle de Kiln s'effacent, ainsi que l'overlay de Kiln : l'indicateur ne s'affiche que si « Afficher l'overlay de Kiln quand même » est activé.",
+        "overlayFrameGen": "La limite d'images, les réglages DLSS et le choix de mise à l'échelle de Kiln s'effacent, ainsi que l'overlay de Kiln : à côté de la génération d'images d'OptiScaler, il ne peut pas s'afficher, donc l'indicateur n'apparaît pas, que « Afficher l'overlay de Kiln quand même » soit activé ou non.",
         "dlss": "Les réglages DLSS de Kiln s'effacent ; la limite d'images et l'indicateur fonctionnent toujours.",
         "upscaler": "Les fichiers d'un autre outil de mise à l'échelle sont à côté du jeu ({file})",
         "upscalerOnly": "Le choix de mise à l'échelle de Kiln s'efface ; la limite d'images, les réglages DLSS et l'indicateur fonctionnent toujours."
@@ -4333,7 +4348,8 @@
       "overlayAnyway": {
         "label": "Afficher l'overlay de Kiln quand même (peut planter au démarrage avec la génération d'images)",
         "hint": "Dès le prochain démarrage du jeu, les fenêtres, les HUD et la page Mods de Kiln s'affichent à côté de {tools}. Si le jeu se ferme alors au démarrage, désactivez ceci : tant que c'est activé, Kiln réessaie à chaque démarrage.",
-        "hintNoTool": "L'overlay de Kiln s'affiche à chaque démarrage du jeu, même après un démarrage qui s'est fermé pendant son lancement. Désactivez ceci pour laisser Kiln décider de nouveau."
+        "hintNoTool": "L'overlay de Kiln s'affiche à chaque démarrage du jeu, même après un démarrage qui s'est fermé pendant son lancement. Désactivez ceci pour laisser Kiln décider de nouveau.",
+        "hintFrameGen": "À côté de la génération d'images d'OptiScaler, ceci ne peut pas afficher l'overlay de Kiln : les images du jeu sont présentées depuis la file d'attente propre à OptiScaler, et l'affichage se coupe à la première image. Pour l'overlay de Kiln, mettez FGInput et FGOutput sur auto dans la section [FrameGen] d'OptiScaler.ini (sa mise à l'échelle reste)."
       },
       "labels": {
         "fpsCap": "Limite d'images",
@@ -4389,6 +4405,7 @@
         "changedNow": "Vous avez choisi {upscaler} depuis le lancement de cette partie : il s'applique la prochaine fois que le jeu prépare le FSR, ou à partir de son prochain lancement.",
         "restartNow": "Redémarrez le jeu pour utiliser {upscaler}. D'ici là, c'est le FSR 3 du jeu qui tourne.",
         "detail": "Détails : {detail}",
+        "asideFiles": "Fichiers à côté du jeu devant lesquels Kiln s'efface : {files}.",
         "plan": {
           "amd": "Avec le FSR 3 choisi dans les paramètres graphiques du jeu, Kiln exécute AMD FSR 3.1 à sa place. Le FSR 4 est disponible en choix expérimental.",
           "amdFsr3": "Avec FSR 3 choisi dans les paramètres graphiques du jeu, Kiln exécute AMD FSR 3.1 à sa place.",
@@ -4438,6 +4455,8 @@
       "failedTitle": "{name} n'a pas été téléchargé",
       "size": "{size} depuis {host}.",
       "partial": "{done} déjà reçus : le téléchargement reprend à partir de là.",
+      "files": "Fichiers de mise à l'échelle de {vendor} ({package} {version})",
+      "filesVersion": "Fichiers de mise à l'échelle de {vendor} (version {version})",
       "installed": "Version {version}, {size} sur le disque.",
       "update": "La version {installed} est téléchargée. La version {version} est sortie : {size} depuis {host}.",
       "state": {
@@ -4524,7 +4543,8 @@
     "typeToConfirmHint": "Désactivé : retirer un mod se fait en un clic sur « Retirer ». La désinstallation, les profils, les serveurs et les copies de secours demandent toujours confirmation.",
     "sections": {
       "general": {
-        "title": "Général"
+        "title": "Général",
+        "say": "Le lanceur est en {language}. Le feu, le Steam Deck et l'entrée du menu des applications sont aussi ici."
       },
       "mods": {
         "title": "Mods et profils",
@@ -4532,16 +4552,23 @@
         "sayNone": "Aucun profil n'est chargé dans ce jeu : c'est son dossier qui décide quels mods s'exécutent."
       },
       "game": {
-        "title": "Jeu et Kiln"
+        "title": "Jeu et Kiln",
+        "say": "Kiln {version} est dans {game}.",
+        "sayNoKiln": "Kiln n'est pas encore dans {game} : installez-le dans Runtime.",
+        "sayNoGame": "Aucun jeu trouvé pour l'instant : détectez-le ou ajoutez son dossier."
       },
       "graphics": {
-        "title": "Graphismes"
+        "title": "Graphismes",
+        "say": "La limite d'images, les réglages DLSS et la mise à l'échelle de Kiln pour {game}.",
+        "sayServer": "Les réglages graphiques sont pour le jeu, pas pour un serveur dédié."
       },
       "online": {
-        "title": "Mises à jour et en ligne"
+        "title": "Mises à jour et en ligne",
+        "say": "Tout ici communique avec internet : mises à jour du lanceur, Nexus Mods, la page Communauté."
       },
       "advanced": {
-        "title": "Avancé"
+        "title": "Avancé",
+        "say": "Rarement utile. Modifiez ceci quand le lanceur ou le jeu pose problème, ou quand l'assistance vous le demande."
       }
     },
     "summary": {
@@ -4578,12 +4605,33 @@
       "backUpSavesMore": "Kiln copie vos sauvegardes en jouant quand les mods ont changé, ou quand le jeu démarre sans ses mods. Désactivé, faites votre propre copie de secours. Les copies que vous faites dans la page Sauvegardes et leur restauration fonctionnent comme avant. Un monde enregistré sans ses mods peut perdre ce qu'ils ont ajouté.",
       "removeReplaced": "Après une mise à jour, retirer de la bibliothèque les versions inutilisées, sauf celles conservées pour revenir en arrière.",
       "removeReplacedMore": "Seulement si aucun profil n'utilise cette version et si elle n'est pas gardée pour revenir en arrière. Cette mise à jour retire aussi les anciennes copies qu'elle fait dépasser le nombre à garder. Désactivé : les anciennes versions restent jusqu'au nettoyage.",
+      "languageLauncher": "Les textes du lanceur lui-même. S'applique tout de suite.",
+      "languageGame": "Les menus et messages de Kiln dans le jeu.",
+      "fire": "Le feu sur Jouer. Désactivé : un simple bouton Jouer.",
+      "fireMore": "Il est dessiné avec WebGL. Le désactiver soulage les GPU modestes.",
+      "deck": "Auto ouvre le mode Deck sur un Steam Deck.",
+      "desktop": "Avec l'icône de Kiln dans la barre des tâches et le dock.",
       "folderNotes": "Chaque remarque s'affiche une fois, quand elle est nouvelle.",
-      "dailyUpdates": "Lit les pages de vos mods. N'installe jamais rien.",
+      "folderNotesMore": "Sur les dossiers que Kiln a laissés tels quels, les fichiers de mods qu'il a gardés et vos propres dossiers. Désactivé : seulement un dossier qui pourrait encore exécuter un mod que vous avez désactivé. Tout est dans Remarques, au-dessus de vos mods.",
+      "dailyUpdates": "Lit les pages de vos mods et regarde dans les packs Crucible. N'installe jamais rien.",
       "typeToConfirm": "Désactivé : retirer un mod se fait en un clic.",
       "keepVersions": "Par mod, pour « Revenir à » dans son menu. 0 n'en garde aucune.",
+      "keepVersionsMore": "Lors d'une mise à jour, Kiln garde la version précédente du mod et les paramètres qu'il avait.",
+      "games": "Les installations que le lanceur connaît.",
+      "addFolder": "Une copie du jeu que Steam n'affiche pas.",
+      "defaultGame": "L'installation avec laquelle Jouer s'ouvre.",
+      "savesKeep": "Par jeu. La plus ancienne part en premier.",
       "steamcmd": "Installe et met à jour tes serveurs dédiés.",
       "steamcmdMore": "Le programme, ou le dossier qui le contient : steamcmd.exe sous Windows, steamcmd.sh ou steamcmd sous Linux. Le launcher le vérifie à l'enregistrement et ne lance rien d'autre. Seul le launcher le règle : le panneau web d'un serveur l'affiche mais ne peut pas le changer. Vide : steamcmd du PATH.",
+      "amd": "Auto lance FSR 3.1 pour le moment.",
+      "upscalerGroup": "Choisissez FSR 3 comme mise à l'échelle dans les paramètres graphiques du jeu : Kiln exécute votre choix à sa place.",
+      "upscalers": "Les fichiers d'AMD et d'Intel, téléchargés seulement à votre demande.",
+      "channel": "La version publiée ou les versions de test (bêta).",
+      "updateState": "Ce lanceur",
+      "noGpu": "Pour une fenêtre qui reste noire.",
+      "x11": "Bien plus rapide sur un écran HiDPI, moins net.",
+      "forceDmabuf": "Pour les cartes NVIDIA. Désactivé par défaut.",
+      "sandbox": "Laissez-le activé, sauf si la fenêtre ne s'ouvre pas.",
       "trayKeep": "Fermer la fenêtre cache Kiln dans la zone de notification. Quittez depuis son icône.",
       "trayKeepMore": "Kiln continue de chercher des mises à jour et de surveiller vos serveurs. Relancer Kiln fait revenir la fenêtre.",
       "trayNotify": "Seulement quand Kiln est caché, réduit ou derrière le jeu.",
@@ -4595,9 +4643,22 @@
       "tabs": "Choisissez les pages qui ont un onglet. Une page masquée s'ouvre toujours depuis ses liens.",
       "tabsMore": "Profils, Catalogue, Runtime, Conflits et Communauté sont masqués au départ. L'onglet d'une page masquée s'affiche tant que cette page est ouverte, et celui de Communauté revient tant que l'assistance Kiln a une nouvelle réponse pour vous. Les mises à jour du launcher gardent les onglets choisis."
     },
+    "tag": {
+      "nextStart": "prochain démarrage",
+      "thisGame": "ce jeu"
+    },
     "more": "Plus",
     "less": "Moins",
+    "show": "Afficher",
+    "hide": "Masquer",
+    "for": "Pour",
     "version": "Lanceur {version}",
+    "noClient": "Aucun jeu trouvé",
+    "noClientHint": "Les graphismes sont ceux du jeu : ajoutez-en un dans Jeu et Kiln.",
+    "noClientServer": "Aucun client du jeu",
+    "noClientServerHint": "Les réglages graphiques s'appliquent au jeu lui-même : un serveur dédié ne dessine aucune image. Ajoutez le jeu dans Jeu et Kiln.",
+    "openGames": "Ouvrir Jeu et Kiln",
+    "failed": "Cette section a échoué",
     "nav": {
       "label": "Sections des paramètres",
       "groups": "Groupes de la section {section}",
@@ -4625,11 +4686,60 @@
       "inMore": "Dans « Plus » :",
       "openIn": "Ouvrir dans {section}"
     },
+    "kilnGame": {
+      "labels": {
+        "look": "Apparence",
+        "theme": "Thème",
+        "background": "Fond des fenêtres",
+        "scale": "Taille de l'interface",
+        "chatHistory": "Historique du chat",
+        "chatCompletion": "Complétion du chat",
+        "offlineChat": "Chat hors ligne",
+        "chatLinks": "Liens dans le chat",
+        "chatClicks": "Lignes de chat cliquables",
+        "chatLog": "Journal du chat",
+        "wheelRings": "Anneaux de la roue",
+        "outlines": "Contours des mods",
+        "kilnMenusAndNotices": "Afficher Kiln dans les menus et les avis du jeu"
+      }
+    },
+    "kilnFile": {
+      "labels": {
+        "opacity": "Opacité de toute l'interface de Kiln",
+        "overlay": "Overlay de Kiln",
+        "policy": "Versions du jeu auxquelles Kiln se greffe",
+        "logLevel": "Niveau de détail de kiln.log",
+        "clr": ".NET et mods gérés",
+        "plugins": "Plugins de Kiln",
+        "nativePolicy": "Quand les mods natifs se chargent",
+        "faultLimit": "Erreurs avant de désactiver un mod",
+        "faultWindow": "Période de comptage des erreurs",
+        "stopTimeout": "Temps laissé à un mod pour s'arrêter",
+        "testTimeout": "Temps laissé à un test de mod",
+        "crashReports": "Rapports de plantage"
+      }
+    },
     "groups": {
+      "look": "Apparence",
       "tray": "Zone de notification et notifications",
       "assistants": "Assistants IA",
       "adding": "Ajouter et retirer des mods",
-      "tabs": "Onglets"
+      "kiln": "Kiln en jeu",
+      "kilnHint": "Aussi dans le menu Kiln du jeu (Insert).",
+      "graphics": "Outils graphiques de Kiln",
+      "graphicsHint": "Aussi dans le menu Kiln du jeu (Insert), sous Graphismes.",
+      "graphicsMore": "La limite d'images et l'indicateur s'appliquent tout de suite, les réglages DLSS la prochaine fois que le jeu prépare le DLSS, la mise à l'échelle la prochaine fois que le jeu prépare le FSR.",
+      "updates": "Mises à jour du lanceur",
+      "community": "Discord",
+      "sends": "Ce que Kiln envoie",
+      "drawing": "Affichage du lanceur",
+      "drawingHint": "Comment WebKit affiche cette fenêtre sous Linux. Un changement s'applique au prochain démarrage.",
+      "protection": "Protection",
+      "steam": "Dossiers Steam",
+      "kilnjson": "Le fichier de Kiln",
+      "developer": "Développeur",
+      "tabs": "Onglets",
+      "computer": "Sur cet ordinateur"
     },
     "tray": {
       "keep": "Rester dans la zone de notification à la fermeture",
@@ -5015,6 +5125,9 @@
   "sfSelfHostedNotice": {
     "title": "Le chargeur propre à ShroudForge est installé",
     "manage": "Laisser Kiln gérer ShroudForge"
+  },
+  "emlRNotice": {
+    "interpreter": "L'interpréteur ShroudForge de Kiln s'efface tant que le chargeur d'EML-R est dans le dossier du jeu, car EML-R peut exécuter ces mods lui-même."
   },
   "shroudlinkNotice": {
     "title": "Addon client shroudlink",
@@ -6068,7 +6181,9 @@
       "default": "Par défaut {value}",
       "resetLabel": "Remettre {name} par défaut",
       "removeItem": "Retirer {item}",
-      "addItem": "Ajouter {type}"
+      "addItem": "Ajouter {type}",
+      "more": "Plus",
+      "less": "Moins"
     },
     "taskProgress": {
       "titleFailed": "Échec : {title}",
