@@ -81,6 +81,39 @@ internal sealed class FakeLease : IHudLease
     }
 }
 
+public sealed class HintRowTests
+{
+    private static UiHint H(string label) => new(UiHintAction.Move, label);
+    // ten pixels a letter
+    private static float Measure(UiHint[] row) => row.Sum(h => h.Label.Length * 10f);
+
+    [Fact]
+    public void ARowThatFitsStaysOneRow()
+    {
+        UiHint[][] rows = [[H("move"), H("pick")], [H("apply"), H("cancel")]];
+        Assert.Equal(rows, HudHintRows.Fit(rows, Measure, 110));
+    }
+
+    [Fact]
+    public void ARowTooWideIsTwoRowsAndNoHintIsLost()
+    {
+        UiHint[][] rows = [[H("mover con las flechas"), H("elegir")], [H("apply"), H("cancel")]];
+        var fit = HudHintRows.Fit(rows, Measure, 220);
+        Assert.Equal(3, fit.Length);
+        Assert.Equal(rows.SelectMany(r => r), fit.SelectMany(r => r));
+    }
+
+    [Fact]
+    public void APairOfCapsStaysTogether()
+    {
+        // LB and RB: only the second has words
+        UiHint[][] rows = [[H("mover"), H(""), H("elegir elemento")], [H(""), H("one long hint alone")]];
+        var fit = HudHintRows.Fit(rows, Measure, 100);
+        Assert.Equal([1, 2, 2], fit.Select(r => r.Length));
+        Assert.Equal("", fit[1][0].Label);
+    }
+}
+
 public sealed class ControllerTests
 {
     private static readonly UiRect Screen = new(0, 0, 1920, 1080);

@@ -1790,6 +1790,7 @@
   "widgets": {
     "on": "Wł.",
     "off": "Wył.",
+    "labelled": "{label}: {value}",
     "stepper": {
       "hint": "Przytrzymany Shift lub spust: 10 kroków · Ctrl lub oba spusty: 100"
     },

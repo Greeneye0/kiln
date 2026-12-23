@@ -1911,6 +1911,7 @@
   "widgets": {
     "on": "켜짐",
     "off": "꺼짐",
+    "labelled": "{label}: {value}",
     "stepper": {
       "hint": "Shift 또는 트리거: 10칸 · Ctrl 또는 양쪽 트리거: 100칸"
     },

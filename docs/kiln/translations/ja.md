@@ -87,8 +87,10 @@ choices) carry the game's own Japanese names. Words for Kiln's own screens are K
 | server window | サーバーウィンドウ |
 | HUD parts: Vitals, Hotbar, Loot log, Boss health bar, Crosshair, status list | バイタル, アクションバー, 入手ログ, ボスのHPゲージ, 照準, 効果一覧 |
 | line box (the frame that gathers mods' HUD lines) | テキスト枠 |
+| health / mana / stamina bar, player bars (in game) | HPゲージ / マナゲージ / スタミナゲージ, プレイヤーゲージ (the game says ゲージ) |
+| character flight | キャラクター飛行 |
 | HUD / Keys pages; Arrange on screen; the "Arrange HUD" key | 「HUD」, 「キー」; 画面上で配置; HUD を配置 |
-| needs restart (tag) / Do not save / Off this start | 要再起動 / セーブ禁止 / 今回はオフ |
+| needs restart (tag) / Do not save / Off this start | 要再起動 / セーブしないで (a request, not セーブ禁止: the game blocks nothing) / 今回はオフ |
 | sneak (the game's key) | 隠密 |
 | clear (a search or a filter) | クリア |
 | Creative / creative mode | クリエイティブ / クリエイティブモード |

@@ -2145,6 +2145,7 @@
   "widgets": {
     "on": "On",
     "off": "Off",
+    "labelled": "{label}: {value}",
     "stepper": {
       "hint": "Shift or a trigger held: 10 steps · Ctrl or both triggers: 100"
     },

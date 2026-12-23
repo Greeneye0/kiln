@@ -1368,7 +1368,8 @@
   },
   "widgets": {
     "on": "An",
-    "off": "Aus"
+    "off": "Aus",
+    "labelled": "{label}: {value}"
   },
   "talents": {
     "key": {
