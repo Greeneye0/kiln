@@ -131,8 +131,8 @@ internal sealed partial class GamePetWorld
                     c.Level = request.Level;
                     tag.FormerLevel = level;
                 }
+                tag.FormerScale = scale;   // before the change: a throw on the way gives it back too
                 if (Math.Abs(request.Definition.Level.Scale - 1) > 1e-6) c.Scale = (float)request.Definition.Level.Scale;
-                tag.FormerScale = scale;
             });
         }
         catch (Exception x)   // whatever it was: the creature is not left half a pet
