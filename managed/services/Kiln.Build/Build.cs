@@ -261,28 +261,34 @@ public static partial class Build
     }
 
     private static readonly object WaitLock = new();
-    private static List<TaskCompletionSource> _waiting = [];
+    private static List<Action> _waiting = [];
     private static IDisposable? _waitTick;
 
-    // Completes at the next service tick (tick thread, no mod context): Kiln's own code has no mod scheduler to wait on.
-    internal static Task NextServiceTick()
+    // Runs action on the next service tick (tick thread, no mod context, no SynchronizationContext capture).
+    internal static void OnNextServiceTick(Action action)
     {
-        var next = new TaskCompletionSource();
         lock (WaitLock)
         {
-            _waiting.Add(next);
+            _waiting.Add(action);
             _waitTick ??= ServiceTick.Add("kiln.build waits", static (in TickInfo _) =>
             {
-                List<TaskCompletionSource> due;
+                List<Action> due;
                 lock (WaitLock)
                 {
                     if (_waiting.Count == 0) return;
                     due = _waiting;
                     _waiting = [];
                 }
-                foreach (var w in due) w.TrySetResult();
+                foreach (var w in due) w();
             });
         }
+    }
+
+    // Completes at the next service tick (tick thread, no mod context): Kiln's own code has no mod scheduler to wait on.
+    internal static Task NextServiceTick()
+    {
+        var next = new TaskCompletionSource();
+        OnNextServiceTick(() => next.TrySetResult());
         return next.Task;
     }
 

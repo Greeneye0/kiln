@@ -531,13 +531,15 @@ public sealed partial class WaterTests
         kiln.Step(2);
         var one = Pit with { SizeX = 1, SizeZ = 1 };
         var two = Pit with { X = Pit.X + 1, SizeX = 1, SizeZ = 1 };
+        var three = Pit with { X = Pit.X + 2, SizeX = 1, SizeZ = 1 };
         Cut(kiln, one);
         var real = new BuildWaterWorld();
         f.CheckWith = real.Check;
         FakeBuildTable.WaterBases = [new(new(777), Middle(Pit.Min), new(4, 4, 4), false)];
-        SynchronizationContext? startSync = null, checkSync = null, afterSync = null, afterCaFalseSync = null;
-        bool checkTick = false, afterTick = false, afterCaFalseTick = false;
-        WaterResult? first = null, second = null;
+        SynchronizationContext? startSync = null, afterSync = null, afterSecondSync = null;
+        var offTickChecks = 0; var wrongSyncChecks = 0; var checkCount = 0;
+        bool afterTick = false, afterSecondTick = false;
+        WaterResult? first = null, second = null, third = null;
         var task = kiln.As(mod, () => mod.Context.Tasks.Run("fill", async ctx =>
         {
             await ctx.ToTick();
@@ -547,8 +549,9 @@ public sealed partial class WaterTests
                 Flags = BuildFlags.InBases,
                 BasePermission = _ =>
                 {
-                    checkTick = Game.IsTickThread;
-                    checkSync = SynchronizationContext.Current;
+                    checkCount++;
+                    if (!Game.IsTickThread) offTickChecks++;
+                    if (!ReferenceEquals(SynchronizationContext.Current, startSync)) wrongSyncChecks++;
                     return true;
                 },
             };
@@ -556,9 +559,13 @@ public sealed partial class WaterTests
             afterTick = Game.IsTickThread;
             afterSync = SynchronizationContext.Current;
             Build.Write(two, Cells(two, Voxel.Air), new() { Flags = BuildFlags.InBases });
-            second = await Water.Fill(two, opts).ConfigureAwait(false);
-            afterCaFalseTick = Game.IsTickThread;
-            afterCaFalseSync = SynchronizationContext.Current;
+            second = await Water.Fill(two, opts);
+            afterSecondTick = Game.IsTickThread;
+            afterSecondSync = SynchronizationContext.Current;
+            // Even when the caller explicitly opts out with ConfigureAwait(false), Water.Fill itself still runs
+            // every check, write and event on the tick thread in the task's tick context without faulting.
+            Build.Write(three, Cells(three, Voxel.Air), new() { Flags = BuildFlags.InBases });
+            third = await Water.Fill(three, opts).ConfigureAwait(false);
         }));
         kiln.Tasks.Settle();
         Assert.Equal(KilnTaskState.Completed, task.State);
@@ -566,9 +573,41 @@ public sealed partial class WaterTests
         Assert.NotSame(mod.Context.Scheduler.SynchronizationContext, startSync);
         Assert.True(first!.Ok, first.Reason); Assert.Equal(1, first.CellsAdded);
         Assert.True(second!.Ok, second.Reason); Assert.Equal(1, second.CellsAdded);
-        Assert.True(checkTick); Assert.Same(startSync, checkSync);
+        Assert.True(third!.Ok, third.Reason); Assert.Equal(1, third.CellsAdded);
+        Assert.True(checkCount >= 3); Assert.Equal(0, offTickChecks); Assert.Equal(0, wrongSyncChecks);
         Assert.True(afterTick); Assert.Same(startSync, afterSync);
-        Assert.True(afterCaFalseTick); Assert.Same(startSync, afterCaFalseSync);
+        Assert.True(afterSecondTick); Assert.Same(startSync, afterSecondSync);
+    }
+
+    [Fact]
+    public void A_mod_call_without_a_synchronization_context_still_resumes_on_the_tick_thread()
+    {
+        using var kiln = Cutting(out var f);
+        var mod = kiln.Load<TerrainFixture>(new ModManifest("water-cut-no-sync"));
+        kiln.Step(2);
+        var offTick = 0;
+        f.CheckWith = (_, _) => { if (!Game.IsTickThread) Interlocked.Increment(ref offTick); return ""; };
+        f.WaterWriting = () => { if (!Game.IsTickThread) Interlocked.Increment(ref offTick); };
+        f.NextTickWith = () =>
+        {
+            var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Build.NextServiceTick().GetAwaiter().UnsafeOnCompleted(() => tcs.TrySetResult());
+            return tcs.Task;
+        };
+        using var sub = kiln.Run(() => Events.On<BuildEditEvent>(_ => { if (!Game.IsTickThread) Interlocked.Increment(ref offTick); }));
+        Cut(kiln, Pit with { SizeX = 1, SizeZ = 1 });
+        var task = kiln.As(mod, () =>
+        {
+            var saved = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(null);
+            try { return Water.Fill(Pit with { SizeX = 1, SizeZ = 1 }); }
+            finally { SynchronizationContext.SetSynchronizationContext(saved); }
+        });
+        kiln.StepUntil(() => task.IsCompleted, 300, TimeSpan.FromMilliseconds(2));
+        var r = task.Result;
+        Assert.True(r.Ok, r.Reason);
+        Assert.Equal(1, r.CellsAdded);
+        Assert.Equal(0, Volatile.Read(ref offTick));
     }
 
     [Fact]
