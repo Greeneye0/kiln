@@ -5145,16 +5145,15 @@ void late_check() {
 }
 
 // Replaying GameStart can select a new fog field after a pack reload or repeat a failed boot write.
-// Only the typed rows the boot writer kept can be the base of a live layer. A raw path read at the start is what the boot
-// writer wrote, or nothing; any other raw path is independent.
+// Only the restart rows the boot writer kept can be the base of a live layer.
 void discard_unwritten_boot(registry::Result& stage) {
     std::erase_if(stage.fields, [](const auto& kv) {
-        return registry::is_raw_field(kv.first.field) && restart_field(kv.first, kv.second) && !g.in->boot_fields.contains(kv.first);
+        const auto& [ref, fo] = kv;
+        if (!restart_field(ref, fo) || g.in->boot_fields.contains(ref)) return false;
+        if (ref.registry == "fog" || registry::is_raw_field(ref.field)) return true;
+        return std::any_of(fo.chain.begin(), fo.chain.end(),
+                           [](const ChainRow& c) { return c.kind == registry::WriterKind::Registry; });
     });
-    for (auto it = stage.fields.lower_bound({"fog", "game:fog", ""}); it != stage.fields.end() && it->first.registry == "fog";) {
-        if (registry::is_raw_field(it->first.field) || g.in->boot_fields.contains(it->first)) ++it;
-        else it = stage.fields.erase(it);
-    }
 }
 void snapshot_stage() {
     discard_unwritten_boot(g.in->result);
@@ -5859,9 +5858,7 @@ void index_base() {
 void install_live_base(registry::stage::LiveData&& data) {
     // A deferred full base composes the original inputs again, before the boot writer's decisions.
     g.in->result = std::move(data.result);
-    const auto& boot = g.in->boot_fields;
-    for (const auto& [ref, fo] : boot)  // what the boot writer left: fog's rows and the raw paths
-        if (ref.registry == "fog" || registry::is_raw_field(ref.field)) g.in->result.fields[ref] = fo;
+    for (const auto& [ref, fo] : g.in->boot_fields) g.in->result.fields[ref] = fo;
     snapshot_stage();
     g.in->base = std::move(data.base); g.in->old = std::move(data.old);
     g.in->ids = std::move(data.ids); g.in->nums = std::move(data.nums); g.in->decoded = std::move(data.decoded);

@@ -1106,6 +1106,45 @@ void raw_paths_at_start(const std::string& dir) {
     check(a["bootSync"] == c["bootSync"], "the player's own registry's raw value changes nothing of the join");
 }
 
+// A typed restart field whose boot write failed (or whose written value differs from composed):
+// preparing a deferred full base must not revive the failed write or overwrite the boot-written value.
+void failed_typed_restart_in_deferred_base(const std::string& dir) {
+    TreeView view = world();
+    Files files;
+    files.data["ids-server-" + kExe + ".json"] = "{}";
+    auto e = env_of(&view, &files, dir, nullptr);
+    e.prepare_live = true;
+    e.data = [](const Schema& schema) {
+        return stage::read_sections("m", "1", {{"content/a.json", R"({"registry":{"alter":[
+            {"registry":"balance","select":"game:balance","field":"levelCap","op":60},
+            {"registry":"balance","select":"game:balance","field":"skillPointsPerLevel","op":4}]}})"}}, schema);
+    };
+    e.folders = [] { return std::vector<std::pair<std::string, std::string>>{{"m", "1"}}; };
+    stage::Runner runner(std::move(e));
+    stage::LiveHandoff live;
+    runner.set_live([&live](const stage::LiveHandoff& h) { live = h; });
+    runner.set_order(R"([{"mod":"m","version":"1"}])");
+    const auto boot = runner.run({});
+    check(!boot.empty(), "stage planned the typed balance edits");
+    const FieldRef cap{"balance", "game:balance", "levelCap"};
+    const FieldRef sp{"balance", "game:balance", "skillPointsPerLevel"};
+    runner.finish({{cap, false, {}, "simulated boot write failure"}, {sp, true, Value::integer(7), ""}});
+    check(live.partial_base && bool(live.prepare), "data-only start defers the full base");
+    stage::LiveData full;
+    std::string why;
+    check(live.prepare(&full, &why), "deferred full base prepares: " + why);
+    std::string errs;
+    if (full.result.fields.count(cap)) errs += "failed levelCap came back in deferred full base; ";
+    if (!full.result.fields.count(sp) || !(full.result.fields.at(sp).result == Value::integer(7)))
+        errs += "succeeded skillPointsPerLevel did not keep 7 in deferred full base; ";
+    std::string got_cap, got_sp;
+    if (runner.read(2, "balance", "game:balance", "levelCap", &got_cap) != KILN_OK || got_cap != "50")
+        errs += "read(levelCap)=" + got_cap + " (want 50); ";
+    if (runner.read(2, "balance", "game:balance", "skillPointsPerLevel", &got_sp) != KILN_OK || got_sp != "7")
+        errs += "read(skillPointsPerLevel)=" + got_sp + " (want 7); ";
+    check(errs.empty(), errs);
+}
+
 // EMBER #11 (step 2b): what a personal resource patch document becomes in the registry (a mod built before the Gate: old-path rows
 // below every registry edit; a mod built for the Gate: its registry edits, source boot:<key>) applies here as before and stays in
 // the local report and plan and keys the plan cache, but counts in no join output (kiln.registry.boot's values, field and order
@@ -5530,6 +5569,7 @@ int main(int argc, char** argv) {
         {"effect_replay", [&] { effect_replay(dir); }},
         {"effect_replay_cache", [&] { effect_replay_cache(dir); }},
         {"raw_paths_at_start", [&] { raw_paths_at_start(dir); }},
+        {"failed_typed_restart_in_deferred_base", [&] { failed_typed_restart_in_deferred_base(dir); }},
         {"old_writes_marks", [&] { old_writes_marks(dir); }},
         {"old_writes_element_of_its_resource", [&] { old_writes_element_of_its_resource(dir); }},
         {"per_entry_detail_at_debug", [&] { per_entry_detail_at_debug(dir); }},

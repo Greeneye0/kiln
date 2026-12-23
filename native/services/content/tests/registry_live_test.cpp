@@ -1631,6 +1631,70 @@ void raw_restart_on_reload() {
     check(restart_rows().empty() && read() == 12, "raw reload: the start's edit again, nothing waits");
 }
 
+// A failed typed restart write (and a boot-adjusted succeeded one) must not come back when
+// rebuild_entry_stage or install_live_base (deferred full base) recomposes the start's inputs.
+void failed_typed_restart_stays_out_of_rebuild_and_deferred_base() {
+    world();
+    const std::string pack = R"({"registry": {"alter": [
+        {"registry": "balance", "select": {"id": "game:balance"}, "field": "levelCap", "op": 60},
+        {"registry": "balance", "select": {"id": "game:balance"}, "field": "skillPointsPerLevel", "op": 4}]}})";
+    g_files = {{"m/content/a.json", pack}};
+    const auto only_m = files_of({{"m", "m/content/a.json"}});
+    g_stage_extra = [](RegistryLive& in) {
+        in.base.registries["balance"].front().fields["skillPointsPerLevel"] = registry::Value::integer(2);
+        in.decoded.insert({"balance.levelCap", "balance.skillPointsPerLevel"});
+    };
+    stage(only_m);
+    const registry::FieldRef cap{"balance", "game:balance", "levelCap"};
+    const registry::FieldRef sp{"balance", "game:balance", "skillPointsPerLevel"};
+    RegistryLive in;
+    {
+        std::lock_guard lock(store_mutex());
+        in = *g.in;
+        in.result.fields.erase(cap);
+        in.boot_fields.erase(cap);
+        in.result.fields[sp].result = registry::Value::integer(7);
+        in.boot_fields[sp] = in.result.fields[sp];
+    }
+    registry_live_install(std::move(in));
+    auto read_field = [](const char* field) {
+        std::string out;
+        const KilnResult rc = registry_live_read("balance", "game:balance", field, &out);
+        return rc == KILN_OK ? out : std::string("rc=") + std::to_string(rc);
+    };
+    check(read_field("levelCap") == "25" && read_field("skillPointsPerLevel") == "7",
+          "initial handoff: failed levelCap reads base 25, written skillPointsPerLevel reads 7 (got " +
+              read_field("levelCap") + ", " + read_field("skillPointsPerLevel") + ")");
+    std::string errs;
+    {
+        std::lock_guard lock(store_mutex());
+        g.entry_failures[{"items", "m:missing"}] = "entry unavailable in this world";
+        rebuild_entry_stage();
+        compose_changes();
+    }
+    {
+        const auto r = registry_live_result();
+        if (!r || r->fields.count(cap)) errs += "rebuild_entry_stage revived failed levelCap; ";
+        const std::string c = read_field("levelCap"), s = read_field("skillPointsPerLevel");
+        if (c != "25" || s != "7") errs += "rebuild_entry_stage reads=(" + c + "," + s + ") want (25,7); ";
+    }
+    {
+        registry::stage::LiveData data;
+        data.base = g.in->base;
+        data.decoded = g.in->decoded;
+        data.result = registry::compose(*g.in->schema, data.base, {}, g.in->mods);
+        std::lock_guard lock(store_mutex());
+        install_live_base(std::move(data));
+    }
+    {
+        const auto r = registry_live_result();
+        if (!r || r->fields.count(cap)) errs += "install_live_base revived failed levelCap; ";
+        const std::string c = read_field("levelCap"), s = read_field("skillPointsPerLevel");
+        if (c != "25" || s != "7") errs += "install_live_base reads=(" + c + "," + s + ") want (25,7); ";
+    }
+    check(errs.empty(), errs);
+}
+
 // compare-before-write in the report: another writer's value stays
 void another_writer_in_the_report() {
     world();
@@ -5361,6 +5425,7 @@ int main() {
         {"hot_reload", hot_reload},
         {"restart_required_on_reload", restart_required_on_reload},
         {"raw_restart_on_reload", raw_restart_on_reload},
+        {"failed_typed_restart_stays_out_of_rebuild_and_deferred_base", failed_typed_restart_stays_out_of_rebuild_and_deferred_base},
         {"another_writer_in_the_report", another_writer_in_the_report},
         {"runtime_writer_after_kilns_layer", runtime_writer_after_kilns_layer},
         {"runtime_writer_skipped_revert", runtime_writer_skipped_revert},

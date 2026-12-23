@@ -3357,30 +3357,33 @@ bool Runner::prepare_live(LiveData* out, std::string* why) {
             d.log_notes(model);
             model.release();
         }
-        auto boot_kept = [&](const FieldRef& ref, const FieldOutcome& fo) {
+        auto is_reward = [](const FieldRef& ref) {
             return (ref.registry == "knowledge" && ref.field == "skillPoints") ||
-                   (ref.registry == "balance" && (ref.field == "skillPoints.shroudRoot" || ref.field == "skillPoints.elixirWell")) ||
-                   raw_at_start(ref, fo);
+                   (ref.registry == "balance" && (ref.field == "skillPoints.shroudRoot" || ref.field == "skillPoints.elixirWell"));
         };
         std::shared_ptr<const Impl::GameTextsSnap> gt_snap;
-        std::map<FieldRef, FieldOutcome> kept_boot;
+        std::map<FieldRef, FieldOutcome> boot_snap;
         for (;;) {
             {
                 std::lock_guard lock(d.mu);
                 // a live handoff copies the runner's maps outside its lock: install only once it is done
                 if (!d.installing_live) {
                     gt_snap = d.game_texts_snap;
-                    for (const auto& [ref, fo] : d.boot_fields)
-                        if (boot_kept(ref, fo)) kept_boot.emplace(ref, fo);
+                    boot_snap = d.boot_fields;
                     break;
                 }
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
         // Deferred composition sees the pre-patch table. Keep the actual restart decisions and values
-        // for rewards and start-time raw paths, not a second attempt at a field whose write may have been refused at boot.
-        std::erase_if(data.result.fields, [&](const auto& row) { return boot_kept(row.first, row.second); });
-        for (auto& [ref, fo] : kept_boot) data.result.fields[ref] = std::move(fo);
+        // from boot, not a second attempt at a restart field whose boot write failed or changed value.
+        std::erase_if(data.result.fields, [&](const auto& row) {
+            if (is_reward(row.first)) return true;
+            const FieldSpec* f = place_spec(d.schema, row.first, row.second);
+            return f && f->applies == Applies::Restart &&
+                   (has_registry_row(row.second) || row.first.registry == "fog" || boot_snap.contains(row.first));
+        });
+        for (auto& [ref, fo] : boot_snap) data.result.fields[ref] = std::move(fo);
         if (gt_snap) Impl::apply_game_texts(data.result, *gt_snap);
         if (out) *out = {data.base, data.old, data.result, data.ids, data.nums, data.decoded};
         auto next_base = std::make_shared<const BaseModel>(std::move(data.base));
