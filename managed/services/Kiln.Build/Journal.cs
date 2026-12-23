@@ -590,7 +590,9 @@ internal sealed partial class JournalReversal
                     if (!r.Verified) Build.Read(box).CopyTo(written, 0);  // what reads back, not what was asked
                 }
                 _restored += r.CellsChanged;
-                _complete &= !r.Refused && r.Verified;
+                // said once a run, however many slices meet the same thing
+                if (r.Refused) Incomplete($"some cells could not be written back: {r.Reason}");
+                else if (!r.Verified) Incomplete("some written cells read back differently");
                 for (var k = 0; r.Changed && k < count; k++)
                     if (mask[k] && Open(before[k]) && !Open(now[k])) { _cut = true; _settle = SettleTicks; break; }
             }
