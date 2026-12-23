@@ -60,7 +60,8 @@ internal static partial class WorldIndex
     private static SceneInfo? ChestScene()
     {
         AskForChests();
-        return _placesState == WorldIndexState.Ready && _scene is { Width: > 0 } scene ? scene : null;
+        // _places, as WorldProgress.PlacesReady reads it: true there is true here
+        return _places is not null && _scene is { Width: > 0 } scene ? scene : null;
     }
 
     /// <summary>The chunks the square around a circle touches.</summary>
@@ -237,7 +238,7 @@ internal static partial class WorldIndex
     /// <summary>Tick thread: queues the chunks around the players that are not in memory, the nearest first.</summary>
     internal static void ReadAhead()
     {
-        if (_placesState != WorldIndexState.Ready || _scene is not { Width: > 0 } scene) return;
+        if (_places is null || _scene is not { Width: > 0 } scene) return;
         var around = new Dictionary<int, double>();
         foreach (var at in PlayerPositions())
             foreach (var part in ChestParts(scene, at, ChunkSize))   // the player's chunk and the eight around it
