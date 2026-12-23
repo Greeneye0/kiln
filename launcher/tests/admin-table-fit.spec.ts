@@ -132,7 +132,7 @@ for (const [which, count] of [["spawners", 2], ["bases", 2], ["raids", 3], ["tea
     });
     await page.goto(HARNESS(which));
     await harnessLanguage(page, "de");
-    const tables = page.getByRole("table");
+    const tables = page.locator('[role="table"]'); // not the Teams page's list of chat commands, a plain <table>
     await expect(tables).toHaveCount(count, LOAD);
     const first = tables.first();
     for (const table of await tables.all()) {

@@ -480,7 +480,8 @@ input.ka-name-guess { cursor: text; }
 .ka-bases-head .k-dia { width: 6px; height: 6px; }
 /* with more bases than the body shows (12 rows of 46 px) the head leaves the scrollbar's room too. Opened bases can bring
    that scrollbar earlier: the body then cuts its width off the last padding, not scrolling sideways by itself */
-.ka-bases:has(.ka-base:nth-child(12)) > .ka-bases-head { overflow: hidden; scrollbar-gutter: stable; }
+.ka-bases:has(.ka-base:nth-child(12)) > .ka-bases-head { overflow: hidden; }
+.ka-bases:has(.ka-base:nth-child(12)) > :is(.ka-bases-head, .ka-bases-body) { scrollbar-gutter: stable; }
 .ka-bases-body { max-height: 520px; overflow: hidden auto; }
 .ka-bases-empty { padding: 14px 8px; font-style: italic; color: var(--k-text-2); }
 .ka-base { box-shadow: inset 0 -1px 0 var(--k-line); transition: background .18s; }
