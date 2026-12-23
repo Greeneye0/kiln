@@ -205,12 +205,13 @@ void publish_budget_locked(size_t i) {
     KilnCapacityInfo n{};
     n.size = sizeof n;
     const auto scope = kiln::capacity::Scope::process();
+    const bool larger = g_rooms[i] && g_rooms[i]->larger;  // the template room: CapacityInfo.Expanded
     if (!g_rooms[i]) {
         kiln::capacity::not_ready(&n, KILN_CAPACITY_NOT_READY, scope, 0);
     } else if (const room::Counts c = room::counts(*g_rooms[i]); c.known) {
-        kiln::capacity::publish(&n, c.capacity, c.game, c.mods, c.loaders, scope, 0, false);
+        kiln::capacity::publish(&n, c.capacity, c.game, c.mods, c.loaders, scope, 0, larger);
     } else {
-        kiln::capacity::not_ready(&n, KILN_CAPACITY_UNKNOWN_EXTERNAL, scope, 0);
+        kiln::capacity::not_ready(&n, KILN_CAPACITY_UNKNOWN_EXTERNAL, scope, 0, larger);
     }
     KilnCapacityInfo old = g_budget[i];
     old.revision = 0;

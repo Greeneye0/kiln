@@ -367,7 +367,7 @@ void failed_writes() {
     struct Stuck {
         uintptr_t data_at, cap_at;
         int data_writes = 0;
-        std::vector<void*> made;
+        std::vector<void*> made{};
         static bool write(uintptr_t at, const void* src, size_t n, void* user) {
             Stuck& s = *static_cast<Stuck*>(user);
             if (at == s.cap_at || (at == s.data_at && s.data_writes++)) return false;  // the capacity never, the data only once
