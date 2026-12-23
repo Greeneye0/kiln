@@ -974,6 +974,12 @@ void raw_paths_at_start(const std::string& dir) {
             values.push_back({{"markerId", kinds[i].first}, {"isFastTravelDestination", kinds[i].second}, {"canBeFiltered", true},
                               {"iconDisplaySize", 48.0 + static_cast<double>(i)}});
         view.add(kType, "d165e819-f603-42a3-8f7d-827e9e8cb97a", {{"mapMarkers", {{"keys", json::array()}, {"values", values}}}});
+        json materials = json::array();
+        for (int i = 0; i < 5; ++i) materials.push_back({{"extinction", 0.5}, {"densityScale", 0.4}, {"noiseBlend", 0.0}});
+        view.add("keen::VolumetricFog3Resource", "55ea8659-a6c6-400f-9734-2b392524400c",
+                 {{"materials", materials}, {"rainExtinction", 0.00095}, {"snowExtinction", 0.0018}, {"blizzardExtinction", 0.0018},
+                  {"heightFogMaterial", {{"extinction", 0.15}, {"densityScale", 0.0012}}}, {"dangerousBarrierFogMaterial", {{"extinction", 0.35}}},
+                  {"deadlyBarrierFogMaterial", {{"extinction", 0.5}}}});
         Files files;
         files.data["ids-" + side + "-" + kExe + ".json"] = "{}";
         auto e = env_of(&view, &files, dir, nullptr);
@@ -1105,6 +1111,12 @@ void raw_paths_at_start(const std::string& dir) {
               row_of(keep_earlier.report, "fields", "markerId").is_null(),
           "earlier valid raw edit survives when a later multi-path raw edit fails: size=" +
               std::to_string(size_of(keep_earlier.markers)) + " fields=" + keep_earlier.report["fields"].dump());
+
+    // a raw path covered by an unproven boot field (fog.height.density) must not bypass the mapping check
+    const Start unproven_raw = run("client", {json::array({raw("game:fog", "heightFogMaterial.densityScale", 0.5, "fog")})});
+    check(unproven_raw.report["counts"]["refused"] == 1 && row_of(unproven_raw.report, "fields", "height.density").is_null(),
+          "raw edit covered by unproven fog.height.density is refused, not planned: " + unproven_raw.report["fields"].dump() +
+              " refused=" + unproven_raw.report["refused"].dump());
 
     // the player's own game's registry: a dedicated server skips the path and says so
     const Start away = run("server", {json::array({raw(kEntry, "iconDisplaySize", 28)})});

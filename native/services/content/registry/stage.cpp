@@ -2968,6 +2968,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         return it == elements.end() ? -1 : it->second;
     };
     std::vector<FieldRef> unplaced;  // raw paths no boot write can reach: refused below, never dropped
+    std::vector<std::pair<FieldRef, std::string>> unmapped_boot;  // raw paths mapped onto unproven boot fields: refused below
     for (const auto& [ref, fo] : r.fields) {
         const auto reg = d.rm.registries.find(ref.registry);
         if (reg == d.rm.registries.end()) continue;
@@ -2984,6 +2985,13 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         const RegistrySpec* rs = d.schema.registry(ref.registry);
         const FieldSpec* f = rs ? rs->field(ref.field) : nullptr;
         if (!f || !side_available(f->side, d.env.side) || !side_available(reg->second.entries.side, d.env.side)) continue;
+        if (has_registry_row(fo)) {
+            std::string map_why;
+            if (d.rm.mapping(ref.registry, ref.field, &map_why) != map::Mapping::Mapped) {
+                unmapped_boot.emplace_back(ref, std::move(map_why));
+                continue;
+            }
+        }
         const auto* e = place_of(ref);
         if (e) boot_refs.insert(ref);
     }
@@ -3007,6 +3015,13 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
                 family_refusals.push_back({c.mod, c.source, c.stage, c.n,
                                            raw_refusal(ref, c, "its entry has no game data the start-time writer can reach"), "",
                                            ref.registry, ref.id, c.raw, true});
+    }
+    for (const auto& [ref, map_why] : unmapped_boot) {
+        const FieldOutcome& fo = r.fields.at(ref);
+        refused_families.push_back(ref);
+        for (const ChainRow& c : fo.chain)
+            if (c.kind == WriterKind::Registry)
+                family_refusals.push_back({c.mod, c.source, c.stage, c.n, map_why, "", ref.registry, ref.id, ref.field});
     }
     for (const auto& [ref, fo] : r.fields) {
         if (!boot_refs.count(ref)) continue;
