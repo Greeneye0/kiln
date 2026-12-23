@@ -130,7 +130,7 @@ enum: None, Melee, Ranged, Magic, Tool, Other, Area, SkillShot
 - `static ReleaseMaxHealth(EntityId entity) -> MaxHealthResult` `0.2.39` — Ends the calling mod's `Combat.RaiseMaxHealth` or `Combat.SetMaxHealth` of `entity`: its maximum goes to another...
 - `static SetHealth(EntityId entity, int value) -> int` — Sets current health (clamped to 0..max) silently.
 - `static SetInvulnerable(EntityId entity, bool on = true) -> void` — God mode for one entity (players too): damage hits on it are dropped before they apply (no reaction either), and...
-- `static SetMaxHealth(EntityId entity, int maximum) -> MaxHealthResult` `upcoming` — Sets `entity`'s maximum health to `maximum`, higher or lower than its own, server side and through the same game...
+- `static SetMaxHealth(EntityId entity, int maximum) -> MaxHealthResult` `0.2.74` — Sets `entity`'s maximum health to `maximum`, higher or lower than its own, server side and through the same game...
 - `static Shelter(EntityId player) -> IDisposable` `0.2.34` — Makes a player no one's target until the returned handle is disposed: no hit of a creature that is not on the...
 - `static Status { get; } -> CombatStatus?` — kiln.combat's state and counters, or null when it is not loaded.
 - `static TryGetHealth(EntityId entity, out Health health) -> bool` — The entity's health; false when it has none.
@@ -324,10 +324,10 @@ enum: Cut, Pierce, Blunt, Fire, Ice, Fog, Lightning, Healing, Poison, Wood, Ston
 - `Reaction { get; } -> HitReaction` — The hit reaction the hit applied with (after `EntityKnockbackEvent` handlers).
 - `RootTarget { get; } -> EntityId` `0.2.56` — The creature the hit belongs to: the root of the weak spot or body part that was hit, `EntityDamagedEvent.Target`...
 - `Source { get; } -> EntityId` — The direct source: weapon, projectile, spell or the attacker itself.
-- `SourceMaterial { get; } -> HitMaterial?` `upcoming` — What hit: the material of the weapon, claw or arrow (`PendingHitEvent.SourceMaterial`); null when not known.
+- `SourceMaterial { get; } -> HitMaterial?` `0.2.74` — What hit: the material of the weapon, claw or arrow (`PendingHitEvent.SourceMaterial`); null when not known.
 - `Step { get; } -> ulong` — The sim step the hit was reported for.
 - `Target { get; } -> EntityId` — The entity whose health changed: the creature, or for a hit on a weak spot with health of its own, the weak spot in...
-- `TargetMaterial { get; } -> HitMaterial?` `upcoming` — What was hit, as the game sees it: `if (e.TargetMaterial?.IsArmour == true) // sparks, else dust`.
+- `TargetMaterial { get; } -> HitMaterial?` `0.2.74` — What was hit, as the game sees it: `if (e.TargetMaterial?.IsArmour == true) // sparks, else dust`.
 
 ## EntityDeathEvent — An entity died (Forge: LivingDeathEvent; here observe only): the game's EntityDiedEvent, posted in the Pre after the game's death program ran.
 - `Flags { get; } -> HitFlags` — Flags of the killing blow (KillingBlow is always set when there was one).
@@ -436,7 +436,7 @@ enum: Hit, Kiln, Regeneration, Attribute
 ## HitFlags — The engine's HitEventFlags (what the hit was).
 enum: None, Blocked, Parried, BlockBroken, Crit, Visceral, Backstab, Weakspot, SkillShot, Resistance, Immune, Ineffective, KillingBlow, Healing, Terrain, Building, ForceInterrupt
 
-## HitMaterial `upcoming` — What a hit struck, or what struck it, as the game knows it: the game picks a hit's sound and sparks by the two.
+## HitMaterial `0.2.74` — What a hit struck, or what struck it, as the game knows it: the game picks a hit's sound and sparks by the two.
 - `HitMaterial()`
 - `HitMaterial(uint Id)`
 - `static All { get; } -> IReadOnlyList<HitMaterial>` — Every material Kiln has a word for, sorted by word.
@@ -575,10 +575,10 @@ enum: Value, Base, Multiplier, Adder
 - `ProgramId { get; } -> uint` `0.2.51` — Program hash for the engine damage calculation call when `kiln.combat.damage` is active; 0 for Kiln true damage or...
 - `Reaction { get; } -> HitReaction` — How hard the hit makes the target stagger, as the engine decided it.
 - `Source { get; } -> EntityId` — The direct source: weapon, projectile, spell or the attacker itself.
-- `SourceMaterial { get; set; } -> HitMaterial?` `upcoming` — What hit: the material of the weapon, claw or arrow, the other half of what the game picks the hit's sound and...
+- `SourceMaterial { get; set; } -> HitMaterial?` `0.2.74` — What hit: the material of the weapon, claw or arrow, the other half of what the game picks the hit's sound and...
 - `Step { get; } -> ulong` — Sim step in which the engine produced the hit.
 - `Target { get; } -> EntityId` — The entity whose health changes (a creature, not its weakspot).
-- `TargetMaterial { get; set; } -> HitMaterial?` `upcoming` — What was hit, as the game sees it: armour, flesh, leather, wood.
+- `TargetMaterial { get; set; } -> HitMaterial?` `0.2.74` — What was hit, as the game sees it: armour, flesh, leather, wood.
 - `WeaponCategory { get; } -> byte` — The engine's weapon category of the hit, as the raw number the game uses.
 
 ## PlayerDownedEvent `0.2.71` — A player went down (since 0.2.0-dev.33.23): the game marked them Dead.

@@ -275,7 +275,7 @@ enum: None, LoopWait, MessageWait, ServerWait, TaskWorkers
 
 ## PersonalAttribute `0.2.56` — The author's hint that an entry (or a whole section or config class) is the player's own choice, such as something that only changes what that player sees.
 - `PersonalAttribute(string? why = null)`
-- `ServerReads { get; set; } -> bool` `upcoming` — The server this player joins may read the entry (`ConfigFile.PlayerValue`): the player's game sends its value there...
+- `ServerReads { get; set; } -> bool` `0.2.74` — The server this player joins may read the entry (`ConfigFile.PlayerValue`): the player's game sends its value there...
 - `Why { get; } -> string` — The reason as given, trimmed; "" when there is none.
 
 ## PickupReevaluationResult `0.2.4` — What `Decisions.ReevaluatePickup` did.
@@ -298,7 +298,7 @@ enum: None, LoopWait, MessageWait, ServerWait, TaskWorkers
 - `Resolve() -> PlayerRef` — The same person, with their current session entity (`EntityRef.None` when offline).
 - `SteamId { get; init; } -> ulong` — SteamID64; 0 when unknown.
 
-## PlayerSettingChangedEvent `upcoming` — Server: what a player has for an entry marked `[Personal(ServerReads = true)]` changed (`ConfigFile.PlayerValue` answers something new): their game's values arrived...
+## PlayerSettingChangedEvent `0.2.74` — Server: what a player has for an entry marked `[Personal(ServerReads = true)]` changed (`ConfigFile.PlayerValue` answers something new): their game's values arrived...
 - `Config { get; } -> ConfigFile` — The config that holds the entry.
 - `ModId { get; } -> string` — The id of the mod that owns `PlayerSettingChangedEvent.Config`.
 - `Path { get; } -> string` — The entry's dotted key path ("flight.camera").
@@ -306,7 +306,7 @@ enum: None, LoopWait, MessageWait, ServerWait, TaskWorkers
 - `Source { get; } -> PlayerSettingSource` — Where `PlayerSettingChangedEvent.Value` came from.
 - `Value { get; } -> object?` — The value now, of the entry's own type.
 
-## PlayerSettingSource `upcoming` — Where the value `ConfigFile.PlayerValue` answers came from.
+## PlayerSettingSource `0.2.74` — Where the value `ConfigFile.PlayerValue` answers came from.
 enum: Default, Player, Locked
 
 ## `Point<TIn, TOut>` — A point a mod defined: it asks it with `Point.Decide` whenever its rule applies.

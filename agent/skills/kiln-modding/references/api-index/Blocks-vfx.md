@@ -139,12 +139,12 @@ enum: Opaque, Metal, Cutout, Foliage, Cloth, Emissive, Dithered, Transparent `up
 - `YDown { get; init; } -> bool?` — True for a map whose green points down (a DirectX map).
 
 ## ParticleAlign — Which way a quad turns.
-enum: Camera, Velocity, Ground `upcoming`, Across `upcoming`
+enum: Camera, Velocity, Ground `0.2.74`, Across `0.2.74`
 
 ## ParticleBlock — What spawns and how it looks.
 - `Acceleration { get; init; } -> Vector3?` — Metres per second squared in world space, added to `ParticleBlock.Gravity`.
 - `Align { get; init; } -> ParticleAlign?` — `ParticleAlign.Velocity`: a camera-facing quad turns to point the way it moves (sparks, rain, streaks).
-- `AlignAxis { get; init; } -> Vector3?` `upcoming` — With `ParticleAlign.Across`: the direction the quad stands across, in the effect's space.
+- `AlignAxis { get; init; } -> Vector3?` `0.2.74` — With `ParticleAlign.Across`: the direction the quad stands across, in the effect's space.
 - `Alpha { get; init; } -> Curve?` — 0 to 1 over the particle's life.
 - `Blend { get; init; } -> Blend?` — Default `Blend.Alpha`.
 - `Burst { get; init; } -> int?` — Particles at the start, and at each loop.

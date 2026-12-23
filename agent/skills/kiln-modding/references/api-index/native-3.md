@@ -239,8 +239,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_npcai.h `KilnNpcAiApi.status` @80 `0.2.0` — Thread-safe; entity counts and mapped count describe the last Pre.
 - kiln_npcai.h `KilnNpcAiApi.entity_lifetime` @88 `0.2.0` — Added in v1; check header.size.
 - kiln_npcai.h `KilnNpcAiApi.tick_step` @96 `0.2.0` — Added in v1; check header.size.
-- kiln_npcai.h `KilnNpcAiApi.sight_set` @104 `upcoming` — Added in v1 (0.2.0-dev.33.28); check header.size.
-- kiln_npcai.h `KilnNpcAiApi.sight_get` @112 `upcoming` — What counts for e now, a setting made in this step included.
+- kiln_npcai.h `KilnNpcAiApi.sight_set` @104 `0.2.74` — Added in v1 (0.2.0-dev.33.28); check header.size.
+- kiln_npcai.h `KilnNpcAiApi.sight_get` @112 `0.2.74` — What counts for e now, a setting made in this step included.
 
 ## services/kiln_npcspeech.h — service `kiln.npcspeech`
 ### KilnNpcSpeechApi — 96 bytes
@@ -320,9 +320,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_playeranim.h `KilnPlayerAnimApi.sequence_asset` @144 `0.2.58` — Looks up a registered actor or pose sequence by its full GUID.
 - kiln_playeranim.h `KilnPlayerAnimApi.sequence_frame` @152 `0.2.58`
 - kiln_playeranim.h `KilnPlayerAnimApi.sequence_change` @160 `0.2.58` — Start a proven sequence when idle or when the given ticket still owns the actor.
-- kiln_playeranim.h `KilnPlayerAnimApi.pose_info` @168 `upcoming` — a pose's numbers (appended in 0.2.0-dev.33.28; check header.size before calling) ---- Any thread.
-- kiln_playeranim.h `KilnPlayerAnimApi.pose_numbers` @176 `upcoming` — Server tick outside programs.
-- kiln_playeranim.h `KilnPlayerAnimApi.clock` @184 `upcoming` — Server tick outside programs.
+- kiln_playeranim.h `KilnPlayerAnimApi.pose_info` @168 `0.2.74` — a pose's numbers (appended in 0.2.0-dev.33.28; check header.size before calling) ---- Any thread.
+- kiln_playeranim.h `KilnPlayerAnimApi.pose_numbers` @176 `0.2.74` — Server tick outside programs.
+- kiln_playeranim.h `KilnPlayerAnimApi.clock` @184 `0.2.74` — Server tick outside programs.
 
 ## services/kiln_players.h — service `kiln.players`
 ### KilnPlayersApi — 120 bytes
@@ -435,8 +435,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.water_lake_set` @208 `0.2.63`
 - kiln_queries.h `KilnQueriesApi.ray_usage` @216 `upcoming` — ray_usage: tick thread.
 ### KilnQueriesCellsApi — 24 bytes
-- kiln_queries.h `KilnQueriesCellsApi.ground` @8 `upcoming` — 'owner': the asking mod's KilnOwner, 0: none.
-- kiln_queries.h `KilnQueriesCellsApi.cast` @16 `upcoming`
+- kiln_queries.h `KilnQueriesCellsApi.ground` @8 `0.2.74` — 'owner': the asking mod's KilnOwner, 0: none.
+- kiln_queries.h `KilnQueriesCellsApi.cast` @16 `0.2.74`
 
 ## services/kiln_registry.h — service `kiln.registry`
 ### KilnRegistryApi — 96 bytes

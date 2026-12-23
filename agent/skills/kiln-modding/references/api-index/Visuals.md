@@ -16,13 +16,13 @@
 - `static TryList(EntityRef creature, out IReadOnlyList<CreatureAttachment> attachments, out string reason) -> bool` — `CreatureAttachments.List` without exceptions for an unsupported or absent creature: false with the reason instead...
 - `const VisibilityCapability = "visuals.attachment_visibility" -> string` `0.2.63` — Server discovery and timed visibility requests for independent attachment models.
 
-## CreatureModelChangedEvent `upcoming` — A creature is now drawn with another model in this game.
+## CreatureModelChangedEvent `0.2.74` — A creature is now drawn with another model in this game.
 - `Before { get; } -> GameModelRef` — The model it was drawn with.
 - `Entity { get; } -> EntityId` — The creature.
 - `Involves(EntityId entity) -> bool`
 - `Now { get; } -> GameModelRef` — The model it is drawn with now.
 
-## CreatureModelInfo `upcoming` — One creature's look as this game has it (`CreatureModels.TryGet`).
+## CreatureModelInfo `0.2.74` — One creature's look as this game has it (`CreatureModels.TryGet`).
 - `Chosen { get; } -> GameModelRef` — The model a mod chose for it; `GameModelRef.None` without one.
 - `DisplayName { get; } -> string` — A name to show for the creature, never null or empty.
 - `Entity { get; } -> EntityId` — The creature.
@@ -34,18 +34,18 @@
 - `TemplateName { get; } -> string` — The template's name, "" when unknown.
 - `Variant { get; } -> string?` — The id of the `CreatureVariant` the server applied to it, null without one.
 
-## CreatureModels `upcoming` — Which model each living creature is drawn with, on the server and on every player's game.
+## CreatureModels `0.2.74` — Which model each living creature is drawn with, on the server and on every player's game.
 - `static Available { get; } -> bool` — Whether a creature's model can be changed (or, on a dedicated server, chosen for the players).
 - `const Capability = "visuals.creature_model" -> string` — The capability that says a creature's model can be changed on this build.
 - `static TryGet(EntityId creature, out CreatureModelInfo info) -> bool` — The creature's look in this game, also for one nobody changed (then `CreatureModelInfo.Model` is its template's own).
 
-## CreatureModelState `upcoming` — Where a creature's look stands in this game.
+## CreatureModelState `0.2.74` — Where a creature's look stands in this game.
 enum: Own, Loading, Chosen, Refused
 
-## CreatureModelStates `upcoming` — Display names of `CreatureModelState` values.
+## CreatureModelStates `0.2.74` — Display names of `CreatureModelState` values.
 - `static DisplayName(CreatureModelState state) -> string` — A readable name of `state`, never null or empty.
 
-## ModelColors `upcoming` — Colour and glow of one creature's own model (`Visuals.SetModelColors`).
+## ModelColors `0.2.74` — Colour and glow of one creature's own model (`Visuals.SetModelColors`).
 - `Duration { get; init; } -> TimeSpan?` — How long they stay; null (the default) until cleared.
 - `FadeSeconds { get; init; } -> float` — Seconds each client takes from what it shows to these colours, 0 to 60.
 - `Glow { get; init; } -> Color` — Multiplies the light the model's materials give off (their emissive).
@@ -53,7 +53,7 @@ enum: Own, Loading, Chosen, Refused
 - `Pulse { get; init; } -> ModelPulse?` — A beat of the glow that each client works out by itself; null (the default): steady.
 - `Tint { get; init; } -> Color` — Multiplies the model's colour.
 
-## ModelPulse `upcoming` — A beat of the glow (`ModelColors.Pulse`): it swells and falls between all of `ModelColors.Glow` and `Low` of it, once every `Seconds`.
+## ModelPulse `0.2.74` — A beat of the glow (`ModelColors.Pulse`): it swells and falls between all of `ModelColors.Glow` and `Low` of it, once every `Seconds`.
 - `ModelPulse()`
 - `ModelPulse(float Low, float Seconds)`
 - `Low { get; init; } -> float` — The share of the glow at the bottom, 0 to 1.
@@ -85,7 +85,7 @@ enum: Spread, Fade
 - `Mine { get; init; } -> bool` — The mod whose code reads set it, on a joined client too: this is the layer `Visuals.OverlayOf` answers for its key.
 - `Mod { get; init; } -> string` — The id of the mod that set it.
 
-## ShownModelColors `upcoming` — What one creature is shown with (`Visuals.ModelColorsOf`).
+## ShownModelColors `0.2.74` — What one creature is shown with (`Visuals.ModelColorsOf`).
 - `Colors { get; init; } -> ModelColors` — The colours that show.
 - `Mine { get; init; } -> bool` — True when they are the calling mod's; false when another mod's show, and always on a joined client.
 
@@ -129,7 +129,7 @@ enum: None, ApplyWhenEmpty, ClearDye, PreserveAnimationSets
 - `static ClearLocalHeldGlowPreview() -> void` `0.2.65` — Clears the calling mod's client-only local held-weapon glow preview on the local player, revealing any underlying...
 - `static ClearLocalOverlayPreview(string key = "") -> void` `upcoming` — Takes this mod's preview with `key` off the local player.
 - `static ClearLocalPreview(VisualSlot slot) -> void` — Clears the calling mod's client-only local preview override for `slot` on the local player, revealing any underlying...
-- `static ClearModelColors(EntityId entity, float fadeSeconds = 0) -> void` `upcoming` — Ends the calling mod's colours on `entity`.
+- `static ClearModelColors(EntityId entity, float fadeSeconds = 0) -> void` `0.2.74` — Ends the calling mod's colours on `entity`.
 - `static ClearOverlay(EntityId entity, string key = "", float fadeTime = 0) -> bool` `upcoming` — Takes this mod's layer with `key` off `entity`, at once or fading to nothing over `fadeTime` seconds.
 - `static ClearOverlays(EntityId entity, float fadeTime = 0) -> bool` `upcoming` — Takes every layer this mod put on `entity` off, as `Visuals.ClearOverlay` does one.
 - `static ColorsAvailable { get; } -> bool` `0.2.54` — True when tint colours (`Visuals.ColorsCapability`) are available in this process.
@@ -145,9 +145,9 @@ enum: None, ApplyWhenEmpty, ClearDye, PreserveAnimationSets
 - `static HeldGlowChanged -> Action<EntityId, WeaponGlow?>?` `0.2.65` — Raised on the server tick thread when the winning server-authoritative held-weapon glow on an entity changes (from...
 - `static ItemColors(ItemInstanceRef item) -> VisualColors?` `0.2.54` — The tint colours kept on `item` (`Visuals.SetItemColors`), or null when it has none.
 - `static LocalOverlayPreview(string key = "") -> OverlayLayer?` `upcoming` — This mod's preview with `key` on the local player, or null.
-- `static ModelColorsAvailable { get; } -> bool` `upcoming` — True when model colours (`Visuals.ModelColorsCapability`) are available in this process.
-- `const ModelColorsCapability = "visuals.model_colors" -> string` `upcoming` — Capability row for `Visuals.SetModelColors`: on servers (dedicated ones too), which keep the colours and send them...
-- `static ModelColorsOf(EntityId entity) -> ShownModelColors?` `upcoming` — The colours that show on `entity` now, and whether they are the calling mod's; null when it is drawn as the game...
+- `static ModelColorsAvailable { get; } -> bool` `0.2.74` — True when model colours (`Visuals.ModelColorsCapability`) are available in this process.
+- `const ModelColorsCapability = "visuals.model_colors" -> string` `0.2.74` — Capability row for `Visuals.SetModelColors`: on servers (dedicated ones too), which keep the colours and send them...
+- `static ModelColorsOf(EntityId entity) -> ShownModelColors?` `0.2.74` — The colours that show on `entity` now, and whether they are the calling mod's; null when it is drawn as the game...
 - `static OverlayAvailable { get; } -> bool` `upcoming` — True when whole-character overlays (`Visuals.OverlayCapability`) are available in this process.
 - `const OverlayCapability = "visuals.overlay" -> string` `upcoming` — Capability row for whole-character overlays (`Visuals.SetOverlay`): on a server (a dedicated server too) they are...
 - `static OverlayOf(EntityId entity, string key = "") -> OverlayState?` `upcoming` — This mod's layer with `key` on `entity`, or null.
@@ -161,7 +161,7 @@ enum: None, ApplyWhenEmpty, ClearDye, PreserveAnimationSets
 - `static SetLocalOverlayPreview(OverlayLayer layer) -> void` `upcoming` — Shows a layer on the local player on this client only (a try-on): it takes the place of this mod's layer with the...
 - `static SetLocalPreview(VisualOverride entry) -> void` — Sets or clears a client-only local preview override for one slot on the local player.
 - `static SetLocalPreview(ReadOnlySpan<VisualOverride> entries) -> void` — Atomically sets or clears a batch of client-only local preview overrides on the local player.
-- `static SetModelColors(EntityId entity, ModelColors colors) -> void` `upcoming` — Gives one creature's own model a colour and glow of its own, for every player with this Kiln; a game without Kiln...
+- `static SetModelColors(EntityId entity, ModelColors colors) -> void` `0.2.74` — Gives one creature's own model a colour and glow of its own, for every player with this Kiln; a game without Kiln...
 - `static SetOverlay(EntityId entity, OverlayLayer layer) -> void` `upcoming` — Draws a mod's own image (or a colour) over everything one character wears and holds: blood, mud, ash, snow.
 - `const SyncCapability = "visuals.sync" -> string` — Capability row for server-to-client visual synchronization (`kiln:visuals` v1).
 - `static TryGetModelBounds(GameModelRef model, out Vector3 min, out Vector3 max) -> bool` `0.2.63` — Reads the local bounding box of a prop template's model or an item's icon model before placement.
