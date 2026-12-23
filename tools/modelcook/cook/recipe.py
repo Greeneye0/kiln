@@ -114,6 +114,11 @@ def _stem_of(st):
     return st.get("stem") or st.get("name") or Path(st["gltf"]).stem
 
 
+def _on_own_skeleton(st):
+    """A model step on a skeleton of the mod's own: one a body of the mod can have, which Kiln.Blocks defines on a dedicated server too."""
+    return st.get("op") == "model" and isinstance(st.get("skeleton"), str) and not st["skeleton"].startswith("@")
+
+
 def _resolve(ref, inputs):
     if isinstance(ref, str) and ref.startswith("@"):
         if ref[1:] not in inputs:
@@ -311,6 +316,11 @@ def needs_cook(path, given=None):
         # a server's cook of 0.2.0-dev.26: it marked the models' entries in assets.json, which made the server's copy another mod than the
         # players'. This cook takes the marks out
         return True
+    if r.get("game", {}).get("side") == "server":
+        # a server's cook before 0.2.0-dev.33.28 wrote no side file of the models it skips, and no creature on one of them could be defined there
+        said = {s.get("step"): s for s in r.get("steps", [])}
+        if any(_on_own_skeleton(st) and "sidecar" not in said.get(i, {}) for i, st in own_steps(doc)):
+            return True
     # A new file can take precedence over a previous block and change the vertex format
     # even if every recorded source still matches. A glTF's own blocks are outputs.
     sources = r.get("sources", {})
@@ -715,6 +725,9 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                     guid, mode = S.model_identity(_model_guid(doc, st, inputs, p), inputs[base_id]["guid"] if base_id else None, st.get("mode"))
                     step["skipped"] = (S.model_entries(guid, mode, f"{out}/{stem}.bin", f"{out}/{stem}.blob"),
                                        {"op": op, "step": i, "name": st.get("name") or stem, "guid": guid, "ok": True, "skipped": SKIPPED, "warnings": from_gltf})
+                    if _on_own_skeleton(st):  # a body of the mod may have it: what Kiln.Blocks reads of it, which both sides have to agree on
+                        step["side"] = ((gl, guid, st.get("name") or Path(gl[0]).stem, _target(doc, st, inputs, k, t, base_dir, p)),
+                                        dict(attach=st.get("attach"), physics=physics.get(model_file)))
                 else:
                     base_guid = inputs[base_id]["guid"] if base_id else None
                     kwargs = dict(guid=_model_guid(doc, st, inputs, p), mode=st.get("mode"), name=st.get("name"), material=material,
@@ -733,12 +746,17 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     except Exception as e:
         unreadable = e
 
+    boxes = RU.Shared()  # a server's: one mesh's box for all its looks
     for step, made in _make_models(k, t, plan, jobs, say, sidecars):
         i, op, st, deferred = step["i"], step["op"], step["st"], step["deferred"]
         if made is None:  # a model step on a dedicated server
             generated, said = step["skipped"]
             entries.extend(generated)
             reports.append(said)
+            if "side" in step:
+                args, kwargs = step["side"]
+                said["sidecar"] = f"{out}/{_stem_of(st)}.model.json"
+                files[said["sidecar"]] = S.server_side(k, t, *args, shared=boxes, sources=sidecars, **kwargs)
             if deferred:
                 deferred_files.update(e["file"] for e in generated)
             else:
