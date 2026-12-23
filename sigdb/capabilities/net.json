@@ -240,7 +240,7 @@
             "net/SendLoginResult",
             "net/SessionKickMachine"
           ],
-          "at": "managed/services/Kiln.Network/Admission.cs:506-555"
+          "at": "managed/services/Kiln.Network/Admission.cs:519-568"
         }
       ],
       "api": [
@@ -251,9 +251,9 @@
         "NetAdmission.SetMandatoryProtocol"
       ],
       "evidence": [
-        "managed/services/Kiln.Network/Admission.cs:96-126",
-        "managed/services/Kiln.Network/Admission.cs:229-245",
-        "managed/services/Kiln.Network/Admission.cs:506-555"
+        "managed/services/Kiln.Network/Admission.cs:97-127",
+        "managed/services/Kiln.Network/Admission.cs:231-247",
+        "managed/services/Kiln.Network/Admission.cs:519-568"
       ],
       "confidence": "checked"
     },
@@ -565,7 +565,7 @@
           "via": [
             "net/MachineLogin"
           ],
-          "at": "managed/services/Kiln.Network/Admission.cs:671-679"
+          "at": "managed/services/Kiln.Network/Admission.cs:693-701"
         }
       ],
       "api": [
@@ -574,8 +574,8 @@
         "NetAdmission.HoldJoins"
       ],
       "evidence": [
-        "managed/services/Kiln.Network/Admission.cs:96-126",
-        "managed/services/Kiln.Network/Admission.cs:671-679",
+        "managed/services/Kiln.Network/Admission.cs:97-127",
+        "managed/services/Kiln.Network/Admission.cs:693-701",
         "native/services/net/net.cpp:1870-1877"
       ],
       "confidence": "checked"
@@ -1037,7 +1037,7 @@
             "net/SendLoginResult",
             "net/SessionKickMachine"
           ],
-          "at": "managed/services/Kiln.Network/Engine.cs:1259"
+          "at": "managed/services/Kiln.Network/Engine.cs:1268"
         }
       ],
       "api": [
@@ -1049,7 +1049,7 @@
         "managed/services/Kiln.Network/PlayerGate.cs:22-71",
         "managed/services/Kiln.Network/Network.cs:619",
         "managed/services/Kiln.Players/PlayerAdmin.cs:259",
-        "managed/services/Kiln.Network/Engine.cs:1259"
+        "managed/services/Kiln.Network/Engine.cs:1268"
       ],
       "confidence": "checked"
     }
