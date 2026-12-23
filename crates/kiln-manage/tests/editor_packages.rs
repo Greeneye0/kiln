@@ -659,6 +659,37 @@ fn the_mods_own_files_give_the_attach_point_before_a_cook() {
     }
 }
 
+/// Cooked files taken from a copy of the mod with another id carry that id's GUIDs: they fit none of this mod's looks, and
+/// `problems` says so. A cooked model no look uses says nothing, whatever its GUID.
+#[test]
+fn cooked_files_of_another_mod_id_are_named_in_problems() {
+    for how in [As::Folder, As::Package] {
+        let s = setup(&format!("other-id-{how:?}"), PathMode::Copy);
+        let mut files = mod_files("1.0.0");
+        replace(&mut files, "blocks/races.json", r#""attach":"Head""#, r#""like":"x""#);
+        files.insert("models/sword.glb".into(), glb(&json!({ "asset": { "version": "2.0" } })));
+        let theirs = modded_looks::derive_guid("old-pack", "model", "models/hat");
+        let ours = modded_looks::derive_guid(ID, "model", "models/hat");
+        let side = |name: &str, guid: &str| json!({ "guid": guid, "name": name, "attach": "Head" }).to_string().into_bytes();
+        files.insert("assets/cooked/models_hat.model.json".into(), side("models/hat", &theirs));
+        files.insert("assets/cooked/models_sword.model.json".into(), side("models/sword", "71111111-2222-3333-4444-555555555555"));
+        let at = s.game.path.join("kiln/mods");
+        lay(&files, &at, how);
+        report(&s.game.path);
+        let (_, _, seen) = build(&s, Some(&s.game));
+        assert_eq!(look(&seen, "hat")["model"]["attach"], Value::Null, "{how:?}");
+        let problems = seen.looks["problems"].as_array().unwrap();
+        assert_eq!(problems.len(), 1, "{how:?}: {problems:?}");
+        let p = problems[0].as_str().unwrap();
+        assert!(p.contains("models/hat") && p.contains(&theirs) && p.contains(&ours), "{how:?}: {p}");
+        // cooked for this id
+        files.insert("assets/cooked/models_hat.model.json".into(), side("models/hat", &ours));
+        lay(&files, &at, how);
+        let (_, _, seen) = build(&s, Some(&s.game));
+        assert_eq!((&look(&seen, "hat")["model"]["attach"], &seen.looks["problems"]), (&json!("Head"), &json!([])), "{how:?}");
+    }
+}
+
 /// Kiln writes a mod's report two folders above the folder or package it loads (`BlocksBridge.BlockReportFile`): the
 /// game's `kiln/data` only for a drop-in. A mod loaded from the Library or from the game's profile copy has it there, and it
 /// wins over what an earlier drop-in of the mod left in the game's folder.
