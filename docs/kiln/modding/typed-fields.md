@@ -192,8 +192,8 @@ enumeration throws `InvalidOperationException`. Handle that failure around the l
 can still be empty. See [resource listing](../services/assets.md#c-mods).
 
 **Writes are claims.** A write keeps the resource's size: it changes numbers, enums, flags, bools, GUIDs and references, and it does
-not make text or lists longer or shorter. The game gets the resource with your value in it (copy-on-write: its own bytes are never
-touched). The value is checked first; one that does not fit throws and changes nothing.
+not make text or lists longer or shorter. Your value goes into the bytes the game reads, and Kiln keeps what stood there. The value is
+checked first; one that does not fit throws and changes nothing.
 ```csharp
 var result = sword.Set("maxStackSize", 5);          // a result, not an exception, when another mod has the field
 if (!result.Ok) Log.Warn(result.Message);
@@ -210,10 +210,10 @@ sword.Restore("maxStackSize");                      // the original comes back; 
   `InvalidOperationException` with that message, as for any refusal.
 - A resource **a mod registered** (`Assets.Register`, `assets.json`), yours or another mod's, is changed the same way, once it is
   registered. When that mod is reloaded, or loaded again for the next world a client hosts, the changes go onto the bytes it
-  registers then. Other bytes it registers at any other time are hidden until every field claim on the resource is given back. When
-  the mod is unloaded, the resource is gone: a write answers `OverrideStatus.Unavailable` and logs a warning with the mod, the
-  resource and the field (the indexer logs it too and does not throw), and what was changed before holds again when the resource is
-  back.
+  registers then. Other bytes it registers at any other time are served without the changes, and a write is refused, until every field
+  claim on the resource is given back. When the mod is unloaded, the resource is gone: a write answers `OverrideStatus.Unavailable`
+  and logs a warning with the mod, the resource and the field (the indexer logs it too and does not throw), and what was changed
+  before holds again when the resource is back.
 - `Overrides.Active` lists every claim in force. `sword.HeldBy("path")` says who has a field. `sword.Original("path")` reads what the
   game had before any change (what it serves, or served when the first change was made, data packs' rules included).
 - **Data rules on the same resource** (a data pack's change of it, a list a pack made longer): a field you set before the world
@@ -234,10 +234,10 @@ sword.Restore("maxStackSize");                      // the original comes back; 
 - A number is written in one piece wherever it lies at a multiple of its size, so a game thread that reads it meanwhile gets the old
   or the new one. A GUID is written in two pieces or more, as data rules write it: a read at that very moment can see a part of each.
 - Don't mix field writes with `Assets.Override` of the same resource. The first field write takes what is served then (that override
-  included) as the original. If the override is replaced or removed later while a world runs, the fields you set stay with the bytes
-  they were set on, and a new write is refused until the next world starts. A whole-resource override that is put while a world runs
-  counts from the next world on for creature templates and other data the game reads when a world starts
-  ([assets.md](../services/assets.md)).
+  included) as the original. If the override is replaced or removed later, the fields you set stay with the bytes they were set on: a
+  world that runs keeps them, a new write is refused, and the next world runs without them (kiln.log says so) until your mod is loaded
+  again. A whole-resource override that is put while a world runs counts from the next world on for creature templates and other data
+  the game reads when a world starts ([assets.md](../services/assets.md)).
 
 **Reversible changes of any kind.** `Overrides.Claim` gives the same rules to anything you can undo:
 ```csharp

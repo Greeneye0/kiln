@@ -247,7 +247,9 @@ result until that world ends.
 
 - A rule that is added, changed or removed while the world runs works on the edits made before the world and stays under the ones
   made while it runs. A resource with no field edit costs nothing, and an edit costs one write of its field, not a new resource.
-- Giving an edit back brings the rules' value back, or the game's where no rule changes the field.
+- Giving an edit back brings the rules' value back, or the game's where no rule changes the field. A data pack counts its `mul` or
+  `add` once, when the packs are applied: when an edit made before the world goes from under one, the packs are applied again at the
+  next step.
 - At the world's end the rules go and the edits stay in the block, and each edit counts as made before the next world, so the next
   world applies each rule once (a second hosted world, a reload, no restart in between). A dedicated server runs one world: there the
   game's own bytes are put back.
@@ -256,8 +258,10 @@ result until that world ends.
   world. Such an edit is served as a copy of the override with the edit in, composed in the same order, and is written into the
   override's own block when the world ends. An override that was there when the world started is the block the game reads.
 - When another override comes over a resource that has field edits, or the game has the resource at another place in the middle of a
-  world, nothing is written to either block, a new edit is refused and one warning is logged. The edits go on when that override goes,
-  or when the next world starts.
+  world, a new edit is refused and one warning is logged; an edit that is given back still goes out of the block under that override.
+  Edits can be made again when the override goes. The next world reads what is served when it starts: the edits are in it when those
+  are the bytes they were set on (the game's own at a new place, the same override put again). Else that world runs without them, and
+  a warning says so, until the mod that set them is loaded again.
 - A registry entry's base value is the game's own, not the edited one; the value now is the edited one.
 - A creature with a private copy of its settings ([above](#global-edits-vs-one-creature)) sees a field edit when a data rule's change
   would reach it: when kiln.creatures copies the template again.
@@ -287,7 +291,7 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
 "templates": { "add": [ { "guid": "6b1e0c52-93a4-4f7e-b2d8-1c5a7e9f3d40", "name": "Kiln_Elite_Vukah",
                           "base": "Enemy_Vukah_Melee", "fields": { "Level.dataStorage[0]": 20 } } ] }
 ```
-- A clone starts from the game's original, not from what other mods changed; a mod that wants another mod's values states them. A clone of a clone takes the definitions before it, oldest first, then its own.
+- A clone starts from the game's original, not from what other mods' data rules changed (a [field edit in code](#field-edits-and-data-rules-on-one-resource) that its base holds when the clone is made comes along); a mod that wants another mod's values states them. A clone of a clone takes the definitions before it, oldest first, then its own.
 - A new template with a fixed GUID (saves and clients find it again; never change a released GUID), a name, a base
   template and field values (any templates path, configs included; adds allowed). Kiln copies the base template's
   resource, serves it through kiln.assets as a new resource, and registers it in the running world with the game's

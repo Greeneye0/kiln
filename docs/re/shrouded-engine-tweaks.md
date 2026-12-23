@@ -64,7 +64,7 @@ is described in the linked lab evidence; it did not rerun the entire historical 
 | `Systems.list/enable/enabled` | `GameSystems.All/Search/SetEnabled`, `/systems`, `/system` | kiln.types runner detour; disabling restricted to two leaf systems, owner scoped | original lab; restrictions host tested |
 | `Systems.profile/stats` | `GameSystems.Profile/Stats`, `/systems top` | kiln.types | lab (236 systems timed) |
 | `Res.get/find/each/types` | `ReflectedResources.Get/All/FindByField`, `Assets.ListResources`, catalogs | kiln.assets `resource_list/resource_data` + reflection | lab (get, find); each/types built |
-| `Res` edits | `ReflectedResource.Set/Restore`, copy-on-write overrides and claims | in-place write, page protection lifted for the bytes | built |
+| `Res` edits | `ReflectedResource.Set/Restore`, claims, written in place since 1.0 | in-place write, page protection lifted for the bytes | built |
 | `Res.text`, English names | `Texts.Get/GetPlain` (`Kiln.Content`), item/template catalogs | item/template English names; arbitrary tags need a locally generated client text catalog | catalog absent: unavailable/nil; no server-only arbitrary-text source |
 | `GameOptions.machine/user/dump` | none | missing ("game options not found yet") | missing (client only) |
 | `Tick.add`, `onUpdate` | `Context.Tick.Pre/Post` | Kiln Pre tick (server), UI tick (menu) | lab |
@@ -168,7 +168,7 @@ checks. A wired API or a tested view-model does not prove a window rendered or a
 | SET feature | Kiln equivalent | State |
 |---|---|---|
 | Component access, type/field/enum/default enumeration | `Reflected.Component/All`, `GameTypes`, `GameType.Defaults`, checked `ReflectedValue` setter | implemented; host tests and historical server checks |
-| Resources and field edits | `ReflectedResources.Get/All/FindByField`, `Assets.Reflect`, `ReflectedResource.Set/Restore`, `Overrides` | implemented; copy-on-write instead of SET's in-place pokes; C# unit tests |
+| Resources and field edits | `ReflectedResources.Get/All/FindByField`, `Assets.Reflect`, `ReflectedResource.Set/Restore`, `Overrides` | implemented; since 1.0 written in place as SET does, under or over the data rules and with the original kept; C# unit tests and native host tests |
 | Item/template English names | item/template catalogs, `Items.Lookup` | implemented in kiln-set |
 | Arbitrary English loca tags | `Texts.Get/GetPlain`, SET `Res.text` | partial: needs the locally generated client catalog; absent catalog is unavailable |
 | Systems and profiling | `GameSystems.All/SetEnabled/Profile/Stats` | implemented; only two leaf systems may be disabled; owner cleanup |
