@@ -461,7 +461,8 @@ bool ensure_info(Def& d, uintptr_t world, const std::string& base_name) {
             return false;
         }
         if (count + 1 > cap) {
-            d.state = "error", d.problem = "the world's template table is full (" + std::to_string(count) + " of " + std::to_string(cap) + ")";
+            d.state = "error", d.problem = "the world's template table is full (" + std::to_string(count) + " of " + std::to_string(cap) + ")" +
+                                           (g_creature_users ? g_creature_users(world, KILN_GD_TEMPLATES) : std::string());
             return false;
         }
         std::string span_err;
@@ -3381,6 +3382,12 @@ QuietPoint::~QuietPoint() {
     g_quiet_world = prev_;
     g_quiet_id = prev_id_;
     --g_quiet_depth;
+}
+
+void creature_defs(std::map<std::array<uint8_t, 16>, CreatureDef>* templates) {
+    std::lock_guard lock(g_mu);
+    for (const Def& d : g_defs)
+        if (d.section == KILN_GD_TEMPLATES) templates->emplace(guid_key(d.guid), CreatureDef{d.mod, owner_label(d.owner) == "server sync"});
 }
 
 void clones_boot() {

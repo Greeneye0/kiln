@@ -16,12 +16,14 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "content.h"
+#include "creature_room.h"
 #include "nlohmann/json.hpp"
 #include "services/kiln_gamedata.h"
 #include "services/kiln_types.h"
@@ -417,6 +419,24 @@ bool gd_ready();         // kiln.gamedata's registries are built for the current
 // A buff's GUID (buffTypeId = FNV-1a of it): a clone's, or one the game data references. false: not known.
 bool buff_guid(uint32_t id, uint8_t out[16]);
 void buff_guid_note(const uint8_t g[16]);  // a BuffTypeReference seen in the game data (configs_scan)
+
+// ---- the room left for creatures (gamedata_creature_room.cpp, creature_room.h; 0.2.0-dev.33.28) -------------------
+struct CreatureDef {
+    std::string mod;           // the owning mod ("": not known)
+    bool from_server = false;  // the content sync's: a server's definition on a joined client
+};
+// Every template definition of this process, by GUID (gamedata_clones.cpp, its own lock).
+void creature_defs(std::map<std::array<uint8_t, 16>, CreatureDef>* templates);
+// What this start's other loaders added, from their change journals: new templates by GUID text -> package ("" for a write
+// of no package). The answer says how far those records go (registry/stage_service.cpp).
+room::Record loader_additions(std::map<std::string, std::string>* templates);
+void creature_room_boot();
+void creature_room_tick(uint64_t step);
+void creature_room_reset();
+void creature_budget(uint32_t section, KilnCapacityInfo* out);  // out->size checked by the caller
+// What a refusal of a full table adds: how many each mod uses. Set by creature_room_boot; unset, a refusal says its own words
+// alone.
+inline std::string (*g_creature_users)(uintptr_t world, uint32_t section) = nullptr;
 
 // ---- status / misc ----------------------------------------------------------------------------------------------
 std::string status_json();

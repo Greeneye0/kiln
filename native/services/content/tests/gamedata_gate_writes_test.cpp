@@ -186,6 +186,10 @@ void clones_boot() {}
 void clones_tick(uint64_t) {}
 void clones_world_ready(uintptr_t, uint32_t) {}
 void clones_world_reset() {}
+void creature_room_boot() {}
+void creature_room_tick(uint64_t) {}
+void creature_room_reset() {}
+void creature_budget(uint32_t, KilnCapacityInfo*) {}
 void clones_owner_revoked(KilnOwner) {}
 void configs_build() {}
 gjson configs_json() { return gjson::array(); }
