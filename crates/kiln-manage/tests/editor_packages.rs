@@ -96,9 +96,13 @@ fn mod_files(version: &str) -> BTreeMap<String, Vec<u8>> {
 
 /// The block report Kiln.Blocks writes when the game has loaded the mod.
 fn report(game: &Path) {
+    report_at(&modded_looks::report_path(game, ID));
+}
+
+fn report_at(at: &Path) {
     let model = |p: &str| modded_looks::derive_guid(ID, "model", p);
     let item = |guid: &str, name: &str| json!([{ "guid": guid, "name": name }]);
-    put(&modded_looks::report_path(game, ID), &serde_json::to_vec(&json!({ "format": 1, "mod": ID, "blocks": {
+    put(at, &serde_json::to_vec(&json!({ "format": 1, "mod": ID, "blocks": {
         "brow": { "items": item("41111111-2222-3333-4444-555555555555", "Race_Brow"), "bodyLook": "hair",
             "worn": { "model": model("models/brow") } },
         "ears": { "items": item("51111111-2222-3333-4444-555555555555", "Race_Ears"), "bodyPart": "Ears",
@@ -652,6 +656,29 @@ fn the_mods_own_files_give_the_attach_point_before_a_cook() {
         let _ = std::fs::remove_dir_all(at.join(ID));
         lay(&files, &at, how);
         assert_eq!(look(&build(&s, Some(&s.game)).2, "hat")["model"]["attach"], "HandL", "{how:?}: a look in code");
+    }
+}
+
+/// Kiln writes a mod's report two folders above the folder or package it loads (`BlocksBridge.BlockReportFile`): the
+/// game's `kiln/data` only for a drop-in. A mod loaded from the Library or from the game's profile copy has it there, and it
+/// wins over what an earlier drop-in of the mod left in the game's folder.
+#[test]
+fn a_report_is_found_where_the_game_writes_it() {
+    for (how, mode) in [(As::Folder, PathMode::Native), (As::Package, PathMode::Native), (As::Folder, PathMode::Copy), (As::Package, PathMode::Copy)] {
+        let tag = format!("report-{how:?}-{mode:?}");
+        let s = setup(&tag, mode);
+        let source = lay(&mod_files("1.0.0"), &s.root.join("download"), how);
+        quick::add_with(&s.dirs, &s.game, &[source], false, &mut NoProgress).unwrap();
+        put(&modded_looks::report_path(&s.game.path, ID), br#"{ "format": 1, "blocks": {} }"#);
+        let (inp, _, seen) = build(&s, Some(&s.game));
+        assert_eq!(seen.looks["items"], json!([]), "{tag}: the old report has none");
+        let loaded = &inp.mods[0].dir;
+        assert_eq!(loaded.extension().is_some_and(|x| x == "kiln"), how == As::Package, "{tag}: {loaded:?}");
+        report_at(&loaded.parent().unwrap().parent().unwrap().join("data/blocks").join(format!("{ID}.json")));
+        assert!(!modded::current(&modded::collect_inputs(&s.dirs, Some(&s.game)), &s.art), "{tag}: the game has loaded the mod");
+        let (inp, info, seen) = build(&s, Some(&s.game));
+        assert_eq!(inp.mods.len(), 1, "{tag}: the report's folder is no mod: {:?}", inp.mods);
+        assert_whole(&info, &seen, &tag);
     }
 }
 
