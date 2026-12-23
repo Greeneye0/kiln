@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // gate: binder hooks (Greeneye's code finder reads live code behind other hooks: a raw view of code, never a write)
 // Included by hot.cpp and the host test, with TextSection, ImageSpan, ReadOriginalCode, ReadKilnCode, ReadLive,
-// ReadPointer, CurrentNotes (start_notes.h) and jumppatch available.
+// ReadPointer, CurrentNotes (start_notes.h), rare_byte.h and jumppatch available.
 uint8_t* g_text = nullptr;
 size_t g_textSize = 0;
 std::once_flag g_canonicalOnce;
 std::vector<uint8_t> g_canonical; // .text as it was before our hooks (made on first find)
+rare::Counts g_byteCounts{};      // how often each byte is in g_canonical (made with it)
 bool g_codeFromFile = false;  // the exe file's code (read by the plugin, or Kiln's view of it), else a live snapshot
 bool g_codeFromKiln = false;  // the file's code came from Kiln's view: the plugin's own read failed (g_codeNote)
 std::string g_codeNote;       // why the plugin's own read of the exe failed (and Kiln's view, when that failed too)
@@ -71,6 +72,7 @@ void PrepareCode()
             g_canonical.resize(g_textSize);
             ReadLive(g_text, g_canonical.data(), g_textSize);
         }
+        g_byteCounts = rare::Count(g_canonical.data(), g_canonical.size());
     });
 }
 
@@ -90,19 +92,9 @@ uint8_t* FindCode(const char* pattern, void* module)
     const uint8_t* text = g_canonical.data();
     const size_t size = g_canonical.size(), n = pat.size();
     if (!n || n > size || pat[0] < 0) return nullptr;
-    const uint8_t first = static_cast<uint8_t>(pat[0]);
-    const uint8_t* found = nullptr;
-    for (size_t offset = 0; offset <= size - n;) {
-        const auto* p = static_cast<const uint8_t*>(memchr(text + offset, first, size - n - offset + 1));
-        if (!p) break;
-        offset = static_cast<size_t>(p - text) + 1;
-        size_t k = 1;
-        while (k < n && (pat[k] < 0 || p[k] == pat[k])) ++k;
-        if (k == n) {
-            if (found) return nullptr;
-            found = p;
-        }
-    }
+    bool more = false;
+    const uint8_t* found = rare::FindOnly(text, size, pat, g_byteCounts, &more);
+    if (more) return nullptr;
     if (!found && !g_codeFromFile)
         found = jumppatch::FindBehindHook(g_canonical.data(), size, pat.data(), n);
     return found ? g_text + (found - text) : nullptr;
@@ -111,8 +103,10 @@ uint8_t* FindCode(const char* pattern, void* module)
 // host->find: FindCode, noted for the starting mod's line in kiln.log.
 uint8_t* Find(const char* pattern, void* module)
 {
+    const auto begin = std::chrono::steady_clock::now();
     uint8_t* found = FindCode(pattern, module);
-    if (StartNotes* notes = CurrentNotes()) notes->Find(pattern, found != nullptr);
+    if (StartNotes* notes = CurrentNotes())
+        notes->Find(pattern, found != nullptr, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
     return found;
 }
 

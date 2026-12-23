@@ -30,7 +30,7 @@ failed=0
 "$out/bridge_tsan_test" || failed=1
 "$out/menu_revoke_test" || failed=1
 "$out/map_layers_bridge_test" || failed=1
-for scenario in plain short-hook r11-hook rel32-hook indirect-hook indirect-slot unreadable-slot inside-image-slot inside-pattern mixed-patches duplicate unreadable mismatch truncated fallback-hook changed-file live-patch read-fault allocation-failure zero-tail raw-tail relocations read-plain read-hooked read-later read-first read-dense read-notes kiln-view kiln-view-none; do
+for scenario in plain short-hook r11-hook rel32-hook indirect-hook indirect-slot unreadable-slot inside-image-slot inside-pattern mixed-patches duplicate unreadable mismatch truncated fallback-hook changed-file live-patch read-fault allocation-failure zero-tail raw-tail relocations read-plain read-hooked read-later read-first read-dense read-notes kiln-view kiln-view-none search-same; do
     "$out/find_code_test" "$scenario" || failed=1
 done
 exit "$failed"

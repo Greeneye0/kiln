@@ -53,7 +53,8 @@ and never over a file already kept for that mod). In copy mode, with a core that
 copy is kept under `kiln/profiles/`.
 
 `kiln/logs/kiln.log` has one line per mod, for example
-`[greeneye] Find 1.4 (folder): started (active generation 1 (0 ms))`. The lines a mod sends through `host->log` appear
+`[greeneye] Find 1.4 (folder): started (active generation 1 (31 ms, 12 finds in 8 ms))`: how long its start took, and how
+much of that `host->find` took to look for its signatures in the game's code. The lines a mod sends through `host->log` appear
 as `[greeneye:<id>] ...`, and in `kiln/logs/greeneye-loader.log` (the file Greeneye's bug reports ask for). Many mods
 write their own log in their folder instead (The Worst Map Mod's `unlock_map_markers.log` says which code sites it
 found and patched): the launcher's support report (Logs > Save report) carries each Greeneye mod's `*.log` and

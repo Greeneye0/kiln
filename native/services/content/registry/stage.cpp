@@ -269,6 +269,8 @@ class Inventory final : public model::Source {
     }
     bool count(const model::Place& p, size_t* n, std::string* why) override { return in_.count(p, n, why); }
     bool member(const model::Place& p, const std::string& path, json* out, std::string* why) override { return in_.member(p, path, out, why); }
+    bool has_member(const model::Place& p, const std::string& path, std::string* why) override { return in_.has_member(p, path, why); }
+    bool list_size(const model::Place& p, const std::string& path, size_t* n, std::string* why) override { return in_.list_size(p, path, n, why); }
     std::string digest() override { return in_.digest(); }
     std::vector<std::pair<KilnAssetKey, std::string>> keys_read() const override { return in_.keys_read(); }
     bool touch(const KilnAssetKey& key, const std::string& type, std::string* why) override { return in_.touch(key, type, why); }

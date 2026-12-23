@@ -30,8 +30,8 @@ public:
         : begin_(reinterpret_cast<uintptr_t>(data)), size_(size), also_(also), previous_(active_) {
         active_ = data ? this : nullptr;
     }
-    explicit ResourceReadScope(Span s)
-        : begin_(s.begin), size_(s.size), previous_(active_) {
+    explicit ResourceReadScope(Span s, Also also = nullptr)
+        : begin_(s.begin), size_(s.size), also_(also), previous_(active_) {
         active_ = s.begin ? this : nullptr;
     }
     ~ResourceReadScope() { active_ = previous_; }
