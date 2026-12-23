@@ -26,6 +26,10 @@ struct Seen {
     /// also to a window that is hidden or in the tray and polls nothing (its notification: crate::notify), once the exe
     /// has settled ([`EXE_SETTLE`]) and Steam no longer changes the game's files.
     exe: Option<SystemTime>,
+    /// The game's profile file and Kiln's install record: a change, whoever wrote it, wakes the background cook
+    /// (commands::cook_ahead: a mod is cooked when it is installed).
+    profile: Option<SystemTime>,
+    receipt: Option<SystemTime>,
 }
 
 /// (review, 0.2.0-dev.32.9) How long the game's exe stays as it is before its build is looked at: a Steam update or a
@@ -303,6 +307,8 @@ pub fn start(app: AppHandle) {
                         native: mtime(&g.path.join(gp::NATIVE_JSON)),
                         progress: mtime(&g.path.join(kiln_manage::start_progress::PROGRESS_JSON)),
                         exe: mtime(&g.path.join(&g.exe)),
+                        profile: mtime(&g.path.join(gp::PROFILE)),
+                        receipt: mtime(&g.path.join(gp::RECEIPT)),
                     };
                     crate::commands::launch::observe_stop(g, now.pid);
                     // Rich Presence follows the game from here (its own thread does the rest: never in this loop)
@@ -312,7 +318,14 @@ pub fn start(app: AppHandle) {
                     }
                     // a start this launcher tracks keeps to its deadlines whatever a window does
                     crate::commands::launch::prune(&g.id, now.pid.is_some());
-                    let Some(before) = seen.insert(g.id.clone(), now.clone()) else { continue };
+                    let cook = |g: &str| crate::commands::cook_ahead::cook_ahead(&crate::commands::app::Sink::from(&app), g);
+                    let Some(before) = seen.insert(g.id.clone(), now.clone()) else {
+                        cook(&g.id); // the launcher's start, or a game new to it
+                        continue;
+                    };
+                    if before.profile != now.profile || before.receipt != now.receipt {
+                        cook(&g.id);
+                    }
                     // the exe changed: its build is looked at once it has settled and Steam is done (a verify that
                     // rewrites the same exe gives the same hash: the same build, nothing new to say)
                     if before.exe != now.exe && now.exe.is_some() {
@@ -321,6 +334,7 @@ pub fn start(app: AppHandle) {
                     if exe_changed.get(&g.id).is_some_and(|t| t.elapsed() >= EXE_SETTLE) && !steam_updating(g) {
                         exe_changed.remove(&g.id);
                         emit_game(&app, &g.id, GameEventKind::Status, now.pid);
+                        cook(&g.id); // a game update makes its mods' cooked files old
                     }
                     if before == now {
                         continue;
@@ -341,7 +355,12 @@ pub fn start(app: AppHandle) {
                         }
                         (Some(_), None) => {
                             copy_back(g);
-                            emit_game(&app, &g.id, GameEventKind::Stopped, None)
+                            emit_game(&app, &g.id, GameEventKind::Stopped, None);
+                            // what waited for this game to end: its own mods, and a mod folder another game shares
+                            crate::commands::cook_ahead::forget_all();
+                            for other in &games {
+                                cook(&other.id);
+                            }
                         }
                         _ => {}
                     }

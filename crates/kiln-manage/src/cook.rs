@@ -82,6 +82,9 @@ pub struct CookOptions {
     pub clean: bool,
     /// How long the tools may take ([`Limits::LAUNCHER`] for the launcher; none for `kiln cook` and `kiln build`).
     pub limits: Limits,
+    /// The tools, and everything they start, run behind what else the computer does: Linux nice 19 and the idle I/O
+    /// class (macOS nice 19), Windows the below-normal priority class. A background cook ([`crate::cook_ahead`]).
+    pub low_priority: bool,
 }
 
 /// Why a strict [`cook_folder`] stopped: `code` is `kiln cook`'s error code.
@@ -237,26 +240,57 @@ fn read_lines(pipe: Box<dyn Read + Send>, err: bool, tx: std::sync::mpsc::SyncSe
 struct Tree {
     #[cfg(windows)]
     job: Option<windows_job::Job>,
+    #[cfg(windows)]
+    low: bool,
     own_group: bool,
 }
 
+/// This process behind everything else: nice 19, on Linux the idle I/O class too, and the end of the launcher ends it
+/// (a tool of a background cook must not go on writing after the launcher closed). What it starts inherits the first two.
+#[cfg(unix)]
+fn lower_priority() {
+    // SAFETY: plain system calls on this process; what they answer is not needed.
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, 0, 19);
+        #[cfg(target_os = "linux")]
+        {
+            const IOPRIO_WHO_PROCESS: libc::c_int = 1;
+            const IOPRIO_IDLE: libc::c_int = 3 << 13;
+            libc::syscall(libc::SYS_ioprio_set, IOPRIO_WHO_PROCESS, 0, IOPRIO_IDLE);
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+        }
+    }
+}
+
 impl Tree {
-    fn prepare(cmd: &mut Command, limited: bool) -> Tree {
+    fn prepare(cmd: &mut Command, limited: bool, low: bool) -> Tree {
         #[cfg(unix)]
         if limited {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
+        #[cfg(unix)]
+        if low {
+            use std::os::unix::process::CommandExt;
+            // SAFETY: only system calls, which are safe between fork and exec.
+            unsafe { cmd.pre_exec(|| {
+                lower_priority();
+                Ok(())
+            }) };
+        }
         #[cfg(windows)]
         if limited {
             use std::os::windows::process::CommandExt;
-            // CREATE_NO_WINDOW (as cooktools sets it) and CREATE_SUSPENDED: resumed once the job holds it (started)
-            cmd.creation_flags(0x0800_0000 | 0x0000_0004);
+            // CREATE_NO_WINDOW (as cooktools sets it) and CREATE_SUSPENDED: resumed once the job holds it (started);
+            // BELOW_NORMAL_PRIORITY_CLASS for a background cook (its job holds what it starts to it too)
+            cmd.creation_flags(0x0800_0000 | 0x0000_0004 | if low { 0x0000_4000 } else { 0 });
         }
-        let _ = cmd;
+        let _ = (cmd, low);
         Tree {
             #[cfg(windows)]
             job: None,
+            #[cfg(windows)]
+            low,
             own_group: limited,
         }
     }
@@ -265,7 +299,7 @@ impl Tree {
     fn started(&mut self, child: &mut Child) -> std::io::Result<()> {
         #[cfg(windows)]
         if self.own_group {
-            match windows_job::Job::for_child(child) {
+            match windows_job::Job::for_child(child, self.low) {
                 Some(job) => self.job = Some(job),
                 None => {
                     let e = std::io::Error::last_os_error();
@@ -306,16 +340,17 @@ mod windows_job {
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next};
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
+        JOB_OBJECT_LIMIT_PRIORITY_CLASS, JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
     };
-    use windows_sys::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
+    use windows_sys::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
 
     /// A job the tool runs in: what it starts runs in it too, and closing the job (or [`Job::terminate`]) ends them all.
     pub struct Job(HANDLE);
 
     impl Job {
-        /// None when the job cannot be made or the process cannot be put into it (`GetLastError` says why).
-        pub fn for_child(child: &std::process::Child) -> Option<Job> {
+        /// None when the job cannot be made or the process cannot be put into it (`GetLastError` says why). `low`: every
+        /// process of it runs below normal priority.
+        pub fn for_child(child: &std::process::Child, low: bool) -> Option<Job> {
             use std::os::windows::io::AsRawHandle;
             // SAFETY: plain Win32 calls on a handle this function owns and on the child's process handle.
             unsafe {
@@ -325,6 +360,10 @@ mod windows_job {
                 }
                 let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
                 info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                if low {
+                    info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PRIORITY_CLASS;
+                    info.BasicLimitInformation.PriorityClass = BELOW_NORMAL_PRIORITY_CLASS;
+                }
                 let set = SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info as *const _ as *const _,
                                                   std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32);
                 if set == 0 || AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) == 0 {
@@ -409,10 +448,10 @@ fn minutes(d: Duration) -> String {
 /// `limit` (the whole run) and `quiet` (no line for that long), until `stop()` says stop. A tool stopped for any of
 /// them is ended with every process it started and reaped; the reason is in [`Ended::stopped`]. A tool that ended
 /// while processes it started still hold its output open gets [`AFTER_EXIT`], then those are stopped too.
-fn run_tool(cmd: &mut Command, limit: Option<Duration>, quiet: Option<Duration>, stop: &dyn Fn() -> bool,
+fn run_tool(cmd: &mut Command, limit: Option<Duration>, quiet: Option<Duration>, low: bool, stop: &dyn Fn() -> bool,
             on_line: &mut dyn FnMut(bool, &str)) -> std::io::Result<Ended> {
     let limited = limit.is_some() || quiet.is_some();
-    let mut tree = Tree::prepare(cmd, limited);
+    let mut tree = Tree::prepare(cmd, limited, low);
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
     tree.started(&mut child)?;
     let (tx, rx) = std::sync::mpsc::sync_channel::<(bool, String)>(256);
@@ -483,9 +522,9 @@ fn run_tool(cmd: &mut Command, limit: Option<Duration>, quiet: Option<Duration>,
 
 /// [`run_tool`] for a short step whose output is read after it ended: (how it ended, stdout, stderr), each output at
 /// most [`TEXT_KEPT`] bytes.
-pub(crate) fn run_step(cmd: &mut Command, limit: Option<Duration>, stop: &dyn Fn() -> bool) -> std::io::Result<(Ended, String, String)> {
+pub(crate) fn run_step(cmd: &mut Command, limit: Option<Duration>, low: bool, stop: &dyn Fn() -> bool) -> std::io::Result<(Ended, String, String)> {
     let (mut out, mut err) = (Tail::default(), Tail::default());
-    let end = run_tool(cmd, limit, None, stop, &mut |is_err, line| if is_err { err.push(line) } else { out.push(line) })?;
+    let end = run_tool(cmd, limit, None, low, stop, &mut |is_err, line| if is_err { err.push(line) } else { out.push(line) })?;
     Ok((end, out.text(), err.text()))
 }
 
@@ -537,7 +576,7 @@ fn sound_blocks_watched(tools: &CookTools, dir: &Path, opts: &CookOptions, repla
     if let Some(id) = opts.mod_id.as_deref().filter(|id| !id.is_empty() && !dir.join("kiln.mod.json").is_file()) {
         cmd.arg("--mod").arg(id);
     }
-    let error = match run_step(&mut cmd, opts.limits.step, stop) {
+    let error = match run_step(&mut cmd, opts.limits.step, opts.low_priority, stop) {
         Ok((end, said, _)) if end.ok || (opts.check && end.code == Some(1)) => {
             if opts.check || said.contains("written") || said.contains("removed") {
                 say(&format!("kiln: {}", said.trim()));
@@ -712,7 +751,7 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
         let needed = (opts.force && !opts.check) || no_receipt || {
             let mut chk = tools.command(&tool).expect("the tool's script was found above");
             chk.arg(verb).arg(r).arg("--check");
-            !run_step(&mut chk, opts.limits.step, stop).is_ok_and(|(end, _, _)| end.ok)
+            !run_step(&mut chk, opts.limits.step, opts.low_priority, stop).is_ok_and(|(end, _, _)| end.ok)
         };
         if no_receipt && !opts.check {
             tell(false, &format!("kiln: {}: no receipt of this game lists its files: cooked again, so the game loads them", r.display()), &mut text);
@@ -751,7 +790,7 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
         }
         cmd.arg(verb).arg(r).arg("--update-manifest");
         tell(false, &format!("kiln: cooking {} ({tool})", r.display()), &mut text);
-        let ok = match run_tool(&mut cmd, opts.limits.run, opts.limits.quiet, stop, &mut |e, l| tell(e, l, &mut text)) {
+        let ok = match run_tool(&mut cmd, opts.limits.run, opts.limits.quiet, opts.low_priority, stop, &mut |e, l| tell(e, l, &mut text)) {
             Ok(end) => {
                 if let Some(why) = &end.stopped {
                     tell(false, &format!("kiln: {}: {why}", r.display()), &mut text);
@@ -776,7 +815,7 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
         let entry = |ok, cooked, needed, skipped: Option<String>| RecipeResult { recipe: where_.clone(), tool: "modelcook".into(), ok, cooked, needed, skipped };
         let mut probe_cmd = tools.script_command(script);
         probe_cmd.arg("looks").arg(dir).arg("--check");
-        if let Ok((probe, said, _)) = run_step(&mut probe_cmd, opts.limits.step, stop) {
+        if let Ok((probe, said, _)) = run_step(&mut probe_cmd, opts.limits.step, opts.low_priority, stop) {
             let needed = (opts.force && !opts.check) || !probe.ok || (!opts.force && unreceipted(&dir.join("assets/cook.json"), "modelcook.looks"));
             if said.contains("no looks") {
                 no_looks = true;
@@ -800,7 +839,7 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
                     cmd.arg("--mod").arg(id);
                 }
                 tell(false, &format!("kiln: cooking the looks of {}", where_.display()), &mut text);
-                let ok = match run_tool(&mut cmd, opts.limits.run, opts.limits.quiet, stop, &mut |e, l| tell(e, l, &mut text)) {
+                let ok = match run_tool(&mut cmd, opts.limits.run, opts.limits.quiet, opts.low_priority, stop, &mut |e, l| tell(e, l, &mut text)) {
                     Ok(end) => {
                         if let Some(why) = &end.stopped {
                             tell(false, &format!("kiln: {} (looks): {why}", where_.display()), &mut text);
@@ -1295,7 +1334,7 @@ fn asks_more_than(range: &VersionRange, has: &SemVersion) -> bool {
 
 /// Why a mod waits for an update of Kiln instead of being cooked: its manifest asks for a newer Kiln than the game has
 /// (`has`: its install receipt). Cooked now it could come out wrong, and the game would not load it anyway.
-fn waits_for_kiln(range: Option<&str>, has: Option<&SemVersion>) -> Option<String> {
+pub(crate) fn waits_for_kiln(range: Option<&str>, has: Option<&SemVersion>) -> Option<String> {
     let (text, has) = (range?, has?);
     asks_more_than(&VersionRange::try_parse(text).ok()?, has)
         .then(|| format!("it needs Kiln {text} and this game has Kiln {has}: update Kiln first, then it is cooked"))
@@ -1436,7 +1475,7 @@ pub struct CookJob {
 
 /// The folder the mods of a game's profile keep their data in: the profile's own (`dataDir`), else `<game>/kiln/data`
 /// (native/core/src/profile.cpp; Kiln.Host unpacks `.kiln` packages there).
-fn data_dir(install: &GameInstall, file: Option<&crate::profile::ProfileFile>) -> Option<PathBuf> {
+pub(crate) fn data_dir(install: &GameInstall, file: Option<&crate::profile::ProfileFile>) -> Option<PathBuf> {
     match file.and_then(|f| f.data_dir.as_deref()).filter(|d| !d.is_empty()) {
         Some(d) => crate::launch::game_path(install, d),
         None => Some(install.path.join(crate::paths::game::DATA)),
@@ -1499,7 +1538,7 @@ pub fn plan(install: &GameInstall) -> Result<Vec<CookJob>> {
 }
 
 /// The Kiln the game has, as its install receipt names it (None: no receipt, or one that cannot be read).
-fn installed_kiln(install: &GameInstall) -> Option<SemVersion> {
+pub(crate) fn installed_kiln(install: &GameInstall) -> Option<SemVersion> {
     crate::install::read_receipt(&install.path).ok().flatten().and_then(|r| SemVersion::try_parse(&r.runtime.version))
 }
 
@@ -1617,7 +1656,7 @@ pub fn error_text(text: &str, why: &str) -> String {
 pub fn cook_mods(install: &GameInstall, jobs: &[CookJob], tools: std::result::Result<(), String>,
                  cook: &mut dyn FnMut(&CookJob, &mut dyn FnMut(&str)) -> (bool, String),
                  on_event: &mut dyn FnMut(usize, usize, &CookJob, Option<&str>), stop: &dyn Fn() -> bool) -> Result<CookRun> {
-    cook_mods_unless(install, jobs, tools.map(|()| Some(crate::VERSION.to_owned())), &|_| None, cook, on_event, stop)
+    cook_mods_unless(install, jobs, tools.map(|()| Some(crate::VERSION.to_owned())), &|_| None, cook, on_event, stop, false)
 }
 
 /// [`cook_mods`] with the version of the tools that cook (`tools` Ok; None: they do not say). A mod that asks for a
@@ -1625,11 +1664,14 @@ pub fn cook_mods(install: &GameInstall, jobs: &[CookJob], tools: std::result::Re
 /// `refuse(job)` (a 32.25 review leftover): Some(why) leaves the mod as it is, not even unpacked, and records it as not
 /// cooked with that sentence. The launcher asks whether another game that shares the package's data folder runs
 /// ([`used_elsewhere`]) there: unpacking a package whose folder is not complete replaces that folder under the other
-/// game.
+/// game. `gave_way` (a background cook, [`crate::cook_ahead`]): a cook that `stop()` ended is not a failed cook, so
+/// its mod's record stays what it was (`Canceled`).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn cook_mods_unless(install: &GameInstall, jobs: &[CookJob], tools: std::result::Result<Option<String>, String>,
                                refuse: &dyn Fn(&CookJob) -> Option<String>,
                                cook: &mut dyn FnMut(&CookJob, &mut dyn FnMut(&str)) -> (bool, String),
-                               on_event: &mut dyn FnMut(usize, usize, &CookJob, Option<&str>), stop: &dyn Fn() -> bool) -> Result<CookRun> {
+                               on_event: &mut dyn FnMut(usize, usize, &CookJob, Option<&str>), stop: &dyn Fn() -> bool, gave_way: bool)
+                               -> Result<CookRun> {
     let installed = installed_kiln(install);
     let due: Vec<&CookJob> = jobs.iter().filter(|j| j.reason.is_some()).collect();
     let mut run = CookRun::default();
@@ -1672,6 +1714,9 @@ pub(crate) fn cook_mods_unless(install: &GameInstall, jobs: &[CookJob], tools: s
                 }
             },
         };
+        if !ok && gave_way && stop() {
+            return Err(Error::new(ErrorCode::Canceled, "the cook was stopped"));
+        }
         // The identity after the cook is the one before it: a cook writes only into assets/cooked. It is read again all
         // the same. A cook that did change the mod's own files (the steps of its blocks, written into assets/cook.json
         // or blocks/*.materials.json of a mod whose author did not ship them) is recorded as what the folder is now,
@@ -1718,6 +1763,16 @@ pub const AFTER_START: Duration = Duration::from_secs(120);
 /// to cook (`not_found`). A mod's failed cook is never an Err.
 pub fn cook_due(dirs: &crate::paths::DataDirs, install: &GameInstall, only: Option<&str>, locate: &crate::cooktools::Locate,
                 on_event: &mut dyn FnMut(usize, usize, &CookJob, Option<&str>), stop: &dyn Fn() -> bool) -> Result<CookRun> {
+    cook_due_after(dirs, install, only, &[], locate, on_event, stop)
+}
+
+/// [`cook_due`] after a background cook Play joined ([`crate::cook_ahead::Ahead::join`]). `before`: what that one
+/// cooked, each with the identity it was due with: a mod that failed there is not tried a second time at once (unless
+/// it changed since), and all of them are part of the result.
+#[allow(clippy::too_many_arguments)]
+pub fn cook_due_after(dirs: &crate::paths::DataDirs, install: &GameInstall, only: Option<&str>, before: &[(ModCook, String)],
+                      locate: &crate::cooktools::Locate, on_event: &mut dyn FnMut(usize, usize, &CookJob, Option<&str>),
+                      stop: &dyn Fn() -> bool) -> Result<CookRun> {
     refuse_running(crate::proc::find_game(install)?.is_some())?;
     let _game = crate::state::lock_game(&install.path, Duration::from_secs(10), stop)?;
     refuse_running(crate::proc::find_game(install)?.is_some())?;
@@ -1733,8 +1788,10 @@ pub fn cook_due(dirs: &crate::paths::DataDirs, install: &GameInstall, only: Opti
             return Err(Error::new(ErrorCode::NotFound, format!("{id} is not a mod of this game's profile with something to cook")));
         }
     }
+    jobs.retain(|j| !before.iter().any(|(m, identity)| !m.ok && m.id == j.id && *identity == j.identity));
+    let earlier = |cooked: &[ModCook]| before.iter().map(|(m, _)| m).filter(|m| !cooked.iter().any(|c| c.id == m.id)).cloned().collect::<Vec<_>>();
     if jobs.iter().all(|j| j.reason.is_none()) {
-        return Ok(CookRun { mods: Vec::new(), activation });
+        return Ok(CookRun { mods: earlier(&[]), activation });
     }
     let tools = crate::cooktools::locate(locate);
     let ready = tools.as_ref().map(CookTools::version).map_err(|e| e.message.clone());
@@ -1755,30 +1812,38 @@ pub fn cook_due(dirs: &crate::paths::DataDirs, install: &GameInstall, only: Opti
     // a package is not even unpacked while another game that loads its folder runs: asked before cook_mods unpacks it
     let mut run = cook_mods_unless(install, &jobs, ready, &|job| used_elsewhere(dirs, install, &job.folder),
         &mut |job, line| match tools.as_ref() {
-            Ok(t) => {
-                // a Library entry another game loads too: never cooked while that game runs or starts
-                if let Some(why) = used_elsewhere(dirs, install, &job.folder) {
-                    line(&format!("kiln: {why}"));
-                    return (false, why);
-                }
-                // asked again once the folder's lock is held: that game may have started while this cook waited for it
-                match cook_folder_held(t, &job.folder, &opts, &mut |_, l| line(l), &halt, &|| used_elsewhere(dirs, install, &job.folder)) {
-                    Ok(r) => (r.ok, r.text),
-                    Err(e) => (false, e.message),
-                }
-            }
+            Ok(t) => cook_job(dirs, install, t, &opts, job, line, &halt),
             Err(e) => (false, e.message.clone()),
         },
-        on_event, &halt)
+        on_event, &halt, false)
         .map_err(|e| if started.get() { Error::new(ErrorCode::GameRunning, "The game was started while its mods were cooked: the cook was stopped.") } else { e })?;
+    let mut mods = earlier(&run.mods);
+    mods.append(&mut run.mods);
+    run.mods = mods;
     run.activation = activation;
     Ok(run)
+}
+
+/// One mod's cook by the launcher's tools: its folder cooked ([`cook_folder`]), `halt` ending it, and never a folder
+/// another game loads while that game runs. -> whether it ended well, and what the tools said.
+pub(crate) fn cook_job(dirs: &crate::paths::DataDirs, install: &GameInstall, tools: &CookTools, opts: &CookOptions, job: &CookJob,
+                       line: &mut dyn FnMut(&str), halt: &dyn Fn() -> bool) -> (bool, String) {
+    // a Library entry another game loads too: never cooked while that game runs or starts
+    if let Some(why) = used_elsewhere(dirs, install, &job.folder) {
+        line(&format!("kiln: {why}"));
+        return (false, why);
+    }
+    // asked again once the folder's lock is held: that game may have started while this cook waited for it
+    match cook_folder_held(tools, &job.folder, opts, &mut |_, l| line(l), halt, &|| used_elsewhere(dirs, install, &job.folder)) {
+        Ok(r) => (r.ok, r.text),
+        Err(e) => (false, e.message),
+    }
 }
 
 /// Another game this launcher knows that loads `folder` (its profile file names it, or the file of a start with
 /// another profile for once: a Library entry two installs read in Z mode) and runs, or was started through Kiln in the
 /// last [`AFTER_START`]: a cook of the folder would write the files it reads. -> the sentence that says so.
-fn used_elsewhere(dirs: &crate::paths::DataDirs, install: &GameInstall, folder: &Path) -> Option<String> {
+pub(crate) fn used_elsewhere(dirs: &crate::paths::DataDirs, install: &GameInstall, folder: &Path) -> Option<String> {
     for other in crate::game::known(dirs).ok()? {
         if other.id == install.id || same_folder(&other.path, &install.path) {
             continue;
@@ -1991,7 +2056,7 @@ mod tests {
         let script = format!("sleep 600 & echo $! > '{}'; echo started; sleep 600", pid_file.display());
         let t = Instant::now();
         let mut lines = Vec::new();
-        let end = run_tool(&mut sh(&script), Some(Duration::from_millis(1500)), None, &|| false, &mut |_, l| lines.push(l.to_string())).unwrap();
+        let end = run_tool(&mut sh(&script), Some(Duration::from_millis(1500)), None, false, &|| false, &mut |_, l| lines.push(l.to_string())).unwrap();
         assert!(t.elapsed() < Duration::from_secs(10), "{:?}", t.elapsed());
         assert!(!end.ok && end.stopped.as_deref().is_some_and(|s| s.contains("stopped after")), "{end:?}");
         assert_eq!(lines, ["started"]);
@@ -2000,32 +2065,32 @@ mod tests {
         // SAFETY: kill(pid, 0) only asks whether the process is there.
         assert_ne!(unsafe { libc::kill(grandchild, 0) }, 0, "what the tool started is stopped too");
         // silent for too long
-        let end = run_tool(&mut sh("echo one; sleep 600"), Some(Duration::from_secs(60)), Some(Duration::from_millis(800)), &|| false, &mut |_, _| {}).unwrap();
+        let end = run_tool(&mut sh("echo one; sleep 600"), Some(Duration::from_secs(60)), Some(Duration::from_millis(800)), false, &|| false, &mut |_, _| {}).unwrap();
         assert!(end.stopped.as_deref().is_some_and(|s| s.contains("said nothing")), "{end:?}");
         // canceled
         let asked = std::cell::Cell::new(0);
-        let end = run_tool(&mut sh("sleep 600"), Some(Duration::from_secs(60)), None, &|| { asked.set(asked.get() + 1); asked.get() > 3 }, &mut |_, _| {}).unwrap();
+        let end = run_tool(&mut sh("sleep 600"), Some(Duration::from_secs(60)), None, false, &|| { asked.set(asked.get() + 1); asked.get() > 3 }, &mut |_, _| {}).unwrap();
         assert!(end.stopped.as_deref().is_some_and(|s| s.contains("canceled")), "{end:?}");
         // a tool that prints a line every 10 ms for ever: the deadline and a cancel still stop it
         let chatty = "while true; do echo tick; sleep 0.01; done";
         let t = Instant::now();
-        let end = run_tool(&mut sh(chatty), Some(Duration::from_millis(1500)), Some(Duration::from_secs(60)), &|| false, &mut |_, _| {}).unwrap();
+        let end = run_tool(&mut sh(chatty), Some(Duration::from_millis(1500)), Some(Duration::from_secs(60)), false, &|| false, &mut |_, _| {}).unwrap();
         assert!(end.stopped.as_deref().is_some_and(|s| s.contains("stopped after")) && t.elapsed() < Duration::from_secs(6), "{end:?} {:?}", t.elapsed());
         let lines = std::cell::Cell::new(0);
         let t = Instant::now();
-        let end = run_tool(&mut sh(chatty), Some(Duration::from_secs(60)), None, &|| lines.get() > 50, &mut |_, _| lines.set(lines.get() + 1)).unwrap();
+        let end = run_tool(&mut sh(chatty), Some(Duration::from_secs(60)), None, false, &|| lines.get() > 50, &mut |_, _| lines.set(lines.get() + 1)).unwrap();
         assert!(end.stopped.as_deref().is_some_and(|s| s.contains("canceled")) && t.elapsed() < Duration::from_secs(6), "{end:?} {:?}", t.elapsed());
         // a tool that ended while a process it started still holds its output: not waited for past AFTER_EXIT
         let t = Instant::now();
-        let end = run_tool(&mut sh("sleep 600 & echo done"), Some(Duration::from_secs(60)), None, &|| false, &mut |_, _| {}).unwrap();
+        let end = run_tool(&mut sh("sleep 600 & echo done"), Some(Duration::from_secs(60)), None, false, &|| false, &mut |_, _| {}).unwrap();
         assert!(end.ok && end.stopped.is_none(), "{end:?}");
         assert!(t.elapsed() < AFTER_EXIT + Duration::from_secs(5), "{:?}", t.elapsed());
         // a check that hangs reads as "a cook is needed", within the step limit
         let t = Instant::now();
-        let (end, _, _) = run_step(&mut sh("sleep 600"), Some(Duration::from_millis(500)), &|| false).unwrap();
+        let (end, _, _) = run_step(&mut sh("sleep 600"), Some(Duration::from_millis(500)), false, &|| false).unwrap();
         assert!(!end.ok && t.elapsed() < Duration::from_secs(5));
         // without a limit (kiln cook in a terminal) a tool runs in the terminal's process group, as before
-        let end = run_tool(&mut sh("echo $$ ; exit 3"), None, None, &|| false, &mut |_, _| {}).unwrap();
+        let end = run_tool(&mut sh("echo $$ ; exit 3"), None, None, false, &|| false, &mut |_, _| {}).unwrap();
         assert_eq!((end.ok, end.code, end.stopped), (false, Some(3), None));
     }
 
@@ -2038,7 +2103,7 @@ mod tests {
         let mut tail = Tail::default();
         // a line of 8 MB without a newline, then 40000 short lines (more than TEXT_KEPT together)
         let end = run_tool(&mut sh("head -c 8000000 /dev/zero | tr '\\0' x; echo; i=0; while [ $i -lt 40000 ]; do echo line $i; i=$((i+1)); done"),
-            Some(Duration::from_secs(120)), None, &|| false, &mut |_, l| { longest = longest.max(l.len()); n += 1; tail.push(l) }).unwrap();
+            Some(Duration::from_secs(120)), None, false, &|| false, &mut |_, l| { longest = longest.max(l.len()); n += 1; tail.push(l) }).unwrap();
         assert!(end.ok, "{end:?}");
         assert_eq!(n, 40001);
         assert!(longest <= LINE_MAX + '…'.len_utf8(), "{longest}");

@@ -725,6 +725,8 @@ pub fn read_graphics(game_dir: &Path) -> Option<GraphicsState> {
 #[derive(Debug)]
 pub struct HeldLock {
     _file: crate::util::LockedFile,
+    /// ([`lock_game`], [`lock_cook_folder`]) The background cooks asked off the place are held off as long as this is.
+    _asked: Option<crate::give_way::Asked>,
 }
 
 /// Takes the lock of `path` (an exclusive lock on the file, made when missing), across threads and processes: polled every
@@ -738,7 +740,7 @@ pub fn lock_file(path: &Path, wait: std::time::Duration, canceled: &dyn Fn() -> 
     let start = std::time::Instant::now();
     loop {
         match file.try_lock() {
-            Ok(()) => return Ok(HeldLock { _file: crate::util::LockedFile(file) }),
+            Ok(()) => return Ok(HeldLock { _file: crate::util::LockedFile(file), _asked: None }),
             Err(std::fs::TryLockError::WouldBlock) => {}
             Err(std::fs::TryLockError::Error(e)) => return Err(crate::util::io_at(path, "locking")(e)),
         }
@@ -763,7 +765,11 @@ pub fn lock_game(game_dir: &Path, wait: std::time::Duration, canceled: &dyn Fn()
     }
     let file = kiln.join("state").join("cook.lock");
     crate::engine_mods::refuse_symlink_path(game_dir, &file)?;
-    lock_file(&file, wait, canceled, "Kiln is cooking this game's mods, changing its runtime, or starting the game: wait until that is done (the task list shows it), then try again.").map(Some)
+    // a background cook of this game stops for whoever comes here, however long `wait` is (crate::give_way)
+    let asked = crate::give_way::ask(game_dir);
+    let mut held = lock_file(&file, wait, canceled, "Kiln is cooking this game's mods, changing its runtime, or starting the game: wait until that is done (the task list shows it), then try again.")?;
+    held._asked = Some(asked);
+    Ok(Some(held))
 }
 
 /// Where a cook of a mod folder holds its lock: a file per folder (by its real path) in the system's temp folder, so
@@ -779,7 +785,10 @@ pub fn cook_folder_lock_path(dir: &Path) -> std::path::PathBuf {
 /// The lock of a mod folder's cook ([`cook_folder_lock_path`]): held by a cook of that folder, and by a start with
 /// mods for each folder it loads until Steam was asked ([`crate::launch::play_with`]).
 pub fn lock_cook_folder(dir: &Path, wait: std::time::Duration, canceled: &dyn Fn() -> bool, busy: &str) -> Result<HeldLock> {
-    lock_file(&cook_folder_lock_path(dir), wait, canceled, busy)
+    let asked = crate::give_way::ask(dir);
+    let mut held = lock_file(&cook_folder_lock_path(dir), wait, canceled, busy)?;
+    held._asked = Some(asked);
+    Ok(held)
 }
 
 #[cfg(test)]

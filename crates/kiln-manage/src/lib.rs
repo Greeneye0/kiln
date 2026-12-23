@@ -141,6 +141,8 @@ pub mod companions;
 pub mod profile;
 pub mod notices;
 pub mod quick;
+pub mod give_way;
+pub mod cook_ahead;
 pub mod kept;
 pub mod replaced;
 pub mod settings_files;
