@@ -27,6 +27,7 @@ this machine made from this game.
 import hashlib
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -239,6 +240,46 @@ def write(path, data):
             raise
         return logical
     raise Refused(f"{path.parent}: no free temporary file name")
+
+
+def named(path):
+    """A file of a mod as a report names it: its path in the mod's folder ("assets/cook.json")."""
+    full = Path(os.path.abspath(path))
+    try:
+        return full.relative_to(mod_root(full)).as_posix()
+    except ValueError:
+        return full.name
+
+
+def private(report, recipe_path, game=None):
+    """`report` with no folder of this computer in its text: a mod that ships its cooked files ships the reports with them, and the account's
+    name is part of those folders. In a message the mod's folder is left out ("src/a.glb"), the game's reads "<game>", the cook tools' "<kiln>"
+    and the home folder "~". Keys (a report's "sources" are read back) and what is no text stay as they are."""
+    rules = []
+    for folder, token in ((mod_root(recipe_path), ""), (game, "<game>"), (Path(__file__).resolve().parents[2], "<kiln>"), (os.path.expanduser("~"), "~")):
+        if folder is None:
+            continue
+        for full in {os.path.abspath(folder), os.path.realpath(folder)}:
+            if os.path.dirname(full) == full:
+                continue  # a root ("/", "C:\\") is part of every path and says nothing about anyone
+            # as written, with forward slashes, and as an OSError quotes a Windows path
+            rules += [(form, token) for form in {full, full.replace("\\", "/"), full.replace("\\", "\\\\")}]
+    # the longest first: the mod and the game may lie in the home folder. A folder's name ends at a separator or at the end of the word
+    rules = [(re.compile(re.escape(form) + r"(\\\\|[\\/])?(?(1)|(?=$|[\s'\":,;()\[\]<>]))", re.IGNORECASE if os.name == "nt" else 0), token)
+             for form, token in sorted(rules, key=lambda r: -len(r[0]))]
+
+    def scrub(value):
+        if isinstance(value, str):
+            for pattern, token in rules:
+                value = pattern.sub(lambda m: (token + m[1] if token else "") if m[1] else token or ".", value)
+            return value
+        if isinstance(value, (list, tuple)):
+            return [scrub(x) for x in value]
+        if isinstance(value, dict):
+            return {k: scrub(v) for k, v in value.items()}
+        return value
+
+    return scrub(report)
 
 
 RECEIPTS = ("kiln", "state", "cook-receipts")

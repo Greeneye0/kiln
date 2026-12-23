@@ -766,6 +766,13 @@ class Unchanged(Base):
         base = [n["value"] for n in value["nodeDefinitions"] if n["value"]["type"] == "StateMachine" and n["value"]["debugName"] == "g"]
         self.assertEqual([m["numGlobalTransitions"] for m in base], [34])
 
+def naming(folder, root):
+    """The files under `folder` whose bytes hold `root`, a folder of this computer, in either of its spellings."""
+    needles = {str(root), str(Path(root).resolve())}
+    needles |= {json.dumps(n)[1:-1] for n in needles}
+    return sorted(f.relative_to(folder).as_posix() for f in Path(folder).rglob("*") if f.is_file() and any(n.encode() in f.read_bytes() for n in needles))
+
+
 class RecipeRun(Base):
     RECIPE = {"format": 1, "tool": "animcook", "mod": "m", "steps": [
         {"op": "skeleton", "name": "g", "gltf": "golem.glb"},
@@ -844,6 +851,14 @@ class RecipeRun(Base):
             R.Run(self.r, TYPES).run(update_manifest=True)
         self.assertIn("is a link", str(e.exception))
         self.assertEqual((victim.read_text(), sorted(str(f) for f in self.mod.parent.rglob("*"))), ("theirs", before))
+
+    def test_nothing_it_writes_names_a_folder_of_this_computer(self):
+        """A mod that ships its cooked files ships the report and the sidecars with them."""
+        R.Run(self.r, TYPES).run(update_manifest=True)
+        mod = self.mod.parent
+        self.assertEqual(naming(mod, mod), [])
+        self.assertEqual(naming(mod, ROOT), [])
+        self.assertEqual(json.loads((self.mod / "cooked/cook-report.json").read_text())["recipe"], "assets/cook.json")
 
     def test_run_and_check(self):
         self.assertTrue(R.needs_cook(self.r))

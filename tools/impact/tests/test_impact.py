@@ -431,6 +431,59 @@ class FakeGame:
         return self.kfc.has(ResourceKey(guid, P.TYPE_HASH, 0))
 
 
+def naming(folder, root):
+    """The files under `folder` whose bytes hold `root`, a folder of this computer, in either of its spellings."""
+    needles = {str(root), str(Path(root).resolve())}
+    needles |= {json.dumps(n)[1:-1] for n in needles}
+    return sorted(f.relative_to(folder).as_posix() for f in Path(folder).rglob("*") if f.is_file() and any(n.encode() in f.read_bytes() for n in needles))
+
+
+class PrivacyTests(unittest.TestCase):
+    """A mod that ships its cooked programs ships their report with them."""
+
+    def test_a_report_names_no_folder_of_this_computer(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+
+            class Game:  # an assembled program reads nothing from the game's archive
+                version = "synthetic"
+                types = mini_types()
+
+                class kfc:
+                    path = d / "game" / "enshrouded.kfc"
+                    version = "synthetic"
+
+                def has_program(self, guid):
+                    return False
+
+            mod = d / "Mod"
+            (mod / "impact").mkdir(parents=True)
+            (mod / "impact" / "new.kimp").write_text(SRC)
+            (mod / "impact" / "natives.json").write_text(json.dumps({"format": 1, "natives": [
+                {"name": "mod.Ping", "argc": 1, "args": [{"name": "v", "types": ["any"]}]}]}))
+            doc = {"format": 1, "tool": "impact", "natives": ["natives.json"], "steps": [{"op": "assemble", "src": "new.kimp", "stem": "new"}]}
+            rp = mod / "impact" / "cook.json"
+            rp.write_text(json.dumps(doc))
+            r = cook.run(rp, Game(), update_manifest=True)
+            self.assertTrue(r["ok"], r["steps"])
+            self.assertEqual(naming(mod, d), [])
+            report = mod / "assets" / "cooked" / "impact" / "cook-report.json"
+            rep = json.loads(report.read_text())
+            self.assertEqual((rep["recipe"], rep["game"]["kfc"], rep["manifest"]["file"]), ("impact/cook.json", "enshrouded.kfc", "assets/assets.json"))
+            # a report as an older cook wrote it is as fresh as before
+            rep["recipe"], rep["game"]["kfc"] = str(rp), str(Game.kfc.path)
+            report.write_text(json.dumps(rep, indent=2) + "\n")
+            self.assertFalse(cook.needs_cook(rp))
+            # a step that fails says why without saying where the mod is
+            doc["steps"].append({"op": "assemble", "src": "gone.kimp", "stem": "gone"})
+            rp.write_text(json.dumps(doc))
+            r = cook.run(rp, Game(), update_manifest=True)
+            self.assertFalse(r["ok"])
+            self.assertEqual(naming(mod, d), [])
+            why = json.loads(report.read_text())["steps"][1]["error"]
+            self.assertIn("gone.kimp", why)
+
+
 @unittest.skipIf(sys.version_info < (3, 14), "the synthetic KFC needs Python 3.14 compression.zstd")
 class CookTests(unittest.TestCase):
     def test_cook(self):

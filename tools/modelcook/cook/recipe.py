@@ -627,8 +627,8 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
     mismatched += body_mismatched + ([] if update_manifest else eager)
     ok = all(r.get("ok") for r in reports) and not missing and not mismatched
     report = {
-        "recipe": str(p), "recipe_sha256": S.sha256(_recipe_bytes(p, given)), "ok": ok,
-        "game": dict({"kfc": str(k.path), "version": k.version, "exe_sha256": exe_sha256}, **({"side": "server"} if server else {})),
+        "recipe": CP.named(p), "recipe_sha256": S.sha256(_recipe_bytes(p, given)), "ok": ok,
+        "game": dict({"kfc": Path(k.path).name, "version": k.version, "exe_sha256": exe_sha256}, **({"side": "server"} if server else {})),
         "inputs": in_report,
         "sources": {src: S.sha256((base_dir / src).read_bytes()) for src in sources_of(doc, p) if not _made_here(base_dir / src, mod_dir, mod_files)},
         "outputs": [{"file": rel, "size": len(d), "sha256": S.sha256(d)} for rel, d in files.items()],
@@ -641,6 +641,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
         warning = FT.warning(turned_on)
         if warning:
             report["warnings"] = [warning]
+    report = CP.private(report, p, CP.game_dir_of(getattr(k, "path", None)))  # it ships with a mod that ships its cooked files
     report_bytes = (json.dumps(report, indent=2) + "\n").encode()
     _checked(report_file, CP.write, report_bytes)
     # what this cook wrote into assets/cooked, recorded in the game it read: what that game's kiln.assets loads (cookpaths.receipt)

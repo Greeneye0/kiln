@@ -528,10 +528,11 @@ class Run:
         missing += body_missing
         mismatched += body_mismatched + ([] if update_manifest else eager)
         ok = all(r.get("ok") for r in self.reports) and not missing and not mismatched
-        rep = {"recipe": str(self.p), "recipe_sha256": sha256(self.p.read_bytes()), "ok": ok, "mod": self.mod, "game": game_info, "types": types_info,
+        rep = {"recipe": CP.named(self.p), "recipe_sha256": sha256(self.p.read_bytes()), "ok": ok, "mod": self.mod, "game": game_info, "types": types_info,
                "sources": {s: sha256((self.dir / s).read_bytes()) for s in sources_of(self.doc, self.dir)},
                "outputs": [{"file": rel, "size": len(d), "sha256": sha256(d)} for rel, d in self.files.items()],
                "manifest": {"missing": missing, "mismatched": mismatched}, "steps": self.reports}
+        rep = CP.private(rep, self.p, CP.game_dir_of(getattr(self.k, "path", None)))  # it ships with a mod that ships its cooked files
         report_bytes = (json.dumps(rep, indent=2) + "\n").encode()
         try:
             CP.write(report_file, report_bytes)

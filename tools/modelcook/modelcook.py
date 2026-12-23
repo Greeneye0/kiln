@@ -37,7 +37,7 @@ sys.path.insert(0, str(HERE.parent / "kfc"))
 sys.path.insert(0, str(HERE.parent / "animcook"))
 
 from anicook import blocks as B  # noqa: E402
-from cook import gltf, recipe, skin, steps  # noqa: E402
+from cook import cookpaths, gltf, recipe, skin, steps  # noqa: E402
 from cook.validate import validate  # noqa: E402
 from kfc.archive import Kfc  # noqa: E402
 from kfc.cli import DEFAULT_GAME, _exe_for  # noqa: E402
@@ -150,7 +150,8 @@ def cmd_cook(a):
                                     material=a.material, material_map=mm, pixel_sizes=a.pixel_size, stem=a.stem,
                                     target=steps.game_target(k, t, a.skeleton) if a.skeleton else None, global_scale=a.global_scale)
     _write(a.assets, files, entries)
-    (Path(a.assets) / "cooked" / f"{Path(r['bin']).stem}.report.json").write_text(json.dumps(r, indent=2) + "\n")
+    said = cookpaths.private(r, Path(a.assets) / "cook.json", Path(a.game).expanduser())
+    (Path(a.assets) / "cooked" / f"{Path(r['bin']).stem}.report.json").write_text(json.dumps(said, indent=2) + "\n")
     print(json.dumps({x: r[x] for x in ("guid", "mode", "bin", "bin_size", "blob_size", "ok", "checks")}, indent=2))
     return 0 if r["ok"] else 1
 

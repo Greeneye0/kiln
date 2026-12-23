@@ -43,6 +43,13 @@ def outside_cooked(mod):
             if f.is_file() and f.relative_to(mod).parts[:2] != ("assets", "cooked")}
 
 
+def naming(folder, root):
+    """The files under `folder` whose bytes hold `root`, a folder of this computer, in either of its spellings."""
+    needles = {str(root), str(Path(root).resolve())}
+    needles |= {json.dumps(n)[1:-1] for n in needles}
+    return sorted(f.relative_to(folder).as_posix() for f in Path(folder).rglob("*") if f.is_file() and any(n.encode() in f.read_bytes() for n in needles))
+
+
 class ServerCook(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -76,6 +83,36 @@ class ServerCook(unittest.TestCase):
         self.assertTrue(self.client_report["ok"])
         self.assertFalse(any(s.get("skipped") for s in self.client_report["steps"]))
         self.assertNotIn("side", self.client_report["game"])
+
+    def test_nothing_a_cook_writes_names_a_folder_of_this_computer(self):
+        """A mod that ships its cooked files ships the reports with them: names and paths relative to the mod only."""
+        server = self._server_mod("mod-private-server")
+        R.run(server, self.server, self.t, update_manifest=True)
+        for mod, game in ((self.mod_client, self.client), (server.parent.parent, self.server)):
+            self.assertEqual(naming(mod, self.root), [], mod.name)
+            rep = json.loads((mod / "assets/cooked/cook-report.json").read_text())
+            self.assertEqual((rep["recipe"], rep["game"]["kfc"]), ("assets/cook.json", Path(game.path).name))
+        # a report as an older cook wrote it, full paths and all, is as fresh as before: nobody has to cook again for this
+        rp = server.parent / "cooked" / "cook-report.json"
+        old = json.loads(rp.read_text())
+        old["recipe"], old["game"]["kfc"] = str(server), str(self.server.path)
+        rp.write_text(json.dumps(old, indent=2) + "\n")
+        self.assertFalse(R.needs_cook(server))
+
+    def test_a_message_in_a_report_names_no_folder(self):
+        from cook import cookpaths as CP
+        mod = self.root / "mod-messages"
+        r = F.write_mod(mod, self.recipe)
+        game = Path(self.client.path).parent
+        home = Path.home()
+        beside = f"{mod}-backup/x"
+        rep = CP.private({"warnings": [f"{mod}/src/a.glb: too big", f"not in {game}/enshrouded.kfc (wrong side?)",
+                                       f"[Errno 2] No such file or directory: '{home}/art/a.png'", f"the folder {mod} is read", beside],
+                          "sources": {"../src/a.glb": "h"}, "count": 3, "ok": True}, r, game)
+        self.assertEqual(rep["warnings"][:4], ["src/a.glb: too big", "not in <game>/enshrouded.kfc (wrong side?)",
+                                              "[Errno 2] No such file or directory: '~/art/a.png'", "the folder . is read"])
+        self.assertTrue(rep["warnings"][4].endswith("mod-messages-backup/x"), rep["warnings"][4])  # another folder, not the mod's
+        self.assertEqual((rep["sources"], rep["count"], rep["ok"]), ({"../src/a.glb": "h"}, 3, True))
 
     def test_server_skips_models_and_cooks_the_rest(self):
         r = self._server_mod("mod-server")
