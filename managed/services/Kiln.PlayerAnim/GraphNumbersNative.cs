@@ -20,11 +20,14 @@ internal static unsafe class GraphNumbersNative
     public const int NotFound = 2;
     /// <summary>KILN_ERR_UNAVAILABLE.</summary>
     public const int Unavailable = 3;
+    /// <summary>KILN_ANIM_STATE_RESTART_SHOWN.</summary>
+    public const uint RestartShown = 1u << 1;
 
     [StructLayout(LayoutKind.Explicit, Size = 512)]
     public struct Table
     {
         [FieldOffset(0)] public ServiceHeader Header;
+        [FieldOffset(392)] public delegate* unmanaged[Cdecl]<ulong, uint, uint, uint, int> AnimStateSet;
         [FieldOffset(456)] public delegate* unmanaged[Cdecl]<ulong, uint, uint, float, int, ulong*, NativeStr*, int> Hold;
         [FieldOffset(464)] public delegate* unmanaged[Cdecl]<ulong, ulong, float, int> Set;
         [FieldOffset(472)] public delegate* unmanaged[Cdecl]<ulong, ulong, int> Release;

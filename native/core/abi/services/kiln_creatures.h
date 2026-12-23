@@ -403,6 +403,9 @@ typedef struct KilnCreatureCalmResult {
  * ServerAnimationGraphInput.animationStateId (and bumps retriggerCount once per requested retrigger) strictly before
  * server_to_network_animation_graph_input and server_update_animation_graph_2. Offsets come from game reflection. */
 #define KILN_ANIM_STATE_RETRIGGER (1u << 0) /* increment retriggerCount once when applying this state */
+/* With state_id 0: one retriggerCount bump for whatever the graph shows, on the next step; no hold is set or dropped
+ * (since 0.2.0-dev.33.28). The state the graph is in begins again from its first picture. */
+#define KILN_ANIM_STATE_RESTART_SHOWN (1u << 1)
 
 typedef struct KilnAnimStateStatus {
     uint32_t size;        /* in: sizeof(KilnAnimStateStatus) */
@@ -594,7 +597,9 @@ typedef struct KilnCreaturesApi {
     /* Tick thread: readiness of calm, with a process-lifetime reason. No writes. */
     KilnResult(KILN_CALL* calm_ready)(KilnStr* reason);
     /* Tick thread. Sets or clears `owner`'s animation state hold for `entity` (state_id 0 drops owner's hold).
-     * flags: KILN_ANIM_STATE_RETRIGGER bumps ServerAnimationGraphInput.retriggerCount once when applied.
+     * flags: KILN_ANIM_STATE_RETRIGGER bumps ServerAnimationGraphInput.retriggerCount once when applied;
+     * KILN_ANIM_STATE_RESTART_SHOWN (state_id 0) bumps it once without any hold, NOT_FOUND for a body that does not
+     * move by itself (no Locomotion: nothing would apply it).
      * Released with `owner`, entity despawn, or server world stop. Check header.size before calling. */
     KilnResult(KILN_CALL* anim_state_set)(KilnOwner owner, KilnEntity entity, uint32_t state_id, uint32_t flags);
     /* Tick thread. Effective held animation state id for `entity` (0 when none). */

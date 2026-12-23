@@ -105,6 +105,7 @@ struct Entry {
     std::shared_ptr<std::atomic<uint8_t>> retrigger_pending;
     uint32_t keep = 0;           // places at the end that stay the game's
     std::vector<Write> numbers;  // the winning hold of each input
+    std::shared_ptr<std::atomic<uint8_t>> restart;  // non-null & 1: bump retriggerCount once, whatever is shown, then 0
 };
 
 struct Snapshot {
@@ -116,6 +117,11 @@ std::vector<std::unique_ptr<const Snapshot>> g_retired;  // tick: replaced since
 
 std::unordered_map<KilnEntity, Hold> g_holds;       // tick
 std::unordered_map<KilnEntity, Numbers> g_numbers;  // tick
+struct Restart {
+    Who who;
+    std::shared_ptr<std::atomic<uint8_t>> pending;
+};
+std::unordered_map<KilnEntity, Restart> g_restarts;  // tick: until the stage has taken them
 std::unordered_map<uint64_t, KilnEntity> g_number_of;  // tick: hold id -> its creature
 uint64_t g_next_number = 1;                           // tick: never reused, also across worlds
 struct Left {
@@ -264,7 +270,7 @@ void publish() {
     for (const auto& [e, h] : g_holds) {
         if (h.stack.empty()) continue;
         const Layer& top = h.stack.back();
-        next->entries.push_back(Entry{e, true, top.state_id, top.retrigger_pending, 0, {}});
+        next->entries.push_back(Entry{e, true, top.state_id, top.retrigger_pending, 0, {}, nullptr});
         ++held_states;
     }
     std::sort(next->entries.begin(), next->entries.end(), [](const Entry& a, const Entry& b) { return a.entity < b.entity; });
@@ -282,9 +288,15 @@ void publish() {
         if (writes.empty()) continue;
         auto it = std::lower_bound(next->entries.begin(), next->entries.end(), e,
                                    [](const Entry& a, KilnEntity b) { return a.entity < b; });
-        if (it == next->entries.end() || it->entity != e) it = next->entries.insert(it, Entry{e, false, 0, nullptr, 0, {}});
+        if (it == next->entries.end() || it->entity != e) it = next->entries.insert(it, Entry{e, false, 0, nullptr, 0, {}, nullptr});
         it->keep = n.player ? 1 : 0;
         it->numbers = std::move(writes);
+    }
+    for (const auto& [e, r] : g_restarts) {
+        auto it = std::lower_bound(next->entries.begin(), next->entries.end(), e,
+                                   [](const Entry& a, KilnEntity b) { return a.entity < b; });
+        if (it == next->entries.end() || it->entity != e) it = next->entries.insert(it, Entry{e, false, 0, nullptr, 0, {}, nullptr});
+        it->restart = r.pending;
     }
     s_held.store(held_states, std::memory_order_relaxed);
     g_retired.emplace_back(g_live.exchange(next.release(), std::memory_order_acq_rel));
@@ -356,6 +368,15 @@ uint32_t KILN_CALL each(uint64_t* iter, uint32_t, KilnEntity e, void* user) {
     }
     // server_to_network_animation_graph_input sees the change by comparing bytes (see the state writes below)
     if (!ent->numbers.empty() && write_numbers(c, d, ent->numbers, ent->keep)) W->game_slice_mark(c.slice, iter, g_list, g_slot);
+    if (ent->restart && c.off_retrigger >= 0 && ent->restart->load(std::memory_order_relaxed) != 0 &&
+        ent->restart->exchange(0, std::memory_order_relaxed) != 0) {
+        W->game_slice_mark(c.slice, iter, g_list, g_slot);
+        uint32_t count = 0;
+        std::memcpy(&count, d + c.off_retrigger, 4);
+        ++count;
+        std::memcpy(d + c.off_retrigger, &count, 4);
+        s_retriggers.fetch_add(1, std::memory_order_relaxed);
+    }
     if (!ent->has_state) return 0;
     uint32_t cur_state = 0;
     std::memcpy(&cur_state, d + c.off_state, 4);
@@ -554,7 +575,7 @@ bool drop_numbers(Numbers& n, KilnOwner owner) {
 void anim_state_pre() {
     g_retired.clear();
     if (!world()) return;
-    const bool held = !g_holds.empty() || !g_numbers.empty();
+    const bool held = !g_holds.empty() || !g_numbers.empty() || !g_restarts.empty();
     if (g_armed < 0) g_armed = (held || has_combat_bodies()) ? 1 : 0;
     else if (g_armed == 0 && held) g_armed = 1;
     if (g_armed != 1) {
@@ -581,6 +602,16 @@ void anim_state_pre() {
         drop_numbers(it->second, 0);
         it = g_numbers.erase(it);
         dropped = true;
+    }
+    for (auto it = g_restarts.begin(); it != g_restarts.end();) {
+        // taken by the stage; its creature gone; or nothing will ever take it
+        if (it->second.pending->load(std::memory_order_relaxed) == 0 || !still(it->second.who, it->first) ||
+            g_state == KILN_VILLAGER_BRAINS_FAILED) {
+            it = g_restarts.erase(it);
+            dropped = true;
+        } else {
+            ++it;
+        }
     }
     if (dropped) publish();
 }
@@ -609,6 +640,7 @@ void anim_state_world_event(const KilnWorldEvent* ev) {
     if (ev->event == KILN_WORLD_STOPPING) {
         g_holds.clear();
         g_numbers.clear();
+        g_restarts.clear();
         g_number_of.clear();
         g_left.clear();
         g_armed = -1;
@@ -619,10 +651,27 @@ void anim_state_world_event(const KilnWorldEvent* ev) {
     }
 }
 
+// The state the creature's graph is in, whoever chose it, once more from its start: one bump of retriggerCount.
+static KilnResult restart_shown(KilnOwner owner, KilnEntity e) {
+    if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
+    if (!entity_exists(e)) return KILN_ERR_NOT_FOUND;
+    if (!resolve_layout() || g_off_retrigger < 0) return KILN_ERR_UNAVAILABLE;
+    void* locomotion = nullptr;
+    if (!seh_template_component(world(), kLocomotion, e, &locomotion) || !locomotion) return KILN_ERR_NOT_FOUND;
+    g_armed = 1;
+    if (!g_wrap && g_state != KILN_VILLAGER_BRAINS_FAILED) ask_for_stage();
+    if (g_wrap && g_state != KILN_VILLAGER_BRAINS_FAILED) follow_stage();
+    if (g_state == KILN_VILLAGER_BRAINS_FAILED) return KILN_ERR_UNAVAILABLE;
+    g_restarts[e] = Restart{who_is(e), std::make_shared<std::atomic<uint8_t>>(1)};  // asked twice in a step: once
+    publish();
+    return KILN_OK;
+}
+
 KilnResult KILN_CALL anim_state_set_api(KilnOwner owner, KilnEntity e, uint32_t state_id, uint32_t flags) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     if (!world()) return KILN_ERR_UNAVAILABLE;
     if (!owner || !e) return KILN_ERR_INVALID_ARGUMENT;
+    if (state_id == 0 && (flags & KILN_ANIM_STATE_RESTART_SHOWN)) return restart_shown(owner, e);
     if (state_id == 0) {
         auto it = g_holds.find(e);
         if (it != g_holds.end()) {

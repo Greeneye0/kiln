@@ -435,6 +435,22 @@ Which of `-1` and `1` is left is what your clips make it: if it leans outward, s
 - The number goes to other players as it is, not smoothed in between: give the blend a `smoothing`, or change the value in
   small steps.
 
+## The same look again
+
+Since 0.2.0-dev.33.28. A graph changes its look when the state it is asked for changes, so asking for the same state
+twice does nothing. `ActorAnimations.Restart(creature)` (server, tick thread) begins the state the graph is in once more
+from its first picture, on every screen, over that state's `blendIn`: two strong wing beats or two blows one after the
+other without a second state of the same clips. It works whoever chose the state: the game, `OverrideLocomotion`, or a
+clip from `Play`. A state cooked with `"restart": false` stays as it is.
+
+```csharp
+public static class Beats
+{
+    // On the server tick, when the second beat of two begins.
+    public static bool Again(EntityId pegasus) => ActorAnimations.Restart(pegasus);
+}
+```
+
 ## Player states: states of your own in the player's graph
 
 This is about the player's **animation graph**. The game's own player states (gliding, sitting, ...) are something else:

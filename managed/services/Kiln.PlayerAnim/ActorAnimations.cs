@@ -126,6 +126,25 @@ public static unsafe partial class ActorAnimations
         return true;
     }
 
+    /// <summary>Shows a creature's look from its first picture again: the state its animation graph is in now, whoever
+    /// chose it (the game, <see cref="OverrideLocomotion"/>, a clip from <see cref="Play"/>), begins again on the next
+    /// server step, on every player's screen, over the state's <c>blendIn</c>. Use it for the same look twice in a row,
+    /// such as two strong wing beats, without a second state of the same clips. Asked twice in one step it happens once. A
+    /// state cooked with <c>"restart": false</c> stays as it is. Since 0.2.0-dev.33.28.</summary>
+    /// <param name="actor">A creature or a player that moves by itself.</param>
+    /// <returns>False when there is nothing to restart it with: no such actor, no animation graph or no movement of its own,
+    /// or this game build has no way to.</returns>
+    /// <exception cref="InvalidOperationException">Off the server tick, or from code no loaded mod owns.</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    public static bool Restart(EntityId actor)
+    {
+        var owner = Caller();
+        var table = GraphNumbersNative.Get();
+        return table != null && table->AnimStateSet != null &&
+            table->AnimStateSet(owner.Owner, actor.Value, 0u, GraphNumbersNative.RestartShown) == 0;
+    }
+
     private static LocomotionStates HashStates(Guid? idle, Guid? moving)
     {
         static uint? Hash(Guid? value) => value is { } guid && guid != Guid.Empty ? PlayerAnimStates.IdOf(guid) : null;
