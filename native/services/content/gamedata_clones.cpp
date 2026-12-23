@@ -560,6 +560,21 @@ KC_NOINLINE int map_put_guarded(uintptr_t map, const MapView& m, uint32_t key, u
     }
 }
 
+// The value the map holds under key, or 0.
+KC_NOINLINE uint64_t map_get_guarded(const MapView& m, uint32_t key) {
+    __try {
+        uint64_t i = key & (m.cap - 1);
+        for (uint64_t n = 0; n < m.cap; ++n) {
+            if (!((m.bits[i >> 6] >> (i & 63)) & 1)) break;
+            if (m.keys[i] == key) return m.values[i];
+            i = i + 1 < m.cap ? i + 1 : 0;
+        }
+        return 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
 bool map_put(uintptr_t map, uint32_t key, uint64_t value, const char* what, std::string* err, bool replace = true) {
     MapView m;
     if (!map_view(map, &m)) {
@@ -629,20 +644,58 @@ uintptr_t seq_map_of(uintptr_t world, std::string* err) {
     return id_map_of(g_seq_maps, world, "ActionSequenceRegistry", "sequence registry", want, err);
 }
 
+// A sequence's id is a 32-bit hash of its GUID, so two GUIDs can have the same one, and the game's registry holds one of them.
+// The refusal names both: d, and the holder by Kiln's definition of it or the store's entry.
+std::string sequence_id_taken(const Def& d, const uint8_t holder[16]) {
+    std::string name;
+    for (const Def& x : g_defs)
+        if (name.empty() && x.section == KILN_GD_SEQUENCES && !std::memcmp(x.guid, holder, 16)) name = x.name;
+    for (const auto& [key, x] : g_animation_sequences)
+        if (name.empty() && !std::memcmp(x.guid, holder, 16)) name = x.name;
+    for (const GEntry& e : greg(KILN_GD_SEQUENCES).entries)
+        if (name.empty() && !std::memcmp(e.guid, holder, 16)) name = e.name;
+    char id[11];
+    std::snprintf(id, sizeof id, "0x%08x", fnv1a(d.guid, 16));
+    return "the id " + std::string(id) + " of sequence " + d.name + " (" + guid_text(d.guid) + ") is already sequence " +
+           (name.empty() ? std::string("?") : name) + "'s (" + guid_text(holder) +
+           "): an id is a hash of the GUID, so one of the two needs another GUID";
+}
+// The map holds another sequence's resource under d's id: a put would replace it, the game's or a mod's. An earlier resource
+// of d's own GUID (the sequence defined again) is d's to replace. *holder: the other GUID (zeros: not readable).
+bool sequence_id_held(uintptr_t map, const Def& d, uint8_t holder[16]) {
+    MapView m;
+    if (!map_view(map, &m)) return false;  // map_put says so
+    const uint64_t held = map_get_guarded(m, fnv1a(d.guid, 16));
+    if (!held || held == d.data) return false;
+    const TType* st = type_named("keen::actor::ActorSequenceResource");
+    const TField* rf = st ? st->field("resourceId") : nullptr;
+    std::memset(holder, 0, 16);
+    if (!rd(held + (rf ? rf->offset : 0), holder, 16)) return true;
+    return std::memcmp(holder, d.guid, 16) != 0;
+}
+// The same clash in Kiln's store, seen before anything is made for d: why d cannot be made. Empty: the id is d's or free.
+std::string sequence_store_clash(const Def& d, const GRegistry& S) {
+    const GEntry* e = S.get(fnv1a(d.guid, 16));
+    return e && std::memcmp(e->guid, d.guid, 16) ? sequence_id_taken(d, e->guid) : std::string();
+}
+
 bool ensure_seq(Def& d, uintptr_t world, bool replace = true) {
     if (d.worlds.count(world)) return true;
     auto& outcome = d.sequence_failures[world];
     if (outcome.permanent) return false;
     std::string err;
     const uintptr_t map = seq_map_of(world, &err);
-    if (!map || !map_put(map, fnv1a(d.guid, 16), d.data, "sequence registry", &err, replace)) {
+    uint8_t holder[16] = {};
+    const bool taken = map && sequence_id_held(map, d, holder);
+    if (taken) err = sequence_id_taken(d, holder);
+    if (!map || taken || !map_put(map, fnv1a(d.guid, 16), d.data, "sequence registry", &err, replace)) {
         const std::string users =
             err == "the sequence registry is full" && g_creature_users ? g_creature_users(world, KILN_GD_SEQUENCES) : std::string();
         if (outcome.reason != err) LOGW("gamedata: sequence %s in %s world: %s%s", d.name.c_str(), wname(world), err.c_str(), users.c_str());
         outcome.reason = err;
-        // A full map cannot grow here; a missing reflected type cannot appear in this session.
+        // A full map cannot grow here; a taken id stays taken; a missing reflected type cannot appear in this session.
         // Discovery/read failures can recover while a world's registries load. Bound those retries too.
-        outcome.permanent = err == "the sequence registry is full" || err.find("not in the reflection") != std::string::npos || ++outcome.attempts >= 20;
+        outcome.permanent = taken || err == "the sequence registry is full" || err.find("not in the reflection") != std::string::npos || ++outcome.attempts >= 20;
         d.state = "error", d.problem = std::string(wname(world)) + " world: " + err + users;
         return false;
     }
@@ -749,6 +802,11 @@ void register_sequence(Def& d, uintptr_t world) {
     const KilnAssetsApi* A = assets_api();
     if (!st || !S.type || !assets_ok(A)) {
         d.state = "error", d.problem = "sequence clones need kiln.assets and the sequence types";
+        return;
+    }
+    if (const std::string taken = sequence_store_clash(d, S); !taken.empty()) {
+        if (d.problem != taken) LOGW("gamedata: %s", taken.c_str());
+        d.state = "error", d.problem = taken;
         return;
     }
     if (GEntry* g = const_cast<GEntry*>(S.get(fnv1a(d.guid, 16))); g && !g->clone) {

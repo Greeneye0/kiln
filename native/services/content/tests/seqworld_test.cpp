@@ -27,7 +27,7 @@ StoreMutex mu;
 StoreMutex& store_mutex() { return mu; }
 bool rd(uintptr_t p, void* out, size_t n) { if (!p) return false; std::memcpy(out, reinterpret_cast<void*>(p), n); return true; }
 uint32_t fnv1a(const void* p, size_t n) { uint32_t h=2166136261u; for(size_t i=0;i<n;i++) h=(h^static_cast<const uint8_t*>(p)[i])*16777619u; return h; }
-std::string guid_text(const uint8_t*) { return "11111111-2222-4333-8444-555555555555"; }
+std::string guid_text(const uint8_t* g) { char s[3]; std::snprintf(s, sizeof s, "%02x", g[0]); return s; }
 std::string owner_label(KilnOwner) { return "mod test"; }
 void logf(int, const char*, ...) {}
 bool map_read(uintptr_t, std::vector<uint32_t>*, std::vector<uint64_t>*) { return false; }
@@ -41,6 +41,12 @@ GRegistry& greg(uint32_t) { return registry; }
 bool have_type = false;
 TType sequence_type;
 const TType* type_named(const std::string&) { return have_type ? &sequence_type : nullptr; }
+const TField* TType::field(const std::string&) const { return nullptr; }  // resourceId at 0, as in the game
+const GEntry* GRegistry::get(uint32_t id) const {
+    for (const GEntry& e : entries)
+        if (e.id == id) return &e;
+    return nullptr;
+}
 uintptr_t res_data(const uint8_t*, uint32_t, uint64_t*) { return 0; }
 }
 }
@@ -161,5 +167,35 @@ int main() {
         if (map_header_extent() != 0) throw std::runtime_error("a field before the header was scanned");
         kc::E.hm_count = count_at;
     }
+    // Two GUIDs, one id (the hash is 32 bit): the map's entry is another sequence's resource. It stays, and the refusal
+    // names both.
+    Def late; late.section = KILN_GD_SEQUENCES; late.name = "late"; late.guid[0] = 0x77; late.worlds.insert(1);
+    static uint8_t theirs[16] = {0x21}, mine[16] = {0x77}, again[16] = {0x77};
+    registry.entries.emplace_back();
+    registry.entries.back().name = "games-own", registry.entries.back().guid[0] = 0x21;
+    const uint32_t late_id = kc::fnv1a(late.guid, 16);
+    auto slot_of = [&]() -> uint64_t& { for (int i = 0; i < 8; ++i) if (keys[i] == late_id) return values[i]; throw std::runtime_error("no slot"); };
+    bits = 0; set(kc::E.hm_count, uint32_t{0});
+    std::string put_err;
+    if (!map_put(reinterpret_cast<uintptr_t>(header), late_id, reinterpret_cast<uintptr_t>(theirs), "test", &put_err))
+        throw std::runtime_error("setup");
+    late.data = reinterpret_cast<uintptr_t>(mine);
+    if (ensure_seq(late, 2) || slot_of() != reinterpret_cast<uintptr_t>(theirs))
+        throw std::runtime_error("a sequence with a taken id replaced the other one");
+    for (const char* part : {"sequence late (77)", "sequence games-own's (21)"})
+        if (late.problem.find(part) == std::string::npos) throw std::runtime_error("the refusal does not name both: " + late.problem);
+    if (late.state != "error" || !late.sequence_failures[2].permanent) throw std::runtime_error("a taken id is retried");
+    // Its own earlier resource (the mod defined the sequence again) is replaced.
+    slot_of() = reinterpret_cast<uintptr_t>(again);
+    late.sequence_failures.clear();
+    if (!ensure_seq(late, 2) || slot_of() != reinterpret_cast<uintptr_t>(mine)) throw std::runtime_error("a sequence defined again kept its old resource");
+    // The store's entry of the id is another sequence: said before anything is made for it; its own is no clash.
+    registry.entries.back().id = late_id;
+    Def fresh; fresh.section = KILN_GD_SEQUENCES; fresh.name = "fresh"; fresh.guid[0] = 0x77;
+    const std::string clash = sequence_store_clash(fresh, registry);
+    if (clash.find("sequence fresh (77)") == std::string::npos || clash.find("sequence games-own's (21)") == std::string::npos)
+        throw std::runtime_error("the store's clash does not name both: " + clash);
+    std::memcpy(registry.entries.back().guid, fresh.guid, 16);
+    if (!sequence_store_clash(fresh, registry).empty()) throw std::runtime_error("a sequence's own entry counted as a clash");
     std::puts("PASS sequence registration, world changes and gamedata/content ABI prefixes");
 }

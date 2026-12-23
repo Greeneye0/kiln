@@ -269,7 +269,9 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   FNV-1a(GUID), the id items and NetworkActor use). An item uses it through `sequences[i].sequence` (its
   `sequenceId` follows): a new spell = an ammo item clone (kiln.content) + a cast sequence clone (here) + a
   projectile template clone. `"add"` lists are registered before the pack's other sections, so rules of the same
-  pack may name the clone.
+  pack may name the clone. That key is a 32-bit hash, so two GUIDs can share it: a new sequence whose key another
+  sequence has, the game's or a mod's, is refused and the log names both (since 0.2.0-dev.33.29; until then it could
+  replace the other one). Give it another GUID. Defining your own sequence again still replaces it.
 - **A template's base by item**: `"base": "item:<name>"` is the template that item places (`equipment.placedEntity`),
   found when the items are there, a mod's new item included.
 - **Components the base lacks**: `"addComponents": ["ComfortProvider"]` gives the clone those components of the game's
