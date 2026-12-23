@@ -571,7 +571,7 @@ native/services/build/regions.cpp	offset	+0x10	2	pending kiln.types size/fields 
 native/services/build/regions.cpp	offset	+0x20	2	pending kiln.types size/fields of the region entry (game region list entry 0x30: lo +0x10, hi +0x20 (Kiln writes entries); layout-dependent write; GV-0162)
 native/services/build/voxel_tasks.h	layout	sizeof(Level)==40	1	pending kiln.types size of the level record (engine level record size 40; read; GV-0163)
 native/services/camera/snapshot.h	layout	offsetof(EnginePose,rotation)==24	1	pending kiln.types fields of the engine pose (engine pose layout (rotation +24); read; GV-0164)
-native/services/camera/snapshot.h	layout	sizeof(Expected)==88	1	not a game value: Kiln's own struct (Kiln snapshot struct size; GV-0165)
+native/services/camera/snapshot.h	layout	sizeof(Expected)==128	1	not a game value: Kiln's own struct (Kiln snapshot struct size; GV-0165)
 native/services/chat/chat.cpp	layout	[0x60]	1	pending kiln.types sizes of the chat structs (chat call ABI structs (ChatResult 8, StrView 16, OptTime 16), record 0x60, header 0x17; write; GV-0166)
 native/services/chat/chat.cpp	layout	sizeof(ChatResult)==8	1	pending kiln.types sizes of the chat structs (chat call ABI structs (ChatResult 8, StrView 16, OptTime 16), record 0x60, header 0x17; write; GV-0166)
 native/services/chat/chat.cpp	offset	+0x17	1	pending kiln.types sizes of the chat structs (chat call ABI structs (ChatResult 8, StrView 16, OptTime 16), record 0x60, header 0x17; write; GV-0166)
