@@ -37,8 +37,21 @@ struct Node {
 // The root of a resource's bytes of the root type named type. false + *why: no such struct type on this build, or the bytes
 // are shorter than it.
 bool root(const void* data, size_t len, const std::string& type, Node* out, std::string* why);
+// Resolves a root struct type once (opaque gd::TType* and its byte size), so repeated roots of the same type skip name lookup.
+bool root_type(const std::string& type, const void** type_out, size_t* size_out, std::string* why);
+// Root from a type resolved by root_type().
+bool root_with_type(const void* data, size_t len, const void* type, size_t type_size, bool tmpl, const std::string& type_name,
+                    Node* out, std::string* why);
 // The elements of the array member at path below at.
 bool elements(const Node& at, const std::string& path, std::vector<Node>* out, std::string* why);
+// Whether a member exists at path below at (without building any JSON).
+bool has(const Node& at, const std::string& path, std::string* why);
+// When path below at resolves to a readable array (as member() reads it), its element count without building element JSON.
+bool list_size(const Node& at, const std::string& path, size_t* count, std::string* why);
+// Elements of the variant list at list_path whose variant type matches type_sel (qualified or last segment, case-insensitive),
+// decoded with "$type" as member_typed() + jwalk("[<Type>#*]") gives them, skipping non-matching elements before JSON conversion.
+// Returns 1 on success, 0 on error (*why), -1 when list_path is not a variant array (caller may fall back to member_typed).
+int member_variants(const Node& at, const std::string& list_path, const std::string& type_sel, nlohmann::json* out, std::string* why);
 // The member at path below at ("" the node itself) as node_json gives it (several, for a "[*]" path: a list). false + *why.
 // budget (Codex R3-03, every read below too): what the value may take; over it, false and budget->over (nullptr: unbounded).
 bool member(const Node& at, const std::string& path, nlohmann::json* out, std::string* why, Budget* budget = nullptr);

@@ -58,6 +58,7 @@
 #include "fog_shader.h"
 #include "mesh_glow_shader.h"
 #include "chat_setting.h"
+#include "pre_overlay_list.h"
 #include "ui.h"
 #include "upscale.h"
 #include "upscale_reentry.h"
@@ -283,7 +284,8 @@ struct Swap {
     uint32_t min_images = 2;
     bool drawable = false;  // created with COLOR_ATTACHMENT usage
     VkImageUsageFlags usage = 0;
-    std::vector<VkImage> listed;  // the driver's image list, fetched once for the pre-overlay callback
+    std::vector<VkImage> listed;  // the swapchain's images: one list for the overlay and the pre-overlay callback (swap_images)
+    bool relisted = false;        // ... read a second time: the game presented an image past its end
     bool ready = false;     // resources below exist
     bool submitted = false; // resources may be in flight: never free these on an allocation failure
     uint64_t chain = 0, generation = 0; // linked only by an observed oldSwapchain, never by a recycled handle
@@ -548,10 +550,41 @@ bool ensure_pool(Device& d, uint32_t family) {
     return true;
 }
 
-bool ensure_swap_resources(Device& d, Swap& s) {
-    if (s.ready) return true;
+// The swapchain's images, one list (Swap::listed) for the overlay's resources and for the pre-overlay subscribers, which get it with each
+// frame (pre_overlay_list.h), so the two never disagree about an image: a frame generation mod's vulkan-1.dll answered two questions about
+// one swapchain with different lists (KR-JPQD). Read when first needed, and once more should the game present an image past its end.
+// False: there is no image `index` in it.
+bool swap_images(Device& d, Swap& s, uint32_t index) {
+    if (index < s.listed.size()) return true;
+    if (!s.listed.empty()) {
+        if (s.relisted) return false;
+        s.relisted = true;
+    }
     uint32_t n = 0;
     if (d.fn.vkGetSwapchainImagesKHR(d.device, s.swapchain, &n, nullptr) != VK_SUCCESS || n == 0 || n > 16) return false;
+    std::vector<VkImage> listed(n);
+    if (d.fn.vkGetSwapchainImagesKHR(d.device, s.swapchain, &n, listed.data()) != VK_SUCCESS || n == 0 || n > listed.size()) return false;
+    listed.resize(n);
+    if (s.relisted)
+        logf(KILN_LOG_WARN, "ui: the game presents image %u of swapchain %p, past the %zu it listed: asked again, it lists %u", index,
+             reinterpret_cast<void*>(s.swapchain), s.listed.size(), n);
+    s.listed = std::move(listed);
+    return index < s.listed.size();
+}
+
+// The list was read again: what the overlay made for the old images goes, as at a recreation (its presents' semaphores are kept).
+void drop_swap_resources(Device& d, Swap& s) {
+    destroy_swap_resources(d, s);
+    s.submitted_images = 0;
+    s.reacquired = false;
+    s.mixed_queues = false;
+    s.submit_queue = VK_NULL_HANDLE;
+}
+
+bool ensure_swap_resources(Device& d, Swap& s) {
+    if (s.ready) return true;
+    if (!swap_images(d, s, 0)) return false;
+    const uint32_t n = static_cast<uint32_t>(s.listed.size());
     // Reserve room to retire even overlapping active swapchains. Only checked when creating resources.
     size_t reserved = d.retired_signals.size();
     for (const auto& [key, swap] : g_swaps) if (swap.device == d.device) reserved += swap.done.size();
@@ -559,8 +592,7 @@ bool ensure_swap_resources(Device& d, Swap& s) {
         return fail(KILN_LOG_WARN, "too many Vulkan presents have no completion proof",
                     "swapchains changed before their presents could be reclaimed; keeping their semaphores and passing through game presents");
     d.retired_signals.reserve(Device::max_signals);
-    s.images.resize(n);
-    if (d.fn.vkGetSwapchainImagesKHR(d.device, s.swapchain, &n, s.images.data()) != VK_SUCCESS) return false;
+    s.images = s.listed;
     s.pass = (d.imgui_pass && d.imgui_format == s.format) ? d.imgui_pass : make_pass(d, s.format);
     if (!s.pass) return false;
     s.views.assign(n, VK_NULL_HANDLE);
@@ -772,10 +804,15 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
     logged_steps = true;
     if (steps) logf(KILN_LOG_INFO, "ui: first draw: device %p, swapchain %p image %u", reinterpret_cast<void*>(d.device), reinterpret_cast<void*>(s->swapchain), index);
     if (steps) logf(KILN_LOG_INFO, "ui: first draw: queue family %u", family);
-    if (!ensure_pool(d, family) || !ensure_swap_resources(d, *s) || index >= s->images.size())
+    bool resources = ensure_pool(d, family) && swap_images(d, *s, index);
+    if (resources && s->ready && s->images != s->listed) drop_swap_resources(d, *s);  // read again, here or for the pre-overlay callback
+    if (g_failed.load(std::memory_order_acquire)) return false;
+    resources = resources && ensure_swap_resources(d, *s) && index < s->images.size();
+    if (!resources)
         return fail(KILN_LOG_ERROR, "its Vulkan resources could not be made",
-                    "the overlay's command pool, image views, framebuffers, fences or semaphores for the %ux%u swapchain could not be made",
-                    s->extent.width, s->extent.height);
+                    "the overlay's command pool, image views, framebuffers, fences or semaphores for the %ux%u swapchain could not be made "
+                    "(the game presents image %u, the swapchain lists %zu)",
+                    s->extent.width, s->extent.height, index, s->listed.size());
     refresh_display_scale(*s);  // a Windows display-scale or monitor change since the last frame (display_scale.h)
     const float dpi = g_dpi.load();
     if (steps) logf(KILN_LOG_INFO, "ui: first draw: resources ready, creating ImGui");
@@ -1048,17 +1085,22 @@ bool run_pre_overlay(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* w
     // the subscribers' work goes to the present's queue with its family: never a guessed one (vk_present.h)
     uint32_t family = 0;
     if (present_queue(d, queue, &family) != vk_present::QueueUse::drawable) return false;
-    if (s->listed.empty()) {
-        uint32_t n = 0;
-        if (d.fn.vkGetSwapchainImagesKHR(d.device, s->swapchain, &n, nullptr) != VK_SUCCESS || n == 0) return false;
-        std::vector<VkImage> listed(n);
-        if (d.fn.vkGetSwapchainImagesKHR(d.device, s->swapchain, &n, listed.data()) != VK_SUCCESS) return false;
-        s->listed = std::move(listed);
+    if (!swap_images(d, *s, index)) {
+        if (s->relisted)
+            fail(KILN_LOG_ERROR, "its Vulkan resources could not be made",
+                 "the game presents image %u of swapchain %p, past the %zu it listed even after asking again",
+                 index, reinterpret_cast<void*>(s->swapchain), s->listed.size());
+        return false;
     }
-    if (index >= s->listed.size()) return false;
 
-    KilnUiPreOverlay p{};
-    p.size = sizeof p;
+    // the public struct, with the list past its end for kiln.screen (pre_overlay_list.h)
+    static_assert(sizeof(VkImage) == sizeof(void*));
+    KilnUiPreOverlayList list{};
+    list.images = reinterpret_cast<void* const*>(s->listed.data());
+    list.image_count = static_cast<uint32_t>(s->listed.size());
+    list.magic = kKilnUiPreOverlayListMagic;
+    KilnUiPreOverlay& p = list.frame;
+    p.size = sizeof list;
     p.image_index = index;
     p.instance = d.instance ? d.instance : g_instance;
     p.physical_device = d.physical;

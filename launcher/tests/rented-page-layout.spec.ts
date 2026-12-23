@@ -164,6 +164,72 @@ test("a control-port server's page scrolls to its last card too (1280 x 720)", a
   await lastCardReachable(page, "control-server");
 });
 
+test("empty Kiln card renders no empty body band or stray bottom divider", async ({ page }) => {
+  await page.setViewportSize(SMALL);
+  await mycelia(page);
+  const kilnCard = page.locator(".k-card", { has: page.getByRole("heading", { name: "Kiln", exact: true }) }).first();
+  await expect(kilnCard).toBeVisible();
+  await expect(kilnCard.locator(".k-card-body")).toHaveCount(0);
+  const head = await kilnCard.locator(".k-card-head").evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { borderBottomWidth: s.borderBottomWidth, paddingBottom: s.paddingBottom, marginBottom: s.marginBottom };
+  });
+  expect(head).toEqual({ borderBottomWidth: "0px", paddingBottom: "0px", marginBottom: "0px" });
+});
+
+test("rented plan dialog lists changes as styled rows without bullets", async ({ page }) => {
+  await page.setViewportSize(SMALL);
+  await mycelia(page);
+  const list = page.getByRole("list", { name: "Server mods" });
+  await list.getByRole("switch", { name: "kilnwarden on or off" }).click({ force: true });
+  const changes = page.locator("[data-testid=rented-plan] ul.k-rented-changes");
+  await expect(changes).toBeVisible();
+  const ulStyle = await changes.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { listStyleType: s.listStyleType, paddingLeft: s.paddingLeft };
+  });
+  expect(ulStyle).toEqual({ listStyleType: "none", paddingLeft: "0px" });
+  const rowStyle = await changes.locator("> li").first().evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { display: s.display, listStyleType: s.listStyleType };
+  });
+  expect(rowStyle).toEqual({ display: "flex", listStyleType: "none" });
+});
+
+for (const [label, size] of [
+  ["1080p at 200% scaling (960 x 540)", { width: 960, height: 540 }],
+  ["1280 x 800 at 200% zoom (640 x 400)", { width: 640, height: 400 }],
+] as const) {
+  test(`small scaled viewport ${label} does not clip .k-app on Play or rented server`, async ({ page }) => {
+    await page.setViewportSize(size);
+    for (const look of ["new", "classic"] as const) {
+      await page.goto(`/?look=${look}#/`);
+      await page.locator(".k-splash").waitFor({ state: "detached" });
+      const app = await page.locator(".k-app").evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return { right: Math.round(r.right), bottom: Math.round(r.bottom), vw: window.innerWidth, vh: window.innerHeight };
+      });
+      expect(app.right, `${look} Play .k-app right fits viewport`).toBeLessThanOrEqual(app.vw);
+      expect(app.bottom, `${look} Play .k-app bottom fits viewport`).toBeLessThanOrEqual(app.vh);
+      if (look === "new") {
+        // Play's command card must keep its intrinsic height when stacked to one column at narrow scaled viewports.
+        const cmd = await box(page.locator(".k-d6-command"));
+        const playBtn = await box(page.locator(".k-d6-play"));
+        expect(cmd.height, `${label} .k-d6-command does not collapse`).toBeGreaterThan(150);
+        expect(playBtn.y + playBtn.height, `${label} Play button stays inside .k-d6-command`).toBeLessThanOrEqual(cmd.y + cmd.height + 1);
+      }
+    }
+    await mycelia(page);
+    const app = await page.locator(".k-app").evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { right: Math.round(r.right), bottom: Math.round(r.bottom), vw: window.innerWidth, vh: window.innerHeight };
+    });
+    expect(app.right, "rented server .k-app right fits viewport").toBeLessThanOrEqual(app.vw);
+    expect(app.bottom, "rented server .k-app bottom fits viewport").toBeLessThanOrEqual(app.vh);
+    await lastCardReachable(page);
+  });
+}
+
 test("screenshots of the page (KILN_SHOTS)", async ({ page }) => {
   const dir = process.env.KILN_SHOTS;
   test.skip(!dir, "KILN_SHOTS=<dir> writes the lane's screenshots");

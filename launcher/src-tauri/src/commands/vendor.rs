@@ -110,7 +110,7 @@ pub async fn vendor_download(app: AppHandle, game_id: String, component_id: Stri
         Ok((g, c))
     })
     .await?;
-    let title = format!("Download {}", c.name);
+    let title = format!("Downloading {}", c.name);
     Ok(spawn_task(&app, "vendor_download", title, move |p| {
         let store = Store::for_game(&g)?;
         let transport = net::UreqTransport::new();

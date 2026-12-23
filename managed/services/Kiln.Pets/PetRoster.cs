@@ -1155,6 +1155,19 @@ internal sealed partial class PetRoster
             CancelRevive(op, p);
             return;
         }
+        // a summon still waiting for the ground (no body has been made yet) yields to dismiss or release, so a player
+        // who sends the pet away or releases it during a wait gets their way; an adopt's background summon also makes room
+        // for a summon somebody asked for (any other request is Busy, as while a body is being made: the pet still comes)
+        if (p.Running is { Kind: Kind.Summon or Kind.LoginSummon, Phase: 0 } waiting &&
+            p.Transition == PetTransition.None && p.PendingDown is null && p.PendingLeave is null)
+        {
+            if (op.Kind == Kind.Dismiss)
+                Complete(waiting, false, "NotSummoned: the summon was canceled because the pet was dismissed", p);
+            else if (op.Kind == Kind.Release)
+                Complete(waiting, false, "AlreadyReleased: the summon was canceled because the pet was released", p);
+            else if (waiting is { Internal: true, Payload: "adopt" } && op is { Internal: false, Kind: Kind.Summon or Kind.SummonInto })
+                Complete(waiting, false, "Busy: another summon of the pet started", p);
+        }
         // a body whose owner or mod left and that is not gone yet (PendingLeave) is on its way out under no request: one that
         // took it over would lose it on the way and never end
         if (p.Running is not null || p.Transition != PetTransition.None || p.PendingDown is not null || p.PendingLeave is not null)
@@ -1413,7 +1426,8 @@ internal sealed partial class PetRoster
             NoPlaceYet(op, p, "LevelUnavailable: the owner's level cannot be read");
             return;
         }
-        if (!Look(op.Search ??= new(), op.Owner.Position, 2, 4, def, creature, op.Owner.Entity.Id, out var at, out var notLooked)) return;   // next step
+        if (!Look(op.Search ??= new(), op.Owner.Position, 2, 4, def, creature, op.Owner.Entity.Id, out var at, out var notLooked,
+                waitNotLoaded: op is not { Internal: true, Payload: "login" })) return;   // next step
         if (at is null)
         {
             NoPlaceYet(op, p, notLooked ?? "NoSafeGround: no safe ground 2 to 4 m from the owner");
@@ -1493,23 +1507,56 @@ internal sealed partial class PetRoster
     /// up by others (seconds of the pets' clock).</summary>
     internal const double LookForGroundSeconds = 2;
 
-    // a place near the owner. False: the step's ground queries were used up before an answer, ask again next step. True: at
-    // is the place, or null: no ground, or (notLooked says so) the look never got through
+    /// <summary>How long a summon, an anchor or a revive waits for unloaded ground near the spot (seconds of the pets'
+    /// clock; below <see cref="PetCommandClient.TimeoutSeconds"/> so a client command gets the server's answer rather than
+    /// timing out).</summary>
+    internal const double LoadGroundSeconds = 8;
+
+    // a place near the owner. False: still waiting (the step's ground queries were used up, or the ground around the spot
+    // is not loaded yet), ask again later. True: at is the place, or null: no ground, or (notLooked says so) the look never
+    // got through
     private bool Look(PlacementSearch search, WorldPosition near, double min, double max, PetDefinition def, PetCreatureInfo? creature, EntityId owner,
-        out WorldPosition? at, out string? notLooked)
+        out WorldPosition? at, out string? notLooked, bool waitNotLoaded = true)
     {
+        var now = _world.Now;
+        if (waitNotLoaded && search.NotBefore > now)
+        {
+            at = null;
+            notLooked = null;
+            return false;
+        }
         at = _world.SafeGround(near, min, max, def, creature, owner, search);
-        return Looked(search, _world.Now, ref at, out notLooked);
+        return Looked(search, now, ref at, out notLooked, waitNotLoaded);
     }
 
-    internal static bool Looked(PlacementSearch search, double now, ref WorldPosition? at, out string? notLooked)
+    internal static bool Looked(PlacementSearch search, double now, ref WorldPosition? at, out string? notLooked, bool waitNotLoaded = true)
     {
         notLooked = null;
-        if (at is not null || !search.NotLooked) return true;
-        if (double.IsNaN(search.Until)) search.Until = now + LookForGroundSeconds;
-        if (now < search.Until) return false;
-        at = search.Crowded;   // what was seen so far
-        if (at is null) notLooked = "GroundNotLooked: the step's ground queries stayed used up, so the ground was not looked at (not the same as no room; ask again)";
+        if (at is not null) return true;
+        if (search.NotLooked)
+        {
+            if (double.IsNaN(search.Until))
+            {
+                var until = now + LookForGroundSeconds;
+                search.Until = double.IsNaN(search.LoadUntil) ? until : Math.Min(until, search.LoadUntil);
+            }
+            if (now < search.Until) return false;
+            at = search.Crowded;   // what was seen so far
+            if (at is null) notLooked = "GroundNotLooked: the step's ground queries stayed used up, so the ground was not looked at (not the same as no room; ask again)";
+            search.Restart();
+            return true;
+        }
+        if (!search.NotLoaded) return true;
+        if (waitNotLoaded)
+        {
+            if (double.IsNaN(search.LoadUntil)) search.LoadUntil = now + LoadGroundSeconds;
+            if (now < search.LoadUntil)
+            {
+                search.NotBefore = now + PlacementRetrySeconds;
+                return false;
+            }
+        }
+        notLooked = "GroundNotLooked: the ground around the spot is not loaded yet (not the same as no room; ask again)";
         search.Restart();
         return true;
     }
@@ -1519,7 +1566,12 @@ internal sealed partial class PetRoster
         if (op.Phase == 0)
         {
             // still looking for the ground: every check again, the world moved on, and near the owner as they stand now
-            if (_world.OnlineOwner(op.OwnerKey) is { } owner) op.Owner = owner;
+            if (_world.OnlineOwner(op.OwnerKey) is not { } owner || owner.Session != op.Owner.Session)
+            {
+                Complete(op, false, "OwnerLeft: the owner left the world", p);
+                return;
+            }
+            op.Owner = owner;
             if (p.Life == PetLife.Downed) SummonAnchor(op, p);
             else Summon(op, p);
             return;
@@ -1598,7 +1650,8 @@ internal sealed partial class PetRoster
             Complete(op, false, $"DefinitionUnknown: {p.Definition}", p);
             return;
         }
-        if (!Look(op.Search ??= new(), op.Owner.Position, 0, AnchorMeters, def, null, op.Owner.Entity.Id, out var spot, out var notLooked)) return;   // next step
+        if (!Look(op.Search ??= new(), op.Owner.Position, 0, AnchorMeters, def, null, op.Owner.Entity.Id, out var spot, out var notLooked,
+                waitNotLoaded: op is not { Internal: true, Payload: "login" })) return;   // next step
         if (spot is null)
         {
             NoPlaceYet(op, p, notLooked ?? "NoSafeGround: no safe ground within 3 m of the owner");

@@ -405,6 +405,8 @@ pub fn missing_files(game_dir: &Path, modified: &[String]) -> Vec<String> {
 
 /// ShroudForge 1.8.5+ Updater's recycle-bin reason when `migration.legacy-shroudforge-dlls` removes root DLLs.
 pub const SF_LEGACY_DLLS_REASON: &str = "Removed legacy ShroudForge DLLs";
+/// ShroudForge Updater's recycle-bin reason when a system update removes obsolete managed paths (including `dinput8.dll`).
+pub const SF_SYSTEM_UPDATE_REASON: &str = "System update";
 
 /// The part of a ShroudForge recycle-bin `manifest.json` the hint reads (fork `modules/updater/recycle_bin.rs`
 /// `EntryManifest`). Only `files` counts as proof: `restorePaths` lists every path the Updater asked for, also one it
@@ -451,7 +453,7 @@ fn is_proxy_rel(path: &str) -> bool {
 }
 
 /// True when `dinput8.dll` is in `missing_files` and ShroudForge's recycle bin (`<game>/shroudforge/recycle-bin/*/manifest.json`)
-/// has a `"Removed legacy ShroudForge DLLs"` entry that stored Kiln's own `dinput8.dll`: its SHA-256 equals the install
+/// has a `"Removed legacy ShroudForge DLLs"` or `"System update"` entry that stored Kiln's own `dinput8.dll`: its SHA-256 equals the install
 /// receipt's. No receipt hash or no stored hash means no proof, so no hint. An entry older than Kiln's last install or
 /// Repair is left out, so it does not hide a later antivirus deletion. Bounded reads; symlinks are refused.
 pub fn dinput8_recycled_by_shroudforge(
@@ -496,7 +498,7 @@ pub fn dinput8_recycled_by_shroudforge(
         ) else {
             continue;
         };
-        if manifest.reason != SF_LEGACY_DLLS_REASON {
+        if !matches!(manifest.reason.as_str(), SF_LEGACY_DLLS_REASON | SF_SYSTEM_UPDATE_REASON) {
             continue;
         }
         if let (Some(created), Some(installed_at)) = (manifest.created_at, receipt_ts) {

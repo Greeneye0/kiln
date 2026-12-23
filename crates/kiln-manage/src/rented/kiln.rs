@@ -221,7 +221,7 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, versi
         server: id.into(),
         created: now,
         what: "kiln".into(),
-        title: match &old { Some(o) if o.runtime.version != manifest.version => format!("Update Kiln {} to {}", o.runtime.version, manifest.version), Some(_) => format!("Repair Kiln {}", manifest.version), None => format!("Install Kiln {}", manifest.version) },
+        title: match &old { Some(o) if o.runtime.version != manifest.version => format!("Updating Kiln {} to {}", o.runtime.version, manifest.version), Some(_) => format!("Repairing Kiln {}", manifest.version), None => format!("Installing Kiln {}", manifest.version) },
         upload_bytes: changes.iter().map(Change::upload_bytes).sum(),
         upload_files: changes.iter().filter(|c| matches!(c, Change::Add { .. } | Change::Replace { .. })).count() as u32,
         notes,

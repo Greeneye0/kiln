@@ -266,6 +266,7 @@ KilnResult KILN_CALL fake_prepare(void* user, const KilnBootPrepareInputV1* in, 
 
 void reset_boot() {
     using namespace kiln::boot_svc;
+    g_snapshot_check.finish();
     g_decided = g_deferred = g_bound = false;
     g_why.clear();
     g_boot_mods.clear();
@@ -1804,6 +1805,67 @@ void gamedata_cases() {
         h.update(std::string(1000000 % 7, 'a'));
         CHECK(kiln::boot_gd::hex_of(h.final()) == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");  // FIPS 180-2
         CHECK(kiln::boot_gd::hex_of(kiln::boot_gd::sha256("")) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        CHECK(kiln::boot_gd::hex_of(kiln::boot_gd::Sha256().update(nullptr, 0).final()) ==
+              "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        CHECK(kiln::boot_gd::hex_of(kiln::boot_gd::sha256("abc")) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        // FIPS 180-4 56-byte (crosses the 55/56 padding boundary) and 112-byte vectors
+        CHECK(kiln::boot_gd::hex_of(kiln::boot_gd::sha256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")) ==
+              "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+        CHECK(kiln::boot_gd::hex_of(kiln::boot_gd::sha256(
+                  "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu")) ==
+              "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1");
+    }
+    {
+        // the processor's SHA instructions and the portable form give the same state, for any number of blocks at any address,
+        // and every length around the 55/56/63/64 padding boundaries gives the same hash in portable form and when split into pieces
+        namespace sb = kiln::sha256_blocks;
+        std::vector<uint8_t> data(64 * 40 + 16);
+        uint32_t seed = 33;
+        for (auto& b : data) seed = seed * 1664525u + 1013904223u, b = static_cast<uint8_t>(seed >> 16);
+#if defined(KILN_SHA256_X86)
+        const bool here = sb::has_x86();
+        std::printf("  sha256: this processor %s SHA instructions\n", here ? "has" : "has no");
+        for (size_t blocks = 0; here && blocks <= 40; ++blocks)
+            for (size_t at = 0; at < 16; at += 5) {
+                uint32_t a[8] = {1, 2, 3, 4, 5, 6, 7, 0x89abcdef}, b[8] = {1, 2, 3, 4, 5, 6, 7, 0x89abcdef};
+                sb::portable(a, data.data() + at, blocks);
+                sb::x86(b, data.data() + at, blocks);
+                CHECK(std::memcmp(a, b, sizeof a) == 0);
+            }
+#endif
+        auto portable_hex = [](const uint8_t* p, size_t n) {
+            std::vector<uint8_t> pad(p, p + n);
+            pad.push_back(0x80);
+            while (pad.size() % 64 != 56) pad.push_back(0);
+            const uint64_t bits = static_cast<uint64_t>(n) * 8;
+            for (int i = 0; i < 8; ++i) pad.push_back(static_cast<uint8_t>(bits >> (56 - i * 8)));
+            uint32_t st[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+            sb::portable(st, pad.data(), pad.size() / 64);
+            std::array<uint8_t, 32> out{};
+            for (int i = 0; i < 8; ++i)
+                for (int j = 0; j < 4; ++j) out[static_cast<size_t>(i * 4 + j)] = static_cast<uint8_t>(st[i] >> (24 - j * 8));
+            return kiln::boot_gd::hex_of(out);
+        };
+        for (size_t len = 0; len <= 135; ++len) {
+            const size_t at = len % 15;
+            const std::string_view slice(reinterpret_cast<const char*>(data.data() + at), len);
+            const std::string ref = portable_hex(data.data() + at, len);
+            CHECK(kiln::boot_gd::hex_of(kiln::boot_gd::sha256(slice)) == ref);
+            for (size_t cut : {0u, 1u, 55u, 56u, 63u, 64u}) {
+                if (cut > len) continue;
+                kiln::boot_gd::Sha256 h;
+                h.update(slice.substr(0, cut)).update(slice.substr(cut));
+                CHECK(kiln::boot_gd::hex_of(h.final()) == ref);
+            }
+        }
+        const std::string_view text(reinterpret_cast<const char*>(data.data()), data.size());
+        const std::string whole = kiln::boot_gd::hex_of(kiln::boot_gd::sha256(text));
+        CHECK(whole == portable_hex(data.data(), data.size()));
+        for (size_t piece : {1u, 7u, 55u, 56u, 63u, 64u, 65u, 128u, 1000u}) {
+            kiln::boot_gd::Sha256 h;
+            for (size_t i = 0; i < text.size(); i += piece) h.update(text.substr(i, piece));
+            CHECK(kiln::boot_gd::hex_of(h.final()) == whole);
+        }
     }
     {
         Snap c = make_snapshot("gd-sums");
@@ -1832,6 +1894,82 @@ void gamedata_cases() {
         ca = open_author();
         CHECK(row_is(KILN_CAP_AVAILABLE, c.key));
         CHECK(json::parse(read_all(ca, "item:Test_Item_Logs", &rc), nullptr, false)["value"].value("stackSize", 0) == 50 && rc == KILN_OK);
+
+        // Background check lifecycle: between decide() and bound() a checksummed snapshot is PENDING (never transiently AVAILABLE
+        // while still unchecked), a read attempted before bound() still verifies and refuses a damaged snapshot, and bound()
+        // publishes AVAILABLE or UNAVAILABLE.
+        flush(c);
+        add_checksums(c);
+        reset_boot();
+        t_image.side = KILN_SIDE_SERVER;
+        t_config.clr = true;
+        profile_with({{"a", json(true)}});
+        server_rows(true);
+        kiln::boot_svc::decide(true, "");
+        CHECK(row_is(KILN_CAP_PENDING, "checking"));
+        kiln::boot_svc::bound();
+        CHECK(row_is(KILN_CAP_AVAILABLE, c.key));
+
+        // Damaged checksummed snapshot: PENDING before bound(), a read before bound() cannot see unchecked bytes, and bound() flips to UNAVAILABLE.
+        bytes = c.data.at("items");
+        bytes.replace(bytes.find("\"stackSize\":50"), 14, "\"stackSize\":59");
+        write_text(c.dir / "items.data", bytes);
+        reset_boot();
+        t_image.side = KILN_SIDE_SERVER;
+        t_config.clr = true;
+        profile_with({{"a", json(true)}});
+        server_rows(true);
+        kiln::boot_svc::decide(true, "");
+        CHECK(row_is(KILN_CAP_PENDING, "checking"));
+        {
+            uint64_t gen = 0;
+            CHECK(B.begin_owner(49, ks("a"), 1, &gen) == KILN_OK);
+            need = 99;
+            CHECK(B.read_resource(49, ks("item:Test_Item_Logs"), buf, sizeof buf, &need) == KILN_ERR_UNAVAILABLE && need == 99);
+        }
+        kiln::boot_svc::bound();
+        CHECK(row_is(KILN_CAP_UNAVAILABLE, "damaged: items.data does not match its checksum"));
+
+        // Repeated decide() while a check may still be running finishes cleanly without racing open().
+        flush(c);
+        add_checksums(c);
+        reset_boot();
+        t_image.side = KILN_SIDE_SERVER;
+        t_config.clr = true;
+        profile_with({{"a", json(true)}});
+        server_rows(true);
+        kiln::boot_svc::decide(true, "");
+        kiln::boot_svc::decide(true, "");
+        kiln::boot_svc::bound();
+        CHECK(row_is(KILN_CAP_AVAILABLE, c.key));
+
+        // Snapshot without checksums stays AVAILABLE right after decide() (no background check needed).
+        flush(c);
+        reset_boot();
+        t_image.side = KILN_SIDE_SERVER;
+        t_config.clr = true;
+        profile_with({{"a", json(true)}});
+        server_rows(true);
+        kiln::boot_svc::decide(true, "");
+        CHECK(row_is(KILN_CAP_AVAILABLE, c.key));
+        kiln::boot_svc::bound();
+        CHECK(row_is(KILN_CAP_AVAILABLE, c.key));
+
+        // Commit without bound() still finishes a running snapshot check and publishes its final state.
+        flush(c);
+        add_checksums(c);
+        reset_boot();
+        t_image.side = KILN_SIDE_SERVER;
+        t_config.clr = true;
+        profile_with({{"a", json(true)}});
+        server_rows(true);
+        kiln::boot_svc::decide(true, "");
+        CHECK(row_is(KILN_CAP_PENDING, "checking"));
+        for (int i = 0; i < 7; ++i)
+            B.collector(50 + i, ks(kiln::boot_svc::kCollectors[i]), &fake_prepare, &t_fake[i]);
+        const auto cr = commit_with(envelope({}));
+        CHECK(cr.status == KILN_BOOT_STATUS_PUBLISHED);
+        CHECK(row_is(KILN_CAP_AVAILABLE, c.key));
     }
     pass_line("BOOT-GAMEDATA-CHECKSUMS a file that does not match index.json's checksum makes the snapshot not ready; no checksums: read as before", f0);
 

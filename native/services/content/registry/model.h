@@ -61,6 +61,18 @@ class Source {
     virtual bool count(const Place& p, size_t* n, std::string* why) = 0;
     // The member at path below the place's root (the resource, or its element), as JSON. false + *why: no such member here.
     virtual bool member(const Place& p, const std::string& path, json* out, std::string* why) = 0;
+    // Whether path below the place's root resolves to a member, without building JSON.
+    virtual bool has_member(const Place& p, const std::string& path, std::string* why) {
+        json j;
+        return member(p, path, &j, why);
+    }
+    // When path below the place's root resolves to a readable array, its element count without building element JSON.
+    virtual bool list_size(const Place& p, const std::string& path, size_t* n, std::string* why) {
+        json j;
+        if (!member(p, path, &j, why) || !j.is_array()) return false;
+        *n = j.size();
+        return true;
+    }
     // The base view's digest of what was read (empty: none).
     virtual std::string digest() = 0;
     // Every resource read so far (with its type), and a read of one without decoding it (the cache's check: the digest
@@ -153,6 +165,7 @@ class Model {
     std::map<std::string, double> balance_constants();
 
    private:
+    const std::map<std::string, double>& balance_constants_ref();
     // dev.32 R2d: the keys of an entry's raw map that are a named field's place there (BaseModel::Entry::covers)
     void map_covers(const map::RegistryMap& rm, const Place& place, const std::string& map_field, const Value& map,
                     std::map<std::string, std::string>* covers, bool adds_keys = false);

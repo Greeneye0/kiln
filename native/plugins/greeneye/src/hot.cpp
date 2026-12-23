@@ -67,6 +67,7 @@
 #include <atomic>
 #include <limits>
 #include <mutex>
+#include <chrono>
 #include <cctype>
 
 #include "../../compat/compat.h"
@@ -81,6 +82,7 @@
 #include "bridge.h"
 #include "greeneye_internal.h"
 #include "original_code.h"
+#include "rare_byte.h"
 #include "start_notes.h"
 
 using kgreeneye::Log;
@@ -1088,7 +1090,7 @@ void Commit(Generation* g, std::string& outcome)
         const std::string own = g->own ? ", " + std::to_string(g->own) + " with Greeneye's own jump (" + g->ownWhy + ")" : "";
         Log("%s: %zu hook(s) in Kiln's hook chain%s", g->mod->info.name.c_str(), g->chained, own.c_str());
     }
-    outcome = "active generation " + std::to_string(g->number) + " (" + std::to_string(GetTickCount64() - g->begin) + " ms";
+    outcome = "active generation " + std::to_string(g->number) + " (" + std::to_string(GetTickCount64() - g->begin) + " ms" + g->notes.Finds();
     if (count)
         outcome += ", " + std::to_string(count) + " new hooks";
     outcome += ")";

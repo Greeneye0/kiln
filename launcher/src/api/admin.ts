@@ -240,8 +240,8 @@ export interface AdminArtStatus {
 }
 
 /** What the Map page says while it has no map art, in the host's words (AdminHost.useMapNoArt). The launcher's own
- *  (admin.map.artPreparing / artNeedsClient over the map, admin.map.noMapData in the Markers tab) speak of its Game art;
- *  a host that gets the art another way (Kilnwarden: copied from the launcher) says how instead. */
+ *  (admin.map.artPreparing / artNeedsClient over the map, admin.map.noMapData / noMapDataNeedsClient in the Markers tab)
+ *  speak of its Game art; a host that gets the art another way (Kilnwarden: copied from the launcher) says how instead. */
 export interface AdminMapNoArt {
   /** The banner over the map: its title; null: no banner (the host says it elsewhere, such as its own notice). */
   title: string | null;

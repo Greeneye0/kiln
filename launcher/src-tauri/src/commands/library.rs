@@ -63,8 +63,8 @@ pub async fn library_import(app: AppHandle, paths: Vec<String>) -> Result<TaskId
         return Err(Error::invalid("Nothing to import."));
     }
     let title = match paths.as_slice() {
-        [one] => format!("Import {}", std::path::Path::new(one).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| one.clone())),
-        many => format!("Import {} items", many.len()),
+        [one] => format!("Importing {}", std::path::Path::new(one).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| one.clone())),
+        many => format!("Importing {} items", many.len()),
     };
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
     Ok(spawn_task(&app, "library_import", title, move |p| {
@@ -125,8 +125,8 @@ pub async fn library_add_to(sink: &Sink, game_id: String, paths: Vec<String>) ->
         return Err(Error::new(kiln_manage::ErrorCode::Unsupported, "Kiln is not in this game yet: install it first."));
     }
     let title = match paths.as_slice() {
-        [one] => format!("Add {}", std::path::Path::new(one).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| one.clone())),
-        many => format!("Add {} items", many.len()),
+        [one] => format!("Adding {}", std::path::Path::new(one).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| one.clone())),
+        many => format!("Adding {} items", many.len()),
     };
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
     let a = sink.clone();

@@ -314,7 +314,7 @@ def needs_cook(path, given=None):
     # a step that report knows nothing of: a worn look of the blocks in a recipe of another tool's, which its cook left to the looks run before
     if {i for i, _ in own_steps(doc)} - {st.get("step") for st in r.get("steps", [])}:
         return True
-    for src, h in r.get("sources", {}).items():
+    for src, h in _names(r.get("sources", {}), p.parent).items():
         f = p.parent / src
         if not f.exists() or S.sha256(f.read_bytes()) != h:
             return True
@@ -440,6 +440,17 @@ def _names_blocks(st):
     return any(isinstance(v, str) and not v.startswith("@") and not MB.GUID.match(v) for v in values)
 
 
+def _rel(f, base):
+    """A file's name in the report: relative to the recipe, with "/" on Windows too, so the report of one system reads on the other."""
+    return Path(os.path.relpath(f, base)).as_posix()
+
+
+def _names(files, base):
+    """A report's {file: hash} with the names _rel gives. A cook on Windows before 0.2.0-dev.33.30 wrote "..\\blocks\\a.json"; elsewhere
+    that is only changed when no file has this very name."""
+    return {f.replace("\\", "/") if "\\" in f and (os.sep == "\\" or not (base / f).exists()) else f: h for f, h in files.items()}
+
+
 def sources_of(doc, path=None):
     """The files a cook of this recipe's own steps reads, relative to the recipe: a change in one means a new cook."""
     out = set(doc.get("blocksSources", []))
@@ -448,9 +459,9 @@ def sources_of(doc, path=None):
             mod_dir = _mod_dir(path)
             base = Path(path).resolve().parent
             for f in [st["model"], *st.get("lods", [])]:
-                out.add(os.path.relpath(mod_dir / f, base))
+                out.add(_rel(mod_dir / f, base))
             for f in sorted((mod_dir / "blocks").glob("*.json")):
-                out.add(os.path.relpath(f, base))  # the look's fields and its materials
+                out.add(_rel(f, base))  # the look's fields and its materials
             continue
         if st.get("op") != "model":
             continue
@@ -459,14 +470,14 @@ def sources_of(doc, path=None):
         if path is not None and _names_blocks(st):
             base = Path(path).resolve().parent
             for f in sorted((_mod_dir(path) / "blocks").glob("*.json")):
-                out.add(os.path.relpath(f, base))
+                out.add(_rel(f, base))
         sk = _skeleton_step(doc, st.get("skeleton"))
         if sk:
             out.add(sk["gltf"])
     if path is not None and own_steps(doc):
         ph = _mod_dir(path).joinpath(*PHYSICS)
         if ph.is_file():
-            out.add(os.path.relpath(ph, Path(path).resolve().parent))
+            out.add(_rel(ph, Path(path).resolve().parent))
     return sorted(out)
 
 

@@ -20,11 +20,11 @@ const G = "client-steam";
 /** Each task-based activation, started straight through the API (as a drop, the Catalog, a modpack offer, Runtime or
  *  the mods list's Found rows would): the state comes from the task list, not from who started it. */
 const KINDS: { kind: string; title: string }[] = [
-  { kind: "library_add", title: "Add night-owl-1.2.0.zip" },
+  { kind: "library_add", title: "Adding night-owl-1.2.0.zip" },
   { kind: "modpack_install", title: "Installing modpack ember-modpack.zip" },
-  { kind: "found_add", title: "Add pack-mule" },
-  { kind: "runtime_install", title: "Install Kiln 0.2.0-dev" },
-  { kind: "runtime_rollback", title: "Roll back to 0.1.9+20261101.a41c2d0" },
+  { kind: "found_add", title: "Adding pack-mule" },
+  { kind: "runtime_install", title: "Installing Kiln 0.2.0-dev" },
+  { kind: "runtime_rollback", title: "Rolling back to 0.1.9+20261101.a41c2d0" },
 ];
 
 async function startTask(page: Page, kind: string) {
@@ -79,7 +79,7 @@ test.describe("desktop", () => {
     await startTask(page, "runtime_uninstall");
     const mouth = page.locator(".k-door");
     await expect(mouth).toBeDisabled();
-    await expect(mouth).toHaveAccessibleName("Removing Kiln… (Uninstall Kiln)");
+    await expect(mouth).toHaveAccessibleName("Removing Kiln… (Uninstalling Kiln)");
     await expect(mouth.locator(".k-door-sub")).toHaveText("Removing Kiln…");
     await expect(page.getByRole("button", { name: "Without mods" })).toBeDisabled();
     await openGate(page, "slow-uninstall");
@@ -97,7 +97,7 @@ test.describe("desktop", () => {
     await expect(page.locator(".k-door")).toBeDisabled();
     await dialog.getByRole("button", { name: "Play vanilla" }).click();
     await expect(page.locator(".k-toast", { hasText: "Kiln is still loading a profile in this game" })).toBeVisible();
-    await expect(page.locator(".k-door")).toHaveAccessibleName("Applying profile… (Add night-owl-1.2.0.zip)");
+    await expect(page.locator(".k-door")).toHaveAccessibleName("Applying profile… (Adding night-owl-1.2.0.zip)");
     await openGate(page, "slow-under-dialog");
     await expect(page.locator(".k-door")).toBeEnabled({ timeout: 8000 });
   });
@@ -108,7 +108,7 @@ test.describe("desktop", () => {
     await startTask(page, "library_add");
     const mouth = page.locator(".k-door");
     await expect(mouth).toBeDisabled();
-    await expect(mouth).toHaveAccessibleName("Applying profile… (Add night-owl-1.2.0.zip)");
+    await expect(mouth).toHaveAccessibleName("Applying profile… (Adding night-owl-1.2.0.zip)");
     await openGate(page, "slow-fail");
     await expect(mouth).toBeEnabled({ timeout: 8000 });
     await expect(mouth).toHaveAccessibleName("Play Ember run");
@@ -139,7 +139,7 @@ test.describe("desktop", () => {
     await page.locator(".k-hero").dispatchEvent("drop", { dataTransfer: dt });
     const mouth = page.locator(".k-door");
     await expect(mouth).toBeDisabled();
-    await expect(mouth).toHaveAccessibleName("Applying profile… (Add night-owl-1.2.0.zip)");
+    await expect(mouth).toHaveAccessibleName("Applying profile… (Adding night-owl-1.2.0.zip)");
     await openGate(page, "slow-drop");
     await expect(page.locator(".k-toast", { hasText: "Added Night Owl" })).toBeVisible({ timeout: 8000 });
     await expect(mouth).toBeEnabled();

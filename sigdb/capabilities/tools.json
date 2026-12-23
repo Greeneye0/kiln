@@ -14,17 +14,17 @@
         {
           "symbol": "tools/TerrainCarveKernel",
           "mode": "steer",
-          "at": "native/services/tools/hooks/terrain_carve.cpp:232"
+          "at": "native/services/tools/hooks/terrain_carve.cpp:238"
         },
         {
           "symbol": "tools/TerrainCarveDispatch",
           "mode": "steer",
-          "at": "native/services/tools/hooks/terrain_carve.cpp:233"
+          "at": "native/services/tools/hooks/terrain_carve.cpp:239"
         },
         {
           "symbol": "tools/RemoveBuildingVoxels",
           "mode": "steer",
-          "at": "native/services/tools/hooks/terrain_carve.cpp:234"
+          "at": "native/services/tools/hooks/terrain_carve.cpp:240"
         }
       ],
       "writes": [
@@ -35,9 +35,9 @@
           ],
           "literals": [
             "native/services/tools/hooks/terrain_carve.h:13 brush_size 0x90, coefficients at +0x70, count at +0x78 (terrain_carve.h:14-15)",
-            "native/services/tools/hooks/terrain_carve.cpp:113 kernel/dispatch/building prologue bytes compared"
+            "native/services/tools/hooks/terrain_carve.cpp:114 kernel/dispatch/building prologue bytes compared"
           ],
-          "at": "native/services/tools/hooks/terrain_carve.cpp:82"
+          "at": "native/services/tools/hooks/terrain_carve.cpp:83"
         },
         {
           "what": "the dispatch's two cleanup flags (isolated terrain, material air) are cleared for the stroke",
@@ -45,22 +45,22 @@
             "tools/TerrainCarveDispatch"
           ],
           "literals": [
-            "native/services/tools/hooks/terrain_carve.cpp:101 flags[1] and flags[2] set to 0"
+            "native/services/tools/hooks/terrain_carve.cpp:102 flags[1] and flags[2] set to 0"
           ],
-          "at": "native/services/tools/hooks/terrain_carve.cpp:103"
+          "at": "native/services/tools/hooks/terrain_carve.cpp:104"
         },
         {
           "what": "building-voxel removal is skipped (returns 1 without the original) during a remove stroke",
           "via": [
             "tools/RemoveBuildingVoxels"
           ],
-          "at": "native/services/tools/hooks/terrain_carve.cpp:110"
+          "at": "native/services/tools/hooks/terrain_carve.cpp:111"
         }
       ],
       "evidence": [
-        "native/services/tools/hooks/terrain_carve.cpp:41-45",
-        "native/services/tools/hooks/terrain_carve.cpp:166-226",
-        "native/services/tools/hooks/terrain_carve.cpp:57-111",
+        "native/services/tools/hooks/terrain_carve.cpp:42-46",
+        "native/services/tools/hooks/terrain_carve.cpp:172-232",
+        "native/services/tools/hooks/terrain_carve.cpp:58-112",
         "native/services/tools/hooks/terrain_carve.h:13-15"
       ],
       "confidence": "checked",
@@ -83,12 +83,12 @@
         {
           "symbol": "tools/TerrainCostBuild",
           "mode": "steer",
-          "at": "native/services/tools/hooks/terrain_payment.cpp:259"
+          "at": "native/services/tools/hooks/terrain_payment.cpp:260"
         },
         {
           "symbol": "tools/TerrainCostScale",
           "mode": "steer",
-          "at": "native/services/tools/hooks/terrain_payment.cpp:261"
+          "at": "native/services/tools/hooks/terrain_payment.cpp:262"
         }
       ],
       "writes": [
@@ -102,17 +102,17 @@
             "tools/cost.cell"
           ],
           "literals": [
-            "native/services/tools/hooks/terrain_payment.cpp:37 cell_offset 0x28 (tools/cost.cell must equal it, terrain_payment.cpp:205)",
+            "native/services/tools/hooks/terrain_payment.cpp:38 cell_offset 0x28 (tools/cost.cell must equal it, terrain_payment.cpp:205)",
             "native/services/tools/hooks/terrain_payment.h:13 Material 24 bytes {reserved[2], item at +16, count at +20}; MaterialList 32 bytes, count at +8 (terrain_payment.h:14)",
-            "native/services/tools/hooks/terrain_payment.cpp:240 cost/wrapper prologue bytes compared"
+            "native/services/tools/hooks/terrain_payment.cpp:241 cost/wrapper prologue bytes compared"
           ],
-          "at": "native/services/tools/hooks/terrain_payment.cpp:102-122"
+          "at": "native/services/tools/hooks/terrain_payment.cpp:103-123"
         }
       ],
       "evidence": [
-        "native/services/tools/hooks/terrain_payment.cpp:202-209",
-        "native/services/tools/hooks/terrain_payment.cpp:221-261",
-        "native/services/tools/hooks/terrain_payment.cpp:172-199"
+        "native/services/tools/hooks/terrain_payment.cpp:203-210",
+        "native/services/tools/hooks/terrain_payment.cpp:222-262",
+        "native/services/tools/hooks/terrain_payment.cpp:173-200"
       ],
       "confidence": "checked"
     },
@@ -144,37 +144,37 @@
         {
           "symbol": "tools/TerrainCarveKernel",
           "mode": "steer",
-          "at": "native/services/tools/hooks/terrain_carve.cpp:232"
+          "at": "native/services/tools/hooks/terrain_carve.cpp:238"
         },
         {
           "symbol": "tools/TerrainCarveDispatch",
           "mode": "steer",
-          "at": "native/services/tools/hooks/terrain_carve.cpp:233"
+          "at": "native/services/tools/hooks/terrain_carve.cpp:239"
         },
         {
           "symbol": "tools/RemoveBuildingVoxels",
           "mode": "steer",
-          "at": "native/services/tools/hooks/terrain_carve.cpp:234"
+          "at": "native/services/tools/hooks/terrain_carve.cpp:240"
         },
         {
           "symbol": "tools/TerrainCostBuild",
           "mode": "steer",
-          "at": "native/services/tools/hooks/terrain_payment.cpp:259"
+          "at": "native/services/tools/hooks/terrain_payment.cpp:260"
         },
         {
           "symbol": "tools/TerrainCostScale",
           "mode": "steer",
-          "at": "native/services/tools/hooks/terrain_payment.cpp:261"
+          "at": "native/services/tools/hooks/terrain_payment.cpp:262"
         },
         {
           "symbol": "tools/HistoryBegin",
           "mode": "steer",
-          "at": "native/services/tools/history.cpp:129"
+          "at": "native/services/tools/history.cpp:134"
         },
         {
           "symbol": "tools/TerrainConfigLookup",
           "mode": "steer",
-          "at": "native/services/tools/hooks/presentation.cpp:667"
+          "at": "native/services/tools/hooks/presentation.cpp:668"
         }
       ],
       "writes": [
@@ -202,9 +202,9 @@
           ],
           "literals": [
             "native/services/tools/hooks/terrain_carve.h:13 brush_size 0x90, coefficients at +0x70, count at +0x78 (terrain_carve.h:14-15)",
-            "native/services/tools/hooks/terrain_carve.cpp:113 kernel/dispatch/building prologue bytes compared"
+            "native/services/tools/hooks/terrain_carve.cpp:114 kernel/dispatch/building prologue bytes compared"
           ],
-          "at": "native/services/tools/hooks/terrain_carve.cpp:82"
+          "at": "native/services/tools/hooks/terrain_carve.cpp:83"
         },
         {
           "what": "the dispatch's two cleanup flags (isolated terrain, material air) are cleared for the stroke",
@@ -212,16 +212,16 @@
             "tools/TerrainCarveDispatch"
           ],
           "literals": [
-            "native/services/tools/hooks/terrain_carve.cpp:101 flags[1] and flags[2] set to 0"
+            "native/services/tools/hooks/terrain_carve.cpp:102 flags[1] and flags[2] set to 0"
           ],
-          "at": "native/services/tools/hooks/terrain_carve.cpp:103"
+          "at": "native/services/tools/hooks/terrain_carve.cpp:104"
         },
         {
           "what": "building-voxel removal is skipped (returns 1 without the original) during a remove stroke",
           "via": [
             "tools/RemoveBuildingVoxels"
           ],
-          "at": "native/services/tools/hooks/terrain_carve.cpp:110"
+          "at": "native/services/tools/hooks/terrain_carve.cpp:111"
         },
         {
           "what": "the terrain cost list the game pays and records in building history is rebuilt as one {item, count} entry from the family's pool (appended with the game's MaterialListAppend), or emptied (count = 0) on refusal",
@@ -233,11 +233,11 @@
             "tools/cost.cell"
           ],
           "literals": [
-            "native/services/tools/hooks/terrain_payment.cpp:37 cell_offset 0x28 (tools/cost.cell must equal it, terrain_payment.cpp:205)",
+            "native/services/tools/hooks/terrain_payment.cpp:38 cell_offset 0x28 (tools/cost.cell must equal it, terrain_payment.cpp:205)",
             "native/services/tools/hooks/terrain_payment.h:13 Material 24 bytes {reserved[2], item at +16, count at +20}; MaterialList 32 bytes, count at +8 (terrain_payment.h:14)",
-            "native/services/tools/hooks/terrain_payment.cpp:240 cost/wrapper prologue bytes compared"
+            "native/services/tools/hooks/terrain_payment.cpp:241 cost/wrapper prologue bytes compared"
           ],
-          "at": "native/services/tools/hooks/terrain_payment.cpp:102-122"
+          "at": "native/services/tools/hooks/terrain_payment.cpp:103-123"
         },
         {
           "what": "a tool stroke's new pending history entry is tagged for exact refunds, or discarded (HistoryDiscard) and nulled when it cannot be tagged",
@@ -246,8 +246,8 @@
             "tools/HistoryDiscard"
           ],
           "literals": [
-            "native/services/tools/history.cpp:105 tools/history.materials (a pattern capture, no constants entry) must be 0x110",
-            "native/services/tools/history.cpp:107 HistoryBegin/HistoryDiscard entry bytes compared"
+            "native/services/tools/history.cpp:110 tools/history.materials (a pattern capture, no constants entry) must be 0x110",
+            "native/services/tools/history.cpp:112 HistoryBegin/HistoryDiscard entry bytes compared"
           ],
           "at": "native/services/tools/history_create.h:10-17"
         },
@@ -256,12 +256,12 @@
           "via": [
             "tools/TerrainConfigLookup"
           ],
-          "at": "native/services/tools/hooks/presentation.cpp:167-174"
+          "at": "native/services/tools/hooks/presentation.cpp:168-175"
         }
       ],
       "evidence": [
-        "native/services/tools/tools.cpp:239-246",
-        "native/services/tools/tools.cpp:293-300",
+        "native/services/tools/tools.cpp:241-248",
+        "native/services/tools/tools.cpp:302-309",
         "native/core/abi/services/kiln_tools.h:15"
       ],
       "confidence": "checked",
@@ -308,7 +308,7 @@
         }
       ],
       "evidence": [
-        "native/services/tools/tools.cpp:164-170",
+        "native/services/tools/tools.cpp:165-171",
         "native/services/tools/impact_binding.cpp:227-323"
       ],
       "confidence": "checked",
@@ -358,7 +358,7 @@
         }
       ],
       "evidence": [
-        "native/services/tools/tools.cpp:158-165",
+        "native/services/tools/tools.cpp:159-166",
         "native/services/tools/impact_binding.cpp:399-407",
         "native/services/tools/impact_binding.cpp:443-469"
       ],
@@ -407,7 +407,7 @@
         }
       ],
       "evidence": [
-        "native/services/tools/tools.cpp:158-164",
+        "native/services/tools/tools.cpp:159-165",
         "native/services/tools/impact_binding.cpp:399-407",
         "native/services/tools/impact_binding.cpp:443-469"
       ],
@@ -463,7 +463,7 @@
       "evidence": [
         "native/services/tools/hooks/build_area.cpp:117-136",
         "native/services/tools/hooks/build_area.cpp:55-82",
-        "native/services/tools/tools.cpp:172-176"
+        "native/services/tools/tools.cpp:173-177"
       ],
       "confidence": "checked",
       "note": "tools/BuildAreaAccessCall, tools/BuildAreaIntersects and the @ derived symbols are declared but not called; the base list is only read"
@@ -478,8 +478,8 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/services/tools/tools.cpp:171",
-        "native/services/tools/tools.cpp:289-291"
+        "native/services/tools/tools.cpp:172",
+        "native/services/tools/tools.cpp:298-300"
       ],
       "confidence": "checked",
       "note": "always unavailable (reserved, policy before 0.2.0-dev.33.22): register_action returns KILN_ERR_UNAVAILABLE"
@@ -494,14 +494,14 @@
       "class": 3,
       "inputs": {
         "literals": [
-          "native/services/tools/history.cpp:105 tools/history.materials must be 0x110"
+          "native/services/tools/history.cpp:110 tools/history.materials must be 0x110"
         ]
       },
       "hooks": [
         {
           "symbol": "tools/HistoryBegin",
           "mode": "steer",
-          "at": "native/services/tools/history.cpp:129"
+          "at": "native/services/tools/history.cpp:134"
         }
       ],
       "writes": [
@@ -512,15 +512,15 @@
             "tools/HistoryDiscard"
           ],
           "literals": [
-            "native/services/tools/history.cpp:105 tools/history.materials (a pattern capture, no constants entry) must be 0x110",
-            "native/services/tools/history.cpp:107 HistoryBegin/HistoryDiscard entry bytes compared"
+            "native/services/tools/history.cpp:110 tools/history.materials (a pattern capture, no constants entry) must be 0x110",
+            "native/services/tools/history.cpp:112 HistoryBegin/HistoryDiscard entry bytes compared"
           ],
           "at": "native/services/tools/history_create.h:10-17"
         }
       ],
       "evidence": [
-        "native/services/tools/history.cpp:41-57",
-        "native/services/tools/history.cpp:89-133",
+        "native/services/tools/history.cpp:42-58",
+        "native/services/tools/history.cpp:94-138",
         "native/services/tools/history_create.h:10-17"
       ],
       "confidence": "checked",
@@ -537,7 +537,7 @@
         {
           "symbol": "tools/RootIdentity",
           "mode": "steer",
-          "at": "native/services/tools/hooks/presentation.cpp:695"
+          "at": "native/services/tools/hooks/presentation.cpp:696"
         }
       ],
       "writes": [
@@ -547,15 +547,15 @@
             "tools/RootIdentity"
           ],
           "literals": [
-            "native/services/tools/hooks/presentation.cpp:292 RootIdentity {u32 item, name, description; u8 present; pad} = 16 bytes"
+            "native/services/tools/hooks/presentation.cpp:293 RootIdentity {u32 item, name, description; u8 present; pad} = 16 bytes"
           ],
-          "at": "native/services/tools/hooks/presentation.cpp:294-329"
+          "at": "native/services/tools/hooks/presentation.cpp:295-330"
         }
       ],
       "evidence": [
-        "native/services/tools/hooks/presentation.cpp:453",
-        "native/services/tools/hooks/presentation.cpp:695",
-        "native/services/tools/hooks/presentation.cpp:292-308"
+        "native/services/tools/hooks/presentation.cpp:454",
+        "native/services/tools/hooks/presentation.cpp:696",
+        "native/services/tools/hooks/presentation.cpp:293-309"
       ],
       "confidence": "checked",
       "note": "on only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"); before 0.2.0-dev.32.15 an exact exe sha256 list compiled in)"
@@ -572,7 +572,7 @@
         {
           "symbol": "tools/TerrainConfigLookup",
           "mode": "steer",
-          "at": "native/services/tools/hooks/presentation.cpp:667"
+          "at": "native/services/tools/hooks/presentation.cpp:668"
         }
       ],
       "writes": [
@@ -581,13 +581,13 @@
           "via": [
             "tools/TerrainConfigLookup"
           ],
-          "at": "native/services/tools/hooks/presentation.cpp:167-174"
+          "at": "native/services/tools/hooks/presentation.cpp:168-175"
         }
       ],
       "evidence": [
-        "native/services/tools/hooks/presentation.cpp:448",
-        "native/services/tools/hooks/presentation.cpp:664-670",
-        "native/services/tools/hooks/presentation.cpp:167-174"
+        "native/services/tools/hooks/presentation.cpp:449",
+        "native/services/tools/hooks/presentation.cpp:665-671",
+        "native/services/tools/hooks/presentation.cpp:168-175"
       ],
       "confidence": "checked",
       "note": "the hook also goes in on the exact client exe (row reported on both sides, client_only false); the sigdb feature is declared on the server only. On only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"), since 0.2.0-dev.32.15; before, an exact exe sha256 list compiled in)"
@@ -601,7 +601,7 @@
       "class": 4,
       "inputs": {
         "literals": [
-          "native/services/tools/hooks/presentation.cpp:191 held ItemInfo read at access + 0x78"
+          "native/services/tools/hooks/presentation.cpp:192 held ItemInfo read at access + 0x78"
         ],
         "layouts": [
           "keen::ecs::SlotSelection.actionbarSlotSelection",
@@ -612,12 +612,12 @@
         {
           "symbol": "tools/MaterialSelectorBody",
           "mode": "observe",
-          "at": "native/services/tools/hooks/presentation.cpp:494"
+          "at": "native/services/tools/hooks/presentation.cpp:495"
         },
         {
           "symbol": "tools/MaterialSelectorDone",
           "mode": "steer",
-          "at": "native/services/tools/hooks/presentation.cpp:492"
+          "at": "native/services/tools/hooks/presentation.cpp:493"
         }
       ],
       "writes": [
@@ -630,15 +630,15 @@
           ],
           "literals": [
             "native/services/tools/presentation.h:174 SelectorGroup 0x648 bytes, SelectorRow 24, selected at +0x628, has_selected at +0x630 (presentation.h:173)",
-            "native/services/tools/hooks/presentation.cpp:494 MaterialSelector/Body/Done byte patterns and site distances (body - fn < 0x40, done - fn < 0xb3c)"
+            "native/services/tools/hooks/presentation.cpp:495 MaterialSelector/Body/Done byte patterns and site distances (body - fn < 0x40, done - fn < 0xb3c)"
           ],
-          "at": "native/services/tools/hooks/presentation.cpp:213"
+          "at": "native/services/tools/hooks/presentation.cpp:214"
         }
       ],
       "evidence": [
-        "native/services/tools/hooks/presentation.cpp:449",
-        "native/services/tools/hooks/presentation.cpp:473-482",
-        "native/services/tools/hooks/presentation.cpp:182-220",
+        "native/services/tools/hooks/presentation.cpp:450",
+        "native/services/tools/hooks/presentation.cpp:474-483",
+        "native/services/tools/hooks/presentation.cpp:183-221",
         "native/services/tools/presentation.h:148-176"
       ],
       "confidence": "checked",
@@ -658,8 +658,8 @@
         "ToolMaterials.TrySnapshot"
       ],
       "evidence": [
-        "native/services/tools/hooks/presentation.cpp:450",
-        "native/services/tools/hooks/presentation.cpp:599-605",
+        "native/services/tools/hooks/presentation.cpp:451",
+        "native/services/tools/hooks/presentation.cpp:600-606",
         "managed/services/Kiln.Tools/ToolMaterials.cs:43"
       ],
       "confidence": "checked",
@@ -677,12 +677,12 @@
         {
           "symbol": "tools/TerrainCostBuild",
           "mode": "steer",
-          "at": "native/services/tools/hooks/terrain_payment.cpp:259"
+          "at": "native/services/tools/hooks/terrain_payment.cpp:260"
         },
         {
           "symbol": "tools/TerrainCostScale",
           "mode": "steer",
-          "at": "native/services/tools/hooks/terrain_payment.cpp:261"
+          "at": "native/services/tools/hooks/terrain_payment.cpp:262"
         }
       ],
       "writes": [
@@ -696,16 +696,16 @@
             "tools/cost.cell"
           ],
           "literals": [
-            "native/services/tools/hooks/terrain_payment.cpp:37 cell_offset 0x28 (tools/cost.cell must equal it, terrain_payment.cpp:205)",
+            "native/services/tools/hooks/terrain_payment.cpp:38 cell_offset 0x28 (tools/cost.cell must equal it, terrain_payment.cpp:205)",
             "native/services/tools/hooks/terrain_payment.h:13 Material 24 bytes {reserved[2], item at +16, count at +20}; MaterialList 32 bytes, count at +8 (terrain_payment.h:14)",
-            "native/services/tools/hooks/terrain_payment.cpp:240 cost/wrapper prologue bytes compared"
+            "native/services/tools/hooks/terrain_payment.cpp:241 cost/wrapper prologue bytes compared"
           ],
-          "at": "native/services/tools/hooks/terrain_payment.cpp:102-122"
+          "at": "native/services/tools/hooks/terrain_payment.cpp:103-123"
         }
       ],
       "evidence": [
-        "native/services/tools/hooks/terrain_payment.cpp:221-261",
-        "native/services/tools/hooks/terrain_payment.cpp:127-156",
+        "native/services/tools/hooks/terrain_payment.cpp:222-262",
+        "native/services/tools/hooks/terrain_payment.cpp:128-157",
         "native/services/tools/hooks/terrain_payment.h:11-14"
       ],
       "confidence": "checked"
@@ -721,7 +721,7 @@
         {
           "symbol": "tools/MaterialPreview",
           "mode": "steer",
-          "at": "native/services/tools/hooks/presentation.cpp:683"
+          "at": "native/services/tools/hooks/presentation.cpp:684"
         }
       ],
       "writes": [
@@ -733,13 +733,13 @@
           "literals": [
             "native/services/tools/presentation.h:176 PreviewRow 24 bytes, PreviewOwner view at +0x28, owned at +0x40"
           ],
-          "at": "native/services/tools/hooks/presentation.cpp:288"
+          "at": "native/services/tools/hooks/presentation.cpp:289"
         }
       ],
       "evidence": [
-        "native/services/tools/hooks/presentation.cpp:451",
-        "native/services/tools/hooks/presentation.cpp:683",
-        "native/services/tools/hooks/presentation.cpp:258-283"
+        "native/services/tools/hooks/presentation.cpp:452",
+        "native/services/tools/hooks/presentation.cpp:684",
+        "native/services/tools/hooks/presentation.cpp:259-284"
       ],
       "confidence": "checked",
       "note": "on only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"); before 0.2.0-dev.32.15 an exact exe sha256 list compiled in)"
@@ -811,11 +811,11 @@
         "Ui.AmmoList.Available"
       ],
       "evidence": [
-        "native/services/tools/hooks/presentation.cpp:446",
+        "native/services/tools/hooks/presentation.cpp:447",
         "native/services/tools/ammo_runtime.inl:180",
         "native/services/tools/ammo_runtime.inl:202",
         "native/services/tools/ammo_runtime.inl:906-927",
-        "native/services/tools/hooks/presentation.cpp:699"
+        "native/services/tools/hooks/presentation.cpp:700"
       ],
       "confidence": "checked",
       "note": "both rows report ammo::available() (selector builder + finalizer + pick installed); ui/AmmoItemLookup/ItemMap are only checked as a call pair; the shared selector qualification does not depend on the catalog or held-context reader captures. On only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"), since 0.2.0-dev.32.15; before, an exact exe sha256 list compiled in)"
@@ -887,11 +887,11 @@
         "Ui.AmmoList.PicksAvailable"
       ],
       "evidence": [
-        "native/services/tools/hooks/presentation.cpp:447",
+        "native/services/tools/hooks/presentation.cpp:448",
         "native/services/tools/ammo_runtime.inl:180",
         "native/services/tools/ammo_runtime.inl:202",
         "native/services/tools/ammo_runtime.inl:906-927",
-        "native/services/tools/hooks/presentation.cpp:699"
+        "native/services/tools/hooks/presentation.cpp:700"
       ],
       "confidence": "checked",
       "note": "both rows report ammo::available() (selector builder + finalizer + pick installed); ui/AmmoItemLookup/ItemMap are only checked as a call pair; the shared selector qualification does not depend on the catalog or held-context reader captures. On only where the running exe's build record qualifies tools.presentation (KilnApi.feature(\"qualified/tools.presentation\"), since 0.2.0-dev.32.15; before, an exact exe sha256 list compiled in)"

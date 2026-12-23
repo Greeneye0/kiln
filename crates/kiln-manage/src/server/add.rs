@@ -397,7 +397,7 @@ pub fn plan_report(dirs: &DataDirs, server: &Path, report: &ImportReport, runnin
         // the best fit for the side, the later one on a tie (max_by keeps the last of equals)
         let best = |side: RunSide| g.iter().max_by_key(|(_, rec)| library::side_fit(side, rec)).expect("a group has an entry");
         let (chosen, rec) = best(RunSide::Server);
-        let mut item = plan_one(server, &copies, chosen, rec, running)?;
+        let mut item = plan_one(dirs, server, &copies, chosen, rec, running)?;
         item.effects = super::effects::of_entry(dirs, chosen);
         with_replaced(server, &mut item);
         if item.client_only || item.clients == Some(Clients::Mod) {
@@ -419,7 +419,7 @@ pub fn plan_report(dirs: &DataDirs, server: &Path, report: &ImportReport, runnin
 pub fn plan_refs(dirs: &DataDirs, server: &Path, refs: &[LibraryRef], running: bool) -> Result<Vec<ServerAddItem>> {
     let copies = control::engine_copies(server)?;
     refs.iter().map(|r| {
-        let mut item = plan_one(server, &copies, r, &library::record(dirs, r)?, running)?;
+        let mut item = plan_one(dirs, server, &copies, r, &library::record(dirs, r)?, running)?;
         item.effects = super::effects::of_entry(dirs, r);
         with_replaced(server, &mut item);
         Ok(item)
@@ -461,7 +461,7 @@ pub(super) fn missing_item(r: &LibraryRef) -> ServerAddItem {
     }
 }
 
-pub(super) fn plan_one(server: &Path, copies: &control::EngineCopies, r: &LibraryRef, rec: &library::ImportRecord, running: bool)
+pub(super) fn plan_one(dirs: &DataDirs, server: &Path, copies: &control::EngineCopies, r: &LibraryRef, rec: &library::ImportRecord, running: bool)
             -> Result<ServerAddItem> {
     let name = rec.name.clone().unwrap_or_else(|| r.id.clone());
     let mut item = ServerAddItem {
@@ -507,6 +507,7 @@ pub(super) fn plan_one(server: &Path, copies: &control::EngineCopies, r: &Librar
         item.stays_off = !enabled;
     }
     let engine = r.kind.is_engine();
+    let mut eml_relocate_from: Option<PathBuf> = None;
     if engine {
         // a switched-off engine mod stays off: its new version goes where the off copy is
         let off = crate::engine_mods::server_disabled_root(r.kind, server).join(&r.id);
@@ -517,6 +518,29 @@ pub(super) fn plan_one(server: &Path, copies: &control::EngineCopies, r: &Librar
             }
             target = off;
             item.stays_off = true;
+        } else if r.kind == ModKind::Eml && !target.exists() {
+            // an EML copy in another root (e.g. kiln/eml/mods when ShroudForge now runs mods/, or mods/ when kiln-eml runs both)
+            let sf_runs = crate::engine_mods::server_sf_eml_folder(server).is_some();
+            for alt_root in control::roots(server, ModKind::Eml)? {
+                if crate::winpath::same_folder(&alt_root, &root) { continue; }
+                let alt = alt_root.join(&r.id);
+                if alt.is_dir() && (control::read_marker(&alt).is_some_and(|m| m.library.kind == ModKind::Eml)
+                    || crate::engine_mods::folder_is(ModKind::Eml, &alt))
+                {
+                    if sf_runs {
+                        if control::engine_player_files(server, &alt, ModKind::Eml, copies, Some(dirs))?.is_some() {
+                            eml_relocate_from = Some(alt);
+                        } else {
+                            return refuse(item, format!(
+                                "{} was placed by hand or changed on the server; move it to {} or remove it before installing from the Library.",
+                                rel(server, &alt), rel(server, &target)));
+                        }
+                    } else {
+                        target = alt;
+                    }
+                    break;
+                }
+            }
         }
     }
     item.to = Some(rel(server, &target));
@@ -525,7 +549,11 @@ pub(super) fn plan_one(server: &Path, copies: &control::EngineCopies, r: &Librar
     if let Some(why) = super::manage::kiln_owned(server, r.kind, &r.id, &target)? {
         return refuse(item, why);
     }
-    if target.exists() {
+    if let Some(alt) = eml_relocate_from {
+        // owned copy in kiln/eml/mods will move into ShroudForge's folder (even for the same version)
+        item.action = AddAction::Update;
+        item.replaces = control::read_marker(&alt).map(|m| m.library.version);
+    } else if target.exists() {
         let marked = if package.is_some() { control::package_owner(copies, &target).cloned() }
             else { control::read_marker(&target).map(|m| m.library) };
         match marked {

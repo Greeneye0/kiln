@@ -19,11 +19,28 @@ internal sealed class FlatProbe : IPlacementProbe
     public int FailsAfter = int.MaxValue;
     /// <summary>Where there is ground (null: everywhere).</summary>
     public Func<WorldPosition, bool>? Land;
+    /// <summary>Where voxel chunks are not loaded yet (null: everywhere loaded).</summary>
+    public Func<WorldPosition, bool>? Unloaded;
+    /// <summary>When true, Clear rays report NotLoaded.</summary>
+    public bool ClearUnloaded;
     public bool Ground => true;
     public bool Origins => true;
     public bool Spent { get; private set; }
-    public double? Floor(WorldPosition from, double down) => Take() && (Land?.Invoke(from) ?? true) ? 0 : null;
-    public bool Clear(WorldPosition from, WorldPosition to) => Take();
+    public bool NotLoaded { get; private set; }
+    public double? Floor(WorldPosition from, double down)
+    {
+        if (!Take()) { NotLoaded = false; return null; }
+        if (Unloaded?.Invoke(from) == true) { NotLoaded = true; return null; }
+        NotLoaded = false;
+        return Land?.Invoke(from) ?? true ? 0 : null;
+    }
+    public bool Clear(WorldPosition from, WorldPosition to)
+    {
+        if (!Take()) { NotLoaded = false; return false; }
+        if (ClearUnloaded) { NotLoaded = true; return false; }
+        NotLoaded = false;
+        return true;
+    }
     private bool Take()
     {
         Spent = Rays <= 0;
@@ -102,6 +119,73 @@ public sealed class PlacementTests : IDisposable
         _probe.Land = _ => false;
         Assert.Null(new GamePetWorld().SafeGround(_at, 2, 4, _def, null, _owner, search));
         Assert.False(search.NotLooked);
+        Assert.False(search.NotLoaded);
+    }
+
+    [Fact]
+    public void QueriesProbe_marks_NotLoaded_apart_from_Spent()
+    {
+        var probe = new PetPlacement.QueriesProbe();
+        probe.Looked("NotLoaded");
+        Assert.True(((IPlacementProbe)probe).NotLoaded);
+        Assert.False(probe.Spent);
+        probe.Looked("BudgetExceeded");
+        Assert.False(((IPlacementProbe)probe).NotLoaded);
+        Assert.True(probe.Spent);
+        probe.Looked("FrameBudget");
+        Assert.False(((IPlacementProbe)probe).NotLoaded);
+        Assert.True(probe.Spent);
+        probe.Looked(null);
+        Assert.False(((IPlacementProbe)probe).NotLoaded);
+        Assert.False(probe.Spent);
+    }
+
+    [Fact]
+    public void Unloaded_ground_marks_search_NotLoaded_when_no_spot_is_found()
+    {
+        var search = new PlacementSearch();
+        _probe.Unloaded = _ => true;
+        Assert.Null(new GamePetWorld().SafeGround(_at, 2, 4, _def, null, _owner, search));
+        Assert.False(search.NotLooked);
+        Assert.True(search.NotLoaded);
+    }
+
+    [Fact]
+    public void Unloaded_candidates_do_not_hide_a_loaded_safe_spot()
+    {
+        var search = new PlacementSearch();
+        _probe.Unloaded = at => at.Z > _at.Z + 0.5;   // front candidates unloaded, rear loaded
+        var spot = new GamePetWorld().SafeGround(_at, 2, 4, _def, null, _owner, search);
+        Assert.NotNull(spot);
+        Assert.False(search.NotLoaded);
+        Assert.False(search.NotLooked);
+    }
+
+    [Fact]
+    public void Unloaded_column_marks_search_NotLoaded_when_no_spot_is_found()
+    {
+        var search = new PlacementSearch();
+        _probe.ClearUnloaded = true;
+        Assert.Null(new GamePetWorld().SafeGround(_at, 2, 4, _def, null, _owner, search));
+        Assert.False(search.NotLooked);
+        Assert.True(search.NotLoaded);
+    }
+
+    [Fact]
+    public void Unloaded_ground_survives_a_budget_split_across_steps()
+    {
+        var search = new PlacementSearch();
+        var world = new GamePetWorld();
+        _probe.Unloaded = at => at.Z >= _at.Z;   // earlier candidates hit NotLoaded
+        _probe.Land = _ => false;                // remaining candidates are loaded but have no floor
+        _probe.Rays = 10;
+        Assert.Null(world.SafeGround(_at, 2, 4, _def, null, _owner, search));
+        Assert.True(search.NotLooked);
+        Assert.False(search.NotLoaded);
+        _probe.Rays = 100;
+        Assert.Null(world.SafeGround(_at, 2, 4, _def, null, _owner, search));
+        Assert.False(search.NotLooked);
+        Assert.True(search.NotLoaded);
     }
 
     [Fact]

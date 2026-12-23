@@ -131,3 +131,20 @@ test("the launcher, without the hook, keeps its own words", async ({ page }) => 
   const panel = await markersTab(page);
   await expect(panel).toContainText("No map data yet: the launcher prepares it from your installed game (Preparing game art in the top bar).");
 });
+
+test("without an installed game client, the Markers tab does not contradict the banner", async ({ page }) => {
+  await withoutArt(page);
+  await page.addInitScript(() => {
+    (window as unknown as { __kilnHarnessHost: unknown }).__kilnHarnessHost = {
+      useArtStatus: () => ({ map: false, extracted: null, canExtract: false }),
+    };
+  });
+  await kapServer(page);
+  await page.goto(HARNESS);
+  const banner = page.locator(".ka-map-area .k-banner");
+  await expect(banner).toBeVisible(LOAD);
+  await expect(banner).toContainText("Map art needs the Enshrouded client");
+  const panel = await markersTab(page);
+  await expect(panel).toContainText("No map data yet: install Enshrouded or add it in Settings → Games so the launcher can prepare it.");
+  await expect(panel).not.toContainText(LAUNCHER_MARKERS);
+});

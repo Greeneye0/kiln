@@ -70,7 +70,7 @@ image-webp = { version = "0.2", optional = true }
 # gameart: PNG icons of mods (MIT OR Apache-2.0), gzip of the admin map's base height (MIT OR Apache-2.0, zlib-rs backend)
 png = { version = "0.18", optional = true }
 flate2 = { version = "1", optional = true, default-features = false, features = ["zlib-rs"] }
-# cooktools: platform-independent acos/sin for the compiled clip cooker (MIT OR Apache-2.0, pure Rust)
+# cooktools: platform-independent acos/sin for the compiled clip cooker (MIT, pure Rust)
 libm = { version = "0.2", optional = true }
 # sfi-scan: the pure ShroudForge package facade and interpreter policy (MIT, crates/sfi; no Lua VM, no loader)
 # rented: SFTP client (Apache-2.0; ring, not aws-lc-rs, so the Windows cross build needs no CMake/NASM), its SFTP

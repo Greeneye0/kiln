@@ -71,14 +71,22 @@ KilnContentValue decode(const Field& f, const uint8_t* b) {
         v.i = ns;
         v.f = static_cast<double>(ns) / 1e9;
     } else if (f.vt == KILN_CV_FLOAT) {
-        float x;
-        std::memcpy(&x, b, 4);
-        v.f = x;
+        if (f.f64) {
+            std::memcpy(&v.f, b, 8);
+        } else {
+            float x;
+            std::memcpy(&x, b, 4);
+            v.f = x;
+        }
     } else {
         uint64_t u = 0;
         std::memcpy(&u, b, f.bytes);
+        if (f.is_signed && f.bytes < 8) {
+            const uint64_t sign = 1ull << (f.bytes * 8 - 1);
+            if (u & sign) u |= ~((sign << 1) - 1);
+        }
         v.i = static_cast<int64_t>(u);
-        v.f = f.vt == KILN_CV_TIME ? static_cast<double>(v.i) / 1e9 : static_cast<double>(u);  // keen::Time: seconds, as refl.cpp
+        v.f = f.vt == KILN_CV_TIME ? static_cast<double>(v.i) / 1e9 : (f.is_signed || f.bytes < 8 ? static_cast<double>(v.i) : static_cast<double>(u));
     }
     return v;
 }
@@ -624,6 +632,178 @@ std::vector<uint8_t> marker_bytes(const std::vector<std::pair<uint32_t, bool>>& 
         u32(keys + 4 * i, kinds[i].first);
     }
     return b;
+}
+
+// True pre-optimization slow reference for parity testing: resolves via gd::resolve ONLY (never resolve_simple) and decodes
+// leaves via gd::node_json + plain() ONLY (never leaf_plain, has, list_size, or member_variants).
+static nlohmann::json slow_plain(const gjson& g) {
+    switch (g.type()) {
+        case gjson::value_t::object: {
+            nlohmann::json o = nlohmann::json::object();
+            for (auto it = g.begin(); it != g.end(); ++it) o[it.key()] = slow_plain(it.value());
+            return o;
+        }
+        case gjson::value_t::array: {
+            nlohmann::json a = nlohmann::json::array();
+            for (const auto& x : g) a.push_back(slow_plain(x));
+            return a;
+        }
+        case gjson::value_t::string: return g.get<std::string>();
+        case gjson::value_t::boolean: return g.get<bool>();
+        case gjson::value_t::number_integer: return g.get<int64_t>();
+        case gjson::value_t::number_unsigned: return g.get<uint64_t>();
+        case gjson::value_t::number_float: return g.get<double>();
+        default: return nullptr;
+    }
+}
+static bool slow_contains(const rbytes::Node& root, uintptr_t address, size_t count) {
+    return root.size == 0 || (address >= root.begin && address - root.begin <= root.size && count <= root.size - (address - root.begin));
+}
+static nlohmann::json slow_json_of(const gd::Node& n, int depth, const rbytes::Node& root, bool typed);
+static nlohmann::json slow_typed_object(const gd::Node& n, int depth, const rbytes::Node& root) {
+    const gd::TType* t = n.t ? n.t->resolved() : nullptr;
+    if (!t || t->kind != gd::K_STRUCT || !slow_contains(root, n.addr, t->size) || depth <= 0) return nullptr;
+    if (t->name == "keen::impact::Configurations") {
+        nlohmann::json o = slow_json_of(gd::Node{t, n.addr}, depth, root, true);
+        o["$type"] = t->name;
+        return o;
+    }
+    nlohmann::json o = nlohmann::json::object();
+    for (const gd::TField& f : t->fields) o[f.name] = slow_json_of(gd::Node{f.type(), n.addr + f.offset}, depth - 1, root, true);
+    o["$type"] = t->name;
+    return o;
+}
+static nlohmann::json slow_json_of(const gd::Node& n, int depth, const rbytes::Node& root, bool typed) {
+    const gd::TType* t = n.t ? n.t->resolved() : nullptr;
+    if (!t || !slow_contains(root, n.addr, t->size)) return nullptr;
+    if (typed && t->kind == gd::K_BLOBVAR) {
+        uint32_t hash = 0, size = 0;
+        uintptr_t data = 0;
+        const gd::TType* vt = gd::blob_variant(n.addr, &hash, &data, &size) && hash ? gd::type_hash(hash) : nullptr;
+        const gd::TType* vr = vt ? vt->resolved() : nullptr;
+        if (!vr || vr->kind != gd::K_STRUCT || !data) return nullptr;
+        return slow_typed_object(gd::Node{vr, data}, depth - 1, root);
+    }
+    Field leaf;
+    if (t->kind != gd::K_BLOBVAR && gd::leaf_of(n.t, &leaf)) return slow_plain(gd::node_json(n, depth));
+    if (t->kind == gd::K_ARRAY || t->kind == gd::K_BLOBARRAY) {
+        const gd::TType* el = t->inner() ? t->inner()->resolved() : nullptr;
+        if (!el || !el->size) return nullptr;
+        uintptr_t data = n.addr;
+        uint32_t count = t->count;
+        if (t->kind == gd::K_BLOBARRAY && !gd::blob_array(n.addr, &data, &count)) return nullptr;
+        if (count > 65536 || (count && (!data || count > SIZE_MAX / el->size || !slow_contains(root, data, static_cast<size_t>(count) * el->size))))
+            return nullptr;
+        if (el->kind != gd::K_U8 && depth <= 0) return nullptr;
+        nlohmann::json a = nlohmann::json::array();
+        if (el->kind == gd::K_U8) {
+            std::vector<uint8_t> bytes(count);
+            if (count && !gd::read_resource_bytes(data, bytes.data(), count)) return nullptr;
+            for (uint8_t byte : bytes) a.push_back(byte);
+            return a;
+        }
+        for (uint32_t i = 0; i < count; ++i)
+            a.push_back(slow_json_of(gd::Node{el, data + static_cast<size_t>(i) * el->size}, depth - 1, root, typed));
+        return a;
+    }
+    if (t->kind == gd::K_STRUCT && t->name == "keen::impact::Configurations") {
+        nlohmann::json o = nlohmann::json::object();
+        const std::vector<gd::ConfigAt> all = gd::configs_at(gd::Node{t, n.addr});
+        std::map<uint32_t, size_t> last;
+        for (size_t i = 0; i < all.size(); ++i) last[all[i].id] = i;
+        for (size_t i = 0; i < all.size(); ++i) {
+            const gd::ConfigAt& c = all[i];
+            if (last[c.id] != i) continue;
+            char key[16];
+            std::snprintf(key, sizeof key, "0x%08x", static_cast<unsigned>(c.id));
+            const gd::TField* vf = c.node.t->field("value");
+            nlohmann::json cell = {{"$config", c.brief}};
+            if (c.scaled) {
+                nlohmann::json v = nlohmann::json::object();
+                for (const char* k : {"value", "scaleFactor", "function", "source"})
+                    if (const gd::TField* sf = c.node.t->field(k)) v[k] = slow_plain(gd::node_json(gd::Node{sf->type(), c.node.addr + sf->offset}, depth - 1));
+                cell["value"] = std::move(v), cell["$scaled"] = true;
+            } else {
+                cell["value"] = vf ? slow_plain(gd::node_json(gd::Node{vf->type(), c.node.addr + vf->offset}, depth - 1)) : nlohmann::json();
+                const gd::TType* vt = vf && vf->type() ? vf->type()->resolved() : nullptr;
+                if (vt && vt->kind == gd::K_ENUM && vt->en) {
+                    nlohmann::json names = nlohmann::json::array();
+                    for (const auto& [name, value] : vt->en->values) names.push_back(name);
+                    cell["$values"] = std::move(names);
+                }
+            }
+            o[key] = std::move(cell);
+        }
+        return o;
+    }
+    if (t->kind == gd::K_STRUCT) {
+        if (depth <= 0) return nullptr;
+        nlohmann::json o = nlohmann::json::object();
+        for (const gd::TField& f : t->fields) o[f.name] = slow_json_of(gd::Node{f.type(), n.addr + f.offset}, depth - 1, root, typed);
+        return o;
+    }
+    return slow_plain(gd::node_json(n, depth));
+}
+bool slow_member(const rbytes::Node& at, const std::string& path, nlohmann::json* out, std::string* why, bool typed) {
+    constexpr int kSlowDepth = 24;
+    if (path.empty()) return *out = slow_json_of(gd::Node{static_cast<const gd::TType*>(at.type), at.addr}, kSlowDepth, at, typed), true;
+    std::vector<gd::Resolved> rs;
+    std::string err;
+    if (!gd::resolve(at.tmpl ? gd::Root::Template : gd::Root::Plain, gd::Node{static_cast<const gd::TType*>(at.type), at.addr}, path, &rs, &err) || rs.empty())
+        return *why = err.empty() ? path + ": nothing there" : err, false;
+    if (rs.size() == 1) return *out = slow_json_of(rs[0].node, kSlowDepth, at, typed), true;
+    nlohmann::json a = nlohmann::json::array();
+    for (const gd::Resolved& r : rs) a.push_back(slow_json_of(r.node, kSlowDepth, at, typed));
+    *out = std::move(a);
+    return true;
+}
+
+// Edge-case types: signed/unsigned ints, f32/f64 (for NaN/Inf/negatives), keen::Time, enum, flags bitmask, BlobString,
+// empty BlobArray, BlobOptional, and a 28-level deep nested struct exceeding kDepth (24).
+void edge_types() {
+    using namespace kc::gd;
+    static TType b, u8, s8, s16, s32, s64, u64, f32, f64, tm, en, bm, str, arr, opt, opt_val, root;
+    static TType deep[28];
+    static bool made = false;
+    auto rec = [](const TType& t) { return reinterpret_cast<uintptr_t>(&t); };
+    if (!made) {
+        made = true;
+        b.name = b.brief = "bool", b.kind = K_BOOL, b.size = 1;
+        u8.name = u8.brief = "uint8", u8.kind = K_U8, u8.size = 1;
+        s8.name = s8.brief = "sint8", s8.kind = K_S8, s8.size = 1;
+        s16.name = s16.brief = "sint16", s16.kind = K_S16, s16.size = 2;
+        s32.name = s32.brief = "sint32", s32.kind = K_S32, s32.size = 4;
+        s64.name = s64.brief = "sint64", s64.kind = K_S64, s64.size = 8;
+        u64.name = u64.brief = "uint64", u64.kind = K_U64, u64.size = 8;
+        f32.name = f32.brief = "float32", f32.kind = K_F32, f32.size = 4;
+        f64.name = f64.brief = "float64", f64.kind = K_F64, f64.size = 8;
+        tm.name = "keen::Time", tm.brief = "Time", tm.kind = K_STRUCT, tm.size = 8, tm.fields = {{"value", rec(s64), 0}};
+        en.name = "test::Mood", en.brief = "Mood", en.kind = K_ENUM, en.size = 1, en.inner_rec = rec(s8);
+        en.en = std::make_shared<EnumInfo>();
+        en.en->values = {{"Sad", -1}, {"Calm", 0}, {"Bold", 2}};
+        bm.name = "test::Flags8", bm.brief = "Flags8", bm.kind = K_BM8, bm.size = 1, bm.inner_rec = rec(en);
+        bm.en = std::make_shared<EnumInfo>();
+        bm.en->values = {{"Alpha", 0}, {"Beta", 2}, {"Gamma", 5}};
+        str.name = str.brief = "keen::BlobString", str.kind = K_BLOBSTRING, str.size = 8;
+        arr.name = arr.brief = "keen::BlobArray<sint32>", arr.kind = K_BLOBARRAY, arr.size = 8, arr.inner_rec = rec(s32);
+        opt_val.name = "test::OptVal", opt_val.brief = "OptVal", opt_val.kind = K_STRUCT, opt_val.size = 4, opt_val.fields = {{"n", rec(s32), 0}};
+        opt.name = opt.brief = "keen::BlobOptional<test::OptVal>", opt.kind = K_BLOBOPT, opt.size = 4, opt.inner_rec = rec(opt_val);
+        deep[27].name = "test::Deep27", deep[27].brief = "Deep27", deep[27].kind = K_STRUCT, deep[27].size = 12;
+        deep[27].fields = {{"leaf", rec(s32), 0}, {"text", rec(str), 4}};
+        for (int i = 26; i >= 0; --i) {
+            deep[i].name = "test::Deep" + std::to_string(i);
+            deep[i].brief = "Deep" + std::to_string(i);
+            deep[i].kind = K_STRUCT;
+            deep[i].size = 12;
+            deep[i].fields = {{"next", rec(deep[i + 1]), 0}};
+        }
+        root.name = "test::EdgeBag", root.brief = "EdgeBag", root.kind = K_STRUCT, root.size = 88;
+        root.fields = {{"b", rec(b), 0},     {"s8", rec(s8), 1},   {"s16", rec(s16), 2}, {"s32", rec(s32), 4},
+                       {"s64", rec(s64), 8}, {"u64", rec(u64), 16}, {"f32", rec(f32), 24}, {"f64", rec(f64), 32},
+                       {"t", rec(tm), 40},   {"mood", rec(en), 48}, {"flags", rec(bm), 49}, {"text", rec(str), 52},
+                       {"emptyArr", rec(arr), 60}, {"opt", rec(opt), 68}, {"deep", rec(deep[0]), 72}};
+    }
+    named()[root.name] = &root;
 }
 }  // namespace rbtest
 }  // namespace kc
