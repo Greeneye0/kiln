@@ -94,6 +94,18 @@ See GLOSSARY.md in this folder for the full list given to every part. The main t
 | Kiln support (Discord) | l'assistance Kiln |
 | channel (Discord) | salon |
 | Rich Presence | Rich Presence (Discord's own name) |
+| server characters (menu entry, page) | Personnages; in sentences "personnages du serveur" |
+| Keep / Reset / Set (parts of a character) | Garder / À zéro / Définir |
+| starting profile / Starter {n} | profil de départ / Départ {n} |
+| Locked for players (tab) | Verrous joueurs |
+| team / leader / owner | équipe / chef / propriétaire |
+| strangers (to a base) | les autres joueurs |
+| spawner / summon / saved place | générateur / invoquer / lieu |
+| combat tally / kills (column) | bilan des combats / victimes |
+| buffs / mod data | bonus / données des mods |
+| web panel | panneau web |
+| part (of the runtime) / package (of a mod) | composant / paquet |
+| Running (server state) | En marche |
 
 ## Please check
 - Enshrouded's official French terms: "the Shroud" = "le Voile"? "Flame Altar" = "Autel de la Flamme"? perks, glider,
