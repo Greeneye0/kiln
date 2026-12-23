@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Run the staged kilnctl from an auto-update when present, else the image's baked binary.
+set -euo pipefail
+
+cli_env="${KILN_CLI_ENV:-/opt/kiln/docker/_cli_env.sh}"
+if [[ -f $cli_env ]]; then
+  # shellcheck source=/dev/null
+  source "$cli_env"
+else
+  export DATA_DIR="${DATA_DIR:-/data}"
+  export STATE_DIR="${STATE_DIR:-$DATA_DIR/state}"
+fi
+
+staged="$STATE_DIR/kiln/bin/kilnctl"
+baked="${KILN_BAKED_KILNCTL:-/opt/kiln/bin/kilnctl}"
+
+if [[ $(id -u) -eq 0 ]] && declare -F exec_as_kiln >/dev/null 2>&1; then
+  exec_as_kiln bash -c '
+    staged=$1; baked=$2; shift 2
+    if [[ -f $staged && -x $staged ]]; then exec "$staged" "$@"; fi
+    if [[ -f $baked && -x $baked ]]; then exec "$baked" "$@"; fi
+    echo "kilnctl binary not found (checked $staged and $baked)" >&2
+    exit 127
+  ' kilnctl "$staged" "$baked" "$@"
+fi
+
+if [[ -f $staged && -x $staged ]]; then
+  exec "$staged" "$@"
+elif [[ -f $baked && -x $baked ]]; then
+  exec "$baked" "$@"
+else
+  echo "kilnctl binary not found (checked $staged and $baked)" >&2
+  exit 127
+fi

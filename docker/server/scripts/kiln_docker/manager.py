@@ -22,7 +22,15 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from . import control
-from .backup import BACKUP_NAME_RE, create_backup, main as backup_main, prune_backups, resolve_save_dir, restore_backup
+from .backup import (
+    BACKUP_NAME_RE,
+    create_backup,
+    main as backup_main,
+    prune_backups,
+    read_installed_kiln_version,
+    resolve_save_dir,
+    restore_backup,
+)
 from .common import (
     data_dirs,
     env_bool,
@@ -57,7 +65,7 @@ from .mods_sync import (
     sync_modpack,
     sync_mods_directory,
 )
-from .updater import apply_coordinated_update, resolve_kilnctl_bin
+from .updater import apply_coordinated_update, resolve_kilnctl_bin, warn_if_image_outdated
 
 REFUSAL_EXIT_CODES = (1, 2, 3)
 RESTART_EXIT_CODE = 75
@@ -1039,6 +1047,7 @@ class ServerManager:
         has_game = (self.dirs["server"] / "enshrouded_server.exe").is_file()
         if env_bool("UPDATE_ON_START", True, self.environ) or not has_game:
             self.run_update_cycle(reason="initial-update")
+        warn_if_image_outdated(installed_version=read_installed_kiln_version(self.dirs["server"]))
         if env_bool("BACKUP_ON_START", False, self.environ) and self._has_backup_sources():
             self.acquire_maintenance("initial-backup")
             try:
