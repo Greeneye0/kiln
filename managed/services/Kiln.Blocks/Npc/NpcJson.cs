@@ -59,7 +59,9 @@ internal sealed class ClipConverter : JsonConverter<Clip>
         public AnimState? Then { get; init; }
         public bool? RootMotion { get; init; }
         public double? BlendIn { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? BlendCurve { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? Sync { get; init; }
         public string? Reference { get; init; }
         public IReadOnlyList<string>? Bones { get; init; }
@@ -85,6 +87,7 @@ internal sealed class BlendSpaceConverter : JsonConverter<BlendSpace>
         public string? Input { get; init; } = "moveDirection";
         public Dictionary<string, JsonElement>? Clips { get; init; }
         public bool? Circular { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public double? Smoothing { get; init; }
     }
 

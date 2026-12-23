@@ -28,6 +28,13 @@ public class BlendCurveTests
     }
 
     [Fact]
+    public void A_blend_without_smoothing_writes_none()
+    {
+        var plain = JsonSerializer.SerializeToNode(Blends.ByDirection("WalkF", "WalkB"), BlockJson.SharedOptions)!;
+        Assert.False(plain["blend"]!.AsObject().ContainsKey("smoothing"));
+    }
+
+    [Fact]
     public void A_name_the_engine_has_no_curve_for_is_refused_at_its_place()
     {
         var error = Assert.Throws<BlockError>(() => Compiler.Lower(new ModBlocks("curve-test", 1), "horse", new AnimationBlock
