@@ -16,6 +16,7 @@
 #include "rider_fall_internal.h"
 #include "rider_landing.h"
 #include "placement_origins_api.h"
+#include "rider_focus.h"
 
 namespace kw {
 
@@ -481,6 +482,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             rider_recovery_provider_ready();
             rider_recovery_ready();
             attachments_ready();
+            rider_focus_ready();  // after it: its Pre runs after the one that publishes who sits
             client_attachment_slots::ready();
             named_services_ready();
             ecs_check_init();
