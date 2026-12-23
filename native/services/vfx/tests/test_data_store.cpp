@@ -111,22 +111,20 @@ void words() {
     {
         ds::Use u = use_of(512 * KiB, 510 * KiB, 148, 160, 0);
         u.mods = two.mods;
-        same(ds::late_line("more-spells:fire_burst", 5 * KiB, u),
+        same(ds::no_room_line("more-spells:fire_burst", 5 * KiB, u),
              "effect data: no room for 'more-spells:fire_burst' (5 KiB): the store's 512 KiB are taken by 148 effects that are all in use. "
              "Effects that need room are invisible. Most used by More Spells 377 KiB, War Horse 36 KiB",
              "no room, with who takes it");
-        u.idle = 1;
-        same(ds::late_line("more-spells:fire_burst", 5 * KiB, u),
-             "effect data: 'more-spells:fire_burst' is not ready after 1.5 s: it waits for its shaders or textures, not for room (in use 510 of 512 KiB)",
-             "with an effect the game may still throw out it is not the room");
-        u.idle = 0, u.free = 5 * KiB, u.used = u.size - u.free;
-        same(ds::late_line("more-spells:fire_burst", 5 * KiB, u),
-             "effect data: 'more-spells:fire_burst' is not ready after 1.5 s: it waits for its shaders or textures, not for room (in use 507 of 512 KiB)",
-             "nor when its block is free");
+        same(ds::waiting_line("more-spells:fire_burst", u),
+             "effect data: 'more-spells:fire_burst' is not ready after 1.5 s: it waits for its shaders or textures (in use 510 of 512 KiB)",
+             "waiting while nothing can be thrown out: no word about room");
     }
-    same(ds::late_line("more-spells:fire_burst", 5 * KiB, use_of(1024 * KiB, 431 * KiB, 283, 290, 3)),
+    same(ds::waiting_line("more-spells:fire_burst", use_of(1024 * KiB, 431 * KiB, 283, 290, 3)),
          "effect data: 'more-spells:fire_burst' is not ready after 1.5 s: it waits for its shaders or textures, not for room (in use 431 of 1024 KiB)",
          "waiting for shaders or textures");
+    same(ds::held_line(1, 1024, 1), "effect data: 1 effect stays loaded for the session (1 KiB), 1 loads when it first plays", "one effect");
+    same(ds::ready_line(1, 0), "effect data: the 1 effect is ready after 0.0 s", "one is ready");
+    same(ds::use_line(use_of(512 * KiB, 3 * KiB, 1, 1, 0)), "effect data: in use 3 of 512 KiB by 1 effect (most so far 1)", "one in the store");
     {
         ds::Plan p = ds::plan(owners(), false);
         same(ds::boot_line(p),
@@ -176,8 +174,16 @@ struct Bits {
     void clear(uint32_t i) { w[i / 64] &= ~(uint64_t{1} << (i % 64)); }
 };
 
-ds::Watch::Said tick(ds::Watch& watch, uint64_t ms, const ds::Use& use, const Bits& pending, const std::vector<uint32_t>& held) {
-    return watch.tick(ms, use, pending.w, held);
+ds::Watch::Said tick(ds::Watch& watch, uint64_t ms, const ds::Use& use, const Bits& pending, const std::vector<uint32_t>& held,
+                          uint32_t missing = 0) {
+    return watch.tick(ms, use, pending.w, held, [missing](uint32_t) { return missing; });
+}
+// The indices said, all of them as without room or all as waiting.
+bool late_are(const ds::Watch::Said& said, const std::vector<uint32_t>& want, bool room = false) {
+    if (said.late.size() != want.size()) return false;
+    for (size_t i = 0; i < want.size(); ++i)
+        if (said.late[i].index != want[i] || said.late[i].room != room) return false;
+    return true;
 }
 
 void ready() {
@@ -210,7 +216,7 @@ void late() {
         check(tick(watch, 1000, use, pending, {1}).late.empty(), "a new pending effect is not late");
         check(tick(watch, 2499, use, pending, {1}).late.empty(), "not at 1,499 ms");
         const auto said = tick(watch, 2500, use, pending, {1});
-        check(said.late == std::vector<uint32_t>{3}, "late at 1,500 ms");
+        check(late_are(said, {3}), "late at 1,500 ms");
         check(tick(watch, 9000, use, pending, {1}).late.empty(), "once per effect");
     }
     {
@@ -225,7 +231,7 @@ void late() {
         pending.set(3);
         tick(watch, 1500, use, pending, {1});
         check(tick(watch, 2999, use, pending, {1}).late.empty(), "pending at every tick: a gap starts it again");
-        check(tick(watch, 3000, use, pending, {1}).late == std::vector<uint32_t>{3}, "(late 1,500 ms after the gap)");
+        check(late_are(tick(watch, 3000, use, pending, {1}), {3}), "(late 1,500 ms after the gap)");
     }
     {
         ds::Watch watch;
@@ -236,7 +242,7 @@ void late() {
         check(tick(watch, 30000, use, pending, {1}).late.empty(), "not during the preloads");
         check(tick(watch, 59999, use, pending, {1}).late.empty(), "nor just before 60 s");
         const auto said = tick(watch, 60000, use, pending, {1});
-        check(said.late == (std::vector<uint32_t>{1, 3}), "after 60 s they are said even without ready");
+        check(late_are(said, {1, 3}), "after 60 s they are said even without ready");
     }
     {
         ds::Watch watch;
@@ -256,16 +262,37 @@ void late() {
         watch.forget_pending();  // a new FxController
         tick(watch, 100, use, pending, {1});
         check(tick(watch, 1599, use, pending, {1}).late.empty(), "a new world starts the pending times again");
-        check(tick(watch, 1600, use, pending, {1}).late == std::vector<uint32_t>{3}, "(it is late there too)");
+        check(late_are(tick(watch, 1600, use, pending, {1}), {3}), "(it is late there too)");
         watch.forget_pending();
         tick(watch, 1700, use, pending, {1});
         check(tick(watch, 9000, use, pending, {1}).late.empty(), "and what was said stays said");
     }
-    // "no room" only with idle 0 (the words are late_line's)
-    ds::Use full = use_of(512 * KiB, 511 * KiB, 140, 140, 1);
-    check(ds::late_line("a", 5 * KiB, full).find("no room") == std::string::npos, "an idle effect: not the room");
-    full.idle = 0;
-    check(ds::late_line("a", 5 * KiB, full).find("effect data: no room for 'a'") == 0, "idle 0 and too little free: no room");
+    // "no room": nothing left to throw out, no block, and too little free
+    const ds::Use idle = use_of(512 * KiB, 511 * KiB, 140, 140, 1), full = use_of(512 * KiB, 511 * KiB, 140, 140, 0);
+    const auto after = [&](const ds::Use& u, uint32_t missing) {
+        ds::Watch watch;
+        Bits pending;
+        pending.set(3);
+        tick(watch, 0, u, pending, {}, missing);
+        return tick(watch, 60000, u, pending, {}, missing);
+    };
+    check(late_are(after(idle, 5 * KiB), {3}), "an effect the game may still throw out: it is not the room");
+    check(late_are(after(full, 0), {3}), "it has its block (or takes none): it is not the room");
+    check(late_are(after(full, KiB), {3}), "as much as it needs is free: it is not said to be the room");
+    const auto room = after(full, 5 * KiB);
+    check(late_are(room, {3}, true) && room.late[0].bytes == 5 * KiB, "nothing to throw out, no block and too little free: no room");
+    {
+        // effects that only wait must not use up the warnings, nor hide that one of them finds no room later
+        ds::Watch watch;
+        Bits pending;
+        for (uint32_t i = 0; i < 20; ++i) pending.set(100 + i);
+        tick(watch, 0, use, pending, {});
+        check(tick(watch, 60000, use, pending, {}).late.size() == 8, "eight wait");
+        auto said = tick(watch, 60250, full, pending, {}, 5 * KiB);
+        check(late_are(said, {100, 101, 102, 103, 104, 105, 106, 107}, true), "eight more are said when the store is full");
+        said = tick(watch, 60500, full, pending, {}, 5 * KiB);
+        check(said.late.empty(), "and then no more");
+    }
 }
 
 void use_lines() {
@@ -307,9 +334,9 @@ std::vector<std::string> warnings() {
     ds::Use b = use_of(1216 * KiB, 1213 * KiB, 283, 283, 0);
     b.mods = six.mods;
     return {
-        ds::late_line("more-spells:fire_burst", 5 * KiB, a),
-        ds::late_line("more-spells:lightning_bolt", 8 * KiB, b),
-        ds::late_line("a game effect 5f5f5f5f-0000-4000-8000-000000000001", 24 * KiB, a),
+        ds::no_room_line("more-spells:fire_burst", 5 * KiB, a),
+        ds::no_room_line("more-spells:lightning_bolt", 8 * KiB, b),
+        ds::no_room_line("a game effect 5f5f5f5f-0000-4000-8000-000000000001", 24 * KiB, a),
     };
 }
 

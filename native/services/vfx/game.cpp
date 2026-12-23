@@ -470,9 +470,9 @@ public:
 
     bool may_hold() const override { return texpool::hold_textures(); }
 
-    uint32_t data_bytes(void* fxc, const uint8_t guid[16]) override {
+    int64_t data_bytes(void* fxc, const uint8_t guid[16]) override {
         uint8_t head[datastore::kResourceHead];
-        return read_resource(fxc, guid, head, sizeof head) ? datastore::data_bytes(head, sizeof head) : 0;
+        return read_resource(fxc, guid, head, sizeof head) ? int64_t{datastore::data_bytes(head, sizeof head)} : -1;
     }
 
     uint32_t hold_limit() const override { return datastore::hold_limit(); }
@@ -497,6 +497,22 @@ public:
         use.mods = std::move(plan.need.mods);
         *out = std::move(use);
         return true;
+    }
+
+    uint32_t data_missing(void* fxc, uint32_t index) override {
+        const uintptr_t sys = sys_of_scene(scene_of(reinterpret_cast<uintptr_t>(fxc)));
+        ResourceTable table{};
+        uint32_t block = 0;
+        uintptr_t resource = 0;
+        uint8_t head[datastore::kResourceHead];
+        if (!sys || L.slot_resource < 0 || !read_table(sys, &table) || !table.records || index >= table.capacity ||
+            table.capacity > kMaxResourceRecords)
+            return 0;
+        const uintptr_t record = table.records + uint64_t{index} * 0xc0;
+        if (!seh_read(record + datastore::kRecordBlock, &block, sizeof block) || block ||
+            !seh_read(record + L.slot_resource, &resource, sizeof resource) || !resource || !seh_read(resource, head, sizeof head))
+            return 0;
+        return datastore::data_bytes(head, sizeof head);
     }
 
     int64_t data_index(void* fxc, const uint8_t guid[16]) override {

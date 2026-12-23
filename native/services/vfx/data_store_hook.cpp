@@ -9,6 +9,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 
 #include "core.h"  // KV_I / KV_W
@@ -36,39 +37,59 @@ std::mutex g_mu;  // everything below
 std::vector<Effect> g_effects;
 Plan g_plan;          // what the store was made with
 bool g_seen = false;  // the buffer's call came by
-uint32_t g_made = 0;  // the size of the bigger buffer the game got, until its allocator has it too
+uint32_t g_made = 0;  // the size of the bigger buffer the game just got, until its allocator has it too
+std::thread::id g_made_on;  // the thread that got it: the game makes the two right after each other
 
-void say(const Plan& p) {
-    const std::string line = boot_line(p);
-    if (p.state == State::grown && p.need.bytes <= hold_limit(p))
-        KV_I("%s", line.c_str());
-    else
-        KV_W("%s", line.c_str());
+// Runs in the game's frames: a line that cannot be made (out of memory) costs the line only.
+void say(const Plan& p) noexcept {
+    try {
+        const std::string line = boot_line(p);
+        if (line.empty()) return;
+        if (p.state == State::grown && p.need.bytes <= hold_limit(p))
+            KV_I("%s", line.c_str());
+        else
+            KV_W("%s", line.c_str());
+    } catch (...) {
+    }
+}
+
+// Says g_plan, from a copy: nothing is written while the lock is held.
+void say_plan() noexcept {
+    try {
+        say(current_plan());
+    } catch (...) {
+    }
 }
 
 // (device, descriptor {u64 size; ...}) -> a buffer, or null when the device refuses. The descriptor is a local of the caller,
 // which nothing else sees: its size is changed there for the length of the call and put back before anything else happens.
 void* make_buffer(void* device, void* desc) {
-    if (g_buffer_hook.caller() != g_buffer_return || !g_mods.load(std::memory_order_relaxed))
-        return g_buffer_hook.call<void*>(device, desc);
+    if (g_buffer_hook.caller() != g_buffer_return) return g_buffer_hook.call<void*>(device, desc);
+    const bool mods = g_mods.load(std::memory_order_relaxed);
     {
         std::lock_guard lock(g_mu);
-        g_seen = true;
+        g_made = 0;  // whatever an earlier buffer got is not this one's size
+        g_seen = mods;
+        if (!mods) g_plan = Plan{};
     }
+    if (!mods) return g_buffer_hook.call<void*>(device, desc);
     uint64_t size = 0;
     if (!desc || g_hooks->read(reinterpret_cast<uintptr_t>(desc), &size, sizeof size) != KILN_OK || size != kGameSize) {
         {
             std::lock_guard lock(g_mu);
             g_plan.state = State::off;
+            g_plan.size = kGameSize;
         }
         KV_W("effect data: the store's buffer does not read as expected: Kiln leaves the store as the game made it");
         return g_buffer_hook.call<void*>(device, desc);
     }
     const bool textures_fit = texpool::hold_textures();  // the texture pool's plan is made by now
     Plan p;
-    {
+    p.state = State::off;
+    try {
         std::lock_guard lock(g_mu);
-        p = plan(sum(g_effects), textures_fit);
+        p = plan(g_plan.need, textures_fit);
+    } catch (...) {  // out of memory: the game's own store
     }
     const auto set_size = [&](uint64_t bytes) { std::memcpy(desc, &bytes, sizeof bytes); };
     if (p.state == State::grown) set_size(p.size);
@@ -87,33 +108,34 @@ void* make_buffer(void* device, void* desc) {
             buffer = g_buffer_hook.call<void*>(device, desc);
         }
     }
-    {
-        std::lock_guard lock(g_mu);
-        g_plan = p;
-        g_made = made;
-    }
     say(p);
+    std::lock_guard lock(g_mu);
+    g_made = made;
+    g_made_on = std::this_thread::get_id();
+    g_plan = std::move(p);
     return buffer;
 }
 
-// The offset allocator's init: (self, host, size, blocks). It gets the buffer's number only when the buffer got it first: an
-// allocator larger than its buffer would hand out blocks past its end.
+// The offset allocator's init: (self, host, size, blocks). It gets the buffer's number only when the buffer got it first, right
+// before and on this thread: an allocator larger than its buffer would hand out blocks past its end. In any other case it keeps the
+// game's own number, and the store counts as the game's.
 uintptr_t init_allocator(void* self, void* host, uint32_t size, uint32_t blocks) {
     if (g_allocator_hook.caller() != g_allocator_return) return g_allocator_hook.call<uintptr_t>(self, host, size, blocks);
     uint32_t made = 0;
-    Plan off;
+    bool off = false;
     {
         std::lock_guard lock(g_mu);
         made = std::exchange(g_made, 0);
-        if (made && (size != kGameSize || blocks != kGameBlocks || made <= size)) {
+        if (size != kGameSize || blocks != kGameBlocks || made <= size || g_made_on != std::this_thread::get_id()) made = 0;
+        if (!made && g_plan.state == State::grown) {
             g_plan.state = State::off;
             g_plan.size = kGameSize;
-            off = g_plan;
-            made = 0;
+            off = true;
         }
     }
-    if (off.state == State::off) say(off);
-    return g_allocator_hook.call<uintptr_t>(self, host, made ? made : size, blocks);
+    const uintptr_t result = g_allocator_hook.call<uintptr_t>(self, host, made ? made : size, blocks);
+    if (off) say_plan();
+    return result;
 }
 
 // Once, with the first effects of mods. false: the store stays the game's.

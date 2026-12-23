@@ -24,6 +24,8 @@ std::string mod_list(const std::vector<ModUse>& mods, const char* unit) {
 // "the mods' 414 KiB (More Spells 377, War Horse 36)"
 std::string theirs(const Need& need) { return "the mods' " + kib(need.bytes) + " KiB (" + mod_list(need.mods, "") + ")"; }
 
+std::string effects(uint64_t n) { return std::to_string(n) + (n == 1 ? " effect" : " effects"); }
+
 bool bit(const uint64_t* bits, uint32_t i) { return (bits[i / 64] >> (i % 64)) & 1; }
 
 }  // namespace
@@ -87,40 +89,41 @@ std::string boot_line(const Plan& p) {
     return out;
 }
 
-std::string held_line(uint32_t effects, uint64_t bytes, uint32_t later) {
-    std::string out = "effect data: " + std::to_string(effects) + " effects stay loaded for the session (" + kib(bytes) + " KiB)";
-    if (later) out += ", " + std::to_string(later) + " load when they first play";
+std::string held_line(uint32_t count, uint64_t bytes, uint32_t later) {
+    std::string out = "effect data: " + effects(count) + (count == 1 ? " stays" : " stay") + " loaded for the session (" + kib(bytes) + " KiB)";
+    if (later) out += ", " + std::to_string(later) + (later == 1 ? " loads when it first plays" : " load when they first play");
     return out;
 }
 
-std::string ready_line(uint32_t effects, uint64_t after_ms) {
+std::string ready_line(uint32_t count, uint64_t after_ms) {
     const uint64_t tenths = (after_ms + 50) / 100;
-    return "effect data: all " + std::to_string(effects) + " are ready after " + std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) +
+    return "effect data: " + (count == 1 ? std::string("the 1 effect is") : "all " + std::to_string(count) + " are") + " ready after " + std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) +
            " s";
 }
 
 std::string use_line(const Use& use) {
-    return "effect data: in use " + kib(use.used) + " of " + kib(use.size) + " KiB by " + std::to_string(use.effects) + " effects (most so far " +
+    return "effect data: in use " + kib(use.used) + " of " + kib(use.size) + " KiB by " + effects(use.effects) + " (most so far " +
            std::to_string(use.most) + ")";
 }
 
-std::string late_line(const std::string& name, uint32_t bytes, const Use& use) {
-    // The game has thrown out every effect it may, and this one still does not fit: it is the room.
-    if (!use.idle && bytes > use.free) {
-        std::string out = "effect data: no room for '" + name + "' (" + kib(bytes) + " KiB): the store's " + kib(use.size) +
-                          " KiB are taken by " + std::to_string(use.effects) + " effects that are all in use. Effects that need room are invisible";
-        if (!use.mods.empty()) out += ". Most used by " + mod_list(use.mods, " KiB");
-        return out;
-    }
-    return "effect data: '" + name + "' is not ready after 1.5 s: it waits for its shaders or textures, not for room (in use " + kib(use.used) +
-           " of " + kib(use.size) + " KiB)";
+std::string no_room_line(const std::string& name, uint32_t bytes, const Use& use) {
+    std::string out = "effect data: no room for '" + name + "' (" + kib(bytes) + " KiB): the store's " + kib(use.size) + " KiB are taken by " +
+                      std::to_string(use.effects) + " effects that are all in use. Effects that need room are invisible";
+    if (!use.mods.empty()) out += ". Most used by " + mod_list(use.mods, " KiB");
+    return out;
+}
+
+std::string waiting_line(const std::string& name, const Use& use) {
+    return "effect data: '" + name + "' is not ready after 1.5 s: it waits for its shaders or textures" + (use.idle ? ", not for room" : "") +
+           " (in use " + kib(use.used) + " of " + kib(use.size) + " KiB)";
 }
 
 void Watch::hold(uint64_t now_ms) {
     if (!holding_) holding_ = true, hold_ms_ = now_ms;
 }
 
-Watch::Said Watch::tick(uint64_t now_ms, const Use& use, const uint64_t* pending_bits, const std::vector<uint32_t>& held) {
+Watch::Said Watch::tick(uint64_t now_ms, const Use& use, const uint64_t* pending_bits, const std::vector<uint32_t>& held,
+                        const Missing& missing) {
     Said said;
     if (!started_) started_ = true, first_ms_ = now_ms;
     if (!ready_said_ && holding_ && !held.empty() &&
@@ -144,10 +147,20 @@ Watch::Said Watch::tick(uint64_t now_ms, const Use& use, const uint64_t* pending
             continue;
         }
         if (!pending_[i]) pending_[i] = true, since_[i] = now_ms;
-        if (open && !late_said_[i] && late_lines_ < kMaxLateLines && now_ms - since_[i] >= kLateMs) {
-            late_said_[i] = true;
-            ++late_lines_;
-            said.late.push_back(i);
+        if (!open || now_ms - since_[i] < kLateMs) continue;
+        // The game tries for the effect's block every frame, and throws out what nobody uses for it: none left, and still no block.
+        if (!use.idle && !room_said_[i] && room_lines_ < kMaxRoomLines) {
+            if (const uint32_t bytes = missing(i); bytes > use.free) {
+                room_said_[i] = true;
+                ++room_lines_;
+                said.late.push_back({i, bytes, true});
+                continue;
+            }
+        }
+        if (!room_said_[i] && !waiting_said_[i] && waiting_lines_ < kMaxWaitingLines) {
+            waiting_said_[i] = true;
+            ++waiting_lines_;
+            said.late.push_back({i, 0, false});
         }
     }
     return said;

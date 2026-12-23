@@ -11,6 +11,7 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "../core.h"
@@ -185,6 +186,7 @@ void with_mods() {
     check(ds::hold_limit() == 512 * KiB && ds::current_plan().state == ds::State::grown && !g_writes, "what was added may be held; no raw writes");
     game_inits();
     check(g_inits.back().size == 0x80000, "once: a later allocator of the same caller is the game's");
+    check(ds::hold_limit() == 128 * KiB && said(KILN_LOG_WARN, "can't enlarge"), "and the store counts as the game's then");
 }
 void refused() {
     start();
@@ -248,6 +250,61 @@ void allocator_never_comes() {
     check(ds::hold_limit() == 128 * KiB && said(KILN_LOG_WARN, "can't enlarge"), "the allocator never got the number: the store is the game's");
     g_said.clear();
     check(ds::hold_limit() == 128 * KiB && g_said.empty(), "said once");
+}
+// The size of a buffer whose allocator never came must not reach the allocator of a later, smaller buffer.
+void leftover_other_size() {
+    start();
+    ds::set_mods(effects());
+    game_makes();
+    game_makes(kBufferReturn, 0x40000);
+    game_inits();
+    check(g_inits.back().size == 0x80000, "a second buffer that does not read as expected: the first one's size is forgotten");
+    check(ds::hold_limit() == 128 * KiB, "at most 128 KiB");
+}
+void leftover_taken_back() {
+    start();
+    ds::set_mods(effects());
+    game_makes();
+    ds::set_mods({});
+    game_starts();
+    check_fits();
+    check(g_buffers.back().desc.size == 0x80000 && g_inits.back().size == 0x80000, "a second store without mods: the game's own, buffer and allocator");
+    ds::set_mods(effects());
+    check(ds::hold_limit() == 128 * KiB && said(KILN_LOG_WARN, "made its store without Kiln"), "effects that come after it: at most 128 KiB");
+}
+void leftover_refused() {
+    start();
+    ds::set_mods(effects());
+    game_makes();
+    g_free = 512 * KiB;
+    game_starts();
+    check_fits();
+    check(g_inits.back().size == 0x80000 && ds::hold_limit() == 128 * KiB, "a second store the device refuses: the game's own");
+}
+void no_buffer_at_all() {
+    start();
+    ds::set_mods(effects());
+    g_free = 0;
+    check(!game_makes() && g_buffers.size() == 2, "the device refuses both: the game gets its null");
+    game_inits();
+    check(g_inits.back().size == 0x80000 && ds::hold_limit() == 128 * KiB, "and its own allocator");
+}
+void second_store() {
+    start();
+    ds::set_mods(effects());
+    game_starts();
+    game_starts();
+    check_fits();
+    check(g_buffers.back().desc.size == 1024 * KiB && g_inits.back().size == 1024 * KiB && ds::hold_limit() == 512 * KiB, "a second store grows as the first");
+}
+void another_thread() {
+    start();
+    ds::set_mods(effects());
+    game_makes();
+    std::thread([] { game_inits(); }).join();
+    check(g_inits.back().size == 0x80000, "an allocator of another thread is not this buffer's");
+    game_inits();
+    check(g_inits.back().size == 0x80000 && ds::hold_limit() == 128 * KiB, "and the number is gone: the store is the game's");
 }
 void buffer_hook_refused() {
     g_refuse_buffer = true;
@@ -322,7 +379,9 @@ int main() {
     const std::pair<const char*, void (*)()> cases[] = {{"without mods", without_mods}, {"with mods", with_mods}, {"refused", refused},
         {"textures do not fit", textures_do_not_fit}, {"other size", other_size}, {"unreadable", unreadable},
         {"allocator without buffer", allocator_without_buffer}, {"allocator with other numbers", allocator_with_other_numbers},
-        {"allocator never comes", allocator_never_comes}, {"buffer hook refused", buffer_hook_refused},
+        {"allocator never comes", allocator_never_comes}, {"leftover, other size", leftover_other_size},
+        {"leftover, taken back", leftover_taken_back}, {"leftover, refused", leftover_refused}, {"no buffer at all", no_buffer_at_all},
+        {"second store", second_store}, {"another thread", another_thread}, {"buffer hook refused", buffer_hook_refused},
         {"allocator hook refused", allocator_hook_refused}, {"unknown build", unknown_build}, {"no use reads", no_use_reads},
         {"never seen", never_seen}, {"taken back", taken_back}};
     int failed = 0;

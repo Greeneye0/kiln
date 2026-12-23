@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,7 @@ constexpr uint32_t kStep = 64 * kKiB;
 constexpr uint32_t kMaxSize = 4096 * kKiB;
 constexpr uint32_t kHoldInGameSize = 128 * kKiB;  // held at most when the store is the game's own
 constexpr uint32_t kUnknownBytes = 4 * kKiB;      // an effect whose size is not known
+constexpr size_t kRecordBlock = 0x58;             // kiln-game-value: kept: the block an effect has in the store, u32 in its record of the VFX table, 0: none (@vfx/Activate.data_block compares it on six builds)
 constexpr size_t kResourceHead = 0x34;            // kiln-game-value: kept: the size is VfxResource's u32 at 0x30 on six builds (@vfx/Activate.data_block reads it)
 constexpr uint32_t kIndices = 2048;               // the VFX table's places, one pending bit each
 
@@ -79,36 +81,45 @@ std::string boot_line(const Plan& p);                                       // e
 std::string held_line(uint32_t effects, uint64_t bytes, uint32_t later);    // later: not held, loads when it first plays
 std::string ready_line(uint32_t effects, uint64_t after_ms);
 std::string use_line(const Use& use);
-std::string late_line(const std::string& name, uint32_t bytes, const Use& use);
+std::string no_room_line(const std::string& name, uint32_t bytes, const Use& use);
+std::string waiting_line(const std::string& name, const Use& use);
 
 constexpr uint64_t kWatchMs = 250;      // how often the store is read
 constexpr uint64_t kLateMs = 1500;      // an effect that is pending this long is said
 constexpr uint64_t kPreloadsMs = 60000; // the longest the preloads are given before one is called late; the first use line
-constexpr int kMaxUseLines = 8, kMaxLateLines = 8;
+constexpr int kMaxUseLines = 8, kMaxRoomLines = 8, kMaxWaitingLines = 8;
 
 // What there is to say about the store while a world runs. Times are of one clock in ms.
 class Watch {
 public:
+    struct Late {
+        uint32_t index = 0;  // of the VFX table
+        uint32_t bytes = 0;  // what it needs, where it is the room
+        bool room = false;   // it has no block, too little is free, and the game has thrown out every effect it may
+    };
+    // What the effect at an index still needs in the store: 0 when it has its block or takes none, or that is not known. Asked for
+    // an effect that is late while the game has nothing left to throw out.
+    using Missing = std::function<uint32_t(uint32_t index)>;
     struct Said {
         bool ready = false;  // nothing Kiln holds is pending any more; said once
         uint32_t ready_effects = 0;
         uint64_t ready_ms = 0;  // since the first hold
         bool use = false;
-        std::vector<uint32_t> late;  // indices of the VFX table, each once
+        std::vector<Late> late;  // an effect once as waiting, and once as without room
     };
     // Kiln holds an effect: the first one starts the time until all are ready.
     void hold(uint64_t now_ms);
     // held: the indices of the effects Kiln holds.
-    Said tick(uint64_t now_ms, const Use& use, const uint64_t* pending_bits, const std::vector<uint32_t>& held);
+    Said tick(uint64_t now_ms, const Use& use, const uint64_t* pending_bits, const std::vector<uint32_t>& held, const Missing& missing);
     // A new FxController: the pending times start again, what was said stays said.
     void forget_pending() { pending_.reset(); }
 
 private:
     bool started_ = false, holding_ = false, ready_said_ = false;
     uint64_t first_ms_ = 0, hold_ms_ = 0;
-    int use_lines_ = 0, late_lines_ = 0;
+    int use_lines_ = 0, room_lines_ = 0, waiting_lines_ = 0;  // apart: effects that only wait must not use up the warnings
     uint64_t eighth_ = 0;  // the highest eighth of the store a use line has said
-    std::bitset<kIndices> pending_, late_said_;
+    std::bitset<kIndices> pending_, room_said_, waiting_said_;
     std::array<uint64_t, kIndices> since_{};  // when a pending index was first seen
 };
 

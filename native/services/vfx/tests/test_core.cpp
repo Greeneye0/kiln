@@ -16,12 +16,13 @@
 #include <random>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "../game.h"
 
 static std::mutex g_log_mu;
-static std::vector<std::string> g_log;       // every line kiln.vfx wrote
+static std::vector<std::pair<int, std::string>> g_log;  // every line kiln.vfx wrote, with its level
 static std::atomic<uint64_t> g_ms_ahead{0};  // moves kiln.vfx's clock forward
 
 namespace kvx {
@@ -33,7 +34,7 @@ void vlog(int level, const char* fmt, ...) {
     va_end(ap);
     if (std::getenv("VFX_TEST_LOG")) std::printf("  log[%d] %s\n", level, buf);
     std::lock_guard lk(g_log_mu);
-    g_log.emplace_back(buf);
+    g_log.emplace_back(level, buf);
 }
 uint32_t thread_id() { return 7; }
 uint64_t now_ms() {
@@ -659,10 +660,10 @@ static void test_param_reads(const uint8_t known[16], const uint8_t known2[16]) 
 
 // ---- the effects' data store (data_store.h): the queue holds as many as the VFX table, preloads stop at what the store has room for,
 // and the watch says when they are ready and what stays out ----
-static int logged(const char* part) {
+static int logged(const char* part, int level = -1) {
     std::lock_guard lk(g_log_mu);
     int n = 0;
-    for (const auto& line : g_log) n += line.find(part) != std::string::npos;
+    for (const auto& [l, line] : g_log) n += (level < 0 || l == level) && line.find(part) != std::string::npos;
     return n;
 }
 
@@ -737,9 +738,34 @@ static void test_data_store(const uint8_t known2[16]) {
     ticks(1);
     check(logged("effect data: 'more-spells:fire_burst' is not ready after 1.5 s") == 1, "data store: with a built VFX's own name");
 
+    // a full store: a warning; an effect that only waits is none
+    use.idle = 0, use.used = use.size - 1024, use.free = 1024;
+    use.pending[314 / 64] |= uint64_t{1} << (314 % 64);
+    sim_set_data_use(&use);
+    sim_set_data_missing(5 * 1024);
+    g_ms_ahead += 1000;
+    ticks(1);
+    g_ms_ahead += 1600;
+    ticks(1);
+    check(logged("effect data: no room for 'more-spells:fire_burst' (5 KiB): the store's 1024 KiB are taken by 312 effects") >= 1 &&
+              logged("effect data: no room", KILN_LOG_WARN) == logged("effect data: no room"),
+          "data store: no room is a warning");
+    check(logged("is not ready after 1.5 s", KILN_LOG_INFO) == logged("is not ready after 1.5 s"), "data store: waiting is none");
+
+    // an effect that takes nothing in the store counts nothing
+    sim_set_data_bytes(0);
+    const uint64_t held = sim_preloads();
+    const auto light = nth_guid(0xe0, 0);
+    sim_add_known(light.data());
+    core_preload(light.data());
+    ticks(1);
+    check(sim_preloads() == held + 1 && logged("effect data: 313 effects stay loaded for the session (1215 KiB)") == 1,
+          "data store: a full limit does not keep out what takes nothing");
+
     core_set_build_hooks(nullptr, nullptr, nullptr);
     sim_set_data_use(nullptr);
-    sim_set_data_bytes(0);
+    sim_set_data_missing(0);
+    sim_set_data_bytes(-1);
     sim_set_hold_limit(UINT32_MAX);
 }
 

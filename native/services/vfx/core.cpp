@@ -611,8 +611,8 @@ Game* core_game() { return g_game.load(std::memory_order_acquire); }
 namespace {
 // Keeps the VFX's reference for the session, while the store has room for what is held (g_mu held).
 void hold(Game& game, const Frame& f, const uint8_t guid[16]) {
-    uint32_t bytes = game.data_bytes(f.fxc, guid);
-    if (!bytes) bytes = datastore::kUnknownBytes;
+    const int64_t known = game.data_bytes(f.fxc, guid);
+    const uint32_t bytes = known < 0 ? datastore::kUnknownBytes : static_cast<uint32_t>(known);
     g_held_unsaid = true;
     if (g_held_bytes + bytes > game.hold_limit()) {
         ++g_later;
@@ -635,14 +635,14 @@ void watch_store(Game& game, void* fxc) {
     g_watch_ms = now;
     datastore::Use use;
     if (!game.data_use(fxc, &use)) return;
-    const datastore::Watch::Said said = g_watch.tick(now, use, use.pending, g_held_indices);
+    const datastore::Watch::Said said =
+        g_watch.tick(now, use, use.pending, g_held_indices, [&](uint32_t index) { return game.data_missing(fxc, index); });
     if (said.ready) KV_I("%s", datastore::ready_line(said.ready_effects, said.ready_ms).c_str());
     if (said.use) KV_I("%s", datastore::use_line(use).c_str());
-    for (const uint32_t index : said.late) {
-        std::string name = "effect " + std::to_string(index);
-        uint32_t bytes = datastore::kUnknownBytes;
+    for (const datastore::Watch::Late& late : said.late) {
+        std::string name = "effect " + std::to_string(late.index);
         uint8_t guid[16];
-        if (game.data_guid(fxc, index, guid)) {
+        if (game.data_guid(fxc, late.index, guid)) {
             const auto built = g_build_name.load(std::memory_order_acquire);
             name = built ? built(guid) : std::string();
             if (name.empty()) {
@@ -650,9 +650,11 @@ void watch_store(Game& game, void* fxc) {
                 guid_text(guid, g);
                 name = std::string("a game effect ") + g;
             }
-            if (const uint32_t b = game.data_bytes(fxc, guid)) bytes = b;
         }
-        KV_W("%s", datastore::late_line(name, bytes, use).c_str());
+        if (late.room)
+            KV_W("%s", datastore::no_room_line(name, late.bytes, use).c_str());
+        else  // a slow disk or shaders the driver builds for the first time: nothing is wrong
+            KV_I("%s", datastore::waiting_line(name, use).c_str());
     }
 }
 }  // namespace
