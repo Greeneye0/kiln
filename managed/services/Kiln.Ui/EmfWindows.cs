@@ -22,7 +22,7 @@ internal sealed record EmfWindowRow(uint Type, uint Flags, string Key, string Te
     internal const uint SameLineFlag = 0x01, DisabledFlag = 0x02, SelectedFlag = 0x04, DimFlag = 0x08, EmptyFlag = 0x10, LockedFlag = 0x20, InputFlag = 0x100;
 
     internal bool SameLine => (Flags & SameLineFlag) != 0;
-    internal bool Disabled => (Flags & (DisabledFlag | LockedFlag)) != 0;
+    internal bool Disabled => (Flags & DisabledFlag) != 0;
     internal bool Selected => (Flags & SelectedFlag) != 0;
     internal bool Dim => (Flags & DimFlag) != 0;
     internal bool Input => (Flags & InputFlag) != 0;
@@ -483,6 +483,7 @@ internal static class EmfWindows
 
         public void Open(string title, bool twoPanes)
         {
+            var safe = TextFit.NoId(title) + "###kiln.emf.window";
             if (_screen is null)
             {
                 var outer = ModContext.CurrentMod;
@@ -490,7 +491,7 @@ internal static class EmfWindows
                 try
                 {
                     using var noModFlow = ModAttribution.WithoutModFlow();
-                    _screen = Ui.Screen(title + "###kiln.emf.window", draw, new UiScreenOptions { Width = twoPanes ? Wide : Narrow, Height = High });
+                    _screen = Ui.Screen(safe, draw, new UiScreenOptions { Width = twoPanes ? Wide : Narrow, Height = High });
                 }
                 finally
                 {
@@ -498,7 +499,7 @@ internal static class EmfWindows
                 }
                 _screen.Closed += closed;
             }
-            _screen.Title = title + "###kiln.emf.window";
+            _screen.Title = safe;
             if (_screen.IsOpen) return;
             _screen.Resize(twoPanes ? Wide : Narrow, High);
             _screen.Open();
@@ -524,11 +525,15 @@ internal sealed class EmfWindowView
     private readonly UiScrollList _list = new() { Selected = -1 };
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     private readonly Dictionary<string, Box> _boxes = [];
+    private readonly Dictionary<string, int> _seenBoxKeys = [];
     private readonly List<EmfWindowRow> _listRows = [], _footButtons = [];
+    private readonly List<int> _captionRows = [];
     private bool _pictures;  // some list row has a picture: every row keeps the slot for one
+    private bool _detailReset;
     private uint _serial;
     private EmfWindowModel? _laidOut;
     private string? _focusKey;
+    private string? _hintChoose, _hintBack;
     private UiHint[]? _hints;
 
     /// <summary>A text box's text while the player has it: the mod's text is taken again only when they are not typing.</summary>
@@ -551,6 +556,62 @@ internal sealed class EmfWindowView
         return info.LengthInTextElements <= max ? text : info.SubstringByTextElements(0, max);
     }
 
+    /// <summary>Strips control characters and line/paragraph separators (matching kiln-emf's input_text, and keeping NUL out of
+    /// UiDraw.TextBox) and cuts to <paramref name="max"/> characters.</summary>
+    internal static string Sanitize(string text, int max)
+    {
+        if (string.IsNullOrEmpty(text)) return "";
+        StringBuilder? sb = null;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (c < 0x20 || c == 0x7F || (c >= 0x80 && c <= 0x9F) || c == '\u2028' || c == '\u2029')
+                sb ??= new StringBuilder(text.Length).Append(text, 0, i);
+            else sb?.Append(c);
+        }
+        return Cut(sb is null ? text : sb.ToString(), max);
+    }
+
+    /// <summary>Stable, key-based ImGui id for a detail text box (immune to row insertions above it and to ### in keys).</summary>
+    internal static string BoxId(string key, int occurrence)
+    {
+        var safe = key.Replace("%", "%25", StringComparison.Ordinal).Replace("#", "%23", StringComparison.Ordinal);
+        return occurrence == 0 ? "##kemf.in." + safe : "##kemf.in." + safe + "." + occurrence;
+    }
+
+    /// <summary>UTF-8 buffer size for <see cref="UiDraw.TextBox"/>: enough for the current text plus room to edit, so multi-codepoint
+    /// graphemes never exceed the buffer and disable the box.</summary>
+    internal static int BoxMaxBytes(string text, int max)
+    {
+        var limit = max > 0 ? max : 64;
+        return Math.Clamp(Math.Max(limit * 4, Encoding.UTF8.GetByteCount(text) + 64), 2, 4096);
+    }
+
+    /// <summary>Which list row should hold focus across an update: the remembered non-empty key, else the mod's selected row.</summary>
+    internal static int ResolveFocus(IReadOnlyList<EmfWindowRow> rows, string? focusKey)
+    {
+        if (!string.IsNullOrEmpty(focusKey))
+            for (var i = 0; i < rows.Count; i++)
+                if (rows[i].Key == focusKey) return i;
+        for (var i = 0; i < rows.Count; i++)
+            if (rows[i].Selected) return i;
+        return -1;
+    }
+
+    /// <summary>Footer hints in the current language (refreshes automatically when <see cref="KilnText"/> changes).</summary>
+    internal UiHint[] Hints()
+    {
+        var choose = KilnText.T("shell.hints.choose");
+        var back = KilnText.T("shell.hints.back");
+        if (_hints is null || choose != _hintChoose || back != _hintBack)
+        {
+            _hintChoose = choose;
+            _hintBack = back;
+            _hints = [new(UiHintAction.Confirm, choose), new(UiHintAction.Back, back)];
+        }
+        return _hints;
+    }
+
     private UiImage? Picture(IEmfWindowService service, EmfWindowRow row) =>
         row.Icon == 0 ? null : service.Image(row.Icon, row.Fps > 0 ? (uint)(_clock.Elapsed.TotalSeconds * row.Fps) : 0);
 
@@ -559,19 +620,27 @@ internal sealed class EmfWindowView
         if (row.Clickable) service.Event(window.Serial, EmfWindowNative.Click, row.Key, "");
     }
 
+    private static void RightClick(UiDraw ui, IEmfWindowService service, EmfWindowModel window, EmfWindowRow row)
+    {
+        if (row.Clickable && ui.ItemClicked(UiMouseButton.Right))
+            service.Event(window.Serial, EmfWindowNative.RightClick, row.Key, "");
+    }
+
     internal void Draw(UiDraw ui, EmfWindowModel window, IEmfWindowService service)
     {
-        if (window.Serial != _serial)  // another opening: nothing of the last one's typing or focus is kept
+        if (window.Serial != _serial)  // another opening: nothing of the last one's typing, focus or scroll is kept
         {
             _serial = window.Serial;
             _boxes.Clear();
             _focusKey = null;
             _list.Selected = -1;
+            _list.ScrollToTop();
+            _detailReset = true;
             _laidOut = null;
         }
         var k = _kit.Begin(ui);
         var area = k.ContentArea;
-        _hints ??= [new(UiHintAction.Confirm, KilnText.T("shell.hints.choose")), new(UiHintAction.Back, KilnText.T("shell.hints.back"))];
+        var hints = Hints();
         var hintH = k.U(k.Tokens.Metric(UiMetric.FooterHeight) * 0.7f);
         var body = new UiRect(area.X, area.Y, area.Width, area.Height - hintH - k.U(10));
         var twoPanes = window.Detail.Count > 0;
@@ -592,9 +661,9 @@ internal sealed class EmfWindowView
                 finally { ui.EndGamePanel(); }
             }
         }
-        var (barW, _) = ui.MeasureHintBar(_hints);
+        var (barW, _) = ui.MeasureHintBar(hints);
         ui.PlaceNextWidget(area.X + area.Width - barW, area.Y + area.Height - hintH, area.X + area.Width, area.Y + area.Height);
-        ui.HintBar(_hints);
+        ui.HintBar(hints);
     }
 
     // The left pane: every row but the buttons as a list row, the buttons in the pane's foot.
@@ -605,13 +674,27 @@ internal sealed class EmfWindowView
             _laidOut = window;
             _listRows.Clear();
             _footButtons.Clear();
+            _captionRows.Clear();
             foreach (var r in window.Rows) (r.Type == EmfWindowRow.Button ? _footButtons : _listRows).Add(r);
             if (window.Detail.Count == 0) _footButtons.AddRange(window.Actions);  // one pane: its foot has them
+            for (var i = 0; i < _listRows.Count; i++)
+                if (_listRows[i].Type is EmfWindowRow.Heading or EmfWindowRow.Separator) _captionRows.Add(i);
+            _list.SetCaptions(_captionRows);
             _pictures = _listRows.Exists(r => r.Icon != 0);
+            // prune text box state for keys removed by an update
+            if (_boxes.Count > 0)
+            {
+                HashSet<string>? live = null;
+                foreach (var r in window.Detail)
+                    if (r.Type == EmfWindowRow.Text_ && r.Input) (live ??= []).Add(r.Key);
+                if (live is null) _boxes.Clear();
+                else foreach (var key in _boxes.Keys.ToArray()) if (!live.Contains(key)) _boxes.Remove(key);
+            }
             // the controller's place stays on its row when rows come and go: by key, else on the row the mod marks
-            var at = _focusKey is null ? -1 : _listRows.FindIndex(r => r.Key == _focusKey);
-            if (at < 0) at = _listRows.FindIndex(r => r.Selected);
+            var was = _list.Selected;
+            var at = ResolveFocus(_listRows, _focusKey);
             _list.Selected = at;
+            if (at >= 0 && at != was) _list.Reveal();
         }
         k.BookHead(book, window.Title.Length > 0 ? window.Title : window.Id, window.Counter.Length > 0 ? window.Counter : null);
         var (search, list, foot) = k.BookLayout(book);
@@ -625,25 +708,29 @@ internal sealed class EmfWindowView
                 foreach (var i in _list.Visible)
                 {
                     var r = _listRows[i];
-                    var caption = r.Type is EmfWindowRow.Heading or EmfWindowRow.Separator;
+                    if (_list.IsCaption(i))
+                    {
+                        var capTrail = r.Trailing.Length > 0 ? r.Trailing : r.Subtitle.Length > 0 ? r.Subtitle : null;
+                        ui.ListCaption(r.Text, capTrail);
+                        continue;
+                    }
                     var title = r.Type == EmfWindowRow.Slot && (r.Flags & EmfWindowRow.EmptyFlag) != 0 && r.Text.Length == 0 ? "-" : r.Text;
                     var trailing = r.Trailing.Length > 0 ? r.Trailing : r.Count > 0 ? "x" + UiKit.CountText(r.Count) : null;
                     // no row has a picture: no empty slot for one. The list's one-line row then, with the two lines
                     // drawn over it when the row has a second one (as Kiln's own log list does)
-                    var twoLines = !caption && !_pictures && r.Subtitle.Length > 0;
-                    var row = caption
-                        ? new UiRowContent { Subtitle = r.Text.Length > 0 ? r.Text : r.Trailing }
-                        : new UiRowContent
-                        {
-                            Title = twoLines ? null : title, Subtitle = _pictures && r.Subtitle.Length > 0 ? r.Subtitle : null, Trailing = trailing,
-                            Badge = r.Badge.Length > 0 ? r.Badge : null, Icon = Picture(service, r), SmallIcon = !_pictures,
-                        };
-                    var off = caption || r.Disabled || !r.Clickable;
+                    var twoLines = !_pictures && r.Subtitle.Length > 0;
+                    var row = new UiRowContent
+                    {
+                        Title = twoLines ? null : title, Subtitle = _pictures && r.Subtitle.Length > 0 ? r.Subtitle : null, Trailing = trailing,
+                        Badge = r.Badge.Length > 0 ? r.Badge : null, Icon = Picture(service, r), SmallIcon = !_pictures,
+                    };
+                    var off = r.Disabled || !r.Clickable;
                     if (ui.ListRow("##kemf.row" + i, row, new UiWidgetOptions { Selected = r.Selected, Disabled = off }))
                     {
-                        _focusKey = r.Key;
+                        if (r.Key.Length > 0) _focusKey = r.Key;
                         Click(service, window, r);
                     }
+                    RightClick(ui, service, window, r);
                     if (twoLines)
                     {
                         var st = ui.LastWidget;
@@ -661,7 +748,11 @@ internal sealed class EmfWindowView
                     }
                     if (r.Tooltip.Length > 0) ui.InfoTip(r.Tooltip);
                 }
-                if (_list.SelectionMoved && _list.Selected >= 0 && _list.Selected < _listRows.Count) _focusKey = _listRows[_list.Selected].Key;
+                if (_list.SelectionMoved && _list.Selected >= 0 && _list.Selected < _listRows.Count)
+                {
+                    var movedKey = _listRows[_list.Selected].Key;
+                    _focusKey = movedKey.Length > 0 ? movedKey : null;
+                }
                 _list.End();
             }
         }
@@ -671,16 +762,18 @@ internal sealed class EmfWindowView
         for (var i = _footButtons.Count - 1; i >= 0; i--)  // from the right, in the mod's order
         {
             var b = _footButtons[i];
-            var (w, h) = k.ButtonSize(b.Text, compact: true);
-            if (k.ButtonAt(right - w, mid - h / 2, b.Text + "##kemf.foot" + i, UiButtonKind.Secondary,
+            var label = TextFit.NoId(b.Text);
+            var (w, h) = k.ButtonSize(label, compact: true);
+            if (k.ButtonAt(right - w, mid - h / 2, label + "##kemf.foot" + i, UiButtonKind.Secondary,
                     new UiWidgetOptions { Compact = true, Disabled = b.Disabled, Selected = b.Selected }))
                 Click(service, window, b);
+            RightClick(ui, service, window, b);
             if (b.Tooltip.Length > 0) ui.InfoTip(b.Tooltip);
             right -= w + k.U(10);
         }
     }
 
-    // The right pane: a heading first is the card's top (picture, caption, name); the rows flow down from there; the
+    // The right pane: a heading first is the card's top (picture, caption, name); the rows scroll in the body below; the
     // window's actions are pinned to the bottom.
     private void DrawDetail(UiDraw ui, UiKit k, UiRect info, EmfWindowModel window, IEmfWindowService service)
     {
@@ -701,26 +794,16 @@ internal sealed class EmfWindowView
         }
         var pinned = rows.Count;
         var bh = k.ButtonHeight();
-
-        // the actions, in lines of up to four from the bottom
         var n = window.Actions.Count;
         var lines = (n + 3) / 4;
         var flowBottom = bottom - lines * (bh + gap);
-        for (var i = 0; i < n; i++)
-        {
-            var b = window.Actions[i];
-            int line = i / 4, inLine = Math.Min(4, n - line * 4), col = i % 4;
-            var w = (x1 - x0 - gap * (inLine - 1)) / inLine;
-            float bx = x0 + col * (w + gap), by = bottom - (lines - line) * (bh + gap) + gap;
-            ui.PlaceNextWidget(bx, by, bx + w, by + bh);
-            if (ui.ActionButton(b.Text + "##kemf.pin" + i, i == 0 ? UiButtonKind.Primary : UiButtonKind.Secondary,
-                    new UiWidgetOptions { Disabled = b.Disabled, Selected = b.Selected }))
-                Click(service, window, b);
-            if (b.Tooltip.Length > 0) ui.InfoTip(b.Tooltip);
-        }
 
         // a button with a sign for a label ("+") is a small square one
-        float ButtonW(EmfWindowRow b) => b.Text.Length <= 2 ? bh : k.ButtonSize(b.Text).Width;
+        float ButtonW(EmfWindowRow b)
+        {
+            var shown = TextFit.NoId(b.Text);
+            return shown.Length <= 2 ? bh : k.ButtonSize(shown).Width;
+        }
         // the room the buttons standing beside row i take
         float Reserve(int i)
         {
@@ -729,119 +812,178 @@ internal sealed class EmfWindowView
             return sum;
         }
 
-        // the flow: a row under the last one, or beside it with same_line
-        float lineX = x0, lineY = y, lineH = 0;
-        for (var i = first; i < pinned; i++)
+        // the scrolling flow: a row under the last one, or beside it with same_line
+        if (first < pinned)
         {
-            var r = rows[i];
-            var beside = r.SameLine && i > first;
-            float x = beside ? lineX : x0, top = beside ? lineY : lineY + lineH + (i > first ? k.U(8) : 0);
-            if (top >= flowBottom) break;  // no room: the rest is not drawn
-            float w = 0, h = 0;
-            var id = "##kemf.d" + i;
-            switch (r.Type)
+            _seenBoxKeys.Clear();
+            var body = k.BeginBody("kemf.detail", x0, x1, y, flowBottom);
+            if (_detailReset)
             {
-                case EmfWindowRow.Text_ when r.Input:
-                {
-                    // the box takes the line up to a button that stands beside it
-                    w = Math.Max(k.U(120), x1 - x - Reserve(i));
-                    h = bh;
-                    if (!_boxes.TryGetValue(r.Key, out var box)) _boxes[r.Key] = box = new Box { Text = r.Text, From = r.Text };
-                    box.Text = BoxText(box.Text, box.From, r.Text, box.Typing);
-                    if (!box.Typing) box.From = r.Text;
-                    ui.PlaceNextWidget(x, top, x + w, top + h);
-                    // bytes for the widget (four a character at most); the characters are cut here
-                    if (ui.TextBox(id, ref box.Text, r.Hint, (r.Max > 0 ? r.Max : 64) * 4, new UiWidgetOptions { Disabled = r.Disabled }))
-                        box.Text = Cut(box.Text, r.Max > 0 ? r.Max : 64);
-                    var state = ui.LastWidget;
-                    if (state.GestureBegin) box.Typing = true;
-                    if (state.Submitted)
-                    {
-                        box.Typing = false;
-                        box.From = r.Text;
-                        service.Event(window.Serial, EmfWindowNative.InputEvent, r.Key, box.Text);
-                    }
-                    else if (state.Cancelled || state.GestureEnd)
-                    {
-                        box.Typing = false;  // left without confirming: nothing is sent
-                    }
-                    break;
-                }
-                case EmfWindowRow.Text_:
-                {
-                    // the text leaves room for the buttons that stand beside it, and is centred on their height then
-                    var reserve = Reserve(i);
-                    w = x1 - x - reserve;
-                    var ty = reserve > 0 ? top + Math.Max(0, (bh - k.LineHeight(GameTextStyle.UiBody, 21)) / 2) : top;
-                    h = k.Paragraph(x, ty, w, r.Text, GameTextStyle.UiBody, 21, r.Dim || r.Disabled ? UiToken.Sub : UiToken.Ink, maxLines: 6,
-                        lineGap: 1.3f);
-                    if (r.Trailing.Length > 0) k.Text(x + w, ty, r.Trailing, GameTextStyle.UiBody, 21, UiToken.Sub, TextAlign.Right);
-                    if (reserve > 0) h = Math.Max(h + (ty - top), bh);
-                    break;
-                }
-                case EmfWindowRow.Heading:
-                case EmfWindowRow.Separator:
-                    if (r.Text.Length > 0 || r.Trailing.Length > 0 || r.Subtitle.Length > 0)
-                    {
-                        var end = k.Divider(x0, x1, top, r.Text, r.Trailing.Length > 0 ? r.Trailing : r.Subtitle.Length > 0 ? r.Subtitle : null);
-                        h = end - top;
-                    }
-                    else
-                    {
-                        k.Rule(x0, x1, top + k.U(6));
-                        h = k.U(12);
-                    }
-                    x = x0;
-                    w = x1 - x0;
-                    break;
-                case EmfWindowRow.Button:
-                {
-                    w = Math.Min(ButtonW(r), x1 - x);
-                    h = bh;
-                    if (k.ButtonAt(x, top, r.Text + id, UiButtonKind.Secondary,
-                            new UiWidgetOptions { Disabled = r.Disabled, Selected = r.Selected, Width = w / k.Scale }, x1 - x))
-                        Click(service, window, r);
-                    break;
-                }
-                case EmfWindowRow.Row:
-                case EmfWindowRow.Slot:
-                {
-                    w = x1 - x;
-                    h = k.U(64);
-                    ui.PlaceNextWidget(x, top, x + w, top + h);
-                    var content = new UiRowContent
-                    {
-                        Title = r.Text, Subtitle = r.Subtitle.Length > 0 ? r.Subtitle : null,
-                        Trailing = r.Trailing.Length > 0 ? r.Trailing : r.Count > 0 ? "x" + UiKit.CountText(r.Count) : null,
-                        Badge = r.Badge.Length > 0 ? r.Badge : null, Icon = Picture(service, r), SmallIcon = true, Height = 64,
-                    };
-                    if (ui.ListRow(id, content, new UiWidgetOptions { Selected = r.Selected, Disabled = r.Disabled })) Click(service, window, r);
-                    break;
-                }
-                case EmfWindowRow.Bar:
-                    w = x1 - x;
-                    h = k.U(30);
-                    ui.PlaceNextWidget(x, top, x + w, top + k.U(26));
-                    ui.Meter(id, r.Value, r.Text.Length > 0 ? r.Text : null);
-                    break;
-                case EmfWindowRow.Image:
-                {
-                    h = k.U((r.Height > 0 ? r.Height : 6) * 24);
-                    var picture = Picture(service, r);
-                    w = picture is { Height: > 0 } ? Math.Min(x1 - x, h * picture.Width / picture.Height) : h;
-                    if (picture is not null)
-                    {
-                        k.At(x, top);
-                        ui.Image(picture, w, h);
-                        if (r.Clickable && k.Hit(id, x, top, x + w, top + h).Clicked) Click(service, window, r);
-                    }
-                    break;
-                }
+                ui.ScrollHere(0);
+                _detailReset = false;
             }
-            if (r.Tooltip.Length > 0 && r.Type is not (EmfWindowRow.Heading or EmfWindowRow.Separator)) ui.InfoTip(r.Tooltip);
-            lineH = beside ? Math.Max(lineH, h) : h;
-            lineY = top;
-            lineX = x + w + gap;
+            float bx0 = body.X0, bx1 = body.X1;
+            float lineX = bx0, lineY = body.Top, lineH = 0;
+            for (var i = first; i < pinned; i++)
+            {
+                var r = rows[i];
+                var beside = r.SameLine && i > first;
+                float x = beside ? lineX : bx0, top = beside ? lineY : lineY + lineH + (i > first ? k.U(8) : 0);
+                float w = 0, h = 0;
+                var hasWidget = false;
+                var id = "##kemf.d" + i;
+                switch (r.Type)
+                {
+                    case EmfWindowRow.Text_ when r.Input:
+                    {
+                        hasWidget = true;
+                        // the box takes the line up to a button that stands beside it
+                        w = Math.Max(k.U(120), bx1 - x - Reserve(i));
+                        h = bh;
+                        var limit = r.Max > 0 ? r.Max : 64;
+                        var incoming = Sanitize(r.Text, limit);
+                        if (!_boxes.TryGetValue(r.Key, out var box)) _boxes[r.Key] = box = new Box { Text = incoming, From = incoming };
+                        box.Text = BoxText(box.Text, box.From, incoming, box.Typing);
+                        if (!box.Typing) box.From = incoming;
+                        _seenBoxKeys.TryGetValue(r.Key, out var occ);
+                        _seenBoxKeys[r.Key] = occ + 1;
+                        ui.PlaceNextWidget(x, top, x + w, top + h);
+                        if (ui.TextBox(BoxId(r.Key, occ), ref box.Text, r.Hint, BoxMaxBytes(box.Text, limit),
+                                new UiWidgetOptions { Disabled = r.Disabled }))
+                            box.Text = Sanitize(box.Text, limit);
+                        var state = ui.LastWidget;
+                        if (state.Submitted)
+                        {
+                            box.Typing = false;
+                            box.From = incoming;
+                            service.Event(window.Serial, EmfWindowNative.InputEvent, r.Key, box.Text);
+                        }
+                        else if (state.Cancelled || state.GestureEnd || r.Disabled)
+                        {
+                            box.Typing = false;  // left without confirming: nothing is sent
+                        }
+                        else
+                        {
+                            box.Typing = state.Active;
+                        }
+                        break;
+                    }
+                    case EmfWindowRow.Text_:
+                    {
+                        // the text leaves room for the buttons that stand beside it and for trailing text, centred on buttons
+                        var reserve = Reserve(i);
+                        w = Math.Max(k.U(40), bx1 - x - reserve);
+                        var ty = reserve > 0 ? top + Math.Max(0, (bh - k.LineHeight(GameTextStyle.UiBody, 21)) / 2) : top;
+                        var trailW = r.Trailing.Length > 0 ? k.Measure(r.Trailing, GameTextStyle.UiBody, 21).Width + k.U(12) : 0;
+                        var textW = Math.Max(k.U(40), w - trailW);
+                        h = k.Paragraph(x, ty, textW, r.Text, GameTextStyle.UiBody, 21, r.Dim || r.Disabled ? UiToken.Sub : UiToken.Ink, maxLines: 6,
+                            lineGap: 1.3f);
+                        if (r.Trailing.Length > 0)
+                        {
+                            k.Text(x + w, ty, r.Trailing, GameTextStyle.UiBody, 21, UiToken.Sub, TextAlign.Right);
+                            h = Math.Max(h, k.LineHeight(GameTextStyle.UiBody, 21));
+                        }
+                        if (reserve > 0) h = Math.Max(h + (ty - top), bh);
+                        if (r.Tooltip.Length > 0 && h > 0)
+                        {
+                            k.At(x, top);
+                            ui.Space(w, h);
+                            hasWidget = true;
+                        }
+                        break;
+                    }
+                    case EmfWindowRow.Heading:
+                    case EmfWindowRow.Separator:
+                        if (r.Text.Length > 0 || r.Trailing.Length > 0 || r.Subtitle.Length > 0)
+                        {
+                            var end = k.Divider(bx0, bx1, top, r.Text, r.Trailing.Length > 0 ? r.Trailing : r.Subtitle.Length > 0 ? r.Subtitle : null);
+                            h = end - top;
+                        }
+                        else
+                        {
+                            k.Rule(bx0, bx1, top + k.U(6));
+                            h = k.U(12);
+                        }
+                        x = bx0;
+                        w = bx1 - bx0;
+                        break;
+                    case EmfWindowRow.Button:
+                    {
+                        hasWidget = true;
+                        w = Math.Min(ButtonW(r), bx1 - x);
+                        h = bh;
+                        if (k.ButtonAt(x, top, TextFit.NoId(r.Text) + id, UiButtonKind.Secondary,
+                                new UiWidgetOptions { Disabled = r.Disabled, Selected = r.Selected, Width = w / k.Scale }, bx1 - x))
+                            Click(service, window, r);
+                        RightClick(ui, service, window, r);
+                        break;
+                    }
+                    case EmfWindowRow.Row:
+                    case EmfWindowRow.Slot:
+                    {
+                        hasWidget = true;
+                        w = bx1 - x;
+                        h = k.U(64);
+                        var title = r.Type == EmfWindowRow.Slot && (r.Flags & EmfWindowRow.EmptyFlag) != 0 && r.Text.Length == 0 ? "-" : r.Text;
+                        ui.PlaceNextWidget(x, top, x + w, top + h);
+                        var content = new UiRowContent
+                        {
+                            Title = title, Subtitle = r.Subtitle.Length > 0 ? r.Subtitle : null,
+                            Trailing = r.Trailing.Length > 0 ? r.Trailing : r.Count > 0 ? "x" + UiKit.CountText(r.Count) : null,
+                            Badge = r.Badge.Length > 0 ? r.Badge : null, Icon = Picture(service, r), SmallIcon = true, Height = 64,
+                        };
+                        if (ui.ListRow(id, content, new UiWidgetOptions { Selected = r.Selected, Disabled = r.Disabled || !r.Clickable }))
+                            Click(service, window, r);
+                        RightClick(ui, service, window, r);
+                        break;
+                    }
+                    case EmfWindowRow.Bar:
+                        hasWidget = true;
+                        w = bx1 - x;
+                        h = k.U(30);
+                        ui.PlaceNextWidget(x, top, x + w, top + k.U(26));
+                        ui.Meter(id, r.Value, r.Text.Length > 0 ? r.Text : null);
+                        break;
+                    case EmfWindowRow.Image:
+                    {
+                        h = k.U((r.Height > 0 ? r.Height : 6) * 24);
+                        var picture = Picture(service, r);
+                        w = picture is { Height: > 0 } ? Math.Min(bx1 - x, h * picture.Width / picture.Height) : h;
+                        if (picture is not null)
+                        {
+                            hasWidget = true;
+                            k.At(x, top);
+                            ui.Image(picture, w, h);
+                            if (r.Clickable)
+                            {
+                                if (k.Hit(id, x, top, x + w, top + h).Clicked) Click(service, window, r);
+                                RightClick(ui, service, window, r);
+                            }
+                        }
+                        break;
+                    }
+                }
+                if (hasWidget && r.Tooltip.Length > 0) ui.InfoTip(r.Tooltip);
+                lineH = beside ? Math.Max(lineH, h) : h;
+                lineY = top;
+                lineX = x + w + gap;
+            }
+            k.EndBody(lineY + lineH);
+        }
+
+        // the actions, in lines of up to four pinned at the bottom (after the body for natural Tab/d-pad order)
+        for (var i = 0; i < n; i++)
+        {
+            var b = window.Actions[i];
+            int line = i / 4, inLine = Math.Min(4, n - line * 4), col = i % 4;
+            var w = (x1 - x0 - gap * (inLine - 1)) / inLine;
+            float bx = x0 + col * (w + gap), by = bottom - (lines - line) * (bh + gap) + gap;
+            ui.PlaceNextWidget(bx, by, bx + w, by + bh);
+            if (ui.ActionButton(TextFit.NoId(b.Text) + "##kemf.pin" + i, i == 0 ? UiButtonKind.Primary : UiButtonKind.Secondary,
+                    new UiWidgetOptions { Disabled = b.Disabled, Selected = b.Selected }))
+                Click(service, window, b);
+            RightClick(ui, service, window, b);
+            if (b.Tooltip.Length > 0) ui.InfoTip(b.Tooltip);
         }
     }
 }

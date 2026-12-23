@@ -298,6 +298,67 @@ public sealed class EmfWindowsTests : IDisposable
         Assert.False(Row(EmfWindowRow.Row, "k", "", EmfWindowRow.DisabledFlag).Clickable);
         Assert.False(Row(EmfWindowRow.Text_, "k").Clickable);
         Assert.False(Row(EmfWindowRow.Text_, "k", "", EmfWindowRow.InputFlag).Clickable);
+        // locked without disabled stays clickable, matching the plain window
+        var locked = Row(EmfWindowRow.Slot, "s", "", EmfWindowRow.LockedFlag);
+        Assert.True(locked.Clickable);
+        Assert.False(locked.Disabled);
+    }
+
+    [Fact]
+    public void A_text_box_sanitizes_control_characters_keys_by_name_and_sizes_its_buffer()
+    {
+        Assert.Equal("ab", EmfWindowView.Sanitize("a\0b\nc\u0085\u2028\u2029", 2));
+        Assert.Equal("ae\u0301", EmfWindowView.Sanitize("ae\u0301b", 2));
+        // stable key-based ImGui id, with # escaped so ### cannot split the hash
+        Assert.Equal("##kemf.in.name", EmfWindowView.BoxId("name", 0));
+        Assert.Equal("##kemf.in.name.1", EmfWindowView.BoxId("name", 1));
+        Assert.Equal("##kemf.in.a%23%23%23b", EmfWindowView.BoxId("a###b", 0));
+        Assert.NotEqual(EmfWindowView.BoxId("a#b", 0), EmfWindowView.BoxId("a%23b", 0));
+        // multi-codepoint emoji clusters get enough buffer room so TextBox does not disable itself
+        var families = "👨‍👩‍👧‍👦👨‍👩‍👧‍👦";  // 2 text elements, 50 UTF-8 bytes (> 2 * 4)
+        Assert.True(EmfWindowView.BoxMaxBytes(families, 2) >= Encoding.UTF8.GetByteCount(families) + 64);
+    }
+
+    [Fact]
+    public void List_focus_ignores_empty_keys_and_hints_follow_language_changes()
+    {
+        var rows = new[]
+        {
+            Row(EmfWindowRow.Text_, "", "Info"),
+            Row(EmfWindowRow.Row, "a", "Alpha"),
+            Row(EmfWindowRow.Row, "b", "Beta", EmfWindowRow.SelectedFlag),
+        };
+        Assert.Equal(2, EmfWindowView.ResolveFocus(rows, ""));
+        Assert.Equal(2, EmfWindowView.ResolveFocus(rows, null));
+        Assert.Equal(1, EmfWindowView.ResolveFocus(rows, "a"));
+        Assert.Equal(2, EmfWindowView.ResolveFocus(rows, "gone"));
+
+        var view = new EmfWindowView();
+        var root = RepoRoot();
+        try
+        {
+            KilnText.Directory = Path.Combine(root, "runtime", "locales");
+            KilnText.Configure("en");
+            var en = view.Hints();
+            Assert.Same(en, view.Hints());  // steady-state cached
+            KilnText.Configure("de");
+            var de = view.Hints();
+            Assert.NotSame(en, de);
+            Assert.NotEqual(en[0].Label, de[0].Label);
+            Assert.Equal(KilnText.T("shell.hints.choose"), de[0].Label);
+            Assert.Equal(KilnText.T("shell.hints.back"), de[1].Label);
+        }
+        finally
+        {
+            KilnText.ResetForTests();
+        }
+    }
+
+    private static string RepoRoot([CallerFilePath] string source = "")
+    {
+        var d = Path.GetDirectoryName(source);
+        while (d is not null && !File.Exists(Path.Combine(d, "VERSION"))) d = Path.GetDirectoryName(d);
+        return d ?? throw new InvalidOperationException("no repository above " + source);
     }
 }
 
