@@ -1846,6 +1846,53 @@ mod tests {
         assert_eq!(needs_cook(Some(&by(None)), "kdh1:a", "steam:1", Some(">=0.2.0-dev.33.28"), false), Some(CookReason::NewerKiln));
     }
 
+    /// Exactly the mods the loader refuses for a floor above the game's Kiln wait (Resolver.KilnRefusal: satisfies_kiln);
+    /// one it loads is always cooked, however its range is written.
+    #[test]
+    fn a_mod_waits_only_for_a_kiln_the_game_has_not() {
+        let v = |s: &str| SemVersion::try_parse(s).unwrap();
+        let waits = |range: &str, has: &str| waits_for_kiln(Some(range), Some(&v(has))).is_some();
+        for (range, has) in [
+            (">=0.2.0-dev.33.27", "0.2.0-dev.33.27"),
+            (">=0.2.0-dev.33.27", "0.2.0-dev.33.27.local+20261223.ee07f6f"),
+            (">=0.2.0-dev.33.9", "0.2.0-dev.33.28"),
+            (">=0.2.0-dev.33.28", "0.2.0"),
+            (">=0.2.0-dev.33.28", "1.0.0-beta.1"),
+            (" >=  0.2.0-dev.33.28 ", "0.2.0-dev.33.28"),
+            ("^0.2.0-dev.33.28", "0.2.0-dev.33.28"),
+            ("~0.2.0-dev.33.28", "0.2.0-dev.33.28.local"),
+            ("=0.2.0-dev.33.28", "0.2.0-dev.33.28"),
+            ("0.2.0-dev.33.28", "0.2.0-dev.33.28+20261223.abc1234"),
+            ("[0.2.0-dev.33.28,0.3)", "0.2.0-dev.33.28"),
+            (">=0.1 || >=0.2.0-dev.33.29", "0.2.0-dev.33.28"),
+            (">=0.2", "0.2.0-dev.33.28"),
+            ("0.2.x", "0.2.0-dev.33.28"),
+            ("*", "0.2.0-dev.33.28"),
+        ] {
+            assert!(VersionRange::try_parse(range).unwrap().satisfies_kiln(&v(has)), "the loader takes {range} on {has}");
+            assert!(!waits(range, has), "{range} on {has}");
+        }
+        for (range, has) in [
+            (">=0.2.0-dev.33.28", "0.2.0-dev.33.27"),
+            (">=0.2.0-dev.33.28", "0.2.0-dev.33.9"),
+            (">= 0.2.0-dev.33.28", "0.2.0-dev.33.27.local+20261223.ee07f6f"),
+            ("^0.2.0-dev.33.28", "0.2.0-dev.33.27"),
+            ("~0.2.0-dev.33.28", "0.2.0-dev.33.27"),
+            ("=0.2.0-dev.33.28", "0.2.0-dev.33.27"),
+            (">=0.3", "0.2.0-dev.33.28"),
+            (">=1.0.0-beta.1", "0.2.0-dev.33.28"),
+        ] {
+            assert!(!VersionRange::try_parse(range).unwrap().satisfies_kiln(&v(has)), "the loader refuses {range} on {has}");
+            assert!(waits(range, has), "{range} on {has}");
+        }
+        // a mod for an older Kiln only waits for nothing (the loader says what is wrong), nor does one without a range, a
+        // broken one, or a game whose Kiln nobody knows
+        assert!(!waits("<0.2.0-dev.33.20", "0.2.0-dev.33.28"));
+        assert!(!waits("not a range", "0.2.0-dev.33.28"));
+        assert!(waits_for_kiln(None, Some(&v("0.2.0-dev.33.27"))).is_none());
+        assert!(waits_for_kiln(Some(">=0.2.0-dev.33.28"), None).is_none());
+    }
+
     /// The record an older launcher wrote, or writes back after reading a newer one (it drops what it does not know).
     #[test]
     fn a_record_without_a_version_is_read_and_written_as_before() {

@@ -222,10 +222,72 @@ fn a_mod_above_the_installed_kiln_waits_for_the_update() {
     let why = &run[0].2;
     assert!(why.contains(NEEDS_NEW) && why.contains(OLD) && why.contains("update Kiln first"), "{why}");
     assert_eq!(blob(&game, "horse"), None);
+    // Doctor names no failed cook ("Cook again" cannot help here): the mod waits, and the notice above says for what
+    assert_eq!(doctor_cook(&s.0, &game), None);
 
     installed(&game, NEW);
     assert_eq!(ids(&play(&s.0, &game, &new, None)), [("horse", true)]);
     assert_eq!(due(&game), pairs(&[("horse", ""), ("nofloor", "")]));
+}
+
+/// The mods Doctor names as not cooked.
+fn doctor_cook(root: &Path, game: &GameInstall) -> Option<String> {
+    use kiln_manage::doctor;
+    let dirs = DataDirs::at(root.join("data"));
+    doctor::scan(&doctor::ScanInput { dirs: &dirs, install: game, roots: Some(&[]), install_state: None, steam_prefers_system32: None })
+        .findings.into_iter().find(|f| f.id == "mod-cook").map(|f| f.args["mods"].clone())
+}
+
+/// A mod cooked before that waits now (the game was updated, its Kiln is old): its cooked files, their receipt and so
+/// what the game loads stay as they are at every start, and the cook after the update makes them new.
+#[test]
+fn a_mod_that_waits_keeps_the_files_it_has() {
+    let s = scratch("keeps");
+    let new = tools(&s.0, NEW);
+    if !runs(&new) {
+        return;
+    }
+    let mut game = game(&s.0);
+    installed(&game, OLD);
+    mods(&game, &[("horse", Some(NEEDS_NEW)), ("oldfloor", Some(">=0.2.0-dev.33.9"))]);
+    cooked_by(&game, "horse", &folder(&game, "horse"), None, None);
+    cooked_by(&game, "oldfloor", &folder(&game, "oldfloor"), None, None);
+    game.build_id = Some("101".into());
+    // a floor of 33.9 is below 33.27 (numbers, not text)
+    assert_eq!(ids(&play(&s.0, &game, &new, None)), [("horse", false), ("oldfloor", true)]);
+    for _ in 0..2 {
+        assert_eq!(ids(&play(&s.0, &game, &new, None)), [("horse", false)]);
+        assert_eq!(blob(&game, "horse").as_deref(), Some("cooked by 0.2.0-dev.33.27"));
+        assert_eq!(cook::check_receipts(&game.path, &folder(&game, "horse")), (1, true));
+    }
+    installed(&game, NEW);
+    assert_eq!(ids(&play(&s.0, &game, &new, None)), [("horse", true)]);
+    assert_eq!(blob(&game, "horse").as_deref(), Some("cooked by 0.2.0-dev.33.28"));
+    assert!(play(&s.0, &game, &new, None).is_empty());
+}
+
+/// An older launcher reads the new record, cooks another mod and writes the file back without the versions: the mod is
+/// cooked again once by the newer one, no other mod is.
+#[test]
+fn an_older_launcher_that_writes_the_record_back_costs_one_cook() {
+    let s = scratch("back");
+    let new = tools(&s.0, NEW);
+    if !runs(&new) {
+        return;
+    }
+    let game = game(&s.0);
+    installed(&game, NEW);
+    mods(&game, &[("horse", Some(NEEDS_NEW)), ("nofloor", None), ("oldfloor", Some(">=0.2.0-dev.33.27"))]);
+    assert_eq!(play(&s.0, &game, &new, None).len(), 3);
+    assert!(play(&s.0, &game, &new, None).is_empty());
+    let file = game.path.join("kiln/state/cooked.json");
+    let mut state: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    for (_, m) in state["mods"].as_object_mut().unwrap() {
+        assert_eq!(m.as_object_mut().unwrap().remove("kiln"), Some(json!(NEW)));
+    }
+    put(file, &state.to_string());
+    assert_eq!(ids(&play(&s.0, &game, &new, None)), [("horse", true)]);
+    assert!(play(&s.0, &game, &new, None).is_empty());
 }
 
 /// Local test builds (VERSION with build metadata, as the owner's test packages are stamped).
