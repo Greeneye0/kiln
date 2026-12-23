@@ -54,7 +54,7 @@ internal static class RecentCuts
         ulong ready = 0;
         foreach (var (step, boxes) in Cuts)
         {
-            if (boxes is null || now >= step + Ticks || step + Ticks <= ready) continue;
+            if (boxes is null || step > now || now - step >= Ticks || step + Ticks <= ready) continue;
             foreach (var cut in boxes.Boxes)
                 if (BoxSet.Intersects(cut, reach)) { ready = step + Ticks; break; }
         }

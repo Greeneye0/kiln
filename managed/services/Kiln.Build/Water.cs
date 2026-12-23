@@ -336,9 +336,9 @@ public static partial class Water
                 }
             else
             {
-                var began = DateTime.UtcNow;
                 DateTime? asking = null;
                 var asks = 0;
+                var reread = false;
                 // again after a wait or an ask: every check, and every column read anew
                 while (true)
                 {
@@ -353,10 +353,11 @@ public static partial class Water
                     // the reading, which may itself have let those ticks pass.
                     if (mode == Mode.Pour && real && Young(box, out _))
                     {
-                        if (DateTime.UtcNow - began >= o.LoadTimeout) { why = StillCut; break; }
                         if (!await Settle(box)) break;
                         slice = 0;
-                        continue;
+                        // read again, since water moved while it waited; once, so that steady digging nearby cannot keep a
+                        // large pour reading for ever
+                        if (!reread) { reread = true; continue; }
                     }
                     why = World.Check(box, o); o.Transaction?.Validate(o.BuildOptions);
                     if (why.Length == 0 && real && units > 0)
