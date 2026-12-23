@@ -1,7 +1,95 @@
 {
   "toolspage": {
-    "community_functions": "社区函数 · 生效的钩子",
-    "function_off": "不可用"
+    "community_functions": "社区函数 · 生效的挂钩",
+    "function_off": "不可用",
+    "title": "开发者工具",
+    "tab": {
+      "log": "日志",
+      "hooks": "挂钩",
+      "status": "状态"
+    },
+    "kiln": "Kiln",
+    "session_log": "本次会话日志",
+    "log_empty": "kiln.log 还没有任何内容。",
+    "log_none_level": "没有此级别的记录。",
+    "level": {
+      "all": "全部级别",
+      "info": "信息",
+      "warning": "警告",
+      "error": "错误"
+    },
+    "source": {
+      "plugin": "{name} 插件",
+      "native": "{name}（原生）",
+      "service": "{name} 服务"
+    },
+    "unknown_owner": "未知",
+    "ready": "就绪",
+    "off": "关",
+    "overlay_hooks": "叠加层挂钩",
+    "hook": {
+      "present": "叠加层绘制",
+      "device": "图形设备",
+      "swapchain": "交换链",
+      "window": "游戏窗口",
+      "game_menus": "游戏菜单",
+      "menu_entry": "菜单入口",
+      "controller": "手柄输入",
+      "mouse_keys": "鼠标按键绑定"
+    },
+    "game_hooks": "游戏函数",
+    "hooks_none": "挂钩报告（kiln/state/hooks.json）尚未生成。",
+    "hooks": {
+      "targets": "已挂钩函数",
+      "links": "挂钩",
+      "patches": "代码补丁",
+      "foreign": "其他工具的挂钩",
+      "overlaps": "重叠的补丁",
+      "by_owner": "按所有者分列的挂钩"
+    },
+    "status": {
+      "overlay": "叠加层",
+      "surface": "画面",
+      "size": "{w} × {h}",
+      "output": "输出",
+      "hdr10": "HDR10",
+      "scrgb": "scRGB（HDR）",
+      "sdr": "SDR",
+      "frame": "叠加层帧耗时",
+      "ms": "{ms} ms",
+      "frames": "帧数（绘制 / 呈现）",
+      "scale": "缩放（窗口 · 界面）",
+      "windows": "Kiln 窗口",
+      "mod_windows": "打开的模组窗口",
+      "screens": "打开的模组界面",
+      "handlers": "帧回调",
+      "game_screen": "游戏界面",
+      "network": "网络",
+      "dev_windows": "开发者窗口",
+      "dev_text": "Kiln 的检查器会在独立窗口中打开。",
+      "dev_none": "Kiln 的开发者工具未加载。"
+    },
+    "net": {
+      "state": "Kiln 网络",
+      "role": "身份",
+      "messages": "消息（收 / 发）",
+      "dropped": "丢弃",
+      "channels": "通道",
+      "largest": "最大消息",
+      "bytes": "{n} 字节",
+      "synced": "已同步"
+    },
+    "info": {
+      "caption": "叠加层状态",
+      "title": "运行时",
+      "text": "本次会话中叠加层和各项服务的当前运行状况。",
+      "services": "服务",
+      "overlay": "叠加层",
+      "network": "网络",
+      "hooks": "生效的挂钩",
+      "failed": "失败的模组"
+    },
+    "test_notice": "发送测试通知"
   },
   "commands": {
     "mods": "模组",
@@ -17,7 +105,7 @@
     "copy_failed": "无法复制用法。",
     "use": "使用",
     "open_chat": "打开聊天即可使用",
-    "use_disabled": "“使用”需要开启聊天补全，并且服务器的命令前缀为 /。",
+    "use_disabled": "「使用」需要开启聊天补全，并且服务器的命令前缀为 /。",
     "arguments": "参数",
     "choice": "选项",
     "optional": "可选",
@@ -43,6 +131,10 @@
       "title": "命令提示",
       "hint": "Tab：补全 · Esc：关闭",
       "hint_pad": "{next}：补全 · {back}：关闭"
+    },
+    "choice": {
+      "keys": "上/下：选择 · Enter：运行 · Esc：关闭",
+      "keys_pad": "方向键：选择 · {pick}：运行 · {back}：关闭"
     },
     "search": {
       "title": "搜索聊天记录",
@@ -102,6 +194,128 @@
   "language": {
     "name": "简体中文"
   },
+  "server_windows": {
+    "switch_all": "服务器窗口",
+    "switch_here": "在此服务器上",
+    "off_all": "服务器窗口已关闭。在上方开启后，即可看到你加入的服务器提供了什么。",
+    "none_server": "这里没有服务器窗口：你不在服务器上，或服务器没有 Kiln 0.2.0-dev.31.33 或更高版本。",
+    "off_here": "此服务器的服务器窗口已关闭。在上方开启后，即可看到它提供了什么。",
+    "no_masked": "此游戏中的 Kiln 无法绘制服务器窗口（其 kiln-ui.dll 不支持掩码输入框）。请更新 Kiln。",
+    "none_offered": "此服务器没有向你提供任何窗口。",
+    "pick": "在上方选择一个窗口即可打开。",
+    "opening": "正在打开…",
+    "open_again": "重新打开",
+    "never_password": "切勿在此输入你的 Steam、Discord 或游戏密码。",
+    "sending": "正在发送…",
+    "confirm_yes": "是",
+    "confirm_no": "否",
+    "not_sent": "未发送：{why}",
+    "show": "显示",
+    "hide": "隐藏",
+    "open_browser": "在浏览器中打开",
+    "copy": "复制",
+    "copied": "已复制。",
+    "copy_failed": "无法复制链接。"
+  },
+  "serverpage": {
+    "title": "服务器",
+    "connected": "已连接的世界",
+    "players": "玩家",
+    "online": {
+      "other": "{count} 人在线"
+    },
+    "warnings": "警告",
+    "mods": "服务端模组",
+    "sync_caption": "模组同步",
+    "menus": {
+      "caption": "服务器菜单",
+      "text": "此服务器提供自己的菜单（来自它的 shroudlink 插件）。",
+      "open": "打开服务器菜单"
+    },
+    "sync": {
+      "hosting": "房主",
+      "vanilla": "未装 Kiln",
+      "errors": "有错误",
+      "up_to_date": "已是最新",
+      "waiting": "等待中",
+      "failed": "未同步",
+      "content": "内容",
+      "content_applied": {
+        "other": "服务器发来的 {count} 项更改"
+      },
+      "content_errors": "错误",
+      "content_none": "无需同步",
+      "why": "原因",
+      "configs": "配置",
+      "configs_line": "服务器发来 {count} 项，在用 {used} 项",
+      "configs_none": "服务器未发来配置"
+    },
+    "local": "本机",
+    "ms": "{ms} ms",
+    "someone": "一名玩家",
+    "unnamed": "未命名服务器",
+    "your_world": "你的世界",
+    "none_title": "无服务器",
+    "kind": {
+      "hosting": "房主",
+      "joined": "专用服务器",
+      "none": "未连接"
+    },
+    "caption": {
+      "hosting": "你的世界",
+      "joined": "专用服务器",
+      "none": "服务器"
+    },
+    "sub": {
+      "kiln": "Kiln {version}",
+      "none": "加入服务器或主持一个世界后，这里会显示它的信息。",
+      "network_off": "当前会话未运行 Kiln 网络。"
+    },
+    "state": {
+      "hosting": "房主",
+      "online": "在线",
+      "vanilla": "未装 Kiln",
+      "refused": "加入被拒",
+      "joining": "加入中",
+      "offline": "离线"
+    },
+    "stat": {
+      "players": "玩家",
+      "kiln": "Kiln",
+      "round_trip": "往返延迟",
+      "sync": "模组同步"
+    },
+    "role": {
+      "host": "房主",
+      "member": "成员",
+      "joining": "加入中",
+      "vanilla": "未装 Kiln"
+    },
+    "windows": {
+      "caption": "服务器窗口",
+      "title": "服务器窗口",
+      "offers": "{server} 提供了此窗口。打开即可查看它向你询问什么。",
+      "permissions": "权限",
+      "all_worlds": "所有世界",
+      "offered": "提供的窗口",
+      "open": "打开窗口",
+      "open_named": "打开 {window}"
+    },
+    "dialog": {
+      "kicker": "{server} · 服务器窗口",
+      "kicker_plain": "服务器窗口"
+    }
+  },
+  "link": {
+    "prompt": {
+      "window": "打开链接",
+      "title": "要在浏览器中打开此链接吗？",
+      "check": "只打开你本来就想访问的链接。请核对上方的网站名称。",
+      "open": "打开",
+      "copy": "复制",
+      "cancel": "取消"
+    }
+  },
   "menu": {
     "title": "模组管理器",
     "game_title": "模组",
@@ -114,6 +328,7 @@
       "keys": "按键",
       "overlay": "叠加层",
       "graphics": "图形",
+      "server": "服务器",
       "commands": "命令"
     },
     "shroudlink": {
@@ -131,11 +346,47 @@
     }
   },
   "shell": {
+    "brand": "Kiln",
+    "footer": "Kiln 模组框架",
     "sections": {
-      "commands": "命令"
+      "mods": "模组",
+      "settings": "设置",
+      "keys": "按键",
+      "server": "服务器",
+      "conflicts": "冲突",
+      "tools": "工具",
+      "commands": "命令",
+      "hud": "HUD"
+    },
+    "rail": {
+      "game_menu": "游戏菜单",
+      "mods": "模组",
+      "developer": "开发者",
+      "profile": "当前方案"
+    },
+    "hints": {
+      "sections": "栏目",
+      "move": "移动",
+      "choose": "选择",
+      "back": "返回",
+      "search": "搜索",
+      "scroll": "滚动"
+    },
+    "meta": {
+      "connected": "已连接",
+      "vanilla": "服务器未装 Kiln",
+      "refused": "加入被拒",
+      "joining": "加入中",
+      "hosting": "房主"
+    },
+    "legacy": {
+      "conflicts": "当两个模组更改同一条游戏记录时，这里会列出 Gate 的选择和这两个模组。",
+      "hud": "HUD 编辑器需要较新的 Kiln 叠加层组件。请在启动器中重新安装 Kiln 来获取。"
     },
     "confirm": {
       "kicker": "确认更改",
+      "question": "确认",
+      "question_from": "{mod} 请你确认",
       "reset": {
         "title": "重置 {owner} 的设置？",
         "body": "将 {owner} 的可编辑设置恢复为默认值？此更改可以撤销。",
@@ -144,6 +395,30 @@
         },
         "safe": "保留设置",
         "act": "恢复默认"
+      },
+      "placement": {
+        "title": "要清除 {owner} 的界面位置吗？",
+        "body": "Kiln 将忘记 {owner} 的窗口和界面上次所在的位置。它们会重新以默认的位置和大小打开；你一移动其中某个，Kiln 就会记住新位置。",
+        "safe": "保留位置",
+        "act": "清除位置"
+      },
+      "disable": {
+        "title": "要停用 {mod} 吗？",
+        "body": "{mod} 将在它自己的 ShroudForge 设置中关闭。ShroudForge 会在几秒内停止它；如果此模组会修改游戏数据，则在下次启动游戏时停止。如果你的 Kiln 配置方案中也有它，请一并修改：启动器每次启动游戏时都会按配置方案设置此开关。",
+        "safe": "保持启用",
+        "act": "停用模组"
+      },
+      "remove": {
+        "title": "要移除 {mod} 吗？",
+        "body": "将从此配置方案中移除 {mod}。之后可以在 Kiln 启动器中重新添加。",
+        "safe": "保留模组",
+        "act": "移除模组"
+      },
+      "hide_kiln": {
+        "title": "要在游戏菜单和通知中隐藏 Kiln 吗？",
+        "body": "Kiln 将保持安静：主菜单和暂停菜单中的「模组」入口、主菜单页脚中的 Kiln 文字以及「更新内容」窗口都会消失。你的模组照常运行，需要你处理的事情仍会显示（模组未能启动、安装损坏、Kiln 尚未验证的游戏版本、崩溃或叠加层警告）。按 {key} 仍可打开 Kiln 菜单。要全部恢复，请在 Kiln 菜单（设置 > Kiln）或 Kiln 启动器（设置 > 游戏与 Kiln）中开启「在游戏菜单和通知中显示 Kiln」。如果只用手柄，请使用启动器。",
+        "safe": "继续显示",
+        "act": "隐藏"
       }
     }
   },
@@ -207,6 +482,11 @@
     }
   },
   "modspage": {
+    "title": "已安装的模组",
+    "count": {
+      "other": "{count} 个模组"
+    },
+    "search": "搜索模组或作者",
     "sort": {
       "load_order": "加载顺序",
       "name_az": "名称 A 到 Z",
@@ -216,13 +496,65 @@
       "added_new": "最近添加",
       "added_old": "最早添加"
     },
+    "engines": {
+      "all": "全部引擎",
+      "other": "其他"
+    },
+    "engine": {
+      "native": "原生 DLL",
+      "plugin": "Kiln 插件",
+      "chain": "链式 DLL"
+    },
+    "state": {
+      "all": "全部",
+      "on": "已启用",
+      "off": "已停用",
+      "error": "错误",
+      "restart": "需重启",
+      "not_loaded": "未加载",
+      "do_not_save": "请勿保存",
+      "off_this_start": "本次未启用"
+    },
+    "list": {
+      "range": "{first}–{last} / {count}",
+      "range_none": "0 / {count}",
+      "device": "安装在此设备上",
+      "scroll": "滚动列表",
+      "wheel": "滚轮",
+      "entries": "菜单入口（{count}）"
+    },
+    "empty": {
+      "no_match": "没有匹配的模组",
+      "no_match_hint": "换个名称、作者或筛选条件试试。",
+      "clear": "清除筛选"
+    },
     "detail": {
+      "caption": "模组详情",
+      "pick": "请选择一个匹配的模组",
+      "kind": "类型：{engine}",
+      "by_version": "作者：{author}   ·   版本 {version}",
+      "by": "作者：{author}",
       "homepage_nexus": "在 Nexus Mods 上查看",
       "homepage": "打开 {host}",
+      "version": "版本 {version}",
       "whatsnew": "更新内容",
       "whatsnew_all": "显示所有版本 ({count})",
       "whatsnew_less": "仅显示最新版本",
       "whatsnew_after": "更新后显示",
+      "installation": "安装信息",
+      "runs_on": "运行端",
+      "load_order": "加载顺序",
+      "position": "第 {number} 位",
+      "not_loaded": "未加载",
+      "missing_requirement": "缺少依赖",
+      "failed": "此模组未能加载。",
+      "enable": "启用模组",
+      "disable": "停用模组",
+      "view_installation": "查看安装信息",
+      "view_error": "查看错误",
+      "hide_installation": "收起安装信息",
+      "show_details": "显示文件夹和 ID",
+      "hide_details": "隐藏文件夹和 ID",
       "duplicate": "重复安装",
       "loaded_copy": "加载自 {path}",
       "profile_copy": "配置方案中的副本（未确认已加载）· {path}",
@@ -239,9 +571,16 @@
       "copy_path": "复制路径",
       "path_copied": "已复制",
       "path_not_copied": "无法复制",
+      "settings": "设置",
+      "raw_id": "模组 ID",
+      "raw_engine": "引擎",
+      "raw_folder": "文件夹",
       "raw_added": "添加日期",
-      "metadata_failed": "无法读取 {file} ({reason})。",
-      "metadata_failed_kept": "无法刷新 {file} ({reason})。仍显示上次成功读取的详情。",
+      "needs": "依赖",
+      "status": "状态",
+      "entries": "游戏菜单中的入口",
+      "metadata_failed": "无法读取 {file}（{reason}）。",
+      "metadata_failed_kept": "无法刷新 {file}（{reason}）。仍显示上次成功读取的详情。",
       "metadata_reason_invalid": "无效的 JSON",
       "metadata_reason_not_object": "清单不是 JSON 对象",
       "metadata_reason_too_large": "文件过大",
@@ -249,6 +588,12 @@
       "metadata_reason_missing": "文件缺失",
       "metadata_reason_archive": "模组包归档无效",
       "metadata_reason_unreadable": "无法读取文件"
+    },
+    "safety": {
+      "do_not_save": "请勿保存",
+      "off_this_start": "本次未启用",
+      "hide": "隐藏提示",
+      "hidden": "提示已隐藏。进入世界、出现新警告以及每次存档时会再次显示。"
     }
   },
   "catalog": {
@@ -312,7 +657,7 @@
     "see_log": "详见 kiln.log",
     "kiln": {
       "with_world": "进入单人世界或担任联机房主时才会加载。加入别人的世界时不生效。",
-      "hosted_off": "kiln.json 中的 mods.hosted 为 false，已禁用本机房主专用的模组。",
+      "hosted_off": "kiln.json 中的 mods.hosted 为 false，已停用本机房主专用的模组。",
       "hosted_off_help": "从游戏目录的 kiln/kiln.json 中删除 \"mods\" 下的 \"hosted\": false，再重启游戏。",
       "pending": "此模组会在指定时机加载，例如进入世界时。",
       "disabled": "模组反复出错，Kiln 已将其停用。重启游戏可重试，也可更新模组。",
@@ -365,6 +710,7 @@
     "note": {
       "aside_emf": "EMF：已交由原版 EMF 加载。",
       "aside_emf_why": "EMF：已交由原版 EMF 加载（{reason}）。",
+      "shroudtopia_aside": "Shroudtopia 也识别到了它，但没有接手。",
       "aside": "已交由另一个 {engine} 加载器运行这些模组。",
       "aside_why": "已交由另一个 {engine} 加载器运行这些模组（{reason}）。",
       "emf_idle": "EMF 在此游戏版本中未运行：{reason}",
@@ -414,6 +760,8 @@
       "eml_press_play": "在 Kiln 启动器点「开始游戏」或重新激活配置方案，Kiln 会在 ShroudForge 中启用此模组。重启游戏后生效。",
       "eml_other_side": "ShroudForge 仅在「{sides}」运行此模组。",
       "and": " 和 ",
+      "side_client": "客户端",
+      "side_server": "服务端",
       "eml_unconfirmed": "此模组已在 ShroudForge 中启用，但本次启动记录中没有此版本。Kiln 尚无法确认更改已生效。",
       "startup_failed": "ShroudForge 在本次启动时修改游戏数据失败。",
       "startup_failed_why": "ShroudForge 在本次启动时修改游戏数据失败：{error}",
@@ -421,6 +769,8 @@
       "startup_applied": "本次启动记录显示，ShroudForge 已应用此模组的数据修改。调整设置后需重启游戏。",
       "startup_current": "启动记录显示，先前的数据修改仍适用于本次启用的模组，ShroudForge 已沿用。调整设置后需重启游戏。",
       "settings_unreadable": "读不到模组包设置，暂时无法确认此模组是否已在 ShroudForge 中启用。",
+      "own_window": "本次由 ShroudForge 自带的运行时运行它。如果 Kiln 无法显示它的设置，请在 ShroudForge 自己的 Modloader 窗口中修改（shroudforge.exe，用 ShroudForge 的菜单键打开）。",
+      "settings_unused": "它的 extended.mod.json 中有 ShroudForge 设置，只有 ShroudForge 会读取：作为 EML 模组运行时，这些设置不起作用。由 ShroudForge 运行它时（配置方案中有 ShroudForge 模组，或已单独安装 ShroudForge），Kiln 会把它列在 ShroudForge 下，并提供开关和设置。",
       "hand_off_help_live": "在下方启用即可当场运行。也可移除该目录，再点 Kiln 启动器的「添加模组」重新添加。",
       "hand_off_help_next": "在下方启用，或移除该目录后在 Kiln 启动器中点「添加模组」重新添加。下次启动游戏时生效。",
       "no_switch_help_live": "在下方启用即可。Kiln 会按 ShroudForge 自带加载器的格式写入 extended.mod.json，ShroudForge 随即启动模组。",
@@ -438,6 +788,8 @@
       "inactive": "ShroudForge 当前未运行此模组。切换开关通常需等一两秒，部分模组需重启游戏。",
       "effect": "ShroudForge 正在运行 Lua 脚本。模组报告：{effect}。{detail}",
       "effect_failed_help": "模组报告更改未生效。详情见 ShroudForge 日志。",
+      "effect_last_failed": "ShroudForge 正在运行它的 Lua 脚本；模组报告最近一次更改未生效：{detail}",
+      "effect_last_failed_help": "模组仍已加载并在运行。kiln.log 记录了更改未生效的原因：更改世界方块时看「ShroudForge voxel write」行，其他情况看 [sf] 行。",
       "active": "ShroudForge 正在运行 Lua 脚本，模组尚未报告更改是否生效。"
     },
     "enshwick": {
@@ -548,7 +900,7 @@
     }
   },
   "set": {
-    "about": "查看 SET 模组设置、兼容性、实体、钩子、按键绑定、控制台及本地诊断报告。",
+    "about": "查看 SET 模组设置、兼容性、实体、挂钩、按键绑定、控制台及本地诊断报告。",
     "unavailable": "SET 工具不可用（kiln-set 未运行）。",
     "open": "打开 SET 设置和工具",
     "open_failed": "SET 工具不可用，请检查引擎状态。"
@@ -557,7 +909,7 @@
     "settings": {
       "locked": "请在你主持的世界中或启动器中更改。",
       "not_changed": "未更改：{why}",
-      "hint_key": "按键名称，例如 F3。也可以在“按键”页面设置。",
+      "hint_key": "按键名称，例如 F3。也可以在「按键」页面设置。",
       "hint_color": "#rrggbb 格式的颜色",
       "hint_text": "最多 {max} 个字符",
       "hint_number": "数字",
@@ -582,7 +934,7 @@
       "why_unknown_mod": "该模组未加载",
       "why_no_setting": "该模组没有这个设置",
       "why_argument": "请求无效",
-      "why_switch_key": "模组的开关请在“模组”页面设置",
+      "why_switch_key": "模组的开关请在「模组」页面设置",
       "why_other": "被 kiln-emf 拒绝（{why}）"
     },
     "switch": {
@@ -618,6 +970,7 @@
     },
     "reading": "正在读取模组设置……",
     "cannot_show": "无法显示模组设置：{error}",
+    "library_copy": "此文件夹是模组在 Kiln 模组库中的副本，ShroudForge 不运行它，因此 Kiln 不在这里修改它的设置。请在 Kiln 启动器中点「开始游戏」：Kiln 会放置由 ShroudForge 运行的副本，它的开关和设置随后显示在这里。",
     "files_unreadable": "无法读取模组文件：{error}",
     "value_unreadable": "无法读取设置 {setting} 的值（{error}）",
     "too_many": "本页最多显示 1000 个选项、分组和操作。其余项目请在模组的 extended.mod.json 中修改，原文件完好。",
@@ -642,7 +995,7 @@
     "value_off": "关",
     "shortcut": "快捷键：{key}",
     "shortcut_off": "无（关闭）",
-    "shortcut_help": "点击该框，然后按下想要的键或鼠标按键，可配合 Ctrl、Shift 或 Alt（Kiln 保存的是该键在键盘上的位置，ShroudForge 在任何键盘布局下都能读取）。再次点击可停止等待；Escape 会停止并关闭菜单；Backspace、Delete 或“解绑”会让它没有按键。也可以在下方输入：Ctrl+G、F5、Mouse4，或 ShroudForge 自己的写法，如 Ctrl+SDL:10。",
+    "shortcut_help": "点击该框，然后按下想要的键或鼠标按键，可配合 Ctrl、Shift 或 Alt（Kiln 保存的是该键在键盘上的位置，ShroudForge 在任何键盘布局下都能读取）。再次点击可停止等待；Escape 会停止并关闭菜单；Backspace、Delete 或「解绑」会让它没有按键。也可以在下方输入：Ctrl+G、F5、Mouse4，或 ShroudForge 自己的写法，如 Ctrl+SDL:10。",
     "capture_wheel": "{setting}：ShroudForge 快捷键不能是鼠标滚轮的转动。请按一个键，或鼠标中键或侧键。",
     "capture_pad": "{setting}：ShroudForge 快捷键不能是手柄按键：ShroudForge 的快捷键只读取键盘和鼠标。请按一个键或鼠标按键，或再次点击该框以停止。",
     "capture_unknown": "{setting}：Kiln 不知道这是哪个键（{key}），因此无法保存。请按另一个键，或在下方输入 ShroudForge 的写法（SDL: 加上按键编号）。",
@@ -701,7 +1054,7 @@
   },
   "keys": {
     "help_mouse": "点击键位，再按新键。可用鼠标中键、侧键或滚轮，也可搭配 Ctrl、Shift、Alt；鼠标左右键不可绑定。再点一次可取消，Esc 取消并关闭菜单。点「解绑」清除快捷键。设置保存在 kiln/config/keybinds.json。",
-    "help_pad": "也可以用手柄：点击键位后按手柄按键，或按住 LB、RB、LT、RT 再按另一个键组成组合（Pad:LB+A）；单独松开 LB、RB、LT、RT 则绑定该键。",
+    "help_pad": "选中一个快捷键，然后按手柄按键。要使用组合键，请按住 LB、RB、LT、RT、LS 或 RS，再按另一个键。单独按下并松开其中一个，即可只绑定该键。",
     "help": "点击键位，再按新键。再点一次可取消，Esc 取消并关闭菜单。点「解绑」清除快捷键。设置保存在 kiln/config/keybinds.json。",
     "col_action": "操作",
     "col_key": "键位",
@@ -871,6 +1224,11 @@
       "caption": "通道（{count}）",
       "line": "{name} v{version}：收 {in}，发 {out}",
       "required": "{name} v{version}（必需）：收 {in}，发 {out}"
+    },
+    "repl": {
+      "caption": "数据复制",
+      "count": "统计本游戏向各对端发送的数据",
+      "off": "已关闭。统计会略微增加游戏网络任务的开销。在自己主持的世界中，你自己的客户端就是本地对端；加入服务器的客户端在这里不发送任何数据（服务器用 repl 命令显示它自己的数据）。"
     }
   },
   "overlay": {
@@ -884,6 +1242,206 @@
     "panels_off": "已打开界面 {screens} 个，制作面板 {panels} 个，菜单扩展已关闭",
     "test_toast": "测试通知",
     "test_toast_text": "Kiln 叠加层正常"
+  },
+  "hudpage": {
+    "entries": {
+      "other": "{count} 项"
+    },
+    "edited": {
+      "other": "已改 {count} 项"
+    },
+    "group": {
+      "game": "游戏自带 HUD",
+      "lines": "文字行框"
+    },
+    "line_box": "文字行（{where}）",
+    "anchor": {
+      "topleft": "左上",
+      "topcenter": "顶部居中",
+      "topright": "右上",
+      "middleleft": "左侧居中",
+      "center": "中央",
+      "middleright": "右侧居中",
+      "bottomleft": "左下",
+      "bottomcenter": "底部居中",
+      "bottomright": "右下"
+    },
+    "badge": {
+      "moved": "已移动",
+      "scaled": "缩放 ×{scale}",
+      "hidden": "已隐藏"
+    },
+    "norect": {
+      "notseen": "游戏尚未显示过它",
+      "notmeasured": "尚未绘制",
+      "noplace": "超出 Kiln 可测量的 HUD 范围"
+    },
+    "note": {
+      "overlay": "Kiln 叠加层在这里无法绘制，因此无法调整 HUD 布局。",
+      "overlay_why": "Kiln 叠加层在这里无法绘制，因此无法调整 HUD 布局：{why}",
+      "server": "专用服务器没有可调整的 HUD。",
+      "noworld": "开始或加入一个世界后即可调整 HUD 布局。",
+      "parts": "此游戏版本无法调整游戏自带的 HUD 元素：{why}",
+      "parts_plain": "此游戏版本无法调整游戏自带的 HUD 元素。模组面板和文字行框仍可调整。",
+      "scale": "此游戏版本无法缩放游戏自带的 HUD 元素。移动和隐藏可以正常使用。",
+      "paused": "暂停菜单打开时，游戏不绘制它后面的 HUD。请先关闭菜单，然后{how}。",
+      "other": "需在游戏画面中开始调整。请关闭游戏界面，然后{how}。",
+      "busy": "另一个 HUD 编辑器已打开。请先关闭它。",
+      "bars_pending": "玩家状态条有未保存的更改。请先应用或放弃。"
+    },
+    "how": {
+      "key": "按 {key}",
+      "unbound": "在「按键」页面为「调整 HUD 布局」绑定按键，再按下它"
+    },
+    "info": {
+      "caption": "已选项",
+      "state": "状态"
+    },
+    "none_title": "未选择任何项",
+    "none_text": "在列表中选择一项 HUD 元素，即可隐藏、显示或将它放回原位。「在画面上调整」可在实时 HUD 上移动和缩放它们。",
+    "whose": {
+      "game": "游戏自带 HUD 的一部分。",
+      "lines": "Kiln 保留的一个框，用于显示模组放在屏幕同一位置的 HUD 文字行。",
+      "mod": "{mod} 的面板。"
+    },
+    "pair": {
+      "place": "位置",
+      "size": "大小",
+      "play": "游戏中"
+    },
+    "val": {
+      "default": "默认",
+      "moved": "已移动",
+      "fixed": "固定",
+      "hidden": "已隐藏",
+      "shown": "显示中"
+    },
+    "inner": "它位于{outer}内部：移动或缩放{outer}时会带着它一起变化。",
+    "hide": "隐藏",
+    "show": "显示",
+    "reset": "重置",
+    "reset_all": "全部重置",
+    "arrange": "在画面上调整",
+    "status": {
+      "busy": "另一个 HUD 编辑器已打开。",
+      "failed": "未能完成。请重试。"
+    },
+    "hint": {
+      "hide": "隐藏/显示",
+      "arrange": "调整"
+    }
+  },
+  "hudbars": {
+    "group": "玩家状态条",
+    "name": {
+      "health": "生命条",
+      "mana": "法力条",
+      "stamina": "体力条",
+      "all": "面板和状态列表"
+    },
+    "slot": {
+      "fill": "填充",
+      "empty": "空缺部分",
+      "fillend": "高亮末端",
+      "damage": "刚损失部分",
+      "heal": "刚恢复部分"
+    },
+    "state": {
+      "moved": "已移动",
+      "colors": "已改色",
+      "order": "顺序已改",
+      "panel": "面板颜色",
+      "status_up": "状态列表向上",
+      "unavailable": "不可用"
+    },
+    "whose": {
+      "all": "状态条后面的深色面板，以及食物图标旁的增益和减益列表。"
+    },
+    "right": "向右",
+    "down": "向下",
+    "right_tip": "向右移动（负值为向左）。暂停菜单会隐藏 HUD；\n关闭菜单后即可看到变化。",
+    "down_tip": "向下移动（负值为向上）。暂停菜单会隐藏 HUD；\n关闭菜单后即可看到变化。",
+    "hide": "游戏中隐藏",
+    "order": "从上数",
+    "order_value": "{place} / 3",
+    "order_up": "上移",
+    "order_down": "下移",
+    "colors": "颜色",
+    "default": "游戏原版",
+    "game_default": "游戏默认",
+    "done": "完成",
+    "pick_title": "{bar}：{slot}",
+    "panel": "面板颜色",
+    "panel_title": "状态条后面的面板",
+    "status_up": "状态列表向上延伸",
+    "status_note": "增益和减益从食物图标底部开始向上排列。",
+    "reset_bar": "重置此条",
+    "reset_all": "重置所有状态条",
+    "apply": "应用",
+    "discard": "放弃更改",
+    "unavailable": "无法在这里更改状态条：{why}",
+    "unavailable_panel": "无法在这里更改面板颜色：{why}",
+    "status": {
+      "unsaved": "请先应用或放弃对状态条的更改。"
+    },
+    "why": {
+      "old": "此 Kiln 核心版本早于状态条编辑功能（0.2.0-dev.33.5）。",
+      "row": "Kiln 无法在此游戏版本上编辑状态条。",
+      "off": "Kiln 无法开启状态条编辑。",
+      "refused": "Kiln 核心拒绝了状态条布局（代码 {code}）。"
+    },
+    "discard_ask": {
+      "title": "要放弃对状态条的更改吗？",
+      "body": "状态条将恢复为你保存的布局。",
+      "keep": "继续编辑",
+      "act": "放弃更改"
+    }
+  },
+  "hudarrange": {
+    "title": "调整 HUD 布局",
+    "key": "调整 HUD 布局",
+    "x": "左边距",
+    "y": "上边距",
+    "scale": "大小",
+    "hidden": "游戏中隐藏",
+    "snap": "吸附",
+    "nothing": "未选择任何项",
+    "label_hidden": "（已隐藏）",
+    "apply": "应用",
+    "cancel": "取消",
+    "reset_selected": "重置所选",
+    "reset_all": "全部重置",
+    "unsaved": {
+      "other": "{count} 项更改未应用"
+    },
+    "inner": "位于{outer}内部：随它一起移动和缩放。",
+    "bar_note": "状态条按整数 UI 单位移动，大小保持不变。隐藏、顺序和颜色在 HUD 页面设置。",
+    "lost": "HUD 编辑器已关闭：另一个编辑器接管了布局调整。",
+    "apply_failed": "无法应用 HUD 布局。",
+    "refused": {
+      "busy": "另一个 HUD 编辑器已打开。",
+      "not_in_play": "需在游戏画面中开始调整。请先关闭游戏界面。",
+      "no_world": "开始或加入一个世界后即可调整 HUD 布局。",
+      "open": "HUD 布局已在调整中。",
+      "unavailable": "无法在这里调整 HUD 布局。"
+    },
+    "discard": {
+      "title": "要放弃 HUD 更改吗？",
+      "body": "你移动、缩放或隐藏了部分 HUD，但尚未应用。放弃后会全部恢复为上次保存的样子。",
+      "keep": "继续调整",
+      "act": "放弃更改"
+    },
+    "hint": {
+      "move": "移动",
+      "nudge": "微调",
+      "pick": "选择",
+      "scale": "缩放",
+      "hide": "隐藏",
+      "reset": "重置",
+      "nosnap": "不吸附",
+      "apply": "应用",
+      "cancel": "取消"
+    }
   },
   "classic": {
     "tab": {
@@ -905,7 +1463,7 @@
       "state": {
         "pending": "等待中",
         "loaded": "已加载",
-        "disabled": "已禁用",
+        "disabled": "已停用",
         "failed": "失败",
         "skipped": "已跳过",
         "unloaded": "已卸载"
@@ -956,7 +1514,7 @@
       "other": "{names}，另有 {count} 个"
     },
     "template_risk": "已新增至少 {count} 个模板，世界可能无法加载",
-    "template_action": "如果正在使用生物包，请先禁用其中一部分并重启游戏，再加载世界。",
+    "template_action": "如果正在使用生物包，请先停用其中一部分并重启游戏，再加载世界。",
     "where": "请查看 Kiln 菜单中的「模组」，或启动器的「开始游戏」页面。"
   },
   "changelog": {
@@ -964,13 +1522,13 @@
     "count": {
       "other": "{count} 个模组已更新"
     },
-    "from_to": "{from} → {to}",
+    "from_to": "{from} 至 {to}",
     "more_older": {
       "other": "另有 {count} 个旧版本：请在「模组」页查看此模组"
     },
     "mute": "不再显示此模组的更新内容",
     "close": "知道了",
-    "where": "要为所有模组关闭“更新内容”，请在「模组」页的 Kiln 设置中操作。"
+    "where": "要为所有模组关闭「更新内容」，请在「模组」页的 Kiln 设置中操作。"
   },
   "refusal": {
     "server": "服务器拒绝了此客户端的连接。",
@@ -1039,7 +1597,7 @@
       },
       "build_outside": {
         "label": "在基地外建造",
-        "help": "可在远离 Flame Altar 的地方放置方块。在基地外建造的内容会保存在存档中。"
+        "help": "可在远离灵火祭坛的地方放置方块。在基地外建造的内容会保存在存档中。"
       },
       "no_build_zones": {
         "label": "在禁建区建造",
@@ -1050,8 +1608,8 @@
         "help": "即使附近有敌人也能放置方块。"
       },
       "build_in_shroud": {
-        "label": "在 Shroud 中建造",
-        "help": "可在 Shroud 内放置方块。"
+        "label": "在瘴气中建造",
+        "help": "可在瘴气中放置方块。"
       },
       "base_permissions": {
         "label": "在其他玩家的基地建造",
@@ -1070,7 +1628,7 @@
         "help": "箭矢、投掷物、法杖弹药、食物、药水和绷带不会被消耗。"
       },
       "mining": {
-        "label": "挖掘伤害",
+        "label": "采矿伤害",
         "help": "你的工具破坏地形和方块快得多。"
       },
       "invulnerability": {
@@ -1082,20 +1640,20 @@
         "help": "无论从多高处落下都不会受伤。"
       },
       "stamina": {
-        "label": "保持耐力",
-        "help": "你的耐力不会耗尽。"
+        "label": "保持体力",
+        "help": "你的体力不会耗尽。"
       },
       "mana": {
         "label": "保持法力",
         "help": "你的法力不会耗尽。"
       },
       "shroud_timer": {
-        "label": "冻结 Shroud 计时器",
-        "help": "计时器不再减少，因此 Shroud 无法杀死你。"
+        "label": "冻结瘴气计时器",
+        "help": "计时器不再减少，因此瘴气无法杀死你。"
       },
       "unlimited_gliding": {
         "label": "无限滑翔",
-        "help": "滑翔不消耗耐力，耐力耗尽时也不会中断。"
+        "help": "滑翔不消耗体力，体力耗尽时也不会中断。"
       },
       "glider_sink": {
         "label": "滑翔翼下降速度",
@@ -1115,7 +1673,7 @@
       },
       "character_flight": {
         "label": "角色飞行",
-        "help": "自由飞行：跳跃起飞（或使用飞行键，在“起飞”中选择），按住跳跃上升，潜行下降。"
+        "help": "自由飞行：跳跃起飞（或使用飞行键，在「起飞」中选择），按住跳跃上升，潜行下降。"
       },
       "no_clip": {
         "label": "无碰撞",
@@ -1204,7 +1762,7 @@
       "upgrades": "升级次数",
       "upgrades_tip": "每次升级提高 1 级，与工作台相同。设为 5 即可升满，实际上限取决于物品稀有度。",
       "gem_slot": "宝石插槽",
-      "journey_level": "勾选「仅显示已发现的物品」后，物品最高与你的角色同级。",
+      "journey_level": "勾选「仅已发现」后，物品最高与你的角色同级。",
       "count": "数量",
       "take": "领取 {count}",
       "place": "放置……",
@@ -1229,7 +1787,7 @@
       "held_permission": "地图揭示（{choice}）已为此世界保存，但未使用：你在这里已不再拥有创造权限。",
       "held_warning": "确认警告后即可使用已保存的地图揭示。",
       "session_only": "仅在本次会话中保存：服务器没有告知这是哪个世界和角色（它可能运行较旧的 Kiln）。",
-      "warning": "揭开的迷雾不会恢复：地图揭示揭开的区域会一直留在此角色的地图上，即使你改回“普通”或离开世界。Kiln 只会询问一次。",
+      "warning": "揭开的迷雾不会恢复：地图揭示揭开的区域会一直留在此角色的地图上，即使你改回「正常」或离开世界。Kiln 只会询问一次。",
       "confirm": "揭示",
       "cancel": "取消"
     },
@@ -1353,7 +1911,16 @@
   "widgets": {
     "on": "开",
     "off": "关",
-    "labelled": "{label}：{value}"
+    "labelled": "{label}：{value}",
+    "stepper": {
+      "hint": "按住 Shift 或一个扳机键：每次 10 步 · Ctrl 或两个扳机键：100 步"
+    },
+    "items": {
+      "search": "搜索物品",
+      "loading": "正在读取游戏物品…",
+      "none": "没有匹配的物品",
+      "other": "其他"
+    }
   },
   "talents": {
     "key": {
@@ -1396,6 +1963,18 @@
       "too_many": "待处理命令过多，请稍后再试",
       "command_failed": "{command} 失败",
       "server_value": "{config}：{path} 的值由服务器控制，离开服务器后可修改"
+    },
+    "ui": {
+      "too_much_text": "此窗口的文字超过了可显示的上限（最多 1 MiB）。",
+      "no_picture": "（无图片：{reason}）",
+      "unavailable": "—（{reason}）",
+      "too_many_rows": "{count} 行：超过此表格可显示的行数（{max}）"
+    },
+    "ui_command": {
+      "unavailable": "此服务器无法运行界面命令（没有 Kiln，或 Kiln 版本较旧）：未运行任何命令。",
+      "busy": "服务器拒绝了：命令过多，请重试。",
+      "expired": "命令未运行：等待时间过长。",
+      "no_answer": "服务器没有回应：命令可能已经运行，也可能没有。"
     }
   },
   "abilities": {
@@ -1449,7 +2028,7 @@
       "log_guid": "记录 GUID"
     },
     "hooks": {
-      "title": "Kiln：钩子"
+      "title": "Kiln：挂钩"
     },
     "log": {
       "title": "Kiln：游戏日志",
@@ -1539,7 +2118,7 @@
       "amd_hint": "在确认 FSR 4 可在本游戏正常使用之前，「自动」会使用 FSR 3.1。选择「FSR 4（实验性）」后，由 AMD 根据显卡和驱动选择版本，支持时使用 FSR 4，否则使用 FSR 3.1。FSR 4 可能让暗处过暗。",
       "hint": "在游戏图形设置中选择 FSR 3 后，Kiln 会用这里选定的超分辨率技术代替它。正在世界中使用 FSR 3 时，修改立即生效。其他情况下，修改会在载入世界时生效。AMD FSR 和 Intel XeSS 需要厂商组件，可在 Kiln 启动器的「设置」→「图形」中下载。",
       "files": {
-        "present": "{name} {version} 组件文件位于 {folder}。",
+        "present": "{name} 的组件文件（下载版本 {version}）位于 {folder}。",
         "missing": "尚未下载 {name} 组件。请关闭游戏，再从 Kiln 启动器的「设置」→「图形」下载。下载前会继续使用游戏自带的 FSR 3。",
         "changed": "{folder} 中的 {name} 组件文件有缺失或已变更。请关闭游戏，再从 Kiln 启动器的「设置」→「图形」重新下载。重新下载前会继续使用游戏自带的 FSR 3。"
       },
@@ -1576,6 +2155,12 @@
       }
     }
   },
+  "letterboard": {
+    "capitals": "Shift",
+    "space": "空格",
+    "delete": "删除",
+    "clear": "清空"
+  },
   "native": {
     "menu": {
       "mods": "模组",
@@ -1610,6 +2195,59 @@
     }
   },
   "conflictspage": {
+    "title": "冲突",
+    "overlaps": {
+      "other": "{count} 处重叠"
+    },
+    "gate": "Gate",
+    "intro": "查看两个模组对同一设置所做的更改。使用哪个值由加载顺序决定。",
+    "reading": "正在读取 Gate 的报告…",
+    "unavailable": "暂无 Gate 的报告",
+    "none": "没有两个模组更改同一设置",
+    "effective": "生效的更改",
+    "records": "编辑重叠的记录",
+    "resolution": "取值规则",
+    "by_order": "按加载顺序",
+    "history": "更改记录",
+    "none_title": "没有冲突",
+    "none_text": "当两个模组更改同一条游戏记录时，这里会显示两处更改和当前生效的那一处。",
+    "changes": {
+      "other": "{area} · {count} 处模组更改"
+    },
+    "holders": {
+      "other": "{area} · 由 {count} 个模组锁定"
+    },
+    "order": "应用顺序",
+    "holding": "锁定者",
+    "earlier": "较早的更改",
+    "last": "最后的更改",
+    "holds": "锁定中",
+    "effective_badge": "生效",
+    "more": {
+      "other": "另有 {count} 处更改"
+    },
+    "why": {
+      "order": "{mod} 在加载顺序中最后应用，因此使用它的值。",
+      "base": "使用游戏自带的值。",
+      "live": "实时值：各模组的锁定按加载顺序一起生效。"
+    },
+    "live_area": "{area}（实时）",
+    "game": "游戏",
+    "package": "{name}（{loader}）",
+    "kiln_service": "Kiln（{name}）",
+    "on": "开",
+    "off": "关",
+    "none_value": "无",
+    "empty_list": "空",
+    "list_from": "{first} …（共 {count} 个值）",
+    "list": {
+      "other": "{count} 个值"
+    },
+    "record": {
+      "other": "{count} 个属性"
+    },
+    "show_raw": "# 显示原始 ID",
+    "hide_raw": "隐藏原始 ID",
     "before_kiln": "Kiln 之前的值",
     "unnamed_key": "{map} 中未命名的条目",
     "unattributed": {
@@ -1632,7 +2270,9 @@
       "toggle": "飞行开/关，手柄（飞行键起飞）",
       "toggle_keyboard": "飞行开/关，键盘（飞行键起飞）",
       "up": "向上飞（飞行键开启飞行时）",
-      "down": "向下飞（飞行键开启飞行时）"
+      "down": "向下飞（飞行键开启飞行时）",
+      "sink": "手持建造工具时向下飞（没拿工具时用游戏的潜行键下降）",
+      "fast": "手持建造工具时加速飞行（没拿工具时用游戏的冲刺键加速）"
     },
     "toast": {
       "on": "飞行已开启：离开地面即可飞行；{up} 上升，{down} 下降。",
@@ -1641,16 +2281,62 @@
       "jump_here": "这里角色飞行通过跳跃起飞：服务器的 Kiln 较旧，或其规则要求跳跃。"
     }
   },
+  "gamehud": {
+    "part": {
+      "vitals": "健康状况",
+      "buffs": "增益",
+      "hotbar": "动作栏",
+      "compass": "指南针",
+      "shroud": "瘴气计时器",
+      "quests": "任务追踪器",
+      "oxygen": "氧气",
+      "loot": "拾取记录",
+      "boss": "首领生命条",
+      "crosshair": "准星",
+      "chat": "聊天",
+      "notifications": "通知",
+      "multitool": "多功能工具"
+    }
+  },
   "settingspage": {
+    "hud": {
+      "caption": "HUD",
+      "about": "在 HUD 页面移动、缩放和隐藏游戏的 HUD 以及模组的面板。",
+      "button": "调整 HUD 布局"
+    },
+    "title": "设置",
+    "title_short": "设置",
     "search": "搜索 Kiln、模组或设置",
+    "group": {
+      "kiln": "Kiln 偏好设置",
+      "mods": "模组设置"
+    },
+    "count": {
+      "other": "{count} 项设置"
+    },
+    "count_page": "自带设置页面",
+    "count_actions": "操作",
     "found": "设置：{settings}",
     "form_search": "搜索这些设置",
     "form_none": "这里没有与“{term}”匹配的设置。清除搜索即可查看全部。",
+    "marker": {
+      "restart": "需重启",
+      "modified": "已修改"
+    },
     "empty": {
       "title": "没有匹配的设置",
       "hint": "试试其他模组名或设置名。",
       "clear": "清除搜索"
     },
+    "on": "开",
+    "off": "关",
+    "general": "常规",
+    "now": "当前",
+    "applies_next": "下次启动游戏时生效",
+    "actions": "{mod} 的操作",
+    "actions_failed": "这里出了问题。原因见此模组的日志。",
+    "form_failed": "无法显示这些设置：Kiln 绘制时出错（原因见 kiln.log）。返回后重新打开即可再试一次；其他模组的设置照常可用。",
+    "undo": "撤销",
     "reset": {
       "button": "恢复默认",
       "ask": {
@@ -1659,8 +2345,100 @@
       "keep": "保留设置",
       "confirm": "恢复"
     },
+    "placement": {
+      "button": "清除界面位置",
+      "ask": "要清除为 {owner} 记住的窗口位置吗？",
+      "keep": "保留位置",
+      "confirm": "清除位置"
+    },
+    "locked": {
+      "server": "由服务器设定",
+      "server_config": "连接期间使用服务器的设置"
+    },
+    "who": {
+      "player": "玩家",
+      "host": "房主",
+      "server": "服主",
+      "game": "游戏"
+    },
+    "when": {
+      "now": "立即",
+      "world": "世界运行时",
+      "next_launch": "下次启动"
+    },
     "inspector": {
-      "no_match": "没有与搜索匹配的设置。"
+      "caption": "设置详情",
+      "none": "此模组在这里没有自己的设置：下面是它的页面和操作。",
+      "no_match": "没有与搜索匹配的设置。",
+      "value": "值",
+      "scope": "生效范围",
+      "current": "当前",
+      "default": "默认",
+      "range": "范围",
+      "increment": "步长",
+      "choices": "可选值",
+      "format": "格式",
+      "changed_by": "可修改者",
+      "takes_effect": "生效时间",
+      "active": "本次会话使用 · {value}",
+      "soft_min": "（可输入更低的值）",
+      "soft_max": "（可输入更高的值）",
+      "soft_both": "（可输入范围外的值）",
+      "exact": "精确值",
+      "exact_refused": "此设置不接受该值。",
+      "raw": "# 显示原始 ID"
+    },
+    "kiln": {
+      "name": "Kiln",
+      "appearance": "外观",
+      "look": "样式",
+      "look_about": "Kiln 界面中模组窗口的样式：游戏原版样式、半透明的原版样式、Kiln 经典余烬样式，或模组提供的样式。",
+      "background": "背景不透明度",
+      "background_about": "半透明窗口背景的不透明程度。",
+      "opacity": "不透明度",
+      "opacity_about": "Kiln 窗口（含文字）的不透明程度。",
+      "size": "缩放",
+      "size_about": "Kiln 界面的大小，在游戏自身界面缩放的基础上调整。松开滑块后生效。",
+      "text_scale": "文字大小",
+      "text_scale_about": "Kiln 菜单和原版样式窗口中文字的大小。松开滑块后生效。",
+      "blur": "菜单背景模糊",
+      "blur_about": "Kiln 菜单和窗口背后的画面效果。开：世界画面模糊并变暗，效果与游戏自带菜单一样。仅变暗：Kiln 菜单和全屏页面后面只做简单变暗，普通窗口后面没有效果。关：菜单、页面和窗口后面都没有效果（只有旧样式页面仍保留变暗，以便看清文字）。",
+      "blur_on": "开",
+      "blur_dim": "仅变暗",
+      "blur_off": "关",
+      "feedback": "声音、动效与手柄",
+      "sounds": "界面音效",
+      "sounds_about": "在 Kiln 的控件之间移动和修改时，播放游戏自带的菜单音效。",
+      "reduced_motion": "减弱动效",
+      "reduced_motion_about": "Kiln 菜单及其面板和控件，以及原版样式的通知直接出现和切换，不再滑动或淡入淡出。",
+      "glyphs": "手柄按键图标",
+      "glyphs_about": "按键提示中显示的手柄按键图标。「自动」目前显示 Xbox 样式：Kiln 暂时无法区分手柄型号。使用 PlayStation 或 Nintendo Switch 手柄时，请在这里选择对应样式。",
+      "glyph": {
+        "auto": "自动（暂用 Xbox 样式）",
+        "xbox": "Xbox",
+        "playstation": "PlayStation",
+        "switch": "Nintendo Switch"
+      },
+      "rumble": "手柄震动",
+      "rumble_about": "让 Xbox 手柄、有线连接的 DualSense，或被 Steam Input 模拟为 Xbox 的手柄震动。默认关闭。",
+      "rumble_strength": "震动强度",
+      "rumble_strength_about": "手柄震动的强弱。100% 即游戏要求的强度。",
+      "rumble_quiet_ms": "震动重复延迟",
+      "rumble_quiet_ms_about": "同一种声音需要安静多久，才能再次让手柄震动。其他声音仍可立即触发震动。",
+      "language_caption": "语言",
+      "language": "语言",
+      "overlay_caption": "Kiln 菜单",
+      "shown": "在游戏菜单和通知中显示 Kiln",
+      "shown_about": "关闭后 Kiln 将保持安静：游戏主菜单和暂停菜单中的「模组」入口、主菜单页脚中的 Kiln 文字以及「更新内容」窗口都会消失。你的模组照常运行，需要你处理的事情仍会显示（模组未能启动、安装损坏、Kiln 尚未验证的游戏版本、崩溃或叠加层警告）。按 {key} 仍可打开 Kiln 菜单。要全部恢复，请在这里或在 Kiln 启动器（设置 > 游戏与 Kiln）中重新开启。",
+      "memory_check": "Kiln 菜单的显存检查",
+      "memory_check_about": "在 Kiln 菜单占用更多显存之前，Kiln 会先检查显存是否还有余量；如果没有，本次会话就关闭它的菜单。关：不做检查，显存确实耗尽的显卡可能让游戏卡顿或崩溃。下次启动游戏时生效。如果设置了 KILN_UI_MEMORY_CHECK 变量，它优先于此设置。",
+      "memory_check_forced_on": "此电脑设置了 KILN_UI_MEMORY_CHECK=1，它优先于此设置：检查保持开启。",
+      "memory_check_forced_off": "此电脑设置了 KILN_UI_MEMORY_CHECK=0，它优先于此设置：检查保持关闭。"
+    },
+    "graphics": {
+      "name": "图形",
+      "preset_default": "默认",
+      "render_scale": "渲染比例"
     }
   }
 }
