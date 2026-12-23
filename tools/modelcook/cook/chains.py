@@ -9,8 +9,9 @@ simulates them on a player's machine; the cook writes what its setup reads:
   index, then one reserved slot per simulated joint, in chain and root-to-tip order, holding 0 in skinningMap. Vertices on a simulated joint
   are skinned to its reserved slot. Slot 0 is never a simulated joint's.
 - ChainData: per chain its anchor's skeleton index and bind pose (A); per joint its palette slot, its bind relative to the joint above it
-  (M0 = inverse(A) B0, Mi = inverse(B(i-1)) Bi) and its inverse bind; one chain collider per chain, empty, chain i naming collider i (all 52
-  of the game's chain models have one collider per chain and name it so; 22 of their colliders are empty); the legacy lists empty.
+  (M0 = inverse(A) B0, Mi = inverse(B(i-1)) Bi) and its inverse bind; one chain collider per chain, chain i naming collider i (all 52
+  of the game's chain models have one collider per chain and name it so; 22 of their colliders are empty), holding the chain's spheres as a
+  cloth's are written (the game turns both with one function, client 0xed5f0, on the same joint matrices); the legacy lists empty.
 - Chain2: the fixed tuning of 5.3, the asked-for mass, damping, stiffness, bend and radius, and the rest shape: the bind positions in the
   chain's canonical frame (y down the first link), packed into signed 10-bit codes against a millimetre extent.
 
@@ -298,6 +299,8 @@ def chain_data(plan, target, model_index, mod, model):
             out["skinToJointMatrix"].append(_matrix43(f32m(inv_rigid(b))))
         report.append({"root": c.root_joint, "tip": c.tip_joint, "joints": len(path), "anchor": target.names[anchor], "extentMm": extent,
                        "maxDistMm": max_dist, "guid": guid, "slots": [model_index[j] for j in path]})
+        if c.colliders:
+            report[-1]["colliders"] = len(c.colliders)
     return out, report
 
 

@@ -73,6 +73,8 @@ internal static unsafe class CombatNative
         public float FallDistance, FallFraction;
         public byte PushBack, Cause, R2, R3;
         public uint ProgramId;
+        // since 0.2.0-dev.33.28: the hit's two keen::MaterialFeedbackId (HitMaterial)
+        public uint MaterialA, MaterialB;
     }
 
     [StructLayout(LayoutKind.Sequential)]

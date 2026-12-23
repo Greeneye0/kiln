@@ -28,3 +28,5 @@ bash "$here/run_asset_admission.sh"
 # the cook's material records and carry-over index (they link the cook's objects run_held.sh built)
 bash "$here/run_material_reuse.sh"
 bash "$here/run_carry.sh"
+# Vfx.Usage's offsets, on every archived client build (skips where none is archived)
+python3 -I -B "$here/usage_sigdb_test.py"

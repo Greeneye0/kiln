@@ -163,10 +163,16 @@ typedef struct KilnCombatEvent {
     uint8_t cause;          /* HEAL: KILN_HEAL_* */
     uint8_t reserved2[2];
     uint32_t program_id;    /* HURT/HEAL/DAMAGED: hit program hash when kiln.combat.damage observes applyDamage, else 0 */
+    /* since 0.2.0-dev.33.28: HURT/HEAL/DAMAGED: the hit's two keen::MaterialFeedbackId, which the game picks the hit's sound
+     * and sparks by (on every player's game): material_a what hit (a weapon's, a claw's, an arrow's), material_b what was
+     * hit (a player: the chest armour they are seen in, or the shield or weapon that blocked; a creature: its template's).
+     * 0: none known (kiln.combat's own damage() hits, or a build where the fields are not found). HURT/HEAL: writable. */
+    uint32_t material_a, material_b;
 } KilnCombatEvent;
 
 /* Called on the tick thread in Pre, once per step, with the events gathered since the last call (count may be 0; the
- * array is valid during the call only). Returns the KILN_COMBAT_MASK bits of the kinds it wants from now on. Asking
+ * array is valid during the call only; an event grows at its end with a Kiln release, so step through the array by
+ * events[0].size, not by the sizeof you were built with). Returns the KILN_COMBAT_MASK bits of the kinds it wants from now on. Asking
  * for HURT or HEAL makes kiln.combat hold every entity hit the engine produces for one step (about 41 ms on a
  * dedicated server) so the listener can change or cancel it before it applies; without them hits are untouched. */
 typedef uint32_t(KILN_CALL* KilnCombatListenerFn)(KilnCombatEvent* events, uint32_t count, void* user);
@@ -509,7 +515,8 @@ typedef struct KilnCombatApi {
 #ifdef __cplusplus
 }
 #include <cstddef>
-static_assert(sizeof(KilnCombatEvent) == 144 && offsetof(KilnCombatEvent, program_id) == 140,
+static_assert(sizeof(KilnCombatEvent) == 152 && offsetof(KilnCombatEvent, program_id) == 140 &&
+                  offsetof(KilnCombatEvent, material_a) == 144 && offsetof(KilnCombatEvent, material_b) == 148,
               "KilnCombatEvent layout (managed mirror: Kiln.Combat/Native.cs Event)");
 static_assert(sizeof(KilnMaxHealth) == 32 && offsetof(KilnMaxHealth, refusal) == 4 && offsetof(KilnMaxHealth, current) == 8 &&
                   offsetof(KilnMaxHealth, max) == 12 && offsetof(KilnMaxHealth, natural) == 16 && offsetof(KilnMaxHealth, bonus) == 20 &&

@@ -347,3 +347,5 @@ static Kiln.FoeSightFactor.operator !=(Kiln.FoeSightFactor? left, Kiln.FoeSightF
 static Kiln.FoeSightFactor.operator ==(Kiln.FoeSightFactor? left, Kiln.FoeSightFactor? right) -> bool
 Kiln.Clip.Timed.get -> bool?
 Kiln.Clip.Timed.init -> void
+Kiln.ModelChainBlock.Colliders.get -> System.Collections.Generic.IReadOnlyList<Kiln.ClothColliderBlock!>!
+Kiln.ModelChainBlock.Colliders.init -> void

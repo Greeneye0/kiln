@@ -25,6 +25,9 @@
                                        and defaults, for Kiln.Vfx's Data/game-vfx-params.tsv
     buff-names [-o FILE] [--build N]   the game's buff names in English (kfc/buffnames.py), for Kiln.Api's
                                        Data/game-buff-names.tsv: BuffId.DisplayName on a dedicated server
+    hit-materials [-o FILE] [--build N]   the game's hit materials with a word, a name and whether they are armour
+                                       (kfc/hitmaterials.py), for Kiln.Combat's Data/hit-materials.tsv: run it again
+                                       for a new game build (HitMaterial has no word for a number that is not in it)
     character-looks [-o FILE] [--build N]   the creator's presets, colours, voices and styles in its order
                                        (kfc/characterlooks.py), for Kiln.Visuals' Data/character-looks.tsv
     character-parts [-o FILE] [--build N]   the game's humanoid body part items (VC_Body_*, not Dummy) per slot
@@ -362,6 +365,20 @@ def cmd_buff_names(c):
     print(_json.dumps(B.write(B.build(c.kfc, c.types), out, c.args.build or "", svn), indent=1))
 
 
+def cmd_hit_materials(c):
+    """The game's hit materials with a word and a name (kfc/hitmaterials.py) -> Kiln.Combat's Data/hit-materials.tsv."""
+    import json as _json
+    from .blob import Decoder
+    from . import hitmaterials as H
+    out = Path(c.args.o) if c.args.o else Path(__file__).resolve().parents[3] / "managed/services/Kiln.Combat/Data/hit-materials.tsv"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    table = H.extract(c.kfc, c.types, Decoder(c.types))
+    svn = c.kfc.version.split("|")[0].strip()
+    client = f"client {c.args.build}, " if c.args.build else ""
+    out.write_text(H.tsv(table, f"{client}data svn={svn}"), encoding="utf-8")
+    print(_json.dumps({"materials": len(table), "armour": sum(r[3] for r in table), "out": str(out)}, indent=1))
+
+
 def cmd_character_looks(c):
     """The creator's look lists (kfc/characterlooks.py) -> Kiln.Visuals' Data/character-looks.tsv by default."""
     import json as _json
@@ -438,6 +455,9 @@ def main(argv=None):
     p = sub.add_parser("buff-names")
     p.add_argument("-o", help="output TSV (default managed/Kiln.Api/Data/game-buff-names.tsv)")
     p.add_argument("--build", help="the client's Steam build, for the header")
+    p = sub.add_parser("hit-materials")
+    p.add_argument("-o", help="output TSV (default managed/services/Kiln.Combat/Data/hit-materials.tsv)")
+    p.add_argument("--build", help="the client's Steam build, for the header")
     p = sub.add_parser("character-looks")
     p.add_argument("-o", help="output TSV (default managed/services/Kiln.Visuals/Data/character-looks.tsv)")
     p.add_argument("--build", help="the client's Steam build, for the header")
@@ -456,7 +476,7 @@ def main(argv=None):
     return {"info": cmd_info, "types": cmd_types, "list": cmd_list, "get": cmd_get, "decode": cmd_decode,
      "content": cmd_content, "refs": cmd_refs, "model": cmd_model, "find-items": cmd_find_items,
      "find-templates": cmd_find_templates, "map-markers": cmd_map_markers, "clip": cmd_clip, "graph": cmd_graph,
-     "vfx-params": cmd_vfx_params, "buff-names": cmd_buff_names,
+     "vfx-params": cmd_vfx_params, "buff-names": cmd_buff_names, "hit-materials": cmd_hit_materials,
      "character-looks": cmd_character_looks, "character-parts": cmd_character_parts}[a.cmd](c)
 
 

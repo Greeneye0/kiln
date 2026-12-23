@@ -109,7 +109,7 @@ void boot(const KilnApi* api, KilnOwner owner);
 namespace kc::res {  // costregen.cpp: kiln.combat.resources (Combat.OnCost, Combat.OnRegen), published by this plugin too
 void boot(const KilnApi* api, KilnOwner owner);
 }  // namespace kc::res
-static_assert(sizeof(KilnCombatEvent) == 144, "KilnCombatEvent layout (managed mirror: Kiln.Combat/Native.cs)");
+static_assert(sizeof(KilnCombatEvent) == 152, "KilnCombatEvent layout (managed mirror: Kiln.Combat/Native.cs)");
 static_assert(sizeof(KilnAttributeIds) == 28 && sizeof(KilnAttributeValue) == 40, "attribute layouts (managed mirror: Kiln.Combat/Native.cs)");
 
 namespace {
@@ -152,6 +152,7 @@ bool g_health_ok = false, g_hits_ok = false, g_deaths_ok = false;
 // The HitCandidate's two transforms a damage request writes (reflected_hit.h), by name from the build's reflection at
 // on_ready (resolve_reflected). ok false: damage() refuses alone.
 DamageLayout DL;
+MaterialLayout ML;  // the hit's two materials (reflected_hit.h; 0.2.0-dev.33.28)
 std::atomic<bool> g_falls_ok{false}, g_regen_ok{false}, g_attr_ok{false};
 std::atomic<const KilnRiderFallApi*> g_rider_fall{nullptr};  // dev.33: kiln.world's scoped rider fall protection
 // High 32 bits = world generation, low 32 bits = pending tl_fall_restore count for that generation.
@@ -448,6 +449,7 @@ void fill_from_hit(KilnCombatEvent& ev, const uint8_t* r) {
     const float* d = reinterpret_cast<const float*>(r + HitOffsets::direction);
     ev.direction = KilnVec3{d[0], d[1], d[2]};
     ev.push_back = get<uint8_t>(r, HitOffsets::push_back);
+    read_materials(r, ML, &ev.material_a, &ev.material_b);
 }
 
 // ============================================================================ the conclusion hook (worker thread) ==
@@ -1923,6 +1925,10 @@ void on_pre_impl(const KilnTickInfo* tick) {
             c_canceled.fetch_add(1);
             continue;
         }
+        // what the hit's sound and sparks go by: a side the listener changed goes to every hit of the group, the others stay
+        uint32_t was_a = 0, was_b = 0;
+        read_materials(held[g.leader].rec.b, ML, &was_a, &was_b);
+        for (size_t m : g.members) write_materials(held[m].rec.b, ML, was_a, was_b, ev.material_a, ev.material_b);
         const int32_t amount = std::max(0, ev.amount);
         if (amount == std::abs(hc)) continue;
         // Every hit of the group gets the decided amount, so whichever one the conclusion keeps applies it.
@@ -3795,6 +3801,10 @@ void resolve_reflected() {
     E.transform_ok = check_transform_layout(T, &why);
     if (!E.transform_ok) LOGW("transforms: off (%s): damage requests refuse and events carry no position", why.c_str());
     HB = hit_bits(T);
+    why.clear();
+    ML = check_material_layout(T, H.size, &why);
+    if (!ML.ok) LOGW("hit materials: off (%s): events carry none and writes do nothing", why.c_str());
+    why.clear();
     if (!HB.killing_blow || !HB.healing || !HB.force_interrupt)
         LOGW("hit flags: keen::ecs::HitEventFlags lacks %s%s%s on this build (kiln.types): damage requests that need one refuse; "
              "events report lethal hits without the KillingBlow bit; a pet's rule counts every hit as an interrupt",

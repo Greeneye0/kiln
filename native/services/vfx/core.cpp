@@ -122,6 +122,29 @@ std::atomic<int64_t (*)(const uint8_t*, float)> g_build_one_shot{nullptr};
 std::atomic<bool (*)(const uint8_t*)> g_build_has_decals{nullptr};
 std::atomic<uint64_t> g_refused{0};
 
+// Vfx.Usage's snapshot: what the last update read, with the peaks of the world Kiln keeps itself. g_usage_ms 0: none.
+std::mutex g_usage_mu;
+KilnVfxUsage g_usage{};
+uint64_t g_usage_ms = 0;
+constexpr uint64_t kUsageStaleMs = 2000;
+
+void sample_usage(Game& game, void* fxc, bool new_world) {
+    PoolUse u;
+    const bool read = game.usage(fxc, &u);
+    std::lock_guard lk(g_usage_mu);
+    if (new_world) g_usage = KilnVfxUsage{};
+    if (!read) {
+        g_usage_ms = 0;
+        return;
+    }
+    g_usage.effects = u.effects, g_usage.effects_max = u.effects_max, g_usage.effects_peak = u.effects_peak;
+    g_usage.instances = u.instances, g_usage.instances_max = u.instances_max;
+    g_usage.instances_peak = std::max(g_usage.instances_peak, u.instances);
+    g_usage.simulating = u.simulating, g_usage.simulating_max = u.simulating_max;
+    g_usage.simulating_peak = std::max(g_usage.simulating_peak, u.simulating);
+    g_usage_ms = std::max<uint64_t>(now_ms(), 1);
+}
+
 std::mutex g_refusal_mu;
 std::set<std::string> g_refusals;
 
@@ -696,6 +719,7 @@ void core_update(void* fxc, int64_t now) {
             KV_I("vfx: system ready: %llu VFX registered (map capacity %llu), guard %s", static_cast<unsigned long long>(v.count),
                  static_cast<unsigned long long>(v.capacity), game->has_guard() ? "on" : "OFF");
     }
+    sample_usage(*game, fxc, prev != fxc);
     const Frame f{fxc, now};
     std::lock_guard lk(g_mu);
     g_game_now = now;
@@ -743,6 +767,11 @@ void core_update(void* fxc, int64_t now) {
 }
 
 void core_world_ended() {
+    {
+        std::lock_guard usage(g_usage_mu);
+        g_usage = KilnVfxUsage{};
+        g_usage_ms = 0;
+    }
     std::lock_guard lk(g_mu);
     g_fxc.store(nullptr, std::memory_order_release);
     uint32_t n = 0;
@@ -755,6 +784,16 @@ void core_world_ended() {
 }
 
 // ---- the C table ----
+
+KilnResult core_usage(KilnVfxUsage* out) {
+    if (!out || out->size < sizeof(KilnVfxUsage)) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lk(g_usage_mu);
+    if (!g_usage_ms || now_ms() - g_usage_ms > kUsageStaleMs) return KILN_ERR_UNAVAILABLE;
+    const uint32_t size = out->size;
+    *out = g_usage;
+    out->size = size;
+    return KILN_OK;
+}
 
 KilnResult core_status(KilnVfxStatus* out) {
     if (!out || out->size < sizeof(KilnVfxStatus)) return KILN_ERR_INVALID_ARGUMENT;

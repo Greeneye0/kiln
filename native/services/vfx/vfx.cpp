@@ -174,7 +174,8 @@ static_assert(offsetof(KilnVfxInfo, play_flags) == KILN_VFX_INFO_V1_SIZE && offs
 static_assert(offsetof(KilnVfxApi, bind_guid) == 104 && offsetof(KilnVfxApi, resource_budget) == 112 &&
                   offsetof(KilnVfxApi, define_vfx_result) == 120 && offsetof(KilnVfxApi, vfx_registration) == 128 &&
                   offsetof(KilnVfxApi, move) == 136 && offsetof(KilnVfxApi, get_param) == 144 &&
-                  offsetof(KilnVfxApi, get_block) == 152 && sizeof(KilnVfxApi) == 160,
+                  offsetof(KilnVfxApi, get_block) == 152 && offsetof(KilnVfxApi, usage) == 160 && sizeof(KilnVfxApi) == 168 &&
+                  sizeof(KilnVfxUsage) == 40,
               "kiln.vfx's table grows at its end only");
 
 const KilnVfxApi kTable = {
@@ -198,6 +199,7 @@ const KilnVfxApi kTable = {
     &core_move,
     &core_get_param,
     &core_get_block,
+    &core_usage,
 };
 
 }  // namespace

@@ -697,6 +697,7 @@ public static unsafe partial class Combat
                 var ev = Events.Post(new EntityHurtEvent(e));
                 e.Amount = ev.Amount;
                 e.Canceled = ev.Canceled ? (byte)1 : (byte)0;
+                (e.MaterialA, e.MaterialB) = (ev.MaterialA, ev.MaterialB);
                 if (ev.Canceled) CanceledHits.Add(e.Id);
                 GemHurtObserver?.Invoke(ev);
                 break;
@@ -726,6 +727,7 @@ public static unsafe partial class Combat
                 var ev = Events.Post(new EntityHealEvent(e));
                 e.Amount = ev.Amount;
                 e.Canceled = ev.Canceled ? (byte)1 : (byte)0;
+                (e.MaterialA, e.MaterialB) = (ev.MaterialA, ev.MaterialB);
                 break;
             }
             case CombatNative.Damaged when Events.HasSubscribers<EntityDamagedEvent>() || Volatile.Read(ref _gemDamagedInterest):

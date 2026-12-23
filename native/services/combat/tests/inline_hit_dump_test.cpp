@@ -8,6 +8,7 @@
 // no longer names, a record that grows, a capture that moves, a shadowed field or an unsafe field range.
 //   inline-hit-dump-test <repo root> <dump.json>...
 #include "../inline_hit_layout.h"
+#include "../reflected_hit.h"
 
 #include <cstdio>
 #include <fstream>
@@ -160,6 +161,10 @@ int main(int argc, char **argv) {
             check(l.at[f] == at, label + ": HitCandidate." + kNames[f] + " at " + hex(l.at[f]) + ", expected " + hex(at));
         check(l.handles == 2 && l.item == 8 && l.destructible_health == 0 && l.destructible_bytes == 2,
               label + ": CombatFlags.handleHits, ItemState.itemId, Destructible.maxHealth");
+        // the materials a hit's sound and sparks go by (since 0.2.0-dev.33.28)
+        std::string why;
+        const auto m = kc::check_material_layout(&api, c.size, &why);
+        check(m.ok && m.a == 0x64 && m.b == 0x68, label + ": materialA / materialB resolve (" + why + ")");
 
         // one change at a time; each must refuse, naming what changed
         Json saved = types.at("keen::ecs::EntityId").row;
