@@ -4678,6 +4678,7 @@
             "buff_registration": 152,
             "configs": 96,
             "count": 16,
+            "creature_budget": 160,
             "define": 120,
             "define_buff_result": 144,
             "definitions": 128,
@@ -4695,7 +4696,7 @@
             "status": 8,
             "unregister_section": 112
           },
-          "size": 160
+          "size": 168
         },
         "KilnGdEntry": {
           "align": 8,
@@ -4711,7 +4712,7 @@
           "size": 56
         }
       },
-      "sha256": "5990656271b0dd85ba16453af9ab4b12739d7c0091d37009f92ffc2ffa80e28d"
+      "sha256": "5268add894329e1b2f961a404ec04dc448852403231a5e18decdb91695a6054e"
     },
     "native/core/abi/services/kiln_gameplay.h": {
       "function_macros": [],
@@ -16851,7 +16852,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "20ffdb5aac62683582738507fa58adfddada32dbe1a68901eb6726035e20ca26",
+    "src/layout.rs": "6b5912c1fc1814944b34ecf300179741c31f7ae977b87b10ceb4795d8e44ade4",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -16894,7 +16895,7 @@
     "src/services/kiln_eml_values.rs": "dcf5a3f4efc642a3ceb6e0daf67e61be8e4a07162091be18dced191e4fb836c6",
     "src/services/kiln_engine.rs": "37d16400af46fcb3866abc317887cd25cf0a79c49cc1b69b7beb6743011c65da",
     "src/services/kiln_example.rs": "952bfa78b3790d7dd2f5bd0c8f5eca58cb98e3678bdfc97c8e28b15bfdca0a05",
-    "src/services/kiln_gamedata.rs": "2dc93fadad64a43636269efa550de9f5c00c8b34855f696cef88c28700cc22ad",
+    "src/services/kiln_gamedata.rs": "d7200972c1aab432ab7c7da0f471a0d29c36c6f67ba707326e01e505d18c1d16",
     "src/services/kiln_gameplay.rs": "0d83da3be8f8d090c38a6c3cd60c818e900b787209c33ececdcbcd00c22c6812",
     "src/services/kiln_gameplay_hammer.rs": "6ff63b3aa06e28c462361b0cd9bbcd3b13a891e15c1347471100c845878ea2a4",
     "src/services/kiln_gameplay_protect.rs": "cf43aa4d732e3bdb496616dc5944bf4132e3b6f09f73bdbdb9c283089a3995c3",

@@ -739,6 +739,10 @@
           "members": 3
         },
         {
+          "name": "gamedata.creature_budget",
+          "members": 1
+        },
+        {
           "name": "gamedata.template_clones",
           "members": 2
         },

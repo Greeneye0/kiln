@@ -138,6 +138,19 @@ int main(int argc, char** argv) {
         const ArchiveJournal x = parse_archive_journal(bad.dump(), kGen);
         CHECK(x.state == "unreadable" && x.packages.empty(), what + ": unreadable, nothing named: " + x.state + " " + x.text);
     }
+    // 33.28: the new templates and action sequences a package created, by GUID (how much room is left for creatures)
+    json made = json::parse(text);
+    const std::string new_template = "11111111-2222-4333-8444-555555555555", new_sequence = "66666666-7777-4888-9999-000000000000";
+    const auto created_row = [](const std::string& guid, const char* type, int ordinal) {
+        return json{{"guid", guid}, {"typeHash", type}, {"part", 0}, {"ordinal", ordinal}, {"explicit", true}};
+    };
+    made["packages"][0]["created"].push_back(created_row(new_template, "39768775", 3));
+    made["packages"][1]["created"].push_back(created_row(new_sequence, "9fd4a561", 1));
+    const ArchiveJournal cr = parse_archive_journal(made.dump(), kGen);
+    CHECK(cr.state == "read" && cr.template_creators.count(new_template) && cr.template_creators.at(new_template) == "alpha" &&
+              cr.sequence_creators.count(new_sequence) && cr.sequence_creators.at(new_sequence) == cr.packages[1].id &&
+              !cr.template_creators.count(new_sequence) && !cr.sequence_creators.count(new_template),
+          "new templates and sequences are told apart by their type: " + cr.state + " " + cr.text);
     json big = json::parse(text);
     big["truncated"] = true;
     big["packages"][1]["truncated"] = true;
