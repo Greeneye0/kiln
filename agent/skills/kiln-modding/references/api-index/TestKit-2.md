@@ -191,6 +191,13 @@
 - `IsControlled(EntityId body) -> bool` — True while the broker holds `body` (its AI-off layer and the SteeringAgent removal, in the game).
 - `SetBusy(EntityId body, bool busy = true) -> void` — Makes `body`'s current action keep playing (true) or end (false): a lease on it stays Pending while it plays, and...
 
+## TestKit.HarnessCreatureModels `upcoming` — Scripts and reads the fake game's creature models.
+- `Draw(EntityId creature) -> void` — Ends `HarnessCreatureModels.Hold`: the model is there and is drawn at the next step.
+- `Drawn(EntityId creature) -> GameModelRef` — What the fake game draws for the creature now; `GameModelRef.None` before it drew one.
+- `Hold(EntityId creature) -> void` — The creature's next model is still loading: it stays `CreatureModelState.Loading` with its old look until...
+- `ModelOf(GameModelRef model) -> GameModelRef` — The model the fake game draws for `model` (a prop or an item draws a made-up one): compare...
+- `Refuse(GameModelRef model, TestKit.FakeCreatureModelRefusal reason) -> void` — The fake game refuses `model` for every creature.
+
 ## TestKit.HarnessCrosshair `0.2.22` — The fake kiln.client.crosshair of a harness (`KilnHarness.Crosshair`): Kiln.Client's `Crosshair.Read` and `Crosshair.TryGet` run on it unchanged, from any thread.
 - `HarnessCrosshair(TestKit.KilnHarness harness)`
 - `Age(TimeSpan age) -> void` — The newest sample is `age` old at the next reads (past `Crosshair.FreshFor`: stale).

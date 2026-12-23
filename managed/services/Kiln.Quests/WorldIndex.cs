@@ -3,8 +3,8 @@
 // background thread:
 //   1. places: the knowledge query db and the world scene's global chunk -> spires, shrines, roots, obelisks (well under a second);
 //   2. bosses: every template and every chunk of the world scene -> bosses and root positions (a few seconds); the templates are
-//      read in batches first (IWorldData.Templates; fix-views-perf).
-// Chests are looked up on demand, one chunk at a time. Nothing is written to disk.
+//      read in batches first (IWorldData.Templates; fix-views-perf). The same pass keeps every chunk's chests.
+// Nothing is written to disk.
 // Where the data comes from (dev.32 round 3 G3b, WorldViews.cs): the registry views (the Gate's one reader) wherever they are
 // open: on a server always (it waits for them while the registry stage runs, never reads the bytes); on a game client where
 // no registry stage ran (the main menu, a joined game) the byte reader over kiln.assets, labelled raw and best-effort, named
@@ -43,7 +43,7 @@ internal static class WorldIndex
     private static double _placesSeconds, _bossesSeconds;
     private static readonly List<string> ProblemList = new();
     private static readonly ConcurrentDictionary<Guid, TemplateData?> Templates = new();
-    private static SceneInfo? _scene;
+    private static volatile SceneInfo? _scene;
     private static volatile IWorldData? _data;
     private static volatile IReadOnlyList<QueryRecord>? _queries;
 
@@ -233,17 +233,18 @@ internal static class WorldIndex
                 all.Add(t);
         var placers = WorldCatalogBuilder.BossPlacers(all);
         var placements = new List<ScenePlacement>();
-        for (var part = 0; part <= scene.Global; part++)
+        foreach (var part in ScanOrder(scene.Global))
         {
             try
             {
-                placements.AddRange(Chunk(part, all: false, want: placers.ContainsKey).Placements);
+                placements.AddRange(ReadChunk(part, placers.ContainsKey).Where(p => p.Triggers.Count > 0 || placers.ContainsKey(p.Template)));
             }
             catch (Exception e) when (e is InvalidDataException or ArgumentException)
             {
                 Problem($"chunk {part}: {e.Message}");
             }
         }
+        placements = [.. placements.OrderBy(p => p.Chunk)];   // whatever order the scan took: a root's first placement gives its position
         var bosses = WorldCatalogBuilder.Bosses(placements, placers, ScopeOf);
         _roots = WorldCatalogBuilder.WithPositions(catalog.Roots, placements);
         _bosses = bosses;
@@ -344,53 +345,159 @@ internal static class WorldIndex
         }
     }
 
-    // ---- chests (on demand) ----
+    // ---- chests ----
+    // The boss scan reads every chunk of the scene, its loot ids included: it keeps each chunk's chests on the way, so once the
+    // bosses are listed no lookup reads anything. A chunk a lookup needs before the scan came to it is read in that lookup, and
+    // the scan takes the chunks around it next: a player who walks on finds them read.
 
-    private static readonly Dictionary<int, List<(ScenePlacement P, TemplateData T)>> ChestChunks = new();
-    private static readonly Queue<int> ChestOrder = new();
+    /// <summary>A chunk's chests, or why it did not read (then a lookup may read it again from RetryAt on).</summary>
+    internal sealed record ChestChunk((ScenePlacement P, TemplateData T)[] Chests, string? Error = null, long RetryAt = 0);
 
-    /// <summary>Chest placements within <paramref name="radius"/> metres (horizontally) of a point, nearest first. Reads the
-    /// chunks the circle touches (kept for the last 32 chunks). Any thread; waits for the places index.</summary>
-    public static List<(ScenePlacement P, TemplateData T)> ChestsNear(WorldPosition at, double radius)
+    /// <summary>How long a chunk that did not read is left alone before a lookup reads it again.</summary>
+    private static readonly TimeSpan ChunkRetry = TimeSpan.FromSeconds(30);
+
+    internal static readonly ConcurrentDictionary<int, ChestChunk> ChestChunks = new();
+    private static readonly ConcurrentQueue<int> Sooner = new();   // chunks the scan takes before the next in line
+    private static readonly HashSet<string> ToldEarly = new();     // the mods kiln.log named for asking before the places were read
+
+    /// <summary>The scene's chunks for the boss scan: in order, those of <see cref="Sooner"/> first.</summary>
+    private static IEnumerable<int> ScanOrder(int global)
     {
-        EnsureStarted();
-        if (!Wait(false, TimeSpan.FromSeconds(30)) || _scene is not { Width: > 0 } scene) return [];
-        var found = new List<(ScenePlacement, TemplateData)>();
+        var done = new bool[global + 1];
+        for (var next = 0; next <= global;)
+        {
+            if (!Sooner.TryDequeue(out var part)) part = next++;
+            if (done[part]) continue;
+            done[part] = true;
+            yield return part;
+        }
+    }
+
+    /// <summary>Reads a chunk and keeps its chests; its placements as the scan needs them. Throws what the read threw.</summary>
+    private static List<ScenePlacement> ReadChunk(int part, Func<Guid, bool>? want)
+    {
+        try
+        {
+            var placements = Chunk(part, all: false, want, withLoot: true).Placements;
+            Prefetch(placements.Where(p => p.LootId != 0).Select(p => p.Template));   // in one batch, before the scan read them all
+            ChestChunks[part] = new([.. placements.Where(p => p.LootId != 0).Select(p => (P: p, T: TemplateOf(p.Template)!)).Where(c => c.T is { IsChest: true })]);
+            return placements;
+        }
+        catch (Exception e) when (e is InvalidDataException or ArgumentException)
+        {
+            var failed = new ChestChunk([], $"chunk {part} of the world scene did not read: {e.Message}", Environment.TickCount64 + (long)ChunkRetry.TotalMilliseconds);
+            ChestChunks.AddOrUpdate(part, failed, (_, was) => was.Error is null ? was : failed);
+            throw;
+        }
+    }
+
+    private static (ScenePlacement P, TemplateData T)[] ChestsOf(int part)
+    {
+        if (!ChestChunks.TryGetValue(part, out var c) || (c.Error is not null && Environment.TickCount64 >= c.RetryAt))
+        {
+            try
+            {
+                ReadChunk(part, want: null);
+            }
+            catch (Exception e) when (e is InvalidDataException or ArgumentException)
+            {
+                // kept with its reason, thrown below; the scan names it in Problems
+            }
+            c = ChestChunks[part];
+        }
+        return c.Error is null ? c.Chests : throw new InvalidDataException(c.Error);
+    }
+
+    /// <summary>The chunks the square around a circle touches.</summary>
+    private static IEnumerable<int> ChestParts(SceneInfo scene, WorldPosition at, double radius)
+    {
         var x0 = (int)Math.Floor((at.X - radius) / ChunkSize);
         var x1 = (int)Math.Floor((at.X + radius) / ChunkSize);
         var z0 = (int)Math.Floor((at.Z - radius) / ChunkSize);
         var z1 = (int)Math.Floor((at.Z + radius) / ChunkSize);
         for (var cz = Math.Max(0, z0); cz <= Math.Min(scene.Width - 1, z1); cz++)
             for (var cx = Math.Max(0, x0); cx <= Math.Min(scene.Width - 1, x1); cx++)
-                foreach (var c in ChestsOf(cz * scene.Width + cx))
-                    if (WorldCatalogBuilder.Horizontal(c.P.Position, at) <= radius)
-                        found.Add(c);
-        found.Sort((a, b) => WorldCatalogBuilder.Horizontal(a.Item1.Position, at).CompareTo(WorldCatalogBuilder.Horizontal(b.Item1.Position, at)));
+                yield return cz * scene.Width + cx;
+    }
+
+    /// <summary>True while a lookup of this circle would come too early: the places are not listed yet, or the scan still has to
+    /// read one of its chunks (which it then takes next). False once nothing is left to wait for, also when a chunk or the whole
+    /// index failed. Any thread; never waits.</summary>
+    internal static bool ChestsPending(WorldPosition at, double radius)
+    {
+        EnsureStarted();
+        if (_places is null) return _placesState == WorldIndexState.Building;
+        if (_bossesState != WorldIndexState.Building || _scene is not { Width: > 0 } scene) return false;
+        var pending = false;
+        foreach (var part in ChestParts(scene, at, radius))
+            if (!ChestChunks.ContainsKey(part))
+            {
+                Sooner.Enqueue(part);
+                pending = true;
+            }
+        return pending;
+    }
+
+    /// <summary>Chest placements within <paramref name="radius"/> metres (horizontally) of a point, nearest first. Any thread;
+    /// never waits for the index: empty until the places are listed. A chunk the boss scan did not come to yet is read here.</summary>
+    public static List<(ScenePlacement P, TemplateData T)> ChestsNear(WorldPosition at, double radius)
+    {
+        EnsureStarted();
+        if (_places is null)
+        {
+            TellEarly();
+            return [];
+        }
+        if (_scene is not { Width: > 0 } scene) return [];
+        if (ChestsPending(at, radius)) ChestsPending(at, radius + ChunkSize);   // a miss: its chunks are read below, the scan takes the ones around them next
+        var found = new List<(ScenePlacement P, TemplateData T)>();
+        foreach (var part in ChestParts(scene, at, radius))
+            foreach (var c in ChestsOf(part))
+                if (WorldCatalogBuilder.Horizontal(c.P.Position, at) <= radius)
+                    found.Add(c);
+        found.Sort((a, b) => WorldCatalogBuilder.Horizontal(a.P.Position, at).CompareTo(WorldCatalogBuilder.Horizontal(b.P.Position, at)));
         return found;
     }
 
-    private static List<(ScenePlacement P, TemplateData T)> ChestsOf(int part)
-    {
-        lock (ChestChunks)
-            if (ChestChunks.TryGetValue(part, out var hit))
-                return hit;
-        var list = new List<(ScenePlacement, TemplateData)>();
-        foreach (var p in Chunk(part, all: false, want: null, withLoot: true).Placements)
-            if (p.LootId != 0 && TemplateOf(p.Template) is { IsChest: true } t)
-                list.Add((p, t));
-        lock (ChestChunks)
-        {
-            if (ChestChunks.TryAdd(part, list)) ChestOrder.Enqueue(part);
-            while (ChestOrder.Count > 32) ChestChunks.Remove(ChestOrder.Dequeue());
-        }
-        return list;
-    }
-
-    /// <summary>The chest placement of a loot container id near a point (the chunk of the point and its neighbours).</summary>
+    /// <summary>The chest placement of a loot container id near a point: at the point itself (a chest's own position, the usual
+    /// question: one chunk), else in its chunk and the ones around it.</summary>
     public static (ScenePlacement P, TemplateData T)? ChestById(uint lootId, WorldPosition near)
     {
-        foreach (var c in ChestsNear(near, ChunkSize))
-            if (c.P.LootId == lootId) return c;
+        foreach (var radius in (ReadOnlySpan<double>)[2, ChunkSize])
+            foreach (var c in ChestsNear(near, radius))
+                if (c.P.LootId == lootId) return c;
         return null;
+    }
+
+    // An empty answer reads as "no chests here": kiln.log names each mod that got one because it asked too early, once.
+    private static void TellEarly()
+    {
+        if (_placesState != WorldIndexState.Building) return;   // failed: Problems says why
+        var mod = QuestsInternals.CurrentMod?.Info.Id ?? "Kiln";
+        lock (ToldEarly)
+            if (!ToldEarly.Add(mod)) return;
+        QuestsInternals.Info($"world progress: {mod} asked for chests before the game's places were read, and got none; they are there once " +
+                             "WorldProgress.PlacesReady is true (await WorldProgress.WhenReady())");
+    }
+
+    /// <summary>Tests: ends the index's thread and forgets everything it read. No lookup may be running.</summary>
+    internal static void Reset()
+    {
+        _thread?.Join();
+        _thread = null;
+        _places = null;
+        _bosses = null;
+        _roots = null;
+        _queries = null;
+        _scene = null;
+        _data = null;
+        _placesState = _bossesState = WorldIndexState.NotStarted;
+        Templates.Clear();
+        ChestChunks.Clear();
+        Sooner.Clear();
+        ToldEarly.Clear();
+        lock (ProblemList) ProblemList.Clear();
+        Data = null;
+        Source = new AssetResources();
     }
 }

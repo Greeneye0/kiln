@@ -16,6 +16,35 @@
 - `static TryList(EntityRef creature, out IReadOnlyList<CreatureAttachment> attachments, out string reason) -> bool` — `CreatureAttachments.List` without exceptions for an unsupported or absent creature: false with the reason instead...
 - `const VisibilityCapability = "visuals.attachment_visibility" -> string` `0.2.63` — Server discovery and timed visibility requests for independent attachment models.
 
+## CreatureModelChangedEvent `upcoming` — A creature is now drawn with another model in this game.
+- `Before { get; } -> GameModelRef` — The model it was drawn with.
+- `Entity { get; } -> EntityId` — The creature.
+- `Involves(EntityId entity) -> bool`
+- `Now { get; } -> GameModelRef` — The model it is drawn with now.
+
+## CreatureModelInfo `upcoming` — One creature's look as this game has it (`CreatureModels.TryGet`).
+- `Chosen { get; } -> GameModelRef` — The model a mod chose for it; `GameModelRef.None` without one.
+- `DisplayName { get; } -> string` — A name to show for the creature, never null or empty.
+- `Entity { get; } -> EntityId` — The creature.
+- `Model { get; } -> GameModelRef` — The model it is drawn with now.
+- `OwnModel { get; } -> GameModelRef` — Its template's own model.
+- `Reason { get; } -> string` — Why the chosen model is not used (`CreatureModelState.Refused`), "" otherwise.
+- `State { get; } -> CreatureModelState` — Where the look stands.
+- `Template { get; } -> Guid` — Its template's GUID.
+- `TemplateName { get; } -> string` — The template's name, "" when unknown.
+- `Variant { get; } -> string?` — The id of the `CreatureVariant` the server applied to it, null without one.
+
+## CreatureModels `upcoming` — Which model each living creature is drawn with, on the server and on every player's game.
+- `static Available { get; } -> bool` — Whether a creature's model can be changed (or, on a dedicated server, chosen for the players).
+- `const Capability = "visuals.creature_model" -> string` — The capability that says a creature's model can be changed on this build.
+- `static TryGet(EntityId creature, out CreatureModelInfo info) -> bool` — The creature's look in this game, also for one nobody changed (then `CreatureModelInfo.Model` is its template's own).
+
+## CreatureModelState `upcoming` — Where a creature's look stands in this game.
+enum: Own, Loading, Chosen, Refused
+
+## CreatureModelStates `upcoming` — Display names of `CreatureModelState` values.
+- `static DisplayName(CreatureModelState state) -> string` — A readable name of `state`, never null or empty.
+
 ## VisualColors `0.2.54` — The three tint colours a dye gives an armour piece, shield or weapon: the same three values a vanilla dye carries (its `itemColorCombinationSetup`), which the game...
 - `VisualColors()`
 - `VisualColors(Color Color0, Color Color1, Color Color2)`
