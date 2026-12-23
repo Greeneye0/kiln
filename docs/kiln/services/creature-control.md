@@ -238,7 +238,8 @@ Inspect the lease again and start a fresh flight. An active transition keeps its
 Drive input is world space. The X/Z length is clamped to one, Y is clamped to −1 through +1, and zero look
 preserves facing. Input expires after the next server step. The hover controller then brakes toward zero.
 A loaded terrain or building surface below the flyer determines the ceiling for commanded ascent. If the
-surface cannot be read, the controller holds a neutral target. The first flight step and any interruption
+surface cannot be read, the controller holds a neutral target. With `CeilingMetres` at `float.PositiveInfinity` it needs no
+surface and flies on (since 0.2.0-dev.33.28). Kiln keeps a flyer away from neither ground nor walls, in any mode. The first flight step and any interruption
 must confirm a velocity-store write under neutral input before nonzero drive input resumes. Actual motion remains in the
 engine, and the creature's own animation uses `ActorInput`. If lifetime tracking, the ordered input program or the terrain
 query becomes unavailable, Kiln discards the flight state. Start a new flight after recovery. Release the lease

@@ -1388,6 +1388,35 @@ void test_hover_momentum_and_profiles() {
     CHECK(angle_deg > 7.0f && angle_deg <= 9.5f);
 }
 
+// Without a ceiling the modes don't ask for the ground: nothing is known below, high over it or in a step without a ray.
+void test_open_ceiling_needs_no_ground() {
+    for (const bool momentum : {false, true}) {
+        for (const float ceiling : {14.0f, INFINITY}) {
+            const bool open = std::isinf(ceiling);
+            Harness h;
+            CHECK(h.register_flight());
+            auto& flyer = h.add_entity(2030, 1);
+            flyer.position = {0, 900.0, 0};
+            const auto a = h.authority_of(h.grant_lease(2030));
+            const auto p = momentum ? h.momentum_profile(6, 4, 20, ceiling, 2, 90) : h.hover_profile(6, 4, 20, ceiling);
+            KilnFlightState s{}; s.size = sizeof s;
+            CHECK(flight_start(kOwner, &a, &p, &s) == KILN_OK && s.result == KILN_FLIGHT_ACCEPTED);
+            h.tick(1);
+            h.invoke_store(false, 2030);
+            h.tick(1);
+            h.invoke_store(true, 2030);
+            h.voxel_hit = false;
+            flyer.velocity = {4, 2, 0};
+            CHECK(h.drive(a, {1, 1, 0}) == KILN_FLIGHT_ACCEPTED);
+            h.tick(1, 6);
+            const auto flown = h.invoke_store(true, 2030).velocity;
+            CHECK(h.inspect(a).clearance_metres == -1);
+            CHECK(open ? flown.x > 4 && flown.x <= 6 && flown.y > 2 && flown.y <= 4 : flown.x == 0 && flown.y == 0);
+            CHECK((flyer.read_input_world_move().x != 0) == open);
+        }
+    }
+}
+
 // 4. Controlled landing: scaled envelopes, touchdown velocity release, 2.5 s authored clip, post-landing ground jump + re-takeoff, aborts
 void test_controlled_landing_and_post_landing_handoff() {
     Harness h;
@@ -4769,6 +4798,7 @@ int main() {
     test_registration_and_gamefunctions_current_entity_id();
     test_grounded_takeoff_collider_gate_and_retry();
     test_hover_momentum_and_profiles();
+    test_open_ceiling_needs_no_ground();
     test_controlled_landing_and_post_landing_handoff();
     test_authority_driver_loss_and_ridden_gate();
     test_dependency_loss_and_registration_rollback();
