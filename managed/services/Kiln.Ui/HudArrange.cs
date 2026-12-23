@@ -257,10 +257,9 @@ internal static class HudArrange
         private PadButtons _padPrev;
         private readonly HudAccumulator _ax = new(), _ay = new(), _scale = new();
         private string? _dockedFor;
-        private UiHint[][]? _hints;
+        private UiHint[][]? _hintRows, _hints;  // the device's rows; those as the panel shows them
         private bool _hintsPad;
-        private int _hintsGeneration = -1;
-        private float _hintsWidth;
+        private int _hintsGeneration = -1, _hintsSplit;
         private const float HintRow = 36;  // a row of the hint bar, in units
 
         public Session(HudBarsArrange lease)
@@ -621,7 +620,8 @@ internal static class HudArrange
             var c = Controller;
             var area = k.ContentArea;
             float x0 = area.X, x1 = area.X + area.Width;
-            var hintH = k.U(HintRow) * FootRows(ui, area.Width).Length;
+            var hints = FootRows(ui, area.Width);
+            var hintH = k.U(HintRow) * hints.Length;
             var y = area.Y;
             var bottom = area.Y + area.Height - hintH;
 
@@ -659,7 +659,7 @@ internal static class HudArrange
                     new UiWidgetOptions { Compact = true, Disabled = paused }))
                 c.ResetAll();
 
-            DrawFoot(ui, k, new UiRect(x0, bottom + k.U(2), x1 - x0, hintH - k.U(2)));
+            DrawFoot(ui, hints, new UiRect(x0, bottom + k.U(2), x1 - x0, hintH - k.U(2)));
             if (_inline) DrawInline(ui, k, new UiRect(x0, details - detailH, x1 - x0, detailH + k.U(14) + big + small + (row3 - row2)));
         }
 
@@ -699,12 +699,13 @@ internal static class HudArrange
                         continue;
                     }
                     var e = entry!;
-                    // a long name (Russian's for Vitals) is smaller before it is cut
+                    // a long name (Russian's for Vitals, at a large text scale) is smaller before it is cut
                     var room = x1 - x0 - k.U(70);
-                    var size = TextFit.SizeFor(k.Measure(HudNames.Of(e), GameTextStyle.UiListName, 24).Width, room, 24, 20);
+                    var wide = k.Measure(HudNames.Of(e), GameTextStyle.UiControl, PageHud.SmallRowText * PageHud.TextScale(k)).Width;
+                    var size = TextFit.SizeFor(wide, room, PageHud.SmallRowText, 16);
                     var content = PageHud.RowOf(e, badge: false, k, room, size) with { Height = 60 };
                     var disabled = !e.HasRect || paused;
-                    using var type = ui.TokenOverride(UiKit.Sized(k.Tokens, GameTextStyle.UiListName, size));
+                    using var type = ui.TokenOverride(UiKit.Sized(k.Tokens, GameTextStyle.UiControl, size));
                     if (ui.ListRow("##kiln.hudarrange.r" + e.Key, content, new UiWidgetOptions { Selected = e.Key == c.Selected, Disabled = disabled, Compact = true }) && !disabled)
                         c.Select(e.Key);
                 }
@@ -720,7 +721,6 @@ internal static class HudArrange
             HudFit.Switches(ui.MeasureStyledText(KilnText.T("hudarrange.hidden"), GameTextStyle.UiControl).Width,
                 ui.MeasureStyledText(KilnText.T("hudarrange.snap"), GameTextStyle.UiControl).Width, width, k.U(1),
                 k.Tokens.TypeOf(GameTextStyle.UiControl).Size);
-
 
         // The selection's numbers: its place and scale with steppers, the hide and snap switches, a word for an inner part.
         private void DrawDetails(UiDraw ui, UiKit k, float x0, float y, float x1, (float Size, bool Stack) switches, bool paused)
@@ -799,23 +799,27 @@ internal static class HudArrange
             if (k.ButtonAt(r.X + k.U(22) + kw, y, KilnText.T("hudarrange.discard.act") + "##kiln.hudarrange.discard", UiButtonKind.Destructive)) _discard = true;
         }
 
-        // the hint bar's rows for the device used last, each short enough for the panel
+        // the hint bar's rows for the device used last, each short enough for the panel (measured each frame: the text scale, the
+        // font and the glyphs may change while the panel is open)
         private UiHint[][] FootRows(UiDraw ui, float width)
         {
             var pad = UiWidgets.Input.Device == UiInputDevice.Gamepad;
-            if (_hints is null || pad != _hintsPad || _hintsGeneration != KilnText.Generation || MathF.Abs(_hintsWidth - width) > 0.5f)
+            if (_hintRows is null || pad != _hintsPad || _hintsGeneration != KilnText.Generation)
             {
-                (_hintsPad, _hintsGeneration, _hintsWidth) = (pad, KilnText.Generation, width);
-                _hints = HudHintRows.Fit(Hints(pad), row => ui.MeasureHintBar(row).Width, width);
+                (_hintsPad, _hintsGeneration) = (pad, KilnText.Generation);
+                (_hintRows, _hints) = (Hints(pad), null);
             }
+            var split = 0;
+            for (var i = 0; i < _hintRows.Length; i++)
+                if (width > 0 && ui.MeasureHintBar(_hintRows[i]).Width > width) split |= 1 << i;
+            if (_hints is null || split != _hintsSplit) (_hints, _hintsSplit) = (HudHintRows.Split(_hintRows, split), split);
             return _hints;
         }
 
         // the hint bar, in four rows or more: what moves the selection, then what resets or ends the work
-        private void DrawFoot(UiDraw ui, UiKit k, UiRect foot)
+        private void DrawFoot(UiDraw ui, UiHint[][] hints, UiRect foot)
         {
             if (_asking) return;  // Kiln's question has its own hint bar at the bottom: two bars over each other cannot be read
-            var hints = FootRows(ui, foot.Width);
             var row = foot.Height / hints.Length;
             for (var i = 0; i < hints.Length; i++)
             {
@@ -847,19 +851,20 @@ internal static class HudArrange
 /// <summary>How the narrow arrange panel fits a language with longer words.</summary>
 internal static class HudFit
 {
-    // native widgets_state.h: kToggleCompactW and kToggleGap; then the panel's own gap between the two switches
-    private const float Track = 46 + 6, Gap = 12;
+    // native widgets_state.h: kToggleCompactW and kToggleGap, kToggleMinW; then the panel's own gap between the two switches
+    private const float Track = 46 + 6, Least = 80, Gap = 12;
     private const float LeastSwitchText = 18;
 
     /// <summary>Two compact switches (Hidden in play, Snap) with words this wide (pixels at <paramref name="full"/> units) in
     /// <paramref name="width"/> pixels at <paramref name="unit"/> pixels a unit: the size of their words, and whether they
-    /// need a line each even so (then at the full size).</summary>
+    /// need a line each even so (then at the full size, or what the longer one needs to fit its line).</summary>
     internal static (float Size, bool Stack) Switches(float first, float second, float width, float unit, float full)
     {
-        float room = width - (2 * Track + Gap) * unit, words = first + second;
-        if (words <= room) return (full, false);
-        var size = TextFit.SizeFor(words, room, full, LeastSwitchText);
-        return size > 0 && words * size / full <= room ? (size, false) : (full, true);
+        float Wide(float words, float size) => Math.Max(Least * unit, Track * unit + words * (size / full));
+        if (full > 0)
+            for (var size = full; size == full || size >= LeastSwitchText; size = MathF.Ceiling(size) - 1)
+                if (Wide(first, size) + Gap * unit + Wide(second, size) <= width) return (size, false);
+        return (TextFit.SizeFor(Math.Max(first, second), width - Track * unit, full, LeastSwitchText), true);
     }
 }
 
@@ -867,16 +872,18 @@ internal static class HudFit
 /// hint bar drops whole hints from a row's start when it is short of room.</summary>
 internal static class HudHintRows
 {
-    /// <summary><paramref name="rows"/>, each one that <paramref name="measure"/> finds wider than <paramref name="width"/>
-    /// split in two before its last hint. A hint with no words of its own (the first of a pair of caps) stays with the next.</summary>
-    internal static UiHint[][] Fit(UiHint[][] rows, Func<UiHint[], float> measure, float width)
+    /// <summary><paramref name="rows"/>, each one whose bit <paramref name="wide"/> has (bit 0: the first row) split in two
+    /// before its last hint. A hint with no words of its own (the first of a pair of caps) stays with the next.</summary>
+    internal static UiHint[][] Split(UiHint[][] rows, int wide)
     {
+        if (wide == 0) return rows;
         var fit = new List<UiHint[]>(rows.Length + 2);
-        foreach (var row in rows)
+        for (var i = 0; i < rows.Length; i++)
         {
+            var row = rows[i];
             var cut = row.Length - 1;
             while (cut > 0 && row[cut - 1].Label.Length == 0) cut--;
-            if (cut > 0 && width > 0 && measure(row) > width)
+            if (cut > 0 && (wide & (1 << i)) != 0)
             {
                 fit.Add(row[..cut]);
                 fit.Add(row[cut..]);

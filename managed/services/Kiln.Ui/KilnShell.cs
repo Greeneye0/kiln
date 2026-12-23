@@ -1640,6 +1640,7 @@ internal static partial class KilnShell
     {
         _t = UiGameLook.Tokens;
         _alpha = 1;
+        _railText = RailTextSize(ui, w - (RailName + 24) * s);  // as Rail does, not what another language's rail left
         RailRow(ui, sec, x, y, w, h, s, interactive: true, now);
     }
 

@@ -213,6 +213,7 @@ public sealed unsafe class SortSelectorTests : IDisposable
     private static int? _choose;
     private static float _textScale = 1;
     private static int _choices;
+    private static float _controlSize;  // the control style's size as the last token override set it, in units
 
     private readonly IKilnBackend _previous = Backend.Current;
     private readonly WidgetsNative.Table* _widgets;
@@ -236,6 +237,7 @@ public sealed unsafe class SortSelectorTests : IDisposable
         _theme = Zeroed<ThemeNative.Table>();
         _theme->GetTokens = &NoTokens;
         _theme->TextSize = &TextSize;
+        _theme->PushTokens = &PushTokens;
         _theme->GetArt = &NoArt;
         _theme->GetArtPath = &NoArtPath;
         FakeUiTable.Other[ThemeNative.Service] = (nint)_theme;
@@ -265,7 +267,7 @@ public sealed unsafe class SortSelectorTests : IDisposable
         KilnShell.ResetForTests();
         Placed.Clear();
         KilnText.ResetForTests();
-        (_focused, _open, _tookFocus, _focusNext, _last, _choose, _textScale, _choices) = (null, null, null, false, 0, null, 1, 0);
+        (_focused, _open, _tookFocus, _focusNext, _last, _choose, _textScale, _choices, _controlSize) = (null, null, null, false, 0, null, 1, 0, 0);
     }
 
     private static T* Zeroed<T>() where T : unmanaged
@@ -296,6 +298,14 @@ public sealed unsafe class SortSelectorTests : IDisposable
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void TextSize(uint style, NativeStr text, float size, float* w, float* h) => (*w, *h) = (Width(text.ToString(), size), 20);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PushTokens(ThemeNative.Override* o)
+    {
+        var control = (int)GameTextStyle.UiControl - UiGameLook.FirstTypeStyle;
+        if ((o->TypeMask & (1u << control)) != 0) _controlSize = ((ThemeNative.TypeToken*)o->Type)[control].Size;
+        return 0;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void Place(float x0, float y0, float x1, float y1) => _next = new PageRect(x0, y0, x1 - x0, y1 - y0);
@@ -435,6 +445,47 @@ public sealed unsafe class SortSelectorTests : IDisposable
                 for (var j = i + 1; j < all.Length; j++)
                     Assert.False(all[i].X < all[j].Right && all[j].X < all[i].Right && all[i].Y < all[j].Bottom && all[j].Y < all[i].Bottom, where);
         }
+    }
+
+    /// <summary>A selector that may not be as wide as its longest choice (<see cref="ModListSort.Width"/>) has one size for all of
+    /// them: the open list is as wide as the box and shows the longest whole, whichever is chosen.</summary>
+    [Fact]
+    public void A_narrow_selectors_words_are_all_as_small_as_its_longest_needs()
+    {
+        var (_, ctx) = Open();
+        var labels = ModListSort.Labels();
+        var widest = labels.Max(l => Width(l, 0));
+        foreach (var mode in new[] { ModsSort.NameAz, ModsSort.NameZa })
+        {
+            var sort = new ModListSort(mode);
+            var box = sort.Width(_ui, 1, 1000);
+            Assert.Equal(widest + PageMods.SelectChrome, box);
+            sort.Draw(_ui, ctx, SortId, "mods.sort", 0, 0, box, 47);
+            Assert.Equal(21, _controlSize);  // room for each: the usual size
+            box = sort.Width(_ui, 1, 330);
+            Assert.True(box < widest + PageMods.SelectChrome);
+            sort.Draw(_ui, ctx, SortId, "mods.sort", 0, 0, box, 47);
+            Assert.InRange(_controlSize, 14, 20);
+            Assert.All(labels, l => Assert.True(Width(l, _controlSize) <= box - PageMods.SelectChrome, $"{l} at {_controlSize} in {box}"));
+        }
+    }
+
+    /// <summary>The arrange panel's rows are small rows: their name is the control style at 21 units times the player's text
+    /// scale, and it is cut for that width.</summary>
+    [Theory]
+    [InlineData(1f, "Experience and level")]
+    [InlineData(1.4f, "Experience an…")]
+    public void A_narrow_hud_row_is_cut_for_the_size_it_is_drawn_at(float textScale, string shown)
+    {
+        var tokens = UiGameLook.Defaults();
+        tokens.TextScale = textScale;
+        var kit = new UiKit();
+        kit.Begin(_ui);
+        kit.Tokens = new UiTokens(tokens);
+        var e = HudEditorModelTests.Make.Entry("fps", new UiRect(0, 0, 1, 1)) with { Title = "Experience and level" };
+        Assert.Equal(shown, PageHud.RowOf(e, badge: false, kit, 211).Title);
+        // smaller words, more of them
+        Assert.Equal("Experience and level", PageHud.RowOf(e, badge: false, kit, 211, 15).Title);
     }
 
     /// <summary>Every shipped language has the words the sort order, a mod's page and the settings search brought, and the

@@ -21,7 +21,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
 
     private readonly record struct DrawnRect(uint Layer, float X0, float Y0, float X1, float Y1, Color Color, float Rounding, float Thickness);
-    private readonly record struct DrawnText(uint Style, float X, float Y, string Text, UiToken ColorToken);
+    private readonly record struct DrawnText(uint Style, float X, float Y, string Text, UiToken ColorToken, float Size);
 
     private static readonly List<DrawnRect> Rects = [];
     private static readonly List<DrawnText> Texts = [];
@@ -327,7 +327,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         var ink = PushedTextColor.Count > 0 && PushedTextColor.Peek() is { } ov
             ? ov
             : UiGameLook.Tokens.TypeOf((GameTextStyle)style).Color;
-        lock (Texts) Texts.Add(new DrawnText(style, x, y, Str(text), ink));
+        lock (Texts) Texts.Add(new DrawnText(style, x, y, Str(text), ink, size));
         return 0;
     }
 
@@ -2522,7 +2522,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         var dot = rects.Where(r => IsEmberRgb(r.Color) && r.Rounding > 0).ToArray();
         Assert.Equal(2, dot.Length);
         var label = Assert.Single(Texts);
-        var labelW = label.Text.EnumerateRunes().Sum(c => c.Value >= 0x2E80 ? 1f : 0.6f) * 26f;
+        var labelW = label.Text.EnumerateRunes().Sum(c => c.Value >= 0x2E80 ? 1f : 0.6f) * label.Size;
         var dotLeft = dot[1].X0;
         Assert.True(label.X + labelW <= dotLeft - 4f, $"{language}: '{label.Text}' ({label.X + labelW}) overlaps dot ({dotLeft})");
         Assert.DoesNotContain("…", label.Text, StringComparison.Ordinal);
@@ -2545,7 +2545,8 @@ public sealed unsafe class KeysPageClashTests : IDisposable
             var rects = DrawRail(ShellSection.Keys, nowMs: 700);
             var dot = rects.Where(r => IsEmberRgb(r.Color) && r.Rounding > 0).ToArray();
             var label = Assert.Single(Texts);
-            var labelW = label.Text.Length * 26f * 0.45f;
+            Assert.Equal(20, label.Size);  // smaller first, then cut
+            var labelW = label.Text.Length * label.Size * 0.45f;
             Assert.EndsWith("…", label.Text, StringComparison.Ordinal);
             Assert.True(label.X + labelW <= dot[1].X0);
         }
