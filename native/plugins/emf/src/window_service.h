@@ -89,7 +89,7 @@ typedef struct KilnEmfWindowApi {
     uint32_t(KILN_CALL* generation)(void);
 
     /* Fills *io. KILN_ERR_BUFFER_TOO_SMALL: item_count and text_used say what is needed, nothing else is filled; buffers
-     * of KILN_EMF_WINDOW_MAX_ITEMS items and 512 KiB of text always fit. KILN_ERR_INVALID_ARGUMENT: io null, its size
+     * of KILN_EMF_WINDOW_MAX_ITEMS items and 1 MiB of text always fit. KILN_ERR_INVALID_ARGUMENT: io null, its size
      * too small, or a capacity without its buffer. */
     KilnResult(KILN_CALL* snapshot)(KilnEmfWindowSnapshot* io);
 
@@ -109,6 +109,9 @@ typedef struct KilnEmfWindowApi {
 } KilnEmfWindowApi;
 
 namespace kemf {
-static_assert(sizeof(KilnEmfWindowItem) == 96 && sizeof(KilnEmfWindowText) == 8, "kiln.emf.window v1 layouts");
+// kiln-game-value: not a game value: the private kiln.emf.window v1 layouts shared by kiln-emf and Kiln.Ui.
+static_assert(sizeof(KilnEmfWindowItem) == 96 && sizeof(KilnEmfWindowText) == 8 && sizeof(KilnEmfWindowSnapshot) == 80 &&
+                  sizeof(KilnEmfWindowApi) == 48,
+              "kiln.emf.window v1 layouts");
 const KilnEmfWindowApi* window_service();  // api_windows.cpp
 }

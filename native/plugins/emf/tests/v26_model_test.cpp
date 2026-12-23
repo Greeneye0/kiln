@@ -780,6 +780,30 @@ static void test_window_look() {
     row_more[1].badge = long_badge.c_str();
     CHECK(refused(m, false, "widget 1"));
     row_more[1].badge = nullptr;
+    // fields that do not belong on a row kind, and a text box outside detail
+    detail_more[2].subtitle = "x";  // button
+    CHECK(refused(m, false, "detail widget 2: subtitle"));
+    detail_more[2].subtitle = nullptr;
+    detail_more[2].trailing = "x";
+    CHECK(refused(m, false, "detail widget 2: trailing"));
+    detail_more[2].trailing = nullptr;
+    detail_more[2].badge = "x";
+    CHECK(refused(m, false, "detail widget 2: badge"));
+    detail_more[2].badge = nullptr;
+    detail_more[0].badge = "x";  // heading
+    CHECK(refused(m, false, "detail widget 0: badge"));
+    detail_more[0].badge = nullptr;
+    detail_more[0].trailing = "x";
+    CHECK(refused(m, false, "detail widget 0: trailing"));
+    detail_more[0].trailing = nullptr;
+    detail_more[1].subtitle = "x";  // text box
+    CHECK(refused(m, false, "detail widget 1: subtitle"));
+    detail_more[1].subtitle = nullptr;
+    rows[1].type = EMF_UI_TEXT;
+    row_more[1].input = 1;  // text box in left pane (rows)
+    CHECK(refused(m, false, "widget 1: input belongs in detail"));
+    row_more[1].input = 0;
+    rows[1].type = EMF_UI_ROW;
     CHECK(!refused(m, false, "x"));
 
     // a typed text: cut by characters, whole UTF-8 sequences, no control characters
@@ -788,6 +812,14 @@ static void test_window_look() {
     CHECK(input_text("\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E", 2) == "\xE6\x97\xA5\xE6\x9C\xAC");
     CHECK(input_text("a\tb\nc\x01", 64) == "abc");
     CHECK(input_text("", 5).empty());
+    CHECK(input_text("abc", 0).empty());
+    // broken UTF-8 (overlong, surrogate, > U+10FFFF, truncated, lone continuation) and C1/line separators dropped
+    CHECK(input_text(std::string_view("a\xC0\x80" "b\xED\xA0\x80" "c\xF4\x90\x80\x80" "d\xE2\x82" "e\x80" "f", 17), 64) == "abcdef");
+    CHECK(input_text("a\xC2\x85" "b\xE2\x80\xA8" "c\xE2\x80\xA9" "d", 64) == "abcd");
+    // non-BMP and combining / ZWJ sequences stay whole at the cut
+    CHECK(input_text("a\xF0\x9F\x98\x80" "b", 2) == "a\xF0\x9F\x98\x80");
+    CHECK(input_text("ae\xCC\x81" "b", 2) == "ae\xCC\x81");
+    CHECK(input_text("a\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9" "b", 2) == "a\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9");
 }
 
 int main() {

@@ -2275,15 +2275,16 @@ uint32_t parse_colour(lua_State* L, const char* text) {
     return n == 7 ? static_cast<uint32_t>((v << 8) | 0xFFu) : static_cast<uint32_t>(v);
 }
 
-// The rows of the table on top of the stack into `widgets` and `looks` (`what`: "row", or "detail row" for the right
-// pane's). A bad row is an error.
-void lua_window_rows(lua_State* L, LuaWindow* out, const char* what, std::vector<EmfUiWidget>* widgets,
+// The rows of the table on top of the stack into `widgets` and `looks` (`what`: "row", "detail row", or "action").
+// A bad row is an error.
+void lua_window_rows(lua_State* L, LuaWindow* out, const char* what, bool allow_input, std::vector<EmfUiWidget>* widgets,
                      std::vector<emf::lua::WindowLookRow>* looks) {
     static const char* const kRowFields[] = {"heading", "text",  "button",  "row",      "slot",  "bar",
                                              "separator", "value", "count", "tooltip",  "color", "same_line",
                                              "selected", "disabled", "dim", "empty", "locked",
                                              "image", "icon", "fps", "height", "key",  // lua 1.15 pictures
                                              "subtitle", "trailing", "badge", "input", "hint", "max"};  // lua 1.45
+    const bool is_action = std::strcmp(what, "action") == 0;
     luaL_checktype(L, -1, LUA_TTABLE);
     const int rows = lua_gettop(L);
     const lua_Integer n = luaL_len(L, rows);
@@ -2332,6 +2333,8 @@ void lua_window_rows(lua_State* L, LuaWindow* out, const char* what, std::vector
             w.type = EMF_UI_SLOT;
             w.key = out->keep(luaL_checkstring(L, -1));
         } else if (lua_pop(L, 1), field("input")) {  // lua 1.45: {input = key, text, hint, max}, a text box
+            if (is_action) luaL_error(L, "action %d: an action is a button ({button = key, text = ...})", static_cast<int>(i));
+            if (!allow_input) luaL_error(L, "%s %d: input belongs in detail", what, static_cast<int>(i));
             w.type = EMF_UI_TEXT;
             w.key = out->keep(luaL_checkstring(L, -1));
             if (!*w.key) luaL_error(L, "%s %d: input is the text box's key, not an empty text", what, static_cast<int>(i));
@@ -2350,11 +2353,23 @@ void lua_window_rows(lua_State* L, LuaWindow* out, const char* what, std::vector
             lua_pop(L, 1);
         } else if (lua_pop(L, 1), field("text")) {
             w.type = EMF_UI_TEXT;
-        } else {
+        } else if (allow_input) {
             luaL_error(L, "%s %d has no kind (text, heading, button, row, slot, bar, separator, image or input)", what,
+                       static_cast<int>(i));
+        } else {
+            luaL_error(L, "%s %d has no kind (text, heading, button, row, slot, bar, separator or image)", what,
                        static_cast<int>(i));
         }
         lua_pop(L, 1);
+        if (!more.input) {
+            lua_getfield(L, row, "input");
+            const bool has_input = !lua_isnil(L, -1);
+            lua_pop(L, 1);
+            if (has_input) {
+                if (is_action) luaL_error(L, "action %d: an action is a button ({button = key, text = ...})", static_cast<int>(i));
+                luaL_error(L, "%s %d: input cannot be combined with another row kind", what, static_cast<int>(i));
+            }
+        }
         lua_getfield(L, row, "icon");  // a slot's or a row's picture (lua 1.15)
         if (!lua_isnil(L, -1)) w.icon = static_cast<uint32_t>(luaL_checkinteger(L, -1));
         lua_pop(L, 1);
@@ -2394,13 +2409,22 @@ void lua_window_rows(lua_State* L, LuaWindow* out, const char* what, std::vector
         text("hint", &more.hint);
         lua_getfield(L, row, "max");
         if (!lua_isnil(L, -1)) {
-            const lua_Integer m = luaL_checkinteger(L, -1);
             if (!more.input) luaL_error(L, "%s %d: max is a text box's (input)", what, static_cast<int>(i));
+            const lua_Integer m = luaL_checkinteger(L, -1);
             if (m < 1 || m > 256) luaL_error(L, "%s %d: max must be 1 to 256 characters", what, static_cast<int>(i));
             more.max = static_cast<uint32_t>(m);
         }
         lua_pop(L, 1);
         if (more.hint && !more.input) luaL_error(L, "%s %d: hint is a text box's (input)", what, static_cast<int>(i));
+        if (!is_action) {
+            const bool list_like = !more.input && (w.type == EMF_UI_ROW || w.type == EMF_UI_SLOT || w.type == EMF_UI_TEXT);
+            if (more.subtitle && !list_like && w.type != EMF_UI_HEADING)
+                luaL_error(L, "%s %d: subtitle does not belong on this row kind", what, static_cast<int>(i));
+            if (more.trailing && !list_like && w.type != EMF_UI_SEPARATOR)
+                luaL_error(L, "%s %d: trailing does not belong on this row kind", what, static_cast<int>(i));
+            if (more.badge && !list_like)
+                luaL_error(L, "%s %d: badge does not belong on this row kind", what, static_cast<int>(i));
+        }
         widgets->push_back(w);
         looks->push_back(more);
         lua_pop(L, 1);
@@ -2446,7 +2470,7 @@ void lua_window(lua_State* L, Script& s, const char* id, int t, LuaWindow* out) 
     }
     lua_pop(L, 1);
     lua_getfield(L, t, "rows");
-    if (!lua_isnil(L, -1)) lua_window_rows(L, out, "row", &out->widgets, &out->looks);
+    if (!lua_isnil(L, -1)) lua_window_rows(L, out, "row", false, &out->widgets, &out->looks);
     lua_pop(L, 1);
     lua_getfield(L, t, "look");  // lua 1.45; a host before it ignores the field, so an unknown look is the plain one too
     if (!lua_isnil(L, -1)) {
@@ -2462,17 +2486,17 @@ void lua_window(lua_State* L, Script& s, const char* id, int t, LuaWindow* out) 
     lua_pop(L, 1);
     lua_getfield(L, t, "detail");
     if (!lua_isnil(L, -1)) {
-        lua_window_rows(L, out, "detail row", &out->detail, &out->detail_looks);
+        lua_window_rows(L, out, "detail row", true, &out->detail, &out->detail_looks);
         out->extra = true;
     }
     lua_pop(L, 1);
     lua_getfield(L, t, "actions");
     if (!lua_isnil(L, -1)) {
-        lua_window_rows(L, out, "action", &out->actions, &out->action_looks);
+        lua_window_rows(L, out, "action", false, &out->actions, &out->action_looks);
         if (out->actions.size() > 16) luaL_error(L, "at most 16 actions");
         for (size_t i = 0; i < out->actions.size(); ++i) {
             const emf::lua::WindowLookRow& m = out->action_looks[i];
-            if (out->actions[i].type != EMF_UI_BUTTON || m.subtitle || m.trailing || m.badge)
+            if (out->actions[i].type != EMF_UI_BUTTON || !out->actions[i].key || !*out->actions[i].key || m.subtitle || m.trailing || m.badge)
                 luaL_error(L, "action %d: an action is a button ({button = key, text = ...})", static_cast<int>(i + 1));
         }
         out->extra = true;
@@ -2521,23 +2545,28 @@ void plain_window(LuaWindow* w, int* boxes) {
             }
             if (first) x.flags &= ~uint32_t{EMF_UI_SAME_LINE};
             first = false;
-            std::string text = x.text ? x.text : "";
-            if (m.subtitle && x.type != EMF_UI_HEADING) text += text.empty() ? std::string(m.subtitle) : " (" + std::string(m.subtitle) + ")";
-            if (m.trailing) text += (text.empty() ? "" : ", ") + std::string(m.trailing);
-            if (m.badge) text += (text.empty() ? "[" : " [") + std::string(m.badge) + "]";
-            if (x.type == EMF_UI_SEPARATOR && !text.empty()) x.type = EMF_UI_HEADING;  // a captioned divider
-            if (text.size() > 256) {  // EMF's limit for a widget's text
+            const auto cut256 = [](std::string s) {
+                if (s.size() <= 256) return s;  // EMF's limit for a widget's text
                 size_t n = 253;
-                while (n > 0 && (static_cast<unsigned char>(text[n]) & 0xC0) == 0x80) --n;
-                text = text.substr(0, n) + "...";
-            }
+                while (n > 0 && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80) --n;
+                return s.substr(0, n) + "...";
+            };
+            std::string text = x.text ? x.text : "";
+            const bool has_sub = m.subtitle && *m.subtitle;
+            const bool has_trail = m.trailing && *m.trailing;
+            const bool has_badge = m.badge && *m.badge;
+            if (has_sub && x.type != EMF_UI_HEADING) text += text.empty() ? std::string(m.subtitle) : " (" + std::string(m.subtitle) + ")";
+            if (has_trail) text += (text.empty() ? "" : ", ") + std::string(m.trailing);
+            if (has_badge) text += (text.empty() ? "[" : " [") + std::string(m.badge) + "]";
+            if (x.type == EMF_UI_SEPARATOR && !text.empty()) x.type = EMF_UI_HEADING;  // a captioned divider
+            text = cut256(std::move(text));
             if (!text.empty()) x.text = w->keep(text);
             w->flat.push_back(x);
-            if (x.type == EMF_UI_HEADING && m.subtitle) {
+            if (x.type == EMF_UI_HEADING && has_sub) {
                 EmfUiWidget sub{};
                 sub.type = EMF_UI_TEXT;
                 sub.flags = EMF_UI_DIM;
-                sub.text = m.subtitle;
+                sub.text = w->keep(cut256(m.subtitle));
                 w->flat.push_back(sub);
             }
         }

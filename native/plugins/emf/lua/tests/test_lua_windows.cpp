@@ -364,6 +364,11 @@ TEST_CASE("lua 1.45: without kiln-emf's table the same window is one plain windo
     Rig r(L"luawinflat");
     with_windows(r.api);
     add_script(r.dir, "wn", kCard);
+    add_script(r.dir, "we",
+               "emf.command('go', '', function(w)\n"
+               "  emf.window('e', {look = 'game', rows = {{row = 'a', text = 'Fang', subtitle = '', trailing = '', badge = ''}},\n"
+               "    detail = {{heading = 'Head', subtitle = ''}, {heading = 'Long', subtitle = string.rep('a', 300)}}}, function() end)\n"
+               "end)\n");
     Host host(&r.api, r.dir);
     host.load_all();
     r.run_command("wn.looks");
@@ -397,6 +402,14 @@ TEST_CASE("lua 1.45: without kiln-emf's table the same window is one plain windo
     r.run_command("wn.up");
     REQUIRE(r.fake.window_updates.size() == 1u);
     CHECK(r.fake.window_updates[0].widgets.size() == 1u);  // the row; the detail is a text box alone
+    // empty extra texts do not add stray punctuation, and long heading captions clamp to 256 bytes
+    r.fake.windows.clear();
+    r.run_command("we.go");
+    REQUIRE(r.fake.windows.size() == 1u);
+    REQUIRE(r.fake.windows[0].widgets.size() == 5u);  // row, separator, heading (no empty dim row), heading, clamped dim row
+    CHECK(r.fake.windows[0].texts[0] == "Fang");
+    CHECK(r.fake.windows[0].texts[4].size() == 256u);
+    CHECK(r.fake.windows[0].texts[4].substr(253) == "...");
 }
 
 TEST_CASE("lua 1.45: bad new row fields are errors that name the row") {
@@ -411,7 +424,18 @@ TEST_CASE("lua 1.45: bad new row fields are errors that name the row") {
                "emf.command('d', '', function() try({rows = {}, detail = {{text = 'x', nope = 1}}}) end)\n"
                "emf.command('e', '', function() try({rows = {}, detail = {{input = ''}}}) end)\n"
                "emf.command('f', '', function() try({rows = {}, actions = {{text = 'x'}}}) end)\n"
-               "emf.command('g', '', function() try({rows = {}, actions = {{button = 'b', text = 'B', badge = 'x'}}}) end)\n");
+               "emf.command('g', '', function() try({rows = {}, actions = {{button = 'b', text = 'B', badge = 'x'}}}) end)\n"
+               "emf.command('h', '', function() try({rows = {{input = 'n', text = 'x'}}}) end)\n"
+               "emf.command('i', '', function() try({rows = {}, detail = {{button = 'b', input = 'n', text = 'x'}}}) end)\n"
+               "emf.command('j', '', function() try({rows = {{button = 'b', text = 'B', subtitle = 's'}}}) end)\n"
+               "emf.command('k', '', function() try({rows = {}, detail = {{separator = true, badge = 'x'}}}) end)\n"
+               "emf.command('l', '', function() try({rows = {}, detail = {{heading = 'H', trailing = 't'}}}) end)\n"
+               "emf.command('m', '', function() try({rows = {}, detail = {{input = 'n', max = 0}}}) end)\n"
+               "emf.command('n', '', function() try({rows = {}, detail = {{input = 'n', max = -3}}}) end)\n"
+               "emf.command('o', '', function() try({rows = {}, detail = {{input = 'n', max = 'ten'}}}) end)\n"
+               "emf.command('p', '', function() try({rows = {}, detail = {{input = 'n', max = 1.5}}}) end)\n"
+               "emf.command('q', '', function() try({rows = {}, actions = {{button = '', text = 'B'}}}) end)\n"
+               "emf.command('r', '', function() try({rows = {{}}}) end)\n");
     Host host(&r.api, r.dir);
     host.load_all();
     r.run_command("wn.a");
@@ -428,5 +452,27 @@ TEST_CASE("lua 1.45: bad new row fields are errors that name the row") {
     CHECK(r.fake.replies.back().find("action 1: an action is a button") != std::string::npos);
     r.run_command("wn.g");
     CHECK(r.fake.replies.back().find("action 1: an action is a button") != std::string::npos);
+    r.run_command("wn.h");
+    CHECK(r.fake.replies.back().find("row 1: input belongs in detail") != std::string::npos);
+    r.run_command("wn.i");
+    CHECK(r.fake.replies.back().find("detail row 1: input") != std::string::npos);
+    r.run_command("wn.j");
+    CHECK(r.fake.replies.back().find("row 1: subtitle") != std::string::npos);
+    r.run_command("wn.k");
+    CHECK(r.fake.replies.back().find("detail row 1: badge") != std::string::npos);
+    r.run_command("wn.l");
+    CHECK(r.fake.replies.back().find("detail row 1: trailing") != std::string::npos);
+    r.run_command("wn.m");
+    CHECK(r.fake.replies.back().find("detail row 1: max must be 1 to 256 characters") != std::string::npos);
+    r.run_command("wn.n");
+    CHECK(r.fake.replies.back().find("detail row 1: max must be 1 to 256 characters") != std::string::npos);
+    r.run_command("wn.o");
+    CHECK(r.fake.replies.back().find("number expected") != std::string::npos);
+    r.run_command("wn.p");
+    CHECK(r.fake.replies.back().find("integer") != std::string::npos);
+    r.run_command("wn.q");
+    CHECK(r.fake.replies.back().find("action 1: an action is a button") != std::string::npos);
+    r.run_command("wn.r");
+    CHECK(r.fake.replies.back().find("row 1 has no kind (text, heading, button, row, slot, bar, separator or image)") != std::string::npos);
     CHECK(r.fake.windows.empty());
 }

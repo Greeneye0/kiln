@@ -13,7 +13,9 @@
 
 namespace emf::lua {
 constexpr uint32_t kWindowLookPlain = 0, kWindowLookGame = 1;
+// kiln-game-value: not a game value: bit flags of the private kiln.emf.window v1 table between kiln-emf and lua.dll.
 constexpr uint32_t kWindowLooksGame = 0x1;       // WindowLookApi::looks bit: this core knows the game look
+// kiln-game-value: not a game value: bit flag of the private kiln.emf.window v1 table between kiln-emf and lua.dll.
 constexpr uint32_t kWindowLooksGameShown = 0x2;  // and a window opened now is drawn in it
 
 // What a row has beyond its EmfUiWidget; one per widget, in the widgets' order. Strings may be NULL (none).
@@ -44,6 +46,7 @@ struct WindowLookDef {
                                       // detail), or NULL; every one EMF_UI_BUTTON with a key
     WindowInputCallback input;        // NULL: no text box may be given
 };
+// kiln-game-value: not a game value: the private kiln.emf.window v1 layouts shared by kiln-emf and lua.dll.
 static_assert(sizeof(WindowLookDef) == 64 && offsetof(WindowLookDef, actions) == 48 && offsetof(WindowLookDef, input) == 56);
 
 struct WindowLookApi {
@@ -57,6 +60,7 @@ struct WindowLookApi {
     bool (*open)(const EmfWindowDef* def, const WindowLookDef* more);
     bool (*update)(const EmfWindowDef* def, const WindowLookDef* more);
 };
+// kiln-game-value: not a game value: the private kiln.emf.window v1 table layout shared by kiln-emf and lua.dll.
 static_assert(sizeof(WindowLookApi) == 32);
 
 inline std::atomic<const WindowLookApi*> g_window_look{nullptr};

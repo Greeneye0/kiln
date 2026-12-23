@@ -208,7 +208,7 @@ bool copy_window_def(const EmfWindowDef* def, bool for_update, WindowRequest* ou
 }
 
 namespace {
-bool copy_look_row(const WindowLookRowIn* rows, uint32_t i, const std::string& at, WindowWidget* c, std::string* why) {
+bool copy_look_row(const WindowLookRowIn* rows, uint32_t i, const std::string& at, bool allow_input, WindowWidget* c, std::string* why) {
     if (!rows) return true;
     const WindowLookRowIn& r = rows[i];
     const auto refuse = [&](const char* reason) {
@@ -221,6 +221,7 @@ bool copy_look_row(const WindowLookRowIn* rows, uint32_t i, const std::string& a
     if (!copy_text(r.hint, kMaxWidgetHintLen, &c->hint)) return refuse("hint is longer than 64 bytes");
     if (r.input > 1) return refuse("input must be 0 or 1");
     if (r.input) {
+        if (!allow_input) return refuse("input belongs in detail");
         if (c->type != EMF_UI_TEXT || c->key.empty()) return refuse("a text box is a text widget with a key");
         if (r.max > kMaxInputChars) return refuse("max must be 0 (the default) to 256 characters");
         c->input = true;
@@ -230,7 +231,48 @@ bool copy_look_row(const WindowLookRowIn* rows, uint32_t i, const std::string& a
     } else if (!c->hint.empty()) {
         return refuse("hint is a text box's");
     }
+    const bool list_like = !c->input && (c->type == EMF_UI_ROW || c->type == EMF_UI_SLOT || c->type == EMF_UI_TEXT);
+    if (!c->subtitle.empty() && !list_like && c->type != EMF_UI_HEADING) return refuse("subtitle does not belong on this row kind");
+    if (!c->trailing.empty() && !list_like && c->type != EMF_UI_SEPARATOR) return refuse("trailing does not belong on this row kind");
+    if (!c->badge.empty() && !list_like) return refuse("badge does not belong on this row kind");
     return true;
+}
+
+bool decode_utf8(std::string_view text, size_t i, size_t* out_len, uint32_t* out_cp) {
+    const unsigned char c0 = static_cast<unsigned char>(text[i]);
+    if (c0 < 0x80) {
+        *out_len = 1;
+        *out_cp = c0;
+        return true;
+    }
+    const auto cont = [&](size_t k) { return (static_cast<unsigned char>(text[i + k]) & 0xC0) == 0x80; };
+    if (c0 >= 0xC2 && c0 <= 0xDF && i + 2 <= text.size() && cont(1)) {
+        *out_len = 2;
+        *out_cp = ((uint32_t{c0} & 0x1Fu) << 6) | (static_cast<unsigned char>(text[i + 1]) & 0x3Fu);
+        return true;
+    }
+    if (c0 >= 0xE0 && c0 <= 0xEF && i + 3 <= text.size() && cont(1) && cont(2)) {
+        const unsigned char c1 = static_cast<unsigned char>(text[i + 1]);
+        if ((c0 == 0xE0 && c1 < 0xA0) || (c0 == 0xED && c1 >= 0xA0)) return false;  // overlong or UTF-16 surrogate
+        *out_len = 3;
+        *out_cp = ((uint32_t{c0} & 0x0Fu) << 12) | ((uint32_t{c1} & 0x3Fu) << 6) | (static_cast<unsigned char>(text[i + 2]) & 0x3Fu);
+        return true;
+    }
+    if (c0 >= 0xF0 && c0 <= 0xF4 && i + 4 <= text.size() && cont(1) && cont(2) && cont(3)) {
+        const unsigned char c1 = static_cast<unsigned char>(text[i + 1]);
+        if ((c0 == 0xF0 && c1 < 0x90) || (c0 == 0xF4 && c1 >= 0x90)) return false;  // overlong or > U+10FFFF
+        *out_len = 4;
+        *out_cp = ((uint32_t{c0} & 0x07u) << 18) | ((uint32_t{c1} & 0x3Fu) << 12) |
+                  ((static_cast<unsigned char>(text[i + 2]) & 0x3Fu) << 6) | (static_cast<unsigned char>(text[i + 3]) & 0x3Fu);
+        return true;
+    }
+    return false;
+}
+
+bool is_extending(uint32_t cp) {
+    return (cp >= 0x0300 && cp <= 0x036F) || (cp >= 0x1AB0 && cp <= 0x1AFF) || (cp >= 0x1DC0 && cp <= 0x1DFF) ||
+           (cp >= 0x20D0 && cp <= 0x20FF) || (cp >= 0xFE20 && cp <= 0xFE2F) || (cp >= 0xFE00 && cp <= 0xFE0F) ||
+           (cp >= 0xE0100 && cp <= 0xE01EF) || (cp >= 0x1F3FB && cp <= 0x1F3FF) || cp == 0x3099 || cp == 0x309A || cp == 0x200D;
 }
 }  // namespace
 
@@ -251,7 +293,7 @@ bool copy_window_look(const WindowLookIn* more, uint32_t count, bool for_update,
     if (!copy_text(more->counter, kMaxWindowCounterLen, &r.counter)) return refuse("counter is longer than 64 bytes");
     bool input = false;
     for (uint32_t i = 0; i < count; ++i) {
-        if (!copy_look_row(more->rows, i, "widget " + std::to_string(i) + ": ", &r.widgets[i], why)) return false;
+        if (!copy_look_row(more->rows, i, "widget " + std::to_string(i) + ": ", false, &r.widgets[i], why)) return false;
         input |= r.widgets[i].input;
     }
     if (more->detail_count) {
@@ -268,7 +310,7 @@ bool copy_window_look(const WindowLookIn* more, uint32_t count, bool for_update,
         if (!copy_window_def(&d, true, &pane, &inner)) return refuse("detail " + inner);
         r.detail = std::move(pane.widgets);
         for (uint32_t i = 0; i < more->detail_count; ++i) {
-            if (!copy_look_row(more->detail_rows, i, "detail widget " + std::to_string(i) + ": ", &r.detail[i], why)) return false;
+            if (!copy_look_row(more->detail_rows, i, "detail widget " + std::to_string(i) + ": ", true, &r.detail[i], why)) return false;
             input |= r.detail[i].input;
         }
     }
@@ -307,23 +349,30 @@ const WindowWidget* window_event_widget(const WindowRequest& w, std::string_view
 }
 
 std::string input_text(std::string_view text, uint32_t max) {
+    constexpr size_t kMaxBytes = 1024;  // bounds combining chains alongside the character limit
     std::string out;
     uint32_t chars = 0;
+    bool after_zwj = false;
     for (size_t i = 0; i < text.size();) {
-        const unsigned char c = static_cast<unsigned char>(text[i]);
-        size_t n = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 0;
-        bool whole = n != 0 && i + n <= text.size();
-        for (size_t k = 1; whole && k < n; ++k) whole = (static_cast<unsigned char>(text[i + k]) & 0xC0) == 0x80;
-        if (!whole) {  // not UTF-8: dropped
+        size_t n = 0;
+        uint32_t cp = 0;
+        if (!decode_utf8(text, i, &n, &cp)) {  // invalid UTF-8: dropped
             ++i;
             continue;
         }
-        if (c >= 0x20 && c != 0x7F) {
-            if (chars == max) break;
-            out.append(text.substr(i, n));
-            ++chars;
-        }
         i += n;
+        if (cp < 0x20 || cp == 0x7F || (cp >= 0x80 && cp <= 0x9F) || cp == 0x2028 || cp == 0x2029) continue;
+        const bool join = chars > 0 && (is_extending(cp) || (after_zwj && cp >= 0x2000));
+        if (join) {
+            if (out.size() + n <= kMaxBytes) out.append(text.substr(i - n, n));
+            after_zwj = cp == 0x200D;
+            continue;
+        }
+        if (chars == max) break;
+        if (out.size() + n > kMaxBytes) break;
+        out.append(text.substr(i - n, n));
+        ++chars;
+        after_zwj = false;
     }
     return out;
 }
