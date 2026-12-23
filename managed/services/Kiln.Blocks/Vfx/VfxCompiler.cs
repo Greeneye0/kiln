@@ -44,6 +44,9 @@ internal static partial class Compiler
         // from a data file: the bytes the boot build read, so an unchanged block is known to be the same one
         ctx.Mod.VfxRaw.Remove(name, out var raw);
         handle.Status = Build(ctx, low, name, raw ?? definition.ToJsonString(), guid);
+        // the content-ready pass loads the shaders of the mod's effects early (FinishVfx): also for a mod with nothing but effects
+        var own = ctx.Mod;
+        low.AfterCommit(() => BlockRuntime.Hook(own));
         return handle;
     }
 
