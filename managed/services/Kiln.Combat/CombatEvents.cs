@@ -242,7 +242,7 @@ public abstract class PendingHitEvent : CancelableEvent, IEntityEvent
     /// by it (together with <see cref="SourceMaterial"/>), on every player's game. A creature's is its template's (or the
     /// hit part's); a player's is that of the chest armour they are seen in (leather without one), or of the shield or
     /// weapon that blocked. Null when not known (<see cref="Combat.Damage(EntityId, int, EntityId, DamageOptions)"/>
-    /// hits carry none). Write it before the hit applies to change its sound and sparks: <c>e.TargetMaterial =
+    /// hits and heals that are no hit carry none). Write it before the hit applies to change its sound and sparks: <c>e.TargetMaterial =
     /// HitMaterial.PlateArmour;</c>. It changes nothing about the damage. Since 0.2.0-dev.33.28.</summary>
     public HitMaterial? TargetMaterial
     {

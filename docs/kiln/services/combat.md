@@ -421,8 +421,11 @@ private void OnHurt(EntityHurtEvent e)
 - Writing changes only what is played: never the damage, the resistances or the hit's kinds. Kiln puts it into the hit
   before it applies, so every player's game plays it, one without your mod too. Writing null takes that side's material
   out of the hit.
-- A `Combat.Damage` or `Combat.Kill` hit has neither, and writes on it do nothing. The game's hits and
-  `Combat.DamageOfKind` carry them.
+- For a pair the game has no effect for (null or an unknown number as `TargetMaterial` too), it plays the striker's own
+  default. Without a `SourceMaterial` it knows, it plays nothing.
+- A `Combat.Damage` or `Combat.Kill` hit has neither, and writes on it do nothing unless it was made with `AsGameHit`. The
+  game's hits and `Combat.DamageOfKind` carry them. Of the heals only a healing hit does (`Cause` is `HealCause.Hit`).
+- A metal shield that blocks is "player_shield_metal", for which `IsArmour` is false: ask `Flags` for `HitFlags.Blocked`.
 - It is the game's own data, which names do not always follow: `Enemy_Vukah_Melee_Elite_Armored` is
   "armor_vukah_shaman", not plate, and "armor_ancient" (the constructs) rings like plate under a blunt weapon or an arrow
   while `IsArmour` is false.
