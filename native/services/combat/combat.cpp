@@ -1925,8 +1925,10 @@ void on_pre_impl(const KilnTickInfo* tick) {
             c_canceled.fetch_add(1);
             continue;
         }
-        // what the hit's sound and sparks go by, as the listener left it (the same on every hit of the group)
-        for (size_t m : g.members) write_materials(held[m].rec.b, ML, ev.material_a, ev.material_b);
+        // what the hit's sound and sparks go by: a side the listener changed goes to every hit of the group, the others stay
+        uint32_t was_a = 0, was_b = 0;
+        read_materials(held[g.leader].rec.b, ML, &was_a, &was_b);
+        for (size_t m : g.members) write_materials(held[m].rec.b, ML, was_a, was_b, ev.material_a, ev.material_b);
         const int32_t amount = std::max(0, ev.amount);
         if (amount == std::abs(hc)) continue;
         // Every hit of the group gets the decided amount, so whichever one the conclusion keeps applies it.

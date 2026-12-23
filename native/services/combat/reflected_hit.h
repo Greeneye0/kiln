@@ -100,15 +100,17 @@ inline void read_materials(const uint8_t* rec, const MaterialLayout& m, uint32_t
     std::memcpy(a, rec + m.a, sizeof *a);
     std::memcpy(b, rec + m.b, sizeof *b);
 }
-// Writes `a` and `b` into the record when they differ from what it holds; true when it changed.
-inline bool write_materials(uint8_t* rec, const MaterialLayout& m, uint32_t a, uint32_t b) {
+// Writes what a listener changed, each side for itself: `was_a` and `was_b` are what its event said. The hits of one impact
+// share one event (the leader's), and each may have struck another part: a side nobody changed keeps the hit's own material.
+// True when the record changed.
+inline bool write_materials(uint8_t* rec, const MaterialLayout& m, uint32_t was_a, uint32_t was_b, uint32_t a, uint32_t b) {
     if (!m.ok) return false;
     uint32_t now_a = 0, now_b = 0;
     read_materials(rec, m, &now_a, &now_b);
-    if (now_a == a && now_b == b) return false;
-    std::memcpy(rec + m.a, &a, sizeof a);
-    std::memcpy(rec + m.b, &b, sizeof b);
-    return true;
+    const bool write_a = a != was_a && a != now_a, write_b = b != was_b && b != now_b;
+    if (write_a) std::memcpy(rec + m.a, &a, sizeof a);
+    if (write_b) std::memcpy(rec + m.b, &b, sizeof b);
+    return write_a || write_b;
 }
 
 // The keen::ecs::HitEventFlags bits Kiln sets or tests, by name; 0 = the name is not on this build.

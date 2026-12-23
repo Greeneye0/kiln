@@ -333,12 +333,27 @@ int main() {
         uint32_t a = 7, b = 7;
         read_materials(rec, m, &a, &b);
         CHECK(a == blade && b == leather);
-        CHECK(!write_materials(rec, m, a, b));
-        CHECK(write_materials(rec, m, a, plate));
+        CHECK(!write_materials(rec, m, a, b, a, b));
+        CHECK(write_materials(rec, m, a, b, a, plate));
         read_materials(rec, m, &a, &b);
         CHECK(a == blade && b == plate);
         CHECK(rec[0x63] == 0x5A && rec[0x6C] == 0x5A);  // nothing beside the two words
-        CHECK(write_materials(rec, m, 0, plate));       // one side alone: nothing known of what hit
+        CHECK(write_materials(rec, m, a, b, 0, plate));  // one side alone: nothing known of what hit
+        read_materials(rec, m, &a, &b);
+        CHECK(a == 0 && b == plate);
+
+        // another hit of the same impact, on another part (its event spoke of `blade` on `leather`): a side the listener left
+        // alone keeps that hit's own material
+        const uint32_t flesh = 0x66bd5f4d;
+        std::memcpy(rec + 0x64, &blade, 4);
+        std::memcpy(rec + 0x68, &flesh, 4);
+        CHECK(!write_materials(rec, m, blade, leather, blade, leather));
+        read_materials(rec, m, &a, &b);
+        CHECK(a == blade && b == flesh);
+        CHECK(write_materials(rec, m, blade, leather, 0, leather));
+        read_materials(rec, m, &a, &b);
+        CHECK(a == 0 && b == flesh);
+        CHECK(write_materials(rec, m, blade, leather, blade, plate));
         read_materials(rec, m, &a, &b);
         CHECK(a == 0 && b == plate);
 
@@ -349,7 +364,7 @@ int main() {
         CHECK(a == 0 && b == 0);
         uint8_t before[sizeof rec];
         std::memcpy(before, rec, sizeof rec);
-        CHECK(!write_materials(rec, none, blade, leather) && !std::memcmp(before, rec, sizeof rec));
+        CHECK(!write_materials(rec, none, 0, 0, blade, leather) && !std::memcmp(before, rec, sizeof rec));
 
         CHECK(!check_material_layout(nullptr, 0x150, &why).ok && why == "kiln.types is not available");
         fake::build();
