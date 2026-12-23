@@ -26671,48 +26671,6 @@
             }
           ]
         },
-        "visuals.acquireModel": {
-          "id": 661,
-          "since": "0.1.50",
-          "kind": "function",
-          "side": "client",
-          "stability": "internal",
-          "symbol": "visuals/AcquireModel",
-          "modes": [
-            "call"
-          ],
-          "taps": [],
-          "thread": "clientMain",
-          "params": [
-            "models:opaquePtr@rcx",
-            "guid:opaquePtr@rdx"
-          ],
-          "returns": "opaquePtr",
-          "returnSize": 0,
-          "stackArgs": 0,
-          "tapMasks": []
-        },
-        "visuals.releaseModel": {
-          "id": 670,
-          "since": "0.1.50",
-          "kind": "function",
-          "side": "client",
-          "stability": "internal",
-          "symbol": "visuals/ReleaseModel",
-          "modes": [
-            "call"
-          ],
-          "taps": [],
-          "thread": "clientMain",
-          "params": [
-            "models:opaquePtr@rcx",
-            "model:opaquePtr@rdx"
-          ],
-          "returns": "void",
-          "returnSize": 0,
-          "stackArgs": 0,
-          "tapMasks": []
-        },
         "world.insideVoxelCollision": {
           "id": 658,
           "since": "0.1.50",
@@ -26769,6 +26727,27 @@
               ]
             }
           ]
+        },
+        "visuals.acquireModel": {
+          "id": 661,
+          "since": "0.1.50",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "visuals/AcquireModel",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "models:opaquePtr@rcx",
+            "guid:opaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
         },
         "audio.voiceSetPitch": {
           "id": 664,
@@ -26881,6 +26860,27 @@
           "thread": "clientMain",
           "params": [
             "context:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "visuals.releaseModel": {
+          "id": 670,
+          "since": "0.1.50",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "visuals/ReleaseModel",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "models:opaquePtr@rcx",
+            "model:opaquePtr@rdx"
           ],
           "returns": "void",
           "returnSize": 0,
