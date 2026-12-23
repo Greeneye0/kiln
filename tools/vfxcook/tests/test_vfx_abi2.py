@@ -7,6 +7,7 @@ Bytes are read back with the hand-written layouts and the parameter layout of ki
 native/services/vfx/shaders/test (test_starter.py Shapes/Stretch/PlayParameters, test_mod_module.py).
 """
 import json
+import re
 import shutil
 import struct
 import sys
@@ -103,7 +104,9 @@ class Parameters(Base):
             v = c.decoded(c.blocks()[name]["guid"], "keen::VfxResource")
             self.assertEqual(checks._check_kiln(v), [])
             names = [p["dataRange"]["start"] for p in v["parameters"]]
-            self.assertEqual(names, [P["KX_COLOR"], P["KX_SIZE"], P["KX_SPEED"], P["KX_BRIGHTNESS"], P["KX_COUNT"]])
+            self.assertEqual(names, [P["KX_COLOR"], P["KX_SIZE"], P["KX_SPEED"], P["KX_BRIGHTNESS"], P["KX_COUNT"]]
+                             + [P["KX_NUMBERS"] + 4 * i for i in range(P["KX_NUMBER_COUNT"])])
+            self.assertEqual(v["defaultParameterData"]["data"][6:14], [0] * 8)
             self.assertEqual(v["defaultParameterData"]["data"][15], 0x4E4C494B)
 
 
@@ -159,7 +162,7 @@ class ModModule(Base):
         self.falls_back(cook(self.mod(files={"shaders/build/swirl.spv": (SAMPLE / "shaders/build/broken.spv").read_bytes()}), tmp=self.tmp), "no Kiln hook stamp")
 
     def test_other_hook_abi_falls_back(self):
-        code = self.module().replace(b"kiln-vfx-hooks-%d" % P["KILN_HOOKS_ABI"], b"kiln-vfx-hooks-9")
+        code = re.sub(rb"kiln-vfx-hooks-\d", b"kiln-vfx-hooks-9", self.module())
         self.falls_back(cook(self.mod(files={"shaders/build/swirl.spv": code}), tmp=self.tmp), "built for hook ABI 9")
 
     def test_an_old_whole_module_falls_back_with_a_rebuild_hint(self):
@@ -177,7 +180,7 @@ class ModModule(Base):
         p = run("shader", "check", SAMPLE / "shaders/build/swirl.spv", SAMPLE / "shaders/build/broken.spv", ok=(1,))
         r = json.loads(p.stdout)
         self.assertEqual([x["ok"] for x in r], [True, False])
-        self.assertEqual(r[0]["abi"], str(P["KILN_HOOKS_ABI"]))
+        self.assertEqual(r[0]["abi"], "1")   # the sample's committed module is of hook ABI 1, and links as it is
         self.assertEqual(r[0]["hooks"], ["update", "draw"])
         self.assertLessEqual(r[0]["cost"], r[0]["budget"])
 

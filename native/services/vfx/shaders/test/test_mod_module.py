@@ -9,6 +9,7 @@ the hooks change what they should, and that hostile hooks (endless loops, wild i
 never touch a buffer, and nothing non-finite is drawn. Not shown: how it looks, or that the game compiles it.
 """
 import math
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -48,7 +49,7 @@ def by_position(draws):
 class Linked(unittest.TestCase):
     def test_the_hook_module_is_stamped_and_holds_no_buffer(self):
         code = SWIRL_FILE.read_bytes()
-        self.assertIn(b"kiln-vfx-hooks-%d" % P["KILN_HOOKS_ABI"], code)
+        self.assertRegex(code, rb"kiln-vfx-hooks-[12]")   # the sample's committed module is of hook ABI 1, and stays good
         self.assertNotIn(b"g_chunkStateDataBuffer", code)
         self.assertEqual(SWIRL_REPORT["hooks"], ["update", "draw"])
 
@@ -90,6 +91,110 @@ class Linked(unittest.TestCase):
 
 HEAD = '#include "kiln_hooks.hlsl"\n'
 TAIL = '#include "kiln_hooks_main.hlsl"\n'
+
+# A module of hook ABI 1 that puts every member of that ABI's KilnContext into something drawn, and what 33.27 linked it into
+# (both built by 33.27's kiln-vfxcook from probe.hlsl). Don't rebuild them with a newer Kiln.
+ABI1 = HERE / "fixtures/hooks_abi1"
+
+
+def probed(sim):
+    """One second of a world where every member of the context has a value of its own."""
+    w = world(sim, [0.3, 0.7, 1.1, 0.2, 0.05, 0.11, 0.13, 0.17], n=8)
+    w.set_instance(position=(3.0, 5.0, 7.0), orientation=(0.0, 0.6, 0.0, 0.8), scale=(2.0, 2.0, 2.0))
+    w.set_frame(camera_position=(1.0, 2.0, 3.0), wind=(0.4, 0.0, 0.3), sun=(0.0, 0.8, 0.6))
+    w.set_play(color=(200, 150, 100, 220), size=1.5, speed=0.75, brightness=0.5, count=1.0, numbers=(1.0, 2.0))
+    for _ in range(30):
+        w.tick()
+        w.check()
+    return sorted(w.draws(), key=lambda d: d["position"])
+
+
+class OlderModules(unittest.TestCase):
+    """A module built against hook ABI 1 keeps working, and draws what it drew."""
+
+    def test_a_module_of_abi_1_draws_what_33_27_drew(self):
+        code, report = hooks.link(ABI1 / "probe.spv")
+        self.assertEqual(report["abi"], "1")
+        self.assertEqual(report["hooks"], ["update", "draw"])
+        then = probed(Sim((ABI1 / "probe.linked-33.27.spv").read_bytes()))
+        now = probed(Sim(code))
+        self.assertEqual(len(then), 8)
+        self.assertNotEqual([d["color"] for d in then], [d["color"] for d in probed(SPRITE)])   # the hooks did run
+        self.assertEqual(now, then)
+
+    @unittest.skipUnless(hooks.HAVE_GLSLANG, "glslangValidator not installed")
+    def test_the_same_source_built_today_draws_the_same(self):
+        code, report = hooks.build_and_link((ABI1 / "probe.hlsl").read_text())
+        self.assertEqual(report["abi"], str(P["KILN_HOOKS_ABI"]))
+        self.assertEqual(probed(Sim(code)), probed(Sim((ABI1 / "probe.linked-33.27.spv").read_bytes())))
+
+
+@unittest.skipUnless(hooks.HAVE_GLSLANG, "glslangValidator not installed")
+class Context(unittest.TestCase):
+    """What hook ABI 2 added to KilnContext: the frame's camera, the effect's numbers, the particle's index."""
+
+    TURNED = (0.0, math.sin(math.pi / 4), 0.0, math.cos(math.pi / 4))   # a quarter turn about +y: forward +x, up +y
+    TIPPED = (math.sin(math.pi / 4), 0.0, 0.0, math.cos(math.pi / 4))   # a quarter turn about +x: forward -y, up +z
+
+    def colours(self, expression, turn=None, numbers=(), magic=True, n=8, user=(0, 0, 0)):
+        code, _ = hooks.build_and_link(HEAD + f"void see(inout KilnLook l, KilnSprite s, KilnContext c) {{ l.color = {expression}; }}\n"
+                                       "#define KILN_DRAW see\n" + TAIL)
+        w = world(Sim(code), list(user), n=n)
+        w.set_frame(camera_position=(4.0, 5.0, 6.0), camera_orientation=turn)
+        w.set_play(numbers=numbers, magic=magic)
+        for _ in range(3):
+            w.tick()
+            w.check()
+        return [d["color"] for d in w.draws()]
+
+    def one(self, expression, want, **kw):
+        got = self.colours(expression, **kw)
+        self.assertTrue(got)
+        for colour in got:
+            for a, b in zip(colour, want):
+                self.assertAlmostEqual(a, b, 4, f"{expression}: {colour} instead of {want}")
+
+    def test_the_camera_of_the_frame(self):
+        self.one("c.cameraPosition", (4, 5, 6))
+        self.one("c.cameraForward", (0, 0, 1))
+        self.one("c.cameraForward", (1, 0, 0), turn=self.TURNED)
+        self.one("c.cameraUp", (0, 1, 0), turn=self.TURNED)
+        self.one("c.cameraForward + 2.0f", (2, 1, 2), turn=self.TIPPED)   # a colour can't be negative
+        self.one("c.cameraUp", (0, 0, 1), turn=self.TIPPED)
+
+    def test_the_effects_numbers(self):
+        numbers = (1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 40.0)
+        self.one("c.numbers0.xyz", (1.5, 2.5, 3.5), numbers=numbers)
+        self.one("float3(c.numbers0.w, c.numbers1.x, c.numbers1.y)", (4.5, 5.5, 6.5), numbers=numbers)
+        self.one("float3(c.numbers1.z, c.numbers1.w, 0.0f)", (7.5, 40.0, 0.0), numbers=numbers)
+        self.one("c.numbers0.xyz + 10.0f", (7.0, 10.0, 9.0), numbers=(-3.0, 0.0, -1.0))
+
+    def test_a_number_that_is_not_finite_reads_as_0(self):
+        bad = (float("nan"), float("inf"), float("-inf"), 5.0)
+        # +1 so that a particle a NaN had killed would not pass for a zero
+        self.one("c.numbers0.xyz + 1.0f", (1, 1, 1), numbers=bad)
+        self.one("c.numbers0.www", (5, 5, 5), numbers=bad)
+
+    def test_a_block_that_is_not_kilns_has_no_numbers(self):
+        self.one("c.numbers0.xyz + 1.0f", (1, 1, 1), numbers=(9.0, 9.0, 9.0), magic=False)
+
+    def test_every_particle_has_its_own_index(self):
+        got = self.colours("float3((float)c.index, 0.0f, 0.0f)", n=8)
+        self.assertEqual(sorted(round(c[0]) for c in got), list(range(8)))
+
+    def test_the_examples_in_the_docs_build_and_run(self):
+        doc = (ROOT / "docs/kiln/modding/shaders.md").read_text()
+        examples = [b for b in re.findall(r"```hlsl\n(.*?)```", doc, re.S) if '#include "kiln_hooks_main.hlsl"' in b]
+        self.assertGreaterEqual(len(examples), 2)
+        for source in examples:
+            code, report = hooks.build_and_link(source)
+            self.assertEqual(report["hooks"], ["update", "draw"])
+            w = world(Sim(code), [6.0, 0.8, 0.4])
+            w.set_play(numbers=(1.0, 0.5))
+            for _ in range(10):
+                w.tick()
+                w.check()
+            self.assertEqual(len(w.draws()), 24)
 
 
 @unittest.skipUnless(hooks.HAVE_GLSLANG, "glslangValidator not installed")

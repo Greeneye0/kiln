@@ -55,7 +55,7 @@ OpName %up "kiln_hook_update(struct-KilnSprite;struct-KilnContext;"
 %bool = OpTypeBool
 %Play = OpTypeStruct %v3 %float %float %float %float %float
 %Sprite = OpTypeStruct %v3 %v3 %float %float %float %float %float %uint %bool
-%Ctx = OpTypeStruct %float %float %uint %v3 %v4 %float %v3 %v3 %Play %v4 %v4 %uint
+%Ctx = OpTypeStruct %float %float %uint %v3 %v4 %float %v3 %v3 %Play %v4 %v4 %uint %uint %v3 %v3 %v3 %v4 %v4
 %pS = OpTypePointer Function %Sprite
 %pC = OpTypePointer Function %Ctx
 %pf = OpTypePointer Function %float

@@ -71,10 +71,13 @@ int main(int argc, char** argv) {
         require(cook_mods({second}, policy).materials.empty(), "unreadable original keys fail closed for reskins");
     }
 
-    // Stamping is idempotent and the stamp alone authorises nothing: Kiln's whole sprite with a hook stamp is refused.
-    Bytes restamped = swirl;
+    // Stamping is idempotent and the stamp alone authorises nothing: Kiln's whole sprite with a hook stamp is refused. The sample's
+    // committed module carries an older hook ABI's stamp (it stays good), so the first stamping may write today's.
+    Bytes stamped = swirl;
     std::string sw;
-    require(stamp_module(&restamped, &sw) && restamped == swirl, "restamping changes nothing");
+    require(stamp_module(&stamped, &sw), "a module can be stamped again");
+    Bytes restamped = stamped;
+    require(stamp_module(&restamped, &sw) && restamped == stamped, "restamping changes nothing");
     const ModuleInfo& sprite = starter_module(Module::Sprite);
     Bytes whole(sprite.data, sprite.data + sprite.size);
     require(stamp_module(&whole, &sw), "a whole module can be stamped");

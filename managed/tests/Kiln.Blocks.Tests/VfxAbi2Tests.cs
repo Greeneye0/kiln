@@ -122,7 +122,22 @@ public sealed class VfxAbi2Tests
         Assert.Equal(BitConverter.SingleToUInt32Bits(1f), w[1]);
         Assert.Equal(BitConverter.SingleToUInt32Bits(3f), w[3]);
         Assert.Equal(0x4e4c494bu, w[15]);
-        Assert.Equal(["color", "size", "speed", "brightness", "count"], VfxParameterBlock.Names);
+        Assert.Equal(["color", "size", "speed", "brightness", "count", "number0", "number1", "number2", "number3", "number4", "number5", "number6", "number7"],
+            VfxParameterBlock.Names);
+    }
+
+    [Fact]
+    public void The_effects_numbers_go_after_the_factors_and_take_any_finite_number()
+    {
+        var w = VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["number0"] = -12.5f, ["number7"] = 4000f }, (f, why) => new Exception(f + why));
+        Assert.Equal(BitConverter.SingleToUInt32Bits(-12.5f), w[6]);
+        Assert.Equal(BitConverter.SingleToUInt32Bits(4000f), w[13]);
+        Assert.Equal(0u, w[7]);
+        Assert.Equal(0u, w[5]);    // left free
+        Assert.Equal(0u, w[14]);
+        Assert.Equal(0x4e4c494bu, w[15]);
+        foreach (var (name, value) in new (string, VfxValue)[] { ("number8", 1f), ("number1", "#ffffff"), ("number1", float.NaN), ("number1", float.PositiveInfinity) })
+            Assert.Equal(name, Assert.Throws<Exception>(() => VfxParameterBlock.Of(new Dictionary<string, VfxValue> { [name] = value }, (f, why) => new Exception(f))).Message);
     }
     [Theory]
     [InlineData(float.NaN)]

@@ -38,12 +38,51 @@ to tick), `rng`, `alive`. `KilnContext`: `dt`, `t` (age / life), `origin`, `rota
 per-play parameters, see below), `user0`, `user1` (the block's eight constants), `time` (the game's VFX clock; its unit isn't verified, so use
 `s.age` for anything that needs seconds). `params` is there for Kiln's own code: a hook has no buffer to read it with.
 
+Since 0.2.0-dev.33.28 it also has:
+
+| Member | What it is |
+|---|---|
+| `uint index` | This particle's place among its block's, 0 to `maxCount` - 1. It keeps it while it lives; a later particle takes it over. It is not the order of birth |
+| `float3 cameraPosition` | Where this frame's camera is, world |
+| `float3 cameraForward`, `cameraUp` | Where it looks and which way is up for it, unit length. To its right: `cross(c.cameraUp, c.cameraForward)` |
+| `float4 numbers0`, `numbers1` | The running effect's `number0`..`number3` and `number4`..`number7`: eight numbers of your own, 0 until somebody sets them |
+
+The camera is read from the game's own buffer in this frame, so what turns by it doesn't lag behind a fast flight as a value sent from code does.
+
 Helpers: `kiln_random(s)`, `kiln_random_range(s, a, b)`, `kiln_random_direction(s)`, `kiln_noise(p)` (smooth, -1..1), `kiln_curl(p, time)` (a swirl
 that doesn't bunch particles up), `kiln_rotate(q, v)`. The kit has no curve reader (`kiln_curve` needs the parameter buffer): the block's curves
 arrive already applied in `KilnLook`.
 
 Sources written for the earlier kit (`#include "kiln_particle.hlsl"` ... `#include "kiln_particle_main.hlsl"`) build unchanged: those names now
 point at the hook kit.
+
+### Example: the camera, your own numbers, the particle's index
+```hlsl
+// mods/MyFx/shaders/wake.hlsl
+#include "kiln_hooks.hlsl"
+
+void wake_update(inout KilnSprite s, KilnContext c)
+{
+    // every particle its own direction on a ring: the golden angle spreads any count evenly
+    float turn = c.index * 2.399963f;
+    s.position += float3(cos(turn), 0.0f, sin(turn)) * c.numbers0.y * c.dt;   // number1: how fast the ring opens, m/s
+}
+
+void wake_draw(inout KilnLook l, KilnSprite s, KilnContext c)
+{
+    l.alpha *= saturate(c.numbers0.x);                                        // number0: the strength, 0 until it is set
+    float ahead = dot(s.position - c.cameraPosition, c.cameraForward);
+    l.alpha *= saturate((ahead - 1.0f) * 0.5f);                               // nothing right in front of the eye
+}
+
+#define KILN_UPDATE wake_update
+#define KILN_DRAW wake_draw
+#include "kiln_hooks_main.hlsl"
+```
+```csharp
+var wake = Vfx.PlayAt(block, at, parameters: new VfxParams().Set("number0", 1f).Set("number1", 0.5f));
+Vfx.Set(wake, "number0", speed / 45f);   // on the running one, as often as it changes
+```
 
 ## Build
 ```sh
@@ -117,7 +156,7 @@ and, when it links: `vfx: my-fx: shaders/build/swirl.spv: hooks update, draw lin
 | Why | Fix |
 |---|---|
 | `has no Kiln hook stamp` | Build it with `kiln-vfxcook shader build`, not plain glslang |
-| `was built for hook ABI N, and this Kiln has hook ABI M` | Rebuild with this Kiln's tool. Your HLSL rarely needs a change |
+| `was built for hook ABI N, and this Kiln has hook ABI M` | Rebuild with this Kiln's tool. Your HLSL rarely needs a change. See [hook ABI](#hook-abi) |
 | `is a whole particle module from an older Kiln (kiln-vfx-abi stamp)` | Rebuild: the tool now builds hook modules from the same source |
 | `a pointer to storage class N`, `opcode N ... is outside what a hook module may use`, `capability N`, `an extension` | Only the kit and plain arithmetic: no buffers, textures, barriers or atomics in a hook |
 | `its hooks are N instructions long counting every call (at most 16384)` | Smaller hooks, fewer calls inside calls |
@@ -128,12 +167,18 @@ and, when it links: `vfx: my-fx: shaders/build/swirl.spv: hooks update, draw lin
 The linked module is about 41 KB plus your hooks (the sample's is 48 KB); the first play waits for the driver to compile it (Kiln's own
 sprite, 33 KB, takes 0.08 s on an RTX 3080 Ti).
 
+## Hook ABI
+The number in a module's stamp. It is **2** since 0.2.0-dev.33.28, when `KilnContext` grew at its end. A module built for 1 still links and draws
+as it did: there is nothing to rebuild. The other way round doesn't work: a module built with 33.28's tool doesn't link on 0.2.0-dev.33.27 or
+older, and players there see Kiln's own sprite instead. So rebuild your modules only in a mod version that requires 0.2.0-dev.33.28.
+
 ## Per-play parameters
-Every Kiln VFX, with or without hooks, takes five parameters by name: `color` (a tint; its alpha multiplies alpha), `size`, `speed`,
-`brightness`, `count` (burst and rate), all factors on what the block says (0 to 16). Set them from code (`Vfx.PlayAt(..., parameters: new
+Every Kiln VFX, with or without hooks, takes these parameters by name: `color` (a tint; its alpha multiplies alpha), `size`, `speed`,
+`brightness`, `count` (burst and rate), all factors on what the block says (0 to 16), and since 0.2.0-dev.33.28 `number0` to `number7`: any
+finite number, not clamped, 0 by default, which only your hooks read (a number that isn't finite arrives as 0). Set them from code (`Vfx.PlayAt(..., parameters: new
 VfxParams().Set("color", new Color(64, 160, 255)).Set("size", 2f))`, `Vfx.Set(handle, "brightness", 0.5f)`), or on a block's `vfx` field
 (`{"name": "glow", "parameters": {"color": "#80c0ff"}}`) on a cast, a status or an effect. A hook sees them in `c.play`; Kiln's sprite applies
-them before your `KILN_DRAW` runs.
+them before your `KILN_DRAW` runs. The numbers are in `c.numbers0` and `c.numbers1`, and a change shows at once.
 
 ## Sample
 `mods/samples/ShaderSample`: `swirl` (this page's hooks), `swirl_plain` (the same block on Kiln's sprite alone, to compare) and `swirl_broken`

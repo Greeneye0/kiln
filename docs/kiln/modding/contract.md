@@ -189,8 +189,8 @@ thread unless the value lives on the tick, and answers null or false for "nothin
 per-mod values read as the do wrote them (the calling mod's own entry) unless the docs say the read is the effective
 value of every mod. An event that reports each change (`Markers.Changed`, `Camera.Changed`) helps, but it is no read: a
 mod that comes late must still be able to ask. New API ships its read in the same change. A do whose effect lives only
-inside the game (a live effect's parameter, a sound's volume after fades) gets its read once Kiln can read the engine
-there; until then its docs say there is none. Since 0.2.0-dev.33.23 (the do/get audit: `Permissions.PlayerNode`,
+inside the game gets its read once Kiln can read the engine there; until then its docs say
+there is none. Since 0.2.0-dev.33.23 (the do/get audit: `Permissions.PlayerNode`,
 `Ui.GameHints.Get`, `Hud.Find`, `VfxParams.TryGet`, `GearState.BuffDuration`, `ActionSpeed.GetDefault` and more). The
 dos that shipped before the rule and still have no read are listed in the 0.2.0-dev.33.23 release notes; Kiln 1.0 adds
 their reads.

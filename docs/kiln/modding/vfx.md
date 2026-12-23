@@ -85,13 +85,15 @@ refuses `spinAxis`. It also works for a model particle ([model-presentation.md](
 ### Per-play parameters
 Every Kiln VFX takes `color` (`"#rrggbb"` or `"#rrggbbaa"`: a tint, and its alpha multiplies alpha), `size`, `speed`, `brightness` (particles and
 light) and `count` (burst and rate). They are factors on what the block says, from 0 to 16, and white or 1 when nobody sets them. So one block
-serves a blue frost and a red ember, a small and a large burst:
+serves a blue frost and a red ember, a small and a large burst. Since 0.2.0-dev.33.28 it also takes `number0` to `number7`: any finite number, 0
+when nobody sets it, read by [your own particle code](shaders.md) (Kiln's sprite ignores them):
 ```jsonc
 "statuses": { "glowing": { "name": "Glowing", "seconds": 6, "vfx": { "name": "warm_glow", "parameters": { "color": "#80c0ff", "brightness": 1.5 } } } }
 ```
 ```csharp
 Vfx.PlayAt(burst, at, parameters: new VfxParams().Set("color", new Color(64, 160, 255)).Set("size", 2f).Set("count", 2f));
 Vfx.Set(handle, "brightness", 0.5f);   // on a running one: colour, size and brightness change at once, count and speed for what spawns next
+Vfx.Set(handle, "number0", 0.8f);      // your own: the particle code sees it at once
 ```
 A burst keeps at least one particle at every `count` above 0. What a `count` above 1 adds to a burst comes only as far as the particle's `maxCount`
 has room at that moment; the rest is left out. So give a particle room for the largest count it should take: at count 2, twice as many as
@@ -99,7 +101,7 @@ live at once at count 1, and in a loop one wave more, because the old one goes j
 has room for every count, up to 4096 particles. (In 0.2.0-dev.33.27 and older a burst of one vanished below count 0.5, and particles without room came later as a second wave.)
 
 Every place takes them since 0.2.0-dev.32.37 (a cast, a status, an effect, a delivery, a projectile, a prop: the last two in their template's parameter
-component), and `"tint"` and `"size"` on a reference are short for `color` and `size`. A name or a type that isn't one of the five is an error that names
+component), and `"tint"` and `"size"` on a reference are short for `color` and `size`. A name or a type that isn't one of these is an error that names
 the field. The game's own VFX take their own parameters the same way ([blocks.md](blocks.md#vfx)).
 
 ### Model particles
@@ -196,7 +198,7 @@ A mistake names the block and the field: `my-fx: blocks/x.json: vfx.spark.partic
 **If something goes wrong,** `kiln/config/vfx.json` with `{"enabled": false}` skips mods' VFX before the game can see them, and `"skipMods": ["my-fx"]` skips one mod's.
 
 ## Not yet
-A VFX block's own sound, decals, fog, custom meshes, named parameters of your own (the five above are every Kiln VFX's)
+A VFX block's own sound, decals, fog, custom meshes, parameters under names of your own (the ones above are every Kiln VFX's)
 and surface shaders for models (`docs/re/shaders.md` has the plan).
 
 ## Read it back
@@ -204,3 +206,6 @@ and surface shaders for models (`docs/re/shaders.md` has the plan).
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
 
 - `VfxParams.Set(name, value)` → `VfxParams.TryGet(name, out value)` (new; one overload per type `Set` takes, the last value set under the name) and `VfxParams.Has(name)`.
+- `Vfx.Set(handle, name, value)` and a play's parameters → `Vfx.TryGet(handle, name, out value)` (since 0.2.0-dev.33.28; one overload per type), the value the
+  effect has now, its VFX's default when nobody set it; `Vfx.ParametersOf(handle)` gives the whole block. On a server's handle it reads the last value
+  the server sent. [kiln.vfx](../services/vfx.md#reading-a-parameter-back) says when each reads false.

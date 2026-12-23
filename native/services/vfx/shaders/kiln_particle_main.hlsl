@@ -23,6 +23,13 @@ void cs_main(uint3 id : SV_DispatchThreadID)
     c.params   = p.params;
     c.user0    = float4(kParamF(p.params + KS_USER), kParamF(p.params + KS_USER + 4), kParamF(p.params + KS_USER + 8), kParamF(p.params + KS_USER + 12));
     c.user1    = float4(kParamF(p.params + KS_USER + 16), kParamF(p.params + KS_USER + 20), kParamF(p.params + KS_USER + 24), kParamF(p.params + KS_USER + 28));
+    c.index    = p.id;
+    float4 view = kUpdateF4(KU_CAMERA_ORIENTATION);   // a camera looks along its own +z, +y up (left-handed)
+    c.cameraPosition = kUpdateF3(KU_CAMERA_POSITION);
+    c.cameraForward  = kQuatRotate(view, float3(0.0f, 0.0f, 1.0f));
+    c.cameraUp       = kQuatRotate(view, float3(0.0f, 1.0f, 0.0f));
+    c.numbers0 = kNumbers(p.instance, 0);
+    c.numbers1 = kNumbers(p.instance, 4);
     s.alive    = true;
 
     if (p.tick == 0) {

@@ -649,7 +649,7 @@ Error. `"parameters"` on a `vfx` field that Kiln.Blocks refuses when the block l
 
 Since 0.2.0-dev.32.37 every route takes parameters (a cast, a status, an effect, an area, a delivery, a projectile, a prop): Kiln ships the layouts of
 the game's VFX and writes the block into the game's own data. Refused: an item's look (its template takes no parameter component); on a VFX block of
-the mod, a name that isn't one of its five (`color`, `size`, `speed`, `brightness`, `count`); and, with the catalog, a name or a type the game VFX
+the mod, a name it doesn't have (it has `color`, `size`, `speed`, `brightness`, `count` and, since 0.2.0-dev.33.28, `number0` to `number7`); and, with the catalog, a name or a type the game VFX
 doesn't have. The value's form decides the type: a number is a float (`3` too), `{"int": 7}` an int, `[x, y, z]` a float3, `"#rrggbb"` or
 `"#rrggbbaa"` a colour (a whole number also fits an unsigned or float parameter, and a true-or-false one as 0 or 1). Also refused: a `tint` on a game VFX
 with no colour, a `size` on one with no `scaleMultiplier`, `scale` or `size`, and any of the three on a VFX that takes a model, a mesh or a joint

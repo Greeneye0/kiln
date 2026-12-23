@@ -238,6 +238,17 @@ default `#ff00ffff`) is one burst emitter whose particles keep their own `color`
 start, its burst showed the default magenta in a client **[rt]**. So kiln.vfx writes the values a VFX describes into `FxParams` (the
 block, then `has` = 1) and keeps `VfxSetParameter` for later changes.
 
+**Reading it back (0.2.0-dev.33.28)** **[static]**. Only Kiln's own `VfxSetParameter` calls write the block of an instance Kiln played (call graph on
+27410447: the setter's callers are the render layer's wrappers, reached from the FxController's parameter wrappers on handles the
+game made, from `FxStart`/`FxUpdate` for targeted entries only, which Kiln never makes, and from one system with an instance of its
+own). An instance's block is the 64 bytes at its slot+0x74; `VfxCreateInstance` fills them from the start block when `has` is set, else
+from the resource's defaults (res+0x74). So kiln.vfx keeps its own copy (the start block, then each later value the layout accepts)
+and `Vfx.TryGet`/`Vfx.ParametersOf` read that copy, with no signature. A new instance the FxController makes for an entry starts
+from the entry's start block again; kiln.vfx sends its later values to it (`fresh` in `update()`, since 0.2.0-dev.33.24). A read of the game's own
+block (`[scene+0x50] + (instance & 0xffff) * 0xc0 + 0x74`, the generation at +0x8 checked first; the same offsets on the seven client
+builds 26404966 to 27410447) is the cross-check, not shipped. [kiln.vfx](../kiln/services/vfx.md#reading-a-parameter-back)
+has the API.
+
 ### 2.7 Textures a VFX names **[data]**
 All 145 are `bindless`, untiled, BC7 (131) or BC5 (14), with `content` category 4010512636, `bundleId` 0, `sortKey` 0 and channel mapping Identity. 136 are Texture2D,
 9 Texture3D. The blob holds the mip chain, largest level first. `mipChainContentRanges` has one range per level with more than 4 KiB left to the end of the blob, each

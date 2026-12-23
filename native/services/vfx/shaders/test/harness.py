@@ -31,7 +31,8 @@ COUNTERS = (0, 2)
 # VfxUpdateBuffer
 KU = dict(time_step=0x004, split=0x008, emitter_count=0x220, cap=0x224, cap_unlit=0x228, cap_lit=0x22c, cap_shaded=0x230,
           count=0x234, count_unlit=0x238, count_lit=0x23c, count_shaded=0x240, light_cap=0x25c, light_count=0x260,
-          exposure_correction=0x288, camera_position=0x294, camera_world=0x2a4, camera_orientation=0x2d0, frustum=0x2e0)
+          exposure_correction=0x288, camera_position=0x294, camera_world=0x2a4, camera_orientation=0x2d0, frustum=0x2e0,
+          wind_direction=0x2b4, sun_direction=0x330)
 
 # TransparentInstanceData
 TI = dict(indexCount=0x00, instanceCount=0x04, indexOffset=0x08, vertexOffset=0x0c, instanceOffset=0x10, meshIndex=0x14,
@@ -231,7 +232,15 @@ class World:
             for i, v in enumerate(scale):
                 inst.put_f32(base + 32 + i * 4, v)
 
-    def set_play(self, color=None, size=1.0, speed=1.0, brightness=1.0, count=1.0, magic=True, slot=0):
+    def set_frame(self, camera_position=None, camera_orientation=None, wind=None, sun=None):
+        """What the game writes per frame in its VfxUpdateBuffer: the camera and the sky."""
+        up = self.buf[UPDATE]
+        for key, value in (("camera_position", camera_position), ("camera_orientation", camera_orientation),
+                           ("wind_direction", wind), ("sun_direction", sun)):
+            for i, v in enumerate(value or []):
+                up.put_f32(KU[key] + 4 * i, v)
+
+    def set_play(self, color=None, size=1.0, speed=1.0, brightness=1.0, count=1.0, magic=True, slot=0, numbers=()):
         """The per-play parameters (KX_*) of an instance, as the game copies a start block or Kiln's defaults into it."""
         inst = self.buf[INSTANCES]
         base = 128 * slot + P["KX_BASE"]
@@ -241,6 +250,8 @@ class World:
         inst.put_f32(base + P["KX_SPEED"], speed)
         inst.put_f32(base + P["KX_BRIGHTNESS"], brightness)
         inst.put_f32(base + P["KX_COUNT"], count)
+        for i, v in enumerate(numbers):
+            inst.put_f32(base + P["KX_NUMBERS"] + 4 * i, v)
         inst.put_u32(base + P["KX_MAGIC"], 0x4E4C494B if magic else 0)
 
     def assign_instance(self, chunk_index, slot):

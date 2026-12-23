@@ -283,6 +283,23 @@ fn block_generated_items_keep_profile_dependency_checks() {
 
 // ------------------------------------------------------------------------------------------- cross-checks ----
 
+/// A VFX block of the mod takes Kiln's play settings and, since 0.2.0-dev.33.28, `number0` to `number7`; anything else is KL321.
+#[test]
+fn a_vfx_blocks_numbers_are_parameters() {
+    let dir = tmp("vfx-numbers");
+    lint_as(&dir, "kiln.mod.json", r#"{ "id": "fx", "version": "1.0.0", "apiVersion": "0.2", "license": "MIT" }"#);
+    let blocks = |parameters: &str| {
+        format!(r##"{{ "format": 1, "vfx": {{ "spark": {{ "particles": [ {{ "burst": 1 }} ] }} }},
+  "statuses": {{ "s": {{ "name": "S", "seconds": 1, "vfx": {{ "name": "spark", "parameters": {parameters} }} }} }} }}"##)
+    };
+    let r = lint_as(&dir, "blocks/a.json", &blocks(r##"{ "color": "#ffffff", "number0": 2.5, "number7": -40 }"##));
+    assert!(codes_of(&r, "KL321").is_empty(), "{}", r.to_text());
+    let r = lint_as(&dir, "blocks/a.json", &blocks(r#"{ "number8": 1 }"#));
+    let found = codes_of(&r, "KL321");
+    assert_eq!(found.len(), 1, "{}", r.to_text());
+    assert!(found[0].2.ends_with("it has color, size, speed, brightness, count and number0 to number7"), "{}", found[0].2);
+}
+
 fn tmp(name: &str) -> PathBuf {
     let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join("lint").join(name);
     let _ = std::fs::remove_dir_all(&d);

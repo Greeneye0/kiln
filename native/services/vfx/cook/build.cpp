@@ -214,10 +214,14 @@ const std::vector<PlayParameter>& play_parameters() {
             for (; *s; ++s) h = (h ^ static_cast<uint8_t>(*s)) * 0x01000193u;
             return h;
         };
+        static_assert(KX_NUMBER_COUNT == 8);
         return std::vector<PlayParameter>{
             {"color", fnv("color"), kParamColor, KX_COLOR, 4},       {"size", fnv("size"), kParamFloat, KX_SIZE, 4},
             {"speed", fnv("speed"), kParamFloat, KX_SPEED, 4},       {"brightness", fnv("brightness"), kParamFloat, KX_BRIGHTNESS, 4},
             {"count", fnv("count"), kParamFloat, KX_COUNT, 4},
+#define KX_NUMBER(n) {"number" #n, fnv("number" #n), kParamFloat, KX_NUMBERS + 4 * n, 4}
+            KX_NUMBER(0), KX_NUMBER(1), KX_NUMBER(2), KX_NUMBER(3), KX_NUMBER(4), KX_NUMBER(5), KX_NUMBER(6), KX_NUMBER(7),
+#undef KX_NUMBER
         };
     }();
     return list;

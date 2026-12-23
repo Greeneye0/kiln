@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Mirror of native/core/abi/services/kiln_vfx.h (kiln.vfx v1). Layouts are checked by size at run time; the members appended
-// in 0.2.0-dev.29 (the resource budget) and 0.2.0-dev.32.12 (move) each by the header's size before they are called.
+// in 0.2.0-dev.29 (the resource budget), 0.2.0-dev.32.12 (move) and 0.2.0-dev.33.28 (get_param, get_block) each by the header's size before
+// they are called.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -109,6 +110,38 @@ internal static unsafe partial class VfxNative
         }
     }
 
+    /// <summary>The table with the parameter reads, appended in 0.2.0-dev.33.28 (kiln_vfx.h: get_param, get_block), each used only when the
+    /// header's size covers it (<see cref="GetParamFn"/>, <see cref="GetBlockFn"/>).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ReadTable
+    {
+        public MoveTable Move;
+        public delegate* unmanaged[Cdecl]<uint, uint, uint, void*, nuint, int> GetParam;
+        public delegate* unmanaged[Cdecl]<uint, uint*, int> GetBlock;
+    }
+
+    /// <summary>kiln.vfx's get_param (since 0.2.0-dev.33.28), or null: no kiln.vfx here, or one older than that.</summary>
+    public static delegate* unmanaged[Cdecl]<uint, uint, uint, void*, nuint, int> GetParamFn
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < (uint)((int)Marshal.OffsetOf<ReadTable>(nameof(ReadTable.GetParam)) + sizeof(nint))) return null;
+            return ((ReadTable*)t)->GetParam;
+        }
+    }
+
+    /// <summary>kiln.vfx's get_block (since 0.2.0-dev.33.28), or null: no kiln.vfx here, or one older than that.</summary>
+    public static delegate* unmanaged[Cdecl]<uint, uint*, int> GetBlockFn
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < (uint)((int)Marshal.OffsetOf<ReadTable>(nameof(ReadTable.GetBlock)) + sizeof(nint))) return null;
+            return ((ReadTable*)t)->GetBlock;
+        }
+    }
+
     /// <summary>The most bytes a define or receipt report takes (the native side asks for this much before it does anything).</summary>
     public const int AnswerReport = 4096;
 
@@ -157,7 +190,7 @@ internal static unsafe partial class VfxNative
     {
         // fail loudly in development when the mirror drifts from the C header
         global::System.Diagnostics.Debug.Assert(sizeof(Play) == 128 && sizeof(Info) == 88 && sizeof(Status) == 64 && sizeof(Table) == 112 &&
-                                                sizeof(BudgetTable) == 136 && sizeof(MoveTable) == 144);
+                                                sizeof(BudgetTable) == 136 && sizeof(MoveTable) == 144 && sizeof(ReadTable) == 160);
     }
 
     /// <summary>The builder's answer to a definition from code (docs/kiln/services/vfx-cook.md), or null when kiln.vfx isn't here.</summary>
