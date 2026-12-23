@@ -441,18 +441,105 @@ fn the_server_folder_as_save_folder_is_never_moved() {
     s.assert_refused(&name, &["not a folder of its own", "nothing was changed"]);
 }
 
-/// tar stores a linked save folder as the link: such a tarball holds no world.
+/// What `tar -tvzf` lists of the backup `name`, one line each.
+#[cfg(unix)]
+fn listing(s: &Server, name: &str) -> Vec<String> {
+    let out = crate::hostenv::command("tar").arg("-tvzf").arg(s.backups().join(name)).output().unwrap();
+    assert!(out.status.success());
+    String::from_utf8_lossy(&out.stdout).lines().map(str::to_owned).collect()
+}
+
+/// Makes `rel` of the server a link to a new folder outside it, and returns that folder.
+#[cfg(unix)]
+fn linked(s: &Server, rel: &str) -> PathBuf {
+    let elsewhere = s.root.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::create_dir_all(s.dir.join(rel).parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, s.dir.join(rel)).unwrap();
+    elsewhere
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_save_folder_is_backed_up_whole_and_stays_a_link() {
+    let s = Server::empty();
+    let elsewhere = linked(&s, "savegame");
+    s.put(SAVE, b"world of the backup");
+    s.put(ADMIN, b"admin settings");
+    let name = s.backup();
+    assert!(listing(&s, &name).iter().any(|l| l.starts_with('-') && l.ends_with(SAVE)), "{:?}", listing(&s, &name));
+    s.put(SAVE, b"world of today");
+    s.put("savegame/3ad85aea-1", b"a slot the backup lacks");
+    let today = |dir: &Path| {
+        assert_eq!(std::fs::read(dir.join("3ad85aea")).unwrap(), b"world of today");
+        assert_eq!(std::fs::read(dir.join("3ad85aea-1")).unwrap(), b"a slot the backup lacks");
+    };
+    // the second round, and the restore after it, as it mostly is with a linked folder: on another disk
+    for cross_disk in [false, true] {
+        CROSS_DISK.set(cross_disk);
+        FAIL_PLACING.set(Some(SAVE.into()));
+        s.assert_refused(&name, &["everything was put back"]);
+        today(&elsewhere);
+    }
+    FAIL_PLACING.set(None);
+    s.restore(&name).0.unwrap();
+    assert_eq!(std::fs::read_link(s.dir.join("savegame")).unwrap(), elsewhere);
+    assert_eq!(std::fs::read(elsewhere.join("3ad85aea")).unwrap(), b"world of the backup");
+    assert!(!elsewhere.join("3ad85aea-1").exists());
+    // the files themselves are kept, not the link to where the backup's now are
+    let kept = s.kept();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert!(real_dir(&kept[0].join("savegame")));
+    today(&kept[0].join("savegame"));
+    s.assert_no_staging();
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_kiln_folders_are_backed_up_whole_and_stay_links() {
+    for link in ["kiln/data", "kiln"] {
+        let s = Server::empty();
+        let elsewhere = linked(&s, link);
+        s.put(SAVE, b"world of the backup");
+        s.put(WORLD, b"records of the backup");
+        s.put(ADMIN, b"admin settings of the backup");
+        let name = s.backup();
+        assert!(listing(&s, &name).iter().any(|l| l.starts_with('-') && l.ends_with(WORLD)), "{:?}", listing(&s, &name));
+        s.put(WORLD, b"records of today");
+        s.put(ADMIN, b"admin settings of today");
+        s.restore(&name).0.unwrap();
+        assert_eq!(std::fs::read_link(s.dir.join(link)).unwrap(), elsewhere, "{link}");
+        assert_eq!(s.get(WORLD), b"records of the backup");
+        assert_eq!(s.get(ADMIN), b"admin settings of the backup");
+        let kept = s.kept();
+        assert_eq!(std::fs::read(kept[0].join("kiln-data/worlds/3ad85aea/7/world.json")).unwrap(), b"records of today");
+    }
+}
+
+/// With no linked folder a backup is made as before: a link among its files stays a link.
+#[cfg(unix)]
+#[test]
+fn links_are_only_followed_when_a_backed_up_folder_is_one() {
+    let s = Server::new();
+    std::os::unix::fs::symlink("chests.json", s.dir.join("kiln/data/chestmod/latest.json")).unwrap();
+    let name = s.backup();
+    assert!(listing(&s, &name).iter().any(|l| l.starts_with('l') && l.contains("latest.json")), "{:?}", listing(&s, &name));
+}
+
+/// Backups made of a linked save folder before links were followed hold the link, and no world.
 #[cfg(unix)]
 #[test]
 fn a_tarball_that_holds_only_a_link_to_the_save_is_refused() {
     let s = Server::empty();
-    let elsewhere = s.root.join("elsewhere");
-    std::fs::create_dir_all(&elsewhere).unwrap();
-    std::fs::write(elsewhere.join("3ad85aea"), b"world").unwrap();
-    std::os::unix::fs::symlink(&elsewhere, s.dir.join("savegame")).unwrap();
+    linked(&s, "savegame");
+    s.put(SAVE, b"world");
     s.put(ADMIN, b"admin settings");
-    let name = s.backup();
-    s.assert_refused(&name, &["only a link", "nothing was changed"]);
+    let name = "local-savegame-20261201-120000.tar.gz";
+    std::fs::create_dir_all(s.backups()).unwrap();
+    let made = crate::hostenv::command("tar").arg("-czf").arg(s.backups().join(name)).arg("-C").arg(&s.dir)
+        .args(["savegame", "kiln/data"]).status().unwrap();
+    assert!(made.success());
+    s.assert_refused(name, &["only a link", "nothing was changed"]);
 }
 
 /// A Kiln.Saves backup as the service writes it: the world file, its records, and backup.json with every file.

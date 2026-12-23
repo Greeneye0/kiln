@@ -253,6 +253,11 @@ pub(super) fn tarball(instance: &ServerInstance, save: &Path, for_reset: bool, p
     if !for_reset {
         args.push("--exclude=*.tmp-*".into());
     }
+    // tar stores a link as the link, so a linked save folder or kiln/data would leave the world out. Links are followed
+    // then and only then: every other backup is made as before (a linked `kiln` is only passed through).
+    if is_link(save) || is_link(&server.join("kiln/data")) {
+        args.push("-h".into());
+    }
     args.extend(["-C".into(), parent.into(), base.into()]);
     if server.join("kiln/data").is_dir() {
         args.extend(["-C".into(), server.into(), Path::new("kiln").join("data").into()]);
@@ -376,9 +381,9 @@ enum Did {
 
 /// Restores `source` over the stopped server. The whole backup is unpacked into a staging folder in the server folder
 /// first; a failure up to there changes nothing. Then what the backup brings is swapped in ([`swap_in`]): the save
-/// folder as a whole, `kiln/data/worlds` as a whole with it (also when the backup holds none), of the rest of
-/// `kiln/data` what the backup has (the server's other files stay). All of it, or everything is put back. Returns what
-/// to say after "restored <name>".
+/// folder as a whole (a linked one stays a link, its contents are exchanged), `kiln/data/worlds` as a whole with it
+/// (also when the backup holds none), of the rest of `kiln/data` what the backup has (the server's other files stay).
+/// All of it, or everything is put back. Returns what to say after "restored <name>".
 fn restore_over(server: &Path, save: &Path, backups: &Path, id: &str, source: &Source, stopped: &dyn Fn() -> Result<()>,
                 progress: &mut dyn Progress) -> Result<String> {
     let unchanged = |e: Error| Error::new(e.code, format!("{}; nothing was changed", e.message));
@@ -419,6 +424,11 @@ fn restore_over(server: &Path, save: &Path, backups: &Path, id: &str, source: &S
     // copies of the backup only: what was replaced is in `aside`
     let _ = std::fs::remove_dir_all(&staging);
     done
+}
+
+/// A link (on Windows a junction too). A trailing slash would be followed, so it is dropped first.
+fn is_link(p: &Path) -> bool {
+    crate::util::clean(p).symlink_metadata().is_ok_and(|m| m.file_type().is_symlink())
 }
 
 /// A folder itself, not a link to one.
@@ -571,7 +581,18 @@ fn plan(server: &Path, save: &Path, parts: &Unpacked, aside: &Path) -> Result<Ve
         swaps.push(records(None));
     }
     if let Some(staged) = &parts.save {
-        swaps.push(Swap { staged: Some(staged.clone()), live: save.to_path_buf(), aside: aside.join("savegame") });
+        let old_save = aside.join("savegame");
+        if is_link(save) && save.is_dir() {
+            // a linked save folder stays a link: today's files leave the folder it leads to, then the backup's arrive
+            for e in entries(save)? {
+                swaps.push(Swap { staged: None, live: e.path(), aside: old_save.join(e.file_name()) });
+            }
+            for e in entries(staged)? {
+                swaps.push(Swap { staged: Some(e.path()), live: save.join(e.file_name()), aside: old_save.join(e.file_name()) });
+            }
+        } else {
+            swaps.push(Swap { staged: Some(staged.clone()), live: save.to_path_buf(), aside: old_save });
+        }
     }
     if worlds.is_some() {
         swaps.push(records(worlds));
