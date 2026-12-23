@@ -287,6 +287,10 @@ with the same name is preserved. Source paths, including symbolic links, must st
   Sound.PlayAt(boom, position);
   ```
   - `Sound.Play2D`, `PlayOn(entity)` and `PlayMusic` work the same way.
+  - A playing sound takes a new volume, pitch and place (`SetVolume`, `SetPitch`, `SetPosition`). For a loop on a
+    creature that others hear, played by server code, use `Sound.PlayLoopOn` (docs/kiln/services/audio.md).
+  - `Audio.OnGameSound` reports every sound the **game** starts, with whose it is, and lets a client mod change its
+    volume: one creature's one sound quieter or silent, without copying its animation clips.
   - `Voiceover.Play(VoiceoverId.Named(Context, "hello"), npc)` plays a dialogue line; `Voiceover.Narrate(...)` plays
     narration.
 - **Overrides** apply wherever the game plays the vanilla cue. Put them in assets.json (boot) so the game never

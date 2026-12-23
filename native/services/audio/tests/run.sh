@@ -8,19 +8,19 @@ out=${KILN_OUT:?set KILN_OUT}/audio-host-test
 mkdir -p "$out"
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/stubs" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
-    "$here/retire_test.cpp" "$here/vibration_test.cpp" -o "$out/retire_test"
+    "$here/retire_test.cpp" "$here/vibration_test.cpp" "$here/game_sounds_test.cpp" -o "$out/retire_test"
 "$out/retire_test"
 # voice-over and narration against a model of the game's voice-over manager
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/stubs" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
-    "$here/voice_manager_test.cpp" "$here/vibration_test.cpp" -o "$out/voice_manager_test"
+    "$here/voice_manager_test.cpp" "$here/vibration_test.cpp" "$here/game_sounds_test.cpp" -o "$out/voice_manager_test"
 "$out/voice_manager_test"
 # the SoundStart probe's window and KILN_AUDIO_PROBE (audio.h)
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/stubs" -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/probe_window_test.cpp" -o "$out/probe_window_test"
 "$out/probe_window_test"
-# kiln.audio's own volume fades, on an injected fade clock (since 0.2.0-dev.33.24)
+# kiln.audio's own volume fades and the volume read, on an injected fade clock (since 0.2.0-dev.33.28)
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/stubs" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
-    "$here/fade_test.cpp" "$here/vibration_test.cpp" -o "$out/fade_test"
+    "$here/fade_test.cpp" "$here/vibration_test.cpp" "$here/game_sounds_test.cpp" -o "$out/fade_test"
 "$out/fade_test"

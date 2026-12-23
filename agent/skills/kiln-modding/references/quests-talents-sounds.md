@@ -232,8 +232,15 @@ Npcs.Topics(npc).Set(new NpcTopic("feed", "Here, have some bread.") // rows afte
 ```
 - Sources: WAV, FLAC, Ogg, MP3, any rate. 3D sounds mono. 1 s or less starts at once.
 - Overrides: `inputs` + `"guid": "@input"`, `"mode": "override"`. Voice slots: en, de, fr, es, zh; others use English; empty is silent.
-- C#: `SoundId.Named(Context, "boom")`, `Sound.Play2D/PlayAt/PlayOn/PlayMusic/Stop/SetVolume`,
+- C#: `SoundId.Named(Context, "boom")`, `Sound.Play2D/PlayAt/PlayOn/PlayMusic/Stop/SetVolume/SetPosition`,
   `Voiceover.Play(VoiceoverId.Named(Context, "hello"), speaker)`, `Voiceover.Narrate`. Any thread. Server calls relay to Kiln clients.
+- `Sound.VolumeOf(h)` (0.2.0-dev.33.28+) reads the volume Kiln last set, mid-fade too (server: the last value sent); null when the
+  sound isn't live. Fades of `SetVolume` and `PlayMusic` are linear and stepped by Kiln (instant before 0.2.0-dev.33.24).
+- `Sound.SetPitch(h, pitch, fade)` / `PitchOf(h)` (0.2.0-dev.33.28+): playback speed, 1 = as recorded (replaces the cue's
+  own). `Sound.PlayLoopOn(cue, entity, volume, radius)` (same version, server code): a loop on a creature that clients who
+  come near later hear too; it ends on `Stop`, when the entity is gone and with the mod.
+- `Audio.OnGameSound(e => ...)` (0.2.0-dev.33.28+, client only): every sound the game is about to start, with `e.Entity`
+  (whose), `e.Sound` (cue), `e.FromAnimation`; set `e.Volume` (0 silences). Decide at once, no game calls.
 - `Sound.Replace` isn't any-thread: call it from `Client.Post` or mod code.
 - The game's vibration sounds (dev.32.37+, mod API 0.2.56, client only): Enshrouded vibrates a pad by sending some sounds
   (412 of 7,019 containers) to a "gamepad vibration" output PC never creates. `Audio.OnGamepadVibration(e => PadRumble.Play(

@@ -10,7 +10,7 @@ From mod API 0.2.64, both C# views and the native registry also list [community 
 - C ABI service: `kiln.gate.functions` (`kiln_gate_functions.h`)
 - C++20 typed bindings: `game_functions/<area>.g.h` or `game_functions.g.h` (`namespace kiln::gate::functions`)
 - C#: `Kiln.GameFunctions` (Kiln.Hooks) and `Registries.GameFunctions` (Kiln.Registry)
-- Listed: the service and advanced tiers (314 functions). Internal-tier functions are Kiln's own and are not listed.
+- Listed: the service and advanced tiers (319 functions). Internal-tier functions are Kiln's own and are not listed.
 
 How to read it: **Stages** are the ways a mod may use a function (call it; observe, before, after, cancel or override its entry). **Thread** is the game thread it runs on. **Arguments** give each argument's zero-based position, the accessor that reads it from a hooked call (`ArgInt`, `ArgF32`, `ArgF64`) and its kind. A tap's **write_mask** is the set it may change, as `GameFunctionTapInfo.WriteMask` reports it; 0 means observe only.
 
@@ -203,6 +203,11 @@ A before that cancels (where the function allows it) skips the rest of the befor
 | `audio.voiceoverSetPosition` | Audio: Voiceover Set Position | client | clientMain | service | call | `audio.voiceover` | - |
 | `audio.voiceoverUpdate` | Audio: Voiceover Update | client | clientMain | service | observe, before, after | `-` | - |
 | `audio.voiceoverLorePush` | Audio: Voiceover Lore Push | client | clientMain | service | call | `audio.narration` | - |
+| `audio.voiceSetPitch` | Audio: Voice Set Pitch | client | clientMain | service | call | `audio.pitch` | - |
+| `audio.instanceLookup` | Audio: Instance Lookup | client | clientMain | service | call | `audio.play` | - |
+| `audio.fxSoundAt` | Audio: FX Sound At A Place | client | clientMain | service | before, after | `audio.game_sounds` | - |
+| `audio.fxSoundAttached` | Audio: FX Sound On An Entity | client | clientMain | service | before, after | `audio.game_sounds` | - |
+| `audio.clipEvents` | Audio: Animation Notifier Events | client | clientMain | service | before, after | `audio.game_sounds` | - |
 | `audio.soundPlay` | Audio: Sound Play | client | clientMain | service | observe | `-` | vibration |
 | `chat.markSent` | Chat: Mark Sent | both | serverTick | service | call | `chat.send` | - |
 | `gameplay.placeBlueprint` | Gameplay: Place Blueprint | both | jobWorker | service | observe, before, after, cancel, override | `-` | placeBlueprintMaterial |
@@ -2410,6 +2415,61 @@ Game function.
 - Tier: service; capability: `audio.narration`
 - Stages: call
 - Arguments: 0 `voManager`: pointer (ArgInt), 1 `guid`: pointer (ArgInt), 2 `nameTag`: u32 (ArgInt), 3 `descTag`: u32 (ArgInt), 4 `version`: u16 (ArgInt)
+- Returns: nothing
+
+### `audio.voiceSetPitch`
+
+Sets the playback speed of one playing voice (1 = as recorded).
+
+- Stable id: `0x00360298`
+- Side and thread: client, clientMain
+- Tier: service; capability: `audio.pitch`
+- Stages: call
+- Arguments: 0 `soundSystem`: pointer (ArgInt), 1 `voice`: u32 (ArgInt), 2 `pitch`: f32 (ArgF32)
+- Returns: nothing
+
+### `audio.instanceLookup`
+
+Finds a sound instance by its id (null when it has ended).
+
+- Stable id: `0x00360299`
+- Side and thread: client, clientMain
+- Tier: service; capability: `audio.play`
+- Stages: call
+- Arguments: 0 `soundSystem`: pointer (ArgInt), 1 `instance`: u32 (ArgInt)
+- Returns: pointer
+
+### `audio.fxSoundAt`
+
+Starts a game sound at a place (returns the FX handle). The first field of params is the entity whose sound it is.
+
+- Stable id: `0x0036029a`
+- Side and thread: client, clientMain
+- Tier: service; capability: `audio.game_sounds`
+- Stages: before, after
+- Arguments: 0 `fxController`: u64 (ArgInt), 1 `guid`: pointer (ArgInt), 2 `now`: s64 (ArgInt), 3 `position`: pointer (ArgInt), 4 `params`: pointer (ArgInt), 5 `timing`: pointer (ArgInt)
+- Returns: u32
+
+### `audio.fxSoundAttached`
+
+Starts a game sound that moves with an entity (returns the FX handle). The first field of attach is that entity.
+
+- Stable id: `0x0036029b`
+- Side and thread: client, clientMain
+- Tier: service; capability: `audio.game_sounds`
+- Stages: before, after
+- Arguments: 0 `fxController`: u64 (ArgInt), 1 `source`: u32 (ArgInt), 2 `guid`: pointer (ArgInt), 3 `now`: s64 (ArgInt), 4 `attach`: pointer (ArgInt), 5 `params`: pointer (ArgInt), 6 `timing`: pointer (ArgInt)
+- Returns: u32
+
+### `audio.clipEvents`
+
+The update that plays what animation events ask for (sounds, effects): a sound started inside it is an animation's.
+
+- Stable id: `0x0036029c`
+- Side and thread: client, clientMain
+- Tier: service; capability: `audio.game_sounds`
+- Stages: before, after
+- Arguments: 0 `context`: pointer (ArgInt)
 - Returns: nothing
 
 ### `audio.soundPlay`

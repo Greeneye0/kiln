@@ -39,6 +39,9 @@ std::atomic<uint64_t> g_probe_first_ms{0};
 
 namespace {
 
+// Where an instance keeps its voices' ids: the main one and two more (the pad's), as SoundSetPosition reads them.
+int64_t g_voice_at[3] = {-1, -1, -1};
+
 struct HaveFns {
     bool vo_request = false;
     bool vo_set_position = false;
@@ -97,6 +100,22 @@ bool seh_volume(void* sys, uint32_t inst, float v, int64_t fade) {
 }
 bool seh_position(void* sys, uint32_t inst, const int64_t* pos) {
     return gf::audio::soundSetPosition::call(g_owner, sys, inst, const_cast<int64_t*>(pos)).ok();
+}
+// The game keeps one pitch per voice and its setter takes the voice's id, so the instance is looked up first (the same
+// lookup SoundSetVolume does). No voice yet: the take still loads.
+bool seh_pitch(void* sys, uint32_t inst, float pitch) {
+    auto r = gf::audio::instanceLookup::call(g_owner, sys, inst);
+    const auto* at = r.ok() ? static_cast<const uint8_t*>(r.value) : nullptr;
+    if (!at) return false;
+    uint32_t voice[3] = {};
+    __try {
+        for (int i = 0; i < 3; ++i) std::memcpy(&voice[i], at + g_voice_at[i], sizeof(uint32_t));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    bool any = false;
+    for (const uint32_t id : voice) any = (id && gf::audio::voiceSetPitch::call(g_owner, sys, id, pitch).ok()) || any;
+    return any;
 }
 bool seh_playing(void* sys, uint32_t inst, bool* out) {
     auto r = gf::audio::soundIsPlaying::call(g_owner, sys, inst);
@@ -265,6 +284,12 @@ bool game_init() {
         KA_W("audio: GetEntityTransform missing: PlayOn (follow an entity) plays at the start position only");
     }
 
+    // set_pitch: the game's per-voice pitch setter, which its own code never calls.
+    H.pitch = feat("audio.pitch") && gf::audio::voiceSetPitch::is_resolved() && gf::audio::instanceLookup::is_resolved() &&
+              cst("audio/inst.voice", &g_voice_at[0]) && cst("audio/inst.voice2", &g_voice_at[1]) &&
+              cst("audio/inst.voice3", &g_voice_at[2]);
+    if (!H.pitch) KA_W("audio: feature audio.pitch is off: Sound.SetPitch unavailable");
+
     // Voice-over manager (dialogue channel) and the lore queue (narration).
     const bool vo = feat("audio.voiceover") && gf::audio::voiceoverRequest::is_resolved() &&
                     gf::audio::voiceoverSetPosition::is_resolved() && gf::audio::voiceoverUpdate::is_resolved() &&
@@ -305,6 +330,7 @@ bool game_init() {
     }
     if (H.voiceover && !H.narration) KA_W("audio: feature audio.narration is off: Voiceover.Narrate unavailable");
     vibration_init();  // the game's vibration sounds (kiln#251): hooked only while someone listens
+    game_sounds_init();  // the game's own sound starts: hooked only while someone listens
     return true;
 }
 
@@ -325,6 +351,10 @@ bool g_sound_set_volume(uint32_t instance, float volume, int64_t fade_ns) {
 bool g_sound_set_position(uint32_t instance, const int64_t pos[3]) {
     const uintptr_t sys = g_sys.load(std::memory_order_acquire);
     return sys && instance && seh_position(reinterpret_cast<void*>(sys), instance, pos);
+}
+bool g_sound_set_pitch(uint32_t instance, float pitch) {
+    const uintptr_t sys = g_sys.load(std::memory_order_acquire);
+    return H.pitch && sys && instance && seh_pitch(reinterpret_cast<void*>(sys), instance, pitch);
 }
 bool g_sound_is_playing(uint32_t instance, bool* out) {
     const uintptr_t sys = g_sys.load(std::memory_order_acquire);
