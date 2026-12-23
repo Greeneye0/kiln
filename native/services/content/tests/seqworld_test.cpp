@@ -25,7 +25,7 @@ uint64_t store_failed_flush_revision() { return 0; }
 const KilnApi* g_api = nullptr;
 StoreMutex mu;
 StoreMutex& store_mutex() { return mu; }
-bool rd(uintptr_t p, void* out, size_t n) { if (!p) return false; std::memcpy(out, reinterpret_cast<void*>(p), n); return true; }
+bool rd(uintptr_t p, void* out, size_t n) { if (p < 0x1000) return false; std::memcpy(out, reinterpret_cast<void*>(p), n); return true; }
 uint32_t fnv1a(const void* p, size_t n) { uint32_t h=2166136261u; for(size_t i=0;i<n;i++) h=(h^static_cast<const uint8_t*>(p)[i])*16777619u; return h; }
 std::string guid_text(const uint8_t* g) { char s[3]; std::snprintf(s, sizeof s, "%02x", g[0]); return s; }
 std::string owner_label(KilnOwner) { return "mod test"; }
@@ -189,13 +189,23 @@ int main() {
     slot_of() = reinterpret_cast<uintptr_t>(again);
     late.sequence_failures.clear();
     if (!ensure_seq(late, 2) || slot_of() != reinterpret_cast<uintptr_t>(mine)) throw std::runtime_error("a sequence defined again kept its old resource");
+    // What the map holds cannot be read: nothing says it is another sequence's, so the mod's is put there, as before.
+    slot_of() = 0x20;
+    late.worlds.erase(2);
+    if (!ensure_seq(late, 2) || slot_of() != reinterpret_cast<uintptr_t>(mine)) throw std::runtime_error("an unreadable holder counted as another sequence");
     // The store's entry of the id is another sequence: said before anything is made for it; its own is no clash.
     registry.entries.back().id = late_id;
     Def fresh; fresh.section = KILN_GD_SEQUENCES; fresh.name = "fresh"; fresh.guid[0] = 0x77;
-    const std::string clash = sequence_store_clash(fresh, registry);
+    const std::string clash = store_clash(fresh, registry);
     if (clash.find("sequence fresh (77)") == std::string::npos || clash.find("sequence games-own's (21)") == std::string::npos)
         throw std::runtime_error("the store's clash does not name both: " + clash);
     std::memcpy(registry.entries.back().guid, fresh.guid, 16);
-    if (!sequence_store_clash(fresh, registry).empty()) throw std::runtime_error("a sequence's own entry counted as a clash");
+    if (!store_clash(fresh, registry).empty()) throw std::runtime_error("a sequence's own entry counted as a clash");
+    // A mod's animation has the id (kiln.playeranim's, in no list of the store): the same refusal, and its own is no clash.
+    auto& pose = g_animation_sequences[late_id];
+    pose.name = "a-pose", pose.guid[0] = 0x31;
+    if (store_clash(fresh, registry).find("sequence a-pose's (31)") == std::string::npos) throw std::runtime_error("an animation's id was free");
+    pose.guid[0] = 0x77;
+    if (!store_clash(fresh, registry).empty()) throw std::runtime_error("the same GUID as an animation counted as a clash");
     std::puts("PASS sequence registration, world changes and gamedata/content ABI prefixes");
 }

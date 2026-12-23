@@ -644,24 +644,27 @@ uintptr_t seq_map_of(uintptr_t world, std::string* err) {
     return id_map_of(g_seq_maps, world, "ActionSequenceRegistry", "sequence registry", want, err);
 }
 
-// A sequence's id is a 32-bit hash of its GUID, so two GUIDs can have the same one, and the game's registry holds one of them.
-// The refusal names both: d, and the holder by Kiln's definition of it or the store's entry.
-std::string sequence_id_taken(const Def& d, const uint8_t holder[16]) {
+// A clone's id in the game's registries is a 32-bit hash of its GUID, so two GUIDs can have the same one, and a registry holds
+// one of them. The refusal names both: d, and the holder by Kiln's definition of it or the store's entry.
+std::string id_taken(const Def& d, const uint8_t holder[16]) {
     std::string name;
     for (const Def& x : g_defs)
-        if (name.empty() && x.section == KILN_GD_SEQUENCES && !std::memcmp(x.guid, holder, 16)) name = x.name;
-    for (const auto& [key, x] : g_animation_sequences)
-        if (name.empty() && !std::memcmp(x.guid, holder, 16)) name = x.name;
-    for (const GEntry& e : greg(KILN_GD_SEQUENCES).entries)
+        if (name.empty() && x.section == d.section && !std::memcmp(x.guid, holder, 16)) name = x.name;
+    if (d.section == KILN_GD_SEQUENCES)
+        for (const auto& [key, x] : g_animation_sequences)
+            if (name.empty() && !std::memcmp(x.guid, holder, 16)) name = x.name;
+    for (const GEntry& e : greg(d.section).entries)
         if (name.empty() && !std::memcmp(e.guid, holder, 16)) name = e.name;
     char id[11];
     std::snprintf(id, sizeof id, "0x%08x", fnv1a(d.guid, 16));
-    return "the id " + std::string(id) + " of sequence " + d.name + " (" + guid_text(d.guid) + ") is already sequence " +
+    const std::string what = d.section == KILN_GD_PERKS ? "perk " : "sequence ";
+    return "the id " + std::string(id) + " of " + what + d.name + " (" + guid_text(d.guid) + ") is already " + what +
            (name.empty() ? std::string("?") : name) + "'s (" + guid_text(holder) +
            "): an id is a hash of the GUID, so one of the two needs another GUID";
 }
 // The map holds another sequence's resource under d's id: a put would replace it, the game's or a mod's. An earlier resource
-// of d's own GUID (the sequence defined again) is d's to replace. *holder: the other GUID (zeros: not readable).
+// of d's own GUID (the sequence defined again) is d's to replace, and so is one that cannot be read: nothing says it is
+// another's. *holder: the other GUID.
 bool sequence_id_held(uintptr_t map, const Def& d, uint8_t holder[16]) {
     MapView m;
     if (!map_view(map, &m)) return false;  // map_put says so
@@ -669,14 +672,25 @@ bool sequence_id_held(uintptr_t map, const Def& d, uint8_t holder[16]) {
     if (!held || held == d.data) return false;
     const TType* st = type_named("keen::actor::ActorSequenceResource");
     const TField* rf = st ? st->field("resourceId") : nullptr;
-    std::memset(holder, 0, 16);
-    if (!rd(held + (rf ? rf->offset : 0), holder, 16)) return true;
-    return std::memcmp(holder, d.guid, 16) != 0;
+    return rd(held + (rf ? rf->offset : 0), holder, 16) && std::memcmp(holder, d.guid, 16) != 0;
 }
-// The same clash in Kiln's store, seen before anything is made for d: why d cannot be made. Empty: the id is d's or free.
-std::string sequence_store_clash(const Def& d, const GRegistry& S) {
-    const GEntry* e = S.get(fnv1a(d.guid, 16));
-    return e && std::memcmp(e->guid, d.guid, 16) ? sequence_id_taken(d, e->guid) : std::string();
+// The same clash in Kiln's store or among the mods' animations, seen before anything is made for d: why d cannot be made.
+// Empty: the id is d's or free.
+std::string store_clash(const Def& d, const GRegistry& R) {
+    const uint32_t id = fnv1a(d.guid, 16);
+    if (const GEntry* e = R.get(id); e && std::memcmp(e->guid, d.guid, 16)) return id_taken(d, e->guid);
+    if (d.section == KILN_GD_SEQUENCES)
+        if (const auto a = g_animation_sequences.find(id); a != g_animation_sequences.end() && std::memcmp(a->second.guid, d.guid, 16))
+            return id_taken(d, a->second.guid);
+    return {};
+}
+// d is refused for it, said once. True: refused.
+bool refuse_clash(Def& d, const GRegistry& R) {
+    std::string taken = store_clash(d, R);
+    if (taken.empty()) return false;
+    if (d.problem != taken) LOGW("gamedata: %s", taken.c_str());
+    d.state = "error", d.problem = std::move(taken);
+    return true;
 }
 
 bool ensure_seq(Def& d, uintptr_t world, bool replace = true) {
@@ -687,7 +701,7 @@ bool ensure_seq(Def& d, uintptr_t world, bool replace = true) {
     const uintptr_t map = seq_map_of(world, &err);
     uint8_t holder[16] = {};
     const bool taken = map && sequence_id_held(map, d, holder);
-    if (taken) err = sequence_id_taken(d, holder);
+    if (taken) err = id_taken(d, holder);
     if (!map || taken || !map_put(map, fnv1a(d.guid, 16), d.data, "sequence registry", &err, replace)) {
         const std::string users =
             err == "the sequence registry is full" && g_creature_users ? g_creature_users(world, KILN_GD_SEQUENCES) : std::string();
@@ -804,11 +818,7 @@ void register_sequence(Def& d, uintptr_t world) {
         d.state = "error", d.problem = "sequence clones need kiln.assets and the sequence types";
         return;
     }
-    if (const std::string taken = sequence_store_clash(d, S); !taken.empty()) {
-        if (d.problem != taken) LOGW("gamedata: %s", taken.c_str());
-        d.state = "error", d.problem = taken;
-        return;
-    }
+    if (refuse_clash(d, S)) return;
     if (GEntry* g = const_cast<GEntry*>(S.get(fnv1a(d.guid, 16))); g && !g->clone) {
         if (!d.data) {  // see register_template: a clone kiln.assets still serves from an earlier world is ours
             d.state = "error", d.problem = "the GUID is a game sequence's";
@@ -1984,6 +1994,7 @@ void register_perk(Def& d, uintptr_t world) {
         d.state = "error", d.problem = "perk clones need kiln.assets and the perk registry";
         return;
     }
+    if (refuse_clash(d, P)) return;
     const uint32_t id = fnv1a(d.guid, 16);
     if (GEntry* g = const_cast<GEntry*>(P.get(id)); g && !g->clone) {
         if (!d.data) {  // kiln.assets serves an earlier world's clone: the registry listed it with the game's

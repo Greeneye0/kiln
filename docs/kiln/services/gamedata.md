@@ -353,7 +353,8 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   section (perks: debug name, GUID, `0x` id; buffs: `buff_<id>` / `0x<id>`, a GUID, or a clone's name), `fields` as
   layers of the "gamedata definitions" owner (any path of the section; mods' rules and code sit on top; rules of the
   same pack may name the clone). The id is FNV-1a of the GUID, as the game pairs its own: `PerkId` (`perkIds[i]`, the
-  PerkRegistry's key) and `buffTypeId` (a `BuffTypeReference`'s GUID hashes to it).
+  PerkRegistry's key) and `buffTypeId` (a `BuffTypeReference`'s GUID hashes to it). A new perk whose id another perk has
+  is refused and the log names both, as for sequences (since 0.2.0-dev.33.29; until then it could replace another mod's).
 - **Texts** (perks and buffs only): `displayName` / `description` (every language) and `texts` per language key
   (`"en"`, `"de"`, `"pt-BR"`, `"*"`; a string = the name). The clone gets new loca tags (GUIDs derived from its own);
   kiln.content's loca hooks answer them on clients, by the game's current language (fallback: the primary language,
