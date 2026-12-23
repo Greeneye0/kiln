@@ -118,7 +118,7 @@ label.k-st-name { cursor: pointer; }
 /* a kiln.json dropdown's column grows with its options (the game-build question is long in several languages), and an
    upscaler download's name takes a second line rather than losing its end */
 .k-st-body .k-sform-row:has(select.k-select) { grid-template-columns: minmax(0, 1fr) minmax(300px, max-content); }
-.k-st-body .k-sform-control select.k-select { max-width: 360px; }
+.k-st-body .k-sform-control select.k-select { max-width: 400px; }
 .k-st-body .k-upscaler-name { white-space: normal; overflow: visible; }
 
 /* a search's hit: where it lives, and "Open in <section>" */
