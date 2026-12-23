@@ -341,7 +341,7 @@ void test_guard_loss() {
 
 // the row of a body set free goes while the body stays; a row caught going down stays with its body
 void test_loose() {
-    PetSafety s;
+    PetSafety s(&fake_quarantine);
     s.set_guard_installed(true);
     s.set_epoch(E);
     CHECK(s.bind(binding(2001, 1, 1)) == KILN_OK);

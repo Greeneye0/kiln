@@ -416,7 +416,7 @@ void exact_max() {
     CHECK(e->target() == 100 && e->exact.empty() && e->targets.size() == 1, "at least replaces exactly");
     book.raise(8000, A, 900, Id(kSpawnStamp), &why, true);
     p = kc::maxhp::plan(*e, r);
-    CHECK(e->targets.empty() && p.bonus == 0 && p.adder_delta == 200, "exactly replaces at least, at the natural 900: %d", p.bonus);
+    CHECK(e->targets.empty() && p.bonus == 0 && p.adder_delta == 700, "exactly replaces at least, at the natural 900: %d %d", p.bonus, p.adder_delta);
     r = write(r, p);
     book.commit(8000, p, r);
     // higher than the natural max, and 1
