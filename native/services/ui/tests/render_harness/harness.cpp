@@ -136,6 +136,12 @@ KilnResult KILN_CALL clear(KilnOwner, KilnEntity) { return KILN_OK; }
 KilnResult KILN_CALL clear_owner(KilnOwner) { return KILN_OK; }
 KilnResult KILN_CALL status(KilnRenderGlowStatus*) { return KILN_ERR_UNAVAILABLE; }
 }  // namespace mglow
+namespace mcolor {
+KilnResult KILN_CALL set(KilnOwner, const KilnRenderModelColors*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL clear(KilnOwner, KilnEntity, uint32_t) { return KILN_OK; }
+KilnResult KILN_CALL clear_owner(KilnOwner) { return KILN_OK; }
+KilnResult KILN_CALL status(KilnRenderModelColorsStatus*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace mcolor
 // kiln.render's GPU frame clock reads the game's graphics device (gpu_frames.cpp, 0.2.0-dev.32.17): there is none here,
 // and the table's member is a stand-in
 namespace gpu_frames {
