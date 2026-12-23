@@ -1861,6 +1861,23 @@ void test_closer_opens() {
     CHECK(near(c.position().z, 96.3, 0.02));
 }
 
+void test_closer_slow_frame() {
+    // on the way back out the game stands still for 0.4 s: the way goes on by the clock, it is not over at once
+    CloserRig g;
+    bool wall = true;
+    g.world_cells.at = [&](double, double, double z) { return wall && z < 96 ? kWall : kAir; };
+    g.show(g.follow());
+    for (int i = 0; i < 5; ++i) g.tick();
+    const double held = g.position().z;
+    wall = false;
+    for (int i = 0; i < 60 && g.position().z > held - 1e-4; ++i) g.tick();
+    CHECK(g.position().z < held - 1e-4 && g.position().z > held - 0.1);
+    g.tick(400);
+    CHECK(g.position().z < 93.5 && g.position().z > 92.3);
+    for (int i = 0; i < 90; ++i) g.tick();
+    CHECK(near(g.position().z, 92, 0.001));
+}
+
 void test_closer_end_blends_out() {
     // End while the creature flies on, backwards over a wall's edge: the view it leaves stays out of rock too
     CloserRig g;
@@ -2198,6 +2215,7 @@ int main(int argc, char** argv) {
                  {"closer_cave", test_closer_cave_mouth},
                  {"closer_blends", test_closer_blends_and_takeover},
                  {"closer_opens", test_closer_opens},
+                 {"closer_slow", test_closer_slow_frame},
                  {"closer_end", test_closer_end_blends_out},
                  {"closer_modes", test_closer_other_modes},
                  {"closer_compat", test_closer_compatibility},

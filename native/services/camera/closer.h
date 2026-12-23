@@ -193,8 +193,6 @@ inline Vec3 clear_view(VoxelField* w, const BallPoints& ball, const CloserLimits
 // The render path's Closer camera: the field, the ball and what the last frame that was shown left behind.
 class CloserCamera {
 public:
-    static constexpr int64_t kKeepNs = 250'000'000;  // a state older than this (no frames meanwhile) says nothing
-
     // One frame of one request.
     struct Frame {
         bool on = false;     // this request stays clear of rock
@@ -218,7 +216,7 @@ public:
     Frame turn(const KilnCameraRequest& q, uint32_t entity, const Vec3& target, const Vec3* pivot, bool last_shown, int64_t now) {
         Frame f;
         if (!there_ || q.profile.collision_policy != KILN_CAMERA_COLLISION_CLOSER) return f;
-        const bool kept = last_shown && last_.entity == entity && now >= last_.ns && now - last_.ns <= kKeepNs;
+        const bool kept = last_shown && last_.entity == entity && now >= last_.ns;  // however long that frame took
         if (!kept && !pivot) return f;
         f.on = true, f.fresh = !kept;
         if (kept) f.state = last_, f.dt = static_cast<double>(now - last_.ns) / 1e9;
