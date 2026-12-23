@@ -219,7 +219,11 @@ fn cooks_what_is_due_takes_in_a_mod_added_meanwhile_and_then_does_nothing() {
         assert!(!r.joined);
         assert_eq!(cooked(&r), mods(&[("a", true), ("b", true), ("c", true)]));
     });
-    assert_eq!(w.runs(), ["a", "b", "c"]);
+    let mut runs = w.runs();
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs[2], "c");
+    runs[..2].sort();
+    assert_eq!(runs, ["a", "b", "c"]);
     assert_eq!(blob(&w.game, "c").as_deref(), Some("cooked c one"));
     assert!(cook::plan(&w.game).unwrap().iter().all(|j| j.reason.is_none()));
 
@@ -243,17 +247,33 @@ fn cooks_what_is_due_takes_in_a_mod_added_meanwhile_and_then_does_nothing() {
 fn a_mod_removed_while_another_cooks_is_not_cooked() {
     let Some(w) = world("removed") else { return };
     let ahead = Ahead::default();
-    profile(&w.game, &["a", "b"]);
-    w.hold("a");
+    // Fill every background place with smaller held mods so `b` stays queued behind them.
+    let slots = (kiln_manage::cook_pool::host_threads() / 2).max(1);
+    let held_owned: Vec<String> = (0..slots).map(|i| format!("a{i}")).collect();
+    let held_refs: Vec<&str> = held_owned.iter().map(String::as_str).collect();
+    let mut all_refs = held_refs.clone();
+    all_refs.push("b");
+    profile(&w.game, &all_refs);
+    std::fs::write(folder(&w.game, "b").join("assets/pad.bin"), vec![b'x'; 16 * 1024]).unwrap();
+    for id in &held_refs {
+        w.hold(id);
+    }
     std::thread::scope(|s| {
         let round = s.spawn(|| w.pass(&ahead));
-        w.started("a");
-        profile(&w.game, &["a"]);
-        w.release("a");
+        w.started("a0");
+        profile(&w.game, &held_refs);
+        for id in &held_refs {
+            w.release(id);
+        }
         let r = round.join().unwrap();
-        assert_eq!((cooked(&r), r.stop), (mods(&[("a", true)]), Stop::Done));
+        let expected: Vec<(String, bool)> = held_owned.iter().map(|id| (id.clone(), true)).collect();
+        assert_eq!((cooked(&r), r.stop), (expected, Stop::Done));
     });
-    assert_eq!(w.runs(), ["a"]);
+    let mut runs = w.runs();
+    runs.sort();
+    let mut expected_runs = held_owned;
+    expected_runs.sort();
+    assert_eq!(runs, expected_runs);
 }
 
 #[test]
@@ -373,6 +393,7 @@ fn cancel_stops_it_and_it_waits_for_a_change() {
     let ahead = Ahead::default();
     profile(&w.game, &["a", "b"]);
     w.hold("a");
+    w.hold("b");
     std::thread::scope(|s| {
         let round = s.spawn(|| w.pass(&ahead));
         w.started("a");
@@ -382,10 +403,13 @@ fn cancel_stops_it_and_it_waits_for_a_change() {
         assert_eq!((r.stop, r.run.mods.len()), (Stop::Canceled, 0));
     });
     w.release("a");
+    w.release("b");
     assert!(!w.game.path.join("kiln/state/cooked.json").exists());
+    let runs_before = w.runs().len();
+    assert!((1..=2).contains(&runs_before));
     // another look at an unchanged game starts nothing again
     let r = w.pass(&ahead);
-    assert_eq!((r.stop, r.run.mods.len(), w.runs().len()), (Stop::Done, 0, 1));
+    assert_eq!((r.stop, r.run.mods.len(), w.runs().len()), (Stop::Done, 0, runs_before));
     // a change does
     write_mod(&w.game, "b", "two");
     assert_eq!(cooked(&w.pass(&ahead)), mods(&[("a", true), ("b", true)]));
@@ -434,13 +458,17 @@ fn play_waits_for_the_cook_that_runs_and_cooks_nothing_twice() {
     profile(&w.game, &["a", "b", "c"]);
     put(w.ctl("b.fail"), "");
     w.hold("a");
+    w.hold("b");
+    w.hold("c");
     std::thread::scope(|s| {
-        // in the middle: the first mod cooks, two wait
+        // in the middle: the round cooks mods side by side while held
         let round = s.spawn(|| w.pass(&ahead));
         w.started("a");
         let releaser = s.spawn(|| {
             wait_for("Play to hear of the mod that cooks", || !seen.lock().unwrap().is_empty());
             w.release("a");
+            w.release("b");
+            w.release("c");
         });
         let said = play(&w, &ahead, &seen);
         releaser.join().unwrap();
@@ -450,12 +478,18 @@ fn play_waits_for_the_cook_that_runs_and_cooks_nothing_twice() {
         assert!(r.joined);
         assert_eq!(cooked(&r), said);
     });
-    assert_eq!(w.runs(), ["a", "b", "c"]);
-    assert_eq!(*seen.lock().unwrap(), ["a", "b", "c"]);
+    let mut runs = w.runs();
+    runs.sort();
+    assert_eq!(runs, ["a", "b", "c"]);
+    let mut heard = seen.lock().unwrap().clone();
+    heard.sort();
+    assert_eq!(heard, ["a", "b", "c"]);
 
     // just after the last mod: nothing to wait for, and only the failed one is tried again (Play does)
     assert_eq!(play(&w, &ahead, &seen), mods(&[("b", false)]));
-    assert_eq!(w.runs(), ["a", "b", "c", "b"]);
+    let runs2 = w.runs();
+    assert_eq!(runs2.len(), 4);
+    assert_eq!(runs2.last().map(String::as_str), Some("b"));
 
     // before any round: Play cooks, and the background finds nothing left
     write_mod(&w.game, "c", "two");
