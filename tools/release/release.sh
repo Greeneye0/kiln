@@ -74,6 +74,8 @@
 #             manifest. Only nexus.py uploads it; github-draft.sh and publish.sh leave it out.
 # Signing: the updater key ~/.config/kiln-release/updater.key (+ updater.key.password); Windows Authenticode only when
 #   ~/.config/kiln-release/authenticode.env exists (tools/release/authenticode.sh). Neither is ever printed.
+#   On a rented machine (tools/release/remote-build.sh) this script finds no key: KILN_SIGN_RELAY names the folder where it
+#   asks the PC for each signature.
 # Checks it runs on its own output (all of them; it fails at the end when one failed): SHA256SUMS, the updater
 #   signatures against the launcher's built-in key, the AppImage's --selftest on a private display, the NSIS setup
 #   installed silently under Wine + --selftest (both for the Nexus build too, which must say distribution nexus), the
@@ -213,7 +215,8 @@ if ((!host_build)); then
 fi
 key=$HOME/.config/kiln-release/updater.key
 # (the preflight alone signs nothing)
-((preflight_only)) || [[ -f $key && -f $key.password ]] || { echo "no updater key at $key (+ .password): see releasing.md" >&2; exit 1; }
+# (KILN_SIGN_RELAY: this runs on a rented machine, without any key; the PC signs: remote-build.sh, lib/sign-relay.sh)
+((preflight_only)) || [[ -n ${KILN_SIGN_RELAY:-} ]] || [[ -f $key && -f $key.password ]] || { echo "no updater key at $key (+ .password): see releasing.md" >&2; exit 1; }
 # ---------------------------------------------------------------- preflight, part 1 (nothing written yet)
 # KILN_SITE_DIR (the site checkout the MCP data bundle reads): the environment, else ~/.config/kiln-release/site.env. One
 # that is not a checkout of its site stops here: the MCP data would lack the wiki pages, or hold the wrong ones
@@ -731,7 +734,9 @@ fi
 {
   printf 'version=%s\nname=%s\nbuild_id=%s\nchannel=%s\n' "$version" "$name" "$build_id" "$channel"
   printf 'launcher_only=%s\nskip_windows=%s\nhost_build=%s\nnexus_build=%s\nsigning=%s\n' "$launcher_only" "$skip_windows" "$host_build" "$nexus_build" "$signing"
-  if ((signing)); then
+  if ((signing)) && [[ -n ${KILN_SIGN_RELAY:-} ]]; then
+    printf 'signing_identity=%s\n' "${KILN_SIGN_RELAY_IDENTITY:?the fingerprint of the Authenticode settings on the PC}"
+  elif ((signing)); then
     signing_sum=$(resume_py digest "$(realpath -e -- "${KILN_AUTHENTICODE_ENV:-$HOME/.config/kiln-release/authenticode.env}")") \
       || die "cannot fingerprint the Authenticode settings"
     printf 'signing_identity=%s\n' "$signing_sum"
@@ -1432,6 +1437,12 @@ sed '1{/^# /d}' "$out/RELEASE-NOTES.md" | sed '/./,$!d' | awk 'NR <= 12' >"$shor
 step "updater signatures"
 pass_file=$key.password
 for f in "${updater_files[@]}"; do
+  if [[ -n ${KILN_SIGN_RELAY:-} ]]; then
+    (source "$lib/sign-relay.sh" && relay_sign updater "$f") 2>&1 | tee -a "$log" || die "the PC did not sign $f"
+    [[ -s $f.sig ]] || die "no $f.sig from the PC"
+    note "signed $(basename "$f") (on the PC)"
+    continue
+  fi
   (set +x; cd "$src/launcher" && TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat "$pass_file")" \
     bun x tauri signer sign -f "$key" --app-version "$build_id" "$f" >/dev/null 2>&1) || die "signing $f failed"
   note "signed $(basename "$f")"
