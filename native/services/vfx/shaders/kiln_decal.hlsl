@@ -129,11 +129,12 @@ void cs_main(uint3 id : SV_DispatchThreadID)
         }
 #ifdef KILN_DECAL_GRASS
         // The grass record: the same box and material. Its alpha is how hard the grass goes down now, so it follows the fades and the
-        // play's alpha but not the image's own, and a decal that paints nothing can still clear grass. The game widens the sphere it
-        // culls with, and keys these by their distance to the camera (the factors of overlapping decals multiply: no order to keep).
+        // play's alpha but not the image's own, and a decal that paints nothing can still clear grass. The sphere is the one the game's
+        // modules write, wider than the box: grass planted just outside the view looks up the nearest cell inside it, and is still seen
+        // when it leans in. Keyed by the distance to the camera (the factors of overlapping decals multiply: no order to keep).
         float flatten = kParamF(p.params + KD_FLATTEN);
         float weight = saturate(saturate(flatten) * play.alpha * fade);
-        float grassRadius = radius + kUpdateF(KU_GRASS_DECAL_SIZE_OFFSET);
+        float grassRadius = 2.0f * radius + kUpdateF(KU_GRASS_DECAL_SIZE_OFFSET);
         if (kFinite(float3(flatten, grassRadius, yaw)) && weight > 0.0f && all(half > 1.0e-6f) && kFinite(centre) &&
             all(abs(centre) < (float)KILN_VFX_MAX_WORLD) && !kCulled(centre, grassRadius)) {
             uint counterOff = kUpdateU(KU_GRASS_DECAL_COUNT);

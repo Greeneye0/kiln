@@ -12,6 +12,7 @@ What this can't show: whether the game draws the record (the real DeferredLighti
 """
 import math
 import os
+import random
 import struct
 import sys
 import unittest
@@ -28,7 +29,7 @@ if "--device" in sys.argv:
     DEVICE = sys.argv[at + 1]
     del sys.argv[at:at + 2]
 
-from harness import COUNTERS, DECALS, DECAL_SORT, GRASS, GRASS_SORT, KU, P, Entry, World, decal_block  # noqa: E402
+from harness import COUNTERS, DECALS, DECAL_SORT, GRASS, GRASS_SORT, KU, P, STATE, Entry, World, decal_block  # noqa: E402
 from spvsim import Buffer, Sim, f2u  # noqa: E402
 from kfc.spirv import Module  # noqa: E402
 from kfc.vfx import check_module  # noqa: E402
@@ -299,14 +300,56 @@ class Grass(unittest.TestCase):
         self.assertEqual(bytes(flat.buf[DECALS].data[:112]), bytes(plain.buf[DECALS].data[:112]))
         self.assertEqual(bytes(flat.buf[DECAL_SORT].data[:8]), bytes(plain.buf[DECAL_SORT].data[:8]))
 
+    def test_everything_but_the_grass_list_is_the_plain_modules(self):
+        """Made-up decals through both modules, tick by tick: every buffer they share (records, sort keys, counters, state) stays the same, byte
+        for byte, also when either list is full or the game gives it no room, and past the end of a fade or a stop."""
+        rand = random.Random(20261223)
+        drawn = flattened = 0
+        for n in range(30):
+            kw = [dict(material=rand.choice((0, 1, 9, 9)), lifetime=rand.choice((0.0, 0.1, 5.0)), fade_in=rand.choice((0.0, 0.05)),
+                       fade_out=rand.choice((0.0, 0.06)), half=tuple(rand.choice((0.0, 0.3, 2.0, 1e6, float("nan"))) if rand.random() < 0.1
+                                                                     else rand.uniform(0.1, 4.0) for _ in range(3)),
+                       color=(rand.random(), rand.random(), rand.random(), rand.choice((0.0, 0.4, 1.0))), normal_fade=rand.random(),
+                       offset=tuple(rand.uniform(-3, 3) for _ in range(3)), yaw=(rand.uniform(-3, 0), rand.uniform(0, 3)), seed=rand.getrandbits(32))
+                  for _ in range(4)]
+            flatten = [rand.choice((0.0, 0.5, 1.0)) for _ in kw]
+            caps = dict(decal_cap=rand.choice((0, 2, 64, 64)), grass_cap=rand.choice((0, 2, 64, 64)))
+            place = tuple(rand.uniform(-50, 50) for _ in range(3))
+            worlds = [World([Entry(code if DEVICE else sim(code), depth=0, state_size=P["KD_STATE_SIZE"], params=b) for b in blocks], position=place, **caps)
+                      for code, blocks in ((DECAL, [decal_block(**k) for k in kw]), (FLATTEN, [decal_block(flatten=f, **k) for f, k in zip(flatten, kw)]))]
+            play = dict(color=tuple(rand.getrandbits(8) for _ in range(4)), size=rand.uniform(0.2, 3), brightness=rand.uniform(0, 3), age=rand.choice((0.0, 0.07)))
+            turn = quat_y(rand.uniform(0, 360))
+            stop = rand.randrange(2, 16)
+            for tick in range(12):
+                for w in worlds:
+                    w.set_play(**play)
+                    w.set_instance(orientation=turn, flags=(tick < stop) | (2 if tick == 4 else 0))
+                    for i in range(5):
+                        w.buf[(1, 0)].put_f32(KU["frustum"] + i * 16 + 12, 3.0 if tick % 3 == 2 else -1e6)
+                    w.tick(phase=1 if tick == 6 else 2 if tick == 7 else 0, shuffle=False)
+                    w.check()
+                plain, flat = worlds
+                at = f"case {n}, tick {tick}"
+                for b in (DECALS, DECAL_SORT, STATE):
+                    self.assertEqual(flat.buf[b].data, plain.buf[b].data, f"{at}: {b}")
+                counters = [bytearray(w.buf[COUNTERS].data) for w in worlds]
+                struct.pack_into("<I", counters[1], flat.draw_counters["grass"], 0)   # the one that may differ
+                self.assertEqual(counters[1], counters[0], at)
+                self.assertLessEqual(count(flat, "grass"), caps["grass_cap"])
+                self.assertEqual(count(plain, "grass"), 0)
+                drawn += count(flat)
+                flattened += count(flat, "grass")
+        self.assertGreater(min(drawn, flattened), 100, "the cases reach both lists")
+
     def test_one_grass_record_of_the_same_box(self):
         w = grass_world(decal_block(flatten=0.75, material=5, half=(0.8, 0.4, 0.25), color=(1.0, 0.5, 0.25, 0.5), yaw=(1.0, 1.0)))
         w.tick()
         w.check()
         self.assertEqual(count(w, "grass"), 1)
         seen, grass = record(w), record(w, binding=GRASS)
-        for k in ("rows", "sphere", "material", "normal_fade", "layer_mask", "composition", "emissive"):
+        for k in ("rows", "material", "normal_fade", "layer_mask", "composition", "emissive"):
             self.assertEqual(grass[k], seen[k], k)
+        self.assertEqual(grass["sphere"][:3], seen["sphere"][:3])
         self.assertEqual(grass["color"], (0.0, 0.0, 0.0, 0.75))   # no colour: the game reads alpha only
         self.assertEqual(sort_entry(w, binding=GRASS_SORT)[1], 0)
 
@@ -350,23 +393,27 @@ class Grass(unittest.TestCase):
         for got, want in zip(project(record(w, binding=GRASS), (6.0, 0.0, 6.0)), (1.0, 0.0, 0.0)):
             self.assertAlmostEqual(got, want, 4)
 
-    def test_the_games_size_offset_widens_the_grass_sphere_only(self):
+    def test_the_grass_sphere_is_the_games_twice_the_box_and_its_size_offset(self):
         w = grass_world(decal_block(flatten=1.0, half=(1.0, 0.5, 0.25)))
         w.buf[(1, 0)].put_f32(KU["grass_size_offset"], 0.5)
         w.tick()
         r = math.sqrt(1.0 + 0.25 + 0.0625)
         self.assertAlmostEqual(record(w)["sphere"][3], r, 5)
-        self.assertAlmostEqual(record(w, binding=GRASS)["sphere"][3], r + 0.5, 5)
+        self.assertAlmostEqual(record(w, binding=GRASS)["sphere"][3], 2 * r + 0.5, 5)
         self.assertEqual(record(w, binding=GRASS)["rows"], record(w)["rows"])   # the box itself is the decal's
 
-    def test_grass_just_outside_the_view_by_the_offset(self):
+    def test_grass_just_outside_the_view_is_still_flattened(self):
         w = grass_world()
         up = w.buf[(1, 0)]
         for i in range(5):
-            up.put_f32(KU["frustum"] + i * 16 + 12, 1.0)     # every plane: inside only with a radius of at least 1
-        up.put_f32(KU["grass_size_offset"], 0.5)             # the decal's own radius is 0.75
+            up.put_f32(KU["frustum"] + i * 16 + 12, 1.75)    # every plane: inside only with a radius of at least 1.75
+        up.put_f32(KU["grass_size_offset"], 0.5)             # the decal's own radius is 0.75, the grass record's 2
         w.tick()
         self.assertEqual((count(w), count(w, "grass")), (0, 1))
+        for i in range(5):
+            up.put_f32(KU["frustum"] + i * 16 + 12, 2.25)
+        w.tick()
+        self.assertEqual((count(w), count(w, "grass")), (0, 0), "further out: neither")
 
     def test_a_decal_that_paints_nothing_still_flattens(self):
         w = grass_world(decal_block(flatten=1.0, color=(1.0, 1.0, 1.0, 0.0)))
@@ -506,7 +553,7 @@ class TheGamesShaders(unittest.TestCase):
         self.assertEqual(bytes(out.data[224:]), bytes(len(out.data) - 224))
 
     def test_cluster_culling_marks_the_cells_each_decal_reaches(self):
-        self.marks_the_cells(self.cull, self.written_back(), "decal", counter=156, capacity=172, words=192)
+        self.marks_the_cells(self.cull, self.written_back(), "decal", counter=156, capacity=172, words=192, radius=1.5)
 
     def test_the_grass_culling_reads_the_grass_records(self):
         assert FLATTEN, "shaders/build/kiln_decal_grass.spv is missing"
@@ -518,9 +565,9 @@ class TheGamesShaders(unittest.TestCase):
         # the order of the list does not matter for grass (the factors multiply), so the records go in as they were written
         xs = [w.buf[GRASS].f32(112 * i + 0x30) for i in range(2)]
         self.assertEqual(xs, [self.places["older"][0], self.places["newer"][0]])
-        self.marks_the_cells(self.grass_cull, w.buf[GRASS], "grass", counter=160, capacity=176, words=196)
+        self.marks_the_cells(self.grass_cull, w.buf[GRASS], "grass", counter=160, capacity=176, words=196, radius=3.0)
 
-    def marks_the_cells(self, cull, records, kind, counter, capacity, words):
+    def marks_the_cells(self, cull, records, kind, counter, capacity, words, radius):
         n, s, total = self.CELLS, self.SPAN, self.CELLS ** 2
         u = Buffer("shaderData", 208)
         # inverse projection rows (reversed depth 1..0 to 0..20 m ahead), then world to view: x right, z up the screen, down is ahead
@@ -534,7 +581,6 @@ class TheGamesShaders(unittest.TestCase):
         for cell in range(total):
             cull.run({(0, 0): self.w.buf[COUNTERS], (0, 1): cells, (0, 2): bits, (0, 3): records, (0, 4): u}, Buffer("pc", 4), cell)
 
-        radius = math.sqrt(1.0 + 0.25 + 1.0)
         size = 2 * s / n
 
         def reaches(place, x, y):
