@@ -77,7 +77,8 @@ STAGES = (
              "mods/Kiln.Admin/kiln.mod.json", "mods/samples/Community/Local/**", "tools/package/admin.json",
              "runner/systemd/kiln-control@.service",
              "native/core/gates/**", "native/core/src/profile.h", "native/services/content/tests/**",
-             "native/services/vfx/cook/**", "tools/vscode/scripts/fetch-netcoredbg.mjs", "tools/sfi/**",
+             "native/services/vfx/cook/**", "native/services/vfx/tests/effect_texture_warnings.txt",
+             "tools/vscode/scripts/fetch-netcoredbg.mjs", "tools/sfi/**",
              "tools/animcook/**", "tools/impact/**", "tools/kfc/**", "tools/modelcook/**", "tools/bootsnap/**")),
     # kiln-eml's archive inspector (Linux)
     ("eml-inspect", ("gpl/kiln-eml/**",)),
