@@ -397,3 +397,176 @@ fn a_profile_entry_whose_files_are_gone_is_named_in_problems() {
     assert_eq!(info.problems.len(), 1, "{:?}", info.problems);
     assert!(info.problems[0].contains("vanished"), "{:?}", info.problems);
 }
+
+/// [`pack`] without compression: two contents of the same length make packages of the same size.
+fn pack_stored(files: &BTreeMap<String, Vec<u8>>, to: &Path) {
+    std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+    let mut z = zip::ZipWriter::new(std::fs::File::create(to).unwrap());
+    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (name, data) in files {
+        z.start_file(name.as_str(), stored).unwrap();
+        z.write_all(data).unwrap();
+    }
+    z.finish().unwrap();
+}
+
+fn replace(files: &mut BTreeMap<String, Vec<u8>>, name: &str, from: &str, to: &str) {
+    let text = String::from_utf8(files[name].clone()).unwrap();
+    assert!(text.contains(from), "{name}: {from}");
+    files.insert(name.into(), text.replace(from, to).into_bytes());
+}
+
+#[test]
+fn an_update_of_the_same_size_and_time_is_no_longer_current() {
+    let s = setup("same-size", PathMode::Copy);
+    let at = s.game.path.join("kiln/mods").join(format!("{ID}.kiln"));
+    let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    let write = |files: &BTreeMap<String, Vec<u8>>| {
+        pack_stored(files, &at);
+        std::fs::File::options().write(true).open(&at).unwrap().set_modified(time).unwrap();
+        std::fs::metadata(&at).unwrap().len()
+    };
+    let mut files = mod_files("1.0.0");
+    let size = write(&files);
+    let (inp, _, _) = build(&s, Some(&s.game));
+    replace(&mut files, "content/items.json", "Race Token", "Race Medal");
+    assert_eq!(write(&files), size);
+    assert!(!modded::current(&inp, &s.art), "another content of the same size and time");
+    let (_, _, seen) = build(&s, Some(&s.game));
+    assert!(seen.items.to_string().contains("Race Medal"), "{}", seen.items);
+}
+
+/// As Kiln.Host loads them: with drop-ins on, a folder in kiln/mods wins over the profile's package of its id.
+#[test]
+fn a_dropped_in_folder_wins_over_the_profiles_package() {
+    let s = setup("folder-wins", PathMode::Copy);
+    let source = lay(&mod_files("1.0.0"), &s.root.join("download"), As::Package);
+    quick::add_with(&s.dirs, &s.game, &[source], false, &mut NoProgress).unwrap();
+    let mut files = mod_files("2.0.0");
+    replace(&mut files, "content/items.json", "Race Token", "Race Medal");
+    lay(&files, &s.game.path.join("kiln/mods"), As::Folder);
+    report(&s.game.path);
+    let profile = s.game.path.join("kiln/profile.json");
+    for (dropins, origin, name) in [(true, "game", "Race Medal"), (false, "profile", "Race Token")] {
+        let mut p = read_json(&profile);
+        p["dropins"] = json!(dropins);
+        put(&profile, p.to_string().as_bytes());
+        let (inp, _, seen) = build(&s, Some(&s.game));
+        assert_eq!(inp.mods[0].origin, origin, "drop-ins {dropins}: {:?}", inp.mods);
+        assert!(seen.items.to_string().contains(name), "drop-ins {dropins}: {}", seen.items);
+    }
+}
+
+/// A mod's files written in another case than its texts name them work in the game (Windows, Wine), so also here; and the
+/// GUID of a model comes from the name as the block writes it, which a package without cooked sidecars must find too.
+#[test]
+fn a_package_finds_its_files_in_any_case() {
+    let s = setup("case", PathMode::Copy);
+    let mut files = mod_files("1.0.0");
+    for (from, to) in [("content/items.json", "Content/Items.JSON"), ("icons/token.png", "Icons/Token.png"), ("textures/ears.png", "Textures/Ears.png")] {
+        let b = files.remove(from).unwrap();
+        files.insert(to.into(), b);
+    }
+    replace(&mut files, "blocks/races.json", "models/hat.glb", "Models/Hat.glb");
+    // a look only the cook recipe names, in the recipe's own case
+    files.insert("models/horns.glb".into(), glb(&json!({ "asset": { "version": "2.0" } })));
+    files.insert("assets/cook.json".into(), br#"{ "steps": [{ "op": "worn", "model": "Models/Horns.glb", "attach": "Neck" }] }"#.to_vec());
+    lay(&files, &s.game.path.join("kiln/mods"), As::Package);
+    report(&s.game.path);
+    let at = modded_looks::report_path(&s.game.path, ID);
+    let mut r = read_json(&at);
+    r["blocks"]["hat"]["worn"]["model"] = json!(modded_looks::derive_guid(ID, "model", "Models/Hat"));
+    r["blocks"]["horns"] = json!({ "items": [{ "guid": "71111111-2222-3333-4444-555555555555", "name": "Race_Horns" }], "bodyPart": "Head",
+        "worn": { "model": modded_looks::derive_guid(ID, "model", "Models/Horns") } });
+    put(&at, r.to_string().as_bytes());
+    let (_, info, seen) = build(&s, Some(&s.game));
+    assert_eq!(info.problems, Vec::<String>::new());
+    assert_eq!((info.items, info.icons), (2, 3));
+    let model = |k: &str| seen.looks["items"].as_array().unwrap().iter().find(|i| i["key"] == format!("{ID}:{k}")).unwrap()["model"].clone();
+    assert_eq!(model("hat"), json!({ "gltf": "modded/looks/race-pack/models/hat.glb", "morphs": [], "attach": "Head" }));
+    assert_eq!(model("horns"), json!({ "gltf": "modded/looks/race-pack/models/horns.glb", "morphs": [], "attach": "Neck" }));
+    assert!(seen.files.contains_key("looks/race-pack/textures/ears.png"), "under the name the model asks for: {:?}", seen.files.keys());
+}
+
+/// Only what the Editor reads is inflated and checked: a damaged sound says nothing here (the game's own check does), a
+/// damaged icon is named and the rest is still shown.
+#[test]
+fn a_damaged_file_in_a_package_costs_only_itself() {
+    let s = setup("damaged", PathMode::Copy);
+    let at = s.game.path.join("kiln/mods").join(format!("{ID}.kiln"));
+    let mut files = mod_files("1.0.0");
+    files.insert("sounds/horn.wem".into(), b"a sound of no use to the Editor".to_vec());
+    report(&s.game.path);
+    let damage = |what: &[u8]| {
+        pack_stored(&files, &at);
+        let mut b = std::fs::read(&at).unwrap();
+        let i = b.windows(what.len()).position(|w| w == what).unwrap();
+        b[i + what.len() - 1] ^= 1;
+        std::fs::write(&at, b).unwrap();
+    };
+    damage(b"a sound of no use");
+    let (_, info, seen) = build(&s, Some(&s.game));
+    assert_whole(&info, &seen, "a damaged sound");
+    damage(&files["icons/token.png"]);
+    let (_, info, seen) = build(&s, Some(&s.game));
+    assert_eq!((info.items, info.icons), (2, 2), "{:?}", info.problems);
+    assert_eq!(info.problems.len(), 1, "{:?}", info.problems);
+    assert!(info.problems[0].contains("icons/token.png"), "{:?}", info.problems);
+    assert_eq!(seen.looks["items"].as_array().unwrap().len(), 3);
+}
+
+fn crc32(b: &[u8]) -> u32 {
+    !b.iter().fold(!0u32, |c, b| (0..8).fold(c ^ u32::from(*b), |c, _| if c & 1 == 1 { c >> 1 ^ 0xedb8_8320 } else { c >> 1 }))
+}
+
+/// A picture of a few bytes that says it is 60000 x 60000 pixels (14 GB) is refused before memory is asked for it.
+#[test]
+fn a_picture_of_an_absurd_size_is_named_not_decoded() {
+    let s = setup("png-size", PathMode::Copy);
+    let mut files = mod_files("1.0.0");
+    let icon = files.get_mut("icons/token.png").unwrap();
+    icon[16..20].copy_from_slice(&60000u32.to_be_bytes());
+    icon[20..24].copy_from_slice(&60000u32.to_be_bytes());
+    let crc = crc32(&icon[12..29]);
+    icon[29..33].copy_from_slice(&crc.to_be_bytes());
+    lay(&files, &s.game.path.join("kiln/mods"), As::Package);
+    let (_, info, _) = build(&s, Some(&s.game));
+    assert_eq!((info.items, info.icons), (2, 2), "{:?}", info.problems);
+    assert!(info.problems.iter().any(|p| p.contains("icons/token.png") && p.contains("too large")), "{:?}", info.problems);
+}
+
+#[test]
+fn a_mod_without_a_manifest_is_named_in_problems() {
+    let s = setup("no-manifest", PathMode::Copy);
+    let game = &s.game.path;
+    let one = |name: &str| BTreeMap::from([(name.to_string(), b"x".to_vec())]);
+    pack(&one("readme.txt"), &game.join("kiln/mods/bare.kiln"));
+    pack(&one("readme.txt"), &game.join("profiles/x/kiln/listed.kiln"));
+    put(&game.join("kiln/profile.json"), json!({ "mods": { "kiln": [
+        { "id": "listed", "version": "1.0.0", "path": "profiles/x/kiln/listed.kiln", "hash": "kdh1:00", "enabled": true } ] } }).to_string().as_bytes());
+    let (_, info, _) = build(&s, Some(&s.game));
+    for name in ["bare.kiln", "listed.kiln"] {
+        assert_eq!(info.problems.iter().filter(|p| p.contains(name)).count(), 1, "{name}: {:?}", info.problems);
+    }
+}
+
+/// A switched-off entry that points at a Library package keeps that version, as one that points at a Library folder does.
+#[test]
+fn a_switched_off_library_package_keeps_its_version() {
+    for how in [As::Folder, As::Package] {
+        let s = setup(&format!("off-version-{how:?}"), PathMode::Native);
+        let mut at = PathBuf::new();
+        for version in ["1.1.0", "1.0.0"] {
+            let source = lay(&mod_files(version), &s.root.join(version), how);
+            let r = library::import(&s.dirs, &[source], &mut NoProgress).unwrap();
+            at = library::path_of(&s.dirs, &r.imported[0]).unwrap();
+        }
+        if how == As::Package {
+            at = at.join(format!("{ID}.kiln"));
+        }
+        put(&s.game.path.join("kiln/profile.json"), json!({ "mods": { "kiln": [
+            { "id": ID, "version": "1.0.0", "path": at, "hash": "kdh1:00", "enabled": false } ] } }).to_string().as_bytes());
+        let inp = modded::collect_inputs(&s.dirs, Some(&s.game));
+        assert!(inp.mods[0].dir.to_string_lossy().contains("1.0.0+"), "{how:?}: {:?}", inp.mods);
+    }
+}
