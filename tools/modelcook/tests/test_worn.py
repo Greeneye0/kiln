@@ -296,16 +296,17 @@ class FromBlocks(unittest.TestCase):
 class Recipe(MC.Base):
     """A whole recipe, on a game with one material and a stand-in for the player's skeleton."""
 
-    def run_worn(self, name, steps_, looks=None, gltf_material="cloth"):
+    def run_worn(self, name, steps_, looks=None, gltf_material="cloth", tool="modelcook"):
         root = Path(self.tmp.name) / name
         (root / "assets").mkdir(parents=True)
         (root / "models").mkdir()
         (root / "kiln.mod.json").write_text('{ "id": "worn-mod", "name": "x", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "x.dll" }')
         write_gltf(root / "models" / "hat.gltf", {"Female": [(0.0, 0.02, 0.0)] * 4}, material=gltf_material)
+        shutil.copy(root / "models" / "hat.gltf", root / "models" / "cap.gltf")
         (root / "blocks").mkdir()
         (root / "blocks" / "m.json").write_text(json.dumps({"format": 1, "materials": {"steel": {"kind": "metal"}}, **(looks or {})}))
         p = root / "assets" / "cook.json"
-        p.write_text(json.dumps({"format": 1, "tool": "modelcook", "steps": steps_}))
+        p.write_text(json.dumps({"format": 1, "tool": tool, "steps": steps_}))
         with mock.patch.object(steps, "game_target", lambda k, t, g: target_with()), mock.patch.object(steps, "slot_joints", lambda k, t, g: {"Head": 2}), mock.patch.object(steps, "global_scale_of", lambda k, t, g: 1.0):
             r = recipe.run(p, self.kfc, TYPES, update_manifest=True)
         return p, r
@@ -342,6 +343,20 @@ class Recipe(MC.Base):
         self.assertFalse(recipe.needs_cook(p))
         f = p.parent.parent / "blocks" / "m.json"
         f.write_text(f.read_text().replace('"Head"', '"j1"'))
+        self.assertTrue(recipe.needs_cook(p))
+
+    def test_a_recipe_of_animcooks_makes_the_looks_and_asks_for_the_cook_that_does(self):
+        """The recipe's own tool is another one: its modelcook run makes the look too. A report from before it did (the looks run made it) is no up to date."""
+        looks = {"wornLooks": {"hat": {"model": "models/hat.gltf", "attach": "Head", "materials": {"*": "steel"}}}}
+        step = {"tool": "modelcook", "op": "worn", "model": "models/cap.gltf", "attach": "Head", "materials": {"*": "steel"}}
+        p, r = self.run_worn("animtop", [step], looks, tool="animcook")
+        self.assertEqual(([s["step"] for s in r["steps"]], r["ok"]), ([0, 1], True), json.dumps(r["steps"], indent=1)[:1500])
+        self.assertTrue((p.parent / "cooked/models_hat.bin").is_file() and (p.parent / "cooked/models_cap.bin").is_file())
+        self.assertFalse(recipe.needs_cook(p))
+        report = p.parent / "cooked" / "cook-report.modelcook.json"
+        old = json.loads(report.read_text())
+        old["steps"] = old["steps"][:1]
+        report.write_text(json.dumps(old))
         self.assertTrue(recipe.needs_cook(p))
 
     def test_a_bad_attach_says_what_there_is(self):

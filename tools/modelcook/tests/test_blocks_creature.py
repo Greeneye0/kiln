@@ -139,12 +139,47 @@ class Creature(unittest.TestCase):
                     self.assertIn("no looks", said)
             self.assertEqual(sorted(p.relative_to(root) for p in root.rglob("*")), before)
 
-    def test_a_body_no_step_names_still_gets_its_looks(self):
-        root = self.mod({"format": 1, "tool": "animcook", "steps": []}, {"format": 1, "bodies": {"golem-body": {"model": "models/golem.glb"}}})
-        with mock.patch.object(modelcook.recipe, "needs_cook", return_value=True):
-            code, said, ran = self.looks(root, "--check")
-        self.assertEqual((code, ran), (1, []), said)
-        self.assertIn("cook needed", said)
+    def test_the_looks_run_is_left_out_only_when_the_recipes_own_cook_runs_modelcook(self):
+        """animcook's load sees the bodies of the blocks and starts modelcook for them; soundcook's sees its own file's steps only."""
+        body = {"bodies": {"golem-body": {"model": "models/golem.glb"}}}
+        hat = {"wornLooks": {"hat": {"model": "models/golem.glb"}}}
+        anim, model = {"tool": "animcook", "op": "skeleton", "name": "golem", "gltf": "../models/golem.glb"}, {"tool": "modelcook", "op": "worn", "model": "models/other.glb"}
+        for tool, steps, blocks, ran_already in (("animcook", [], body, True), ("animcook", [], hat, False), ("animcook", [], {**body, **hat}, True), ("animcook", [model], hat, True),
+                                                 ("soundcook", [anim], body, False), ("soundcook", [anim, model], body, True), ("soundcook", [], hat, False)):
+            with self.subTest(tool=tool, steps=len(steps), blocks=sorted(blocks)):
+                root = self.mod({"format": 1, "tool": tool, "steps": steps}, {"format": 1, **blocks})
+                code, said, ran = self.looks(root, "--check")
+                self.assertEqual((code, ran), (0 if ran_already else 1, []), said)
+                self.assertIn("no looks" if ran_already else "cook needed", said)
+                if tool == "animcook":  # the same answer as that tool gives itself
+                    from anicook import recipe as anim_recipe
+                    self.assertEqual("modelcook" in anim_recipe.other_tools(anim_recipe.load(root / "assets/cook.json")), ran_already)
+
+    def test_the_recipes_own_modelcook_run_has_every_model_of_the_blocks(self):
+        """What the looks run would make and the recipe does not name: a worn look, a placed thing, a body. All are modelcook's steps, whatever the file's own tool is."""
+        blocks = {"format": 1, "wornLooks": {"hat": {"model": "models/hat.glb"}}, "props": {"lamp": {"visual": {"model": "models/lamp.glb"}}},
+                  "bodies": {"golem-body": {"model": "models/golem.glb"}}}
+        step = {"tool": "modelcook", "op": "model", "gltf": "../models/sword.glb", "name": "models/sword", "materialMap": {"Steel": "steel"}}
+        for tool in ("modelcook", "animcook", "soundcook"):
+            root = self.mod({"format": 1, "tool": tool, "steps": [step]}, blocks)
+            for f in ("hat", "lamp"):
+                (root / "models" / f"{f}.glb").write_bytes(b"glTF")
+            path = root / "assets/cook.json"
+            _, looks = modelcook.recipe.looks_recipe(root)
+            def files(doc):
+                return sorted(Path(st.get("model") or st["gltf"]).name for _, st in modelcook.recipe.own_steps(doc))
+            with self.subTest(tool):
+                self.assertEqual(files(modelcook.recipe.load(path)), sorted([*files(modelcook.recipe.load(path, looks)), "sword.glb"]))
+                self.assertEqual(files(modelcook.recipe.load(path)), ["golem.glb", "hat.glb", "lamp.glb", "sword.glb"])
+
+    def test_a_recipe_that_is_no_json_is_an_error_in_one_line(self):
+        for text in (b'{ "tool": "animcook", // mine\n "steps": [] }', b'\xef\xbb\xbf{ "format": 1, "tool": "animcook", "steps": [] }'):
+            root = self.mod({})
+            (root / "assets/cook.json").write_bytes(text)
+            with self.subTest(text), contextlib.redirect_stderr(io.StringIO()) as why:
+                code, _, ran = self.looks(root, "--check")
+                self.assertEqual((code, ran), (2, []))
+                self.assertIn("cook.json: ", why.getvalue())
 
 
 if __name__ == "__main__":

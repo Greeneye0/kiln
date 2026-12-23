@@ -561,7 +561,7 @@ fn sound_blocks_watched(tools: &CookTools, dir: &Path, opts: &CookOptions, repla
 /// 2. every recipe (`*/cook.json`) is asked whether it needs a cook (the tool's own `--check`: the recipe, its
 ///    sources, its outputs and the report of the last cook; with [`CookOptions::force`] it is not asked) and cooked
 ///    when it does, with `--update-manifest`;
-/// 3. the looks of `blocks/*.json` are cooked for a mod with no modelcook recipe of its own.
+/// 3. the looks of `blocks/*.json` are cooked for a mod whose own recipe runs no modelcook (one that does cooks them).
 ///
 /// Every line a tool prints goes to `on_line` as it comes and into [`CookReport::text`]. A recipe that fails does not
 /// stop the others. Everything a cook writes from the game goes into the mod's `assets/cooked` (the tools refuse
@@ -769,6 +769,7 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
     }
 
     // 3. the looks of blocks/*.json, cooked with no recipe of the mod's own (`modelcook.py looks`)
+    let mut no_looks = !looks;
     if looks && !stop() {
         let script = "tools/modelcook/modelcook.py";
         let where_ = dir.join("blocks");
@@ -778,6 +779,7 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
         if let Ok((probe, said, _)) = run_step(&mut probe_cmd, opts.limits.step, stop) {
             let needed = (opts.force && !opts.check) || !probe.ok || (!opts.force && unreceipted(&dir.join("assets/cook.json"), "modelcook.looks"));
             if said.contains("no looks") {
+                no_looks = true;
                 if opts.strict && list.is_empty() {
                     tell(false, "no cook recipes (*/cook.json) in this project, and no looks with files in blocks/*.json", &mut text);
                 }
@@ -828,7 +830,24 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
         tell(false, "kiln: the cook was stopped", &mut text);
         all_ok = false;
     }
+    if let Some(game) = &opts.game
+        && no_looks && all_ok && !opts.check
+    {
+        drop_looks_receipt(game, dir);
+    }
     Ok(CookReport { ok: all_ok, recipes: results, text: text.text() })
+}
+
+/// The receipt of a looks run this mod no longer has (its recipe makes those models itself: until 0.2.0-dev.33.28 a recipe
+/// of animcook's or soundcook's got a looks run too, which made them again) goes when it names other bytes than are there
+/// now, with the report of that run: no cook would write it again, so the mod would be due at the next start.
+fn drop_looks_receipt(game: &Path, dir: &Path) {
+    for (file, r) in receipts_of(game, dir) {
+        if r.tool == "modelcook.looks" && !as_made(dir, &r) {
+            let _ = std::fs::remove_file(&file);
+            let _ = std::fs::remove_file(dir.join("assets/cooked/cook-report.looks.json"));
+        }
+    }
 }
 
 /// What one clean cook set aside, held by that run alone ([`set_aside`]): `assets/cooked` renamed to
@@ -1195,21 +1214,24 @@ pub fn receipts_of(game_dir: &Path, folder: &Path) -> Vec<(PathBuf, Receipt)> {
 /// What the receipts of `folder` in `game_dir` say of its cooked files now: (how many files they list, whether every
 /// one of them is there with the bytes the cook made). A listed path that leaves the folder counts as changed.
 pub fn check_receipts(game_dir: &Path, folder: &Path) -> (usize, bool) {
-    let assets = folder.join("assets");
     let mut listed = 0;
     let mut intact = true;
     for (_, r) in receipts_of(game_dir, folder) {
-        for (rel, want) in &r.files {
-            listed += 1;
-            let safe = !rel.is_empty() && !rel.starts_with('/') && !rel.contains('\\')
-                && rel.split('/').all(|p| !p.is_empty() && p != "." && p != "..") && rel.split('/').next() == Some("cooked");
-            let file = assets.join(rel);
-            intact &= safe
-                && crate::engine_mods::refuse_symlink_path(folder, &file).is_ok()
-                && crate::hash::sha256_file(&file).is_ok_and(|(have, _)| have.eq_ignore_ascii_case(want));
-        }
+        listed += r.files.len();
+        intact = intact && as_made(folder, &r);
     }
     (listed, intact)
+}
+
+/// Whether every file a receipt of `folder` lists is there with the bytes that cook made ([`check_receipts`]).
+fn as_made(folder: &Path, receipt: &Receipt) -> bool {
+    receipt.files.iter().all(|(rel, want)| {
+        let safe = !rel.is_empty() && !rel.starts_with('/') && !rel.contains('\\')
+            && rel.split('/').all(|p| !p.is_empty() && p != "." && p != "..") && rel.split('/').next() == Some("cooked");
+        let file = folder.join("assets").join(rel);
+        safe && crate::engine_mods::refuse_symlink_path(folder, &file).is_ok()
+            && crate::hash::sha256_file(&file).is_ok_and(|(have, _)| have.eq_ignore_ascii_case(want))
+    })
 }
 
 // ------------------------------------------------------------------------------------- what needs a cook ----
