@@ -641,7 +641,7 @@ Emitting from a whole body uses `VfxJointCollectionResource` (`g_vfxJoints`).
 ### 4.3 Lifetime and limits **[dis]** (`VfxSystemCreate 0x198590`)
 | Thing | Capacity | Vanilla use | On overflow |
 |---|---|---|---|
-| VFX resources | 0x800 = 2,048 | 1,575 (room 473); client 27410447: 1,611 (room 437) | **fatal** "too many vfx resources" |
+| VFX resources | 0x800 = 2,048 (Kiln makes it 4,096 when mods need more, §4.3.3) | 1,575 (room 473); client 27410447: 1,611 (room 437) | **fatal** "too many vfx resources" |
 | Meshes | 0x400 = 1,024 | 638; client 27410447: 655 (room 369) | **fatal** "too many vfx meshes" |
 | Mesh memory | 0x1100000 = 17,825,792 B | 17,567,564 B, all loaded at init; client 27410447: 17,789,548 B (36,244 free, 19,860 after Kiln's 16 KB margin) | **fatal** "out of vfx mesh memory". The allocator (`0x1ae2f0`) takes `meshData.hash.size` at alignment 1 |
 | Curves | 0x10 = 16, 0x2000 data | 8 | **fatal** |
@@ -718,14 +718,39 @@ VfxActivate 0x1afb50 and evict 0x1ac360 take u32); u16 values in the module are 
 refcounts. Index recovery from a record pointer (`(p - base) * 0x2aaaaaaaaaaaaaab >> 69`, 12 sites, alias - base)
 needs base == alias, which the constructor guarantees. The other 2,048-sized objects of the constructor are not
 resource-indexed: the pipeline cache (sys+0x1ab8 map, +0x1b10 free list, +0x1b40 0x800 x 64 B, +0x1b50 bits; keyed
-by code hash; full = -1, evict and retry), the resource-data heap sys+0x1c60 (0x80000 B, 0x800 descriptors; errors
-0x26/0x27, evict and retry, else the activation waits), the GPU block at sys+0x1a8 (byte sizes) and the scene's
+by code hash; full = -1, evict and retry), the resource-data heap sys+0x1c60 (0x80000 B, 0x800 descriptors, one per
+loaded effect: §11 gives it 4,096 with the larger table; errors 0x26/0x27, evict and retry, else the activation waits), the GPU block at sys+0x1a8 (byte sizes) and the scene's
 per-frame list scene+0x6b8 (0x800 x 84 B, bounded append). VfxSystemCreate's only call path is 0x101ea0 <- 0x8520a0
 (an entry of the application's virtual table at .rdata 0x1d68b38); the image has no TLS callback and its entry
 point 0x2a05310 is in `.bind`. The constructor runs the VFX update 0x1b1610 at `0x199d5a`, so InitResources can
 register everything inside it. Not shown statically: GPU shader indexing, and every runtime effect (activation at
 indices 2,048 and 4,095, a second world, teardown with 4,096 records): guided checks 17-vfx-boot-order and
 17-vfx-boundary.
+
+### 4.3.3 The larger table on client 27410447 (`189a2b13…`) **[static]**
+`VfxSystemCreate` is `0x19a8a0`. The same five values as §4.3.1, and no sixth:
+
+| Order Kiln writes | Instruction (RVA) | Value at | Stock | For 4,096 |
+|---|---|---|---|---|
+| 1 record memory (192 B each) | `0x19b8ac` | `0x19b8ad` | `0x60000` | `0xc0000` |
+| 2 pending bits | `0x19b9fa` | `0x19b9fc` | `0x800` | `0x1000` |
+| 3 records initialised (loop) | `0x19b8cd` | `0x19b8ce` | `0x800` | `0x1000` |
+| 4 record capacity | `0x19b8d2` | `0x19b8d9` | `0x800` | `0x1000` |
+| 5 GUID map request | `0x19b884` | `0x19b886` | `0x800` | `0x1000` |
+
+- Against 26430625: 274 of the 280 functions of the VFX module are identical once call targets are masked, the constructor among
+  them; the others differ in moved field offsets, two enum values and the stack frame of the VFX tick.
+- All of `.text` swept (4,627,208 instructions) for every access to the map, table, alias, pending bits and release list: the
+  users are the same functions. The only reader outside the known list, `0x1b3ce0`, copies buffer handles from another structure.
+- The index is 32 bits in every reader (instance `+0x70`: 13 functions checked one by one).
+- None of the VFX GPU structures has an effect-definition field (from their field names; the shaders were not disassembled).
+
+The order of writing keeps every partly written state safe: the record memory is never smaller than the loop that fills it or the
+capacity that empties it, and the map's limit is raised last. Kiln writes before the game's entry point (the image has no
+`.bind` section and is not protected there). It reads the table at `VfxInitResources`, state 0, where it wrote the values or they
+are not the game's own; an ordinary start has no hook there
+(`native/services/vfx/expand{,_runtime}.cpp`, [services/vfx.md](../kiln/services/vfx.md#the-larger-table-since-020-dev3329)).
+**Not established:** any effect at index 2,048 or above in a running game (activation, a second world, teardown).
 
 ### 4.4 Activation **[dis]**
 1. `VfxInitResources 0x1b0ed0`, state `+0x2138`: 0 → enumerate through `S+0x7d0` three lists (mesh, curve, VFX), register all;
@@ -1075,6 +1100,9 @@ OffsetAllocatorInit(sys+0x1c60, host, 0x80000, 0x800) ; size, blocks
 ```
 
 `GpuBufferCreate` has 7 callers and `OffsetAllocatorInit` 26, so a hook answers only for this function's two return addresses.
+The allocator sizes its own lists from the `blocks` argument (`(blocks + 2)` nodes of 24 B, as many free indices and bits, from
+the host allocator; node indices are 32 bits), and allocate answers no space when no node is left: the number is the most
+effects that can be loaded at once, the free runs between them counted.
 
 | Build | GpuBufferCreate | its return | OffsetAllocatorInit | its return | Activate's block code |
 |---|---|---|---|---|---|
@@ -1091,7 +1119,7 @@ Fields, the same on the six builds:
 |---|---|
 | sys `+0x1c60` (`vfx/sys.data_store`) | the allocator: `+0x08` u32 size, `+0x10` u32 free bytes, `+0x14` u32 used bytes, `+0x18` u32 effects in it, `+0x1c` u32 most effects so far |
 | sys `+0x2130` (`vfx/sys.idle_count`) | u32: loaded effects nobody uses, which the game throws out when it needs room |
-| sys `+0x20f8` (`caps/vfx.pending`) | pointer to 2,048 bits, one per index of the VFX table: wanted, not loaded yet |
+| sys `+0x20f8` (`caps/vfx.pending`) | pointer to one bit per index of the VFX table (2,048, or 4,096 in the larger table; the count at `+0x2100`, `caps/vfx.pending_count`): wanted, not loaded yet |
 | VfxResource `+0x30` | u32: the bytes this effect takes in the store |
 | VFX table record `+0x58` | u32: the block the effect has in the store, 0: none yet (Activate tries for it every frame while the effect is pending) |
 
@@ -1107,7 +1135,10 @@ Fields, the same on the six builds:
 
 kiln.vfx (`data_store.h`, `data_store_hook.cpp`) hooks both functions once mods bring effects, the allocator's first, and only
 for these two calls: the buffer and then the allocator get 512 KiB + the mods' bytes + 64 KiB (steps of 64 KiB, at most 4 MiB).
-The allocator takes its size from the grown buffer only, made right before it on the same thread, so it is never larger than the buffer. When the device refuses, the
+The allocator takes its size from the grown buffer only, made right before it on the same thread, so it is never larger than the buffer. Where the
+VFX table is the larger one (§4.3.3), the grown store's allocator also gets 4,096 blocks for 2,048: Kiln can then hold 2,485 mod
+effects, and with the game's number few or none would be left for any other effect. The number is read from the constructor's five
+values, so it also follows a table another loader made (at most 4,096); in every other start it is the game's. When the device refuses, the
 buffer is made once more at the game's size. Kiln holds effects only up to the added part (at most 128 KiB when the store is not
 grown). `native/services/vfx/tests/data_store_sigdb_test.py` pins the site and the allocator's code on the six builds. Nothing of
 this was seen in a running game yet.

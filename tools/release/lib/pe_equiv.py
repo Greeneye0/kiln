@@ -15,7 +15,9 @@ def unsigned(data: bytes) -> bytes:
     dd = opt + (96 if struct.unpack_from("<H", b, opt)[0] == 0x10B else 112)
     off, size = struct.unpack_from("<II", b, dd + 4 * 8)       # IMAGE_DIRECTORY_ENTRY_SECURITY: a file offset
     if off:
-        del b[off:off + size]
+        if off + size != len(b):  # bytes cut out of the middle would be a difference nobody sees
+            raise ValueError("the signature is not the end of the file")
+        del b[off:]
         struct.pack_into("<II", b, dd + 4 * 8, 0, 0)
     struct.pack_into("<I", b, opt + 64, 0)
     return bytes(b)

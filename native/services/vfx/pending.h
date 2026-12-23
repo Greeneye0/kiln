@@ -7,14 +7,16 @@
 #include <vector>
 namespace kvx_pending {
 // A bound on the reading only; the cook's budget decides what fits the running game. A stored file is one VFX or one material, so the
-// VFX slots a game leaves free are not the number: client 27410447 has room for 437 VFX and 693 materials.
-constexpr size_t kFiles = 2048;
+// VFX slots a game leaves free are not the number: client 27410447 has room for 2,485 VFX (in the larger table, expand.h) and
+// 693 materials.
+constexpr size_t kFiles = 4096;
 constexpr size_t kFileBytes = 65536; // the existing content pending reader's file bound
 constexpr size_t kEntries = kFiles * 4;
 constexpr uint64_t kTotalBytes = uint64_t{32} << 20;
 struct Budget { size_t files=0, entries=0; uint64_t bytes=0, byte_limit=kTotalBytes; std::vector<std::string> skipped; };
+// `only`: these files of the folder and no listing of it (a definition from code looks up the materials it names, lookup.h).
 template<class Read, class Reject>
-auto read(const std::filesystem::path& root,const std::filesystem::path& folder,Budget& budget,Read reader,Reject reject) {
+auto read(const std::filesystem::path& root,const std::filesystem::path& folder,Budget& budget,Read reader,Reject reject,const std::vector<std::string>* only=nullptr) {
     namespace fs=std::filesystem;
     std::vector<std::pair<std::string,std::string>> out;
     const auto name=folder.filename().u8string();
@@ -26,7 +28,15 @@ auto read(const std::filesystem::path& root,const std::filesystem::path& folder,
         if(ec || fs::is_symlink(status) || !fs::is_directory(status)) { reject(p,"not a readable directory without links"); return out; }
     }
     std::vector<fs::path> files;
-    fs::directory_iterator it(folder,ec),end;
+    if(only) for(const auto& file:*only) {
+        const auto path=folder/fs::path(std::u8string(file.begin(),file.end()));
+        std::error_code error;auto status=fs::symlink_status(path,error);
+        if(status.type()==fs::file_type::not_found) continue;
+        if(error || !fs::is_regular_file(status)) {reject(path,"link, not a regular file, or uninspectable entry");continue;}
+        files.push_back(path);
+    }
+    fs::directory_iterator it,end;
+    if(!only) it=fs::directory_iterator(folder,ec);
     for(;!ec && it!=end;it.increment(ec)) {
         const auto path=it->path();
         if(budget.entries>=kEntries) {reject(path,"pending entry limit reached; remaining entries left unread");break;}

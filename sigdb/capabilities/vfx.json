@@ -43,7 +43,7 @@
         "sigdb/symbols/client.d/vfx.json:719"
       ],
       "confidence": "guess",
-      "note": "sites of the VFX capacity expansion (dev29 17a); no Kiln code names the feature row"
+      "note": "sites of the VFX capacity expansion (vfx.expanded_room asks it before it writes)"
     },
     "kiln.internal.vfx.surface": {
       "kind": "service",
@@ -522,14 +522,62 @@
       "confidence": "checked",
       "inputs": {
         "literals": [
-          "native/services/vfx/game.cpp:487 the allocator's u32s from +8: size, blocks, free bytes, used bytes, effects, most so far"
+          "native/services/vfx/data_store.cpp:79 the allocator's u32s from +8: size, blocks, free bytes, used bytes, effects, most so far"
         ]
       },
       "evidence": [
-        "native/services/vfx/game.cpp:487",
-        "docs/re/vfx.md:1065"
+        "native/services/vfx/data_store.cpp:79",
+        "docs/re/vfx.md:1067"
       ],
       "note": "plain guarded reads of the store's numbers for kiln.log's lines"
+    },
+    "vfx.expanded_room": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.vfx",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "caps.vfx.expansion_sites",
+          "vfx.guard"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "caps/VfxInitResources",
+          "mode": "observe",
+          "at": "native/services/vfx/expand_runtime.cpp:170"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the five values that size the game's VFX resource table, 2,048 to 4,096: only over the stock values, only before the game's resources start, only when the mods of a start need more than 2,048",
+          "via": [
+            "caps/VfxMapReserveSite",
+            "caps/VfxTableAllocationSite",
+            "caps/VfxPendingResizeSite"
+          ],
+          "constants": [
+            "caps/vfx.table_bytes",
+            "caps/vfx.pending_bits",
+            "caps/vfx.table_init_count",
+            "caps/vfx.table_capacity",
+            "caps/vfx.map_limit_request"
+          ],
+          "at": "native/services/vfx/expand.cpp:57-82"
+        }
+      ],
+      "api": [
+        "Vfx.ResourceBudget"
+      ],
+      "evidence": [
+        "native/services/vfx/expand_runtime.cpp:83-93",
+        "native/services/vfx/expand_runtime.cpp:206-243"
+      ],
+      "confidence": "guess",
+      "note": "the hook goes in only before the five values are written, or where they are not the game's own: an ordinary start has none. static audit of client 27410447 and host tests only: an effect at index 2,048 or above has not been seen in the game"
     }
   }
 }

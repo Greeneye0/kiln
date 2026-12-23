@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: binder vfx (kiln.vfx sizes the effects' data store: a size in its caller's descriptor for the length of the buffer's
-// create, and the same number as the argument of its allocator's init; docs/re/vfx.md 11)
+// create, the same number as the argument of its allocator's init, and there the number of blocks for the larger VFX table;
+// docs/re/vfx.md 11)
 // gate: raw-function function hooks on vfx/GpuBufferCreate and vfx/OffsetAllocatorInit, both answered for the effect system's
 // one call only; the only game code it calls is those two functions' own continuations
 #include "data_store_hook.h"
@@ -26,6 +27,7 @@ KilnStr ks(const char* s) { return KilnStr{s, std::strlen(s)}; }
 // Set by start() and the first set_mods() with effects, before the game's first instruction; then only read.
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
+uint32_t (*g_places)() = nullptr;  // what the VFX table holds in this start; null: the game's own
 const KilnHooksApi* g_hooks = nullptr;
 kiln::RawHook g_buffer_hook, g_allocator_hook;
 uintptr_t g_buffer_return = 0, g_allocator_return = 0;  // the return addresses of the effect system's two calls
@@ -79,16 +81,18 @@ void* make_buffer(void* device, void* desc) {
             std::lock_guard lock(g_mu);
             g_plan.state = State::off;
             g_plan.size = kGameSize;
+            g_plan.blocks = kGameBlocks;
         }
         KV_W("effect data: the store's buffer does not read as expected: Kiln leaves the store as the game made it");
         return g_buffer_hook.call<void*>(device, desc);
     }
     const bool textures_fit = texpool::hold_textures();  // the texture pool's plan is made by now
+    const uint32_t places = g_places ? g_places() : kGameBlocks;  // the table is written before the game gets here
     Plan p;
     p.state = State::off;
     try {
         std::lock_guard lock(g_mu);
-        p = plan(g_plan.need, textures_fit);
+        p = plan(g_plan.need, textures_fit, places);
     } catch (...) {  // out of memory: the game's own store
     }
     const auto set_size = [&](uint64_t bytes) { std::memcpy(desc, &bytes, sizeof bytes); };
@@ -105,6 +109,7 @@ void* make_buffer(void* device, void* desc) {
             p.state = State::refused;
             p.refused = p.size;
             p.size = kGameSize;
+            p.blocks = kGameBlocks;
             buffer = g_buffer_hook.call<void*>(device, desc);
         }
     }
@@ -118,22 +123,25 @@ void* make_buffer(void* device, void* desc) {
 
 // The offset allocator's init: (self, host, size, blocks). It gets the buffer's number only when the buffer got it first, right
 // before and on this thread: an allocator larger than its buffer would hand out blocks past its end. In any other case it keeps the
-// game's own number, and the store counts as the game's.
+// game's own number, and the store counts as the game's. With the buffer's number it gets the plan's blocks: more than the game's
+// only when the VFX table is the larger one.
 uintptr_t init_allocator(void* self, void* host, uint32_t size, uint32_t blocks) {
     if (g_allocator_hook.caller() != g_allocator_return) return g_allocator_hook.call<uintptr_t>(self, host, size, blocks);
-    uint32_t made = 0;
+    uint32_t made = 0, places = blocks;
     bool off = false;
     {
         std::lock_guard lock(g_mu);
         made = std::exchange(g_made, 0);
         if (size != kGameSize || blocks != kGameBlocks || made <= size || g_made_on != std::this_thread::get_id()) made = 0;
+        if (made) places = g_plan.blocks;
         if (!made && g_plan.state == State::grown) {
             g_plan.state = State::off;
             g_plan.size = kGameSize;
+            g_plan.blocks = kGameBlocks;
             off = true;
         }
     }
-    const uintptr_t result = g_allocator_hook.call<uintptr_t>(self, host, made ? made : size, blocks);
+    const uintptr_t result = g_allocator_hook.call<uintptr_t>(self, host, made ? made : size, places);
     if (off) say_plan();
     return result;
 }
@@ -165,9 +173,10 @@ bool install() {
 
 }  // namespace
 
-void start(const KilnApi* api, KilnOwner owner) {
+void start(const KilnApi* api, KilnOwner owner, uint32_t (*table_places)()) {
     g_api = api;
     g_owner = owner;
+    g_places = table_places;
 }
 
 void set_mods(std::vector<Effect> effects) {
@@ -207,6 +216,7 @@ uint32_t hold_limit() {
         if (g_on && (!g_seen || g_made)) {
             g_plan.state = g_seen ? State::off : State::unseen;
             g_plan.size = kGameSize;
+            g_plan.blocks = kGameBlocks;
             g_seen = true;
             g_made = 0;
             changed = true;

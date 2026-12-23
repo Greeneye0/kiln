@@ -11,7 +11,8 @@
 namespace kvx::datastore {
 
 // kiln_plugin_main on a real game client. Changes nothing yet: set_mods does, when there is a reason to.
-void start(const KilnApi* api, KilnOwner owner);
+// `table_places`: what the VFX table holds in this start (expand_runtime.h), asked when the game makes the store; null: 2,048.
+void start(const KilnApi* api, KilnOwner owner, uint32_t (*table_places)() = nullptr);
 
 // The mods' effects as served (boot.cpp, before the game's first instruction: it makes the store once). The first that brings any
 // hooks the store's buffer and allocator. {}: none (a build that was taken back).

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.vfx: the plugin. core.cpp is the queue and game.cpp the game layer (native/core/abi/services/kiln_vfx.h,
-// docs/kiln/services/vfx.md). Client only; kiln/config/vfx.json {"enabled": false} turns it off before anything is hooked. Labs can
+// docs/kiln/services/vfx.md). Client only; kiln/config/vfx.json {"enabled": false} turns it off before anything is hooked, and
+// {"expandedRoom": false} keeps the game's VFX table at its stock size (expand_runtime.h). Labs can
 // run the simulated game with {"sim": true} on a dedicated server, stepped by the server world, or {"testFailSoft": true}: the real
 // game layer on an exe where no signature resolves.
 #include <windows.h>
@@ -14,8 +15,10 @@
 
 #include "boot.h"
 #include "data_store_hook.h"
+#include "expand_runtime.h"
 #include "game.h"
 #include "kiln_boot_collector.hpp"
+#include "ledger.h"
 #include "nlohmann/json.hpp"
 #include "services/kiln_caps.h"
 #include "surface.h"
@@ -33,6 +36,7 @@ struct Config {
     bool sim = false;
     bool test_fail_soft = false;  // lab only: run the real game layer on a dedicated server, where no signature resolves
     double trace = 0;             // seconds: log what the game creates after each of Kiln's plays (true = 3)
+    bool expanded_room = true;    // false: never enlarge the game's VFX table
 };
 
 // kiln/config/vfx.json. Missing or broken: the defaults, and a broken file says so.
@@ -57,6 +61,7 @@ Config read_config() {
         return c;
     }
     if (auto it = j.find("enabled"); it != j.end() && it->is_boolean()) c.enabled = it->get<bool>();
+    if (auto it = j.find("expandedRoom"); it != j.end() && it->is_boolean()) c.expanded_room = it->get<bool>();
     if (auto it = j.find("sim"); it != j.end() && it->is_boolean()) c.sim = it->get<bool>();
     if (auto it = j.find("testFailSoft"); it != j.end() && it->is_boolean()) c.test_fail_soft = it->get<bool>();
     if (auto it = j.find("trace"); it != j.end()) c.trace = it->is_boolean() ? (it->get<bool>() ? 3.0 : 0.0) : it->is_number() ? it->get<double>() : 0.0;
@@ -71,6 +76,13 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
 }
 
 void KILN_CALL on_sim_tick(const KilnTickInfo*, void*) { sim_update(); }
+
+bool guard_on() { return core_game() && core_game()->has_guard(); }
+// What the game's VFX table really holds (expand_runtime.h), for the resource budget. 0: nothing was read.
+void table_read(uint32_t limit, bool failed) {
+    if (limit) ledger::set_table(limit);
+    if (failed) ledger::set_growable(0);
+}
 
 // ---- the boot generation's vfx collector (chapter 08) ----
 // Client files stay in on_ready in this release, independently of the capability gate. The
@@ -158,6 +170,7 @@ bool vfx_held(const KilnApi* api) {
 // Before the game's entry point: ordinary client files are served before resource enumeration,
 // including with a boot profile. Retain failures for the required-participant check in prepare.
 void KILN_CALL on_ready(void*) {
+    expansion::register_room_request();  // if kiln.assets was not there at the plugin's main
     if (!g_boot_build) {
         g_held_failures.clear();
         build_on_ready(g_api, g_owner, nullptr, g_held_build ? &g_held_failures : nullptr);
@@ -263,7 +276,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         if (!game) return KILN_ERR_UNAVAILABLE;
         core_set_game(game);
         texpool::start(api, owner);  // the effects' texture pool: changed only when mods bring textures (boot.cpp's set_mods)
-        datastore::start(api, owner);  // the effects' data store: the same, when mods bring effects
+        datastore::start(api, owner, &expansion::places);  // the effects' data store: the same, when mods bring effects
         api->subscribe_world(owner, &on_world, nullptr, &h);
     }
     const KilnResult rc = api->register_service(owner, KilnStr{KILN_VFX_SERVICE, sizeof(KILN_VFX_SERVICE) - 1}, &kTable);
@@ -279,6 +292,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             KV_W("vfx: registering kiln.internal.vfx.surface failed: transparent materials draw the game's grid in their tints");
             kvx::surface::unpublished();
         }
+        // The larger VFX table: before kiln.assets' manifests are put (its on_ready), which may ask for it.
+        if (!cfg.sim && api->side() == KILN_SIDE_CLIENT) expansion::start({api, owner, cfg.expanded_room, &guard_on, &table_read});
         info->on_ready = &on_ready;
         // Keep client file builds at start until boot staging is implemented. Server/config-off
         // cases returned above; non-client lab routes preserve their previous choice.
