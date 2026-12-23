@@ -530,7 +530,6 @@ void declare_state_refs() {
     if (refused) PA_W("playeranim: the asset registry did not take %zu player state reference(s)", refused);
 }
 
-// Sets the state from the report, logs one line (and one per refused state), writes the status.
 // The numbers the live poses of the served graph read (numbers.h), none when it is the game's own, and the starts of creatures' sequences.
 std::vector<uint32_t> g_spare;
 void use_numbers() {
@@ -551,6 +550,7 @@ void use_numbers() {
     numbers::use(std::move(ids));
 }
 
+// Sets the state from the report, logs one line (and one per refused state), writes the status.
 void publish() {
     const std::string graph = g_report.value("graph", "off");
     if (graph == "merged") g_state.store(KILN_PA_MERGED);
