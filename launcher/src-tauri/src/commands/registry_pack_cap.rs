@@ -36,7 +36,7 @@ pub fn read_pack_cap(dirs: &[PathBuf]) -> Option<u32> {
                 files += 1;
                 if files > MAX_FILES { return None; }
                 remaining = remaining.checked_sub(bytes.len() as u64)?;
-                scan(&serde_json::from_slice(&bytes).ok()?, &mut cap)?;
+                scan(&serde_json::from_slice::<Value>(&bytes).ok()?, &mut cap)?;
             }
             continue;
         }
