@@ -5,9 +5,11 @@
   "anchors": {
     "docs/kiln/services/caps.md:261": "| `blocks.affixes` |",
     "docs/kiln/services/caps.md:262": "| `blocks.affixes.effects",
+    "docs/kiln/services/caps.md:263": "| `blocks.affixes.effects",
     "docs/kiln/services/caps.md:266": "| `blocks.affixes` |",
     "docs/kiln/services/caps.md:267": "| `blocks.affixes.effects",
     "docs/kiln/services/caps.md:498": "| `blocks.move_followups",
+    "docs/kiln/services/caps.md:499": "| `blocks.move_followups",
     "docs/kiln/services/caps.md:503": "| `blocks.move_followups",
     "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:283-306": "private static ProgramBuilder ModifierProgram",
     "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:283-321": "private static ProgramBuilder ModifierProgram",

@@ -728,6 +728,23 @@ bool playback_tests() {
         playback::sequence_frame(&target, &frame) == KILN_OK && !frame.pending.id,
         "playback: an in-place ticket cancels its own pending trigger");
 
+    fake.api.tick_info = [](KilnTickInfo* out) -> KilnResult {
+        if (out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+        out->clock = 600;
+        out->clock_period = 16'666'667;
+        return KILN_OK;
+    };
+    int64_t now = -1;
+    say(playback::clock_now(&now) == KILN_OK && now == 600 * int64_t{16'666'667} && playback::clock_now(nullptr) == KILN_ERR_INVALID_ARGUMENT,
+        "playback: the server's clock is its tick times the tick's length");
+    fake.world.in_program = []() -> uint32_t { return 1; };
+    const bool wrong_place = playback::clock_now(&now) == KILN_ERR_WRONG_THREAD;
+    fake.world.in_program = []() -> uint32_t { return 0; };
+    fake.api.tick_info = nullptr;
+    say(wrong_place && playback::clock_now(&now) == KILN_ERR_UNAVAILABLE, "playback: no clock inside a program, nor on a core that has none");
+    say(playback::start_number(p1) == start_id(fnv_guid(anim_state)) && playback::start_number(12345) == 0,
+        "playback: a served sequence knows the start number of the state it enters");
+
     // Simulate pose1 active on Actor, input cleared
     std::memset(fake.input_buf, 0, sizeof fake.input_buf);
     fake.actor_buf[8] = 1;  // playbackContext.state = IsActive
@@ -1033,6 +1050,41 @@ bool boot_state_staging_tests() {
         if (!ok) std::cout << "  wrong definition " << definition.dump() << ": rc " << a.rc << ", " << a.reason << std::endl;
         refused = refused && ok;
     }
+    // DefinePlayerPose: a pose with more than one looping clip goes through the file's reader too.
+    const auto pose_form = [](const char* name, ojson more) {
+        ojson definition = {{"clip", "p"}, {"like", "SM_Main/Parry_FullBody"}, {"kind", "pose"}, {"blendIn", 0.15}};
+        definition.update(more);
+        return ojson{{"mod", "b"}, {"generation", 7}, {"name", name}, {"pose", definition}};
+    };
+    const DefineAnswer once = define_json(pose_form("fall", {{"loop", false}})), timed = define_json(pose_form("swing", {{"timed", true}}));
+    const bool kept = staged("b", "fall") != g_boot_poses.end() && staged("b", "fall")->second.second.value("loop", true) == false &&
+                      staged("b", "swing") != g_boot_poses.end() && staged("b", "swing")->second.second.value("timed", false);
+    const DefineAnswer both = define_json(pose_form("both", {{"loop", false}, {"timed", false}}));
+    say(once.rc == KILN_OK && timed.rc == KILN_OK && kept && both.rc == KILN_ERR_INVALID_ARGUMENT && both.reason.find("timed") != std::string::npos &&
+            staged("b", "both") == g_boot_poses.end(),
+        "define_json: a pose that plays once and one on the server's clock are staged, a contradiction is refused with the reader's reason");
+    // DefineTimedSequence: a creature's sequence on the server's clock.
+    const auto sequence_form = [](ojson more) {
+        ojson definition = {{"mod", "b"}, {"generation", 7}, {"name", "buck"}, {"state", "55555555-5555-5555-5555-555555555555"}, {"duration", 60}};
+        definition.update(more);
+        return definition;
+    };
+    const DefineAnswer buck = define_json(sequence_form({{"timed", true}})), again = define_json(sequence_form({{"timed", true}})),
+                       plain = define_json(sequence_form(ojson::object())), no_bool = define_json(sequence_form({{"name", "other"}, {"timed", 1}}));
+    const auto def = g_actor_sequences.find({"b", "buck"});
+    say(buck.rc == KILN_OK && again.rc == KILN_OK && def != g_actor_sequences.end() && def->second.timed && plain.rc == KILN_ERR_INVALID_ARGUMENT &&
+            plain.reason.find("another definition") != std::string::npos && no_bool.rc == KILN_ERR_INVALID_ARGUMENT && !g_actor_sequences.contains({"b", "other"}),
+        "define_json: a sequence on the server's clock is staged, and is another definition than one without");
+    g_actor_sequences.erase({"b", "buck"});
+    g_creature_timed = {9, 3, 9};
+    use_numbers();
+    const size_t counted = numbers::status().numbers;
+    g_creature_timed.clear();
+    use_numbers();
+    say(counted == 2 && numbers::status().numbers == 0, "the starts of creatures' sequences are among the numbers without a merged graph");
+    g_boot_poses.erase({"b", "fall"});
+    g_boot_poses.erase({"b", "swing"});
+
     a = define_json(boot_state(kLunge, 7, "b", std::string(65, 'n')));
     refused = refused && a.rc == KILN_ERR_INVALID_ARGUMENT && a.reason.find("1 to 64") != std::string::npos;
     refused = refused && define_json(boot_state(kLunge, 7, "b", "x/y")).rc == KILN_ERR_INVALID_ARGUMENT &&

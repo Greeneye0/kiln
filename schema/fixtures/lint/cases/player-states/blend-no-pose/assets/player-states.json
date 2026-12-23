@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "states": {
+    "lean": { "like": "Block_FullBody", "blend": { "input": "side", "clips": { "-1": "left", "1": "right" } } }
+  }
+}

@@ -345,3 +345,5 @@ static Kiln.FoeSight.Reset(Kiln.EntityId seen) -> void
 static Kiln.FoeSight.Set(Kiln.EntityId seen, double factor, double seconds = 0) -> void
 static Kiln.FoeSightFactor.operator !=(Kiln.FoeSightFactor? left, Kiln.FoeSightFactor? right) -> bool
 static Kiln.FoeSightFactor.operator ==(Kiln.FoeSightFactor? left, Kiln.FoeSightFactor? right) -> bool
+Kiln.Clip.Timed.get -> bool?
+Kiln.Clip.Timed.init -> void

@@ -76,6 +76,8 @@ such a block, says where it belongs, and C# names the data file's block instead.
 | `Retarget` | The clips are authored on a rig of their own (an animation pack, another tool's skeleton): they play on `Skeleton`, a body's, by pairing joints. See below |
 
 A clip is a glTF animation's name. A state machine takes at most 34 transitions: the cook nests machines past that, and you list states.
+A state with `Timed = true` (`"timed": true`) can begin at the same moment as a player's pose, on every screen
+([playeranim.md](../services/playeranim.md#two-bodies-from-one-moment)).
 
 **Clips from another rig.** An animation pack rarely uses your body's joint names or proportions. Point `Clips` at the pack, `Skeleton` at the body's
 skeleton, and pair the joints:

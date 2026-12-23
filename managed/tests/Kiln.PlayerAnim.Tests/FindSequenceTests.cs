@@ -124,6 +124,29 @@ public sealed unsafe class FindSequenceTests
     }
 
     [Fact]
+    public void A_timed_declaration_is_read_back_as_one()
+    {
+        const string Id = "find-sequence-timed";
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<ProbeMod>(new ModManifest(Id));
+        kiln.Boot();
+        Native.Table table = default;
+        using var scope = Install(kiln, &table);
+        var state = Guid.NewGuid();
+        (_defineRc, _assetRc) = (0, 0);
+        Assert.True(InBoot(kiln, mod, Id, boot => ActorAnimations.DefineTimedSequence(boot, "buck", state, TimeSpan.FromSeconds(1.6))));
+        Assert.True(InBoot(kiln, mod, Id, boot => ActorAnimations.DefineSequence(boot, "rear", state, TimeSpan.FromSeconds(1.6))));
+        var buck = kiln.As(mod, () => ActorAnimations.FindSequence(Id, "buck"))!;
+        Assert.Equal((state, TimeSpan.FromSeconds(1.6), true, true), (buck.State, buck.Duration, buck.Timed, buck.Served));
+        Assert.False(kiln.As(mod, () => ActorAnimations.FindSequence(Id, "rear"))!.Timed);
+
+        // a refused one is not kept
+        _defineRc = 1;
+        Assert.False(InBoot(kiln, mod, Id, boot => ActorAnimations.DefineTimedSequence(boot, "kick", state, TimeSpan.FromSeconds(1.6))));
+        Assert.Null(kiln.As(mod, () => ActorAnimations.FindSequence(Id, "kick")));
+    }
+
+    [Fact]
     public void A_refused_declaration_reads_null_and_the_first_declaration_stays()
     {
         const string Id = "find-sequence-refused";

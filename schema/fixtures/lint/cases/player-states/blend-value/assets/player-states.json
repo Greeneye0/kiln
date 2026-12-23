@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "states": {
+    "lean": { "kind": "pose", "like": "SM_Main/Parry_FullBody", "blend": { "input": "side", "clips": { "left": "left", "1": "right" } } }
+  }
+}

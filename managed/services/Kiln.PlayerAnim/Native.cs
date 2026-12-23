@@ -48,6 +48,26 @@ internal static unsafe class PlayerAnimNative
         public uint Dead, Playing;
     }
 
+    /// <summary>KILN_PA_POSE_NUMBERS: the most a pose reads.</summary>
+    public const int MaximumPoseNumbers = 3;
+
+    /// <summary>KILN_PA_NUMBER_START: the number that stands for when what the sequence plays began, in seconds of the clock <see cref="Ticket.Time"/> counts.</summary>
+    public const uint StartNumber = 0;
+
+    /// <summary>KilnPaPoseInfo: 20 bytes.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PoseInfo
+    {
+        public uint Size;   // set by the caller
+        public uint Start;  // the id of its start time, 0 without one
+        public uint Count;
+        public fixed uint Numbers[MaximumPoseNumbers - 1];
+    }
+
+    /// <summary>KilnPaNumber: 16 bytes, four of them unused behind the id.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public readonly record struct Number(uint Id, double Value);
+
     [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {
@@ -74,6 +94,10 @@ internal static unsafe class PlayerAnimNative
         public delegate* unmanaged[Cdecl]<byte*, uint*, int> SequenceAsset;
         public delegate* unmanaged[Cdecl]<Target*, Frame*, int> SequenceFrame;
         public delegate* unmanaged[Cdecl]<Target*, uint, Ticket*, Ticket*, int> SequenceChange;
+        // appended in 0.2.0-dev.33.28, a pose's own numbers: an older table stops before these (HasPoses)
+        public delegate* unmanaged[Cdecl]<NativeStr, NativeStr, PoseInfo*, int> PoseInfo;
+        public delegate* unmanaged[Cdecl]<Target*, Ticket*, Number*, uint, int> PoseNumbers;
+        public delegate* unmanaged[Cdecl]<long*, int> Clock;
     }
 
     /// <summary>The table up to status_json: what every v1 table has.</summary>
@@ -92,7 +116,11 @@ internal static unsafe class PlayerAnimNative
     /// <summary>Whether the table has villager_state, villager_graph_hash and villager_enters (0.2.0-dev.31.33).</summary>
     public static bool HasVillager(Table* t) => t->Header.Size >= FirstSize + 5 * (uint)sizeof(nint);
 
-    public static bool HasRuntime(Table* t) => t != null && t->Header.Size >= (uint)sizeof(Table) &&
+    public static bool HasRuntime(Table* t) => t != null && t->Header.Size >= FirstSize + 10 * (uint)sizeof(nint) &&
         t->Capture != null && t->Locomotion != null && t->SequenceAsset != null &&
         t->SequenceFrame != null && t->SequenceChange != null;
+
+    /// <summary>Whether the table has pose_info, pose_numbers and clock (0.2.0-dev.33.28).</summary>
+    public static bool HasPoses(Table* t) => t != null && t->Header.Size >= FirstSize + 13 * (uint)sizeof(nint) &&
+        t->PoseInfo != null && t->PoseNumbers != null && t->Clock != null;
 }

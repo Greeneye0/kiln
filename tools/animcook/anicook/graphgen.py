@@ -18,6 +18,18 @@ def derive(mod, kind, name):
     return str(uuid.uuid5(BLOCK_NS, f"{mod}:{kind}:{name}"))
 
 
+def start_id(state):
+    """The id of the number that says when a state placed by the server's clock began, from the state's own id: FNV-1a-32 carried on over "start".
+    It travels; no graph reads it."""
+    return fnv1a32("start", state)
+
+
+def progress_id(state):
+    """The id of the number a graph reads instead: the seconds since then, written by Kiln right before the graph is evaluated
+    (native/services/playeranim/numbers.h says why)."""
+    return fnv1a32("progress", state)
+
+
 # The state ids the engine itself sets (locomotion_animation's table; `Dead`, `Stun` from the game's own sequences). docs/re/npc-internals.md 2.5
 ENGINE_STATES = {"Idle": 0x1490BED7, "Walk": 0x1A8DBBBB, "Run": 0x28689701, "Sprint": 0x25369C6D, "IdleCombat": 0x5D8FED2B, "Fall": 0xDD657BE9,
                  "IdleSneak": 0x30387ABB, "Sneak": 0x230EE7D7, "Dead": 0x5E840C07, "Stun": 0xE5699BCD}
@@ -61,6 +73,7 @@ class Compiler:
         self.mod, self.name, self.spec, self.skeleton, self.clips = mod, name, spec, skeleton, clips
         self.n = Nodes(f"{mod}.{name}")
         self.floats = []
+        self.starts = {}  # timed state -> its id: its start and the number its clip reads come from it
         self.state_ids = {}
         self.masks = []
 
@@ -181,6 +194,36 @@ class Compiler:
                             smoothing=float(smoothing), additive=None if over_blends else additive, speed=speed)
         return node, found[rows[0][1]][0], loop, under
 
+    def timed_clip(self, name, st, value, guid):
+        """The clip of a state on the server's clock: its place is the number progress_id(value), the seconds since the state began, which Kiln
+        writes while a sequence of ActorAnimations.DefineTimedSequence plays it (native/services/playeranim/numbers.h). Returns (node id, duration)."""
+        where = f"state {name}: timed"
+        if guid is None or "engine" in st:
+            raise self.err(f"{where}: only a state of its own, which a sequence plays (ActorAnimations.DefineTimedSequence)")
+        if "clip" not in st or "blend" in st:
+            raise self.err(f"{where}: it needs one clip")
+        for k in ("speed", "then", "sync"):
+            if st.get(k):
+                raise self.err(f"{where}: the clock says where in its clip it is: no \"{k}\"")
+        before = next((k for k, x in self.spec["states"].items() if x.get("then") == name), None)
+        if before is not None:
+            raise self.err(f"{where}: {before} goes on to it by itself, without a start")
+        c = self.clip(st["clip"], f"state {name}")
+        if c.get("rootMotion") or c.get("rootRotation"):
+            raise self.err(f"{where}: its clip cannot have root motion")
+        self.starts[name] = value
+        since = self.n.float_input(f"start.{name}", progress_id(value))
+        return self.n.clip(f"clip.state.{name}", c["guid"], c["duration"], loop=st.get("loop", c["loop"]), has_sequences=bool(c.get("events")),
+                           progression=since), c["duration"]
+
+    def check_places(self):
+        """A timed state's start needs a place beside the graph's own inputs, and a second one begins while the first one's picture fades."""
+        own, starts = len(set(self.floats) - ENGINE_FLOATS_IN_USE), min(len(self.starts), 2)
+        free = LIMITS["floats"] - len(ENGINE_FLOATS_IN_USE)
+        if starts and own + starts > free:
+            raise self.err(f"{own} float inputs of its own and {starts} for its timed states (one that begins while another fades). An entity holds "
+                           f"{LIMITS['floats']} and the engine fills {len(ENGINE_FLOATS_IN_USE)} on a creature that moves: {free} are left")
+
     def leaf(self, name, st):
         """Writes one state's source, pose and condition. The state node itself follows when its machine is known."""
         value, guid = self.state_identity(name, st)
@@ -191,7 +234,10 @@ class Compiler:
         curve = st.get("blendCurve", "Linear")
         if curve not in CURVES:
             raise self.err(f"state {name}: blendCurve {curve!r} is not one of {', '.join(CURVES)}")
-        src, dur = self.pose_source(f"state.{name}", st, f"state {name}")
+        timed = st.get("timed") or False
+        if not isinstance(timed, bool):
+            raise self.err(f"state {name}: timed is true or false")
+        src, dur = self.timed_clip(name, st, value, guid) if timed else self.pose_source(f"state.{name}", st, f"state {name}")
         pose = self.n.pose(f"pose.{name}", src)
         cond = self.n.id_equals(f"cond.{name}", STATE_INPUT, value)
         return {"name": name, "pose": pose, "cond": cond, "value": value, "blend": float(st.get("blendIn", DEFAULT_BLEND)),
@@ -417,12 +463,15 @@ class Compiler:
                 self.warnings.append(f"a clip's \"ground\" event looks from slot {slot}, which this graph's \"slots\" do not set "
                                      f"to a joint below the root: it plays nothing")
         used = [x[0] for x in self.state_ids.values()]
-        value = graph_value(self.n, self.skeleton.guid, root, slots, floats=self.floats, used=used)
+        self.check_places()
+        value = graph_value(self.n, self.skeleton.guid, root, slots, floats=self.floats + [progress_id(v) for v in self.starts.values()], used=used)
         info = {"states": {k: {"id": f"0x{v[0]:08x}", "guid": v[1], "engine": v[2]} for k, v in self.state_ids.items()},
                 "entry": entry, "nested": nested, "nodes": len(self.n.nodes),
                 "floatInputs": [f"0x{h:08x}" for h in self.floats], "overlays": {k: f"0x{v:08x}" for k, v in self.overlays.items()},
                 "slots": {SLOTS[i]: j for i, j in slots.items()}, "jointCount": len(self.skeleton.names),
                 "slotJoints": {SLOTS[i]: self.skeleton.names[j] for i, j in slots.items()}, "warnings": self.warnings}
+        if self.starts:
+            info["starts"] = {k: f"0x{start_id(v):08x}" for k, v in self.starts.items()}
         return value, info
 
 

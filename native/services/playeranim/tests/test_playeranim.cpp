@@ -197,6 +197,29 @@ void texts(const json& cases) {
 std::string hexopt(const std::optional<std::string>& s) { return s ? to_hex(*s) : std::string(); }
 std::string hexj(const json& j) { return j.is_string() ? j.get<std::string>() : std::string(); }
 
+// What a state's blend is, as gen_cases.py writes it: null without one.
+json blends_of(const State& s) {
+    if (!s.blend) return nullptr;
+    json out = json::array();
+    for (const Blend* b : s.blends()) {
+        json values = json::array();
+        for (const Blend::Item& i : b->items) values.push_back(i.value);
+        out.push_back({to_hex(b->name), b->number, b->own, b->smoothing, b->circular, values});
+    }
+    return out;
+}
+json clips_of(const State& s) {
+    if (!s.blend) return nullptr;
+    json out = json::array();
+    for (const auto& [ref, guid] : s.clips()) out.push_back({to_hex(ref), guid});
+    return out;
+}
+json numbers_of(const State& s) {
+    json out = json::array();
+    for (const auto& [name, id] : s.numbers()) out.push_back({to_hex(name), id});
+    return out;
+}
+
 void definitions(const json& cases) {
     for (const json& k : cases["parse"]) {
         const std::string name = "definitions " + k["name"].get<std::string>();
@@ -221,9 +244,11 @@ void definitions(const json& cases) {
                 auto boo = [](const json& j, const std::optional<bool>& v) { return j.is_null() ? !v : v && j.get<bool>() == *v; };
                 const bool same = to_hex(s.name) == hexj(w["name"]) && to_hex(s.mod) == hexj(w["mod"]) && s.guid == w["guid"].get<std::string>() &&
                                   s.id == w["id"].get<uint32_t>() && hexopt(s.clip_ref) == hexj(w["clip_ref"]) && hexopt(s.clip) == hexj(w["clip"]) &&
-                                  hexopt(s.like) == hexj(w["like"]) && num(w["blend_in"], s.blend_in) && boo(w["loop"], s.loop) && num(w["speed"], s.speed) &&
+                                  hexopt(s.like) == hexj(w["like"]) && num(w["blend_in"], s.blend_in) && boo(w["loop"], s.loop) && num(w["speed"], s.speed) && w["timed"].get<bool>() == s.timed &&
                                   (w["status"].is_null() ? !s.status : s.status && *s.status == w["status"].get<std::string>()) && hexopt(s.reason) == hexj(w["reason"]);
                 if (!same) ok = false, detail = "state " + s.name + ": reason " + (s.reason ? *s.reason : "-") + " | want " + unhex(hexj(w["reason"]));
+                else if (blends_of(s) != w["blends"] || clips_of(s) != w["clips"] || numbers_of(s) != w["numbers"])
+                    ok = false, detail = "state " + s.name + ": blends " + blends_of(s).dump() + " clips " + clips_of(s).dump() + " | want " + w["blends"].dump() + " " + w["clips"].dump();
             }
             check(name, ok, detail);
         } catch (const DefinitionError& e) {
@@ -259,7 +284,8 @@ void definitions(const json& cases) {
 
 // One merge case: the same bytes and the same report as the Python.
 bool merge_case(Ctx& c, const std::string& name, const Bytes& raw, const TypeDb& db, const std::vector<ModStates>& mods, const ClipFactsFn& facts, const json& want_report,
-                const json& want_bin, const MergeHooks* hooks = nullptr, bool lazy = false, const json* want_called = nullptr, double* ms = nullptr) {
+                const json& want_bin, const MergeHooks* hooks = nullptr, bool lazy = false, const json* want_called = nullptr, double* ms = nullptr,
+                const json* want_spare = nullptr) {
     bool called = false;
     GraphSource src;
     if (lazy) src.read = [&]() {
@@ -282,8 +308,24 @@ bool merge_case(Ctx& c, const std::string& name, const Bytes& raw, const TypeDb&
         const Bytes want = slurp_bytes(c.dir + "/" + want_bin.get<std::string>());
         ok &= check(name + ": the same " + std::to_string(want.size()) + " bytes", r.graph && *r.graph == want, r.graph ? first_diff(*r.graph, want) : "no graph");
     }
+    if (want_spare) ok &= check(name + ": the numbers nothing reads", json(r.spare_floats) == *want_spare, json(r.spare_floats).dump());
     if (want_called) ok &= check(name + ": the game's graph read only when a state is left", called == want_called->get<bool>());
     return ok;
+}
+
+// The same graph for a side that cannot count (without_clock): the clips on the server's clock read no place any more, and nothing else changes.
+void plays_by_itself(const std::string& name, const MergeResult& r, const TypeDb& db, size_t clips) {
+    const Type* t = db.get(kGraphType);
+    const Bytes plain = without_clock(*r.graph, db, r.states);
+    Value merged = Decoder(db).decode(t, *r.graph), got = Decoder(db).decode(t, plain);
+    size_t placed = 0;
+    for (Value& n : merged.at("nodeDefinitions").items) {
+        Value& node = n.k == VK::Variant ? n.items[0] : n;
+        if (!node.at("type").is("SampleAnimationClip") || !node.at("progressionPin").id()) continue;
+        ++placed;
+        node.set("progressionPin", Value::hk(0));
+    }
+    check(name + ": without a clock its clips play by themselves", placed == clips && equal(merged, got) && plain.size() == r.graph->size(), std::to_string(placed) + " clips");
 }
 
 void merges(Ctx& c, const json& cases) {
@@ -303,7 +345,9 @@ void merges(Ctx& c, const json& cases) {
         }
         const auto facts = facts_of(k["facts"]);
         try {
-            merge_case(c, name, raw, c.types(k["types"]), mods_of(k["mods"]), facts_fn(facts), k["report"], k["bin"], &hooks, k["lazy"].get<bool>(), &k["called"]);
+            merge_case(c, name, raw, c.types(k["types"]), mods_of(k["mods"]), facts_fn(facts), k["report"], k["bin"], &hooks, k["lazy"].get<bool>(), &k["called"], nullptr, &k["spare"]);
+            if (name == "merge rule14 once, timed and a plain one" || name == "merge rule14 every clip of a blend")
+                plays_by_itself(name, merge(GraphSource{&raw, {}}, c.types(k["types"]), mods_of(k["mods"]), facts_fn(facts)), c.types(k["types"]), name.back() == 'e' ? 2 : 8);
         } catch (const std::exception& e) {
             check(name, false, std::string("threw: ") + e.what());
         }

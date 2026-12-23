@@ -13,7 +13,7 @@
       "1": { "wrap": "method", "stubs": ["void DrawShelf(UiDraw ui) { }"] }
     } },
     "docs/kiln/services/server-characters.md": { "cover": "all", "fences": { "1": { "wrap": "members" } } },
-    "docs/kiln/services/creature-control.md": { "cover": "listed", "fences": { "4": { "wrap": "members" } } },
+    "docs/kiln/services/creature-control.md": { "cover": "listed", "fences": { "3": { "wrap": "members" }, "5": { "wrap": "members" } } },
     "docs/kiln/services/ride-seats.md": { "cover": "all", "fences": {
       "1": { "wrap": "members" },
       "2": { "wrap": "members" },
@@ -173,7 +173,6 @@
       "3": { "wrap": "method", "stubs": ["EntityId target"] },
       "4": { "wrap": "test", "nowarn": ["KILN121: TestKit offline harness example"] }
     } },
-    "docs/kiln/services/creature-control.md": { "cover": "listed", "fences": { "3": { "wrap": "members" } } },
     "docs/kiln/services/content.md": { "cover": "listed", "fences": {
       "1": { "wrap": "file" },
       "2": { "wrap": "file" },
@@ -219,6 +218,7 @@
       "3": { "wrap": "method", "stubs": ["EntityId player"] },
       "4": { "wrap": "file" }
     } },
+    "docs/kiln/services/playeranim.md": { "cover": "listed", "fences": { "5": { "wrap": "file" }, "6": { "wrap": "file" }, "7": { "wrap": "file" } } },
     "docs/kiln/services/map.md": { "cover": "all", "fences": {
       "1": { "wrap": "method" },
       "2": { "wrap": "method", "stubs": ["void Inspect(MapClick click) { }"] },
