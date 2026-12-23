@@ -33,7 +33,7 @@ Kiln concepts
 - safe idle -> sicherer Leerlauf; vanilla -> Vanilla; hook -> Hook ("gehookt"); tick -> Tick
 - toast -> Meldung; notice -> Hinweis; crash -> Absturz; key binding -> Tastenbelegung; overlay -> Overlay
 - creative mode -> Kreativmodus (menu entry "Kreativ"); admin map -> Admin-Karte; guided checks -> Geführte Tests
-- Gem Forge -> Edelsteinschmiede; gem -> Edelstein; talent tree -> Talentbaum; ability -> Fähigkeit;
+- ability (a timed action: cast, attack, dodge) -> Aktion, so it stays apart from the game's Fähigkeit (skill);
   cooldown -> Abklingzeit
 - upscaler -> Upscaler; frame cap -> Bildratenlimit; render scale -> Renderskala; preset -> Preset
 - sign in / out -> anmelden / abmelden; account -> Konto; post -> Beitrag; tester -> Tester; endorsements -> Empfehlungen
@@ -51,20 +51,41 @@ Kiln concepts
   admin powers -> Admin-Kräfte
 - Confirm words: clean = aufräumen, delete = löschen, forget = vergessen, restore = zurückholen (wiederherstellen is
   over the 12-character limit), switch = wechseln, uninstall = entfernen
-Game terms (unconfirmed against Enshrouded's German localization)
-- the Flame -> die Flamme; Flame Altar -> Flammenaltar; Flame level -> Flammenstufe; the Shroud -> der Nebel
-- Embervale -> Embervale (kept); base -> Basis; survivors -> Überlebende; crafting station -> Handwerksstation
-- item -> Gegenstand; backpack -> Rucksack; workbench -> Werkbank; health / stamina -> Leben / Ausdauer; XP -> EP;
-  level -> Stufe; skill points -> Talentpunkte; respec -> Talente zurücksetzen; grave -> Grab; loot bag -> Beutesack
-- chest slots -> Fächer; spawn point -> Spawnpunkt; god mode -> Gottmodus; dye -> Farbstoff
-- rarities: Gewöhnlich / Ungewöhnlich / Selten / Episch / Legendär; fog of war -> Kriegsnebel (to keep it apart from Nebel)
+Game terms: the game's own words, read from Enshrouded's German texts on 2026-12-23 (the in-game texts in
+`runtime/locales/de.json` were not compared then)
+- the Flame -> die Flamme; Flame Altar -> Flammenaltar; Flame level -> Flammenstufe; the Shroud -> das Miasma
+  (des Miasmas; Miasma-Zonen, Miasmawurzeln)
+- Embervale -> Gluttal (the product name "Embervale Toolkit" stays)
+- base -> Basis; Survivors -> Überlebende; crafting station -> Handwerksstation; workbench -> Werkbank;
+  workshop (world setting) -> Produktionsstätten
+- item -> Gegenstand; character -> Charakter; backpack -> Rucksack; chest slots -> Fächer; grave -> Grab;
+  tombstone -> Grabstein; loot bag -> Beutesack; spawn point -> Spawnpunkt (the altar's: Spawn-Altar)
+- health -> Gesundheit (Lebenspunkte beside numbers and for Boss health); stamina -> Ausdauer; mana -> Mana;
+  XP -> XP (the game never writes EP); level -> Stufe
+- skill(s) -> Fähigkeit(en); skill tree -> Fähigkeitenbaum; skill point -> Fähigkeitspunkt; respec -> Fähigkeiten
+  zurücksetzen; perk -> Verbesserung; buff -> Buff
+- attributes: Konstitution, Stärke, Geschick (Dexterity), Intelligenz, Willenskraft (Spirit), Kondition (Endurance)
+- classes: Überlebender, Bestienmeister, Waldläufer, Assassine, Gauner (Trickster), Zauberer, Heiler,
+  Kampfmagier, Tank, Krieger, Barbar, Athlet
+- item categories: Verbrauchsgegenstände, Entwürfe (Blueprints), Sammlerstücke, Prestige-Kleidung (Cosmetic),
+  Juwelen (weapon gems), Zubehör, Gebäude; gem -> das Juwel; Grappling hook -> Greifhaken; Silver chest ->
+  Silberne Truhe; dismantle -> abbauen; Gem Forge -> Veredelungsschmiede
+- character creator: Körperbau (Body type), Voreinstellung (Preset), Frisur (Hair)
+- god mode -> Gottmodus (Kiln's own word); dye -> Farbstoff
+- rarities: Gewöhnlich / Ungewöhnlich / Selten / Episch / Legendär; fog of war -> Kriegsnebel
 - DLSS modes: Qualität / Ausgewogen / Leistung / Ultra-Leistung / Ultra-Qualität
+- world settings (admin.gameSettings.*): the names of the game's difficulty settings (Spieler-Gesundheit is
+  shortened to Gesundheit under the group Spieler; "Raue Wetterbedingungen", "Menge der Feinde", "Feindliche
+  Angriffsfrequenz" for Threat bonus, "Fluch-Chance" for Curse strength); difficulty presets: Standard, Entspannt,
+  Schwierig, Überleben, Benutzerdefiniert. Where the game's text lacks a hyphen (Kampf XP, Gleiter Turbulenzen,
+  Ausrüstungs-Upgrade Zerlegungsausbeute), ours has it.
 
 ## Please check
-- Every game term above, against the German Enshrouded client (above all Nebel, Flammenaltar, Flammenstufe,
-  Handwerksstation, Werkbank, rarity names, pause menu "Beenden").
-- admin.gameSettings.*: world-setting names and option values should match the game's German server settings
-  ("Hunger bis Verhungern", "Flammenstufe für Nebelauflösung", "Zahmes Tier erschrecken", "Perk-Rückerstattung").
+- The world settings' choices for "Beuteverlust beim Tod" (Rucksackmaterialien hinzufügen, Alles, Kein Grabstein):
+  the game's text table has no such names, so they are ours.
+- "Flamme" menu words in admin.zones.actionHint.altar: "aufgeben" and "zurückfordern" have no game text; "Wasser
+  entfernen" and "als bevorzugten Spawn-Altar festlegen" are the game's.
+- Pause menu "Beenden" and the in-game texts' game terms (they still differ from the launcher's).
 - "aufbereiten" for cook (alternatives: kompilieren, bauen); "Mitlaufen" for following a log; "Rundruf" for broadcast.
 - Steam UI names quoted in hints: "Eigenschaften", "Startoptionen", "Installierte Dateien", "Spieldateien auf Fehler
   überprüfen", Deck "Zum Desktop wechseln", "Ein Nicht-Steam-Spiel zu meiner Bibliothek hinzufügen": should match
@@ -84,10 +105,12 @@ Game terms (unconfirmed against Enshrouded's German localization)
   no German case ending depends on them.
 
 ## Labels longer than about 130% of English
-- Launcher: mods.tabs.order "Ladereihenfolge"; servers.settings.preset "Schwierigkeitsvorgabe"; servers.mods.syncTitle
+- Launcher: mods.tabs.order "Ladereihenfolge"; servers.control.settings.preset.Custom "Benutzerdefiniert";
+  editor.look.presetN "Voreinstellung {n}"; editor.catalog.cat.cosmetics "Prestige-Kleidung und Sammlerstücke"; servers.mods.syncTitle
   "Aus der Bibliothek abgleichen"; servers.head.reconnect "Neu mit Kiln.Admin verbinden"; community.posts.delete
   "Meinen Beitrag löschen"; saves.stageRestore / cancelRestore "Wiederherstellung vormerken / abbrechen";
-  admin.gameSettings.flameLevelFogRemoval, factoryProductionSpeedFactor, foodBuffDurationFactor;
+  admin.gameSettings.* (the game's own names, e.g. flameLevelFogRemoval, perkUpgradeRecyclingFactor,
+  enemyPerceptionRangeFactor, factoryProductionSpeedFactor);
   admin.map.unmarkFound "Gefunden aufheben"; deck.settings.upscaler; deck.shared.desktopUi "Desktop-Oberfläche";
   shell: "Nach unten", "Ablegen nicht möglich", "Neu starten", "Überspringen", "Auch Vorabversionen",
   "Rückgängig fehlgeschlagen", "Fertige entfernen"; upscalers.state.unavailable "In dieser Version nicht verfügbar";
