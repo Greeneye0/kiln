@@ -507,6 +507,10 @@ public static partial class Skills
     /// <see cref="Unlock(string, string, TalentHolder, bool)"/>, <see cref="Lock(string, string, TalentHolder, bool)"/>,
     /// <see cref="Respec(string, TalentHolder, bool)"/> and <see cref="Grant(string, TalentHolder, int)"/>. Tick
     /// thread.</summary>
+    /// <remarks>Each call copies every level the character has in the tree. For one node ask
+    /// <see cref="LevelOf(string, string, TalentHolder)"/> or <see cref="Has(EntityId, string, string)"/>, for the points
+    /// <see cref="Points(string, TalentHolder)"/>: they copy nothing. A mod that needs the whole state each step keeps the copy
+    /// and asks again after a <see cref="TalentChangedEvent"/>.</remarks>
     [TickThreadOnly]
     public static TalentTreeState State(string tree, TalentHolder holder)
     {

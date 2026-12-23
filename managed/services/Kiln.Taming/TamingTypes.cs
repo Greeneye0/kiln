@@ -451,7 +451,7 @@ public sealed class TamingBeginningEvent : CancelableEvent
 
 /// <summary>A step is about to be paid and applied: cancel it to refuse (nothing is spent, the token stays valid). Posted on
 /// the tick thread during <see cref="Taming.Advance"/>, after the token, range, target and threshold checks. The answer to the
-/// caller is <c>Canceled</c>. Since 0.2.0-dev.32.</summary>
+/// caller is <c>RefusedByMod</c>. Since 0.2.0-dev.32.</summary>
 /// <seealso cref="Taming.Advance"/>
 /// <seealso cref="TamingCommittingEvent"/>
 [ServerOnly]

@@ -37,8 +37,9 @@ public sealed class TimeSetEvent : KilnEvent
 /// event is being dispatched (a handler that sets it again) is posted at the start of the next step instead, once per mod
 /// (the newest wins), so such a handler cannot loop. Since 1.0 also when a mod that unloads or reloads ends the hold the
 /// clock ran at (<see cref="By"/> is that mod). Observe only. Built only while someone subscribes. The game's own speed-up
-/// while players sleep does not raise it, nor does a <c>Gate</c> hold of <c>worldState.timeScale</c> (read
-/// <see cref="Time.HeldSpeed"/> and <see cref="Time.SpeedHolder"/> for what holds now). Since 0.2.0-dev.27.
+/// while players sleep does not raise it, nor does a <c>Gate</c> hold of <c>worldState.timeScale</c>, nor the end of the world
+/// that takes every hold with it (read <see cref="Time.HeldSpeed"/> and <see cref="Time.SpeedHolder"/> for what holds now).
+/// Since 0.2.0-dev.27.
 /// </summary>
 [ServerOnly]
 public sealed class TimeSpeedChangedEvent : KilnEvent

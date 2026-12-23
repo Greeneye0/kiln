@@ -1226,6 +1226,7 @@ var h = Skills.HolderOf(player);                                  // TalentHolde
 Skills.Unlock("mymod:talents", "a", h);                           // TalentResult(Ok, Reason, Level, Points)
 Skills.Lock / Respec / Grant(tree, h, points) / Points(tree, h) / State(tree, h) / LevelOf / Has(player, tree, node)
 var s = Skills.State("mymod:talents", h);                         // a copy: s.Levels, s.Granted, s.Revision; writing it changes nothing
+int level = Skills.LevelOf("mymod:talents", "a", h);              // one node: no copy, fine in every step (State copies all levels: keep it, ask again on TalentChangedEvent)
 [Subscribe] void OnUnlocking(TalentUnlockingEvent e) { if (...) { e.Reason = "not yet"; e.Cancel(); } }
 [Subscribe] void OnChanged(TalentChangedEvent e) { ... }
 ```
