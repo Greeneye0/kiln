@@ -326,8 +326,8 @@ run off. Kiln waits those ticks out itself.
 `Water.Fill` and `Water.Pour`:
 
 - They wait when one of Kiln's own edits opened cells where the water goes less than 8 ticks ago: a write, a shape, a
-  patch, a broken block, a paste, a job, an undo or a redo. For a fill that is each column and its neighbours, for a pour
-  the box round its radius and volume. Elsewhere they don't wait.
+  patch, a broken block, a paste, a job, an undo, a redo or a job's rollback. For a fill that is each column and its
+  neighbours, for a pour the box round its radius and volume. Elsewhere they don't wait.
 - After a cut Kiln did not see (a player's pickaxe, the game) the add takes nothing although there is room. They then
   ask again, a tick later each time: up to 8 times for a column or a pour, and 32 times in all for one fill.
 - When the game still takes nothing, `Ok` is false and `Reason` says so. What was added stays counted, and a fill goes

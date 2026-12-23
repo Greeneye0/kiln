@@ -647,4 +647,57 @@ public sealed partial class WaterTests
         Assert.Equal(0, r.CellsAdded);
         Assert.Equal(2, Adds(f));  // 1 ChunkNotLoaded + 1 Ok/0 into the now-full cell, no false unseen-cut retry
     }
+
+    [Fact]
+    public void A_dry_run_cut_is_not_waited_for()
+    {
+        using var kiln = Cutting(out _);
+        var one = Pit with { SizeX = 1, SizeZ = 1 };
+        var reach = one with { SizeY = 2 };
+        kiln.Run(() => Build.Write(one, Cells(one, Voxel.Air), new() { Flags = BuildFlags.DryRun }));
+        var fill = StartFill(kiln, reach);
+        Assert.True(fill.IsCompleted, "error a dry-run write made water wait");
+        var dig = kiln.Run(() => Build.Dig(BuildShape.Box(new(32.5, 49.75, 32.5), .5, .25, .5), new() { Flags = BuildFlags.DryRun }));
+        Finish(kiln, dig);
+        fill = StartFill(kiln, reach);
+        Assert.True(fill.IsCompleted, "error a dry-run dig made water wait");
+        FakeBuildTable.BlockRows(true);
+        try
+        {
+            kiln.Run(() => Build.BreakBox(one, new() { Build = new() { Flags = BuildFlags.DryRun, Journal = false } }));
+            fill = StartFill(kiln, reach);
+            Assert.True(fill.IsCompleted, "error a dry-run BreakBox made water wait");
+        }
+        finally { FakeBuildTable.BlockRows(false); }
+    }
+
+    [Fact]
+    public void An_undo_that_cuts_ground_is_waited_for()
+    {
+        using var kiln = Cutting(out var f);
+        var above = new CellBox(64, FakeBuildTable.GroundY, 64, 1, 1, 1);
+        kiln.Run(() => Build.Write(above, [Voxel.Of(2)], new() { Actor = new(97021) }));
+        var undo = Finish(kiln, kiln.Run(() => Build.Undo("player:97021")));
+        Assert.True(undo!.Complete, undo.Reason);
+        var cutAt = kiln.CurrentStep;
+        var r = Finish(kiln, StartFill(kiln, above));
+        Assert.True(r.Ok, r.Reason); Assert.Equal(1, r.CellsAdded);
+        Assert.InRange(f.AddedAt[0] - cutAt, 8UL, 10UL);
+    }
+
+    [Fact]
+    public void A_replace_that_opens_unpainted_building_blocks_is_waited_for()
+    {
+        using var kiln = Cutting(out var f);
+        var above = new CellBox(64, FakeBuildTable.GroundY, 64, 1, 1, 1);
+        // unpainted building block: material 143, fill 0 (not Open)
+        kiln.Run(() => Build.Write(above, [Voxel.Of(143, 0)], new() { Actor = new(97022), Journal = false }));
+        var rep = kiln.Run(() => Build.Replace(BuildShape.Box(Middle(above.Min), .25, .25, .25), 143, 155,
+            new() { Actor = new(97022), Journal = false }));
+        Assert.True(Finish(kiln, rep).Changed);
+        var cutAt = kiln.CurrentStep;
+        var r = Finish(kiln, StartFill(kiln, above));
+        Assert.True(r.Ok, r.Reason); Assert.Equal(1, r.CellsAdded);
+        Assert.InRange(f.AddedAt[0] - cutAt, 8UL, 10UL);
+    }
 }

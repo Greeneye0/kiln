@@ -335,13 +335,14 @@ public static partial class Build
         }
         var refusal = r.Refusal == 0 && rc != 0 ? BlockRefusal.Faulted : (BlockRefusal)r.Refusal;
         var changed = (r.Flags & 1) != 0;
-        // What the break opened, for a water call that follows (RecentCuts.cs).
-        if (entry != null && before != null && changed && TryRead(box, out var after))
+        var dry = (build.Flags & BuildFlags.DryRun) != 0;
+        // What the break opened, for a water call that follows (RecentCuts.cs). A dry run opens nothing.
+        if (!dry && entry != null && before != null && changed && TryRead(box, out var after))
         {
             RecentCuts.Note(box, after, default, before);  // before the history takes the arrays over
             entry.AddCells(box, before, after);
         }
-        else if (changed && r.Removed > 0) RecentCuts.Note(box);
+        else if (!dry && changed && (r.Removed > 0 || refusal == BlockRefusal.Faulted)) RecentCuts.Note(box);
         // Publish only observed removals, never the writer's planned cells_changed after a partial fault.
         var editRefusal = refusal switch { BlockRefusal.Zone => BuildRefusal.Zone, BlockRefusal.Base => BuildRefusal.Base,
             BlockRefusal.NotLoaded => BuildRefusal.NotLoaded, _ => BuildRefusal.None };

@@ -491,8 +491,9 @@ public static partial class Build
             sh.OriginMod = new NativeStr { Ptr = ob, Len = (nuint)originBytes.Length };
             rc = BuildNative.By(t, out var owner) is var by && by != null ? by->RunShapeBy(owner, &sh, &r) : t->RunShape(&sh, &r);
         }
-        // Only these operations open cells; one that faulted may have opened some before it did (RecentCuts.cs).
-        var opens = op is ShapeOp.Dig or ShapeOp.Flatten or ShapeOp.Smooth;
+        // Only these operations can open cells (Replace turns unpainted building blocks to air in shapes.cpp); one that
+        // faulted may have opened some before it did (RecentCuts.cs). A dry run opens nothing.
+        var opens = (o.Flags & BuildFlags.DryRun) == 0 && op is ShapeOp.Dig or ShapeOp.Flatten or ShapeOp.Smooth or ShapeOp.Replace;
         if (rc == BuildNative.Internal && opens) RecentCuts.Note(box);
         var result = ToResult(rc, &r, box);
         if (entry is not null && before is not null && result.Changed)
@@ -563,7 +564,8 @@ public static partial class Build
         }
         // The cells this write opened, for a water call that follows (RecentCuts.cs); a faulted one may have opened some.
         const uint Nothing = BuildNative.RZone | BuildNative.RBase | BuildNative.RNotLoaded | BuildNative.RDryRun;
-        if (rc == BuildNative.Internal || r.CellsChanged > 0 && (r.Flags & Nothing) == 0) RecentCuts.Note(box, cells, mask, was);
+        if ((o.Flags & BuildFlags.DryRun) == 0 && (rc == BuildNative.Internal || r.CellsChanged > 0 && (r.Flags & Nothing) == 0))
+            RecentCuts.Note(box, cells, mask, was);
         // A native block writer can fail after committing some blocks. New grouped/job callers must retain that
         // slice too, before ToResult throws, or a cancel would lose precisely the partially written cells.
         if (rc == BuildNative.Internal && entry is not null && before is not null && o.Transaction is { } transaction)

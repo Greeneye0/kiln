@@ -603,11 +603,14 @@ internal static unsafe class FakeBuildTable
         return Ok;
     }
 
-    // shape: a box dig, every cell of its box becomes air; other operations are not modelled
+    // shape: box dig and box replace (matching shapes.cpp); other operations are not modelled
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int ShapeFn(byte* s, ResultArgs* r)
     {
-        if (*(uint*)(s + 8) != (uint)ShapeOp.Dig) return 1;
+        var sh = (BuildNative.Shape*)s;
+        var op = (ShapeOp)sh->Op;
+        if (op is not (ShapeOp.Dig or ShapeOp.Replace)) return 1;
+        var dry = (sh->Flags & BuildNative.FDryRun) != 0;
         var low = stackalloc int[3];
         var size = stackalloc int[3];
         for (var a = 0; a < 3; a++)
@@ -624,11 +627,26 @@ internal static unsafe class FakeBuildTable
             for (var x = 0; x < size[0]; x++)
             {
                 var at = (low[0] + x, low[1] + y, low[2] + z);
-                if (At(at.Item1, at.Item2, at.Item3) == 0) continue;
-                Set(at, 0);
+                var cur = At(at.Item1, at.Item2, at.Item3);
+                ushort next;
+                if (op == ShapeOp.Dig)
+                {
+                    if (cur == 0) continue;
+                    next = 0;
+                }
+                else
+                {
+                    var v = new Voxel(cur);
+                    if (v.Material != sh->FromMaterial) continue;
+                    // matches native/services/build/shapes.cpp:172 (fill == 0 becomes air)
+                    next = v.Fill != 0 ? Voxel.Of(sh->Material, v.Fill).Raw : (ushort)0;
+                    if (next == cur) continue;
+                }
                 changed++;
+                if (!dry) Set(at, next);
             }
-            r->Flags = changed > 0 ? RChanged | RVerified : RVerified;
+            r->Flags = dry ? (changed == 0 ? RVerified : BuildNative.RDryRun)
+                : (changed > 0 ? RChanged | RVerified : RVerified);
             r->CellsChanged = changed;
             return Ok;
         }
