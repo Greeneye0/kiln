@@ -94,13 +94,19 @@ until translated).
 | mana / gem slot / item upgrades | o mana / espaço de joia / aprimoramentos |
 | Fishing, Currency (item categories) | Pescaria, Moeda corrente (the game's words) |
 | Ultra Performance / Ultra Quality (DLSS) | Desempenho Ultra / Qualidade Ultra (the game's words) |
-| arrange the HUD / a HUD part | organizar o HUD / parte (feminine: Movida, Oculta) |
+| arrange the HUD / a HUD part | organizar o HUD / parte; a part's state in words without a gender (part names are of both): Lugar alterado, Invisível, Visível |
 | the game's HUD parts | Vitais, Vantagens, Barra de atalhos, Bússola, Cronômetro da Mortalha, Rastreador de missões, Oxigênio, Retícula (the game's words) |
 | snap (in the HUD editor) | encaixe |
 | Bind / Unbind / Rebind (keys) | Atribuir / Desatribuir / Reatribuir; the binding itself is an "atalho" |
-| needs restart (chip, marker) / off this start | Pede reinício / Pulado desta vez |
-| do not save (safety banner: saving now can lose data) | Não salve |
-| a value a mod holds (conflicts) / overlap | fixar ("Fixado por") / conflito |
+| needs restart (chip, marker) / off this start | Requer reinício / Pulado desta vez |
+| do not save (safety banner: saving now can lose data) | Não salve (chip); Não salve o jogo (the warning's heading) |
+| a value a mod holds (conflicts) / overlap | fixar ("Fixa o valor", "Fixado por") / conflito |
+| talent tree (a mod's, in Kiln) / the game's skill tree | árvore de talentos / Árvore de Habilidades |
+| buff (in the game) | vantagem (the game's word) |
+| ShroudForge's startup pass | etapa de inicialização (as the launcher says) |
+| peer (network) | participante ("par" would read as "a pair") |
+| warning / refresh | aviso / recarregar |
+| template (a creature's) | template ("modelo" is a blueprint) |
 | server windows / host (of a world, of a server) | janelas do servidor / host |
 | mod sync / round trip | sincronização de mods / ida e volta |
 | rumble / controller glyphs | vibração do controle / ícones do controle |
@@ -115,8 +121,7 @@ until translated).
 - "Runtime" (nav tab and the Kiln runtime) and "loader" are kept as English loanwords; "Saves", "Logs", "Mods",
   "Backups", "modpack", "template", "cheats", "single-player", "co-op", "host" too. Say if a Portuguese word reads better.
 - "chave" for the on/off switch control: could be "interruptor" or just "botão".
-- "deu passagem" for "stepped aside" (another loader takes over): alternative "ficou de lado". "passagem de início"
-  (ShroudForge's startup pass) sits close to it and is awkward.
+- "deu passagem" for "stepped aside" (another loader takes over): alternative "ficou de lado".
 - "processar" for "cook" (Kiln makes a mod's models, animations and sounds from the game).
 - "modo seguro ocioso" for "safe idle".
 - "painel de desempenho" for the graphics readout (it shows frame times and the upscaler in use).
@@ -136,7 +141,7 @@ until translated).
 - Nexus: Endorsements "Endossos", Most endorsed "Mais endossados".
 - Tester (Discord role) "Testador", Volunteer "Ser testador"; News "Novidades".
 - Keys: Unbind "Desatribuir" (maybe "Remover tecla"); Bindings "Atalhos"; profiling "Medir desempenho".
-- Talents (in the game): Buff "bônus", Refund "Reembolsar". Gem Forge "Forja de Joias". Guided checks "Verificações guiadas"
+- Talents (in the game): Buff "vantagem", Refund "Reembolsar". Gem Forge "Forja de Joias". Guided checks "Verificações guiadas"
   (PASSOU / FALHOU / PULADA); achievement guard "Proteção de conquistas".
 - Server list placeholder "Ember Isles" became "Ilhas de Brasa". Game look: "Visual clássico do Kiln (brasa)".
 - Network in/out: "recebidas/enviadas"; `clients.col_frames` "Quadros receb./env.".

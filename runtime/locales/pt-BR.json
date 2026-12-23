@@ -95,7 +95,7 @@
     "mods": "Mods",
     "all": "Todos",
     "search": "Buscar comandos",
-    "refresh": "Atualizar",
+    "refresh": "Recarregar",
     "retry": "Tentar de novo",
     "truncated": "A lista de comandos do servidor foi encurtada para caber. Alguns comandos ou detalhes podem estar faltando.",
     "aliases": "Apelidos",
@@ -228,7 +228,7 @@
       "one": "{count} online",
       "other": "{count} online"
     },
-    "warnings": "Alertas",
+    "warnings": "Avisos",
     "mods": "Mods do servidor",
     "sync_caption": "Sincronização de mods",
     "menus": {
@@ -394,7 +394,7 @@
       "question_from": "{mod} pergunta",
       "reset": {
         "title": "Restaurar as configurações de {owner}?",
-        "body": "Voltar as configurações editáveis de {owner} para os valores padrão? Você pode desfazer esta mudança.",
+        "body": "Restaurar as configurações editáveis de {owner} para os valores padrão? Você pode desfazer esta mudança.",
         "hidden": {
           "one": "Isso também restaura {count} configuração que sua busca esconde.",
           "other": "Isso também restaura {count} configurações que sua busca esconde."
@@ -410,7 +410,7 @@
       },
       "disable": {
         "title": "Desativar {mod}?",
-        "body": "{mod} é desativado nas configurações dele no ShroudForge. O ShroudForge o para em poucos segundos, ou no próximo início do jogo se o mod mudar dados do jogo. Se o seu perfil do Kiln o lista, mude lá também: o launcher define esta chave a partir do perfil quando inicia o jogo.",
+        "body": "{mod} será desativado nas configurações dele no ShroudForge. O ShroudForge o para em poucos segundos, ou no próximo início do jogo se o mod mudar dados do jogo. Se o seu perfil do Kiln o lista, mude lá também: o launcher define esta chave a partir do perfil quando inicia o jogo.",
         "safe": "Manter ativado",
         "act": "Desativar mod"
       },
@@ -517,7 +517,7 @@
       "on": "Ativado",
       "off": "Desativado",
       "error": "Erro",
-      "restart": "Pede reinício",
+      "restart": "Requer reinício",
       "not_loaded": "Não carregado",
       "do_not_save": "Não salve",
       "off_this_start": "Pulado desta vez"
@@ -597,7 +597,7 @@
       "metadata_reason_unreadable": "não foi possível ler o arquivo"
     },
     "safety": {
-      "do_not_save": "Não salve",
+      "do_not_save": "Não salve o jogo",
       "off_this_start": "Pulado desta vez",
       "hide": "Ocultar o aviso",
       "hidden": "O aviso está oculto. Ele volta a aparecer ao entrar em um mundo, quando houver um novo alerta e a cada salvamento."
@@ -731,7 +731,7 @@
       "eml_aside_why": "EML: deu passagem para o loader próprio do EML ({reason}).",
       "eml_idle": "Nenhum mod EML neste início.",
       "ember": "Ember: mods encontrados, mas ainda não podem rodar.",
-      "dllmod_unsupported": "Enshrouded ModLoader: os mods dele são feitos para a versão 26430625 do jogo, então nenhum inicia nesta versão.",
+      "dllmod_unsupported": "Enshrouded ModLoader: os mods dele são feitos para a build 26430625 do jogo, então nenhum inicia nesta build.",
       "dllmod_server": "Enshrouded ModLoader: os mods dele são para o cliente do jogo; um servidor dedicado não inicia nenhum.",
       "shroudlink_elsewhere": "Outro loader do shroudlink roda estes mods.",
       "set_aside": "SET: deu passagem para o loader próprio do SET.",
@@ -771,12 +771,12 @@
       "and": " e ",
       "side_client": "cliente",
       "side_server": "servidor",
-      "eml_unconfirmed": "A chave do ShroudForge dele está ativada, mas o registro do ShroudForge da passagem de início deste início não o lista nesta versão, então o Kiln não consegue confirmar que ele foi aplicado.",
-      "startup_failed": "A passagem de dados do jogo do ShroudForge no início falhou neste início do jogo.",
-      "startup_failed_why": "A passagem de dados do jogo do ShroudForge no início falhou neste início do jogo: {error}",
+      "eml_unconfirmed": "A chave do ShroudForge dele está ativada, mas o registro da etapa de inicialização do ShroudForge neste início não o lista nesta versão, então o Kiln não consegue confirmar que ele foi aplicado.",
+      "startup_failed": "A etapa de inicialização do ShroudForge, que muda os dados do jogo, falhou neste início.",
+      "startup_failed_why": "A etapa de inicialização do ShroudForge, que muda os dados do jogo, falhou neste início: {error}",
       "startup_failed_help": "O log do ShroudForge tem os detalhes. Inicie o jogo de novo depois de corrigir a causa.",
-      "startup_applied": "O ShroudForge aplicou as mudanças nos dados do jogo no começo deste início do jogo (o registro dele da passagem de início lista este mod). Uma mudança nas configurações dele vale no próximo início.",
-      "startup_current": "O ShroudForge achou as mudanças nos dados do jogo de um início anterior ainda válidas para os mods deste início (o registro dele da passagem de início lista este mod). Uma mudança nas configurações dele vale no próximo início.",
+      "startup_applied": "O ShroudForge aplicou as mudanças nos dados do jogo quando o jogo iniciou desta vez (o registro da etapa de inicialização dele lista este mod). Uma mudança nas configurações dele vale no próximo início.",
+      "startup_current": "O ShroudForge achou as mudanças nos dados do jogo de um início anterior ainda válidas para os mods deste início (o registro da etapa de inicialização dele lista este mod). Uma mudança nas configurações dele vale no próximo início.",
       "settings_unreadable": "Não dá para ler as configurações do pacote dele; a ativação por mod do ShroudForge não está confirmada.",
       "own_window": "Neste início, o runtime do próprio ShroudForge é que o roda. Onde o Kiln não consegue mostrar as configurações dele, mude-as na janela Modloader do próprio ShroudForge (shroudforge.exe, aberta com a tecla de menu do ShroudForge).",
       "settings_unused": "O extended.mod.json dele tem configurações do ShroudForge, que só o ShroudForge lê: elas não fazem nada enquanto ele roda como mod EML. Quando o ShroudForge o roda (um mod do ShroudForge no perfil, ou a instalação própria do ShroudForge), o Kiln o lista em ShroudForge, com a chave e as configurações dele.",
@@ -793,7 +793,7 @@
       "error": "ShroudForge: {error}",
       "restart": "Inicie o jogo de novo.",
       "error_help": "Leia o motivo acima. Atualize o mod e inicie o jogo de novo. O log do ShroudForge tem os detalhes.",
-      "startup_unconfirmed": "Ativado para mudanças nos dados do jogo no início; o registro do ShroudForge da passagem de início deste início não o lista nesta versão, então o Kiln não consegue confirmar.",
+      "startup_unconfirmed": "Ativado para mudar dados do jogo na inicialização; o registro da etapa de inicialização do ShroudForge neste início não o lista nesta versão, então o Kiln não consegue confirmar.",
       "inactive": "O ShroudForge não o roda agora; uma mudança na chave dele leva um ou dois segundos, ou ele começa no próximo início do jogo.",
       "effect": "O Lua do ShroudForge está ativo; efeito relatado: {effect}. {detail}",
       "effect_failed_help": "O mod relata que a mudança dele não foi aplicada. O log do ShroudForge tem os detalhes.",
@@ -957,7 +957,7 @@
       "refused": "Não salvo: o Kiln não conseguiu alterar {file} ({why})",
       "why_link": "o arquivo ou a pasta dele é um link ou uma junção",
       "why_wide": "o arquivo está em UTF-16; use emf.set <mod> enabled 0|1 em vez disso",
-      "why_busy": "o arquivo de configurações está ocupado; tente novamente",
+      "why_busy": "o arquivo de configurações está ocupado; tente de novo",
       "why_large": "não é um arquivo comum com menos de 1 MB"
     }
   },
@@ -977,7 +977,7 @@
       "world": "Um mundo: ele começa a funcionar quando você está num mundo que este jogo hospeda, não no menu principal.",
       "player": "Seu personagem no mundo.",
       "glide": "Você planar. Ele muda o planador só enquanto você plana, então entre os voos (e sempre que este menu está aberto) diz aguardando. Isso é normal: vale quando você decola.",
-      "other": "Algo de que o mod precisa ainda não está lá; as palavras dele estão em ESTADO acima."
+      "other": "Algo de que o mod precisa ainda não está disponível; o que ele diz sobre isso está em ESTADO, acima."
     },
     "reading": "Lendo as configurações dele...",
     "cannot_show": "Não dá para mostrar as configurações dele: {error}",
@@ -1108,11 +1108,11 @@
     "unbind": "Desatribuir a ação",
     "unbind_keyboard": "Desatribuir a tecla do teclado",
     "unbind_controller": "Desatribuir o botão do controle",
-    "reset": "Redefinir para o padrão",
-    "reset_owner": "Redefinir as teclas de {owner}",
-    "reset_group_ask": "Voltar todas as teclas de {owner} ao padrão?",
-    "keep": "Manter as teclas",
-    "reset_group": "Redefinir as teclas",
+    "reset": "Restaurar padrão",
+    "reset_owner": "Redefinir teclas de {owner}",
+    "reset_group_ask": "Restaurar o padrão de todas as teclas de {owner}?",
+    "keep": "Manter teclas",
+    "reset_group": "Redefinir teclas",
     "show_raw": "# Mostrar ID bruto",
     "hide_raw": "Ocultar ID bruto",
     "toast": {
@@ -1162,7 +1162,7 @@
       "chat_log_mouse": "Isso foi o mouse: o registro do chat abre com uma tecla do teclado (ou um botão do controle na coluna Controle).",
       "same_key": "Essa tecla já executa esta ação. Aperte outra.",
       "same_button": "Esse botão já executa esta ação. Aperte outro.",
-      "emf_input": "Isso foi um botão do mouse ou do controle: esta tecla é uma única tecla do teclado.",
+      "emf_input": "Isso foi um botão do mouse ou do controle: aqui só vale uma tecla do teclado.",
       "emf_chord": "A tecla de um mod é uma tecla sozinha: sem Ctrl, Shift nem Alt.",
       "emf_key": "O mod não pode usar essa tecla. Aperte outra."
     },
@@ -1181,7 +1181,7 @@
       "shared_text": "Ações que compartilham uma tecla disparam juntas. Escolha uma para mudá-la.",
       "conflict": "Conflito",
       "change": "Trocar {from} por {to}?",
-      "bind": "Atribuir {to}? Nada está atribuído aqui agora."
+      "bind": "Atribuir a {to}? Nada usa {to} agora."
     },
     "no_clash": "Sem conflitos"
   },
@@ -1240,8 +1240,8 @@
     },
     "repl": {
       "caption": "Replicação",
-      "count": "Contar o que este jogo envia a cada par",
-      "off": "Desativada. Contar custa um pouco nas tarefas de rede do jogo. Em um mundo hospedado, o par local é o seu próprio cliente; um cliente que entrou em um servidor não envia nada aqui (o servidor mostra o dele com os comandos repl)."
+      "count": "Contar o que este jogo envia a cada participante",
+      "off": "Desativada. Contar custa um pouco nas tarefas de rede do jogo. Em um mundo hospedado, o participante local é o seu próprio cliente; um cliente que entrou em um servidor não envia nada aqui (o servidor mostra o dele com os comandos repl)."
     }
   },
   "overlay": {
@@ -1271,24 +1271,24 @@
     },
     "line_box": "Linhas, {where}",
     "anchor": {
-      "topleft": "topo esquerdo",
-      "topcenter": "topo central",
-      "topright": "topo direito",
-      "middleleft": "meio esquerdo",
+      "topleft": "topo à esquerda",
+      "topcenter": "topo no centro",
+      "topright": "topo à direita",
+      "middleleft": "meio à esquerda",
       "center": "centro",
-      "middleright": "meio direito",
-      "bottomleft": "base esquerda",
-      "bottomcenter": "base central",
-      "bottomright": "base direita"
+      "middleright": "meio à direita",
+      "bottomleft": "base à esquerda",
+      "bottomcenter": "base no centro",
+      "bottomright": "base à direita"
     },
     "badge": {
-      "moved": "Movida",
+      "moved": "Lugar alterado",
       "scaled": "Escala x{scale}",
-      "hidden": "Oculta"
+      "hidden": "Invisível"
     },
     "norect": {
-      "notseen": "O jogo ainda não a mostrou",
-      "notmeasured": "Ainda não desenhada",
+      "notseen": "O jogo ainda não mostrou esta parte",
+      "notmeasured": "Ainda não apareceu na tela",
       "noplace": "Fora do espaço do HUD que o Kiln consegue medir"
     },
     "note": {
@@ -1309,7 +1309,7 @@
       "unbound": "atribua uma tecla a Organizar o HUD na página Teclas e pressione-a"
     },
     "info": {
-      "caption": "Selecionada",
+      "caption": "Seleção",
       "state": "Estado"
     },
     "none_title": "Nada selecionado",
@@ -1326,12 +1326,12 @@
     },
     "val": {
       "default": "Padrão",
-      "moved": "Movida",
+      "moved": "Alterado",
       "fixed": "Fixo",
-      "hidden": "Oculta",
+      "hidden": "Invisível",
       "shown": "Visível"
     },
-    "inner": "Ela fica dentro de {outer}: mover ou redimensionar {outer} leva esta junto.",
+    "inner": "Esta parte fica dentro de {outer}: mover ou redimensionar {outer} a leva junto.",
     "hide": "Ocultar",
     "show": "Mostrar",
     "reset": "Redefinir",
@@ -1362,7 +1362,7 @@
       "heal": "Parte recém-ganha"
     },
     "state": {
-      "moved": "Movida",
+      "moved": "Lugar alterado",
       "colors": "Recolorida",
       "order": "Ordem alterada",
       "panel": "Cor do painel",
@@ -1376,7 +1376,7 @@
     "down": "Baixo",
     "right_tip": "Mover para a direita (negativo: esquerda). O menu de pausa oculta o HUD;\nas mudanças aparecem quando ele fecha.",
     "down_tip": "Mover para baixo (negativo: para cima). O menu de pausa oculta o HUD;\nas mudanças aparecem quando ele fecha.",
-    "hide": "Oculta no jogo",
+    "hide": "Ocultar no jogo",
     "order": "A partir do topo",
     "order_value": "{place} de 3",
     "order_up": "Subir",
@@ -1418,19 +1418,19 @@
     "x": "Esquerda",
     "y": "Topo",
     "scale": "Tamanho",
-    "hidden": "Oculta no jogo",
+    "hidden": "Ocultar no jogo",
     "snap": "Encaixe",
     "nothing": "Nada selecionado",
-    "label_hidden": "(oculta)",
+    "label_hidden": "(invisível)",
     "apply": "Aplicar",
     "cancel": "Cancelar",
-    "reset_selected": "Redefinir selecionada",
+    "reset_selected": "Redefinir seleção",
     "reset_all": "Redefinir tudo",
     "unsaved": {
       "one": "{count} mudança não aplicada",
       "other": "{count} mudanças não aplicadas"
     },
-    "inner": "Dentro de {outer}: ela se move e muda de tamanho junto.",
+    "inner": "Dentro de {outer}: esta parte se move e muda de tamanho junto.",
     "bar_note": "Uma barra se move em unidades inteiras da interface e mantém o tamanho. Ocultar, ordem e cores ficam na página HUD.",
     "lost": "O editor de HUD foi fechado: outro editor assumiu a organização.",
     "apply_failed": "Não foi possível aplicar o layout do HUD.",
@@ -1443,7 +1443,7 @@
     },
     "discard": {
       "title": "Descartar suas mudanças no HUD?",
-      "body": "Você moveu, redimensionou ou ocultou partes do HUD e não aplicou. Descartar volta tudo ao que estava salvo.",
+      "body": "Você moveu, redimensionou ou ocultou partes do HUD e não aplicou. Se descartar, tudo volta ao que estava salvo.",
       "keep": "Continuar organizando",
       "act": "Descartar"
     },
@@ -1532,7 +1532,7 @@
       "one": "{names} e mais {count}",
       "other": "{names} e mais {count}"
     },
-    "template_risk": "Com {count} ou mais modelos novos, o mundo pode não carregar",
+    "template_risk": "Com {count} ou mais templates novos, o mundo pode não carregar",
     "template_action": "Se você usa pacotes de criaturas, desative alguns e reinicie o jogo antes de carregar o mundo.",
     "where": "Veja Mods no menu do Kiln ou a página Jogar do launcher."
   },
@@ -1608,7 +1608,7 @@
       "old": "O Kiln deste servidor não consegue ativar os poderes um a um.",
       "yours": "O que você tem agora: {rules}",
       "none": "Nada: valem as regras do jogo.",
-      "key": "Tecla: {key} (menu Kiln > Teclas para mudar).",
+      "key": "Tecla: {key} (menu do Kiln > Teclas para mudar).",
       "server": "Sobre este servidor"
     },
     "power": {
@@ -1966,7 +1966,7 @@
     "paused": "O jogo está pausado: isto vale quando você continuar.",
     "effect": {
       "attribute": "atributo {0} +{1}/nível",
-      "buff": "bônus {0}",
+      "buff": "vantagem {0}",
       "game_node": "nó do jogo {0}",
       "program": "programa {0}",
       "ability": "habilidade {0}",
@@ -2016,7 +2016,7 @@
       "profile": "Medir desempenho",
       "stop_profiling": "Parar medição",
       "all_on": "Ativar todos",
-      "log_top": "Registrar os 30 maiores",
+      "log_top": "Registrar top 30",
       "col_on": "Ativo",
       "col_system": "Sistema",
       "col_calls": "chamadas/s",
@@ -2173,7 +2173,7 @@
         "unknown": "O {upscaler} não roda (motivo {number}, de um Kiln mais novo), então roda o FSR 3 do próprio jogo."
       }
     },
-    "saved": "Salvo em kiln/kiln.json (a página Configurações do launcher também tem estas opções)."
+    "saved": "Salvo em kiln/kiln.json (também aparecem na página Configurações do launcher)."
   },
   "letterboard": {
     "capitals": "Shift",
@@ -2246,7 +2246,7 @@
     "holding": "Fixado por",
     "earlier": "Mudança anterior",
     "last": "Última mudança",
-    "holds": "Fixa",
+    "holds": "Fixa o valor",
     "effective_badge": "Em vigor",
     "more": {
       "one": "mais {count} mudança",
@@ -2255,7 +2255,7 @@
     "why": {
       "order": "{mod} é o último na ordem de carregamento, então vale o valor dele.",
       "base": "Vale o valor do próprio jogo.",
-      "live": "Valores ao vivo: o que os mods fixam vale junto, na ordem de carregamento."
+      "live": "Valores ao vivo: o que os mods fixam vale em conjunto, na ordem de carregamento."
     },
     "live_area": "{area} (ao vivo)",
     "game": "O jogo",
@@ -2279,9 +2279,9 @@
     "before_kiln": "Valor de antes do Kiln",
     "unnamed_key": "Entrada sem nome de {map}",
     "unattributed": {
-      "shroudforge": "A passagem na inicialização de um mod do ShroudForge (o Kiln não conseguiu saber qual)",
-      "eml": "A passagem na inicialização de um mod do EML (o Kiln não conseguiu saber qual)",
-      "loader": "A passagem na inicialização de um mod do {loader} (o Kiln não conseguiu saber qual)"
+      "shroudforge": "A etapa de inicialização de um mod do ShroudForge (o Kiln não conseguiu saber qual)",
+      "eml": "A etapa de inicialização de um mod do EML (o Kiln não conseguiu saber qual)",
+      "loader": "A etapa de inicialização de um mod do {loader} (o Kiln não conseguiu saber qual)"
     }
   },
   "content": {
@@ -2349,7 +2349,7 @@
     "form_search": "Buscar nestas configurações",
     "form_none": "Nenhuma configuração aqui corresponde a \"{term}\". Limpe a busca para ver todas.",
     "marker": {
-      "restart": "Pede reinício",
+      "restart": "Requer reinício",
       "modified": "Alterada"
     },
     "empty": {
