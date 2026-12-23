@@ -7,7 +7,7 @@
 .kc-character, .kc-part { justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--k-line); }
 .kc-character strong, .kc-names { overflow-wrap: anywhere; }
 .kc-fields { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(176px, 100%), 1fr)); }
-.kc-editor { display: grid; grid-template-columns: minmax(304px, 34%) minmax(0, 1fr); gap: 20px; align-items: start; }
+.kc-editor { display: grid; grid-template-columns: minmax(304px, 40%) minmax(0, 1fr); gap: 20px; align-items: start; }
 .kc-well { padding: 16px; background-color: var(--k-bg-2); border-radius: 10px; }
 .kc-well .kc-well { background-color: var(--k-bg-1); }
 .kc-part { padding: 9px 10px; }

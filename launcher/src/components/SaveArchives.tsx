@@ -56,6 +56,7 @@ export function ActionColumnSpacer({ label }: { label: string }) {
         fontFamily: "var(--k-font-ui)",
         fontWeight: 400,
         letterSpacing: "normal",
+        textTransform: "none",
       }}
     >
       <span className="k-btn k-btn-s" style={{ minHeight: 0, flex: "none" }}>{label}</span>

@@ -9,7 +9,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAdminCall, useAdminQuery, useHasOp, type AdminPos } from "../../api/admin";
 import { t as tr, useT } from "../../i18n";
-import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, steamIdError, usePlayers, withAdmin, type CoordText } from "../common";
+import { CoordInputs, NeedsOp, RowActionsSpace, coordText, parseCoords, playerName, steamIdError, usePlayers, withAdmin, type CoordText } from "../common";
 import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
 import { ALTARS_KILN, baseAltarLines, type AltarsResult, type BaseAltarLine } from "../map/altars";
@@ -127,7 +127,7 @@ function BaseList({ bases, teams, error, onEdit }: { bases: Base[]; teams: Team[
           <div role="columnheader">{t("admin.bases.owner")}</div>
           <div role="columnheader">{t("admin.bases.founder")}</div>
           <div role="columnheader">{t("admin.bases.protection")}</div>
-          {canSet ? <div role="columnheader" /> : null}
+          {canSet ? <div role="columnheader" className="ka-base-act"><RowActionsSpace labels={[t("admin.bases.edit")]} /></div> : null}
         </div>
         {rows.length === 0 ? <div className="ka-bases-empty"><EmptyState title={t("admin.bases.noneTitle")} hint={t("admin.bases.noneHint")} /></div> : (
           <div className="ka-bases-body">
@@ -261,16 +261,16 @@ function ObjectList({ objects, teams, onEdit }: { objects: LockedObject[]; teams
   const remove = useAdminCall<LockedObject[]>("objects_remove", { invalidates: ["objects_list"], onSuccess: () => toastOk(t("admin.bases.unlocked")), onError: (e) => toastError(e) });
   return (
     <Card title={t("admin.bases.locksTitle")} sub={limitWords(LIMITS.objects, (max) => t("admin.bases.locksSub", { n: objects.length, max }), () => t("admin.bases.locksCount", { count: objects.length }))} actions={canLock ? <Button size="s" disabled={objects.length >= LIMITS.objects} onClick={() => onEdit("new")}>{t("admin.bases.lockNew")}</Button> : null}>
-      <Table aria-label={t("admin.bases.locksTitle")} rows={objects} rowKey={(o) => o.id} maxHeight={420}
+      <Table aria-label={t("admin.bases.locksTitle")} rows={objects} rowKey={(o) => o.id} maxHeight={420} scrollX
         empty={<EmptyState title={t("admin.bases.noLocks")} hint={t("admin.bases.noLocksHint")} />}
         columns={[
-          { key: "n", header: t("admin.bases.object"), render: (o) => <span><b>{o.label || <Name label={objectLabel(o)} />}</b> {o.label ? <span className="k-hint"><Name label={objectLabel(o)} /></span> : null}</span> },
+          { key: "n", header: t("admin.bases.object"), width: "minmax(160px, 1fr)", render: (o) => <span><b>{o.label || <Name label={objectLabel(o)} />}</b> {o.label ? <span className="k-hint"><Name label={objectLabel(o)} /></span> : null}</span> },
           { key: "p", header: t("admin.bases.where"), width: "150px", render: (o) => <span className="k-mono">{fmtPos(o.pos)}</span> },
-          { key: "o", header: t("admin.bases.owner"), render: (o) => ownerText(o.team, o.players, teams, names) },
-          { key: "d", header: t("admin.bases.refuses"), render: (o) => <span className="k-muted" style={{ fontSize: 15 }}>{o.deny.map(denyLabel).join(", ")}{o.slots ? ` (${t("admin.bases.slotsShort", { list: slotsText(o.slots) })})` : ""}</span> },
+          { key: "o", header: t("admin.bases.owner"), width: "minmax(90px, 1fr)", render: (o) => ownerText(o.team, o.players, teams, names) },
+          { key: "d", header: t("admin.bases.refuses"), width: "minmax(90px, 1fr)", render: (o) => <span className="k-muted" style={{ fontSize: 15 }}>{o.deny.map(denyLabel).join(", ")}{o.slots ? ` (${t("admin.bases.slotsShort", { list: slotsText(o.slots) })})` : ""}</span> },
           { key: "s", header: t("admin.bases.state"), width: "130px", render: (o) => (o.entity != null ? <Badge tone="ok">{t("admin.bases.locked")}</Badge> : <Badge tone="warn" title={o.missingSince ? fmtAgo(o.missingSince) : undefined}>{t("admin.bases.missing")}</Badge>) },
           ...(canLock || canUnlock ? [{
-            key: "x", header: "", width: "150px", render: (o: LockedObject) => (
+            key: "x", header: <RowActionsSpace labels={[canLock && t("admin.bases.edit"), canUnlock && t("admin.bases.unlock")]} />, width: "max-content", render: (o: LockedObject) => (
               <span className="ka-row-actions">
                 {canLock ? <Button size="s" variant="ghost" onClick={() => onEdit(o)}>{t("admin.bases.edit")}</Button> : null}
                 {canUnlock ? <Button size="s" variant="ghost" onClick={async () => {

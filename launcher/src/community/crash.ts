@@ -5,7 +5,7 @@
 // "Send to Kiln support".
 import { create } from "zustand";
 import * as api from "../api/commands";
-import { t } from "../i18n";
+import { formatLocale, t } from "../i18n";
 
 export interface CrashNotice {
   gameId: string;
@@ -76,6 +76,6 @@ export function afterWords(ms: number): string {
 
 /** "It closed at 22:10, 4 minutes after it started. Kiln wrote a crash report." */
 export function crashLine(n: CrashNotice): string {
-  const time = new Date(n.closedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = new Date(n.closedAt).toLocaleTimeString(formatLocale(), { hour: "2-digit", minute: "2-digit" });
   return t("community.banner.crash", { time, after: afterWords(n.closedAt - n.startedAt) });
 }

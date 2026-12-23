@@ -135,7 +135,7 @@ test("translated reasons and localized separators stay intact over 110 chars and
     "La DLL se trouve généralement dans le dossier game\\emf\\mods\\big_stacks\\ du même téléchargement : ajoutez ce dossier à la place.";
   setLanguage("fr");
   const frSum = summarize(report({ skipped: [{ path: "mods/big_stacks", reason: frReason }] }));
-  expect(leftOutLine(frSum)).toBe(`big_stacks : ${frReason}`);
+  expect(leftOutLine(frSum)).toBe(`big_stacks\u00a0: ${frReason}`);  // French: a no-break space before the colon
   expect(leftOutLine(frSum)).not.toContain("laissé de côté");
 
   const deReason =

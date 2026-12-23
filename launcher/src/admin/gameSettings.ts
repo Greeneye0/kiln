@@ -41,7 +41,7 @@ export const GAME_SETTINGS: SettingSpec[] = [
   b("enableGliderTurbulences", "Survival", () => t("admin.gameSettings.enableGliderTurbulences")),
   e("weatherFrequency", "World", () => t("admin.gameSettings.weatherFrequency"), ["Disabled", "Rare", "Normal", "Often"]),
   e("randomSpawnerAmount", "World", () => t("admin.gameSettings.randomSpawnerAmount"), ["Few", "Normal", "Many", "Extreme", "Automatic"]),
-  { key: "flameLevelFogRemoval", group: "World", label: () => t("admin.gameSettings.flameLevelFogRemoval"), kind: "int", min: 1, max: 11, hint: () => t("admin.gameSettings.flameLevelFogRemovalHint") },
+  { key: "flameLevelFogRemoval", group: "World", label: () => t("admin.gameSettings.flameLevelFogRemoval"), kind: "int", min: 1, max: 11 },
   m("dayTimeDuration", "Time", () => t("admin.gameSettings.dayTimeDuration"), 2, 60, minutes),
   m("nightTimeDuration", "Time", () => t("admin.gameSettings.nightTimeDuration"), 2, 60, minutes),
   f("miningDamageFactor", "Rates", () => t("admin.gameSettings.miningDamageFactor"), 0.5, 2),

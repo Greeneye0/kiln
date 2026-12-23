@@ -490,7 +490,7 @@ list's right-click menu have Open folder for a server on this PC.
       (`{"skills": {"0x4475e8dd": {"costs": 0}}}`), a `skills` registry edit of `cost`, or code that sets
       `PlayerRules.SkillCost` (Kiln.Rules), edits a skill node's `Cost` through the registry (`SkillNodeEntry`), or
       edits the skills' `costs`; read from its JSON and DLLs (a `.kiln`'s
-      entries, never extracted). Removing or switching off such a mod asks first: "Players whose talent trees rely on
+      entries, never extracted). Removing or switching off such a mod asks first: "Players whose skill trees rely on
       this mod's cheaper skills will have their whole tree reset by the game when they next join." "Keep the mod" is
       the first button; with other mods in the change, "Keep <mod>, remove the rest".
     - `changesCharacters`: the mod changes characters (or, since 0.2.0-dev.32.27, the world) when players join; the
