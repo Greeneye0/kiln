@@ -491,7 +491,8 @@ input.ka-name-guess { cursor: text; }
 .ka-base-name { display: flex; align-items: center; gap: 10px; }
 .ka-base-name > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; font-size: 17.5px; }
 .ka-base-where { font-size: 15px; }
-.ka-base-act { justify-self: end; min-width: 58px; text-align: right; }
+.ka-base-act { justify-self: end; text-align: right; }
+.ka-bases :is(.ka-bases-head, .ka-base-row) > .ka-base-act { min-width: 58px; }
 .ka-base-act .k-btn-ghost { padding: 0 12px; }
 .ka-base-expand { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 10px 0 6px; border: 0; border-radius: 999px; background: none;
   box-shadow: inset 0 0 0 1px var(--k-line-strong); color: var(--k-text-1); font: inherit; font-size: 15px; cursor: pointer; transition: background .14s, box-shadow .14s, color .14s; }
@@ -581,7 +582,8 @@ input.ka-name-guess { cursor: text; }
   .ka-bases:not(.can-edit) .ka-base-row { grid-template-areas: "name name" "prot prot" "where where" "owner owner" "founder founder"; }
   .ka-base-name { grid-area: name; flex-wrap: wrap; row-gap: 6px; }
   .ka-base-row > .ka-base-name { overflow: visible; white-space: normal; }
-  .ka-base-act { grid-area: act; min-width: 0; }
+  .ka-base-act { grid-area: act; }
+  .ka-bases .ka-base-row > .ka-base-act { min-width: 0; }
   .ka-base-prot { grid-area: prot; }
   .ka-base-where { grid-area: where; color: var(--k-text-2); }
   .ka-base-owner { grid-area: owner; }
