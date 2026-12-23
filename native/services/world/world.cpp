@@ -12,6 +12,7 @@
 #include "wraps.h"
 #include "transform_layout.h"
 #include "client_attachment_slots.h"
+#include "flight_lead_view.h"
 #include "rider_airborne.h"
 #include "rider_fall_internal.h"
 #include "rider_landing.h"
@@ -428,7 +429,8 @@ static_assert(sizeof(KilnWorldApi) == 672 && offsetof(KilnWorldApi, template_com
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     game_programs_pre(KILN_WORLD_CLIENT, tick);
     programs_client_pre(tick);
-    if (client_attachment_slots::pre(tick)) {
+    const bool slots = client_attachment_slots::pre(tick), lead = flight_lead::pre();
+    if (slots || lead) {
         if (const uintptr_t cw = g_api->world(KILN_WORLD_CLIENT)) wraps_pre(KILN_WORLD_CLIENT, cw);
     }
 }
@@ -438,6 +440,7 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     game_programs_world_event(event);
     programs_world_event(event);
     client_attachment_slots::world_event(event);
+    flight_lead::world_event(event);
     area_world_event(event);  // a stopping server world ends every kept area
     if (event && event->event == KILN_WORLD_STOPPING && event->kind < KILN_WORLD_KINDS)
         lifetime_world_stopping(*event);
@@ -462,7 +465,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g_owner = owner;
     kiln::gate::functions::bind_from(api);
     if (info->size >= offsetof(KilnPluginInfo, on_unload) + sizeof(info->on_unload))
-        info->on_unload = [](void*) { client_attachment_slots::shutdown(); };
+        info->on_unload = [](void*) {
+            flight_lead::shutdown();
+            client_attachment_slots::shutdown();
+        };
     if (info->size >= offsetof(KilnPluginInfo, on_ready) + sizeof(info->on_ready))
         info->on_ready = [](void*) {
             if (!kiln::gate::functions::bound()) kiln::gate::functions::bind_from(g_api);
@@ -484,6 +490,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             attachments_ready();
             rider_focus_ready();  // after it: its Pre runs after the one that publishes who sits
             client_attachment_slots::ready();
+            flight_lead::ready();
             named_services_ready();
             ecs_check_init();
             ecs_write_check_init();
