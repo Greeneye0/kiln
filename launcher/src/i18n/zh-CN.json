@@ -8064,7 +8064,10 @@
       "flowTitle": "正在把整合包装到 {server}",
       "stepPack": "把整合包装到服务器",
       "runningTitle": "服务器正在运行",
-      "running": "安装时会先停止,之后重新启动(会先询问你)。"
+      "running": "安装时会先停止,之后重新启动(会先询问你)。",
+      "kilnHas": "此服务器的 Kiln 版本是 {version}。",
+      "kilnNone": "此服务器还没有 Kiln。",
+      "kilnUnknown": "无法得知此服务器的 Kiln 版本。"
     }
   },
   "editor": {

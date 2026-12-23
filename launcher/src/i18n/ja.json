@@ -7691,7 +7691,10 @@
       "flowTitle": "{server} にパックを入れています",
       "stepPack": "サーバーにパックを入れる",
       "runningTitle": "サーバーは実行中です",
-      "running": "インストールのために停止し、その後また起動します(先に確認します)。"
+      "running": "インストールのために停止し、その後また起動します(先に確認します)。",
+      "kilnHas": "このサーバーの Kiln は {version} です。",
+      "kilnNone": "このサーバーにはまだ Kiln がありません。",
+      "kilnUnknown": "このサーバーの Kiln のバージョンはわかりません。"
     }
   },
   "editor": {

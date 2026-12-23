@@ -127,7 +127,7 @@ export function UpdateModal({ profileId, path }: { profileId: ProfileId; path?: 
   const lib = useLibrary(null);
   const q = useQuery({
     queryKey: path ? ["pack_update_plan", profileId, path] : crk.plan(profileId), retry: false, staleTime: 60_000,
-    queryFn: async () => (path ? { versionId: null, download: 0, kiln: null, plan: await api.packUpdatePlan(profileId, { path }) } : api.crucibleUpdatePlan(profileId)),
+    queryFn: async () => (path ? { versionId: null, download: 0, plan: await api.packUpdatePlan(profileId, { path }) } : api.crucibleUpdatePlan(profileId)),
   });
   const queued = useQueued(profileId);
   const [plan, setPlan] = useState<PackUpdatePlan | null>(null);
@@ -156,7 +156,7 @@ export function UpdateModal({ profileId, path }: { profileId: ProfileId; path?: 
   // the profile under it, so it waits for the game (then the safe part) or for the start to end
   const starting = ctl.busy && !running;
   // the version needs a newer Kiln: shown, not installed
-  const old = kilnOld(q.data?.kiln);
+  const old = kilnOld(q.data?.plan.kiln);
   const steps = stepsFor(waits, active);
   const at = stepAt(steps, task?.stage);
   const go = async () => {
@@ -217,7 +217,7 @@ export function UpdateModal({ profileId, path }: { profileId: ProfileId; path?: 
           : q.error ? <Banner tone="err" title={t("crucible.update.cantRead")}>{crucibleError(q.error)}</Banner>
           : plan && (
             <>
-              <KilnOldBanner kiln={q.data?.kiln} onLeave={close} />
+              <KilnOldBanner kiln={q.data?.plan.kiln} onLeave={close} />
               {plan.changes && <p className="kcr-p kcr-quote">{plan.changes}</p>}
               <ul className="kcr-diff" data-testid="crucible-diff">
                 {plan.mods.added.map((m) => <li key={"a" + m.id} className="add"><b>+</b> {modName(m.id, m.name)} {m.version}</li>)}

@@ -592,6 +592,7 @@ export function studioMockHandlers(d: StudioMockDeps): Record<string, Handler> {
       const v = S(a.version);
       return d.startTask("studio_server_pack_plan", "Checking the server pack", ["checking"], () => ({
         name: s.source.name, version: v, running: false, leftOut: [], notNeeded: [], refused: [],
+        kiln: { needs: ">=0.2.0-dev", has: "0.2.0-dev.42", ok: true },
         add: [{ entry: { kind: "kiln", id: "alpha", version: "1.0.0", hash: "a".repeat(64) }, name: "Alpha", action: "new", to: "kiln/mods/alpha", side: "both", clients: "mod" }],
         remove: [ARCHITECT, NIGHT_OWL].map((m) => ({ kind: "kiln", folder: m.folder, id: m.id, name: m.name, version: m.version, byHand: false, serverOnly: false, offInProfile: false, effects: m.effects })),
       }), 100);

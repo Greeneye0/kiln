@@ -15,6 +15,7 @@ function clearStop(id: string) {
   useStops.setState((m) => ({ notices: Object.fromEntries(Object.entries(m.notices).filter(([g]) => g !== id)), dismissed: s ? { ...m.dismissed, [id]: stopKey(s) } : m.dismissed }));
 }
 import * as api from "../api/commands";
+import { kilnOldIn } from "../crucible/KilnOld";
 import type { GameInstall, KilnError, LaunchMode, StartTimeline } from "../api/commands";
 import { acceptStatus, invalidateGame, qk, useActiveProfile, useGame, useGameSel, useGameStatus, useLaunchState, useProfiles, useRuntimeChanges, useStartTimeline, type RuntimeChange } from "../api/hooks";
 import { runTask, toast } from "../ui";
@@ -492,7 +493,8 @@ export async function beforeStart(gameId: string, req: api.LaunchRequest, qc?: Q
 
 /** (owner 12-06) A pack update pressed while the game ran waits for the game to close (kiln_manage pack::queue): the
  *  next Play applies it first (pack_apply_queued: the loaded profiles of this game), then cooks and starts. Nothing
- *  waits: no task. It never stops a start: a failed apply leaves the old version, which starts, and says so. */
+ *  waits: no task. It never stops a start: a failed apply leaves the old version, which starts, and says so (one that needs
+ *  a newer Kiln than this launcher brings by now names it, and waits no longer). */
 export async function applyQueuedBeforePlay(gameId: string, qc?: QueryClient): Promise<void> {
   let waiting: [api.ProfileId, api.PackQueued][] = [];
   try { waiting = await api.packQueued(); } catch { return; }
@@ -500,7 +502,10 @@ export async function applyQueuedBeforePlay(gameId: string, qc?: QueryClient): P
   try {
     const done = await runTask<api.PackUpdateOutcome[]>(() => api.packApplyQueued(gameId), { quiet: true });
     for (const o of done) for (const a of o.activated) void notifyActivation(a);
-  } catch (e) { toast.error(e, t("shell.play.queuedFailed")); }
+  } catch (e) {
+    const old = kilnOldIn(e);
+    toast.error(old ? { ...api.toKilnError(e), message: old } : e, t("shell.play.queuedFailed"));
+  }
   // the pack's banner, its line in Settings and the waiting note follow (crucible/state.ts refreshCrucible's keys)
   for (const k of [["pack_queued"], ["pack_instances"], ["crucible_updates"], ["crucible_update_plan"], ["pack_lacking"], qk.profiles]) void qc?.invalidateQueries({ queryKey: k });
 }

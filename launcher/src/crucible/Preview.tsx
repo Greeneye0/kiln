@@ -108,7 +108,7 @@ export function fromFile(p: PackPreview, path: string, game: GameInstall | null)
     version: p.index.version, number: null, upvotes: null, comments: null, cover: coverFor(p.index.id), code: null, link: null,
     mods: modsOf(p.index, p.missing, p.code), size: p.size, download: p.missing.reduce((s, r) => s + sizeOf(r), 0), fresh: p.missing.filter((r) => !r.id.startsWith("pack.")).length,
     present: p.present.length, optional: p.optional, fits: !builds.length || current === null || builds.includes(current), builds, current,
-    kiln: { needs: null, ok: true }, trusted: false, uploading: null, instance: p.instance ?? null, target: null, changes: p.index.changes ?? null, checks: null,
+    kiln: p.kiln, trusted: false, uploading: null, instance: p.instance ?? null, target: null, changes: p.index.changes ?? null, checks: null,
     repair: p.instance ? p.repair ?? null : null, repairFrom: p.instance && p.installedVersion ? "file" : null, own: p.own ?? null,
     // a newer version only: an older file is no update (it loads or repairs as before)
     fileUpdate: p.instance && !p.installedVersion && p.installed && compareVersions(p.index.version, p.installed) === 1 ? p.installed : null,

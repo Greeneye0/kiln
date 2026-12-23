@@ -4,6 +4,7 @@
 
 use super::sign::testing::Signer;
 use super::*;
+use crate::modpack::pack::kiln_takes;
 use crate::net::{Response, WireRequest};
 use crate::task::NoProgress;
 use std::sync::Mutex;
@@ -1473,7 +1474,7 @@ fn an_update_that_needs_a_newer_kiln_leaves_the_pack_as_it_is() {
 
     let fit = serde_json::json!({ "needs": ">=999", "ok": false });
     assert_eq!(serde_json::to_value(updates(&b, &cb).unwrap()).unwrap()[0]["kiln"], fit);
-    assert_eq!(serde_json::to_value(update_plan(&b, &cb, &pid, &mut NoProgress).unwrap()).unwrap()["kiln"], fit);
+    assert_eq!(serde_json::to_value(update_plan(&b, &cb, &pid, &mut NoProgress).unwrap()).unwrap()["plan"]["kiln"], fit);
 
     // the same version for this Kiln goes in
     fake.s.lock().unwrap().versions.get_mut(&vid).unwrap().2["kiln"] = format!(">={}", crate::VERSION).into();

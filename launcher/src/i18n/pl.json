@@ -9477,7 +9477,10 @@
       "flowTitle": "Instalowanie paczki na {server}",
       "stepPack": "Instalowanie paczki na serwerze",
       "runningTitle": "Serwer działa",
-      "running": "Zatrzyma się na czas instalacji i potem uruchomi ponownie (najpierw zapytamy)."
+      "running": "Zatrzyma się na czas instalacji i potem uruchomi ponownie (najpierw zapytamy).",
+      "kilnHas": "Ten serwer ma Kiln {version}.",
+      "kilnNone": "Ten serwer nie ma jeszcze Kiln.",
+      "kilnUnknown": "Nie wiadomo, jaką wersję Kiln ma ten serwer."
     }
   },
   "editor": {
