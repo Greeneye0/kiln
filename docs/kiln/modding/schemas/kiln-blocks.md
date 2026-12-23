@@ -225,8 +225,17 @@ Animations mixed by an input.
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `circular` | boolean |  |  |
-| `clips` | object | yes | Finite numeric input positions (decimal or scientific notation) mapped to clip names. kiln lint checks finite values. |
-| `input` | string |  | moveDirection, hitDirection, lookYaw, ..., or a name of your own. |
+| `clips` | object | yes | Finite numeric input positions (decimal or scientific notation) mapped to clip names, or to { "blend": ... } with an input of its own. kiln lint checks finite values. |
+| `input` | string |  | moveDirection, hitDirection, lookYaw, groundSpeed, ..., or a name of your own (<mod>:<name> for another mod's). |
+| `smoothing` | number |  | The engine's smoothing of the input, 0.2 without it; -1: none. min -1 |
+
+## animBlendItem
+
+A blend as an item of a blend.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `blend` |  | yes |  |
 
 ## animClip
 
@@ -611,6 +620,17 @@ How a spell or an ability is cast: animation, timing, costs.
 | `releaseAt` | number |  | Seconds into the animation the spell leaves the staff. |
 | `staminaCost` | integer |  | min 0 |
 | `vfx` | [vfx](#vfx) |  |  |
+
+## chainSphere
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `joint` | string | yes | The joint it follows (name or j<index>). min length 1 |
+| `radius` | number | yes | Metres. max 8 |
+| `type` | `"sphere"` | yes |  |
+| `x` | number | yes |  |
+| `y` | number | yes |  |
+| `z` | number | yes |  |
 
 ## characterColor
 
@@ -1264,6 +1284,7 @@ A chain of 2 to 8 joints the game swings (Kiln.Blocks ModelChainBlock).
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `bendStiffness` | number |  | Default `5`. min 0 max 1000000 |
+| `colliders` | array of [chainSphere](#chainsphere) |  | Spheres the chain does not pass through, in bind pose (metres, glTF axes). Since 0.2.0-dev.33.28. max items 4 |
 | `damping` | number |  | Default `0.01`. min 0 max 0.99 |
 | `particleMassKg` | number |  | One moving joint's mass. Default `1`. min 0.001 max 100 |
 | `particleRadius` | number |  | Metres. Default `0`. min 0 max 1 |
@@ -1410,6 +1431,7 @@ A pet: its creature, name, level, movement, revive, targets, what it becomes whe
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `alsoTakes` | array of string or [ref](#ref) or [creature](#creature) |  | Further creatures whose living body this pet also takes (Pets.SummonInto, Pets.Adopt), each named as creature is. A taken body stays what it is; the next one is made of creature. Default none. |
 | `comment` | string |  |  |
 | `creature` | string or [ref](#ref) or [creature](#creature) | yes | The creature its body is: a game creature by its creatures registry id, a creature block of this mod (by name, or "other-mod:name"), or one written here. |
 | `downed` | [petDowned](#petdowned) |  |  |

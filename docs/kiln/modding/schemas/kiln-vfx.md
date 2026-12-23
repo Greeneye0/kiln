@@ -141,7 +141,8 @@ A particle emitter. It needs a burst or a rate.
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `acceleration` | [vec3](#vec3) |  | Metres per second squared in world space, added to gravity. |
-| `align` | `"camera"` \| `"velocity"` |  | velocity: a camera-facing quad turns to point the way it moves (sparks, rain, streaks). Default camera. |
+| `align` | `"camera"` \| `"velocity"` \| `"ground"` \| `"across"` |  | velocity: a camera-facing quad turns to point the way it moves (sparks, rain, streaks). ground (since 0.2.0-dev.33.28): the quad lies flat, whatever the camera and the effect's tilt, its picture's top where the effect points. across (since 0.2.0-dev.33.28): the quad stands across alignAxis, or across the way the particle moves. ground and across take no mesh, faceCamera or spinAxis; spin turns them about their own direction. Default camera. |
+| `alignAxis` | [vec3](#vec3) |  | With align across: the direction the quad stands across, in the effect's space. Without it: the way the particle moves, or the effect's forward while it doesn't move. Since 0.2.0-dev.33.28. |
 | `alpha` | [unitCurve](#unitcurve) |  | 0 to 1 over the particle's life. Default 1. |
 | `blend` | `"alpha"` \| `"additive"` |  | Default alpha. |
 | `burst` | integer |  | Particles at the start, and at each loop. min 0 max 65535 |
@@ -173,7 +174,7 @@ A particle emitter. It needs a burst or a rate.
 | `spawnRadius` | number |  | Metres: start inside a sphere this big. Default 0, at the effect's position. The same as shape {"sphere": r}: say one or the other. min 0 |
 | `speed` | [value](#value) |  | Metres per second at spawn: a number or [min, max]. Default 1. |
 | `spin` | [value](#value) |  | Degrees per second: a number or [min, max]. |
-| `spinAxis` | [vec3](#vec3) |  | With model: the axis spin and roll turn the model about, in the effect's space (right-hand rule: a positive angle about [0, 1, 0] turns +x towards -z). Default [0, 1, 0]. |
+| `spinAxis` | [vec3](#vec3) |  | The axis spin and roll turn the particle about, in the effect's space (right-hand rule: a positive angle about [0, 1, 0] turns +x towards -z). With model: default [0, 1, 0]. Since 0.2.0-dev.33.28 also for a quad that doesn't face the camera (mesh quad-xz, or faceCamera false): [0, 1, 0] turns a circle on the ground like a wheel; without it such a quad turns about its own z, as before. A camera-facing quad refuses it. |
 | `spread` | `"up"` \| `"sphere"` \| `"outward"` or object |  | Direction at spawn, around the effect's up. outward: away from the centre of the shape. Default up. |
 | `stretch` | number |  | With align velocity: extra length in metres per metre per second of speed. min 0 max 100 |
 | `texture` | [png](#png) or object |  | A PNG in your mod, power of two on both sides, 4 to 2048. Without one (and without a material, flipbook, shader or mesh) the particle is the game's soft round glow (since 0.2.0-dev.32.37; before, a white square). |

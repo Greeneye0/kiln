@@ -27,6 +27,17 @@ How a mod's game-derived files are made on the player's machine from the install
 | `pc` | integer |  | min 0 |
 | `section` | `"code"` \| `"shutdown"` |  |  |
 
+## animBlend
+
+Clips mixed by an input. An item may be a blend again, with an input of its own.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `circular` | boolean |  | Default `true`. |
+| `clips` | object | yes | Input value -> clip, or { "blend": ... }. |
+| `input` | string | yes | moveDirection, hitDirection, leanYaw, leanPitch, lookYaw, lookPitch, targetLookYaw, targetLookPitch, headYaw, headPitch, groundSpeed; any other name is this mod's own float input, or <mod>:<name> for another mod's, or 0x<hash>. |
+| `smoothing` | number |  | The engine's smoothing of the input; -1: none. Default `0.2`. min -1 |
+
 ## animClip
 
 One clip: an animation of the step's glTF file, or (with "from") a clip reworked from another one at cook time. Its name is the key; other steps name it by that.
@@ -68,7 +79,7 @@ What a state or a layer plays: clip, or blend.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `blend` | object |  |  |
+| `blend` | [animBlend](#animblend) |  |  |
 | `clip` | string |  | A clip of this recipe. |
 | `loop` | boolean |  | Default: the clip's. |
 | `speed` | number |  | Default `1`. |
