@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
-# Sourced by tools/release/remote-build.sh (tests: tools/release/test_remote_release.py): waiting for the build and its
-# signing relay, and fetching the folder. Needs $lib (tools/release/lib), $host and $rsh (rsync's -e).
+# Sourced by tools/release/remote-build.sh (tests: tools/release/test_remote_release.py): sending what the build
+# reads of the releases before it, waiting for the build and its signing relay, and fetching the folder. Needs $lib
+# (tools/release/lib), $host, $rsh (rsync's -e) and ssh (the same as a list).
 
 # watch_build JOB RELAY: waits for both, which this shell started, and sets rc and rrc. JOB leads a process group. A relay that
 # broke ends the build, which would wait an hour for each signature; one that ends well has seen the job end.
@@ -16,6 +17,23 @@ watch_build() {
     rc=$first
     wait "$2" || rrc=$?
   fi
+}
+
+# send_releases PACKAGE RELEASES TO: what a stable release's preflight reads of the releases before it (lib/release_guard.py).
+# PACKAGE (the last full release's Kiln.Api, in the sdk/ of its folder) goes to TO/last/FOLDER/sdk/ with that folder's
+# README.txt, SHA256SUMS and manifest; the same three of every kiln-*/ in RELEASES (beside --out: launcher-only fixes since) go to
+# TO/kiln-*/, beside the build's own folder there. A folder's sdk/ comes along empty: a fix with one is refused, there as here.
+send_releases() {
+  local package=$1 releases=$2 to=$3 last dir f fixes=() own=()
+  last=$(dirname "$(dirname "$package")")
+  dir=$to/last/$(basename "$last")
+  for f in "" README.txt SHA256SUMS updates/ updates/github/ updates/github/latest.json; do
+    fixes+=(--include="/kiln-*/$f") own+=(--include="/$f")
+  done
+  "${ssh[@]}" "$host" "rm -rf '$to/last' '$to'/kiln-* && mkdir -p '$dir/sdk'" || return 1
+  rsync -rtL -e "$rsh" "${fixes[@]}" --include='/kiln-*/sdk/' --exclude='*' "$releases/" "$host:$to/" || return 1
+  rsync -rtL -e "$rsh" "${own[@]}" --exclude='*' "$last/" "$host:$dir/" || return 1
+  rsync -rtL -e "$rsh" "$package" "$host:$dir/sdk/"
 }
 
 pull() { rsync -a -e "$rsh" "$@"; }

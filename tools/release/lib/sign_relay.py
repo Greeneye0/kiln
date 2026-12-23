@@ -12,11 +12,11 @@ The keys are used here only and never sent. What is signed is a closed list, by 
     those of the copy on this PC.
 Each file is signed a fixed number of times per run, a runtime file once whatever stage folder it is in. The names are judged
 before a byte is fetched, and what is checked and signed is the copy here. A file has to be a PE file. The updater key signs two
-files, once each per run, whose names this side makes itself: an AppImage, and a setup only when it is byte for byte a setup
-that this run signed. Nothing is signed while another job runs on the machine: serve holds every slot of it (jobs that run
+files, once each per run, whose names this side makes itself (a test build's have VERSION-beta.N and are signed for
+VERSION+beta.N): an AppImage, and a setup only when it is byte for byte a setup that this run signed. Nothing is signed while another job runs on the machine: serve holds every slot of it (jobs that run
 there are waited for, never stopped). Everything signed is a line in the log.
 serve ends with 0; with 3 when it refused something (the build cannot be good then); with 1 when it had to give up."""
-import collections, fcntl, hashlib, io, json, os, re, shlex, shutil, struct, subprocess, sys, time, zipfile
+import collections, fcntl, hashlib, io, json, os, re, shlex, shutil, struct, subprocess, sys, tarfile, time, zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pe_equiv
 
@@ -274,8 +274,8 @@ class Relay:
                 if "out" in l:
                     self.pol.made[l["out"]] = l["path"]
         self.log = open(c["log"], "a", buffering=1)
-        self.updater = {f"{c['vm_out']}/linux/kiln-launcher_{c['version']}_amd64.AppImage": "linux",
-                        f"{c['vm_out']}/windows/kiln-launcher_{c['version']}_x64-setup.exe": "windows"}
+        self.updater = {f"{c['vm_out']}/linux/kiln-launcher_{c['name']}_amd64.AppImage": "linux",
+                        f"{c['vm_out']}/windows/kiln-launcher_{c['name']}_x64-setup.exe": "windows"}
         self.answers = {}   # request -> (why not, kind, names): judged, but the machine may not have the answer yet
         self.refused = 0
 
@@ -377,7 +377,7 @@ class Relay:
         if why:
             return why
         env = dict(os.environ, TAURI_SIGNING_PRIVATE_KEY_PASSWORD=open(c["key"] + ".password").read().rstrip("\n"))
-        r = subprocess.run([*c["tauri"], "signer", "sign", "-f", c["key"], "--app-version", c["version"], local],
+        r = subprocess.run([*c["tauri"], "signer", "sign", "-f", c["key"], "--app-version", c["build_id"], local],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
         if r.returncode or not os.path.exists(local + ".sig"):
             return f"{p}: the updater key did not sign it"
@@ -404,6 +404,10 @@ def foreign_files(c):
     return out
 
 
+def unzstd(b):
+    return subprocess.run(["zstd", "-dcq"], input=b, stdout=subprocess.PIPE, check=True).stdout
+
+
 def audit(folder, log):
     rows = [json.loads(l) for l in open(log)]
     ours = {r["out"] for r in rows if "out" in r}
@@ -416,6 +420,11 @@ def audit(folder, log):
             seen += 1
             if sha(b) not in ours:
                 bad.append(f"signed, but not by this run's relay: {name}")
+        if name.lower().endswith(".tar.zst"):  # the same runtime, as the direct launchers download it
+            with tarfile.open(fileobj=io.BytesIO(unzstd(b))) as t:
+                for m in t:
+                    if m.isfile() and m.name.lower().endswith((".dll", ".exe")):
+                        look(f"{name}!{m.name}", t.extractfile(m).read(), m.name.startswith("kiln/dotnet/"))
         if name.lower().endswith(".zip"):
             with zipfile.ZipFile(io.BytesIO(b)) as z:
                 for n in z.namelist():
@@ -425,7 +434,7 @@ def audit(folder, log):
         for n in files:
             p = os.path.join(d, n)
             rel = os.path.relpath(p, folder)
-            if n.lower().endswith((".dll", ".exe", ".zip")) and not rel.startswith("sdk/api/"):
+            if n.lower().endswith((".dll", ".exe", ".zip", ".tar.zst")) and not rel.startswith("sdk/api/"):
                 look(rel, open(p, "rb").read())
             if n.endswith(".sig") and (not os.path.exists(p[:-4]) or sha(open(p[:-4], "rb").read()) not in updater):
                 bad.append(f"has an updater signature, but not from this run's relay: {rel[:-4]}")

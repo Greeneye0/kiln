@@ -7,7 +7,7 @@ Per file of both folders (a name in one only is a difference):
   identical            the same bytes
   pe-equivalent        a PE file (.exe .dll) equal once its Authenticode signature is cut off and what lib/pe_equiv.py
                        blanks (COFF time stamp, checksum, debug directory: PDB id and path; MVID) is blanked
-  members-equivalent   an archive (.zip .nupkg .vsix .kiln, .tar.gz/.tgz, .deb, an AppImage's squashfs, an NSIS setup
+  members-equivalent   an archive (.zip .nupkg .vsix .kiln, .tar.gz/.tgz, .tar.zst, .deb, an AppImage's squashfs, an NSIS setup
                        unpacked with 7z) whose member lists are equal and whose members are equivalent by these rules. The
                        program in front of an AppImage's or a setup's files is a member too: "(the program itself)"
   signature            .sig (an updater signature: a new one per signing run) - expected to differ
@@ -15,6 +15,7 @@ Per file of both folders (a name in one only is a difference):
                        SHA-256 of signed files), kiln.gametypes.json (its DLL's MVID) - compared after dropping
                        those parts
   DIFFERENT            anything else
+A direct launcher holds the hashes of the signed runtime it downloads, so its program is DIFFERENT between two signed builds.
 Every file and archive member that is not byte for byte the same is printed with its class (members of an archive below it).
 Exit 0 when nothing is DIFFERENT. Reads only; unpacks AppImages and setups into a temporary folder."""
 import io, json, os, re, shutil, struct, subprocess, sys, tarfile, tempfile, zipfile
@@ -43,6 +44,9 @@ def zip_members(data):
 def tar_members(data):
     t = tarfile.open(fileobj=io.BytesIO(data))
     return {m.name: t.extractfile(m).read() for m in t.getmembers() if m.isfile()}
+
+def zst_members(data):
+    return tar_members(subprocess.run(["zstd", "-dcq"], input=data, stdout=subprocess.PIPE, check=True).stdout)
 
 def ar_members(data):
     assert data[:8] == b"!<arch>\n"
@@ -118,7 +122,7 @@ def derived(name, a, b):
     """Text whose differing parts follow from signatures and MVIDs: compared without them (None: not such a file)."""
     base = os.path.basename(name)
     if base in ("SHA256SUMS",) or name.endswith("/SHA256SUMS"):
-        drop = lambda t: "\n".join(l for l in t.splitlines() if not re.search(r"\.(sig|exe|AppImage|zip)$|setup|kiln-launcher", l))
+        drop = lambda t: "\n".join(l for l in t.splitlines() if not re.search(r"\.(sig|exe|AppImage|zip|tar\.zst)$|setup|kiln-launcher", l))
     elif base == "latest.json":
         def drop(t):
             j = json.loads(t)
@@ -175,6 +179,8 @@ def compare(name, a, b, tmp, a_path=None, b_path=None, top=False):
             ma, mb = zip_members(a), zip_members(b)
         elif low.endswith((".tar.gz", ".tgz", ".tar")):
             ma, mb = tar_members(a), tar_members(b)
+        elif low.endswith(".tar.zst"):
+            ma, mb = zst_members(a), zst_members(b)
         elif low.endswith(".deb"):
             ma, mb = deb_members(a), deb_members(b)
         elif low.endswith(".appimage") and a_path and b_path:

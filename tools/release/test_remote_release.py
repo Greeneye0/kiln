@@ -4,7 +4,7 @@
 the whole way of a request with a stand-in for SSH, the signer and tools/run's folders, and how the folder comes back. No key,
 no network.
 Run: python3 -I tools/release/test_remote_release.py"""
-import contextlib, fcntl, io, json, os, struct, subprocess, sys, tempfile, textwrap, time, unittest, zipfile
+import contextlib, fcntl, io, json, os, struct, subprocess, sys, tarfile, tempfile, textwrap, time, unittest, zipfile
 from unittest import mock
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(here, "lib"))
@@ -134,6 +134,16 @@ class PolicyTest(unittest.TestCase):
                     f.write(data)
                 self.assertEqual(1, subprocess.run(cmd, **quiet).returncode, name)
                 os.unlink(d + "/out/" + name)
+            for name, data, want in (("kiln/core/kiln-core.dll", mine, 0), ("kiln/dotnet/hostfxr.dll", not_mine, 0), ("dxgi.dll", not_mine, 1)):
+                b = io.BytesIO()                                       # the runtime as the direct launchers download it
+                with tarfile.open(fileobj=b, mode="w") as t:
+                    i = tarfile.TarInfo(name)
+                    i.size = len(data)
+                    t.addfile(i, io.BytesIO(data))
+                with open(d + "/out/r.tar.zst", "wb") as f:
+                    subprocess.run(["zstd", "-qc"], input=b.getvalue(), stdout=f, check=True)
+                self.assertEqual(want, subprocess.run(cmd, **quiet).returncode, name)
+            os.unlink(d + "/out/r.tar.zst")
             open(d + "/out/a.AppImage", "wb").write(APP)
             open(d + "/out/a.AppImage.sig", "w").write("s")
             open(d + "/log", "a").write(json.dumps({"path": "a", "updater": sr.sha(APP)}) + "\n")
@@ -142,6 +152,7 @@ class PolicyTest(unittest.TestCase):
 
 class RelayTest(unittest.TestCase):
     """The job of the machine is a script here; `ssh` runs its command on this machine."""
+    name = "1.0.0"
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -162,7 +173,7 @@ class RelayTest(unittest.TestCase):
             struct.pack_into("<II", b, 0x80 + 24 + 112 + 32, len(b), 16)
             open(sys.argv[1], "wb").write(bytes(b) + b"test-signature!!")
             '''), False)
-        self.file("bin/tauri", 'f=${@: -1}; [[ $TAURI_SIGNING_PRIVATE_KEY_PASSWORD == pw ]] && echo "sig of $(basename "$f")" >"$f.sig"\n')
+        self.file("bin/tauri", 'f=${@: -1}; [[ $TAURI_SIGNING_PRIVATE_KEY_PASSWORD == pw ]] && echo "sig of $(basename "$f") for $6" >"$f.sig"\n')
         open(d + "/pc/key", "w").write("k")
         open(d + "/pc/key.password", "w").write("pw\n")
         with zipfile.ZipFile(d + "/pc/last.zip", "w") as z:
@@ -185,6 +196,7 @@ class RelayTest(unittest.TestCase):
         self.whole(job.pid, started)
         c = {"ssh": ["bash", d + "/bin/ssh"], "host": "vm", "signer": [d + "/bin/signer"], "runner": "hz2", "tools": d + "/tools",
              "relay": d + "/vm/relay", "vm_work": self.work, "vm_out": self.out, "out": d + "/pc/out", "version": "1.0.0",
+             "name": self.name, "build_id": self.name.replace("-beta", "+beta"),
              "tmp": d + "/tmp", "log": d + "/pc/signed.jsonl", "pid": job.pid, "last_runtime": d + "/pc/last.zip", "allow_new": [],
              "foreign_zips": [], "foreign_dirs": [], "key": d + "/pc/key", "tauri": [d + "/bin/tauri"]}
         json.dump(c, open(d + "/pc/relay.json", "w"))
@@ -226,12 +238,32 @@ class RelayTest(unittest.TestCase):
         self.assertTrue(open(exe, "rb").read().endswith(b"test-signature!!"))
         self.assertTrue(open(dll, "rb").read().endswith(b"test-signature!!"))
         self.assertFalse(sr.has_signature(open(self.work + "/other.exe", "rb").read()))
-        self.assertEqual("sig of kiln-launcher_1.0.0_amd64.AppImage\n", open(app + ".sig").read())
+        self.assertEqual("sig of kiln-launcher_1.0.0_amd64.AppImage for 1.0.0\n", open(app + ".sig").read())
         rows = [json.loads(l) for l in open(self.d + "/pc/signed.jsonl")]
         self.assertEqual([exe, dll, app], [r["path"] for r in rows])
         self.assertEqual(sr.sha(open(exe, "rb").read()), rows[0]["out"])
         self.assertFalse(os.path.exists(self.d + "/tmp"))
         self.assertEqual(APP + b"app", open(self.d + "/pc/out/linux/" + os.path.basename(app), "rb").read())
+
+    def test_a_test_builds_files(self):
+        self.name = "1.0.0-beta.3"
+        app, setup = self.out + "/linux/kiln-launcher_1.0.0-beta.3_amd64.AppImage", self.work + "/cargo/x86_64-pc-windows-msvc/release/bundle/nsis"
+        final = self.out + "/linux/kiln-launcher_1.0.0_amd64.AppImage"  # the release's own name is not this build's
+        os.makedirs(setup)
+        os.makedirs(self.out + "/windows")
+        setup += "/Kiln Launcher_1.0.0_x64-setup.exe"                   # the bundler knows the version only
+        for f, b in ((app, APP + b"app"), (final, APP + b"app"), (setup, pe(b"Nullsoft"))):
+            with open(f, "wb") as o:
+                o.write(b)
+        exe = self.out + "/windows/kiln-launcher_1.0.0-beta.3_x64-setup.exe"
+        job, relay = self.start(f'relay_sign authenticode "{setup}" && cp "{setup}" "{exe}" && relay_sign updater "{app}" && relay_sign updater "{exe}" '
+                                f'&& echo signed\nrelay_sign updater "{final}" || echo refused')
+        said = job.communicate(timeout=40)[0]
+        self.assertEqual(3, relay.wait(timeout=20), self.log())
+        self.assertIn("\nsigned\n", said)
+        self.assertRegex(said, r"not a file the updater key signs\nrefused\n$")
+        for f in (app, exe):
+            self.assertEqual(f"sig of {os.path.basename(f)} for 1.0.0+beta.3\n", open(f + ".sig").read())
 
     def test_a_cut_connection_signs_once(self):
         exe = self.work + "/win-bin/kiln.exe"
@@ -276,6 +308,7 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(sr.started(job.pid), sr.started(job.pid))
         c = {"ssh": ["bash", self.d + "/bin/ssh"], "host": "vm", "signer": [], "runner": "hz2", "tools": self.d + "/tools",
              "relay": self.d + "/vm/relay", "vm_work": self.work, "vm_out": self.out, "out": self.d + "/pc/out", "version": "1.0.0",
+             "name": "1.0.0", "build_id": "1.0.0",
              "tmp": self.d + "/tmp", "log": self.d + "/pc/signed.jsonl", "pid": job.pid, "last_runtime": self.d + "/pc/last.zip",
              "foreign_zips": [], "foreign_dirs": [], "key": "", "tauri": []}
         json.dump(c, open(self.d + "/pc/relay.json", "w"))
@@ -323,6 +356,29 @@ class RelayTest(unittest.TestCase):
         self.lock(locks[0])                                            # and gives them back
 
 
+class OptionsTest(unittest.TestCase):
+    """remote-build.sh up to its first need of this PC's settings: which versions, channels and notes it takes."""
+
+    def says(self, *args):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("KILN_")}
+        r = subprocess.run(["bash", here + "/remote-build.sh", *args, "--commit", "HEAD", "--out", "/mnt/x/out", "--work", "/mnt/x/work"],
+                           env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(1, r.returncode, r.stderr)
+        return r.stderr
+
+    def test_versions_channels_and_notes(self):
+        notes = ("--notes", os.path.abspath(__file__))
+        for ok in (("1.0.0", *notes), ("1.0.0", "--to-publish", *notes), ("1.0.0", "--channel", "stable", *notes),
+                   ("0.2.0-dev.34", "--channel", "dev", *notes), ("1.0.0", "--beta", "2"), ("1.0.0", "--beta", "2", "--to-publish", *notes),
+                   ("1.0.0", "--channel", "beta", "--beta", "2"), ("0.2.0-dev.34", "--beta", "1")):
+            self.assertIn("KILN_GLIBC_DIR is not set", self.says(*ok), ok)
+        for args, why in ((("1.0.0",), "--notes FILE is needed"), (("1.0.0-beta.2", *notes), "a release version"),
+                          (("1.0.0", "--channel", "beta"), "the test build's number"), (("1.0.0", "--beta", "02"), "the test build's number"),
+                          (("1.0.0", "--channel", "dev", *notes), "does not fit"), (("1.0.0", "--beta", "2", "--channel", "stable"), "does not fit"),
+                          (("1.0.0", "--launcher-only", *notes), "unknown option")):
+            self.assertIn(why, self.says(*args), args)
+
+
 class FetchTest(unittest.TestCase):
     """lib/remote-fetch.sh with the machine as a folder here."""
     COMMIT = "a" * 40
@@ -349,6 +405,27 @@ class FetchTest(unittest.TestCase):
 
     def fetch(self):
         return self.sh(f'fetch_folder "$d/vm/out" "$d/vm/work" {self.COMMIT} "$d/got" "$d/r" || exit 7; echo whole')
+
+    def test_what_tells_of_the_releases_before(self):
+        d, there = self.d, self.d + "/vm/1.1.0"
+        def folder(path, *names):
+            for n in names:
+                os.makedirs(os.path.dirname(f"{path}/{n}"), exist_ok=True)
+                open(f"{path}/{n}", "w").write(n)
+        tells = ("README.txt", "SHA256SUMS", "updates/github/latest.json")
+        folder(d + "/old/kiln-1.0.0", *tells, "sdk/Kiln.Api.1.0.0.nupkg", "sdk/kiln.exe", "runtime/kiln-runtime-1.0.0.zip", "updates/github/x")
+        folder(d + "/new/kiln-1.0.1", *tells, "windows/kiln-launcher_1.0.1_x64-setup.exe")
+        folder(d + "/new/kiln-1.0.2", "README.txt", "sdk/kiln.exe")
+        folder(d + "/new/notes", "README.txt")
+        folder(there, "in/env", "kiln-1.0.9/README.txt", "last/kiln-0.9.0/README.txt")  # an earlier run's
+        r = self.sh(f'ssh=(bash "$d/ssh")\nsend_releases "$d/old/kiln-1.0.0/sdk/Kiln.Api.1.0.0.nupkg" "$d/new" "{there}"')
+        self.assertEqual(0, r.returncode, r.stderr)
+        got = {os.path.relpath(os.path.join(p, n), there) for p, _, names in os.walk(there) for n in names}
+        self.assertEqual({"in/env", "kiln-1.0.2/README.txt", "last/kiln-1.0.0/sdk/Kiln.Api.1.0.0.nupkg"}
+                         | {f"{f}/{n}" for f in ("kiln-1.0.1", "last/kiln-1.0.0") for n in tells}, got)
+        self.assertEqual((True, False), (os.path.isdir(there + "/kiln-1.0.2/sdk"), os.path.exists(there + "/kiln-1.0.1/sdk")))
+        open(d + "/dead", "w").close()
+        self.assertNotEqual(0, self.sh(f'ssh=(bash "$d/ssh")\nsend_releases "$d/old/kiln-1.0.0/sdk/Kiln.Api.1.0.0.nupkg" "$d/new" "{there}"').returncode)
 
     def test_whole_folder(self):
         os.makedirs(self.d + "/got")

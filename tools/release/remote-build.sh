@@ -1,16 +1,22 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # A whole release build on a rented machine (hz2), signed here: docs/kiln/launcher/releasing.md, "Building on a rented machine".
-#   tools/release/remote-build.sh VERSION --commit REV --out DIR --work DIR --notes FILE [--resume] [--preflight-only]
+#   tools/release/remote-build.sh VERSION --commit REV --out DIR --work DIR --notes FILE [--to-publish] [--beta N]
+#                                 [--channel dev|stable|beta] [--resume] [--preflight-only]
 # The same options and environment as release.sh on this PC (KILN_GLIBC_DIR, KILN_API_BASELINE, KILN_SITE_DIR and
-# KILN_NEXUS_ENABLED are needed). REV has to be this checkout's HEAD, or an ancestor of it.
+# KILN_NEXUS_ENABLED are needed). REV has to be this checkout's HEAD, or an ancestor of it. --to-publish: the folder goes to
+# players (release.sh). --beta N: test build N of VERSION, which needs no --notes. Not here: --launcher-only, --worktree,
+# --host-build, --skip-windows, --no-checks (release.sh on this PC).
 #   1. checks here (keys, notes, roadmap, versions); one short job there puts the toolchain in place (once per machine)
 #   2. sends what the build reads: this PC's NSIS, cargo-xwin, MSVC CRT/SDK, Linux build image, Tauri's tools, the game
-#      catalog, the SPDX texts, the notes, the API baseline, the site's wiki pages. Never a key, a password or an env file.
+#      catalog, the SPDX texts, the notes, the API baseline with its release's README.txt and SHA256SUMS (and those of the
+#      release folders beside --out: a stable release's preflight reads them), the site's wiki pages. Never a key, a
+#      password or an env file.
 #   3. release.sh there (lib/remote-vm.sh), as a whole-machine job of tools/run; meanwhile lib/sign_relay.py signs here
 #   4. pulls the folder into --out, the native symbols into <work>/symbols, the logs and stamps into <work>/remote/
 #   5. checks here: SHA256SUMS, the updater signatures, that every signed file is one this run signed, and the scan for
-#      secrets with the real secrets; then release.sh's closing steps (API record and index, Nexus dry run)
+#      secrets with the real secrets; then release.sh's closing steps (API record and index, Nexus dry run; for a test
+#      build only the search for private words, whose list is on this PC)
 # The folder is <out>.unchecked until every check here has passed: what is at --out is whole and good. How a run ended is in
 # <work>/remote/result ("rc=0 ..."); tools/release/remote-verify.sh looks at the result once more before it is published.
 # This PC only copies, signs and reads. The script holds every slot of the machine until it ends; jobs that run there
@@ -29,13 +35,16 @@ lib=$here/lib
 unset KILN_SIGN_RELAY   # (the machine's side only: here authenticode.sh has the key)
 die() { echo "remote-build: $*" >&2; exit 1; }
 say() { printf '\n== %s (%s)\n' "$*" "$(date '+%-I:%M:%S %p')"; }
-version="" commit="" out="" work="" notes="" resume=0 preflight=0
+version="" commit="" out="" work="" notes="" resume=0 preflight=0 to_publish=0 beta="" want_channel=""
 while (($#)); do
   case $1 in
     --commit) commit=$2; shift 2 ;;
     --out) out=$(realpath -m "$2"); shift 2 ;;
     --work) work=$(realpath -m "$2"); shift 2 ;;
     --notes) notes=$(realpath -e "$2"); shift 2 ;;
+    --to-publish) to_publish=1; shift ;;
+    --beta) beta=$2; shift 2 ;;
+    --channel) want_channel=$2; shift 2 ;;
     --resume) resume=1; shift ;;
     --preflight-only) preflight=1; shift ;;
     -h|--help) sed -n '3,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
@@ -43,8 +52,17 @@ while (($#)); do
     *) [[ -z $version ]] || die "one version only"; version=$1; shift ;;
   esac
 done
-[[ -n $version && -n $commit && -n $out && -n $work && -s $notes ]] || die "VERSION, --commit, --out, --work and --notes are needed"
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9.]+)?$ ]] || die "a release version, not '$version' (a test build for the beta channel: release.sh here)"
+[[ -n $version && -n $commit && -n $out && -n $work ]] || die "VERSION, --commit, --out and --work are needed"
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9.]+)?$ ]] || die "a release version, not '$version' (test build N of it: --beta N)"
+# rel: the name of the folder, the tag and the launchers' files; build_id: what the updater signatures are for (release.sh)
+rel=$version build_id=$version channel=stable
+[[ $version != *-* ]] || channel=dev
+if [[ -n $beta || $want_channel == beta ]]; then
+  [[ $beta =~ ^[1-9][0-9]{0,8}$ ]] || die "--beta takes the test build's number (1, 2, ...), not '$beta'"
+  channel=beta rel=$version-beta.$beta build_id=$version+beta.$beta
+fi
+[[ -z $want_channel || $want_channel == "$channel" ]] || die "--channel $want_channel does not fit $rel (the $channel channel)"
+[[ -s $notes || ( -z $notes && $channel == beta ) ]] || die "--notes FILE is needed, and has to hold the release notes"
 for v in KILN_GLIBC_DIR KILN_API_BASELINE KILN_SITE_DIR KILN_NEXUS_ENABLED; do [[ -n ${!v:-} ]] || die "$v is not set"; done
 runner=${KILN_REMOTE:-hz2} tools=${KILN_REMOTE_TOOLS:-/mnt/Dongus/kiln-wave/tools} test=${KILN_REMOTE_TEST:-}
 [[ $runner =~ ^hz[1-5]$ && -x $tools/$runner ]] || die "no runner $runner"
@@ -61,7 +79,10 @@ key=$HOME/.config/kiln-release/updater.key signer=("$here/authenticode.sh" sign)
 if [[ -n $test ]]; then key=$test/updater.key signer=("$test/sign"); fi
 [[ -f $key && -f $key.password ]] || die "no updater key at $key (+ .password)"
 [[ -n $test ]] || "$here/authenticode.sh" available || die "no authenticode.env: a release's Windows files are signed"
-python3 -I "$here/roadmap.py" check "$version" >/dev/null 2>&1 || die "the roadmap has no entry for $version (roadmap.py check $version)"
+if ! python3 -I "$here/roadmap.py" check "$version" >/dev/null 2>&1; then
+  [[ $channel == beta ]] || die "the roadmap has no entry for $version (roadmap.py check $version)"
+  echo "WARNING: the roadmap has no usable entry for $version; a test build goes on, the release will not" >&2
+fi
 tauri=""
 for d in "$repo" "$HOME/Work/kiln"; do
   if [[ -z $tauri && -x $d/launcher/node_modules/.bin/tauri ]]; then tauri=$d/launcher/node_modules/.bin/tauri; fi
@@ -83,24 +104,25 @@ pin() { sed -n "s/^$1=\([0-9A-Za-z.]*\)$/\1/p" "$repo/tools/package/fetch-python
 pyzip=$HOME/.cache/kiln-release/python-$(pin VERSION)-embed-amd64.zip
 [[ -f $pyzip && $(sha256sum <"$pyzip" | cut -d' ' -f1) == "$(pin SHA256)" ]] \
   || die "$pyzip is not the pinned Python: tools/package/fetch-python.sh, then copy .cache/python-win-x64/python.zip there"
-last=$(dirname "$(dirname "$(realpath -e "$KILN_API_BASELINE")")")  # the last release's folder
+baseline=$(realpath -e "$KILN_API_BASELINE")
+last=$(dirname "$(dirname "$baseline")")  # the last release's folder
 last_runtime=$(ls "$last"/runtime/kiln-runtime-*.zip) && last_setup=$(ls "$last"/windows/*-setup.exe) \
   || die "KILN_API_BASELINE is not in a release folder: that folder's runtime and setup name the files to sign"
 
 mkdir -p "$work/remote"
 source "$lib/run-locks.sh"
 source "$lib/remote-fetch.sh"
-release_lock "$work" "another release runs in $work" "remote release $version, since $(date '+%F %T')" || exit 1
+release_lock "$work" "another release runs in $work" "remote release $rel, since $(date '+%F %T')" || exit 1
 r=$work/remote
-base=/srv/kiln-release name=$version
-[[ -z $test ]] || name=$version-test
+base=/srv/kiln-release name=$rel
+[[ -z $test ]] || name=$rel-test
 rin=$base/$name/in
 vm_work=${KILN_REMOTE_WORK:-$work}
 got=$out.unchecked
 job="" relay="" ssh=() held=""
 cleanup() {
   local rc=$?
-  ((preflight)) || printf 'rc=%s %s %s %s\n' "$rc" "$version" "$full" "$(date '+%F %T')" >"$r/result"
+  ((preflight)) || printf 'rc=%s %s %s %s\n' "$rc" "$rel" "$full" "$(date '+%F %T')" >"$r/result"
   [[ -z $held ]] || rm -f -- "$held"
   [[ -z $relay ]] || kill "$relay" 2>/dev/null || true
   [[ -z $job ]] || kill -TERM -- "-$job" 2>/dev/null || true   # its own group: tools/run ends the job on the machine
@@ -142,8 +164,8 @@ on "mkdir -p '$rin' && find '$rin' -mindepth 1 -delete && mkdir -p '$rin/site' &
 (cd "$HOME" && send -R --exclude='aarch64/' --exclude='arm64/' ./.cache/cargo-xwin/xwin "./${nsis#"$HOME"/}" ./.local/share/kiln/catalog \
   ./.local/bin/osslsigncode "$host:/home/$USER/") & p1=$!
 send -L "$(command -v cargo-xwin)" "$host:$base/cargo-xwin" & p2=$!
-send "$notes" "$host:$rin/notes.md"
-send "$KILN_API_BASELINE" "$host:$rin/"
+[[ -z $notes ]] || send "$notes" "$host:$rin/notes.md"
+send_releases "$baseline" "$(dirname "$out")" "$base/$name" || die "cannot send the last release's package and what tells of the releases before"
 send --rsync-path="sudo mkdir -p /usr/share/licenses && sudo rsync" /usr/share/licenses/spdx "$host:/usr/share/licenses/"
 if [[ -d $KILN_GLIBC_DIR/home/.cache/tauri ]]; then send "$KILN_GLIBC_DIR/home/.cache/tauri" "$host:$rin/"; fi
 git -C "$KILN_SITE_DIR" archive "${KILN_REMOTE_SITE_REV:-HEAD}" astro.config.mjs src public/kiln/known-issues.json | on "tar -x -C '$rin/site'"
@@ -157,7 +179,10 @@ wait "$p1" || die "cannot send this PC's tools"
 wait "$p2" || die "cannot send cargo-xwin"
 on "ln -sfn '$nsis/bin/makensis' /home/$USER/.local/bin/makensis && install -m 755 $base/cargo-xwin /home/$USER/.local/bin/cargo-xwin \
   && HOME=/home/$USER /home/$USER/.local/bin/makensis -VERSION && /home/$USER/.local/bin/cargo-xwin --version" || die "makensis or cargo-xwin does not run on $runner"
-args=("$version" --commit "$full" --notes "$rin/notes.md")
+args=("$version" --commit "$full")
+[[ -z $notes ]] || args+=(--notes "$rin/notes.md")
+[[ $channel != beta ]] || args+=(--beta "$beta")
+((to_publish)) && args+=(--to-publish)
 ((resume)) && args+=(--resume)
 ((preflight)) && args+=(--preflight-only)
 ((resume || preflight)) || args+=(--force)
@@ -165,19 +190,19 @@ printf '%s\n' "${args[@]}" | on "cat >'$rin/args'"
 build_dir=${CARGO_BUILD_BUILD_DIR:-$(sed -n 's/^build-dir *= *"\(.*\)"/\1/p' "${CARGO_HOME:-$HOME/.cargo}/config.toml" 2>/dev/null || true)}
 {
   printf '%s\n' "KILN_VM_WORK=$vm_work" "KILN_GLIBC_DIR=$KILN_GLIBC_DIR" ${build_dir:+"CARGO_BUILD_BUILD_DIR=$build_dir"} \
-    "KILN_API_BASELINE=$rin/$(basename "$KILN_API_BASELINE")" "KILN_SITE_DIR=$rin/site" "KILN_NEXUS_ENABLED=$KILN_NEXUS_ENABLED" \
+    "KILN_API_BASELINE=$base/$name/last/$(basename "$last")/sdk/$(basename "$baseline")" "KILN_SITE_DIR=$rin/site" "KILN_NEXUS_ENABLED=$KILN_NEXUS_ENABLED" \
     "KILN_DOCS_STRICT=1" "LANG=${LANG:-C.UTF-8}" "TZ=$(timedatectl show -p Timezone --value)" "KILN_SIGN_RELAY_AUTHENTICODE=1"
   echo "KILN_SIGN_RELAY_IDENTITY=${test:+test-}pc"   # for --resume; nothing that comes from a key or a setting goes there
   for v in KILN_NEXUS_OAUTH_CLIENT_ID KILN_NEXUS_OAUTH_REDIRECT_URI KILN_FEED_URL; do [[ ! -v $v ]] || printf '%s=%s\n' "$v" "${!v}"; done
 } | on "cat >'$rin/env'"
 
 # ---------------------------------------------------------------- 3: the build there, the signatures here
-say "release.sh $version on $runner (log $r/build.log)"
+say "release.sh $rel on $runner (log $r/build.log)"
 mkdir -p "$r/tmp" "$r/last"
 ((resume)) || : >"$r/signed.jsonl"
 (cd "$r/last" && 7z x -y -bso0 -bsp0 "$last_setup" '$PLUGINSDIR/*.dll') || die "cannot read the last setup's plugins"
 export "${runner^^}_JOB_TIMEOUT=18000"
-whole=(--whole-machine "Kiln $version, the release build")
+whole=(--whole-machine "Kiln $rel, the release build")
 ((preflight)) && whole=()   # it signs nothing and is short: an ordinary job
 setsid "$tools/run" exec "$repo" "${whole[@]}" --only "$runner" --need py314 --need docker -- \
   bash tools/release/lib/remote-vm.sh build "$USER" "$name" >"$r/build.log" 2>&1 &
@@ -187,6 +212,7 @@ import json, sys
 n = int(sys.argv[2])
 json.dump({"ssh": sys.argv[3:3 + n], "signer": sys.argv[3 + n:], "host": "$host", "runner": "$runner", "tools": "$tools",
   "relay": "$base/$name/relay", "vm_work": "$vm_work", "vm_out": "$base/$name/out", "out": "$got", "version": "$version",
+  "name": "$rel", "build_id": "$build_id",
   "tmp": "$r/tmp", "log": "$r/signed.jsonl", "pid": $job, "last_runtime": "$last_runtime",
   "allow_new": "${KILN_REMOTE_SIGN_NEW:-}".split(),
   "foreign_zips": ["$pyzip"],
@@ -233,10 +259,12 @@ check "SHA256SUMS matches the folder" "${low[@]}" python3 -I "$lib/release.py" s
 check "every signed file is one this run signed" "${low[@]}" python3 -I "$lib/sign_relay.py" audit "$got" "$r/signed.jsonl"
 if [[ -n $test ]]; then cp "$test/updater.key.pub" "$r/embedded.pub"
 else python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["plugins"]["updater"]["pubkey"])' "$repo/launcher/src-tauri/tauri.conf.json" >"$r/embedded.pub"; fi
-check "updater signatures verify against the launcher's key" python3 -I "$lib/release.py" verify --pubkey "$r/embedded.pub" --version "$version" \
-  "$got/linux/kiln-launcher_${version}_amd64.AppImage" "$got/windows/kiln-launcher_${version}_x64-setup.exe"
+check "updater signatures verify against the launcher's key" python3 -I "$lib/release.py" verify --pubkey "$r/embedded.pub" --version "$build_id" \
+  "$got/linux/kiln-launcher_${rel}_amd64.AppImage" "$got/windows/kiln-launcher_${rel}_x64-setup.exe"
 if [[ -z $test ]]; then
-  check "Authenticode signatures verify" "$here/authenticode.sh" verify "$got/runtime/kilnctl.exe" "$got/sdk/kiln.exe" "$got"/windows/*-setup.exe "$got"/nexus/windows/*-setup.exe
+  setups=("$got"/windows/*-setup.exe)
+  [[ $channel == beta ]] || setups+=("$got"/nexus/windows/*-setup.exe)   # (a test build has no Nexus build)
+  check "Authenticode signatures verify" "$here/authenticode.sh" verify "$got/runtime/kilnctl.exe" "$got/sdk/kiln.exe" "${setups[@]}"
 fi
 check "no secret of this PC in any file or archive" "${low[@]}" python3 -I "$lib/release.py" scan "$got" --tmp "$r/tmp" --secret-file "$key.password" --secret-file "$key" \
   --secret-file "${KILN_AUTHENTICODE_ENV:-$HOME/.config/kiln-release/authenticode.env}" --secret-file "$HOME/.config/kiln-release/nexus.env"
@@ -244,7 +272,12 @@ check "no secret of this PC in any file or archive" "${low[@]}" python3 -I "$lib
 ((rrc == 0)) || { echo "FAIL  the signing relay ended with $rrc ($r/relay.log)"; bad=1; }
 if ((bad)); then say "FAILED: see above. The folder is $got, for looking only"; exit 1; fi
 mv -T -- "$got" "$out"
-if [[ -z $test ]]; then
+if [[ -z $test && $channel == beta ]]; then
+  # release.sh there could not look: the private list never leaves this PC. A warning, as in a build here (publish.sh refuses)
+  if [[ $version == *-* ]]; then :   # (a dev release's test build has no SDK of its own)
+  elif python3 -I "$lib/beta_sdk.py" words "$out" --repo "$repo" >>"$r/local-checks.log" 2>&1; then echo "PASS  the test build's SDK holds no word of the private list"
+  else echo "WARN  the private list: publish.sh --sdk-site will refuse this SDK ($r/local-checks.log)"; fi
+elif [[ -z $test ]]; then
   say "API record: Unshipped.txt lines into Shipped.txt"
   if "$here/api-gate.sh" promote --if-same-as "$full" --release "$version"; then
     if [[ -n $(ls -A "$work/api-index-xml") ]]; then
@@ -261,4 +294,5 @@ if [[ -z $test ]]; then
   fi
 fi
 say "done"
-echo "Release $version is in $out. Nothing is published. Next: tools/release/remote-verify.sh (releasing.md)"
+((to_publish)) || echo "Built without --to-publish: not the folder for players (its launchers send no usage counts)"
+echo "Release $rel is in $out. Nothing is published. Next: tools/release/remote-verify.sh (releasing.md)"
