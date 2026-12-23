@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { useAdminCall, useAdminQuery, useHasOp, type AdminPlayer } from "../../api/admin";
 import { t as tr, useT } from "../../i18n";
-import { CoordInputs, NeedsOp, RowActionsHead, coordText, parseCoords, playerName, PlayerSelect, usePlayers, withAdmin, type CoordText } from "../common";
+import { CoordInputs, NeedsOp, RowActionsSpace, coordText, parseCoords, playerName, PlayerSelect, usePlayers, withAdmin, type CoordText } from "../common";
 import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
 import { Stepper } from "../pick/controls";
@@ -198,7 +198,7 @@ function SpawnerList({ rows, error, onEdit }: { rows: Spawner[]; error?: string;
           { key: "r", header: t("admin.spawners.nextRespawn"), width: "110px", render: (s) => when(s.status.nextRespawnAt, now) },
           ...(canSet ? [{ key: "on", header: "", width: "60px", render: (s: Spawner) => <Toggle aria-label={t("admin.spawners.enabled")} checked={s.enabled} onChange={(on) => toggle(s, on)} /> }] : []),
           ...(canSet || canReset || canRemove ? [{
-            key: "x", header: <RowActionsHead labels={[canSet && t("admin.spawners.edit"), canReset && t("common.reset"), canRemove && t("common.remove")]} />, width: "max-content", render: (s: Spawner) => (
+            key: "x", header: <RowActionsSpace labels={[canSet && t("admin.spawners.edit"), canReset && t("common.reset"), canRemove && t("common.remove")]} />, width: "max-content", render: (s: Spawner) => (
               <span className="ka-row-actions">
                 {canSet ? <Button size="s" variant="ghost" onClick={() => onEdit(s)}>{t("admin.spawners.edit")}</Button> : null}
                 {canReset ? <Button size="s" variant="ghost" onClick={() => reset.mutate({ id: s.id })}>{t("common.reset")}</Button> : null}
@@ -298,7 +298,7 @@ export function PlacesCard({ players, places, at }: { players: AdminPlayer[]; pl
             { key: "n", header: t("admin.spawners.placeName"), width: "minmax(160px, 1fr)", render: (p) => <span><b>{p.name}</b> {p.note ? <span className="k-hint">{p.note}</span> : null}</span>, sort: (a, b) => a.name.localeCompare(b.name) },
             { key: "p", header: t("admin.spawners.position"), width: "150px", render: (p) => <span className="k-mono">{fmtPos(p.pos)}</span> },
             {
-              key: "x", header: <RowActionsHead labels={[hasTp && t("admin.spawners.teleport"), canRemove && t("common.remove")]} />, width: "max-content", render: (p) => (
+              key: "x", header: <RowActionsSpace labels={[hasTp && t("admin.spawners.teleport"), canRemove && t("common.remove")]} />, width: "max-content", render: (p) => (
                 <span className="ka-row-actions">
                   {hasTp ? <Button size="s" variant="ghost" disabled={who == null} onClick={() => who != null && tp.mutate({ entity: who, ...p.pos })}>{t("admin.spawners.teleport")}</Button> : null}
                   {canRemove ? <Button size="s" variant="ghost" onClick={async () => {

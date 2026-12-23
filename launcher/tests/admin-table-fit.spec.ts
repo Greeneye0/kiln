@@ -3,7 +3,7 @@
 // all its columns at 390 px and 360 px, and at 320 px (too narrow for them) it scrolls as one, its rows under their
 // heads; a normal wide table (the Combat page's Deaths) still scrolls in its box.
 // In a small window and a language with long words the tables with row buttons (Spawners, Places, Bases, the locked
-// objects) keep every button whole and every column under its head, and scroll sideways as one.
+// objects, Raids, Teams) keep every button whole and every column under its head, and scroll sideways as one.
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { kapServer } from "./fixtures/kapServer";
 import { installProtect } from "./fixtures/protectMock";
@@ -107,8 +107,8 @@ const faults = (table: Locator) => table.evaluate((el) => {
   return out;
 });
 
-for (const which of ["spawners", "bases"] as const) {
-  test(`${which} in German at 1024 px: whole buttons, columns under their heads, a focused button comes into view`, async ({ page }) => {
+for (const [which, count] of [["spawners", 2], ["bases", 2], ["raids", 3], ["teams", 2]] as const) {
+  test(`${which} in German at 1024 px: whole buttons, columns under their heads, scrolling as one`, async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 640 });
     await page.addInitScript(() => {
       Object.defineProperty(navigator, "languages", { get: () => ["de", "en"] });
@@ -116,23 +116,46 @@ for (const which of ["spawners", "bases"] as const) {
     });
     await kilnwardenHost(page);
     await kapServer(page, (world) => {
-      if (which === "bases") {
+      if (which === "bases" || which === "teams") {
         installProtect(world);
         return;
       }
       const what = (world as unknown as { fx: { creatures: { template: string }[] } }).fx.creatures[0].template;
+      if (which === "raids") {
+        world.run("groups_set", { name: "Wolf pack", lines: [{ what, count: 3, loot: "game" }] });
+        world.run("raids_set", { name: "Night raid", group: "Wolf pack", place: "Ember Gate", onlyWhenOccupied: true, warnSeconds: 30, enabled: true });
+        world.run("raid_launch", { group: "Wolf pack", place: "Ember Gate" });
+        return;
+      }
       // more than the table shows at once
       for (let i = 1; i <= 15; i++) world.run("spawners_set", { name: `Wolves at gate ${i}`, what, x: 10240, y: 512, z: 10240, count: 3, respawnSeconds: 300, radius: 64, spread: 4, enabled: true });
     });
     await page.goto(HARNESS(which));
     await page.waitForFunction(() => document.documentElement.lang === "de", undefined, LOAD);
     const tables = page.getByRole("table");
-    await expect(tables).toHaveCount(2, LOAD);
+    await expect(tables).toHaveCount(count, LOAD);
     const first = tables.first();
     for (const table of await tables.all()) {
       await expect(table.getByRole("cell").first()).toBeVisible(LOAD);
       await expect.poll(() => faults(table)).toEqual([]);
     }
+    if (which === "raids") {
+      // a launch that runs: the button turns busy, the table does not move
+      const launch = tables.nth(1).getByRole("row").nth(1).getByRole("button").first();
+      const [idle, busy] = await launch.evaluate((el) => {
+        const width = () => el.getBoundingClientRect().width;
+        const before = width();
+        el.setAttribute("aria-busy", "true");
+        el.insertAdjacentHTML("afterbegin", '<span class="k-spin"></span>');
+        const during = width();
+        el.firstElementChild!.remove();
+        el.removeAttribute("aria-busy");
+        return [before, during];
+      });
+      expect(busy).toBe(idle);
+    }
+    // the teams table may fit its box at this width: nothing to scroll to
+    if (which === "teams") return;
     // the last button of a row lies outside the box until it has the focus
     const button = first.getByRole("row").nth(1).getByRole("button").last();
     const place = () => first.evaluate((el) => ({ scrolled: el.scrollLeft, right: el.getBoundingClientRect().right }));
