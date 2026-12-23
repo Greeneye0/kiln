@@ -82,6 +82,22 @@ class Creature(unittest.TestCase):
             self.assertEqual((code, ran), (0, []), said)
             self.assertFalse((project / "assets/cook.json").exists())
 
+    def test_a_recipe_that_does_not_read_stops_nothing_here(self):
+        root = self.mod()
+        (root / "impact").mkdir()
+        (root / "impact" / "cook.json").write_text('{ "tool": "impact", // mine\n }')
+        code, said, ran = self.looks(root)
+        self.assertEqual((code, len(ran)), (0, 1), said)
+
+    def test_no_recipe_is_written_through_a_link(self):
+        root, elsewhere = self.mod(), Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, elsewhere, True)
+        (root / "assets").symlink_to(elsewhere)
+        with contextlib.redirect_stderr(io.StringIO()) as why:
+            code, _, ran = self.looks(root)
+        self.assertEqual((code, ran, list(elsewhere.iterdir())), (2, [], []))
+        self.assertIn("is a link", why.getvalue())
+
     def test_the_sound_blocks_recipe_becomes_the_creatures_too(self):
         cue = {"op": "cue", "name": "neigh"}
         root = self.mod({"format": 1, "tool": "soundcook", "out": "cooked", "guidNamespace": "n", "blockSounds": ["cue:neigh"], "steps": [cue]})

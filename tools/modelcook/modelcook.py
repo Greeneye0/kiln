@@ -182,7 +182,12 @@ def cmd_validate(a):
 def _runs_animcook(mod_dir):
     """A recipe of the mod runs the animation cook, so its blocks' bodies and animations are cooked (a modelcook recipe takes their steps in)."""
     for f in mod_dir.glob("*/cook.json"):
-        doc = json.loads(f.read_text(encoding="utf-8-sig"))
+        try:
+            doc = json.loads(f.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue  # its own cook says what is wrong with it
+        if not isinstance(doc, dict):
+            continue
         if doc.get("tool", recipe.TOOL) in ("animcook", recipe.TOOL) or any(st.get("tool") == "animcook" for st in doc.get("steps", [])):
             return True
     return False
@@ -204,6 +209,8 @@ def _creature(a, real):
     if a.check:
         print("cook needed")
         return 1
+    if real.parent.is_symlink():
+        raise recipe.RecipeError(f"{real.parent} is a link. A cook writes into the mod's own folders only, never through a link")
     cookpaths.write(real, (json.dumps(doc, indent=2) + "\n").encode())
     print(f"written {real}: it cooks the bodies and animations of blocks/*.json (keep it with the mod)")
     import subprocess
@@ -299,7 +306,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         return {"recipe": cmd_recipe, "cook": cmd_cook, "visual": cmd_visual, "validate": cmd_validate, "skeleton": cmd_skeleton, "looks": cmd_looks}[a.cmd](a)
-    except (steps.StepError, recipe.RecipeError, steps.RM.CookError, gltf.GltfError, skin.SkinError) as e:
+    except (steps.StepError, recipe.RecipeError, steps.RM.CookError, gltf.GltfError, skin.SkinError, cookpaths.Refused) as e:
         print(f"modelcook: {e}", file=sys.stderr)
         return 2
 
