@@ -16,6 +16,7 @@
     } },
     "docs/kiln/modding/creature-attack-speed.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/services/creature-model.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
+    "docs/kiln/modding/animations.md": { "cover": "all", "fences": { "1": { "wrap": "file" }, "2": { "wrap": "file" }, "3": { "wrap": "file" }, "4": { "wrap": "file" } } },
     "docs/kiln/modding/game-input.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
       "2": { "wrap": "method", "types": ["public sealed class GameInputSettings { public bool HoldToAttack { get; set; } }"],

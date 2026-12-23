@@ -9,5 +9,6 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
     <ProjectReference Include="../../services/Kiln.PlayerAnim/Kiln.PlayerAnim.csproj" />
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
+    <Compile Include="../../Kiln.TestKit/Shared/RegistryReadsFake.cs" Link="Shared/RegistryReadsFake.cs" />
   </ItemGroup>
 </Project>

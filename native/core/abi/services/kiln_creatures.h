@@ -158,6 +158,20 @@ enum {
     KILN_CREATURE_CMD_CONTROL = 5,    /* RegisterControlledCombatTargetEvent {attacker = entity, target} */
 };
 
+/* control_target (1.0's; in this release the row only answers KILN_ERR_UNAVAILABLE). */
+enum {
+    KILN_CREATURE_CT_HOLDS = 1u << 0,   /* the creature has the game's ControlCombatTarget and Actor, the two components
+                                           control_combat_target iterates (it can hold a target) */
+    KILN_CREATURE_CT_PENDING = 1u << 1, /* target is a command Kiln queued or sent that the game's field does not show yet */
+    KILN_CREATURE_CT_GONE = 1u << 2,    /* the held id names no entity any more (despawned): target reads 0 */
+};
+typedef struct KilnCreatureControlTarget {
+    uint32_t size;     /* set to sizeof(KilnCreatureControlTarget) before calling */
+    KilnEntity target; /* the held target, 0 = none */
+    uint32_t flags;    /* KILN_CREATURE_CT_* */
+    uint32_t reserved; /* 0 */
+} KilnCreatureControlTarget;
+
 /* Villager commands (npc_command): the game's NpcCommandEvent, read by npc_active_behavior; it addresses an NPC by NpcId
  * (FNV-1a-32 of its template GUID, ActiveNpcState.npcId), not by entity.
  *  RESET: teleports the NPC to `position` / `rotation`, makes that its home (ActiveNpcStateSaved.spawnPosition) and restarts its
@@ -254,6 +268,14 @@ enum {
 /* Runs on a job thread inside the sim step. Conditions return nonzero for true; actions ignore the result. `id` is the
  * handler id, `arg` the payload's slot. */
 typedef uint32_t(KILN_CALL* KilnRuleJobFn)(KilnEntity entity, uint32_t id, uint32_t arg, void* user);
+
+/* One job handler read back (1.0's; rules_job_handler_get, rules_job_handlers, which only answer KILN_ERR_UNAVAILABLE in
+ * this release). */
+typedef struct KilnRuleJobHandlerInfo {
+    uint32_t size;   /*  0  set by the caller: sizeof(KilnRuleJobHandlerInfo); a list's out[0].size is its stride */
+    uint32_t id;     /*  4  the handler id, as rules_job_handler took it and KILN_RC_JOB / KILN_RA_JOB rules name it */
+    KilnOwner owner; /*  8  the owner that registered it (never 0) */
+} KilnRuleJobHandlerInfo; /* 16 bytes */
 
 typedef struct KilnAttackOverride {
     uint32_t size;
@@ -376,11 +398,27 @@ typedef struct KilnCreatureCalmResult {
     KilnStr reason; /* process-lifetime text, empty on success */
 } KilnCreatureCalmResult;
 
+/* What one screen's graph of a creature has (graph_screen_get, since 0.2.0-dev.33.28). */
+#define KILN_SCREEN_NUMBER_NONE 0u  /* nothing gives the graph that number here (it reads 0) */
+#define KILN_SCREEN_NUMBER_GAME 1u  /* the game's, or what the server holds */
+#define KILN_SCREEN_NUMBER_SHOWN 2u /* a mod shows it on this screen (graph_input_show) */
+typedef struct KilnCreatureScreenGraph {
+    uint32_t size;     /* in: sizeof(KilnCreatureScreenGraph) */
+    uint32_t state_id; /* the state the graph is asked for */
+    float seconds;     /* since it was asked for, or began again; below 0: it began before anybody asked about the creature */
+    float value;       /* input not 0: what the graph is given for it */
+    uint32_t source;   /* KILN_SCREEN_NUMBER_* */
+    uint32_t waiting;  /* 1: its graph has not run since it is followed: the rest says nothing yet */
+} KilnCreatureScreenGraph;
+
 /* Animation state holds (appended: check header.size): per-owner animation graph state overrides for server-world
  * entities (used by VillagerCombat for downed poses). An After stage on locomotion_animation writes
  * ServerAnimationGraphInput.animationStateId (and bumps retriggerCount once per requested retrigger) strictly before
  * server_to_network_animation_graph_input and server_update_animation_graph_2. Offsets come from game reflection. */
 #define KILN_ANIM_STATE_RETRIGGER (1u << 0) /* increment retriggerCount once when applying this state */
+/* With state_id 0: one retriggerCount bump for whatever the graph shows, on the next step; no hold is set or dropped
+ * (since 0.2.0-dev.33.28). The state the graph is in begins again from its first picture. */
+#define KILN_ANIM_STATE_RESTART_SHOWN (1u << 1)
 
 typedef struct KilnAnimStateStatus {
     uint32_t size;        /* in: sizeof(KilnAnimStateStatus) */
@@ -392,6 +430,14 @@ typedef struct KilnAnimStateStatus {
     uint64_t retriggers;  /* retriggerCount bumps by the stage */
     char detail[160];     /* in words, NUL-terminated */
 } KilnAnimStateStatus;
+
+/* graph_input_hold_state (since 1.0): what became of a held graph number in the last step */
+enum {
+    KILN_GRAPH_INPUT_WAITING = 0,  /* not written yet */
+    KILN_GRAPH_INPUT_APPLIED = 1,  /* written the last time the game ran this creature's locomotion_animation */
+    KILN_GRAPH_INPUT_NO_PLACE = 2, /* no place was left for it that time: not written */
+    KILN_GRAPH_INPUT_OUTRANKED = 3 /* another hold of the same number on this creature wins */
+};
 
 typedef struct KilnCreaturesApi {
     KilnServiceHeader header; /* { sizeof(KilnCreaturesApi), KILN_CREATURES_VERSION } */
@@ -564,7 +610,9 @@ typedef struct KilnCreaturesApi {
     /* Tick thread: readiness of calm, with a process-lifetime reason. No writes. */
     KilnResult(KILN_CALL* calm_ready)(KilnStr* reason);
     /* Tick thread. Sets or clears `owner`'s animation state hold for `entity` (state_id 0 drops owner's hold).
-     * flags: KILN_ANIM_STATE_RETRIGGER bumps ServerAnimationGraphInput.retriggerCount once when applied.
+     * flags: KILN_ANIM_STATE_RETRIGGER bumps ServerAnimationGraphInput.retriggerCount once when applied;
+     * KILN_ANIM_STATE_RESTART_SHOWN (state_id 0) bumps it once without any hold, NOT_FOUND for a body that does not
+     * move by itself (no Locomotion: nothing would apply it).
      * Released with `owner`, entity despawn, or server world stop. Check header.size before calling. */
     KilnResult(KILN_CALL* anim_state_set)(KilnOwner owner, KilnEntity entity, uint32_t state_id, uint32_t flags);
     /* Tick thread. Effective held animation state id for `entity` (0 when none). */
@@ -624,6 +672,77 @@ typedef struct KilnCreaturesApi {
      *   build; the reason is in kiln.log once per change); KILN_ERR_BUFFER_TOO_SMALL (the binder's queue is full).
      * Check header.size first. */
     KilnResult(KILN_CALL* target_forget)(KilnOwner owner, KilnEntity entity, KilnEntity target);
+
+    /* ---- 1.0's three rows between target_forget and the graph numbers, here so that the graph numbers sit at 1.0's offsets.
+     * Until 1.0 each answers KILN_ERR_UNAVAILABLE whatever it is given, with its out parameters cleared (a struct keeps its
+     * size; *count reads 0). A reader that went by header.size alone calls nothing that isn't there. ---- */
+    KilnResult(KILN_CALL* control_target)(KilnEntity entity, KilnCreatureControlTarget* out);
+    KilnResult(KILN_CALL* rules_job_handler_get)(uint32_t id, KilnRuleJobHandlerInfo* out);
+    KilnResult(KILN_CALL* rules_job_handlers)(KilnRuleJobHandlerInfo* out, uint32_t capacity, uint32_t* count);
+
+    /* ---- since 0.2.0-dev.33.28: numbers of a creature's animation graph, held by mods (appended; a reader checks header.size >= 512,
+     * offsetof(KilnCreaturesApi, graph_of) + sizeof(void*), and uses none of them with a smaller table) ----
+     * A creature's animation graph reads float inputs by id (FNV-1a-32 of the input's GUID bytes): the game's own
+     * (moveDirection, leanYaw, ...) and a mod graph's. ServerAnimationGraphInput has a fixed number of places for them, the
+     * game clears them every step and fills them again, and server_to_network_animation_graph_input sends them to every
+     * player. The same After stage on locomotion_animation as anim_state_set writes the held numbers, after the game's: a
+     * held number the game writes too wins while held; a released one is gone with the next step, and the game's value (or
+     * 0, what a graph reads for a number nobody gives) is back. Only bodies the game runs locomotion_animation for.
+     * The game's numbers come first: a hold never takes a place from one. On a player one place stays free for the number
+     * the game adds after this stage (the time of day).
+     * Holds go with `owner`, with the creature (also when its id names another one) and at a server world stop.
+     *
+     * graph_input_hold: tick thread. Holds `value` as input `input` of `entity`'s graph from the next server step on.
+     *   Holds of one number on one creature: the higher `priority` wins, equal priority keeps the first. KILN_OK with
+     *   *out_hold (never 0, never used again). Else *out_hold 0 and, when `out_reason` is not NULL, *out_reason says why in
+     *   words (process-lifetime text): KILN_ERR_INVALID_ARGUMENT (owner, entity or input 0, a value that is not finite,
+     *   out_hold NULL), KILN_ERR_WRONG_THREAD, KILN_ERR_REVOKED (a retired owner), KILN_ERR_NOT_FOUND (no such creature, or
+     *   no animation graph or locomotion on this body), KILN_ERR_BUFFER_TOO_SMALL (no place free: the game's numbers and the
+     *   held ones fill the graph's places), KILN_ERR_UNAVAILABLE (no server world, or this build has no such write).
+     * graph_input_set: tick thread. A new value for `owner`'s hold, from the next step on; allocates nothing. KILN_OK,
+     *   KILN_ERR_NOT_FOUND (no such hold of this owner: released, or its creature is gone), KILN_ERR_INVALID_ARGUMENT (not
+     *   finite), KILN_ERR_WRONG_THREAD.
+     * graph_input_release: tick thread. KILN_OK, KILN_ERR_NOT_FOUND (no such hold of this owner), KILN_ERR_WRONG_THREAD.
+     * graph_input_hold_state: tick thread. *out = KILN_GRAPH_INPUT_*. KILN_ERR_NOT_FOUND as for set. KILN_ERR_UNAVAILABLE:
+     *   the stage stopped working in this process: the hold is there, and nothing writes it any more.
+     * graph_input_get: tick thread. What the graph of `entity` got as `input` in the last step, whoever wrote it.
+     *   KILN_ERR_NOT_FOUND: nothing gave it that number (the graph reads 0), or there is no such creature or graph here.
+     * graph_state_get: tick thread. The state id the creature's graph was asked for in the last step
+     *   (ServerAnimationGraphInput.animationStateId). KILN_ERR_NOT_FOUND: no such creature or graph here.
+     * graph_of: tick thread. The graph resource of the creature's template (AnimationGraphResourceComponent2.animationGraph,
+     *   game byte order). KILN_ERR_NOT_FOUND: no such creature, or it has no graph.
+     * All: KILN_ERR_UNAVAILABLE without a server world or on a build whose reflection lacks the fields. */
+    KilnResult(KILN_CALL* graph_input_hold)(KilnOwner owner, KilnEntity entity, uint32_t input, float value, int32_t priority,
+                                            uint64_t* out_hold, KilnStr* out_reason);
+    KilnResult(KILN_CALL* graph_input_set)(KilnOwner owner, uint64_t hold, float value);
+    KilnResult(KILN_CALL* graph_input_release)(KilnOwner owner, uint64_t hold);
+    KilnResult(KILN_CALL* graph_input_hold_state)(KilnOwner owner, uint64_t hold, uint32_t* out);
+    KilnResult(KILN_CALL* graph_input_get)(KilnEntity entity, uint32_t input, float* out_value);
+    KilnResult(KILN_CALL* graph_state_get)(KilnEntity entity, uint32_t* out_state_id);
+    KilnResult(KILN_CALL* graph_of)(KilnEntity entity, KilnGuid* out);
+
+    /* ---- since 0.2.0-dev.33.28: this screen's own creature graphs (appended; a reader checks header.size >= 536) ----
+     * A game client only: the graph each player's game draws with, in its client world. Any thread. One Before stage on
+     * client_update_animation_graph_2 reads and writes ClientAnimationGraphInput, after every other Before of that program,
+     * so a number shown here wins over what a mod's own wrap writes. Nothing is sent, saved or known to the server.
+     *
+     * graph_input_show: `value` is what this screen's graph gets as input `input` of `entity` from its next step on, over
+     *   the server's value for the same number. One value per owner, creature and number; of two owners the one that began
+     *   to show it last wins. It ends with graph_input_hide, with `owner`, with the creature and with the client world.
+     *   KILN_OK; KILN_ERR_INVALID_ARGUMENT (owner, entity or input 0, a value that is not finite), KILN_ERR_REVOKED,
+     *   KILN_ERR_NOT_FOUND (this screen has no such creature), KILN_ERR_UNAVAILABLE (no game client, or this build has no such write; *out_reason says which in words,
+     *   process-lifetime text).
+     * graph_input_hide: ends `owner`'s value of `input` on `entity` (input 0: every number of this owner on it); the
+     *   server's value is back with the next step. KILN_ERR_NOT_FOUND: this owner shows nothing there.
+     * graph_screen_get: what this screen's graph of `entity` had in its last step: the state it is asked for, for how long,
+     *   and, for `input` not 0, that number and whose it is, as the stage left it: with no place free a shown number is not
+     *   there. The first call for a creature starts following it (only creatures shown to or asked about cost anything): it
+     *   answers with `waiting` 1, and the next step's call has the rest. Asked about before it comes into view, its first
+     *   state is timed too. Not asked about for 256 steps, it is no longer followed. KILN_ERR_NOT_FOUND: this screen has no
+     *   such creature; asked about it is all the same. KILN_ERR_UNAVAILABLE as for show. */
+    KilnResult(KILN_CALL* graph_input_show)(KilnOwner owner, KilnEntity entity, uint32_t input, float value, KilnStr* out_reason);
+    KilnResult(KILN_CALL* graph_input_hide)(KilnOwner owner, KilnEntity entity, uint32_t input);
+    KilnResult(KILN_CALL* graph_screen_get)(KilnEntity entity, uint32_t input, KilnCreatureScreenGraph* out);
 } KilnCreaturesApi;
 
 #if defined(__cplusplus) && (defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__))
@@ -632,6 +751,15 @@ static_assert(sizeof(KilnAnimStateStatus) == 200, "KilnAnimStateStatus (managed 
 static_assert(offsetof(KilnCreaturesApi, anim_state_set) == 392, "KilnCreaturesApi.anim_state_set (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerAnimStateNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, villager_return_to_post) == 416, "KilnCreaturesApi.villager_return_to_post (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerPostNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, target_forget) == 424, "KilnCreaturesApi.target_forget (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerTargetForgetNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, control_target) == 432, "KilnCreaturesApi.control_target (1.0's row; no managed mirror in this release)");
+static_assert(offsetof(KilnCreaturesApi, rules_job_handler_get) == 440, "KilnCreaturesApi.rules_job_handler_get (1.0's row; no managed mirror in this release)");
+static_assert(offsetof(KilnCreaturesApi, rules_job_handlers) == 448, "KilnCreaturesApi.rules_job_handlers (1.0's row; no managed mirror in this release)");
+static_assert(offsetof(KilnCreaturesApi, graph_input_hold) == 456, "KilnCreaturesApi.graph_input_hold (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
+static_assert(offsetof(KilnCreaturesApi, graph_input_show) == 512, "KilnCreaturesApi.graph_input_show (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
+static_assert(sizeof(KilnCreatureScreenGraph) == 24, "KilnCreatureScreenGraph (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Screen)");
+static_assert(sizeof(KilnCreaturesApi) == 536, "KilnCreaturesApi ends after graph_screen_get (append rows after it; managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
+static_assert(sizeof(KilnCreatureControlTarget) == 16, "KilnCreatureControlTarget (1.0's row; no managed mirror in this release)");
+static_assert(sizeof(KilnRuleJobHandlerInfo) == 16 && offsetof(KilnRuleJobHandlerInfo, owner) == 8, "KilnRuleJobHandlerInfo (1.0's row; no managed mirror in this release)");
 #endif
 
 #ifdef __cplusplus

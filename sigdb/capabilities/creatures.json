@@ -61,6 +61,53 @@
       "confidence": "guess",
       "note": "the mid handlers' register changes were not read line by line; the feature words are the AI-off layer creature control relies on"
     },
+    "creatures.animation": {
+      "kind": "service-row",
+      "sides": [
+        "server"
+      ],
+      "producer": "kiln.creatures",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.creatures",
+          "systems.wraps",
+          "kiln.types"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the animation state a mod holds on a creature (anim_state_set), written behind locomotion_animation, with the retrigger count and the root motion mask",
+          "layouts": [
+            "keen::ecs::ServerAnimationGraphInput.animationStateId",
+            "keen::ecs::ServerAnimationGraphInput.retriggerCount",
+            "keen::ecs::ServerAnimationGraphInput.animationRootMotionMask"
+          ],
+          "at": "native/services/creatures/anim_state.cpp:351-404"
+        },
+        {
+          "what": "the graph numbers mods hold (graph_input_hold): the game's place of the same id, else the first empty one",
+          "layouts": [
+            "keen::ecs::ServerAnimationGraphInput.animationInputs",
+            "keen::AnimationGraphFloatInput.hash",
+            "keen::AnimationGraphFloatInput.value"
+          ],
+          "at": "native/services/creatures/anim_state.cpp:318-349"
+        }
+      ],
+      "api": [
+        "ActorAnimations.HoldGraphInput",
+        "ActorAnimations.SetGraphInput",
+        "KilnCreaturesApi.anim_state_set"
+      ],
+      "evidence": [
+        "native/services/creatures/anim_state.cpp:522-541",
+        "native/services/creatures/anim_state.cpp:459-484",
+        "docs/re/npc-internals.md:227-262"
+      ],
+      "confidence": "checked",
+      "note": "the After stage on locomotion_animation; an absent program or field makes the row unavailable with its name"
+    },
     "creatures.arsenal_writer": {
       "kind": "sigdb-feature",
       "sides": [

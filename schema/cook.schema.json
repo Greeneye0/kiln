@@ -331,22 +331,33 @@
       },
       "additionalProperties": false
     },
+    "animBlend": {
+      "type": "object",
+      "description": "Clips mixed by an input. An item may be a blend again, with an input of its own.",
+      "required": ["input", "clips"],
+      "properties": {
+        "input": { "type": "string", "description": "moveDirection, hitDirection, leanYaw, leanPitch, lookYaw, lookPitch, targetLookYaw, targetLookPitch, headYaw, headPitch, groundSpeed; any other name is this mod's own float input, or <mod>:<name> for another mod's, or 0x<hash>." },
+        "clips": {
+          "type": "object",
+          "description": "Input value -> clip, or { \"blend\": ... }.",
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "string" },
+              { "type": "object", "required": ["blend"], "properties": { "blend": { "$ref": "#/$defs/animBlend" } }, "additionalProperties": false }
+            ]
+          }
+        },
+        "circular": { "type": "boolean", "default": true },
+        "smoothing": { "type": "number", "minimum": -1, "default": 0.2, "description": "The engine's smoothing of the input; -1: none." }
+      },
+      "additionalProperties": false
+    },
     "animSource": {
       "type": "object",
       "description": "What a state or a layer plays: clip, or blend.",
       "properties": {
         "clip": { "type": "string", "description": "A clip of this recipe." },
-        "blend": {
-          "type": "object",
-          "required": ["input", "clips"],
-          "properties": {
-            "input": { "type": "string", "description": "moveDirection, hitDirection, leanYaw, leanPitch, lookYaw, lookPitch, targetLookYaw, targetLookPitch, headYaw, headPitch; any other name is this mod's own float input, or 0x<hash>." },
-            "clips": { "type": "object", "description": "Input value -> clip.", "additionalProperties": { "type": "string" } },
-            "circular": { "type": "boolean", "default": true },
-            "smoothing": { "type": "number", "minimum": 0, "default": 0.2 }
-          },
-          "additionalProperties": false
-        },
+        "blend": { "$ref": "#/$defs/animBlend" },
         "loop": { "type": "boolean", "description": "Default: the clip's." },
         "speed": { "type": "number", "exclusiveMinimum": 0, "default": 1 }
       }
@@ -458,6 +469,8 @@
                     "engine": { "enum": ["Idle", "Walk", "Run", "Sprint", "IdleCombat", "Fall", "IdleSneak", "Sneak", "Dead", "Stun"], "description": "The state id the engine itself sets." },
                     "id": { "type": "string", "description": "A given state id: a GUID or 0x<hash>. Default: follows from the mod and the state's name." },
                     "blendIn": { "type": "number", "minimum": 0, "default": 0.2 },
+                    "blendCurve": { "enum": ["Linear", "SmoothStep", "SmootherStep", "CubicInOut", "QuinticInOut", "SineIn", "SineOut", "CubicIn", "CubicOut", "QuinticIn", "QuinticOut", "ExponentialIn", "ExponentialOut"], "default": "Linear", "description": "How the weight of the fade into this state goes over blendIn." },
+                    "sync": { "type": "boolean", "default": false, "description": "Begins as far through its clip as the state before it was." },
                     "restart": { "type": "boolean", "default": true },
                     "then": { "type": "string", "description": "Moves on to this state by itself when the clip ends." },
                     "thenBlend": { "type": "number", "minimum": 0 },
