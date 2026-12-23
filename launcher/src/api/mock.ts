@@ -2555,6 +2555,7 @@ const handlers: Record<string, Handler> = {
   app_dialog_remember: () => null,
   app_desktop_set: (a) => (desktop = { ...desktop, on: !!a.on, installed: !!a.on, foreign: false }),
   app_locales: () => ({ dir: `${mockDataDir()}/locales`, files: [], errors: [] }),
+  app_usage_last: () => null,
   app_settings_get: () => settings,
   // the SteamCMD location as kiln_manage::server::steamcmd::check_program answers (an absolute path to steamcmd.exe,
   // steamcmd.sh or steamcmd, or the folder that holds steamcmd.sh: kept as that program); empty: steamcmd on PATH

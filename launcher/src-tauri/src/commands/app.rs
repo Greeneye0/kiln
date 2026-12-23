@@ -152,6 +152,10 @@ pub struct LauncherSettings {
     /// (`POST /versions/<id>/installed`, no account, once per network a day on the service's side). On by default.
     #[serde(default = "yes")]
     pub crucible_stats: bool,
+    /// (1.0) "Send which Kiln features my mods use" (Settings): after a game ends, one short message to frostdev.io with
+    /// Kiln's own names the loaded mods use (crate::usage_counts). On by default; off: nothing is made or sent.
+    #[serde(default = "yes")]
+    pub usage_counts: bool,
     /// (dev.30) The folder each kind of file dialog was last used in ("supportReport", "addMods"...; crate::dialog_folder).
     /// Written only by `app_dialog_remember`: a settings save keeps the file's. Left out while empty.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -217,6 +221,7 @@ impl Default for LauncherSettings {
             language: None,
             preview: Vec::new(),
             crucible_stats: true,
+            usage_counts: true,
             dialog_folders: Default::default(),
             steamcmd_path: None,
             tray_on_close: false,
@@ -790,6 +795,13 @@ pub fn read_locales(dir: &std::path::Path) -> LocaleFiles {
 #[tauri::command]
 pub async fn app_locales() -> Result<LocaleFiles, Error> {
     crate::state::blocking(|| Ok(read_locales(&crate::state::dirs()?.root.join("locales")))).await
+}
+
+/// `app_usage_last` (1.0): the last usage counts this launcher sent, exactly as sent; None when it sent none
+/// (crate::usage_counts).
+#[tauri::command]
+pub async fn app_usage_last() -> Result<Option<String>, Error> {
+    crate::state::blocking(|| Ok(crate::usage_counts::last(&crate::state::dirs()?.root))).await
 }
 
 /// "Open folder", "Show in folder": opens a folder, or shows a file selected in its folder. `path` relative (a found

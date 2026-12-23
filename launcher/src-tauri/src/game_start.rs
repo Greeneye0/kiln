@@ -269,7 +269,8 @@ mod tests {
         for want in ["frostdev.io/kiln/updates", "tauri-plugin-updater", "tauri_plugin_updater", "plugin:updater|", "github.com/frostdev-ops/kiln/releases/download/v"] {
             assert!(needles.iter().any(|n| n == want), "release.py lost the needle {want}: {needles:?}");
         }
-        for text in [URL.to_string(), url("dev"), AGENT.to_string(), HOST.to_string()] {
+        // (1.0) the usage counts go to the same host, in every build too
+        for text in [URL.to_string(), url("dev"), AGENT.to_string(), HOST.to_string(), crate::usage_counts::url("dev")] {
             for n in &needles {
                 assert!(!text.contains(n.as_str()), "{text:?} holds the Nexus release check's needle {n:?}");
             }

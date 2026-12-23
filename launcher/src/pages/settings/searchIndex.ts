@@ -222,6 +222,8 @@ export function buildIndex(c: SettingsCtx): SearchItem[] {
     add("online", "nexus", "nexus.handler", t("nexusSettings.handler"), t("nexusSettings.handlerHint"), undefined, ["nxm", "link"]);
   }
   add("online", "community", "community.shown", t("community.settings.show"), t("community.settings.showHint"), undefined, ["Discord", "Community"]);
+  add("online", "sends", "usageCounts", t("settings.usage.send"), t("settings.usage.sendHint"), t("settings.usage.sendMore"), ["privacy", "usage", "telemetry", "statistics"]);
+  add("online", "sends", "usageLast", t("settings.usage.last"), t("settings.usage.lastHint"), undefined, ["privacy", "usage", "telemetry"]);
   if (c.crucible) add("online", "sends", "crucibleStats", t("crucible.settings.stats"), t("crucible.settings.statsHint"), undefined, ["privacy", "count", "Crucible"]);
 
   // Advanced

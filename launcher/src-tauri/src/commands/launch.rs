@@ -455,7 +455,11 @@ pub(crate) async fn start_game(
         // (0.2.0-dev.32.3) a start handed to Steam or started directly is counted (crate::game_start); with_starter
         // calls neither under KILN_LAUNCH_DRY_RUN, and a refused start or one stopped at its warnings never gets here
         let kind = g.kind;
-        let count = || crate::game_start::count();
+        // (1.0) such a start is also the one whose end sends the usage counts (crate::usage_counts)
+        let count = || {
+            crate::game_start::count();
+            crate::usage_counts::asked(&id);
+        };
         let open = |uri: &str| count_if_started(kind, kiln_manage::launch::desktop_open(uri), &count);
         let spawn = |c: &kiln_manage::direct::DirectCommand, log: &Path| {
             count_if_started(kind, kiln_manage::direct::spawn(c, Some(log)).map(|_| ()), &count)

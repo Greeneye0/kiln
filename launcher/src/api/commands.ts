@@ -220,6 +220,9 @@ export interface LauncherSettings {
   modUpdatesDaily?: boolean;
   /** (dev.30) "Count my installs (anonymous)": Crucible's anonymous daily install counts (default on; absent: on). */
   crucibleStats?: boolean;
+  /** (1.0) "Send which Kiln features my mods use": after a game ends, Kiln's own names the loaded mods use go to
+   *  frostdev.io (default on; absent: on). */
+  usageCounts?: boolean;
   /** (dev.29) "Earlier versions to keep": how many earlier versions of a mod an update keeps for a roll back, with
    *  their settings (0 to KEEP_MAX; default 1; absent from an older backend). */
   keepVersions?: number;
@@ -2262,6 +2265,8 @@ export interface LocaleFiles {
   errors: { file: string; message: string }[];
 }
 export const appLocales = () => call<LocaleFiles>("app_locales");
+/** (1.0) The last usage counts the launcher sent, exactly as sent; null when it sent none. */
+export const appUsageLast = () => call<string | null>("app_usage_last");
 /** Local game assets for the save editor and the admin map (`kiln-asset` protocol roots). */
 export interface AssetsStatus {
   root: string;
@@ -4009,6 +4014,7 @@ export const COMMANDS = [
   "mod_updates_server_told", "mod_updates_server_preview", "mod_updates_server_back", "mod_updates_server_written", "mod_updates_server_went_back",
   "app_desktop_set",
   "app_locales",
+  "app_usage_last",
   "app_sandbox_set",
   "app_dialog_default", "app_dialog_remember",
   "vendor_status", "vendor_license", "vendor_download", "vendor_remove",

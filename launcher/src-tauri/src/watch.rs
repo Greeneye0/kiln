@@ -327,6 +327,7 @@ pub fn start(app: AppHandle) {
                     }
                     match (before.pid, now.pid) {
                         (None, Some(p)) => {
+                            crate::usage_counts::seen(&g.id);
                             if !crate::commands::launch::is_vanilla_start(&g.id) {
                                 let boot_current = kiln_manage::state::read_boot(&g.path).ok().flatten()
                                     .is_some_and(|b| kiln_manage::launch::boot_is_current(g, &b));
@@ -341,6 +342,8 @@ pub fn start(app: AppHandle) {
                         }
                         (Some(_), None) => {
                             copy_back(g);
+                            // the game is over: what its mods name of Kiln's, in its own thread
+                            crate::usage_counts::ended(g);
                             emit_game(&app, &g.id, GameEventKind::Stopped, None);
                             // mod updates that waited for the game to close
                             #[cfg(feature = "self-update")]

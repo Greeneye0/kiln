@@ -60,7 +60,7 @@ export const GROUPS: GroupDef[] = [
   { id: "updates", section: "online", title: () => t("settings.groups.updates") },
   { id: "nexus", section: "online", title: () => t("nexusSettings.title"), when: (c) => c.nexus },
   { id: "community", section: "online", title: () => t("settings.groups.community") },
-  { id: "sends", section: "online", title: () => t("settings.groups.sends"), when: (c) => c.crucible },
+  { id: "sends", section: "online", title: () => t("settings.groups.sends") },
   { id: "drawing", section: "advanced", title: () => t("settings.groups.drawing"), when: (c) => !!c.info?.render },
   { id: "protection", section: "advanced", title: () => t("settings.groups.protection") },
   // (0.2.0-dev.32.35) the launcher's MCP server (src-tauri/src/mcp): the desktop app (and the mock)
