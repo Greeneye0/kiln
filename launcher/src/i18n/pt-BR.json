@@ -5751,6 +5751,8 @@
       "roster": "Estes mods adicionam à lista de Sobreviventes mais NPCs do que o jogo comporta.",
       "contentNames": "O Kiln não conseguiu montar os NPCs e missões destes mods, então nenhum mundo foi carregado: {names}",
       "content": "O Kiln não conseguiu montar os NPCs e missões dos mods, então nenhum mundo foi carregado.",
+      "bootModNames": "Um mod não conseguiu concluir a preparação do jogo, então nenhum mundo foi carregado: {names}",
+      "bootMod": "Um mod não conseguiu concluir a preparação do jogo, então nenhum mundo foi carregado.",
       "reasonNames": "{reason} ({names})",
       "review": "Revisar estes mods"
     },

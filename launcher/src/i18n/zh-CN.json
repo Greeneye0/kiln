@@ -6140,6 +6140,8 @@
       "roster": "这些模组新增的 NPC 会让幸存者总数超出游戏上限。",
       "contentNames": "Kiln 未能构建这些模组的 NPC 和任务，未加载世界：{names}",
       "content": "Kiln 未能构建这些模组的 NPC 和任务，未加载世界。",
+      "bootModNames": "模组未能完成游戏准备，未加载世界：{names}",
+      "bootMod": "模组未能完成游戏准备，未加载世界。",
       "reasonNames": "{reason}（{names}）",
       "review": "查看这些模组"
     },

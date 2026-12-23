@@ -5776,6 +5776,8 @@
       "roster": "Ces mods ajoutent plus de PNJ à la liste des survivants que le jeu ne peut en contenir.",
       "contentNames": "Kiln n'a pas pu construire les PNJ et quêtes de ces mods, aucun monde n'a donc été chargé : {names}",
       "content": "Kiln n'a pas pu construire les PNJ et quêtes des mods, aucun monde n'a donc été chargé.",
+      "bootModNames": "Un mod n'a pas pu finir de préparer le jeu, aucun monde n'a donc été chargé : {names}",
+      "bootMod": "Un mod n'a pas pu finir de préparer le jeu, aucun monde n'a donc été chargé.",
       "reasonNames": "{reason} ({names})",
       "review": "Vérifier ces mods"
     },

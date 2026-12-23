@@ -5870,6 +5870,8 @@
       "roster": "이 모드들이 생존자 명단에 게임이 감당할 수 있는 것보다 많은 NPC를 추가합니다.",
       "contentNames": "Kiln이 이 모드들의 NPC와 퀘스트를 만들지 못해 월드를 불러오지 않았습니다: {names}",
       "content": "Kiln이 모드의 NPC와 퀘스트를 만들지 못해 월드를 불러오지 않았습니다.",
+      "bootModNames": "모드가 게임 준비를 마치지 못해 월드를 불러오지 않았습니다: {names}",
+      "bootMod": "모드가 게임 준비를 마치지 못해 월드를 불러오지 않았습니다.",
       "reasonNames": "{reason} ({names})",
       "review": "이 모드 확인하기"
     },

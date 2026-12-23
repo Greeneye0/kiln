@@ -5751,6 +5751,8 @@
       "roster": "Diese Mods fügen der Liste der Überlebenden mehr NPCs hinzu, als das Spiel fassen kann.",
       "contentNames": "Kiln konnte die NPCs und Quests dieser Mods nicht bauen, daher wurde keine Welt geladen: {names}",
       "content": "Kiln konnte die NPCs und Quests der Mods nicht bauen, daher wurde keine Welt geladen.",
+      "bootModNames": "Eine Mod konnte das Spiel nicht fertig vorbereiten, daher wurde keine Welt geladen: {names}",
+      "bootMod": "Eine Mod konnte das Spiel nicht fertig vorbereiten, daher wurde keine Welt geladen.",
       "reasonNames": "{reason} ({names})",
       "review": "Diese Mods prüfen"
     },

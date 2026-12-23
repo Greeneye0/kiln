@@ -6998,6 +6998,8 @@
       "roster": "Queste mod aggiungono all'elenco dei Superstiti più PNG di quanti il gioco ne possa tenere.",
       "contentNames": "Kiln non è riuscito a creare i PNG e le missioni di queste mod, quindi non è stato caricato nessun mondo: {names}",
       "content": "Kiln non è riuscito a creare i PNG e le missioni delle mod, quindi non è stato caricato nessun mondo.",
+      "bootModNames": "Una mod non è riuscita a completare la preparazione del gioco, quindi non è stato caricato nessun mondo: {names}",
+      "bootMod": "Una mod non è riuscita a completare la preparazione del gioco, quindi non è stato caricato nessun mondo.",
       "reasonNames": "{reason} ({names})",
       "review": "Controlla queste mod"
     },

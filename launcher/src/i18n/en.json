@@ -7254,6 +7254,8 @@
       "roster": "These mods add more NPCs to the Survivors roster than the game can hold.",
       "contentNames": "Kiln could not build the NPCs and quests of these mods, so no world was loaded: {names}",
       "content": "Kiln could not build the NPCs and quests of the mods, so no world was loaded.",
+      "bootModNames": "A mod could not finish preparing the game, so no world was loaded: {names}",
+      "bootMod": "A mod could not finish preparing the game, so no world was loaded.",
       "reasonNames": "{reason} ({names})",
       "review": "Review these mods"
     },

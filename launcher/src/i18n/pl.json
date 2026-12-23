@@ -7280,6 +7280,8 @@
       "roster": "Te mody dodają do listy ocalałych więcej NPC, niż gra może pomieścić.",
       "contentNames": "Kiln nie mógł zbudować NPC i zadań z tych modów, więc nie wczytano świata: {names}",
       "content": "Kiln nie mógł zbudować NPC i zadań z modów, więc nie wczytano świata.",
+      "bootModNames": "Mod nie zdołał ukończyć przygotowania gry, więc nie wczytano świata: {names}",
+      "bootMod": "Mod nie zdołał ukończyć przygotowania gry, więc nie wczytano świata.",
       "reasonNames": "{reason} ({names})",
       "review": "Przejrzyj te mody"
     },

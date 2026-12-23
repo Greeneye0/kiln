@@ -5751,6 +5751,8 @@
       "roster": "Estos mods añaden a la lista de supervivientes más PNJ de los que el juego admite.",
       "contentNames": "Kiln no pudo crear los PNJ y misiones de estos mods, así que no se cargó ningún mundo: {names}",
       "content": "Kiln no pudo crear los PNJ y misiones de los mods, así que no se cargó ningún mundo.",
+      "bootModNames": "Un mod no pudo terminar de preparar el juego, así que no se cargó ningún mundo: {names}",
+      "bootMod": "Un mod no pudo terminar de preparar el juego, así que no se cargó ningún mundo.",
       "reasonNames": "{reason} ({names})",
       "review": "Revisar estos mods"
     },
