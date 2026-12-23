@@ -20,6 +20,10 @@
  "jointCount": 2,
  "slotJoints": {},
  "warnings": [],
+ "poses": {
+  "most": 2,
+  "room": 630
+ },
  "furniture": {
   "format": 1,
   "kind": "lid",
