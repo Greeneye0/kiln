@@ -73,7 +73,7 @@ public enum CameraCollisionPolicy
     None = 0,
     /// <summary>The camera never stands in terrain or a building: where it is tight it comes closer to the point it turns
     /// around, and goes back softly when there is room (<see cref="CameraProfile.Closer"/> has the numbers). Water,
-    /// creatures and players are never in the way. A client that cannot do it (no
+    /// creatures, players and props (trees, doors, furniture) are never in the way. A client that cannot do it (no
     /// <see cref="CameraCapability.LocalCloser"/>, e.g. a Kiln before 0.2.0-dev.33.28) shows the profile as with
     /// <see cref="None"/>. Since 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
