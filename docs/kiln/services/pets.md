@@ -259,7 +259,8 @@ await Pets.SummonInto(player, r.Pet.Id, other, PetRequest.New(), new PetSummonIn
   them if the taking fails after that (rare: its body never became ready).
 - **Further creatures (`AlsoTakes`).** A definition (`PetDefinition.AlsoTakes`, `PetBlock.AlsoTakes`, JSON
   `"alsoTakes"`) may name further creatures whose living body its pets take, each as `Creature` is named: a wild horse
-  for a pet whose own creature is the tame one. Empty by default. Such a body stays what it is: Kiln gives it no variant
+  for a pet whose own creature is the tame one. Empty by default. A creature named there must be
+  defined before the pet, as `Creature` must. Such a body stays what it is: Kiln gives it no variant
   and no scale of the definition; its side, level (the pet's, at most that creature's highest), own maximum and share of
   health are set as on any taken body, and `SetFree` gives back what it had. The next body (dismiss and summon, restart,
   revive) is made of `Creature`. A creature block is recognised by its variant, so another block on the same template is
