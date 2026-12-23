@@ -30,8 +30,9 @@ lines in `kiln.log`. It offers such a window to Kiln.Ui through its private serv
 claim while it can draw, renews it every second, draws the window as a game screen and sends the player's clicks,
 a text box's confirmed text and the close back; the mod's callback gets them as it gets a plain window's. When the
 claim runs out (five seconds; Kiln.Ui stopped, or its drawing is off) kiln-emf draws the same window itself the plain
-way, the rows, the detail rows and then the actions, without the text box. A window that did not ask for the look is never
-Kiln.Ui's.
+way, the rows, the detail rows and then the actions, without the text box. Typing in a text box takes a keyboard for
+now; a controller still uses the rest of the window, leaves the box, and closes it. A window that did not ask for the
+look is never Kiln.Ui's.
 
 Kiln automatically pauses EMF shortcuts that use a direct `GetAsyncKeyState` import while Kiln's menu has
 the keyboard. You can type in the search box or edit a text setting in either the in-game overlay or Kiln's

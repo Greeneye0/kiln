@@ -268,7 +268,7 @@ end
 
 emf.window("stable", show(world), function(world, ev)
     if ev.kind == "input" and ev.key == "name" then rename(ev.text) end
-    if ev.kind == "click" and ev.key == "beast.fang" then select("fang") end
+    if ev.kind == "click" and ev.key == "beast.fang" then choose("fang") end
     if ev.kind ~= "closed" then emf.window_update("stable", show(world)) end
 end)
 ```
@@ -279,18 +279,22 @@ end)
   says whether a window opened now is drawn in it. Where it is not (Kiln's drawing off), the same call still opens a
   window: the plain one, with the rows, then the detail rows, then the actions, and a row's extra texts after its
   text ("Fang (Wolf, level 10), at home [Active]"). So a script needs no second definition.
-- New on a row: `subtitle` (a second line), `trailing` (a text at the row's right end) and `badge` (a small label).
-  `text` stays the row's title. On a `heading`, `subtitle` is the caption and `icon` the picture; on a
-  `separator`, `text` is its caption and `trailing` a text at its right end.
+- New on a row: `subtitle` (a second line), `trailing` (a text at the row's right end) and `badge` (a small label)
+  on `row`, `slot` and `text` rows. `text` stays the row's title. On a `heading`, `subtitle` is the caption and
+  `icon` the picture; on a `separator`, `text` is its caption and `trailing` a text at its right end. Putting one
+  of these fields on another row kind is an error.
 - `counter` is a short text beside the window's title ("Active 1/2").
-- `detail` takes the same row kinds as `rows`, and the text box: `{input = key, text = ..., hint = ..., max = n}`.
+- `detail` takes the same row kinds as `rows`, plus the text box: `{input = key, text = ..., hint = ..., max = n}`
+  (`input` belongs in `detail`; putting one in `rows` is an error).
   `text` is what it holds when the window opens, `hint` shows while it is empty, `max` is its length in characters
   (64 when left out, at most 256). When the player confirms it (Enter), `fn` gets
   `ev.kind = "input"`, `ev.key` and `ev.text`. An `emf.window_update` does not replace what the player is typing; the
   box takes a new `text` when the player is not in it. A text box needs the game's look: in the plain window it is
   left out (said once in `kiln.log`), so keep a second way to the same action, or test the second result of
   `emf.window_looks()`. The event's `text` is one line, without control characters, at most `max` characters; an
-  empty text is sent too. While the player types, the window's `close_key` does not close it.
+  empty text is sent too. Typing in the text box takes a keyboard for now (controller text entry is a follow-up);
+  a controller still navigates the rest of the window, leaves the box with B, and closes the window. While the player
+  types, Esc leaves the box first instead of closing the window, and the window's `close_key` does not close it.
 - `actions` is a list of buttons (`{button = key, text = ...}`, with `disabled`, `selected` and `tooltip`, at most
   16) pinned to the bottom of the card, the first of them as the main action. Everything in `detail` stays where
   the script put it. Without `detail` the actions stand under the list. A button in `rows` stands under the list
@@ -300,7 +304,7 @@ end)
   twice names the first widget that takes the event, in that order.
 - `selected = true` marks a row; a click only sends the event, and the script sends the new rows with
   `emf.window_update`. The list keeps its scroll position and the controller's place by the rows' keys.
-- An unknown field is an error that names the row (`detail row 3: unknown field ...`). `"lua": ">=1.45"` in
+- An unknown or misplaced field is an error that names the row (`detail row 3: unknown field ...`). `"lua": ">=1.45"` in
   `depends` asks for a host that has these fields: an older host does not read `look`, `counter` and `detail` (the
   detail rows are then missing) and refuses the new row fields as unknown.
 
