@@ -131,6 +131,7 @@ pub fn offers(ctx: &Ctx, host: &dyn Host, statuses: &[ModUpdateStatus]) -> Resul
                 why,
                 message,
                 api: None,
+                needs_kiln: None,
                 page_url: offer.page_url,
             }),
         }
@@ -169,7 +170,7 @@ pub fn plan(ctx: &Ctx, host: &dyn Host, wanted: &[Wanted], progress: &mut dyn Pr
             None => true,
             Some((why, message)) => {
                 blocked.push(Blocked { kind: r.kind, id: r.id.clone(), name: w.status.name.clone(), version: Some(version), why, message,
-                    api: None, page_url: w.status.page_url.clone() });
+                    api: None, needs_kiln: None, page_url: w.status.page_url.clone() });
                 false
             }
         }
@@ -194,7 +195,8 @@ pub fn plan(ctx: &Ctx, host: &dyn Host, wanted: &[Wanted], progress: &mut dyn Pr
             }
             plan.blocked.extend(group.mods.into_iter().map(|m| Blocked {
                 message: format!("{} can only change while the server is stopped. Stop it, then update.", m.name),
-                kind: m.kind, id: m.id, name: m.name, version: Some(m.version), why: Why::NeedsStop, api: None, page_url: m.page_url,
+                kind: m.kind, id: m.id, name: m.name, version: Some(m.version), why: Why::NeedsStop, api: None, needs_kiln: None,
+                page_url: m.page_url,
             }));
         }
         plan.download_bytes = plan.groups.iter().flat_map(|g| &g.mods).filter_map(|m| m.size).sum();

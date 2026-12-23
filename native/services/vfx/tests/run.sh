@@ -7,7 +7,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$KILN_OUT/vfx-host-test
 mkdir -p "$out"
 g++ -std=c++20 -O0 -g0 -Wall -Wextra -fsanitize=address,undefined -pthread -I"$here/../../../core/abi" \
-    "$here/test_core.cpp" "$here/../core.cpp" "$here/../sim.cpp" -o "$out/test_core"
+    "$here/test_core.cpp" "$here/../core.cpp" "$here/../data_store.cpp" "$here/../sim.cpp" -o "$out/test_core"
 "$out/test_core" "$@"
 # the resource budget and the result-bearing definitions (ledger.cpp; package 17a S2): no game, files in a temporary folder
 g++ -std=c++20 -O0 -g0 -Wall -Wextra -fsanitize=address,undefined -pthread -I"$here/../../../core/abi" -I"$here/../../../third_party" \
@@ -19,6 +19,10 @@ g++ -std=c++20 -O0 -g0 -Wall -Wextra -fsanitize=address,undefined "$here/test_ge
 
 bash "$here/run_held.sh"
 bash "$here/run_model_particle.sh"
+
+bash "$here/run_data_store.sh"
+# its signatures on every stored client build (read-only; says so and passes where there are none)
+python3 -I "$here/data_store_sigdb_test.py"
 
 bash "$here/run_texture_pool.sh"
 # its signatures on every stored client build (read-only; says so and passes where there are none)

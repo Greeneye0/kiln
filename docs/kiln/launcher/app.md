@@ -441,7 +441,10 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`):
   (kilnctl, another window), so it cooks the mods the start then loads, and ends at once when nothing needs a cook. A mod
   needs a cook when it was never cooked for this game (it was installed, or switched on), when it was updated (its
   identity changed), when the game was updated (cooked files are made from the game's data; Steam's build id tells,
-  else the game's data file), when its last cook failed, or when a file its last cook made is gone or is not the bytes
+  else the game's data file), when its last cook failed, when its manifest asks for a newer Kiln than the one whose cook
+  tools made it (0.2.0-dev.33.28: `"kiln": ">=…"` in `dependencies`; the launcher cooks with its own tools, so the record
+  names their version, not the game's Kiln; a cook recorded without one is an older Kiln's), or when a file its last cook
+  made is gone or is not the bytes
   that cook made (its receipt in `kiln/state/cook-receipts` says). That rule is one function, `cook::needs_cook`; the
   record it reads is the game's `kiln/state/cooked.json`. A vanilla start and "play once" do not cook; "play once" with
   another profile still makes the game data for its OnBoot mods (below).
@@ -682,6 +685,9 @@ button, **Update**, never "Update and play". It opens on the plan without downlo
 `pack_update_plan`; `Download <size>` is what Update fetches). Update runs `crucible_update` / `pack_update`, which
 never start the game, and waits while a start of the game is under way and the game does not run yet ("The game is
 starting."; the cook and the profile write of that start read the profile):
+- a version that needs a newer Kiln than the launcher brings says so on Play's banner, in Settings > Profiles and on the
+  screen, whose Update stays off and whose **Update Kiln** opens the launcher's own updates; the pack stays as it is.
+  A `.kilnpack` file is held to the same: its preview and its update say so, and neither goes in;
 - while it runs: the steps as a list (Download what changed, Check the files, Add new mods to your Library, Apply it to
   your profile, Get the game folder ready; from `Task.stage`) with the bar and the task's line;
 - then one result line: "Ready: Play starts the game right away. Took 3 s." (the profile was written into the game),
@@ -693,7 +699,7 @@ starting."; the cook and the profile write of that start read the profile):
   downloaded and waits for your next Play`). Play's `beforeStart` (`applyQueuedBeforePlay`, `shell/play.ts`) applies it
   first as the task `pack_apply_queued`, then cooks and starts; a failure keeps the version the player had, says so in
   a toast and starts anyway (a waiting update that can never apply, its file gone or changed, stops waiting then:
-  Update fetches it again).
+  Update fetches it again. So does one that needs a newer Kiln than the launcher brings by then; the toast names it).
 - As in 0.2.0-dev.32.24, Play never takes a new pack version on its own (an update can need the player's choice for a
   setting): a pack the player never pressed Update for stays on its version and the banner stays. The old "Update and
   play" is now Update, then Play on the result line.
@@ -836,7 +842,8 @@ Two requests let frostdev.io count how much Kiln is used. Neither carries anythi
 to frostdev.io with `Accept: application/json`, the channel (stable, dev or beta) in the path, and a user agent that
 names the program, plus the HTTP library's standard `Host` and `Accept-Encoding` lines; no query, no body, no cookie,
 no install or player id, no mod list, no game or server name. Like any web request, it reaches frostdev.io (through
-Cloudflare) from your network address.
+Cloudflare) from your network address. Since Kiln 1.0 one more message says which of Kiln's features are in your
+mods' code; it is described below the runtime download, and it has a switch.
 
 - **The update check** (direct builds only; the Nexus Mods build has none): `GET
   https://frostdev.io/kiln/updates/<channel>/latest.json` with the updater's agent `tauri-plugin-updater/<version>`,
@@ -861,6 +868,41 @@ When you install Kiln, or once after a launcher update when a game has Kiln, the
 `https://frostdev.io/kiln/downloads/<version>/runtime/`, or from Kiln's releases on GitHub when that does not work. It is a
 `GET` for a file with a fixed name, with the user agent `kiln/<version>`, and where to go on when part of it is here already (`Range`).
 It says nothing about you, your game or your mods. When the runtime is on the PC already, nothing is asked.
+
+**Which of Kiln's features are in your mods' code** (Kiln 1.0; every build, direct and Nexus Mods). After a game you
+started with the launcher has closed, the launcher sends one `POST` to `https://frostdev.io/kiln/usage/<channel>` with
+`Content-Type: application/json`, the agent `kiln-launcher`, no cookie and no id:
+
+```json
+{"v":1,"kiln":"1.0.0","used":{"hooks":{"…":2},"gameFunctions":{"…":1},"registries":{"items":3}}}
+```
+
+- `kiln`: the version of Kiln that ran, with `+beta.N` for a test build.
+- `used`: which of Kiln's own hooks, game functions and registries are in your mods' code, from Kiln's own list
+  (`launcher/src-tauri/usage/names.json`, made from Kiln's sources by `tools/launcher/usage_names.py`). The number is how
+  many of the loaded mods have it (3: three or more). It does not say that any of it ran.
+- No mod's name, id, version, author or file name, no number of mods, no name a mod made up, no account, install or
+  device id, no game, server, world or character name, no path and no error text.
+
+It is made after the game has closed, from `kiln/state/mods.json` (which mods loaded), the reference tables of those
+mods' DLLs, in a folder or a `.kiln` package (metadata only: no code of a mod is loaded or run), `registry.json`,
+`hooks.json` (native mods only) and `boot.json`. Kiln's own parts are left out. Lua mods and mods for other loaders appear
+only where `registry.json` or `hooks.json` names them. Reading stops after 30 s, and then nothing is sent.
+
+The switch is Settings > Updates & online > What Kiln sends, "Send which Kiln features are in my mods' code", on by
+default. Off, nothing is made, read or sent, and the last message kept on your computer is deleted. Off stays off through
+updates, a settings file that lost the choice, and one that cannot be read (`state/usage-counts-off` in the data folder
+says it too).
+
+Nothing is sent for a dedicated server, for a game started without the launcher, under `KILN_LAUNCH_DRY_RUN`, or when no
+mod was loaded. A game counts as started by the launcher when its process began within 30 s of the launcher asking Steam
+(Steam starts it the same way for its own Play button), or, for a direct start, when it is the very process the launcher
+started. Where that cannot be told, nothing is sent: a Steam that took longer, a game that was started again within a
+moment, a launcher that was closed while the game ran. Only a build made to be published sends (`release.sh
+--to-publish`, [releasing.md](releasing.md)); a trial, a test build and a build by hand send nothing. One request a game at
+most, in its own thread, 5 s, no retry, no redirect followed, one line in launcher.log. Settings shows the last message,
+kept as `state/usage-counts-last.json` in the data folder. frostdev.io adds the numbers to
+daily totals and keeps neither the message nor your network address. Code: `src-tauri/src/usage_counts.rs` (when and where), `crates/kiln-manage/src/usage_counts/` (what is in it).
 
 frostdev.io answers the first two without an access log: nginx keeps none for `/kiln/updates/`, and none for
 `/kiln/game-start/` once that location (a 204, frostdev.io's `ops/public-site.nginx.conf`) is deployed, which has to

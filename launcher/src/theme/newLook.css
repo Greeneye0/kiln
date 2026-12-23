@@ -2364,7 +2364,7 @@
   box-shadow: none;
 }
 :root[data-look="new"] .k-st-sec.last::before { left: 12px; right: 12px; background: rgba(255, 194, 132, 0.12); }
-:root[data-look="new"] .k-st-nav .k-st-subs { gap: 0; margin: 0 10px 8px 17px; }
+:root[data-look="new"] .k-st-nav .k-st-subs { gap: 0; margin: 0 0 8px 14px; }
 :root[data-look="new"] .k-st-subs button {
   position: relative;
   padding: 3px 0 3px 14px;

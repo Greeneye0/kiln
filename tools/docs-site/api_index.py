@@ -1012,7 +1012,7 @@ def blocks_family_map(folder):
     decl = re.compile(r"^\s*(?:\[[^\]]*\]\s*)*(?:(?:public|internal|private|protected|static|sealed|abstract|partial|readonly|unsafe|ref|file|new)\s+)*"
                       r"(?:(?:class|struct|enum|interface)\s+|record\s+(?:(?:class|struct)\s+)?|delegate\s+[\w<>\[\],.?\s]+?\s+)(\w+)", re.M)
     out = {}
-    for p in sorted(folder.rglob("*.cs")):
+    for p in sorted(folder.rglob("*.cs"), key=lambda p: p.parts):  # case matters, on Windows too
         rel = p.relative_to(folder)
         if rel.parts[0] in ("bin", "obj"):
             continue
@@ -1133,12 +1133,12 @@ def native_files(tree, ledger_native, upcoming, api=None):
     manifest = {}
     if (root / MANIFEST).is_file():
         manifest = json.loads((root / MANIFEST).read_text(encoding="utf-8")).get("headers", {})
-    headers = [root / ABI_DIR / "kiln_api.h"] + sorted((root / ABI_DIR / "services").glob("*.h"))
+    headers = [root / ABI_DIR / "kiln_api.h"] + sorted((root / ABI_DIR / "services").glob("*.h"), key=lambda p: p.name)
     sections, rows, tables = [], 0, 0                                   # (header, text of its section)
     for h in headers:
         if not h.is_file():
             continue
-        rel = str(h.relative_to(root / ABI_DIR))
+        rel = h.relative_to(root / ABI_DIR).as_posix()  # the ledger and the layouts name it so
         text = h.read_text(encoding="utf-8", errors="replace")
         found = list(TABLE_RE.finditer(text))
         if not found:
@@ -1283,7 +1283,7 @@ def build_xml(root, build_dir):
     cmd = ["dotnet", "build", str(slnx), "-c", "Release", "-m:%s" % os.environ.get("KILN_CHECK_JOBS", "4"), "--artifacts-path",
            str(build_dir / "artifacts"), "-v", "q", "-nologo", "-p:ShouldUnsetParentConfigurationAndPlatform=false"]
     print("api-index: " + " ".join(cmd), file=sys.stderr)
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         errs = sorted({re.sub(r" \[[^\]]*\]$", "", l) for l in r.stdout.splitlines() if ": error " in l})
         raise Problem("the build of the XML docs failed:\n" + "\n".join(errs[:20] or r.stdout.splitlines()[-20:]))
@@ -1325,6 +1325,9 @@ def drift(out, files):
 
 
 def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):  # a redirect on Windows is cp1252: the differing lines it prints are not
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     here = Path(__file__).resolve().parent
     ap = argparse.ArgumentParser(description="The agent API index (references/api-index/): generate it, or --check that it is current.")
     ap.add_argument("--tree", default=str(here.parent.parent), help="the repository (default: this script's)")

@@ -88,8 +88,8 @@ kilnctl pack server --modpack-out does. (0.2.0-dev.32.25) The dialog first shows
 (studio_server_pack_plan): the mods that go on, and the launcher's mods the pack leaves out, which come off into the
 launcher's backups, the ones that change skill costs marked. Taking one of those off asks first, with "Keep <mod>, put
 the pack on" as the main choice (it stays; the rest of the pack goes on); adding a mod that changes characters when
-players join, or replacing a copy put there by hand, asks too; a running server is stopped for the install only after
-its own ask (one flow: stop, put on, start). The result toast has Undo for the mods that came off. Servers test through the lab path (a lab server of the launcher).
+players join, or replacing a copy put there by hand, asks too; a version that needs a
+newer Kiln than the server has is not put on; a running server is stopped for the install only after its own ask (one flow: stop, put on, start). The result toast has Undo for the mods that came off. Servers test through the lab path (a lab server of the launcher).
 
 ## kilnctl pack (pack sources)
 | Command | What |

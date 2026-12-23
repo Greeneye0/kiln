@@ -14,7 +14,6 @@
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { ShieldAlert } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import * as api from "../api/commands";
 import type { CrucibleChecks, CruciblePreview, GameInstall, LibraryRef, PackIndex, PackPreview, ProfileId, GameId } from "../api/commands";
 import { qk, useGame, useGameStatus, useProfiles } from "../api/hooks";
@@ -27,6 +26,7 @@ import { missingCount, missingLine, repairLabel } from "./repair";
 export { missingCount, missingLine, repairLabel } from "./repair";
 import { usePlayControl } from "../shell/play";
 import { crk, crucibleError, refreshCrucible, useCrucibleUi, useUpdates, type PreviewSource } from "./state";
+import { KilnOldBanner, kilnOld } from "./KilnOld";
 import { leadsWithOwn } from "./own";
 import { OwnPackBody, OwnPackButtons } from "./OwnPack";
 
@@ -108,7 +108,7 @@ export function fromFile(p: PackPreview, path: string, game: GameInstall | null)
     version: p.index.version, number: null, upvotes: null, comments: null, cover: coverFor(p.index.id), code: null, link: null,
     mods: modsOf(p.index, p.missing, p.code), size: p.size, download: p.missing.reduce((s, r) => s + sizeOf(r), 0), fresh: p.missing.filter((r) => !r.id.startsWith("pack.")).length,
     present: p.present.length, optional: p.optional, fits: !builds.length || current === null || builds.includes(current), builds, current,
-    kiln: { needs: null, ok: true }, trusted: false, uploading: null, instance: p.instance ?? null, target: null, changes: p.index.changes ?? null, checks: null,
+    kiln: p.kiln, trusted: false, uploading: null, instance: p.instance ?? null, target: null, changes: p.index.changes ?? null, checks: null,
     repair: p.instance ? p.repair ?? null : null, repairFrom: p.instance && p.installedVersion ? "file" : null, own: p.own ?? null,
     // a newer version only: an older file is no update (it loads or repairs as before)
     fileUpdate: p.instance && !p.installedVersion && p.installed && compareVersions(p.index.version, p.installed) === 1 ? p.installed : null,
@@ -142,15 +142,12 @@ export function useFreshRepair(m: PreviewModel | undefined) {
   return { model, refetch: lack.refetch };
 }
 
-/** The Kiln version a pack needs, as a player reads it: "0.2.0-dev.31" for ">=0.2.0-dev.31" (the line says "or newer"). */
-export const neededKiln = (m: PreviewModel) => (m.kiln.needs ?? "").replace(/^[\s>=~^v]+/, "");
-
 /** Why Install can't go now (null: it can): no game, Kiln missing, the game running, Kiln too old, still uploading.
  *  `play` false (Install alone): the game running and Kiln missing from it don't matter, since the install writes only
  *  the data folder (the Library and the new profile; kiln_manage::crucible::install with play false). */
 export function installBlock(m: PreviewModel | undefined, game: GameInstall | null, status: api.GameStatus | undefined, play = true): string | null {
   if (!m) return null;
-  if (!m.kiln.ok) return t("crucible.preview.kilnOld", { version: neededKiln(m) });
+  if (!m.kiln.ok) return kilnOld(m.kiln);
   if (m.uploading != null) return t("crucible.preview.stillUploading", { name: m.creator?.name ?? m.title, pct: m.uploading });
   if (!game) return t("crucible.preview.noGame");
   if (!play) return null;
@@ -243,7 +240,6 @@ export async function repairPack(qc: QueryClient, gameId: GameId | null, profile
 
 export function PreviewModal({ source }: { source: PreviewSource }) {
   const t = useT();
-  const nav = useNavigate();
   const qc = useQueryClient();
   const close = useCrucibleUi((s) => s.closePreview);
   const openUpdate = useCrucibleUi((s) => s.openUpdate);
@@ -358,7 +354,7 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
   const footer = own ? (
     <>
       <Button variant="ghost" onClick={close} disabled={!!ownBusy}>{t("common.cancel")}</Button>
-      <OwnPackButtons own={own} busy={ownBusy} block={ownBlock} updateBlock={status.data?.running ? t("crucible.err.gameRunning") : null}
+      <OwnPackButtons own={own} busy={ownBusy} block={ownBlock} updateBlock={kilnOld(m?.kiln) ?? (status.data?.running ? t("crucible.err.gameRunning") : null)}
         onPlay={() => void playOwn()} onUpdate={() => void updateOwn()} onCopy={() => setCopy(true)} />
     </>
   ) : (
@@ -411,11 +407,7 @@ export function PreviewModal({ source }: { source: PreviewSource }) {
               {source.kind === "crucible" && <ChecksFact checks={m.checks} busy={q.isFetching} onRefresh={() => void q.refetch()} />}
               {m.code && <li className="k-muted">{t("crucible.preview.code", { code: m.code })}</li>}
             </ul>
-            {!m.kiln.ok && (
-              <div data-testid="crucible-kiln-old"><Banner tone="err" title={t("crucible.preview.kilnOldTitle")} actions={<Button size="s" onClick={() => { close(); nav("/runtime"); }}>{t("crucible.preview.updateKiln")}</Button>}>
-                {t("crucible.preview.kilnOld", { version: neededKiln(m) })}
-              </Banner></div>
-            )}
+            <KilnOldBanner kiln={m.kiln} onLeave={close} />
             {m.uploading != null && (
               <div data-testid="crucible-uploading"><Banner tone="info" title={t("crucible.preview.uploadingTitle")} actions={!wait ? <Button size="s" onClick={() => setWait(true)}>{t("crucible.preview.wait")}</Button> : undefined}>
                 {wait ? t("crucible.preview.waiting", { name: m.creator?.name ?? m.title, pct: m.uploading }) : t("crucible.preview.stillUploading", { name: m.creator?.name ?? m.title, pct: m.uploading })}

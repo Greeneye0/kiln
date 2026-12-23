@@ -4,6 +4,7 @@ tools/modelcook's loader (.gltf with data URIs or a .bin, .glb). Everything here
 `to_game` converts a local transform to the game's left-handed space, the inverse of what tools/kfc exports."""
 import bisect
 import math
+from collections.abc import Mapping
 from pathlib import Path
 
 from cook.gltf import GltfError, _accessor, _load  # tools/modelcook
@@ -126,6 +127,46 @@ class Channel:
         return qnorm(v) if rot else tuple(v)
 
 
+class _Animation(Mapping):
+    """One animation's channels, {node index: {path: Channel}}. Which nodes it moves is in the file's JSON; the keys of its samplers are decoded when the
+    first channel is asked for, all of this animation's then. A file of a hundred animations is read once for each clip cooked from it, and the
+    others' numbers are never looked at."""
+
+    def __init__(self, doc, animation):
+        self.doc, self.animation = doc, animation
+        self.targets = []
+        for ch in animation.get("channels", []):
+            target = ch.get("target", {})
+            node, path = target.get("node"), target.get("path")
+            if node is None or path not in ("translation", "rotation", "scale"):
+                continue  # morph weights and pointer channels are not skeletal
+            self.targets.append((node, path, ch))
+        self.nodes = dict.fromkeys(node for node, _, _ in self.targets)
+        self.channels = None
+
+    def __getitem__(self, node):
+        if node not in self.nodes:
+            raise KeyError(node)
+        if self.channels is None:
+            channels = {}
+            for n, path, ch in self.targets:
+                s = self.animation["samplers"][ch["sampler"]]
+                times = [x[0] for x in _accessor(self.doc.doc, self.doc.buffers, s["input"])]
+                vals = [tuple(x) for x in _accessor(self.doc.doc, self.doc.buffers, s["output"])]
+                channels.setdefault(n, {})[path] = Channel(path, times, vals, s.get("interpolation", "LINEAR"))
+            self.channels = channels
+        return self.channels[node]
+
+    def __contains__(self, node):
+        return node in self.nodes
+
+    def __iter__(self):
+        return iter(self.nodes)
+
+    def __len__(self):
+        return len(self.nodes)
+
+
 class Doc:
     def __init__(self, path):
         self.path = Path(path)
@@ -160,22 +201,9 @@ class Doc:
         return out
 
     def animations(self):
-        """{name: {node index: {path: Channel}}, ...} in file order; unnamed animations are animation<i>."""
-        out = {}
-        for ai, a in enumerate(self.doc.get("animations", [])):
-            nm = a.get("name") or f"animation{ai}"
-            chans = {}
-            for ch in a.get("channels", []):
-                target = ch.get("target", {})
-                node, path = target.get("node"), target.get("path")
-                if node is None or path not in ("translation", "rotation", "scale"):
-                    continue  # morph weights and pointer channels are not skeletal
-                s = a["samplers"][ch["sampler"]]
-                times = [x[0] for x in _accessor(self.doc, self.buffers, s["input"])]
-                vals = [tuple(x) for x in _accessor(self.doc, self.buffers, s["output"])]
-                chans.setdefault(node, {})[path] = Channel(path, times, vals, s.get("interpolation", "LINEAR"))
-            out[nm] = chans
-        return out
+        """{name: {node index: {path: Channel}}, ...} in file order; unnamed animations are animation<i>. An animation is decoded when its channels are
+        first asked for, not before."""
+        return {a.get("name") or f"animation{ai}": _Animation(self, a) for ai, a in enumerate(self.doc.get("animations", []))}
 
     def extras_joint(self, i):
         return (self.nodes[i].get("extras") or {}).get("keen_joint")

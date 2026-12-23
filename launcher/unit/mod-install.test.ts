@@ -69,7 +69,10 @@ describe("every reason is a sentence of the launcher's own", () => {
       expect(s.detail === null || s.detail === "engine words").toBe(true);
     }
     expect(failedSentence(t, failed("network")).detail).toBeNull();
-    expect(failedSentence(t, failed("unsupported", { api: ">=0.3" })).text).toBe(en.modInstall.fail.needsKiln);
+    // a newer Kiln is needed for its mod API or for the Kiln it names: one sentence for both
+    for (const f of [failed("unsupported", { api: ">=0.3" }), failed("unsupported", {}, { needsKiln: ">=1.0.0-beta.1" })])
+      expect(failedSentence(t, f)).toEqual({ text: en.modInstall.fail.needsKiln, detail: null });
+    expect(failedSentence(t, failed("unsupported"))).toEqual({ text: en.modInstall.fail.unsupported, detail: "engine words" });
   });
   test("who made it is a question, with the names", () => {
     const s = failedSentence(t, failed("conflict", {}, { reason: "authors", installed: ["ember"], candidate: ["mallory", "x"] }));

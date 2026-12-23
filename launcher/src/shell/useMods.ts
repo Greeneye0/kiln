@@ -20,7 +20,7 @@ import {
 import { offerGreeneye } from "./greeneye";
 import { useRetained } from "./notices";
 import { toast } from "../ui";
-import { t } from "../i18n";
+import { t, useT } from "../i18n";
 
 /** The profile a player gets when they never made one (kiln_manage::quick::DEFAULT_PROFILE). Loaded, the main screen
  *  does not name it. */
@@ -204,11 +204,12 @@ export function useMods(game: GameInstall | null, opts?: UseModsOptions) {
   });
   const retained = useRetained((s) => (gameId ? s.byGame[gameId] : undefined));
   const kiln = installed ? status.data?.runtime.receipt?.runtime.version ?? null : null;
+  const lang = useT(); // (changes with the language: the rows carry sentences)
   // an unreadable Library is said as such: never rows that call every mod gone (the profile's entries without it)
   const rows = useMemo(() => lib.error ? [] : buildRows({
     library: lib.data ?? [], profile, preview: preview.data ?? null, found: found.data?.mods ?? [], loaders: found.data?.loaders, foundIcons: icons.data, launch: launch.data ?? null,
     retained: retained ?? [], xhlHost: xhl ? xhl.available : null, greeneye, greeneyeOff, emfState, age: age.data ?? null, kiln,
-  }), [lib.error, lib.data, profile, preview.data, found.data, icons.data, launch.data, retained, xhl, greeneye, greeneyeOff, emfState, age.data, kiln]);
+  }), [lib.error, lib.data, profile, preview.data, found.data, icons.data, launch.data, retained, xhl, greeneye, greeneyeOff, emfState, age.data, kiln, lang]);
   const visibleRows = useMemo(() => displayRows(rows), [rows]);
   const count = useMemo(() => countLine(rows), [rows]);
   const summary = profiles.data?.find((p) => p.id === pid) ?? null;

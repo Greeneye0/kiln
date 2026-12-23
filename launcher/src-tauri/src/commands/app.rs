@@ -152,6 +152,11 @@ pub struct LauncherSettings {
     /// (`POST /versions/<id>/installed`, no account, once per network a day on the service's side). On by default.
     #[serde(default = "yes")]
     pub crucible_stats: bool,
+    /// (1.0) "Send which Kiln features are in my mods' code" (Settings): after a game ends, one short message to
+    /// frostdev.io with Kiln's own names in the loaded mods' code (crate::usage_counts). On by default; off: nothing is
+    /// made or sent, and it stays off when this file loses the choice (crate::usage_counts::keep_choice).
+    #[serde(default = "yes")]
+    pub usage_counts: bool,
     /// (dev.30) The folder each kind of file dialog was last used in ("supportReport", "addMods"...; crate::dialog_folder).
     /// Written only by `app_dialog_remember`: a settings save keeps the file's. Left out while empty.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -217,6 +222,7 @@ impl Default for LauncherSettings {
             language: None,
             preview: Vec::new(),
             crucible_stats: true,
+            usage_counts: true,
             dialog_folders: Default::default(),
             steamcmd_path: None,
             tray_on_close: false,
@@ -695,6 +701,7 @@ pub async fn save_settings(settings: LauncherSettings) -> Result<LauncherSetting
         let write = crate::state::settings_write();
         // the dialogs' folders are app_dialog_remember's: a page's settings may be older than the file's
         let file = crate::state::read_settings().ok();
+        crate::usage_counts::keep_choice(&dirs.root, &mut settings, file.is_some())?;
         crate::channel_move::keep_moved(&mut settings, file.as_ref(), crate::channel_move::STABLE_RELEASED);
         settings.dialog_folders = file.map(|s| s.dialog_folders).unwrap_or_default();
         kiln_manage::util::write_json_atomic(&dirs.settings(), &settings)?;
@@ -790,6 +797,17 @@ pub fn read_locales(dir: &std::path::Path) -> LocaleFiles {
 #[tauri::command]
 pub async fn app_locales() -> Result<LocaleFiles, Error> {
     crate::state::blocking(|| Ok(read_locales(&crate::state::dirs()?.root.join("locales")))).await
+}
+
+/// `app_usage_last` (1.0): the last usage counts this launcher sent, exactly as sent; None when it sent none, or while
+/// the switch is off (crate::usage_counts).
+#[tauri::command]
+pub async fn app_usage_last() -> Result<Option<String>, Error> {
+    crate::state::blocking(|| {
+        let on = crate::state::read_settings().is_ok_and(|s| s.usage_counts);
+        Ok(crate::usage_counts::last(&crate::state::dirs()?.root).filter(|_| on))
+    })
+    .await
 }
 
 /// "Open folder", "Show in folder": opens a folder, or shows a file selected in its folder. `path` relative (a found

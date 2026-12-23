@@ -144,11 +144,15 @@ public sealed unsafe class LoadingEventTests : IDisposable
     {
         var world = Guid.NewGuid();
         Write(world, 7, "seven");
-        WorldStore.IoHook = op => { if (op == "read") throw new IOException("The process cannot access the file"); };
+        var tries = 0;
+        WorldStore.IoHook = op =>
+        {
+            if (op == "list") tries++;
+            if (op == "read") throw new IOException("The process cannot access the file");
+        };
         var root = Path.Combine(_data, world.ToString());
-        var clock = System.Diagnostics.Stopwatch.StartNew();
         Assert.Null(WorldStore.Peek(root, world.ToString(), 7, 900, [Scope], out var why));
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1.5), $"{clock.Elapsed}");
+        Assert.Equal(4, tries);  // tried again a few times, not for as long as the file is held
         Assert.Contains("cannot access", why, StringComparison.Ordinal);
 
         // nothing written for this save is no failure, and is not tried again

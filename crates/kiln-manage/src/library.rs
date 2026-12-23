@@ -567,7 +567,7 @@ const KILN_RUNTIME_ONLY_SUBDIRS: &[&str] = &[
 ];
 
 /// Bundled runtime components that may appear under `kiln/mods/` in a Kiln server pack or unpacked runtime bundle.
-const KILN_BUNDLED_MOD_DIRS: &[&str] = &["kiln-admin", "hello"];
+pub(crate) const KILN_BUNDLED_MOD_DIRS: &[&str] = &["kiln-admin", "hello"];
 
 /// Bundled engine helper subfolders inside `kiln/plugins/`.
 const KILN_BUNDLED_PLUGIN_SUBDIRS: &[&str] = &["shroudforge", "emf-lua", "enshwick"];

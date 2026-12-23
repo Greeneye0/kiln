@@ -7,7 +7,7 @@ use crate::manifest::{Clients, KilnManifest, ModKind, RunSide, Side, KILN_ID, KI
 use crate::paths::DataDirs;
 use crate::profile::{Profile, ProfileMod};
 use crate::resolver::ModState;
-use crate::semver::SemVersion;
+use crate::semver::{SemVersion, VersionRange};
 use crate::updates::status::Compatibility;
 use crate::Result;
 
@@ -150,6 +150,23 @@ pub(in crate::updates) fn needs(dirs: &DataDirs, r: &LibraryRef) -> Vec<(String,
     manifest(dirs, r)
         .map(|m| m.dependencies.into_iter().filter(|d| !d.optional && d.id != KILN_ID).map(|d| (d.id, d.range)).collect())
         .unwrap_or_default()
+}
+
+/// The `kiln` range of a Library entry that asks for a newer Kiln than one of `games` has: exactly the mods a cook lets
+/// wait for an update of Kiln ([`VersionRange::asks_newer_kiln`]).
+pub(super) fn needs_kiln(dirs: &DataDirs, r: &LibraryRef, games: &[Runtime]) -> Option<String> {
+    kiln_range_where(&manifest(dirs, r)?, games, VersionRange::asks_newer_kiln)
+}
+
+/// The `kiln` range of `manifest` that the loader refuses in one of `games`: it asks for a newer Kiln or an older one.
+pub(super) fn refuses_kiln(manifest: &KilnManifest, games: &[Runtime]) -> Option<String> {
+    kiln_range_where(manifest, games, |range, has| !range.satisfies_kiln(has))
+}
+
+fn kiln_range_where(manifest: &KilnManifest, games: &[Runtime], says: impl Fn(&VersionRange, &SemVersion) -> bool) -> Option<String> {
+    let text = manifest.kiln_range()?;
+    let range = VersionRange::try_parse(text).ok()?;
+    games.iter().filter_map(|g| SemVersion::try_parse(&g.kiln.as_ref()?.0)).any(|has| says(&range, &has)).then(|| text.to_string())
 }
 
 /// A server and its players need the same version of this mod.

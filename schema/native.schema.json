@@ -52,7 +52,7 @@
       "description": "Game exe sha256s the mod was made for. When given and the running exe is not listed, the mod still loads with a warning (status note 'untested build')."
     },
     "updates": {
-      "description": "Where new versions of the mod are published, for the launcher's and `kiln updates check`'s update notice (a notice and a link: Kiln never downloads or installs a version by itself). A tagged union by provider; each provider takes only its own properties. Never a reason to refuse a mod: a value Kiln can't read is ignored with a warning (KL103), and a provider this Kiln does not know means \"update checks unsupported\". Docs: docs/kiln/modding/manifest.md, \"updates\".",
+      "description": "Where new versions of the mod are published, for the launcher's and `kiln updates check`'s update check (a check only reads; a launcher that updates itself can then install what it found). A tagged union by provider; each provider takes only its own properties. Never a reason to refuse a mod: a value Kiln can't read is ignored with a warning (KL103), and a provider this Kiln does not know means \"update checks unsupported\". Docs: docs/kiln/modding/manifest.md, \"updates\".",
       "x-kiln-severity": "warning",
       "type": ["object", "null"],
       "required": ["provider"],

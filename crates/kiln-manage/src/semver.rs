@@ -344,6 +344,32 @@ impl VersionRange {
             (!set.iter().any(|c| c.explicit_prerelease) && set.iter().all(|c| c.test(&release))))
     }
 
+    /// Whether a `kiln` dependency with this range still lets a Kiln older than `first` run the mod ([`Self::satisfies_kiln`];
+    /// VersionRange.AdmitsKilnBefore in SemVer.cs). Each alternative starts at one of its own bounds, just above one, or at
+    /// the lowest build of a release, so those are the versions to try.
+    pub fn admits_kiln_before(&self, first: &SemVersion) -> bool {
+        let mut starts = vec![SemVersion::new(0, 0, 0).lowest(), first.release().lowest()];
+        for c in self.sets.iter().flatten() {
+            let v = &c.version;
+            starts.push(v.clone());
+            starts.push(v.release().lowest());
+            starts.push(if v.is_prerelease() {
+                let mut pre = v.pre.clone();
+                pre.push("0".into());
+                SemVersion::with_pre(v.major, v.minor, v.patch, pre)
+            } else {
+                SemVersion::new(v.major, v.minor, v.patch.saturating_add(1)).lowest()
+            });
+        }
+        starts.iter().any(|v| v.compare(first) == Ordering::Less && self.satisfies_kiln(v))
+    }
+
+    /// Whether a `kiln` dependency with this range asks for a newer Kiln than `has`: it takes neither `has` nor any Kiln
+    /// before it. Such a mod waits for an update of Kiln (a cook, a mod update).
+    pub fn asks_newer_kiln(&self, has: &SemVersion) -> bool {
+        !self.satisfies_kiln(has) && !self.admits_kiln_before(has)
+    }
+
     pub fn is_any(&self) -> bool {
         self.sets.iter().any(|s| s.is_empty())
     }

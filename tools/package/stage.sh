@@ -446,7 +446,7 @@ stage_mod() {  # <built mod folder> <component> <id>
   local src=$1 comp=$2 id=$3 dst=$stage/$2/kiln/mods/$3 f
   mapfile -t keep < <(python3 - "$src/kiln.mod.json" <<'PY' 2>/dev/null || true
 import json, re, sys
-text = re.sub(r"^\s*//.*$", "", open(sys.argv[1]).read(), flags=re.M)
+text = re.sub(r"^\s*//.*$", "", open(sys.argv[1], encoding="utf-8").read(), flags=re.M)
 m = json.loads(re.sub(r",(\s*[}\]])", r"\1", text))
 for f in [m.get("entryAssembly", "")] + list(m.get("exports", [])):
     if f and "/" not in f and "\\" not in f: print(f)
@@ -487,11 +487,11 @@ if os.path.exists(script):
     if done.returncode != 0 or not version:
         sys.exit(f"stage: tools/release/version.sh build failed ({done.returncode})")
 else:
-    version = open(os.path.join(repo, "VERSION")).read().strip()
-abi = int(re.search(r"#define KILN_ABI_VERSION (\d+)", open(os.path.join(repo, "native/core/abi/kiln_api.h")).read()).group(1))
-api = re.search(r'ApiVersion = "([^"]+)"', open(os.path.join(repo, "managed/Kiln.Api/Mods.cs")).read()).group(1)
+    version = open(os.path.join(repo, "VERSION"), encoding="utf-8").read().strip()
+abi = int(re.search(r"#define KILN_ABI_VERSION (\d+)", open(os.path.join(repo, "native/core/abi/kiln_api.h"), encoding="utf-8").read()).group(1))
+api = re.search(r'ApiVersion = "([^"]+)"', open(os.path.join(repo, "managed/Kiln.Api/Mods.cs"), encoding="utf-8").read()).group(1)
 # the profile.json forms this core reads: the launcher writes a newer form only for a runtime that declares it
-reader = int(re.search(r"#define KILN_PROFILE_READER (\d+)", open(os.path.join(repo, "native/core/src/profile.h")).read()).group(1))
+reader = int(re.search(r"#define KILN_PROFILE_READER (\d+)", open(os.path.join(repo, "native/core/src/profile.h"), encoding="utf-8").read()).group(1))
 nets = sorted(os.listdir(os.path.join(dotnet, "shared/Microsoft.NETCore.App")))
 # The pack checker embeds this same component when it has no installed bundle to read.
 with open(os.path.join(repo, "tools/package/admin.json"), encoding="utf-8") as f:
@@ -532,7 +532,7 @@ builds = {}
 for side in ("server", "client"):
     out = []
     for f in sorted(glob.glob(os.path.join(repo, f"sigdb/builds/{side}/*.json"))):
-        r = json.load(open(f))
+        r = json.load(open(f, encoding="utf-8"))
         if not r.get("verified"):
             continue
         b = {"sha256": r["sha256"]}

@@ -32,7 +32,7 @@ mod imp {
     use kiln_manage::net::{self, Transport};
     use kiln_manage::paths::DataDirs;
     use kiln_manage::profile::Profile;
-    use kiln_manage::semver::{ApiRequirement, SemVersion};
+    use kiln_manage::semver::{ApiRequirement, SemVersion, VersionRange};
     use kiln_manage::task::{NoProgress, Progress};
     use kiln_manage::updates::apply::{self, Ctx, Outcome, Plan, Ready, Wanted};
     use kiln_manage::updates::choice::{self, Choice};
@@ -79,23 +79,39 @@ mod imp {
         f(&Ctx { dirs, game: game.as_ref(), github: &github, nexus: catalog.as_deref(), crucible: crucible.as_ref(), running })
     }
 
-    /// Where a Kiln that admits `api` can be had: "game" (this launcher brings it), "launcher" (a launcher update
-    /// brings it, `newer` being that update's mod API), or None: none is out.
-    fn kiln_from(api: &str, newer: Option<&str>) -> Option<&'static str> {
-        let need = ApiRequirement::try_parse(api).ok()?;
-        let admits = |v: &str| SemVersion::try_parse(v).is_some_and(|v| need.admits_here(&v));
-        if admits(kiln_manage::profile::KILN_API) {
-            return Some("game");
-        }
-        newer.is_some_and(admits).then_some("launcher")
+    /// A Kiln that can be had: its version, and its mod API where that is known.
+    struct Brought<'a> {
+        version: &'a str,
+        api: Option<&'a str>,
     }
 
-    /// `kiln` beside every entry of `list` that needs a newer mod API: where that Kiln can be had (null: nowhere yet).
+    /// Where a Kiln new enough for the mod API `api` and the `kiln` range `range` can be had: "game" (this launcher
+    /// brings it, `own`), "launcher" (a launcher update brings it, `newer`), or None: none is out.
+    fn kiln_from(api: Option<&str>, range: Option<&str>, own: &Brought, newer: Option<&Brought>) -> Option<&'static str> {
+        let api = api.map(ApiRequirement::try_parse).transpose().ok()?;
+        let range = range.map(VersionRange::try_parse).transpose().ok()?;
+        // (the range as the game's loader reads it)
+        let enough = |k: &Brought| api.as_ref().is_none_or(|need| k.api.and_then(SemVersion::try_parse).is_some_and(|v| need.admits_here(&v)))
+            && range.as_ref().is_none_or(|need| SemVersion::try_parse(k.version).is_some_and(|v| need.satisfies_kiln(&v)));
+        if enough(own) {
+            return Some("game");
+        }
+        newer.is_some_and(enough).then_some("launcher")
+    }
+
+    /// `kiln` beside every entry of `list` that needs a newer Kiln, by its mod API (`api`) or by its `kiln` range
+    /// (`needsKiln`; of a group that failed: its error's detail): where that Kiln can be had (null: nowhere yet).
     pub(super) fn say_kiln(list: &mut Value) {
-        let newer = crate::selfupdate::status().available.and_then(|a| a.api);
+        let available = crate::selfupdate::status().available;
+        let newer = available.as_ref().map(|a| Brought { version: a.runtime.as_deref().unwrap_or(&a.version), api: a.api.as_deref() });
+        let own = Brought { version: kiln_manage::VERSION, api: Some(kiln_manage::profile::KILN_API) };
         for item in list.as_array_mut().into_iter().flatten() {
-            let Some(api) = item.get("api").and_then(Value::as_str) else { continue };
-            let from = kiln_from(api, newer.as_deref());
+            let api = item.get("api").and_then(Value::as_str);
+            let range = item.get("needsKiln").or_else(|| item.pointer("/error/detail/needsKiln")).and_then(Value::as_str);
+            if api.is_none() && range.is_none() {
+                continue;
+            }
+            let from = kiln_from(api, range, &own, newer.as_ref());
             item["kiln"] = from.map_or(Value::Null, Value::from);
         }
     }
@@ -492,11 +508,41 @@ mod imp {
             let bundled = SemVersion::try_parse(kiln_manage::profile::KILN_API).unwrap();
             let next = format!("{}.{}.{}", bundled.major, bundled.minor, bundled.patch + 1);
             let after = format!("{}.{}.{}", bundled.major, bundled.minor, bundled.patch + 2);
-            assert_eq!(kiln_from(kiln_manage::profile::KILN_API, None), Some("game"));
-            assert_eq!(kiln_from(&next, None), None);
-            assert_eq!(kiln_from(&next, Some(&next)), Some("launcher"));
-            assert_eq!(kiln_from(&after, Some(&next)), None);
-            assert_eq!(kiln_from("not a version", Some(&next)), None);
+            let own = Brought { version: "1.0.0-beta.1", api: Some(kiln_manage::profile::KILN_API) };
+            let newer = Brought { version: "1.0.0-beta.2", api: Some(&next) };
+            let by_api = |api: &str, newer: Option<&Brought>| kiln_from(Some(api), None, &own, newer);
+            assert_eq!(by_api(kiln_manage::profile::KILN_API, None), Some("game"));
+            assert_eq!(by_api(&next, None), None);
+            assert_eq!(by_api(&next, Some(&newer)), Some("launcher"));
+            assert_eq!(by_api(&after, Some(&newer)), None);
+            assert_eq!(by_api("not a version", Some(&newer)), None);
+            // the same for the range in a mod's `dependencies`, with a beta before its release
+            let by_range = |range: &str| kiln_from(None, Some(range), &own, Some(&newer));
+            assert_eq!(by_range(">=0.2.0-dev.33.28"), Some("game"));
+            assert_eq!(by_range(">=1.0.0-beta.1"), Some("game"));
+            assert_eq!(by_range(">=1.0.0-beta.2"), Some("launcher"));
+            assert_eq!(by_range(">=1.0.0-beta.3"), None);
+            assert_eq!(by_range(">=1.0.1"), None);
+            assert_eq!(by_range("not a range"), None);
+            // a mod that asks for both gets a Kiln that has both
+            assert_eq!(kiln_from(Some(&next), Some(">=1.0.0-beta.1"), &own, Some(&newer)), Some("launcher"));
+            assert_eq!(kiln_from(Some(kiln_manage::profile::KILN_API), Some(">=1.0.0-beta.2"), &own, None), None);
+            let old_feed = Brought { version: "1.0.0-beta.2", api: None };
+            assert_eq!(kiln_from(Some(&next), None, &own, Some(&old_feed)), None);
+        }
+
+        /// A row, a plan's entry and a failed group say it in their own places; nothing else gets a `kiln`.
+        #[test]
+        fn a_range_is_found_in_a_row_and_in_a_failed_group() {
+            let mut list = serde_json::json!([
+                { "api": null, "needsKiln": ">=0.2.0-dev.1" },
+                { "api": null, "error": { "code": "unsupported", "detail": { "needsKiln": ">=999" } } },
+                { "api": null, "error": { "code": "refused", "detail": { "stops": "Lamp" } } },
+            ]);
+            say_kiln(&mut list);
+            assert_eq!(list[0]["kiln"], "game");
+            assert!(list[1].get("kiln").is_some_and(Value::is_null));
+            assert!(list[2].get("kiln").is_none());
         }
 
         /// Only a mod the player did not see or left out is asked about. Groups of the plan that turn out to need each

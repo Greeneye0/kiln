@@ -413,7 +413,8 @@ list's right-click menu have Open folder for a server on this PC.
     pack and downloads what the Library lacks of its server part (`crucible_server_preview`; a client-only mod is never
     downloaded for a server): the pack, its creator, version and Crucible's checks, what goes on and what comes off
     the server (mods that change skill costs marked), the settings files it writes into `kiln/config` and its game
-    settings, then "I trust {creator}'s pack". Put on the server is Pack Studio's "Put on a server" flow
+    settings, the server's Kiln when it is too old for the pack (with **Update Kiln**; the pack stays off) or not known,
+    then "I trust {creator}'s pack". Put on the server is Pack Studio's "Put on a server" flow
     (`pages/servers/serverPackPut.tsx`, shared by both): the asks first (taking off a mod that changes skill costs,
     adding one that changes characters, replacing a copy put there by hand), a running server as one flow (stop, put
     on, start again, after "Stop {server} to put the pack on?"), then `crucible_server_put`: the server's mods become

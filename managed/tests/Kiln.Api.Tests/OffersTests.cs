@@ -105,7 +105,7 @@ public sealed class OffersTests : KilnTest
         Assert.All(Three, h => Assert.True(_w.Has(Prop, h)));
         Assert.Equal(OfferStatus.Active, As(mod, () => Offers.Status(new EntityId(Prop))));
         Assert.Equal((OfferSequences.Touch, OfferVerbs.Talk), _w.ReadRuntime(Prop));
-        Assert.Equal(32, _w.Entities[Prop][Offers.CheckPlayerInRange][0]);
+        Assert.Equal(36, _w.Entities[Prop][Offers.CheckPlayerInRange][0]);  // 32 m and the game's margin
         // another mod sees no offer of its own
         Assert.False(As(NewMod("b"), () => Offers.IsActive(new EntityId(Prop))));
     }

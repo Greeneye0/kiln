@@ -14,7 +14,9 @@ export type ChoiceName = "automatic" | "ask" | "stay";
 export interface Offer { kind: ModKind; id: string; name: string; from: LibraryRef; version: string; pageUrl: string | null }
 export interface Blocked {
   kind: ModKind; id: string; name: string; version: string | null; why: Why; message: string; api: string | null; pageUrl: string | null;
-  /** With `api`: where a Kiln that new can be had; null: nowhere yet. */
+  /** The versions of Kiln it asks for, when the game's Kiln is too old for them. */
+  needsKiln?: string;
+  /** With `api` or `needsKiln`: where a Kiln that new can be had; null: nowhere yet. */
   kiln?: "game" | "launcher" | null;
 }
 export interface PlanMod {
@@ -33,7 +35,8 @@ export interface Plan {
 }
 export interface ReadyMod { kind: ModKind; id: string; name: string; from: LibraryRef | null; to: LibraryRef; switchOn: boolean }
 export interface Ready { profile: ProfileId; created: string; group: string; mods: ReadyMod[]; notes: string[] }
-/** `mods`: the keys of its mods. A question (`conflict`) is about the one mod `error.detail.mod`. */
+/** `mods`: the keys of its mods. A question (`conflict`) is about the one mod `error.detail.mod`. `kiln`: it needs a
+ *  newer Kiln (`api`, or `error.detail.needsKiln`), and where that can be had; null: nowhere yet. */
 export interface Failed { group: string; names: string[]; mods: string[]; error: KilnError; api: string | null; kiln?: "game" | "launcher" | null }
 export interface Switched { profile: ProfileId; group: string; mods: ReadyMod[]; notes: string[]; notActivated: string[]; history: number }
 export type Outcome =

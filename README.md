@@ -36,8 +36,8 @@
 <td width="50%" valign="top">
 
 **One click to mod the game.** The launcher finds Enshrouded and sets Kiln up for you. Add a mod by dropping its zip on
-the launcher or with Nexus's **Mod Manager Download** button. Kiln tells you when a mod has an update, and the
-launcher keeps itself up to date.
+the launcher or with Nexus's **Mod Manager Download** button. Kiln tells you when a mod has an update
+([how to update](docs/kiln/launcher/catalog.md#updating-your-mods)), and the launcher keeps itself up to date.
 
 </td>
 <td width="50%" valign="top">

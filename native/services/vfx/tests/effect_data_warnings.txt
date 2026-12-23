@@ -1,0 +1,3 @@
+effect data: no room for 'more-spells:fire_burst' (5 KiB): the store's 512 KiB are taken by 148 effects that are all in use. Effects that need room are invisible. Most used by More Spells 377 KiB, War Horse 36 KiB
+effect data: no room for 'more-spells:lightning_bolt' (8 KiB): the store's 1216 KiB are taken by 283 effects that are all in use. Effects that need room are invisible. Most used by More Spells 377 KiB, Effect Room Test 245 KiB, War Horse 36 KiB, Ants 2 KiB and 1 more
+effect data: no room for 'a game effect 5f5f5f5f-0000-4000-8000-000000000001' (24 KiB): the store's 512 KiB are taken by 148 effects that are all in use. Effects that need room are invisible. Most used by More Spells 377 KiB, War Horse 36 KiB

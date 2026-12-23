@@ -102,7 +102,7 @@ function UpscalerGroup({ values, disabled, onSet, state, aside, files, running }
   return (
     <Group id="upscaler" items={["upscaler.choice", "upscaler.amd"]} hint={t("settings.rows.upscalerGroup")} more={moreBeyond(t("settings.rows.upscalerGroup"), t("settings.graphics.upscaler.hint"))} testId="upscaler-choice">
       <SettingRow id="upscaler.choice" htmlFor="gfx-upscaler"
-        control={<Select style={{ width: 240 }} id="gfx-upscaler" value={choice} disabled={disabled} onChange={(x) => onSet("graphics.upscaler", x)}
+        control={<Select id="gfx-upscaler" value={choice} disabled={disabled} onChange={(x) => onSet("graphics.upscaler", x)}
           options={UPSCALER_CHOICES.map((x) => ({ value: x, label: t(`settings.graphics.upscaler.choice.${x}`) }))} />} />
       {view.restart && (
         <Banner tone="warn">
@@ -111,7 +111,7 @@ function UpscalerGroup({ values, disabled, onSet, state, aside, files, running }
       )}
       {choice === "amd" && (
         <SettingRow id="upscaler.amd" htmlFor="gfx-amd-upscaler"
-          control={<Select style={{ width: 240 }} id="gfx-amd-upscaler" value={amd} disabled={disabled} onChange={(x) => onSet("graphics.amdUpscaler", x)}
+          control={<Select id="gfx-amd-upscaler" value={amd} disabled={disabled} onChange={(x) => onSet("graphics.amdUpscaler", x)}
             options={AMD_MODES.map((x) => ({ value: x, label: t(`settings.graphics.upscaler.amd.${x}`) }))} />} />
       )}
       {offer && (

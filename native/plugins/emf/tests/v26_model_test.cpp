@@ -388,7 +388,13 @@ static void test_offers() {
     std::memcpy(&seq, b.data() + 8, 4);
     std::memcpy(&verb, b.data() + 16, 4);
     CHECK(b.size() == 56 && seq == EMF_SEQUENCE_TOUCH && verb == EMF_VERB_OPEN && b[48] == 1 && b[47] == 0);
-    CHECK(offer_range_bytes(s)[0] == 10 && offer_range_bytes(OfferSpec{})[0] == 32);
+    // CheckPlayerInRange is the range and the game's margin, so a player who stands still at its edge counts
+    CHECK(offer_range_bytes(s)[0] == 14 && offer_range_bytes(OfferSpec{})[0] == 36);
+    OfferSpec far = s;
+    far.range_m = 251;
+    CHECK(offer_range_bytes(far)[0] == 255);
+    far.range_m = 255;
+    CHECK(offer_range_bytes(far)[0] == 255);
     CHECK(offer_verb(OfferSpec{}) == EMF_VERB_USE);
     // Lua 1.42 names this existing C sequence; it must reach the runtime component unchanged.
     o.sequence = EMF_SEQUENCE_CHEST;
@@ -442,6 +448,7 @@ static void test_offers() {
     svc.on_accept(W, 1, ev, sizeof ev);
     CHECK(accepted == 1 && who == 2);
     CHECK(svc.list().size() == 1);
+    CHECK(f.data[kCheckPlayerInRange] == std::vector<uint8_t>{14});
     // remove: the three parts come off
     CHECK(svc.remove(W, 1, 6000, "beastmaster", &why));
     CHECK(!svc.active(1, 6000, "beastmaster"));
@@ -456,6 +463,26 @@ static void test_offers() {
     f.entities.erase(6000);
     for (int i = 0; i < kOfferUpkeepSteps + 1; ++i) step();
     CHECK(!svc.active(1, 6000, "beastmaster"));
+    // two ranges the game's one byte cannot tell apart are two offers still: on a live one, and on one that comes back
+    f.entities.insert(6000);  // the id is a new entity's: it has nothing yet
+    f.comps.clear();
+    f.data.clear();
+    far.range_m = 252;
+    OfferSpec farther = far;
+    farther.range_m = 255;
+    CHECK(offer_range_bytes(far) == offer_range_bytes(farther));
+    CHECK(svc.offer(W, 1, 6000, far, "beastmaster", nullptr, &why));
+    step();
+    step();
+    CHECK(!svc.offer(W, 1, 6000, farther, "beastmaster", nullptr, &why) && why.find("remove it first") != std::string::npos);
+    CHECK(svc.offer(W, 1, 6000, far, "beastmaster", nullptr, &why));
+    const auto mine = f.data[kInteractionOfferRuntime];
+    f.data[kInteractionOfferRuntime] = std::vector<uint8_t>(56, 0);  // the game put its own there for a while
+    for (int i = 0; i < kOfferUpkeepSteps + 1; ++i) step();
+    CHECK(!svc.active(1, 6000, "beastmaster"));
+    f.data[kInteractionOfferRuntime] = mine;
+    CHECK(!svc.offer(W, 1, 6000, farther, "beastmaster", nullptr, &why));
+    CHECK(svc.offer(W, 1, 6000, far, "beastmaster", nullptr, &why) && svc.active(1, 6000, "beastmaster"));
     // a new session forgets everything
     f.entities.insert(6000);
     f.comps.clear(); f.data.clear(); // a new world contains none of the previous world's runtime parts

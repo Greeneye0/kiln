@@ -32,9 +32,11 @@ Vfx.PlayAt(Boom, position, parameters: new VfxParams().Set("color", new Color(40
 Vfx.PlayAt(Boom, position, lifetime: Vfx.UntilStopped);                         // a loop: runs until Stop
 Vfx.Preload(Boom);                                                              // its first real play won't start late
 ```
-- **Preload** keeps the VFX's textures in the game's effect texture pool for the session. While the mods' effect textures do not all fit that pool, Kiln
-  holds no reference, for this and for the effect blocks it preloads itself: the textures take turns, and an effect loads when it first plays (since
-  0.2.0-dev.33.28; [effect textures](../modding/vfx.md#effect-textures)).
+- **Preload** keeps the VFX loaded for the session while there is room for it; else it loads when it first plays. The effect blocks Kiln preloads itself
+  follow the same rule. Room is two things the game limits, both counted since 0.2.0-dev.33.28: its effect texture pool (while the mods' effect textures
+  do not all fit it, Kiln holds no reference, so that textures can take turns; [effect textures](../modding/vfx.md#effect-textures)), and its store for
+  effect data, which Kiln makes bigger by what the mods' effects bring ([effect data](../modding/vfx.md#effect-data)). Preloads of the game's own
+  effects count the same. Without mod effects the store stays as the game made it, and Kiln holds at most 128 KiB of it.
 - **Names.** VFX have none of their own. `VfxId.Game` takes a template that carries one (`VfxComponentResource.vfx`), a sequence that plays one (its first
   `VfxNotifierEvent`), or a GUID's text.
 - **Client:** any thread. The call returns a handle at once, and the game is called inside its next FxController update. With no world there is no controller:
@@ -125,8 +127,9 @@ normalized, a scale of 0 or less as 1, a non-finite offset as 0); `Info` answers
   unloaded reads `None` and null; another mod sees its effects stopped. `Info` and `State` work on any thread.
 
 `Vfx.IsPreloaded(vfx)` says kiln.vfx took a `Vfx.Preload` of it in this process. kiln.vfx takes each VFX's preload once and never
-releases it (it has no owner), so the answer is every mod's and stays true after the mod that asked unloads. A request kiln.vfx
-didn't take reads false: it couldn't reach the game, or 256 VFX already waited for the game's VFX system to be ready (since 1.0
+releases it (it has no owner), so the answer is every mod's and stays true after the mod that asked unloads. It doesn't say that
+the VFX is loaded: one there is no room for (above) loads when it first plays, and reads true too. A request kiln.vfx
+didn't take reads false: it couldn't reach the game, or 2,048 VFX already waited for the game's VFX system to be ready (since 1.0
 kiln.vfx says so with `KILN_ERR_BUFFER_TOO_SMALL`; before, it answered `KILN_OK` and dropped the request). A VFX the game doesn't
 have is ignored at the next update, as a play of it is (`Vfx.IsKnown` says whether the game has it). False on a server, for a
 game name not resolved yet (the preload waits for it), and for a late call from a mod that has unloaded. Any thread.

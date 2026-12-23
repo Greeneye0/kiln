@@ -1233,6 +1233,7 @@ pub struct Finding {
     /// `missing-content` (0.2.0-dev.33.23: a world was loaded without things from mods it was saved with),
     /// `creature-room-low` (0.2.0-dev.33.28: hardly any room left for mods' creature templates or action sequences),
     /// `effect-textures-full` (0.2.0-dev.33.28: the game had no room for an effect's texture, so effects are invisible),
+    /// `effect-data-full` (0.2.0-dev.33.28: the game had no room for an effect's data, so effects are invisible),
     /// `mod-failed`, `hosted-mods`, `hosted-off`, `crash`, `profile-invalid`, `newer-mods`, `mod-built-for-older-game`, `no-game`,
     /// `sf-profile-missing`, `sf-startup-failed`, `sf-startup-skipped`,
     /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`, `auto-loot-double`,
@@ -4509,6 +4510,9 @@ pub fn build(input: &ReportInput) -> Report {
         cx.find(&f.id, f.level, f.text);
     }
     if let Some(f) = kiln_text.as_deref().and_then(crate::doctor::effect_textures::report_finding) {
+        cx.find(&f.id, f.level, f.text);
+    }
+    if let Some(f) = kiln_text.as_deref().and_then(crate::doctor::effect_data::report_finding) {
         cx.find(&f.id, f.level, f.text);
     }
     if !facts.running && install.as_ref().is_none_or(|i| i.kind == GameKind::Client) {

@@ -328,6 +328,10 @@
           "members": 3
         },
         {
+          "name": "npcai.sight",
+          "members": 1
+        },
+        {
           "name": "routines.anchors",
           "members": 3
         },
@@ -501,7 +505,7 @@
         },
         {
           "name": "build.transactions",
-          "members": 2
+          "members": 3
         },
         {
           "name": "build.water",
@@ -513,7 +517,7 @@
         },
         {
           "name": "kiln.build",
-          "members": 49
+          "members": 53
         },
         {
           "name": "queries.water_lakes",
@@ -553,7 +557,7 @@
         },
         {
           "name": "camera.service",
-          "members": 3
+          "members": 4
         }
       ],
       "samples": [
@@ -681,7 +685,7 @@
         },
         {
           "name": "combat.max_health",
-          "members": 3
+          "members": 4
         },
         {
           "name": "combat.pvp",
@@ -846,7 +850,7 @@
         },
         {
           "name": "kiln.creatures",
-          "members": 75
+          "members": 73
         },
         {
           "name": "kiln.gamedata",
@@ -1046,7 +1050,7 @@
         },
         {
           "name": "items.costs.exact",
-          "members": 3
+          "members": 4
         },
         {
           "name": "items.costs.wear",
@@ -1340,11 +1344,11 @@
         },
         {
           "name": "pets.records",
-          "members": 9
+          "members": 10
         },
         {
           "name": "pets.summon",
-          "members": 2
+          "members": 4
         }
       ],
       "samples": [
@@ -1483,6 +1487,10 @@
       ],
       "capabilities": [
         {
+          "name": "queries.cells",
+          "members": 2
+        },
+        {
           "name": "queries.crops",
           "members": 3
         },
@@ -1507,7 +1515,15 @@
           "members": 3
         },
         {
+          "name": "queries.playable_bounds",
+          "members": 1
+        },
+        {
           "name": "queries.reachability",
+          "members": 1
+        },
+        {
+          "name": "queries.shroud",
           "members": 1
         },
         {
@@ -2292,6 +2308,10 @@
         {
           "name": "visuals.held_glow",
           "members": 2
+        },
+        {
+          "name": "visuals.model_colors",
+          "members": 1
         },
         {
           "name": "visuals.model_ref",

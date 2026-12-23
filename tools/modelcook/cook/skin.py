@@ -6,6 +6,7 @@ slots 0. `skinningMap` holds a u16 skeleton joint per model joint, in ascending 
 the client multiplies each by the joint's chained pose and the skeleton's `skinToJointMatrices` entry, so a joint's bind matrix is the inverse of that entry.
 """
 import re
+import struct
 import sys
 from pathlib import Path
 
@@ -32,6 +33,9 @@ BIND_TOLERANCE = 2e-3  # of a matrix element: metres for a position, about that 
 DROPPED_WEIGHT_ERROR = 0.10  # a vertex that loses more than this to the 4-influence limit would visibly change shape
 DROPPED_WEIGHT_WARN = 0.01
 ACTIVE_BLEND_SHAPES = 4  # the client applies at most this many at once to an instance, and none with more raised (client 0xf6de0)
+
+
+_STREAM = struct.Struct("<8B")
 
 
 class SkinError(Exception):
@@ -143,7 +147,21 @@ def encode_stream(influences, model_index):
 
 def decode_stream(data):
     """The stream back to [[(model joint, u8 weight)], ...], weights above 0 only."""
-    return [[(data[v + s], data[v + 4 + s]) for s in range(MAX_INFLUENCES) if data[v + 4 + s]] for v in range(0, len(data), 8)]
+    if len(data) % 8:  # cut short: fails on the last vertex, as ever
+        return [[(data[v + s], data[v + 4 + s]) for s in range(MAX_INFLUENCES) if data[v + 4 + s]] for v in range(0, len(data), 8)]
+    out = []
+    for a, b, c, d, e, f, g, h in _STREAM.iter_unpack(data):
+        v = []
+        if e:
+            v.append((a, e))
+        if f:
+            v.append((b, f))
+        if g:
+            v.append((c, g))
+        if h:
+            v.append((d, h))
+        out.append(v)
+    return out
 
 
 def _used_slots(prim):
@@ -220,15 +238,21 @@ def bind(doc, target):
         bad = None
         over, worst = 0, 0.0
         out = []
+        seen = {}  # many vertices weigh alike (every one of a rigid part does): worked out once, the lists are read only
         for v, pairs in enumerate(weights):
-            reduced, lost = reduce_influences(pairs)
+            key = tuple(pairs)
+            got = seen.get(key)
+            if got is None:
+                reduced, lost = reduce_influences(pairs)
+                got = seen[key] = (None if reduced is None else quantize(reduced), lost)
+            reduced, lost = got
             if reduced is None:
                 bad = v
                 break
             if lost > 0:
                 over += 1
                 worst = max(worst, lost)
-            out.append(quantize(reduced))
+            out.append(reduced)
         if bad is not None:
             raise SkinError(f"{where}: vertex {bad} has no weight, so it would collapse to the origin. Weight every vertex")
         if worst > DROPPED_WEIGHT_ERROR:

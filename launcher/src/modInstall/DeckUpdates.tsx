@@ -6,11 +6,10 @@ import { whenSettled } from "../deck/settle";
 import { DeckButton, Dialog, HoldButton, Row, Word } from "../deck/ui";
 import type { DeckAction } from "../deck/layers";
 import { useT, type TFunction } from "../i18n";
-import { checkModUpdates, statusOf, useModUpdates } from "../shell/modUpdates";
-import { toast } from "../ui";
+import { statusOf, useModUpdates } from "../shell/modUpdates";
 import { keyOf } from "./api";
 import { BlockedActions } from "./BlockedActions";
-import { cancelWaiting, manage, openWindow, goBack, setChoice, updateOne, useModInstallStore } from "./flows";
+import { acceptSource, cancelWaiting, manage, openWindow, goBack, setChoice, updateOne, useModInstallStore } from "./flows";
 import { updateLabel, rowSays } from "./RowUpdate";
 import { useAutomaticSettings } from "./Settings";
 import type { ModInstall, RowMod } from "./useModInstall";
@@ -83,14 +82,12 @@ export function DeckModUpdate({ mi, mod }: { mi: ModInstall | null; mod: RowMod 
   const never = mi.neverAutomatic(mod);
   const why = choice !== "automatic" ? "" : never ? waitingSentence(t, { rules: [never] }) : waits && mi.data.choices.automatic ? waitingSentence(t, waits) : "";
   const blocked = state?.is === "blocked" && !QUIET.includes(state.blocked.why) && !(state.blocked.why === "pinned" && pack) ? state.blocked : null;
-  // the update source moved: the desktop asks about it in the mod's menu, which the Deck does not have
+  // the update source moved: its new place, and the button that says yes to it (the desktop: RowUpdate.tsx NewSource)
   const moved = blocked?.why === "not-checked" && mi.sourceMoved(mod) ? statusOf(report.data, kind, mod.id)?.source : undefined;
   const accept = () => {
     if (accepting.current) return;
     accepting.current = true;
-    void checkModUpdates(qc, { source: { action: "confirm", kind, id: mod.id } })
-      .then(() => toast.ok(t("shell.modUpdates.sourceAccepted")), (e) => toast.error(e))
-      .finally(() => { accepting.current = false; });
+    void acceptSource(qc, kind, mod.id).finally(() => { accepting.current = false; });
   };
   const choices = [
     { id: "automatic", label: t("modInstall.choice.automatic") },

@@ -4,6 +4,7 @@
 
 use super::sign::testing::Signer;
 use super::*;
+use crate::modpack::pack::kiln_takes;
 use crate::net::{Response, WireRequest};
 use crate::task::NoProgress;
 use std::sync::Mutex;
@@ -400,6 +401,32 @@ fn creator(t: &Tmp) -> (DataDirs, String) {
     let p = crate::profile::create(&dirs, "Ember run", None).unwrap();
     add_mods(&dirs, &p.id, &t.0, &["alpha", "beta"]);
     (dirs, p.id)
+}
+
+/// A pack's `kiln` range is read as a mod's is, by this Kiln too: a range without a beta or dev build takes those of its
+/// release.
+#[test]
+fn a_packs_kiln_range_takes_the_betas_of_its_release() {
+    let own = crate::semver::SemVersion::parse(crate::VERSION).unwrap().release().to_string();
+    let fit = |range: Option<&str>| {
+        let mut index = serde_json::json!({"format": 2, "kind": "pack", "id": "night", "name": "Night", "version": "1.0.0", "mods": []});
+        if let Some(range) = range {
+            index["kiln"] = range.into();
+        }
+        kiln_fit(&serde_json::from_value(index).unwrap())
+    };
+    assert_eq!(fit(Some(&format!(">={own}"))), KilnFit { needs: Some(format!(">={own}")), ok: true }, "this is Kiln {}", crate::VERSION);
+    assert!(fit(None).ok && fit(Some(crate::VERSION)).ok && !fit(Some(">=999")).ok && !fit(Some("<0.1")).ok);
+    for (range, kiln, ok) in [
+        (">=1.0", "1.0.0-beta.1", true),
+        ("^1", "1.0.0-beta.1", true),
+        (">=1.0.0-beta.1", "1.0.0", true),
+        (">=1.0.0-beta.2", "1.0.0-beta.1", false),
+        (">=1.0", "0.2.0-dev.33.28", false),
+        ("<1.0", "1.0.0-beta.1", false),
+    ] {
+        assert_eq!(kiln_takes(range, kiln), ok, "{range} on {kiln}");
+    }
 }
 
 #[test]
@@ -1307,6 +1334,15 @@ fn the_creator_opening_their_own_pack_is_offered_their_own_profile() {
     assert!(up.backup.starts_with(a.backups()));
     assert!(pack::instance(&a, &pid).unwrap().is_none(), "still the pack's own profile, no copy");
     assert!(preview(&a, &c, &r1.pack.code, None).unwrap().0.own.unwrap().differs.is_empty());
+    // a version for a newer Kiln: said before the profile is copied or changed
+    let range = |kiln: Value| fake.s.lock().unwrap().versions.get_mut(&p.version.id).unwrap().2["kiln"] = kiln;
+    let (was, copies) = (crate::profile::get(&a, &pid).unwrap(), std::fs::read_dir(up.backup.parent().unwrap()).unwrap().count());
+    range(">=999".into());
+    let e = own_update(&a, &c, "ember-run", &p.version.id, &mut NoProgress).unwrap_err();
+    assert_eq!((e.code, e.message.as_str()), (ErrorCode::Unsupported, "This pack needs Kiln >=999. Update Kiln first."));
+    assert_eq!(crate::profile::get(&a, &pid).unwrap(), was);
+    assert_eq!(std::fs::read_dir(up.backup.parent().unwrap()).unwrap().count(), copies);
+    range(format!(">={}", crate::VERSION).into());
     // only a version of this pack, only into its own Studio source
     let other = DataDirs::at(t.0.join("other"));
     let op = crate::profile::create(&other, "Ember run", None).unwrap();
@@ -1405,6 +1441,48 @@ fn loaded_friend<'a>(t: &Tmp, fake: &'a Fake, ep: &'a Endpoints, more: &[&str]) 
 
 fn game_profile(g: &GameInstall) -> String {
     std::fs::read_to_string(g.path.join("kiln").join("profile.json")).unwrap()
+}
+
+/// A pack version for a Kiln this one is not: the update says so in the words an install uses, before anything is
+/// downloaded or changed, with the game closed and while it runs; what lists the update and what plans it name the range.
+#[test]
+fn an_update_that_needs_a_newer_kiln_leaves_the_pack_as_it_is() {
+    let t = tmp("upkiln");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (b, cb, pid, g, vid) = loaded_friend(&t, &fake, &ep, &[]);
+    fake.s.lock().unwrap().versions.get_mut(&vid).unwrap().2["kiln"] = ">=999".into();
+    let state = || (serde_json::to_value(crate::profile::get(&b, &pid).unwrap()).unwrap(), pack::instance(&b, &pid).unwrap().unwrap().version,
+        crate::library::list(&b, None).unwrap().iter().map(|e| e.versions.len()).sum::<usize>(), game_profile(&g));
+    let (before, downloads) = (state(), mod_downloads(&fake).len());
+
+    let words = "This pack needs Kiln >=999. Update Kiln first.";
+    let req = UpdateRequest { profile: pid.clone(), version_id: vid.clone(), consent: true, ..Default::default() };
+    let install = InstallRequest { target: vid.clone(), consent: true, play: Some(false), ..Default::default() };
+    for (what, e) in [
+        ("update", update(&b, &cb, &req, &mut NoProgress).err()),
+        ("update_now", update_now(&b, &cb, &req, &mut |_| Ok(false), &mut NoProgress).err()),
+        ("update_now, the game runs", update_now(&b, &cb, &req, &mut |_| Ok(true), &mut NoProgress).err()),
+    ] {
+        let e = e.unwrap_or_else(|| panic!("{what} went in"));
+        assert_eq!((e.code, e.message.as_str()), (ErrorCode::Unsupported, words), "{what}");
+    }
+    assert_eq!(mod_downloads(&fake).len(), downloads, "no mod was downloaded");
+    assert_eq!(state(), before, "the pack is as it was");
+    assert!(pack::queued(&b).unwrap().is_empty(), "nothing waits for the next Play");
+    assert_eq!(install_error(&b, &cb, &install), words);
+
+    let fit = serde_json::json!({ "needs": ">=999", "ok": false });
+    assert_eq!(serde_json::to_value(updates(&b, &cb).unwrap()).unwrap()[0]["kiln"], fit);
+    assert_eq!(serde_json::to_value(update_plan(&b, &cb, &pid, &mut NoProgress).unwrap()).unwrap()["plan"]["kiln"], fit);
+
+    // the same version for this Kiln goes in
+    fake.s.lock().unwrap().versions.get_mut(&vid).unwrap().2["kiln"] = format!(">={}", crate::VERSION).into();
+    assert_eq!(update(&b, &cb, &req, &mut NoProgress).unwrap().instance.version, "1.0.1");
+}
+
+fn install_error(dirs: &DataDirs, c: &Crucible, req: &InstallRequest) -> String {
+    install(dirs, c, None, req, None, false, &mut NoProgress).unwrap_err().message
 }
 
 /// (owner 12-06) Update with the game closed: the screen downloads no mod, Update downloads only the new one (the

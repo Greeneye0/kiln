@@ -4,6 +4,7 @@
 // and its confirmation without forcing them to disk. The player's case: 5 bundles, nothing changed, two stagings per
 // autosave (the save request's, then the snapshot staging at the next Post): no forced write, no file inside Post, and a
 // crash at any point still finds the generation that matches the world file (a power loss: one with the same bundles).
+using System.Diagnostics;
 using System.Reflection;
 using Xunit;
 using static Kiln.InstanceHarness;
@@ -264,10 +265,12 @@ public sealed class StageWriteTests : IDisposable
         _h.WriteCurrentWorld(1);
         var backend = Backend.Current;
         var slow = WorldStore.SlowMs;
+        var slowOp = DiskTime.SlowOpMs;
         var log = new Capture();
         try
         {
             Backend.Current = log;
+            DiskTime.SlowOpMs = double.MaxValue;   // no line names its slowest operation, however busy the disk is
             WorldStore.SlowMs = double.MaxValue;                                 // fast: Debug, as before
             FiveBundles(1);
             Store.Stage(1, SaveReason.Autosave, late: false);
@@ -332,6 +335,7 @@ public sealed class StageWriteTests : IDisposable
         {
             Backend.Current = backend;
             WorldStore.SlowMs = slow;
+            DiskTime.SlowOpMs = slowOp;
         }
     }
 
@@ -344,20 +348,23 @@ public sealed class StageWriteTests : IDisposable
         var backend = Backend.Current;
         var oldHook = WorldStore.IoHook;
         var slowOp = DiskTime.SlowOpMs;
+        var clock = DiskTime.Clock;
         var log = new Capture();
         try
         {
             Backend.Current = log;
             FiveBundles(1);
             DiskTime.SlowOpMs = 250;
+            var time = 0L;                         // the file operations' clock: only the slow rename turns it
+            DiskTime.Clock = () => time;
             var renames = 0;
-            WorldStore.IoHook = op => { if (op == "rename" && ++renames == 6) Thread.Sleep(500); };  // the 6th: the pending manifest, slower than ordinary disk I/O
+            WorldStore.IoHook = op => { if (op == "rename" && ++renames == 6) time += Stopwatch.Frequency / 2; };  // the 6th: the pending manifest, 0.5 s
             Store.Stage(1, SaveReason.Autosave, late: false);
             WorldStore.IoHook = oldHook;
             Store.Commit(1, 1001, SaveReason.Autosave);
             Written();
             var staged = log.Single("Kiln.Saves: staged mod data generation 1 ");
-            Assert.Matches(@"; \d+\.\d ms else; slowest: renaming 0000000001\.pending\.json, \d+\.\d\d s\)$", staged.Text);
+            Assert.Matches(@"; \d+\.\d ms else; slowest: renaming 0000000001\.pending\.json, 0\.50 s\)$", staged.Text);
             var confirmed = log.Single("Kiln.Saves: confirmed mod data generation 1 ");
             Assert.DoesNotContain("slowest", confirmed.Text);                     // nothing over the threshold there
             var blob = WorldStore.BlobPath(_h.Root, new string('3', 64));
@@ -371,6 +378,7 @@ public sealed class StageWriteTests : IDisposable
             Backend.Current = backend;
             WorldStore.IoHook = oldHook;
             DiskTime.SlowOpMs = slowOp;
+            DiskTime.Clock = clock;
         }
     }
 

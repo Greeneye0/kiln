@@ -80,9 +80,10 @@
 //! | [`buildpacks`] | data-only build packs (since 0.2.0-dev.32.15): read the index on frostdev.io, install a game build's pack (`zip`), remove withdrawn ones |
 //! | [`publish`] | `kiln publish`: the artifact policy and audit of a mod zip (`zip`) |
 //! | [`release_binding`] | `kiln-release.json`: which mod, version and zip a release holds |
-//! | [`updates`] | update checks for installed mods: source receipts, one status per mod from every provider; a notice and a link, never a download |
+//! | [`updates`] | update checks for installed mods: source receipts, one status per mod from every provider (a check only reads); with `mod-updates`, installing what it found |
 //! | [`vendor`] | vendor upscaler files the player asks the launcher for (AMD FSR, Intel XeSS): the shipped manifest with its pins and licences, downloads checked by size and SHA-256, `<game>/kiln/vendor/`, removal |
 //! | [`community`] | the launcher's optional Discord features: the relay client, the session key, sign-in, the public post of a report, known problems, testers, Rich Presence |
+//! | [`usage_counts`] | after a game, which of Kiln's own hooks, game functions, registries, events and API areas the loaded mods' code names: the only words of the launcher's usage message |
 
 pub mod error;
 pub mod task;
@@ -220,6 +221,8 @@ pub mod lint;
 // the online catalog on Nexus Mods (network calls need feature `http`)
 pub mod nexus;
 pub mod net;
+// what the launcher sends after a game: which of Kiln's own names the loaded mods use
+pub mod usage_counts;
 // one file whose size and SHA-256 are known beforehand, fetched into a folder (vendor files, the launcher's runtime)
 pub mod fetch;
 // the runtime a launcher is paired with: the smaller form it is downloaded in, and the pin that names it

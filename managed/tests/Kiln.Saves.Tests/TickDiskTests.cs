@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Issue #39, after dev.29: on a hard drive the save path's file work still held the server's tick for seconds. The player's
 // dev.29 log: a confirmation in Pre of 3955.7 ms (pruning 3167.6 ms), one of 4620.6 ms with nothing forced to disk and
-// nearly all of it not itemised, a save request's staging of 3425.4 ms. These tests slow every file operation of the save
-// path down (WorldStore.IoHook) and check that the tick thread's calls (the game's save request, the snapshot staging in
-// Post, the confirmation in Pre) touch no file and return at once, and that the files are still there, in the same order,
-// for the game's world write and for the next start.
-using System.Diagnostics;
+// nearly all of it not itemised, a save request's staging of 3425.4 ms. These tests stop the disk under the writer's file
+// operations (WorldStore.IoHook) and check that the tick thread's calls (the game's save request, the snapshot staging in
+// Post, the confirmation in Pre) touch no file and return while it does not answer, and that the files are still there, in
+// the same order, for the game's world write and for the next start.
 using System.Reflection;
 using Xunit;
 using static Kiln.InstanceHarness;
@@ -15,16 +14,18 @@ namespace Kiln;
 [Collection("instance data")]
 public sealed class TickDiskTests : IDisposable
 {
-    private const int SlowMs = 400;                         // every file operation, on whatever thread does it
-    private static readonly TimeSpan Bound = TimeSpan.FromMilliseconds(SlowMs / 2);   // a tick-thread call: under one of them
+    private static readonly TimeSpan Hang = TimeSpan.FromSeconds(30);   // the stopped disk answers after all: only a hang
     private static readonly TimeSpan Writer = TimeSpan.FromSeconds(60);
 
     private readonly InstanceHarness _h = new();
     private readonly List<(string Op, int Thread)> _ops = [];
     private readonly Action<string>? _hook = WorldStore.IoHook;
+    private readonly ManualResetEventSlim _disk = new(true);   // set: the disk answers
+    private volatile bool _gaveUp;                             // it was waited for until Hang ran out
 
     public void Dispose()
     {
+        _disk.Set();
         WorldStore.IoHook = _hook;
         _h.Dispose();
     }
@@ -45,29 +46,33 @@ public sealed class TickDiskTests : IDisposable
         typeof(SavesRuntime).GetMethod("Dispatch", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null,
             [new SavesNative.Event { Kind = kind, Seq = seq, Revision = revision, SaveSeq = saveSeq, WorldUnix = unix, Reason = (uint)SaveReason.Autosave }]);
 
-    /// <summary>Every file operation of the save path takes <see cref="SlowMs"/> (only those whose name passes
-    /// <paramref name="which"/>), and is recorded with the thread that did it.</summary>
-    private void SlowDisk(Func<string, bool>? which = null) =>
+    /// <summary>The disk stops: a file operation off this thread (only those whose name passes <paramref name="which"/>) does
+    /// not return until <see cref="DiskAnswers"/>. Every operation is recorded with the thread that did it.</summary>
+    private void StoppedDisk(Func<string, bool>? which = null)
+    {
+        _disk.Reset();
+        var tick = Environment.CurrentManagedThreadId;
         WorldStore.IoHook = op =>
         {
             lock (_ops) _ops.Add((op, Environment.CurrentManagedThreadId));
-            if (which == null || which(op)) Thread.Sleep(SlowMs);
+            if ((which == null || which(op)) && Environment.CurrentManagedThreadId != tick && !_disk.Wait(Hang)) _gaveUp = true;
         };
+    }
 
-    private void FastDisk() => WorldStore.IoHook = _hook;
+    private void DiskAnswers() => _disk.Set();
 
-    /// <summary>One tick-thread call: it returns within <see cref="Bound"/> and does no file operation on this thread.</summary>
+    private void DiskAsBefore() => WorldStore.IoHook = _hook;
+
+    /// <summary>One tick-thread call: it does no file operation on this thread and does not wait for the stopped disk.</summary>
     private void OnTheTick(string what, Action call)
     {
         int before;
         lock (_ops) before = _ops.Count;
-        var sw = Stopwatch.StartNew();
         call();
-        var ms = sw.Elapsed.TotalMilliseconds;
         string[] here;
         lock (_ops) here = _ops.Skip(before).Where(o => o.Thread == Environment.CurrentManagedThreadId).Select(o => o.Op).ToArray();
-        Assert.True(here.Length == 0, $"{what}: {here.Length} file operation(s) on the tick thread ({string.Join(", ", here)}), {ms:F0} ms");
-        Assert.True(sw.Elapsed < Bound, $"{what} held the tick thread {ms:F0} ms (each file operation takes {SlowMs} ms)");
+        Assert.True(here.Length == 0, $"{what}: {here.Length} file operation(s) on the tick thread ({string.Join(", ", here)})");
+        Assert.False(_gaveUp, $"{what} waited for the disk");
     }
 
     /// <summary>The first save of the session, at full speed: generation 1 confirmed, the code paths warm.</summary>
@@ -87,16 +92,20 @@ public sealed class TickDiskTests : IDisposable
         using var native = new FakeSavesTable();
         FirstSave();
         Store.GetBundleRaw("world/mod-2", "mod-2").Keys["state"].Json = "{\"v\":20}";   // a new blob and a forced manifest
-        SlowDisk();
+        StoppedDisk();
         OnTheTick("the save request's staging", () => Dispatch(SavesNative.EvSaving, 200, 2));
         Store.GetBundleRaw("world/mod-3", "mod-3").Keys["state"].Json = "{\"v\":30}";   // the last simulation step changed it
         OnTheTick("the snapshot staging (Post)", () => Dispatch(SavesNative.EvSnapshot, 201, 2, saveSeq: 200));
         // The game's Save2Thread writes the world file only once the generation's pending manifest is on disk.
+        Assert.Throws<TimeoutException>(() => FakeSavesTable.WaitLikeTheWorldWrite(TimeSpan.Zero));
+        DiskAnswers();
         FakeSavesTable.WaitLikeTheWorldWrite(Writer);
         Assert.True(File.Exists(Pending(2)));
+        StoppedDisk();
         OnTheTick("the confirmation (Pre)", () => Dispatch(SavesNative.EvWritten, 202, 2, saveSeq: 200, unix: 1002));
-        Written();                                                                       // the writer, on the slow disk
-        FastDisk();
+        DiskAnswers();
+        Written();                                                                       // the writer's files
+        DiskAsBefore();
         Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld()));   // a new process finds generation 2 confirmed
         Assert.Equal(20, Value(2));
         Assert.Equal(30, Value(3));
@@ -110,14 +119,17 @@ public sealed class TickDiskTests : IDisposable
         // The player's 4620.6 ms: "bundles as in generation 1776: not forced to disk", 0.0 ms forcing, 0.4 ms renaming.
         using var native = new FakeSavesTable();
         FirstSave();
-        SlowDisk(op => op != "flush");
+        StoppedDisk();
         OnTheTick("the save request's staging", () => Dispatch(SavesNative.EvSaving, 200, 2));
         OnTheTick("the snapshot staging (Post)", () => Dispatch(SavesNative.EvSnapshot, 201, 2, saveSeq: 200));
+        DiskAnswers();
         FakeSavesTable.WaitLikeTheWorldWrite(Writer);
         Assert.True(File.Exists(Pending(2)));
+        StoppedDisk();
         OnTheTick("the confirmation (Pre)", () => Dispatch(SavesNative.EvWritten, 202, 2, saveSeq: 200, unix: 1002));
-        Written();                                                                       // the writer, on the slow disk
-        FastDisk();
+        DiskAnswers();
+        Written();                                                                       // the writer's files
+        DiskAsBefore();
         Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld()));
         Assert.Equal(1, Value(0));
         Assert.Equal(5, Value(4));
@@ -135,10 +147,11 @@ public sealed class TickDiskTests : IDisposable
         Dispatch(SavesNative.EvSnapshot, 201, 2, saveSeq: 200);
         FakeSavesTable.WaitLikeTheWorldWrite(Writer);
         _h.WriteCurrentWorld(2);
-        SlowDisk(op => op is "list" or "read" or "delete");
+        StoppedDisk(op => op is "list" or "read" or "delete");
         OnTheTick("the confirmation that prunes (Pre)", () => Dispatch(SavesNative.EvWritten, 202, 2, saveSeq: 200, unix: 1002));
+        DiskAnswers();
         Written();
-        FastDisk();
+        DiskAsBefore();
         Assert.Equal(DataMatch.Exact, _h.Restart(2, new FakeInstanceWorld()));
         lock (_ops) Assert.Contains(_ops, o => o.Op == "list" && o.Thread != Environment.CurrentManagedThreadId);   // it did prune
     }

@@ -83,7 +83,7 @@ from pathlib import Path
 
 from kfc.archive import ResourceKey
 
-from . import cookpaths as CP, features as FT, material as MB, physics as PH, shared as SH, steps as S, worn as W
+from . import cookpaths as CP, features as FT, material as MB, physics as PH, pool, reuse as RU, shared as SH, steps as S, worn as W
 
 OPS = ("model", "visual", "worn")
 TOOL = "modelcook"
@@ -497,7 +497,73 @@ def _json_list(file, key):
         return []
 
 
-def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
+def _mesh_bytes(jobs):
+    """{glTF file the model steps read: the bytes of numbers in it}, wherever they are kept (in it, or in a .bin beside it), without its pictures: what
+    says whether helpers are worth starting, and how much memory one needs."""
+    sizes, numbers = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}, {5120: 1, 5121: 1, 5122: 2, 5123: 2}
+    out = {}
+    for f in dict.fromkeys(f for args, _, _ in jobs for f in args[0]):
+        try:
+            size = os.path.getsize(f)
+            with open(f, "rb") as r:
+                head = r.read(20)
+                if head[:4] != b"glTF" and size > 8 << 20:  # its numbers are written out in it: not worth reading twice
+                    out[f] = size
+                    continue
+                doc = json.loads(r.read(int.from_bytes(head[12:16], "little")) if head[:4] == b"glTF" else head + r.read())
+            out[f] = sum(a["count"] * sizes.get(a["type"], 1) * numbers.get(a["componentType"], 4) for a in doc.get("accessors", []))
+        except Exception:  # not there, or no glTF: the step that reads it says so
+            out[f] = 0
+    return out
+
+
+def _transparent(material, material_map, own):
+    """Which of a model step's materials are transparent blocks of the mod, () when none is: those surfaces get vertex data of another format, so what
+    this gives is part of what the mesh follows from (shared.mesh_key)."""
+    def clear(name):
+        block = own["blocks"].get(name, (None,))[0] if own else None
+        return isinstance(block, dict) and MB.effect_of(block) == "Grid"
+
+    named = {key: clear(name) for key, name in material_map.items()}
+    rest = clear(material)
+    return (rest, tuple(sorted(key for key, value in named.items() if value != rest))) if rest or any(named.values()) else ()
+
+
+def _make_models(k, t, plan, jobs, say, sources):
+    """The plan's steps in order, each with what it made: (step of the plan, (files, entries, report) or None for a step that makes nothing here).
+    Model steps of one mesh share it (cook/reuse.py), and with --jobs they are made side by side (cook/pool.py); which makes no difference to the result.
+    sources: a set that takes the files beside the glTFs that were read (steps.model)."""
+    models = [x["model"] for x in plan if "model" in x]
+    shared = RU.Shared(mesh for _, _, mesh in models)
+    farm = pool.start_models(k, t, models, jobs, _mesh_bytes(models)) if models and jobs != 1 else None
+    n = 0
+    try:
+        for step in plan:
+            if "model" in step:
+                args, kwargs, mesh = step["model"]
+                if say and len(models) > 1:
+                    say(f"modelcook: model {n + 1} of {len(models)}")
+                made = farm.result(n) if farm else None
+                if made is None:
+                    made = S.model(k, t, *args, shared=shared, mesh=mesh, sources=sources, **kwargs)
+                else:
+                    *made, read = made
+                    sources |= read
+                shared.used(mesh)
+                n += 1
+                yield step, made
+            elif "visual" in step:
+                args, kwargs = step["visual"]
+                yield step, S.visual(k, t, *args, **kwargs)
+            else:
+                yield step, None
+    finally:
+        if farm:
+            farm.close()
+
+
+def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, say=None):
+    """Cooks a recipe. jobs: how many model steps may be made side by side (cook/pool.py): 1 none, 0 as the machine carries. say: takes one line of progress."""
     p = Path(path).absolute()  # cookpaths puts a relative path on the recipe's folder
     doc = load(p, given)
     out_dir(p, doc)
@@ -580,69 +646,93 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
         # Boot accepts a replacement only under an original material key.
         return k.has(ResourceKey(guid, t.get("keen::RenderMaterialResource")["hash"], 0))
 
-    for i, st in steps:
-        op = st["op"]
-        try:
-            deferred = AB.body_step(p, st, body_specs) if AB is not None else False
-        except AB.BlocksError as error:
-            raise RecipeError(f"step {i} ({op}): {error}") from error
-        base_id = st.get("base")
-        if base_id not in inputs and not (op == "model" and base_id is None):
-            raise RecipeError(f"step {i} ({op}): base {base_id!r} is not an input")
-        want = {"model": "keen::RenderModel", "visual": "keen::ecs::TemplateResource"}[op]
-        if base_id is not None and inputs[base_id]["type"] != want:
-            raise RecipeError(f"step {i} ({op}): base {base_id} is a {inputs[base_id]['type']}, needs {want}")
-        if op == "model":
-            gl = [str(base_dir / st["gltf"])] + [str(base_dir / x) for x in st.get("lods", [])]
-            model_file = model_key(base_dir, st["gltf"], mod_dir)  # the step's own name for it (a loop below takes "key")
-            if physics.get(model_file) is not None:
-                with_physics.add(model_file)
-            mm = {n: _resolve(g, inputs) for n, g in st.get("materialMap", {}).items()}
-            material = _resolve(st.get("material"), inputs)
-            from_gltf = []
-            if _names_blocks(st) and own is None:
-                try:
-                    own = {"mod": MB.mod_id(doc, mod_dir),
-                           "blocks": MB.read_blocks(mod_dir, gltf_files, resolve_replacement=None if server else resolve_replacement)}
-                except MB.MaterialError as e:
-                    raise RecipeError(f"step {i} (model): {e}") from e
-            if i in gltf_maps:
-                names, from_gltf = gltf_maps[i]
-                for key, name in names.items():
-                    mm.setdefault(key, name)
-            if server and op in CLIENT_ONLY_OPS:
-                # no model is made here, and its entries in assets.json are still the ones a client's cook writes: the manifest is one file for both sides
-                stem = _stem_of(st)
-                for ext in ("bin", "blob"):  # the names its entries carry: checked like the files a client's cook writes
-                    _checked(p, CP.cooked, base_dir / f"{out}/{stem}.{ext}", f"the output {out}/{stem}.{ext} of step {i}")
-                guid, mode = S.model_identity(_model_guid(doc, st, inputs, p), inputs[base_id]["guid"] if base_id else None, st.get("mode"))
-                generated = S.model_entries(guid, mode, f"{out}/{stem}.bin", f"{out}/{stem}.blob")
-                entries.extend(generated)
-                reports.append({"op": op, "step": i, "name": st.get("name") or stem, "guid": guid,
-                                "ok": True, "skipped": SKIPPED, "warnings": from_gltf})
-                if deferred:
-                    deferred_files.update(e["file"] for e in generated)
+    # Every step is read first, then made: what a step needs from the recipe and the files beside it, in step order. A step that cannot be read
+    # stops there, and is said after the steps before it are made, as it would be if each were read right before it is made.
+    plan, unreadable = [], None
+    try:
+        for i, st in steps:
+            op = st["op"]
+            try:
+                deferred = AB.body_step(p, st, body_specs) if AB is not None else False
+            except AB.BlocksError as error:
+                raise RecipeError(f"step {i} ({op}): {error}") from error
+            base_id = st.get("base")
+            if base_id not in inputs and not (op == "model" and base_id is None):
+                raise RecipeError(f"step {i} ({op}): base {base_id!r} is not an input")
+            want = {"model": "keen::RenderModel", "visual": "keen::ecs::TemplateResource"}[op]
+            if base_id is not None and inputs[base_id]["type"] != want:
+                raise RecipeError(f"step {i} ({op}): base {base_id} is a {inputs[base_id]['type']}, needs {want}")
+            step = {"i": i, "op": op, "st": st, "deferred": deferred}
+            if op == "model":
+                gl = [str(base_dir / st["gltf"])] + [str(base_dir / x) for x in st.get("lods", [])]
+                model_file = model_key(base_dir, st["gltf"], mod_dir)  # the step's own name for it (a loop below takes "key")
+                if physics.get(model_file) is not None:
+                    with_physics.add(model_file)
+                mm = {n: _resolve(g, inputs) for n, g in st.get("materialMap", {}).items()}
+                material = _resolve(st.get("material"), inputs)
+                from_gltf = []
+                if _names_blocks(st) and own is None:
+                    try:
+                        own = {"mod": MB.mod_id(doc, mod_dir),
+                               "blocks": MB.read_blocks(mod_dir, gltf_files, resolve_replacement=None if server else resolve_replacement)}
+                    except MB.MaterialError as e:
+                        raise RecipeError(f"step {i} (model): {e}") from e
+                if i in gltf_maps:
+                    names, from_gltf = gltf_maps[i]
+                    for key, name in names.items():
+                        mm.setdefault(key, name)
+                step["warnings"] = from_gltf
+                step["key"] = SH.mesh_key(base_dir, st, _transparent(material, mm, own))
+                if server and op in CLIENT_ONLY_OPS:
+                    # no model is made here, and its entries in assets.json are still the ones a client's cook writes: the manifest is one file for both sides
+                    stem = _stem_of(st)
+                    for ext in ("bin", "blob"):  # the names its entries carry: checked like the files a client's cook writes
+                        _checked(p, CP.cooked, base_dir / f"{out}/{stem}.{ext}", f"the output {out}/{stem}.{ext} of step {i}")
+                    guid, mode = S.model_identity(_model_guid(doc, st, inputs, p), inputs[base_id]["guid"] if base_id else None, st.get("mode"))
+                    step["skipped"] = (S.model_entries(guid, mode, f"{out}/{stem}.bin", f"{out}/{stem}.blob"),
+                                       {"op": op, "step": i, "name": st.get("name") or stem, "guid": guid, "ok": True, "skipped": SKIPPED, "warnings": from_gltf})
                 else:
-                    looks.append(SH.Model(generated, SH.mesh_key(base_dir, st), report=reports[-1]))
-                continue
-            f, e, r = S.model(k, t, gl, inputs[base_id]["guid"] if base_id else None, guid=_model_guid(doc, st, inputs, p),
-                              mode=st.get("mode"), name=st.get("name"), material=material,
-                              material_map=mm, pixel_sizes=st.get("pixelSizes"), stem=st.get("stem"), subdir=out,
-                              target=_target(doc, st, inputs, k, t, base_dir, p), global_scale=st.get("globalScale"), own_materials=own, attach=st.get("attach"),
-                              physics=physics.get(model_file), features=turned_on, mod=_chain_mod(doc, p, physics.get(model_file)), sources=sidecars, bounds=st.get("bounds"),
-                              animated=_animated(doc, st, base_dir) if physics.get(model_file) is not None and physics.get(model_file).chains else None)
-            r["warnings"] = r.get("warnings", []) + from_gltf
-        else:
-            f, e, r = S.visual(k, t, inputs[base_id]["guid"], _resolve(st["model"], inputs), _resolve(st["guid"], inputs),
-                               name=st.get("name"), stem=st.get("stem"), subdir=out)
+                    base_guid = inputs[base_id]["guid"] if base_id else None
+                    kwargs = dict(guid=_model_guid(doc, st, inputs, p), mode=st.get("mode"), name=st.get("name"), material=material,
+                                  material_map=mm, pixel_sizes=st.get("pixelSizes"), stem=st.get("stem"), subdir=out,
+                                  target=_target(doc, st, inputs, k, t, base_dir, p), global_scale=st.get("globalScale"),
+                                  own_materials=own, attach=st.get("attach"), bounds=st.get("bounds"), physics=physics.get(model_file), features=turned_on,
+                                  mod=_chain_mod(doc, p, physics.get(model_file)),
+                                  animated=_animated(doc, st, base_dir) if physics.get(model_file) is not None and physics.get(model_file).chains else None)
+                    mesh = S.mesh_id(gl, base=base_guid, **{x: kwargs[x] for x in ("target", "attach", "pixel_sizes", "bounds", "global_scale", "physics",
+                                                                                   "features", "mod", "animated")})
+                    step["model"] = ((gl, base_guid), kwargs, mesh)
+            else:
+                step["visual"] = ((inputs[base_id]["guid"], _resolve(st["model"], inputs), _resolve(st["guid"], inputs)),
+                                  dict(name=st.get("name"), stem=st.get("stem"), subdir=out))
+            plan.append(step)
+    except Exception as e:
+        unreadable = e
+
+    for step, made in _make_models(k, t, plan, jobs, say, sidecars):
+        i, op, st, deferred = step["i"], step["op"], step["st"], step["deferred"]
+        if made is None:  # a model step on a dedicated server
+            generated, said = step["skipped"]
+            entries.extend(generated)
+            reports.append(said)
+            if deferred:
+                deferred_files.update(e["file"] for e in generated)
+            else:
+                looks.append(SH.Model(generated, step["key"], report=reports[-1]))
+            continue
+        f, e, r = made
+        if op == "model":
+            r["warnings"] = r.get("warnings", []) + step["warnings"]
         r["step"] = i
         files.update(f)
         entries.extend(e)
         if deferred:
             deferred_files.update(entry["file"] for entry in e)
         elif op == "model":
-            looks.append(SH.Model(e, SH.mesh_key(base_dir, st), data=f[e[0]["file"]], report=r))
+            looks.append(SH.Model(e, step["key"], data=f[e[0]["file"]], report=r))
         reports.append(r)
+    if unreadable is not None:
+        raise unreadable
 
     if own is not None:
         _check_grid_owner(doc, mod_dir, reports)
@@ -708,9 +798,8 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None):
         if missing or mismatched:
             # the entries that differ are written as cooked; one that differs only by a mark the mod's author wrote keeps it (it counts
             # as matching above, and repairing another entry is no reason to take it out)
-            keep = [x for x in man.get("entries", []) if (x.get("kind"), x.get("file")) not in want]
             authored = {(x.get("kind"), x.get("file")): x for x in marked}
-            man["entries"] = SH.without_unused(keep + [authored.get((e["kind"], e["file"]), e) for e in entries], looks)
+            man["entries"] = SH.without_unused(CP.placed(man.get("entries", []), [authored.get((e["kind"], e["file"]), e) for e in entries]), looks)
         _checked(mp, CP.write, (json.dumps(man, indent=2) + "\n").encode())
         missing, mismatched = [], []
 

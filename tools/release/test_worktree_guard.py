@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """release.sh --worktree only in a plain test run (an explicit --out that is not a release folder, ~/Kiln-release/kiln-*),
-and no publish step takes a test build of a working tree. Argument handling only: every release.sh run here stops
+and no publish step takes a test build of a working tree; --to-publish never with a test build. Argument handling only: every release.sh run here stops
 before its first build, at the updater key check of a scratch HOME (no key there), so nothing is built, signed or read
 from the real ~/.config/kiln-release.   python3 -I tools/release/test_worktree_guard.py"""
 import contextlib
@@ -49,6 +49,17 @@ class WorktreeGuard(unittest.TestCase):
         self.assertIn("needs --out DIR, not a release folder", r.stderr)
         self.assertNotIn(NO_KEY, r.stderr)
         self.assertNothingMade()
+
+    def test_a_test_build_is_never_marked_as_the_one_that_goes_to_players(self):
+        trial = self.home / "Kiln-release" / "trial" / "kiln-x"
+        for args in (("--worktree", "--out", trial), ("--host-build",)):
+            with self.subTest(args=args):
+                r = self.release("--to-publish", *args)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("--to-publish is for the build that goes to players", r.stderr)
+                self.assertNothingMade()
+        r = self.release("--to-publish")
+        self.assertIn(NO_KEY, r.stderr)
 
     def test_worktree_into_the_release_folder_is_refused(self):
         releases = self.home / "Kiln-release"

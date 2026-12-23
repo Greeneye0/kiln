@@ -31,6 +31,10 @@ use crate::error::{Error, ErrorCode, Result};
 
 include!(concat!(env!("OUT_DIR"), "/cooktools_files.rs"));
 
+/// What a build of a tree calls itself (build.rs uses it for [`crate::VERSION`]): a checkout's tools are that tree's.
+#[path = "../build_version.rs"]
+mod build_version;
+
 /// The oldest Python the tools run on (`zip(strict=True)`, `str.removeprefix`).
 pub const MIN_PYTHON: (u32, u32) = (3, 10);
 
@@ -380,6 +384,18 @@ fn locate_inner(l: &Locate, require_zstd: bool) -> Result<CookTools> {
 }
 
 impl CookTools {
+    /// The Kiln these tools are of: this build's for the copy it carries; a checkout's own (its VERSION, read as a build of
+    /// it reads it). None: the checkout does not say. It is what a cook's record names ([`crate::cook::CookedMod::kiln`]):
+    /// whatever Kiln the game has, the files were made by these.
+    pub fn version(&self) -> Option<String> {
+        if self.source == Source::Shipped {
+            return Some(crate::VERSION.to_owned());
+        }
+        let read = |rel: &str| std::fs::read_to_string(self.root.join(rel)).unwrap_or_default();
+        let v = build_version::effective(&read("VERSION"), &read("agent/skills/kiln-modding/references/versions.md"));
+        crate::semver::SemVersion::try_parse(&v).map(|_| v)
+    }
+
     /// The script and the recipe verb of a recipe's `"tool"`; None for a name that is no cook tool.
     pub fn script(&self, tool: &str) -> Option<(PathBuf, &'static str)> {
         let (_, rel, verb) = TOOLS.iter().find(|(n, _, _)| *n == tool)?;

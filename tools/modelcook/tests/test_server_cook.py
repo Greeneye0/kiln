@@ -23,6 +23,7 @@ sys.path.insert(0, str(HERE.parents[2] / "schema" / "fixtures" / "dirhash"))
 import dirhash  # noqa: E402  (the reference of kdh1 and of a mod's identity)
 import fakegame as F  # noqa: E402
 from cook import recipe as R  # noqa: E402
+from kfc.util import fnv1a32  # noqa: E402
 
 # what the manifest names of the models' files: b and c are looks of a's mesh, so their entries name a.blob (cook/shared.py)
 SKIPPED_FILES = {"cooked/a.bin", "cooked/a.blob", "cooked/b.bin", "cooked/c.bin"}
@@ -578,6 +579,28 @@ class OutFolder(unittest.TestCase):
             # a mod reached through a link above its folder is fine: that link is the player's
             (Path(d) / "via").symlink_to(mod, target_is_directory=True)
             self.assertEqual(CP.cooked(Path(d) / "via" / "assets" / "cook.json", "cooked/b.bin", "x"), Path(d) / "via/assets/cooked/b.bin")
+
+    def test_where_the_cooks_entries_go(self):
+        """cookpaths.placed: two entries are of one resource when Kiln reads them so, however they are written."""
+        from cook import cookpaths as CP
+        a_guid = "aaaaaaaa-0000-4000-8000-000000000001"
+
+        def res(file, guid=a_guid, **kw):
+            return dict({"kind": "resource", "guid": guid, "type": "keen::RenderModel", "part": 0, "file": file}, **kw)
+
+        a, icon, blob = res("cooked/a.bin"), {"kind": "icon", "guid": a_guid, "file": "a.png"}, {"kind": "blob", "file": "cooked/a.blob"}
+        for own in (res("own.bin", a_guid.upper()), res("own.bin", a_guid.replace("-", "")), res("own.bin", type=f"0x{fnv1a32('keen::RenderModel'):08X}"),
+                    {k: v for k, v in res("own.bin").items() if k != "part"}):
+            self.assertEqual(CP.placed([icon, own], [blob, a]), [icon, a, own, blob])
+        for other in (res("own.bin", "aaaaaaaa-0000-4000-8000-000000000002"), res("own.bin", type="keen::ItemInfo"), res("own.bin", part=1), icon):
+            self.assertEqual(CP.placed([other], [a]), [other, a])
+        # what an earlier cook made of the resource under another name (a step with a new stem) does not win over the new file
+        old, own = res("cooked/old.bin"), res("own.bin")
+        self.assertEqual(CP.placed([old, own], [a]), [old, a, own])
+        self.assertEqual(CP.placed([old, icon], [a]), [old, icon, a])
+        self.assertEqual(CP.placed([own, old], [a]), [own, old, a])
+        # an entry twice: the later one is the one that counts
+        self.assertEqual(CP.placed([dict(a, mode="new"), icon, a, own], [a]), [icon, a, own])
 
     def test_a_dotdot_climbs_out_of_no_link_and_write_replaces_a_link(self):
         from cook import cookpaths as CP

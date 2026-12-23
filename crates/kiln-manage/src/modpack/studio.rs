@@ -574,6 +574,7 @@ pub fn update_own_from(dirs: &DataDirs, studio_id: &str, zip_file: &Path, sha256
     if !brings_nothing_new(dirs, &ix)? {
         return Err(err(ErrorCode::Refused, format!("That file has mods your Library does not have, so it may be another creator's pack named like {}: install it as a copy instead.", s.name)));
     }
+    pack::needs_this_kiln(&ix)?;
     pack::update_own(dirs, &s.profile, zip_file, sha256, progress)
 }
 

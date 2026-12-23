@@ -226,6 +226,18 @@ export function t(key: string, ...args: unknown[]): string {
   return key;
 }
 
+/** What `fn` gives with the texts in English, whatever language is shown (Settings' search finds a row by its English
+ * name too). `fn` runs at once and must not wait for anything. */
+export function inEnglish<T>(fn: () => T): T {
+  const shown = chain;
+  chain = [FALLBACK];
+  try {
+    return fn();
+  } finally {
+    chain = shown;
+  }
+}
+
 /** Like `t`, for a text with elements in it: `rich("play.hint", { button: <b>{t("play.play")}</b> })` for
  * "Press {button} to start". Element values go in as they are; any other value is filled as `t` fills it. One named
  * object, or positional values. */

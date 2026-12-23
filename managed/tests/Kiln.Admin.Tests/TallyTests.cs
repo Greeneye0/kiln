@@ -298,7 +298,7 @@ public sealed class TallyTests : AdminTest
             Assert.True(client.Sub("tally")["ok"]!.GetValue<bool>());
             Assert.True(Eventually(() => tcp.Wants("tally")));
             Ops.TallyStep(t0 + 3000, Log);
-            var push = client.Next(f => f["t"]?.GetValue<string>() == "push" && f["topic"]?.GetValue<string>() == "tally", 3000);
+            var push = client.Next(f => f["t"]?.GetValue<string>() == "push" && f["topic"]?.GetValue<string>() == "tally");
             Assert.Equal(1, push["seq"]!.GetValue<int>());
             var row = Assert.Single(push["data"]!["rows"]!.AsArray())!.AsObject();
             Assert.Equal("Ash", row["name"]!.GetValue<string>());
@@ -308,7 +308,7 @@ public sealed class TallyTests : AdminTest
             Ops.TallyStep(t0 + 6000, Log);                // unchanged since the last push: nothing is sent again
             Ops.Tally.Damaged(8, 100, Ash, null);
             Ops.TallyStep(t0 + 9000, Log);
-            var second = client.Next(f => f["topic"]?.GetValue<string>() == "tally" && f["seq"]?.GetValue<int>() >= 2, 3000);
+            var second = client.Next(f => f["topic"]?.GetValue<string>() == "tally" && f["seq"]?.GetValue<int>() >= 2);
             Assert.Equal(20, Assert.Single(second["data"]!["rows"]!.AsArray())!["dealtCreatures"]!.GetValue<long>());
         }
         finally

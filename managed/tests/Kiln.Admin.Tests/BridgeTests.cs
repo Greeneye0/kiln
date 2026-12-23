@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The file bridge with its disk work on its own thread: requests still run once each on the caller's (tick) thread,
 // results and state.json are written by the I/O thread, a slow disk never holds up Poll or WriteStateText.
-using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -9,6 +8,8 @@ namespace Kiln.Admin.Tests;
 
 public sealed class BridgeTests : AdminTest
 {
+    private static readonly TimeSpan Hang = TimeSpan.FromSeconds(30);  // a wait that only a hang runs out
+
     private Bridge NewBridge()
     {
         var b = new Bridge(Dir, Log);
@@ -59,35 +60,37 @@ public sealed class BridgeTests : AdminTest
     public void Poll_and_state_never_wait_for_a_slow_disk()
     {
         using var gate = new ManualResetEventSlim(false);
+        using var entered = new ManualResetEventSlim(false);
+        var gaveUp = false;
         using var b = NewBridge();
         var written = new List<string>();
         b.WriteFile = (path, text) =>
         {
-            gate.Wait(10_000);
+            entered.Set();
+            if (!gate.Wait(Hang))
+            {
+                gaveUp = true;  // the tick thread waited for this write: let everything go and say so
+                gate.Set();
+            }
             lock (written) written.Add(Path.GetFileName(path) + " " + text);
             Bridge.WriteAtomic(path, text);
         };
         b.WriteStateText("{\"n\":0}");
-        Thread.Sleep(200);  // the I/O thread takes it and is stuck in that write
-        var sw = Stopwatch.StartNew();
-        var worst = 0L;
+        Assert.True(entered.Wait(Hang), "the I/O thread never wrote the first state");  // and is stuck in that write
         for (var i = 1; i < 100; i++)
         {
-            var t0 = sw.ElapsedMilliseconds;
             Assert.Equal(0, b.Poll());
             b.WriteStateText($"{{\"n\":{i}}}");
-            worst = Math.Max(worst, sw.ElapsedMilliseconds - t0);
             if (i == 50) File.WriteAllText(Path.Combine(Requests, "r1.json"), "{\"op\":\"echo\",\"x\":1}");
-            Thread.Sleep(5);
         }
-        Assert.True(worst < 100, $"a Poll or WriteStateText took {worst} ms while the disk was stuck");
+        Assert.False(Volatile.Read(ref gaveUp), "a Poll or WriteStateText waited for the stuck disk");
         lock (written) Assert.Empty(written);
         gate.Set();
         // the disk answers: the request runs, its result and the newest state are written; most states never were
         var ran = 0;
         Assert.True(Eventually(() => (ran += b.Poll()) == 1));
         // (the newest state once the pace after that slow write is over: Bridge.StatePace)
-        Assert.True(Eventually(() => ReadJson(Path.Combine(Dir, "state.json"))?["n"]?.GetValue<int>() == 99, 12_000));
+        Assert.True(Eventually(() => ReadJson(Path.Combine(Dir, "state.json"))?["n"]?.GetValue<int>() == 99));
         Assert.True(Eventually(() => ReadJson(Path.Combine(Results, "r1.json")) is not null));
         lock (written) Assert.True(written.Count(w => w.StartsWith("state.json", StringComparison.Ordinal)) <= 3, string.Join("\n", written));
         Assert.True(b.StatesSkipped > 90);
@@ -123,38 +126,47 @@ public sealed class BridgeTests : AdminTest
     public void A_slow_state_write_spaces_the_next_and_a_request_s_result_is_not_held()
     {
         using var b = NewBridge();
-        var states = new List<(long At, string Text)>();
-        var slow = 300;
+        var time = 1_000_000L;  // the bridge's clock: only the slow write and the test turn it
+        b.Clock = () => Interlocked.Read(ref time);
+        var states = new List<string>();
+        var slow = true;
         b.WriteFile = (path, text) =>
         {
             if (Path.GetFileName(path) == "state.json")
             {
-                Thread.Sleep(Volatile.Read(ref slow));
-                lock (states) states.Add((Environment.TickCount64, text));
+                if (Volatile.Read(ref slow)) Interlocked.Add(ref time, 300);
+                lock (states) states.Add(text);
             }
             Bridge.WriteAtomic(path, text);
         };
         Assert.True(b.LastRequestAt < 0, "no request yet");
         b.WriteStateText("{\"n\":1}");
         Assert.True(Eventually(() => { lock (states) return states.Count == 1; }), "the first state");
-        long first;
-        lock (states) first = states[0].At;
-        Volatile.Write(ref slow, 0);
+        Volatile.Write(ref slow, false);
         b.WriteStateText("{\"n\":2}");
         b.WriteStateText("{\"n\":3}");
         // a request during the pace: its result goes at once, and the bridge knows a tool uses it
-        File.WriteAllText(Path.Combine(Requests, "p1.json"), "{\"op\":\"echo\",\"x\":1}");
+        var asked = Environment.TickCount64;
+        Request(b, "p1");
+        Assert.True(b.LastRequestAt >= asked);
+        // 4 x 300 ms after the slow write ended, and 1 ms short of that: not yet. A result of a later round of the I/O
+        // thread is written, so the round before it has looked at the state with the clock as it stands.
+        Interlocked.Add(ref time, 4 * 300 - 1);
+        Request(b, "p2");
+        Request(b, "p3");
+        lock (states) Assert.Single(states);
+        Interlocked.Add(ref time, 1);
+        Assert.True(Eventually(() => { lock (states) return states.Count == 2; }), "the paced state");
+        lock (states) Assert.Equal("{\"n\":3}", states[1]);  // the newest; n 2 was replaced while it waited
+    }
+
+    /// <summary>One request through the bridge: run here, its result on disk.</summary>
+    private void Request(Bridge b, string id)
+    {
+        File.WriteAllText(Path.Combine(Requests, id + ".json"), "{\"op\":\"echo\",\"x\":1}");
         var ran = 0;
-        Assert.True(Eventually(() => (ran += b.Poll()) == 1));
-        Assert.True(Eventually(() => ReadJson(Path.Combine(Results, "p1.json")) is not null, 1000), "the result waited for the state's pace");
-        Assert.True(Environment.TickCount64 - b.LastRequestAt < 5000);
-        lock (states) Assert.Single(states);  // 4 x 300 ms after the slow write ended: not yet
-        Assert.True(Eventually(() => { lock (states) return states.Count == 2; }, 5000), "the paced state");
-        lock (states)
-        {
-            Assert.Equal("{\"n\":3}", states[1].Text);  // the newest; n 2 was replaced while it waited
-            Assert.True(states[1].At - first >= 1100, $"the next state came {states[1].At - first} ms after the slow one");
-        }
+        Assert.True(Eventually(() => (ran += b.Poll()) == 1), "the request was not read");
+        Assert.True(Eventually(() => ReadJson(Path.Combine(Results, id + ".json")) is not null), "the result waited for the state's pace");
     }
 
     [Fact]
@@ -163,19 +175,26 @@ public sealed class BridgeTests : AdminTest
         var b = NewBridge();
         b.WriteStateText("{\"n\":1}");
         b.Dispose();
+        Assert.True(b.StopIo((int)Hang.TotalMilliseconds));  // a busy machine: Dispose's short wait may be over first
         Assert.Equal(1, ReadJson(Path.Combine(Dir, "state.json"))!["n"]!.GetValue<int>());
 
         using var gate = new ManualResetEventSlim(false);
+        using var entered = new ManualResetEventSlim(false);
+        var gaveUp = false;
         var stuck = new Bridge(Path.Combine(Dir, "other"), Log);
         stuck.EnsureDirectories();
-        stuck.WriteFile = (path, text) => gate.Wait(10_000);
+        stuck.WriteFile = (path, text) =>
+        {
+            entered.Set();
+            if (!gate.Wait(Hang)) gaveUp = true;
+        };
         stuck.WriteStateText("{\"n\":2}");
-        Thread.Sleep(200);
-        var sw = Stopwatch.StartNew();
+        Assert.True(entered.Wait(Hang), "the I/O thread never wrote the state");
         Assert.False(stuck.StopIo(300));
-        Assert.True(sw.ElapsedMilliseconds < 2000);
+        Assert.False(Volatile.Read(ref gaveUp), "the stop waited until the disk answered");
         Assert.True(Backend.Logged("still waiting for the disk"));
         gate.Set();
+        Assert.True(stuck.StopIo((int)Hang.TotalMilliseconds));
     }
 
     [Fact]
@@ -187,6 +206,7 @@ public sealed class BridgeTests : AdminTest
         b.WriteStateText("{\"n\":0}");  // starts the I/O thread, which reads the request; the tick thread never polls again
         Assert.True(Eventually(() => !File.Exists(request)), "the I/O thread did not take the request");
         b.Dispose();
+        Assert.True(b.StopIo((int)Hang.TotalMilliseconds), "the I/O thread did not end");
         var r = ReadJson(Path.Combine(Results, "u1.json"));
         Assert.NotNull(r);
         Assert.False(r!["ok"]!.GetValue<bool>());
@@ -195,7 +215,6 @@ public sealed class BridgeTests : AdminTest
         // after the stop nothing reads the folder: a request for the next Kiln.Admin stays where it is
         var next = Path.Combine(Requests, "n2.json");
         File.WriteAllText(next, "{\"op\":\"echo\",\"x\":2}");
-        Thread.Sleep(300);
         Assert.True(File.Exists(next));
     }
 
@@ -203,19 +222,21 @@ public sealed class BridgeTests : AdminTest
     public void A_stop_during_a_stuck_write_takes_no_request_after_it()
     {
         using var gate = new ManualResetEventSlim(false);
+        using var entered = new ManualResetEventSlim(false);
         var b = NewBridge();
         b.WriteFile = (path, text) =>
         {
-            gate.Wait(10_000);
+            entered.Set();
+            gate.Wait(Hang);
             Bridge.WriteAtomic(path, text);
         };
         b.WriteStateText("{\"n\":1}");
-        Thread.Sleep(200);  // the I/O thread is stuck in that write
+        Assert.True(entered.Wait(Hang), "the I/O thread never wrote the state");  // it is stuck in that write
         var late = Path.Combine(Requests, "late.json");
         File.WriteAllText(late, "{\"op\":\"echo\",\"x\":3}");
         Assert.False(b.StopIo(200));  // the unload goes on without it
         gate.Set();
-        Assert.True(b.StopIo(5000), "the I/O thread did not end after its write");
+        Assert.True(b.StopIo((int)Hang.TotalMilliseconds), "the I/O thread did not end after its write");
         Assert.True(File.Exists(late), "a request meant for the next Kiln.Admin was taken by the stopped one");
         Assert.False(File.Exists(Path.Combine(Results, "late.json")));
     }
@@ -224,11 +245,19 @@ public sealed class BridgeTests : AdminTest
     public void A_slow_write_is_logged_once()
     {
         using var b = NewBridge();
-        b.WriteFile = (path, text) => Thread.Sleep(1100);
+        var time = 1_000_000L;  // the bridge's clock: each write takes 1.1 s of it
+        var writes = 0;
+        b.Clock = () => Interlocked.Read(ref time);
+        b.WriteFile = (path, text) =>
+        {
+            Interlocked.Add(ref time, 1100);
+            Interlocked.Increment(ref writes);
+        };
         b.WriteStateText("{\"n\":1}");
-        Assert.True(Eventually(() => Backend.Logged("writing state.json took"), 5000));
+        Assert.True(Eventually(() => Backend.Logged("writing state.json took")));
         b.WriteStateText("{\"n\":2}");
-        Thread.Sleep(1500);
+        Assert.True(b.StopIo((int)Hang.TotalMilliseconds));  // the second slow write: the stop writes it whatever the pace
+        Assert.Equal(2, Volatile.Read(ref writes));
         lock (Backend.Lines) Assert.Single(Backend.Lines, l => l.Contains("took", StringComparison.Ordinal));
     }
 }

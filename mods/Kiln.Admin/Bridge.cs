@@ -67,6 +67,9 @@ internal sealed partial class Bridge(string directory, Logger log) : IDisposable
     /// <summary>How a file is written (path, text): <see cref="WriteAtomic"/>; tests make the disk slow here.</summary>
     internal Action<string, string> WriteFile { get; set; } = WriteAtomic;
 
+    /// <summary>The clock (ms) state.json writes are timed with and their pace runs on; tests turn it.</summary>
+    internal Func<long> Clock { get; set; } = () => Environment.TickCount64;
+
     /// <summary>state.json texts that were replaced by a newer one before the disk took them.</summary>
     internal long StatesSkipped;
 
@@ -196,11 +199,11 @@ internal sealed partial class Bridge(string directory, Logger log) : IDisposable
     private void WriteOut(bool stopping = false)
     {
         while (_out.TryDequeue(out var r)) Write(r.Path, r.Text);
-        if (!stopping && Environment.TickCount64 < Interlocked.Read(ref _stateNotBefore)) return;  // the newest text waits; newer ones replace it
+        if (!stopping && Clock() < Interlocked.Read(ref _stateNotBefore)) return;  // the newest text waits; newer ones replace it
         if (Interlocked.Exchange(ref _state, null) is { } state)
         {
             var ms = Write(Path.Combine(directory, "state.json"), state);
-            Interlocked.Exchange(ref _stateNotBefore, Environment.TickCount64 + StatePace(ms));
+            Interlocked.Exchange(ref _stateNotBefore, Clock() + StatePace(ms));
         }
     }
 
@@ -216,7 +219,7 @@ internal sealed partial class Bridge(string directory, Logger log) : IDisposable
     internal const long MaxStatePaceMs = 3_000;
 
     internal const long SlowStateMs = 250;
-    private long _stateNotBefore;  // Environment.TickCount64 (Interlocked)
+    private long _stateNotBefore;  // Clock() (Interlocked)
 
     /// <summary>When the I/O thread last read a request file (Environment.TickCount64; long.MinValue / 2: never): a tool uses
     /// the file bridge.</summary>
@@ -225,7 +228,7 @@ internal sealed partial class Bridge(string directory, Logger log) : IDisposable
 
     private long Write(string path, string text)
     {
-        var started = Environment.TickCount64;
+        var started = Clock();
         try
         {
             WriteFile(path, text);
@@ -234,7 +237,7 @@ internal sealed partial class Bridge(string directory, Logger log) : IDisposable
         {
             log.Warn($"file bridge: cannot write {path}: {e.Message}");
         }
-        var ms = Environment.TickCount64 - started;
+        var ms = Clock() - started;
         if (ms >= SlowWriteMs && Environment.TickCount64 - Interlocked.Read(ref _lastSlowLog) > 60_000)
         {
             Interlocked.Exchange(ref _lastSlowLog, Environment.TickCount64);

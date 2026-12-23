@@ -1,6 +1,8 @@
 // Settings > Updates & online: launcher updates and the channel (or, in the Nexus build, where new versions are), the
-// Nexus Mods account, the Community page (Discord), and what Kiln sends (Crucible's install counts).
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+// Nexus Mods account, the Community page (Discord), and what Kiln sends (which Kiln features are in the mods' code,
+// Crucible's install counts).
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import * as api from "../../../api/commands";
 import type { LauncherSettings, UpdateChannel } from "../../../api/commands";
 import { RELEASE_CHANNEL, channelOptions, switchKind } from "../../../api/channel";
@@ -15,7 +17,7 @@ import { saveSettings } from "../../../deck/mode";
 import { rich, useT } from "../../../i18n";
 import { useChannelSwitch } from "../../../shell/ChannelSwitch";
 import { Button, Select, Skeleton, Toggle, toast } from "../../../ui";
-import { CardGroup, Group, SettingRow } from "../parts";
+import { CardGroup, Group, SettingRow, useSettingsView } from "../parts";
 import { useSetSettings } from "./Mods";
 
 export function OnlineSection() {
@@ -26,7 +28,7 @@ export function OnlineSection() {
       <UpdatesGroup />
       {nexus && <CardGroup id="nexus" items={["nexus", "nexus.handler"]}><NexusCard /></CardGroup>}
       <CommunityGroup />
-      {crucible && <SendsGroup />}
+      <SendsGroup crucible={crucible} />
     </>
   );
 }
@@ -79,7 +81,7 @@ function SelfUpdates() {
         control={<Toggle id="st-upd-auto" checked={v.updateCheck !== false} onChange={(on) => save.mutate({ updateCheck: on })} />} />
       <SettingRow id="updates.channel" htmlFor="st-upd-channel"
         hint={s.buildChannel !== "beta" && s.channel === "beta" ? <span data-testid="beta-follow">{t("updateSettings.followBeta")}</span> : undefined}
-        control={<Select id="st-upd-channel" value={s.channel} onChange={setChannel} style={{ width: 200 }} options={channelOptions(s.channel)} />} />
+        control={<Select id="st-upd-channel" value={s.channel} onChange={setChannel} options={channelOptions(s.channel)} />} />
       <SettingRow id="updates.state"
         hint={<span role="status">
           <span data-testid="update-line"><CheckLineText s={s} busy={check.busy} error={check.error} /></span>
@@ -111,14 +113,39 @@ function CommunityGroup() {
   );
 }
 
-/** (dev.30) Crucible's anonymous install counts; only where this build has Crucible. */
-function SendsGroup() {
+/** (1.0) The usage counts (src-tauri/src/usage_counts.rs): their switch and the last message. (dev.30) Crucible's
+ *  anonymous install counts, only where this build has Crucible. */
+function SendsGroup({ crucible }: { crucible: boolean }) {
   const s = useSettings();
   const set = useSetSettings();
   return (
-    <Group id="sends" items={["crucibleStats"]}>
-      <SettingRow id="crucibleStats" htmlFor="st-crucible-stats"
-        control={<Toggle id="st-crucible-stats" checked={s.data?.crucibleStats !== false} disabled={!s.data} onChange={(on) => set({ crucibleStats: on })} />} />
+    <Group id="sends" items={["usageCounts", "usageLast", ...(crucible ? ["crucibleStats"] : [])]}>
+      <SettingRow id="usageCounts" htmlFor="st-usage-counts"
+        control={<Toggle id="st-usage-counts" checked={s.data?.usageCounts !== false} disabled={!s.data} onChange={(on) => set({ usageCounts: on })} />} />
+      <LastSent />
+      {crucible && <SettingRow id="crucibleStats" htmlFor="st-crucible-stats"
+        control={<Toggle id="st-crucible-stats" checked={s.data?.crucibleStats !== false} disabled={!s.data} onChange={(on) => set({ crucibleStats: on })} />} />}
     </Group>
+  );
+}
+
+/** "What was last sent": the text of the last usage counts, as the launcher kept it, read when asked for. */
+function LastSent() {
+  const t = useT();
+  const v = useSettingsView();
+  const [open, setOpen] = useState(false);
+  // turning the switch off deletes the text: not asked for, and not shown from memory
+  const on = useSettings().data?.usageCounts !== false;
+  const last = useQuery({ queryKey: ["usageLast", on], queryFn: api.appUsageLast, enabled: open && on, gcTime: 0, retry: false });
+  if (v.hits && !v.hits.has("usageLast")) return null;
+  return (
+    <>
+      <SettingRow id="usageLast"
+        control={<Button size="s" aria-expanded={open} onClick={() => setOpen(!open)}>{t(open ? "settings.hide" : "settings.show")}</Button>} />
+      {open && (!on || !last.isPending) && (last.data
+        ? <pre className="k-mono" data-testid="usage-last" tabIndex={0} aria-label={t("settings.usage.last")}
+            style={{ maxHeight: "12rem", overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{last.data}</pre>
+        : <span className="k-hint k-st-note" data-testid="usage-last">{t(last.isError ? "settings.usage.lastFailed" : "settings.usage.lastNone")}</span>)}
+    </>
   );
 }

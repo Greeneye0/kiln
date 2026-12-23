@@ -35,7 +35,8 @@ check. A changed page is looked at again.
   DLL mods.
 - **Details:** your pictures, description (as text), author, version, endorsements, requirements and files.
 - **Add:** the file goes into their active profile with Undo. Requirements they lack are offered.
-- **Update <version>:** shown when your file has a newer upload. Players click it; nothing updates by itself.
+- **Update <version>:** shown when your file has a newer upload. Players click it; a mod from Nexus Mods never updates
+  by itself.
 
 ## Native, EMF and DLL mods
 These load in Kiln too:
@@ -44,3 +45,22 @@ These load in Kiln too:
 - a bare DLL.
 
 They show under All Enshrouded and add the same way. Only `kiln.mod.json` mods are in the default Kiln mods view.
+
+## Updates from GitHub releases
+The launcher also updates installed mods from your GitHub releases ([how to name the repository and tag a
+release](../modding/updates.md#making-your-mod-checkable)); players see how that goes in [Updating your
+mods](catalog.md#updating-your-mods).
+
+**For Update to work**, the release needs the mod's zip with a checksum Kiln can check it against: the one GitHub lists
+for the file, or the one in `kiln-release.json`. Without one, players get a link to your page.
+
+**For it to install itself** (only for players who set your mod to Automatic), all of this as well:
+- the release has a `kiln-release.json` (`kiln publish` writes it, [publishing.md](../modding/publishing.md)) that says
+  the new version loads on the player's Kiln;
+- its version number is higher than the player's;
+- it has been out for at least a day (a file you replace in a release counts from the day you replaced it);
+- it comes from the same repository and account as the player's copy, and its manifest names the same authors;
+- it brings no mod the player doesn't have yet.
+
+The players' own conditions (the game closed, data small enough to copy, and so on) are in the same player section. A
+server never gets a mod its players need too by itself.
