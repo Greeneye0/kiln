@@ -570,3 +570,30 @@ fn a_switched_off_library_package_keeps_its_version() {
         assert!(inp.mods[0].dir.to_string_lossy().contains("1.0.0+"), "{how:?}: {:?}", inp.mods);
     }
 }
+
+/// What a big mod list costs (about 460 MB in 8 packages of 2000 entries): run by hand in a release build, it prints times.
+#[test]
+#[ignore = "a measurement"]
+fn cost_of_460_mb_of_packages() {
+    let s = setup("cost", PathMode::Copy);
+    for n in 0..8 {
+        let id = format!("big-{n}");
+        let mut files = mod_files("1.0.0");
+        replace(&mut files, "kiln.mod.json", ID, &id);
+        files.insert("sounds/all.wem".into(), vec![n; 57 << 20]);
+        for i in 0..2000 {
+            files.insert(format!("prefabs/{i}.json"), b"{}".to_vec());
+        }
+        pack_stored(&files, &s.game.path.join(format!("kiln/mods/{id}.kiln")));
+    }
+    let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1000.0;
+    let t = std::time::Instant::now();
+    let (inp, info, _) = build(&s, Some(&s.game));
+    println!("inputs, rebuild and check: {:.1} ms, {} mods, {:?}", ms(t), inp.mods.len(), info.problems);
+    let t = std::time::Instant::now();
+    let inp = modded::collect_inputs(&s.dirs, Some(&s.game));
+    println!("status, inputs: {:.1} ms", ms(t));
+    let t = std::time::Instant::now();
+    assert!(modded::current(&inp, &s.art));
+    println!("status, fingerprint: {:.1} ms", ms(t));
+}
