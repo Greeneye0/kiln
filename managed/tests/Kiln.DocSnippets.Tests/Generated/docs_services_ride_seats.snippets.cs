@@ -36,7 +36,7 @@ namespace DocSnippets.docs_services_ride_seats_2
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 190 "docs/kiln/services/ride-seats.md"
+#line 191 "docs/kiln/services/ride-seats.md"
 
 
 private void TakeOffAtARun(RideSessionId ride, Vector3 way)
@@ -68,7 +68,7 @@ namespace DocSnippets.docs_services_ride_seats_3
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 217 "docs/kiln/services/ride-seats.md"
+#line 218 "docs/kiln/services/ride-seats.md"
 
 
 private const float HardHit = 12;   // m/s into the surface
@@ -99,7 +99,7 @@ namespace DocSnippets.docs_services_ride_seats_4
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 255 "docs/kiln/services/ride-seats.md"
+#line 256 "docs/kiln/services/ride-seats.md"
 
 
 private const float Pull = 14;   // m/s², the weight this leap pretends to have
@@ -141,7 +141,7 @@ namespace DocSnippets.docs_services_ride_seats_5
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 297 "docs/kiln/services/ride-seats.md"
+#line 298 "docs/kiln/services/ride-seats.md"
 
 
 private static readonly Vector3 Middle = new(0, 1.4f, 0.1f);   // metres from the creature's feet: right, up, ahead
@@ -164,7 +164,48 @@ namespace DocSnippets.docs_services_ride_seats_6
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 326 "docs/kiln/services/ride-seats.md"
+#line 322 "docs/kiln/services/ride-seats.md"
+
+
+// How this mod's flight leans. The numbers need not be exact.
+private static readonly FlightLead Wings = new()
+{
+    Bank = 15, Nose = 8,                            // the most it goes ahead, in degrees; 0 switches one of them off
+    MostBank = 45, MostClimb = 30, MostDive = 40,   // the flight's own greatest: the lead never leans past them
+    ViewForFullBank = 35,                           // looking this far aside gives all of the bank
+    Answer = TimeSpan.FromSeconds(0.6),             // how long this flight takes to lean, without the ping
+    Pivot = new Vector3(0, 1.4f, 0.1f),             // the same point as in FlightVelocity.Pivot
+};
+
+// Once, when the ride has begun. It stays set until the ride ends and counts only in the air.
+private void LeadTheRider(RideSessionId ride) => _ = RideSeats.SetFlightLead(ride, Wings);
+
+// A roll or a dive of the mod's own isn't what the keys ask for: off before it begins, on again when it is over.
+private void Roll(RideSessionId ride, bool begins) => _ = RideSeats.SetFlightLead(ride, begins ? FlightLead.Off : Wings);
+
+// For a key or a chat command: with and without, in one flight.
+private void Compare(RideSessionId ride)
+{
+    if (RideSeats.FlightLeadOf(ride) is { } now) _ = RideSeats.SetFlightLead(ride, now.IsOff ? Wings : FlightLead.Off);
+}
+
+// In the rider's own game, for a line on the screen while testing.
+[ClientOnly]
+private static string LeadNow()
+{
+    var lead = FlightLead.Drawn;
+    return $"{lead.State}: bank {lead.Bank:0.0}, nose {lead.Nose:0.0}, {lead.Delay.TotalMilliseconds:0} ms ahead";
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_services_ride_seats_7
+{
+    using System.Numerics;
+    public sealed partial class Snippet : Mod
+    {
+#line 388 "docs/kiln/services/ride-seats.md"
 
 
 // Up from the left stirrup in a small arc. Call it every 0.1 seconds with the time since the start, until it returns true.
@@ -183,11 +224,11 @@ private bool ClimbOn(RideSessionId ride, AttachmentOffset stirrup, AttachmentOff
     }
 }
 
-namespace DocSnippets.docs_services_ride_seats_7
+namespace DocSnippets.docs_services_ride_seats_8
 {
     public sealed partial class Snippet : Mod
     {
-#line 456 "docs/kiln/services/ride-seats.md"
+#line 518 "docs/kiln/services/ride-seats.md"
 // The rider's way down has ended at `ground`, a place beside the creature the mod has checked. True once they are off.
 private bool StepOff(RideSessionId ride, AttachmentOffset ground)
 {
