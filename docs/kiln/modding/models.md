@@ -257,6 +257,24 @@ GUID whichever tool runs first.
 | `material`, `materialMap`, `base` | What to draw with. One is needed. `base` (a game model) gives the default materials, and is optional on a skinned model |
 | `guid`, `mode` | Without `base` or with `"mode": "new"`, the GUID follows from `<mod>:model:<name>`. For an override: `"guid": "@input"`, `"mode": "override"` |
 | `globalScale` | Rarely needed, see [below](#globalscale) |
+| `bounds` | A wider box for a model that moves past its bind pose, see [below](#bounds) |
+
+### bounds
+
+A cooked model's box is the exact size of its vertices in the bind pose, as in the game's own models. A wing that is raised, a neck that stretches or a long cloth goes outside that box. Give the
+box the model needs, and the cook stores the larger of the two:
+
+```json
+{ "op": "model", "gltf": "src/dragon.glb", "skeleton": "dragon", "material": "@some_material",
+  "bounds": { "min": [-4.0, -0.2, -2.5], "max": [4.0, 4.5, 2.5] } }
+```
+
+- Metres, in the glTF file's axes (`+Y` up), with the model's origin where the file has it.
+- It only grows the box. A `max` below the vertices' own leaves that side as it was.
+- The model's bounding sphere, every mesh's sphere and `wholeModelRadius` follow the box. Positions and the blob are stored as without it.
+- `<stem>.model.json` keeps the exact box, so a creature's `size` and what the server aims by don't change.
+- A step of `cook.json` takes it. A look or a body that only `blocks/*.json` names has no step: write one for its file, and it wins over the block.
+- Whether this cures a model that disappears at some angles hasn't been seen in a game: how the renderer culls an animated mesh wasn't read.
 
 ### Authoring
 
@@ -413,7 +431,7 @@ model; only the behaviour is a copy of the Vukah's.
 **If the first check fails and you want the second:** quit, `build-assets.py --no-override`, build and deploy again. The Vukah then keeps its own model.
 
 **What to note even when it passes:**
-- a culling pop: the model's box is the exact bind-pose bounds, as in the game's own models, and how the renderer culls a mesh animated outside it wasn't read;
+- a culling pop: the model's box is the exact bind-pose bounds, as in the game's own models (a step's [`bounds`](#bounds) widens it), and how the renderer culls a mesh animated outside it wasn't read;
 - whether the far LOD (back away about 50 m) is the coarser body, with no jump in pose;
 - whether the shadow follows the pose.
 

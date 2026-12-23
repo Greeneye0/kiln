@@ -166,6 +166,16 @@
               "skeleton": { "type": "string", "minLength": 1, "description": "The glTF's skin is bound to this skeleton: the name of a skeleton step of this recipe, @input of a game skeleton, or @player, the player's." },
               "attach": { "$ref": "#/$defs/attach" },
               "globalScale": { "type": "number", "exclusiveMinimum": 0, "description": "Stored in the model; only cloth uses it. Default: the base's or game skeleton's value, else 1. It doesn't resize the model." },
+              "bounds": {
+                "type": "object",
+                "required": ["min", "max"],
+                "additionalProperties": false,
+                "properties": {
+                  "min": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                  "max": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+                },
+                "description": "A box in metres, in the glTF file's axes, that the model's box is widened to (it never shrinks): for a model whose animation or physics carries it past its bind pose."
+              },
               "guid": { "$ref": "#/$defs/guidOrInput" },
               "mode": { "enum": ["override", "new"] },
               "name": { "type": "string" },
