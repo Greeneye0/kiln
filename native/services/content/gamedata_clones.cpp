@@ -52,6 +52,7 @@
 #include "game_build.h"
 #include "gamedata.h"
 #include "gamedata_span_arena.h"
+#include "gamedata_template_room.h"
 #include "ground_start.h"
 #include "nearmem.h"
 #ifdef _WIN32
@@ -448,27 +449,9 @@ void apply_fields(Def& d, const GEntry& e) {
 }
 
 // Template places a stand-in never takes: mods that define templates only after the world is read (on a timer, in a
-// WorldLoadedEvent handler, in a reloaded pack) still find room. The game has about 550 free places.
+// WorldLoadedEvent handler, in a reloaded pack) still find room. The game's own table has about 550 free places.
 constexpr uint64_t kStandInReserve = 64;
-
-// Whether the world's template table has a place for the clone. false + d.state "error" when it has not.
-bool template_room(Def& d, uintptr_t world, uintptr_t* storage, uint64_t* cap) {
-    uint64_t count = 0;
-    if (!rdv(world + static_cast<uintptr_t>(g_storage), *storage) || !*storage || !rdv(*storage + g_tarr + g_tcount, count) ||
-        !rdv(*storage + g_tarr + g_tcap, *cap)) {
-        d.state = "error", d.problem = "the world's template storage is not readable";
-        return false;
-    }
-    // (a joined client takes every stand-in its server has: the server kept the room)
-    const uint64_t keep = d.placeholder && owner_label(d.owner) != "server sync" ? kStandInReserve : 0;
-    if (count + 1 + keep > *cap) {
-        d.state = "error", d.problem = "the world's template table is full (" + std::to_string(count) + " of " + std::to_string(*cap) + ")" +
-                                       (keep ? "; its last " + std::to_string(keep) + " places are kept for mods that are loaded" : "") +
-                                       (g_creature_users ? g_creature_users(world, KILN_GD_TEMPLATES) : std::string());
-        return false;
-    }
-    return true;
-}
+static_assert(kStandInReserve <= template_room::kSpare, "stand-ins that find no place must bring the larger table at the next load");
 
 // Tells RegisterTemplateInfo's detour (ground_start.h) what the definition says now. Only for a clone whose resource Kiln serves:
 // a definition may name a game template's GUID, which register_template refuses only once a world is there, and a mark made before
@@ -477,13 +460,45 @@ void note_ground_start(const Def& d) {
     if (d.section == KILN_GD_TEMPLATES && d.data) ground_start::mark(d.guid, d.starts_on_ground && !d.placeholder);
 }
 
+// Why the world's template table takes no new template; empty: it takes one, or `guid` is in it already (a clone the game's
+// own loop registered into this world, gamedata_template_room.h), or the table cannot be read (has_template_room says that).
+// `keep`: the last places this template leaves free.
+std::string table_full(uintptr_t world, const uint8_t* guid, uint64_t keep = 0) {
+    uintptr_t storage = 0;
+    uint64_t count = 0, cap = 0;
+    if (!rdv(world + static_cast<uintptr_t>(g_storage), storage) || !storage || !rdv(storage + g_tarr + g_tcount, count) ||
+        !rdv(storage + g_tarr + g_tcap, cap) || count + 1 + keep <= cap)
+        return {};
+    const auto holds = template_room::bridge().holds.load(std::memory_order_acquire);
+    if (holds && holds(storage, guid)) return {};
+    const auto reason = template_room::bridge().full_reason.load(std::memory_order_acquire);
+    return "the world's template table is full (" + std::to_string(count) + " of " + std::to_string(cap) + ")" +
+           (keep ? "; its last " + std::to_string(keep) + " places are kept for mods that are loaded" : "") +
+           (g_creature_users ? g_creature_users(world, KILN_GD_TEMPLATES) : std::string()) + (reason ? reason(storage) : std::string());
+}
+
+// Whether the world's template table has a place for the clone. false + d.state "error" when it has not.
+bool has_template_room(Def& d, uintptr_t world, uintptr_t* storage, uint64_t* cap) {
+    if (!rdv(world + static_cast<uintptr_t>(g_storage), *storage) || !*storage || !rdv(*storage + g_tarr + g_tcap, *cap)) {
+        d.state = "error", d.problem = "the world's template storage is not readable";
+        return false;
+    }
+    // (a joined client takes every stand-in its server has: the server kept the room)
+    const uint64_t keep = d.placeholder && owner_label(d.owner) != "server sync" ? kStandInReserve : 0;
+    if (std::string full = table_full(world, d.guid, keep); !full.empty()) {
+        d.state = "error", d.problem = std::move(full);
+        return false;
+    }
+    return true;
+}
+
 // The clone's TemplateInfo in one world (its own thread). false + d.state "error" when it cannot be added.
 bool ensure_info(Def& d, uintptr_t world, const std::string& base_name) {
     if (!d.worlds.count(world)) {
         uintptr_t storage = 0;
         uint64_t cap = 0;
         const uintptr_t holder = world + static_cast<uintptr_t>(g_storage);
-        if (!template_room(d, world, &storage, &cap)) return false;
+        if (!has_template_room(d, world, &storage, &cap)) return false;
         std::string span_err;
         if (!span_arena::prepare_for_runtime_clone(holder, d.data, &span_err)) {
             d.state = "error", d.problem = span_err.empty() ? "the world's template span arena is full" : std::move(span_err);
@@ -712,6 +727,23 @@ bool refuse_clash(Def& d, const GRegistry& R) {
     return true;
 }
 
+// The sequence room ("id map room" below): room for `need` more ids in `world`'s sequence map. false: *err says why, and
+// *wait that only the moment is wrong (not Kiln's Pre of that world: clones_tick tries again).
+bool seq_map_room(uintptr_t world, uintptr_t map, uint64_t need, std::string* err, bool* wait);
+std::atomic<uint32_t> g_seq_wait{0};  // 1: a sequence went "waiting" for a quiet point since the last retry (the cheap check of every Pre)
+
+// How many ids this world's map may still be asked for: every sequence definition and animation not in it yet (one growth
+// for a whole batch).
+uint64_t seq_need(uintptr_t world) {
+    uint64_t n = 0;
+    for (const Def& x : g_defs)
+        if (x.section == KILN_GD_SEQUENCES && !x.orphan && !x.worlds.count(world)) ++n;
+    for (const auto& [id, x] : g_animation_sequences) n += x.worlds.count(world) ? 0 : 1;
+    return std::max<uint64_t>(n, 1);
+}
+
+// true: d is in `world`'s sequence map. false: it is not, and d.state says which way: "waiting" (the map grows at the world's
+// next step and d is tried again then) or "error" (retried later while the failure is not a permanent one).
 bool ensure_seq(Def& d, uintptr_t world, bool replace = true) {
     if (d.worlds.count(world)) return true;
     auto& outcome = d.sequence_failures[world];
@@ -721,14 +753,30 @@ bool ensure_seq(Def& d, uintptr_t world, bool replace = true) {
     uint8_t holder[16] = {};
     const bool taken = map && sequence_id_held(map, d, holder);
     if (taken) err = id_taken(d, holder);
-    if (!map || taken || !map_put(map, fnv1a(d.guid, 16), d.data, "sequence registry", &err, replace)) {
-        const std::string users =
-            err == "the sequence registry is full" && g_creature_users ? g_creature_users(world, KILN_GD_SEQUENCES) : std::string();
+    bool put = map && !taken && map_put(map, fnv1a(d.guid, 16), d.data, "sequence registry", &err, replace);
+    bool full = false;  // no room, and none can be made
+    if (!put && !taken && err == "the sequence registry is full") {
+        // make room for every sequence this world is still to register, then once more
+        bool wait = false;
+        std::string why;
+        if (seq_map_room(world, map, seq_need(world), &why, &wait)) {
+            put = map_put(map, fnv1a(d.guid, 16), d.data, "sequence registry", &err, replace);
+        } else if (wait) {
+            d.sequence_failures.erase(world);  // not a failure: "pending" in the listing, and no retry is spent
+            d.state = "waiting", d.problem = std::string(wname(world)) + " world: " + why;
+            g_seq_wait.store(1, std::memory_order_relaxed);
+            return false;
+        } else {
+            err = why, full = true;
+        }
+    }
+    if (!put) {
+        const std::string users = full && g_creature_users ? g_creature_users(world, KILN_GD_SEQUENCES) : std::string();
         if (outcome.reason != err) LOGW("gamedata: sequence %s in %s world: %s%s", d.name.c_str(), wname(world), err.c_str(), users.c_str());
         outcome.reason = err;
-        // A full map cannot grow here; a taken id stays taken; a missing reflected type cannot appear in this session.
-        // Discovery/read failures can recover while a world's registries load. Bound those retries too.
-        outcome.permanent = taken || err == "the sequence registry is full" || err.find("not in the reflection") != std::string::npos || ++outcome.attempts >= 20;
+        // A full map that cannot grow stays full; a taken id stays taken; a missing reflected type cannot appear in this
+        // session. Discovery/read failures can recover while a world's registries load. Bound those retries too.
+        outcome.permanent = taken || full || err.find("not in the reflection") != std::string::npos || ++outcome.attempts >= 20;
         d.state = "error", d.problem = std::string(wname(world)) + " world: " + err + users;
         return false;
     }
@@ -1650,7 +1698,7 @@ void register_template(Def& d, uintptr_t world) {
         // stand-in that has one)
         uintptr_t storage = 0;
         uint64_t cap = 0;
-        if (!template_room(d, world, &storage, &cap)) return;
+        if (!has_template_room(d, world, &storage, &cap)) return;
     }
     if (!d.data) {
         // already served (an earlier world of this process)?
@@ -1659,6 +1707,13 @@ void register_template(Def& d, uintptr_t world) {
         if (A->resource_data(&key, &p, &n) == KILN_OK && p) {
             d.data = reinterpret_cast<uintptr_t>(p);
         } else {
+            // A resource once served is registered by the game's own loop into every later world: with no place for it in
+            // this one it is not served at all, so that loop never gets more than a table holds (gamedata_template_room.h).
+            if (std::string full = table_full(world, d.guid); !full.empty()) {
+                d.state = "error", d.problem = std::move(full);
+                if (const auto held = template_room::bridge().held_back.load(std::memory_order_acquire)) held(d.mod);
+                return;
+            }
             std::vector<uint8_t> bytes;
             std::string err;
             bool built = false, copy_wait = false;
@@ -1707,7 +1762,10 @@ uintptr_t perk_map_of(uintptr_t world, std::string* err) {
     return id_map_of(g_perk_maps, world, "PerkRegistry", "perk registry", want, err);
 }
 
-// ---- perk room: the world's perk id map grows (docs/re/gamedata.md "Perk room", 0.2.0-dev.33) -----------------------
+// ---- id map room: a world's perk and action sequence id maps grow -------------------------------------------------
+// Perk room (docs/re/gamedata.md "Perk room", 0.2.0-dev.33); sequence room (the same, for the ActionSequenceRegistry's
+// map, 0.2.0-dev.33.29: docs/re/gamedata.md "Sequence room"). Both are the engine's HashMap<u32, T> with one create,
+// insert and destroy, so Kiln does the same with each; what differs is in MapKind. The words below are the perk map's.
 // The PerkRegistry loader makes its id map once per world with the engine's HashMap create: 2 x next_pow2(n) slots for
 // the n perks of the game's list, half of them usable (the game's load factor: linear probing must always meet a free
 // slot). 372 perks on Patch #2 give 1,024 slots and room for 512: 140 for every mod together. The game never grows it.
@@ -1725,22 +1783,25 @@ thread_local uintptr_t g_quiet_world = 0;
 thread_local uint64_t g_quiet_id = 0;       // this thread's current Pre (a number from g_quiet_seq, more with every Pre; 0: none)
 thread_local uint32_t g_quiet_depth = 0;    // how many Pres this thread is inside (1: the outermost)
 std::atomic<uint64_t> g_quiet_seq{0};
-struct PerkRoom {
+struct MapRoom {
     uintptr_t world = 0, map = 0;
     uint64_t game_cap = 0;     // the slots the game made (the game's own room is half of them)
     uint32_t grows = 0;
     uint64_t kept_bytes = 0;   // the arrays the map had before that are still allocated (not yet freed, or not freeable)
     uint64_t freed_bytes = 0;  // the arrays of replaced tables the game's destroy freed
+    std::string failed;        // sequences: why this map could not grow; it is not asked for another table in this world
 };
+using PerkRoom = MapRoom;
 std::vector<PerkRoom> g_perk_rooms;
 // A table a growth replaced: a copy of the old header (Kiln's memory, taken before the swap) that the game's own destroy
 // frees the arrays through at a later Pre of the same world. g_mu.
-struct PerkOld {
+struct MapOld {
     uintptr_t world = 0, map = 0;
     uint64_t pre = 0;                // the Pre (g_quiet_id) the growth ran in: freed in a later one
     uint64_t bytes = 0;
     std::vector<uint64_t> header;    // the old header's bytes; the destroy zeroes it
 };
+using PerkOld = MapOld;
 std::vector<PerkOld> g_perk_old;
 std::atomic<uint32_t> g_perk_old_n{0};  // g_perk_old.size(), readable without the lock: the cheap check of every Pre
 std::atomic<uint32_t> g_perk_wait{0};   // 1: a perk went "waiting" for a quiet point since the last retry (the cheap check of every Pre)
@@ -1750,6 +1811,16 @@ std::string g_perk_grow_detail; // why not, for kiln.log: the sigdb names that d
 int g_perk_free = -1;           // the same for freeing the replaced tables (gamedata.perk_map_free)
 std::string g_perk_free_off;    // why the replaced tables stay allocated (kiln.log, the status)
 int64_t g_perkreg_map = 0;      // gamedata/perkreg.map: the id map's offset in the PerkRegistry
+// the sequence map's: the same state, its own
+std::vector<MapRoom> g_seq_rooms;
+std::vector<MapOld> g_seq_old;
+std::atomic<uint32_t> g_seq_old_n{0};
+int g_seq_grow = -1;
+std::string g_seq_grow_off, g_seq_grow_detail;
+int g_seq_free = -1;
+std::string g_seq_free_off;
+int64_t g_seqreg_map = 0;       // gamedata/seqreg.map: the id map's offset in the ActionSequenceRegistry
+std::atomic<bool> g_seq_room_on{true};  // the player's creature room switch (clones_sequence_room_switch)
 constexpr uint64_t kPerkMapMaxSlots = 1ull << 24;  // map_view's own bound on a map's capacity
 // The header's three array allocators (the create sets each to its allocator argument; the destroy frees the bits through
 // the one at +0x18 and the keys and values through +0x20 and +0x38: literal bytes of sigdb's @gamedata/PerkMapDestroy.body).
@@ -1813,11 +1884,90 @@ bool perk_free_ready() {
     return g_perk_free == 1;
 }
 
-PerkRoom& perk_room_of(uintptr_t world, uintptr_t map, uint64_t cap) {
-    for (PerkRoom& r : g_perk_rooms)
+// The capability row gamedata.sequence_room, as gamedata.perk_room; the player's switch takes it off too.
+void report_seq_room() {
+    const auto* caps = g_api && g_api->service ? static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1))
+                                               : nullptr;
+    if (!caps || !caps->report) return;
+    static constexpr char kRow[] = "gamedata.sequence_room";
+    const bool on = g_seq_room_on.load(std::memory_order_relaxed), grows = on && g_seq_grow == 1;
+    const std::string text = !on ? std::string("\"expandedRoom\" is false in kiln/config/content.json: the game's own action sequence list stays")
+                             : grows ? "the game's action sequence list grows when mods need more room (up to " +
+                                           std::to_string(kPerkMapMaxSlots / 2) + " sequences in a world)"
+                                     : g_seq_grow_off + " [" + g_seq_grow_detail + "]";
+    caps->report(g_owner, KilnStr{kRow, sizeof kRow - 1}, grows ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
+                 grows ? KILN_CAP_REASON_NONE : on ? KILN_CAP_REASON_SYMBOL_MISSING : KILN_CAP_REASON_POLICY, KilnStr{text.data(), text.size()});
+}
+
+// Whether this build lets Kiln grow the action sequence map. Its create, its header and its destroy are verified by sigdb on
+// the sequence registry's own copy of them (gamedata.sequence_map_layout: the same bytes as the perk map's, and the same
+// gamedata/perkmap.* offsets), so the game functions Kiln calls are the perk map's (gamedata.perk_map_layout).
+bool seq_grow_ready() {
+    if (g_seq_grow >= 0) return g_seq_grow == 1;
+    constexpr char kFeature[] = "gamedata.sequence_map_layout", kOffset[] = "gamedata/seqreg.map";
+    if (!perk_grow_ready()) {
+        g_seq_grow_off = "Kiln cannot make the game's action sequence list bigger on this game build yet (Kiln has not checked how this build keeps it)";
+        g_seq_grow_detail = "the perk list does not grow here: " + g_perk_grow_detail;
+    } else if (!g_api->feature(KilnStr{kFeature, sizeof kFeature - 1}) ||
+               g_api->constant(KilnStr{kOffset, sizeof kOffset - 1}, &g_seqreg_map) != KILN_OK || g_seqreg_map <= 0 || g_seqreg_map % 8 != 0) {
+        g_seq_grow_off = "Kiln cannot make the game's action sequence list bigger on this game build yet (Kiln has not checked how this build keeps it)";
+        g_seq_grow_detail = "sigdb feature gamedata.sequence_map_layout or constant gamedata/seqreg.map not resolved";
+    } else if (const auto* caps = g_api->service ? static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1))
+                                                 : nullptr;
+               caps && kiln_caps_held(caps, KilnStr{"gamedata.sequence_room", 22})) {
+        g_seq_grow_off = "Kiln does not make the game's action sequence list bigger on this game build yet (held until it is seen working there)";
+        g_seq_grow_detail = "gamedata.sequence_room is held by the client gate";
+    }
+    g_seq_grow = g_seq_grow_off.empty() ? 1 : 0;
+    report_seq_room();
+    return g_seq_grow == 1;
+}
+
+bool seq_free_ready() {
+    if (g_seq_free >= 0) return g_seq_free == 1;
+    if (!seq_grow_ready()) g_seq_free_off = "the action sequence list does not grow here";
+    else if (!perk_free_ready()) g_seq_free_off = g_perk_free_off;
+    g_seq_free = g_seq_free_off.empty() ? 1 : 0;
+    return g_seq_free == 1;
+}
+
+// What differs between the two maps: the words, where the registry keeps the map, and the state.
+struct MapKind {
+    uint32_t section;            // KILN_GD_PERKS, KILN_GD_SEQUENCES
+    const char* one;             // "perk", "action sequence"
+    const char* since;           // the Kiln whose joined games make their list bigger too
+    const char* without;         // what a player whose Kiln cannot meets
+    std::vector<MapRoom>& rooms;
+    std::vector<MapOld>& old;
+    std::atomic<uint32_t>& old_n;
+    const int64_t& reg_map;      // the id map's offset in its registry
+    const std::string& grow_off;
+    const std::string& grow_detail;
+    const std::string& free_off;
+    bool (*grow_ready)();
+    bool (*free_ready)();
+    // sequences: the map must be the one the signature names and as the game's create leaves it (Kiln found it by its
+    // contents; a header another loader rewrote is left alone), and a failed growth is not tried again in the world
+    bool strict;
+};
+const MapKind& perk_kind() {
+    static const MapKind k{KILN_GD_PERKS, "perk", "0.2.0-dev.33.3", "is refused at the join with the reason",
+                           g_perk_rooms, g_perk_old, g_perk_old_n, g_perkreg_map, g_perk_grow_off, g_perk_grow_detail, g_perk_free_off,
+                           &perk_grow_ready, &perk_free_ready, false};
+    return k;
+}
+const MapKind& seq_kind() {
+    static const MapKind k{KILN_GD_SEQUENCES, "action sequence", "0.2.0-dev.33.29", "does not get all of them, and their game says why",
+                           g_seq_rooms, g_seq_old, g_seq_old_n, g_seqreg_map, g_seq_grow_off, g_seq_grow_detail, g_seq_free_off,
+                           &seq_grow_ready, &seq_free_ready, true};
+    return k;
+}
+
+MapRoom& map_room_of(std::vector<MapRoom>& rooms, uintptr_t world, uintptr_t map, uint64_t cap) {
+    for (MapRoom& r : rooms)
         if (r.world == world && r.map == map) return r;
-    g_perk_rooms.push_back(PerkRoom{world, map, cap, 0, 0});
-    return g_perk_rooms.back();
+    rooms.push_back(MapRoom{world, map, cap, 0, 0});
+    return rooms.back();
 }
 
 // Every entry of `old` into `n` (an empty table the game's create made) by the game's probe: key & (cap - 1), then the
@@ -1894,25 +2044,54 @@ KC_NOINLINE bool perk_map_swap(uintptr_t map, const uint8_t* header, uint32_t co
     }
 }
 
-// Room in `world`'s perk map for `need` more entries. true: there is room (grown when it had to). false: *err says why
-// in plain words, and *wait is true when only the moment is wrong (not Kiln's Pre of that world: clones_tick tries again).
-bool perk_map_room(uintptr_t world, uintptr_t map, uint64_t need, std::string* err, bool* wait) {
+// What is wrong with a map Kiln would grow (nullptr: nothing); *allocator: its registry's. The sequence map is found by its
+// contents (strict), so it must also be where the signature says and as the game's create leaves it: another loader's header
+// is left alone.
+const char* map_strange(const MapKind& k, uintptr_t world, uintptr_t map, uint64_t cap, uintptr_t* allocator) {
+    uintptr_t own = 0;
+    if (!rdv(map - static_cast<uintptr_t>(k.reg_map), *allocator) || !rdv(map, own) || !*allocator || own != *allocator)
+        return "the map's allocator is not its registry's";
+    if (!k.strict) return nullptr;
+    constexpr char kRegistry[] = "ActionSequenceRegistry";
+    const uintptr_t reg = g_api->singleton(world, KilnStr{kRegistry, sizeof kRegistry - 1});
+    uint32_t limit = 0;
+    uintptr_t a_bits = 0, a_keys = 0, a_values = 0;
+    if (!reg || reg + static_cast<uintptr_t>(k.reg_map) != map) return "the list is not where this game build keeps it";
+    if (!rdv(map + E.hm_count - 4, limit) || limit != cap / 2 || !rdv(map + kMapAllocBits, a_bits) || !rdv(map + kMapAllocKeys, a_keys) ||
+        !rdv(map + kMapAllocValues, a_values) || a_bits != *allocator || a_keys != *allocator || a_values != *allocator)
+        return "the list is not as the game makes it (another mod loader?)";
+    return nullptr;
+}
+
+// Room in `world`'s id map of kind `k` for `need` more entries. true: there is room (grown when it had to). false: *err says
+// why in plain words, and *wait is true when only the moment is wrong (not Kiln's Pre of that world: clones_tick tries again).
+bool map_room(const MapKind& k, uintptr_t world, uintptr_t map, uint64_t need, std::string* err, bool* wait) {
     *wait = false;
+    const std::string one = k.one, many = one + "s";
     MapView m;
     if (!map_view(map, &m)) {
-        *err = "the perk registry's map is not readable";
+        *err = "the " + one + " registry's map is not readable";
         return false;
     }
-    PerkRoom& room = perk_room_of(world, map, m.cap);
+    MapRoom& room = map_room_of(k.rooms, world, map, m.cap);
     if (uint64_t{m.count} + need <= m.cap / 2) return true;
-    const uint32_t game = static_cast<uint32_t>(std::count_if(greg(KILN_GD_PERKS).entries.begin(), greg(KILN_GD_PERKS).entries.end(),
-                                                              [](const GEntry& e) { return !e.clone; }));
-    const std::string full = "the game's perk list is full (" + std::to_string(m.count) + " of " + std::to_string(m.cap / 2) + ": " +
-                             std::to_string(game) + " of the game's own, the rest added by mods and kept for mods that are gone)";
-    if (!perk_grow_ready()) {
-        *err = full + "; " + g_perk_grow_off;
+    if (!room.failed.empty()) {
+        *err = room.failed;
         return false;
     }
+    const bool seqs = k.section == KILN_GD_SEQUENCES;
+    const uint32_t game = static_cast<uint32_t>(std::count_if(greg(k.section).entries.begin(), greg(k.section).entries.end(),
+                                                              [seqs](const GEntry& e) { return !e.clone && (!seqs || e.sub == 0); }));
+    const std::string full = "the game's " + one + " list is full (" + std::to_string(m.count) + " of " + std::to_string(m.cap / 2) + ": " +
+                             std::to_string(game) + " of the game's own, the rest added by mods" + (seqs ? ")" : " and kept for mods that are gone)");
+    // a refusal that the next definition would only meet again (and, after a create, leave one more table behind)
+    const auto refuse = [&](const std::string& why) {
+        *err = full + why;
+        if (k.strict) room.failed = *err;
+        return false;
+    };
+    if (!k.grow_ready()) return refuse("; " + k.grow_off);
+    if (seqs && !g_seq_room_on.load(std::memory_order_relaxed)) return refuse("; \"expandedRoom\" is false in kiln/config/content.json");
     if (g_quiet_world != world) {
         *wait = true;
         *err = full + ": it grows at the world's next step";
@@ -1921,35 +2100,26 @@ bool perk_map_room(uintptr_t world, uintptr_t map, uint64_t need, std::string* e
     // At least twice the slots (the limit at least doubles), and enough for everything asked at once.
     uint64_t want = std::max<uint64_t>(uint64_t{m.count} + need, m.cap), limit = 16;
     while (limit < want) limit <<= 1;
-    if (limit * 2 > kPerkMapMaxSlots) {
-        *err = full + " and it cannot grow past " + std::to_string(kPerkMapMaxSlots / 2) + " perks";
-        return false;
-    }
+    if (limit * 2 > kPerkMapMaxSlots) return refuse(" and it cannot grow past " + std::to_string(kPerkMapMaxSlots / 2) + " " + many);
     const uintptr_t extent = map_header_extent();
-    uintptr_t allocator = 0, own = 0;
-    if (!rdv(map - static_cast<uintptr_t>(g_perkreg_map), allocator) || !rdv(map, own) || !allocator || own != allocator) {
-        *err = full + " and Kiln cannot make it bigger: the map's allocator is not its registry's";
-        return false;
-    }
+    uintptr_t allocator = 0;
+    if (const char* why = map_strange(k, world, map, m.cap, &allocator)) return refuse(std::string(" and Kiln cannot make it bigger: ") + why);
     std::vector<uint64_t> fresh((extent + 7) / 8, 0);  // the new header, Kiln's memory; the arrays it gets are the game's
     const uintptr_t header = reinterpret_cast<uintptr_t>(fresh.data());
-    if (!g_perk_map_create(header, allocator, limit)) {
-        *err = full + " and the game could not allocate a bigger one (" + std::to_string(limit * 2) + " slots)";
-        return false;
-    }
+    if (!g_perk_map_create(header, allocator, limit))
+        return refuse(" and the game could not allocate a bigger one (" + std::to_string(limit * 2) + " slots)");
     MapView n;
     uint32_t copied = 0;
     if (!map_view(header, &n) || n.cap != limit * 2 || n.count != 0 || !perk_map_copy(m, n, &copied) || copied != m.count ||
         !perk_map_same(m, n)) {
         // the new arrays are the game's: left to its allocator unfreed (never swapped in, never read)
-        *err = full + " and the bigger copy did not check out (" + std::to_string(copied) + " of " + std::to_string(m.count) + " entries)";
-        return false;
+        return refuse(" and the bigger copy did not check out (" + std::to_string(copied) + " of " + std::to_string(m.count) + " entries)");
     }
     std::memcpy(reinterpret_cast<uint8_t*>(header) + E.hm_count, &copied, 4);
     // The table this growth replaces: a copy of its header, taken before the swap, so the game's own destroy can free its
     // arrays at a later Pre (perk_old_free). Only when the copy is that table's, whole, and its allocators are the registry's.
     PerkOld old;
-    if (perk_free_ready()) {
+    if (k.free_ready()) {
         old.header.assign((extent + 7) / 8, 0);
         const uintptr_t at = reinterpret_cast<uintptr_t>(old.header.data());
         MapView c;
@@ -1959,29 +2129,34 @@ bool perk_map_room(uintptr_t world, uintptr_t map, uint64_t need, std::string* e
             !rdv(at + kMapAllocValues, a_values) || a_bits != allocator || a_keys != allocator || a_values != allocator)
             old.header.clear();
     }
-    if (!perk_map_swap(map, reinterpret_cast<const uint8_t*>(header), copied)) {
-        *err = full + " and writing the bigger one faulted";
-        return false;
-    }
+    if (!perk_map_swap(map, reinterpret_cast<const uint8_t*>(header), copied)) return refuse(" and writing the bigger one faulted");
     room.map = map;
     const bool frees = !old.header.empty();
     if (frees) {
         old.world = world, old.map = map, old.pre = g_quiet_id, old.bytes = m.cap * 12 + m.cap / 8;
-        g_perk_old.push_back(std::move(old));
-        g_perk_old_n.store(static_cast<uint32_t>(g_perk_old.size()), std::memory_order_relaxed);
+        k.old.push_back(std::move(old));
+        k.old_n.store(static_cast<uint32_t>(k.old.size()), std::memory_order_relaxed);
     }
     if (!room.grows++ && world != g_api->world(KILN_WORLD_CLIENT))
-        LOGW("gamedata: the %s world now holds more perks than the game's own room (%llu): Kiln clients from 0.2.0-dev.33.3 make their "
-             "list bigger too; a player whose Kiln cannot (an older Kiln, a game build Kiln cannot verify) is refused at the join with the reason",
-             wname(world), static_cast<unsigned long long>(room.game_cap / 2));
+        LOGW("gamedata: the %s world now holds more %s than the game's own room (%llu): Kiln clients from %s make their "
+             "list bigger too; a player whose Kiln cannot (an older Kiln, a game build Kiln cannot verify) %s",
+             wname(world), many.c_str(), static_cast<unsigned long long>(room.game_cap / 2), k.since, k.without);
     room.kept_bytes += m.cap * 12 + m.cap / 8;
-    LOGI("gamedata: the %s world's perk list grew from %llu to %llu slots: room for %llu perks, %u now (%u of the game's own); "
+    LOGI("gamedata: the %s world's %s list grew from %llu to %llu slots: room for %llu %s, %u now (%u of the game's own); "
          "made by the game's own map function with its registry's allocator, so the game frees it with the world (the old table, "
          "%llu bytes, %s)",
-         wname(world), static_cast<unsigned long long>(m.cap), static_cast<unsigned long long>(n.cap), static_cast<unsigned long long>(n.cap / 2),
+         wname(world), k.one, static_cast<unsigned long long>(m.cap), static_cast<unsigned long long>(n.cap), static_cast<unsigned long long>(n.cap / 2),
+         many.c_str(),
          copied, game, static_cast<unsigned long long>(m.cap * 12 + m.cap / 8),
          frees ? "is freed by the game's own destroy at the world's next step" : "stays allocated");
     return true;
+}
+
+bool perk_map_room(uintptr_t world, uintptr_t map, uint64_t need, std::string* err, bool* wait) {
+    return map_room(perk_kind(), world, map, need, err, wait);
+}
+bool seq_map_room(uintptr_t world, uintptr_t map, uint64_t need, std::string* err, bool* wait) {
+    return map_room(seq_kind(), world, map, need, err, wait);
 }
 
 // The tables earlier growths of the world this Pre belongs to replaced, freed by the game's own destroy on the copy of their
@@ -1989,13 +2164,13 @@ bool perk_map_room(uintptr_t world, uintptr_t map, uint64_t need, std::string* e
 // no program of the world runs (StepPrograms waits for its tasks) and nothing reads the old arrays: nobody keeps a pointer
 // into them across a call (docs/re/gamedata.md "Perk room"). Refused (the table stays allocated, as before) when the
 // registry's map still points into it, the old header's allocators are not the registry's, or the destroy fails. g_mu.
-void perk_old_release(PerkOld& p, std::string* why) {
+void map_old_release(const MapKind& k, MapOld& p, std::string* why) {
     const uintptr_t at = reinterpret_cast<uintptr_t>(p.header.data());
     MapView live, old;
     uintptr_t allocator = 0, a_bits = 0, a_keys = 0, a_values = 0;
-    if (!perk_free_ready()) {
-        *why = g_perk_free_off;
-    } else if (!map_view(p.map, &live) || !map_view(at, &old) || !rdv(p.map - static_cast<uintptr_t>(g_perkreg_map), allocator) ||
+    if (!k.free_ready()) {
+        *why = k.free_off;
+    } else if (!map_view(p.map, &live) || !map_view(at, &old) || !rdv(p.map - static_cast<uintptr_t>(k.reg_map), allocator) ||
                !rdv(at + kMapAllocBits, a_bits) || !rdv(at + kMapAllocKeys, a_keys) || !rdv(at + kMapAllocValues, a_values)) {
         *why = "a map is not readable";
     } else if (live.bits == old.bits || live.keys == old.keys || live.values == old.values || live.cap <= old.cap) {
@@ -2006,38 +2181,40 @@ void perk_old_release(PerkOld& p, std::string* why) {
         *why = "the game's destroy failed";
     } else {
         // the destroy zeroes the header it was given: nothing left to free through it
-        uintptr_t b = 0, k = 0, v = 0;
-        if (rdv(at + E.hm_bits, b) && rdv(at + E.hm_keys, k) && rdv(at + E.hm_values, v) && (b || k || v))
-            LOGW("gamedata: the game's destroy left the replaced perk table's header set (it frees the arrays and clears it)");
+        uintptr_t bits = 0, keys = 0, values = 0;
+        if (rdv(at + E.hm_bits, bits) && rdv(at + E.hm_keys, keys) && rdv(at + E.hm_values, values) && (bits || keys || values))
+            LOGW("gamedata: the game's destroy left the replaced %s table's header set (it frees the arrays and clears it)", k.one);
     }
 }
 
-void perk_old_free() {
-    if (g_perk_old.empty()) return;
-    for (size_t i = 0; i < g_perk_old.size();) {
-        PerkOld& p = g_perk_old[i];
+void map_old_free(const MapKind& k) {
+    if (k.old.empty()) return;
+    for (size_t i = 0; i < k.old.size();) {
+        MapOld& p = k.old[i];
         // only in an outermost Pre of its own world, and a later Pre than the growth's
         if (g_quiet_world != p.world || g_quiet_depth != 1 || g_quiet_id <= p.pre) {
             ++i;
             continue;
         }
         std::string why;
-        perk_old_release(p, &why);
-        PerkRoom* room = nullptr;
-        for (PerkRoom& r : g_perk_rooms)
+        map_old_release(k, p, &why);
+        MapRoom* room = nullptr;
+        for (MapRoom& r : k.rooms)
             if (r.world == p.world && r.map == p.map) room = &r;
         if (why.empty()) {
             if (room) room->kept_bytes -= std::min(room->kept_bytes, p.bytes), room->freed_bytes += p.bytes;
-            LOGI("gamedata: the %s world's replaced perk table (%llu bytes) is freed by the game's own destroy", wname(p.world),
+            LOGI("gamedata: the %s world's replaced %s table (%llu bytes) is freed by the game's own destroy", wname(p.world), k.one,
                  static_cast<unsigned long long>(p.bytes));
         } else {
-            LOGW("gamedata: the %s world's replaced perk table (%llu bytes) stays allocated: %s", wname(p.world),
+            LOGW("gamedata: the %s world's replaced %s table (%llu bytes) stays allocated: %s", wname(p.world), k.one,
                  static_cast<unsigned long long>(p.bytes), why.c_str());
         }
-        g_perk_old.erase(g_perk_old.begin() + static_cast<std::ptrdiff_t>(i));
+        k.old.erase(k.old.begin() + static_cast<std::ptrdiff_t>(i));
     }
-    g_perk_old_n.store(static_cast<uint32_t>(g_perk_old.size()), std::memory_order_relaxed);
+    k.old_n.store(static_cast<uint32_t>(k.old.size()), std::memory_order_relaxed);
 }
+void perk_old_free() { map_old_free(perk_kind()); }
+void seq_old_free() { map_old_free(seq_kind()); }
 
 // How many perk entries this world may still be asked for: every perk definition not in it yet (one growth for a whole batch).
 uint64_t perk_need(uintptr_t world) {
@@ -3075,6 +3252,9 @@ void KILN_CALL on_client_world(const KilnWorldEvent* ev, void*) {
     std::erase_if(g_perk_rooms, [&](const PerkRoom& r) { return r.world == ev->world; });
     std::erase_if(g_perk_old, [&](const PerkOld& p) { return p.world == ev->world; });  // the world's allocator goes with it
     g_perk_old_n.store(static_cast<uint32_t>(g_perk_old.size()), std::memory_order_relaxed);
+    std::erase_if(g_seq_rooms, [&](const MapRoom& r) { return r.world == ev->world; });
+    std::erase_if(g_seq_old, [&](const MapOld& p) { return p.world == ev->world; });
+    g_seq_old_n.store(static_cast<uint32_t>(g_seq_old.size()), std::memory_order_relaxed);
 }
 
 // A client that hosts: the server world is kiln.content's, but the client world of the same process creates the
@@ -3082,14 +3262,15 @@ void KILN_CALL on_client_world(const KilnWorldEvent* ev, void*) {
 // this covers clones defined later; perks: its own PerkRegistry; buffs: its own BuffRegistry pointer). On the client
 // world's thread.
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
-    const bool old = g_perk_old_n.load(std::memory_order_relaxed) != 0;  // a replaced perk table to free (every Pre looks, one load)
+    // a replaced perk or sequence table to free (every Pre looks, a load each)
+    const bool old = g_perk_old_n.load(std::memory_order_relaxed) != 0 || g_seq_old_n.load(std::memory_order_relaxed) != 0;
     if (tick->step % 25 != 11 && !old) return;
     const uintptr_t cw = g_api->world(KILN_WORLD_CLIENT);
     if (!cw || !g_api->world(KILN_WORLD_SERVER)) return;  // joined clients already run clones_tick
-    const QuietPoint quiet(cw);  // the client world's Pre: its perk map may grow here
+    const QuietPoint quiet(cw);  // the client world's Pre: its perk and sequence maps may grow here
     std::lock_guard l1(store_mutex());
     std::lock_guard lock(g_mu);
-    if (old) perk_old_free();
+    if (old) perk_old_free(), seq_old_free();
     if (tick->step % 25 != 11) return;
     register_animation_sequences(cw);
     for (Def& d : g_defs) {
@@ -3565,6 +3746,38 @@ std::map<std::array<uint8_t, 16>, CreatureDef> creature_defs(uint32_t section) {
     return out;
 }
 
+size_t clones_template_defs(size_t* built) {
+    std::lock_guard l1(store_mutex());
+    std::lock_guard lock(g_mu);
+    size_t n = 0, have = 0;
+    for (const Def& d : g_defs)
+        if (d.section == KILN_GD_TEMPLATES) ++n, have += d.data != 0 ? 1 : 0;
+    if (built) *built = have;
+    return n;
+}
+
+SequenceRoom clones_sequence_room(uintptr_t world) {
+    std::lock_guard l1(store_mutex());
+    std::lock_guard lock(g_mu);
+    SequenceRoom out;
+    std::string err;
+    const uintptr_t map = g_seq_room_on.load(std::memory_order_relaxed) && seq_grow_ready() ? seq_map_of(world, &err) : 0;
+    MapView m;
+    if (!map || !map_view(map, &m)) return out;
+    bool failed = false;  // a growth of this world's was refused: the list stays as it is
+    for (const MapRoom& r : g_seq_rooms)
+        if (r.world == world && r.map == map) out.grown = r.grows != 0, failed = !r.failed.empty();
+    uintptr_t allocator = 0;
+    if (!failed && !map_strange(seq_kind(), world, map, m.cap, &allocator)) out.grows_to = kPerkMapMaxSlots / 2;
+    return out;
+}
+
+void clones_sequence_room_switch(bool on) {
+    std::lock_guard lock(g_mu);
+    g_seq_room_on.store(on, std::memory_order_relaxed);
+    if (g_seq_grow >= 0) report_seq_room();  // not decided yet: seq_grow_ready reports it
+}
+
 uintptr_t creature_sequence_map(uintptr_t world) {
     std::lock_guard l1(store_mutex());
     std::lock_guard lock(g_mu);
@@ -3594,6 +3807,8 @@ void clones_boot() {
     report_buff_room();
     perk_grow_ready();  // decides once (sigdb is resolved by now) and reports gamedata.perk_room
     perk_free_ready();
+    seq_grow_ready();   // the same for gamedata.sequence_room
+    seq_free_ready();
     // Link only when the clone service boots. Standalone map users do not need the resource reader.
     static GameTextGdOps text_ops;
     text_ops = {&gd_text_layout, &gd_text_resolve, &gd_text_collect_tags, &gd_text_buff_coll_guid};
@@ -3608,11 +3823,12 @@ void clones_boot() {
     if (g_api->register_service)
         g_api->register_service(g_owner, KilnStr{kiln::animation::service, sizeof(kiln::animation::service) - 1}, &kAnimationBridge);
     pending_replay();  // freeze prior-process requests now; admit once the host supplies loaded mods
-    LOGI("gamedata: template clones %s; sequence, perk and buff clones on (the game's buff lookup %s); the perk list %s",
+    LOGI("gamedata: template clones %s; sequence, perk and buff clones on (the game's buff lookup %s); the perk list %s%s",
          g_templates ? "on" : "OFF (gamedata.template_clones not resolved)", g_can_get_buff ? "resolved for the self-check" : "not resolved",
          g_perk_grow == 1 ? (g_perk_free == 1 ? "grows when mods need more room (the tables it replaces are freed a step later)"
                                                : ("grows when mods need more room (the tables it replaces stay allocated: " + g_perk_free_off + ")").c_str())
-                          : (g_perk_grow_off + " [" + g_perk_grow_detail + "]").c_str());
+                          : (g_perk_grow_off + " [" + g_perk_grow_detail + "]").c_str(),
+         g_seq_grow == 1 ? "" : ("; " + g_seq_grow_off + " [" + g_seq_grow_detail + "]").c_str());
 }
 
 // Every definition, in turns of about 10 ms of the store lock: a game thread that needs it (a drop table the game loads) waits one turn
@@ -3649,6 +3865,7 @@ void clones_world_ready(uintptr_t world, uint32_t) {
     std::lock_guard lock(g_mu);
     register_animation_sequences(world);
     pending_settle();
+    if (const auto done = template_room::bridge().world_registered.load(std::memory_order_acquire)) done();
 }
 
 void clones_world_reset() {
@@ -3675,19 +3892,25 @@ void clones_world_reset() {
     g_perk_old.clear();  // the world's allocator goes with the world: a table not freed yet is left to it
     g_perk_old_n.store(0, std::memory_order_relaxed);
     g_perk_wait.store(0, std::memory_order_relaxed);
+    g_seq_rooms.clear();
+    g_seq_old.clear();
+    g_seq_old_n.store(0, std::memory_order_relaxed);
+    g_seq_wait.store(0, std::memory_order_relaxed);
     BM.worlds.clear();
     publish_budget();  // the records stay (the next world reads them): the budget changes only where a state did
 }
 
-// What this Pre of the world does besides the full pass every 25th step. Two flags, one relaxed load each, are all a Pre that
-// has nothing to do pays: a perk that went "waiting" for a quiet point is registered at this Pre, the quiet point it waited
-// for (a joining client's perks, defined by the content sync between Pres, do not wait 25 steps for the full pass), and a
-// table a growth replaced is freed at the first Pre after the growth's.
+// What this Pre of the world does besides the full pass every 25th step. A few flags, one relaxed load each, are all a Pre
+// that has nothing to do pays: a perk or a sequence that went "waiting" for a quiet point is registered at this Pre, the
+// quiet point it waited for (a joining client's, defined by the content sync between Pres, do not wait 25 steps for the full
+// pass), and a table a growth replaced is freed at the first Pre after the growth's.
 struct TickPlan {
     bool full = false, retry = false, free_old = false;
 };
 TickPlan tick_plan(uint64_t step) {
-    return TickPlan{step % 25 == 3, g_perk_wait.load(std::memory_order_relaxed) != 0, g_perk_old_n.load(std::memory_order_relaxed) != 0};
+    return TickPlan{step % 25 == 3,
+                    g_perk_wait.load(std::memory_order_relaxed) != 0 || g_seq_wait.load(std::memory_order_relaxed) != 0,
+                    g_perk_old_n.load(std::memory_order_relaxed) != 0 || g_seq_old_n.load(std::memory_order_relaxed) != 0};
 }
 
 // Every perk that is "waiting" is registered through `reg` (register_def): it is tried once here. One that still waits
@@ -3699,6 +3922,15 @@ void retry_waiting_perks(uintptr_t world, void (*reg)(Def&, uintptr_t)) {
     g_perk_wait.store(0, std::memory_order_relaxed);
 }
 
+// The same for sequences: the clones through `reg` and the player animations, which are in no definition list.
+void retry_waiting_sequences(uintptr_t world, void (*reg)(Def&, uintptr_t)) {
+    if (!g_seq_wait.load(std::memory_order_relaxed)) return;
+    register_animation_sequences(world);
+    for (Def& d : g_defs)
+        if (d.section == KILN_GD_SEQUENCES && d.state == "waiting") reg(d, world);
+    g_seq_wait.store(0, std::memory_order_relaxed);
+}
+
 void clones_tick(uint64_t step) {
     const TickPlan plan = tick_plan(step);
     if (!plan.full && !plan.retry && !plan.free_old) return;
@@ -3706,10 +3938,11 @@ void clones_tick(uint64_t step) {
     if (!w || !g_api->on_world_thread(active_kind())) return;
     std::lock_guard l1(store_mutex());
     std::lock_guard lock(g_mu);
-    if (plan.free_old) perk_old_free();
+    if (plan.free_old) perk_old_free(), seq_old_free();
     if (plan.retry) {
         g_batch = true;
         retry_waiting_perks(w, &register_def);
+        retry_waiting_sequences(w, &register_def);
         batch_finish(w, false);
         g_batch = false;
     }
@@ -3724,6 +3957,8 @@ void clones_tick(uint64_t step) {
         }
     batch_finish(w);
     g_batch = false;
+    // held-back clones said once, and the need of the mods that define late kept for the next start (gamedata_template_room.h)
+    if (const auto done = template_room::bridge().world_registered.load(std::memory_order_acquire)) done();
     if (BM.ok && BM.header) {
         std::string err;
         for (BuffWorld& x : BM.worlds)
@@ -4525,21 +4760,30 @@ gjson clones_status() {
         }
     }
     if (!BM.why.empty()) b["why"] = BM.why;
-    // the perk room per world: the map's slots now, its room (half of them), what holds a slot, and how often Kiln grew it
-    gjson perk_worlds = gjson::array();
-    for (const IdMap& x : g_perk_maps) {
-        MapView m;
-        if (!map_view(x.map, &m)) continue;
-        uint64_t game_slots = m.cap, grows = 0, kept = 0, freed = 0;
-        for (const PerkRoom& r : g_perk_rooms)
-            if (r.world == x.world && r.map == x.map) game_slots = r.game_cap, grows = r.grows, kept = r.kept_bytes, freed = r.freed_bytes;
-        perk_worlds.push_back({{"world", wname(x.world)}, {"slots", m.cap}, {"room", m.cap / 2}, {"used", m.count},
-                               {"gameSlots", game_slots}, {"grows", grows}, {"keptBytes", kept}, {"freedBytes", freed}});
-    }
-    gjson perk_room = {{"canGrow", perk_grow_ready()}, {"canFree", perk_free_ready()}, {"worlds", perk_worlds}};
-    if (!g_perk_grow_off.empty()) perk_room["why"] = g_perk_grow_off, perk_room["detail"] = g_perk_grow_detail;
-    if (!g_perk_free_off.empty()) perk_room["freeWhy"] = g_perk_free_off;
-    return gjson{{"buffCopy", b}, {"buffLookups", lookups}, {"perkMaps", g_perk_maps.size()}, {"perkRoom", perk_room}, {"texts", !g_texts_absent.load()},
+    // the perk and sequence rooms per world: the map's slots now, its room (half of them), what holds a slot, and how often
+    // Kiln grew it
+    // (`on`: the player's switch, which only the sequence room has)
+    const auto room_status = [](const MapKind& k, const std::vector<IdMap>& maps, bool on = true) {
+        gjson worlds = gjson::array();
+        for (const IdMap& x : maps) {
+            MapView m;
+            if (!map_view(x.map, &m)) continue;
+            uint64_t game_slots = m.cap, grows = 0, kept = 0, freed = 0;
+            for (const MapRoom& r : k.rooms)
+                if (r.world == x.world && r.map == x.map) game_slots = r.game_cap, grows = r.grows, kept = r.kept_bytes, freed = r.freed_bytes;
+            worlds.push_back({{"world", wname(x.world)}, {"slots", m.cap}, {"room", m.cap / 2}, {"used", m.count},
+                              {"gameSlots", game_slots}, {"grows", grows}, {"keptBytes", kept}, {"freedBytes", freed}});
+        }
+        const bool can = k.grow_ready();
+        gjson room = {{"canGrow", can && on}, {"canFree", k.free_ready()}, {"worlds", worlds}};
+        if (!on) room["why"] = "\"expandedRoom\" is false in kiln/config/content.json", room["detail"] = "the player's switch";
+        else if (!k.grow_off.empty()) room["why"] = k.grow_off, room["detail"] = k.grow_detail;
+        if (!k.free_off.empty()) room["freeWhy"] = k.free_off;
+        return room;
+    };
+    const gjson perk_room = room_status(perk_kind(), g_perk_maps);
+    return gjson{{"buffCopy", b}, {"buffLookups", lookups}, {"perkMaps", g_perk_maps.size()}, {"perkRoom", perk_room},
+                 {"sequenceRoom", room_status(seq_kind(), g_seq_maps, g_seq_room_on.load(std::memory_order_relaxed))}, {"texts", !g_texts_absent.load()},
                  {"gameBuffLookup", g_can_get_buff}};
 }
 

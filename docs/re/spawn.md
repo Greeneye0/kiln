@@ -110,7 +110,20 @@ steps).
 ## Persistence
 
 - The world autosaves every 30 s (revision +1 at 30 s intervals) and on SIGINT stop (revision 3015 -> 3016).
-- Whether an entity reaches the save is decided by its **template**: templates whose component set includes DoNotSave
+- **What reaches the save** **[dis]** (server 27410843). A new entity, and one whose saved components changed, is marked
+  ([world.md](world.md), "which entities the save tracks"); a job (0x659f80) collects the marked ones and hands them to
+  0x7bed80, which lists the base zones (0x944320, abandoned ones left out) and calls one writer per `TemplateFamily`
+  (dispatcher 0x730a40; family `None` has none: never saved). **11 of the 14 writers keep an entity only when its
+  CurrentTransform lies inside a base zone (box test 0x70a8c0) and it has no DoNotSave**; otherwise they take it out of
+  the save again (0x72e870). Without the zone test: `Npc`, `Npc_Townsfolk`, `Tombstone`. `Animal`, `Npc` and
+  `Npc_Townsfolk` are written when the save file is (a pending set at save `+0x200`, emptied by 0x721640), the others at
+  the next step. So a vanilla barrel on open ground, or in a world without a Flame Altar, is gone after a restart, and
+  so is a mod's. By the same code (not tried) a prop placed before its base's zone exists is not kept until one of its
+  saved components changes: wait for `Build.Bases` first.
+- The record holds the template's place + 1 in memory (u16, 0x65f970) and its GUID, through the save's own GUID table,
+  in the file (0x65f910); the load checks each GUID against the world's templates (0x7cae20), leaves out the entities
+  of the ones it lacks and spawns the rest by GUID. The place in the table does not matter between starts.
+- The template can rule an entity out: templates whose component set includes DoNotSave
   are never saved. Kiln reads that bit from TemplateInfo+0x28: 3,654 of 12,269 templates carry it, including 839 of
   1,007 creatures (`Enemy_Vukah_Melee: NeverSaved=True`) and 66 of 476 pickups (the generic pickup:
   `NeverSaved=True`); `Prop_Deco_Steppeprops_Barrel_01` and `Home_Base_FlameAltar` do not.
@@ -169,9 +182,9 @@ Altar's level models are made by the same program and carry the same links, but 
     checked against any; only the spawned wild plant was.
   - **Restart: not seen.** After a stop (saved) and start of the lab, nothing Kiln had spawned was in the world, a barrel
     control included, at two places (the flat plateau, and next to the base): the world held the same 1301 entities as
-    before and the spawn sidecar found "0 of N tracked records live". So the lab world does not keep entities Kiln spawns,
-    and whether a root is saved and its stage made again could not be checked there. It needs a root the game saved
-    itself, or a player planting one in a world that keeps it.
+    before and the spawn sidecar found "0 of N tracked records live". The barrels most likely stood outside
+    every base zone, where the game saves none (Persistence, above); the run did not log the zones. Whether a root is
+    saved and its stage made again needs a run with both inside one (`mods/tests/template-room-test` founds a base).
 
 ## Open questions
 

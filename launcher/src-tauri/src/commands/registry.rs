@@ -31,7 +31,7 @@ pub async fn registry_pack_level_cap(game_id: String) -> Result<Option<u32>, Err
                 Ok(entries) => for (i, entry) in entries.enumerate() {
                     if i >= 1024 { return Ok(None); }
                     let entry = entry?;
-                    if entry.path().is_dir() { dirs.push(entry.path()); }
+                    if entry.path().is_dir() || kiln_manage::mod_package::is_package(&entry.path()) { dirs.push(entry.path()); }
                 },
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
                 Err(e) => return Err(e.into()),

@@ -16,6 +16,7 @@ import { Badge, Banner, Button, Field, KeyValue, Modal, Select, Skeleton, TextIn
 import { t, useT } from "../i18n";
 import { openCrucibleUpdate } from "./CrucibleUpdate";
 import { afterDailyCheck, foundDetail, useAutomaticSettings, whereHint } from "../modInstall";
+import { COOK_AHEAD } from "./cookAhead";
 
 const inFlight = new Map<string, Promise<CheckReport>>();
 
@@ -346,7 +347,7 @@ export function ModUpdatesWatcher() {
     if (!daily) return;
     const test = (window as unknown as { __kilnDailyMs?: number }).__kilnDailyMs;
     let timer: ReturnType<typeof setTimeout>;
-    const idle = () => !running && !Object.values(useTasks.getState().tasks).some((task) => task.state === "queued" || task.state === "running");
+    const idle = () => !running && !Object.values(useTasks.getState().tasks).some((task) => task.kind !== COOK_AHEAD && (task.state === "queued" || task.state === "running"));
     const tick = () => {
       if (!idle()) { timer = setTimeout(tick, test ?? up.dailyDelay("busy", 0)); return; }
       void checkModUpdates(qc, { automatic: true }).then(() => (automatic && gameId ? afterDailyCheck(qc, gameId) : undefined)).catch(() => {});

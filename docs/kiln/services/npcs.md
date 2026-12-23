@@ -505,7 +505,7 @@ The numbers:
 | 8 knowledge operations per line | the server pushes at most 9, with "heard" | build error |
 | 6,050 world and 11,000 player objects (5,825 and 10,744 are the game's) | what the game reserves its run-time maps for (`0x99ead0`) | build warning; beyond it is untested. Those numbers bound entries set at run time, so this is likely softer than it looks. A quest costs 4 player objects + 3 to 5 per step + 1 per line; 256 are left before the warning. quests-sample (4 quests, 11 lines) takes 50, NpcSample 17 |
 | new Extern (named) queries | not built: step and line requirements are single objects | – |
-| template table 13,000 (12,454 game templates on Patch #2 builds, 12,269 before) | inline in ecs storage (`docs/re/gamedata.md`) | shared with kiln.gamedata clones; one per step with a place |
+| template table 13,000 (12,454 game templates on Patch #2 builds, 12,269 before); 16,384 when mods need more (since 0.2.0-dev.33.29, [template room](gamedata.md#template-room)) | inline in ecs storage (`docs/re/gamedata.md`) | shared with kiln.gamedata clones; one per step with a place |
 | water | the voxel surface does not say where water is | a site can be a lake bed: name a place, or check the map |
 
 ## The roster's size (since 0.2.0-dev.29)

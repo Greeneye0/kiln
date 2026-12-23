@@ -1,0 +1,10 @@
+{
+  "id": "sequence-room-test",
+  "name": "kiln.gamedata lab test: the sequence room (6,400 sequence clones)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "SequenceRoomTest.dll",
+  "side": "server",
+  "clients": "kiln",
+  "description": "Lab servers only: defines 2,400 sequence clones in OnLoad and 4,000 more when content is ready (the game's own action sequence list leaves 1,926 for mods on Patch #2), then a Vukah clone whose hurt and death sequences are clones past that number, spawns it, hurts it and kills it. Logs 'sequence-room-test: ...' PASS / FAIL lines and 'sequence-room-test done: N PASS, M FAIL'."
+}

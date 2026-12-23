@@ -819,7 +819,7 @@ Limits found by defining many blocks at once (whole lab mod set, server 26430253
 
 | What | Limit | Why | Message |
 |---|---|---|---|
-| Template clones | about 730 (12,269 game templates, table of 13,000) | `TemplateInfo` array inline at `storage+0x280`; growing it later would move every `TemplateInfo*` | `the world's template table is full (13000 of 13000)` |
+| Template clones | about 730 (12,269 game templates, table of 13,000); since 0.2.0-dev.33.29 about 4,100 on that build | `TemplateInfo` array inline at `storage+0x280`; growing it later would move every `TemplateInfo*`, so Kiln swaps in a 16,384-record block while it is still empty (docs/re/gamedata.md "Templates") | `the world's template table is full (16384 of 16384)` |
 | New items | 3,979 (4,213 game items, 8,192 at the load factor) | the game reserves 2 x next_pow2(n) slots; Kiln keeps its load factor | `the map has no room left (count 8192 of 16384)` |
 | New recipes | about 1,550 (4,096 at the load factor) | the same | `the map has no room left (count 4096 of 8192)` |
 | Recipes at one workshop | 512 in all | inline `SmallDynamicArray<RecipeInfo*, 512>` | `the workshop list is full (512)` |
