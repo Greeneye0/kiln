@@ -205,48 +205,43 @@ KilnResult template_model(const KilnGamedataApi* gd, const uint8_t guid[16], Kil
     return KILN_OK;
 }
 
-// The model's bytes, when this process has them (never cached: an override can change them at any time).
-void model_data(KilnModelDescriptor* out) {
-    if (!(out->flags & KILN_MODEL_HAS_MODEL)) return;
+// The model's resident bytes and the layout to read them with (never cached: an override can change them at any time).
+// Returns a KILN_MODEL_REASON_*, NONE with both filled.
+uint32_t model_bytes(const uint8_t guid[16], std::vector<uint8_t>* copy, ModelLayout* l) {
     if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER) {
-        out->reason = KILN_MODEL_REASON_NO_MODEL_DATA;
         g_model_data.store(0);
-        return;
+        return KILN_MODEL_REASON_NO_MODEL_DATA;
     }
     const auto* assets = svc<KilnAssetsApi>(KILN_ASSETS_SERVICE, KILN_ASSETS_VERSION);
-    if (!assets || assets->header.size < offsetof(KilnAssetsApi, resource_data) + sizeof(void*) || !assets->resource_data) {
-        out->reason = KILN_MODEL_REASON_NOT_READY;
-        return;
-    }
-    if (!ensure_layout()) {
-        out->reason = g_layout_state.load() == 2 ? KILN_MODEL_REASON_LAYOUT : KILN_MODEL_REASON_NOT_READY;
-        return;
-    }
+    if (!assets || assets->header.size < offsetof(KilnAssetsApi, resource_data) + sizeof(void*) || !assets->resource_data)
+        return KILN_MODEL_REASON_NOT_READY;
+    if (!ensure_layout()) return g_layout_state.load() == 2 ? KILN_MODEL_REASON_LAYOUT : KILN_MODEL_REASON_NOT_READY;
     KilnAssetKey key{};
-    std::memcpy(key.guid, out->model_guid, 16);
+    std::memcpy(key.guid, guid, 16);
     key.type = kRenderModelType;
     const void* p = nullptr;
     size_t len = 0;
     const KilnResult rc = assets->resource_data(&key, &p, &len);
-    if (rc != KILN_OK || !p) {
-        out->reason = rc == KILN_ERR_NOT_FOUND ? KILN_MODEL_REASON_MODEL_MISSING : KILN_MODEL_REASON_NOT_READY;
-        return;
-    }
+    if (rc != KILN_OK || !p) return rc == KILN_ERR_NOT_FOUND ? KILN_MODEL_REASON_MODEL_MISSING : KILN_MODEL_REASON_NOT_READY;
     g_model_data.store(1);
-    ModelLayout l;
     {
         std::lock_guard lock(g_mu);
-        l = g_layout;
+        *l = g_layout;
     }
     // The resident bytes are the game's: copied through the plugin's SEH-guarded read (seh.cpp, a POD-only frame), then
     // parsed from the copy. A RenderModel resource is its header and small arrays (the vertices live in a content blob).
-    if (len > kMaxModelBytes) {
-        out->reason = KILN_MODEL_REASON_LAYOUT;
-        return;
-    }
-    std::vector<uint8_t> copy(len);
-    if (!kvis::seh::copy_in(reinterpret_cast<uintptr_t>(p), copy.data(), len)) {
-        out->reason = KILN_MODEL_REASON_LAYOUT;
+    if (len > kMaxModelBytes) return KILN_MODEL_REASON_LAYOUT;
+    copy->resize(len);
+    if (!kvis::seh::copy_in(reinterpret_cast<uintptr_t>(p), copy->data(), len)) return KILN_MODEL_REASON_LAYOUT;
+    return KILN_MODEL_REASON_NONE;
+}
+
+void model_data(KilnModelDescriptor* out) {
+    if (!(out->flags & KILN_MODEL_HAS_MODEL)) return;
+    std::vector<uint8_t> copy;
+    ModelLayout l;
+    if (const uint32_t reason = model_bytes(out->model_guid, &copy, &l); reason != KILN_MODEL_REASON_NONE) {
+        out->reason = reason;
         return;
     }
     read_model(copy.data(), copy.size(), l, out);
@@ -262,7 +257,7 @@ KilnResult KILN_CALL t_resolve(const KilnModelRef* ref, KilnModelDescriptor* out
     const uint64_t gen = g_generation.load(std::memory_order_acquire);
     out->generation = gen;
     g_resolves.fetch_add(1, std::memory_order_relaxed);
-    if (ref->kind == KILN_MODEL_REF_NONE || ref->kind > KILN_MODEL_REF_TEMPLATE) return KILN_ERR_INVALID_ARGUMENT;
+    if (ref->kind == KILN_MODEL_REF_NONE || ref->kind > KILN_MODEL_REF_MODEL) return KILN_ERR_INVALID_ARGUMENT;
     const auto* gd = svc<KilnGamedataApi>(KILN_GAMEDATA_SERVICE, 1);
     if (!gd || gd->header.size < offsetof(KilnGamedataApi, get) + sizeof gd->get || !gd->get || !gd->find) {
         out->reason = KILN_MODEL_REASON_NOT_READY;
@@ -328,6 +323,14 @@ KilnResult KILN_CALL t_resolve(const KilnModelRef* ref, KilnModelDescriptor* out
             return state;
         }
         out->flags |= KILN_MODEL_LIVE;
+        return KILN_OK;
+    }
+
+    if (ref->kind == KILN_MODEL_REF_MODEL) {  // the model named directly: nothing to look up in the game's data
+        if (guid_zero(ref->template_guid)) return KILN_ERR_INVALID_ARGUMENT;
+        std::memcpy(out->model_guid, ref->template_guid, 16);
+        out->flags |= KILN_MODEL_HAS_MODEL;
+        model_data(out);
         return KILN_OK;
     }
 
@@ -442,6 +445,33 @@ KilnResult KILN_CALL model_bounds(uint32_t item_id, KilnStr template_name, KilnV
         return KILN_ERR_UNAVAILABLE;
     std::memcpy(out->local_min, model.local_min, sizeof out->local_min);
     std::memcpy(out->local_max, model.local_max, sizeof out->local_max);
+    return KILN_OK;
+}
+
+KilnResult resolve(const KilnModelRef* ref, KilnModelDescriptor* out) {
+    return t_resolve(ref, out);
+}
+
+KilnResult template_own_model(const uint8_t template_guid[16], uint8_t out[16]) {
+    const auto* gd = svc<KilnGamedataApi>(KILN_GAMEDATA_SERVICE, 1);
+    if (!gd || gd->header.size < offsetof(KilnGamedataApi, get) + sizeof gd->get || !gd->get || !gd->find)
+        return KILN_ERR_UNAVAILABLE;
+    KilnModelDescriptor d{};
+    d.size = sizeof d;
+    if (const KilnResult rc = template_model(gd, template_guid, &d); rc != KILN_OK)
+        return rc == KILN_ERR_NOT_FOUND || rc == KILN_ERR_WRONG_THREAD ? rc : KILN_ERR_UNAVAILABLE;
+    if (!(d.flags & KILN_MODEL_HAS_MODEL)) return KILN_ERR_NOT_FOUND;
+    std::memcpy(out, d.model_guid, 16);
+    return KILN_OK;
+}
+
+KilnResult skeleton(const uint8_t model_guid[16], uint8_t out[16]) {
+    std::vector<uint8_t> copy;
+    ModelLayout l;
+    const uint32_t reason = model_bytes(model_guid, &copy, &l);
+    if (reason == KILN_MODEL_REASON_MODEL_MISSING) return KILN_ERR_NOT_FOUND;
+    if (reason != KILN_MODEL_REASON_NONE || !l.ok() || copy.size() < l.model_size) return KILN_ERR_UNAVAILABLE;
+    std::memcpy(out, copy.data() + l.hierarchy, 16);
     return KILN_OK;
 }
 

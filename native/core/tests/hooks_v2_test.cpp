@@ -428,6 +428,8 @@ int game_asm_game_dest(int);
 int game_asm_mid(int);
 int game_asm_mid2(int);
 int game_asm_mid3(int);
+int game_asm_two(int);
+int game_asm_two_owners(int);
 int game_asm_mix(int);
 int game_asm_park(int);
 int game_asm_idle(int);
@@ -464,6 +466,7 @@ __asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n" GAME_ASM(game_asm_er1)
         "1:\n  add rsp, 0x20\n  pop rbx\n  ret\n.seh_endproc\n");
 __asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n" GAME_ASM(game_asm_fb) GAME_ASM(game_asm_fo)
             GAME_ASM(game_asm_mid) GAME_ASM(game_asm_mid2) GAME_ASM(game_asm_mid3) GAME_ASM(game_asm_mix)
+                GAME_ASM(game_asm_two) GAME_ASM(game_asm_two_owners)
                 GAME_ASM(game_asm_code) GAME_ASM(game_asm_code_hold) GAME_ASM(game_asm_code_stop)
                 GAME_ASM(game_asm_game_before) GAME_ASM(game_asm_game_over) GAME_ASM(game_asm_game_dest) ".text\n");
 
@@ -1441,6 +1444,62 @@ void test_mid() {
     const double r = game_fmix(a, b, 7, d, e);
     const double want = expectF(a + 1.0, b, 7, d + 0.25, e * 2.0f) + 0.5;
     check(std::fabs(r - want) < 1e-9 && take_order() == "c123", "xmm0-3 and flags survive a mid link", std::to_string(r));
+}
+
+// Two mid links on one place, as kiln.visuals' dynamic_render_model links (hide at priority 0, creature model at -100):
+// one detour, the order is the priority's whatever the install order, and dropping either leaves the other.
+void test_two_mid_links_one_place() {
+    std::puts("-- two mid links on one place: one detour, priority order, either one can go");
+    static std::atomic<int> seen_by_first{0};
+    static auto first = +[](KilnRegisters* r, void*) {
+        ran('h');
+        seen_by_first = static_cast<int>(r->rcx);  // the register as the game left it
+    };
+    static auto second = +[](KilnRegisters* r, void*) {
+        ran('m');
+        r->rcx += 100;
+    };
+    const auto high = ord(0, "t/two-hide"), low = ord(-100, "t/two-model");
+    const auto links_at = [](uintptr_t at) -> size_t {
+        for (const auto& t : chain::targets())
+            if (t.address == at) return t.links.size();
+        return 0;
+    };
+    auto* fn = reinterpret_cast<int (*)(int)>(&game_asm_two);
+    const auto at = reinterpret_cast<uintptr_t>(&game_asm_two);
+    KilnHandle hm = 0, hh = 0;
+    check(A->mid2(6, at, &low, second, nullptr, &hm) == KILN_OK && A->mid2(6, at, &high, first, nullptr, &hh) == KILN_OK,
+          "the lower one installed first, then the higher one");
+    check(links_at(at) == 2, "one hooked place with both links");
+    take_order();
+    int got = fn(1);
+    check(got == 102 && take_order() == "hm" && seen_by_first == 1,
+          "the higher priority runs first and sees the game's register, then the other changes it", std::to_string(got));
+    check(A->revoke(hh) == KILN_OK, "the first link goes");
+    take_order();
+    got = fn(1);
+    check(got == 102 && take_order() == "m", "the other still works", std::to_string(got));
+    check(A->mid2(6, at, &high, first, nullptr, &hh) == KILN_OK && A->revoke(hm) == KILN_OK, "back, then the second goes");
+    take_order();
+    got = fn(1);
+    check(got == 2 && take_order() == "h", "the first still works", std::to_string(got));
+    check(A->revoke(hh) == KILN_OK && fn(1) == 2 && take_order().empty(), "both gone: the game's own function");
+
+    // the same by owner unload, in both orders
+    auto* fo = reinterpret_cast<int (*)(int)>(&game_asm_two_owners);
+    const auto ato = reinterpret_cast<uintptr_t>(&game_asm_two_owners);
+    for (const KilnOwner gone : {KilnOwner{61}, KilnOwner{62}}) {
+        const KilnOwner stays = gone == 61 ? 62 : 61;
+        KilnHandle a = 0, b = 0;
+        check(A->mid2(61, ato, &high, first, nullptr, &a) == KILN_OK && A->mid2(62, ato, &low, second, nullptr, &b) == KILN_OK,
+              "one link each of two owners");
+        A->revoke_owner(gone);
+        take_order();
+        const int v = fo(1);
+        check(take_order() == (stays == 61 ? "h" : "m") && v == (stays == 61 ? 2 : 102),
+              "unloading one owner leaves the other's link working", std::to_string(v));
+        A->revoke_owner(stays);
+    }
 }
 
 void test_mid_registers_and_flags() {
@@ -3811,6 +3870,7 @@ int main(int argc, char** argv) {
     test_newest_first();
     test_link_aliases();
     test_mid();
+    test_two_mid_links_one_place();
     test_mid_registers_and_flags();
     test_v1_compat();
     test_continuation_after_revoke();

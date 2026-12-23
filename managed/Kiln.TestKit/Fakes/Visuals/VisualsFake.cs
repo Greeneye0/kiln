@@ -29,8 +29,13 @@ internal sealed unsafe class VisualsFake : IKitFake
     {
         if (_table == null)
         {
-            var t = (VisualsNative.TableV2*)NativeMemory.AllocZeroed((nuint)sizeof(VisualsNative.TableV2));
-            t->V1.Header = new ServiceHeader { Size = (uint)sizeof(VisualsNative.TableV2), Version = 2 };
+            // the table up to creature models; the entries of the tails between stay null, which reads as "not there"
+            var all = (VisualsNative.TableCreatures*)NativeMemory.AllocZeroed((nuint)sizeof(VisualsNative.TableCreatures));
+            var t = &all->Bodies.Models.Visibility.Attach.V2;
+            t->V1.Header = new ServiceHeader { Size = (uint)sizeof(VisualsNative.TableCreatures), Version = 2 };
+            all->CreatureModels = &CreatureModelsFake.Set;
+            all->CreatureModelState = &CreatureModelsFake.State;
+            all->ModelGuid = &CreatureModelsFake.ModelGuid;
             t->V1.Set = &Set;
             t->V1.SetBatch = &SetBatch;
             t->V1.ClearSlot = &ClearSlot;
@@ -45,7 +50,8 @@ internal sealed unsafe class VisualsFake : IKitFake
         }
         KitBackend.Instance.RegisterTable(Service, (nint)_table);
         FakeTables.Features([Visuals.EquipmentCapability, Visuals.GliderCapability, Visuals.ColorsCapability, Visuals.HeldGlowCapability,
-            Visuals.BodyCapability, Visuals.BodyPartsCapability, Visuals.BodyColorsCapability, Visuals.HairColorsCapability]);
+            Visuals.BodyCapability, Visuals.BodyPartsCapability, Visuals.BodyColorsCapability, Visuals.HairColorsCapability,
+            global::Kiln.CreatureModels.Capability]);
     }
 
     public void Start(KilnHarness harness)
@@ -53,6 +59,7 @@ internal sealed unsafe class VisualsFake : IKitFake
         VisualsRuntime.Reset();
         VisualsRuntime.ResetGlows();
         VisualsNative.Reset();
+        CreatureModelSync.Reset(new KitCreatureModelHost(harness));
         _ = KitFakes.State<VisualsFakeState>(harness);
     }
 
@@ -60,6 +67,10 @@ internal sealed unsafe class VisualsFake : IKitFake
     {
         var state = KitFakes.State<VisualsFakeState>(harness);
         lock (state.Gate) PruneRevokedLocked(harness, state);
+        if (!CreatureModelSync.Available) return;
+        CreatureModelsFake.Draw(harness, KitFakes.State<CreatureModelsFakeState>(harness));
+        CreatureModelSync.ClientTick();
+        CreatureModelSync.ServerTick();
     }
 
     public void End(KilnHarness harness)
@@ -70,6 +81,8 @@ internal sealed unsafe class VisualsFake : IKitFake
             state.Entries.Clear();
             state.Calls.Clear();
         }
+        CreatureModelSync.ClearAll();  // Kiln.Creatures drops its layers with the world
+        CreatureModelSync.Reset();
         VisualsRuntime.Reset();
         VisualsRuntime.ResetGlows();
         VisualsNative.Reset();
@@ -79,7 +92,8 @@ internal sealed unsafe class VisualsFake : IKitFake
         "Visuals",
         CoverageKind.RecordingFake,
         [VisualsNative.Service, Visuals.EquipmentCapability, Visuals.GliderCapability, Visuals.SyncCapability, Visuals.ColorsCapability,
-            Visuals.HeldGlowCapability, Visuals.BodyCapability, Visuals.BodyPartsCapability, Visuals.BodyColorsCapability, Visuals.HairColorsCapability],
+            Visuals.HeldGlowCapability, Visuals.BodyCapability, Visuals.BodyPartsCapability, Visuals.BodyColorsCapability, Visuals.HairColorsCapability,
+            global::Kiln.CreatureModels.Capability],
         "Kiln.Visuals' own code on the kit's kiln.visuals v2 table. Models per-owner priority layering, deterministic " +
         "owner tie-breaking, client local preview precedence over normal overrides, the base layer under every other " +
         "entry, Show/Hide/Recolor/Clear/ClearAll, dye, colour and behaviour flags, Effective queries, EffectiveChanged " +
@@ -88,7 +102,8 @@ internal sealed unsafe class VisualsFake : IKitFake
         "visuals.glider, visuals.colors, visuals.body and visuals.body_parts can " +
         "be toggled off per test. Not modelled: game binary hooks (ResolveEquipmentVisuals, ResolveSpawnEntityRequest, the " +
         "character render worker's colour and gradient taps), the ItemInfo colour copies, rendered 3D meshes, hide/blend masks, per-item colours (they need kiln.saves' instance " +
-        "data and kiln.items' worn items), or remote client transport frames."));
+        "data and kiln.items' worn items), or remote client transport frames. Creature models (KilnHarness.CreatureModels): " +
+        "Kiln.Visuals' rows, states, refusals and CreatureModelChangedEvent on a fake game that draws a new model at the next step."));
 
     internal static void PruneRevokedLocked(KilnHarness harness, VisualsFakeState state)
     {

@@ -49,6 +49,32 @@ public readonly unsafe struct CreatureRef
     /// <summary>Its catalog template (null for non-creatures).</summary>
     public CreatureTemplate? Template => Spawn.Inspect(Entity)?.Template is { } g ? Creatures.Template(g) : null;
 
+    /// <summary>The model the creature is drawn with, as the server tells everyone: a mod's choice, or else its template's
+    /// own (<see cref="GameModelRef.None"/> when the template has none). Setting it changes what every player with Kiln
+    /// sees, on a living creature, and keeps its animations and everything else: it is a layer of the calling mod, the
+    /// newest mod's wins, and <see cref="GameModelRef.None"/> drops the mod's layer, as <see cref="Reset"/> and unloading
+    /// do. The model must use the same skeleton as the creature's own. Takes a <see cref="GameModelRef.Model(Guid)"/>,
+    /// prop or item reference. Players without Kiln see the own model. Each player's game draws the change once the model
+    /// is loaded (<see cref="CreatureModelChangedEvent"/>, <see cref="CreatureModels.TryGet"/>). Server tick thread.
+    /// Since 0.2.0-dev.33.28.</summary>
+    /// <exception cref="KeyNotFoundException">The creature is gone.</exception>
+    /// <exception cref="ArgumentException">A live visual, a reference that names no model, an unknown model or one with
+    /// another skeleton (a dedicated server has no model data: there each player's game keeps the own model and says why
+    /// in <see cref="CreatureModelInfo.Reason"/>).</exception>
+    /// <exception cref="KilnUnavailableException">Creature models are off on this build
+    /// (<see cref="CreatureModels.Capability"/>).</exception>
+    [TickThreadOnly]
+    [RequiresCapability("visuals.creature_model")]
+    public GameModelRef Model
+    {
+        get => CreatureModelLayers.Get(Entity);
+        set
+        {
+            var o = Creatures.RequireOwner(_owner, "CreatureRef.Model");
+            if (CreatureModelLayers.Set(o.Native, Entity, value)) Creatures.Changed(Entity, "Model");
+        }
+    }
+
     /// <summary>Overrides the creature's attack choice, on every path the game starts an attack by. See <see cref="AttackControl"/>.</summary>
     public AttackControl Attacks => new(Entity, _owner);
 
@@ -360,6 +386,7 @@ public readonly unsafe struct CreatureRef
         if (switchRead && t->AiSwitchGet(Entity.Value, &aiAfter) != CreaturesNative.Ok) aiAfter = aiBefore;
         t->TargetPrefer(o.Native, Entity.Value, 0, 0);
         var loot = (uint)DeathLoot.Drop(o.Native, Entity);  // Loot.Level and Loot.Node (managed layers)
+        loot += (uint)CreatureModelLayers.Drop(o.Native, Entity);  // Model (managed layer)
         // native drops the target, attack, readiness and switch holds without a count: the managed record has them
         var held = Creatures.DropHolds(o, Entity) != 0 && switchRc != CreaturesNative.NotFound;
         // an event only for a change: values or AI overrides dropped, a hold of the mod's dropped, or the AI back on

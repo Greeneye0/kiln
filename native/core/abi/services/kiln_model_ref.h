@@ -45,13 +45,14 @@ extern "C" {
 #define KILN_MODEL_REF_SERVICE "kiln.internal.model_ref" /* Kiln-internal: kiln/services DLLs only */
 #define KILN_MODEL_REF_VERSION 1u
 
-/* KilnModelRef.kind (numeric values are stable; the managed GameModelRefKind mirrors 0..3) */
+/* KilnModelRef.kind (numeric values are stable; the managed GameModelRefKind mirrors 0..3 and 5) */
 enum {
     KILN_MODEL_REF_NONE = 0,
     KILN_MODEL_REF_ITEM = 1,     /* item_id: the item's iconModel */
     KILN_MODEL_REF_PROP = 2,     /* key: a template name ("prop key"), exact */
     KILN_MODEL_REF_LIVE = 3,     /* entity + serial + session: one live visual incarnation (borrowed) */
     KILN_MODEL_REF_TEMPLATE = 4, /* template_guid: a template by GUID (Kiln-internal) */
+    KILN_MODEL_REF_MODEL = 5,    /* template_guid: a model by its GUID (GameModelRef.Model, 0.2.0-dev.33.28) */
 };
 
 typedef struct KilnModelRef {
@@ -63,7 +64,7 @@ typedef struct KilnModelRef {
     uint64_t session;          /* LIVE: kiln.world game_world_session of `world_kind` when captured */
     uint32_t world_kind;       /* LIVE: KILN_WORLD_SERVER (0); v1 refuses KILN_WORLD_CLIENT (2) (no client ledger) */
     uint32_t reserved;         /* 0 */
-    uint8_t template_guid[16]; /* TEMPLATE (game byte order) */
+    uint8_t template_guid[16]; /* TEMPLATE: the template; MODEL: the model (game byte order) */
     char key[128];             /* PROP: the template's name, UTF-8, NUL-terminated */
 } KilnModelRef;
 

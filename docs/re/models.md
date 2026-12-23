@@ -510,3 +510,30 @@ RenderModel `0x0a4db420`, ClothData `0x2ced6d9a`, RenderClothMesh `0xffeba681`, 
 - Runtime anchor index of chain i is the legacy chain count + i (`0xee380`); the legacy list is empty everywhere.
 - Every chain re-encodes within one code step through the cook's own frame and quantizer
   (`tools/modelcook/tests/game_chain_check.py` on client 26430625: 139 of 139, worst error 1 code).
+
+## 10. Changing a living creature's model (33.28; client Steam build of 27410447 / server 27410843) **[dis]**
+
+The client program `dynamic_render_model` (rva `0x30caa0`) gives a creature its body: it takes `ModelResource.model`,
+makes a render instance and keeps its handle in `ModelComponent` (handle first). `r14` is the context, `[rsp+0x78]`
+points at the component, `[rbp-0x20]` holds the RenderScene, and `rbx:rdi` is the model GUID that the instance is
+compared with and created with. `ModelResource` and `ModelDynamic` exist on the client only; the server knows no model.
+
+- **The tap** is at `0x30cca4` (`call IsHidden`), after hiding's lookup by the creature's own model. Writing another GUID
+  into `rbx:rdi` while the handle is 0 makes the game create the body with it.
+- **The game's own "model changed" branch** (`0x30cbf3` to `0x30cc7e`) removes the instance, writes handle 0 and comes
+  back to the tap in the same pass, so one body goes and the next is made with no step between. It touches neither `rbx`
+  nor `rdi` nor `xmm6` and loads what it needs from the frame.
+- **Renderer:** internal scene = `[RenderScene+0xa0]` (`+0x98` on 26430625), model manager = `[internal+0x18]`,
+  instance by handle = sigdb `outline/Instance`, instance `+0x108` = model. The manager is made once per application,
+  so a reference held across a world change is released through the same manager.
+- **Model:** `+0x10` reference count, `+0x14` set up, `+0x18` GUID, `+0x68` mesh handle (generation and index).
+  `AcquireModel` and `ReleaseModel` take no lock, nor does the game's create: call them only inside the tap.
+- **Mesh there:** loader = `[manager+0x16448]`, entry = `[loader+0x198]` + index x `0xd0`; ready when the loads running
+  (`+0x13`) and the error byte (`+0x14`) are 0 and the index's bit of the waiting set `[loader+0x200]` is clear.
+- **Order in a client step:** animation graph, slots, pose, `arachnophobia_swap` (631), `static_render_model` (632),
+  `dynamic_render_model` (633), `move_model`, `pose_model_2`, fade, VFX. The new body gets the running pose and the
+  attached effects in the same step, because they hang on the animation graph, not on the model.
+- `static_render_model` takes only entities without `Hide`, `ClientToggleState`, `HighlightColor`, `ModelDynamic` and
+  `Transparency`. The game's own arachnophobia swap uses `rbx:rdi` too, so it wins over a mod's model while it is on.
+- **Open:** that *every* creature is drawn by `dynamic_render_model` was read for the ones with the `Hide` component
+  (actors), not scanned over all templates. A row the hook never sees while its creature is in view gets one log line.
