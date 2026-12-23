@@ -406,7 +406,7 @@
         {
           "symbol": "markers/MapIconDraw",
           "mode": "steer",
-          "at": "native/services/markers/pin_size.cpp:136"
+          "at": "native/services/markers/pin_size.cpp:169"
         }
       ],
       "writes": [
@@ -417,7 +417,7 @@
             "markers/entry.own_pin",
             "markers/entry.size"
           ],
-          "at": "native/services/markers/pin_size.cpp:98"
+          "at": "native/services/markers/pin_size.cpp:108"
         }
       ],
       "api": [
@@ -428,12 +428,12 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/markers.json:1-5",
-        "native/services/markers/pin_size.cpp:109",
-        "native/services/markers/tests/pin_size_test.cpp:1-20",
+        "native/services/markers/pin_size.cpp:142",
+        "native/services/markers/tests/pin_size_test.cpp:1-21",
         "tools/sigport/tests/test_markers_map_pin_size.py:1-5"
       ],
       "confidence": "checked",
-      "note": "GitHub issue 330. A before and an after on the game's map pin draw (markers.mapIconDraw), installed at the first client step with a mod's size set: for an entry with the own-pin byte the draw item's size is multiplied and put back after the call, also when the draw throws. Nothing of the game's data is written; the game's markers and Kiln's rows carry no own-pin byte. Qualified per client SHA with both offsets. Not yet seen in a running game."
+      "note": "GitHub issue 330. A before and an after on the game's map pin draw (markers.mapIconDraw), installed at the first client step with a mod's size set: for an entry with the own-pin byte the draw item's size is multiplied and put back after the call, also on unwind or reentrant draws; a gate fault drops the capability to FAULTED. Nothing of the game's data is written; the game's markers, pings and Kiln's rows carry no own-pin byte. Qualified per client SHA with both offsets. Not yet seen in a running game."
     },
     "markers.map_text": {
       "kind": "service-row",
