@@ -6,6 +6,7 @@
 #include "services/kiln_assets_vfx.h"
 
 #include <cstdio>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -71,6 +72,21 @@ int main() {
     // another loader added 40 effects to the archive: they need room too; an archive that says less changes nothing
     if (!ask_case(397, 0, 2048, 1651) || !ask_case(398, 1, 4096, 1651) || kvx::expansion::g_need != 2049 || !ask_case(437, 0, 2048, 0))
         return std::fprintf(stderr, "FAIL: another loader's effects are not counted\n"), 1;
+    {
+        // a block a mod's code stored for the next start is the effect its data file defines, also under a new name: one place
+        auto mods = mods_with(437);
+        mods[0].documents.emplace_back("pending/again.json", mods[0].documents[0].second);
+        mods[0].documents.emplace_back("pending/renamed.json", "{\"vfx\":{\"new\":{\"was\":\"fx0\"}}}");
+        KilnAssetsVfxApi api{};
+        api.budget = &fake_budget, api.set_capacity = &fake_set;
+        expansion::g_asked = g_set = 0, g_capacity = 2048;
+        ledger::Boot b;
+        b.admission = 2048, b.game_vfx = 1611;
+        ask_room(mods, 1611, &api, 1, &b);
+        if (expansion::g_asked || b.admission != 2048)
+            return std::fprintf(stderr, "FAIL: 437 effects, some stored twice: asked %d time(s) for %u\n", expansion::g_asked, expansion::g_need), 1;
+        std::puts("PASS VFX room: an effect in two files takes one place");
+    }
     kvx::expansion::g_answer = 2048;  // no larger table here: the cook admits against the stock one
     ledger::Boot off;
     off.admission = 2048, off.game_vfx = 1611;

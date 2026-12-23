@@ -977,15 +977,24 @@ ledger::Id id_of(const kvb::Guid& g) {
 
 // ---- room for more (expand_runtime.h) ----
 
-// The VFX blocks in the mods' documents, their own files' and the ones stored from code. A block refused later only makes the
-// count a little high.
+// The effects the mods' documents define, their own files' and the ones stored from code. Counted by id (the block's "was",
+// else its name), as the cook takes them: a block that a mod has in a data file and stored from code is one effect in one place.
+// A block refused later only makes the count a little high.
 uint32_t vfx_blocks(const std::vector<kvb::ModInput>& mods) {
     uint32_t n = 0;
-    for (const kvb::ModInput& m : mods)
+    for (const kvb::ModInput& m : mods) {
+        std::set<kvb::Guid> ids;
         for (const auto& [file, text] : m.documents) {
             const ojson doc = kvb::parse_relaxed(text);
-            if (doc.is_object() && doc.contains("vfx") && doc["vfx"].is_object()) n += static_cast<uint32_t>(doc["vfx"].size());
+            if (!doc.is_object() || !doc.contains("vfx") || !doc["vfx"].is_object()) continue;
+            for (auto it = doc["vfx"].begin(); it != doc["vfx"].end(); ++it) {
+                const ojson& block = it.value();
+                const bool was = block.is_object() && block.contains("was") && block["was"].is_string();
+                ids.insert(kvb::block_id(m.id, "vfx", was ? block["was"].get<std::string>() : it.key()));
+            }
         }
+        n += static_cast<uint32_t>(ids.size());
+    }
     return n;
 }
 
