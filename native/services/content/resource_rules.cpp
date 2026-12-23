@@ -4,10 +4,14 @@
 //
 // A data rule (a data file's change, a clone's own field, a list a rule made longer) is a layer in the store, written where the
 // game was served the resource when the world's registries were listed: its home. A field edit (Kiln.Api's Overrides,
-// ReflectedResource.Set) is served at another address. Without this file the edit's copy kept the rules' values of the moment it
-// was made, lost them when it was made before the world and again during it, and carried them into the next world, where the
-// rules went on once more. Here one record per edited resource keeps the bytes without rules and the edits, and composes, in
-// this order (the coordinator's decision of December 20, docs/kiln/services/gamedata.md):
+// ReflectedResource.Set) lies there too, under the rules when it was made before the world, over them when it was made while the
+// world runs ("edits in place" below): the game's registries keep the pointer they got at the world's start, so only what stands in
+// that block reaches a creature, an item or a buff.
+//
+// Served copies, the exception: over an override another mod put while this world runs, a field edit is served at another address.
+// Without this file the edit's copy kept the rules' values of the moment it was made, lost them when it was made before the world
+// and again during it, and carried them into the next world, where the rules went on once more. Here one record per edited resource
+// keeps the bytes without rules and the edits, and composes, in the same order (docs/kiln/services/gamedata.md):
 //   1. the bytes without rules (read: store_pristine over the served block, lists outside it brought in);
 //   2. the edits made before the world started;
 //   3. the current value of every slot with a layer on the home block, and each list a rule moved: read where it lies and put
@@ -18,18 +22,22 @@
 // (write_batch, as rules write), else as a new put: kiln.assets never frees what it served, so a reader that holds the old block
 // keeps valid bytes, and the game takes the new block at its next lookup. Users that keep a pointer (arsenals, Kiln's own perk and
 // sequence registrations) see an in-place change at once and a new block with the next world, as before. At the world's end every
-// record is put without rules and with all its edits, and every edit counts as made before the next world.
+// record is put without rules and with all its edits, or goes in place, and every edit counts as made before the next world.
 #include "resource_rules.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
+#include <utility>
 
+#include "../assets/kiln_assets_internal.h"
 #include "code_frontend.h"
 #include "gamedata.h"
 
@@ -107,6 +115,12 @@ struct Source {
     size_t size = 0, place = 0;
 };
 
+// A list of the resource's own bytes: its header, and what it refers to.
+struct List {
+    std::string name;
+    size_t head = 0, need = 0, begin = 0, end = 0;
+};
+
 // The bytes `out`: [0, own) the resource's own, whose offsets are relative to the bytes; [0, mapped) of them lie at `home` in
 // memory, and each of `sources` at its address (home 0: the bytes are nowhere, so nothing outside them may be followed).
 // Each list that lies outside the own bytes, and with `before`, each list whose header a rule changed (the rule wrote it in
@@ -122,6 +136,7 @@ struct Walk {
     std::vector<std::pair<uintptr_t, size_t>>* ranges = nullptr;  // memory that was read (a rule's lists)
     std::vector<Replaced>* replaced = nullptr;
     std::vector<std::pair<size_t, size_t>>* heads = nullptr;    // where the headers are (the in-place test)
+    std::vector<List>* lists = nullptr;                         // every list that lies in the own bytes
     std::string why;
     std::vector<std::string> path;
     std::set<std::pair<size_t, const TType*>> seen;
@@ -257,6 +272,7 @@ struct Walk {
                 put32(field, static_cast<int64_t>(place) - static_cast<int64_t>(field));
             }
             if (heads) heads->emplace_back(head, need);
+            if (lists && place + size <= own) lists->push_back(List{where(), head, need, place, place + static_cast<size_t>(size)});
             if (inner && inner->size && depth < kMaxDepth && !links_of(inner).empty() && seen.insert({place, inner}).second)
                 for (uint64_t i = 0; i < count; ++i)
                     if (!visit(inner, place + i * inner->size, place >= own ? target + i * inner->size : 0, depth + 1)) return false;
@@ -301,16 +317,31 @@ struct Record {
     std::vector<std::pair<uintptr_t, size_t>> watch;  // what the composition read: a change there composes again
     bool keep = false;          // no edits: served with the rules until the world ends (they lie on a block of ours)
     std::set<std::string> warned;
+    // The usual case: the edits lie in the block the game reads (home, its size, the lists outside it), as store_edit writes them, and
+    // nothing of ours is served. The members above that name a served copy are empty then.
+    bool in_place = false;
+    bool kept = false;              // home is a block kiln.assets made: never freed, so it can be written after another one is served
+    std::map<uint32_t, Edit> laid;  // what lies in the block now, by offset: the edits, unless it was not the resource's when they changed
+    std::vector<List> lists;        // the bytes' lists (list_pins: some edit over the rules lies in one), once asked for
+    bool lists_known = false;
+    size_t list_pins = 0;
 };
 
 std::map<KeyBytes, Record> g_records;  // under store_mutex()
+std::set<Record*> g_followed;          // the records a store batch may concern (follow); a map's elements stay where they are
 bool g_running = false;                // a world's registries are listed and the rules go on (world_begin .. world_end)
+// No edit is written into the game's blocks: a dedicated server's world is over (world_over), or the process exits (exit_begins).
+bool g_closed = false;
+std::atomic<bool> g_exit{false};
+// The numbers of edits made before the world that runs, whose record was dropped to be put again (KILN_RESOURCE_RULES_FORGET, and an
+// edit put on other bytes): they still lie under the rules then. Empty while no world runs.
+std::set<uint64_t> g_under;
 
 // What read gives for a record (its bytes without rules, with every edit in), for a reader that may not take the store's lock.
 std::mutex g_clean_mu;  // leaf
 std::map<KeyBytes, std::vector<uint8_t>> g_clean;
 
-std::atomic<uint64_t> g_follows{0}, g_composed{0}, g_in_place{0}, g_puts{0};
+std::atomic<uint64_t> g_follows{0}, g_composed{0}, g_in_place{0}, g_puts{0}, g_walks{0};
 
 std::string key_text(const KilnAssetKey& k) {
     char b[80];
@@ -340,12 +371,19 @@ void publish_clean(const KeyBytes& k, const Record* r) {
 }
 
 void on_flush(const uintptr_t* moved, size_t count);
+void warn_list_replaced(Record& r);
 
-// The store calls on_flush while a record has a home: the rules may change under it.
-void follow() {
-    bool any = false;
-    for (const auto& [k, r] : g_records) any = any || r.home != 0;
-    store_follow_flushes(any ? &on_flush : nullptr);
+// The store calls on_flush while some record has to know what its batches changed: a served copy with a home (the rules may change
+// under it), or an edit over the rules in a list, which a rule may replace. An edit in a field of the resource itself needs nothing.
+void follow(Record& r) {
+    if (r.in_place ? r.home && r.list_pins : r.home != 0) g_followed.insert(&r);
+    else g_followed.erase(&r);
+    store_follow_flushes(g_followed.empty() ? nullptr : &on_flush);
+}
+void drop_record(std::map<KeyBytes, Record>::iterator it) {
+    g_followed.erase(&it->second);
+    store_follow_flushes(g_followed.empty() ? nullptr : &on_flush);
+    g_records.erase(it);
 }
 
 struct Composition {
@@ -385,18 +423,27 @@ bool compose(const Record& r, const TType* type, Composition* c, std::string* wh
     return true;
 }
 
-// The lists read() brought in behind the home block (they lay outside it): where each lies in memory, so that the rules' values
-// there are composed too. Empty when the bytes without rules are the block's own, or are not what the block gives now.
-std::vector<Source> sources_of(uintptr_t home, size_t n, const TType* type, const std::vector<uint8_t>& base) {
-    std::vector<Source> out;
-    if (!home || !n || n >= base.size()) return out;
+// Whether the block gives `base` without rules and edits (as read() does), and the lists read() brought in behind it (they lay outside
+// it): where each lies in memory.
+bool gives(uintptr_t home, size_t n, const TType* type, const std::vector<uint8_t>& base, std::vector<Source>* lists) {
+    lists->clear();
+    if (!home || !n || n > base.size()) return false;
     std::vector<uint8_t> b(n);
-    if (!rd(home, b.data(), n)) return out;
+    if (!rd(home, b.data(), n)) return false;
     store_pristine(home, n, b.data());
+    if (n == base.size()) return b == base;
     Walk w;
     w.out = &b, w.own = n, w.mapped = n, w.home = home, w.pristine = true;
-    if (!w.visit(type, 0, home, 0) || b != base) return out;
-    for (const auto& [mem, place] : w.copied) out.push_back(Source{mem.first, mem.second, place});
+    if (!w.visit(type, 0, home, 0) || b != base) return false;
+    for (const auto& [mem, place] : w.copied) lists->push_back(Source{mem.first, mem.second, place});
+    return true;
+}
+// Those lists, so that the rules' values there are composed too. Empty when the bytes without rules are the block's own, or are not
+// what the block gives now.
+std::vector<Source> sources_of(uintptr_t home, size_t n, const TType* type, const std::vector<uint8_t>& base) {
+    std::vector<Source> out;
+    if (n >= base.size()) return out;
+    gives(home, n, type, base, &out);
     return out;
 }
 
@@ -417,6 +464,8 @@ void warn_replaced(Record& r, const Composition& c) {
                  key_text(r.key).c_str(), x->name.c_str());
 }
 
+const char* const kNotServed = "the game does not have it, and no loaded mod registers it now";
+
 // Serves c for the record: a new block. false + *why. *under (optional): kiln.assets took it, but another owner's override, served
 // before the put, stays over it (a re-put keeps its place under a newer override).
 KilnResult put_block(Record& r, const KilnAssetsApi* A, Composition&& c, std::string* why, bool* under = nullptr) {
@@ -427,7 +476,7 @@ KilnResult put_block(Record& r, const KilnAssetsApi* A, Composition&& c, std::st
     ++g_puts;
     if (rc != KILN_OK) return *why = "kiln.assets did not take the resource (error " + std::to_string(rc) + ")", KILN_ERR_INTERNAL;
     rc = A->resource_data(&r.key, &p, &n);
-    if (rc != KILN_OK || !p) return *why = "the game does not have it, and no loaded mod registers it now", KILN_ERR_NOT_FOUND;
+    if (rc != KILN_OK || !p) return *why = kNotServed, KILN_ERR_NOT_FOUND;
     if (n != c.bytes.size() || std::memcmp(p, c.bytes.data(), n) != 0) {
         if (under) *under = theirs;
         return *why = "the game does not get the changed bytes: the resource is not one of the game's own, or another override of it "
@@ -499,8 +548,8 @@ void recompose(Record& r) {
 void on_flush(const uintptr_t* moved, size_t count) {
     std::lock_guard lock(store_mutex());
     ++g_follows;
-    for (auto& [k, r] : g_records) {
-        if (!r.home) continue;
+    for (Record* p : std::vector<Record*>(g_followed.begin(), g_followed.end())) {
+        Record& r = *p;
         bool hit = false;
         for (size_t i = 0; i < count && !hit; ++i)
             for (const auto& [a, n] : r.watch)
@@ -508,8 +557,399 @@ void on_flush(const uintptr_t* moved, size_t count) {
                     hit = true;
                     break;
                 }
-        if (hit) recompose(r);
+        if (hit) r.in_place ? warn_list_replaced(r) : recompose(r);
     }
+}
+
+// ============================================================================================= edits in place ===
+// The game asks for a resource once per world and keeps the pointer (docs/re/content.md), so a copy served later reaches no creature,
+// item or buff of that world. A field edit is at most 16 bytes, so it fits where it is: it is written into the block the game reads,
+// under the rules or over them (store_edit), and nothing is served in the block's place. The copy above stays for two cases: an override
+// put while this world runs (the game holds what was served before it, and it may be taken away under the edit), and a block that does
+// not give the bytes the edits were made on or does not take a write.
+
+// kiln.assets' internal table (kiln_assets_internal.h), as far as this file asks it; nullptr: not here.
+const KilnAssetsInternalApi* assets_internal() {
+    if (!g_api || !g_api->service) return nullptr;
+    const auto* t = static_cast<const KilnAssetsInternalApi*>(
+        g_api->service(KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION));
+    if (!t || t->header.version != KILN_ASSETS_INTERNAL_VERSION ||
+        t->header.size < offsetof(KilnAssetsInternalApi, resource_block) + sizeof(void*))
+        return nullptr;
+    return t->resource_late && t->resource_block ? t : nullptr;
+}
+// Is what `key` serves an override put while the world that runs now ran? next: asked for the world after this one, which reads
+// whatever is served when it starts.
+bool late_by_assets(const KilnAssetKey& key, bool next) {
+    const KilnAssetsInternalApi* t = assets_internal();
+    if (!t) return true;  // not known: a served copy
+    return !next && t->resource_late(&key) != 0;
+}
+// Whose the block is: KILN_ASSETS_BLOCK_*.
+uint32_t block_by_assets(const KilnAssetKey& key, uintptr_t at, size_t n) {
+    const KilnAssetsInternalApi* t = assets_internal();
+    return t ? t->resource_block(&key, reinterpret_cast<const void*>(at), n) : KILN_ASSETS_BLOCK_NONE;
+}
+bool (*g_late)(const KilnAssetKey&, bool) = &late_by_assets;  // the host test's own answers
+uint32_t (*g_block)(const KilnAssetKey&, uintptr_t, size_t) = &block_by_assets;
+
+bool served_now(const KilnAssetKey& key, uintptr_t* at, size_t* n) {
+    const KilnAssetsApi* A = assets_api();
+    const void* p = nullptr;
+    *at = 0, *n = 0;
+    if (!A || !A->resource_data || A->resource_data(&key, &p, n) != KILN_OK || !p) return false;
+    *at = reinterpret_cast<uintptr_t>(p);
+    return true;
+}
+// The block the edits lie in is the one served at this moment: only then is an edit put into it.
+bool home_served(const Record& r) {
+    uintptr_t at = 0;
+    size_t n = 0;
+    return r.home && served_now(r.key, &at, &n) && at == r.home && n == r.home_size;
+}
+// The block the edits lie in is still the resource's, served or not. Under an override that came while the world runs the game's
+// registries hold it on, so an edit given back goes out of it all the same. A block the game does not have any more is never written:
+// that memory may be anything by now.
+bool home_lives(const Record& r) { return r.home && (r.kept || g_block(r.key, r.home, r.home_size) != KILN_ASSETS_BLOCK_NONE); }
+
+// Where [place, place + n) of the bytes without rules lies in memory (0: in no part the game reads).
+uintptr_t address_of(const Record& r, size_t place, size_t n) {
+    if (place < r.home_size) return place + n <= r.home_size ? r.home + place : 0;
+    for (const Source& s : r.sources)
+        if (place >= s.place && place + n <= s.place + s.size) return s.addr + (place - s.place);
+    return 0;
+}
+
+bool same(const Edit& a, const Edit& b) { return a.size == b.size && a.during == b.during && a.bytes == b.bytes; }
+
+// How [place, place + size) stands with these edits, cut into ranges of at most kSlotBytes. false: it lies nowhere.
+template <class Edits>
+bool ranges_of(const Record& r, const Edits& edits, uint32_t place, uint32_t size, std::vector<EditRange>* out) {
+    for (uint32_t from = place; from < place + size; from += kSlotBytes) {
+        EditRange x;
+        x.n = static_cast<uint8_t>(std::min<uint32_t>(kSlotBytes, place + size - from));
+        x.addr = address_of(r, from, x.n);
+        if (!x.addr) return false;
+        std::memcpy(x.game, r.base.data() + from, x.n);
+        std::memcpy(x.under, x.game, x.n);
+        for (const Edit* e : edits)
+            for (uint32_t i = 0; i < x.n; ++i) {
+                const uint32_t at = from + i;
+                if (at < e->offset || at >= e->offset + e->size) continue;
+                x.edited |= static_cast<uint16_t>(1u << i);
+                if (e->during) x.pinned |= static_cast<uint16_t>(1u << i), x.pin[i] = e->bytes[at - e->offset];
+                else x.under[i] = e->bytes[at - e->offset];
+            }
+        out->push_back(x);
+    }
+    return true;
+}
+std::vector<const Edit*> laid_of(const Record& r) {
+    std::vector<const Edit*> v;
+    for (const auto& [at, e] : r.laid) v.push_back(&e);
+    return v;
+}
+// The edits of `all` that reach into one of `spans` (both by offset): what decides how the spans stand.
+std::vector<const Edit*> reaching(const std::vector<const Edit*>& all, const std::map<uint32_t, uint32_t>& spans) {
+    std::vector<const Edit*> v;
+    for (const Edit* e : all) {
+        auto s = spans.lower_bound(e->offset + e->size);  // the last span that starts before the edit's end
+        if (s != spans.begin() && (--s, s->first + s->second > e->offset)) v.push_back(e);
+    }
+    return v;
+}
+
+// What else has to know that a field of the game's data changed, as after a rule's write.
+void tell(const Record& r, const std::map<uint32_t, uint32_t>& spans) {
+#if KC_GAMEDATA
+    const TType* type = resource_type(r.key.type);
+    if (!type) return;
+    if (type->name == "keen::ItemInfo") {
+        for (const Edit& e : r.edits)
+            if (spans.count(e.offset) && e.size <= kSlotBytes)
+                store_guard_item_edit(e.offset, static_cast<uint8_t>(e.size), e.bytes.data(), r.base.data() + e.offset);
+    } else if (type->name == "keen::BalancingTable" && g_running) {
+        gd_section_written(KILN_GD_BALANCE);  // kiln.progression's and kiln.items' values read from the table
+        gd_balance_items_written();
+    }
+#else
+    (void)r, (void)spans;
+#endif
+}
+
+// Makes the block hold the record's edits (all: written out whatever lay there before, for a world that begins). Only what differs
+// from what lies there costs work. false + *why: a write did not land, and the block is as it was before the call.
+bool lay(Record& r, bool all, std::string* why) {
+    std::map<uint32_t, uint32_t> spans;  // offset -> size, of what changes
+    auto change = [&](uint32_t at, uint32_t size) {
+        uint32_t& s = spans[at];
+        s = std::max(s, size);
+    };
+    std::map<uint32_t, const Edit*> next;
+    for (const Edit& e : r.edits) {
+        next[e.offset] = &e;
+        const auto was = r.laid.find(e.offset);
+        if (all || was == r.laid.end() || !same(was->second, e)) change(e.offset, e.size);
+    }
+    for (const auto& [at, e] : r.laid)
+        if (!next.count(at) || next[at]->size != e.size) change(at, e.size);
+    if (spans.empty()) return true;
+    std::vector<const Edit*> now;
+    for (const Edit& e : r.edits) now.push_back(&e);
+    std::vector<EditRange> to;
+    const std::vector<const Edit*> after = reaching(now, spans);
+    for (const auto& [at, size] : spans)
+        if (!ranges_of(r, after, at, size, &to)) return *why = "the field lies in no memory the game reads", false;
+    uintptr_t failed = 0;
+    bool dependent = false;
+    if (!store_edit(to, &failed, &dependent)) {
+        std::vector<EditRange> back;
+        const std::vector<const Edit*> before = reaching(laid_of(r), spans);
+        for (const auto& [at, size] : spans) ranges_of(r, before, at, size, &back);
+        uintptr_t again = 0;
+        store_edit(back, &again);
+        return *why = "the game's memory did not take the write", false;
+    }
+    for (const auto& [at, size] : spans) r.laid.erase(at);
+    for (const Edit& e : r.edits)
+        if (spans.count(e.offset)) r.laid[e.offset] = e;
+    if (dependent) {  // a formula of a rule reads this field: computed again now (only for an edit under the rules that changes while a world runs)
+        std::string err;
+        store_flush(&err);
+    }
+    tell(r, spans);
+    return true;
+}
+
+// The bytes' lists, found once per record: an edit in a list has to know whether a rule replaced it.
+const std::vector<List>& lists_of(Record& r) {
+    if (!r.lists_known) {
+        r.lists_known = true;
+        ++g_walks;
+        std::vector<uint8_t> b = r.base;
+        Walk w;
+        w.out = &b, w.own = b.size(), w.lists = &r.lists;
+        if (const TType* type = resource_type(r.key.type)) w.visit(type, 0, 0, 0);
+    }
+    return r.lists;
+}
+bool in_a_list(const Record& r, const Edit& e) {
+    const TType* type = resource_type(r.key.type);
+    return type && e.offset >= type->size;  // the resource's own struct comes first, its lists after it
+}
+// The list the edit lies in, when a rule's list is in its place: the header in the game's block is not the resource's own.
+const List* replaced_list(Record& r, const Edit& e) {
+    if (!in_a_list(r, e)) return nullptr;
+    for (const List& l : lists_of(r)) {
+        if (e.offset >= l.end || l.begin >= e.offset + e.size) continue;
+        uint8_t head[16] = {}, own[16];
+        const uintptr_t at = address_of(r, l.head, l.need);
+        if (l.need > sizeof head || !at || !rd(at, head, l.need)) continue;
+        std::memcpy(own, head, sizeof own);
+        store_pristine(at, l.need, own);  // not the bytes': the offset of a list read() brought in is another one there
+        if (std::memcmp(head, own, l.need) != 0) return &l;
+    }
+    return nullptr;
+}
+void warn_list_replaced(Record& r) {  // as warn_replaced, for edits in place
+    for (const Edit& e : r.edits)
+        if (const List* x = e.during ? replaced_list(r, e) : nullptr; x && r.warned.insert(x->name).second)
+            LOGW("resource rules: %s: a field edit lies in the list '%s', which a data rule replaced: the game reads the rule's list, "
+                 "so the edit has no effect there until the rule goes or the world ends",
+                 key_text(r.key).c_str(), x->name.c_str());
+}
+void count_list_pins(Record& r) {
+    r.list_pins = 0;
+    for (const Edit& e : r.edits) r.list_pins += e.during && in_a_list(r, e);
+}
+
+// Takes the record's edits out of the block they lie in, or, when that is not the resource's any more, drops what the store kept for it.
+// The record holds its edits on.
+void leave_block(Record& r) {
+    if (r.laid.empty()) return;
+    std::string w;
+    if (home_lives(r)) {
+        std::vector<Edit> held = std::exchange(r.edits, {});
+        if (!lay(r, false, &w)) LOGW("resource rules: %s: a field edit could not be taken back: %s", key_text(r.key).c_str(), w.c_str());
+        r.edits = std::move(held);
+        return;
+    }
+    for (const auto& [at, size] : r.watch) store_edits_forget(at, size);
+    r.laid.clear();
+}
+
+// The served block takes the record's edits: it gives the bytes they were made on, and the game got it (not an override put while this
+// world runs). false: it can't.
+bool choose_block(Record& r, bool next = false) {
+    const TType* type = resource_type(r.key.type);
+    uintptr_t at = 0;
+    size_t n = 0;
+    std::vector<Source> lists;
+    if (!type || !served_now(r.key, &at, &n) || g_late(r.key, next) || !gives(at, n, type, r.base, &lists)) return false;
+    r.home = at, r.home_size = n, r.sources = std::move(lists);
+    r.kept = g_block(r.key, at, n) == KILN_ASSETS_BLOCK_KILN;
+    r.watch.assign(1, {at, n});
+    for (const Source& s : r.sources) r.watch.emplace_back(s.addr, s.size);
+    return true;
+}
+
+const char* const kOtherBlock =
+    "another override of the resource is served, or the game has it at another place now: a field can be set again when that override "
+    "goes, or in a world that starts with the bytes the earlier edits were set on";
+void warn_other_block(Record& r) {
+    if (r.warned.insert("block").second)
+        LOGW("resource rules: %s: the game is served another block than the one the field edits lie in, so none is put into either: %s",
+             key_text(r.key).c_str(), kOtherBlock);
+}
+void warn_other_bytes(Record& r) {
+    if (r.warned.insert("bytes").second)
+        LOGW("resource rules: %s: another mod's override of the whole resource came, changed or went, so the game is served other bytes "
+             "than the ones the field edits were set on, and this world runs without the edits. They are back when the mod that set them "
+             "is loaded again, or in a world that starts with the earlier bytes",
+             key_text(r.key).c_str());
+}
+
+// The bytes read() gives for the record, where these spans changed.
+void publish_spans(const KeyBytes& k, const Record& r, const std::vector<std::pair<uint32_t, uint32_t>>& spans) {
+    std::lock_guard lock(g_clean_mu);
+    const auto it = g_clean.find(k);
+    if (it == g_clean.end() || it->second.size() != r.base.size()) {
+        g_clean[k] = clean_of(r);
+        return;
+    }
+    for (const auto& [at, size] : spans) std::memcpy(it->second.data() + at, r.base.data() + at, size);
+    for (const Edit& e : r.edits)
+        for (const auto& [at, size] : spans)
+            if (e.offset < at + size && at < e.offset + e.size) {
+                std::memcpy(it->second.data() + e.offset, e.bytes.data(), e.size);
+                break;
+            }
+}
+
+// put for a record in place, or a new one that can be. nullopt: a new one that can't (the served copy's path).
+std::optional<KilnResult> put_in_place(const KeyBytes& kb, KilnOwner owner, const KilnAssetKey* key, const uint8_t* original, size_t len,
+                                       const KilnResourceEdit* edits, size_t count, char* why, size_t why_cap) {
+    auto it = g_records.find(kb);
+    if (it != g_records.end() && !it->second.in_place) return std::nullopt;
+    if (g_exit.load(std::memory_order_acquire)) return say(why, why_cap, "the game is closing"), KILN_ERR_UNAVAILABLE;
+    std::string w;
+    if (it != g_records.end() && (it->second.base.size() != len || (len && std::memcmp(it->second.base.data(), original, len) != 0))) {
+        // put on other bytes than before: the edits so far go first
+        table()->remove(it->second.owner, key, KILN_RESOURCE_RULES_FORGET);
+        it = g_records.end();
+    }
+    const bool fresh = it == g_records.end();
+    if (fresh) {
+        Record r;
+        r.key = *key, r.in_place = true;
+        r.base.assign(original, original + len);
+        if (!choose_block(r)) return std::nullopt;
+        it = g_records.emplace(kb, std::move(r)).first;
+    }
+    Record& r = it->second;
+    r.owner = owner;
+    std::map<uint64_t, bool> known;
+    for (const Edit& e : r.edits) known[e.id] = e.during;
+    std::vector<Edit> next;
+    std::vector<std::pair<uint32_t, uint32_t>> spans;
+    bool adds = false;
+    for (size_t i = 0; i < count; ++i) {
+        Edit e;
+        e.id = edits[i].id, e.offset = edits[i].offset, e.size = edits[i].size;
+        e.bytes.assign(edits[i].bytes, edits[i].bytes + edits[i].size);
+        const auto k = known.find(e.id);
+        e.during = k != known.end() ? k->second : g_running && !g_under.count(e.id);  // an edit keeps its place
+        if (k == known.end()) {
+            adds = true;
+            spans.emplace_back(e.offset, e.size);
+            if (const List* x = g_running ? replaced_list(r, e) : nullptr) {
+                say(why, why_cap, "the field lies in the list '" + x->name + "', which a data rule replaced: the game reads the rule's list, "
+                                  "so an edit of the list the resource had changes nothing (change the rule's values with a data rule)");
+                if (fresh) drop_record(it);  // after the text: the list is the record's
+                return KILN_ERR_INVALID_ARGUMENT;
+            }
+        }
+        next.push_back(std::move(e));
+    }
+    {
+        std::set<uint64_t> now;
+        for (const Edit& e : next) now.insert(e.id);
+        for (const Edit& e : r.edits)
+            if (!now.count(e.id)) spans.emplace_back(e.offset, e.size);
+    }
+    if (adds && !g_closed && !home_served(r)) {  // nothing changed
+        uintptr_t at = 0;
+        size_t n = 0;
+        const bool gone = !served_now(*key, &at, &n);  // the mod that made it is unloaded: Overrides says so and does not throw
+        if (!gone) warn_other_block(r);
+        if (fresh) drop_record(it);
+        return say(why, why_cap, gone ? kNotServed : kOtherBlock), gone ? KILN_ERR_NOT_FOUND : KILN_ERR_INVALID_ARGUMENT;
+    }
+    // false: the game has the resource elsewhere, so what is given back is in no block it reads
+    const bool write = !g_closed && (adds || home_lives(r));
+    std::vector<Edit> before = std::exchange(r.edits, std::move(next));
+    if (write && !lay(r, false, &w)) {
+        r.edits = std::move(before);
+        if (fresh) return drop_record(it), std::nullopt;
+        return say(why, why_cap, w), KILN_ERR_INTERNAL;
+    }
+    count_list_pins(r);
+    publish_spans(kb, r, spans);
+    follow(r);
+    return KILN_OK;
+}
+
+// The edits of a record that is dropped to be put again: which of them lie under the rules of the world that runs.
+void remember_places(const Record& r) {
+    if (!g_running) return;
+    for (const Edit& e : r.edits)
+        if (!e.during) g_under.insert(e.id);
+}
+
+// forget: the resource's mod registered it again and the edits are put on what it registers now. A world that runs holds the block from
+// before on, with the edits in it.
+void remove_in_place(std::map<KeyBytes, Record>::iterator it, bool forget) {
+    Record& r = it->second;
+    if (forget) remember_places(r);
+    if (!g_closed && !g_exit.load(std::memory_order_acquire)) {
+        if (forget && g_running && r.kept && !home_served(r))
+            for (const auto& [at, size] : r.watch) store_edits_forget(at, size);
+        else leave_block(r);
+    }
+    publish_clean(it->first, nullptr);
+    drop_record(it);
+}
+
+// A world begins: the edits lie in the block served now. The game may have it at another place than before (loaded again).
+void begin_in_place(Record& r) {
+    uintptr_t at = 0;
+    size_t n = 0;
+    std::string w;
+    if (!served_now(r.key, &at, &n)) return;
+    if (at != r.home || n != r.home_size) {
+        Record was;  // where they lie so far
+        was.key = r.key, was.base = r.base, was.home = r.home, was.home_size = r.home_size, was.kept = r.kept;
+        was.sources = r.sources, was.watch = r.watch, was.laid = r.laid;
+        if (!choose_block(r)) return warn_other_bytes(r);  // they stay where they are: that block may be served again
+        leave_block(was);
+        r.laid.clear();
+        LOGD("resource rules: %s: the game has it at another place: its field edits are laid there", key_text(r.key).c_str());
+    }
+    if (!lay(r, true, &w)) LOGW("resource rules: %s: the field edits are not in this world: %s", key_text(r.key).c_str(), w.c_str());
+}
+
+// A world ends: the next one's registries read what is served when it starts, so a resource served as a copy takes its edits in place
+// again, over the override it was copied from. Its record stays a copy when that one does not give the bytes the edits were made on, or
+// lies over ours.
+void copy_to_place(Record& r, const KilnAssetsApi* A) {
+    uintptr_t at = 0;
+    size_t n = 0;
+    if (r.edits.empty() || !A->resource_remove || !served_now(r.key, &at, &n) || at != r.served || g_late(r.key, true)) return;
+    A->resource_remove(r.owner, &r.key);
+    Record p;
+    p.key = r.key, p.owner = r.owner, p.base = r.base, p.edits = r.edits, p.in_place = true;
+    std::string w;
+    if (choose_block(p, true) && lay(p, false, &w)) r = std::move(p);
 }
 
 // ============================================================================================= the table =========
@@ -589,6 +1029,7 @@ KilnResult KILN_CALL t_put(KilnOwner owner, const KilnAssetKey* key, const void*
     if (!type) return say(why, why_cap, "its type is not in the game's reflection"), KILN_ERR_UNAVAILABLE;
     const auto lock = quiet_lock();
     const KeyBytes kb = key_bytes(*key);
+    if (const auto rc = put_in_place(kb, owner, key, static_cast<const uint8_t*>(original), len, edits, count, why, why_cap)) return *rc;
     const auto it = g_records.find(kb);
     Record r = it != g_records.end() ? it->second : Record{};
     const bool fresh = it == g_records.end();
@@ -610,6 +1051,7 @@ KilnResult KILN_CALL t_put(KilnOwner owner, const KilnAssetKey* key, const void*
         e.id = edits[i].id, e.offset = edits[i].offset, e.size = edits[i].size;
         e.bytes.assign(edits[i].bytes, edits[i].bytes + edits[i].size);
         e.during = g_running;
+        if (g_under.count(e.id)) e.during = false;
         for (const Edit& old : r.edits)
             if (old.id == e.id) e.during = old.during;  // an edit keeps its place
         next.push_back(std::move(e));
@@ -628,9 +1070,9 @@ KilnResult KILN_CALL t_put(KilnOwner owner, const KilnAssetKey* key, const void*
     warn_replaced(r, c);
     const KilnResult rc = put_block(r, A, std::move(c), &w);
     if (rc != KILN_OK && !r.served) return say(why, why_cap, w), rc;  // nothing of ours was ever served: no record
-    g_records[kb] = std::move(r);
-    publish_clean(kb, &g_records[kb]);
-    follow();
+    Record& kept = g_records[kb] = std::move(r);
+    publish_clean(kb, &kept);
+    follow(kept);
     if (rc != KILN_OK) say(why, why_cap, w);
     return rc;
 }
@@ -642,6 +1084,7 @@ KilnResult KILN_CALL t_remove(KilnOwner owner, const KilnAssetKey* key, uint32_t
     const auto lock = quiet_lock();
     const KeyBytes kb = key_bytes(*key);
     const auto it = g_records.find(kb);
+    if (it != g_records.end() && it->second.in_place) return remove_in_place(it, flags & KILN_RESOURCE_RULES_FORGET), KILN_OK;
     if (it != g_records.end() && !(flags & KILN_RESOURCE_RULES_FORGET) && g_running && it->second.home &&
         it->second.ours.count(it->second.home)) {
         // the rules lie on a block of ours: without it the game would read the resource without them until the world ends
@@ -658,13 +1101,15 @@ KilnResult KILN_CALL t_remove(KilnOwner owner, const KilnAssetKey* key, uint32_t
             LOGW("resource rules: %s: served with its last edits until the world ends: %s", key_text(r.key).c_str(), w.c_str());
         }
         publish_clean(kb, &r);
-        follow();
+        follow(r);
         return KILN_OK;
     }
     A->resource_remove(owner, key);
-    if (it != g_records.end()) g_records.erase(it);
+    if (it != g_records.end()) {
+        if (flags & KILN_RESOURCE_RULES_FORGET) remember_places(it->second);
+        drop_record(it);
+    }
     publish_clean(kb, nullptr);
-    follow();
     return KILN_OK;
 }
 
@@ -677,9 +1122,15 @@ const KilnResourceRulesApi* table() { return &kTable; }
 
 void world_begin() {
     std::lock_guard lock(store_mutex());
-    g_running = true;
+    if (g_exit.load(std::memory_order_acquire)) return;
+    g_running = true, g_closed = false;
     const KilnAssetsApi* A = assets_api();
     for (auto& [k, r] : g_records) {
+        if (r.in_place) {
+            begin_in_place(r);
+            follow(r);
+            continue;
+        }
         r.home = 0, r.home_size = 0;
         const void* p = nullptr;
         size_t n = 0;
@@ -688,8 +1139,8 @@ void world_begin() {
         r.sources = type ? sources_of(r.home, r.home_size, type, r.base) : std::vector<Source>{};
         r.watch.clear();
         if (r.home) r.watch.emplace_back(r.home, r.home_size);
+        follow(r);
     }
-    follow();
 }
 
 // The block at addr will hold `want` once store_reset has put the slots' originals back: what is there now, each slot of the store
@@ -705,16 +1156,31 @@ void world_end(bool revert) {
     std::lock_guard lock(store_mutex());
     if (!g_running) return;
     g_running = false;
+    g_under.clear();
     const KilnAssetsApi* A = assets_api();
+    store_edits_settle();  // in place, the edits made while it ran lie under the next world's rules
     for (auto it = g_records.begin(); it != g_records.end();) {
         Record& r = it->second;
+        for (Edit& e : r.edits) e.during = false;  // all made before the next world
+        if (!r.in_place && A) copy_to_place(r, A);
+        if (r.in_place) {  // the block keeps the edits and store_reset takes the rules out of it, so nothing is served anew
+            for (auto& [at, e] : r.laid) e.during = false;
+            r.list_pins = 0;
+            r.warned.clear();
+            if (!revert && home_lives(r)) {  // store_reset writes nothing then
+                store_revert_range(r.home, r.home_size);
+                for (const Source& s : r.sources) store_revert_range(s.addr, s.size);
+            }
+            follow(r);
+            ++it;
+            continue;
+        }
         if (r.edits.empty() || !A) {  // its last edit went while the world ran: the rules are gone with it
             if (A && A->resource_remove) A->resource_remove(r.owner, &r.key);
             publish_clean(it->first, nullptr);
-            it = g_records.erase(it);
+            drop_record(it++);
             continue;
         }
-        for (Edit& e : r.edits) e.during = false;  // all made before the next world
         std::vector<uint8_t> clean = clean_of(r);
         // The block of ours the rules wrote into, served all world (no edit came while it ran) and served now (no put of ours went
         // under another owner's override meanwhile), as long as the bytes without rules: store_reset puts its bytes back (revert),
@@ -743,29 +1209,45 @@ void world_end(bool revert) {
             }
         }
         r.watch.clear();
+        follow(r);
         ++it;
     }
-    follow();
 }
+
+void world_over() {
+    std::lock_guard lock(store_mutex());
+    KilnBuildInfo info{};
+    info.size = sizeof info;
+    if (g_running || g_closed || !g_api || !g_api->build_info || g_api->build_info(&info) != KILN_OK || info.side != KILN_SIDE_SERVER) return;
+    for (auto& [k, r] : g_records)
+        if (r.in_place) leave_block(r);  // the edits are held on: laid again should a world begin
+    g_closed = true;
+}
+
+void exit_begins() { g_exit.store(true, std::memory_order_release); }
 
 Stats stats() {
     std::lock_guard lock(store_mutex());
     Stats s;
     s.follows = g_follows.load(), s.composed = g_composed.load(), s.in_place = g_in_place.load(), s.puts = g_puts.load();
+    s.walks = g_walks.load();
     s.records = g_records.size();
-    for (const auto& [k, r] : g_records) s.following = s.following || r.home != 0;
+    for (const auto& [k, r] : g_records) s.edits_in_place += r.in_place;
+    s.following = !g_followed.empty();
     return s;
 }
 
 void reset_for_tests() {
     std::lock_guard lock(store_mutex());
+    g_followed.clear();
     g_records.clear();
-    g_running = false;
+    g_under.clear();
+    g_running = false, g_closed = false, g_exit = false;
     {
         std::lock_guard l(g_clean_mu);
         g_clean.clear();
     }
-    g_follows = 0, g_composed = 0, g_in_place = 0, g_puts = 0;
+    g_follows = 0, g_composed = 0, g_in_place = 0, g_puts = 0, g_walks = 0;
     store_follow_flushes(nullptr);
 }
 

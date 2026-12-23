@@ -114,6 +114,7 @@ internal static class GateRecords
             try
             {
                 staged = core.Stage(revision);
+                if (staged is null) SaveFailures.Failed();  // what changed since the load is not in this save
             }
             finally
             {

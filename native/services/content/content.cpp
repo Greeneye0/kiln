@@ -250,6 +250,7 @@ void apply_packs(bool reload) {
     PhaseTimer pt(PH_APPLY_PACKS);
     const auto t0 = std::chrono::steady_clock::now();
     g_apply_epoch.fetch_add(1);
+    store_packs_stale(true);
     std::vector<PackFile> files = discover_packs(&g_pack_sig);
     std::vector<std::string> skipped;
     {
@@ -443,6 +444,9 @@ void world_reset(bool revert, const char* why) {
         rr::world_end(revert);  // edited resources served without this world's rules, so the next world applies each once
 #endif
         n = store_reset(revert, &err);
+#if KC_GAMEDATA
+        rr::world_over();
+#endif
         drops_clear_rules();
         Registry& D = reg(KILN_CONTENT_DROPS);
         D.entries.clear(), D.by_id.clear(), D.by_name.clear(), D.by_lower.clear(), D.by_addr.clear();
@@ -597,7 +601,8 @@ void pre(const KilnTickInfo* tick, uint32_t kind, uintptr_t world) {
         reloaded.swap(g_reloaded);
     }
     const bool set_changed = g_filter_changed.exchange(false);
-    bool reapply = set_changed;
+    const bool stale = store_packs_stale();  // a field edit under a pack's value went: its "mul" or "add" is counted again
+    bool reapply = set_changed || stale;
     if (!reloaded.empty()) {
         // a mod's packs follow its load: a mod loaded again re-applies when it has packs now or had them in the last application
         std::string sig;
@@ -620,6 +625,7 @@ void pre(const KilnTickInfo* tick, uint32_t kind, uintptr_t world) {
     laps.lap(g_part_reload);
     if (reapply) {
         if (set_changed) LOGI("the set of loaded mods changed: re-applying data packs");
+        else if (stale) LOGI("a mod's change of a field that data packs change too went or changed: re-applying data packs");
         apply_packs(true);
     } else if (pack_scan_changed()) {
         LOGI("data pack files changed: re-applying");
@@ -1676,6 +1682,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
 // are closed first: the report's map key facts ask the config vocabulary, whose refresh must not read what the game freed.
 void KILN_CALL registry_exit_step(void*) {
     gd::res_exit_begins();
+    rr::exit_begins();
     registry::stage::flush_reports();
 }
 void KILN_CALL registry_ready(void*) {

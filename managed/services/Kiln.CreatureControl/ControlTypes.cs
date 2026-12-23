@@ -86,7 +86,8 @@ public enum ControlResultCode : uint
     RestoreFailed = 11,
     /// <summary>The body was retired.</summary>
     Retired = 12,
-    /// <summary>No such lease (unknown, or terminal for more than 10 minutes), or an expired request id.</summary>
+    /// <summary>No such lease: unknown, or ended and no longer kept (10 minutes, less when a new lease needs its place). Or an
+    /// expired request id.</summary>
     ExpiredHandle = 13,
     /// <summary>An AI-on role could not turn the AI on: another owner holds it off.</summary>
     AiInhibited = 14,

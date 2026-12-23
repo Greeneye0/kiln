@@ -192,20 +192,35 @@ internal sealed class BootInputs
                     files[path] = known.Digest;
                     return;
                 }
-            byte[] bytes;
-            try { bytes = System.IO.File.ReadAllBytes(key); }
+            string digest;
+            long read;
+            try
+            {
+                if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                {
+                    var bytes = System.IO.File.ReadAllBytes(key);
+                    read = bytes.LongLength;
+                    digest = Digest(JsonContent(bytes));
+                }
+                else
+                {
+                    // never whole in memory: a mod's assets can be hundreds of MB
+                    using var stream = new FileStream(key, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    digest = Convert.ToHexStringLower(SHA256.HashData(stream));
+                    read = stream.Position;
+                }
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
             {
                 files[path] = Digest(Encoding.UTF8.GetBytes("unreadable"));  // readable later: a change (fail closed)
                 return;
             }
             Hashed++;
-            var digest = Digest(path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? JsonContent(bytes) : bytes);
             files[path] = digest;
             // kept only when the file did not change while it was read, and not when it was written in the last two seconds: a file system
             // stamps times coarsely (milliseconds on Linux), so a quick second edit of the same size could carry the same time (as git's
             // index, a racily clean entry is hashed again)
-            if (bytes.LongLength == length && DateTime.UtcNow.Ticks - ticks > 2 * TimeSpan.TicksPerSecond &&
+            if (read == length && DateTime.UtcNow.Ticks - ticks > 2 * TimeSpan.TicksPerSecond &&
                 new FileInfo(key) is { Exists: true } after && after.Length == length && after.LastWriteTimeUtc.Ticks == ticks)
                 lock (Digests) Digests[key] = (length, ticks, digest);
         }

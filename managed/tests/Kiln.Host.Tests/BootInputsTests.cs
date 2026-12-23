@@ -228,6 +228,21 @@ public sealed class BootInputsTests : ModsFixture
     }
 
     [Fact]
+    public void BOOT_INPUTS_a_large_asset_is_not_read_whole_into_the_managed_heap()
+    {
+        var dir = Mod();
+        var bytes = new byte[32 << 20];
+        new Random(1).NextBytes(bytes);
+        Directory.CreateDirectory(Path.Combine(dir, "assets"));
+        File.WriteAllBytes(Path.Combine(dir, "assets", "big.bin"), bytes);
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+        var inputs = BootInputs.Read(dir);
+        allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)), inputs.Files["assets/big.bin"]);
+        Assert.True(allocated < bytes.Length / 4, $"reading allocated {allocated / 1048576.0:F1} MB");
+    }
+
+    [Fact]
     public void BOOT_INPUTS_a_mod_that_changed_while_the_boot_phase_ran_needs_a_restart_whatever_it_looks_like_later()
     {
         var dir = Mod();

@@ -766,9 +766,10 @@ void configs_build() {
     const ResourceReadScope independent(nullptr, 0);
     std::lock_guard lock(g_cfg_mu);
     if (g_cfg_built) {
-        // new programs (tools/impact, served by kiln.assets) bring new config names: look again every 2 s at most
+        // new programs (tools/impact, served by kiln.assets) bring new config names: look again every 2 s at most; at once
+        // while none was there yet (asked before the game listed them, just before the data packs are applied)
         const auto now = std::chrono::steady_clock::now();
-        if (now - g_checked < std::chrono::seconds(2)) return;
+        if (g_program_count && now - g_checked < std::chrono::seconds(2)) return;
         g_checked = now;
         const TType* prog = type_named("keen::ImpactProgram");
         std::vector<std::array<uint8_t, 16>> g;

@@ -44,6 +44,7 @@ public:
     bool wine_pages = g_wine_pages;
     std::map<uintptr_t, uintptr_t> used;  // base -> size, no overlaps
     std::map<uintptr_t, uintptr_t> ours;  // what reserve() made: where commit may work
+    std::vector<std::pair<uintptr_t, uintptr_t>> hidden;  // [from, to) query() calls free and reserve() refuses
     uint64_t clock = 0, queries = 0, reserves = 0, commits = 0, cost_us = 1;
     uintptr_t front_hint = 0;  // the lowest address front() may return
     bool fail_commit = false, refuse_reserve = false;
@@ -102,6 +103,8 @@ public:
         ++reserves;
         n = round(n);
         if (refuse_reserve || at % lim.granularity || !is_free(at, n)) return 0;
+        for (auto& [from, to] : hidden)
+            if (at < to && at + n > from) return 0;
         used[at] = n;
         ours[at] = n;
         return at;
@@ -766,6 +769,28 @@ static void test_arena_use() {
     CHECK(contains(lg3.warning(), "refused 1 reservation(s) in runs that fit"), "%s", lg3.warning() ? lg3.warning()->c_str() : "");
 }
 
+// A free run whose end nearest the target is refused: under Wine a query knows nothing of what Linux itself mapped there. Seen on
+// a server with 113 mods: 384 MB free within reach, and no memory for the buffs because only that end was tried.
+static void test_refused_end() {
+    std::printf("== a free run whose near end is refused\n");
+    const uintptr_t t = 0x784C5D63DA60;
+    for (const bool above : {true, false}) {
+        SimSpace sp;
+        sp.lim.highest = 0x7FFFFFFEFFFF;
+        const uintptr_t run = above ? 0x784C7BFF0000 : 0x784C30000000, size = 384 * MB;
+        sp.fill(t - 3 * GB, run, 128 * KB);
+        sp.fill(run + size, t + 3 * GB, 128 * KB);
+        sp.hidden = {{run, run + 40 * MB}, {run + size - 40 * MB, run + size}};
+        Logs lg;
+        Config cfg;
+        NearMemory nm = make(sp, lg, cfg);
+        const uintptr_t p = nm.alloc(t, 804816);
+        CHECK(p >= run + 40 * MB && p + 804816 <= run + size - 40 * MB, "a place further in serves it (%llx)", (unsigned long long)p);
+        CHECK(lg.warnings() == 0, "%s", lg.warning() ? lg.warning()->c_str() : "");
+        CHECK(sp.reserves <= 32, "a bounded number of tries: %llu", (unsigned long long)sp.reserves);
+    }
+}
+
 // A scan that finds a chunk further off than 1 GB is optional when a chunk of 1-2 GB already serves: it is bounded.
 static void test_optional() {
     std::printf("== an optional scan is bounded\n");
@@ -805,6 +830,7 @@ int main() {
         test_edges();
         test_nearest();
         test_arena_use();
+        test_refused_end();
         test_optional();
     }
     std::printf("near-test: %d checks, %d failed\n", g_checks, g_fail);

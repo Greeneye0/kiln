@@ -30,6 +30,9 @@ entry names, encrypted entries, overlapping entries and dishonest expanded sizes
 entry count and declared sizes provide the integrity bounds; there are no arbitrary mod-size or compression-ratio
 caps on package installation.
 
+A package is held in memory whole for as long as the game runs, outside the .NET heap (since 0.2.0-dev.33.29), so a
+large one costs each player and server that much memory: leave out of it what the mod does not load.
+
 `.kiln` is **not** `.kilnpack`. The latter is a Crucible modpack (`application/vnd.kiln.pack+zip`) and opens the
 modpack preview. A `.kiln` is a single mod (`application/vnd.kiln.mod+zip`) and takes the normal mod-install path.
 Renaming a modpack, native plugin or arbitrary ZIP to `.kiln` does not convert it into a Kiln mod: the root managed

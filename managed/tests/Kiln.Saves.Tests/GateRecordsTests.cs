@@ -120,7 +120,10 @@ public sealed class GateRecordsTests : IDisposable
         _h.Restart(5, _h.World);
         GateRecords.StartMatching();
         _core.Next = null;  // the core's staging failed
+        SaveFailures.Reset();
+        PackageFileNotices.Pending.Clear();
         _h.Save(6);
+        Assert.Contains("Kiln could not save some mod data; kiln.log says which.", PackageFileNotices.Pending);
         Assert.Equal(JsonNode.Parse(Wolf)!.ToJsonString(), _h.Bundle(6, "gate/creatureState")!.ToJsonString());
     }
 

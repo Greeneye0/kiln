@@ -99,8 +99,12 @@
  * with no command and no talk for 30 updates in a row (half a second), so commands that follow each other keep it
  * running. While it rests there is no interrupt pass either (water, the build cursor), no way home and no base adoption:
  * the brain walks him. A villager the worker left in another state (a seat, a bed, a walk; also one who has not seen a
- * player since he loaded) is not at rest; the caller gets him up. worker_rests says whether he is. With other flags and
- * a routine:
+ * player since he loaded) is not at rest; the caller gets him up. worker_rests says whether he is.
+ * While a control lease (kiln.creature_control) has taken his SteeringAgent the game does not call his worker at all. A
+ * villager who was at rest then stays at rest until something wants him: this service looks at his state, at his talk and at
+ * the commands sent to him in every step. Such a command is not lost: up to 16 are kept, in their order, and his worker
+ * takes them one an update as soon as the game calls it for him again, also when the hold is gone by then; they go with him
+ * and with the world. More than 16: the oldest go, and kiln.log says so. With other flags and a routine:
  *   - SKIP_WORKER beside it wins: the worker does not run at all, and worker_rests says no. Holding again without
  *     SKIP_WORKER goes back to resting, after the 30 updates.
  *   - Holding again without REST_WORKER (a Follow, HoldAt) is that hold alone; with it again, resting starts over.
@@ -341,12 +345,14 @@ typedef struct KilnRoutinesApi {
 
     /* ---- since 1.0. A reader checks header.size before this. ---- */
 
-    /* Whether the worker of a villager held with KILN_ROUTINES_HOLD_REST_WORKER rests: KILN_OK when it rested in the last
-     * step and nothing this service took since changes that (a hold without the flag, an assign, a restore or a resume
-     * queued for him, an owner that is going); KILN_ERR_NOT_FOUND otherwise, also for a villager who is not held, is held
-     * with SKIP_WORKER, or left the world. The answer is about the step that ended: it holds on the tick thread until the
-     * next step's jobs run, so ask in every step before you act on him, and never keep it. A command sent to him since that
-     * step is not in it (the worker meets it in the next step): who sent one waits a step. Tick thread
+    /* Whether a villager held with KILN_ROUTINES_HOLD_REST_WORKER is at rest: KILN_OK when nothing wanted anything of his
+     * worker in the last step (it rested in it; or the game did not call it, because a control lease has his SteeringAgent,
+     * and since it rested he stood in Idle with no talk and no command) and nothing this service took since changes that (a
+     * hold without the flag, an assign, a restore or a resume queued for him, an owner that is going); KILN_ERR_NOT_FOUND
+     * otherwise, also for a villager who is not held, is held with SKIP_WORKER, or left the world. Driving him with a lease
+     * does not end it by itself. The answer is about the step that ended: it holds on the tick thread until the next step's
+     * jobs run, so ask in every step before you act on him, and never keep it. A command sent to him since that step is not
+     * in it (it is met in the next step): who sent one waits a step. Tick thread
      * (KILN_ERR_WRONG_THREAD); KILN_ERR_INVALID_ARGUMENT: npc_id 0. */
     KilnResult(KILN_CALL* worker_rests)(uint32_t npc_id);
 } KilnRoutinesApi;

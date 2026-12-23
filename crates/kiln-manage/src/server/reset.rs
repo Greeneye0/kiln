@@ -156,8 +156,9 @@ fn running(instance: &ServerInstance) -> Result<()> {
     }
 }
 
-/// Unlike a status read, a reset must never guess a save folder when an existing config cannot be read.
-fn save_dir(instance: &ServerInstance) -> Result<PathBuf> {
+/// Unlike a status read, a reset (and a restore, backup.rs) must never guess a save folder when an existing config
+/// cannot be read.
+pub(super) fn save_dir(instance: &ServerInstance) -> Result<PathBuf> {
     let server = instance.local_dir()?;
     let config = server.join(super::game::CONFIG);
     match std::fs::symlink_metadata(&config) {

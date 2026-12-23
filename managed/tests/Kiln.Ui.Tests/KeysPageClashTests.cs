@@ -1627,6 +1627,71 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         Assert.Equal("F9", b.Key.ToString());
     });
 
+    // "Add a second key" clicked (while the cell listens) as a key goes down, in every order as for Cancel rebind above: the
+    // old capture's press asks nothing, and the new cell listens.
+    [Theory]
+    [InlineData("PBECRD")]
+    [InlineData("PBERCD")]
+    [InlineData("PBERDC")]
+    [InlineData("PBRECD")]
+    [InlineData("PBREDC")]
+    [InlineData("PBRDEC")]
+    public void A_press_and_Add_a_second_key_ask_nothing_in_any_order(string order) => Asking("Ask Add Race", (page, b) =>
+    {
+        var turns = new Turns(order);
+        Exception? failed = null;
+        page.StepForTests = point => Hand(turns, point);
+        var clicked = false;
+        _drawing = id =>
+        {
+            if (clicked || !id.Contains("kiln.keys.addkey", StringComparison.Ordinal)) return;
+            clicked = true;
+            turns.Done('P');
+            turns.Wait('R');
+            _clickButton = "kiln.keys.addkey";
+        };
+        var press = PressOnWindowThread(turns, e => failed = e);
+        turns.Wait('P');
+        DrawPage(page, 0);
+        turns.Done('D');
+        Assert.True(press.Join(TimeSpan.FromSeconds(30)));
+        _drawing = null;
+        page.StepForTests = null;
+        Assert.Null(failed);
+        Assert.True(turns.Finished);
+        Assert.True(clicked);
+        Assert.Null(page.AskedForTests);
+        Assert.True(page.Capture.Armed);
+        Assert.Equal(1, page.Capture.Index);
+        Assert.DoesNotContain(ConfirmButton, DrawnButtons(page));
+        Assert.Equal("F9", b.Key.ToString());
+    });
+
+    // The press that was captured reaches ImGui too (Enter; a controller's A): landing on "Add a second key" it does not
+    // press it. The first cell's question stands, and nothing listens for a second key.
+    [Theory]
+    [InlineData(false, 0x0Du)]
+    [InlineData(true, PadKeys.A)]
+    public void The_press_that_was_captured_never_presses_Add_a_second_key(bool pad, uint press) => Asking("Ask Add Enter", (page, b) =>
+    {
+        var clicked = false;
+        _drawing = id =>
+        {
+            if (clicked || !id.Contains("kiln.keys.addkey", StringComparison.Ordinal)) return;
+            clicked = true;
+            Assert.True(PressKey(press));
+            _clickButton = "kiln.keys.addkey";
+        };
+        DrawPage(page, 0);
+        _drawing = null;
+        Assert.True(clicked);
+        Assert.Null(_clickButton);  // it reached the button
+        Assert.False(page.Capture.Armed);
+        Assert.NotNull(page.AskedForTests);
+        Assert.Equal(0, page.AskedForTests!.Index);
+        Assert.Equal([KeepButton, ConfirmButton], DrawnButtons(page));
+    }, device: pad ? KeyDevice.Controller : KeyDevice.Keyboard);
+
     // The window thread's press may land while the render thread draws a frame, after the frame's look at the question: the
     // side panel shows that question at once (never the plain buttons for a frame, with Unbind where Cancel stood), and it
     // takes the focus on the next frame, checked as every question is.
@@ -1993,7 +2058,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
 
     // The side panel's foot at the sizes where it runs out of room, for the two states the four-button test above does not
     // draw: the owner's reset question over Keep and Reset (it ran over the heading at 150 %, and over the action's text at
-    // 100 % with 140 % text on a 16:10 screen), and a capture (Cancel and Unbind; its "Press a key" line was left out at
+    // 100 % with 140 % text on a 16:10 screen), and a capture (Add a second key, Cancel and Unbind; its "Press a key" line was left out at
     // 150 %). The question stays under the heading's last line and the text over it, and over its buttons; a capture keeps a
     // line of what to press; the buttons stay in the panel.
     [Theory]
@@ -2059,9 +2124,9 @@ public sealed unsafe class KeysPageClashTests : IDisposable
             texts = Panel();
             var press = texts.Where(t => t.Style == (uint)GameTextStyle.UiBody && t.ColorToken == UiToken.Sub).ToArray();
             Assert.NotEmpty(press);  // "Press a keyboard key to bind …", at least its first line
-            var cancel = Buttons(2);  // Cancel, Unbind
-            Assert.True(cancel >= HeadingBottom(texts) - 0.5f, $"Cancel at {cancel} over the heading's bottom {HeadingBottom(texts)}");
-            Assert.True(press.Max(t => t.Y) + KitLine(24) <= cancel + 0.5f, $"'{press[^1].Text}' runs into Cancel at {cancel}");
+            var first = Buttons(3);  // Add a second key, Cancel, Unbind
+            Assert.True(first >= HeadingBottom(texts) - 0.5f, $"the first button at {first} over the heading's bottom {HeadingBottom(texts)}");
+            Assert.True(press.Max(t => t.Y) + KitLine(24) <= first + 0.5f, $"'{press[^1].Text}' runs into the first button at {first}");
         }
         finally
         {
@@ -2574,9 +2639,11 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     // The new cell takes the focus as it starts to listen. Escape and "Cancel rebind" end it: the cell goes, the focus is
     // back on the cell the player came from (the second declared one here), and nothing is written.
     [Theory]
-    [InlineData("escape")]
-    [InlineData("cancel")]
-    public void Cancelling_a_second_key_takes_its_cell_away_and_returns_the_focus(string how)
+    [InlineData("escape", false)]
+    [InlineData("cancel", false)]
+    [InlineData("escape", true)]  // "Add a second key" pressed while the cell listens
+    [InlineData("cancel", true)]
+    public void Cancelling_a_second_key_takes_its_cell_away_and_returns_the_focus(string how, bool listening)
     {
         var id = "second.cancel." + Guid.NewGuid().ToString("N");
         var b = KeyBindings.RegisterSlots(id, "F9", new Dictionary<string, string> { ["keyboard.num"] = "NumpadAdd" }, null,
@@ -2593,6 +2660,11 @@ public sealed unsafe class KeysPageClashTests : IDisposable
             _focusSelectableId = from;
             FrameCalls(page);
             Assert.DoesNotContain("cell " + added, FrameCalls(page));
+            if (listening)
+            {
+                page.StartCapture(page.Action(id)!, KeyDevice.Keyboard, 1);
+                FrameCalls(page);
+            }
             _clickButton = "kiln.keys.addkey";
             FrameCalls(page);
             Assert.Null(_clickButton);
@@ -3061,6 +3133,50 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         {
             _focusSelectableId = null;
             _clickButton = null;
+        }
+    }
+
+    // While a cell listens the panel has three buttons with "Add a second key". They stand clear of the heading at the largest
+    // sizes, and why a press was refused still shows over them (it took the room of the instruction's later lines: with the
+    // third button it had none left).
+    [Theory]
+    [InlineData(1920f, 1080f, 1.5f, 1.0f)]
+    [InlineData(1920f, 1080f, 1.5f, 1.4f)]
+    [InlineData(1366f, 768f, 1.5f, 1.4f)]
+    [InlineData(1280f, 720f, 1.5f, 1.4f)]
+    [InlineData(1920f, 1080f, 1.0f, 1.4f)]
+    public void While_a_cell_listens_the_three_buttons_fit_and_a_refused_press_is_still_said(float screenW, float screenH,
+        float scale, float textScale)
+    {
+        var b = Register("room.listen." + Guid.NewGuid().ToString("N"), "J", "Open workshop orders", "Busy Hands Workshop");
+        var page = new PageKeys();
+        FakeUiTable.MenuOpen = true;
+        try
+        {
+            page.SearchForTests("Busy Hands Workshop");
+            page.StartCapture(page.Action(b.Id)!, KeyDevice.Keyboard);
+            DrawPageAt(page, screenW, screenH, scale, textScale, 0);
+            PressKey(PadKeys.A);  // refused: the column takes a key
+            var (_, texts) = DrawPageAt(page, screenW, screenH, scale, textScale, 0);
+            Assert.True(page.Capture.Armed);
+            Assert.Equal(3, ButtonPlaces.Count);
+            var s = ShellLayout.Fit(screenW, screenH, scale);
+            var info = SystemSplit.Of(ShellLayout.Compute(screenW, screenH, scale, UiGameLook.Tokens).Content, s).Info;
+            var under = texts.Where(t => t.Style == (uint)GameTextStyle.UiWindowTitle && t.X >= info.X).Max(t => t.Y) +
+                        43 * UiKit.LineEm * textScale * s;
+            Assert.True(ButtonPlaces[0].Y >= under - 0.5f, $"the first button at {ButtonPlaces[0].Y} over the heading's bottom {under}");
+            var height = ButtonPlaces[0].Compact ? 40 : 49;
+            for (var i = 1; i < ButtonPlaces.Count; i++)
+            {
+                var gap = (ButtonPlaces[i].Y - ButtonPlaces[i - 1].Y) / s - height;
+                Assert.True(gap >= 9.9f, $"{gap:0.0} units between {ButtonPlaces[i - 1].Label} and {ButtonPlaces[i].Label}");
+            }
+            var why = Assert.Single(texts, t => t.X >= info.X && t.Text.StartsWith("That was", StringComparison.Ordinal));
+            Assert.True(why.Y < ButtonPlaces[0].Y, $"the refusal at {why.Y}, the first button at {ButtonPlaces[0].Y}");
+        }
+        finally
+        {
+            FakeUiTable.MenuOpen = false;
         }
     }
 }

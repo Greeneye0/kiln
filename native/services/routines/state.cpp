@@ -720,10 +720,11 @@ bool Book::commit(const Resolver& where, const Resolver* saved, const Locator* l
         a.was_held = false;
         a.resumed = false;
     }
+    const bool can_rest = (hold_flags_taken() & KILN_ROUTINES_HOLD_REST_WORKER) != 0;  // it can go off while he is held
     for (auto& [npc, h] : holds_) {
-        const bool rests = resting(h.flags) && !slot_of.count(npc);
+        const bool rests = can_rest && resting(h.flags) && !slot_of.count(npc);
         if (!rests) h.runtime->quiet = 0, h.rested = false;  // this step's worker runs, whatever a call in the host's Pre asks
-        if (resting(h.flags) && !rests) {
+        if (resting(h.flags) && slot_of.count(npc)) {
             // since 1.0: his routine decides, and the worker runs for it; the hold only keeps his home meanwhile
             if (h.flags & KILN_ROUTINES_HOLD_KEEP_HOME) keeps(binds[slot_of[npc]], h.runtime.get(), false);
             continue;
@@ -744,6 +745,7 @@ bool Book::commit(const Resolver& where, const Resolver* saved, const Locator* l
         b.skip_worker = (h.flags & KILN_ROUTINES_HOLD_SKIP_WORKER) != 0;
         b.rest_worker = rests;  // since 1.0
         if (rests && !b.dynamic) h.runtime->quiet = 0, h.rested = false;  // he is not in the world: who comes back starts awake
+        if (rests && b.dynamic && look_) away_.try_emplace(npc);
         b.get_up = (h.flags & KILN_ROUTINES_HOLD_GET_UP) != 0;    // since 0.2.0-dev.32.3
         b.no_roam = (h.flags & KILN_ROUTINES_HOLD_NO_ROAM) != 0;  // since 0.2.0-dev.32.3
         if (h.flags & KILN_ROUTINES_HOLD_KEEP_HOME) keeps(b, h.runtime.get(), false);
@@ -766,7 +768,82 @@ bool Book::commit(const Resolver& where, const Resolver* saved, const Locator* l
         keeps(b, t.runtime.get(), true);
         binds.push_back(std::move(b));
     }
+    attend(binds, where);
     return !travel_slots_.empty();
+}
+
+namespace {
+
+// Since 1.0: a look that could not read the generation is no sign of another body.
+bool same_body(uint64_t a, uint64_t b) {
+    return static_cast<uint32_t>(a) == static_cast<uint32_t>(b) && (!(a >> 32) || !(b >> 32) || a >> 32 == b >> 32);
+}
+
+}  // namespace
+
+// Since 1.0, Pre: who of the villagers in away_ has a worker the game calls in this step, and what was kept for him goes to
+// his list entry then. One who is gone, or is another body now, takes nothing with him.
+void Book::attend(std::vector<Bind>& binds, const Resolver& where) {
+    for (auto it = away_.begin(); it != away_.end();) {
+        const uint32_t npc = it->first;
+        Away& a = it->second;
+        const auto h = holds_.find(npc);
+        const bool rests = h != holds_.end() && resting(h->second.flags);
+        Stance now;
+        // a fight's hold skips his worker for as long as it lasts: he takes no command, then or later
+        if ((h != holds_.end() && (h->second.flags & KILN_ROUTINES_HOLD_SKIP_WORKER)) || !look_ || !look_(npc, now)) {
+            if (h != holds_.end()) h->second.rested = false;
+            it = away_.erase(it);
+            continue;
+        }
+        if (!same_body(a.body, now.body)) {
+            if (a.body && h != holds_.end()) h->second.runtime->quiet = 0, h->second.rested = false;
+            a = Away{};
+        }
+        if (!(a.body >> 32)) a.body = now.body;
+        a.out = !now.called;
+        const bool waiting = a.kept && a.kept->count;
+        if (a.out || (!waiting && rests)) {
+            ++it;
+            continue;
+        }
+        if (!waiting) {
+            it = away_.erase(it);
+            continue;
+        }
+        auto b = std::find_if(binds.begin(), binds.end(), [npc](const Bind& x) { return x.npc_id == npc; });
+        if (b == binds.end()) {
+            binds.push_back(Bind{npc, where ? where(npc) : 0, hold_plan(), false, &a.kept->runtime});
+            b = std::prev(binds.end());
+        }
+        b->kept = a.kept;
+        ++it;
+    }
+}
+
+// Since 1.0, Post: the commands of a step in which his worker was not called. The game's worker takes a villager's first of a
+// step and no other, so that one is kept.
+void Book::hear(const std::vector<Command>& sent) {
+    std::set<uint32_t> had;
+    for (const Command& c : sent) {
+        uint32_t npc;
+        std::memcpy(&npc, c.data() + commands::kNpcId, sizeof npc);
+        const auto it = away_.find(npc);
+        if (it == away_.end() || !it->second.out || !had.insert(npc).second) continue;
+        if (!it->second.kept) it->second.kept = std::make_shared<Kept>();
+        it->second.kept->add(c.data());
+        engine_.stats.kept_commands.fetch_add(1, std::memory_order_relaxed);
+    }
+    for (auto& [npc, a] : away_)
+        if (a.kept && a.kept->lost && !std::exchange(a.told, true)) overrun_.push_back(npc);
+}
+
+// Since 1.0: he was at rest, and the game does not call his worker (a brain drives him). What would wake it is looked at where
+// the game keeps it: his state, which other programs write too, his talk, and the commands (hear). A routine, another hold
+// and an owner that goes are the book's own to know (commit, worker_rests).
+bool Book::still_rests(uint32_t npc_id, const Away& a) const {
+    Stance now;
+    return !(a.kept && a.kept->count) && look_ && look_(npc_id, now) && same_body(a.body, now.body) && now.idle && !now.talking;
 }
 
 void Book::publish(uint64_t step, const Locator* locate) {
@@ -824,13 +901,26 @@ void Book::publish(uint64_t step, const Locator* locate) {
     retired_holds_older_.swap(retired_holds_);
 }
 
-void Book::post() {
+void Book::post(const std::vector<Command>& sent) {
+    // since 1.0: his worker itself knows best whether it was called
+    for (auto& [npc, a] : away_)
+        if (auto h = holds_.find(npc); h != holds_.end() && std::exchange(h->second.runtime->called, false)) a.out = false;
+    hear(sent);
     // a hold's bookkeeping is the hooks' own: never a task event, never a manual suspension
     for (auto& [npc, h] : holds_) {
         h.runtime->n_events = 0;
         h.runtime->dropped = 0;
         h.runtime->manual = false;
-        h.rested = std::exchange(h.runtime->rested, false);  // since 1.0: only of the step just run
+        // since 1.0: at rest is of the step just run: his worker was called and rested, or it was not called and nothing
+        // woke him since it rested. Who was awake when the calls stopped is not at rest before his worker has said so
+        const bool rested = std::exchange(h.runtime->rested, false);
+        if (const auto a = away_.find(npc); a == away_.end() || !a->second.out) {
+            h.rested = rested;
+        } else if (h.rested) {
+            h.rested = still_rests(npc, a->second);
+            if (h.rested) engine_.stats.away_steps.fetch_add(1, std::memory_order_relaxed);
+            else h.runtime->quiet = 0;
+        }
     }
     // since 0.2.0-dev.32.3: a tail whose villager had an update with a player near that left his home alone is done
     for (auto it = tails_.begin(); it != tails_.end();) {
@@ -864,6 +954,8 @@ void Book::post() {
 }
 
 void Book::stop() {
+    away_.clear();  // since 1.0: what was kept goes with the world, and nothing is read in it any more
+    overrun_.clear();
     post();
     for (const Change& c : queue_) {
         auto have = assignments_.find(c.npc_id);

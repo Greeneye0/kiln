@@ -2650,6 +2650,8 @@ public sealed class CarriedDeliveryTests : IDisposable
         Written();
         // OnServerStopping closes the visits before draining a queued Written event.
         CarriedSync.OnWorldClosing();
+        SaveFailures.Reset();
+        PackageFileNotices.Pending.Clear();
         int calls = 0;
         WorldStore.IoHook = op =>
         {
@@ -2665,6 +2667,7 @@ public sealed class CarriedDeliveryTests : IDisposable
         finally { WorldStore.IoHook = _hook; }
         CarriedCompanion.ResetForTests();  // a new process only sees the durable bytes
         Assert.Equal(permanent ? SidecarFiles.WriteAttempts : 2, calls);
+        if (permanent) Assert.Contains("Kiln could not save some mod data; kiln.log says which.", PackageFileNotices.Pending);
         Assert.Contains(permanent ? "t7" : "t42", Assert.Single(Copy()!.Entries).Json);
         Assert.Equal(first.Wire, File.ReadAllBytes(CarriedCompanion.PathOf(Hero.Id) + (permanent ? "" : ".prev")));
     }

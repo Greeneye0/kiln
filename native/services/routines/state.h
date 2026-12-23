@@ -3,6 +3,7 @@
 // Changes are queued by the table's calls, committed in order at the next Pre, and each completed once on that step's
 // Post. No game and no Windows in here: routines.cpp feeds it the world, tests/ run it on the host.
 #pragma once
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -12,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "engine.h"
@@ -64,6 +66,17 @@ struct Fix {
 };
 using Locator = std::function<bool(uint32_t npc_id, Fix& out)>;
 
+// Since 1.0: a villager as the server world has him, read on the tick thread between steps and never through his worker: a
+// brain drives him with his SteeringAgent taken, and the game calls the worker only for villagers who have one.
+struct Stance {
+    uint64_t body = 0;     // which entity he is, with its generation in the upper half (0: not known in this look)
+    bool called = false;   // he has what his worker's program asks for: the game calls it for him in this step
+    bool idle = false;     // the game's Idle
+    bool talking = false;  // a talk with a player: turning to them, greeting, playing a conversation
+};
+using Looker = std::function<bool(uint32_t npc_id, Stance& out)>;  // false: he is not in the world, or not readable
+using Command = std::array<uint8_t, commands::kSize>;  // since 1.0: an NpcCommandEvent as the game sent it
+
 // Since 1.0: a place is at the villager's feet when it is within `radius_mm` across and `height_mm` up or down (the
 // plan's window: the mod's own measure).
 bool at_place(const float pos[3], const float place[3], int32_t radius_mm, int32_t height_mm) noexcept;
@@ -105,6 +118,17 @@ public:
     // since 1.0: KILN_OK while a REST_WORKER hold's worker rested in the last step and nothing taken since wakes it
     // (kiln_routines.h, worker_rests)
     KilnResult worker_rests(uint32_t npc_id) const;
+    // since 1.0: how the book sees a villager whose worker is not called (none: such a villager is not at rest)
+    void set_looker(Looker look) { look_ = std::move(look); }
+    // since 1.0: the book wants the commands of the next step (post): somebody rests, or his worker is not back yet
+    bool attending() const { return !away_.empty(); }
+    // since 1.0: how many commands wait for his worker
+    uint32_t kept(uint32_t npc_id) const {
+        auto it = away_.find(npc_id);
+        return it == away_.end() || !it->second.kept ? 0u : it->second.kept->count;
+    }
+    // since 1.0: the villagers who got more commands than are kept while their worker was away, each told once a stay
+    std::vector<uint32_t> take_overrun() { return std::exchange(overrun_, {}); }
     bool tailing(uint32_t npc_id) const { return tails_.count(npc_id) != 0; }
     size_t tails() const { return tails_.size(); }
 
@@ -131,8 +155,9 @@ public:
     bool commit(const Resolver& where, const Resolver* saved, const Locator* locate);
     void publish(uint64_t step, const Locator* locate);
     // Post: what the workers reported becomes task events, and a manual command a worker saw suspends the routine.
-    // Then take_completions() and take_events().
-    void post();
+    // Then take_completions() and take_events(). `sent` (since 1.0): the NpcCommandEvents this step's programs read, in
+    // their order.
+    void post(const std::vector<Command>& sent = {});
     // The world stops: what is queued completes with WorldStopped, every assignment says goodbye with teardown events,
     // and nothing of the world is kept.
     void stop();
@@ -228,10 +253,24 @@ private:
     struct Hold {
         KilnOwner owner = 0;
         uint32_t flags = 0;  // KILN_ROUTINES_HOLD_* (since 0.2.0-dev.31.33)
-        bool rested = false;  // since 1.0: his worker rested in the step Post saw last
+        bool rested = false;  // since 1.0: he was at rest in the step Post saw last
         std::unique_ptr<Runtime> runtime = std::make_unique<Runtime>();  // the hooks' bookkeeping; never an event
     };
     std::map<uint32_t, Hold> holds_;
+    // since 1.0: each villager with a resting hold, and each who had one until his worker is back and has what was kept for
+    // him. A hold that ends (its mod gone, its brain threw) leaves him here: his SteeringAgent takes some steps to return
+    struct Away {
+        uint64_t body = 0;
+        bool out = false;  // this step's Pre saw that the game does not call his worker
+        bool told = false;
+        std::shared_ptr<Kept> kept;  // null until the first
+    };
+    std::map<uint32_t, Away> away_;
+    Looker look_;
+    std::vector<uint32_t> overrun_;
+    void attend(std::vector<Bind>& binds, const Resolver& where);
+    void hear(const std::vector<Command>& sent);
+    bool still_rests(uint32_t npc_id, const Away& a) const;
     // since 0.2.0-dev.32.3: a released KEEP_HOME hold's tail: the hooks keep his home (the game decides everything else)
     // until an update with a player near leaves it alone, so the game's way home can still take him home
     struct Tail {

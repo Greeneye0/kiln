@@ -165,6 +165,21 @@ public:
     }
 
     void log(int32_t level, const std::string& text) override { logf(level, "%s", text.c_str()); }
+
+    // As the Gate names it in its reports (a revoked owner's name is still known). No lock of the broker's is held here.
+    std::string owner_name(KilnOwner owner) override {
+        const auto* gate = static_cast<const KilnGateInternalApi*>(
+            g_api->service(KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof(KILN_GATE_INTERNAL_SERVICE) - 1}, KILN_GATE_INTERNAL_VERSION));
+        KilnGateOwnerInfo info{};
+        info.size = sizeof info;
+        if (gate && gate->header.version == KILN_GATE_INTERNAL_VERSION &&
+            gate->header.size >= offsetof(KilnGateInternalApi, owner_info) + sizeof(void*) && gate->owner_info) {
+            const KilnResult rc = gate->owner_info(owner, &info);
+            info.label[sizeof info.label - 1] = '\0';
+            if ((rc == KILN_OK || rc == KILN_ERR_REVOKED) && info.label[0]) return info.label;
+        }
+        return Game::owner_name(owner);
+    }
 };
 
 LiveGame g_game;

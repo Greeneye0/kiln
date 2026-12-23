@@ -342,12 +342,19 @@ the start of the next step and the task completes on that step's Post. What the 
   stands in Idle with no command for him and no talk with a player, the game's worker does not run, so it writes nothing
   beside the brain. A Reset or GoTo sent to him, also the summon a player uses, wakes it in the same update, and so does a
   talk (turning to the player, greeting, a conversation). He rests again after 30 updates in a row (half a second) with
-  none of that. `worker_rests(npc_id)` says whether the worker rested in the last step: the brain lets go of him in every
-  step it says no. `KILN_ROUTINES_HOLD_SKIP_WORKER` beside it wins (a fight), and a routine that is not suspended wins too:
+  none of that. `worker_rests(npc_id)` says whether he was at rest in the last step: the brain lets go of him in every
+  step it says no. **While the brain drives him, the game does not call his worker at all.** The worker's program needs the
+  SteeringAgent, which the movement lease takes away ([creature-control.md](creature-control.md)). Kiln then watches him
+  itself in every step: his state, his talk, and the commands sent to him. He stays at rest until one of them wants
+  something of him. A command sent to him meanwhile is kept, and his worker takes it as soon as it runs again, a few steps
+  later. Up to 16 are kept in their order; with more, the oldest go and kiln.log says so. They go with him and with the
+  world. `KILN_ROUTINES_HOLD_SKIP_WORKER` beside it wins (a fight), and a routine that is not suspended wins too:
   this is the one hold that suspends no routine and stands him only while there is none, or it is suspended. While the
   worker rests there is no interrupt pass either (water, a build cursor), no way home and no base adoption. The flag needs
-  the sigdb feature `routines.rest_worker` (the command list in the worker's context, `routines/ctx.commands`); without it
-  `hold_flags()` leaves it out and nothing else changes. The counters line has `rested workers`.
+  the sigdb feature `routines.rest_worker` (the command list in the worker's context, `routines/ctx.commands`) and
+  kiln.world's programs (`kiln_routines_commands` reads the commands); without them `hold_flags()` leaves it out and nothing
+  else changes. The counters line has `rested workers` (updates his worker rested in), `rested without a call` (steps he
+  stayed at rest in while a brain drove him), `commands kept` and `handed over`.
 - **Manual commands suspend.** `Villager.GoTo`, `Teleport`, `Stay` or `Follow` (or any other source of the game's Reset
   or GoTo command that the villager takes: a native plugin, another loader) suspend its routine: the running task ends
   `Suspended`, the assignment becomes `ManualSuspended` (event reason `ManualSuspended`), and the game decides for the
