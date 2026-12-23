@@ -106,3 +106,15 @@ test("the launcher's locale files and i18n-same.json agree", () => {
     .map((f) => [f.slice(0, -".json".length), readLocaleFile(join(i18n, f)).value]));
   expect(sameProblems(en, files, list, true).map((p) => `${p.lang} ${p.key}: ${p.message}`)).toEqual([]);
 });
+
+test("a new English text that no language has yet is not wrong: it shows in English, and the check stays green", () => {
+  const enT = flatten({ ok: "Save", brandNew: "A new line", n: { one: "{count} new mod", other: "{count} new mods" } });
+  const de = { ok: "Speichern" };
+  expect(checkLocale(enT, de)).toEqual([]);
+  expect(sameProblems(enT, { de, ko: {} }, {}, true)).toEqual([]);
+  expect(untranslated(enT, de)).toEqual(["brandNew", "n"]);
+  // the same text copied into the language's file is wrong, and says in one sentence what to do
+  const [p, ...more] = sameProblems(enT, { de: { ...de, brandNew: "A new line" } }, {}, true);
+  expect(more).toEqual([]);
+  expect(p.message).toStartWith("the same as English: translate it or leave the key out");
+});

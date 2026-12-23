@@ -140,7 +140,7 @@ export function sameProblems(enTable: Table, files: Record<string, unknown>, lis
     if (!langs.length || unsorted(langs)) out.push({ lang: "", key, kind: "same-list", message: "scripts/i18n-same.json: name its languages, in order" });
     for (const lang of langs)
       if (!copies.get(lang)?.has(key))
-        out.push({ lang, key, kind: "same-list", message: `scripts/i18n-same.json lists "${lang}" here, but ${lang}.json's text is no longer the same as English: remove "${lang}" from that entry` });
+        out.push({ lang, key, kind: "same-list", message: `scripts/i18n-same.json lists "${lang}" here, but ${lang}.json's text there is no longer English's, or gone: remove "${lang}" from that entry` });
   }
   return out;
 }

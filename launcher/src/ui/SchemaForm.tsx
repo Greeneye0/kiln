@@ -29,7 +29,8 @@ export interface SchemaFormProps {
    *  without one is named from its key. */
   labels?: Record<string, string>;
   optionLabels?: Record<string, Record<string, string>>;
-  /** A long comment shows its first clause, with More for the rest (Settings: one line of help per row). */
+  /** A long comment shows its first clause, with More for the rest (Settings' kiln.json rows alone: one line of help per
+   *  row). Without it, as in mods' own settings, a comment always shows whole. */
   clamp?: boolean;
 }
 
@@ -205,13 +206,16 @@ const long = (s: string) => s.length + (s.match(/[\u3000-\u9fff\uac00-\ud7a3\uff
 const foldWords = (s: string) => s.normalize("NFD").replace(/\p{M}+/gu, "").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const upperFirst = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1);
 
+/** Parentheses, and the full-width ones and quotation marks of Chinese and Japanese (a 。 inside them ends no sentence). */
+const OPEN = "(（「『", CLOSE = ")）」』";
+
 /** Where `sep` first stands outside parentheses in `text`, from `from` on (-1: nowhere). */
 function outside(text: string, sep: string, from = 0): number {
   let depth = 0;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (c === "(") depth++;
-    else if (c === ")") depth = Math.max(0, depth - 1);
+    if (OPEN.includes(c)) depth++;
+    else if (CLOSE.includes(c)) depth = Math.max(0, depth - 1);
     if (depth === 0 && i >= from && text.startsWith(sep, i)) return i;
   }
   return -1;
@@ -221,8 +225,8 @@ function outside(text: string, sep: string, from = 0): number {
 const unbracketed = (text: string) => {
   let out = "", depth = 0;
   for (const c of text) {
-    if (c === "(") depth++;
-    else if (c === ")") depth = Math.max(0, depth - 1);
+    if (c === "(" || c === "（") depth++;
+    else if (c === ")" || c === "）") depth = Math.max(0, depth - 1);
     else if (depth === 0) out += c;
   }
   return out.replace(/\s+([,.;:])/g, "$1").replace(/\s{2,}/g, " ").trim();
@@ -253,8 +257,11 @@ function oneLine(text: string, label?: string): string {
   if (at > 0) return plain.slice(0, at) + (plain[at] === "." || plain[at] === "。" ? plain[at] : "");
   // nowhere to cut: a text of few characters shows whole rather than losing words
   if (text.length <= LINE) return text;
-  const cut = plain.lastIndexOf(" ", 80);
-  return `${plain.slice(0, cut > 20 ? cut : 80)}…`;
+  const space = plain.lastIndexOf(" ", 80);
+  let cut = space > 20 ? space : 80;
+  // never inside a character of two units (an emoji)
+  if (/[\ud800-\udbff]/.test(plain[cut - 1] ?? "")) cut--;
+  return `${plain.slice(0, cut)}…`;
 }
 
 /** A long comment's line of help (null: the comment is short enough to show whole). The part before the colon is kept

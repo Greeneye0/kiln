@@ -1,10 +1,13 @@
 // Settings' ShroudForge card: its rows and when a choice may be written
 // (src/components/shroudForgeBackend.ts).
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { SfBackendCard, SfBackendPreview, SfResolution } from "../src/api/commands";
 import { isShroudForgePath } from "../src/components/ShroudForgeSettings";
-import { SF_CHOICES, canSave, choiceRows, chosenOf, draftFor, type Draft } from "../src/components/shroudForgeBackend";
+import { SF_CHOICES, canSave, choiceRows, chosenOf, draftFor, heldText, reasonText, type Draft } from "../src/components/shroudForgeBackend";
 import snapshot from "../src/data/kiln-json.snapshot.json";
+import { registerLocale, resetLocalesForTests, setLanguage } from "../src/i18n";
 import en from "../src/i18n/en.json";
 
 const HELD = "game test pending: sfi-backend-roundtrip";
@@ -82,4 +85,52 @@ test("the kiln.json card leaves shroudforge.* to this card", () => {
   expect(paths.filter(isShroudForgePath)).toEqual(["shroudforge.useInstalled"]);
   expect(isShroudForgePath("shroudforge")).toBe(true);
   expect(isShroudForgePath("shroudforgeX.a")).toBe(false);
+});
+
+const LAUNCHER = join(import.meta.dirname, "..");
+const LANGS = readdirSync(join(LAUNCHER, "src", "i18n")).filter((f) => f.endsWith(".json") && f !== "en.json").map((f) => f.slice(0, -".json".length));
+const words = (lang: string) => JSON.parse(readFileSync(join(LAUNCHER, "src", "i18n", `${lang}.json`), "utf8")).sfBackend.backend as Record<"reason" | "heldReason", Record<string, string>>;
+afterAll(() => {
+  setLanguage("en");
+  resetLocalesForTests();
+});
+
+test("the core's sentences: en.json has each word for word at its code, and every language its own text", () => {
+  // the sentences as kiln-manage writes them (sfi_backend.rs, sfi_release.rs)
+  const rust = (file: string, name: string) => {
+    const m = readFileSync(join(LAUNCHER, "..", "crates", "kiln-manage", "src", file), "utf8").match(new RegExp(`const ${name}: &str = ("(?:[^"\\\\]|\\\\.)*");`));
+    return JSON.parse(m![1]) as string;
+  };
+  const reason = { noSetting: rust("sfi_backend.rs", "NO_SETTING"), noFile: rust("sfi_backend.rs", "NO_FILE"), notParsed: rust("sfi_backend.rs", "NOT_PARSED"), useInstalled: rust("sfi_backend.rs", "USE_INSTALLED") };
+  const held = { checks: `${rust("sfi_release.rs", "GATE_TEXT")}{checks}`, veto: rust("sfi_release.rs", "VETO_TEXT"), unlisted: rust("sfi_release.rs", "UNLISTED_TEXT"), unreadable: rust("sfi_release.rs", "UNREADABLE_TEXT") };
+  expect(words("en").reason).toEqual(reason);
+  expect(words("en").heldReason).toEqual(held);
+  expect(LANGS).toHaveLength(10);
+  for (const lang of LANGS) {
+    registerLocale(lang, { sfBackend: { backend: words(lang) } });
+    setLanguage(lang);
+    for (const [code, sentence] of Object.entries(reason)) {
+      expect(reasonText(sentence, code), `${lang} ${code}`).toBe(words(lang).reason[code]);
+      expect(reasonText(sentence, code), `${lang} ${code}`).not.toBe(sentence);
+    }
+    for (const [code, sentence] of Object.entries(held)) {
+      const shown = heldText(sentence, { code, ...(code === "checks" ? { checks: "sfi-backend-roundtrip, sfi-b" } : {}) });
+      expect(shown, `${lang} ${code}`).toBe(words(lang).heldReason[code].replace("{checks}", "sfi-backend-roundtrip, sfi-b"));
+      expect(shown, `${lang} ${code}`).not.toContain("game test pending");
+    }
+  }
+});
+
+test("a sentence without a code, or with one this launcher does not know, shows as it came", () => {
+  registerLocale("de", { sfBackend: { backend: words("de") } });
+  setLanguage("de");
+  expect(reasonText("a newer sentence")).toBe("a newer sentence");
+  expect(reasonText("a newer sentence", "newer")).toBe("a newer sentence");
+  expect(heldText(HELD, undefined)).toBe(HELD);
+  expect(heldText(HELD, { code: "newer" })).toBe(HELD);
+  expect(heldText(HELD, { code: "checks" })).toBe(HELD);
+  // and the names of the tests stay in a translated one
+  const row = choiceRows(card({ interpreterHeldCode: { code: "checks", checks: "sfi-backend-roundtrip" } }), false).find((r) => r.backend === "kiln")!;
+  expect(row.held).toBe("Test im Spiel steht noch aus: sfi-backend-roundtrip");
+  expect(row.disabled).toBe(true);
 });

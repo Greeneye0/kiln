@@ -4545,8 +4545,8 @@
         "frameCap": "Kiln 暂不应用帧率上限和 DLSS 设置，性能监控照常显示。",
         "dlss": "Kiln 暂不应用 DLSS 设置，帧率上限和性能监控仍可用。",
         "frameCapUpscaler": "Kiln 暂停应用帧率上限、DLSS 设置和超分辨率选项，性能监控照常显示。",
-        "overlay": "Kiln 暂停应用帧率上限、DLSS 设置和超分辨率选项，Kiln 叠加层也会让开：只有开启“仍然绘制 Kiln 叠加层”时才显示性能监控。",
-        "overlayFrameGen": "Kiln 暂停应用帧率上限、DLSS 设置和超分辨率选项，Kiln 叠加层也会让开：它无法与 OptiScaler 的帧生成一起绘制，因此无论是否开启“仍然绘制 Kiln 叠加层”，性能监控都不会显示。",
+        "overlay": "Kiln 暂停应用帧率上限、DLSS 设置和超分辨率选项，Kiln 叠加层也会让开：只有开启「仍然绘制 Kiln 叠加层」时才显示性能监控。",
+        "overlayFrameGen": "Kiln 暂停应用帧率上限、DLSS 设置和超分辨率选项，Kiln 叠加层也会让开：它无法与 OptiScaler 的帧生成一起绘制，因此无论是否开启「仍然绘制 Kiln 叠加层」，性能监控都不会显示。",
         "upscaler": "游戏目录中有其他超分辨率工具的文件（{file}）",
         "upscalerOnly": "Kiln 暂停应用超分辨率选项，帧率上限、DLSS 设置和性能监控仍可用。"
       },
@@ -4942,7 +4942,7 @@
       },
       "help": {
         "look": "游戏内 Kiln 菜单和窗口的外观：游戏风格、半透明游戏风格、Kiln 经典余烬，或模组提供的主题",
-        "theme": "外观为“theme”时使用的主题（<mod id>:<name>）。游戏内 Kiln 的外观设置会列出你的模组提供的主题",
+        "theme": "外观为「theme」时使用的主题（<mod id>:<name>）。游戏内 Kiln 的外观设置会列出你的模组提供的主题",
         "background": "半透明外观下窗口背景的不透明度",
         "scale": "游戏内 Kiln 界面的大小，在屏幕缩放的基础上再缩放",
         "chatHistory": "↑/↓ 调出发送过的内容。Ctrl+R 搜索（Ctrl+Shift+R 向较新的方向搜索）。/ 命令在重启后仍然保留",
@@ -4953,7 +4953,7 @@
         "chatLog": "为 Kiln 聊天日志保留游戏聊天的最近内容，只存在内存中（默认 2000 行，ui.chatLogLines）。游戏结束时清除，不会写入文件。默认开启；关闭后什么都不保留",
         "wheelRings": "模组的轮盘把某一项下的子项显示为外圈。默认开启；关闭后只有一圈，列出所有选项并在前面带上分组名称",
         "outlines": "模组在世界物体上绘制的轮廓（Ui.World.Outline）与游戏自带高亮的叠放顺序。game-first（建造光标的高亮显示在模组轮廓之上）、mods-first（模组轮廓显示在上面；其他工具的高亮，例如 Greeneye 的 Quick Deposit，总会显示）或 off（不显示模组轮廓）。下次启动游戏时生效",
-        "kilnMenusAndNotices": "关闭后会隐藏 Kiln 的“模组”菜单项、页脚文字和“更新内容”窗口。菜单项位于主菜单和暂停菜单，文字位于主菜单底部。你的模组照常运行，需要处理的事情仍会显示（未启动的模组、损坏的安装、崩溃或叠加层警告），Kiln 菜单仍可用其按键打开（默认 Insert）。在这里可以重新开启"
+        "kilnMenusAndNotices": "关闭后会隐藏 Kiln 的「模组」菜单项、页脚文字和「更新内容」窗口。菜单项位于主菜单和暂停菜单，文字位于主菜单底部。你的模组照常运行，需要处理的事情仍会显示（未启动的模组、损坏的安装、崩溃或叠加层警告），Kiln 菜单仍可用其按键打开（默认 Insert）。在这里可以重新开启"
       }
     },
     "kilnFile": {
@@ -4974,14 +4974,14 @@
       },
       "help": {
         "opacity": "游戏内 Kiln 整个界面（含文字）的不透明度",
-        "overlay": "可选 auto、off 或 on，下次启动游戏时生效。auto 由 Kiln 决定（遇到 NVIDIA Streamline、OptiScaler，或上次启动在叠加层启动时关闭后，会自动让开）。off 等同于 KILN_UI_OVERLAY=0（按键绑定、“模组”菜单项和模组的菜单行仍然有效，Kiln 的窗口、HUD、“模组”页面和性能监控不显示）。on 等同于 KILN_UI_OVERLAY=1（照样绘制，即使旁边有那些工具、每次启动都绘制，包括上次在叠加层启动时关闭之后；风险自负，搭配帧生成可能在启动时崩溃）",
+        "overlay": "可选 auto、off 或 on，下次启动游戏时生效。auto 由 Kiln 决定（遇到 NVIDIA Streamline、OptiScaler，或上次启动在叠加层启动时关闭后，会自动让开）。off 等同于 KILN_UI_OVERLAY=0（按键绑定、「模组」菜单项和模组的菜单行仍然有效，Kiln 的窗口、HUD、「模组」页面和性能监控不显示）。on 等同于 KILN_UI_OVERLAY=1（照样绘制，即使旁边有那些工具、每次启动都绘制，包括上次在叠加层启动时关闭之后；风险自负，搭配帧生成可能在启动时崩溃）",
         "policy": "选择 Kiln 在未经验证的游戏版本上如何处理",
         "logLevel": "kiln.log 记录的详细程度",
         "clr": "启动 .NET 与托管模组",
         "plugins": "加载 Kiln 插件",
         "nativePolicy": "原生模组在什么条件下加载",
         "faultLimit": "模组出错多少次后被停用",
-        "faultWindow": "错误次数的统计时段（秒，0 = 一直）",
+        "faultWindow": "错误次数的统计时段（秒，0 = 不限时）",
         "stopTimeout": "给模组停止的时间",
         "testTimeout": "给模组测试的时间",
         "crashReports": "写入崩溃报告",
@@ -8557,6 +8557,18 @@
       "default": "默认",
       "held": "暂缓",
       "heldWhy": "此 Kiln 版本中不可用：{reason}",
+      "reason": {
+        "noSetting": "kiln.json 中未设置：使用默认的 hosted",
+        "noFile": "没有 kiln.json，或无法解析：使用默认的 hosted",
+        "notParsed": "无法解析 kiln.json：使用默认的 hosted",
+        "useInstalled": "kiln.json shroudforge.useInstalled: true（旧设置）：installed"
+      },
+      "heldReason": {
+        "checks": "等待游戏内测试：{checks}",
+        "veto": "等待游戏内测试：发布规则（此 Kiln 版本没有 ShroudForge 1.8.x 正式版的记录；kiln.json 中的 \"preview\" 也不能解除）",
+        "unlisted": "等待游戏内测试：发布规则（此版本的限制列表没有在客户端和服务器两边都限制它；kiln.json 中的 \"preview\" 也不能解除）",
+        "unreadable": "等待游戏内测试：发布规则（无法读取此版本的限制列表；kiln.json 中的 \"preview\" 也不能解除）"
+      },
       "set": {
         "default": "未设置：使用默认。",
         "explicit": "已选择：{name}。",

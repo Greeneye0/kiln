@@ -1,6 +1,11 @@
-// The help lines of the kiln.json rows are the core's schema comments (kiln-json.snapshot.json), and what an upscaler
-// download enables is the component list's text (vendor-components.json): both reach the launcher in English. Each has
-// its text in the language files. One that en.json does not hold word for word (a newer core or list) shows as it came.
+// The help lines of the kiln.json rows are the schema's comments (src/data/kiln-json.snapshot.json, built into the
+// launcher), and what an upscaler download enables is the component list's text (vendor-components.json): both are
+// English. Each has its text in the language files, at the key below.
+//
+// A translation is shown only for exactly the English words en.json holds at that key. A comment with other words shows
+// as it came, in English: rather no translation than one that is not true for this Kiln. So when you change a comment,
+// put the new words into en.json and take the key out of the other languages (they translate the old words; the row is
+// in English there until somebody translates the new ones). unit/kiln-help.test.ts says which keys.
 import en from "../../i18n/en.json" with { type: "json" };
 import { t } from "../../i18n";
 import { flatten } from "../../i18n/format";
@@ -8,7 +13,7 @@ import type { SchemaSnapshot } from "../../api/commands";
 
 const ENGLISH = flatten(en);
 
-/** kiln.json path -> the key of its help line (unit/kiln-help.test.ts: every row of the three forms has one). */
+/** kiln.json path -> the key of its help line (every row of the three forms has one). */
 export const KILN_HELP: Record<string, string> = {
   "ui.look": "settings.kilnGame.help.look",
   "ui.theme": "settings.kilnGame.help.theme",

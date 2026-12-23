@@ -5874,18 +5874,18 @@
       },
       "help": {
         "look": "Wygląd menu i okien Kiln w grze: jak w grze, jak w grze z przezroczystością, klasyczny żar Kiln albo motyw oferowany przez moda",
-        "theme": "Motyw dla wyglądu „theme” (<mod id>:<name>). Ustawienie stylu Kiln w grze wymienia motywy oferowane przez twoje mody.",
+        "theme": "Motyw dla wyglądu „theme” (<mod id>:<name>). Ustawienie stylu Kiln w grze wymienia motywy oferowane przez twoje mody",
         "background": "Krycie tła okien w przezroczystym wyglądzie",
         "scale": "Rozmiar interfejsu Kiln w grze, dodatkowo do skalowania ekranu",
         "chatHistory": "↑/↓ przywołują wysłane linie. Ctrl+R je przeszukuje (Ctrl+Shift+R przechodzi do nowszych). Polecenia z / zostają po ponownym uruchomieniu",
-        "chatCompletion": "Tab podpowiada polecenia Kiln, których możesz użyć w HUD i na czacie społecznościowym (wymaga Kiln na serwerze). Domyślnie włączone; wyłącz, aby Tab został dla gry",
+        "chatCompletion": "Tab podpowiada polecenia Kiln, których możesz użyć w HUD i na czacie społecznościowym (wymaga Kiln na serwerze). Domyślnie włączone; wyłącz, aby Tab działał jak w samej grze",
         "offlineChat": "Czat gry w świecie, w który grasz offline (Enter go otwiera). Polecenia działają, inny tekst widzisz tylko ty i nic nie jest wysyłane. Domyślnie włączony; wyłącz, aby mieć świat offline bez czatu",
         "chatLinks": "Linki w liniach czatu serwerów i modów, proponowane po kliknięciu linii. Każdy najpierw pyta (Otwórz/Kopiuj/Anuluj z pełną nazwą strony, tylko https). Domyślnie włączone; wyłącz, aby ich nigdy nie proponować",
         "chatClicks": "Linie czatu Kiln, w które możesz kliknąć (strony /help serwera, przyciski modów). Przy otwartym czacie podpowiedź pod myszą mówi, co zrobi kliknięcie. Domyślnie włączone; wyłącz, aby każda linia była zwykłym tekstem",
         "chatLog": "Ostatnie linie czatu gry dla logu czatu Kiln, tylko w pamięci (domyślnie 2000, ui.chatLogLines). Znikają po zamknięciu gry i nigdy nie trafiają do pliku. Domyślnie włączony; wyłącz, aby nie trzymać żadnych",
         "wheelRings": "Koło moda pokazuje pozycje pod wpisem jako zewnętrzny pierścień. Domyślnie włączone; wyłącz, aby mieć jeden pierścień ze wszystkimi wyborami, każdy z nazwą grupy",
         "outlines": "Obrysy modów na rzeczach w świecie (Ui.World.Outline) względem podświetlenia samej gry. game-first (podświetlenie kursora budowania widać nad obrysem moda), mods-first (obrysy modów widać nad nim; podświetlenie innego narzędzia, np. Quick Deposit od Greeneye, widać zawsze) albo off (bez obrysów modów). Działa od następnego uruchomienia gry",
-        "kilnMenusAndNotices": "Wyłącz, aby ukryć pozycję Mody od Kiln, jego linię i okno „Co nowego”. Pozycja jest w menu głównym i w menu pauzy, linia na dole menu głównego. Twoje mody nadal działają, to, na co musisz zareagować, nadal się pokazuje (mod, który się nie uruchomił, zepsuta instalacja, ostrzeżenie o awarii lub nakładce), a menu Kiln nadal otwiera się swoim klawiszem (Insert, chyba że został zmieniony). Tutaj włączysz to ponownie"
+        "kilnMenusAndNotices": "Wyłącz, aby ukryć pozycję „Mody” dodaną przez Kiln, jego linię i okno „Co nowego”. Pozycja jest w menu głównym i w menu pauzy, linia na dole menu głównego. Twoje mody nadal działają, to, na co musisz zareagować, nadal się pokazuje (mod, który się nie uruchomił, zepsuta instalacja, ostrzeżenie o awarii lub nakładce), a menu Kiln nadal otwiera się swoim klawiszem (Insert, chyba że został zmieniony). Tutaj włączysz to ponownie"
       }
     },
     "kilnFile": {
@@ -5906,14 +5906,14 @@
       },
       "help": {
         "opacity": "Krycie całego interfejsu Kiln w grze, z tekstem włącznie",
-        "overlay": "Nakładka Kiln: auto (decyduje Kiln; sama ustępuje przy NVIDIA Streamline, OptiScaler i po uruchomieniu, które zamknęło się podczas startu nakładki), off (to samo co KILN_UI_OVERLAY=0: skróty, pozycja Mody i wiersze menu modów działają dalej; okna Kiln, HUD, strona Mody i odczyt się nie pokazują) albo on (to samo co KILN_UI_OVERLAY=1: rysowana mimo to, także obok tych narzędzi i przy każdym starcie, również po takim, który zamknął się podczas startu nakładki; na własne ryzyko, z generowaniem klatek może się wysypać przy starcie). Działa od następnego uruchomienia gry",
+        "overlay": "Nakładka Kiln: auto (decyduje Kiln; sama ustępuje przy NVIDIA Streamline, OptiScaler i po uruchomieniu, które zamknęło się podczas startu nakładki), off (to samo co KILN_UI_OVERLAY=0: skróty, pozycja „Mody” i wiersze menu modów działają dalej; okna Kiln, HUD, strona „Mody” i odczyt się nie pokazują) albo on (to samo co KILN_UI_OVERLAY=1: rysowana mimo to, także obok tych narzędzi i przy każdym starcie, również po takim, który zamknął się podczas startu nakładki; na własne ryzyko, z generowaniem klatek może ulec awarii przy starcie). Działa od następnego uruchomienia gry",
         "policy": "Wybierz, co Kiln robi przy niezweryfikowanych wersjach gry",
         "logLevel": "Poziom szczegółowości kiln.log",
         "clr": "Uruchamiaj .NET i mody zarządzane",
         "plugins": "Wczytuj wtyczki Kiln",
         "nativePolicy": "Kiedy wczytują się mody natywne",
         "faultLimit": "Błędy, po których mod jest wyłączany",
-        "faultWindow": "Okno błędów w sekundach (0 = zawsze)",
+        "faultWindow": "Okno błędów w sekundach (0 = bez limitu)",
         "stopTimeout": "Czas, jaki mod dostaje na zatrzymanie",
         "testTimeout": "Czas, jaki dostaje test moda",
         "crashReports": "Zapisuj raporty awarii",
@@ -9994,6 +9994,18 @@
       "default": "Domyślny",
       "held": "Wstrzymany",
       "heldWhy": "Niedostępne w tej wersji Kiln: {reason}",
+      "reason": {
+        "noSetting": "Brak ustawienia w kiln.json: hosted, wartość domyślna",
+        "noFile": "Brak kiln.json albo nie da się go odczytać: hosted, wartość domyślna",
+        "notParsed": "Nie da się odczytać kiln.json: hosted, wartość domyślna",
+        "useInstalled": "kiln.json shroudforge.useInstalled: true (starsze ustawienie): installed"
+      },
+      "heldReason": {
+        "checks": "czeka na test w grze: {checks}",
+        "veto": "czeka na test w grze: zasada wydań (ta wersja Kiln nie ma zapisanego finalnego ShroudForge 1.8.x; \"preview\" w kiln.json tego nie znosi)",
+        "unlisted": "czeka na test w grze: zasada wydań (lista blokad tej wersji nie wstrzymuje go po obu stronach; \"preview\" w kiln.json tego nie znosi)",
+        "unreadable": "czeka na test w grze: zasada wydań (listy blokad tej wersji nie da się odczytać; \"preview\" w kiln.json tego nie znosi)"
+      },
       "set": {
         "default": "Nic nie ustawiono: wartość domyślna.",
         "explicit": "Wybrano: {name}.",

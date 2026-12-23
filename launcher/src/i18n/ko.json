@@ -4616,8 +4616,8 @@
         "kilnMenusAndNotices": "게임 메뉴와 알림에 Kiln 표시"
       },
       "help": {
-        "look": "게임 안 Kiln 메뉴와 창의 모양입니다. 게임 모양, 비치는 게임 모양, Kiln의 기본 불씨 모양 또는 모드가 제공하는 테마입니다",
-        "theme": "모양이 'theme'일 때의 테마입니다(<mod id>:<name>). 게임 안 Kiln의 모양 설정에 모드가 제공하는 테마가 나열됩니다.",
+        "look": "게임 안 Kiln 메뉴와 창의 모양입니다. 게임 모양, 비치는 게임 모양, Kiln 클래식 모양(불씨) 또는 모드가 제공하는 테마입니다",
+        "theme": "모양이 'theme'일 때의 테마입니다(<mod id>:<name>). 게임 안 Kiln의 모양 설정에 모드가 제공하는 테마가 나열됩니다",
         "background": "반투명 모양에서 창 배경의 불투명도입니다",
         "scale": "화면 배율에 더해지는 게임 안 Kiln UI의 크기입니다",
         "chatHistory": "↑/↓로 보낸 줄을 다시 불러옵니다. Ctrl+R로 검색합니다(Ctrl+Shift+R은 최신 쪽). / 명령은 다시 시작해도 남습니다",
@@ -4656,7 +4656,7 @@
         "plugins": "Kiln 플러그인을 불러옵니다",
         "nativePolicy": "네이티브 모드를 불러올 시점입니다",
         "faultLimit": "모드를 끄기 전까지 허용하는 오류 횟수입니다",
-        "faultWindow": "오류를 세는 시간(초)입니다(0 = 계속)",
+        "faultWindow": "오류를 세는 시간(초)입니다(0 = 제한 없음)",
         "stopTimeout": "모드가 멈출 때까지 기다리는 시간입니다",
         "testTimeout": "모드 테스트에 주는 시간입니다",
         "crashReports": "충돌 보고서를 작성합니다",
@@ -8259,6 +8259,18 @@
       "default": "기본값",
       "held": "보류됨",
       "heldWhy": "이 Kiln 빌드에서는 사용할 수 없습니다: {reason}",
+      "reason": {
+        "noSetting": "kiln.json에 설정 없음: 기본값인 hosted",
+        "noFile": "kiln.json이 없거나 읽을 수 없음: 기본값인 hosted",
+        "notParsed": "kiln.json을 읽을 수 없음: 기본값인 hosted",
+        "useInstalled": "kiln.json shroudforge.useInstalled: true(이전 설정): installed"
+      },
+      "heldReason": {
+        "checks": "게임 내 테스트 대기 중: {checks}",
+        "veto": "게임 내 테스트 대기 중: 릴리스 정책(이 Kiln 빌드에는 ShroudForge 1.8.x 정식 버전 기록이 없습니다. kiln.json의 \"preview\"로도 풀리지 않습니다)",
+        "unlisted": "게임 내 테스트 대기 중: 릴리스 정책(이 빌드의 보류 목록이 클라이언트와 서버 양쪽 모두에서 보류하고 있지 않습니다. kiln.json의 \"preview\"로도 풀리지 않습니다)",
+        "unreadable": "게임 내 테스트 대기 중: 릴리스 정책(이 빌드의 보류 목록을 읽을 수 없습니다. kiln.json의 \"preview\"로도 풀리지 않습니다)"
+      },
       "set": {
         "default": "설정 없음: 기본값입니다.",
         "explicit": "선택됨: {name}.",

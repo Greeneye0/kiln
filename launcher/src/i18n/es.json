@@ -2585,7 +2585,7 @@
       "restored": "{name} restaurada",
       "backup": "Copia",
       "kind": "Tipo",
-      "tarball": "tarball",
+      "tarball": "archivo tar",
       "madeCol": "Hecha",
       "size": "Tamaño",
       "stopToRestore": "Detén el servidor para restaurar un tarball",
@@ -4307,7 +4307,7 @@
     },
     "graphics": {
       "title": "Gráficos",
-      "sub": "Las herramientas gráficas propias de Kiln en el juego, también en el menú de Kiln del juego (Insert), en Gráficos. El límite de fotogramas y el indicador se aplican al instante, la configuración de DLSS cuando el juego vuelve a configurar DLSS, y el escalador cuando el juego vuelve a configurar FSR.",
+      "sub": "Las herramientas gráficas propias de Kiln en el juego, también en el menú de Kiln del juego (Insert), en Gráficos. El límite de FPS y el indicador se aplican al instante, la configuración de DLSS cuando el juego vuelve a configurar DLSS, y el escalador cuando el juego vuelve a configurar FSR.",
       "aside": {
         "line": "{tool}: {effect}",
         "optiscaler": "OptiScaler está instalado ({file})",
@@ -4316,13 +4316,13 @@
         "dlsstweaks": "DLSSTweaks está instalado ({file})",
         "nvngx": "Hay otro cargador de DLSS en la carpeta del juego ({file})",
         "unknown": "Hay otra herramienta gráfica en la carpeta del juego ({file})",
-        "frameCap": "El límite de fotogramas y la configuración de DLSS de Kiln se hacen a un lado; el indicador sigue funcionando.",
-        "frameCapUpscaler": "El límite de fotogramas, la configuración de DLSS y la elección de escalador de Kiln se hacen a un lado; el indicador sigue funcionando.",
-        "overlay": "El límite de fotogramas, la configuración de DLSS y la elección de escalador de Kiln se hacen a un lado, y también la superposición de Kiln: el indicador solo se ve mientras «Dibujar la superposición de Kiln de todos modos» esté activado.",
-        "overlayFrameGen": "El límite de fotogramas, la configuración de DLSS y la elección de escalador de Kiln se hacen a un lado, y también la superposición de Kiln: junto a la generación de fotogramas de OptiScaler no puede dibujarse, así que su indicador no se ve, esté activado o no «Dibujar la superposición de Kiln de todos modos».",
-        "dlss": "La configuración de DLSS de Kiln se hace a un lado; el límite de fotogramas y el indicador siguen funcionando.",
+        "frameCap": "El límite de FPS y la configuración de DLSS de Kiln se hacen a un lado; el indicador sigue funcionando.",
+        "frameCapUpscaler": "El límite de FPS, la configuración de DLSS y la elección de escalador de Kiln se hacen a un lado; el indicador sigue funcionando.",
+        "overlay": "El límite de FPS, la configuración de DLSS y la elección de escalador de Kiln se hacen a un lado, y también la superposición de Kiln: el indicador solo se ve mientras «Dibujar la superposición de Kiln de todos modos» esté activado.",
+        "overlayFrameGen": "El límite de FPS, la configuración de DLSS y la elección de escalador de Kiln se hacen a un lado, y también la superposición de Kiln: junto a la generación de fotogramas de OptiScaler no puede dibujarse, así que su indicador no se ve, esté activado o no «Dibujar la superposición de Kiln de todos modos».",
+        "dlss": "La configuración de DLSS de Kiln se hace a un lado; el límite de FPS y el indicador siguen funcionando.",
         "upscaler": "Los archivos de otra herramienta de escalado están junto al juego ({file})",
-        "upscalerOnly": "La elección de escalador de Kiln se hace a un lado; el límite de fotogramas, la configuración de DLSS y el indicador siguen funcionando."
+        "upscalerOnly": "La elección de escalador de Kiln se hace a un lado; el límite de FPS, la configuración de DLSS y el indicador siguen funcionando."
       },
       "overlayAnyway": {
         "label": "Dibujar la superposición de Kiln de todos modos (con generación de fotogramas puede fallar al iniciar)",
@@ -4553,7 +4553,7 @@
       },
       "graphics": {
         "title": "Gráficos",
-        "say": "El límite de fotogramas, la configuración de DLSS y el escalador de Kiln para {game}.",
+        "say": "El límite de FPS, la configuración de DLSS y el escalador de Kiln para {game}.",
         "sayServer": "Los ajustes gráficos son del juego, no de un servidor dedicado."
       },
       "online": {
@@ -4648,7 +4648,7 @@
     "for": "Para",
     "version": "Launcher {version}",
     "noClient": "No se encontró ningún juego",
-    "noClientHint": "Los gráficos son del juego: añade uno en Juego y Kiln.",
+    "noClientHint": "Los ajustes gráficos son del juego: añade un juego en Juego y Kiln.",
     "noClientServer": "No hay cliente del juego",
     "noClientServerHint": "Los ajustes gráficos se aplican al juego en sí: un servidor dedicado no dibuja fotogramas. Añade el juego en Juego y Kiln.",
     "openGames": "Abrir Juego y Kiln",
@@ -4698,7 +4698,7 @@
       },
       "help": {
         "look": "Aspecto de los menús y ventanas de Kiln en el juego: el del juego, el del juego translúcido, la brasa clásica de Kiln o un tema que ofrezca un mod",
-        "theme": "El tema para el aspecto «theme» (<mod id>:<name>). El ajuste de aspecto de Kiln en el juego lista los que ofrecen tus mods.",
+        "theme": "El tema para el aspecto «theme» (<mod id>:<name>). El ajuste de aspecto de Kiln en el juego lista los que ofrecen tus mods",
         "background": "Opacidad del fondo de las ventanas en el aspecto translúcido",
         "scale": "Tamaño de la interfaz de Kiln en el juego, además de la escala de la pantalla",
         "chatHistory": "↑/↓ recuperan las líneas enviadas. Ctrl+R busca en ellas (Ctrl+Shift+R avanza a las más nuevas). Los comandos con / se conservan entre reinicios",
@@ -4737,7 +4737,7 @@
         "plugins": "Cargar los plugins de Kiln",
         "nativePolicy": "Cuándo se cargan los mods nativos",
         "faultLimit": "Fallos antes de que se desactive un mod",
-        "faultWindow": "Periodo de fallos en segundos (0 = siempre)",
+        "faultWindow": "Periodo de fallos en segundos (0 = sin límite)",
         "stopTimeout": "Tiempo que tiene un mod para detenerse",
         "testTimeout": "Tiempo que tiene una prueba de mod",
         "crashReports": "Escribir informes de fallos",
@@ -4753,7 +4753,7 @@
       "kilnHint": "También en el menú de Kiln del juego (Insert).",
       "graphics": "Herramientas gráficas de Kiln",
       "graphicsHint": "También en el menú de Kiln del juego (Insert), en Gráficos.",
-      "graphicsMore": "El límite de fotogramas y el indicador se aplican al instante, la configuración de DLSS cuando el juego vuelve a configurar DLSS, y el escalador cuando el juego vuelve a configurar FSR.",
+      "graphicsMore": "El límite de FPS y el indicador se aplican al instante, la configuración de DLSS cuando el juego vuelve a configurar DLSS, y el escalador cuando el juego vuelve a configurar FSR.",
       "updates": "Actualizaciones del launcher",
       "community": "Discord",
       "sends": "Lo que envía Kiln",
@@ -8374,6 +8374,18 @@
       "default": "Predeterminado",
       "held": "Retenido",
       "heldWhy": "No disponible en esta versión de Kiln: {reason}",
+      "reason": {
+        "noSetting": "Nada elegido en kiln.json: hosted, el predeterminado",
+        "noFile": "No hay kiln.json, o no se puede leer: hosted, el predeterminado",
+        "notParsed": "kiln.json no se puede leer: hosted, el predeterminado",
+        "useInstalled": "kiln.json shroudforge.useInstalled: true (el ajuste anterior): installed"
+      },
+      "heldReason": {
+        "checks": "prueba en el juego pendiente: {checks}",
+        "veto": "prueba en el juego pendiente: la norma de publicación (esta versión de Kiln no registra ningún ShroudForge 1.8.x final; \"preview\" en kiln.json no lo levanta)",
+        "unlisted": "prueba en el juego pendiente: la norma de publicación (la lista de bloqueos de esta versión no lo retiene en ambos lados; \"preview\" en kiln.json no lo levanta)",
+        "unreadable": "prueba en el juego pendiente: la norma de publicación (la lista de bloqueos de esta versión no se puede leer; \"preview\" en kiln.json no lo levanta)"
+      },
       "set": {
         "default": "Nada elegido: el predeterminado.",
         "explicit": "Elegido: {name}.",

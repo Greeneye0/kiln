@@ -4273,13 +4273,13 @@
       "noGpuArg": "Ce démarrage affiche sans le GPU : {flag} a été donné et l'emporte sur cet interrupteur.",
       "gpuArg": "Ce démarrage affiche avec le GPU : {flag} a été donné et l'emporte sur cet interrupteur.",
       "x11": "Passer à X11 quand l'affichage est lent sous Wayland",
-      "x11Intro": "Sur un écran HiDPI sous Wayland, quand WebKit ne peut pas utiliser le GPU, le launcher redémarre une fois via X11 (XWayland) : il dessine en plus basse résolution, donc bien plus vite mais moins net. S'applique au prochain démarrage.",
+      "x11Intro": "Sur un écran HiDPI sous Wayland, quand WebKit ne peut pas utiliser le GPU, le lanceur redémarre une fois via X11 (XWayland) : il dessine en plus basse résolution, donc bien plus vite mais moins net. S'applique au prochain démarrage.",
       "x11Wayland": "Ce démarrage dessine sous Wayland.",
       "x11On": "Ce démarrage dessine via X11.",
-      "x11Tried": "X11 a été essayé sans résultat, le launcher reste donc sous Wayland. Désactivez puis réactivez cette option pour réessayer.",
-      "x11Software": "Inutilisé tant que le launcher dessine sans le GPU.",
+      "x11Tried": "X11 a été essayé sans résultat, le lanceur reste donc sous Wayland. Désactivez puis réactivez cette option pour réessayer.",
+      "x11Software": "Inutilisé tant que le lanceur dessine sans le GPU.",
       "x11Yours": "Votre GDK_BACKEND={value} décide.",
-      "x11NextOn": "Le launcher peut passer à X11 tout seul",
+      "x11NextOn": "Le lanceur peut passer à X11 tout seul",
       "x11NextOff": "Le prochain démarrage reste sous Wayland",
       "force": "Forcer l'affichage par le GPU avec NVIDIA",
       "forceIntro": "Le lanceur Linux embarque le WebKit d'Ubuntu, qui affiche sans le GPU sur toutes les cartes NVIDIA. Cet interrupteur lève ce blocage (WEBKIT_FORCE_DMABUF_RENDERER=1 avec mémoire partagée, WEBKIT_DMABUF_RENDERER_FORCE_SHM=1). Il est désactivé par défaut : certains pilotes NVIDIA plantent ou affichent une fenêtre noire avec lui. Si un démarrage NVIDIA normal n'affiche rien, le suivant peut essayer une fois la mémoire partagée et s'en souvenir si cela fonctionne. Désactiver vous-même cet interrupteur désactive aussi cette récupération. Si un démarrage avec mémoire partagée échoue, le lanceur le désactive tout seul. S'applique au prochain démarrage.",
@@ -4314,7 +4314,7 @@
       "steamcmdPath": "Actuellement : steamcmd du PATH.",
       "steamcmdUses": "Actuellement : {path}",
       "steamcmdSaved": "Emplacement de SteamCMD enregistré.",
-      "steamcmdCleared": "Le launcher utilise de nouveau steamcmd du PATH.",
+      "steamcmdCleared": "Le lanceur utilise de nouveau steamcmd du PATH.",
       "steamcmdClear": "Utiliser PATH"
     },
     "kilnJson": {
@@ -4637,7 +4637,7 @@
       "defaultGame": "L'installation avec laquelle Jouer s'ouvre.",
       "savesKeep": "Par jeu. La plus ancienne part en premier.",
       "steamcmd": "Installe et met à jour vos serveurs dédiés.",
-      "steamcmdMore": "Le programme, ou le dossier qui le contient : steamcmd.exe sous Windows, steamcmd.sh ou steamcmd sous Linux. Le launcher le vérifie à l'enregistrement et ne lance rien d'autre. Seul le launcher le règle : le panneau web d'un serveur l'affiche mais ne peut pas le changer. Vide : steamcmd du PATH.",
+      "steamcmdMore": "Le programme, ou le dossier qui le contient : steamcmd.exe sous Windows, steamcmd.sh ou steamcmd sous Linux. Le lanceur le vérifie à l'enregistrement et ne lance rien d'autre. Seul le lanceur le règle : le panneau web d'un serveur l'affiche mais ne peut pas le changer. Vide : steamcmd du PATH.",
       "amd": "Auto lance FSR 3.1 pour le moment.",
       "upscalerGroup": "Choisissez FSR 3 comme mise à l'échelle dans les paramètres graphiques du jeu : Kiln exécute votre choix à sa place.",
       "upscalers": "Les fichiers d'AMD et d'Intel, téléchargés seulement à votre demande.",
@@ -4651,12 +4651,12 @@
       "trayKeepMore": "Kiln continue de chercher des mises à jour et de surveiller vos serveurs. Relancer Kiln fait revenir la fenêtre.",
       "trayNotify": "Seulement quand Kiln est caché, réduit ou derrière le jeu.",
       "trayNotifyMore": "Pour une mise à jour de Kiln, des mises à jour de mods, des mods qui n'ont pas démarré et une version du jeu que Kiln n'a pas vérifiée. Une seule fois chacune. Cliquez sur l'une d'elles pour ouvrir Kiln à cet endroit.",
-      "mcp": "Un assistant IA sur cet ordinateur, comme Claude Code ou Claude Desktop, peut utiliser les outils de Kiln tant que le launcher est ouvert.",
-      "mcpMore": "Désactivé par défaut. Seuls les programmes de cet ordinateur qui ont le jeton d'accès peuvent se connecter ; les sites web, non. Il voit ce que le launcher vous montre, tel quel : les journaux, les dossiers, votre nom d'utilisateur et vos identifiants Steam ne lui sont pas masqués (les rapports d'assistance que vous enregistrez ou envoyez les masquent toujours). Tout ce qui supprime quelque chose, ainsi que les mods ou packs qui n'ont pas été créés sur ce PC, vous le demandent ici d'abord. Il n'obtient jamais votre compte Nexus Mods, les mots de passe de serveur ni les accès admin, et ne lance jamais le jeu.",
+      "mcp": "Un assistant IA sur cet ordinateur, comme Claude Code ou Claude Desktop, peut utiliser les outils de Kiln tant que le lanceur est ouvert.",
+      "mcpMore": "Désactivé par défaut. Seuls les programmes de cet ordinateur qui ont le jeton d'accès peuvent se connecter ; les sites web, non. Il voit ce que le lanceur vous montre, tel quel : les journaux, les dossiers, votre nom d'utilisateur et vos identifiants Steam ne lui sont pas masqués (les rapports d'assistance que vous enregistrez ou envoyez les masquent toujours). Tout ce qui supprime quelque chose, ainsi que les mods ou packs qui n'ont pas été créés sur ce PC, vous le demandent ici d'abord. Il n'obtient jamais votre compte Nexus Mods, les mots de passe de serveur ni les accès admin, et ne lance jamais le jeu.",
       "mcpToken": "Gardé dans un fichier que vous seul pouvez lire. Renouveler : l'ancien jeton cesse de fonctionner aussitôt.",
-      "mcpConnect": "Copie la configuration à coller. L'assistant lance Kiln Launcher avec --mcp, qui rejoint ce launcher ouvert.",
+      "mcpConnect": "Copie la configuration à coller. L'assistant lance Kiln Launcher avec --mcp, qui rejoint ce lanceur ouvert.",
       "tabs": "Choisissez les pages qui ont un onglet. Une page masquée s'ouvre toujours depuis ses liens.",
-      "tabsMore": "Profils, Catalogue, Runtime, Conflits et Communauté sont masqués au départ. L'onglet d'une page masquée s'affiche tant que cette page est ouverte, et celui de Communauté revient tant que l'assistance Kiln a une nouvelle réponse pour vous. Les mises à jour du launcher gardent les onglets choisis."
+      "tabsMore": "Profils, Catalogue, Runtime, Conflits et Communauté sont masqués au départ. L'onglet d'une page masquée s'affiche tant que cette page est ouverte, et celui de Communauté revient tant que l'assistance Kiln a une nouvelle réponse pour vous. Les mises à jour du lanceur gardent les onglets choisis."
     },
     "tag": {
       "nextStart": "prochain démarrage",
@@ -4669,7 +4669,7 @@
     "for": "Pour",
     "version": "Lanceur {version}",
     "noClient": "Aucun jeu trouvé",
-    "noClientHint": "Les graphismes sont ceux du jeu : ajoutez-en un dans Jeu et Kiln.",
+    "noClientHint": "Les réglages graphiques sont ceux du jeu : ajoutez un jeu dans Jeu et Kiln.",
     "noClientServer": "Aucun client du jeu",
     "noClientServerHint": "Les réglages graphiques s'appliquent au jeu lui-même : un serveur dédié ne dessine aucune image. Ajoutez le jeu dans Jeu et Kiln.",
     "openGames": "Ouvrir Jeu et Kiln",
@@ -4719,7 +4719,7 @@
       },
       "help": {
         "look": "Apparence des menus et fenêtres de Kiln en jeu : celle du jeu, celle du jeu en transparence, la braise classique de Kiln ou un thème proposé par un mod",
-        "theme": "Le thème pour l'apparence « theme » (<mod id>:<name>). Le réglage d'apparence de Kiln en jeu liste ceux que vos mods proposent.",
+        "theme": "Le thème pour l'apparence « theme » (<mod id>:<name>). Le réglage d'apparence de Kiln en jeu liste ceux que vos mods proposent",
         "background": "Opacité du fond des fenêtres avec l'apparence translucide",
         "scale": "Taille de l'interface de Kiln en jeu, en plus de l'échelle de l'écran",
         "chatHistory": "↑/↓ rappellent les lignes envoyées. Ctrl+R les parcourt (Ctrl+Maj+R va vers les plus récentes). Les commandes / sont conservées d'un redémarrage à l'autre",
@@ -4758,7 +4758,7 @@
         "plugins": "Charger les plugins de Kiln",
         "nativePolicy": "Quand les mods natifs se chargent",
         "faultLimit": "Erreurs avant qu'un mod soit désactivé",
-        "faultWindow": "Période de comptage en secondes (0 = toujours)",
+        "faultWindow": "Période de comptage en secondes (0 = sans limite)",
         "stopTimeout": "Temps laissé à un mod pour s'arrêter",
         "testTimeout": "Temps laissé à un test de mod",
         "crashReports": "Écrire des rapports de plantage",
@@ -8450,6 +8450,18 @@
       "default": "Par défaut",
       "held": "Retenu",
       "heldWhy": "Indisponible dans cette version de Kiln : {reason}",
+      "reason": {
+        "noSetting": "Rien de choisi dans kiln.json : hosted, le réglage par défaut",
+        "noFile": "Pas de kiln.json, ou il est illisible : hosted, le réglage par défaut",
+        "notParsed": "kiln.json est illisible : hosted, le réglage par défaut",
+        "useInstalled": "kiln.json shroudforge.useInstalled: true (l'ancien réglage) : installed"
+      },
+      "heldReason": {
+        "checks": "test en jeu en attente : {checks}",
+        "veto": "test en jeu en attente : la règle de publication (cette version de Kiln n'enregistre aucun ShroudForge 1.8.x final ; \"preview\" dans kiln.json ne la lève pas)",
+        "unlisted": "test en jeu en attente : la règle de publication (la liste de blocage de cette version ne le retient pas des deux côtés ; \"preview\" dans kiln.json ne la lève pas)",
+        "unreadable": "test en jeu en attente : la règle de publication (la liste de blocage de cette version est illisible ; \"preview\" dans kiln.json ne la lève pas)"
+      },
       "set": {
         "default": "Rien de choisi : le réglage par défaut.",
         "explicit": "Choisi : {name}.",

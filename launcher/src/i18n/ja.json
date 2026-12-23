@@ -2536,7 +2536,7 @@
       "restored": "{name} を復元しました",
       "backup": "バックアップ",
       "kind": "種類",
-      "tarball": "tarball",
+      "tarball": "tar アーカイブ",
       "madeCol": "作成日時",
       "size": "サイズ",
       "stopToRestore": "tarball を復元するにはサーバーを停止してください",
@@ -4616,7 +4616,7 @@
         "kilnMenusAndNotices": "ゲームのメニューと通知に Kiln を表示"
       },
       "help": {
-        "look": "ゲーム内の Kiln のメニューとウィンドウの見た目です。ゲーム風、半透明のゲーム風、Kiln 伝統の残り火、またはモッドが用意するテーマから選べます",
+        "look": "ゲーム内の Kiln のメニューとウィンドウの見た目です。ゲーム風、半透明のゲーム風、Kiln のクラシックな外観（残り火）、またはモッドが用意するテーマから選べます",
         "theme": "見た目が「theme」のときのテーマです（<mod id>:<name>）。モッドが用意するテーマは、ゲーム内の Kiln の「外観」設定に一覧表示されます",
         "background": "半透明の見た目での、ウィンドウ背景の不透明度です",
         "scale": "画面の表示倍率に上乗せする、ゲーム内の Kiln の UI の大きさです",
@@ -8184,6 +8184,18 @@
       "default": "既定",
       "held": "保留中",
       "heldWhy": "この Kiln ビルドでは使えません: {reason}",
+      "reason": {
+        "noSetting": "kiln.json に設定なし: 既定の hosted",
+        "noFile": "kiln.json がないか、読み取れません: 既定の hosted",
+        "notParsed": "kiln.json を読み取れません: 既定の hosted",
+        "useInstalled": "kiln.json shroudforge.useInstalled: true（以前の設定）: installed"
+      },
+      "heldReason": {
+        "checks": "ゲーム内テスト待ち: {checks}",
+        "veto": "ゲーム内テスト待ち: リリース方針（この Kiln ビルドには ShroudForge 1.8.x の正式版の記録がありません。kiln.json の \"preview\" でも解除されません）",
+        "unlisted": "ゲーム内テスト待ち: リリース方針（このビルドの保留リストでは、クライアントとサーバーの両方では保留になっていません。kiln.json の \"preview\" でも解除されません）",
+        "unreadable": "ゲーム内テスト待ち: リリース方針（このビルドの保留リストを読み取れません。kiln.json の \"preview\" でも解除されません）"
+      },
       "set": {
         "default": "未設定: 既定のままです。",
         "explicit": "選択済み: {name}。",

@@ -3213,7 +3213,7 @@
       "restored": "{name} ripristinato",
       "backup": "Backup",
       "kind": "Tipo",
-      "tarball": "tarball",
+      "tarball": "archivio tar",
       "madeCol": "Fatto",
       "size": "Dimensione",
       "stopToRestore": "Ferma il server per ripristinare un tarball",
@@ -3328,7 +3328,7 @@
         "notRunning": "Non in esecuzione",
         "health": "Salute",
         "stepsPerS": "step/s",
-        "p99": "Step p99 {ms} ms",
+        "p99": "Passo p99 {ms} ms",
         "noTicks": "Ancora nessun tempo di step",
         "uptime": "Attivo da",
         "startedIn": "Avviato in {time}",
@@ -5688,16 +5688,16 @@
       },
       "help": {
         "look": "Aspetto dei menu e delle finestre di Kiln nel gioco: quello del gioco, quello del gioco trasparente, la brace classica di Kiln o un tema offerto da una mod",
-        "theme": "Il tema per l'aspetto «theme» (<mod id>:<name>). L'impostazione dell'aspetto di Kiln nel gioco elenca quelli offerti dalle tue mod.",
+        "theme": "Il tema per l'aspetto «theme» (<mod id>:<name>). L'impostazione dell'aspetto di Kiln nel gioco elenca quelli offerti dalle tue mod",
         "background": "Opacità dello sfondo delle finestre nell'aspetto trasparente",
         "scale": "Dimensione dell'interfaccia di Kiln nel gioco, oltre alla scala dello schermo",
         "chatHistory": "↑/↓ richiamano le righe inviate. Ctrl+R le cerca (Ctrl+Shift+R va alle più recenti). I comandi con / restano anche dopo il riavvio",
-        "chatCompletion": "Tab suggerisce i comandi di Kiln che puoi usare nell'HUD e nella chat social (serve Kiln sul server). Attivo per impostazione; spegnilo per lasciare Tab al gioco",
-        "offlineChat": "La chat del gioco in un mondo giocato offline (Invio la apre). I comandi vengono eseguiti, il resto lo vedi solo tu e non viene inviato nulla. Attiva per impostazione; spegnila per un mondo offline senza chat",
-        "chatLinks": "Link nelle righe di chat di server e mod, proposti quando clicchi una riga. Ognuno chiede prima (Apri/Copia/Annulla con il nome completo del sito, solo https). Attivo per impostazione; spegnilo per non proporli mai",
-        "chatClicks": "Le righe di chat di Kiln che puoi cliccare (le pagine /help di un server, i pulsanti delle mod). A chat aperta, un suggerimento sotto il mouse dice cosa fa un clic. Attivo per impostazione; spegnilo per avere ogni riga come testo semplice",
-        "chatLog": "Le ultime righe della chat del gioco per il log di Kiln, solo in memoria (2000 per impostazione, ui.chatLogLines). Si cancellano alla chiusura del gioco e non vengono mai scritte su file. Attivo per impostazione; spegnilo per non tenerne nessuna",
-        "wheelRings": "La ruota di una mod mostra le sottovoci di una voce in un anello esterno. Attivo per impostazione; spegnilo per un solo anello con tutte le scelte, precedute dal nome del gruppo",
+        "chatCompletion": "Tab suggerisce i comandi di Kiln che puoi usare nell'HUD e nella chat social (serve Kiln sul server). Attivo per impostazione predefinita; spegnilo per lasciare Tab al gioco",
+        "offlineChat": "La chat del gioco in un mondo giocato offline (Invio la apre). I comandi vengono eseguiti, il resto lo vedi solo tu e non viene inviato nulla. Attiva per impostazione predefinita; spegnila per un mondo offline senza chat",
+        "chatLinks": "Link nelle righe di chat di server e mod, proposti quando clicchi una riga. Ognuno chiede prima (Apri/Copia/Annulla con il nome completo del sito, solo https). Attivo per impostazione predefinita; spegnilo per non proporli mai",
+        "chatClicks": "Le righe di chat di Kiln che puoi cliccare (le pagine /help di un server, i pulsanti delle mod). A chat aperta, un suggerimento sotto il mouse dice cosa fa un clic. Attivo per impostazione predefinita; spegnilo per avere ogni riga come testo semplice",
+        "chatLog": "Le ultime righe della chat del gioco per il log di Kiln, solo in memoria (2000 per impostazione predefinita, ui.chatLogLines). Si cancellano alla chiusura del gioco e non vengono mai scritte su file. Attivo per impostazione predefinita; spegnilo per non tenerne nessuna",
+        "wheelRings": "La ruota di una mod mostra le sottovoci di una voce in un anello esterno. Attivo per impostazione predefinita; spegnilo per un solo anello con tutte le scelte, precedute dal nome del gruppo",
         "outlines": "Contorni delle mod sugli oggetti del mondo (Ui.World.Outline) rispetto all'evidenziazione del gioco. game-first (l'evidenziazione del cursore di costruzione si vede sopra il contorno di una mod), mods-first (i contorni delle mod si vedono sopra; l'evidenziazione di un altro strumento, come Quick Deposit di Greeneye, si vede sempre) o off (nessun contorno delle mod). Si applica dal prossimo avvio del gioco",
         "kilnMenusAndNotices": "Spegnilo per nascondere la voce Mod di Kiln, la sua riga e la finestra Novità. La voce è nel menu principale e in quello di pausa, la riga in fondo al menu principale. Le tue mod continuano a funzionare, ciò che richiede la tua attenzione compare comunque (una mod non avviata, un'installazione rotta, un avviso di crash o dell'overlay) e il menu di Kiln si apre ancora con il suo tasto (Insert, se non l'hai cambiato). Riattivalo qui"
       }
@@ -5720,14 +5720,14 @@
       },
       "help": {
         "opacity": "Opacità di tutta l'interfaccia di Kiln nel gioco, testo compreso",
-        "overlay": "Overlay di Kiln: auto (decide Kiln; si fa da parte da solo con NVIDIA Streamline, OptiScaler e dopo un avvio chiuso mentre l'overlay si avviava), off (come KILN_UI_OVERLAY=0: le scorciatoie, la voce Mod e le righe di menu delle mod funzionano ancora; le finestre di Kiln, gli HUD, la pagina Mod e l'indicatore non compaiono) oppure on (come KILN_UI_OVERLAY=1: disegnato comunque, anche accanto a quegli strumenti e a ogni avvio, anche dopo uno chiuso mentre l'overlay si avviava; a tuo rischio, con la generazione fotogrammi può bloccarsi all'avvio). Si applica dal prossimo avvio del gioco",
+        "overlay": "Overlay di Kiln: auto (decide Kiln; si fa da parte da solo con NVIDIA Streamline, OptiScaler e dopo un avvio chiuso mentre l'overlay si avviava), off (come KILN_UI_OVERLAY=0: le scorciatoie, la voce Mod e le righe di menu delle mod funzionano ancora; le finestre di Kiln, gli HUD, la pagina Mod e l'indicatore non compaiono) oppure on (come KILN_UI_OVERLAY=1: disegnato comunque, anche accanto a quegli strumenti e a ogni avvio, anche dopo uno chiuso mentre l'overlay si avviava; a tuo rischio, con la generazione fotogrammi può andare in crash all'avvio). Si applica dal prossimo avvio del gioco",
         "policy": "Scegli cosa fa Kiln con le build del gioco non verificate",
         "logLevel": "Livello di dettaglio di kiln.log",
         "clr": "Avvia .NET e le mod gestite",
         "plugins": "Carica i plugin di Kiln",
         "nativePolicy": "Quando si caricano le mod native",
         "faultLimit": "Errori prima che una mod venga spenta",
-        "faultWindow": "Finestra degli errori in secondi (0 = sempre)",
+        "faultWindow": "Finestra degli errori in secondi (0 = senza limite)",
         "stopTimeout": "Tempo concesso a una mod per fermarsi",
         "testTimeout": "Tempo concesso a un test di una mod",
         "crashReports": "Scrivi rapporti di crash",
@@ -7611,8 +7611,8 @@
     "col": {
       "minute": "Minuto",
       "rate": "Step/s",
-      "p50": "Step p50",
-      "p99": "Step p99",
+      "p50": "Passo p50",
+      "p99": "Passo p99",
       "max": "Max",
       "kilnP99": "Kiln p99"
     },
@@ -9534,6 +9534,18 @@
       "default": "Predefinito",
       "held": "Trattenuto",
       "heldWhy": "Non disponibile in questa build di Kiln: {reason}",
+      "reason": {
+        "noSetting": "Niente impostato in kiln.json: hosted, il predefinito",
+        "noFile": "Nessun kiln.json, oppure non è leggibile: hosted, il predefinito",
+        "notParsed": "kiln.json non è leggibile: hosted, il predefinito",
+        "useInstalled": "kiln.json shroudforge.useInstalled: true (la vecchia impostazione): installed"
+      },
+      "heldReason": {
+        "checks": "test nel gioco in sospeso: {checks}",
+        "veto": "test nel gioco in sospeso: la regola di rilascio (questa build di Kiln non registra nessuno ShroudForge 1.8.x definitivo; \"preview\" in kiln.json non la annulla)",
+        "unlisted": "test nel gioco in sospeso: la regola di rilascio (la lista dei blocchi di questa build non lo trattiene su entrambi i lati; \"preview\" in kiln.json non la annulla)",
+        "unreadable": "test nel gioco in sospeso: la regola di rilascio (la lista dei blocchi di questa build non è leggibile; \"preview\" in kiln.json non la annulla)"
+      },
       "set": {
         "default": "Niente impostato: il predefinito.",
         "explicit": "Scelto: {name}.",

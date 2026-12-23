@@ -4307,7 +4307,7 @@
     },
     "graphics": {
       "title": "Grafik",
-      "sub": "Kilns eigene Grafikwerkzeuge im Spiel, auch im Kiln-Menü des Spiels (Insert) unter Grafik. Die Bildratenbegrenzung und die Anzeige gelten sofort, DLSS-Einstellungen, sobald das Spiel DLSS das nächste Mal einrichtet, der Upscaler, sobald das Spiel FSR das nächste Mal einrichtet.",
+      "sub": "Kilns eigene Grafikwerkzeuge im Spiel, auch im Kiln-Menü des Spiels (Insert) unter Grafik. Das Bildratenlimit und die Anzeige gelten sofort, DLSS-Einstellungen, sobald das Spiel DLSS das nächste Mal einrichtet, der Upscaler, sobald das Spiel FSR das nächste Mal einrichtet.",
       "aside": {
         "line": "{tool}: {effect}",
         "optiscaler": "OptiScaler ist installiert ({file})",
@@ -4316,13 +4316,13 @@
         "dlsstweaks": "DLSSTweaks ist installiert ({file})",
         "nvngx": "Ein anderer DLSS-Loader liegt im Spielordner ({file})",
         "unknown": "Ein anderes Grafikwerkzeug liegt im Spielordner ({file})",
-        "frameCap": "Kilns Bildratenbegrenzung und DLSS-Einstellungen treten zurück; die Anzeige funktioniert weiter.",
-        "frameCapUpscaler": "Kilns Bildratenbegrenzung, DLSS-Einstellungen und Upscaler-Wahl treten zurück; die Anzeige funktioniert weiter.",
-        "overlay": "Kilns Bildratenbegrenzung, DLSS-Einstellungen und Upscaler-Wahl treten zurück, ebenso Kilns Overlay: die Anzeige erscheint nur, solange „Kilns Overlay trotzdem zeichnen“ an ist.",
-        "overlayFrameGen": "Kilns Bildratenbegrenzung, DLSS-Einstellungen und Upscaler-Wahl treten zurück, ebenso Kilns Overlay: Neben der Frame-Generierung von OptiScaler kann es nicht zeichnen, deshalb erscheint die Anzeige nicht, ob „Kilns Overlay trotzdem zeichnen“ an ist oder aus.",
-        "dlss": "Kilns DLSS-Einstellungen treten zurück; Bildratenbegrenzung und Anzeige funktionieren weiter.",
+        "frameCap": "Kilns Bildratenlimit und DLSS-Einstellungen treten zurück; die Anzeige funktioniert weiter.",
+        "frameCapUpscaler": "Kilns Bildratenlimit, DLSS-Einstellungen und Upscaler-Wahl treten zurück; die Anzeige funktioniert weiter.",
+        "overlay": "Kilns Bildratenlimit, DLSS-Einstellungen und Upscaler-Wahl treten zurück, ebenso Kilns Overlay: die Anzeige erscheint nur, solange „Kilns Overlay trotzdem zeichnen“ an ist.",
+        "overlayFrameGen": "Kilns Bildratenlimit, DLSS-Einstellungen und Upscaler-Wahl treten zurück, ebenso Kilns Overlay: Neben der Frame-Generierung von OptiScaler kann es nicht zeichnen, deshalb erscheint die Anzeige nicht, ob „Kilns Overlay trotzdem zeichnen“ an ist oder aus.",
+        "dlss": "Kilns DLSS-Einstellungen treten zurück; Bildratenlimit und Anzeige funktionieren weiter.",
         "upscaler": "Dateien eines anderen Upscaler-Werkzeugs liegen neben dem Spiel ({file})",
-        "upscalerOnly": "Kilns Upscaler-Wahl tritt zurück; Bildratenbegrenzung, DLSS-Einstellungen und Anzeige funktionieren weiter."
+        "upscalerOnly": "Kilns Upscaler-Wahl tritt zurück; Bildratenlimit, DLSS-Einstellungen und Anzeige funktionieren weiter."
       },
       "overlayAnyway": {
         "label": "Kilns Overlay trotzdem zeichnen (kann mit Frame-Generierung beim Start abstürzen)",
@@ -4421,7 +4421,7 @@
         }
       },
       "help": {
-        "fpsCap": "Das Spiel rendert höchstens so viele Bilder pro Sekunde (0: aus; 1 bis 19 zählen als 20). Gilt sofort. Ist auch die Bildratengrenze des Spiels oder V-Sync an, entscheidet die niedrigste Grenze",
+        "fpsCap": "Das Spiel rendert höchstens so viele Bilder pro Sekunde (0: aus; 1 bis 19 zählen als 20). Gilt sofort. Ist auch das Bildratenlimit des Spiels oder V-Sync an, entscheidet das niedrigste Limit",
         "dlssPreset": "DLSS-Render-Preset, während das Spiel mit DLSS hochskaliert (nicht DLAA). default überlässt es dem Spiel und DLSS; J und K sind die Transformer-Modelle von DLSS 4, L und M die neueren von DLSS 4.5. Gilt, wenn das Spiel DLSS das nächste Mal einrichtet (beim Laden einer Welt oder beim Ändern des DLSS-Modus oder der Auflösung in den Spieleinstellungen). Die DLSS-Überschreibung der NVIDIA-App hat Vorrang. Eine während des Spielens erstmals eingeschaltete DLSS-Einstellung gilt ab dem nächsten Spielstart",
         "dlssScale": "DLSS-Rendergröße: game (die eigene von DLSS für den DLSS-Modus des Spiels), perMode (die vier Skalen unten, eine je DLSS-Modus) oder custom (die Renderskala unten für alle Modi). DLAA rendert immer in voller Größe. Gilt, wenn das Spiel DLSS das nächste Mal einrichtet. Eine während des Spielens erstmals eingeschaltete DLSS-Einstellung gilt ab dem nächsten Spielstart",
         "dlssRenderScale": "Bei DLSS-Rendergröße „custom“: Renderbreite und -höhe als Anteil der Ausgabe (0.67 = 67 %)",
@@ -4553,7 +4553,7 @@
       },
       "graphics": {
         "title": "Grafik",
-        "say": "Kilns Bildratenbegrenzung, DLSS-Einstellungen und Upscaler für {game}.",
+        "say": "Kilns Bildratenlimit, DLSS-Einstellungen und Upscaler für {game}.",
         "sayServer": "Grafikeinstellungen gelten für das Spiel, nicht für einen dedizierten Server."
       },
       "online": {
@@ -4698,7 +4698,7 @@
       },
       "help": {
         "look": "Aussehen von Kilns Menüs und Fenstern im Spiel: wie im Spiel, durchscheinend wie im Spiel, Kilns klassische Glut oder ein Design, das eine Mod anbietet",
-        "theme": "Das Design zum Aussehen „theme“ (<mod id>:<name>). Kilns Aussehen-Einstellung im Spiel listet die Designs, die deine Mods anbieten.",
+        "theme": "Das Design zum Aussehen „theme“ (<mod id>:<name>). Kilns Aussehen-Einstellung im Spiel listet die Designs, die deine Mods anbieten",
         "background": "Deckkraft des Fensterhintergrunds beim durchscheinenden Aussehen",
         "scale": "Größe von Kilns Oberfläche im Spiel, zusätzlich zur Skalierung des Bildschirms",
         "chatHistory": "↑/↓ holen gesendete Zeilen zurück. Strg+R durchsucht sie (Strg+Umschalt+R geht zu neueren). /-Befehle bleiben auch nach Neustarts erhalten",
@@ -4753,7 +4753,7 @@
       "kilnHint": "Auch im Kiln-Menü des Spiels (Insert).",
       "graphics": "Kilns Grafikwerkzeuge",
       "graphicsHint": "Auch im Kiln-Menü des Spiels (Insert), unter Grafik.",
-      "graphicsMore": "Die Bildratenbegrenzung und die Anzeige gelten sofort, DLSS-Einstellungen, sobald das Spiel DLSS das nächste Mal einrichtet, der Upscaler, sobald das Spiel FSR das nächste Mal einrichtet.",
+      "graphicsMore": "Das Bildratenlimit und die Anzeige gelten sofort, DLSS-Einstellungen, sobald das Spiel DLSS das nächste Mal einrichtet, der Upscaler, sobald das Spiel FSR das nächste Mal einrichtet.",
       "updates": "Launcher-Updates",
       "community": "Discord",
       "sends": "Was Kiln sendet",
@@ -8368,12 +8368,24 @@
       "about": {
         "hosted": "Das ShroudForge, das mit Kiln kommt.",
         "installed": "Das ShroudForge im Ordner shroudforge des Spiels, 1.8.4 oder älter. Liegt dort 1.8.5 oder neuer, läuft stattdessen Kilns mitgeliefertes ShroudForge.",
-        "kiln": "Kiln führt ShroudForge-Mods selbst aus. Ein Mod, den es nicht ganz ausführen kann, wird vor dem Spielen mit Grund übersprungen."
+        "kiln": "Kiln führt ShroudForge-Mods selbst aus. Eine Mod, die es nicht ganz ausführen kann, wird vor dem Spielen mit Grund übersprungen."
       },
       "none": "kein ShroudForge",
       "default": "Standard",
       "held": "Zurückgehalten",
       "heldWhy": "In diesem Kiln-Build nicht verfügbar: {reason}",
+      "reason": {
+        "noSetting": "Nichts in kiln.json festgelegt: hosted, der Standard",
+        "noFile": "Keine kiln.json, oder sie lässt sich nicht lesen: hosted, der Standard",
+        "notParsed": "kiln.json lässt sich nicht lesen: hosted, der Standard",
+        "useInstalled": "kiln.json shroudforge.useInstalled: true (die ältere Einstellung): installed"
+      },
+      "heldReason": {
+        "checks": "Test im Spiel steht noch aus: {checks}",
+        "veto": "Test im Spiel steht noch aus: die Freigaberegel (dieser Kiln-Build verzeichnet kein fertiges ShroudForge 1.8.x; \"preview\" in kiln.json hebt das nicht auf)",
+        "unlisted": "Test im Spiel steht noch aus: die Freigaberegel (die Sperrliste dieses Builds hält ihn nicht auf beiden Seiten zurück; \"preview\" in kiln.json hebt das nicht auf)",
+        "unreadable": "Test im Spiel steht noch aus: die Freigaberegel (die Sperrliste dieses Builds lässt sich nicht lesen; \"preview\" in kiln.json hebt das nicht auf)"
+      },
       "set": {
         "default": "Nichts festgelegt: der Standard.",
         "explicit": "Gewählt: {name}.",

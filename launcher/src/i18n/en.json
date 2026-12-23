@@ -9784,6 +9784,18 @@
       "default": "Default",
       "held": "Held",
       "heldWhy": "Not available in this Kiln build: {reason}",
+      "reason": {
+        "noSetting": "no kiln.json setting: hosted, the default",
+        "noFile": "no kiln.json, or kiln.json does not parse: hosted, the default",
+        "notParsed": "kiln.json does not parse: hosted, the default",
+        "useInstalled": "kiln.json shroudforge.useInstalled: true (the older setting): installed"
+      },
+      "heldReason": {
+        "checks": "game test pending: {checks}",
+        "veto": "game test pending: the release policy (this Kiln build records no final ShroudForge 1.8.x; kiln.json \"preview\" does not lift it)",
+        "unlisted": "game test pending: the release policy (this build's gate list does not hold it on both sides; kiln.json \"preview\" does not lift it)",
+        "unreadable": "game test pending: the release policy (this build's gate list cannot be read; kiln.json \"preview\" does not lift it)"
+      },
       "set": {
         "default": "Nothing set: the default.",
         "explicit": "Chosen: {name}.",

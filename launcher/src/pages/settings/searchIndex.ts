@@ -3,7 +3,7 @@
 // (parts.tsx SettingRow), so a row and its search hit always say the same.
 import type { AppInfo, DesktopInfo, ForceInfo, RenderInfo, SandboxInfo, SchemaSnapshot, SnapshotEntry, X11Info } from "../../api/commands";
 import { getPath } from "../../ui";
-import { t } from "../../i18n";
+import { inEnglish, t } from "../../i18n";
 import { dailyCheckHelp, settingsItems as autoUpdateItems } from "../../modInstall";
 import { graphicsLabels, isGraphicsPath, UPSCALER_PATHS } from "../../components/GraphicsSettings";
 import { isShroudForgePath } from "../../components/ShroudForgeSettings";
@@ -136,8 +136,18 @@ export function deckLine(info: AppInfo | undefined): string {
 
 const UPSCALING = ["FSR", "FSR 3", "FSR 4", "XeSS", "AMD", "Intel", "upscaling", "upscaler"];
 
-/** Every search item the page has now. */
+/** Every search item the page has now, each found by its English name too: guides, videos and other players name the
+ *  settings in English. */
 export function buildIndex(c: SettingsCtx): SearchItem[] {
+  const shown = itemsOf(c);
+  const english = new Map(inEnglish(() => itemsOf(c)).map((i) => [i.id, i.label]));
+  return shown.map((i) => {
+    const name = english.get(i.id);
+    return !name || name === i.label ? i : { ...i, words: [...(i.words ?? []), name] };
+  });
+}
+
+function itemsOf(c: SettingsCtx): SearchItem[] {
   const out: SearchItem[] = [];
   // More holds what the line does not say: a More that opens with the line keeps only the rest
   const add = (section: SectionId, group: string, id: string, label: string, hint?: string, more?: string, words?: string[]) =>

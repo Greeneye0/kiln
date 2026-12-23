@@ -4648,7 +4648,7 @@
     "for": "Para",
     "version": "Launcher {version}",
     "noClient": "Nenhum jogo encontrado",
-    "noClientHint": "Gráficos são do jogo: adicione um em Jogo e Kiln.",
+    "noClientHint": "As configurações gráficas são do jogo: adicione um jogo em Jogo e Kiln.",
     "noClientServer": "Nenhum cliente do jogo",
     "noClientServerHint": "As configurações gráficas valem para o próprio jogo: um servidor dedicado não desenha quadros. Adicione o jogo em Jogo e Kiln.",
     "openGames": "Abrir Jogo e Kiln",
@@ -4698,7 +4698,7 @@
       },
       "help": {
         "look": "Visual dos menus e janelas do Kiln no jogo: o do jogo, o do jogo translúcido, a brasa clássica do Kiln ou um tema que um mod oferece",
-        "theme": "O tema para o visual \"theme\" (<mod id>:<name>). O ajuste de visual do Kiln no jogo lista os que os seus mods oferecem.",
+        "theme": "O tema para o visual \"theme\" (<mod id>:<name>). O ajuste de visual do Kiln no jogo lista os que os seus mods oferecem",
         "background": "Opacidade do fundo das janelas no visual translúcido",
         "scale": "Tamanho da interface do Kiln no jogo, além da escala da tela",
         "chatHistory": "↑/↓ trazem de volta as linhas enviadas. Ctrl+R pesquisa nelas (Ctrl+Shift+R vai para as mais novas). Os comandos com / continuam após reiniciar",
@@ -4730,14 +4730,14 @@
       },
       "help": {
         "opacity": "Opacidade de toda a interface do Kiln no jogo, incluindo o texto",
-        "overlay": "Overlay do Kiln: auto (o Kiln decide; ele sai de cena sozinho com NVIDIA Streamline, OptiScaler e após uma inicialização fechada enquanto o overlay iniciava), off (o mesmo que KILN_UI_OVERLAY=0: atalhos, a entrada Mods e as linhas de menu dos mods continuam funcionando; as janelas do Kiln, HUDs, a página Mods e o painel de desempenho não aparecem) ou on (o mesmo que KILN_UI_OVERLAY=1: desenhado mesmo assim, também ao lado dessas ferramentas e em toda inicialização, mesmo depois de uma fechada enquanto o overlay iniciava; por sua conta e risco, pode travar ao iniciar com geração de quadros). Vale a partir da próxima inicialização do jogo",
+        "overlay": "Overlay do Kiln: auto (o Kiln decide; ele dá passagem sozinho com NVIDIA Streamline, OptiScaler e após uma inicialização fechada enquanto o overlay iniciava), off (o mesmo que KILN_UI_OVERLAY=0: atalhos, a entrada Mods e as linhas de menu dos mods continuam funcionando; as janelas do Kiln, HUDs, a página Mods e o painel de desempenho não aparecem) ou on (o mesmo que KILN_UI_OVERLAY=1: desenhado mesmo assim, também ao lado dessas ferramentas e em toda inicialização, mesmo depois de uma fechada enquanto o overlay iniciava; por sua conta e risco, pode travar ao iniciar com geração de quadros). Vale a partir da próxima inicialização do jogo",
         "policy": "Escolha o que o Kiln faz em versões do jogo não verificadas",
         "logLevel": "Nível de detalhe do kiln.log",
         "clr": "Iniciar o .NET e os mods gerenciados",
         "plugins": "Carregar os plugins do Kiln",
         "nativePolicy": "Quando os mods nativos carregam",
         "faultLimit": "Falhas até um mod ser desativado",
-        "faultWindow": "Período das falhas em segundos (0 = sempre)",
+        "faultWindow": "Período das falhas em segundos (0 = sem limite)",
         "stopTimeout": "Tempo que um mod tem para parar",
         "testTimeout": "Tempo que um teste de mod tem",
         "crashReports": "Gravar relatórios de falhas",
@@ -5152,7 +5152,7 @@
     "manage": "Deixar o Kiln gerenciar o ShroudForge"
   },
   "emlRNotice": {
-    "interpreter": "O interpretador ShroudForge do Kiln fica de lado enquanto o carregador do EML-R está na pasta do jogo, porque o EML-R pode rodar esses mods por conta própria."
+    "interpreter": "O interpretador ShroudForge do Kiln dá passagem enquanto o carregador do EML-R está na pasta do jogo, porque o EML-R pode rodar esses mods por conta própria."
   },
   "shroudlinkNotice": {
     "title": "Addon de cliente Shroudlink",
@@ -8374,6 +8374,18 @@
       "default": "Padrão",
       "held": "Retido",
       "heldWhy": "Indisponível nesta versão do Kiln: {reason}",
+      "reason": {
+        "noSetting": "Nada definido no kiln.json: hosted, o padrão",
+        "noFile": "Não há kiln.json, ou ele não pode ser lido: hosted, o padrão",
+        "notParsed": "O kiln.json não pode ser lido: hosted, o padrão",
+        "useInstalled": "kiln.json shroudforge.useInstalled: true (a configuração antiga): installed"
+      },
+      "heldReason": {
+        "checks": "teste no jogo pendente: {checks}",
+        "veto": "teste no jogo pendente: a regra de lançamento (esta versão do Kiln não registra nenhum ShroudForge 1.8.x final; \"preview\" no kiln.json não a suspende)",
+        "unlisted": "teste no jogo pendente: a regra de lançamento (a lista de bloqueios desta versão não o retém dos dois lados; \"preview\" no kiln.json não a suspende)",
+        "unreadable": "teste no jogo pendente: a regra de lançamento (a lista de bloqueios desta versão não pode ser lida; \"preview\" no kiln.json não a suspende)"
+      },
       "set": {
         "default": "Nada definido: o padrão.",
         "explicit": "Escolhido: {name}.",
