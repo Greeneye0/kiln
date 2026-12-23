@@ -823,7 +823,8 @@ def main_qualify(argv):
     ap.add_argument("--builds", default=str(BUILDS), help=argparse.SUPPRESS)
     ap.add_argument("--symbols", default=str(SYMBOLS), help=argparse.SUPPRESS)
     ap.add_argument("--capability-root", action="append", help=argparse.SUPPRESS)
-    a = ap.parse_args(argv)
+    # intermixed: before Python 3.13 (Ubuntu 24.04 has 3.12) parse_args refuses the optional NAME after an option
+    a = ap.parse_intermixed_args(argv)
     path = record_path(a.side, a.sha256, a.builds)
     if not path.is_file():
         ap.error(f"no record {path}")
