@@ -600,6 +600,86 @@ typedef struct KilnQueriesApi {
     KilnResult(KILN_CALL* ray_usage)(KilnQueryRayUsage* out, KilnQueryRayUse* uses, uint32_t capacity);
 } KilnQueriesApi;
 
+/* ---- the world's own cells: the ground under a point, and how far a ball or a box is free (since 0.2.0-dev.33.28) -------
+ * kiln.queries.cells v1: a second table of kiln-queries.dll, registered in dedicated servers and game clients alike.
+ * Both calls read a world's own half-metre cells through the game's voxel reader (sigdb build/VoxelGridReady,
+ * build/VoxelGridRead, under the engine's own reader locks): terrain and building blocks, never creatures, players, props
+ * or placed objects, and not water. Terrain goes smoothly between cells; a building's block is full. Nothing is written
+ * and nothing is streamed in.
+ *
+ * `world`: KILN_WORLD_SERVER (the server world: the tick thread, between steps; elsewhere KILN_ERR_WRONG_THREAD, in a
+ * program with reason "InsideProgram") or KILN_WORLD_CLIENT (the world the player's game draws, also on a joined client:
+ * any thread, also inside a wrap stage on a client program). Any other value: KILN_ERR_INVALID_ARGUMENT.
+ *
+ * ground: how high the ground is at or under `from`, at most max_down metres down. A building's block is a flat floor at
+ *   its top face, and only in the point's own column. found = 1: y is the height (inside = 1: `from` itself is in the
+ *   ground, and y is from.y: ask from higher up); found = 0: nothing within max_down.
+ * cast: how far a ball or a box is free on the straight way from `from` to `to` (its middle). hit = 1: something is in the
+ *   way and the shape is free for `distance` metres of `length`, its middle then at `stop`; inside = 1: it starts in
+ *   something (distance 0). hit = 0: free all the way (distance = length).
+ *
+ * KILN_OK with ok = 0: "WorldNotReady" (that world is not there), "NotLoaded" (the game has not loaded the ground there;
+ *   cast: distance says how far it was seen to be free), "OutOfGrid". KILN_ERR_INVALID_ARGUMENT: a
+ *   request or result NULL or short, a number not finite or out of range, reserved not 0. KILN_ERR_UNAVAILABLE:
+ *   "queries.cells" is off (not on this build, or a read faulted: off for the process).
+ * Cost: cells are kept in blocks of 8x8x8 (4 m) for a quarter of a second, so questions close together ask the game once.
+ */
+#define KILN_QUERIES_CELLS_SERVICE "kiln.queries.cells"
+#define KILN_QUERIES_CELLS_VERSION 1u
+#define KILN_QUERY_SHAPE_BALL 0u
+#define KILN_QUERY_SHAPE_BOX 1u
+#define KILN_QUERY_CAST_MAX_LENGTH 64.0 /* metres */
+#define KILN_QUERY_CAST_MAX_HALF 4.0    /* metres: a ball's radius, a box's half sides */
+
+typedef struct KilnQueryGroundRequest { /* 40 bytes */
+    uint32_t size;   /* sizeof(KilnQueryGroundRequest) */
+    uint32_t world;  /* KILN_WORLD_SERVER or KILN_WORLD_CLIENT */
+    KilnVec3 from;   /* metres, finite and within the game's coordinate range (2^31 m) */
+    double max_down; /* metres: above 0, at most KILN_QUERY_RAY_MAX_LENGTH */
+} KilnQueryGroundRequest;
+
+typedef struct KilnQueryGroundResult { /* 48 bytes */
+    uint32_t size; /* set by the caller: sizeof(KilnQueryGroundResult) */
+    uint32_t ok;
+    KilnStr reason;  /* empty when ok */
+    uint32_t found;  /* 1: y is the ground's height */
+    uint32_t inside; /* 1: `from` is in the ground */
+    double y;        /* metres */
+    uint16_t voxel;  /* found: the raw packed voxel of the ground's cell (material in the low byte, 128 and up: a
+                        building's block; fill in the high byte) */
+    uint16_t reserved;
+    uint32_t reserved2;
+} KilnQueryGroundResult;
+
+typedef struct KilnQueryCastRequest { /* 96 bytes */
+    uint32_t size;  /* sizeof(KilnQueryCastRequest) */
+    uint32_t world; /* KILN_WORLD_SERVER or KILN_WORLD_CLIENT */
+    KilnVec3 from;  /* where the shape's middle starts */
+    KilnVec3 to;    /* where it is headed: at most KILN_QUERY_CAST_MAX_LENGTH from `from` */
+    uint32_t shape; /* KILN_QUERY_SHAPE_BALL or KILN_QUERY_SHAPE_BOX */
+    uint32_t reserved;     /* 0 */
+    KilnVec3 half;         /* a ball: x is its radius (y, z 0); a box: its half sides. 0 (a line) to KILN_QUERY_CAST_MAX_HALF */
+    double yaw_degrees;    /* a box, about the vertical: 0 its z side along +Z, 90 along +X. A ball: 0 */
+} KilnQueryCastRequest;
+
+typedef struct KilnQueryCastResult { /* 72 bytes */
+    uint32_t size; /* set by the caller: sizeof(KilnQueryCastResult) */
+    uint32_t ok;
+    KilnStr reason;  /* empty when ok */
+    uint32_t hit;    /* 1: something is in the way */
+    uint32_t inside; /* 1: the shape starts in something */
+    double distance; /* metres the shape is free from `from` */
+    double length;   /* metres from `from` to `to` */
+    KilnVec3 stop;   /* the shape's middle after `distance` */
+} KilnQueryCastResult;
+
+typedef struct KilnQueriesCellsApi {
+    KilnServiceHeader header; /* { sizeof(KilnQueriesCellsApi), KILN_QUERIES_CELLS_VERSION } */
+    /* `owner`: the asking mod's KilnOwner, 0: none. Not charged to a budget. */
+    KilnResult(KILN_CALL* ground)(KilnOwner owner, const KilnQueryGroundRequest* request, KilnQueryGroundResult* out);
+    KilnResult(KILN_CALL* cast)(KilnOwner owner, const KilnQueryCastRequest* request, KilnQueryCastResult* out);
+} KilnQueriesCellsApi;
+
 #ifdef __cplusplus
 }
 #endif

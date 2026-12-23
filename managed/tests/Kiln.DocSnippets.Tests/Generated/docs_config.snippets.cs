@@ -42,3 +42,36 @@ public sealed class LookSettings
 [Personal] public sealed class HudSection { public int Scale { get; set; } = 100; }   // every entry in it, no reason given
 #line default
 }
+
+namespace DocSnippets.docs_config_4
+{
+#line 155 "docs/kiln/config.md"
+public enum CameraMotion { Full, Calm, Off }
+
+public sealed class RidingSettings
+{
+    [Personal("how much the riding camera moves", ServerReads = true)]
+    public CameraMotion FlightCamera { get; set; } = CameraMotion.Full;
+}
+
+public sealed class RidingMod : Mod
+{
+    private ModConfig<RidingSettings> _riding = null!;
+
+    public override void OnLoad()
+    {
+        _riding = Config.Register<RidingSettings>(ConfigKind.Common, "riding");
+        Events.On<PlayerSettingChangedEvent>(e =>
+        {
+            if (e.Config == _riding) Apply(e.Player);   // the server's tick thread
+        });
+    }
+
+    private void Apply(EntityId rider)
+    {
+        var motion = _riding.PlayerValue<CameraMotion>(rider, "flightCamera");
+        Log.Info($"{rider} rides with camera motion {motion}");
+    }
+}
+#line default
+}

@@ -147,6 +147,57 @@ public sealed class LookSettings
   change.
 - A mod built with it needs mod API 0.2.56: an older Kiln refuses the mod at load.
 
+## Settings the server reads for each player (`ServerReads`)
+Since 0.2.0-dev.33.28. Some things a server's mod does for a player depend on that player's own choice, such as how much
+a riding camera the server moves should move. Mark the entry, and the server can ask what each player has:
+
+```csharp
+public enum CameraMotion { Full, Calm, Off }
+
+public sealed class RidingSettings
+{
+    [Personal("how much the riding camera moves", ServerReads = true)]
+    public CameraMotion FlightCamera { get; set; } = CameraMotion.Full;
+}
+
+public sealed class RidingMod : Mod
+{
+    private ModConfig<RidingSettings> _riding = null!;
+
+    public override void OnLoad()
+    {
+        _riding = Config.Register<RidingSettings>(ConfigKind.Common, "riding");
+        Events.On<PlayerSettingChangedEvent>(e =>
+        {
+            if (e.Config == _riding) Apply(e.Player);   // the server's tick thread
+        });
+    }
+
+    private void Apply(EntityId rider)
+    {
+        var motion = _riding.PlayerValue<CameraMotion>(rider, "flightCamera");
+        Log.Info($"{rider} rides with camera motion {motion}");
+    }
+}
+```
+- **What leaves the player's PC:** the running values of the entries marked this way, of mods the server also has, sent
+  when they join a server and when they change. Nothing else of any config goes to a server, and without the mark nothing
+  does. The game's log lists what was sent.
+- `PlayerValue(player, "path")` answers what that player's game runs. It is the **declared default** when their game sent
+  nothing: no Kiln there or an older one, the mod not installed there, or the message has not arrived yet. The server's
+  own file value is never used as a player's. `PlayerValueSource` says which it is (`Player`, `Default` or `Locked`).
+- **A locked value wins:** when `locked-settings.json` locks the entry, or it is `[Synced]`, the answer is the server's
+  value, which the player's game runs too.
+- `PlayerSettingChangedEvent` says a player's answer changed: their value arrived or changed, or an admin locked or
+  unlocked it. It is not raised when a value first arrives and is the default.
+- Register the config on the server as well (`ConfigKind.Common`): the server checks each value against its own entry,
+  and one it refuses (another mod version) reads as the default.
+- Like the reason, the mark follows the innermost `[Personal]`: an entry with a plain `[Personal]` inside a section or
+  class marked `ServerReads` is not sent.
+- On a host, the host's own character answers with the running value.
+- One player's game sends at most 128 configs and 131072 characters of marked values.
+- `ConfigEntry.ServerReads` and the schemas' `serverReads` show which entries are marked.
+
 ## Setting previews (`[PreviewImage]`)
 Settings and enum choices can declare an optional local PNG (or animated PNG sprite sheet) shown under the description in
 Kiln's Settings inspector (**Setting details**). Previews are display only: they are never written into the JSONC config

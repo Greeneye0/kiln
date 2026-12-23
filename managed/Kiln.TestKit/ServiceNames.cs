@@ -98,6 +98,7 @@ internal static class ServiceNames
         "kiln.progress",
         "kiln.progression",
         "kiln.queries",
+        "kiln.queries.cells",
         "kiln.questmark",
         "kiln.registry",
         "kiln.registry.declared",
