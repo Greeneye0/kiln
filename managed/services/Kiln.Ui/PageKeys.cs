@@ -1522,8 +1522,18 @@ internal sealed class PageKeys : IKilnPage
         var bottomRoom = d.FootBottom(r) - buttons.Count * foot.Step - foot.AskHeight;
         if (foot.AskLines > 0) bottomRoom -= d.U(12);  // a question stands apart from what is over it, as over its answers
         int FitLines(int most, GameTextStyle style, float size, float gap) => Math.Min(most, d.LinesIn(bottomRoom - reserve - y, style, size, gap));
-        y += d.Paragraph(x0, y, width, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: FitLines(4, GameTextStyle.UiBody, 24, 1.36f),
-            lineGap: 1.36f) + d.U(12);
+        // why the last press was refused, while the page listens (read once: the window thread's presses set it)
+        var refused = listening is not null && Capture.Refusal is { } key ? KilnText.T(key) : null;
+        var textLines = FitLines(4, GameTextStyle.UiBody, 24, 1.36f);
+        if (refused is not null && textLines > 1)
+        {
+            // it says what to press instead, so it takes the instruction's later lines before it goes without its own (with
+            // the listening state's three buttons at the largest sizes there is no room for both whole)
+            var room = d.U(12) + ParagraphHeight(d, Math.Min(2, d.Wrap(refused, GameTextStyle.UiSecondary, 19, width).Length),
+                GameTextStyle.UiSecondary, 19, 1.3f);
+            textLines = Math.Clamp(d.LinesIn(bottomRoom - reserve - room - y, GameTextStyle.UiBody, 24, 1.36f), 1, textLines);
+        }
+        y += d.Paragraph(x0, y, width, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: textLines, lineGap: 1.36f) + d.U(12);
         // (while a new key is asked about: how to press that one, and who uses it already)
         var how = asked is not null ? KeysModel.PadHowTo(asked.New)
             : listening is null && a is { Emf: null } ? KeysModel.PadHowTo(a.On(KeyDevice.Controller, _column == KeyDevice.Controller ? _index : 0)) : null;
@@ -1555,9 +1565,9 @@ internal sealed class PageKeys : IKilnPage
         if ((listening ?? asked?.Action) is { OneKey: true } single && !single.On(other).IsNone)
             y += d.Paragraph(x0, y, width, KilnText.T("keyspage.info.one_key", ("key", TextOf(single).At(other).Face)), GameTextStyle.UiSecondary, 19,
                 UiToken.Sub, maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) + d.U(8);
-        if (listening is not null && Capture.Refusal is { } why)
+        if (refused is not null)
         {
-            y += d.Paragraph(x0, y, width, KilnText.T(why), GameTextStyle.UiSecondary, 19, UiToken.Warn,
+            y += d.Paragraph(x0, y, width, refused, GameTextStyle.UiSecondary, 19, UiToken.Warn,
                 maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) + d.U(8);
         }
         // an EMF key that cannot be changed now says why (no world of this player's, a guest), or why the last change was refused
@@ -1746,17 +1756,19 @@ internal sealed class PageKeys : IKilnPage
 
     private const string InfoIcon = "icons.genericIcons.edit";
 
-    /// <summary>How long after a press on one of the side panel's buttons the panel takes no other press, in milliseconds
-    /// (Windows' default double-click time). The buttons stand from the panel's foot up, so a press that changes them puts
-    /// another one where the pressed one stood: Unbind where Cancel or Cancel rebind stood, Reset (or the owner's reset) where
-    /// Unbind stood, Unbind where Reset stood, Keep where the owner's reset stood, "Add a second key" where Cancel stood and
-    /// Cancel where it stood. The second click of a double-click is not meant for it. Measured on <see cref="Environment.TickCount64"/>: real time, the same at any frame rate and while the
-    /// game is paused. Only the pointer is held: Enter and a controller's A press the button with the focus, and a button
-    /// that comes up has none (an answer sends it back to the cell, as Reset and Unbind do on a controller; the owner's
-    /// reset gives it to Keep, the safe answer). Only a click on a button that reaches into the place the pressed one stood
-    /// in is held (its height: the buttons stand one under another), not only one whose top is there: when the buttons change
-    /// size (the full ones and the compact ones, FootOf) the button under the second click can stand part of a step higher or
-    /// lower. A quick click on another of the buttons is a press of its own.</summary>
+    /// <summary>How long after a press on one of the side panel's buttons the panel takes no other press, in milliseconds (Windows'
+    /// default double-click time). The buttons stand from the panel's foot up, so a press that changes them puts another one where
+    /// the pressed one stood: Unbind where Cancel or Cancel rebind stood, Reset (or the owner's reset) where Unbind stood, Unbind
+    /// where Reset stood, Keep where the owner's reset stood, "Add a second key" where Cancel or Cancel rebind stood and Cancel
+    /// where it stood. (While the page listens "Add a second key" stands over Cancel rebind and Unbind, which stay where they were,
+    /// and a press on it leaves only Cancel rebind at the foot, clear of its place.) The second click of a double-click is not
+    /// meant for what came up. Measured on <see cref="Environment.TickCount64"/>: real time, the same at any frame rate and while
+    /// the game is paused. Only the pointer is held: Enter and a controller's A press the button with the focus, and a button that
+    /// comes up has none (an answer sends it back to the cell, as Reset and Unbind do on a controller; the owner's reset gives it
+    /// to Keep, the safe answer). Only a click on a button that reaches into the place the pressed one stood in is held (its
+    /// height: the buttons stand one under another), not only one whose top is there: when the buttons change size (the full ones
+    /// and the compact ones, FootOf) the button under the second click can stand part of a step higher or lower. A quick click on
+    /// another of the buttons is a press of its own.</summary>
     private const int DoubleClickMs = 500;
 
     // When a press here last changed the panel's buttons (Environment.TickCount64, or ClockForTests), and the top and bottom
@@ -1821,8 +1833,10 @@ internal sealed class PageKeys : IKilnPage
             }
             y += step;
             if (!pressed) continue;
-            // the press that was captured reaches ImGui too (Enter, Space, a controller's A): it never answers its own question
-            if (b is KeysButton.KeepKey or KeysButton.ConfirmKey && UiEngine.CaptureJustEnded(BoxId)) continue;
+            // the press that was captured reaches ImGui too (Enter, Space, a controller's A): it never answers its own question,
+            // nor presses "Add a second key" while the page listens (that would drop the question it just asked)
+            if ((b is KeysButton.KeepKey or KeysButton.ConfirmKey || (b is KeysButton.AddKey && listening is not null)) &&
+                UiEngine.CaptureJustEnded(BoxId)) continue;
             var now = ClockForTests?.Invoke() ?? Environment.TickCount64;
             // the second click of a double-click: this button came up where the pressed one stood (DoubleClickMs; the pointer
             // only, and only a button that reaches into that place: the second click lands there, and so on this button too)
@@ -1859,7 +1873,8 @@ internal sealed class PageKeys : IKilnPage
     // scale); null for the other buttons, which are cut.
     private string? BriefLabel(KeysButton b, KeyAction? a, KeyAction? listening) => b switch
     {
-        KeysButton.AddKey => KilnText.T(_column == KeyDevice.Controller ? "keyspage.add_button_short" : "keyspage.add_key_short"),
+        KeysButton.AddKey => KilnText.T((listening is null ? _column : Capture.Device) == KeyDevice.Controller
+            ? "keyspage.add_button_short" : "keyspage.add_key_short"),
         KeysButton.Unbind when (listening ?? a) is { OneKey: false } one && (listening is null ? _column : Capture.Device) is var device &&
                                one.Slot(device, listening is null ? _index : Capture.Index) is { Second: true } =>
             KilnText.T(device == KeyDevice.Controller ? "keyspage.remove_button_short" : "keyspage.remove_key_short"),
@@ -1905,11 +1920,19 @@ internal sealed class PageKeys : IKilnPage
                 }, focusKeep);
             case KeysButton.ResetGroup when _confirmGroup is { } group:
                 return (KilnText.T("keyspage.reset_group") + "##kiln.keys.resetgroup", UiButtonKind.Destructive, () => ResetGroup(group), false);
-            case KeysButton.AddKey when a is not null && a.FreeSecond(_column) is not null:
+            case KeysButton.AddKey when (listening ?? a) is { } one:
             {
-                var column = _column;
+                // while a cell listens (a mouse's click: the left and right buttons are never captured) it is that cell's column;
+                // the new capture ends that one with its key unchanged (StartCapture), and Cancel rebind goes back to it
+                var column = listening is null ? _column : Capture.Device;
+                var from = listening is null ? _index : Capture.Index;
+                if (one.FreeSecond(column) is null) return null;
                 var label = KilnText.T(column == KeyDevice.Controller ? "keyspage.add_button" : "keyspage.add_key");
-                return (label + "##kiln.keys.addkey", UiButtonKind.Secondary, () => StartCapture(a, column, a.Count(column)), false);
+                return (label + "##kiln.keys.addkey", UiButtonKind.Secondary, () =>
+                {
+                    (_selected, _column, _index) = (one.Id, column, from);
+                    StartCapture(one, column, one.Count(column));
+                }, false);
             }
             case KeysButton.Reset when a is not null:
                 return (KilnText.T("keyspage.reset") + "##kiln.keys.reset", UiButtonKind.Secondary, () =>

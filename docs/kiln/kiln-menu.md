@@ -217,14 +217,16 @@ and a **Controller** column. The columns have a fixed layout: nothing to drag or
   columns, so a new choice replaces the old one.
 - **Reset** restores the selected cell to its default. **Unbind** clears that cell. You can also reset a mod's
   entire group after confirming. Saving changes in older Kiln versions can discard the extra shortcuts.
-- **A second key** (since 1.0): an action can have one more key in each column, so that two keys do the same thing
-  (Esc and a mouse side button, say). Select a cell and choose **Add a second key** (Keyboard) or **Add a second
-  button** (Controller) in the side panel: a new cell appears under it and waits for your press. (At a large Kiln size
-  the buttons read **Add key** and **Add button**, and a tip has the whole label.) A key the action
-  already has is refused, and Kiln keeps waiting. To take a second key away, select its cell and choose **Remove this
-  key** or **Remove this button**; resetting the mod's group takes it away too. Click modifiers, the chat log, the
-  menu's own key and EMF mods' keys have none. A shortcut that works only inside a mod's windows takes a second
-  keyboard key, but no second button.
+- **A second key** (since 1.0): an action can have one more key in each column, so that two keys do the same thing (Esc
+  and a mouse side button, say). Select a cell and choose **Add a second key** (Keyboard) or **Add a second button**
+  (Controller) in the side panel: a new cell appears under it and waits for your press. With the mouse you can also
+  choose it while a cell says **Listening…**, and the key in that cell stays as it was. A listening cell takes the
+  keyboard's and a controller's presses as the new key, so without a mouse, select the cell without choosing it. At a
+  large Kiln size the buttons read **Add key** and **Add button**, and a tip has the whole label. A key the action
+  already has is refused, and Kiln keeps waiting. To take a second key away, select its cell and choose
+  **Remove this key** or **Remove this button**; resetting the mod's group takes it away too. Click modifiers, the chat
+  log, the menu's own key and EMF mods' keys have none. A shortcut that works only inside a mod's windows takes a
+  second keyboard key, but no second button.
 - **With a controller**: press **Right** (the D-pad or the left stick) on a row's last cell to reach the side panel's
   buttons, **Up** and **Down** to move between them, and **Left** to go back to the row.
 - A controller combination is "hold, then press": **RT + RB** fires when you hold RT and press RB. The side panel says
