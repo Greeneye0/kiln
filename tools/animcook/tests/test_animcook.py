@@ -962,6 +962,20 @@ class Graphs(Base):
         self.assertEqual(sorted(int(x, 16) for x in info["floatInputs"]), sorted(want))  # the sidecar lists what the layer reads
         self.assertEqual(sorted(p["value"] for p in v["floatParameters"]["parameterIds"]), sorted(want))
 
+    def test_a_layer_may_take_its_own_time_into_a_state(self):
+        states = {"idle": {"engine": "Idle", "clip": "a", "blendIn": 0.2}, "brake": {"clip": "b", "blendIn": 0.4}}
+        v, info, _ = self.layered(states, {"brake": {"clip": "c", "blendIn": 1.2, "blendCurve": "SmoothStep"}})
+        nodes = self.nodes_of(v)
+        layer = [m for m in self.node(v, "StateMachine") if m["debugName"] == "l"][0]
+        mine = {nodes[s["value"]]["debugName"]: s["value"] for s in layer["states"]}
+        value = {k: int(info["states"][k]["id"], 16) for k in states}
+        # into the state: the entry's time and curve; the body keeps its own, and a restart of the same state goes as the body's does
+        self.assertEqual(self.move(nodes, layer, mine["rest"], value["brake"]), (mine["brake"], 1.2, "SmoothStep"))
+        self.assertEqual(self.move(nodes, layer, mine["brake"], value["idle"]), (mine["rest"], 0.2, "Linear"))
+        self.assertEqual(round(nodes[mine["brake"]]["retriggerBlendDuration"], 4), 0.4)
+        body = [m for m in self.node(v, "StateMachine") if m["debugName"] != "l"][0]
+        self.assertEqual([round(t["duration"], 4) for t in body["globalTransitions"][:body["numGlobalTransitions"]]], [0.2, 0.4])
+
     def test_a_layer_counts_its_own_weight_and_joints(self):
         v, _, c = self.layered({"idle": {"engine": "Idle", "clip": "a"}}, {"idle": {"clip": "b"}}, weight=0.5, bones=["arm_r"])
         lb = self.node(v, "LayerBlend")[0]
@@ -1013,8 +1027,8 @@ class Graphs(Base):
         for entries, extra, words in [
                 ({"flew": {"clip": "c"}}, {}, ["no state 'flew'", "idle, fly"]), ({}, {}, ["states"]), ([], {}, ["states"]),
                 ({"fly": "c"}, {}, ["fly"]), ({"fly": {}}, {}, ["fly", "needs clip or blend"]), ({"fly": {"clip": "c", "blend": {}}}, {}, ["not both"]),
-                ({"fly": {"clip": "zz"}}, {}, ["no clip"]), ({"fly": {"clip": "c", "blendIn": 0.2}}, {}, ["blendIn", "graph's own"]),
-                ({"fly": {"clip": "c", "then": "idle"}}, {}, ["then"]), ({"fly": {"clip": "c", "nope": 1}}, {}, ["nope"]),
+                ({"fly": {"clip": "zz"}}, {}, ["no clip"]), ({"fly": {"clip": "c", "blendCurve": "Bounce"}}, {}, ["blendCurve", "Bounce"]),
+                ({"fly": {"clip": "c", "then": "idle"}}, {}, ["then", "graph's own"]), ({"fly": {"clip": "c", "nope": 1}}, {}, ["nope"]),
                 (ok, {"clip": "c"}, ["states", "clip"]), (ok, {"blend": {"input": "t", "clips": {"0": "a", "1": "b"}}}, ["states", "blend"]),
                 (ok, {"overlay": "hit"}, ["states", "overlay"]), (ok, {"loop": True}, ["loop", "entry"]), (ok, {"speed": 2}, ["speed", "entry"]),
                 (ok, {"fadeIn": 0.1}, ["fadeIn"]), (ok, {"mode": "additive"}, ["reference"])]:

@@ -2726,6 +2726,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
     }
     // A graph's clips: the "then" of one names a state of that graph, no effect block. Gives where each stands, and those no state
     // answers to (Kiln.Blocks' CheckAnimation: your own states by their exact name, the engine's that have a clip in any case).
+    // The keys of a layer's "states" name states too, those every graph gets as well (CheckLayer).
     // A graph from a premade ("like") or the game's ("template") has states this file doesn't show: none is judged.
     fn clip_states(graph: &Node, seen: &mut HashSet<usize>, missing: &mut Vec<(String, Span)>) {
         const ENGINE: [&str; 10] = ["Idle", "Walk", "Run", "Sprint", "IdleCombat", "Fall", "IdleSneak", "Sneak", "Dead", "Stun"];
@@ -2746,6 +2747,17 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
             seen.insert(then.span.start);
             if checked && judged && !names.contains(&engine(text).unwrap_or(text)) {
                 missing.push((format!("no state \"{text}\" in this animation (Kiln.Blocks refuses it at load); it has {}", names.join(", ")), then.span));
+            }
+        }
+        const EVERY: [&str; 5] = ["IdleCombat", "Fall", "Stagger", "Stun", "Dead"];
+        let layers = graph.get("layers").and_then(Node::as_array).into_iter().flatten();
+        for entry in layers.filter_map(|l| l.get("states").and_then(Node::as_object)).flatten() {
+            let key = engine(&entry.key).unwrap_or(&entry.key);
+            if judged && !names.contains(&key) && !EVERY.contains(&key) {
+                let mut all: Vec<&str> = names.iter().copied().chain(EVERY).collect();
+                all.sort_unstable();
+                all.dedup();
+                missing.push((format!("no state \"{}\" in this animation (Kiln.Blocks refuses it at load); it has {}", entry.key, all.join(", ")), entry.key_span));
             }
         }
     }

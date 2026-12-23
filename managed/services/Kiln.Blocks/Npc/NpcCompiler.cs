@@ -206,6 +206,36 @@ internal static class NpcCompiler
         if (a.Hit is { } hit) CheckClip(ctx, hit, Join(path, "hit"));
         if (a.Hit is { Blend: not null }) throw new BlockError(ctx.Block, Join(path, "hit"), "a clip, not a blend");
         if (a.Stagger is { } stg) CheckClip(ctx, stg, Join(path, "stagger"));
+        for (var i = 0; i < (a.Layers?.Count ?? 0); i++)
+            if (a.Layers![i] is { } layer) CheckLayer(ctx, a, layer, Join(path, $"layers[{i}]"));
+    }
+
+    // A layer's "mode" and its "states" (tools/animcook/anicook/graphgen.py state_layer refuses the same).
+    private static void CheckLayer(BlockContext ctx, AnimationBlock a, LayerBlock layer, string path)
+    {
+        if (layer.Mode is { } mode && mode is not ("override" or "additive"))
+            throw new BlockError(ctx.Block, $"{path}.mode", $"\"{mode}\" is not a mode: override or additive");
+        if (layer.States is not { } states) return;
+        if (layer.Clip != null || layer.Blend != null || layer.Overlay != null)
+            throw new BlockError(ctx.Block, $"{path}.states", "a layer has states, or a clip or blend (with or without an overlay): not both");
+        foreach (var (field, said) in new (string, bool)[] { ("loop", layer.Loop != null), ("speed", layer.Speed != null), ("events", layer.Events != null) })
+            if (said) throw new BlockError(ctx.Block, $"{path}.{field}", $"with states, {field} goes in a state's entry");
+        foreach (var (field, said) in new (string, bool)[] { ("fadeIn", layer.FadeIn != null), ("fadeOut", layer.FadeOut != null) })
+            if (said) throw new BlockError(ctx.Block, $"{path}.{field}", $"with states there is no {field}: the layer changes over the graph's own time, a state's blendIn");
+        if (states.Count == 0) throw new BlockError(ctx.Block, $"{path}.states", "states of this animation and what the layer plays in them");
+        // the states of the graph: yours, the engine's that have a clip, and those every graph gets (as the cook, anicook/blocks.py)
+        var names = a.States.Keys.Select(k => k.Name).Concat(EngineClips(a).Select(x => x.Field))
+            .Concat(["IdleCombat", "Fall", "Stagger", "Stun", "Dead"]).ToHashSet(StringComparer.Ordinal);
+        foreach (var (state, clip) in states)
+        {
+            var at = $"{path}.states[{state}]";
+            if (!names.Contains(state.ToString()))
+                throw new BlockError(ctx.Block, at, $"\"{state}\" is not a state of this animation; it has {string.Join(", ", names.Order())}");
+            CheckClip(ctx, clip, at);
+            if (clip.Then != null) throw new BlockError(ctx.Block, $"{at}.then", "then is the graph's own: the layer follows the state of that name");
+            foreach (var (field, said) in new (string, bool)[] { ("rootMotion", clip.RootMotion != null), ("timed", clip.Timed != null), ("reference", clip.Reference != null), ("bones", clip.Bones != null) })
+                if (said) throw new BlockError(ctx.Block, $"{at}.{field}", $"a layer's state has clip or blend, speed, loop, sync, blendIn and blendCurve, not {field}");
+        }
     }
 
     // keen::anim_graph::AnimationBlendCurve, as the cook writes it (tools/kfc animgraph.CURVES)

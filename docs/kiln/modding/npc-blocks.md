@@ -71,7 +71,7 @@ such a block, says where it belongs, and C# names the data file's block instead.
 | `Stagger` | What a hit reaction, a stun or a parry plays over the whole body. Default: `Hit`'s clip once, else Idle. `Stun` defaults to it, `Dead` to Idle, held |
 | `States` | Your own: `[new AnimState("slam")] = new Clip("Attack") { Speed = 1.2 }`, in JSON `"slam": { "clip": "Attack", "speed": 1.2 }`. `Then` moves on to another state when the clip ends |
 | `FlightRoles` | Names the states of a creature that flies, and who picks its looks ([Flying creatures](#flying-creatures)) |
-| `Layers` | More clips over the states, always or on an overlay |
+| `Layers` | More clips over the states: always, on an overlay, or [one per state](animations.md#a-layer-with-states-of-its-own) |
 | `Skeleton` | The skeleton's name, the file's name by default: a body and an animation share a skeleton when they name the same one |
 | `Retarget` | The clips are authored on a rig of their own (an animation pack, another tool's skeleton): they play on `Skeleton`, a body's, by pairing joints. See below |
 

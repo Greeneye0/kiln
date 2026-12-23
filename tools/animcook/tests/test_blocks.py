@@ -14,11 +14,14 @@ ROOT = HERE.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "samples"), str(ROOT.parent / "kfc"), str(ROOT.parent / "modelcook")]
 
 import make_golem  # noqa: E402
-from anicook import blocks as B, graphgen as G, posestack as PS, recipe as R  # noqa: E402
+from anicook import blocks as B, graphgen as G, posestack as PS, recipe as R, skeleton as K  # noqa: E402
 from kfc.animgraph import fnv_guid  # noqa: E402
+from kfc.blob import Decoder  # noqa: E402
+from kfc.util import fnv1a32  # noqa: E402
 from kfc.refl import TypeDb  # noqa: E402
 
 TYPES = TypeDb.load(ROOT / "types" / "anim-types.json")
+GRAPH = "keen::anim_graph::runtime_graph::AnimationGraphResource2_0"
 
 ANIM = {"clips": "models/golem.glb", "idle": "Idle", "walk": {"blend": {"input": "moveDirection", "clips": {"0": "WalkF", "-180": "WalkB"}}},
         "run": "Run", "dead": {"clip": "Fall"}, "hit": {"clip": "Flinch", "reference": "Ref", "bones": ["spine", "head"]},
@@ -206,6 +209,72 @@ class Blocks(unittest.TestCase):
         side = json.loads((cooked / "a.graph.json").read_text())
         self.assertIn(f"0x{fnv_guid(G.derive('golem-mod', 'input', 'watchYaw')):08x}", side["floatInputs"])
         self.assertTrue((cooked / "mask_a.look.bin").exists(), "the layer moves only the joints it names")
+
+    # ------------------------------------------------------------------------------------ a layer's "loop" and "states"
+
+    def layered(self, *layers, **anim):
+        """The animation "a" with these layers -> (its graph step, the clips step's entries)."""
+        self.write({"format": 1, "animations": {"a": dict(ANIM, layers=list(layers), **anim)}})
+        steps = B.steps_from_blocks(self.mod, self.mod / "assets")
+        return next(s for s in steps if s["op"] == "graph"), next(s for s in steps if s["op"] == "clips")["clips"]
+
+    def cooked(self, name="a"):
+        rep = R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)
+        self.assertTrue(rep["ok"], rep)
+        cooked = self.mod / "assets" / "cooked"
+        graph = Decoder(TYPES, max_array=1 << 20).decode(TYPES.get(GRAPH), (cooked / f"graph_{name}.bin").read_bytes())
+        return {n["value"]["id"]["value"]: n["value"] for n in graph["nodeDefinitions"]}, json.loads((cooked / f"{name}.graph.json").read_text())
+
+    def test_a_layer_that_loops(self):
+        # without "loop" a layer's clip plays once, as before: one that always plays wants it
+        graph, clips = self.layered({"name": "tail", "clip": "Step", "loop": True}, {"name": "head", "clip": "Slam"})
+        self.assertEqual([(x["clip"], x.get("loop")) for x in graph["layers"][1:]], [("golem.Step", True), ("golem.Slam.once", None)])
+        self.assertTrue(clips["golem.Step"]["loop"] and not clips["golem.Slam.once"]["loop"])
+        nodes, _ = self.cooked()
+        tail = next(c for c in nodes.values() if c["type"] == "SampleAnimationClip" and c["animation"] == G.derive("golem-mod", "clip", "golem.Step")
+                    and c["id"]["value"] == fnv1a32(b"golem-mod.a.clip.layer.tail"))
+        self.assertTrue(tail["loop"])
+
+    def test_a_layer_with_states_of_its_own(self):
+        turn = {"input": "turn", "circular": False, "clips": {"-1": "WalkF", "1": "WalkB"}}
+        hind = {"name": "hind", "mode": "override", "bones": ["spine"], "states": {
+            "idle": "Step", "walk": {"blend": turn}, "slam": {"clip": "Slam", "blendIn": 1.2}, "Stagger": "Flinch", "run": {"clip": "Step", "loop": False}}}
+        graph, clips = self.layered(hind)
+        lay = graph["layers"][1]  # after the hit's
+        self.assertEqual(sorted(lay["states"]), ["Idle", "Run", "Stagger", "Walk", "slam"], "the engine's states in any case, as the graph names them")
+        self.assertEqual(set(lay), {"name", "mode", "bones", "states"})
+        # each entry loops as the graph's state does, unless it says so itself
+        self.assertEqual(lay["states"]["Idle"], {"clip": "golem.Step"})
+        self.assertEqual(lay["states"]["Walk"]["blend"]["clips"], {"-1": "golem.WalkF", "1": "golem.WalkB"})
+        self.assertTrue(all(clips[f"golem.{n}"]["loop"] for n in ("Step", "WalkF", "WalkB")))
+        self.assertEqual(lay["states"]["slam"], {"clip": "golem.Slam.once", "blendIn": 1.2})
+        self.assertEqual(lay["states"]["Stagger"], {"clip": "golem.Flinch.once"})
+        self.assertEqual(lay["states"]["Run"], {"clip": "golem.Step.once", "loop": False})
+        nodes, side = self.cooked()
+        self.assertIn(f"0x{fnv_guid(G.derive('golem-mod', 'input', 'turn')):08x}", side["floatInputs"])
+        self.assertEqual(sorted(n["debugName"] for n in nodes.values() if n["type"] == "StateMachineState"
+                                and n["parentStateMachineId"]["value"] == fnv1a32(b"golem-mod.a.layer.hind.sm")),
+                         ["Idle", "Run", "Stagger", "Walk", "rest", "slam"])
+
+    def test_what_a_layer_with_states_refuses_in_a_block(self):
+        for states, words in [({"flew": "Slam"}, ["layers[0].states", "flew", "slam", "Idle"]), ({"stagger": "Slam"}, ["stagger", "Stagger"]),
+                              ({"idle": "Slam", "Idle": "Step"}, ["layers[0].states", "same state"]), ([], ["layers[0].states"]), ({}, ["layers[0].states"])]:
+            with self.subTest(states=states):
+                with self.assertRaises(B.BlocksError) as e:
+                    self.layered({"name": "h", "states": states})
+                for word in words:
+                    self.assertIn(word, str(e.exception))
+        for extra, word in [({"clip": "Slam"}, "states and clip"), ({"overlay": "hit"}, "states and overlay"), ({"loop": True}, "loop")]:
+            with self.subTest(extra=extra):
+                self.write({"format": 1, "animations": {"a": dict(ANIM, layers=[dict({"name": "h", "states": {"idle": "Slam"}}, **extra)])}})
+                with self.assertRaisesRegex(G.GraphError, word):
+                    graph = next(s for s in B.steps_from_blocks(self.mod, self.mod / "assets") if s["op"] == "graph")
+                    sk = K.from_gltf(self.mod / "models" / "golem.glb")
+                    sk.guid = "00000000-0000-0000-0000-00000000000a"
+                    names = [c for st in graph["states"].values() for c in ([st["clip"]] if "clip" in st else st["blend"]["clips"].values())]
+                    names += [c for x in graph["layers"] for c in [x.get("clip"), x.get("reference")] + [e["clip"] for e in x.get("states", {}).values()] if c]
+                    G.Compiler("golem-mod", "a", graph, sk, {n: {"guid": G.derive("golem-mod", "clip", n), "duration": 1.0, "loop": True,
+                                                              "rootMotion": False, "events": False} for n in names}).compile()
 
     def write_rig(self):
         """The golem's animations on a rig of other joint names (models/rig.gltf), as an animation pack from another tool would be."""

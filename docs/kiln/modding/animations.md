@@ -354,17 +354,72 @@ a creature turns and how fast it goes. In a recipe and in [`blocks/animations.js
 
 The cook writes what the engine's own nested blends hold, an item that points at another blend node.
 
-Layers play over the states: always on, or through an `overlay` such as `hit`, the one the engine fires on a hit reaction.
+Layers play over the states: always on, through an `overlay` such as `hit`, the one the engine fires on a hit reaction, or
+with [an animation of its own per state](#a-layer-with-states-of-its-own).
 Additive layers need a `reference` clip. `bones` limits a layer to exactly those joints, not their children: a list, or
-`{ joint: weight }`. `weight`, `fadeIn`, `fadeOut` and `mode` (`additive`, `override`) tune it.
+`{ joint: weight }`. `weight`, `fadeIn`, `fadeOut` and `mode` (`additive`, `override`) tune it. In `blocks/*.json` a
+layer's clip plays once and holds its last picture unless it says `"loop": true`, so a layer that always plays wants it (a
+recipe's layer loops as its clip was cooked). Since 0.2.0-dev.33.28 a mod with `mode` or `loop` in a layer of its blocks
+loads; before, the cook took both and the game refused the block.
 
 A movement of your own on top of the gait, such as a tail swish or heavy breathing, with a strength of your own, is such
 a layer: blend from the reference pose, which adds nothing, to the movement, and hold the number
 [from C#](#a-creatures-numbers-from-c). At 0 the gait plays as it is, at 1 the whole movement is added.
 
 ```json
-"layers": [ { "name": "swish", "reference": "Still", "bones": ["tail_01", "tail_02"],
+"layers": [ { "name": "swish", "reference": "Still", "bones": ["tail_01", "tail_02"], "loop": true,
   "blend": { "input": "swish", "circular": false, "clips": { "0": "Still", "1": "Swish" } } } ]
+```
+
+#### A layer with states of its own
+
+Since 0.2.0-dev.33.28. `states` gives a layer a clip or blend for some states of the same animation: legs that trail while
+a creature glides and tuck while it dives, and in every other state the legs that state's own clip has. In
+`blocks/*.json` (the clips' names are yours):
+
+```json
+{ "format": 1, "animations": { "drake-moves": {
+  "clips": "models/drake.glb", "idle": "idle", "walk": "walk",
+  "states": { "glide": { "clip": "glide", "loop": true, "blendIn": 0.4 }, "dive": { "clip": "dive", "blendIn": 0.2 }, "land": "land" },
+  "layers": [
+    { "name": "legs", "mode": "override", "bones": ["leg_r"], "states": {
+        "glide": { "blend": { "input": "bank", "circular": false,
+                              "clips": { "-1": "legs_left", "0": "legs_still", "1": "legs_right" } }, "loop": true },
+        "dive": "legs_tucked" } },
+    { "name": "breath", "clip": "breathe", "reference": "idle", "bones": ["spine"], "loop": true } ] } } }
+```
+
+- **The keys are state names** of this animation, the engine's too (`idle`, `walk`, ...; in a recipe, the names its
+  `states` have). An unknown name stops the cook and lists the names there are. A state that is not named shows what plays
+  below the layer. The states every graph gets by itself (`idleCombat`, `fall`, `Stagger`, `stun`, `dead`) are states too:
+  name them where the layer should play in them.
+- **An entry takes** what a state's clip takes: `clip` or `blend` (blends inside blends too), `speed`, `events`, `loop`
+  (without it, as the state of that name) and `sync`. With `sync` its clip begins as far through as the layer's clip before
+  it was; after a state the layer does not name, it begins at its first picture.
+- **It changes over when the body does,** over that state's `blendIn` and `blendCurve`. An entry's own `blendIn` or
+  `blendCurve` gives the layer another time or curve into that state: legs that take longer than the body to come forward.
+  A state of a `then` chain is entered
+  from outside over the chain's first state's time, the layer as the body. The layer goes by the name that was set: while a
+  chain moves on by itself, the layer keeps what it has for the first. The cook says so when the entries differ.
+- **Beside `states`** a layer has no `clip`, `blend`, `overlay`, `loop`, `speed`, `events`, `fadeIn` or `fadeOut`.
+  `bones`, `weight` and `mode` work as on other layers, `reference` as well for an adding one.
+- A replacing layer rests on a saved copy of what plays below, not on an empty pose: when a fade with an empty pose is broken
+  off by the next change, the game shows the layer at full strength for the rest of it.
+- A machine holds 34 changes from anywhere. A layer with more writes the rest from each of its states: no time is moved.
+  A layer counts in [the poses the cook adds up](#a-blend-inside-a-blend).
+
+`LayerBlock` in C# says the same with `States`, `Mode` and `Loop`:
+
+```csharp
+public static LayerBlock Legs { get; } = new()
+{
+    Name = "legs", Mode = "override", Bones = ["leg_r"],
+    States = new Dictionary<AnimState, Clip>
+    {
+        ["glide"] = new Clip("legs_still") { Loop = true },
+        ["dive"] = "legs_tucked",
+    },
+};
 ```
 
 **What the compiler does for you:**
@@ -375,7 +430,8 @@ a layer: blend from the reference pose, which adds nothing, to the movement, and
   groups together; with more, the two closest times share the longer one and the cook says which states.
 - **Chains.** A `then` sequence becomes its own machine, entered from outside. Inside one machine a global transition on the
   first state would pull it back as long as the input holds that id.
-- **Layers.** An overlay becomes the rest, play, play-again pattern of the game's own graphs.
+- **Layers.** An overlay becomes the rest, play, play-again pattern of the game's own graphs; `states` becomes a machine
+  of its own over the same state number.
 
 **Limits it reports:** an entity holds 16 float inputs and the engine fills 12 on a creature that moves, so a graph gets 4 of
 its own, counted over the whole graph, blends inside blends included; 255 joints; a clip's joints against its skeleton (by the

@@ -1834,7 +1834,7 @@
     },
     "animClip": {
       "description": "What a state plays: a glTF animation's name, or { \"clip\": name, ... }, or { \"blend\": ... }.",
-      "oneOf": [{"type": "string", "minLength": 1}, {"type": "object", "additionalProperties": false, "anyOf": [{"required": ["clip"]}, {"required": ["blend"]}], "properties": {"clip": {"type": "string", "minLength": 1, "description": "The glTF animation."}, "blend": {"$ref": "#/$defs/animBlend"}, "speed": {"type": "number", "description": "Faster above 1.", "exclusiveMinimum": 0}, "loop": {"type": "boolean"}, "then": {"type": "string", "description": "The state it moves on to when its clip ends."}, "rootMotion": {"type": "boolean"}, "blendIn": {"type": "number", "description": "Seconds it blends in over.", "minimum": 0}, "blendCurve": {"enum": ["Linear", "SmoothStep", "SmootherStep", "CubicInOut", "QuinticInOut", "SineIn", "SineOut", "CubicIn", "CubicOut", "QuinticIn", "QuinticOut", "ExponentialIn", "ExponentialOut"], "description": "How the weight of the fade into this state goes over blendIn. Default Linear."}, "sync": {"type": "boolean", "description": "Begins as far through its clip as the state before it was. Default false."}, "timed": {"type": "boolean", "description": "On a state of \"states\": the server's clock says where in its clip it is. Only for a state that a sequence declared with ActorAnimations.DefineTimedSequence plays; one clip, no speed, then or rootMotion."}, "reference": {"type": "string", "description": "On hit: the animation its pose is relative to."}, "bones": {"type": "array", "items": {"type": "string"}}}}]
+      "oneOf": [{"type": "string", "minLength": 1}, {"type": "object", "additionalProperties": false, "anyOf": [{"required": ["clip"]}, {"required": ["blend"]}], "properties": {"clip": {"type": "string", "minLength": 1, "description": "The glTF animation."}, "blend": {"$ref": "#/$defs/animBlend"}, "speed": {"type": "number", "description": "Faster above 1.", "exclusiveMinimum": 0}, "loop": {"type": "boolean"}, "then": {"type": "string", "description": "The state it moves on to when its clip ends."}, "rootMotion": {"type": "boolean"}, "blendIn": {"type": "number", "description": "Seconds it blends in over.", "minimum": 0}, "blendCurve": {"enum": ["Linear", "SmoothStep", "SmootherStep", "CubicInOut", "QuinticInOut", "SineIn", "SineOut", "CubicIn", "CubicOut", "QuinticIn", "QuinticOut", "ExponentialIn", "ExponentialOut"], "description": "How the weight of the fade into this state goes over blendIn. Default Linear."}, "sync": {"type": "boolean", "description": "Begins as far through its clip as the state before it was. Default false."}, "timed": {"type": "boolean", "description": "On a state of \"states\": the server's clock says where in its clip it is. Only for a state that a sequence declared with ActorAnimations.DefineTimedSequence plays; one clip, no speed, then or rootMotion."}, "reference": {"type": "string", "description": "On hit: the animation its pose is relative to."}, "bones": {"type": "array", "items": {"type": "string"}}, "events": {"type": "array", "items": {"type": "object"}, "description": "Events on the clip's timeline, written into the clip: {\"at\": seconds, ...} with sound, vfx, foot, noise or ground. Loads since 0.2.0-dev.33.28."}}}]
     },
     "animBlend": {
       "type": "object",
@@ -1858,19 +1858,30 @@
     "animLayer": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Played over the states: always, or on an overlay.",
+      "description": "Played over the states: always, on an overlay, or one animation of its own per state (states).",
       "properties": {
         "name": { "type": "string" },
-        "overlay": { "type": "string" },
+        "mode": { "enum": ["override", "additive"], "description": "override replaces what plays, additive adds to it and needs reference. Default: additive with a reference, else override. Since 0.2.0-dev.33.28." },
         "clip": { "type": "string" },
         "blend": { "$ref": "#/$defs/animBlend" },
+        "states": { "type": "object", "minProperties": 1, "additionalProperties": { "$ref": "#/$defs/animLayerState" }, "description": "A clip or blend of its own per state of the same animation, by the state's name (idle, walk, ... as well), in place of clip, blend and overlay. A state not named shows what plays below. The layer changes over when the body does, over that state's blendIn and blendCurve. Since 0.2.0-dev.33.28." },
+        "overlay": { "type": "string" },
+        "loop": { "type": "boolean", "description": "Plays again when its animation ends. Default false: it plays once, so a layer that always plays wants true. Since 0.2.0-dev.33.28." },
         "speed": { "type": "number" },
+        "events": {"type": "array", "items": {"type": "object"}, "description": "Events on the clip's timeline, written into the clip: {\"at\": seconds, ...} with sound, vfx, foot, noise or ground. Loads since 0.2.0-dev.33.28."},
         "reference": { "type": "string" },
         "bones": { "type": "array", "items": { "type": "string" } },
         "weight": { "type": "number" },
         "fadeIn": { "type": "number" },
         "fadeOut": { "type": "number" }
-      }
+      },
+      "allOf": [
+        { "if": { "required": ["states"] }, "then": { "not": { "anyOf": [ { "required": ["clip"] }, { "required": ["blend"] }, { "required": ["overlay"] }, { "required": ["loop"] }, { "required": ["speed"] }, { "required": ["events"] }, { "required": ["fadeIn"] }, { "required": ["fadeOut"] } ] }, "x-kiln-message": "a layer has states, or a clip or blend (with or without an overlay); beside states no clip, blend, overlay, loop, speed, events, fadeIn or fadeOut (loop, speed and events go in a state's entry)" } }
+      ]
+    },
+    "animLayerState": {
+      "description": "What a layer plays in one state: a glTF animation's name, or { \"clip\": name, ... }, or { \"blend\": ... }.",
+      "oneOf": [{"type": "string", "minLength": 1}, {"type": "object", "additionalProperties": false, "anyOf": [{"required": ["clip"]}, {"required": ["blend"]}], "properties": {"clip": {"type": "string", "minLength": 1, "description": "The glTF animation."}, "blend": {"$ref": "#/$defs/animBlend"}, "speed": {"type": "number", "description": "Faster above 1.", "exclusiveMinimum": 0}, "loop": {"type": "boolean", "description": "Default: as the state of that name."}, "sync": {"type": "boolean", "description": "Begins as far through its clip as the layer's clip before it was. Default false."}, "blendIn": {"type": "number", "minimum": 0, "description": "Seconds the layer takes into this state. Default: the state's blendIn."}, "blendCurve": {"enum": ["Linear", "SmoothStep", "SmootherStep", "CubicInOut", "QuinticInOut", "SineIn", "SineOut", "CubicIn", "CubicOut", "QuinticIn", "QuinticOut", "ExponentialIn", "ExponentialOut"], "description": "How the weight goes over that time. Default: the state's blendCurve."}, "events": {"type": "array", "items": {"type": "object"}, "description": "Events on the clip's timeline, written into the clip: {\"at\": seconds, ...} with sound, vfx, foot, noise or ground. Loads since 0.2.0-dev.33.28."}}}]
     },
     "animation": {
       "type": "object",

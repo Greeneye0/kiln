@@ -372,9 +372,40 @@ def plan(mod_dir):
             if c.get("bones"):
                 lay["bones"] = c["bones"]
             layers.append(lay)
+        def loops(st):
+            """Whether a state of the graph loops: as it says, else as its clip does, a blend as its first item does (graphgen)."""
+            while "loop" not in st and "blend" in st:
+                first = next(iter(st["blend"]["clips"].values()))
+                st = first if isinstance(first, dict) else {"clip": first}
+            return st["loop"] if "loop" in st else own[st["clip"]]["loop"]
+
+        def layer_states(i, said):
+            """A layer's "states" by the graph's names of them; each entry loops as its state does unless it says."""
+            at = f"{where}, layers[{i}].states"
+            if not isinstance(said, dict) or not said:
+                raise BlocksError(f"{at}: a map of this animation's states to what the layer plays in them")
+            engine_names = {e.lower(): e for e in ENGINE_FIELDS.values()}
+            entries = {}
+            for key, v in said.items():
+                state = key if key in states else engine_names.get(key.lower(), key)
+                if state not in states:
+                    raise BlocksError(f"{at}: no state {key!r}; this animation has {', '.join(states)}")
+                if state in entries:
+                    raise BlocksError(f"{at}: two entries name the same state, {state}")
+                entries[state], _ = source(f"layers[{i}].states.{key}", v, loops(states[state]))
+            return entries
+
         for i, ly in enumerate(b.get("layers") or []):
-            st, c = source(f"layers[{i}]", ly, False)
-            lay = dict({"name": ly.get("name") or f"layer{i}", "mode": ly.get("mode") or ("additive" if ly.get("reference") else "override")}, **st)
+            mode = ly.get("mode") or ("additive" if ly.get("reference") else "override")
+            lay = {"name": ly.get("name") or f"layer{i}", "mode": mode}
+            if ly.get("states") is not None:
+                lay["states"] = layer_states(i, ly["states"])
+                # what the graph refuses beside "states" goes along, so it says so
+                lay.update({k2: ly[k2] for k2 in ("clip", "blend", "speed", "loop") if ly.get(k2) is not None})
+                if ly.get("events"):
+                    raise BlocksError(f"{where}, layers[{i}].events: with states, events go in a state's entry")
+            else:
+                lay.update(source(f"layers[{i}]", ly, False)[0])
             for k2 in ("overlay", "bones", "weight", "fadeIn", "fadeOut"):
                 if ly.get(k2) is not None:
                     lay[k2] = ly[k2]

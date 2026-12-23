@@ -48,7 +48,7 @@ SLOTS = ["Root", "Head", "Chest", "Pelvis", "FootL", "FootR", "FootRL", "FootRR"
 ENGINE_FLOATS_IN_USE = {0x28BB2FF6, 0xE9046158, 0x31E304E7, 0x3C857884, 0xE8AAD2A8, 0x8A0FF150, 0x198E319E, 0x85218118, 0x251EA4F4, 0x399D81A5, 0xA6A829B0, 0xAC322F74}
 LIMITS = {"floats": 16}
 DEFAULT_BLEND = 0.2
-LAYER_ENTRY = ("clip", "blend", "loop", "speed", "sync", "comment")  # what a layer's "states" says about one state
+LAYER_ENTRY = ("clip", "blend", "loop", "speed", "sync", "blendIn", "blendCurve", "comment")  # what a layer's "states" says about one state
 
 
 class GraphError(Exception):
@@ -454,10 +454,12 @@ class Compiler:
             if not isinstance(e, dict):
                 raise self.err(f"{where}, state {name}: {{\"clip\": ...}} or {{\"blend\": ...}}, not {e!r}")
             for k in e:
-                if k in ("blendIn", "blendCurve", "then", "thenBlend", "restart"):
+                if k in ("then", "thenBlend", "restart"):
                     raise self.err(f"{where}, state {name}: {k} is the graph's own: the layer follows the state of that name")
                 if k not in LAYER_ENTRY:
                     raise self.err(f"{where}, state {name}: {k!r} (an entry has {', '.join(LAYER_ENTRY)})")
+            if e.get("blendCurve", "Linear") not in CURVES:
+                raise self.err(f"{where}, state {name}: blendCurve {e['blendCurve']!r} is not one of {', '.join(CURVES)}")
 
         # A chain ("then") is entered from outside over its first state's time, whichever of its states was asked for (machine() above), and
         # the state input keeps that name while the body goes on by itself.
@@ -476,11 +478,12 @@ class Compiler:
             if name not in entries:
                 continue
             fade, curve, restart = fades[name]
+            into, how = float(entries[name].get("blendIn", fade)), entries[name].get("blendCurve", curve)  # the layer's own, if it says one
             src, _ = self.pose_source(f"layer.{lname}.state.{name}", entries[name], f"{where}, state {name}", additive=ref)
             state = n.state(f"layer.{lname}.state.{name}", name, n.pose(f"layer.{lname}.pose.{name}", src), sm, retrigger=fade,
                             restart=restart, sync=bool(entries[name].get("sync", False)))
             states.append(state)
-            ways.append((state, fade, curve, [lf["value"]]))
+            ways.append((state, into, how, [lf["value"]]))
             if name == self.entry:
                 entry = state
         rest_of = {}  # (seconds, curve) -> the ids of the states the layer has nothing for

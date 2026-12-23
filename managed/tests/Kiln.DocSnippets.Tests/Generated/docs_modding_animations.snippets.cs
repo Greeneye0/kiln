@@ -4,7 +4,25 @@
 
 namespace DocSnippets.docs_modding_animations_1
 {
-#line 435 "docs/kiln/modding/animations.md"
+    public sealed partial class Snippet : Mod
+    {
+#line 412 "docs/kiln/modding/animations.md"
+public static LayerBlock Legs { get; } = new()
+{
+    Name = "legs", Mode = "override", Bones = ["leg_r"],
+    States = new Dictionary<AnimState, Clip>
+    {
+        ["glide"] = new Clip("legs_still") { Loop = true },
+        ["dive"] = "legs_tucked",
+    },
+};
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_animations_2
+{
+#line 489 "docs/kiln/modding/animations.md"
 public sealed class Leaning : Mod
 {
     private sealed class Lean { public required AnimationLease Lease; public double Yaw; }
@@ -48,9 +66,9 @@ public sealed class Leaning : Mod
 #line default
 }
 
-namespace DocSnippets.docs_modding_animations_2
+namespace DocSnippets.docs_modding_animations_3
 {
-#line 510 "docs/kiln/modding/animations.md"
+#line 564 "docs/kiln/modding/animations.md"
 public sealed class Watching : Mod
 {
     // What the outer clips hold, and how fast the head moves.
@@ -127,9 +145,9 @@ public sealed class Watching : Mod
 #line default
 }
 
-namespace DocSnippets.docs_modding_animations_3
+namespace DocSnippets.docs_modding_animations_4
 {
-#line 601 "docs/kiln/modding/animations.md"
+#line 655 "docs/kiln/modding/animations.md"
 public static class Beats
 {
     // On the server tick, when the second beat of two begins.
@@ -138,9 +156,9 @@ public static class Beats
 #line default
 }
 
-namespace DocSnippets.docs_modding_animations_4
+namespace DocSnippets.docs_modding_animations_5
 {
-#line 630 "docs/kiln/modding/animations.md"
+#line 684 "docs/kiln/modding/animations.md"
 public static class Shivers
 {
     // From client code: this player sees their mount shiver, and nobody is sent anything.

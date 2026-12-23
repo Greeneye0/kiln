@@ -1,5 +1,5 @@
 {
-  "description": "A state named in an animation state's \"then\" is a state of that graph, not an effect block (a name the graph lacks is still said, KL314, as a state); a body's attachment point names one of the body's engine slots (Generic00), no armor slot block. An effect's \"then\" stays an effect.",
+  "description": "A state named in an animation state's \"then\" is a state of that graph, not an effect block (a name the graph lacks is still said, KL314, as a state); a layer's \"states\" name states of the graph, those every graph gets too (an unknown one is KL314); a body's attachment point names one of the body's engine slots (Generic00), no armor slot block. An effect's \"then\" stays an effect.",
   "diagnostics": [
     {
       "code": "KL314",
@@ -11,9 +11,17 @@
     },
     {
       "code": "KL314",
+      "col": 132,
+      "file": "blocks/horse.json",
+      "line": 17,
+      "message": "no state \"jmup\" in this animation (Kiln.Blocks refuses it at load); it has Dead, Fall, Idle, IdleCombat, Stagger, Stun, Walk, jump, jump_air, land, leap, leap_air, typo",
+      "severity": "warning"
+    },
+    {
+      "code": "KL314",
       "col": 37,
       "file": "blocks/horse.json",
-      "line": 27,
+      "line": 30,
       "message": "no effect block \"missing\" in this mod's blocks/*.json or code (Kiln.Blocks refuses it at load); another mod's is \"mod-id:missing\"",
       "severity": "warning"
     }
