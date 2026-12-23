@@ -435,19 +435,22 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   is shown, and an unchanged game (names, sizes and write times of what the plan reads) is not even locked. It shows one
   task, "Cook mods in the background" (kind `cook_ahead`, stage `<game>/<mod>`), and the mod's row shows "Cooking"
   with the task's small progress; nothing comes in front. While Steam updates the game nothing is cooked, and a cook
-  that runs stops: it would read half an update, and Steam could find a file of the game open.
+  that runs stops: it would read half an update, and Steam could find a file of the game open. It pauses as well while
+  another install of the game runs. A dedicated server on the same PC pauses it only when it loads the same mod folder.
 - **It gives way.** It holds the game's lock only for the mod it cooks, and nobody waits for it or is refused because of
   it. Whoever wants the game's lock (a start without mods, a Kiln install, update, rollback or uninstall, a repair), a
   mod's folder, the data folder's quick lock (an add), a mod's removal or the data folder itself (a move) asks it off
   first (`kiln_manage::give_way`, lock files in the system's temp folder, so `kilnctl` and `kiln cook` ask it too): the
   tool stops, the mod keeps the cooked files, receipts and record it had, and the round runs again a moment later. A
   game that starts stops it the same way, and it goes on after the game ended. Its task's Cancel stops it; that game's
-  cook then waits for the next Play or the next change. Closing the launcher, or its restart into an update, ends the tools first, and nothing half
-  done counts. Meanwhile the task says that it waits (its stage is then `<game>/`, so no row says "Cooking").
+  cook then waits for the next Play or the next change. While it waits the task says so (its stage is then `<game>/`,
+  so no row says "Cooking"). Closing the launcher, or its restart into an update, ends the tools first, and nothing
+  half done counts.
 - **No endless work.** Interrupted again and again it starts less and less often (every two seconds five times, then
   twice as long each time, at most five minutes; a mod that got done, or a change, starts that over). A cook that ran and
   then ended in an error (its record could not be written: a full disk, a folder that cannot be written) is not
-  repeated for half an hour, then an hour, at most eight, whatever wakes it. Play cooks all the same.
+  repeated for half an hour, then an hour, at most eight, whatever wakes it. A mod that still needs a cook right after
+  a good one (something else changes its cooked files) is left to Play. Play cooks all the same.
 - **Before the game starts.** What is still due is cooked then, as before. Play (desktop and Deck: the shared `usePlayControl`) runs `cook_run` before `launch_play`
   for a start with the profile (0.2.0-dev.32.25: after a pack update that waited for the game to close, `pack_apply_queued`,
   "Updating a pack without the game" below); so does Launch in a server's modpack offer (`ModpackOffer.tsx`), which starts the
