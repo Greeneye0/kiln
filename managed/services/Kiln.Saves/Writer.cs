@@ -942,6 +942,7 @@ internal sealed unsafe class SaveWriter
         catch (Exception e)
         {
             SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: the writer failed: {e}");
+            SaveFailures.Failed(e);
         }
         finally
         {
@@ -971,6 +972,7 @@ internal sealed unsafe class SaveWriter
                 SavesRuntime.Log(LogLevel.Error, $"Kiln.Saves: writing {job.What} failed {attempt} times: {e.Message}; its newest contents remain " +
                                                 "pending for the next save or world close (exiting before a successful retry loses this update)");
                 SavesIoNative.Report(SavesIoNative.Sidecar, default, queued, Stopwatch.GetElapsedTime(t).TotalMilliseconds, job.Inline, failed: true);
+                SaveFailures.Failed(e);
                 return;
             }
         }
