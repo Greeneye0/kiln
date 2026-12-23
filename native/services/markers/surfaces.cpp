@@ -217,6 +217,7 @@ struct GameSnapshotUpdater {
 #include "glue.h"
 #include "map_hits.h"
 #include "map_list.h"
+#include "pin_size.h"
 #include "select.h"
 #include "visibility.h"
 #include "world_label.h"
@@ -1330,7 +1331,7 @@ KilnEntity local_player() {
 void surfaces_ready() {
     if (g.side != KILN_SIDE_CLIENT) {
         static const char kSide[] = "drawn and native map surfaces are a game client's; a server sends markers (markers.send)";
-        for (const char* name : {kMap, kCompass, kWorld, kNameplates, kTextStyles, kGameRows, kGameRules, kGameHidden, "markers.game_identity"}) report(name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, kSide);
+        for (const char* name : {kMap, kCompass, kWorld, kNameplates, kTextStyles, kGameRows, kGameRules, kGameHidden, "markers.game_identity", "markers.map_pin_size"}) report(name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, kSide);
         return;
     }
     g_render = static_cast<const KilnRenderApi*>(g.api->service(str(KILN_RENDER_SERVICE), 1));
@@ -1343,6 +1344,7 @@ void surfaces_ready() {
     delete_setup();
     update_map_row();
     game_setup(steps_setup());
+    pin_size_setup();
     drawn_setup();
     for (const char* name : {kCompass, kWorld}) {
         if (g_drawn_ok)
@@ -1384,6 +1386,7 @@ void surfaces_world(const KilnWorldEvent& e, std::vector<Note>* notes) {
 
 void surfaces_client_post(std::vector<Note>* notes) {
     if (g.side != KILN_SIDE_CLIENT) return;
+    pin_size_client_post();
     g_keep.begin_post();  // post_map keeps what it writes at this Post
     g_keep_refs = nullptr;
     uint64_t epoch = 0;

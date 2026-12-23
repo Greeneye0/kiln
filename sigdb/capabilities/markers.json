@@ -395,6 +395,45 @@
       "confidence": "checked",
       "note": "a row's pin colour scheme byte written into its map entry (guards only, no calls or hooks)"
     },
+    "markers.map_pin_size": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.markers",
+      "class": 4,
+      "hooks": [
+        {
+          "symbol": "markers/MapIconDraw",
+          "mode": "steer",
+          "at": "native/services/markers/pin_size.cpp:136"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the size in the pin draw's item, for a player's own pin, for the length of the game's call",
+          "constants": [
+            "markers/item.size",
+            "markers/entry.own_pin",
+            "markers/entry.size"
+          ],
+          "at": "native/services/markers/pin_size.cpp:98"
+        }
+      ],
+      "api": [
+        "MapPinSize.Available",
+        "MapPinSize.UnavailableReason",
+        "MapPinSize.Scale",
+        "MapPinSize.SetScale"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/markers.json:1-5",
+        "native/services/markers/pin_size.cpp:109",
+        "tools/sigport/tests/test_markers_map_pin_size.py:1-5"
+      ],
+      "confidence": "checked",
+      "note": "GitHub issue 330. A before and an after on the game's map pin draw (markers.mapIconDraw), installed at the first client step with a mod's size set: for an entry with the own-pin byte the draw item's size is multiplied and put back after the call, also when the draw throws. Nothing of the game's data is written; the game's markers and Kiln's rows carry no own-pin byte. Qualified per client SHA with both offsets. Not yet seen in a running game."
+    },
     "markers.map_text": {
       "kind": "service-row",
       "sides": [
