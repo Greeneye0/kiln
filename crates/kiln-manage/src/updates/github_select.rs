@@ -35,7 +35,7 @@
 use super::status::{Compatibility, Coverage, UnknownReason, UpdateState};
 use crate::manifest::{expand_asset, ModKind, Side, UpdateChannel};
 use crate::release_binding::{self, ReleaseBinding};
-use crate::semver::{self, ApiRequirement, SemVersion};
+use crate::semver::{ApiRequirement, SemVersion};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 
@@ -505,7 +505,7 @@ pub(crate) fn asks_newer_kiln(declared: &Declared, api_version: &str, kind: ModK
     if kind == ModKind::Kiln {
         requirement.asks_newer_here(&current)
     } else {
-        semver::update_helps(&requirement.range, &current, crate::profile::KILN_API, |v| requirement.range.satisfies(v))
+        crate::semver::update_helps(&requirement.range, &current, crate::profile::KILN_API, |v| requirement.range.satisfies(v))
     }
 }
 
