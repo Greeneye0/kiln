@@ -136,7 +136,7 @@
         ]
       },
       "evidence": [
-        "native/plugins/emf/src/plugin.cpp:448",
+        "native/plugins/emf/src/plugin.cpp:449",
         "native/plugins/emf/src/settings.cpp:843",
         "managed/services/Kiln.Ui/EmfSettingsService.cs:60"
       ],
@@ -156,7 +156,7 @@
         ]
       },
       "evidence": [
-        "native/plugins/emf/src/plugin.cpp:460",
+        "native/plugins/emf/src/plugin.cpp:461",
         "native/plugins/emf/src/canvas_host.cpp:381"
       ],
       "confidence": "checked",
@@ -175,7 +175,7 @@
         ]
       },
       "evidence": [
-        "native/plugins/emf/src/plugin.cpp:451",
+        "native/plugins/emf/src/plugin.cpp:452",
         "native/plugins/emf/src/api_game.cpp:1581"
       ],
       "confidence": "checked",
@@ -195,7 +195,7 @@
       },
       "evidence": [
         "native/plugins/emf/src/plugin.cpp:463",
-        "native/plugins/emf/src/api_windows.cpp:849"
+        "native/plugins/emf/src/api_windows.cpp:852"
       ],
       "confidence": "checked",
       "note": "Private service for a mod window that asked for the game's look (emf.window with look = \"game\"): Kiln.Ui draws it as a game screen with a list and a detail pane and sends the player's clicks, confirmed text and close back; kiln-emf draws the window itself, the plain way, while Kiln.Ui holds no claim."
