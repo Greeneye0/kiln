@@ -46,7 +46,7 @@ add_executable(ui-outline-abi-test EXCLUDE_FROM_ALL tests/outline_abi_test.cpp)
 target_include_directories(ui-outline-abi-test PRIVATE . ${CMAKE_SOURCE_DIR}/core/abi ${CMAKE_SOURCE_DIR}/third_party)
 target_link_libraries(ui-outline-abi-test PRIVATE kiln-safetyhook)
 # Opt-in build targets, never packaged: the LoadLibraryExW hook (load_hook.h) in a Windows process under Wine, with the
-# three libraries it loads (tests/test-load-hook-wine.sh).
+# five libraries it loads (tests/test-load-hook-wine.sh).
 add_executable(ui-load-hook-test EXCLUDE_FROM_ALL tests/load_hook/harness.cpp)
 target_include_directories(ui-load-hook-test PRIVATE .)
 target_link_libraries(ui-load-hook-test PRIVATE kiln-safetyhook)
@@ -55,6 +55,10 @@ add_library(ui-load-hook-blocker SHARED EXCLUDE_FROM_ALL tests/load_hook/fixture
 target_compile_definitions(ui-load-hook-blocker PRIVATE FIXTURE_BLOCKER)
 add_library(ui-load-hook-nested SHARED EXCLUDE_FROM_ALL tests/load_hook/fixture.cpp)
 target_compile_definitions(ui-load-hook-nested PRIVATE FIXTURE_NESTED)
+add_library(ui-load-hook-code SHARED EXCLUDE_FROM_ALL tests/load_hook/fixture.cpp)
+target_compile_definitions(ui-load-hook-code PRIVATE FIXTURE_CODE)
+add_library(ui-load-hook-forwarder SHARED EXCLUDE_FROM_ALL tests/load_hook/fixture.cpp)
+target_compile_definitions(ui-load-hook-forwarder PRIVATE FIXTURE_FORWARDER)
 add_library(ui-addon-inert SHARED EXCLUDE_FROM_ALL tests/addon_harness/fixture.cpp)
 add_library(ui-addon-forwarded SHARED EXCLUDE_FROM_ALL tests/addon_harness/fixture.cpp)
 target_compile_definitions(ui-addon-forwarded PRIVATE FORWARDED_SHUTDOWN)

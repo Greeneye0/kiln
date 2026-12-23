@@ -17,7 +17,8 @@
 //   - the hooks on LoadLibraryW and LoadLibraryA (CrossOver, GitHub PR 413), put in by hand here: the same checks for a
 //     load through each of the two;
 //   - vk_resolvers.h: this Wine's vkGetInstanceProcAddr hands out what vulkan-1.dll exports, and a library that does not
-//     (this exe plays one) is recognised.
+//     (this exe plays one) is recognised, also when the library with the code is loaded only by the lookup itself, as
+//     vulkan-1.dll loads winevulkan.dll (GitHub PR 413).
 // Lines: "PASS ...", "FAIL ...". Exit code 0 = no FAIL.
 #include <windows.h>
 
@@ -263,11 +264,15 @@ int main() {
 
     // ---- what vkGetInstanceProcAddr hands out ----
     const HMODULE self = GetModuleHandleW(nullptr);
-    vk_hooks::HandedOut h = vk_hooks::look_up(self, self);
+    vk_hooks::HandedOut h = vk_hooks::look_up(self, L"ui-load-hook-test.exe");
     check(h.exported && h.resolved && h.exported != h.resolved && h.bypass, "a resolver that bypasses its library's export is recognised");
-    check(!vk_hooks::look_up(self, GetModuleHandleW(L"kernel32.dll")).bypass, "a function of some other module is not taken for one");
+    check(!vk_hooks::look_up(self, L"kernel32.dll").bypass, "a function of some other module is not taken for one");
+    const HMODULE forwarder = LoadLibraryExW(beside(L"ui-load-hook-forwarder.dll").c_str(), nullptr, 0);
+    check(forwarder && !GetModuleHandleW(L"ui-load-hook-code.dll"), "a library that only forwards is loaded without the one with the code");
+    h = forwarder ? vk_hooks::look_up(forwarder, L"ui-load-hook-code.dll") : vk_hooks::HandedOut{};
+    check(h.exported && h.resolved && h.exported != h.resolved && h.bypass, "... and the bypass is recognised at the first lookup, which loads it");
     if (HMODULE vulkan = LoadLibraryW(L"vulkan-1.dll")) {  // the game's own call
-        h = vk_hooks::look_up(vulkan, GetModuleHandleW(L"winevulkan.dll"));
+        h = vk_hooks::look_up(vulkan, L"winevulkan.dll");
         std::printf("INFO vkCreateInstance: exported at %p, resolved to %p\n", h.exported, h.resolved);
         check(h.exported && h.exported == h.resolved && !h.bypass, "this system's resolver hands out the exported function");
         FreeLibrary(vulkan);
