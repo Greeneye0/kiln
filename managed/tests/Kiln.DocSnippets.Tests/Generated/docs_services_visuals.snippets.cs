@@ -200,7 +200,7 @@ namespace DocSnippets.docs_services_visuals_7
 {
     public sealed partial class Snippet : Mod
     {
-#line 381 "docs/kiln/services/visuals.md"
+#line 398 "docs/kiln/services/visuals.md"
 private readonly Dictionary<EntityId, int> offers = [];
 
 private async Task Offer(EntityId player, ItemId treat)
@@ -220,7 +220,7 @@ namespace DocSnippets.docs_services_visuals_8
 {
     public sealed partial class Snippet : Mod
     {
-#line 411 "docs/kiln/services/visuals.md"
+#line 428 "docs/kiln/services/visuals.md"
 // Plates that swell and fall about once a second, together on every player's screen. Set once: nothing is sent while
 // they beat.
 private void Armoured(EntityId horse)

@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_services_playeranim_5
 {
-#line 215 "docs/kiln/services/playeranim.md"
+#line 226 "docs/kiln/services/playeranim.md"
 public sealed class Rodeo : Mod
 {
     private readonly Dictionary<EntityId, AnimationLease> _riders = new();
@@ -57,7 +57,7 @@ public sealed class Rodeo : Mod
 
 namespace DocSnippets.docs_services_playeranim_6
 {
-#line 306 "docs/kiln/services/playeranim.md"
+#line 317 "docs/kiln/services/playeranim.md"
 public sealed class Thrown : Mod
 {
     private readonly Dictionary<EntityId, AnimationLease> _down = new();
@@ -85,7 +85,7 @@ public sealed class Thrown : Mod
 
 namespace DocSnippets.docs_services_playeranim_7
 {
-#line 363 "docs/kiln/services/playeranim.md"
+#line 374 "docs/kiln/services/playeranim.md"
 public sealed class Bucking : Mod
 {
     public override void OnBoot(BootContext boot)

@@ -102,6 +102,21 @@ pub struct KilnVfxStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnVfxUsage {
+    pub size: u32,
+    pub effects: u32,
+    pub effects_max: u32,
+    pub effects_peak: u32,
+    pub instances: u32,
+    pub instances_max: u32,
+    pub instances_peak: u32,
+    pub simulating: u32,
+    pub simulating_max: u32,
+    pub simulating_peak: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnVfxApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnVfxStatus) -> KilnResult>,
@@ -123,4 +138,5 @@ pub struct KilnVfxApi {
     pub r#move: Option<unsafe extern "C" fn(KilnVfx, *const KilnVec3, *const f32) -> KilnResult>,
     pub get_param: Option<unsafe extern "C" fn(KilnVfx, u32, u32, *mut core::ffi::c_void, usize) -> KilnResult>,
     pub get_block: Option<unsafe extern "C" fn(KilnVfx, *mut u32) -> KilnResult>,
+    pub usage: Option<unsafe extern "C" fn(*mut KilnVfxUsage) -> KilnResult>,
 }

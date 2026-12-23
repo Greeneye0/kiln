@@ -11,7 +11,7 @@ namespace DocSnippets.docs_services_combat_9
     }
     public sealed partial class Snippet : Mod
     {
-#line 425 "docs/kiln/services/combat.md"
+#line 427 "docs/kiln/services/combat.md"
 [Subscribe]
 private void OnHurt(EntityHurtEvent e)
 {

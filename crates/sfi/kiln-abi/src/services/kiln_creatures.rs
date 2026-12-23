@@ -5,6 +5,7 @@ use crate::*;
 pub use super::kiln_spawn::*;
 pub type KilnCreatureListenerFn = Option<unsafe extern "C" fn(*const KilnCreatureEvent, u32, *mut core::ffi::c_void) -> u32>;
 pub type KilnRuleJobFn = Option<unsafe extern "C" fn(KilnEntity, u32, u32, *mut core::ffi::c_void) -> u32>;
+pub const KILN_ANIM_STATE_RESTART_SHOWN: u32 = 2;
 pub const KILN_ANIM_STATE_RETRIGGER: u32 = 1;
 pub const KILN_CF_COUNT: i32 = 15;
 pub const KILN_CF_DAMAGE: i32 = 10;
@@ -106,6 +107,9 @@ pub const KILN_RULE_WORK_ACTION: i32 = 1;
 pub const KILN_RULE_WORK_CONDITION: i32 = 2;
 pub const KILN_RULE_WORK_GONE: i32 = 4;
 pub const KILN_RULE_WORK_PICK: i32 = 3;
+pub const KILN_SCREEN_NUMBER_GAME: u32 = 1;
+pub const KILN_SCREEN_NUMBER_NONE: u32 = 0;
+pub const KILN_SCREEN_NUMBER_SHOWN: u32 = 2;
 pub const KILN_VILLAGER_BRAINS_ACTIVE: i32 = 3;
 pub const KILN_VILLAGER_BRAINS_FAILED: i32 = 4;
 pub const KILN_VILLAGER_BRAINS_OFF: i32 = 0;
@@ -376,6 +380,17 @@ pub struct KilnCreatureCalmResult {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnCreatureScreenGraph {
+    pub size: u32,
+    pub state_id: u32,
+    pub seconds: f32,
+    pub value: f32,
+    pub source: u32,
+    pub waiting: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnAnimStateStatus {
     pub size: u32,
     pub state: u32,
@@ -454,4 +469,7 @@ pub struct KilnCreaturesApi {
     pub graph_input_get: Option<unsafe extern "C" fn(KilnEntity, u32, *mut f32) -> KilnResult>,
     pub graph_state_get: Option<unsafe extern "C" fn(KilnEntity, *mut u32) -> KilnResult>,
     pub graph_of: Option<unsafe extern "C" fn(KilnEntity, *mut KilnGuid) -> KilnResult>,
+    pub graph_input_show: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, f32, *mut KilnStr) -> KilnResult>,
+    pub graph_input_hide: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32) -> KilnResult>,
+    pub graph_screen_get: Option<unsafe extern "C" fn(KilnEntity, u32, *mut KilnCreatureScreenGraph) -> KilnResult>,
 }
