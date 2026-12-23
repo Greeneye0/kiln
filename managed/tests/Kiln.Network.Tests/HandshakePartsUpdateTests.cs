@@ -42,6 +42,45 @@ public sealed partial class HandshakeLimitTests
     // ------------------------------------------------------------------------------------------------ a peer that never stops
 
     [Fact]
+    public void HELLO_after_HELLO_from_a_player_in_the_game_makes_one_big_WELCOME_a_second()
+    {
+        Clock();
+        var channels = BigPack();
+        var server = Connect(P, hosted: false);
+        Settle(P);
+        var before = Count(P, Wire.Type.Offer);
+        var hello = MarkedHello([.. channels.Take(100).Select(c => c.Name)]);
+        for (var i = 0; i < 50; i++) NetEngine.OnFrame(P, hello);
+        Assert.Equal(before + 1, Count(P, Wire.Type.Offer));
+        Assert.Equal(100, server.Channels.Count);  // what it said counts at once
+        for (var i = 0; i < 50; i++) NetEngine.OnFrame(P, hello);
+        ServerStep();
+        Assert.Equal(before + 1, Count(P, Wire.Type.Offer));  // the first is still on its way
+        Deliver(P);
+        ServerStep();
+        Assert.Equal(before + 1, Count(P, Wire.Type.Offer));  // and a second has not passed
+        _clock = _clock.AddSeconds(1);
+        ServerStep();
+        Assert.Equal(before + 2, Count(P, Wire.Type.Offer));  // the last HELLO is answered all the same
+        Settle(P);
+        Assert.Equal(before + 2, Count(P, Wire.Type.Offer));  // once
+        Assert.False(server.Parts.Open);
+        Assert.Equal(100, server.Channels.Count);
+    }
+
+    [Fact]
+    public void A_peer_judged_to_have_no_Kiln_gets_one_WELCOME_for_all_its_HELLOs_too()
+    {
+        Clock();
+        BigPack();
+        Join(P, MarkedHello());
+        NetEngine.ServerPeers().Single(p => p.Id == P).State = NetPeerState.Vanilla;  // its WELCOME took too long
+        for (var i = 0; i < 20; i++) NetEngine.OnFrame(P, MarkedHello());
+        var offers = _net.Sent.Where(s => s.Peer == P && TypeOf(s.Frame) == Wire.Type.Offer).Select(s => HandshakeParts.DecodeOffer(s.Frame).Id);
+        Assert.Single(offers.Distinct());
+    }
+
+    [Fact]
     public void Offering_again_late_in_a_join_holds_the_player_no_longer()
     {
         Clock();

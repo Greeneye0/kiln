@@ -203,13 +203,21 @@ internal static partial class NetEngine
                     NotWhole(parts, "its Kiln handshake did not arrive", "it did not take this server's Kiln handshake") + ": dropped");
                 parts.Drop();
             }
-            else if (parts.Open)
-            {
-                RetryParts(p, now);
-                continue;
-            }
+            else if (parts.Open) RetryParts(p, now);
+            if (p.State == NetPeerState.Ready && p.KickAt is null && parts.Unanswered is { } nonce && MayAnswer(parts, now) && Answer(p, nonce)) Reach(p);
             AfterParts(p);
         }
+    }
+
+    // A WELCOME is this server's whole pack: one is on its way at a time, and one goes a second. One in a single frame goes at once, as ever.
+    private static bool MayAnswer(HandshakeParts parts, DateTime now) => !parts.Out.ContainsKey(Wire.Type.Welcome) && now >= parts.NextAnswerAt;
+
+    /// <summary>The WELCOME for a joined client's new HELLO. True when it went in one frame; false when it goes in parts, and the routes to
+    /// what only it tells the client are set once the client has it.</summary>
+    private static bool Answer(NetPeer p, uint nonce)
+    {
+        p.Parts.Unanswered = null;
+        return SendWelcome(p, nonce, p.Warnings, delivered: () => Reach(p));
     }
 
     /// <summary>A joining peer whose handshake is on its way is not called a client without Kiln.</summary>

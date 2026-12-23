@@ -690,7 +690,7 @@ internal static partial class NetEngine
                 return;
             }
             parts.In = null;  // a newer HELLO, whole in its frame, supersedes one on its way
-            if (p.State == NetPeerState.Connecting && parts.Out.TryGetValue(Wire.Type.Welcome, out var waiting))
+            if (p.State != NetPeerState.Ready && parts.Out.TryGetValue(Wire.Type.Welcome, out var waiting))
             {
                 if (!waiting.Pulled) SendOffer(p, waiting);  // a retry while its WELCOME is on its way: it was decided
                 return;
@@ -723,7 +723,8 @@ internal static partial class NetEngine
             // fast path: a client that dropped it is refused, whatever modSync says (NetAdmission)
             if (RefusedByRequirement(p)) return;
             // the routes to what it has are set at once; to what only a WELCOME in parts tells it, when it has that
-            SendWelcome(p, hello.Nonce, p.Warnings, delivered: () => Reach(p));
+            if (MayAnswer(parts, PartsNow)) Answer(p, hello.Nonce);
+            else parts.Unanswered = hello.Nonce;
             Reannounced(p);
             return;
         }
@@ -1141,6 +1142,7 @@ internal static partial class NetEngine
         if (parts.TheyTake == true && differs && whole.Length <= HandshakeParts.MaxWhole)
         {
             var o = Offer(p, Wire.Type.Welcome, whole);
+            parts.NextAnswerAt = o.OfferedAt.AddSeconds(HandshakeParts.AnswerSeconds);
             o.Table = table;
             o.Done = delivered;
             HoldForParts(p);

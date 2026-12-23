@@ -34,6 +34,8 @@ internal sealed class HandshakeParts
     internal const double MaxSeconds = 20;
     /// <summary>A server starts to pull one new whole per peer in this time; a later offer's first Pull waits.</summary>
     internal const double IncomingSeconds = 1;
+    /// <summary>A server answers a joined peer's HELLOs with one WELCOME in parts in this time; the last HELLO's answer waits.</summary>
+    internal const double AnswerSeconds = 1;
 
     /// <summary>One whole this side offers.</summary>
     internal sealed class Outgoing(Wire.Type what, uint id, byte[] whole)
@@ -108,6 +110,9 @@ internal sealed class HandshakeParts
     /// <summary>The next plain HELLO is the shortened form of the whole it offered.</summary>
     public bool IgnorePlainHello;
     public DateTime NextIncomingAt;
+    /// <summary>When a joined peer's next HELLO is answered (<see cref="AnswerSeconds"/>), and the nonce of the one that waits for it.</summary>
+    public DateTime NextAnswerAt;
+    public uint? Unanswered;
     /// <summary>A newer channel table waits until the whole on its way is in.</summary>
     public bool TableQueued;
     /// <summary>The channels of the last WELCOME or table this side knows the peer to have (name and id).</summary>
