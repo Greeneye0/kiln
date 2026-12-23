@@ -288,6 +288,8 @@ inline Cast cast(const Grid& grid, Cache& cache, Source& source, int64_t now, co
                 const double mid = (lo + hi) / 2;
                 (touches(mid, false) ? hi : lo) = mid;
             }
+            // nearer places ask places of the shape that the first one found solid spared
+            if (field.failed() != Read::Loaded) return unseen(clear);
             out.answer = Answer::Hit;
             out.distance = lo;
             return out;

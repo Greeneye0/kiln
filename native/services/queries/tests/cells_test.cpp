@@ -201,6 +201,13 @@ void casts_say_what_they_could_not_see() {
     const Cast c = a.ball(0.5, 28, 10, 10, 40, 10, 10);
     CHECK(c.answer == Answer::NotLoaded);
     CHECK(c.distance > 2.5 && c.distance < 3.6);
+    // the last stretch before a wall is seen as well: a step at x 12 m, and nothing loaded above it (y 12 m, a block's edge)
+    Ask above;
+    above.world.at = [](int x, int, int) { return x >= 24 ? kBlock : kAir; };
+    above.world.unloaded = [](int x, int y, int) { return x >= 24 && y >= 24; };
+    const Cast last = above.box(0.25, 0.5, 0.25, 0, 10, 12, 10, 14, 12, 10);
+    CHECK(last.answer == Answer::NotLoaded);
+    NEAR(last.distance, 1.5, 1e-9);
     Ask broken;
     broken.world.broken = true;
     CHECK(broken.ball(0.5, 8, 10, 10, 14, 10, 10).answer == Answer::ReadFailed);
