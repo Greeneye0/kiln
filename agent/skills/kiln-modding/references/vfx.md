@@ -35,5 +35,5 @@ https://frostdev.io/kiln/wiki/status.
   refused (`Blocks.GetVfxRegistration(id)`).
 - A VFX block's `sound` is counted but not played yet. No fog, custom meshes or custom shaders yet.
 - Ground decals (since 1.0): `"decals": [{ "texture": "vfx/pool.png", "size": 1.6, "lifetime": 12, "fadeOut": 4 }]`, a PNG with alpha up to 4096 (`DecalBlock` in C#). Give one beside particles a
-  `lifetime`, or it ends with them. Play it at the feet's height. No game client has drawn one yet: say "needs a client check".
+  `lifetime`, or it ends with them. Play it at the feet's height. The grass under the painted part goes down by default (`"flattenGrass"`, 0 to 1; 0 keeps it). No game client has shown that yet: say "needs a client check".
 - From code, a play reaches only Kiln clients near it, and joiners don't see it (an effect with decals reaches them too). For what every player must see, attach it to data.

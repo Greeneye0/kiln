@@ -203,8 +203,10 @@ Vfx.PlayAt(pool, feet);   // on the server it reaches every Kiln client near it
 | `roughness`, `metallic` | how it takes light; blood is about 0.2 | 0.7, 0 |
 | `maxSlope` | degrees, 5 to 180: the slope from which a surface is left bare. The decal thins out before it (at 66 it is whole up to about 37). 180 paints every side | 66 |
 | `surfaces` | `terrain`, `buildings`, `roofs`, `props`, `characters`, `buildingDecorations`, `scatterDecorations`, `all` | all but `characters` |
+| `flattenGrass` | 0 to 1: how far the grass under the painted part of the image goes down, so it doesn't cover the decal. A pixel at least half opaque counts as painted. 0 leaves the grass alone | 1 |
 
 - **Which way it lies.** The image lies flat, its top along the effect's forward (+z) and its right along +x, not mirrored. Turn the effect (`Vfx.PlayAt` takes a rotation) to put it on a wall.
+- **Grass.** Grass would cover a decal in a meadow, so by default the grass under the painted part goes down while the decal is there, tall grass included, and comes back as it fades: a ring clears the ring, not its middle. `"flattenGrass": 0` keeps the grass.
 - **`Vfx.PlayOn` makes it follow the entity** (a ring under a player). A pool that should stay where someone fell takes `Vfx.PlayAt` at their position.
 - **Per play:** `color`, `size` and `brightness` apply as to particles; `size` and the effect's scale multiply width, length and depth. `age` starts the effect that many seconds into its life.
 - **How long.** With a `lifetime` the pool is gone after it, however long the rest of the effect lasts. Without one it lasts as long as the effect: a splash of particles ends in a second or two, and takes a pool without a lifetime with it, so give the pool one.
@@ -212,7 +214,7 @@ Vfx.PlayAt(pool, feet);   // on the server it reaches every Kiln client near it
 - **Several.** Each play is a decal of its own, and they blend. The newest is on top, above the game's own.
 - **One block may hold several decals**, and particles and a light beside them: the splash and the pool in one effect.
 - **Images.** Blocks that differ only in `color` share the image. About 1.4 MB of video memory for a 1,024 px image, 0.35 MB for 512 px, streamed as textures are.
-- **Turned off.** A player or server can put `"decals": false` in `kiln/config/vfx.json`, and Kiln turns decals off by itself on a game build that changed what they are written for. The rest of each effect still plays, a block with only decals isn't built, and `vfx.decals` says why.
+- **Turned off.** A player or server can put `"decals": false` in `kiln/config/vfx.json`, and Kiln turns decals off by itself on a game build that changed what they are written for. The rest of each effect still plays, a block with only decals isn't built, and `vfx.decals` says why. If a game build only changed what the grass part is written for, decals still draw, without the grass going down, and the log says so.
 
 ## Attach it
 A `Vfx` field takes what `Define` returned or a block's name. [blocks.md](blocks.md#vfx) has the table of what each field becomes.
