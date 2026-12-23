@@ -126,6 +126,28 @@ public sealed class ProtocolTests
         Assert.Equal(1000ul, rig.Client.ActiveLease);
     }
 
+    // 0.2.0-dev.33.28: an older Kiln's client refuses a whole request with a collision it does not know. The server leaves that
+    // part out for it, in an Apply and in an Update, and the follow camera works there as before.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_profile_that_comes_closer_reaches_an_older_client_without_that_part(bool older)
+    {
+        var rig = new Rig(clientCaps: older ? CameraWireAbi.RemoteParts & ~CameraWireAbi.CapLocalCloser : CameraWireAbi.RemoteParts);
+        rig.Bind();
+        var want = older ? Requests.Profile() : Requests.Closer();
+        Assert.Equal(!older, (rig.Server.ClientCaps & CameraWireAbi.CapLocalCloser) != 0);   // what Camera.GetCapabilities(Remote, player) tells the mod
+        rig.Submit(TransportOp.Apply, lease: 1000, request: Requests.Closer());
+        rig.Tick();
+        Assert.True(Last(rig).Ok);
+        Assert.True(want.SameAs(Assert.Single(rig.Endpoint.Started).Request));
+        rig.Advance(1000);
+        rig.Submit(TransportOp.Update, lease: 1000, revision: 2, request: Requests.Closer() with { Distance = 20 });
+        rig.Tick();
+        Assert.True(Last(rig).Ok);
+        Assert.True((want with { Distance = 20 }).SameAs(rig.Endpoint.Started[^1].Request));
+    }
+
     [Fact]
     public void A_request_larger_than_the_negotiated_body_is_refused_BodyTooLarge_before_sending()
     {

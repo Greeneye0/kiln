@@ -38,6 +38,7 @@
 #include <string>
 #include <vector>
 
+#include "closer.h"
 #include "follow_hold.h"
 #include "profile.h"
 #include "sampler.h"
@@ -131,6 +132,9 @@ public:
             if (sample_fault_epoch_.compare_exchange_strong(seen, epoch, std::memory_order_acq_rel)) return;
         }
     }
+    // Reading the client world's cells faulted in `epoch`: KILN_CAMERA_CAP_LOCAL_CLOSER is off for that world. Any thread.
+    void note_closer_fault(uint32_t epoch) { closer_fault_epoch_.store(epoch, std::memory_order_release); }
+    bool closer_faulted() const { return epoch_is(closer_fault_epoch_); }
     // A write or the capture faulted in this client world: no visual write until the next one. Any thread.
     bool faulted() const { return write_fault_.load(std::memory_order_acquire) || frames_->faulted(); }
 
@@ -163,7 +167,11 @@ public:
         refresh_user_ = user;
     }
 
+    // Where the terrain and the buildings round the camera are read (COLLISION_CLOSER). Setup only (before hooks run).
+    void set_voxels(VoxelSource* source) { closer_.set_source(source); }
+
     // ---- tests and the log ----
+    const VoxelField* voxels() const { return closer_.field(); }  // render path only
     struct Counters {
         uint64_t frames = 0, wrote_pose = 0, wrote_fov = 0, faults = 0;
     };
@@ -186,15 +194,19 @@ private:
         int64_t commit_ns = 0;  // its first frame
         View from;              // blend-in origin
         Hold from_hold;         //   and the target it moves along with
+        double from_held = 0;   //   and how much nearer than asked rock held it (metres)
         bool releasing = false;
         int64_t release_start_ns = 0;
         View release_from;
         Hold release_hold;
+        double release_held = 0;
     };
     struct Output {
         View view;
         bool pose = false, fov = false;  // which channels are written
         Hold hold;                       // the target of this frame's view
+        CloserCamera::Frame closer;      // what COLLISION_CLOSER did with it
+        double held = 0;                 //   and how much nearer than asked it is drawn (metres)
     };
     struct Report {
         enum Kind { Committed, Rejected, Ended, Released } kind = Committed;
@@ -210,6 +222,10 @@ private:
     Eval evaluate(Plan& p, Run& run, const View& natural, bool natural_had_override, const SampleSet& samples, int64_t now, Output* out,
                   uint32_t* code, uint32_t* end_reason);
     static bool safe(const Output& o);
+    bool epoch_is(const std::atomic<uint32_t>& fault) const {
+        const uint32_t e = fault.load(std::memory_order_acquire);
+        return e && e == frames_->epoch();
+    }
 
     // client side (lock held)
     void publish_mail();
@@ -223,6 +239,7 @@ private:
     LocalWorld* world_;
     std::atomic<uint64_t> serving_{0};
     std::atomic<uint32_t> sample_fault_epoch_{0};  // world epoch where sampling faulted (LOCAL_PROFILE off for it)
+    std::atomic<uint32_t> closer_fault_epoch_{0};  // the same for the world's cells (LOCAL_CLOSER off for it)
     std::atomic<bool> write_fault_{false};  // a guarded write faulted: no visual write for the rest of this world
 
     // client side
@@ -248,7 +265,9 @@ private:
     uint32_t last_epoch_ = 0;
     View last_out_;
     Hold last_hold_;                // the target last_out_ was drawn for, and where it was then
+    double last_held_ = 0;          // how much nearer than asked rock held it
     bool last_overridden_ = false;  // last frame's view was ours
+    CloserCamera closer_;
     SampleSet r_samples_{};
     std::atomic<uint64_t> c_frames_{0}, c_pose_{0}, c_fov_{0}, c_faults_{0};
     RefreshFn refresh_ = nullptr;

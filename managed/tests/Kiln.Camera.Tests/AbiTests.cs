@@ -17,10 +17,11 @@ public sealed unsafe class AbiTests
         Assert.Equal(56, sizeof(CameraNative.Key));
         Assert.Equal(52, sizeof(CameraNative.Profile));
         Assert.Equal(16, sizeof(CameraNative.Shake));
-        Assert.Equal(128, sizeof(CameraNative.Request));
+        Assert.Equal(16, sizeof(CameraNative.Closer));
+        Assert.Equal(144, sizeof(CameraNative.Request));
         Assert.Equal(72, sizeof(CameraNative.Result));
         Assert.Equal(72, sizeof(CameraNative.Change));
-        Assert.Equal(96, sizeof(CameraNative.Visual));
+        Assert.Equal(104, sizeof(CameraNative.Visual));
         Assert.Equal(88, sizeof(CameraNative.Table));
         Assert.Equal(32, sizeof(CameraNative.Transport));
         CameraNative.Request r = default;
@@ -31,16 +32,32 @@ public sealed unsafe class AbiTests
         Assert.Equal(100, (int)((byte*)&r.Shake - start));
         Assert.Equal(116, (int)((byte*)&r.KeyCount - start));
         Assert.Equal(120, (int)((byte*)&r.Keys - start));
+        Assert.Equal(128, (int)((byte*)&r.Closer - start));   // since 0.2.0-dev.33.28: after the released 128 bytes
         CameraNative.Result result = default;
         Assert.Equal(56, (int)((byte*)&result.Reason - (byte*)&result));
         CameraNative.Visual visual = default;
         Assert.Equal(80, (int)((byte*)&visual.FovRadians - (byte*)&visual));
+        Assert.Equal(96, (int)((byte*)&visual.HeldCloserMetres - (byte*)&visual));   // after the released 96 bytes
+    }
+
+    private static string Header()
+    {
+        var repo = typeof(AbiTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "KilnRepository").Value!;
+        return File.ReadAllText(Path.Combine(repo, "native", "core", "abi", "services", "kiln_camera.h"));
+    }
+
+    [Fact]
+    public void The_closer_defaults_are_the_headers()
+    {
+        float Of(string name) => float.Parse(Regex.Match(Header(), $@"#define\s+KILN_CAMERA_CLOSER_{name}\s+([\d.]+)[fu]").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        var c = new CameraCloser();
+        Assert.Equal((Of("BALL_METRES"), Of("LEAST_METRES"), Of("IN_MS"), Of("OUT_MS")),
+            (c.BallMetres, c.LeastMetres, (float)c.In.TotalMilliseconds, (float)c.Out.TotalMilliseconds));
     }
 
     private static Dictionary<string, long> HeaderValues()
     {
-        var repo = typeof(AbiTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "KilnRepository").Value!;
-        var text = File.ReadAllText(Path.Combine(repo, "native", "core", "abi", "services", "kiln_camera.h"));
+        var text = Header();
         var values = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (Match m in Regex.Matches(text, @"\bKILN_CAMERA_(\w+)\s*=\s*(\d+)")) values[m.Groups[1].Value] = long.Parse(m.Groups[2].Value);
         foreach (Match m in Regex.Matches(text, @"#define\s+KILN_CAMERA_(CAP_\w+)\s+\(UINT64_C\(1\)\s*<<\s*(\d+)\)")) values[m.Groups[1].Value] = 1L << int.Parse(m.Groups[2].Value);
@@ -80,6 +97,7 @@ public sealed unsafe class AbiTests
         Assert.Equal(h["CAP_RENDERED_SNAPSHOT"], (long)CameraCapability.RenderedSnapshot);
         Assert.Equal(h["CAP_REMOTE"], (long)CameraCapability.Remote);
         Assert.Equal(h["CAP_RESOURCE_PROFILE"], (long)CameraCapability.ResourceProfile);
+        Assert.Equal(h["CAP_LOCAL_CLOSER"], (long)CameraCapability.LocalCloser);
         Assert.Equal((h["SERVER_MODE"], h["LOCAL_VISUAL"], h["REMOTE_VISUAL"]), ((long)CameraEndpoint.ServerMode, (long)CameraEndpoint.Local, (long)CameraEndpoint.Remote));
         Assert.Equal((h["VISUAL_ONLY"], h["STOCK_MODE"], h["AIM_TOO"]), ((long)CameraInputPolicy.VisualOnly, (long)CameraInputPolicy.StockMode, (long)CameraInputPolicy.AimToo));
         Assert.Equal((h["FREE_ORBIT"], h["FOLLOW_HEADING"], h["FIXED_WORLD"]),
@@ -88,7 +106,8 @@ public sealed unsafe class AbiTests
             ((long)CameraTransitionOverride.None, (long)CameraTransitionOverride.BlinkLerpSpeed, (long)CameraTransitionOverride.CameraTransitionLerpSpeed));
         Assert.Equal((h["PRESERVE_TIMELINE"], h["RESTART_TIMELINE"]), ((long)CameraUpdateTiming.Preserve, (long)CameraUpdateTiming.Restart));
         Assert.Equal((h["APPLIED"], h["UPDATED"], h["ENDED"]), ((long)CameraChangeKind.Applied, (long)CameraChangeKind.Updated, (long)CameraChangeKind.Ended));
-        Assert.Equal(h["COLLISION_NONE"], (long)CameraCollisionPolicy.None);
+        Assert.Equal((h["COLLISION_NONE"], h["COLLISION_CLOSER"]), ((long)CameraCollisionPolicy.None, (long)CameraCollisionPolicy.Closer));
+        Assert.Equal(((long)CameraNative.CollisionNone, (long)CameraNative.CollisionCloser), ((long)CameraCollisionPolicy.None, (long)CameraCollisionPolicy.Closer));
         Assert.Equal((h["MODE"], h["PATH"], h["PROFILE"], h["SHAKE"], h["LENS"]),
             ((long)CameraNative.PartMode, (long)CameraNative.PartPath, (long)CameraNative.PartProfile, (long)CameraNative.PartShake, (long)CameraNative.PartLens));
         Assert.Equal((h["LENS_NONE"], h["LENS_CONSTANT"], h["LENS_KEYS"]), ((long)CameraNative.LensNone, (long)CameraNative.LensConstant, (long)CameraNative.LensKeys));

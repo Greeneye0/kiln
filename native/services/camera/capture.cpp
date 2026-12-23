@@ -234,6 +234,7 @@ void Frames::capture(const Renderer& r) {
     std::memcpy(&pose, raw, sizeof pose);
     const uint64_t frame = frames_.fetch_add(1, std::memory_order_acq_rel) + 1;
     const Expected& e = p.expected;
+    float held = 0;
     if (e.gen) {
         // what the selection wrote is what this frame shows, or something after us changed it
         bool same = read;
@@ -243,6 +244,7 @@ void Frames::capture(const Renderer& r) {
         }
         if (same && (e.wrote & kWroteFov)) same = std::fabs(lens[3] - e.fov) <= 1e-5f;
         push_outcome(e.gen, frame, same);
+        if (same) held = e.held;
     }
     if (!read) {
         if (fault) faulted_.store(true, std::memory_order_release);  // and no snapshot of this world any more
@@ -269,6 +271,7 @@ void Frames::capture(const Renderer& r) {
     s.near_plane = lens[1];
     s.far_plane = lens[2];
     s.fov = lens[3];
+    s.held = held;
     // an old frame that was in flight when the world stopped cannot publish as live
     if (epoch_.load(std::memory_order_acquire) != epoch) return;
     store_.publish(s);
@@ -277,8 +280,10 @@ void Frames::capture(const Renderer& r) {
 // ---- the read -----------------------------------------------------------------------------------------------------------
 
 uint32_t Frames::get_visual(KilnCameraVisual* out) const {
+    // a caller older than a field has no room for it: nothing is written past its size
     const uint32_t size = out->size;
-    std::memset(out, 0, sizeof *out);
+    const bool has_held = size >= offsetof(KilnCameraVisual, held_closer_metres) + sizeof out->held_closer_metres;
+    std::memset(out, 0, size < sizeof *out ? size : sizeof *out);
     out->size = size;
     Snapshot s;
     if (!store_.try_read(&s)) return KILN_CAMERA_REASON_SNAPSHOT_BUSY;
@@ -301,6 +306,7 @@ uint32_t Frames::get_visual(KilnCameraVisual* out) const {
     out->aspect = s.aspect;
     out->near_plane = s.near_plane;
     out->far_plane = s.far_plane;
+    if (has_held) out->held_closer_metres = s.held;
     return 0;
 }
 

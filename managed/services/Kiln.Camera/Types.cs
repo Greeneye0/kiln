@@ -37,6 +37,11 @@ public enum CameraCapability : ulong
     Remote = 1 << 6,
     /// <summary><c>camera.resource_profile</c>: reserved; never set.</summary>
     ResourceProfile = 1 << 7,
+    /// <summary><c>camera.local_closer</c>: a follow profile that stays out of terrain and buildings
+    /// (<see cref="CameraCollisionPolicy.Closer"/>). Without it the profile works as with
+    /// <see cref="CameraCollisionPolicy.None"/>. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    LocalCloser = 1 << 9,
 }
 
 /// <summary>What a request may touch besides the picture.</summary>
@@ -61,11 +66,18 @@ public enum CameraRotationMode
     FixedWorld = 2,
 }
 
-/// <summary>Camera collision. This version has none: an authored view can clip terrain and buildings.</summary>
+/// <summary>What a follow profile's camera does with terrain and buildings in its way.</summary>
 public enum CameraCollisionPolicy
 {
     /// <summary>No collision: the camera goes where the request puts it, through terrain and buildings.</summary>
     None = 0,
+    /// <summary>The camera never stands in terrain or a building: where it is tight it comes closer to the point it turns
+    /// around, and goes back softly when there is room (<see cref="CameraProfile.Closer"/> has the numbers). Water,
+    /// creatures and players are never in the way. A client that cannot do it (no
+    /// <see cref="CameraCapability.LocalCloser"/>, e.g. a Kiln before 0.2.0-dev.33.28) shows the profile as with
+    /// <see cref="None"/>. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    Closer = 1,
 }
 
 /// <summary>How the game moves into a locked stock mode.</summary>
@@ -169,7 +181,7 @@ public enum CameraReason
     StaleWorld = 12,
     /// <summary>A <see cref="CameraUpdateTiming.Preserve"/> update of a lease that has no time left.</summary>
     ExpiredUpdate = 13,
-    /// <summary>Reserved for camera collision, which this version does not have.</summary>
+    /// <summary>Reserved: camera collision never refuses a request (<see cref="CameraCollisionPolicy"/>).</summary>
     Collision = 14,
     /// <summary>The player's client did not answer within 3 seconds; see <see cref="CameraResult.MayHaveApplied"/>.</summary>
     TransportTimeout = 15,
@@ -242,8 +254,26 @@ public sealed record CameraKey(TimeSpan At, CameraPose Pose, float? FieldOfViewD
 /// the player).</param>
 public sealed record CameraPath(IReadOnlyList<CameraKey> Keys);
 
-/// <summary>A camera that follows an entity at a fixed distance. It has no collision: it can clip terrain and
-/// buildings.</summary>
+/// <summary>How a <see cref="CameraCollisionPolicy.Closer"/> camera keeps clear of terrain and buildings. A ball goes from
+/// the point the camera turns around toward the camera's place, and the camera stops where the ball touches. Any finite
+/// number of 0 or more is taken. Since 0.2.0-dev.33.28.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+public sealed record CameraCloser
+{
+    /// <summary>The ball's radius in metres: how far the camera stays from rock. 0.3 m unless set.</summary>
+    public float BallMetres { get; init; } = 0.3f;
+    /// <summary>The camera does not come nearer to the point it turns around than this, in metres, unless its place at that
+    /// distance is in rock too. 1.5 m unless set.</summary>
+    public float LeastMetres { get; init; } = 1.5f;
+    /// <summary>How long coming closer takes, in whole milliseconds; a camera that would stand in rock meanwhile is out of it
+    /// in the same frame. 50 ms unless set.</summary>
+    public TimeSpan In { get; init; } = TimeSpan.FromMilliseconds(50);
+    /// <summary>How long going back takes once there is room, in whole milliseconds; it starts and ends softly. 600 ms unless
+    /// set.</summary>
+    public TimeSpan Out { get; init; } = TimeSpan.FromMilliseconds(600);
+}
+
+/// <summary>A camera that follows an entity at a fixed distance.</summary>
 /// <param name="Follow">The entity to follow; <see cref="EntityId.None"/>: the local player.</param>
 /// <param name="Distance">Metres from the pivot to the camera, 0 or more. Not added to the game's own distance, and
 /// not scaled with the target.</param>
@@ -251,13 +281,19 @@ public sealed record CameraPath(IReadOnlyList<CameraKey> Keys);
 /// <param name="OffsetWorldY">The pivot's offset straight up, metres.</param>
 /// <param name="RotationMode">Where the orientation comes from.</param>
 /// <param name="Rotation">See <see cref="CameraRotationMode"/>; null is identity.</param>
-/// <param name="Collision">Only <see cref="CameraCollisionPolicy.None"/>.</param>
+/// <param name="Collision"><see cref="CameraCollisionPolicy.None"/>: through terrain and buildings;
+/// <see cref="CameraCollisionPolicy.Closer"/>: it comes closer instead.</param>
 public sealed record CameraProfile(EntityId Follow, float Distance, Vector3 OffsetLocal,
     float OffsetWorldY = 0, CameraRotationMode RotationMode = CameraRotationMode.FreeOrbit,
     Quaternion? Rotation = null, CameraCollisionPolicy Collision = CameraCollisionPolicy.None)
 {
     /// <summary>Whether the profile fixes the orientation (any mode but <see cref="CameraRotationMode.FreeOrbit"/>).</summary>
     public bool LockRotation => RotationMode != CameraRotationMode.FreeOrbit;
+
+    /// <summary>The numbers of <see cref="CameraCollisionPolicy.Closer"/>; null: its defaults. Only together with that
+    /// policy. Since 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public CameraCloser? Closer { get; init; }
 }
 
 /// <summary>A shake that moves the camera without turning it. Equal seeds give equal shakes.</summary>
@@ -335,7 +371,14 @@ public sealed record CameraChange(CameraLease Lease, ulong Revision, CameraChang
 /// <param name="Age">How old the snapshot was when it was read; never above 250 ms.</param>
 public sealed partial record CameraVisualSnapshot(CameraPose Pose, float FieldOfViewDegrees,
     float AspectRatio, float NearPlane, float FarPlane, ulong Frame,
-    ulong TargetSampleStep, uint SessionGeneration, TimeSpan Age);
+    ulong TargetSampleStep, uint SessionGeneration, TimeSpan Age)
+{
+    /// <summary>How many metres nearer than its profile asks terrain or a building held a
+    /// <see cref="CameraCollisionPolicy.Closer"/> camera in this frame; 0: it stood where it was asked to. Since
+    /// 0.2.0-dev.33.28.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    public float HeldCloserMetres { get; init; }
+}
 
 /// <summary>A world point on the screen.</summary>
 /// <param name="WithinDepth">Past the near plane and at or before the far plane.</param>

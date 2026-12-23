@@ -46,7 +46,7 @@ public sealed unsafe class CameraFakeTests
     [Fact]
     public void TheTableIsTheHeadersV1()
     {
-        Assert.Equal(128, sizeof(CameraAbi.Request));
+        Assert.Equal(144, sizeof(CameraAbi.Request));
         Assert.Equal(72, sizeof(CameraAbi.Result));
         Assert.Equal(72, sizeof(CameraAbi.Change));
         Assert.Equal(88, sizeof(CameraAbi.Table));

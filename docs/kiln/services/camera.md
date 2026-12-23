@@ -193,8 +193,9 @@ aim, the game's camera object and every component stay as they are, so movement,
 change. A request is `Ok` (`ClientFrame`) only after a frame showed it; the native completion names that frame,
 and the managed result identifies its lease and confirmed revision. When something
 after Kiln changes the frame (another camera writer), the request ends with `FrameFault` and `MayHaveApplied`; with
-no confirming frame within 1 s it is `NoCameraFrame` (`MayHaveApplied` when one may have been drawn). There is no
-collision: an authored camera can clip terrain and buildings.
+no confirming frame within 1 s it is `NoCameraFrame` (`MayHaveApplied` when one may have been drawn). An
+authored camera can clip terrain and buildings, except a follow profile that asks to
+[come closer](#a-follow-camera-that-stays-out-of-rock-closer) instead.
 
 Times run on the process's monotonic clock (pausing the simulation does not pause them). T0 is the first frame that
 showed the lease; it ends at T0 + `Duration` and the next frame is the game's own. Path keys: positions in straight
@@ -215,8 +216,47 @@ transform after the simulation step; only when that read fails does it use the c
 client step. It never extrapolates. A target the client world does not have is refused `TargetUnavailable` (so is a
 heading camera whose target points straight up or down on its first frame); one that disappears later ends the lease
 `TargetLost`, one with neither a frame's read nor a step's copy for 250 ms `SafetyRejected`.
+While a follow camera blends in or out, what it blends from or to moves along with its target (since
+0.2.0-dev.33.28): a camera behind a target at 45 m/s starts at its distance and stays there. The blend starts from where
+the last picture stood relative to the target, so nothing jumps; a target that is gone leaves the view where it was.
+
 A `Shake` moves the camera without turning it, in the camera's own axes, never further than `AmplitudeMetres`; equal
 seeds give equal shakes whatever the frame rate, `Falloff` fades it over the duration's last part, and `End` stops it.
+
+### A follow camera that stays out of rock: Closer
+
+Since 0.2.0-dev.33.28 (experimental, `KILNX038`), a profile with `Collision = CameraCollisionPolicy.Closer` never stands
+in terrain or a building. Where it is tight, the camera comes closer to the point it turns around (the pivot: the
+target plus the two offsets) along the line of sight, and goes back when there is room. It works in all three rotation
+modes, with `Camera.SetLocal` and, from a server, with `Camera.Set`: the player's own client looks at its own terrain in
+every frame.
+
+```csharp
+var profile = new CameraProfile(horse, Distance: 8, OffsetLocal: Vector3.Zero, OffsetWorldY: 2,
+    Collision: CameraCollisionPolicy.Closer)
+{
+    // the numbers below are the defaults: leave Closer out to get them
+    Closer = new CameraCloser { BallMetres = 0.3f, LeastMetres = 1.5f, In = TimeSpan.FromMilliseconds(50), Out = TimeSpan.FromMilliseconds(600) },
+};
+var result = await Camera.Set(rider, new CameraOverride(Profile: profile, Duration: TimeSpan.FromSeconds(120)));
+```
+
+- **How it looks.** A ball of `BallMetres` goes from the pivot toward the camera's place, and the camera stops where the
+  ball touches. It comes closer within `In`; when it would stand in rock before that, it is out of it in the same frame.
+  It goes back within `Out`, starting and ending softly. A pole that passes between target and camera pulls the camera in
+  for as long as it is there.
+- **`LeastMetres`** keeps the camera from sitting in the target's neck: behind a thin obstacle it stays at that distance
+  even though the obstacle is then in the view. It gives way when the place at that distance is in rock too.
+- **The pivot in rock** (a roof right over the rider's head): the pivot comes down from there to the nearest clear place
+  on the way to the target, and the camera is held from that one.
+- **What is in the way:** terrain and building blocks. Not in the way: water, creatures, riders, players, and props
+  (trees, doors, furniture). Ground the client has not loaded yet is not in the way either.
+- **A target all in rock** gets the camera where the profile puts it: there is no clear place to hold it at.
+- **What it does right now:** `Camera.GetVisual().Snapshot.HeldCloserMetres` is how many metres nearer than asked the
+  camera of that frame stands; 0 when nothing holds it.
+- **A client that cannot do it** (a Kiln before 0.2.0-dev.33.28, or the row `camera.local_closer` is off) shows the
+  profile as with `CameraCollisionPolicy.None`, and the request is `Ok`. `Camera.GetCapabilities(CameraEndpoint.Remote,
+  player)` has `CameraCapability.LocalCloser` when this player's game does it.
 
 Limits: there is no distance from the player. A key or a camera position Kiln derives may be anywhere inside the world
 bound, ±1,000,000 m on each axis. A path, a shake and a lens read no position of the player and run on the clock alone,
@@ -319,7 +359,8 @@ refusal: nothing changes on that client, and a refused `Update` keeps the lease 
 does not tell the two versions apart.
 A path has 1–256 keys, first at 0, strictly increasing whole-millisecond times no later than its duration. Every key
 has a lens or none does; keyed lenses cannot combine with a standalone lens. Blends are nonnegative whole
-milliseconds with In + Out ≤ Duration. Collision is explicitly `None` in v1; rotational shake, splines, looping and
+milliseconds with In + Out ≤ Duration. A `CameraCloser`'s metres are any finite value of 0 or more and its times whole
+milliseconds of 0 or more; it is refused without `Collision: Closer`. Rotational shake, splines, looping and
 `AimToo` are not implemented (`AimToo` refuses `InputPolicyUnsupported`).
 
 `request.ToJson()` / `CameraOverride.FromJson(...)` use camelCase properties, exact enum names, integer milliseconds, `[x,y,z]`
@@ -364,7 +405,8 @@ var request = new CameraOverride(Profile: profile, Lens: new CameraLens(60),
 
 Pass the current total uniform scale relative to the authored body. Rebuild the profile when that scale changes. The pivot
 offset and distance are already absolute metres. The camera follows the target's interpolated position each frame and
-falls back to the last completed client step only when that read fails. The orbit has no terrain collision. Submit the request using `Camera.SetLocal` on the client world's step or `Camera.Set` on the server
+falls back to the last completed client step only when that read fails. The orbit has no terrain collision unless
+the caller adds it (`profile with { Collision = CameraCollisionPolicy.Closer }`). Submit the request using `Camera.SetLocal` on the client world's step or `Camera.Set` on the server
 for the joined player's Kiln client. `Camera.End` blends back to the game's live view. Target loss ends the lease and
 hands the view back immediately.
 
