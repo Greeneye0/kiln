@@ -301,7 +301,7 @@ fn a_vfx_blocks_numbers_are_parameters() {
     let r = lint(r#"{ "number8": 1 }"#);
     let found = codes_of(&r, "KL321");
     assert_eq!(found.len(), 1, "{}", r.to_text());
-    assert!(found[0].2.ends_with("it has color, size, speed, brightness, count and number0 to number7"), "{}", found[0].2);
+    assert!(found[0].2.ends_with("it has color, size, speed, brightness, count, age and number0 to number7"), "{}", found[0].2);
 }
 
 /// KL326: a hook module of ABI 2 (its hook reads what 0.2.0-dev.33.28 added) while the manifest lets an older Kiln load the mod.

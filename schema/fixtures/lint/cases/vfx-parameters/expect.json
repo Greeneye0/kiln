@@ -47,7 +47,7 @@
       "col": 56,
       "file": "blocks/fx.json",
       "line": 12,
-      "message": "\"spark\" is a VFX block, which has no parameter \"radius\" (Kiln.Blocks refuses it); it has color, size, speed, brightness, count, age",
+      "message": "\"spark\" is a VFX block, which has no parameter \"radius\" (Kiln.Blocks refuses it); it has color, size, speed, brightness, count, age and number0 to number7",
       "severity": "error"
     },
     {
