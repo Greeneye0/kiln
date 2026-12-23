@@ -98,8 +98,9 @@ label.k-st-name { cursor: pointer; }
 .k-st-p { margin: 0 0 6px; }
 .k-st-p:last-child { margin-bottom: 0; }
 .k-st-ctl { display: flex; align-items: center; gap: 10px; justify-self: end; min-width: 0; }
-/* a dropdown is as wide as its longest option in the launcher's language, from 230 px up to 360 px */
-.k-st-ctl .k-select { width: auto; min-width: 230px; max-width: 360px; }
+/* a dropdown is as wide as its longest option in the launcher's language, from 230 px up to 360 px (22.5em: more with
+   larger text); no width of its own on the element, it would hold the dropdown back */
+.k-st-ctl .k-select { width: auto; min-width: 230px; max-width: 22.5em; }
 /* Hearth Dusk: room for a whole English option ("Same as the game (default)"): 288 px from a 1108 px window up, 266 px
    at 1024 (33.12 R4); the chevron keeps its own 28 px */
 :root[data-look="new"] .k-st-ctl .k-select { min-width: clamp(240px, 26vw, 288px); padding-right: 28px; }
@@ -118,7 +119,7 @@ label.k-st-name { cursor: pointer; }
 /* a kiln.json dropdown's column grows with its options (the game-build question is long in several languages), and an
    upscaler download's name takes a second line rather than losing its end */
 .k-st-body .k-sform-row:has(select.k-select) { grid-template-columns: minmax(0, 1fr) minmax(300px, max-content); }
-.k-st-body .k-sform-control select.k-select { max-width: 400px; }
+.k-st-body .k-sform-control select.k-select { max-width: 25em; }
 .k-st-body .k-upscaler-name { white-space: normal; overflow: visible; }
 
 /* a search's hit: where it lives, and "Open in <section>" */

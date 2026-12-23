@@ -66,7 +66,7 @@ function GamesGroup() {
         )} />
       {v && (
         <SettingRow id="defaultGame" htmlFor="st-game"
-          control={<Select id="st-game" value={v.defaultGameId ?? ""} onChange={(id) => set({ defaultGameId: id || null })} style={{ width: 230 }}
+          control={<Select id="st-game" value={v.defaultGameId ?? ""} onChange={(id) => set({ defaultGameId: id || null })}
             options={[{ value: "", label: t("settings.launcher.firstFound") }, ...games.filter((g) => g.kind === "client").map((g) => ({ value: g.id, label: g.path.split(/[\\/]/).pop() ?? g.id }))]} />} />
       )}
       {v && (
