@@ -1353,6 +1353,11 @@ void one_start(const std::string& dir) {
     const json rep = json::parse(files.report);
     check(json::parse(r.schema_json())["bootSync"] == rep["bootSync"], "small native schema query carries the fingerprint without report-size limits");
     check(json::parse(r.schema_json())["registries"]["items"]["fields"]["maxStack"]["joinedClient"] == "worldLoad", "native schema exposes the joined-client marker");
+    {
+        const json regs = json::parse(r.schema_json())["registries"];
+        for (const auto& g : gen::kRegistries)
+            check(regs[g.name].contains("experimental") == g.experimental, std::string("the native schema calls ") + g.name + " experimental only while its schema is");
+    }
     check(rep["phase"] == "start" && rep["orderSource"] == "folders" && rep["regmap"]["verified"] == true, "registry.json: phase, order source, the verified record");
     check(rep["order"].size() == 2 && rep["order"][0]["mod"] == "bigmod" && rep["order"][1]["mod"] == "late", "the order: the mod folders' (late after bigmod)");
     const std::string text = rep.dump();  // compact: the file itself is indented
