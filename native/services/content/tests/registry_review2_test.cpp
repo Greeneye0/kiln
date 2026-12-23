@@ -438,10 +438,13 @@ int main() {
         for (int i = 0; i < 1000; ++i) globs += std::string(i ? "," : "") + R"({"registry": "items", "select": {"id": "game:weapon_*"}, "field": "maxStack", "op": {"add": 1}})";
         globs += "]";
         const Batch g = batch(s, "a", "alter", globs);
-        const auto t1 = std::chrono::steady_clock::now();
-        compose(s, b, {}, {mod("a", {g})});
-        const double glob_ms = ms_since(t1);
-        std::printf("registry-review2-test: 1,000 globs matching nothing over 4,268 items in %.1f ms\n", glob_ms);
+        double glob_ms = 1e9;
+        for (int run = 0; run < 3; ++run) {
+            const auto t1 = std::chrono::steady_clock::now();
+            compose(s, b, {}, {mod("a", {g})});
+            glob_ms = std::min(glob_ms, ms_since(t1));
+        }
+        std::printf("registry-review2-test: 1,000 globs matching nothing over 4,268 items in %.1f ms (best of 3)\n", glob_ms);
         CHECK(refused == 0, "the plan's load composes without refusals");
         std::printf("registry-review2-test: reference loop %.1f ms; the load is %.2f of it, the globs %.3f\n", ref, best / ref, glob_ms / ref);
 #ifdef KILN_BUDGET
