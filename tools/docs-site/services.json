@@ -2073,11 +2073,11 @@
         },
         {
           "name": "time.speed",
-          "members": 2
+          "members": 3
         },
         {
           "name": "time.weather_choose",
-          "members": 5
+          "members": 6
         }
       ],
       "samples": [
