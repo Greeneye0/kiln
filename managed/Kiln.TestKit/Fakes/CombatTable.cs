@@ -72,6 +72,7 @@ internal static unsafe class CombatAbi
         public float FallDistance, FallFraction;
         public byte PushBack, Cause, R2, R3;
         public uint ProgramId;
+        public uint MaterialA, MaterialB;  // 0.2.0-dev.33.28: what hit, what was hit
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -336,6 +337,7 @@ internal sealed unsafe class CombatFake
         public uint State = CombatAbi.Queued;
         public ulong Settled;
         public int Before = -1, After = -1;
+        public uint MaterialA, MaterialB;
         public bool Killing, Modified, WasHeld;
     }
 
@@ -639,6 +641,7 @@ internal sealed unsafe class CombatFake
                     hp?.Max ?? -1, h.Origin, h.Id, h.ImpactId);
                 e.Lethal = !heal && hp is not null && amount >= hp.Current ? (byte)1 : (byte)0;
                 e.Reaction = h.Reaction;
+                (e.MaterialA, e.MaterialB) = (h.MaterialA, h.MaterialB);
                 batch.Add(e);
             }
         }
@@ -670,6 +673,7 @@ internal sealed unsafe class CombatFake
                     h.Modified = true;
                     _modified++;
                 }
+                (h.MaterialA, h.MaterialB) = (e.MaterialA, e.MaterialB);
                 h.State = CombatAbi.Queued;
                 _released++;
                 _queue.Add(h);
@@ -701,6 +705,7 @@ internal sealed unsafe class CombatFake
             var e = NewEvent(CombatAbi.Damaged, h.Target, h.Attacker, h.Source, h.Before - h.After, h.Before, h.After, hp.Max, h.Origin, h.Id, h.ImpactId);
             e.HitFlags = (h.Killing ? CombatAbi.HitFlagKillingBlow : 0) | (amount < 0 ? CombatAbi.HitFlagHealing : 0);
             e.Reaction = h.Reaction;
+            (e.MaterialA, e.MaterialB) = (h.MaterialA, h.MaterialB);
             _events.Add(e);
             if (h.Killing) _dying[h.Target] = (h.Attacker, h.Source, h.Origin);  // the killing blow's credit
         }

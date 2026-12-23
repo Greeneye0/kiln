@@ -199,12 +199,38 @@ public sealed class CombatFakeTests
     [Fact]
     public void TheTableMirrorsTheHeaderAsTheServiceReadsIt()
     {
-        Assert.Equal((16, 32, 24, 144, 88), (Unsafe.SizeOf<CombatAbi.Health>(), Unsafe.SizeOf<CombatAbi.DamageRequest>(), Unsafe.SizeOf<CombatAbi.HitStatus>(),
+        Assert.Equal((16, 32, 24, 152, 88), (Unsafe.SizeOf<CombatAbi.Health>(), Unsafe.SizeOf<CombatAbi.DamageRequest>(), Unsafe.SizeOf<CombatAbi.HitStatus>(),
             Unsafe.SizeOf<CombatAbi.Event>(), Unsafe.SizeOf<CombatAbi.Table>()));
         var native = typeof(Combat).Assembly.GetType("Kiln.CombatNative", true)!;
         foreach (var (mine, theirs) in new[] { (typeof(CombatAbi.Health), "Health"), (typeof(CombatAbi.DamageRequest), "DamageRequest"),
                      (typeof(CombatAbi.HitStatus), "HitStatus"), (typeof(CombatAbi.Event), "Event"), (typeof(CombatAbi.Status), "Status"), (typeof(CombatAbi.Table), "Table") })
             Assert.Equal(SizeOf(mine), Mirror.Size(native, theirs));
+    }
+
+    [Fact]
+    public void TheMaterialAHandlerGivesAHitIsTheOneTheAppliedHitHas()
+    {
+        using var kiln = new KilnHarness();
+        var wolf = kiln.Entities.Create(new WorldPosition(4, 0, 0));
+        kiln.Combat.SetHealth(wolf, 100, 100);
+        kiln.Step(2);
+        HitMaterial? before = HitMaterial.PlateArmour, after = null, source = HitMaterial.PlateArmour;
+        IDisposable? hurt = null, damaged = null;
+        kiln.Run(() =>
+        {
+            hurt = Events.On<EntityHurtEvent>(e => { before = e.TargetMaterial; e.TargetMaterial = HitMaterial.PlateArmour; });
+            damaged = Events.On<EntityDamagedEvent>(e => (after, source) = (e.TargetMaterial, e.SourceMaterial));
+        });
+        try
+        {
+            kiln.Step();  // the handlers' interest reached kiln.combat
+            kiln.Combat.Hit(wolf, 35);
+            kiln.Step(2);
+            Assert.Null(before);  // the kit's hits say none of their own
+            Assert.Equal(HitMaterial.PlateArmour, after);
+            Assert.Null(source);
+        }
+        finally { hurt?.Dispose(); damaged?.Dispose(); }
     }
 
     [Fact]
