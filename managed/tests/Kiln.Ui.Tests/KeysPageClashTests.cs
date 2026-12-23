@@ -2337,7 +2337,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     [InlineData("de", "Geteilt mit Hearth & Home: Open ledger", "Geteilt mit Hearth & Home: Open ledger (+2 weitere)")]
     [InlineData("es", "Compartida con Hearth & Home: Open ledger", "Compartida con Hearth & Home: Open ledger (+2 más)")]
     [InlineData("fr", "Partagée avec Hearth & Home\u00a0: Open ledger", "Partagée avec Hearth & Home\u00a0: Open ledger (+2 de plus)")]
-    [InlineData("it", "Condivisa con Hearth & Home: Open ledger", "Condivisa con Hearth & Home: Open ledger (+altre 2)")]
+    [InlineData("it", "Condivisa con Hearth & Home: Open ledger", "Condivisa con Hearth & Home: Open ledger (+2 altre)")]
     [InlineData("ja", "Hearth & Home と共有: Open ledger", "Hearth & Home と共有: Open ledger（+2 件）")]
     [InlineData("ko", "함께 사용 중: Hearth & Home: Open ledger", "함께 사용 중: Hearth & Home: Open ledger (+2개 더)")]
     [InlineData("pl", "Wspólne z Hearth & Home: Open ledger", "Wspólne z Hearth & Home: Open ledger (+jeszcze 2)")]
