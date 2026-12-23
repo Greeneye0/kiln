@@ -310,6 +310,11 @@ in either order:
   instruction took with it. The start is declined, `greeneye-loader.log` says `<mod>: cannot redirect the call at
   +0x...: <why>`, and for a Kiln hook `kiln.log` names it.
 - `find` and `read` keep giving the file's bytes there.
+- **What Kiln's handlers see** is the call as the game made it, before the mod's detour. A detour that changes the
+  arguments is not seen by them: when a mod moves the game's item tooltip in that call, Kiln's marks on items still step
+  aside for the place the game had chosen. A Kiln handler that sends the game past the call skips the mod's detour too.
+- **Exceptions:** the detour should catch what it raises, or what the function it calls on raises. Between the detour and
+  the game function that made the call lies Kiln's own code without unwind data, as under any Kiln hook on a call.
 
 ## Kiln C# additions
 

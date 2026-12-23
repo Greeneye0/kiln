@@ -150,8 +150,10 @@ no hook covers the call, patch it yourself. `KILN_ERR_UNAVAILABLE`: a hook cover
 `site` (kiln.log names the hook), or the call no longer goes to `from`. Nothing takes a redirect back: `to` must stay
 callable for the life of the process. The handlers and the trampoline are not touched: the end of the chain becomes a
 small stub that calls through one pointer, and every change is a single store, safe under threads that are making the
-call. The callee's return address is inside Kiln's memory, as it is with only a mid link on the call. The C header
-states the whole contract.
+call. The function called gets the registers, flags, stack pointer and stack arguments the game set, and the game gets back
+what it returned. Its return address is inside Kiln's memory, as it is with only a mid link on the call, and that code
+has no unwind data in either case: a stack walk cannot name the game function that made the call, and an exception that
+leaves `to` should not be counted on to reach a handler of the game's. The C header states the whole contract.
 
 ## Order
 
@@ -429,6 +431,7 @@ back-end (it classifies addresses, resolves `sym:` refs through sigdb and holds 
 | `write_owned(owner, ...)` | a generation-0 owner's (and any owner's while kiln.gate is not running) lands now and is the owner's raw entry, reverted when the owner goes if the memory still holds those bytes (else "drifted", kept); a generation-1 owner's is kiln.gate's `RAW_WRITE`: at once on the raw world's thread, else at the next turn, refused for memory that is not game data (`gate:raw_unsafe`) |
 | `read_owned(owner, ...)` | the owner's Gate raw view (1 MiB at most; `KILN_ERR_REVOKED` for a gone owner) |
 | `note_owned(owner, addr, before, after, n, removal, source)` | since 0.2.0-dev.32 round 3 (at 344; the table is 352 bytes): bytes the caller **already wrote** itself (a hosted loader keeping its own copy: SET never lifts page protection, Shroudtopia's memory helpers, EMF's in-place component writes found by comparing) become the owner's raw entry with the bytes before and after, as `write_owned`'s would; nothing is written again. Reverted when the owner goes if the memory still holds `after` (`KILN_GATE_REMOVAL_KEEP`: kept, for a host that puts its bytes back itself); 1 to 4096 bytes; `KILN_ERR_UNAVAILABLE` without kiln.gate (nothing recorded) |
+| `redirect_call(owner, site, from, to, now)` | since 0.2.0-dev.33.29 (at 352; the table is 360 bytes): sends a game `call rel32` that a Kiln hook sits on to `to`, after the hook's handlers ([A call under a hook](#a-call-under-a-hook-redirect_call)); `to` 0 only asks. `KILN_ERR_NOT_FOUND`: no Kiln hook there, the call is yours to patch; any other error: write nothing there. Never taken back |
 
 Kiln's own binder code (kiln-core.dll and the kiln/services DLLs of this build, which the loader tells the Native tier)
 keeps the plain bodies: its reads and writes are binder access, not raw entries. A plugin or native mod is a caller
