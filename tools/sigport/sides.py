@@ -40,7 +40,7 @@ REPO_SYMBOLS = Path(__file__).resolve().parents[2] / "sigdb" / "symbols"
 
 
 def _load(path):
-    return json.loads(Path(path).read_text())
+    return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
 def overlay(base, over, base_name, over_name):

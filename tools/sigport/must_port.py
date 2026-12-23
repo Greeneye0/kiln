@@ -42,7 +42,7 @@ def load(path=LIST):
     """[{"name", "section", "sides", "level", "why"}] in the list's order; ListError when the list is malformed."""
     path = Path(path)
     try:
-        doc = json.loads(path.read_text())
+        doc = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as e:
         raise ListError(f"{path}: {e}") from e
     if not isinstance(doc, dict) or doc.get("format") != 1 or not isinstance(doc.get("names"), list):
@@ -155,7 +155,7 @@ def check(sides=SIDES, symbols_dir=None, builds_dir=None, list_path=LIST):
             lines.append(f"FAIL {side}: no build record in {builds_dir / side}")
             ok = False
             continue
-        top_path, top = br.newest([(p, json.loads(p.read_text())) for p in files])
+        top_path, top = br.newest([(p, json.loads(p.read_text(encoding="utf-8"))) for p in files])
         tag = f"{side} {top_path.stem[:8]}… (steam build {top.get('steam_build', '?')})"
         bad, warn = record_check(entries, side, br.declared(side, symbols_dir), top, tag)
         n = len(for_side(entries, side))

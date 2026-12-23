@@ -122,7 +122,8 @@ def legacy_text(types, source, side, obsolete_of=None, header=None):
 
 
 def legacy_main(argv):
-    dump = json.load(open(argv[1]))
+    with open(argv[1], encoding="utf-8") as f:
+        dump = json.load(f)
     types = dump["types"]
     with open(argv[2], "w", encoding="utf-8", newline="\n") as f:  # the same bytes on every OS, like the other writers
         f.write(legacy_text(types, argv[1], dump.get('side', '?')))
