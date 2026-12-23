@@ -1081,6 +1081,7 @@ fn put_back_cooked(dir: &Path) -> Option<String> {
         let inner = l.join("cooked");
         let plain = std::fs::symlink_metadata(l).is_ok_and(|m| m.is_dir()) && std::fs::symlink_metadata(&inner).is_ok_and(|m| m.is_dir());
         if plain && plain_tree(&inner) && patience.with(|| std::fs::rename(&inner, &cooked)).is_ok() {
+            remove_emptied(dir);
             return Some(format!("{}: the cooked files of an earlier cook were put back from {} (without their receipts: under \"cooked\": \
                 \"local\" they load again once a cook of this mod ends well)", dir.display(), l.display()));
         }
@@ -1156,6 +1157,21 @@ fn clear(dir: &Path) {
         }
     }
     let _ = std::fs::remove_dir(dir);
+}
+
+/// The left-overs that hold nothing any more go. Beside assets/cooked nothing may lie in a package's folder that is not
+/// the package's ([`crate::mod_package::Content::complete`]): even an empty one, and the next cook or the next start of
+/// the game unpacks the package again, without the cooked files that were just put back.
+fn remove_emptied(dir: &Path) {
+    let plain = |d: &Path| std::fs::symlink_metadata(d).is_ok_and(|m| m.is_dir());
+    let patience = Patience::new(HELD_WAIT);
+    for l in left_over(dir).into_iter().filter(|l| plain(l)) {
+        for d in [l.join("cooked"), l].into_iter().filter(|d| plain(d)) {
+            if std::fs::read_dir(&d).is_ok_and(|mut r| r.next().is_none()) {
+                let _ = patience.with(|| std::fs::remove_dir(&d));
+            }
+        }
+    }
 }
 
 /// After a cook that ended well: every set-aside of the mod goes (by its name, inside its own assets folder; a link
@@ -1349,7 +1365,7 @@ impl SetAside {
         } else {
             moved?;
         }
-        let _ = std::fs::remove_dir(p);
+        remove_emptied(p.parent().and_then(Path::parent).unwrap_or(p)); // <mod>/assets/<the set-aside>
         Ok(())
     }
 }
@@ -1787,6 +1803,7 @@ pub(crate) fn mend(game: &Path, job: &CookJob, in_use: &dyn Fn() -> bool) {
     if let Ok(_held) = crate::state::lock_cook_folder(&job.folder, Duration::ZERO, &|| false, "a cook of it runs") {
         let _ = put_back_cooked(&job.folder);
         let _ = put_back_listed(&job.folder, game);
+        remove_emptied(&job.folder);
     }
 }
 
@@ -2663,8 +2680,9 @@ mod tests {
         assert!(!cook_folder_watched(&fake_tools(&d.path().join("t"), "/bin/false"), &folder, &opts, &mut |_, l| said.push(l.to_string()), &|| false).unwrap().ok);
         assert!(said.iter().any(|l| l.contains("were put back from")), "{said:?}");
         assert!(good(&folder), "the last good cook's files and receipts");
-        assert_eq!(left_over(&folder).len(), 1, "the emptied left-over is kept until a cook ends well");
+        assert!(left_over(&folder).is_empty(), "an emptied left-over goes: a package's folder with one in it is unpacked again, without its cooked files");
         // 3. a cook that ends well removes every set-aside of the mod
+        std::fs::create_dir_all(folder.join(format!("assets/{PREV_PREFIX}0123456789ab/cooked/sub"))).unwrap();
         assert!(cook_folder_watched(&fake_tools(&d.path().join("t"), "/bin/true"), &folder, &opts, &mut |_, _| {}, &|| false).unwrap().ok);
         assert!(left_over(&folder).is_empty());
     }
@@ -2686,6 +2704,57 @@ mod tests {
         assert_eq!(std::fs::read(cooked.join("a.bin")).unwrap(), b"made by the last good cook");
         assert!(left_over(&folder).is_empty() && check_receipts(&game, &folder) == (1, true));
         assert!(put_back_listed(&folder, &game).is_none());
+    }
+
+    /// A `.kiln` package is unpacked again, its cooked files gone, when anything lies in its folder that is neither its
+    /// own nor in assets/cooked. After a cook that was killed (the launcher crashed, the PC went off) the next look at the
+    /// mod puts the old files back and leaves nothing beside them.
+    #[cfg(feature = "zip")]
+    #[test]
+    fn a_packages_cooked_files_outlive_a_killed_cook() {
+        use std::io::Write;
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-killed-package").unwrap();
+        let game = d.path().join("game");
+        std::fs::create_dir_all(game.join("kiln/state")).unwrap();
+        let package = d.path().join("blades.kiln");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&package).unwrap());
+        for (name, data) in [("kiln.mod.json", &br#"{"id":"blades","name":"Blades","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Mod.dll"}"#[..]),
+            ("Mod.dll", b"code"), ("assets/cook.json", br#"{ "format": 1, "tool": "modelcook", "out": "cooked", "steps": [] }"#)] {
+            z.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(data).unwrap();
+        }
+        z.finish().unwrap();
+        let content = crate::mod_package::content(&package).unwrap();
+        let folder = content.folder(&d.path().join("data"));
+        content.unpack(&package, &folder).unwrap();
+        let cooked = folder.join("assets/cooked");
+        let files = [("a.bin", "the first"), ("sub/b.bin", "the second")];
+        for (f, text) in files {
+            std::fs::create_dir_all(cooked.join(f).parent().unwrap()).unwrap();
+            std::fs::write(cooked.join(f), text).unwrap();
+        }
+        let listed: BTreeMap<String, String> = files.iter().map(|(f, text)| (format!("cooked/{f}"), crate::hash::sha256_hex(text.as_bytes()))).collect();
+        std::fs::create_dir_all(receipts_dir(&game)).unwrap();
+        crate::util::write_json_atomic(&receipts_dir(&game).join("r1.json"),
+            &serde_json::json!({ "format": 1, "tool": "modelcook", "mod": folder, "recipe": "assets/cook.json", "files": listed })).unwrap();
+        let job = CookJob { id: "blades".into(), name: "Blades".into(), folder: folder.clone(), package: Some(package.clone()),
+            identity: content.identity.clone(), kiln: None, reason: Some(CookReason::GameChanged), last: None };
+        for left in ["the tool had not begun", "half made", "put back, by a Kiln that left the empty folder"] {
+            match left {
+                "half made" => {
+                    drop(set_aside(&folder, Some(&game)).unwrap());
+                    std::fs::create_dir_all(cooked.join("sub")).unwrap();
+                    std::fs::write(cooked.join("a.bin"), b"half").unwrap();
+                }
+                "the tool had not begun" => drop(set_aside(&folder, Some(&game)).unwrap()),
+                _ => std::fs::create_dir_all(folder.join(format!("assets/{PREV_PREFIX}0123456789ab"))).unwrap(),
+            }
+            assert!(!content.complete(&folder), "{left}: as it is, the package would be unpacked again");
+            mend(&game, &job, &|| false);
+            assert!(content.complete(&folder), "{left}: {:?}", left_over(&folder));
+            content.unpack(&package, &folder).unwrap(); // what a cook does next
+            assert_eq!(check_receipts(&game, &folder), (2, true), "{left}");
+        }
     }
 
     /// Windows moves and removes no file another program has open, and no folder with one in it (a virus scanner reads
