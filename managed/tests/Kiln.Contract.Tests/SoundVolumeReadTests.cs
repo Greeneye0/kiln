@@ -155,6 +155,12 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
         _onClientThread = false;
         Swap(typeof(AudioRelay), nameof(AudioRelay.NowOverride), 1000.0);
         Swap(typeof(AudioRelay), "_loopsAt", 0.0);
+        // the relay's records are static: a loop another test left running would be told to this test's players too
+        foreach (var name in new[] { "Tokens", "HostLocal", "Received", "Outbox", "UnloadStops" })
+        {
+            var kept = typeof(AudioRelay).GetField(name, BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+            kept.GetType().GetMethod("Clear", Type.EmptyTypes)!.Invoke(kept, null);
+        }
         // kiln.types names the game's scene numbers (a local play maps its scene by name)
         EnumType("keen::SoundSceneType", 1, ("Music", 0), ("Ui", 1), ("Game", 2), ("Ambience", 3), ("LoreVoiceover", 6));
     }
