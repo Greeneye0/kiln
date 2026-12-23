@@ -103,6 +103,7 @@ struct Generation {
     StartNotes notes;    // its finds and reads while it started (start_notes.h)
     bool declined = false; // GreeneyeModStart returned false by itself: no fault, every hook taken
     size_t chained = 0, own = 0; // its hooks that are links in Kiln's chain / that keep Greeneye's own jump (the summary in Commit)
+    size_t held = 0;             // its new redirects that a Kiln hook on the call passes on (SendHeld)
     const char* ownWhy = nullptr; // the first reason an own jump was kept
 };
 
@@ -251,6 +252,10 @@ bool ReadLive(const void* p, void* out, size_t n)
         for (auto it = g_slots.rbegin(); it != g_slots.rend(); ++it) {
             const Slot& s = **it;
             if (s.staged || !s.writeLength) continue;
+            // A redirected call that another hook has since covered with its own jump (a Kiln hook installed later): the
+            // old operand laid under that jump would be neither's. The jump is classified as it stands (Read).
+            uint8_t opcode = 0;
+            if (s.call && (!Copy(&opcode, s.target, 1) || opcode != 0xE8)) continue;
             const auto a = reinterpret_cast<uintptr_t>(s.writeAt);
             const uintptr_t lo = (std::max)(at, a), hi = (std::min)(at + n, a + s.writeLength);
             if (lo < hi)
@@ -592,22 +597,63 @@ void* Hook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size_t 
     return Place(std::move(s));
 }
 
+// kiln.hooks' side of a redirected call (ChainFns::redirect; docs/kiln/engines/greeneye.md "A call Kiln hooks too"). A
+// Kiln mid hook on a game's call writes its own jump over the call's bytes: nothing of the mod's may be written there, and
+// the registry passes the call on instead. Not KILN_OK and not KILN_ERR_UNAVAILABLE: no Kiln hook holds the call.
+KilnResult HeldCall(const Mod& mod, const uint8_t* call, const void* from, const void* to, uintptr_t* now)
+{
+    if (!g_chain || !g_chain->redirect) return KILN_ERR_NOT_FOUND;
+    return g_chain->redirect(mod.info.id, reinterpret_cast<uintptr_t>(call), reinterpret_cast<uintptr_t>(from),
+                             reinterpret_cast<uintptr_t>(to), now);
+}
+
+// A redirectCall that is refused: greeneye-loader.log names what holds the place (a Kiln hook by name in kiln.log).
+void* RefuseCall(Generation* g, const uint8_t* call, bool kilnHolds)
+{
+    std::string why = "something else has changed it";
+    uint8_t file = 0, live = 0;
+    if (!Copy(&live, call, 1))
+        why = "there is no code there";
+    else if (kilnHolds)
+        why = "a Kiln hook covers it and cannot pass a call on (kiln.log names the hook)";
+    else if (g_kilnCode && g_kilnCode(reinterpret_cast<uintptr_t>(call), &file, 1) && file != 0xE8)
+        why = "the game's own code has no call there";
+    else {
+        AcquireSRWLockShared(&g_slotsLock);
+        for (auto& s : g_slots)
+            if (!s->chained && !s->staged && s->writeLength && s->target < call + 5 && call < s->target + s->length) {
+                why = "the hook of Greeneye mod " + s->owner->info.name + " is there";
+                break;
+            }
+        ReleaseSRWLockShared(&g_slotsLock);
+    }
+    Log("%s: cannot redirect the call at +0x%llX: %s", g->mod->info.name.c_str(),
+        static_cast<unsigned long long>(call - reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr))), why.c_str());
+    return Refuse(nullptr);
+}
+
 void* RedirectCall(uint8_t* call, void* detour)
 {
     Generation* g = g_staging;
-    uint8_t opcode = 0;
-    if (!g || !call || !detour || !Copy(&opcode, call, 1) || opcode != 0xE8)
+    if (!g || !call || !detour)
         return Refuse(nullptr);
-    if (Slot* s = OwnSlot(g, call)) {
+    // A call the mod redirected before, whatever lies over it by now: only where its thunk goes changes.
+    if (Slot* s = OwnSlot(g, call); s && s->call) {
         s->pending = detour;
         s->boundBy = g;
         return s->base;
     }
+    // Asked of the registry first: a Kiln jump that starts before this address can leave any byte here, an E8 too.
+    uintptr_t now = 0;
+    const KilnResult kiln = HeldCall(*g->mod, call, nullptr, nullptr, &now);
+    uint8_t opcode = 0;
+    if (kiln == KILN_ERR_UNAVAILABLE || (kiln != KILN_OK && (!Copy(&opcode, call, 1) || opcode != 0xE8)))
+        return RefuseCall(g, call, kiln == KILN_ERR_UNAVAILABLE);
     auto s = NewSlot(g, call, 5, detour);
     if (!s) return Refuse(nullptr);
     s->call = true;
     Slot* first = StagedAt(call, true); // this generation redirects a new call twice
-    s->base = first ? first->lead : jumppatch::CallTarget(call);
+    s->base = first ? first->lead : kiln == KILN_OK ? reinterpret_cast<void*>(now) : jumppatch::CallTarget(call);
     s->thunk = NewThunk(s->base, call); // the call's rel32 must reach it
     if (!s->thunk)
         return Refuse(s.get());
@@ -838,10 +884,52 @@ bool NotStarted(QueryThreadFn query, HANDLE h)
     return query && query(h, 0 /* ThreadBasicInformation */, &info, sizeof info, nullptr) >= 0 && !info.teb;
 }
 
+// The calls among mod's staged redirects that a Kiln hook holds. Asked before WriteStaged takes the slot lock, as every
+// call into kiln.hooks is made without it.
+std::vector<const uint8_t*> HeldCalls(Mod& mod)
+{
+    std::vector<const uint8_t*> calls, held;
+    AcquireSRWLockShared(&g_slotsLock);
+    for (auto& s : g_slots)
+        if (s->owner == &mod && s->staged && s->call)
+            calls.push_back(s->target);
+    ReleaseSRWLockShared(&g_slotsLock);
+    for (const uint8_t* call : calls)
+        if (HeldCall(mod, call, nullptr, nullptr, nullptr) == KILN_OK)
+            held.push_back(call);
+    return held;
+}
+
+// The staged redirects that a Kiln hook holds (held, from WriteStaged), after the generation's own writes: the registry
+// sends each call on to its thunk. No byte of the game's or of Kiln's is written. A slot is kept (no longer staged) as
+// soon as its call goes through its thunk, so a later failure never drops one that is in use. Also tells the registry
+// about the calls written here, for hooks.json and for a hook installed on one later.
+bool SendHeld(Generation* g, const std::vector<Slot*>& held, const std::vector<Slot*>& written, std::string& why)
+{
+    for (Slot* s : written)
+        if (s->call && s->writeLength) HeldCall(*g->mod, s->target, s->base, s->lead, nullptr);
+    for (Slot* s : held) {
+        // the first redirect of a place in a generation carries it: its lead is the last thunk (a second one retargets it)
+        if (s->writeLength) {
+            if (HeldCall(*g->mod, s->target, s->base, s->lead, nullptr) != KILN_OK) {
+                why = "could not redirect a call that a Kiln hook holds (kiln.log says why)";
+                return false;
+            }
+            ++g->held;
+        }
+        AcquireSRWLockExclusive(&g_slotsLock);
+        s->staged = false;
+        s->writeLength = 0; // nothing of this slot's lies in the code (ReadLive)
+        ReleaseSRWLockExclusive(&g_slotsLock);
+    }
+    return true;
+}
+
 // Writes the hook sites mod's new generation staged, with every other thread of the process
 // suspended and none of them inside a range about to change. Busy: one was, try again later.
 // From the first SuspendThread to the last ResumeThread: no allocation, no Log, no lock.
-Patch WriteStaged(Mod& mod, size_t& count, std::string& why)
+Patch WriteStaged(Mod& mod, const std::vector<const uint8_t*>& heldCalls, size_t& count, std::vector<Slot*>& held,
+                  std::vector<Slot*>& wrote, std::string& why)
 {
     struct Range {
         uintptr_t lo, hi;
@@ -857,11 +945,17 @@ Patch WriteStaged(Mod& mod, size_t& count, std::string& why)
     std::vector<Slot*> slots;
     std::vector<Slot*> links; // links in Kiln's chain: nothing to write and no thread to keep out
     std::vector<Range> ranges;
+    held.clear();
+    wrote.clear();
     for (auto& s : g_slots) {
         if (s->owner != &mod || !s->staged)
             continue;
         if (s->chained) {
             links.push_back(s.get());
+            continue;
+        }
+        if (s->call && std::find(heldCalls.begin(), heldCalls.end(), s->target) != heldCalls.end()) {
+            held.push_back(s.get()); // the call's bytes are Kiln's: the registry passes it on (SendHeld)
             continue;
         }
         uint8_t current[32] = {};
@@ -878,7 +972,7 @@ Patch WriteStaged(Mod& mod, size_t& count, std::string& why)
         auto at = reinterpret_cast<uintptr_t>(s->target);
         ranges.push_back({at, at + s->length});
     }
-    count = slots.size() + links.size();
+    count = slots.size() + links.size() + held.size();
     if (slots.empty()) {
         for (Slot* s : links)
             s->staged = false;
@@ -1012,6 +1106,7 @@ Patch WriteStaged(Mod& mod, size_t& count, std::string& why)
         why = "could not write a new hook";
         return Patch::Failed;
     }
+    wrote = slots;
     return Patch::Written;
 }
 
@@ -1051,13 +1146,15 @@ void Commit(Generation* g, std::string& outcome)
 {
     size_t count = 0;
     std::string why;
-    Patch patch = WriteStaged(*g->mod, count, why);
+    std::vector<Slot*> held, written;
+    const std::vector<const uint8_t*> heldCalls = HeldCalls(*g->mod);
+    Patch patch = WriteStaged(*g->mod, heldCalls, count, held, written, why);
     // An initial start also stages its patches, but has no active generation or future safe point to fall back to.
     // Retry immediately while other threads leave the affected instructions; never leave a non-hot mod pending.
     if (patch == Patch::Busy && !g->mod->active.load()) {
         for (unsigned attempt = 1; attempt < kCommitTries && patch == Patch::Busy; ++attempt) {
             SwitchToThread();
-            patch = WriteStaged(*g->mod, count, why);
+            patch = WriteStaged(*g->mod, heldCalls, count, held, written, why);
         }
     }
     if (patch == Patch::Busy && g->mod->active.load() && ++g_commitTries < kCommitTries) {
@@ -1075,6 +1172,8 @@ void Commit(Generation* g, std::string& outcome)
     if (patch == Patch::Busy)
         why = std::string(reload ? "could not write its new hooks: " : "could not write its hooks: ") + why + " (" +
               std::to_string(kCommitTries) + (reload ? " safe points)" : " tries)");
+    if (patch == Patch::Written && !SendHeld(g, held, written, why))
+        patch = Patch::Failed;
     if (patch != Patch::Written) {
         Decline(g, why, reload, outcome);
         return;
@@ -1088,6 +1187,8 @@ void Commit(Generation* g, std::string& outcome)
         const std::string own = g->own ? ", " + std::to_string(g->own) + " with Greeneye's own jump (" + g->ownWhy + ")" : "";
         Log("%s: %zu hook(s) in Kiln's hook chain%s", g->mod->info.name.c_str(), g->chained, own.c_str());
     }
+    if (g->held)
+        Log("%s: %zu call(s) redirected behind a Kiln hook", g->mod->info.name.c_str(), g->held);
     outcome = "active generation " + std::to_string(g->number) + " (" + std::to_string(GetTickCount64() - g->begin) + " ms";
     if (count)
         outcome += ", " + std::to_string(count) + " new hooks";

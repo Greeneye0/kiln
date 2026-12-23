@@ -199,7 +199,12 @@ uintptr_t site_ret(int k) {
     }
     return 0;
 }
-uint8_t* site_call(int k) { return reinterpret_cast<uint8_t*>(site_ret(k) - 5); }
+// The call itself, as found before any hook (main asks for each first: a Kiln link on a call leaves no E8 to find).
+uint8_t* site_call(int k) {
+    static uint8_t* found[48];
+    if (!found[k]) found[k] = reinterpret_cast<uint8_t*>(site_ret(k) - 5);
+    return found[k];
+}
 
 int g_fail = 0, g_pass = 0;
 void check(bool ok, const char* what, const std::string& detail = "") {
@@ -728,10 +733,10 @@ void scenario_held_kiln_first() {
     check(M<21>::rcx == 2, "Kiln's link reads the call's arguments", std::to_string(M<21>::rcx.load()));
     check(live5(call) == held, "nothing was written into Kiln's jump", hex5(live5(call)));
     check(read5(call) == file5(call), "read gives the game's bytes", hex5(read5(call)));
-    const Bytes f = file5(call);
+    // every stand-in's call has the same bytes, so the file's own pattern is ambiguous; Kiln's jump here is one of a kind
     char pattern[24];
-    std::snprintf(pattern, sizeof pattern, "%02X %02X %02X %02X %02X", f[0], f[1], f[2], f[3], f[4]);
-    check(hot::FindForTest(pattern) == call, "find still finds the game's call under Kiln's jump", pattern);
+    std::snprintf(pattern, sizeof pattern, "%02X %02X %02X %02X %02X", held[0], held[1], held[2], held[3], held[4]);
+    check(hot::FindForTest(pattern) == nullptr, "find does not see Kiln's jump: it reads the file's code", pattern);
     check(named_on(call, "greeneye:p"), "hooks.json names the mod on the site");
     check(kiln_logged("greeneye:p", "kiln/tap"), "kiln.log says the mod redirects the call behind Kiln's hook");
     check(kgreeneye::logged("p: 1 call(s) redirected behind a Kiln hook"), "the start says so");
@@ -962,6 +967,7 @@ int main(int argc, char** argv) {
                      {"held-mod-first", scenario_held_mod_first}, {"held-two-mods", scenario_held_two_mods},
                      {"held-refusals", scenario_held_refusals}, {"held-threads", scenario_held_threads},
                      {"held-during-start", scenario_held_during_start}};
+    for (int k = 21; k <= 29; ++k) site_call(k);
     for (const auto& s : scenarios)
         if (only.empty() || only == s.name) s.run();
     {

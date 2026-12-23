@@ -138,6 +138,21 @@ void on_entry(KilnRegisters* r, void*) {
 A mid link may share its address with raw and structured links. They run in chain order; each sees the registers the
 previous link left.
 
+### A call under a hook: `redirect_call`
+
+A mid link on a `call` instruction puts its jump over the call's five bytes, so another host that wants to point that
+call at a function of its own (a hosted loader's "redirect call") has nothing left to patch. `redirect_call(owner, site,
+from, to, now)` (since 0.2.0-dev.33.29, at 352; the table is 360 bytes) does it behind the hook: the links on `site` run
+as before, and where the chain ends `to` is called instead of what the call went to, returning to the game behind the
+call. `from` is what the call goes to now (the game's function, or what an earlier redirect set), so two redirects chain
+the way two patches of the call would; `to` 0 only asks, and `now` gets the current destination. `KILN_ERR_NOT_FOUND`:
+no hook covers the call, patch it yourself. `KILN_ERR_UNAVAILABLE`: a hook covers it but not as one call instruction at
+`site` (kiln.log names the hook), or the call no longer goes to `from`. Nothing takes a redirect back: `to` must stay
+callable for the life of the process. The handlers and the trampoline are not touched: the end of the chain becomes a
+small stub that calls through one pointer, and every change is a single store, safe under threads that are making the
+call. The callee's return address is inside Kiln's memory, as it is with only a mid link on the call. The C header
+states the whole contract.
+
 ## Order
 
 On one target: **constraints, then priority (higher first), then registration order.**
@@ -370,6 +385,9 @@ returns the same text; `buf` may be null to ask for the length. Offsets and RVAs
   `"game": true` means the jump goes into the game's own unchanged code (`address`, with its RVA in `offset`; since
   0.2.0-dev.32.2). The launcher names it as the game's own code, not an unnamed DLL, and offers no DLL load-order fix.
   `own: true` means the module is one of Kiln's own (`kiln-*.dll`).
+- `callRedirects` (only where there are some, since 0.2.0-dev.33.29): the owners that redirected the call at this
+  target with [`redirect_call`](#a-call-under-a-hook-redirect_call), or wrote it themselves before the hook arrived and
+  told the registry (kiln-greeneye does).
 - `foreign` is sigdb's list of every symbol whose live bytes differed from the exe file's before Kiln hooked
   anything (the `code.live_differs_symbols` of `sigdb-report.json`), with the module each one jumps into.
 - The writer is extensible: other parts of the core add sections with `add_map_extension`

@@ -141,6 +141,8 @@ struct Target {
     uint8_t* entry_stub = nullptr;
     std::atomic<uintptr_t>* head = nullptr;
     uintptr_t trampoline = 0;
+    std::atomic<uintptr_t> tail{0};          // where the chain ends: the trampoline, or redirect_call's stub
+    std::atomic<uintptr_t>* redirect = nullptr;  // redirect_call: [0] what the call at addr goes to, [1] addr + 5
     std::vector<Link*> order;                // the live links in chain order (what the map, stats and lookups walk)
     std::vector<Link*> dead;                 // revoked links: never freed, their cells still forward (rebuild only)
     std::map<KilnOwner, std::unique_ptr<HandlerAccount>> handler_accounts;
@@ -216,6 +218,9 @@ struct State {
     uint8_t* spare_stub = nullptr;
 
     std::atomic<bool> world_checked{false};
+
+    // redirect_call: who redirected the call at an address, with or without a hook of ours there (hooks.json, kiln.log)
+    std::map<uintptr_t, std::vector<std::string>> redirects;
 
     // thread tables: plain Win32 so the slow path can never throw
     SRWLOCK block_lock = SRWLOCK_INIT;
@@ -499,7 +504,7 @@ Plan plan_chain(Target& t) {
     Plan p;
     p.live = order_links(t.order, t);
     p.next.resize(p.live.size());
-    uintptr_t following = t.trampoline;
+    uintptr_t following = t.tail.load(std::memory_order_relaxed);
     for (size_t i = p.live.size(); i-- > 0;) {
         p.next[i] = following;
         following = reinterpret_cast<uintptr_t>(p.live[i]->entry);
@@ -529,7 +534,7 @@ Plan plan_chain(Target& t) {
 
 // g_mutex held. Retargets the cells: the dead links' first (they only name live entries of the new plan), then the
 // live ones tail to head and the head last, so a thread walking the chain always lands on a valid entry (or the
-// trampoline). A new or revived link's own cell is filled by install() before this runs.
+// chain's end, Target::tail). A new or revived link's own cell is filled by install() before this runs.
 void apply_plan(Target& t, Plan& p) {
     // The links changed: code_state's generation moves. Every caller holds the chain mutex and then code::registry()'s
     // lock. The detour stays after its last link is revoked, so the bytes it wrote stay owned: nothing is removed here.
@@ -544,7 +549,7 @@ void apply_plan(Target& t, Plan& p) {
 }
 
 // g_mutex held. Recomputes a target's chain and retargets the cells. Safe against concurrent callers: every cell
-// always names a valid entry (or the trampoline).
+// always names a valid entry (or the chain's end).
 void rebuild(Target& t) {
     normalize(t);
     Plan p = plan_chain(t);
@@ -690,6 +695,12 @@ std::string links_text(Target& t) {
         out += (out.empty() ? "" : ", ") + one;
     }
     return out.empty() ? target_label(t) : out;
+}
+
+std::string name_list(const std::vector<std::string>& names) {
+    std::string out;
+    for (const std::string& n : names) out += (out.empty() ? "" : ", ") + n;
+    return out;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1133,6 +1144,7 @@ Target* target_for(uintptr_t addr, const Place& where, bool* refused_quietly, ui
     }
     t->hook = std::move(*hook);
     t->trampoline = t->hook.target_address() ? t->hook.trampoline().address() : 0;
+    t->tail.store(t->trampoline, std::memory_order_relaxed);
     t->head->store(t->trampoline, std::memory_order_release);
     // What the detour writes for code_state: exactly the instructions it overwrites, nop padding included (not the 5 or
     // 14 bytes the map's foreign check reads).
@@ -1398,7 +1410,7 @@ KilnResult install(Kind kind, KilnOwner owner, uintptr_t addr, const Order& orde
         made->handle.store(make_handle(index, seq), std::memory_order_relaxed);
         made->next = &cells[0];
         // The cell is never 0 (the real function until the plan below fills in the right entry).
-        cells[0].store(t->trampoline, std::memory_order_relaxed);
+        cells[0].store(t->tail.load(std::memory_order_relaxed), std::memory_order_relaxed);
         cells[1].store(reinterpret_cast<uintptr_t>(made.get()), std::memory_order_relaxed);
         Em e(stub);
         if (kind == Kind::Raw) {
@@ -1482,8 +1494,20 @@ KilnResult install(Kind kind, KilnOwner owner, uintptr_t addr, const Order& orde
             KLOG_I("hooks: %s: the bytes at %s differ from the exe file's (patched in place by someone else)",
                    links_text(*t).c_str(), t->where.text.c_str());
     }
+    if (!had_target)
+        if (auto it = s.redirects.find(addr); it != s.redirects.end())
+            KLOG_I("hooks: %s: the call at %s is redirected by %s; it runs after Kiln's handlers", links_text(*t).c_str(),
+                   t->where.text.c_str(), name_list(it->second).c_str());
     notify_changed();
     return KILN_OK;
+}
+
+// g_mutex held. Remembers for hooks.json and kiln.log who redirected the call at `site`.
+void note_redirect(uintptr_t site, const std::string& who) {
+    auto& names = S().redirects[site];
+    if (std::find(names.begin(), names.end(), who) != names.end()) return;
+    names.push_back(who);
+    notify_changed();
 }
 
 }  // namespace
@@ -1988,7 +2012,9 @@ uintptr_t continuation_of(KilnHandle link) {
 bool continuation_has_links(KilnHandle link) {
     Link* l = lookup(link);
     if (!l || !l->live.load(std::memory_order_acquire) || !l->next || !l->target) return false;
-    return l->next->load(std::memory_order_acquire) != l->target->trampoline;  // trampoline: fixed once the target exists
+    const uintptr_t next = l->next->load(std::memory_order_acquire);
+    // Read after `next`: redirect_call stores the tail before the cells that name it.
+    return next != l->target->trampoline && next != l->target->tail.load(std::memory_order_relaxed);
 }
 
 bool is_link_handle(KilnHandle h) { return lookup(h) != nullptr; }
@@ -2021,6 +2047,77 @@ size_t revoke_owner(KilnOwner owner) {
     }
     if (removed) notify_changed();
     return removed;
+}
+
+// kiln.hooks redirect_call. Neither the call's bytes, which the detour holds, nor the trampoline's are written: the first
+// redirect ends the chain in a stub of ours that calls through a data cell and jumps back behind the call, and every later
+// one is a single aligned 8-byte store, under threads that stand anywhere. Nothing of it is taken back: the links of a
+// target may all go, the detour, the stub and what the cell names stay (as a call a mod redirected itself does).
+KilnResult redirect_call(KilnOwner owner, uintptr_t site, uintptr_t from, uintptr_t to, uintptr_t* now) {
+    if (now) *now = 0;
+    if (!site || (to && !from)) return KILN_ERR_INVALID_ARGUMENT;
+    State& s = S();
+    if (!s.ready) return KILN_ERR_UNAVAILABLE;
+    const auto alive = [&] { return !s.env.owner_alive || s.env.owner_alive(owner); };
+    if (!alive()) return KILN_ERR_REVOKED;
+    const Place where = place_of(site);  // before the mutex (see Place)
+    const std::string who = s.env.owner_name ? s.env.owner_name(owner) : std::string("owner ") + std::to_string(owner);
+    std::lock_guard lock(s.mutex);
+    if (!alive()) return KILN_ERR_REVOKED;
+    auto code_guard = code::registry().lock();
+    Target* t = nullptr;
+    if (auto it = s.by_addr.find(site); it != s.by_addr.end()) t = it->second;
+    for (size_t i = 0; i < s.targets.size() && !t; ++i) {
+        Target* x = s.targets[i];
+        if (x->addr < site + 5 && site < x->addr + x->hook.original_bytes().size()) t = x;
+    }
+    if (!t) {
+        if (to) note_redirect(site, who);
+        return KILN_ERR_NOT_FOUND;  // no detour of ours there: the call's bytes are the caller's to patch
+    }
+    const auto& orig = t->hook.original_bytes();
+    if (t->addr != site || orig.size() != 5 || orig[0] != 0xE8) {
+        KLOG_W("hooks: %s cannot redirect a call at %s: what Kiln's hook there (%s) covers is not one call instruction "
+               "starting at that address", who.c_str(), where.text.c_str(), links_text(*t).c_str());
+        return KILN_ERR_UNAVAILABLE;
+    }
+    int32_t rel = 0;
+    std::memcpy(&rel, orig.data() + 1, sizeof rel);
+    const uintptr_t current = t->redirect ? t->redirect[0].load(std::memory_order_relaxed)
+                                          : site + 5 + static_cast<uintptr_t>(static_cast<intptr_t>(rel));
+    if (now) *now = current;
+    if (!to) return KILN_OK;
+    if (current != to) {
+        if (current != from) {
+            KLOG_W("hooks: %s cannot redirect the call at %s: it goes somewhere else by now (%s)", who.c_str(),
+                   where.text.c_str(), links_text(*t).c_str());
+            return KILN_ERR_UNAVAILABLE;
+        }
+        if (!t->redirect) {
+            std::atomic<uintptr_t>* cells = alloc_cells(2);
+            uint8_t* stub = alloc_code(16);
+            if (!cells || !stub) {
+                KLOG_E("hooks: out of stub memory");
+                return KILN_ERR_UNAVAILABLE;
+            }
+            cells[0].store(to, std::memory_order_relaxed);
+            cells[1].store(site + 5, std::memory_order_relaxed);
+            Em e(stub);
+            e.call_cell(&cells[0]);
+            e.jmp_cell(&cells[1]);
+            flush(stub, e.size());
+            t->redirect = cells;
+            t->tail.store(reinterpret_cast<uintptr_t>(stub), std::memory_order_release);
+        } else {
+            t->redirect[0].store(to, std::memory_order_release);
+        }
+        rebuild(*t);
+        KLOG_I("hooks: %s redirects the call at %s behind Kiln's hook (%s): Kiln's handlers run, then the call goes there",
+               who.c_str(), where.text.c_str(), links_text(*t).c_str());
+    }
+    if (now) *now = to;
+    note_redirect(site, who);
+    return KILN_OK;
 }
 
 KilnResult add_alias(KilnHandle h, std::string_view owner_name) {
@@ -2168,6 +2265,7 @@ std::vector<TargetInfo> targets() {
         ti.before = t->before;
         ti.has_over = t->over_present;
         ti.over = t->over;
+        if (auto it = s.redirects.find(t->addr); it != s.redirects.end()) ti.call_redirects = it->second;
         out.push_back(std::move(ti));
     }
     return out;
@@ -2212,6 +2310,7 @@ std::string map_text(const std::vector<ForeignSym>& foreign, const char* phase) 
             links.push_back(std::move(jl));
         }
         jt["links"] = std::move(links);
+        if (!t.call_redirects.empty()) jt["callRedirects"] = t.call_redirects;
         jt["foreignBefore"] = t.has_before ? dest_json(t.before) : json(nullptr);
         jt["foreignOver"] = t.has_over ? dest_json(t.over) : json(nullptr);
         jts.push_back(std::move(jt));
