@@ -127,7 +127,7 @@
             "native/services/world/wraps.h:14 kEntryUpdateAt 0x28",
             "native/services/world/teleport.cpp:37 Teleport size 80"
           ],
-          "at": "native/services/world/world.cpp:540",
+          "at": "native/services/world/world.cpp:542",
           "layouts": [
             "keen::ecs::DynamicAggro@size",
             "keen::ecs::SelectedTargets@size"
@@ -139,7 +139,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_world.h:48",
-        "native/services/world/world.cpp:499-548"
+        "native/services/world/world.cpp:501-550"
       ],
       "confidence": "checked",
       "note": "The highest class of its table: an available table admits every member; the per-path detail is in the rows (world.programs, world.queue, world.teleport, systems.wraps, world.tracked_writes, world.ecs_write, world.named_write, kiln.internal.world.aitarget). It does not register at all when neither world.entities nor world.programs resolved."
@@ -207,7 +207,7 @@
       ],
       "evidence": [
         "native/services/world/wraps.cpp:941-949",
-        "native/services/world/world.cpp:508",
+        "native/services/world/world.cpp:510",
         "managed/services/Kiln.Systems/Define.cs:155-180"
       ],
       "confidence": "checked"
@@ -446,8 +446,8 @@
         }
       ],
       "evidence": [
-        "native/services/world/world.cpp:87",
-        "native/services/world/world.cpp:189",
+        "native/services/world/world.cpp:88",
+        "native/services/world/world.cpp:190",
         "native/services/world/teleport.cpp:290-297"
       ],
       "confidence": "checked",
@@ -573,8 +573,8 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/world.json:623",
-        "native/services/world/world.cpp:123",
-        "native/services/world/world.cpp:187",
+        "native/services/world/world.cpp:124",
+        "native/services/world/world.cpp:188",
         "native/services/queries/queries.cpp:315"
       ],
       "confidence": "checked",
@@ -678,8 +678,8 @@
       ],
       "evidence": [
         "sigdb/symbols/server.d/world.json:555",
-        "native/services/world/world.cpp:83",
-        "native/services/world/world.cpp:121-123"
+        "native/services/world/world.cpp:84",
+        "native/services/world/world.cpp:122-124"
       ],
       "confidence": "checked",
       "note": "Reads the components/templates registries and the entity map to name components; read only."
@@ -694,7 +694,7 @@
       "class": 1,
       "evidence": [
         "sigdb/symbols/server.d/world.json:578",
-        "native/services/world/world.cpp:85",
+        "native/services/world/world.cpp:86",
         "native/services/world/programs.cpp:1030-1041"
       ],
       "confidence": "checked",
@@ -710,8 +710,8 @@
       "class": 1,
       "evidence": [
         "sigdb/symbols/server.d/world.json:569",
-        "native/services/world/world.cpp:84",
-        "native/services/world/world.cpp:148-156"
+        "native/services/world/world.cpp:85",
+        "native/services/world/world.cpp:149-157"
       ],
       "confidence": "checked",
       "note": "Reads the singleton name map (generic keen hash map fields); read only."
@@ -792,8 +792,8 @@
         "EcsPrograms"
       ],
       "evidence": [
-        "native/services/world/world.cpp:184",
-        "native/services/world/world.cpp:137-144",
+        "native/services/world/world.cpp:185",
+        "native/services/world/world.cpp:138-145",
         "native/services/world/programs.cpp:902-991",
         "native/services/world/programs.cpp:1074",
         "native/services/world/world_internal.h:46-63"
@@ -887,7 +887,7 @@
       ],
       "evidence": [
         "native/services/world/programs.cpp:1461",
-        "native/services/world/world.cpp:115-120",
+        "native/services/world/world.cpp:116-121",
         "native/services/world/programs.cpp:1456-1492",
         "native/services/world/programs.cpp:1461"
       ],
@@ -980,7 +980,7 @@
       ],
       "evidence": [
         "native/services/world/programs.cpp:1519-1528",
-        "native/services/world/world.cpp:117",
+        "native/services/world/world.cpp:118",
         "native/services/world/writes.cpp:108-122"
       ],
       "confidence": "checked",
@@ -1025,7 +1025,7 @@
         }
       ],
       "evidence": [
-        "native/services/world/world.cpp:132-135",
+        "native/services/world/world.cpp:133-136",
         "native/services/world/wraps.cpp:898-910",
         "native/services/world/wraps.cpp:212-234",
         "native/services/world/wraps.cpp:995-1018"
@@ -1120,8 +1120,8 @@
         "World.Teleport"
       ],
       "evidence": [
-        "native/services/world/world.cpp:86",
-        "native/services/world/world.cpp:126-130",
+        "native/services/world/world.cpp:87",
+        "native/services/world/world.cpp:127-131",
         "native/services/world/teleport.cpp:318-336",
         "native/services/world/teleport.cpp:697-713",
         "native/services/world/transform_layout.h:20-100"
@@ -1180,7 +1180,7 @@
         "managed/services/Kiln.World/WorldCapabilities.cs:50-86",
         "native/services/world/writes.cpp:96-156",
         "native/services/world/programs.cpp:1550-1554",
-        "native/services/world/world.cpp:89-93"
+        "native/services/world/world.cpp:90-94"
       ],
       "confidence": "checked",
       "note": "Needs world.programs, items.fuel's captured WriteOther/JobTracker/JobWriteFlag, world.read_other and world.names (WorldCapabilities.Needs). Which bytes are written is the caller's (its type and offsets); kiln.world only bounds them by the slice the game returns."
