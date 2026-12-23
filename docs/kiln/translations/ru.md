@@ -11,7 +11,8 @@ settings named as the game's own Russian texts name them.
 
 Below: the choices the translation made, its glossary, and what a native speaker should look at first.
 
-Files: `launcher/src/i18n/ru.json` (9,486 texts), `runtime/locales/ru.json` (805 texts). Both checks pass with 0 untranslated.
+Files: `launcher/src/i18n/ru.json` (9,486 texts; newer ones show in English until translated) and
+`runtime/locales/ru.json` (all 1,817 texts; newer ones show in English until translated).
 
 ## Address form
 Polite "вы", lower case. Buttons and menu entries use the infinitive ("Установить", "Удалить"), as Russian software does;
@@ -104,6 +105,21 @@ Many count texts with no plural pair in English were rephrased as "Label: {n}" (
 | the header buttons that link a server | «Удалённый сервер Kiln», «Арендованный сервер» |
 | Keep / Lose Some / Lose All Progress (world setting choices) | «Сохранение прогресса», «Частичная потеря прогресса», «Полная потеря прогресса» (the game's imperatives do not read as choices of a list) |
 | one item's category | the game's noun in the singular («Снаряд», «Спецпредмет») |
+| Shift and other keys | as printed on the key (Shift, Ctrl, Esc); Space = «Пробел» |
+| HUD (in the game's menus) | «Интерфейс» (the game's word); arrange the HUD = «Расставить интерфейс»; a HUD part = «элемент»; line boxes = «блоки строк» |
+| the game's HUD parts | Жизненные показатели, Усиления, Панель действий, Компас, Таймер Пелены, Отслеживание заданий, Кислород, Прицел, Уведомления, Универсальный инструмент |
+| player bars | шкалы игрока (шкала здоровья / маны / выносливости) |
+| talent tree (a mod's) / skill tree (the game's) | «дерево талантов» / «древо навыков»: never the same word |
+| inventory slot, gem slot | ячейка, «Ячейка для самоцвета» |
+| Gate (where mods' changes meet) | Gate, as in the launcher |
+| a value a mod holds / live value (conflicts) | удерживать, «Кто удерживает» / значение «на ходу» |
+| host, hosting / round trip | хост, «Вы хост» / пинг |
+| server windows / server menus | окна сервера / меню сервера |
+| restart pending (filter chip / marker) | «Перезапуск» / «Нужен перезапуск» |
+| off this start / do not save (safety banner) | «Выкл. в этот раз» / «Не сохраняйтесь» |
+| developer (menu group) / Developer tools | «Разработка» / «Инструменты разработчика» |
+| mining damage (creative power) | «Урон (добыча)» |
+| controller / rumble / controller glyphs | геймпад / вибрация / значки геймпада |
 
 ### The game's own words
 | English | Russian |
