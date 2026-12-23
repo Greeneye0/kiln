@@ -374,6 +374,7 @@ std::atomic<int16_t> g_hold[kMaxWeatherLayers];
 std::atomic<int16_t> g_gate_hold[kMaxWeatherLayers];
 std::atomic<KilnOwner> g_gate_weather_owner[kMaxWeatherLayers];
 std::atomic<uint64_t> g_reroll{0};  // layers whose holder went and the hold beneath comes back: rolled at the next update
+int16_t g_reroll_from[kMaxWeatherLayers];  // under g_holds_mu: the choice of the hold that ended, which the layer ran
 int16_t effective_hold(uint32_t layer) {
     const int16_t g = g_gate_hold[layer].load();
     return g != kNoHold ? g : g_hold[layer].load();
@@ -398,13 +399,32 @@ enum class WeatherAfter : uint8_t { Free, Beneath, Other };
 WeatherAfter weather_hold_release(uint32_t layer, KilnOwner owner, bool reroll = true) {
     std::lock_guard lock(g_holds_mu);
     auto& h = g_weather_holds[layer];
-    const bool was_top = h.top() && h.top()->owner == owner;
+    const auto* top = h.top();
+    const bool was_top = top && top->owner == owner;
+    const int16_t ended = was_top ? top->value.choice : kNoHold;
     h.erase(owner);
     weather_top_locked(layer);
     if (!h.top()) return WeatherAfter::Free;
     if (!was_top) return WeatherAfter::Other;
-    if (reroll && g_gate_hold[layer].load() == kNoHold) g_reroll.fetch_or(uint64_t{1} << layer);
+    if (reroll && g_gate_hold[layer].load() == kNoHold) {
+        const uint64_t bit = uint64_t{1} << layer;
+        if (!(g_reroll.fetch_or(bit) & bit)) g_reroll_from[layer] = ended;  // several ended since the last update: the first one's runs
+    }
     return WeatherAfter::Beneath;
+}
+
+// The layers to roll before their time, and what each ran for the hold that ended (the weather update; no lock when none).
+uint64_t take_rerolls(int16_t (&from)[kMaxWeatherLayers]) {
+    if (!g_reroll.load()) return 0;
+    std::lock_guard lock(g_holds_mu);
+    std::copy(std::begin(g_reroll_from), std::end(g_reroll_from), from);
+    return g_reroll.exchange(0);
+}
+
+// Rolled before its time: the layer still runs what the ended hold chose. Anything else there is a choice with a duration
+// (another owner's, over the holds): it runs its time, and its end follows the hold that is left.
+bool reroll_due(uint64_t forced, uint32_t layer, const int16_t* from, uint64_t current) {
+    return ((forced >> layer) & 1) && from[layer] >= 0 && current == static_cast<uint64_t>(from[layer]);
 }
 
 void weather_hold_release_all(uint32_t layer) {
@@ -1168,8 +1188,8 @@ bool run_weather_op(uint8_t* ws, uint8_t* res, int64_t now, const WeatherOp& op,
 }
 
 // Held layers whose time is up: the game's roll, with Kiln's choice. Returns the layers rolled; -1 on a fault.
-// `forced`: layers whose hold beneath comes back, rolled before their time is up
-int roll_held(uint8_t* ws, uint8_t* res, int64_t now, uint64_t forced) {
+// `forced`, `from` (take_rerolls): layers whose hold beneath comes back, rolled before their time is up
+int roll_held(uint8_t* ws, uint8_t* res, int64_t now, uint64_t forced, const int16_t* from) {
     __try {
         const uint64_t layers_p = at<uint64_t>(ws, W.layers), n = at<uint64_t>(ws, W.count);
         int rolled = 0;
@@ -1177,7 +1197,7 @@ int roll_held(uint8_t* ws, uint8_t* res, int64_t now, uint64_t forced) {
             const int16_t h = effective_hold(static_cast<uint32_t>(i));
             if (h == kNoHold) continue;
             uint8_t* L = reinterpret_cast<uint8_t*>(layers_p) + i * static_cast<uint64_t>(W.stride);
-            if (at<int64_t>(L, 0) > now && !((forced >> i) & 1)) continue;
+            if (at<int64_t>(L, 0) > now && !reroll_due(forced, static_cast<uint32_t>(i), from, at<uint64_t>(L, WT.layer_phenomenon))) continue;
             // as WeatherUpdateLayers when a layer's time is up: the previous instance ends, the current one becomes the
             // previous (it fades out by its own despawn time), then the start of the next phenomenon
             if (const uint32_t prev = at<uint32_t>(L, W.prev)) {
@@ -1231,7 +1251,9 @@ void weather_before_roll(uint8_t* ws, uint8_t* res, int64_t now) {
         g_wdone.emplace_back(r, op);
     }
     if (g_choose_broken.load()) return;
-    const int rolled = roll_held(ws, res, now, g_reroll.exchange(0));
+    int16_t from[kMaxWeatherLayers] = {};
+    const uint64_t forced = take_rerolls(from);
+    const int rolled = roll_held(ws, res, now, forced, from);
     if (rolled < 0) {
         g_choose_broken.store(true);
         clear_holds();

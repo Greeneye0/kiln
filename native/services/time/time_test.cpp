@@ -478,6 +478,20 @@ void owner_hold_tests() {
     weather_hold_set(L, A, 0, 10);
     check(retire_weather_holds(A) == 2 && g_hold[L] == 1 && g_hold[L + 1] == kNoHold && g_reroll == (uint64_t{1} << L),
           "an owner is removed: its holds alone, on every layer; the one beneath comes back");
+    // what the ended hold chose is rolled away at once; a choice with a duration that runs over the holds is not
+    int16_t from[kMaxWeatherLayers] = {};
+    uint64_t forced = take_rerolls(from);
+    check(forced == (uint64_t{1} << L) && g_reroll == 0 && reroll_due(forced, L, from, 0) && !reroll_due(forced, L, from, 3) &&
+              !reroll_due(forced, L + 1, from, 0) && !reroll_due(forced, L, from, ~uint64_t{0}),
+          "the hold beneath returns at once only where the ended hold's choice still runs");
+    check(take_rerolls(from) == 0, "a reroll is taken once");
+    weather_hold_set(L, C, 2, 12);
+    weather_hold_set(L, A, 0, 10);
+    weather_hold_release(L, A);
+    weather_hold_release(L, C);
+    forced = take_rerolls(from);
+    check(g_hold[L] == 1 && reroll_due(forced, L, from, 0) && !reroll_due(forced, L, from, 2),
+          "two holds end between two updates: the layer still runs the first one's choice");
     weather_hold_release_all(L);
     weather_holder_of(L, B, &holder, &own);
     check(g_hold[L] == kNoHold && holder == 0 && own == -2, "release of everyone's ends every hold of the layer");
