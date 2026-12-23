@@ -23,7 +23,7 @@ constexpr uint32_t kPlayers = 16;
 // (20 m/s) is 1 m. 8 m covers 160 m/s. A player leaves their own prediction beyond 22 m and comes back within 18 m, so
 // everything that could cost prediction is far above this line; a mount faster than 160 m/s only has the focus put on
 // the body every step, which is where the player is.
-constexpr double kApartMetres = 8.0;
+constexpr double kApartMetres = 8.0;  // kiln-game-value: not a game value: Kiln's own line, from the reasoning above
 
 // Where the fields lie on the running build; -1 = missing. A position is three int64, 32.32 fixed-point metres.
 struct Layout {
