@@ -10727,6 +10727,17 @@
         "cappedTitle": "Rozszerzenie pamięci budowania osiągnęło limit",
         "capped": "W ostatniej sesji Kiln nie mógł zwiększyć pamięci na budowle. Sprawdź ilość wolnej pamięci RAM i limit {setting} w pliku {config}. Ręcznie ustawiona wartość {setting} może być zbyt niska."
       },
+      "embervale-toolkit": {
+        "title": "Embervale Toolkit jest zainstalowany",
+        "text": "{file} w folderze gry należy do Embervale Toolkit. Nikt nie testował go razem z Kiln.",
+        "probablyTitle": "Embervale Toolkit jest prawdopodobnie zainstalowany",
+        "probably": "Kiln nie zna pliku {file}, ale obok jest {sign}, więc Embervale Toolkit jest prawdopodobnie zainstalowany. Jeśli toolkit został usunięty, {file} pochodzi z innego moda. Nikt nie testował toolkitu razem z Kiln.",
+        "here": "Embervale Toolkit jest w folderze gry ({toolkitFile}).",
+        "hereProbably": "Embervale Toolkit prawdopodobnie jest w folderze gry: Kiln nie zna pliku {toolkitFile}, a obok jest {toolkitSign}.",
+        "writerLikely": "Jeśli używasz jego Tweaks lub Creations, to one są prawdopodobną przyczyną, bo zmieniają te pliki. Kiln nie potrafi stwierdzić, kto je zapisał. Co pomaga: wyłącz je w toolkicie albo pozwól Steamowi sprawdzić pliki.",
+        "writerAlso": "Jego Tweaks i Creations też mogą zmieniać te pliki.",
+        "again": "Sprawdzenie w Steamie usuwa Tweaks i Creations z tych plików. Jeśli zainstalujesz je ponownie w toolkicie, ten komunikat może wrócić."
+      },
       "compat-layers": {
         "title": "Dla {programs} włączone są ustawienia zgodności Windows",
         "text": "Na Twoim koncie Windows dla {programs} ustawiono: {flags}. Takie ustawienia mogą blokować otwieranie okien ShroudForge (błąd Windows 740) albo wczytanie Kiln. Naprawa wyłącza je tylko dla Twojego konta; ustawienia wyświetlania zostają. Cofnij je przywraca.",

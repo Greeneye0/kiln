@@ -173,7 +173,8 @@ step is over the budget, and the least steps that must be over it from the p99s 
 because the exact count is not in the file. The `--json` document
 carries the same caveats in its `notes`. `pre_parts` lists only the eight slowest Pre subscribers per window,
 so a Pre mod missing from a window was not among them (or has no Pre subscriber), not necessarily idle; compare
-its Pre over several windows, not one. The `tasks` section (T4) does not exist on `main` yet: files without it
+its Pre over several windows, not one. Files of 0.2.0-dev.33.28 and later also give, per world, the longest garbage
+collection pause in a window's worst step (`worst.gcMs`) and the prediction world's `rollbacks` per second. The `tasks` section (T4) does not exist on `main` yet: files without it
 report their mods and worlds as before and note the section as absent, per file.
 
 ### Preflight checks

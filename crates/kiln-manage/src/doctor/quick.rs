@@ -1,37 +1,43 @@
 //! Kiln Doctor's quick check before Play (owner 2026-12-12: "quick checks every start, nothing heavy";
 //! docs/kiln/launcher/doctor.md "Before each Play"). The launcher runs it right before each start and, when it finds
 //! something, shows it with **Fix** (the Doctor page's own confirmed repair) and **Play anyway**. It never blocks a start:
-//! a check that fails, panics or runs out of time is skipped, and the start goes on.
+//! a check that fails, panics or runs out of time is skipped, and the start goes on. What was found before the time ran
+//! out is shown; what was not looked at (no time, a link, a locked or oversized file) is named in [`Quick::skipped`].
 //!
 //! Only cheap checks run here:
 //! - the game's data files against Steam's record by size. For possible mixed builds [`super::game_data`]
-//!   also checks the backup header (at most 16 MiB). Only a mismatch with Steam's file list now counts: a
-//!   missing list, a Steam record that is missing, other or busy, and an earlier start's failure show nothing here;
-//! - another loader's own loader next to the game on Windows ([`outside_loaders`]; under Wine/Proton that
-//!   depends on the last start, which only the Doctor page reports);
+//!   also checks the backup header (at most 16 MiB), and on a mismatch the EML loader the last start named. Only a
+//!   mismatch with Steam's file list now counts: a missing list, a Steam record that is missing, other or busy, and an
+//!   earlier start's failure show nothing here;
 //! - `kiln/chain.ini` lines to DLLs that are gone ([`super::check_chain_missing`]);
 //! - Kiln's own files are there and `dinput8.dll` is Kiln's ([`kiln_files_present`]: file presence and the proxy's
-//!   class, no hashing; the page's check also hashes them).
+//!   class, no hashing; the page's check also hashes them);
+//! - last, because it reads the most: another loader's own loader next to the game on Windows
+//!   ([`outside_loaders`]; under Wine/Proton that depends on the last start, which only the Doctor page reports). What a
+//!   DLL is comes from [`super::loader_read`]: EML's own is 20 MB.
 //!
 //! No network, no hashing of big data files, nothing written. The measured time is in [`Quick::ms`] and the launcher's
 //! log line ([`log_line`]).
 
+use super::loader_read::{self, Unread};
 use super::*;
 use std::time::{Duration, Instant};
 
 /// The most the quick check takes: past it the checks left are skipped and it says so ([`Quick::timed_out`]). The
-/// launcher waits for it a little longer at most, then starts anyway.
-pub const BUDGET: Duration = Duration::from_millis(100);
+/// launcher waits for it a little longer at most, then starts anyway. A check takes some tens of milliseconds; the rest
+/// is room for the first read of a loader DLL of 20 MB or more from a slow disk (it was 100 ms before 0.2.0-dev.33.28,
+/// less than such a read).
+pub const BUDGET: Duration = Duration::from_millis(500);
 
 /// The budget of the tests whose point is what the check finds, not how fast it is. On a loaded runner (win1 capped at
-/// x4.65) the work that takes 10-30 ms on an idle machine took 100-177 ms, [`BUDGET`] ran out, the findings were
-/// dropped and a different test failed each run (bugs-3324-tests review). The out-of-time path has its own test with
-/// a zero budget; the tests that prove the check stays cheap assert [`TEST_CHEAP_MS`] on its measured time.
+/// x4.65) the work that takes 10-30 ms on an idle machine took 100-177 ms, the budget of then (100 ms) ran out and a
+/// different test failed each run (bugs-3324-tests review). The out-of-time path has its own tests (a zero budget, a
+/// slow disk); the tests that prove the check stays cheap assert [`TEST_CHEAP_MS`] on its measured time.
 #[cfg(test)]
 pub(crate) const TEST_BUDGET: Duration = Duration::from_secs(30);
 
-/// The most a quick check of a test game at real sizes may take: ten times [`BUDGET`], generous on a loaded runner
-/// and still far under what reading or hashing a game data file of 48 GiB, or the page's full inventory, would take.
+/// The most a quick check of a test game at real sizes may take: generous on a loaded runner and still far under what
+/// reading or hashing a game data file of 48 GiB, or the page's full inventory, would take.
 #[cfg(test)]
 pub(crate) const TEST_CHEAP_MS: u64 = 1000;
 
@@ -47,15 +53,44 @@ pub struct Quick {
     /// What it found, worst first: the same ids, words and fixes as the Doctor page's ([`super::scan`]), without a plan
     /// token (Fix opens the page, which checks again) and with each one's [`DoctorFinding::fingerprint`].
     pub findings: Vec<DoctorFinding>,
-    /// Checks that did not run or failed, and why (English). The start goes on all the same.
+    /// Checks and files that were not looked at or failed, and why (English). The start goes on all the same.
     #[serde(default)]
     pub skipped: Vec<String>,
-    /// It ran out of time ([`BUDGET`]): the checks after that point did not run.
+    /// It ran out of time ([`BUDGET`]): something was not looked at. What [`Quick::findings`] holds is certain.
     #[serde(default)]
     pub timed_out: bool,
 }
 
-type Step<'a> = (&'static str, Box<dyn FnOnce() -> std::result::Result<Vec<DoctorFinding>, String> + 'a>);
+/// What one step saw. No finding counts a part of its list (chain lines, the receipt's files), and a mixed-component
+/// inventory that the time cut short is not used.
+#[derive(Default)]
+struct Seen {
+    findings: Vec<DoctorFinding>,
+    /// What it did not look at, and why: lines of [`Quick::skipped`] under the step's name.
+    missed: Vec<String>,
+    /// Something in `missed` is for lack of time.
+    late: bool,
+}
+
+impl Seen {
+    fn unread(&mut self, what: &str, why: Unread) {
+        self.late |= why == Unread::OutOfTime;
+        self.missed.push(format!("{what}: {}", why.why()));
+    }
+
+    fn out_of_time(&mut self) {
+        self.late = true;
+        self.missed.push(OUT_OF_TIME.into());
+    }
+
+    fn cut_short() -> Seen {
+        let mut seen = Seen::default();
+        seen.out_of_time();
+        seen
+    }
+}
+
+type Step<'a> = (&'static str, Box<dyn FnOnce() -> std::result::Result<Seen, String> + 'a>);
 
 /// Runs the cheap checks of the game in `input`, in at most `budget`. Reads only; never fails (a check that errs or
 /// panics is listed in [`Quick::skipped`]).
@@ -79,33 +114,38 @@ pub fn check(input: &ScanInput<'_>, budget: Duration) -> Quick {
         return out;
     }
     let windows = install.platform == Platform::Windows;
+    // the steps that may read a loader's whole file come after those that do not
     let steps: Vec<Step<'_>> = vec![
+        ("chain.ini", Box::new(|| Ok(local_chain_missing(game, t0, budget)))),
+        ("Kiln's files", Box::new(|| Ok(kiln_files_present(game, t0, budget)))),
         ("game data", Box::new(move || match steam {
-            Ok(false) => game_data(input, false, None).map(|(f, _)| f.into_iter().collect()),
+            Ok(false) => match game_data(input, false, None, t0.checked_add(budget)) {
+                Ok((f, _)) => Ok(Seen { findings: f.into_iter().collect(), ..Seen::default() }),
+                Err(why) if why == OUT_OF_TIME => Ok(Seen::cut_short()),
+                Err(why) => Err(why),
+            },
             Ok(true) => Err("Steam is updating or checking the game's files: the data files were not compared.".into()),
             Err(why) => Err(why),
         })),
-        // under Wine/Proton whether another loader loads is known only from the last start: the Doctor page says that,
-        // not the check before Play
-        ("loaders", Box::new(move || if windows { outside_loaders(game, t0, budget) } else { Ok(Vec::new()) })),
-        ("chain.ini", Box::new(|| Ok(local_chain_missing(game, t0, budget).into_iter().collect()))),
-        ("Kiln's files", Box::new(|| Ok(kiln_files_present(game, t0, budget)))),
+        // last: it reads the most files. Under Wine/Proton whether another loader loads is known only from the last start:
+        // the Doctor page says that, not the check before Play
+        ("loaders", Box::new(move || Ok(if windows { outside_loaders(game, t0, budget) } else { Seen::default() }))),
     ];
     for (name, step) in steps {
         if t0.elapsed() >= budget {
             out.timed_out = true;
-            out.skipped.push(format!("{name}: not checked (out of time)"));
+            out.skipped.push(format!("{name}: {OUT_OF_TIME}"));
             continue;
         }
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(step)) {
-            Ok(Ok(found)) => out.findings.extend(found),
+            Ok(Ok(seen)) => {
+                out.findings.extend(seen.findings);
+                out.timed_out |= seen.late;
+                out.skipped.extend(seen.missed.into_iter().map(|m| format!("{name}: {m}")));
+            }
             Ok(Err(why)) => out.skipped.push(format!("{name}: {why}")),
             Err(_) => out.skipped.push(format!("{name}: the check failed")),
         }
-    }
-    if t0.elapsed() >= budget {
-        out.timed_out = true;
-        out.findings.clear();
     }
     out.findings.sort_by(|a, b| a.level.cmp(&b.level).then(a.check.cmp(&b.check)).then(a.id.cmp(&b.id)));
     // no plan to run from here: Fix opens the Doctor page, whose own full check makes the plan the player confirms.
@@ -133,44 +173,106 @@ pub fn fingerprint(f: &DoctorFinding) -> String {
 /// Read bounded local inputs only. In particular, never invoke the full loader inventory,
 /// which also visits library sources, mod folders, external paths and the previous launch.
 pub(super) fn small_json<T: serde::de::DeserializeOwned>(game: &Path, name: &str) -> Option<T> {
+    local_json(game, name).ok()?
+}
+
+/// [`small_json`], telling a file that is not there (None) from one that cannot be read, and why.
+fn local_json<T: serde::de::DeserializeOwned>(game: &Path, name: &str) -> std::result::Result<Option<T>, String> {
     let file = game.join(name);
-    crate::engine_mods::refuse_symlink_path(game, &file).ok()?;
-    let bytes = read_bounded(&file, 2 << 20).ok()??;
-    serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)).ok()
+    crate::engine_mods::refuse_symlink_path(game, &file).map_err(|e| e.message)?;
+    let Some(bytes) = read_bounded(&file, 2 << 20).map_err(|e| e.message)? else { return Ok(None) };
+    serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)).map(Some).map_err(|e| e.to_string())
 }
 
-fn proxy_class(path: &Path) -> Option<crate::pe::ProxyClass> {
-    let bytes = read_bounded(path, 8 << 20).ok()??;
-    Some(crate::pe::inspect_bytes(&bytes))
-}
-
-fn outside_loaders(game: &Path, start: Instant, budget: Duration) -> std::result::Result<Vec<DoctorFinding>, String> {
-    let Some(profile) = small_json::<crate::profile::ProfileFile>(game, crate::paths::game::PROFILE)
-        .filter(|p| p.format == 1) else { return Ok(Vec::new()) };
+fn outside_loaders(game: &Path, start: Instant, budget: Duration) -> Seen {
+    let mut seen = Seen::default();
+    let profile = match local_json::<crate::profile::ProfileFile>(game, crate::paths::game::PROFILE) {
+        Ok(Some(p)) if p.format == 1 => p,
+        Ok(None) => return seen,
+        Ok(Some(_)) => {
+            seen.missed.push(format!("{}: a format this launcher does not know", crate::paths::game::PROFILE));
+            return seen;
+        }
+        Err(why) => {
+            seen.missed.push(format!("{}: {why}", crate::paths::game::PROFILE));
+            return seen;
+        }
+    };
     let view = crate::own_loaders::ProfileView::of_file(&profile);
+    // no loader can count ([`loader_counts`]) without a mod of an engine Kiln hosts or ShroudForge drop-ins: then
+    // nothing is read
+    if !view.dropins_shroudforge
+        && !ModKind::ALL.into_iter().any(|k| k.engine().is_some_and(hosted_engine) && view.enabled(k).next().is_some())
+    {
+        return seen;
+    }
     let mut names: Vec<_> = crate::engines::PROXY_NAMES.into_iter().filter(|n| movable(n))
         .map(|n| (n.to_string(), false)).collect();
-    if let Ok(Some(bytes)) = chain_bytes(game) {
-        names.extend(crate::chain::parse(&bytes).chain.into_iter()
+    match chain_bytes(game) {
+        Ok(Some(bytes)) => names.extend(crate::chain::parse(&bytes).chain.into_iter()
             .filter(|e| e.relative && e.status == crate::chain::EntryStatus::Ok)
-            .map(|e| (format!("kiln/{}", e.path), true)));
+            .map(|e| (format!("kiln/{}", e.path), true))),
+        Ok(None) => {}
+        Err(e) => seen.missed.push(format!("{}: {}", crate::paths::game::CHAIN, e.message)),
     }
-    let mut found = Vec::new();
-    let sf_dropins = std::cell::OnceCell::new();
-    for (name, chained) in names {
-        if start.elapsed() >= budget { break; }
-        let Ok(Some(path)) = game_file(game, &name) else { continue };
-        let Some(class) = proxy_class(&path).filter(|c| c.modified.is_none()) else { continue };
+    let out_of_time = || start.elapsed() >= budget;
+    // what is known already comes first: a slow file cannot hide it
+    let mut loaders = Vec::new();
+    let mut unread = Vec::new();
+    for (at, (name, chained)) in names.into_iter().enumerate() {
+        // every name is a look into the folder, which a dead network drive may answer only after many seconds
+        if out_of_time() {
+            seen.out_of_time();
+            break;
+        }
+        match game_file(game, &name) {
+            Ok(Some(path)) => match loader_read::known(&path) {
+                Some(class) => loaders.push((at, name, chained, class)),
+                None => unread.push((at, name, chained, path)),
+            },
+            Ok(None) => {}
+            Err(e) => seen.missed.push(format!("{name}: {}", e.message)),
+        }
+    }
+    for (at, name, chained, path) in unread {
+        // past the time not even its size is asked for
+        let class = if out_of_time() { Err(Unread::OutOfTime) } else { loader_read::loader_class(&path, start.checked_add(budget)) };
+        match class {
+            Ok(Some(class)) => loaders.push((at, name, chained, class)),
+            Ok(None) => {}
+            Err(why) => seen.unread(&name, why),
+        }
+    }
+    loaders.sort_by_key(|(at, ..)| *at);
+    let mut sf_dropins = std::cell::OnceCell::new();
+    for (_, name, chained, class) in loaders {
+        if class.modified.is_some() {
+            continue;
+        }
         let Some(engine) = crate::engines::Engine::of_proxy(class.kind).filter(|e| hosted_engine(*e)) else { continue };
         // the page's gate ([`super::loader_counts`]), over the kinds that engine's loader runs (ShroudForge's runs EML too)
         let kinds: Vec<ModKind> = ModKind::ALL.into_iter()
             .filter(|k| k.engine() == Some(engine) || (engine == crate::engines::Engine::ShroudForge && *k == ModKind::Eml))
             .collect();
-        if !loader_counts(game, &view, engine, &kinds, &sf_dropins) {
+        // with drop-ins only, the gate looks at every loader file once more, in the time that is left
+        let by_dropins = engine == crate::engines::Engine::ShroudForge && view.dropins_shroudforge
+            && !kinds.iter().any(|k| view.enabled(*k).next().is_some());
+        if by_dropins && sf_dropins.get().is_none() && out_of_time() {
+            seen.unread(&name, Unread::OutOfTime);
+            continue;
+        }
+        let (counts, unread) = loader_read::within(start.checked_add(budget), || loader_counts(game, &view, engine, &kinds, &sf_dropins));
+        if unread == Some(Unread::OutOfTime) {
+            // the gate's answer lacks a file: it is not kept
+            sf_dropins.take();
+            seen.unread(&name, Unread::OutOfTime);
+            continue;
+        }
+        if !counts {
             continue;
         }
         let id = format!("outside-loader-{}", engine_word(engine));
-        if found.iter().any(|f: &DoctorFinding| f.id == id) { continue; }
+        if seen.findings.iter().any(|f| f.id == id) { continue; }
         // This is a hint only. No inventory of affected mods and no restorable plan before Play.
         let mut plan = LoaderPlan { engine, kinds: Vec::new(), files: Vec::new(), chain: Vec::new(),
             targets: BTreeMap::new(), chain_hash: String::new(), only_there: Vec::new() };
@@ -186,39 +288,71 @@ fn outside_loaders(game: &Path, start: Instant, budget: Duration) -> std::result
             fix.changes.clear();
             fix.lines.clear();
         }
-        found.push(finding);
+        seen.findings.push(finding);
     }
-    Ok(found)
+    seen
 }
 
 /// Do not follow absolute paths from the chain file before Play, even mapped drives.
-fn local_chain_missing(game: &Path, start: Instant, budget: Duration) -> Option<DoctorFinding> {
-    let bytes = chain_bytes(game).ok()??;
+fn local_chain_missing(game: &Path, start: Instant, budget: Duration) -> Seen {
+    let mut seen = Seen::default();
+    let bytes = match chain_bytes(game) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return seen,
+        Err(e) => {
+            seen.missed.push(e.message);
+            return seen;
+        }
+    };
     let ini = crate::chain::parse(&bytes);
     let mut missing_files = Vec::<String>::new();
     for entry in ini.chain.iter().chain(&ini.late) {
-        if start.elapsed() >= budget || entry.status == crate::chain::EntryStatus::Refused {
-            return None;
+        if entry.status == crate::chain::EntryStatus::Refused {
+            seen.missed.push("more lines than Kiln reads, so missing DLLs were not looked for".into());
+            return seen;
+        }
+        // the finding counts every missing line: part of the file gives none
+        if start.elapsed() >= budget {
+            seen.out_of_time();
+            return seen;
         }
         if entry.relative && missing(game, &entry.path) && !missing_files.iter().any(|m| m.eq_ignore_ascii_case(&entry.path)) {
             missing_files.push(entry.path.clone());
         }
     }
-    chain_missing_finding(&bytes, missing_files)
+    let absolute = ini.chain.iter().chain(&ini.late).filter(|e| !e.relative).count();
+    if absolute > 0 {
+        seen.missed.push(format!("{absolute} full path(s): only looked at on the Doctor page"));
+    }
+    seen.findings.extend(chain_missing_finding(&bytes, missing_files));
+    seen
 }
 
 /// Kiln's files by presence only: each file of the install receipt is there (config files aside) and `dinput8.dll` is
 /// Kiln's. The same finding as the page's [`super::check_kiln_files`], built without hashing any file. When the proxy
 /// slot is replaced or case-colliding, also runs a bounded mixed-component inventory check.
-fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Vec<DoctorFinding> {
-    let Some(receipt) = small_json::<crate::install::InstallReceipt>(game, crate::paths::game::RECEIPT) else {
-        return Vec::new();
+fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Seen {
+    let mut seen = Seen::default();
+    let receipt = match local_json::<crate::install::InstallReceipt>(game, crate::paths::game::RECEIPT) {
+        Ok(Some(receipt)) => receipt,
+        Ok(None) => return seen,
+        Err(why) => {
+            seen.missed.push(format!("{}: {why}", crate::paths::game::RECEIPT));
+            return seen;
+        }
     };
-    if receipt.format != 1 || receipt.files.len() > 4096 { return Vec::new(); }
+    if receipt.format != 1 || receipt.files.len() > 4096 {
+        seen.missed.push(format!("{}: a format or size this check does not read", crate::paths::game::RECEIPT));
+        return seen;
+    }
+    let mut all_looked_at = true;
     let missing: Vec<String> = receipt
         .files
         .iter()
-        .take_while(|_| start.elapsed() < budget)
+        .take_while(|_| {
+            all_looked_at = start.elapsed() < budget;
+            all_looked_at
+        })
         .filter(|f| !f.config)
         .filter(|f| crate::bundle::safe_rel_path(&f.path).is_ok()
             && !f.path.split('/').any(crate::winpath::dos_device_name)
@@ -226,30 +360,41 @@ fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Vec<Doct
             && matches!(game_file(game, &f.path), Ok(None)))
         .map(|f| f.path.clone())
         .collect();
-    if start.elapsed() >= budget { return Vec::new(); }
+    // the finding counts the missing files: part of the list gives none
+    if !all_looked_at {
+        seen.out_of_time();
+        return seen;
+    }
     let proxy_variants = crate::mixed_inventory::find_proxy_variants(game, crate::install::PROXY);
     let proxy_collision = proxy_variants.len() > 1;
-    let safe_proxy = |p: &Path| {
-        crate::engine_mods::refuse_symlink_path(game, p).ok()?;
-        proxy_class(p)
-    };
-    let proxy = if proxy_variants.len() == 1 {
-        safe_proxy(&proxy_variants[0])
-    } else if proxy_collision {
-        proxy_variants
-            .iter()
-            .filter_map(|p| safe_proxy(p))
-            .find(|c| c.kind != crate::pe::ProxyKind::Kiln)
-            .or_else(|| proxy_variants.first().and_then(|p| safe_proxy(p)))
-    } else {
-        None
-    };
+    let deadline = start.checked_add(budget);
+    let mut classes = Vec::new();
+    for p in &proxy_variants {
+        let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        if let Err(e) = crate::engine_mods::refuse_symlink_path(game, p) {
+            seen.missed.push(format!("{name}: {}", e.message));
+            continue;
+        }
+        match loader_read::loader_class(p, deadline) {
+            Ok(class) => classes.extend(class),
+            Err(why) => seen.unread(&name, why),
+        }
+    }
+    // of two files in one Windows slot, the one that is not Kiln's
+    let proxy = classes.iter().find(|c| c.kind != crate::pe::ProxyKind::Kiln).or(classes.first()).cloned();
     let foreign = proxy.as_ref().is_some_and(|p| !matches!(p.kind, crate::pe::ProxyKind::Kiln | crate::pe::ProxyKind::None));
-    let inv = if (foreign || proxy_collision) && start.elapsed() < budget {
-        Some(crate::mixed_inventory::inspect_game(game, Some(&receipt), Some((start, budget))))
-    } else {
-        None
-    };
+    let mut inv = None;
+    if foreign || proxy_collision {
+        if start.elapsed() < budget {
+            inv = Some(crate::mixed_inventory::inspect_game(game, Some(&receipt), Some((start, budget))));
+        }
+        // the inventory stops at the budget: what it holds then may be a part, which says nothing
+        if start.elapsed() >= budget {
+            inv = None;
+            seen.late = true;
+            seen.missed.push("mixed components: not checked (out of time)".into());
+        }
+    }
     let repair_blocked = proxy_collision.then(|| {
         let names: Vec<String> = proxy_variants
             .iter()
@@ -278,28 +423,35 @@ fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Vec<Doct
     };
     let profile = st.greeneye.and_then(|_| small_json::<crate::profile::ProfileFile>(game, crate::paths::game::PROFILE))
         .filter(|p| p.format == 1);
-    let mut out = Vec::new();
     if let Some(f) = check_kiln_files(&st, profile.as_ref(), inv.as_ref()) {
-        out.push(f);
+        seen.findings.push(f);
     }
     if let Some(i) = inv.as_ref().filter(|i| i.blocks_ready)
         && let Some(f) = check_mixed_components(i)
     {
-        out.push(f);
+        seen.findings.push(f);
     }
-    out
+    seen
 }
 
 /// The launcher's log line: `quick check before Play: no problems (12 ms)` or the finding ids, what was skipped and
-/// whether it ran out of time.
+/// whether it ran out of time. "no problems" only when everything was looked at.
 pub fn log_line(q: &Quick) -> String {
-    let found = if q.timed_out { "incomplete".to_string() } else if q.findings.is_empty() {
-        "no problems".to_string()
-    } else {
+    let found = if !q.findings.is_empty() {
         q.findings.iter().map(|f| f.id.as_str()).collect::<Vec<_>>().join(", ")
+    } else if q.timed_out {
+        "incomplete".to_string()
+    } else if !q.skipped.is_empty() {
+        "nothing found".to_string()
+    } else {
+        "no problems".to_string()
     };
     let skipped = if q.skipped.is_empty() { String::new() } else { format!("; skipped: {}", q.skipped.join("; ")) };
-    let late = if q.timed_out { "; out of time, the start went on" } else { "" };
+    let late = match (q.timed_out, q.findings.is_empty()) {
+        (false, _) => "",
+        (true, true) => "; out of time, the start went on",
+        (true, false) => "; out of time, not everything was checked",
+    };
     format!("quick check before Play in {}: {found} ({} ms){skipped}{late}", q.game_id, q.ms)
         .replace(['\r', '\n'], " ")
 }

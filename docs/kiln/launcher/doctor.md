@@ -17,6 +17,7 @@ protection only when the player chooses that item on its own.
 | `game-data-not-steam` | The Steam client's data files and clean backups, as described below | Restore a verified file after an update, or ask Steam to verify the game |
 | `outside-loader-<engine>` | A recognized loader on disk or in Kiln's chain list, with enabled mods of that kind in the active profile | Set aside the listed files or switch off the listed lines |
 | `chain-missing` | Kiln's chain list refers to missing DLLs | Comment out the affected lines |
+| `embervale-toolkit` | The Embervale Toolkit's DLL is in the game folder, or probably is: an unknown `winmm.dll` or `powrprof.dll` next to `embervale_mods/` or a `.disabled-by-embervale` file ([engines.md](../engines.md#the-embervale-toolkit)). A note: no badge, not in the check before Play | Nothing to do. Nobody has tested it together with Kiln; its own program installs and removes it |
 | `greeneye-support` | Enabled Greeneye mods in the active profile need support that is off or cannot be verified | Review the named mods. Retry in Mods or check the matching installation in Runtime. A general repair preserves a deliberate opt-out. |
 | `kiln-files` | Kiln's install receipt shows missing or changed files, or a different loader occupies `dinput8.dll` (when paired with another native proxy such as `xinput1_4.dll`, explains that repair restores Kiln's loader without establishing editor chaining compatibility) | Open Runtime for Repair or Switch from ShroudForge |
 | `mixed-components` | Unified component inventory (`kiln_manage::mixed_inventory`): detects mixed replacement `dinput8.dll` + paired proxy layouts, post-repair unverified chained coexistence, dual-case proxy slot collisions, missing companion DLLs, and unrelated binaries occupying proxy/loader filenames | Review the listed files and owners; repair Kiln for loader health, remove conflicting editor files (keeping Kiln's files and player blueprints), or switch to a separate Kiln/EMF download without a replacement `dinput8.dll` |
@@ -92,6 +93,23 @@ not started yet, or its check was called off) still get `steam-verify`. A check 
 loader rewrote the files also reads as the loop; its steps still end with verifying once in Steam. A tool that restores
 the files with their old modification times looks untouched and gets `steam-verify` as before.
 
+With the [Embervale Toolkit](../engines.md#the-embervale-toolkit) in the game folder, `game-data-not-steam` adds that
+its Tweaks and Creations can change these files (they patch `enshrouded.kfc` and `enshrouded.kfc_resources`). It calls
+them the likely cause, for a player who uses them, only when the live files differ in size or content and Kiln knows of
+no other writer there: no switched-on EML or ShroudForge mod in the profile, no loader that writes them, no ShroudForge
+ownership or pass that explains the files, and no file that is still kiln-eml's last output. Even then it says that Kiln
+cannot tell who wrote them. What it advises: switch them off in the toolkit, or let Steam check the files, which takes
+them out. It also says that the message can come back when they are installed again: the finding stays away only with a
+clean copy next to the game, and Kiln makes that copy only at a start with an EML or ShroudForge mod on. The finding's
+values `toolkit` (`certain` or `probably`), `toolkitFile`, `toolkitSign` and `toolkitWriter` (`likely` or `also`) let
+the launcher word it. It is not added after Steam's check restored clean files, nor when both files are proven to be
+Steam's and kiln-eml's.
+
+Before Play every loader DLL and header this check reads, whoever asks for it (who owns the files, whether another
+loader rewrites them, which route ShroudForge's mods take), is read within the check's time (`loader_read::within`). Out
+of time, or when a file that shows who wrote the data cannot be read, it gives no finding about the data files, since
+the steps depend on that answer; when only the look for the toolkit runs out of time, nothing is said about the toolkit.
+
 ### One EML file left after an update
 
 Steam can install a new `enshrouded.kfc` and leave the modded `enshrouded.kfc_resources` beside it.
@@ -134,7 +152,7 @@ Launcher preview (`library::detect` / `library::detect_for_game`) and Kiln Docto
 - **Clean chained companions** (`dinput8-chain.ini` referencing a companion DLL without replacing `dinput8.dll`): dependencies are grouped as a single native component without triggering a `dinput8.dll` replacement conflict.
 - **After Kiln repair**: once Kiln restores its own `dinput8.dll` (and moves or chains the displaced file, handling case variants such as `DINPUT8.DLL` without duplicating files), `kiln-files` clears while `mixed-components` reports a non-blocking `Warning` distinguishing Kiln's restored loader health from unverified editor chaining compatibility (whether the displaced DLL is listed under `[chain]` or `[late]` in `kiln/chain.ini`). Repair alone does not establish that an editor works through chaining.
 - **Unresolved proxy names and missing companions**: an unrelated binary or non-DLL under a proxy/loader name (such as `dbghelp.dll` without recognized loader markers) is reported as unresolved and left untouched rather than mistaken for a stock loader. Missing companions in `dinput8-chain.ini` or custom PE imports are flagged as incomplete while honoring `kiln/.install.json` and `kiln/state/game-files.json` receipt ownership.
-- **Quick check before Play**: keeps its 100 ms budget and 4 steps; the bounded mixed-component check runs inside the Kiln-files step only when `dinput8.dll` is replaced or case-colliding, surfacing blocking collisions using PE headers/imports without reading archives, hashing files, or raw-scanning multi-MiB DLLs.
+- **Quick check before Play**: keeps its 4 steps; the bounded mixed-component check runs inside the Kiln-files step only when `dinput8.dll` is replaced or case-colliding, surfacing blocking collisions from each DLL's markers and imports without reading archives, hashing files, or searching DLLs for each other's names.
 - **Preservation**: rollback, repair, and uninstall honor receipts and current file identity, leaving player creations (`blueprints/`) and other installers' files (`dxgi.dll`, `xinput1_4.dll`, `dbghelp.dll`) untouched.
 
 ### Loader and chain repairs
@@ -192,10 +210,16 @@ game-data problems. This also covers Deck Home and a modpack's Launch.
   never hashes the resources file and skips `startup-loader-ual` and `incomplete-emf-mods`. Missing Steam evidence
   or a failure on an earlier start cannot trigger the data warning. An active Steam update or inability to confirm
   the game is closed skips the check.
-- On Windows, inspect local proxy DLLs and relative chain entries against enabled profile kinds. The check skips
-  DLLs over 8 MiB and profiles or receipts over 2 MiB. It does not enumerate mod folders, hash DLLs or read
-  archives. Under Wine and Proton only the full page considers previous loader activity.
 - Check for missing relative chain entries, missing installed files and a replaced or case-colliding `dinput8.dll` (running the bounded mixed-component check only when `dinput8.dll` is replaced or case-colliding).
+- On Windows, last, inspect local proxy DLLs and relative chain entries against enabled profile kinds (with no mod
+  of a loader Kiln hosts and no ShroudForge drop-ins, nothing is read). The check does not enumerate mod folders,
+  hash DLLs or read archives. Under Wine and Proton only the full page considers previous loader activity.
+- (0.2.0-dev.33.28) A loader DLL is told by the same markers as on the Doctor page, over the whole file: a marker
+  can be anywhere in it. Files up to 64 MiB are read (EML's own `dbghelp.dll` is 20.6 MB, ShroudForge's 10.7 MB;
+  before, everything over 8 MiB was passed over without a word), 1 MiB at a time, and not again while unchanged.
+  What the launcher already classified is not read at all, and counts before any file is read. A bigger file, a link, a
+  locked file, one that changes while it is read, a chain line with a full path, or a profile, receipt (both up to 2 MiB)
+  or chain file that cannot be read is named under `skipped`.
 
 The quick result has no repair token. **Fix** cancels this start and opens `/doctor?fix=<finding>&game=<id>`.
 Only a successful fresh scan of the same game can open a repair confirmation. On Deck this switches to the
@@ -212,10 +236,18 @@ value is a new fingerprint and asks at once. A complete quick check (in time, no
 finding is gone, so the same state coming back later asks again. Cancel, Fix, a missing dialog host and findings
 without a fingerprint are never remembered. The Doctor page lists every finding as before.
 
-The worker has a cooperative 100 ms budget. It drops partial findings when it runs out of time. The UI waits
-at most 250 ms for the command, so a slow filesystem call can finish in the background. Missing hosts, errors,
-panics, stale results and timeouts let Play continue. The worker writes a result line to `launcher.log`, for example
-`doctor: quick check before Play in client-steam: chain-missing (6 ms)`. The recorded duration covers the Rust
+The worker has a cooperative 500 ms budget: a check usually takes some tens of milliseconds, the rest is room to
+read a large loader once from a slow disk (100 ms before 0.2.0-dev.33.28). When it runs out, what was found is
+shown: no finding is built from a part of the chain file, the receipt's file list or the mixed-component inventory, and
+none about the data files when the EML loader that wrote them could not be read in time (what helps depends on it). Past
+the budget no further loader file is opened. What can hold the worker a little longer is a system call that hangs, the
+hash of a header (up to 16 MiB), and the launcher's own loader scan where a check needs it (ShroudForge drop-ins only, or
+a data mismatch that came back after Steam's check).
+What was not looked at is under `skipped`, `timedOut` is set, and no remembered Play anyway is forgotten. The UI
+waits at most 1 s for the command, so a slow filesystem call can finish in the background. Missing hosts, errors,
+panics, stale results and no answer in time let Play continue. The worker writes a result line to `launcher.log`,
+for example `doctor: quick check before Play in client-steam: chain-missing (6 ms)`. It says `no problems` only
+when everything was looked at, else `nothing found` or `incomplete` with the reasons. The recorded duration covers the Rust
 check, excluding IPC and game lookup. Debug fixture measurements on Windows were 9 ms first and 7 ms median
 over five repeats (9.4 MB header, 64 MiB resources, 40 installed files, 25 mods).
 

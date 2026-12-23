@@ -2788,7 +2788,7 @@ token of an ended scope or of another frame does nothing; a scope never ended is
 - No `subscribe_window_input` subscriber: one relaxed atomic read per window message. With one, a record per key,
   button or focus message, handed over on the window thread. `is_item_clicked` costs nothing unless a
   window asks. With a wheel open it is one more ImGui window with a few shapes.
-- When `vulkan-1.dll` is not loaded yet at kiln.ui's start (the usual case), kiln.ui hooks `LoadLibraryExW` and keeps
+- When `vulkan-1.dll` is not loaded yet at kiln.ui's start (the usual case), kiln.ui hooks `LoadLibraryExW` (under CrossOver on a Mac also `LoadLibraryW` and `LoadLibraryA`, whose loads do not go through it there) and keeps
   the hook: after every load that gave a module it makes or repairs its Vulkan hooks and, once an XInput library is
   there, its gamepad hook. The game's own load runs first and under no lock of Kiln's, so loads on several threads
   never wait for each other because of Kiln, and a load that fails keeps its error (`native/services/ui/load_hook.h`;

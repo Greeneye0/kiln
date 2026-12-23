@@ -2820,7 +2820,7 @@
         "native/services/ui/mesh_glow.cpp:163",
         "native/services/ui/mesh_glow.cpp:591",
         "native/services/ui/mesh_glow_shader.cpp:1",
-        "docs/re/client-render.md:427"
+        "docs/re/client-render.md:438"
       ],
       "confidence": "checked",
       "note": "held-weapon mesh glow (0.2.0-dev.33.10, kiln#325): hooks install lazily on the first glow_set call; SPIR-V patching follows fog_shader's 4-layer safety (structural matcher, driver-refusal fallback, mesh-glow-patch.trying/.off crash marker, kiln.json ui.meshGlowPatch / KILN_MESH_GLOW_PATCH=0). Verified statically on 6 archived client builds (26430625..27410447) and spirv-val across all 1,516 KFC shaders; live in-game client check still pending."

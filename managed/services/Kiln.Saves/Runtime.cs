@@ -502,6 +502,7 @@ internal static unsafe partial class SavesRuntime
                 _savingSeq = ev.Seq;
                 _savingRevision = ev.Revision;
                 _snapshotSeq = 0;
+                if (reason == SaveReason.Autosave) PredictionHistory.Add(HistoryKind.Autosave);
                 // Without the load event, native SAVING is the first proof of which
                 // world is open. Its revision is the upcoming one, not the loaded one.
                 if (NeedsHostedLoad)

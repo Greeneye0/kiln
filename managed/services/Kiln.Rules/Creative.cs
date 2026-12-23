@@ -44,6 +44,7 @@ public static partial class Creative
             FlameChecked.Remove(player);
             if (!Sets.Remove(player, out var set) || !set.Active) return new(true, false, $"{name} is not in creative mode.");
             set.Dispose();
+            PredictionHistory.AddForHost(HistoryKind.Mode, player, "(creative off)");
             CreativeServer.Push(player);
             Tell(player, "Creative mode is off: the game's own costs, vitals and flight rules are back. A flight outside a base ends and sets you down on the ground.");
             return new(true, false, $"Creative mode off for {name}.");
@@ -92,6 +93,7 @@ public static partial class Creative
         if (made is not null) ApplyChoices(player, made);  // what the player switched on or off before (kept)
         var flame = made is not null ? FlameDefault(player) : null;
         var now = RulesRuntime.Fresh(player);
+        PredictionHistory.AddForHost(HistoryKind.Mode, player, "(creative on)");
         CreativeServer.Push(player);
         Tell(player, $"Creative mode is on: {Describe(player, now)}. For throwaway or creative worlds: it grants no levels, XP, skill points or unlocks." +
                      (flame is not null ? " " + flame : ""));
@@ -139,6 +141,7 @@ public static partial class Creative
             return new(false, true, $"Character flight stays off for {name}: {why}.");
         }
         Choose(player, "character-flight", mode != CharacterFlightMode.Off, mode);
+        PredictionHistory.AddForHost(HistoryKind.Mode, player, mode == CharacterFlightMode.Off ? "(flight off)" : "(flight on)");
         RulesRuntime.Log(LogLevel.Info, $"creative: character flight for {name}: {mode}" + FlameFlightNote(name, mode != CharacterFlightMode.Off, log: true));
         return new(true, true, (mode switch
         {

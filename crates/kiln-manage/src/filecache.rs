@@ -211,6 +211,13 @@ impl<T: Clone> Memo<T> {
         Memo { map: Mutex::new(HashMap::new()), cap }
     }
 
+    /// What [`Memo::get`] remembered for `path`, while the file is unchanged. Reads nothing.
+    pub fn peek(&self, path: &Path) -> Option<T> {
+        let key = FileKey::of(path)?;
+        let m = self.map.lock().ok()?;
+        m.get(path).filter(|(have, _)| *have == key).map(|(_, v)| v.clone())
+    }
+
     /// `parse(path)` unless the file is unchanged since the last call that succeeded; errors are never remembered.
     pub fn get<E>(&self, path: &Path, parse: impl FnOnce(&Path) -> Result<T, E>) -> Result<T, E> {
         let key = FileKey::of(path);

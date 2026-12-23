@@ -141,6 +141,17 @@ through the services' view of the same table): a part of 50 ms or more is noted 
 kiln.content's), and one of 250 ms or more logs `<name> took N ms in the world's Pre (M ms of it waiting for
 kiln.content's store lock)` at Warn, at most once a minute per part.
 
+Since 0.2.0-dev.33.28 `worst` can carry `gcMs`, after `hostSlow`: the .NET garbage collection pauses from the start of
+Kiln.Host's Pre of that step to the end of its Post (to the end of its Pre when nothing of it runs in Post), for example
+`"gcMs":86.400`. A handler named in `hostSlow` whose time is about `gcMs` was most likely interrupted, not slow itself. The
+runtime counts pauses for the whole process: any thread may have asked for the collection, and one that ran while this
+thread was in the game's own code held up nothing here but counts too. A wait before the Pre began is in `pre`, not in
+`gcMs`. No pause, no key.
+The prediction world's line carries `rollbacks`, after `total_ms`: its steps per second whose clock did not go forward, for
+example `"rollbacks":48.25`. The game replays from a tick it already ran, and each replay has one such step. Compare it
+only at a like frame rate: healthy hosted games have 12-60 a second at 45 client steps/s or more, and 0-10 at 17-28. So
+few of them alone are no fault; Kiln says in `kiln.log` when more speaks for one ([client.md](client.md#worlds-threads-ticks)).
+
 ## C ABI (`native/core/abi/kiln_api.h`, ABI 1)
 One append-only table: log, build info, features, paths, owners, tick subscribe/post, game-log mirror, and an unstable
 `symbol`/`constant` tier. Everything registered belongs to an owner; `owner_revoke` removes all of it. Callbacks into

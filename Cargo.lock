@@ -2691,6 +2691,7 @@ dependencies = [
  "image-webp",
  "jsonc-parser",
  "libc",
+ "memchr",
  "png",
  "rcgen",
  "ring",

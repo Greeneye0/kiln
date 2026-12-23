@@ -489,6 +489,7 @@ internal sealed class RideSeatCoordinator
         {
             entry.Status = RideStatus.Active;
             entry.Offset = entry.Binding.Offset;
+            PredictionHistory.AddForHost(HistoryKind.Ride, entry.Binding.Candidate.Rider, "began");
         }
     }
 
@@ -544,6 +545,7 @@ internal sealed class RideSeatCoordinator
             entry.Status = RideStatus.Ended;
             if (recordHistory)
             {
+                PredictionHistory.AddForHost(HistoryKind.Ride, entry.Binding.Candidate.Rider, "ended");
                 _ended[entry.Id] = (entry.Binding.Candidate.Owner, entry.Snapshot);
                 _previous.Enqueue(entry.Id);
                 if (_previous.Count > Capacity) _ended.Remove(_previous.Dequeue());

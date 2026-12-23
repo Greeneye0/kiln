@@ -110,5 +110,15 @@ int main() {
     assert(!contains(top - 8, 8, top));
     assert(!contains(top - 8, 8, 1));
 
+    // Under Wine the resolvers are hooked only where they hand out another function of winevulkan than the export.
+    constexpr uintptr_t winevulkan = 0x50000, exported = winevulkan + 0x100, body = winevulkan + 0x900;
+    assert(!resolver_bypasses_export(exported, exported, winevulkan, winevulkan));  // Wine, Proton
+    assert(resolver_bypasses_export(exported, body, winevulkan, winevulkan));       // CrossOver
+    assert(resolver_bypasses_export(0x9000, body, winevulkan, winevulkan));         // the stubs outside the module
+    assert(!resolver_bypasses_export(exported, 0x70000, 0x60000, winevulkan));      // a tool's wrapper around the resolver
+    assert(!resolver_bypasses_export(exported, 0x70000, 0, winevulkan));            // code outside any module
+    assert(!resolver_bypasses_export(exported, body, 0, 0));                        // no winevulkan.dll (a Windows loader)
+    assert(!resolver_bypasses_export(exported, 0, 0, winevulkan) && !resolver_bypasses_export(0, body, winevulkan, winevulkan));
+
     std::puts("Vulkan hook classification checks passed");
 }

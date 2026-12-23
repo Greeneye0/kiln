@@ -9,8 +9,8 @@
 //!   UTF-16LE, case ignored), or the exports `ShroudforgeSetDinput8Provider`, `ShroudforgeStop`, `shroudforge_create`,
 //!   `KfcRuntimeInitialize`. The word alone is no marker. Refused by the installer unless the user switches; never chained.
 //! - Every other engine Kiln knows (EML, SET, Enshwick, Greeneye, Shroudtopia, Flame, shroudlink, Ember, ModLoader
-//!   Proxy, Ultimate ASI Loader, ...): its own kind, from `engines::classify_markers`. Chained when it holds
-//!   `dinput8.dll`; left in place under any other name.
+//!   Proxy, Ultimate ASI Loader, Embervale Toolkit, ...): its own kind, from `engines::classify_markers`. Chained when it
+//!   holds `dinput8.dll`; left in place under any other name.
 //! - Anything else that is a 64-bit PE DLL: Unknown (chained). Not a 64-bit PE DLL: NotDll.
 //!
 //! The checks run in that order (a file with Kiln's markers is Kiln's, whatever else it has).
@@ -83,6 +83,8 @@ pub enum ProxyKind {
     NativeFolders,
     /// OptiScaler, the upscaler and frame generation tool (dxgi.dll, winmm.dll, version.dll, dbghelp.dll ...).
     OptiScaler,
+    /// The Embervale Toolkit, a building and creative mod with its own DLL loader (winmm.dll, powrprof.dll).
+    EmbervaleToolkit,
     /// Some other DLL mod or proxy.
     Unknown,
     /// Not a 64-bit PE DLL.
@@ -475,22 +477,13 @@ pub fn is_pe64_dll(bytes: &[u8]) -> bool {
     parse(bytes).is_ok_and(|p| p.magic == PE32_PLUS && p.machine == IMAGE_FILE_MACHINE_AMD64 && p.characteristics & IMAGE_FILE_DLL != 0)
 }
 
+/// Where `needle` first is in `hay` (None for an empty needle). A loader DLL of 20 MB is searched for several markers
+/// before a start: `memchr`'s search, not a byte loop.
 pub(crate) fn contains(hay: &[u8], needle: &[u8]) -> Option<usize> {
-    let n = needle.len();
-    if n == 0 || hay.len() < n {
+    if needle.is_empty() {
         return None;
     }
-    let first = needle[0];
-    let tail = &needle[1..];
-    let end = hay.len() - n;
-    let mut i = 0;
-    while i <= end {
-        if hay[i] == first && &hay[i + 1..i + n] == tail {
-            return Some(i);
-        }
-        i += 1;
-    }
-    None
+    memchr::memmem::find(hay, needle)
 }
 
 /// Does `bytes` hold the ASCII text `s`, as 8-bit or as UTF-16LE text (Windows' wide strings), ASCII case ignored? A
@@ -659,6 +652,8 @@ pub(crate) fn inspect_bytes(b: &[u8]) -> ProxyClass {
         // the game's own steam_api64.dll (Valve's Steamworks API), which every install has next to the game: not a mod
         // (two support reports, 2026-11-16, read "an unknown DLL, 311.6 KB" for it)
         STEAMWORKS_DETAIL.into()
+    } else if is_windows_own(b) {
+        WINDOWS_DETAIL.into()
     } else {
         "a 64-bit DLL without known markers".into()
     });
@@ -669,20 +664,52 @@ pub(crate) fn inspect_bytes(b: &[u8]) -> ProxyClass {
 /// SteamAPI_RunCallbacks): Valve's Steamworks API, which every install has next to the game; the report names it so.
 pub const STEAMWORKS_DETAIL: &str = "Steam's Steamworks API (exports SteamAPI_Init), as the game ships it";
 
+/// The detail of an Unknown proxy that is a copy of one of Windows' own DLLs (System32's `winmm.dll` put next to the
+/// game): no mod's, by its version information.
+pub const WINDOWS_DETAIL: &str = "a DLL of Windows itself, by its version information";
+
+/// The version information names Windows as the product (`ProductName`, then the name after its NUL and padding).
+fn is_windows_own(b: &[u8]) -> bool {
+    let (key, product) = (utf16le("ProductName\0"), utf16le("Microsoft\u{ae} Windows\u{ae} Operating System"));
+    let mut rest = b;
+    while let Some(at) = contains(rest, &key) {
+        rest = &rest[at + key.len()..];
+        if rest.starts_with(&product) || rest.get(2..).is_some_and(|r| r.starts_with(&product)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The status poll, chain views and activations classify the same few DLLs again and again (a read, a sha256 and a
+/// parse of each): once per file while it is unchanged.
+static CLASSES: std::sync::LazyLock<crate::filecache::Memo<ProxyClass>> = std::sync::LazyLock::new(|| crate::filecache::Memo::new(256));
+
 /// What the file at `path` is (ProxyKind::None when it does not exist).
+///
+/// In Kiln Doctor's check before Play the file is read within the check's time (`doctor::loader_read::within`; the class
+/// then has no sha256).
 pub fn classify_proxy(path: &Path) -> Result<ProxyClass> {
-    // the status poll, chain views and activations classify the same few DLLs again and again (a read, a sha256 and a
-    // parse of each): once per file while it is unchanged
-    static CLASSES: std::sync::LazyLock<crate::filecache::Memo<ProxyClass>> = std::sync::LazyLock::new(|| crate::filecache::Memo::new(256));
-    CLASSES.get(path, classify_proxy_uncached)
+    match crate::doctor::loader_read::limited_class(path) {
+        None => CLASSES.get(path, classify_proxy_uncached),
+        Some(Ok(class)) => Ok(class.unwrap_or_else(no_file)),
+        Some(Err(why)) => Err(Error::new(ErrorCode::Io, format!("{}: {}", path.display(), why.why()))),
+    }
+}
+
+fn no_file() -> ProxyClass {
+    ProxyClass { kind: ProxyKind::None, version: None, abi: None, sha256: None, size: None, detail: None, modified: None }
+}
+
+/// What [`classify_proxy`] already found for the file at `path`, while it is unchanged. Reads nothing.
+pub(crate) fn known_class(path: &Path) -> Option<ProxyClass> {
+    CLASSES.peek(path)
 }
 
 fn classify_proxy_uncached(path: &Path) -> Result<ProxyClass> {
     match std::fs::read(path) {
         Ok(b) => Ok(classify_bytes(&b)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            Ok(ProxyClass { kind: ProxyKind::None, version: None, abi: None, sha256: None, size: None, detail: None, modified: None })
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(no_file()),
         Err(e) => Err(crate::util::io_at(path, "reading")(e)),
     }
 }

@@ -27,6 +27,17 @@ Service: `native/services/ui` (`kiln.ui`), managed `Kiln.Ui`; usage `docs/kiln/u
   hooks installed at the first load vanish. kiln.ui re-checks after every `LoadLibraryExW` whether its hooks are still
   in place (the checked export's first 16 bytes equal what its patch wrote; the loader's unload notification for
   `vulkan-1.dll` marks them gone too) and reinstalls them on fresh code.
+- **CrossOver on Apple Silicon** (not a supported platform; GitHub PR 413, measured by its author on CrossOver Preview
+  27.0.0.41428): two of the facts above do not hold. GetProcAddress gives a 16-byte stub per winevulkan export while
+  `vkGetInstanceProcAddr` / `vkGetDeviceProcAddr` hand out the functions behind the stubs, so hooks on the exports see
+  nothing of the game; and kernelbase's `LoadLibraryW` does not pass the exported `LoadLibraryExW`, so the game's load of
+  `vulkan-1.dll` (its wrapper calls `LoadLibraryW`) goes unseen. Kiln finds each out by itself: it hooks the two resolvers
+  as on Windows when `vkGetInstanceProcAddr(NULL, "vkCreateInstance")` is another function of `winevulkan.dll` than the
+  export (`vk_resolvers.h`), and `LoadLibraryW` / `LoadLibraryA` when a load through them does not reach its hook
+  (`load_hook.h`). On x86-64 Wine and Proton neither happens: in Wine 11.23, UMU-Proton 10.0-4, GE-Proton 11-7, 11-11 and
+  11-16 and Proton Experimental (12-22) all 252 to 254 entries of winevulkan's resolver tables are the exported addresses,
+  and both loader functions jump to or call the exported `LoadLibraryExW`. Why CrossOver differs is not known for certain;
+  an ARM64EC build of Wine's libraries has exactly such 16-byte export stubs **[hyp]**.
 - **Windows (Khronos loader 1.4.309, checked on a real PC 2026-11-06):** the same probe-then-reload happens at the same
   base. The loader's exports are `jmp` thunks into its own image, so "the first byte is a jump" can't tell a fresh
   image from a hooked one (0.2.0-dev.10 kept dead hooks and never saw the real device). kiln.ui hooks the loader's

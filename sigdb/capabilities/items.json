@@ -5103,15 +5103,15 @@
         {
           "symbol": "WorldDestroy",
           "mode": "observe",
-          "at": "native/core/src/tick.cpp:1132"
+          "at": "native/core/src/tick.cpp:1170"
         }
       ],
       "api": [
         "World lifecycle events"
       ],
       "evidence": [
-        "native/core/src/tick.cpp:1025-1036",
-        "native/core/src/tick.cpp:1130-1134"
+        "native/core/src/tick.cpp:1063-1074",
+        "native/core/src/tick.cpp:1168-1172"
       ],
       "confidence": "checked",
       "note": "the WorldDestroy detour waits for the world's jobs, then calls on with the same argument (it reads the world's kind byte only)"

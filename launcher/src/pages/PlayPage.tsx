@@ -193,6 +193,7 @@ const PROXY_PRODUCT: Partial<Record<ProxyKind, string>> = {
   ultimateasiloader: "Ultimate ASI Loader", aldrich: "Aldrich Mod Menu",
   set: "Shrouded Engine Tweaks", enshwick: "Enshwick", greeneye: "Greeneye Loader", shroudtopia: "Shroudtopia",
   ember: "Ember", dllmod: "Enshrouded ModLoader", livemap: "Live Map", sharedxp: "Shared XP", reshade: "ReShade", optiscaler: "OptiScaler",
+  embervaletoolkit: "Embervale Toolkit",
 };
 
 function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; onAdded: (g: GameInstall) => void }) {

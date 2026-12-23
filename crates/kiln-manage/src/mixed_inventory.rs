@@ -17,10 +17,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// Maximum DLL size read during full preview or full Doctor scans (matches `found::MAX_DLL`).
+/// Maximum DLL size read, before Play too (matches `found::MAX_DLL`). Before 0.2.0-dev.33.28 the check before Play read
+/// up to 8 MiB, which passed over EML's 20 MB `dbghelp.dll` and ShroudForge's 10.7 MB one.
 pub const MAX_DLL_FULL: u64 = 64 * 1024 * 1024;
-/// Maximum DLL size read during bounded pre-Play quick Doctor checks (matches `doctor/quick.rs`).
-pub const MAX_DLL_QUICK: u64 = 8 * 1024 * 1024;
 
 /// How a file or folder participates in a package or game folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -801,7 +800,7 @@ fn classify_dll(filename: &str, bytes: &[u8], quick: bool) -> ClassifiedDll {
             || engine == Engine::Dllmod
             || (engine == Engine::Shroudlink && engines::is_shroudlink_addon(filename, bytes, &exports));
         let is_tool_wrong_name =
-            (matches!(engine, Engine::ReShade | Engine::Aldrich | Engine::NativeFolders) && !is_proxy)
+            (matches!(engine, Engine::ReShade | Engine::Aldrich | Engine::NativeFolders | Engine::EmbervaleToolkit) && !is_proxy)
                 || (engine == Engine::OptiScaler && !engines::is_optiscaler_name(filename));
         if !is_mod_proxy && !is_tool_wrong_name {
             let detail = class.detail.clone().unwrap_or_else(|| engine.name().to_string());
@@ -1806,14 +1805,19 @@ fn inspect_package_depth(
 }
 
 /// Inspects an installed game folder (`game_dir`) using the same component inventory rules.
-/// When `quick_budget` is `Some((start, budget))`, stays bounded (8 MiB DLL cap, no file hashing).
+/// When `quick_budget` is `Some((start, budget))`, nothing is hashed and it stops at the budget, in the middle of a file
+/// too: the caller drops what it returns after that.
 pub fn inspect_game(
     game_dir: &Path,
     receipt: Option<&InstallReceipt>,
     quick_budget: Option<(Instant, Duration)>,
 ) -> ComponentInventory {
     let quick = quick_budget.is_some();
-    let max_dll = if quick { MAX_DLL_QUICK } else { MAX_DLL_FULL };
+    // skips a DLL over MAX_DLL_FULL without misclassifying it
+    let read_dll = |path: &Path| match quick_budget {
+        Some((t0, budget)) => crate::doctor::loader_read::dll_bytes(path, t0.checked_add(budget)).ok().flatten(),
+        None => read_bounded(path, MAX_DLL_FULL),
+    };
     let over_budget = || quick_budget.is_some_and(|(t0, b)| t0.elapsed() >= b);
 
     let mut entries: Vec<PathBuf> = std::fs::read_dir(game_dir)
@@ -1871,11 +1875,7 @@ pub fn inspect_game(
         if !engines::is_proxy_name(name) {
             continue;
         }
-        // In quick mode, skip oversized DLLs (> 8 MiB) without misclassifying them.
-        if meta.len() > max_dll {
-            continue;
-        }
-        let Some(bytes) = read_bounded(p, max_dll) else { continue };
+        let Some(bytes) = read_dll(p) else { continue };
         let cls = classify_dll(name, &bytes, quick);
         let is_dinput8 = name.eq_ignore_ascii_case(crate::install::PROXY);
         let receipt_entry = receipt.and_then(|r| r.files.iter().find(|f| f.path.eq_ignore_ascii_case(name)));
@@ -1968,7 +1968,7 @@ pub fn inspect_game(
                 continue;
             }
             let full = game_dir.join(&resolved);
-            let Some(bytes) = read_bounded(&full, max_dll) else { continue };
+            let Some(bytes) = read_dll(&full) else { continue };
             let fname = full.file_name().and_then(|n| n.to_str()).unwrap_or(&resolved).to_string();
             let mut cls = classify_dll(&fname, &bytes, quick);
             // Displaced dinput8.dll is a NativeProxy unless proven to be a stock loader.
@@ -1997,7 +1997,9 @@ pub fn inspect_game(
                 shared_chain_present.push(resolved.clone());
                 if !raw_dlls.iter().any(|d| d.rel.eq_ignore_ascii_case(&resolved)) {
                     let full = game_dir.join(&resolved);
-                    if let Some(bytes) = read_bounded(&full, max_dll) {
+                    if !over_budget()
+                        && let Some(bytes) = read_dll(&full)
+                    {
                         let fname = full.file_name().and_then(|n| n.to_str()).unwrap_or(&resolved).to_string();
                         let cls = classify_dll(&fname, &bytes, quick);
                         raw_dlls.push(GameDll {
@@ -2033,7 +2035,7 @@ pub fn inspect_game(
         .filter(|d| matches!(d.cls.role, ComponentRole::StockLoader | ComponentRole::ModifiedLoader | ComponentRole::KilnLoader))
         .map(|d| d.filename.clone())
         .collect();
-    // In quick mode (100 ms pre-Play budget), rely on O(imports) PE IAT + is_input_proxy instead of raw multi-MiB
+    // In quick mode (before Play), rely on O(imports) PE IAT + is_input_proxy instead of raw multi-MiB
     // byte scans. In full mode, scan only against inspected proxy/chained DLLs (never ~30 unrelated game engine DLLs).
     let text_scan_siblings: &[String] = if quick { &[] } else { &raw_dll_names };
 
