@@ -190,8 +190,10 @@ void warnings() {
     equal(room::warning(room::tally(table(12990, 13000), owners({{1, 20, "War Horse"}}), false, std::nullopt)),
           "templates: almost full: 10 left of 13000 places; most used by War Horse 20. A template that does not fit is refused",
           "without the game's own, only what is measured");
-    check(!room::low(room::tally(table(12990, 13000), owners({{1, 500, "War Horse"}}), false, std::nullopt)),
-          "without the game's own the free room is at least what is left and what Kiln's mods use: 10 of 510 is not under 10 %");
+    // Without the game's own, the free room is at least what is left plus what Kiln's mods use: a share under a tenth of
+    // that is under a tenth of the real room too.
+    check(room::low(room::tally(table(12990, 13000), owners({{1, 500, "War Horse"}}), false, std::nullopt)), "10 of at least 510");
+    check(!room::low(room::tally(table(12990, 13000), owners({{1, 20, "War Horse"}}), false, std::nullopt)), "10 of at least 30");
     // the table's own size, never 13,000
     check(!room::low(room::tally(table(12454, 20000), owners({}), true, std::nullopt)), "a larger table");
 }
