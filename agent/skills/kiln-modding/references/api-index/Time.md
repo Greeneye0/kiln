@@ -97,7 +97,7 @@ enum: Forward, GameReset
 ## TimeSpeedChangedEvent `0.2.2` — Code changed the speed Kiln holds the day/night clock at (`Time.SetSpeed`, `Time.SetCycle`).
 - `After { get; } -> double?` — The held speed now (null: the game decides again).
 - `Before { get; } -> double?` — The held speed before (`Time.HeldSpeed`; null: the game decided).
-- `By { get; } -> string` — Id of the mod whose code set it ("kiln" for Kiln itself).
+- `By { get; } -> string` — Id of the mod whose code set it, or whose unload ended its hold ("kiln" for Kiln itself).
 
 ## WeatherChangedEvent `0.2.2` — What runs on a weather layer changed: the game rolled the next phenomenon, or Kiln started or released one.
 - `After { get; } -> WeatherPhenomenon?` — What runs now.
