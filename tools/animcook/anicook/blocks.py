@@ -472,7 +472,11 @@ def plan(mod_dir, installed=False):
                 entries[state], _ = source(f"layers[{i}].states.{key}", v, loops(states[state]))
             return entries
 
+        if not isinstance(b.get("layers") or [], list):
+            raise BlocksError(f"{where}, layers: a list of layers")
         for i, ly in enumerate(b.get("layers") or []):
+            if not isinstance(ly, dict):
+                raise BlocksError(f"{where}, layers[{i}]: a layer is {{\"name\": ..., \"clip\": ...}}, or with \"blend\" or \"states\", not {json.dumps(ly)}")
             mode = ly.get("mode") or ("additive" if ly.get("reference") else "override")
             lay = {"name": ly.get("name") or f"layer{i}", "mode": mode}
             if ly.get("states") is not None:

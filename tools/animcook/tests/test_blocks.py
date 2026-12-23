@@ -319,6 +319,22 @@ class Blocks(unittest.TestCase):
             for word in ("animation a", "clip WalkF", "different events", *places):
                 self.assertIn(word, str(e.exception))
 
+    def test_a_layer_that_is_no_object(self):
+        for layers, words in [([None], ["layers[0]"]), (["Slam"], ["layers[0]", "Slam"]), ([{"name": "x", "clip": "Slam"}, 3], ["layers[1]"]), ({"name": "x", "clip": "Slam"}, ["layers", "list"])]:
+            with self.subTest(layers=layers):
+                self.write({"format": 1, "animations": {"a": dict(ANIM, layers=layers)}})
+                with self.assertRaises(R.RecipeError) as e:
+                    R.load(self.mod / "assets" / "cook.json")
+                for word in ("animation a", *words):
+                    self.assertIn(word, str(e.exception))
+
+    def test_two_layers_of_one_name(self):
+        for layers in ([{"name": "x", "clip": "Slam"}, {"name": "x", "clip": "Step"}], [{"name": "hit", "clip": "Slam"}]):
+            with self.subTest(layers=layers):
+                self.write({"format": 1, "animations": {"a": dict(ANIM, layers=layers)}})
+                with self.assertRaisesRegex(R.RecipeError, f"two layers.*{layers[0]['name']}"):
+                    R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)
+
     # ------------------------------------------------------------------------------------ words a block does not know
 
     STRANGE = [

@@ -531,7 +531,11 @@ class Compiler:
         leaves = [self.leaf(k, v) for k, v in states.items()]
         self.leaves, self.entry = {lf["name"]: lf for lf in leaves}, entry  # a layer with "states" reads them
         top, nested = self.base_machine(leaves, entry)
+        seen = set()
         for ls in spec.get("layers") or []:
+            if ls.get("name") in seen:
+                raise self.err(f"two layers are named {ls['name']!r}: give each a name of its own (a block's \"hit\" makes the layer \"hit\")")
+            seen.add(ls.get("name"))
             top = self.layer(top, ls)
         root = self.n.pose("pose.root", top)
         slots = {}
