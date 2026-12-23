@@ -2949,17 +2949,23 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         }
         // KL316: a model of the mod's own lies on the ground as itself, but these keep the held model of the game item they start from
         // (Kiln.Blocks makes a held template for a potion or food whose look says "carry", and for any look with a vfx or moving parts).
-        for section in ["weapons", "wands", "items"] {
+        for section in ["weapons", "wands", "items", "abilities"] {
             for b in f.root.as_ref().and_then(|r| r.get(section)).and_then(Node::as_object).into_iter().flatten() {
+                // an ability's item is an item block too, a potion unless it says otherwise (Kiln.Blocks' DefineAbility)
+                let ability = section == "abilities";
+                let Some(item) = (if ability { b.value.get("item") } else { Some(&b.value) }) else { continue };
                 // hand_less: the game holds it in no hand, so only a held template of Kiln's puts it there
-                let (noun, hand_less) = if section != "items" {
+                let (noun, hand_less) = if section != "items" && !ability {
                     ("a weapon", false)
                 } else {
                     // as Kiln.Blocks finds the kind of an item block that does not say it
-                    let kind = b.value.get("kind").and_then(Node::as_str).or_else(|| {
+                    let kind = item.get("kind").and_then(Node::as_str).or_else(|| {
+                        if ability {
+                            return Some("consumable");
+                        }
                         [("tool", "tool"), ("ammo", "ammo"), ("feeds", "food"), ("heals", "consumable"), ("onUse", "consumable")]
                             .into_iter()
-                            .find_map(|(key, kind)| b.value.get(key).map(|_| kind))
+                            .find_map(|(key, kind)| item.get(key).map(|_| kind))
                     });
                     match kind {
                         Some("consumable") => ("a potion", true),
@@ -2971,7 +2977,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                         _ => continue,
                     }
                 };
-                let Some(visual) = b.value.get("visual") else { continue };
+                let Some(visual) = item.get("visual") else { continue };
                 // written in place, or the name of a look of this mod's (another mod's is not read)
                 let look = match visual.as_str() {
                     Some(name) => {
@@ -2985,7 +2991,7 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
                 };
                 let Some(model) = look.get("model").filter(|x| x.as_str().is_some_and(is_guid)) else { continue };
                 let carried = hand_less && look.get("carry").is_some();
-                if carried || look.get("vfx").is_some() || look.get("animated").is_some() || b.value.get("tweak").is_some_and(|t| t.get("equipment.visualEntity").is_some()) {
+                if carried || look.get("vfx").is_some() || look.get("animated").is_some() || item.get("tweak").is_some_and(|t| t.get("equipment.visualEntity").is_some()) {
                     continue;
                 }
                 let span = if visual.as_str().is_some() { visual.span } else { model.span };

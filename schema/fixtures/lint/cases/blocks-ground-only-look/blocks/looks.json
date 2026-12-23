@@ -20,5 +20,9 @@
     "flask": { "name": "Flask", "heals": 5, "visual": "bare" },
     "glow-flask": { "name": "Glow Flask", "onUse": [ { "heal": 1 } ], "visual": "lit" },
     "honey": { "name": "Honey", "kind": "food", "visual": { "model": "11111111-2222-3333-4444-555555555555" } }
+  },
+  "abilities": {
+    "call": { "name": "Call", "onCast": [ { "heal": 1 } ], "item": { "name": "Call Horn", "visual": "bare" } },
+    "rally": { "name": "Rally", "onCast": [ { "heal": 1 } ], "item": { "name": "Rally Horn", "visual": { "model": "11111111-2222-3333-4444-555555555555", "carry": "GreatSword" } } }
   }
 }
