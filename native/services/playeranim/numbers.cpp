@@ -54,13 +54,13 @@ struct Held {
     KilnPaSequence sequence{};
     KilnPaNumber numbers[KILN_PA_POSE_NUMBERS]{};
     uint32_t count = 0;
-    // a creature's: it has played, and when the start of one that is over goes
+    // for the fade: it has played (Pre or the stage saw it, whichever came first), and when the start of one that is over goes
     bool seen = false;
     int64_t until = 0;
 };
 struct Player {  // or a creature
     KilnPaTarget target{};
-    std::vector<Held> held;  // the pose that plays, and the one asked for after it
+    std::vector<Held> held;  // the pose that plays, the one asked for after it, and those whose picture still fades
 };
 std::vector<Player> players;  // by entity: the players first
 std::atomic<size_t> held{0}, creatures{0};  // how many of each
@@ -123,23 +123,47 @@ bool any_player(const KilnGameSlice* slice) {
     return false;
 }
 
-// After actor_animation, server: the requests of a player whose pose plays, and nobody else's. actor_simulation_start begins and ends the
-// sequences earlier in the same step.
+// When the start of something that is over goes.
+bool fades(Held& h) {
+    if (!h.seen || !now) return false;
+    if (!h.until) h.until = now + kFade;
+    return now <= h.until;
+}
+
+// What a player's requests should hold in this step: the numbers of the pose that plays, then the starts of those that fade, the newest first.
+size_t wants(Player* player, const uint8_t* actor, Request* want, size_t most) {
+    if (!player) return 0;
+    KilnPaSequence active{};
+    const bool plays_any = playback::active_sequence(actor, layout.actor_size, &active);
+    size_t count = 0;
+    for (const bool plays : {true, false})
+        for (auto h = player->held.rbegin(); h != player->held.rend(); ++h) {
+            if ((plays_any && same(h->sequence, active)) != plays || (!plays && !fades(*h))) continue;
+            h->seen = true;
+            for (uint32_t i = 0; i < h->count && count < most; ++i) {
+                const KilnPaNumber& number = h->numbers[i];
+                if (!plays && !std::binary_search(ids.start.begin(), ids.start.end(), number.id)) continue;
+                if (std::any_of(want, want + count, [&](const Request& r) { return r.id == number.id; })) continue;
+                want[count++] = {number.id, number.value, plays ? kNoEnd : h->until};
+            }
+        }
+    return count;
+}
+
+// After actor_animation, server: the requests of a player whose pose plays or fades, and nobody else's. actor_simulation_start begins and ends
+// the sequences earlier in the same step, and the game clears all four places at each beginning and each end.
 uint32_t KILN_CALL request_one(uint64_t* iter, uint32_t, KilnEntity e, void* user) {
     if (!is_player(e)) return 0;
     const Run& run = *static_cast<Run*>(user);
     uint8_t* actor = slot(run, iter, run.part->actor_list, run.part->actor_slot, layout.actor_size);
     if (!actor) return 0;
-    KilnPaSequence active{};
-    const Held* plays = nullptr;
-    if (const Player* player = find(e); player && playback::active_sequence(actor, layout.actor_size, &active))
-        for (const Held& h : player->held)
-            if (same(h.sequence, active)) plays = &h;
+    Request want[2 * KILN_PA_POSE_NUMBERS];
+    const size_t count = wants(find(e), actor, want, std::size(want));
     uint8_t next[kMaxRequests * 32];
     const size_t bytes = layout.request_count * layout.request_size;
     std::memcpy(next, actor + layout.requests, bytes);
     uint32_t lost = 0;
-    if (set_requests(next, layout, ids, plays ? plays->numbers : nullptr, plays ? plays->count : 0, now, &lost)) {
+    if (set_requests(next, layout, ids, want, count, &lost)) {
         world->game_slice_mark(run.slice, iter, run.part->actor_list, run.part->actor_slot);
         std::memcpy(actor + layout.requests, next, bytes);
     }
@@ -150,7 +174,7 @@ uint32_t KILN_CALL request_one(uint64_t* iter, uint32_t, KilnEntity e, void* use
 // After locomotion_animation, server: a creature's start, while its sequence plays and as long as its picture fades. The game empties the places in
 // every step, so nothing has to be taken back. The sequence that plays comes first: the same one again has the new start.
 void creature_one(const Run& run, uint64_t* iter, KilnEntity e) {
-    const Player* creature = find(e);
+    Player* creature = find(e);
     const uint8_t* actor = creature ? slot(run, iter, run.part->actor_list, run.part->actor_slot, layout.actor_size) : nullptr;
     uint8_t* input = actor ? slot(run, iter, run.part->input_list, run.part->input_slot, layout.input_size) : nullptr;
     if (!input) return;
@@ -158,10 +182,11 @@ void creature_one(const Run& run, uint64_t* iter, KilnEntity e) {
     const bool plays_any = playback::active_sequence(actor, layout.actor_size, &active);
     bool wrote = false;
     for (const bool plays : {true, false})
-        for (const Held& h : creature->held) {
-            if ((plays_any && same(h.sequence, active)) != plays || (!plays && !h.seen)) continue;
-            for (uint32_t i = 0; i < h.count; ++i) {
-                const bool put = put_one(input + layout.places, layout, h.numbers[i], plays);
+        for (auto h = creature->held.rbegin(); h != creature->held.rend(); ++h) {
+            if ((plays_any && same(h->sequence, active)) != plays || (!plays && !h->seen)) continue;
+            h->seen = true;
+            for (uint32_t i = 0; i < h->count; ++i) {
+                const bool put = put_one(input + layout.places, layout, h->numbers[i], plays);
                 wrote |= put;
                 if (!put && plays) dropped.fetch_add(1, std::memory_order_relaxed);
             }
@@ -299,22 +324,23 @@ void clear_all() {
         if (!is_player(p.target.entity) || playback::still(&p.target) != KILN_OK) continue;
         auto* actor = static_cast<uint8_t*>(const_cast<void*>(world->component(p.target.entity, fnv1a(kActor), &size)));
         uint32_t lost = 0;
-        if (actor && size == layout.actor_size) set_requests(actor + layout.requests, layout, ids, nullptr, 0, 0, &lost);
+        if (actor && size == layout.actor_size) set_requests(actor + layout.requests, layout, ids, nullptr, 0, &lost);
     }
     players.clear();
     count_held();
 }
 
-// Whether a creature's start is needed no more: until its sequence has ended and its picture has faded.
-bool creature_over(Held& h, const KilnPaFrame& frame) {
+// Whether what is held for a sequence is needed no more. A start is until the picture has faded, a pose's other numbers only while it plays.
+bool over(Held& h, const KilnPaFrame& frame) {
     if (same(h.sequence, frame.active)) {
         h.seen = true;
         return false;
     }
     if (same(h.sequence, frame.pending)) return false;
-    if (!h.seen || !now) return true;
-    if (!h.until) h.until = now + kFade;
-    return now > h.until;
+    const auto starts = [](const KilnPaNumber& n) {
+        return std::binary_search(ids.start.begin(), ids.start.end(), n.id) || std::binary_search(ids.creature.begin(), ids.creature.end(), n.id);
+    };
+    return !fades(h) || std::none_of(h.numbers, h.numbers + h.count, starts);
 }
 
 void tell_dropped() {
@@ -359,47 +385,42 @@ bool read_layout(const TypeDb& db, Layout* out, std::string* why) {
     return true;
 }
 
-bool set_requests(uint8_t* requests, const Layout& l, const Ids& of, const KilnPaNumber* numbers, uint32_t count, int64_t at_time, uint32_t* lost) {
+bool set_requests(uint8_t* requests, const Layout& l, const Ids& of, const Request* want, size_t count, uint32_t* lost) {
     bool changed = false;
     const auto at = [&](size_t i) { return requests + i * l.request_size; };
     const auto id_at = [&](size_t i) { return load_at<uint32_t>(at(i) + l.request_id); };
-    const auto over = [&](uint32_t id) { return of.has(id) && std::none_of(numbers, numbers + count, [&](const KilnPaNumber& n) { return n.id == id; }); };
-    const auto is_start = [&](uint32_t id) { return std::binary_search(of.start.begin(), of.start.end(), id); };
-    for (const bool starts : {false, true}) {  // the others first: a start may stay when they leave room enough
-        size_t empty = 0;
-        for (size_t i = 0; i < l.request_count; ++i) empty += !id_at(i);
+    const auto clear = [&](size_t i) {
+        std::memset(at(i), 0, l.request_size);
+        changed = true;
+    };
+    for (size_t i = 0; i < l.request_count; ++i)
+        if (of.has(id_at(i)) && std::none_of(want, want + count, [&](const Request& r) { return r.id == id_at(i); })) clear(i);
+    for (size_t k = 0; k < count; ++k) {
+        const bool fade = want[k].end != kNoEnd;
+        size_t to = l.request_count, empty = l.request_count, room = 0;
         for (size_t i = 0; i < l.request_count; ++i) {
-            if (!over(id_at(i)) || is_start(id_at(i)) != starts) continue;
-            const int64_t end = load_at<int64_t>(at(i) + l.request_end);
-            if (starts && at_time > 0 && end >= at_time && empty >= 2) {
-                if (end != kNoEnd) continue;
-                store_at(at(i) + l.request_end, at_time + kFade);
-            } else {
-                std::memset(at(i), 0, l.request_size);
-                ++empty;
-            }
-            changed = true;
+            if (id_at(i) == want[k].id) to = i;
+            if (id_at(i)) continue;
+            ++room;
+            empty = std::min(empty, i);
         }
-    }
-    for (uint32_t k = 0; k < count; ++k) {
-        size_t to = l.request_count;
+        if (fade && room + (to < l.request_count) < (want[0].end == kNoEnd ? 1u : 3u)) {  // beside a sequence of the game's two stay empty
+            if (to < l.request_count) clear(to);
+            continue;
+        }
+        if (to == l.request_count) to = empty;
         for (size_t i = 0; i < l.request_count && to == l.request_count; ++i)
-            if (id_at(i) == numbers[k].id) to = i;
-        for (size_t i = 0; i < l.request_count && to == l.request_count; ++i)
-            if (!id_at(i)) to = i;
-        for (size_t i = 0; i < l.request_count && to == l.request_count; ++i)
-            if (over(id_at(i))) to = i;  // a start that only fades makes room
+            if (of.has(id_at(i)) && load_at<int64_t>(at(i) + l.request_end) != kNoEnd) to = i;  // a start that only fades makes room
         if (to == l.request_count) {
             ++*lost;
             continue;
         }
         uint8_t* r = at(to);
-        if (id_at(to) == numbers[k].id && load_at<int64_t>(r + l.request_end) == kNoEnd && !std::memcmp(r + l.request_value, &numbers[k].value, 4)) continue;
-        std::memset(r, 0, l.request_size);
-        store_at(r + l.request_id, numbers[k].id);
-        store_at(r + l.request_end, kNoEnd);
-        store_at(r + l.request_value, numbers[k].value);
-        changed = true;
+        if (id_at(to) == want[k].id && load_at<int64_t>(r + l.request_end) == want[k].end && !std::memcmp(r + l.request_value, &want[k].value, 4)) continue;
+        clear(to);
+        store_at(r + l.request_id, want[k].id);
+        store_at(r + l.request_end, want[k].end);
+        store_at(r + l.request_value, want[k].value);
     }
     return changed;
 }
@@ -495,8 +516,7 @@ void server_pre() {
         }
         if (rc == KILN_ECS_ERR_UNREADABLE || rc == KILN_ECS_ERR_BUSY) return false;  // not in this step
         if (rc != KILN_OK) return true;
-        const bool player = is_player(p.target.entity);
-        std::erase_if(p.held, [&](Held& h) { return player ? !same(h.sequence, frame.active) && !same(h.sequence, frame.pending) : creature_over(h, frame); });
+        std::erase_if(p.held, [&](Held& h) { return over(h, frame); });
         return p.held.empty();  // the stage clears the Actor of whoever is not held
     });
     count_held();

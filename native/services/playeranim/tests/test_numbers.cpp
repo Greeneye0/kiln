@@ -72,9 +72,10 @@ struct Body {
         if (actor[kPlaying]) std::memcpy(&s, actor.data() + kSequenceAt, sizeof s);
         return s;
     }
-    void play(KilnPaSequence s) {
+    void play(KilnPaSequence s) {  // the game clears the four requests with every beginning and every end
         actor[kPlaying] = s.id != 0;
         std::memcpy(actor.data() + kSequenceAt, &s, sizeof s);
+        std::memset(request(0), 0, 4 * 24);
     }
     uint8_t* request(int i) { return actor.data() + kRequestsAt + i * 24; }
     void ask(int i, uint32_t id, float value, int64_t end) {  // a request of the game's own sequence
@@ -383,6 +384,14 @@ void start_time() {
     check(number(rider, kStart) == 100.5f && rider.actor_marks == marks, "nothing is written while it fades");
     step(3);
     check(only_the_game(rider), "then it goes");
+    // a hit in between
+    rider.pending = pose(15);
+    set(kRider, pose(15), {{KILN_PA_NUMBER_START, 150}});
+    step(2);
+    rider.play({88, 1, 15});
+    rider.ask(0, 2001, 1, now + 100 * kStep);
+    step();
+    check(number(rider, kStart) == 150 && number(client.at(kRider), kStart) == 150 && number(rider, 2001) == 1, "it stays beside a number of the game's sequence too");
     // the game needs the places
     rider.pending = pose(20);
     set(kRider, pose(20), {{KILN_PA_NUMBER_START, 200}});
@@ -393,8 +402,6 @@ void start_time() {
     step();
     check(only_the_game(rider) && rider.requests_of(2001) == 1 && rider.requests_of(2002) == 1, "no fade when the game's sequence has two of the four");
     // the next pose needs them
-    for (int i = 0; i < 4; ++i) std::memset(rider.request(i), 0, 24);
-    rider.play({});
     rider.pending = pose(30);
     set(kRider, pose(30), {{KILN_PA_NUMBER_START, 300}});
     step();
@@ -407,9 +414,11 @@ void start_time() {
     check(number(rider, kStart) == 310 && rider.requests_of(kStart) == 1 && n::load_at<int64_t>(rider.request(0) + 8) == n::kNoEnd, "the same pose again takes the place over");
     rider.play({});
     step();
-    rider.ask(1, 2001, 1, now + 100 * kStep);
     rider.pending = pose(40);
     set(kRider, pose(40), {{kSide, 1}, {kAhead, 2}});
+    step();
+    check(number(rider, kStart) == 310 && number(rider, kSide) == 1 && number(rider, kAhead) == 2, "the start fades beside the next pose's numbers");
+    rider.ask(3, 2001, 1, now + 100 * kStep);
     step();
     check(number(rider, kSide) == 1 && number(rider, kAhead) == 2 && rider.requests_of(2001) == 1 && n::dropped == 0,
           "a pose with other numbers has its places before the start that fades");
@@ -442,8 +451,9 @@ void game_goes_first() {
     start();
     Body& two = server.at(kRider);
     two.pending = pose(30);
-    set(kRider, pose(30), {{kSide, 0.25f}, {kAhead, -0.5f}});
+    step();
     for (int i = 0; i < 3; ++i) two.ask(i, 2001 + i, static_cast<float>(i), now + 100 * kStep);
+    set(kRider, pose(30), {{kSide, 0.25f}, {kAhead, -0.5f}});
     step();
     check(two.requests_of(2001) == 1 && two.requests_of(2003) == 1 && number(two, 2002) == 1 && number(two, kSide) == 0.25f && number(two, kAhead) == -1 &&
               n::status().dropped == 1,
@@ -545,13 +555,22 @@ void two_bodies() {
     for (int i = 0; i < 16; ++i) places += n::load_at<uint32_t>(wolf.input.data() + kPlacesAt + i * 8) == kShakeStart;
     check(number(wolf, kShakeStart) == 130 && places == 1, "the same sequence again has one start, the new one");
     step();
+    check(number(wolf, kShakeStart) == 130, "also while the one before it fades");
     wolf.play({});
     step();
-    check(number(wolf, kShakeStart) == 130, "a sequence that ended keeps its start for the fade");
+    check(number(wolf, kShakeStart) == 130, "a sequence that ended keeps its start for the fade, the newest first");
     step(6);
     const int marks = wolf.input_marks;
     step(2);
     check(number(wolf, kShakeStart) == -1 && wolf.input_marks == marks && n::status().creatures == 0, "then the creature is left alone");
+    // over after one step
+    wolf.pending = buck(35);
+    set(kWolf, buck(35), {{KILN_PA_NUMBER_START, 135}});
+    step();
+    wolf.play({});
+    step();
+    check(number(wolf, kBuckStart) == 135, "one that played a single step fades as well");
+    step(8);
     // never taken up
     wolf.pending = buck(40);
     set(kWolf, buck(40), {{KILN_PA_NUMBER_START, 140}});
