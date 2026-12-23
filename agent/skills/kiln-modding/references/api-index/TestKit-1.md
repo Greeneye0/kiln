@@ -126,6 +126,9 @@ enum: Apply, Update, End
 - `Player { get; init; } -> EntityId` — The only player it supplies.
 - `Respec { get; init; } -> bool` `0.2.25` — Registered with `CraftSourceOptions.Respec`: the skill respec may count and pay its respec item from it.
 
+## TestKit.FakeCreatureModelRefusal `upcoming` — Why the fake game keeps a creature's own look (`HarnessCreatureModels.Refuse`).
+enum: UnknownModel, Skeleton, NotLoaded, LoadFailed, NotSwapped, NoOwnModel
+
 ## TestKit.FakeCrosshair `0.2.22` — Values the kit's crosshair fake gives every sample.
 - `const Session = 1 -> uint` — The client session of every sample (`CrosshairHit.ClientSession`).
 
