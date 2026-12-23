@@ -269,29 +269,33 @@ pub(crate) fn collect_client_mods(server_dir: &Path) -> Result<Vec<ClientMod>> {
             }
         }
     }
+    let sf_eml = crate::engine_mods::server_sf_eml_folder(server_dir);
     for kind in ModKind::ALL.into_iter().filter(|k| k.is_engine()) {
-        let Some(root) = crate::engine_mods::server_root(kind, server_dir) else { continue };
-        let Ok(rd) = std::fs::read_dir(&root) else { continue };
-        let mut dirs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
-        dirs.sort();
-        for dir in dirs {
-            let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if name.starts_with('.') || !crate::engine_mods::folder_is(kind, &dir) {
-                continue;
+        for root in crate::engine_mods::server_roots(kind, server_dir) {
+            let Ok(rd) = std::fs::read_dir(&root) else { continue };
+            let mut dirs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+            dirs.sort();
+            let sf_reads_eml = kind == ModKind::Eml
+                && sf_eml.as_ref().is_some_and(|sf| crate::winpath::same_folder(sf, &root));
+            for dir in dirs {
+                let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if name.starts_with('.') || !crate::engine_mods::folder_is(kind, &dir) {
+                    continue;
+                }
+                let (side, clients) = crate::engine_mods::clients_of(kind, &dir);
+                if clients != Clients::Mod || side == Side::Server {
+                    continue;
+                }
+                // ShroudForge (and EML packages running under ShroudForge): switched off in extended.mod.json does not run
+                if (kind == ModKind::ShroudForge || sf_reads_eml) && crate::shroudforge::read_mod(&dir).is_ok_and(|m| !m.enabled) {
+                    continue;
+                }
+                let (id, version, name) = crate::engine_mods::identity(&dir);
+                if !mod_id_ok(&id) {
+                    continue;
+                }
+                out.push(ClientMod { kind, id, version: version.unwrap_or_else(|| "0.0.0".into()), name, side, dir });
             }
-            let (side, clients) = crate::engine_mods::clients_of(kind, &dir);
-            if clients != Clients::Mod || side == Side::Server {
-                continue;
-            }
-            // ShroudForge: a package switched off in its extended.mod.json does not run
-            if kind == ModKind::ShroudForge && crate::shroudforge::read_mod(&dir).is_ok_and(|m| !m.enabled) {
-                continue;
-            }
-            let (id, version, name) = crate::engine_mods::identity(&dir);
-            if !mod_id_ok(&id) {
-                continue;
-            }
-            out.push(ClientMod { kind, id, version: version.unwrap_or_else(|| "0.0.0".into()), name, side, dir });
         }
     }
     out.sort_by(|a, b| (a.kind.as_str(), a.id.as_str()).cmp(&(b.kind.as_str(), b.id.as_str())));

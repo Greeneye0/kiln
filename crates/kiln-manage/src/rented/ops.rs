@@ -335,6 +335,11 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: 
                 }
             }
         }
+        if !matches!(req, Request::Restore { .. }) {
+            for line in crate::server::control::reconcile_eml_for_shroudforge(Some(dirs), &m)? {
+                progress.report(None, &line);
+            }
+        }
         plan::diff(&here.base(), &m)
     })();
     let changes = match made {

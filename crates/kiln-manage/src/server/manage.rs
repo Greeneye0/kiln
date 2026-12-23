@@ -376,12 +376,16 @@ fn locate(server: &Path, t: &ModTarget, copies: &EngineCopies) -> Result<Located
             Ok(at(d.clone(), id, name, version, !d.join(DISABLED).exists(), false, owned))
         }
         k if control::server_kinds().any(|s| s == k) => {
-            let mut found = Vec::new();
-            for (place, enabled) in [(control::root(server, k)?, true), (crate::engine_mods::server_disabled_root(k, server), false)] {
+            let mut found: Vec<(PathBuf, bool)> = Vec::new();
+            let mut places: Vec<(PathBuf, bool)> = control::roots(server, k)?.into_iter().map(|p| (p, true)).collect();
+            places.push((crate::engine_mods::server_disabled_root(k, server), false));
+            for (place, enabled) in places {
                 let d = place.join(folder);
                 crate::engine_mods::refuse_symlink_path(server, &d)?;
                 if d.is_dir() && !control::loader_folder(server, &d)
-                    && (control::read_marker(&d).is_some_and(|m| m.library.kind == k) || crate::engine_mods::folder_is(k, &d)) {
+                    && (control::read_marker(&d).is_some_and(|m| m.library.kind == k) || crate::engine_mods::folder_is(k, &d))
+                    && !found.iter().any(|(p, _)| crate::winpath::same_folder(p, &d))
+                {
                     found.push((d, enabled));
                 }
             }

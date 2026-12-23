@@ -5101,11 +5101,28 @@ fn drop_stash(game: &Path, kind: ModKind, id: &str, restored: &[(String, Vec<u8>
 
 // ---- servers: each engine's own folder (servers keep the legacy layout, no profiles) ----
 
+/// Where ShroudForge (or Kiln's interpreter) runs EML mods on `server` when it runs them there; None when `kiln-eml`
+/// runs them itself (or when `server` is an empty capability-probe path). Without a `kiln/profile.json` (the usual
+/// dedicated server), Kiln's ShroudForge adapter uses its `legacy_wanted` drop-in rule (enabled ShroudForge package in
+/// its mods folder or a previous startup patch in `shroudforge/state.json`).
+pub fn server_sf_eml_folder(server: &Path) -> Option<PathBuf> {
+    if server.as_os_str().is_empty() {
+        return None;
+    }
+    let route = crate::sfi_routing::route_of(server);
+    let view = match crate::profile::read_game_profile(server).ok().flatten() {
+        Some(file) => crate::own_loaders::ProfileView::of_file(&file).with_file_sources(&file, server),
+        None => crate::own_loaders::ProfileView { dropins_shroudforge: true, dropins_native: true, ..Default::default() },
+    };
+    let loaders = crate::own_loaders::find_routed(server, Some(&view), &route);
+    crate::own_loaders::shroudforge_runs_eml(&loaders).then(|| route.sf_mods(server))
+}
+
 /// Where a server's plugin for `kind` reads its mods without a profile (None: not synced to servers).
 pub fn server_root(kind: ModKind, server: &Path) -> Option<PathBuf> {
     Some(match kind {
         ModKind::Emf => server.join("emf/mods"),
-        ModKind::Eml => server.join("kiln/eml/mods"),
+        ModKind::Eml => server_sf_eml_folder(server).unwrap_or_else(|| server.join("kiln/eml/mods")),
         ModKind::ShroudForge => crate::sfi_routing::route_of(server).sf_mods(server),
         ModKind::Set => server.join(SET_MODS),
         ModKind::Greeneye => server.join("greeneye"),
@@ -5116,6 +5133,26 @@ pub fn server_root(kind: ModKind, server: &Path) -> Option<PathBuf> {
         ModKind::Ember => server.join(EMBER_MODS),
         _ => return None,
     })
+}
+
+/// Every active on-disk root where a server's mods of `kind` may live, with [`server_root`] first (deduplicated).
+/// For EML this covers `kiln/eml/mods`, `<server>/mods`, and ShroudForge's configured mods folder so mods placed before
+/// or after ShroudForge runs are listed, switched, removed, and advertised from either place.
+pub fn server_roots(kind: ModKind, server: &Path) -> Vec<PathBuf> {
+    let Some(primary) = server_root(kind, server) else { return Vec::new() };
+    let mut out = vec![primary];
+    if kind == ModKind::Eml && !server.as_os_str().is_empty() {
+        for extra in [
+            server.join("kiln/eml/mods"),
+            crate::sfi_routing::route_of(server).sf_mods(server),
+            server.join("mods"),
+        ] {
+            if !out.iter().any(|p| same_folder(p, &extra)) {
+                out.push(extra);
+            }
+        }
+    }
+    out
 }
 
 /// Where the launcher parks a switched-off engine mod on a server (`kiln/disabled/<kind>/<id>`): engines have no

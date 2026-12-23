@@ -177,7 +177,10 @@ pub fn route_of(game: &Path) -> Route {
 #[cfg(feature = "sfi-scan")]
 pub fn inputs_of(game: &Path) -> Inputs {
     use crate::manifest::RunSide;
-    let side = if game.join(crate::game::SERVER_EXE).is_file() {
+    let side = if game.join(crate::game::SERVER_EXE).is_file()
+        || (!game.join(crate::game::CLIENT_EXE).is_file()
+            && crate::install::read_receipt(game).ok().flatten().is_some_and(|r| r.side == RunSide::Server))
+    {
         RunSide::Server
     } else {
         RunSide::Client
@@ -200,7 +203,7 @@ pub fn inputs_from(game: &Path, selection: &crate::sfi_backend::Resolution) -> I
         own_loader: kiln
             .then(|| crate::own_loaders::interpreter_blocker(game))
             .flatten(),
-        interpreter: kiln && game.join(INTERPRETER_PLUGIN).is_file(),
+        interpreter: kiln && crate::own_loaders::installed_plugin_file(game, INTERPRETER_PLUGIN),
     }
 }
 

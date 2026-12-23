@@ -507,6 +507,7 @@ pub(super) fn plan_one(server: &Path, copies: &control::EngineCopies, r: &Librar
         item.stays_off = !enabled;
     }
     let engine = r.kind.is_engine();
+    let mut eml_relocate_from: Option<PathBuf> = None;
     if engine {
         // a switched-off engine mod stays off: its new version goes where the off copy is
         let off = crate::engine_mods::server_disabled_root(r.kind, server).join(&r.id);
@@ -517,6 +518,25 @@ pub(super) fn plan_one(server: &Path, copies: &control::EngineCopies, r: &Librar
             }
             target = off;
             item.stays_off = true;
+        } else if r.kind == ModKind::Eml && !target.exists() {
+            // an EML copy in another root (e.g. kiln/eml/mods when ShroudForge now runs mods/, or mods/ when kiln-eml runs both)
+            let sf_runs = crate::engine_mods::server_sf_eml_folder(server).is_some();
+            for alt_root in control::roots(server, ModKind::Eml)? {
+                if crate::winpath::same_folder(&alt_root, &root) { continue; }
+                let alt = alt_root.join(&r.id);
+                if alt.is_dir() && (control::read_marker(&alt).is_some_and(|m| m.library.kind == ModKind::Eml)
+                    || crate::engine_mods::folder_is(ModKind::Eml, &alt))
+                {
+                    if sf_runs {
+                        if control::owned_engine(server, &alt, ModKind::Eml, copies)? {
+                            eml_relocate_from = Some(alt);
+                        }
+                    } else {
+                        target = alt;
+                    }
+                    break;
+                }
+            }
         }
     }
     item.to = Some(rel(server, &target));
@@ -525,7 +545,11 @@ pub(super) fn plan_one(server: &Path, copies: &control::EngineCopies, r: &Librar
     if let Some(why) = super::manage::kiln_owned(server, r.kind, &r.id, &target)? {
         return refuse(item, why);
     }
-    if target.exists() {
+    if let Some(alt) = eml_relocate_from {
+        // owned copy in kiln/eml/mods will move into ShroudForge's folder (even for the same version)
+        item.action = AddAction::Update;
+        item.replaces = control::read_marker(&alt).map(|m| m.library.version);
+    } else if target.exists() {
         let marked = if package.is_some() { control::package_owner(copies, &target).cloned() }
             else { control::read_marker(&target).map(|m| m.library) };
         match marked {

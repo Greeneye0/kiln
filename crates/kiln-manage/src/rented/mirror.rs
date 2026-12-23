@@ -14,10 +14,11 @@ use std::path::{Path, PathBuf};
 /// removed engine mods, and the game folder's `mods` (ShroudForge, Enshwick, Flame, Shroudtopia).
 pub const TREES: [&str; 6] = ["kiln/mods", "kiln/native", "kiln/eml/mods", "kiln/disabled", "kiln/kept-mod-files", "mods"];
 /// Single files: Kiln's receipt, the launcher's receipt of synced engine mods, the last boot and mod states, kiln.json,
-/// Kiln's loader (to tell whose it is), and Kilnwarden's endpoint (its own address on the internet, when it has one).
+/// Kiln's loader (to tell whose it is), Kilnwarden's endpoint (its own address on the internet, when it has one), and
+/// ShroudForge's state and modloader config (to know whether ShroudForge runs EML mods and where its mods folder is).
 /// Read only: of these, only the engine receipt is ever written back.
-pub const FILES: [&str; 7] = ["kiln/.install.json", "kiln/state/server-library.json", "kiln/state/boot.json", "kiln/state/mods.json", "kiln/kiln.json", "dinput8.dll",
-    "kiln/data/kilnwarden/launcher-endpoint.json"];
+pub const FILES: [&str; 9] = ["kiln/.install.json", "kiln/state/server-library.json", "kiln/state/boot.json", "kiln/state/mods.json", "kiln/kiln.json", "dinput8.dll",
+    "kiln/data/kilnwarden/launcher-endpoint.json", "shroudforge/state.json", "shroudforge/config/modloader-config.json"];
 /// Dot names the mod logic reads, which a host may leave out of its listings (vsftpd without `-a`).
 pub const DOT_NAMES: [&str; 2] = [".kiln-source.json", ".disabled"];
 /// Folders nested deeper than this are not followed (a mod is a few levels deep).
