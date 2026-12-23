@@ -194,7 +194,7 @@ internal sealed class SystemDraw
 internal static class TextFit
 {
     /// <summary>The lines of <paramref name="text"/> no wider than <paramref name="width"/> (a word wider than that alone on
-    /// its line, cut); new lines in the text are kept.</summary>
+    /// its line, cut; Japanese and Chinese at <see cref="LineBreaks"/>); new lines in the text are kept.</summary>
     public static string[] Wrap(string text, float width, Func<string, float> measure)
     {
         var lines = new List<string>();
@@ -207,8 +207,10 @@ internal static class TextFit
                 continue;
             }
             var line = "";
-            foreach (var word in words)
+            foreach (var each in words)
             {
+                var word = each;
+                LineBreaks.Flow(lines, ref line, ref word, width, measure);
                 var next = line.Length == 0 ? word : line + " " + word;
                 if (line.Length > 0 && measure(next) > width)
                 {

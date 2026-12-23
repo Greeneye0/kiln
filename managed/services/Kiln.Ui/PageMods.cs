@@ -813,8 +813,10 @@ internal sealed partial class PageMods : IKilnPage
         foreach (var para in text.Split('\n'))
         {
             var line = "";
-            foreach (var word in para.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            foreach (var each in para.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             {
+                var word = each;
+                LineBreaks.Flow(lines, ref line, ref word, width, t => Measure(ui, t, style, size).W);  // Japanese and Chinese
                 var next = line.Length == 0 ? word : line + " " + word;
                 // (a pixel of slack: the browser that drew the plates fits a line its own width)
                 if (Measure(ui, next, style, size).W <= width + MathF.Max(1, U(1.5f)) || width <= 0)
