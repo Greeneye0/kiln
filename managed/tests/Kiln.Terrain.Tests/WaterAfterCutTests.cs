@@ -1,0 +1,289 @@
+// SPDX-License-Identifier: MIT
+using Kiln;
+using Kiln.TestKit;
+using Xunit;
+
+namespace TerrainTests;
+
+// Since 1.0: for some ticks after a cell is cut the game's water does not see it, so an add there takes nothing. Water.Fill
+// and Water.Pour wait those out after a cut of Kiln's, and ask again when the game takes nothing into room that is there.
+public sealed partial class WaterTests
+{
+    // Four cells of stone just under the fake's ground: cutting them leaves a pit of four cells of water.
+    private static readonly CellBox Pit = new(64, FakeBuildTable.GroundY - 1, 64, 2, 1, 2);
+    private const int Blind = 6;  // the game's add takes nothing for this long after a cut (measured on 33.26: 4 to 6)
+
+    // Ticks pass while the water waits, and the game is blind to a cut for a while.
+    private static KilnHarness Cutting(out Fake f)
+    {
+        var kiln = Start(out f);
+        f.Ticking = true; f.Blind = Blind;
+        var clock = kiln;
+        FakeBuildTable.Now = () => clock.CurrentStep;
+        return kiln;
+    }
+
+    private static T Finish<T>(KilnHarness kiln, Task<T> task)
+    {
+        kiln.StepUntil(() => task.IsCompleted, 300);
+        return task.Result;
+    }
+
+    private static Voxel[] Cells(CellBox box, Voxel v) => Enumerable.Repeat(v, (int)box.Count).ToArray();
+
+    private static void Cut(KilnHarness kiln, CellBox box, bool journal = true) =>
+        kiln.Run(() => Build.Write(box, Cells(box, Voxel.Air), new() { Actor = new(97001), Journal = journal }));
+
+    private static Task<WaterResult> StartFill(KilnHarness kiln, CellBox box, TimeSpan? timeout = null) =>
+        kiln.Run(() => Water.Fill(box, new() { Actor = new(97001), LoadTimeout = timeout ?? TimeSpan.FromSeconds(20) }));
+
+    // The middle of a cell, in world metres (half-metre cells).
+    private static WorldPosition Middle(CellPos c) => new(c.X * .5 + .25, c.Y * .5 + .25, c.Z * .5 + .25);
+
+    // One pour into one cell, its whole box read in one tick, so that the reading itself takes no time.
+    private static Task<WaterResult> StartPour(KilnHarness kiln, double cells = 1) =>
+        kiln.Run(() => Water.Pour(Middle(Pit.Min), cells, .25, new() { Actor = new(97002), ColumnsPerStep = 1000 }));
+
+    private static int Adds(Fake f) => f.Calls.Count(c => c == "water add");
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_fill_right_after_a_cut_waits_and_fills(bool journaledCut)
+    {
+        using var kiln = Cutting(out var f);
+        Cut(kiln, Pit, journaledCut);
+        var cutAt = kiln.CurrentStep;
+        var r = Finish(kiln, StartFill(kiln, Pit));
+        Assert.True(r.Ok, r.Reason); Assert.Equal(4, r.CellsAdded); Assert.Equal(1024, Total(f));
+        Assert.Equal(4, Adds(f));  // no add was asked while the game could not take it
+        Assert.InRange(f.AddedAt[0] - cutAt, 8UL, 10UL);
+    }
+
+    [Fact]
+    public void A_pour_right_after_a_cut_waits_and_pours()
+    {
+        using var kiln = Cutting(out var f);
+        Cut(kiln, Pit);
+        var cutAt = kiln.CurrentStep;
+        var r = Finish(kiln, StartPour(kiln));
+        Assert.True(r.Ok, r.Reason); Assert.Equal(1, r.CellsAdded); Assert.Equal(1, Adds(f));
+        Assert.InRange(f.AddedAt[0] - cutAt, 8UL, 10UL);
+    }
+
+    [Fact]
+    public void A_pour_that_reads_its_columns_for_that_long_does_not_wait_on_top()
+    {
+        using var kiln = Cutting(out var f);
+        Cut(kiln, Pit);
+        var cutAt = kiln.CurrentStep;
+        // a column a tick (the default): sixteen columns
+        var r = Finish(kiln, kiln.Run(() => Water.Pour(Middle(Pit.Min), 1, .25, new() { Actor = new(97002) })));
+        Assert.True(r.Ok, r.Reason); Assert.Equal(1, r.CellsAdded);
+        Assert.InRange(f.AddedAt[0] - cutAt, 8UL, 16UL);
+    }
+
+    [Fact]
+    public void A_fill_after_a_cut_is_planned_from_the_water_there_when_the_wait_ends()
+    {
+        using var kiln = Cutting(out var f);
+        Cut(kiln, Pit);
+        var fill = StartFill(kiln, Pit);
+        kiln.Step(3);
+        f.Wet[Pit.Min] = 256;  // water ran into one cell of the pit
+        var r = Finish(kiln, fill);
+        Assert.True(r.Ok, r.Reason); Assert.Equal(3, r.CellsAdded); Assert.Equal(1024, Total(f));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_zone_that_appears_while_the_water_waits_refuses_it(bool pour)
+    {
+        using var kiln = Cutting(out var f);
+        Cut(kiln, Pit);
+        var task = pour ? StartPour(kiln) : StartFill(kiln, Pit);
+        kiln.Step(3);
+        Assert.False(task.IsCompleted, "error the water did not wait");
+        f.Denial = "a protected zone";
+        var r = Finish(kiln, task);
+        Assert.False(r.Ok); Assert.Equal("a protected zone", r.Reason); Assert.Equal(0, Adds(f)); Assert.Equal(0, Total(f));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_load_timeout_that_is_shorter_than_the_wait_refuses_the_water(bool pour)
+    {
+        using var kiln = Cutting(out var f);
+        Cut(kiln, Pit);
+        var r = Finish(kiln, pour
+            ? kiln.Run(() => Water.Pour(Middle(Pit.Min), 1, .25, new() { LoadTimeout = TimeSpan.Zero, ColumnsPerStep = 1000 }))
+            : StartFill(kiln, Pit, TimeSpan.Zero));
+        Assert.False(r.Ok); Assert.Contains("cut", r.Reason); Assert.Contains("timed out", r.Reason); Assert.Equal(0, Adds(f));
+    }
+
+    [Fact]
+    public void A_dig_and_a_broken_block_are_waited_for_as_a_write_is()
+    {
+        using (var kiln = Cutting(out var f))
+        {
+            var dig = kiln.Run(() => Build.Dig(BuildShape.Box(new(32.5, 49.75, 32.5), .5, .25, .5), new() { Actor = new(97003) }));
+            Assert.Equal(4, Finish(kiln, dig).CellsChanged);
+            var cutAt = kiln.CurrentStep;
+            var r = Finish(kiln, StartFill(kiln, Pit));
+            Assert.True(r.Ok, r.Reason); Assert.Equal(4, r.CellsAdded); Assert.InRange(f.AddedAt[0] - cutAt, 8UL, 10UL);
+        }
+        FakeBuildTable.BlockRows(true);
+        try
+        {
+            using var kiln = Cutting(out var f);
+            // the fake's break changes no cell: the pit is opened behind Kiln's back, then the break's own box is noted
+            FakeBuildTable.Pickaxe(Pit);
+            kiln.Step(20);
+            var broken = kiln.Run(() => Build.BreakBox(Pit, new() { Build = new() { Journal = false } }));
+            Assert.True(broken.Removed > 0);
+            var cutAt = kiln.CurrentStep;
+            var r = Finish(kiln, StartFill(kiln, Pit));
+            Assert.True(r.Ok, r.Reason); Assert.InRange(f.AddedAt[0] - cutAt, 8UL, 10UL);
+        }
+        finally { FakeBuildTable.BlockRows(false); }
+    }
+
+    [Fact]
+    public void Prepared_block_writes_that_cut_are_waited_for()
+    {
+        FakeBuildTable.Use();
+        FakeBuildTable.PatchRows(true);
+        try
+        {
+            using var kiln = new KilnHarness();
+            kiln.Capabilities.Override("build.read", true);
+            kiln.Capabilities.Override("build.write", true);
+            kiln.Step(2);
+            FakeBuildTable.Reset();
+            var f = new Fake { Ticking = true, Blind = Blind };
+            Water.Writes = f; Water.World = f;
+            FakeBuildTable.Now = () => kiln.CurrentStep;
+            kiln.Run(() =>
+            {
+                var set = new BuildPatchSet(Build.Grid!);
+                for (var x = 0; x < 2; x++)
+                for (var z = 0; z < 2; z++) set.Add(new(Pit.X + x, Pit.Y, Pit.Z + z), Voxel.Air);
+                Build.ApplyPatches(set, 8, new() { Actor = new(97004) });
+            });
+            var cutAt = kiln.CurrentStep;
+            var r = Finish(kiln, StartFill(kiln, Pit));
+            Assert.True(r.Ok, r.Reason); Assert.Equal(4, r.CellsAdded); Assert.InRange(f.AddedAt[0] - cutAt, 8UL, 10UL);
+        }
+        finally { FakeBuildTable.PatchRows(false); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void After_a_cut_Kiln_did_not_see_the_game_is_asked_again(bool pour)
+    {
+        using var kiln = Cutting(out var f);
+        FakeBuildTable.Pickaxe(Pit);
+        var r = Finish(kiln, pour ? StartPour(kiln) : StartFill(kiln, Pit));
+        Assert.True(r.Ok, r.Reason); Assert.Equal(pour ? 1 : 4, r.CellsAdded);
+        Assert.Equal(pour ? 256 : 1024, Total(f));
+        Assert.InRange(Adds(f), 2, 16);
+        if (pour)
+        {
+            // one patch, one credit: the history takes back what was poured, once
+            var undo = Finish(kiln, kiln.Run(() => Build.Undo("player:97002")));
+            Assert.True(undo!.Complete, undo.Reason); Assert.Equal(1, undo.WaterRestored); Assert.Equal(0, Total(f));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Water_the_game_never_takes_is_not_ok_and_the_asking_ends(bool pour)
+    {
+        using var kiln = Cutting(out var f);
+        var wide = Pit with { SizeX = 3, SizeZ = 2 };
+        FakeBuildTable.Pickaxe(wide);
+        kiln.Step(20);
+        f.TakesNothing = () => true;
+        var r = Finish(kiln, pour ? StartPour(kiln) : StartFill(kiln, wide));
+        Assert.False(r.Ok); Assert.Contains("took no water", r.Reason);
+        Assert.Equal(0, r.CellsAdded); Assert.Equal(0, r.JournalId);
+        Assert.Equal(pour ? 1 : 6, r.ColumnsRefused);
+        // 8 more asks an add, 32 in one call: six columns, one add each and 32 asks
+        Assert.Equal(pour ? 9 : 38, Adds(f));
+    }
+
+    [Fact]
+    public void What_was_poured_before_the_game_stopped_taking_stays_counted()
+    {
+        using var kiln = Cutting(out var f);
+        FakeBuildTable.Pickaxe(Pit);
+        kiln.Step(20);
+        var asked = 0;
+        f.TakesNothing = () => ++asked > 1;
+        var r = Finish(kiln, StartFill(kiln, Pit));
+        Assert.False(r.Ok); Assert.Contains("took no water", r.Reason);
+        Assert.Equal(1, r.CellsAdded); Assert.Equal(4, r.Columns); Assert.Equal(3, r.ColumnsRefused); Assert.True(r.JournalId > 0);
+    }
+
+    // Already as before this change: a column with no room, or already full, is Ok and waits for no one.
+    [Fact]
+    public void A_column_with_no_room_or_already_full_is_ok()
+    {
+        using var kiln = Cutting(out var f);
+        var rock = Pit with { Y = Pit.Y - 3 };
+        var r = Finish(kiln, StartFill(kiln, rock));
+        Assert.True(r.Ok, r.Reason); Assert.Equal(0, Adds(f));
+        FakeBuildTable.Pickaxe(Pit);
+        kiln.Step(20);
+        var one = Pit with { SizeX = 1, SizeZ = 1 };
+        f.Wet[one.Min] = 256;
+        r = Finish(kiln, StartFill(kiln, one));
+        Assert.True(r.Ok, r.Reason); Assert.Equal(0, Adds(f));
+        f.Wet[one.Min] = 248;  // a full cell as a sample reads it: the game takes nothing more
+        f.TakesNothing = () => true;
+        r = Finish(kiln, StartFill(kiln, one));
+        Assert.True(r.Ok, r.Reason); Assert.Equal(1, Adds(f));
+        // a pour into solid rock, which the game takes nothing of
+        r = Finish(kiln, kiln.Run(() => Water.Pour(Middle(rock.Min), 1, .25, new() { ColumnsPerStep = 1000 })));
+        Assert.True(r.Ok, r.Reason); Assert.Equal(2, Adds(f));
+    }
+
+    // Already as before this change: only a cut where the write reaches is waited for.
+    [Fact]
+    public void Water_away_from_a_cut_does_not_wait()
+    {
+        using var kiln = Cutting(out var f);
+        Cut(kiln, Pit);
+        var far = Pit with { X = Pit.X + 20, Y = FakeBuildTable.GroundY };
+        var fill = StartFill(kiln, far with { SizeX = 1, SizeZ = 1 });
+        Assert.True(fill.IsCompleted, "error a fill away from the cut waited");
+        Assert.True(fill.Result.Ok, fill.Result.Reason);
+        var pour = kiln.Run(() => Water.Pour(Middle(far.Min), 1, .25, new() { ColumnsPerStep = 1000 }));
+        Assert.True(pour.IsCompleted, "error a pour away from the cut waited");
+        // nothing opened: cells filled in, and air written over air
+        kiln.Run(() =>
+        {
+            Build.Write(far with { Y = far.Y + 10 }, Cells(far, Voxel.Of(2)), new() { Actor = new(97001) });
+            Build.Write(far with { Y = far.Y + 20 }, Cells(far, Voxel.Air), new() { Actor = new(97001) });
+        });
+        foreach (var (y, tall) in new[] { (far.Y + 10, 2), (far.Y + 20, 1) })
+        {
+            fill = StartFill(kiln, far with { Y = y, SizeX = 1, SizeY = tall, SizeZ = 1 });
+            Assert.True(fill.IsCompleted, "error a fill beside a write that cut nothing waited");
+        }
+    }
+
+    [Fact]
+    public void Cuts_of_a_world_that_ended_are_forgotten()
+    {
+        using (var before = Cutting(out _)) Cut(before, Pit);
+        using var kiln = Cutting(out _);
+        // the new world's ground there is whole; the box reaches down to where the last world's cut was
+        var fill = StartFill(kiln, Pit with { SizeX = 1, SizeY = 2, SizeZ = 1 });
+        Assert.True(fill.IsCompleted, "error a cut of the last world was waited for");
+    }
+}

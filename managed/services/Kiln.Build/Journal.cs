@@ -445,13 +445,14 @@ internal sealed partial class JournalReversal
     // (measured on 33.26: 4 to 6 ticks). A reversal that has cut cells waits before its first water step, and asks again,
     // a tick later each time, when an add into an open cell (or one whose voxel tile is gone) still takes nothing. One that
     // cut nothing never waits.
-    private const int SettleTicks = 8, AsksPerCell = 8, AsksInAll = 32;
+    private const int SettleTicks = RecentCuts.Ticks;
+    internal const int AsksPerCell = 8, AsksInAll = 32;
     private int _settle, _asked, _askedInAll;
     private bool _cut;
     /// <summary>The last step did nothing: this tick is one to let pass (<see cref="Settled"/>).</summary>
     internal bool WaitingToSettle { get; private set; }
     internal void Settled() { if (_settle > 0) _settle--; }
-    private static bool Open(Voxel v) => v.IsAir && !v.IsBuilding;
+    private static bool Open(Voxel v) => RecentCuts.Open(v);
     // The removed props this reversal has put back, by the id each had (a run that goes on puts none back twice).
     private readonly HashSet<EntityId> _done = new();
     // The last step wrote nothing because the gate refused its part.

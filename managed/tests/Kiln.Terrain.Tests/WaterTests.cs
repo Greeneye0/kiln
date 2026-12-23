@@ -27,6 +27,12 @@ public sealed partial class WaterTests
         internal bool ReadBackFails;
         // The game's add answers Ok and takes nothing, as it does for some ticks after the cells under it were cut.
         internal Func<bool>? TakesNothing;
+        // The ticks for which the add takes nothing into a cell that was just cut (FakeBuildTable.CutAt); 0: never.
+        internal int Blind;
+        // NextTick waits for the harness's next step, so that time passes; else it has passed already.
+        internal bool Ticking;
+        // The step of each add.
+        internal readonly List<ulong> AddedAt = new();
         // The game's Remove lowers a column's surface, whatever cell it aims at (kw-lab, server 27054986).
         internal bool ColumnRemove;
         // The game's Add puts nothing into a solid cell: it tries the cell above, and stacks past one it meets on the way up.
@@ -48,11 +54,13 @@ public sealed partial class WaterTests
                 .Select(i => Wet.GetValueOrDefault(new(box.X, box.Y + i, box.Z))).ToArray(), "");
         public string Check(CellBox box, WaterOptions options) => CheckWith?.Invoke(box, options) ?? DenyBox?.Invoke(box) ?? Denial;
         public void Keep(CellBox box) { Keeps++; }
-        public Task NextTick() { Waits++; Loaded = true; Waiting?.Invoke(); return WaitTask ?? Task.CompletedTask; }
+        public Task NextTick() { Waits++; Loaded = true; Waiting?.Invoke(); return WaitTask ?? (Ticking ? Build.NextServiceTick() : Task.CompletedTask); }
         public (WaterStatus Status, int Units) Add(WorldPosition at, int units, double radius, bool sphere)
         {
-            Calls.Add("water add"); Radii.Add(radius);
+            Calls.Add("water add"); Radii.Add(radius); AddedAt.Add(FakeBuildTable.Now());
             if (UnloadedWrites-- > 0) return (RetryStatus, 0);
+            if (Blind > 0 && FakeBuildTable.CutAt.TryGetValue(((int)Math.Floor(at.X * 2), (int)Math.Floor(at.Y * 2), (int)Math.Floor(at.Z * 2)), out var cut)
+                && FakeBuildTable.Now() - cut < (ulong)Blind) return (WaterStatus.Ok, 0);
             if (TakesNothing?.Invoke() == true) return (WaterStatus.Ok, 0);
             WaterWriting?.Invoke();
             var p = new CellPos((int)Math.Floor(at.X * 2), (int)Math.Floor(at.Y * 2), (int)Math.Floor(at.Z * 2));
