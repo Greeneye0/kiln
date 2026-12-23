@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localMarkers (the client world's markers and the game's map kiln.markers reads on this client: here the
+// icon size in the draw's own item, for one draw; nothing the game keeps)
 // The size of the player's own map pins (pin_size.h). The hook is a before and an after on the game's pin draw
 // (markers.mapIconDraw), the innermost, so what other hooks set comes first and is scaled; the after also runs when the
 // draw threw. With no scale in force the before reads one atomic and nothing else.

@@ -406,7 +406,7 @@
         {
           "symbol": "markers/MapIconDraw",
           "mode": "steer",
-          "at": "native/services/markers/pin_size.cpp:169"
+          "at": "native/services/markers/pin_size.cpp:171"
         }
       ],
       "writes": [
@@ -417,7 +417,7 @@
             "markers/entry.own_pin",
             "markers/entry.size"
           ],
-          "at": "native/services/markers/pin_size.cpp:108"
+          "at": "native/services/markers/pin_size.cpp:110"
         }
       ],
       "api": [
@@ -428,7 +428,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/markers.json:1-5",
-        "native/services/markers/pin_size.cpp:142",
+        "native/services/markers/pin_size.cpp:144",
         "native/services/markers/tests/pin_size_test.cpp:1-21",
         "tools/sigport/tests/test_markers_map_pin_size.py:1-5"
       ],
