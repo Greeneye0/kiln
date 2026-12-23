@@ -167,8 +167,8 @@ pub enum CatalogCmd {
 }
 
 fn main() {
-    let raw_args: Vec<String> = std::env::args().collect();
-    if kiln_manage::cookclips::is_cli_arg(&raw_args) {
+    let raw_args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if kiln_manage::cookclips::is_cli_arg_os(&raw_args) {
         std::process::exit(kiln_manage::cookclips::run_stdio());
     }
     if let Ok(exe) = std::env::current_exe() {

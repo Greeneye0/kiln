@@ -502,7 +502,7 @@ fn compiled_clips_match_python_byte_for_byte_and_refuse_unsupported() {
 
 #[test]
 fn cooktools_passes_registered_helper_and_drops_it_when_replaced() {
-    use kiln_manage::cookclips::set_helper;
+    use kiln_manage::cookclips::{is_usable_helper_path, set_helper};
     use kiln_manage::cooktools::{CookTools, Python, Source};
     use std::collections::HashMap;
 
@@ -511,6 +511,24 @@ fn cooktools_passes_registered_helper_and_drops_it_when_replaced() {
     std::fs::create_dir_all(&dir).unwrap();
     let fake_exe = dir.join("kiln-launcher");
     std::fs::write(&fake_exe, b"bin").unwrap();
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // Non-executable file must not be treated as a runnable helper
+        std::fs::set_permissions(&fake_exe, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(!is_usable_helper_path(&fake_exe));
+        std::fs::set_permissions(&fake_exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    assert!(is_usable_helper_path(&fake_exe));
+    #[cfg(target_os = "linux")]
+    {
+        let deleted = dir.join("kiln-launcher (deleted)");
+        std::fs::write(&deleted, b"bin").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&deleted, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(!is_usable_helper_path(&deleted), "Linux ' (deleted)' path must be rejected");
+    }
 
     set_helper(fake_exe.clone());
     let tools = CookTools {

@@ -83,6 +83,9 @@ class NativeFallbackTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
+    def setUp(self):
+        N._DISABLED.clear()
+
     @classmethod
     def _mod_dir(cls, gltf="golem.glb"):
         d = cls.root / "mod"
@@ -114,16 +117,16 @@ class NativeFallbackTests(unittest.TestCase):
         return p
 
     def test_missing_or_unlinked_exe_falls_back_cleanly(self):
-        # Missing path (e.g. launcher replaced itself on Linux and old path is gone)
-        gone = self.root / "replaced-launcher"
-        gone.write_text("placeholder", encoding="utf-8")
-        gone.unlink()
+        # Missing path (e.g. launcher replaced itself on Linux: path ending with " (deleted)")
+        gone = self.root / "kiln-launcher (deleted)"
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             rep, files = self._cook_with_env({"KILN_COOK_JOBS": "2", "KILN_COOK_CLIPS": str(gone)})
         self.assertEqual(files, self.ref_files)
         self.assertEqual(rep, self.ref_report)
-        self.assertEqual(err.getvalue(), "")
+        lines = [ln for ln in err.getvalue().splitlines() if ln.strip()]
+        self.assertEqual(len(lines), 1, f"expected one plain fallback line across both steps, got: {lines!r}")
+        self.assertIn("falling back to Python", lines[0])
 
     def test_unexecutable_or_popen_oserror_falls_back_cleanly(self):
         exe = self.root / "not-executable"
@@ -178,9 +181,95 @@ class NativeFallbackTests(unittest.TestCase):
         self.assertEqual(files, self.ref_files)
         self.assertEqual(rep, self.ref_report)
         self.assertIn("did not answer", err.getvalue())
-        self.assertTrue(procs, "expected fake helper to be spawned")
+        self.assertEqual(len(procs), 1, "hanging helper must be disabled after first step, not spawned again")
+        self.assertEqual(len([ln for ln in err.getvalue().splitlines() if ln.strip()]), 1)
         for p in procs:
             self.assertIsNotNone(p.poll(), "hanging helper must be killed before returning")
+
+    @unittest.skipIf(os.name == "nt", "shebang fake executable is Unix-only")
+    def test_stdout_flood_without_reading_stdin_does_not_deadlock(self):
+        # Child floods >256 KB of non-protocol stdout without reading stdin while parent sends a >128 KB request:
+        # must detect bad header immediately instead of deadlocking until STUCK.
+        exe = self._write_fake_exe(
+            "fake_flood",
+            "import sys; sys.stdout.buffer.write(b'X' * (300 * 1024)); sys.stdout.buffer.flush()\n",
+        )
+        from anicook.gltfdoc import Doc
+        from anicook import skeleton as K
+        doc = Doc(self.glb)
+        sk = K.from_gltf(doc)
+        # Build >128 KB of jobs (larger than Linux 64 KB pipe buffer)
+        big_jobs = [(f"Idle_{'a' * 1024}_{i}", False, {}, None) for i in range(160)]
+        err = io.StringIO()
+        t0 = time.monotonic()
+        with mock.patch.dict(os.environ, {"KILN_COOK_CLIPS": str(exe)}), mock.patch.object(N, "STUCK", 3.0), contextlib.redirect_stderr(err):
+            farm = N.start(self.glb, doc, sk, None, big_jobs, wanted=2)
+            self.assertIsNotNone(farm)
+            try:
+                got = farm.result(0)
+            finally:
+                farm.close()
+        elapsed = time.monotonic() - t0
+        self.assertIsNone(got)
+        self.assertLess(elapsed, 2.0, f"deadlocked waiting for STUCK ({elapsed:.2f}s): {err.getvalue()!r}")
+        self.assertIn("failed", err.getvalue())
+
+    @unittest.skipIf(os.name == "nt", "shebang fake executable is Unix-only")
+    def test_corrupt_huge_length_and_killed_child_fall_back_without_oom(self):
+        # Header claims 4 GiB raw clip length then closes: must reject immediately without allocating 4 GiB.
+        exe = self._write_fake_exe(
+            "fake_huge_len",
+            "import sys; sys.stdout.buffer.write(b'KCR1\\x01\\xff\\xff\\xff\\xff'); sys.stdout.buffer.flush()\n",
+        )
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rep, files = self._cook_with_env({"KILN_COOK_JOBS": "2", "KILN_COOK_CLIPS": str(exe)})
+        self.assertEqual(files, self.ref_files)
+        self.assertEqual(rep, self.ref_report)
+        lines = [ln for ln in err.getvalue().splitlines() if ln.strip()]
+        self.assertEqual(len(lines), 1, f"expected 1 warning line across both steps, got {lines!r}")
+        self.assertIn("falling back to Python", lines[0])
+
+    @unittest.skipIf(os.name == "nt", "shebang fake executable is Unix-only")
+    def test_give_way_close_ends_helper_immediately(self):
+        exe = self._write_fake_exe("fake_giveway", "import time; time.sleep(600)\n")
+        from anicook.gltfdoc import Doc
+        from anicook import skeleton as K
+        doc = Doc(self.glb)
+        sk = K.from_gltf(doc)
+        jobs = [("Idle", True, {}, None)]
+        with mock.patch.dict(os.environ, {"KILN_COOK_CLIPS": str(exe)}):
+            farm = N.start(self.glb, doc, sk, None, jobs, wanted=2)
+            self.assertIsNotNone(farm)
+            time.sleep(0.1)
+            t0 = time.monotonic()
+            farm.close()
+            elapsed = time.monotonic() - t0
+        self.assertLess(elapsed, 1.5, f"close() waited for child instead of ending it immediately ({elapsed:.2f}s)")
+        self.assertIsNotNone(farm.proc.poll(), "helper must be terminated by close()")
+
+    def test_spaces_umlauts_and_cp1252_stderr_safety(self):
+        # Path with spaces, umlauts, and non-CP1252 characters must never raise UnicodeEncodeError when logging fallback
+        odd_dir = self.root / "Kiln Übung (test) 日本"
+        odd_dir.mkdir(exist_ok=True)
+        exe = odd_dir / "kiln helper"
+        exe.write_text("x", encoding="utf-8")
+        real_popen = subprocess.Popen
+
+        def fail_with_unicode(cmd, *a, **kw):
+            if N.ARG in cmd:
+                raise OSError(f"cannot start {exe}")
+            return real_popen(cmd, *a, **kw)
+
+        raw_err = io.BytesIO()
+        cp1252_err = io.TextIOWrapper(raw_err, encoding="cp1252", errors="strict")
+        with mock.patch.object(N.subprocess, "Popen", side_effect=fail_with_unicode), contextlib.redirect_stderr(cp1252_err):
+            rep, files = self._cook_with_env({"KILN_COOK_JOBS": "2", "KILN_COOK_CLIPS": str(exe)})
+        cp1252_err.flush()
+        self.assertEqual(files, self.ref_files)
+        self.assertEqual(rep, self.ref_report)
+        text = raw_err.getvalue().decode("cp1252")
+        self.assertIn("falling back to Python", text)
 
     @unittest.skipIf(os.name == "nt", "shebang fake executable is Unix-only")
     def test_all_fallback_protocol_response_produces_identical_cook(self):
@@ -240,6 +329,16 @@ class NativeFallbackTests(unittest.TestCase):
         # cook-report.json may differ by <= 1 ULP in libm acos error floats (checked below).
         no_report = lambda fs: {k: v for k, v in fs.items() if not k.endswith("cook-report.json")}
         self.assertEqual(no_report(files), no_report(self.ref_files))
+        # Also prove the real compiled binary runs from a directory with spaces and umlauts
+        odd_dir = self.root / "Kiln Übung (bin)"
+        odd_dir.mkdir(exist_ok=True)
+        odd_bin = odd_dir / ("kiln helper.exe" if os.name == "nt" else "kiln helper")
+        shutil.copy2(real_bin, odd_bin)
+        err2 = io.StringIO()
+        with contextlib.redirect_stderr(err2):
+            _, files_odd = self._cook_with_env({"KILN_COOK_JOBS": "2", "KILN_COOK_CLIPS": str(odd_bin)})
+        self.assertEqual(err2.getvalue(), "")
+        self.assertEqual(no_report(files_odd), no_report(self.ref_files))
         # Only Slam (CUBICSPLINE), Fall (STEP), Step (rootMotion) and retarget Slam should fall back to Python!
         names = sorted(a for a, _ in fallback_anims)
         self.assertEqual(names, ["Fall", "Slam", "Slam", "Step"], f"unexpected Python fallbacks: {fallback_anims}")
