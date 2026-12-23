@@ -166,13 +166,15 @@ struct Slice {
     const Program* program;
     KilnEntity at = 0;
 };
+std::map<std::string, int> walked;  // rows the game's iterator gave, by program
 KilnResult KILN_CALL slice_iterate(KilnGameSlice* s, KilnSliceEntityFn each, void* user) {
     auto& slice = *static_cast<Slice*>(s->internal);
     uint32_t row = 0;
     uint64_t iter = 0;
     for (auto& [e, body] : *slice.bodies) {
         slice.at = e;
-        each(&iter, row++, e, user);
+        ++walked[slice.program->name];
+        if (each(&iter, row++, e, user)) break;
     }
     return KILN_OK;
 }
@@ -722,6 +724,32 @@ void creatures_only() {
           "and it writes the creature's start and nothing else");
 }
 
+// A server full of creatures: the game's iterator is asked only for the rows that have work.
+void many_creatures() {
+    start();
+    constexpr KilnEntity kLast = kWolf + 2'999;
+    for (KilnEntity e = kWolf; e <= kLast; ++e) server[e];
+    predicting = false;
+    step();
+    walked.clear();
+    step();
+    check(walked["locomotion_animation"] == 4 && !walked.contains(kSending), "with nobody on the clock the server walks its two players and none of 3,000 creatures: " +
+              std::to_string(walked["locomotion_animation"]) + " and " + std::to_string(walked[kSending]) + " rows");
+    constexpr KilnEntity kTenth = kWolf + 9;
+    server.at(kTenth).pending = buck(10);
+    set(kTenth, buck(10), {{KILN_PA_NUMBER_START, 7}});
+    walked.clear();
+    step();
+    check(counts(server.at(kTenth), kBuckStart, 7) && sent(server.at(kTenth), kBuckStart) > 0 && sent(server.at(kTenth), since(kBuckStart)) == -1, "one of them on the clock counts and sends its start");
+    // before: the players; after, and twice around the sending: up to the tenth creature behind the two players
+    check(walked["locomotion_animation"] == 2 + 12 && walked[kSending] == 2 * 12, "and only the rows up to it are walked: " + std::to_string(walked["locomotion_animation"]) + " and " +
+              std::to_string(walked[kSending]));
+    server.at(kLast).pending = buck(20);
+    set(kLast, buck(20), {{KILN_PA_NUMBER_START, 8}});
+    step();
+    check(counts(server.at(kLast), kBuckStart, 8) && counts(server.at(kTenth), kBuckStart, 7) && sent(server.at(kLast), since(kBuckStart)) == -1, "the last row is reached too");
+}
+
 // What goes over the network, and what a client's screen shows, on a server that has been up for 90 days.
 void ninety_days() {
     start();
@@ -962,6 +990,7 @@ int main() {
     refusals();
     two_bodies();
     creatures_only();
+    many_creatures();
     ninety_days();
     beside_the_others();
     without_stages();
