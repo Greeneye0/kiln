@@ -4,7 +4,9 @@
 //
 // The field is kiln.camera's (native/services/camera/voxel_field.h, COLLISION_CLOSER): a cell is as solid as it is full
 // (terrain; a sliver, fill 8 or less, is air, as for the game's own rays), a building's block is full, and between the
-// cells' middles it goes smoothly, so 0.5 is the drawn surface. Water, creatures, players and props are not in the cells.
+// cells' middles it goes smoothly, so 0.5 is the drawn surface. One thing is not the camera's: a building's block is solid
+// right up to its faces, also one that stands alone (smoothly it would be half as wide, and slip between a shape's
+// places). Water, creatures, players and props are not in the cells.
 //
 // A block the game has not loaded is never taken for air: the question says so.
 #pragma once
@@ -21,7 +23,7 @@ constexpr int64_t kFreshNs = 250'000'000;  // how old a block may get (somebody 
 constexpr double kMaxDown = 256.0;         // ground: metres
 constexpr double kMaxCast = 64.0;          // cast: metres
 constexpr double kMaxHalf = 4.0;           // cast: a ball's radius, a box's half sides (metres)
-constexpr double kSpacing = 0.45;          // a shape's sample points are no further apart: no half-metre cell slips between
+constexpr double kSpacing = 0.45;          // a shape's sample points are no further apart: no building's block slips between
 
 struct Grid {
     double origin[3] = {0, 0, 0};  // the world place of cell 0, 0, 0's low corner
@@ -133,8 +135,8 @@ inline bool inside_grid(const Grid& g, double x, double y, double z) {
     return true;
 }
 
-// How solid the world is at a point (kiln.camera's VoxelField::solid): 0 air, 1 inside, 0.5 the surface. `failed` keeps
-// the first block that could not be seen (the value is then not to be used).
+// How solid the world is at a point (kiln.camera's VoxelField::solid, but 1 anywhere in a building's block): 0 air, 1
+// inside, 0.5 the surface. `failed` keeps the first block that could not be seen (the value is then not to be used).
 class Field {
 public:
     Field(const Grid& grid, Cache& cache, Source& source, int64_t now) : grid_(grid), cache_(cache), source_(source), now_(now) {}
@@ -157,7 +159,10 @@ public:
         for (int i = 0; i < 8; ++i) {
             const int dx = i & 1, dy = i >> 1 & 1, dz = i >> 2 & 1;
             const double w = (dx ? f[0] : 1 - f[0]) * (dy ? f[1] : 1 - f[1]) * (dz ? f[2] : 1 - f[2]);
-            if (w > 0) sum += w * cell(c[0] + dx, c[1] + dy, c[2] + dz);
+            if (!(w > 0)) continue;
+            const uint16_t v = cell(c[0] + dx, c[1] + dy, c[2] + dz);
+            if (is_building(v) && dx == (f[0] >= 0.5) && dy == (f[1] >= 0.5) && dz == (f[2] >= 0.5)) return 1;  // the point's own cell
+            sum += w * solid_of(v);
         }
         return sum / 255.0;
     }
@@ -166,13 +171,13 @@ private:
     bool has(int32_t x, int32_t y, int32_t z) const {
         return x >= 0 && y >= 0 && z >= 0 && x < grid_.cells[0] && y < grid_.cells[1] && z < grid_.cells[2];
     }
-    uint8_t cell(int32_t x, int32_t y, int32_t z) {
-        if (y < 0) return 255;  // under the world: ground, as the game's own reader says
+    uint16_t cell(int32_t x, int32_t y, int32_t z) {
+        if (y < 0) return 255 << 8 | 1;  // under the world: full ground, as the game's own reader says
         if (!has(x, y, z)) return 0;
         uint16_t v = 0;
         const Read r = cache_.cell(source_, now_, x, y, z, &v);
         if (r != Read::Loaded && (failed_ == Read::Loaded || r == Read::Failed)) failed_ = r;
-        return solid_of(v);
+        return v;
     }
 
     const Grid& grid_;

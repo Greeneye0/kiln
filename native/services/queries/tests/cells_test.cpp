@@ -194,6 +194,33 @@ void box_casts() {
     CHECK(a.box(0.3, 0.2, 2.0, quarter, 8, 10, 10, 14, 10, 10).answer == Answer::Clear);  // z side turned along the way
 }
 
+// One building block standing alone, half a metre each way, met at any height, side and angle.
+void a_lone_block_never_slips_through() {
+    Ask a;
+    a.world.at = [](int x, int y, int z) { return x == 40 && y == 40 && z == 40 ? kBlock : kAir; };
+    const double middle = 20.25, turn = 0.7853981633974483;
+    int slipped = 0, asked = 0;
+    const auto meets = [&](const Cast& c) { ++asked, slipped += c.answer != Answer::Hit; };
+    for (int side = -10; side <= 10; ++side)
+        for (int up = -3; up <= 3; ++up)
+            for (int phase = 0; phase < 4; ++phase) {
+                const double s = 0.15 * side, u = 0.06 * up, p = 0.0625 * phase + 0.011;
+                // spread wings (2 x 0.3 x 0.6) on their way along z, and turned with the flight along (1, 0, 1)
+                meets(a.box(2.0, 0.3, 0.6, 0, middle + s, middle + u, 15 + p, middle + s, middle + u, 25 + p));
+                const double sx = s * std::cos(turn), sz = -s * std::sin(turn);
+                meets(a.box(2.0, 0.3, 0.6, turn, middle + sx - 3 - p, middle + u, middle + sz - 3 - p, middle + sx + 3, middle + u, middle + sz + 3));
+                // a body (1.2 x 1.6 x 2.4) on its side's way, and a big ball
+                meets(a.box(0.6, 0.8, 1.2, turn, middle + sx * 0.3 - 3 - p, middle + u, middle + sz * 0.3 - 3 - p, middle + sx * 0.3 + 3, middle + u, middle + sz * 0.3 + 3));
+                meets(a.ball(2.5, middle + s, middle + u, 14 + p, middle + s, middle + u, 26 + p));
+            }
+    if (slipped) std::printf("a lone block slipped through %d of %d casts\n", slipped, asked);
+    CHECK(asked > 2000 && slipped == 0);
+    // solid to its faces, not further: a line beside it passes, a line just inside does not
+    CHECK(a.ball(0, 20.01, 20.01, 15, 20.01, 20.01, 25).answer == Answer::Hit);
+    CHECK(a.ball(0, 19.95, 20.25, 15, 19.95, 20.25, 25).answer == Answer::Clear);
+    NEAR(a.ball(0, 20.25, 20.25, 15, 20.25, 20.25, 25).distance, 5.0, 0.01);
+}
+
 void casts_say_what_they_could_not_see() {
     Ask a;
     a.world.at = flat;
@@ -223,6 +250,7 @@ int main() {
     cache_is_kept_and_grows_old();
     ball_casts();
     box_casts();
+    a_lone_block_never_slips_through();
     casts_say_what_they_could_not_see();
     if (g_failed) {
         std::printf("cells_test: %d failed\n", g_failed);
