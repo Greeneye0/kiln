@@ -66,6 +66,10 @@ pub struct ModdedInputs {
     /// Enabled mods that could not be found to be read at all, in words (they go into the overlay's `problems`).
     #[serde(default)]
     pub problems: Vec<String>,
+    /// The folder the game's mods keep their data in (the profile's `dataDir`, else `<game>/kiln/data`): a packaged mod's
+    /// cooked files are there.
+    #[serde(default)]
+    pub data: Option<PathBuf>,
     /// For Windows-side paths in exports (`Z:\…` under Proton).
     #[serde(skip)]
     pub game: Option<crate::game::GameInstall>,
@@ -544,6 +548,8 @@ struct GameProfileKilnFile {
     /// `true` or a list of kinds ([`crate::profile::Dropins`]), which may name one a later Kiln knows.
     #[serde(default)]
     dropins: Value,
+    #[serde(default, rename = "dataDir")]
+    data_dir: Value,
     #[serde(default)]
     mods: GameProfileKilnMods,
 }
@@ -597,6 +603,11 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
     let mut ref_mod_ids: HashSet<String> = HashSet::new();
     if let Some(g) = game {
         let profile = read_game_profile_kiln(&g.path);
+        // as crate::cook's data_dir, which cooks a package's files there
+        inp.data = match profile.as_ref().and_then(|p| p.data_dir.as_str()).filter(|d| !d.is_empty()) {
+            Some(d) => crate::launch::game_path(g, d),
+            None => Some(g.path.join(crate::paths::game::DATA)),
+        };
         let (mut folders, mut packages): (Vec<PathBuf>, Vec<PathBuf>) =
             std::fs::read_dir(g.path.join("kiln/mods")).into_iter().flatten().flatten().map(|e| e.path()).partition(|p| p.is_dir());
         packages.retain(|p| is_package(p) && p.is_file());
@@ -898,7 +909,7 @@ pub fn fingerprint_with_source(inp: &ModdedInputs, art_source: Option<&super::So
     for e in &inp.exports {
         s.push_str(&stat_line(e).unwrap_or_default());
     }
-    for f in super::modded_looks::fingerprint_lines(&look_sources(inp), inp.game.as_ref().map(|g| g.path.as_path())) {
+    for f in super::modded_looks::fingerprint_lines(&look_sources(inp), inp.game.as_ref().map(|g| g.path.as_path()), inp.data.as_deref()) {
         s.push_str(&stat_line(&f).unwrap_or_default());
     }
     for p in &inp.problems {
@@ -1358,7 +1369,8 @@ pub fn build(inp: &ModdedInputs, editor_dest: &Path, p: &mut dyn Progress) -> Re
         std::fs::create_dir_all(&tmp).map_err(crate::util::io_at(&tmp, "creating"))?;
         crate::util::write_json_atomic(&tmp.join("items.json"), &overlay)?;
         p.report(None, "Reading mod character looks");
-        let looks = super::modded_looks::write(&look_sources(inp), inp.game.as_ref().map(|g| g.path.as_path()), &tmp, &mut trees, &inp.problems)?;
+        let game = inp.game.as_ref().map(|g| g.path.as_path());
+        let looks = super::modded_looks::write(&look_sources(inp), game, inp.data.as_deref(), &tmp, &mut trees, &inp.problems)?;
         // a mod whose looks could not be read or copied is skipped there; say why with the rest
         let mut problems = problems;
         let said: HashSet<String> = problems.iter().cloned().collect();

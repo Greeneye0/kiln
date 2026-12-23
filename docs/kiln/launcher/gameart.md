@@ -322,9 +322,11 @@ case count alike in a package's names, as in a folder on Windows. Nothing is unp
 open only while an entry is read (an update or a removal does not wait for a rebuild), and the only copies are the
 overlay's own (models capped per mod, the whole folder replaced by each rebuild). Which copy counts follows Kiln's own
 load: a folder wins over a package of the same id (a drop-in folder also over the profile's package while drop-ins are
-on), a mod the profile lists wins over a drop-in, and an enabled version wins over the library's. `kiln pack` leaves
-`assets/cooked` out, so where a rigid model has no cooked sidecar its attach point comes from the mod's own block look
-entries or `assets/cook.json`. A mod that cannot be read, and an enabled profile entry whose files are gone, are named
+on), a mod the profile lists wins over a drop-in, and an enabled version wins over the library's. A rigid
+model's attach point is what the mod's own `assets/cook.json` ("worn" steps) or block look entries say, so it is right
+before any cook; where they say none, the cooked model's `<stem>.model.json` does. A folder's are in its
+`assets/cooked`, a package's in `<data>/<id>/.kiln-content/<sha256>/assets/cooked`, and the status check follows both,
+so a cook that ends after the overlay was made rebuilds it. A mod that cannot be read, and an enabled profile entry whose files are gone, are named
 in `problems` (index and `source.json`). A rebuild reads at most 1 GB of one package and decodes no picture over 256 MB
 of pixels. A status check of an unchanged set reads only each package's directory and manifest and the file times.
 

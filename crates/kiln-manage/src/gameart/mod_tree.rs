@@ -94,6 +94,14 @@ impl ModTree {
         }
     }
 
+    /// The package's file; none for a folder.
+    pub(super) fn package(&self) -> Option<&Path> {
+        match self {
+            ModTree::Folder { .. } => None,
+            ModTree::Package { path, .. } => Some(path),
+        }
+    }
+
     /// The names of a package's files; none for a folder.
     fn entries(&self) -> Vec<String> {
         match self {
