@@ -384,6 +384,34 @@ void budget() {
     check(!room::counts(room::tally(table(100, 13000), owners({}), kUnknown)).known, "not known: never reported as free");
 }
 
+// A list Kiln makes bigger when it is needed: nothing runs out, and the budget says what it can grow to.
+void grows() {
+    const room::Room t = room::tally(table(12454 + 312, 13000), owners(example()), kRecorded);
+    const std::vector<Owner> q = {{2171, 1900, "War Horse"}, {4071, 20, "More Spells"}};
+    room::Room s = sequences(q, 1920);
+    check(room::low(s), "a fixed list with 6 left is low");
+    s.grows_to = 8388608;
+    check(!room::low(s), "a list that grows never is");
+    same(room::line(t, &s),
+         "creature room: mods use 312 of the 546 templates the game leaves free (War Horse 190, More Spells 80, 4 others 42); 234 left; "
+         "mods use 1,920 action sequences (War Horse 1,900, More Spells 20); Kiln makes the list bigger when they need more",
+         "the line: no room left to count for the sequences, and nothing runs out first");
+    room::Voice voice;
+    const room::Said said = voice.say(t, &s);
+    check(said.line && said.warnings.empty(), "no warning for it");
+    const std::vector<std::string> rows = room::report(t, &s);
+    check(rows.back() == "action sequences: 4,096 places now (more when needed), 2,170 the game's own, 4,090 used, 6 left",
+          "kiln.templates: " + rows.back());
+    const room::Counts c = room::counts(s);
+    check(c.known && c.capacity == 8388608 && c.game == 2170 && c.mods == 1920, "the budget is what it can grow to");
+    room::Room u = sequences(q, 1920, kUnknown);
+    u.grows_to = 8388608;
+    same(room::line(t, &u).substr(room::line(t).size()),
+         "; 4,090 action sequences in this world, of which known mods use 1,920 action sequences (War Horse 1,900, More Spells 20); "
+         "Kiln makes the list bigger when they need more. What other loaders may have added cannot be told apart from the game's own",
+         "the game's own not known");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -396,6 +424,7 @@ int main(int argc, char** argv) {
     refusal();
     saying();
     budget();
+    grows();
     doctor(argc > 1 ? argv[1] : "");
     if (g_failed) {
         std::printf("creature-room-test: %d FAILED\n", g_failed);

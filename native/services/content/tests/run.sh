@@ -7,7 +7,7 @@
 # reload whose new files do not all read keeps them whole (packreload_test.cpp, host: content.cpp over the real packs.cpp and
 # store.cpp), and a pack that throws partway leaves nothing of its mod behind (packundo_test.cpp: newcontent.cpp's pack
 # journal; gdundo_test.cpp: gamedata's clones, config adds and other services' sections); a drop table patched before any caller walks it, whichever thread
-# acquires it first (droptable_test.cpp, host: content.cpp's hook body, and under ThreadSanitizer); a sequence clone's names in a later world of the process (seqnames_test.cpp, host); the buff room (buffroom_test.cpp, host: the 4,096 reservation, its fallback, checked sizes, the map the game reads); the perk room (perkroom_test.cpp, host: the world's perk id map grown at a quiet point, every entry found, server/client parity); near memory
+# acquires it first (droptable_test.cpp, host: content.cpp's hook body, and under ThreadSanitizer); a sequence clone's names in a later world of the process (seqnames_test.cpp, host); the buff room (buffroom_test.cpp, host: the 4,096 reservation, its fallback, checked sizes, the map the game reads); the perk room (perkroom_test.cpp, host: the world's perk id map grown at a quiet point, every entry found, server/client parity); the sequence room (seqroom_test.cpp, host: the same for the action sequence map, the game's own insert after it, the doubts that leave the map alone); near memory
 # (nearmem.cpp): the policy against simulated address spaces on the host (near_test.cpp: the layout of GitHub issue 14,
 # the Wine layout, no free hole, budget, top and bottom of the address space), then the Windows side (nearwin.h) on a
 # real fragmented address space under Wine, no game, with the walk's timing (near_win_test.cpp).
@@ -83,6 +83,7 @@ bash "$here/seqnames_test.sh"
 bash "$here/seqworld_test.sh"
 bash "$here/buffroom_test.sh"
 bash "$here/perkroom_test.sh"
+bash "$here/seqroom_test.sh"
 bash "$here/creature_room_test.sh"  # the templates and action sequences left (creature_room.h): reading, the lines, the warning, who added what
 bash "$here/walk_test.sh"
 bash "$here/itemtag_test.sh"

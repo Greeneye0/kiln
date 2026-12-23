@@ -383,6 +383,15 @@ private:
     uint64_t prev_id_;
 };
 void clones_boot();
+// The action sequence list (gamedata_clones.cpp "id map room"): how far Kiln makes this world's bigger when mods need more
+// (0: not at all, the game's own size stays) and whether it has. Takes the store and clone locks.
+struct SequenceRoom {
+    uint64_t grows_to = 0;
+    bool grown = false;
+};
+SequenceRoom clones_sequence_room(uintptr_t world);
+// The player's creature room switch ("expandedRoom" in kiln/config/content.json): off keeps the game's own list.
+void clones_sequence_room_switch(bool on);
 void clones_world_ready(uintptr_t world, uint32_t kind);
 void clones_world_reset();
 void clones_tick(uint64_t step);
