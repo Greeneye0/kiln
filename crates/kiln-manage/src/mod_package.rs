@@ -495,6 +495,9 @@ pub fn logical_hash(_: &Path) -> Result<String> { Err(Error::new(ErrorCode::Unsu
 /// (it checks those as ever), as [`Content::complete`] does here.
 pub const CONTENT: &str = ".kiln-content";
 
+/// `assets/<this><hex>` of a mod's folder: the cooked files a cook that runs, or one that was killed, set aside.
+pub(crate) const PREV_PREFIX: &str = ".kiln-cooked-prev-";
+
 /// A package as the host unpacks it: [`content`].
 #[derive(Debug, Clone)]
 pub struct Content {
@@ -575,6 +578,12 @@ impl Content {
     /// Whether `root` holds the package as Kiln.Host unpacks it (then the host keeps it, with a cook's outputs): every
     /// entry, each file read-only with the package's bytes, nothing else besides what a cook makes, no link anywhere.
     pub fn complete(&self, root: &Path) -> bool {
+        self.holds(root, false)
+    }
+
+    /// [`Content::complete`]; with `set_aside` also when a cook's set-aside lies there (`assets/.kiln-cooked-prev-*`, not
+    /// looked into): it may hold the only cooked files the mod has, which unpacking the package again would delete.
+    pub(crate) fn holds(&self, root: &Path, set_aside: bool) -> bool {
         let plain = |m: &std::fs::Metadata| !m.file_type().is_symlink() && !crate::hash::is_reparse_point(m);
         if !std::fs::symlink_metadata(root).is_ok_and(|m| m.is_dir() && plain(&m)) {
             return false;
@@ -598,6 +607,9 @@ impl Content {
                     return false;
                 }
                 if !expected.remove(&name) {
+                    if set_aside && meta.is_dir() && prefix == "assets" && name["assets/".len()..].starts_with(PREV_PREFIX) {
+                        continue;
+                    }
                     if !cook_output(&name, meta.is_dir()) {
                         return false;
                     }
@@ -618,10 +630,11 @@ impl Content {
     }
 
     /// Unpacks the package at `package` into `root` as Kiln.Host does, unless `root` holds it already ([`complete`]:
-    /// a cook's files there are kept then). A damaged folder is replaced whole, by a complete one made beside it.
+    /// a cook's files there are kept then, and what an earlier cook set aside: the cook that comes next puts it back or
+    /// clears it). A damaged folder is replaced whole, by a complete one made beside it.
     #[cfg(feature = "zip")]
     pub fn unpack(&self, package: &Path, root: &Path) -> Result<()> {
-        if self.complete(root) {
+        if self.holds(root, true) {
             return Ok(());
         }
         let parent = root.parent().ok_or_else(|| Error::invalid("no package folder"))?;
