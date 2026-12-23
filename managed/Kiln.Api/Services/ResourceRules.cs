@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // kiln.internal.resource_rules (native/services/content/include/kiln_resource_rules.h): kiln.content composes Overrides' field
-// edits of a resource with its data rules. It keeps the resource's bytes without rules and the edits, and serves the bytes
-// without rules, then the edits made before the world started, the rules' current values, and the edits made while the world
-// runs. It composes again when a rule changes, and puts the bytes without rules back at the world's end, so the next world
-// applies each rule once. Without the table (no kiln.content, or a Kiln without this lane), Overrides copies the served bytes
-// once (ResourceCopy), as before.
+// edits of a resource with its data rules. It keeps the resource's bytes without rules and the edits, and the block the game reads
+// holds the bytes without rules, then the edits made before the world started, the rules' current values, and the edits made while
+// the world runs (an edited copy is served only over an override another mod put while the world runs). At the world's end the rules
+// go, so the next world applies each rule once. Without the table (no kiln.content, or a Kiln without this lane), Overrides copies
+// the served bytes once (ResourceCopy), as before.
 //
 // Lock order: kiln.content's store lock, then Overrides' Gate. A pack section's code (Content.RegisterSection) runs under the
 // store lock and may call Overrides (ReflectedResource.Original, Set); put and remove take the store lock; a mod's own code under

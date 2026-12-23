@@ -95,6 +95,11 @@ subfolders are allowed; absolute paths and `..` are rejected.
   resource-id order = the bytes of `ItemInfo.objectId`.
 - **`type`**: a qualified reflection name (`keen::UiTextureResource`) hashed FNV-1a-32, or `"0x<hash>"`.
 - **`mode`** (resource): `override` (the game has the key, or a mod makes it), `new` (the game must not have it), or omitted (either).
+  An override that is put while a world runs (`Assets.Override`, a Gate write) counts **from the next world on** for creature templates,
+  buffs, enemy arsenals, recipes, the skill tree and the balancing table: the game asked for them in the world's first frame and keeps
+  what it got. kiln.log says so once per resource. Items, perks and action sequences are asked for just after that: an override put in
+  `OnLoad` on a dedicated server is in time, a later one counts from the next world on too, and nothing is logged. To change values in
+  the running world, change fields ([field edits](gamedata.md#field-edits-and-data-rules-on-one-resource)) or use a data rule.
 - **`patch`** (resource): writes a referenced blob's 16-byte `ContentHash` at `offset` in the resource bytes before
   serving — so a cooker need not precompute the hash; it emits the offset of the `ResourceContentReference.hash` field.
 - **`blob`** with a `file` only: a new blob (hash derived from the bytes). With a `hash`: the file is served under that hash, whether or

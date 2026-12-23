@@ -232,10 +232,10 @@ that needs its own permanent numbers and its own name is a **clone**.
 
 ### Field edits and data rules on one resource
 A mod can change a field of a resource in code (`ReflectedResource.Set`, `resource["field"] = value`, `Overrides`) while data
-rules change the same resource. The rules (a pack's change, a clone's own fields, a list a rule made longer) are written where
-the game was served the resource when the world's registries were listed. A field edit is served as a copy. Since 1.0,
-kiln.content keeps one record per edited resource (`kiln.internal.resource_rules`, [README](README.md#kiln-internal-tables))
-and composes, in this order:
+rules change the same resource. The game asks for a resource once per world and keeps the pointer, so the rules (a pack's change, a
+clone's own fields, a list a rule made longer) are written into the block it was served. Since 1.0 a field edit is written into that
+block too, so it reaches what the table above says a data rule reaches, at the same moment. kiln.content keeps one record per edited
+resource (`kiln.internal.resource_rules`, [README](README.md#kiln-internal-tables)), and the block holds, in this order:
 
 1. the resource's bytes without rules;
 2. the edits made before the world started;
@@ -245,13 +245,26 @@ and composes, in this order:
 A field you set before the world starts is the value that data rules work on; a field you set while the world runs replaces their
 result until that world ends.
 
-- A rule that is added, changed or removed while the world runs reaches the edited copy after the store's next batch. The copy
-  changes in place when its size and lists stay the same, else it is served anew (kiln.assets keeps the old bytes, so a reader
-  that holds them reads them whole; the game takes the new ones at its next lookup). A resource with no field edit costs nothing.
-- At the world's end the copy goes back to the bytes without rules with every edit in, and each edit counts as made before the
-  next world, so the next world applies each rule once (a second hosted world, a reload, no restart in between).
-- When the last edit is given back while the world runs and the rules lie on kiln.content's copy, the resource keeps the rules
-  until the world ends; then the override goes.
+- A rule that is added, changed or removed while the world runs works on the edits made before the world and stays under the ones
+  made while it runs. A resource with no field edit costs nothing, and an edit costs one write of its field, not a new resource.
+- Giving an edit back brings the rules' value back, or the game's where no rule changes the field. A data pack counts its `mul` or
+  `add` once, when the packs are applied: when an edit made before the world goes from under one, the packs are applied again at the
+  next step.
+- At the world's end the rules go and the edits stay in the block, and each edit counts as made before the next world, so the next
+  world applies each rule once (a second hosted world, a reload, no restart in between). A dedicated server runs one world: there the
+  game's own bytes are put back.
+- **An override another mod puts while the world runs** (`Assets.Override`, a Gate write) is the exception: the game holds the bytes
+  it was served before, so neither the override nor a field edit made on top of it reaches what already asked for the resource in this
+  world. Such an edit is served as a copy of the override with the edit in, composed in the same order, and is written into the
+  override's own block when the world ends. An override that was there when the world started is the block the game reads.
+- When another override comes over a resource that has field edits, or the game has the resource at another place in the middle of a
+  world, a new edit is refused and one warning is logged; an edit that is given back still goes out of the block under that override.
+  Edits can be made again when the override goes. The next world reads what is served when it starts: the edits are in it when those
+  are the bytes they were set on (the game's own at a new place, the same override put again). Else that world runs without them, and
+  a warning says so, until the mod that set them is loaded again.
+- A registry entry's base value is the game's own, not the edited one; the value now is the edited one.
+- A creature with a private copy of its settings ([above](#global-edits-vs-one-creature)) sees a field edit when a data rule's change
+  would reach it: when kiln.creatures copies the template again.
 - An edit of an element of a list that a rule replaced is refused, and the message names the list: the game reads the rule's list,
   so the edit would change nothing. A rule that replaces the list after an edit made while the world runs was taken logs a
   warning, once. An edit made before the world lies under the rule, which made its list over it: nothing is logged.
@@ -278,7 +291,7 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
 "templates": { "add": [ { "guid": "6b1e0c52-93a4-4f7e-b2d8-1c5a7e9f3d40", "name": "Kiln_Elite_Vukah",
                           "base": "Enemy_Vukah_Melee", "fields": { "Level.dataStorage[0]": 20 } } ] }
 ```
-- A clone starts from the game's original, not from what other mods changed; a mod that wants another mod's values states them. A clone of a clone takes the definitions before it, oldest first, then its own.
+- A clone starts from the game's original, not from what other mods' data rules changed (a [field edit in code](#field-edits-and-data-rules-on-one-resource) that its base holds when the clone is made comes along); a mod that wants another mod's values states them. A clone of a clone takes the definitions before it, oldest first, then its own.
 - A new template with a fixed GUID (saves and clients find it again; never change a released GUID), a name, a base
   template and field values (any templates path, configs included; adds allowed). Kiln copies the base template's
   resource, serves it through kiln.assets as a new resource, and registers it in the running world with the game's

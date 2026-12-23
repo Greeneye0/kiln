@@ -115,8 +115,9 @@ templates.
 - The per-world template-info init `0x667c10` [0x9cbb80] lists every TemplateResource through ResourcesByType
   (`0x82a9a0`), resolves each (ByKey 0x829cd0, Data 0x829810) and calls **`RegisterTemplateInfo` 0x6671d0** [0x9cb140]
   `TemplateInfo* (holder = world + world.storage, const TemplateResource* data, const Guid*, bool force)` at 0x667dbd,
-  then logs "[ecs%c] Initialized %,u template infos". It runs once per world, in its first ecs step (0x671910: `if (*R ==
-  1 && init(R)) *R = 2`), not at app start.
+  then logs "[ecs%c] Initialized %,u template infos". It runs once per world, in the world's first frame (0x671910: `if (*R ==
+  1 && init(R)) *R = 2`), after the frame's registry loader step and before SimStep, so before Kiln's first Pre and a dedicated
+  server's `OnLoad`; not at app start. The table keeps pointers into the data it was given then (content.md "Two loader shapes").
 - RegisterTemplateInfo: map `storage+0x745810` (HashMap GUID → TemplateInfo*, made for 13,000 without an allocator: it cannot grow), TemplateInfo array
   inline at `storage+0x280` `{data, count +8, cap +0x10 = 13000, grow callback +0x18}` (growing it would move the array:
   every TemplateInfo* would dangle), span arena `storage+0x2155e8` (`SmallDynamicArray<ComponentSpanEntry, 340000>`,

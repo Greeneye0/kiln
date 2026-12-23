@@ -304,8 +304,9 @@ Another table of kiln-content.dll is read by Kiln.Api and by kiln-assets.dll: `k
 `native/services/content/include/kiln_resource_rules.h`, v1, 72 bytes). It composes a resource's field edits
 (`Overrides`, `ReflectedResource.Set`) with the data rules on that resource. `read` gives the resource's bytes without what
 data rules changed in them, with every list, text, optional and variant they refer to inside them; a list that can't be read is
-`KILN_ERR_INVALID_ARGUMENT`, its name in the message. `put` serves those bytes with the edits for an owner and keeps a record that
-follows the rules while the world runs; `remove` ends it. Kiln.Api (`ResourceRules.cs`) takes the earlier path, a copy of the
+`KILN_ERR_INVALID_ARGUMENT`, its name in the message. `put` writes the edits into the block the game reads, under or over the rules
+(over an override another mod put while the world runs, it serves an edited copy for the owner instead, which follows the rules), and
+keeps a record; `remove` ends it. Kiln.Api (`ResourceRules.cs`) takes the earlier path, a copy of the
 served bytes, without the table or when it says `KILN_ERR_UNAVAILABLE`. `copy` gives what a resource serves now, the rules'
 values and edits in, with its lists brought in the same way: the Gate binder of kiln-assets.dll reads an asset an `override`
 names through it, so the copy holds what that asset serves, as before, and reads right at its own address

@@ -1083,6 +1083,20 @@ There is no demonstrated single hook after all live registries populate but befo
 ResourceInit return is too late for merges inside it. Hosted/joined ordering and first-start activation of every
 content kind were not run; the pre-entry definition-only barrier and commit protocol stay in dossier chapter 08.
 
+### Two loader shapes
+**[dis]**, server build 27410843. The frame function (`0x7c68bc`) first runs one step of every registry loader (`0x7c6e45` →
+`0x23e920`), then the start of the world's frame (`0x7c6e77` → `0x6755e0`, which runs the template-info init `0x66b900` once), and
+later SimStep `0x6cccd0`, where Kiln's Pre is. The loaders that were read get their data through one wrapper (`0x8341e0`), keep the
+pointer and skip the request while the pointer is set, so **none of them asks for a resource again in the same world**:
+- **Single:** the pointer is taken in the first call, in the first frame, before a dedicated server's `OnLoad`: the balancing table, the
+  buff collection, the enemy arsenals, the skill tree, the recipe registry. The template table is filled in that frame too.
+- **List:** the first call makes the list of entries and the next one asks for each entry's data, from the second frame on, after a
+  dedicated server's `OnLoad`: items, action sequences, perks.
+
+What is served later under the same key reaches none of them until the next world. A change of the bytes they point to does, except where
+the game made a copy while it loaded (workshop records, the building tables, the maps and sorted lists some registries build). Not every
+loader was followed to its end: loot tables, knowledge, NPC and journal data are open.
+
 ## Loot-roll context (EMBER #13, dev.32.2)
 
 **Static evidence only**, server 26430253 (`f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2`)

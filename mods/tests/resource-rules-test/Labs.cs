@@ -197,7 +197,8 @@ public sealed partial class ResourceRulesTestMod
     }
 
     // Lab 7: a Gate override written during play sets asset A (the Vukah) to kiln.content's clone B, which has its own scale and
-    // its own viewRange doubled by its rule. A's next spawn has B's scale and B's x2 value (as on 33.22).
+    // its own viewRange doubled by its rule. kiln.assets serves B's bytes for A at once, and says once that the game's registries hold
+    // the ones they read at the world's start: A's next spawn in this world is still the game's own Vukah. From the next world on it is B's.
     private async Task Lab7()
     {
         await WorldUp();
@@ -207,6 +208,10 @@ public sealed partial class ResourceRulesTestMod
         Check(Near(bSight, 14) && Near(bScale, 1.4f),
             $"precondition: the clone {CloneB} serves its own viewRange 7 x 2 = {F(bSight)} (want 14) and its own uniformScale {F(bScale)} (want 1.4)");
         var a = Template(Vukah);
+        var aSight = Num(a[P(a, Brain, Sight)]);
+        var aScale = Num(a[P(a, ScaleComp, Scale)]);
+        Check(!Near(aScale, bScale) && !Near(aSight, bSight), $"precondition: {Vukah}'s own values differ: viewRange {F(aSight)}, uniformScale {F(aScale)}");
+        var logAt = LogSize();
         var hash = GameTypes.Find(TemplateType)!.Hash;
         var key = $"game:resource.{hash:x8}/{a.Guid}";
         GateResult? result = null;
@@ -221,14 +226,18 @@ public sealed partial class ResourceRulesTestMod
         if (result is not { Ok: true }) return;
         await Steps(10);
         var aNow = Template(Vukah);
-        Note($"{Vukah} now serves viewRange {F(Num(aNow[P(aNow, Brain, Sight)]))}, uniformScale {F(Num(aNow[P(aNow, ScaleComp, Scale)]))}");
+        Check(Near(Num(aNow[P(aNow, ScaleComp, Scale)]), bScale) && Near(Num(aNow[P(aNow, Brain, Sight)]), bSight),
+            $"{Vukah} is served with B's values: viewRange {F(Num(aNow[P(aNow, Brain, Sight)]))}, uniformScale {F(Num(aNow[P(aNow, ScaleComp, Scale)]))}");
+        var said = LogSince(logAt).Count(l => l.Contains("replaced the whole resource", StringComparison.Ordinal) &&
+                                               l.Contains("from the next world on", StringComparison.Ordinal));
+        Check(said == 1, $"kiln.log says once that it counts from the next world on ({said})");
         var e = await SpawnOne(Vukah);
         try
         {
             var live = ReadLive(e, aNow);
             Note($"spawned {Vukah}: {live}");
-            Check(Near(live.Scale, bScale), $"{Vukah}'s next spawn has B's own scale: uniformScale {F(live.Scale)} (want {F(bScale)})");
-            Check(Near(live.Sight, bSight), $"{Vukah}'s next spawn has B's x2 value: viewRange {F(live.Sight)} (want {F(bSight)})");
+            Check(Near(live.Scale, aScale), $"{Vukah}'s next spawn in this world keeps its own scale: uniformScale {F(live.Scale)} (want {F(aScale)})");
+            Check(Near(live.Sight, aSight), $"{Vukah}'s next spawn in this world keeps its own viewRange: {F(live.Sight)} (want {F(aSight)})");
         }
         finally { Spawn.Destroy(e); }
     }
