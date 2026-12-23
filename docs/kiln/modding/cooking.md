@@ -74,7 +74,10 @@ what it says.
 - **The launcher**, for a player: before the game starts (Play, on the desktop and on the Deck), it applies the active
   profile if it changed, then cooks every enabled Kiln mod of that profile that needs it, in the folder the game loads it
   from (the Library entry, or Kiln's copy in the game). A mod needs a cook when it was never cooked for this game (it
-  was installed or switched on), it was updated, the game was updated, its last cook failed, or a file its last cook
+  was installed or switched on), it was updated, the game was updated, its last cook failed, its manifest asks for a
+  newer Kiln than the one that cooked it (0.2.0-dev.33.28: a mod that uses something new in the cook tools says so with
+  `"kiln": ">=…"` in `dependencies`, and is cooked again once after the player's update; while the game's Kiln is
+  older than that it is not cooked, and a notice says which Kiln it needs), or a file its last cook
   made is gone or changed (checked against its receipt). Each such mod is cooked from nothing: its `assets/cooked` is
   emptied first and every recipe runs, whatever the recipe's own up-to-date check says (that check reads the mod's files,
   not the game). A failed cook (a missing source, a cancel, a tool that fails) stops neither the other mods nor the start, and
@@ -97,7 +100,8 @@ what it says.
 - **`kiln cook`**, for an author and a server operator: `kiln cook [mod folder] [--game DIR] [--check] [--force]`
   cooks every recipe whose own check says it is needed, and every recipe no receipt of that game lists yet (files
   cooked before receipts existed are cooked again once, so the game knows them); `--force`: every recipe, after a game
-  update. It records what it wrote in the game folder it read (`--game`, `$KILN_GAME`, else the installed client), if
+  update, or after a Kiln update when a recipe uses something new in it (`kiln cook`'s check does not look at which
+  Kiln cooked). It records what it wrote in the game folder it read (`--game`, `$KILN_GAME`, else the installed client), if
   that folder has Kiln (`kiln/`). `kiln build` runs the same cook first. [cli.md](cli.md).
   The cook tools need Python 3.10 or newer. `--check` works without a zstd decoder, as do sound and animation steps
   that can run when no game is found. Cooking against an installed game requires a decoder. Use Python 3.14

@@ -323,6 +323,8 @@ pub struct Content {
     pub name: String,
     /// The logical identity (kdh1, as [`logical_hash`]).
     pub identity: String,
+    /// The `kiln` range its manifest asks for in `dependencies`.
+    pub kiln: Option<String>,
     /// Each entry by its name in the package (a folder's ends with `/`), a file's with its (SHA-256, size).
     entries: std::collections::BTreeMap<String, Option<(String, u64)>>,
 }
@@ -366,7 +368,8 @@ pub fn content(path: &Path) -> Result<Content> {
         entries.insert(name, Some((sha, size)));
     }
     let m = crate::manifest::parse_kiln(&crate::manifest::decode_text(&manifest.ok_or_else(|| Error::invalid(".kiln has no kiln.mod.json"))?))?;
-    Ok(Content { sha256, id: m.id, name: m.name, identity: crate::hash::mod_identity_records(records)?, entries })
+    let kiln = m.kiln_range().map(str::to_owned);
+    Ok(Content { sha256, id: m.id, name: m.name, identity: crate::hash::mod_identity_records(records)?, kiln, entries })
 }
 #[cfg(not(feature = "zip"))]
 pub fn content(_: &Path) -> Result<Content> { Err(Error::new(ErrorCode::Unsupported, ".kiln needs zip support")) }
