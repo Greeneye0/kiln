@@ -7946,6 +7946,7 @@ Whether a player's head is in solid ground: one point above the player (1.5 m, 0
 - Stability: internal; capability: `world.rider_rock_check`
 - Parameters: programContext: opaquePtr (rcx), actor: constOpaquePtr (rdx), transform: constPtr:keen::WorldTransform (r8), voxelGrid: opaquePtr (r9)
 - Returns: `bool`
+
 ### `creatureFlight.bodySweep`
 
 Scope anchor for the mid-function tap that gives a creature on a flight its own collision body: the collider sweep of its movement step, before the shape search.

@@ -272,7 +272,7 @@ struct Attachment {
     uint32_t parent;
     float local[3], world[3], turn[4];
 };
-static_assert(sizeof(Attachment) == 44);  // kiln-game-value: rider_view.cpp layout_fits checks size and offsets by name
+static_assert(sizeof(Attachment) == 44);  // kiln-game-value: kiln.types keen::ecs::EntityAttachment (rider_view.cpp layout_fits checks size and offsets by name)
 
 // Where a slot of a body is in this frame, on its root (client_attachment_slots.cpp). False: not to be read now.
 using SlotReader = bool (*)(uintptr_t world, KilnEntity body, uint32_t slot, Pose* out);

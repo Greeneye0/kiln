@@ -32,8 +32,8 @@
         "constants": ["world.storage", "items/storage.next_id"]
       },
       "hooks": [
-        {"symbol": "creature-flight/ActiveVelocityStore", "mode": "steer", "at": "native/services/creature_control/flight.cpp:1408"},
-        {"symbol": "creature-flight/NeutralVelocityStore", "mode": "steer", "at": "native/services/creature_control/flight.cpp:1413"}
+        {"symbol": "creature-flight/ActiveVelocityStore", "mode": "steer", "at": "native/services/creature_control/flight.cpp:1585"},
+        {"symbol": "creature-flight/NeutralVelocityStore", "mode": "steer", "at": "native/services/creature_control/flight.cpp:1590"}
       ],
       "writes": [
         {
@@ -49,7 +49,7 @@
             "keen::ecs::ActorInput.desiredWorldLookDirection",
             "keen::ecs::ActorInput.locomotionSpeed"
           ],
-          "at": "native/services/creature_control/flight.cpp:909-919"
+          "at": "native/services/creature_control/flight.cpp:987-997"
         },
         {
           "what": "the pitch and roll of a body in flight, in the checked actor_rotation program after the engine's turning; without it flight goes on level",
@@ -67,13 +67,13 @@
         "CreatureControl.ReadFlight"
       ],
       "evidence": [
-        "native/services/creature_control/control.cpp:605-607",
+        "native/services/creature_control/control.cpp:608-610",
         "native/services/creature_control/flight_gate.h:11-29",
-        "native/services/creature_control/tests/flight_runtime_test.cpp:1772-1823",
-        "native/services/creature_control/flight.cpp:254-265",
-        "native/services/creature_control/flight.cpp:952-956",
-        "native/services/creature_control/flight.cpp:964-981",
-        "native/services/creature_control/tests/flight_runtime_test.cpp:1193-1205",
+        "native/services/creature_control/tests/flight_runtime_test.cpp:1829-1880",
+        "native/services/creature_control/flight.cpp:269-280",
+        "native/services/creature_control/flight.cpp:1030-1034",
+        "native/services/creature_control/flight.cpp:1042-1059",
+        "native/services/creature_control/tests/flight_runtime_test.cpp:1221-1233",
         "native/services/creature_control/tests/flight_test.cpp:1",
         "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
       ],
@@ -101,15 +101,15 @@
           "what": "native stop-flight event at low speed over a supported, revalidated destination",
           "layouts": ["keen::ecs::StopFlyingEvent.targetId", "keen::ecs::CurrentTransform.transform",
                       "keen::ecs::MovementColliderConfig.width", "keen::ecs::MovementColliderConfig.height"],
-          "at": "native/services/creature_control/flight.cpp:988-994"
+          "at": "native/services/creature_control/flight.cpp:1066-1072"
         }
       ],
       "api": ["CreatureControl.LandFlight", "CreatureControl.Land", "CreatureControl.CheckLanding", "CreatureControl.CancelLanding",
               "RideSeats.Land"],
       "evidence": [
-        "native/services/creature_control/flight.cpp:428-559",
-        "native/services/creature_control/flight.cpp:1061-1079",
-        "native/services/creature_control/flight.cpp:1378-1392",
+        "native/services/creature_control/flight.cpp:464-595",
+        "native/services/creature_control/flight.cpp:1139-1157",
+        "native/services/creature_control/flight.cpp:1555-1569",
         "native/services/creature_control/tests/flight_test.cpp:1",
         "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
       ],
@@ -127,13 +127,13 @@
       "writes": [
         {
           "what": "Chooses whether a rider's ride may take the flight authority of the creature under them; the writes are creature_control.flight's",
-          "at": "native/services/creature_control/flight.cpp:220-223"
+          "at": "native/services/creature_control/flight.cpp:234-237"
         }
       ],
       "api": ["RideSeats.TakeOff", "RideSeat.Flight"],
       "evidence": [
-        "native/services/creature_control/flight.cpp:1030-1051",
-        "native/services/creature_control/tests/flight_runtime_test.cpp:2015-2084"
+        "native/services/creature_control/flight.cpp:1108-1129",
+        "native/services/creature_control/tests/flight_runtime_test.cpp:2072-2141"
       ],
       "confidence": "checked",
       "note": "Players can fly on creatures: creature_control.flight and attachments.player are available, and riding.playerFlight and riding.playerCarry are both on in kiln.json (the default). The native service reports the row; managed code only says that the service is missing."
@@ -150,13 +150,13 @@
         {
           "what": "profile limits used by the leased creature's checked velocity stores",
           "layouts": ["keen::ecs::Flying.maxAcceleration", "keen::ecs::Movement.dataStorage", "keen::ecs::Velocity.velocity"],
-          "at": "native/services/creature_control/flight.cpp:307-319"
+          "at": "native/services/creature_control/flight.cpp:343-355"
         }
       ],
       "api": ["CreatureControl.StartFlight", "CreatureControl.StartMomentumFlight"],
       "evidence": [
         "schema/registry/kiln/movementProfiles.json:1",
-        "native/services/creature_control/flight.cpp:299-319",
+        "native/services/creature_control/flight.cpp:335-355",
         "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
       ],
       "confidence": "checked",

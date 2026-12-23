@@ -49,6 +49,10 @@ Blocks.Define("duelist", new PetBlock
     Limits = new PetLimits { LivePerCharacter = 2 },
     Hud = new PetHudPolicy { RecoveryMarker = false },
 });
+
+// a pet that also takes the living body of another creature (a wild one its owner won over); its next body is Creature
+var wild = Blocks.Define("wild-wolf", new CreatureBlock { Body = Bodies.Vukah });
+Blocks.Define("tamed", new PetBlock { Creature = wolf, AlsoTakes = [wild] });
 #line default
         }
     }
@@ -60,7 +64,7 @@ namespace DocSnippets.docs_modding_pets_3
     {
         public async Task Run()
         {
-#line 99 "docs/kiln/modding/pets.md"
+#line 106 "docs/kiln/modding/pets.md"
 Events.On<NativeTamedEvent>(e =>
 {
     if (!Capabilities.Is(Pets.RecordsCapability)) return;   // records are kept on the server only
@@ -86,7 +90,7 @@ namespace DocSnippets.docs_modding_pets_5
     {
         public async Task Run()
         {
-#line 135 "docs/kiln/modding/pets.md"
+#line 142 "docs/kiln/modding/pets.md"
 if (!Capabilities.Is(Pets.RecordsCapability) || !Capabilities.Is(Pets.SummonCapability)) return;   // a joined client has neither
 var owner = CharacterData.KeyOf(player);              // the character
 var given = await Pets.Grant(owner, "my-mod:hound", PetRequest.New());
@@ -125,7 +129,7 @@ namespace DocSnippets.docs_modding_pets_6
     {
         public async Task Run()
         {
-#line 260 "docs/kiln/modding/pets.md"
+#line 267 "docs/kiln/modding/pets.md"
 // the owner's game: a key or a button of your HUD
 if (!Capabilities.Is(Pets.CommandsCapability)) return;   // no Kiln server, or a game without Kiln.Network
 PetCommandAnswer answer = await PetsClient.Send(new PetCommand(PetCommandKind.Stay, pet));
@@ -141,7 +145,7 @@ namespace DocSnippets.docs_modding_pets_7
     {
         public async Task Run()
         {
-#line 270 "docs/kiln/modding/pets.md"
+#line 277 "docs/kiln/modding/pets.md"
 Events.On<PetCommandRequestedEvent>(e =>
 {
     if (e.Command.Kind != PetCommandKind.Release) return;

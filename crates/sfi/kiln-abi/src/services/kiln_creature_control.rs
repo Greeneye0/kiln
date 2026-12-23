@@ -88,6 +88,7 @@ pub const KILN_FLIGHT_VELOCITY_ATTITUDE: i32 = 1;
 pub const KILN_FLIGHT_VELOCITY_PIVOT: i32 = 2;
 pub const KILN_GROUND_JUMP_UNAVAILABLE: i32 = 4;
 pub const KILN_GROUND_NO_AUTHORITY: i32 = 2;
+pub const KILN_GROUND_PIVOT_UNAVAILABLE: i32 = 5;
 pub const KILN_GROUND_QUEUED: i32 = 0;
 pub const KILN_GROUND_RUN: i32 = 1;
 pub const KILN_GROUND_SPRINT: i32 = 2;
@@ -168,6 +169,8 @@ pub struct KilnGroundDriveCommand {
     pub look_z: f32,
     pub jump: u32,
     pub reserved: u32,
+    pub pivot: f32,
+    pub reserved2: u32,
 }
 
 #[repr(C)]

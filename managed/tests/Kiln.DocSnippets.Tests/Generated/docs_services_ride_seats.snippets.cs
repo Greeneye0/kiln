@@ -4,10 +4,39 @@
 
 namespace DocSnippets.docs_services_ride_seats_1
 {
+    public sealed partial class Snippet : Mod
+    {
+#line 61 "docs/kiln/services/ride-seats.md"
+private AttachmentOffset? _backAtRest;
+
+// Call it once while the creature stands still, and keep the answer: it is the same for every creature of this model and size.
+private void ReadBack(AttachmentEntity horse) => _backAtRest ??= RideSeats.SlotPlace(horse, "Generic00");
+
+// `saddle` is the offset you use without a slot, too.
+private RideSnapshot Mount(AttachmentEntity horse, EntityId rider, AttachmentOffset saddle)
+{
+    var seat = new RideSeat(horse, saddle, BoardingRange: 3, InheritScale: true);
+    if (_backAtRest is { } rest) seat = seat with { Slot = new RideSlot("Generic00") { Rest = rest } };
+    return RideSeats.Board(seat, rider);
+}
+
+// Or later: the rider has climbed on at the stirrup, which is on the root, and goes with the back once they sit.
+private void SitDown(RideSessionId ride)
+{
+    if (_backAtRest is not { } rest) return;
+    var now = RideSeats.SetSlot(ride, new RideSlot("Generic00") { Rest = rest }, TimeSpan.FromSeconds(0.2));
+    if (now.Reason != RideReason.None) Log.Warn($"the rider stays on the root: {now.Reason}");
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_services_ride_seats_2
+{
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 134 "docs/kiln/services/ride-seats.md"
+#line 190 "docs/kiln/services/ride-seats.md"
 
 
 private void TakeOffAtARun(RideSessionId ride, Vector3 way)
@@ -34,12 +63,12 @@ private void LetGo(RideSessionId ride) => _ = RideSeats.EndAs(ride, RideExit.Saf
     }
 }
 
-namespace DocSnippets.docs_services_ride_seats_2
+namespace DocSnippets.docs_services_ride_seats_3
 {
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 161 "docs/kiln/services/ride-seats.md"
+#line 217 "docs/kiln/services/ride-seats.md"
 
 
 private const float HardHit = 12;   // m/s into the surface
@@ -65,12 +94,12 @@ private bool HitHard(RideSessionId ride)
     }
 }
 
-namespace DocSnippets.docs_services_ride_seats_3
+namespace DocSnippets.docs_services_ride_seats_4
 {
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 199 "docs/kiln/services/ride-seats.md"
+#line 255 "docs/kiln/services/ride-seats.md"
 
 
 private const float Pull = 14;   // m/s², the weight this leap pretends to have
@@ -102,29 +131,6 @@ private bool KeepLeaping(RideSessionId ride, float seconds)
             return !RideSeats.Land(ride, new FlightLanding { Style = LandingStyle.Drop }).Ok;
     }
     return CreatureControl.DriveFlightVelocity(lease, new FlightVelocity(_leap, _leap)) == FlightResult.Accepted;
-}
-#line default
-    }
-}
-
-namespace DocSnippets.docs_services_ride_seats_4
-{
-    using System.Numerics;
-    public sealed partial class Snippet : Mod
-    {
-#line 241 "docs/kiln/services/ride-seats.md"
-
-
-private static readonly Vector3 Middle = new(0, 1.4f, 0.1f);   // metres from the creature's feet: right, up, ahead
-
-// One server step of a roll on the way `way`. Call it from 0 to 360 degrees: a body that is left halfway is levelled about
-// its feet.
-private void RollOn(RideSessionId ride, Vector3 way, float degrees)
-{
-    if (!Capabilities.Is("kiln.creature_control") || !Capabilities.Is("creature_control.flight")) return;
-    if (CreatureControl.Inspect(RideSeats.Inspect(ride).Lease) is not { CanDrive: true } lease) return;
-    var attitude = Quaternion.CreateFromYawPitchRoll(MathF.Atan2(way.X, way.Z), 0, degrees * MathF.PI / 180);
-    _ = CreatureControl.DriveFlightVelocity(lease, new FlightVelocity(way, way) { Attitude = attitude, Pivot = Middle });
 }
 #line default
     }

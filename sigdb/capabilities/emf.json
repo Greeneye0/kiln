@@ -37,11 +37,11 @@
       "writes": [
         {
           "what": "an NPC commanded (go home, reset, follow)",
-          "at": "native/services/creatures/creatures.cpp:127-133"
+          "at": "native/services/creatures/creatures.cpp:128-134"
         }
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:127-133"
+        "native/services/creatures/creatures.cpp:128-134"
       ],
       "confidence": "guess",
       "note": "NPC commands issued through the game's command functions"
@@ -319,7 +319,7 @@
       "class": 1,
       "evidence": [
         "native/services/world/world.cpp:82",
-        "native/services/queries/queries.cpp:305"
+        "native/services/queries/queries.cpp:306"
       ],
       "confidence": "checked",
       "note": "entities iterated (IterNext, CurrentEntityId): reads"
