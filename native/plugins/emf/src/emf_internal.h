@@ -465,6 +465,10 @@ inline bool ui_has_wheel() {
 inline bool ui_has_wheel_tree() {
     return ui_has_wheel() && S.ui->header.size >= offsetof(KilnUiApi, wheel_open_tree) + sizeof(void*) && S.ui->wheel_open_tree;
 }
+// the player's switch for the outer rings: the slot after wheel_open_tree
+inline bool ui_has_wheel_rings_shown() {
+    return ui_has_wheel_tree() && S.ui->header.size >= offsetof(KilnUiApi, wheel_rings_shown) + sizeof(void*) && S.ui->wheel_rings_shown;
+}
 inline bool ui_has_item_clicked() {
     return S.ui && S.ui->header.size >= offsetof(KilnUiApi, is_item_clicked) + sizeof(void*) && S.ui->is_item_clicked;
 }
