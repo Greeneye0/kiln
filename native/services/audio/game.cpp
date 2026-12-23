@@ -330,6 +330,7 @@ bool game_init() {
     }
     if (H.voiceover && !H.narration) KA_W("audio: feature audio.narration is off: Voiceover.Narrate unavailable");
     vibration_init();  // the game's vibration sounds (kiln#251): hooked only while someone listens
+    game_sounds_init();  // the game's own sound starts: hooked only while someone listens
     return true;
 }
 

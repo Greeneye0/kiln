@@ -109,6 +109,19 @@ void vibration_listener(bool ok, const KilnVec3& position);
 // audio.cpp's drain (outside its g_mu): ends the subscriptions of revoked owners and takes the tap out when nobody is left.
 void vibration_sweep();
 
+// game_sounds.cpp (kiln_audio.h subscribe_game_sound, since 0.2.0-dev.33.28): every sound the game starts.
+// game_sounds_init at game_init (feature audio.game_sounds); the rest any thread.
+struct GameSoundStats {
+    bool available, hooked;
+    uint32_t subscribers;
+    uint64_t heard, named, animation, off_main;
+};
+bool game_sounds_init();
+KilnResult game_sound_subscribe(KilnOwner owner, KilnAudioGameSoundFn fn, void* user, KilnHandle* out);
+KilnResult game_sound_unsubscribe(KilnHandle h);
+void game_sounds_sweep();  // audio.cpp's drain, outside its g_mu
+GameSoundStats game_sounds_status();
+
 // Service callbacks from the hooks (audio.cpp).
 void on_scenes_captured();
 void on_vo_update_pre(uintptr_t mgr);

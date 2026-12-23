@@ -13196,6 +13196,132 @@
       "doc": "Finds a sound instance by its id (null when it has ended)."
     },
     {
+      "id": "audio.fxSoundAt",
+      "displayName": "Audio: FX Sound At A Place",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "audio/FxSoundAt",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "params": [
+        {
+          "name": "fxController",
+          "type": "u64",
+          "reg": "rcx"
+        },
+        {
+          "name": "guid",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "now",
+          "type": "s64",
+          "reg": "r8"
+        },
+        {
+          "name": "position",
+          "type": "opaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "params",
+          "type": "opaquePtr",
+          "reg": "stack0"
+        },
+        {
+          "name": "timing",
+          "type": "opaquePtr",
+          "reg": "stack1"
+        }
+      ],
+      "returns": "u32",
+      "capability": "audio.game_sounds",
+      "doc": "Starts a game sound at a place (returns the FX handle). The first field of params is the entity whose sound it is.",
+      "stackArgs": 2
+    },
+    {
+      "id": "audio.fxSoundAttached",
+      "displayName": "Audio: FX Sound On An Entity",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "audio/FxSoundAttached",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "params": [
+        {
+          "name": "fxController",
+          "type": "u64",
+          "reg": "rcx"
+        },
+        {
+          "name": "source",
+          "type": "u32",
+          "reg": "edx"
+        },
+        {
+          "name": "guid",
+          "type": "opaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "now",
+          "type": "s64",
+          "reg": "r9"
+        },
+        {
+          "name": "attach",
+          "type": "opaquePtr",
+          "reg": "stack0"
+        },
+        {
+          "name": "params",
+          "type": "opaquePtr",
+          "reg": "stack1"
+        },
+        {
+          "name": "timing",
+          "type": "opaquePtr",
+          "reg": "stack2"
+        }
+      ],
+      "returns": "u32",
+      "capability": "audio.game_sounds",
+      "doc": "Starts a game sound that moves with an entity (returns the FX handle). The first field of attach is that entity.",
+      "stackArgs": 3
+    },
+    {
+      "id": "audio.clipEvents",
+      "displayName": "Audio: Animation Notifier Events",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "audio/NotifierEvents",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "params": [
+        {
+          "name": "context",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void",
+      "capability": "audio.game_sounds",
+      "doc": "The update that plays what animation events ask for (sounds, effects): a sound started inside it is an animation's."
+    },
+    {
       "id": "audio.soundPlay",
       "displayName": "Audio: Sound Play",
       "side": "client",

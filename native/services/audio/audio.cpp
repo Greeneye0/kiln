@@ -502,6 +502,7 @@ void probe_summary(uint64_t now) {
 void drain(bool client_tick, uintptr_t world) {
     note_thread(client_tick);
     vibration_sweep();  // kiln#251, outside g_mu: a subscriber's callback may call kiln.audio
+    game_sounds_sweep();
     const uint64_t now = now_ms();
     probe_summary(now);
     std::lock_guard lk(g_mu);
@@ -1209,6 +1210,14 @@ KilnResult KILN_CALL api_status_json(char* buf, size_t cap, size_t* out_len) {
                       va ? "true" : "false", vh ? "true" : "false", vs, static_cast<unsigned long long>(seen),
                       static_cast<unsigned long long>(reported), static_cast<unsigned long long>(off_main));
         j += b;
+        const GameSoundStats gs_ = game_sounds_status();
+        std::snprintf(b, sizeof b,
+                      "\"gameSounds\":{\"available\":%s,\"hooked\":%s,\"subscribers\":%u,\"heard\":%llu,\"named\":%llu,"
+                      "\"animation\":%llu,\"offMain\":%llu},",
+                      gs_.available ? "true" : "false", gs_.hooked ? "true" : "false", gs_.subscribers,
+                      static_cast<unsigned long long>(gs_.heard), static_cast<unsigned long long>(gs_.named),
+                      static_cast<unsigned long long>(gs_.animation), static_cast<unsigned long long>(gs_.off_main));
+        j += b;
     }
     j += "\"scenes\":[";
     for (int i = 0; i < KILN_AUDIO_SCENES; ++i) j += (i ? "," : "") + std::to_string(s.scenes[i]);
@@ -1253,8 +1262,8 @@ KilnResult KILN_CALL api_status_json(char* buf, size_t cap, size_t* out_len) {
 
 // the managed mirror (managed/services/Kiln.Audio/AudioNative.cs) relies on these sizes
 static_assert(sizeof(KilnAudioPlay) == 72 && sizeof(KilnSoundInfo) == 88 && sizeof(KilnAudioStatus) == 144 &&
-              sizeof(KilnAudioApi) == 144 && offsetof(KilnAudioApi, volume) == 120 &&
-              offsetof(KilnAudioApi, set_pitch) == 128 && sizeof(KilnAudioVibration) == 160 && offsetof(KilnAudioVibration, duration_ns) == 40 &&
+              sizeof(KilnAudioApi) == 160 && offsetof(KilnAudioApi, volume) == 120 &&
+              offsetof(KilnAudioApi, set_pitch) == 128 && offsetof(KilnAudioApi, subscribe_game_sound) == 144 && sizeof(KilnAudioGameSound) == 64 && sizeof(KilnAudioVibration) == 160 && offsetof(KilnAudioVibration, duration_ns) == 40 &&
               offsetof(KilnAudioVibration, position) == 48 && offsetof(KilnAudioVibration, name) == 72 &&
               offsetof(KilnAudioVibration, listener) == 136);
 
@@ -1393,6 +1402,8 @@ const KilnAudioApi kTable = {
     &api_volume,
     &t_set_pitch,
     &api_pitch,
+    &game_sound_subscribe,
+    &game_sound_unsubscribe,
 };
 
 void KILN_CALL on_ready(void*) {

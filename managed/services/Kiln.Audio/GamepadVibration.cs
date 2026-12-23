@@ -42,7 +42,7 @@ public sealed record GamepadVibrationEvent(Guid Sound, string DisplayName, float
 /// </summary>
 [ClientOnly]
 [AnyThread]
-public static class Audio
+public static partial class Audio
 {
     /// <summary>True where <see cref="OnGamepadVibration"/> reports: a game client whose Kiln has kiln.audio's vibration
     /// report (0.2.0-dev.32.37) and found the game's vibration call on this build. Any thread.</summary>

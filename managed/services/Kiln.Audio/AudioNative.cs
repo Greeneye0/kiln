@@ -77,6 +77,20 @@ internal static unsafe class AudioNative
         public Vec3 Listener;
     }
 
+    // KilnAudioGameSound.flags and KILN_AUDIO_NO_SCENE (0.2.0-dev.33.28)
+    public const uint GameSoundPositional = 1, GameSoundAnimation = 2;
+
+    /// <summary>KilnAudioGameSound (0.2.0-dev.33.28): a sound the game is about to start.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GameSound
+    {
+        public uint Size, Flags;
+        public fixed byte Cue[16];
+        public uint Scene, Entity, Attached;
+        public float Volume;  // the only member a subscriber writes
+        public Vec3 Position;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {
@@ -101,6 +115,9 @@ internal static unsafe class AudioNative
         // ---- appended in 0.2.0-dev.33.28: the pitch of a playing sound (header.size >= PitchSize) ----
         public delegate* unmanaged[Cdecl]<uint, float, long, int> SetPitch;
         public delegate* unmanaged[Cdecl]<uint, float*, int> Pitch;
+        // ---- appended in 0.2.0-dev.33.28: the sounds the game starts (header.size >= GameSoundsSize) ----
+        public delegate* unmanaged[Cdecl]<ulong, delegate* unmanaged[Cdecl]<GameSound*, void*, void>, void*, ulong*, int> SubscribeGameSound;
+        public delegate* unmanaged[Cdecl]<ulong, int> UnsubscribeGameSound;
     }
 
     /// <summary>kiln.audio v1's first slots (through status_json): a table at least this big is taken.</summary>
@@ -114,6 +131,9 @@ internal static unsafe class AudioNative
 
     /// <summary>kiln.audio with the pitch slots (0.2.0-dev.33.28, through pitch).</summary>
     public const uint PitchSize = 144;
+
+    /// <summary>kiln.audio with the game's sound starts (0.2.0-dev.33.28, through unsubscribe_game_sound).</summary>
+    public const uint GameSoundsSize = 160;
 
     /// <summary>The lookup's view of kiln.audio: its v1 slots only, so an older Kiln's smaller table is still taken
     /// (Services.Get refuses a table smaller than the type asked for).</summary>
@@ -154,6 +174,16 @@ internal static unsafe class AudioNative
         }
     }
 
+    /// <summary>This kiln.audio reports the game's sound starts; an older one's table ends before them.</summary>
+    public static bool HasGameSounds
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= GameSoundsSize && t->SubscribeGameSound != null && t->UnsubscribeGameSound != null;
+        }
+    }
+
     private static Table* _table;
     private static int _looked;  // 0 not yet, 1 looked up
 
@@ -177,7 +207,8 @@ internal static unsafe class AudioNative
     {
         // fail loudly in development when the mirror drifts from the C header
         global::System.Diagnostics.Debug.Assert(sizeof(Play) == 72 && sizeof(Info) == 88 && sizeof(Status) == 144 && sizeof(Vibration) == 160 &&
-                                                sizeof(TableV1) == V1Size && sizeof(Table) == PitchSize);
+                                                sizeof(TableV1) == V1Size && sizeof(Table) == GameSoundsSize &&
+                                                sizeof(GameSound) == 64);
     }
 
     /// <summary>Tests: a fake kiln.audio (null: look the service up again).</summary>

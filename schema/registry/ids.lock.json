@@ -24496,6 +24496,18 @@
           "id": 664,
           "since": "0.1.47"
         },
+        "audio.fxSoundAt": {
+          "id": 666,
+          "since": "0.1.47"
+        },
+        "audio.fxSoundAttached": {
+          "id": 667,
+          "since": "0.1.47"
+        },
+        "audio.clipEvents": {
+          "id": 668,
+          "since": "0.1.47"
+        },
         "audio.soundPlay": {
           "id": 576,
           "since": "0.1.10",
