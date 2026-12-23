@@ -126,7 +126,7 @@ A variant for a flag its slot doesn't look at is refused, since it would never b
 **Hiding.** Nothing is hidden unless the look says so. A chest piece that covers the chest says `Hides = [BodyPart.Chest, BodyPart.Waist]`, or the body shows through. `ArmorLowerBody` and the other slots hide what is worn there: a long coat over trousers. The "hide helmet" option of the game skips the head slot as it always does.
 
 ## The cook
-A look's files are cooked on the player's machine, for the player's skeleton (`kiln cook`, [models.md](models.md)). `kiln cook` finds the looks in `blocks/*.json` by itself, and a mod whose looks are all there needs no recipe: `kiln cook --check` says whether they need cooking, and the report is `assets/cooked/cook-report.looks.json`. With a modelcook recipe in `assets/cook.json`, that recipe cooks them too.
+A look's files are cooked on the player's machine, for the player's skeleton (`kiln cook`, [models.md](models.md)). `kiln cook` finds the looks in `blocks/*.json` by itself, and a mod whose looks are all there needs no recipe: `kiln cook --check` says whether they need cooking, and the report is `assets/cooked/cook-report.looks.json`. A recipe in `assets/cook.json` that has model steps cooks them too, whichever tool its top `"tool"` names, and there is no second run for the looks.
 
 The cook doesn't read code. A look written only in code needs a step in `assets/cook.json`:
 ```json
