@@ -117,6 +117,8 @@ Two ways to have every nearby player hear a creature's loop:
 - **The server plays it**: `Sound.PlayLoopOn`. Unlike a server's `PlayOn`, which reaches who is near at that moment, it
   is told to every Kiln client that comes near later as well (twice a second), with the volume and pitch as last set; a
   client that goes past one and a half times the radius is told to stop.
+  **Keep one and a half times the radius inside the distance at which the game shows the creature.** A client whose game
+  drops the creature while its player is still that near loses the loop until the player has been farther away once.
 
 ```csharp
 // server code (tick thread): a wind loop on a flying creature, heard by everyone within 80 m, whenever they arrive
