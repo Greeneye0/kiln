@@ -139,7 +139,7 @@ class Compiler(G.Compiler):
     def compile(self):
         check(self.spec)
         f, n = self.spec["furniture"], self.n
-        self.warnings, self.overlays = [], {}
+        self.warnings, self.overlays, self.ground = [], {}, set()
         blend = float(f.get("blend", DEFAULT_BLEND))
         ways = [w for w in WAYS[f["kind"]] if w in f]
         ids = {w: fnv_guid(STATES[w]) for w in ("shut", *ways)}
