@@ -15,9 +15,50 @@ per language). Evidence and layouts: `docs/re/gamedata.md`; research:
 | C table | `native/core/abi/services/kiln_gamedata.h` (`kiln.gamedata` v1, published by kiln-content.dll) |
 | Native | `native/services/content/gamedata*.cpp` (in `kiln/services/kiln-content.dll`, sharing kiln.content's store) |
 | Managed | `managed/services/Kiln.Content/GameData.cs` (`Content.Templates`, `Arsenals`, `Sequences`, `Buffs`, `Perks`, `Skills`, `ItemData`, `item.Config(...)`, `Content.RegisterSection`) |
-| Capabilities | `kiln.gamedata` (the table), `gamedata.template_clones`, `gamedata.buff_lookup` (sigdb); since 0.2.0-dev.29 `gamedata.buff_budget`, `gamedata.buff_registration` (with the table) and `gamedata.expanded_buff_room` (the 4,096 room is reserved; a session row) |
+| Capabilities | `kiln.gamedata` (the table), `gamedata.template_clones`, `gamedata.buff_lookup` (sigdb); since 0.2.0-dev.29 `gamedata.buff_budget`, `gamedata.buff_registration` (with the table) and `gamedata.expanded_buff_room` (the 4,096 room is reserved; a session row); since 0.2.0-dev.33.28 `gamedata.creature_budget` (with the table) |
 | Test | `mods/tests/gamedata-test/` (PASS / FAIL lines) + `Observer/` (logs value changes) + `Clones/` (mod `gamedata-clones`: perk and buff clones; disable it for the placeholders) + `Caps/` (mod `gamedata-caps`: 4,097 buff clones, the budget and result-bearing definitions); host: `native/services/content/tests/buffroom_test.cpp` |
 | Samples | `mods/samples/SpellTweaks/` (Fireball I and the double jump), `mods/samples/CreatureTweaks/` (every Vukah, an Elite Vukah clone), `mods/samples/NewItems/` (`content/frostbite.json`: a perk and a buff clone with texts, on Glacier) |
+
+## Room for creatures
+
+Since 0.2.0-dev.33.28. The game has a fixed number of places for two things a new creature needs: a **template** (its
+definition) and, for a body of its own, **action sequences** (what it does when it is hurt, stunned or dies; 8 for each
+body). `kiln.content` counts both in the running game and says who added what. Nothing is a number written into Kiln: the
+sizes and the counts are read from the world's template table and the action sequence map.
+
+**The line.** Once a world's templates are in, `kiln.log` has one line; again only when the numbers change:
+
+```
+creature room: mods use 312 of the 546 templates and 1,204 of the 1,926 action sequences the game leaves free (templates / action sequences: War Horse 190 / 1,020, More Spells 80 / 96, 4 others 42 / 88); 234 templates and 722 action sequences left; action sequences run out first
+```
+
+It counts everything added, however: clones, pack templates, `creature` blocks, resource files of a mod, and what EML and
+ShroudForge mods add. What a loader added without saying which mod is "other loaders"; what the server's content sync gave
+a joined client is "the server's mods"; generated player-animation sequences are "player animations". A template counts
+once, also on a hosted game with its server and client worlds and after another world was loaded.
+
+**The game's own** is what is left when everything added is taken away. Kiln can only measure that when it knows every
+addition: at a start without loaders' changes, or when their change journals are complete. It remembers the number per
+game build in `kiln/data/gamedata/creature-room.json` and uses it at other starts. While a build's number is not known, the
+line gives the table's size and the places left instead, and the budget's numbers are not known.
+
+**The warning.** With less than a tenth of the free room left:
+
+```
+creature room: almost full: 126 action sequences left of the 1,926 the game leaves free; most used by War Horse 1,800. An action sequence that does not fit is refused
+```
+
+Kiln Doctor and the support report (a server's too) show it (`creature-room-low`). A refusal for a full table also names
+how much each mod uses.
+
+**Every mod's share**: `/kiln.templates` in the chat (admins).
+
+**For mods**: `Content.Templates.GetCreatureBudget()` and `Content.Sequences.GetCreatureBudget()` give a
+`CapacityQueryResult` like the other budgets (capacity, used by the game, by mods' Kiln data, by loaders; capability
+`gamedata.creature_budget`). It is `NotReady` until a world's table was counted. C:
+`KilnGamedataApi.creature_budget(KILN_GD_TEMPLATES or KILN_GD_SEQUENCES, &info)`.
+
+When a table cannot be read, or the two looks at it do not agree, Kiln says nothing about it.
 
 ## Data packs
 Since dev.32 the registries [`buffs`](../modding/registries/buffs.md) (duration, stacking, magnitude, tick.interval),
@@ -201,6 +242,7 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   `orphaned`. Redefining a GUID updates its fields; its base and name cannot change. Room: the template table holds
   13,000 (12,269 game templates; lab on 1285601), Kiln refuses clones beyond that. Kiln reads the room from the running
   game. The game data of Enshrouded Patch #2 has 12,454 templates. The remaining 546 table entries are only one limit.
+  How many are left, and who uses them: [room for creatures](#room-for-creatures).
 - **World load with creature packs (since 0.2.0-dev.33).** The game stores each template's component data in a shared 340,000-entry
   span arena. On client build 27234833, [issue #272](https://github.com/frostdev-ops/kiln/issues/272) reported 331,176
   entries used without packs, 339,683 with 72 added templates, and a `No allocator set in BaseDynamicArray` world-load
