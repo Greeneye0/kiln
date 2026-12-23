@@ -92,6 +92,14 @@ Notes:
   are not one mod's (access denied, `os error`, the game's files, the baseline backups) are not retried, and when the
   second pass fails too the game starts without the startup mods, as before. Details:
   [shroudforge-compat.md](shroudforge-compat.md#50-the-fork-frostdev-opsshroudforge-branch-kiln-kiln-submodule-third_partyshroudforge).
+- **Pre-start asset pass:** when Kiln's background cook runs while the game is closed (after installing, updating or
+  switching mods), it can also run the bundled ShroudForge startup asset pass ahead of time (`kiln-prepass.exe`,
+  shipped with the `shroudforge` component) using the same startup pass code and writing byte-for-byte identical game
+  archives. On Linux it runs through the game's Proton or Wine runner so file timestamps match the game start. When the
+  next start reuses that pass, `kiln.log` notes `the pass was done before this start, <time>` and
+  `kiln/state/shroudforge.json` sets `"prepass": true`. It runs inside the background cook task, gives way immediately
+  to updates, profile changes, Uninstall, launcher close or a game start (including starting through Steam directly),
+  and repairs any interrupted staging folder before the game opens its archives.
 - **Mods that change the world's blocks in a game you joined** (Altar Cleanup, for example): only the server, or the
   player hosting, can change the world's blocks, in ShroudForge as with Kiln. Such a mod has to run there; in a game you
   joined it does nothing. Kiln says so once per joined game: a Kiln message over the game ("A ShroudForge mod tried to
