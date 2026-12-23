@@ -87,7 +87,7 @@ bash "$here/seqworld_test.sh"
 bash "$here/buffroom_test.sh"
 bash "$here/perkroom_test.sh"
 bash "$here/seqroom_test.sh"
-bash "$here/creature_room_test.sh"  # the templates and action sequences left (creature_room.h): reading, the lines, the warning, who added what
+bash "$here/creature_room_test.sh"  # the templates and action sequences left (creature_room.h, gamedata_creature_room.cpp): reading, the lines, the warning, who added what, the budgets with both lists bigger
 bash "$here/walk_test.sh"
 bash "$here/itemtag_test.sh"
 bash "$here/clone_components_test.sh"

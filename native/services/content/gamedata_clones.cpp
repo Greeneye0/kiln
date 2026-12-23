@@ -4648,7 +4648,8 @@ gjson clones_status() {
     if (!BM.why.empty()) b["why"] = BM.why;
     // the perk and sequence rooms per world: the map's slots now, its room (half of them), what holds a slot, and how often
     // Kiln grew it
-    const auto room_status = [](const MapKind& k, const std::vector<IdMap>& maps) {
+    // (`on`: the player's switch, which only the sequence room has)
+    const auto room_status = [](const MapKind& k, const std::vector<IdMap>& maps, bool on = true) {
         gjson worlds = gjson::array();
         for (const IdMap& x : maps) {
             MapView m;
@@ -4659,14 +4660,16 @@ gjson clones_status() {
             worlds.push_back({{"world", wname(x.world)}, {"slots", m.cap}, {"room", m.cap / 2}, {"used", m.count},
                               {"gameSlots", game_slots}, {"grows", grows}, {"keptBytes", kept}, {"freedBytes", freed}});
         }
-        gjson room = {{"canGrow", k.grow_ready()}, {"canFree", k.free_ready()}, {"worlds", worlds}};
-        if (!k.grow_off.empty()) room["why"] = k.grow_off, room["detail"] = k.grow_detail;
+        const bool can = k.grow_ready();
+        gjson room = {{"canGrow", can && on}, {"canFree", k.free_ready()}, {"worlds", worlds}};
+        if (!on) room["why"] = "\"expandedRoom\" is false in kiln/config/content.json", room["detail"] = "the player's switch";
+        else if (!k.grow_off.empty()) room["why"] = k.grow_off, room["detail"] = k.grow_detail;
         if (!k.free_off.empty()) room["freeWhy"] = k.free_off;
         return room;
     };
     const gjson perk_room = room_status(perk_kind(), g_perk_maps);
     return gjson{{"buffCopy", b}, {"buffLookups", lookups}, {"perkMaps", g_perk_maps.size()}, {"perkRoom", perk_room},
-                 {"sequenceRoom", room_status(seq_kind(), g_seq_maps)}, {"texts", !g_texts_absent.load()},
+                 {"sequenceRoom", room_status(seq_kind(), g_seq_maps, g_seq_room_on.load(std::memory_order_relaxed))}, {"texts", !g_texts_absent.load()},
                  {"gameBuffLookup", g_can_get_buff}};
 }
 
