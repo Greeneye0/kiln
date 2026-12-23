@@ -278,6 +278,9 @@ class Drawn {
 public:
     explicit Drawn(Table& table) : table_(table) {}
 
+    // kiln-game-value: not a game value: how many users of a freed place are looked for (it is looked at every step)
+    static constexpr uint32_t kNextUsers = 3;
+
     uint32_t count() const { return static_cast<uint32_t>(by_entity_.size()); }
 
     // The entity's own model now: handle 0 = none.
@@ -315,13 +318,18 @@ public:
         for (const KilnEntity e : gone) drop(e, mark);
     }
 
-    // Instances whose model is gone: forgotten without a mark.
-    template <typename Alive>
-    void prune(Alive&& alive) {
+    // Instances whose model is gone: forgotten. Their place may be another model's already, packed with these colours
+    // before this step; one that does not move would keep them. `mark` is called with the handles its next users have
+    // (the generation is the handle's top byte): the caller marks the one that lives.
+    template <typename Alive, typename Mark>
+    void prune(Alive&& alive, Mark&& mark) {
         std::vector<KilnEntity> gone;
         for (const auto& [e, i] : by_entity_)
             if (!alive(i.renderer, i.handle)) gone.push_back(e);
-        for (const KilnEntity e : gone) drop(e, [](uintptr_t, uint32_t) {});
+        for (const KilnEntity e : gone)
+            drop(e, [&](uintptr_t renderer, uint32_t handle) {
+                for (uint32_t next = 1; next <= kNextUsers; ++next) mark(renderer, handle + (next << 24));
+            });
     }
 
     void clear() {

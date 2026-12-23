@@ -204,11 +204,14 @@ void instances() {
     marks.clear();
     drawn.keep([](KilnEntity) { return false; }, mark);
     CHECK(table.empty() && marks.size() == 1 && drawn.count() == 0);
-    // the model died: forgotten without a mark
-    drawn.observe(3, 100, 0x01000007u, red, mark);
+    // the model died: forgotten, and who has its place now is packed again (it may have been with the old colours)
+    drawn.observe(3, 100, 0xFE000007u, red, mark);
     marks.clear();
-    drawn.prune([](uintptr_t, uint32_t) { return false; });
-    CHECK(table.empty() && marks.empty() && drawn.count() == 0);
+    drawn.prune([](uintptr_t, uint32_t) { return true; }, mark);
+    CHECK(marks.empty() && drawn.count() == 1);
+    drawn.prune([](uintptr_t, uint32_t) { return false; }, mark);
+    CHECK(table.empty() && drawn.count() == 0 && marks.size() == Drawn::kNextUsers);
+    CHECK(marks[0].second == 0xFF000007u && marks[1].second == 0x00000007u && marks[2].second == 0x01000007u);
     // indices far apart (pages), and no handle
     drawn.observe(4, 100, 0x01FFFFFFu, red, mark);
     CHECK(table.get(0x00FFFFFFu, &got) && got == red);

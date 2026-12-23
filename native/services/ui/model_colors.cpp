@@ -230,7 +230,7 @@ void KILN_CALL stage_dyn(KilnGameSlice* slice, void*) {
             void* inst = nullptr;
             if (!fault && !call_instance(renderer, handle, &inst)) fault = true;
             return fault || inst != nullptr;
-        });
+        }, mark);  // send_marks skips a handle nothing lives under
         if (fault) {
             g_stage_fault.store(true, std::memory_order_release);
             return;
