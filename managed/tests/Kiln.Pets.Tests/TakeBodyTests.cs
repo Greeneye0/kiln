@@ -161,8 +161,9 @@ public sealed class TakeBodyTests : IDisposable
         Assert.False(r.Ok);
         Assert.StartsWith(where == "held" ? "ControlFailed" : where == "take" ? "ProtectionUnavailable" : "BodyNotReady", r.Reason);
         Untouched(pet);
-        Assert.Equal(where == "ready" ? [Wild] : [], World.Loose);
-        Assert.Equal(where == "ready" ? [] : [Wild], World.Freed);
+        List<uint> loosed = where == "ready" ? [Wild] : [], freed = where == "ready" ? [] : [Wild];
+        Assert.Equal(loosed, World.Loose);
+        Assert.Equal(freed, World.Freed);
         Assert.DoesNotContain(World.Log, l => l.StartsWith("retire", StringComparison.Ordinal));
     }
 
@@ -243,7 +244,8 @@ public sealed class TakeBodyTests : IDisposable
         Assert.Empty(World.Removed);
         Assert.False(World.Sources[Wild].IsPet);
         Assert.DoesNotContain(_t.Events, e => e is PetGrantedEvent);
-        Assert.Equal(where == "ready" ? [Wild] : [], World.Loose);
+        List<uint> loosed = where == "ready" ? [Wild] : [];
+        Assert.Equal(loosed, World.Loose);
     }
 
     [Fact]
