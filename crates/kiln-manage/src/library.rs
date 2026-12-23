@@ -2579,6 +2579,8 @@ pub(crate) fn commit_folder_with(dirs: &DataDirs, prepared: &Path, rec: ImportRe
     }
     let shown = rec.name.clone().filter(|n| !n.trim().is_empty()).or_else(|| rec.manifest_id.clone()).unwrap_or_else(|| rec.id.clone());
     report.names.insert(format!("{}/{}", rec.kind.as_str(), rec.id), shown);
+    // an entry that is there may be replaced below: a background cook that writes into it stops first (give_way)
+    let _asked = folder.is_dir().then(|| crate::give_way::ask(&dirs.root));
     if folder.is_dir() && record_path(&folder).is_file() {
         let old = record(dirs, &r)?;
         // the prepared files are exactly what the entry's name says (checked above); its folder no longer is (a mod
@@ -3275,6 +3277,7 @@ pub fn take_over(dirs: &DataDirs, r: &LibraryRef) -> Result<TakenOver> {
 /// [`take_over`] with the process lookup given (`find(game folder, exe name)`), for tests.
 pub fn take_over_with(dirs: &DataDirs, r: &LibraryRef, find: &mut dyn FnMut(&Path, &str) -> Result<Option<crate::proc::ProcessInfo>>)
                       -> Result<TakenOver> {
+    let _asked = crate::give_way::ask(&dirs.root);
     let folder = Guard::folder(dirs, r)?;
     let rec = record(dirs, r)?;
     let shown = |rec: &ImportRecord| rec.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| rec.id.clone());
@@ -4635,6 +4638,7 @@ impl Guard {
         if !past {
             return Err(Error::new(ErrorCode::Conflict, format!("{} {} is used by profile(s) {}", r.id, r.version, used.join(", "))).with_detail(used));
         }
+        let _asked = crate::give_way::ask(&dirs.root);
         let aside = crate::util::with_suffix(folder, &format!("{REMOVING}{}", crate::hash::hex(&crate::util::random_bytes::<4>()?)));
         std::fs::rename(folder, &aside).map_err(io(folder, "moving aside to remove"))?;
         if let Err(e) = std::fs::remove_file(record_path(folder)) {

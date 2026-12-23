@@ -249,7 +249,7 @@ fn probe_within(program: &Path, root: &Path, limit: std::time::Duration) -> Opti
     let mut cmd = crate::hostenv::command(program);
     // -I: the current folder is not on the module path (a mod's folder is where `kiln cook` is usually run)
     cmd.arg("-I").arg("-c").arg(PROBE).arg(root.join("tools/kfc"));
-    let (end, out, _) = crate::cook::run_step(quiet(&mut cmd), Some(limit), &|| false).ok()?;
+    let (end, out, _) = crate::cook::run_step(quiet(&mut cmd), Some(limit), false, &|| false).ok()?;
     if !end.succeeded() {
         return None;
     }

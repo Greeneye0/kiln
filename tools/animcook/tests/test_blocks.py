@@ -67,6 +67,19 @@ class Blocks(unittest.TestCase):
         self.assertTrue(clips["golem.Idle"]["loop"] and not clips["golem.Slam.once"]["loop"], "the engine's moving states loop, your own play once")
         self.assertEqual(steps[0]["gltf"], "../models/golem.glb", "paths are the recipe's")
 
+    def test_a_clips_step_of_the_recipe_wins_over_the_block_s_on_windows_too(self):
+        self.write({"format": 1, "animations": {"golem-moves": ANIM}})
+        recipe = self.mod / "assets" / "cook.json"
+        own = {"op": "clips", "skeleton": "golem", "gltf": "../models/golem.glb", "clips": {"golem.Idle": {"animation": "Idle"}}}
+        here = os.path.relpath
+        for sep in ("/", "\\"):  # as Windows' relpath writes it
+            with self.subTest(sep=sep), mock.patch.object(os, "sep", sep), \
+                    mock.patch.object(os.path, "relpath", lambda f, base: here(f, base).replace("\\", "/").replace("/", sep)):
+                doc = B.add_to({"format": 1, "tool": "animcook", "steps": [own]}, recipe)
+                self.assertEqual([s for s in doc["steps"] if s["op"] == "clips"], [own], "cooked once, by the recipe's step")
+                self.assertEqual([s["gltf"] for s in doc["steps"] if "gltf" in s], ["../models/golem.glb"] * 2)
+                self.assertEqual(doc["blocksSources"], ["../blocks/golem.json"])
+
     def test_timed_states(self):
         self.write({"format": 1, "animations": {"golem-moves": dict(ANIM, states={"slam": {"clip": "Slam", "timed": True}, "rest": "Step"})}})
         states = next(s for s in B.steps_from_blocks(self.mod, self.mod / "assets") if s.get("name") == "golem-moves")["states"]

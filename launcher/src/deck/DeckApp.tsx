@@ -48,6 +48,7 @@ import { DeckCrucibleHost } from "../crucible/DeckCrucible";
 // the warning before Play
 import { DeckSfiWarningHost } from "../components/SfiWarningDialog";
 import { DeckMcpConfirmHost } from "../components/McpConfirmDialog";
+import { useCookAheadFeed } from "../shell/cookAhead";
 import "./deck.css";
 
 // the save editor carries its item data (about 2 MB): loaded on the first visit to its tab, as on the desktop
@@ -228,6 +229,7 @@ export default function DeckApp() {
   // the crash notice follows every run from the launcher's start, whichever tab is open (community/crash.ts)
   useEffect(() => watchCrashes(), []);
   useTaskFeed();
+  useCookAheadFeed();
   useBackendEvents();
   useAutoDetect();
   useScale();
