@@ -12,9 +12,9 @@ Below: the choices the translation made, its glossary, and what a native speaker
 pl-PL text table (read from an installed client's `enshrouded.kfc`, the same texts Kiln reads at runtime): the
 "(game)" rows below are the game's wording; change them only if the game changes them.
 
-As of the 2026-12-06 fill and source review, `launcher/src/i18n/pl.json` contains 7719 text values and `runtime/locales/pl.json` contains
-1513 text values (including additional Polish plural forms). Every source text is translated: 0 of 7122 launcher texts and
-0 of 1447 in-game texts are left out (plural groups counted once). 264 launcher and 57 in-game values equal English on
+As of 2026-12-23, `launcher/src/i18n/pl.json` contains 10332 text values and `runtime/locales/pl.json` contains
+1513 text values (including additional Polish plural forms; in-game figures as of 2026-12-06). Every source text is translated: 0 of 9486 launcher texts and
+0 of 1447 in-game texts are left out (plural groups counted once). 298 launcher and 57 in-game values equal English on
 purpose: names (Kiln, Steam, Steam Deck, Nexus Mods, ShroudForge, Pack Studio, Crucible, Discord, Rich Presence, Xbox,
 PlayStation, Nintendo Switch, AMD FSR, Intel XeSS, OptiScaler, DLSSTweaks, Wine, kilnctl, umu-launcher, Valve), words
 Polish gaming uses as they are (Mod, Modpack, Launcher, Loader, Proxy, Online, Offline, Host, Admin, Port, Folder, Log,
@@ -32,7 +32,7 @@ X {x} · Z {z}, {name} ({id}), compass letters). Machine translation by an AI ag
 
 ## Plurals
 - Polish CLDR uses `one` for 1; `few` for integers ending in 2–4 except 12–14; `many` for other integers; and `other`
-  for fractions. All 199 launcher and 22 in-game plural groups explicitly have all four forms. Count-neutral groups
+  for fractions. All 282 launcher and 22 in-game plural groups explicitly have all four forms. Count-neutral groups
   repeat their wording; for example, `buildFeatures.otherSideCount` has "Liczba funkcji: {count}" outside the singular.
 - `other` is not always the same as `many`: `crucible.preview.downloadSome` uses "{count} moda" for fractions and
   "{count} modów" for `many`. Most counts in the UI are whole numbers; the existing fraction forms still need a native read.
@@ -136,6 +136,16 @@ X {x} · Z {z}, {name} ({id}), compass letters). Machine translation by an AI ag
 | server windows | okna serwera |
 | developer tools | narzędzia deweloperskie |
 | confirm words | wyczyść, usuń, zapomnij, przywróć, przełącz, odinstaluj |
+| server characters / a server character | postacie serwerowe / postać serwerowa |
+| starting profile; "Starter {n}" (server characters) | profil startowy; "Startowy {n}" |
+| capture (a character, a profile) | przechwycić; button "Przechwyć" |
+| Keep / Reset / Set (the rule for a part of a character) | Zostaw / Resetuj / Ustaw |
+| lock a mod setting / Locked for players | zablokować / Zablokowane dla graczy |
+| integration / member (of a mod library) | integracja / składowa |
+| call / refusal (of a library member) | wywołanie / odmowa |
+| notice, announcement (the launcher's strip of live notices) | ogłoszenie |
+| release notes | lista zmian |
+| Add a game / Add a Non-Steam Game (Steam's labels) | Dodaj grę / Dodaj grę spoza Steam |
 
 ## Please check
 1. **Game terms** now follow Enshrouded's Polish texts (see the "(game)" rows): Mgła, ocalali, rarity names,
@@ -168,10 +178,13 @@ X {x} · Z {z}, {name} ({id}), compass letters). Machine translation by an AI ag
    keyspage.pad.back "Widok" (the Xbox View button), servers.silent.* "Preferuj obrazy systemowe" (check the real
    Polish Windows label), shell.foreignClash.placeArea "kod gry z obszaru „{area}”" (quotes the area noun so all 34
    area words stay in the nominative), and settings.sections.general.say "Język launchera: {language}."
+11. **The 2026-12-23 fill** (296 texts: server characters, locked mod settings, a mod's declared integrations, live
+    notices) is machine text awaiting a native read. Look first at "składowa" (a library's member), the short status
+    "DO INSTALACJI" (the pill of an update that is ready) and "U każdego własna" (a config each player keeps on their own PC).
 
 ## Labels longer than about 130% of English
 Most are common Polish phrases with no shorter natural form: "Uruchom ponownie" (Restart), "Kopie zapasowe" (Backups),
 "Konfiguracje" (Configs), "Przywoływanie" (Spawn), "Punkt trasy" (Waypoint), "Przygotuj ponownie" (Cook again),
 "Najczęściej polecane" (Most endorsed), "Aktualizuj" (Update), "Testy z przewodnikiem" (Guided checks), "Tryb kreatywny"
 (Creative; the in-game HUD line uses "Kreatywny"), "Usuń przypisanie" (Unbind), "Statystyki ticków" (Tick stats),
-"O programie" (About). Worth a look on the Deck and in the in-game Mods page if any of these get cut.
+"O programie" (About), "Aktualizuj i restartuj" (Update & Restart, on a live notice). Worth a look on the Deck and in the in-game Mods page if any of these get cut.

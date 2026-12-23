@@ -1,5 +1,5 @@
-// Download missing mods' words (src/crucible/repair.ts): the button, the line before Load it, the count; English only,
-// so another language falls back to it for these keys.
+// Download missing mods' words (src/crucible/repair.ts): the button, the line before Load it, the count; a language
+// without these words falls back to English for them.
 import { afterEach, expect, test } from "bun:test";
 import { missingCount, missingLine, repairLabel } from "../src/crucible/repair";
 import { setLanguage, setUserLocales, t } from "../src/i18n";
@@ -8,6 +8,9 @@ import de from "../src/i18n/de.json";
 
 // German as a data-folder file (setUserLocales), so no other test file meets it as a built-in language
 afterEach(() => { setUserLocales([]); setLanguage("en"); });
+
+// German without these words, whatever de.json has by now
+const deWithout = { ...de, crucible: { ...de.crucible, repair: {} } };
 
 const MB = 1_048_576;
 const ref = (id: string) => ({ kind: "kiln" as const, id, version: "1.0.0", hash: "kdh1:" + id });
@@ -30,8 +33,8 @@ test("the line before Load it: the mods by name, the pack's own layer by its rol
   expect(missingCount(undefined)).toBe(0);
 });
 
-test("only English has the words: German falls back to them, its own words stay", () => {
-  setUserLocales([{ tag: "de", file: de }]);
+test("a language without the words falls back to English for them, its own words stay", () => {
+  setUserLocales([{ tag: "de", file: deWithout }]);
   setLanguage("de");
   expect(t("crucible.preview.loadIt")).toBe("Laden");
   expect(repairLabel(lack(["a", "b"], ["A", "B"], 2 * MB))).toBe("Download missing mods (2, 2.0 MB)");
