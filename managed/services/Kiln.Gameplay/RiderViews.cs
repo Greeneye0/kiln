@@ -4,7 +4,7 @@
 // their game draws each frame between (kiln-world's rider_view.h). Without the message a rider is drawn in the server's steps
 // as ever: on a client without Kiln, with an older Kiln, or for a move without a duration.
 // A rider who goes with a slot of the mount (RideSlots.cs) is told the same way, and again every two seconds.
-// Messages: Way (1), OnSlot (2). A Kiln that doesn't know a number drops it.
+// Messages: Way (1), OnSlot (2), and to the rider alone Lead (3, FlightLead.cs). A Kiln that doesn't know a number drops it.
 namespace Kiln;
 
 /// <summary>The server to everybody near: this rider goes from where they are drawn to <paramref name="To"/> on
@@ -57,7 +57,7 @@ internal readonly record struct RiderOnSlot(EntityId Rider, EntityId Body, byte 
         RideSeats.ValidateOffset(Rest) && RideSeats.ValidateOffset(Place);
 }
 
-internal static unsafe class RiderViews
+internal static unsafe partial class RiderViews
 {
     internal const string ChannelName = "kiln:riders", ServiceName = "kiln.internal.rider_view";
     private const ushort MsgWay = 1, MsgOnSlot = 2;
@@ -92,7 +92,9 @@ internal static unsafe class RiderViews
                 .Register<RiderWay>(MsgWay, static (m, w) => m.Encode(w), static (ref NetReader r) => RiderWay.Decode(ref r),
                     static (m, _) => Draw(m), NetDirection.ToClient)
                 .Register<RiderOnSlot>(MsgOnSlot, static (m, w) => m.Encode(w), static (ref NetReader r) => RiderOnSlot.Decode(ref r),
-                    static (m, _) => Draw(m), NetDirection.ToClient);
+                    static (m, _) => Draw(m), NetDirection.ToClient)
+                .Register<RiderLead>(MsgLead, static (m, w) => m.Encode(w), static (ref NetReader r) => RiderLead.Decode(ref r),
+                    static (m, _) => Draw(m, Network.Server?.RoundTrip), NetDirection.ToClient);
         }
         catch (Exception e)
         {

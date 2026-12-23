@@ -21,7 +21,8 @@
       "4": { "wrap": "members" },
       "5": { "wrap": "members" },
       "6": { "wrap": "members" },
-      "7": { "wrap": "members" }
+      "7": { "wrap": "members" },
+      "8": { "wrap": "members" }
     } },
     "agent/skills/kiln-modding/references/api-server-characters.md": { "cover": "all", "fences": { "1": { "wrap": "members" } } },
     "docs/kiln/services/loot-chests.md": { "cover": "all", "fences": {

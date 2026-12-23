@@ -66,7 +66,8 @@ internal interface IRideBinding
 }
 
 /// <summary>Owns the reservation and the rollback order. The same transitions serve mod code and operator commands.</summary>
-internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<RiderWay>? show = null, Action<RiderOnSlot>? sit = null)
+internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<RiderWay>? show = null, Action<RiderOnSlot>? sit = null,
+    Action<RiderLead>? lead = null)
 {
     private const int Capacity = 256;
     private const double BoardSeconds = 2;
@@ -76,6 +77,8 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
     private const double ShownAfter = 1;
     // A seat on a slot is told again, for players who came near since. A screen that hears nothing for 5 seconds forgets it.
     private const double SlotAgain = 2;
+    // Steps after a contact in which a flight doesn't lean ahead: the body bounces, slides or crashes as the server says.
+    private const ulong HitSteps = 10;
     private readonly Dictionary<RideSessionId, Entry> _rides = [];
     private readonly Dictionary<RideSessionId, (ulong Owner, RideSnapshot Snapshot)> _ended = [];
     private readonly Queue<RideSessionId> _previous = [];
@@ -203,6 +206,36 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
         if (Riding(id, owner) is not { } entry) return Inspect(id, owner);
         entry.Binding.DriveMode = drive;
         return entry.Snapshot;
+    }
+
+    // ---- how far the mount leans ahead on its rider's screen (FlightLead.cs) ----
+
+    internal RideSnapshot SetFlightLead(RideSessionId id, ulong owner, FlightLead wanted)
+    {
+        if (Riding(id, owner) is not { } entry) return Inspect(id, owner);
+        entry.Lead = wanted;
+        return entry.Snapshot;
+    }
+
+    internal FlightLead? FlightLeadOf(RideSessionId id, ulong owner) => Riding(id, owner)?.Lead;
+
+    private static bool Leads(Entry entry)
+    {
+        if (entry.LandingPending || entry.EndPending is not null) return false;
+        var flight = entry.Binding.ReadFlight();
+        return flight is { Step: not 0, Phase: FlightPhase.Airborne, Result: FlightResult.Accepted } &&
+               !(flight.Contact is { } hit && flight.Step < hit.Step + HitSteps);
+    }
+
+    // Each step of an active ride. A ride whose mod never set a lead ends at the first line.
+    private void Lead(Entry entry, double seconds)
+    {
+        if (entry.Lead.IsOff && entry.LeadWord == RiderLeadWord.Over) return;
+        var word = entry.Lead.IsOff ? RiderLeadWord.Over : Leads(entry) ? RiderLeadWord.Leads : RiderLeadWord.Held;
+        if (seconds > 0) entry.LeadIn -= seconds;
+        if (word == entry.LeadWord && entry.Lead == entry.LeadTold && entry.LeadIn > 0) return;
+        (entry.LeadWord, entry.LeadTold, entry.LeadIn) = (word, entry.Lead, SlotAgain);
+        lead?.Invoke(new(entry.Binding.Candidate.Rider, entry.Binding.Candidate.Body, word, entry.Lead));
     }
 
     // ---- a rider who goes with a slot of the body ----
@@ -581,6 +614,7 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
             Walk(entry, seconds);
             Follow(entry, currentAttachment.Value);
             entry.Attachment!.Step(free: entry is { EndPending: null, Sent: null, Wanted: null });
+            Lead(entry, seconds);
             if (entry.EndPending is { } how && entry.Sent is null && entry.Way is null)
             {
                 entry.EndPending = null;
@@ -645,6 +679,11 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
         }
         if (!entry.Follow.Rests && entry.Status == RideStatus.Active)
             sit?.Invoke(new(entry.Binding.Candidate.Rider, entry.Binding.Candidate.Body, BodySlots.Over, RidePlaces.Root, RidePlaces.Root, 0));
+        if (entry.LeadWord != RiderLeadWord.Over)
+        {
+            entry.LeadWord = RiderLeadWord.Over;
+            lead?.Invoke(new(entry.Binding.Candidate.Rider, entry.Binding.Candidate.Body, RiderLeadWord.Over, FlightLead.Off));
+        }
         entry.Status = RideStatus.Exiting;
         entry.Wanted = entry.Sent = null;
         entry.Way = null;
@@ -735,6 +774,9 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
         internal readonly SlotFollow Follow = new(binding.SlotPlace);
         internal double SlotIn;                    // seconds until its seat on a slot is told again
         internal bool SlotNews;                    // a change of it that nobody was told of yet
+        internal FlightLead Lead, LeadTold;        // as the mod set it, and as the rider's game heard it last
+        internal RiderLeadWord LeadWord;
+        internal double LeadIn;                    // seconds until it is told again
         internal bool AcquiringAttachment, ForceDetach, LandingPending, Moved;
         internal AttachmentOffset Offset;          // the confirmed place, once active
         internal AttachmentOffset? Wanted, Sent;   // the newest place asked for, and the one on its way

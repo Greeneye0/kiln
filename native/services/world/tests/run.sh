@@ -55,6 +55,7 @@ echo "private origin scan: Windows builds keep the 3 ms deadline and refuse the 
 "$here/client_attachment_slots_test.sh"
 "$here/rider_view_test.sh"
 "$here/rider_seat_test.sh"
+"$here/flight_lead_test.sh"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../third_party" -I"$here/../../../core/abi" "$here/boot_test.cpp" -o "$out/boot_test"
 "$out/boot_test"
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \

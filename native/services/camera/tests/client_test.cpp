@@ -32,6 +32,7 @@
 #include "services/kiln_types.h"
 #include "services/game_functions_core.h"
 #include "../seh.h"
+#include "../../world/flight_lead_view.h"
 
 extern "C" KilnResult KILN_CALL kiln_plugin_main(const KilnApi*, KilnOwner, KilnPluginInfo*);
 namespace kcam {
@@ -272,6 +273,16 @@ KilnTickFn client_pre = nullptr, server_pre = nullptr;
 void* client_pre_user = nullptr;
 bool live = false;
 
+// kiln-world's lean of a ridden mount (services/world/flight_lead_view.h): how far the horse on the screen is beside the
+// server's one, in metres. 0: it leads nothing.
+double led_metres = 0;
+uint32_t KILN_CALL without_lead(uint32_t entity, kw::flight_lead::Pose* pose) {
+    if (entity != 5 || led_metres == 0) return 0;
+    pose->at[0] -= static_cast<int64_t>(led_metres * kw::flight_lead::kMetre);
+    return 1;
+}
+const kw::flight_lead::Table lead_table{{sizeof(kw::flight_lead::Table), 1}, nullptr, nullptr, &without_lead};
+
 const void* KILN_CALL service(KilnStr name, uint32_t) {
     const std::string n = str(name);
     if (n == KILN_HOOKS_SERVICE) return &hooks_table;
@@ -279,6 +290,7 @@ const void* KILN_CALL service(KilnStr name, uint32_t) {
     if (n == KILN_CAPS_SERVICE) return &caps_table;
     if (n == KILN_CLIENT_SERVICE) return scenario == "no-client" ? nullptr : &client_table;
     if (n == KILN_TYPES_SERVICE) return &types_table;
+    if (n == kw::flight_lead::kService) return &lead_table;
     return nullptr;  // no kiln.world, no kiln.players: no server Mode here
 }
 KilnResult KILN_CALL publish(KilnOwner, KilnStr name, const void* t) {
@@ -693,6 +705,14 @@ int main(int argc, char** argv) {
             CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
             CHECK(std::fabs(v.pose.position[0] - xs[i]) < 1e-6 && std::fabs(v.pose.position[1] - 2.0) < 1e-6 && std::fabs(v.pose.position[2] - (-4.0)) < 1e-6);
         }
+
+        // A horse that leans ahead of the server on this screen: the camera goes by the server's one.
+        led_metres = 0.5;
+        set_transform(horse_transform, 11.5, 0, 0);
+        frame();
+        CHECK(camera->get_visual(&v, &why) == KILN_OK && v.valid == 1);
+        CHECK(std::fabs(v.pose.position[0] - 11.0) < 1e-6 && std::fabs(v.pose.position[2] - (-4.0)) < 1e-6);
+        led_metres = 0;
 
         // What the horse's own movement adds comes from those same reads: at 60 m/s (on the real clock) the camera falls 2 m
         // back and turns around a point 3 m ahead.
