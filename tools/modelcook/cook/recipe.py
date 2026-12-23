@@ -83,6 +83,7 @@ import math
 import os
 from pathlib import Path
 
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.archive import ResourceKey
 
 from . import cookpaths as CP, features as FT, material as MB, physics as PH, pool, reuse as RU, shared as SH, steps as S, worn as W

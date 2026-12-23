@@ -25,6 +25,8 @@ import time
 from collections import deque
 from pathlib import Path, PurePosixPath
 
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
+
 HELPER = Path(__file__).resolve().parent / "helper.py"
 SAME = None  # in a helper's answer, a blob that is the one it sent last: the looks of one mesh stay one object in the cook
 PER_HELPER = 700 << 20   # the free memory each helper asks for, at least

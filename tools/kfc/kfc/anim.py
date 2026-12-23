@@ -24,6 +24,8 @@ import struct
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .adding import sum  # match Python 3.14 float rounding across 3.10+
+
 HEADER_SIZE = 20
 ROOT_SIZE = 48
 ORIENT_VALUE_SCALE = 1.0 / 32767.0

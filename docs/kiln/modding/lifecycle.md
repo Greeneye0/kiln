@@ -174,6 +174,11 @@ Control folder (`kiln/control/<name>.cmd` → `<name>.result.json`), or `Mods.Re
 | `test <id> [filter]` | run its `[KilnTest]` methods (testing.md) |
 | `gc` | full collection; how many unloaded mod contexts are still alive |
 
+`Mods.ReloadAsync` and `Mods.UnloadAsync` complete once Kiln.Host has finished reloading or unloading the mod. A mod's
+data packs (`content/*.json`) are re-applied by `kiln.content` on its next world tick (`ContentReadyEvent` with `Reload`
+true, or `Content.OnReady`), not before those tasks return; items the mod added stay registered and keep their names
+until the server or game restarts so saved stacks stay valid ([content.md](../services/content.md#reloads-and-edits-020-dev3113)).
+
 Kiln watches `.kiln` files in `kiln/mods/` and enabled profile package locations. A replacement is validated and read into
 memory before the running mod retires; the accepted snapshot is used throughout the reload, even if another update
 arrives meanwhile. A corrupt replacement leaves the running instance intact and reports its reason in the log and,

@@ -15,6 +15,9 @@ internal sealed class BoxSet
     private int[] _with = new int[4];
     private int _count;
 
+    internal int Count => _count;
+    internal void Clear() => _count = 0;
+    internal ReadOnlySpan<CellBox> Span => _boxes.AsSpan(0, _count);
     internal IReadOnlyList<CellBox> Boxes => new ArraySegment<CellBox>(_boxes, 0, _count);
 
     internal void Add(CellBox box)
@@ -86,7 +89,11 @@ internal sealed class BoxSet
         return x <= 0 || y <= 0 || z <= 0 ? 0 : x * y * z;
     }
 
-    internal static bool Intersects(CellBox a, CellBox b) => Shared(a, b) > 0;
+    internal static bool Intersects(CellBox a, CellBox b) =>
+        !a.IsEmpty && !b.IsEmpty
+        && a.X < (long)b.X + b.SizeX && b.X < (long)a.X + a.SizeX
+        && a.Y < (long)b.Y + b.SizeY && b.Y < (long)a.Y + a.SizeY
+        && a.Z < (long)b.Z + b.SizeZ && b.Z < (long)a.Z + a.SizeZ;
 
     internal static CellBox Join(CellBox a, CellBox b)
     {

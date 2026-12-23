@@ -98,6 +98,65 @@ public sealed class TamingGateStoreTests
     }
 
     [Fact]
+    public void A_hold_saved_without_a_Steam_id_is_returned_when_the_player_later_has_one_over_a_restart()
+    {
+        var gate = new FakeGate();
+        var world1 = new FakeTamingWorld();
+        var f = new TamingFixture(Store(gate, world1, () => ["mod-a"])).With(Escrow());
+        var noSteam = new PlayerRef(0, Guid.NewGuid(), new EntityRef(new EntityId(30), 1));
+        f.World.Owners[noSteam] = new TamingOwner(noSteam, noSteam.Entity, 12, new WorldPosition(0, 0, 0));
+        var p = f.Begin(who: noSteam).Progress!;
+        Assert.True(f.Advance(p, f.Stack(Bait, owner: noSteam), who: noSteam).Ok);
+        f.World.Owners.Remove(noSteam);
+        f.Tick();
+        Assert.Equal(1, f.Engine.HeldRefunds);
+        var saved = Assert.Single(JsonSerializer.Deserialize<JsonElement[]>(gate.Lists["mod-a"])!);
+        Assert.Equal(0ul, saved.GetProperty("steamId").GetUInt64());
+        Assert.Equal(noSteam.CharacterId, saved.GetProperty("character").GetGuid());
+
+        // after restart, the same character rejoins with a known Steam id: first try fails NoRoom (upgrading the saved
+        // Steam id without duplicating the hold), second try returns the refund once and clears the Gate list
+        var world2 = new FakeTamingWorld { WorldEpoch = 2, Now = 5 };
+        var store2 = Store(gate, world2, () => ["mod-a"]);
+        var room = false;
+        var costs2 = new FakeTamingCosts
+        {
+            RefundToAnswer = (paid, holder, id) => room
+                ? new CostReceipt(paid.Item, paid.Taken, paid.Taken, true) { RequestId = id, RefundOf = paid.RequestId, Kind = CostKind.StackRefund }
+                : new CostReceipt(paid.Item, paid.Taken, 0, false) { RequestId = id, RefundOf = paid.RequestId, Kind = CostKind.StackRefund, Refusal = CostRefusal.NoRoom },
+        };
+        var events = new List<KilnEvent>();
+        var again = new TamingEngine(world2, costs2, store2) { Tell = events.Add, Ask = ev => ev };
+        again.Define(Escrow(), "mod-a");
+        again.Tick();
+        Assert.Equal(1, again.HeldRefunds);
+
+        var withSteam = new PlayerRef(76561198000000099, noSteam.CharacterId, new EntityRef(new EntityId(31), 2));
+        world2.Owners[withSteam] = new TamingOwner(withSteam, withSteam.Entity, 13, new WorldPosition(0, 0, 0));
+        world2.Now += 2;
+        again.Tick();
+        again.Tick();
+        Assert.Single(costs2.RefundsTo);
+        Assert.Equal(1, again.HeldRefunds);
+        var upgraded = Assert.Single(JsonSerializer.Deserialize<JsonElement[]>(gate.Lists["mod-a"])!);
+        Assert.Equal(withSteam.SteamId, upgraded.GetProperty("steamId").GetUInt64());
+
+        room = true;
+        world2.Now += 4;
+        again.Tick();
+        again.Tick();
+        Assert.Equal(2, costs2.RefundsTo.Count);
+        Assert.Equal(withSteam.Entity, costs2.RefundsTo[1].Holder);
+        var returned = Assert.Single(events.OfType<TamingRefundsReturnedEvent>());
+        Assert.Equal(withSteam.SteamId, returned.Owner.SteamId);
+        Assert.Equal(0, again.HeldRefunds);
+        Assert.Equal("[]", gate.Lists["mod-a"]);
+        world2.Now += 10;
+        again.Tick();
+        Assert.Equal(2, costs2.RefundsTo.Count);
+    }
+
+    [Fact]
     public void Keys_are_stable_per_mod()
     {
         Assert.Equal(TamingGateStore.RecordOf("Mod-A"), TamingGateStore.RecordOf("mod-a"));
