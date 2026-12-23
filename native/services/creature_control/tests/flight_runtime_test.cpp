@@ -2217,7 +2217,7 @@ void test_velocity_orders() {
         CHECK(flight_submit_velocity(kOwner, &q, &res) == KILN_ERR_INVALID_ARGUMENT);
         q.look_x = 0, q.flags = 1;  // an attitude of zeros
         CHECK(flight_submit_velocity(kOwner, &q, &res) == KILN_ERR_INVALID_ARGUMENT);
-        q.flags = 0, q.size = sizeof q - 4;
+        q.flags = 0, q.size = offsetof(KilnFlightVelocity, pivot) - 4;  // shorter than any build had it
         CHECK(flight_submit_velocity(kOwner, &q, &res) == KILN_ERR_INVALID_ARGUMENT);
     }
     {
@@ -4038,29 +4038,30 @@ void test_pivot_needs_the_turn() {
 // At an obstacle and at the side of the world: what is left of the feet's way isn't told as the creature's speed.
 void test_pivot_at_an_obstacle() {
     const FlightVector point{0, 2, 0};
-    Tilted t;
-    auto& h = t.h;
-    auto& body = *t.body;
-    h.read(t.a);
-    turn_about(t, turned(0, 0, 6), point, {0, 0, 30});
-    body.collider_hit = true, body.collider_normal = {0, 0, -1};
-    // The wall takes the way ahead and leaves the feet's swing to the side.
-    const FlightVector given = turn_about(t, turned(0, 0, 12), point, {0, 0, 30});
-    CHECK(std::abs(given.x) > 10 && std::abs(given.z - 30) < 1e-3);
-    body.velocity = {given.x, given.y, 0.5f};
-    CHECK(std::abs(h.read(t.a).velocity[0]) < 1e-2f);
-    h.tick();
-    auto r = h.read(t.a);
-    CHECK(r.flags & KILN_FLIGHT_READING_CONTACT);
-    CHECK(std::abs(r.contact.before[0]) < 1e-2f && std::abs(r.contact.before[1]) < 1e-2f && std::abs(r.contact.before[2] - 30) < 1e-2f);
-    CHECK(std::abs(r.contact.after[0]) < 1e-2f && std::abs(r.contact.after[1]) < 1e-2f && std::abs(r.contact.after[2] - 0.5f) < 1e-2f);
-    // One that stops the swing as well: no speed is made up from it.
-    turn_about(t, turned(0, 0, 18), point, {0, 0, 30});
-    body.velocity = {0, 0, 0};
-    h.tick();
-    r = h.read(t.a);
-    for (int k = 0; k < 3; ++k) CHECK(std::abs(r.velocity[k]) < 1e-2f && std::abs(r.contact.after[k]) < 1e-2f);
-
+    {
+        Tilted t;
+        auto& h = t.h;
+        auto& body = *t.body;
+        h.read(t.a);
+        turn_about(t, turned(0, 0, 6), point, {0, 0, 30});
+        body.collider_hit = true, body.collider_normal = {0, 0, -1};
+        // The wall takes the way ahead and leaves the feet's swing to the side.
+        const FlightVector given = turn_about(t, turned(0, 0, 12), point, {0, 0, 30});
+        CHECK(std::abs(given.x) > 10 && std::abs(given.z - 30) < 1e-3);
+        body.velocity = {given.x, given.y, 0.5f};
+        CHECK(std::abs(h.read(t.a).velocity[0]) < 1e-2f);
+        h.tick();
+        auto r = h.read(t.a);
+        CHECK(r.flags & KILN_FLIGHT_READING_CONTACT);
+        CHECK(std::abs(r.contact.before[0]) < 1e-2f && std::abs(r.contact.before[1]) < 1e-2f && std::abs(r.contact.before[2] - 30) < 1e-2f);
+        CHECK(std::abs(r.contact.after[0]) < 1e-2f && std::abs(r.contact.after[1]) < 1e-2f && std::abs(r.contact.after[2] - 0.5f) < 1e-2f);
+        // One that stops the swing as well: no speed is made up from it.
+        turn_about(t, turned(0, 0, 18), point, {0, 0, 30});
+        body.velocity = {0, 0, 0};
+        h.tick();
+        r = h.read(t.a);
+        for (int k = 0; k < 3; ++k) CHECK(std::abs(r.velocity[k]) < 1e-2f && std::abs(r.contact.after[k]) < 1e-2f);
+    }
     // The feet stop at the line too.
     Tilted e;
     e.h.bounds_known = true;  // 0 to 1000 on x and z
