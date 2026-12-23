@@ -328,12 +328,12 @@
           "members": 3
         },
         {
-          "name": "routines.anchors",
-          "members": 3
-        },
-        {
           "name": "npcai.sight",
           "members": 1
+        },
+        {
+          "name": "routines.anchors",
+          "members": 3
         },
         {
           "name": "routines.decisions",
@@ -505,7 +505,7 @@
         },
         {
           "name": "build.transactions",
-          "members": 2
+          "members": 3
         },
         {
           "name": "build.water",
@@ -517,7 +517,7 @@
         },
         {
           "name": "kiln.build",
-          "members": 49
+          "members": 53
         },
         {
           "name": "queries.water_lakes",
@@ -850,7 +850,7 @@
         },
         {
           "name": "kiln.creatures",
-          "members": 75
+          "members": 73
         },
         {
           "name": "kiln.gamedata",

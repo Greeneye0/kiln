@@ -13,12 +13,12 @@
       "writes": [
         {
           "what": "blocks' VFX registered",
-          "at": "native/services/vfx/boot.cpp:921"
+          "at": "native/services/vfx/boot.cpp:922"
         }
       ],
       "evidence": [
-        "native/services/vfx/boot.cpp:921",
-        "native/services/vfx/boot.cpp:1861"
+        "native/services/vfx/boot.cpp:922",
+        "native/services/vfx/boot.cpp:1872"
       ],
       "confidence": "guess",
       "note": "blocks' VFX registered into the game's VFX resources at boot"
@@ -61,7 +61,7 @@
       "api": [],
       "evidence": [
         "native/services/vfx/kiln_vfx_surface_internal.h:27",
-        "native/services/vfx/vfx.cpp:276",
+        "native/services/vfx/vfx.cpp:278",
         "native/services/vfx/surface.cpp:128"
       ],
       "confidence": "checked",
@@ -128,9 +128,9 @@
         ]
       },
       "evidence": [
-        "native/services/vfx/boot.cpp:920",
-        "native/services/vfx/boot.cpp:1860",
-        "native/services/vfx/game.cpp:545-547"
+        "native/services/vfx/boot.cpp:921",
+        "native/services/vfx/boot.cpp:1871",
+        "native/services/vfx/game.cpp:631-633"
       ],
       "confidence": "guess",
       "note": "the VFX resource budget read (count limit and state byte)"
@@ -165,7 +165,7 @@
       ],
       "evidence": [
         "native/services/vfx/cook/pack.cpp:514",
-        "native/services/vfx/boot.cpp:891",
+        "native/services/vfx/boot.cpp:892",
         "native/services/vfx/shaders/test/test_decal.py:1"
       ],
       "confidence": "guess",
@@ -313,10 +313,10 @@
         "Vfx.MoveAvailable"
       ],
       "evidence": [
-        "sigdb/symbols/client.d/vfx.json:304",
-        "native/services/vfx/game.cpp:586-589",
-        "native/services/vfx/core.cpp:493-499",
-        "native/services/vfx/core.cpp:986-1006"
+        "sigdb/symbols/client.d/vfx.json:310",
+        "native/services/vfx/game.cpp:672-675",
+        "native/services/vfx/core.cpp:504-510",
+        "native/services/vfx/core.cpp:1059-1079"
       ],
       "note": "Pattern from Radiance 1.2.0 (Greeneye0, MIT; its FxMove). Only Kiln's own instances, read from the FxController entry of a live play (vfx.play's lookup), are moved; a stale handle is a no-op in the game."
     },
@@ -408,7 +408,7 @@
       "evidence": [
         "native/services/vfx/surface.cpp:29",
         "native/services/vfx/surface.cpp:163",
-        "native/services/vfx/boot.cpp:1327",
+        "native/services/vfx/boot.cpp:1328",
         "native/services/vfx/surface.cpp:241",
         "native/services/vfx/tests/test_surface_state.cpp:1",
         "managed/services/Kiln.Vfx/VfxCapabilities.cs:31",
@@ -508,7 +508,7 @@
       ],
       "evidence": [
         "native/services/vfx/data_store_hook.cpp:94",
-        "docs/re/vfx.md:1042"
+        "docs/re/vfx.md:1065"
       ],
       "note": "Only when mods bring effects. The allocator gets the bigger size only when the buffer got it. A size the device refuses is asked for once more at the game's own."
     },
@@ -527,7 +527,7 @@
       },
       "evidence": [
         "native/services/vfx/game.cpp:487",
-        "docs/re/vfx.md:1042"
+        "docs/re/vfx.md:1065"
       ],
       "note": "plain guarded reads of the store's numbers for kiln.log's lines"
     }
