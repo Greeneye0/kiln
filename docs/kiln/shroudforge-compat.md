@@ -98,10 +98,14 @@ the system item(s) in mixed runs so mod/modpack/schematic/uninstall/maintenance 
 unowned queued system/installer entries and orphaned staged files when no worker runs, and writing one atomic localized
 warning notice into `state.json` `events` (preserving damaged or locked `state.json`) so the unchanged standalone
 `shroudforge.exe` window tells the player Kiln keeps ShroudForge up to date (`c5d91bf1`, `6bd66fdf`, KR-2QZ6).
-The `pass-ahead` lane pins `2ad65aab` (branch `kiln-pass-ahead`, on `6bd66fdf`): adds deterministic resource-id commit
-order (`57e66dc1`) and optional C exports `shroudforge_prepare_ahead` (runs the exact startup asset pass outside the
+The `pass-ahead` lane pins `71b74c42` (branch `kiln-pass-ahead`, on `6bd66fdf`): adds deterministic resource-id commit
+order (`57e66dc1`), optional C exports `shroudforge_prepare_ahead` (runs the exact startup asset pass outside the
 game for client or server with cooperative cancellation, busy checks, hosted migrations only, and failure recovery) and
-`shroudforge_set_pass_progress` (live per-mod `n of m` progress callback for `shroudforge_prepare_startup`, `2ad65aab`).
+`shroudforge_set_pass_progress` (live per-mod `n of m` progress callback for `shroudforge_prepare_startup`, `2ad65aab`),
+and stage/state cleanup on cooperative cancel so `state.json` never stays on `preparing` (`71b74c42`). On real client
+and server archives, `.kfc_resources` and `.dat` files are byte-identical to a normal start and `.kfc` is semantically
+identical (upstream `kfc-parser` varies `.kfc` hash-map layout between runs of normal start as well; `prepared_stamp`
+binds to the pass's `.kfc` so the next start reuses it unchanged).
 
 ## 1. How ShroudForge loads (source facts)
 
