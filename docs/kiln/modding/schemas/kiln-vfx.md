@@ -43,6 +43,7 @@ One flat image on what lies under the effect. Its top is along the effect's forw
 | `depth` | number |  | Metres it reaches above and below its plane. Default: half its longer side, at least 0.25. |
 | `fadeIn` | number |  | Seconds. Default 0. min 0 max 86400 |
 | `fadeOut` | number |  | Seconds, at the end of the lifetime or after the effect stops. Default 0. min 0 max 86400 |
+| `flattenGrass` | number |  | How far the grass under the painted part of the image goes down: 0 leaves it, 1, the default, clears it, as under the game's own boss decals. min 0 max 1 |
 | `length` | number |  | Metres from bottom to top. Default: size. |
 | `lifetime` | number |  | Seconds, fadeOut included. 0, the default: as long as the effect. min 0 max 86400 |
 | `maxSlope` | number |  | Degrees: how steep a surface may be before nothing is painted on it. Default 66; 180: every side. min 5 max 180 |
