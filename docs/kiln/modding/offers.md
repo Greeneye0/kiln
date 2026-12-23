@@ -51,7 +51,8 @@ All calls run on the tick thread, on a server.
 
 ## Rules
 
-- The prompt appears a step or two after `Add`; `Status` turns from `Pending` to `Active` then.
+- The prompt appears a step or two after `Add` when a player is within `RangeMeters`, also when nobody moves; `Status`
+  turns from `Pending` to `Active` then. If the entity already had a `CheckPlayerInRange`, its own distance decides.
 - One offer per entity. Refused: players, entities with the game's own offer (chests, benches, beds), entities
   with another mod's offer, and a different offer from you on the same entity (remove it first).
 - Kiln adds `InteractionOfferRuntime`, `ClientInteractionOffer` and `CheckPlayerInRange`, and removes only the
