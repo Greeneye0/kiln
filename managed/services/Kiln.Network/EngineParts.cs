@@ -29,15 +29,18 @@ internal static partial class NetEngine
     private static void SendOffer(NetPeer p, HandshakeParts.Outgoing o) =>
         SendFrame(p.Id, HandshakeParts.Encode(new HandshakeParts.Offer(o.What, o.Id, (uint)o.Whole.Length, o.Short is not null)), p);
 
-    // A join's two ways (the HELLO, then the WELCOME) share one deadline; each update of a joined peer has its own.
+    // For the server a join's two ways (the HELLO, then the WELCOME) and everything offered again share one deadline; each update of a
+    // joined peer has its own.
     private static void StartDeadline(NetPeer p, DateTime now)
     {
-        if (p.State == NetPeerState.Connecting)
+        var parts = p.Parts;
+        if (p.State != NetPeerState.Connecting) parts.Deadline = now + PartsTimeout;
+        else if (p.IsServer) parts.Deadline ??= now + PartsTimeout;
+        else
         {
-            p.Parts.Deadline ??= now + PartsTimeout;
-            p.Parts.JoinDeadline ??= p.Parts.Deadline;  // once a connection: offering again buys no more time
+            parts.JoinDeadline ??= now + PartsTimeout;  // once a connection: offering again buys no more time
+            parts.Deadline = now < parts.JoinDeadline ? parts.JoinDeadline : now + PartsTimeout;
         }
-        else p.Parts.Deadline = now + PartsTimeout;
     }
 
     private static void SendPull(NetPeer p, HandshakeParts.Incoming i, DateTime now)
