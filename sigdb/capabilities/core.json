@@ -1795,7 +1795,7 @@
       "evidence": [
         "native/core/abi/services/kiln_gate.h:1-12",
         "native/core/abi/services/kiln_gate.h:85",
-        "native/core/src/services/gate_service.cpp:179"
+        "native/core/src/services/gate_service.cpp:180"
       ],
       "confidence": "guess",
       "note": "the one read and write path to game data: every write goes through a service's binder (kiln.internal.gate), whose own rows carry the layouts; highest class of what binders may write (the layouts entry names one binder's for the checker; the per-binder detail is in kiln.internal.world.aitarget, kiln.internal.players.gate and the others)"
