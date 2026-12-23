@@ -24,7 +24,7 @@ pull() { rsync -a -e "$rsh" "$@"; }
 # build has no finished folder of COMMIT there, or when TO is not, byte for byte, the folder the build stamped.
 fetch_folder() {
   local vm_out=$1 vm_work=$2 commit=$3 to=$4 dir=$5 want
-  rm -rf -- "$dir/stamps"   # an earlier run's would tell of an earlier folder
+  mkdir -p -- "$dir" && rm -rf -- "$dir/stamps"   # an earlier run's would tell of an earlier folder
   pull "$host:$vm_work/stamps/" "$dir/stamps/" || { echo "remote-build: no stamps from the machine" >&2; return 1; }
   [[ $(python3 -I "$lib/resume.py" get --work "$dir" --stage folder commit) == "$commit" ]] \
     || { echo "remote-build: the machine has no finished release folder of $commit" >&2; return 1; }
