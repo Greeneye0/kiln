@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: MIT
+// Since 0.2.0-dev.33.28 a cook names one .blob file for the looks of one mesh. A package without assets/cooked is cooked on each
+// player's machine, by any Kiln from the mod's minimum on, and an older cook writes one blob per model: KilnPack packs the manifest
+// the way every cook agrees with.
+using System.IO.Compression;
+using System.Text.Json.Nodes;
+using Xunit;
+
+namespace Kiln.SdkTests;
+
+public sealed class CookMeshPackingTests : IDisposable
+{
+    private readonly string _root = Directory.CreateTempSubdirectory("kiln-mesh-pack-").FullName;
+
+    public void Dispose() => Directory.Delete(_root, true);
+
+    private void Write(string file, string text)
+    {
+        var path = Path.Combine(_root, file);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+    }
+
+    private Dictionary<string, string> Pack(string exclude)
+    {
+        foreach (var name in new[] { "Kiln.Api", "Kiln.Sdk" })
+            Write($"managed/{name}/{name}.csproj",
+                """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>""");
+        Write("mod/Mod.csproj", $"""
+            <Project>
+              <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <AssemblyName>PackStub</AssemblyName>
+                <KilnRepoMode>true</KilnRepoMode>
+                <KilnRepoRoot>{_root}/</KilnRepoRoot>
+                <KilnModApiVersion>0.2</KilnModApiVersion>
+                <KilnWrites>false</KilnWrites>
+                <KilnPrograms>false</KilnPrograms>
+                <KilnPackExclude>{exclude}</KilnPackExclude>
+              </PropertyGroup>
+              <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+              <Import Project="{Path.Combine(AppContext.BaseDirectory, "Kiln.Mod.targets")}" />
+              <Target Name="KilnManifest">
+                <PropertyGroup>
+                  <KilnResolvedModId>pack-stub</KilnResolvedModId>
+                  <KilnResolvedModVersion>1.2.3</KilnResolvedModVersion>
+                </PropertyGroup>
+              </Target>
+            </Project>
+            """);
+        var (code, output) = StubMsBuild.Run(Path.Combine(_root, "mod", "Mod.csproj"), "-restore", "-t:KilnPack",
+            $"-p:_KilnTasksDir={AppContext.BaseDirectory}");
+        Assert.True(code == 0, output);
+        using var zip = ZipFile.OpenRead(Assert.Single(Directory.GetFiles(_root, "*.kiln", SearchOption.AllDirectories)));
+        var files = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var e in zip.Entries)
+        {
+            using var reader = new StreamReader(e.Open());
+            files[e.FullName.Replace('\\', '/')] = reader.ReadToEnd();
+        }
+        return files;
+    }
+
+    // two looks of one mesh (a, b), a model with its own (c), an entry that is no model, and a model a script pointed at another's blob
+    private const string Shared = """
+        { "format": 1, "entries": [
+          { "kind": "icon", "guid": "0a", "file": "cooked/icon.png" },
+          { "kind": "blob", "file": "cooked/a.blob" },
+          { "kind": "resource", "guid": "a", "type": "keen::RenderModel", "part": 0, "file": "cooked/a.bin", "mode": "new", "patch": [ { "offset": 4, "blob": "cooked/a.blob" } ] },
+          { "kind": "resource", "guid": "b", "type": "keen::RenderModel", "part": 0, "file": "cooked/b.bin", "mode": "new", "patch": [ { "offset": 4, "blob": "cooked/a.blob" } ] },
+          { "kind": "blob", "file": "cooked/c.blob" },
+          { "kind": "resource", "guid": "c", "type": "keen::RenderModel", "part": 0, "file": "cooked/c.bin", "mode": "new", "patch": [ { "offset": 4, "blob": "cooked/c.blob" } ] },
+          { "kind": "resource", "guid": "d", "type": "keen::Other", "part": 0, "file": "data/d.bin", "mode": "new", "patch": [ { "offset": 0, "blob": "data/shared.blob" } ] }
+        ] }
+        """;
+
+    private void Mod()
+    {
+        Write("mod/assets/assets.json", Shared);
+        foreach (var f in new[] { "a.bin", "a.blob", "b.bin", "c.bin", "c.blob" }) Write($"mod/assets/cooked/{f}", f);
+        Write("mod/assets/data/shared.blob", "s");
+        Write("mod/assets/data/d.bin", "d");
+    }
+
+    [Fact]
+    public void A_package_the_player_cooks_names_a_blob_per_model()
+    {
+        Mod();
+        var files = Pack("assets/cooked/**");
+        Assert.DoesNotContain("assets/cooked/a.blob", files.Keys);
+        var entries = JsonNode.Parse(files["assets/assets.json"])!["entries"]!.AsArray();
+        var lines = entries.Select(e => $"{(string?)e!["kind"]} {(string?)e["file"]} {(string?)e["patch"]?[0]?["blob"]}".Trim()).ToArray();
+        Assert.Equal(new[]
+        {
+            "icon cooked/icon.png",
+            "blob cooked/a.blob",
+            "resource cooked/a.bin cooked/a.blob",
+            "blob cooked/b.blob",
+            "resource cooked/b.bin cooked/b.blob",
+            "blob cooked/c.blob",
+            "resource cooked/c.bin cooked/c.blob",
+            "resource data/d.bin data/shared.blob",  // not a cooked model's: the author's own
+        }, lines);
+        Assert.Equal(Shared, File.ReadAllText(Path.Combine(_root, "mod/assets/assets.json")));
+    }
+
+    [Fact]
+    public void A_package_that_ships_its_cooked_files_keeps_one_blob_for_the_looks()
+    {
+        Mod();
+        var files = Pack("art/**");
+        Assert.Equal(Shared, files["assets/assets.json"]);
+        Assert.Contains("assets/cooked/a.blob", files.Keys);
+        Assert.DoesNotContain("assets/cooked/b.blob", files.Keys);
+    }
+}

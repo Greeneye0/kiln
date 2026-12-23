@@ -24,7 +24,8 @@ import dirhash  # noqa: E402  (the reference of kdh1 and of a mod's identity)
 import fakegame as F  # noqa: E402
 from cook import recipe as R  # noqa: E402
 
-SKIPPED_FILES = {"cooked/a.bin", "cooked/a.blob", "cooked/b.bin", "cooked/b.blob", "cooked/c.bin", "cooked/c.blob"}
+# what the manifest names of the models' files: b and c are looks of a's mesh, so their entries name a.blob (cook/shared.py)
+SKIPPED_FILES = {"cooked/a.bin", "cooked/a.blob", "cooked/b.bin", "cooked/c.bin"}
 
 
 def marked_by_dev26(manifest_text):

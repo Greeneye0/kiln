@@ -147,6 +147,9 @@ files, and outside one folder nothing differs.
   player's game compares it with leave `assets/cooked` out (the mod's identity,
   [launcher/contracts.md](../launcher/contracts.md) 5.11). A server's cook makes no models and its report names the
   server's files; neither makes it another mod.
+- **The reports name nothing of your computer** (since 0.2.0-dev.33.28): files by their path in the mod, the game as
+  `<game>`, a home folder as `~`. A mod that ships its cooked files ships the reports with them. `kiln pack` takes the
+  folders out of a report an older cook wrote, so nothing has to be cooked again for it.
 - **`"out"` is `assets/cooked` or a folder in it.** `"cooked"` in `assets/cook.json`, `"../assets/cooked/impact"` in
   `impact/cook.json`. Every cook tool refuses another place and says what to change:
   `"out": "built" is …, outside the mod's assets/cooked folder (…). A cook writes only there …`. The same check
@@ -167,6 +170,13 @@ files, and outside one folder nothing differs.
   machine changes your mod, and a machine that has not cooked yet has the same mod as one that has. A mod that ships
   without them still cooks to the same files everywhere, but an uncooked copy of it is another mod than a cooked one.
 - A manifest a hand wrote is left as it is: a cook that finds every entry there does not write the file again.
+- **Looks of one mesh are stored once** (since 0.2.0-dev.33.28). Model steps with the same glTF files (`gltf` and
+  `lods`), `skeleton` and `attach` make the same `.blob`, whatever their materials, so the cook writes it once and each
+  model's entry in `assets.json` names that one file. Twenty coats or armour mixes of a creature add one small `.bin`
+  each. There is nothing to write in the recipe. Where a package leaves the cooked files out, `kiln pack` gives each
+  model its own file name again, so that every player's cook agrees with the manifest. A manifest that already names a
+  copy per model is left as it is: to have it written the shared way, take the models' entries out of `assets.json` and
+  cook once; the cook deletes the copies nothing names any more.
 
 What happens after a game update: the cooked bytes change (cook again), `assets/assets.json` does not, unless the update
 changes which files a step makes. That is the one case a cook adds entries on a player's machine: a clip taken from one of
