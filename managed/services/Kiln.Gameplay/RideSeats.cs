@@ -9,7 +9,7 @@ namespace Kiln;
 [TickThreadOnly]
 public static class RideSeats
 {
-    private static readonly RideSeatCoordinator Seats = new();
+    private static readonly RideSeatCoordinator Seats = new(line => Backend.Current.Log(0, LogLevel.Info, line));
     private static readonly Dictionary<ModContext, Func<string?>> Owners = [];
     private static IDisposable? _tick;
     private static int _tickGeneration = -1;
@@ -253,7 +253,8 @@ public static class RideSeats
     [RequiresCapability(LandingCapability)]
     public static LandingCheck Land(RideSessionId ride) => LandRide(ride, default);
 
-    /// <summary>Lands at a chosen place or at a run. Since 0.2.0-dev.33.28.</summary>
+    /// <summary>Lands at a chosen place, at a run, or right where the creature is (<see cref="LandingStyle.Drop"/>, without any
+    /// check). The rider stays seated. Since 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     [RequiresCapability(LandingCapability)]
     public static LandingCheck Land(RideSessionId ride, FlightLanding landing) => LandRide(ride, landing);
@@ -636,6 +637,7 @@ public static class RideSeats
     private sealed class LiveRide : IRideBinding
     {
         private const PlayerActions RequiredActions = PlayerActions.Movement | PlayerActions.Glider;
+        private const string FlightLost = "the flight lost the creature";  // kiln.log has the flight's own line before this one
         private const PlayerInputFields RequiredFlightInputs = PlayerInputFields.Move | PlayerInputFields.Jump | PlayerInputFields.Sneak;
         private readonly ModContext _owner;
         private readonly RideSeat _seat;
@@ -788,20 +790,30 @@ public static class RideSeats
             return start.Handle is { } handle ? new AttachmentBinding(this, handle) : null;
         }
 
+        public string? Cause { get; private set; }
+
+        private RideReason Because(RideReason reason, string cause)
+        {
+            Cause = cause;
+            return reason;
+        }
+
         public RideReason Drive(double seconds)
         {
             if (CurrentAuthority() is not { CanDrive: true } authority || authority.TransitionSequence == 0)
-                return RideReason.AuthorityLost;
+                return Because(RideReason.AuthorityLost, "its control lease no longer drives");
             if (_seat.Flight is null)
             {
                 if (_groundTransitionSequence == 0) _groundTransitionSequence = authority.TransitionSequence;
-                else if (authority.TransitionSequence != _groundTransitionSequence) return RideReason.AuthorityLost;
+                else if (authority.TransitionSequence != _groundTransitionSequence)
+                    return Because(RideReason.AuthorityLost, "its control lease changed hands");
             }
             // The seat follows the flight of its own lease, whoever started it. A ride that never flew needs no reading.
             var reading = _api.ReadFlight(authority);
             var lost = RideReason.None;
             if (_seat.Flight is not null || InTheAir(authority, reading, out lost)) return Fly(authority, reading, seconds);
-            if (lost != RideReason.None) return lost;
+            if (lost != RideReason.None)
+                return Because(lost, lost == RideReason.AuthorityLost ? FlightLost : "the flight can't be asked any more");
             _phase = reading.Step != 0 ? reading.Phase : FlightPhase.Grounded;
             if (_flight is { } landed)
             {
@@ -855,8 +867,8 @@ public static class RideSeats
             return result switch
             {
                 GroundDriveResult.Queued => RideReason.None,
-                GroundDriveResult.NoAuthority => RideReason.AuthorityLost,
-                _ => RideReason.Unavailable,
+                GroundDriveResult.NoAuthority => Because(RideReason.AuthorityLost, "the ground steering said NoAuthority"),
+                _ => Because(RideReason.Unavailable, $"the ground steering said {result}"),
             };
         }
 
@@ -900,7 +912,9 @@ public static class RideSeats
             }
             var reason = flight.Drive(authority, PlayerStates.InputOf(_input), seconds, reading, _drive);
             _phase = reading.Step != 0 ? reading.Phase : flight.Phase;
-            return reason;
+            if (reason == RideReason.None) return reason;
+            return Because(reason, _phase == FlightPhase.LostAuthority ? FlightLost
+                : $"the flight is {_phase} and took no order (reading: {reading.Result})");
         }
 
         // The ground steering takes the creature as it stands: its facing, its place, and only new presses.

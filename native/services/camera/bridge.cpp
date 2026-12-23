@@ -140,7 +140,7 @@ RemoteBackend* g_self = nullptr;
 
 // the recipient client's local rows the bridge reports per player (its handshake's parts); LOCAL_AIM: AimToo there
 constexpr uint64_t kLocalParts = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE |
-                                 KILN_CAMERA_CAP_LOCAL_AIM;
+                                 KILN_CAMERA_CAP_LOCAL_AIM | KILN_CAMERA_CAP_LOCAL_CLOSER;
 }  // namespace
 
 RemoteBackend::RemoteBackend(Core* core) : core_(core) {

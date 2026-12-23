@@ -67,6 +67,8 @@ await Teleport.ToSpawnPoint(player, flameAltar);    // a landing pad of a Player
 - Since dev.33, where `world.entity_incarnation` covers the server world, a teleport is bound to the entity (and the
   spawn point of `ToSpawnPoint`) it was submitted for. If another body takes over that ID before the move or the
   watchdog removal, it fails with "entity or spawn point identity unavailable or changed" and the new body is untouched.
+- A player on a [ride seat](ride-seats.md#getting-off) gets off it and arrives (since 0.2.0-dev.33.28). Before, the seat
+  put them back in the same step and the result was `Moved` with `OffTarget`.
 - When the mod unloads, its pending teleports are cancelled (the move may still happen; the task is cancelled).
 - FindGround corrects only about ±10 m vertically; otherwise the entity lands on the raw target (`RawTarget`). Enemies
   moved far from every player are despawned by the game within a second (EMF); villagers are fine.

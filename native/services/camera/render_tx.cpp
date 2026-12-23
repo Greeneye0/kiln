@@ -32,8 +32,13 @@ void fill_invalid_poses(SampleSet& fresh, const SampleBoard& board, uint32_t epo
     }
 }
 
+// The copy a view may follow in this frame: of this world, and never older than 250 ms. Null: none.
+const Sample* usable_sample(const Sample* t, uint32_t epoch, int64_t now) {
+    return t && t->state == kSamplePresent && t->epoch == epoch && now >= t->ns && now - t->ns <= kSampleValidNs ? t : nullptr;
+}
+
 constexpr uint64_t kLocalBits = KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE |
-                                 KILN_CAMERA_CAP_LOCAL_AIM;
+                                KILN_CAMERA_CAP_LOCAL_AIM | KILN_CAMERA_CAP_LOCAL_CLOSER;
 constexpr uint32_t kGraveyardMax = 64;
 
 }  // namespace
@@ -47,6 +52,8 @@ uint64_t LocalBackend::caps() const {
     if (!aim_ || !aim_->available()) bits &= ~static_cast<uint64_t>(KILN_CAMERA_CAP_LOCAL_AIM);  // no input path to carry it
     const uint32_t fe = sample_fault_epoch_.load(std::memory_order_acquire);
     if (fe && fe == frames_->epoch()) bits &= ~KILN_CAMERA_CAP_LOCAL_PROFILE;
+    // staying clear of rock is a part of the follow profile
+    if (closer_faulted() || !(bits & KILN_CAMERA_CAP_LOCAL_PROFILE)) bits &= ~KILN_CAMERA_CAP_LOCAL_CLOSER;
     return bits;
 }
 
@@ -488,8 +495,16 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
                                           Output* out, uint32_t* code, uint32_t* end_reason) {
     const KilnCameraRequest& q = p.request.req;
     const bool shown = p.first_ns.load(std::memory_order_acquire) != 0;
+    // the view of the last frame, moved on to this one with the target it was drawn for
+    const auto last_view = [&] {
+        View v = last_out_;
+        Hold h = last_hold_;
+        carry(&v, &h, usable_sample(h.entity ? samples.find(h.entity) : nullptr, p.epoch, now));
+        return v;
+    };
     Run r = run;
-    if (r.gen != p.gen) {
+    const bool first = r.gen != p.gen;
+    if (first) {
         // its first frame: blend in from what was on screen (the natural view on a fresh apply)
         r = Run{};
         r.gen = p.gen;
@@ -497,7 +512,8 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
         r.follow = p.follow();
         r.mode = q.profile.rotation_mode;
         r.commit_ns = now;
-        r.from = natural_had_override ? last_out_ : natural;
+        r.from = !natural_had_override ? natural : r.follow ? last_view() : last_out_;
+        r.from_held = natural_had_override ? last_held_ : 0;
         // a Preserve update of the same lease with the same target and rotation mode keeps the heading it had
         if (p.update && !p.restart && run_active_.lease == p.lease && run_active_.follow == r.follow && run_active_.mode == r.mode) r.heading = run_active_.heading;
     }
@@ -507,15 +523,32 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
 
     out->pose = p.pose();
     out->fov = p.lens();
+    out->hold = {};
+    out->closer = {};
+    out->held = 0;
     const int64_t release = p.release_ns.load(std::memory_order_acquire);
     // an expired lease is skipped before anything else: the stock view wins and the client Pre reports it
     if (!release && elapsed >= q.duration_ms) return Eval::Nothing;
     if (release) {
         // End: the last shown view out to the fresh natural one; no new synthetic motion
+        bool began = false;
         if (!r.releasing) {
             r.releasing = true;
             r.release_start_ns = now;
-            r.release_from = natural_had_override ? last_out_ : natural;
+            r.release_from = natural_had_override ? last_view() : natural;
+            r.release_held = natural_had_override ? last_held_ : 0;
+            began = true;
+        }
+        if (r.follow && !p.adrift.load(std::memory_order_acquire)) {
+            const Sample* t = usable_sample(samples.find(q.profile.follow_entity), p.epoch, now);
+            if (t && !r.release_hold.entity) r.release_hold = hold_on(*t);
+            carry(&r.release_from, &r.release_hold, t);
+            if (t) out->hold = r.release_hold, out->closer = closer_.turn(q, t->entity, sample_position(*t), nullptr, nullptr, natural_had_override, now);
+            else {
+                // gone: the view it leaves stays where it is, as near as rock held it in the last frame
+                p.adrift.store(true, std::memory_order_release);
+                if (!began) r.release_from.position = r.release_left, r.release_held += r.release_left_held, r.release_moved = {};
+            }
         }
         const double w = q.blend_out_ms ? smoothstep(static_cast<double>(now - r.release_start_ns) / 1e6 / q.blend_out_ms) : 1.0;
         if (w >= 1.0) {
@@ -523,7 +556,15 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             run = r;
             return Eval::Nothing;
         }
-        out->view = mix(r.release_from, natural, w);
+        // the view it leaves moves with its target: it stays clear of rock on the way too (the game's own does by itself)
+        View left = r.release_from;
+        // and moves with its turning point when that meets rock on the way
+        if (out->closer.on && began) r.release_shift = out->closer.state.shift;
+        if (out->closer.on) r.release_moved = out->closer.state.shift - r.release_shift;
+        left.position = closer_.keep(&out->closer, left.position + r.release_moved, began);
+        r.release_left = left.position, r.release_left_held = out->closer.state.held;
+        out->view = mix(left, natural, w);
+        out->held = (r.release_held + out->closer.state.held) * (1 - w);
     } else {
         View a = natural;
         if (q.parts & KILN_CAMERA_PATH) {
@@ -536,28 +577,41 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
             // the target's copy from the newest client Pre or render-path refresh, never older than 250 ms (the one
             // position that depends on a sample: a stale copy would freeze the view on a target that moves on)
             const Sample* t = samples.find(q.profile.follow_entity);
-            const bool usable = t && t->state == kSamplePresent && t->epoch == p.epoch && now >= t->ns && now - t->ns <= kSampleValidNs;
-            if (!usable) {
+            if (!usable_sample(t, p.epoch, now)) {
                 if (!shown) return Eval::Nothing;  // not yet: the client Pre refuses a target that is not there
                 const bool gone = t && t->state == kSampleAbsent && t->epoch == p.epoch;
                 *end_reason = gone ? KILN_CAMERA_END_TARGET_LOST : KILN_CAMERA_END_SAFETY_REJECTED;
                 *code = gone ? KILN_CAMERA_REASON_TARGET_UNAVAILABLE : KILN_CAMERA_REASON_NONE;
                 return Eval::Ended;
             }
-            const Vec3 pt{t->position[0], t->position[1], t->position[2]};
+            const Vec3 pt = sample_position(*t);
             const Quat qt{t->rotation[0], t->rotation[1], t->rotation[2], t->rotation[3]};
             if (profile_view(q.profile, pt, qt, natural.rotation, &r.heading, &a.position, &a.rotation) != ProfileResult::Ok) {
                 *code = KILN_CAMERA_REASON_TARGET_UNAVAILABLE;  // straight up or down, and no heading yet
                 return Eval::Refused;
             }
+            // out of rock: first the point the camera turns around, and the camera with it
+            const Vec3 pivot = a.position + rotate(a.rotation, {0, 0, 1}) * static_cast<double>(q.profile.distance);
+            out->closer = closer_.turn(q, t->entity, pt, &pivot, &a.position, natural_had_override, now);
+            if (first) r.opens = q.blend_in_ms && out->closer.fresh;
+            a.position = a.position + out->closer.state.shift;
+            if (!r.from_hold.entity) r.from_hold = hold_on(*t);
+            carry(&r.from, &r.from_hold, t);
+            out->hold = r.from_hold;
         }
         if (q.parts & KILN_CAMERA_SHAKE) {
             // after the path, the profile or the game's pose; Q stays
             a.position = a.position + rotate(a.rotation, shake_offset(q.shake, elapsed, q.duration_ms));
         }
         if (q.lens_source == KILN_CAMERA_LENS_CONSTANT) a.fov = radians(q.fov_y_degrees);
-        const View in = mix(r.from, a, blend_in_weight(static_cast<double>(now - r.commit_ns) / 1e6, q.blend_in_ms));
-        out->view = mix(in, natural, blend_out_weight(elapsed, q.duration_ms, q.blend_out_ms));
+        const double in_w = blend_in_weight(static_cast<double>(now - r.commit_ns) / 1e6, q.blend_in_ms);
+        const double out_w = blend_out_weight(elapsed, q.duration_ms, q.blend_out_ms);
+        View in = mix(r.from, a, in_w);
+        // then the way from there to the camera. The game's own view keeps clear by itself.
+        const bool opens = r.opens && now - r.commit_ns < static_cast<int64_t>(q.closer.in_ms) * 1'000'000;
+        in.position = closer_.keep(&out->closer, in.position, first && q.blend_in_ms, opens);
+        out->view = mix(in, natural, out_w);
+        out->held = (r.from_held * (1 - in_w) + out->closer.state.held) * (1 - out_w);
     }
     if (!out->pose) out->view.position = natural.position, out->view.rotation = natural.rotation;
     if (!out->fov) out->view.fov = natural.fov;
@@ -675,6 +729,10 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
     const auto cap_ready = [&](const Plan& p) {
         return !p.follow() || p.release_ns.load(std::memory_order_acquire) != 0 || (live_caps & KILN_CAMERA_CAP_LOCAL_PROFILE) != 0;
     };
+    const auto stays_clear = [&](const std::shared_ptr<Plan>& p) {
+        return p && p->request.req.profile.collision_policy == KILN_CAMERA_COLLISION_CLOSER && p->usable(epoch);
+    };
+    closer_.begin(can_write && (live_caps & KILN_CAMERA_CAP_LOCAL_CLOSER) && (stays_clear(r_staged_) || stays_clear(r_active_)), epoch, now);
     Output out;
     Plan* shown = nullptr;
     if (can_write) {
@@ -734,6 +792,7 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
 
     Frames::Expected ex;
     ex.gen = shown->gen;
+    ex.held = static_cast<float>(out.held);
     if (out.pose) {
         EnginePose w = np;  // the scale and what follows the 52 value bytes stay the game's
         Quat q = out.view.rotation;
@@ -774,7 +833,10 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
     }
     frames_->expect(selection, ex);
     last_out_ = out.view;
+    last_hold_ = out.hold;
+    last_held_ = out.held;
     last_overridden_ = true;
+    closer_.shown(out.closer);
 }
 
 }  // namespace kcam

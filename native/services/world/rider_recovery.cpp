@@ -5,6 +5,7 @@
 #include "rider_fall_internal.h"
 #include "rider_recovery_destinations.h"
 #include "rider_recovery_drill.h"
+#include "rider_rock_check.h"
 #include "../../core/src/entity_stamp.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_labbot.h"
@@ -177,6 +178,18 @@ bool now(KilnTickInfo& tick) {
 
 bool edge() { return g_api->on_tick_thread() && !in_program(); }
 
+bool in_care(KilnEntity rider) { return recovery.in_care(rider); }
+
+// The game's check that starts its emergency teleport stays unhooked. Its row says whether the signature was found: if it
+// says so and the hook doesn't hold all the same, it is lowered.
+void rock_check_missing(const char* text) {
+    KW_W("%s", text);
+    const auto* caps = table<KilnCapsApi>(KILN_CAPS_SERVICE, KILN_CAPS_VERSION);
+    if (caps && caps->report && g_api->feature(ks(rock_check::kRow)))
+        caps->report(g_owner, ks(rock_check::kRow), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED,
+                     ks("the check could not be hooked"));
+}
+
 KilnResult KILN_CALL begin(KilnOwner, KilnHandle relation, const KilnAttachmentRequest* req, KilnHandle* result) {
     if (!req || !result || req->size < sizeof *req) return KILN_ERR_INVALID_ARGUMENT;
     *result = 0;
@@ -186,7 +199,9 @@ KilnResult KILN_CALL begin(KilnOwner, KilnHandle relation, const KilnAttachmentR
     auto game = frame(rider_recovery_admission());
     if (!providers_present(game, last_clock) || !game.destinations->seat(req)) return KILN_ERR_UNAVAILABLE;
     *result = recovery.begin(of(req->child), relation, game, seat_of(*req));
-    return *result ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    if (!*result) return KILN_ERR_UNAVAILABLE;
+    rock_check::arm(g_owner, {&g_world, L.world_storage, L.storage_kind, &in_care}, &rock_check_missing);
+    return KILN_OK;
 }
 
 bool KILN_CALL valid(KilnHandle token) { return recovery.worker_valid(token); }
@@ -213,10 +228,11 @@ void voluntary_refused(uint32_t rider, const char* why) {
     KW_I("rider recovery: rider %u voluntary exit refused: %s", rider, why);
 }
 
-// The exit a mod chose through kiln.attachments end_as: the player gets off, as with VOLUNTARY, and LetGo keeps no hold.
+// The exit a mod chose through kiln.attachments end_as, or a teleport: the player gets off, as with VOLUNTARY, and LetGo
+// keeps no hold.
 KilnResult KILN_CALL prepare_exit(KilnHandle token, uint32_t exit) {
     if (!edge()) return KILN_ERR_WRONG_THREAD;
-    if (exit > KILN_ATTACH_EXIT_LET_GO) return KILN_ERR_INVALID_ARGUMENT;
+    if (exit > KILN_ATTACH_EXIT_LET_GO && exit != KILN_ATTACH_EXIT_TELEPORTED) return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t rider = recovery.rider_of(token);
     KilnTickInfo tick{};
     auto game = frame();

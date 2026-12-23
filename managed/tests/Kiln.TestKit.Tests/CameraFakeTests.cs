@@ -46,10 +46,10 @@ public sealed unsafe class CameraFakeTests
     [Fact]
     public void TheTableIsTheHeadersV1()
     {
-        Assert.Equal(128, sizeof(CameraAbi.Request));
+        Assert.Equal(144, sizeof(CameraAbi.Request));
         Assert.Equal(72, sizeof(CameraAbi.Result));
         Assert.Equal(72, sizeof(CameraAbi.Change));
-        Assert.Equal(184, sizeof(CameraAbi.LeaseInfo));
+        Assert.Equal(200, sizeof(CameraAbi.LeaseInfo));
         Assert.Equal(104, sizeof(CameraAbi.Table));   // v1's 88 bytes and the lease read of 1.0 (the version stays 1)
         Assert.True(T != null);
         Assert.Equal((uint)sizeof(CameraAbi.Table), ((uint*)T)[0]);  // header: size, version
@@ -301,7 +301,7 @@ public sealed unsafe class CameraFakeTests
             Assert.Equal(FakeTables.Ok, T->Capabilities(CameraAbi.ServerMode, 7, mask));
             Assert.Equal(1ul, *mask);
             Assert.Equal(FakeTables.Ok, T->Capabilities(CameraAbi.Local, 0, mask));
-            Assert.Equal(2ul | 4 | 8 | 16 | CameraAbi.CapLocalAim, *mask);   // the four parts and camera.local_aim (AimToo)
+            Assert.Equal(2ul | 4 | 8 | 16 | CameraAbi.CapLocalAim | CameraAbi.LocalCloser, *mask);   // the four parts, camera.local_aim (AimToo) and camera.local_closer
             kiln.Capabilities.Override(CameraFake.ModeRow, false, "switched off by the test");
             Assert.Equal(FakeTables.Ok, T->Capabilities(CameraAbi.ServerMode, 7, mask));
             Assert.Equal(0ul, *mask);

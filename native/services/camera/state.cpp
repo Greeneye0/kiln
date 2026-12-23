@@ -50,9 +50,13 @@ uint32_t scope_of(uint32_t endpoint) { return endpoint == KILN_CAMERA_SERVER_MOD
 constexpr const char* kModeAimToo = "a stock mode lock already moves the game's own camera and aim: use StockMode";
 
 bool validate(const KilnCameraRequest* r, Stored* out) {
-    if (!r || !out || r->size < sizeof(KilnCameraRequest)) return false;
-    KilnCameraRequest q;
-    std::memcpy(&q, r, sizeof q);  // read once: the caller's memory may change under us
+    if (!r || !out) return false;
+    KilnCameraRequest q{};
+    // a caller older than a field does not say it
+    q.closer = KilnCameraCloser{KILN_CAMERA_CLOSER_BALL_METRES, KILN_CAMERA_CLOSER_LEAST_METRES, KILN_CAMERA_CLOSER_IN_MS, KILN_CAMERA_CLOSER_OUT_MS};
+    const size_t size = r->size;
+    if (size < KILN_CAMERA_REQUEST_V1_BYTES) return false;
+    std::memcpy(&q, r, size < sizeof q ? size : sizeof q);  // read once: the caller's memory may change under us
     if (!q.parts || (q.parts & ~kKnownParts)) return false;
     if (q.endpoint < KILN_CAMERA_SERVER_MODE || q.endpoint > KILN_CAMERA_REMOTE_VISUAL) return false;
     if (q.endpoint != KILN_CAMERA_LOCAL_VISUAL && q.player_entity == 0) return false;
@@ -106,7 +110,10 @@ bool validate(const KilnCameraRequest* r, Stored* out) {
         if (q.parts & KILN_CAMERA_PROFILE) {
             KilnCameraProfile& p = q.profile;
             if (p.size < sizeof(KilnCameraProfile)) return false;
-            if (p.rotation_mode > KILN_CAMERA_FIXED_WORLD || p.collision_policy != KILN_CAMERA_COLLISION_NONE) return false;
+            if (p.rotation_mode > KILN_CAMERA_FIXED_WORLD || p.collision_policy > KILN_CAMERA_COLLISION_CLOSER) return false;
+            if (p.collision_policy == KILN_CAMERA_COLLISION_CLOSER)
+                for (float v : {q.closer.ball_metres, q.closer.least_metres})
+                    if (!std::isfinite(v) || v < 0.0f) return false;
             // a distance is 0 or more; how far, and how far the pivot is moved, is the mod's choice
             if (!std::isfinite(p.distance) || p.distance < 0.0f) return false;
             for (float v : p.offset_local)
@@ -133,6 +140,7 @@ bool validate(const KilnCameraRequest* r, Stored* out) {
         q.profile.rotation[3] = 1.0f;
     }
     q.profile.size = sizeof(KilnCameraProfile);
+    if (q.profile.collision_policy != KILN_CAMERA_COLLISION_CLOSER) q.closer = KilnCameraCloser{};
     if (!(q.parts & KILN_CAMERA_SHAKE)) q.shake = KilnCameraShake{};
     q.size = sizeof(KilnCameraRequest);
     q.key_count = static_cast<uint32_t>(out->keys.size());

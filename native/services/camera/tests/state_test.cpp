@@ -230,8 +230,10 @@ void test_validation() {
     CHECK(!validate(nullptr, &s));
     {
         auto r = lens_request();
-        r.size = sizeof r - 1;
+        r.size = KILN_CAMERA_REQUEST_V1_BYTES - 1;
         CHECK(!valid(r));  // smaller than v1
+        r.size = KILN_CAMERA_REQUEST_V1_BYTES;
+        CHECK(valid(r));   // a caller that is older than Closer
         r.size = sizeof r + 16;
         CHECK(valid(r));   // a later, larger struct is read as v1
     }
@@ -431,9 +433,9 @@ void test_validation() {
         r.profile.offset_world_y = INFINITY;
         CHECK(!valid(r));
         r.profile.offset_world_y = 0;
-        r.profile.collision_policy = 1;
+        r.profile.collision_policy = KILN_CAMERA_COLLISION_CLOSER + 1;
         CHECK(!valid(r));
-        r.profile.collision_policy = 0;
+        r.profile.collision_policy = KILN_CAMERA_COLLISION_NONE;
         r.profile.rotation_mode = 3;
         CHECK(!valid(r));
         r.profile.rotation_mode = KILN_CAMERA_FREE_ORBIT;

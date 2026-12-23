@@ -17,6 +17,8 @@ internal static unsafe class CameraNative
     public const uint LensNone = 0, LensConstant = 1, LensKeys = 2;
     // KilnCameraResult.flags
     public const uint MayHaveApplied = 1, AlreadyEnded = 2;
+    // KilnCameraProfile.collision_policy
+    public const uint CollisionNone = 0, CollisionCloser = 1;
     public const int MaxKeys = 256, MaxDurationMs = 120000;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -50,6 +52,13 @@ internal static unsafe class CameraNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct Closer
+    {
+        public float BallMetres, LeastMetres;
+        public uint InMs, OutMs;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct Request
     {
         public uint Size, Parts, Endpoint, Player;
@@ -62,6 +71,7 @@ internal static unsafe class CameraNative
         public Shake Shake;
         public uint KeyCount;
         public Key* Keys;
+        public Closer Closer;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -87,6 +97,8 @@ internal static unsafe class CameraNative
         public ulong Frame, TargetSampleStep, CapturedNs;
         public Pose Pose;
         public float FovRadians, Aspect, Near, Far;
+        public float HeldCloserMetres;
+        public uint Reserved2;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -109,7 +121,7 @@ internal static unsafe class CameraNative
     public const uint LeasePending = 1, LeaseActive = 2, LeaseEnding = 3;
     public const uint LeaseUpdatePending = 1;
 
-    /// <summary>KilnCameraLeaseInfo (lease_info, since 1.0): 184 bytes, the request at 56.</summary>
+    /// <summary>KilnCameraLeaseInfo (lease_info, since 1.0): 200 bytes, the request at 56.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct LeaseInfo
     {

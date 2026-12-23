@@ -67,7 +67,7 @@
         "CreatureControl.ReadFlight"
       ],
       "evidence": [
-        "native/services/creature_control/control.cpp:603-605",
+        "native/services/creature_control/control.cpp:605-607",
         "native/services/creature_control/flight_gate.h:11-29",
         "native/services/creature_control/tests/flight_runtime_test.cpp:1658-1709",
         "native/services/creature_control/flight.cpp:243-254",
@@ -161,6 +161,130 @@
       ],
       "confidence": "checked",
       "note": "Default hover and momentum sample the spawned movement attribute, the flight template and resolved pack multiplier at the lease transition. Flight runs under the entity lifetime ledger since 0.2.0-dev.33.20 (a marked lab only before)."
+    },
+    "creature_flight.body_sweep": {
+      "kind": "sigdb-feature",
+      "sides": ["server", "client"],
+      "producer": "kiln.creature_control",
+      "class": 4,
+      "inputs": {
+        "capabilities": ["kiln.world"],
+        "literals": ["native/services/creature_control/flight_contact.cpp:29 actor state flag 39 = flying"]
+      },
+      "hooks": [
+        {
+          "symbol": "rules/ResolveActorCollider",
+          "mode": "steer",
+          "at": "native/services/creature_control/flight_contact.cpp:316-317"
+        },
+        {
+          "symbol": "creature-flight/BodySweep",
+          "mode": "steer",
+          "at": "native/services/creature_control/flight_contact.cpp:318"
+        }
+      ],
+      "writes": [
+        {
+          "what": "The movement step of a flying creature with a body of its own gets a copy of its MovementColliderConfig as large as that body; the template is never written",
+          "via": ["rules/ResolveActorCollider", "world/CurrentEntityId"],
+          "layouts": [
+            "keen::ecs::MovementColliderConfig.width",
+            "keen::ecs::MovementColliderConfig.height",
+            "keen::ecs::MovementColliderConfig.maxStepHeightVoxels",
+            "keen::ecs::MovementColliderConfig.maxStepHeightProps"
+          ],
+          "at": "native/services/creature_control/flight_contact.cpp:189-202"
+        },
+        {
+          "what": "In each cast of that step's sweep, on its stack frame: the capsule's end, axis and radius, the rotation of both poses, and a copy of the shape's descriptor with the turned centre in place of the step's",
+          "via": ["creature-flight/BodySweep"],
+          "constants": [
+            "creature-flight/sweep.capsule",
+            "creature-flight/sweep.poses",
+            "creature-flight/capsule.offset",
+            "creature-flight/capsule.rotation",
+            "creature-flight/capsule.radius",
+            "creature-flight/capsule.length",
+            "creature-flight/pose.rotation",
+            "creature-flight/pose.bytes",
+            "creature-flight/shape.width",
+            "creature-flight/shape.height",
+            "creature-flight/shape.bytes"
+          ],
+          "at": "native/services/creature_control/flight_contact.cpp:237-271"
+        }
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/creature-flight-body.json:1",
+        "native/services/creature_control/tests/flight_contact_sigdb_test.py:1",
+        "native/services/creature_control/tests/flight_contact_test.cpp:1",
+        "docs/re/flight-body.md:1"
+      ],
+      "confidence": "checked",
+      "note": "Server world only, in the step of a creature on one of Kiln's flights with a body. Hooked with the first such flight, or the first one that is read. The frame is compared with the descriptor before each write; a difference turns creature_control.flight.body off for the session. Host tests; not seen in a running game."
+    },
+    "creature_flight.contact_hits": {
+      "kind": "sigdb-feature",
+      "sides": ["server", "client"],
+      "producer": "kiln.creature_control",
+      "class": 2,
+      "inputs": {
+        "capabilities": ["kiln.world", "creature_flight.body_sweep"],
+        "constants": [
+          "world/riderContact.hits",
+          "queries/hit.entity",
+          "queries/hit.stride",
+          "creature-flight/hit.fraction",
+          "creature-flight/hit.fraction_set",
+          "creature-flight/hit.normal",
+          "creature-flight/hit.position",
+          "creature-flight/hit.voxel",
+          "creature-flight/hit.voxel_set"
+        ],
+        "layouts": ["keen::ecs::MovementCollider.results"]
+      },
+      "hooks": [
+        {
+          "symbol": "world/RiderContactSweep",
+          "mode": "observe",
+          "at": "native/services/creature_control/flight_contact.cpp:330"
+        }
+      ],
+      "api": ["FlightReading.Contact"],
+      "evidence": [
+        "sigdb/symbols/server.d/creature-flight-body.json:1",
+        "native/services/creature_control/flight_contact.cpp:276-310",
+        "native/services/creature_control/flight_contact.cpp:393-449",
+        "docs/re/flight-body.md:1"
+      ],
+      "confidence": "checked",
+      "note": "Reads only, for creatures on a flight that somebody reads. Whether there was a contact is MovementCollider's own answer; without this feature the kind is Unknown at walls and roofs. Host tests; not seen in a running game."
+    },
+    "creature_control.flight.body": {
+      "kind": "service-row",
+      "sides": ["server", "client"],
+      "producer": "kiln.creature_control",
+      "class": 3,
+      "inputs": {
+        "capabilities": ["creature_control.flight", "creature_flight.body_sweep"],
+        "layouts": [
+          "keen::ecs::MovementColliderConfig@size",
+          "keen::ecs::MovementColliderConfig.width",
+          "keen::ecs::MovementColliderConfig.height",
+          "keen::ecs::MovementColliderConfig.maxStepHeightVoxels",
+          "keen::ecs::MovementColliderConfig.maxStepHeightProps"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Chooses whether a flight's body is used; the writes are creature_flight.body_sweep's",
+          "at": "native/services/creature_control/flight_contact.cpp:360-378"
+        }
+      ],
+      "api": ["FlightTakeOff.Body", "FlightReading.Body"],
+      "evidence": ["native/services/creature_control/tests/flight_runtime_test.cpp:1", "native/services/creature_control/flight_contact.cpp:352"],
+      "confidence": "checked",
+      "note": "Off, a creature flies with the shape it has on foot, and FlightReading.Body is null."
     }
   }
 }

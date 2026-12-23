@@ -54,6 +54,19 @@ public sealed class JsonTests
         Assert.Equal(request with { Profile = request.Profile! with { Rotation = null } }, Read(Write(request with { Profile = request.Profile! with { Rotation = null } })));
     }
     [Fact]
+    public void A_profile_that_comes_closer_round_trips_with_its_numbers()
+    {
+        // 0.2.0-dev.33.28
+        var closer = new CameraProfile(new EntityId(12), 8, new Vector3(0, 2, 0), Collision: CameraCollisionPolicy.Closer);
+        var request = new CameraOverride(Profile: closer);
+        Assert.Equal(request, Read(Write(request)));
+        Assert.DoesNotContain("closer", Write(request));   // null: the defaults
+        request = request with { Profile = closer with { Closer = new CameraCloser { BallMetres = 0.5f, LeastMetres = 2, In = TimeSpan.FromMilliseconds(80), Out = TimeSpan.FromMilliseconds(900) } } };
+        Assert.Equal(request, Read(Write(request)));
+        var part = Read("""{"profile":{"follow":12,"distance":8,"offsetLocal":[0,2,0],"collision":"Closer","closer":{"out":900}}}""").Profile!.Closer!;
+        Assert.Equal(new CameraCloser { Out = TimeSpan.FromMilliseconds(900) }, part);   // what it leaves out has its default
+    }
+    [Fact]
     public void A_top_down_base_view_from_300_m_reads_from_json()
     {
         // 0.2.0-dev.31.25: no distance or size caps beyond the world bound
@@ -101,6 +114,10 @@ public sealed class JsonTests
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0]}}""")]
     [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"rotation":[0,0,0,0]}}""")]
     [InlineData("""{"profile":{"follow":-1,"distance":10,"offsetLocal":[0,0,0]}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"collision":"Stock"}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"closer":{}}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"collision":"Closer","closer":{"ball":1}}}""")]
+    [InlineData("""{"profile":{"follow":1,"distance":10,"offsetLocal":[0,0,0],"collision":"Closer","closer":{"ballMetres":-1}}}""")]
     [InlineData("""{"path":{"keys":[{"at":0,"pose":{"position":[0,0,0],"rotation":[0,0,0,1]}},{"at":1,"pose":{"position":[0,0,0],"rotation":[0,0,0,1]},"fieldOfViewDegrees":40}]}}""")]
     public void Invalid_json_is_an_argument_error_before_any_native_access(string json) => Assert.Throws<ArgumentException>(() => Read(json));
     // tools/ApiScan (gen-apis.sh) compiles Kiln.Camera's sources without source generators: a JsonSerializerContext

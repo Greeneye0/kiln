@@ -71,8 +71,8 @@ answer never says yes.
 **Taking off.** `TakeOffStyle.Lift` is the engine's own take-off: it waits for a running action and plays the creature's
 take-off clip if it has one. `TakeOffStyle.Running` goes over into flight in the middle of a stride or a jump, with the
 speed the creature has: no clip and no waiting, from a gallop, a stand or a jump. A velocity order counts from the step
-of `TakeOff` on. `Lift` needs the creature on the ground and answers `NotReady` while it falls or jumps; `Running` doesn't.
-If it doesn't get into the air, the phase goes back to `Grounded` and the ride goes on.
+of `TakeOff` on. `Lift` needs the creature on the ground or in deep water and answers `NotReady` while it falls or jumps;
+`Running` doesn't. If it doesn't get into the air, the phase goes back to `Grounded` and the ride goes on.
 
 **Steering.** Kiln's seat steers by default: the rider's `Move` input, turned by their camera, with `Jump` to climb and
 `Sneak` to descend. A mod's own order for a step wins over the seat's. Use the lease of the ride
@@ -107,19 +107,27 @@ still be possible then.
   so it also works where `Settle` is refused for the slope or the space. It needs a creature whose animation leaves the
   `touchdown` role empty. While you order velocities, keep ordering a descent until it stands. The check doesn't see the
   game's own props: on a low bridge of the game over water the landing is refused as `Water`.
+- `Drop` stops the flight right where the creature is, in the next step and without any check. After a crash on a hillside:
+  `RideSeats.Land(ride, new FlightLanding { Style = LandingStyle.Drop })`. The rider stays seated. The creature stands there, even on
+  a slope of 50 degrees, or slides, falls or swims:
+  [what it does where](creature-control.md#flight-velocities-and-readings).
 
 **When a landing isn't possible, offer something else:** another place, a landing at a run, or `SafeFall`. Over the sea or
 a forest there may be nowhere to set down. `RideSeats.End(ride)` then keeps the rider seated, so a mod that offers only
 that leaves its player stuck in the saddle. `RideSeats.EndAs(ride, RideExit.SafeFall)` lets go at once: the rider falls at
 the game's speed, the glider works, and there is no fall damage until they stand, swim or hang on something.
 
-**Obstacles.** A creature that hits a wall or a hillside keeps its order and may stay there. Compare `Velocity` with
-`CommandedVelocity` in the reading and steer away when they differ for a while.
+**Obstacles.** The game stops the creature at a wall, a hillside or a cave's roof and lets it slide along. It keeps its order
+and may stay there. `FlightReading.Contact` says what it hit, how fast, and which way the surface faces. Kiln does nothing
+with that: a bounce, a crash or damage is your mod's. See
+[what a flying creature collides with](creature-control.md#what-a-flying-creature-collides-with).
 
 **Ceilings.** The game moves only the creature's collider and doesn't check a seated rider against the world, on the ground
-neither. A rider who sits higher than that collider goes into ceilings, branches and overhangs. Kiln adds no check of its
-own. When it matters, make the collider as high as the rider's head: `MovementColliderConfig.height` of the creature, which
-is `size.height` of a body in a block. The creature then no longer fits under a low door on foot.
+neither. A rider who sits higher than that collider goes into ceilings, branches and overhangs. In the air, give the flight a
+body that holds the rider: `FlightTakeOff.Body`. It counts only while the creature flies, so on foot it still fits through
+its doors. To hold the rider on the ground too, make the collider itself as high as their head:
+`MovementColliderConfig.height` of the creature, which is `size.height` of a body in a block. The creature then no longer
+fits under a low door on foot.
 
 ```csharp
 using System.Numerics;
@@ -146,8 +154,81 @@ private void LandOrOfferToLetGo(RideSessionId ride, EntityId rider)
 private void LetGo(RideSessionId ride) => _ = RideSeats.EndAs(ride, RideExit.SafeFall);
 ```
 
+A flight whose body holds the rider, and a hit read from it:
+
+```csharp
+using System.Numerics;
+
+private const float HardHit = 12;   // m/s into the surface
+private ulong _lastHit;
+
+private static FlightTakeOff WithRoomForTheRider() => new()
+{
+    Mode = FlightMode.Momentum,
+    Style = TakeOffStyle.Running,
+    // From 1 to 3 m above the feet, half a metre thick all around, a little ahead of them. It turns with the creature.
+    Body = new FlightBody(new Vector3(0, 1.5f, 0.1f), new Vector3(0, 2.5f, 0.1f), 0.5f),
+};
+
+// Call it once a server step. What a hit means is up to the mod: this one asks only for hard ones.
+private bool HitHard(RideSessionId ride)
+{
+    if (!Capabilities.Is("creature_control.flight.ridden")) return false;
+    if (RideSeats.ReadFlight(ride).Contact is not { } hit || hit.Step == _lastHit) return false;
+    _lastHit = hit.Step;
+    return hit.ImpactSpeed >= HardHit && hit.Kind != FlightContactKind.Player;
+}
+```
+
 The `Paperwing` sample (`mods/samples/Paperwing`) puts this together: `/paperwing ride` takes off at a run, steers by
 looking and lands, and `/paperwing sky` carries its rider 80 m up.
+
+### Out of deep water
+
+A creature that swims or dives takes off like one that stands: `ReadFlight(ride).TakeOff` is `Accepted` there. Use `Running`
+and order the way up in the same step. The creature leaves the water with exactly that velocity, however deep it floats:
+from the next step on the game flies it, and the water neither holds, lifts nor slows it any more. It reads `Airborne` while
+its body is still under the surface.
+
+A flying creature has no weight, so a leap needs its own arc: up, over, down. Count the way up from where the creature
+floats, not from the surface: a horse's feet are almost 2 m down, so a ledge 1 m above the water is 3 m up. Don't use a clip
+that moves the creature by itself (root motion): the game then takes the clip's way and not yours.
+
+```csharp
+using System.Numerics;
+
+private const float Pull = 14;   // m/s², the weight this leap pretends to have
+private Vector3 _leap;
+
+// One beat of the wings, from the rider's jump key: about 4 m up. `ahead` is level and 1 long.
+private bool LeapOutOfTheWater(RideSessionId ride, Vector3 ahead)
+{
+    if (!Capabilities.Is("creature_control.flight") || !Capabilities.Is("creature_control.flight.ridden")) return false;
+    if (RideSeats.ReadFlight(ride).TakeOff != FlightResult.Accepted) return false;
+    if (RideSeats.TakeOff(ride, new FlightTakeOff { Style = TakeOffStyle.Running }).Result != FlightResult.Accepted) return false;
+    _leap = ahead * 5 + Vector3.UnitY * 11;
+    return KeepLeaping(ride, 0);  // counts from this step on
+}
+
+// Once every server step after that, until it says false or the reading says Grounded.
+private bool KeepLeaping(RideSessionId ride, float seconds)
+{
+    if (!Capabilities.Is("creature_control.flight") || !Capabilities.Is("creature_control.flight.landing")) return false;
+    if (CreatureControl.Inspect(RideSeats.Inspect(ride).Lease) is not { CanDrive: true } lease) return false;
+    _leap.Y -= Pull * seconds;
+    if (_leap.Y < 0 && RideSeats.ReadFlight(ride).Phase == FlightPhase.Airborne)
+    {
+        // On the way down: over the ledge it lands at a run. Still over the water at the end of the leap, it stops flying,
+        // falls back in and swims.
+        var check = RideSeats.Land(ride, new FlightLanding { Style = LandingStyle.Running });
+        if (check.Refusal == LandingRefusal.Water && _leap.Y < -8)
+            return !RideSeats.Land(ride, new FlightLanding { Style = LandingStyle.Drop }).Ok;
+    }
+    return CreatureControl.DriveFlightVelocity(lease, new FlightVelocity(_leap, _leap)) == FlightResult.Accepted;
+}
+```
+
+Read in the game's code and tested against Kiln's own model of it; not seen in a running game yet.
 
 ### Moving the rider
 
@@ -170,10 +251,12 @@ The creature's lease is released in every case.
 | `End(ride)`, no landing possible | stays seated, flies on | flies on | `Active` with the reason; `ReadFlight(ride).Landing.Refusal` says why |
 | `EndAs(ride, RideExit.SafeFall)` | `SafeFall`; placed if they are stuck in something | stays in the air, without a rider | `Ended`, `Voluntary` |
 | `EndAs(ride, RideExit.LetGo)` | falls as the game has it, and can die | the same | `Ended`, `Voluntary` |
+| A teleport of the rider (a mod, a command, fast travel) | arrives at the target; no fall damage until they stand | stays in the air | `Ended`, `Voluntary` |
 | The creature dies or disappears | `SafeFall`; placed if they are stuck in something | drops, or is gone | `Ended`, `Stale` |
 | The mod unloads or reloads | `SafeFall` | stays in the air until the mod takes it again | |
 | An admin ends the ride | `SafeFall` | stays in the air | `Ended`, `Forced` |
 | Another lease takes over | `SafeFall` | belongs to the winner | `Ended`, `AuthorityLost` |
+| The place around the creature isn't loaded for a moment | stays seated; `SafeFall` and `LetGo` work | waits and goes on, for at most 30 seconds | `Active`; `ReadFlight(ride).Result` is `NotReady` |
 | Flight stops being available | `SafeFall` | hovers | `Ended`, `Unavailable` |
 | The rider's action hold is lost | `SafeFall` | stays in the air | `Ended`, `ActionsUnavailable` |
 | The rider dies | the game's death and respawn | stays in the air | `Ended`, `Stale` |
@@ -249,16 +332,33 @@ Since 1.0 a rider who has got off can walk in the next step: Kiln stops holding 
 harmless. That protection ends when Kiln sees them standing, when the game has had them on the ground, in water, climbing
 or on a hook for a quarter second, or after 150 seconds. Ordinary damage still applies.
 
+**A teleport takes the rider off the seat** (since 0.2.0-dev.33.28), on the ground and in the air. It doesn't matter who
+asked for it: a mod's `Teleport.To`, a command or the game's own fast travel. The rider arrives at the target and isn't
+hurt by the height they came from. The ride is `Ended` with `Voluntary` a step later, and kiln.log names the rider. A
+teleport that is cancelled (`TeleportEvent`) or fails leaves them on the seat. Before 0.2.0-dev.33.28 the seat put the
+rider back in the same step, and the mod got `Moved` with `OffTarget` for it. Only the game's return home when its
+countdown outside the playable area is over still leaves a rider on the seat. During that a fast travel can't be told
+from it and does the same; `Teleport.To` works there too.
+
 If the mount dies or disappears, an admin ends the ride, the mod unloads or another lease takes over while the
 creature is on the ground, Kiln has up to five seconds to set the rider down nearby. Without a suitable spot it releases
 the rider in place, protected. A later forced end cannot turn a voluntary dismount into a teleport. When the lease ends
 the creature can resume its usual behavior, including attacking. A mod that wants a friendly mount must manage that
 behavior.
 
+**A rider whose head is in rock stays in the seat** (since 0.2.0-dev.33.28). The game takes a falling player to their
+respawn point as soon as their head is in solid ground, and to the game a seated rider is falling all the time. For riders
+Kiln turns that rescue off, on every seat, on the ground and in the air. It stays off after they get off until they stand
+or Kiln's own search for a spot has failed, for at most five seconds. Then the game's rescue works again, so nobody stays
+in the rock. After `EndAs(ride, RideExit.LetGo)` it works at once. Where `Capabilities.Is("world.rider_rock_check")` is
+false, riding works, but the game can still take a rider away like this.
+
 Once the seat closes, the rider can board again immediately. Boarding cancels any pending placement
 and keeps the same rider protected. A recovery fault pauses new rides only while someone is still mounted.
 Kiln logs the pause and automatically lifts it when the last rider is off. A missing service must still
 return before riding works. See [rider recovery](../../re/rider-recovery.md) for the native checks.
+
+When Kiln closes a ride by itself, kiln.log has one line with the reason and where it came from (since 0.2.0-dev.33.28).
 
 Operators with the existing `kiln.command.rides` Admin permission can use `rides list`, then
 `rides end <world/body/generation/sequence>`. A new server process chooses a fresh starting sequence.

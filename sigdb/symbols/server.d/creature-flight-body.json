@@ -1,0 +1,75 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "The collider sweep of a creature's movement step, for a flight with a collision body of its own and for what a flying creature hit (docs/re/flight-body.md). The same bytes on both sides.",
+  "symbols": {
+    "creature-flight/BodySweep": {
+      "comment": "since 0.2.0-dev.33.28: the collider sweep (queries/ColliderVolume's inner function) before its shape search, once per cast. The upright shape from the step's descriptor (r15: centre, width, height, masks) stands ready on the sweep's frame, a capsule or a flat cylinder, and so do the end and the start pose, the end first. The tap is where the two ways of choosing the start pose meet, before the masks are read. The search turns the shape's offset and axis by the end pose's rotation, and the sweep's own hit filter reads the centre from r15 again. For a creature on a flight with a body, kiln.creature_control writes its capsule and rotation there and hands the sweep a copy of the descriptor with the turned centre (server 0x647c44, client 0x9aee44 on 27410843 / 27410447; not on 26430253 / 26430625, which keep these values in other registers).",
+      "find": [
+        {
+          "pattern": "45 8B 47 1C 48 8D 85 ?? ?? 00 00 84 D2 41 0F B6 CB 48 89 85 ?? ?? 00 00 49 8B D2 0F 44 CB 48 89 BD ?? ?? 00 00 48 8D 05 ?? ?? ?? ?? 88 4C 24 38 45 84 C9 48 89 BD ?? ?? 00 00 45 8B 4F 20 48 8D 8D ?? ?? 00 00 48 C7 85 ?? ?? 00 00 40 00 00 00 48 89 85 ?? ?? 00 00 74 ?? 48 8D 45 {creature-flight/sweep.capsule:d8} 48 C7 85 ?? ?? 00 00 5C 00 00 00 48 89 85 ?? ?? 00 00 48 8D 85 {creature-flight/sweep.poses:d32} 48 89 44 24 30"
+        }
+      ]
+    },
+    "@creature-flight/BodySweep.hits": {
+      "comment": "since 0.2.0-dev.33.28: the sweep's walk over its hits: how far along the way (with a flag that it is set), the surface normal, which points from the obstacle to the body, and the point.",
+      "find": [
+        {
+          "pattern": "45 0F B6 50 {creature-flight/hit.fraction_set:d8} 45 84 D2 74 ?? F3 41 0F 10 50 {creature-flight/hit.fraction:d8} EB ?? 41 0F 28 D7 41 0F 28 0F 41 0F 28 EC 0F 28 C1 F3 0F 59 EA 0F C6 C1 55 41 0F 28 E3 F3 0F 59 E2 41 0F 28 F2 F3 0F 59 F2 F3 41 0F 58 E9 F2 41 0F 10 50 {creature-flight/hit.normal:d8} F3 41 0F 58 E0 F3 0F 58 F7 F3 0F 58 E9 0F C6 C9 AA F3 0F 58 E0 F2 41 0F 10 40 {creature-flight/hit.position:d8}"
+        }
+      ]
+    },
+    "@creature-flight/BodySweep.voxel": {
+      "comment": "since 0.2.0-dev.33.28: the shape search notes the voxel type of a terrain or building hit, with a flag that it is set. 1 to 127 is terrain, 128 to 255 building material (docs/re/building.md).",
+      "find": [
+        {
+          "pattern": "42 80 7C 3B {creature-flight/hit.voxel_set:d8} 00 75 06 42 C6 44 3B {creature-flight/hit.voxel_set:d8} 01 42 88 44 3B {creature-flight/hit.voxel:d8}"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "creature-flight/sweep.capsule": { "min_votes": 1 },
+    "creature-flight/sweep.poses": { "min_votes": 1 },
+    "creature-flight/hit.fraction": { "min_votes": 1 },
+    "creature-flight/hit.fraction_set": { "min_votes": 1 },
+    "creature-flight/hit.normal": { "min_votes": 1 },
+    "creature-flight/hit.position": { "min_votes": 1 },
+    "creature-flight/hit.voxel": { "min_votes": 1 },
+    "creature-flight/hit.voxel_set": { "min_votes": 2 },
+    "creature-flight/capsule.offset": { "value": 8, "comment": "The centre of the lower end sphere; the axis goes up from there." },
+    "creature-flight/capsule.rotation": { "value": 20 },
+    "creature-flight/capsule.radius": { "value": 80 },
+    "creature-flight/capsule.length": { "value": 84, "comment": "Of the axis, without the two end caps." },
+    "creature-flight/pose.rotation": { "value": 16, "comment": "x, y, z, w; the position is at 0, the scale at 12." },
+    "creature-flight/pose.bytes": { "value": 32 },
+    "creature-flight/shape.width": { "value": 16, "comment": "The step's descriptor of the upright shape; its centre is at 0." },
+    "creature-flight/shape.height": { "value": 20 },
+    "creature-flight/shape.bytes": { "value": 40 }
+  },
+  "features": {
+    "creature_flight.body_sweep": {
+      "comment": "since 0.2.0-dev.33.28: a flight can give the creature a collision body of its own, which turns with it (FlightTakeOff.Body). Nothing is hooked before the first flight that has one.",
+      "symbols": ["creature-flight/BodySweep", "rules/ResolveActorCollider", "world/CurrentEntityId"],
+      "constants": [
+        "creature-flight/sweep.capsule", "creature-flight/sweep.poses",
+        "creature-flight/capsule.offset", "creature-flight/capsule.rotation", "creature-flight/capsule.radius",
+        "creature-flight/capsule.length", "creature-flight/pose.rotation", "creature-flight/pose.bytes",
+        "creature-flight/shape.width", "creature-flight/shape.height", "creature-flight/shape.bytes"
+      ]
+    },
+    "creature_flight.contact_hits": {
+      "comment": "since 0.2.0-dev.33.28: what a creature on a flight hit (FlightReading.Contact): the hits of its sweep are read. Without it a contact is still seen, with its kind Unknown. Nothing is hooked before somebody reads a flight.",
+      "symbols": [
+        "world/RiderContactSweep", "creature-flight/BodySweep", "@creature-flight/BodySweep.hits",
+        "@creature-flight/BodySweep.voxel", "rules/ResolveActorCollider", "world/CurrentEntityId"
+      ],
+      "constants": [
+        "world/riderContact.hits", "queries/hit.entity", "queries/hit.stride", "creature-flight/sweep.poses",
+        "creature-flight/pose.bytes", "creature-flight/hit.fraction", "creature-flight/hit.fraction_set",
+        "creature-flight/hit.normal", "creature-flight/hit.position", "creature-flight/hit.voxel",
+        "creature-flight/hit.voxel_set"
+      ]
+    }
+  }
+}

@@ -250,8 +250,8 @@ public static unsafe partial class CreatureControl
     [RequiresCapability(Caps.FlightProfiles)]
     public static FlightState TakeOff(ControlLeaseSnapshot authority) => TakeOff(authority, default);
 
-    /// <summary>Takes off in a chosen way. The body is on the ground, or in a jump with <see cref="TakeOffStyle.Running"/>.
-    /// Since 0.2.0-dev.33.28.</summary>
+    /// <summary>Takes off in a chosen way. The body is on the ground, in deep water, or in a jump with
+    /// <see cref="TakeOffStyle.Running"/>. Since 0.2.0-dev.33.28.</summary>
     /// <remarks>Without a <see cref="FlightTakeOff.Profile"/> it also needs <c>creature_control.flight.profiles</c>. In the air
     /// it changes nothing: mode and limits hold until the body is on the ground again, and another mode answers
     /// <see cref="FlightResult.NotReady"/>. During a landing a take-off breaks it off, whatever mode it names, and the flight
@@ -491,6 +491,15 @@ public static unsafe partial class CreatureControl
 
     private static bool Positive(float v) => v > 0 && float.IsFinite(v);
 
+    // As the service takes it: a NaN or infinite part fails the comparisons.
+    private static void RequireBody(in FlightBody b, string name)
+    {
+        if (!(Near(b.From) && Near(b.To) && b.Radius is >= 0.05f and <= 8))
+            throw new ArgumentOutOfRangeException(name,
+                "a flight body's ends must be within 16 m of the creature's feet on each axis, and its radius 0.05 to 8 m");
+        static bool Near(Vector3 v) => MathF.Abs(v.X) <= 16 && MathF.Abs(v.Y) <= 16 && MathF.Abs(v.Z) <= 16;
+    }
+
     private static CreatureControlNative.FlightTakeOffCommand TakeOffRequest(in FlightTakeOff takeOff)
     {
         var mode = takeOff.Mode switch
@@ -512,9 +521,15 @@ public static unsafe partial class CreatureControl
             Size = (uint)sizeof(CreatureControlNative.FlightTakeOffCommand), Style = style,
             Profile = new() { Size = (uint)sizeof(CreatureControlNative.FlightProfile), Mode = mode },
         };
+        if (takeOff.Body is { } body)
+        {
+            RequireBody(body, nameof(takeOff));
+            request.Flags = CreatureControlNative.TakeOffHasBody;
+            request.Body = new() { From = body.From, To = body.To, Radius = body.Radius };
+        }
         if (takeOff.Profile is not { } p) return request;
         RequireProfile(p, nameof(takeOff));
-        request.Flags = 1;
+        request.Flags |= CreatureControlNative.TakeOffHasProfile;
         request.Profile.Horizontal = p.HorizontalMetresPerSecond;
         request.Profile.Climb = p.ClimbMetresPerSecond;
         request.Profile.Acceleration = p.AccelerationMetresPerSecondSquared;
@@ -533,6 +548,7 @@ public static unsafe partial class CreatureControl
         {
             LandingStyle.Settle => 0u,  // KILN_LAND_SETTLE
             LandingStyle.Running => 1u,  // KILN_LAND_RUNNING
+            LandingStyle.Drop => 2u,  // KILN_LAND_DROP
             _ => throw new ArgumentException($"unknown landing style {landing.Style}", nameof(landing)),
         };
         var request = new CreatureControlNative.FlightLandingCommand
@@ -607,8 +623,21 @@ public static unsafe partial class CreatureControl
             Profile = mode is null ? null : new FlightProfile(r.Profile.Horizontal, r.Profile.Climb, r.Profile.Acceleration, r.Profile.Ceiling),
             Momentum = mode == FlightMode.Momentum ? new FlightMomentum(r.Profile.Deceleration, r.Profile.TurnRate) : null,
             Landing = ConvertLanding(in r.Landing),
+            Body = (r.Flags & CreatureControlNative.ReadingHasBody) != 0 ? new FlightBody(r.Body.From, r.Body.To, r.Body.Radius) : null,
+            Contact = (r.Flags & CreatureControlNative.ReadingHasContact) != 0 ? ConvertContact(in r.Contact) : null,
         };
     }
+
+    private static FlightContact ConvertContact(in CreatureControlNative.FlightContact c) => new()
+    {
+        Step = c.Step,
+        Kind = c.Kind <= (uint)FlightContactKind.Player ? (FlightContactKind)c.Kind : FlightContactKind.Unknown,
+        Entity = c.Entity != 0 ? new EntityId(c.Entity) : null,
+        Position = (c.Flags & CreatureControlNative.ContactHasPosition) != 0 ? new WorldPosition(c.Position.X, c.Position.Y, c.Position.Z) : null,
+        Normal = c.Normal,
+        VelocityBefore = c.Before,
+        VelocityAfter = c.After,
+    };
 
     // A reading that read nothing (step 0) never says yes. NotReady there: the lease still waits.
     private static FlightResult? Answer(FlightResult native, bool read) =>

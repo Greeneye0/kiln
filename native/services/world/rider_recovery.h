@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "attachment_safety.h"
 #include "kiln_api.h"
 #include "rider_identity.h"
-#include "services/kiln_attachments.h"
 
 #include <array>
 #include <atomic>
@@ -100,7 +100,7 @@ class Recovery {
         uint32_t moves = 0;
         bool detached = false;
         bool voluntary = false;
-        bool airborne = false;  // the creature was in the air when the ride's end was asked for
+        bool airborne = false;  // the creature was in the air when the ride's end was asked for, or a teleport ended it
         bool let_go = false;    // the exit asked for no protection
         bool safe_fall = false;  // the exit was SafeFall
         bool freed = false;     // the velocity is the game's again
@@ -120,6 +120,8 @@ class Recovery {
     std::array<Slot, MaxRiders> slots_{};
     static_assert(std::atomic<KilnHandle>::is_always_lock_free);
     std::array<std::atomic<KilnHandle>, MaxRiders> writable_{};
+    // The riders in Kiln's care (in_care), by slot; 0: none. Written on the tick thread, read by the jobs of a step.
+    std::array<std::atomic<KilnEntity>, MaxRiders> care_{};
     std::array<Finished, 32> finished_{};
     uint32_t next_finished_ = 0;
     KilnHandle next_ = 0;
@@ -143,6 +145,18 @@ class Recovery {
     }
 
     std::atomic<KilnHandle>& writable(Slot& slot) { return writable_[&slot - slots_.data()]; }
+
+    // Kiln still sees to where this rider ends up: on the seat, and off it until the search for a spot is over (the
+    // rider stands, or is released where it is). A rider who isn't placed gets LandingClocks to come down.
+    static bool cared_for(const Slot& slot, uint32_t clock) {
+        if (!slot.token) return false;
+        if (!slot.detached || slot.phase != Phase::Falling) return true;
+        return !placeable(slot) && clock - slot.since < LandingClocks;
+    }
+
+    void care(const Slot& slot, bool on) {
+        care_[&slot - slots_.data()].store(on ? slot.rider.child : 0, std::memory_order_release);
+    }
 
     void revoke(Slot& slot) { writable(slot).store(0, std::memory_order_release); }
 
@@ -220,6 +234,7 @@ class Recovery {
         const auto protection = slot.protection;
         finished_[next_finished_++ % finished_.size()] = {slot.token, outcome, slot.moves};
         revoke(slot);
+        care(slot, false);
         game.forget(slot.rider);
         slot = {};
         if (protection) game.release(protection);
@@ -363,10 +378,18 @@ public:
         return false;
     }
 
+    // The game's own rescue must leave this player alone: it sits on a Kiln seat, or got off and Kiln's rescue is not
+    // over yet. Safe on a program's worker. `rider` is an entity of the server world.
+    bool in_care(KilnEntity rider) const {
+        if (rider) for (const auto& held : care_) if (held.load(std::memory_order_acquire) == rider) return true;
+        return false;
+    }
+
     // World STOPPING runs after world jobs drain. L06 clears protection for the whole world independently.
     // Keep the serial so an old completion cannot address the next world's rider.
     void world_stopped() {
         for (auto& slot : writable_) slot.store(0, std::memory_order_release);
+        for (auto& held : care_) held.store(0, std::memory_order_release);
         for (auto& slot : slots_)
             if (slot.token) finished_[next_finished_++ % finished_.size()] = {slot.token, Outcome::Ended, slot.moves};
         slots_ = {};
@@ -410,6 +433,7 @@ public:
         free->seat = seat;
         free->admitted = admitted;
         writable(*free).store(free->token, std::memory_order_release);
+        care(*free, true);
         return free->token;
     }
 
@@ -453,8 +477,8 @@ public:
         return true;
     }
 
-    // The exit a mod chose (KILN_ATTACH_EXIT_*). Each is the player getting off (prepare, not forced); LET_GO also drops
-    // the hold with the detach. An end already under way keeps what it has.
+    // The exit a mod chose (KILN_ATTACH_EXIT_*), or a teleport. Each is the player getting off (prepare, not forced);
+    // LET_GO also drops the hold with the detach. An end already under way keeps what it has.
     template <typename Game>
     bool prepare_exit(KilnHandle token, uint32_t exit, uint32_t clock, Game& game) {
         auto* slot = find(token);
@@ -464,6 +488,8 @@ public:
         if (starts) {
             slot->let_go = exit == KILN_ATTACH_EXIT_LET_GO;
             slot->safe_fall = exit == KILN_ATTACH_EXIT_SAFE_FALL;
+            // The creature's ground is not where the rider is now: nothing holds them up there.
+            if (exit == KILN_ATTACH_EXIT_TELEPORTED) slot->airborne = true;
         }
         return true;
     }
@@ -522,6 +548,7 @@ public:
         for (const bool first : {true, false})
             for (size_t i = 0; i < slots_.size(); ++i)
                 if (slots_[i].token && looking[i] == first) step(slots_[i], clock, game);
+        for (const auto& slot : slots_) care(slot, cared_for(slot, clock));
     }
 };
 

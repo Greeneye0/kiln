@@ -101,7 +101,9 @@ internal static class CameraRequests
         if (request.Profile is { } profile)
         {
             if (!Enum.IsDefined(profile.RotationMode)) throw Bad($"Profile.RotationMode {profile.RotationMode} is not a rotation mode");
-            if (profile.Collision != CameraCollisionPolicy.None) throw Bad("Profile.Collision: this version has no camera collision (None)");
+            if (!Enum.IsDefined(profile.Collision)) throw Bad($"Profile.Collision {profile.Collision} is not a collision policy (None or Closer)");
+            if (profile.Collision == CameraCollisionPolicy.Closer) r.Closer = Closer(profile.Closer ?? new CameraCloser(), api);
+            else if (profile.Closer is not null) throw Bad("Profile.Closer needs Profile.Collision Closer");
             if (!float.IsFinite(profile.Distance) || profile.Distance < 0f) throw Bad($"Profile.Distance {profile.Distance} is not a finite distance of 0 metres or more");
             var o = profile.OffsetLocal;
             if (!float.IsFinite(o.X) || !float.IsFinite(o.Y) || !float.IsFinite(o.Z)) throw Bad("Profile.OffsetLocal is not a finite vector");
@@ -111,7 +113,7 @@ internal static class CameraRequests
                 throw Bad("Profile.Rotation stays identity with RotationMode.FreeOrbit: the view keeps the game's own orbit");
             r.Profile = new CameraNative.Profile
             {
-                Follow = profile.Follow.Value, RotationMode = (uint)profile.RotationMode, Collision = 0, Distance = profile.Distance,
+                Follow = profile.Follow.Value, RotationMode = (uint)profile.RotationMode, Collision = (uint)profile.Collision, Distance = profile.Distance,
                 OffsetX = o.X, OffsetY = o.Y, OffsetZ = o.Z, OffsetWorldY = profile.OffsetWorldY, Qx = q.X, Qy = q.Y, Qz = q.Z, Qw = q.W,
             };
         }
@@ -128,7 +130,7 @@ internal static class CameraRequests
 
     /// <summary>The inverse of <see cref="Build"/>: a request as kiln.camera keeps it (lease_info, since 1.0) as the public
     /// record. Whole milliseconds; a zero blend is null; a keyed lens stays on the keys (no <see cref="CameraOverride.Lens"/>);
-    /// an identity profile rotation is null (the record's own default). <paramref name="keys"/> are the path's keys.</summary>
+    /// an identity profile rotation and a closer with the default numbers are null (the record's own defaults). <paramref name="keys"/> are the path's keys.</summary>
     public static CameraOverride ToOverride(in CameraNative.Request r, ReadOnlySpan<CameraNative.Key> keys)
     {
         var duration = TimeSpan.FromMilliseconds(r.DurationMs);
@@ -158,7 +160,8 @@ internal static class CameraRequests
             var p = r.Profile;
             var q = new Quaternion(p.Qx, p.Qy, p.Qz, p.Qw);
             profile = new CameraProfile(new EntityId(p.Follow), p.Distance, new Vector3(p.OffsetX, p.OffsetY, p.OffsetZ), p.OffsetWorldY,
-                (CameraRotationMode)p.RotationMode, q == Quaternion.Identity ? null : q, (CameraCollisionPolicy)p.Collision);
+                (CameraRotationMode)p.RotationMode, q == Quaternion.Identity ? null : q, (CameraCollisionPolicy)p.Collision)
+            { Closer = p.Collision == (uint)CameraCollisionPolicy.Closer ? CloserOf(r.Closer) : null };
         }
         var shake = (r.Parts & CameraNative.PartShake) != 0
             ? new CameraShake(r.Shake.Amplitude, r.Shake.Frequency, TimeSpan.FromMilliseconds(r.Shake.FalloffMs), r.Shake.Seed)
@@ -166,6 +169,27 @@ internal static class CameraRequests
         var blend = r.BlendInMs == 0 && r.BlendOutMs == 0 ? null : new CameraBlend(TimeSpan.FromMilliseconds(r.BlendInMs), TimeSpan.FromMilliseconds(r.BlendOutMs));
         return new CameraOverride(Profile: profile, Path: path, Lens: lens && !keyedLens ? new CameraLens(r.FovDegrees) : null, Shake: shake,
             Duration: duration, Priority: r.Priority, Blend: blend, InputPolicy: policy);
+    }
+
+    private static CameraCloser? CloserOf(in CameraNative.Closer c)
+    {
+        var closer = new CameraCloser
+        {
+            BallMetres = c.BallMetres, LeastMetres = c.LeastMetres,
+            In = TimeSpan.FromMilliseconds(c.InMs), Out = TimeSpan.FromMilliseconds(c.OutMs),
+        };
+        return closer == new CameraCloser() ? null : closer;
+    }
+
+    private static CameraNative.Closer Closer(CameraCloser closer, string api)
+    {
+        float Metres(float value, string what) => float.IsFinite(value) && value >= 0f ? value
+            : throw new ArgumentException($"{api}: Profile.Closer.{what} {value} is not a finite 0 metres or more", "request");
+        return new CameraNative.Closer
+        {
+            BallMetres = Metres(closer.BallMetres, "BallMetres"), LeastMetres = Metres(closer.LeastMetres, "LeastMetres"),
+            InMs = Millis(closer.In, "Profile.Closer.In", api), OutMs = Millis(closer.Out, "Profile.Closer.Out", api),
+        };
     }
 
     // A time in whole milliseconds, 0 to uint.MaxValue.

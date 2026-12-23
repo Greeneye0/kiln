@@ -288,6 +288,7 @@ namespace Kiln.CameraTransport
                 keys[i] = new WireKey(k.AtMs, k.Pose.X, k.Pose.Y, k.Pose.Z, k.Pose.Qx, k.Pose.Qy, k.Pose.Qz, k.Pose.Qw, k.FovDegrees);
             }
             var profile = (q->Parts & CameraWireAbi.PartProfile) != 0;
+            var closer = profile && q->Profile.Collision == CameraNative.CollisionCloser;
             return new CameraWireRequest
             {
                 Parts = q->Parts, InputPolicy = (byte)q->InputPolicy, DurationMs = q->DurationMs, BlendInMs = q->BlendInMs, BlendOutMs = q->BlendOutMs,
@@ -297,6 +298,8 @@ namespace Kiln.CameraTransport
                 OffsetX = profile ? q->Profile.OffsetX : 0, OffsetY = profile ? q->Profile.OffsetY : 0, OffsetZ = profile ? q->Profile.OffsetZ : 0,
                 OffsetWorldY = profile ? q->Profile.OffsetWorldY : 0, RotX = profile ? q->Profile.Qx : 0, RotY = profile ? q->Profile.Qy : 0,
                 RotZ = profile ? q->Profile.Qz : 0, RotW = profile ? q->Profile.Qw : 1, FovDegrees = q->FovDegrees,
+                BallMetres = closer ? q->Closer.BallMetres : 0, LeastMetres = closer ? q->Closer.LeastMetres : 0,
+                CloserInMs = closer ? q->Closer.InMs : 0, CloserOutMs = closer ? q->Closer.OutMs : 0,
                 Amplitude = q->Shake.Amplitude, Frequency = q->Shake.Frequency, FalloffMs = q->Shake.FalloffMs, Seed = q->Shake.Seed, Keys = keys,
             };
         }
@@ -334,6 +337,7 @@ namespace Kiln.CameraTransport
                 q.Profile.Qy = r.RotY;
                 q.Profile.Qz = r.RotZ;
                 q.Profile.Qw = r.RotW;
+                q.Closer = new CameraNative.Closer { BallMetres = r.BallMetres, LeastMetres = r.LeastMetres, InMs = r.CloserInMs, OutMs = r.CloserOutMs };
             }
             if (r.Has(CameraWireAbi.PartShake))
                 q.Shake = new CameraNative.Shake { Amplitude = r.Amplitude, Frequency = r.Frequency, FalloffMs = r.FalloffMs, Seed = r.Seed };

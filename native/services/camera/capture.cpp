@@ -251,6 +251,7 @@ void Frames::capture(const Renderer& r) {
     Quat q{pose.rotation[0], pose.rotation[1], pose.rotation[2], pose.rotation[3]};
     const bool valid = read && lens_ok(lens[3], lens[0], lens[1], lens[2]) && scale_ok(pose.scale) && engine_unit(&q);
     const Expected& e = p.expected;
+    float held = 0;
     if (e.gen) {
         // what the selection wrote is what this frame shows, or something after us changed it
         bool same = read;
@@ -270,6 +271,7 @@ void Frames::capture(const Renderer& r) {
             o.captured_ns = clock_->now_ns();
         }
         push_outcome(o);
+        if (same) held = e.held;
     }
     if (!read) {
         if (fault) faulted_.store(true, std::memory_order_release);  // and no snapshot of this world any more
@@ -295,6 +297,7 @@ void Frames::capture(const Renderer& r) {
     s.near_plane = lens[1];
     s.far_plane = lens[2];
     s.fov = lens[3];
+    s.held = held;
     // an old frame that was in flight when the world stopped cannot publish as live
     if (epoch_.load(std::memory_order_acquire) != epoch) return;
     store_.publish(s);
@@ -303,8 +306,10 @@ void Frames::capture(const Renderer& r) {
 // ---- the read -----------------------------------------------------------------------------------------------------------
 
 uint32_t Frames::get_visual(KilnCameraVisual* out) const {
+    // a caller older than a field has no room for it: nothing is written past its size
     const uint32_t size = out->size;
-    std::memset(out, 0, sizeof *out);
+    const bool has_held = size >= offsetof(KilnCameraVisual, held_closer_metres) + sizeof out->held_closer_metres;
+    std::memset(out, 0, size < sizeof *out ? size : sizeof *out);
     out->size = size;
     Snapshot s;
     if (!store_.try_read(&s)) return KILN_CAMERA_REASON_SNAPSHOT_BUSY;
@@ -327,6 +332,7 @@ uint32_t Frames::get_visual(KilnCameraVisual* out) const {
     out->aspect = s.aspect;
     out->near_plane = s.near_plane;
     out->far_plane = s.far_plane;
+    if (has_held) out->held_closer_metres = s.held;
     return 0;
 }
 

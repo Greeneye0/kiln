@@ -50,6 +50,41 @@
       "confidence": "guess",
       "note": "AimToo: the pose a confirmed client frame showed (camera.local_pose's selection and capture) goes to kiln.internal.client.aim, whose write is the input camera's; class 4 for that write, no write of its own. guess: no game client has shown Player.Aim follow it"
     },
+    "camera.local_closer": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.camera",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "build.read",
+          "camera.local_profile"
+        ],
+        "symbols": [
+          "build/VoxelGridRead",
+          "build/VoxelGridReady",
+          "build/voxel.base_size"
+        ]
+      },
+      "writes": [
+        {
+          "what": "nothing of its own: the follow profile's position (camera.local_profile), nearer to its pivot",
+          "at": "native/services/camera/render_tx.cpp:611"
+        }
+      ],
+      "api": [
+        "Camera.SetLocal",
+        "Camera.Set"
+      ],
+      "evidence": [
+        "native/services/camera/voxel_source.cpp:90-118",
+        "native/services/camera/camera.cpp:362"
+      ],
+      "confidence": "checked",
+      "note": "COLLISION_CLOSER: the client world's voxels read in the render selection; a request without it works as COLLISION_NONE"
+    },
     "camera.local_fov": {
       "kind": "sigdb-feature",
       "sides": [

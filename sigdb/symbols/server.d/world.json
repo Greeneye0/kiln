@@ -439,6 +439,14 @@
           "offset": 16
         }
       ]
+    },
+    "world/InsideVoxelCollision": {
+      "comment": "since 0.2.0-dev.33.28: bool isInsideVoxelCollision(ProgramContext* rcx, const Actor* rdx, const WorldTransform* r8, VoxelGrid* r9): one point above the player (1.5 m, 0.9 m when low) in a completely filled voxel cell. One caller, player_control_not_predicted, for a player who counts as falling: true starts the emergency teleport in the same step. The teleport for leaving the playable area does not ask it. kiln.world answers false for a player in its care (docs/re/rider-recovery.md, Stock emergency return; server 0x3c130, client 0x2205f0 on 27410843 / 27410447)",
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 08 48 89 70 10 48 89 78 20 55 48 8D 68 A1 48 81 EC A0 00 00 00 0F 29 70 E8 49 8B F1 33 C0 49 8B F8 66 89 45 78 48 8B DA E8 ?? ?? ?? ?? 48 8B CB 88 45 77"
+        }
+      ]
     }
   },
   "constants": {
@@ -719,6 +727,17 @@
       ],
       "constants": [
         "world/riderContact.found"
+      ]
+    },
+    "world.rider_rock_check": {
+      "comment": "since 0.2.0-dev.33.28: the game's test whether a falling player's head is in rock answers no for a player on a Kiln seat, and after getting off until Kiln's rescue is over, so the emergency teleport doesn't take a rider away. Everybody else gets the game's answer; nothing hooked until somebody boards.",
+      "symbols": [
+        "world/InsideVoxelCollision",
+        "world/CurrentEntityId"
+      ],
+      "constants": [
+        "world.storage",
+        "storage.kind"
       ]
     }
   }

@@ -58,8 +58,10 @@ enum { KILN_CAMERA_VISUAL_ONLY = 0, KILN_CAMERA_STOCK_MODE = 1, KILN_CAMERA_AIM_
 enum { KILN_CAMERA_LENS_NONE = 0, KILN_CAMERA_LENS_CONSTANT = 1, KILN_CAMERA_LENS_KEYS = 2 };
 /* KilnCameraProfile.rotation_mode */
 enum { KILN_CAMERA_FREE_ORBIT = 0, KILN_CAMERA_FOLLOW_HEADING = 1, KILN_CAMERA_FIXED_WORLD = 2 };
-/* KilnCameraProfile.collision_policy. v1 has no camera collision: an authored view can clip geometry. */
-enum { KILN_CAMERA_COLLISION_NONE = 0 };
+/* KilnCameraProfile.collision_policy. NONE: the camera goes where the profile puts it, through rock too. CLOSER (since
+ * 0.2.0-dev.33.28): it never stands in terrain or a building; where it is tight it comes closer to the point it turns
+ * around (KilnCameraRequest.closer). A client without KILN_CAMERA_CAP_LOCAL_CLOSER shows the profile as with NONE. */
+enum { KILN_CAMERA_COLLISION_NONE = 0, KILN_CAMERA_COLLISION_CLOSER = 1 };
 /* KilnCameraRequest.transition_override (MODE) */
 enum { KILN_CAMERA_TRANSITION_NONE = 0, KILN_CAMERA_TRANSITION_BLINK = 1, KILN_CAMERA_TRANSITION_LERP = 2 };
 /* update(): timing */
@@ -132,6 +134,7 @@ enum { KILN_CAMERA_MAY_HAVE_APPLIED = 1, KILN_CAMERA_ALREADY_ENDED = 2 };
 #define KILN_CAMERA_CAP_REMOTE            (UINT64_C(1) << 6)
 #define KILN_CAMERA_CAP_RESOURCE_PROFILE  (UINT64_C(1) << 7) /* reserved: never set by v1 */
 #define KILN_CAMERA_CAP_LOCAL_AIM         (UINT64_C(1) << 8) /* AIM_TOO: the shown pose to the input camera (since 1.0) */
+#define KILN_CAMERA_CAP_LOCAL_CLOSER      (UINT64_C(1) << 9) /* COLLISION_CLOSER (since 0.2.0-dev.33.28) */
 
 #define KILN_CAMERA_MAX_KEYS 256u
 #define KILN_CAMERA_MAX_DURATION_MS 120000u
@@ -164,6 +167,22 @@ typedef struct KilnCameraShake {
     uint32_t falloff_ms, seed; /* translation only, in the camera's axes; fades over the last falloff_ms */
 } KilnCameraShake;
 
+/* COLLISION_CLOSER: a ball of ball_metres goes from the point the camera turns around toward its place, and the camera
+ * stops where it touches. in_ms: how long coming closer takes (a camera that would stand in rock is out of it in the same
+ * frame); out_ms: how long going back takes, softly. least_metres: not nearer than this, unless the place there is in rock
+ * too. Finite, 0 or more. */
+typedef struct KilnCameraCloser {
+    float ball_metres, least_metres;
+    uint32_t in_ms, out_ms;
+} KilnCameraCloser;
+/* what a request that says nothing gets */
+#define KILN_CAMERA_CLOSER_BALL_METRES 0.3f
+#define KILN_CAMERA_CLOSER_LEAST_METRES 1.5f
+#define KILN_CAMERA_CLOSER_IN_MS 50u
+#define KILN_CAMERA_CLOSER_OUT_MS 600u
+
+/* Grows at its end only: `size` is what the caller knows, at least KILN_CAMERA_REQUEST_V1_BYTES. */
+#define KILN_CAMERA_REQUEST_V1_BYTES 128u
 typedef struct KilnCameraRequest {
     uint32_t size, parts, endpoint, player_entity; /* player 0: LOCAL_VISUAL's local player; else required */
     uint32_t input_policy, duration_ms, blend_in_ms, blend_out_ms; /* duration 1..KILN_CAMERA_MAX_DURATION_MS */
@@ -175,6 +194,8 @@ typedef struct KilnCameraRequest {
     KilnCameraShake shake;
     uint32_t key_count;
     const KilnCameraKey* keys; /* PATH: 1..KILN_CAMERA_MAX_KEYS, copied before the call returns; otherwise NULL, 0 */
+    /* ---- since 0.2.0-dev.33.28 (a smaller `size`: the KILN_CAMERA_CLOSER_* numbers) ---- */
+    KilnCameraCloser closer; /* PROFILE with COLLISION_CLOSER */
 } KilnCameraRequest;
 
 typedef struct KilnCameraResult {
@@ -191,12 +212,17 @@ typedef struct KilnCameraChange {
     KilnStr reason; /* borrowed for the callback */
 } KilnCameraChange;
 
-/* The camera a frame was drawn with (get_visual). Values only. */
+/* The camera a frame was drawn with (get_visual). Values only. Grows at its end only: get_visual fills what `size` covers,
+ * at least KILN_CAMERA_VISUAL_V1_BYTES. */
+#define KILN_CAMERA_VISUAL_V1_BYTES 96u
 typedef struct KilnCameraVisual {
     uint32_t size, valid, local_generation, reserved;
     uint64_t frame, target_sample_step, captured_monotonic_ns;
     KilnCameraPose pose;
     float fov_y_radians, aspect, near_plane, far_plane;
+    /* ---- since 0.2.0-dev.33.28 ---- */
+    float held_closer_metres; /* COLLISION_CLOSER: how much nearer than its profile asks rock holds the camera; 0: not held */
+    uint32_t reserved2;       /* 0 */
 } KilnCameraVisual;
 
 /* KilnCameraLeaseInfo.state (lease_info, since 1.0) */

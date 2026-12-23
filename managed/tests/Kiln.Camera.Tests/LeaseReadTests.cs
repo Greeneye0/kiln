@@ -128,6 +128,27 @@ public sealed unsafe class LeaseReadTests
         Assert.Empty(Camera.LeasesOf(CameraEndpoint.ServerMode, Player));
     }
 
+    // The parts of 33.28 read back too: a camera that stays out of rock with its numbers, null for the default ones.
+    [Fact]
+    public void A_camera_that_stays_out_of_rock_reads_back_with_its_numbers()
+    {
+        using var kiln = Started(out var mod, out _);
+        var profile = new CameraProfile(Player, 8, new Vector3(0, 1.8f, 0), 0.2f, Collision: CameraCollisionPolicy.Closer)
+        {
+            Closer = new CameraCloser { BallMetres = 0.5f, LeastMetres = 2, In = TimeSpan.FromMilliseconds(80), Out = TimeSpan.FromMilliseconds(900) },
+        };
+        var asked = new CameraOverride(Profile: profile, Duration: TimeSpan.FromSeconds(4));
+        var set = kiln.As(mod, () => Camera.SetLocal(asked));
+        kiln.Step();
+        Assert.True(set.Result.Ok);
+        Assert.Equal(asked, Camera.InfoOf(set.Result.Lease)!.Request);
+        var plain = asked with { Profile = profile with { Closer = new CameraCloser() } };
+        var held = kiln.As(mod, () => Camera.Update(set.Result.Lease, plain));
+        kiln.Step();
+        Assert.True(held.Result.Ok);
+        Assert.Equal(plain with { Profile = profile with { Closer = null } }, Camera.InfoOf(set.Result.Lease)!.Request);
+    }
+
     [Fact]
     public void The_lease_in_force_reads_first_and_a_waiting_candidate_after_it()
     {

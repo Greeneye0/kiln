@@ -19,8 +19,8 @@ internal static unsafe class CameraAbi
     public const uint StaleWorld = 12;
     public const uint Busy = 1, AlreadyOwned = 2, UnknownLease = 3, ForeignOwner = 4, WrongEndpoint = 5, InputPolicy = 6, LeaseKind = 23;
     public const uint RequiresKilnClient = 7, PeerUnavailable = 8, ClientCapability = 25;
-    public const ulong CapRemote = 1ul << 6, CapLocalAim = 1ul << 8;
-    public const ulong LocalParts = (1ul << 1) | (1ul << 2) | (1ul << 3) | (1ul << 4) | CapLocalAim;
+    public const ulong CapRemote = 1ul << 6, CapLocalAim = 1ul << 8, LocalCloser = 1ul << 9;
+    public const ulong LocalParts = (1ul << 1) | (1ul << 2) | (1ul << 3) | (1ul << 4) | CapLocalAim | LocalCloser;
     public const uint AimToo = 2;
     public const uint FlagAlreadyEnded = 2;
     public const int Revoked = 6;
@@ -57,6 +57,14 @@ internal static unsafe class CameraAbi
         public uint FalloffMs, Seed;
     }
 
+    /// <summary>KilnCameraCloser (since 0.2.0-dev.33.28).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Closer
+    {
+        public float BallMetres, LeastMetres;
+        public uint InMs, OutMs;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct Request
     {
@@ -70,6 +78,7 @@ internal static unsafe class CameraAbi
         public Shake Shake;
         public uint KeyCount;
         public Key* Keys;
+        public Closer Closer;
     }
 
     /// <summary>KilnCameraLeaseInfo (since 1.0).</summary>
@@ -169,6 +178,7 @@ internal sealed unsafe class CameraFake : IKitFake
     public static readonly string[] LocalRows = ["camera.local_pose", "camera.local_fov", "camera.local_profile", "camera.local_shake"];
     // AimToo's row: not a part (RowsOf adds it for an AimToo request); offline there is no input to carry a pose to
     public const string AimRow = "camera.local_aim";
+    public const string CloserRow = "camera.local_closer";  // never needed by a request: without it a profile has no collision
     public static readonly string[] OfflineRows = ["camera.rendered_snapshot", "camera.resource_profile"];
 
     public string Service => CameraAbi.Service;
@@ -200,7 +210,7 @@ internal sealed unsafe class CameraFake : IKitFake
             _table = t;
         }
         KitBackend.Instance.RegisterTable(CameraAbi.Service, (nint)_table);
-        FakeTables.Features([ServiceRow, ModeRow, RemoteRow, .. LocalRows, AimRow]);
+        FakeTables.Features([ServiceRow, ModeRow, RemoteRow, .. LocalRows, AimRow, CloserRow]);
         foreach (var row in OfflineRows) FakeTables.Offline(row, "not modelled by the test kit's fake of kiln.camera");
     }
 
@@ -239,7 +249,7 @@ internal sealed unsafe class CameraFake : IKitFake
     }
 
     public void AddCoverage(List<CoverageRow> rows) =>
-        rows.Add(new CoverageRow("Camera", CoverageKind.RecordingFake, [CameraAbi.Service, ServiceRow, ModeRow, RemoteRow, .. LocalRows, AimRow],
+        rows.Add(new CoverageRow("Camera", CoverageKind.RecordingFake, [CameraAbi.Service, ServiceRow, ModeRow, RemoteRow, .. LocalRows, AimRow, CloserRow],
             "Kiln.Camera's own code on the kit's kiln.camera. The lease rules are the service's: one lease per player and endpoint, AlreadyOwned for the same mod, " +
             "Busy unless another mod's priority is higher (the old lease holds until the new one is applied, then ends superseded just before it), update and end with their refusals, " +
             "answers and Camera.Changed one step after the call; calls outside mod code (owner 0) are refused, and a mod that unloads has its applied leases end " +
@@ -398,6 +408,8 @@ internal sealed unsafe class CameraFake : IKitFake
                 for (var i = 0; i < LocalRows.Length; i++)
                     if (On(LocalRows[i])) *mask |= 2ul << i;   // pose 2, fov 4, profile 8, shake 16
                 if (On(AimRow)) *mask |= CameraAbi.CapLocalAim;
+            }
+                if (On(CloserRow) && On(LocalRows[2])) *mask |= CameraAbi.LocalCloser;   // it belongs to a profile
             }
             return FakeTables.Ok;
         }

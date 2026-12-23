@@ -24,7 +24,7 @@ if (start.Handle is { } handle)
 }
 ```
 
-A root applies the parent rotation to the offset in metres and composes the local orientation with the parent orientation. The child inherits the parent's scale. Root carry requires explicit consent to that scale because it overwrites the child's transform. A direct teleport of an attached child can be overwritten during carry. The relation is transient.
+A root applies the parent rotation to the offset in metres and composes the local orientation with the parent orientation. The child inherits the parent's scale. Root carry requires explicit consent to that scale because it overwrites the child's transform. A direct teleport of an attached creature can be overwritten during carry. A teleported player leaves the seat instead (since 0.2.0-dev.33.28): the relation ends with `Voluntary` and they arrive. The relation is transient.
 
 An accepted `Attach` returns a handle immediately. Wait for `AttachmentHandle.Current` to show `Active` or for the `Attached` notice from `Attachments.Watch`. Dispose the watch on the tick thread when finished.
 

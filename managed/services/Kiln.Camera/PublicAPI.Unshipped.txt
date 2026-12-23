@@ -28,6 +28,29 @@ Kiln.CameraLeaseState
 Kiln.CameraLeaseState.Active = 2 -> Kiln.CameraLeaseState
 Kiln.CameraLeaseState.Ending = 3 -> Kiln.CameraLeaseState
 Kiln.CameraLeaseState.Pending = 1 -> Kiln.CameraLeaseState
+[KILNX038]Kiln.CameraCapability.LocalCloser = 512 -> Kiln.CameraCapability
+[KILNX038]Kiln.CameraCloser
+[KILNX038]Kiln.CameraCloser.<Clone>$() -> Kiln.CameraCloser!
+[KILNX038]Kiln.CameraCloser.BallMetres.get -> float
+[KILNX038]Kiln.CameraCloser.BallMetres.init -> void
+[KILNX038]Kiln.CameraCloser.CameraCloser() -> void
+[KILNX038]Kiln.CameraCloser.Equals(Kiln.CameraCloser? other) -> bool
+[KILNX038]Kiln.CameraCloser.In.get -> System.TimeSpan
+[KILNX038]Kiln.CameraCloser.In.init -> void
+[KILNX038]Kiln.CameraCloser.LeastMetres.get -> float
+[KILNX038]Kiln.CameraCloser.LeastMetres.init -> void
+[KILNX038]Kiln.CameraCloser.Out.get -> System.TimeSpan
+[KILNX038]Kiln.CameraCloser.Out.init -> void
+[KILNX038]Kiln.CameraCollisionPolicy.Closer = 1 -> Kiln.CameraCollisionPolicy
+[KILNX038]Kiln.CameraProfile.Closer.get -> Kiln.CameraCloser?
+[KILNX038]Kiln.CameraProfile.Closer.init -> void
+[KILNX038]Kiln.CameraVisualSnapshot.HeldCloserMetres.get -> float
+[KILNX038]Kiln.CameraVisualSnapshot.HeldCloserMetres.init -> void
+[KILNX038]override Kiln.CameraCloser.Equals(object? obj) -> bool
+[KILNX038]override Kiln.CameraCloser.GetHashCode() -> int
+[KILNX038]override Kiln.CameraCloser.ToString() -> string!
+[KILNX038]static Kiln.CameraCloser.operator !=(Kiln.CameraCloser? left, Kiln.CameraCloser? right) -> bool
+[KILNX038]static Kiln.CameraCloser.operator ==(Kiln.CameraCloser? left, Kiln.CameraCloser? right) -> bool
 override Kiln.CameraLeaseInfo.Equals(object? obj) -> bool
 override Kiln.CameraLeaseInfo.GetHashCode() -> int
 override Kiln.CameraLeaseInfo.ToString() -> string!

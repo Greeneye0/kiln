@@ -26712,6 +26712,63 @@
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []
+        },
+        "world.insideVoxelCollision": {
+          "id": 658,
+          "since": "0.1.46",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/InsideVoxelCollision",
+          "modes": [
+            "observe",
+            "before",
+            "after",
+            "cancel"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "programContext:opaquePtr@rcx",
+            "actor:constOpaquePtr@rdx",
+            "transform:constPtr:keen::WorldTransform@r8",
+            "voxelGrid:opaquePtr@r9"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "creatureFlight.bodySweep": {
+          "id": 659,
+          "since": "0.1.46",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "creature-flight/BodySweep",
+          "modes": [],
+          "taps": [
+            "shape"
+          ],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "shape",
+              "mode": "modify",
+              "checked": false,
+              "reads": [
+                "frameBase:opaquePtr@rbp",
+                "shape:opaquePtr@r15"
+              ],
+              "writes": [
+                "shape:opaquePtr@r15"
+              ]
+            }
+          ]
         }
       },
       "retired": {},

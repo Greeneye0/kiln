@@ -226,6 +226,44 @@ The same private service resolves the engine-supported alternate's exact spawn p
 `PlayerSpawnPoint`. It checks the body and pad generations in one server frame. The resolved coordinates
 still require a separate realm, grounding and whole-volume check.
 
+## A teleport of a seated rider
+
+In a step of the server the game runs `teleport` first and the seat programs (`server_entity_attachment`,
+`server_slot_attachment`, `server_slot_attachment_write`) long after it. A seated rider was teleported and put back on the
+creature in the same step, with the teleport used up. Removing the seat's component afterwards comes a step too late.
+
+Kiln lists in Pre the seated riders with a `Teleport` that isn't applied yet (`Lifecycle::leaving`). Its wrap of the
+`teleport` program compares `applied` before and after the game's own update. For a rider the game has just moved it
+writes a parent that no entity has into the seat's component (`rider_departures.h`). Both seat programs look the parent up
+and leave the child where it is if there is none. The next Pre ends the relation as a voluntary exit in the air, whose
+recovery never places anybody, and removes the component. A mod that cancels the teleport sets `applied` before the update,
+in whatever order the mods' Pre run, so the rider keeps the seat. The game's search for ground at the target also takes
+some steps before it applies the teleport.
+
+That parent is id 1023 (`kNobody`). Read on server 27410843 (S) and client 27410447 (C):
+
+- **The lookup** (S `0x6549c0`, C `0x9bbbc0`, one and the same code) hashes the id, tests the slot's bit in a separate bitset
+  and compares the id only where that bit is set. No value of an id marks an empty slot, and none is used as an index.
+  Behind it are the component lookup (S `0x652750`/`0x6527f0`, C `0x9b9950`/`0x9b99f0`), the record lookup (S `0x6521f0`) and "is
+  it there" (S `0x649020`, C `0x9b0220`), which also takes 0 for nobody.
+- **Who looks the parent up:** `server_entity_attachment` (S `0x10a950`, C `0x34d360` for the prediction), the compute of all
+  `server_slot_attachment` programs (S `0xe5020`, C `0x328440`), `client_entity_attachment` (C `0x309200`) and the compute of all
+  `slot_attachment` programs (C `0x3254f0`). Without a parent each goes on to the next child and writes nothing. In the program
+  catalog only `player_cooking` lists a seat's component besides these (`ServerSlotAttachment` of another entity), and no code
+  of it names that component; its lookups are the ones above. The camera has no program of its own that lists one.
+- **0 is no choice for a slot seat:** the slot compute, and `slot_attachment` (C `0x3254f0`), put the child's own record parent in
+  its place.
+- **Ids that exist:** a player's is `(handle & 0x3f) + 1` (S `0x163f8d`, C `0x3bb43d`). The counter of each storage starts at
+  `0x3ff` and is raised first (S `0x5fa839`, `0x628403`; C `0x961d79`, `0x98f603`). An object of a scene cell has the top bit
+  ([entity-lifetime.md](entity-lifetime.md)), so `0xffffffff` would be one of cell 2047. Nothing makes 65 to 1023. A client
+  keeps the server's ids ([network.md](network.md)).
+
+The game's return home is a teleport too, and must leave a rider on the seat above the top of the world. It is known by
+`PlayerState.outsideSafeZoneCountdown`, which has run out when the game starts it, and for 2 seconds after that, because
+its action sequence teleports about a second later. A teleport asked for through `kiln.world` counts at any time. Without
+the hook on the game's rock check the emergency return below can't be told from fast travel either; then only a teleport
+through `kiln.world` takes a rider off the seat.
+
 ## Stock emergency return
 
 On verified dedicated server build 27054986, `player_control_not_predicted` at RVA `0xd1730` calls the stock
@@ -239,3 +277,27 @@ intersecting the spawn body volume, the same native routine moved its feet to th
 ordinary movement resolver later raised the body onto the table. This fails the required clearance at the
 application boundary, so the emergency command cannot qualify mortal boarding. The teleport wrapper remains
 available for an independently qualified destination.
+
+What starts it, read in the code of server 27410843 and client 27410447 (the same code), not measured:
+`player_control_not_predicted` (server `0xd1770`, client `0x2e6dd0`) tests every player in every step, without a timer or a
+counter. The routine runs in the first step in which the player is ready for gameplay (actor state flag 50), their
+`DynamicLocomotion.state` (`+0x59`) is 2, Falling, they have no `Teleport` component, and `world/InsideVoxelCollision` says
+yes: one point 1.5 m above the player's `CurrentTransform` (0.9 m when sneaking, sitting, dodging, gliding or under water)
+lies in a completely filled voxel cell. About a second later the action sequence adds the `Teleport` component.
+
+A seated rider is neither grounded nor flying, gliding, climbing, on a hook or in water, so they count as falling for the
+whole ride. One step with the head in a cliff or under a low ceiling was enough to be taken away. The game's log of the
+first real flight shows it twice, right after the creature flew into a cliff.
+
+Since 0.2.0-dev.33.28 `rider_rock_check.cpp` answers no for a player in Kiln's care, and the game's function does not run
+(feature `world.rider_rock_check`, function `world.insideVoxelCollision`, hooked when somebody first boards). In care
+(`Recovery::in_care`) is everybody with a recovery slot: from boarding, for the whole ride, and once they are off
+
+- until they stand, or for 300 clocks from the request, when Kiln moves nobody (a voluntary exit);
+- until they stand on the spot Kiln found, or Kiln stops looking for one, when it does (a forced exit, a safe fall in the
+  air). A rider released in the rock then gets the game's rescue, though the fall protection goes on;
+- not at all after letting go.
+
+Death, replacement, disconnect and world stop end it at once. The function has one direct caller in each of the eleven
+builds checked by `tests/rider_rock_check_sigdb_test.py`. The outside-zone countdown (2.5 seconds) calls the routine from
+another place and does not ask it, so it is unchanged for riders.

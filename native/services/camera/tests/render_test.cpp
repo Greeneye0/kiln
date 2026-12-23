@@ -16,6 +16,7 @@
 #include "../render_tx.h"
 #include "../shake.h"
 #include "../timeline.h"
+#include "voxel_world.h"
 
 static int checks;
 #define CHECK(x)                                                         \
@@ -1046,7 +1047,7 @@ void test_drawn_then_ended_before_pre() {
         g.pre();
         CHECK(r2.seen && r2.r.ok);
     }
-    // End's blend out goes from the last shown view to the game's own: it reads no sample, so it runs to its end on the
+    // End's blend out goes from the last shown view to the game's own: it needs no sample, so it runs to its end on the
     // clock even with no Pre (a path, and a follow camera whose target's copy goes stale during it)
     for (int variant = 0; variant < 2; ++variant) {
         Rig g(kAllLocal);
@@ -1888,14 +1889,16 @@ void test_render_refresh_follow_target() {
     g.pre();
     CHECK(rs.seen && !rs.r.ok && rs.r.reason_code == KILN_CAMERA_REASON_BOUNDS);
 
-    // During End blend-out (release_ns != 0), no sample is needed -> refresh is not called.
+    // During End's blend out the target is read on (the view it leaves moves along with it), and no longer once it is over.
     Result e;
     CHECK(g.core.end(30, lease, &on_done, &e, kOnClient) == KILN_OK);
     const uint64_t before_release = spy.calls;
     g.frame(4);
     g.frame(100);
     g.frame(100);
-    CHECK(spy.calls == before_release && g.pose_is_stock());
+    CHECK(spy.calls == before_release + 3 && spy.last_targets.size() == 1 && spy.last_targets[0] == 5 && g.pose_is_stock());
+    g.frame(4);
+    CHECK(spy.calls == before_release + 3);
     g.pre();
     CHECK(e.seen && e.r.ok);
 
@@ -2063,6 +2066,629 @@ void test_follow_rejoin_blend() {
     CHECK(near(g.position(), {20, 0, -4}, 1e-6));
 }
 
+// A blend keeps up with the target it follows (War Horse, 12-22-2026): the view it starts from moves along with that
+// target, so the camera's distance changes only by what the two requests ask for. Before, it started from a place fixed
+// in the world and fell behind by up to 0.26 * speed * blend (7.8 m at 30 m/s and 1 s).
+void test_follow_blend_keeps_up() {
+    constexpr double kSpeed = 30, kStep = 16;  // m/s, ms
+    for (const bool refresh : {false, true}) {
+        Rig g(kAllLocal);
+        double x = 100;
+        const auto stock_at = [&] { g.set_stock(x - 2, 1, 0); };  // the game's own view moves along too
+        const auto put = [&] { g.source.put(5, x, 0, 0), g.source.put(6, x, 0.5, 0), g.source.put(1, x, 1, 0), stock_at(); };
+        // with a refresh every other frame has no client Pre, as in the game: the render path samples the target itself
+        if (refresh)
+            g.backend.set_refresh(
+                [](uint32_t epoch, bool want_player, const uint32_t* t, uint32_t n, SampleSet* out, void* user) {
+                    Rig* rig = static_cast<Rig*>(user);
+                    rig->sampler.sample_into(epoch, rig->step, want_player ? rig->world.local_player() : 0, t, n, out);
+                    return true;
+                },
+                &g);
+        int n = 0;
+        const auto drive = [&](double ms) {
+            x += kSpeed * ms / 1000;
+            put();
+            if (refresh && ++n % 2) g.frame(ms);
+            else g.later(ms);
+        };
+        const auto back = [&] { return Vec3{x, 0, 0} - g.position(); };  // from the camera to the target
+        put();
+        KilnCameraRequest q = follow_request(g, profile_of(5, 4, KILN_CAMERA_FIXED_WORLD, yaw_q(kPi / 2)), 60000);
+        Result r;
+        const KilnCameraLease lease = g.apply(30, q, &r);
+        g.pre();
+        g.frame(0);
+        for (int i = 0; i < 5; ++i) drive(kStep);
+        CHECK(r.seen && r.r.ok && near(back(), {4, 0, 0}, 1e-6));
+
+        // the same profile again with a blend of 1 s: nothing to see, in any frame of it
+        q.blend_in_ms = 1000;
+        Result same;
+        CHECK(g.core.update(30, lease, KILN_CAMERA_PRESERVE_TIMELINE, &q, &on_done, &same, kOnClient) == KILN_OK);
+        for (int i = 0; i < 80; ++i) {
+            drive(kStep);
+            CHECK(near(back(), {4, 0, 0}, 1e-6));
+        }
+        CHECK(same.seen && same.r.ok);
+
+        // twice as far away: the distance grows along the blend's curve and never past the new one
+        q.profile.distance = 8;
+        Result wider;
+        CHECK(g.core.update(30, lease, KILN_CAMERA_PRESERVE_TIMELINE, &q, &on_done, &wider, kOnClient) == KILN_OK);
+        for (int i = 0; i < 80; ++i) {
+            drive(kStep);
+            CHECK(near(back(), {4 + 4 * smoothstep(i * kStep / 1000), 0, 0}, 1e-6));
+        }
+        CHECK(wider.r.ok);
+
+        // another lease with another target that moves the same way (from the rider to the horse): no step of a frame's way
+        KilnCameraRequest other = q;
+        other.priority = 5;
+        other.profile.follow_entity = 6;
+        Result over;
+        const KilnCameraLease second = g.apply(31, other, &over);
+        for (int i = 0; i < 80; ++i) {
+            drive(kStep);
+            CHECK(near(back(), {8, -0.5 * smoothstep(i * kStep / 1000), 0}, 1e-6));
+        }
+        CHECK(over.r.ok);
+
+        // End with a blend out: from there to the game's own view, which moves along
+        other.blend_out_ms = 1000;
+        other.blend_in_ms = 0;
+        Result out, done;
+        CHECK(g.core.update(31, second, KILN_CAMERA_PRESERVE_TIMELINE, &other, &on_done, &out, kOnClient) == KILN_OK);
+        for (int i = 0; i < 4; ++i) drive(kStep);
+        CHECK(out.r.ok && near(back(), {8, -0.5, 0}, 1e-6));
+        CHECK(g.core.end(31, second, &on_done, &done, kOnClient) == KILN_OK);
+        for (int i = 0; i * kStep < 1000; ++i) {
+            drive(kStep);
+            CHECK(near(back(), lerp(Vec3{8, -0.5, 0}, Vec3{2, -1, 0}, smoothstep(i * kStep / 1000)), 1e-6));
+        }
+        for (int i = 0; i < 4; ++i) drive(kStep);
+        CHECK(done.seen && done.r.ok && g.pose_is_stock());
+
+        // a fresh apply from the game's own view, which moves along
+        other.blend_in_ms = 1000, other.blend_out_ms = 1000;
+        Result again, gone;
+        const KilnCameraLease third = g.apply(31, other, &again);
+        for (int i = 0; i < 80; ++i) {
+            drive(kStep);
+            CHECK(near(back(), lerp(Vec3{2, -1, 0}, Vec3{8, -0.5, 0}, smoothstep(i * kStep / 1000)), 1e-6));
+        }
+        CHECK(again.r.ok);
+        // the target goes while the view is on its way out: the view it leaves stays where it was last, without a jump
+        CHECK(g.core.end(31, third, &on_done, &gone, kOnClient) == KILN_OK);
+        for (int i = 0; i < 30; ++i) drive(kStep);
+        const Vec3 before = g.position();
+        x += kSpeed * kStep / 1000;
+        put();
+        g.source.at.erase(6);
+        g.later(kStep);
+        CHECK(length(g.position() - before) < kSpeed * kStep / 1000 + 0.2 && g.position().x - before.x > 0);
+        CHECK(near(g.position().x, x - (2 + (6 + kSpeed * kStep / 1000) * (1 - smoothstep(30 * kStep / 1000))), 1e-6));
+        for (int i = 0; i < 40; ++i) {
+            x += kSpeed * kStep / 1000;
+            put();
+            g.source.at.erase(6);
+            g.later(kStep);
+        }
+        CHECK(gone.seen && gone.r.ok && g.pose_is_stock());
+    }
+}
+
+// ---- COLLISION_CLOSER ---------------------------------------------------------------------------------------------------
+
+constexpr uint64_t kCloser = kAllLocal | KILN_CAMERA_CAP_LOCAL_CLOSER;
+
+// A creature (5) at 100, 50, 100, its rider's camera 8 m behind a point 1.5 m above it, and a world of cells round them.
+struct CloserRig : Rig {
+    VoxelWorld world_cells;
+    Vec3 creature{100, 50, 100};
+    explicit CloserRig(uint64_t serving = kCloser) : Rig(serving) {
+        backend.set_voxels(&world_cells);
+        move(creature);
+        set_stock(100, 51.5, 96);
+    }
+    void move(const Vec3& at) {
+        creature = at;
+        source.put(5, at.x, at.y, at.z);
+    }
+    KilnCameraRequest follow(float distance = 8, uint32_t in_ms = 0, uint32_t out_ms = 0) {
+        KilnCameraRequest q = lens(0, 60000);
+        q.parts = KILN_CAMERA_PROFILE;
+        q.lens_source = KILN_CAMERA_LENS_NONE;
+        q.fov_y_degrees = 0;
+        q.blend_in_ms = in_ms, q.blend_out_ms = out_ms;
+        q.profile.size = sizeof q.profile;
+        q.profile.follow_entity = 5;
+        q.profile.distance = distance;
+        q.profile.offset_world_y = 1.5f;
+        q.profile.collision_policy = KILN_CAMERA_COLLISION_CLOSER;
+        q.closer = KilnCameraCloser{KILN_CAMERA_CLOSER_BALL_METRES, KILN_CAMERA_CLOSER_LEAST_METRES, KILN_CAMERA_CLOSER_IN_MS, KILN_CAMERA_CLOSER_OUT_MS};
+        return q;
+    }
+    KilnCameraLease show(const KilnCameraRequest& q, KilnOwner owner = 30) {
+        Result r;
+        const KilnCameraLease lease = apply(owner, q, &r);
+        pre(), frame(0), pre();
+        if (!r.seen || !r.r.ok) std::fprintf(stderr, "  show: answered %d, reason %u\n", r.seen, r.r.reason_code);
+        CHECK(r.seen && r.r.ok);
+        return lease;
+    }
+    void tick(double ms = 16) { pre(ms), frame(0); }
+    // how solid the world is at the camera
+    double solid(const Vec3& p) const {
+        double v = 0;
+        for (int i = 0; i < 8; ++i) {
+            const double g[3] = {p.x * 2 - 0.5, p.y * 2 - 0.5, p.z * 2 - 0.5};
+            double w = 1, c[3];
+            for (int a = 0; a < 3; ++a) {
+                const double f = std::floor(g[a]), t = g[a] - f;
+                const int d = i >> a & 1;
+                w *= d ? t : 1 - t, c[a] = (f + d + 0.5) * 0.5;
+            }
+            v += w * (world_cells.at(c[0], c[1], c[2]) != kAir);
+        }
+        return v;
+    }
+    float held() const {
+        KilnCameraVisual v{};
+        v.size = sizeof v;
+        CHECK(frames.get_visual(&v) == 0 && v.size == sizeof v);
+        return v.held_closer_metres;
+    }
+};
+
+void test_closer_tight_and_wide() {
+    CloserRig g;
+    g.show(g.follow());
+    CHECK(near(g.position(), {100, 51.5, 92}, 1e-6) && g.held() == 0);
+    // a wall 4 m behind: the camera stands 0.3 m before it, on the same line, and looks where the player looks
+    bool wall = true;
+    g.world_cells.at = [&](double, double, double z) { return wall && z < 96 ? kWall : kAir; };
+    for (int i = 0; i < 60; ++i) g.tick();
+    CHECK(near(g.position(), {100, 51.5, 96.3}, 0.02) && near(g.held(), 4.3, 0.02));
+    CHECK(near(g.position().x, 100, 1e-9) && near(g.position().y, 51.5, 1e-9));
+    CHECK(g.pose().rotation[3] == 1 && g.pose().rotation[1] == 0);
+    // room again: it goes back softly, not in one step, all the way, and never past its place
+    wall = false;
+    double before = g.position().z, fastest = 0, first = 0;
+    int moving = 0;
+    for (int i = 0; i < 120; ++i) {
+        g.tick();
+        const double d = before - g.position().z;
+        CHECK(d > -1e-9);
+        if (d > 1e-6 && !moving++) first = d;
+        fastest = std::fmax(fastest, d);
+        before = g.position().z;
+    }
+    CHECK(moving > 40 && first < 0.05 && fastest > 0.1 && fastest < 0.25);
+    CHECK(near(g.position(), {100, 51.5, 92}, 0.001) && g.held() < 0.001f);
+}
+
+void test_closer_never_in_rock() {
+    const auto wall = [](double, double, double z) { return z < 80 ? kRock : kAir; };
+    // backwards into a wall, a slow frame in between: no frame shows the inside of the wall. At 45 m/s it comes nearer
+    // faster than the 50 ms the camera takes to come closer would allow.
+    {
+        CloserRig f;
+        f.world_cells.at = wall;
+        f.show(f.follow());
+        while (f.creature.z > 82) {
+            f.move({100, 50, std::fmax(f.creature.z - 0.045 * 16, 82)});
+            f.tick();
+            CHECK(f.solid(f.position()) < 0.5);
+        }
+    }
+    CloserRig g;
+    g.world_cells.at = wall;
+    g.show(g.follow());
+    for (int i = 0; i < 56; ++i) {
+        const double ms = i % 9 == 8 ? 100 : 16;
+        Vec3 c = g.creature;
+        c.z = std::fmax(c.z - 0.020 * ms, 82);
+        g.move(c);
+        g.tick(ms);
+        CHECK(g.solid(g.position()) < 0.5 && g.position().z < c.z);
+    }
+    CHECK(near(g.position().z, 80.3, 0.03));
+    // the view turns while it is held: along the wall there is room
+    g.set_stock(100, 51.5, 96, {0, std::sqrt(0.5), 0, std::sqrt(0.5)});
+    for (int i = 0; i < 120; ++i) {
+        g.tick();
+        CHECK(g.solid(g.position()) < 0.5);
+    }
+    CHECK(near(g.position(), {92, 51.5, 82}, 0.01));
+}
+
+void test_closer_turning_point_in_rock() {
+    // a roof right over the rider: the point 1.5 m above the creature is inside it
+    CloserRig g;
+    bool roof = true;
+    g.world_cells.at = [&](double, double y, double) { return roof && y > 51 ? kRock : kAir; };
+    g.show(g.follow());
+    CHECK(near(g.position(), {100, 50.7, 92}, 0.03));
+    // out of there: the camera goes up softly, and only up
+    roof = false;
+    Vec3 before = g.position();
+    for (int i = 0; i < 120; ++i) {
+        g.tick();
+        CHECK(length(g.position() - before) < 0.05 && g.position().y > before.y - 1e-9);
+        before = g.position();
+    }
+    CHECK(near(g.position(), {100, 51.5, 92}, 0.001));
+    // under a roof again
+    roof = true;
+    for (int i = 0; i < 60; ++i) g.tick();
+    CHECK(near(g.position(), {100, 50.7, 92}, 0.03));
+    // the creature inside rock all over: nothing to stay clear of, the camera goes softly where it was asked for
+    CloserRig h;
+    h.world_cells.at = [](double, double, double) { return kRock; };
+    h.show(h.follow());
+    CHECK(near(h.position(), {100, 51.5, 92}, 1e-6));
+}
+
+void test_closer_low_roof() {
+    // A roof 1 m over the creature, half a metre under the point its camera turns around: flown in under and out again,
+    // slowly and in a dive, with a level view and from above. Nothing here changes but the creature's place.
+    for (double speed : {5.0, 20.0, 45.0})
+        for (double down : {0.0, 0.02, 0.2}) {  // half the angle: level, 2 and 23 degrees
+            CloserRig g;
+            g.world_cells.at = [](double, double y, double z) { return y > 51 && y < 60 && z > 100 && z < 160 ? kRock : kAir; };
+            g.set_stock(100, 55, 82, {std::sin(down), 0, 0, std::cos(down)});
+            g.move({100, 50, 90});
+            g.show(g.follow());
+            const Vec3 open = g.position() - g.creature;
+            Vec3 before = open;
+            const auto step = [&](double z) {
+                g.move({100, 50, z});
+                g.tick();
+                CHECK(g.solid(g.position()) < 0.5);
+                const Vec3 at = g.position() - g.creature;
+                const double d = length(at - before);
+                before = at;
+                CHECK(-at.z > 1.3);  // never in the rider's neck: 1.5 m of way, also where the view from above meets the roof
+                return d;
+            };
+            double z = 90, in = 0, under = 0, out = 0;
+            for (; z < 200; z += speed * 0.016) {
+                const double d = step(z);
+                double& most = z < 112 ? in : z < 159.5 ? under : out;
+                most = std::fmax(most, d);
+            }
+            for (int i = 0; i < 150; ++i) out = std::fmax(out, step(z));
+            if (!(under < 0.05 && out < (down == 0 ? 0.05 : 0.45))) std::fprintf(stderr, "  %.0f m/s, %.2f: in %.3f, under %.3f, out %.3f\n", speed, down, in, under, out);
+            if (down == 0) CHECK(in < 0.55);  // down with the turning point, and not nearer
+            CHECK(under < 0.05);
+            CHECK(out < (down == 0 ? 0.05 : 0.45));  // softly up, and back
+            CHECK(near(before, open, 0.002));
+        }
+    // the End of a lease on the way in: the view it leaves goes down with its turning point too
+    CloserRig g;
+    g.world_cells.at = [](double, double y, double z) { return y > 51 && y < 60 && z > 100 && z < 160 ? kRock : kAir; };
+    const auto fly = [&](double z) {
+        g.move({100, 50, z});
+        g.set_stock(100, 50.6, z - 4);
+        g.tick();
+    };
+    g.move({100, 50, 95});
+    g.set_stock(100, 50.6, 91);
+    const KilnCameraLease lease = g.show(g.follow(8, 0, 800));
+    double z = 95;
+    for (; z < 99; z += 0.32) fly(z);
+    Result r;
+    CHECK(g.core.end(30, lease, &on_done, &r, kOnClient) == KILN_OK);
+    Vec3 before = g.position() - g.creature;
+    for (int i = 0; i < 60; ++i, z += 0.32) {
+        fly(z);
+        const Vec3 at = g.position() - g.creature;
+        CHECK(length(at - before) < 0.55 && at.y < before.y + 1e-6);
+        before = at;
+    }
+    CHECK(r.seen && r.r.ok && near(before, {0, 0.6, -4}, 1e-6));
+}
+
+void test_closer_thin_pole() {
+    // half a metre thick, right in the line: found, and the camera stands before it
+    CloserRig g;
+    double z0 = 96;
+    g.world_cells.at = [&](double x, double, double z) { return x > 99.5 && x < 100.5 && z > z0 && z < z0 + 0.5 ? kWall : kAir; };
+    g.show(g.follow());
+    CHECK(near(g.position(), {100, 51.5, 96.8}, 0.03));
+    // right behind the rider: not nearer than 1.5 m, the place there is free
+    CloserRig h;
+    z0 = 99;
+    h.world_cells.at = g.world_cells.at;
+    h.show(h.follow());
+    CHECK(near(h.position(), {100, 51.5, 98.5}, 1e-6));
+    // a wall there: the place at 1.5 m is in it, so it does come nearer
+    CloserRig k;
+    k.world_cells.at = [](double, double, double z) { return z < 99.5 ? kWall : kAir; };
+    k.show(k.follow());
+    CHECK(near(k.position(), {100, 51.5, 99.8}, 0.03));
+    // the mod's own numbers: a ball of half a metre, 3 m at least
+    CloserRig m;
+    KilnCameraRequest q = m.follow();
+    q.closer.ball_metres = 0.5f;
+    m.world_cells.at = [](double, double, double z) { return z < 96 ? kWall : kAir; };
+    m.show(q);
+    CHECK(near(m.position(), {100, 51.5, 96.5}, 0.03));
+}
+
+void test_closer_cave_mouth() {
+    // into a tunnel 6 m wide and high at 45 m/s, seen from above and behind; then round inside it, and out again
+    for (double fps : {30.0, 60.0, 144.0}) {
+        CloserRig g;
+        const auto rock = [](double x, double y, double z) { return z > 150 && z < 260 && !(std::fabs(x - 100) < 3 && std::fabs(y - 51) < 3); };
+        g.world_cells.at = [&](double x, double y, double z) { return rock(x, y, z) ? kRock : kAir; };
+        const Quat down{std::sin(0.2), 0, 0, std::cos(0.2)};  // the view 23 degrees down: the camera 3 m above
+        g.set_stock(100, 55, 92, down);
+        g.show(g.follow());
+        const Vec3 open = g.position() - g.creature;
+        CHECK(near(length(open - Vec3{0, 1.5, 0}), 8, 1e-6));
+        const uint64_t reads = g.world_cells.reads;
+        uint32_t most = 0;
+        int frames = 0, held = 0;
+        double nearest = 8;
+        for (double z = 100; z < 300; z += 45 / fps, ++frames) {
+            g.move({100, 50, z});
+            g.tick(1000 / fps);
+            CHECK(g.solid(g.position()) < 0.5);
+            const double d = length(g.position() - g.creature - Vec3{0, 1.5, 0});
+            CHECK(d <= 8 + 1e-6);
+            nearest = std::fmin(nearest, d);
+            if (d < 7.9) ++held;
+            most = std::max(most, g.backend.voxels()->reads_this_frame());
+        }
+        CHECK(held > frames / 4 && nearest > 1.4);
+        for (int i = 0; i < 2 * static_cast<int>(fps); ++i) g.tick(1000 / fps);
+        CHECK(near(g.position() - g.creature, open, 0.002));
+        std::printf("  cave mouth at 45 m/s, %.0f frames a second: %.2f blocks read a frame, at most %u; nearest %.2f m\n", fps,
+                    static_cast<double>(g.world_cells.reads - reads) / frames, most, nearest);
+        CHECK(most <= 32);  // all that are in use, twice a second; new ones in between
+    }
+}
+
+void test_closer_blends_and_takeover() {
+    const auto wall = [](double, double, double z) { return z < 95 ? kWall : kAir; };
+    // in from the game's own camera (4 m behind) with the wall 5 m behind: no rock, no jump, and it ends before the wall
+    CloserRig g;
+    g.world_cells.at = wall;
+    g.show(g.follow(8, 500));
+    double before = g.position().z;
+    for (int i = 0; i < 60; ++i) {
+        g.tick();
+        CHECK(g.solid(g.position()) < 0.5 && std::fabs(g.position().z - before) < 0.2);  // the blend itself: 12 m/s at its fastest
+        before = g.position().z;
+    }
+    CHECK(near(g.position(), {100, 51.5, 95.3}, 0.02) && near(g.held(), 3.3, 0.02));
+    // a second lease over it, with a blend: from where the camera is
+    KilnCameraRequest q = g.follow(12, 400);
+    q.priority = 5;
+    g.show(q, 31);
+    for (int i = 0; i < 60; ++i) {
+        g.tick();
+        CHECK(near(g.position().z, 95.3, 0.03));
+    }
+    CHECK(near(g.held(), 7.3, 0.03));
+    // and one without a blend, that asks for less than there is room for: at once, as asked
+    q = g.follow(3);
+    q.priority = 6;
+    const KilnCameraLease last = g.show(q, 32);
+    for (int i = 0; i < 3; ++i) g.tick();
+    CHECK(near(g.position().z, 97, 0.7));
+    for (int i = 0; i < 90; ++i) g.tick();
+    CHECK(near(g.position().z, 97, 0.001) && g.held() < 0.001f);
+    // an update that asks for more: held again, and End without a blend: the game's own view
+    Result r;
+    KilnCameraRequest more = g.follow(9, 200, 0);
+    more.priority = 6;
+    CHECK(g.core.update(32, last, KILN_CAMERA_PRESERVE_TIMELINE, &more, &on_done, &r, kOnClient) == KILN_OK);
+    before = g.position().z;
+    for (int i = 0; i < 40; ++i) {
+        g.tick();
+        CHECK(g.solid(g.position()) < 0.5 && std::fabs(g.position().z - before) < 0.73);  // 6 m in 200 ms
+        before = g.position().z;
+    }
+    CHECK(r.seen && r.r.ok && near(g.position().z, 95.3, 0.02));
+    CHECK(g.core.end(32, last, &on_done, &r, kOnClient) == KILN_OK);
+    g.tick(), g.tick();
+    CHECK(g.pose_is_stock());
+}
+
+void test_closer_opens() {
+    // The game's own camera stands 0.1 m before a wall, nearer than the ball: a blend from it starts there, not 0.2 m further in
+    CloserRig g;
+    g.world_cells.at = [](double, double, double z) { return z < 96 ? kWall : kAir; };
+    g.set_stock(100, 51.5, 96.1);
+    g.show(g.follow(8, 600));
+    CHECK(near(g.position(), {100, 51.5, 96.1}, 1e-6) && g.held() == 0);
+    double before = g.position().z;
+    for (int i = 0; i < 60; ++i) {
+        g.tick();
+        CHECK(g.solid(g.position()) < 0.5 && std::fabs(g.position().z - before) < 0.15);
+        before = g.position().z;
+    }
+    CHECK(near(g.position().z, 96.3, 0.02));
+    // and behind a post: it starts there too, comes round in front within `in_ms`, and no frame stands inside the post
+    CloserRig p;
+    p.world_cells.at = [](double x, double, double z) { return x > 99.5 && x < 100.5 && z > 97 && z < 97.5 ? kWall : kAir; };
+    p.show(p.follow(8, 600));
+    CHECK(near(p.position(), {100, 51.5, 96}, 1e-6));
+    for (int i = 0; i < 5; ++i) {
+        p.tick();
+        CHECK(p.solid(p.position()) < 0.5);
+    }
+    CHECK(near(p.position().z, 97.8, 0.03));
+    // without a blend it is a cut: clear in its first frame
+    CloserRig c;
+    c.world_cells.at = g.world_cells.at;
+    c.set_stock(100, 51.5, 96.1);
+    c.show(c.follow());
+    CHECK(near(c.position().z, 96.3, 0.02));
+}
+
+void test_closer_slow_frame() {
+    // on the way back out the game stands still for 0.4 s: the way goes on by the clock, it is not over at once
+    CloserRig g;
+    bool wall = true;
+    g.world_cells.at = [&](double, double, double z) { return wall && z < 96 ? kWall : kAir; };
+    g.show(g.follow());
+    for (int i = 0; i < 5; ++i) g.tick();
+    const double held = g.position().z;
+    wall = false;
+    for (int i = 0; i < 60 && g.position().z > held - 1e-4; ++i) g.tick();
+    CHECK(g.position().z < held - 1e-4 && g.position().z > held - 0.1);
+    g.tick(400);
+    CHECK(g.position().z < 93.5 && g.position().z > 92.3);
+    for (int i = 0; i < 90; ++i) g.tick();
+    CHECK(near(g.position().z, 92, 0.001));
+}
+
+void test_closer_end_target_goes() {
+    // End, the creature flies on toward a wall and is gone before the blend out is over: the view stays where it was held
+    CloserRig g;
+    g.world_cells.at = [](double, double, double z) { return z < 95 ? kWall : kAir; };
+    const KilnCameraLease lease = g.show(g.follow(8, 0, 800));
+    for (int i = 0; i < 20; ++i) g.tick();
+    Result r;
+    CHECK(g.core.end(30, lease, &on_done, &r, kOnClient) == KILN_OK);
+    for (int i = 0; i < 16; ++i) g.move({100, 50, 100 - 0.05 * i}), g.tick();
+    double before = g.position().z;
+    CHECK(before > 95.3 && before < 95.6);
+    g.source.at.erase(5);
+    for (int i = 0; i < 45; ++i) {
+        g.tick();
+        CHECK(g.solid(g.position()) < 0.5 && std::fabs(g.position().z - before) < 0.05);
+        before = g.position().z;
+    }
+    CHECK(r.seen && r.r.ok && g.pose_is_stock());
+}
+
+void test_closer_end_blends_out() {
+    // End while the creature flies on, backwards over a wall's edge: the view it leaves stays out of rock too
+    CloserRig g;
+    g.world_cells.at = [](double, double, double z) { return z < 95 ? kWall : kAir; };
+    const KilnCameraLease lease = g.show(g.follow(8, 0, 800));
+    for (int i = 0; i < 20; ++i) g.tick();
+    CHECK(near(g.position().z, 95.3, 0.02));
+    Result r;
+    CHECK(g.core.end(30, lease, &on_done, &r, kOnClient) == KILN_OK);
+    double before = g.position().z;
+    for (int i = 0; i < 45; ++i) {
+        g.move({100, 50, 100 - 0.05 * i});
+        g.set_stock(100, 51.5, 96 - 0.02 * i);
+        g.tick();
+        CHECK(g.solid(g.position()) < 0.5 && std::fabs(g.position().z - before) < 0.15);
+        before = g.position().z;
+    }
+    for (int i = 0; i < 10; ++i) g.tick();
+    CHECK(r.seen && g.pose_is_stock());
+    // the creature is gone while it is held: the lease ends, the game's own view is back
+    CloserRig h;
+    h.world_cells.at = g.world_cells.at;
+    h.show(h.follow());
+    h.source.at.erase(5);
+    h.tick(), h.tick(), h.tick();
+    CHECK(h.pose_is_stock() && h.env.lines.back().rfind("ended lease=1 rev=1 end=", 0) == 0);
+}
+
+void test_closer_other_modes() {
+    const auto wall = [](double, double, double z) { return z < 96 ? kWall : kAir; };
+    for (uint32_t mode : {static_cast<uint32_t>(KILN_CAMERA_FOLLOW_HEADING), static_cast<uint32_t>(KILN_CAMERA_FIXED_WORLD)}) {
+        CloserRig g;
+        g.world_cells.at = wall;
+        g.set_stock(100, 51.5, 96, {0, 1, 0, 0});  // the player looks the other way: it does not matter
+        KilnCameraRequest q = g.follow();
+        q.profile.rotation_mode = mode;
+        g.show(q);
+        CHECK(near(g.position(), {100, 51.5, 96.3}, 0.02));
+    }
+    // the local player as the target (follow 0), and a camera without a distance
+    CloserRig p;
+    p.world_cells.at = wall;
+    p.source.put(1, 100, 50, 100);
+    KilnCameraRequest q = p.follow();
+    q.profile.follow_entity = 0;
+    p.show(q);
+    CHECK(near(p.position(), {100, 51.5, 96.3}, 0.02));
+    CloserRig z;
+    z.world_cells.at = wall;
+    z.show(z.follow(0));
+    for (int i = 0; i < 5; ++i) z.tick();
+    CHECK(near(z.position(), {100, 51.5, 100}, 1e-6));
+}
+
+void test_closer_compatibility() {
+    const auto wall = [](double, double, double z) { return z < 96 ? kWall : kAir; };
+    // a caller that knows only the released request: the defaults, and nothing read past its size
+    CloserRig g;
+    g.world_cells.at = wall;
+    KilnCameraRequest q = g.follow();
+    q.size = KILN_CAMERA_REQUEST_V1_BYTES;
+    q.closer = {NAN, NAN, 7, 7};
+    g.show(q);
+    CHECK(near(g.position(), {100, 51.5, 96.3}, 0.02));
+    // and one that knows only the released snapshot: nothing is written past its size
+    alignas(KilnCameraVisual) uint8_t room[sizeof(KilnCameraVisual)];
+    std::memset(room, 0x5a, sizeof room);
+    auto* v = reinterpret_cast<KilnCameraVisual*>(room);
+    v->size = KILN_CAMERA_VISUAL_V1_BYTES;
+    CHECK(g.frames.get_visual(v) == 0 && v->valid && v->far_plane == 1000.f);
+    for (size_t i = KILN_CAMERA_VISUAL_V1_BYTES; i < sizeof room; ++i) CHECK(room[i] == 0x5a);
+    // no collision: as before, the world is not even asked
+    CloserRig n;
+    n.world_cells.at = wall;
+    q = n.follow();
+    q.profile.collision_policy = KILN_CAMERA_COLLISION_NONE;
+    n.show(q);
+    CHECK(near(n.position(), {100, 51.5, 92}, 1e-6) && n.world_cells.reads == 0);
+    // a client that cannot do it shows the profile without it
+    CloserRig o(kAllLocal);
+    o.world_cells.at = wall;
+    o.show(o.follow());
+    CHECK(near(o.position(), {100, 51.5, 92}, 1e-6) && o.world_cells.reads == 0);
+    // the cells cannot be read any more in this world: the bit goes, the camera stays
+    CloserRig f;
+    f.world_cells.at = wall;
+    f.show(f.follow());
+    uint64_t bits = 0;
+    CHECK(f.core.capabilities(KILN_CAMERA_LOCAL_VISUAL, 0, &bits) == KILN_OK && (bits & KILN_CAMERA_CAP_LOCAL_CLOSER));
+    f.backend.note_closer_fault(1);
+    CHECK(f.pre(16));  // the rows change
+    f.frame(0);
+    CHECK(f.core.capabilities(KILN_CAMERA_LOCAL_VISUAL, 0, &bits) == KILN_OK && !(bits & KILN_CAMERA_CAP_LOCAL_CLOSER) && (bits & KILN_CAMERA_CAP_LOCAL_PROFILE));
+    CHECK(near(f.position(), {100, 51.5, 92}, 1e-6) && f.env.lines.size() == 1);
+    // ground that is not loaded holds nothing; loaded a moment later it does
+    CloserRig u;
+    bool loaded = false;
+    u.world_cells.at = wall;
+    u.world_cells.loaded = [&](double, double) { return loaded; };
+    u.show(u.follow());
+    CHECK(near(u.position(), {100, 51.5, 92}, 1e-6));
+    loaded = true;
+    for (int i = 0; i < 40; ++i) u.tick();
+    CHECK(near(u.position(), {100, 51.5, 96.3}, 0.02));
+    // numbers that are none are refused; any other is the mod's choice
+    CloserRig b;
+    KilnCameraLease lease = 0;
+    for (const KilnCameraCloser& c : {KilnCameraCloser{NAN, 1, 1, 1}, KilnCameraCloser{-0.1f, 1, 1, 1}, KilnCameraCloser{0.3f, INFINITY, 1, 1}, KilnCameraCloser{0.3f, -1, 1, 1}}) {
+        q = b.follow();
+        q.closer = c;
+        CHECK(b.core.apply(30, &q, &lease, nullptr, nullptr, kOnClient) == KILN_ERR_INVALID_ARGUMENT);
+    }
+    q = b.follow();
+    q.profile.collision_policy = 2;
+    CHECK(b.core.apply(30, &q, &lease, nullptr, nullptr, kOnClient) == KILN_ERR_INVALID_ARGUMENT);
+    q = b.follow();
+    q.closer = {0, 0, 0, 0};
+    b.world_cells.at = wall;
+    b.show(q);
+    CHECK(near(b.position(), {100, 51.5, 96}, 0.02));
+}
+
 void test_follow_pre_teardown() {
     Rig g(kAllLocal);
     g.source.put(5, 10, 0, 0);
@@ -2075,9 +2701,10 @@ void test_follow_pre_teardown() {
     CHECK(first.r.ok);
     CHECK(g.core.end(30, lease, &on_done, &ended, kOnClient) == KILN_OK);
     uint32_t targets[kSampleSlots];
-    CHECK(g.backend.targets(targets, kSampleSlots - 1) == 0);
+    CHECK(g.backend.targets(targets, kSampleSlots - 1) == 1 && targets[0] == 5);  // the view it leaves moves along with it
     g.later(0);
     g.later(100);
+    CHECK(g.backend.targets(targets, kSampleSlots - 1) == 0);  // done: nothing reads it any more
     g.pre();
     CHECK(ended.r.ok && g.pose_is_stock());
     Result second;
@@ -2197,17 +2824,18 @@ void test_follow_transitions_late_join_and_teardown() {
     g.pre();
     CHECK(u_restart.seen && u_restart.r.ok && u_restart.r.revision == 3);
 
-    // 3. End with blend_out_ms > 0 while target despawns mid-blend-out: smooth return to stock, zero refresh calls, Released.
+    // 3. End with blend_out_ms > 0 while target despawns mid-blend-out: smooth return to stock, one last refresh that
+    //    finds it gone, Released.
     Result end_r;
     CHECK(g.core.end(30, lease, &on_done, &end_r, kOnClient) == KILN_OK);
     g.source.at.erase(6);  // target disappears before blend-out even starts
     const uint64_t calls_before_end = spy.calls;
     g.frame(1);  // release starts from (21, 2, -4)
-    CHECK(spy.calls == calls_before_end && near(g.position(), {21, 2, -4}, 1e-6));
+    CHECK(spy.calls == calls_before_end + 1 && near(g.position(), {21, 2, -4}, 1e-6));
     g.frame(100);  // halfway from (21, 2, -4) to stock (0, 1.7, 0) -> (10.5, 1.85, -2)
-    CHECK(spy.calls == calls_before_end && near(g.position(), {10.5, 1.85, -2}, 1e-5));
+    CHECK(spy.calls == calls_before_end + 1 && near(g.position(), {10.5, 1.85, -2}, 1e-5));
     g.frame(100);  // blend-out complete -> stock view
-    CHECK(spy.calls == calls_before_end && g.pose_is_stock());
+    CHECK(spy.calls == calls_before_end + 1 && g.pose_is_stock());
     g.pre();
     CHECK(end_r.seen && end_r.r.ok && g.core.live_leases() == 0 &&
           g.env.lines.back().rfind("ended lease=" + std::to_string(lease) + " rev=3 end=1", 0) == 0);
@@ -2268,6 +2896,20 @@ int main(int argc, char** argv) {
                  {"outcome_overrun", test_outcome_ring_overrun},
                  {"render_refresh", test_render_refresh_follow_target},
                  {"rejoin_blend", test_follow_rejoin_blend},
+                 {"blend_keeps_up", test_follow_blend_keeps_up},
+                 {"closer_tight", test_closer_tight_and_wide},
+                 {"closer_rock", test_closer_never_in_rock},
+                 {"closer_pivot", test_closer_turning_point_in_rock},
+                 {"closer_roof", test_closer_low_roof},
+                 {"closer_pole", test_closer_thin_pole},
+                 {"closer_cave", test_closer_cave_mouth},
+                 {"closer_blends", test_closer_blends_and_takeover},
+                 {"closer_opens", test_closer_opens},
+                 {"closer_slow", test_closer_slow_frame},
+                 {"closer_end_gone", test_closer_end_target_goes},
+                 {"closer_end", test_closer_end_blends_out},
+                 {"closer_modes", test_closer_other_modes},
+                 {"closer_compat", test_closer_compatibility},
                  {"pre_teardown", test_follow_pre_teardown},
                  {"expired_staged", test_expired_staged_follow},
                  {"follow_transitions", test_follow_transitions_late_join_and_teardown}};

@@ -208,7 +208,7 @@ public static unsafe class Camera
         var pose = new CameraPose(new WorldPosition(v.Pose.X, v.Pose.Y, v.Pose.Z), new System.Numerics.Quaternion(v.Pose.Qx, v.Pose.Qy, v.Pose.Qz, v.Pose.Qw));
         var age = TimeSpan.FromTicks(Math.Max(0, (MonotonicNs() - (long)v.CapturedNs) / 100));
         return new CameraVisualResult(true, null, CameraReason.None,
-            new CameraVisualSnapshot(pose, v.FovRadians * (180f / MathF.PI), v.Aspect, v.Near, v.Far, v.Frame, v.TargetSampleStep, v.Generation, age));
+            new CameraVisualSnapshot(pose, v.FovRadians * (180f / MathF.PI), v.Aspect, v.Near, v.Far, v.Frame, v.TargetSampleStep, v.Generation, age) { HeldCloserMetres = v.HeldCloserMetres });
     }
 
     /// <summary>The lease as kiln.camera holds it now: its state, the request in force and whose it is. Any mod's lease

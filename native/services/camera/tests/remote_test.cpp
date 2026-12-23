@@ -203,7 +203,7 @@ void no_bridge_is_unavailable() {
     g_offered = ~0ull;  // the bridge cannot add a bit that is not a local part (LOCAL_AIM is one: AimToo on that client)
     CHECK(rig.core.capabilities(KILN_CAMERA_REMOTE_VISUAL, kGuest, &mask) == KILN_OK &&
           mask == (KILN_CAMERA_CAP_REMOTE | KILN_CAMERA_CAP_LOCAL_POSE | KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE | KILN_CAMERA_CAP_LOCAL_SHAKE |
-                  KILN_CAMERA_CAP_LOCAL_AIM));
+                  KILN_CAMERA_CAP_LOCAL_AIM | KILN_CAMERA_CAP_LOCAL_CLOSER));
     g_offered = KILN_CAMERA_CAP_LOCAL_FOV | KILN_CAMERA_CAP_LOCAL_PROFILE;
     // the owner-retiring observer is still required for any write
     rig.core.set_writes(false);
