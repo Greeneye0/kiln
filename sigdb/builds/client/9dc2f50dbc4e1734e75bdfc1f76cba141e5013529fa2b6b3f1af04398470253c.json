@@ -23,9 +23,9 @@
     }
   },
   "declared": {
-    "symbols": 2085,
-    "constants": 2187,
-    "features": 452
+    "symbols": 2087,
+    "constants": 2189,
+    "features": 453
   },
   "features": {
     "abilities.attributes": true,
@@ -230,6 +230,7 @@
     "markers.game_visibility": true,
     "markers.map_delete": true,
     "markers.map_pin_color": true,
+    "markers.map_pin_size": true,
     "markers.map_tooltip_text": true,
     "markers.personal_pins": true,
     "models.chain2.readers": true,
@@ -2550,12 +2551,14 @@
     "markers/entry.label": "0x50",
     "markers/entry.label_hash": "0x60",
     "markers/entry.label_len": "0x58",
+    "markers/entry.own_pin": "0x88",
     "markers/entry.position": "0x10",
     "markers/entry.size": "0xa0",
     "markers/entry.tag": "0x8",
     "markers/entry.type": "0x30",
     "markers/entry.visibility": "0x34",
     "markers/entry.z": "0x20",
+    "markers/item.size": "0x40",
     "markers/labels.capacity_offset": "0x3c2030",
     "markers/labels.count": "0x3c2028",
     "markers/list.capacity": "0x400",
@@ -7412,6 +7415,19 @@
       "features": {
         "map.view": "static",
         "map.view.clip": "static"
+      }
+    },
+    "markers": {
+      "symbols": {
+        "@markers/CustomPins.own": "static",
+        "@markers/MapIconDraw.size": "static"
+      },
+      "constants": {
+        "markers/entry.own_pin": "static",
+        "markers/item.size": "static"
+      },
+      "features": {
+        "markers.map_pin_size": "static"
       }
     },
     "markers-map-delete": {

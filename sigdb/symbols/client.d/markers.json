@@ -2,7 +2,7 @@
   "format": 1,
   "side": "client",
   "extends": "server.d/markers.json",
-  "comment": "kiln.markers on the game client (dossier chapter 04 §2.3/§3, docs/re/map.md; client 26430625). markers.client_map: the guards of the native map list kiln.markers appends to in a completed client step, never calling the game's append: the clear program's three count offsets (markers/Clear), the entry layout (two independent strategies of @markers/Entry, and the type id store @markers/EntryType), the four list capacities of 1024 at their offsets (@markers/ListCapacity) and the 0xa0 entry stride (@markers/EntryStride: index*5<<5). The fixed constants must equal their captures: a layout change turns the feature off, it is not followed. markers.anchors.client: the server-world anchor names plus the network create site and its entity/parent stack fields, reused from net.json (net/CreateTemplateCall, @net.create_fields) and not declared again (chapter 04 §4.2). markers.client_map_steps (GitHub issue 159): kiln.markers' link around the core's SimStep (client 0xa2c660; the core set's symbol and constants, not declared again) writes its map rows again after every client-world SimStep returns. The game clears and refills the list at every client SimStep, once per frame (the client world update 0xa1fae0 calls SimStep with ticked 0 on frames without a new step, and SimStep runs StepPrograms either way; StepPrograms waits for the world's jobs at 0x9ae686 before it returns), while the core's Post runs only at the ticked steps; without the feature the rows are written at the Post only (kiln.log says so once). Checked by tools/sigport/tests/test_markers_map_steps.py. Research-only symbols of the proposal (waypoint, boss, compass, canvas, fog) are not shipped. | kiln.markers' map pin colours (GitHub issue 162; docs/re/map.md \"The pin colour\"; client 26430625). markers.map_pin_color: what a Map marker's colour rests on. The map canvas draws each marker-layer item through markers/MapIconDraw (client 0xd7a4c0, called by the canvas's item draw 0xc34650 with the item's entry, read from its slot every frame, and the type the layer kept at its last rebuild). For a custom-pin type (MapMarkerType.isCustomMarkerType, +0x19) it reads the entry's colour byte (markers/entry.color, +0x80: a keen::CustomMapMarkerColorScheme, White 0, Red 1, Green 2, Blue 3, Yellow 4, Purple 5, Turquoise 6, Black 7) and looks it up in the 8 FbUiCustomMarkerColorScheme rows of the UI bundle (FbUiBundle.menu.map.customMarkers.colors, bundle +0xef70, 20 bytes each: scheme byte, baseColor, iconColor; markers/pin_colors.count): the pin's base is drawn in baseColor, its icon in iconColor (a byte not in the table: a black base). Other types never read the byte. The game's own writer is custom_map_markers_ui (0x3087f0), which copies a player pin's registry colour (node +0x18) into the byte (@markers/CustomPins.color). Kiln writes the byte only on its own rows, beyond the game's count; it calls and hooks nothing here: the symbols are guards, and the feature off keeps markers.map_color off (map pins white, as before). Checked by tools/sigport/tests/test_markers_map_color.py. | kiln.markers' map tooltip text (GitHub issue 160; docs/re/map.md \"The tooltip's name\"; client 26430625). markers.map_tooltip_text: what MapLabel.NativeTooltip rests on. The game names a map entry through one resolver, markers/MapName (client 0xd3d350, void(Name* out, const MapEntry*)): when the entry's text view (+0x50 pointer, +0x58 length, the same offsets as markers/entry.label) is not empty it is the name, through the game's own player-text path markers/PlayerText (0xd28af0: the platform's text filter when the game has one, '\\\\' and '<' escaped, a copy in the UI's string buffer); only after that come the custom-pin text (+0x68), the custom-pin types' \"Custom marker\" and the type's own name. The hover tooltip's texts (markers/TooltipTexts, 0xd1df80) start from it, and the map's crosshair window draws no tooltip when the name is empty (@markers/Crosshair.title). The game's append (0x302970) clears both text views of every entry it adds (@markers/Append.label), so a game row never takes over Kiln's text. Kiln writes the view only on its own rows, beyond the game's count, with bytes of its text arena (process lifetime); it calls and hooks nothing here: the symbols are guards, and the feature off keeps markers.map_text off. Checked by tools/sigport/tests/test_markers_map_text.py.",
+  "comment": "kiln.markers on the game client (dossier chapter 04 §2.3/§3, docs/re/map.md; client 26430625). markers.client_map: the guards of the native map list kiln.markers appends to in a completed client step, never calling the game's append: the clear program's three count offsets (markers/Clear), the entry layout (two independent strategies of @markers/Entry, and the type id store @markers/EntryType), the four list capacities of 1024 at their offsets (@markers/ListCapacity) and the 0xa0 entry stride (@markers/EntryStride: index*5<<5). The fixed constants must equal their captures: a layout change turns the feature off, it is not followed. markers.anchors.client: the server-world anchor names plus the network create site and its entity/parent stack fields, reused from net.json (net/CreateTemplateCall, @net.create_fields) and not declared again (chapter 04 §4.2). markers.client_map_steps (GitHub issue 159): kiln.markers' link around the core's SimStep (client 0xa2c660; the core set's symbol and constants, not declared again) writes its map rows again after every client-world SimStep returns. The game clears and refills the list at every client SimStep, once per frame (the client world update 0xa1fae0 calls SimStep with ticked 0 on frames without a new step, and SimStep runs StepPrograms either way; StepPrograms waits for the world's jobs at 0x9ae686 before it returns), while the core's Post runs only at the ticked steps; without the feature the rows are written at the Post only (kiln.log says so once). Checked by tools/sigport/tests/test_markers_map_steps.py. Research-only symbols of the proposal (waypoint, boss, compass, canvas, fog) are not shipped. | kiln.markers' map pin colours (GitHub issue 162; docs/re/map.md \"The pin colour\"; client 26430625). markers.map_pin_color: what a Map marker's colour rests on. The map canvas draws each marker-layer item through markers/MapIconDraw (client 0xd7a4c0, called by the canvas's item draw 0xc34650 with the item's entry, read from its slot every frame, and the type the layer kept at its last rebuild). For a custom-pin type (MapMarkerType.isCustomMarkerType, +0x19) it reads the entry's colour byte (markers/entry.color, +0x80: a keen::CustomMapMarkerColorScheme, White 0, Red 1, Green 2, Blue 3, Yellow 4, Purple 5, Turquoise 6, Black 7) and looks it up in the 8 FbUiCustomMarkerColorScheme rows of the UI bundle (FbUiBundle.menu.map.customMarkers.colors, bundle +0xef70, 20 bytes each: scheme byte, baseColor, iconColor; markers/pin_colors.count): the pin's base is drawn in baseColor, its icon in iconColor (a byte not in the table: a black base). Other types never read the byte. The game's own writer is custom_map_markers_ui (0x3087f0), which copies a player pin's registry colour (node +0x18) into the byte (@markers/CustomPins.color). Kiln writes the byte only on its own rows, beyond the game's count; it calls and hooks nothing here: the symbols are guards, and the feature off keeps markers.map_color off (map pins white, as before). Checked by tools/sigport/tests/test_markers_map_color.py. | kiln.markers' map tooltip text (GitHub issue 160; docs/re/map.md \"The tooltip's name\"; client 26430625). markers.map_tooltip_text: what MapLabel.NativeTooltip rests on. The game names a map entry through one resolver, markers/MapName (client 0xd3d350, void(Name* out, const MapEntry*)): when the entry's text view (+0x50 pointer, +0x58 length, the same offsets as markers/entry.label) is not empty it is the name, through the game's own player-text path markers/PlayerText (0xd28af0: the platform's text filter when the game has one, '\\\\' and '<' escaped, a copy in the UI's string buffer); only after that come the custom-pin text (+0x68), the custom-pin types' \"Custom marker\" and the type's own name. The hover tooltip's texts (markers/TooltipTexts, 0xd1df80) start from it, and the map's crosshair window draws no tooltip when the name is empty (@markers/Crosshair.title). The game's append (0x302970) clears both text views of every entry it adds (@markers/Append.label), so a game row never takes over Kiln's text. Kiln writes the view only on its own rows, beyond the game's count, with bytes of its text arena (process lifetime); it calls and hooks nothing here: the symbols are guards, and the feature off keeps markers.map_text off. Checked by tools/sigport/tests/test_markers_map_text.py. | kiln.markers' size of the player's own map pins (GitHub issue 330; docs/re/map.md \"The size of the player's own pins\"; client 26430625). markers.map_pin_size: what Kiln.Map.MapPinSize rests on. markers/MapIconDraw reads the draw item's size (markers/item.size, +0x40, one float) once and derives the whole icon from it (@markers/MapIconDraw.size). custom_map_markers_ui marks a player pin's entry with its own-pin byte (markers/entry.own_pin, +0x88: the presence flag of the custom-pin handle at +0x84; @markers/CustomPins.own); the game's marker replication never writes it and Kiln's rows leave it zero. kiln.markers hooks the draw (markers.mapIconDraw, a before and an after), scales the size for an entry with the byte set and puts it back after the call. Checked by tools/sigport/tests/test_markers_map_pin_size.py.",
   "symbols": {
     "markers/Clear": {
       "comment": "clear_map_markers_for_ui (client 0x304470): only its count stores are used, as a guard",
@@ -75,11 +75,31 @@
         }
       ]
     },
+    "@markers/MapIconDraw.size": {
+      "comment": "the draw loads the item's size (+0x40) once, between the item's sort key and its position: every part of the icon is derived from it",
+      "find": [
+        {
+          "scope": {
+            "symbol": "markers/MapIconDraw",
+            "size": 512
+          },
+          "pattern": "48 8B 4B 08 F3 44 0F 10 43 {markers/item.size:d8} F3 0F 10 73 18 F3 0F 10 7B 1C"
+        }
+      ]
+    },
     "@markers/CustomPins.color": {
       "comment": "custom_map_markers_ui (client 0x3087f0) writes a player pin's type (+0x30) and colour (+0x80) from its registry node (+0x1c, +0x18)",
       "find": [
         {
           "pattern": "8B 43 1C 41 89 40 30 0F B6 43 18 41 88 80 {markers/entry.color:d32} 8B 83 A8 00 00 00"
+        }
+      ]
+    },
+    "@markers/CustomPins.own": {
+      "comment": "custom_map_markers_ui marks a player pin's entry as carrying its custom-pin handle: the byte after the handle, set on the player's own pins only",
+      "find": [
+        {
+          "pattern": "8B 83 A8 00 00 00 45 38 B8 {markers/entry.own_pin:d32} 75 08 41 C6 80 ?? ?? ?? ?? 01 41 89 80 ?? ?? ?? ?? 4C 8D 4B 20"
         }
       ]
     },
@@ -220,6 +240,12 @@
     "markers/entry.label_len": {
       "value": 88,
       "comment": "the text view's length (u64), right after its pointer at markers/entry.label"
+    },
+    "markers/entry.own_pin": {
+      "comment": "a map entry's own-pin byte (1 on the player's own pins): the presence flag of the custom-pin handle"
+    },
+    "markers/item.size": {
+      "comment": "the draw item's size (f32), the one value markers/MapIconDraw derives the icon from"
     }
   },
   "features": {
@@ -300,6 +326,80 @@
         "markers/entry.label_len",
         "markers/entry.label_hash"
       ]
+    },
+    "markers.map_pin_size": {
+      "symbols": [
+        "markers/MapIconDraw",
+        "@markers/CanvasItem.draw",
+        "@markers/MapIconDraw.size",
+        "@markers/CustomPins.own"
+      ],
+      "constants": [
+        "markers/entry.own_pin",
+        "markers/item.size",
+        "markers/entry.size"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "markers/entry.own_pin": 136,
+              "markers/item.size": 64,
+              "markers/entry.size": 160
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "markers/entry.own_pin": 136,
+              "markers/item.size": 64,
+              "markers/entry.size": 160
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "markers/entry.own_pin": 136,
+              "markers/item.size": 64,
+              "markers/entry.size": 160
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "markers/entry.own_pin": 136,
+              "markers/item.size": 64,
+              "markers/entry.size": 160
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "markers/entry.own_pin": 136,
+              "markers/item.size": 64,
+              "markers/entry.size": 160
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "markers/entry.own_pin": 136,
+              "markers/item.size": 64,
+              "markers/entry.size": 160
+            }
+          }
+        ],
+        "runtime_requirement": "kiln-markers requires qualified/markers.map_pin_size and the hook at the game's map pin draw. Static analysis only; without it the player's own pins keep the game's size."
+      }
     }
   }
 }
