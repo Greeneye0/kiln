@@ -345,6 +345,17 @@ Half the width and height is a quarter of the memory: 93 pictures that take 127 
 
 While everything does not fit, Kiln holds no references for [Vfx.Preload](../services/vfx.md) and for effect blocks, so that textures can take turns in the pool; an effect then loads when it first plays.
 
+### Effect data
+Each effect also brings a small block of numbers that the graphics card reads while it plays (what its modules do). The game keeps the blocks of all loaded effects in one store of **512 KiB**. Its own 1,611 effects have 5.5 MiB of them (typically 3 KiB each), so it holds only those in use and those used lately, and when a new one needs room it drops the one unused longest. An effect that Kiln holds for the session (every effect block, and [Vfx.Preload](../services/vfx.md)) is never dropped. When nothing can be dropped, the next effect stays **invisible** until there is room, a short one for good, and the game logs nothing.
+
+Since 0.2.0-dev.33.28 Kiln makes the store bigger by what the mods' effects bring, up to 4 MiB in all, so what it holds comes out of the added part and the game keeps its own 512 KiB. kiln.log says so at the start:
+
+```text
+effect data: the game's 512 KiB and 414 KiB of mods (My Mod 414) in a store of 1024 KiB
+```
+
+You don't have to do anything. An effect's block covers all of it: its particles, lights and ground decals. A parameter set while the effect plays takes nothing here. The cook's report gives your mod's own figure (`budget.effectData`, [below](#check-your-work)). An effect you register yourself as a raw asset, or a game effect you replace with one that has more data, isn't counted: Kiln adds 64 KiB to spare for those. Where Kiln cannot make the store bigger (for example on a game build it doesn't know yet), it holds at most 128 KiB, and the other effects load when they first play; where the mods' effect textures don't all fit their pool, it holds nothing. While you play, kiln.log says how full the store is (`effect data: in use 431 of 1024 KiB by 283 effects (most so far 290)`), and an effect that is wanted and not ready after 1.5 s is named there: as a warning when there is no room for its data (`effect data: no room for`), else as information, since it only waits for its shaders or textures. All of this comes from reading the game's code: nobody has seen a full store or the bigger one in a running game yet.
+
 ### Lights and fog
 The game lights its volumetric fog (the haze and mist in the air) with every point light, Kiln's included, so each light shows as a soft glow, brightest at the light itself. A light's `fog` (C#: `LightBlock.Fog`) says how much of that glow it makes, from 0 to 1. The default, 1, is how every game light behaves. `"fog": 0` makes no glow in fog or mist, and the light still lights the room and everything in it the same. `"fog": 0.5` makes a glow about half as strong.
 ```jsonc
@@ -385,4 +396,4 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 - `Vfx.PlayAt`'s rotation and scale, `Vfx.PlayOn`'s slot and offset and `Vfx.Move` → `Vfx.Info(handle)`'s `Rotation`, `Scale`,
   `Slot`, `Offset` and `Position` (since 1.0), exactly as given. On a server's handle `Vfx.Info` and `Vfx.State` read what the
   server sent and how it ended ([kiln.vfx](../services/vfx.md#reading-a-play-back-since-10)).
-- `Vfx.Preload(vfx)` → `Vfx.IsPreloaded(vfx)` (since 1.0; for every mod, as a preload holds the VFX for the session).
+- `Vfx.Preload(vfx)` → `Vfx.IsPreloaded(vfx)` (since 1.0; for every mod, as a preload is for the session; it says the request was taken).

@@ -8946,6 +8946,12 @@
         "texture": "La première laissée de côté : {texture}.",
         "mods": "Mods avec le plus de textures d’effets : {mods}."
       },
+      "effect-data": {
+        "title": "Effets invisibles : plus de place pour leurs données",
+        "text": "Le jeu garde les données de tous les effets chargés dans un seul bloc de mémoire graphique, et elles n’ont pas toutes tenu. Certains effets, du jeu ou d’un mod, restent invisibles.",
+        "effect": "Le premier laissé de côté : {effect}.",
+        "mods": "Mods avec le plus de données d’effets : {mods}."
+      },
       "missing-content": {
         "title": "Un monde a été chargé sans du contenu de mods avec lequel il a été sauvegardé",
         "text": "Le monde a été sauvegardé avec ces éléments de mods, et ce démarrage ne les a pas. Ce qui s'en trouvait dans le monde, le jeu l'a laissé de côté, avec tout ce qui s'y trouvait, et la prochaine sauvegarde du monde rend cela définitif. Si vous avez retiré le mod volontairement, il n'y a rien à faire.",
@@ -9012,6 +9018,7 @@
       "runtime-in-library": "Si certaines de ces DLL d'exécution ont été ajoutées à un profil, retirez-les d'abord du profil.\nFermez Enshrouded, puis ouvrez Paramètres > Mods et profils > Bibliothèque et cliquez sur Nettoyer pour supprimer les copies inutilisées.",
       "creature-room": "Pour voir ce que chaque mod utilise, un administrateur tape /kiln.templates dans le chat.\nSi des créatures d’un mod manquent ou ne réagissent pas, désactivez ou retirez un des mods qui en utilisent le plus, puis relancez.",
       "effect-textures": "Fermez le jeu et relancez-le. Ce qui n’a pas tenu est chargé à nouveau.\nMettez vos mods à jour : une version plus récente utilise peut-être des textures plus petites.\nSi des effets restent invisibles, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
+      "effect-data": "Fermez le jeu et relancez-le.\nMettez à jour Kiln et vos mods.\nSi des effets restent invisibles, envoyez un rapport d’assistance depuis Kiln pour que nous voyions ce qui prend la place.",
       "missing-content": {
         "copied": "Fermez le jeu ou arrêtez le serveur. Ne continuez pas à jouer dans ce monde avant cela : la copie ne contient rien de ce qui se passe ensuite.\nRéinstallez le mod manquant. S'il est installé mais a eu des erreurs, mettez-le à jour ou réparez-le.\nSur la page des sauvegardes (pour un serveur : sa page de copies de secours), restaurez la copie marquée « copie de sécurité du contenu de mods ». Elle ne remet que ce monde.\nRelancez avec Kiln.",
         "notCopied": "Copiez votre dossier de sauvegarde en lieu sûr avant de continuer à jouer : son dossier « backup » contient d'anciennes sauvegardes du jeu lui-même.\nRéinstallez le mod manquant. S'il est installé mais a eu des erreurs, mettez-le à jour ou réparez-le.\nSi les éléments ont disparu, remettez une sauvegarde d'avant, puis relancez avec Kiln.",

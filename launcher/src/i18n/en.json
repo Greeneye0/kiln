@@ -10517,6 +10517,12 @@
         "texture": "The first one left out: {texture}.",
         "mods": "Mods with the most effect textures: {mods}."
       },
+      "effect-data": {
+        "title": "Effects turned invisible: no room for their data",
+        "text": "The game keeps the data of all loaded effects in one block of graphics memory, and there was no room for all of them. Some effects, the game's own or a mod's, stay invisible.",
+        "effect": "The first one left out: {effect}.",
+        "mods": "Mods with the most effect data: {mods}."
+      },
       "missing-content": {
         "title": "A world was loaded without mod content it was saved with",
         "text": "The world was saved with these things from mods, and this start does not have them. Whatever of them was in the world, the game left out, with everything inside it, and the world's next save makes that final. If you removed the mod on purpose, there is nothing to do.",
@@ -10583,6 +10589,7 @@
       "runtime-in-library": "If any of those runtime DLLs were added to a profile, remove them from the profile first.\nClose Enshrouded, then open Settings > Mods & profiles > Library and click Clean up to remove unused copies.",
       "creature-room": "To see what each mod uses, an admin types /kiln.templates in the chat.\nIf creatures from a mod are missing or do not react, turn off or remove one of the mods that use the most, then start again.",
       "effect-textures": "Close the game and start it again. What found no room is loaded anew.\nUpdate your mods: a newer version may use smaller textures.\nIf effects stay invisible, send a support report from Kiln so we can see what takes the room.",
+      "effect-data": "Close the game and start it again.\nUpdate Kiln and your mods.\nIf effects stay invisible, send a support report from Kiln so we can see what takes the room.",
       "missing-content": {
         "copied": "Close the game, or stop the server. Don't play on in this world first: the copy has nothing of what happens after it was made.\nInstall the missing mod again. If it is installed but had errors, update or repair it.\nOn the Saves page (for a server: its Backups page), restore the copy marked \"safety copy for mod content\". It puts back this world only.\nStart through Kiln again.",
         "notCopied": "Copy your save folder to a safe place before you play on: its \"backup\" folder has the game's own older saves.\nInstall the missing mod again. If it is installed but had errors, update or repair it.\nIf the things are gone, put back a save from before that, then start through Kiln again.",

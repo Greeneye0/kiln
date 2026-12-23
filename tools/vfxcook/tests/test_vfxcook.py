@@ -1113,6 +1113,10 @@ class Decals(Base):
         budget = c.report["budget"]
         self.assertEqual(budget["decalMaterials"], {"game": 52, "mods": 2, "capacity": 2048})
         self.assertEqual(budget["streamedTextures"]["mods"], 2, "the image and the flat normal map, once each")
+        # what kiln.vfx makes the game's store for effect data bigger by (data_store.h): a decal's block is part of its effect's
+        data = [checks.resource_data(self.vfx(c, name)) for name in ("a", "b")]
+        self.assertTrue(all(data))
+        self.assertEqual(budget["effectData"], {"mods": sum(map(len, data)), "effects": 2})
 
     def test_no_room_for_a_decal_refuses_the_mod(self):
         c = self.one(extra=("--counts", "decalMaterials=2047"))
@@ -1131,6 +1135,7 @@ class Decals(Base):
         self.assertNotIn("decals", c.blocks()["x"])
         self.assertNotIn((SHADERS / "build" / "kiln_decal.spv").read_bytes(), [(c.out / b["file"]).read_bytes() for b in c.report["served"]["blobs"]])
         self.assertEqual(c.report["budget"]["streamedTextures"]["mods"], 0, "no decal texture either")
+        self.assertEqual(c.report["budget"]["effectData"], {"mods": len(checks.resource_data(v)), "effects": 1}, "and what is left counts")
         only = self.one(extra=("--no-decals",), ok=(1,), mod="only")
         self.assertEqual(only.blocks(), {})
         self.assertIn("vfx.x: not built: it is only ground decals, and they are off this start (--no-decals)", "\n".join(only.report["errors"]))
