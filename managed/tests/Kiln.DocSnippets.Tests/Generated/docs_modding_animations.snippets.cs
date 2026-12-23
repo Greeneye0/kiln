@@ -151,7 +151,7 @@ namespace DocSnippets.docs_modding_animations_4
 public static class Beats
 {
     // On the server tick, when the second beat of two begins.
-    public static bool Again(EntityId pegasus) => ActorAnimations.Restart(pegasus);
+    public static bool Again(EntityId flyer) => ActorAnimations.Restart(flyer);
 }
 #line default
 }
