@@ -8,7 +8,7 @@ waiting for native speakers to check and improve them: [the review issue](https:
 
 Below: the choices the translation made, its glossary, and what a native speaker should look at first.
 
-Files: `launcher/src/i18n/ja.json` (9,507 texts, every launcher text), `runtime/locales/ja.json` (1,227 texts).
+Files: `launcher/src/i18n/ja.json` (9,507 texts, every launcher text), `runtime/locales/ja.json` (1,817 texts).
 Plural forms: `other` only (CLDR Japanese). `language.name` = 日本語.
 
 ## Address form and style
@@ -83,7 +83,14 @@ choices) carry the game's own Japanese names. Words for Kiln's own screens are K
 | skill points / respec | スキルポイント / 振り直し |
 | talents (Kiln talent trees) | タレント |
 | rarity: common ... legendary | レア度: コモン, アンコモン, レア, エピック, レジェンド |
-| Gem Forge | ジェムフォージ |
+| Gem Forge | 鍛冶場 (the game's name for the station) |
+| server window | サーバーウィンドウ |
+| HUD parts: Vitals, Hotbar, Loot log, Boss health bar, Crosshair, status list | バイタル, アクションバー, 入手ログ, ボスのHPゲージ, 照準, 効果一覧 |
+| line box (the frame that gathers mods' HUD lines) | テキスト枠 |
+| HUD / Keys pages; Arrange on screen; the "Arrange HUD" key | 「HUD」, 「キー」; 画面上で配置; HUD を配置 |
+| needs restart (tag) / Do not save / Off this start | 要再起動 / セーブ禁止 / 今回はオフ |
+| sneak (the game's key) | 隠密 |
+| clear (a search or a filter) | クリア |
 | Creative / creative mode | クリエイティブ / クリエイティブモード |
 | Rich Presence | リッチプレゼンス |
 | sign in / sign out | サインイン / サインアウト |
@@ -106,9 +113,8 @@ Linux, Steam Deck, .NET, file names, settings keys, commands, env vars. The nati
 World (profiles.native.*) stay English on purpose: they are the phase values a mod's native.json uses.
 
 ## Please check (native speaker)
-1. **Where the launcher does not follow the game**: backpack is バックパック (the game's inventory tab says バック, which
-   reads as "Back"). `runtime/locales/ja.json` (the texts in the game) still has older words for some of the game's
-   things (霧, 体力, レジェンダリー, ジェムフォージ for what the game calls 鍛冶場).
+1. **Where Kiln does not follow the game**: backpack is バックパック (the game's inventory tab says バック, which
+   reads as "Back").
 2. **DLSS mode names** (パフォーマンス, バランス, クオリティ, ウルトラパフォーマンス, ウルトラクオリティ): should match the
    game's graphics menu.
 3. **Steam UI names** in deck.help.* (ライブラリ, プロパティ, 一般, 起動オプション, 電源, デスクトップに切り替え,
