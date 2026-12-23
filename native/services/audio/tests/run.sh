@@ -13,7 +13,7 @@ g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -fno-s
 # localAudio's voiceover and narrate Gate actions through the real handlers (v1-gate-media)
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$here/stubs" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
-    "$here/gate_line_test.cpp" "$here/vibration_test.cpp" -o "$out/gate_line_test"
+    "$here/gate_line_test.cpp" "$here/vibration_test.cpp" "$here/game_sounds_test.cpp" -o "$out/gate_line_test"
 "$out/gate_line_test"
 # voice-over and narration against a model of the game's voice-over manager
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \

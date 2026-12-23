@@ -4969,8 +4969,8 @@ void test_drop() {
         h.tick();
         CHECK(h.stops() == 1 && h.read(b).phase == KILN_FLIGHT_LANDING);
     }
-    // The drop is the first call of 0.2.0-dev.33.28 about a flight. When its body stopped being ready, the rules it had until
-    // then ended it, and the engine flies the body on: that is asked again until the ground is there, and never left up there.
+    // The drop is the first call of 0.2.0-dev.33.28 about a flight whose body stopped being ready. That flight waits like every
+    // other (1.0 has one rule): the drop is asked again until the ground is there, and the body is never left up there.
     for (const bool acts : {false, true}) {
         Harness h;
         CHECK(h.register_flight());
@@ -4982,10 +4982,10 @@ void test_drop() {
         h.emitted.clear();
         body.actor_flags = kFlyingBit;
         h.tick(3);
-        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY);  // as 33.27 says it
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_AIRBORNE && flight_owns_body(3427));
         CHECK(h.check(a, KILN_LAND_DROP).refusal == KILN_LANDING_PENDING);
         CHECK(h.land(a, KILN_LAND_DROP).refusal == KILN_LANDING_PENDING && h.stops() == 0);
-        CHECK(h.inspect(a).phase == KILN_FLIGHT_LOST_AUTHORITY);  // a no changes nothing
+        CHECK(h.inspect(a).phase == KILN_FLIGHT_AIRBORNE && flight_owns_body(3427));  // a no changes nothing
         body.actor_flags = kReadyBit | kFlyingBit;
         body.action_active = acts;
         CHECK(h.check(a, KILN_LAND_DROP).refusal == KILN_LANDING_OK);
@@ -5192,7 +5192,7 @@ void test_flight_ends_when_nobody_can_steer() {
         CHECK(h.inspect(a).phase == KILN_FLIGHT_AIRBORNE && flight_owns_body(3415));
         CHECK(says(flight_lines(), 1, "not ready"));
         body.actor_flags = kReadyBit | kFlyingBit;
-        h.tick(5);
+        steered(h, 3415, 5);  // the engine has the body again
         CHECK(h.inspect(a).phase == KILN_FLIGHT_AIRBORNE && h.inspect(a).result == KILN_FLIGHT_ACCEPTED && flight_owns_body(3415));
     }
 }
