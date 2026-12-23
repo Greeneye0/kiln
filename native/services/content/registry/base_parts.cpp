@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.content registry stage: per-resource base cache, build-time fingerprint, KBC1 binary codec, and atomic I/O.
 #include "base_parts.h"
+#include "base_progress.h"
 
 #include <algorithm>
 #include <atomic>
@@ -40,6 +41,7 @@ namespace kc::registry::base_parts {
 namespace {
 
 constexpr char kMagic[8] = {'K', 'I', 'L', 'N', 'B', 'C', '0', '1'};
+// kiln-game-value: not a game value: KBC1 cache file header length owned by Kiln
 constexpr size_t kHeaderBytes = 8 + 4 + 4 + 8 + 32;  // magic + version + flags + payload_size + sha256
 constexpr size_t kMaxStrings = 4u << 20;
 constexpr size_t kMaxStringBytes = 16u << 20;
@@ -204,7 +206,7 @@ class BinReader {
 };
 
 // Value tags: 0=Null, 1=Int, 2=Num, 3=BoolFalse, 4=BoolTrue, 5=Text, 6=List, 7=Struct.
-bool write_value(BinWriter& w, StringPool& sp, const Value& v, int depth = 0) {
+bool encode_value(BinWriter& w, StringPool& sp, const Value& v, int depth = 0) {
     if (depth > kMaxValueDepth) return false;
     switch (v.kind) {
         case Value::None: w.u8(0); return true;
@@ -216,7 +218,7 @@ bool write_value(BinWriter& w, StringPool& sp, const Value& v, int depth = 0) {
             w.u8(6);
             w.varu(v.list.size());
             for (const Value& x : v.list)
-                if (!write_value(w, sp, x, depth + 1)) return false;
+                if (!encode_value(w, sp, x, depth + 1)) return false;
             return true;
         case Value::Struct:
             if (v.keys.size() != v.list.size()) return false;
@@ -224,14 +226,14 @@ bool write_value(BinWriter& w, StringPool& sp, const Value& v, int depth = 0) {
             w.varu(v.keys.size());
             for (size_t i = 0; i < v.keys.size(); ++i) {
                 w.varu(sp.intern(v.keys[i]));
-                if (!write_value(w, sp, v.list[i], depth + 1)) return false;
+                if (!encode_value(w, sp, v.list[i], depth + 1)) return false;
             }
             return true;
     }
     return false;
 }
 
-bool read_value(BinReader& r, const std::vector<std::string>& sp, Value* out, int depth = 0) {
+bool decode_value(BinReader& r, const std::vector<std::string>& sp, Value* out, int depth = 0) {
     if (depth > kMaxValueDepth) return false;
     *out = Value{};
     uint8_t tag = 0;
@@ -265,7 +267,7 @@ bool read_value(BinReader& r, const std::vector<std::string>& sp, Value* out, in
             list.reserve(static_cast<size_t>(n));
             for (uint64_t i = 0; i < n; ++i) {
                 Value e;
-                if (!read_value(r, sp, &e, depth + 1)) return false;
+                if (!decode_value(r, sp, &e, depth + 1)) return false;
                 list.push_back(std::move(e));
             }
             *out = Value::of_list(std::move(list));
@@ -280,7 +282,7 @@ bool read_value(BinReader& r, const std::vector<std::string>& sp, Value* out, in
             for (uint64_t i = 0; i < n; ++i) {
                 std::string k;
                 Value e;
-                if (!r.str_ref(sp, &k) || !read_value(r, sp, &e, depth + 1)) return false;
+                if (!r.str_ref(sp, &k) || !decode_value(r, sp, &e, depth + 1)) return false;
                 out->keys.push_back(std::move(k));
                 out->list.push_back(std::move(e));
             }
@@ -295,7 +297,7 @@ bool write_base_entry(BinWriter& w, StringPool& sp, const BaseModel::Entry& e) {
     w.varu(e.fields.size());
     for (const auto& [k, v] : e.fields) {
         w.varu(sp.intern(k));
-        if (!write_value(w, sp, v)) return false;
+        if (!encode_value(w, sp, v)) return false;
     }
     w.varu(e.traits.size());
     for (const std::string& t : e.traits) w.varu(sp.intern(t));
@@ -321,7 +323,7 @@ bool read_base_entry(BinReader& r, const std::vector<std::string>& sp, BaseModel
     for (uint64_t i = 0; i < nf; ++i) {
         std::string k;
         Value v;
-        if (!r.str_ref(sp, &k) || !read_value(r, sp, &v)) return false;
+        if (!r.str_ref(sp, &k) || !decode_value(r, sp, &v)) return false;
         e->fields.emplace(std::move(k), std::move(v));
     }
     uint64_t nt = 0;
@@ -931,6 +933,7 @@ bool capture_from_model(const std::string& family, const std::string& fingerprin
                     re.guid = me.guid;
                     re.name = me.name;
                     re.num = me.num;
+                    re.key_member = me.key_member;
                     re.has_base_entry = base_aligned;
                     re.was_whole = whole_it != need.whole.end() && whole_it->second.count(me.id) > 0;
                     if (base_aligned) re.base_entry = *live_base[i];
@@ -1029,6 +1032,10 @@ LoadOutput try_load_or_update(const CacheData& prev, const std::string& expected
     if (prev.family != expected_family || prev.fingerprint != expected_fingerprint) return res;
     if (!need.raw.empty()) return res;  // raw requests never use the base cache
 
+    constexpr uint32_t kProgTotal = 10000u;
+    constexpr uint32_t kProgHashHalf = 5000u;
+    base_progress::Scope progress(base_progress::decode_progress(), kProgTotal);
+
     // 1. Check current type listings via caller's Inventory.
     std::map<std::string, std::vector<KilnAssetKey>> cur_lists;
     bool all_lists_identical = true;
@@ -1062,6 +1069,8 @@ LoadOutput try_load_or_update(const CacheData& prev, const std::string& expected
         cur_sha.reserve(prev.read_resources.size() * 2 + 1);
         new_read_resources.reserve(prev.read_resources.size());
         bool all_hashes_match = true;
+        const size_t total_rr = prev.read_resources.size();
+        size_t hashed_rr = 0;
         for (const ReadResource& rr : prev.read_resources) {
             std::array<uint8_t, 32> sha{};
             std::string why;
@@ -1069,6 +1078,9 @@ LoadOutput try_load_or_update(const CacheData& prev, const std::string& expected
             if (sha != rr.sha) all_hashes_match = false;
             cur_sha.emplace(AssetKeyBin{rr.key}, sha);
             new_read_resources.push_back({rr.key, rr.type, sha});
+            ++hashed_rr;
+            if (total_rr && ((hashed_rr & 63u) == 0 || hashed_rr == total_rr))
+                progress.set_done(static_cast<uint32_t>((static_cast<uint64_t>(hashed_rr) * kProgHashHalf) / total_rr));
         }
         if (all_hashes_match && source.digest() == prev.digest) {
             rebuild_exact_hit(prev, rm, schema, need, model, &res);
@@ -1078,12 +1090,15 @@ LoadOutput try_load_or_update(const CacheData& prev, const std::string& expected
             res.resources_total = prev.read_resources.size();
             res.resources_kept = prev.read_resources.size();
             res.resources_decoded = 0;
+            progress.mark_complete();
             return res;
         }
     } else {
         // One or more type lists changed (added, removed, or reordered resource): hash only the resources
         // that the cached registries actually read (never unused SceneResource / FbUiBundle files).
         std::unordered_map<AssetKeyBin, bool, AssetKeyHash> seen_hash;
+        const size_t est_rr = std::max<size_t>(1, prev.read_resources.size());
+        size_t hashed_rr = 0;
         auto hash_one = [&](const KilnAssetKey& k, const std::string& type) -> bool {
             const AssetKeyBin ak{k};
             if (!seen_hash.emplace(ak, true).second) return true;
@@ -1092,6 +1107,12 @@ LoadOutput try_load_or_update(const CacheData& prev, const std::string& expected
             if (!source.resource_hash(k, type, &sha, &why)) return false;
             cur_sha.emplace(ak, sha);
             new_read_resources.push_back({k, type, sha});
+            ++hashed_rr;
+            if ((hashed_rr & 63u) == 0) {
+                const uint32_t p = static_cast<uint32_t>(
+                    std::min<uint64_t>(kProgHashHalf, (static_cast<uint64_t>(hashed_rr) * kProgHashHalf) / est_rr));
+                progress.set_done(p);
+            }
             return true;
         };
         for (const auto& [reg, cr] : prev.registries) {
@@ -1247,6 +1268,7 @@ LoadOutput try_load_or_update(const CacheData& prev, const std::string& expected
                     e.guid = pe.guid;
                     e.name = pe.name;
                     e.num = pe.num;
+                    e.key_member = pe.key_member;
                     if (!es->name_from.empty()) e.named_by = users[e.guid];
                     game.push_back({e.guid, e.name, e.num, e.named_by, pe.key_member});
                     entries.push_back(std::move(e));
@@ -1271,6 +1293,7 @@ LoadOutput try_load_or_update(const CacheData& prev, const std::string& expected
                     e.guid = rid.guid;
                     e.name = rid.name;
                     e.num = rid.num;
+                    e.key_member = rid.key_member;
                     if (!es->name_from.empty()) e.named_by = users[e.guid];
                     game.push_back({e.guid, e.name, e.num, e.named_by, rid.key_member});
                     entries.push_back(std::move(e));
@@ -1432,8 +1455,16 @@ LoadOutput try_load_or_update(const CacheData& prev, const std::string& expected
     for (const std::string& reg : want_regs)
         if (reg != "knowledge") fill_order.push_back(reg);
 
+    progress.set_done(kProgHashHalf);
     bool knowledge_redecoded = false;
-    for (const std::string& reg : fill_order) {
+    const size_t n_fill_regs = fill_order.size();
+    for (size_t fi_reg = 0; fi_reg < n_fill_regs; ++fi_reg) {
+        const std::string& reg = fill_order[fi_reg];
+        const uint32_t r_start =
+            kProgHashHalf + static_cast<uint32_t>((static_cast<uint64_t>(fi_reg) * (kProgTotal - kProgHashHalf)) / std::max<size_t>(1, n_fill_regs));
+        const uint32_t r_end =
+            kProgHashHalf + static_cast<uint32_t>((static_cast<uint64_t>(fi_reg + 1) * (kProgTotal - kProgHashHalf)) / std::max<size_t>(1, n_fill_regs));
+        const uint32_t r_span = r_end > r_start ? r_end - r_start : 0u;
         const auto crit = prev.registries.find(reg);
         if (crit == prev.registries.end()) {
             // On cold decode, Model::fill() skips a registry whose entries() failed (e.g. a Single/Array resource
@@ -1486,7 +1517,7 @@ LoadOutput try_load_or_update(const CacheData& prev, const std::string& expected
                 }
             }
             std::vector<BaseModel::Entry> fresh;
-            if (!dirty_indices.empty()) model.fill_selected(reg, need, dirty_indices, &fresh);
+            if (!dirty_indices.empty()) model.fill_selected(reg, need, dirty_indices, &fresh, r_start, r_span);
             auto& dst = res.base.registries[reg];
             dst.reserve(cur_ent.size());
             auto& meta_vec = updated_res_meta[reg];
@@ -1518,7 +1549,7 @@ LoadOutput try_load_or_update(const CacheData& prev, const std::string& expected
             } else {
                 std::vector<size_t> all_idx(cur_ent.size());
                 for (size_t i = 0; i < cur_ent.size(); ++i) all_idx[i] = i;
-                model.fill_selected(reg, need, all_idx, &res.base.registries[reg]);
+                model.fill_selected(reg, need, all_idx, &res.base.registries[reg], r_start, r_span);
                 model.fill_registry_meta(reg, &res.base);
                 if (es->kind != map::EntryKind::Hooks) {
                     bool ok = true;
@@ -1527,6 +1558,7 @@ LoadOutput try_load_or_update(const CacheData& prev, const std::string& expected
                 }
             }
         }
+        progress.set_done(r_end);
     }
 
     // Merge newly decoded field names from model.decoded().
@@ -1572,6 +1604,7 @@ LoadOutput try_load_or_update(const CacheData& prev, const std::string& expected
     res.resources_decoded = decoded_res_keys.size();
     res.resources_kept = res.resources_total >= res.resources_decoded ? res.resources_total - res.resources_decoded : 0;
     res.updated_cache = std::move(updated);
+    progress.mark_complete();
     return res;
 }
 

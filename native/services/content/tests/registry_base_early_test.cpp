@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.content registry stage: B3 early background base-cache reader race tests (stage first, timeout,
-// shutdown/cancel, file replaced during/after read, corrupt/wrong-fingerprint). Runs under ASan/UBSan
-// and ThreadSanitizer. No game, no Wine.
+// shutdown/cancel, file replaced during/after read, corrupt/wrong-fingerprint) and Step 4 lock-free
+// decode progress counter tests (unit + live Model::fill / try_load_or_update under TSan). No game, no Wine.
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -18,6 +18,8 @@
 
 #include "../registry/base_early.h"
 #include "../registry/base_parts.h"
+#include "../registry/base_progress.h"
+#include "../registry/schema_ir.h"
 
 namespace {
 
@@ -354,6 +356,133 @@ void test_early_file_replaced_and_guards(const fs::path& root) {
     }
 }
 
+void test_decode_progress_counter_tsan() {
+    base_progress::Counter c;
+    auto s0 = c.snapshot();
+    check(!s0.active && s0.generation == 0 && s0.done == 0 && s0.total == 0 && s0.share() == 0.0 && s0.percent() == 0,
+          "initial progress counter is idle at 0%");
+
+    // Monotonicity & clamping guards.
+    c.begin(1000);
+    auto s1 = c.snapshot();
+    check(s1.active && s1.generation == 1 && s1.done == 0 && s1.total == 1000 && s1.percent() == 0, "begin sets active");
+    c.set_done(350);
+    check(c.snapshot().done == 350 && c.snapshot().percent() == 35, "set_done advances to 35%");
+    c.set_done(120);  // must NOT move backward!
+    check(c.snapshot().done == 350, "progress counter is strictly monotonic");
+    c.advance(5000);  // must NOT exceed total!
+    check(c.snapshot().done == 1000 && c.snapshot().percent() == 100 && c.snapshot().share() == 1.0,
+          "progress counter clamps done <= total");
+    c.finish(true);
+    check(!c.snapshot().active && c.snapshot().done == 1000 && c.snapshot().percent() == 100, "finish clears active");
+
+    // RAII Scope: early exit without mark_complete() still clears active!
+    {
+        base_progress::Scope sc(c, 500);
+        sc.set_done(200);
+        check(c.snapshot().active && c.snapshot().done == 200, "scope active mid-decode");
+    }
+    auto sa = c.snapshot();
+    check(!sa.active && sa.done == 200 && sa.total == 500, "scope early exit clears active without jumping to 100%");
+
+    // RAII Scope: completed exit reaches 100% and clears active.
+    {
+        base_progress::Scope sc(c, 500);
+        sc.set_done(200);
+        sc.mark_complete();
+    }
+    auto sb = c.snapshot();
+    check(!sb.active && sb.done == 500 && sb.total == 500 && sb.percent() == 100, "completed scope hits 100%");
+
+    // Multi-thread TSan tear-free + monotonicity stress: 1 writer, 4 concurrent readers.
+    c.reset();
+    std::atomic<bool> stop{false};
+    std::atomic<bool> bad{false};
+    std::vector<std::thread> readers;
+    for (int r = 0; r < 4; ++r) {
+        readers.emplace_back([&]() {
+            uint16_t last_gen = 0;
+            uint32_t last_done = 0;
+            while (!stop.load(std::memory_order_acquire)) {
+                const auto snap = c.snapshot();
+                if (snap.done > snap.total || snap.share() < 0.0 || snap.share() > 1.0 || snap.percent() > 100) {
+                    bad.store(true, std::memory_order_release);
+                    return;
+                }
+                if (snap.generation == last_gen && snap.done < last_done) {
+                    bad.store(true, std::memory_order_release);
+                    return;
+                }
+                if (snap.generation != last_gen) {
+                    last_gen = snap.generation;
+                    last_done = snap.done;
+                } else {
+                    last_done = snap.done;
+                }
+            }
+        });
+    }
+    for (int gen = 0; gen < 12; ++gen) {
+        const uint32_t total = static_cast<uint32_t>(500 + gen * 300);
+        base_progress::Scope sc(c, total);
+        for (uint32_t i = 0; i <= total; i += 17) sc.set_done(i);
+        sc.mark_complete();
+    }
+    stop.store(true, std::memory_order_release);
+    for (auto& t : readers) t.join();
+    check(!bad.load(std::memory_order_acquire), "concurrent progress snapshots stayed tear-free and monotonic");
+    check(!c.snapshot().active && c.snapshot().percent() == 100, "final progress state idle at 100%");
+
+    // Live Model::fill() wiring under concurrent reader threads (TSan): reaches 100% and clears active.
+    {
+        struct EmptySource final : model::Source {
+            const char* name() const override { return "empty"; }
+            bool list(const std::string&, std::vector<KilnAssetKey>* out, std::string*) override { out->clear(); return true; }
+            bool count(const model::Place&, size_t* n, std::string*) override { *n = 0; return true; }
+            bool member(const model::Place&, const std::string&, json*, std::string* why) override { *why = "none"; return false; }
+            std::string digest() override { return "empty-digest"; }
+            std::vector<std::pair<KilnAssetKey, std::string>> keys_read() const override { return {}; }
+            bool touch(const KilnAssetKey&, const std::string&, std::string*) override { return true; }
+            void release() override {}
+        } src;
+        map::RegMap rm;
+        rm.side = "server";
+        const Schema sc = generated_schema();
+        model::Need need;
+        need.all = true;
+
+        base_progress::decode_progress().reset();
+        std::atomic<bool> stop_m{false};
+        std::atomic<bool> bad_m{false};
+        std::thread reader([&]() {
+            uint16_t last_gen = 0;
+            uint32_t last_done = 0;
+            while (!stop_m.load(std::memory_order_acquire)) {
+                const auto snap = base_progress::decode_progress().snapshot();
+                if (snap.done > snap.total || snap.share() < 0.0 || snap.share() > 1.0) {
+                    bad_m.store(true, std::memory_order_release);
+                    return;
+                }
+                if (snap.generation == last_gen && snap.done < last_done) {
+                    bad_m.store(true, std::memory_order_release);
+                    return;
+                }
+                last_gen = snap.generation;
+                last_done = snap.done;
+            }
+        });
+        model::Model m(src, rm, sc);
+        BaseModel base;
+        m.fill(need, &base);
+        stop_m.store(true, std::memory_order_release);
+        reader.join();
+        check(!bad_m.load(std::memory_order_acquire), "Model::fill() progress snapshots stayed tear-free and monotonic");
+        const auto end = base_progress::decode_progress().snapshot();
+        check(!end.active && end.generation == 1 && end.total > 0 && end.done == end.total && end.percent() == 100,
+              "Model::fill() finished global decode_progress at 100% idle");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -374,6 +503,7 @@ int main() {
         test_early_stage_first_and_timeout(root);
         test_early_shutdown_and_cancel(root);
         test_early_file_replaced_and_guards(root);
+        test_decode_progress_counter_tsan();
         std::printf("registry-base-early-test: %d checks passed\n", g_checks.load());
         return 0;
     } catch (const std::exception& e) {

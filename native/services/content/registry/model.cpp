@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.content registry stage: the model (model.h).
 #include "model.h"
+#include "base_progress.h"
 #include "sha1.h"
 #include "declared.h"
 
@@ -1353,6 +1354,7 @@ const std::vector<Entry>* Model::entries(const std::string& registry, std::strin
         if (!s.name_from.empty()) e.named_by = users[e.guid];
         uint32_t key = 0;  // stations: the item that builds the entry names it (keyMember)
         if (!s.key_member.empty() && src_.member(p, s.key_member, &j, &e1) && number_of(j, &n)) key = static_cast<uint32_t>(n);
+        e.key_member = key;
         game.push_back({e.guid, e.name, e.num, e.named_by, key});
         R.entries.push_back(std::move(e));
     }
@@ -1778,8 +1780,7 @@ void Model::seed_entries(const std::string& registry, std::vector<Entry> entries
     for (size_t i = 0; i < R.entries.size(); ++i) {
         R.by_id->emplace(R.entries[i].id, i);
         if (!R.entries[i].guid.empty()) R.by_guid.emplace(R.entries[i].guid, i);
-        const bool keep_zero_num =
-            R.src && (R.src->kind == map::EntryKind::Arrays || (R.src->kind == map::EntryKind::Array && !R.src->id.empty()));
+        const bool keep_zero_num = R.src && R.src->kind == map::EntryKind::Array && !R.src->id.empty();
         if (R.entries[i].num || keep_zero_num) R.by_num.emplace(R.entries[i].num, i);
     }
 }
@@ -1789,7 +1790,8 @@ void Model::seed_balance_constants(std::map<std::string, double> constants) { d_
 void Model::seed_decoded(const std::set<std::string>& decoded) { d_->decoded.insert(decoded.begin(), decoded.end()); }
 
 void Model::fill_selected(const std::string& reg, const Need& requested, const std::vector<size_t>& indices,
-                          std::vector<BaseModel::Entry>* decoded_entries) {
+                          std::vector<BaseModel::Entry>* decoded_entries,
+                          uint32_t progress_base, uint32_t progress_span) {
     decoded_entries->clear();
     const RegistrySpec* rs = d_->schema.registry(reg);
     if (!rs || declared::is_declared_name(reg)) return;
@@ -1832,9 +1834,14 @@ void Model::fill_selected(const std::string& reg, const Need& requested, const s
     }
     std::map<std::string, std::pair<size_t, std::string>> missing;
     size_t read_whole = 0;
-    decoded_entries->reserve(indices.size());
+    size_t done_in_reg = 0;
+    const size_t total_in_reg = indices.size();
+    decoded_entries->reserve(total_in_reg);
     for (const size_t i : indices) {
-        if (i >= es->size()) continue;
+        if (i >= es->size()) {
+            ++done_in_reg;
+            continue;
+        }
         BaseModel::Entry e;
         e.id = (*es)[i].id;
         const bool is_whole = whole != need.whole.end() && whole->second.count(e.id);
@@ -1923,6 +1930,11 @@ void Model::fill_selected(const std::string& reg, const Need& requested, const s
                     }
         }
         decoded_entries->push_back(std::move(e));
+        ++done_in_reg;
+        if (progress_span && total_in_reg && ((done_in_reg & 63u) == 0 || done_in_reg == total_in_reg)) {
+            const uint32_t adv = static_cast<uint32_t>((static_cast<uint64_t>(done_in_reg) * progress_span) / total_in_reg);
+            base_progress::decode_progress().set_done(progress_base + adv);
+        }
     }
     for (const auto& [fn, m] : missing)
         d_->note(reg + "." + fn + " has no value in " + std::to_string(m.first) + " of " + std::to_string(fields.count(fn) ? es->size() : read_whole) +
@@ -2027,19 +2039,35 @@ void Model::fill(const Need& requested, BaseModel* out) {
     if (need.all)
         for (const auto& [n, r] : d_->schema.registries) regs.insert(n);
     for (const auto& [n, f] : need.fields) regs.insert(n);
+    std::vector<std::string> active_regs;
+    active_regs.reserve(regs.size());
     for (const std::string& reg : regs) {
         const RegistrySpec* rs = d_->schema.registry(reg);
         if (!rs || declared::is_declared_name(reg)) continue;  // G13: a declared registry's entries are the Host's
+        active_regs.push_back(reg);
+    }
+    constexpr uint32_t kUnitsPerReg = 1000u;
+    base_progress::Scope progress(base_progress::decode_progress(),
+                                  static_cast<uint32_t>(active_regs.size()) * kUnitsPerReg);
+    for (size_t ri = 0; ri < active_regs.size(); ++ri) {
+        const std::string& reg = active_regs[ri];
+        const uint32_t reg_base = static_cast<uint32_t>(ri) * kUnitsPerReg;
         std::string why;
         const std::vector<Entry>* es = entries(reg, &why);
         if (!es) {
             d_->note("registry " + why + ": its entries are not read in this start; edits naming them are refused");
+            progress.set_done(reg_base + kUnitsPerReg);
             continue;
         }
-        if (d_->regs[reg].unavailable) { out->registries[reg]; continue; }
+        if (d_->regs[reg].unavailable) {
+            out->registries[reg];
+            progress.set_done(reg_base + kUnitsPerReg);
+            continue;
+        }
+        progress.set_done(reg_base + 250u);
         std::vector<size_t> all_idx(es->size());
         for (size_t i = 0; i < es->size(); ++i) all_idx[i] = i;
-        fill_selected(reg, need, all_idx, &out->registries[reg]);
+        fill_selected(reg, need, all_idx, &out->registries[reg], reg_base + 250u, 750u);
         fill_registry_meta(reg, out);
         // the Advanced tier's raw members, resolved now (the source is released before compose asks)
         if (const auto rk = need.raw.find(reg); rk != need.raw.end())
@@ -2048,8 +2076,10 @@ void Model::fill(const Need& requested, BaseModel* out) {
                     std::string w;
                     raw(reg, i, k, &w);
                 }
+        progress.set_done(reg_base + kUnitsPerReg);
     }
     attach_raw_resolver(out);
+    progress.mark_complete();
 }
 
 void Model::id_table(std::map<std::string, std::string>* ids, std::map<std::string, uint32_t>* nums) const {

@@ -105,6 +105,7 @@ struct Entry {
     std::string guid;  // GUID text, lower case ("" when it has none)
     std::string name;  // the debug name as the game has it
     uint32_t num = 0;  // the game's 32-bit id
+    uint32_t key_member = 0;  // optional keyMember item id (stations)
     Place place;
     std::vector<std::string> named_by;  // drop tables: the stable names of the templates that use it
 };
@@ -184,7 +185,8 @@ class Model {
     void seed_balance_constants(std::map<std::string, double> constants);
     void seed_decoded(const std::set<std::string>& decoded);
     void fill_selected(const std::string& registry, const Need& need, const std::vector<size_t>& indices,
-                       std::vector<BaseModel::Entry>* decoded_entries);
+                       std::vector<BaseModel::Entry>* decoded_entries,
+                       uint32_t progress_base = 0, uint32_t progress_span = 0);
     void fill_registry_meta(const std::string& registry, BaseModel* out);
     void attach_raw_resolver(BaseModel* out);
 
