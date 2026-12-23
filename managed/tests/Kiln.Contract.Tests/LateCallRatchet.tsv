@@ -253,7 +253,6 @@ Kiln.Systems/ProgramWrap.cs	0	2	0
 Kiln.Systems/Systems.cs	1	0	0
 Kiln.Taming/NativeBait.cs	2	0	0
 Kiln.Taming/TamingGate.cs	0	1	0
-Kiln.Time/Time.cs	1	0	0
 Kiln.Time/TimeEvents.cs	1	0	0
 Kiln.Time/Weather.cs	1	0	1
 Kiln.Ui/BuildCursor.cs	1	0	0

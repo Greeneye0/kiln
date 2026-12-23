@@ -358,18 +358,20 @@ public static unsafe partial class Time
     [RequiresCapability(TimeCaps.Speed)]
     public static void SetSpeed(double? speed)
     {
+        if (!ModContext.TryCallerOrRetired("Time.SetSpeed", out var mod)) return;
         if (!HasScale) throw TimeCaps.Off(TimeCaps.Speed, "kiln.time cannot hold the clock's speed (an older Kiln)");
         if (speed is { } v && (!double.IsFinite(v) || v < 0 || v > 1000)) throw new ArgumentOutOfRangeException(nameof(speed), "0..1000");
         Services.RequireTickThread("Time.SetSpeed");
+        if (ModContext.LateCall("Time.SetSpeed", mod)) return;  // its mod is gone: nothing would end the hold
         var watched = Events.HasSubscribers<TimeSpeedChangedEvent>();
         var before = watched ? HeldSpeed : null;
         var scale = speed is { } x ? (float)x : -1f;
         var owner = Services.CallerOwner;
         var rc = T4 is var t4 && t4 != null && owner != 0 ? t4->SetTimeScaleBy(owner, scale) : T2->SetTimeScale(scale);
-        if (rc == Revoked) return;  // a mod that is gone takes no new hold: nothing would end it
+        if (rc == Revoked) return;
         Check(rc, "Time.SetSpeed");
-        if (speed is not null) WatchUnload(ModContext.CurrentMod);
-        if (watched) PostSpeedChange(before, Caller);
+        if (speed is not null) WatchUnload(mod);
+        if (watched) PostSpeedChange(before, mod?.Info.Id ?? "kiln");
     }
 
     /// <summary>Ends every mod's speed hold, and Kiln's: the game decides the clock's speed again. For admin tools and the
@@ -380,16 +382,15 @@ public static unsafe partial class Time
     [RequiresCapability(TimeCaps.Speed)]
     public static void ReleaseAllSpeed()
     {
+        if (!ModContext.TryCaller("Time.ReleaseAllSpeed", out var mod)) return;
         var t = T5;
         if (t == null) throw TimeCaps.Off(TimeCaps.Speed, "kiln.time has no holds with an owner (an older Kiln)");
         Services.RequireTickThread("Time.ReleaseAllSpeed");
         var watched = Events.HasSubscribers<TimeSpeedChangedEvent>();
         var before = watched ? HeldSpeed : null;
         Check(t->ReleaseTimeScales(Services.CallerOwner), "Time.ReleaseAllSpeed");
-        if (watched) PostSpeedChange(before, Caller);
+        if (watched) PostSpeedChange(before, mod?.Info.Id ?? "kiln");
     }
-
-    private static string Caller => ModContext.CurrentMod?.Info.Id ?? "kiln";
 
     private static void PostSpeedChange(double? before, string by)
     {
