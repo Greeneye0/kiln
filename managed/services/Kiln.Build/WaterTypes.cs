@@ -30,7 +30,8 @@ public sealed record WaterOptions
     public bool Journal { get; init; } = true;
     /// <summary>History label; null is treated as an empty label.</summary>
     public string Label { get; init; } = "";
-    /// <summary>Maximum wait for each missing chunk or refused water read. Default 20 seconds.</summary>
+    /// <summary>Maximum wait for each missing chunk or refused water read, and since 1.0 for ground that was just cut.
+    /// Default 20 seconds.</summary>
     public TimeSpan LoadTimeout { get; init; } = TimeSpan.FromSeconds(20);
     /// <summary>Maximum columns processed before yielding to the next update (1 or more, no upper limit). Default 1.</summary>
     public int ColumnsPerStep { get; init; } = 1;
