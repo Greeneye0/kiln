@@ -80,7 +80,7 @@ impl Fixture {
                 label: "kiln-characters".into(),
                 path: chars,
                 steam_id: None,
-                recursive: false,
+                recursive: true,
             });
         }
         out
@@ -786,4 +786,100 @@ fn data_folder_move_preserves_save_archives_and_profile_saves() {
     assert_eq!(archives[0].id, arch.archive.id);
     assert!(archive::verify_archive(&new_dirs, &f.install, &arch.archive.id).is_ok());
     assert!(profile_saves::stash_dir(&new_dirs, &f.install.id, &SaveOwner::Profile { profile_id: creative.id }).join("set.json").is_file());
+}
+
+/// The item values that travel with a character (`Persist.Carried`) are part of its record: a backup holds them and a
+/// restore puts that moment's back. A backup from before 1.0.0 has none and leaves the ones that are there now.
+#[test]
+fn a_backup_holds_the_item_values_of_characters_and_an_older_one_leaves_those_of_now() {
+    let f = Fixture::new("carried-backup");
+    let (c0, _, compact) = sv2c_bytes(0x40, b"hero");
+    let items = f.install.path.join(format!("kiln/data/characters/items/{compact}.json"));
+    f.put(&f.remote.join("character0.ksd"), &c0);
+    f.put(&f.install.path.join(format!("kiln/data/characters/{compact}.json")), b"record");
+
+    let older = saves::backup_before_start(&f.dirs, &f.install, &f.save_dirs(), Some("kms1-a"), None).unwrap();
+    f.put(&items, b"kills 3");
+    f.put(&items.with_extension("json.prev"), b"kills 2");
+    let with = saves::backup_before_start(&f.dirs, &f.install, &f.save_dirs(), Some("kms1-a"), None).unwrap();
+    assert_eq!(with.files, older.files + 2);
+    f.put(&items, b"kills 9");
+
+    saves::restore_to(&f.dirs, &f.install, &f.save_dirs(), &older.id).unwrap();
+    assert_eq!(std::fs::read(&items).unwrap(), b"kills 9", "a backup without item values says nothing about them");
+    saves::restore_to(&f.dirs, &f.install, &f.save_dirs(), &with.id).unwrap();
+    assert_eq!(std::fs::read(&items).unwrap(), b"kills 3");
+    assert_eq!(std::fs::read(items.with_extension("json.prev")).unwrap(), b"kills 2");
+
+    // listed with the save slots: the character's record, not its item values as slots of their own
+    let listed: Vec<String> = saves::list_in(&f.save_dirs()).unwrap().into_iter().map(|s| s.file).collect();
+    assert_eq!(listed, ["character0.ksd".to_string(), format!("{compact}.json")]);
+}
+
+#[test]
+fn an_archived_character_brings_its_item_values_back_and_no_other_characters() {
+    let f = Fixture::new("carried-archive");
+    let (c0, _, compact) = sv2c_bytes(0x48, b"hero");
+    let items = f.install.path.join("kiln/data/characters/items");
+    f.put(&f.remote.join("character0.ksd"), &c0);
+    f.put(&items.join(format!("{compact}.json")), b"kills 3");
+    f.put(&items.join(format!("{compact}.json.prev")), b"kills 2");
+    f.put(&items.join("ffffffffffffffffffffffffffffffff.json"), b"another character");
+
+    let res = archive::archive_slot_in(
+        &f.dirs, &f.install, &f.save_dirs(), f.remote.join("character0.ksd").to_str().unwrap(),
+        "Aldric", None, true, &|| Ok(false),
+    ).unwrap();
+    assert!(res.archive.has_kiln_data);
+    let m = archive::verify_archive(&f.dirs, &f.install, &res.archive.id).unwrap();
+    let mut kiln: Vec<&str> = m.entries.iter().filter(|e| e.role == "kiln-characters").map(|e| e.rel.as_str()).collect();
+    kiln.sort();
+    assert_eq!(kiln, [format!("items/{compact}.json"), format!("items/{compact}.json.prev")]);
+
+    f.put(&items.join(format!("{compact}.json")), b"kills 9");
+    archive::restore_archive_in(
+        &f.dirs, &f.install, &f.save_dirs(), &res.archive.id, None, true, &|| Ok(false),
+    ).unwrap();
+    assert_eq!(std::fs::read(items.join(format!("{compact}.json"))).unwrap(), b"kills 3");
+    assert_eq!(std::fs::read(items.join("ffffffffffffffffffffffffffffffff.json")).unwrap(), b"another character");
+}
+
+#[test]
+fn profiles_with_their_own_characters_have_their_own_item_values() {
+    let f = Fixture::new("carried-profiles");
+    let creative = profile::create(&f.dirs, "Creative", None).unwrap();
+    let own = SaveOwner::Profile { profile_id: creative.id.clone() };
+    let to = |owner: &SaveOwner| {
+        profile_saves::sync_for_owner_in(&f.dirs, &f.install, &f.save_dirs(), owner, &|| Ok(false)).unwrap();
+    };
+    let (c0, _, compact) = sv2c_bytes(0x50, b"hero");
+    let items = f.install.path.join(format!("kiln/data/characters/items/{compact}.json"));
+    f.put(&f.remote.join("character0.ksd"), &c0);
+    f.put(&items, b"shared: kills 3");
+    // the same character in both, each with its own values from here on
+    profile_saves::set_profile_isolation_in(
+        &f.dirs, &creative.id, Some((&f.install, &f.save_dirs())), true, Some(SeedMode::CopyCurrent), &|| Ok(false),
+    ).unwrap();
+    to(&own);
+    assert_eq!(std::fs::read(&items).unwrap(), b"shared: kills 3");
+    f.put(&items, b"creative: kills 50");
+    to(&SaveOwner::Shared);
+    assert_eq!(std::fs::read(&items).unwrap(), b"shared: kills 3");
+    // none in this set: the values of the other one do not stay on the same character
+    std::fs::remove_file(&items).unwrap();
+    to(&own);
+    assert_eq!(std::fs::read(&items).unwrap(), b"creative: kills 50");
+    to(&SaveOwner::Shared);
+    assert!(!items.exists());
+    to(&own);
+
+    // The shared set as a Kiln before 1.0.0 leaves it: no mark, no item values, and the files stayed in the game folder.
+    // They may be the only copy of that set's characters' values, so they stay.
+    let set = profile_saves::stash_dir(&f.dirs, &f.install.id, &SaveOwner::Shared).join(profile_saves::SET_JSON);
+    let mut json: serde_json::Value = serde_json::from_slice(&std::fs::read(&set).unwrap()).unwrap();
+    assert_eq!(json.as_object_mut().unwrap().remove("characterItems"), Some(true.into()));
+    std::fs::write(&set, serde_json::to_vec_pretty(&json).unwrap()).unwrap();
+    to(&SaveOwner::Shared);
+    assert_eq!(std::fs::read(&items).unwrap(), b"creative: kills 50");
+    assert_eq!(std::fs::read(f.remote.join("character0.ksd")).unwrap(), c0);
 }

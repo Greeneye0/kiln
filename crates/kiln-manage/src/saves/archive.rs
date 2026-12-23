@@ -4,7 +4,7 @@
 //! and restore into an open (or explicitly confirmed) slot with clean slot ID remapping.
 
 use super::{
-    BackupReason, SaveDir, active_profile, backup_into, backup_lock, backup_relative, client_store, copy_verified,
+    BackupReason, CHARACTER_ITEMS, SaveDir, active_profile, backup_into, backup_lock, backup_relative, client_store, copy_verified,
     files_of, kiln_restore_folder, new_build_lock, prune_in, restore_files, restore_path, rfc3339, stamp,
     with_kiln_world_dirs,
 };
@@ -458,8 +458,13 @@ fn collect_kiln_sidecars(
             if !root.is_dir() {
                 return Ok(out);
             }
-            let mut entries: Vec<_> = std::fs::read_dir(&root)?.flatten().collect();
-            entries.sort_by_key(|e| e.file_name());
+            let mut entries: Vec<_> = std::fs::read_dir(&root)?.flatten().map(|e| (String::new(), e)).collect();
+            // the item values that travel with the characters: the same file names, one folder down
+            let items = restore_path(&install.path, "kiln/data/characters/items")?;
+            if items.is_dir() {
+                entries.extend(std::fs::read_dir(&items)?.flatten().map(|e| (CHARACTER_ITEMS.to_string(), e)));
+            }
+            entries.sort_by_key(|(folder, e)| (folder.clone(), e.file_name()));
             match format {
                 SlotFormat::Ksd => {
                     let Some(g) = entity_guid else { return Ok(out) };
@@ -470,7 +475,7 @@ fn collect_kiln_sidecars(
                         format!("{compact}.json.prev"),
                         format!("{hyph}.json"),
                     ];
-                    for e in entries {
+                    for (folder, e) in entries {
                         let name = e.file_name().to_string_lossy().into_owned();
                         if !wanted.iter().any(|w| w.eq_ignore_ascii_case(&name)) {
                             continue;
@@ -481,12 +486,12 @@ fn collect_kiln_sidecars(
                             return Err(Error::new(ErrorCode::Refused, format!("refusing symlinked Kiln data: {}", path.display())));
                         }
                         if ft.is_file() {
-                            out.push(("kiln-characters".into(), name, path));
+                            out.push(("kiln-characters".into(), format!("{folder}{name}"), path));
                         }
                     }
                 }
                 SlotFormat::LegacyCharacters => {
-                    for e in entries {
+                    for (folder, e) in entries {
                         let name = e.file_name().to_string_lossy().into_owned();
                         if name.ends_with(".kiln-tmp") || name.ends_with(".kiln-editor-lock") {
                             continue;
@@ -500,7 +505,7 @@ fn collect_kiln_sidecars(
                             ));
                         }
                         if ft.is_file() {
-                            out.push(("kiln-characters".into(), name, path));
+                            out.push(("kiln-characters".into(), format!("{folder}{name}"), path));
                         }
                     }
                 }

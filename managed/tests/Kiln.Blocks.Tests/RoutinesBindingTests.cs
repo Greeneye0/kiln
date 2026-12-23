@@ -528,7 +528,7 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
     }
 
     [Fact]
-    public void A_world_start_binds_the_saved_rows_again_at_their_revisions_and_says_what_it_removed()
+    public void A_world_start_binds_the_saved_rows_again_at_their_revisions_and_keeps_the_others()
     {
         var book = UseBook();
         var plan = RoutineRegistry.Find(_day)!.Plan;
@@ -540,11 +540,12 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
         RoutineSaves.Tick();
         var r = Assert.Single(Restores);
         Assert.Equal(new Restored(ModOwner, 7, RoutineTests.GoldenWire, 5, RoutineNative.RestoreSuspended, ""), r);
-        Assert.Equal([11ul], Floors);                                             // two removals took the next two revisions
-        Assert.Equal([7u], book.Assignments.Select(a => a.NpcId));
-        var removed = _events.OfType<RoutineAssignmentChangedEvent>().ToList();
-        Assert.Equal([(8u, "DefinitionMissing"), (9u, "OwnerMissing")], removed.Select(e => (e.After.NpcId, e.Reason)));
-        Assert.All(removed, e => Assert.Equal(RoutineAssignmentState.Removed, e.After.Assignment));
+        Assert.Equal([9ul], Floors);
+        Assert.Equal([(7u, 5ul), (8u, 6ul), (9u, 7ul)], book.Assignments.Select(a => (a.NpcId, a.Revision)));
+        // the plan that is not defined is refused, with its event; the mod that is not loaded is waited for, without one
+        var refused = Assert.IsType<RoutineAssignmentChangedEvent>(Assert.Single(_events));
+        Assert.Equal((8u, "DefinitionMissing", RoutineAssignmentState.VersionMismatch), (refused.After.NpcId, refused.Reason, refused.After.Assignment));
+        Assert.Contains(_backend.Logged, l => l.Contains("1 saved routine(s) wait for a mod that is not loaded and stay in the save: routine-other (1)", StringComparison.Ordinal));
         // once per world: the next tick binds nothing again
         RoutineSaves.Tick();
         Assert.Single(Restores);
@@ -812,5 +813,132 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
         // once: the next tick binds nothing again
         RoutineSaves.Tick();
         Assert.Single(Restores);
+    }
+
+    // ---- a mod or a plan that is missing once -------------------------------------------------------------------------
+
+    private const string Missing = "routine-other";
+
+    /// <summary>The world's book with one row of a mod that is not loaded, on villager 7; kiln.routines' events subscribed.</summary>
+    private RoutineBook WaitingBook()
+    {
+        var book = UseBook();
+        book.LastRevision = 6;
+        book.Assignments.Add(new SavedRoutine
+        {
+            NpcId = 7, Owner = Missing, Key = Missing + ":day", PlanVersion = 2, ContentHash = RoutineRegistry.Find(_day)!.Plan.ContentHash, ManualSuspended = true, Revision = 6,
+        });
+        RoutineSaves.OwnerLoaded = id => id == ModId;
+        RoutineSaves.OwnerOf = id => id == ModId ? ModOwner : 0;
+        return book;
+    }
+
+    [Theory]
+    [InlineData(false)]  // at a later world start
+    [InlineData(true)]   // loaded into the running world
+    public void A_mod_that_was_missing_gets_its_routines_back_as_they_were(bool running)
+    {
+        var book = WaitingBook();
+        RoutineSaves.Tick();
+        RoutineSaves.Tick();
+        Assert.Empty(Restores);
+        Assert.Empty(_events);
+        var row = Assert.Single(book.Assignments);
+        Assert.Equal((7u, Missing, 2u, true, 6ul), (row.NpcId, row.Owner, row.PlanVersion, row.ManualSuspended, row.Revision));
+        Assert.Equal(6ul, book.LastRevision);
+        Define(new ModBlocks(Missing, 1) { ManifestClients = "none" }, "day", RoutineTests.Day);
+        if (!running)
+        {
+            var again = UseBook("world-1 again");  // the same rows, read again
+            again.Assignments.AddRange(book.Assignments);
+            again.LastRevision = book.LastRevision;
+        }
+        RoutineSaves.OwnerLoaded = _ => true;
+        RoutineSaves.OwnerOf = id => id == Missing ? 77ul : ModOwner;
+        RoutineSaves.Tick();
+        Assert.Equal(new Restored(77, 7, RoutineTests.GoldenWire.Replace("routine-test:day", Missing + ":day"), 6, RoutineNative.RestoreSuspended, ""), Assert.Single(Restores));
+        RoutineSaves.Tick();
+        Assert.Single(Restores);
+    }
+
+    [Fact]
+    public void Another_mods_routine_takes_the_place_of_one_that_waits()
+    {
+        var book = WaitingBook();
+        _ = Routines.Assign(_villager, _day);
+        Assert.Equal("assign", Assert.Single(Calls).Function);
+        Send(Event(Snapshot.Replace("\"revision\":1", "\"revision\":7"), "Assigned"));
+        var row = Assert.Single(book.Assignments);
+        Assert.Equal((7u, ModId, "routine-test:day", 7ul), (row.NpcId, row.Owner, row.Key, row.Revision));
+        // the mod is back: nothing of it is left to bind over the new one
+        Define(new ModBlocks(Missing, 1) { ManifestClients = "none" }, "day", RoutineTests.Day);
+        RoutineSaves.OwnerLoaded = _ => true;
+        RoutineSaves.OwnerOf = id => id == Missing ? 77ul : ModOwner;
+        RoutineSaves.Tick();
+        Assert.Empty(Restores);
+    }
+
+    [Theory]
+    [InlineData(true)]   // the saved routine is of a mod that is not loaded
+    [InlineData(false)]  // it is the block's own mod's, whose plan is not defined under that key any more
+    public void A_saved_routine_that_cannot_run_does_not_keep_an_NPC_blocks_routine_away(bool otherMod)
+    {
+        var book = WaitingBook();
+        if (!otherMod) (book.Assignments[0].Owner, book.Assignments[0].Key) = (ModId, ModId + ":gone");
+        RoutineRegistry.BindNpc(ModId, "fisher", RoutineRegistry.Find(_day)!.Key, 7);
+        RoutineSaves.Tick();
+        var call = Assert.Single(Calls);
+        Assert.Equal(("assign", ModOwner, 7u, RoutineTests.GoldenWire), (call.Function, call.Owner, call.NpcId, call.Plan));
+        Assert.Single(book.Assignments);  // until the service says the block's routine is on him
+        var saved = otherMod ? $"{Missing}:day of {Missing}" : $"{ModId}:gone of {ModId}";
+        Assert.Contains(_backend.Logged, l => l.Contains($"its saved routine {saved} cannot run now", StringComparison.Ordinal));
+        _ = Routines.Remove(_villager);   // what is in kiln.routines is taken off there
+        Assert.Equal(["assign", "remove"], Calls.Select(c => c.Function));
+    }
+
+    [Fact]
+    public void A_travel_routine_of_an_NPC_block_is_tried_again_over_a_routine_that_waits()
+    {
+        WaitingBook();
+        var handle = Define(new ModBlocks(ModId, 1) { ManifestClients = "none" }, "travel", new RoutineBlock
+        {
+            Windows = [new(0, 0, new GoToTask { Place = "mill", Radius = 2, Height = 1 }, AllDay: true)],
+        });
+        RoutineRegistry.BindNpc(ModId, "fisher", RoutineRegistry.Find(handle)!.Key, 7);
+        RoutineTravelDriver.Flags = () => 0;
+        _answer = RoutineNative.Unavailable;
+        RoutineSaves.Tick();
+        (_answer, RoutineTravelDriver.Flags) = (RoutineNative.Ok, () => RoutineNative.TravelGoTo);
+        RoutineSaves.Tick();
+        RoutineSaves.Tick();
+        Assert.Equal(["assign", "assign"], Calls.Select(c => c.Function));
+    }
+
+    [Fact]
+    public void A_plan_that_was_not_defined_once_is_bound_again_when_it_is_back_and_its_owner_can_clear_it()
+    {
+        var plan = RoutineRegistry.Find(_day)!.Plan;
+        SavedRoutine Row() => new() { NpcId = 7, Owner = ModId, Key = plan.Key, PlanVersion = plan.Version, ContentHash = plan.ContentHash, Revision = 3 };
+        RoutineRegistry.Forget(ModId);  // its data file could not be read at this start
+        var book = UseBook();
+        book.LastRevision = 3;
+        book.Assignments.Add(Row());
+        RoutineSaves.Tick();
+        Assert.Equal(3ul, Assert.Single(book.Assignments).Revision);
+        // the next start has it
+        Define(new ModBlocks(ModId, 1) { ManifestClients = "none" }, "day", RoutineTests.Day);
+        var next = UseBook("world-1 again");
+        next.LastRevision = 3;
+        next.Assignments.Add(book.Assignments[0]);
+        RoutineSaves.Tick();
+        Assert.Equal(new Restored(ModOwner, 7, RoutineTests.GoldenWire, 3, 0, ""), Assert.Single(Restores));
+        // or the owner takes it out of the save
+        RoutineRegistry.Forget(ModId);
+        var last = UseBook("world-1 at last");
+        last.LastRevision = 3;
+        last.Assignments.Add(Row());
+        RoutineSaves.Tick();
+        Assert.Equal(new RoutineResult(true, null, 7, 4), Routines.Remove(_villager).Result);
+        Assert.Empty(last.Assignments);
     }
 }

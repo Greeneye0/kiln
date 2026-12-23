@@ -4,7 +4,8 @@
 // after the mods loaded (checked every step from the world's start: its data is there and no mod's data files wait for
 // their pass) each saved row is decided against the plans the mods defined (RoutineStore.Restore) and bound again
 // through kiln.routines' restore: the same revision for a plain rebind, a new one for a migration, the manual suspension
-// kept. Removed and refused rows say so with an event. A Routines call made before that runs the restore first (or is
+// kept. Removed and refused rows say so with an event. A row whose mod is not loaded waits in the book, without one, and is
+// bound once the mod is there again; meanwhile it holds the villager for nobody. A Routines call made before that runs the restore first (or is
 // refused "WorldLoading" while it cannot), so no change of a mod lands under the saved floor or is undone by it.
 // A mod's routines come with its live owner (its code's context; a data-only mod: its blocks' owner), named to
 // kiln.routines with claim_mod; after a mod's reload its saved rows are bound again under its new owner.
@@ -25,6 +26,9 @@ internal static unsafe class RoutineSaves
     private static readonly HashSet<string> Rebind = new(StringComparer.Ordinal);
     // villagers whose saved routine was refused at the restore (VersionMismatch), by owner mod: Routines.Remove clears them
     private static readonly Dictionary<uint, string> Mismatch = new();
+    // villagers whose saved routine cannot run because its mod or its plan is not here: an NPC block's routine is given to
+    // them as to a villager without one, and replaces the saved one
+    private static readonly HashSet<uint> Idle = [];
 
     // A travel row refused before enqueue owns no seat. Keep its original migration announcement for the retry.
     // A null announcement denotes an NPC block's first assignment, which has no saved row yet.
@@ -65,7 +69,7 @@ internal static unsafe class RoutineSaves
         if (_restored == world && ReferenceEquals(_book, book))
         {
             if (Deferred.Count > 0 && RoutineTravelDriver.Flags() != 0) RetryTravel(t, book);
-            if (Rebind.Count > 0) RebindReloaded(t, book);
+            if (AnyBack()) RebindReloaded(t, book);
             return null;
         }
         // the plans of data files compile at the data pass: restore once none is due, so no saved plan reads as missing
@@ -75,6 +79,7 @@ internal static unsafe class RoutineSaves
         Mismatch.Clear();
         Deferred.Clear();
         Rebind.Clear();
+        Idle.Clear();
         Restore(t, book, world);
         BindNpcBlocks(t, book);
         RoutineTravelDriver.Restored(book);
@@ -97,6 +102,7 @@ internal static unsafe class RoutineSaves
         if (!Book(out var book, out _)) return 0;
         if (book.Find(npcId) is not { } row || row.Owner != mod) return 0;
         Mismatch.Remove(npcId);
+        Idle.Remove(npcId);
         Deferred.Remove(npcId);
         var revision = book.NextRevision();
         book.Remove(npcId, revision);
@@ -118,16 +124,19 @@ internal static unsafe class RoutineSaves
     }
 
     // NpcBlock.Routine: a villager an NPC block makes gets the block's routine at a world start when the world has none
-    // saved for it and its owner did not remove one (RoutineBook.RemovedByOwner: the owner's removal sticks). The owner is
+    // saved for it that can run (Idle) and its owner did not remove one (RoutineBook.RemovedByOwner: the owner's removal sticks). The owner is
     // the mod's live owner (OwnerOf).
     private static void BindNpcBlocks(RoutineNative.Table* t, RoutineBook book)
     {
         foreach (var (mod, key, npcId) in RoutineRegistry.NpcBindings)
         {
-            if (npcId == 0 || book.Find(npcId) != null || book.RemovedByOwner.Contains(npcId)) continue;
+            if (npcId == 0 || Kept(book, npcId) || book.RemovedByOwner.Contains(npcId)) continue;
             BindNpc(t, mod, key, npcId);
         }
     }
+
+    // Whether the villager's saved routine keeps an NPC block's away: there is one, and its mod and plan are here.
+    private static bool Kept(RoutineBook book, uint npcId) => book.Find(npcId) != null && !Idle.Contains(npcId);
 
     private static void BindNpc(RoutineNative.Table* t, string mod, string key, uint npcId)
     {
@@ -140,7 +149,13 @@ internal static unsafe class RoutineSaves
         int rc;
         fixed (byte* p = wire) rc = t->Assign(owner, npcId, new NativeStr { Ptr = p, Len = (nuint)wire.Length }, &Done, null, &ticket);
         var retry = Deferred.Remove(npcId);
-        if (rc == RoutineNative.Ok) return;
+        if (rc == RoutineNative.Ok)
+        {
+            Mismatch.Remove(npcId);  // it is in kiln.routines now: the owner's Remove goes there, not to the saved row it replaces
+            if (Idle.Contains(npcId) && _book?.Find(npcId) is { } saved)
+                BlocksBridge.Log(LogLevel.Warn, $"routines: villager 0x{npcId:x8}: its saved routine {saved.Key} of {saved.Owner} cannot run now (its mod or its plan is missing); {mod}'s NPC block's routine {key} replaces it");
+            return;
+        }
         if (TransientTravel(plan, rc)) Deferred[npcId] = (mod, key, null);
         if (!retry || !Deferred.ContainsKey(npcId))
             BlocksBridge.Log(LogLevel.Warn, $"routines: {mod}: the NPC block's routine {key} was not given to villager 0x{npcId:x8} (kiln.routines answered {rc})");
@@ -164,6 +179,7 @@ internal static unsafe class RoutineSaves
             _book = null;
             Rebind.Clear();
             Mismatch.Clear();
+            Idle.Clear();
             Deferred.Clear();
             return;
         }
@@ -178,7 +194,7 @@ internal static unsafe class RoutineSaves
         {
             // An owner that unloads is not the owner removing its routine: the server's shutdown unloads every mod before
             // the world's last save, and a mod switched off comes back with the next start. The saved row stays; the next
-            // world start binds it again when the mod and its plan are there, or removes it (OwnerMissing).
+            // world start binds it again when the mod and its plan are there, else it waits in the book.
             if (e.Reason == "OwnerUnloaded")
             {
                 book.LastRevision = Math.Max(book.LastRevision, after.Revision);
@@ -187,6 +203,8 @@ internal static unsafe class RoutineSaves
             else if (book.Remove(after.NpcId, after.Revision))
             {
                 Deferred.Remove(after.NpcId);
+                Mismatch.Remove(after.NpcId);
+                Idle.Remove(after.NpcId);
                 MarkRemoved(book, after.NpcId);
             }
             return;
@@ -197,6 +215,7 @@ internal static unsafe class RoutineSaves
         Deferred.Remove(after.NpcId);
         book.RemovedByOwner.Remove(after.NpcId);
         Mismatch.Remove(after.NpcId);
+        Idle.Remove(after.NpcId);
         if (!_toldSaving) BlocksBridge.Log(LogLevel.Info, $"routines: the world's saved routines follow the assignments ({book.Assignments.Count} now)");
         _toldSaving = true;
     }
@@ -212,6 +231,7 @@ internal static unsafe class RoutineSaves
         OwnerOf = DefaultOwnerOf;
         Rebind.Clear();
         Mismatch.Clear();
+        Idle.Clear();
         Deferred.Clear();
         _tick?.Dispose();
         _tick = null;
@@ -235,7 +255,7 @@ internal static unsafe class RoutineSaves
             var row = book.Find(npc);
             if (pending.Announcement == null)
             {
-                if (row == null && !book.RemovedByOwner.Contains(npc) && RoutineRegistry.NpcBindings.Contains((pending.Mod, pending.Key, npc)))
+                if (!Kept(book, npc) && !book.RemovedByOwner.Contains(npc) && RoutineRegistry.NpcBindings.Contains((pending.Mod, pending.Key, npc)))
                     BindNpc(t, pending.Mod, pending.Key, npc);
                 else Deferred.Remove(npc);
                 continue;
@@ -246,8 +266,16 @@ internal static unsafe class RoutineSaves
         }
     }
 
-    // A mod whose owner went while the world ran is back: its saved rows that are not bound now are decided and bound
-    // again under its new owner, as at a world start.
+    // Whether a mod whose saved rows wait is here again. Looked at every step, for as long as a mod is missing.
+    private static bool AnyBack()
+    {
+        foreach (var mod in Rebind)
+            if (OwnerLoaded(mod)) return true;
+        return false;
+    }
+
+    // A mod whose owner went while the world ran, or that was not there at the world's start, is back: its saved rows that are
+    // not bound now are decided and bound again under its new owner, as at a world start.
     private static void RebindReloaded(RoutineNative.Table* t, RoutineBook book)
     {
         if (TestBook == null && BlocksStartup.PassDue) return;
@@ -267,22 +295,28 @@ internal static unsafe class RoutineSaves
         var rows = RoutineStore.Restore(book, world, OwnerLoaded, key => RoutineRegistry.Find(key)?.Plan);
         if (book.LastRevision > 0) t->SetRevisionFloor(book.LastRevision);
         int bound = 0, refused = 0, removed = 0;
+        var waiting = new SortedDictionary<string, int>(StringComparer.Ordinal);
         foreach (var mod in rows.Select(r => r.Saved.Owner).Distinct()) Claim(t, OwnerOf(mod), mod);
         foreach (var (saved, d) in rows)
             switch (Apply(t, book, saved, d, OwnerOf(saved.Owner), live: false))
             {
                 case 1: bound++; break;
                 case 2: removed++; break;
+                case 3: waiting[saved.Owner] = waiting.GetValueOrDefault(saved.Owner) + 1; break;
                 default: refused++; break;
             }
         BlocksBridge.Log(LogLevel.Info, $"routines: world {world}: {bound} saved routine(s) bound again, {removed} removed, {refused} refused (last revision {book.LastRevision})");
+        if (waiting.Count > 0)
+            BlocksBridge.Log(LogLevel.Warn, $"routines: world {world}: {waiting.Values.Sum()} saved routine(s) wait for a mod that is not loaded and stay in the save: " +
+                                            string.Join(", ", waiting.Select(w => $"{w.Key} ({w.Value})")));
     }
 
-    // One decided row: 1 bound, 2 removed, 0 refused. `live`: decided now (a reload), so the book still has to change
+    // One decided row: 1 bound, 2 removed, 3 waits for its mod, 0 refused. `live`: decided now (a reload), so the book still has to change
     // (RoutineStore.Restore already changed it for a world start).
     private static int Apply(RoutineNative.Table* t, RoutineBook book, SavedRoutine saved, RoutineRestoreDecision d, ulong owner, bool live)
     {
         var retry = Deferred.Remove(saved.NpcId, out var pending);
+        Idle.Remove(saved.NpcId);
         switch (d.Action)
         {
             case RoutineRestore.Rebind:
@@ -309,7 +343,12 @@ internal static unsafe class RoutineSaves
                 Post(saved, RoutineAssignmentState.Removed, book.LastRevision, d.Reason!);
                 return 2;
             }
+            case RoutineRestore.Wait:
+                Rebind.Add(saved.Owner);
+                Idle.Add(saved.NpcId);
+                return 3;
             default:
+                if (d.Action == RoutineRestore.NotDefined) Idle.Add(saved.NpcId);
                 Mismatch[saved.NpcId] = saved.Owner;
                 Post(saved, RoutineAssignmentState.VersionMismatch, saved.Revision, d.Reason!);
                 return 0;

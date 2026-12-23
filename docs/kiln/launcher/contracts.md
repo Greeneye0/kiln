@@ -1388,11 +1388,12 @@ cooks nothing); `vanilla` and `no-mods`, nothing. Neither step refuses the start
    `verified-only` (Kiln stays idle) or `ask` without `unverifiedBuild` for this exe (the game asks; its No starts without
    mods). A world loaded without Kiln's mods loses the blocks and items Kiln mods added to it at its next save. The
    backup's `withoutMods` says why (`vanilla`, `no-mods`, `unverified`, `ask`; left out otherwise). Every backup and
-   restore also copies Kiln's world records next to the saves: `kiln/data/characters` (`kiln-characters`),
+   restore also copies Kiln's world records next to the saves: `kiln/data/characters` (`kiln-characters`,
+   since 1.0.0 with its `items/`, the item values that travel with a character),
    `kiln/data/worlds` (`kiln-worlds`), `kiln/data/worldtables/worlds` (`kiln-worldtables`), `kiln/data/kiln.build/regions`
    (`kiln-build-regions`), `kiln/data/kiln.terrain` (`kiln-terrain`) (`saves::backup_dirs`), so a restore brings a world's
    Kiln content back with it; they are never listed as save slots. Restore only replaces files present in that backup:
-   an older backup without Kiln world records leaves the current records alone. Destinations come from the current
+   an older backup without Kiln world records, or without `kiln-characters/items/`, leaves the current ones alone. Destinations come from the current
    save folders or the known Kiln folders in this game, never an absolute manifest origin; links below those roots
    are refused. Restore first makes its pre-restore backup, stages and verifies every file, and retains originals by
    rename until all replacements succeed; an ordinary copy/rename failure rolls back the whole operation. A rollback
