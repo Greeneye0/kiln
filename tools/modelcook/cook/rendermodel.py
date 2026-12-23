@@ -17,6 +17,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent.parent / "kfc"))
 
 from kfc import mesh as kmesh  # noqa: E402
+from kfc.adding import sum  # noqa: E402  # match Python 3.14 float rounding across 3.10+
 from kfc.blobwrite import Encoder  # noqa: E402
 
 from . import geometry as G, skin as S  # noqa: E402

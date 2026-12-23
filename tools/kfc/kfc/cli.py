@@ -44,6 +44,7 @@ import re
 import sys
 from pathlib import Path
 
+from .adding import sum  # match Python 3.14 float rounding across 3.10+
 from .archive import ContentHash, Kfc, ResourceKey
 from .blob import Decoder
 from .refl import TypeDb

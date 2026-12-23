@@ -8,6 +8,8 @@ texture mod's four player materials have another sort key on their mip tails). c
 """
 import struct
 
+from .adding import sum  # match Python 3.14 float rounding across 3.10+
+
 BLOCKS = {"Pbr": (0x1220f31f, 244), "TerraformingCursor": (0x6abb496a, 44), "SkyTexture": (0x6062cc91, 12)}
 BLOCK_BYTES = {"BC1_RGB_unorm_block": 8, "BC1_RGB_srgb_block": 8, "BC4_unorm_block": 8, "BC5_unorm_block": 16, "BC6H_ufloat_block": 16, "BC7_unorm_block": 16, "BC7_srgb_block": 16}
 CHAIN_CATEGORY = 1840640251

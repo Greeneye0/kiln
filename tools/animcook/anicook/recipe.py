@@ -25,6 +25,7 @@ from pathlib import Path
 
 from cook import pool  # tools/modelcook
 from kfc import anim
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.archive import ResourceKey
 from kfc.blob import Decoder
 from kfc.blobwrite import Encoder

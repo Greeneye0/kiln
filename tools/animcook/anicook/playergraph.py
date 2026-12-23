@@ -49,6 +49,7 @@ import copy
 import hashlib
 import struct
 
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.animgraph import MAX_GLOBAL, NODE, STATE_INPUT, ZERO, fnv_guid
 from kfc.archive import ResourceKey
 from kfc.blob import Decoder, DecodeError
