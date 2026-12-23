@@ -7,7 +7,8 @@ namespace Kiln.Api.Tests;
 /// Offers in a world whose range check behaves as the game's (docs/re/gameplay.md, "Who sets PlayerInRange"): every step,
 /// for every entity with CheckPlayerInRange, on positions cut to whole metres. PlayerInRange comes on within
 /// <c>distanceInMeter - 2</c> of a player and goes off beyond <c>distanceInMeter + 2</c> of all of them; what a step
-/// finds is on the entity in the next one.
+/// finds is on the entity in the next one. With more than three players in, a server world leaves out the limits themselves:
+/// on nearer than <c>distanceInMeter - 2</c>, off from <c>distanceInMeter + 2</c>.
 /// </summary>
 public sealed class OfferRangeTests : KilnTest
 {
@@ -64,7 +65,8 @@ public sealed class OfferRangeTests : KilnTest
                 long metres = range[0], on = metres <= 1 ? 0 : metres - 2, off = metres + 2;
                 var isIn = set.ContainsKey(PlayerInRange);
                 var limit = isIn ? off * off : on * on;
-                var near = _w.Players.Any(p => Squared(_w.Positions[p], at) <= limit);
+                var strict = _w.Players.Count > 3;
+                var near = _w.Players.Any(p => Squared(_w.Positions[p], at) is var d && (strict ? d < limit : d <= limit));
                 if (near != isIn) _found.Add((e, near));
             }
         }
@@ -88,14 +90,19 @@ public sealed class OfferRangeTests : KilnTest
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(4)]
-    [InlineData(6)]
-    [InlineData(32)]
-    public void Every_player_within_the_range_counts_wherever_the_whole_metres_fall(byte range)
+    [InlineData(1, 0)]
+    [InlineData(2, 0)]
+    [InlineData(4, 0)]
+    [InlineData(6, 0)]
+    [InlineData(32, 0)]
+    [InlineData(1, 3)]
+    [InlineData(2, 3)]
+    [InlineData(4, 3)]
+    [InlineData(32, 3)]
+    public void Every_player_within_the_range_counts_wherever_the_whole_metres_fall(byte range, int farAway)
     {
         var mod = NewMod("a");
+        for (uint p = 2; p < 2 + farAway; p++) Player(p, new WorldPosition(5000, 10, 5000));
         var random = new Random(range);
         for (var i = 0; i < 200; i++)
         {

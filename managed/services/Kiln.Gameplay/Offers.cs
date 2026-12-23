@@ -57,7 +57,7 @@ public enum OfferStatus
     None = 0,
     /// <summary>Asked for; the components land within a step or two.</summary>
     Pending = 1,
-    /// <summary>The components are on the entity: players see the prompt.</summary>
+    /// <summary>The components are on the entity: a player who comes near it sees the prompt.</summary>
     Active = 2,
     /// <summary>Being taken off.</summary>
     Removing = 3,
