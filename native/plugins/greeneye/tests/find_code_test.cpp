@@ -163,6 +163,32 @@ static void same_as_plain() {
     }
     check(!wrong, "the search by the rarest byte finds what the plain search finds");
     check(once > 500 && several > 500 && none > 100, "signatures there once, several times and not at all were searched");
+    // Explicit edge cases: all wildcards, single byte, end of section, overlapping hits, empty section
+    {
+        bool more = true;
+        const std::vector<uint8_t> empty;
+        const auto empty_counts = hot::rare::Count(empty.data(), empty.size());
+        check(hot::rare::FindOnly(empty.data(), empty.size(), {0x48}, empty_counts, &more) == nullptr && !more,
+              "empty section matches nothing");
+        const std::vector<uint8_t> one = {0x90};
+        const auto one_counts = hot::rare::Count(one.data(), one.size());
+        check(hot::rare::FindOnly(one.data(), one.size(), {0x90}, one_counts, &more) == one.data() && !more,
+              "single-byte pattern matches single-byte section");
+        check(hot::rare::FindOnly(one.data(), one.size(), {-1}, one_counts, &more) == nullptr && !more,
+              "single wildcard matches nothing");
+        const std::vector<uint8_t> text = {0xAA, 0xAA, 0xAA, 0xAA, 0x11, 0x22, 0x33};
+        const auto counts = hot::rare::Count(text.data(), text.size());
+        check(hot::rare::FindOnly(text.data(), text.size(), {-1, -1, -1}, counts, &more) == nullptr && !more,
+              "all-wildcard pattern matches nothing");
+        check(hot::rare::FindOnly(text.data(), text.size(), {0x33}, counts, &more) == text.data() + 6 && !more,
+              "one-byte pattern at exact end of section resolves");
+        check(hot::rare::FindOnly(text.data(), text.size(), {0x11, -1, 0x33}, counts, &more) == text.data() + 4 && !more,
+              "multi-byte pattern at exact end of section resolves");
+        check(hot::rare::FindOnly(text.data(), text.size(), {0xAA, 0xAA}, counts, &more) == nullptr && more,
+              "overlapping hits report ambiguous (more=true)");
+        check(hot::rare::FindOnly(text.data(), text.size(), {0xAA, 0xAA, 0xAA}, counts, &more) == nullptr && more,
+              "overlapping 3-byte hits in 4 identical bytes report ambiguous");
+    }
 }
 
 int main(int argc, char** argv) {
