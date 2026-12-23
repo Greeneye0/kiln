@@ -130,7 +130,7 @@ const char* kBeasts2 =
     "emf.wheel_section('summons', 'Beasts', {{label = 'Wolf (out)', 'Dismiss', 'Attack'}, 'Bear'},\n"
     "  function(w, i, l, p) emf.log('beasts picked ' .. i .. ' ' .. l .. ' [' .. table.concat(p, ',') .. ']') end)\n"
     "emf.command('open', '', function() emf.log('opened ' .. tostring(emf.wheel_group('summons', 'Summons', 'B'))) end)\n"
-    "emf.command('rings', '', function() emf.log('rings ' .. emf.wheel_rings()) end)\n";
+    "emf.command('rings', '', function() local n, shown = emf.wheel_rings() emf.log('rings ' .. n .. ' shown ' .. tostring(shown)) end)\n";
 const char* kUndead2 =
     "emf.wheel_section('summons', 'Undead', {'Raise', 'Spirits'}, function(w, i, l, p) emf.log('undead picked ' .. i .. ' ' .. l .. ' [' .. table.concat(p, ',') .. ']') end)\n";
 }  // namespace
@@ -144,7 +144,11 @@ TEST_CASE("lua 1.44: with rings, two sections open as a first ring of their titl
     host.load_all();
     REQUIRE(host.status("beasts") == "running");
     r.run_command("beasts.rings");
-    CHECK(in_log(r.fake, "rings 3"));
+    CHECK(in_log(r.fake, "rings 3 shown true"));
+    g_fake_rings_shown = false;  // the player's switch, off: read anew at each call
+    r.run_command("beasts.rings");
+    CHECK(in_log(r.fake, "rings 3 shown false"));
+    g_fake_rings_shown = true;
     r.run_command("beasts.open");
     CHECK(in_log(r.fake, "opened true"));
     REQUIRE(r.fake.wheels.size() == 1);
@@ -196,7 +200,7 @@ TEST_CASE("lua 1.44: with rings, one section adds no ring of its own: flat label
 TEST_CASE("lua 1.44: without rings, sections stay the flat list of 1.9, and a section with sub-entries is an error a pcall can catch") {
     Rig r(L"wgroup8");
     add_script(r.dir, "beasts",
-               "emf.log('rings ' .. emf.wheel_rings())\n"
+               "emf.log('rings ' .. emf.wheel_rings() .. ' shown ' .. tostring(select(2, emf.wheel_rings())))\n"
                "local ok, why = pcall(emf.wheel_section, 'summons', 'Beasts', {{label = 'Wolf', 'Dismiss'}}, function() end)\n"
                "emf.log('nested ' .. tostring(ok) .. ' ' .. tostring(why))\n"
                "emf.wheel_section('summons', 'Beasts', {'Call Wolf'}, function(w, i, l, p) emf.log('beasts picked ' .. i .. ' [' .. table.concat(p, ',') .. ']') end)\n"
@@ -205,7 +209,7 @@ TEST_CASE("lua 1.44: without rings, sections stay the flat list of 1.9, and a se
     Host host(&r.api, r.dir);
     host.load_all();
     REQUIRE(host.status("beasts") == "running");
-    CHECK(in_log(r.fake, "rings 1"));
+    CHECK(in_log(r.fake, "rings 1 shown false"));
     CHECK(in_log(r.fake, "nested false"));
     CHECK(in_log(r.fake, "need Kiln 1.0"));
     r.run_command("beasts.open");

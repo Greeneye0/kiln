@@ -52,6 +52,9 @@ struct Wheel {
     std::atomic<bool> escape{false};
     std::atomic<bool> released{false};
     std::atomic<uint64_t> release_ms{0};
+    std::atomic<bool> pressed{false};    // the hold key went down: the first down since the last step
+    std::atomic<bool> press_repeat{false};
+    std::atomic<uint64_t> press_ms{0};
     uint32_t frames = 0;                 // frames drawn (render thread)
     // Held by the render thread while it runs this wheel's callback, so wheel_close(handle) waits only for this
     // wheel's own callback and never blocks on another wheel.
@@ -298,6 +301,11 @@ void wheel_frame(float width, float height, float dpi) {
     in.right_click = !first_frame && ImGui::IsMouseClicked(ImGuiMouseButton_Right, false);
     in.escape = w->escape.exchange(false);
     in.turn = io.MouseWheel < 0 ? 1 : io.MouseWheel > 0 ? -1 : 0;
+    if (w->pressed.exchange(false)) {
+        in.hold_pressed = true;
+        in.hold_repeat = w->press_repeat.load();
+        in.press_ms = w->press_ms.load();
+    }
     if (w->released.exchange(false)) {
         in.hold_released = true;
         in.release_ms = w->release_ms.load();
@@ -334,7 +342,14 @@ bool wheel_on_key(const KilnUiKey& k) {
             w->escape.store(true);
             return true;
         }
-        return false;
+        // The hold key's down after the wheel opened (the model's HoldStart decides whether it turns hold mode on). The
+        // first down since the last frame is the one that counts: a repeat after a new press says nothing more.
+        if (w->hold_key && k.vk == w->hold_key && !w->pressed.load()) {
+            w->press_ms.store(now_ms());
+            w->press_repeat.store(k.repeat);
+            w->pressed.store(true);
+        }
+        return false;  // the game gets the key too, as before
     }
     if (w->hold_key && k.vk == w->hold_key) {
         w->release_ms.store(now_ms());
@@ -381,8 +396,10 @@ KilnResult open_wheel(const std::shared_ptr<Wheel>& w, kwheel::Tree tree, KilnOw
         g_wheel = w;
         g_wheel_active.store(true, std::memory_order_relaxed);
     }
-    // The hold key counts only when it is down as the wheel opens. It is checked after the wheel can see key events: a
-    // release in between is either seen here (the key is up) or delivered to the wheel (and acted on once it is ready).
+    // The hold key counts when it is down as the wheel opens, or when its down arrives just after (wheel_math.h's
+    // HoldStart: the caller can know of the key before this thread's messages do). It is checked after the wheel can see
+    // key events: a release in between is either seen here (the key is up) or delivered to the wheel (and acted on once
+    // it is ready).
     if (w->hold_key && input_key_held(w->hold_key)) w->model.set_hold(true);
     w->ready.store(true, std::memory_order_release);
     logf(KILN_LOG_DEBUG, "ui: wheel opened (%u entries%s%s)", count, w->rings > 1 ? ", sub-entries" : "",
