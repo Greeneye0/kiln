@@ -130,6 +130,7 @@ struct Part {
 struct Run {
     KilnGameSlice* slice;
     const Part* part;
+    uint32_t rows;  // from the first to the last one with work
 };
 
 uint8_t* slot(const Run& run, const uint64_t* iter, const Slot& of, size_t expected) {
@@ -137,15 +138,6 @@ uint8_t* slot(const Run& run, const uint64_t* iter, const Slot& of, size_t expec
     uint8_t writable = 0;
     auto* data = static_cast<uint8_t*>(world->game_slice_slot(run.slice, iter, of.list, of.index, &size, &writable));
     return data && (!size || size == expected) ? data : nullptr;
-}
-
-bool any_player(const KilnGameSlice* slice) {
-    if (!slice || !slice->count) return false;
-    if (!slice->entity_ids || slice->entity_stride < 4) return true;
-    const auto* base = reinterpret_cast<const uint8_t*>(slice->entity_ids);
-    for (uint32_t i = 0; i < slice->count; ++i)
-        if (is_player(load_at<uint32_t>(base + static_cast<size_t>(i) * slice->entity_stride))) return true;
-    return false;
 }
 
 // When the start of something that is over goes.
@@ -296,12 +288,37 @@ uint32_t KILN_CALL client_one(uint64_t* iter, uint32_t, KilnEntity, void* user) 
     return 0;
 }
 
+// Whether a part has work on an entity: around the sending on those whose places hold a start, else on every player and the creatures that are held.
+bool concerns(const Part& part, KilnEntity e) {
+    if (part.whose == kAll) return true;
+    if (part.only_timed) {
+        const Sent* sent = sent_of(part, e, false);
+        return sent && sent->count;
+    }
+    return is_player(e) || (part.whose == kCreaturesToo && creatures.load(std::memory_order_relaxed) && find(e));
+}
+
+// How many of a slice's rows have to be walked, from its first: the game's iterator costs two calls for each, reading the ids nearly nothing, and
+// one creature on the clock must not make the server walk all of them.
+uint32_t rows_of(const Part& part, const KilnGameSlice& slice) {
+    if (part.whose == kAll || !slice.entity_ids || slice.entity_stride < 4) return slice.count;
+    if (part.only_timed && (part.kind == KILN_WORLD_SERVER ? players.empty() : predicted.empty())) return 0;
+    const auto* base = reinterpret_cast<const uint8_t*>(slice.entity_ids);
+    uint32_t rows = slice.count;
+    while (rows && !concerns(part, load_at<uint32_t>(base + static_cast<size_t>(rows - 1) * slice.entity_stride))) --rows;
+    return rows;
+}
+
+template<KilnSliceEntityFn one> uint32_t KILN_CALL each_row(uint64_t* iter, uint32_t row, KilnEntity e, void* user) {
+    const Run& run = *static_cast<Run*>(user);
+    if (concerns(*run.part, e)) one(iter, row, e, user);
+    return row + 1 >= run.rows;
+}
 template<KilnSliceEntityFn one> void KILN_CALL each(KilnGameSlice* slice, void* user) {
     const auto* part = static_cast<const Part*>(user);
     if (!slice || !slice->count) return;
-    if (part->whose != kAll && !any_player(slice) && !(part->whose == kCreaturesToo && creatures.load(std::memory_order_relaxed))) return;
-    Run run{slice, part};
-    world->game_slice_iterate(slice, one, &run);
+    Run run{slice, part, rows_of(*part, *slice)};
+    if (run.rows) world->game_slice_iterate(slice, &each_row<one>, &run);
 }
 constexpr KilnWrapStageFn request_stage = &each<&request_one>, around_stage = &each<&around_one>, sending_stage = &each<&sending_one>,
                           client_stage = &each<&client_one>;
@@ -328,8 +345,11 @@ Loss loss(const Part& part) {
     return part.kind == KILN_WORLD_SERVER ? kNumbers : kPrediction;
 }
 std::string lost_why[kLosses];  // the first reason of each
-std::mutex why_mu;              // for status, which any thread asks; each is written in its world's Pre
-bool is_off() { return !lost_why[kNumbers].empty(); }
+std::mutex why_mu;              // status asks from any thread, and in a hosted game the server's Pre and the client's both write
+bool is_off() {
+    std::lock_guard lock(why_mu);
+    return !lost_why[kNumbers].empty();
+}
 
 bool wanted(const Part& part) {
     if (part.only_timed && ids.timed.empty()) return false;
@@ -369,10 +389,10 @@ void fail(Part& part, const std::string& why) {
     part.failed = true;
     part.on = false;
     const std::string text = std::string(part.stage == KILN_WRAP_BEFORE ? "the stage before " : "the stage after ") + part.program + ": " + why;
-    std::string& first = lost_why[loss(part)];
-    if (!first.empty()) return;
     {
         std::lock_guard lock(why_mu);
+        std::string& first = lost_why[loss(part)];
+        if (!first.empty()) return;
         first = text;
     }
     switch (loss(part)) {
@@ -683,6 +703,14 @@ void load(const TypeDb& db) {
 bool can_count(std::string* why) {
     if (!layout_why.empty()) return *why = layout_why, false;
     if (!world_has_stages()) return *why = "kiln.world has no program wraps here", false;
+    // kiln.world decides both rows when it starts, before any resource is served
+    const bool client = api && api->side && api->side() == KILN_SIDE_CLIENT;
+    for (const char* row : {"systems.wraps", "systems.wraps.client"}) {
+        KilnCapRow is{};
+        is.size = sizeof is;
+        if ((!client && std::string_view(row) != "systems.wraps") || !caps || !caps->find || caps->find(str(row), &is) != KILN_OK) continue;
+        if (is.state == KILN_CAP_UNAVAILABLE) return *why = std::string(row) + " is off: " + std::string(is.text.ptr ? is.text.ptr : "", is.text.ptr ? is.text.len : 0), false;
+    }
     return true;
 }
 
@@ -795,9 +823,10 @@ KilnResult KILN_CALL pose_numbers(const KilnPaTarget* target, const KilnPaSequen
 }
 
 Status status() {
+    const bool off = is_off();
     std::lock_guard lock(why_mu);
     Status s{"unused", {}, ids.own.size() + ids.creature.size(), held.load(), creatures.load(), dropped.load(std::memory_order_relaxed)};
-    if (!layout_why.empty() || is_off()) s.state = "off", s.reason = layout_why.empty() ? lost_why[kNumbers] : layout_why;
+    if (!layout_why.empty() || off) s.state = "off", s.reason = layout_why.empty() ? lost_why[kNumbers] : layout_why;
     else if (!ids.own.empty() || !ids.creature.empty()) {
         const auto on = [](uint32_t kind) {
             const auto of = [&](const Part& p) { return p.kind == kind && wanted(p); };

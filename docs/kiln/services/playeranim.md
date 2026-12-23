@@ -332,7 +332,7 @@ In `assets/player-states.json`: `"fall": { "clip": "thrown-off", "kind": "pose",
 - The pose carries the moment it began, on the server's clock, and every screen shows the clip where it is by then. A
   message that comes late or twice, a hit in between, or a player who walks up a minute later never shows the fall a second
   time. A new request plays it anew.
-- Its lease stays `Playing` while the last frame is held.
+- Its lease stays `Playing` while the last frame is held. When it ends, the clip keeps its place for half a second: let what comes next blend in within that, in a longer fade the clip jumps to its first picture. The same goes for a creature's `timed` state.
 - `Timed = true` (`"timed": true`) gives a looping pose the same clock, so that everybody sees two dancers in the same step.
   Without it each screen begins the clip when it first sees the pose, as before.
 - The clip plays as fast as it is cooked; `speed` is refused. It can be a [blend](#a-pose-that-follows-numbers) too, with its
