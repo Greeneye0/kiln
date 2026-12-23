@@ -15,6 +15,9 @@ namespace Kiln;
 /// </summary>
 public sealed class GameSoundEvent
 {
+    private readonly float _loudest;  // 1, or what the game itself asked for when that is more
+    private float _volume;
+
     internal GameSoundEvent(SoundId sound, EntityId entity, EntityId attachedTo, bool fromAnimation, SoundScene? scene,
         WorldPosition? position, float volume)
     {
@@ -24,7 +27,8 @@ public sealed class GameSoundEvent
         FromAnimation = fromAnimation;
         Scene = scene;
         Position = position;
-        Volume = volume;
+        _loudest = volume > 1f ? volume : 1f;
+        _volume = volume;
     }
 
     /// <summary>The cue the game starts (a SoundContainerResource).</summary>
@@ -53,9 +57,17 @@ public sealed class GameSoundEvent
     public WorldPosition? Position { get; }
 
     /// <summary>How loud the game is about to start it, 0 to 1. Set it to change this sound: 0 silences it (the game still
-    /// counts it as played). Never louder than 1 or than the game itself asked; a value that is not a number is
-    /// ignored.</summary>
-    public float Volume { get; set; }
+    /// counts it as played). Never louder than 1, or than the game itself asked when that is more; a value that is not a
+    /// finite number is ignored. Every handler of every mod gets the same event, in the order they were added: read here what those
+    /// before you made of it, and multiply it (<c>*=</c>) to keep their change.</summary>
+    public float Volume
+    {
+        get => _volume;
+        set
+        {
+            if (float.IsFinite(value)) _volume = Math.Clamp(value, 0f, _loudest);
+        }
+    }
 }
 
 public static partial class Audio

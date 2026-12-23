@@ -214,4 +214,20 @@ public sealed unsafe class GameSoundTests : FakeTableTest
         Start(0, 1, 0, 2, 1f);
         Assert.Equal(["once", "leaves"], ran);
     }
+
+    [Fact]
+    public void A_volume_that_is_none_never_reaches_the_next_handler()
+    {
+        var write = new Queue<float>([0.5f, float.NaN, float.PositiveInfinity, 5f, -3f]);
+        var saw = new List<float>();
+        using var first = Audio.OnGameSound(e => { while (write.TryDequeue(out var v)) { e.Volume = v; saw.Add(e.Volume); } });
+        using var next = Audio.OnGameSound(e => e.Volume = e.Volume == 0f ? 0.25f : e.Volume * 0.5f);
+
+        Assert.Equal(0.25f, Start(0, 1, 0, 2, 0.75f));
+        Assert.Equal([0.5f, 0.5f, 0.5f, 1f, 0f], saw);  // not a number: the last change stays; then the ends of the range
+        write.Enqueue(float.NaN);
+        Assert.Equal(0.4f, Start(0, 1, 0, 2, 0.8f));
+        write.Enqueue(9f);
+        Assert.Equal(1f, Start(0, 1, 0, 2, 2f));  // the game asked for 2: up to that, and the next one halves it
+    }
 }

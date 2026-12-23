@@ -295,11 +295,14 @@ var listening = Audio.OnGameSound(e =>
 | `AttachedTo` | the entity the sound moves with; `None` for a sound played at a place |
 | `FromAnimation` | it comes from an animation's notifier event (a clip's or an action's) |
 | `Scene`, `Position` | the game's sound scene; where it starts, in metres (null for a sound with no place) |
-| `Volume` | in and out: how loud it is about to start. Down to 0 (silent), up to 1, or to what the game asked when that is more; NaN is ignored |
+| `Volume` | in and out: how loud it is about to start. Down to 0 (silent), up to 1, or to what the game asked when that is more; a value that is not a finite number is ignored |
 
 - **To find a creature's sounds**, log `e.Sound`, `e.Entity` and `e.FromAnimation` while it moves, then match those cues.
 - **Stopping a sound** here is `Volume = 0`: the game still counts it as started (a start that fails is tried again every
   frame, so Kiln never makes it fail). A loop silenced this way stays silent until it ends.
+- **Several handlers** (of one mod or of many) get the same event one after another, in the order they were added; each
+  reads the volume the one before left. Multiply it (`e.Volume *= 0.3f`) to keep the others' change; a plain number
+  replaces it.
 - **Who hears the change.** Each client starts its own sounds, so every player who should hear the difference needs the
   mod, and needs to know which entity it is.
 - **The handler** runs on the thread the game starts the sound on, inside its call: decide at once, from values you
