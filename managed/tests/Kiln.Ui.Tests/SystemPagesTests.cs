@@ -274,8 +274,9 @@ public sealed class KeysModelTests
     }
 
     // A second key per action (Kiln 1.0): "Add a second key" goes after Unbind (so Reset still comes up where Unbind stood
-    // and Unbind where Reset stood), only where the column has a free second slot, and not while listening, asking or
-    // confirming. An EMF mod's key has none.
+    // and Unbind where Reset stood), only where the column has a free second slot, and not while asking or confirming. While
+    // the column listens it goes over Cancel (Cancel and Unbind stay where they were), but not on the new cell's own
+    // listening. An EMF mod's key has none.
     [Fact]
     public void AddKeyComesAfterUnbindOnlyWhereTheColumnHasAFreeSecondSlot()
     {
@@ -286,7 +287,10 @@ public sealed class KeysModelTests
         Assert.Equal([KeysButton.Reset, KeysButton.Unbind, KeysButton.AddKey, KeysButton.ResetOwner, KeysButton.Raw],
             KeysModel.InfoButtons(jump, KeyDevice.Keyboard, null, false, true));
         Assert.DoesNotContain(KeysButton.AddKey, KeysModel.InfoButtons(jump, KeyDevice.Controller, null, false, true));
-        Assert.DoesNotContain(KeysButton.AddKey, KeysModel.InfoButtons(jump, KeyDevice.Keyboard, jump, false, true));
+        Assert.Equal([KeysButton.AddKey, KeysButton.Cancel, KeysButton.Unbind],
+            KeysModel.InfoButtons(jump, KeyDevice.Keyboard, jump, false, true, 0));
+        Assert.Equal([KeysButton.Cancel], KeysModel.InfoButtons(jump, KeyDevice.Keyboard, jump, false, true, 1));
+        Assert.Equal([KeysButton.Cancel, KeysButton.Unbind], KeysModel.InfoButtons(jump, KeyDevice.Controller, jump, false, true, 0));
         Assert.DoesNotContain(KeysButton.AddKey, KeysModel.InfoButtons(jump, KeyDevice.Keyboard, null, true, true));
         Assert.DoesNotContain(KeysButton.AddKey, KeysModel.InfoButtons(jump, KeyDevice.Keyboard, null, false, true, asked: true));
         var emf = KeysModel.Build(Array.Empty<KeyBinding>(), KeyChord.Parse("Insert"), "Kiln", "Menu",

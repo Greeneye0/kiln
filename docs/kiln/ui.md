@@ -2008,10 +2008,14 @@ Left and right mouse buttons remain unavailable as bindings.
   selects another action or cell, leaves the page, filters the row away, or when the binding gets another key or is gone.
   The side panel's buttons stand from its foot up, so a press that changes them puts another button where the pressed one
   stood: Unbind where Cancel or **Cancel rebind** stood, Reset where Unbind stood, Unbind where Reset stood and Keep where
-  the owner's Reset stood. For half a second (real time, also at a low frame rate or while the game is paused) after a press
-  on one of them, all but the raw ID's, the panel takes no click on a button that reaches into the pressed one's place, also
-  when the buttons change size between the clicks (the compact ones at a large UI scale), so the second click of a
-  double-click presses nothing (since 0.2.0-dev.33.24, pull request 378); a quick click on another of its buttons is a
+  the owner's Reset stood. While a cell listens, **Add a second key** (since 1.0) stands over **Cancel rebind** where the
+  column has a free second key, so Cancel rebind and Unbind stay where they were; it ends the listening with the key
+  unchanged and listens in the new cell, and **Cancel rebind** there goes back to the first. A captured press never
+  presses it, and since a listening cell takes the keyboard's and a controller's presses, it is the pointer's button
+  there. For half a second (real time, also at a low frame rate or while the game is paused) after a press on one of them,
+  all but the raw ID's, the panel takes no click on a button that reaches into the pressed one's place, also when the
+  buttons change size between the clicks (the compact ones at a large UI scale), so the second click of a double-click
+  presses nothing (since 0.2.0-dev.33.24, pull request 378); a quick click on another of its buttons is a
   press of its own. Enter and a controller's A are not held (they press the
   focused button, and one that comes up has no focus), and neither are the rows' cells. The same key again asks nothing,
   and unbinding and the resets work as before. `KeyBindings.Rebind` and the other calls from code never ask. The section's
