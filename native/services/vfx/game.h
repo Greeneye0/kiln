@@ -21,6 +21,12 @@ void sim_update();  // one simulated FxController update
 uint64_t sim_params_applied();
 void sim_last_param(uint32_t* hash, uint32_t* type, float* first_float);
 uint64_t sim_preloads();
+// The effects' data store of the simulated game (data_store.h): further VFX it knows, what each takes (0: not known), what preloads
+// may hold (no limit at first), and what data_use answers (null: nothing, as at first).
+void sim_add_known(const uint8_t guid[16]);
+void sim_set_data_bytes(uint32_t bytes);
+void sim_set_hold_limit(uint32_t bytes);
+void sim_set_data_use(const datastore::Use* use);
 FxParams sim_last_start_params();  // the parameter block of the last simulated start
 // Vfx.Move in the simulated game (since 0.2.0-dev.32.12): its VfxSetTransform calls, the last one, the transform of the last start
 // at a position, whether it can move (on by default), and every live FX given a new instance (the FxController re-creating one).

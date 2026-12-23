@@ -1,0 +1,338 @@
+// SPDX-License-Identifier: MIT
+// The effect data store's sizes, words and watch (data_store.h), against made-up mod lists and store numbers. No game.
+//   run_data_store.sh                              checks the lines Kiln Doctor reads against effect_data_warnings.txt
+//   test_data_store --write-warnings <file>        writes them (crates/kiln-manage's test reads the same file)
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+#include "../data_store.h"
+
+namespace ds = kvx::datastore;
+
+namespace {
+
+int g_failed = 0;
+void check(bool ok, const char* what) {
+    std::printf("%s %s\n", ok ? "PASS" : "FAIL", what);
+    g_failed += !ok;
+}
+void same(const std::string& got, const std::string& want, const char* what) {
+    check(got == want, what);
+    if (got != want) std::printf("     got:  %s\n     want: %s\n", got.c_str(), want.c_str());
+}
+
+constexpr uint32_t KiB = ds::kKiB;
+
+// `n` effects of `mod` that take `bytes` together.
+std::vector<ds::Effect> of(const char* mod, uint32_t bytes, uint32_t n = 1) {
+    std::vector<ds::Effect> out;
+    for (uint32_t i = 0; i < n; ++i)
+        out.push_back({mod, std::string(mod) + "-" + std::to_string(i), bytes / n + (i == 0 ? bytes % n : 0)});
+    return out;
+}
+ds::Need need_of(uint32_t bytes, const char* mod = "More Spells") { return ds::sum(of(mod, bytes)); }
+// The owner's set, in bytes that round to the lines' figures: 377 + 36 + 1 KiB make 414.
+ds::Need owners() {
+    auto v = of("More Spells", 385800, 231);
+    for (auto& e : of("War Horse", 37200, 38)) v.push_back(e);
+    for (auto& e : of("Flamebound Ledger", 1050, 1)) v.push_back(e);
+    return ds::sum(v);
+}
+
+void sizes() {
+    const auto size = [](uint32_t bytes) { return ds::plan(need_of(bytes), true).size; };
+    check(size(386264) == 960 * KiB, "386,264 B of mods: a store of 960 KiB");
+    check(size(424288) == 1024 * KiB, "424,288 B: 1024 KiB");
+    check(size(695072) == 1280 * KiB, "695,072 B: 1280 KiB");
+    check(size(733096) == 1344 * KiB, "733,096 B: 1344 KiB");
+    check(size(10 * 1000 * 1000) == ds::kMaxSize, "10 MB: the cap of 4096 KiB");
+    {
+        const ds::Plan p = ds::plan(ds::sum({}), true);
+        check(p.state == ds::State::none && p.size == ds::kGameSize && ds::hold_limit(p) == 128 * KiB,
+              "no effects of mods: the game's own store, and at most 128 KiB held of the game's");
+    }
+    {
+        const ds::Plan p = ds::plan(need_of(386264), false);
+        check(p.state == ds::State::textures && p.size == ds::kGameSize && ds::hold_limit(p) == 0, "textures that do not fit: 512 KiB, nothing held");
+    }
+    {
+        const ds::Plan p = ds::plan(need_of(386264), true);
+        check(p.state == ds::State::grown && ds::hold_limit(p) == 448 * KiB, "grown: what was added may be held");
+    }
+    for (const ds::State s : {ds::State::refused, ds::State::off, ds::State::unseen}) {
+        ds::Plan p = ds::plan(need_of(386264), true);
+        p.state = s, p.size = ds::kGameSize;
+        check(ds::hold_limit(p) == 128 * KiB, "the game's own store: at most 128 KiB held");
+    }
+}
+
+void sums() {
+    std::vector<ds::Effect> v = {{"War Horse", "a", 1000}, {"More Spells", "b", 3000}, {"More Spells", "c", 1000}, {"Ants", "d", 1000},
+                                 {"War Horse", "b", 9999}};  // the GUID More Spells named: it counts once
+    const ds::Need n = ds::sum(v);
+    check(n.effects == 4 && n.bytes == 6000, "one GUID counts once");
+    check(n.mods.size() == 3 && n.mods[0].mod == "More Spells" && n.mods[0].bytes == 4000 && n.mods[0].effects == 2 && n.mods[1].mod == "Ants" &&
+              n.mods[2].mod == "War Horse",
+          "by mod, the largest first, then by name");
+    check(ds::sum({}).effects == 0 && ds::sum({}).bytes == 0, "no effects: nothing");
+
+    uint8_t resource[0x40] = {};
+    resource[0x30] = 0x44, resource[0x31] = 0x14;
+    check(ds::data_bytes(resource, sizeof resource) == 0x1444 && ds::data_bytes(resource, 0x34) == 0x1444, "the count at 0x30 of a resource");
+    check(ds::data_bytes(resource, 0x33) == 0 && ds::data_bytes(nullptr, 0x40) == 0, "a resource that is shorter has none");
+}
+
+ds::Use use_of(uint32_t size, uint32_t used, uint32_t effects, uint32_t most, uint32_t idle) {
+    ds::Use u;
+    u.size = size, u.used = used, u.free = size - used, u.effects = effects, u.most = most, u.idle = idle;
+    return u;
+}
+
+void words() {
+    same(ds::boot_line(ds::plan(owners(), true)),
+         "effect data: the game's 512 KiB and 414 KiB of mods (More Spells 377, War Horse 36, Flamebound Ledger 1) in a store of 1024 KiB",
+         "the boot line");
+    same(ds::held_line(270, 424288, 0), "effect data: 270 effects stay loaded for the session (414 KiB)", "what stays loaded");
+    same(ds::held_line(84, 130100, 147), "effect data: 84 effects stay loaded for the session (127 KiB), 147 load when they first play",
+         "and what does not");
+    same(ds::ready_line(270, 3180), "effect data: all 270 are ready after 3.2 s", "ready");
+    same(ds::use_line(use_of(1024 * KiB, 431 * KiB, 283, 290, 0)), "effect data: in use 431 of 1024 KiB by 283 effects (most so far 290)",
+         "how full");
+    const ds::Need two = [] {
+        auto v = of("More Spells", 386048);
+        for (auto& e : of("War Horse", 36864)) v.push_back(e);
+        return ds::sum(v);
+    }();
+    {
+        ds::Use u = use_of(512 * KiB, 510 * KiB, 148, 160, 0);
+        u.mods = two.mods;
+        same(ds::late_line("more-spells:fire_burst", 5 * KiB, u),
+             "effect data: no room for 'more-spells:fire_burst' (5 KiB): the store's 512 KiB are taken by 148 effects that are all in use. "
+             "Effects that need room are invisible. Most used by More Spells 377 KiB, War Horse 36 KiB",
+             "no room, with who takes it");
+        u.idle = 1;
+        same(ds::late_line("more-spells:fire_burst", 5 * KiB, u),
+             "effect data: 'more-spells:fire_burst' is not ready after 1.5 s: it waits for its shaders or textures, not for room (in use 510 of 512 KiB)",
+             "with an effect the game may still throw out it is not the room");
+        u.idle = 0, u.free = 5 * KiB, u.used = u.size - u.free;
+        same(ds::late_line("more-spells:fire_burst", 5 * KiB, u),
+             "effect data: 'more-spells:fire_burst' is not ready after 1.5 s: it waits for its shaders or textures, not for room (in use 507 of 512 KiB)",
+             "nor when its block is free");
+    }
+    same(ds::late_line("more-spells:fire_burst", 5 * KiB, use_of(1024 * KiB, 431 * KiB, 283, 290, 3)),
+         "effect data: 'more-spells:fire_burst' is not ready after 1.5 s: it waits for its shaders or textures, not for room (in use 431 of 1024 KiB)",
+         "waiting for shaders or textures");
+    {
+        ds::Plan p = ds::plan(owners(), false);
+        same(ds::boot_line(p),
+             "effect data: the mods' effect textures do not all fit their pool, so the store stays at the game's 512 KiB and none of the mods' 414 "
+             "KiB (More Spells 377, War Horse 36, Flamebound Ledger 1) stay loaded: an effect loads when it first plays",
+             "textures do not fit");
+        p = ds::plan(owners(), true);
+        p.state = ds::State::refused, p.refused = p.size, p.size = ds::kGameSize;
+        same(ds::boot_line(p),
+             "effect data: the game could not make a store of 1024 KiB: it has its own 512 KiB, and at most 128 KiB of the mods' 414 KiB (More "
+             "Spells 377, War Horse 36, Flamebound Ledger 1) stay loaded. Some effects may show late or not at all",
+             "the device refused");
+        p.state = ds::State::off;
+        same(ds::boot_line(p),
+             "effect data: Kiln can't enlarge the game's store in this start, so at most 128 KiB of the mods' 414 KiB (More Spells 377, War Horse "
+             "36, Flamebound Ledger 1) stay loaded. Some effects may show late or not at all",
+             "Kiln cannot change it");
+        p.state = ds::State::unseen;
+        same(ds::boot_line(p),
+             "effect data: the game made its store without Kiln, so at most 128 KiB of the mods' 414 KiB (More Spells 377, War Horse 36, "
+             "Flamebound Ledger 1) stay loaded. Some effects may show late or not at all",
+             "the game made it without Kiln");
+    }
+    same(ds::boot_line(ds::plan(need_of(10 * 1000 * 1000, "Big"), true)),
+         "effect data: the game's 512 KiB and 9766 KiB of mods (Big 9766) in a store of 4096 KiB. One store holds 4096 KiB at most: 6182 KiB "
+         "load when they first play",
+         "the cap");
+    same(ds::boot_line(ds::plan(need_of(3550 * KiB), true)),
+         "effect data: the game's 512 KiB and 3550 KiB of mods (More Spells 3550) in a store of 4096 KiB",
+         "at the cap with everything held: nothing to add");
+    {
+        auto v = of("More Spells", 40 * KiB);
+        for (const char* mod : {"War Horse", "Ants", "Bears", "Cows", "Dogs"})
+            for (auto& e : of(mod, mod == std::string("War Horse") ? 30 * KiB : 1)) v.push_back(e);
+        const ds::Need six = ds::sum(v);
+        same(ds::boot_line(ds::plan(six, true)),
+             "effect data: the game's 512 KiB and 70 KiB of mods (More Spells 40, War Horse 30, Ants 1, Bears 1 and 2 more) in a store of 704 KiB",
+             "four mods at most are named; something small is 1 KiB");
+    }
+}
+
+// ---- the watch ----
+
+struct Bits {
+    uint64_t w[ds::kIndices / 64] = {};
+    void set(uint32_t i) { w[i / 64] |= uint64_t{1} << (i % 64); }
+    void clear(uint32_t i) { w[i / 64] &= ~(uint64_t{1} << (i % 64)); }
+};
+
+ds::Watch::Said tick(ds::Watch& watch, uint64_t ms, const ds::Use& use, const Bits& pending, const std::vector<uint32_t>& held) {
+    return watch.tick(ms, use, pending.w, held);
+}
+
+void ready() {
+    ds::Watch watch;
+    const ds::Use use = use_of(1024 * KiB, 400 * KiB, 100, 100, 0);
+    const std::vector<uint32_t> held = {7, 9};
+    Bits pending;
+    pending.set(7), pending.set(9);
+    watch.hold(1000);
+    check(!tick(watch, 1000, use, pending, held).ready, "held effects that are pending: not ready");
+    pending.clear(7);
+    check(!tick(watch, 2000, use, pending, held).ready, "one of them still is");
+    pending.clear(9);
+    const auto said = tick(watch, 4180, use, pending, held);
+    check(said.ready && said.ready_effects == 2 && said.ready_ms == 3180, "ready once none is, with the time since the first hold");
+    watch.hold(5000);
+    check(!tick(watch, 5000, use, pending, held).ready, "once");
+    ds::Watch none;
+    check(!tick(none, 1000, use, Bits{}, {}).ready, "with nothing held there is nothing to be ready");
+}
+
+void late() {
+    const ds::Use use = use_of(1024 * KiB, 400 * KiB, 100, 100, 0);
+    {
+        ds::Watch watch;
+        Bits pending;
+        pending.set(3);
+        watch.hold(100);
+        tick(watch, 100, use, Bits{}, {1});  // ready at once: the gate is open
+        check(tick(watch, 1000, use, pending, {1}).late.empty(), "a new pending effect is not late");
+        check(tick(watch, 2499, use, pending, {1}).late.empty(), "not at 1,499 ms");
+        const auto said = tick(watch, 2500, use, pending, {1});
+        check(said.late == std::vector<uint32_t>{3}, "late at 1,500 ms");
+        check(tick(watch, 9000, use, pending, {1}).late.empty(), "once per effect");
+    }
+    {
+        ds::Watch watch;
+        Bits pending;
+        pending.set(3);
+        tick(watch, 1000, use, pending, {1});
+        pending.clear(3);
+        tick(watch, 1250, use, pending, {1});
+        pending.set(3);
+        tick(watch, 1500, use, pending, {1});
+        check(tick(watch, 2999, use, pending, {1}).late.empty(), "pending at every tick: a gap starts it again");
+    }
+    {
+        ds::Watch watch;
+        Bits pending;
+        pending.set(3), pending.set(1);  // the preloads queue up: 1 is held and pending, 3 is not held
+        watch.hold(0);
+        tick(watch, 0, use, pending, {1});
+        check(tick(watch, 30000, use, pending, {1}).late.empty(), "not during the preloads");
+        check(tick(watch, 59999, use, pending, {1}).late.empty(), "nor just before 60 s");
+        const auto said = tick(watch, 60000, use, pending, {1});
+        check(said.late == (std::vector<uint32_t>{1, 3}), "after 60 s they are said even without ready");
+    }
+    {
+        ds::Watch watch;
+        Bits pending;
+        for (uint32_t i = 0; i < 20; ++i) pending.set(100 + i);
+        tick(watch, 0, use, pending, {});
+        check(tick(watch, 60000, use, pending, {}).late.size() == 8, "at most 8 a session");
+        check(tick(watch, 70000, use, pending, {}).late.empty(), "and no more after");
+    }
+    {
+        ds::Watch watch;
+        Bits pending;
+        watch.hold(0);
+        tick(watch, 0, use, Bits{}, {1});  // ready at once: the gate is open
+        pending.set(3);
+        tick(watch, 10, use, pending, {1});
+        watch.forget_pending();  // a new FxController
+        tick(watch, 100, use, pending, {1});
+        check(tick(watch, 1599, use, pending, {1}).late.empty(), "a new world starts the pending times again");
+        check(tick(watch, 1600, use, pending, {1}).late == std::vector<uint32_t>{3}, "(it is late there too)");
+        watch.forget_pending();
+        tick(watch, 1700, use, pending, {1});
+        check(tick(watch, 9000, use, pending, {1}).late.empty(), "and what was said stays said");
+    }
+    // "no room" only with idle 0 (the words are late_line's)
+    ds::Use full = use_of(512 * KiB, 511 * KiB, 140, 140, 1);
+    check(ds::late_line("a", 5 * KiB, full).find("no room") == std::string::npos, "an idle effect: not the room");
+    full.idle = 0;
+    check(ds::late_line("a", 5 * KiB, full).find("effect data: no room for 'a'") == 0, "idle 0 and too little free: no room");
+}
+
+void use_lines() {
+    ds::Watch watch;
+    const uint32_t size = 1024 * KiB;
+    const auto at = [&](uint64_t ms, uint32_t used_kib) { return tick(watch, ms, use_of(size, used_kib * KiB, 5, 5, 0), Bits{}, {}).use; };
+    check(!at(0, 300) && !at(59999, 400), "nothing before 60 s");
+    check(at(60000, 400), "once at 60 s");
+    check(!at(61000, 500), "3/8 of the store, said at 60 s: the next eighth is at 512 KiB");
+    check(at(62000, 513), "past the next eighth");
+    check(!at(63000, 511) && !at(64000, 520), "nothing for going down or within an eighth");
+    int lines = 2;
+    for (uint32_t used = 640, i = 0; i < 40; ++i, used = std::min(used + 64, 1024u)) lines += at(65000 + i * 100, used) ? 1 : 0;
+    check(lines <= 8 && lines >= 4, "at most 8 a session");
+    ds::Watch full;
+    const auto go = [&](uint64_t ms, uint32_t used_kib) { return tick(full, ms, use_of(size, used_kib * KiB, 5, 5, 0), Bits{}, {}).use; };
+    int said = go(0, 0) ? 1 : 0;
+    said += go(60000, 0) ? 1 : 0;
+    for (uint32_t step = 1; step <= 8; ++step) said += go(60000 + step * 1000, step * 128) ? 1 : 0;
+    check(said == 8, "an eighth at a time fills the 8 lines and no more");
+}
+
+std::vector<std::string> warnings() {
+    const ds::Need two = [] {
+        auto v = of("More Spells", 386048);
+        for (auto& e : of("War Horse", 36864)) v.push_back(e);
+        return ds::sum(v);
+    }();
+    const ds::Need six = [] {
+        auto v = of("More Spells", 386048);
+        for (auto& e : of("Effect Room Test", 250920)) v.push_back(e);
+        for (auto& e : of("War Horse", 36864)) v.push_back(e);
+        for (auto& e : of("Ants", 2048)) v.push_back(e);
+        for (auto& e : of("Bears", 1)) v.push_back(e);
+        return ds::sum(v);
+    }();
+    ds::Use a = use_of(512 * KiB, 511 * KiB, 148, 148, 0);
+    a.mods = two.mods;
+    ds::Use b = use_of(1216 * KiB, 1213 * KiB, 283, 283, 0);
+    b.mods = six.mods;
+    return {
+        ds::late_line("more-spells:fire_burst", 5 * KiB, a),
+        ds::late_line("more-spells:lightning_bolt", 8 * KiB, b),
+        ds::late_line("a game effect 5f5f5f5f-0000-4000-8000-000000000001", 24 * KiB, a),
+    };
+}
+
+void doctor(const char* file) {
+    std::string made;
+    for (const auto& l : warnings()) made += l + "\n";
+    std::ifstream in(file, std::ios::binary);
+    const std::string have((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    same(have, made, "the warnings Kiln Doctor reads are effect_data_warnings.txt's");
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc == 3 && !std::strcmp(argv[1], "--write-warnings")) {
+        std::ofstream out(argv[2], std::ios::binary);
+        for (const auto& l : warnings()) out << l << "\n";
+        return out ? 0 : 1;
+    }
+    sizes();
+    sums();
+    words();
+    ready();
+    late();
+    use_lines();
+    doctor(argc > 1 ? argv[1] : "");
+    std::printf("data-store-test: %s\n", g_failed ? "FAILED" : "all passed");
+    return g_failed ? 1 : 0;
+}

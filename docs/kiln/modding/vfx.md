@@ -281,6 +281,17 @@ Half the width and height is a quarter of the memory: 93 pictures that take 127 
 
 While everything does not fit, Kiln holds no references for [Vfx.Preload](../services/vfx.md) and for effect blocks, so that textures can take turns in the pool; an effect then loads when it first plays.
 
+### Effect data
+Each effect also brings a small block of numbers that the graphics card reads while it plays (what its modules do). The game keeps the blocks of all loaded effects in one store of **512 KiB**. Its own 1,611 effects have 5.5 MiB of them (typically 3 KiB each), so it holds only those in use and those used lately, and when a new one needs room it drops the one unused longest. An effect that Kiln holds for the session (every effect block, and [Vfx.Preload](../services/vfx.md)) is never dropped. When nothing can be dropped, the next effect stays **invisible** until there is room, a short one for good, and the game logs nothing.
+
+Since 0.2.0-dev.33.28 Kiln makes the store bigger by what the mods' effects bring, up to 4 MiB in all, so what it holds comes out of the added part and the game keeps its own 512 KiB. kiln.log says so at the start:
+
+```text
+effect data: the game's 512 KiB and 414 KiB of mods (My Mod 414) in a store of 1024 KiB
+```
+
+You don't have to do anything. The cook's report gives your mod's own figure (`budget.effectData`, [below](#check-your-work)). Where Kiln cannot make the store bigger (for example on a game build it doesn't know yet), it holds at most 128 KiB, and the other effects load when they first play; where the mods' effect textures don't all fit their pool, it holds nothing. While you play, kiln.log says how full the store is (`effect data: in use 431 of 1024 KiB by 283 effects (most so far 290)`), and an effect that is wanted and not ready after 1.5 s is named there with the reason.
+
 ### Lights and fog
 The game lights its volumetric fog (the haze and mist in the air) with every point light, Kiln's included, so each light shows as a soft glow, brightest at the light itself. A light's `fog` (C#: `LightBlock.Fog`) says how much of that glow it makes, from 0 to 1. The default, 1, is how every game light behaves. `"fog": 0` makes no glow in fog or mist, and the light still lights the room and everything in it the same. `"fog": 0.5` makes a glow about half as strong.
 ```jsonc
