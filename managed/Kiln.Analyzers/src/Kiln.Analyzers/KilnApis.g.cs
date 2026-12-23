@@ -1464,6 +1464,7 @@ internal static partial class KilnApis
         "P:Kiln.MapGameMarkers.Available=markers.game_rows", // [CapabilityGuard("markers.game_rows")]
         "P:Kiln.MapGameMarkers.CanShowHidden=markers.game_hidden,markers.game_rows,markers.game_rules", // [CapabilityGuard("markers.game_rows")]; [CapabilityGuard("markers.game_rules")]; [CapabilityGuard("markers.game_hidden")]
         "P:Kiln.MapGameMarkers.RulesAvailable=markers.game_rows,markers.game_rules", // [CapabilityGuard("markers.game_rows")]; [CapabilityGuard("markers.game_rules")]
+        "P:Kiln.MapPinSize.Available=markers.map_pin_size", // [CapabilityGuard("markers.map_pin_size")]
         "P:Kiln.Markers.MapDeleteAvailable=markers.map_delete", // [CapabilityGuard("markers.map_delete")]
         "P:Kiln.MarkersLab.Available=kiln.markers.lab", // T != null: Services.Get("kiln.markers.lab")
         "P:Kiln.NativeTaming.Available=taming.native", // Available(): Is("taming.native")

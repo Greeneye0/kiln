@@ -522,8 +522,18 @@ static void slider_map() {
     CHECK(!ws::map_ok(inf, 2) && !ws::map_ok(nullptr, 2) && !ws::map_ok(logk, KILN_UI_SLIDER_KNOTS_MAX + 1));
 }
 
+// a smaller control style reaches the texts with a size of their own; the design's sizes and a larger style change nothing
+static void own_text() {
+    CHECK(ws::own_text(ws::geo::kChoiceText, 21) == ws::geo::kChoiceText);
+    CHECK(ws::own_text(ws::geo::kChoiceText, 40) == ws::geo::kChoiceText);
+    CHECK(ws::own_text(ws::geo::kChoiceText, 14) == 14);
+    CHECK(ws::own_text(21, 21) == 21 && ws::own_text(21, 16) == 16);
+    CHECK(ws::own_text(21, 0) == 21);  // no size in the tokens
+}
+
 int main() {
     abi();
+    own_text();
     states();
     timing();
     slider();

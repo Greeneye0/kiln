@@ -118,8 +118,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
   -o "$out/retire_test"
 "$out/retire_test"
 
-# kiln.markers.map v1 (issue 154): the rows a client step put on the map, for Kiln.Map's hit test.
-printf '#include "services/kiln_markers_map.h"\n_Static_assert(sizeof(KilnMarkerMapRow) == 176, "row");\n' |
+# kiln.markers.map v1..v4 (issues 154, 330): the rows a client step put on the map, rules, and the player's own pin size.
+printf '#include "services/kiln_markers_map.h"\n_Static_assert(sizeof(KilnMarkerMapRow) == 176, "row");\n_Static_assert(sizeof(KilnMarkersMapApi) == 56, "table v4");\n' |
   gcc -std=c11 -Wall -Wextra -pedantic -fsyntax-only -I"$abi" -x c -
 echo "PASS kiln_markers_map.h compiles as C11"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \
@@ -129,6 +129,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \
   "$here/game_rows_test.cpp" "$src/game_rows.cpp" -o "$out/game_rows_test"
 "$out/game_rows_test"
+# kiln.markers.map v4 (issue 330): the size of the player's own map pins (pin_size.cpp + hook dispatch)
+g++ -std=c++20 -D__fastcall= -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -I"$src" -I"$abi" -I"$src/../../third_party" "$here/pin_size_test.cpp" "$src/pin_size.cpp" "$src/map_list.cpp" -o "$out/pin_size_test"
+"$out/pin_size_test"
+"$out/pin_size_test" hook-refused
 
 # The verified build pairs are build record data (catalog.h, since 0.2.0-dev.32.15): the records agree with each other.
 python3 -I "$here/map_pair_test.py"

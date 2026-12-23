@@ -5945,13 +5945,15 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_markers_map::KilnMarkerGameRowDetail, entity) == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_markers_map::KilnMarkerGameRowDetail, marker) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_markers_map::KilnMarkerGameRowDetail, display_name) == 56);
-    assert!(core::mem::size_of::<crate::services::kiln_markers_map::KilnMarkersMapApi>() == 40);
+    assert!(core::mem::size_of::<crate::services::kiln_markers_map::KilnMarkersMapApi>() == 56);
     assert!(core::mem::align_of::<crate::services::kiln_markers_map::KilnMarkersMapApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_markers_map::KilnMarkersMapApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_markers_map::KilnMarkersMapApi, rows) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_markers_map::KilnMarkersMapApi, set_game_rules) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_markers_map::KilnMarkersMapApi, game_rows) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_markers_map::KilnMarkersMapApi, game_rows_detail) == 32);
+    assert!(core::mem::offset_of!(crate::services::kiln_markers_map::KilnMarkersMapApi, set_pin_scale) == 40);
+    assert!(core::mem::offset_of!(crate::services::kiln_markers_map::KilnMarkersMapApi, pin_scale) == 48);
     assert!(core::mem::size_of::<crate::services::kiln_mod_values::KilnModValueVersion>() == 24);
     assert!(core::mem::align_of::<crate::services::kiln_mod_values::KilnModValueVersion>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_mod_values::KilnModValueVersion, world_rfc4122) == 0);

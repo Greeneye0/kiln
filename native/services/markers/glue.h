@@ -88,6 +88,10 @@ KilnResult game_rules_set(KilnOwner owner, const KilnMarkerGameRule* rules, uint
 KilnResult game_rows_detail_copy(KilnMarkerGameRowDetail* rows, uint32_t capacity, uint32_t* count, uint64_t* step);
 KilnResult game_rows_copy(KilnMarkerGameRow* rows, uint32_t capacity, uint32_t* count, uint64_t* step);  // admission, visibility notes (appended), the native map list, the frame snapshot
 
+// kiln.markers.map v4 (pin_size.cpp): the size of the player's own map pins
+KilnResult pin_scale_set(KilnOwner owner, double scale);
+KilnResult pin_scale_get(double* scale);
+
 // ---- S7, S8: the link (link.cpp) ----------------------------------------------------------------------------------------
 void link_ready();                            // on_ready: report markers.send (and markers.catalog on a dedicated server)
 void link_world(const KilnWorldEvent& e);

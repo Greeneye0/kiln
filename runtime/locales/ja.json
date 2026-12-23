@@ -1,7 +1,95 @@
 {
   "toolspage": {
     "community_functions": "コミュニティ関数 · 有効なフック",
-    "function_off": "利用不可"
+    "function_off": "利用不可",
+    "title": "開発者ツール",
+    "tab": {
+      "log": "ログ",
+      "hooks": "フック",
+      "status": "ステータス"
+    },
+    "kiln": "Kiln",
+    "session_log": "セッションログ",
+    "log_empty": "kiln.log にはまだ行がありません。",
+    "log_none_level": "そのレベルの行はありません。",
+    "level": {
+      "all": "すべてのレベル",
+      "info": "情報",
+      "warning": "警告",
+      "error": "エラー"
+    },
+    "source": {
+      "plugin": "{name} プラグイン",
+      "native": "{name}（ネイティブ）",
+      "service": "{name} サービス"
+    },
+    "unknown_owner": "不明",
+    "ready": "準備完了",
+    "off": "オフ",
+    "overlay_hooks": "オーバーレイのフック",
+    "hook": {
+      "present": "オーバーレイの描画",
+      "device": "グラフィックデバイス",
+      "swapchain": "スワップチェーン",
+      "window": "ゲームウィンドウ",
+      "game_menus": "ゲームメニュー",
+      "menu_entry": "メニュー項目",
+      "controller": "コントローラー入力",
+      "mouse_keys": "マウス割り当て"
+    },
+    "game_hooks": "ゲーム関数",
+    "hooks_none": "フックのレポート（kiln/state/hooks.json）はまだありません。",
+    "hooks": {
+      "targets": "フックした関数",
+      "links": "フック",
+      "patches": "コードパッチ",
+      "foreign": "他ツールのフック",
+      "overlaps": "重複するパッチ",
+      "by_owner": "所有者ごとのフック"
+    },
+    "status": {
+      "overlay": "オーバーレイ",
+      "surface": "サーフェス",
+      "size": "{w} × {h}",
+      "output": "出力",
+      "hdr10": "HDR10",
+      "scrgb": "scRGB（HDR）",
+      "sdr": "SDR",
+      "frame": "オーバーレイのフレーム",
+      "ms": "{ms} ms",
+      "frames": "描画 / 表示フレーム",
+      "scale": "拡大率（ウィンドウ · UI）",
+      "windows": "Kiln のウィンドウ",
+      "mod_windows": "開いているモッドウィンドウ",
+      "screens": "開いているモッド画面",
+      "handlers": "フレームハンドラー",
+      "game_screen": "ゲーム画面",
+      "network": "ネットワーク",
+      "dev_windows": "開発者ウィンドウ",
+      "dev_text": "Kiln のインスペクターは専用のウィンドウで開きます。",
+      "dev_none": "Kiln の開発者ツールは読み込まれていません。"
+    },
+    "net": {
+      "state": "Kiln ネットワーク",
+      "role": "役割",
+      "messages": "メッセージ 受信 / 送信",
+      "dropped": "破棄",
+      "channels": "チャンネル",
+      "largest": "最大メッセージ",
+      "bytes": "{n} バイト",
+      "synced": "同期済み"
+    },
+    "info": {
+      "caption": "オーバーレイの状態",
+      "title": "ランタイム",
+      "text": "このセッションのオーバーレイとサービスの現在の状態です。",
+      "services": "サービス",
+      "overlay": "オーバーレイ",
+      "network": "ネットワーク",
+      "hooks": "有効なフック",
+      "failed": "失敗したモッド"
+    },
+    "test_notice": "テスト通知を送る"
   },
   "commands": {
     "mods": "モッド",
@@ -44,6 +132,10 @@
       "hint": "Tab: 補完 · Esc: 閉じる",
       "hint_pad": "{next}: 補完 · {back}: 閉じる"
     },
+    "choice": {
+      "keys": "上/下: 選ぶ · Enter: 実行 · Esc: 閉じる",
+      "keys_pad": "十字キー: 選ぶ · {pick}: 実行 · {back}: 閉じる"
+    },
     "search": {
       "title": "チャット履歴の検索",
       "hint": "Ctrl+R: 古い方へ · Ctrl+Shift+R: 新しい方へ · Enter/Tab: 使う · Esc: キャンセル",
@@ -84,7 +176,7 @@
       "filter": {
         "all": "すべて",
         "players": "プレイヤー",
-        "server": "サーバーと Mod",
+        "server": "サーバーとモッド",
         "mine": "自分"
       },
       "clear": "消去",
@@ -102,6 +194,128 @@
   "language": {
     "name": "日本語"
   },
+  "server_windows": {
+    "switch_all": "サーバーウィンドウ",
+    "switch_here": "このサーバーで",
+    "off_all": "サーバーウィンドウはオフです。上でオンにすると、参加するサーバーが用意しているものを表示できます。",
+    "none_server": "ここにはサーバーウィンドウがありません。サーバーに接続していないか、サーバーに Kiln 0.2.0-dev.31.33 以降がありません。",
+    "off_here": "このサーバーではサーバーウィンドウがオフです。上でオンにすると、このサーバーが用意しているものを表示できます。",
+    "no_masked": "このゲームの Kiln はサーバーウィンドウを描画できません（kiln-ui.dll が伏せ字の入力欄に対応していません）。Kiln を更新してください。",
+    "none_offered": "このサーバーが用意しているウィンドウはありません。",
+    "pick": "上でウィンドウを選ぶと開きます。",
+    "opening": "開いています...",
+    "open_again": "もう一度開く",
+    "never_password": "Steam、Discord、ゲームのパスワードは、ここには絶対に入力しないでください。",
+    "sending": "送信中...",
+    "confirm_yes": "はい",
+    "confirm_no": "いいえ",
+    "not_sent": "送信できませんでした: {why}",
+    "show": "表示",
+    "hide": "隠す",
+    "open_browser": "ブラウザーで開く",
+    "copy": "コピー",
+    "copied": "コピーしました。",
+    "copy_failed": "リンクをコピーできませんでした。"
+  },
+  "serverpage": {
+    "title": "サーバー",
+    "connected": "接続中のワールド",
+    "players": "プレイヤー",
+    "online": {
+      "other": "{count} 人オンライン"
+    },
+    "warnings": "警告",
+    "mods": "サーバーのモッド",
+    "sync_caption": "モッド同期",
+    "menus": {
+      "caption": "サーバーメニュー",
+      "text": "このサーバーには独自のメニュー（shroudlink アドオン）があります。",
+      "open": "サーバーメニューを開く"
+    },
+    "sync": {
+      "hosting": "ホスト中",
+      "vanilla": "Kiln なし",
+      "errors": "エラーあり",
+      "up_to_date": "最新",
+      "waiting": "待機中",
+      "failed": "未同期",
+      "content": "コンテンツ",
+      "content_applied": {
+        "other": "サーバーからの変更 {count} 件"
+      },
+      "content_errors": "エラー",
+      "content_none": "同期対象なし",
+      "why": "理由",
+      "configs": "設定",
+      "configs_line": "サーバーから {count} 件、{used} 件を使用中",
+      "configs_none": "サーバーからはなし"
+    },
+    "local": "ローカル",
+    "ms": "{ms} ms",
+    "someone": "プレイヤー",
+    "unnamed": "名前のないサーバー",
+    "your_world": "自分のワールド",
+    "none_title": "サーバーなし",
+    "kind": {
+      "hosting": "ホスト中",
+      "joined": "専用サーバー",
+      "none": "未接続"
+    },
+    "caption": {
+      "hosting": "自分のワールド",
+      "joined": "専用サーバー",
+      "none": "サーバー"
+    },
+    "sub": {
+      "kiln": "Kiln {version}",
+      "none": "サーバーに参加するかワールドをホストすると、ここに表示されます。",
+      "network_off": "このセッションでは Kiln のネットワークは動作していません。"
+    },
+    "state": {
+      "hosting": "ホスト中",
+      "online": "オンライン",
+      "vanilla": "Kiln なし",
+      "refused": "拒否",
+      "joining": "参加中",
+      "offline": "オフライン"
+    },
+    "stat": {
+      "players": "プレイヤー",
+      "kiln": "Kiln",
+      "round_trip": "往復遅延",
+      "sync": "モッド同期"
+    },
+    "role": {
+      "host": "ホスト",
+      "member": "メンバー",
+      "joining": "参加中",
+      "vanilla": "Kiln なし"
+    },
+    "windows": {
+      "caption": "サーバーウィンドウ",
+      "title": "サーバーウィンドウ",
+      "offers": "{server} が用意しているウィンドウです。開くと、何を尋ねているかを確認できます。",
+      "permissions": "権限",
+      "all_worlds": "すべてのワールド",
+      "offered": "提供中",
+      "open": "ウィンドウを開く",
+      "open_named": "{window} を開く"
+    },
+    "dialog": {
+      "kicker": "{server} · サーバーウィンドウ",
+      "kicker_plain": "サーバーウィンドウ"
+    }
+  },
+  "link": {
+    "prompt": {
+      "window": "リンクを開く",
+      "title": "このリンクをブラウザーで開きますか？",
+      "check": "心当たりのあるリンクだけを開いてください。上のサイト名を確認してください。",
+      "open": "開く",
+      "copy": "コピー",
+      "cancel": "キャンセル"
+    }
+  },
   "menu": {
     "title": "モッドマネージャー",
     "game_title": "モッド",
@@ -114,6 +328,7 @@
       "keys": "キー",
       "overlay": "オーバーレイ",
       "graphics": "グラフィック",
+      "server": "サーバー",
       "commands": "コマンド"
     },
     "shroudlink": {
@@ -131,11 +346,47 @@
     }
   },
   "shell": {
+    "brand": "Kiln",
+    "footer": "Kiln モッドフレームワーク",
     "sections": {
-      "commands": "コマンド"
+      "mods": "モッド",
+      "settings": "設定",
+      "keys": "キー",
+      "server": "サーバー",
+      "conflicts": "競合",
+      "tools": "ツール",
+      "commands": "コマンド",
+      "hud": "HUD"
+    },
+    "rail": {
+      "game_menu": "ゲームメニュー",
+      "mods": "モッド",
+      "developer": "開発者",
+      "profile": "使用中のプロファイル"
+    },
+    "hints": {
+      "sections": "セクション",
+      "move": "移動",
+      "choose": "選択",
+      "back": "戻る",
+      "search": "検索",
+      "scroll": "スクロール"
+    },
+    "meta": {
+      "connected": "接続中",
+      "vanilla": "Kiln なしのサーバー",
+      "refused": "拒否",
+      "joining": "参加中",
+      "hosting": "ホスト中"
+    },
+    "legacy": {
+      "conflicts": "2 つのモッドがゲームの同じレコードを変更すると、Gate の選択と両方のモッドがここに表示されます。",
+      "hud": "HUD エディターには、Kiln のオーバーレイの新しいパーツが必要です。ランチャーから Kiln を再インストールしてください。"
     },
     "confirm": {
       "kicker": "変更の確認",
+      "question": "確認",
+      "question_from": "{mod} からの確認",
       "reset": {
         "title": "{owner} の設定をリセットしますか？",
         "body": "{owner} の変更できる設定を既定値に戻しますか？この変更は元に戻せます。",
@@ -144,6 +395,30 @@
         },
         "safe": "設定を残す",
         "act": "既定値に戻す"
+      },
+      "placement": {
+        "title": "{owner} の UI 配置を消去しますか？",
+        "body": "Kiln は、{owner} のウィンドウや画面を置いていた場所を忘れます。次は既定の位置とサイズで開きます。移動すると、新しい位置をすぐに記憶します。",
+        "safe": "配置を残す",
+        "act": "配置を消去"
+      },
+      "disable": {
+        "title": "{mod} を無効にしますか？",
+        "body": "{mod} を、このモッド自身の ShroudForge の設定でオフにします。ShroudForge は数秒以内にこのモッドを停止します。ゲームデータを変更するモッドの場合は、次回のゲーム起動時に停止します。Kiln のプロファイルに含まれている場合は、プロファイルでも変更してください。ランチャーはゲームの起動時に、プロファイルに従ってこのスイッチを設定します。",
+        "safe": "有効のままにする",
+        "act": "モッドを無効化"
+      },
+      "remove": {
+        "title": "{mod} を削除しますか？",
+        "body": "{mod} をこのプロファイルから削除します。Kiln Launcher でもう一度追加できます。",
+        "safe": "モッドを残す",
+        "act": "モッドを削除"
+      },
+      "hide_kiln": {
+        "title": "ゲームのメニューと通知から Kiln を非表示にしますか？",
+        "body": "Kiln は目立たなくなります。メインメニューとポーズメニューから「モッド」の項目が消え、メインメニュー下部の行と「新着情報」ウィンドウも表示されなくなります。モッドはそのまま動き、対応が必要なこと（起動しなかったモッド、壊れたインストール、Kiln が未確認のゲームビルド、クラッシュやオーバーレイの警告）は引き続き表示されます。Kiln のメニューは {key} で引き続き開けます。元どおりにするには、Kiln のメニュー（「設定」>「Kiln」）か Kiln ランチャー（「設定」>「ゲームと Kiln」）で「ゲームのメニューと通知に Kiln を表示」をオンにしてください。コントローラーしかない場合はランチャーを使ってください。",
+        "safe": "表示のままにする",
+        "act": "非表示にする"
       }
     }
   },
@@ -170,8 +445,8 @@
     "empty": {
       "loading": "モッドリストを読み込み中...",
       "none": "モッドはインストールされていません。",
-      "none_hint": "Kiln ランチャー（ライブラリ）でモッドを追加し、プロファイルに入れてから、ゲームを再起動してください。",
-      "no_match": "\"{search}\" に一致するモッドはありません。",
+      "none_hint": "Kiln ランチャー（「ライブラリ」）でモッドを追加し、プロファイルに入れてから、ゲームを再起動してください。",
+      "no_match": "「{search}」に一致するモッドはありません。",
       "no_match_hint": "別の言葉で試すか、検索欄をクリアしてください。",
       "nothing": "ここには何もありません。",
       "nothing_hint": "左の「すべてのモッド」を選んでください。"
@@ -201,12 +476,17 @@
     },
     "menus": {
       "open": "開く",
-      "unavailable": "\"{entry}\" は今ここでは使えません。",
+      "unavailable": "「{entry}」は今ここでは使えません。",
       "plugin": "Kiln プラグイン",
       "hidden": "{mod}   ·   現在ゲームのメニューにはありません"
     }
   },
   "modspage": {
+    "title": "インストール済みのモッド",
+    "count": {
+      "other": "{count} 個のモッド"
+    },
+    "search": "モッドや作者を検索",
     "sort": {
       "load_order": "読み込み順",
       "name_az": "名前 A-Z",
@@ -216,13 +496,65 @@
       "added_new": "追加が新しい順",
       "added_old": "追加が古い順"
     },
+    "engines": {
+      "all": "すべてのエンジン",
+      "other": "その他"
+    },
+    "engine": {
+      "native": "ネイティブ DLL",
+      "plugin": "Kiln プラグイン",
+      "chain": "チェーン DLL"
+    },
+    "state": {
+      "all": "すべて",
+      "on": "オン",
+      "off": "オフ",
+      "error": "エラー",
+      "restart": "要再起動",
+      "not_loaded": "未読み込み",
+      "do_not_save": "セーブしないで",
+      "off_this_start": "今回はオフ"
+    },
+    "list": {
+      "range": "{count} 件中 {first}–{last}",
+      "range_none": "{count} 件中 0",
+      "device": "このデバイスにインストール済み",
+      "scroll": "スクロール",
+      "wheel": "ホイール",
+      "entries": "メニュー項目 ({count})"
+    },
+    "empty": {
+      "no_match": "一致するモッドはありません",
+      "no_match_hint": "別の名前、作者、フィルターで試してください。",
+      "clear": "フィルターをクリア"
+    },
     "detail": {
+      "caption": "モッドの詳細",
+      "pick": "一致するモッドを選んでください",
+      "kind": "{engine} モッド",
+      "by_version": "作者: {author}   ·   バージョン {version}",
+      "by": "作者: {author}",
       "homepage_nexus": "Nexus Mods で見る",
       "homepage": "{host} を開く",
+      "version": "バージョン {version}",
       "whatsnew": "新着情報",
       "whatsnew_all": "すべてのバージョンを表示 ({count})",
       "whatsnew_less": "最新のみ表示",
       "whatsnew_after": "更新後に表示",
+      "installation": "インストール",
+      "runs_on": "動作する側",
+      "load_order": "読み込み順",
+      "position": "{number} 番目",
+      "not_loaded": "未読み込み",
+      "missing_requirement": "要件が不足",
+      "failed": "このモッドは読み込まれませんでした。",
+      "enable": "モッドを有効化",
+      "disable": "モッドを無効化",
+      "view_installation": "インストール情報を表示",
+      "view_error": "エラーを表示",
+      "hide_installation": "インストール情報を隠す",
+      "show_details": "フォルダーと ID を表示",
+      "hide_details": "フォルダーと ID を隠す",
       "duplicate": "重複インストール",
       "loaded_copy": "読み込み元: {path}",
       "profile_copy": "プロファイルのコピー（読み込み未確認） · {path}",
@@ -239,16 +571,29 @@
       "copy_path": "パスをコピー",
       "path_copied": "コピーしました",
       "path_not_copied": "コピーできませんでした",
+      "settings": "設定",
+      "raw_id": "モッド ID",
+      "raw_engine": "エンジン",
+      "raw_folder": "フォルダー",
       "raw_added": "追加日",
-      "metadata_failed": "{file} を読み込めませんでした ({reason})。",
-      "metadata_failed_kept": "{file} を更新できませんでした ({reason})。最後に読み込めた詳細を表示しています。",
-      "metadata_reason_invalid": "無効なJSON",
-      "metadata_reason_not_object": "マニフェストがJSONオブジェクトではありません",
+      "needs": "必要なもの",
+      "status": "ステータス",
+      "entries": "ゲームのメニュー項目",
+      "metadata_failed": "{file} を読み込めませんでした（{reason}）。",
+      "metadata_failed_kept": "{file} を更新できませんでした（{reason}）。最後に読み込めた詳細を表示しています。",
+      "metadata_reason_invalid": "無効な JSON",
+      "metadata_reason_not_object": "マニフェストが JSON オブジェクトではありません",
       "metadata_reason_too_large": "ファイルが大きすぎます",
       "metadata_reason_changing": "ファイルの書き込み中でした",
       "metadata_reason_missing": "ファイルが見つかりません",
       "metadata_reason_archive": "パッケージアーカイブが無効です",
       "metadata_reason_unreadable": "ファイルを読み込めませんでした"
+    },
+    "safety": {
+      "do_not_save": "セーブしないで",
+      "off_this_start": "今回はオフ",
+      "hide": "バナーを隠す",
+      "hidden": "バナーは非表示です。ワールドに入ったとき、新しい警告が出たとき、セーブのたびに、また表示されます。"
     }
   },
   "catalog": {
@@ -269,7 +614,7 @@
       "kiln": "Kiln 独自のモッド（C#）。",
       "native": "Kiln が起動時に読み込む DLL モッド。",
       "plugin": "Kiln を拡張するネイティブプラグイン。",
-      "chain": "Kiln がゲームと並べて起動する他の DLL。",
+      "chain": "Kiln がゲームと一緒に起動するその他の DLL。",
       "emf": "Kiln が実行する Enshrouded Mod Framework のモッド。",
       "eml": "Enshrouded Mod Loader のモッド: ゲームの起動前にゲームのデータを変更します。",
       "xhl": "ゲームの mods フォルダーに置かれる XHL-Core のプラグイン。読み込むのは別途インストールした XHL-Core だけで、Kiln は読み込みません。",
@@ -346,7 +691,7 @@
     },
     "shroudtopia": {
       "off": "Shroudtopia の設定でオフになっています。",
-      "off_help": "プロファイルの config フォルダーにある shroudtopia/shroudtopia.json で、\"{name}\" という名前の mods の項目（kiln.log の Registered mod の行にある名前）の active を true にしてください。ファイルを保存すると、Shroudtopia はゲームの実行中に読み込み直します。",
+      "off_help": "プロファイルの config フォルダーにある shroudtopia/shroudtopia.json で、「{name}」という名前の mods の項目（kiln.log の Registered mod の行にある名前）の active を true にしてください。ファイルを保存すると、Shroudtopia はゲームの実行中に読み込み直します。",
       "not_active": "オンになっていますが、モッドが自身を有効と報告していません。",
       "not_active_help": "Kiln は Shroudtopia 0.1.1 のモッドインターフェースで Shroudtopia のモッドを実行し、このモッドの Activate を呼び続けます。別のゲームバージョン向けのモッドや、別の Shroudtopia でビルドされたモッドは、何もせずこのままになることがあります。kiln/logs/kiln.log にこのモッド自身の行が [shroudtopia:{name}] として記録されています。このゲームバージョンに対応しているかはモッドの作者に確認してください。"
     },
@@ -365,6 +710,7 @@
     "note": {
       "aside_emf": "EMF: 本来の EMF に譲りました。",
       "aside_emf_why": "EMF: 本来の EMF に譲りました（{reason}）。",
+      "shroudtopia_aside": "Shroudtopia もこれを検出しましたが、譲りました。",
       "aside": "控え中: 別の {engine} ローダーがこれらのモッドを実行しています。",
       "aside_why": "控え中: 別の {engine} ローダーがこれらのモッドを実行しています（{reason}）。",
       "emf_idle": "このゲームビルドでは EMF は待機状態になりました: {reason}",
@@ -414,6 +760,8 @@
       "eml_press_play": "Kiln ランチャーで「プレイ」を押してください（またはプロファイルを再度有効にしてください）。Kiln が ShroudForge の設定でオンにします。その後ゲームを再起動してください。",
       "eml_other_side": "ShroudForge はこれを {sides} でのみ実行します。",
       "and": "と",
+      "side_client": "クライアント",
+      "side_server": "サーバー",
       "eml_unconfirmed": "ShroudForge のスイッチはオンですが、今回の起動処理についての ShroudForge の記録にこのバージョンでは載っていないため、適用されたか Kiln には確認できません。",
       "startup_failed": "今回のゲーム起動で、ShroudForge の起動時ゲームデータ処理が失敗しました。",
       "startup_failed_why": "今回のゲーム起動で、ShroudForge の起動時ゲームデータ処理が失敗しました: {error}",
@@ -421,6 +769,8 @@
       "startup_applied": "ShroudForge は今回のゲーム起動時にゲームデータの変更を適用しました（起動処理の記録にこのモッドが載っています）。設定の変更は次回の起動時に反映されます。",
       "startup_current": "ShroudForge は、以前の起動時のゲームデータの変更が今回のモッド構成でもそのまま有効だと判断しました（起動処理の記録にこのモッドが載っています）。設定の変更は次回の起動時に反映されます。",
       "settings_unreadable": "パッケージの設定を読み込めません。ShroudForge でのモッドごとの有効化は確認できていません。",
+      "own_window": "今回の起動では ShroudForge 独自のランタイムが実行しています。Kiln に設定が表示できない場合は、ShroudForge 自身の Modloader ウィンドウ（shroudforge.exe、ShroudForge のメニューキーで開きます）で変更してください。",
+      "settings_unused": "このモッドの extended.mod.json には ShroudForge の設定がありますが、読むのは ShroudForge だけなので、EML モッドとして動いている間は何も反映されません。ShroudForge が実行する場合（プロファイルに ShroudForge モッドがあるときや、ShroudForge 自身をインストールしたとき）は、Kiln が ShroudForge の下にスイッチと設定を表示します。",
       "hand_off_help_live": "下でオンにするか、フォルダーを削除して Kiln ランチャーの「モッドを追加」でモッドを追加してください。ShroudForge がプレイ中に開始します。",
       "hand_off_help_next": "下でオンにするか、フォルダーを削除して Kiln ランチャーの「モッドを追加」でモッドを追加してください。次回のゲーム起動時に反映されます。",
       "no_switch_help_live": "下でオンにしてください: Kiln が、ShroudForge 自身の Modloader が書くのと同じ extended.mod.json を書き込みます。ShroudForge がプレイ中に開始します。",
@@ -438,6 +788,8 @@
       "inactive": "ShroudForge は現在これを実行していません。スイッチの変更には 1～2 秒かかるか、次回のゲーム起動時に開始します。",
       "effect": "ShroudForge の Lua が有効です。報告された効果: {effect}。{detail}",
       "effect_failed_help": "モッドは変更が適用されなかったと報告しています。詳細は ShroudForge のログにあります。",
+      "effect_last_failed": "ShroudForge が Lua を実行しています。モッドは直前の変更が適用されなかったと報告しています: {detail}",
+      "effect_last_failed_help": "モッドは読み込まれたまま動作しています。変更が適用されなかった理由は kiln.log にあります。ワールドのブロックの変更は「ShroudForge voxel write」の行、それ以外は [sf] の行を確認してください。",
       "active": "ShroudForge が Lua を実行しています。モッドから効果の結果は報告されていません。"
     },
     "enshwick": {
@@ -537,14 +889,14 @@
       "size": "サイズ (%)",
       "game_read": "ゲームの外観では、ゲームから読み取ったゲーム本来の色とフォントを使います。",
       "game_not_read": "ゲームの色を（まだ）読み取れませんでした。代わりに落ち着いた暗い配色を使っています。",
-      "saved": "kiln/kiln.json（\"ui\"）に保存されます。ランチャーの設定にも同じ内容が表示されます。モッドによっては他の外観もあります。"
+      "saved": "kiln/kiln.json（\"ui\"）に保存されます。ランチャーの「設定」にも同じ内容が表示されます。モッドによっては他の外観もあります。"
     },
     "language": {
       "caption": "言語",
       "language": "言語",
       "auto": "自動（ゲームの言語: {language}）",
       "missing": "{language}（Kiln にはこの言語のテキストがありません）",
-      "saved": "Kiln 自体のメニューとメッセージです。モッドのテキストはゲームの言語に従います。kiln/kiln.json（\"ui\"）に保存され、ランチャーの設定にも表示されます。"
+      "saved": "Kiln 自体のメニューとメッセージです。モッドのテキストはゲームの言語に従います。kiln/kiln.json（\"ui\"）に保存され、ランチャーの「設定」にも表示されます。"
     }
   },
   "set": {
@@ -582,7 +934,7 @@
       "why_unknown_mod": "そのモッドは読み込まれていません",
       "why_no_setting": "そのモッドにはその設定がありません",
       "why_argument": "リクエストが正しくありません",
-      "why_switch_key": "モッドのオン/オフはモッドのページで切り替えます",
+      "why_switch_key": "モッドのオン/オフは「モッド」ページで切り替えます",
       "why_other": "kiln-emf に拒否されました（{why}）"
     },
     "switch": {
@@ -618,6 +970,7 @@
     },
     "reading": "設定を読み込み中...",
     "cannot_show": "設定を表示できません: {error}",
+    "library_copy": "このフォルダーは、Kiln のライブラリにあるモッドのコピーです。ShroudForge はこれを実行しないため、Kiln はここでは設定を変更しません。Kiln ランチャーで「プレイ」を押すと、Kiln が ShroudForge の実行するコピーを配置し、そのスイッチと設定がここに表示されます。",
     "files_unreadable": "ファイルを読み込めませんでした: {error}",
     "value_unreadable": "設定 {setting} の値を読み込めません（{error}）",
     "too_many": "このページには選択肢、グループ、操作が多すぎます（合計 1000 個まで）。モッドの extended.mod.json で設定を変更してください。ファイルは変更されていません。",
@@ -648,7 +1001,7 @@
     "capture_unknown": "{setting}: このキー（{key}）が何か Kiln には分からないため保存できません。別のキーを押すか、下に ShroudForge の書き方（SDL: とキーの番号）を入力してください。",
     "field_nul": "この値には NUL 文字が含まれており、テキスト欄では表示も保持もできません。モッドの extended.mod.json で変更してください。",
     "field_long": "長すぎてここでは編集できません（{length} 文字）。モッドの extended.mod.json で変更してください。",
-    "not_a_number": "{setting}: \"{text}\" は数値ではありません",
+    "not_a_number": "{setting}: 「{text}」は数値ではありません",
     "save": {
       "switch_live_on": "保存しました: {mod} のオンを要求しました。実行中の ShroudForge は通常 1～2 秒以内に反映します。上の状態を確認してください。",
       "switch_live_off": "保存しました: {mod} のオフを要求しました。実行中の ShroudForge は通常 1～2 秒以内に反映します。上の状態を確認してください。",
@@ -666,14 +1019,14 @@
       "requested": "要求しました: {action}。",
       "failed": "{action} を送信できませんでした: {error}"
     },
-    "binding": "ShroudForge モッド: Kiln の ShroudForge ページを開く",
+    "binding": "ShroudForge モッド: Kiln の「ShroudForge」ページを開く",
     "joined_world_edit": "ShroudForge モッドがブロックを変更しようとしましたが、参加したゲームではサーバーかホストしか変更できません。そのモッドはそちらで動かしてください。",
     "check": {
       "whole": "{setting} には整数を指定します",
       "type": "{setting} には {given} ではなく {type} を指定します",
       "keep_one": "ShroudForge がオプションの種類を保てるよう、{setting} には少なくとも 1 つの選択肢を残す必要があります",
       "finite": "{setting} には有限の数値を指定します",
-      "null_first": "{setting}: \"{choice}\" はこのリストの先頭にできません（値がなく、ShroudForge がモッドを拒否します）",
+      "null_first": "{setting}: 「{choice}」はこのリストの先頭にできません（値がなく、ShroudForge がモッドを拒否します）",
       "no_value_choice": "値のない選択肢",
       "shortcut": "{setting}: 「{text}」をキーとして読み取れません。ショートカット欄をクリックして使いたいキーを押すか、Ctrl+G、F5、Mouse4 のように入力してください。ShroudForge 独自の書き方（Ctrl+SDL:10、Mouse:4）も使えます。空欄でショートカットは無効になります。",
       "length": "{setting} は {min}～{max} 文字にしてください",
@@ -701,7 +1054,7 @@
   },
   "keys": {
     "help_mouse": "キーをクリックしてから、新しいキーを押してください: キー、マウスの中ボタンかサイドボタン、ホイールの回転のいずれかで、必要なら Ctrl、Shift、Alt と組み合わせられます（左クリックと右クリックは割り当てできません）。もう一度クリックするとキャンセルします。Escape でキャンセルしてメニューを閉じます。「解除」で操作からキーを外します。kiln/config/keybinds.json に保存されます。",
-    "help_pad": "コントローラーも使えます。キーをクリックしてパッドのボタンを押すか、LB・RB・LT・RT を押したまま別のボタンを押すと組み合わせになります（Pad:LB+A）。LB・RB・LT・RT だけを離すとそのボタンが割り当てられます。",
+    "help_pad": "割り当てを選んでから、コントローラーのボタンを押してください。組み合わせにするには、LB、RB、LT、RT、LS、RS のいずれかを押したまま別のボタンを押します。これらのボタンを単独で割り当てるには、押してすぐ離してください。",
     "help": "キーをクリックしてから、新しいキーを押してください。もう一度クリックするとキャンセルします。Escape でキャンセルしてメニューを閉じます。「解除」で操作からキーを外します。kiln/config/keybinds.json に保存されます。",
     "col_action": "操作",
     "col_key": "キー",
@@ -871,6 +1224,11 @@
       "caption": "チャンネル ({count})",
       "line": "{name} v{version}: 受信 {in}、送信 {out}",
       "required": "{name} v{version}（必須）: 受信 {in}、送信 {out}"
+    },
+    "repl": {
+      "caption": "レプリケーション",
+      "count": "各ピアへの送信量を計測",
+      "off": "オフです。計測すると、ゲームのネットワーク処理に少し負荷がかかります。ホスト中のワールドでは、自分のクライアントがローカルのピアです。サーバーに参加したクライアントは、ここでは何も送信しません（サーバーの分は repl コマンドでサーバー側に表示されます）。"
     }
   },
   "overlay": {
@@ -878,12 +1236,212 @@
     "frames": "表示 {presents}、描画 {drawn}、最後のオーバーレイフレーム {ms:F2} ms",
     "counts": "ウィンドウ {windows}、HUD 行 {hud}、フレームハンドラー {handlers}",
     "screen": "ゲーム画面: {kind}（{state}/{hud}）、言語 {language}、UI フレーム {frame}",
-    "screen_station": "ゲーム画面: {kind}（{state}/{hud}）、言語 {language}、UI フレーム {frame}。クラフト台 ワークショップ 0x{workshop:x8} レシピ 0x{recipe:x8}",
-    "screen_own": "ゲーム画面: {kind}（{state}/{hud}）、言語 {language}、UI フレーム {frame}。手持ちクラフト ワークショップ 0x{workshop:x8} レシピ 0x{recipe:x8}",
+    "screen_station": "ゲーム画面: {kind}（{state}/{hud}）、言語 {language}、UI フレーム {frame}。クラフトステーション 工房 0x{workshop:x8} レシピ 0x{recipe:x8}",
+    "screen_own": "ゲーム画面: {kind}（{state}/{hud}）、言語 {language}、UI フレーム {frame}。手持ちクラフト 工房 0x{workshop:x8} レシピ 0x{recipe:x8}",
     "panels_on": "開いている画面 {screens}、クラフトパネル {panels}、メニュー拡張オン",
     "panels_off": "開いている画面 {screens}、クラフトパネル {panels}、メニュー拡張オフ",
     "test_toast": "テスト通知",
     "test_toast_text": "Kiln のオーバーレイは動作しています"
+  },
+  "hudpage": {
+    "entries": {
+      "other": "{count} 個のパーツ"
+    },
+    "edited": {
+      "other": "{count} 個を変更"
+    },
+    "group": {
+      "game": "ゲームの HUD",
+      "lines": "テキスト枠"
+    },
+    "line_box": "テキスト枠（{where}）",
+    "anchor": {
+      "topleft": "左上",
+      "topcenter": "上中央",
+      "topright": "右上",
+      "middleleft": "左中央",
+      "center": "中央",
+      "middleright": "右中央",
+      "bottomleft": "左下",
+      "bottomcenter": "下中央",
+      "bottomright": "右下"
+    },
+    "badge": {
+      "moved": "移動済み",
+      "scaled": "サイズ x{scale}",
+      "hidden": "非表示"
+    },
+    "norect": {
+      "notseen": "ゲームがまだ表示していません",
+      "notmeasured": "まだ描画されていません",
+      "noplace": "Kiln が測定できる HUD の範囲外です"
+    },
+    "note": {
+      "overlay": "ここでは Kiln のオーバーレイが描画されないため、HUD を配置できません。",
+      "overlay_why": "ここでは Kiln のオーバーレイが描画されないため、HUD を配置できません: {why}",
+      "server": "専用サーバーには、配置する HUD がありません。",
+      "noworld": "ワールドを開始するか、ワールドに参加すると HUD を配置できます。",
+      "parts": "このゲームビルドでは、ゲーム本来の HUD パーツは配置できません: {why}",
+      "parts_plain": "このゲームビルドでは、ゲーム本来の HUD パーツは配置できません。モッドのパネルとテキスト枠は配置できます。",
+      "scale": "このゲームビルドでは、ゲーム本来の HUD パーツのサイズは変更できません。移動と非表示は使えます。",
+      "paused": "ポーズメニューが開いていて、その後ろに HUD は描画されません。閉じてから、{how}。",
+      "other": "配置はプレイ画面から始めます。ゲームの画面を閉じてから、{how}。",
+      "busy": "別の HUD エディターが開いています。先にそれを閉じてください。",
+      "bars_pending": "プレイヤーゲージに未保存の変更があります。先に適用するか破棄してください。"
+    },
+    "how": {
+      "key": "{key} を押してください",
+      "unbound": "「キー」ページで「HUD を配置」にキーを割り当てて、そのキーを押してください"
+    },
+    "info": {
+      "caption": "選択中",
+      "state": "状態"
+    },
+    "none_title": "未選択",
+    "none_text": "リストから HUD のパーツを選ぶと、非表示や表示に切り替えたり、元の位置に戻したりできます。「画面上で配置」では、実際の HUD 上でパーツの移動とサイズ変更ができます。",
+    "whose": {
+      "game": "ゲーム本来の HUD のパーツです。",
+      "lines": "モッドが画面の同じ場所に表示する HUD の行をまとめる、Kiln の枠です。",
+      "mod": "{mod} のパネルです。"
+    },
+    "pair": {
+      "place": "位置",
+      "size": "サイズ",
+      "play": "プレイ中"
+    },
+    "val": {
+      "default": "本来のまま",
+      "moved": "移動済み",
+      "fixed": "固定",
+      "hidden": "非表示",
+      "shown": "表示"
+    },
+    "inner": "{outer} の中にあります。{outer} を移動したりサイズを変えたりすると、一緒に変わります。",
+    "hide": "隠す",
+    "show": "表示",
+    "reset": "リセット",
+    "reset_all": "すべてリセット",
+    "arrange": "画面上で配置",
+    "status": {
+      "busy": "別の HUD エディターが開いています。",
+      "failed": "処理できませんでした。もう一度お試しください。"
+    },
+    "hint": {
+      "hide": "隠す / 表示",
+      "arrange": "配置"
+    }
+  },
+  "hudbars": {
+    "group": "プレイヤーゲージ",
+    "name": {
+      "health": "HPゲージ",
+      "mana": "マナゲージ",
+      "stamina": "スタミナゲージ",
+      "all": "パネルと効果一覧"
+    },
+    "slot": {
+      "fill": "塗り",
+      "empty": "空の部分",
+      "fillend": "明るい先端",
+      "damage": "減った直後の部分",
+      "heal": "増えた直後の部分"
+    },
+    "state": {
+      "moved": "移動済み",
+      "colors": "色を変更",
+      "order": "順番を変更",
+      "panel": "パネルの色",
+      "status_up": "効果一覧は上向き",
+      "unavailable": "利用不可"
+    },
+    "whose": {
+      "all": "ゲージの後ろにある暗いパネルと、食事アイコンの横にあるバフとデバフの一覧です。"
+    },
+    "right": "右",
+    "down": "下",
+    "right_tip": "右へ移動（マイナスで左）。ポーズメニュー中は HUD が隠れるため、\n変更は閉じると表示されます。",
+    "down_tip": "下へ移動（マイナスで上）。ポーズメニュー中は HUD が隠れるため、\n変更は閉じると表示されます。",
+    "hide": "プレイ中は非表示",
+    "order": "上からの順番",
+    "order_value": "{place} / 3",
+    "order_up": "上へ",
+    "order_down": "下へ",
+    "colors": "色",
+    "default": "ゲーム本来",
+    "game_default": "ゲームの既定",
+    "done": "完了",
+    "pick_title": "{bar}: {slot}",
+    "panel": "パネルの色",
+    "panel_title": "ゲージの後ろのパネル",
+    "status_up": "効果一覧を上に伸ばす",
+    "status_note": "バフとデバフは、食事アイコンの下端から上へ並びます。",
+    "reset_bar": "選択中をリセット",
+    "reset_all": "全ゲージをリセット",
+    "apply": "適用",
+    "discard": "破棄",
+    "unavailable": "ここではゲージを変更できません: {why}",
+    "unavailable_panel": "ここではパネルの色を変更できません: {why}",
+    "status": {
+      "unsaved": "先にゲージの変更を「適用」するか「破棄」してください。"
+    },
+    "why": {
+      "old": "この Kiln コアは、ゲージの編集に対応した 0.2.0-dev.33.5 より古いものです。",
+      "row": "このゲームビルドでは、Kiln はゲージを編集できません。",
+      "off": "Kiln はゲージの編集をオンにできませんでした。",
+      "refused": "Kiln のコアがゲージのレイアウトを拒否しました（コード {code}）。"
+    },
+    "discard_ask": {
+      "title": "ゲージの変更を破棄しますか？",
+      "body": "ゲージは保存したレイアウトに戻ります。",
+      "keep": "編集を続ける",
+      "act": "破棄"
+    }
+  },
+  "hudarrange": {
+    "title": "HUD を配置",
+    "key": "HUD を配置",
+    "x": "左",
+    "y": "上",
+    "scale": "サイズ",
+    "hidden": "プレイ中は非表示",
+    "snap": "スナップ",
+    "nothing": "未選択",
+    "label_hidden": "（非表示）",
+    "apply": "適用",
+    "cancel": "キャンセル",
+    "reset_selected": "選択中をリセット",
+    "reset_all": "すべてリセット",
+    "unsaved": {
+      "other": "未適用の変更 {count} 件"
+    },
+    "inner": "{outer} の中にあり、一緒に移動し、サイズも変わります。",
+    "bar_note": "ゲージは UI の 1 単位ずつ移動し、サイズは変わりません。非表示、順番、色は「HUD」ページで設定します。",
+    "lost": "別のエディターが配置を引き継いだため、HUD エディターを閉じました。",
+    "apply_failed": "HUD のレイアウトを適用できませんでした。",
+    "refused": {
+      "busy": "別の HUD エディターが開いています。",
+      "not_in_play": "配置はプレイ画面から始めます。先にゲームの画面を閉じてください。",
+      "no_world": "ワールドを開始するか、ワールドに参加すると HUD を配置できます。",
+      "open": "HUD はすでに配置中です。",
+      "unavailable": "ここでは HUD を配置できません。"
+    },
+    "discard": {
+      "title": "HUD の変更を破棄しますか？",
+      "body": "HUD のパーツを移動、サイズ変更、または非表示にしましたが、まだ適用していません。破棄すると、すべて保存した状態に戻ります。",
+      "keep": "配置を続ける",
+      "act": "破棄"
+    },
+    "hint": {
+      "move": "移動",
+      "nudge": "微調整",
+      "pick": "選択",
+      "scale": "サイズ",
+      "hide": "隠す",
+      "reset": "リセット",
+      "nosnap": "スナップなし",
+      "apply": "適用",
+      "cancel": "キャンセル"
+    }
   },
   "classic": {
     "tab": {
@@ -948,6 +1506,9 @@
     "render_off_errors": "{mod}: 描画ハンドラーをオフにしました（エラー）",
     "render_off_slow": "{mod}: 描画ハンドラーをオフにしました（遅すぎるため）"
   },
+  "saves": {
+    "not_saved": "Kiln は一部のモッドデータを保存できませんでした。どのデータかは kiln.log にあります。"
+  },
   "modstart": {
     "title": {
       "other": "Kiln: {count} 個のモッドが起動しませんでした。"
@@ -955,7 +1516,7 @@
     "names_more": {
       "other": "{names}、ほか {count} 個"
     },
-    "template_risk": "新規テンプレートが{count}件以上あり、ワールドを読み込めない可能性があります",
+    "template_risk": "新規テンプレートが {count} 件以上あり、ワールドを読み込めない可能性があります",
     "template_action": "クリーチャーパックを使用している場合は、いくつか無効にしてゲームを再起動してからワールドを読み込んでください。",
     "where": "Kiln メニューの「モッド」か、ランチャーの「プレイ」ページを確認してください。"
   },
@@ -964,7 +1525,7 @@
     "count": {
       "other": "{count} 個のモッドが更新されました"
     },
-    "from_to": "{from} → {to}",
+    "from_to": "{from} から {to} へ",
     "more_older": {
       "other": "ほか {count} 件の古いバージョン：「モッド」ページでこのモッドを確認してください"
     },
@@ -990,7 +1551,7 @@
     "key": {
       "category": "クリエイティブ",
       "open": "クリエイティブメニューを開く",
-      "flight": "キャラクターの飛行のオン/オフ（クリエイティブモード）"
+      "flight": "キャラクター飛行のオン/オフ（クリエイティブモード）"
     },
     "asking": "サーバーに問い合わせ中...",
     "no_server": "このサーバーには Kiln のクリエイティブメニューがありません（サーバーに Kiln が必要です）。",
@@ -999,7 +1560,7 @@
     "off": "クリエイティブモードはオフです",
     "turn_off": "オフにする",
     "turn_on": "オンにする",
-    "admin_turns_on": "（管理者がオンにします: /creative on <you>）",
+    "admin_turns_on": "（管理者がオンにします: /creative on <自分の名前>）",
     "refused": "拒否されました: {reason}",
     "needs_creative": "クリエイティブモードが必要です。",
     "paused": "ゲームは一時停止中です: 再開したときに反映されます。",
@@ -1039,7 +1600,7 @@
       },
       "build_outside": {
         "label": "拠点の外で建築",
-        "help": "Flame Altar から離れた場所にもブロックを置けます。拠点の外で建てたものはセーブに残ります。"
+        "help": "焔の祭壇から離れた場所にもブロックを置けます。拠点の外で建てたものはセーブに残ります。"
       },
       "no_build_zones": {
         "label": "建築禁止エリアで建築",
@@ -1050,8 +1611,8 @@
         "help": "敵が近くにいてもブロックを置けます。"
       },
       "build_in_shroud": {
-        "label": "Shroud の中で建築",
-        "help": "Shroud の中にもブロックを置けます。"
+        "label": "シュラウドの中で建築",
+        "help": "シュラウドの中にもブロックを置けます。"
       },
       "base_permissions": {
         "label": "他のプレイヤーの拠点で建築",
@@ -1071,11 +1632,11 @@
       },
       "mining": {
         "label": "採掘ダメージ",
-        "help": "道具で地形やブロックをずっと速く壊せます。"
+        "help": "ツールで地形やブロックをずっと速く壊せます。"
       },
       "invulnerability": {
         "label": "無敵",
-        "help": "攻撃を受けてもダメージを受けず、体力が保たれます。"
+        "help": "攻撃を受けてもダメージはなく、HP も保たれます。"
       },
       "no_fall": {
         "label": "落下ダメージなし",
@@ -1090,8 +1651,8 @@
         "help": "マナが尽きません。"
       },
       "shroud_timer": {
-        "label": "Shroud タイマーを停止",
-        "help": "タイマーが減らなくなるので、Shroud で死ぬことはありません。"
+        "label": "シュラウドタイマーを停止",
+        "help": "タイマーが減らなくなるので、シュラウドで死ぬことはありません。"
       },
       "unlimited_gliding": {
         "label": "無制限の滑空",
@@ -1114,12 +1675,12 @@
         "help": "じょうろなどの水入れが自動で補充されます。"
       },
       "character_flight": {
-        "label": "キャラクターの飛行",
-        "help": "自由に飛べます: ジャンプで離陸（または「離陸」で選べる飛行キーを使用）、ジャンプ長押しで上昇、しゃがみで下降します。"
+        "label": "キャラクター飛行",
+        "help": "自由に飛べます: ジャンプで離陸（または「離陸」で選べる飛行キーを使用）、ジャンプ長押しで上昇、隠密で下降します。"
       },
       "no_clip": {
         "label": "ノークリップ",
-        "help": "ブロックや地形をすり抜けて飛べます。キャラクターの飛行が必要です。"
+        "help": "ブロックや地形をすり抜けて飛べます。キャラクター飛行が必要です。"
       }
     },
     "why": {
@@ -1138,8 +1699,8 @@
       "percent": "{percent}%",
       "instant": "即時",
       "times": "ダメージ {value} 倍",
-      "health_full": "体力は常に満タン",
-      "health_least": "体力は最低 {percent}%",
+      "health_full": "HP は常に満タン",
+      "health_least": "HP は最低 {percent}%",
       "full": "常に満タン",
       "least": "最低 {percent}%",
       "holds": "高度を保つ",
@@ -1161,7 +1722,7 @@
       "none_found": "ここではまだ何も見つけていません: 先にアイテムを拾うかクラフトしてください。",
       "none_match": "一致するアイテムはありません。",
       "found_only": "発見済みのみ",
-      "empty_hint": "別の語句やカテゴリーを試すか、検索を消去してください。",
+      "empty_hint": "別の語句やカテゴリーを試すか、検索をクリアしてください。",
       "clear": "すべてのアイテムを表示",
       "looks_note": "キャラクターの外見は理髪師とキャラクター画面で身に着けます。ここで取り出してもバックパックに入るだけです。",
       "pick": "アイテムを選んでください。",
@@ -1172,19 +1733,19 @@
     "category": {
       "all": "すべて",
       "materials": "素材",
-      "building": "建築",
+      "building": "建造物",
       "consumables": "消耗品",
-      "ammunition": "弾薬",
+      "ammunition": "弾",
       "weapons": "武器",
       "equipment": "装備",
-      "tools": "道具",
+      "tools": "ツール",
       "instruments": "楽器",
       "fishing": "釣り",
       "customization": "外見",
-      "gems": "ジェム",
+      "gems": "宝石",
       "palettes": "カラーパレット",
       "animal_food": "動物のエサ",
-      "collectibles": "収集品",
+      "collectibles": "収集アイテム",
       "blueprints": "設計図",
       "currency": "通貨"
     },
@@ -1202,7 +1763,7 @@
       "level_fixed": "レベル {level}",
       "rarity": "レア度",
       "upgrades": "強化",
-      "upgrades_tip": "作業台と同じく解放された強化（それぞれレベルが 1 上がります）。5: そのアイテムのすべて（数はレア度で決まります）。",
+      "upgrades_tip": "解放する強化の数です。作業台での強化と同じで、1 つにつきレベルが 1 上がります。5 はそのアイテムの強化すべてです（数はレア度で決まります）。",
       "gem_slot": "ジェムスロット",
       "journey_level": "見つけたものだけ: レベルはキャラクターのレベルが上限です。",
       "count": "数",
@@ -1215,7 +1776,7 @@
       "uncommon": "アンコモン",
       "rare": "レア",
       "epic": "エピック",
-      "legendary": "レジェンダリー"
+      "legendary": "レジェンド"
     },
     "map": {
       "caption": "マップの開放",
@@ -1224,12 +1785,12 @@
       "r200": "200 m",
       "r400": "400 m",
       "whole": "マップ全体",
-      "help": "移動に合わせて周囲のマップを表示します（マップ全体：一度にすべて）。独立した設定で、このワールドとこのキャラクターごとに保存されます。クリエイティブモードのオン・オフに関係なく、ここで読み込むたびに戻ります。表示された部分はこのキャラクターでは表示されたままです。",
+      "help": "移動に合わせて周囲のマップを表示していきます（マップ全体：一度にすべて）。クリエイティブモードとは別の設定で、このワールドとこのキャラクターごとに保存され、クリエイティブモードのオン・オフに関係なく、ここに入るたびに有効になります。一度表示された部分は、このキャラクターでは表示されたままです。",
       "needs_permission": "マップ表示には、このワールドでのクリエイティブ権限（管理者またはホスト）か、クリエイティブモードのオンが必要です。",
       "held_permission": "マップ表示（{choice}）はこのワールド用に保存されていますが使われていません：ここではクリエイティブ権限がなくなりました。",
       "held_warning": "保存されたマップ表示を使うには警告を確認してください。",
       "session_only": "このセッションのみ保存：サーバーがどのワールドとキャラクターかを伝えませんでした（古い Kiln かもしれません）。",
-      "warning": "表示された霧は戻りません：マップ表示で見えた部分は、通常に戻したりワールドを出たりした後も、このキャラクターのマップに残ります。Kiln がこれを聞くのは一度だけです。",
+      "warning": "一度晴れたマップの霧は元に戻りません：マップ表示で見えた部分は、通常に戻したりワールドを出たりした後も、このキャラクターのマップに残ります。Kiln がこれを聞くのは一度だけです。",
       "confirm": "表示する",
       "cancel": "キャンセル"
     },
@@ -1243,18 +1804,18 @@
       "fixed": "このサーバーではグライダーの加速はいつもの強さのままです。"
     },
     "flight": {
-      "caption": "キャラクターの飛行",
-      "unavailable": "利用できません: サーバーがキャラクターの飛行を許可する必要があり（rules.json の allowCharacterFlight）、両方のゲームでそれに対応した Kiln が必要です。",
+      "caption": "キャラクター飛行",
+      "unavailable": "利用できません: サーバーがキャラクター飛行を許可する必要があり（rules.json の allowCharacterFlight）、両方のゲームでそれに対応した Kiln が必要です。",
       "off": "オフ",
       "unlimited": "無制限",
       "building": "建築エリアのみ",
-      "help": "ジャンプで離陸、ジャンプ長押しで上昇、しゃがみで下降、ダッシュで加速。地面まで下降すると着地します。キー: {key}（Kiln メニュー >「キー」）。",
+      "help": "ジャンプで離陸、ジャンプ長押しで上昇、隠密で下降、ダッシュで加速。地面まで下降すると着地します。キー: {key}（Kiln メニュー >「キー」）。",
       "takeoff": {
         "caption": "離陸",
         "jump": "ジャンプ",
         "key": "飛行キー",
-        "jump_help": "ジャンプ（または段差から降りる）で飛行が始まります。この設定はあなた自身のもので、このゲームに保存されます（設定 > Kiln > キャラクター飛行）。",
-        "key_help": "{toggle} で飛行をオン・オフするので、ジャンプはジャンプのままです。オンの間は地上を歩いたり走ったりでき、地面を離れるとすぐに飛びます。{up} で上昇、{down} で下降（ジャンプとしゃがみでも可）。キー：Kiln メニュー > キー。"
+        "jump_help": "ジャンプ（または段差から降りる）で飛行が始まります。この設定はあなた自身のもので、このゲームに保存されます（「設定」>「Kiln」>「キャラクター飛行」）。",
+        "key_help": "{toggle} で飛行をオン・オフするので、ジャンプはジャンプのままです。オンの間は地上を歩いたり走ったりでき、地面を離れるとすぐに飛びます。{up} で上昇、{down} で下降（ジャンプと隠密でも可）。キー: Kiln メニュー >「キー」。"
       }
     },
     "time": {
@@ -1352,7 +1913,17 @@
   },
   "widgets": {
     "on": "オン",
-    "off": "オフ"
+    "off": "オフ",
+    "labelled": "{label}: {value}",
+    "stepper": {
+      "hint": "Shift かトリガーを押しながら: 10 ステップずつ · Ctrl か両トリガー: 100 ステップずつ"
+    },
+    "items": {
+      "search": "アイテムを検索",
+      "loading": "ゲームのアイテムを読み込み中…",
+      "none": "一致するアイテムはありません",
+      "other": "その他"
+    }
   },
   "talents": {
     "key": {
@@ -1377,7 +1948,7 @@
     "tooltip": "{0}（{1}/{2}、コスト {3}）",
     "paused": "ゲームは一時停止中です: 再開したときに反映されます。",
     "effect": {
-      "attribute": "能力値 {0} +{1}/レベル",
+      "attribute": "特性 {0} +{1}/レベル",
       "buff": "バフ {0}",
       "game_node": "ゲームノード {0}",
       "program": "プログラム {0}",
@@ -1387,14 +1958,26 @@
   },
   "blocks": {
     "toast": {
-      "baked_vfx": "{mod}: VFX \"{name}\" がモッドのビルドと異なります: モッドをリビルドしてください",
-      "baked_material": "{mod}: マテリアル \"{name}\" がモッドのビルドと異なります: モッドをリビルドしてください",
-      "new_vfx": "{mod}: 新しい VFX \"{name}\": 表示するにはゲームを再起動してください",
-      "new_material": "{mod}: 新しいマテリアル \"{name}\": 表示するにはゲームを再起動してください",
+      "baked_vfx": "{mod}: VFX「{name}」がモッドのビルドと異なります: モッドをリビルドしてください",
+      "baked_material": "{mod}: マテリアル「{name}」がモッドのビルドと異なります: モッドをリビルドしてください",
+      "new_vfx": "{mod}: 新しい VFX「{name}」: 表示するにはゲームを再起動してください",
+      "new_material": "{mod}: 新しいマテリアル「{name}」: 表示するにはゲームを再起動してください",
       "no_window": "{window} はこのゲームにあるウィンドウではありません",
       "too_many": "待機中のコマンドが多すぎます: ペースを落としてください",
       "command_failed": "{command} に失敗しました",
       "server_value": "{config}: {path} はサーバーの値です: 退出後に変更できます"
+    },
+    "ui": {
+      "too_much_text": "このウィンドウの文章は、表示できる量を超えています（最大 1 MiB）。",
+      "no_picture": "（画像なし: {reason}）",
+      "unavailable": "—（{reason}）",
+      "too_many_rows": "{count} 行: この表に表示できる数（{max}）を超えています"
+    },
+    "ui_command": {
+      "unavailable": "このサーバーは UI コマンドを実行できません（Kiln がないか、Kiln が古いためです）。何も実行されませんでした。",
+      "busy": "サーバーが拒否しました。コマンドが多すぎます。もう一度お試しください。",
+      "expired": "コマンドは実行されませんでした。待ち時間が長すぎました。",
+      "no_answer": "サーバーから応答がありません。コマンドが実行されたかどうかは分かりません。"
     }
   },
   "abilities": {
@@ -1403,7 +1986,7 @@
     "cooldown": "{ability} [{key}]: {seconds:F1} 秒"
   },
   "gemforge": {
-    "outcome": "ジェムフォージ: {message}"
+    "outcome": "鍛冶場: {message}"
   },
   "dev": {
     "window_key": "{window} ウィンドウ",
@@ -1537,7 +2120,7 @@
       "amd_hint": "自動は、このゲームで FSR 4 が確認されるまで FSR 3.1 を使います。FSR 4（試験的）は AMD に選ばせます。対応するグラフィックカードとドライバーでは FSR 4、それ以外では FSR 3.1 です。暗い場面が暗くなりすぎることがあります。",
       "hint": "ゲームのグラフィック設定でアップスケーラーに FSR 3 を選んでください。Kiln がその代わりに選んだものを実行します。変更は、ワールドで FSR 3 が動いている間はすぐに、そうでなければワールドの読み込み時に反映されます。AMD FSR と Intel XeSS には各社のファイルが必要で、Kiln ランチャーがダウンロードします（「設定」の「グラフィック」）。",
       "files": {
-        "present": "{name} {version}: ファイルは {folder} にあります。",
+        "present": "{name} のファイル（ダウンロードのバージョン {version}）は {folder} にあります。",
         "missing": "このゲームにはまだ {name} のファイルがありません。ゲームを終了した状態で、Kiln ランチャー（「設定」の「グラフィック」）でダウンロードしてください。それまではゲーム本来の FSR 3 が動作します。",
         "changed": "{folder} にある {name} のファイルの一部がないか、変更されています。ゲームを終了した状態で、Kiln ランチャー（「設定」の「グラフィック」）で再ダウンロードしてください。それまではゲーム本来の FSR 3 が動作します。"
       },
@@ -1554,7 +2137,7 @@
       "size_version": "バージョン {version}、{output} 用に {render} で描画しています。",
       "amd_fsr3_auto": "AMD の選択で FSR 3.1 になりました。このグラフィックカードまたはドライバーでは FSR 4 は動作しません。",
       "detail": "詳細: {detail}",
-      "restart_now": "{upscaler} を使うにはゲームを再起動してください。それまではゲーム自身の FSR 3 が動作します。",
+      "restart_now": "{upscaler} を使うにはゲームを再起動してください。それまではゲーム本来の FSR 3 が動作します。",
       "reason": {
         "restart": "{upscaler} は次回のゲーム起動から動作します。Kiln はゲームの起動時にそれを準備します。",
         "files_missing": "{upscaler} のファイルがまだダウンロードされていないため、ゲーム本来の FSR 3 が動作します。",
@@ -1573,7 +2156,13 @@
         "unknown": "{upscaler} は動作しません（新しい Kiln からの理由 {number}）。ゲーム本来の FSR 3 が動作します。"
       }
     },
-    "saved": "kiln/kiln.json に保存されます（ランチャーの設定ページにも同じ項目があります）。"
+    "saved": "kiln/kiln.json に保存されます（ランチャーの「設定」ページにも同じ項目があります）。"
+  },
+  "letterboard": {
+    "capitals": "Shift",
+    "space": "スペース",
+    "delete": "削除",
+    "clear": "全消去"
   },
   "native": {
     "menu": {
@@ -1609,6 +2198,59 @@
     }
   },
   "conflictspage": {
+    "title": "競合",
+    "overlaps": {
+      "other": "重複 {count} 件"
+    },
+    "gate": "Gate",
+    "intro": "2 つのモッドが同じ設定に加えた変更を確認します。どの値が使われるかは読み込み順で決まります。",
+    "reading": "Gate のレポートを読み込み中…",
+    "unavailable": "Gate のレポートがありません",
+    "none": "同じ設定を変更している 2 つのモッドはありません",
+    "effective": "有効な変更",
+    "records": "編集が重なるレコード",
+    "resolution": "解決方法",
+    "by_order": "読み込み順",
+    "history": "変更履歴",
+    "none_title": "競合はありません",
+    "none_text": "2 つのモッドがゲームの同じレコードを変更すると、両方の変更と、有効になっている方がここに表示されます。",
+    "changes": {
+      "other": "{area} · モッドの変更 {count} 件"
+    },
+    "holders": {
+      "other": "{area} · {count} 個のモッドが固定"
+    },
+    "order": "適用順",
+    "holding": "固定中のモッド",
+    "earlier": "以前の変更",
+    "last": "最後の変更",
+    "holds": "固定",
+    "effective_badge": "有効",
+    "more": {
+      "other": "ほか {count} 件の変更"
+    },
+    "why": {
+      "order": "{mod} は読み込み順で最後に適用されるため、その値が使われます。",
+      "base": "ゲーム本来の値が使われます。",
+      "live": "ライブ値: 各モッドの固定は、読み込み順にまとめて適用されます。"
+    },
+    "live_area": "{area}（ライブ）",
+    "game": "ゲーム",
+    "package": "{name}（{loader}）",
+    "kiln_service": "Kiln（{name}）",
+    "on": "オン",
+    "off": "オフ",
+    "none_value": "なし",
+    "empty_list": "空",
+    "list_from": "{first} …（{count} 個の値）",
+    "list": {
+      "other": "{count} 個の値"
+    },
+    "record": {
+      "other": "{count} 個の項目"
+    },
+    "show_raw": "# 内部 ID を表示",
+    "hide_raw": "内部 ID を隠す",
     "before_kiln": "Kiln 導入前の値",
     "unnamed_key": "{map} の名前のない項目",
     "unattributed": {
@@ -1631,7 +2273,9 @@
       "toggle": "飛行のオン・オフ、コントローラー（飛行キーで離陸）",
       "toggle_keyboard": "飛行のオン・オフ、キーボード（飛行キーで離陸）",
       "up": "上昇（飛行キーで飛行がオンのとき）",
-      "down": "下降（飛行キーで飛行がオンのとき）"
+      "down": "下降（飛行キーで飛行がオンのとき）",
+      "sink": "建築ツールを持っているときに下降（持っていないときはゲームの隠密キーで下降）",
+      "fast": "建築ツールを持っているときに高速飛行（持っていないときはゲームのダッシュキーで加速）"
     },
     "toast": {
       "on": "飛行オン：地面を離れると飛びます。{up} で上昇、{down} で下降。",
@@ -1640,26 +2284,164 @@
       "jump_here": "ここではキャラクター飛行はジャンプで離陸します：サーバーの Kiln が古いか、そのルールがジャンプを求めています。"
     }
   },
+  "gamehud": {
+    "part": {
+      "vitals": "バイタル",
+      "buffs": "バフ",
+      "hotbar": "アクションバー",
+      "compass": "コンパス",
+      "shroud": "シュラウドタイマー",
+      "quests": "クエストトラッカー",
+      "oxygen": "酸素",
+      "loot": "入手ログ",
+      "boss": "ボスのHPゲージ",
+      "crosshair": "照準",
+      "chat": "チャット",
+      "notifications": "通知",
+      "multitool": "マルチツール"
+    }
+  },
   "settingspage": {
-    "search": "Kiln、Mod、設定を検索",
+    "hud": {
+      "caption": "HUD",
+      "about": "「HUD」ページで、ゲームの HUD やモッドのパネルを移動したり、サイズを変えたり、非表示にしたりできます。",
+      "button": "HUD を配置"
+    },
+    "title": "設定",
+    "title_short": "設定",
+    "search": "Kiln、モッド、設定を検索",
+    "group": {
+      "kiln": "Kiln の設定",
+      "mods": "モッドの設定"
+    },
+    "count": {
+      "other": "{count} 個の設定"
+    },
+    "count_page": "専用の設定ページ",
+    "count_actions": "操作",
     "found": "設定: {settings}",
     "form_search": "この設定内を検索",
-    "form_none": "「{term}」に一致する設定はここにはありません。検索を消すとすべて表示されます。",
+    "form_none": "「{term}」に一致する設定はここにはありません。検索をクリアするとすべて表示されます。",
+    "marker": {
+      "restart": "要再起動",
+      "modified": "変更済み"
+    },
     "empty": {
       "title": "一致する設定がありません",
-      "hint": "別の Mod 名か設定名で試してください。",
-      "clear": "検索を消す"
+      "hint": "別のモッド名か設定名で試してください。",
+      "clear": "検索をクリア"
     },
+    "on": "オン",
+    "off": "オフ",
+    "general": "全般",
+    "now": "現在",
+    "applies_next": "次回の起動時に反映",
+    "actions": "{mod} の操作",
+    "actions_failed": "問題が発生しました。詳細はモッドのログにあります。",
+    "form_failed": "この設定は表示できませんでした。描画中に Kiln で問題が発生しました（詳細は kiln.log）。戻ってもう一度開くと再試行します。他のモッドの設定は通常どおり使えます。",
+    "undo": "元に戻す",
     "reset": {
       "button": "既定値に戻す",
       "ask": {
         "other": "{count} 個の設定を既定値に戻しますか？"
       },
       "keep": "設定を残す",
-      "confirm": "戻す"
+      "confirm": "リセット"
+    },
+    "placement": {
+      "button": "UI 配置を消去",
+      "ask": "{owner} の記憶したウィンドウ位置を消去しますか？",
+      "keep": "配置を残す",
+      "confirm": "配置を消去"
+    },
+    "locked": {
+      "server": "サーバーが指定",
+      "server_config": "接続中はサーバーの設定です"
+    },
+    "who": {
+      "player": "プレイヤー",
+      "host": "ワールドホスト",
+      "server": "サーバーホスト",
+      "game": "ゲーム"
+    },
+    "when": {
+      "now": "すぐに",
+      "world": "ワールドの実行中",
+      "next_launch": "次回の起動時"
     },
     "inspector": {
-      "no_match": "検索に一致する設定がありません。"
+      "caption": "設定の詳細",
+      "none": "このモッドには、ここに表示する独自の設定はありません。続いてモッドのページと操作があります。",
+      "no_match": "検索に一致する設定がありません。",
+      "value": "値",
+      "scope": "適用範囲",
+      "current": "現在",
+      "default": "既定",
+      "range": "範囲",
+      "increment": "刻み",
+      "choices": "選択肢",
+      "format": "形式",
+      "changed_by": "変更できる人",
+      "takes_effect": "反映",
+      "active": "このセッションの値 · {value}",
+      "soft_min": "（より小さい値も入力できます）",
+      "soft_max": "（より大きい値も入力できます）",
+      "soft_both": "（範囲外の値も入力できます）",
+      "exact": "正確な値",
+      "exact_refused": "この設定には使えない値です。",
+      "raw": "# 内部 ID"
+    },
+    "kiln": {
+      "name": "Kiln",
+      "appearance": "外観",
+      "look": "外観",
+      "look_about": "Kiln の UI で表示するモッドのウィンドウの外観です。ゲームの外観、ゲームの外観（半透明）、Kiln のクラシックな外観（残り火）、またはモッドが用意する外観から選べます。",
+      "background": "背景の不透明度",
+      "background_about": "半透明ウィンドウの背景の不透明度です。",
+      "opacity": "不透明度",
+      "opacity_about": "文字を含む、Kiln のウィンドウ全体の不透明度です。",
+      "size": "サイズ",
+      "size_about": "Kiln の UI のサイズです。ゲーム自体の UI の拡大率にさらに重ねて適用します。スライダーを離すと反映されます。",
+      "text_scale": "文字サイズ",
+      "text_scale_about": "Kiln のメニューと、ゲームの外観で描くウィンドウの文字サイズです。スライダーを離すと反映されます。",
+      "blur": "メニュー背景のぼかし",
+      "blur_about": "Kiln のメニューとウィンドウの後ろに描くものです。オン: ゲーム本来のメニューと同じように、ワールドをぼかして暗くします。暗くするのみ: Kiln のメニューと全画面ページの後ろを Kiln の簡素な暗い背景にし、通常のウィンドウの後ろには何も描きません。オフ: メニュー、ページ、ウィンドウの後ろに何も描きません（旧スタイルのページだけは、文字が読めるように暗い背景を残します）。",
+      "blur_on": "オン",
+      "blur_dim": "暗くするのみ",
+      "blur_off": "オフ",
+      "feedback": "サウンド、動き、コントローラー",
+      "sounds": "操作音",
+      "sounds_about": "Kiln の項目を移動したり変更したりするときに、ゲーム本来のメニュー音を鳴らします。",
+      "reduced_motion": "動きを減らす",
+      "reduced_motion_about": "Kiln のメニュー、パネル、操作部品、ゲームの外観で描く通知が、スライドやフェードなしで即座に表示され、切り替わります。",
+      "glyphs": "ボタン表示",
+      "glyphs_about": "ヒントに表示するコントローラーのボタン記号です。「自動」は当面 Xbox スタイルです。Kiln はまだコントローラーを区別できません。PlayStation や Nintendo Switch のコントローラーでは、ここでスタイルを選んでください。",
+      "glyph": {
+        "auto": "自動（当面は Xbox スタイル）",
+        "xbox": "Xbox",
+        "playstation": "PlayStation",
+        "switch": "Nintendo Switch"
+      },
+      "rumble": "バイブレーション",
+      "rumble_about": "Xbox コントローラー、有線の DualSense、または Steam 入力が Xbox として扱うコントローラーを振動させます。既定はオフです。",
+      "rumble_strength": "バイブレーション強度",
+      "rumble_strength_about": "コントローラーの振動の強さです。100% はゲームが指定する強さと同じです。",
+      "rumble_quiet_ms": "再振動までの間隔",
+      "rumble_quiet_ms_about": "ある音がもう一度コントローラーを振動させるには、この時間だけ鳴りやんでいる必要があります。別の音なら、すぐに振動します。",
+      "language_caption": "言語",
+      "language": "言語",
+      "overlay_caption": "Kiln のメニュー",
+      "shown": "ゲームのメニューと通知に Kiln を表示",
+      "shown_about": "オフにすると Kiln は目立たなくなります。メインメニューとポーズメニューから「モッド」の項目が消え、メインメニュー下部の行と「新着情報」ウィンドウも表示されなくなります。モッドはそのまま動き、対応が必要なこと（起動しなかったモッド、壊れたインストール、Kiln が未確認のゲームビルド、クラッシュやオーバーレイの警告）は引き続き表示されます。Kiln のメニューは {key} で引き続き開けます。元どおりにするには、ここか Kiln ランチャー（「設定」>「ゲームと Kiln」）でもう一度オンにしてください。",
+      "memory_check": "グラフィックメモリの確認",
+      "memory_check_about": "Kiln は、メニューがグラフィックメモリをさらに使う前に空きがあるかを確認し、ない場合はそのセッションの間メニューをオフにします。オフ: 確認しないため、メモリが完全に足りないグラフィックカードでは、ゲームがカクついたりクラッシュしたりすることがあります。次回のゲーム起動時に反映されます。KILN_UI_MEMORY_CHECK 変数が設定されている場合は、この設定より優先されます。",
+      "memory_check_forced_on": "この PC には KILN_UI_MEMORY_CHECK=1 が設定されていて、この設定より優先されます。確認はオンのままです。",
+      "memory_check_forced_off": "この PC には KILN_UI_MEMORY_CHECK=0 が設定されていて、この設定より優先されます。確認はオフのままです。"
+    },
+    "graphics": {
+      "name": "グラフィック",
+      "preset_default": "既定",
+      "render_scale": "レンダースケール"
     }
   }
 }

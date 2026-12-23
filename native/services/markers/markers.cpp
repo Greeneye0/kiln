@@ -814,8 +814,17 @@ KilnResult KILN_CALL t_game_rows_detail(KilnMarkerGameRowDetail* rows, uint32_t 
     try { return kmk::game_rows_detail_copy(rows, capacity, count, step); }
     catch (...) { return KILN_ERR_INTERNAL; }
 }
+// v4 (pin_size.cpp): the size of the player's own map pins
+KilnResult KILN_CALL t_set_pin_scale(KilnOwner owner, double scale) {
+    try {
+        return kmk::pin_scale_set(owner, scale);
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+KilnResult KILN_CALL t_pin_scale(double* scale) { return kmk::pin_scale_get(scale); }
 const KilnMarkersMapApi kMapTable = {{sizeof(KilnMarkersMapApi), KILN_MARKERS_MAP_VERSION}, &t_map_rows, &t_set_game_rules,
-                                     &t_game_rows, &t_game_rows_detail};
+                                     &t_game_rows, &t_game_rows_detail, &t_set_pin_scale, &t_pin_scale};
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;

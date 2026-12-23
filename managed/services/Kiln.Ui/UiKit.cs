@@ -375,6 +375,17 @@ public sealed partial class UiKit
         Draw.SetCursor(x - c.WindowX, y - c.WindowY + c.ScrollY);
     }
 
+    private static readonly Dictionary<(GameTextStyle, UiTypeToken), UiTokenOverride> Sizes = [];
+
+    /// <summary><paramref name="style"/> at another size in units, for a widget or a call that takes no size of its own.</summary>
+    internal static UiTokenOverride Sized(UiTokens t, GameTextStyle style, float size)
+    {
+        var key = (style, t.TypeOf(style) with { Size = size });
+        if (Sizes.TryGetValue(key, out var o)) return o;
+        if (Sizes.Count >= 64) Sizes.Clear();
+        return Sizes[key] = new UiTokenOverride().SetType(style, key.Item2);
+    }
+
     /// <summary>A state badge (<see cref="UiDraw.StateBadge"/>) whose right edge is at <paramref name="right"/>, centred on
     /// <paramref name="cy"/>, sized to its words at the player's text scale; answers its left edge (where the text before it
     /// must end). <paramref name="maxWidth"/> pixels at most (0: any width; since 0.2.0-dev.32.9): longer words are cut with
@@ -573,19 +584,24 @@ public sealed partial class UiKit
     }
 
     /// <summary>The book's head: the screen title in capitals (46 units) and a counter on its right (a plain warm caption, or
-    /// a badge of <paramref name="counterTone"/>). Answers where the book's content starts (screen pixels).</summary>
+    /// a badge of <paramref name="counterTone"/>); a title too long for the line is smaller. Answers where the book's content
+    /// starts (screen pixels).</summary>
     public float BookHead(UiRect book, string title, string? counter = null, UiTone? counterTone = null)
     {
         ArgumentNullException.ThrowIfNull(title);
         float x = book.X + U(33), y = book.Y + U(26), right = book.X + book.Width - U(33);
         var caps = title.ToUpper(CultureInfo.CurrentCulture);
-        Text(x, y, caps, GameTextStyle.UiScreenTitle, 46);
         var th = LineHeight(GameTextStyle.UiScreenTitle, 46);
+        // the counter keeps its room (a badge at least a short one: it is cut before the title gets smaller)
+        var beside = string.IsNullOrEmpty(counter) ? 0
+            : U(24) + (counterTone is null ? Measure(counter, GameTextStyle.UiSecondary, 19).Width : Math.Min(U(60), BadgeWidth(counter)));
+        var size = TextFit.SizeFor(Measure(caps, GameTextStyle.UiScreenTitle, 46).Width, right - x - beside, 46, 26);
+        Text(x, y + (th - LineHeight(GameTextStyle.UiScreenTitle, size)) / 2, caps, GameTextStyle.UiScreenTitle, size);
         if (!string.IsNullOrEmpty(counter))
         {
             var cy = y + th / 2 + U(4);
             // a badge never runs into the title (a large text scale, a long translation): cut with "…" where it would
-            if (counterTone is { } tone) Badge(right, cy, counter, tone, Math.Max(U(60), right - x - Measure(caps, GameTextStyle.UiScreenTitle, 46).Width - U(24)));
+            if (counterTone is { } tone) Badge(right, cy, counter, tone, Math.Max(U(60), right - x - Measure(caps, GameTextStyle.UiScreenTitle, size).Width - U(24)));
             else
             {
                 // style.css .counter: 19 units, #d3c7a9 (the warm caption's colour, not the frames' gold)

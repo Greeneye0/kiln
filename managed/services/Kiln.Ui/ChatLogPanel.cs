@@ -783,7 +783,7 @@ internal static class ChatLogPanel
                     var fieldH = lineH + 8f * s;
                     ui.DrawRect(UiLayer.Window, x + Pad * s, top, x + Pad * s + inner, top + fieldH, Ink(UiToken.Field, 0x202431ffu));
                     ui.DrawRect(UiLayer.Window, x + Pad * s, top, x + Pad * s + inner, top + fieldH, Ink(UiToken.FieldEdge, 0x636575ffu), 0, hair);
-                    var label = KilnText.T("chat.log.search") + ": ";
+                    var label = KilnText.T("widgets.labelled", ("label", KilnText.T("chat.log.search")), ("value", ""));
                     var lw = ui.MeasureText(label, 0, 0).Width;
                     ui.DrawText(UiLayer.Window, x + Pad * s + 6f * s, top + 4f * s, label, Ink(UiToken.Muted, 0xa8b2c2ffu));
                     var qx = x + Pad * s + 6f * s + lw;
