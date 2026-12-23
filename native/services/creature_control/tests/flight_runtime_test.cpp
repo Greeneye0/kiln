@@ -4485,6 +4485,143 @@ void test_take_off_out_of_the_water() {
     }
 }
 
+// LandingStyle.Drop: the flight is over where the body lies, on any slope, with no look at the place.
+void test_drop() {
+    constexpr uint8_t kFalls = 2, kSwims = 9;
+    // A crash on a hillside of 50 degrees: the two other styles say no there, or what they need isn't known.
+    const auto crashed = [](Harness& h, KilnEntity id) {
+        h.tick();
+        auto& body = h.add_entity(id);
+        body.position = {0, 0.4f, 0};
+        body.collider_ground_distance = 0;
+        const auto a = flying(h, id, h.hover_profile(), KILN_CONTROL_ROLE_RIDDEN);
+        steered(h, id, 8);
+        h.emitted.clear();
+        return a;
+    };
+    enum class After { Stands, Slides, Falls, Swims };
+    for (const After after : {After::Stands, After::Slides, After::Falls, After::Swims}) {
+        Harness h;
+        CHECK(h.register_flight());
+        const auto a = crashed(h, 3420);
+        plane(h, 50, 0);
+        h.tick(20);
+        auto& body = h.entities.at(3420);
+        if (after == After::Falls) body.position.y = 30, body.collider_ground_distance = 30;
+        CHECK(h.check(a).refusal == KILN_LANDING_UNEVEN);
+        CHECK(h.check(a, KILN_LAND_DROP).refusal == KILN_LANDING_OK);
+        CHECK(h.check(a, KILN_LAND_DROP).flags == KILN_LANDING_CHECK_WATER_NOT_CHECKED);  // no place, and nobody looked
+        CHECK(h.emitted.empty() && h.read(a).phase == KILN_FLIGHT_AIRBORNE);  // only asked
+        CHECK(h.land(a, KILN_LAND_DROP).refusal == KILN_LANDING_OK);
+        CHECK(h.read(a).phase == KILN_FLIGHT_LANDING);
+        CHECK(h.land(a, KILN_LAND_DROP).refusal == KILN_LANDING_OK);  // twice in one step is once
+        CHECK(h.fly(a, {0, 4, 0}) == KILN_FLIGHT_NOT_READY);  // the flight is over for orders
+        h.tick();
+        CHECK(h.emitted.size() == 1 && h.stops() == 1);  // at once, in the next step
+        h.invoke_store(false, 3420);
+        CHECK(h.invoke_store(true, 3420).velocity.y == 99);  // the engine has the body: no order writes over it
+        CHECK(h.land(a, KILN_LAND_DROP).refusal == KILN_LANDING_NOT_FLYING);
+        body.actor_flags = after == After::Stands ? kReadyBit | kGroundedBit : kReadyBit;
+        body.moves = after == After::Swims ? kSwims : after == After::Stands ? 0 : kFalls;
+        h.tick();
+        const auto r = h.read(a);
+        if (after == After::Stands || after == After::Swims) {
+            CHECK(r.phase == KILN_FLIGHT_GROUNDED && r.take_off == KILN_FLIGHT_ACCEPTED);
+            CHECK(h.inspect(a).phase == KILN_FLIGHT_GROUNDED && h.inspect(a).result == KILN_FLIGHT_ACCEPTED);
+        } else {
+            CHECK(r.phase == KILN_FLIGHT_FALLING);
+            h.tick(400);  // however long it takes to come to rest
+            CHECK(h.read(a).phase == KILN_FLIGHT_FALLING);
+            body.actor_flags = kReadyBit | kGroundedBit;
+            h.tick();
+            CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED);
+        }
+        CHECK(!flight_owns_body(3420) && h.stops() == 1);
+        CHECK(h.check(a, KILN_LAND_DROP).refusal == KILN_LANDING_NOT_FLYING);
+        CHECK(h.land(a, KILN_LAND_DROP).refusal == KILN_LANDING_NOT_FLYING && h.stops() == 1);
+    }
+    // It takes over a landing of either style that runs.
+    for (const int style : {KILN_LAND_SETTLE, KILN_LAND_RUNNING}) {
+        Harness h;
+        CHECK(h.register_flight());
+        h.tick();
+        auto& body = h.add_entity(3421);
+        body.position = {0, 5, 0};
+        body.collider_ground_distance = 5;
+        const auto a = flying(h, 3421, h.hover_profile());
+        CHECK(h.check(a).refusal != KILN_LANDING_UNAVAILABLE);
+        steered(h, 3421, 8);
+        CHECK(h.land(a, style).refusal == KILN_LANDING_OK);
+        steered(h, 3421);
+        CHECK(h.read(a).phase == KILN_FLIGHT_LANDING && h.stops() == 0);
+        CHECK(h.check(a, KILN_LAND_DROP).refusal == KILN_LANDING_OK);
+        CHECK(h.land(a, KILN_LAND_DROP).refusal == KILN_LANDING_OK);
+        h.tick();
+        CHECK(h.stops() == 1);
+        body.actor_flags = kReadyBit;
+        h.tick();
+        CHECK(h.read(a).phase == KILN_FLIGHT_FALLING && h.read(a).landing_broken == KILN_LANDING_PENDING);
+    }
+    // Until the stop is out it can be taken back.
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        const auto a = crashed(h, 3422);
+        CHECK(h.land(a, KILN_LAND_DROP).refusal == KILN_LANDING_OK);
+        CHECK(h.cancel(a).result == KILN_FLIGHT_ACCEPTED);
+        h.tick(3);
+        CHECK(h.stops() == 0 && h.read(a).phase == KILN_FLIGHT_AIRBORNE);
+    }
+    // The engine leaves flight when the running action is over, and may miss an event in a stagger: it is asked again.
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        const auto a = crashed(h, 3423);
+        auto& body = h.entities.at(3423);
+        body.action_active = true;
+        CHECK(h.land(a, KILN_LAND_DROP).refusal == KILN_LANDING_OK);
+        h.tick(100, 12);  // 20 s
+        CHECK(h.read(a).phase == KILN_FLIGHT_LANDING && h.stops() > 1 && h.stops() < 100);
+        body.action_active = false;
+        h.tick(3);
+        CHECK(h.read(a).phase == KILN_FLIGHT_LANDING);
+        body.actor_flags = kReadyBit | kGroundedBit;
+        h.tick();
+        CHECK(h.read(a).phase == KILN_FLIGHT_GROUNDED);
+    }
+    // A body the engine never lets go of flies on after 5 s, and says so.
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        const auto a = crashed(h, 3424);
+        CHECK(h.land(a, KILN_LAND_DROP).refusal == KILN_LANDING_OK);
+        h.tick(24, 12);
+        CHECK(h.read(a).phase == KILN_FLIGHT_LANDING);
+        h.tick(3, 12);
+        CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE && h.read(a).landing_broken == KILN_LANDING_UNAVAILABLE);
+        CHECK(h.fly(a, {1, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+    }
+    // A body that isn't ready is held by the game: the answer waits. One the engine flies without a flight is taken over.
+    {
+        Harness h;
+        CHECK(h.register_flight());
+        const auto a = crashed(h, 3425);
+        auto& body = h.entities.at(3425);
+        body.actor_flags = kFlyingBit;
+        h.tick();
+        CHECK(h.check(a, KILN_LAND_DROP).refusal == KILN_LANDING_PENDING);
+        CHECK(h.land(a, KILN_LAND_DROP).refusal == KILN_LANDING_PENDING && h.stops() == 0);
+        auto& other = h.add_entity(3426);
+        other.actor_flags = kReadyBit | kFlyingBit;
+        other.position = {40, 6, 0};
+        const auto b = h.authority_of(h.grant_lease(3426));
+        CHECK(h.check(b, KILN_LAND_DROP).refusal == KILN_LANDING_OK);
+        CHECK(h.land(b, KILN_LAND_DROP).refusal == KILN_LANDING_OK);
+        h.tick();
+        CHECK(h.stops() == 1 && h.read(b).phase == KILN_FLIGHT_LANDING);
+    }
+}
+
 // The lines about a flight since the last call.
 std::vector<std::string> flight_lines() {
     std::vector<std::string> out;
@@ -5356,6 +5493,7 @@ int main() {
     test_knocked_down_while_landing();
     test_water_ends_a_flight();
     test_take_off_out_of_the_water();
+    test_drop();
     test_flight_waits_for_a_body_that_is_not_ready();
     test_flight_ends_when_nobody_can_steer();
     test_landing_waits_for_a_body_that_is_not_ready();

@@ -41,6 +41,7 @@
 [KILNX038]Kiln.LandingStyle
 [KILNX038]Kiln.LandingStyle.Settle = 0 -> Kiln.LandingStyle
 [KILNX038]Kiln.LandingStyle.Running = 1 -> Kiln.LandingStyle
+[KILNX038]Kiln.LandingStyle.Drop = 2 -> Kiln.LandingStyle
 [KILNX038]Kiln.FlightLanding
 [KILNX038]Kiln.FlightLanding.FlightLanding() -> void
 [KILNX038]Kiln.FlightLanding.Site.get -> Kiln.WorldPosition?

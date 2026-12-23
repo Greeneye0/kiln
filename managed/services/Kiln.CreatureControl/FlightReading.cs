@@ -97,16 +97,22 @@ public enum LandingStyle
     /// orders stay in force until then; without one Kiln keeps the way and lowers it. Keep ordering a descent: an order that
     /// stays level never lands, and after five seconds the creature flies on.</summary>
     Running = 1,
+    /// <summary>The flight is over right where the creature is, in the next step: no approach, no look at the ground, no
+    /// check whether it can stand there. The game decides what the creature does then: it stands, slides down a slope that is
+    /// steep for it, falls when there is nothing under its feet, or swims. For a creature that lies on a hillside after a
+    /// crash, or for a flight that ends in the water. It also takes over a landing that runs.</summary>
+    Drop = 2,
 }
 
 /// <summary>Where and how to land. An empty value settles on the ground right below. Since 0.2.0-dev.33.28.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public readonly record struct FlightLanding
 {
-    /// <summary>The surface to land on, or null for the ground right below. At most 3 m to the side and 32 m down.</summary>
+    /// <summary>The surface to land on, or null for the ground right below. At most 3 m to the side and 32 m down.
+    /// <see cref="LandingStyle.Drop"/> doesn't use it: it ends where the creature is.</summary>
     public WorldPosition? Site { get; init; }
 
-    /// <summary>Settle on the spot, or touch down at a run.</summary>
+    /// <summary>Settle on the spot, touch down at a run, or stop flying at once.</summary>
     public LandingStyle Style { get; init; }
 }
 

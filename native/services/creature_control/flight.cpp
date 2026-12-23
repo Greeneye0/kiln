@@ -74,6 +74,7 @@ struct Landing {
     uint64_t started = 0, last_safe = 0, stop_sent_ns = 0;
     bool active = false, aborted = false, stop_sent = false;
     bool running = false;                  // LandingStyle.Running: no approach, it touches down on its way
+    bool drop = false;                     // LandingStyle.Drop: the engine stops flying it at once, wherever it is
     uint32_t why = KILN_LANDING_PENDING;   // the last reason the way down wasn't safe
     uint32_t skim = 0;                     // steps just above the ground without contact
     double was_y = 0;                      // at a run: the body's height at the last step, and that step's length
@@ -730,6 +731,20 @@ void write_look(const Look& seen, uint32_t style, KilnLandingCheck* out) {
     if (out->refusal == KILN_LANDING_OK && seen.water_unchecked) out->flags |= KILN_LANDING_CHECK_WATER_NOT_CHECKED;
 }
 
+bool engine_lands(const Flight& f);
+
+// A drop asks only whether there is a flight to end. It takes over a landing that hasn't come to the engine yet.
+uint32_t drop_refusal(const Flight& f, bool flying) {
+    if (!flying || !(f.phase == FlightPhase::Airborne || over(f) || (f.phase == FlightPhase::Landing && !engine_lands(f))))
+        return KILN_LANDING_NOT_FLYING;
+    return f.waits ? KILN_LANDING_PENDING : KILN_LANDING_OK;  // the game holds a body that isn't ready where it is
+}
+
+void drop_answer(const Flight& f, bool flying, KilnLandingCheck* out) {
+    *out = KilnLandingCheck{sizeof *out, drop_refusal(f, flying), 0, 0, {}, step};
+    if (out->refusal == KILN_LANDING_OK) out->flags = KILN_LANDING_CHECK_WATER_NOT_CHECKED;
+}
+
 // The newest answer, without a query of its own: what is known at once, else the last look while it is fresh.
 void landing_answer(const Flight& f, bool flying, uint32_t style, const KilnVec3* site, KilnLandingCheck* out) {
     *out = KilnLandingCheck{sizeof *out, quick_refusal(f, flying, style, site), 0, 0, {}, step};
@@ -801,6 +816,26 @@ struct LandingTick {
     FlightVector move;
     bool stop;
 };
+
+// The mod wants the flight over here, whatever is below: the stop goes out at once, and what the body does then is the
+// engine's. That leaves flight only when the running action is over, and in a stagger it misses the event: so it is asked
+// again until the body is out of flight. One that never leaves without an action to wait for flies on.
+LandingTick update_drop(Flight& f, uint64_t sim_ns, bool flying, bool down, bool action) {
+    auto& land = f.landing;
+    if (!flying) {
+        land.active = land.stop_sent = false;
+        f.phase = down ? FlightPhase::Grounded : FlightPhase::Falling;
+        return {};
+    }
+    f.phase = FlightPhase::Landing;
+    if (action) land.last_safe = sim_ns;
+    if (sim_ns >= land.last_safe && sim_ns - land.last_safe >= kRunPatience) {
+        abandon_landing(f, KILN_LANDING_UNAVAILABLE);
+        f.phase = FlightPhase::Airborne;
+        return {};
+    }
+    return {{}, !land.stop_sent || (sim_ns >= land.stop_sent_ns && sim_ns - land.stop_sent_ns >= kTakeoffRetryNs)};
+}
 
 // A landing at a run: the body keeps its way and goes over into a run when its feet reach the ground. No approach and no
 // box check, since it already flies through the space it lands in, and no rule on the ground's shape: the engine moves it
@@ -874,6 +909,7 @@ LandingTick update_running(Flight& f, uint64_t sim_ns, bool flying, bool grounde
 LandingTick update_landing(Flight& f, uint64_t sim_ns, bool flying, bool grounded, bool action, float dt,
                            const FlightVector& actual) {
     auto& land = f.landing;
+    if (land.drop) return update_drop(f, sim_ns, flying, grounded, action);
     if (land.running) return update_running(f, sim_ns, flying, grounded, action, dt, actual);
     LandingEnvelope shape{};
     KilnVec3 p{};
@@ -1737,7 +1773,9 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
                 hold_landing(f.landing, passed);
             } else if (f.landing.active) {
                 const auto update = update_landing(f, sim_ns, flying, down, action, dt, actual);
-                if (controlled || f.landing.running) { move = update.move; stop = update.stop; }
+                if (controlled || f.landing.running || f.landing.drop) { move = update.move; stop = update.stop; }
+                if (f.landing.drop && f.phase == FlightPhase::Falling)
+                    end.why = "its mod ended the flight here, and nothing holds the body";
             } else {
                 // A take-off at a run waits for no action: flying is flying.
                 f.phase = flight_phase(flying, grounded, action && !f.running, taking_off,
@@ -2186,7 +2224,7 @@ KilnResult landing_call(KilnOwner owner, const KilnFlightAuthority* a, const Kil
                         KilnLandingCheck* out) {
     no_answer(out);
     if (!a || !out || out->size < sizeof *out || a->body.reserved) return KILN_ERR_INVALID_ARGUMENT;
-    if (l && (l->size < sizeof *l || l->style > KILN_LAND_RUNNING || (l->flags & ~uint32_t{KILN_LAND_AT_SITE}) || l->reserved ||
+    if (l && (l->size < sizeof *l || l->style > KILN_LAND_DROP || (l->flags & ~uint32_t{KILN_LAND_AT_SITE}) || l->reserved ||
               ((l->flags & KILN_LAND_AT_SITE) && !(std::isfinite(l->site.x) && std::isfinite(l->site.y) && std::isfinite(l->site.z)))))
         return KILN_ERR_INVALID_ARGUMENT;
     unavailable(out);
@@ -2196,7 +2234,8 @@ KilnResult landing_call(KilnOwner owner, const KilnFlightAuthority* a, const Kil
         return KILN_OK;
     }
     const uint32_t style = l ? l->style : uint32_t{KILN_LAND_SETTLE};
-    const KilnVec3* site = l && (l->flags & KILN_LAND_AT_SITE) ? &l->site : nullptr;
+    const bool drop = style == KILN_LAND_DROP;
+    const KilnVec3* site = l && !drop && (l->flags & KILN_LAND_AT_SITE) ? &l->site : nullptr;
     const KilnEntity entity = a->body.entity;
     uint64_t flags = 0;
     const bool flying = actor_flags(entity, &flags) && (flags & kFlying);
@@ -2220,7 +2259,8 @@ KilnResult landing_call(KilnOwner owner, const KilnFlightAuthority* a, const Kil
             }
             f->asked = step;
         }
-        landing_answer(*f, flying, style, site, out);
+        if (drop) drop_answer(*f, flying, out);
+        else landing_answer(*f, flying, style, site, out);
         passive = f->passive || over(*f);
     }
     if (!start) return KILN_OK;
@@ -2260,14 +2300,17 @@ KilnResult landing_call(KilnOwner owner, const KilnFlightAuthority* a, const Kil
         write_look(ahead, style, out);
         if (out->refusal != KILN_LANDING_OK) return KILN_OK;
         at = ahead.surface;
+    } else if (drop) {
+        drop_answer(*f, flying, out);
+        if (out->refusal != KILN_LANDING_OK) return KILN_OK;
     } else if (!f->stores.ready(step)) {
         out->refusal = KILN_LANDING_PENDING;  // just taken over: Kiln doesn't steer it yet
         return KILN_OK;
     }
-    f->landing = Landing{at, now_ns, now_ns, 0, true, false, false, run};
+    f->landing = Landing{at, now_ns, now_ns, 0, true, false, false, run, drop};
     f->broken = KILN_LANDING_PENDING;
     f->move = {};
-    if (!run) f->command_step = 0;
+    if (!run && !drop) f->command_step = 0;
     f->phase = FlightPhase::Landing;
     return KILN_OK;
 }

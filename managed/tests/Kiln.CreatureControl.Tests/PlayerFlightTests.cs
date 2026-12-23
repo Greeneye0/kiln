@@ -676,6 +676,9 @@ public sealed unsafe class PlayerFlightTests
             Assert.Equal(LandingRefusal.Uneven, CreatureControl.Land(Authority).Refusal);  // the short form: settle right below
             Assert.Equal((2, 0u, 0u), (_stub.LandCalls, _stub.LastLanding.Style, _stub.LastLanding.Flags));
 
+            _ = CreatureControl.Land(Authority, new FlightLanding { Style = LandingStyle.Drop });
+            Assert.Equal((3, 2u, 0u), (_stub.LandCalls, _stub.LastLanding.Style, _stub.LastLanding.Flags));
+
             _stub.NextState = State(FlightPhase.Airborne, FlightResult.Accepted);
             Assert.Equal(FlightPhase.Airborne, CreatureControl.CancelLanding(Authority).Phase);
             Assert.Equal(1, _stub.CancelCalls);
@@ -768,7 +771,7 @@ public sealed unsafe class PlayerFlightTests
             })
                 Assert.Throws<ArgumentException>(() => CreatureControl.DriveFlightVelocity(Authority, new FlightVelocity(Vector3.UnitX, default) { Attitude = attitude }));
             Assert.Throws<ArgumentException>(() => CreatureControl.CheckLanding(Authority, new FlightLanding { Site = new(double.NaN, 0, 0) }));
-            Assert.Throws<ArgumentException>(() => CreatureControl.Land(Authority, new FlightLanding { Style = (LandingStyle)2 }));
+            Assert.Throws<ArgumentException>(() => CreatureControl.Land(Authority, new FlightLanding { Style = (LandingStyle)3 }));
         });
         Assert.Equal(0, _stub.Total);
     });

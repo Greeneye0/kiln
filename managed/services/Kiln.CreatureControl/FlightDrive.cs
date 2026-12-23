@@ -506,6 +506,7 @@ public static unsafe partial class CreatureControl
         {
             LandingStyle.Settle => 0u,  // KILN_LAND_SETTLE
             LandingStyle.Running => 1u,  // KILN_LAND_RUNNING
+            LandingStyle.Drop => 2u,  // KILN_LAND_DROP
             _ => throw new ArgumentException($"unknown landing style {landing.Style}", nameof(landing)),
         };
         var request = new CreatureControlNative.FlightLandingCommand

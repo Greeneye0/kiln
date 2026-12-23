@@ -245,7 +245,8 @@ public static class RideSeats
     [RequiresCapability(LandingCapability)]
     public static LandingCheck Land(RideSessionId ride) => LandRide(ride, default);
 
-    /// <summary>Lands at a chosen place or at a run. Since 0.2.0-dev.33.28.</summary>
+    /// <summary>Lands at a chosen place, at a run, or right where the creature is (<see cref="LandingStyle.Drop"/>, without any
+    /// check). The rider stays seated. Since 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     [RequiresCapability(LandingCapability)]
     public static LandingCheck Land(RideSessionId ride, FlightLanding landing) => LandRide(ride, landing);

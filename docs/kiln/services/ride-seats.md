@@ -107,6 +107,10 @@ still be possible then.
   so it also works where `Settle` is refused for the slope or the space. It needs a creature whose animation leaves the
   `touchdown` role empty. While you order velocities, keep ordering a descent until it stands. The check doesn't see the
   game's own props: on a low bridge of the game over water the landing is refused as `Water`.
+- `Drop` stops the flight right where the creature is, in the next step and without any check. After a crash on a hillside:
+  `RideSeats.Land(ride, new FlightLanding { Style = LandingStyle.Drop })`. The rider stays seated. The creature stands there, even on
+  a slope of 50 degrees, or slides, falls or swims:
+  [what it does where](creature-control.md#flight-velocities-and-readings).
 
 **When a landing isn't possible, offer something else:** another place, a landing at a run, or `SafeFall`. Over the sea or
 a forest there may be nowhere to set down. `RideSeats.End(ride)` then keeps the rider seated, so a mod that offers only
@@ -206,16 +210,20 @@ private bool LeapOutOfTheWater(RideSessionId ride, Vector3 ahead)
     return KeepLeaping(ride, 0);  // counts from this step on
 }
 
-// Once every server step after that, until the reading says Grounded: on the ledge.
+// Once every server step after that, until it says false or the reading says Grounded.
 private bool KeepLeaping(RideSessionId ride, float seconds)
 {
     if (!Capabilities.Is("creature_control.flight") || !Capabilities.Is("creature_control.flight.landing")) return false;
     if (CreatureControl.Inspect(RideSeats.Inspect(ride).Lease) is not { CanDrive: true } lease) return false;
     _leap.Y -= Pull * seconds;
-    // On the way down: over the ledge it lands at a run; over the water it can't, and beats its wings again.
-    if (_leap.Y < 0 && RideSeats.ReadFlight(ride).Phase == FlightPhase.Airborne &&
-        RideSeats.Land(ride, new FlightLanding { Style = LandingStyle.Running }).Refusal == LandingRefusal.Water)
-        _leap.Y = 6;
+    if (_leap.Y < 0 && RideSeats.ReadFlight(ride).Phase == FlightPhase.Airborne)
+    {
+        // On the way down: over the ledge it lands at a run. Still over the water at the end of the leap, it stops flying,
+        // falls back in and swims.
+        var check = RideSeats.Land(ride, new FlightLanding { Style = LandingStyle.Running });
+        if (check.Refusal == LandingRefusal.Water && _leap.Y < -8)
+            return !RideSeats.Land(ride, new FlightLanding { Style = LandingStyle.Drop }).Ok;
+    }
     return CreatureControl.DriveFlightVelocity(lease, new FlightVelocity(_leap, _leap)) == FlightResult.Accepted;
 }
 ```
