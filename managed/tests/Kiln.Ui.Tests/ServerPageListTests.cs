@@ -44,6 +44,7 @@ public sealed unsafe class ServerPageListTests : IDisposable
     private static readonly List<Row> Rows = [];
     private static readonly Dictionary<string, (string Shown, Box Box, bool Disabled)> Buttons = [];
     private static readonly Dictionary<string, Box> Toggles = [];
+    private static readonly Dictionary<string, string> ToggleWords = [];
     private static Box? _placed;
     private static string? _focused, _click;
     private static bool _itemFocused, _focusNext, _pressed;
@@ -603,6 +604,43 @@ public sealed unsafe class ServerPageListTests : IDisposable
         Same(here, Toggles[HereId]);
     }
 
+    // "Desactivado" after the switch left "Ventanas del servidor" no room at the largest Kiln size: the row said "..." only
+    [Theory]
+    [InlineData("en", true)]
+    [InlineData("de", true)]
+    [InlineData("es", false)]
+    [InlineData("fr", null)]
+    [InlineData("it", null)]
+    [InlineData("pl", null)]
+    [InlineData("pt-BR", null)]
+    public void A_switch_says_what_it_switches_at_every_size(string language, bool? wordAtTheLargest)
+    {
+        KilnText.Directory = Path.Combine(RepoRoot(), "runtime", "locales");
+        KilnText.Configure(language);
+        Offer(4);
+        foreach (var size in (float[])[1f, 1.25f, 1.5f])
+        {
+            _size = size;
+            Frame(2);
+            foreach (var (id, key) in ((string, string)[])[(AllId, "server_windows.switch_all"), (HereId, "server_windows.switch_here")])
+            {
+                Assert.Contains(Texts, t => t.Text == KilnText.T(key));
+                var word = ToggleWords[id];
+                Assert.True(word == KilnText.T("widgets.on") || word == " ", $"{language} at {size}: '{word}'");
+                if (size == 1f) Assert.Equal(KilnText.T("widgets.on"), word);
+                if (size == 1.5f && wordAtTheLargest is { } whole) Assert.Equal(whole, word != " ");
+            }
+            Assert.Equal(Toggles[AllId].X0, Toggles[HereId].X0, 1f);  // one size for both
+        }
+    }
+
+    private static string RepoRoot([CallerFilePath] string source = "")
+    {
+        var d = Path.GetDirectoryName(source);
+        while (d is not null && !File.Exists(Path.Combine(d, "VERSION"))) d = Path.GetDirectoryName(d);
+        return d ?? throw new InvalidOperationException("no repository above " + source);
+    }
+
     // ---- the fake ----
 
     private static string Str(NativeStr s) => s.Len == 0 || s.Ptr == null ? "" : Encoding.UTF8.GetString(s.Ptr, (int)s.Len);
@@ -741,6 +779,7 @@ public sealed unsafe class ServerPageListTests : IDisposable
     private static uint Toggle(NativeStr id, NativeStr label, byte* v, uint flags, NativeStr error)
     {
         Toggles[Str(id)] = TakePlaced();
+        ToggleWords[Str(id)] = Str(label);
         return 0;
     }
 

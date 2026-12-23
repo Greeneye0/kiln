@@ -97,6 +97,7 @@ internal static unsafe class GamepadVibrations
     private static bool _unsubRunning;  // serializes background UnsubscribeVibration calls (at most one at a time)
     private static int _probe;          // 1: subscribe answered OK once; -1: UNAVAILABLE; 0: not asked
     private static int _faults;         // the callback's own faults, logged once
+    private static int _later;          // Syncs a handler left to the pool that have not run yet
     [ThreadStatic] private static int _dispatching;
 
     /// <summary>Handlers now.</summary>
@@ -191,7 +192,12 @@ internal static unsafe class GamepadVibrations
     {
         if (_dispatching > 0)
         {
-            ThreadPool.QueueUserWorkItem(_ => Sync());
+            Interlocked.Increment(ref _later);
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try { Sync(); }
+                finally { Interlocked.Decrement(ref _later); }
+            });
             return;
         }
         if (!AudioNative.HasVibration) return;
@@ -341,10 +347,11 @@ internal static unsafe class GamepadVibrations
             (v->Flags & AudioNative.VibrationExtraRumble) != 0, PadRumble.ActiveController, listener);
     }
 
-    /// <summary>Tests: waits until any background native unsubscribes have drained.</summary>
+    /// <summary>Tests: waits for what a handler left to the pool (see GameSounds) and for the background unsubscribes.</summary>
     internal static bool WaitUnsubscribeIdleForTests(int timeoutMs = 30_000)
     {
         var deadline = Environment.TickCount64 + timeoutMs;
+        if (!SpinWait.SpinUntil(() => Volatile.Read(ref _later) == 0, timeoutMs)) return false;
         lock (SyncLock)
         {
             while (_unsubRunning || PendingUnsubs.Count > 0)

@@ -1236,23 +1236,28 @@ internal sealed class PageKeys : IKilnPage
         var cy = (y0 + y1) / 2;
         if (listening)
         {
-            var t = KilnText.T("keyspage.listening");
-            var (_, th) = d.Measure(t, GameTextStyle.UiControl, 19);
-            d.Text(cx, cy - th / 2, t, GameTextStyle.UiControl, 19, UiToken.Gold, TextAlign.Center);
+            CellWords(d, KilnText.T("keyspage.listening"), cx, cy, x1 - x0 - d.U(12), UiToken.Gold);
             return item.Focused;
         }
         if (!selectable)
         {
             // an EMF mod's key is a keyboard key; the menu opens from the pause menu on a controller
-            var t = KilnText.T(a.Emf is not null || a.ClickModifier || a.Window is not null ? "keyspage.keyboard_only" : "keyspage.pause_menu");
-            var (_, th) = d.Measure(t, GameTextStyle.UiControl, 19);
-            d.Text(cx, cy - th / 2, d.Fit(t, GameTextStyle.UiControl, 19, x1 - x0 - d.U(12)), GameTextStyle.UiControl, 19, UiToken.Muted, TextAlign.Center);
+            CellWords(d, KilnText.T(a.Emf is not null || a.ClickModifier || a.Window is not null ? "keyspage.keyboard_only" : "keyspage.pause_menu"),
+                cx, cy, x1 - x0 - d.U(12), UiToken.Muted);
             return item.Focused;
         }
         // a text kiln-emf does not read as a key shows as it is
         if (a.Emf is not null && a.Key.IsNone && text.Face.Length > 0 && keyboard) Keycap(d, text.Face, cx, cy, x1 - x0 - d.U(12));
         else KeyFace(d, k, k.IsNone ? "" : text.Face, cx, cy, x1 - x0 - d.U(12), clashingCell, pulse);
         return item.Focused;
+    }
+
+    // Kiln's own words in a cell ("Unbound", "Listening…"): a longer translation is smaller, then cut, never over the cell's edge.
+    private static void CellWords(SystemDraw d, string words, float cx, float cy, float room, UiToken ink)
+    {
+        var size = TextFit.SizeFor(d.Measure(words, GameTextStyle.UiControl, 19).W, room, 19, 15);
+        var (_, th) = d.Measure(words, GameTextStyle.UiControl, size);
+        d.Text(cx, cy - th / 2, d.Fit(words, GameTextStyle.UiControl, size, room), GameTextStyle.UiControl, size, ink, TextAlign.Center);
     }
 
     // Long stick names can crowd out the actual button, especially at large text sizes.
@@ -1273,9 +1278,7 @@ internal sealed class PageKeys : IKilnPage
     {
         if (k.IsNone)
         {
-            var t = KilnText.T("keyspage.unbound");
-            var (_, th) = d.Measure(t, GameTextStyle.UiControl, 19);
-            d.Text(cx, cy - th / 2, t, GameTextStyle.UiControl, 19, UiToken.Sub, TextAlign.Center);
+            CellWords(d, KilnText.T("keyspage.unbound"), cx, cy, room, UiToken.Sub);
             return;
         }
         if (k.IsPad)

@@ -22806,6 +22806,39 @@
       ]
     },
     {
+      "id": "markers.mapIconDraw",
+      "displayName": "Markers: Map Icon Draw",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "markers/MapIconDraw",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "params": [
+        {
+          "name": "canvas",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "entry",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "item",
+          "type": "opaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "void",
+      "capability": "markers.map_pin_size",
+      "doc": "Draws one icon of the world map from its map list entry and the caller's draw item (position, size, flags). The draw reads the size from the item once and derives the whole icon from it. kiln.markers changes that size for the player's own pins (the entry's own-pin byte) and puts it back after the call."
+    },
+    {
       "id": "markers.replicateHiddenTest",
       "displayName": "Markers: Replicate Hidden Test",
       "side": "client",

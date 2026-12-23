@@ -387,6 +387,7 @@ nothing is drawn partly.
 | `markers.game_rules` | since 0.2.0-dev.32.13: nonempty `MapGameMarkers.SetRules`, guarded by `RulesAvailable` / `RulesUnavailableReason`; needs the shared `map.markers.refresh` bridge and atomic owner retirement, else Retype/Hide/Show refuse |
 | `markers.game_visibility` | since 0.2.0-dev.32.13: qualified per-build `Hidden`/`Hint`/`Visible`/`Completed` translation, never public ordinals written into game memory |
 | `markers.game_hidden` | since 0.2.0-dev.32.13: `MapGameMarkerRule.Show` lists the game's hidden markers (sigdb's measured builds; kiln-markers reports it off where it cannot use it) |
+| `markers.map_pin_size` | since 1.0.0 (kiln#330, experimental `KILNX002`): scales the player's own map pins in `markers/MapIconDraw` (`Kiln.Map`'s `MapPinSize`, [map.md](map.md#the-size-of-the-players-own-pins-mappinsize-kiln330)); qualified statically on six client builds, not yet seen in a game; `WrongSide` on a dedicated server |
 
 ## What it cannot do (v1)
 - Save markers, or read or write the player's own map pins. Markers are session only; a restart starts empty and a server

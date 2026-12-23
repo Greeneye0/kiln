@@ -62,9 +62,10 @@ fn build_version() {
         println!("cargo:warning=KILN_BUILD_VERSION: {w}");
     }
     let v = build_version::effective(&version_file, &versions_page);
-    // The tree's VERSION has the crate's X.Y.Z (the workspace version mirrors it); anything else keeps the crate's own.
+    // The tree's VERSION has the crate's X.Y.Z (the workspace version mirrors it); anything else keeps the crate's own. Not
+    // asked of the answer: with VERSION's own release as the current one it is the next patch's (1.0.1-dev of 1.0.0-dev).
     let same_base = |a: &str, b: &str| a.split(['-', '+']).next() == b.split(['-', '+']).next();
-    let v = if !v.is_empty() && !v.contains(char::is_whitespace) && same_base(&v, &pkg) { v } else { pkg };
+    let v = if !v.is_empty() && !v.contains(char::is_whitespace) && same_base(version_file.trim(), &pkg) { v } else { pkg };
     println!("cargo:rustc-env=KILN_BUILD_VERSION={v}");
 }
 
