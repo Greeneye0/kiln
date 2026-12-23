@@ -3573,6 +3573,12 @@ inline constexpr TapDesc kTaps_Camera_VisualFrameReady[] = {
     {"frameReady", "camera/VisualFrameReady", "", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RSI, 0ull, nullptr, nullptr, -100},
 };
 
+inline constexpr KilnSigArg kParams_Markers_MapIconDraw[] = {
+    {{"canvas", 6}, KILN_SIG_PTR, 8u},
+    {{"entry", 5}, KILN_SIG_PTR, 8u},
+    {{"item", 4}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr TapDesc kTaps_Markers_ReplicateHiddenTest[] = {
     {"hiddenTest", "markers/ReplicateHiddenTest", "", KILN_GF_TAP_MODIFY, false, 0ull, KILN_GF_REG_RIP},
 };
@@ -4596,6 +4602,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"net.sessionReceiveLoop", "Net: Session Receive Loop", "net/SessionReceiveLoop", "net.receive_budget", 0x0036021eu, KILN_GF_SIDE_SERVER, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Net_SessionReceiveLoop, 2u},
     {"camera.renderFovSelected", "Camera: Render Fov Selected", "camera/RenderFovSelected", "", 0x0036021fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Camera_RenderFovSelected, 1u},
     {"camera.visualFrameReady", "Camera: Visual Frame Ready", "camera/VisualFrameReady", "", 0x00360220u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Camera_VisualFrameReady, 1u},
+    {"markers.mapIconDraw", "Markers: Map Icon Draw", "markers/MapIconDraw", "markers.map_pin_size", 0x003602a2u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"markers.replicateHiddenTest", "Markers: Replicate Hidden Test", "markers/ReplicateHiddenTest", "", 0x00360221u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Markers_ReplicateHiddenTest, 1u},
     {"markers.mapDeleteRead", "Markers: Map Delete Read", "markers/MapDeleteRead", "markers.map_delete", 0x00360222u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Markers_MapDeleteRead, 1u},
     {"pacing.loopWait", "Pacing: Loop Wait", "pacing/LoopWait", "pacing.loop_wait", 0x00360223u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Pacing_LoopWait, 1u},
@@ -5269,6 +5276,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Markers_MapIconDraw, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},

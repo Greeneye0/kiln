@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln.queries water's logic on the host (water_core.h): the request's checks, the level search over a fake water
-// surface (Town Portals 2.0.4's 0.25 m steps and four halvings) and a fault mid-search.
+// surface (0.25 m steps and eight halvings) and a fault mid-search.
 // Water writes (since 0.2.0-dev.32.17): the requests' checks (no cap on the radius, the units or the box: only what the
 // game's types need), the box clamped to the simulation's area checked against the game's own clamp (ClearBox,
 // decompiled), and Add's answers mapped.
@@ -74,24 +74,25 @@ uint32_t worst_probes(double max_rise) {
 }
 
 void levels() {
-    CHECK(worst_probes(0) == 1 && worst_probes(1) == 1 + 4 + 4 && worst_probes(KILN_QUERY_WATER_MAX_RISE) == 1 + 64 + 4);
+    CHECK(worst_probes(0) == 1 && worst_probes(1) == 1 + 4 + kq::kWaterHalvings &&
+          worst_probes(KILN_QUERY_WATER_MAX_RISE) == 1 + 64 + kq::kWaterHalvings);
     // dry at `at`
     auto l = kq::water_level(4, surface(-1));
     CHECK(!l.wet && !l.surface && l.depth == 0 && l.probes == 1 && !l.fault);
     // wet, no rise asked: one test
     l = kq::water_level(0, surface(2));
     CHECK(l.wet && !l.surface && l.depth == 0 && l.probes == 1);
-    // a surface 1.3 m up: steps to 1.25 wet, 1.5 dry, then four halvings of [1.25, 1.5]
+    // a surface 1.3 m up: steps to 1.25 wet, 1.5 dry, then eight halvings of [1.25, 1.5]
     l = kq::water_level(4, surface(1.3));
     CHECK(l.wet && l.surface && !l.fault);
-    CHECK(l.depth <= 1.3 && 1.3 - l.depth < 0.25 / 16 + 1e-9);
-    CHECK(l.probes == 1 + 6 + 4);
+    CHECK(l.depth <= 1.3 && 1.3 - l.depth < 0.25 / (1 << kq::kWaterHalvings) + 1e-9);
+    CHECK(l.probes == 1 + 6 + kq::kWaterHalvings);
     // deeper than the reach: depth = max_rise, no surface
     l = kq::water_level(2, surface(10));
     CHECK(l.wet && !l.surface && l.depth == 2 && l.probes == 1 + 8);
     // a reach that is no whole number of steps: the last step stops at max_rise
     l = kq::water_level(0.6, surface(0.55));
-    CHECK(l.wet && l.surface && l.depth <= 0.55 && 0.55 - l.depth < 0.1 / 16 + 1e-9);
+    CHECK(l.wet && l.surface && l.depth <= 0.55 && 0.55 - l.depth < 0.1 / (1 << kq::kWaterHalvings) + 1e-9);
     CHECK(l.probes <= worst_probes(0.6));
     // the worst case is what worst_probes says
     for (double s : {0.01, 0.24, 0.26, 3.33, 15.99, 16.0, 40.0}) {
@@ -105,6 +106,97 @@ void levels() {
     CHECK(l.fault && l.probes == 3);
     l = kq::water_level(4, [](double) { return -1; });
     CHECK(l.fault && !l.wet && l.probes == 1);
+}
+
+// Mirrors the game's queries/WaterInside (server 27410843 0x8c8f40 / 0x8b90f0): 32.32 fixed-point world coordinate
+// shifted by origin_y * 0.5 m, converted to float32 metres relative to the simulation area, cell_y = floor(rel_y * 2),
+// and strict compare (cell_units / 256.0f) * 0.5f > rel_y - cell_y * 0.5f.
+template <class CellUnits>
+int game_water_inside(int32_t origin_y, double world_y, CellUnits&& cell_units) {
+    const int64_t pos_y = kq::water_fixed(world_y);
+    const int64_t orig_y = static_cast<int64_t>(static_cast<float>(origin_y) * 0.5f * 4294967296.0f);
+    const float rel_y = static_cast<float>(pos_y + orig_y) * (1.0f / 4294967296.0f);
+    if (!(rel_y >= 0.0f)) return 0;
+    const int32_t cell_y = static_cast<int32_t>(rel_y * 2.0f);
+    const uint32_t units = cell_units(cell_y);
+    const float water_h = (static_cast<float>(units) * (1.0f / 256.0f)) * 0.5f;
+    const float offset = rel_y - static_cast<float>(cell_y) * 0.5f;
+    return water_h > offset ? 1 : 0;
+}
+
+template <class CellUnits>
+int sample_cell_units(int32_t origin_y, int32_t cell_y, CellUnits&& cell_units, uint32_t* probes = nullptr) {
+    constexpr double kCell = 0.5;
+    constexpr double kUnit = kCell / KILN_QUERY_WATER_UNITS_PER_CELL;
+    const double base_y = static_cast<double>(cell_y - origin_y) * kCell;
+    const auto level = kq::water_level(kCell - kUnit, [&](double rise) {
+        return game_water_inside(origin_y, base_y + 0.5 * kUnit + rise, cell_units);
+    });
+    if (probes) *probes = level.probes;
+    if (!level.wet) return 0;
+    if (!level.surface) return static_cast<int>(KILN_QUERY_WATER_UNITS_PER_CELL);
+    const long rounded = std::lround(level.depth / kUnit + 0.75);
+    return rounded < 1 ? 1 : (rounded > 256 ? 256 : static_cast<int>(rounded));
+}
+
+void cell_round_trip() {
+    // Every unit count 0..256 in a single cell reads back exact across negative, low, and high world coordinates
+    // (including cell_y = 1733 / 2047 where rel_y float32 ULP is 1/16 of a unit).
+    const int32_t origins[] = {0, 300, -20};
+    const int32_t heights[] = {0, 100, 1024, 1733, 2047};
+    for (int32_t origin_y : origins) {
+        for (int32_t cell_y : heights) {
+            for (int u = 0; u <= 256; ++u) {
+                uint32_t probes = 0;
+                const int got = sample_cell_units(
+                    origin_y, cell_y, [&](int32_t cy) -> uint32_t { return cy == cell_y ? static_cast<uint32_t>(u) : 0u; },
+                    &probes);
+                CHECK(got == u);
+                if (u == 0) CHECK(probes == 1);
+                if (u == 256) CHECK(probes == 3);
+            }
+        }
+    }
+
+    // Stacked cells: full lower cell(s) under every possible top amount 0..256, and non-full falling layers under wet
+    // cells above (never bleeding across cell boundaries).
+    for (int u = 0; u <= 256; ++u) {
+        auto two = [&](int32_t cy) -> uint32_t {
+            if (cy == 1733) return 256u;
+            if (cy == 1734) return static_cast<uint32_t>(u);
+            return 0u;
+        };
+        CHECK(sample_cell_units(0, 1733, two) == 256);
+        CHECK(sample_cell_units(0, 1734, two) == u);
+    }
+    auto falling = [](int32_t cy) -> uint32_t {
+        if (cy == 1733) return 200u;
+        if (cy == 1734) return 40u;
+        if (cy == 1735) return 10u;
+        return 0u;
+    };
+    CHECK(sample_cell_units(0, 1733, falling) == 200);
+    CHECK(sample_cell_units(0, 1734, falling) == 40);
+    CHECK(sample_cell_units(0, 1735, falling) == 10);
+
+    // Ten rounds of reading and pouring back what was read never drift for 1..256 (single or stacked).
+    for (int u = 1; u <= 256; ++u) {
+        int cur = u;
+        for (int round = 0; round < 10; ++round)
+            cur = sample_cell_units(0, 1733, [&](int32_t cy) -> uint32_t { return cy == 1733 ? static_cast<uint32_t>(cur) : 0u; });
+        CHECK(cur == u);
+        int top = u;
+        for (int round = 0; round < 10; ++round) {
+            auto stacked = [&](int32_t cy) -> uint32_t {
+                if (cy == 1733) return 256u;
+                if (cy == 1734) return static_cast<uint32_t>(top);
+                return 0u;
+            };
+            CHECK(sample_cell_units(0, 1733, stacked) == 256);
+            top = sample_cell_units(0, 1734, stacked);
+        }
+        CHECK(top == u);
+    }
 }
 
 // ---- water writes (since 0.2.0-dev.32.17) ----------------------------------------------------------------------------
@@ -418,6 +510,7 @@ void lakes() {
 int main() {
     requests();
     levels();
+    cell_round_trip();
     write_requests();
     box_requests();
     clamps();

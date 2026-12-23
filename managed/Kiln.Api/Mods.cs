@@ -228,9 +228,16 @@ public static class Mods
     /// <summary>Reloads a mod from disk at the start of the next step, together with every mod that depends on it
     /// (dependents unload first and load again after it). Completes on the tick thread; if the caller itself is part
     /// of the reload, its continuation is dropped with its old instance.</summary>
+    /// <remarks>The task completes once Kiln.Host has reloaded the mod's assembly. Data packs (<c>content/*.json</c>)
+    /// are re-applied by <c>kiln.content</c> on its next world tick (<c>ContentReadyEvent</c> with <c>Reload</c> true,
+    /// or <c>Content.OnReady</c>), not before this task returns. Registry entry additions and removals are
+    /// <c>GameStart</c>-only and keep their start-time definitions and texts until restart.</remarks>
     public static Task<ModOperationResult> ReloadAsync(string id) => Request(ModOperation.Reload, id);
 
     /// <summary>Unloads a mod (and its dependents) at the start of the next step.</summary>
+    /// <remarks>Data packs (<c>content/*.json</c>) are re-applied without the unloaded mod on <c>kiln.content</c>'s
+    /// next world tick (<c>ContentReadyEvent</c>). Items the mod added stay registered and keep their names until the
+    /// server or game restarts so saved stacks stay valid.</remarks>
     public static Task<ModOperationResult> UnloadAsync(string id) => Request(ModOperation.Unload, id);
 
     /// <summary>Loads a mod folder or <c>.kiln</c> filename beneath <c>kiln/mods/</c> at the start of the next step.</summary>

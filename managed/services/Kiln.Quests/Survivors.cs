@@ -175,8 +175,9 @@ public static unsafe class Survivors
     /// <summary>Brings a survivor to a point in a base: a survivor already in the world is moved there and that becomes
     /// its home (the game's own move, as with its summon tool); otherwise it is created there. A locked survivor is
     /// recruited first (no tool). The point must lie inside the build zone of the loaded, kept base
-    /// <paramref name="baseId"/>; pick a point on the ground (Kiln does not search). Done when one live NPC stands within
-    /// 1 m and its home within 0.05 m. Walking there, path reachability and a bed are not part of it.</summary>
+    /// <paramref name="baseId"/>; pick a point on the ground (Kiln does not search). Done when one live NPC has stood
+    /// within 1 m with its home within 0.05 m (and for a newly created survivor, stays live, alone and with that home
+    /// for 3 s even if it walks off). Walking there, path reachability and a bed are not part of it.</summary>
     /// <param name="id">The survivor.</param>
     /// <param name="baseId">The base (<see cref="SurvivorInfo.BaseId"/> of a survivor there, or the altar's base id).</param>
     /// <param name="position">Where it stands.</param>

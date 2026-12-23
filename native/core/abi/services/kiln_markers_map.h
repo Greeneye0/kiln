@@ -29,7 +29,13 @@
  *     and kept but show nothing (the game never lists the hidden rows).
  *   - The list holds KILN_MARKERS_MAP_ROWS_MAX entries; with SHOW rules the game also lists its hidden markers until
  *     the rules take them out again, and what does not fit is left out in the game's own order.
- * v3 appends game_rows_detail: entity identity and a never-empty display name, without changing v2 rows. */
+ * v3 appends game_rows_detail: entity identity and a never-empty display name, without changing v2 rows.
+ *
+ * v4 (1.0, GitHub issue 330; check header.size before calling set_pin_scale or pin_scale): the size of the player's own
+ * map pins. After Worst Map (GreeneyeDS, worst-map-mod-enshrouded, MIT). A hook on the game's pin draw multiplies the
+ * size of each pin the player placed; Kiln's rows and the game's markers are untouched, also with a pin icon. The newest
+ * set scale counts; retiring its owner brings the one before back, else 1. Nothing is stored. Capability row
+ * markers.map_pin_size. */
 #ifndef KILN_MARKERS_MAP_H
 #define KILN_MARKERS_MAP_H
 #include "../kiln_api.h"
@@ -38,7 +44,7 @@ extern "C" {
 #endif
 
 #define KILN_MARKERS_MAP_SERVICE "kiln.markers.map"
-#define KILN_MARKERS_MAP_VERSION 3u
+#define KILN_MARKERS_MAP_VERSION 4u
 #define KILN_MARKERS_MAP_ROWS_MAX 1024u
 
 typedef struct KilnMarkerMapRow {
@@ -124,6 +130,16 @@ typedef struct KilnMarkersMapApi {
      * game_rows, but the stride is KilnMarkerGameRowDetail. KILN_ERR_UNAVAILABLE when markers.game_identity is off
      * (also needs markers.game_rows). No game pointers escape. Existing v1/v2 tables/rows retain their layouts. */
     KilnResult(KILN_CALL* game_rows_detail)(KilnMarkerGameRowDetail* rows, uint32_t capacity, uint32_t* count, uint64_t* step);
+
+    /* ---- v4 (1.0): check header.size >= offsetof(KilnMarkersMapApi, pin_scale) + sizeof(void*) ---- */
+    /* `owner`'s size for the player's own map pins (1: the game's size), in place of the one it set before; 0 takes it
+     * away. INVALID_ARGUMENT: owner 0, or a scale below 0, not finite, or not 0 and outside what a float holds.
+     * UNAVAILABLE: a dedicated server, or a scale above 0 without markers.map_pin_size (0 is always taken on a client).
+     * REVOKED: a retired owner (checked atomically with publication against retirement). Any thread; the next draw of
+     * the map has it. */
+    KilnResult(KILN_CALL* set_pin_scale)(KilnOwner owner, double scale);
+    /* The scale in force. UNAVAILABLE (and 1) on a dedicated server or without markers.map_pin_size. Any thread. */
+    KilnResult(KILN_CALL* pin_scale)(double* scale);
 } KilnMarkersMapApi;
 
 #ifdef __cplusplus
@@ -132,9 +148,11 @@ static_assert(sizeof(KilnMarkerMapRow) == 176 && offsetof(KilnMarkerMapRow, posi
                   offsetof(KilnMarkerMapRow, owner) == 40 && offsetof(KilnMarkerMapRow, key) == 105,
               "KilnMarkerMapRow v1 layout");
 static_assert(offsetof(KilnMarkersMapApi, rows) == 8, "KilnMarkersMapApi v1 layout");
-static_assert(sizeof(KilnMarkersMapApi) == 40 && offsetof(KilnMarkersMapApi, set_game_rules) == 16 &&
+static_assert(sizeof(KilnMarkersMapApi) == 56 && offsetof(KilnMarkersMapApi, set_game_rules) == 16 &&
                   offsetof(KilnMarkersMapApi, game_rows) == 24,
               "KilnMarkersMapApi v2 prefix");
+static_assert(offsetof(KilnMarkersMapApi, set_pin_scale) == 40 && offsetof(KilnMarkersMapApi, pin_scale) == 48,
+              "KilnMarkersMapApi v4 layout");
 static_assert(offsetof(KilnMarkersMapApi, game_rows_detail) == 32 && sizeof(KilnMarkerGameRowDetail) == 312, "map details v3 layout");
 static_assert(sizeof(KilnMarkerGameRule) == 16, "KilnMarkerGameRule v2 layout");
 static_assert(sizeof(KilnMarkerGameRow) == 48 && offsetof(KilnMarkerGameRow, loca_id) == 20 &&

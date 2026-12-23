@@ -7,6 +7,7 @@ from kfc import mesh as kmesh
 from kfc.archive import ResourceKey
 from kfc.blob import Decoder
 from kfc.blobwrite import Encoder
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 
 from . import chains as CH, rendermodel as RM, skin as S
 

@@ -452,6 +452,7 @@ mod tests {
         for (_, script, _) in TOOLS {
             assert!(names.contains(&script), "{script} is carried");
         }
+        assert!(names.contains(&"tools/kfc/kfc/adding.py"));
         assert!(names.contains(&"tools/kfc/kfc/archive.py"));
         assert!(names.contains(&"tools/soundcook/types/game-sounds.bin"), "without it a game sound an update took away fails a cook");
         assert!(names.iter().all(|n| n.starts_with("tools/")));

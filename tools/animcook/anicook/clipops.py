@@ -23,6 +23,7 @@ import copy
 import math
 
 from kfc import anim
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 
 from .gltfdoc import qinv, qmul, qnorm, qrot, slerp
 from .retarget import RetargetError, model_space, rest_frame, _order

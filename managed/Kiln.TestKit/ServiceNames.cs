@@ -49,6 +49,7 @@ internal static class ServiceNames
         "kiln.emf.canvas",
         "kiln.emf.hud",
         "kiln.emf.settings",
+        "kiln.emf.window",
         "kiln.eml",
         "kiln.engine",
         "kiln.example",

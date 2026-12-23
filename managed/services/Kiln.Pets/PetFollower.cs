@@ -515,7 +515,7 @@ internal sealed class PetFollower
         if (now < _catchUpBlockedUntil) return;   // the last try failed or did not settle: wait before another checked one
         if (now > _search.Until + PetRoster.LookForGroundSeconds) _search.Restart();   // left over from a catch-up given up
         var spot = m.SafeGround(owner.Position, 2, 4, def, owner.Entity.Id, body.Entity.Id, _search);
-        if (!PetRoster.Looked(_search, now, ref spot, out var notLooked)) return;   // the step's queries were used up: on next step
+        if (!PetRoster.Looked(_search, now, ref spot, out var notLooked, waitNotLoaded: false)) return;   // the step's queries were used up: on next step
         if (spot is null)
         {
             _catchUpBlockedUntil = now + RetrySeconds;

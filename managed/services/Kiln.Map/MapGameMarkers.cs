@@ -427,7 +427,7 @@ internal static unsafe class MapGameMarkerCalls
 
     internal static IReadOnlyList<MapGameMarkerDetail> DetailsFrom(MapNative.MarkersTable* t)
     {
-        if (t == null || t->Header.Size < sizeof(MapNative.MarkersTable) || t->GameRowsDetail == null) return [];
+        if (t == null || t->Header.Size < MapNative.MarkersV3Size || t->GameRowsDetail == null) return [];
         // Native map storage has 1024 rows. One snapshot copy avoids the count/copy race.
         var rows = new MapNative.GameRowDetail[1024];
         rows[0].Size = (uint)sizeof(MapNative.GameRowDetail);

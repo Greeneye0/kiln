@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Mirrors of native/core/abi/services/kiln_map.h (kiln.map through the v5 tail, MapLayersNative and MapCanvasNative) and kiln_markers_map.h (kiln.markers.map
-// v1 and v2, kiln-markers.dll). Sizes are checked by Kiln.Map.Tests (AbiTests, MapControlTests) against the headers' layouts.
+// v1 to v4, kiln-markers.dll). Sizes are checked by Kiln.Map.Tests (AbiTests, MapControlTests) against the headers' layouts.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -245,6 +245,9 @@ internal static unsafe class MapNative
         public delegate* unmanaged[Cdecl]<ulong, GameRule*, uint, int> SetGameRules;
         public delegate* unmanaged[Cdecl]<GameRow*, uint, uint*, ulong*, int> GameRows;
         public delegate* unmanaged[Cdecl]<GameRowDetail*, uint, uint*, ulong*, int> GameRowsDetail;
+        // v4 (1.0): check Header.Size first (M4)
+        public delegate* unmanaged[Cdecl]<ulong, double, int> SetPinScale;
+        public delegate* unmanaged[Cdecl]<double*, int> PinScale;
     }
 
     public const int MarkersRulesMax = 256;
@@ -263,8 +266,10 @@ internal static unsafe class MapNative
         public double X, Y, Z;
     }
 
-    /// <summary>kiln.markers.map's table size with its v2 members.</summary>
-    public static readonly int MarkersV2Size = sizeof(ServiceHeader) + 3 * sizeof(nint);
+    /// <summary>kiln.markers.map's table size with its v2, v3 and v4 members.</summary>
+    public static readonly int MarkersV2Size = sizeof(ServiceHeader) + 3 * sizeof(nint),
+        MarkersV3Size = sizeof(ServiceHeader) + 4 * sizeof(nint),
+        MarkersV4Size = sizeof(ServiceHeader) + 6 * sizeof(nint);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct GameRowDetail
@@ -285,6 +290,14 @@ internal static unsafe class MapNative
                 ? t : null;
         }
     }
+
+    /// <summary>kiln.markers.map's table when it has v4 (1.0: the player's own pins' size), else null.</summary>
+    public static MarkersTable* M4 => V4(Markers);
+
+    // Exercises the size check with old and new tables in the host tests.
+    internal static MarkersTable* V4(MarkersTable* t) =>
+        t != null && t->Header.Version >= 4 && t->Header.Size >= MarkersV4Size && t->SetPinScale != null && t->PinScale != null
+            ? t : null;
 
     private static Table* _table;
     private static MarkersTable* _markers;

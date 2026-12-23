@@ -21,6 +21,8 @@ import json
 import math
 import struct
 
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
+
 from . import physics as P
 
 DIVISOR = 511000.0  # a packed component is code * extentRestPosition / 511000 (client 0x11e2480 and 0x11e44a0 alike)

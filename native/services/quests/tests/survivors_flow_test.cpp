@@ -38,8 +38,23 @@ struct Npc { uint8_t guid[16]; std::vector<uint8_t> common = std::vector<uint8_t
 std::map<KilnEntity, Npc> npcs;
 std::map<KilnEntity, uint32_t> beds;  // bed entity -> associatedNpc
 std::map<KilnEntity, KilnVec3> where;
-struct Entry { KilnKnowledgeNpc npc; std::string name; };
+struct Entry { KilnKnowledgeNpc npc; std::string name; uint8_t guid[16]; };
 std::vector<Entry> roster;
+// summon stubs
+const KilnEntity kAltar = 4000;
+const uint8_t kBaseGuid[16] = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x01};
+uint8_t base_comp[48]{};
+KilnEntity next_spawn_entity = 2100;
+bool use_spawn_pos_override = false;
+KilnVec3 spawn_pos_override{};
+bool use_spawn_home_override = false;
+KilnVec3 spawn_home_override{};
+int reset_calls = 0;
+bool ignore_reset = false;
+void set_home(Npc& n, const KilnVec3& h) {
+    float f[3] = {static_cast<float>(h.x), static_cast<float>(h.y), static_cast<float>(h.z)};
+    std::memcpy(n.saved.data(), f, 12);
+}
 // knowledge
 uint64_t next_know = 1;
 std::map<uint64_t, KilnKnowledgeResult> know_results;  // what result() answers (absent: NOT_FOUND)
@@ -88,6 +103,7 @@ const void* KILN_CALL w_component(KilnEntity e, uint32_t h, uint32_t* size) {
     if (h == kCommon && npcs.count(e)) return *size = 1688, npcs[e].common.data();
     if (h == kSaved && npcs.count(e)) return *size = 48, npcs[e].saved.data();
     if (h == kBed && beds.count(e)) return *size = 4, &beds[e];
+    if (h == kBase && e == kAltar) return *size = 48, base_comp;
     return nullptr;
 }
 KilnResult KILN_CALL w_find(uint32_t h, KilnEntity* out, uint32_t cap, uint32_t* n) {
@@ -121,14 +137,51 @@ KilnResult KILN_CALL s_info(KilnEntity e, KilnEntitySnapshot* s) {
     std::memcpy(s->template_guid.b, npcs[e].guid, 16);
     return KILN_OK;
 }
+KilnResult KILN_CALL s_spawn(const KilnSpawnRequest* q, KilnEntity* out) {
+    if (!q || !out) return KILN_ERR_INVALID_ARGUMENT;
+    const std::string name(q->template_name.ptr, q->template_name.len);
+    for (const auto& entry : roster) {
+        if (entry.name != name) continue;
+        const KilnEntity e = next_spawn_entity++;
+        Npc n;
+        std::memcpy(n.guid, entry.guid, 16);
+        n.pos = use_spawn_pos_override ? spawn_pos_override : q->position;
+        set_home(n, use_spawn_home_override ? spawn_home_override : q->position);
+        npcs[e] = n;
+        *out = e;
+        return KILN_OK;
+    }
+    return KILN_ERR_NOT_FOUND;
+}
 KilnSpawnApi S_{};
 KilnItemsApi I_{};
+KilnResult KILN_CALL c_npc_command(const KilnNpcCommand* c) {
+    if (!c) return KILN_ERR_INVALID_ARGUMENT;
+    ++reset_calls;
+    if (ignore_reset) return KILN_OK;
+    for (auto& [e, n] : npcs) {
+        if (npc_of_guid(n.guid) == c->npc_id) {
+            n.pos = c->position;
+            set_home(n, c->position);
+        }
+    }
+    return KILN_OK;
+}
 KilnCreaturesApi C_{};
 KilnResult KILN_CALL p_get(KilnEntity, KilnPlayer*) { return KILN_ERR_NOT_FOUND; }
 KilnPlayersApi P_{};
 bool KILN_CALL g_denies(KilnEntity, KilnVec3, uint32_t, uint32_t*) { return false; }
 KilnGameplayApi G_{};
-KilnResult KILN_CALL b_bases(KilnBuildBase*, size_t, size_t* n) { return *n = 0, KILN_OK; }
+KilnResult KILN_CALL b_bases(KilnBuildBase* buf, size_t cap, size_t* n) {
+    if (cap >= 1 && buf) {
+        buf[0].altar = kAltar;
+        buf[0].center = {100, 50, 100};
+        buf[0].half = {40, 40, 40};
+        buf[0].abandoned = 0;
+    }
+    *n = 1;
+    return KILN_OK;
+}
 KilnBuildApi B_{};
 
 // the core
@@ -206,15 +259,18 @@ void setup() {
     W_.component_hash = &w_hash, W_.component = &w_component, W_.find = &w_find, W_.exists = &w_exists, W_.position = &w_position;
     W_.register_program = &w_register, W_.program_slot = &w_slot, W_.program_info = &w_info, W_.write_other = &w_write_other;
     S_.header.size = sizeof S_;
-    S_.entity_info = &s_info;
+    S_.entity_info = &s_info, S_.spawn = &s_spawn;
     I_.header.size = sizeof I_;
     C_.header.size = sizeof C_;
+    C_.npc_command = &c_npc_command;
     P_.header.size = sizeof P_;
     P_.get = &p_get;
     G_.header.size = sizeof G_;
     G_.zone_denies = &g_denies;
     B_.header.size = sizeof B_;
     B_.bases = &b_bases;
+    std::memcpy(base_comp, kBaseGuid, 16);
+    base_comp[40] = 0;
     A_.size = sizeof A_;
     A_.log = &a_log, A_.tick_info = &a_tick, A_.session = &a_session, A_.on_tick_thread = &a_thread, A_.feature = &a_feature;
     A_.constant = &a_constant, A_.service = &a_service, A_.register_service = &a_register, A_.subscribe_world = &a_sub_world;
@@ -238,6 +294,18 @@ void setup() {
         e.npc.unlock.compare = 2, e.npc.unlock.type = 1, e.npc.unlock.compare_value = 1;
         e.npc.unlocked = k == 0 ? 0 : 1;
         e.name = k == 0 ? "NPC_A" : "NPC_B";
+        std::memcpy(e.guid, n.guid, 16);
+        roster.push_back(e);
+    }
+    // third roster survivor: unlocked, not yet in the world (for summon creation tests)
+    {
+        Entry e{};
+        std::memset(e.guid, 0x42, 16);
+        e.npc.size = sizeof e.npc;
+        e.npc.npc_id = npc_of_guid(e.guid);
+        e.npc.item = 0x1235;
+        e.npc.unlocked = 1;
+        e.name = "NPC_C";
         roster.push_back(e);
     }
     beds[3000] = 0, beds[3001] = 0;
@@ -542,6 +610,171 @@ void post_idle_active_transitions() {
 
     bed_field(2000) = 0, beds[3001] = 0;
 }
+
+KilnSurvivorRequest summon_req(int who, KilnVec3 pos) {
+    KilnSurvivorRequest r = req(KILN_SURV_OP_SUMMON, who);
+    std::memcpy(r.base_id, kBaseGuid, 16);
+    r.position = pos;
+    return r;
+}
+
+void remove_npc_c() {
+    for (auto it = npcs.begin(); it != npcs.end();) {
+        if (npc_of_guid(it->second.guid) == roster[2].npc.npc_id) it = npcs.erase(it);
+        else ++it;
+    }
+}
+
+KilnEntity find_npc_c() {
+    for (const auto& [e, n] : npcs)
+        if (npc_of_guid(n.guid) == roster[2].npc.npc_id) return e;
+    return 0;
+}
+
+// A newly spawned villager with a brain stands at its spot, then walks away after ~1.8 s (before the 3 s settle check).
+// It stays alive, alone and with its home: the summon must confirm DONE, not NotConfirmed position=0.
+void summon_new_villager_walks_off() {
+    remove_npc_c();
+    use_spawn_pos_override = use_spawn_home_override = ignore_reset = false;
+    const KilnVec3 want{110, 50, 110};
+    const KilnSurvivorRequest r = summon_req(2, want);
+    uint64_t id = 0;
+    check(t_submit(1, &r, &id) == KILN_OK, "summon-walk: accepted");
+    KilnSurvivorResult res{};
+    // ~1.8 s (44 steps * 41 ms = 1804 ms): villager spawns and stands at want
+    for (int i = 0; i < 44; ++i) step();
+    const KilnEntity e = find_npc_c();
+    check(e != 0 && !done(id, &res), "summon-walk: spawned and still settling at 1.8 s");
+    // Brain starts and walks the villager 6 m away while home stays at want
+    npcs[e].pos = {116, 50, 110};
+    for (int i = 0; i < 50 && !done(id, &res); ++i) step();  // past 3.0 s (~3.85 s total)
+    check(done(id, &res) && res.status == KILN_SURV_DONE && (res.committed_effects & KILN_SURV_ENTITY_CREATED),
+          "summon-walk: confirmed after 3 s although it walked off at 1.8 s (status " + std::to_string(res.status) + ": " + res.reason + ")");
+    // Drain to terminal if unfixed so later tests stay clean
+    if (!done(id, &res)) {
+        t_ms += 31000;
+        for (int i = 0; i < 5 && !done(id, &res); ++i) step();
+    }
+    remove_npc_c();
+}
+
+// A newly spawned villager that NEVER stood within 1 m of its requested spot is still NotConfirmed.
+void summon_new_villager_never_stood() {
+    remove_npc_c();
+    use_spawn_pos_override = true;
+    spawn_pos_override = {120, 50, 110};  // 10 m off from want from the start
+    use_spawn_home_override = false;
+    ignore_reset = false;
+    const KilnVec3 want{110, 50, 110};
+    const KilnSurvivorRequest r = summon_req(2, want);
+    uint64_t id = 0;
+    check(t_submit(1, &r, &id) == KILN_OK, "summon-never: accepted");
+    for (int i = 0; i < 80; ++i) step();  // > 3 s
+    KilnSurvivorResult res{};
+    check(!done(id, &res), "summon-never: not confirmed at 3 s when it never stood at want");
+    t_ms += 31000;
+    for (int i = 0; i < 5 && !done(id, &res); ++i) step();
+    check(done(id, &res) && res.status == KILN_SURV_PARTIAL && std::string(res.reason).find("position=0") != std::string::npos,
+          "summon-never: ends PARTIAL NotConfirmed position=0 (status " + std::to_string(res.status) + ": " + res.reason + ")");
+    use_spawn_pos_override = false;
+    remove_npc_c();
+}
+
+// A new villager that stood at its place and walked off still fails if it despawns, loses its home or gets a duplicate before 3 s.
+void summon_new_villager_must_still_live_alone_with_home() {
+    const KilnVec3 want{110, 50, 110};
+    use_spawn_pos_override = use_spawn_home_override = ignore_reset = false;
+
+    // 1. Despawns before 3 s
+    remove_npc_c();
+    uint64_t id1 = 0;
+    const KilnSurvivorRequest r = summon_req(2, want);
+    check(t_submit(1, &r, &id1) == KILN_OK, "summon-despawn: accepted");
+    for (int i = 0; i < 15; ++i) step();
+    const KilnEntity e1 = find_npc_c();
+    npcs[e1].pos = {116, 50, 110};
+    for (int i = 0; i < 5; ++i) step();
+    npcs.erase(e1);
+    KilnSurvivorResult res1{};
+    for (int i = 0; i < 5 && !done(id1, &res1); ++i) step();
+    check(done(id1, &res1) && res1.status == KILN_SURV_PARTIAL && std::string(res1.reason).rfind("Despawned:", 0) == 0,
+          "summon-despawn: fails Despawned even after standing there (status " + std::to_string(res1.status) + ": " + res1.reason + ")");
+
+    // 2. Home moved elsewhere before 3 s
+    remove_npc_c();
+    uint64_t id2 = 0;
+    check(t_submit(1, &r, &id2) == KILN_OK, "summon-home-lost: accepted");
+    for (int i = 0; i < 15; ++i) step();
+    const KilnEntity e2 = find_npc_c();
+    npcs[e2].pos = {116, 50, 110};
+    set_home(npcs[e2], {130, 50, 110});
+    for (int i = 0; i < 70; ++i) step();
+    KilnSurvivorResult res2{};
+    check(!done(id2, &res2), "summon-home-lost: not confirmed at 3 s when home changed");
+    t_ms += 31000;
+    for (int i = 0; i < 5 && !done(id2, &res2); ++i) step();
+    check(done(id2, &res2) && res2.status == KILN_SURV_PARTIAL && std::string(res2.reason).find("home=0") != std::string::npos,
+          "summon-home-lost: fails NotConfirmed home=0 (status " + std::to_string(res2.status) + ": " + res2.reason + ")");
+
+    // 3. Duplicate appears before 3 s
+    remove_npc_c();
+    uint64_t id3 = 0;
+    check(t_submit(1, &r, &id3) == KILN_OK, "summon-dup: accepted");
+    for (int i = 0; i < 15; ++i) step();
+    const KilnEntity e3 = find_npc_c();
+    npcs[e3].pos = {116, 50, 110};
+    Npc dup = npcs[e3];
+    npcs[next_spawn_entity++] = dup;
+    for (int i = 0; i < 70; ++i) step();
+    KilnSurvivorResult res3{};
+    check(!done(id3, &res3), "summon-dup: not confirmed at 3 s with duplicate");
+    t_ms += 31000;
+    for (int i = 0; i < 5 && !done(id3, &res3); ++i) step();
+    check(done(id3, &res3) && res3.status == KILN_SURV_PARTIAL && std::string(res3.reason).find("unique=2") != std::string::npos,
+          "summon-dup: fails NotConfirmed unique=2 (status " + std::to_string(res3.status) + ": " + res3.reason + ")");
+    remove_npc_c();
+}
+
+// Existing villager moved (moved_entity): normal Reset confirms at once, and a villager already at want (no-op branch)
+// that steps past 1 m between stage 10 and stage 12 still confirms NO_CHANGE instead of timing out NotConfirmed.
+void summon_moved_villager() {
+    use_spawn_pos_override = use_spawn_home_override = ignore_reset = false;
+    const KilnVec3 want{112, 50, 112};
+    // 1. Move NPC_B (entity 2001) from {101, 50, 100} to want
+    npcs[2001].pos = {101, 50, 100};
+    set_home(npcs[2001], {101, 50, 100});
+    reset_calls = 0;
+    uint64_t id1 = 0;
+    const KilnSurvivorRequest r = summon_req(1, want);
+    check(t_submit(1, &r, &id1) == KILN_OK, "summon-move: accepted");
+    KilnSurvivorResult res1{};
+    for (int i = 0; i < 5 && !done(id1, &res1); ++i) step();
+    check(done(id1, &res1) && res1.status == KILN_SURV_DONE && (res1.committed_effects & KILN_SURV_HOME_MOVED) && reset_calls == 1,
+          "summon-move: existing villager moves and confirms immediately (status " + std::to_string(res1.status) + ": " + res1.reason + ")");
+
+    // 2. No-op move: NPC_B is at home == want and 0.9 m away in stage 10 (no Reset sent), then steps to 3 m before stage 12
+    npcs[2001].pos = {112.9, 50, 112};
+    set_home(npcs[2001], want);
+    reset_calls = 0;
+    uint64_t id2 = 0;
+    check(t_submit(1, &r, &id2) == KILN_OK, "summon-noop-walk: accepted");
+    step();  // step 1: take() -> start_recruit -> stage=3 (unlocked)
+    step();  // step 2: stage 3->10, stage 10 sees home == want and pos 0.9 m -> sets stage 12
+    KilnSurvivorResult res2{};
+    check(!done(id2, &res2), "summon-noop-walk: waiting for stage 12 after stage 10 saw 0.9 m");
+    npcs[2001].pos = {115.0, 50, 112};
+    for (int i = 0; i < 5 && !done(id2, &res2); ++i) step();
+    check(done(id2, &res2) && res2.status == KILN_SURV_NO_CHANGE && reset_calls == 0,
+          "summon-noop-walk: already at place in stage 10 confirms NO_CHANGE even if it steps past 1 m before stage 12 (status " +
+              std::to_string(res2.status) + ": " + res2.reason + ")");
+    if (!done(id2, &res2)) {
+        t_ms += 31000;
+        for (int i = 0; i < 5 && !done(id2, &res2); ++i) step();
+    }
+    // restore NPC_B
+    npcs[2001].pos = {101, 50, 100};
+    set_home(npcs[2001], {101, 50, 100});
+}
 }  // namespace
 
 int main() {
@@ -553,6 +786,10 @@ int main() {
     bed_deadline_no_deadlock();
     bed_only_if_free();
     post_idle_active_transitions();
+    summon_new_villager_walks_off();
+    summon_new_villager_never_stood();
+    summon_new_villager_must_still_live_alone_with_home();
+    summon_moved_villager();
     // N4: the world refused the bed program after on_ready: survivors.assign is no longer advertised
     prog_state = KILN_PROGRAM_REFUSED;
     publish_caps();

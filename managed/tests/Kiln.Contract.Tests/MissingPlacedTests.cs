@@ -54,6 +54,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static Guid _world;
     private static uint _revision, _unix, _features, _side, _session, _state;
     private static int _itemDefineRc;
+    private static byte _registriesReady;
     private static string? _standInRefusal;  // why kiln.gamedata takes no template stand-in
     private static string _standInState = "registered";  // what the game says of the template stand-ins it has
     private static int _itemReads;  // full reads of the definitions list
@@ -116,6 +117,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         _standInRefusal = null;
         _standInState = "registered";
         (_itemReads, _definitionsRevision) = (0, 1);
+        _registriesReady = 1;
         _disk = null;
         _worldFile = Path.Combine(_saveDir, "world");
         _world = WorldA;
@@ -806,6 +808,86 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Null(GameDataMissing.CopyOfLoadedWorld);
         Assert.Empty(Copies);
         Assert.Single(AllLines(), l => l.EndsWith("until the mod is back: chestmod (not loaded): chestmod.big_chest.prop", StringComparison.Ordinal));
+    }
+
+    /// <summary>A dedicated server as a real one starts: the game's load step knows its save in step 2, the registries are ready in
+    /// step 12, and the game reads the save's placed things some 250 steps in.</summary>
+    private static void StartRealServer(uint revision, bool ready = true)
+    {
+        EndProcess();
+        lock (Asked) Asked.Clear();
+        (_world, _revision, _unix) = (WorldA, revision, 1000 + revision);
+        _registriesReady = 0;
+        for (ulong step = 1; step < 12; step++)
+        {
+            Tick(step);
+            if (step == 2) Loading(WorldA, revision);
+        }
+        if (!ready) return;
+        _registriesReady = 1;
+        MissingContent.OnReady(reload: false);
+        GameDataMissing.OnReady(reload: false);
+        Assert.Empty(TemplateStandIns());  // the mods' own OnReady handlers come next, and define first
+        Tick(12);
+    }
+
+    [Fact]
+    public void A_dedicated_server_that_knows_its_save_before_the_registries_are_ready_makes_the_stand_ins_then()
+    {
+        ChestModGone(hosted: false);
+        StartRealServer(5);
+        var standIn = Assert.Single(TemplateStandIns());
+        Assert.Equal(Chest.ToString("D"), (string?)standIn["guid"]);
+        Run(247);
+        Loaded(WorldA, 5);
+        Run(40);
+        Assert.Single(TemplateStandIns());
+        Assert.Single(AllLines(), l => l.Contains("which stay in it as plain ones of the game until the mod is back", StringComparison.Ordinal));
+        Assert.DoesNotContain(AllLines(), l => l.Contains("the game left out", StringComparison.Ordinal));
+        Assert.DoesNotContain(AllLines(), l => l.Contains("are not ready as the game reads", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_loaded_mod_that_defines_some_steps_after_ready_keeps_its_own_on_a_dedicated_server()
+    {
+        ModsBackend.Current = new LoadedMods("chestmod");
+        ChestModGone(hosted: false);
+        StartRealServer(5);
+        Run(MissingStandIns.StepsForMods / 2);
+        DefineTheChest();
+        Assert.Single(Templates);  // no stand-in was in its way
+        Run(MissingStandIns.StepsForMods);
+        Assert.Empty(TemplateStandIns());
+        Loaded(WorldA, 5);
+        NoCopy();
+    }
+
+    [Fact]
+    public void A_block_a_loaded_mod_no_longer_has_gets_its_stand_in_before_a_dedicated_server_reads_the_world()
+    {
+        ModsBackend.Current = new LoadedMods("chestmod");
+        ChestModGone(hosted: false);
+        StartRealServer(5);
+        Run(MissingStandIns.StepsForMods - 1);
+        Assert.Empty(TemplateStandIns());
+        Run(1);
+        Assert.Single(TemplateStandIns());
+        Run(200);
+        Assert.Single(TemplateStandIns());
+    }
+
+    [Fact]
+    public void A_dedicated_server_that_reads_the_world_before_the_registries_are_ready_says_so()
+    {
+        ChestModGone(hosted: false);
+        StartRealServer(5, ready: false);
+        Loaded(WorldA, 5);
+        Tick(12);
+        Tick(13);
+        Assert.Single(AllLines(), l => l.Contains("the registries are not ready as the game reads world", StringComparison.Ordinal));
+        _registriesReady = 1;
+        Run(200);
+        Assert.Empty(TemplateStandIns());  // never after the game has read them
     }
 
     [Fact]
@@ -1613,7 +1695,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static int FakeContentStatus(ContentNative.Status* s)
     {
         s->Size = (uint)sizeof(ContentNative.Status);
-        s->Ready = 1;
+        s->Ready = _registriesReady;
         s->Generation = 1;
         s->Packs = 1;
         return ContentNative.Ok;

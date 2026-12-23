@@ -8,6 +8,7 @@ docs/re/npc-internals.md; a skeleton, clips and a graph written this way run on 
     GraphBuilder(skeleton)                                   a simple state machine of clips
     describe_graph(value)                                    states, clips and transitions of a decoded graph
 """
+from .adding import sum  # match Python 3.14 float rounding across 3.10+
 from .util import fnv1a32, guid_bytes
 
 ZERO = "00000000-0000-0000-0000-000000000000"
