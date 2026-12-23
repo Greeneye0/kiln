@@ -115,9 +115,9 @@
     "native/services/routines/engine.h:57": "enum : uint8_t { Start",
     "native/services/routines/engine.h:59": "enum : uint8_t { WantsRoam",
     "native/services/routines/hooks.cpp:382-396": "void Engine::on_worker_after",
-    "native/services/routines/hooks.cpp:535-551": "bool Engine::walk(void",
-    "native/services/routines/hooks.cpp:732-773": "void Engine::steer(void",
-    "native/services/routines/hooks.cpp:823": "game.mark_written(t,",
+    "native/services/routines/hooks.cpp:536-552": "bool Engine::walk(void",
+    "native/services/routines/hooks.cpp:733-774": "void Engine::steer(void",
+    "native/services/routines/hooks.cpp:824": "game.mark_written(t,",
     "native/services/routines/routines.cpp:335": "constexpr uint32_t kActiveSize",
     "native/services/routines/routines.cpp:721-744": "bool decide_travel(std",
     "native/services/routines/routines.cpp:747-784": "bool locate(uint32_t",
@@ -130,9 +130,9 @@
     "native/services/routines/state.cpp:228-274": "// A station may hand",
     "native/services/routines/state.cpp:277-384": "// walk's own word (",
     "native/services/routines/state.cpp:683-719": {"text": "due_ = settles_.size", "offset": 1},
-    "native/services/routines/state.cpp:840-871": "void Book::publish(uint64_t",
-    "native/services/routines/state.cpp:879-888": "// Assignments change",
-    "native/services/routines/state.cpp:996-1020": "bool Book::work_current",
+    "native/services/routines/state.cpp:849-880": "void Book::publish(uint64_t",
+    "native/services/routines/state.cpp:888-897": "// Assignments change",
+    "native/services/routines/state.cpp:1005-1029": "bool Book::work_current",
     "native/services/routines/surface.h:13-40": "// The signatures can"
   }
 }

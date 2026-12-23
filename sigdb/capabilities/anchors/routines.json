@@ -13,11 +13,11 @@
     "native/services/routines/hooks.cpp:309-327": "void Engine::hand_over",
     "native/services/routines/hooks.cpp:331-347": "bool Engine::rests(void",
     "native/services/routines/hooks.cpp:369-375": "if (slot->rest_worker",
-    "native/services/routines/hooks.cpp:405-489": "void Engine::on_decide",
-    "native/services/routines/hooks.cpp:476": "game.set_decision(ctx, native::WantsIdle);\ngame.set_state(ctx, native::Idle);\nbreak;",
-    "native/services/routines/hooks.cpp:823": "game.mark_written(t,",
-    "native/services/routines/hooks.cpp:830-861": "void Engine::keep_awake",
-    "native/services/routines/hooks.cpp:859": "if (common) common[l",
+    "native/services/routines/hooks.cpp:406-490": "void Engine::on_decide",
+    "native/services/routines/hooks.cpp:477": "game.set_decision(ctx, native::WantsIdle);\ngame.set_state(ctx, native::Idle);\nbreak;",
+    "native/services/routines/hooks.cpp:824": "game.mark_written(t,",
+    "native/services/routines/hooks.cpp:831-862": "void Engine::keep_awake",
+    "native/services/routines/hooks.cpp:860": "if (common) common[l",
     "native/services/routines/routines.cpp:275-308": "// Tick thread. The subscriptions",
     "native/services/routines/routines.cpp:281": "auto sub_decide = gf",
     "native/services/routines/routines.cpp:282-283": "auto sub_set_a = gf::",
@@ -38,6 +38,6 @@
     "native/services/routines/routines.cpp:686-706": "bool look_at(uint32_t",
     "native/services/routines/routines.cpp:1081-1109": "// Everything the service",
     "native/services/routines/routines.cpp:1111-1178": {"text": "void KILN_CALL on_ready", "offset": 1},
-    "native/services/routines/state.cpp:835-838": "bool Book::still_rests"
+    "native/services/routines/state.cpp:844-847": "bool Book::still_rests"
   }
 }

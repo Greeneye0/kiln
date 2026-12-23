@@ -87,7 +87,7 @@
             "native/services/routines/engine.h:59 Decision numbers WantsRoam 1, WantsSit 2, WantsInteract 3, WantsSleep 5, WantsIdle 7",
             "native/services/routines/routines.cpp:335 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
           ],
-          "at": "native/services/routines/hooks.cpp:476"
+          "at": "native/services/routines/hooks.cpp:477"
         },
         {
           "what": "keep-awake prefix of SleepCheck: the game's MarkWritten marks, then clears the forced-sleep bit in NpcCommon.interactionStates once the wake hour passed",
@@ -112,11 +112,11 @@
             "keen::ecs::NpcCommon@size"
           ],
           "literals": [
-            "native/services/routines/hooks.cpp:823 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
+            "native/services/routines/hooks.cpp:824 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
             "native/services/routines/routines.cpp:357 a record's write tracker = its pointer + 0x28",
             "native/services/routines/routines.cpp:335 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
           ],
-          "at": "native/services/routines/hooks.cpp:859"
+          "at": "native/services/routines/hooks.cpp:860"
         },
         {
           "what": "puts a held villager's home back after the game's base adoption moved it: MarkWritten on ActiveNpcStateSaved's tracker, then 12 bytes of the record restored",
@@ -135,7 +135,7 @@
             "native/services/routines/routines.cpp:408 ActiveNpcStateSaved = 48 bytes",
             "native/services/routines/hooks.cpp:76 the home = the record's first 12 bytes",
             "native/services/routines/routines.cpp:438 ActiveNpcStateSaved's tracker = ctx.saved + 0x28",
-            "native/services/routines/hooks.cpp:823 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)"
+            "native/services/routines/hooks.cpp:824 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)"
           ],
           "at": "native/services/routines/hooks.cpp:264"
         }
@@ -241,7 +241,7 @@
             "native/services/routines/engine.h:59 Decision numbers WantsRoam 1, WantsSit 2, WantsInteract 3, WantsSleep 5, WantsIdle 7",
             "native/services/routines/routines.cpp:335 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
           ],
-          "at": "native/services/routines/hooks.cpp:476"
+          "at": "native/services/routines/hooks.cpp:477"
         },
         {
           "what": "keep-awake prefix of SleepCheck: the game's MarkWritten marks, then clears the forced-sleep bit in NpcCommon.interactionStates once the wake hour passed",
@@ -266,11 +266,11 @@
             "keen::ecs::NpcCommon@size"
           ],
           "literals": [
-            "native/services/routines/hooks.cpp:823 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
+            "native/services/routines/hooks.cpp:824 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
             "native/services/routines/routines.cpp:357 a record's write tracker = its pointer + 0x28",
             "native/services/routines/routines.cpp:335 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
           ],
-          "at": "native/services/routines/hooks.cpp:859"
+          "at": "native/services/routines/hooks.cpp:860"
         }
       ],
       "api": [
@@ -281,8 +281,8 @@
         "native/services/routines/routines.cpp:1081-1109",
         "native/services/routines/routines.cpp:339-401",
         "native/services/routines/routines.cpp:275-308",
-        "native/services/routines/hooks.cpp:405-489",
-        "native/services/routines/hooks.cpp:830-861"
+        "native/services/routines/hooks.cpp:406-490",
+        "native/services/routines/hooks.cpp:831-862"
       ],
       "confidence": "checked",
       "note": "routines/MarkWritten (called on both write paths) is a rel32 capture inside the routines/SetDecision pattern with no symbol entry in sigdb, so it is not in via. The state and decision numbers of engine.h are compiled in (only the state count is checked against reflection)."
@@ -330,7 +330,7 @@
             "native/services/routines/routines.cpp:408 ActiveNpcStateSaved = 48 bytes",
             "native/services/routines/hooks.cpp:76 the home = the record's first 12 bytes",
             "native/services/routines/routines.cpp:438 ActiveNpcStateSaved's tracker = ctx.saved + 0x28",
-            "native/services/routines/hooks.cpp:823 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)"
+            "native/services/routines/hooks.cpp:824 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)"
           ],
           "at": "native/services/routines/hooks.cpp:264"
         }
@@ -452,7 +452,7 @@
         "native/services/routines/routines.cpp:686-706",
         "native/services/routines/hooks.cpp:283-304",
         "native/services/routines/hooks.cpp:369-375",
-        "native/services/routines/state.cpp:835-838"
+        "native/services/routines/state.cpp:844-847"
       ],
       "confidence": "checked",
       "note": "NpcCommandEvent is also read by the host-only program kiln_routines_commands (kiln.world program_events, observe only), in the steps in which a control lease keeps the game from calling a resting villager's worker; his state, talk bits and SteeringAgent are read from his components then"
