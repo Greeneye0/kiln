@@ -941,4 +941,25 @@ public sealed unsafe class RoutinesBindingTests : IDisposable
         Assert.Equal(new RoutineResult(true, null, 7, 4), Routines.Remove(_villager).Result);
         Assert.Empty(last.Assignments);
     }
+
+    [Fact]
+    public void Removing_a_routine_that_was_refused_and_then_bound_after_a_reload_takes_it_off_the_villager()
+    {
+        var plan = RoutineRegistry.Find(_day)!.Plan;
+        RoutineRegistry.Forget(ModId);  // the plan is not there at the world's start
+        var book = UseBook();
+        book.LastRevision = 3;
+        book.Assignments.Add(new SavedRoutine { NpcId = 7, Owner = ModId, Key = plan.Key, PlanVersion = plan.Version, ContentHash = plan.ContentHash, Revision = 3 });
+        _ = Routines.Resume(_villager);  // the world's restore, and the events subscribed
+        Assert.Empty(Restores);
+        Calls.Clear();
+        // the mod reloads with the plan; another villager of it was at work, so kiln.routines tells of the unload
+        Send(Event(Snapshot.Replace("\"npcId\":7", "\"npcId\":8").Replace("\"Assigned\"", "\"Removed\""), "OwnerUnloaded"));
+        Define(new ModBlocks(ModId, 1) { ManifestClients = "none" }, "day", RoutineTests.Day);
+        RoutineSaves.Tick();
+        Assert.Equal(7u, Assert.Single(Restores).NpcId);  // it runs now; a plain rebind sends no event
+        _ = Routines.Remove(_villager);
+        Assert.Equal("remove", Assert.Single(Calls).Function);
+        Assert.Single(book.Assignments);  // goes with the event of the removal
+    }
 }

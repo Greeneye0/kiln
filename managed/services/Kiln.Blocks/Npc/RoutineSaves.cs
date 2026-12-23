@@ -327,7 +327,11 @@ internal static unsafe class RoutineSaves
                     (row.PlanVersion, row.ContentHash, row.Revision) = (d.Plan!.Version, d.Plan.ContentHash, book.NextRevision());
                 var reason = d.Action == RoutineRestore.Migrate ? RoutineStore.ReasonMigrated : pending.Announcement ?? "";
                 var rc = owner == 0 ? RoutineNative.Unavailable : Bind(t, owner, row, d.Plan!, reason);
-                if (rc == RoutineNative.Ok) return 1;
+                if (rc == RoutineNative.Ok)
+                {
+                    Mismatch.Remove(row.NpcId);  // refused earlier in this world, bound now (a plain rebind sends no event): Remove goes to kiln.routines
+                    return 1;
+                }
                 if (TransientTravel(d.Plan!, rc)) Deferred[row.NpcId] = (row.Owner, row.Key, reason);
                 if (!retry || !Deferred.ContainsKey(row.NpcId))
                     BlocksBridge.Log(LogLevel.Warn, $"routines: the saved routine {saved.Key} of villager 0x{saved.NpcId:x8} was not bound again: kiln.routines refused it ({rc})");
