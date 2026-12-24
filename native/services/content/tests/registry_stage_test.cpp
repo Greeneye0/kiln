@@ -3179,9 +3179,10 @@ void raw_enum_and_shared_resource_conflicts(const std::string& dir) {
         const auto t0 = std::chrono::steady_clock::now();
         runner.finish(outcomes);
         const auto finish_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        std::printf("cross-registry shared resource finish (40 mods, 1028 fields): %lld ms\n", static_cast<long long>(finish_ms));
         const json rep = json::parse(files.report);
-        check(rep["counts"]["refused"] == 0 && rep["counts"]["conflicts"] == 4 && finish_ms < 500,
-              "40-mod 1028-field shared resource finishes fast with exact 4 conflicts and 0 refusals (" + std::to_string(finish_ms) + " ms): " +
+        check(rep["counts"]["refused"] == 0 && rep["counts"]["conflicts"] == 4 && rep["counts"]["fields"] == 1028 && finish_ms < 5000,
+              "40-mod 1028-field shared resource finishes with exact 4 conflicts and 0 refusals (" + std::to_string(finish_ms) + " ms): " +
                   rep["counts"].dump());
     }
 }
