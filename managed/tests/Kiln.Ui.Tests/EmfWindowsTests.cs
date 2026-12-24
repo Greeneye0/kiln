@@ -310,6 +310,10 @@ public sealed class EmfWindowsTests : IDisposable
         Assert.Equal("ab", EmfWindowView.Sanitize("a\0b\nc\u0085\u2028\u2029", 2));
         Assert.Equal("ae\u0301", EmfWindowView.Sanitize("ae\u0301b", 2));
         // stable key-based ImGui id, with # escaped so ### cannot split the hash
+        Assert.Equal("##kemf.key.retrain", EmfWindowView.RowId("retrain", 0));
+        Assert.Equal("##kemf.key.retrain.1", EmfWindowView.RowId("retrain", 1));
+        Assert.NotEqual(EmfWindowView.RowId("a#b", 0), EmfWindowView.RowId("a%23b", 0));
+        Assert.NotEqual(EmfWindowView.RowId("name", 0), EmfWindowView.BoxId("name", 0));
         Assert.Equal("##kemf.in.name", EmfWindowView.BoxId("name", 0));
         Assert.Equal("##kemf.in.name.1", EmfWindowView.BoxId("name", 1));
         Assert.Equal("##kemf.in.a%23%23%23b", EmfWindowView.BoxId("a###b", 0));

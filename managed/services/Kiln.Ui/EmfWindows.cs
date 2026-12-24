@@ -526,6 +526,7 @@ internal sealed class EmfWindowView
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     private readonly Dictionary<string, Box> _boxes = [];
     private readonly Dictionary<string, int> _seenBoxKeys = [];
+    private readonly Dictionary<string, int> _seenRowKeys = [];
     private readonly EmfWindowBoard _board = new();
     private bool _pressedA;  // the controller's A went down this frame
     private readonly List<EmfWindowRow> _listRows = [], _footButtons = [];
@@ -576,10 +577,16 @@ internal sealed class EmfWindowView
     }
 
     /// <summary>Stable, key-based ImGui id for a detail text box (immune to row insertions above it and to ### in keys).</summary>
-    internal static string BoxId(string key, int occurrence)
+    internal static string BoxId(string key, int occurrence) => KeyId("##kemf.in.", key, occurrence);
+
+    /// <summary>The same for a card's other rows with a key: a controller's focus stays on a button when an update puts a row
+    /// above it (a note after the first of two clicks), so its next press is the same button's.</summary>
+    internal static string RowId(string key, int occurrence) => KeyId("##kemf.key.", key, occurrence);
+
+    private static string KeyId(string prefix, string key, int occurrence)
     {
         var safe = key.Replace("%", "%25", StringComparison.Ordinal).Replace("#", "%23", StringComparison.Ordinal);
-        return occurrence == 0 ? "##kemf.in." + safe : "##kemf.in." + safe + "." + occurrence;
+        return occurrence == 0 ? prefix + safe : prefix + safe + "." + occurrence;
     }
 
     /// <summary>UTF-8 buffer size for <see cref="UiDraw.TextBox"/>: enough for the current text plus room to edit, so multi-codepoint
@@ -898,6 +905,7 @@ internal sealed class EmfWindowView
         if (first < pinned && DetailBodyBox(x0, x1, y, flowBottom, k.Scale, out var cx0, out var cx1, out var ctop, out var cbot, out var pad))
         {
             _seenBoxKeys.Clear();
+            _seenRowKeys.Clear();
             var body = k.BeginBody("kemf.detail", cx0, cx1, ctop, cbot);
             float bx0 = body.X0 + pad, bx1 = body.X1;
             float lineX = bx0, lineY = body.Top + pad, lineH = 0;
@@ -910,6 +918,12 @@ internal sealed class EmfWindowView
                 float w = 0, h = 0;
                 var hasWidget = false;
                 var id = "##kemf.d" + i;
+                if (r.Key.Length > 0 && !r.Input)
+                {
+                    _seenRowKeys.TryGetValue(r.Key, out var nth);
+                    _seenRowKeys[r.Key] = nth + 1;
+                    id = RowId(r.Key, nth);
+                }
                 switch (r.Type)
                 {
                     case EmfWindowRow.Text_ when r.Input:
