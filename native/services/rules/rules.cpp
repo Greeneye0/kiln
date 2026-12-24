@@ -1861,6 +1861,9 @@ KilnResult set_native_told(KilnOwner layer_owner, KilnOwner note_owner, KilnEnti
     bool need_sync = false;
     {
         std::lock_guard pub(g_publish_mu);
+        // Re-check under the same lock on_owner_retiring takes (owner_retire.h) so a concurrent revoke never leaves a
+        // retired owner's layer published after revoke_owner runs.
+        if (layer_owner != 0 && kiln::retire::gone(layer_owner)) return KILN_ERR_REVOKED;
         if (!clearing && entity > kMaxPlayer && !can_hold_extra(entity)) return KILN_ERR_UNAVAILABLE;
         const KilnRulesPlayer snap =
             g_store.set_native(layer_owner, entity, clearing ? nullptr : &v, g_hooks.load(std::memory_order_relaxed), &before, &after);
