@@ -77,6 +77,10 @@ internal static unsafe class ShellScenes
         ["settings-details-large"] = new(1920, 1080, r => PlatesSettings.ManyScene(r, "workshop.topUpExistingStacks")) { UiScale = 1.5f },
         // ... and at the largest Kiln size and text scale (150 % and 140 %): the name and what it does never run into each other
         ["settings-details-max"] = new(1920, 1080, r => PlatesSettings.ManyScene(r, "workshop.topUpExistingStacks")) { UiScale = 1.5f, TextScale = 1.4f },
+        // a mod's settings in the player's language (its locales/de.json, Kiln's menu in German), one setting left untranslated;
+        // and at the largest Kiln size and text scale, where German's long words have the least room
+        ["settings-translated"] = new(1920, 1080, r => PlatesSettings.TranslatedScene(r)),
+        ["settings-translated-max"] = new(1920, 1080, r => PlatesSettings.TranslatedScene(r)) { UiScale = 1.5f, TextScale = 1.4f },
         // settings that hold items ([ItemPicker]): the form's rows, a list's page with what is chosen (one item of a mod that is
         // not here), a search over every item with a controller, a search in a category (four weapons of one name), a list with
         // nothing chosen, one item's page (it starts at the item), and the rows and the page at the largest sizes

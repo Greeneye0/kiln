@@ -159,6 +159,43 @@ public sealed class LootSettings
 
 A page you draw yourself has [`UiItemPicker`](modding/ui-kit.md) for choosing one item.
 
+## Settings in the player's language
+Since 1.0.0 the Settings form shows a mod's settings in the language of Kiln's menu when the mod's
+[locale files](modding/lifecycle.md#mod-texts-locales) have texts for them. The class and its `Config.Register` stay as they are:
+
+```json
+// locales/de.json
+{ "config": {
+    "enabled": { "name": "Automatisch aufheben", "description": "Hebt auf, was in deiner Nähe liegt." },
+    "mode": { "name": "Verhalten", "options": { "TakeAll": "Alles nehmen", "LeaveRest": "Rest liegen lassen" } },
+    "limits": {
+      "name": "Grenzen",
+      "yourLimit": { "name": "Deine Grenze", "description": "So viele von jedem Gegenstand behältst du." } } } }
+```
+
+| Key | What it is | Without it |
+|---|---|---|
+| `config.<path>.name` | a setting's name (`limits.yourLimit`: the path as in the config file, same case) | the key in words ("Your limit") |
+| `config.<path>.description` | what it does | its `[Comment]` |
+| `config.<path>.options.<Option>` | an enum's option, by its name in the code | the name in words ("Take all") |
+| `config.<section>.name` | the caption over a section's settings | the section's key in words |
+| `config.<file>/name` | the caption of one config of a mod that has several | the file's name in words |
+
+- **Which text:** the language of Kiln's menu (`KilnLanguage.Current`), then its main variety, then English, as for `Mod.Text`; then
+  the last column. A text left blank counts as missing. Every text is optional, so a half-done translation still works. While the
+  overlay cannot draw a language yet (`KilnLanguage.OverlayInEnglish`) the settings are English, as the rest of the menu.
+- **English too:** put the names and descriptions in `en.json` as well. Translators then see every text there is, and `kiln lint`
+  tells you what a translation lacks ([KL212](modding/lint.md#kl212-locale-key)). `en.json` can also name a setting better than its key does.
+- **Several configs:** `config.<path>` counts for each config of the mod that has the path. Where two share a path and mean
+  different things, put the file before it: `config.server/enabled.name`, `config.menus-client/enabled.name` (the file's name in
+  `kiln/config` without the mod's id and `.json`). In each language that one is asked first.
+- A setting called `name` inside a section that has a caption: write its keys with dots
+  (`"config.shop.name.name": "Name of the shop"`), because in the nested form the caption has that place.
+- An option with an `[ItemIcon]` item keeps the item's name in the player's language.
+- The form's search finds a setting by the words the player sees and, as before, by its key in the file.
+- Display only: the config file and its comments, the schema snapshot, the launcher's offline editor and the old config page
+  (`Ui.AddConfigPage` screens) stay as the code has them. An older Kiln ignores the texts, so no newer mod API is needed.
+
 ## Hints for server admins (`[Personal]`)
 Since 0.2.0-dev.32.37 (mod API 0.2.56) `[Personal("why")]` on an entry, a section or the config class says the setting
 is the player's own choice, such as one that only changes what that player sees:

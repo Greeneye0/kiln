@@ -98,8 +98,11 @@ internal static class SettingVisuals
     /// <summary>The visual and the choices of an enum entry: swatches when every option has a colour, else item slots when
     /// every option names an item Kiln knows (named by the item, in the player's language), else the plain choices (the
     /// drop-down. <paramref name="where"/> names the setting for the log ("Flame Altars (flame-altars): setting 'Tracked
-    /// offering' (flame-altars appearanceAndOfferings.trackedOffering)") when an item is not known; null logs nothing.</summary>
-    public static (SettingVisual Visual, SettingChoice[] Choices) Of(ConfigEntry e, Func<string>? where, Action<string>? warn = null)
+    /// offering' (flame-altars appearanceAndOfferings.trackedOffering)") when an item is not known; null logs nothing.
+    /// <paramref name="label"/>: an option's words (the mod's own, <see cref="SettingsWords.Option"/>); null: its name in
+    /// words.</summary>
+    public static (SettingVisual Visual, SettingChoice[] Choices) Of(ConfigEntry e, Func<string>? where, Action<string>? warn = null,
+        Func<string, string>? label = null)
     {
         IReadOnlyList<string> options = e.Options;
         IReadOnlyList<string?> colors = e.OptionColors, items = e.OptionItems;
@@ -108,7 +111,7 @@ internal static class SettingVisuals
 #pragma warning restore KILNX033
         var plain = new SettingChoice[options.Count];
         for (var i = 0; i < plain.Length; i++)
-            plain[i] = new SettingChoice(options[i], SettingsText.Humanize(options[i]))
+            plain[i] = new SettingChoice(options[i], label?.Invoke(options[i]) ?? SettingsText.Humanize(options[i]))
             {
 #pragma warning disable KILNX033
                 Preview = previews.Count == options.Count ? previews[i] : null,

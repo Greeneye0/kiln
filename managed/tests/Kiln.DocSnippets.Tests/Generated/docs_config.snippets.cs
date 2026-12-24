@@ -44,7 +44,7 @@ public sealed class LootSettings
 
 namespace DocSnippets.docs_config_4
 {
-#line 167 "docs/kiln/config.md"
+#line 204 "docs/kiln/config.md"
 public sealed class LookSettings
 {
     [Personal("only changes what you see")] public bool ShowSightRays { get; set; }
@@ -57,7 +57,7 @@ public sealed class LookSettings
 
 namespace DocSnippets.docs_config_5
 {
-#line 189 "docs/kiln/config.md"
+#line 226 "docs/kiln/config.md"
 public enum CameraMotion { Full, Calm, Off }
 
 public sealed class RidingSettings

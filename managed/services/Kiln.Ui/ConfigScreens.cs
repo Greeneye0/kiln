@@ -637,7 +637,7 @@ internal static class ConfigScreens
         Backend.Current.Log(0, failed.Count > 0 ? LogLevel.Warn : LogLevel.Info,
             $"ui: config {f.Id}: {ok} change(s) saved from the Kiln menu{(failed.Count > 0 ? "; refused: " + string.Join("; ", failed) : "")}");
         // the Settings page's refusal in words (its row says it too); "Apply"'s as before
-        if (live && first is { } no) Hud.Toast(SettingsText.Reason(no.Error, f.Id, no.Path, SettingsText.Humanize(no.Path)), ToastKind.Error, 5);
+        if (live && first is { } no) Hud.Toast(SettingsText.Reason(no.Error, f.Id, no.Path, SettingsWords.Of(f).Label(no.Path)), ToastKind.Error, 5);
         else if (failed.Count > 0) Hud.Toast($"{f.Id}: {failed[0]}", ToastKind.Error, 5);
         else if (live) return;  // the Settings page shows what was saved (and a restart it waits for) itself
         else if (edits.Any(x => f.Entries.FirstOrDefault(e => string.Equals(e.Path, x.Path, StringComparison.OrdinalIgnoreCase)) is { } e && WaitsForRestart(e)))

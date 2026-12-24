@@ -320,6 +320,8 @@ var l = Context.Locale;                                      // Languages, Keys,
 - **Translators:** `Context.Locale.Missing("de")` lists the keys English has and German lacks; `kiln lint` says the same
   ([KL212](lint.md#kl212-locale-key)). A translation can be late: its player reads English meanwhile.
 - A mod's items, talents and other block texts have their own per-language fields (`Texts`); this is for the strings your code shows.
+- **Settings:** keys under `config.` name and describe your config's settings in Kiln's Settings form, in the language of Kiln's menu
+  ([config.md](../config.md#settings-in-the-players-language)).
 
 | Other loader | Kiln |
 |---|---|
