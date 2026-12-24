@@ -1689,19 +1689,16 @@ void test_investigate_leash_clears_out_of_leash_suspicious_position() {
 void test_brains_stop_walker_clears_target_without_villager_bodies() {
     fresh();
     g.body_row = false;  // no villager combat bodies in this start (g_armed == 0)
+    enemy(20);
     pre();
-    auto& e = g.ents[20];
-    e.exists = true;
-    e.villager = false;
-    e.dyn_body = true;
-    e.enabled() = 1;
-    e.walking_active() = 1;
+    Entity& e = g.ents[20];
+    e.walking() = 1;
     e.set_target(10.0f, 20.0f, 30.0f);
     e.set_look(1.0f, 2.0f, 3.0f);
     brains_stop_walker(20);
-    CHECK(e.target_zero() && e.look_zero() && e.walking_active() == 1);
+    CHECK(e.target_zero() && e.look_zero() && e.walking() == 1);
     brains_stop_walker(20);  // idempotent when already zero
-    CHECK(e.target_zero() && e.look_zero() && e.walking_active() == 1);
+    CHECK(e.target_zero() && e.look_zero() && e.walking() == 1);
     stop_world();
 }
 
