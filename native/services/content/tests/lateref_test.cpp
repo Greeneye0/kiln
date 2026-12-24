@@ -1350,6 +1350,46 @@ void case_placeholder_hosted() {
     check(resolved(clone), "the server world writes it at its next due step");
 }
 
+// Missing content before a hosted world is read: the stand-ins are registered in the menu, ahead of the mods that load with
+// the world. One pass builds a stand-in made from such a mod's item, and a stand-in never holds a name against another item.
+void case_placeholder_ahead() {
+    boot();
+    worlds(true, true);
+    const auto define_one = [](const char* guid, const char* name, const char* base, bool stand_in) {
+        std::string def = std::string(R"({"guid":")") + guid + R"(","name":")" + name + R"(","base":")" + base + "\"";
+        if (stand_in) def += R"(,"placeholder":{"mod":"gone","item":"x"})";
+        std::string rep;
+        const bool ok = kc::nc_define(7, KILN_CONTENT_ITEMS, def + "}", false, "test", &rep) == KILN_OK;
+        if (!ok) std::printf("  define: %s\n", rep.c_str());
+        return ok;
+    };
+    const auto id_of_guid = [](const char* guid) {
+        uint8_t g[16];
+        kc::guid_parse(guid, g);
+        return kc::fnv1a(g, 16);
+    };
+    const char* addon = "a0000000-0000-4000-8000-000000000001";  // gone; made from the core mod's item
+    const char* old_core = "a0000000-0000-4000-8000-000000000002";  // gone; had the name the core mod's item has now
+    const char* core = "a0000000-0000-4000-8000-000000000003";  // a mod that loads with the world
+    const char* old_sword = "a0000000-0000-4000-8000-000000000004";  // gone; had a game item's name
+    check(define_one(addon, "Test_Addon", "Test_Core", true), "a stand-in made from an item that is not there yet");
+    check(define_one(old_core, "Test_Core", fake::kBase, true), "a stand-in with the name of that item");
+    check(define_one(old_sword, fake::kBase, fake::kBase, true), "a stand-in with a game item's name");
+    check(define_one(core, "Test_Core", fake::kBase, false), "the mod defines its item after them");
+    kc::sync_world(KILN_WORLD_SERVER, fake::server_world);
+    check(fake::server_reg.get(id_of_guid(addon)) != 0, "the stand-in made from the later item is in the registry after one pass");
+    check(fake::server_reg.get(id_of_guid(old_core)) != 0 && fake::server_reg.get(id_of_guid(core)) != 0,
+          "the stand-in and the mod's item of its name are both in");
+    check(fake::server_reg.get(id_of_guid(old_sword)) != 0, "the stand-in with a game item's name is in");
+    check(fake::logged("not registered in the") == 0, "nothing was refused");
+    kc::NameRec named{};
+    check(kc::resolve_item(kc::g_ws[KILN_WORLD_SERVER], "Test_Core", &named) && named.id == id_of_guid(core), "the name is the mod's item's");
+    check(kc::resolve_item(kc::g_ws[KILN_WORLD_SERVER], fake::kBase, &named) && named.id == fake::kBaseId, "the game item keeps its name");
+    check(kc::resolve_item(kc::g_ws[KILN_WORLD_SERVER], "Test_Addon", &named) && named.id == id_of_guid(addon),
+          "a name only a stand-in has still finds it");
+    check(kc::resolve_item(kc::g_ws[KILN_WORLD_SERVER], old_core, &named) && named.id == id_of_guid(old_core), "a stand-in answers to its GUID");
+}
+
 }  // namespace
 
 int main() {
@@ -1392,6 +1432,7 @@ int main() {
         {"a placeholder's held perk warning", &case_held_warning_placeholder},
         {"an item's held perk warning", &case_held_warning_item},
         {"placeholders in a hosted game", &case_placeholder_hosted},
+        {"stand-ins registered ahead of the mods", &case_placeholder_ahead},
     };
     std::string failed;
     for (const auto& [name, fn] : cases) {

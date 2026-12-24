@@ -1328,30 +1328,80 @@ void build_names(WorldState& ws) {
     ++ws.names_gen;
 }
 
+// The oldest item definition with that name (lower case) or GUID; store_mutex held. A stand-in (missing content) answers to
+// its GUID only: its name is that of an item that is gone, which a mod's item or the game's may have now. The one that has
+// the name and nothing else does is *stand_in.
+DefPtr item_def(const std::string& low, DefPtr* stand_in) {
+    DefPtr d;
+    if (const auto* v = g_index.named(KILN_CONTENT_ITEMS, low))
+        for (const DefPtr& x : *v) {
+            if (!x->placeholder) {
+                d = x;
+                break;
+            }
+            if (!*stand_in) *stand_in = x;
+        }
+    if (auto it = g_index.guid_text.find(low); it != g_index.guid_text.end() && (!d || it->second->at < d->at)) d = it->second;
+    return d;
+}
+
+// The item definitions, each after the one it is made from: a stand-in can be registered ahead of the mod that has its base
+// (Kiln.Content registers them before a hosted world's load), and one pass has to build both.
+std::vector<DefPtr> items_bases_first(const std::vector<DefPtr>& defs) {
+    std::lock_guard lock(store_mutex());
+    std::vector<DefPtr> out, chain;
+    std::unordered_set<const Def*> listed;
+    for (const DefPtr& first : defs) {
+        if (first->kind != KILN_CONTENT_ITEMS) continue;
+        chain.clear();
+        for (DefPtr d = first; d && listed.insert(d.get()).second;) {
+            chain.push_back(d);
+            const std::string low = lower(d->base);
+            DefPtr stand_in;
+            DefPtr base = item_def(low, &stand_in);
+            if (!base) base = stand_in;
+            if (!base && low.rfind("0x", 0) == 0)
+                if (const auto* v = g_index.with_id(KILN_CONTENT_ITEMS, static_cast<uint32_t>(std::strtoul(low.c_str() + 2, nullptr, 16))))
+                    base = v->front();
+            d = std::move(base);
+        }
+        out.insert(out.end(), chain.rbegin(), chain.rend());
+    }
+    return out;
+}
+
+// Whether only stand-ins have that item id.
+bool is_stand_in(uint32_t id) {
+    std::lock_guard lock(store_mutex());
+    const auto* v = g_index.with_id(KILN_CONTENT_ITEMS, id);
+    return v && std::all_of(v->begin(), v->end(), [](const DefPtr& d) { return d->placeholder; });
+}
+
 // An item selector -> id / GUID / ItemInfo in this world: a definition's name or GUID, a debug name, "0x" id, GUID.
 bool resolve_item(WorldState& ws, const std::string& sel, NameRec* out) {
     PhaseTimer pt(PH_RESOLVE_ITEM);
     uint8_t g[16];
+    const auto defined = [&](const Def& d) {
+        if (d.internal) return false;  // Kiln's own item (the null item): no selector reaches it
+        out->id = d.id;
+        std::memcpy(out->guid, d.guid, 16);
+        out->info = static_cast<uintptr_t>(map_get(ws.ireg + E.items_map, d.id));
+        return true;
+    };
+    DefPtr stand_in;
     {
-        // the oldest definition with that name or GUID
         std::lock_guard lock(store_mutex());
-        const std::string low = lower(sel);
-        DefPtr d;
-        if (const auto* v = g_index.named(KILN_CONTENT_ITEMS, low)) d = v->front();
-        if (auto it = g_index.guid_text.find(low); it != g_index.guid_text.end() && (!d || it->second->at < d->at)) d = it->second;
-        if (d) {
-            if (d->internal) return false;  // Kiln's own item (the null item): no selector reaches it
-            out->id = d->id;
-            std::memcpy(out->guid, d->guid, 16);
-            out->info = static_cast<uintptr_t>(map_get(ws.ireg + E.items_map, d->id));
-            return true;
-        }
+        if (const DefPtr d = item_def(lower(sel), &stand_in)) return defined(*d);
     }
     build_names(ws);
     if (auto it = ws.names.find(lower(sel)); it != ws.names.end()) {
         if (it->second.id == kNullItemId) return false;
         *out = it->second;
         return true;
+    }
+    if (stand_in) {
+        std::lock_guard lock(store_mutex());
+        return defined(*stand_in);
     }
     uint32_t id = 0;
     if (sel.size() == 36 && guid_parse(sel, g)) id = fnv1a(g, 16);
@@ -2347,9 +2397,8 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
     uint32_t added_items = 0, added_recipes = 0, listed = 0, unlisted = 0;
     // ---- items ----
     std::optional<PhaseTimer> items_timer(std::in_place, PH_SYNC_ITEMS);
-    for (const DefPtr& dp : defs) {
+    for (const DefPtr& dp : items_bases_first(defs)) {  // an internal definition (the null item) goes into every world's registry
         Def& d = *dp;
-        if (d.kind != KILN_CONTENT_ITEMS) continue;  // an internal definition (the null item) goes into every world's registry
         if (!d.lab_refuse.empty()) {
             fail_once(ws, kind, d, d.lab_refuse);
             continue;
@@ -2394,7 +2443,11 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
         auto had = ws.items.find(d.id);
         if (had != ws.items.end() && had->second == clone) continue;
         build_names(ws);
-        if (auto nm = ws.names.find(lower(d.name)); nm != ws.names.end() && nm->second.id != d.id) {
+        // Two items cannot answer to one name. A stand-in keeps saved stacks, which know it by its id: it goes in all the
+        // same and leaves the name where it is, and it gives the name up to any other item that comes after it.
+        const auto holder = ws.names.find(lower(d.name));
+        const bool taken = holder != ws.names.end() && holder->second.id != d.id;
+        if (taken && !d.placeholder && !is_stand_in(holder->second.id)) {
             fail_once(ws, kind, d, "the name " + d.name + " is a game item's");
             continue;
         }
@@ -2431,8 +2484,11 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
         d.error.clear();
         build_names(ws);
         if (!d.internal) {  // the null item is in no name map and no item list (resolve_item, world_items)
-            ws.names[lower(d.name)] = NameRec{d.id, {}, clone};
-            std::memcpy(ws.names[lower(d.name)].guid, d.guid, 16);
+            if (!(d.placeholder && taken)) {
+                NameRec& named = ws.names[lower(d.name)];
+                named = NameRec{d.id, {}, clone};
+                std::memcpy(named.guid, d.guid, 16);
+            }
             if (ws.all_gen == ws.names_gen++) {  // world_items() stays current: the new item at its end
                 ws.all.push_back(clone);
                 ws.all_gen = ws.names_gen;

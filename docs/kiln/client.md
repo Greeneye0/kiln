@@ -151,10 +151,10 @@ started the game: the Kiln Launcher, Steam's Play button, or a server's own star
 - **No copy is made by Kiln** when Kiln itself does not run: a vanilla start (the launcher backs up before one it makes), Kiln
   removed, or its `dinput8.dll` or `kiln/kiln-core.dll` gone. An idle start doesn't copy a world that was last saved without
   Kiln either: what mods had added is gone from it already.
-- **Worlds you host** (single-player and co-op): the check and the copy run there too, but they are not tested in a hosted
-  game yet. Until they are, back up a world yourself before you start it without one of its mods. In a hosted world the
-  game may read the chests before Kiln gives an item of a missing mod its stand-in, so Kiln counts such items too and copies
-  the world for them.
+- **Worlds you host** (single-player and co-op): the check and the copy run there too. Items of a missing mod stay in
+  chests and bags as "[Missing: ...]": before any world is loaded, Kiln reads what your worlds recorded and makes those
+  stand-ins. Should one not be there when the world has loaded, Kiln counts the item as missing and copies the world. None
+  of this is tested in a hosted game yet, so back up a world yourself before you start it without one of its mods.
 - **Not checked:** a world Kiln has no record of in this game folder (it was never saved with Kiln here, a second game folder
   plays the same Steam saves, or the saves were moved without `kiln/data`). A world saved without this Kiln since its last
   record is checked against that record only. kiln.log says so in both cases, and the world is not copied. Things a mod adds
