@@ -17,7 +17,7 @@ States a mod adds to the player's animation graph, each placed like a state of t
 
 ## blend
 
-Clips mixed by an input. An item may be a blend again, with an input of its own (known to work up to 4 deep; deeper blends warn).
+Clips mixed by an input. An item may be a blend again, with an input of its own (known to work up to 4 deep; 5 to 8 deep warn, more is refused: the poses of a blend stack up in a fixed store of the game that has no end check).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|

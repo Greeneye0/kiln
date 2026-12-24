@@ -427,28 +427,15 @@ class Refusals(Base):
         for feet, said in cases:
             self.assertIn(said, self.refused(graph_step(feet)), feet)
 
-    def test_more_than_256_leg_joints_warns_and_cooks(self):
-        # legs may share their top: 85 legs of three and one of two are 257 joints together; cooked as asked with a warning (game stops over 256)
-        table = [("root", None, (0.0, 0.0, 0.0), FLAT), ("body", "root", (0.0, 1.0, 0.0), DOWN)]
-        legs = []
-        for i in range(86):
-            a, b = f"a{i}", f"b{i}"
-            table.append((a, "body", (0.0, 0.6, 0.0), DOWN))
-            if i < 85:
-                table.append((b, a, (0.0, 0.2, 0.0), DOWN))
-                legs.append(["body", a, b])
-            else:
-                legs.append(["body", a])
-        out, rep = self.cook(graph_step({"legs": legs}), table=table, hung=True)
-        value, _ = self.graph(out)
-        self.assertTrue(rep["ok"])
-        self.assertEqual(value["numGenericFeetIKCount"], 86)
-        said = " ".join(rep["steps"][-1]["warnings"])
+    def test_the_legs_together_have_no_more_joints_than_the_game_holds(self):
+        # legs may share their top, so a small skeleton is enough: 85 legs of three and one of two are 257, and the game ends itself over 256
+        legs = [["body", f"a{i}", f"b{i}"] for i in range(85)]
+        said = self.refused(graph_step({"legs": legs + [["body", "c"]]}))
         for part in ("feet.legs", "257", "256"):
             self.assertIn(part, said)
-        # 256 legs still refused: numGenericFeetIKCount is u8 (Class 1)
-        too_many = [["body", f"a{i}"] for i in range(256)]
-        self.assertIn("byte", self.refused(graph_step({"legs": too_many})))
+        self.assertIn("the skeleton has no joint", self.refused(graph_step({"legs": legs})), "255 are none too many")
+        # and it counts the legs in a byte
+        self.assertIn("byte", self.refused(graph_step({"legs": [["body", f"a{i}"] for i in range(256)]})))
 
     def test_a_scale_in_a_leg_warns_and_cooks_where_the_legs_hang_in_the_model(self):
         # the solver does not know of scale: cooked as asked with a warning on an already-hung skeleton

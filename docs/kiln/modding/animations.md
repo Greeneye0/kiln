@@ -441,7 +441,7 @@ public static LayerBlock Legs { get; } = new()
 - **Errors (format / missing input):** at most 255 joints in a skeleton (u8 bone indices); a clip's joints must match its skeleton (by hierarchy hash); unknown clip or bone names in a blend or layer; pose stack overflow above 131,072 bytes on a graph with nested blends or a foot solver (fixed engine stack buffer without bounds check).
 - **Warnings (known to work, and what happens above it):**
   - **Float inputs:** an entity holds 16 float inputs and locomotion fills 12 on a moving creature, leaving 4 known to work (own inputs plus up to 2 for timed states). Above 4 the cook warns and writes the graph as asked; extra inputs may be dropped or read 0.
-  - **Clip compression error:** known to work within 2 degrees, 1 cm position, and 0.01 scale. Clips above that warn and still cook (`ok: true`), though joints may visibly drift.
+  - **Clip compression error:** known to work within 2 degrees, 1 cm position, and 0.01 scale. Clips above that warn and still cook (`ok: true`), though joints may visibly drift. A clip with a number that is not finite is an error.
 
 **Words.** A word an animation block does not know (`weigth`) stops the cook, which says the place and the words there are: the
 game would refuse the whole block and the mod would not load. In an installed copy it is a warning and the cook goes on. Since
@@ -474,7 +474,7 @@ the ground that is there. It goes in [`blocks/animations.json`](npc-blocks.md#an
 
 | Key | Meaning |
 |---|---|
-| `legs` | each leg's joints, from the one the solver starts with down to the foot. A leg of two has no knee and does not move. Up to 255 legs (u8 count). Known to work up to 256 joints in all of them together (a top joint that legs share counts for each); above 256 the cook warns and writes the graph, though the game copies leg joints into a 256-slot list and stops itself on more |
+| `legs` | each leg's joints, from the one the solver starts with down to the foot. A leg of two has no knee and does not move. Up to 255 legs, and 256 joints in all of them together (a top joint that legs share counts for each): the game copies them into a list of 256 and ends itself with more, so the cook refuses that |
 | `along` | joints that hang on a leg's joint and go where it goes, such as a sole: `{ "joint": "the one it hangs on" }`. For a rig whose legs the cook makes |
 | `off` | states in which the solver rests, by your names or the engine's |
 | `strength` | a number of yours, 0 to 1, that sets how much of the solver shows |
@@ -850,7 +850,7 @@ and guard are states of its own, with their clips written by a script):
 | the state's name (the key) | 1 to 64 characters, no `/`, upper and lower case differ, unique in the mod |
 | `clip` | a clip of your mod's cook, by its key in the recipe's [clips](#clips) step; or a clip's GUID written out (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`), one that the game or another mod serves |
 | `like` | the game's state yours is placed like (its **neighbour**): its name, or `Machine/State` when several machines have a state of that name |
-| `blend` | a pose only, instead of `clip`: clips mixed by numbers your mod sets while the pose runs ([a pose that follows numbers](../services/playeranim.md#a-pose-that-follows-numbers)). Known to work up to 4 deep (the game's own graphs go 3 deep); deeper blends warn and still merge (stacking more poses against the 131,072-byte pose stack). Since 0.2.0-dev.33.28 |
+| `blend` | a pose only, instead of `clip`: clips mixed by numbers your mod sets while the pose runs ([a pose that follows numbers](../services/playeranim.md#a-pose-that-follows-numbers)). Known to work up to 4 deep (the game's own graphs go 3 deep); 5 to 8 deep warn and still merge. Deeper than 8 the state is refused: every mod's poses share the player's one graph, each blend inside a blend stacks one pose more in the game's 131,072 bytes, and the game does not check the end. Since 0.2.0-dev.33.28 |
 | `blendIn` | seconds to blend into your state, 0 or more (known to work from 0 to 5; longer blends warn and still merge). Default: the neighbour's |
 | `kind` | Set to `"pose"` for a whole-body pose that plays until your mod ends it. Use a supported full-body neighbour in `SM_Main` for `like`, such as `Parry_FullBody`. Omit `kind` for ordinary states. |
 | `loop` | A pose defaults to `true`. With `false` it plays once and holds its last frame ([a pose that plays once](../services/playeranim.md#a-pose-that-plays-once)), since 0.2.0-dev.33.28. Other states default to the clip's own loop flag. |

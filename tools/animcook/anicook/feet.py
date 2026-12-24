@@ -87,8 +87,11 @@ def read(spec):
                 raise FeetError(f"feet.legs[{i}]: {j!r} is in feet.legs[{i if seen is None else seen}] already: below its top a joint belongs to one leg")
             (below if k else top)[j] = i
     if len(legs) > 255:
-        # Class 1: numGenericFeetIKCount is u8.
         raise FeetError(f"feet.legs: {len(legs)} legs, the game counts them in a byte")
+    total = sum(map(len, legs))
+    if total > MOST_JOINTS:
+        raise FeetError(f"feet.legs: the legs have {total} joints together, a joint at the top of several counted for each: the game has room for "
+                        f"{MOST_JOINTS} and ends itself with more")
     in_leg = dict(top, **below)
     along = spec.get("along", {})
     if not isinstance(along, dict):
@@ -173,7 +176,7 @@ def legs_of(feet, sk):
                                 "the root that order is the order of the root's children in the file. Order the bones so in the model")
         for p in dict.fromkeys(want.values()):
             if max(abs(x - 1) for x in sk.rest[p][2]) > 1e-4:
-                # Class 5: _seen_from assumes unit-scale parent bones when re-parenting a flat-root skeleton.
+                # _seen_from reads a bone from its parent without a scale
                 raise FeetError(f"feet: {sk.names[p]!r} has a scale of its own ({tuple(round(x, 4) for x in sk.rest[p][2])}): a joint that others "
                                 "hang on has none. Apply the scale in the model")
         # every joint but the root is read from the one it hangs on; those that stay on the root keep their places
@@ -278,10 +281,6 @@ def add(comp, value, feet, strength):
     """The solver behind the finished graph. `value`: the graph without it; `strength`: the id of the number that sets it, or None.
     -> the sidecar's {solver, count}."""
     n, skeleton = comp.n, comp.skeleton
-    total = sum(map(len, feet["legs"]))
-    if total > MOST_JOINTS:
-        comp.warnings.append(f"graph {comp.name}: feet.legs: the legs have {total} joints together, a joint at the top of several counted for each: "
-                             f"cooked as asked, but known to work up to {MOST_JOINTS} (the game copies them into a {MOST_JOINTS}-slot list and stops itself on more)")
     if skeleton.source != "game":  # a game creature's bones are the game's
         bone_sk = (legs_of(feet, skeleton) or skeleton) if comp.make_legs else skeleton
         for w in check_bones(feet, bone_sk):

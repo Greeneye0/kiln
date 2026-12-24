@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -1195,6 +1196,17 @@ class RecipeRun(Base):
         self.assertTrue(clips_rep["ok"])
         warned = [c for c in clips_rep["clips"] if any("compression error above known-to-work bounds" in w for w in c.get("warnings", []))]
         self.assertTrue(warned, clips_rep)
+
+    def test_a_clip_whose_error_is_not_a_number_is_refused(self):
+        real = R.C.make_clip
+
+        def broken(*a, **k):
+            raw, info, rm, lv = real(*a, **k)
+            info["errors"]["position"] = float("nan")
+            return raw, info, rm, lv
+        with mock.patch.dict(os.environ, KILN_COOK_JOBS="1"), mock.patch.object(R.C, "make_clip", broken), self.assertRaises(R.RecipeError) as e:
+            R.Run(self.r, TYPES).run(update_manifest=True)
+        self.assertIn("a number that is not finite", str(e.exception))
 
     def test_clips_must_fit_the_skeleton(self):
         doc, blob = make_golem.build()

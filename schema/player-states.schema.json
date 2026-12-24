@@ -85,7 +85,7 @@
     },
     "blend": {
       "type": "object",
-      "description": "Clips mixed by an input. An item may be a blend again, with an input of its own (known to work up to 4 deep; deeper blends warn).",
+      "description": "Clips mixed by an input. An item may be a blend again, with an input of its own (known to work up to 4 deep; 5 to 8 deep warn, more is refused: the poses of a blend stack up in a fixed store of the game that has no end check).",
       "required": ["input", "clips"],
       "additionalProperties": false,
       "properties": {

@@ -21,6 +21,7 @@ assets/cooked folder or a folder in it; another place is refused: out_dir); next
 import functools
 import hashlib
 import json
+import math
 from pathlib import Path
 
 from cook import pool  # tools/modelcook
@@ -296,7 +297,6 @@ class Run:
                 raise RecipeError(f"{st['gltf']} does not fit skeleton {st['skeleton']}: " + "; ".join(problems[:6]) + hint)
         sources = self.__dict__.setdefault("clip_sources", {})  # clips this recipe made, as sources of a later "from"
         results = []
-        ok = True
         farm, at = self.side_by_side(st, doc, sk, rt)
         total = sum(len(s["clips"]) for _, s in own_steps(self.doc) if s["op"] == "clips")
         for name, c in st["clips"].items():
@@ -348,6 +348,8 @@ class Run:
                 self.neutral_siblings(name, guid, mode, rm is not None, bool(seq_values), info)
             e = info["errors"]
             limit = {"rotationDeg": 2.0, "position": 0.01, "scale": 0.01}
+            if not all(math.isfinite(e[k]) for k in limit):
+                raise RecipeError(f"clip {name}: its animation holds a number that is not finite")
             over = [f"{k} {e[k]:.4g} > {limit[k]:g}" for k in limit if e[k] > limit[k]]
             if over:
                 info.setdefault("warnings", []).append(
@@ -362,7 +364,7 @@ class Run:
                 self.clips[name]["groundSlots"] = sorted({str(e.get("slot", "Root")) for e in events if "ground" in e})
             sources[name] = functools.partial(made_source, name, raw, sk, rm, seq_values)  # decoded if a later "from" names it
             results.append(dict(info, name=name, guid=guid, mode=mode, ok=True))
-        out = {"op": "clips", "gltf": st.get("gltf"), "skeleton": sk.guid, "clips": results, "ok": ok}
+        out = {"op": "clips", "gltf": st.get("gltf"), "skeleton": sk.guid, "clips": results, "ok": True}
         if rt is not None:
             out["retarget"] = rt.report()
         return out

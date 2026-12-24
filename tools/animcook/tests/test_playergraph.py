@@ -874,6 +874,17 @@ class BlendedPoses(Base):
         self.assertEqual(deep_st["status"], "live")
         self.assertTrue(any("nested more than 4 deep" in w for w in deep_st.get("warnings", [])), deep_st)
 
+    def test_a_blend_too_deep_for_the_pose_stack_is_refused(self):
+        def nest(n):
+            b = {"input": "side", "clips": {"-1": "x", "1": "z"}}
+            for _ in range(n - 1):
+                b = {"input": "side", "clips": {"0": {"blend": b}, "1": "x"}}
+            return dict(self.SWAY, blend=b)
+        v, rep = self.merged({"eight": nest(8), "nine": nest(9)})
+        self.assertEqual(self.status(rep, "eight")["status"], "live")
+        self.refused(rep, "nine", "blends go 8 deep at most")
+        self.assertIsNotNone(self.node(v, "m", "eight", "blend"))
+
     def test_a_field_the_game_renamed_refuses_the_blends_only(self):
         dump = json.loads(json.dumps(TYPES.dump))
         for t in dump["types"]:
