@@ -313,7 +313,7 @@ class GameSkeletonTests(FigureBase):
         p = self.dir / "turned.gltf"
         mesh.write_gltf(tri, p, skeleton=sk)
         back = gltf.read(p)
-        S.bind(back, S.Target.from_game(v, SKELETON))  # raises if the export's rest pose isn't the bind pose
+        self.assertEqual(S.bind(back, S.Target.from_game(v, SKELETON)), [])  # warns if the export's rest pose differs from the bind pose
         self.assertEqual(back["primitives"][0]["influences"][0], [(hand, 255)])
         self.assertLess(D.max_distance([back["primitives"][0]["positions"]], [club["positions"]]), 1e-5)
 
@@ -397,8 +397,8 @@ class LimitTests(FigureBase):
         with self.assertRaisesRegex(S.SkinError, "don't agree on the bind pose.*Apply the pose as rest"):
             self.bind(self.variant(edit))
 
-    def test_rest_pose_must_match_the_skeleton(self):
-        """The mesh is fine by itself, its armature isn't the skeleton's: the leg is 5 cm off."""
+    def test_rest_pose_mismatch_warns_and_binds(self):
+        """The mesh is fine by itself, its armature isn't the skeleton's: the leg is 5 cm off; bind warns and still writes."""
         target = self.target()
         def edit(doc, blob):
             for n in doc["nodes"]:
@@ -410,8 +410,11 @@ class LimitTests(FigureBase):
             v = list(struct.unpack_from("<16f", blob, o + 64 * i))
             v[13] += 0.05
             struct.pack_into("<16f", blob, o + 64 * i, *v)
-        with self.assertRaisesRegex(S.SkinError, "1 joints are not where skeleton.*shin_r"):
-            S.bind(gltf.read(self.variant(edit)), target)
+        d = gltf.read(self.variant(edit))
+        w = S.bind(d, target)
+        self.assertEqual(len(w), 1)
+        self.assertRegex(w[0], "1 joints are not where skeleton.*shin_r")
+        self.assertTrue(d["primitives"][0]["influences"])
 
     def test_rigid_mesh_with_no_joint_above(self):
         def edit(doc, blob):

@@ -26,6 +26,12 @@ internal sealed class BlockContext(ModBlocks mod, string block)
     /// and what the value does.</summary>
     public void Tolerate(string field, string problem) => Tolerated.Add((field, problem));
 
+    /// <summary>Values outside what is known to work: the block loads as asked, and says so once per mod when committed.</summary>
+    public List<(string Field, string Note)> Warnings { get; } = new();
+
+    /// <summary>Notes a value outside what is known to work; the block loads as asked.</summary>
+    public void Warn(string field, string note) => Warnings.Add((field, note));
+
     public EffectBlock Effect(EffectRef r, string path)
     {
         if (r.Name == null) return r.Inline!;
@@ -199,6 +205,24 @@ internal static partial class Compiler
             low.Tolerated.AddRange(ctx.Tolerated);
             var notes = ctx.Tolerated.ToList();
             low.AfterCommit(() => BlockCompat.Warn(mod, label, notes));
+        }
+        if (ctx.Warnings.Count > 0)
+        {
+            var notes = ctx.Warnings.ToList();
+            low.AfterCommit(() =>
+            {
+                foreach (var (field, note) in notes)
+                {
+                    var text = $"{label}, {field}: {note}";
+                    lock (mod.Warnings)
+                    {
+                        if (mod.Warnings.Contains(text)) continue;
+                        mod.Warnings.Add(text);
+                    }
+                    mod.ReportDirty = true;
+                    BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod.Id}: {text}");
+                }
+            });
         }
         return (handle, low, label);
     }

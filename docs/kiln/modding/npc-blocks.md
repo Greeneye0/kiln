@@ -285,11 +285,11 @@ new BodyBlock
   from blocks/*.json or `assets/physics.json`, with the same values. A body without `Cloth` and `Chains` asks nothing (its model may have cloth from
   physics.json).
 - **One place per model.** A model's physics come from one body or from physics.json, never both.
-- **Scale 1.** A body with cloth or chains keeps `Scale` unset or 1 (the game scales the cloth's colliders by the model's own size).
+- **Scale 1 (known to work).** A body with cloth or chains is known to work with `Scale` unset or 1; other scales warn and load as asked (the game scales cloth colliders by the model's own size, not by body scale).
 - **On, not yet confirmed in a game** (since 0.2.0-dev.31): the cook writes them with no switch; guided check `16e-cc16e` is still open. Should a
   release hold the cook features again, the cook writes them only with `"experimental": ["modelcook.cloth"]` (and `"modelcook.chains2"`) in
   `assets/cook.json`, and a mod with such a body logs one warning (`Blocks.Warnings`) while the game reports the row held.
-- **Chains need the body's own skeleton**, and no clip of it may animate a swinging joint; a cloth vertex may not be weighted to one.
+- **Chains need the body's own skeleton**; clips animating a swinging joint, cloth vertices weighted to a swinging joint, and tuning values outside the known-to-work ranges warn and cook as asked.
 - A game NPC body keeps its own physics (`Cloth` and `Chains` are refused there: "a game body has its own").
   Authored roster bodies have a separate [boot-publication contract](#authored-roster-bodies-and-motions); authoring
   cloth or chains is not evidence that the roster body can yet be built or rendered.

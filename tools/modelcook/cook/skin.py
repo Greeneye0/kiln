@@ -186,6 +186,7 @@ def _bind_matrix(doc, prim, where):
     worst = max(slots, key=lambda s: _diff(ms[s], first))
     d = _diff(ms[worst], first)
     if d > BIND_TOLERANCE:
+        # Class 1/2: keen::RenderModel has no per-joint inverse bind matrix, so conflicting world[j] * ibm[j] does not say which single mesh transform to bake.
         raise SkinError(f"{where}: joints {doc['node_names'][skin['joints'][slots[0]]]!r} and {doc['node_names'][skin['joints'][worst]]!r} don't agree on the bind pose, by {d:.3f}: "
                         "the armature isn't at its rest pose in this file. Apply the pose as rest pose, or export at rest")
     return first
@@ -262,7 +263,7 @@ def bind(doc, target):
         elif worst > DROPPED_WEIGHT_WARN:
             warnings.append(f"{where}: {over} vertices have more than {MAX_INFLUENCES} influences; keeping the heaviest {MAX_INFLUENCES} loses up to {worst:.1%} of a vertex's weight")
         p["influences"] = out
-    _check_rest(doc, target, rest)
+    warnings += _check_rest(doc, target, rest)
     return warnings
 
 
@@ -309,17 +310,19 @@ def morph_names(lods):
 
 
 def _check_rest(doc, target, rest):
-    """The file's rest pose has to be the skeleton's bind pose: the game poses the mesh from there, so a difference moves every vertex by it."""
+    """The game poses a skinned mesh from the skeleton's bind pose, so a difference moves every vertex by it: warn, do not refuse."""
     off = []
     for j, node in rest.items():
         d = _diff(_mirror(doc["world"][node]), target.bind[j])
         if d > BIND_TOLERANCE:
             off.append((d, j, node))
-    if off:
-        off.sort(reverse=True)
-        names = ", ".join(f"{doc['node_names'][n]} ({d:.3f})" for d, _, n in off[:5])
-        raise SkinError(f"{doc['file']}: {len(off)} joints are not where skeleton {target.guid} ({target.source}) has them. Largest difference first: {names}. "
-                        "The mesh has to be bound to that skeleton's pose. On one of the game's skeletons, start from an export of it (tools/kfc: model GUID --gltf F --skin)")
+    if not off:
+        return []
+    off.sort(reverse=True)
+    names = ", ".join(f"{doc['node_names'][n]} ({d:.3f})" for d, _, n in off[:5])
+    return [f"{doc['file']}: {len(off)} joints are not where skeleton {target.guid} ({target.source}) has them (largest difference first: {names}): "
+            "cooked as given, but the game poses the mesh from that skeleton's bind pose, so vertices shift by the difference "
+            f"(known to work within {BIND_TOLERANCE:g}). On one of the game's skeletons, start from an export of it (tools/kfc: model GUID --gltf F --skin)"]
 
 
 def check_limits(lods, pixel_sizes, materials, skinned=False):
