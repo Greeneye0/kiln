@@ -17,7 +17,7 @@ States a mod adds to the player's animation graph, each placed like a state of t
 
 ## blend
 
-Clips mixed by an input. An item may be a blend again, with an input of its own, four deep at most.
+Clips mixed by an input. An item may be a blend again, with an input of its own (known to work up to 4 deep; deeper blends warn).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
@@ -31,7 +31,7 @@ Clips mixed by an input. An item may be a blend again, with an input of its own,
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `blend` | [blend](#blend) |  | Instead of clip, on a pose: clips mixed by a number that the mod sets while the pose runs (PlayerAnimStates.SetPoseInput). Two numbers of the mod's own at most. Since 0.2.0-dev.33.28. |
-| `blendIn` | number |  | Seconds to blend into the state (its global transition and retriggerBlendDuration). Default: the neighbour's. min 0 max 5 |
+| `blendIn` | number |  | Seconds to blend into the state (its global transition and retriggerBlendDuration). Default: the neighbour's. Known to work from 0 to 5; longer blends warn. min 0 |
 | `clip` | string |  | A clip name of this mod's cook (GUID derive(mod, "clip", name)), or a GUID written out (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx: a clip the game or another mod serves). It has to be served, and made for the player's skeleton. min length 1 |
 | `kind` | `"pose"` |  | A whole-body pose; like must name a supported state in SM_Main. |
 | `like` | string | yes | The neighbour: a state of the player's graph by its debug name, or Machine/State when several machines have the name. Entered by state id: any state of SM_Attack_Unarmed_FullBody, SM_Attack_Sword_Shield_FullBody, SM_Attack_Hammer_FullBody, SM_Attack_Greatsword_FullBody, SM_Attack_Dual_Daggers_FullBody, SM_Jump_Attack_FullBody, SM_Attack_Staff_FullBody, SM_Attack_Wand_FullBody; in SM_Main Block_FullBody, Parry_FullBody, DodgeRoll_FullBody, Dodge_Attack_FullBody, Sneak_Attack_FullBody, Attack_Skill_Kick_FullBody (a sequence enters such a state with SetAnimationEvent). Entered by overlay: a state of SM_Staff_Overlay, SM_Wand_Overlay, SM_Ground_Bow_Overlay, SM_Air_Bow_Overlay, SM_Ranged_Attack_Additive that an overlay of its own enters, not their DoNothing (a sequence enters such a state with SetAnimationOverlayEvent, overlayName = the state's GUID). A block pose of your own is like Block_FullBody. |

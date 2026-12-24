@@ -15,7 +15,7 @@ One effect. It needs particles, a light, or both.
 | `cullDistance` | number or [positiveRange](#positiverange) |  | Metres. Beyond this nothing is simulated or drawn. A number is the far distance; [near, far] gives both. Default [50, 75]. |
 | `gameSpriteModule` | boolean |  | A diagnostic: draw the particles with one of the game's own sprite modules, to tell a problem in the data from one in Kiln's module. It takes the first colour and size, the texture and the mesh; the rest is baked into that module. |
 | `light` | [light](#light) |  |  |
-| `particles` | array of [particle](#particle) |  | What spawns and how it looks. At most 27 with a light, 27 without (each takes two of a VFX's 55 entries). max items 27 |
+| `particles` | array of [particle](#particle) |  | What spawns and how it looks. Each particle takes two entries and a light takes one; warns above the game's largest of 55 entries, and parameter data must still fit in 64 KiB. |
 | `sound` | string |  | A sound's name. Not played yet: counted in the budget of 10 new sounds in VFX. min length 1 |
 | `was` | string |  | The block's old name: the id stays the old one, so nothing that names this effect notices the rename. min length 1 |
 
@@ -53,7 +53,7 @@ One point light for the life of the effect.
 | `color` | [colour](#colour) |  | sRGB. Default white. |
 | `fadeIn` | number |  | Seconds. min 0 |
 | `fadeOut` | number |  | Seconds, at the end of the lifetime or after the effect stops. min 0 |
-| `flicker` | number |  | min 0 max 1 |
+| `flicker` | number |  | Flicker depth. Warns above 1. min 0 |
 | `fog` | number |  | 0 to 1: how much the light lights the game's volumetric fog. Default 1 (as every game light); 0: no glow in fog or mist. Surfaces are lit the same. Needs Kiln's fog patch, which is on by default. min 0 max 1 |
 | `lifetime` | number |  | Seconds. Default 0: until the effect is stopped. min 0 |
 | `offset` | [vec3](#vec3) |  | Metres, in the effect's space. |
@@ -78,14 +78,14 @@ A surface on the game's own shaders. Everything has a default: a material with n
 | `normal` | [materialPng](#materialpng) or object |  | A tangent-space normal map, green up as in glTF and Blender. |
 | `occlusion` | [materialPng](#materialpng) |  | Linear, in R. |
 | `params` | [materialPng](#materialpng) |  | The game's own layout, linear: R metallic, G roughness, B occlusion, A reflectance if reflectance says "params". |
-| `reflectance` | [unit](#unit) or `"params"` |  | Non-metal specular, a number. "params" reads it from the alpha of the params map. Default 0.503, what nearly all of the game's materials use. |
+| `reflectance` | number or `"params"` |  | Non-metal specular, a number (warns above 1). "params" reads it from the alpha of the params map. Default 0.503, what nearly all of the game's materials use. |
 | `replaces` | string |  | The GUID of one of the game's materials: this block draws in its place on every model that uses it (items, props, creatures). Keep its kind: the models carry the original's cutout and double-sided flags. Client-side only; a mod that only replaces may be side client. It belongs to this mod: unloading the mod takes it off (the game draws its own again from the next start); with two mods replacing one material the first in the load order draws. |
 | `roughness` | [unit](#unit) |  | The value without a map, a factor with one. Default by kind, 0.7 for opaque. |
 | `shader` | string |  | Reserved for surface shaders, which aren't built yet: Kiln refuses a material that names one. min length 1 |
 | `shadows` | boolean |  | Casts a shadow. Default true. |
 | `snow` | boolean |  | Takes snow. Default true. |
 | `tint` | [colour](#colour) |  | sRGB. Multiplies the albedo; without one it is the colour. Built into the texture: the game's block has no tint of its own. |
-| `translucent` | [unit](#unit) |  | How much light comes through from behind. Default 0, 1 for kind foliage. |
+| `translucent` | number |  | How much light comes through from behind. Default 0, 1 for kind foliage. Warns above 1. min 0 |
 | `uvScale` | number or array of number |  | Repeats of every map: a number, or [u, v]. Default 1. |
 | `vertexColor` | boolean |  | Multiply the albedo by the model's vertex colour. |
 | `was` | string |  | The block's old name: the id stays the old one, so a model that names it doesn't notice the rename. min length 1 |
@@ -93,7 +93,7 @@ A surface on the game's own shaders. Everything has a default: a material with n
 
 ## materialPng
 
-Relative to your mod's folder. A power of two on both sides, 4 to 4096. Pattern `\.[pP][nN][gG]$`. A file that must exist.
+Relative to your mod's folder. A power of two on both sides, 4 to 16384 (warns above 4096). Pattern `\.[pP][nN][gG]$`. A file that must exist.
 
 Type: string
 
@@ -120,7 +120,7 @@ A particle emitter. It needs a burst or a rate.
 | `alignAxis` | [vec3](#vec3) |  | With align across: the direction the quad stands across, in the effect's space. Without it: the way the particle moves, or the effect's forward while it doesn't move. Since 0.2.0-dev.33.28. |
 | `alpha` | [unitCurve](#unitcurve) |  | 0 to 1 over the particle's life. Default 1. |
 | `blend` | `"alpha"` \| `"additive"` |  | Default alpha. |
-| `burst` | integer |  | Particles at the start, and at each loop. min 0 max 65535 |
+| `burst` | integer |  | Particles at the start, and at each loop. Warns above 65535. min 0 |
 | `color` | [gradient](#gradient) |  | sRGB over the particle's life. Default white. |
 | `delay` | number |  | Seconds before the first spawn. min 0 |
 | `depthFade` | number |  | Metres of soft fade against the scene. min 0 |
@@ -136,7 +136,7 @@ A particle emitter. It needs a burst or a rate.
 | `lit` | boolean |  | Take ambient and sun light through the fog volume. Default false. |
 | `loop` | boolean |  | Start again after the duration, which must be above 0. |
 | `material` | [name](#name) |  | A material of this mod: its albedo as the texture, its tint in the colour, and lit, as far as the particle says nothing itself. A sprite draws with the game's transparent shaders, so the rest of a material doesn't apply. |
-| `maxCount` | integer |  | Particles alive at once. Derived when left out. The game reads it on the CPU, where the shaders can't enforce it, so it stops at 4096. min 1 max 4096 |
+| `maxCount` | integer |  | Particles alive at once. Derived when left out (held to 4096 unless set explicitly). Explicit values above 4096 warn. min 1 |
 | `mesh` | `"quad"` \| `"quad-xz"` |  | quad faces the camera; quad-xz lies flat. Default quad. |
 | `model` | string |  | Draw a game model instead of a quad: Kiln.GameModelRef's key, an item (item:0x1234abcd, the model the game draws for it) or a template by name (prop:Prop_Lantern_01). The game's own materials draw it, so texture, sampler, flipbook, mesh, material, shader, blend, lit, faceCamera, align, stretch, depthFade and emissive are refused with it. Rigid models only. Kiln learns the model while a world runs: a model it has not seen yet draws from the next start. |
 | `orbit` | object |  | With model: the model circles where the particle is, without turning. The circle starts at the effect's +x made perpendicular to the axis (+z when the axis is x). |
@@ -151,8 +151,8 @@ A particle emitter. It needs a burst or a rate.
 | `spin` | [value](#value) |  | Degrees per second: a number or [min, max]. |
 | `spinAxis` | [vec3](#vec3) |  | The axis spin and roll turn the particle about, in the effect's space (right-hand rule: a positive angle about [0, 1, 0] turns +x towards -z). With model: default [0, 1, 0]. Since 0.2.0-dev.33.28 also for a quad that doesn't face the camera (mesh quad-xz, or faceCamera false): [0, 1, 0] turns a circle on the ground like a wheel; without it such a quad turns about its own z, as before. A camera-facing quad refuses it. |
 | `spread` | `"up"` \| `"sphere"` \| `"outward"` or object |  | Direction at spawn, around the effect's up. outward: away from the centre of the shape. Default up. |
-| `stretch` | number |  | With align velocity: extra length in metres per metre per second of speed. min 0 max 100 |
-| `texture` | [png](#png) or object |  | A PNG in your mod, power of two on both sides, 4 to 2048. Without one (and without a material, flipbook, shader or mesh) the particle is the game's soft round glow (since 0.2.0-dev.32.37; before, a white square). |
+| `stretch` | number |  | With align velocity: extra length in metres per metre per second of speed. Warns above 100. min 0 |
+| `texture` | [png](#png) or object |  | A PNG in your mod, power of two on both sides, 4 to 16384 (warns above 2048). Without one (and without a material, flipbook, shader or mesh) the particle is the game's soft round glow (since 0.2.0-dev.32.37; before, a white square). |
 
 ## png
 
