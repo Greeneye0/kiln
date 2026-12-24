@@ -17,15 +17,16 @@ internal static class WorldRecords
     /// <summary>How many manifests of a world are tried before its value counts as unreadable.</summary>
     private const int Tries = 6;
 
-    /// <summary>The value of <paramref name="key"/> in <paramref name="scope"/> of every world in the data folder. A world
+    /// <summary>The folder with every world's Kiln data; null: there is none.</summary>
+    internal static string? Folder() => SavesNative.GetPath(SavesNative.PathData) is { } root && Directory.Exists(root) ? root : null;
+
+    /// <summary>The value of <paramref name="key"/> in <paramref name="scope"/> of every world in <see cref="Folder"/>, on any thread. A world
     /// gives up to two: of its most recently written manifest and of its highest revision (they differ after a
     /// rollback), so a reader that unites them misses nothing either of the two knows.</summary>
     /// <param name="warn">One line per world that cannot be read.</param>
-    internal static List<Found> Read(string scope, string key, Action<string> warn)
+    internal static List<Found> Read(string root, string scope, string key, Action<string> warn)
     {
         var found = new List<Found>();
-        var root = SavesNative.GetPath(SavesNative.PathData);
-        if (root == null || !Directory.Exists(root)) return found;
         List<string> worlds;
         try
         {
@@ -68,11 +69,11 @@ internal static class WorldRecords
             {
                 try
                 {
-                    var man = WorldStore.ReadManifest(File.ReadAllBytes(name.Path), name, world);
+                    var man = WorldStore.ReadManifest(Bytes(name.Path), name, world);
                     if (man["bundles"]![scope] is not { } entry) break;  // this world never had the bundle
                     var sha = WorldStore.BlobHash(scope, entry);
                     if (read.Contains(sha)) break;
-                    var doc = WorldStore.ReadBlob(scope, entry, File.ReadAllBytes(WorldStore.BlobPath(dir, sha)));
+                    var doc = WorldStore.ReadBlob(scope, entry, Bytes(WorldStore.BlobPath(dir, sha)));
                     read.Add(sha);
                     if (doc["keys"]?[key] is JsonObject value) found.Add(new Found(world, value.ToJsonString()));
                     break;
@@ -84,5 +85,15 @@ internal static class WorldRecords
             }
         }
         if (read.Count == 0 && failed.Length > 0) warn($"world {world}: its Kiln data cannot be read: {failed}");
+    }
+
+    /// <summary>A file's bytes, with everything shared: whoever renames, replaces or deletes it meanwhile (a save, the launcher)
+    /// is not in its way. What was read half is caught by the checks of the store's own readers.</summary>
+    private static byte[] Bytes(string path)
+    {
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var bytes = new byte[file.Length];
+        file.ReadExactly(bytes);
+        return bytes;
     }
 }

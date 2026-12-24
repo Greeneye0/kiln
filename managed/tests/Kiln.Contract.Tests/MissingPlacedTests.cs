@@ -60,6 +60,8 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     // what Kiln defined in this process (stand-ins, a server's definitions) and the world's state at that moment:
     // 0 no world (a client's menu), 1 the world comes up, 2 the game has loaded it
     private static readonly List<(Guid Guid, uint State, JsonObject Json)> Defined = [];
+    private static readonly List<ulong> DefinedBy = [];  // the owner of each
+    private static readonly HashSet<Guid> Orphans = [];  // their owner has let go of them
     private static string _standInState = "registered";  // "error": the world's registry did not take the stand-ins
     private readonly bool _modsLoaded = Lifecycle.ModsLoaded;
     private static ulong _definitionsRevision;
@@ -175,6 +177,8 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         MissingContent.ResetForTests();
         SavesRuntime.EndSession();
         Defined.Clear();  // definitions live as long as their process
+        DefinedBy.Clear();
+        Orphans.Clear();
     }
 
     /// <summary>A new process of the server up to the moment the game has read the world.</summary>
@@ -188,7 +192,8 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     }
 
     /// <summary>A new process of the game client up to its main menu: the mods have loaded, no world is open.</summary>
-    private static void StartClient()
+    /// <param name="settled">The player stays in the menu until Kiln has read the local worlds.</param>
+    private static void StartClient(bool settled = true)
     {
         EndProcess();
         lock (Asked) Asked.Clear();
@@ -197,6 +202,13 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         (_world, _revision, _unix) = (Guid.Empty, 0, 0);
         Lifecycle.ModsLoaded = true;
         Ready();
+        var until = Environment.TickCount64 + 30_000;
+        while (settled && !MissingContent.MenuDone && Environment.TickCount64 < until)
+        {
+            Run(1);
+            Thread.Sleep(1);
+        }
+        Assert.True(!settled || MissingContent.MenuDone);
     }
 
     /// <summary>The player opens a world in the client: the server world steps for a while, then the game has loaded it.</summary>
@@ -876,14 +888,16 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     }
 
     [Fact]
-    public void Hosted_two_worlds_that_differ_give_the_later_definition_and_the_larger_stack()
+    public void Hosted_two_worlds_that_differ_give_the_later_definition_as_it_is()
     {
         WorldWithItems(WorldA, 4, StarGem with { Definition = """{"base":"Old_Base","fields":{"maxStackSize":500}}""" });
         WorldWithItems(WorldB, 2, StarGem with { Definition = """{"base":"New_Base","fields":{"maxStackSize":50}}""" });
         StartClient();
         var made = Assert.Single(Defined).Json;
         Assert.Equal("New_Base", (string?)made["base"]);
-        Assert.Equal(500, (int)made["fields"]!["maxStackSize"]!);
+        // not the 500 of the other world: two stacks put together would be above the mod's limit, and cut when the mod is back
+        // (WorldA's own stacks stay whole all the same: kiln.content's stack guard is on with a stand-in, lateref_test.cpp)
+        Assert.Equal(50, (int)made["fields"]!["maxStackSize"]!);
     }
 
     [Fact]
@@ -923,6 +937,43 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Empty(result.Errors);
         Assert.Equal((1, 0), (result.Defined, result.Local));
         Assert.Equal(2, Defined.Count);
+    }
+
+    [Fact]
+    public void Hosted_after_a_server_that_has_the_item_gets_its_stand_in_back()
+    {
+        WorldWithItems(WorldA, 4, StarGem);
+        Backend.Features.Add("content.new");
+        StartClient();
+        ContentSync.DefineFromServer(new JsonObject
+        {
+            ["@definitions"] = new JsonArray(new JsonObject
+            {
+                ["kind"] = "item",
+                ["definition"] = new JsonObject { ["guid"] = Gem.ToString("D"), ["name"] = "star_gem", ["base"] = "Base_Item" },
+            }),
+        });
+        Assert.Null(Defined[^1].Json["placeholder"]);
+        ContentSync.DefineFromServer([]);  // the player leaves: the server's definitions go
+        Assert.Equal([Gem], Orphans);
+        Host(WorldA, 5);
+        Assert.NotNull(Defined[^1].Json["placeholder"]);
+        Assert.Equal((3, 1u), (Defined.Count, Defined[^1].State));
+        NoCopy();
+    }
+
+    [Fact]
+    public void Hosted_at_once_every_item_has_one_stand_in_in_time()
+    {
+        // whether the menu had read the worlds, was in the middle of its stand-ins or had not begun
+        WorldWithItems(WorldA, 4, [.. Enumerable.Range(0, 400).Select(i => new Item(Guid.Parse($"44444444-1111-4333-8444-{i:D12}"), $"item_{i}", "gonemod"))]);
+        StartClient(settled: false);
+        Host(WorldA, 5);
+        Assert.True(MissingContent.MenuDone);
+        Assert.Equal(400, Defined.Count);
+        Assert.Equal(400, Defined.Select(d => d.Guid).Distinct().Count());
+        Assert.All(Defined, d => Assert.True(d.State < 2));
+        NoCopy();
     }
 
     [Fact]
@@ -1307,13 +1358,23 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Text("{\"applied\":1,\"errors\":[]}", report, cap, len);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static uint FakeUndefineOwner(ulong owner) => 0;
+    private static uint FakeUndefineOwner(ulong owner)
+    {
+        var n = 0u;
+        for (var i = 0; i < Defined.Count; i++)
+            if (DefinedBy[i] == owner && Defined.FindLastIndex(d => d.Guid == Defined[i].Guid) == i && Orphans.Add(Defined[i].Guid)) n++;
+        return n;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeItemDefine(ulong owner, uint kind, NativeStr json, byte* report, nuint cap, nuint* len)
     {
         if (_itemDefineRc == ContentNative.Ok && JsonNode.Parse(json.ToString()) is JsonObject made)
+        {
             Defined.Add((Guid.Parse((string)made["guid"]!), _state, made));
+            DefinedBy.Add(owner);
+            Orphans.Remove(Defined[^1].Guid);
+        }
         Text(_itemDefineRc == ContentNative.Ok ? "{\"state\":\"registered\",\"id\":\"0x00000001\"}" : "{\"error\":\"no such base\"}", report, cap, len);
         return _itemDefineRc;
     }
@@ -1327,14 +1388,18 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
             worlds = new[] { "server" }, owner = "mod:" + i.Mod, mod = i.Mod, placeholder = false,
             definition = JsonNode.Parse(i.Definition),
         }).ToList();
-        foreach (var (guid, _, json) in Defined)
-            if (json["placeholder"] is JsonObject gone && !list.Any(d => d.guid == guid.ToString("D")))
+        foreach (var (guid, (_, _, json)) in Defined.GroupBy(d => d.Guid).ToDictionary(g => g.Key, g => g.Last()))  // the later one has the id
+            if (!Items.Any(i => i.Guid == guid))
+            {
+                var gone = json["placeholder"] as JsonObject;
+                var state = Orphans.Contains(guid) ? "orphaned" : _standInState;
                 list.Add(new
                 {
-                    kind = "item", guid = guid.ToString("D"), id = $"0x{NewContent.IdOf(guid):x8}", name = (string)json["name"]!, state = _standInState,
-                    worlds = _standInState == "registered" ? new[] { "server" } : [], owner = "missing content", mod = (string)gone["mod"]!,
-                    placeholder = true, definition = (JsonNode?)json.DeepClone(),
+                    kind = "item", guid = guid.ToString("D"), id = $"0x{NewContent.IdOf(guid):x8}", name = (string)json["name"]!, state,
+                    worlds = state == "registered" ? new[] { "server" } : [], owner = gone is null ? "server sync" : "missing content",
+                    mod = (string?)gone?["mod"] ?? "", placeholder = gone is not null, definition = (JsonNode?)json.DeepClone(),
                 });
+            }
         var rc = Text(JsonSerializer.Serialize(list), buf, cap, len);
         if (rc == ContentNative.Ok) _itemReads++;
         return rc;

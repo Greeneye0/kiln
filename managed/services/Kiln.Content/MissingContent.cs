@@ -5,7 +5,8 @@
 // under its own GUID: the same id, the same base and field values (max stack, gear), so saved stacks survive. When
 // the mod comes back, its definition takes the id back (kiln.content: state "restored"). A world hosted in the game client
 // opens its record only after the game has read it, so a client also reads the records of all its local worlds ahead of
-// that (StandInsAhead). Usage and the lab test: docs/kiln/services/content.md "Missing content".
+// that (InMenu, AsHostedWorldComesUp). Usage and the lab test: docs/kiln/services/content.md "Missing content".
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -45,7 +46,10 @@ internal static unsafe class MissingContent
     private static bool _stalled;  // the tick's last check for this world failed (logged): retried every ~4 s, not every step
     private static ulong? _seen;  // the definitions' revision the tick's last completed look had
     private static readonly List<string> _placed = new();
-    private static bool _menuDone;  // a game client's pass in the menu has run (once a process)
+    private static readonly TimeSpan MenuSlice = TimeSpan.FromMilliseconds(4);
+    private static Task<LocalItems>? _reading;  // the menu's look at the local worlds
+    private static Queue<(Guid Guid, SeenItem Item)>? _due;  // what of it still gets a stand-in
+    private static readonly List<string> _duePlaced = new();
     private static readonly HashSet<Guid> _ahead = new();  // items with a stand-in from the local worlds' records
     private static HashSet<Guid>? _needed;  // the items this world's record names; null: not read
     private static EventSubscription? _saving, _loaded;
@@ -59,6 +63,9 @@ internal static unsafe class MissingContent
 
     /// <summary>The items of the world's last save, read when its record was opened (GameDataMissing.Placed.cs).</summary>
     internal static IReadOnlyList<SavedItem> AtLastSave => _atLastSave;
+
+    /// <summary>A game client's pass in the menu is over (once a process).</summary>
+    internal static bool MenuDone { get; private set; }
 
     /// <summary>Placeholders registered at the last world load ("mod:item (0x...)").</summary>
     public static IReadOnlyList<string> Placed => _placed;
@@ -101,7 +108,9 @@ internal static unsafe class MissingContent
         _seen = null;
         _placed.Clear();
         _atLastSave.Clear();
-        _menuDone = false;
+        MenuDone = false;
+        (_reading, _due) = (null, null);
+        _duePlaced.Clear();
         _ahead.Clear();
         _needed = null;
     }
@@ -165,7 +174,7 @@ internal static unsafe class MissingContent
         {
             if (!NewContent.Available || !HasServerWorld || !Ensure()) return;
             // a hosted world, before the game reads it: what the files of the local worlds name (its own among them)
-            if (!reload && !late && Kiln.Client.IsClient) StandInsAhead(menu: false);
+            if (!reload && !late && Kiln.Client.IsClient) AsHostedWorldComesUp();
             var world = Saves.WorldId;
             var rec = AsKiln(() => WorldData.Get<Record>(Key));
             var defs = NewContent.Definitions();
@@ -244,28 +253,17 @@ internal static unsafe class MissingContent
 
     /// <summary>A game client reads a hosted world's own data only after the game has read its chests: stand-ins from that
     /// record alone come too late for what lies in them. So the records of every local world are read ahead of it: in the
-    /// menu, once the mods have loaded (items of mods that are not here and do not load with a hosted world), and again as
-    /// each hosted world comes up (every recorded item nobody defines by then: a world that arrived since, a mod that no
-    /// longer defines an item, or did not load with the world).</summary>
-    private static void StandInsAhead(bool menu)
+    /// menu (<see cref="InMenu"/>), and again here, as each hosted world comes up: every recorded item nobody defines by
+    /// then (a world that arrived since, a mod that no longer defines an item, or did not load with the world).</summary>
+    private static void AsHostedWorldComesUp()
     {
         try
         {
-            var items = LocalRecords();
-            if (items.Count == 0) return;
-            var have = new HashSet<Guid>(NewContent.Definitions().Where(d => d.Kind == ContentKind.Items && d.State != "orphaned").Select(d => d.Guid));
-            // in the menu, mods that are here or load when this client hosts bring their items themselves
-            var coming = !menu ? null : new HashSet<string>(Mods.All.Where(m => m.IsLoaded || m.State == ModState.Pending ||
-                (m.State == ModState.Skipped && m.Error == HostedReasons.Waiting)).Select(m => m.Id), StringComparer.OrdinalIgnoreCase);
+            if (WorldRecords.Folder() is not { } folder) return;
+            var due = Due(ReadLocal(folder), coming: []);
             var placed = new List<string>();
-            foreach (var (guid, seen) in items)
-            {
-                if (have.Contains(guid) || (seen.Mod is { } mod && coming?.Contains(mod) == true)) continue;
-                if (Place(guid, seen, placed)) _ahead.Add(guid);
-            }
-            if (placed.Count > 0)
-                Log(LogLevel.Info, $"stand-ins ready before a world is read, {placed.Count} of them, for items recorded in this client's worlds " +
-                                   $"that nothing defines now: {GameDataMissing.Names(placed)}");
+            PlaceAhead(due, placed, TimeSpan.MaxValue);
+            Say(placed);
         }
         catch (Exception e)
         {
@@ -273,68 +271,60 @@ internal static unsafe class MissingContent
         }
     }
 
-    /// <summary>Every item the records of the local worlds name. Where two differ, the one of the later save wins, with the
-    /// largest stack any of them has.</summary>
-    private static Dictionary<Guid, SeenItem> LocalRecords()
+    /// <summary>The recorded items nobody defines now, but for those of the mods in <paramref name="coming"/>.</summary>
+    private static Queue<(Guid Guid, SeenItem Item)> Due(LocalItems local, HashSet<string> coming)
     {
-        const string unread = "its items of mods that are not loaded get no stand-in before it is loaded";
-        var items = new Dictionary<Guid, SeenItem>();
-        var stacks = new Dictionary<Guid, long>();
-        foreach (var found in WorldRecords.Read("world/" + _ctx!.Info.Id, Key, text => Log(LogLevel.Warn, $"{text}: {unread}")))
+        foreach (var warning in local.Warnings) Log(LogLevel.Warn, warning + ": its items of mods that are not loaded get no stand-in before it is loaded");
+        if (local.Items.Count == 0) return new();
+        var have = NewContent.Definitions().Where(d => d.Kind == ContentKind.Items && d.State != "orphaned").Select(d => d.Guid).ToHashSet();
+        return new(local.Items.Where(i => !have.Contains(i.Key) && (i.Value.Mod is not { } mod || !coming.Contains(mod))).Select(i => (i.Key, i.Value)));
+    }
+
+    /// <summary>Stand-ins for the first of <paramref name="due"/>, for about <paramref name="budget"/>.</summary>
+    private static void PlaceAhead(Queue<(Guid Guid, SeenItem Item)> due, List<string> placed, TimeSpan budget)
+    {
+        var start = Stopwatch.GetTimestamp();
+        while (due.TryDequeue(out var next))
+        {
+            if (Place(next.Guid, next.Item, placed)) _ahead.Add(next.Guid);
+            if (Stopwatch.GetElapsedTime(start) >= budget) return;
+        }
+    }
+
+    private static void Say(List<string> placed)
+    {
+        if (placed.Count > 0)
+            Log(LogLevel.Info, $"stand-ins ready before a world is read, {placed.Count} of them, for items recorded in this client's worlds " +
+                               $"that nothing defines now: {GameDataMissing.Names(placed)}");
+    }
+
+    /// <summary>What the records of the local worlds name.</summary>
+    /// <param name="Warnings">One per world that could not be read.</param>
+    private sealed record LocalItems(Dictionary<Guid, SeenItem> Items, List<string> Warnings);
+
+    /// <summary>Every item the records of the local worlds name; where two differ, the one of the later save wins. (A stack
+    /// above that one's limit stays whole: kiln.content switches the stack guard on with the first stand-in.) Any thread.</summary>
+    private static LocalItems ReadLocal(string folder)
+    {
+        var local = new LocalItems([], []);
+        foreach (var found in WorldRecords.Read(folder, "world/kiln.content", Key, local.Warnings.Add))
         {
             try
             {
                 if (JsonSerializer.Deserialize<Record>(found.Json, RecordJson)?.Items is not { } recorded) continue;
                 foreach (var (g, seen) in recorded)
-                {
-                    if (!Guid.TryParse(g, out var guid) || string.IsNullOrEmpty(seen?.Definition)) continue;
-                    stacks[guid] = Math.Max(stacks.GetValueOrDefault(guid), StackOf(seen.Definition));
-                    if (!items.TryGetValue(guid, out var had) || seen.LastSeen > had.LastSeen) items[guid] = seen;
-                }
+                    if (Guid.TryParse(g, out var guid) && !string.IsNullOrEmpty(seen?.Definition) &&
+                        (!local.Items.TryGetValue(guid, out var had) || seen.LastSeen > had.LastSeen)) local.Items[guid] = seen;
             }
             catch (JsonException e)
             {
-                Log(LogLevel.Warn, $"world {found.World}: its record of mods' items is unreadable ({e.Message}): {unread}");
+                local.Warnings.Add($"world {found.World}: its record of mods' items is unreadable ({e.Message})");
             }
         }
-        foreach (var (guid, seen) in items)
-            if (stacks[guid] > StackOf(seen.Definition)) seen.Definition = WithStack(seen.Definition, stacks[guid]);
-        return items;
+        return local;
     }
 
     private static readonly JsonSerializerOptions RecordJson = new() { IncludeFields = true };
-
-    /// <summary>The max stack a recorded definition sets itself; 0: none (its base's).</summary>
-    private static long StackOf(string definition)
-    {
-        if (!definition.Contains("maxStack", StringComparison.Ordinal)) return 0;
-        try
-        {
-            var o = JsonNode.Parse(definition) as JsonObject;
-            return Math.Max(Number((o?["fields"] as JsonObject)?["maxStackSize"]), Number((o?["registryFields"] as JsonObject)?["maxStack"]));
-        }
-        catch (JsonException)
-        {
-            return 0;
-        }
-        static long Number(JsonNode? n) => n is JsonValue v && v.TryGetValue<double>(out var x) && x is >= 0 and <= 65535 ? (long)x : 0;
-    }
-
-    private static string WithStack(string definition, long most)
-    {
-        try
-        {
-            if (JsonNode.Parse(definition) is not JsonObject o) return definition;
-            if (o["fields"] is not JsonObject fields) o["fields"] = fields = new JsonObject();
-            fields["maxStackSize"] = most;
-            if (o["registryFields"] is JsonObject entry && entry.ContainsKey("maxStack")) entry["maxStack"] = most;
-            return o.ToJsonString();
-        }
-        catch (JsonException)
-        {
-            return definition;  // an unreadable one: Place says so
-        }
-    }
 
     /// <summary>What a stand-in keeps, and what not: an item's says nothing about the things placed in the world from it.</summary>
     internal static string StandInText(IReadOnlyList<string> standIns, IReadOnlyCollection<string> places, bool late)
@@ -351,7 +341,7 @@ internal static unsafe class MissingContent
     /// placeholders register before the local character joins; a check that threw goes back to the ~4 s pace.</summary>
     internal static void Tick(ulong step)
     {
-        if (!_menuDone) InMenu();
+        if (!MenuDone) InMenu();
         if (_ctx == null || !HasServerWorld) return;
         var due = step % 100 == 17;
         try
@@ -380,20 +370,35 @@ internal static unsafe class MissingContent
         }
     }
 
-    /// <summary>A game client, once its mods have loaded in the menu (<see cref="StandInsAhead"/>).</summary>
+    /// <summary>A game client in its menu: the local worlds' records are read on a pool thread (many worlds on a slow disk take
+    /// a while), then, once the mods have loaded, their items get stand-ins, a few milliseconds of them per step. Not the items
+    /// of mods that are here or load when this client hosts: those bring them themselves. A world hosted before this is done
+    /// gets its stand-ins as it comes up (<see cref="AsHostedWorldComesUp"/>).</summary>
     private static void InMenu()
     {
         try
         {
-            if (!Kiln.Client.IsClient || !Lifecycle.ModsLoaded || !NewContent.Available || !Ensure()) return;
-            _menuDone = true;
-            if (!Kiln.Client.IsHosting) StandInsAhead(menu: true);
+            if (!Kiln.Client.IsClient || !NewContent.Available || !Ensure()) return;
+            if (!Kiln.Client.IsHosting)
+                _reading ??= WorldRecords.Folder() is { } folder ? Task.Run(() => ReadLocal(folder)) : Task.FromResult(new LocalItems([], []));
+            if (!Lifecycle.ModsLoaded) return;
+            if (!Kiln.Client.IsHosting)
+            {
+                if (!_reading!.IsCompleted) return;
+                _due ??= Due(_reading.GetAwaiter().GetResult(), Mods.All.Where(m => m.IsLoaded || m.State == ModState.Pending ||
+                    (m.State == ModState.Skipped && m.Error == HostedReasons.Waiting)).Select(m => m.Id).ToHashSet(StringComparer.OrdinalIgnoreCase));
+                PlaceAhead(_due, _duePlaced, MenuSlice);
+                if (_due.Count > 0) return;
+            }
+            Say(_duePlaced);
         }
         catch (Exception e)
         {
-            _menuDone = true;
             Log(LogLevel.Warn, $"no stand-ins in the menu: {e.Message}");
         }
+        MenuDone = true;
+        (_reading, _due) = (null, null);
+        _duePlaced.Clear();
     }
 
     private static void Update(Record rec, IReadOnlyList<ContentDefinition> defs, bool saving = false)
@@ -468,7 +473,7 @@ internal static unsafe class MissingContent
         try
         {
             var d = NewContent.Define(ContentKind.Items, ph, _owner);
-            placed.Add($"{label} (0x{d.Id:x8})");
+            if (d.State != "unchanged") placed.Add($"{label} (0x{d.Id:x8})");  // else its mod has it by now
             return true;
         }
         catch (Exception e)
@@ -480,7 +485,7 @@ internal static unsafe class MissingContent
 
     internal static JsonObject Placeholder(Guid guid, SeenItem seen, JsonObject body)
     {
-        var mod = seen.Mod ?? "?";
+        var mod = seen.Mod ?? ((string?)body["registryId"])?.Split(':')[0] ?? "?";  // kiln.content refuses an entry of another mod
         var label = (string?)body["registryId"] ?? $"{mod}:{seen.Name}";
         var ph = new JsonObject
         {
