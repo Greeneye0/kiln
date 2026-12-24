@@ -221,6 +221,7 @@ internal static unsafe partial class SavesRuntime
     {
         _worldFile = null;
         _loadedEventSeen = true;
+        Reading = null;
         NewWorldSession = newWorld;
         Store.OnWorldLoaded(id, revision, unix, newWorld);
         InstanceCapabilities.Refresh();
@@ -245,6 +246,7 @@ internal static unsafe partial class SavesRuntime
         _savingRevision = 0;
         _loadedEventDeferred = null;
         _loading = null;
+        Reading = null;
         lock (Gate)
         {
             Requests.Clear();
@@ -574,6 +576,7 @@ internal static unsafe partial class SavesRuntime
             case SavesNative.EvLoaded:
             {
                 _loading = null;  // the game has read the save
+                Reading = null;
                 _worldFile = null;
                 const uint observed = SavesNative.ClientHosted | SavesNative.CanRequest;
                 _hostLoadSeq = SavesNative.ReadStatus() is { } status && (status.Features & observed) == observed ? ev.Seq : 0;

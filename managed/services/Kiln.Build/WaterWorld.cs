@@ -17,13 +17,19 @@ internal sealed class BuildWaterWorld : IWaterWorld
     {
         var result = new ushort[box.SizeY];
         var size = Grid.CellSize;
+        var unit = size / Water.UnitsPerCell;
+        // Half of Queries.WaterDepth's final halving bracket (0.25 m / 2^8 = 1/1024 m; water_core.h kWaterHalvings = 8).
+        var halfBracket = Math.Min(0.25, size - unit) / 512.0;
         for (var y = 0; y < result.Length; y++)
         {
             var p = Water.Corner(new(box.X, box.Y + y, box.Z));
-            // Start just above the cell's bottom, not at its centre (which would miss shallow water).
-            var r = Queries.WaterDepth(new(p.X + size / 2, p.Y + size / Water.UnitsPerCell, p.Z + size / 2), size);
+            // Start half a unit above the cell's bottom and stop half a unit below its top so a 1-unit film reads wet,
+            // a full 256-unit cell stays inside this cell, and stacked layers never cross cell boundaries.
+            var r = Queries.WaterDepth(new(p.X + size / 2, p.Y + unit / 2, p.Z + size / 2), size - unit);
             if (!r.Ok) return (null, r.Reason == "OtherThread" ? "not on the server's water thread" : r.Reason ?? "water could not be sampled");
-            result[y] = r.Wet ? (ushort)Math.Clamp(Math.Round((r.Depth / size + 1.0 / Water.UnitsPerCell) * Water.UnitsPerCell), 0, Water.UnitsPerCell) : (ushort)0;
+            result[y] = !r.Wet ? (ushort)0
+                : !r.SurfaceFound ? (ushort)Water.UnitsPerCell
+                : (ushort)Math.Clamp(Math.Round((r.Depth + unit / 2 + halfBracket) / unit), 1, Water.UnitsPerCell);
         }
         return (result, "");
     }

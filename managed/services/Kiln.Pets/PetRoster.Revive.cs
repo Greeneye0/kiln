@@ -173,7 +173,7 @@ internal sealed partial class PetRoster
                 if (!Look(op.Search ??= new(), p.Anchor!.Value, 0, 2, rv.Def, rv.Creature, op.Owner.Entity.Id, out var spot, out var notLooked)) return;   // next step
                 if (spot is null)
                 {
-                    if (rv.LaidAside && _world.Now - rv.LaidAsideAt < DecorPartsSeconds)
+                    if (notLooked is null && rv.LaidAside && _world.Now - rv.LaidAsideAt < DecorPartsSeconds)
                     {
                         rv.SearchAgainAt = _world.Now + PlacementRetrySeconds;   // its parts may still be there: searched again
                         return;

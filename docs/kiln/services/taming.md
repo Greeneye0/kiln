@@ -161,15 +161,18 @@ A step's cost is exact and receipted ([item-costs.md](item-costs.md)): `Progress
 - **Held refunds, the mod's opt-in** (`HoldRefunds` above zero, owner decision 11-27: no refund for a player who left
   unless the mod opts in). When the owner is not in game as the attempt ends (they left, or left while the refund was on
   its way), Kiln submits nothing into the session that is gone and holds the refunds (`TamingRefund.Held`, in
-  `Progress.Refunds` and the end event). Once the same character (the same Steam id and character id, never another
-  character of the account) is in game again in the same server world, Kiln gives them into that session's inventories.
-  Kiln records the character from the server at the start, even when a mod passes only an account. If the server could
-  not identify the paying character, the refund stays held until expiry or world end. Kiln calls
+  `Progress.Refunds` and the end event). Once the same character (the same character id, and the same Steam id whenever
+  both are known, falling back to the character id when Kiln does not know the Steam id — never another character of the
+  account or another Steam account) is in game again in the same server world, Kiln gives them into that session's
+  inventories. Kiln records the character from the server at the start, even when a mod passes only an account. If the
+  server could not identify the paying character, Kiln logs a warning and the refund stays held until expiry or world
+  end. Kiln calls
   `ItemCosts.Refund(receipt, requestId, holder)` and posts `TamingRefundsReturnedEvent` with the receipts. The game
   picks a slot when the original one is unavailable in the new session. A full inventory (or a session that was gone after
   all) keeps the refund held and it is tried again, each try under a request id of its own (kiln.item_costs answers an id
   it settled from its record, so the same id would only bring the first refusal back), 2, 4, 8, ... seconds apart up to
-  a minute; the end of the hold or of the world forfeits it (`TamingRefundsForfeitedEvent`, its `Cause` one of the
+  a minute; the end of the hold or of the world forfeits it (clearing `TamingRefund.Held` on the attempt, logging a
+  warning on expiry, and posting `TamingRefundsForfeitedEvent`, its `Cause` one of the
   constants `TamingRefundsForfeitedEvent.Expired` and `.WorldEnded`). Held refunds live in a store, Kiln.Taming's own in
   the running server process (a restart forfeits them; dev.32 round 3's Gate save backs the store with the world's
   save). With the Gate's save, a world session reads its saved holds back for its first 120 seconds of world time (the

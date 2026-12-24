@@ -160,9 +160,12 @@ public static unsafe partial class Items
     /// <c>Items.DescriptionIn(Items.ShownAs(item), language)</c> (since 0.2.0-dev.32.1).
     /// </summary>
     /// <remarks>Any thread, also a draw callback: it never waits for a read, a world being built or a data pack. A mod's item
-    /// answers by its own definition from the first ask on, however it was added, and by its new one at the next ask after a change
-    /// (since 1.0; in 0.2.0-dev.33.24 only after NewContent.Define). One whose definition gives no text has its base item's once a
-    /// world has built it.</remarks>
+    /// answers by its own definition from the first ask on, however it was added, and by its new one at the next ask once
+    /// kiln.content has applied a redefinition (since 1.0; in 0.2.0-dev.33.24 only after NewContent.Define). For a data pack's
+    /// <c>items.add</c> item, packs re-apply on kiln.content's next world tick after <see cref="Mods.ReloadAsync"/>
+    /// (<c>ContentReadyEvent</c>); an item added through the registry keeps its start-time texts until restart. Unloading a mod
+    /// or pack keeps its items registered and named until restart so saved stacks stay named. One whose definition gives no text
+    /// has its base item's once a world has built it.</remarks>
     [AnyThread]
     public static string? DescriptionIn(ItemId item, string? language) => DescriptionCore(item, language, true);
 
@@ -195,9 +198,12 @@ public static unsafe partial class Items
     /// (since 0.2.0-dev.32.1: a building tool's slot holds the shape or brush last picked with it and shows the tool).
     /// </summary>
     /// <remarks>Any thread, also a draw callback: it never waits for a read, a world being built or a data pack. A mod's item
-    /// answers by its own definition from the first ask on, however it was added, and by its new one at the next ask after a change
-    /// (since 1.0; in 0.2.0-dev.33.24 only after NewContent.Define). One whose definition gives no text has its base item's once a
-    /// world has built it.</remarks>
+    /// answers by its own definition from the first ask on, however it was added, and by its new one at the next ask once
+    /// kiln.content has applied a redefinition (since 1.0; in 0.2.0-dev.33.24 only after NewContent.Define). For a data pack's
+    /// <c>items.add</c> item, packs re-apply on kiln.content's next world tick after <see cref="Mods.ReloadAsync"/>
+    /// (<c>ContentReadyEvent</c>); an item added through the registry keeps its start-time texts until restart. Unloading a mod
+    /// or pack keeps its items registered and named until restart so saved stacks stay named. One whose definition gives no text
+    /// has its base item's once a world has built it.</remarks>
     [AnyThread]
     public static string? DisplayNameIn(ItemId item, string? language)
     {

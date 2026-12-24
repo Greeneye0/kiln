@@ -95,6 +95,10 @@ internal sealed class FakeWorld : IPetWorld
 
     /// <summary>The next looks that run out of the step's ground queries.</summary>
     public int NotLooked;
+    /// <summary>The next looks whose land is not loaded yet, or while <see cref="LandNotLoaded"/> / <see cref="IsUnloaded"/> holds.</summary>
+    public int NotLoaded;
+    public bool LandNotLoaded;
+    public Func<WorldPosition, bool>? IsUnloaded;
     public int Looks;
 
     public WorldPosition? SafeGround(WorldPosition near, double minRadius, double maxRadius, PetDefinition definition, PetCreatureInfo? creature, EntityId owner,
@@ -102,10 +106,20 @@ internal sealed class FakeWorld : IPetWorld
     {
         At("ground");
         Looks++;
-        if (search is not null) search.NotLooked = NotLooked > 0;
+        if (search is not null)
+        {
+            search.NotLooked = NotLooked > 0;
+            search.NotLoaded = false;
+        }
         if (NotLooked > 0)
         {
             NotLooked--;
+            return null;
+        }
+        if (LandNotLoaded || NotLoaded > 0 || IsUnloaded?.Invoke(near) == true)
+        {
+            if (NotLoaded > 0) NotLoaded--;
+            if (search is not null) search.NotLoaded = true;
             return null;
         }
         if (DecorPartsSeconds >= 0 && (Decors.Any(Bodies.ContainsKey) || Now < _partsUntil)) return null;

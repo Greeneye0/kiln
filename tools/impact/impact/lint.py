@@ -38,6 +38,8 @@ Rules (docs/re/impact.md section 6 has the evidence for each):
 """
 import collections
 
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
+
 from . import ops
 from .catalog import fnv1a32 as catalog_hash
 from .program import program_id, STREAMS

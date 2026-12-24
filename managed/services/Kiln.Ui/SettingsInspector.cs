@@ -177,7 +177,10 @@ internal sealed class SettingsInspector
             ui.PlaceNextWidget(x0, rawY - 14 * s * g, x0 + rawW, rawY + 14 * s * g);
         }
         else ui.PlaceNextWidget(x1 - rawW, rawY - 14 * s * g, x1, rawY + 14 * s * g);
-        ui.CheckOption(raw + "##raw", ref _raw, new UiWidgetOptions { Compact = true });
+        // words wider than the whole column (the largest Kiln size and text scale) are smaller, not cut
+        var rawFull = t.TypeOf(GameTextStyle.UiControl).Size;
+        using (ui.TokenOverride(UiKit.Sized(t, GameTextStyle.UiControl, TextFit.SizeFor(rawNeed - 40 * s, rawW - 40 * s, rawFull, 14))))
+            ui.CheckOption(raw + "##raw", ref _raw, new UiWidgetOptions { Compact = true });
         var titleLh = SettingsDraw.LineHeight(ui, t, TitleStyle, s);
         y = SettingsDraw.Paragraph(ui, t, f.Label, TitleStyle, UiToken.Ink, x0, top + TitleMiddle * s + below - titleLh / 2, w, s);
         var bodyLh = SettingsDraw.LineHeight(ui, t, AboutStyle, s);
@@ -239,9 +242,11 @@ internal sealed class SettingsInspector
             var bw = ui.MeasureStyledText(KilnText.T("settingspage.marker.restart"), GameTextStyle.UiMark).Width + 36 * s;
             ui.PlaceNextWidget(x0, py, x0 + bw, py + 30 * s);
             ui.StateBadge(KilnText.T("settingspage.marker.restart"), UiTone.Warn);
-            Centred(ui, t, x0 + bw + 14 * s, py + 15 * s, SettingsDraw.Fit(ui, active, GameTextStyle.UiSecondary, w - bw - 14 * s),
-                GameTextStyle.UiSecondary, UiToken.Sub, s);
             y = py + 30 * s;
+            // on its own line under the badge where it does not fit beside it: its end is the value in use
+            if (ui.MeasureStyledText(active, GameTextStyle.UiSecondary).Width <= w - bw - 14 * s)
+                Centred(ui, t, x0 + bw + 14 * s, py + 15 * s, active, GameTextStyle.UiSecondary, UiToken.Sub, s);
+            else y = SettingsDraw.Paragraph(ui, t, active, GameTextStyle.UiSecondary, UiToken.Sub, x0, y + 8 * s, w, s);
         }
         if (f.Error is { } error) y = SettingsDraw.Paragraph(ui, t, error, GameTextStyle.UiSecondary, UiToken.Bad, x0, y + 12 * s, w, s);
         if (f.Kind == SettingControl.Slider && f.Editable && (f.SoftMin || f.SoftMax)) y = Exact(ui, ctx, t, owner, f, shown, apply, typed, x0, w, y);
@@ -337,7 +342,7 @@ internal sealed class SettingsInspector
     private static float Pair(UiDraw ui, UiTokens t, string key, string value, float x0, float x1, float y, float s)
     {
         var maxW = (x1 - x0) * 0.7f;
-        var lines = SettingsText.Wrap(value, maxW, l => ui.MeasureStyledText(l, GameTextStyle.UiControl).Width);
+        var lines = SettingsDraw.Lines(ui, value, GameTextStyle.UiControl, maxW);
         if (lines.Count <= 1)
         {
             ui.PlaceNextWidget(x0, y, x1, y + 42 * s);

@@ -55,6 +55,10 @@ inline constexpr float kKeycapMinW = 27, kKeycapH = 23, kKeycapPadX = 6, kHintGa
 inline constexpr float kErrorGap = 5, kErrorText = 16, kErrorEdgeOut = 2, kPressLine = 2, kHoverGlowOut = 0;
 }  // namespace geo
 
+// The size of a control's text that the design gives a size of its own (a drop-down's choices, a small row's name): that size,
+// or the control style's where a token override made it smaller (a long translation, a narrow place), so the override reaches it.
+inline float own_text(float units, float control_units) { return control_units > 0 && control_units < units ? control_units : units; }
+
 // Plate 13's state filters: disabled opacity 0.48 and half saturation, pressed brightness 0.82, hover brightness 1.22.
 inline constexpr float kDisabledAlpha = 0.48f, kPressedShade = 0.82f, kHoverBright = 1.22f, kDisabledDesaturate = 0.5f;
 

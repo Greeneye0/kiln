@@ -458,10 +458,11 @@ class PrivacyTests(unittest.TestCase):
 
             mod = d / "Mod"
             (mod / "impact").mkdir(parents=True)
-            (mod / "impact" / "new.kimp").write_text(SRC)
+            (mod / "impact" / "src").mkdir()
+            (mod / "impact" / "src" / "new.kimp").write_text(SRC)
             (mod / "impact" / "natives.json").write_text(json.dumps({"format": 1, "natives": [
                 {"name": "mod.Ping", "argc": 1, "args": [{"name": "v", "types": ["any"]}]}]}))
-            doc = {"format": 1, "tool": "impact", "natives": ["natives.json"], "steps": [{"op": "assemble", "src": "new.kimp", "stem": "new"}]}
+            doc = {"format": 1, "tool": "impact", "natives": ["natives.json"], "steps": [{"op": "assemble", "src": "src/new.kimp", "stem": "new"}]}
             rp = mod / "impact" / "cook.json"
             rp.write_text(json.dumps(doc))
             r = cook.run(rp, Game(), update_manifest=True)
@@ -472,6 +473,11 @@ class PrivacyTests(unittest.TestCase):
             self.assertEqual((rep["recipe"], rep["game"]["kfc"], rep["manifest"]["file"]), ("impact/cook.json", "enshrouded.kfc", "assets/assets.json"))
             # a report as an older cook wrote it is as fresh as before
             rep["recipe"], rep["game"]["kfc"] = str(rp), str(Game.kfc.path)
+            report.write_text(json.dumps(rep, indent=2) + "\n")
+            self.assertFalse(cook.needs_cook(rp))
+            # and so is one from Windows, which named its sources with "\\"
+            self.assertIn("src/new.kimp", rep["sources"])
+            rep["sources"] = {f.replace("/", "\\"): h for f, h in rep["sources"].items()}
             report.write_text(json.dumps(rep, indent=2) + "\n")
             self.assertFalse(cook.needs_cook(rp))
             # a step that fails says why without saying where the mod is

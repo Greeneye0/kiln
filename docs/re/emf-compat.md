@@ -52,7 +52,7 @@ opened, independently hashed or executed, so no binary-package equivalence is as
 | `EMF-0.6.22-manual.zip` | 11687703 | `52f18fafe6daaccf0ebacb8b9a0e97d66652281d446e060d0d863c2760831c1e` |
 | `EMF-0.6.22-source.zip` | 57830392 | `fdc0ce7878e9483c85a600463ac4bd3bd8e04eb258dbd92fc70a6da29c3f8dd8` |
 
-The bundled Lua host is now built from source in `native/plugins/emf/lua` (`bin/emf-lua/lua.dll`, Lua 1.44.0 since Kiln 1.0, v49) and
+The bundled Lua host is now built from source in `native/plugins/emf/lua` (`bin/emf-lua/lua.dll`, Lua 1.45.0 since Kiln 1.0, v49) and
 staged into `kiln/plugins/emf-lua/` by `tools/package/stage.sh` and `tools/deploy-server.sh`. Previously
 (`tools/package/stage-emf-lua.py`, now deprecated), it was staged from `EMF-0.6.23.zip` (bugs-1206): 13141265
 bytes, SHA-256 `ff84aee790a404bd474ab00d10828c2ffb0a761f5b0dd8a0c3a3a7c6d087fbd5` (hashed from two separate downloads).

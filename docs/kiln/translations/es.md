@@ -16,7 +16,8 @@ terms were matched to Enshrouded's own Spanish texts (es-ES), read from the game
 under each question says what changed.
 
 Files: `launcher/src/i18n/es.json` (all 9,486 texts; newer ones show in English until translated) and
-`runtime/locales/es.json` (926 of 971). Plural forms written: `one`, `other`.
+`runtime/locales/es.json` (all 1,817 texts; newer ones show in English until translated). Plural forms written: `one`,
+`other`.
 
 ## Address form and style
 - Neutral international Spanish for Spain and Latin America (most players are in Mexico and Central America).
@@ -25,6 +26,7 @@ Files: `launcher/src/i18n/es.json` (all 9,486 texts; newer ones show in English 
   ("Instala Kiln primero en Runtime.").
 - Captions that are capitals in English stay capitals ("TODOS LOS MODS", "ESTADO").
 - Confirm words: limpiar, eliminar, olvidar, restaurar, cambiar, desinstalar.
+- Quoted names and texts in the game stand in «…»; straight quotes only around code (`"hosted": false`, `"ui"`).
 
 ## Glossary (English -> Spanish)
 | English | Spanish |
@@ -113,6 +115,19 @@ Files: `launcher/src/i18n/es.json` (all 9,486 texts; newer ones show in English 
 | grappling hook; wildlife; weapon gems; cosmetic (category) | Gancho; Fauna; Gemas para armas; Cosmética (the game's words) |
 | rights (a player's) / permissions | permisos |
 | Remove server (activity list) | Retirada (the button says Quitar) |
+| Refresh | Recargar (*actualizar* is Update) |
+| the launcher's name, in the game | Kiln Launcher ("el Kiln Launcher") |
+| Shift (in a sentence) | Mayús; a chord stays as written (Ctrl+Shift+R) |
+| Developer (menu group) | Desarrollo |
+| arrange the HUD / a HUD part | organizar el HUD / parte (feminine: Movida, Oculta) |
+| the game's HUD parts | Estadísticas vitales, Barra de acción, Brújula, Temporizador del Velo, Rastreador de misiones, Oxígeno, Punto de mira (the game's words; Buffs stays Efectos) |
+| a value a mod holds (conflicts) / overlap | fijar ("lo fija", "Lo fijan") / solapamiento |
+| host, hosting / joining | anfitrión / uniéndose |
+| server windows | ventanas del servidor |
+| restart pending (chip, marker) / off this start | Por reiniciar / Omitido esta vez |
+| do not save (safety banner: saving now can lose data) | No guardes |
+| Choices (a setting's allowed values) | Valores (*opción* already means a setting) |
+| rumble / controller glyphs | vibración del mando / iconos del mando |
 
 Names stay as they are: Kiln, ShroudForge, EMF, EML, SET, Flame (the loader), Greeneye, Enshwick, XHL-Core,
 shroudlink, Shroudtopia, Ember, Steam, Proton, Wine, Discord, Nexus Mods, GitHub, DLSS, FSR, XeSS, file names, keys.

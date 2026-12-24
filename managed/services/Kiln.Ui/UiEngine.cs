@@ -313,7 +313,8 @@ internal static unsafe partial class UiEngine
         ModContext.CurrentMod = null;
         try
         {
-            KeyBindings.Register("kiln.commands", "None", CommandBrowser.OpenMenu, KilnText.T("menu.sections.commands"));
+            var commands = KeyBindings.Register("kiln.commands", "None", CommandBrowser.OpenMenu, KilnText.T("menu.sections.commands"));
+            KilnText.Changed += () => commands.Description = KilnText.T("menu.sections.commands");  // the Keys page in Kiln's language
             ChatLogKey.Register();  // #44 S4.2: the chat log panel's key in the chat field (default PageUp)
             HudArrange.RegisterKey();  // the HUD editor's arrange mode in play (kiln.hud, unbound until the player gives it a key)
         }
@@ -1465,6 +1466,10 @@ internal static unsafe partial class UiEngine
                 return true;
             }
         }
+        // A Lua mod's close_key while its game-look screen is the top open screen and no modal covers it
+        if (down && k.Repeat == 0 && !Ui.MenuOpen && !ConfirmPanel.ActiveOnScreens && !UiLetterBoard.IsLive &&
+            EmfWindows.TryCloseKey(k.Vk, mods, OpenScreens().LastOrDefault()))
+            return true;
         // A published table does not prove the game's UI frame hook started. Never take a pad action that has no
         // main-thread delivery path (including a binding with only an OnRelease handler).
         if (pad && !UiKeyDispatch.EnsureStarted()) return false;

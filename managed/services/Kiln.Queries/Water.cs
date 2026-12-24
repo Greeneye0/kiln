@@ -17,7 +17,7 @@ namespace Kiln;
 /// <param name="Wet">True when the point is under the water's surface.</param>
 /// <param name="SurfaceFound">True when the surface is within the rise asked for: <paramref name="Depth"/> is its height above
 /// the point. False with <paramref name="Wet"/> and a rise: the water goes on above it (<paramref name="Depth"/> is the rise).</param>
-/// <param name="Depth">Metres from the point up to the surface (about 2 cm steps); 0 when dry or when no rise was asked for.</param>
+/// <param name="Depth">Metres from the point up to the surface (lower bound, ~1 mm steps); 0 when dry or when no rise was asked for.</param>
 public sealed record WaterReading(bool Ok, string? Reason, WorldPosition At, bool Wet, bool SurfaceFound, double Depth) : IKilnResult;
 
 /// <summary>The server's water over a grid of points (<see cref="Queries.WaterArea"/>), row by row along X, then Z. Not
@@ -49,7 +49,7 @@ public static unsafe partial class Queries
     public static WaterReading WaterAt(WorldPosition at) => Water(at, 0, "Queries.WaterAt");
 
     /// <summary>Whether <paramref name="at"/> is under the server's water and how far the water reaches above it, looked
-    /// up to <paramref name="maxRise"/> metres (0.25 m steps, the last halved four times: about 2 cm). Kiln counts no in-water
+    /// up to <paramref name="maxRise"/> metres (0.25 m steps, the last halved eight times: ~1 mm lower bound). Kiln counts no in-water
     /// tests against a step budget (since 0.2.0-dev.32.17).</summary>
     /// <exception cref="ArgumentException">A coordinate is not finite or is out of range, or <paramref name="maxRise"/> is
     /// negative, non-finite or takes the search outside the game coordinate range.</exception>

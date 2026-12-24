@@ -358,6 +358,20 @@ class Transparent(Base):
         self.assertEqual(self.model_of(p, "s")["materials"][0]["material"], block_guid("veil"))
         self.assertFalse(recipe.needs_cook(p))
 
+    def test_a_cook_made_on_windows_is_known_elsewhere(self):
+        # a Windows cook before 1.0 named its sources "..\\blocks\\m.json": a mod shipped with its cooked files was cooked again on Linux
+        p = self.mod("windows", [dict(self.STEP, material="veil")], {"veil": self.VEIL})
+        self.run_recipe(p)
+        file = next((p.parent.parent / "assets/cooked").rglob("cook-report.json"))
+        report = json.loads(file.read_text())
+        self.assertIn("../blocks/m.json", report["sources"])
+        report["sources"] = {f.replace("/", "\\"): h for f, h in report["sources"].items()}
+        file.write_text(json.dumps(report))
+        self.assertFalse(recipe.needs_cook(p))
+        blocks = p.parent.parent / "blocks/m.json"
+        blocks.write_text(blocks.read_text() + "\n")
+        self.assertTrue(recipe.needs_cook(p))
+
     def test_editing_an_external_lod_buffer_invalidates_the_half_stream(self):
         p = self.mod("buffer", [dict(self.STEP, material="veil", lods=["src/low.gltf"])], {"veil": self.VEIL})
         doc = doc_for({"name": "blade"})

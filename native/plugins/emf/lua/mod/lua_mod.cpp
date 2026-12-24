@@ -9,6 +9,7 @@
 #include "emf/emf.hpp"
 #include "lua_host/host.h"
 #include "lua_host/wheel_api.h"
+#include "lua_host/window_api.h"
 
 namespace {
 constexpr const char* kMod = "lua";
@@ -58,6 +59,11 @@ extern "C" __declspec(dllexport) const emf::lua::LibraryApi* kiln_emf_libraries_
 }
 
 // Optional Kiln-only table the other way: kiln-emf hands its wheel with sub-entries in, before emf_mod_load.
+// kiln.emf.window v1 (lua_host/window_api.h): kiln-emf's table for windows in the game's look, set the same way.
+extern "C" __declspec(dllexport) void kiln_emf_window_v1(const emf::lua::WindowLookApi* api) {
+    emf::lua::g_window_look.store(api, std::memory_order_release);
+}
+
 extern "C" __declspec(dllexport) void kiln_emf_wheel_v1(const emf::lua::WheelTreeApi* api) {
     emf::lua::g_wheel_tree.store(api, std::memory_order_release);
 }

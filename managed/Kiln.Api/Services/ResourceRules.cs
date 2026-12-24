@@ -123,6 +123,45 @@ internal static unsafe class ResourceRules
         return Of(rc);
     }
 
+    /// <summary>What the resource serves now (data rules' values and edits in), every list it refers to outside its own bytes
+    /// brought behind them and its offset corrected. Leaf locks only on the native side.</summary>
+    public static Outcome Copy(ResourceId id, int sizeHint, out byte[]? bytes, out string why)
+    {
+        bytes = null;
+        why = "";
+        var t = T;
+        if (t == null || t->Copy == null) return Outcome.Unavailable;
+        var k = ResourceStore.MakeKey(id);
+        var w = stackalloc byte[WhyCapacity];
+        w[0] = 0;
+        var initial = Math.Min(Math.Max(Math.Max(sizeHint, 0) + 4096, 4096), int.MaxValue / 2);
+        var buffer = GC.AllocateUninitializedArray<byte>(initial);
+        nuint n = 0;
+        int rc;
+        fixed (byte* p = buffer) rc = t->Copy(&k, p, (nuint)buffer.Length, &n, w, WhyCapacity);
+        for (var attempt = 0; rc == BufferTooSmall && attempt < 3; attempt++)
+        {
+            if (n > int.MaxValue / 2)
+            {
+                why = $"kiln.content gives {n} bytes for it";
+                return Outcome.Failed;
+            }
+            buffer = GC.AllocateUninitializedArray<byte>((int)n);
+            fixed (byte* p = buffer) rc = t->Copy(&k, p, (nuint)buffer.Length, &n, w, WhyCapacity);
+        }
+        if (rc == Ok)
+        {
+            if (n > (nuint)buffer.Length)
+            {
+                why = $"kiln.content gives {n} bytes for a {buffer.Length}-byte buffer";
+                return Outcome.Failed;
+            }
+            bytes = n == 0 ? [] : n == (nuint)buffer.Length ? buffer : buffer.AsSpan(0, (int)n).ToArray();
+        }
+        why = Text(w);
+        return Of(rc);
+    }
+
     /// <summary>Serves <paramref name="original"/> (what <see cref="Read"/> gave) with <paramref name="edits"/> in and the data
     /// rules' current values, for <paramref name="owner"/>; kiln.content keeps following the rules until <see cref="Remove"/>.
     /// Every edit of the resource each time; an edit's Id is its own number (an edit with an Id seen before keeps its place

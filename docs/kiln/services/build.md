@@ -226,14 +226,20 @@ walls included; on some ground it may soak away slowly (in a lab, a dirt basin a
 their water unchanged for 40 minutes). Nothing makes water stay inside the selection. Lakes outside real bases can refill after
 a clear; Kiln save boxes do not disable the game's keep-lake-level rule. `Water.BehaviourOf(material)` reads the
 current resource by enum name. Unknown data returns `Unknown`. See [water boot settings](../modding/resource-patches.md#water-settings).
-`Water.Column(x, z, yMin, yMax)` samples cells in the half-open height interval. Samples are stored in 1/256-cell units,
-but the underlying `Queries.WaterDepth` has about 2 cm precision: these are estimates, not an exact layer decoder.
+`Water.Column(x, z, yMin, yMax)` samples cells in the half-open height interval in exact 1/256-cell units (the game's
+own storage precision; `Queries.WaterDepth` resolves each cell to ~1 mm, half a unit, without crossing cell tops, so
+reading back poured water does not drift). On a large pool, `Water.Clear` sweeps column by column over multiple ticks
+while live water flows back into already-cleared columns (draining a wide pool can take several passes). Because the
+game's clear returns no removed volume, Kiln records each column from its pre-clear sample, and the game's own water
+simulation still loses volume while water moves and spreads; across a multi-pass drain of a large pool (30 m wide over
+4 passes), undo can restore several percent less water than the pool started with.
 
 `WaterOptions` carries `Actor`, `Flags`, `Transaction`, `Journal`, `Label`, `LoadTimeout`, `ColumnsPerStep` and
 `BasePermission`. Pours never use the game's sphere fill: in a lab it added 2 or 3 of 10 cells.
 The default is one column per step (`ColumnsPerStep`: 1 or more, no upper limit). Missing voxel/water chunks, and water
 reads the server's strict frame-read budget refuses, wait for later ticks, up to the timeout (default 20 seconds);
 wrong-thread, outside-area, memory and fault refusals have plain reasons.
+Right after a cut, `Fill` and `Pour` take longer (see "Water after a cut" below).
 The game answers "not loaded" both for an inactive water chunk and when its water is not running at all, so a pour
 that keeps getting that answer ends at the timeout with "that water isn't loaded yet, or the game's water isn't running".
 `Draw` cannot distinguish an inactive water chunk from a dry one: the game's Remove returns zero for both, while
@@ -297,8 +303,11 @@ the same order: recorded water is drawn out first, then voxels, then props, and 
 the available recorded volume and preserves conflicts;
 `UndoResult.WaterRestored` and `WaterMissing` are in full-cell volumes. Missing water of at least 1% of what the edit
 recorded, or of a cell, makes `Complete` false with “some water had flowed or drained away since”, and so does nothing
-restored of recorded water (a small pour that flowed away). Less is within the sampling's precision (a full basin's
-sampled top cell can read 248 of 256 units) and still counts as complete, `WaterMissing` saying how much. Recorded reversal credit is capped to the operation's actual reported
+restored of recorded water (a small pour that flowed away). Smaller shortfalls still count as complete (allowing for
+leveling remainders and older undo records), `WaterMissing` saying how much. On large multi-tick fills or drains, live
+simulation flow loss can still exceed the 1-cell threshold and mark `Complete` false; inspect `Refusal`,
+`WaterRestored`, `WaterMissing` and `Reason` rather than treating `Complete == false` on a water edit as a failed
+undo. Recorded reversal credit is capped to the operation's actual reported
 volume: water flowing into an after-sample must not make undo remove more than the edit poured. Redo contains only the part undo actually restored. History is
 session-only and water undo is best effort, not an exact rewind of a flowing simulation.
 
@@ -316,18 +325,38 @@ and a later one goes on; what a rule, zone or base refused is not moved elsewher
 stands toward the old surface, so pouring never goes above it; drawing may take such water, above the old level and up to
 the missing volume, in place of the water that left. The columns are looked at first and then written, at the water pace
 (128 steps a tick), in up to 8 passes while one still moves water; each write is checked and recorded like every other, so
-a redo takes it out again and a stopped run goes on where it was. What is left within the sampling's precision (above) is
+a redo takes it out again and a stopped run goes on where it was. What is left within the 1% / 1-cell threshold (above) is
 tried on up to 128 columns only.
 
-**Water after a cut (since 1.0).** For some ticks after the cells under it are cut, the game's add takes nothing, or lets
-the water run off. So a reversal (undo, redo or a job's rollback) that has cut cells waits 8 ticks before pouring water,
-and asks again, a tick later each time, when an add into an open cell still takes nothing (up to 8 times a cell and 32
-in all) before that water counts as missing. A reversal that cut nothing, or pours no water, waits for nothing. What
-others pour or build there in those ticks stays: the pool is filled up to its old surface, and what no longer fits is in
-`WaterMissing`. In a job's rollback the wait does not count toward its `LoadTimeout`. A mod's own `Water.Pour` or
-`Water.Fill` does not wait: give it those ticks after cutting.
+**Water after a cut (since 1.0).** For some ticks after a cell is cut, the game's add takes nothing, or lets the water
+run off. Kiln waits those ticks out itself.
 
-Host coverage is in `managed/tests/Kiln.Terrain.Tests/WaterTests.cs`, using fake water writes and sampled columns.
+`Water.Fill` and `Water.Pour`:
+
+- They wait when one of Kiln's own edits opened cells where the water goes less than 8 ticks ago: a write, a shape, a
+  patch, a broken block, a paste, a job, an undo, a redo or a job's rollback. For a fill that is each column and its
+  neighbours, for a pour the box round its radius and volume. Elsewhere they don't wait.
+- After a cut Kiln did not see (a player's pickaxe, the game) the add takes nothing although there is room. They then
+  ask again, a tick later each time: up to 8 times for a column or a pour, and 32 times in all for one fill.
+- When the game still takes nothing, `Ok` is false and `Reason` says so. What was added stays counted, and a fill goes
+  on with its other columns. A column with no room, or already full, is `Ok`.
+- After each wait, zones, bases, the transaction, the loaded tiles, the server and the mod are checked again, and the
+  volume is planned from what is there then. The waits end at `LoadTimeout`.
+- Await `Fill` and `Pour` before committing a `BuildTransaction`; because they may now wait after a cut, calling
+  `Commit` or `Dispose` while one is still waiting throws `InvalidOperationException`.
+- After a cut Kiln did not see, the game may also put the water a cell higher and report it as taken. Kiln can't tell
+  that apart, and counts it as added.
+
+`Water.Draw` and `Water.Clear` don't wait.
+
+A reversal (undo, redo or a job's rollback) that has cut cells waits 8 ticks before pouring water, and asks again, a
+tick later each time, when an add into an open cell still takes nothing (up to 8 times a cell and 32 in all) before that
+water counts as missing. A reversal that cut nothing, or pours no water, waits for nothing. What others pour or build
+there in those ticks stays: the pool is filled up to its old surface, and what no longer fits is in `WaterMissing`. In a
+job's rollback the wait does not count toward its `LoadTimeout`.
+
+Host coverage is in `managed/tests/Kiln.Terrain.Tests/WaterTests.cs` and `WaterAfterCutTests.cs`, using fake water
+writes and sampled columns.
 A lab on dedicated server 27054986 with a signed-in bot read back pours, draws, fills, clears, undo and redo, basins
 of stone, dirt and Kiln blocks, a Kiln-written wall (water levels out within seconds once part of it is removed),
 one-column clears and restarts. **Not observed:** what players see (the bot has no water of its own, so replication to
