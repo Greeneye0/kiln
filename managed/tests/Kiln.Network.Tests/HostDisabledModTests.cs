@@ -10,6 +10,7 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text.Json.Nodes;
 using Kiln.Host;
 using Xunit;
 
