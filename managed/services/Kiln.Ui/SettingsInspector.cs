@@ -16,9 +16,9 @@ internal static class SettingsFacts
     /// setting's choices are drawn as their tiles instead: <see cref="SettingsInspector"/>).</summary>
     public static IReadOnlyList<(string Key, string Value)> Value(SettingField f, object? shown)
     {
-        var pairs = new List<(string, string)> { (KilnText.T("settingspage.inspector.current"), SettingsText.Value(f, shown)) };
         // a list setting's chosen items are drawn with their icons instead (SettingsInspector.ChosenItems): here only how many
-        if (f.Items is { Many: true } spec) pairs[0] = (pairs[0].Item1, SettingItemLists.ButtonWords(spec, shown));
+        var current = f.Items is { Many: true } spec ? SettingItemLists.ButtonWords(spec, shown) : SettingsText.Value(f, shown);
+        var pairs = new List<(string, string)> { (KilnText.T("settingspage.inspector.current"), current) };
         if (f.Default is not null) pairs.Add((KilnText.T("settingspage.inspector.default"), SettingsText.Value(f, f.Default)));
         switch (f.Kind)
         {

@@ -473,4 +473,304 @@ public sealed unsafe class ItemSettingTests : IDisposable
         Frame();
         Assert.Null(_page.ItemsOf);
     }
+
+    // ---- review regressions (red-first)
+
+    [Fact]
+    public void Categories_reject_signed_numbers_and_comma_combinations()
+    {
+        var warnings = new List<string>();
+        var entry = new ConfigEntry("bait", "int", null, 0u, 0u, 0u, null, null, [], false, false)
+        {
+            ItemCategories = ["+9", "Materials, Consumables", "Materials"],
+            ItemIds = true,
+        };
+        var spec = SettingItemLists.Of(entry, () => "loot-rules: bait", warnings.Add)!;
+        Assert.Equal([ItemCategory.Materials], spec.Categories);
+        Assert.Equal(2, warnings.Count);
+        Assert.Contains(warnings, w => w.Contains("\"+9\"", StringComparison.Ordinal));
+        Assert.Contains(warnings, w => w.Contains("\"Materials, Consumables\"", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Search_finds_items_by_hex_or_decimal_id()
+    {
+        var rows = new SettingItemRows();
+        rows.Open();
+        rows.View = 1;  // All items
+        rows.SetSearch(Many, "0x" + CatalogSeed.Potion.ToString("x8"));
+        var byHex = rows.Rows(Many, "[]").Where(r => r.Caption is null).ToList();
+        Assert.Single(byHex);
+        Assert.Equal(CatalogSeed.Potion, byHex[0].Id!.Value.Value);
+
+        rows.SetSearch(Many, CatalogSeed.Logs.ToString());
+        var byDec = rows.Rows(Many, "[]").Where(r => r.Caption is null).ToList();
+        Assert.Single(byDec);
+        Assert.Equal(CatalogSeed.Logs, byDec[0].Id!.Value.Value);
+
+        // in Chosen too
+        rows.View = 0;
+        rows.SetSearch(Many, "0x" + CatalogSeed.Potion.ToString("x8"));
+        rows.View = 0;
+        var inChosen = rows.Rows(Many, $"[\"{Potion}\"]");
+        Assert.Single(inChosen);
+        Assert.Equal(CatalogSeed.Potion, inChosen[0].Id!.Value.Value);
+    }
+
+    [Fact]
+    public void Mod_item_known_only_to_catalog_round_trips_and_retries_after_catalog_loads()
+    {
+        // Before the catalog loads, a mod item's id misses and is negatively cached; once the catalog loads (even within RetryMs),
+        // it must resolve without staying pinned as "Not in this game" — including a mod item inheriting its base item's name.
+        const uint modItem = 0x5b9329b8;
+        var hex = "0x5b9329b8";
+        var now = 1000L;
+        var prevClock = SettingItems.Clock;
+        try
+        {
+            SettingItems.Clock = () => now;
+            DefinedNames.ResetForTests();
+            GameItemCatalog.ResetForTests();
+            GameItemCatalog.Synchronous = true;
+            GameItemCatalog.IdsOverride = () => null;
+            SettingItems.Reset();
+            Assert.Null(SettingItemLists.IdOf(hex));  // cached miss while catalog not ready
+
+            // Now the catalog loads with a mod item inheriting its base item's name (Items.DisplayName returns null, catalog knows it)
+            now += 100;  // well inside SettingItems.RetryMs (5000 ms)
+            GameItemCatalog.ResetForTests();
+            GameItemCatalog.Synchronous = true;
+            GameItemCatalog.TextsInOverride = () => true;
+            DefinedNames.RootBaseOverride = id => id == modItem ? CatalogSeed.Logs : null;
+            GameItemCatalog.IdsOverride = () => ([CatalogSeed.Logs], [modItem]);
+            Assert.True(GameItemCatalog.Ready);
+            Assert.True(GameItemCatalog.Get(new ItemId(modItem))?.Named);
+            Assert.Equal(hex, SettingItemLists.TextOf(Many, new ItemId(modItem)));
+            Assert.Equal(new ItemId(modItem), SettingItemLists.IdOf(hex));
+        }
+        finally
+        {
+            DefinedNames.ResetForTests();
+            SettingItems.Clock = prevClock;
+        }
+    }
+
+    [Fact]
+    public void Parse_and_views_are_cached_between_frames()
+    {
+        var list = "[\"a\", \"b\", \"c\", \"d\"]";
+        var first = SettingItemLists.Parse(Many, list);
+        var second = SettingItemLists.Parse(Many, list);
+        Assert.Same(first, second);
+
+        var rows = new SettingItemRows();
+        rows.Open();
+        var v1 = rows.Views(Many, list);
+        var v2 = rows.Views(Many, list);
+        Assert.Same(v1, v2);
+    }
+
+    [Fact]
+    public void Rapid_presses_are_each_their_own_undo_step_and_undo_stays_on_this_setting()
+    {
+        // Change another setting (tool) first on the form, then open Skip's item page.
+        Assert.True(_page.Open("owner:" + Mod, _ctx));
+        Frame();
+        _page.Editor.Change(_page.Target, Mod, Field("tool"), SettingItemLists.TextOf(One, new ItemId(CatalogSeed.Logs)), false, _ctx.NowMs);
+        Frame();
+        Assert.True(_page.Editor.History.CanUndo(Mod));
+
+        Press("1 item###" + Field("skip").Key);
+        Assert.Equal(Field("skip").Key, _page.ItemsOf);
+        // Undo must be disabled on the item page because the last change belongs to another setting ("tool")
+        Assert.Contains("-Undo", Buttons);
+
+        // Two rapid presses (50 ms apart, well inside SettingsHistory.MergeMs = 1000 ms) must each be their own undo step
+        _view = 1;
+        Frame();
+        Frame();
+        _press = "item." + CatalogSeed.Logs;
+        _ctx.NowMs -= 1450;  // +50 ms net
+        Frame();
+        Assert.Null(_press);
+        _press = "item." + CatalogSeed.Ore;
+        _ctx.NowMs -= 1450;  // +50 ms net
+        Frame();
+        Assert.Null(_press);
+        Assert.Equal(3, Skip.Split(',').Length);
+
+        // One Undo removes only Ore, keeping Logs
+        Press("Undo");
+        Assert.Equal(2, Skip.Split(',').Length);
+        Assert.Contains(GameItemCatalog.Get(new ItemId(CatalogSeed.Logs))!.DebugName!, Skip);
+
+        // Second Undo removes Logs; now Undo is disabled again (cannot undo "tool" from Skip's page) and focus moves to Done
+        Focused.Clear();
+        Press("Undo");
+        Assert.Equal(Potion, Skip);
+        Assert.Contains("-Undo", Buttons);
+        Assert.Contains("Done", Focused);
+
+        // Back to the form: Undo still undoes "tool"
+        Assert.True(_page.Back(_ctx));
+        Frame();
+        Assert.True(_page.Editor.History.CanUndo(Mod));
+        Assert.True(_page.Editor.Undo(_page.Target, Mod, _ctx.NowMs));
+        Assert.Equal(Potion, Saved.Tool);
+    }
+
+    [Fact]
+    public void Remove_all_outside_chosen_and_empty_search_in_chosen_move_focus_to_done()
+    {
+        Assert.True(_page.Open("owner:" + Mod, _ctx));
+        Frame();
+        Press("1 item###" + Field("skip").Key);
+        _view = 1;  // All items
+        Frame();
+        Frame();
+        Focused.Clear();
+        Press("Remove all");
+        Assert.Equal("", Skip);
+        Assert.Contains("-Remove all", Buttons);
+        Assert.Contains("Done", Focused);
+
+        // Restore two items, filter Chosen so only one matches, remove it -> 0 rows visible -> Done gets focus
+        Press("Undo");
+        _view = 1;
+        Frame();
+        Frame();
+        Press("item." + CatalogSeed.Logs);
+        _type = "potion";
+        Frame();
+        _view = 0;  // Chosen with "potion" still typed
+        Frame();
+        Frame();
+        Assert.Single(Rows);
+        Focused.Clear();
+        Press("item." + CatalogSeed.Potion);
+        Assert.Empty(Rows);
+        Assert.Contains("Done", Focused);
+    }
+
+    [Fact]
+    public void Loading_catalog_does_not_trap_focus_on_done()
+    {
+        GameItemCatalog.ResetForTests();
+        GameItemCatalog.Synchronous = true;
+        GameItemCatalog.IdsOverride = () => null;  // not ready yet
+        Assert.True(_page.Open("owner:" + Mod, _ctx));
+        Frame();
+        Press("No item###" + Field("bait").Key);
+        Assert.Contains("Done", Focused);  // focused once on open
+        Focused.Clear();
+        Frame();
+        Assert.DoesNotContain("Done", Focused);  // must NOT re-focus Done every frame while loading
+    }
+
+    [Fact]
+    public void External_file_edit_while_page_is_open_is_not_clobbered_by_a_quick_click()
+    {
+        Assert.True(_page.Open("owner:" + Mod, _ctx));
+        Frame();
+        Press("1 item###" + Field("skip").Key);
+        _view = 1;  // All items
+        Frame();
+        Frame();
+
+        // External edit writes Logs to the file and reloads it; click Ore only 50 ms later (within FormRefreshMs = 250 ms)
+        var logsName = GameItemCatalog.Get(new ItemId(CatalogSeed.Logs))!.DebugName!;
+        var oreName = GameItemCatalog.Get(new ItemId(CatalogSeed.Ore))!.DebugName!;
+        File.WriteAllText(_file.FilePath, $$"""{ "skip": ["{{Potion}}", "{{logsName}}"] }""");
+        _file.Reload();
+
+        _press = "item." + CatalogSeed.Ore;
+        _ctx.NowMs -= 1450;  // +50 ms net (< 250 ms FormRefreshMs)
+        Frame();
+        Assert.Null(_press);
+        var saved = Saved.Skip;
+        Assert.Contains(Potion, saved);
+        Assert.Contains(logsName, saved);
+        Assert.Contains(oreName, saved);
+    }
+
+    [Fact]
+    public void Opening_and_closing_writes_nothing_and_quoted_handles_unicode_and_escapes()
+    {
+        var before = File.ReadAllText(_file.FilePath);
+        Assert.True(_page.Open("owner:" + Mod, _ctx));
+        Frame();
+        Press("1 item###" + Field("skip").Key);
+        Assert.True(_page.Back(_ctx));
+        Frame();
+        ConfigScreens.RunCommits();
+        Assert.Equal(before, File.ReadAllText(_file.FilePath));
+        Assert.False(_page.Editor.History.CanUndo(Mod));
+
+        // ConfigScreens.Quoted round-trips quotes, backslashes, line breaks and non-Latin letters
+        string[] texts = ["Äpfel \"gut\"", @"剣\盾", "Зелье\n1", "물약\r\n\"최상\"", "обычный текст"];
+        var formatted = SettingItemLists.Format(Many, texts);
+        Assert.Equal(texts, SettingItemLists.Parse(Many, formatted));
+        Assert.True(_file.TrySet("skip", formatted, out var err), err);
+        Assert.Equal(texts, Saved.Skip);
+        Assert.Equal(texts, SettingItemLists.Parse(Many, Field("skip").Value));
+    }
+
+    public sealed class ExtraLootConfig
+    {
+        [Synced, ItemPicker]
+        public List<string> ServerSkip { get; set; } = ["Consumable_Potion_Mana_T5", "OtherMod_One"];
+
+        [Personal("your filter", ServerReads = true), ItemPicker]
+        public string Preferred { get; set; } = "";
+    }
+
+    [Fact]
+    public void Synced_locked_personal_no_icons_and_two_forms_work_safely()
+    {
+        var other = HostAccess.CreateContext(new ModInfo("other-loot", "Other Loot", "1.0.0", _root), 0, _root);
+        var prev = HostAccess.Current;
+        var prevPic = SettingItems.Picture;
+        HostAccess.Current = other;
+        ConfigFile otherFile;
+        try { otherFile = Config.Register<ExtraLootConfig>(); }
+        finally { HostAccess.Current = prev; }
+        try
+        {
+            // Server locks ServerSkip
+            using (var doc = System.Text.Json.JsonDocument.Parse("""{ "serverSkip": ["Consumable_Potion_Mana_T5"] }"""))
+                otherFile.ApplyServerValues(doc.RootElement, initial: true);
+
+            // No icons in this game build: drawing must never throw
+            SettingItems.Picture = _ => null;
+
+            // Open form 1 (Mod), open Skip's item page, close it, then open form 2 (other-loot)
+            Assert.True(_page.Open("owner:" + Mod, _ctx));
+            Frame();
+            Press("1 item###" + Field("skip").Key);
+            Assert.NotNull(_page.ItemsOf);
+            Assert.True(_page.Open("owner:other-loot", _ctx));
+            Frame();
+            Assert.Null(_page.ItemsOf);
+
+            var fields = SettingsOwners.Source("other-loot")!.Owner().Fields;
+            var synced = fields.Single(f => f.Key == otherFile.Id + "/serverSkip");
+            Assert.False(synced.Editable);
+            _page.OpenItems(synced, synced.Value);
+            Assert.Null(_page.ItemsOf);  // locked setting never opens the picker
+
+            var personal = fields.Single(f => f.Key == otherFile.Id + "/preferred");
+            Assert.False(string.IsNullOrEmpty(personal.Note));  // ServerReads note carried to inspector
+            Press("No item###" + personal.Key);
+            Assert.Equal(personal.Key, _page.ItemsOf);
+            Press("item." + CatalogSeed.Logs);
+            Assert.Null(_page.ItemsOf);
+            ConfigScreens.RunCommits();
+            Assert.Equal(GameItemCatalog.Get(new ItemId(CatalogSeed.Logs))!.DebugName, ((ExtraLootConfig)otherFile.ValueObject).Preferred);
+        }
+        finally
+        {
+            SettingItems.Picture = prevPic;
+            other.Retire();
+        }
+    }
 }

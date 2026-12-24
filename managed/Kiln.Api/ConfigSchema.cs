@@ -159,6 +159,7 @@ internal static class ConfigSchema
             var isRead = mark?.ServerReads ?? serverReads;
             if (kind == ConfigValueKind.Section)
             {
+                _ = ItemCategoriesOf(m, memberType, false, path, tagWarnings);
                 comment ??= memberType.GetCustomAttribute<CommentAttribute>()?.Text;
                 isSynced |= memberType.GetCustomAttribute<SyncedAttribute>() is not null;
                 mark ??= memberType.GetCustomAttribute<PersonalAttribute>();

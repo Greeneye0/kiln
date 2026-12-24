@@ -91,7 +91,7 @@ internal sealed partial class PageSettings : IKilnPage
     private SettingsOwner? _form;
     private IReadOnlyList<SettingField> _formPlan = [];
     private double _formAt;
-    private (long Changes, long Saves) _formSeen = (-1, -1);
+    private (long Changes, long Saves, long Configs) _formSeen = (-1, -1, -1);
     private string _route = "";
     private string? _inspected, _lastFocus, _lastHover;
     // transient highlighted choice while browsing an open drop-down or swatch/item tile row (read-only preview state)
@@ -821,7 +821,7 @@ internal sealed partial class PageSettings : IKilnPage
     /// through the page or an edit the tick saved or refused (its value, its reason).</summary>
     internal SettingsOwner FormOwner(ISettingsSource src, double nowMs)
     {
-        var seen = (_target.Revision, ConfigScreens.Revision);
+        var seen = (_target.Revision, ConfigScreens.Revision, Config.ChangeRevision);
         if (_form is null || seen != _formSeen || nowMs - _formAt >= FormRefreshMs || nowMs < _formAt)
         {
             _form = src.Owner();
@@ -863,7 +863,7 @@ internal sealed partial class PageSettings : IKilnPage
         }
         // If a control committed a change this frame (e.g. confirming a dropdown or tile choice), refresh the owner snapshot
         // before drawing the inspector so the preview and Current value reflect the new choice on the same frame without flashing.
-        if ((_target.Revision, ConfigScreens.Revision) != _formSeen) owner = FormOwner(src, ctx.NowMs);
+        if ((_target.Revision, ConfigScreens.Revision, Config.ChangeRevision) != _formSeen) owner = FormOwner(src, ctx.NowMs);
         var field = owner.Fields.FirstOrDefault(f => f.Key == _inspected);
         var highlighted = field is not null ? HighlightedChoiceFor(field.Key) : null;
         SettingsDraw.MoveTo(ui, c.X + formW + gutter, c.Y);
@@ -1364,8 +1364,10 @@ internal sealed partial class PageSettings : IKilnPage
             // a locked value: read, never changed here; still focusable so the inspector can say why. The value and its
             // inspect mark, an outlined diamond (the mock's "6 ◇", settings.js readvalue), over one underline
             var text = SettingsText.Value(f, shown);
-            var (tw, th) = ui.MeasureStyledText(text, GameTextStyle.UiControl);
             float mark = LockMark * s, cy = y + h / 2;
+            if (f.Kind == SettingControl.Items)
+                text = SettingsDraw.Fit(ui, text, GameTextStyle.UiControl, Math.Max(0, (x1 - x0) * 0.5f - mark - LockMarkGap * s));
+            var (tw, th) = ui.MeasureStyledText(text, GameTextStyle.UiControl);
             var tx = x1 - mark - LockMarkGap * s - tw;
             SettingsDraw.MoveTo(ui, tx - 6 * s, y + (h - th) / 2 - 6 * s);
             ui.Selectable(id, false, x1 - tx + 12 * s, th + 12 * s);
@@ -1533,6 +1535,11 @@ internal sealed partial class PageSettings : IKilnPage
             case SettingControl.Slider: return Math.Max(218 * s, Math.Min((218 + SliderNudgeUnits) * s, rowPx * 0.5f));
             case SettingControl.Items:
             {
+                if (!f.Editable)
+                {
+                    var textW = ui.MeasureStyledText(SettingsText.Value(f, shown ?? f.Value), GameTextStyle.UiControl).Width;
+                    return Math.Min(rowPx * 0.5f, textW + (LockMark + LockMarkGap) * s);
+                }
                 // the icons take what the setting's name (and the gap after it) leaves, the button at most half the row
                 var name = ui.MeasureStyledText(f.Label, GameTextStyle.UiBody).Width + 24 * s;
                 var button = ItemsButtonWidth(ui, f, shown ?? f.Value, rowPx * 0.5f, s);
