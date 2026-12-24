@@ -924,7 +924,7 @@ static void capability_table() {
 namespace game {
 struct Calls {
     unsigned factory = 0, destroy = 0, update = 0, render = 0, allocate = 0, release = 0, pending = 0;
-    bool fault_render = false, skip_render = false;
+    bool fault_render = false, skip_render = false, never_ready = false;
     uint64_t next = 0x9000;
     std::vector<std::vector<uint8_t>> descs;
     std::vector<std::vector<uint8_t>> frames;
@@ -1010,6 +1010,10 @@ void render(void* preview, void* target, uint64_t optional, void* context, const
     }
     if (!scene.targets) {
         static_cast<uint8_t*>(preview)[0x508] = 0;  // Render+0x6f9: status 0 != 0x7ff
+        return;
+    }
+    if (calls.never_ready) {
+        static_cast<uint8_t*>(preview)[0x508] = 0;  // drawn, but a readiness bit missing
         return;
     }
     static_cast<uint8_t*>(preview)[0x508] = 1;  // Render+0x6f9: inner recording returned all readiness bits (0x7ff)
@@ -2140,7 +2144,7 @@ static void glue() {
     CHECK(host_logs[2].second.find("frames=75") != std::string::npos);
     CHECK(host_logs[2].second.find("gate=none") != std::string::npos);
     CHECK(host_logs[2].second.find("backend_stage=ready") != std::string::npos);
-    CHECK(host_logs[2].second.find("scene=64x64 scene_resource=0x77") != std::string::npos);
+    CHECK(host_logs[2].second.find("scene=64x64 scene_resource=0x77 recorder=ready") != std::string::npos);
     CHECK(host_logs[2].second.find("camera_ok=1") != std::string::npos);
     CHECK(host_logs[2].second.find("scene_refs_ok=1") != std::string::npos);
     for (int f = 0; f != 10; ++f) { frame(a, r14, rbp); fakevk::present(); }
@@ -2171,6 +2175,25 @@ static void glue() {
     CHECK(api->release(h) == KILN_OK);
     for (int f = 0; f != 4; ++f) { frame(a, r14, rbp); fakevk::present(); }
     ui_context = addr(ui);
+
+    // kiln#430: the line of a preview that does not draw tells a Render that left early (nothing sized the scene, the
+    // recorder was not reached) from a recorder that ran and was not ready.
+    note_ui_slot(reinterpret_cast<uintptr_t>(persistent_slot));
+    for (const bool early : {true, false}) {
+        host_logs.clear();
+        game::calls.skip_render = early;
+        game::calls.never_ready = !early;
+        CHECK(api->create(10, 64, 64, &h) == KILN_OK);
+        refresh();
+        for (int f = 0; f != 65; ++f) frame(a, r14, rbp);
+        CHECK(host_logs.size() == 1 && host_logs[0].second.find("gate=render_skipped") != std::string::npos);
+        CHECK(!host_logs.empty() &&
+              host_logs[0].second.find(early ? "scene=0x0 scene_resource=0x77 recorder=not_reached"
+                                             : "scene=64x64 scene_resource=0x77 recorder=incomplete") != std::string::npos);
+        game::calls.skip_render = game::calls.never_ready = false;
+        CHECK(api->release(h) == KILN_OK);
+        for (int f = 0; f != 4; ++f) { frame(a, r14, rbp); fakevk::present(); }
+    }
 
     // the overlay's drawing goes off for the session (its device was lost): every handle FAILS with why, later ones too,
     // and the capability says so. A child process: it ends the session's backend.

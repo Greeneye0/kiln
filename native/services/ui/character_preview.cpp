@@ -70,9 +70,13 @@ std::atomic<uint64_t> g_diag_hook_hits{0};
 std::atomic<bool> g_diag_r14_ok{false};
 std::atomic<bool> g_diag_ctx_ok{false};
 // Kiln's preview's 3D scene as the last Render left it, for the waiting line: its size (width | height << 32, 0: never
-// sized) and its scene resource handle (0: not loaded).
+// sized) and its scene resource handle (0: not loaded). g_diag_recorder is Render's status byte: kRecorderNotReached
+// (Kiln's own mark, still there: Render left before the inner recorder), 0 (the recorder ran and something was not ready),
+// 1 (it ran and all was ready); kRecorderNone before the first Render.
+constexpr uint8_t kRecorderNotReached = 2, kRecorderNone = 0xff;
 std::atomic<uint64_t> g_diag_scene_size{0};
 std::atomic<uint32_t> g_diag_scene_resource{0};
+std::atomic<uint8_t> g_diag_recorder{kRecorderNone};
 
 // The draw table (step 3): each live preview image's newest published texture, for kiln.ui's image draws on the
 // overlay's present thread. g_draw_mu is a leaf; the overlay's lookup and its mark of that texture's last use are one
@@ -785,7 +789,8 @@ struct GameEngine final : kpreview::Engine {
         // Render's resource/revision early exits leave this byte unchanged. It is only an output (Factory clears it;
         // Render+0x6f0..+0x6f9 sets it iff the inner recorder returned 0x7ff). Reset Kiln's OWN instance so a previous
         // success cannot certify a skipped render, then inspect this call's result. ImagePending is allocation only.
-        if (!seh_write_u8(preview + g_sites.instance_recorded, 0)) return Call::faulted;
+        // The mark tells a Render that left early from one whose recorder ran; the game never reads the byte.
+        if (!seh_write_u8(preview + g_sites.instance_recorded, kRecorderNotReached)) return Call::faulted;
         if (!kiln::gate::functions::preview::render::call(
                  preview_gf_api(), g_preview_owner, reinterpret_cast<void*>(preview), &copy, 0,
                  reinterpret_cast<void*>(context), options.data())
@@ -800,6 +805,7 @@ struct GameEngine final : kpreview::Engine {
         seh_copy(&resource, preview + g_sites.instance_resource, 4);
         g_diag_scene_size.store(size, std::memory_order_relaxed);
         g_diag_scene_resource.store(resource, std::memory_order_relaxed);
+        g_diag_recorder.store(done, std::memory_order_relaxed);
         return done == 1 ? Call::ok : Call::failed;
     }
     Call published(const kpreview::ImageRef& target, kpreview::PublishedTarget* out) override {
@@ -1100,6 +1106,7 @@ struct DiagSnap {
     uintptr_t ui_slot = 0;
     uint64_t scene_size = 0;
     uint32_t scene_resource = 0;
+    uint8_t recorder = kRecorderNone;
 };
 struct DiagState {
     uint64_t wait_frames = 0;
@@ -1156,7 +1163,7 @@ void diag_format(DiagLogOut* out, int32_t level, const char* event, const char* 
                   "record_entry_hits=%llu record_hook_hits=%llu r14_ok=%d ctx_ok=%d "
                   "client_ptr=0x%llx client_ready=%d stock_preview=0x%llx predicate_hits=%llu fresh=%d "
                   "on_world_thread=%d snapshot_ok=%d camera_ok=%d scene_refs_ok=%d overlay_state=%u "
-                  "backend_stage=%s ui_ctx=0x%llx ui_slot=0x%llx scene=%ux%u scene_resource=0x%x",
+                  "backend_stage=%s ui_ctx=0x%llx ui_slot=0x%llx scene=%ux%u scene_resource=0x%x recorder=%s",
                   event, gate, static_cast<unsigned long long>(frames), waiting, ready,
                   static_cast<unsigned long long>(d.record_entry_hits),
                   static_cast<unsigned long long>(d.record_hook_hits), d.r14_ok ? 1 : 0, d.ctx_ok ? 1 : 0,
@@ -1165,7 +1172,9 @@ void diag_format(DiagLogOut* out, int32_t level, const char* event, const char* 
                   d.fresh ? 1 : 0, d.on_world_thread ? 1 : 0, d.snapshot_ok ? 1 : 0, d.camera_ok ? 1 : 0,
                   d.scene_refs_ok ? 1 : 0, d.overlay_state, d.backend_stage ? d.backend_stage : "none",
                   static_cast<unsigned long long>(d.ui_ctx), static_cast<unsigned long long>(d.ui_slot),
-                  static_cast<uint32_t>(d.scene_size), static_cast<uint32_t>(d.scene_size >> 32), d.scene_resource);
+                  static_cast<uint32_t>(d.scene_size), static_cast<uint32_t>(d.scene_size >> 32), d.scene_resource,
+                  d.recorder == kRecorderNone ? "none" : d.recorder == kRecorderNotReached ? "not_reached"
+                  : d.recorder == 1 ? "ready" : "incomplete");
 }
 
 void diag_flush(const DiagLogOut& msg) {
@@ -1182,6 +1191,7 @@ void diag_reset_episode_locked() {
     g_diag_ctx_ok.store(false, std::memory_order_relaxed);
     g_diag_scene_size.store(0, std::memory_order_relaxed);
     g_diag_scene_resource.store(0, std::memory_order_relaxed);
+    g_diag_recorder.store(kRecorderNone, std::memory_order_relaxed);
 }
 void diag_reset_if_idle_locked() {
     uint32_t waiting = 0, ready = 0;
@@ -1206,6 +1216,7 @@ void diag_update_locked(bool count_frame, const DiagSnap* snap, DiagLogOut* out)
     d.ctx_ok = g_diag_ctx_ok.load(std::memory_order_relaxed);
     d.scene_size = g_diag_scene_size.load(std::memory_order_relaxed);
     d.scene_resource = g_diag_scene_resource.load(std::memory_order_relaxed);
+    d.recorder = g_diag_recorder.load(std::memory_order_relaxed);
     if (!snap) {
         char why[160] = "";
         d.overlay_state = kui::vk::overlay_vk_state(&why);
