@@ -1796,15 +1796,8 @@ std::optional<RawMember> Model::raw(const std::string& registry, size_t i, const
     const std::string last = lc(key.substr(key.find_last_of('.') == std::string::npos ? 0 : key.find_last_of('.') + 1));
     m.spec.read_only = rbytes::identity(last) || last == "itemid" || last == "objectid";
     if (j.is_boolean()) m.spec.type = FieldType::Bool, m.value = Value::boolean(j.get<bool>());
-    else if (j.is_number_integer() || j.is_number_unsigned()) {
-        std::vector<std::string> names;
-        if (src_.enum_names((*es)[i].place, key, &names) == Source::EnumLookup::Enum && !names.empty()) {
-            m.spec.type = FieldType::Enum, m.value = Value::text(std::to_string(j.get<int64_t>()));
-            m.spec.enum_values = std::move(names);
-        } else {
-            m.spec.type = FieldType::Int, m.value = Value::integer(j.get<int64_t>());
-        }
-    } else if (j.is_number()) m.spec.type = FieldType::Float, m.value = Value::number(j.get<double>());
+    else if (j.is_number_integer() || j.is_number_unsigned()) m.spec.type = FieldType::Int, m.value = Value::integer(j.get<int64_t>());
+    else if (j.is_number()) m.spec.type = FieldType::Float, m.value = Value::number(j.get<double>());
     else if (j.is_string()) {
         std::vector<std::string> names;
         const Source::EnumLookup el = src_.enum_names((*es)[i].place, key, &names);
@@ -1816,7 +1809,7 @@ std::optional<RawMember> Model::raw(const std::string& registry, size_t i, const
                 m.spec.enum_values.push_back(s);
         } else if (el == Source::EnumLookup::Unknown && !is_none_ref(j) && s.find('-') == std::string::npos) {
             // Decoded tree without reflection enum tables: allow any name here and check against reflection on write.
-            m.spec.type = FieldType::Enum, m.value = Value::text(s);
+            m.spec.type = FieldType::Enum, m.spec.open_enum = true, m.value = Value::text(s);
         } else {
             return done(std::nullopt, (*why = key + " is not a number, a bool or an enum on this build"));
         }

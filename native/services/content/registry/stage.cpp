@@ -19,7 +19,9 @@
 #include <cstdio>
 #include <functional>
 #include <iterator>
+#include <string_view>
 #include <thread>
+#include <unordered_map>
 
 #include "services/kiln_caps.h"
 #include "../../../core/src/services/boot_gamedata.h"
@@ -282,15 +284,6 @@ std::vector<std::string> boot_resource_paths(const BootField& bf, const FieldOut
     return out;
 }
 
-bool paths_overlap(const std::string& a, const std::string& b) {
-    if (a == b) return true;
-    const std::string& lo = a.size() < b.size() ? a : b;
-    const std::string& hi = a.size() < b.size() ? b : a;
-    if (hi.compare(0, lo.size(), lo) != 0) return false;
-    const char next = hi[lo.size()];
-    return next == '.' || next == '[';
-}
-
 // Shared-resource conflicts across registries (e.g. a raw edit under difficulty vs a typed edit under difficultyPresets, or
 // across difficultyUi / intro / mapZoom on keen::FbUiBundle): boot_bridge writes plain (typed) fields first and raw fields
 // second onto the same resource copy, so overlapping edits from different mods in different registries must report a conflict
@@ -306,6 +299,19 @@ void cross_registry_boot_conflicts(const std::vector<BootResource>& boot, const 
         std::vector<std::string> paths;
     };
     for (const BootResource& rb : boot) {
+        // Fast skip: almost every BootResource has a single registry or no raw edits; avoid all path normalization/allocation.
+        bool any_raw = false;
+        bool multi_reg = false;
+        std::string_view first_reg;
+        for (const BootField& bf : rb.fields) {
+            if (bf.family || !bf.reg || !bf.row) continue;
+            if (is_raw_field(bf.field.field)) any_raw = true;
+            if (first_reg.empty()) first_reg = bf.field.registry;
+            else if (first_reg != bf.field.registry) multi_reg = true;
+            if (any_raw && multi_reg) break;
+        }
+        if (!any_raw || !multi_reg) continue;
+
         std::vector<Entry> active;
         for (const BootField& bf : rb.fields) {
             if (bf.family || !bf.reg || !bf.row) continue;
@@ -319,11 +325,16 @@ void cross_registry_boot_conflicts(const std::vector<BootResource>& boot, const 
             e.fo = &fo;
             e.raw = is_raw_field(bf.field.field);
             e.winner = fo.winner;
+            bool any_reg_row = false, all_relative = true;
             for (const ChainRow& c : fo.chain) {
                 if (c.kind != WriterKind::Registry) continue;
-                e.relative = c.list == ListOp::None && !c.op.set && !c.op.base_game;
-                break;
+                any_reg_row = true;
+                if (c.list != ListOp::None || c.op.set || c.op.base_game) {
+                    all_relative = false;
+                    break;
+                }
             }
+            e.relative = any_reg_row && all_relative;
             if (e.winner.empty())
                 for (auto it = fo.chain.rbegin(); it != fo.chain.rend(); ++it)
                     if (it->kind == WriterKind::Registry && !it->mod.empty()) {
@@ -334,61 +345,77 @@ void cross_registry_boot_conflicts(const std::vector<BootResource>& boot, const 
             e.paths = boot_resource_paths(bf, fo);
             if (!e.winner.empty() && !e.paths.empty()) active.push_back(std::move(e));
         }
-        for (size_t i = 0; i < active.size(); ++i) {
-            for (size_t j = i + 1; j < active.size(); ++j) {
-                const Entry& a = active[i];
-                const Entry& b = active[j];
+        if (active.size() < 2) continue;
+
+        // Index normalized paths to find exact and '.'/'[' prefix overlaps in O(N * depth) instead of O(N^2).
+        std::unordered_map<std::string_view, std::vector<size_t>> by_path;
+        by_path.reserve(active.size() * 2);
+        for (size_t idx = 0; idx < active.size(); ++idx)
+            for (const std::string& p : active[idx].paths) by_path[p].push_back(idx);
+
+        std::vector<std::pair<size_t, size_t>> pairs;
+        auto consider = [&](size_t idx, const std::vector<size_t>& bucket) {
+            const Entry& a = active[idx];
+            for (size_t other : bucket) {
+                if (other == idx) continue;
+                const Entry& b = active[other];
                 if (a.field.registry == b.field.registry) continue;
                 if (!a.raw && !b.raw) continue;
                 if (a.winner == b.winner) continue;
-                bool overlap = false;
-                for (const std::string& pa : a.paths) {
-                    for (const std::string& pb : b.paths)
-                        if (paths_overlap(pa, pb)) {
-                            overlap = true;
-                            break;
-                        }
-                    if (overlap) break;
-                }
-                if (!overlap) continue;
-                Line l;
-                l.certainty = Certainty::Certain;
-                if (a.raw != b.raw) {
-                    const Entry& r = a.raw ? a : b;
-                    const Entry& p = a.raw ? b : a;
-                    l.kind = r.relative ? LineKind::ComposedOn : LineKind::Overridden;
-                    l.field = p.field;
-                    l.winner = r.winner;
-                    l.loser = p.winner;
-                    const std::string p_place = p.field.text();
-                    const std::string r_entry = r.field.registry + "[" + r.field.id + "]";
-                    const std::string p_val = report_value_text(p.fo->result);
-                    const std::string r_val = report_value_text(r.fo->result);
-                    l.text = l.kind == LineKind::ComposedOn
-                                 ? p_place + ": " + r.winner + "'s change (raw path \"" + r.raw_display + "\" on " + r_entry +
-                                       ") composed on " + p.winner + "'s " + p_val + " -> " + r_val +
-                                       " (same resource; raw edits run after typed edits)"
-                                 : p_place + ": " + r.winner + " sets " + r_val + " (raw path \"" + r.raw_display + "\" on " + r_entry +
-                                       ") over " + p.winner + "'s " + p_val + " (same resource; raw edits run after typed edits)";
-                } else {
-                    l.kind = b.relative ? LineKind::ComposedOn : LineKind::Overridden;
-                    l.field = b.field;
-                    l.winner = b.winner;
-                    l.loser = a.winner;
-                    const std::string a_entry = a.field.registry + "[" + a.field.id + "]";
-                    const std::string b_entry = b.field.registry + "[" + b.field.id + "]";
-                    const std::string a_val = report_value_text(a.fo->result);
-                    const std::string b_val = report_value_text(b.fo->result);
-                    l.text = l.kind == LineKind::ComposedOn
-                                 ? b_entry + ": " + b.winner + "'s change (raw path \"" + b.raw_display + "\") composed on " + a.winner +
-                                       "'s " + a_val + " (raw path \"" + a.raw_display + "\" on " + a_entry + ") -> " + b_val +
-                                       " (same resource; the later edit wins)"
-                                 : b_entry + ": " + b.winner + " sets " + b_val + " (raw path \"" + b.raw_display + "\") over " + a.winner +
-                                       "'s " + a_val + " (raw path \"" + a.raw_display + "\" on " + a_entry +
-                                       ") (same resource; the later edit wins)";
-                }
-                res->lines.push_back(std::move(l));
+                pairs.emplace_back(idx < other ? idx : other, idx < other ? other : idx);
             }
+        };
+        for (size_t idx = 0; idx < active.size(); ++idx) {
+            for (const std::string& p : active[idx].paths) {
+                if (const auto it = by_path.find(std::string_view(p)); it != by_path.end()) consider(idx, it->second);
+                for (size_t pos = 1; pos < p.size(); ++pos)
+                    if (p[pos] == '.' || p[pos] == '[')
+                        if (const auto it = by_path.find(std::string_view(p.data(), pos)); it != by_path.end()) consider(idx, it->second);
+            }
+        }
+        std::sort(pairs.begin(), pairs.end());
+        pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
+
+        for (const auto& [i, j] : pairs) {
+            const Entry& a = active[i];
+            const Entry& b = active[j];
+            Line l;
+            l.certainty = Certainty::Certain;
+            if (a.raw != b.raw) {
+                const Entry& r = a.raw ? a : b;
+                const Entry& p = a.raw ? b : a;
+                l.kind = r.relative ? LineKind::ComposedOn : LineKind::Overridden;
+                l.field = p.field;
+                l.winner = r.winner;
+                l.loser = p.winner;
+                const std::string p_place = p.field.text();
+                const std::string r_entry = r.field.registry + "[" + r.field.id + "]";
+                const std::string p_val = report_value_text(p.fo->result);
+                const std::string r_val = report_value_text(r.fo->result);
+                l.text = l.kind == LineKind::ComposedOn
+                             ? p_place + ": " + r.winner + "'s change (raw path \"" + r.raw_display + "\" on " + r_entry +
+                                   ") composed on " + p.winner + "'s " + p_val + " -> " + r_val +
+                                   " (same resource; raw edits run after typed edits)"
+                             : p_place + ": " + r.winner + " sets " + r_val + " (raw path \"" + r.raw_display + "\" on " + r_entry +
+                                   ") over " + p.winner + "'s " + p_val + " (same resource; raw edits run after typed edits)";
+            } else {
+                l.kind = b.relative ? LineKind::ComposedOn : LineKind::Overridden;
+                l.field = b.field;
+                l.winner = b.winner;
+                l.loser = a.winner;
+                const std::string a_entry = a.field.registry + "[" + a.field.id + "]";
+                const std::string b_entry = b.field.registry + "[" + b.field.id + "]";
+                const std::string a_val = report_value_text(a.fo->result);
+                const std::string b_val = report_value_text(b.fo->result);
+                l.text = l.kind == LineKind::ComposedOn
+                             ? b_entry + ": " + b.winner + "'s change (raw path \"" + b.raw_display + "\") composed on " + a.winner +
+                                   "'s " + a_val + " (raw path \"" + a.raw_display + "\" on " + a_entry + ") -> " + b_val +
+                                   " (same resource; the later edit wins)"
+                             : b_entry + ": " + b.winner + " sets " + b_val + " (raw path \"" + b.raw_display + "\") over " + a.winner +
+                                   "'s " + a_val + " (raw path \"" + a.raw_display + "\" on " + a_entry +
+                                   ") (same resource; the later edit wins)";
+            }
+            res->lines.push_back(std::move(l));
         }
     }
 }
