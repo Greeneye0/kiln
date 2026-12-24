@@ -147,6 +147,7 @@ typedef struct KilnGateFieldDesc {
     uint32_t lock_id;       /* the field's ids.lock id (0: none yet) */
     double min, max;        /* the schema range for scalar writes and holds (min > max: none) */
     KilnStr reason;         /* why it is not mapped ("" when it is) */
+    KilnStr enum_values;    /* comma-separated schema names for KILN_REGISTRY_TYPE_ENUM ("" / null: none) */
 } KilnGateFieldDesc;
 
 typedef struct KilnGateBindWrite {
@@ -366,12 +367,13 @@ typedef struct KilnGateInternalApi {
 
 }  // extern "C"
 
-static_assert(sizeof(KilnGateFieldDesc) == 80 && offsetof(KilnGateFieldDesc, type) == 16 &&
+static_assert(sizeof(KilnGateFieldDesc) == 96 && offsetof(KilnGateFieldDesc, type) == 16 &&
                   offsetof(KilnGateFieldDesc, applies) == 20 && offsetof(KilnGateFieldDesc, holds) == 24 &&
                   offsetof(KilnGateFieldDesc, cadence) == 28 && offsetof(KilnGateFieldDesc, flags) == 32 &&
                   offsetof(KilnGateFieldDesc, save) == 36 && offsetof(KilnGateFieldDesc, mapping) == 40 &&
                   offsetof(KilnGateFieldDesc, lock_id) == 44 && offsetof(KilnGateFieldDesc, min) == 48 &&
-                  offsetof(KilnGateFieldDesc, max) == 56 && offsetof(KilnGateFieldDesc, reason) == 64,
+                  offsetof(KilnGateFieldDesc, max) == 56 && offsetof(KilnGateFieldDesc, reason) == 64 &&
+                  offsetof(KilnGateFieldDesc, enum_values) == 80,
               "KilnGateFieldDesc v1 (Kiln-internal)");
 static_assert(sizeof(KilnGateBindWrite) == 176 && offsetof(KilnGateBindWrite, bind) == 4 &&
                   offsetof(KilnGateBindWrite, field) == 8 && offsetof(KilnGateBindWrite, op) == 12 &&

@@ -497,13 +497,17 @@ internal static class GateValues
         t == typeof(bool) || t == typeof(int) || t == typeof(long) || t == typeof(uint) || t == typeof(float) || t == typeof(double) ||
         t == typeof(EntityId) || t == typeof(string);
 
-    public static GateNative.Value To<T>(T value)
+    public static GateNative.Value To<T>(T value, bool unsignedInt32 = false)
     {
         var v = new GateNative.Value();
         switch (value)
         {
             case bool b: v.Type = GateNative.CvBool; v.I = b ? 1 : 0; v.F = v.I; break;
-            case int i: v.Type = GateNative.CvInt; v.I = i; v.F = i; break;
+            case int i:
+                v.Type = GateNative.CvInt;
+                if (unsignedInt32 && i < 0) { var u = unchecked((uint)i); v.I = u; v.F = u; }
+                else { v.I = i; v.F = i; }
+                break;
             case long l: v.Type = GateNative.CvInt; v.I = l; v.F = l; break;
             case uint u: v.Type = GateNative.CvInt; v.I = u; v.F = u; break;
             // an entity a field names is its id as an integer (0: none), never a double
@@ -521,7 +525,11 @@ internal static class GateValues
         var real = v.Type is GateNative.CvFloat or GateNative.CvTime;
         object r;
         if (typeof(T) == typeof(bool)) r = real ? v.F != 0 : v.I != 0;
-        else if (typeof(T) == typeof(int)) r = checked((int)(real ? Math.Round(v.F) : v.I));
+        else if (typeof(T) == typeof(int))
+        {
+            var n = real ? checked((long)Math.Round(v.F)) : v.I;
+            r = n is > int.MaxValue and <= uint.MaxValue ? unchecked((int)(uint)n) : checked((int)n);
+        }
         else if (typeof(T) == typeof(long)) r = real ? (long)Math.Round(v.F) : v.I;
         else if (typeof(T) == typeof(uint)) r = checked((uint)(real ? Math.Round(v.F) : v.I));
         else if (typeof(T) == typeof(float)) r = (float)(real ? v.F : v.I);
@@ -529,6 +537,28 @@ internal static class GateValues
         else if (typeof(T) == typeof(EntityId)) r = new EntityId(checked((uint)(real ? Math.Round(v.F) : v.I)));
         else throw new ArgumentException($"{typeof(T).Name} is read as JSON (Gate.ReadJson)");
         return (T)r;
+    }
+
+    public static bool TryParseEnum(string[] values, string? text, out int index)
+    {
+        index = -1;
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var span = text.AsSpan().Trim();
+        if (span.Length > 0 && (span[0] == '"' || span[^1] == '"'))
+        {
+            if (span.Length < 2 || span[0] != '"' || span[^1] != '"') return false;
+            span = span[1..^1];
+            if (span.IndexOf('"') >= 0 || span.IndexOf('\\') >= 0) return false;
+        }
+        for (var i = 0; i < values.Length; i++)
+        {
+            if (span.Equals(values[i].AsSpan(), StringComparison.Ordinal))
+            {
+                index = i;
+                return true;
+            }
+        }
+        return false;
     }
 
     public static GateValue Public(GateNative.Value v) => new((GateValueType)v.Type, v.I, v.F);
