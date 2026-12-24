@@ -1209,11 +1209,11 @@
       "writes": [
         {
           "what": "Server-authoritative whole-character overlay layers kept in Kiln and replicated over kiln:visuals_overlay v1 (required: false) to ready Kiln clients; no game ECS or save memory is written",
-          "at": "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs:331"
+          "at": "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs:333"
         },
         {
           "what": "On the viewing client, the layers and their images handed to kiln.render overlay_set / overlay_image_create (ui.model_overlay)",
-          "at": "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs:1099"
+          "at": "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs:1122"
         }
       ],
       "api": [
@@ -1234,7 +1234,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Visuals/VisualsCapabilities.cs:16",
-        "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs:331",
+        "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs:333",
         "managed/services/Kiln.Visuals/VisualsOverlayWire.cs:1",
         "managed/services/Kiln.Visuals/Visuals.cs:391"
       ],

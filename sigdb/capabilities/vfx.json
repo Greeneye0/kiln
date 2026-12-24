@@ -155,7 +155,7 @@
         },
         {
           "what": "the VfxResource names a RenderDecal Kiln built from the mod's images through a decal patch point (VfxDecalPatchPoint at 0x44)",
-          "at": "native/services/vfx/cook/build.cpp:509"
+          "at": "native/services/vfx/cook/build.cpp:514"
         }
       ],
       "api": [
@@ -164,7 +164,7 @@
         "DecalSurfaces"
       ],
       "evidence": [
-        "native/services/vfx/cook/pack.cpp:529",
+        "native/services/vfx/cook/pack.cpp:531",
         "native/services/vfx/boot.cpp:897",
         "native/services/vfx/shaders/test/test_decal.py:1"
       ],
@@ -237,7 +237,7 @@
         "ParticleOrbit"
       ],
       "evidence": [
-        "native/services/vfx/cook/define.cpp:487-515",
+        "native/services/vfx/cook/define.cpp:547-575",
         "native/services/vfx/shaders/test/test_model_particle.py:1"
       ],
       "confidence": "guess",
@@ -264,7 +264,7 @@
         },
         {
           "what": "the VfxResource names the model through a `models` patch point (VfxModelPatchPoint at 0x3c), the game's own model-particle route; never a null GUID",
-          "at": "native/services/vfx/cook/build.cpp:496-505"
+          "at": "native/services/vfx/cook/build.cpp:501-510"
         }
       ],
       "api": [
@@ -315,8 +315,8 @@
       "evidence": [
         "sigdb/symbols/client.d/vfx.json:310",
         "native/services/vfx/game.cpp:666-669",
-        "native/services/vfx/core.cpp:504-510",
-        "native/services/vfx/core.cpp:1059-1079"
+        "native/services/vfx/core.cpp:514-520",
+        "native/services/vfx/core.cpp:1069-1089"
       ],
       "note": "Pattern from Radiance 1.2.0 (Greeneye0, MIT; its FxMove). Only Kiln's own instances, read from the FxController entry of a live play (vfx.play's lookup), are moved; a stale handle is a no-op in the game."
     },
