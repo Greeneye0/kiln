@@ -106,8 +106,9 @@ and stage/state cleanup on cooperative cancel so `state.json` never stays on `pr
 and server archives, `.kfc_resources` and `.dat` files are byte-identical to a normal start and `.kfc` is semantically
 identical (upstream `kfc-parser` varies `.kfc` hash-map layout between runs of normal start as well; `prepared_stamp`
 binds to the pass's `.kfc` so the next start reuses it unchanged).
-The `sf-settings-newer` lane pins `d3296b9f` (branch `kiln-settings-newer`, on `71b74c42`): a settings file another
-ShroudForge wrote never stops the mods (section 11c).
+The `sf-settings-newer` lane pins `aa76c05e` (branch `kiln-settings-newer`, on `71b74c42`): a settings file another
+ShroudForge wrote never stops the mods, nor does one that cannot be written; `shroudforge_prepare_ahead` only reads it,
+without the migrations; a byte order mark in it or in a mod's JSON and Lua files is skipped (section 11c).
 
 ## 1. How ShroudForge loads (source facts)
 
@@ -1797,7 +1798,12 @@ Kiln's bundled runtime now takes what it knows of the file and goes on (the fork
 another ShroudForge wrote"): unknown keys are ignored at any depth, a value it cannot take counts as not set, a file
 that is no JSON object counts as absent and is kept as `modloader-config.json.broken`, and every write keeps what was
 ignored. ShroudForge's log (mirrored in `kiln.log`) names the running release and the ignored keys once per release and
-set of keys.
+set of keys. The game's start says it, not the helper that prepares the files before the start: that one runs before
+`kiln.log` follows ShroudForge's log, and it leaves the settings file alone.
+
+The same start also failed when Windows PowerShell's `-Encoding UTF8` had put a byte order mark in front of the settings
+file (kiln-win1, 2026-12-23). It is skipped now, there and in a mod's `mod.json`, `extended.mod.json`, locale files and
+Lua files, where it left out that one mod. A settings file that cannot be written is used as it is, with a warning.
 
 What else 1.9.0 leaves, compared with 1.8.5's readers:
 
@@ -1809,8 +1815,9 @@ What else 1.9.0 leaves, compared with 1.8.5's readers:
   that folder and leaves the path as 1.9.0 wrote it.
 
 Not covered: the Modloader window Kiln opens and "Use my installed ShroudForge" run the player's own upstream build,
-which reads the file with its own rules. A `state.json` that is not JSON would still stop the asset pass, as before;
-no ShroudForge version is known to leave one.
+which reads the file with its own rules. Three files still stop a start when they are damaged: a `state.json` that is
+not JSON, a `config/compatibility/rules.json` that is no valid rule file (no ShroudForge version is known to leave
+either), and a settings file that Kiln may not read, whose settings defaults must not replace.
 
 The launcher also names a Kiln mod and a ShroudForge mod of the same id that are both on while ShroudForge runs
 (`kiln-manage` `shroudforge_twins`): the mod would work twice. It switches nothing off.
