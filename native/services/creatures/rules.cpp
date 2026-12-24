@@ -886,8 +886,10 @@ void ai_switch_write(KilnEntity e, bool on) {
     uint32_t n = 0;
     auto* d = static_cast<uint8_t*>(component(e, H::Dyn, &n));
     if (!d || static_cast<uint32_t>(g_off_enabled) >= n) return;
+    uint8_t prev = 0;
+    const bool was_on = seh_read(d + g_off_enabled, &prev, 1) && prev != 0;
     const uint8_t v = on ? 1 : 0;
-    seh_write(d + g_off_enabled, &v, 1);
+    if (seh_write(d + g_off_enabled, &v, 1) && !on && was_on) brains_stop_walker(e);
 }
 
 }  // namespace
