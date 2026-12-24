@@ -67,17 +67,11 @@ const KilnRulesInternalApi* rules_internal() {
     return nullptr;
 }
 
-bool zero_id(const uint8_t id[16]) {
-    for (int i = 0; i < 16; ++i)
-        if (id[i]) return false;
-    return true;
-}
-
 // True when `info` describes the exact live session in `p` (never a stale character left in the slot by a previous
 // connection while kiln.characters catches up).
 bool char_matches_player(const KilnCharacterInfo& info, const KilnPlayer& p) {
-    if (!(info.flags & (KILN_CHARACTER_LIVE | KILN_CHARACTER_SIMULATED)) || zero_id(info.id)) return false;
-    return (info.flags & KILN_CHARACTER_SIMULATED) != 0 || p.handle == 0 || info.handle == p.handle;
+    static_assert(KILN_CHARACTER_LIVE == 0x01u && KILN_CHARACTER_SIMULATED == 0x02u);
+    return kiln::gate_players::char_matches_player(info.flags, info.handle, info.id, p.handle);
 }
 
 // ---- the Backend ----

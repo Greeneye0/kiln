@@ -2130,6 +2130,326 @@ void test_review2_rules_regressions() {
     }
 }
 
+void test_review3_rules_regressions() {
+    // R3-1: Releasing a LIVE_REVERT Gate hold while the player is away must clear the character's Gate layer on rejoin
+    // (both with Creative on before leaving and without Creative), leaving present_mask/hold_mask/once_mask all zero.
+    {
+        Fixture f;
+        const KilnOwner m = f.mod("m");
+        f.g->set_mapping(gp::field("rules.flyAnywhere"), KILN_REGISTRY_MAPPED, ks(""));
+        const std::string fr = ref("rules.flyAnywhere");
+        KilnRulesPlayer managed = kiln_rules_store::kDefault;
+        managed.flags = KILN_RULES_FLY_ANYWHERE;
+        f.game.rules_store.set_managed(1, &managed, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+
+        KilnGateHold hpin = hd(0, KilnGateKey{}, KILN_GATE_PIN, vb(true));
+        hpin.ref = ks(fr);
+        KilnHandle hh = 0;
+        f.g->hold(m, &hpin, &hh, nullptr);
+        f.turn();
+        check((f.game.rules_store.get_gate_layer(1).present_mask & (1u << KILN_RULES_FIELD_FLY_ANYWHERE)) != 0,
+              "R3-1: Gate Pin active alongside Creative before leave");
+
+        // Player leaves (Creative ends on leave; character goes away).
+        const Player saved_p = f.game.players[1];
+        f.game.players.erase(1);
+        gp::sync_rules();
+        f.game.rules_store.clear_entity_session(1, KILN_RULES_CLEAR_ALL, f.game.rules_hooks, 0);
+        f.turn();
+
+        // Mod explicitly releases the hold while the player is away.
+        check(f.g->release(m, hh, KILN_GATE_REMOVAL_REVERT) == KILN_OK, "R3-1: release while player away succeeds");
+        f.turn();
+
+        // Player rejoins later (without Creative): wait_away reverts and wipes the character's Gate layer.
+        f.game.players[1] = saved_p;
+        f.game.players[1].handle = 200;
+        f.game.players[1].stamp = kiln::entitystamp::player(200, 100);
+        gp::sync_rules();
+        for (int i = 0; i < 35; ++i) f.turn();
+        const KilnRulesGateLayer gl = f.game.rules_store.get_gate_layer(1);
+        check(gl.present_mask == 0 && gl.hold_mask == 0 &&
+                  (f.game.rules_store.get_effective(1, f.game.rules_hooks).flags & KILN_RULES_FLY_ANYWHERE) == 0,
+              "R3-1: releasing Gate Pin while player away clears present_mask and rule on rejoin");
+    }
+
+    // R3-2: Mod A Pin 0.5 + Mod B Max 0.8 on buildCost -> Creative sets 0.0 -> releasing Pin 0.5 must uncover
+    // live below (0.0), not clamp stale unheld (1.0) to 0.8 and override Creative. Also check away-release variant.
+    {
+        Fixture f;
+        const KilnOwner a = f.mod("a"), b = f.mod("b");
+        f.g->set_mapping(gp::field("rules.buildCost"), KILN_REGISTRY_MAPPED, ks(""));
+        const std::string cr = ref("rules.buildCost");
+        KilnGateHold hpin = hd(0, KilnGateKey{}, KILN_GATE_PIN, vf(0.5));
+        hpin.ref = ks(cr);
+        KilnGateHold hmax = hd(0, KilnGateKey{}, KILN_GATE_MAX, KilnContentValue{}, vf(0.8));
+        hmax.ref = ks(cr);
+        KilnHandle ha = 0, hb = 0;
+        f.g->hold(a, &hpin, &ha, nullptr);
+        f.g->hold(b, &hmax, &hb, nullptr);
+        f.turn();
+        check(f.game.rules_store.get_effective(1, f.game.rules_hooks).build_cost == 0.5f, "R3-2: Pin 0.5 applies");
+
+        KilnRulesPlayer creative = kiln_rules_store::kDefault;
+        creative.build_cost = 0.0f;
+        f.game.rules_store.set_managed(1, &creative, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        f.turn();
+        check(f.game.rules_store.get_effective(1, f.game.rules_hooks).build_cost == 0.5f,
+              "R3-2: Pin 0.5 still wins over Creative 0.0 while active");
+
+        f.g->release(a, ha, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        const KilnRulesGateLayer gl1 = f.game.rules_store.get_gate_layer(1);
+        check(f.game.rules_store.get_effective(1, f.game.rules_hooks).build_cost == 0.0f && gl1.present_mask == 0 &&
+                  gl1.hold_mask == 0,
+              "R3-2: releasing Pin 0.5 with Max 0.8 remaining lets Creative 0.0 shine through (got " +
+                  std::to_string(f.game.rules_store.get_effective(1, f.game.rules_hooks).build_cost) + ")");
+
+        // Turning Creative off makes Mod B's Max 0.8 cap the default 1.0 to 0.8; releasing Mod B returns to 1.0 cleanly.
+        f.game.rules_store.set_managed(1, nullptr, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        f.turn();
+        check(f.game.rules_store.get_effective(1, f.game.rules_hooks).build_cost == 0.8f,
+              "R3-2: Creative off lets remaining Max 0.8 apply");
+        f.g->release(b, hb, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        const KilnRulesGateLayer gl2 = f.game.rules_store.get_gate_layer(1);
+        check(f.game.rules_store.get_effective(1, f.game.rules_hooks).build_cost == 1.0f && gl2.present_mask == 0 &&
+                  gl2.hold_mask == 0,
+              "R3-2: releasing Max 0.8 leaves buildCost 1.0 and all masks zero");
+    }
+    {
+        // Away-release variant: Pin 0.5 + Max 0.8, player leaves, Mod A releases Pin 0.5 while away, player rejoins
+        // with Creative 0.0 -> Max 0.8 must not raise 0.0 to 0.8.
+        Fixture f;
+        const KilnOwner a = f.mod("a"), b = f.mod("b");
+        f.g->set_mapping(gp::field("rules.buildCost"), KILN_REGISTRY_MAPPED, ks(""));
+        const std::string cr = ref("rules.buildCost");
+        KilnGateHold hpin = hd(0, KilnGateKey{}, KILN_GATE_PIN, vf(0.5));
+        hpin.ref = ks(cr);
+        KilnGateHold hmax = hd(0, KilnGateKey{}, KILN_GATE_MAX, KilnContentValue{}, vf(0.8));
+        hmax.ref = ks(cr);
+        KilnHandle ha = 0, hb = 0;
+        f.g->hold(a, &hpin, &ha, nullptr);
+        f.g->hold(b, &hmax, &hb, nullptr);
+        f.turn();
+
+        const Player saved_p = f.game.players[1];
+        f.game.players.erase(1);
+        gp::sync_rules();
+        f.game.rules_store.clear_entity_session(1, KILN_RULES_CLEAR_ALL, f.game.rules_hooks, 0);
+        f.turn();
+
+        f.g->release(a, ha, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+
+        f.game.players[1] = saved_p;
+        f.game.players[1].handle = 200;
+        f.game.players[1].stamp = kiln::entitystamp::player(200, 100);
+        gp::sync_rules();
+        KilnRulesPlayer creative = kiln_rules_store::kDefault;
+        creative.build_cost = 0.0f;
+        f.game.rules_store.set_managed(1, &creative, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        f.turn();
+        check(f.game.rules_store.get_effective(1, f.game.rules_hooks).build_cost == 0.0f &&
+                  f.game.rules_store.get_gate_layer(1).present_mask == 0,
+              "R3-2b: away-release of Pin 0.5 leaving Max 0.8 lets Creative 0.0 shine through on rejoin (got " +
+                  std::to_string(f.game.rules_store.get_effective(1, f.game.rules_hooks).build_cost) + ")");
+        f.g->release(b, hb, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+    }
+
+    // R3-3: Same-step handle change on the same entity when session stamp is unchanged (e.g. stamp == 0) must still
+    // update ent.gate.owner_handle so clear_entity_session(KEEP_GATE, new_handle) keeps the player's own Gate rules.
+    {
+        Fixture f;
+        const KilnOwner m = f.mod("m");
+        f.g->set_mapping(gp::field("rules.flyAnywhere"), KILN_REGISTRY_MAPPED, ks(""));
+        f.game.players[1].stamp = 0;
+        f.game.players[1].handle = 100;
+        f.put(m, ref("rules.flyAnywhere"), vb(true));
+        f.turn();
+        check(f.game.rules_store.get_gate_layer(1).owner_handle == 100u, "R3-3: initial owner_handle tagged as 100");
+
+        // Same character reconnects on entity 1 with handle 200 (no stamp change).
+        f.game.players[1].handle = 200;
+        gp::sync_rules();
+        f.game.rules_store.clear_entity_session(1, KILN_RULES_CLEAR_KEEP_GATE, f.game.rules_hooks, 200);
+        gp::sync_rules();
+        check((f.game.rules_store.get_effective(1, f.game.rules_hooks).flags & KILN_RULES_FLY_ANYWHERE) != 0 &&
+                  f.game.rules_store.get_gate_layer(1).owner_handle == 200u,
+              "R3-3: same-step handle change updates owner_handle and keeps player's Gate rules across KEEP_GATE");
+
+        // Body change to entity 2 (same handle 200) moves Gate rules onto entity 2 and clears entity 1.
+        Player moved = f.game.players[1];
+        f.game.players.erase(1);
+        f.game.players[2] = moved;
+        gp::sync_rules();
+        f.game.rules_store.clear_entity_session(1, KILN_RULES_CLEAR_ALL, f.game.rules_hooks, 0);
+        check((f.game.rules_store.get_effective(1, f.game.rules_hooks).flags & KILN_RULES_FLY_ANYWHERE) == 0 &&
+                  (f.game.rules_store.get_effective(2, f.game.rules_hooks).flags & KILN_RULES_FLY_ANYWHERE) != 0 &&
+                  f.game.rules_store.get_gate_layer(2).owner_handle == 200u,
+              "R3-3: body change moves Gate rules to new entity and clears old entity");
+    }
+
+    // R3-4: Removing an absent mod's saved record via remove_absent must not wipe another mod's active Gate Pin hold.
+    {
+        Fixture f;
+        const KilnOwner b = f.mod("b");
+        f.g->set_mapping(gp::field("rules.flyAnywhere"), KILN_REGISTRY_MAPPED, ks(""));
+        KilnRulesPlayer creative = kiln_rules_store::kDefault;
+        creative.flags = KILN_RULES_FLY_ANYWHERE;
+        f.game.rules_store.set_managed(1, &creative, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+
+        const std::string fr = ref("rules.flyAnywhere");
+        KilnGateHold hpin = hd(0, KilnGateKey{}, KILN_GATE_PIN, vb(true));
+        hpin.ref = ks(fr);
+        KilnHandle hb = 0;
+        f.g->hold(b, &hpin, &hb, nullptr);
+        f.turn();
+
+        // Absent mod A had a saved Hold Pin true (and another absent mod A2 had a saved ONCE true).
+        kiln::gate::Record abs_hold{};
+        abs_hold.world_kind = KILN_WORLD_SERVER;
+        abs_hold.field = gp::field("rules.flyAnywhere");
+        abs_hold.registry = "playerState";
+        abs_hold.field_name = "rules.flyAnywhere";
+        abs_hold.mod = "absent-hold-mod";
+        abs_hold.hold = true;
+        abs_hold.hold_kind = KILN_GATE_PIN;
+        abs_hold.lo = abs_hold.hi = vb(true);
+        abs_hold.base = vb(false);
+        abs_hold.last = vb(true);
+        abs_hold.key = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_CHARACTER, f.game.players[1].a, f.game.players[1].b};
+        f.g->remove_absent(abs_hold);
+
+        kiln::gate::Record abs_once = abs_hold;
+        abs_once.mod = "absent-once-mod";
+        abs_once.hold = false;
+        f.g->remove_absent(abs_once);
+        f.turn();
+
+        const KilnRulesExternal ext = f.game.rules_store.get_external(1);
+        check((ext.present_flags & KILN_RULES_FLY_ANYWHERE) != 0 && (ext.flag_values & KILN_RULES_FLY_ANYWHERE) != 0,
+              "R3-4: remove_absent for uninstalled mod leaves Mod B's active Gate Pin intact in get_external");
+
+        f.game.rules_store.set_managed(1, nullptr, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        check((f.game.rules_store.get_effective(1, f.game.rules_hooks).flags & KILN_RULES_FLY_ANYWHERE) != 0,
+              "R3-4: Mod B's active Gate Pin stays effective synchronously when Creative turns off");
+
+        f.g->release(b, hb, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        const KilnRulesGateLayer gl = f.game.rules_store.get_gate_layer(1);
+        check(gl.present_mask == 0 && gl.hold_mask == 0 &&
+                  (f.game.rules_store.get_effective(1, f.game.rules_hooks).flags & KILN_RULES_FLY_ANYWHERE) == 0,
+              "R3-4: releasing Mod B clears all masks and returns to default");
+    }
+
+    // R3-5: A concurrent external_revision bump during sync_char_rules (e.g. mod thread calling set_by while
+    // live_chars runs) must NOT be swallowed by overwriting last_rules_ext_rev with a post-sync read.
+    {
+        Fixture f;
+        const KilnOwner m = f.mod("m");
+        f.g->set_mapping(gp::field("rules.buildCost"), KILN_REGISTRY_MAPPED, ks(""));
+        const std::string cr = ref("rules.buildCost");
+        KilnGateHold hmax = hd(0, KilnGateKey{}, KILN_GATE_MAX, KilnContentValue{}, vf(0.8));
+        hmax.ref = ks(cr);
+        KilnHandle hh = 0;
+        f.g->hold(m, &hmax, &hh, nullptr);
+        f.turn();
+        gp::sync_rules();  // settles last_rules_ext_rev
+
+        bool injected = false;
+        f.game.on_live_chars = [&]() {
+            if (injected) return;
+            injected = true;
+            // Simulates a mod thread calling set_native between rev read at start of sync_char_rules and its return.
+            KilnRulesPlayer nat = kiln_rules_store::kDefault;
+            nat.build_cost = 0.25f;
+            f.game.rules_store.set_native(99, 1, &nat, f.game.rules_hooks, nullptr, nullptr);
+        };
+        gp::sync_rules();
+        f.game.on_live_chars = nullptr;
+
+        // Next sync_rules must notice the bumped revision and call rules_get_gate_layer to mirror the invalidated hold.
+        const int before_calls = f.game.rules_get_layer_calls;
+        gp::sync_rules();
+        check(f.game.rules_get_layer_calls > before_calls,
+              "R3-5: concurrent external_revision bump during sync_char_rules is caught on next sync (delta=" +
+                  std::to_string(f.game.rules_get_layer_calls - before_calls) + ")");
+    }
+
+    // R3-6: Policy deny -> allow while Creative stays on must re-sync a constant Gate Pin into get_external once.
+    {
+        Fixture f;
+        const KilnOwner m = f.mod("m");
+        f.g->set_mapping(gp::field("rules.flyAnywhere"), KILN_REGISTRY_MAPPED, ks(""));
+        KilnRulesPlayer creative = kiln_rules_store::kDefault;
+        creative.flags = KILN_RULES_FLY_ANYWHERE;
+        f.game.rules_store.set_managed(1, &creative, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+
+        const std::string fr = ref("rules.flyAnywhere");
+        KilnGateHold hpin = hd(0, KilnGateKey{}, KILN_GATE_PIN, vb(true));
+        hpin.ref = ks(fr);
+        KilnHandle hh = 0;
+        f.g->hold(m, &hpin, &hh, nullptr);
+        f.turn();
+        check((f.game.rules_store.get_external(1).present_flags & KILN_RULES_FLY_ANYWHERE) != 0,
+              "R3-6: Pin present before policy deny");
+
+        KilnRulesPolicyNative deny = kiln_rules_store::default_policy();
+        deny.allow_flags &= ~KILN_RULES_FLY_ANYWHERE;
+        f.game.rules_store.set_policy(&deny, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        gp::sync_rules();
+        f.turn();
+        check((f.game.rules_store.get_external(1).present_flags & KILN_RULES_FLY_ANYWHERE) == 0,
+              "R3-6: policy deny clears Pin from get_external");
+
+        KilnRulesPolicyNative allow = kiln_rules_store::default_policy();
+        f.game.rules_store.set_policy(&allow, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        gp::sync_rules();
+        f.turn();
+        check((f.game.rules_store.get_external(1).present_flags & KILN_RULES_FLY_ANYWHERE) != 0 &&
+                  (f.game.rules_store.get_external(1).flag_values & KILN_RULES_FLY_ANYWHERE) != 0,
+              "R3-6: policy re-allow re-syncs constant Gate Pin into get_external while Creative stays on");
+
+        const int sets_after = f.game.rules_sets;
+        for (int i = 0; i < 5; ++i) f.turn();
+        check(f.game.rules_sets == sets_after,
+              "R3-6: 5 idle turns after policy re-allow do 0 redundant writes (delta=" +
+                  std::to_string(f.game.rules_sets - sets_after) + ")");
+    }
+
+    // R3-7: char_matches_player rejects non-simulated live records when player_handle == 0 (matching PlayerCharacter.cs),
+    // while accepting simulated entries and exact live handle matches (including hosted world slot 0).
+    {
+        uint8_t id[16]{};
+        id[0] = 1;
+        uint8_t zero[16]{};
+        constexpr uint32_t kLive = 0x01u, kSim = 0x02u;
+        check(gp::char_matches_player(kLive, 0x40u, id, 0x40u),
+              "R3-7: live hosted/dedicated player with matching handle matches");
+        check(!gp::char_matches_player(kLive, 0x40u, id, 0x80u),
+              "R3-7: live player with mismatched handle does not match stale slot");
+        check(!gp::char_matches_player(kLive, 0x40u, id, 0u),
+              "R3-7: log-only player (handle 0) must not adopt non-simulated live character record");
+        check(!gp::char_matches_player(kLive, 0u, id, 0u),
+              "R3-7: handle 0 live entry without simulated flag does not match");
+        check(gp::char_matches_player(kLive | kSim, 0u, id, 0u) && gp::char_matches_player(kLive | kSim, 0u, id, 0x40u),
+              "R3-7: simulated character matches regardless of player handle");
+        check(!gp::char_matches_player(kLive | kSim, 0x40u, zero, 0x40u),
+              "R3-7: all-zero character id never matches");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -2146,6 +2466,7 @@ int main() {
     test_rules_once_return_to_below();
     test_rules_review_regressions();
     test_review2_rules_regressions();
+    test_review3_rules_regressions();
     test_claim();
     test_creature_values_like_creature_state();
     test_claim_generation();

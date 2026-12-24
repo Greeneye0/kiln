@@ -53,6 +53,21 @@ void id_of(uint64_t a, uint64_t b, uint8_t id[16]);
 std::string guid_n(const uint8_t id[16]);
 // "c:<account hex16>.<guid N>" (b != 0) or "c:<account hex16>.account" (b == 0: a is the account)
 std::string format_char(uint64_t a, uint64_t b, uint64_t account);
+// True when a kiln.characters snapshot entry matches a live KilnPlayer session.
+inline bool char_matches_player(uint32_t info_flags, uint32_t info_handle, const uint8_t info_id[16],
+                                uint32_t player_handle) {
+    if (!info_id) return false;
+    bool zero = true;
+    for (int i = 0; i < 16; ++i)
+        if (info_id[i]) {
+            zero = false;
+            break;
+        }
+    if (zero) return false;
+    constexpr uint32_t kCharLive = 0x01u, kCharSimulated = 0x02u;
+    if (!(info_flags & (kCharLive | kCharSimulated))) return false;
+    return (info_flags & kCharSimulated) != 0 || player_handle == 0 || info_handle == player_handle;
+}
 
 // ---- list ops (pure) ----
 // A list field's write: a JSON array (the list it must be: add what is missing, remove what is not in it), or an object

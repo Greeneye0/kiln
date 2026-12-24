@@ -5025,6 +5025,63 @@ void test_review2_revert_row_truncation() {
     }
 }
 
+void test_review3_non_live_revert_hold_kind() {
+    struct State {
+        double v = 10.0;
+        std::vector<uint32_t> hold_kinds;
+    };
+    State st{};
+    static KilnGateFieldDesc desc{};
+    desc.name = ks("plain");
+    desc.type = KILN_REGISTRY_TYPE_FLOAT;
+    desc.applies = KILN_REGISTRY_APPLIES_NOW;
+    desc.holds = (1u << KILN_GATE_PIN) | (1u << KILN_GATE_MIN) | (1u << KILN_GATE_MAX);
+    desc.cadence = KILN_GATE_CADENCE_STEP;
+    desc.flags = KILN_GATE_F_SAVED;
+    desc.save = KILN_GATE_SAVE_WORLD;
+    desc.mapping = KILN_REGISTRY_MAPPED;
+    desc.lock_id = 9104;
+    desc.min = 0, desc.max = 100000;
+    KilnGateKindDesc kd{};
+    kd.size = sizeof kd;
+    kd.registry = ks("r3plain");
+    kd.space = KILN_GATE_SPACE_INST;
+    kd.side = KILN_SIDE_SERVER;
+    kd.world_kind = KILN_WORLD_SERVER;
+    kd.key_kind = KILN_GATE_KEY_WORLD;
+    kd.hold_point = KILN_GATE_POINT_PRE;
+    kd.fields = &desc;
+    kd.field_count = 1;
+    kd.user = &st;
+    kd.key_alive = [](void*, const KilnGateKey*) -> int32_t { return KILN_GATE_KEY_ALIVE; };
+    kd.read = [](void* u, const KilnGateKey*, uint32_t, KilnContentValue* out) -> KilnResult {
+        *out = vf(static_cast<State*>(u)->v);
+        return KILN_OK;
+    };
+    kd.write = [](void* u, const KilnGateKey*, const KilnGateBindWrite* w, KilnGateResult* out) -> KilnResult {
+        auto* s = static_cast<State*>(u);
+        if (w->bind == KILN_GATE_BIND_HOLD) s->hold_kinds.push_back(w->hold_kind);
+        s->v = w->value.f;
+        out->outcome = KILN_GATE_APPLIED;
+        out->after = vf(s->v);
+        return KILN_OK;
+    };
+
+    Fixture f;
+    uint32_t kid = 0, first = 0;
+    f.g->register_kind(f.svc, &kd, &kid, &first);
+    const KilnOwner m = f.mod("m");
+    const KilnGateKey wk{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0};
+    KilnGateHold hp = hd(first, wk, KILN_GATE_PIN, vf(20.0));
+    KilnHandle hh = 0;
+    f.g->hold(m, &hp, &hh, nullptr);
+    f.turn();  // compose_cell BIND_HOLD
+    st.v = 5.0;
+    f.turn();  // check_cell BIND_HOLD
+    check(st.hold_kinds.size() == 2 && st.hold_kinds[0] == 0 && st.hold_kinds[1] == 0,
+          "r3plain: non-LIVE_REVERT field receives hold_kind == 0 on compose_cell and check_cell BIND_HOLD");
+}
+
 }  // namespace
 
 int main() {
@@ -5080,6 +5137,7 @@ int main() {
     test_float32_holds_and_reverts();
     test_review2_flags_and_restore_holds_only();
     test_review2_revert_row_truncation();
+    test_review3_non_live_revert_hold_kind();
     test_order_generations();
     test_refusals();
     test_binder_owner_revoked();

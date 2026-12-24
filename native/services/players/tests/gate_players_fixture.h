@@ -90,6 +90,7 @@ struct Game {
     std::vector<std::pair<Req, KilnProgressionResult>> applied;
     std::map<uint32_t, uint32_t> parent;  // a node hangs on this one: not unlocked without it, and it is not locked before
     std::function<void(const KReq&)> on_know;  // a test's look at each applied knowledge request, as the game makes it
+    std::function<void()> on_live_chars;       // optional hook invoked inside live_chars (concurrency regression tests)
     bool telling = false, tell_off = false;  // kiln.knowledge tells the game's own grants; it cannot on this build
     bool know_fallback = false;  // kiln.knowledge queues a grant and cannot say what it did (before / after not measured)
     Creatures* cr = nullptr;   // the creatures kiln.combat writes (the character's entity)
@@ -244,6 +245,7 @@ struct Game {
         };
         b.rules_external_rev = [](void* u) -> uint64_t { return of(u)->rules_store.external_revision(); };
         b.live_chars = [](void* u, gp::LiveChar* out, size_t cap) -> size_t {
+            if (of(u)->on_live_chars) of(u)->on_live_chars();
             size_t n = 0;
             for (const auto& [e, p] : of(u)->players) {
                 if (n >= cap) break;
