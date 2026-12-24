@@ -52,6 +52,8 @@ pub async fn saves_backup(game_id: String, note: Option<String>, expected_worlds
 pub struct SaveRestoreResult {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub world_files_omitted: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub world_files_aside: Vec<String>,
 }
 
 #[tauri::command]
@@ -61,10 +63,21 @@ pub async fn saves_restore(game_id: String, backup_id: String) -> Result<SaveRes
         crate::state::refuse_running(&g)?;
         let saves = saves::backup_dirs_in(&g, &crate::state::save_roots()?);
         let outcome = saves::restore_to_outcome(&dirs()?, &g, &saves, &backup_id)?;
-        if outcome.world_files_omitted {
-            crate::commands::app::launcher_log("saves", &format!("restored backup {backup_id} for {}: {}", g.id, saves::WORLD_FILES_OMITTED_NOTE));
+        let aside = saves::format_aside_summary(&outcome.world_files_aside);
+        if outcome.world_files_omitted || aside.is_some() {
+            let mut parts = Vec::new();
+            if let Some(where_kept) = aside {
+                parts.push(format!("replaced world files kept aside at {where_kept}"));
+            }
+            if outcome.world_files_omitted {
+                parts.push(saves::WORLD_FILES_OMITTED_NOTE.to_string());
+            }
+            crate::commands::app::launcher_log("saves", &format!("restored backup {backup_id} for {}: {}", g.id, parts.join("; ")));
         }
-        Ok(SaveRestoreResult { world_files_omitted: outcome.world_files_omitted })
+        Ok(SaveRestoreResult {
+            world_files_omitted: outcome.world_files_omitted,
+            world_files_aside: outcome.world_files_aside,
+        })
     })
     .await
 }
@@ -130,13 +143,15 @@ pub async fn saves_archive_restore(
         let g = crate::state::game(&game_id)?;
         crate::state::refuse_running(&g)?;
         let res = archive::restore_archive(&dirs()?, &g, &archive_id, target_slot.as_deref(), allow_overwrite)?;
+        let aside = saves::format_aside_summary(&res.world_files_aside);
         crate::commands::app::launcher_log(
             "saves",
             &format!(
-                "restored archive {} into {} for {}{}",
+                "restored archive {} into {} for {}{}{}",
                 res.archive_id,
                 res.restored_slot,
                 g.id,
+                aside.map(|w| format!("; replaced world files kept aside at {w}")).unwrap_or_default(),
                 if res.world_files_omitted { format!("; {}", saves::WORLD_FILES_OMITTED_NOTE) } else { String::new() }
             ),
         );
@@ -178,8 +193,9 @@ pub async fn saves_profile_set_isolation(
         crate::commands::app::launcher_log(
             "saves",
             &format!(
-                "profile {} isolated_saves={isolated} (seed={seed_mode:?})",
-                res.profile.id
+                "profile {} isolated_saves={isolated} (seed={seed_mode:?}){}",
+                res.profile.id,
+                if res.world_files_omitted { format!("; {}", saves::WORLD_FILES_OMITTED_NOTE) } else { String::new() }
             ),
         );
         Ok(res)
@@ -267,15 +283,17 @@ pub async fn saves_import_transfer(
             std::path::Path::new(&path),
             allow_overwrite,
         )?;
+        let aside = saves::format_aside_summary(&res.world_files_aside);
         crate::commands::app::launcher_log(
             "saves",
             &format!(
-                "imported {:?} transfer for {} ({} files; overwritten {}; backup={:?}){}",
+                "imported {:?} transfer for {} ({} files; overwritten {}; backup={:?}){}{}",
                 res.scope,
                 g.id,
                 res.imported_files,
                 res.overwritten_files,
                 res.backup_id,
+                aside.map(|w| format!("; replaced world files kept aside at {w}")).unwrap_or_default(),
                 if res.world_files_omitted { format!("; {}", saves::WORLD_FILES_OMITTED_NOTE) } else { String::new() }
             ),
         );

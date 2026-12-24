@@ -124,10 +124,10 @@ Save backups, world archives, save transfers, and isolated profile save sets car
 per-world records (`kiln/data/worlds`, `worldtables/worlds`, `kiln.build/regions`, `kiln.terrain`,
 `kiln.build/transient`, and `spawn`) and your characters (`kiln/data/characters`).
 
-If you hosted a world with `Kiln.Admin` or `Kiln.Bases` installed (or are moving a dedicated server's world onto another
-machine), your **bases, base members, protected objects, zones, teams, PvP rules, saved places, custom spawners, raids,
-and tallies** stay behind: those settings live in shared host files rather than per-world sidecars, so backups and save
-transfers do not mix them between worlds or machines.
+If you hosted a world with `Kiln.Admin` or base membership lists (`kiln/data/kiln-bases/`) in use (or are moving a
+dedicated server's world onto another machine), your **bases, base members, protected objects, zones, teams, PvP rules,
+saved places, custom spawners, raids, and tallies** stay behind: those settings live in shared host files rather than
+per-world sidecars, so backups and save transfers do not mix them between worlds or machines.
 
 To bring them along by hand, close the game (or stop the server) on both machines and copy the files you want from the
 old game folder into the same paths in the new game folder:
@@ -145,7 +145,7 @@ old game folder into the same paths in the new game folder:
 
 **Leave these files behind** (they belong to the old machine or contain local access tokens):
 `kiln/data/kiln-admin/endpoint.json`, `admin-token`, `config.json`, `registry-edits.json`, `supervisor.json`,
-`supervisor-state.json`, `restart.json`, and `state.json`.
+`supervisor-state.json`, and `restart.json`.
 
 ## A world that misses a mod is copied first (0.2.0-dev.33.23)
 

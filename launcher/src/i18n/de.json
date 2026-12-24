@@ -6429,6 +6429,7 @@
     "local": "lokal",
     "restored": "Wiederhergestellt",
     "worldFilesOmitted": "Diese ältere Sicherung enthielt keine temporären Blöcke oder Listen gespawnter Objekte, daher blieben die aktuellen unverändert.",
+    "worldFilesAside": "Die bisherigen Weltdateien wurden als *.before-restore-* in {folder} beiseitegelegt.",
     "deleteAsk": "Diese Sicherung löschen?",
     "backedUp": "Gesichert",
     "backUpTitle": "Spielstände sichern",

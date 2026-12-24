@@ -86,7 +86,15 @@ export function SaveBackups({
         onConfirm={async () => {
           try {
             const res = await api.savesRestore(gameId, restore!.id);
-            toast.ok(t("saveBackups.restored"), res?.worldFilesOmitted ? t("saveBackups.worldFilesOmitted") : undefined);
+            const aside = res?.worldFilesAside;
+            const folder = aside && aside.length > 0
+              ? Array.from(new Set(aside.map((p) => p.replace(/[\\/][^\\/]+$/, "")))).join(", ")
+              : null;
+            const details = [
+              folder ? t("saveBackups.worldFilesAside", { folder }) : null,
+              res?.worldFilesOmitted ? t("saveBackups.worldFilesOmitted") : null,
+            ].filter(Boolean);
+            toast.ok(t("saveBackups.restored"), details.length > 0 ? details.join(" ") : undefined);
             refreshAfterRestore();
           }
           catch (e) { toast.error(e); throw e; }

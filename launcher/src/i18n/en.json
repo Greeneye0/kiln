@@ -6407,6 +6407,7 @@
     "local": "local",
     "restored": "Restored",
     "worldFilesOmitted": "This older backup did not include temporary blocks or spawned-entity lists, so the current ones were left as they are.",
+    "worldFilesAside": "Previous world files were kept aside as *.before-restore-* in {folder}.",
     "deleteAsk": "Delete this backup?",
     "backedUp": "Backed up",
     "backUpTitle": "Back up saves",

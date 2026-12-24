@@ -6687,6 +6687,7 @@
     "local": "lokalną",
     "restored": "Przywrócono",
     "worldFilesOmitted": "Ta starsza kopia nie zawierała tymczasowych bloków ani list zespawnowanych obiektów, więc obecne pliki pozostały bez zmian.",
+    "worldFilesAside": "Poprzednie pliki świata zostały odłożone jako *.before-restore-* w {folder}.",
     "deleteAsk": "Usunąć tę kopię?",
     "backedUp": "Zrobiono kopię",
     "backUpTitle": "Kopia zapisów",

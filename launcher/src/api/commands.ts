@@ -1650,6 +1650,7 @@ export interface SlotOccupancy {
 }
 export interface SaveRestoreResult {
   worldFilesOmitted?: boolean;
+  worldFilesAside?: string[];
 }
 export interface RestoreArchiveResult {
   archiveId: string;
@@ -1658,6 +1659,7 @@ export interface RestoreArchiveResult {
   backupId?: string | null;
   steamCloudWarning: boolean;
   worldFilesOmitted?: boolean;
+  worldFilesAside?: string[];
 }
 export type SaveOwner = { kind: "shared" } | { kind: "profile"; profileId: ProfileId };
 export type SeedMode = "copy-current" | "empty" | "keep-existing";
@@ -1684,6 +1686,7 @@ export interface SetIsolationResult {
   status?: ProfileSavesStatus | null;
   backupId?: string | null;
   steamCloudWarning: boolean;
+  worldFilesOmitted?: boolean;
 }
 export type TransferScope = "kiln-only" | "full";
 export interface TransferProfileMeta {
@@ -1742,6 +1745,7 @@ export interface TransferImportResult {
   backupId?: string | null;
   steamCloudWarning: boolean;
   worldFilesOmitted?: boolean;
+  worldFilesAside?: string[];
 }
 export interface EditorSaveFile {
   path: string;

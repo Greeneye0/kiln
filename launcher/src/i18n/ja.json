@@ -6324,6 +6324,7 @@
     "local": "ローカル",
     "restored": "復元しました",
     "worldFilesOmitted": "この古いバックアップには一時ブロックやスポーン済みエンティティの一覧が含まれていないため、現在のファイルはそのまま残しました。",
+    "worldFilesAside": "以前のワールドファイルは {folder} に *.before-restore-* として退避しました。",
     "deleteAsk": "このバックアップを削除しますか？",
     "backedUp": "バックアップしました",
     "backUpTitle": "セーブをバックアップ",

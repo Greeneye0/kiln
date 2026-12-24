@@ -6324,6 +6324,7 @@
     "local": "로컬",
     "restored": "복원함",
     "worldFilesOmitted": "이 이전 백업에는 임시 블록과 소환된 엔티티 목록이 들어 있지 않아 현재 파일을 그대로 두었습니다.",
+    "worldFilesAside": "이전 월드 파일은 {folder}에 *.before-restore-* 이름으로 따로 보관했습니다.",
     "deleteAsk": "이 백업을 삭제할까요?",
     "backedUp": "백업함",
     "backUpTitle": "세이브 백업",

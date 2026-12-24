@@ -6429,6 +6429,7 @@
     "local": "local",
     "restored": "Restaurado",
     "worldFilesOmitted": "Este backup mais antigo não incluía blocos temporários nem listas de entidades geradas, então os atuais foram mantidos como estavam.",
+    "worldFilesAside": "Os arquivos anteriores do mundo foram guardados à parte como *.before-restore-* em {folder}.",
     "deleteAsk": "Excluir este backup?",
     "backedUp": "Backup feito",
     "backUpTitle": "Backup dos saves",

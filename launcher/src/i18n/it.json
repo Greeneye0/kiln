@@ -6429,6 +6429,7 @@
     "local": "locale",
     "restored": "Ripristinato",
     "worldFilesOmitted": "Questo backup meno recente non includeva i blocchi temporanei né gli elenchi delle entità generate, quindi quelli attuali sono stati lasciati così com'erano.",
+    "worldFilesAside": "I file precedenti del mondo sono stati messi da parte come *.before-restore-* in {folder}.",
     "deleteAsk": "Eliminare questo backup?",
     "backedUp": "Backup fatto",
     "backUpTitle": "Backup dei salvataggi",

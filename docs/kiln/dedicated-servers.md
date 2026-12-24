@@ -557,7 +557,7 @@ first, before that save, whoever started the server:
   `kiln.log` says so when it loads such a world. If you move only a world and its per-world records onto another machine
   instead of the whole server folder, see [Moving a hosted world to another PC](client.md#moving-a-hosted-world-to-another-pc)
   for which `kiln/data/kiln-bases/` and `kiln/data/kiln-admin/` files to bring by hand and which host-only files
-  (`endpoint.json`, `admin-token`, `config.json`, `supervisor*.json`, `restart.json`, `state.json`) to leave behind.
+  (`endpoint.json`, `admin-token`, `config.json`, `supervisor*.json`, `restart.json`) to leave behind.
 
 The Backups page lists these copies as "safety copy for mod content" (named `missing-content-<UTC time>-...`) and restores them
 like those above. Install the mod again first, then restore: a start

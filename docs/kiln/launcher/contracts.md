@@ -1609,7 +1609,7 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | saves | `saves_list` | gameId | `SaveSlot[]` |
 | saves | `saves_backups` | gameId | `SaveBackup[]` (0.2.0-dev.32.14: with the core's backups before a new game version's first start, `newBuild` set; 0.2.0-dev.33.23: and its copies of worlds that were about to lose things from mods, `missingContent: {missing: string[]}` set) |
 | saves | `saves_backup` | gameId, note: string \| null | `SaveBackup` |
-| saves | `saves_restore` | gameId, backupId: string | `SaveRestoreResult` (`{worldFilesOmitted?: boolean}`; `game_running` while it runs) |
+| saves | `saves_restore` | gameId, backupId: string | `SaveRestoreResult` (`{worldFilesOmitted?: boolean, worldFilesAside?: string[]}`; `game_running` while it runs) |
 | saves | `saves_delete` | gameId, backupId: string | null |
 | registry | `registry_pack_level_cap` | gameId | number \| null; read-only literal `balance.levelCap` from this install's enabled Kiln packs (including allowed drop-ins), even before the first start. Relative, conditional, conflicting or unreadable pack edits return null; the character editor then uses the applied registry report, then 50. |
 | editor | `editor_list_saves` | - | `EditorSaveFile[]` |
