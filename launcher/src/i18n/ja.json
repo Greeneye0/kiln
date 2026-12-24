@@ -6578,7 +6578,8 @@
       "emfLoaderNotNeeded": "Kiln は EMF のモッドを直接実行するため、EMF のローダーは読み込みません。",
       "emfBackedUp": "EMF のローダーをバックアップしました。EMF のモッドと設定はそのままです。",
       "emfListDisabled": "{file} で EMF のローダーを無効にしました。ファイルは削除していません。別のローダーでこの項目を使うには、行頭に追加されたコメントを削除してください。",
-      "emfListFull": "他のモッドを引き続き読み込めるよう、{file} は変更していません。ゲーム起動時に EMF のローダーをスキップします。"
+      "emfListFull": "他のモッドを引き続き読み込めるよう、{file} は変更していません。ゲーム起動時に EMF のローダーをスキップします。",
+      "shroudforgeTwice": "このプロファイルでは {id} が Kiln の Mod と ShroudForge の Mod の両方で有効になっているため、効果が二重にかかります。ShroudForge のほうをオフにしてください。"
     },
     "dataFolderText": {
       "listAnd": "{list}、{last}",
@@ -10570,11 +10571,11 @@
       },
       "emf-lua-host": {
         "title": "別の {name} {version} はスキップされ、Kiln 独自の Lua ホストを使用します。",
-        "text": "プロファイルに「{name}」({version}) がありますが、Kiln はこれをスキップします ({detail})。Kiln には実行中のゲームに適合する独自の Lua ホスト ({bundledVersion}) が同梱されています。「プレイ」画面でプロファイルから「{name}」を削除するか、維持したい場合は kiln/kiln.json で emf.luaHost を separate に設定してください。",
+        "text": "プロファイルに「{name}」({version}) がありますが、Kiln はこれをスキップします ({detail})。代わりに Kiln 独自の Lua ホスト ({bundledVersion}) を使用します。「プレイ」画面でプロファイルから「{name}」を削除するか、維持したい場合は kiln/kiln.json で emf.luaHost を separate に設定してください。",
         "skippedProfileTitle": "別の {name} {version} はスキップされ、Kiln 独自の Lua ホストを使用します。",
-        "skippedProfile": "プロファイルに「{name}」({version}) がありますが、Kiln はこれをスキップします ({detail})。Kiln には実行中のゲームに適合する独自の Lua ホスト ({bundledVersion}) が同梱されています。「プレイ」画面でプロファイルから「{name}」を削除するか、維持したい場合は kiln/kiln.json で emf.luaHost を separate に設定してください。",
+        "skippedProfile": "プロファイルに「{name}」({version}) がありますが、Kiln はこれをスキップします ({detail})。代わりに Kiln 独自の Lua ホスト ({bundledVersion}) を使用します。「プレイ」画面でプロファイルから「{name}」を削除するか、維持したい場合は kiln/kiln.json で emf.luaHost を separate に設定してください。",
         "skippedDropinTitle": "別の {name} {version} はスキップされ、Kiln 独自の Lua ホストを使用します。",
-        "skippedDropin": "ゲームフォルダーの {path} に「{name}」({version}) がありますが、Kiln はこれをスキップします ({detail})。Kiln には実行中のゲームに適合する独自の Lua ホスト ({bundledVersion}) が同梱されています。{path} を emf/mods の外に移動するか、維持したい場合は kiln/kiln.json で emf.luaHost を separate に設定してください。",
+        "skippedDropin": "ゲームフォルダーの {path} に「{name}」({version}) がありますが、Kiln はこれをスキップします ({detail})。代わりに Kiln 独自の Lua ホスト ({bundledVersion}) を使用します。{path} を emf/mods の外に移動するか、維持したい場合は kiln/kiln.json で emf.luaHost を separate に設定してください。",
         "usedNewerProfileTitle": "Kiln の Lua ホストの代わりに別の {name} {version} を使用しています。",
         "usedNewerProfile": "プロファイルに「{name}」({version}) があり、Kiln は同梱の Lua ホスト ({bundledVersion}) の代わりにこれを使用しています ({detail})。Kiln 同梱の Lua ホストに戻すには、「プレイ」画面でプロファイルから「{name}」を削除してください。",
         "usedNewerDropinTitle": "Kiln の Lua ホストの代わりに別の {name} {version} を使用しています。",

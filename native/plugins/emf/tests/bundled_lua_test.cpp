@@ -259,6 +259,15 @@ int main() {
     assert(!parse_policy("legacy").has_value());
     assert(fnv1a_64_hex("abc").size() == 16);
 
+    {  // a separate copy that cannot be compared does not hide that the bundled one does not fit
+        HostInput hi;
+        hi.sep_usable = false;
+        hi.reflection.bun_checked = 5;
+        hi.reflection.bun_mismatches = 2;
+        const Decision d = choose_host(hi);
+        assert(d.use_bundled() && !d.bundled_fits_game && d.why.find("bundled copy mismatches") != std::string::npos);
+    }
+
     // 1. All shared decision table rows (same file verified by crates/kiln-manage/src/lua_host.rs)
     run_shared_table();
 

@@ -543,3 +543,10 @@ enum: Disabled, Rare, Normal, Often
 - `StarvingTime { get; } -> Registry.RegistryValueList<double>` — The steps the world settings menu's slider for the time from hungry to starving, in minutes offers, in the menu's...
 - `WeaponUpgradeCost { get; } -> Registry.RegistryValueList<double>` — The steps the world settings menu's slider for the cost of upgrading weapons offers, in the menu's order (.25 to 2...
 - `WorldRefreshTime { get; } -> Registry.RegistryValueList<double>` — The steps the world settings menu's slider for how soon the world refreshes offers, in the menu's order (.5 to 5 on...
+
+## Registry.DropEntry `1.0.0` — The table's stacks in walk order (root group first, then its groups), then the stacks mods append, in the order they were appended.
+- `Chance { get; set; } -> double` — The chance the entry drops.
+- `Count { get; } -> Registry.DropEntryCount` — How many of the item the entry gives: a number from min to max.
+- `Index { get; } -> int` — The element's index in its list.
+- `Item { get; set; } -> Registry.RegistryId` — The item.
+- `Weight { get; set; } -> double` — The weight of the entry in a group that picks one.

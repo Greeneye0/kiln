@@ -827,6 +827,10 @@ def check(root, db):
             if m is not None:
                 res.errors.append(f"{name}: a function registry has no regmap rows (regmap/common/{name}.json): its symbols live in sigdb/symbols/")
             continue
+        if not reg.rows and (reg.doc.get("entry") or {}).get("texts"):  # texts-only registry (lore): entries declared in regmap.cpp, no regmap/common rows
+            if m is not None:
+                res.errors.append(f"{name}: a texts-only registry has no regmap rows (regmap/common/{name}.json): its entries are declared in regmap.cpp")
+            continue
         if m is None:
             res.errors.append(f"{name}: no regmap/common/{name}.json")
             continue

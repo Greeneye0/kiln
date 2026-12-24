@@ -1220,6 +1220,21 @@ fn xhl_twins(dirs: &DataDirs, profile: &Profile, game: &Path) -> Vec<String> {
         off in the profile.", kind.as_str())).collect()
 }
 
+/// A Kiln mod and a ShroudForge mod of the same id both on (a player added both builds of five mods at once): where
+/// ShroudForge runs them, Kiln runs the one and ShroudForge the other, so the mod works twice. One sentence per mod;
+/// nothing is switched off. The launcher says it in the player's language from this form (shell/notices.ts).
+pub(crate) fn shroudforge_twins(profile: &Profile, game: &Path) -> Vec<String> {
+    let twins: Vec<&str> = profile.mods.kiln.iter().filter(|k| k.enabled && profile.mods.list(ModKind::ShroudForge).iter()
+        .any(|m| m.enabled && m.id.eq_ignore_ascii_case(&k.id))).map(|k| k.id.as_str()).collect();
+    if twins.is_empty() { return Vec::new(); }
+    let view = crate::own_loaders::ProfileView::of_profile(profile);
+    if !crate::own_loaders::find(game, Some(&view)).iter().any(|o| o.engine == crate::engines::Engine::ShroudForge) {
+        return Vec::new();
+    }
+    twins.into_iter().map(|id| format!("kiln:{id} and shroudforge:{id} are both on in this profile: Kiln runs the Kiln mod and \
+        ShroudForge runs the ShroudForge mod, so the mod runs twice. Switch the ShroudForge one off in the profile.")).collect()
+}
+
 fn skipped_set_loader(id: &str, file: &str) -> String {
     format!("Skipped native mod {id}: {file} is Shrouded Engine Tweaks's own loader, not a mod; Kiln runs SET mods itself. \
         The Library source and saved profile are kept unchanged. Remove this native entry from the profile and import the \
@@ -2712,6 +2727,7 @@ fn activate_inner(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> R
         kept_files: placed.kept_files,
         warnings: skipped_native_loaders(dirs, &profile).into_iter().chain(copy_warnings).chain(placed.warnings).chain(placed.own_notes)
             .chain(game_files.notes).chain(order_notes).chain(xhl_twins(dirs, &profile, &install.path))
+            .chain(shroudforge_twins(&profile, &install.path))
             .chain(settled)
             .chain(save_notes)
             .collect(),
@@ -2924,6 +2940,8 @@ pub fn write_once(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> R
             Ultimate ASI Loader and .asi plugins) are fixed there; activate this profile to change them before playing (play-once \
             keeps the active selection)"));
     }
+    // Ask any background cook off while hashing/copying Library mods into the game folder for this play-once launch.
+    let _asked = crate::give_way::ask(&dirs.root);
     // (kiln mode: the start's own launch plan, pinned by profile.once.json)
     #[cfg(feature = "sfi-scan")]
     if sfi.journaled() {
@@ -2933,6 +2951,7 @@ pub fn write_once(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> R
     // (its receipts spelled by the route this start decided)
     crate::engine_mods::place_xhl_core_for_once_routed(dirs, &profile, &install.path, &sfi.route)?;
     let (mut file, _, _, _) = prepare(dirs, &profile, install, &sfi.route, false)?;
+    drop(_asked);
     file.written = Some(now_rfc3339());
     // The single start follows this profile's plan: its compat rules (a [chain] proxy switched off, entries loaded late)
     // and its late natives, not the active profile's that chain.ini holds. once.ini carries [profile], [chain] and [late].

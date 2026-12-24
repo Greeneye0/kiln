@@ -6,6 +6,7 @@ kiln.vfx builds the blocks at boot from the same JSON. A model only needs a bloc
 here; tools/modelcook/tests holds this table to the builder's.
 """
 import json
+import math
 import re
 import struct
 import uuid
@@ -97,14 +98,29 @@ def _material_candidate(b):
     Only needed when claims can change a Grid pairing. The standalone model tools
     have no VFX builder. Texture reads and hook checks happen *after* name selection.
     """
+    def finite_f32(x):
+        if type(x) not in (int, float) or not math.isfinite(x):
+            return None
+        try:
+            f, = struct.unpack("<f", struct.pack("<f", x))
+        except OverflowError:
+            return None
+        return f if math.isfinite(f) else None
+
     def constant(x):
-        return type(x) in (int, float) and -1e30 <= x <= 1e30
+        return finite_f32(x) is not None
 
     def number(x, lo=0, hi=1, *, positive=False):
-        if not constant(x):
-            return False
-        f, = struct.unpack("<f", struct.pack("<f", x))
-        return lo <= f <= hi and (not positive or f > 0)
+        f = finite_f32(x)
+        return f is not None and lo <= f <= hi and (not positive or f > 0)
+
+    def nonneg(x):
+        f = finite_f32(x)
+        return f is not None and f >= 0
+
+    def positive_inv(x):
+        f = finite_f32(x)
+        return f is not None and f > 0 and finite_f32(1.0 / f) is not None
 
     def color(x):
         return isinstance(x, str) and re.fullmatch(r"#?(?:[a-fA-F0-9]{3}){1,2}", x)
@@ -133,27 +149,24 @@ def _material_candidate(b):
     def flag(x):
         return isinstance(x, bool)
 
-    def scale(x):
-        return number(x, 0, 1e6)
-
     def normal(x):
-        return path(x) or fields(x, {"map": path, "strength": lambda v: number(v, 0, 16), "yDown": flag}) and "map" in x
+        return path(x) or fields(x, {"map": path, "strength": nonneg, "yDown": flag}) and "map" in x
 
     def emissive(x):
         if isinstance(x, str):
             return not x.startswith("#") or color(x)
-        return fields(x, {"map": path, "color": color, "strength": scale, "exposure": number})
+        return fields(x, {"map": path, "color": color, "strength": nonneg, "exposure": constant})
 
     def dissolve(x):
-        return flag(x) or fields(x, {"color": color, "width": lambda v: number(v, positive=True), "noiseTiling": scale, "noiseBlend": number})
+        return flag(x) or fields(x, {"color": color, "width": positive_inv, "noiseTiling": nonneg, "noiseBlend": nonneg})
 
     return fields({k: v for k, v in b.items() if k not in common}, {
         "albedo": path, "normal": normal, "params": path, "metallicRoughness": path, "occlusion": path,
-        "roughness": number, "metallic": number, "reflectance": lambda x: number(x) or x == "params" and "params" in b,
+        "roughness": number, "metallic": number, "reflectance": lambda x: nonneg(x) or x == "params" and "params" in b,
         "emissive": emissive, "alphaTest": lambda x: flag(x) or number(x, positive=True),
         "doubleSided": flag, "shadows": flag, "contactShadows": flag, "frost": flag, "snow": flag, "wetness": flag,
-        "vertexColor": flag, "translucent": number, "dissolve": dissolve,
-        "uvScale": lambda x: scale(x) or isinstance(x, list) and len(x) == 2 and all(map(scale, x)),
+        "vertexColor": flag, "translucent": nonneg, "dissolve": dissolve,
+        "uvScale": lambda x: nonneg(x) or isinstance(x, list) and len(x) == 2 and all(map(nonneg, x)),
         "replaces": lambda x: "was" not in b and isinstance(x, str) and GUID.fullmatch(x),
     })
 

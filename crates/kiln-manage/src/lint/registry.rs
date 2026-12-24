@@ -1,12 +1,16 @@
 //! Client requirements of a registry-only data pack. Read the shipped Kiln field metadata, not game paths.
 use super::LMod;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::OnceLock;
 
 type Fields = HashMap<(String, String), Option<u8>>;
-fn fields() -> &'static Fields {
-    static FIELDS: OnceLock<Fields> = OnceLock::new();
-    FIELDS.get_or_init(|| {
+struct Table {
+    fields: Fields,
+    texts: BTreeSet<String>,
+}
+fn table() -> &'static Table {
+    static TABLE: OnceLock<Table> = OnceLock::new();
+    TABLE.get_or_init(|| {
         fn visit(out: &mut Fields, registry: &str, prefix: &str, fields: &serde_json::Value, read_only: bool) {
             let Some(fields) = fields.as_object() else { return };
             for (name, spec) in fields {
@@ -24,6 +28,7 @@ fn fields() -> &'static Fields {
             }
         }
         let mut fields = Fields::new();
+        let mut texts = BTreeSet::new();
         // G13: Kiln's own declared registries (kiln:rarityRolls, ...: schema/registry/kiln/*.json, the rows
         // tools/registrygen/declared_gen.py writes)
         let own: serde_json::Value = serde_json::from_str(include_str!("declared.g.json")).expect("Kiln's declared registries' table");
@@ -69,14 +74,25 @@ fn fields() -> &'static Fields {
             include_str!("../../../../schema/registry/mapZoom.json"),
             include_str!("../../../../schema/registry/intro.json"),
             include_str!("../../../../schema/registry/mapMarkerLooks.json"),
+            // 0.2.0-dev.33.30: the game's lore notes (texts alone, no fields)
+            include_str!("../../../../schema/registry/lore.json"),
         ] {
             let doc: serde_json::Value = serde_json::from_str(text).expect("shipped registry schema");
             let registry = doc["registry"].as_str().expect("registry name");
             visit(&mut fields, registry, "", &doc["fields"], false);
             aliases(&mut fields, registry, &doc["aliases"]);
+            if doc["entry"]["texts"].as_array().is_some_and(|t| !t.is_empty()) {
+                texts.insert(registry.into());
+            }
         }
-        fields
+        Table { fields, texts }
     })
+}
+fn fields() -> &'static Fields {
+    &table().fields
+}
+fn has_texts(registry: &str) -> bool {
+    table().texts.contains(registry)
 }
 
 /// A schema's other names of fields ("aliases", 0.2.0-dev.32.1, EMBER Q2: balance.playerLevelMax is xpCurve.levelMax,
@@ -184,10 +200,11 @@ pub(super) fn assumed(m: &LMod, mods: &[LMod]) -> Option<String> {
     None
 }
 
-/// The registries the field table holds (tests: every shipped schema is one of them).
+/// The registries the field/texts table holds (tests: every shipped schema is one of them).
 #[cfg(test)]
 pub(super) fn registries() -> std::collections::BTreeSet<String> {
-    fields().keys().map(|(registry, _)| registry.clone()).collect()
+    let t = table();
+    t.fields.keys().map(|(registry, _)| registry.clone()).chain(t.texts.iter().cloned()).collect()
 }
 
 fn generic_field(path: &str) -> Option<String> {
@@ -237,8 +254,12 @@ pub(super) fn clients(m: &LMod, mods: &[LMod]) -> Option<&'static str> {
                         ("items" | "recipes", "add" | "remove") => 1,
                         _ => return None,
                     }
+                } else if let Some(field) = edit.str_of("field") {
+                    field_requirement(registry, field, declared_of(registry))?
+                } else if has_texts(registry) && (edit.get("name").is_some() || edit.get("description").is_some()) {
+                    1
                 } else {
-                    field_requirement(registry, edit.str_of("field")?, declared_of(registry))?
+                    return None;
                 };
                 requirement = requirement.max(need);
                 if let Some(overrides) = edit.get("fields") {

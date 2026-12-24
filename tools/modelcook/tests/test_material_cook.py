@@ -814,7 +814,7 @@ class AgainstTheBuilder(Base):
         self.assertFalse(recipe.needs_cook(p))
 
     def test_a_grid_without_an_admitted_definition_cannot_produce_a_mesh(self):
-        for i, bad in enumerate(({"kind": "transparent"}, dict(Transparent.VEIL, roughness=0.5), dict(Transparent.VEIL, shaderConstants=[1e31]))):
+        for i, bad in enumerate(({"kind": "transparent"}, dict(Transparent.VEIL, roughness=0.5), dict(Transparent.VEIL, shaderConstants=[1e39]))):
             with self.subTest(block=bad):
                 p = self.mod(f"no-grid-{i}", [dict(ByName.STEP, material="veil")], {"veil": bad})
                 report = self.cook(p.parent.parent, expected=1)
@@ -1039,11 +1039,11 @@ class AgainstTheBuilder(Base):
         step = dict(ByName.STEP, material="veil", lods=["src/frost_sword.gltf"], pixelSizes=[0, 0.02])
         for i, (first, second, version) in enumerate([
             ({"kind": "transparent"}, metal, 1), (dict(grid, albedo="a.png"), metal, 1),
-            (dict(grid, shaderConstants=[1.00000001e30]), metal, 1), (grid, metal, 2),
+            (dict(grid, shaderConstants=[1e39]), metal, 1), (grid, metal, 2),
             (dict(metal, shader=None), grid, 1), (dict(metal, roughness=2), grid, 1),
-            (dict(grid, kind="Transparent"), grid, 1), (dict(metal, normal={"map": "a.png", "strength": 18}), grid, 1),
+            (dict(grid, kind="Transparent"), grid, 1), (dict(metal, normal={"map": "a.png", "strength": -1}), grid, 1),
             (dict(metal, typo=True), grid, 1), (dict(metal, tint="blue"), grid, 1),
-            (dict(metal, was=""), grid, 1), (dict(metal, uvScale=[1, 1000001]), grid, 1),
+            (dict(metal, was=""), grid, 1), (dict(metal, uvScale=[1, -1]), grid, 1),
             (dict(metal, was="grip"), grid, 1),
         ]):
             with self.subTest(first=first, version=version):

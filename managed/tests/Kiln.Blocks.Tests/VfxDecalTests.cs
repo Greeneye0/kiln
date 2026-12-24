@@ -117,13 +117,13 @@ public sealed class VfxDecalTests
     }
 
     [Fact]
-    public void Decals_alone_are_an_effect_and_each_takes_one_of_its_55_entries()
+    public void Decals_alone_are_an_effect_and_each_takes_one_of_its_64_entries()
     {
         Lower(Of(Pool));
         var spark = new ParticleBlock { Burst = 1, Lifetime = 0.5f };
-        var full = new VfxBlock { Particles = [.. Enumerable.Repeat(spark, 27)], Decals = [Pool] };
+        var full = new VfxBlock { Particles = [.. Enumerable.Repeat(spark, 31)], Decals = [Pool, Pool] };
         Lower(full);
-        var e = Assert.Throws<BlockError>(() => Lower(full with { Decals = [Pool, Pool] }));
+        var e = Assert.Throws<BlockError>(() => Lower(full with { Decals = [Pool, Pool, Pool] }));
         Assert.Contains("one for a decal", e.Message);
         Assert.Contains("nothing to draw", Assert.Throws<BlockError>(() => Lower(new VfxBlock { Decals = [] })).Message);
     }

@@ -1392,8 +1392,12 @@ class Decals(Base):
     def test_as_many_decals_as_an_effect_has_entries(self):
         c = cook(Mod(self.tmp / "m", "m", {"x": {"decals": [{"texture": "pool.png"}] * 55}}, files={"pool.png": self.ART}), tmp=self.tmp / "m")
         self.assertEqual(len(self.vfx(c)["particles"]), 55)
-        c = cook(Mod(self.tmp / "n", "n", {"x": {"decals": [{"texture": "pool.png"}] * 56}}, files={"pool.png": self.ART}), tmp=self.tmp / "n", ok=(1,))
-        self.assertIn("at most 55", "\n".join(c.report["errors"]))
+        self.assertEqual(c.report["warnings"], [])
+        c = cook(Mod(self.tmp / "m64", "m64", {"x": {"decals": [{"texture": "pool.png"}] * 64}}, files={"pool.png": self.ART}), tmp=self.tmp / "m64")
+        self.assertEqual(len(self.vfx(c)["particles"]), 64)
+        self.assertIn("more than the largest effect of the game has (55)", "\n".join(c.report["warnings"]))
+        c = cook(Mod(self.tmp / "n", "n", {"x": {"decals": [{"texture": "pool.png"}] * 65}}, files={"pool.png": self.ART}), tmp=self.tmp / "n", ok=(1,))
+        self.assertIn("room for 64", "\n".join(c.report["errors"]))
 
     def test_tested_decal_ranges_warn_instead_of_refusing(self):
         c = self.one({"texture": "pool.png", "lifetime": 100000, "fadeIn": 90000, "fadeOut": 90000, "maxSlope": 2,

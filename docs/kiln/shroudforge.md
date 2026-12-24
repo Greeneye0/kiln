@@ -115,6 +115,11 @@ Notes:
   `shroudforge.exe` updates ShroudForge while the game is closed, it writes ShroudForge's own `dbghelp.dll` back into
   the game folder (and on upgrades from before 1.8.5 can move Kiln's `dinput8.dll` to ShroudForge's recycle bin); Kiln
   Doctor's check before Play and the Doctor page catch both and offer to set `dbghelp.dll` aside and repair Kiln.
+- **Back from a newer ShroudForge:** settings that ShroudForge's 1.9.0 test build (or another version) wrote and
+  Kiln's ShroudForge does not know are ignored and stay in the file. Your mods load, and ShroudForge's log names the
+  settings once.
+- **The same mod twice:** if a profile has both the Kiln build and the ShroudForge build of a mod switched on, the
+  launcher says so. Switch the ShroudForge one off.
 - **Returning to standalone ShroudForge:** uninstall Kiln with the game closed. If the proxy is still Kiln's, the
   original SF proxy comes back byte-for-byte; installing twice or updating Kiln keeps the first backup. Reinstalling Kiln also recovers missing
   `dbghelp.dll` / `winmm.dll` from older switch-from-ShroudForge receipts, after checking their hashes. A newer helper

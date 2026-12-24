@@ -906,11 +906,10 @@ void record_lua_host_decision(const SepMeta& sep, const std::string& bun_version
                                         ? ("Remove \"" + display + "\" from your profile on Play")
                                         : ("Move it out of emf/mods");
     if (dec.use_bundled()) {
-        const char* fit_tail = dec.bundled_fits_game ? " so Lua mods fit the running game" : "";
         logf(KILN_LOG_WARN,
-             "EMF Lua host: skipped separate \"%s\"%s from %s (%s); using Kiln's bundled Lua host %s%s. %s, or set "
+             "EMF Lua host: skipped separate \"%s\"%s from %s (%s); using Kiln's bundled Lua host %s. %s, or set "
              "\"emf\": {\"luaHost\": \"separate\"} in kiln/kiln.json to keep it.",
-             display.c_str(), ver_tag.c_str(), where, dec.why.c_str(), bun_version.c_str(), fit_tail, remove_hint.c_str());
+             display.c_str(), ver_tag.c_str(), where, dec.why.c_str(), bun_version.c_str(), remove_hint.c_str());
     } else if (dec.kind == bundled_lua::DecisionKind::SeparateForced) {
         logf(KILN_LOG_WARN,
              "EMF Lua host: using separate \"%s\"%s from %s instead of Kiln's bundled %s (%s). If Lua mods stop "

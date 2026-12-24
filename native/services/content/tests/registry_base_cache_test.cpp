@@ -1292,10 +1292,13 @@ void test_review_hardening_and_1_0_guarantees(const std::string& regmap_dir) {
                 std::string b;
                 return base_parts::read_file_shared(root / rel, &b) ? std::optional<std::string>(b) : std::nullopt;
             };
-            const auto raw_sections = stage::read_sections("m1", "1.0.0", {{"content/raw.json", raw_mod}}, sc);
+            const std::string raw_mod_stone = R"({"registry":{"alter":[{"registry":"items","select":{"id":"game:stone"},"raw":{"maxStackSize":77}}]}})";
+            const auto raw_sections = stage::read_sections("m1", "1.0.0", {{"content/raw.json", raw_mod_stone}}, sc);
             check(raw_sections.size() == 1 && raw_sections[0].batches.size() == 1, "parse raw Gate document batch");
             auto raw_batch = std::make_shared<const Batch>(raw_sections[0].batches[0]);
+            std::function<bool(stage::LiveData*, std::string*)> prepare_fn;
             stage::Runner r(std::move(elive));
+            r.set_live([&](const stage::LiveHandoff& h) { prepare_fn = h.prepare; });
             r.run([raw_batch](model::Model&) {
                 OldWrite ow;
                 ow.mod = "m1";
@@ -1304,6 +1307,7 @@ void test_review_hardening_and_1_0_guarantees(const std::string& regmap_dir) {
                 return std::vector<OldWrite>{ow};
             });
             r.finish({});
+            check(bool(prepare_fn), "data-only start with raw Gate batch installed deferred prepare_live callback");
             // Now arm EarlyReader with the cached .kbc on disk and reset counters before triggering prepare_live().
             raw_live_writes = 0;
             raw_live_reads = 0;
@@ -1312,7 +1316,7 @@ void test_review_hardening_and_1_0_guarantees(const std::string& regmap_dir) {
             while (base_early::global_early_reader().active()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
             stage::LiveData live_out;
             std::string live_why;
-            check(r.prepare_live(&live_out, &live_why), "prepare_live with raw input succeeded: " + live_why);
+            check(prepare_fn(&live_out, &live_why), "prepare_live with raw input succeeded: " + live_why);
             check(raw_live_reads == 0, "prepare_live with raw input skipped read_base_cache (reads=" + std::to_string(raw_live_reads) + ")");
             check(raw_live_writes == 0, "prepare_live with raw input skipped write_base_cache (writes=" + std::to_string(raw_live_writes) + ")");
             auto after_live_raw = base_early::global_early_reader().take(srv_fam, base_parts::active_fingerprint());
@@ -1322,7 +1326,7 @@ void test_review_hardening_and_1_0_guarantees(const std::string& regmap_dir) {
                 if (l.find("was decoded in full") != std::string::npos && l.find("raw member edits active") != std::string::npos)
                     saw_live_raw_reason = true;
             check(saw_live_raw_reason, "prepare_live with raw input logged plain full-decode reason");
-            const auto rit = live_out.result.fields.find({"items", "game:plank", "raw:maxStackSize"});
+            const auto rit = live_out.result.fields.find({"items", "game:stone", "maxStack"});
             check(rit != live_out.result.fields.end() && rit->second.result.i == 77,
                   "prepare_live with raw input composed raw edit maxStackSize=77");
         }
