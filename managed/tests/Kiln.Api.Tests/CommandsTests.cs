@@ -801,4 +801,61 @@ public sealed class CommandsTests : KilnTest
         Assert.Equal("probe", result["output"]![0]!.GetValue<string>());
         Assert.Equal(0, ran);
     }
+
+    private sealed class FirstMountCommands
+    {
+        [Command("mount", Aliases = ["mt"])]
+        public string Call() => "first";
+    }
+
+    private sealed class SecondMountCommands
+    {
+        [Command("mount", Aliases = ["mt"])]
+        public string Call() => "second";
+
+        [Command("mount status")]
+        public string Status() => "second-status";
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void RegisterDupFirst() => Commands.Register("dupplain", c => c.Reply("one"), aliases: "dp");
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void RegisterDupSecond() => Commands.Register(Commands.Literal("dupplain").Alias("dp").Executes(c => c.Reply("two")));
+
+    [Fact]
+    public void Duplicate_command_root_warns_once_naming_both_places_and_keeps_the_later_winner()
+    {
+        var mod = NewMod("dupmod");
+        // One RegisterAll with several methods sharing a root is a single registration: no warning.
+        As(mod, () => Commands.RegisterAll(new SecondMountCommands()));
+        Assert.DoesNotContain(Backend.Lines, l => l.Contains("registered twice"));
+        mod.Retire();
+
+        // Reloading the mod retires the old registration first: no warning.
+        mod = NewMod("dupmod");
+        As(mod, () => Commands.RegisterAll(new FirstMountCommands()));
+        Assert.DoesNotContain(Backend.Lines, l => l.Contains("registered twice"));
+
+        // Registering the same root again (with a shared alias too) logs one warning naming both types; second wins.
+        As(mod, () => Commands.RegisterAll(new SecondMountCommands()));
+        var attrWarns = Backend.Lines.Where(l => l.Contains("Warn:") && l.Contains("command '/mount' registered twice")).ToList();
+        var attrWarn = Assert.Single(attrWarns);
+        Assert.Contains("dupmod (CommandsTests.SecondMountCommands)", attrWarn);
+        Assert.Contains("dupmod (CommandsTests.FirstMountCommands.Call)", attrWarn);
+        Assert.Equal(["second"], Run("/mount").Output);
+        Assert.Equal(["second-status"], Run("/mount status").Output);
+
+        // Plain/typed duplicate root from two methods in the same mod: one warning naming both callers; second wins.
+        As(mod, () =>
+        {
+            RegisterDupFirst();
+            RegisterDupSecond();
+        });
+        var callWarns = Backend.Lines.Where(l => l.Contains("Warn:") && l.Contains("command '/dupplain' registered twice")).ToList();
+        var callWarn = Assert.Single(callWarns);
+        Assert.Contains("dupmod (CommandsTests.RegisterDupSecond)", callWarn);
+        Assert.Contains("dupmod (CommandsTests.RegisterDupFirst)", callWarn);
+        Assert.Equal(["two"], Run("/dupplain").Output);
+    }
 }
