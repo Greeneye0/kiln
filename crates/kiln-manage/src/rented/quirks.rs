@@ -34,6 +34,9 @@ pub struct Quirks {
     /// The gap between data connections the last session ended with, in milliseconds.
     #[serde(default)]
     pub pace_ms: u64,
+    /// Kiln's files on the server were looked at once for what a broken upload left (super::mend) and are whole.
+    #[serde(default)]
+    pub whole: bool,
     /// This change: files whose temporary name the host refused (they, and every file after the first, go up under
     /// their own names). Never written.
     #[serde(skip)]

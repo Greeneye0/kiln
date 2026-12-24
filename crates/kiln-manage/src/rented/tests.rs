@@ -231,6 +231,10 @@ fn an_interrupted_push_is_put_back_at_the_next_connection() {
     assert!(e.message.ends_with("Until then, don't start the server, and don't upload these files by hand (the launcher would take them back)."), "{}", e.message);
     assert!(layout.journal().exists());
     assert!(f.read("kiln/mods/night-owl/NightOwl.dll").is_none(), "the old copy is parked");
+    // the host shows an empty game folder (its disk is not there yet): nothing is put back and nothing is forgotten
+    let e = push::recover(&mut session(&Fake::new()), &layout, &mut NoProgress).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict, "{e:?}");
+    assert!(layout.journal().exists());
     // next time: put back first
     push::recover(&mut session(&f), &layout, &mut NoProgress).unwrap();
     assert_eq!(f.read("kiln/mods/night-owl/NightOwl.dll").unwrap(), b"v1 dll");

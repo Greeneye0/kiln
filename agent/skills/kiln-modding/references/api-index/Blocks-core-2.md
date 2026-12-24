@@ -115,10 +115,10 @@ enum: Here, Aim
 - `Clips { get; init; } -> IReadOnlyList<string>` — Audio files in the mod's folder (WAV, FLAC, Ogg Vorbis, MP3): `["audio/frost_hum.wav"]`.
 - `Loop { get; init; } -> bool?` — It plays until stopped, as a station's running sound or an ambience.
 - `Normalize { get; init; } -> double?` — Its sources' level, as the cook sets it: the active RMS in dBFS (the game's effects sit near -23).
-- `PitchRandomness { get; init; } -> double?` — 0..1: how much each play's pitch varies.
+- `PitchRandomness { get; init; } -> double?` — How much each play's pitch varies (0..1 is known to work; higher values warn and are passed through).
 - `Range { get; init; } -> double[]?` — Metres `[min, max]`: full volume within min, silent beyond max.
 - `Scene { get; init; } -> string?` — The player's volume slider it follows: `Sfx`, `Music`, `Ui` or `Voice`.
-- `Volume { get; init; } -> double?` — 0..1, the cue's volume.
+- `Volume { get; init; } -> double?` — The cue's volume (0..1 is known to work; higher values warn and are passed through).
 
 ## SoundRef — A sound: a `SoundBlock` or a cue of this mod's cook recipe by name, `"other-mod:name"`, or a cue's GUID (`GameSounds.Guids`).
 - `SoundRef()`

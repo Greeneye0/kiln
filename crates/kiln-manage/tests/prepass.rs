@@ -278,6 +278,11 @@ fn resolve_command_covers_windows_and_linux_proton_and_refuses_native_linux() {
     let err = prepass::resolve_command_on(false, &dirs, &client, &due, &[], &empty_host).unwrap_err();
     assert!(err.contains("no Proton or Wine"), "err={err}");
 
+    if cfg!(windows) {
+        eprintln!("skipped on Windows: the Proton part (its paths are a Linux host's)");
+        return;
+    }
+
     // 3. Linux host with Proton + prefix -> uses <proton>/files/bin/wine with Z:\ paths & headless env.
     let proton = s.0.join("compat/GE-Proton10-4");
     make_exec(&proton.join("proton"), "#!/bin/sh\nexit 0\n");
@@ -441,6 +446,10 @@ if mode == 'hung-mid-commit':
 
 #[test]
 fn cook_ahead_integrates_prepass_under_same_task_kind_with_give_way_two_launchers_play_join_and_stop() {
+    if cfg!(windows) {
+        eprintln!("skipped on Windows: the helper is started through a made-up Wine");
+        return;
+    }
     let Some(py) = python_bin() else {
         eprintln!("skipped: no python3");
         return;
@@ -831,6 +840,11 @@ time.sleep(60)
     {
         // Child must have been killed and reaped (kill(pid, 0) fails with ESRCH).
         assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "orphan child pid {pid} still alive after panic");
+    }
+
+    if cfg!(windows) {
+        eprintln!("skipped on Windows: the unrelated-cook part (its helper is started through a made-up Wine)");
+        return;
     }
 
     // 6. Unrelated Kiln mod cook / state change must NOT respawn prepass when sf_fingerprint is unchanged!

@@ -764,6 +764,116 @@ FieldSpec element_spec(const FieldSpec& f) {
 std::unique_ptr<Source> live_source(kiln::boot_view::BaseView& view, Lister list) { return std::make_unique<LiveSource>(view, std::move(list)); }
 std::unique_ptr<Source> tree_source(kiln::boot_view::BaseView& view, TreeLister list) { return std::make_unique<TreeSource>(view, std::move(list)); }
 
+// ---- lore notes ----
+namespace {
+// A LocaTagReference as decoded (its GUID as text) -> the loca tag the game looks up: FNV-1a 32 of the 16 bytes. 0: none.
+uint32_t reference_tag(const json& j) {
+    uint8_t g[16];
+    return !is_none_ref(j) && guid_parse(j.get<std::string>(), g) ? fnv1a(g, 16) : 0;
+}
+}  // namespace
+
+bool lore_notes(Source& src, const map::Aliases& aliases, std::vector<LoreNote>* out, std::vector<Place>* places,
+                std::vector<std::string>* notes, std::string* why) {
+    static const std::string kJournal = "keen::JournalRegistryResource", kTemplate = "keen::ecs::TemplateResource";
+    out->clear();
+    if (places) places->clear();
+    std::vector<KilnAssetKey> keys;
+    if (!src.list(kJournal, &keys, why)) return false;
+    if (keys.empty()) return *why = "the game data has no " + kJournal, false;
+    const KilnAssetKey journal = keys[0];
+    std::vector<Place> at;
+    std::vector<map::GameEntry> game;
+    std::set<uint32_t> nums;
+    std::set<std::pair<uint32_t, uint32_t>> pairs;  // the journal's (title, body) tags
+    std::string w;
+    auto number = [&](const Place& p, const char* member, uint32_t* v) {
+        json j;
+        double n = 0;
+        if (!src.member(p, member, &j, &w) || !id_of(j, &n)) return *why = kJournal + " " + p.array + " has no " + member + ": " + w, false;
+        return *v = static_cast<uint32_t>(n), true;
+    };
+    size_t collections = 0;
+    if (!src.count(Place{journal, kJournal, "collections", -1}, &collections, why)) return false;
+    for (size_t c = 0; c < collections; ++c) {
+        const Place coll{journal, kJournal, "collections", static_cast<int32_t>(c)};
+        json tutorial;
+        double is_tutorial = 0;
+        if (!src.member(coll, "isTutorial", &tutorial, &w) || !number_of(tutorial, &is_tutorial))
+            return *why = kJournal + " collections has no isTutorial: " + w, false;
+        uint32_t category = 0, collection = 0, collection_tag = 0;
+        if (!number(coll, "loreCategory", &category)) return false;
+        if (is_tutorial != 0 || category == 0) continue;
+        if (!number(coll, "entryId", &collection) || !number(coll, "name", &collection_tag)) return false;
+        const std::string pages = "collections[" + std::to_string(c) + "].entries";
+        size_t n = 0;
+        if (!src.count(Place{journal, kJournal, pages, -1}, &n, why)) return false;
+        for (size_t i = 0; i < n; ++i) {
+            const Place page{journal, kJournal, pages, static_cast<int32_t>(i)};
+            LoreNote note;
+            note.journal = true;
+            note.category_id = category, note.collection_id = collection, note.collection_tag = collection_tag;
+            note.page_index = static_cast<uint32_t>(i);
+            if (!number(page, "entryId", &note.num) || !number(page, "name", &note.title_tag) || !number(page, "text", &note.text_tag))
+                return false;
+            if (!note.num || !nums.insert(note.num).second) {
+                if (notes) notes->push_back("lore: a journal page without an id of its own is left out");
+                continue;
+            }
+            pairs.emplace(note.title_tag, note.text_tag);
+            char name[24];
+            std::snprintf(name, sizeof name, "lore_%08x", static_cast<unsigned>(note.num));
+            game.push_back({"", name, note.num, {}});
+            out->push_back(std::move(note));
+            at.push_back(page);
+        }
+    }
+    // the notes that are only objects in the world (plaques, signposts, riddles): the journal holds no page with their pair
+    keys.clear();
+    if (!src.list(kTemplate, &keys, why)) return false;
+    struct World {
+        std::string name;
+        LoreNote note;
+        Place place;
+    };
+    std::vector<World> world;
+    for (const KilnAssetKey& k : keys) {
+        const Place p{k, kTemplate, "", -1};
+        if (!src.has_member(p, "LoreReading", &w)) continue;
+        json title, body, name;
+        World one;
+        one.place = p;
+        if (src.member(p, "LoreReading.entryName", &title, &w)) one.note.title_tag = reference_tag(title);
+        if (src.member(p, "LoreReading.description", &body, &w)) one.note.text_tag = reference_tag(body);
+        if (!one.note.title_tag && !one.note.text_tag) continue;
+        one.note.guid = lc(guid_text(k.guid));
+        // an object of a journal page is that page's note; a build that pins the object's id keeps it (the journal got the page later)
+        if (pairs.count({one.note.title_tag, one.note.text_tag}) && !aliases.pinned.count("lore|" + one.note.guid)) continue;
+        one.note.num = fnv1a(k.guid, 16);
+        const std::string given = src.member(p, "name", &name, &w) && name.is_string() ? lc(name.get<std::string>()) : "";
+        one.name = "lore_" + (given.empty() ? one.note.guid.substr(0, 8) : given);
+        world.push_back(std::move(one));
+    }
+    std::sort(world.begin(), world.end(), [](const World& a, const World& b) {
+        return a.name != b.name ? a.name < b.name : a.note.guid < b.note.guid;
+    });
+    for (World& one : world) {
+        if (!nums.insert(one.note.num).second) {
+            if (notes) notes->push_back("lore: " + one.name + " has a journal page's number; it is left out");
+            continue;
+        }
+        game.push_back({one.note.guid, one.name, one.note.num, {}});
+        out->push_back(std::move(one.note));
+        at.push_back(one.place);
+    }
+    map::EntrySource source;
+    source.unnamed = "lore_%08x";
+    const std::vector<std::string> ids = map::assign_ids("lore", source, aliases, game, nullptr, notes);
+    for (size_t i = 0; i < out->size() && i < ids.size(); ++i) (*out)[i].id = lc(ids[i]);
+    if (places) *places = std::move(at);
+    return true;
+}
+
 // ---- the decoder ----
 std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, const FieldSpec& f, const MemberFn& get, const RefFn& refs,
                             const std::map<std::string, double>& balance, std::string* why, const std::string& side) {
@@ -1206,6 +1316,23 @@ const std::vector<Entry>* Model::entries(const std::string& registry, std::strin
     }
     std::vector<KilnAssetKey> keys;
     std::string w;
+    if (s.kind == map::EntryKind::LoreNotes) {
+        std::vector<LoreNote> found;
+        std::vector<Place> places;
+        std::vector<std::string> notes;
+        if (!lore_notes(src_, d_->rm.build.aliases, &found, &places, &notes, &w)) return fail(w);
+        for (const std::string& n : notes) d_->note(n);
+        for (size_t i = 0; i < found.size(); ++i) {
+            Entry e;
+            e.id = found[i].id, e.name = found[i].id.substr(found[i].id.find(':') + 1), e.guid = found[i].guid, e.num = found[i].num;
+            e.place = places[i];
+            R.by_id->emplace(e.id, i);
+            R.by_num.emplace(e.num, i);
+            if (!e.guid.empty()) R.by_guid.emplace(e.guid, i);
+            R.entries.push_back(std::move(e));
+        }
+        return &R.entries;
+    }
     if (s.kind == map::EntryKind::Arrays) {
         // every element of each source's array member, in every resource of the source's type: named by the source's pattern
         // over its 32-bit id member, or over the smallest usedBy id of the elements that use it (a world table: the scene

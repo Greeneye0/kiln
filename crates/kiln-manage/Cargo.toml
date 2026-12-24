@@ -116,6 +116,11 @@ required-features = ["rented"]
 name = "rented_ftp"
 required-features = ["rented"]
 
+# against a small SFTP server inside the test (127.0.0.1) that answers as Pterodactyl's wings does
+[[test]]
+name = "rented_wings"
+required-features = ["rented"]
+
 [[test]]
 name = "sfi_scan"
 required-features = ["sfi-scan"]

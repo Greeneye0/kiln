@@ -730,6 +730,96 @@ int main() {
         // an add with no texts: none (the like entry's tag stays); the report lists them for one that has
         const Result plain = compose(t, tb, {}, {mod("a", {batch(t, "a", "add", R"([{"registry": "items", "entry": "add", "id": "a:plain", "like": "game:potion"}])")})});
         CHECK(plain.definitions.at({"items", "a:plain"}).texts.empty(), "an add without texts has none (it shows its like entry's)");
+
+        // Lore notes (registry "lore"): texts alone, of any length; two mods on one note; a live change on top; an id the game
+        // lacks names similar ones; an item's text still ends at 4,096 bytes
+        {
+            Schema ls = t;
+            RegistrySpec lore;
+            lore.name = "lore";
+            lore.version = "0.1.0";
+            lore.add = lore.remove = false;
+            lore.texts = {"name", "description"};
+            ls.registries["lore"] = lore;
+            BaseModel lb = tb;
+            BaseModel::Entry note1, note2;
+            note1.id = "game:lore_1a2b3c4d";
+            note2.id = "game:lore_1a2b3c4f";
+            lb.registries["lore"] = {note1, note2};
+
+            const auto shown = [](const Result& r, const char* slot, const char* language) -> std::string {
+                const auto entry = r.game_texts.find({"lore", "game:lore_1a2b3c4d"});
+                if (entry == r.game_texts.end()) return "(no entry)";
+                const auto texts = entry->second.texts.find(slot);
+                if (texts == entry->second.texts.end()) return "(no slot)";
+                const auto text = texts->second.find(language);
+                return text == texts->second.end() ? "(no language)" : text->second;
+            };
+            const auto by = [](const Result& r, const char* slot, const char* language) -> std::string {
+                const auto entry = r.game_texts.find({"lore", "game:lore_1a2b3c4d"});
+                if (entry == r.game_texts.end()) return "(no entry)";
+                const auto mods = entry->second.by.find(slot);
+                if (mods == entry->second.by.end()) return "(no slot)";
+                const auto who = mods->second.find(language);
+                return who == mods->second.end() ? "(no language)" : who->second;
+            };
+
+            const std::string long_body(20000, 'L');
+            const std::string first = json::array({{{"registry", "lore"}, {"select", "game:lore_1a2b3c4d"}, {"gameTexts", true},
+                                                    {"name", {{"en", "First Title"}, {"de", "Erster Titel"}}},
+                                                    {"description", {{"en", long_body}}}}})
+                                          .dump();
+            std::vector<Refusal> long_ref;
+            const Batch mod_a = batch(ls, "mod-a", "alter", first, &long_ref);
+            CHECK(long_ref.empty() && mod_a.edits.size() == 1,
+                  ("a lore text takes 20,000 characters: " + (long_ref.empty() ? std::string("ok") : long_ref[0].reason)).c_str());
+            const Batch mod_b = batch(ls, "mod-b", "alter",
+                R"([{"registry":"lore","select":"game:lore_1a2b3c4d","gameTexts":true,"name":{"en":"Second Title"}}])");
+            const Result lr = compose(ls, lb, {}, {mod("mod-a", {mod_a}), mod("mod-b", {mod_b})});
+            CHECK(shown(lr, "name", "en") == "Second Title" && by(lr, "name", "en") == "mod-b", "two mods: the later one's English");
+            CHECK(shown(lr, "name", "de") == "Erster Titel" && by(lr, "name", "de") == "mod-a",
+                  "a language only one of them gives keeps that mod's text");
+            CHECK(shown(lr, "description", "en") == long_body && by(lr, "description", "en") == "mod-a", "the long body is whole");
+
+            const Batch live = batch(ls, "mod-c", "alter",
+                R"([{"registry":"lore","select":"game:lore_1a2b3c4d","gameTexts":true,"name":{"en":"Live Title"}}])");
+            const Result after = compose_after(ls, lb, lr, {mod("mod-c", {live})});
+            CHECK(shown(after, "name", "en") == "Live Title" && by(after, "name", "en") == "mod-c" &&
+                      shown(after, "name", "de") == "Erster Titel" && shown(after, "description", "en") == long_body,
+                  "a live change goes over this start's texts, language by language");
+
+            // a text without a language is every language's: a later mod's shows to the players whose language an earlier mod named too
+            const Batch every = batch(ls, "mod-d", "alter",
+                R"([{"registry":"lore","select":"game:lore_1a2b3c4d","gameTexts":true,"name":"One Title"}])");
+            const Result er = compose(ls, lb, {}, {mod("mod-a", {mod_a}), mod("mod-d", {every})});
+            const auto told = [](const Result& r, const std::string& language) {
+                return std::count_if(r.lines.begin(), r.lines.end(), [&](const Line& l) {
+                    return l.kind == LineKind::Overridden && l.winner == "mod-d" && l.loser == "mod-a" &&
+                           l.text.find("in language " + language + " was mod-a's") != std::string::npos;
+                });
+            };
+            CHECK(shown(er, "name", "*") == "One Title" && by(er, "name", "*") == "mod-d" && shown(er, "name", "en") == "(no language)" &&
+                      shown(er, "name", "de") == "(no language)" && by(er, "name", "en") == "(no language)",
+                  "a later plain title replaces an earlier mod's languages");
+            CHECK(told(er, "en") == 1 && told(er, "de") == 1, "and the report names both titles that no longer show");
+            CHECK(shown(er, "description", "en") == long_body, "the text it does not give stays the earlier mod's");
+            const Result ea = compose_after(ls, lb, lr, {mod("mod-d", {every})});
+            CHECK(shown(ea, "name", "*") == "One Title" && shown(ea, "name", "de") == "(no language)", "a live one does so too");
+
+            const Batch bad_id = batch(ls, "mod-a", "alter",
+                R"([{"registry":"lore","select":"game:lore_1a2b3c4e","gameTexts":true,"name":"Missing"}])");
+            const Result br = compose(ls, lb, {}, {mod("mod-a", {bad_id})});
+            CHECK(br.game_texts.empty() && br.refused.size() == 1 && br.refused[0].reason.find("game:lore_1a2b3c4d") != std::string::npos,
+                  ("an unknown lore id names similar ones: " + (br.refused.empty() ? std::string("(none)") : br.refused[0].reason)).c_str());
+
+            const std::string item_long = json::array({{{"registry", "items"}, {"select", "game:potion"}, {"gameTexts", true},
+                                                        {"name", std::string(4097, 'n')}}})
+                                              .dump();
+            std::vector<Refusal> item_ref;
+            batch(ls, "mod-a", "alter", item_long, &item_ref);
+            CHECK(item_ref.size() == 1 && item_ref[0].reason.find("4096") != std::string::npos,
+                  ("an item's text is still at most 4,096 bytes: " + (item_ref.empty() ? std::string("accepted") : item_ref[0].reason)).c_str());
+        }
     }
 
     // Codex R4-02: a value's text as to_json().dump() writes it, counted without making it (a registry's read refuses a value longer

@@ -234,6 +234,24 @@ pub(super) fn read_marker(dir: &Path) -> Option<SourceMarker> {
     crate::util::read_json(&dir.join(MARKER)).ok().flatten()
 }
 
+/// Every copy the launcher put into the server folder and the Library entry it came from, by its markers and receipt
+/// alone: also one whose files no longer match them (rented::mend looks for those).
+#[cfg(feature = "rented")]
+pub(crate) fn placed(server: &Path) -> Result<Vec<(PathBuf, LibraryRef)>> {
+    let mut out: Vec<(PathBuf, LibraryRef)> = engine_copies(server)?.into_iter()
+        .filter(|(p, c)| c.library.kind == ModKind::Kiln && package_file(p)).map(|(p, c)| (p, c.library)).collect();
+    for kind in server_kinds() {
+        let mut places = roots(server, kind)?;
+        places.push(crate::engine_mods::server_disabled_root(kind, server));
+        for d in places.iter().flat_map(|p| kind_dirs(server, p, kind)) {
+            if let Some(m) = read_marker(&d).filter(|m| m.library.kind == kind && !out.iter().any(|(p, _)| *p == d)) {
+                out.push((d, m.library));
+            }
+        }
+    }
+    Ok(out)
+}
+
 pub(super) fn folder_ok(f: &str) -> bool {
     !f.is_empty() && f.len() <= 80 && !f.starts_with('.') && f.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }

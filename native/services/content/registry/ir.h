@@ -237,11 +237,13 @@ using TextSet = std::map<std::string, std::string>;
 using TextSlots = std::map<std::string, TextSet>;  // slot ("name", "description") -> its texts
 inline constexpr const char* kTextSlots[] = {"name", "description"};
 constexpr size_t kMaxTextBytes = 4096;   // one text (kiln.content's longest name)
+// A lore note's title or body has no limit of its own: only what one batch of edits holds (KILN_REGISTRY_MAX_IR_BYTES).
+constexpr size_t kMaxLoreTextBytes = 16u * 1024 * 1024;
 constexpr size_t kMaxTextLanguages = 64;
 // A slot's value as an edit writes it: "text" (every language: "*") or {"<language>": "text", ...}. Keys are made lower case with
-// '_' as '-' ("pt_BR" is "pt-br"); a key is "*" or 2..12 of a-z, 0-9 and '-'. A text is not empty and at most kMaxTextBytes.
+// '_' as '-' ("pt_BR" is "pt-br"); a key is "*" or 2..12 of a-z, 0-9 and '-'. A text is not empty and at most max_bytes.
 // false + *err: why not (slot names the place).
-bool text_set_of(const json& j, const std::string& slot, TextSet* out, std::string* err);
+bool text_set_of(const json& j, const std::string& slot, TextSet* out, std::string* err, size_t max_bytes = kMaxTextBytes);
 json text_set_json(const TextSet& t);  // the inverse: a lone "*" as a plain text, else the object
 
 enum class ListOp : uint8_t { None, Clear, Append, Remove, Replace };

@@ -23,6 +23,7 @@
 namespace kc {  // registry_model_fakes.cpp (content.h cannot share a unit with the registry's headers)
 std::string guid_text(const uint8_t g[16]);
 bool guid_parse(const std::string& s, uint8_t out[16]);
+uint32_t fnv1a(const void* data, size_t n);
 namespace rbtest {
 void byte_blob_type(uintptr_t unreadable);
 void wrapped_id_type();
@@ -2102,6 +2103,147 @@ void whole_base_fast_vs_slow_parity(const std::string& dir) {
     }
 }
 
+// The lore notes (registry "lore"): the journal's lore pages in order, then the notes only objects in the world show, with
+// ids that hold whatever is listed around them. A tree per resource, as the game's data decodes.
+struct JsonSource final : model::Source {
+    struct Res {
+        std::string type;
+        KilnAssetKey key;
+        json root;
+    };
+    std::vector<Res> res;
+    void add(const std::string& type, uint8_t n, json root) {
+        KilnAssetKey k{};
+        for (size_t i = 0; i < 16; ++i) k.guid[i] = static_cast<uint8_t>(n + i);
+        res.push_back({type, k, std::move(root)});
+    }
+    static const json* walk(const json* at, const std::string& path) {
+        for (size_t from = 0; at && from < path.size();) {
+            size_t dot = path.find('.', from);
+            if (dot == std::string::npos) dot = path.size();
+            std::string part = path.substr(from, dot - from);
+            from = dot + 1;
+            int element = -1;
+            if (const size_t open = part.find('['); open != std::string::npos) element = std::stoi(part.substr(open + 1)), part.resize(open);
+            if (!at->is_object() || !at->contains(part)) return nullptr;
+            at = &(*at)[part];
+            if (element >= 0) at = at->is_array() && static_cast<size_t>(element) < at->size() ? &(*at)[static_cast<size_t>(element)] : nullptr;
+        }
+        return at;
+    }
+    const json* at(const model::Place& p) const {
+        for (const Res& r : res)
+            if (r.type == p.type && !std::memcmp(r.key.guid, p.key.guid, 16)) {
+                if (p.array.empty()) return &r.root;
+                const json* a = walk(&r.root, p.array);
+                if (!a || p.element < 0) return a;
+                return static_cast<size_t>(p.element) < a->size() ? &(*a)[static_cast<size_t>(p.element)] : nullptr;
+            }
+        return nullptr;
+    }
+    const char* name() const override { return "json"; }
+    bool list(const std::string& type, std::vector<KilnAssetKey>* out, std::string*) override {
+        for (const Res& r : res)
+            if (r.type == type) out->push_back(r.key);
+        return true;
+    }
+    bool count(const model::Place& p, size_t* n, std::string* why) override {
+        const json* a = at(p);
+        if (!a || !a->is_array()) return *why = "no array " + p.array, false;
+        return *n = a->size(), true;
+    }
+    bool member(const model::Place& p, const std::string& path, json* out, std::string* why) override {
+        const json* base = at(p);
+        const json* found = base ? walk(base, path) : nullptr;
+        if (!found) return *why = "no member " + path, false;
+        return *out = *found, true;
+    }
+    std::string digest() override { return ""; }
+    std::vector<std::pair<KilnAssetKey, std::string>> keys_read() const override { return {}; }
+    bool touch(const KilnAssetKey&, const std::string&, std::string*) override { return true; }
+    void release() override {}
+};
+
+void lore_model(const std::string& dir) {
+    const auto tag = [](const std::string& guid) {
+        uint8_t bytes[16] = {};
+        check(kc::guid_parse(guid, bytes), "a test GUID parses");
+        return kc::fnv1a(bytes, 16);
+    };
+    const std::string t1 = g(1), t2 = g(2), t3 = g(3), t4 = g(4), none = "00000000-0000-0000-0000-000000000000";
+    const auto page = [](uint32_t id, uint32_t title, uint32_t body) {
+        return json{{"entryId", {{"value", id}}}, {"name", title}, {"text", body}};
+    };
+    const auto collection = [](bool tutorial, uint32_t category, uint32_t id, json pages) {
+        return json{{"isTutorial", tutorial}, {"loreCategory", category}, {"entryId", {{"value", id}}}, {"name", 900 + id}, {"entries", std::move(pages)}};
+    };
+    JsonSource src;
+    src.add("keen::JournalRegistryResource", 0x10,
+            {{"collections", json::array({collection(false, 2, 50, json::array({page(0x1a2b3c4d, tag(t1), tag(t2)),
+                                                                               page(0x1a2b3c4e, tag(t1), 2002), page(0, 1, 2)})),
+                                          collection(true, 2, 51, json::array({page(5, 5, 6)})),
+                                          collection(false, 0, 52, json::array({page(7, 7, 8)}))})}});
+    const auto note = [](const std::string& title, const std::string& body) {
+        return json{{"entryName", title}, {"description", body}};
+    };
+    // its own note; the journal's first page again (a plaque in the world); no note at all; a note without texts; no name
+    src.add("keen::ecs::TemplateResource", 0x20, {{"name", "8kProp_Signpost_Tutorial"}, {"LoreReading", note(t3, t4)}});
+    src.add("keen::ecs::TemplateResource", 0x30, {{"name", "journal_plaque"}, {"LoreReading", note(t1, t2)}});
+    src.add("keen::ecs::TemplateResource", 0x40, {{"name", "chest"}});
+    src.add("keen::ecs::TemplateResource", 0x50, {{"name", "blank"}, {"LoreReading", note(none, "none")}});
+    src.add("keen::ecs::TemplateResource", 0xe0, {{"LoreReading", note(t4, t3)}});
+
+    std::vector<kc::LoreNote> found;
+    std::vector<model::Place> places;
+    std::vector<std::string> notes;
+    std::string why;
+    map::Aliases aliases;
+    check(model::lore_notes(src, aliases, &found, &places, &notes, &why), "the notes are listed: " + why);
+    std::string ids;
+    for (const auto& n : found) ids += (ids.empty() ? "" : ",") + n.id;
+    check(ids == "game:lore_1a2b3c4d,game:lore_1a2b3c4e,game:lore_8kprop_signpost_tutorial,game:lore_e0e1e2e3",
+          "journal pages in order, then the world's own notes by name: " + ids);
+    check(places.size() == 4, "each note has its place");
+    check(found[0].journal && found[0].num == 0x1a2b3c4d && found[0].title_tag == tag(t1) && found[0].text_tag == tag(t2) &&
+              found[0].collection_id == 50 && found[0].category_id == 2 && found[0].page_index == 0 && found[0].collection_tag == 950 &&
+              found[1].title_tag == tag(t1) && found[1].page_index == 1,
+          "a journal page: its number, the tags the game looks up and its place in the journal");
+    check(!found[2].journal && found[2].title_tag == tag(t3) && found[2].text_tag == tag(t4) && !found[2].guid.empty(),
+          "a world note: the tags of its LoreReading and its template");
+    check(std::any_of(notes.begin(), notes.end(), [](const std::string& n) { return n.find("without an id") != std::string::npos; }),
+          "a page without an id is said and left out");
+
+    // a build that pins a world note's id keeps it, whatever the template is called there
+    map::Aliases pins;
+    pins.pinned["lore|" + found[2].guid] = "game:lore_old_signpost";
+    std::vector<kc::LoreNote> pinned;
+    check(model::lore_notes(src, pins, &pinned, nullptr, nullptr, &why) && pinned[2].id == "game:lore_old_signpost", "a pinned id holds");
+
+    // a game update gives the journal a page for a note that was an object's alone: a pin keeps the object's id beside the page's
+    pins.pinned["lore|" + found[2].guid] = "game:lore_8kprop_signpost_tutorial";
+    JsonSource later = src;
+    later.res[0].root["collections"][0]["entries"].push_back(page(0x1a2b3c50, tag(t3), tag(t4)));
+    std::vector<kc::LoreNote> moved, kept;
+    const auto has = [](const std::vector<kc::LoreNote>& in, const std::string& id) {
+        return std::any_of(in.begin(), in.end(), [&](const kc::LoreNote& n) { return n.id == id; });
+    };
+    check(model::lore_notes(later, aliases, &moved, nullptr, nullptr, &why) && has(moved, "game:lore_1a2b3c50") &&
+              !has(moved, "game:lore_8kprop_signpost_tutorial"), "without a pin the note is the journal page alone");
+    check(model::lore_notes(later, pins, &kept, nullptr, nullptr, &why) && has(kept, "game:lore_1a2b3c50") &&
+              has(kept, "game:lore_8kprop_signpost_tutorial"), "with one the old id still names it");
+
+    // the registry "lore" lists the same notes under the same ids
+    map::RegMap rm;
+    std::vector<std::string> errs;
+    check(map::load_dir(dir, "server", std::string(64, '0'), &rm, &errs), "the regmap rows load");
+    const Schema schema = generated_schema();
+    model::Model m(src, rm, schema);
+    const auto* entries = m.entries("lore", &why);
+    check(entries && entries->size() == 4 && (*entries)[0].id == "game:lore_1a2b3c4d" && (*entries)[0].num == 0x1a2b3c4d &&
+              (*entries)[2].id == "game:lore_8kprop_signpost_tutorial",
+          "Model::entries(\"lore\"): " + why);
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     int failed = 0;
@@ -2115,7 +2257,7 @@ int main(int argc, char** argv) {
         {"skills_and_stations_selectors", skills_and_stations_selectors}, {"world_rules", world_rules}, {"hooks_registry", hooks_registry},
         {"storage_registry", storage_registry}, {"storage_loot_registry", storage_loot_registry}, {"skill_values_and_links", skill_values_and_links}, {"ember_item_fields", ember_item_fields}, {"ember_selectors", ember_selectors},
         {"skill_value_sample_selects_nodes_with_the_value", skill_value_sample_selects_nodes_with_the_value},
-        {"whole_base_fast_vs_slow_parity", whole_base_fast_vs_slow_parity}};
+        {"whole_base_fast_vs_slow_parity", whole_base_fast_vs_slow_parity}, {"lore_model", lore_model}};
     for (const auto& [name, fn] : groups) {
         try {
             fn(dir);

@@ -20,7 +20,7 @@
 #endif
 
 KILN_TEST_ASSERT(KILN_REGISTRY_VERSION == 1u, "kiln.registry v1");
-KILN_TEST_ASSERT(sizeof(KilnRegistryApi) == 96, "KilnRegistryApi: header + 11 pointers since set_names (registry P2 live API uses a separate table)");
+KILN_TEST_ASSERT(sizeof(KilnRegistryApi) == 104, "KilnRegistryApi: header + 12 pointers since lore_notes (registry P2 live API uses a separate table)");
 KILN_TEST_ASSERT(offsetof(KilnRegistryApi, header) == 0, "header");
 KILN_TEST_ASSERT(offsetof(KilnRegistryApi, status) == 8, "status");
 KILN_TEST_ASSERT(offsetof(KilnRegistryApi, schema_json) == 16, "schema_json");
@@ -33,6 +33,7 @@ KILN_TEST_ASSERT(offsetof(KilnRegistryApi, report_json) == 64, "report_json");
 KILN_TEST_ASSERT(offsetof(KilnRegistryApi, subscribe_ready) == 72, "subscribe_ready");
 KILN_TEST_ASSERT(offsetof(KilnRegistryApi, unsubscribe) == 80, "unsubscribe");
 KILN_TEST_ASSERT(offsetof(KilnRegistryApi, set_names) == 88, "set_names (dev.32)");
+KILN_TEST_ASSERT(offsetof(KilnRegistryApi, lore_notes) == 96, "lore_notes (dev.33.30)");
 
 KILN_TEST_ASSERT(KILN_REGISTRY_STATUS_SIZE_V1 == 40, "KilnRegistryStatus v1: 40 bytes, what a caller built before dev.32 passes");
 KILN_TEST_ASSERT(sizeof(KilnRegistryStatus) == 48, "KilnRegistryStatus: v1 + report at its tail (0.2.0-dev.32)");
