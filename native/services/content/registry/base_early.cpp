@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cctype>
 #include <condition_variable>
+#include <new>
 #include <utility>
 
 #if defined(_WIN32)
@@ -123,12 +124,10 @@ struct EarlyReader::WorkerHandle {
 };
 
 #if defined(_WIN32)
-namespace {
-struct WinWorkerArgs {
+struct EarlyReader::WinWorkerArgs {
     std::shared_ptr<EarlyReader::State> st;
     HMODULE module = nullptr;
 };
-}  // namespace
 
 unsigned long __stdcall EarlyReader::win_worker_proc(void* raw) {
     HMODULE mod = nullptr;

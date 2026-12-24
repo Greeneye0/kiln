@@ -88,6 +88,9 @@ class EarlyReader {
    private:
     struct State;
     struct WorkerHandle;
+#if defined(_WIN32)
+    struct WinWorkerArgs;
+#endif
     static void run_worker(std::shared_ptr<State> st);
     static void finish_worker(std::shared_ptr<State> st, WorkerHandle handle, std::chrono::milliseconds max_wait);
 #if defined(_WIN32)
