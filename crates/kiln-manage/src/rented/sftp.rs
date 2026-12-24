@@ -10,6 +10,7 @@ use crate::{Error, ErrorCode, Result};
 use russh::keys::{HashAlg, PublicKeyOrCertificate};
 use std::future::Future;
 use std::io::{Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
@@ -20,6 +21,8 @@ const CHUNK: usize = 256 * 1024;
 struct Check {
     pin: Option<String>,
     seen: Arc<Mutex<Option<TrustRequest>>>,
+    /// The server says it is OpenSSH (Windows' too).
+    openssh: Arc<AtomicBool>,
 }
 
 impl russh::client::Handler for Check {
@@ -36,6 +39,11 @@ impl russh::client::Handler for Check {
         *self.seen.lock().unwrap() = Some(TrustRequest { kind: PinKind::SshHostKey, fingerprint: fp, what: Some(what), reason: None, was: self.pin.clone() });
         Ok(false)
     }
+
+    async fn kex_done(&mut self, _secret: Option<&[u8]>, _names: &russh::Names, session: &mut russh::client::Session) -> std::result::Result<(), Self::Error> {
+        self.openssh.store(session.remote_sshid().starts_with(b"SSH-2.0-OpenSSH"), Ordering::Relaxed);
+        Ok(())
+    }
 }
 
 pub struct Sftp {
@@ -44,6 +52,7 @@ pub struct Sftp {
     rt: tokio::runtime::Runtime,
     conn: Option<(russh::client::Handle<Check>, russh_sftp::client::SftpSession)>,
     base: String,
+    openssh: Arc<AtomicBool>,
 }
 
 fn sftp_error(what: &str, e: russh_sftp::client::error::Error) -> Error {
@@ -81,7 +90,7 @@ fn refused_login(spec: &RentedSpec) -> Error {
 impl Sftp {
     pub fn connect(spec: &RentedSpec, secret: &Secret) -> Result<Sftp> {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| Error::new(ErrorCode::Internal, format!("runtime: {e}")))?;
-        let mut s = Sftp { spec: spec.clone(), secret: secret.clone(), rt, conn: None, base: "/".into() };
+        let mut s = Sftp { spec: spec.clone(), secret: secret.clone(), rt, conn: None, base: "/".into(), openssh: Default::default() };
         s.open()?;
         Ok(s)
     }
@@ -105,7 +114,7 @@ impl Sftp {
         let spec = self.spec.clone();
         let secret = self.secret.clone();
         let seen = Arc::new(Mutex::new(None));
-        let check = Check { pin: spec.pin_for(PinKind::SshHostKey).map(|p| p.fingerprint.clone()), seen: seen.clone() };
+        let check = Check { pin: spec.pin_for(PinKind::SshHostKey).map(|p| p.fingerprint.clone()), seen: seen.clone(), openssh: self.openssh.clone() };
         let key = match &spec.auth {
             Auth::Key { path } => {
                 let pass = (!secret.is_empty()).then(|| secret.expose().to_string());
@@ -272,6 +281,20 @@ impl Transport for Sftp {
         Ok(n)
     }
 
+    fn head(&mut self, p: &RPath, n: usize) -> Result<Option<Vec<u8>>> {
+        if self.openssh.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        let abs = self.abs(p);
+        let sftp = self.sftp()?;
+        let what = format!("reading {p}");
+        let mut file = self.run(async { sftp.open(abs).await }).map_err(|e| sftp_error(&what, e))?;
+        let mut head = Vec::new();
+        self.run(async { (&mut file).take(n as u64).read_to_end(&mut head).await }).map_err(|e| super::transport::net_error(&what, e))?;
+        let _ = self.run(async { file.close().await });
+        Ok(Some(head))
+    }
+
     fn put(&mut self, p: &RPath, offset: u64, from: &mut dyn Read) -> Result<u64> {
         use russh_sftp::protocol::OpenFlags;
         let abs = self.abs(p);
@@ -285,7 +308,8 @@ impl Transport for Sftp {
             Ok::<_, russh_sftp::client::error::Error>(f)
         }).map_err(|e| sftp_error(&format!("writing {p}"), e))?;
         // wings empties a file it opens to write, whatever it was asked: going on would leave zeros before the offset, at
-        // the right size. Only a server that still has those bytes is gone on with.
+        // the right size. Only a server that still has exactly those bytes is gone on with (more than that can be the
+        // broken connection's last writes, landed after the file was emptied).
         if offset > 0 {
             match self.run(async { file.metadata().await }) {
                 Ok(m) if m.size == Some(offset) => {}

@@ -53,6 +53,8 @@ struct Rules {
     boot_size: Option<u64>,
     /// Windows paths preserve their listed spelling but accept other letter case.
     case_insensitive_paths: bool,
+    /// MLST calls the folder it is asked for "cdir" (RFC 3659, 7.5.1).
+    mlst_cdir: bool,
 }
 
 /// Faults set while the server runs (shared by every control connection).
@@ -237,6 +239,8 @@ impl<'a> Conn<'a> {
                 if p.exists() {
                     let l = if arg.ends_with("/boot.json") && let Some(size) = self.rules.boot_size {
                         format!("type=file;size={size}; {arg}")
+                    } else if self.rules.mlst_cdir && p.is_dir() {
+                        format!("type=cdir; {arg}")
                     } else { mlsd_line(&p, arg) };
                     self.say(&format!("250-Listing\r\n {l}\r\n250 End"))?
                 } else {
@@ -456,6 +460,17 @@ fn required_game_path_error(tag: &str, dir: &str, missing: &str) {
 #[test]
 fn a_missing_game_folder_is_not_an_empty_server() {
     required_game_path_error("missing-game", "/wrong", "/wrong");
+}
+
+/// A server without Kiln, mods and settings has nothing the mirror tracks: that is no missing game folder, also when the
+/// host's word for the folder itself is one the launcher skips in listings.
+#[test]
+fn a_server_with_nothing_but_the_game_takes_kiln_where_mlst_says_cdir() {
+    let h = Host::new("cdir", Rules { mlst_cdir: true, ..Default::default() });
+    std::fs::remove_file(h.game().join("enshrouded_server.json")).unwrap();
+    let v = bundle(&h.dirs, &h.t.0, "a", 1);
+    h.install(&v).unwrap();
+    assert!(h.game().join("kiln/kiln-core.dll").is_file());
 }
 
 #[test]

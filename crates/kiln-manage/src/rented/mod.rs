@@ -27,6 +27,7 @@ pub mod localfs;
 pub mod ftp;
 pub mod tls;
 pub mod sftp;
+mod mend;
 pub mod secret;
 pub mod mirror;
 pub mod plan;

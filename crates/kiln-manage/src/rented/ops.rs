@@ -2,6 +2,7 @@
 //! remove, switch, restore a backup), write a confirmed plan, or drop it. The Mods page's own code does the work on the
 //! mirror ([`crate::server::control`], [`crate::server::add`]); this module only moves files and keeps the backups.
 
+use super::mend;
 use super::mirror::{self, Layout, PullReport};
 use super::path::RPath;
 use super::plan::{self, Change, Plan};
@@ -335,8 +336,13 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: 
     let m = here.layout.mirror();
     plan::snapshot(&m, &here.base())?;
     let mut reconcile_notes: Vec<String> = Vec::new();
+    let mut broken = Vec::new();
     let made = (|| -> Result<Vec<Change>> {
         let inst = here.instance();
+        if !matches!(req, Request::Restore { .. }) {
+            broken = mend::mods(dirs, &m)?;
+            mend::put_right(&broken)?;
+        }
         reconcile_rented_eml(dirs, &m, req, &mut reconcile_notes, progress)?;
         match req {
             Request::Add { entries } => {
@@ -384,6 +390,13 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: 
     };
     let mut plan_notes = if changes.is_empty() { vec!["Nothing changes: the server has this already.".into()] } else { notes(&changes) };
     plan_notes.extend(reconcile_notes);
+    let mut units: Vec<&str> = broken.iter().filter_map(|b| b.unit.file_name()?.to_str()).collect();
+    units.dedup();
+    for u in units {
+        if changes.iter().any(|c| c.upload_bytes() > 0 && c.places().iter().any(|p| p.rsplit('/').next() == Some(u))) {
+            plan_notes.push(format!("{u} was damaged on the server by an upload that broke off: it is sent again."));
+        }
+    }
     let mut p = Plan {
         format: 1,
         id: push::token()?,
@@ -557,8 +570,19 @@ pub fn plan_drop_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, 
     let here = Here::new(dirs, id, layout)?;
     here.ready(s, progress)?;
     let m = here.layout.mirror();
-    let mut p = crate::server::add::plan_paths_with(dirs, &m, paths, false, progress)?;
+    // read with the launcher's damaged copies put right, as [`plan_at`] will; the mirror itself stays the host's
+    let broken = mend::mods(dirs, &m)?;
+    if !broken.is_empty() {
+        plan::snapshot(&m, &here.base())?;
+        mend::put_right(&broken)?;
+    }
+    let made = crate::server::add::plan_paths_with(dirs, &m, paths, false, progress);
+    here.discard()?;
+    let mut p = made?;
     for item in &mut p.items {
+        if item.action == crate::server::add::AddAction::Same && broken.iter().any(|b| b.library == item.entry) {
+            item.action = crate::server::add::AddAction::Update;
+        }
         if item.action != crate::server::add::AddAction::Refused
             && let Err(e) = rented_kind_ok(item.entry.kind, &m)
         {
@@ -654,6 +678,10 @@ pub fn players_settings_at(layout: &Layout, s: &mut Session, progress: &mut dyn 
         let p = tmp.path().join(game_file);
         crate::util::write_json_atomic(&p, &serde_json::json!({ "gameSettings": g }))?;
         read.game_settings = true;
+    }
+    // nothing read: a server without settings, or a game folder that isn't there, whose last copy stays
+    if read.files == 0 && !read.game_settings && s.list(&RPath::root())?.is_none() {
+        return Err(mirror::no_game_folder(s));
     }
     read.read = crate::util::now_rfc3339();
     crate::util::write_json_atomic(&tmp.path().join(".read.json"), &read)?;

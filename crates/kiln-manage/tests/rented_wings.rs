@@ -6,8 +6,9 @@
 //! - mkdir makes the missing folders above too and takes a folder that is there; a removal takes what is in a folder
 //!   and takes a name that isn't there.
 //!
-//! [`Host::Openssh`] answers as OpenSSH's sftp-server does in those places. The client side is the launcher's own:
-//! `ops::open`, `ops::status_at`, `ops::plan_at`, `kiln::plan_at` and `kiln::apply_at`.
+//! [`Host::Openssh`] answers as OpenSSH's sftp-server does in the first two (its mkdir and removals are wings' here).
+//! The client side is the launcher's own: `ops::open`, `ops::status_at`, `ops::plan_at`, `kiln::plan_at` and
+//! `kiln::apply_at`.
 use kiln_manage::bundle::{self, CreateOptions};
 use kiln_manage::library::{self, LibraryRef};
 use kiln_manage::manifest::ModKind;
@@ -16,8 +17,9 @@ use kiln_manage::pe::build_test_dll;
 use kiln_manage::rented::mirror::Layout;
 use kiln_manage::rented::ops::{self, Request};
 use kiln_manage::rented::path::RPath;
+use kiln_manage::rented::quirks::Quirks;
 use kiln_manage::rented::sftp::Sftp;
-use kiln_manage::rented::transport::{Kind, Session, Transport};
+use kiln_manage::rented::transport::{Kind, Session, Transport, PATIENT_ATTEMPTS};
 use kiln_manage::rented::{kiln, Auth, Pin, PinKind, Protocol, RentedSpec, Secret};
 use kiln_manage::task::NoProgress;
 use kiln_manage::ErrorCode;
@@ -49,8 +51,9 @@ struct World {
     locked: BTreeSet<String>,
     /// Paths whose stat fails with the general failure.
     no_stat: BTreeSet<String>,
-    /// Once: the file whose path ends like this takes only this many bytes, then nothing more on that handle.
-    cut: Option<(&'static str, u64)>,
+    /// One handle each, in this order: the file whose path ends like this takes only this many bytes, then nothing more
+    /// on that handle.
+    cuts: Vec<(&'static str, u64)>,
     /// "opendir /x", "stat /x", "open /x", and "wrote /x from N" (the first write of a handle).
     log: Vec<String>,
 }
@@ -204,13 +207,13 @@ impl russh_sftp::server::Handler for Files {
             w.log.push(format!("wrote {path} from {offset}"));
         }
         let mut take = data.len();
-        if let Some((end, at)) = w.cut
+        if let Some((end, at)) = w.cuts.first().copied()
             && path.ends_with(end)
             && offset + data.len() as u64 > at
         {
             take = at.saturating_sub(offset) as usize;
             *broken = true;
-            w.cut = None;
+            w.cuts.remove(0);
         }
         file.seek(SeekFrom::Start(offset)).map_err(|_| failure())?;
         file.write_all(&data[..take]).map_err(|_| failure())?;
@@ -472,7 +475,7 @@ fn import_kiln_mod(dirs: &DataDirs, root: &Path, id: &str, version: &str) -> Lib
     r.imported.into_iter().chain(r.existing).find(|x| x.kind == ModKind::Kiln && x.id == id).unwrap()
 }
 
-/// A runtime bundle as tools/package/stage.sh makes one, small.
+/// A runtime bundle as tools/package/stage.sh makes one, small; `tag` (a hex digit) is in its version.
 fn bundle_zip(root: &Path, tag: &str, core: &[u8]) -> PathBuf {
     let s = root.join(format!("stage-{tag}"));
     put(&s, "kiln-runtime.json", br#"{
@@ -485,7 +488,7 @@ fn bundle_zip(root: &Path, tag: &str, core: &[u8]) -> PathBuf {
     put(&s, "core/kiln/kiln-core.dll", core);
     put(&s, "core/kiln/kiln.json", b"{}");
     put(&s, "core/kiln/host/Kiln.Host.dll", b"host");
-    bundle::create(&s, &root.join(format!("out-{tag}")), &CreateOptions { source_date_epoch: 1_793_793_600, git: "f01d3a5".into() }).unwrap()
+    bundle::create(&s, &root.join(format!("out-{tag}")), &CreateOptions { source_date_epoch: 1_793_793_600, git: format!("f01d3a{tag}") }).unwrap()
 }
 
 #[test]
@@ -530,26 +533,189 @@ fn walk(dir: &Path, names: &mut Vec<String>) {
     }
 }
 
+/// Bytes no zeros are among.
+fn big(seed: u32, len: u32) -> Vec<u8> {
+    (0..len).map(|i| ((i + seed) % 251) as u8 + 1).collect()
+}
+
 /// An upload that broke goes on from what the server has, where that is kept, and goes whole where it is not (wings
-/// empties a file it opens: going on would leave nothing but zeros before the offset, at the right size).
+/// empties a file it opens: going on would leave nothing but zeros before the offset, at the right size). Twice in one
+/// file too.
 #[test]
 fn a_broken_upload_arrives_whole() {
-    const CUT: u64 = 300_000;
-    let data: Vec<u8> = (0..1_000_000u32).map(|i| (i % 251) as u8 + 1).collect();
+    const CUTS: [u64; 2] = [300_000, 600_000];
+    let data = big(0, 1_000_000);
     for host in [Host::Wings, Host::Openssh] {
         let h = Server::start(if host == Host::Wings { "cut" } else { "cut-openssh" }, host);
         std::fs::create_dir_all(h.root.join("kiln/mods/.kiln-up-t")).unwrap();
         let from = h.tmp.join("big.bin");
         std::fs::write(&from, &data).unwrap();
-        h.world.lock().unwrap().cut = Some(("big.bin", CUT));
+        h.world.lock().unwrap().cuts = CUTS.map(|at| ("big.bin", at)).to_vec();
         let mut s = h.session("/");
         s.upload(&from, &rp("kiln/mods/.kiln-up-t/big.bin")).unwrap();
-        assert!(h.world.lock().unwrap().cut.is_none(), "the upload was broken once");
+        assert!(h.world.lock().unwrap().cuts.is_empty(), "the upload was broken twice");
         let got = h.get("kiln/mods/.kiln-up-t/big.bin");
         assert!(got == data, "{} of {} bytes, the first wrong one at {:?}", got.len(), data.len(), got.iter().zip(&data).position(|(a, b)| a != b));
-        let resumed = h.asked(&format!("wrote /kiln/mods/.kiln-up-t/big.bin from {CUT}"));
-        assert_eq!(resumed, usize::from(host == Host::Openssh), "{:?}", h.world.lock().unwrap().log);
+        for at in CUTS {
+            let resumed = h.asked(&format!("wrote /kiln/mods/.kiln-up-t/big.bin from {at}"));
+            assert_eq!(resumed, usize::from(host == Host::Openssh), "{at}: {:?}", h.world.lock().unwrap().log);
+        }
     }
+}
+
+/// A host that never takes more than a part: the tries end, with an error.
+#[test]
+fn an_upload_that_breaks_every_time_ends() {
+    for host in [Host::Wings, Host::Openssh] {
+        let h = Server::start(if host == Host::Wings { "stuck" } else { "stuck-openssh" }, host);
+        std::fs::create_dir_all(h.root.join("kiln/mods")).unwrap();
+        let from = h.tmp.join("big.bin");
+        std::fs::write(&from, big(0, 1_000_000)).unwrap();
+        h.world.lock().unwrap().cuts = vec![("big.bin", 300_000); 100];
+        let e = h.session("/").upload(&from, &rp("kiln/mods/big.bin")).unwrap_err();
+        let tries = 100 - h.world.lock().unwrap().cuts.len();
+        assert!((2..=PATIENT_ATTEMPTS as usize).contains(&tries), "{tries} tries, {e:?}");
+    }
+}
+
+/// What a broken upload of a launcher up to 0.2.0-dev.33.29 left on such a server: the file's size, zeros at its beginning.
+fn damage(h: &Server, rel: &str) {
+    let mut v = h.get(rel);
+    v[..40_000].fill(0);
+    h.put(rel, &v);
+    later(h, rel);
+}
+
+/// Another time than the listing before had (it has whole seconds).
+fn later(h: &Server, rel: &str) {
+    let f = std::fs::File::options().write(true).open(h.root.join(rel)).unwrap();
+    let m = f.metadata().unwrap().modified().unwrap();
+    f.set_modified(m + Duration::from_secs(5)).unwrap();
+}
+
+#[test]
+fn a_file_of_kiln_an_older_launcher_left_damaged_is_sent_again() {
+    let h = Server::start("mend-kiln", Host::Wings);
+    h.put("enshrouded_server.exe", b"");
+    h.put("enshrouded_server.json", b"{}");
+    let dirs = DataDirs::at(h.tmp.join("data"));
+    let layout = Layout::new(h.tmp.join("srv"));
+    let spec = h.spec("/");
+    let mut s = h.session("/");
+    let core = big(7, 100_000);
+    let a = bundle::import(&dirs, &bundle_zip(&h.tmp, "a", &core)).unwrap().version;
+    let b = bundle::import(&dirs, &bundle_zip(&h.tmp, "b", &core)).unwrap().version;
+    let go = |s: &mut Session, v: &str| {
+        let p = kiln::plan_at(&dirs, "gtx", layout.clone(), s, v, &mut NoProgress).unwrap();
+        kiln::apply_at(&dirs, "gtx", &spec, layout.clone(), s, &p.id, &mut NoProgress).unwrap();
+        p
+    };
+    go(&mut s, &a);
+    // an older launcher's server: nobody looked yet
+    let mut q = Quirks::load(&layout);
+    q.whole = false;
+    q.save(&layout).unwrap();
+    // the next version has the same core, which the receipt says is there
+    damage(&h, "kiln/kiln-core.dll");
+    let p = go(&mut s, &b);
+    assert!(p.notes.iter().any(|n| n.contains("damaged by an upload that broke off")), "{:?}", p.notes);
+    assert!(h.get("kiln/kiln-core.dll") == core);
+    // found whole once, an update doesn't look again
+    go(&mut s, &a);
+    assert!(Quirks::load(&layout).whole);
+    h.forget();
+    go(&mut s, &b);
+    assert_eq!(h.asked("open /kiln/kiln-core.dll"), 0);
+    // the same version again (a repair) looks every time, and only then
+    damage(&h, "kiln/kiln-core.dll");
+    let p = go(&mut s, &b);
+    assert!(p.notes.iter().any(|n| n.starts_with("1 of Kiln's files")), "{:?}", p.notes);
+    assert!(h.get("kiln/kiln-core.dll") == core);
+    // a file somebody changed is none of these
+    let mut theirs = core.clone();
+    theirs[..10].fill(0);
+    h.put("kiln/kiln-core.dll", &theirs);
+    later(&h, "kiln/kiln-core.dll");
+    let p = kiln::plan_at(&dirs, "gtx", layout.clone(), &mut s, &b, &mut NoProgress).unwrap();
+    assert!(!p.notes.iter().any(|n| n.contains("damaged")), "{:?}", p.notes);
+    assert!(!format!("{:?}", p.changes).contains("kiln-core"), "{:?}", p.changes);
+}
+
+/// A packaged mod in the Library: `<id>.kiln`.
+fn import_package(dirs: &DataDirs, root: &Path, id: &str, version: &str, code: &[u8]) -> (LibraryRef, PathBuf) {
+    let path = root.join(format!("packages-{version}/{id}.kiln"));
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let manifest = format!(r#"{{ "id": "{id}", "name": "{id}", "version": "{version}", "apiVersion": "0.2", "entryAssembly": "M.dll", "side": "server" }}"#);
+    for (name, data) in [("kiln.mod.json", manifest.as_bytes()), ("M.dll", code)] {
+        z.start_file(name, stored).unwrap();
+        z.write_all(data).unwrap();
+    }
+    z.finish().unwrap();
+    let r = library::import(dirs, std::slice::from_ref(&path), &mut NoProgress).unwrap();
+    (r.imported.into_iter().chain(r.existing).find(|x| x.id == id).unwrap(), path)
+}
+
+#[test]
+fn a_mod_an_older_launcher_left_damaged_is_sent_again_with_the_next_change() {
+    let h = Server::start("mend-mods", Host::Wings);
+    kiln_server(&h, "");
+    // put there by hand, one of them all zeros at its beginning: nobody's but the player's
+    let theirs = [vec![0; 50_000], big(3, 50_000)].concat();
+    h.put("kiln/mods/by-hand/data.bin", &theirs);
+    let dirs = DataDirs::at(h.tmp.join("data"));
+    let layout = Layout::new(h.tmp.join("srv"));
+    let spec = h.spec("/");
+    let mut s = h.session("/");
+    let v = bundle::import(&dirs, &bundle_zip(&h.tmp, "a", b"core")).unwrap().version;
+    let p = kiln::plan_at(&dirs, "gtx", layout.clone(), &mut s, &v, &mut NoProgress).unwrap();
+    kiln::apply_at(&dirs, "gtx", &spec, layout.clone(), &mut s, &p.id, &mut NoProgress).unwrap();
+    let go = |s: &mut Session, req: Request| {
+        let p = ops::plan_at(&dirs, "gtx", layout.clone(), s, &req, &mut NoProgress).unwrap();
+        ops::apply_at(&dirs, "gtx", &spec, layout.clone(), s, &p.id, &mut NoProgress).unwrap();
+        p
+    };
+    // a mod as a folder and one as a package
+    let src = h.tmp.join("src/night-owl-big");
+    put(&src, "kiln.mod.json", br#"{ "id": "night-owl", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "side": "server" }"#);
+    put(&src, "M.dll", &big(1, 90_000));
+    let folder = library::import(&dirs, &[src], &mut NoProgress).unwrap().imported.remove(0);
+    let (package, file) = import_package(&dirs, &h.tmp, "barn-owl", "1.0.0", &big(2, 90_000));
+    go(&mut s, Request::Add { entries: vec![folder, package] });
+    let good = h.get("kiln/mods/barn-owl.kiln");
+    for rel in ["kiln/mods/night-owl/M.dll", "kiln/mods/barn-owl.kiln"] {
+        damage(&h, rel);
+    }
+    // the file dropped again is no "same copy", and only planning it changes nothing
+    let d = ops::plan_drop_at(&dirs, "gtx", layout.clone(), &mut s, &[file], &mut NoProgress).unwrap();
+    assert_eq!(d.items.iter().map(|i| i.action).collect::<Vec<_>>(), [kiln_manage::server::add::AddAction::Update]);
+    assert!(h.get("kiln/mods/barn-owl.kiln") != good);
+    // another mod goes in: both are sent with it, and named
+    let tawny = import_kiln_mod(&dirs, &h.tmp, "tawny-owl", "1.0.0");
+    let p = go(&mut s, Request::Add { entries: vec![tawny.clone()] });
+    for name in ["night-owl", "barn-owl.kiln"] {
+        assert!(p.notes.iter().any(|n| n.starts_with(&format!("{name} was damaged"))), "{:?}", p.notes);
+    }
+    assert!(h.get("kiln/mods/night-owl/M.dll") == big(1, 90_000));
+    assert!(h.get("kiln/mods/barn-owl.kiln") == good);
+    assert!(h.get("kiln/mods/by-hand/data.bin") == theirs);
+    // nothing left to find
+    let p = ops::plan_at(&dirs, "gtx", layout.clone(), &mut s, &Request::Add { entries: vec![tawny] }, &mut NoProgress).unwrap();
+    assert!(p.changes.is_empty() && p.notes.len() == 1, "{:?}", p.notes);
+    // a damaged package takes a newer version (its receipt no longer names it: it would read as put there by hand)
+    damage(&h, "kiln/mods/barn-owl.kiln");
+    let (newer, _) = import_package(&dirs, &h.tmp, "barn-owl", "1.1.0", &big(5, 90_000));
+    go(&mut s, Request::Add { entries: vec![newer.clone()] });
+    assert!(h.get("kiln/mods/barn-owl.kiln") == std::fs::read(h.tmp.join("packages-1.1.0/barn-owl.kiln")).unwrap());
+    // a copy somebody changed after that stays as it is
+    let mut changed = h.get("kiln/mods/night-owl/M.dll");
+    changed[..40_000].fill(0);
+    changed[80_000] ^= 1;
+    h.put("kiln/mods/night-owl/M.dll", &changed);
+    later(&h, "kiln/mods/night-owl/M.dll");
+    go(&mut s, Request::Remove { folder: "tawny-owl".into() });
+    assert!(h.get("kiln/mods/night-owl/M.dll") == changed);
 }
 
 /// A game folder that isn't there lists as empty everywhere in it: it is named, not read as a server without Kiln (an
@@ -562,9 +728,20 @@ fn a_game_folder_that_is_not_there_is_named_and_nothing_is_made() {
         let dirs = DataDirs::at(h.tmp.join("data"));
         let layout = Layout::new(h.tmp.join("srv"));
         let mut s = h.session("/enshrouded");
+        // an earlier change that is still to be put back waits for the folder
+        put(&layout.root, "journal.json", br#"{"format":1,"plan":"interrupted","phase":"swap","staged":[],"done":[{"step":"deleted","path":"mods/keep/.disabled"}],"parked":[]}"#);
         let e = ops::status_at(&dirs, "gtx", &h.spec("/enshrouded"), layout.clone(), &mut s, &mut NoProgress).unwrap_err();
         assert_eq!(e.code, ErrorCode::NotFound, "{e:?}");
         assert!(e.message.contains("Game folder") && e.message.contains("/enshrouded"), "{}", e.message);
+        assert!(layout.root.join("journal.json").exists());
+        std::fs::remove_file(layout.root.join("journal.json")).unwrap();
+        // the last copy of the player's settings stays
+        let kept = ops::players_settings_dir(&layout).join("a.json");
+        std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
+        std::fs::write(&kept, b"{}").unwrap();
+        let e = ops::players_settings_at(&layout, &mut s, &mut NoProgress).unwrap_err();
+        assert_eq!(e.code, ErrorCode::NotFound, "{e:?}");
+        assert!(kept.exists());
         let v = bundle::import(&dirs, &bundle_zip(&h.tmp, "a", b"core")).unwrap();
         let e = kiln::plan_at(&dirs, "gtx", layout, &mut s, &v.version, &mut NoProgress).unwrap_err();
         assert_eq!(e.code, ErrorCode::NotFound, "{e:?}");
