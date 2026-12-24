@@ -106,6 +106,8 @@ and stage/state cleanup on cooperative cancel so `state.json` never stays on `pr
 and server archives, `.kfc_resources` and `.dat` files are byte-identical to a normal start and `.kfc` is semantically
 identical (upstream `kfc-parser` varies `.kfc` hash-map layout between runs of normal start as well; `prepared_stamp`
 binds to the pass's `.kfc` so the next start reuses it unchanged).
+The `sf-settings-newer` lane pins `d3296b9f` (branch `kiln-settings-newer`, on `71b74c42`): a settings file another
+ShroudForge wrote never stops the mods (section 11c).
 
 ## 1. How ShroudForge loads (source facts)
 
@@ -1783,6 +1785,35 @@ edits: the fork's `kiln/UPSTREAM-PATCHES.md` and `kiln/README.md` ("Merging upst
 - **EML v1 Lua packages.** Nothing from 1.8.3 to 1.8.5 changes how ShroudForge starts them: they still run in the
   startup asset pass only, never as runtime mods, so `Runtime mod initialized` lines name only ShroudForge's own runtime
   mods. (1.8.6, dev builds only so far, does not change that either.)
+
+## 11c. A settings file a newer ShroudForge left (player report, 2026-12-23)
+
+A player tried ShroudForge's 1.9.0 test build and came back to Kiln. `shroudforge/config/modloader-config.json` kept
+`general.discordRichPresence`, ShroudForge 1.8.5 checks that file against its own schema, and every start failed
+("pregame phase failed: shroudforge: /general: Additional properties are not allowed"): no ShroudForge mod loaded, and
+no EML mod ShroudForge runs.
+
+Kiln's bundled runtime now takes what it knows of the file and goes on (the fork's `kiln/README.md`, "A settings file
+another ShroudForge wrote"): unknown keys are ignored at any depth, a value it cannot take counts as not set, a file
+that is no JSON object counts as absent and is kept as `modloader-config.json.broken`, and every write keeps what was
+ignored. ShroudForge's log (mirrored in `kiln.log`) names the running release and the ignored keys once per release and
+set of keys.
+
+What else 1.9.0 leaves, compared with 1.8.5's readers:
+
+- `state.json` has the same schema, and 1.9.0 writes no section 1.8.5 does not know. Its `runtime` and `catalog`
+  sections carry new fields, which are not checked.
+- `extended.mod.json` (each mod's switch and settings) has the same schema. `mod.json` allows the same or more here.
+- The clean copies of the game files: a copy 1.9.0 replaced is judged by the baseline check, which takes a new one.
+- A client setup other than the default points `paths.mods` into `shroudforge/client-profiles/<id>/mods`. Kiln reads
+  that folder and leaves the path as 1.9.0 wrote it.
+
+Not covered: the Modloader window Kiln opens and "Use my installed ShroudForge" run the player's own upstream build,
+which reads the file with its own rules. A `state.json` that is not JSON would still stop the asset pass, as before;
+no ShroudForge version is known to leave one.
+
+The launcher also names a Kiln mod and a ShroudForge mod of the same id that are both on while ShroudForge runs
+(`kiln-manage` `shroudforge_twins`): the mod would work twice. It switches nothing off.
 
 ## 12. Kiln's interpreter (kiln mode): the release hold and its guided checks
 
