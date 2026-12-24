@@ -104,13 +104,25 @@ pub async fn cook_run(app: AppHandle, game_id: String, mod_id: Option<String>) -
                     report(active, done, total, failed, job, line, false);
                 },
                 &mut |ev| {
-                    let frac = (ev.total > 0).then(|| ev.current as f32 / ev.total as f32);
-                    let text = if ev.stage == "mod" && ev.total > 0 {
-                        format!("Preparing ShroudForge mods: {} ({} of {})", ev.mod_name, ev.current, ev.total)
+                    if play {
+                        super::launch::track(&g.id, |t| {
+                            t.prepass_event(super::launch::now_ms(), &ev.stage, &ev.mod_name, ev.current, ev.total)
+                        });
+                    }
+                    let frac = (ev.total > 0).then(|| (ev.current.min(ev.total) as f32 / ev.total as f32).clamp(0.0, 0.999));
+                    let kind = if ev.stage == "mod" && ev.total > 0 {
+                        let name = kiln_manage::start_progress::clean_mod_name(&ev.mod_name);
+                        kiln_manage::start_progress::DetailKind::ShroudForgePass {
+                            mod_name: (!name.is_empty()).then_some(name),
+                            current: ev.current.min(ev.total),
+                            total: ev.total,
+                        }
+                    } else if ev.stage == "commit" {
+                        kiln_manage::start_progress::DetailKind::ShroudForgeCommit
                     } else {
-                        "Preparing ShroudForge mods".to_string()
+                        kiln_manage::start_progress::DetailKind::ShroudForgePreparing
                     };
-                    p.borrow_mut().report(frac, &text);
+                    p.borrow_mut().report(frac, &kiln_manage::start_progress::format_detail(&kind));
                 },
                 &canceled,
             )

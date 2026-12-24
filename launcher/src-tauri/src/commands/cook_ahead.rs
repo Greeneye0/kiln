@@ -181,6 +181,7 @@ struct Open {
     task: TaskProgress,
     cancel: Arc<AtomicBool>,
     cooked: Vec<ModCook>,
+    prepass_ran: bool,
     joined: bool,
     max_progress: f32,
     last_stage: String,
@@ -307,6 +308,7 @@ impl Game {
                     task,
                     cancel: flag,
                     cooked: Vec::new(),
+                    prepass_ran: false,
                     joined: false,
                     max_progress: 0.0,
                     last_stage: String::new(),
@@ -353,6 +355,7 @@ impl Game {
                     task,
                     cancel: flag,
                     cooked: Vec::new(),
+                    prepass_ran: false,
                     joined: false,
                     max_progress: 0.0,
                     last_stage: String::new(),
@@ -360,17 +363,31 @@ impl Game {
                 });
             }
             let Some(o) = open.as_mut() else { return };
+            o.prepass_ran = true;
             let stage = format!("{game}/prepass");
-            o.last_stage = stage.clone();
-            o.last_report = None;
-            o.task.stage(&stage);
-            let frac = (ev.total > 0).then(|| ev.current as f32 / ev.total as f32);
-            let said = if ev.stage == "mod" && ev.total > 0 {
-                format!("Preparing ShroudForge mods: {} ({} of {})", ev.mod_name, ev.current, ev.total)
+            let cooked = o.cooked.len() as u32;
+            let (frac, said) = if ev.stage == "mod" && ev.total > 0 {
+                let done = cooked.saturating_add(ev.current.min(ev.total));
+                let total = cooked.saturating_add(ev.total);
+                let pct = (done as f32 / total.max(1) as f32).clamp(0.0, 0.999).max(o.max_progress);
+                o.max_progress = pct;
+                (
+                    Some(pct),
+                    kiln_manage::start_progress::format_detail(&kiln_manage::start_progress::DetailKind::PrepNextStart { done, total }),
+                )
             } else {
-                "Preparing ShroudForge mods".to_string()
+                (
+                    (o.max_progress > 0.0).then_some(o.max_progress),
+                    kiln_manage::start_progress::PREP_NEXT_START_PREFIX.to_string(),
+                )
             };
-            o.task.report(frac, &said);
+            let pct_key = frac.map(|f| (f * 10_000.0).round() as u32);
+            if o.last_stage != stage || o.last_report.as_ref().is_none_or(|(p, m)| *p != pct_key || m != &said) {
+                o.last_stage = stage.clone();
+                o.last_report = Some((pct_key, said.clone()));
+                o.task.stage(&stage);
+                o.task.report(frac, &said);
+            }
         }, &|| CLOSING.load(Ordering::SeqCst) || cancel.lock().unwrap_or_else(|e| e.into_inner()).load(Ordering::Relaxed) || steam_came());
         if round.stop == Stop::Canceled && steam.get() {
             // not the player's Cancel: what is due stays due
@@ -472,6 +489,9 @@ impl Game {
             let said = if bad > 0 {
                 format!("{} cooked, {bad} failed ({})", o.cooked.len() - bad, failed.join(", "))
             } else if o.cooked.is_empty() {
+                if o.prepass_ran {
+                    o.task.report(Some(1.0), "Mods prepared for the next start");
+                }
                 // paused before the first mod was done, or it went away meanwhile: the reason said last stays
                 return close_task(o.task, to_value(Said { game_id: &self.id, mods: &o.cooked, joined: o.joined }));
             } else {
@@ -1031,6 +1051,7 @@ print('ok: 1 file(s)')
             cancel: task.cancel_flag(),
             task,
             cooked: Vec::new(),
+            prepass_ran: false,
             joined: false,
             max_progress: 0.0,
             last_stage: String::new(),

@@ -7141,7 +7141,13 @@
       "sfStepMods": "запуск модов",
       "sfStepVerify": "проверка подготовленных данных игры",
       "sfStepWrite": "запись данных игры",
-      "sfStepSave": "сохранение результата"
+      "sfStepSave": "сохранение результата",
+      "sfPassMod": "Подготовка файлов игры: {mod}, {current} из {total}",
+      "sfPassCount": "Подготовка файлов игры: {current} из {total}",
+      "sfPassCommit": "Подготовка файлов игры: запись данных игры",
+      "sfPassPreparing": "Подготовка файлов игры",
+      "dataDecode": "Чтение данных игры после обновления: {pct} %",
+      "dataDecodeStep": "Чтение данных игры после обновления"
     },
     "appShell": {
       "thanksgiving": "С Днём благодарения",
@@ -7212,7 +7218,10 @@
       "taskPausedStarting": "На паузе, пока запускается игра",
       "taskPausedSteam": "На паузе, пока Steam обновляет игру",
       "taskDone": "Запечено: {count}",
-      "taskDoneFailed": "Запечено: {done}, с ошибкой: {failed} ({names})"
+      "taskDoneFailed": "Запечено: {done}, с ошибкой: {failed} ({names})",
+      "prepNextStartCount": "Подготовка модов к следующему запуску: {done} из {total}",
+      "prepNextStart": "Подготовка модов к следующему запуску",
+      "prepNextStartDone": "Моды подготовлены к следующему запуску"
     },
     "catalogInstall": {
       "findGameFirst": "Сначала найдите Enshrouded на вкладке «Игра».",

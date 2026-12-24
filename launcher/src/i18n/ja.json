@@ -6741,7 +6741,13 @@
       "sfStepMods": "モッドを実行中",
       "sfStepVerify": "準備したゲームデータを確認中",
       "sfStepWrite": "ゲームデータを書き込み中",
-      "sfStepSave": "結果を保存中"
+      "sfStepSave": "結果を保存中",
+      "sfPassMod": "ゲームのファイルを準備中: {mod}、{total} 中 {current}",
+      "sfPassCount": "ゲームのファイルを準備中: {total} 中 {current}",
+      "sfPassCommit": "ゲームのファイルを準備中: ゲームデータを書き込み中",
+      "sfPassPreparing": "ゲームのファイルを準備中",
+      "dataDecode": "アップデート後にゲームデータを読み込み中: {pct} %",
+      "dataDecodeStep": "アップデート後にゲームデータを読み込み中"
     },
     "appShell": {
       "thanksgiving": "ハッピー サンクスギビング",
@@ -6809,7 +6815,10 @@
       "taskPausedStarting": "ゲームの起動中は一時停止",
       "taskPausedSteam": "Steam によるゲーム更新中は一時停止",
       "taskDone": "{count} 件クック完了",
-      "taskDoneFailed": "{done} 件クック完了、{failed} 件失敗 ({names})"
+      "taskDoneFailed": "{done} 件クック完了、{failed} 件失敗 ({names})",
+      "prepNextStartCount": "次の起動に向けてモッドを準備中: {total} 中 {done}",
+      "prepNextStart": "次の起動に向けてモッドを準備中",
+      "prepNextStartDone": "次の起動に向けてモッドの準備が完了しました"
     },
     "catalogInstall": {
       "findGameFirst": "先に「プレイ」で Enshrouded を見つけてください。",

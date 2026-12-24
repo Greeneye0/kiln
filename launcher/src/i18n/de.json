@@ -6859,7 +6859,13 @@
       "sfStepMods": "Mods laufen",
       "sfStepVerify": "vorbereitete Spieldaten werden geprüft",
       "sfStepWrite": "Spieldaten werden geschrieben",
-      "sfStepSave": "Ergebnis wird gespeichert"
+      "sfStepSave": "Ergebnis wird gespeichert",
+      "sfPassMod": "Spieldateien werden vorbereitet: {mod}, {current} von {total}",
+      "sfPassCount": "Spieldateien werden vorbereitet: {current} von {total}",
+      "sfPassCommit": "Spieldateien werden vorbereitet: Spieldaten werden geschrieben",
+      "sfPassPreparing": "Spieldateien werden vorbereitet",
+      "dataDecode": "Spieldaten werden nach einem Update gelesen: {pct} %",
+      "dataDecodeStep": "Spieldaten werden nach einem Update gelesen"
     },
     "appShell": {
       "thanksgiving": "Schönes Thanksgiving",
@@ -6928,7 +6934,10 @@
       "taskPausedStarting": "Pausiert, solange das Spiel startet",
       "taskPausedSteam": "Pausiert, solange Steam das Spiel aktualisiert",
       "taskDone": "{count} aufbereitet",
-      "taskDoneFailed": "{done} aufbereitet, {failed} fehlgeschlagen ({names})"
+      "taskDoneFailed": "{done} aufbereitet, {failed} fehlgeschlagen ({names})",
+      "prepNextStartCount": "Mods für den nächsten Start werden vorbereitet: {done} von {total}",
+      "prepNextStart": "Mods für den nächsten Start werden vorbereitet",
+      "prepNextStartDone": "Mods für den nächsten Start vorbereitet"
     },
     "catalogInstall": {
       "findGameFirst": "Suche Enshrouded zuerst unter Spielen.",

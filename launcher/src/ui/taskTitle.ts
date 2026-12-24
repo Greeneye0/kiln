@@ -109,9 +109,18 @@ const EXACT_MESSAGES: Record<string, string> = {
   "Paused while the game runs": "shell.cook.taskPausedRunning",
   "Paused while the game starts": "shell.cook.taskPausedStarting",
   "Paused while Steam updates the game": "shell.cook.taskPausedSteam",
+  "Preparing mods for the next start": "shell.cook.prepNextStart",
+  "Mods prepared for the next start": "shell.cook.prepNextStartDone",
+  "Preparing the game's files": "shell.startProgress.sfPassPreparing",
+  "Preparing the game's files: writing game data": "shell.startProgress.sfPassCommit",
+  "Preparing ShroudForge mods": "shell.startProgress.sfPassPreparing",
 };
 
 const MESSAGE_PATTERNS: readonly [RegExp, (m: RegExpMatchArray, tr: TFunction) => string][] = [
+  [/^Preparing mods for the next start: (\d+) of (\d+)$/, (m, tr) => tr("shell.cook.prepNextStartCount", { done: Number(m[1]), total: Number(m[2]) })],
+  [/^Preparing the game's files: (\d+) of (\d+)$/, (m, tr) => tr("shell.startProgress.sfPassCount", { current: Number(m[1]), total: Number(m[2]) })],
+  [/^Preparing the game's files: (.+), (\d+) of (\d+)$/, (m, tr) => tr("shell.startProgress.sfPassMod", { mod: m[1], current: Number(m[2]), total: Number(m[3]) })],
+  [/^Preparing ShroudForge mods: (.+) \((\d+) of (\d+)\)$/, (m, tr) => tr("shell.startProgress.sfPassMod", { mod: m[1], current: Number(m[2]), total: Number(m[3]) })],
   [/^Cooking (\d+) mods \((\d+) of (\d+) done, (\d+) failed\)$/, (m, tr) => tr("shell.cook.taskMultiFailed", { active: Number(m[1]), done: Number(m[2]), total: Number(m[3]), failed: Number(m[4]) })],
   [/^Cooking (\d+) mods \((\d+) of (\d+) done\)$/, (m, tr) => tr("shell.cook.taskMulti", { active: Number(m[1]), done: Number(m[2]), total: Number(m[3]) })],
   [/^Cooking (.+) \((\d+) of (\d+)\)$/, (m, tr) => tr("shell.cook.taskOneOf", { name: m[1], n: Number(m[2]), total: Number(m[3]) })],
