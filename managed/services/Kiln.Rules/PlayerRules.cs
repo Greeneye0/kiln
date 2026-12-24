@@ -949,6 +949,10 @@ public sealed record EffectiveRules
 internal static class RulesMath
 {
     public static EffectiveRules Combine(EntityId player, IReadOnlyList<(RuleSet? Set, PlayerRules Rules)> sets, RulesLimits limits,
+        CharacterFlightTakeoff pick = CharacterFlightTakeoff.Jump) =>
+        limits.Hold(CombineRaw(player, sets, pick));
+
+    internal static EffectiveRules CombineRaw(EntityId player, IReadOnlyList<(RuleSet? Set, PlayerRules Rules)> sets,
         CharacterFlightTakeoff pick = CharacterFlightTakeoff.Jump)
     {
         bool Switch(Func<PlayerRules, bool?> get, bool fallback = false)
@@ -1069,7 +1073,7 @@ internal static class RulesMath
             PlayerNearDistance = Distance(r => r.PlayerNearDistance),
             From = sets.Where(s => s.Set is not null).Select(s => s.Set!).ToArray(),
         };
-        return limits.Hold(e);
+        return e;
     }
 
     private static ActiveAltarPlacementRules AltarPlacement(IEnumerable<ActiveAltarPlacementRules?> requests)

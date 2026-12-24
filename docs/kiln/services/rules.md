@@ -124,8 +124,19 @@ Every member is optional (null: no opinion).
 **Ownership.** A rule set belongs to the mod that applied it and ends when that mod unloads. A rule set for one player
 (`RuleScope.ForPlayer`, `.Only(player)`) also ends when that player leaves: a player's entity id is reused by the next
 player who joins. `Update(rules)` changes it in place, and since dev.27 the change counts at once (`Rules.Of` can be
-read right after, as after `Apply`); `Dispose()` ends it; `Expires` ends it by itself. Rules are
+read right after, as after `Apply`); `Dispose()` ends it; `Expires` ends it by itself. `Rules.Apply` rule sets are
 session state: nothing is saved, so a restart starts from the game's rules.
+
+**One truth with the Gate and native mods.** Every way of setting per-player rules — `Rules.Apply` (including `Creative`,
+`NoClip`, `UnlimitedFlight`, `RuleZones`, and `kiln:playerRules` data packs), native mods calling `kiln.rules`
+(`set` / `set_by`), and Gate writes or holds on `playerState[c:...].rules.*` — writes into one layered store in
+`kiln-rules.dll`. Lowest to highest before server policy and native hooks: game defaults, combined `Rules.Apply` rule
+sets, native mods' per-owner layers, then the Gate's `playerState.rules.*` per-field layer. Server policy (`rules.json`)
+and installed native hooks then hold the composed result, so `Rules.Of(player)`, `Gate.Read`, native `kiln.rules->get`,
+server hooks, `PlayerRulesChangedEvent`, `Creative.Effects` (`OtherOwners`), and the `kiln:rules` channel to joined
+players all see the same effective rules. Removing any one mod takes away only its own contribution while other mods'
+rules stay. Persistent Gate holds on `playerState.rules.*` are saved with the world by character and re-arm when that
+character joins after a restart; `GateWriteFlags.Session` holds and `Rules.Apply` sets stay session-only.
 
 **Scopes.** `RuleScope.ForPlayer(e)`, `RuleScope.Everyone`, `RuleScope.Sphere(center, r)`, `RuleScope.Box(min, max)`,
 `RuleScope.Cylinder(center, r, minY, maxY)`, and `.Only(player)` on an area. Areas are checked against player

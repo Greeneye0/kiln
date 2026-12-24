@@ -280,7 +280,8 @@ public static partial class Creative
             active ? LockReason(player, set!, e, restore, support) : "Creative mode is not active.",
             e.Fields.Any(f => CreativeEffect.Grants(f, typeof(EffectiveRules).GetProperty(f.Name)!.GetValue(effective)) &&
                 CreativeEffect.Grants(f, typeof(EffectiveRules).GetProperty(f.Name)!.GetValue(others)) &&
-                others.From.Any(s => !ReferenceEquals(s, set) && CreativeEffect.Grants(f, f.GetValue(s.Rules))))))
+                (others.From.Any(s => !ReferenceEquals(s, set) && CreativeEffect.Grants(f, f.GetValue(s.Rules))) ||
+                 RulesRuntime.ExternalGrants(player, f.Name)))))
             .ToArray();
     }
 
