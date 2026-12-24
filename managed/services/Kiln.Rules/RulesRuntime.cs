@@ -809,7 +809,7 @@ internal static unsafe class RulesRuntime
             PlayerState? old;
             lock (Gate) PlayersByEntity.TryGetValue(p.Entity, out old);
             if (old is null) continue;
-            if (Replaced(old.Handle, p.Handle)) Leave(old, replaced: true);
+            if (Replaced(old.Handle, p.Handle)) LeaveCore(old, replaced: true);
             else if (p.Handle != 0) old.Handle = p.Handle;  // 0 is "not known yet": the same player, now known
         }
         var present = new HashSet<EntityId>();
@@ -980,7 +980,9 @@ internal static unsafe class RulesRuntime
     internal static bool CanPredictNoClip(EntityId player) => CanPredictFlight(player) &&
         (ClientOf(player) is RulesClient.Host or RulesClient.Simulated || Network.Available && RulesNet.NoClipReady(Network.PeerOf(player)));
 
-    private static void Leave(PlayerState s, bool replaced = false)
+    private static void Leave(PlayerState s) => LeaveCore(s, replaced: false);
+
+    private static void LeaveCore(PlayerState s, bool replaced)
     {
         lock (Gate) PlayersByEntity.Remove(s.Entity);
         List<RuleSet> theirs;
