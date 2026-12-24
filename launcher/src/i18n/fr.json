@@ -9536,6 +9536,22 @@
         "allUsersAdmin": "Un jeu lancé sans droits d'administrateur ne peut pas démarrer un programme réglé ainsi (erreur Windows 740). Ce réglage vaut pour tous les utilisateurs : seul un administrateur peut le changer.",
         "allUsersCompatTitle": "Des paramètres de compatibilité Windows sont actifs pour {programs} (tous les utilisateurs)",
         "allUsersCompat": "Tous les utilisateurs ont {flags} défini pour {programs}. Ces réglages peuvent empêcher les fenêtres de ShroudForge de s'ouvrir (erreur Windows 740) ou empêcher Kiln de se charger. Ils valent pour tous les utilisateurs : seul un administrateur peut les changer."
+      },
+      "emf-lua-host": {
+        "title": "La copie séparée {name} {version} est ignorée ; Kiln utilise son propre hôte Lua.",
+        "text": "Votre profil contient « {name} » ({version}), que Kiln ignore ({detail}). Kiln fournit son propre hôte Lua compatible ({bundledVersion}) pour que les mods Lua correspondent au jeu lancé. Retirez « {name} » de votre profil dans Jouer, ou définissez emf.luaHost sur separate dans kiln/kiln.json si vous souhaitez le conserver.",
+        "skippedProfileTitle": "La copie séparée {name} {version} est ignorée ; Kiln utilise son propre hôte Lua.",
+        "skippedProfile": "Votre profil contient « {name} » ({version}), que Kiln ignore ({detail}). Kiln fournit son propre hôte Lua compatible ({bundledVersion}) pour que les mods Lua correspondent au jeu lancé. Retirez « {name} » de votre profil dans Jouer, ou définissez emf.luaHost sur separate dans kiln/kiln.json si vous souhaitez le conserver.",
+        "skippedDropinTitle": "La copie séparée {name} {version} est ignorée ; Kiln utilise son propre hôte Lua.",
+        "skippedDropin": "Le dossier du jeu contient « {name} » ({version}) dans {path}, que Kiln ignore ({detail}). Kiln fournit son propre hôte Lua compatible ({bundledVersion}) pour que les mods Lua correspondent au jeu lancé. Déplacez {path} hors de emf/mods, ou définissez emf.luaHost sur separate dans kiln/kiln.json si vous souhaitez le conserver.",
+        "usedNewerProfileTitle": "La copie séparée {name} {version} est utilisée à la place de l'hôte Lua de Kiln.",
+        "usedNewerProfile": "Votre profil contient « {name} » ({version}), que Kiln utilise à la place de son hôte Lua intégré ({bundledVersion}) ({detail}). Retirez « {name} » de votre profil dans Jouer pour revenir à l'hôte Lua intégré de Kiln.",
+        "usedNewerDropinTitle": "La copie séparée {name} {version} est utilisée à la place de l'hôte Lua de Kiln.",
+        "usedNewerDropin": "Le dossier du jeu contient « {name} » ({version}) dans {path}, que Kiln utilise à la place de son hôte Lua intégré ({bundledVersion}) ({detail}). Déplacez {path} hors de emf/mods pour revenir à l'hôte Lua intégré de Kiln.",
+        "usedForcedProfileTitle": "La copie séparée {name} {version} est forcée par kiln.json.",
+        "usedForcedProfile": "Votre profil contient « {name} » ({version}), et kiln/kiln.json le force à la place de l'hôte Lua intégré de Kiln ({bundledVersion}) ({detail}). Si des mods Lua cessent de fonctionner après une mise à jour du jeu, retirez « {name} » de votre profil dans Jouer ou remettez emf.luaHost sur auto dans kiln/kiln.json.",
+        "usedForcedDropinTitle": "La copie séparée {name} {version} est forcée par kiln.json.",
+        "usedForcedDropin": "Le dossier du jeu contient « {name} » ({version}) dans {path}, et kiln/kiln.json le force à la place de l'hôte Lua intégré de Kiln ({bundledVersion}) ({detail}). Si des mods Lua cessent de fonctionner après une mise à jour du jeu, déplacez {path} hors de emf/mods ou remettez emf.luaHost sur auto dans kiln/kiln.json."
       }
     },
     "steps": {
@@ -9571,7 +9587,12 @@
         "unknown": "Copiez votre dossier de sauvegarde en lieu sûr avant de continuer à jouer : son dossier « backup » contient d'anciennes sauvegardes du jeu lui-même.\nRéinstallez le mod manquant. S'il est installé mais a eu des erreurs, mettez-le à jour ou réparez-le.\nSi les éléments ont disparu, remettez une sauvegarde d'avant, puis relancez avec Kiln."
       },
       "voxel-store": "Fermez les applications gourmandes en mémoire (navigateurs, autres jeux) avant de charger de grands mondes afin que Kiln dispose de suffisamment de RAM libre.\nSi vous avez défini un plafond manuel, ouvrez {config} et augmentez {setting} (ou définissez-le sur 0 pour utiliser automatiquement la RAM disponible).",
-      "compat-layers": "Cliquez sur Réparer dans Paramètres de Windows, plus bas. Windows demande une fois l’accord d’un administrateur, et Annuler remet tout.\nOu faites-le vous-même ({programs}) : clic droit sur le programme, ouvrez Propriétés > Compatibilité, cliquez sur « Modifier les paramètres pour tous les utilisateurs », puis décochez « Exécuter ce programme en tant qu'administrateur » et tout mode de compatibilité."
+      "compat-layers": "Cliquez sur Réparer dans Paramètres de Windows, plus bas. Windows demande une fois l’accord d’un administrateur, et Annuler remet tout.\nOu faites-le vous-même ({programs}) : clic droit sur le programme, ouvrez Propriétés > Compatibilité, cliquez sur « Modifier les paramètres pour tous les utilisateurs », puis décochez « Exécuter ce programme en tant qu'administrateur » et tout mode de compatibilité.",
+      "emf-lua-host": {
+        "skippedDropin": "Fermez le jeu.\nDéplacez {path} hors de emf/mods afin que Kiln utilise son hôte Lua intégré ({bundledVersion}).\nRelancez le jeu via Kiln.",
+        "usedNewerDropin": "Fermez le jeu.\nDéplacez {path} hors de emf/mods afin que Kiln utilise son hôte Lua intégré ({bundledVersion}).\nRelancez le jeu via Kiln.",
+        "usedForcedDropin": "Fermez le jeu.\nOuvrez kiln/kiln.json et remettez emf.luaHost sur auto (ou supprimez le paramètre), ou déplacez {path} hors de emf/mods.\nRelancez le jeu via Kiln."
+      }
     },
     "change": {
       "move": "Déplace {file} dans les sauvegardes de Kiln Doctor.",

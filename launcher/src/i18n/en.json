@@ -10602,6 +10602,22 @@
         "allUsersAdmin": "A game that runs without administrator rights can't start a program set this way (Windows error 740). This setting is for all users, so only an administrator can change it.",
         "allUsersCompatTitle": "Windows compatibility settings are on for {programs} (all users)",
         "allUsersCompat": "All users have {flags} set for {programs}. Settings like these can stop ShroudForge's windows from opening (Windows error 740) or stop Kiln from loading. They are for all users, so only an administrator can change them."
+      },
+      "emf-lua-host": {
+        "title": "Separate {name} {version} is skipped; Kiln uses its own Lua host.",
+        "text": "Your profile has \"{name}\" ({version}), which Kiln skips ({detail}). Kiln brings its own matching Lua host ({bundledVersion}) so Lua mods fit the running game. Remove \"{name}\" from your profile on Play, or set emf.luaHost to separate in kiln/kiln.json if you want to keep it.",
+        "skippedProfileTitle": "Separate {name} {version} is skipped; Kiln uses its own Lua host.",
+        "skippedProfile": "Your profile has \"{name}\" ({version}), which Kiln skips ({detail}). Kiln brings its own matching Lua host ({bundledVersion}) so Lua mods fit the running game. Remove \"{name}\" from your profile on Play, or set emf.luaHost to separate in kiln/kiln.json if you want to keep it.",
+        "skippedDropinTitle": "Separate {name} {version} is skipped; Kiln uses its own Lua host.",
+        "skippedDropin": "The game folder has \"{name}\" ({version}) at {path}, which Kiln skips ({detail}). Kiln brings its own matching Lua host ({bundledVersion}) so Lua mods fit the running game. Move {path} out of emf/mods, or set emf.luaHost to separate in kiln/kiln.json if you want to keep it.",
+        "usedNewerProfileTitle": "Separate {name} {version} is used instead of Kiln's Lua host.",
+        "usedNewerProfile": "Your profile has \"{name}\" ({version}), which Kiln runs instead of its bundled Lua host ({bundledVersion}) ({detail}). Remove \"{name}\" from your profile on Play to switch back to Kiln's bundled Lua host.",
+        "usedNewerDropinTitle": "Separate {name} {version} is used instead of Kiln's Lua host.",
+        "usedNewerDropin": "The game folder has \"{name}\" ({version}) at {path}, which Kiln runs instead of its bundled Lua host ({bundledVersion}) ({detail}). Move {path} out of emf/mods to switch back to Kiln's bundled Lua host.",
+        "usedForcedProfileTitle": "Separate {name} {version} is forced by kiln.json.",
+        "usedForcedProfile": "Your profile has \"{name}\" ({version}), and kiln/kiln.json forces it instead of Kiln's bundled Lua host ({bundledVersion}) ({detail}). If Lua mods stop working after a game update, remove \"{name}\" from your profile on Play or change emf.luaHost back to auto in kiln/kiln.json.",
+        "usedForcedDropinTitle": "Separate {name} {version} is forced by kiln.json.",
+        "usedForcedDropin": "The game folder has \"{name}\" ({version}) at {path}, and kiln/kiln.json forces it instead of Kiln's bundled Lua host ({bundledVersion}) ({detail}). If Lua mods stop working after a game update, move {path} out of emf/mods or change emf.luaHost back to auto in kiln/kiln.json."
       }
     },
     "steps": {
@@ -10637,7 +10653,12 @@
         "unknown": "Copy your save folder to a safe place before you play on: its \"backup\" folder has the game's own older saves.\nInstall the missing mod again. If it is installed but had errors, update or repair it.\nIf the things are gone, put back a save from before that, then start through Kiln again."
       },
       "voxel-store": "Close memory-heavy apps (such as browsers or other games) before loading large worlds so Kiln has enough free RAM.\nIf you set a manual cap, open {config} and raise {setting} (or set it to 0 to use available system RAM automatically).",
-      "compat-layers": "Click Fix under Windows settings below. Windows asks for an administrator's yes once, and Undo puts it back.\nOr change it by hand ({programs}): right-click the program, open Properties > Compatibility, click \"Change settings for all users\", and untick \"Run this program as an administrator\" and any compatibility mode."
+      "compat-layers": "Click Fix under Windows settings below. Windows asks for an administrator's yes once, and Undo puts it back.\nOr change it by hand ({programs}): right-click the program, open Properties > Compatibility, click \"Change settings for all users\", and untick \"Run this program as an administrator\" and any compatibility mode.",
+      "emf-lua-host": {
+        "skippedDropin": "Close the game.\nMove {path} out of emf/mods so Kiln uses its bundled Lua host ({bundledVersion}).\nStart the game through Kiln again.",
+        "usedNewerDropin": "Close the game.\nMove {path} out of emf/mods so Kiln uses its bundled Lua host ({bundledVersion}).\nStart the game through Kiln again.",
+        "usedForcedDropin": "Close the game.\nOpen kiln/kiln.json and change emf.luaHost back to auto (or remove the setting), or move {path} out of emf/mods.\nStart the game through Kiln again."
+      }
     },
     "change": {
       "move": "Moves {file} into Kiln Doctor's backups.",

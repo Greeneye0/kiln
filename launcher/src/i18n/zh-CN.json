@@ -9342,6 +9342,22 @@
         "allUsersAdmin": "未以管理员权限运行的游戏无法启动这样设置的程序（Windows 错误 740）。此设置适用于所有用户，只有管理员才能更改。",
         "allUsersCompatTitle": "{programs} 启用了 Windows 兼容性设置（所有用户）",
         "allUsersCompat": "所有用户都为 {programs} 设置了 {flags}。这类设置可能导致 ShroudForge 的窗口无法打开（Windows 错误 740）或 Kiln 无法加载。这些设置适用于所有用户，只有管理员才能更改。"
+      },
+      "emf-lua-host": {
+        "title": "已跳过单独的 {name} {version}；Kiln 使用自带的 Lua 宿主。",
+        "text": "你的配置中包含“{name}”（{version}），Kiln 已将其跳过（{detail}）。Kiln 自带匹配的 Lua 宿主（{bundledVersion}），以确保 Lua 模组与当前游戏版本兼容。请在“开始”页面中将“{name}”从配置移除，或者如果你确实想保留它，可在 kiln/kiln.json 中将 emf.luaHost 设为 separate。",
+        "skippedProfileTitle": "已跳过单独的 {name} {version}；Kiln 使用自带的 Lua 宿主。",
+        "skippedProfile": "你的配置中包含“{name}”（{version}），Kiln 已将其跳过（{detail}）。Kiln 自带匹配的 Lua 宿主（{bundledVersion}），以确保 Lua 模组与当前游戏版本兼容。请在“开始”页面中将“{name}”从配置移除，或者如果你确实想保留它，可在 kiln/kiln.json 中将 emf.luaHost 设为 separate。",
+        "skippedDropinTitle": "已跳过单独的 {name} {version}；Kiln 使用自带的 Lua 宿主。",
+        "skippedDropin": "游戏目录的 {path} 中有“{name}”（{version}），Kiln 已将其跳过（{detail}）。Kiln 自带匹配的 Lua 宿主（{bundledVersion}），以确保 Lua 模组与当前游戏版本兼容。请将 {path} 移出 emf/mods，或者如果你确实想保留它，可在 kiln/kiln.json 中将 emf.luaHost 设为 separate。",
+        "usedNewerProfileTitle": "正在使用单独的 {name} {version} 而非 Kiln 的 Lua 宿主。",
+        "usedNewerProfile": "你的配置中包含“{name}”（{version}），Kiln 正在运行它而非自带的 Lua 宿主（{bundledVersion}）（{detail}）。请在“开始”页面中将“{name}”从配置移除，以切回 Kiln 自带的 Lua 宿主。",
+        "usedNewerDropinTitle": "正在使用单独的 {name} {version} 而非 Kiln 的 Lua 宿主。",
+        "usedNewerDropin": "游戏目录的 {path} 中有“{name}”（{version}），Kiln 正在运行它而非自带的 Lua 宿主（{bundledVersion}）（{detail}）。请将 {path} 移出 emf/mods，以切回 Kiln 自带的 Lua 宿主。",
+        "usedForcedProfileTitle": "kiln.json 强制使用了单独的 {name} {version}。",
+        "usedForcedProfile": "你的配置中包含“{name}”（{version}），且 kiln/kiln.json 强制使用它而非 Kiln 自带的 Lua 宿主（{bundledVersion}）（{detail}）。如果游戏更新后 Lua 模组停止工作，请在“开始”页面中将“{name}”从配置移除，或在 kiln/kiln.json 中将 emf.luaHost 改回 auto。",
+        "usedForcedDropinTitle": "kiln.json 强制使用了单独的 {name} {version}。",
+        "usedForcedDropin": "游戏目录的 {path} 中有“{name}”（{version}），且 kiln/kiln.json 强制使用它而非 Kiln 自带的 Lua 宿主（{bundledVersion}）（{detail}）。如果游戏更新后 Lua 模组停止工作，请将 {path} 移出 emf/mods，或在 kiln/kiln.json 中将 emf.luaHost 改回 auto。"
       }
     },
     "steps": {
@@ -9377,7 +9393,12 @@
         "unknown": "继续游玩之前，请把存档文件夹复制到安全的地方：其中的“backup”文件夹有游戏自己的旧存档。\n重新安装缺少的模组。如果已安装但有错误，请更新或修复它。\n如果东西已经消失，请放回此前的存档，然后再次通过 Kiln 启动。"
       },
       "voxel-store": "在加载大型世界前，关闭占用大量内存的程序（如浏览器或其他游戏），确保 Kiln 拥有足够的可用内存。\n如果你设置了手动上限，请打开 {config} 并调高 {setting}（或设为 0 以按系统可用内存自动扩展）。",
-      "compat-layers": "点击下方“Windows 设置”中的“修复”。Windows 会请求一次管理员确认，撤销可恢复。\n或自行修改（{programs}）：右键点击该程序，打开属性 > 兼容性，点击“更改所有用户的设置”，取消勾选“以管理员身份运行此程序”和任何兼容模式。"
+      "compat-layers": "点击下方“Windows 设置”中的“修复”。Windows 会请求一次管理员确认，撤销可恢复。\n或自行修改（{programs}）：右键点击该程序，打开属性 > 兼容性，点击“更改所有用户的设置”，取消勾选“以管理员身份运行此程序”和任何兼容模式。",
+      "emf-lua-host": {
+        "skippedDropin": "关闭游戏。\n将 {path} 移出 emf/mods，使 Kiln 使用自带的 Lua 宿主（{bundledVersion}）。\n再次通过 Kiln 启动游戏。",
+        "usedNewerDropin": "关闭游戏。\n将 {path} 移出 emf/mods，使 Kiln 使用自带的 Lua 宿主（{bundledVersion}）。\n再次通过 Kiln 启动游戏。",
+        "usedForcedDropin": "关闭游戏。\n打开 kiln/kiln.json 并将 emf.luaHost 改回 auto（或删除该设置），或者将 {path} 移出 emf/mods。\n再次通过 Kiln 启动游戏。"
+      }
     },
     "change": {
       "move": "把 {file} 移到 Kiln Doctor 的备份中。",
