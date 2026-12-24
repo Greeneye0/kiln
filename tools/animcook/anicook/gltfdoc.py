@@ -169,9 +169,9 @@ class _Animation(Mapping):
 
 
 class Doc:
-    def __init__(self, path):
+    def __init__(self, path, sources=None):
         self.path = Path(path)
-        self.doc, self.buffers = _load(path)
+        self.doc, self.buffers = _load(path, sources=sources)
         self.nodes = self.doc.get("nodes", [])
         self.names = [n.get("name") or f"node{i}" for i, n in enumerate(self.nodes)]
         self.parent = [None] * len(self.nodes)

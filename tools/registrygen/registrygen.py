@@ -282,14 +282,19 @@ def load(root):
     return Model(regs, errors, str(root), declared, warnings)
 
 
+def texts_alone(reg):
+    """A registry of shown texts alone (lore): it says that it has no field; its entries are changed by name and description."""
+    return (not (reg.instance or reg.assets or reg.function) and reg.doc.get("fields") == {}
+            and bool((reg.doc.get("entry") or {}).get("texts")))
+
+
 def check_schema(reg, known, root=None):
     """Walk and validate one schema. Published registry exports have no checkout or sigdb."""
     if reg.function:
         return check_function(reg, root)
     check = check_instance if reg.instance else check_assets if reg.assets else check_registry
     errors = check(reg.doc, reg.name)
-    # a registry of shown texts alone (lore) has no field: its entries are changed by name and description
-    if reg.instance or reg.assets or reg.doc.get("fields") != {} or not (reg.doc.get("entry") or {}).get("texts"):
+    if not texts_alone(reg):
         walk(reg, reg.doc.get("fields") or {}, "", "now" if reg.instance else None, None, False, errors, known)
     if reg.instance or reg.assets:
         errors += check_instance_fields(reg) if reg.instance else check_assets_fields(reg)

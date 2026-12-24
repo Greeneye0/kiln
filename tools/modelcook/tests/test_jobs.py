@@ -201,7 +201,8 @@ time.sleep(600)
         got = []
         for jobs in ("1", "3"):
             r, mod = self.mod()
-            p = self.command(HERE.parent / "modelcook.py", *args, r, "--no-dispatch", "--update-manifest", "--jobs", jobs)
+            # --no-cache keeps the jobs=3 run exercising isolated-Python helper processes instead of hitting jobs=1's cache.
+            p = self.command(HERE.parent / "modelcook.py", *args, r, "--no-dispatch", "--update-manifest", "--no-cache", "--jobs", jobs)
             self.assertEqual((p.returncode, p.stderr), (0, ""), p.stdout + p.stderr)
             got.append((p.stdout, snapshot(mod)))
         self.assertEqual(got[0], got[1])

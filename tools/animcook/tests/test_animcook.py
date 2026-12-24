@@ -1196,6 +1196,38 @@ class RecipeRun(Base):
             f.write(b"\0" * 4)
         self.assertTrue(R.needs_cook(self.r))
 
+    def test_external_gltf_bin_and_corrupt_report_invalidate_needs_cook(self):
+        """An external .bin buffer read by a .gltf is tracked in cook-report sources (including same-size same-mtime edits)."""
+        glb = (self.mod / "golem.glb").read_bytes()
+        jlen = int.from_bytes(glb[12:16], "little")
+        doc = json.loads(glb[20:20 + jlen])
+        doc["buffers"][0]["uri"] = "golem_ext.bin"
+        bin_path = self.mod / "golem_ext.bin"
+        raw_bin = glb[28 + jlen:]
+        bin_path.write_bytes(raw_bin)
+        (self.mod / "golem_ext.gltf").write_text(json.dumps(doc))
+        rec = json.loads(json.dumps(self.RECIPE))
+        rec["steps"][0]["gltf"] = "golem_ext.gltf"
+        rec["steps"][1]["gltf"] = "golem_ext.gltf"
+        self.r.write_text(json.dumps(rec))
+
+        rep = R.Run(self.r, TYPES).run(update_manifest=True)
+        self.assertTrue(rep["ok"], rep)
+        self.assertIn("golem_ext.bin", rep["sources"])
+        self.assertFalse(R.needs_cook(self.r))
+
+        # Same-size, same-mtime edit of the external .bin buffer must trigger cook.
+        st = bin_path.stat()
+        mutated = bytearray(raw_bin)
+        mutated[-1] ^= 0x01
+        bin_path.write_bytes(bytes(mutated))
+        os.utime(bin_path, ns=(st.st_atime_ns, st.st_mtime_ns))
+        self.assertTrue(R.needs_cook(self.r))
+
+        # Corrupt report must return True cleanly instead of crashing.
+        (self.mod / "cooked/cook-report.json").write_text("{ corrupt")
+        self.assertTrue(R.needs_cook(self.r))
+
     def test_clip_compression_error_warns_and_keeps_ok(self):
         rec = json.loads(json.dumps(self.RECIPE))
         rec["steps"][1]["tolerance"] = {"rotation": 1.0}
