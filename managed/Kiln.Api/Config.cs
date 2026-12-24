@@ -1395,6 +1395,7 @@ public static partial class Config
         {
             Backend.Current.Log(0, LogLevel.Error, $"config {id}: server values could not be applied: {e.Message}");
         }
+        BumpChangeRevision();
         RegistryChanged?.Invoke();
         return file;
     }
@@ -1573,6 +1574,7 @@ public static partial class Config
             Files.Remove(file);
             Due.Remove(file);
         }
+        BumpChangeRevision();
         RegistryChanged?.Invoke();
     }
 

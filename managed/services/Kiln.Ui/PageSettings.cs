@@ -87,11 +87,12 @@ internal sealed partial class PageSettings : IKilnPage
     private readonly Dictionary<string, SettingsOwner> _known = new(StringComparer.Ordinal);
     private double _idsAt = double.NegativeInfinity;
     private int _next;
+    private (int Text, long Locales) _ownersWords = (-1, -1);
     // the open form's owner as read last, and what made it (FormOwner)
     private SettingsOwner? _form;
     private IReadOnlyList<SettingField> _formPlan = [];
     private double _formAt;
-    private (long Changes, long Saves, long Configs) _formSeen = (-1, -1, -1);
+    private (long Changes, long Saves, long Configs, int Text, long Locales) _formSeen = (-1, -1, -1, -1, -1);
     private string _route = "";
     private string? _inspected, _lastFocus, _lastHover;
     // transient highlighted choice while browsing an open drop-down or swatch/item tile row (read-only preview state)
@@ -547,6 +548,13 @@ internal sealed partial class PageSettings : IKilnPage
     // of it (a config's entries and the fields made of them are built anew on each read).
     internal List<SettingsOwner> Owners(double nowMs)
     {
+        var words = (KilnText.Generation, ModLocale.Revision);
+        if (words != _ownersWords)
+        {
+            _ownersWords = words;
+            _known.Clear();
+            _owners = null;
+        }
         if (nowMs - _idsAt > 500 || nowMs < _idsAt)
         {
             _idsAt = nowMs;
@@ -817,11 +825,14 @@ internal sealed partial class PageSettings : IKilnPage
 
     // ---- an owner's form (plates 16, 17) ----
 
+    private (long Changes, long Saves, long Configs, int Text, long Locales) FormStamp() =>
+        (_target.Revision, ConfigScreens.Revision, Config.ChangeRevision, KilnText.Generation, ModLocale.Revision);
+
     /// <summary>The open form's owner: read again <see cref="FormRefreshMs"/> after the last read, and at once after a change made
-    /// through the page or an edit the tick saved or refused (its value, its reason).</summary>
+    /// through the page, an edit the tick saved or refused (its value, its reason), a language switch or a locale reload.</summary>
     internal SettingsOwner FormOwner(ISettingsSource src, double nowMs)
     {
-        var seen = (_target.Revision, ConfigScreens.Revision, Config.ChangeRevision);
+        var seen = FormStamp();
         if (_form is null || seen != _formSeen || nowMs - _formAt >= FormRefreshMs || nowMs < _formAt)
         {
             _form = src.Owner();
@@ -863,7 +874,7 @@ internal sealed partial class PageSettings : IKilnPage
         }
         // If a control committed a change this frame (e.g. confirming a dropdown or tile choice), refresh the owner snapshot
         // before drawing the inspector so the preview and Current value reflect the new choice on the same frame without flashing.
-        if ((_target.Revision, ConfigScreens.Revision, Config.ChangeRevision) != _formSeen) owner = FormOwner(src, ctx.NowMs);
+        if (FormStamp() != _formSeen) owner = FormOwner(src, ctx.NowMs);
         var field = owner.Fields.FirstOrDefault(f => f.Key == _inspected);
         var highlighted = field is not null ? HighlightedChoiceFor(field.Key) : null;
         SettingsDraw.MoveTo(ui, c.X + formW + gutter, c.Y);
@@ -1068,7 +1079,7 @@ internal sealed partial class PageSettings : IKilnPage
                 // plate 16: the first caption's middle 14 units under the region's top, a later one 25 under the row before
                 section = sec;
                 var cy = y + (first ? 14 : 25) * s * g;
-                if (cy >= bandY0 && cy <= bandY1) SettingsDraw.Divider(ui, x0, cy, sec, s);
+                if (cy >= bandY0 && cy <= bandY1) SettingsDraw.Divider(ui, x0, cy, SettingsDraw.Fit(ui, sec, GameTextStyle.UiCaption, x1 - x0), s);
                 y = cy + CaptionToField * s * g;
             }
             first = false;
@@ -1335,9 +1346,10 @@ internal sealed partial class PageSettings : IKilnPage
             ui.PlaceNextWidget(bx, by, bx + badgeAt.Width, by + bh);
             ui.StateBadge(badgeAt.Text, UiTone.Warn, new UiWidgetOptions { Compact = true });
         }
-        if (note is not null)
+        var noteRoom = room - (noteX - x0);
+        if (note is not null && noteRoom > 12 * s)
             SettingsDraw.Text(ui, t, noteX, MathF.Round(secondY + (secondH - noteH) / 2),
-                SettingsDraw.Fit(ui, note, GameTextStyle.UiSecondary, Math.Max(0, room - (noteX - x0))), GameTextStyle.UiSecondary, UiToken.Sub);
+                SettingsDraw.Fit(ui, note, GameTextStyle.UiSecondary, noteRoom), GameTextStyle.UiSecondary, UiToken.Sub);
         if (f.Error is { } err)
             SettingsDraw.Text(ui, t, x0, y + h - 4 * s, SettingsDraw.Fit(ui, err, GameTextStyle.UiSecondary, x1 - x0), GameTextStyle.UiSecondary, UiToken.Bad);
 
@@ -1365,8 +1377,8 @@ internal sealed partial class PageSettings : IKilnPage
             // inspect mark, an outlined diamond (the mock's "6 ◇", settings.js readvalue), over one underline
             var text = SettingsText.Value(f, shown);
             float mark = LockMark * s, cy = y + h / 2;
-            if (f.Kind == SettingControl.Items)
-                text = SettingsDraw.Fit(ui, text, GameTextStyle.UiControl, Math.Max(0, (x1 - x0) * 0.5f - mark - LockMarkGap * s));
+            var maxW = Math.Max(0, (f.Kind == SettingControl.Items ? (x1 - x0) * 0.5f : cw) - mark - LockMarkGap * s);
+            if (maxW > 0) text = SettingsDraw.Fit(ui, text, GameTextStyle.UiControl, maxW);
             var (tw, th) = ui.MeasureStyledText(text, GameTextStyle.UiControl);
             var tx = x1 - mark - LockMarkGap * s - tw;
             SettingsDraw.MoveTo(ui, tx - 6 * s, y + (h - th) / 2 - 6 * s);
