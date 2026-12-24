@@ -136,7 +136,9 @@ public sealed class ResolverTests
 
         var old = On("0.2.0", Next());
         Assert.Empty(old.Order);
-        Assert.Equal("needs Kiln API 0.3; this Kiln provides API 0.2.0. Update Kiln", Why(old, "next"));
+        // "0.3" is past FinalZeroApi (0.2.75) and does not carry to 1.0, so a 1.0 build does not advise "Update Kiln"
+        var wantAdvice = ApiRequirement.OwnApi is { } own && own.Major >= 1 ? "" : ". Update Kiln";
+        Assert.Equal($"needs Kiln API 0.3; this Kiln provides API 0.2.0{wantAdvice}", Why(old, "next"));
         Assert.Equal(ModState.Failed, old.Rejected.Single().State);
 
         var now = On("0.3.0", Next());

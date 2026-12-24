@@ -68,10 +68,11 @@ fn a_mod_built_for_the_last_zero_api_resolves_on_a_simulated_api_1_0_launcher() 
     assert_eq!(why(&r, "before-one"), format!("needs Kiln API >={z} <1; this Kiln provides API 1.0.0{NEWER}"));
     assert_eq!(why(&r, "core-old"), "needs Kiln ^0.2; this is Kiln 1.0.0");
 
-    // on this build's own API: the same-major reading, as before
+    // on the last 0.x API: the same-major reading, and no "Update Kiln" for a 0.x floor past last_zero once 1.x ships
     let here = on(&z.to_string(), &mods[..5]);
     assert_eq!(here.order, ["built-early", "built-last", "caret"]);
-    assert_eq!(why(&here, "future-floor"), format!("needs Kiln API {next}; this Kiln provides API {z}{UPDATE}"));
+    let future_floor_advice = if v(KILN_API).compare(&z).is_gt() { "" } else { UPDATE };
+    assert_eq!(why(&here, "future-floor"), format!("needs Kiln API {next}; this Kiln provides API {z}{future_floor_advice}"));
     assert_eq!(why(&here, "future-range"), format!("needs Kiln API >={next}; this Kiln provides API {z}{UPDATE}"));
 
     // never on 2.x, and not on a 1.x pre-release; build metadata does not count
@@ -109,11 +110,26 @@ fn a_refusal_on_a_simulated_api_1_x_launcher_says_what_to_do() {
 
 #[test]
 fn a_refusal_on_a_0_x_launcher_says_what_to_do() {
+    let z = semver::last_zero_api().unwrap();
+    let next = SemVersion::new(z.major, z.minor, z.patch + 1);
+    let next_text = next.to_string();
     says_what_to_do("0.2.72", &[
         ("~0.1", NEWER), ("=0.2.69", NEWER), (">=0.1 <0.2", NEWER),
         ("0.2.73", UPDATE), (">=0.2.73", UPDATE), ("^1.0", UPDATE),
+        // bounded 0.2.x ranges and a 0.x floor past last_zero: updating to 1.0 won't load them
+        ("~0.2.73", ""), ("^0.2.73", ""), ("=0.2.73", ""), (">=0.2.73 <1", ""), (next_text.as_str(), ""),
         ("~0.1 || ^1", ""),
     ]);
+
+    // When updating Kiln brings a newer 0.2 (0.2.75), ranges 0.2.75 loads get "Update Kiln"; a pin it jumps past does not.
+    let on_zero_own = |api: &str| ApiRequirement::parse(api).unwrap().advice_with_own(&v("0.2.60"), Some(&z), Some(&z));
+    assert_eq!(on_zero_own("~0.2.70"), UPDATE);
+    assert_eq!(on_zero_own("^0.2.70"), UPDATE);
+    assert_eq!(on_zero_own(">=0.2.70 <1"), UPDATE);
+    assert_eq!(on_zero_own("0.2.70"), UPDATE);
+    assert_eq!(on_zero_own("=0.2.70"), "");
+    assert_eq!(on_zero_own("~0.1"), NEWER);
+    assert_eq!(on_zero_own("=0.2.50"), NEWER);
 }
 
 /// "Update Kiln" is said only where the Kiln an update brings, this launcher's or a later one, would load the mod.
