@@ -5,6 +5,9 @@ coat, a boss that looks different in its second phase. The creature stays the sa
 effects, seat, hit shapes and saved data do not change. `CreatureRef.Model` (Kiln.Creatures) sets it on the server;
 `CreatureModels` and `CreatureModelChangedEvent` (Kiln.Visuals) tell every game what is drawn.
 
+Players need Kiln 0.2.0-dev.33.30 or newer: in 33.28 and 33.29 `visuals.creature_model` never came on in a player's game,
+so every creature kept its own model.
+
 ## Contract
 
 | Member | Side and thread | Behavior |

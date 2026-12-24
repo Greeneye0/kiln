@@ -756,6 +756,61 @@ void lore_stage(const std::string& dir) {
     const auto a = run("server", "both"), b = run("client", "both");
     check(a == b && a.is_object() && a.at("fields").contains("lore.game_texts"), "client and server compare the same lore inputs: " + a.dump() + b.dump());
     run("server", "server");
+
+    // Plain-string ("*") override clears earlier languages in bootSync values/fields too,
+    // and live lore changes published after GameStart stay in registry.json instead of being wiped by apply_game_texts.
+    auto boot_override = [&](const std::string& extra_lang) {
+        TreeView view = world();
+        view.add("keen::JournalRegistryResource", g(911),
+                 {{"collections", json::array({{{"isTutorial", false}, {"loreCategory", 2}, {"entryId", {{"value", 50}}}, {"name", 950},
+                                                {"entries", json::array({{{"entryId", {{"value", 0x1a2b3c4d}}}, {"name", 111}, {"text", 222}}})}}})}});
+        Files files;
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.side = "client";
+        e.exe_sha256 = kClientExe;
+        e.prepare_live = true;
+        e.regmap = [&](map::RegMap* rm, std::vector<std::string>* errors) {
+            const bool ok = map::load_dir(dir, "client", kClientExe, rm, errors);
+            rm->build.verified = false;
+            return ok;
+        };
+        e.game_text_support = [&](const std::string&, std::string*) -> uint32_t { return KILN_CAP_REASON_NONE; };
+        e.data = [extra_lang](const Schema& schema) {
+            auto rows = stage::read_sections("first", "1", {{"content/a.json",
+                R"({"registry":{"alter":[{"registry":"lore","select":"game:lore_1a2b3c4d","gameTexts":true,"name":{"en":"A",")" + extra_lang + R"(":"B"}}]}})" }}, schema);
+            auto second = stage::read_sections("second", "1", {{"content/b.json",
+                R"({"registry":{"alter":[{"registry":"lore","select":"game:lore_1a2b3c4d","gameTexts":true,"name":"All"}]}})"}}, schema);
+            rows.insert(rows.end(), second.begin(), second.end());
+            return rows;
+        };
+        stage::Runner runner(std::move(e));
+        runner.set_order(R"([{"mod":"first","version":"1","side":"both","registry":true},{"mod":"second","version":"1","side":"both","registry":true}])");
+        stage::LiveHandoff live;
+        runner.set_live([&](const stage::LiveHandoff& h) { live = h; });
+        runner.run({});
+        runner.finish({});
+        const auto start_report = json::parse(files.report);
+        // Live lore publish updates gameTexts in registry.json (reverted clears it again).
+        if (extra_lang == "de" && live.report && live.result) {
+            Result with_live = *live.result;
+            auto& gt = with_live.game_texts[{"lore", "game:lore_1a2b3c4d"}];
+            gt.texts["description"]["*"] = "Live body";
+            gt.by["description"]["*"] = "live_mod";
+            gt.mods.push_back("live_mod");
+            live.report(std::move(with_live), true);
+            const auto updated = json::parse(files.report);
+            check(updated.contains("gameTexts") && updated["gameTexts"].dump().find("Live body") != std::string::npos,
+                  "live lore changes stay in registry.json: " + updated.value("gameTexts", json()).dump());
+            live.report(Result(*live.result), false);
+            const auto reverted = json::parse(files.report);
+            check(reverted.contains("gameTexts") && reverted["gameTexts"].dump().find("Live body") == std::string::npos,
+                  "reverted live lore changes leave registry.json: " + reverted.value("gameTexts", json()).dump());
+        }
+        return start_report.at("bootSync");
+    };
+    const auto sync_de = boot_override("de"), sync_fr = boot_override("fr");
+    check(sync_de.at("values") == sync_fr.at("values") && sync_de.at("fields").at("lore.game_texts") == sync_fr.at("fields").at("lore.game_texts"),
+          "a plain-string override clears earlier languages in bootSync too: " + sync_de.dump() + " vs " + sync_fr.dump());
 }
 
 void client_only_stage(const std::string& dir) {

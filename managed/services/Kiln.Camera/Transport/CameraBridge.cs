@@ -39,11 +39,13 @@ internal static partial class CameraBridge
     /// <remarks>A HostSelf decision posts to CLIENT Pre and checks the actual local part rows there; it does not
     /// require camera.remote or a network handshake. Guest negotiation waits in ServerBinding for its 2 s deadline.
     /// A ready guest's missing part is ClientCapability, whereas a known vanilla guest is RequiresKilnClient even
-    /// when its part mask is empty. No path silently substitutes a stock Mode for requested visuals.</remarks>
+    /// when its part mask is empty. No path silently substitutes a stock Mode for requested visuals. Motion and tilt
+    /// require no capability: a client without them gets the profile without them (<see cref="CameraWire.For"/>).</remarks>
     internal static CameraBridgeDecision DecideRoute(uint parts, bool playerConnected, bool hostSelf, CameraBridgePeer peer, ulong recipientCaps,
         byte inputPolicy = CameraWireAbi.VisualOnly)
     {
-        const uint visual = CameraWireAbi.PartPath | CameraWireAbi.PartProfile | CameraWireAbi.PartLens | CameraWireAbi.PartShake;
+        const uint visual = CameraWireAbi.PartPath | CameraWireAbi.PartProfile | CameraWireAbi.PartLens | CameraWireAbi.PartShake |
+            CameraWireAbi.PartMotion | CameraWireAbi.PartTilt;
         if (parts == 0 || (parts & ~visual) != 0 || (parts & (CameraWireAbi.PartPath | CameraWireAbi.PartProfile)) == (CameraWireAbi.PartPath | CameraWireAbi.PartProfile))
             throw new ArgumentException("the camera bridge takes a validated visual request, not Mode or unknown parts", nameof(parts));
         if (!Enum.IsDefined(peer)) throw new ArgumentOutOfRangeException(nameof(peer));

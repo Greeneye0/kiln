@@ -787,16 +787,8 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
     // what has to be decided from the whole block
     if (d->burst == 0 && d->rate <= 0) p.err(path, "spawns nothing: give it a burst or a rate");
     if (d->loop && d->duration <= 0) p.err(at("loop"), "a loop needs a duration above 0");
-    if (d->rate > KILN_VFX_MAX_SPAWNS_PER_TICK * 60)
-        p.warn(at("rate"), "above " + std::to_string(KILN_VFX_MAX_SPAWNS_PER_TICK * 60) + " per second: the module spawns at most " +
-                               std::to_string(KILN_VFX_MAX_SPAWNS_PER_TICK) + " per tick");
     // A burst-only block needs a small non-zero duration: with 0 its emitter runs until the instance stops.
     if (d->rate <= 0 && d->duration <= 0) d->duration = kBurstDuration;
-    for (float s : d->size)
-        if (s > KILN_VFX_MAX_SCALE) {
-            p.warn(at("size"), "larger than " + P::show(static_cast<float>(KILN_VFX_MAX_SCALE)) + " m: the module clamps it");
-            break;
-        }
 
     // An own maxCount above 4096 warns, up to what fits the game's particle memory (build_vfx adds up the whole effect); a derived one stays at 4096.
     if ((it = find(v, "maxCount")) != v.end()) {

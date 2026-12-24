@@ -3,6 +3,9 @@
 // joined by a fake network, or one hosting client's bridge; native kiln.camera's LOCAL endpoint is a fake that answers
 // when the test says. What a server request becomes on each route, the refusals and their reasons, the answers' scope
 // and frame, the client's own end, peers that leave, and that the channel is Kiln's whatever mod's code runs.
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Kiln.CameraTransport;
 using Xunit;
 
@@ -237,6 +240,135 @@ public sealed class BridgeHostTests
         Assert.True(_results[2].Ok);
         Assert.Empty(_ended);
         Assert.Equal(0ul, p.Client.ClientBinding!.ActiveLease);
+    }
+
+    // A follow camera with BySpeed, Lead or Tilt, from submit to the client's native call. A client of a Kiln from before
+    // 33.28 offers neither motion nor tilt and gets the plain profile.
+    [Theory]
+    [InlineData(CameraWireAbi.RemoteParts, true)]
+    [InlineData(CameraWireAbi.CapLocalPose | CameraWireAbi.CapLocalFov | CameraWireAbi.CapLocalProfile | CameraWireAbi.CapLocalShake, false)]
+    public void A_guest_gets_a_camera_that_moves_and_tilts_as_far_as_its_Kiln_reads_it(ulong clientCaps, bool moves)
+    {
+        var p = NewPair(clientCaps: clientCaps);
+        p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest, Requests.Tilt(), _results.Add);
+        p.Pump();
+        var call = Assert.Single(p.ClientLocal.Calls);
+        Assert.True(call.Request!.SameAs(moves ? Requests.Tilt() : Requests.Profile()));
+        Answer(p.Client, p.ClientLocal);
+        p.Pump(2);
+        Assert.True(Assert.Single(_results).Ok);
+    }
+
+    [Fact]
+    public void The_hosts_own_player_gets_a_camera_that_moves_and_tilts()
+    {
+        var net = new FakeNet { IsClient = true, IsHosting = true, LocalPlayer = Host, ServerWorld = 2, ClientWorld = 2 };
+        var local = new FakeLocal();
+        var host = NewHost(net, local);
+        host.ServerPump();
+        host.ClientPump();
+        host.Submit(11, TransportOp.Apply, 7, 1, Host, Requests.Tilt(), _results.Add);
+        host.ServerPump();
+        host.ClientPump();
+        Assert.True(Assert.Single(local.Calls).Request!.SameAs(Requests.Tilt()));
+        Answer(host, local);
+        host.ClientPump();
+        host.ServerPump();
+        Assert.True(Assert.Single(_results).Ok);
+    }
+
+    // The same from the mod's own request to what the player's native camera is given, each part by itself, over a link that pads
+    // like the game's. Then an update takes the parts away and another brings them back.
+    [Theory]
+    [InlineData("speed")]
+    [InlineData("lead")]
+    [InlineData("tilt")]
+    [InlineData("tremble")]
+    [InlineData("all")]
+    public void What_a_mod_asks_of_a_moving_camera_is_what_the_players_native_camera_gets(string what)
+    {
+        CameraSpeedRow[] rows = [new(0, -1), new(20), new(45, 2.5f, 14)], trembles = [new(20), new(45) { TrembleMetres = 0.03f }];
+        var plain = new CameraProfile(new EntityId(77), 8, new Vector3(0, 1.2f, 0), OffsetWorldY: 2);
+        var moving = what switch
+        {
+            "speed" => plain with { BySpeed = rows },
+            "lead" => plain with { Lead = new CameraLead { Seconds = -0.5f } },
+            "tilt" => plain with { Tilt = new CameraTilt() },
+            "tremble" => plain with { BySpeed = trembles, TrembleHz = 12 },
+            _ => plain with { BySpeed = [.. rows, new(60, 3, 20) { TrembleMetres = 0.1f }], Lead = new CameraLead(), Tilt = new CameraTilt { DegreesPerTurnRate = -0.1f } },
+        };
+
+        var current = NewPair();
+        var older = NewPair(clientCaps: CameraWireAbi.CapLocalPose | CameraWireAbi.CapLocalFov | CameraWireAbi.CapLocalProfile | CameraWireAbi.CapLocalShake);
+        foreach (var (p, gets) in new[] { (current, moving), (older, plain) })
+        {
+            p.ServerNet.Deliver = (_, id, body) => p.Client.OnRaw(p.LinkKey, false, id, Rig.GamePad(body));
+            _results.Clear();
+            Send(p.Server, TransportOp.Apply, 1, Guest, moving);
+            Send(p.Server, TransportOp.UpdatePreserve, 2, Guest, plain);
+            Send(p.Server, TransportOp.UpdateRestart, 3, Guest, moving);
+            Assert.Equal([Given(gets), Given(plain), Given(gets)], p.ClientLocal.Calls.Select(c => Native(c.Request!)));
+
+            void Send(CameraBridgeHost server, TransportOp op, ulong revision, uint player, CameraProfile profile)
+            {
+                server.Submit(11, op, 7, revision, player, Asked(profile, player), _results.Add);
+                p.Pump();
+                Answer(p.Client, p.ClientLocal, from: p.ClientLocal.Calls.Count - 1);
+                p.Pump(2);
+                Assert.True(_results[^1].Ok && _results.Count == (int)revision, $"{op}: {_results[^1].Reason} {_results[^1].Diagnostic}");
+            }
+        }
+
+        var net = new FakeNet { IsClient = true, IsHosting = true, LocalPlayer = Host, ServerWorld = 2, ClientWorld = 2 };
+        var local = new FakeLocal();
+        var host = NewHost(net, local);
+        host.ServerPump();
+        host.ClientPump();
+        host.Submit(11, TransportOp.Apply, 7, 1, Host, Asked(moving, Host), _results.Add);
+        host.ClientPump();
+        Assert.Equal(Given(moving), Native(Assert.Single(local.Calls).Request!));
+
+        // the mod's call, as native kiln.camera hands it to the bridge
+        static unsafe CameraWireRequest Asked(CameraProfile profile, uint player)
+        {
+            var q = CameraRequests.Build(new CameraOverride(Profile: profile), CameraEndpoint.Remote, new EntityId(player), "test").Request;
+            return CameraNativeWire.FromNative(&q);
+        }
+
+        // what the bridge gives the player's native camera, and what that has to be: the mod's own request for a local camera
+        static string Native(CameraWireRequest request) => Bytes(CameraNativeWire.ToNative(request, []));
+
+        static string Given(CameraProfile profile)
+        {
+            var q = CameraRequests.Build(new CameraOverride(Profile: profile), CameraEndpoint.Local, EntityId.None, "test").Request;
+            (q.Size, q.Profile.Size) = ((uint)Unsafe.SizeOf<CameraNative.Request>(), (uint)Unsafe.SizeOf<CameraNative.Profile>());   // Camera.Prepared
+            return Bytes(q);
+        }
+
+        static string Bytes(CameraNative.Request q) => Convert.ToHexString(MemoryMarshal.AsBytes(new ReadOnlySpan<CameraNative.Request>(in q)));
+    }
+
+    // Past the route the wire's own checks still stand: nothing leaves the server for a request its player could not read.
+    [Theory]
+    [InlineData("motion without a profile")]
+    [InlineData("tilt without a profile")]
+    [InlineData("a lead that is no number")]
+    [InlineData("a tremble without end")]
+    public void A_moving_camera_with_wrong_parts_or_numbers_never_leaves_the_server(string what)
+    {
+        var p = NewPair();
+        p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest, what switch
+        {
+            "motion without a profile" => Requests.Motion() with { Parts = CameraWireAbi.PartMotion },
+            "tilt without a profile" => Requests.Tilt() with { Parts = CameraWireAbi.PartMotion | CameraWireAbi.PartTilt },
+            "a lead that is no number" => Requests.Motion() with { LeadSeconds = float.NaN },
+            _ => Requests.Tilt() with { TrembleHz = float.PositiveInfinity },
+        }, _results.Add);
+        p.Pump(2);
+        Assert.Equal((false, CameraReasons.MalformedRemote), (Assert.Single(_results).Ok, _results[0].Reason));
+        Assert.DoesNotContain(p.ServerNet.Sent, s => s.Id == CameraMessage.Apply);
+        Assert.Empty(p.ClientLocal.Calls);
+        Assert.Throws<ArgumentException>(() => p.Server.Submit(11, TransportOp.Apply, 8, 1, Guest, Requests.Tilt() with { Parts = Requests.Tilt().Parts | 128 }, _results.Add));   // a part no Kiln knows
     }
 
     // 0.2.0-dev.33.28: Camera.Kick on a server's lease, on a guest's client and on the host's own.

@@ -340,4 +340,12 @@ public sealed class VfxAbi2Tests
         Assert.Contains("798915 is outside 1..798914", VfxError(new VfxBlock { Particles = [Spark with { MaxCount = 798915 }] }));
         Assert.Contains("takes 73 MiB", VfxError(new VfxBlock { Particles = [Spark with { MaxCount = 500000 }, Spark with { MaxCount = 500000 }] }));
     }
+
+    [Fact]
+    public void Decal_rotation_min_above_max_is_refused()
+    {
+        var err = VfxError(new VfxBlock { Decals = [new DecalBlock { Texture = "decals/mark.png", Rotation = new VfxRange(180f, 90f) }] });
+        Assert.NotNull(err);
+        Assert.Contains("min is above max", err);
+    }
 }

@@ -2914,6 +2914,22 @@ void lore_note_texts_live() {
     registry_live_world_stop();
     check(rows().empty(), "the world's end takes a world's changes back: " + rows());
 
+    // A ModLoad live lore change survives world_stop; retiring its owner while no world is loaded still clears its lore texts.
+    start();
+    {
+        uint64_t mh = 0;
+        check(registry_live_begin(79, "first", KILN_REGISTRY_LIVE_MOD_LOAD, &mh) == KILN_OK && mh, "begin ModLoad lore");
+        registry_live_submit(79, mh, R"({"ir":1,"mod":"first","stage":"alter","edits":[{"registry":"lore","select":"game:lore_1a2b3c4d","gameTexts":true,"name":"Across"}]})",
+                             &reply, nullptr);
+        check(registry_live_commit(79, mh, &reply) == KILN_OK && reply.outcome == RegistryLiveOutcome::Applied, "commit ModLoad lore");
+        check(rows() == "first+ 4d name *=Across;", "ModLoad lore active: " + rows());
+        registry_live_world_stop();
+        check(rows() == "first+ 4d name *=Across;", "ModLoad lore survives world_stop: " + rows());
+        registry_live_owner_gone(79);
+        registry_live_publish();
+        check(rows().empty(), "retiring a ModLoad owner outside a world clears its lore texts: " + rows());
+    }
+
     client = true;
     start();
     change(77, "first", "game:lore_1a2b3c4e", R"("description":"F")", &reply);
