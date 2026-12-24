@@ -16,7 +16,7 @@ namespace {
 
 // The time limit ends an endless loop (it would freeze the game for good) and nothing else: it counts the time the script
 // runs, not the time it waits. A second of freeze, once, harms nobody; a slow mod switched off does: a call may also
-// wait 20 separate times (files on a slow disk), however long each wait is.
+// wait 19 separate times (files on a slow disk), however long each wait is.
 constexpr uint64_t kCallLimitMs = 1000;  // what one call may run
 constexpr uint64_t kStretchMs = 50;      // the most one stretch between two looks counts: a longer one was a wait
 constexpr int kHookEvery = 500;          // instructions between two looks: a loop around a slow call ends after 21 of them
