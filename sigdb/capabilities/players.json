@@ -126,7 +126,7 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_players.h:35",
-        "native/services/players/players.cpp:920-947"
+        "native/services/players/players.cpp:921-948"
       ],
       "confidence": "guess",
       "note": "the table reads records, positions and the admin bit; kick and ban go through Kiln.Network (players.bans), not this table, as far as players.cpp shows"
@@ -251,7 +251,7 @@
         "Player.IsAdmin"
       ],
       "evidence": [
-        "native/services/players/players.cpp:937-940",
+        "native/services/players/players.cpp:938-941",
         "native/services/players/players.cpp:356"
       ],
       "confidence": "checked",
@@ -310,8 +310,8 @@
         "/talents grant"
       ],
       "evidence": [
-        "native/services/players/players.cpp:1034",
-        "native/services/players/players.cpp:1102",
+        "native/services/players/players.cpp:1035",
+        "native/services/players/players.cpp:1103",
         "native/plugins/emf/src/commands.cpp:288",
         "native/plugins/emf/src/commands.cpp:505",
         "native/plugins/emf/src/commands.cpp:721",
@@ -474,7 +474,7 @@
         "native/services/players/gear_visibility.cpp:481-516",
         "native/services/players/gear_visibility.cpp:538-539",
         "native/services/players/gear_visibility.cpp:596",
-        "native/services/players/players.cpp:961",
+        "native/services/players/players.cpp:962",
         "managed/services/Kiln.Players/PlayerGearVisibility.cs:145-146",
         "managed/services/Kiln.Players/PlayerGearVisibility.cs:987-1059",
         "managed/services/Kiln.Players/PlayerGearVisibility.cs:1062-1136"
@@ -920,7 +920,7 @@
         "Players.Get"
       ],
       "evidence": [
-        "native/services/players/players.cpp:920-935",
+        "native/services/players/players.cpp:921-936",
         "native/services/players/players.cpp:223-228"
       ],
       "confidence": "checked",
@@ -973,7 +973,7 @@
         {
           "symbol": "players/RegisterSingleton",
           "mode": "observe",
-          "at": "native/services/players/players.cpp:1090"
+          "at": "native/services/players/players.cpp:1091"
         }
       ],
       "api": [
@@ -981,8 +981,8 @@
       ],
       "evidence": [
         "native/services/players/players.cpp:223-228",
-        "native/services/players/players.cpp:941-945",
-        "native/services/players/players.cpp:1089-1096"
+        "native/services/players/players.cpp:942-946",
+        "native/services/players/players.cpp:1090-1097"
       ],
       "confidence": "checked",
       "note": "the detour calls the game's RegisterSingleton unchanged and records the world's singleton map; the map is read through its captured layout"
@@ -1477,7 +1477,7 @@
         "RespawnChoiceResult"
       ],
       "evidence": [
-        "native/services/players/players.cpp:970",
+        "native/services/players/players.cpp:971",
         "managed/services/Kiln.Players/RespawnChoice.cs:118-123",
         "managed/services/Kiln.Players/RespawnChoice.cs:124-148",
         "managed/services/Kiln.Players/RespawnChoice.cs:171-185",

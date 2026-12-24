@@ -14,7 +14,7 @@
         {
           "symbol": "settings/SendServerInfo",
           "mode": "observe",
-          "at": "native/services/settings/settings.cpp:1422"
+          "at": "native/services/settings/settings.cpp:1427"
         }
       ],
       "writes": [
@@ -84,7 +84,7 @@
           "literals": [
             "native/services/settings/game.h:42 keen reflection primitive kinds (bool 1, u8..s64 2-9, f32 0xA, enum 0xC, typedef 0x11, struct 0x12) decide each field's width and encoding"
           ],
-          "at": "native/services/settings/settings.cpp:933-949"
+          "at": "native/services/settings/settings.cpp:934-950"
         },
         {
           "what": "the GameServer's resend flag set to 1 so SendServerInfo sends the block to every player",
@@ -94,7 +94,7 @@
           "constants": [
             "settings/instance.resend"
           ],
-          "at": "native/services/settings/settings.cpp:782-787"
+          "at": "native/services/settings/settings.cpp:783-788"
         },
         {
           "what": "save() on a client-hosted world: the world's save slot record and Save2's loaded copy written (or the game's WorldSettingsStore called)",
@@ -122,9 +122,9 @@
         "Settings.Info"
       ],
       "evidence": [
-        "native/services/settings/settings.cpp:1403-1443",
+        "native/services/settings/settings.cpp:1407-1447",
         "native/services/settings/settings.cpp:634-702",
-        "native/services/settings/settings.cpp:933-949"
+        "native/services/settings/settings.cpp:934-950"
       ],
       "confidence": "checked",
       "note": "the field layout comes from the game's own reflection at run time (TypeByHash(fnv1a(\"keen::ecs::GameSettings\"))), matched by name against Kiln's catalog (catalog.cpp); a known field the build does not have is left out with an info line and the row stays on (27054986 removed fishingDifficulty, so it is not listed in layouts). Defaults of enum settings are looked up by value name in the reflected enum. A registered bound comes from kiln.content's difficulty registry (read only). The table needs settings.live, SendServerInfo and TypeByHash (settings.cpp:1344-1346); sigdb declares settings.live on the server only, settings.world_save on the client."
@@ -147,7 +147,7 @@
       ],
       "evidence": [
         "native/services/settings/settings.cpp:604-620",
-        "native/services/settings/settings.cpp:1344-1347"
+        "native/services/settings/settings.cpp:1346-1349"
       ],
       "confidence": "checked",
       "note": "status only: the world singleton g38_daytime::Daytime (core api->singleton, by name) read every step (day, night, tod, changes); nothing is written."
@@ -164,7 +164,7 @@
         {
           "symbol": "settings/SendServerInfo",
           "mode": "observe",
-          "at": "native/services/settings/settings.cpp:1422"
+          "at": "native/services/settings/settings.cpp:1427"
         }
       ],
       "writes": [
@@ -238,7 +238,7 @@
           "literals": [
             "native/services/settings/game.h:42 keen reflection primitive kinds (bool 1, u8..s64 2-9, f32 0xA, enum 0xC, typedef 0x11, struct 0x12) decide each field's width and encoding"
           ],
-          "at": "native/services/settings/settings.cpp:933-949"
+          "at": "native/services/settings/settings.cpp:934-950"
         }
       ],
       "api": [
@@ -249,9 +249,9 @@
         "Settings.Info"
       ],
       "evidence": [
-        "native/services/settings/settings.cpp:1329-1349",
+        "native/services/settings/settings.cpp:1331-1351",
         "native/services/settings/settings.cpp:634-682",
-        "native/services/settings/settings.cpp:793-829",
+        "native/services/settings/settings.cpp:794-830",
         "native/services/settings/game.h:42-45"
       ],
       "confidence": "checked",
@@ -323,7 +323,7 @@
           "literals": [
             "native/services/settings/game.h:42 keen reflection primitive kinds (bool 1, u8..s64 2-9, f32 0xA, enum 0xC, typedef 0x11, struct 0x12) decide each field's width and encoding"
           ],
-          "at": "native/services/settings/settings.cpp:933-949"
+          "at": "native/services/settings/settings.cpp:934-950"
         }
       ],
       "api": [
@@ -360,7 +360,7 @@
           "constants": [
             "settings/instance.resend"
           ],
-          "at": "native/services/settings/settings.cpp:782-787"
+          "at": "native/services/settings/settings.cpp:783-788"
         }
       ],
       "api": [
@@ -368,8 +368,8 @@
         "Settings.Set"
       ],
       "evidence": [
-        "native/services/settings/settings.cpp:782-787",
-        "native/services/settings/settings.cpp:1341"
+        "native/services/settings/settings.cpp:783-788",
+        "native/services/settings/settings.cpp:1343"
       ],
       "confidence": "checked"
     },
@@ -451,7 +451,7 @@
         "Settings.Save"
       ],
       "evidence": [
-        "native/services/settings/settings.cpp:1352-1377",
+        "native/services/settings/settings.cpp:1354-1379",
         "native/services/settings/world_save.cpp:172-240"
       ],
       "confidence": "checked",
