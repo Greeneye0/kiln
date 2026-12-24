@@ -304,7 +304,8 @@ table is there: the features lowered for it are taken back (the core's sigdb row
 remembered the miss forgets it (its next call finds the table: Kiln.Players' players, progression, player states and
 characters, Kiln.Quests' knowledge, Kiln.Saves and its links to kiln.spawn and kiln.players, Kiln.World and its
 tracked writes, Kiln.Skills, Kiln.Blocks' factions), a listener that waited for it starts (Kiln.Combat's hit listener,
-Kiln.Gameplay's), and every started service reports its rows again. A new registry binding (a reset, the test kit's
+Kiln.Gameplay's), and every started service reports its rows again. `Players`, `Progression`, `Knowledge` and
+`GameTree` do not wait for the refresh: a call that would throw for a remembered miss looks once more first. A new registry binding (a reset, the test kit's
 next harness) gets every started service's rows again at its first service tick. A service whose wrapper asks again
 on every call (Kiln.Network, Kiln.Rules) has no miss to forget and gets its lowered features back. Known limits: these
 keep what their first look-up found for the process and are not wired to the rule yet: Kiln.Hooks, Kiln.Build,
