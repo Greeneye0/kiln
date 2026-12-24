@@ -121,18 +121,16 @@ public sealed class SettingsWordsTests : IDisposable
     {
         var previous = HostAccess.Current;
         HostAccess.Current = owner ?? _mod;
-        try { Config.Register<T>(kind, name); }
+        try { return Config.Register<T>(kind, name); }
         finally { HostAccess.Current = previous; }
-        return Config.All.Last(f => f.ModId == (owner ?? _mod).Info.Id);
     }
 
     private ConfigFile RegisterWorld<T>(string? name = null) where T : class, new()
     {
         var previous = HostAccess.Current;
         HostAccess.Current = _mod;
-        try { Config.RegisterWorld<T>(name); }
+        try { return Config.RegisterWorld<T>(name); }
         finally { HostAccess.Current = previous; }
-        return Config.All.Last(f => f.ModId == Mod);
     }
 
     private static SettingsOwner Owner() => SettingsOwners.Source(Mod)!.Owner();
@@ -428,7 +426,7 @@ public sealed class SettingsWordsTests : IDisposable
         Locale("de.json", German);
         _mod.Locale.Reload();
         _ = Owner();
-        Assert.Single(_backend.Logs.Where(l => l.Contains("match no setting", StringComparison.Ordinal)));
+        Assert.Single(_backend.Logs, l => l.Contains("match no setting", StringComparison.Ordinal));
     }
 
     [Fact]
