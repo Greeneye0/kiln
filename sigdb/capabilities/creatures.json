@@ -550,7 +550,7 @@
         "Villager.WalkTo"
       ],
       "evidence": [
-        "managed/services/Kiln.Creatures/VillagerFights.cs:897-919",
+        "managed/services/Kiln.Creatures/VillagerFights.cs:899-921",
         "managed/services/Kiln.Creatures/VillagerWalks.cs:419-423",
         "managed/services/Kiln.Creatures/VillagerWalks.cs:561-599",
         "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:62-80"

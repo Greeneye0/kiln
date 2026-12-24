@@ -144,8 +144,8 @@
     "native/services/combat/tests/environment_damage_test.cpp:1": "// SPDX-License-Identifier",
     "native/services/combat/tests/inline_hit_dump_test.cpp:1": "// SPDX-License-Identifier",
     "native/services/combat/tests/inline_hit_test.cpp:1": "// SPDX-License-Identifier",
-    "native/services/content/villagercombat.hpp:39": "constexpr char kGuardRow",
-    "native/services/content/villagercombat.hpp:39-42": "constexpr char kGuardRow",
+    "native/services/content/villagercombat.hpp:41": "constexpr char kGuardRow",
+    "native/services/content/villagercombat.hpp:41-44": "constexpr char kGuardRow",
     "sigdb/symbols/server.d/combat-cast.json:1": "{\n\"format\": 1,",
     "sigdb/symbols/server.d/combat-release.json:1": "{\n\"format\": 1,"
   }
