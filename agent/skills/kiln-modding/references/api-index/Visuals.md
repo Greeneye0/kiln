@@ -73,7 +73,7 @@ enum: Spread, Fade
 - `Roughness { get; init; } -> float?` — 0 mirror to 1 matt; null keeps the surface's own.
 - `Softness { get; init; } -> float` — For `OverlayGrowth.Spread`: how wide the edge of the filled part is, 0 to 1.
 - `Strength { get; init; } -> float` — 0 to 1: how far the layer has come in.
-- `Texture { get; init; } -> string?` — A PNG in the mod's folder (`overlays/blood.png`), up to 4096 x 4096; 512 or 1024, tileable, is plenty.
+- `Texture { get; init; } -> string?` — A PNG in the mod's folder (`overlays/blood.png`), up to 16384 x 16384 (tested up to 4096 x 4096; larger images warn...
 - `TileSize { get; init; } -> float` — How many metres of the character one image covers.
 
 ## OverlayState `1.0.0` — One overlay layer a character has now (`Visuals.OverlayOf`, `Visuals.OverlaysOf`).

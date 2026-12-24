@@ -643,14 +643,14 @@ enum: Death, TargetSelected, TargetLost, IsFinished, TargetUnreachable, TargetOu
 - `Home { get; } -> WorldPosition?` `0.2.30` — Its home: where the game takes it back to and keeps it near, and what its bed must be near (the game's...
 - `IsFollowing { get; } -> bool` — A `Villager.Follow` is running for it (false for a `Villager.Stay`).
 - `IsHeld { get; } -> bool` `0.2.30` — Kiln holds it now: a `Villager.HoldAt` or a `Villager.Follow` runs.
-- `const MaxRange = 256 -> double` `0.2.30` — The most metres `Villager.SetRanges` takes: farther than the game's path grid reaches around a player gets nothing.
+- `const MaxRange = 256 -> double` `0.2.30` — The upper bound of the tested range for `Villager.SetRanges`: values past 256 m warn once and are still applied...
 - `NpcId { get; } -> uint` — FNV-1a-32 of its template GUID, the id of the game's roster.
 - `Position { get; } -> WorldPosition?` — Where it stands, null when it is gone.
 - `Ranges { get; } -> VillagerRanges?` `0.2.30` — Its bed and work radius now, as it reads them (its template's, with the layers on its private copy: every mod's...
 - `Release() -> void` `0.2.30` — Ends a `Villager.HoldAt`'s hold, a `Villager.Follow` and a `Villager.Stay`: the game (or the villager's routine...
 - `ResetRanges() -> void` `0.2.30` — Takes the calling mod's `Villager.SetRanges` off: the template's values (or another mod's) again.
 - `SetHome(WorldPosition home) -> Task<WorldWriteResult>` `0.2.30` — Makes `home` its home and leaves it where it stands (since 0.2.0-dev.31.33, Living Legends #26; `Villager.Teleport`...
-- `SetRanges(double? bed = null, double? work = null) -> void` `0.2.30` — Sets its bed radius and/or work radius (metres, 1 to `Villager.MaxRange`; null keeps that one) over its template's...
+- `SetRanges(double? bed = null, double? work = null) -> void` `0.2.30` — Sets its bed radius and/or work radius (metres, finite and above 0; tested 1 to `Villager.MaxRange`; null keeps that...
 - `State { get; } -> VillagerState` — Its state machine now (Invalid when it is gone).
 - `Stay() -> void` — Stays where it stands; its home and its bed stay as they are (since 0.2.0-dev.31.32: before, the spot became its home).
 - `StopFollowing() -> void` — Ends a `Villager.Follow` or a `Villager.Stay`.
@@ -736,8 +736,8 @@ enum: GoHome, Recover, StayDown
 
 ## VillagerDownedPolicy `0.2.30` — What a villager with a combat body does when a lethal hit downs him.
 - `static Default { get; } -> VillagerDownedPolicy` — Kiln's default: down for 20 seconds, up at 25 % health, home.
-- `Duration { get; init; } -> TimeSpan` — How long he stays down before he gets up (from 1 second to 1 hour).
-- `RecoverHealth { get; init; } -> double` — His health when he gets up, as a share of his maximum: more than 0 and at most 1 (1 health at the least).
+- `Duration { get; init; } -> TimeSpan` — How long he stays down before he gets up (greater than zero; tested 1 second to 1 hour).
+- `RecoverHealth { get; init; } -> double` — His health when he gets up, as a share of his maximum (greater than 0; tested up to 1; 1 health at the least, and...
 - `Then { get; init; } -> VillagerDownedOutcome` — What he does once he is up.
 
 ## VillagerDowningEvent `0.2.30` — A lethal hit downed a fighting villager (kiln.combat kept him at 1 health): his mod may choose what comes next, here, for him alone, by setting...
@@ -751,10 +751,10 @@ enum: GoHome, Recover, StayDown
 enum: Melee, Ranger, Mage
 
 ## VillagerFightOptions `0.2.30` — How a villager fights (`VillagerCombat.Fight`).
-- `DamageFactor { get; init; } -> double` — A factor on the damage he deals (0 to 10).
+- `DamageFactor { get; init; } -> double` — A factor on the damage he deals (0 or more, tested 0 to 10).
 - `Downed { get; init; } -> VillagerDownedPolicy` — What a lethal hit does: `VillagerDownedPolicy.Default` is down for 20 s at 1 health, then up at a quarter of his...
-- `HealthFactor { get; init; } -> double` — A factor on his maximum health at his level (0.1 to 10; the game's enemy scaling applies it at its next update...
-- `Level { get; init; } -> int?` — His level (1 to 60; his health follows it).
+- `HealthFactor { get; init; } -> double` — A factor on his maximum health at his level (above 0, tested 0.1 to 10; the game's enemy scaling applies it at its...
+- `Level { get; init; } -> int?` — His level (1 or more, tested 1 to 60; his health follows it).
 - `Range { get; init; } -> VillagerFightRange?` `0.2.61` — The distance he keeps and his brain's class (the game's ranged and caster enemies' own: see `VillagerFightRange`).
 - `Style { get; init; } -> VillagerFightStyle` — The moves he fights with (the player's own sequences): unarmed, sword and shield (the default) and dual daggers in...
 - `Targetable { get; init; } -> bool` — Enemies may hit him while he fights (and a lethal hit downs him).
@@ -768,20 +768,20 @@ enum: Melee, Ranger, Mage
 
 ## VillagerFightOrder.Escort `0.2.30` — A Sidekick: he follows `Player` (the game's own guard order on the player, kept by Kiln), fights who hurts the player and what the player hits, and is teleported next...
 - `Escort(EntityId Player, double Distance = 4, double CatchUp = 40)`
-- `CatchUp { get; init; } -> double` — How far behind he may fall before the catch-up teleport (metres; 10 to 500; 0: never).
-- `Distance { get; init; } -> double` — How close he keeps (metres; 1 to 30).
+- `CatchUp { get; init; } -> double` — How far behind he may fall before the catch-up teleport (metres; 0: never, tested 10 to 500).
+- `Distance { get; init; } -> double` — How close he keeps (metres; above 0, tested 1 to 30).
 - `Player { get; init; } -> EntityId` — The player he follows.
 
 ## VillagerFightOrder.Hold `0.2.30` — A Vanguard who fights from the start: he holds `Post` and takes on hostiles within `Radius` metres of it.
 - `Hold(WorldPosition Post, double Radius = 15, double Leash = 30)`
 - `Leash { get; init; } -> double` — How far from the post he goes after an enemy (metres in a straight line; at least `Radius`).
 - `Post { get; init; } -> WorldPosition` — Where he stands.
-- `Radius { get; init; } -> double` — How near a hostile has to come before he takes it on (metres; 2 to 100).
+- `Radius { get; init; } -> double` — How near a hostile has to come before he takes it on (metres; above 0, tested 2 to 100).
 
 ## VillagerFightOrder.Watch `0.2.30` — A Vanguard who lives his own life until a hostile comes within `AlertRadius` metres of `Post`: then he fights (as a `Hold` of the post), and once no hostile was that...
 - `Watch(WorldPosition Post, double AlertRadius = 25, TimeSpan CalmAfter = default(TimeSpan))`
-- `AlertRadius { get; init; } -> double` — How near a hostile comes before he fights (metres; 2 to 100).
-- `CalmAfter { get; init; } -> TimeSpan` — How long no hostile has to be near before he calms down; zero (the default): 10 seconds.
+- `AlertRadius { get; init; } -> double` — How near a hostile comes before he fights (metres; above 0, tested 2 to 100).
+- `CalmAfter { get; init; } -> TimeSpan` — How long no hostile has to be near before he calms down (0 or more, tested up to 1 hour); zero (the default): 10...
 - `Post { get; init; } -> WorldPosition` — The place he watches (his home, a gate).
 
 ## VillagerFightRange `0.2.61` — How far from his target a fighting villager stays, and from how far his attacks may start (`VillagerFightOptions.Range`): the class and preferred-distance band of the...
@@ -803,7 +803,7 @@ enum: Unarmed, SwordAndShield, Greatsword, Hammer, DualDaggers
 ## VillagerFollowOptions `0.2.33` — How a villager follows (`Villager.FollowWith`).
 - `CatchUp { get; init; } -> double` — Beyond this he is teleported next to the target with the engine's teleport (metres; 0 or less: never; default 40).
 - `static readonly Default -> VillagerFollowOptions` — Follow's defaults: 4 m, a catch-up beyond 40 m, setting off beyond 6 m, aimed again while he walks, a catch-up after...
-- `Distance { get; init; } -> double` — How close he keeps (metres, 1 or more; default 4): he walks after the target until he is this near.
+- `Distance { get; init; } -> double` — How close he keeps (metres, 0 or more, tested 1 m or more; default 4): he walks after the target until he is this near.
 - `KeepHome { get; init; } -> bool` `0.2.36` — Since 0.2.0-dev.32.3 (Living Legends #51): keeps his home while he follows (default true, `Villager.Follow`'s too).
 - `NoPathCatchUp { get; init; } -> TimeSpan` `0.2.36` — Since 0.2.0-dev.32.3 (Living Legends #50): when he has made no headway (less than 1 m) for this long while the...
 - `ReAim { get; init; } -> bool` — While he walks, his GoTo is aimed again at where the target is now (default true; since 0.2.0-dev.32, Follow too)...
