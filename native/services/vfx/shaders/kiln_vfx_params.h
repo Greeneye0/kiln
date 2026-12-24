@@ -211,6 +211,6 @@
 #define KILN_VFX_MAX_CHILD_STATE    320    // the largest stateSizeInBytes vanilla uses
 
 // What the builder must keep within. The modules cannot check these: the game reads them on the CPU.
-#define KILN_VFX_MAX_PARTICLES     4096    // VfxParticleResource.maxCount of a kiln_sprite entry (vanilla's largest is 20,000)
+#define KILN_VFX_MAX_PARTICLES     4096    // the most a derived maxCount asks for; a block may name more itself (kMaxAlive in cook/vfxcook.h)
 
 #endif
