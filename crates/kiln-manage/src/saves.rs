@@ -191,6 +191,32 @@ pub struct RestoreOutcome {
     /// True when the restored backup contained a world without a `worldFiles` list (made by an earlier Kiln), so
     /// existing `kiln.build/transient` and `spawn` files were left as they are.
     pub world_files_omitted: bool,
+    /// Host paths of live world files moved aside as `<name>.before-restore-<stamp>` during this restore.
+    pub world_files_aside: Vec<String>,
+}
+
+/// Formats moved-aside world file paths for user-facing messages (e.g. `"*.before-restore-* in <dir>"`).
+pub fn format_aside_summary(paths: &[String]) -> Option<String> {
+    if paths.is_empty() {
+        return None;
+    }
+    if paths.len() == 1 {
+        return Some(paths[0].clone());
+    }
+    let mut dirs: Vec<String> = Vec::new();
+    for p in paths {
+        if let Some(parent) = Path::new(p).parent() {
+            let s = parent.display().to_string();
+            if !dirs.contains(&s) {
+                dirs.push(s);
+            }
+        }
+    }
+    if dirs.is_empty() {
+        Some(paths.join(", "))
+    } else {
+        Some(format!("*.before-restore-* in {}", dirs.join(", ")))
+    }
 }
 
 /// Plain-English line for launcher results / logs when restoring a backup that had no `worldFiles` list.
@@ -631,10 +657,21 @@ pub(super) fn copy_verified(src: &Path, dst: &Path) -> Result<(u64, String)> {
         let _ = std::fs::remove_file(&tmp);
         return Err(Error::new(ErrorCode::HashMismatch, format!("{} changed while it was copied", src.display())));
     }
-    std::fs::rename(&tmp, dst).inspect_err(|_| {
+    crate::util::rename_replace_new(&tmp, dst).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })?;
     Ok((size, want))
+}
+
+/// Removes leftover `.*.partial` staging folders under a locked backup or archive root (e.g. after a power cut).
+pub(super) fn remove_stale_partials(root: &Path) {
+    let Ok(rd) = std::fs::read_dir(root) else { return };
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') && name.ends_with(".partial") && e.file_type().is_ok_and(|t| t.is_dir()) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
 }
 
 fn write_json<T: Serialize>(path: &Path, v: &T) -> Result<()> {
@@ -730,6 +767,7 @@ fn backup_into_checked(
     let now = SystemTime::now();
     let root = &store.write;
     std::fs::create_dir_all(root)?;
+    remove_stale_partials(root);
     // `<stamp>`, then `<stamp>-2`, `-3`, ... above every id of that second (also pruned ones' successors), so the
     // order of ids is the order of creation
     let base = stamp(now);
@@ -775,21 +813,35 @@ fn backup_into_checked(
                 entries.push(BackupEntry { dir: d.label.clone(), rel, source: src.display().to_string(), size, sha256 });
             }
         }
-        let mut copied_wf = Vec::new();
-        for (label, rel, src) in collect_world_files(store.kiln_root, saves, None, expected.is_some())? {
-            backup_relative(&rel)?;
-            #[cfg(test)]
-            {
-                tests::check_fault(tests::RestoreStep::BackupWrite(write_idx))?;
-                write_idx += 1;
+        for attempt in 1..=3 {
+            world_files.clear();
+            let mut copied_wf = Vec::new();
+            let wf_res = (|| -> Result<()> {
+                for (label, rel, src) in collect_world_files(store.kiln_root, saves, None, expected.is_some())? {
+                    backup_relative(&rel)?;
+                    #[cfg(test)]
+                    {
+                        tests::check_fault(tests::RestoreStep::BackupWrite(write_idx))?;
+                        write_idx += 1;
+                    }
+                    let dst = partial.join(&label).join(&rel);
+                    let (size, sha256) = copy_verified(&src, &dst)?;
+                    crate::durable::flush_file(&dst)?;
+                    copied_wf.push((label.clone(), rel.clone(), src.clone(), size, sha256.clone()));
+                    world_files.push(BackupEntry { dir: label, rel, source: src.display().to_string(), size, sha256 });
+                }
+                verify_transient_pairs(&copied_wf)
+            })();
+            match wf_res {
+                Ok(()) => break,
+                Err(e) if e.code == ErrorCode::HashMismatch && attempt < 3 => {
+                    let _ = std::fs::remove_dir_all(partial.join(WORLD_FILE_TRANSIENT));
+                    let _ = std::fs::remove_dir_all(partial.join(WORLD_FILE_SPAWN));
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                Err(e) => return Err(e),
             }
-            let dst = partial.join(&label).join(&rel);
-            let (size, sha256) = copy_verified(&src, &dst)?;
-            crate::durable::flush_file(&dst)?;
-            copied_wf.push((label.clone(), rel.clone(), src.clone(), size, sha256.clone()));
-            world_files.push(BackupEntry { dir: label, rel, source: src.display().to_string(), size, sha256 });
         }
-        verify_transient_pairs(&copied_wf)?;
         if let Some(worlds) = expected {
             // A failed scan can leave the warning with no known slot names. In
             // that case a character, sidecar or rolling backup alone is insufficient.
@@ -897,7 +949,7 @@ pub(super) fn restore_path(root: &Path, rel: &str) -> Result<PathBuf> {
     for c in rel.split('/') {
         p.push(c);
         match std::fs::symlink_metadata(&p) {
-            Ok(m) if m.file_type().is_symlink() => return Err(Error::new(ErrorCode::Refused, format!("restore path is a link: {}", p.display()))),
+            Ok(m) if crate::quick::import_is_link(&m) => return Err(Error::new(ErrorCode::Refused, format!("restore path is a link: {}", p.display()))),
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
@@ -1041,8 +1093,87 @@ pub(super) fn collect_world_files(
     Ok(out)
 }
 
+fn tj_fnv64(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 1469598103934665603;
+    for &b in bytes {
+        h = (h ^ u64::from(b)).wrapping_mul(1099511628211);
+    }
+    h
+}
+
+/// Reads the generation number from a valid transient snapshot (`KLNTRJ02`) or log (`KLNTRL02`) header.
+/// Returns `None` for non-header or corrupt files so non-Kiln test fixtures stay unaffected.
+pub(crate) fn read_transient_generation(path: &Path, is_snap: bool) -> Option<u64> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut h = [0u8; 24];
+    f.read_exact(&mut h).ok()?;
+    if is_snap {
+        if &h[..8] != b"KLNTRJ02" || u32::from_le_bytes(h[8..12].try_into().ok()?) != 2 {
+            return None;
+        }
+        return Some(u64::from_le_bytes(h[16..24].try_into().ok()?));
+    }
+    if &h[..8] != b"KLNTRL02" {
+        return None;
+    }
+    if u64::from_le_bytes(h[16..24].try_into().ok()?) != tj_fnv64(&h[..16]) {
+        return None;
+    }
+    Some(u64::from_le_bytes(h[8..16].try_into().ok()?))
+}
+
+/// Snapshots active `kiln/data/kiln.build/transient/<world>.bin/.log` files under `server` and checks that no
+/// `.bin`/`.log` pair has `log_gen > bin_gen`. Callers wrapping `tar` compare before/after snapshots to catch
+/// concurrent transient compaction that `tar` itself does not detect when files are replaced atomically.
+pub fn snapshot_transient_files(server: &Path) -> Result<Vec<(String, u64, String)>> {
+    let dir = server.join("kiln/data/kiln.build/transient");
+    let rd = match std::fs::read_dir(&dir) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
+    };
+    let mut out = Vec::new();
+    let mut pairs: std::collections::BTreeMap<String, (Option<PathBuf>, Option<PathBuf>)> = std::collections::BTreeMap::new();
+    for entry in rd.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let low = name.to_ascii_lowercase();
+        let (stem, is_bin) = if let Some(s) = low.strip_suffix(".bin") {
+            (s.to_string(), true)
+        } else if let Some(s) = low.strip_suffix(".log") {
+            (s.to_string(), false)
+        } else {
+            continue;
+        };
+        let path = entry.path();
+        if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && !crate::quick::import_is_link(&m)) {
+            continue;
+        }
+        let (sha, size) = hash::sha256_file(&path)?;
+        out.push((name, size, sha));
+        let slot = pairs.entry(stem).or_default();
+        if is_bin { slot.0 = Some(path); } else { slot.1 = Some(path); }
+    }
+    for (stem, (bin, log)) in pairs {
+        if let (Some(b), Some(l)) = (bin, log)
+            && let (Some(bg), Some(lg)) = (
+                read_transient_generation(&b, true),
+                read_transient_generation(&l, false),
+            )
+            && lg > bg
+        {
+            return Err(Error::new(
+                ErrorCode::HashMismatch,
+                format!("{stem} has an inconsistent transient journal pair (snapshot generation {bg}, log generation {lg})"),
+            ));
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
 /// Ensures every copied `kiln-transient` `.bin`/`.log` pair still matches the live disk after both were copied
-/// (guards against a concurrent compaction leaving a `.bin` from generation G next to a `.log` from generation G+1).
+/// and has consistent generation headers (`bin_gen >= log_gen`).
 pub(super) fn verify_transient_pairs(copied: &[(String, String, PathBuf, u64, String)]) -> Result<()> {
     let mut transient_seen: std::collections::BTreeMap<(PathBuf, String), std::collections::BTreeMap<String, (PathBuf, u64, String)>> =
         std::collections::BTreeMap::new();
@@ -1074,17 +1205,34 @@ pub(super) fn verify_transient_pairs(copied: &[(String, String, PathBuf, u64, St
                 ));
             }
         }
-        // If only one of .bin/.log was copied, make sure its companion did not appear mid-copy.
+        if let (Some((bin_src, _, _)), Some((log_src, _, _))) = (parts.get("bin"), parts.get("log"))
+            && let (Some(bin_gen), Some(log_gen)) = (
+                read_transient_generation(bin_src, true),
+                read_transient_generation(log_src, false),
+            )
+            && log_gen > bin_gen
+        {
+            return Err(Error::new(
+                ErrorCode::HashMismatch,
+                format!("{stem} has an inconsistent transient journal pair (snapshot generation {bin_gen}, log generation {log_gen})"),
+            ));
+        }
+        // If only one of .bin/.log was copied, scan the folder case-insensitively to make sure its companion
+        // did not appear mid-copy (including uppercase companions on case-sensitive Linux/Proton filesystems).
         for missing_ext in ["bin", "log"] {
             if parts.contains_key(missing_ext) {
                 continue;
             }
-            let companion = parent.join(format!("{stem}.{missing_ext}"));
-            if std::fs::symlink_metadata(&companion).is_ok() {
-                return Err(Error::new(
-                    ErrorCode::HashMismatch,
-                    format!("{} appeared while copying the transient journal pair", companion.display()),
-                ));
+            let want = format!("{stem}.{missing_ext}");
+            if let Ok(rd) = std::fs::read_dir(&parent) {
+                for entry in rd.flatten() {
+                    if entry.file_name().to_string_lossy().eq_ignore_ascii_case(&want) {
+                        return Err(Error::new(
+                            ErrorCode::HashMismatch,
+                            format!("{} appeared while copying the transient journal pair", entry.path().display()),
+                        ));
+                    }
+                }
             }
         }
     }
@@ -1191,6 +1339,10 @@ fn restore_in(store: &Store<'_>, saves: &[SaveDir], backup_id: &str) -> Result<R
         backup_relative(&e.dir)?;
         if e.dir.contains('/') { return Err(Error::new(ErrorCode::Schema, "bad backup folder label")); }
         let src = restore_path(&dir, &format!("{}/{}", e.dir, e.rel))?;
+        let src_md = std::fs::symlink_metadata(&src)?;
+        if !src_md.is_file() || crate::quick::import_is_link(&src_md) {
+            return Err(Error::new(ErrorCode::Refused, format!("backup {backup_id}: {}/{} is not a regular file", e.dir, e.rel)));
+        }
         let target = if let (Some(rel), Some(game)) = (kiln_restore_folder(&e.dir), store.kiln_root) {
             let folder = restore_path(game, rel)?;
             if !before_dirs.iter().any(|d| d.label == e.dir) {
@@ -1218,6 +1370,10 @@ fn restore_in(store: &Store<'_>, saves: &[SaveDir], backup_id: &str) -> Result<R
                     return Err(Error::new(ErrorCode::Schema, format!("bad world file entry {}/{}", e.dir, e.rel)));
                 }
                 let src = restore_path(&dir, &format!("{}/{}", e.dir, e.rel))?;
+                let src_md = std::fs::symlink_metadata(&src)?;
+                if !src_md.is_file() || crate::quick::import_is_link(&src_md) {
+                    return Err(Error::new(ErrorCode::Refused, format!("backup {backup_id}: {}/{} is not a regular file", e.dir, e.rel)));
+                }
                 let folder = world_file_dir(store.kiln_root, saves, &e.dir)?
                     .ok_or_else(|| Error::new(ErrorCode::Refused, format!("backup folder {} has no current Kiln data folder", e.dir)))?;
                 let target = restore_path(&folder, &e.rel)?;
@@ -1242,11 +1398,11 @@ fn restore_in(store: &Store<'_>, saves: &[SaveDir], backup_id: &str) -> Result<R
         None => has_any_world_entry(&m.entries),
     };
     let before = backup_into(store, &before_dirs, BackupReason::Restore, Some(&format!("before restoring {backup_id}")), None, None)?;
-    restore_files_with_aside(&plan, &asides)
+    let world_files_aside = restore_files_with_aside(&plan, &asides)
         .map_err(|e| Error::new(e.code, format!("{}; pre-restore backup: {}", e.message, before.id)))?;
     // The restore has committed. A pruning failure must not report that restoring the files failed.
     let _ = prune_in(store, Some(&before.id));
-    Ok(RestoreOutcome { before, world_files_omitted })
+    Ok(RestoreOutcome { before, world_files_omitted, world_files_aside })
 }
 
 pub(super) struct RestoreInstall {
@@ -1299,7 +1455,48 @@ fn choose_aside_path(target: &Path, stamp_str: &str, reserved: &mut std::collect
     Err(Error::new(ErrorCode::Conflict, "too many set-aside world files in one second"))
 }
 
-/// Stage and verify the whole restore first, then retain originals by rename until every replacement succeeded.
+/// Preserves `target` at `backup` without unlinking or renaming `target` (so `target` stays intact through a power cut
+/// until replaced atomically). Uses a same-filesystem hard link first and falls back to a flushed verified copy.
+pub(super) fn preserve_original(target: &Path, backup: &Path) -> Result<()> {
+    if std::fs::hard_link(target, backup).is_ok() {
+        return Ok(());
+    }
+    let (want_sha, want_size) = hash::sha256_file(target)?;
+    let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(backup)?;
+    let write_res = (|| -> Result<()> {
+        std::io::copy(&mut std::fs::File::open(target)?, &mut out)?;
+        out.sync_all()?;
+        Ok(())
+    })();
+    drop(out);
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(backup);
+        return Err(e);
+    }
+    let (got_sha, got_size) = hash::sha256_file(backup)?;
+    if got_size != want_size || got_sha != want_sha {
+        let _ = std::fs::remove_file(backup);
+        return Err(Error::new(ErrorCode::HashMismatch, "backup of replaced save file changed while copying"));
+    }
+    Ok(())
+}
+
+/// Removes leftover `.kiln-restore-*.kiln-tmp` staging files in `dir` after a committed restore (never touches
+/// `<name>.before-restore-*` set-aside files).
+fn cleanup_restore_temps(dir: &Path) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with(".kiln-restore-") && name.ends_with(".kiln-tmp") {
+            let p = e.path();
+            if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_file() && !crate::quick::import_is_link(&m)) {
+                let _ = std::fs::remove_file(&p);
+            }
+        }
+    }
+}
+
+/// Stage and verify the whole restore first, then retain originals until every replacement succeeded.
 /// An ordinary copy/rename failure rolls back all replacements, including files that did not exist before.
 #[cfg(test)]
 pub(super) fn restore_files(plan: &[(PathBuf, PathBuf, String, u64)]) -> Result<()> {
@@ -1313,23 +1510,27 @@ pub(super) fn restore_files(plan: &[(PathBuf, PathBuf, String, u64)]) -> Result<
             keep_aside: false,
         })
         .collect();
-    restore_files_with_aside(&installs, &[])
+    restore_files_with_aside(&installs, &[]).map(|_| ())
 }
 
 /// All-or-nothing atomic restore for both regular save entries and per-world files (`kiln-transient`, `kiln-spawn`).
 ///
 /// Order of operations:
-/// 0. Stage, flush and SHA-256 verify every incoming file into `.kiln-restore-*.kiln-tmp`, and pre-check every
-///    live world file to set aside (assigning unique `<name>.before-restore-<stamp>` names without touching live files).
+/// 0. Validate every target (no symlinks/junctions/dirs), stage, flush and SHA-256 verify every incoming file into
+///    `.kiln-restore-*.kiln-tmp`, and pre-check every live world file to set aside (assigning unique
+///    `<name>.before-restore-<stamp>` names without touching live files).
 /// 1. Move all present live world files (both `asides` and existing targets of `keep_aside` installs) to their
-///    `<name>.before-restore-<stamp>` paths and flush their folders. Nothing of a newer world's transient journal or
-///    spawn list remains in an active path once Phase 2 begins, and no live world file is ever deleted.
-/// 2. Replace all regular entries (`keep_aside == false`), retaining originals in `.original.kiln-tmp`.
-/// 3. Move staged world files (`keep_aside == true`) into place and flush all touched folders.
-/// 4. Remove temporary `.original.kiln-tmp` files ONLY; `<name>.before-restore-<stamp>` files stay permanently.
+///    `<name>.before-restore-<stamp>` paths via no-replace rename and flush their folders. Nothing of a newer world's
+///    transient journal or spawn list remains in an active path once Phase 2 begins, and no live world file is ever deleted.
+/// 2. Replace all regular entries (`keep_aside == false`): preserve each existing file via hardlink/copy into
+///    `.original.kiln-tmp` without removing the live file, then atomically replace the live path in one rename (zero
+///    missing-file window on power cut or rollback).
+/// 3. Move staged world files (`keep_aside == true`) into place via no-replace rename and flush all touched folders.
+/// 4. Remove temporary `.kiln-restore-*.kiln-tmp` files ONLY; `<name>.before-restore-<stamp>` files stay permanently.
 ///
+/// Returns the sorted host paths of live world files moved aside in Phase 1.
 /// Any error rolls back Phase 3 -> Phase 2 -> Phase 1 in reverse order and cleans up staged files and new directories.
-pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[PathBuf]) -> Result<()> {
+pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[PathBuf]) -> Result<Vec<String>> {
     let tag = hash::hex(&crate::util::random_bytes::<16>()?);
     let aside_stamp = stamp(SystemTime::now());
     let mut files: Vec<RestoreFile> = Vec::new();
@@ -1339,7 +1540,7 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
     let mut reserved_asides: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
 
     let run = (|| -> Result<()> {
-        // Phase 0: stage + flush + verify ALL incoming files before touching any live file.
+        // Phase 0: validate targets and stage + flush + verify ALL incoming files before touching any live file.
         for (i, item) in installs.iter().enumerate() {
             let parent = item.target.parent().ok_or_else(|| Error::invalid("restore target has no parent"))?;
             let mut missing = Vec::new();
@@ -1360,7 +1561,16 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
                     Err(e) => return Err(e.into()),
                 }
             } else {
-                parent.join(format!(".kiln-restore-{tag}-{i}.original.kiln-tmp"))
+                match std::fs::symlink_metadata(&item.target) {
+                    Ok(m) if m.is_file() && !crate::quick::import_is_link(&m) => {
+                        parent.join(format!(".kiln-restore-{tag}-{i}.original.kiln-tmp"))
+                    }
+                    Ok(_) => return Err(Error::new(ErrorCode::Refused, "restore target is not a regular file")),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        parent.join(format!(".kiln-restore-{tag}-{i}.original.kiln-tmp"))
+                    }
+                    Err(e) => return Err(e.into()),
+                }
             };
             let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(&staged)?;
             files.push(RestoreFile {
@@ -1405,7 +1615,7 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
                 tests::check_fault(tests::RestoreStep::AsideMove(aside_step))?;
                 aside_step += 1;
             }
-            std::fs::rename(&a.target, &a.aside)?;
+            crate::util::rename_no_replace_new(&a.target, &a.aside)?;
             a.moved = true;
             if let Some(p) = a.target.parent() { touched_parents.insert(p.to_path_buf()); }
         }
@@ -1415,7 +1625,7 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
                 tests::check_fault(tests::RestoreStep::AsideMove(aside_step))?;
                 aside_step += 1;
             }
-            std::fs::rename(&f.target, &f.original)?;
+            crate::util::rename_no_replace_new(&f.target, &f.original)?;
             f.moved = true;
             if let Some(p) = f.target.parent() { touched_parents.insert(p.to_path_buf()); }
         }
@@ -1423,7 +1633,7 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
             let _ = crate::durable::flush_dir(p);
         }
 
-        // Phase 2: replace all regular entries (keep_aside == false).
+        // Phase 2: replace all regular entries (keep_aside == false) with zero missing-file window.
         #[cfg(test)]
         let mut entry_step = 0usize;
         for f in files.iter_mut().filter(|f| !f.keep_aside) {
@@ -1435,7 +1645,7 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
             tests::check_fault(tests::RestoreStep::EntryMoveOrig(entry_step))?;
             match std::fs::symlink_metadata(&f.target) {
                 Ok(m) if m.is_file() && !crate::quick::import_is_link(&m) => {
-                    std::fs::rename(&f.target, &f.original)?;
+                    preserve_original(&f.target, &f.original)?;
                     f.moved = true;
                 }
                 Ok(_) => return Err(Error::new(ErrorCode::Refused, "restore target is not a regular file")),
@@ -1444,7 +1654,7 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
             }
             #[cfg(test)]
             tests::check_fault(tests::RestoreStep::EntryInstall(entry_step))?;
-            std::fs::rename(&f.staged, &f.target)?;
+            crate::util::rename_replace_new(&f.staged, &f.target)?;
             f.installed = true;
             if let Some(p) = f.target.parent() { touched_parents.insert(p.to_path_buf()); }
             #[cfg(test)]
@@ -1459,12 +1669,13 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
         for f in files.iter_mut().filter(|f| f.keep_aside) {
             #[cfg(test)]
             tests::check_fault(tests::RestoreStep::WorldFileInstall(wf_step))?;
-            match std::fs::symlink_metadata(&f.target) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Ok(_) => return Err(Error::new(ErrorCode::Conflict, "world file appeared while restoring")),
-                Err(e) => return Err(e.into()),
-            }
-            std::fs::rename(&f.staged, &f.target)?;
+            crate::util::rename_no_replace_new(&f.staged, &f.target).map_err(|e| {
+                if e.code == ErrorCode::Conflict {
+                    Error::new(ErrorCode::Conflict, "world file appeared while restoring")
+                } else {
+                    e
+                }
+            })?;
             f.installed = true;
             if let Some(p) = f.target.parent() { touched_parents.insert(p.to_path_buf()); }
             #[cfg(test)]
@@ -1483,36 +1694,43 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
     })();
 
     #[cfg(test)]
-    if run.as_ref().is_err_and(tests::is_power_cut) {
+    if let Err(e) = &run
+        && tests::is_power_cut(e)
+    {
         // Hard power cut simulation: leave exact mid-flight filesystem state without rollback or cleanup.
-        return run;
+        return Err(run.unwrap_err());
     }
 
-    let mut rollback_error = None;
+    let mut rollback_error: Option<String> = None;
     if run.is_err() {
         // Reverse Phase 3: remove newly installed worldFiles (originals stay in f.original until Phase 1 rollback).
         for f in files.iter().rev().filter(|f| f.keep_aside) {
             if f.installed
                 && let Err(e) = std::fs::remove_file(&f.target)
             {
-                rollback_error = Some(e);
+                rollback_error = Some(e.to_string());
             }
         }
-        // Reverse Phase 2: restore regular entries.
+        // Reverse Phase 2: restore regular entries atomically without ever removing the live file first.
         for f in files.iter().rev().filter(|f| !f.keep_aside) {
-            let undo = if f.moved { std::fs::rename(&f.original, &f.target) }
-                else if f.installed { std::fs::remove_file(&f.target) } else { Ok(()) };
+            let undo = if f.installed && f.moved {
+                crate::util::rename_replace_new(&f.original, &f.target).map_err(|e| e.message)
+            } else if f.installed {
+                std::fs::remove_file(&f.target).map_err(|e| e.to_string())
+            } else {
+                Ok(())
+            };
             if let Err(e) = undo { rollback_error = Some(e); }
         }
         // Reverse Phase 1: move all set-aside worldFiles back to their live paths.
         for f in files.iter().rev().filter(|f| f.keep_aside && f.moved) {
-            if let Err(e) = std::fs::rename(&f.original, &f.target) {
-                rollback_error = Some(e);
+            if let Err(e) = crate::util::rename_no_replace_new(&f.original, &f.target) {
+                rollback_error = Some(e.message);
             }
         }
         for a in aside_ops.iter().rev().filter(|a| a.moved) {
-            if let Err(e) = std::fs::rename(&a.aside, &a.target) {
-                rollback_error = Some(e);
+            if let Err(e) = crate::util::rename_no_replace_new(&a.aside, &a.target) {
+                rollback_error = Some(e.message);
             }
         }
         for p in &touched_parents {
@@ -1521,9 +1739,15 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
     }
     for f in &files {
         let _ = std::fs::remove_file(&f.staged);
-        // On success, remove only regular entries' temporary `.original.kiln-tmp`; NEVER delete keep_aside copies.
-        if run.is_ok() && !f.keep_aside {
+        // Remove temporary `.original.kiln-tmp` for regular entries (on success, or on rollback where it wasn't consumed);
+        // NEVER delete `keep_aside` (`*.before-restore-*`) copies.
+        if !f.keep_aside {
             let _ = std::fs::remove_file(&f.original);
+        }
+    }
+    if run.is_ok() {
+        for p in &touched_parents {
+            cleanup_restore_temps(p);
         }
     }
     if run.is_err() && rollback_error.is_none() {
@@ -1532,7 +1756,20 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
     if let Some(e) = rollback_error {
         return Err(Error::new(ErrorCode::Io, format!("restore failed and rollback needs recovery: {e}")));
     }
-    run
+    run?;
+    let mut moved_asides: Vec<String> = aside_ops
+        .iter()
+        .filter(|a| a.moved)
+        .map(|a| a.aside.display().to_string())
+        .chain(
+            files
+                .iter()
+                .filter(|f| f.keep_aside && f.moved)
+                .map(|f| f.original.display().to_string()),
+        )
+        .collect();
+    moved_asides.sort();
+    Ok(moved_asides)
 }
 
 /// Refuses (GameRunning) while the game runs; backs up the current saves and Kiln's world records first (reason restore).

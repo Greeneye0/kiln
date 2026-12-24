@@ -8,12 +8,12 @@
 //! If a crash or interruption occurs mid-swap, recovery runs on the next launcher start or save/profile call and
 //! restores a consistent save set with zero data loss.
 
-use super::archive::is_managed_save_file;
+use super::archive::{ArchiveKind, SlotFormat, classify_save_file, is_managed_save_file, read_sv2c_guid};
 use super::{
     BackupReason, CHARACTER_ITEMS, SaveDir, WORLD_FILE_SPAWN, WORLD_FILE_TRANSIENT, active_profile, backup_into,
     backup_lock, backup_relative, client_store, collect_world_files, copy_verified, files_of, kiln_restore_folder,
-    new_build_lock, prune_in, restore_path, rfc3339, verify_transient_pairs, with_kiln_world_dirs, world_file_id,
-    world_file_restore_folder,
+    new_build_lock, normalize_world_id, preserve_original, prune_in, restore_path, rfc3339, verify_transient_pairs,
+    with_kiln_world_dirs, world_file_id, world_file_restore_folder,
 };
 use crate::engine_mods::refuse_symlink_path;
 use crate::game::{GameInstall, GameKind, check_install_id};
@@ -156,6 +156,10 @@ pub struct SetIsolationResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_id: Option<String>,
     pub steam_cloud_warning: bool,
+    /// True when switching to a stash made by an earlier Kiln without `worldFiles` left matching live
+    /// `kiln.build/transient` and `spawn` files as they were.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub world_files_omitted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -399,7 +403,7 @@ fn verify_set_dir(dir: &Path) -> Result<SaveSetManifest> {
         let p = restore_path(dir, &format!("{}/{}", e.dir, e.rel))?;
         refuse_symlink_path(dir, &p)?;
         let md = std::fs::symlink_metadata(&p)?;
-        if !md.file_type().is_file() {
+        if !md.file_type().is_file() || crate::quick::import_is_link(&md) {
             return Err(Error::new(ErrorCode::Refused, format!("stashed entry is not a regular file: {}", e.rel)));
         }
         let (got_sha, got_size) = hash::sha256_file(&p)?;
@@ -409,6 +413,12 @@ fn verify_set_dir(dir: &Path) -> Result<SaveSetManifest> {
                 format!("stashed save set entry {}/{} is damaged", e.dir, e.rel),
             ));
         }
+    }
+    if m.world_files.is_none() && m.world_files_sha256.is_some() {
+        return Err(Error::new(
+            ErrorCode::Schema,
+            format!("stashed save set at {} has worldFilesSha256 without worldFiles", dir.display()),
+        ));
     }
     if let Some(wf) = &m.world_files {
         let want_wf = m.world_files_sha256.as_deref().ok_or_else(|| {
@@ -424,6 +434,7 @@ fn verify_set_dir(dir: &Path) -> Result<SaveSetManifest> {
                 format!("stashed save set at {} failed worldFiles checksum", dir.display()),
             ));
         }
+        let mut seen_wf = BTreeSet::new();
         for e in wf {
             backup_relative(&e.dir)?;
             backup_relative(&e.rel)?;
@@ -433,10 +444,16 @@ fn verify_set_dir(dir: &Path) -> Result<SaveSetManifest> {
                     format!("unmanaged world file entry in save set: {}/{}", e.dir, e.rel),
                 ));
             }
+            if !seen_wf.insert((e.dir.clone(), e.rel.to_ascii_lowercase())) {
+                return Err(Error::new(
+                    ErrorCode::Schema,
+                    format!("stashed save set has duplicate world file {}/{}", e.dir, e.rel),
+                ));
+            }
             let p = restore_path(dir, &format!("{}/{}", e.dir, e.rel))?;
             refuse_symlink_path(dir, &p)?;
             let md = std::fs::symlink_metadata(&p)?;
-            if !md.file_type().is_file() {
+            if !md.file_type().is_file() || crate::quick::import_is_link(&md) {
                 return Err(Error::new(ErrorCode::Refused, format!("stashed world file is not a regular file: {}", e.rel)));
             }
             let (got_sha, got_size) = hash::sha256_file(&p)?;
@@ -637,7 +654,11 @@ fn cleanup_swap_temps(install: &GameInstall, saves: &[SaveDir]) {
         let Ok(rd) = std::fs::read_dir(dir) else { return };
         for e in rd.flatten() {
             let p = e.path();
-            let Ok(ft) = std::fs::symlink_metadata(&p).map(|m| m.file_type()) else { continue };
+            let Ok(md) = std::fs::symlink_metadata(&p) else { continue };
+            if crate::quick::import_is_link(&md) {
+                continue;
+            }
+            let ft = md.file_type();
             let name = e.file_name().to_string_lossy().into_owned();
             if ft.is_file() && name.starts_with(".kiln-swap-") && name.ends_with(".kiln-tmp") {
                 let _ = std::fs::remove_file(&p);
@@ -650,10 +671,63 @@ fn cleanup_swap_temps(install: &GameInstall, saves: &[SaveDir]) {
         sweep(&d.path, d.recursive);
     }
     for label in [WORLD_FILE_TRANSIENT, WORLD_FILE_SPAWN] {
-        if let Some(rel) = world_file_restore_folder(label) {
-            sweep(&install.path.join(rel), false);
+        if let Some(rel) = world_file_restore_folder(label)
+            && let Ok(dir) = restore_path(&install.path, rel)
+        {
+            sweep(&dir, false);
         }
     }
+}
+
+/// Extracts normalized world IDs present in an older stash (`world_files: None`). Returns `(ids, has_unknown_world)`,
+/// where `has_unknown_world` is true if any world save entry's ID could not be determined (caller keeps all live files).
+fn worlds_in_set(stash: &Path, entries: &[SaveSetEntry]) -> (BTreeSet<String>, bool) {
+    let mut ids = BTreeSet::new();
+    let mut has_unknown = false;
+    for e in entries {
+        match e.dir.as_str() {
+            "kiln-worlds" | "kiln-terrain" => {
+                if let Some(first) = e.rel.split('/').next()
+                    && let Some(id) = normalize_world_id(first)
+                {
+                    ids.insert(id);
+                }
+            }
+            "kiln-worldtables" | "kiln-build-regions" => {
+                if let Some(stem) = e.rel.strip_suffix(".json").or_else(|| e.rel.strip_suffix(".JSON"))
+                    && let Some(id) = normalize_world_id(stem)
+                {
+                    ids.insert(id);
+                }
+            }
+            dir if !dir.starts_with("kiln-") => {
+                let basename = e.rel.rsplit('/').next().unwrap_or(&e.rel);
+                if let Some(ident) = classify_save_file(basename)
+                    && ident.kind == ArchiveKind::World
+                {
+                    let mut found = false;
+                    if ident.format == SlotFormat::LegacyHex
+                        && let Some(id) = normalize_world_id(&ident.slot_key)
+                    {
+                        ids.insert(id);
+                        found = true;
+                    }
+                    if let Ok(src) = restore_path(stash, &format!("{}/{}", e.dir, e.rel))
+                        && let Some(guid) = read_sv2c_guid(&src)
+                        && let Some(id) = normalize_world_id(&guid)
+                    {
+                        ids.insert(id);
+                        found = true;
+                    }
+                    if !found {
+                        has_unknown = true;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    (ids, has_unknown)
 }
 
 fn prune_empty_subdirs(root: &Path) {
@@ -762,6 +836,19 @@ fn apply_set_to_live(
                 to_remove.push(abs);
             }
         }
+    } else if let (Some(stash), Some(m)) = (to_stash_dir, to_manifest) {
+        // Older 33.x stash without `worldFiles`: keep live worldFiles that belong to worlds in the incoming stash
+        // (never losing them), while removing unrelated outgoing worlds' files (already safely stashed in `from_stash`)
+        // so they do not leak into this profile on the next swap.
+        let (keep_worlds, has_unknown) = worlds_in_set(stash, &m.entries);
+        if !has_unknown {
+            for (wf_label, wf_name, abs) in collect_world_files(Some(&install.path), &[], None, true)? {
+                let belongs = world_file_id(&wf_label, &wf_name).is_some_and(|wid| keep_worlds.contains(&wid));
+                if !belongs && !target_keys.contains(&path_key(&abs)) {
+                    to_remove.push(abs);
+                }
+            }
+        }
     }
 
     let tag = hash::hex(&crate::util::random_bytes::<12>()?);
@@ -817,8 +904,8 @@ fn apply_set_to_live(
             let parent = target.parent().ok_or_else(|| Error::invalid("live file has no parent"))?;
             let backup = parent.join(format!(".kiln-swap-{tag}-rm-{i}.kiln-tmp"));
             removed_files.push(RemovedLiveFile { target: target.clone(), backup: backup.clone(), moved: false });
-            if std::fs::symlink_metadata(target).is_ok_and(|m| m.is_file()) {
-                std::fs::rename(target, &backup)?;
+            if std::fs::symlink_metadata(target).is_ok_and(|m| m.is_file() && !crate::quick::import_is_link(&m)) {
+                crate::util::rename_no_replace_new(target, &backup)?;
                 removed_files.last_mut().unwrap().moved = true;
                 touched_parents.insert(parent.to_path_buf());
             }
@@ -830,7 +917,7 @@ fn apply_set_to_live(
             return Err(Error::new(ErrorCode::Io, "SIMULATED_MID_SWAP_CRASH"));
         }
 
-        // 3. Rename incoming staged files into place.
+        // 3. Rename incoming staged files into place with zero missing-file window.
         for (_i, f) in staged_files.iter_mut().enumerate() {
             #[cfg(test)]
             super::tests::check_fault(super::tests::RestoreStep::EntryMoveOrig(_i))?;
@@ -838,8 +925,8 @@ fn apply_set_to_live(
                 touched_parents.insert(p.to_path_buf());
             }
             match std::fs::symlink_metadata(&f.target) {
-                Ok(m) if m.is_file() => {
-                    std::fs::rename(&f.target, &f.original)?;
+                Ok(m) if m.is_file() && !crate::quick::import_is_link(&m) => {
+                    preserve_original(&f.target, &f.original)?;
                     f.moved = true;
                 }
                 Ok(_) => return Err(Error::new(ErrorCode::Refused, "swap target is not a regular file")),
@@ -848,7 +935,7 @@ fn apply_set_to_live(
             }
             #[cfg(test)]
             super::tests::check_fault(super::tests::RestoreStep::EntryInstall(_i))?;
-            std::fs::rename(&f.staged, &f.target)?;
+            crate::util::rename_replace_new(&f.staged, &f.target)?;
             f.installed = true;
         }
         Ok(())
@@ -860,13 +947,13 @@ fn apply_set_to_live(
         return run;
     }
 
-    let mut rollback_err = None;
+    let mut rollback_err: Option<String> = None;
     if run.is_err() {
         for f in staged_files.iter().rev() {
-            let undo = if f.moved {
-                std::fs::rename(&f.original, &f.target)
+            let undo = if f.installed && f.moved {
+                crate::util::rename_replace_new(&f.original, &f.target).map_err(|e| e.message)
             } else if f.installed {
-                std::fs::remove_file(&f.target)
+                std::fs::remove_file(&f.target).map_err(|e| e.to_string())
             } else {
                 Ok(())
             };
@@ -876,18 +963,16 @@ fn apply_set_to_live(
         }
         for r in removed_files.iter().rev() {
             if r.moved
-                && let Err(e) = std::fs::rename(&r.backup, &r.target)
+                && let Err(e) = crate::util::rename_no_replace_new(&r.backup, &r.target)
             {
-                rollback_err = Some(e);
+                rollback_err = Some(e.message);
             }
         }
     }
 
     for f in &staged_files {
         let _ = std::fs::remove_file(&f.staged);
-        if run.is_ok() {
-            let _ = std::fs::remove_file(&f.original);
-        }
+        let _ = std::fs::remove_file(&f.original);
     }
     if run.is_ok() {
         for r in &removed_files {
@@ -1516,6 +1601,7 @@ pub fn set_profile_isolation_in(
     let mut backup_id = None;
     let mut live_modified = false;
     let mut has_steam_cloud = false;
+    let mut world_files_omitted = false;
 
     let client_install = install.filter(|(i, _)| i.kind == GameKind::Client);
     if isolated && seed_mode == Some(SeedMode::CopyCurrent) && client_install.is_none() {
@@ -1586,6 +1672,7 @@ pub fn set_profile_isolation_in(
                             backup_id = rep.backup_id;
                             live_modified |= rep.swapped;
                             has_steam_cloud |= rep.steam_cloud_warning;
+                            world_files_omitted |= rep.world_files_omitted;
                         }
                         SeedMode::KeepExisting => {
                             if p_stash.join(SET_JSON).is_file() {
@@ -1597,6 +1684,7 @@ pub fn set_profile_isolation_in(
                             backup_id = rep.backup_id;
                             live_modified |= rep.swapped;
                             has_steam_cloud |= rep.steam_cloud_warning;
+                            world_files_omitted |= rep.world_files_omitted;
                         }
                     }
                 }
@@ -1656,6 +1744,7 @@ pub fn set_profile_isolation_in(
             backup_id = rep.backup_id;
             live_modified |= rep.swapped;
             has_steam_cloud |= rep.steam_cloud_warning;
+            world_files_omitted |= rep.world_files_omitted;
         }
     }
 
@@ -1676,6 +1765,7 @@ pub fn set_profile_isolation_in(
                 }
                 live_modified |= rep.swapped;
                 has_steam_cloud |= rep.steam_cloud_warning;
+                world_files_omitted |= rep.world_files_omitted;
             }
         }
         for e in std::fs::read_dir(dirs.installs()).into_iter().flatten().flatten() {
@@ -1719,6 +1809,7 @@ pub fn set_profile_isolation_in(
         status,
         backup_id,
         steam_cloud_warning: live_modified && has_steam_cloud,
+        world_files_omitted,
     })
 }
 

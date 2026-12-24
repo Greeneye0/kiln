@@ -6,9 +6,9 @@
 use super::{
     BackupReason, CHARACTER_ITEMS, RestoreInstall, SaveDir, WORLD_FILE_SPAWN, WORLD_FILE_TRANSIENT, active_profile,
     backup_into, backup_lock, backup_relative, client_store, collect_world_files, copy_verified, files_of,
-    kiln_restore_folder, new_build_lock, normalize_world_id, path_key, prune_in, restore_files_with_aside,
-    restore_path, rfc3339, stamp, verify_transient_pairs, with_kiln_world_dirs, world_file_id,
-    world_file_restore_folder,
+    kiln_restore_folder, new_build_lock, normalize_world_id, path_key, prune_in, remove_stale_partials,
+    restore_files_with_aside, restore_path, rfc3339, stamp, verify_transient_pairs, with_kiln_world_dirs,
+    world_file_id, world_file_restore_folder,
 };
 use crate::game::{GameInstall, GameKind};
 use crate::hash;
@@ -182,6 +182,9 @@ pub struct RestoreArchiveResult {
     /// `kiln.build/transient` and `spawn` files were left as they are.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub world_files_omitted: bool,
+    /// Host paths of live world files moved aside as `<name>.before-restore-<stamp>` during this restore.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub world_files_aside: Vec<String>,
 }
 
 // ---- slot identification & SV2C metadata ----
@@ -778,6 +781,7 @@ fn verify_archive_dir(dir: &Path) -> Result<ArchiveManifest> {
     if m.entries.is_empty() {
         return Err(Error::new(ErrorCode::Schema, format!("archive {} contains no files", m.archive.id)));
     }
+    let mut verified_sv2c_worlds: BTreeSet<String> = BTreeSet::new();
     for e in &m.entries {
         backup_relative(&e.dir)?;
         if e.dir.contains('/') {
@@ -800,7 +804,7 @@ fn verify_archive_dir(dir: &Path) -> Result<ArchiveManifest> {
         }
         let p = restore_path(dir, &format!("{}/{}", e.dir, e.rel))?;
         let md = std::fs::symlink_metadata(&p)?;
-        if !md.file_type().is_file() {
+        if !md.file_type().is_file() || crate::quick::import_is_link(&md) {
             return Err(Error::new(ErrorCode::Refused, format!("archive entry is not a regular file: {}", e.rel)));
         }
         let (got_sha, got_size) = hash::sha256_file(&p)?;
@@ -810,8 +814,27 @@ fn verify_archive_dir(dir: &Path) -> Result<ArchiveManifest> {
                 format!("archive {}: {}/{} failed integrity verification", m.archive.id, e.dir, e.rel),
             ));
         }
+        if e.role == "slot"
+            && m.archive.kind == ArchiveKind::World
+            && let Some(guid) = read_sv2c_guid(&p)
+            && let Some(id) = normalize_world_id(&guid)
+        {
+            verified_sv2c_worlds.insert(id);
+        }
+    }
+    if m.world_files.is_none() && m.world_files_sha256.is_some() {
+        return Err(Error::new(
+            ErrorCode::Schema,
+            format!("archive {} has worldFilesSha256 without worldFiles", m.archive.id),
+        ));
     }
     if let Some(wf) = &m.world_files {
+        if m.archive.kind != ArchiveKind::World {
+            return Err(Error::new(
+                ErrorCode::Schema,
+                format!("archive {} is not a world archive and cannot carry worldFiles", m.archive.id),
+            ));
+        }
         let want_wf = m.world_files_sha256.as_deref().ok_or_else(|| {
             Error::new(
                 ErrorCode::Schema,
@@ -825,15 +848,53 @@ fn verify_archive_dir(dir: &Path) -> Result<ArchiveManifest> {
                 format!("archive {} worldFiles checksum mismatch", m.archive.id),
             ));
         }
+        let mut allowed_worlds = BTreeSet::new();
+        if !verified_sv2c_worlds.is_empty() {
+            if let Some(g) = &m.archive.entity_guid
+                && let Some(id) = normalize_world_id(g)
+                && !verified_sv2c_worlds.contains(&id)
+            {
+                return Err(Error::new(
+                    ErrorCode::Schema,
+                    format!("archive {} entityGuid does not match the archived world file", m.archive.id),
+                ));
+            }
+            allowed_worlds.extend(verified_sv2c_worlds);
+        } else if let Some(g) = &m.archive.entity_guid
+            && let Some(id) = normalize_world_id(g)
+        {
+            allowed_worlds.insert(id);
+        }
+        if m.archive.slot_format == SlotFormat::LegacyHex
+            && let Some(id) = normalize_world_id(&m.archive.original_slot)
+        {
+            allowed_worlds.insert(id);
+        }
+        let mut seen_wf = BTreeSet::new();
         for e in wf {
             backup_relative(&e.dir)?;
             backup_relative(&e.rel)?;
-            if e.role != e.dir || world_file_restore_folder(&e.role).is_none() || world_file_id(&e.dir, &e.rel).is_none() {
+            let Some(wid) = world_file_id(&e.dir, &e.rel) else {
                 return Err(Error::new(ErrorCode::Schema, format!("bad archive world file {}/{}", e.dir, e.rel)));
+            };
+            if e.role != e.dir || world_file_restore_folder(&e.role).is_none() {
+                return Err(Error::new(ErrorCode::Schema, format!("bad archive world file {}/{}", e.dir, e.rel)));
+            }
+            if !allowed_worlds.contains(&wid) {
+                return Err(Error::new(
+                    ErrorCode::Schema,
+                    format!("archive {} world file {}/{} does not belong to this world", m.archive.id, e.dir, e.rel),
+                ));
+            }
+            if !seen_wf.insert((e.dir.clone(), e.rel.to_ascii_lowercase())) {
+                return Err(Error::new(
+                    ErrorCode::Schema,
+                    format!("archive {} has duplicate world file {}/{}", m.archive.id, e.dir, e.rel),
+                ));
             }
             let p = restore_path(dir, &format!("{}/{}", e.dir, e.rel))?;
             let md = std::fs::symlink_metadata(&p)?;
-            if !md.file_type().is_file() {
+            if !md.file_type().is_file() || crate::quick::import_is_link(&md) {
                 return Err(Error::new(ErrorCode::Refused, format!("archive world file is not a regular file: {}", e.rel)));
             }
             let (got_sha, got_size) = hash::sha256_file(&p)?;
@@ -919,7 +980,7 @@ pub fn archive_slot_in(
     }
     crate::game::check_install_id(&install.id)?;
     let req_path = Path::new(path);
-    if std::fs::symlink_metadata(req_path).is_ok_and(|m| m.file_type().is_symlink()) {
+    if std::fs::symlink_metadata(req_path).is_ok_and(|m| crate::quick::import_is_link(&m)) {
         return Err(Error::new(ErrorCode::Refused, format!("refusing symlinked save path: {}", req_path.display())));
     }
     let _lock = backup_lock(dirs, install)?;
@@ -938,7 +999,7 @@ pub fn archive_slot_in(
         .ok_or_else(|| Error::not_found(format!("no archivable world or character save at {path}")))?;
 
     // Reject symlinks anywhere along the target save directory or its slot files.
-    if std::fs::symlink_metadata(&group.dir.path)?.file_type().is_symlink() {
+    if crate::quick::import_is_link(&std::fs::symlink_metadata(&group.dir.path)?) {
         return Err(Error::new(ErrorCode::Refused, format!("refusing symlinked save folder: {}", group.dir.path.display())));
     }
     for (_, _, abs, _, _) in &group.files {
@@ -953,16 +1014,10 @@ pub fn archive_slot_in(
         &group.id.slot_key,
         entity_guid.as_deref(),
     )?;
-    let world_file_sources = collect_world_files_for_slot(
-        install,
-        group.id.kind,
-        group.id.format,
-        &group.id.slot_key,
-        entity_guid.as_deref(),
-    )?;
 
     let root = archives_root(dirs, install);
     crate::durable::ensure_dir(&root)?;
+    remove_stale_partials(&root);
     let now = SystemTime::now();
     let id = next_archive_id(&root, now, name);
     let partial = root.join(format!(".{id}.partial"));
@@ -1011,26 +1066,47 @@ pub fn archive_slot_in(
                 sha256,
             });
         }
-        let mut copied_wf = Vec::new();
-        for (_i, (label, rel, abs)) in world_file_sources.iter().enumerate() {
-            backup_relative(label)?;
-            backup_relative(rel)?;
-            #[cfg(test)]
-            super::tests::check_fault(super::tests::RestoreStep::BackupWrite(_i))?;
-            let dst = partial.join(label).join(rel);
-            let (size, sha256) = copy_verified(abs, &dst)?;
-            crate::durable::flush_file(&dst)?;
-            copied_wf.push((label.clone(), rel.clone(), abs.clone(), size, sha256.clone()));
-            world_file_entries.push(ArchiveEntry {
-                role: label.clone(),
-                dir: label.clone(),
-                rel: rel.clone(),
-                source: abs.display().to_string(),
-                size,
-                sha256,
-            });
+        for attempt in 1..=3 {
+            world_file_entries.clear();
+            let world_file_sources = collect_world_files_for_slot(
+                install,
+                group.id.kind,
+                group.id.format,
+                &group.id.slot_key,
+                entity_guid.as_deref(),
+            )?;
+            let mut copied_wf = Vec::new();
+            let wf_res = (|| -> Result<()> {
+                for (_i, (label, rel, abs)) in world_file_sources.iter().enumerate() {
+                    backup_relative(label)?;
+                    backup_relative(rel)?;
+                    #[cfg(test)]
+                    super::tests::check_fault(super::tests::RestoreStep::BackupWrite(_i))?;
+                    let dst = partial.join(label).join(rel);
+                    let (size, sha256) = copy_verified(abs, &dst)?;
+                    crate::durable::flush_file(&dst)?;
+                    copied_wf.push((label.clone(), rel.clone(), abs.clone(), size, sha256.clone()));
+                    world_file_entries.push(ArchiveEntry {
+                        role: label.clone(),
+                        dir: label.clone(),
+                        rel: rel.clone(),
+                        source: abs.display().to_string(),
+                        size,
+                        sha256,
+                    });
+                }
+                verify_transient_pairs(&copied_wf)
+            })();
+            match wf_res {
+                Ok(()) => break,
+                Err(e) if e.code == ErrorCode::HashMismatch && attempt < 3 => {
+                    let _ = std::fs::remove_dir_all(partial.join(WORLD_FILE_TRANSIENT));
+                    let _ = std::fs::remove_dir_all(partial.join(WORLD_FILE_SPAWN));
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                Err(e) => return Err(e),
+            }
         }
-        verify_transient_pairs(&copied_wf)?;
         Ok(())
     })();
 
@@ -1451,7 +1527,7 @@ pub fn restore_archive_in(
     // Verify EVERY archived file before touching any live file.
     let m = verify_archive_dir(&dir)?;
     let target_dir = resolve_target_dir(saves, &m.archive)?;
-    if std::fs::symlink_metadata(&target_dir.path)?.file_type().is_symlink() {
+    if crate::quick::import_is_link(&std::fs::symlink_metadata(&target_dir.path)?) {
         return Err(Error::new(
             ErrorCode::Refused,
             format!("refusing symlinked target save folder: {}", target_dir.path.display()),
@@ -1531,6 +1607,15 @@ pub fn restore_archive_in(
                 {
                     world_ids.insert(id);
                 }
+                for e in &m.entries {
+                    if e.role == "slot"
+                        && let Ok(src) = restore_path(&dir, &format!("{}/{}", e.dir, e.rel))
+                        && let Some(guid) = read_sv2c_guid(&src)
+                        && let Some(id) = normalize_world_id(&guid)
+                    {
+                        world_ids.insert(id);
+                    }
+                }
                 if m.archive.slot_format == SlotFormat::LegacyHex
                     && let Some(id) = normalize_world_id(&chosen_slot)
                 {
@@ -1589,7 +1674,7 @@ pub fn restore_archive_in(
         ));
     }
 
-    restore_files_with_aside(&plan, &asides).map_err(|e| match &backup_id {
+    let world_files_aside = restore_files_with_aside(&plan, &asides).map_err(|e| match &backup_id {
         Some(bid) => Error::new(e.code, format!("{}; pre-restore backup: {bid}", e.message)),
         None => e,
     })?;
@@ -1618,6 +1703,7 @@ pub fn restore_archive_in(
         backup_id,
         steam_cloud_warning: target_dir.steam_id.is_some(),
         world_files_omitted,
+        world_files_aside,
     })
 }
 

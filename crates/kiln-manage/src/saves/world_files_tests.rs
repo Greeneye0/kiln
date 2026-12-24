@@ -251,10 +251,16 @@ fn restore_with_world_files_disk_full_rolls_back_and_power_cut_never_mixes_t0_an
         clear_restore_fault();
         assert!(tests::is_power_cut(&err), "{step:?}: {}", err.message);
 
+        // Invariant C: world0.ksd must NEVER vanish at any power-cut point (always intact T1 or intact T0).
+        let world_bytes = std::fs::read(fx.remote.join("world0.ksd"))
+            .unwrap_or_else(|e| panic!("{step:?}: world0.ksd disappeared after power cut: {e}"));
+        assert!(
+            world_bytes == sv2c_world(WORLD_A_BYTES, b"T1") || world_bytes == sv2c_world(WORLD_A_BYTES, b"T0"),
+            "{step:?}: world0.ksd corrupted after power cut"
+        );
+
         // Invariant A: if world0.ksd is already T0, NO active T1 worldFile may exist at its live path.
-        if let Ok(world_bytes) = std::fs::read(fx.remote.join("world0.ksd"))
-            && world_bytes == sv2c_world(WORLD_A_BYTES, b"T0")
-        {
+        if world_bytes == sv2c_world(WORLD_A_BYTES, b"T0") {
             for (p, t1) in [
                 (fx.transient(&format!("{WORLD_A}.bin")), b"T1-bin".as_slice()),
                 (fx.transient(&format!("{WORLD_A}.log")), b"T1-log".as_slice()),
@@ -506,4 +512,197 @@ fn profile_swap_with_world_files_handles_disk_full_and_power_cut_recovery() {
             assert!(!fx.spawn(&format!("{WORLD_A}.json")).exists());
         }
     }
+}
+
+fn tj_fnv64(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 1469598103934665603;
+    for &b in bytes {
+        h = (h ^ u64::from(b)).wrapping_mul(1099511628211);
+    }
+    h
+}
+
+fn make_tj_snap_bytes(generation: u64) -> Vec<u8> {
+    let mut v = Vec::with_capacity(32);
+    v.extend_from_slice(b"KLNTRJ02");
+    v.extend_from_slice(&2u32.to_le_bytes());
+    v.extend_from_slice(&0u32.to_le_bytes());
+    v.extend_from_slice(&generation.to_le_bytes());
+    let sum = tj_fnv64(&v);
+    v.extend_from_slice(&sum.to_le_bytes());
+    v
+}
+
+fn make_tj_log_bytes(generation: u64) -> Vec<u8> {
+    let mut v = Vec::with_capacity(24);
+    v.extend_from_slice(b"KLNTRL02");
+    v.extend_from_slice(&generation.to_le_bytes());
+    let sum = tj_fnv64(&v);
+    v.extend_from_slice(&sum.to_le_bytes());
+    v
+}
+
+#[test]
+fn verify_transient_pairs_catches_torn_generations_and_uppercase_companion() {
+    let fx = Fx::new("torn-pairs");
+    // 1. Torn header generations: .bin at gen 1, .log at gen 2.
+    let bin = fx.transient(&format!("{WORLD_A}.bin"));
+    let log = fx.transient(&format!("{WORLD_A}.log"));
+    let bin_bytes = make_tj_snap_bytes(1);
+    let log_bytes = make_tj_log_bytes(2);
+    fx.put(&bin, &bin_bytes);
+    fx.put(&log, &log_bytes);
+    let copied = vec![
+        (WORLD_FILE_TRANSIENT.into(), format!("{WORLD_A}.bin"), bin.clone(), bin_bytes.len() as u64, hash::sha256_hex(&bin_bytes)),
+        (WORLD_FILE_TRANSIENT.into(), format!("{WORLD_A}.log"), log.clone(), log_bytes.len() as u64, hash::sha256_hex(&log_bytes)),
+    ];
+    assert!(verify_transient_pairs(&copied).is_err(), "torn .bin(1)/.log(2) must be rejected");
+
+    // 2. Uppercase companion .LOG appearing beside copied uppercase .BIN on case-sensitive FS.
+    let upper = WORLD_B.to_ascii_uppercase();
+    let ubin = fx.transient(&format!("{upper}.BIN"));
+    let ulog = fx.transient(&format!("{upper}.LOG"));
+    let ub = make_tj_snap_bytes(2);
+    let ul = make_tj_log_bytes(2);
+    fx.put(&ubin, &ub);
+    fx.put(&ulog, &ul);
+    let copied_one = vec![
+        (WORLD_FILE_TRANSIENT.into(), format!("{upper}.BIN"), ubin, ub.len() as u64, hash::sha256_hex(&ub)),
+    ];
+    assert!(verify_transient_pairs(&copied_one).is_err(), "uppercase companion .LOG must be detected");
+}
+
+#[test]
+fn archive_rejects_cross_world_and_character_world_files() {
+    let fx = Fx::new("archive-smuggle");
+    fx.put(&fx.remote.join("world0.ksd"), &sv2c_world(WORLD_A_BYTES, b"A-T0"));
+    fx.put(&fx.transient(&format!("{WORLD_A}.bin")), b"A-bin");
+    let slot_path = fx.remote.join("world0.ksd").display().to_string();
+    let res = archive::archive_slot_in(
+        &fx.dirs, &fx.install, &fx.raw_save_dirs(), &slot_path, "World A", None, false, &|| Ok(false),
+    ).unwrap();
+    let adir = archive::archives_root(&fx.dirs, &fx.install).join(&res.archive.id);
+
+    // Tamper archive.json to replace worldFiles with World B's spawn file (with a valid worldFilesSha256).
+    let b_bytes = br#"{"world":"B"}"#;
+    fx.put(&adir.join("kiln-spawn").join(format!("{WORLD_B}.json")), b_bytes);
+    let b_sha = hash::sha256_hex(b_bytes);
+    let b_rel = format!("{WORLD_B}.json");
+    let wf_digest = hash::sha256_hex(
+        format!("kiln-spawn|kiln-spawn|{b_rel}|{}|{b_sha}\n", b_bytes.len()).as_bytes(),
+    );
+    let mut m: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(adir.join("archive.json")).unwrap()).unwrap();
+    m["worldFiles"] = serde_json::json!([{
+        "role": "kiln-spawn",
+        "dir": "kiln-spawn",
+        "rel": b_rel,
+        "source": "x",
+        "size": b_bytes.len(),
+        "sha256": b_sha
+    }]);
+    m["worldFilesSha256"] = serde_json::Value::String(wf_digest);
+    std::fs::write(adir.join("archive.json"), serde_json::to_vec_pretty(&m).unwrap()).unwrap();
+
+    assert!(
+        archive::verify_archive(&fx.dirs, &fx.install, &res.archive.id).is_err(),
+        "world archive carrying another world's worldFiles must be rejected"
+    );
+
+    // Character archive with worldFiles must also be rejected.
+    fx.put(&fx.remote.join("character0.ksd"), &sv2c_world(WORLD_B_BYTES, b"CHAR"));
+    let cres = archive::archive_slot_in(
+        &fx.dirs, &fx.install, &fx.raw_save_dirs(), &fx.remote.join("character0.ksd").display().to_string(),
+        "Char", None, false, &|| Ok(false),
+    ).unwrap();
+    let cdir = archive::archives_root(&fx.dirs, &fx.install).join(&cres.archive.id);
+    let mut cm: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(cdir.join("archive.json")).unwrap()).unwrap();
+    cm["worldFiles"] = serde_json::json!([]);
+    cm["worldFilesSha256"] = serde_json::Value::String(hash::sha256_hex(b""));
+    std::fs::write(cdir.join("archive.json"), serde_json::to_vec_pretty(&cm).unwrap()).unwrap();
+    assert!(
+        archive::verify_archive(&fx.dirs, &fx.install, &cres.archive.id).is_err(),
+        "character archive carrying worldFiles must be rejected"
+    );
+}
+
+#[cfg(feature = "zip")]
+#[test]
+fn transfer_rejects_tampered_or_mismatched_world_files_manifest() {
+    use std::io::Write;
+    let fx = Fx::new("transfer-wf-tamper");
+    let payload = b"T0-bin";
+    let sha = hash::sha256_hex(payload);
+    let arch_path = format!("kiln/data/kiln.build/regions/transient-{WORLD_A}.bin");
+    let rel = format!("transient-{WORLD_A}.bin");
+    let manifest_sha = hash::sha256_hex(
+        format!("kiln-build-regions|kiln-build-regions|{arch_path}|{rel}|{}|{sha}\n", payload.len()).as_bytes(),
+    );
+
+    for (tag, bad_wf) in [
+        ("traversal", serde_json::json!(["../../etc/passwd"])),
+        ("mismatched-empty", serde_json::json!([])),
+    ] {
+        let zp = fx.root.join(format!("bad-{tag}.zip"));
+        let f = std::fs::File::create(&zp).unwrap();
+        let mut w = zip::ZipWriter::new(f);
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        w.start_file(&arch_path, opts).unwrap();
+        w.write_all(payload).unwrap();
+        let m = serde_json::json!({
+            "format": 1,
+            "scope": "kiln-only",
+            "created": "2026-12-24T00:00:00Z",
+            "sourceOs": "linux",
+            "sourcePlatform": "proton",
+            "sourceGameId": "g",
+            "files": 1,
+            "bytes": payload.len(),
+            "manifestSha256": manifest_sha,
+            "entries": [{
+                "category": "kiln-build-regions",
+                "dir": "kiln-build-regions",
+                "archivePath": arch_path,
+                "rel": rel,
+                "size": payload.len(),
+                "sha256": sha
+            }],
+            "worldFiles": bad_wf
+        });
+        w.start_file("kiln-transfer.json", opts).unwrap();
+        w.write_all(m.to_string().as_bytes()).unwrap();
+        w.finish().unwrap();
+
+        assert!(
+            transfer::inspect_transfer_in(&fx.install, &fx.raw_save_dirs(), &zp).is_err(),
+            "transfer with {tag} worldFiles must be rejected"
+        );
+    }
+}
+
+#[test]
+fn profile_swap_to_older_stash_does_not_leak_unrelated_worlds() {
+    let fx = Fx::new("profile-older-no-leak");
+    let shared = profile_saves::SaveOwner::Shared;
+    let p1 = profile_saves::SaveOwner::Profile { profile_id: "p1".into() };
+
+    // Shared has World A + WORLD_A worldFiles; p1 has World B (older 33.x stash without worldFiles).
+    fx.put(&fx.remote.join("world0.ksd"), &sv2c_world(WORLD_A_BYTES, b"SHARED-A"));
+    fx.put(&fx.transient(&format!("{WORLD_A}.bin")), b"A-bin");
+    fx.put(&fx.spawn(&format!("{WORLD_A}.json")), br#"{"w":"a"}"#);
+    profile_saves::sync_for_owner_in(&fx.dirs, &fx.install, &fx.raw_save_dirs(), &p1, &|| Ok(false)).unwrap();
+    fx.put(&fx.remote.join("world0.ksd"), &sv2c_world(WORLD_B_BYTES, b"P1-B"));
+    profile_saves::sync_for_owner_in(&fx.dirs, &fx.install, &fx.raw_save_dirs(), &shared, &|| Ok(false)).unwrap();
+
+    // Strip worldFiles from p1's set.json to simulate a 33.x stash containing only World B.
+    let p1_set = profile_saves::stash_dir(&fx.dirs, &fx.install.id, &p1).join("set.json");
+    let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&p1_set).unwrap()).unwrap();
+    v.as_object_mut().unwrap().remove("worldFiles");
+    v.as_object_mut().unwrap().remove("worldFilesSha256");
+    std::fs::write(&p1_set, serde_json::to_vec_pretty(&v).unwrap()).unwrap();
+
+    let rep = profile_saves::sync_for_owner_in(&fx.dirs, &fx.install, &fx.raw_save_dirs(), &p1, &|| Ok(false)).unwrap();
+    assert!(rep.world_files_omitted);
+    // WORLD_A is NOT in p1; its transient/spawn files must NOT linger live under p1!
+    assert!(!fx.transient(&format!("{WORLD_A}.bin")).exists(), "WORLD_A.bin leaked into p1");
+    assert!(!fx.spawn(&format!("{WORLD_A}.json")).exists(), "WORLD_A.json leaked into p1");
 }

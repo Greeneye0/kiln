@@ -144,6 +144,8 @@ fn backup_and_restore_carry_transient_and_spawn_world_files_and_keep_replaced_as
 
     let out = saves::restore_to_outcome(&fx.dirs, &fx.install, &fx.save_dirs(), &b.id).unwrap();
     assert!(!out.world_files_omitted);
+    assert_eq!(out.world_files_aside.len(), 3, "{:?}", out.world_files_aside);
+    assert!(out.world_files_aside.iter().all(|p| p.contains(".before-restore-")));
     assert_eq!(std::fs::read(fx.remote.join("world0.ksd")).unwrap(), sv2c_world(WORLD_A_BYTES, b"T0"));
     assert_eq!(std::fs::read(fx.transient(&format!("{WORLD_A}.bin"))).unwrap(), b"T0-snap");
     assert_eq!(std::fs::read(fx.transient(&format!("{WORLD_A}.log"))).unwrap(), b"T0-log");
@@ -317,6 +319,7 @@ fn world_archive_carries_remaps_sets_aside_and_handles_older_archives() {
         &fx.dirs, &fx.install, &fx.raw_save_dirs(), &res.archive.id, Some("world0"), true, &|| Ok(false),
     ).unwrap();
     assert!(!r.world_files_omitted);
+    assert_eq!(r.world_files_aside.len(), 2, "{:?}", r.world_files_aside);
     assert_eq!(std::fs::read(fx.transient(&format!("{WORLD_A}.bin"))).unwrap(), b"A-T0-bin");
     assert_eq!(std::fs::read(fx.spawn(&format!("{WORLD_A}.json"))).unwrap(), br#"{"a":0}"#);
     assert_eq!(fx.aside_files(&fx.install.path.join("kiln/data/spawn"), &format!("{WORLD_A}.json")).len(), 1);
@@ -376,6 +379,7 @@ fn save_transfer_carries_sets_aside_and_handles_older_transfers() {
         &fx.dirs, &fx.install, &fx.raw_save_dirs(), &zip_populated, true, &|| Ok(false),
     ).unwrap();
     assert!(!imported.world_files_omitted);
+    assert_eq!(imported.world_files_aside.len(), 2, "{:?}", imported.world_files_aside);
     assert_eq!(std::fs::read(fx.transient(&format!("{WORLD_A}.bin"))).unwrap(), b"T0-bin");
     assert_eq!(std::fs::read(fx.transient(&format!("{WORLD_A}.log"))).unwrap(), b"T0-log");
     assert_eq!(std::fs::read(fx.spawn(&format!("{WORLD_A}.json"))).unwrap(), br#"{"t":0}"#);
@@ -430,15 +434,22 @@ fn profile_saves_isolate_world_files_and_preserve_them_on_older_stashes() {
     assert!(!fx.transient(&format!("{WORLD_B}.bin")).exists());
     assert!(!fx.spawn(&format!("{WORLD_B}.json")).exists());
 
-    // Strip worldFiles from p1's set.json to simulate an older 33.x stash -> swapping to p1 preserves live worldFiles & sets flag.
+    // Strip worldFiles from p1's set.json to simulate an older 33.x stash (which holds World B).
+    // Place World B's live worldFiles alongside Shared's World A (as 33.x left both worlds' files on disk):
+    // swapping to p1 must keep World B's files, remove unrelated World A's files (already stashed in Shared),
+    // and set world_files_omitted.
     let p1_set = saves::profile_saves::stash_dir(&fx.dirs, &fx.install.id, &p1).join("set.json");
     let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&p1_set).unwrap()).unwrap();
     v.as_object_mut().unwrap().remove("worldFiles");
     v.as_object_mut().unwrap().remove("worldFilesSha256");
     std::fs::write(&p1_set, serde_json::to_vec_pretty(&v).unwrap()).unwrap();
+    fx.put(&fx.transient(&format!("{WORLD_B}.bin")), b"P1-33x-bin");
+    fx.put(&fx.spawn(&format!("{WORLD_B}.json")), br#"{"owner":"p1-33x"}"#);
 
     let rep3 = saves::profile_saves::sync_for_owner_in(&fx.dirs, &fx.install, &fx.raw_save_dirs(), &p1, &|| Ok(false)).unwrap();
     assert!(rep3.world_files_omitted);
-    assert_eq!(std::fs::read(fx.transient(&format!("{WORLD_A}.bin"))).unwrap(), b"SHARED-bin");
-    assert_eq!(std::fs::read(fx.spawn(&format!("{WORLD_A}.json"))).unwrap(), br#"{"owner":"shared"}"#);
+    assert_eq!(std::fs::read(fx.transient(&format!("{WORLD_B}.bin"))).unwrap(), b"P1-33x-bin");
+    assert_eq!(std::fs::read(fx.spawn(&format!("{WORLD_B}.json"))).unwrap(), br#"{"owner":"p1-33x"}"#);
+    assert!(!fx.transient(&format!("{WORLD_A}.bin")).exists());
+    assert!(!fx.spawn(&format!("{WORLD_A}.json")).exists());
 }

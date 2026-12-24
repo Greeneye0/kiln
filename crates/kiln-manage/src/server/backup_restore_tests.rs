@@ -964,3 +964,49 @@ fn kiln_saves_restore_notes_omitted_world_files() {
     assert_eq!(s.get("kiln/data/kiln.build/transient/3ad85aea.log"), b"T1 transient");
     assert_eq!(s.get(SPAWNED), b"T1 spawn");
 }
+
+#[test]
+fn tarball_excludes_before_restore_world_files() {
+    let s = Server::new();
+    s.put("kiln/data/kiln.build/transient/3ad85aea.bin", b"live-bin");
+    s.put("kiln/data/kiln.build/transient/3ad85aea.bin.before-restore-20261224T000000Z", b"aside-bin");
+    s.put("kiln/data/spawn/3ad85aea.json", b"live-spawn");
+    s.put("kiln/data/spawn/3ad85aea.json.before-restore-20261224T000000Z", b"aside-spawn");
+    let name = s.backup();
+    let out = crate::hostenv::command("tar")
+        .arg("-tzf")
+        .arg(s.backups().join(&name))
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let listing = String::from_utf8_lossy(&out.stdout);
+    assert!(listing.contains("3ad85aea.bin"), "{listing}");
+    assert!(listing.contains("3ad85aea.json"), "{listing}");
+    assert!(!listing.contains(".before-restore-"), "set-aside files piled into next tarball:\n{listing}");
+}
+
+#[test]
+fn mods_off_restore_reports_where_aside_world_files_are() {
+    let s = Server::new();
+    s.put("kiln/data/kiln.build/transient/3ad85aea.bin", b"T0-bin");
+    s.put("kiln/data/spawn/3ad85aea.json", b"T0-spawn");
+    let dirs = crate::saves::server_backup_dirs(&s.dir, &s.dir.join("savegame"));
+    let made = crate::saves::backup_server_before_start(
+        &s.backups(),
+        mods_off_id(&s.instance),
+        &dirs,
+        WithoutMods::SafeIdle,
+    ).unwrap().unwrap();
+    let name = format!("{MODS_OFF}{}", made.backup.id);
+
+    s.play_on();
+    s.put("kiln/data/kiln.build/transient/3ad85aea.bin", b"T1-bin");
+    s.put("kiln/data/spawn/3ad85aea.json", b"T1-spawn");
+
+    let (r, last) = s.restore(&name);
+    r.unwrap();
+    assert!(
+        last.contains(".before-restore-"),
+        "mods-off restore progress should tell player where aside world files are, got: {last}"
+    );
+}

@@ -252,6 +252,7 @@ pub(super) fn tarball(instance: &ServerInstance, save: &Path, for_reset: bool, p
     let mut args: Vec<std::ffi::OsString> = vec!["-czf".into(), file.clone().into()];
     if !for_reset {
         args.push("--exclude=*.tmp-*".into());
+        args.push("--exclude=*.before-restore-*".into());
     }
     // tar stores a link as the link, so a linked save folder or kiln/data would leave the world out. Links are followed
     // then and only then: every other backup is made as before (a linked `kiln` is only passed through).
@@ -265,9 +266,28 @@ pub(super) fn tarball(instance: &ServerInstance, save: &Path, for_reset: bool, p
     }
     progress.report(None, &format!("tar -czf {}", file.display()));
     for attempt in 1..=3 {
+        let before_tr = if !for_reset { crate::saves::snapshot_transient_files(server).ok() } else { None };
         let out = crate::hostenv::command("tar").args(&args).output().map_err(|e| Error::new(ErrorCode::Io, format!("running tar: {e}")))?;
         match out.status.code() {
             Some(0) => {
+                if !for_reset {
+                    let after_tr = crate::saves::snapshot_transient_files(server);
+                    let consistent = match (before_tr, after_tr) {
+                        (Some(b_snap), Ok(a_snap)) => b_snap == a_snap,
+                        _ => false,
+                    };
+                    if !consistent {
+                        let _ = std::fs::remove_file(&file);
+                        if attempt < 3 {
+                            std::thread::sleep(Duration::from_secs(2));
+                            continue;
+                        }
+                        return Err(Error::new(
+                            ErrorCode::Io,
+                            "transient journal files changed while creating the backup",
+                        ));
+                    }
+                }
                 let md = std::fs::metadata(&file)?;
                 progress.report(Some(1.0), &format!("backup {} ({})", file.display(), crate::util::human_size(md.len())));
                 return Ok(ServerBackup { name: file.file_name().unwrap().to_string_lossy().into(), created: crate::util::now_rfc3339(), bytes: md.len(), source: "kilnctl".into() });
@@ -324,7 +344,11 @@ pub fn restore(instance: &ServerInstance, name: &str, progress: &mut dyn Progres
         };
         let out = crate::saves::restore_server_outcome(&dir, mods_off_id(instance), &crate::saves::server_backup_dirs(&server, &save), id, &stopped)?;
         let note = if out.world_files_omitted { format!(" ({})", crate::saves::WORLD_FILES_OMITTED_NOTE) } else { String::new() };
-        progress.report(Some(1.0), &format!("restored {name}{note}; what it replaced is backed up in {}",
+        let aside = match crate::saves::format_aside_summary(&out.world_files_aside) {
+            Some(where_kept) => format!("; replaced world files were kept aside at {where_kept}"),
+            None => String::new(),
+        };
+        progress.report(Some(1.0), &format!("restored {name}{note}{aside}; what it replaced is backed up in {}",
             crate::saves::server_store_dir(&dir, mods_off_id(instance)).join(&out.before.id).display()));
         return Ok(());
     }
@@ -337,7 +361,11 @@ pub fn restore(instance: &ServerInstance, name: &str, progress: &mut dyn Progres
         };
         let out = crate::saves::restore_server_new_build_outcome(&server, &crate::saves::server_backup_dirs(&server, &save), id, &stopped)?;
         let note = if out.world_files_omitted { format!(" ({})", crate::saves::WORLD_FILES_OMITTED_NOTE) } else { String::new() };
-        progress.report(Some(1.0), &format!("restored {name}{note}; what it replaced is backed up in {}",
+        let aside = match crate::saves::format_aside_summary(&out.world_files_aside) {
+            Some(where_kept) => format!("; replaced world files were kept aside at {where_kept}"),
+            None => String::new(),
+        };
+        progress.report(Some(1.0), &format!("restored {name}{note}{aside}; what it replaced is backed up in {}",
             crate::saves::new_build_dir(&server).join(&out.before.id).display()));
         return Ok(());
     }

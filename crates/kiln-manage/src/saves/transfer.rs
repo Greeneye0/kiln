@@ -270,6 +270,9 @@ pub struct TransferImportResult {
     /// `kiln.build/transient` and `spawn` files were left as they are.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub world_files_omitted: bool,
+    /// Host paths of live world files moved aside as `<name>.before-restore-<stamp>` during this import.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub world_files_aside: Vec<String>,
 }
 
 #[cfg_attr(not(feature = "zip"), allow(dead_code))]
@@ -686,6 +689,8 @@ struct ExportCandidate {
     #[cfg_attr(not(feature = "zip"), allow(dead_code))]
     abs_path: PathBuf,
     size: u64,
+    #[cfg_attr(not(feature = "zip"), allow(dead_code))]
+    is_live_world_file: bool,
 }
 
 fn walk_export_dir(
@@ -811,6 +816,7 @@ fn collect_export_candidates(
             rel: archived_rel,
             abs_path,
             size: md.len(),
+            is_live_world_file: true,
         })?;
     }
 
@@ -844,6 +850,7 @@ fn collect_export_candidates(
                         rel,
                         abs_path,
                         size,
+                        is_live_world_file: false,
                     })?;
                 }
             }
@@ -890,6 +897,7 @@ fn collect_export_candidates(
                             rel,
                             abs_path,
                             size,
+                            is_live_world_file: false,
                         })?;
                     }
                 }
@@ -1110,7 +1118,7 @@ pub fn export_transfer_in(
             let sha256 = hash::hex(hasher.finalize().as_slice());
             if let Some((wf_label, wf_name)) = installed_world_file(&c.category, &c.rel) {
                 world_file_paths.push(c.archive_path.clone());
-                if wf_label == WORLD_FILE_TRANSIENT && c.abs_path.parent().and_then(|p| p.file_name()).is_some_and(|n| n == "transient") {
+                if c.is_live_world_file && wf_label == WORLD_FILE_TRANSIENT {
                     copied_wf.push((wf_label.to_string(), wf_name, c.abs_path.clone(), actual_size, sha256.clone()));
                 }
             }
@@ -1181,7 +1189,7 @@ pub fn export_transfer_in(
     let publish_res = (|| -> Result<()> {
         #[cfg(test)]
         super::tests::check_fault(super::tests::RestoreStep::BackupPublish)?;
-        crate::util::rename_replace(&tmp, out_path)
+        crate::util::rename_replace_new(&tmp, out_path)
     })();
     if let Err(e) = publish_res {
         #[cfg(test)]
@@ -1679,6 +1687,43 @@ fn read_and_verify_zip(
         }
     }
 
+    if let Some(wf) = &manifest.world_files {
+        let mut declared_wf = BTreeSet::new();
+        for p in wf {
+            if p.contains('\\') {
+                return Err(Error::new(
+                    ErrorCode::Schema,
+                    format!("non-portable path separator in {TRANSFER_MANIFEST} worldFiles: {p:?}"),
+                ));
+            }
+            let (norm, is_dir) = normalize_transfer_path(p, false)?;
+            if is_dir || norm != *p {
+                return Err(Error::new(
+                    ErrorCode::Schema,
+                    format!("unsafe worldFiles entry in {TRANSFER_MANIFEST}: {p:?}"),
+                ));
+            }
+            if !declared_wf.insert(norm) {
+                return Err(Error::new(
+                    ErrorCode::Schema,
+                    format!("duplicate worldFiles entry in {TRANSFER_MANIFEST}: {p:?}"),
+                ));
+            }
+        }
+        let expected_wf: BTreeSet<String> = manifest
+            .entries
+            .iter()
+            .filter(|e| installed_world_file(&e.category, &e.rel).is_some())
+            .map(|e| e.archive_path.clone())
+            .collect();
+        if declared_wf != expected_wf {
+            return Err(Error::new(
+                ErrorCode::Schema,
+                format!("{TRANSFER_MANIFEST} worldFiles does not match the world file entries in the archive"),
+            ));
+        }
+    }
+
     // Stream every file entry (decompressing + verifying CRC32 + SHA256 + strict decompression bomb cap)
     let mut verified_files = Vec::with_capacity(file_entries.len());
     let mut seen_manifest_paths = BTreeSet::new();
@@ -1806,19 +1851,25 @@ fn build_import_plan(
     let mut overwrite_files = Vec::new();
     let mut targets = BTreeSet::new();
     let mut transfer_worlds = BTreeSet::new();
+    let mut transient_worlds = BTreeSet::new();
     let mut has_world_entry = false;
     let mut steam_cloud_warning = false;
 
     for (entry, _idx, staged, header_prefix) in verified.files {
         let mut keep_aside = false;
+        let mut display_overwrite = entry.archive_path.clone();
         let target = if let Some((wf_label, wf_name)) = installed_world_file(&entry.category, &entry.rel) {
             has_world_entry = true;
             if let Some(id) = world_file_id(wf_label, &wf_name) {
-                transfer_worlds.insert(id);
+                transfer_worlds.insert(id.clone());
+                if wf_label == WORLD_FILE_TRANSIENT {
+                    transient_worlds.insert(id);
+                }
             }
             let kiln_rel = world_file_restore_folder(wf_label)
                 .ok_or_else(|| Error::new(ErrorCode::Schema, format!("unknown world file label {wf_label:?}")))?;
-            let target = restore_path(&install.path, &format!("{kiln_rel}/{wf_name}"))?;
+            display_overwrite = format!("{kiln_rel}/{wf_name}");
+            let target = restore_path(&install.path, &display_overwrite)?;
             crate::engine_mods::refuse_symlink_path(&install.path, &target)?;
             keep_aside = true;
             target
@@ -1899,7 +1950,7 @@ fn build_import_plan(
                 ));
             }
             Ok(md) if md.file_type().is_file() => {
-                overwrite_files.push(entry.archive_path.clone());
+                overwrite_files.push(display_overwrite);
             }
             Ok(_) => {
                 return Err(Error::new(
@@ -1928,6 +1979,19 @@ fn build_import_plan(
         }
         false
     } else {
+        // An older 33.x re-export may carry one half of a transient pair without `worldFiles`: set aside any live
+        // companion `.bin`/`.log` for those worlds so a restored snapshot never pairs with a live log of another time.
+        if !transient_worlds.is_empty() {
+            for (wf_label, wf_name, live_path) in
+                collect_world_files(Some(&install.path), &[], Some(&transient_worlds), true)?
+            {
+                if wf_label == WORLD_FILE_TRANSIENT && !targets.contains(&path_key(&live_path)) {
+                    let rel_root = world_file_restore_folder(&wf_label).unwrap_or("");
+                    overwrite_files.push(format!("{rel_root}/{wf_name}"));
+                    asides.push(live_path);
+                }
+            }
+        }
         has_world_entry
     };
 
@@ -2181,7 +2245,7 @@ fn import_transfer_core(
         });
     }
 
-    restore_files_with_aside(&restore_plan, &plan.asides).map_err(|e| match &backup_id {
+    let world_files_aside = restore_files_with_aside(&restore_plan, &plan.asides).map_err(|e| match &backup_id {
         Some(bid) => Error::new(e.code, format!("{}; pre-import safety backup: {bid}", e.message)),
         None => e,
     })?;
@@ -2200,6 +2264,7 @@ fn import_transfer_core(
         backup_id,
         steam_cloud_warning: plan.steam_cloud_warning,
         world_files_omitted: plan.world_files_omitted,
+        world_files_aside,
     })
 }
 
