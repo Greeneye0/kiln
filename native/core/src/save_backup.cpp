@@ -652,14 +652,14 @@ uint64_t tj_fnv64(const unsigned char* b, size_t n) {
     return h;
 }
 
-uint64_t read_u64_le(const unsigned char* p) {
+uint64_t read_u64_le(const unsigned char* p, size_t at) {
     uint64_t v = 0;
-    for (size_t i = 0; i < 8; ++i) v |= static_cast<uint64_t>(p[i]) << (i * 8);
+    for (size_t i = 0; i < 8; ++i) v |= static_cast<uint64_t>(p[at + i]) << (i * 8);
     return v;
 }
 
-uint32_t read_u32_le(const unsigned char* p) {
-    return uint32_t{p[0]} | uint32_t{p[1]} << 8 | uint32_t{p[2]} << 16 | uint32_t{p[3]} << 24;
+uint32_t read_u32_le(const unsigned char* p, size_t at) {
+    return uint32_t{p[at]} | uint32_t{p[at + 1]} << 8 | uint32_t{p[at + 2]} << 16 | uint32_t{p[at + 3]} << 24;
 }
 
 // Reads the generation number from a valid transient snapshot (`KLNTRJ02`) or log (`KLNTRL02`) header.
@@ -670,13 +670,13 @@ bool read_transient_generation(const fs::path& p, bool is_snap, uint64_t* gen) {
     size_t got = 0;
     if (!in.open() || !in.read(reinterpret_cast<char*>(h), sizeof h, &got) || got != sizeof h) return false;
     if (is_snap) {
-        if (std::memcmp(h, "KLNTRJ02", 8) != 0 || read_u32_le(h + 8) != 2u) return false;
-        *gen = read_u64_le(h + 16);
+        if (std::memcmp(h, "KLNTRJ02", 8) != 0 || read_u32_le(h, 8) != 2u) return false;
+        *gen = read_u64_le(h, 16);
         return true;
     }
     if (std::memcmp(h, "KLNTRL02", 8) != 0) return false;
-    if (read_u64_le(h + 16) != tj_fnv64(h, 16)) return false;
-    *gen = read_u64_le(h + 8);
+    if (read_u64_le(h, 16) != tj_fnv64(h, 16)) return false;
+    *gen = read_u64_le(h, 8);
     return true;
 }
 
