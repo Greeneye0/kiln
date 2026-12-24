@@ -604,7 +604,7 @@ void test_stage_kiln_update_and_two_fingerprints(const std::string& regmap_dir) 
         r.finish({});
     }
     const std::string report_3330 = shared.report;
-    check(!has_log(shared, "came from the cache"), "cold start decoded base");
+    check(!has_log(shared, "the cache holds the base of this start"), "cold start decoded base");
     check(has_log(shared, "was decoded in full") && has_log(shared, "first start on this game build"),
           "first cold start logged plain full-decode reason");
 
@@ -615,7 +615,7 @@ void test_stage_kiln_update_and_two_fingerprints(const std::string& regmap_dir) 
         stage::Runner r(make_env(&w, &f2, "0.2.0-dev.33.31", kExe));
         r.run({});
         r.finish({});
-        check(has_log(f2, "came from the cache (0 of "), "Kiln update with same decoder hits base cache");
+        check(has_log(f2, "the cache holds the base of this start (0 of "), "Kiln update with same decoder hits base cache");
         json j1 = json::parse(report_3330), j2 = json::parse(f2.report);
         check(j2.value("kiln", std::string()) == "0.2.0-dev.33.31", "report carries new Kiln version");
         j1.erase("kiln"); j2.erase("kiln");
@@ -638,7 +638,7 @@ void test_stage_kiln_update_and_two_fingerprints(const std::string& regmap_dir) 
         stage::Runner r2(make_env(&w, &f_hit, "0.2.0-dev.33.30", kExe));
         r2.run({});
         r2.finish({});
-        check(has_log(f_hit, "came from the cache (0 of "), "33.x hits its own cache");
+        check(has_log(f_hit, "the cache holds the base of this start (0 of "), "33.x hits its own cache");
     }
     {
         // Switch 33.x -> 1.0 (same resources, even same kiln_version): MUST MISS!
@@ -648,7 +648,7 @@ void test_stage_kiln_update_and_two_fingerprints(const std::string& regmap_dir) 
         stage::Runner r3(make_env(&w, &f_10, "0.2.0-dev.33.30", kExe));
         r3.run({});
         r3.finish({});
-        check(!has_log(f_10, "came from the cache") && has_log(f_10, "was decoded in full"),
+        check(!has_log(f_10, "the cache holds the base of this start") && has_log(f_10, "was decoded in full"),
               "33.x -> 1.0 fingerprint switch MUST be a full cache miss");
         switch_files.data = f_10.data;
     }
@@ -675,7 +675,7 @@ void test_stage_kiln_update_and_two_fingerprints(const std::string& regmap_dir) 
         stage::Runner r4(make_env(&w, &f_back, "0.2.0-dev.33.30", kExe));
         r4.run({});
         r4.finish({});
-        check(!has_log(f_back, "came from the cache") && has_log(f_back, "was decoded in full"),
+        check(!has_log(f_back, "the cache holds the base of this start") && has_log(f_back, "was decoded in full"),
               "1.0 -> 33.x never consumes 1.0's cache file");
     }
 
@@ -686,7 +686,7 @@ void test_stage_kiln_update_and_two_fingerprints(const std::string& regmap_dir) 
         stage::Runner r(make_env(&w, &f_upd, "0.2.0-dev.33.30", kExeNext));
         r.run({});
         r.finish({});
-        check(!has_log(f_upd, "came from the cache") && has_log(f_upd, "was decoded in full"),
+        check(!has_log(f_upd, "the cache holds the base of this start") && has_log(f_upd, "was decoded in full"),
               "game update (new exe_sha256) MUST miss base cache");
     }
 
@@ -705,7 +705,7 @@ void test_stage_kiln_update_and_two_fingerprints(const std::string& regmap_dir) 
         stage::Runner r(make_env(&w, &f_corrupt, "0.2.0-dev.33.30", kExe));
         r.run({});
         r.finish({});
-        check(!has_log(f_corrupt, "came from the cache") && has_log(f_corrupt, "cache file unreadable"),
+        check(!has_log(f_corrupt, "the cache holds the base of this start") && has_log(f_corrupt, "cache file unreadable"),
               "corrupted cache rejected by Runner with plain log reason");
         check(f_corrupt.report == report_3330, "corrupted cache falls back to full decode with identical report");
     }
@@ -946,7 +946,7 @@ void test_stage_early_reader_integration(const std::string& regmap_dir) {
         r.finish({});
     }
     check(reads2 == 0, "stage consumed prefetched cache without calling env.read_data on cache/* (reads=" + std::to_string(reads2) + ")");
-    check(has_log(log2, "came from the cache (0 of ") && has_log(log2, "read ahead"),
+    check(has_log(log2, "the cache holds the base of this start (0 of ") && has_log(log2, "read ahead"),
           "stage logged prefetched early cache hit");
     {
         json j1 = json::parse(rep1), j2 = json::parse(rep2);
@@ -974,7 +974,7 @@ void test_stage_early_reader_integration(const std::string& regmap_dir) {
         r.finish({});
     }
     check(reads3 == 1, "replaced file forced stage fallback to env.read_data (reads=" + std::to_string(reads3) + ")");
-    check(has_log(log3, "came from the cache (0 of ") && has_log(log3, "from disk"),
+    check(has_log(log3, "the cache holds the base of this start (0 of ") && has_log(log3, "from disk"),
           "stage fell back cleanly to synchronous disk cache hit");
     {
         json j1 = json::parse(rep1), j3 = json::parse(rep3);
@@ -1230,7 +1230,7 @@ void test_review_hardening_and_1_0_guarantees(const std::string& regmap_dir) {
         }
         bool srv2_early_hit = false;
         for (const auto& l : logs_srv2)
-            if (l.find("came from the cache (0 of ") != std::string::npos && l.find("read ahead") != std::string::npos)
+            if (l.find("the cache holds the base of this start (0 of ") != std::string::npos && l.find("read ahead") != std::string::npos)
                 srv2_early_hit = true;
         check(srv2_early_hit, "server still gets EarlyReader hit after client ran in the same folder");
 

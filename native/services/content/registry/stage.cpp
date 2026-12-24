@@ -448,12 +448,12 @@ bool read_base_cache(const Env& env, const std::string& family, const map::RegMa
         if (base_how) *base_how = "base cache";
         if (env.log) {
             if (from_early)
-                env.log(0, "registry: the base of this start came from the cache (0 of " + std::to_string(loaded.resources_total) +
+                env.log(0, "registry: the cache holds the base of this start (0 of " + std::to_string(loaded.resources_total) +
                     " resources decoded again, " + std::to_string(cache_bytes / 1024) + " KiB read ahead in " +
                     ms_text(early_read_parse_ms) + ", waited " + ms_text(early_wait_ms) + ", checked in " +
                     ms_text(t_done - t_parsed) + "; " + ms_text(t_done - t0) + " on stage)");
             else
-                env.log(0, "registry: the base of this start came from the cache (0 of " + std::to_string(loaded.resources_total) +
+                env.log(0, "registry: the cache holds the base of this start (0 of " + std::to_string(loaded.resources_total) +
                     " resources decoded again, " + std::to_string(cache_bytes / 1024) + " KiB from disk in " +
                     ms_text(t_read - t0) + ", parsed in " + ms_text(t_parsed - t_read) + ", checked in " +
                     ms_text(t_done - t_parsed) + "; " + ms_text(t_done - t0) + " total)");
@@ -476,7 +476,7 @@ bool read_base_cache(const Env& env, const std::string& family, const map::RegMa
     if (base_how)
         *base_how = "base cache, " + std::to_string(loaded.resources_decoded) + " of " + std::to_string(loaded.resources_total) + " decoded";
     if (env.log)
-        env.log(0, "registry: the base of this start came from the cache (" + std::to_string(loaded.resources_decoded) +
+        env.log(0, "registry: the cache holds the base of this start (" + std::to_string(loaded.resources_decoded) +
             " of " + std::to_string(loaded.resources_total) + " resources decoded again, " +
             (from_early ? "read ahead" : "from disk") + ", " + ms_text(t_done - t0) +
             (wrote ? ("; cache updated in " + ms_text(t_done - t_write0)) : "; cache not updated") + ")");
