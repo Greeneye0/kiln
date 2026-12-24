@@ -22,12 +22,12 @@ reads a single vertex, and a model that both name is refused rather than one of 
   Every connected piece of cloth needs a particle with pin 1.
 - `massKg`: the whole cloth's mass, spread over the particles by the area around each.
 - `colliders`: spheres and capsules the cloth does not pass through, in the model's bind pose, metres, glTF axes; on
-  one named joint (`joint`) or rigid. The colliders of all cloth entries of a model are the model's one list: at most
-  32 spheres, a capsule counting as two.
+  one named joint (`joint`) or rigid. The colliders of all cloth entries of a model are the model's one list. Above
+  32 spheres (a capsule counts as two) the game uses none of them: the cook warns.
 - A chain runs from `rootJoint` (the first joint that swings: its parent stays animated) to `tipJoint` along the
   skeleton, 2 to 8 joints, no branches.
-- A chain's `colliders` (since 0.2.0-dev.33.28): spheres the chain does not pass through, written like a cloth's, at
-  most 4 per chain (the game skips them all above that, and reads no capsules).
+- A chain's `colliders` (since 0.2.0-dev.33.28): spheres the chain does not pass through, written like a cloth's.
+  Above 4 per chain the game uses none of them: the cook warns. It reads no capsules.
 
 Everything else of the game's cloth and chain tuning is fixed in v1 (models.md#physics lists it). What this format cannot say
 (sleeves, simulated morph targets, per-vertex stiffness, a second cloth LOD) is refused where it would be asked for.
@@ -62,10 +62,11 @@ MAX_CLOTH_MESHES = 255  # RenderModelMesh.clothMeshIndex is a u8, 0 meaning "not
 MAX_PARTICLES = 65535  # skinnedVertexIndices and renderSimulationVertexIndices are u16
 MAX_RENDER_VERTICES = 65535
 MAX_PHASES = 65535  # the runtime's phase indices are u16
-MAX_COLLIDER_SPHERES = 32  # spheres + 2 x capsules, after the client expands capsules (client 0xe7360)
+MAX_COLLIDERS = 255  # a collider instance's sphereIndices and capsuleIndices are u8
+MAX_COLLIDER_SPHERES = 32  # spheres + 2 x capsules; above it the client uses none of them (client 0xe7360): said, not refused
 MAX_ID = 2**31 - 1  # Kiln.Blocks' ModelClothBlock.ParticleIds are ints
 CHAIN_JOINTS = (2, 8)  # both setup paths build fixed 8-particle storage; more overruns it (client 0xe7e30)
-MAX_CHAIN_SPHERES = 4  # a chain with more gets none of them (client 0xee3d3), and capsules are never uploaded
+MAX_CHAIN_SPHERES = 4  # a chain with more gets none of them (client 0xee3d3): said, not refused. Capsules are never uploaded
 WELD_M = 1e-6  # welded seam copies agree in bind position within this
 MIN_AREA = 1e-12  # m^2: a triangle at or below it is degenerate (the fabric's rule)
 
@@ -335,8 +336,6 @@ def parse_cloth(v, where):
     if not isinstance(cols, list):
         raise PhysicsError(f"{_at(where, 'colliders')}: a list of spheres and capsules")
     cols = tuple(parse_collider(c, f"{_at(where, 'colliders')}[{i}]") for i, c in enumerate(cols))
-    if expanded_spheres(cols) > MAX_COLLIDER_SPHERES:
-        raise PhysicsError(f"{_at(where, 'colliders')}: {expanded_spheres(cols)} spheres (a capsule is two): the client takes at most {MAX_COLLIDER_SPHERES}")
     return Cloth(mesh=_int(v["mesh"], _at(where, "mesh")), primitive=_int(v["primitive"], _at(where, "primitive")), pin=pin, particle_ids=ids,
                  mass_kg=_num(v.get("massKg", CLOTH_DEFAULTS["massKg"]), _at(where, "massKg"), MASS_KG),
                  gravity=_num(v.get("gravity", CLOTH_DEFAULTS["gravity"]), _at(where, "gravity"), GRAVITY),
@@ -354,8 +353,6 @@ def parse_chain_colliders(v, where):
         if isinstance(c, dict) and c.get("type") == "capsule":
             raise PhysicsError(f"{at}.type: a chain collides with spheres only, the game reads no capsule for it: use two or more spheres")
         out.append(parse_collider(c, at))
-    if len(out) > MAX_CHAIN_SPHERES:
-        raise PhysicsError(f"{where}: {len(out)} spheres: a chain has at most {MAX_CHAIN_SPHERES} (the game skips all of a chain's colliders above that)")
     return tuple(out)
 
 
@@ -401,10 +398,22 @@ def parse_model(key, v, source, where=None):
             raise PhysicsError(f"{c.where}: the chain {c.root_joint!r} to {c.tip_joint!r} is already declared in {pairs[(c.root_joint, c.tip_joint)]}")
         pairs[(c.root_joint, c.tip_joint)] = c.where
     mp = ModelPhysics(key, cloth, chains, source, where)
+    if len(mp.colliders()) > MAX_COLLIDERS:
+        raise PhysicsError(f"{_at(where, 'cloth')}: {len(mp.colliders())} colliders: a model's are counted in 8 bits, at most {MAX_COLLIDERS}")
+    return mp
+
+
+def ignored(mp):
+    """What the game will not use of a model's physics, as warnings: it is written as asked, and the game leaves it out."""
+    said = []
     n = expanded_spheres(mp.colliders())
     if n > MAX_COLLIDER_SPHERES:
-        raise PhysicsError(f"{_at(where, 'cloth')}: the model's colliders come to {n} spheres (a capsule is two, each collider counted once): the client takes at most {MAX_COLLIDER_SPHERES}")
-    return mp
+        said.append(f"{_at(mp.where, 'cloth')}: the model's colliders come to {n} spheres (a capsule is two, each collider counted once): above {MAX_COLLIDER_SPHERES} the game "
+                    "uses none of them, so the cloth passes through the model")
+    for c in mp.chains:
+        if len(c.colliders) > MAX_CHAIN_SPHERES:
+            said.append(f"{c.where}.colliders: {len(c.colliders)} spheres: above {MAX_CHAIN_SPHERES} the game uses none of them, so the chain passes through the model")
+    return said
 
 
 def parse(doc, source=FILE):

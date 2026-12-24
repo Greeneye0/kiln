@@ -145,8 +145,7 @@ def _check_cloth(d, checks, problems, report):
     checks["cloth_totals"] = (cl["totalSimulationTriangleCount"] == sum(len(m["data"]["simulationTriangles"]) for m in meshes)
                               and cl["totalRenderVertexCount"] == sum(len(m["data"]["renderPositions"]) for m in meshes))
     co = d["collider"]
-    expanded = len(co["spheres"]) + 2 * len(co["capsules"])
-    checks["cloth_colliders_within_32"] = expanded <= 32 and all(
+    checks["cloth_colliders_agree"] = all(
         all(x < len(co["spheres"]) for x in inst["sphereIndices"]) and all(x < len(co["capsules"]) for x in inst["capsuleIndices"]) for inst in co["instances"]) and (
         not co["instances"] or len(co["instances"]) == n)
     checks["no_sleeves"] = not d["sleeves"]
@@ -182,7 +181,7 @@ def _check_chains(d, checks, problems, report):
             continue
         step = cfg["extentRestPosition"] / CH.DIVISOR
         worst = max([worst] + [abs(a - b) / step for g, w in zip(got, want) for a, b in zip(g, w)])
-    ok = ok and at == nphys and all(len(x["spheres"]) <= 4 and not x["capsules"] and x["hasSkinning"] == bool(x["spheres"]) for x in c["chainColliders"])
+    ok = ok and at == nphys and all(not x["capsules"] and x["hasSkinning"] == bool(x["spheres"]) for x in c["chainColliders"])
     checks["chain_lists_agree"] = ok
     checks["chain_rest_within_a_code_step"] = worst <= 0.5 + 1e-3
     if not ok:
