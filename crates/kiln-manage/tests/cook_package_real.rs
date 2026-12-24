@@ -107,6 +107,7 @@ fn the_launchers_cook_makes_a_packages_files_where_its_host_reads_them() {
     assert_eq!(run.mods.iter().map(|m| (m.id.as_str(), m.ok)).collect::<Vec<_>>(), [("fake-sword", true)], "{lines:#?}");
     assert!(lines.iter().any(|l| l.starts_with("fake-sword: kiln: cooking ")), "the tools ran: {lines:#?}");
     assert!(folder.join("assets/cooked/cook-report.json").is_file() && folder.join("assets/cooked/a.bin").is_file(), "{lines:#?}");
+    assert!(folder.join("assets/cooked/a.blob").is_file() && !folder.join("assets/cooked/b.blob").exists(), "shared mesh keeps one blob on the player's machine");
     let (listed, intact) = cook::check_receipts(&game, &folder);
     assert!(listed >= 3 && intact, "{listed} {intact}");
     assert!(mod_package::content(&package).unwrap().complete(&folder), "Kiln.Host keeps the folder with what the cook made");
