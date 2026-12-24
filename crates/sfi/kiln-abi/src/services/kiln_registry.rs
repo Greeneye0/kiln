@@ -96,6 +96,17 @@ pub struct KilnRegistryReady {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRegistryDecodeProgress {
+    pub size: u32,
+    pub active: u32,
+    pub done: u32,
+    pub total: u32,
+    pub percent: u32,
+    pub generation: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnRegistryApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnRegistryStatus) -> KilnResult>,
@@ -110,4 +121,5 @@ pub struct KilnRegistryApi {
     pub unsubscribe: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
     pub set_names: Option<unsafe extern "C" fn(KilnOwner, KilnRegistryNameFn, *mut core::ffi::c_void) -> KilnResult>,
     pub lore_notes: Option<unsafe extern "C" fn(KilnStr, *mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
+    pub decode_progress: Option<unsafe extern "C" fn(*mut KilnRegistryDecodeProgress) -> KilnResult>,
 }

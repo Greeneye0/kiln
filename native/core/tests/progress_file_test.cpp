@@ -143,6 +143,49 @@ int main() {
         b.w.step("early-plugins");
         b.at(6000);
         CHECK(b.written.size() == 4);
+        // a living step that reports non-empty progress after the heartbeat interval (15 s) refreshes atMs / file mtime
+        b.now = 6000;
+        b.w.step("early-plugins", "Reading the game's data after an update", "35 %");
+        b.at(6000);
+        CHECK(b.written.size() == 5);
+        b.now = 12000;  // 6 s later (< 15 s): same text does not spam disk
+        b.w.step("early-plugins", "Reading the game's data after an update", "35 %");
+        b.at(12000);
+        CHECK(b.written.size() == 5);
+        b.now = 21000;  // 15 s after the last write: same non-empty text refreshes atMs so a slow living step stays alive
+        b.w.step("early-plugins", "Reading the game's data after an update", "35 %");
+        b.at(21000);
+        CHECK(b.written.size() == 6 && b.last()["atMs"] == 21000);
+        // clearing detail writes once, and a repeat empty call 20 s later never refreshes
+        b.now = 22000;
+        b.w.step("early-plugins");
+        b.at(22000);
+        CHECK(b.written.size() == 7);
+        b.now = 42000;
+        b.w.step("early-plugins");
+        b.at(42000);
+        CHECK(b.written.size() == 7);
+        // once a v2 caller claims a step's canonical detail (api_step), window_text (detail_if_running) must not
+        // overwrite it with localized/clipped window text until the core advances to the next plugin or step
+        b.now = 45000;
+        CHECK(b.w.step("early-plugins", {}, "ShroudForge", 0, 2) == Result::ok);
+        b.at(45000);
+        CHECK(b.w.detail_if_running("early-plugins", "Preparing ShroudForge") == Result::ok);
+        b.now = 46000;
+        CHECK(b.w.step("early-plugins", {}, "Preparing the game's files: Alpha, 1 of 2", 0, 0, true) == Result::ok);
+        b.at(46000);
+        const size_t claimed_writes = b.written.size();
+        CHECK(b.w.detail_if_running("early-plugins", "Spieldateien werden vorbereitet: Alpha, 1 von 2") == Result::refused);
+        b.now = 47000;
+        b.at(47000);
+        CHECK(b.written.size() == claimed_writes &&
+              b.last()["steps"][2]["detail"] == "Preparing the game's files: Alpha, 1 of 2");
+        // next early plugin (claim_detail=false) releases the claim so v1-only plugins still mirror window text
+        b.now = 48000;
+        CHECK(b.w.step("early-plugins", {}, "EML", 1, 2) == Result::ok);
+        CHECK(b.w.detail_if_running("early-plugins", "Preparing EML") == Result::ok);
+        b.at(48000);
+        CHECK(b.last()["steps"][2]["detail"] == "Preparing EML");
     }
     // ---- the thread: the last change is written when its time comes, with no further call ----
     // The writer's own thread against the test's clock (the clock seam the game fills with its real one): the time it

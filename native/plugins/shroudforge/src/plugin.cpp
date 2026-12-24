@@ -1670,13 +1670,19 @@ void KILN_CALL on_ready(void*) {
     const auto started = static_cast<int64_t>(std::time(nullptr));
     bool prepared = false;
     {
-        // the call returns only when the pass is over: Kiln's window says what the start waits for (startup_wait.h)
+        // the call returns only when the pass is over: Kiln's window says what the start waits for (startup_wait.h),
+        // PassTail streams ShroudForge's log lines into kiln.log live while the pass runs (instead of after it ends),
+        // and pass_progress reports live per-mod progress to the window (client), progress.json, and kiln.log (both
+        // client and dedicated server without a window).
         const auto* progress = static_cast<const KilnProgressApi*>(
             g_api->service(KilnStr{KILN_PROGRESS_SERVICE, sizeof(KILN_PROGRESS_SERVICE) - 1}, 1));
-        const auto words = startup_wait::text(GetUserDefaultUILanguage());
+        const uint16_t langid = GetUserDefaultUILanguage();
+        const auto words = startup_wait::text(langid);
         const auto str = [](const char* s) { return KilnStr{s, std::strlen(s)}; };
         const bool ok = progress && progress->header.size >= offsetof(KilnProgressApi, step) &&
                         progress->begin && progress->update && progress->end;
+        const bool has_v2 = progress && progress->header.size >= offsetof(KilnProgressApi, mark) + sizeof(void*) &&
+                            progress->step;
         const uint64_t task = ok ? progress->begin(str(words.title)) : 0;
         struct End {
             const KilnProgressApi* api;
@@ -1691,7 +1697,13 @@ void KILN_CALL on_ready(void*) {
         struct ProgressBridge {
             const KilnProgressApi* api;
             uint64_t task;
-        } bridge{ok ? progress : nullptr, task};
+            uint16_t langid;
+            bool has_v2;
+            bool saw_mod;
+            uint32_t last_logged_cur;
+            uint32_t last_logged_total;
+            std::string last_logged_id;
+        } bridge{(ok || has_v2) ? progress : nullptr, task, langid, has_v2, false, 0, 0, {}};
         struct ProgressGuard {
             SetPassProgress fn;
             ~ProgressGuard() {
@@ -1699,18 +1711,72 @@ void KILN_CALL on_ready(void*) {
                 pass_progress::current().end();
             }
         } progress_guard{set_progress};
+        // Stream [sf] lines into kiln.log live while shroudforge_prepare_startup runs (HeartbeatWriter has not started
+        // yet, so g_tail has a single owner here and is joined before returning to the main thread).
+        struct PassTail {
+            HANDLE stop = nullptr;
+            std::thread thread;
+            PassTail() {
+                stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+                if (!stop) return;
+                try {
+                    thread = std::thread([this] {
+                        while (WaitForSingleObject(stop, 250) == WAIT_TIMEOUT) {
+                            try { g_tail.poll(); }
+                            catch (...) {}
+                        }
+                    });
+                } catch (...) {
+                    CloseHandle(stop);
+                    stop = nullptr;
+                }
+            }
+            ~PassTail() {
+                if (stop) SetEvent(stop);
+                if (thread.joinable()) thread.join();
+                if (stop) CloseHandle(stop);
+            }
+        } pass_tail;
         pass_progress::current().begin("prepare");
         if (set_progress) {
             const auto cb = [](const char* stage, const char* mod_id, const char* mod_name, uint32_t cur,
                                uint32_t total, void* user) {
                 pass_progress::current().update(stage ? stage : "", mod_id ? mod_id : "", mod_name ? mod_name : "", cur,
                                                 total);
-                const auto* b = static_cast<const ProgressBridge*>(user);
-                if (!b || !b->api || !b->task) return;
+                auto* b = static_cast<ProgressBridge*>(user);
+                if (!b) return;
                 const auto snap = pass_progress::current().read();
-                if (snap.total > 0 && snap.stage == "mod") {
-                    const std::string line = pass_progress::format_line(snap);
-                    b->api->update(b->task, KilnStr{line.data(), line.size()}, snap.current, snap.total);
+                if (snap.stage == "mod" && snap.total > 0) {
+                    b->saw_mod = true;
+                    const std::string canonical = pass_progress::format_line(snap);
+                    if (b->api && b->has_v2) {
+                        // Canonical English into progress.json on BOTH client and dedicated server (task == 0).
+                        // Report before update() so v2 claims the step's canonical detail and localized window text
+                        // from update() never races into progress.json.
+                        b->api->step(KilnStr{"early-plugins", 13}, KilnStr{"", 0},
+                                     KilnStr{canonical.data(), canonical.size()}, 0, 0);
+                    }
+                    if (b->api && b->task) {
+                        const std::string localized = pass_progress::format_window_line(b->langid, snap);
+                        b->api->update(b->task, KilnStr{localized.data(), localized.size()}, snap.current, snap.total);
+                    }
+                    if (snap.current != b->last_logged_cur || snap.total != b->last_logged_total ||
+                        snap.mod_id != b->last_logged_id) {
+                        b->last_logged_cur = snap.current;
+                        b->last_logged_total = snap.total;
+                        b->last_logged_id = snap.mod_id;
+                        logf(KILN_LOG_INFO, "%s", canonical.c_str());
+                    }
+                } else if (snap.stage == "commit" && b->saw_mod) {
+                    const std::string canonical = pass_progress::format_line(snap);
+                    if (b->api && b->has_v2) {
+                        b->api->step(KilnStr{"early-plugins", 13}, KilnStr{"", 0},
+                                     KilnStr{canonical.data(), canonical.size()}, 0, 0);
+                    }
+                    if (b->api && b->task) {
+                        const std::string localized = pass_progress::format_window_line(b->langid, snap);
+                        b->api->update(b->task, KilnStr{localized.data(), localized.size()}, 1, 1);
+                    }
                 }
             };
             invoke_void(set_progress, static_cast<PassProgressCb>(cb), static_cast<void*>(&bridge));

@@ -48,8 +48,9 @@ bool aligned(const Key& k) {
     return k[0] % b == 0 && k[1] % b == 0 && k[2] % b == 0;
 }
 
-// One state at p (kState bytes) into `j`: a block with an empty mask leaves.
-bool take_state(const char* p, std::map<Key, Entry>& j) {
+// One state at p (kState bytes) into `j`: a block with an empty mask leaves. When `max_blocks` is non-zero,
+// new keys past that limit are skipped (`*capped = true`) so compact() never writes a snapshot parse_snapshot rejects.
+bool take_state(const char* p, std::map<Key, Entry>& j, size_t max_blocks = 0, bool* capped = nullptr) {
     Key k;
     std::memcpy(k.data(), p, 12);
     if (!aligned(k)) return false;
@@ -57,8 +58,15 @@ bool take_state(const char* p, std::map<Key, Entry>& j) {
     std::memcpy(e.mask.w, p + 12, 64);
     std::memcpy(e.before, p + 76, 2 * kCells);
     std::memcpy(e.after, p + 76 + 2 * kCells, 2 * kCells);
-    if (e.mask.any()) j[k] = e;
-    else j.erase(k);
+    if (e.mask.any()) {
+        if (max_blocks != 0 && j.find(k) == j.end() && j.size() >= max_blocks) {
+            if (capped) *capped = true;
+            return true;
+        }
+        j[k] = e;
+    } else {
+        j.erase(k);
+    }
     return true;
 }
 
@@ -141,18 +149,32 @@ void Journal::load() {
         uint64_t lg = 0, hs = 0;
         std::memcpy(&lg, l.data() + 8, 8);
         std::memcpy(&hs, l.data() + 16, 8);
-        // the log of this snapshot's generation; with no usable snapshot every log is replayed (whole-block states:
-        // replaying an older one yields a superset, which the put-back's per-cell rule makes harmless)
-        if (hs == fnv64(l.data(), 16) && (!snap || lg == g)) {
+        // the log of this snapshot's generation; with no usable snapshot every log is replayed. When the log is newer
+        // than the snapshot (e.g. a backup taken mid-compaction), warn and replay it on top (whole-block states: the
+        // put-back's per-cell check keeps every cell a player edited). An older log (lg < g) is already in the snapshot.
+        if (hs == fnv64(l.data(), 16) && (!snap || lg >= g)) {
+            if (snap && lg > g) {
+                log_(1, "transient edits: the journal log of world " + world_ + " is newer than its snapshot (generation " +
+                            std::to_string(lg) + " vs " + std::to_string(g) +
+                            "); replaying the newer log on top of the snapshot");
+            }
             size_t n = 0;
+            bool capped = false;
             for (size_t at = 24; at + kRecord <= l.size(); at += kRecord, ++n) {
                 uint32_t m = 0;
                 uint64_t sum = 0;
                 std::memcpy(&m, l.data() + at, 4);
                 std::memcpy(&sum, l.data() + at + 4 + kState, 8);
-                if (m != kRecMagic || sum != fnv64(l.data() + at, 4 + kState) || !take_state(l.data() + at + 4, j_)) break;  // torn tail
+                if (m != kRecMagic || sum != fnv64(l.data() + at, 4 + kState) ||
+                    !take_state(l.data() + at + 4, j_, kMaxBlocks, &capped))
+                    break;  // torn tail
+            }
+            if (capped) {
+                log_(1, "transient edits: the journal of world " + world_ + " reached " + std::to_string(kMaxBlocks) +
+                            " block(s) while replaying its log; extra log blocks were skipped so the snapshot stays readable");
             }
             if (n) log_(0, "transient edits: replayed " + std::to_string(n) + " journal record(s) of world " + world_);
+            if (lg > g && lg < UINT64_MAX) g = lg;
         }
     }
     gen_ = g;
@@ -192,7 +214,7 @@ void Journal::bind(const std::string& world) {
 
 bool Journal::compact() {
     if (world_.empty()) return false;
-    const uint64_t g = gen_ + 1;
+    const uint64_t g = gen_ < UINT64_MAX ? gen_ + 1 : 1;
     std::string snap(kSnapMagic, 8);
     put(snap, uint32_t{2});
     put(snap, static_cast<uint32_t>(j_.size()));

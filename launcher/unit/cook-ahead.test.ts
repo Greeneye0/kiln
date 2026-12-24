@@ -2,7 +2,7 @@
 // is said once, whatever view or page load asks.
 import { expect, test } from "bun:test";
 import type { Task } from "../src/api/commands";
-import { COOK_AHEAD, cookingMod, cookingMods, sayOnce } from "../src/shell/cookAhead";
+import { backgroundPrep, COOK_AHEAD, cookingMod, cookingMods, parsePrepCount, sayOnce } from "../src/shell/cookAhead";
 import { displayTaskMessage } from "../src/ui/taskTitle";
 import { registerLocale, setLanguage, t } from "../src/i18n";
 import en from "../src/i18n/en.json";
@@ -17,8 +17,8 @@ import ptBR from "../src/i18n/pt-BR.json";
 import ru from "../src/i18n/ru.json";
 import zhCN from "../src/i18n/zh-CN.json";
 
-const task = (id: string, stage: string | undefined, state: Task["state"] = "running", kind = COOK_AHEAD): Task =>
-  ({ id, kind, title: "Cook mods in the background", state, stage, progress: 0, message: null, started: "now", finished: null });
+const task = (id: string, stage: string | undefined, state: Task["state"] = "running", kind = COOK_AHEAD, message: string | null = null): Task =>
+  ({ id, kind, title: "Cook mods in the background", state, stage, progress: 0, message, started: "now", finished: null });
 const at = (gameId: string, ...tasks: Task[]) => cookingMod(Object.fromEntries(tasks.map((x) => [x.id, x])), tasks.map((x) => x.id), gameId)?.id ?? null;
 const allAt = (gameId: string, ...tasks: Task[]) => cookingMods(Object.fromEntries(tasks.map((x) => [x.id, x])), tasks.map((x) => x.id), gameId)?.ids ?? [];
 
@@ -36,11 +36,42 @@ test("several rows show Cooking at once when mods cook side by side", () => {
   expect(allAt("steam", task("a", "steam/"))).toEqual([]);
 });
 
-test("no row says so while the cook waits, before its first mod, after its end, or for another task", () => {
+test("no row says so while the cook waits, before its first mod, during prepass, after its end, or for another task", () => {
   expect(at("steam", task("a", "steam/"))).toBeNull();
+  expect(at("steam", task("a", "steam/prepass"))).toBeNull();
+  expect(allAt("steam", task("a", "steam/prepass"))).toEqual([]);
   expect(at("steam", task("a", undefined))).toBeNull();
   for (const state of ["done", "failed", "canceled"] as const) expect(at("steam", task("a", "steam/horse", state))).toBeNull();
   expect(at("steam", task("a", "steam/horse", "running", "cook_run"))).toBeNull();
+});
+
+test("backgroundPrep formats Mods-page preparation text and hides when nothing is due", () => {
+  const prep = (gameId: string, remembered: { done: number; total: number } | null, ...tasks: Task[]) =>
+    backgroundPrep(Object.fromEntries(tasks.map((x) => [x.id, x])), tasks.map((x) => x.id), gameId, remembered);
+
+  // Idle / done / other game -> nothing shown
+  expect(prep("steam", null)).toBeNull();
+  expect(prep("steam", null, task("a", "steam/prepass", "done", COOK_AHEAD, "Mods prepared for the next start"))).toBeNull();
+  expect(prep("beta", null, task("a", "steam/prepass", "running", COOK_AHEAD, "Preparing mods for the next start: 3 of 14"))).toBeNull();
+
+  // Active ShroudForge prepass & Kiln cooks -> unified "Preparing mods for the next start: N of M"
+  expect(prep("steam", null, task("a", "steam/prepass", "running", COOK_AHEAD, "Preparing mods for the next start: 3 of 14"))?.text)
+    .toBe("Preparing mods for the next start: 3 of 14");
+  expect(prep("steam", null, task("a", "steam/alpha,beta", "running", COOK_AHEAD, "Cooking 2 mods (1 of 4 done)"))?.text)
+    .toBe("Preparing mods for the next start: 1 of 4");
+  expect(prep("steam", null, task("a", "steam/horse", "running", COOK_AHEAD, "Cooking Horse (2 of 5)"))?.text)
+    .toBe("Preparing mods for the next start: 2 of 5");
+  // Raw tool line keeps remembered count without flickering
+  expect(prep("steam", { done: 2, total: 5 }, task("a", "steam/horse", "running", COOK_AHEAD, "Horse: building mesh"))?.text)
+    .toBe("Preparing mods for the next start: 2 of 5");
+  expect(prep("steam", null, task("a", "steam/prepass", "running", COOK_AHEAD, "Preparing mods for the next start"))?.text)
+    .toBe("Preparing mods for the next start");
+  expect(prep("steam", null, task("a", "steam/", "running", COOK_AHEAD, "Waiting for the launcher's other work"))?.text)
+    .toBe("Waiting for the launcher's other work");
+  expect(parsePrepCount("Preparing ShroudForge mods: Alpha (3 of 14)")).toEqual({ done: 3, total: 14 });
+  // Monotonicity: switching from 1-based single-mod cook ("2 of 3") to 0-based multi-mod cook ("1 of 3 done") must never go backward.
+  expect(prep("steam", { done: 2, total: 3 }, task("a", "steam/alpha,beta", "running", COOK_AHEAD, "Cooking 2 mods (1 of 3 done)"))?.text)
+    .toBe("Preparing mods for the next start: 2 of 3");
 });
 
 test("a task's failed mods are said once in a run of the launcher", () => {
@@ -70,6 +101,12 @@ test("cook task messages translate in all 11 locales and leave raw tool lines un
     "Paused while Steam updates the game",
     "3 cooked",
     "2 cooked, 1 failed (bad-mod)",
+    "Preparing mods for the next start: 3 of 14",
+    "Preparing mods for the next start",
+    "Mods prepared for the next start",
+    "Preparing the game's files: Alpha Stacker, 3 of 14",
+    "Preparing the game's files: writing game data",
+    "Preparing the game's files",
   ];
   try {
     for (const [code, dict] of locales) {

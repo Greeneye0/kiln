@@ -165,11 +165,27 @@ extern "C" __declspec(dllexport) int32_t shroudforge_prepare_ahead(const wchar_t
 extern "C" __declspec(dllexport) bool shroudforge_prepare_startup(const wchar_t* root) {
     mark(root && *root ? "prepare" : "bad-root");
 #if TEST_runtime
+    if (root && GetEnvironmentVariableW(L"KILN_SF_PREPARE_LIVE_LOG", nullptr, 0)) {
+        const std::wstring logs = std::wstring(root) + L"\\shroudforge\\logs";
+        CreateDirectoryW((std::wstring(root) + L"\\shroudforge").c_str(), nullptr);
+        CreateDirectoryW(logs.c_str(), nullptr);
+        const wchar_t* name = GetEnvironmentVariableW(L"KILN_SF_CLIENT", nullptr, 0) ? L"\\shroudforge-client.log"
+                                                                                       : L"\\shroudforge-server.log";
+        if (FILE* f = _wfopen((logs + name).c_str(), L"ab")) {
+            std::fprintf(f, "[I] live-pass-line-before-return\n");
+            std::fclose(f);
+        }
+        // Hold long enough for PassTail's 250 ms polling thread to read and forward the line before return.
+        Sleep(600);
+    }
     if (g_progress_cb && GetEnvironmentVariableW(L"KILN_SF_PROGRESS_EVENTS", nullptr, 0)) {
         g_progress_cb("mod", "alpha", "Alpha Stacker", 1, 2, g_progress_user);
         g_progress_cb("mod", "beta", "Beta Tweaker", 2, 2, g_progress_user);
         g_progress_cb("commit", "", "", 2, 2, g_progress_user);
         g_progress_cb("done", "", "", 2, 2, g_progress_user);
+    }
+    if (GetEnvironmentVariableW(L"KILN_SF_PREPARE_FAULT", nullptr, 0)) {
+        RaiseException(0xc0000005, 0, 0, nullptr);
     }
 #endif
     return root && *root && !GetEnvironmentVariableW(L"KILN_SF_FAIL_PREPARE", nullptr, 0);

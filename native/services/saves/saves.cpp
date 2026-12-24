@@ -890,7 +890,10 @@ void apply_staged_restore() {
             transaction.apply(result, stamp_now());
             result["ok"] = true;
             result["error"] = "";
+            result["worldFilesOmitted"] = true;
             logf(KILN_LOG_INFO, "saves: restore applied before startup: %s", result["backup"].get<std::string>().c_str());
+            logf(KILN_LOG_INFO,
+                 "saves: this backup did not include temporary blocks or spawned-entity lists, so the current ones were left as they are");
         } catch (const std::exception& e) {
             const bool rolledBack = recover();
             if (!rolledBack) std::filesystem::remove(req, ec);

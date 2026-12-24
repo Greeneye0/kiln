@@ -148,6 +148,10 @@ struct Env {
     // resources-ready run, after kiln.content's on_ready armed it), never when the Env is made (kiln_plugin_main, before
     // on_ready). Unset or false: the warning stays (overflow held, unavailable on this build, or not armed).
     std::function<bool()> template_span_overflow;
+    // 1.0 start view: optional RAII guard around the startup base decode (read_base_cache + Model::fill in Runner::run)
+    // that observes base_progress::decode_progress() and reports slow (> 2 s) decodes to kiln.progress and kiln.log.
+    // Unset in unit tests that do not test progress observation.
+    std::function<std::shared_ptr<void>()> observe_decode;
 };
 
 // The boot back-end's part of one resource: the registry rows of each boot-routed field, evaluated over the value the old

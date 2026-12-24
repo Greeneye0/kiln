@@ -6684,6 +6684,8 @@
     "missingContentFirst": "Установите моды, с которыми был сохранён этот мир, до того как его восстанавливать: при запуске без них их вещи снова пропадут.",
     "local": "локальную",
     "restored": "Восстановлено",
+    "worldFilesOmitted": "В этой старой копии не было временных блоков и списков созданных объектов, поэтому текущие файлы остались без изменений.",
+    "worldFilesAside": "Прежние файлы мира отложены как *.before-restore-* в {folder}.",
     "deleteAsk": "Удалить эту копию?",
     "backedUp": "Копия создана",
     "backUpTitle": "Копия сохранений",
@@ -7141,7 +7143,13 @@
       "sfStepMods": "запуск модов",
       "sfStepVerify": "проверка подготовленных данных игры",
       "sfStepWrite": "запись данных игры",
-      "sfStepSave": "сохранение результата"
+      "sfStepSave": "сохранение результата",
+      "sfPassMod": "Подготовка файлов игры: {mod}, {current} из {total}",
+      "sfPassCount": "Подготовка файлов игры: {current} из {total}",
+      "sfPassCommit": "Подготовка файлов игры: запись данных игры",
+      "sfPassPreparing": "Подготовка файлов игры",
+      "dataDecode": "Чтение данных игры после обновления: {pct} %",
+      "dataDecodeStep": "Чтение данных игры после обновления"
     },
     "appShell": {
       "thanksgiving": "С Днём благодарения",
@@ -7212,7 +7220,10 @@
       "taskPausedStarting": "На паузе, пока запускается игра",
       "taskPausedSteam": "На паузе, пока Steam обновляет игру",
       "taskDone": "Запечено: {count}",
-      "taskDoneFailed": "Запечено: {done}, с ошибкой: {failed} ({names})"
+      "taskDoneFailed": "Запечено: {done}, с ошибкой: {failed} ({names})",
+      "prepNextStartCount": "Подготовка модов к следующему запуску: {done} из {total}",
+      "prepNextStart": "Подготовка модов к следующему запуску",
+      "prepNextStartDone": "Моды подготовлены к следующему запуску"
     },
     "catalogInstall": {
       "findGameFirst": "Сначала найдите Enshrouded на вкладке «Игра».",

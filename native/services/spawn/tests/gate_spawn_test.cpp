@@ -790,6 +790,69 @@ void test_cleanup_after_reload() {
     g_reloaded.clear();
 }
 
+void test_restored_world_tracker_mismatch_and_match() {
+    // Reproduces why spawn/<world>.json must travel with a world's backup.
+    // Case A (left over): at T0 Kiln spawned a prop, removed before T1 so T1's sidecar is empty. Restoring T0 with
+    // T1's sidecar leaves the prop unfindable by cleanup; restoring T0's sidecar lets cleanup remove it.
+    g_closed = false;
+    g_started = true;
+    g_world_running = true;
+    g_stop_on_scan = false;
+    g_world_steps = 6000;
+    catalog::merge_engine({{guid_of(50001), "Prop_Deco_Steppeprops_Barrel_01"}});
+
+    tracker::Record t0_spawn{};
+    t0_spawn.serial = 11;
+    t0_spawn.tmpl = guid_of(50001);
+    t0_spawn.name = "Prop_Deco_Steppeprops_Barrel_01";
+    t0_spawn.spawn_time = 14316666958;
+    t0_spawn.tag = "raid";
+    t0_spawn.live = false;
+
+    const KilnStr raid{"raid", 4};
+    g_reloaded = {{2001, 0.05, t0_spawn.spawn_time}};
+    g_destroyed.clear();
+    tracker::replace({}, false);  // T1 empty sidecar
+    KilnSpawnCleanup res{};
+    res.size = sizeof res;
+    check(i_cleanup(raid, {}, &res) == KILN_OK && res.destroyed == 0 && g_destroyed.empty(),
+          "spawn case A (mismatch): T0 world with T1 empty sidecar leaves T0 spawned prop behind");
+
+    g_destroyed.clear();
+    tracker::replace({t0_spawn}, false);  // restored T0 sidecar
+    res = {};
+    res.size = sizeof res;
+    check(i_cleanup(raid, {}, &res) == KILN_OK && res.destroyed == 1 &&
+              g_destroyed == std::vector<uint32_t>{2001},
+          "spawn case A (matched): T0 world with restored T0 sidecar cleans up T0 spawned prop");
+
+    // Case C (wrong one): at T0 an unmarked prop stands at (0,0,0) and T0's sidecar is empty. After T0 Kiln spawned
+    // the same prop template at that spot, so T1's sidecar lists it. Restoring T0 with T1's sidecar matches the
+    // unmarked T0 prop by template + position (< 0.3 m) and removes it; restoring T0's empty sidecar leaves it alone.
+    tracker::Record t1_spawn{};
+    t1_spawn.serial = 12;
+    t1_spawn.tmpl = guid_of(50001);
+    t1_spawn.name = "Prop_Deco_Steppeprops_Barrel_01";
+    t1_spawn.spawn_time = 15000000123;
+    t1_spawn.live = false;
+
+    g_reloaded = {{2002, 0.05, 0}};  // unmarked T0 prop (not Kiln's)
+    g_destroyed.clear();
+    tracker::replace({t1_spawn}, false);  // T1 sidecar
+    res = {};
+    res.size = sizeof res;
+    check(i_cleanup({}, {}, &res) == KILN_OK && res.destroyed == 1 && g_destroyed == std::vector<uint32_t>{2002},
+          "spawn case C (mismatch): T0 world with T1 sidecar removes an unmarked T0 prop at the same spot");
+
+    g_destroyed.clear();
+    tracker::replace({}, false);  // restored T0 empty sidecar (T1 set aside)
+    res = {};
+    res.size = sizeof res;
+    check(i_cleanup({}, {}, &res) == KILN_OK && res.destroyed == 0 && g_destroyed.empty(),
+          "spawn case C (matched): T0 world with T0 empty sidecar leaves unmarked T0 prop alone");
+    g_reloaded.clear();
+}
+
 }  // namespace gst
 
 int main() {
@@ -816,6 +879,7 @@ int main() {
     test_item_pickup_ex();
     test_loot_node();
     test_cleanup_after_reload();
+    test_restored_world_tracker_mismatch_and_match();
     tracker::flush(2000);
     std::error_code ec;
     std::filesystem::remove_all(g_data_dir, ec);

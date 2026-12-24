@@ -13,6 +13,7 @@ public sealed unsafe class DataPassProgressTests : IDisposable
 {
     private readonly List<string> _dirs = [];
     private readonly IModsBackend? _previous = ModsBackend.Current;
+    private readonly bool _previousModsLoaded = Lifecycle.ModsLoaded;
     private static readonly List<(string Id, string Label, string Detail, ulong Done, ulong Total)> Calls = [];
     private StartProgress.Table* _table;
     private static readonly Func<ModEntry, ulong> Real = BlocksStartup.Counter;
@@ -32,6 +33,7 @@ public sealed unsafe class DataPassProgressTests : IDisposable
         ModFolders.DirectoryExists = RealFolders;
         BlocksStartup.ResetStartForTests();
         ModsBackend.Current = _previous;
+        Lifecycle.ModsLoaded = _previousModsLoaded;
         StartProgress.Use(0);
         if (_table != null) NativeMemory.Free(_table);
         foreach (var d in _dirs)
@@ -259,6 +261,58 @@ public sealed unsafe class DataPassProgressTests : IDisposable
         Assert.Equal("game", _running);
         Assert.True(_ready);
         Assert.Equal(2UL, Calls.Last(x => x.Id == "content").Done);  // a's and c's block, inside the recorded content
+    }
+
+    [Fact]
+    public void The_third_main_menu_tick_reaches_ready_when_the_menu_is_drawn()
+    {
+        const ulong menuStep = (1UL << 40) + 2;  // 8, 9 and 0 in step % 10: it must not wait for 3
+        FakeCore(marked: true);  // main menu already drew (KILN_PROGRESS_MARK_MENU)
+        var id = Uid("menu-ready");
+        // Mod with only a native-only resourcePatches.json in blocks/ (0 Kiln.Blocks entries)
+        ModsBackend.Current = new ListedMods(Mod(id, ("resourcePatches.json", """{ "format": 1, "resourcePatches": [] }""")));
+        StartProgress.Step("content", "", $"the blocks of {id}");
+        BlocksStartup.TickForTests(menuStep - 1);  // mods still load: not counted
+        Lifecycle.ModsLoaded = true;
+
+        BlocksStartup.TickForTests(menuStep);
+        BlocksStartup.TickForTests(menuStep + 1);
+        Assert.Equal("content", _running);  // a mod's first ticks may still define what its data names
+        BlocksStartup.TickForTests(menuStep + 2);
+
+        Assert.Equal("game", _running);
+        Assert.True(_ready);
+    }
+
+    [Fact]
+    public void Eager_compile_during_OnLoad_does_not_end_mods_or_content_before_later_mods_load()
+    {
+        FakeCore(marked: true);  // menu mark already arrived
+        string a = Uid("onload-a"), b = Uid("onload-b"), c = Uid("onload-c");
+        var modA = Mod(a, ("a.json", $$"""{ "format": 1, "affixes": { "keen": {{Keen}} } }"""));
+        var modC = Mod(c, ("c.json", $$"""{ "format": 1, "affixes": { "edge": {{Keen.Replace("Keen", "Edge")}} } }"""));
+        // During LoadAll: modA loaded, modB is in OnLoad and calls Blocks.Find -> CompileLoaded(except: modB).
+        // modC has not loaded yet and Lifecycle.ModsLoaded is still false.
+        ModsBackend.Current = new ListedMods(modA);
+        Lifecycle.ModsLoaded = false;
+
+        BlocksStartup.CompileLoaded(except: b);
+
+        // Must stay on "mods" (not jump to "content" or "game"/"ready" mid-LoadAll!).
+        Assert.Equal("mods", _running);
+        Assert.False(_ready);
+        Assert.NotNull(Blocks.Find("keen", a));
+
+        // Now modC finishes loading, LoadAll enters "content", Lifecycle.ModsLoaded becomes true, and menu tick runs.
+        ModsBackend.Current = new ListedMods(modA, modC);
+        StartProgress.Step("content", "", $"the blocks of {a}, {c}");
+        Lifecycle.ModsLoaded = true;
+        const ulong menuStep = (1UL << 40) + 2;
+        for (var i = 0UL; i < 3; i++) BlocksStartup.TickForTests(menuStep + i);
+
+        Assert.NotNull(Blocks.Find("edge", c));
+        Assert.Equal("game", _running);
+        Assert.True(_ready);
     }
 
     private sealed class ListedMods(params ModEntry[] entries) : IModsBackend

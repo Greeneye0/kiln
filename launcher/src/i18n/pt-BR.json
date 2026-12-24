@@ -6428,6 +6428,8 @@
     "missingContentFirst": "Instale os mods com que este mundo foi salvo antes de restaurá-lo: um início sem eles faz as coisas deles se perderem de novo.",
     "local": "local",
     "restored": "Restaurado",
+    "worldFilesOmitted": "Este backup mais antigo não incluía blocos temporários nem listas de entidades geradas, então os atuais foram mantidos como estavam.",
+    "worldFilesAside": "Os arquivos anteriores do mundo foram guardados à parte como *.before-restore-* em {folder}.",
     "deleteAsk": "Excluir este backup?",
     "backedUp": "Backup feito",
     "backUpTitle": "Backup dos saves",
@@ -6859,7 +6861,13 @@
       "sfStepMods": "executando os mods",
       "sfStepVerify": "verificando os dados do jogo preparados",
       "sfStepWrite": "gravando os dados do jogo",
-      "sfStepSave": "salvando o resultado"
+      "sfStepSave": "salvando o resultado",
+      "sfPassMod": "Preparando os arquivos do jogo: {mod}, {current} de {total}",
+      "sfPassCount": "Preparando os arquivos do jogo: {current} de {total}",
+      "sfPassCommit": "Preparando os arquivos do jogo: gravando os dados do jogo",
+      "sfPassPreparing": "Preparando os arquivos do jogo",
+      "dataDecode": "Lendo os dados do jogo após uma atualização: {pct} %",
+      "dataDecodeStep": "Lendo os dados do jogo após uma atualização"
     },
     "appShell": {
       "thanksgiving": "Feliz Dia de Ação de Graças",
@@ -6928,7 +6936,10 @@
       "taskPausedStarting": "Pausado enquanto o jogo está iniciando",
       "taskPausedSteam": "Pausado enquanto o Steam atualiza o jogo",
       "taskDone": "Processados: {count}",
-      "taskDoneFailed": "Processados: {done}, com erro: {failed} ({names})"
+      "taskDoneFailed": "Processados: {done}, com erro: {failed} ({names})",
+      "prepNextStartCount": "Preparando mods para o próximo início: {done} de {total}",
+      "prepNextStart": "Preparando mods para o próximo início",
+      "prepNextStartDone": "Mods preparados para o próximo início"
     },
     "catalogInstall": {
       "findGameFirst": "Encontre o Enshrouded em Jogar primeiro.",

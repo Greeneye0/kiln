@@ -4,10 +4,115 @@
 import type { LaunchMode, PreStart, StartStep, StartTimeline } from "../api/commands";
 import { toKilnError } from "../api/shared";
 import { t } from "../i18n";
-import { displayTaskMessage } from "../ui/taskTitle";
+import { cleanModName, displayTaskMessage, isolateModName } from "../ui/taskTitle";
+
+export { cleanModName };
 
 /** The label launch_play gives the `steam` step of a direct start (src-tauri commands/launch.rs). */
 export const DIRECT_STEP_LABEL = "Starting the game";
+/** Canonical English label emitted by kiln.content while decoding game data after an update. */
+export const DATA_DECODE_LABEL = "Reading the game's data after an update";
+
+export type ParsedStepDetail =
+  | { kind: "sf-pass"; modName: string | null; current: number; total: number }
+  | { kind: "sf-commit" }
+  | { kind: "sf-preparing" }
+  | { kind: "data-decode"; percent: number };
+
+function parseOfPair(raw: string): { current: number; total: number } | null {
+  const m = raw.trim().match(/^(\d+)\s+of\s+(\d+)$/);
+  if (!m) return null;
+  const total = Number(m[2]);
+  if (total <= 0) return null;
+  return { current: Math.min(Number(m[1]), total), total };
+}
+
+function parsePercent(raw: string): number | null {
+  const m = raw.trim().match(/^(\d{1,3})\s*%$/);
+  if (!m) return null;
+  const pct = Number(m[1]);
+  return pct <= 100 ? pct : null;
+}
+
+/** Parses structured 1.0 (and backward-compatible 33.30) progress lines from a step's label/detail.
+ *  Returns null for ordinary steps and legacy 33.x details like `("Running the early plugins", "ShroudForge")`. */
+export function parseStepDetail(s: Pick<StartStep, "label" | "detail">): ParsedStepDetail | null {
+  const label = s.label.trim();
+  const detail = s.detail?.trim() ?? "";
+  if (label === DATA_DECODE_LABEL && detail) {
+    const pct = parsePercent(detail);
+    if (pct !== null) return { kind: "data-decode", percent: pct };
+  }
+  const candidate = detail || label;
+  if (candidate.startsWith(`${DATA_DECODE_LABEL}:`)) {
+    const pct = parsePercent(candidate.slice(DATA_DECODE_LABEL.length + 1));
+    if (pct !== null) return { kind: "data-decode", percent: pct };
+  }
+  if (candidate === "Preparing the game's files" || candidate === "ShroudForge: preparing" || candidate === "Preparing ShroudForge mods") {
+    return { kind: "sf-preparing" };
+  }
+  if (candidate === "Preparing the game's files: writing game data" || candidate === "ShroudForge: writing game data") {
+    return { kind: "sf-commit" };
+  }
+  if (candidate.startsWith("Preparing the game's files: ")) {
+    const rest = candidate.slice("Preparing the game's files: ".length);
+    const bare = parseOfPair(rest);
+    if (bare) return { kind: "sf-pass", modName: null, ...bare };
+    // Parse ", N of M" from the right so mod names with commas remain intact.
+    const idx = rest.lastIndexOf(", ");
+    if (idx >= 0) {
+      const pair = parseOfPair(rest.slice(idx + 2));
+      if (pair) {
+        const modName = cleanModName(rest.slice(0, idx));
+        return { kind: "sf-pass", modName: modName || null, ...pair };
+      }
+    }
+    return null;
+  }
+  for (const prefix of ["ShroudForge: ", "Preparing ShroudForge mods: "]) {
+    if (!candidate.startsWith(prefix)) continue;
+    const rest = candidate.slice(prefix.length);
+    const bare = parseOfPair(rest);
+    if (bare) return { kind: "sf-pass", modName: null, ...bare };
+    if (rest.endsWith(")")) {
+      const idx = rest.lastIndexOf(" (");
+      if (idx >= 0) {
+        const pair = parseOfPair(rest.slice(idx + 2, -1));
+        if (pair) {
+          const modName = cleanModName(rest.slice(0, idx));
+          return { kind: "sf-pass", modName: modName || null, ...pair };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+export function isDataDecodeStep(s: Pick<StartStep, "label" | "detail"> | null | undefined): boolean {
+  return !!s && (s.label.trim() === DATA_DECODE_LABEL || parseStepDetail(s)?.kind === "data-decode");
+}
+
+function formatParsedDetail(parsed: ParsedStepDetail): string {
+  switch (parsed.kind) {
+    case "sf-pass":
+      return parsed.modName
+        ? t("shell.startProgress.sfPassMod", { mod: isolateModName(parsed.modName), current: parsed.current, total: parsed.total })
+        : t("shell.startProgress.sfPassCount", { current: parsed.current, total: parsed.total });
+    case "sf-commit":
+      return t("shell.startProgress.sfPassCommit");
+    case "sf-preparing":
+      return t("shell.startProgress.sfPassPreparing");
+    case "data-decode":
+      return t("shell.startProgress.dataDecode", { pct: parsed.percent });
+  }
+}
+
+/** Localized label for a step row or summary line (structured 1.0 ShroudForge pass / decode / cook). */
+export function displayStepLabel(s: StartStep): string {
+  const parsed = parseStepDetail(s);
+  if (parsed) return formatParsedDetail(parsed);
+  return s.id === "cook" ? displayTaskMessage(s.label, t) : s.label;
+}
 
 /** Phases in which the start is still going: the bar shows. `quiet` (no word from Kiln for 60 s) is not one: it is
  *  said as what it is, without a bar or a countdown (quietText). */
@@ -21,18 +126,19 @@ export const STEAM_WAIT_MS: number = (globalThis as { __kilnSteamWaitMs?: number
 export function quietText(tl: StartTimeline): string {
   const s = tl.running != null ? tl.steps[tl.running] : null;
   const secs = Math.round((tl.quietMs ?? 0) / 1000);
-  // a client that loads its mods only at the first world waits at `mods` with nothing done: the game is at its menu
-  if (s?.id === "mods" && !s.done) return t("shell.startProgress.quietMods");
+  // a client that loads its mods only at the first world waits at `mods` with nothing done: the game is at its menu.
+  // Do NOT treat a stalled game-data decode on step `mods` as the menu wait: report it as a silent Kiln step.
+  if (s?.id === "mods" && !s.done && !isDataDecodeStep(s)) return t("shell.startProgress.quietMods");
   // Kiln's part is done (the last step): the game still loads, or its menu drew and Kiln did not see it (another mod's
   // hook over the menu); the start ends at the first world then
   if (s?.id === "game") return t("shell.startProgress.quietGame");
-  return s ? t("shell.startProgress.quietLast", { secs, last: s.label }) : t("shell.startProgress.quiet", { secs });
+  return s ? t("shell.startProgress.quietLast", { secs, last: displayStepLabel(s) }) : t("shell.startProgress.quiet", { secs });
 }
 /** True when quietText's sentence is about Kiln itself (every one but the menu wait at `mods`): Play's elapsed line
  *  leaves it out (GameStateView.detailKiln). */
 export function quietIsKiln(tl: StartTimeline): boolean {
   const s = tl.running != null ? tl.steps[tl.running] : null;
-  return !(s?.id === "mods" && !s.done);
+  return !(s?.id === "mods" && !s.done && !isDataDecodeStep(s));
 }
 /** The timeline is shown in place of the boot stages (a dev.26 runtime's `legacy` and the end states are not). */
 export const showsProgress = (tl: StartTimeline | null | undefined): tl is StartTimeline => !!tl && ACTIVE.has(tl.phase);
@@ -120,6 +226,8 @@ export function preStartLine(prep: PreStart): string {
 export function stepLine(s: StartStep, prep?: PreStart | null): string {
   // kiln-eml's own progress is the detail of the early plugins (it is the finer source there)
   if (s.id === "early-plugins" && prep) return preStartLine(prep).replace(/[.。]$/, "");
+  const parsed = parseStepDetail(s);
+  if (parsed) return formatParsedDetail(parsed);
   const label = s.id === "cook" ? displayTaskMessage(s.label, t) : s.label;
   const detail = s.detail ? s.detail.replace(/: /g, ", ") : "";
   const counted = s.id !== "cook" && !!s.total;
@@ -175,7 +283,7 @@ export function startWords(tl: StartTimeline, prep?: PreStart | null): StartWord
     short = t("shell.startProgress.stepOfShort", { n: Math.max(1, n), total: e.stepsPlanned });
   } else if (e.slow) {
     const slow = tl.steps.find((s) => s.id === e.slow!.id);
-    const step = slow?.label ?? t("shell.startProgress.thisStep");
+    const step = slow ? (isDataDecodeStep(slow) ? t("shell.startProgress.dataDecodeStep") : slow.label) : t("shell.startProgress.thisStep");
     const usual = tookText(e.slow.usualMs);
     left = e.leftMs! > 0 ? t("shell.startProgress.slowThen", { step, usual, about: aboutText(e.leftMs!) }) : t("shell.startProgress.slow", { step, usual });
     short = t("shell.startProgress.slowShort");

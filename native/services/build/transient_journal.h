@@ -5,9 +5,10 @@
 //    journal's log; if that cannot be done the write is refused and nothing changes. So every transient cell the store
 //    holds, and any save can write, has a record on disk, whatever happens to a later flush.
 //  - The log is a list of whole-block states (replaying it is idempotent); `compact` writes a snapshot of everything
-//    with a new generation and starts a new log of that generation. Loading replays only the log of the snapshot's
-//    generation. A failed compaction leaves the earlier snapshot and log valid; a failed append (a torn record) stops
-//    all further appends until a compaction succeeds, so nothing is appended after a record the loader would stop at.
+//    with a new generation and starts a new log of that generation. Loading replays the log when its generation is at
+//    least the snapshot's (warning when newer, e.g. a copy taken mid-compaction). A failed compaction leaves the earlier
+//    snapshot and log valid; a failed append (a torn record) stops all further appends until a compaction succeeds, so
+//    nothing is appended after a record the loader would stop at.
 //  - A kept write that sets journaled cells takes them out on disk BEFORE it commits (`note_kept_before`); if that cannot
 //    be done the kept write is refused. Otherwise a kept write of exactly the transient value, followed by a crash before
 //    the next compaction, would leave a record that the next start's put-back reads as "still transient" and undoes. A

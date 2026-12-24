@@ -6686,6 +6686,8 @@
     "missingContentFirst": "Zainstaluj mody, z którymi zapisano ten świat, zanim go przywrócisz: uruchomienie bez nich znów usunie ich rzeczy.",
     "local": "lokalną",
     "restored": "Przywrócono",
+    "worldFilesOmitted": "Ta starsza kopia nie zawierała tymczasowych bloków ani list zespawnowanych obiektów, więc obecne pliki pozostały bez zmian.",
+    "worldFilesAside": "Poprzednie pliki świata zostały odłożone jako *.before-restore-* w {folder}.",
     "deleteAsk": "Usunąć tę kopię?",
     "backedUp": "Zrobiono kopię",
     "backUpTitle": "Kopia zapisów",
@@ -7143,7 +7145,13 @@
       "sfStepMods": "uruchamianie modów",
       "sfStepVerify": "sprawdzanie przygotowanych danych gry",
       "sfStepWrite": "zapisywanie danych gry",
-      "sfStepSave": "zapisywanie wyniku"
+      "sfStepSave": "zapisywanie wyniku",
+      "sfPassMod": "Przygotowywanie plików gry: {mod}, {current} z {total}",
+      "sfPassCount": "Przygotowywanie plików gry: {current} z {total}",
+      "sfPassCommit": "Przygotowywanie plików gry: zapisywanie danych gry",
+      "sfPassPreparing": "Przygotowywanie plików gry",
+      "dataDecode": "Odczytywanie danych gry po aktualizacji: {pct} %",
+      "dataDecodeStep": "Odczytywanie danych gry po aktualizacji"
     },
     "appShell": {
       "thanksgiving": "Szczęśliwego Święta Dziękczynienia",
@@ -7214,7 +7222,10 @@
       "taskPausedStarting": "Wstrzymano podczas uruchamiania gry",
       "taskPausedSteam": "Wstrzymano, gdy Steam aktualizuje grę",
       "taskDone": "Przygotowano: {count}",
-      "taskDoneFailed": "Przygotowano: {done}, błędy: {failed} ({names})"
+      "taskDoneFailed": "Przygotowano: {done}, błędy: {failed} ({names})",
+      "prepNextStartCount": "Przygotowywanie modów do następnego uruchomienia: {done} z {total}",
+      "prepNextStart": "Przygotowywanie modów do następnego uruchomienia",
+      "prepNextStartDone": "Mody przygotowane do następnego uruchomienia"
     },
     "catalogInstall": {
       "findGameFirst": "Najpierw znajdź Enshrouded na stronie Graj.",

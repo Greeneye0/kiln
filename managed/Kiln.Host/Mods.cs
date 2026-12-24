@@ -462,12 +462,18 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     // progress.json while LoadAll runs (StartProgress: kiln.progress v2): step "mods" counts the mods up to its total.
     private bool _reportStart;
 
-    /// <summary>After the first load: step "content" while the mods' data files (blocks/) are compiled. Kiln.Blocks counts
-    /// them and ends the step; with no loaded mod that has a blocks/ folder there is nothing to apply, and step "game"
-    /// follows at once.</summary>
+    private static bool HasBlockJsonFiles(LoadedMod m) =>
+        m.ModContext.Files.Enumerate("blocks").Any(f =>
+            f.StartsWith("blocks/", StringComparison.Ordinal)
+            && f.IndexOf('/', "blocks/".Length) < 0
+            && f.EndsWith(".json", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>After the first load: step "content" while the mods' data files (blocks/*.json) are compiled. Kiln.Blocks
+    /// counts them and ends the step; with no loaded mod that has a blocks/*.json file there is nothing to apply, and step
+    /// "game" follows at once.</summary>
     private void ReportContent(List<string> loaded)
     {
-        var withBlocks = loaded.Select(Find).Where(m => m is not null && m.ModContext.Files.Enumerate("blocks").Count > 0)
+        var withBlocks = loaded.Select(Find).Where(m => m is not null && HasBlockJsonFiles(m))
             .Select(m => m!.Id).ToList();
         StartProgress.Step("content", "", withBlocks.Count > 0 ? $"the blocks of {string.Join(", ", withBlocks)}" : "");
         if (withBlocks.Count == 0) StartProgress.Step("game", StartProgress.GameLabel(_options.Side == ManifestSide.Client));

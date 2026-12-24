@@ -2,9 +2,24 @@
 // (src/api/mockProgress.ts: the owner's start of 13 Nov, the port of kiln_manage::start_progress::estimate).
 import { expect, test } from "bun:test";
 import type { StartStep, StartTimeline } from "../src/api/commands";
-import { aboutText, askedSteamAt, isAlreadyStarting, isVanillaStart, preStartLine, quietText, seededLaunch, startWords, stepLine, tookText } from "../src/shell/startProgress";
+import {
+  aboutText, askedSteamAt, cleanModName, displayStepLabel, isAlreadyStarting, isDataDecodeStep, isVanillaStart,
+  parseStepDetail, preStartLine, quietIsKiln, quietText, seededLaunch, startWords, stepLine, tookText,
+} from "../src/shell/startProgress";
+import { displayTaskMessage } from "../src/ui/taskTitle";
+import en from "../src/i18n/en.json";
+import de from "../src/i18n/de.json";
+import es from "../src/i18n/es.json";
+import fr from "../src/i18n/fr.json";
+import it from "../src/i18n/it.json";
+import ja from "../src/i18n/ja.json";
+import ko from "../src/i18n/ko.json";
+import pl from "../src/i18n/pl.json";
+import ptBR from "../src/i18n/pt-BR.json";
+import ru from "../src/i18n/ru.json";
+import zhCN from "../src/i18n/zh-CN.json";
 import { clearStartHistory, endAt, estimate, mockAsked, mockBegin, mockHoldsNextStart, mockProgress, mockStartEnded, ownerScript, setStartScript, type KeptStart, type StepNow } from "../src/api/mockProgress";
-import { registerLocale, resetLocalesForTests, setLanguage } from "../src/i18n";
+import { registerLocale, resetLocalesForTests, setLanguage, t } from "../src/i18n";
 import shared from "../../crates/kiln-manage/tests/start-progress/estimate-cases.json";
 
 test("the time left is rounded as a person says it", () => {
@@ -221,4 +236,94 @@ test("the browser mock follows a Vanilla start as the backend does, and holds th
   expect(mockProgress(g, Date.now() + 60_000)).toBeNull();
   mockStartEnded(g);
   setStartScript(null);
+});
+
+test("1.0 ShroudForge pass and game-data decode lines format cleanly alongside 33.x compatibility", () => {
+  // 1.0 ShroudForge pass inside early-plugins: no double prefix or conflicting early-plugin count (3 of 5)
+  const sfMod = step({ id: "early-plugins", label: "Running the early plugins", detail: "Preparing the game's files: Alpha Stacker, 3 of 14", done: 3, total: 5 });
+  expect(stepLine(sfMod)).toBe("Preparing the game's files: Alpha Stacker, 3 of 14");
+  expect(displayStepLabel(sfMod)).toBe("Preparing the game's files: Alpha Stacker, 3 of 14");
+
+  // Commas, non-Latin scripts, bidi overrides, Unicode line separators, and RTL Arabic names
+  expect(cleanModName("Alpha\u202ESpoof\u2028Next\u2029End")).toBe("AlphaSpoof Next End");
+  expect(stepLine(step({ id: "early-plugins", label: "Running the early plugins", detail: "Preparing the game's files: Shields, Swords, and Staves, 5 of 14", done: 3, total: 5 })))
+    .toBe("Preparing the game's files: Shields, Swords, and Staves, 5 of 14");
+  expect(stepLine(step({ id: "early-plugins", label: "Running the early plugins", detail: "Preparing the game's files: \u202E日本語モッド\u202C, 4 of 12", done: 3, total: 5 })))
+    .toBe("Preparing the game's files: 日本語モッド, 4 of 12");
+  expect(stepLine(step({ id: "early-plugins", label: "Running the early plugins", detail: "Preparing the game's files: تعديل النار, 3 of 14", done: 3, total: 5 })))
+    .toBe("Preparing the game's files: \u2068تعديل النار\u2069, 3 of 14");
+  expect(displayTaskMessage("Preparing the game's files: Alpha\u202E\nBeta, 2 of 5", t))
+    .toBe("Preparing the game's files: Alpha Beta, 2 of 5");
+  expect(displayTaskMessage("Preparing the game's files: تعديل النار, 3 of 14", t))
+    .toBe("Preparing the game's files: \u2068تعديل النار\u2069, 3 of 14");
+  expect(stepLine(step({ id: "early-plugins", label: "Running the early plugins", detail: "Preparing the game's files: writing game data", done: 3, total: 5 })))
+    .toBe("Preparing the game's files: writing game data");
+  expect(stepLine(step({ id: "early-plugins", label: "Running the early plugins", detail: "Preparing the game's files", done: 3, total: 5 })))
+    .toBe("Preparing the game's files");
+
+  // Play joining a running pre-start ShroudForge pass (cook step)
+  expect(stepLine(step({ id: "cook", label: "Preparing the game's files: Alpha Stacker, 3 of 14", done: 3, total: 14 })))
+    .toBe("Preparing the game's files: Alpha Stacker, 3 of 14");
+
+  // 33.30 backward-compatible ShroudForge pass lines
+  expect(parseStepDetail({ label: "Running the early plugins", detail: "ShroudForge: Alpha (v2) (3 of 14)" }))
+    .toEqual({ kind: "sf-pass", modName: "Alpha (v2)", current: 3, total: 14 });
+  // 33.x legacy early-plugins detail ("ShroudForge") keeps its original display untouched
+  const legacySf = step({ id: "early-plugins", label: "Running the early plugins", detail: "ShroudForge", done: 3, total: 5 });
+  expect(parseStepDetail(legacySf)).toBeNull();
+  expect(stepLine(legacySf)).toBe("Running the early plugins: ShroudForge (3 of 5)");
+
+  // 1.0 post-update game-data decode on step mods
+  const decode = step({ id: "mods", label: "Reading the game's data after an update", detail: "62 %", done: 0, total: 0 });
+  expect(isDataDecodeStep(decode)).toBe(true);
+  expect(stepLine(decode)).toBe("Reading the game's data after an update: 62 %");
+  expect(displayStepLabel(decode)).toBe("Reading the game's data after an update: 62 %");
+});
+
+test("a stalled game-data decode on step mods is reported as a quiet Kiln step, not the menu wait", () => {
+  const mkQuiet = (s: StartStep): StartTimeline => ({
+    phase: "quiet", started: "2026-12-24T12:00:00.000Z", atMs: 90_000, quietMs: 65_000, launcher: true, steps: [s], running: 0,
+    estimate: { leftMs: null, starts: 0, same: false, slow: null, fraction: 0.7, byTime: false, stepsDone: 8, stepsPlanned: 14, usual: [] },
+  });
+  const menuWait = mkQuiet(step({ id: "mods", label: "Waiting for the game to load the mods", done: 0, total: 0 }));
+  expect(quietIsKiln(menuWait)).toBe(false);
+  expect(quietText(menuWait)).toMatch(/^The game is waiting at its menu/);
+
+  const hungDecode = mkQuiet(step({ id: "mods", label: "Reading the game's data after an update", detail: "62 %", done: 0, total: 0 }));
+  expect(quietIsKiln(hungDecode)).toBe(true);
+  expect(quietText(hungDecode)).toContain("Reading the game's data after an update: 62 %");
+  expect(quietText(hungDecode)).toContain("65 s");
+});
+
+test("1.0 start progress lines translate in all 11 launcher locales", () => {
+  const locales = [
+    ["en", en], ["de", de], ["es", es], ["fr", fr], ["it", it],
+    ["ja", ja], ["ko", ko], ["pl", pl], ["pt-BR", ptBR], ["ru", ru], ["zh-CN", zhCN],
+  ] as const;
+  const sfMod = step({ id: "early-plugins", label: "Running the early plugins", detail: "Preparing the game's files: Alpha Stacker, 3 of 14", done: 3, total: 5 });
+  const sfCommit = step({ id: "early-plugins", label: "Running the early plugins", detail: "Preparing the game's files: writing game data", done: 3, total: 5 });
+  const decode = step({ id: "mods", label: "Reading the game's data after an update", detail: "62 %", done: 0, total: 0 });
+  try {
+    for (const [code, dict] of locales) {
+      registerLocale(code, dict);
+      setLanguage(code);
+      const a = stepLine(sfMod), b = stepLine(sfCommit), c = stepLine(decode);
+      for (const s of [a, b, c]) expect(s).not.toContain("{");
+      expect(a).toContain("Alpha Stacker");
+      expect(a).toContain("3");
+      expect(a).toContain("14");
+      expect(c).toContain("62");
+      if (code === "en") {
+        expect(a).toBe("Preparing the game's files: Alpha Stacker, 3 of 14");
+        expect(b).toBe("Preparing the game's files: writing game data");
+        expect(c).toBe("Reading the game's data after an update: 62 %");
+      } else {
+        expect(a).not.toBe("Preparing the game's files: Alpha Stacker, 3 of 14");
+        expect(b).not.toBe("Preparing the game's files: writing game data");
+        expect(c).not.toBe("Reading the game's data after an update: 62 %");
+      }
+    }
+  } finally {
+    resetLocalesForTests();
+  }
 });

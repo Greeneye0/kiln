@@ -265,7 +265,11 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 .k-mods-fx { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 0; pointer-events: none; visibility: hidden; }
 .k-mods-acts { position: relative; z-index: 1; }
 /* reduced motion: nothing flies and the dot is simply there (BarGenie ends a flight as it is turned on; this backs it up) */
-@media (prefers-reduced-motion: reduce) { .k-mods-fx { display: none; } .k-more-dot { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .k-mods-fx { display: none; } .k-more-dot { transition: none; } .k-mods-prep { animation: none; } }
+/* background preparation before the next start (shell/cookAhead.tsx BackgroundPrepBanner): shown only while work is due */
+.k-mods-prep { display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 10px; border-bottom: 1px solid var(--k-line);
+  background: rgba(255, 190, 90, .06); animation: k-fade .12s ease-out; }
+.k-mods-prep-text { font-family: var(--k-font-label); font-weight: 500; font-size: 15px; color: var(--k-text-1); font-variant-numeric: tabular-nums; }
 /* a bulk switch's Undo, at once, right under the bar it was made from */
 .k-mods-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 12px 6px 10px; border-bottom: 1px solid var(--k-line);
   background: rgba(255, 190, 90, .1); animation: k-fade .12s ease-out; }

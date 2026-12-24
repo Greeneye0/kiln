@@ -661,9 +661,15 @@ internal static class BlocksStartup
         }
     }
 
+    // ticks since every mod's OnLoad ran, until the first data pass
+    private static int _ticksLoaded;
+
     private static void OnTick(ulong step)
     {
-        if (step % 10 != 3) return;
+        // The first data pass runs on the third tick after Mods.LoadAll instead of waiting up to 10 steps for `step % 10 == 3`,
+        // so a client reaches "ready" right when the main menu draws; two ticks stay for a mod that defines what its data
+        // names in its own first tick, as a server's start always left them (step 3). Afterwards only % 10 == 3.
+        if (step % 10 != 3 && (_finished || !Lifecycle.ModsLoaded || ++_ticksLoaded < 3)) return;
         ToolFamilyRegistry.Retry();
         // from the service's own tick, so that the subscription is the service's: a mod's would end with the mod
         _reloads ??= Events.On<ModReloadedEvent>(Reloaded);
@@ -739,8 +745,20 @@ internal static class BlocksStartup
     /// then, the rest at the data pass, after its code defined what they name).</param>
     internal static void CompileLoaded(string? except = null)
     {
-        if (!Mods.All.Any(m => Due(m) && m.Id != except)) return;
-        if (!_counted)
+        if (!Mods.All.Any(m => Due(m) && m.Id != except))
+        {
+            // Mods.LoadAll may have entered step "content" for a mod that is no longer due by the first pass
+            // (e.g. retired or unloaded before the first tick): still finish "content" -> "game" once.
+            if (except == null && !_finished && Lifecycle.ModsLoaded && !Mods.All.Any(Due))
+            {
+                _finished = true;
+                if (StartProgress.Step("content", "", "", _done, _total == 0 ? 0 : Math.Max(_total, _done)) == StartProgress.Ok)
+                    StartProgress.Step("game", StartProgress.GameLabel(BlocksBridge.IsClient));
+            }
+            return;
+        }
+        var reportStart = except == null;
+        if (reportStart && !_counted)
         {
             _counted = true;
             try
@@ -767,14 +785,15 @@ internal static class BlocksStartup
                     DoneLoads.Remove(m.Id);
                     continue;
                 }
-                var n = BlockJson.LoadMod(mod, m.Directory, (section, name) => Report($"{m.Id}: {section} {name}"));
+                var n = BlockJson.LoadMod(mod, m.Directory,
+                    reportStart ? (section, name) => Report($"{m.Id}: {section} {name}") : null);
                 BlocksBridge.Log(LogLevel.Info, $"blocks: {m.Id}: {n} block(s) from blocks/*.json, {mod.Errors.Count} error(s)");
             }
         }
         finally
         {
             // every mod of the start attempted (none due any more): the content step is over, "game" begins
-            if (!_finished && !Mods.All.Any(Due))
+            if (reportStart && !_finished && !Mods.All.Any(Due))
             {
                 _finished = true;
                 if (StartProgress.Step("content", "", "", _done, _total == 0 ? 0 : Math.Max(_total, _done)) == StartProgress.Ok)
@@ -802,6 +821,9 @@ internal static class BlocksStartup
         }
     }
 
+    /// <summary>A test drives the service tick directly.</summary>
+    internal static void TickForTests(ulong step) => OnTick(step);
+
     /// <summary>A test starts the process's start again.</summary>
-    internal static void ResetStartForTests() => (_counted, _finished, _done, _total) = (false, false, 0, 0);
+    internal static void ResetStartForTests() => (_counted, _finished, _done, _total, _ticksLoaded) = (false, false, 0, 0, 0);
 }

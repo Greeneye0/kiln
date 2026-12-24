@@ -58,6 +58,7 @@ struct Options {
 
 struct Env {
     std::filesystem::path root;     // <game>/kiln/backups/new-build
+    std::filesystem::path data_dir; // <game>/kiln/data (optional; derived from folders/root when empty)
     std::string side;               // "client" | "server": backup.json "gameId"
     std::string exe_sha256;         // the running exe's SHA-256, 64 lower-case hex digits
     std::string kiln;               // this Kiln's version (the marker)

@@ -23,16 +23,16 @@
     "native/services/saves/saves.cpp:702": "rd(inst + static_cast<uintptr_t>(O.inst_slot_valid -",
     "native/services/saves/saves.cpp:858": "void apply_staged_restore",
     "native/services/saves/saves.cpp:858-894": "void apply_staged_restore",
-    "native/services/saves/saves.cpp:930-950": {"text": "uint8_t state = 0xFF,", "offset": 1},
-    "native/services/saves/saves.cpp:935": "if (state != 0 || !(",
-    "native/services/saves/saves.cpp:943": "(void)gf::saves::requestServerSave",
-    "native/services/saves/saves.cpp:1234-1236": "g_can_write = feat(\"",
-    "native/services/saves/saves.cpp:1234-1310": "g_can_write = feat(\"",
-    "native/services/saves/saves.cpp:1237-1238": "g_can_load = feat(\"saves",
-    "native/services/saves/saves.cpp:1239-1242": "g_can_request = feat",
-    "native/services/saves/saves.cpp:1243-1247": "int64_t lo = 0, hi =",
-    "native/services/saves/saves.cpp:1259": "s.write_after = gf::",
-    "native/services/saves/saves.cpp:1272": "s.load_observe = gf::",
-    "native/services/saves/saves.cpp:1285": "s.request_after = gf"
+    "native/services/saves/saves.cpp:933-953": {"text": "uint8_t state = 0xFF,", "offset": 1},
+    "native/services/saves/saves.cpp:938": "if (state != 0 || !(",
+    "native/services/saves/saves.cpp:946": "(void)gf::saves::requestServerSave",
+    "native/services/saves/saves.cpp:1237-1239": "g_can_write = feat(\"",
+    "native/services/saves/saves.cpp:1237-1313": "g_can_write = feat(\"",
+    "native/services/saves/saves.cpp:1240-1241": "g_can_load = feat(\"saves",
+    "native/services/saves/saves.cpp:1242-1245": "g_can_request = feat",
+    "native/services/saves/saves.cpp:1246-1250": "int64_t lo = 0, hi =",
+    "native/services/saves/saves.cpp:1262": "s.write_after = gf::",
+    "native/services/saves/saves.cpp:1275": "s.load_observe = gf::",
+    "native/services/saves/saves.cpp:1288": "s.request_after = gf"
   }
 }
