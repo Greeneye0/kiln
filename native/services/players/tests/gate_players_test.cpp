@@ -1939,6 +1939,193 @@ void test_review2_rules_regressions() {
               "R2-3: 10 idle pumps with 20 players use batch live_chars instead of per-character entity_of (got " +
                   std::to_string(f.game.entity_of_calls - ent0) + ")");
     }
+
+    // R2-6: Creative/Rules.Apply matching a Gate PIN hold or ONCE write must never drop the Gate layer or
+    // clear get_external() (Creative.Effects OtherOwners), in either order or after restart, without looping.
+    {
+        // R2-6a: Gate Pin FlyAnywhere=true -> 2 steps -> Creative.Set(on) -> 2 steps -> get_external still reports FLY_ANYWHERE.
+        Fixture f;
+        const KilnOwner m = f.mod("m");
+        f.g->set_mapping(gp::field("rules.flyAnywhere"), KILN_REGISTRY_MAPPED, ks(""));
+        const std::string fr = ref("rules.flyAnywhere");
+        KilnGateHold hpin = hd(0, KilnGateKey{}, KILN_GATE_PIN, vb(true));
+        hpin.ref = ks(fr);
+        KilnHandle hh = 0;
+        f.g->hold(m, &hpin, &hh, nullptr);
+        f.turn();
+        f.turn();
+
+        KilnRulesPlayer managed = kiln_rules_store::kDefault;
+        managed.flags = KILN_RULES_FLY_ANYWHERE;
+        f.game.rules_store.set_managed(1, &managed, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        f.turn();
+        f.turn();
+
+        const KilnRulesExternal ext = f.game.rules_store.get_external(1);
+        check((ext.present_flags & KILN_RULES_FLY_ANYWHERE) != 0 && (ext.flag_values & KILN_RULES_FLY_ANYWHERE) != 0,
+              "R2-6a: Gate Pin FlyAnywhere stays in get_external when Creative turns on (OtherOwners=true)");
+
+        // Simulating "/creative effect building-flight off" synchronously before next Gate turn:
+        f.game.rules_store.set_managed(1, nullptr, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        const KilnRulesExternal extOff = f.game.rules_store.get_external(1);
+        const KilnRulesPlayer effOff = f.game.rules_store.get_effective(1, f.game.rules_hooks);
+        check((extOff.present_flags & KILN_RULES_FLY_ANYWHERE) != 0 && (extOff.flag_values & KILN_RULES_FLY_ANYWHERE) != 0 &&
+                  (effOff.flags & KILN_RULES_FLY_ANYWHERE) != 0,
+              "R2-6a: synchronous Creative off keeps Gate Pin in get_external and effective immediately");
+
+        f.g->release(m, hh, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check((f.game.rules_store.get_external(1).present_flags & KILN_RULES_FLY_ANYWHERE) == 0 &&
+                  (f.game.rules_store.get_effective(1, f.game.rules_hooks).flags & KILN_RULES_FLY_ANYWHERE) == 0,
+              "R2-6a: releasing Gate Pin clears get_external and reverts to default");
+    }
+    {
+        // R2-6b: Reverse order: Creative on FIRST -> Gate Pin FlyAnywhere=true -> get_external reports it -> release leaves Creative intact.
+        Fixture f;
+        const KilnOwner m = f.mod("m");
+        f.g->set_mapping(gp::field("rules.flyAnywhere"), KILN_REGISTRY_MAPPED, ks(""));
+        KilnRulesPlayer managed = kiln_rules_store::kDefault;
+        managed.flags = KILN_RULES_FLY_ANYWHERE;
+        f.game.rules_store.set_managed(1, &managed, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+
+        const std::string fr = ref("rules.flyAnywhere");
+        KilnGateHold hpin = hd(0, KilnGateKey{}, KILN_GATE_PIN, vb(true));
+        hpin.ref = ks(fr);
+        KilnHandle hh = 0;
+        f.g->hold(m, &hpin, &hh, nullptr);
+        f.turn();
+
+        const KilnRulesExternal ext = f.game.rules_store.get_external(1);
+        check((ext.present_flags & KILN_RULES_FLY_ANYWHERE) != 0 && (ext.flag_values & KILN_RULES_FLY_ANYWHERE) != 0,
+              "R2-6b: Gate Pin armed while Creative already on registers in get_external");
+
+        f.g->release(m, hh, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check((f.game.rules_store.get_external(1).present_flags & KILN_RULES_FLY_ANYWHERE) == 0 &&
+                  (f.game.rules_store.get_effective(1, f.game.rules_hooks).flags & KILN_RULES_FLY_ANYWHERE) != 0,
+              "R2-6b: releasing Gate Pin clears get_external while keeping Creative FlyAnywhere active");
+    }
+    {
+        // R2-6c: Reverse order with ONCE: Creative on FIRST -> Gate ONCE FlyAnywhere=true -> get_external reports it, survives Creative off, reverts on mod revoke.
+        Fixture f;
+        const KilnOwner m = f.mod("m");
+        f.g->set_mapping(gp::field("rules.flyAnywhere"), KILN_REGISTRY_MAPPED, ks(""));
+        KilnRulesPlayer managed = kiln_rules_store::kDefault;
+        managed.flags = KILN_RULES_FLY_ANYWHERE;
+        f.game.rules_store.set_managed(1, &managed, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+
+        f.put(m, ref("rules.flyAnywhere"), vb(true));
+        f.turn();
+        const KilnRulesExternal ext = f.game.rules_store.get_external(1);
+        check((ext.present_flags & KILN_RULES_FLY_ANYWHERE) != 0 && (ext.flag_values & KILN_RULES_FLY_ANYWHERE) != 0,
+              "R2-6c: Gate ONCE written while Creative already on registers in get_external");
+
+        f.game.rules_store.set_managed(1, nullptr, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        check((f.game.rules_store.get_effective(1, f.game.rules_hooks).flags & KILN_RULES_FLY_ANYWHERE) != 0,
+              "R2-6c: turning Creative off leaves Gate ONCE FlyAnywhere active");
+
+        f.core.revoke(m);
+        f.turn();
+        check((f.game.rules_store.get_external(1).present_flags & KILN_RULES_FLY_ANYWHERE) == 0 &&
+                  (f.game.rules_store.get_effective(1, f.game.rules_hooks).flags & KILN_RULES_FLY_ANYWHERE) == 0,
+              "R2-6c: revoking mod after Creative off reverts Gate ONCE to default");
+    }
+    {
+        // R2-6d: Pin 0.5 replaced by Max 0.5 on buildCost must NOT keep hold_mask=0 or leak once_mask; managed 0.25 shines through.
+        Fixture f;
+        const KilnOwner m = f.mod("m");
+        f.g->set_mapping(gp::field("rules.buildCost"), KILN_REGISTRY_MAPPED, ks(""));
+        const std::string cr = ref("rules.buildCost");
+        KilnGateHold hpin = hd(0, KilnGateKey{}, KILN_GATE_PIN, vf(0.5));
+        hpin.ref = ks(cr);
+        KilnHandle h1 = 0, h2 = 0;
+        f.g->hold(m, &hpin, &h1, nullptr);
+        f.turn();
+        KilnGateHold hmax = hd(0, KilnGateKey{}, KILN_GATE_MAX, KilnContentValue{}, vf(0.5));
+        hmax.ref = ks(cr);
+        f.g->hold(m, &hmax, &h2, nullptr);
+        f.turn();
+        KilnRulesPlayer managed = kiln_rules_store::kDefault;
+        managed.build_cost = 0.25f;
+        f.game.rules_store.set_managed(1, &managed, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        f.turn();
+        check(f.game.rules_store.get_effective(1, f.game.rules_hooks).build_cost == 0.25f,
+              "R2-6d: Pin 0.5 replaced by Max 0.5 still allows managed 0.25 to shine through");
+    }
+    {
+        // R2-6e: Mod a ONCE true + Mod b Pin true while Creative on -> revoking a keeps b's Pin in get_external.
+        Fixture f;
+        const KilnOwner a = f.mod("a"), b = f.mod("b");
+        f.g->set_mapping(gp::field("rules.flyAnywhere"), KILN_REGISTRY_MAPPED, ks(""));
+        KilnRulesPlayer managed = kiln_rules_store::kDefault;
+        managed.flags = KILN_RULES_FLY_ANYWHERE;
+        f.game.rules_store.set_managed(1, &managed, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        f.put(a, ref("rules.flyAnywhere"), vb(true));
+        const std::string fr = ref("rules.flyAnywhere");
+        KilnGateHold hpin = hd(0, KilnGateKey{}, KILN_GATE_PIN, vb(true));
+        hpin.ref = ks(fr);
+        KilnHandle hb = 0;
+        f.g->hold(b, &hpin, &hb, nullptr);
+        f.turn();
+        f.core.revoke(a);
+        f.turn();
+        const KilnRulesExternal ext = f.game.rules_store.get_external(1);
+        check((ext.present_flags & KILN_RULES_FLY_ANYWHERE) != 0 && (ext.flag_values & KILN_RULES_FLY_ANYWHERE) != 0,
+              "R2-6e: revoking ONCE mod while another mod holds Pin true under Creative keeps Pin in get_external");
+        f.g->release(b, hb, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check((f.game.rules_store.get_external(1).present_flags & KILN_RULES_FLY_ANYWHERE) == 0 &&
+                  (f.game.rules_store.get_effective(1, f.game.rules_hooks).flags & KILN_RULES_FLY_ANYWHERE) != 0,
+              "R2-6e: releasing remaining Pin clears get_external while keeping Creative active");
+    }
+    {
+        // R2-6f: Restored Pin hold while player away -> player joins with Creative already on -> check_cell syncs once without looping.
+        Fixture f;
+        const KilnOwner m = f.mod("m");
+        f.g->set_mapping(gp::field("rules.flyAnywhere"), KILN_REGISTRY_MAPPED, ks(""));
+        const Player saved_p = f.game.players[1];
+        f.game.players.erase(1);
+        kiln::gate::Record rec{};
+        rec.world_kind = KILN_WORLD_SERVER;
+        rec.field = gp::field("rules.flyAnywhere");
+        rec.registry = "playerState";
+        rec.field_name = "rules.flyAnywhere";
+        rec.mod = "m";
+        rec.hold = true;
+        rec.hold_kind = KILN_GATE_PIN;
+        rec.lo = vb(true);
+        rec.hi = vb(true);
+        rec.base = vb(false);
+        rec.last = vb(true);
+        rec.key = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_CHARACTER, saved_p.a, saved_p.b};
+        std::string why;
+        check(f.g->restore(rec, &why) == KILN_OK, "R2-6f: restore Pin hold while away (" + why + ")");
+        f.turn();
+
+        // Player joins with Creative already on before the first check_cell runs.
+        f.game.players[1] = saved_p;
+        KilnRulesPlayer managed = kiln_rules_store::kDefault;
+        managed.flags = KILN_RULES_FLY_ANYWHERE;
+        f.game.rules_store.set_managed(1, &managed, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        f.turn();
+        const KilnRulesExternal ext = f.game.rules_store.get_external(1);
+        check((ext.present_flags & KILN_RULES_FLY_ANYWHERE) != 0 && (ext.flag_values & KILN_RULES_FLY_ANYWHERE) != 0,
+              "R2-6f: restored Pin syncs into get_external when player joins under Creative");
+        const int sets_after_sync = f.game.rules_sets;
+        for (int s = 0; s < 5; ++s) f.turn();
+        check(f.game.rules_sets == sets_after_sync,
+              "R2-6f: subsequent idle turns perform 0 redundant rules_sets writes (got " +
+                  std::to_string(f.game.rules_sets - sets_after_sync) + ")");
+        (void)m;
+    }
 }
 
 }  // namespace

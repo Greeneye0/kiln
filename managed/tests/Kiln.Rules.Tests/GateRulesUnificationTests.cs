@@ -80,6 +80,10 @@ public sealed class GateRulesUnificationTests
         Isolated(nameof(GateRulesUnificationScenario.ManagedOnlyNoClipDeathNoticedByLeavingStillLogsEnds));
 
     [Fact]
+    public void CreativeSetEffectOffNotesOtherOwnersWhenGateHoldsFlyAnywhere() =>
+        Isolated(nameof(GateRulesUnificationScenario.CreativeSetEffectOffNotesOtherOwnersWhenGateHoldsFlyAnywhere));
+
+    [Fact]
     public void StructSizesMatchNativeKilnRulesInternalAbi()
     {
         unsafe
@@ -545,6 +549,46 @@ public static class GateRulesUnificationScenario
             var ev = Assert.Single(ended);
             Assert.Equal(NoClipEnd.Death, ev.Reason);
             Assert.Null(ev.RestoredTo);
+        });
+    }
+
+    public static void CreativeSetEffectOffNotesOtherOwnersWhenGateHoldsFlyAnywhere()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        var ada = kiln.Players.Join("Ada");
+        kiln.Step();
+        var bridge = new FakeBridge();
+        RulesRuntime.ExternalBridgeOverride = bridge;
+        CreativeEffects.ManagedProbe = () => new(true, true, true, true);
+
+        WithAllHooks(() =>
+        {
+            kiln.Run(() =>
+            {
+                RulesRuntime.TrackCharacter(ada.Entity, true);
+                RulesRuntime.StartExternalWatch();
+                bridge.SetGateBool(ada.Entity.Value, RulesNative.FlyAnywhere, true);
+                Assert.True(Creative.Set(ada.Entity, true).Ok);
+                Assert.True(Creative.Effects(ada.Entity).Single(e => e.Name == "building-flight").OtherOwners);
+
+                // /creative effect building-flight off must report the other-owners warning and keep FlyAnywhere active.
+                var off = Creative.SetEffect(ada.Entity, "building-flight", false);
+                Assert.True(off.Ok);
+                Assert.Contains("Another mod or rule also grants it, so it may still apply.", off.Message);
+                Assert.True(rulesapi::Kiln.Rules.Of(ada.Entity).FlyAnywhere);
+
+                // Turning Creative off still keeps Gate's FlyAnywhere active.
+                Assert.True(Creative.Set(ada.Entity, false).Ok);
+                Assert.True(rulesapi::Kiln.Rules.Of(ada.Entity).FlyAnywhere);
+
+                // Releasing Gate's FlyAnywhere returns to defaults, and re-enabling Creative sees OtherOwners = false.
+                bridge.ClearGateBool(ada.Entity.Value, RulesNative.FlyAnywhere);
+                Assert.False(rulesapi::Kiln.Rules.Of(ada.Entity).FlyAnywhere);
+                Assert.True(Creative.Set(ada.Entity, true).Ok);
+                Assert.True(Creative.SetEffect(ada.Entity, "building-flight", true).Ok);
+                Assert.False(Creative.Effects(ada.Entity).Single(e => e.Name == "building-flight").OtherOwners);
+            });
         });
     }
 }
