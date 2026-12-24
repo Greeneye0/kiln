@@ -449,6 +449,9 @@ impl ApiRequirement {
     /// [`ApiRequirement::advice`] with an explicit `own` (what an update of Kiln brings): a bounded 0.x range on an
     /// old 0.x game gets `". Update Kiln"` only when `own` (or a later Kiln) would actually load it.
     pub fn advice_with_own(&self, runtime: &SemVersion, last_zero: Option<&SemVersion>, own: Option<&SemVersion>) -> &'static str {
+        if self.admits(runtime, last_zero) {
+            return "";
+        }
         let (below, above) = (self.range.ends_below(runtime), self.range.starts_above(runtime));
         if above && !below {
             let helps = match own.filter(|o| o.compare(runtime) == Ordering::Greater) {

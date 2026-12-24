@@ -64,6 +64,7 @@ internal static class ApiRequirement
     /// it loads: not on Kiln 2.x, nor on a pre-release 1.x API.</summary>
     public static string Advice(Manifest m, SemVersion runtime, SemVersion? lastZero, SemVersion? own)
     {
+        if (Admits(m, runtime, lastZero)) return "";
         bool below = m.ApiRange.EndsBelow(runtime), above = m.ApiRange.StartsAbove(runtime);
         if (above && !below) return UpdateHelps(m, runtime, lastZero, own) ? ". Update Kiln" : "";
         var written = new SemVersion(0, 2, 0);  // "apiVersion": "0.2"
