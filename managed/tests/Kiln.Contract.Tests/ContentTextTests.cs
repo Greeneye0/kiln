@@ -406,6 +406,42 @@ public sealed unsafe class ContentTextTests : FakeTableTest
     }
 
     [Fact]
+    public void Joining_client_gets_lore_texts_from_their_own_record_at_any_length()
+    {
+        var longBody = new string('B', 20_000);
+        var document = """{"format":1,"@definitions":[]}""";
+        var layers = new JsonArray
+        {
+            new JsonArray("mod-a", "lore", "game:lore_1a2b3c4d", "name", new JsonObject { ["en"] = "First Title", ["de"] = "Deutscher Titel" }),
+            new JsonArray("mod-b", "lore", "game:lore_1a2b3c4d", "name", new JsonObject { ["en"] = "Second Title" }),
+            new JsonArray("mod-a", "lore", "game:lore_1a2b3c4d", "description", new JsonObject { ["en"] = longBody }),
+            new JsonArray("private-mod", "lore", "game:lore_1a2b3c4d", "name", new JsonObject { ["en"] = "Private" }),
+            new JsonArray("mod-a", "perks", "game:perk_x", "name", new JsonObject { ["en"] = "Sharp" }),
+        };
+        var packed = GameItemTextSync.Merge(document, layers, new HashSet<string> { "mod-a", "mod-b" });
+        Assert.DoesNotContain("Private", packed);
+        // a client older than lore texts refuses a registry it does not know in "gameEntryTexts": lore has its own record
+        var records = JsonNode.Parse(packed)!["@definitions"]!.AsArray();
+        var lore = Assert.Single(records, r => r!["gameLoreTexts"] is not null)!["gameLoreTexts"]!.AsArray();
+        Assert.Equal(2, lore.Count);
+        var entries = Assert.Single(records, r => r!["gameEntryTexts"] is not null)!["gameEntryTexts"]!.AsArray();
+        Assert.Equal("perks", Assert.Single(entries)![0]!.GetValue<string>());
+
+        _snapshot = null;
+        _t->ReplaceGameTexts = &ReplaceStock;
+        _t->Header.Size = 344;
+        Assert.Null(GameItemTextSync.Receive(JsonNode.Parse(packed)!.AsObject(), 9, 9));
+        Assert.Equal(9u, _world);
+        var sent = JsonNode.Parse(_snapshot!)!.AsArray();
+        Assert.Equal(3, sent.Count);
+        var title = Assert.Single(sent, r => r![0]!.GetValue<string>() == "lore" && r[2]!.GetValue<string>() == "name")!;
+        Assert.Equal("Second Title", title[3]!["en"]!.GetValue<string>());
+        Assert.Equal("Deutscher Titel", title[3]!["de"]!.GetValue<string>());
+        var body = Assert.Single(sent, r => r![0]!.GetValue<string>() == "lore" && r[2]!.GetValue<string>() == "description")!;
+        Assert.Equal(20_000, body[3]!["en"]!.GetValue<string>().Length);
+    }
+
+    [Fact]
     public void Kilns_own_text_answers_by_language_and_comes_before_the_games()
     {
         Own.Clear();

@@ -7,11 +7,14 @@ namespace Kiln;
 // Optional records in the normal, acknowledged content state. A new state replaces the previous
 // state completely. Older peers skip unrecognized records that have no "definition" member.
 // "gameItemTexts" stays 3-element item rows for backward compatibility; "gameEntryTexts" carries
-// 4-element [registry, id, slot, texts] rows for perks and buffs.
+// 4-element [registry, id, slot, texts] rows for perks and buffs; "gameLoreTexts" (0.2.0-dev.33.30) carries 3-element
+// [id, slot, texts] rows of lore notes, a record of its own so that a client without it skips it and keeps the others.
 internal static unsafe class GameItemTextSync
 {
     private const string Key = "gameItemTexts";
     private const string EntriesKey = "gameEntryTexts";
+    private const string LoreKey = "gameLoreTexts";
+    private const int MaxRows = 2048, MaxLoreRows = 4096;  // the game has some 650 notes of two texts each
 
     // Content initializes these readers even in single player, before attempting to open a network channel.
     internal static void RegisterReaders()
@@ -71,7 +74,7 @@ internal static unsafe class GameItemTextSync
         {
             if (row.Count is not (4 or 5) || row[0] is not JsonValue mod || !eligible.Contains(mod.GetValue<string>())) continue;
             var registry = row.Count == 4 ? "items" : row[1]!.GetValue<string>();
-            if (registry is not ("items" or "perks" or "buffs")) continue;
+            if (registry is not ("items" or "perks" or "buffs" or "lore")) continue;
             var key = (registry, row[^3]!.GetValue<string>(), row[^2]!.GetValue<string>());
             if (!cells.TryGetValue(key, out var languages)) cells[key] = languages = new();
             foreach (var (lang, text) in row[^1]!.AsObject()) languages[lang] = text?.DeepClone();
@@ -80,13 +83,16 @@ internal static unsafe class GameItemTextSync
         if (doc["@definitions"] is not JsonArray definitions) doc["@definitions"] = definitions = new JsonArray();
         var items = new JsonArray();
         var entries = new JsonArray();
+        var lore = new JsonArray();
         foreach (var (key, languages) in cells)
         {
             if (key.Registry == "items") items.Add(new JsonArray(key.Id, key.Slot, languages));
+            else if (key.Registry == "lore") lore.Add(new JsonArray(key.Id, key.Slot, languages));
             else entries.Add(new JsonArray(key.Registry, key.Id, key.Slot, languages));
         }
         if (items.Count > 0) definitions.Add(new JsonObject { [Key] = items });
         if (entries.Count > 0) definitions.Add(new JsonObject { [EntriesKey] = entries });
+        if (lore.Count > 0) definitions.Add(new JsonObject { [LoreKey] = lore });
         return doc.ToJsonString();
     }
 
@@ -94,27 +100,36 @@ internal static unsafe class GameItemTextSync
     {
         JsonArray? itemRows = null;
         JsonArray? entryRows = null;
+        JsonArray? loreRows = null;
         if (doc["@definitions"] is JsonArray definitions)
             foreach (var entry in definitions.OfType<JsonObject>())
             {
                 if (entry.ContainsKey(Key))
                 {
-                    if (itemRows != null || entry[Key] is not JsonArray a || a.Count > 2048 ||
+                    if (itemRows != null || entry[Key] is not JsonArray a || a.Count > MaxRows ||
                         a.Any(row => row is not JsonArray { Count: 3 }))
                         return "Invalid stock entry text snapshot.";
                     itemRows = a;
                 }
                 if (entry.ContainsKey(EntriesKey))
                 {
-                    if (entryRows != null || entry[EntriesKey] is not JsonArray a || a.Count > 2048 ||
+                    if (entryRows != null || entry[EntriesKey] is not JsonArray a || a.Count > MaxRows ||
                         a.Any(row => row is not JsonArray { Count: 4 } r || r[0] is not JsonValue reg ||
                             !reg.TryGetValue<string>(out var name) || name is not ("perks" or "buffs")))
                         return "Invalid stock entry text snapshot.";
                     entryRows = a;
                 }
+                if (entry.ContainsKey(LoreKey))
+                {
+                    if (loreRows != null || entry[LoreKey] is not JsonArray a || a.Count > MaxLoreRows ||
+                        a.Any(row => row is not JsonArray { Count: 3 }))
+                        return "Invalid stock entry text snapshot.";
+                    loreRows = a;
+                }
             }
-        var total = (itemRows?.Count ?? 0) + (entryRows?.Count ?? 0);
-        if (total > 2048) return "Invalid stock entry text snapshot.";
+        var listed = (itemRows?.Count ?? 0) + (entryRows?.Count ?? 0);
+        if (listed > MaxRows) return "Invalid stock entry text snapshot.";
+        var total = listed + (loreRows?.Count ?? 0);
         if (receiptSession != 0 && currentSession != 0 && receiptSession != currentSession)
             return total == 0 ? null : "Stock entry texts belong to a different client world.";
         if (total == 0)
@@ -126,22 +141,12 @@ internal static unsafe class GameItemTextSync
             return "Stock entry texts belong to a different client world.";
         var t = Content.T;
         if (!ContentNative.HasGameImport(t)) return "This client cannot install stock entry texts.";
-        string jsonPayload;
-        if (entryRows is null or { Count: 0 })
-        {
-            jsonPayload = itemRows!.ToJsonString();
-        }
-        else if (itemRows is null or { Count: 0 })
-        {
-            jsonPayload = entryRows.ToJsonString();
-        }
-        else
-        {
-            var combined = new JsonArray();
-            foreach (var r in itemRows) combined.Add(r?.DeepClone());
-            foreach (var r in entryRows) combined.Add(r?.DeepClone());
-            jsonPayload = combined.ToJsonString();
-        }
+        // one list, as kiln.content takes it: an item's row has no registry name before its id
+        var rows = new JsonArray();
+        foreach (var r in itemRows ?? []) rows.Add(r?.DeepClone());
+        foreach (var r in entryRows ?? []) rows.Add(r?.DeepClone());
+        foreach (var r in loreRows?.OfType<JsonArray>() ?? []) rows.Add(new JsonArray("lore", r[0]?.DeepClone(), r[1]?.DeepClone(), r[2]?.DeepClone()));
+        var jsonPayload = rows.ToJsonString();
         using var payload = new ContentNative.Utf8(jsonPayload);
         var rc = t->ReplaceGameTexts(currentSession, payload.Str);
         if (rc != ContentNative.Ok) return $"Stock entry texts were refused ({ContentNative.Message(rc)}).";

@@ -95,7 +95,7 @@ public sealed class RegistryGameTextTests
         var methods = typeof(RegistryEntryOperations).GetMethods()
             .Where(m => m.Name == nameof(RegistryEntryOperations.SetTexts) && m.GetParameters()[1].ParameterType == typeof(RegistryId))
             .ToArray();
-        Assert.Equal(3, methods.Length);
+        Assert.Equal(4, methods.Length);  // items, perks, buffs, lore
         Assert.All(methods, method => Assert.False(method.IsDefined(typeof(RequiresCapabilityAttribute), false)));
     }
 
@@ -112,5 +112,20 @@ public sealed class RegistryGameTextTests
         Refused<ArgumentException>(stage => stage.Items.SetTexts(default(RegistryId), new RegistryTexts { Name = "x" }));
         Refused<ArgumentException>(stage => stage.Items.SetTexts(RegistryId.Game("wood"), new RegistryTexts()));
         Refused<ArgumentNullException>(stage => stage.Items.SetTexts(RegistryId.Game("wood"), null!));
+    }
+
+    [Fact]
+    public void ALoreNoteTakesAnyLengthAndAnItemNoMoreThanBefore()
+    {
+        var body = new string('L', 20_000);
+        var alter = Frame(RegistryPhase.Alter); using var scope = alter.Enter(); var view = DataRegistry.For(alter);
+        view.Alter(stage => stage.Lore.SetTexts(RegistryId.Game("lore_1a2b3c4d"), new RegistryTexts { Name = "A Title", Description = body }));
+        Assert.Throws<ArgumentException>(() => view.Alter(stage => stage.Items.SetTexts(RegistryId.Game("wood"), new RegistryTexts { Description = body })));
+        var edit = Assert.Single(JsonNode.Parse(alter.CaptureIr()!)!["edits"]!.AsArray())!;
+        Assert.Equal("lore", edit["registry"]!.GetValue<string>());
+        Assert.Equal("game:lore_1a2b3c4d", edit["select"]!.GetValue<string>());
+        Assert.True(edit["gameTexts"]!.GetValue<bool>());
+        Assert.Equal(body, edit["description"]!.GetValue<string>());
+        alter.Close();
     }
 }

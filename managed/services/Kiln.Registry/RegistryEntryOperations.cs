@@ -212,6 +212,23 @@ public static class RegistryEntryOperations
     {
         ArgumentNullException.ThrowIfNull(entries); entries.SetTextsCore(id, texts);
     }
+    /// <summary>Replaces the title (<see cref="RegistryTexts.Name"/>) and the text (<see cref="RegistryTexts.Description"/>) of one
+    /// lore note, wherever the game shows it: the note's window in the world and its page in the journal. Each language and each of
+    /// the two apart; what is left out, and every language not given (without <c>"en"</c> or <c>"*"</c>), shows the game's own.
+    /// The game's markup works, and a text has no length limit of Kiln's own. In Alter or Final at the start, or while a world runs
+    /// with <c>Registries.Change</c> (reverting it brings back what showed before). Saves are not touched: which pages a player
+    /// found stays as it is. A server-only mod's texts reach the joining Kiln players. Since 0.2.0-dev.33.30.</summary>
+    /// <example><code>stage.Lore.SetTexts(RegistryId.Game("lore_1a2b3c4d"), new RegistryTexts { Name = "A New Title", Description = "A new text." });</code></example>
+    /// <param name="entries">The lore entries in this Alter or Final pass.</param>
+    /// <param name="id">A note's id (<see cref="LoreNotes"/> lists them).</param>
+    /// <param name="texts">The title, the text or both.</param>
+    /// <exception cref="ArgumentNullException">The entries or texts are null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="id"/> is the default value, or <paramref name="texts"/> gives neither a
+    /// name nor a description.</exception>
+    public static void SetTexts(this RegistryEntries<LoreEntry> entries, RegistryId id, RegistryTexts texts)
+    {
+        ArgumentNullException.ThrowIfNull(entries); entries.SetTextsCore(id, texts);
+    }
     /// <summary>Hides matching items from loot, drops and recipes. Copies already in inventories, equipment or containers stay usable.
     /// Refused whole for an item when drop exclusion is unproven or would leave an unsafe all-zero group.</summary>
     [RequiresCapability("registry.items.remove")]
