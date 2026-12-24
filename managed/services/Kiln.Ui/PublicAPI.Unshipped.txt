@@ -1806,6 +1806,8 @@ static Kiln.Ui.Crafting.ReturnFocus() -> void
 static Kiln.Ui.OpenMenuSection(string! modId, string? sectionId = null, string? target = null) -> bool
 *REMOVED*[KILNX033]static Kiln.Ui.OpenSettings(string? modId = null) -> bool
 static Kiln.Ui.OpenSettings(string? modId = null) -> bool
+static Kiln.Ui.OpenServerWindow(string! modId, string! windowId) -> bool
+static Kiln.Ui.SelectedServerWindow.get -> (string! ModId, string! WindowId)?
 *REMOVED*[KILNX033]static Kiln.UiBody.operator !=(Kiln.UiBody left, Kiln.UiBody right) -> bool
 static Kiln.UiBody.operator !=(Kiln.UiBody left, Kiln.UiBody right) -> bool
 *REMOVED*[KILNX033]static Kiln.UiBody.operator ==(Kiln.UiBody left, Kiln.UiBody right) -> bool

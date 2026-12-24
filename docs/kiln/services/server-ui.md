@@ -77,7 +77,10 @@ buttons do nothing until the page is right.
 ## On the player's game
 
 **Kiln menu > Server** lists the windows the server this game is on offers to this player. A window opens only when the
-player picks it there: a server can never pop one up (`Hint` is a toast). Kiln draws the rows with its own widgets:
+player picks it there: a server can never pop one up (`Hint` is a toast). Since 1.0, client mod code can call
+`Ui.OpenServerWindow(modId, windowId)` to open the **Server** page with an already-offered window chosen (the player
+still presses Open, and the switches below still apply), and read `Ui.SelectedServerWindow` for what is currently chosen.
+Kiln draws the rows with its own widgets:
 
 - Every line wraps at the window's width (since 0.2.0-dev.32.20, kiln#185): text rows of every style, checklist lines and
   details, field labels over their fields and hint lines, table cells (at their column's width) and a link row's line (a

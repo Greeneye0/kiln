@@ -855,6 +855,10 @@ caption only shows while a mod has a section; without one the rail is the six se
   when it has something there (a typed config, a page of its own, an action row, or EMF settings; false and nothing opens
   when it has none or Kiln's overlay is unavailable), on the directory with no mod named (`Ui.OpenSettings()`). Your own rail
   sections open with `Ui.OpenMenuSection`.
+- **Opening the Server section on an offered window (since 1.0).** `Ui.OpenServerWindow(modId, windowId)` opens the menu
+  on **Server** with that offered server window chosen (the player still presses Open; permissions and server-window
+  switches are unchanged; false and nothing opens when the window is not currently offered, blocked or unavailable).
+  `Ui.SelectedServerWindow` reads the `(ModId, WindowId)` currently chosen there, or null.
 - **Threads and faults.** The callbacks run on the render thread as your mod's code: keep them cheap (a `Draw` over 8 ms
   or another callback over 4 ms is logged once) and post world changes to the tick. What `page` asks of the menu (`Push`,
   `Focused`, `Close` ...) acts only on the render thread while your section shows: after an `await` (which continues on
