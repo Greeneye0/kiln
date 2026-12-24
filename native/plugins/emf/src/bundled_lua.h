@@ -325,13 +325,16 @@ inline Decision choose_host(const HostInput& in) {
     const auto& r = in.reflection;
     const bool both_broken = r.fit == ReflectionFit::BothBrokenBundledCloser ||
                              r.fit == ReflectionFit::BothBrokenSepCloser || r.fit == ReflectionFit::BothBrokenTied;
-    const bool bun_fits = !both_broken && r.fit != ReflectionFit::SepFitsBundledBroken;
-    const char* tied_note = r.fit == ReflectionFit::BothBrokenTied ? "; both copies also mismatch this game update" : "";
+    // the bundled copy's own mismatches count also where the separate one cannot be compared (fit Unknown)
+    const bool bun_fits = !both_broken && r.fit != ReflectionFit::SepFitsBundledBroken && !r.bun_mismatches;
+    const char* fit_note = r.fit == ReflectionFit::BothBrokenTied ? "; both copies also mismatch this game update"
+                           : bun_fits                             ? ""
+                                                                  : "; Kiln's bundled copy mismatches this game update";
     auto mm = [](uint32_t n, const std::string& f) { return std::to_string(n) + " mismatch(es)" + (f.empty() ? "" : ", including " + f); };
 
     auto decide = [&]() -> Decision {
         if (!in.sep_usable)
-            return {DecisionKind::BundledSkippedSeparate, true, bun_fits, "cannot load (" + (in.sep_problem.empty() ? "missing or invalid DLL" : in.sep_problem) + ")"};
+            return {DecisionKind::BundledSkippedSeparate, true, bun_fits, "cannot load (" + (in.sep_problem.empty() ? "missing or invalid DLL" : in.sep_problem) + ")" + fit_note};
         if (r.fit == ReflectionFit::BundledFitsSepBroken)
             return {DecisionKind::BundledSkippedSeparate, true, true, "built for different game types (" + mm(r.sep_mismatches, r.sep_first_mismatch) + "); Kiln's bundled copy fits the running game"};
         if (r.fit == ReflectionFit::SepFitsBundledBroken)
@@ -344,10 +347,10 @@ inline Decision choose_host(const HostInput& in) {
         const bool same_ver = in.sep_version && in.bun_version && detail::cmp_ver(*in.sep_version, *in.bun_version) == 0;
         if (in.sep_version && in.bun_version) {
             const int c = detail::cmp_ver(*in.sep_version, *in.bun_version);
-            if (c > 0) return {DecisionKind::SeparateUsed, r.fit == ReflectionFit::BothBrokenTied, bun_fits, "newer version (" + in.sep_version_text + " vs Kiln's bundled " + in.bun_version_text + ")" + tied_note};
-            if (c < 0) return {DecisionKind::BundledSkippedSeparate, true, bun_fits, "older version (" + in.sep_version_text + " vs Kiln's bundled " + in.bun_version_text + ")" + tied_note};
+            if (c > 0) return {DecisionKind::SeparateUsed, r.fit == ReflectionFit::BothBrokenTied, bun_fits, "newer version (" + in.sep_version_text + " vs Kiln's bundled " + in.bun_version_text + ")" + fit_note};
+            if (c < 0) return {DecisionKind::BundledSkippedSeparate, true, bun_fits, "older version (" + in.sep_version_text + " vs Kiln's bundled " + in.bun_version_text + ")" + fit_note};
         }
-        if (in.same_bytes) return {DecisionKind::BundledSkippedSeparate, false, bun_fits, "identical to Kiln's bundled Lua host"};
+        if (in.same_bytes) return {DecisionKind::BundledSkippedSeparate, false, bun_fits, std::string("identical to Kiln's bundled Lua host") + fit_note};
         if (same_ver && r.fit == ReflectionFit::BothFit && in.bun_kiln_libs && !in.sep_kiln_libs)
             return {DecisionKind::BundledSkippedSeparate, true, true, "same version " + in.sep_version_text + " without Kiln's Lua library bridge"};
         if (r.fit == ReflectionFit::BothBrokenTied)
