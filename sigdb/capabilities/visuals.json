@@ -842,7 +842,7 @@
       "evidence": [
         "native/core/abi/services/kiln_model_ref.h:128",
         "native/services/visuals/model_ref.cpp:414",
-        "native/services/visuals/visuals.cpp:1538"
+        "native/services/visuals/visuals.cpp:1542"
       ],
       "confidence": "checked",
       "note": "Kiln-internal table (kiln/services DLLs of the same build): typed model references resolved to copied descriptors; reads only"
@@ -1061,7 +1061,7 @@
         {
           "symbol": "visuals/CreatureModelDraw",
           "mode": "steer",
-          "at": "native/services/visuals/creature_model.cpp:200"
+          "at": "native/services/visuals/creature_model.cpp:222"
         }
       ],
       "writes": [
