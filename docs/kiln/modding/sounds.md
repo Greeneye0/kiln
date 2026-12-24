@@ -73,7 +73,8 @@ mods/MySounds/
   effects −23 (`docs/re/audio.md` 1.3).
   - `"normalize": -28` sets a sound's active RMS (50 ms blocks above −50 dBFS), capped so the peak stays at or below
     −1 dBFS.
-  - `"gain": -6` is a fixed change in dB.
+  - `"gain": -6` is a fixed change in dB. Values outside −96..48 dB warn and cook as asked (up to IEEE-754 double
+    headroom, −6000..3000 dB).
   - The cook dithers (TPDF) whenever it changes the samples. Untouched 16-bit 48 kHz WAV/FLAC passes through
     exactly.
 - **Loops:** the game loops whole sounds. Cut the source so it loops cleanly: whole cycles, matching ends.
@@ -238,11 +239,11 @@ Each output is decoded again with tools/kfc and checked:
   - inline exactly when ≤ 48,000 frames;
   - the streamed ContentHash is kiln.assets' key of the blob (kiln.assets serves the sound under the game's own hash,
     [assets.md](../services/assets.md) "Sound blobs");
-  - clipping ≤ 0.1 % of samples;
-  - SNR of the decoded audio against what was encoded. Below 6 dB fails; below 30 dB warns, which is normal for
-    noise-like sources (wind, rain): listen with `soundcook.py wav`;
+  - clipping warns (with a stronger warning above 0.1 % of samples);
+  - SNR of the decoded audio against what was encoded. Below 6 dB warns of very low fidelity; below 30 dB warns, which
+    is normal for noise-like sources (wind, rain): listen with `soundcook.py wav`;
 - **cues:** have takes; every take exists (cooked here, or vanilla in the client); distances are sane; 3D cues with
-  non-mono takes warn;
+  non-mono takes warn; `volume`, `pitchRandomness` and `volumeRandomness` outside `0..1` warn and are written as asked;
 - **voice-overs:** every slot names a cue; durations fit 16 bits. Narration takes are therefore at most 655 s.
 
 The report (`cooked/cook-report.json`) lists every check, the levels (peak, active RMS, gain applied), the
@@ -260,9 +261,9 @@ A mod can declare its sounds as blocks instead of writing the steps, in the `sou
 | Field | |
 |---|---|
 | `clips` | audio files in the mod's folder; more than one: each play picks one (mono for a sound with a `range`) |
-| `volume` | 0..1 |
+| `volume` | 0..1 is known to work; values above 1 warn and are written as asked |
 | `range` | `[min, max]` metres; without it the sound is heard alike everywhere (UI, music) |
-| `loop`, `scene` (`Sfx`, `Music`, `Ui`, `Voice`), `pitchRandomness`, `normalize` | as the cue and sound steps above |
+| `loop`, `scene` (`Sfx`, `Music`, `Ui`, `Voice`), `pitchRandomness`, `normalize` | as the cue and sound steps above (`pitchRandomness` above 1 warns) |
 
 `kiln cook` first runs `tools/soundcook/soundcook.py blocks <mod>`, which writes the steps into `assets/cook.json`: a `sound` step `<block>.<n>` per clip and a `cue` step `<block>`. It lists them in the recipe's `blockSounds` and replaces only those on the next run, so your own steps stay. A recipe it makes gets a `guidNamespace` that follows from the mod id. Then the recipe cooks as any other. An effect (`Sound = "frost-hum"`, or the handle), a station's running sound and code (`SoundId.Named`) play a block by its name. Its cue's GUID follows from the recipe's namespace, so a server, which cooks nothing, knows it too.
 

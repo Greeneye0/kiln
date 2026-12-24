@@ -78,8 +78,8 @@ def steps_of(name, b, mod_dir, base_dir):
         raise BlocksError(f"sounds.{name}.range: [min, max] in metres, max more than min")
     positional = rng is not None
     for k in ("volume", "pitchRandomness", "volumeRandomness"):
-        if k in b and (not number(b[k]) or not 0 <= b[k] <= 1):
-            raise BlocksError(f"sounds.{name}.{k}: a finite number in 0..1")
+        if k in b and (not number(b[k]) or b[k] < 0 or b[k] > 3.4028234663852886e+38):
+            raise BlocksError(f"sounds.{name}.{k}: a finite float32 >= 0")
     if "scene" in b and b["scene"] not in ("Sfx", "Music", "Ui", "Voice"):
         raise BlocksError(f"sounds.{name}.scene: Sfx, Music, Ui or Voice")
     for k in ("normalize", "gain"):

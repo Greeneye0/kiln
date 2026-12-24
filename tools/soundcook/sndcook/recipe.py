@@ -21,6 +21,7 @@ A step whose "tool" (or the file's default "tool") is another cooker is left to 
 import concurrent.futures
 import hashlib
 import json
+import math
 import os
 import re
 import uuid
@@ -217,8 +218,8 @@ class Game:
 
 # ------------------------------------------------------------------------------------------------ helpers
 def _num(v, what, lo=None, hi=None):
-    if isinstance(v, bool) or not isinstance(v, (int, float)):
-        raise RecipeError(f"{what}: expected a number, got {v!r}")
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        raise RecipeError(f"{what}: expected a finite number, got {v!r}")
     if (lo is not None and v < lo) or (hi is not None and v > hi):
         raise RecipeError(f"{what}: {v} out of range")
     return v
@@ -373,14 +374,17 @@ def _load_inputs(c):
 def _source_opts(spec, defaults, what):
     o = {"channels": spec.get("channels", defaults.get("channels", "keep")),
          "gain": spec.get("gain", defaults.get("gain")), "normalize": spec.get("normalize", defaults.get("normalize")),
-         "start": spec.get("start", 0) or 0, "end": spec.get("end", 0) or 0}
+         "start": spec.get("start", 0) or 0, "end": spec.get("end", 0) or 0, "warnings": []}
     if o["channels"] not in ("mono", "stereo", "keep"):
         raise RecipeError(f"{what}: channels {o['channels']!r} (mono, stereo or keep)")
     if o["gain"] is not None and o["normalize"] is not None:
         raise RecipeError(f"{what}: gain and normalize exclude each other")
     for k in ("gain", "normalize"):
         if o[k] is not None:
-            _num(o[k], f"{what}: {k}", -96, 48)
+            # IEEE-754 double headroom: measure() sums (x * 10^(db/20))^2 over 2400*8 samples, which overflows double past ~3000 dB.
+            v = _num(o[k], f"{what}: {k}", -6000, 3000)
+            if v < -96 or v > 48:
+                o["warnings"].append(f"{k} {v:g} dB is outside -96..48 dB (known-to-work range)")
     _num(o["start"], f"{what}: start", 0)
     _num(o["end"], f"{what}: end", 0)
     return o
@@ -562,6 +566,8 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
         desc, blob = R.sound_desc(frames, ch, j["qoa"], j["debugName"])
         data = R.encode(t, R.SOUND, desc)
         checks, warns, info, _ = V.sound(t, data, blob, j["pcm"], frames, ch, j["stats"], native)
+        if j["opts"].get("warnings"):
+            warns = list(j["opts"]["warnings"]) + warns
         if j["cross"] is not None:
             checks["native_equals_python_encoder"] = j["cross"]
         mode = j["mode"] or ("override" if j["explicit"] and game is not None and game.has(t, j["guid"], R.SOUND) else "new")

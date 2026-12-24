@@ -202,12 +202,23 @@ class Blocks(unittest.TestCase):
 
     def test_invalid_ranges_and_missing_files_are_reported_before_writing(self):
         for b in ({"clips": ["audio/missing.wav"]}, {"clips": ["audio/a.wav"], "range": [4, 2]},
-                  {"clips": ["audio/a.wav"], "volume": float("nan")}):
+                  {"clips": ["audio/a.wav"], "volume": float("nan")},
+                  {"clips": ["audio/a.wav"], "volume": -0.1},
+                  {"clips": ["audio/a.wav"], "pitchRandomness": -0.5}):
             with tempfile.TemporaryDirectory() as t:
                 d = mod(t, {"hum": b})
                 with self.assertRaises(SB.BlocksError):
                     SB.write(d)
                 self.assertFalse((d / "assets/cook.json").exists())
+
+    def test_volume_and_randomness_above_one_are_written(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = mod(t, {"loud": {"clips": ["audio/a.wav"], "volume": 2.5, "pitchRandomness": 1.5, "volumeRandomness": 1.2}})
+            changed, _, doc, names = SB.write(d)
+            self.assertTrue(changed)
+            self.assertEqual(names, ["loud"])
+            cue = doc["steps"][-1]
+            self.assertEqual((cue["volume"], cue["pitchRandomness"], cue["volumeRandomness"]), (2.5, 1.5, 1.2))
 
     def test_build_supplied_mod_id_is_used_before_a_manifest_exists(self):
         with tempfile.TemporaryDirectory() as t:
