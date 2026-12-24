@@ -2300,11 +2300,6 @@ void test_review3_rules_regressions() {
         Fixture f;
         const KilnOwner b = f.mod("b");
         f.g->set_mapping(gp::field("rules.flyAnywhere"), KILN_REGISTRY_MAPPED, ks(""));
-        KilnRulesPlayer creative = kiln_rules_store::kDefault;
-        creative.flags = KILN_RULES_FLY_ANYWHERE;
-        f.game.rules_store.set_managed(1, &creative, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
-        f.game.sync_player_rules(1);
-
         const std::string fr = ref("rules.flyAnywhere");
         KilnGateHold hpin = hd(0, KilnGateKey{}, KILN_GATE_PIN, vb(true));
         hpin.ref = ks(fr);
@@ -2312,7 +2307,13 @@ void test_review3_rules_regressions() {
         f.g->hold(b, &hpin, &hb, nullptr);
         f.turn();
 
-        // Absent mod A had a saved Hold Pin true (and another absent mod A2 had a saved ONCE true).
+        KilnRulesPlayer creative = kiln_rules_store::kDefault;
+        creative.flags = KILN_RULES_FLY_ANYWHERE;
+        f.game.rules_store.set_managed(1, &creative, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        f.turn();
+
+        // 1) Absent mod A had a saved Hold Pin true -> remove_absent must not wipe Mod B's active Gate Pin.
         kiln::gate::Record abs_hold{};
         abs_hold.world_kind = KILN_WORLD_SERVER;
         abs_hold.field = gp::field("rules.flyAnywhere");
@@ -2326,16 +2327,22 @@ void test_review3_rules_regressions() {
         abs_hold.last = vb(true);
         abs_hold.key = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_CHARACTER, f.game.players[1].a, f.game.players[1].b};
         f.g->remove_absent(abs_hold);
+        f.turn();
 
+        const KilnRulesExternal ext1 = f.game.rules_store.get_external(1);
+        check((ext1.present_flags & KILN_RULES_FLY_ANYWHERE) != 0 && (ext1.flag_values & KILN_RULES_FLY_ANYWHERE) != 0,
+              "R3-4a: remove_absent for uninstalled mod hold leaves Mod B's active Gate Pin intact in get_external");
+
+        // 2) Absent mod A2 had a saved ONCE true (c.unheld is false != last true) -> remove_absent must not wipe Mod B.
         kiln::gate::Record abs_once = abs_hold;
         abs_once.mod = "absent-once-mod";
         abs_once.hold = false;
         f.g->remove_absent(abs_once);
         f.turn();
 
-        const KilnRulesExternal ext = f.game.rules_store.get_external(1);
-        check((ext.present_flags & KILN_RULES_FLY_ANYWHERE) != 0 && (ext.flag_values & KILN_RULES_FLY_ANYWHERE) != 0,
-              "R3-4: remove_absent for uninstalled mod leaves Mod B's active Gate Pin intact in get_external");
+        const KilnRulesExternal ext2 = f.game.rules_store.get_external(1);
+        check((ext2.present_flags & KILN_RULES_FLY_ANYWHERE) != 0 && (ext2.flag_values & KILN_RULES_FLY_ANYWHERE) != 0,
+              "R3-4b: remove_absent for uninstalled mod ONCE leaves Mod B's active Gate Pin intact in get_external");
 
         f.game.rules_store.set_managed(1, nullptr, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
         f.game.sync_player_rules(1);
