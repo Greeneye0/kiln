@@ -379,6 +379,75 @@ bool stage_of(const std::string& s, Stage* out) {
     return false;
 }
 
+bool indexed_read_of(const std::string& path, ElementRef* r, std::string* err) {
+    *r = ElementRef{};
+    const size_t open = path.find('['), close = open == std::string::npos ? std::string::npos : path.find(']', open);
+    if (open == 0 || open == std::string::npos || close == std::string::npos || close < open)
+        return *err = "\"" + path + "\": an element is <list>[n]", false;
+    r->list = path.substr(0, open);
+    if (r->list.find(']') != std::string::npos) return *err = "\"" + path + "\": an element is <list>[n]", false;
+    const std::string idx = path.substr(open + 1, close - open - 1);
+    if (idx.empty() || idx == "*")
+        return *err = "\"" + path + "\": read takes one index (<list>[n]), not " + (idx.empty() ? "[]" : "[*]"), false;
+    if (idx.size() > 9 || !std::all_of(idx.begin(), idx.end(), [](char c) { return c >= '0' && c <= '9'; }))
+        return *err = "\"" + path + "\": an index is a non-negative whole number", false;
+    r->index = static_cast<uint32_t>(std::stoul(idx));
+    const std::string rest = path.substr(close + 1);
+    if (!rest.empty()) {
+        if (rest[0] == '[') return *err = "\"" + path + "\": one level of list (no list in an element)", false;
+        if (rest[0] != '.' || rest.size() == 1) return *err = "\"" + path + "\": after an element comes .<field>", false;
+        r->leaf = rest.substr(1);
+        if (r->leaf.find_first_of("[]") != std::string::npos)
+            return *err = "\"" + path + "\": one level of list (no list in an element)", false;
+    }
+    r->on = true;
+    return true;
+}
+
+std::string no_element(const std::string& list, size_t count, size_t index) {
+    return list + " has " + std::to_string(count) + (count == 1 ? " element, no element " : " elements, no element ") + std::to_string(index);
+}
+
+bool extract_element(const Value& list_val, const ElementRef& elem, Value* out, std::string* why) {
+    if (list_val.kind != Value::List && list_val.kind != Value::None) {
+        if (why) *why = elem.list + " is not a list";
+        return false;
+    }
+    if (list_val.kind == Value::None || elem.index >= list_val.list.size()) {  // none: the entry has no such list
+        if (why) *why = no_element(elem.list, list_val.kind == Value::None ? 0 : list_val.list.size(), elem.index);
+        return false;
+    }
+    const Value& item = list_val.list[elem.index];
+    if (elem.leaf.empty()) {
+        *out = item;
+        return true;
+    }
+    if (item.kind != Value::Struct) {
+        if (why) *why = elem.list + "'s elements have no fields";
+        return false;
+    }
+    if (const Value* flat = item.leaf(elem.leaf)) {
+        *out = *flat;
+        return true;
+    }
+    const Value* cur = &item;
+    size_t at = 0;
+    while (at < elem.leaf.size()) {
+        const size_t dot = elem.leaf.find('.', at);
+        const std::string seg = elem.leaf.substr(at, dot == std::string::npos ? std::string::npos : dot - at);
+        const Value* next = cur->kind == Value::Struct ? cur->leaf(seg) : nullptr;
+        if (!next) {
+            *out = Value{};  // omitted optional leaf on this element
+            return true;
+        }
+        cur = next;
+        if (dot == std::string::npos) break;
+        at = dot + 1;
+    }
+    *out = *cur;
+    return true;
+}
+
 json Op::to_json() const {
     if (set) return value.to_json();
     json o = json::object();

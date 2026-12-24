@@ -960,18 +960,37 @@ void copy_to_place(Record& r, const KilnAssetsApi* A) {
 KilnResult served_bytes(const KilnAssetKey* key, bool pristine, std::vector<uint8_t>* bytes, char* why, size_t why_cap) {
     const KilnAssetsApi* A = assets_api();
     if (!A || !A->resource_data) return say(why, why_cap, "kiln.assets is not here"), KILN_ERR_UNAVAILABLE;
-    const void* p = nullptr;
-    size_t n = 0;
-    if (A->resource_data(key, &p, &n) != KILN_OK || !p) return KILN_ERR_NOT_FOUND;
     const TType* type = resource_type(key->type);
     if (!type) return say(why, why_cap, "its type is not in the game's reflection"), KILN_ERR_UNAVAILABLE;
-    bytes->resize(n);
-    if (n && !rd(reinterpret_cast<uintptr_t>(p), bytes->data(), n)) return KILN_ERR_NOT_FOUND;
-    if (pristine) store_pristine(reinterpret_cast<uintptr_t>(p), n, bytes->data());  // what rules wrote there goes back (a leaf lock)
-    Walk w;
-    w.out = bytes, w.own = n, w.mapped = n, w.home = reinterpret_cast<uintptr_t>(p), w.pristine = pristine;
-    if (!w.visit(type, 0, w.home, 0)) return say(why, why_cap, w.why), KILN_ERR_INVALID_ARGUMENT;
-    return KILN_OK;
+    std::vector<uint8_t> before, after;
+    std::string last_why;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        const void* p = nullptr;
+        size_t n = 0;
+        if (A->resource_data(key, &p, &n) != KILN_OK || !p) return KILN_ERR_NOT_FOUND;
+        before.resize(n);
+        if (n && !rd(reinterpret_cast<uintptr_t>(p), before.data(), n)) return KILN_ERR_NOT_FOUND;
+        *bytes = before;
+        if (pristine) store_pristine(reinterpret_cast<uintptr_t>(p), n, bytes->data());  // what rules wrote there goes back (a leaf lock)
+        Walk w;
+        w.out = bytes, w.own = n, w.mapped = n, w.home = reinterpret_cast<uintptr_t>(p), w.pristine = pristine;
+        const bool walked = w.visit(type, 0, w.home, 0);
+        const void* p2 = nullptr;
+        size_t n2 = 0;
+        bool stable = A->resource_data(key, &p2, &n2) == KILN_OK && p2 == p && n2 == n;
+        if (stable && n) {
+            after.resize(n);
+            stable = rd(reinterpret_cast<uintptr_t>(p), after.data(), n) && std::memcmp(after.data(), before.data(), n) == 0;
+        }
+        if (!walked) {
+            if (stable) return say(why, why_cap, w.why), KILN_ERR_INVALID_ARGUMENT;
+            last_why = w.why;
+            continue;
+        }
+        if (stable) return KILN_OK;
+        last_why = "the resource changed while being read";
+    }
+    return say(why, why_cap, last_why.empty() ? "the resource changed while being read" : last_why), KILN_ERR_INVALID_ARGUMENT;
 }
 
 KilnResult give(const std::vector<uint8_t>& bytes, void* buffer, size_t capacity, size_t* out_len) {

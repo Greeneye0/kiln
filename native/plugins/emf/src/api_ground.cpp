@@ -139,7 +139,7 @@ ground::Deps deps_for(const KilnQueriesApi* q, const Mod* m) {
         w->depth = out.depth;
         const double land_rise = ground::kWaterLandDepth - ground::kWaterProbeUp;
         if (w->known && w->wet && w->surface && std::isfinite(w->depth) && w->depth >= 0 && w->depth < land_rise) {
-            // water() reports a wet lower bound, not the exact surface: a 1 m lake can read 0.984375 m. Check just
+            // water() reports a wet lower bound, not the exact surface: a 1 m lake can read ~0.999 m. Check just
             // below EMF's inclusive 1 m threshold in the game's 32.32 coordinates, rather than rounding shallow ponds up.
             req.at.y = y + land_rise - 1.0 / 4294967296.0;
             req.max_rise = 0;

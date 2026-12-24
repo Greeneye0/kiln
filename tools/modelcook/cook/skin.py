@@ -15,6 +15,7 @@ sys.path.insert(0, str(HERE.parent.parent / "kfc"))
 sys.path.insert(0, str(HERE.parent.parent / "animcook"))
 
 from kfc import mesh as kmesh  # noqa: E402
+from kfc.adding import sum  # noqa: E402  # match Python 3.14 float rounding across 3.10+
 
 from . import gltf  # noqa: E402
 

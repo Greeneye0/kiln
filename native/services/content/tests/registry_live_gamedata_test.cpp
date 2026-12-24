@@ -1940,6 +1940,53 @@ void ability_refused_list_edit_claims_no_moment() {
     check(at<int64_t>(BUFF_EVENT0) == 400'000'000ll, "the buff moment reverts");
 }
 
+// Finding 16 / lists-control: live data packs (sequences rules, not registry edits) adding stamina and fuel costs to an
+// ability's PayUsageCost event are read immediately from a background thread (world != 0) via registry_live_read, reflect
+// each pack's removal immediately, and say the list's length for an index past its end.
+void ability_live_pack_costs_read_from_worker_thread() {
+    gd_fresh();
+    const uint64_t world_id = registry_live_status().world;
+    check(world_id != 0, "world is live");
+    const std::string p0 = "subSequences[0].events[keen::actor::PayUsageCost#0].impactValues.";
+    constexpr size_t COST_STAMINA = 0x41200, COST_FUEL = 0x41204;
+    Field sint;
+    sint.bytes = 4, sint.vt = KILN_CV_INT, sint.is_signed = true, sint.writable = true;
+    auto& S = g_gd_sections[KILN_GD_SEQUENCES];
+    mem<int32_t>(COST_STAMINA, 11);
+    mem<int32_t>(COST_FUEL, 13);
+    S.absent.erase({CAST, p0 + "0x727d7f78"});
+    S.absent.erase({CAST, p0 + "0xc8492400"});
+    S.slots[{CAST, p0 + "0x727d7f78"}] = slot(A(COST_STAMINA), sint, GD_SEQUENCES, CAST, 58);
+    S.slots[{CAST, p0 + "0xc8492400"}] = slot(A(COST_FUEL), sint, GD_SEQUENCES, CAST, 59);
+
+    auto read_bg = [&](const std::string& field, std::string* out) {
+        KilnResult rc = KILN_ERR_INTERNAL;
+        std::thread([&] { rc = registry_live_read("abilities", "game:fire_cast", field, out, {}, world_id); }).join();
+        return rc;
+    };
+
+    std::string v;
+    check(read_bg("costs[0].mana", &v) == KILN_OK && v == "100", "worker thread reads game mana cost: " + v);
+    check(read_bg("costs[0].stamina", &v) == KILN_OK && v == "11", "worker thread reads pack-added stamina cost: " + v);
+    check(read_bg("costs[0].fuel", &v) == KILN_OK && v == "13", "worker thread reads pack-added fuel cost: " + v);
+    v.clear();
+    check(read_bg("costs[9].mana", &v) == KILN_ERR_NOT_FOUND && v.find("costs has 2 elements, no element 9") != std::string::npos,
+          "a cost index past the end is NOT_FOUND, with the element count: " + v);
+
+    // Unload cost-b (fuel)
+    S.slots.erase({CAST, p0 + "0xc8492400"});
+    S.absent.insert({CAST, p0 + "0xc8492400"});
+    check(read_bg("costs[0].stamina", &v) == KILN_OK && v == "11", "stamina stays after fuel pack unloads: " + v);
+    check(read_bg("costs[0].fuel", &v) == KILN_OK && v == "null", "fuel reads null after fuel pack unloads: " + v);
+
+    // Unload cost-a (stamina)
+    S.slots.erase({CAST, p0 + "0x727d7f78"});
+    S.absent.insert({CAST, p0 + "0x727d7f78"});
+    check(read_bg("costs[0].mana", &v) == KILN_OK && v == "100", "mana stays after both packs unload: " + v);
+    check(read_bg("costs[0].stamina", &v) == KILN_OK && v == "null", "stamina reads null after both packs unload: " + v);
+    check(read_bg("costs[0].fuel", &v) == KILN_OK && v == "null", "fuel stays null after both packs unload: " + v);
+}
+
 // (R2b's "without the hooks": on the one writer kiln.gamedata is always linked; what it can lack is this world's entries)
 void without_gamedata_entries_refused() {
     g_hooks = false;
@@ -2091,6 +2138,7 @@ int main() {
         {"buff_raw_map_key_is_its_named_field", buff_raw_map_key_is_its_named_field},
         {"buff_raw_map_key_after_a_pack_moved_the_named_field", buff_raw_map_key_after_a_pack_moved_the_named_field},
         {"P2-2 bind_section_list_cache_and_invalidation", bind_section_list_cache_and_invalidation},
+        {"ability_live_pack_costs_read_from_worker_thread", ability_live_pack_costs_read_from_worker_thread},
     };
     for (const auto& [name, fn] : tests) {
         try {

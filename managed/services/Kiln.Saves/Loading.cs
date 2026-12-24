@@ -35,6 +35,11 @@ internal static unsafe partial class SavesRuntime
     /// placed things. A handler must be quick: the game's load step waits for it.</summary>
     internal static event Action<LoadingSave>? Loading;
 
+    /// <summary>The save whose <see cref="Loading"/> was raised and that the game has not read yet; null: none. A dedicated server
+    /// knows its save in its first steps, before the registries are ready, and reads the placed things some 250 steps in, on
+    /// the tick thread, in the call that ends in LOADED: until then what was too early for the event can still be made.</summary>
+    internal static LoadingSave? Reading { get; private set; }
+
     private static (ulong Seq, LoadingSave Save)? _loading;
 
     private static void QueueLoading(in SavesNative.Event ev, string? world)
@@ -62,6 +67,7 @@ internal static unsafe partial class SavesRuntime
         if (Hosted && Store.WorldId != null) return;
         _loading = null;
         if (!SavesLoadingNative.Begin(load.Seq)) return;  // the game read on (kiln.saves said so): nothing may be added now
+        Reading = load.Save;
         try
         {
             foreach (var handler in Loading?.GetInvocationList() ?? [])

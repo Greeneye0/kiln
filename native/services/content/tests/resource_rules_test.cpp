@@ -79,6 +79,7 @@ Registry g_items;
 std::vector<std::string> g_log;
 size_t g_writes = 0;  // bytes written by write_batch (rules, in-place compositions, edits in place)
 std::set<uintptr_t> g_refused;  // addresses write_batch does not write (the game's memory does not take it)
+std::function<void(uintptr_t)> g_before_read;  // test seam: hook before rd() copies memory
 }  // namespace
 void logf(int, const char* fmt, ...) {
     char b[2048];
@@ -90,6 +91,7 @@ void logf(int, const char* fmt, ...) {
     if (std::getenv("RR_VERBOSE")) std::fprintf(stderr, "  log: %s\n", b);
 }
 bool rd(uintptr_t address, void* out, size_t n) {
+    if (g_before_read) g_before_read(address);
     if (!there(address, n) || g_unreadable.count(block_of(address))) return false;
     std::memcpy(out, reinterpret_cast<const void*>(address), n);
     return true;
@@ -933,6 +935,36 @@ void gate_copy_is_what_is_served() {
     sees(v, 20.f, 3, 150, "the Gate's copy: x2, the rule's list and the edit");
     eq(v.speed, 4.f, "the Gate's copy: the clone's own field");
     check(v.configs[2].first == 3 && std::fabs(v.configs[2].second - 0.75f) < 1e-6, "the rule's entry, in the copy");
+
+    // Concurrent pack reload mutating an unedited resource's external list header mid-walk: t_copy retries and returns the consistent new state.
+    const KilnAssetKey k2 = key_of(24);
+    const std::vector<uint8_t> b2 = creature_bytes();
+    check(a_put(kGame, &k2, b2.data(), b2.size(), KILN_ASSET_PUT_NEW) == KILN_OK, "the unedited game resource is put");
+    const uint8_t* cur = served(k2);
+    rule_add_config(kRuleList, cur, 3, 0.75f);
+    flush();
+    const uintptr_t cur_lo = reinterpret_cast<uintptr_t>(cur), cur_hi = cur_lo + b2.size();
+    bool fired = false;
+    g_before_read = [&](uintptr_t addr) {
+        if (fired || (addr >= cur_lo && addr < cur_hi)) return;
+        fired = true;
+        store_drop_owner(kRuleList);
+        flush();
+        rule_add_config(kRuleList, cur, 9, 4.5f);
+        flush();
+    };
+    struct ClearHook { ~ClearHook() { g_before_read = nullptr; } } clear_hook;
+    std::vector<uint8_t> buf(4096);
+    size_t got_len = 0;
+    why[0] = 0;
+    check(rr::table()->copy(&k2, buf.data(), buf.size(), &got_len, why, sizeof why) == KILN_OK,
+          std::string("t_copy retries after mid-walk change: ") + why);
+    check(fired, "mid-walk reload fired during external list read");
+    uint8_t* copy2 = alloc(got_len);
+    std::memcpy(copy2, buf.data(), got_len);
+    View v2 = view(copy2);
+    check(v2.configs.size() == 3 && v2.configs[2].first == 9 && std::fabs(v2.configs[2].second - 4.5f) < 1e-6,
+          "t_copy returns the consistent reloaded entry (id 9, 4.5), not the stale pre-reload entry");
 }
 
 // A resource edited before the world only: the block the rules wrote into all world is put back by store_reset and served on, so

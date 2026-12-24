@@ -18,7 +18,7 @@ public partial class ReflectedResourceTests
     {
         using var memory = _game.NearMemory();
         _game.RuleSetsTags(Sword, (7, 10), (8, 20), (9, 30));
-        Assert.Throws<InvalidDataException>(() => Res(Sword)["tags[0].id"]);      // the resource itself ends before the list
+        Assert.Equal(7L, Res(Sword)["tags[0].id"]);                             // reads the rule's moved list before any edit
 
         var r = Res(Sword);
         Assert.True(r.Set("weight", 8f).Ok);
@@ -154,6 +154,85 @@ public partial class ReflectedResourceTests
         Assert.Equal(0, _game.MemoryReads);
     }
 
+    [Fact]
+    public void Reads_a_list_a_rule_made_longer_without_an_edit()
+    {
+        using var memory = _game.NearMemory();
+        _game.RuleSetsTags(Sword, (7, 10), (8, 20), (9, 30));
+        var r = Res(Sword);
+        var rawLen = _game.Resources[(Sword, FakeGame.ItemHash, 0)].Length;
+
+        Assert.Equal(3, r.Count("tags"));
+        Assert.Equal(7L, r["tags[0].id"]);
+        Assert.Equal(9L, r.Get<long>("tags[2].id"));
+        Assert.Equal(30L, r.Get<long>("tags[2].weight"));
+        Assert.Equal(new long[] { 7, 8, 9 }, r.GetAll<long>("tags", "id"));
+        Assert.Equal(new long[] { 10, 20, 30 }, r.GetAll<long>("tags", "weight"));
+        Assert.Equal(2, r.FindIndex("tags", "id", 9L));
+        Assert.Equal(9L, r.Original("tags[2].id"));
+        Assert.Contains("tags[2].id = 9", r.Describe());
+        Assert.DoesNotContain("outside the resource", r.Describe());
+        Assert.Contains(ReflectedResources.FindByField("Test::Item", "tags[2].id", 9L), x => x.Guid == Sword);
+        Assert.Equal(rawLen, r.Bytes.Length);  // Bytes stays the raw served block
+
+        var hash = _game.RuleAddsPart(Kit, own: 5, added: 77);
+        var kit = ReflectedResources.Get(Kit, "Test::Kit")!;
+        Assert.Equal(hash, kit.Type.Hash);
+        Assert.Equal(2, kit.Count("parts"));
+        Assert.Equal("Test::PartA", kit.VariantType("parts[0]")?.QualifiedName);
+        Assert.Equal("Test::PartA", kit.VariantType("parts[1]")?.QualifiedName);
+        Assert.True(kit.IsSet("parts[1]"));
+        Assert.Equal(5L, kit["parts[0].x"]);
+        Assert.Equal(77L, kit["parts[1].x"]);
+    }
+
+    [Fact]
+    public void Reads_stay_cheap_when_no_rule_moved_a_list()
+    {
+        using var memory = _game.NearMemory();
+        var r = Res(Sword);
+
+        Assert.Equal(2, r.Count("tags"));
+        Assert.Equal(7L, r["tags[0].id"]);
+        Assert.Equal(8L, r.Get<long>("tags[1].id"));
+        Assert.Equal(new long[] { 7, 8 }, r.GetAll<long>("tags", "id"));
+        Assert.Equal(1, r.FindIndex("tags", "id", 8L));
+        Assert.Equal(8L, r.Original("tags[1].id"));
+        Assert.Contains("tags[1].id = 8", r.Describe());
+        Assert.Contains(ReflectedResources.FindByField("Test::Item", "tags[1].id", 8L), x => x.Guid == Sword);
+        Assert.Equal(0, _game.MemoryReads);
+    }
+
+    [Fact]
+    public void Reads_follow_pack_reload_and_rule_takeback_on_a_held_handle()
+    {
+        using var memory = _game.NearMemory();
+        var original = _game.Resources[(Sword, FakeGame.ItemHash, 0)].ToArray();
+        var held = Res(Sword);
+
+        _game.RuleSetsTags(Sword, (7, 10), (8, 20), (9, 30));
+        Assert.Equal(new long[] { 7, 8, 9 }, held.GetAll<long>("tags", "id"));
+        Assert.True(_game.MemoryReads > 0);
+
+        // Pack reloads with a longer list: the same held handle reads the reloaded list.
+        _game.RuleSetsTags(Sword, (11, 1), (12, 2), (13, 3), (14, 4));
+        Assert.Equal(4, held.Count("tags"));
+        Assert.Equal(14L, held["tags[3].id"]);
+
+        // Rule is taken back (restoring the resource's original in-place list): held handle returns to the cheap fast path.
+        _game.RestoreRaw(Sword, original);
+        var beforeReads = _game.MemoryReads;
+        Assert.Equal(2, held.Count("tags"));
+        Assert.Equal(new long[] { 7, 8 }, held.GetAll<long>("tags", "id"));
+        Assert.Equal(beforeReads, _game.MemoryReads);
+        Assert.Throws<ResourcePathMiss>(() => held["tags[2].id"]);
+
+        // An unreadable moved list still throws InvalidDataException, never an internal copy exception.
+        _game.RuleSetsTags(Sword, (7, 10), (8, 20), (9, 30));
+        _game.Unreadable = true;
+        Assert.Throws<InvalidDataException>(() => held["tags[0].id"]);
+    }
+
     private sealed partial class FakeGame
     {
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int DataFn(nint key, nint data, nint length);
@@ -231,6 +310,15 @@ public partial class ReflectedResourceTests
             }
             Header(live, 40, list, tags.Length);
             Resources[key] = live[..Resources[key].Length].ToArray();
+        }
+
+        // Rule taken back: restores the original in-place bytes in both the live block and the served copy.
+        public void RestoreRaw(Guid guid, byte[] original)
+        {
+            var key = (guid, ItemHash, 0u);
+            var live = Live(key);
+            original.CopyTo(live);
+            Resources[key] = original.ToArray();
         }
 
         // A Test::Kit {stack, parts} with one part, and a rule that adds another: the list is the rule's, its first element still

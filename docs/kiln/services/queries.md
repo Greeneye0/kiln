@@ -369,8 +369,8 @@ The server's water simulation, read only: is this point under water, and how dee
 | `Queries.WaterDepth(at, maxRise = 4)` | whether `at` is under water and how far the water reaches above it, looked up to `maxRise` metres (nonnegative and within the game coordinate range) |
 | `Queries.WaterArea(center, halfExtent, spacing, maxRise = 0)` | the same over a square grid round `center` at the centre's height, row by row along X then Z, as many points as one .NET array can hold; it stops at the first refusal and keeps the points read before it |
 
-The answer is a `WaterReading`: `Wet`, `SurfaceFound` and `Depth` (metres from the point up to the surface, about 2 cm
-steps: 0.25 m steps, the last one halved four times). `SurfaceFound` false with `Wet` and a rise means the water goes
+The answer is a `WaterReading`: `Wet`, `SurfaceFound` and `Depth` (metres from the point up to the surface, lower bound
+in ~1 mm steps: 0.25 m steps, the last one halved eight times). `SurfaceFound` false with `Wet` and a rise means the water goes
 on above the rise (`Depth` is the rise). `Depth` is 0 when dry or with no rise. The old `MaxWaterRise` and `MaxWaterPoints` constants are obsolete and no longer enforced. There is **no flow**: nothing in the code
 Kiln follows reads the water's direction or speed, so Kiln reports none.
 

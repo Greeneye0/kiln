@@ -1674,9 +1674,9 @@ static void test_water() {
     CHECK(!r.ok && why(r) == "WorldNotReady" && water_calls == 0);
     update_once();
     CHECK(water_update_calls == 1);
-    // the surface 1.3 m above: wet, its depth within a halving step
+    // the surface 1.3 m above: wet, its depth within a halving step (1/1024 m)
     r = water(10, 4, KILN_OK);
-    CHECK(r.ok && r.wet && r.surface && r.depth <= 1.3 && 1.3 - r.depth < 0.02 && r.probes == 11 && water_calls == 11);
+    CHECK(r.ok && r.wet && r.surface && r.depth <= 1.3 && 1.3 - r.depth < 0.002 && r.probes == 15 && water_calls == 15);
     CHECK(water_resource_seen == kResource);
     r = water(12, 4, KILN_OK);  // above the surface: dry, one test
     CHECK(r.ok && !r.wet && !r.surface && r.depth == 0 && r.probes == 1);

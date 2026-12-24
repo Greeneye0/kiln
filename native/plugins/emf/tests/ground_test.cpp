@@ -741,7 +741,7 @@ static void test_adapter() {
     ground_after_step(W(), EMF_WORLD_SERVER);
     CHECK(got.size() == 1 && got[0].g.water == 1 && got[0].g.water_y == 105 && got[0].g.y == 100 && fw.water_at == 100.5);
     fw.water = {};
-    // The native sampler returns the last wet bound, up to 1/64 m below the actual surface. EMF's inclusive 1 m
+    // The native sampler returns the last wet bound, up to 1/1024 m below the actual surface. EMF's inclusive 1 m
     // threshold must not misclassify a 1 m lake as dry, nor round a just-shallower pond up to it.
     for (double depth : {1.0, 0.999, 0.99, 64.0, 64.01}) {
         got.clear();
@@ -751,7 +751,7 @@ static void test_adapter() {
         ground_after_step(W(), EMF_WORLD_SERVER);
         const bool lake = depth >= 1 && depth <= 64;
         CHECK(got.size() == 1 && got[0].g.status == EMF_GROUND_OK && (got[0].g.water != 0) == lake);
-        if (lake && !got.empty()) CHECK(std::fabs(got[0].g.water_y - fw.water_surface) <= 1.0 / 64);
+        if (lake && !got.empty()) CHECK(std::fabs(got[0].g.water_y - fw.water_surface) <= 1.0 / 1024);
     }
     fw.water_surface = NAN;
     // the server world stops: what waits is answered (FAILED, "the world changed")

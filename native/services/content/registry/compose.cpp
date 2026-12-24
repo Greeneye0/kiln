@@ -446,6 +446,16 @@ public:
     }
     std::optional<Value> get(const FieldRef& f) const override {
         if (!exists(f.registry, f.id)) return std::nullopt;
+        if (f.field.find('[') != std::string::npos || f.field.find(']') != std::string::npos) {
+            ElementRef elem;
+            std::string err;
+            if (!indexed_read_of(f.field, &elem, &err)) return std::nullopt;
+            const auto list_v = get({f.registry, f.id, elem.list});
+            if (!list_v) return std::nullopt;
+            Value out;
+            if (!extract_element(*list_v, elem, &out, &err)) return std::nullopt;
+            return out;
+        }
         if (const RegistrySpec* r = schema_ ? schema_->registry(f.registry) : nullptr)
             if (const auto it = r->fields.find(f.field); it != r->fields.end() && it->second.type == FieldType::Map) {
                 const Value base = s_.base_of(f);

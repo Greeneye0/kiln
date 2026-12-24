@@ -15,6 +15,7 @@
 #include <functional>
 
 #include "emf/emf_api.h"
+#include "lua_host/window_api.h"
 #include "lua_host/wheel_api.h"
 #include "test_scratch.h"
 
@@ -690,6 +691,69 @@ bool f_window_close(const char* id) {
     g->windows_closed.emplace_back(id);
     return true;
 }
+// kiln-emf's windows in the game's look (lua_host/window_api.h): a test that wants them constructs a WindowLooks for
+// its length. The plain part of each call is recorded as window_open's and window_update's are (windows, window_updates);
+// what the private table adds is in g_fake_looks, one entry per call, in order.
+struct FakeLook {
+    bool update = false;
+    std::string id, counter;
+    uint32_t look = 0;
+    struct Row {
+        std::string subtitle, trailing, badge, hint;
+        uint32_t input = 0, max = 0;
+    };
+    std::vector<Row> rows, detail_rows;
+    std::vector<EmfUiWidget> detail, actions;
+    std::vector<std::string> detail_keys, detail_texts, action_keys, action_texts;
+    emf::lua::WindowInputCallback input = nullptr;
+    void* user = nullptr;
+};
+inline std::vector<FakeLook> g_fake_looks;
+inline uint32_t g_fake_window_looks = emf::lua::kWindowLooksGame | emf::lua::kWindowLooksGameShown;
+inline FakeLook copy_look(const EmfWindowDef* d, const emf::lua::WindowLookDef* m, bool update) {
+    FakeLook f;
+    f.update = update;
+    f.id = d->id ? d->id : "";
+    f.counter = m->counter ? m->counter : "";
+    f.look = m->look;
+    const auto row = [](const emf::lua::WindowLookRow& r) {
+        return FakeLook::Row{r.subtitle ? r.subtitle : "", r.trailing ? r.trailing : "", r.badge ? r.badge : "",
+                             r.hint ? r.hint : "", r.input, r.max};
+    };
+    for (uint32_t i = 0; m->rows && i < d->count; ++i) f.rows.push_back(row(m->rows[i]));
+    for (uint32_t i = 0; i < m->detail_count; ++i) {
+        f.detail.push_back(m->detail[i]);
+        f.detail_keys.emplace_back(m->detail[i].key ? m->detail[i].key : "");
+        f.detail_texts.emplace_back(m->detail[i].text ? m->detail[i].text : "");
+        if (m->detail_rows) f.detail_rows.push_back(row(m->detail_rows[i]));
+    }
+    for (uint32_t i = 0; i < m->actions_count; ++i) {
+        f.actions.push_back(m->actions[i]);
+        f.action_keys.emplace_back(m->actions[i].key ? m->actions[i].key : "");
+        f.action_texts.emplace_back(m->actions[i].text ? m->actions[i].text : "");
+    }
+    f.input = m->input;
+    f.user = d->user;
+    return f;
+}
+inline uint32_t f_look_looks() { return g_fake_window_looks; }
+inline bool f_look_open(const EmfWindowDef* d, const emf::lua::WindowLookDef* m) {
+    g_fake_looks.push_back(copy_look(d, m, false));
+    return f_window_open(d);
+}
+inline bool f_look_update(const EmfWindowDef* d, const emf::lua::WindowLookDef* m) {
+    g_fake_looks.push_back(copy_look(d, m, true));
+    return f_window_update(d);
+}
+inline const emf::lua::WindowLookApi kFakeWindowLook{sizeof(emf::lua::WindowLookApi), 1, &f_look_looks, &f_look_open, &f_look_update};
+struct WindowLooks {
+    WindowLooks() {
+        g_fake_looks.clear();
+        g_fake_window_looks = emf::lua::kWindowLooksGame | emf::lua::kWindowLooksGameShown;
+        emf::lua::g_window_look.store(&kFakeWindowLook);
+    }
+    ~WindowLooks() { emf::lua::g_window_look.store(nullptr); }
+};
 uint32_t f_spawn_offer(EmfWorld* w, const uint8_t*, double, double, double, const EmfOffer* o, EmfOfferCallback cb,
                        void* user) {
     if (!g->offer_ok) return 0;

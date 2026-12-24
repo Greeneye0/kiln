@@ -357,7 +357,7 @@ enum: None, Cleared, Shroud, Deadly
 ## WaterReading `0.2.42` — The server's water at one point.
 - `WaterReading(bool Ok, string? Reason, WorldPosition At, bool Wet, bool SurfaceFound, double Depth)`
 - `At { get; init; } -> WorldPosition` — The point asked about.
-- `Depth { get; init; } -> double` — Metres from the point up to the surface (about 2 cm steps); 0 when dry or when no rise was asked for.
+- `Depth { get; init; } -> double` — Metres from the point up to the surface (lower bound, ~1 mm steps); 0 when dry or when no rise was asked for.
 - `Ok { get; init; } -> bool` — True when the water was read.
 - `Reason { get; init; } -> string?` — Why nothing is known; null when `WaterReading.Ok`.
 - `SurfaceFound { get; init; } -> bool` — True when the surface is within the rise asked for: `Depth` is its height above the point.
