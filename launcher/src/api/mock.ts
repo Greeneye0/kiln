@@ -81,6 +81,7 @@ const MODE = typeof location !== "undefined" ? new URLSearchParams(location.sear
 // The default seed still exercises a refused connection and a failed boot.
 const READY = MODE === "ready";
 const FRESH = MODE === "fresh" || MODE === "empty" || MODE === "no-steam";
+const LONG_COOK_NAME = typeof location !== "undefined" && new URLSearchParams(location.search).has("longCookName");
 /** `?dist=nexus`: the Nexus Mods build (app_info.distribution "nexus": no self-update; mockUpdate.ts answers
  *  "disabled"). Anything else: a direct build. */
 export const MOCK_DISTRIBUTION: Distribution = typeof location !== "undefined" && new URLSearchParams(location.search).get("dist") === "nexus" ? "nexus" : "direct";
@@ -235,7 +236,7 @@ interface MockManifest { id: string; name: string; version: string; side: "clien
 
 const seedMods: Record<ModKind, MockManifest[]> = {
   kiln: [
-    { id: "new-items", name: "New Items", version: "1.0.0", side: "both", description: "Cloned weapons and armor", clients: "kiln" },
+    { id: "new-items", name: LONG_COOK_NAME ? "Ancient Citadel Expanded Crafting & Creature Overhaul Redux Edition" : "New Items", version: "1.0.0", side: "both", description: "Cloned weapons and armor", clients: "kiln" },
     { id: "big-stacks", name: "Big Stacks", version: "0.3.1", side: "server", description: "Larger stack sizes", clients: "none" },
     { id: "more-hotbars", name: "More Hotbars", version: "2.1.0", side: "client", requires: { "ui-lib": "^1.0" }, description: "Two extra hotbars" },
     { id: "night-sky", name: "Night Sky", version: "0.9.0", side: "client", incompatible: ["weather-plus"], description: "Darker nights" },
@@ -628,15 +629,32 @@ function cookJobs(jobs: CookJob[]): ModCook[] {
 }
 const cookSteps = (due: CookJob[]) => due.flatMap((j, i) => [`Cooking ${j.name} (${i + 1} of ${due.length})`, `${j.name}: kiln: cooking assets/cook.json (modelcook)`]);
 
-/** The background cook (commands/cook_ahead.rs): what is due, in a task of its own, one stage for each mod. A failed
- *  cook is not repeated. Nothing due: no task. */
+/** The background cook (commands/cook_ahead.rs): what is due, in a task of its own. When several mods are due,
+ *  simulates parallel cooking (comma-separated stage ids and steady multi-mod counts); a single mod keeps the exact
+ *  mod + tool-line sequence. A failed cook is not repeated. Nothing due: no task. */
 function cookAhead(gid: string): string | null {
   const due = cookPlan(gid).filter((j) => j.reason && j.reason !== "lastFailed");
   if (!due.length || running[gid] || cookAheads.has(gid)) return null;
   const ahead = { waiting: [] as ((mods: ModCook[]) => void)[] };
   cookAheads.set(gid, ahead);
-  const lines = cookSteps(due);
-  const steps = lines.map((message, i) => ({ stage: `${gid}/${due[Math.floor(i / 2)].id}`, message }));
+  let steps: { stage: string; message: string }[];
+  if (due.length === 1) {
+    const lines = cookSteps(due);
+    steps = lines.map((message) => ({ stage: `${gid}/${due[0].id}`, message }));
+  } else {
+    steps = [];
+    for (let done = 0; done < due.length; done++) {
+      const remaining = due.slice(done);
+      const failedSoFar = due.slice(0, done).filter((j) => cookMods.get(j.id)?.fails).length;
+      const stage = `${gid}/${remaining.map((j) => j.id).join(",")}`;
+      const message = remaining.length > 1
+        ? (failedSoFar
+          ? `Cooking ${remaining.length} mods (${done} of ${due.length} done, ${failedSoFar} failed)`
+          : `Cooking ${remaining.length} mods (${done} of ${due.length} done)`)
+        : `Cooking ${remaining[0].name} (${done + 1} of ${due.length})`;
+      steps.push({ stage, message });
+    }
+  }
   return startTask("cook_ahead", "Cook mods in the background", steps, () => {
     cookAheads.delete(gid);
     const mods = cookJobs(due);
@@ -4925,6 +4943,11 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
   setOnceBootSnapshot: (profileId: string, s: BootSnapshot | null) => { if (s) onceBootSnapshots.set(profileId, s); else onceBootSnapshots.delete(profileId); },
   /** A background cook of this game's due mods starts, as after an add (commands/cook_ahead.rs). */
   cookAhead: (gameId: string) => cookAhead(gameId),
+  renameMod: (id: string, name: string) => {
+    const e = library.find((l) => l.kind === "kiln" && l.id === id);
+    if (e) e.name = name;
+    emitGame("client-steam", "status");
+  },
   setCook: (id: string, cook: { reason?: CookReason | null; fails?: string | null } | null) => {
     if (!cook) { cookMods.delete(id); return; }
     const m = cookMods.get(id) ?? { reason: null };

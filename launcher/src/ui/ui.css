@@ -524,7 +524,7 @@
 .k-task { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--k-radius-s); background: var(--k-bg-3); min-width: 0; }
 .k-task-head { display: flex; gap: 10px; align-items: center; font-size: 16.5px; color: var(--k-text-0); min-width: 0; }
 .k-task-msg { font-size: 15px; color: var(--k-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.k-task-pct { font-family: var(--k-font-mono); font-stretch: 90%; font-size: 14px; color: var(--k-text-2); }
+.k-task-pct { flex: none; font-family: var(--k-font-mono); font-stretch: 90%; font-size: 14px; color: var(--k-text-2); }
 .k-tray { position: relative; display: flex; align-items: center; }
 .k-tray-btn { display: flex; align-items: center; gap: 8px; border: 0; background: none; padding: 4px 2px; cursor: pointer; color: var(--k-ember-300); }
 .k-tray-btn .k-sc { font-size: 16px; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }

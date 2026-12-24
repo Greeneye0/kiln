@@ -103,3 +103,30 @@ export function displayTaskTitle(title: string, tr: TFunction = t): string {
   }
   return title;
 }
+
+const EXACT_MESSAGES: Record<string, string> = {
+  "Waiting for the launcher's other work": "shell.cook.taskWaiting",
+  "Paused while the game runs": "shell.cook.taskPausedRunning",
+  "Paused while the game starts": "shell.cook.taskPausedStarting",
+  "Paused while Steam updates the game": "shell.cook.taskPausedSteam",
+};
+
+const MESSAGE_PATTERNS: readonly [RegExp, (m: RegExpMatchArray, tr: TFunction) => string][] = [
+  [/^Cooking (\d+) mods \((\d+) of (\d+) done, (\d+) failed\)$/, (m, tr) => tr("shell.cook.taskMultiFailed", { active: Number(m[1]), done: Number(m[2]), total: Number(m[3]), failed: Number(m[4]) })],
+  [/^Cooking (\d+) mods \((\d+) of (\d+) done\)$/, (m, tr) => tr("shell.cook.taskMulti", { active: Number(m[1]), done: Number(m[2]), total: Number(m[3]) })],
+  [/^Cooking (.+) \((\d+) of (\d+)\)$/, (m, tr) => tr("shell.cook.taskOneOf", { name: m[1], n: Number(m[2]), total: Number(m[3]) })],
+  [/^(\d+) cooked, (\d+) failed \((.+)\)$/, (m, tr) => tr("shell.cook.taskDoneFailed", { done: Number(m[1]), failed: Number(m[2]), names: m[3] })],
+  [/^(\d+) cooked$/, (m, tr) => tr("shell.cook.taskDone", { count: Number(m[1]) })],
+];
+
+/** Translates structured English cook task messages (background cook, Play cook, start progress) into the active
+ *  locale; raw tool output lines and unknown messages pass through unchanged. */
+export function displayTaskMessage(message: string, tr: TFunction = t): string {
+  const exact = EXACT_MESSAGES[message];
+  if (exact) return tr(exact);
+  for (const [re, fmt] of MESSAGE_PATTERNS) {
+    const m = message.match(re);
+    if (m) return fmt(m, tr);
+  }
+  return message;
+}

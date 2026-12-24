@@ -426,26 +426,35 @@ the game loads only the ones a cook on this PC made ([../modding/cooking.md](../
 them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in the background since 0.2.0-dev.33.29,
 `kiln_manage::cook_ahead`, `commands/cook_ahead.rs`):
 
-- **When a mod is installed, in the background** (0.2.0-dev.33.29). One worker for each game cooks what is due, one mod
-  after the other, at low priority (Linux: nice 19 and idle I/O, Windows: below-normal priority class, the tools and all
-  they start), whatever page is open. It reads the plan again after each mod, so a mod added meanwhile joins, and one
-  removed, switched off or replaced drops out. It is woken by the watcher when the game's profile or its Kiln changed
-  (whoever wrote it), when the game's exe changed (a game update), when a game ended and at the launcher's start, and
-  by the window coming to the front, at most every three minutes (mods copied in from outside). Nothing due: nothing
-  is shown, and an unchanged game (names, sizes and write times of what the plan reads) is not even locked. It shows one
-  task, "Cook mods in the background" (kind `cook_ahead`, stage `<game>/<mod>`), and the mod's row shows "Cooking"
-  with the task's small progress; nothing comes in front. While Steam updates the game nothing is cooked, and a cook
-  that runs stops: it would read half an update, and Steam could find a file of the game open. It pauses as well while
-  another install of the game runs. A dedicated server on the same PC pauses it only when it loads the same mod folder.
-- **It gives way.** It holds the game's lock only for the mod it cooks, and nobody waits for it or is refused because of
-  it. Whoever wants the game's lock (a start without mods, a Kiln install, update, rollback or uninstall, a repair), a
-  mod's folder, the data folder's quick lock (an add), a mod's removal or the data folder itself (a move) asks it off
-  first (`kiln_manage::give_way`, lock files in the system's temp folder, so `kilnctl` and `kiln cook` ask it too): the
-  tool stops, the mod keeps the cooked files, receipts and record it had, and the round runs again a moment later. A
-  game that starts stops it the same way, and it goes on after the game ended. Its task's Cancel stops it; that game's
-  cook then waits for the next Play or the next change. While it waits the task says so (its stage is then `<game>/`,
-  so no row says "Cooking"). Closing the launcher, or its restart into an update, ends the tools first, and nothing
-  half done counts.
+- **When a mod is installed, in the background** (0.2.0-dev.33.29). One worker for each game cooks what is due side by
+  side (`kiln_manage::cook_pool`), smallest mods first so a small mod never waits behind a large one, while keeping the
+  result in profile order. Every cook running on the PC (mod cooks, model helpers, and the compiled clip helper) shares
+  one pool of places: half the machine's threads at lowest priority (Linux: nice 19 and idle I/O; macOS: nice 19 and
+  throttled disk I/O; Windows: below-normal priority class, the tools and all they start), capped at two places when
+  another game keeps the PC more than half busy. 8 GB PCs and the Steam Deck cook one or two mods at a time in the
+  background, and a second concurrent mod starts only when its estimated peak fits in available memory above reserve. It
+  reads the plan again after each batch, so a mod added meanwhile joins, and one removed, switched off or replaced drops
+  out. It is woken by the watcher when the game's profile or its Kiln changed (whoever wrote it), when the game's exe
+  changed (a game update), when a game ended and at the launcher's start, and by the window coming to the front, at most
+  every three minutes (mods copied in from outside). Nothing due: nothing is shown, and an unchanged game (names, sizes
+  and write times of what the plan reads) is not even locked. It shows one task, "Cook mods in the background" (kind
+  `cook_ahead`, stage `<game>/<mod1>,<mod2>,...`), and every currently cooking mod's row shows "Cooking" with the task's
+  small progress; while several mods cook at once the task shows a steady count ("Cooking N mods (done of total done)")
+  whose percentage never moves backwards; nothing comes in front. While Steam updates the game nothing is cooked, and a
+  cook that runs stops: it would read half an update, and Steam could find a file of the game open. It pauses as well
+  while another install of the game runs. A dedicated server on the same PC pauses it only when it loads the same mod
+  folder.
+- **It gives way.** It holds the game's lock for the round while its mods cook, and nobody waits for it or is refused
+  because of it. Whoever wants the game's lock (a start without mods, a Kiln install, update, rollback or uninstall, a
+  repair), the data folder's quick lock (an add, a mod's removal, a pack/sync/upload reading the Library) or the data
+  folder itself (a move) asks all running background cooks there off first (`kiln_manage::give_way`, per-user lock files
+  in the system's temp folder, so `kilnctl` and `kiln cook` ask them too). Asking for one mod's folder alone (for
+  example opening a mod's folder or file, or `kiln cook` on that folder) stops only that mod while the other mods in the
+  batch keep cooking: the stopped tool exits, the mod keeps the cooked files, receipts and record it had, and the next
+  round cooks it again a moment later. A game that starts stops it the same way, and it goes on after the game ended.
+  Its task's Cancel stops all running mods; that game's cook then waits for the next Play or the next change. While it
+  waits the task says so (its stage is then `<game>/`, so no row says "Cooking"). Closing the launcher, or its restart
+  into an update, ends the tools first, and nothing half done counts.
 - **No endless work.** Interrupted again and again it starts less and less often (every two seconds five times, then
   twice as long each time, at most five minutes; a mod that got done, or a change, starts that over). A cook that ran and
   then ended in an error (its record could not be written: a full disk, a folder that cannot be written) is not
@@ -456,8 +465,10 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   "Updating a pack without the game" below); so does Launch in a server's modpack offer (`ModpackOffer.tsx`), which starts the
   modpack's profile the install made active (0.2.0-dev.32.25: installed while the game ran, the offer takes the mods and
   the profile without loading it, `activate: false`, and says so; Launch loads it after a save backup, then starts). Where
-  the background cook runs, Play joins it: it waits for the rest of it with the progress it has, cooks nothing a second
-  time, and says what could not be cooked itself (`cook::cook_due_after`). The cook first writes the active profile again when it changed since its activation
+  the background cook runs, Play joins it and locks `play` beside the shared places so running cooks open up to all
+  threads but one at normal priority (8 GB PCs cap Play at 3 mods at once and Steam Deck at 4 so Play does not swap):
+  it waits for the rest of the running round with its progress, cooks whatever remains side by side without cooking
+  anything a second time, and says what could not be cooked itself (`cook::cook_due_after`). The cook first writes the active profile again when it changed since its activation
   (kilnctl, another window), so it cooks the mods the start then loads, and ends at once when nothing needs a cook. A mod
   needs a cook when it was never cooked for this game (it was installed, or switched on), when it was updated (its
   identity changed), when the game was updated (cooked files are made from the game's data; Steam's build id tells,
@@ -488,8 +499,10 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   missing, the newest one's plain `cooked` folder becomes `assets/cooked` again (without receipts: the next cook that
   ends well writes them), and every set-aside of the mod is deleted only after a cook of it that ended well. A mod whose
   cooked files no receipt lists (an older Kiln's cook) is due too.
-- **What the player sees.** "Cooking <mod>" (or "Cooking N mods"), then the task with "Cooking <mod> (i of n)" and each
-  line the tools print, then "Starting" as before. Nothing is said when nothing needs a cook.
+- **What the player sees.** "Cooking <mod>" (or "Cooking N mods"), then one task showing "Cooking <mod> (i of n)" and
+  each line the tools print when one mod cooks, or a steady count ("Cooking N mods (done of total done)") whose
+  percentage never moves backwards while several cook at once, then "Starting" as before. Nothing is said when nothing
+  needs a cook.
 - **Never stuck.** Each tool runs within limits: 30 minutes for one recipe, 10 minutes without a line, 2 minutes for a
   check. One that passes a limit is stopped with every process it started (its process group; on Windows its job), its
   mod is reported as not cooked, and the next mod and the start go on. The task's Cancel stops the tool that runs the
@@ -535,8 +548,8 @@ local server's mods (a server sync copies a mod without `assets/cooked`; `kiln c
 From Play to the game's main menu the launcher shows one bar for the whole start, the step it is on, and how long it
 still takes (0.2.0-dev.27; `kiln_manage::start_progress`, commands `launch_begin` and `launch_progress`).
 
-- **The steps.** First the launcher's own: `cook` (the mods that need a cook, one after the other: the mod's name and
-  the tool's current line), `boot-snapshot` ("Making the game data for OnBoot mods (once per game update)": only on a
+- **The steps.** First the launcher's own: `cook` (the mods that need a cook, side by side when several are due: the
+  mod's name and the tool's current line for one mod, or the steady parallel count for several), `boot-snapshot` ("Making the game data for OnBoot mods (once per game update)": only on a
   start where the boot game-data tool builds a snapshot, from its line that a build begins to its end, with the
   tool's current line; a start whose snapshot is there, or that needs none, never shows it; with no earlier start
   that had it, its usual time is its known cost, 60 s), `profile` (the active profile checked or written again, the

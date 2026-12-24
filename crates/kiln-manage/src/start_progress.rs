@@ -439,6 +439,9 @@ pub struct LauncherStep {
     pub parts: Vec<KeptPart>,
     /// When the running piece began (milliseconds since the start began).
     pub part_ms: u64,
+    /// Per-mod start offsets when several mods cook side by side (in-memory only).
+    #[serde(skip)]
+    pub part_starts: BTreeMap<String, u64>,
 }
 
 /// A start this launcher makes (Play), timed by the launcher: begun at Play, the cook, the profile, Steam; then the
@@ -572,7 +575,7 @@ impl LauncherStart {
         self.end_running(now);
         let at = self.rel(now);
         self.steps.push(LauncherStep { id: id.into(), label: self.label(id).into(), detail: None, done: None, total: None, ms: at,
-            took_ms: None, keys: Vec::new(), parts: Vec::new(), part_ms: at });
+            took_ms: None, keys: Vec::new(), parts: Vec::new(), part_ms: at, part_starts: BTreeMap::new() });
     }
 
     /// The label of one of its steps that has not begun yet: [`default_label`], or for a direct start's `steam` step
@@ -600,6 +603,58 @@ impl LauncherStart {
         s.total = Some(total as u64);
         s.label = if total == 1 { format!("Cooking {name}") } else { format!("Cooking {name} ({} of {total})", index + 1) };
         s.detail = line.map(|l| l.trim().chars().take(160).collect());
+    }
+
+    /// Parallel cook progress (`cook::cook_due_after_events` / `Ahead::join`): keeps `done` monotonic, records each
+    /// mod's real wall time when it ends instead of closing it when another starts, and avoids multi-mod line flicker.
+    #[allow(clippy::too_many_arguments)]
+    pub fn cook_parallel_event(
+        &mut self,
+        now: i64,
+        active: usize,
+        done: usize,
+        total: usize,
+        failed: usize,
+        key: &str,
+        name: &str,
+        line: Option<&str>,
+        ended: bool,
+    ) {
+        let at = self.rel(now);
+        let Some(s) = self.steps.last_mut().filter(|s| s.id == "cook" && s.took_ms.is_none()) else { return };
+        if ended {
+            let started = s.part_starts.remove(key).unwrap_or(s.part_ms);
+            if let Some(p) = s.parts.iter_mut().find(|p| p.key == key && p.ms == 0) {
+                p.ms = at.saturating_sub(started).max(1);
+            }
+        } else if line.is_none() {
+            s.part_ms = at;
+            s.part_starts.entry(key.to_string()).or_insert(at);
+            if s.keys.len() != total || !s.keys.iter().any(|k| k == key) {
+                s.keys.clear();
+            }
+            if !s.parts.iter().any(|p| p.key == key) {
+                s.parts.push(KeptPart { key: key.into(), label: Some(name.into()), ms: 0 });
+            }
+        }
+        let next_done = s.done.unwrap_or(0).max(done as u64).min(total as u64);
+        s.done = Some(next_done);
+        s.total = Some(s.total.unwrap_or(0).max(total as u64));
+        if active > 1 {
+            s.label = if failed > 0 {
+                format!("Cooking {active} mods ({done} of {total} done, {failed} failed)")
+            } else {
+                format!("Cooking {active} mods ({done} of {total} done)")
+            };
+            s.detail = None;
+        } else {
+            s.label = if total <= 1 {
+                format!("Cooking {name}")
+            } else {
+                format!("Cooking {name} ({} of {total})", (done + 1).min(total))
+            };
+            s.detail = line.map(|l| l.trim().chars().take(160).collect());
+        }
     }
 
     /// The cook ended at `now` (`cook` the mods it cooked, whatever the outcome).
@@ -670,10 +725,13 @@ pub fn is_snapshot_build_line(line: &str) -> bool {
         && d.chars().all(|c| c.is_ascii_digit()) && t.chars().all(|c| c.is_ascii_digit())
 }
 
-/// The running piece of the cook (the last part with ms 0) ends at `at`.
+/// Any still-running pieces of the cook (ms == 0) end at `at`.
 fn close_part(s: &mut LauncherStep, at: u64) {
-    if let Some(p) = s.parts.last_mut().filter(|p| p.ms == 0) {
-        p.ms = at.saturating_sub(s.part_ms).max(1);
+    for p in &mut s.parts {
+        if p.ms == 0 {
+            let start = s.part_starts.remove(&p.key).unwrap_or(s.part_ms);
+            p.ms = at.saturating_sub(start).max(1);
+        }
     }
 }
 

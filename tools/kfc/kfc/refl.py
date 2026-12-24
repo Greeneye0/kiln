@@ -15,6 +15,8 @@ The pointers are absolute VAs at the preferred image base (the records are stati
 needed. A record is accepted only when the hash at +0x50 equals FNV-1a of the name it points at.
 """
 import json
+import os
+import secrets
 import struct
 from pathlib import Path
 
@@ -130,12 +132,38 @@ class TypeDb:
         """Extract (or load the cached extraction from .out/models/types/<sha16>.json)."""
         import hashlib
         h = hashlib.sha256(Path(exe_path).read_bytes()).hexdigest()
-        cp = out_dir("types") / f"{h[:16]}.json"
-        if cache and cp.exists():
-            return cls.load(cp)
-        dump = extract(exe_path)
+        cp = None
         if cache:
-            cp.write_text(json.dumps(dump))
+            try:
+                cp = out_dir("types") / f"{h[:16]}.json"
+            except OSError:
+                cp = None
+        if cp is not None and cp.exists():
+            try:
+                db = cls.load(cp)
+                if isinstance(db.dump, dict) and db.dump.get("exe_sha256") == h and isinstance(db.dump.get("types"), list):
+                    return db
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        dump = extract(exe_path)
+        if cp is not None:
+            data = json.dumps(dump).encode("utf-8")
+            tmp = cp.parent / f".{cp.name}.{os.getpid()}.{secrets.token_hex(6)}.tmp"
+            try:
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                try:
+                    f = os.fdopen(fd, "wb")
+                except BaseException:
+                    os.close(fd)
+                    raise
+                with f:
+                    f.write(data)
+                os.replace(tmp, cp)
+            except OSError:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
         return cls(dump)
 
     def get(self, key):

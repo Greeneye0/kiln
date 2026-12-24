@@ -666,6 +666,24 @@ pub fn target_for(base: Option<&str>, path: &str, ask: Ask, windows: bool) -> Re
     Ok(t)
 }
 
+/// Asks any background cook working on `t`'s folder (or the Kiln mod folder containing `t`, up to 3 levels above)
+/// to step aside and put its files back before the desktop file manager or editor opens it. Only that mod stops;
+/// other mods cooking in parallel keep running.
+fn ask_for_target(t: &Target) -> Vec<kiln_manage::give_way::Asked> {
+    let dir = match t {
+        Target::Folder(p) => p.as_path(),
+        Target::File(p) => p.parent().unwrap_or(p.as_path()),
+    };
+    let mut holds = vec![kiln_manage::give_way::ask(dir)];
+    for ancestor in dir.ancestors().skip(1).take(3) {
+        if ancestor.join(kiln_manage::hash::MOD_MANIFEST).is_file() {
+            holds.push(kiln_manage::give_way::ask(ancestor));
+            break;
+        }
+    }
+    holds
+}
+
 /// Shows `path` (relative ones under `base`) as asked with the desktop; see the module docs. On Linux and macOS it
 /// waits for each opener's end (a few seconds at most each, [`openers`]): run it off the UI thread. launcher.log gets
 /// one line: the target, what was asked, and how each opener asked ended; the error, when none of them showed it, is
@@ -677,6 +695,7 @@ pub fn open(base: Option<&str>, path: &str, ask: Ask) -> Result<Shown, kiln_mana
             crate::commands::app::launcher_log("open", &format!("refused: {}", e.message));
         }
     })?;
+    let _asked = ask_for_target(&t);
     let out = attempt(&t, ask, Desktop::this(), run_opener);
     crate::commands::app::launcher_log("open", &out.log_line(&t));
     match (out.shown(), out.error(&t)) {
@@ -1129,5 +1148,53 @@ mod tests {
     fn file_uris() {
         assert_eq!(file_uri(Path::new("/home/p/Steam Library/kiln/plugins/perf'diag.dll")),
                    "file:///home/p/Steam%20Library/kiln/plugins/perf%27diag.dll");
+    }
+
+    #[test]
+    fn ask_for_target_stops_only_the_opened_mod_and_its_files() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let root = kiln_manage::library::TempDir::new(&std::env::temp_dir(), "reveal-give-way").unwrap();
+        let mod_a = root.path().join("mod-a");
+        let mod_b = root.path().join("mod-b");
+        std::fs::create_dir_all(mod_a.join("assets")).unwrap();
+        std::fs::create_dir_all(mod_b.join("assets")).unwrap();
+        std::fs::write(mod_a.join("kiln.mod.json"), br#"{"id":"mod-a"}"#).unwrap();
+        std::fs::write(mod_a.join("assets/cook.json"), br#"{}"#).unwrap();
+        std::fs::write(mod_b.join("kiln.mod.json"), br#"{"id":"mod-b"}"#).unwrap();
+
+        let (tx_a, rx_a) = std::sync::mpsc::channel();
+        let (tx_b, rx_b) = std::sync::mpsc::channel();
+        let done_b = AtomicBool::new(false);
+        let b_wanted = AtomicBool::new(false);
+        let mod_a_c = mod_a.clone();
+        let mod_b_c = mod_b.clone();
+        std::thread::scope(|s| {
+            let h_a = s.spawn(move || {
+                let bg = kiln_manage::give_way::background(&[&mod_a_c]).unwrap().unwrap();
+                tx_a.send(()).unwrap();
+                while !bg.wanted() {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            });
+            let h_b = s.spawn(|| {
+                let bg = kiln_manage::give_way::background(&[&mod_b_c]).unwrap().unwrap();
+                tx_b.send(()).unwrap();
+                while !done_b.load(Ordering::Acquire) {
+                    if bg.wanted() {
+                        b_wanted.store(true, Ordering::Release);
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            });
+            rx_a.recv().unwrap();
+            rx_b.recv().unwrap();
+            // Opening a nested file inside mod_a asks mod_a off (not mod_b).
+            let holds = ask_for_target(&Target::File(mod_a.join("assets/cook.json")));
+            h_a.join().unwrap();
+            done_b.store(true, Ordering::Release);
+            h_b.join().unwrap();
+            assert!(!b_wanted.load(Ordering::Acquire), "opening mod_a must not disturb mod_b");
+            drop(holds);
+        });
     }
 }

@@ -5715,7 +5715,16 @@
       "bootData": "OnBoot 模组所需的游戏数据",
       "notCookedTitle": "部分模组资源未能构建",
       "startsAnyway": "{error} 游戏仍会启动。",
-      "bootDataNotMade": "未能生成 OnBoot 模组所需的游戏数据"
+      "bootDataNotMade": "未能生成 OnBoot 模组所需的游戏数据",
+      "taskMulti": "正在为 {active} 个模组构建资源（已完成 {done}/{total}）",
+      "taskMultiFailed": "正在为 {active} 个模组构建资源（已完成 {done}/{total}，失败 {failed} 个）",
+      "taskOneOf": "正在构建{name}资源（第 {n} 个，共 {total} 个）",
+      "taskWaiting": "正在等待启动器的其他任务完成",
+      "taskPausedRunning": "游戏运行期间已暂停",
+      "taskPausedStarting": "游戏启动期间已暂停",
+      "taskPausedSteam": "Steam 更新游戏期间已暂停",
+      "taskDone": "已构建 {count} 个",
+      "taskDoneFailed": "已构建 {done} 个，失败 {failed} 个（{names}）"
     },
     "catalogInstall": {
       "findGameFirst": "请先在「开始游戏」页找到 Enshrouded。",

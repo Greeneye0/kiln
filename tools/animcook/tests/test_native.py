@@ -408,6 +408,107 @@ class NativeFallbackTests(unittest.TestCase):
                 for ek in ("rotationDeg", "position", "scale"):
                     self.assertAlmostEqual(cg["errors"][ek], cr["errors"][ek], delta=err_tol, msg=(cg["name"], ek))
 
+    def test_native_uses_places_for_play_busy_host_and_windows_priority(self):
+        """Compiled clip helper must honor cook.places: expand to threads-1 at normal priority at Play,
+        cap to 2 places when another game runs, take/release places, and run below normal in background."""
+        import struct as _st
+        from anicook.gltfdoc import Doc
+        from anicook import skeleton as K
+        from cook import places, pool
+
+        doc = Doc(self.glb)
+        sk = K.from_gltf(doc)
+        jobs = [(f"Idle", True, {}, None) for _ in range(16)]
+        exe = self.root / "fake_places_exe"
+        exe.write_text("x", encoding="utf-8")
+
+        BELOW = 0x00004000
+
+        def capture_launch(places_dir, play, busy, fake_nt=False):
+            seen = {}
+
+            class DummyProc:
+                def __init__(self, cmd, **kw):
+                    seen["cmd"] = cmd
+                    seen["kw"] = kw
+                    self.stdin = io.BytesIO()
+                    self.stdout = io.BytesIO(b"KCR1" + b"\x00" * len(jobs))
+                    self._rc = 0
+
+                def poll(self):
+                    return self._rc
+
+                def kill(self):
+                    self._rc = -9
+
+                def wait(self, timeout=None):
+                    return self._rc
+
+            def fake_popen(cmd, **kw):
+                p = DummyProc(cmd, **kw)
+                seen["proc"] = p
+                # Check how many slot locks are held at spawn time.
+                if not fake_nt:
+                    probe = places.Places(folder=places_dir, threads_fn=lambda: 16, free_memory_fn=lambda: 64 << 30, busy_fn=lambda: False)
+                    try:
+                        taken = probe.take_more(16, force_play=True)
+                        seen["free_at_spawn"] = len(taken)
+                        for fd in taken:
+                            probe.release_one(fd)
+                    finally:
+                        probe.close()
+                return p
+
+            with mock.patch.dict(os.environ, {"KILN_COOK_CLIPS": str(exe), places.ENV_DIR: str(places_dir)}), \
+                    mock.patch.object(pool, "threads", return_value=16), \
+                    mock.patch.object(pool, "free_memory", return_value=64 << 30), \
+                    mock.patch.object(places, "BusyMeter", return_value=mock.Mock(busy=lambda *a, **kw: busy)), \
+                    mock.patch.object(N.subprocess, "Popen", side_effect=fake_popen):
+                ctx_nt = mock.patch.object(N, "_IS_WINDOWS", True) if fake_nt else contextlib.nullcontext()
+                ctx_below = mock.patch.object(N.subprocess, "BELOW_NORMAL_PRIORITY_CLASS", BELOW, create=True) if fake_nt else contextlib.nullcontext()
+                with ctx_nt, ctx_below:
+                    hold = places.PlayHold(places_dir) if play else contextlib.nullcontext()
+                    with hold:
+                        farm = N.start(self.glb, doc, sk, None, jobs, wanted=0)
+                        self.assertIsNotNone(farm)
+                        try:
+                            seen["req_threads"] = _st.unpack_from("<I", farm.req, 4)[0]
+                            _ = farm.result(0)
+                        finally:
+                            farm.close()
+            return seen
+
+        with tempfile.TemporaryDirectory() as d:
+            # 1. Idle background on 16 threads -> 8 threads, holds 8 places, releases all after close.
+            bg = capture_launch(d, play=False, busy=False)
+            self.assertEqual(bg["req_threads"], 8)
+            self.assertEqual(bg["free_at_spawn"], 0, "native helper should hold its background places while running")
+            if os.name != "nt":
+                self.assertEqual(bg["kw"].get("env", {}).get(N.ENV_LOW), "1", "Unix background helper sets KILN_COOK_LOW=1")
+            # After close(), all 8 background places are free again.
+            after = places.Places(folder=d, threads_fn=lambda: 16, free_memory_fn=lambda: 64 << 30, busy_fn=lambda: False)
+            try:
+                fds = after.take_more(8)
+                self.assertEqual(len(fds), 8, "all places released after Native.close()")
+            finally:
+                after.close()
+
+            # 2. Play on 16 threads -> 15 threads (all but one)!
+            pl = capture_launch(d, play=True, busy=True)
+            self.assertEqual(pl["req_threads"], 15, "Play must expand compiled clip helper to threads - 1")
+            if os.name != "nt":
+                self.assertNotIn(N.ENV_LOW, pl["kw"].get("env", {}), "Unix Play helper runs at normal priority")
+
+            # 3. Another game busy in background on 16 threads -> capped at 2!
+            bz = capture_launch(d, play=False, busy=True)
+            self.assertEqual(bz["req_threads"], 2, "busy host must cap compiled clip helper to 2 places")
+
+            # 4. Windows creationflags: BELOW_NORMAL in background, normal (no BELOW_NORMAL) at Play!
+            win_bg = capture_launch(d, play=False, busy=False, fake_nt=True)
+            self.assertTrue(win_bg["kw"].get("creationflags", 0) & BELOW, f"background must set BELOW_NORMAL: {win_bg['kw']}")
+            win_pl = capture_launch(d, play=True, busy=False, fake_nt=True)
+            self.assertFalse(win_pl["kw"].get("creationflags", 0) & BELOW, f"Play must run at normal priority: {win_pl['kw']}")
+
 
 if __name__ == "__main__":
     unittest.main()

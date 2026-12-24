@@ -24,8 +24,39 @@ thread_local! {
     static BACKGROUND: Cell<u32> = const { Cell::new(0) };
 }
 
-fn lock_dir() -> PathBuf {
-    std::env::temp_dir().join("kiln-cook-locks")
+pub(crate) fn lock_dir() -> PathBuf {
+    #[cfg(unix)]
+    {
+        // SAFETY: plain getuid(2).
+        let uid = unsafe { libc::getuid() };
+        std::env::temp_dir().join(format!("kiln-cook-locks{uid}"))
+    }
+    #[cfg(not(unix))]
+    {
+        std::env::temp_dir().join("kiln-cook-locks")
+    }
+}
+
+fn prepare_lock_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let meta = std::fs::symlink_metadata(dir)?;
+        // SAFETY: plain getuid(2).
+        if meta.file_type().is_symlink() || !meta.is_dir() || meta.uid() != unsafe { libc::getuid() } {
+            return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "lock directory is not owned by this user"));
+        }
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    }
+    #[cfg(not(unix))]
+    {
+        let meta = std::fs::symlink_metadata(dir)?;
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "lock directory is not a plain folder"));
+        }
+    }
+    Ok(())
 }
 
 fn file(dir: &Path, place: &Path, ext: &str) -> std::io::Result<File> {
@@ -35,9 +66,16 @@ fn file(dir: &Path, place: &Path, ext: &str) -> std::io::Result<File> {
     if cfg!(windows) {
         real = real.to_lowercase(); // names ignore case there, also of a folder that is not made yet
     }
-    std::fs::create_dir_all(dir)?;
+    prepare_lock_dir(dir)?;
     let key = crate::hash::hex(&sha2::Sha256::digest(real.as_bytes())[..12]);
-    OpenOptions::new().create(true).truncate(false).read(true).write(true).open(dir.join(format!("{key}.{ext}")))
+    let mut opts = OpenOptions::new();
+    opts.create(true).truncate(false).read(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    opts.open(dir.join(format!("{key}.{ext}")))
 }
 
 /// What [`ask`] holds: no background cook starts at its place while it lives.
@@ -71,12 +109,13 @@ pub fn ask(place: &Path) -> Asked {
     Asked { _want: Some(want) }
 }
 
-/// A background cook's hold on the places it works at; [`Background::wanted`] says when to let go. It stays on the
-/// thread that made it: what that thread locks itself asks nobody.
+/// A background cook's hold on the places it works at; [`Background::wanted`] says when to let go, and
+/// [`Background::wanted_place`] names which held place was asked for. It stays on the thread that made it: what that
+/// thread locks itself asks nobody.
 #[derive(Debug)]
 pub struct Background {
     dir: PathBuf,
-    places: Vec<(LockedFile, File)>,
+    places: Vec<(PathBuf, LockedFile, File)>,
     _this_thread: PhantomData<*const ()>,
 }
 
@@ -127,13 +166,18 @@ impl Background {
         if is_wanted(&want) {
             return Ok(false);
         }
-        self.places.push((run, want));
+        self.places.push((place.to_path_buf(), run, want));
         Ok(true)
+    }
+
+    /// The first held place someone is asking for (in the order added); None when nobody asks for any.
+    pub fn wanted_place(&self) -> Option<&Path> {
+        self.places.iter().find(|(_, _, want)| is_wanted(want)).map(|(p, _, _)| p.as_path())
     }
 
     /// Someone asks for one of the places: the cook stops and lets go.
     pub fn wanted(&self) -> bool {
-        self.places.iter().any(|(_, want)| is_wanted(want))
+        self.wanted_place().is_some()
     }
 }
 
@@ -256,5 +300,26 @@ mod tests {
         std::fs::write(&file, b"").unwrap();
         assert!(background_in(file.join("locks"), &[d.path()]).is_err());
         assert_eq!(BACKGROUND.get(), 0);
+    }
+
+    #[test]
+    fn wanted_place_names_only_the_place_asked_for() {
+        let (data, game, mod_a, mod_b) = (place("gw-data"), place("gw-game"), place("gw-a"), place("gw-b"));
+        let bg_a = background(&[data.path(), game.path(), mod_a.path()]).unwrap().unwrap();
+        let bg_b = background(&[data.path(), game.path(), mod_b.path()]).unwrap().unwrap();
+        assert_eq!(bg_a.wanted_place(), None);
+        assert_eq!(bg_b.wanted_place(), None);
+        // Asking for mod_a's folder notifies only bg_a, leaving bg_b undisturbed.
+        let want_a = file(&lock_dir(), mod_a.path(), "want").unwrap();
+        want_a.lock_shared().unwrap();
+        assert_eq!(bg_a.wanted_place(), Some(mod_a.path()));
+        assert_eq!(bg_b.wanted_place(), None);
+        want_a.unlock().unwrap();
+        // Asking for the data folder notifies both.
+        let want_data = file(&lock_dir(), data.path(), "want").unwrap();
+        want_data.lock_shared().unwrap();
+        assert_eq!(bg_a.wanted_place(), Some(data.path()));
+        assert_eq!(bg_b.wanted_place(), Some(data.path()));
+        want_data.unlock().unwrap();
     }
 }

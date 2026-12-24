@@ -5549,7 +5549,16 @@
       "bootData": "Данные игры для модов OnBoot",
       "notCookedTitle": "Моды не запечены",
       "startsAnyway": "{error} Игра всё равно запустится.",
-      "bootDataNotMade": "Данные игры для модов OnBoot не созданы"
+      "bootDataNotMade": "Данные игры для модов OnBoot не созданы",
+      "taskMulti": "Запекаем моды: {active} (готово {done} из {total})",
+      "taskMultiFailed": "Запекаем моды: {active} (готово {done} из {total}, с ошибкой: {failed})",
+      "taskOneOf": "Запекаем {name} ({n} из {total})",
+      "taskWaiting": "Ждём завершения других задач лаунчера",
+      "taskPausedRunning": "На паузе, пока запущена игра",
+      "taskPausedStarting": "На паузе, пока запускается игра",
+      "taskPausedSteam": "На паузе, пока Steam обновляет игру",
+      "taskDone": "Запечено: {count}",
+      "taskDoneFailed": "Запечено: {done}, с ошибкой: {failed} ({names})"
     },
     "catalogInstall": {
       "findGameFirst": "Сначала найдите Enshrouded на вкладке «Игра».",

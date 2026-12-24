@@ -4,6 +4,7 @@
 import type { LaunchMode, PreStart, StartStep, StartTimeline } from "../api/commands";
 import { toKilnError } from "../api/shared";
 import { t } from "../i18n";
+import { displayTaskMessage } from "../ui/taskTitle";
 
 /** The label launch_play gives the `steam` step of a direct start (src-tauri commands/launch.rs). */
 export const DIRECT_STEP_LABEL = "Starting the game";
@@ -119,13 +120,14 @@ export function preStartLine(prep: PreStart): string {
 export function stepLine(s: StartStep, prep?: PreStart | null): string {
   // kiln-eml's own progress is the detail of the early plugins (it is the finer source there)
   if (s.id === "early-plugins" && prep) return preStartLine(prep).replace(/\.$/, "");
+  const label = s.id === "cook" ? displayTaskMessage(s.label, t) : s.label;
   const detail = s.detail ? s.detail.replace(/: /g, ", ") : "";
   const counted = s.id !== "cook" && !!s.total;
   const done = Math.min(s.done ?? 0, s.total ?? 0), total = s.total;
-  if (detail && counted) return t("shell.startProgress.stepDetailCount", { label: s.label, detail, done, total });
-  if (detail) return t("shell.startProgress.stepDetail", { label: s.label, detail });
-  if (counted) return t("shell.startProgress.stepCount", { label: s.label, done, total });
-  return s.label;
+  if (detail && counted) return t("shell.startProgress.stepDetailCount", { label, detail, done, total });
+  if (detail) return t("shell.startProgress.stepDetail", { label, detail });
+  if (counted) return t("shell.startProgress.stepCount", { label, done, total });
+  return label;
 }
 
 export interface StartWords {

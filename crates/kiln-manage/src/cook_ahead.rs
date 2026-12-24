@@ -1,21 +1,22 @@
 //! The background cook: a mod is cooked when it is installed, not when the game starts
 //! (docs/kiln/launcher/app.md "Cooking mods"). One [`Ahead`] for each game. It cooks what [`crate::cook::plan`] says is
-//! due with the one cook, one mod after the other, and reads the plan again after each: a mod added meanwhile joins,
-//! one removed, switched off or replaced drops out.
+//! due side by side through [`crate::cook_pool`] (smallest first, out of one budget of cores and memory), and reads the
+//! plan again after each batch: a mod added meanwhile joins, one removed, switched off or replaced drops out.
 //!
-//! It gives way. It holds the game's lock only for the mod it cooks, and whoever wants that lock, a mod's folder or the
-//! data folder asks it off first ([`crate::give_way`]): the tool stops, the mod keeps the files and the record it had,
-//! and the round ends ([`Stop::Asked`]) to be run again. A game that starts stops it the same way.
+//! It gives way. It holds the game's lock for the round while its mods cook, and whoever wants that lock or the data
+//! folder asks every running cook off first ([`crate::give_way`]); whoever asks for one mod's folder stops only that
+//! mod's cook. The tools stop, the mod keeps the files and the record it had, and the round ends ([`Stop::Asked`]) to
+//! be run again. A game that starts stops it the same way.
 //!
 //! - [`Ahead::pass`]: one round, until nothing is due or it gives way.
-//! - [`Ahead::join`]: Play waits for the rest of the round that runs, and no round starts while Play cooks.
+//! - [`Ahead::join`]: Play waits for the rest of the round that runs (at full speed), and no round starts while Play cooks.
 
 use crate::cook::{self, CookJob, CookOptions, CookReason, CookRun, Limits, ModCook};
+use crate::cook_pool::{self, Budget, PlayHold, PoolEvent, PoolMode, PoolStop};
 use crate::cooktools::{CookTools, Locate};
 use crate::game::{GameInstall, GameKind};
 use crate::paths::DataDirs;
 use crate::{Error, ErrorCode};
-use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -27,8 +28,6 @@ use std::time::{Duration, Instant};
 /// it, it stops for whoever comes.
 pub const TASK_KIND: &str = "cook_ahead";
 
-/// How often a running cook looks whether the game was started: it reads the mods' files soon after its start.
-const LOOK: Duration = Duration::from_secs(1);
 /// What a canceled Play still waits for the background cook to end ([`Ahead::join`]).
 const CANCEL_WAIT: Duration = Duration::from_secs(10);
 
@@ -77,10 +76,13 @@ struct State {
     foreground: u32,
     cancel: bool,
     joined: bool,
-    /// What the running round cooked, each with the identity it was due with.
+    /// What completed batches in the running round cooked, each with the identity it was due with (in plan order).
     results: Vec<(ModCook, String)>,
-    /// The mod the running round cooks, and the newest line of its tools.
-    now: Option<(usize, usize, Box<CookJob>, Option<String>)>,
+    /// What finished so far in the current batch, kept sorted by plan index so results always stay in plan order.
+    batch_results: Vec<(usize, ModCook, String)>,
+    batch_total: usize,
+    /// The mods the running round cooks right now (in plan order), each with the newest line of its tools.
+    now: Vec<(usize, usize, Box<CookJob>, Option<String>)>,
     listeners: Vec<Sender<Msg>>,
     /// What failed in this process: (mod, identity, game build). Not tried again in the background.
     failed: HashSet<(String, String, String)>,
@@ -89,6 +91,16 @@ struct State {
     tried: HashMap<String, Tried>,
     /// The game's [`fingerprint`] when a round last found nothing left to do, or was canceled.
     settled: Option<u64>,
+    /// Optional fixed resource budget (None: [`Budget::detect`] live).
+    budget: Option<Budget>,
+}
+
+impl State {
+    fn all_results(&self) -> Vec<(ModCook, String)> {
+        let mut out = self.results.clone();
+        out.extend(self.batch_results.iter().map(|(_, m, id)| (m.clone(), id.clone())));
+        out
+    }
 }
 
 struct Tried {
@@ -114,8 +126,10 @@ impl Drop for Ending<'_> {
     fn drop(&mut self) {
         let mut s = self.0.lock();
         s.running = false;
-        s.now = None;
-        let results = s.results.clone();
+        s.now.clear();
+        s.batch_total = 0;
+        let results = s.all_results();
+        s.batch_results.clear();
         for l in s.listeners.drain(..) {
             let _ = l.send(Msg::End(results.clone()));
         }
@@ -123,9 +137,11 @@ impl Drop for Ending<'_> {
     }
 }
 
-/// Play's hold ([`Ahead::join`]): no background round starts while it lives.
+/// Play's hold ([`Ahead::join`]): no background round starts while it lives, and the shared `play` place lock stays
+/// held so running and follow-up cooks use Play's full thread budget and normal priority.
 pub struct Joined<'a> {
     ahead: &'a Ahead,
+    _play: PlayHold,
     /// What the round Play waited for cooked, each with the identity it was due with ([`cook::cook_due_after`]).
     pub cooked: Vec<(ModCook, String)>,
 }
@@ -138,6 +154,18 @@ impl Drop for Joined<'_> {
 }
 
 impl Ahead {
+    /// Creates a background cook using a fixed [`Budget`] (for deterministic tests; production uses [`Ahead::default`]).
+    pub fn with_budget(budget: Budget) -> Ahead {
+        let a = Ahead::default();
+        a.set_budget(Some(budget));
+        a
+    }
+
+    /// Overrides (or restores to live detection when `None`) the resource [`Budget`] used for subsequent rounds.
+    pub fn set_budget(&self, budget: Option<Budget>) {
+        self.lock().budget = budget;
+    }
+
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -172,10 +200,31 @@ impl Ahead {
         self.lock().settled = None;
     }
 
+    /// The mods the running round cooks right now (ids, in plan order), how many mods in this round are done, and the
+    /// round's current total: `(running_ids, done, total)`.
+    pub fn progress(&self) -> (Vec<String>, usize, usize) {
+        let (running, done, total, _) = self.progress_detail();
+        (running, done, total)
+    }
+
+    /// Like [`Ahead::progress`], plus how many mods in this round have failed so far:
+    /// `(running_ids, done, total, failed)`.
+    pub fn progress_detail(&self) -> (Vec<String>, usize, usize, usize) {
+        let s = self.lock();
+        let running = s.now.iter().map(|(_, _, j, _)| j.id.clone()).collect();
+        let done = s.results.len() + s.batch_results.len();
+        let failed = s.results.iter().filter(|(m, _)| !m.ok).count()
+            + s.batch_results.iter().filter(|(_, m, _)| !m.ok).count();
+        let total = (s.results.len() + s.batch_total).max(done);
+        (running, done, total, failed)
+    }
+
     /// Play's cook: the rest of the round that runs is waited for, its progress told to `on_event` as if it were Play's
     /// own; `canceled` cancels it, and then it is waited for [`CANCEL_WAIT`] at most (a disk that does not answer must
-    /// not hold the player). No round starts until the answer is dropped.
+    /// not hold the player). Locks `play` beside the places so running cooks ramp up immediately. No round starts until
+    /// the answer is dropped.
     pub fn join(&self, on_event: &mut OnEvent<'_>, canceled: &dyn Fn() -> bool) -> Joined<'_> {
+        let play = PlayHold::acquire();
         let rx: Option<Receiver<Msg>> = {
             let mut s = self.lock();
             s.foreground += 1;
@@ -183,7 +232,7 @@ impl Ahead {
             s.running.then(|| {
                 s.joined = true;
                 let (tx, rx) = channel();
-                if let Some((i, n, job, line)) = &s.now {
+                for (i, n, job, line) in &s.now {
                     let _ = tx.send(Msg::Event(*i, *n, job.clone(), None));
                     if let Some(line) = line {
                         let _ = tx.send(Msg::Event(*i, *n, job.clone(), Some(line.clone())));
@@ -193,7 +242,7 @@ impl Ahead {
                 rx
             })
         };
-        let mut held = Joined { ahead: self, cooked: Vec::new() };
+        let mut held = Joined { ahead: self, _play: play, cooked: Vec::new() };
         let Some(rx) = rx else { return held };
         let mut since: Option<Instant> = None;
         loop {
@@ -209,7 +258,7 @@ impl Ahead {
             if since.is_some() || canceled() {
                 self.cancel();
                 if since.get_or_insert_with(Instant::now).elapsed() >= CANCEL_WAIT {
-                    held.cooked = self.lock().results.clone();
+                    held.cooked = self.lock().all_results();
                     break;
                 }
             }
@@ -217,16 +266,32 @@ impl Ahead {
         held
     }
 
-    fn tell(&self, i: usize, n: usize, job: &CookJob, line: Option<&str>) {
+    fn tell_start(&self, i: usize, n: usize, job: &CookJob) {
         let mut s = self.lock();
         let job = Box::new(job.clone());
         for l in &s.listeners {
-            let _ = l.send(Msg::Event(i, n, job.clone(), line.map(str::to_owned)));
+            let _ = l.send(Msg::Event(i, n, job.clone(), None));
         }
-        s.now = Some((i, n, job, line.map(str::to_owned)));
+        s.now.retain(|(idx, ..)| *idx != i);
+        let pos = s.now.partition_point(|(idx, ..)| *idx < i);
+        s.now.insert(pos, (i, n, job, None));
     }
 
-    /// One round: cooks what is due, one mod after the other, until nothing is or somebody else comes. Nothing is
+    fn tell_line(&self, i: usize, n: usize, job: &CookJob, line: &str) {
+        let mut s = self.lock();
+        let job = Box::new(job.clone());
+        for l in &s.listeners {
+            let _ = l.send(Msg::Event(i, n, job.clone(), Some(line.to_owned())));
+        }
+        if let Some(entry) = s.now.iter_mut().find(|(idx, ..)| *idx == i) {
+            entry.3 = Some(line.to_owned());
+        } else {
+            let pos = s.now.partition_point(|(idx, ..)| *idx < i);
+            s.now.insert(pos, (i, n, job, Some(line.to_owned())));
+        }
+    }
+
+    /// One round: cooks what is due side by side (smallest first) until nothing is or somebody else comes. Nothing is
     /// located, started or written when nothing is due, and the plan is not even read when nothing changed since the
     /// last round found nothing to do. Never two rounds of one [`Ahead`] at once ([`Stop::Asked`]).
     pub fn pass(&self, dirs: &DataDirs, install: &GameInstall, locate: &Locate, on_event: &mut OnEvent<'_>,
@@ -240,13 +305,16 @@ impl Ahead {
             s.cancel = false;
             s.joined = false;
             s.results.clear();
+            s.batch_results.clear();
+            s.batch_total = 0;
+            s.now.clear();
         }
         let ending = Ending(self);
         let mut waiting = Vec::new();
         let stop = self.cook_all(dirs, install, locate, on_event, canceled, &mut waiting);
         let (mut mods, joined): (Vec<ModCook>, bool) = {
             let s = self.lock();
-            (s.results.iter().map(|x| x.0.clone()).collect(), s.joined)
+            (s.all_results().into_iter().map(|x| x.0).collect(), s.joined)
         };
         drop(ending);
         mods.append(&mut waiting);
@@ -315,12 +383,12 @@ impl Ahead {
             if self.lock().settled == Some(seen) {
                 return Stop::Done;
             }
-            let mut here = match crate::give_way::background(&[&dirs.root, &install.path]) {
+            let here = match crate::give_way::background(&[&dirs.root, &install.path]) {
                 Ok(Some(here)) => here,
                 Ok(None) => return Stop::Asked,
                 Err(e) => return Stop::Failed(e.into()),
             };
-            // never waited for: who holds it goes first
+            // never waited for: who holds it goes first; held for the round while its mods cook in the pool
             let game = match crate::state::lock_game(&install.path, Duration::ZERO, &|| false) {
                 Ok(lock) => lock,
                 Err(e) if e.code == ErrorCode::Busy => return Stop::Asked,
@@ -336,10 +404,11 @@ impl Ahead {
                 cook::mend(&install.path, j, &|| cook::used_elsewhere(dirs, install, &j.folder).is_some());
             }
             let due: Vec<CookJob> = jobs.into_iter().filter(|j| self.is_due(dirs, install, j, &build, &done)).collect();
-            let Some(job) = due.first() else {
+            if due.is_empty() {
+                // After the last cook: nothing left due for this game.
                 self.settle(seen);
                 return Stop::Done;
-            };
+            }
             let Some(t) = tools.as_ref() else {
                 // unpacking the tools and asking each Python take seconds: nobody is made to wait for that
                 drop(game);
@@ -356,73 +425,110 @@ impl Ahead {
                 }
                 continue;
             };
-            match here.add(&job.folder) {
-                Ok(true) => {}
-                Ok(false) => return Stop::Asked,
-                Err(e) => return Stop::Failed(e.into()),
-            }
-            let (i, low) = {
-                let s = self.lock();
-                (s.results.len(), !s.joined)
+
+            let base = {
+                let mut s = self.lock();
+                s.batch_results.clear();
+                s.batch_total = due.len();
+                s.now.clear();
+                s.results.len()
             };
-            let n = i + due.len();
-            // a game started meanwhile, also another one that loads this mod's folder
-            let looked = Cell::new(Instant::now());
-            let (started, shared) = (Cell::new(false), Cell::new(false));
-            // asked at most every 50 ms (a tool can print thousands of lines a second), and kept: who asked may be gone
-            // again (it waits give_way::WAIT at most) before the mod is put back, and that is no failed cook either
-            let (wanted, asked_at) = (Cell::new(false), Cell::new(None::<Instant>));
-            let halt = || {
-                if !wanted.get() && asked_at.get().is_none_or(|t| t.elapsed() >= Duration::from_millis(50)) {
-                    asked_at.set(Some(Instant::now()));
-                    wanted.set(here.wanted());
+            let profile_path = install.path.join(crate::paths::game::PROFILE);
+            let profile_stamp = || {
+                std::fs::metadata(&profile_path).ok().map(|m| (m.len(), m.modified().ok()))
+            };
+            let start_stamp = profile_stamp();
+            let still_due = |job: &CookJob| -> bool {
+                if !job.there() {
+                    return false;
                 }
-                if wanted.get() || asked_to_end() {
+                if profile_stamp() == start_stamp {
                     return true;
                 }
-                if !started.get() && !shared.get() && looked.get().elapsed() >= LOOK {
-                    looked.set(Instant::now());
-                    started.set(game_runs().unwrap_or(false));
-                    shared.set(!started.get() && cook::used_elsewhere(dirs, install, &job.folder).is_some());
-                }
-                started.get() || shared.get()
+                let Ok(Some(file)) = crate::profile::read_game_profile(&install.path) else { return false };
+                let expected = job.package.as_deref().unwrap_or(&job.folder);
+                crate::launch::kiln_folders(install, &file)
+                    .iter()
+                    .any(|(m, folder)| m.id == job.id && (folder == expected || std::fs::canonicalize(folder).ok() == std::fs::canonicalize(expected).ok()))
             };
-            let opts = CookOptions { game: Some(install.path.clone()), force: true, clean: true, limits: Limits::BACKGROUND,
-                low_priority: low, ..CookOptions::default() };
-            let run = cook::cook_mods_unless(install, std::slice::from_ref(job), Ok(t.version()),
+
+            let budget = self.lock().budget.clone().unwrap_or_else(Budget::detect);
+            let version = t.version();
+            let outcome = cook_pool::run_with_budget(
+                install,
+                &due,
+                PoolMode::Background { data_root: &dirs.root, round_bg: &here },
+                &budget,
+                version.as_deref(),
                 &|j| cook::used_elsewhere(dirs, install, &j.folder),
-                &mut |j, line| cook::cook_job(dirs, install, t, &opts, j, line, &halt),
-                &mut |_, _, j, line| {
-                    self.tell(i, n, j, line);
-                    on_event(i, n, j, line);
+                &|j, low, line, halt| {
+                    let opts = CookOptions { game: Some(install.path.clone()), force: true, clean: true,
+                        limits: Limits::BACKGROUND, low_priority: low, ..CookOptions::default() };
+                    cook::cook_job(dirs, install, t, &opts, j, line, halt)
                 },
-                &halt, true);
-            match run {
-                Ok(run) => {
-                    done.insert((job.folder.clone(), job.identity.clone()));
-                    let recorded = cook::read_state(&install.path).mods.get(&job.id).map(|m| m.identity.clone()).unwrap_or_default();
-                    let mut s = self.lock();
-                    s.tried.insert(job.id.clone(), Tried { folder: job.folder.clone(), identity: job.identity.clone(), build: build.clone(), recorded });
-                    for m in run.mods {
-                        if !m.ok {
-                            s.failed.insert((job.id.clone(), job.identity.clone(), build.clone()));
+                &game_runs,
+                &|| self.lock().joined,
+                &still_due,
+                &mut |ev| match ev {
+                    PoolEvent::Start { index: plan_idx, total, job: j } => {
+                        let (i, n) = (base + plan_idx, base + total);
+                        self.tell_start(i, n, j);
+                        on_event(i, n, j, None);
+                    }
+                    PoolEvent::Line { index: plan_idx, total, job: j, line } => {
+                        let (i, n) = (base + plan_idx, base + total);
+                        self.tell_line(i, n, j, line);
+                        on_event(i, n, j, Some(line));
+                    }
+                    PoolEvent::End { index: plan_idx, job: j, cooked: cooked_opt } => {
+                        let i = base + plan_idx;
+                        let refresh = {
+                            let mut s = self.lock();
+                            s.now.retain(|(idx, ..)| *idx != i);
+                            if let Some(m) = cooked_opt {
+                                let recorded = cook::read_state(&install.path).mods.get(&j.id).map(|x| x.identity.clone()).unwrap_or_default();
+                                s.tried.insert(j.id.clone(), Tried { folder: j.folder.clone(), identity: j.identity.clone(), build: build.clone(), recorded });
+                                if !m.ok {
+                                    s.failed.insert((j.id.clone(), j.identity.clone(), build.clone()));
+                                }
+                                let pos = s.batch_results.partition_point(|(idx, ..)| *idx < plan_idx);
+                                s.batch_results.insert(pos, (plan_idx, m.clone(), j.identity.clone()));
+                            }
+                            s.now.first().map(|(ri, rn, rj, rl)| (*ri, *rn, rj.clone(), rl.clone()))
+                        };
+                        if cooked_opt.is_some() {
+                            done.insert((j.folder.clone(), j.identity.clone()));
                         }
-                        s.results.push((m, job.identity.clone()));
+                        if let Some((ri, rn, rj, l)) = refresh {
+                            on_event(ri, rn, &rj, l.as_deref());
+                        }
                     }
+                },
+                &asked_to_end,
+            );
+
+            {
+                let mut s = self.lock();
+                s.now.clear();
+                s.batch_results.clear();
+                s.batch_total = 0;
+                for idx in &outcome.record_failed {
+                    let j = &due[*idx];
+                    s.failed.insert((j.id.clone(), j.identity.clone(), build.clone()));
                 }
-                Err(e) if e.code == ErrorCode::Canceled => {
-                    cook::clear_stub(job);
-                    if asked_to_end() {
-                        self.settle(fingerprint(dirs, install));
-                        return Stop::Canceled;
-                    }
-                    return if started.get() { Stop::Running } else { Stop::Asked };
+                s.results.extend(outcome.mods);
+            }
+
+            match outcome.stop {
+                PoolStop::Done if outcome.any_mod_asked => return Stop::Asked,
+                PoolStop::Done => {}
+                PoolStop::Canceled => {
+                    self.settle(fingerprint(dirs, install));
+                    return Stop::Canceled;
                 }
-                Err(e) => {
-                    // cooked, but the record of it cannot be written: the next wake would cook it all over again
-                    self.lock().failed.insert((job.id.clone(), job.identity.clone(), build.clone()));
-                    return Stop::Failed(e);
-                }
+                PoolStop::Running => return Stop::Running,
+                PoolStop::AskedAll => return Stop::Asked,
+                PoolStop::Failed(e) => return Stop::Failed(e),
             }
         }
     }
