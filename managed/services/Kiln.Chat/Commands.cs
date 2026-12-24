@@ -1029,7 +1029,7 @@ public static class Commands
         {
             var now = DescribePlace(entry);
             foreach (var (hit, old) in replaced)
-                Backend.Current.Log(owner?.OwnerId ?? 0, LogLevel.Warn,
+                Backend.Current.Log(owner?.Owner ?? 0, LogLevel.Warn,
                     $"kiln.chat: command '{Prefix}{hit}' registered twice: {now} replaces {DescribePlace(old)}; the later registration wins");
         }
         RegisterNode(entry.Info.PermissionNode, entry.Info.Permission, $"{Prefix}{entry.Info.Name}",
