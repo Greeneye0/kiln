@@ -503,8 +503,12 @@ public static unsafe class Progression
     }
 
     // a KilnUnavailableException is a NotSupportedException: a catch written before dev.27 still catches it
-    private static Table* Require(string api) =>
-        T != null ? T : throw PlayersCaps.Off(PlayersCaps.Progression, $"Progression.{api}: kiln.progression is unavailable on this server");
+    private static Table* Require(string api)
+    {
+        if (T != null) return T;
+        LookAgain();  // a miss remembered from before the table came: asked once more, so the first call after it works
+        return T != null ? T : throw PlayersCaps.Off(PlayersCaps.Progression, $"Progression.{api}: kiln.progression is unavailable on this server");
+    }
 
     /// <summary>The table is here (the rows; no lookup after the first).</summary>
     internal static bool TableHere => T != null;
