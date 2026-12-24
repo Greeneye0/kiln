@@ -52,6 +52,8 @@ Each entry is a template, so a selector's `has` / `hasNot` also name the compone
 - Remove: no. A player template is never removed: every player's character is made from it.
 - Raw game paths in edits (the Advanced tier): allowed (written at game start; changes take effect after a restart, from GameStart only).
 
+A start-time raw edit written in this registry that no mapped Kiln field covers is allowed; Kiln records a save note in `kiln/state/registry.json` (`saves`, readable from C# via `RegistryFieldOutcome.SaveNote`) and writes one startup log line per mod and registry: worlds or characters saved with it can keep what it allowed after the mod is removed, so back up saves first.
+
 ## Edit it from a data pack
 
 An entry is a player template. Every player's character is made from `game:1_player`, so select that one (the other two,

@@ -48,6 +48,8 @@ Groups of fields:
 - Remove: no.
 - Raw game paths in edits (the Advanced tier): allowed (written at game start; changes take effect after a restart, from GameStart only).
 
+A start-time raw edit written in this registry that no mapped Kiln field covers is allowed; Kiln records a save note in `kiln/state/registry.json` (`saves`, readable from C# via `RegistryFieldOutcome.SaveNote`) and writes one startup log line per mod and registry: worlds or characters saved with it can keep what it allowed after the mod is removed, so back up saves first.
+
 ## Edit it from a data pack
 
 The registry has one entry, `game:world` (the world's scene), and both fields are lists of boxes the game reads **at start**
