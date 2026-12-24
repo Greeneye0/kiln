@@ -17,7 +17,7 @@
       "type": "object",
       "description": "One effect. It needs particles, a light, or both.",
       "properties": {
-        "particles": { "type": "array", "items": { "$ref": "#/$defs/particle" }, "description": "What spawns and how it looks. Each particle takes two entries and a light takes one; warns above the game's largest of 55 entries, and parameter data must still fit in 64 KiB." },
+        "particles": { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/particle" }, "description": "What spawns and how it looks. At most 32, or 31 with a light: each particle takes two entries and a light one, and an effect with more than 64 ends the game. Warns above 55 entries, the game's largest. The parameter data must fit in 64 KiB." },
         "light": { "$ref": "#/$defs/light" },
         "sound": { "type": "string", "minLength": 1, "description": "A sound's name. Not played yet: counted in the budget of 10 new sounds in VFX." },
         "cullDistance": {
@@ -40,7 +40,7 @@
         "duration": { "type": "number", "minimum": 0, "description": "Seconds of emission. Without it a rate runs until the effect is stopped; a burst alone needs none." },
         "delay": { "type": "number", "minimum": 0, "description": "Seconds before the first spawn." },
         "loop": { "type": "boolean", "description": "Start again after the duration, which must be above 0." },
-        "maxCount": { "type": "integer", "minimum": 1, "description": "Particles alive at once. Derived when left out (held to 4096 unless set explicitly). Explicit values above 4096 warn." },
+        "maxCount": { "type": "integer", "minimum": 1, "maximum": 798914, "description": "Particles alive at once. Derived when left out (held to 4096 unless set explicitly). Explicit values above 4096 warn. 798914 is the end: more never fits the 64 MiB the game keeps for the particles of all effects, and far above that its size calculation wraps round." },
         "lifetime": { "$ref": "#/$defs/positiveValue", "description": "Seconds a particle lives: a number or [min, max]. Default 1." },
         "speed": { "$ref": "#/$defs/value", "description": "Metres per second at spawn: a number or [min, max]. Default 1." },
         "spread": {

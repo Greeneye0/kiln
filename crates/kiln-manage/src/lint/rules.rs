@@ -3620,7 +3620,9 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
                     continue;
                 }
                 if w.max(h) > 2048 {
-                    out.push(Diagnostic::new(&f.display, codes::VFX_TEXTURE, span, &format!("{name}: {w}x{h} is larger than 2048 (high memory in the effect texture pool)")).severity(Severity::Warning).pointer(&at));
+                    // BC7: a byte a pixel, and a third more for the mip levels
+                    let mib = u64::from(w) * u64::from(h) * 4 / 3 / (1 << 20);
+                    out.push(Diagnostic::new(&f.display, codes::VFX_TEXTURE, span, &format!("{name}: {w}x{h} is larger than 2048: it takes about {mib} MiB of the texture pool all mods' effects share, and an effect whose texture finds no room there is invisible")).severity(Severity::Warning).pointer(&at));
                 }
                 if let Some(grid) = p.get("flipbook") {
                     let side = |k: &str| grid.get(k).and_then(Node::as_f64).map_or(1, |v| v as u32);

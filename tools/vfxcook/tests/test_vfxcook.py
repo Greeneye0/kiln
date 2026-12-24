@@ -653,6 +653,17 @@ class Mistakes(Base):
         self.assertIn("particles[0].maxCount", "\n".join(c.report["warnings"]))
         self.expect({"particles": [{"burst": 1, "maxCount": 0}]}, "particles[0].maxCount", "0")
 
+    def test_what_overruns_the_games_stores_is_refused(self):
+        # more particles than the 64 MiB of all effects hold, and more entries than the 64 the game starts an effect with (docs/re/vfx.md)
+        self.expect({"particles": [{"burst": 1, "maxCount": 798915}]}, "particles[0].maxCount", "798914")
+        self.expect({"particles": [{"burst": 1}] * 33}, "64")
+        self.expect({"particles": [{"burst": 1}] * 32, "light": {}}, "64")
+        c = cook(Mod(self.tmp / "full", "m", {"full": {"particles": [{"burst": 1}] * 32}, "many": {"particles": [{"burst": 1, "maxCount": 798914}]}}), tmp=self.tmp / "full")
+        self.assertEqual(c.report["errors"], [])
+        for name, entries in (("full", 64), ("many", 2)):
+            v = c.decoded(c.blocks()[name]["guid"], "keen::VfxResource")
+            self.assertEqual((len(v["particles"]), checks.check_vfx(v, strict=True)), (entries, []))
+
     def test_max_count_at_the_limit_is_fine(self):
         c = cook(Mod(self.tmp / "ok", "ok", {"x": {"particles": [{"burst": 1, "maxCount": 4096}]}}), tmp=self.tmp / "ok")
         self.assertEqual(c.decoded(c.blocks()["x"]["guid"], "keen::VfxResource")["particles"][1]["maxCount"], 4096)
@@ -1302,9 +1313,15 @@ class Schema(Base):
     def test_max_count_stops_at_the_limit_in_both(self):
         prop = self.schema["$defs"]["particle"]["properties"]["maxCount"]
         self.assertEqual(prop["minimum"], 1)
-        self.assertNotIn("maximum", prop)
+        # what the game's 64 MiB for the particles of all effects can hold: 72 bytes of state, and three lists of 4 bytes, each rounded up to 16
+        size = lambda n: (72 * n + 15) // 16 * 16 + 3 * ((4 * n + 15) // 16 * 16)
+        self.assertLessEqual(size(prop["maximum"]), 64 << 20)
+        self.assertGreater(size(prop["maximum"] + 1), 64 << 20)
+        self.assertEqual(prop["maximum"], checks.MAX_PARTICLES)
         self.assertEqual(self.check({"x": {"particles": [{"burst": 1, "maxCount": 4096}]}}), [])
         self.assertEqual(self.check({"x": {"particles": [{"burst": 1, "maxCount": 4097}]}}), [])
+        self.assertEqual(self.check({"x": {"particles": [{"burst": 1, "maxCount": 798914}]}}), [])
+        self.assertTrue(self.check({"x": {"particles": [{"burst": 1, "maxCount": 798915}]}}))
         self.assertTrue(self.check({"x": {"particles": [{"burst": 1, "maxCount": 0}]}}))
 
     def test_fallback_texture_accepts_both_png_forms(self):
@@ -1319,7 +1336,7 @@ class Schema(Base):
         for block in ({"particles": [{"burst": 1, "typo": 1}]}, {"typo": 1, "light": {}}, {}, {"particles": [{}]}, {"particles": [{"burst": 1, "lifetime": 0}]},
                       {"particles": [{"burst": 1, "spread": "sideways"}]}, {"particles": [{"burst": 1, "color": "red"}]}, {"particles": [{"burst": 1, "alpha": 2}]},
                       {"particles": [{"burst": 1, "texture": "a.tga"}]}, {"particles": [{"burst": 1, "blend": "multiply"}]}, {"particles": [{"burst": 1, "mesh": "teapot"}]},
-                      {"particles": [{"burst": 1, "maxCount": 0}]}, {"particles": [{"burst": 1, "flipbook": {"columns": 65536}}]},
+                      {"particles": [{"burst": 1, "maxCount": 0}]}, {"particles": [{"burst": 1}] * 33}, {"particles": [{"burst": 1, "flipbook": {"columns": 65536}}]},
                       {"light": {"radius": 0}}, {"light": {"fog": 2}}, {"light": {"fog": -1}}, {"light": {"offset": [1, 2]}}):
             with self.subTest(block):
                 self.assertTrue(self.check({"x": block}))

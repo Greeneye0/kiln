@@ -15,7 +15,7 @@ One effect. It needs particles, a light, or both.
 | `cullDistance` | number or [positiveRange](#positiverange) |  | Metres. Beyond this nothing is simulated or drawn. A number is the far distance; [near, far] gives both. Default [50, 75]. |
 | `gameSpriteModule` | boolean |  | A diagnostic: draw the particles with one of the game's own sprite modules, to tell a problem in the data from one in Kiln's module. It takes the first colour and size, the texture and the mesh; the rest is baked into that module. |
 | `light` | [light](#light) |  |  |
-| `particles` | array of [particle](#particle) |  | What spawns and how it looks. Each particle takes two entries and a light takes one; warns above the game's largest of 55 entries, and parameter data must still fit in 64 KiB. |
+| `particles` | array of [particle](#particle) |  | What spawns and how it looks. At most 32, or 31 with a light: each particle takes two entries and a light one, and an effect with more than 64 ends the game. Warns above 55 entries, the game's largest. The parameter data must fit in 64 KiB. |
 | `sound` | string |  | A sound's name. Not played yet: counted in the budget of 10 new sounds in VFX. min length 1 |
 | `was` | string |  | The block's old name: the id stays the old one, so nothing that names this effect notices the rename. min length 1 |
 
@@ -136,7 +136,7 @@ A particle emitter. It needs a burst or a rate.
 | `lit` | boolean |  | Take ambient and sun light through the fog volume. Default false. |
 | `loop` | boolean |  | Start again after the duration, which must be above 0. |
 | `material` | [name](#name) |  | A material of this mod: its albedo as the texture, its tint in the colour, and lit, as far as the particle says nothing itself. A sprite draws with the game's transparent shaders, so the rest of a material doesn't apply. |
-| `maxCount` | integer |  | Particles alive at once. Derived when left out (held to 4096 unless set explicitly). Explicit values above 4096 warn. min 1 |
+| `maxCount` | integer |  | Particles alive at once. Derived when left out (held to 4096 unless set explicitly). Explicit values above 4096 warn. 798914 is the end: more never fits the 64 MiB the game keeps for the particles of all effects, and far above that its size calculation wraps round. min 1, max 798914 |
 | `mesh` | `"quad"` \| `"quad-xz"` |  | quad faces the camera; quad-xz lies flat. Default quad. |
 | `model` | string |  | Draw a game model instead of a quad: Kiln.GameModelRef's key, an item (item:0x1234abcd, the model the game draws for it) or a template by name (prop:Prop_Lantern_01). The game's own materials draw it, so texture, sampler, flipbook, mesh, material, shader, blend, lit, faceCamera, align, stretch, depthFade and emissive are refused with it. Rigid models only. Kiln learns the model while a world runs: a model it has not seen yet draws from the next start. |
 | `orbit` | object |  | With model: the model circles where the particle is, without turning. The circle starts at the effect's +x made perpendicular to the axis (+z when the axis is x). |

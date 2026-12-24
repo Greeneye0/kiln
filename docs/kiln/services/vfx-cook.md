@@ -45,7 +45,7 @@ the build at start (`vfx: <mod>: blocks/<file>.json: vfx.<name>.gameSpriteModule
 | `rate` | per second; at most 64 spawn per tick | 0 |
 | `duration` | seconds of emission. 0 with a rate: until stopped | |
 | `delay`, `loop` | seconds; restart after the duration, which must be above 0 | 0, false |
-| `maxCount` | alive at once, 1 or more (warns above 4096) | capacity for count=16, capped at 4096 |
+| `maxCount` | alive at once, 1 to 798914 (warns above 4096) | capacity for count=16, capped at 4096 |
 | `lifetime`, `speed` | seconds, m/s: a number or `[min, max]` | 1, 1 |
 | `spread` | `"up"`, `"sphere"`, `"outward"` (away from the shape's centre), `{"cone": degrees}` | up |
 | `spawnRadius` | metres: start inside a sphere. The same as `"shape": {"sphere": r}` | 0 |
@@ -79,7 +79,7 @@ copies the whole word into the game's light list, so the module needs no change.
 
 `sound` is accepted and counted in the budget, but not played yet: a VFX needs a sound module first, and the log says so.
 
-A mistake names the block and the field: `frost-fx: blocks/x.json: vfx.frost_burst.particles[0].maxCount: 0 is outside 1..4294967295`. A wrong block
+A mistake names the block and the field: `frost-fx: blocks/x.json: vfx.frost_burst.particles[0].maxCount: 0 is outside 1..798914`. A wrong block
 registers nothing, and the file's other blocks still load. Unknown fields are errors. A `flipbook` warns when the PNG's size can't divide into the
 grid; a grid that divides but doesn't match the art can't be detected.
 
@@ -232,10 +232,11 @@ These aren't aborts, but the builder holds them too:
 
 | Rule | Why |
 |---|---|
-| `maxCount` > 4,096 | Warns; explicit values up to `uint32` are accepted, while derived counts stay at 4,096 unless `maxCount` is set |
+| `maxCount` > 4,096 | Warns; derived counts stay at 4,096 unless `maxCount` is set. Above 798,914 the block is refused: the states and three lists of a model particle (84 bytes each) then no longer fit the 64 MiB the game keeps for all effects, and from about 51 million on its 32-bit size wraps round, so that it writes past a block that is too small |
 | A burst alone gets a duration of 0.001 s | With 0, the emitter runs until the instance stops |
 | Mesh blobs are multiples of 28 B | The game computes `vertexOffset` as allocation offset / 28, so another size shifts every mesh loaded after it, the game's included |
-| Parameter data under 64 KB (warns above 55 entries) | The resource's 16-bit parameter ranges (`Range16`) cannot hold more than 65,532 bytes; 55 is only the game's largest |
+| Parameter data under 64 KB | The resource's 16-bit parameter ranges (`Range16`) cannot hold more than 65,532 bytes |
+| At most 64 entries (warns above 55, the game's largest) | Starting an effect lists its entries in an array of 64 that cannot grow: one more ends the game ("No allocator set in BaseDynamicArray") |
 | `kiln/config/vfx.json` `{"enabled": false}` | Skips everything before the game can see it |
 
 ## kiln-vfxcook

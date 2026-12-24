@@ -680,7 +680,7 @@ blocks/fx.json:22:95: error KL321: an item's look cannot set a VFX's parameters:
 ```
 
 ### KL322 vfx-texture
-Error or warning. A particle's or material's PNG: both sides must be powers of two, from 4 to 16384 (error). Larger than 2048 for a particle or 4096 for a material warns because of memory and cook time. A file that isn't a PNG at all is [KL503](#kl503-not-png).
+Error or warning. A particle's or material's PNG: both sides must be powers of two, from 4 to 16384 (error). Larger than 2048 for a particle warns, with what it takes of the [texture pool](vfx.md#effect-textures) all mods share; larger than 4096 for a material warns because of memory and cook time. A file that isn't a PNG at all is [KL503](#kl503-not-png).
 ```text
 blocks/fx.json:5:54: error KL322: vfx/odd_6x8.png: 6x8 is not a power of two on both sides (Kiln refuses this block)
 ```

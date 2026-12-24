@@ -22,7 +22,7 @@
       "col": 55,
       "file": "blocks/fx.json",
       "line": 7,
-      "message": "vfx/huge_4096.png: 4096x4096 is larger than 2048 (high memory in the effect texture pool)",
+      "message": "vfx/huge_4096.png: 4096x4096 is larger than 2048: it takes about 21 MiB of the texture pool all mods' effects share, and an effect whose texture finds no room there is invisible",
       "severity": "warning"
     },
     {
