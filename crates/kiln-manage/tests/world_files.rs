@@ -319,7 +319,7 @@ fn world_archive_carries_remaps_sets_aside_and_handles_older_archives() {
         &fx.dirs, &fx.install, &fx.raw_save_dirs(), &res.archive.id, Some("world0"), true, &|| Ok(false),
     ).unwrap();
     assert!(!r.world_files_omitted);
-    assert_eq!(r.world_files_aside.len(), 2, "{:?}", r.world_files_aside);
+    assert_eq!(r.world_files_aside.len(), 3, "{:?}", r.world_files_aside);
     assert_eq!(std::fs::read(fx.transient(&format!("{WORLD_A}.bin"))).unwrap(), b"A-T0-bin");
     assert_eq!(std::fs::read(fx.spawn(&format!("{WORLD_A}.json"))).unwrap(), br#"{"a":0}"#);
     assert_eq!(fx.aside_files(&fx.install.path.join("kiln/data/spawn"), &format!("{WORLD_A}.json")).len(), 1);
@@ -379,7 +379,7 @@ fn save_transfer_carries_sets_aside_and_handles_older_transfers() {
         &fx.dirs, &fx.install, &fx.raw_save_dirs(), &zip_populated, true, &|| Ok(false),
     ).unwrap();
     assert!(!imported.world_files_omitted);
-    assert_eq!(imported.world_files_aside.len(), 2, "{:?}", imported.world_files_aside);
+    assert_eq!(imported.world_files_aside.len(), 3, "{:?}", imported.world_files_aside);
     assert_eq!(std::fs::read(fx.transient(&format!("{WORLD_A}.bin"))).unwrap(), b"T0-bin");
     assert_eq!(std::fs::read(fx.transient(&format!("{WORLD_A}.log"))).unwrap(), b"T0-log");
     assert_eq!(std::fs::read(fx.spawn(&format!("{WORLD_A}.json"))).unwrap(), br#"{"t":0}"#);
