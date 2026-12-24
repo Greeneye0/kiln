@@ -20,6 +20,7 @@
 #include "../content.h"
 #include "../../players/progression_internal.h"
 #include "../../items/items_internal.h"
+#include "services/kiln_caps.h"
 #include "services/kiln_gamedata.h"
 #include "../registry/formulas.h"
 #include "../registry/report.h"
