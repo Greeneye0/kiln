@@ -36,6 +36,12 @@ export const useFolderNotes = create<{ byGame: Record<string, FolderNotes> }>(()
 export const folderNotesOf = (a: Pick<Activation, "retained" | "keptFiles" | "warnings" | "safetyNotes" | "activated"> | null | undefined): FolderNotes =>
   ({ retained: a?.retained ?? [], keptFiles: a?.keptFiles ?? [], warnings: a?.warnings ?? [], safetyNotes: a?.safetyNotes ?? [], activated: a?.activated ?? "" });
 export const folderNotesCount = (n: FolderNotes) => n.retained.length + n.keptFiles.length + n.warnings.length;
+/** kiln-manage's sentence for a Kiln mod and a ShroudForge mod of one id both on (profile.rs `shroudforge_twins`), in
+ *  the launcher's language; every other note as the backend wrote it. */
+export function noteText(note: string): string {
+  const twice = /^kiln:(\S+) and shroudforge:\S+ are both on in this profile: /.exec(note);
+  return twice ? t("shell.notices.shroudforgeTwice", { id: twice[1] }) : note;
+}
 /** A kept folder in one line: its path and why it stays. */
 export const retainedLine = (r: RetainedPlacement) => `${r.path}: ${r.reason}`;
 
@@ -79,7 +85,7 @@ async function raise(gameId: string, n: FolderNotes) {
   const kept = n.keptFiles.filter((f) => fresh(`kept:${f}`));
   if (kept.length) toast.info(t("shell.notices.settingsKept"), kept.join(" "), { ms: 0, ...toastOf(kept.map((f) => `kept:${f}`)) });
   const notes = n.warnings.filter((w) => fresh(`note:${w}`));
-  if (notes.length) toast.info(t("shell.notices.modNotes"), notes.join(" "), { ms: 0, ...toastOf(notes.map((w) => `note:${w}`)) });
+  if (notes.length) toast.info(t("shell.notices.modNotes"), notes.map(noteText).join(" "), { ms: 0, ...toastOf(notes.map((w) => `note:${w}`)) });
 }
 
 /** Copies left in the game folder, mod settings kept or put back, and profile notes: kept as the game's notes, and

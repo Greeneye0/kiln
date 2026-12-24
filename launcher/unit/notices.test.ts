@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from "bun:test";
 import type { InstallResult, UninstallResult } from "../src/api/commands";
-import { notifyInstall } from "../src/shell/notices";
+import { noteText, notifyInstall } from "../src/shell/notices";
 import { notifyPlacementCleanup, useToasts } from "../src/ui/Toast";
 
 beforeEach(() => useToasts.setState({ items: [] }));
@@ -51,4 +51,12 @@ test("repair identifies each edited EMF list once", () => {
   notifyInstall({ ...installed, warnings: files.map(warning) });
   const detail = useToasts.getState().items[0].detail;
   for (const file of files) expect(detail).toContain(file);
+});
+
+test("the note of a Kiln mod beside the ShroudForge mod of its id is said in the launcher's words, others stay", () => {
+  // kiln-manage's sentence (profile.rs shroudforge_twins; its own test holds it to this text)
+  const note = "kiln:flameborn-stats and shroudforge:flameborn-stats are both on in this profile: Kiln runs the Kiln mod and ShroudForge runs the ShroudForge mod, so the mod runs twice. Switch the ShroudForge one off in the profile.";
+  expect(noteText(note)).toBe("flameborn-stats is switched on twice in this profile, as a Kiln mod and as a ShroudForge mod, so it works twice. Switch its ShroudForge entry off.");
+  const other = "kiln:xhl-auto-loot and eml:xhl-auto-loot are both on in this profile: Kiln runs the Kiln mod, and XHL-Core runs it too.";
+  expect(noteText(other)).toBe(other);
 });

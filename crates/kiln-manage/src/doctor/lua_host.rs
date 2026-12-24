@@ -67,14 +67,13 @@ fn title_of(s: &LuaHostStatus) -> String {
 
 fn text_of(s: &LuaHostStatus) -> String {
     let item = ver_paren(s);
-    let fit_clause = if s.bundled_fits_game { " so Lua mods fit the running game" } else { "" };
     match (s.decision, s.origin) {
         (DecisionKind::BundledSkippedSeparate | DecisionKind::BundledForced, SeparateOrigin::Profile) => format!(
-            "Your profile has {item}, which Kiln skips ({}). Kiln brings its own Lua host ({}){fit_clause}. Remove \"{}\" from your profile on Play, or set emf.luaHost to separate in kiln/kiln.json if you want to keep it.",
+            "Your profile has {item}, which Kiln skips ({}). Kiln uses its own Lua host ({}) instead. Remove \"{}\" from your profile on Play, or set emf.luaHost to separate in kiln/kiln.json if you want to keep it.",
             s.why, s.bundled_version, s.name
         ),
         (DecisionKind::BundledSkippedSeparate | DecisionKind::BundledForced, SeparateOrigin::Dropin) => format!(
-            "The game folder has {item} at {}, which Kiln skips ({}). Kiln brings its own Lua host ({}){fit_clause}. Move {} out of emf/mods, or set emf.luaHost to separate in kiln/kiln.json if you want to keep it.",
+            "The game folder has {item} at {}, which Kiln skips ({}). Kiln uses its own Lua host ({}) instead. Move {} out of emf/mods, or set emf.luaHost to separate in kiln/kiln.json if you want to keep it.",
             s.path, s.why, s.bundled_version, s.path
         ),
         (DecisionKind::SeparateUsed, SeparateOrigin::Profile) => format!(

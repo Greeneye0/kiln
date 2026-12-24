@@ -176,11 +176,13 @@ pub fn choose_host(i: &HostInput) -> Decision {
     let mk = |kind, separate_has_issue, bundled_fits_game, why: String| Decision { kind, separate_has_issue, bundled_fits_game, why };
     let both_broken = matches!(i.fit, BothBrokenBundledCloser | BothBrokenSepCloser | BothBrokenTied);
     let bun_fits = !both_broken && i.fit != SepFitsBundledBroken;
-    let tied_note = if i.fit == BothBrokenTied { "; both copies also mismatch this game update" } else { "" };
+    let fit_note = if i.fit == BothBrokenTied { "; both copies also mismatch this game update" }
+        else if bun_fits { "" }
+        else { "; Kiln's bundled copy mismatches this game update" };
 
     let mut d = if !i.sep_usable {
         let p = i.sep_problem.as_deref().filter(|s| !s.is_empty()).unwrap_or("missing or invalid DLL");
-        mk(BundledSkippedSeparate, true, bun_fits, format!("cannot load ({p})"))
+        mk(BundledSkippedSeparate, true, bun_fits, format!("cannot load ({p}){fit_note}"))
     } else {
         match i.fit {
             BundledFitsSepBroken => mk(BundledSkippedSeparate, true, true, "built for different game types; Kiln's bundled copy fits the running game".into()),
@@ -190,9 +192,9 @@ pub fn choose_host(i: &HostInput) -> Decision {
             BothFit | BothBrokenTied | Unknown => {
                 let same_ver = i.sep_version.is_some() && i.sep_version == i.bun_version;
                 match (i.sep_version, i.bun_version) {
-                    (Some(sv), Some(bv)) if sv > bv => mk(SeparateUsed, i.fit == BothBrokenTied, bun_fits, format!("newer version ({} vs Kiln's bundled {}){tied_note}", i.sep_version_text, i.bun_version_text)),
-                    (Some(sv), Some(bv)) if sv < bv => mk(BundledSkippedSeparate, true, bun_fits, format!("older version ({} vs Kiln's bundled {}){tied_note}", i.sep_version_text, i.bun_version_text)),
-                    _ if i.same_bytes => mk(BundledSkippedSeparate, false, bun_fits, "identical to Kiln's bundled Lua host".into()),
+                    (Some(sv), Some(bv)) if sv > bv => mk(SeparateUsed, i.fit == BothBrokenTied, bun_fits, format!("newer version ({} vs Kiln's bundled {}){fit_note}", i.sep_version_text, i.bun_version_text)),
+                    (Some(sv), Some(bv)) if sv < bv => mk(BundledSkippedSeparate, true, bun_fits, format!("older version ({} vs Kiln's bundled {}){fit_note}", i.sep_version_text, i.bun_version_text)),
+                    _ if i.same_bytes => mk(BundledSkippedSeparate, false, bun_fits, format!("identical to Kiln's bundled Lua host{fit_note}")),
                     _ if same_ver && i.fit == BothFit && i.bun_kiln_libs && !i.sep_kiln_libs => mk(BundledSkippedSeparate, true, true, format!("same version {} without Kiln's Lua library bridge", i.sep_version_text)),
                     _ if i.fit == BothBrokenTied => mk(SeparateKept, true, false, "both copies mismatch this game update".into()),
                     _ if same_ver && i.bun_kiln_libs && !i.sep_kiln_libs => mk(SeparateKept, true, bun_fits, format!("same version {} without Kiln's Lua library bridge; Kiln checks it against the game at launch", i.sep_version_text)),
@@ -451,6 +453,25 @@ mod tests {
             count += 1;
         }
         assert!(count >= 20);
+    }
+
+    /// The launcher's texts say only that Kiln uses its own Lua host: that it does not fit the game stands in `why`.
+    #[test]
+    fn why_says_that_the_bundled_copy_does_not_fit_whenever_it_is_used() {
+        use ReflectionFit::*;
+        for fit in [Unknown, BundledFitsSepBroken, SepFitsBundledBroken, BothFit, BothBrokenBundledCloser, BothBrokenSepCloser, BothBrokenTied] {
+            for (sep_usable, same_bytes, sep) in [(false, false, "1.43.0"), (true, true, "1.43.0"), (true, false, "1.33.0"), (true, false, "1.43.0")] {
+                for policy in [Policy::Auto, Policy::Bundled] {
+                    let d = choose_host(&HostInput {
+                        policy, sep_usable, sep_problem: None, sep_version: parse_emf_version(sep), sep_version_text: sep.into(),
+                        sep_kiln_libs: false, bun_version: parse_emf_version("1.43.0"), bun_version_text: "1.43.0".into(),
+                        bun_kiln_libs: true, same_bytes, fit,
+                    });
+                    let said = ["mismatch", "also changed types it uses"].iter().any(|w| d.why.contains(w));
+                    assert!(!d.use_bundled() || said != d.bundled_fits_game, "{fit:?}: {d:?}");
+                }
+            }
+        }
     }
 
     #[test]

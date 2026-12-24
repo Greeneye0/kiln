@@ -5116,7 +5116,8 @@
       "emfLoaderNotNeeded": "Kiln führt EMF-Mods selbst aus und überspringt das Ladeprogramm von EMF.",
       "emfBackedUp": "Kiln hat das Ladeprogramm von EMF gesichert. Deine EMF-Mods und Einstellungen bleiben erhalten.",
       "emfListDisabled": "Kiln hat das Ladeprogramm von EMF in {file} deaktiviert und die Dateien behalten. Um den Eintrag mit einem anderen Ladeprogramm zu nutzen, entferne den hinzugefügten Kommentar am Zeilenanfang.",
-      "emfListFull": "Kiln hat {file} nicht geändert, damit deine anderen Mods weiter laden. Beim Spielstart überspringt Kiln das Ladeprogramm von EMF."
+      "emfListFull": "Kiln hat {file} nicht geändert, damit deine anderen Mods weiter laden. Beim Spielstart überspringt Kiln das Ladeprogramm von EMF.",
+      "shroudforgeTwice": "{id} ist in diesem Profil zweimal eingeschaltet, als Kiln-Mod und als ShroudForge-Mod, und wirkt deshalb doppelt. Schalte den ShroudForge-Eintrag aus."
     },
     "dataFolderText": {
       "listAnd": "{list} und {last}",
@@ -8958,11 +8959,11 @@
       },
       "emf-lua-host": {
         "title": "Separates {name} {version} wird übersprungen; Kiln nutzt seinen eigenen Lua-Host.",
-        "text": "Dein Profil enthält „{name}“ ({version}), das Kiln überspringt ({detail}). Kiln bringt seinen eigenen passenden Lua-Host ({bundledVersion}) mit, damit Lua-Mods zum laufenden Spiel passen. Entferne „{name}“ unter Spielen aus deinem Profil oder setze emf.luaHost in kiln/kiln.json auf separate, wenn du es behalten möchtest.",
+        "text": "Dein Profil enthält „{name}“ ({version}), das Kiln überspringt ({detail}). Kiln verwendet stattdessen seinen eigenen Lua-Host ({bundledVersion}). Entferne „{name}“ unter Spielen aus deinem Profil oder setze emf.luaHost in kiln/kiln.json auf separate, wenn du es behalten möchtest.",
         "skippedProfileTitle": "Separates {name} {version} wird übersprungen; Kiln nutzt seinen eigenen Lua-Host.",
-        "skippedProfile": "Dein Profil enthält „{name}“ ({version}), das Kiln überspringt ({detail}). Kiln bringt seinen eigenen passenden Lua-Host ({bundledVersion}) mit, damit Lua-Mods zum laufenden Spiel passen. Entferne „{name}“ unter Spielen aus deinem Profil oder setze emf.luaHost in kiln/kiln.json auf separate, wenn du es behalten möchtest.",
+        "skippedProfile": "Dein Profil enthält „{name}“ ({version}), das Kiln überspringt ({detail}). Kiln verwendet stattdessen seinen eigenen Lua-Host ({bundledVersion}). Entferne „{name}“ unter Spielen aus deinem Profil oder setze emf.luaHost in kiln/kiln.json auf separate, wenn du es behalten möchtest.",
         "skippedDropinTitle": "Separates {name} {version} wird übersprungen; Kiln nutzt seinen eigenen Lua-Host.",
-        "skippedDropin": "Im Spielordner liegt „{name}“ ({version}) unter {path}, das Kiln überspringt ({detail}). Kiln bringt seinen eigenen passenden Lua-Host ({bundledVersion}) mit, damit Lua-Mods zum laufenden Spiel passen. Verschiebe {path} aus emf/mods oder setze emf.luaHost in kiln/kiln.json auf separate, wenn du es behalten möchtest.",
+        "skippedDropin": "Im Spielordner liegt „{name}“ ({version}) unter {path}, das Kiln überspringt ({detail}). Kiln verwendet stattdessen seinen eigenen Lua-Host ({bundledVersion}). Verschiebe {path} aus emf/mods oder setze emf.luaHost in kiln/kiln.json auf separate, wenn du es behalten möchtest.",
         "usedNewerProfileTitle": "Separates {name} {version} wird statt Kilns Lua-Host verwendet.",
         "usedNewerProfile": "Dein Profil enthält „{name}“ ({version}), das Kiln statt seines mitgelieferten Lua-Hosts ({bundledVersion}) ausführt ({detail}). Entferne „{name}“ unter Spielen aus deinem Profil, um wieder zu Kilns Lua-Host zu wechseln.",
         "usedNewerDropinTitle": "Separates {name} {version} wird statt Kilns Lua-Host verwendet.",
