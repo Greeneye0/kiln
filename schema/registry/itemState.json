@@ -42,8 +42,7 @@
       "ops": "number",
       "replicates": "game",
       "doc": "The shown level (enhancements included); its base must be in the item type's level range.",
-      "state": "unproven",
-      "reason": "no lab proof of this field on this game build yet",
+      "state": "proven",
       "joinedClient": "now"
     },
     "rarity": {
@@ -63,8 +62,7 @@
       "ops": "number",
       "replicates": "game",
       "doc": "Unlocked enhancements (perks), 0 .. rarity + 1; the level moves with them as the game's own upgrade does.",
-      "state": "unproven",
-      "reason": "no lab proof of this field on this game build yet",
+      "state": "proven",
       "joinedClient": "now"
     },
     "powerScale": {
@@ -86,8 +84,7 @@
       "ops": "number",
       "save": "session",
       "doc": "x the armour the item adds to its wearer (1 = its own).",
-      "state": "unproven",
-      "reason": "no lab proof of this field on this game build yet",
+      "state": "proven",
       "joinedClient": "serverOnly"
     },
     "fuel": {
@@ -103,8 +100,7 @@
       "cadence": "step",
       "replicates": "game",
       "doc": "Water in a container (units, 64 per charge). A min or pin hold at fuelMax keeps it full, re-applied after the game's programs of each step.",
-      "state": "unproven",
-      "reason": "no lab proof of this field on this game build yet",
+      "state": "proven",
       "joinedClient": "now"
     },
     "fuelMax": {
@@ -113,7 +109,8 @@
       "max": 1000000,
       "readOnly": true,
       "doc": "The container's capacity.",
-      "joinedClient": "now"
+      "joinedClient": "now",
+      "state": "proven"
     },
     "gem": {
       "type": "int",
@@ -121,7 +118,8 @@
       "max": 4294967295,
       "readOnly": true,
       "doc": "The socketed gem's item id (0: an empty gem slot; absent without one).",
-      "joinedClient": "now"
+      "joinedClient": "now",
+      "state": "proven"
     },
     "gemLevel": {
       "type": "int",
@@ -129,7 +127,8 @@
       "max": 255,
       "readOnly": true,
       "doc": "The socketed gem's level.",
-      "joinedClient": "now"
+      "joinedClient": "now",
+      "state": "proven"
     },
     "dye": {
       "type": "int",
@@ -137,13 +136,15 @@
       "max": 4294967295,
       "readOnly": true,
       "doc": "The dye's item id (0: undyed).",
-      "joinedClient": "now"
+      "joinedClient": "now",
+      "state": "proven"
     },
     "equipped": {
       "type": "bool",
       "readOnly": true,
       "doc": "Worn or held.",
-      "joinedClient": "now"
+      "joinedClient": "now",
+      "state": "proven"
     }
   }
 }

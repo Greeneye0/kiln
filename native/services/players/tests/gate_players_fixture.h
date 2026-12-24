@@ -206,18 +206,19 @@ struct Game {
             return true;
         };
         b.combat_get = [](void* u, KilnEntity e, uint32_t attr, int32_t* out) -> KilnResult {
-            if (!of(u)->cr || attr != KILN_ATTR_HEALTH) return KILN_ERR_UNAVAILABLE;
+            if (!of(u)->cr || (attr != KILN_ATTR_HEALTH && attr != KILN_ATTR_STAMINA)) return KILN_ERR_UNAVAILABLE;
             std::lock_guard l(of(u)->cr->mu);
             auto it = of(u)->cr->ents.find(e);
             if (it == of(u)->cr->ents.end()) return KILN_ERR_NOT_FOUND;
-            *out = static_cast<int32_t>(it->second.health);
+            *out = static_cast<int32_t>(attr == KILN_ATTR_HEALTH ? it->second.health : it->second.stamina);
             return KILN_OK;
         };
         b.combat_set = [](void* u, KilnEntity e, uint32_t attr, int32_t v) -> KilnResult {
-            if (!of(u)->cr || attr != KILN_ATTR_HEALTH) return KILN_ERR_UNAVAILABLE;
+            if (!of(u)->cr || (attr != KILN_ATTR_HEALTH && attr != KILN_ATTR_STAMINA)) return KILN_ERR_UNAVAILABLE;
             std::lock_guard l(of(u)->cr->mu);
             auto& ent = of(u)->cr->ents[e];
-            ent.health = std::clamp<int64_t>(v, 0, ent.health_max);  // kiln.combat keeps health within 0..max
+            if (attr == KILN_ATTR_HEALTH) ent.health = std::clamp<int64_t>(v, 0, ent.health_max);  // kiln.combat keeps health within 0..max
+            else ent.stamina = static_cast<double>(v);
             return KILN_OK;
         };
         // kiln.world's generation of an entity (a creatureState key's b)

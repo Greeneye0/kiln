@@ -968,14 +968,15 @@ KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWr
         p.size = sizeof p;
         if (!S->be.rules_get || S->be.rules_get(S->be.user, e, &p) != KILN_OK)
             return refuse(out, "gate:unmapped: kiln.rules is not here"), KILN_OK;
+        KilnContentValue after{};
         switch (r->kind) {
-            case Rule::Flag: p.flags = w->value.i ? (p.flags | r->bit) : (p.flags & ~r->bit); break;
-            case Rule::Cost: p.build_cost = static_cast<float>(w->value.f); break;
-            case Rule::Refund: p.build_refund = static_cast<float>(w->value.f); break;
-            case Rule::Dig: p.dig_damage = static_cast<float>(w->value.f); break;
+            case Rule::Flag: p.flags = w->value.i ? (p.flags | r->bit) : (p.flags & ~r->bit); after = vbool((p.flags & r->bit) != 0); break;
+            case Rule::Cost: p.build_cost = static_cast<float>(w->value.f); after = vflt(p.build_cost); break;
+            case Rule::Refund: p.build_refund = static_cast<float>(w->value.f); after = vflt(p.build_refund); break;
+            case Rule::Dig: p.dig_damage = static_cast<float>(w->value.f); after = vflt(p.dig_damage); break;
         }
         if (S->be.rules_set(S->be.user, e, p) != KILN_OK) return refuse(out, "gate:refused: kiln.rules took no rules for this player"), KILN_OK;
-        out->after = w->value;
+        out->after = after;
         return KILN_OK;
     }
     if (const uint32_t attr = attr_of(w->field)) {
