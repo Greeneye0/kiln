@@ -17,7 +17,7 @@ internal static unsafe class SpeedNative
 
     // KILN_SPEED_*
     public const uint Sequence = 1, Graph = 2, Bow = 4, Sampling = 8, Prediction = 0x10, Presentation = 0x20, Wraps = 0x40,
-        Items = 0x80, Classes = 0x100, Cast = 0x200;
+        Items = 0x80, Classes = 0x100, Cast = 0x200, ComboHandover = 0x400;
 
     // KILN_ACTION_CLASSES, KILN_ACTION_CLASS_RATES_MAX (since 0.2.0-dev.32.9)
     public const int MaxClasses = 32, MaxClassRates = 65 * MaxClasses;

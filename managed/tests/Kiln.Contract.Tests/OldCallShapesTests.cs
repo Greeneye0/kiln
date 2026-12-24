@@ -309,6 +309,47 @@ public sealed class OldCallShapesTests
         Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
     }
 
+    [Fact]
+    public void ComboHandover_methods_have_unambiguous_call_shapes()
+    {
+        var errors = Errors("""
+            using System;
+            using Kiln;
+
+            static class ComboHandoverCallShapes
+            {
+                static void Shapes(EntityId player, WeaponCategory category, ItemId item)
+                {
+                    ComboHandover.SetDefault(0.8);
+                    ComboHandover.SetDefault(0.8, ComboHandoverTrigger.Primary);
+                    ComboHandover.ClearDefault();
+                    double def = ComboHandover.GetDefault();
+                    ComboHandover.Set(player, 0.7);
+                    ComboHandover.Clear(player);
+                    double p = ComboHandover.Get(player);
+                    ComboHandover.SetCategoryDefault(category, 0.9);
+                    ComboHandover.ClearCategoryDefault(category);
+                    double cd = ComboHandover.GetCategoryDefault(category);
+                    ComboHandover.SetCategory(player, category, 0.75);
+                    ComboHandover.ClearCategory(player, category);
+                    double c = ComboHandover.GetCategory(player, category);
+                    ComboHandover.SetItem(item, 0.85);
+                    ComboHandover.ClearItem(item);
+                    double it = ComboHandover.GetItem(item);
+                    double eff = ComboHandover.GetEffective(player, category);
+                    double effItem = ComboHandover.GetEffectiveForItem(player, item);
+                    bool avail = ComboHandover.Available;
+                    ComboHandoverStatus st = ComboHandover.Status;
+                    Action<EntityId, double, ComboHandoverTrigger> setDel = ComboHandover.Set;
+                    Func<EntityId, ComboHandoverTrigger, double> getDel = ComboHandover.Get;
+                    ComboHandover.Changed += e => { EntityId who = e.Player; ComboHandoverTrigger t = e.Trigger; double f = e.Factor; _ = (who, t, f); };
+                    _ = (def, p, cd, c, it, eff, effItem, avail, st, setDel, getDel);
+                }
+            }
+            """);
+        Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
+    }
+
     [Theory]
     [MemberData(nameof(Adopted.Names), MemberType = typeof(Adopted))]
     public void A_method_group_released_in_dev26_gains_no_overload(string service)

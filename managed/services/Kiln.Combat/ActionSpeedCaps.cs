@@ -10,6 +10,7 @@ internal static unsafe class SpeedCaps
     public const string Service = SpeedNative.Name;
     public const string ActionSpeed = "combat.action_speed";
     public const string BowTiming = "combat.bow_timing";
+    public const string ComboHandover = "combat.combo_handover";
     public const string MeleeSampling = "combat.melee_sampling";
     public const string Prediction = "combat.action_speed.prediction";
 
@@ -24,6 +25,7 @@ internal static unsafe class SpeedCaps
                 "kiln.combat.speed is not loaded (an older kiln-combat.dll, or none)", Service);
             ServiceCaps.Lower(ActionSpeed, reason, text);
             ServiceCaps.Lower(BowTiming, reason, text);
+            ServiceCaps.Lower(ComboHandover, reason, text);
             ServiceCaps.Lower(MeleeSampling, reason, text);
             ServiceCaps.Static(Prediction, false, reason, text, Service);
             return;
@@ -38,6 +40,12 @@ internal static unsafe class SpeedCaps
             ServiceCaps.LowerOff(ActionSpeed, CapabilityReason.SymbolMissing, $"the presentation sites did not resolve on this game client: {why}");
         if (!wraps || (v.Parts & SpeedNative.Bow) == 0)
             ServiceCaps.LowerOff(BowTiming, CapabilityReason.Faulted, $"kiln.combat.speed cannot divide bow timings here: {why}");
+        var combo = ComboHandoverNative.Read();
+        if (combo is not { } cv || (cv.Parts & (SpeedNative.Wraps | SpeedNative.ComboHandover)) != (SpeedNative.Wraps | SpeedNative.ComboHandover))
+        {
+            var cwhy = combo is { } x && ComboHandoverNative.Detail(x) is { Length: > 0 } d ? d : why;
+            ServiceCaps.LowerOff(ComboHandover, CapabilityReason.Faulted, $"kiln.combat.speed cannot scale combo hand-over timing here: {cwhy}");
+        }
         if (!wraps || (v.Parts & (SpeedNative.Sequence | SpeedNative.Sampling)) != (SpeedNative.Sequence | SpeedNative.Sampling))
             ServiceCaps.LowerOff(MeleeSampling, CapabilityReason.Faulted, $"kiln.combat.speed does not sample melee contacts here: {why}");
         if (!client)
