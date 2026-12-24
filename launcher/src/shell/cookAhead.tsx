@@ -2,21 +2,104 @@
 // mods"): a mod is cooked when it is installed. Its task (kind "cook_ahead", stage "<game>/<mod1>,<mod2>,...") is what
 // each running mod's row shows meanwhile; a mod that could not be cooked is said once, and its row says so until a cook
 // goes through.
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { CookRun, GameId, Task, TaskId } from "../api/commands";
+import { t, useT } from "../i18n";
 import { StepTrack, useTaskStep, useTasks } from "../ui";
+import { displayTaskMessage } from "../ui/taskTitle";
 import { notifyCook } from "./cook";
 
 export const COOK_AHEAD = "cook_ahead";
+const PREPASS_STAGE = "prepass";
 
 /** The mods of this game the background cook works on now (in plan order); null while it waits for somebody else
- *  (stage "<game>/"). */
+ *  (stage "<game>/") or runs the ShroudForge pre-start pass (stage "<game>/prepass"). */
 export function cookingMods(tasks: Record<TaskId, Task>, order: TaskId[], gameId: GameId): { ids: string[]; task: Task } | null {
   const task = order.map((id) => tasks[id]).find((x) => x?.kind === COOK_AHEAD && x.state === "running" && x.stage?.startsWith(`${gameId}/`));
   const raw = task?.stage?.slice(gameId.length + 1) ?? "";
-  const ids = raw ? raw.split(",").filter(Boolean) : [];
+  const ids = raw ? raw.split(",").filter((id) => Boolean(id) && id !== PREPASS_STAGE) : [];
   return task && ids.length ? { ids, task } : null;
+}
+
+export interface PrepCount {
+  done: number;
+  total: number;
+}
+
+const WAITING_OR_PAUSED = new Set([
+  "Waiting for the launcher's other work",
+  "Paused while the game runs",
+  "Paused while the game starts",
+  "Paused while Steam updates the game",
+]);
+
+/** Extracts `{ done, total }` from a background preparation task message (both Kiln cooks and ShroudForge prepass). */
+export function parsePrepCount(message: string | null | undefined): PrepCount | null {
+  if (!message) return null;
+  let m = message.match(/^Preparing mods for the next start: (\d+) of (\d+)$/);
+  if (m) return { done: Number(m[1]), total: Number(m[2]) };
+  m = message.match(/^Cooking \d+ mods \((\d+) of (\d+) done(?:, \d+ failed)?\)$/);
+  if (m) return { done: Number(m[1]), total: Number(m[2]) };
+  m = message.match(/^Cooking .+ \((\d+) of (\d+)\)$/);
+  if (m) return { done: Number(m[1]), total: Number(m[2]) };
+  m = message.match(/^Preparing ShroudForge mods: .+ \((\d+) of (\d+)\)$/);
+  if (m) return { done: Number(m[1]), total: Number(m[2]) };
+  return null;
+}
+
+function monotonicPrepCount(parsed: PrepCount | null, remembered: PrepCount | null): PrepCount | null {
+  if (!parsed) return remembered;
+  if (!remembered) return parsed;
+  const total = Math.max(parsed.total, remembered.total);
+  const done = Math.min(Math.max(parsed.done, remembered.done), total);
+  return { done, total };
+}
+
+/** Running background preparation for `gameId` ("Preparing mods for the next start: 3 of 14"), or null when idle. */
+export function backgroundPrep(
+  tasks: Record<TaskId, Task>,
+  order: TaskId[],
+  gameId: GameId,
+  remembered: PrepCount | null = null,
+  tr = t,
+): { task: Task; text: string; count: PrepCount | null } | null {
+  const task = order.map((id) => tasks[id]).find((x) => x?.kind === COOK_AHEAD && x.state === "running" && x.stage?.startsWith(`${gameId}/`));
+  if (!task) return null;
+  if (task.message && WAITING_OR_PAUSED.has(task.message)) {
+    return { task, text: displayTaskMessage(task.message, tr), count: remembered };
+  }
+  const count = monotonicPrepCount(parsePrepCount(task.message), remembered);
+  const text = count
+    ? tr("shell.cook.prepNextStartCount", { done: count.done, total: count.total })
+    : tr("shell.cook.prepNextStart");
+  return { task, text, count };
+}
+
+/** Slim status strip on the Mods page while background preparation runs; renders nothing when idle, never blocks Play. */
+export function BackgroundPrepBanner({ gameId, deck = false }: { gameId: GameId; deck?: boolean }) {
+  const tr = useT();
+  const task = useTasks((s) =>
+    s.order.map((id) => s.tasks[id]).find((x) => x?.kind === COOK_AHEAD && x.state === "running" && x.stage?.startsWith(`${gameId}/`)),
+  );
+  const last = useRef<{ id: TaskId; count: PrepCount | null }>({ id: "", count: null });
+  if (!task) {
+    last.current = { id: "", count: null };
+  } else {
+    const parsed = parsePrepCount(task.message);
+    if (last.current.id !== task.id) last.current = { id: task.id, count: parsed };
+    else last.current.count = monotonicPrepCount(parsed, last.current.count);
+  }
+  const step = useTaskStep(task);
+  if (!task) return null;
+  const prep = backgroundPrep({ [task.id]: task }, [task.id], gameId, last.current.count, tr);
+  if (!prep) return null;
+  return (
+    <div className={deck ? "deck-mods-prep" : "k-mods-prep"} role="status" aria-live="polite" aria-atomic="true" data-testid="mods-background-prep">
+      <StepTrack step={step} small />
+      <span className={deck ? "deck-mods-prep-text" : "k-mods-prep-text"}>{prep.text}</span>
+    </div>
+  );
 }
 
 /** The first mod of this game the background cook works on now; null while it waits for somebody else (stage "<game>/"). */

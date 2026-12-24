@@ -7289,7 +7289,15 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryReady, generation) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryReady, world) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryReady, reserved) == 20);
-    assert!(core::mem::size_of::<crate::services::kiln_registry::KilnRegistryApi>() == 104);
+    assert!(core::mem::size_of::<crate::services::kiln_registry::KilnRegistryDecodeProgress>() == 24);
+    assert!(core::mem::align_of::<crate::services::kiln_registry::KilnRegistryDecodeProgress>() == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryDecodeProgress, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryDecodeProgress, active) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryDecodeProgress, done) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryDecodeProgress, total) == 12);
+    assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryDecodeProgress, percent) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryDecodeProgress, generation) == 20);
+    assert!(core::mem::size_of::<crate::services::kiln_registry::KilnRegistryApi>() == 112);
     assert!(core::mem::align_of::<crate::services::kiln_registry::KilnRegistryApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryApi, status) == 8);
@@ -7304,6 +7312,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryApi, unsubscribe) == 80);
     assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryApi, set_names) == 88);
     assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryApi, lore_notes) == 96);
+    assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryApi, decode_progress) == 104);
     assert!(core::mem::size_of::<crate::services::kiln_registry_declared::KilnRegistryDeclaredApi>() == 80);
     assert!(core::mem::align_of::<crate::services::kiln_registry_declared::KilnRegistryDeclaredApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_registry_declared::KilnRegistryDeclaredApi, header) == 0);

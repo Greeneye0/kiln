@@ -30,7 +30,7 @@ import { FolderNotesButton } from "../../components/FolderNotes";
 import { RecentAddsButton } from "../../shell/importResult";
 import { ConfigEditor } from "../../components/ConfigEditor";
 import { cookAgain } from "../../shell/cook";
-import { CookingTrack, useCookingAhead } from "../../shell/cookAhead";
+import { BackgroundPrepBanner, CookingTrack, useCookingAhead } from "../../shell/cookAhead";
 import { useAddMods } from "../../shell/drop";
 import { changedFilesLabel, takeOver } from "../../shell/libraryChanged";
 import { MOD_FILE_FILTERS, modFileWords } from "../../shell/modFiles";
@@ -1403,6 +1403,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
             end={<UpdateAll mi={mi} in="sides" />} />}
         </>
       )}
+      <BackgroundPrepBanner gameId={game.id} />
       {undoHere && (
         <div className={"k-mods-undo" + (undoHere.warn ? " k-mods-companion" : "")} role="status" data-testid={undoHere.warn ? "companion-off-notice" : undefined}>
           <span className="k-mods-undo-text">{undoHere.text}</span>

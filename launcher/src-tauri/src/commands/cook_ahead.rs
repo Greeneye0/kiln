@@ -181,6 +181,7 @@ struct Open {
     task: TaskProgress,
     cancel: Arc<AtomicBool>,
     cooked: Vec<ModCook>,
+    prepass_ran: bool,
     joined: bool,
     max_progress: f32,
     last_stage: String,
@@ -268,7 +269,7 @@ impl Game {
             return Some(AGAIN_STARTING);
         }
         let Some((dirs, install)) = look(&self.id) else {
-            self.close(Ok(()));
+            self.close(Ok(()), false);
             return None;
         };
         // Steam changes the game's files: nothing is made from half an update, and Steam finds no file of the game open
@@ -307,6 +308,7 @@ impl Game {
                     task,
                     cancel: flag,
                     cooked: Vec::new(),
+                    prepass_ran: false,
                     joined: false,
                     max_progress: 0.0,
                     last_stage: String::new(),
@@ -353,6 +355,7 @@ impl Game {
                     task,
                     cancel: flag,
                     cooked: Vec::new(),
+                    prepass_ran: false,
                     joined: false,
                     max_progress: 0.0,
                     last_stage: String::new(),
@@ -360,17 +363,31 @@ impl Game {
                 });
             }
             let Some(o) = open.as_mut() else { return };
+            o.prepass_ran = true;
             let stage = format!("{game}/prepass");
-            o.last_stage = stage.clone();
-            o.last_report = None;
-            o.task.stage(&stage);
-            let frac = (ev.total > 0).then(|| ev.current as f32 / ev.total as f32);
-            let said = if ev.stage == "mod" && ev.total > 0 {
-                format!("Preparing ShroudForge mods: {} ({} of {})", ev.mod_name, ev.current, ev.total)
+            let cooked = (o.cooked.len() + ahead.progress_detail().1) as u32;
+            let (frac, said) = if ev.stage == "mod" && ev.total > 0 {
+                let done = cooked.saturating_add(ev.current.min(ev.total));
+                let total = cooked.saturating_add(ev.total);
+                let pct = (done as f32 / total.max(1) as f32).clamp(0.0, 0.999).max(o.max_progress);
+                o.max_progress = pct;
+                (
+                    Some(pct),
+                    kiln_manage::start_progress::format_detail(&kiln_manage::start_progress::DetailKind::PrepNextStart { done, total }),
+                )
             } else {
-                "Preparing ShroudForge mods".to_string()
+                (
+                    (o.max_progress > 0.0).then_some(o.max_progress),
+                    kiln_manage::start_progress::PREP_NEXT_START_PREFIX.to_string(),
+                )
             };
-            o.task.report(frac, &said);
+            let pct_key = frac.map(|f| (f * 10_000.0).round() as u32);
+            if o.last_stage != stage || o.last_report.as_ref().is_none_or(|(p, m)| *p != pct_key || m != &said) {
+                o.last_stage = stage.clone();
+                o.last_report = Some((pct_key, said.clone()));
+                o.task.stage(&stage);
+                o.task.report(frac, &said);
+            }
         }, &|| CLOSING.load(Ordering::SeqCst) || cancel.lock().unwrap_or_else(|e| e.into_inner()).load(Ordering::Relaxed) || steam_came());
         if round.stop == Stop::Canceled && steam.get() {
             // not the player's Cancel: what is due stays due
@@ -391,12 +408,12 @@ impl Game {
         match round.stop {
             Stop::Done => {
                 self.failed = 0;
-                self.close(Ok(()));
+                self.close(Ok(()), true);
                 None
             }
             // Play cooks (no round runs meanwhile), and the player wants this task gone
             Stop::Asked if self.canceled() => {
-                self.close(Err(Error::new(ErrorCode::Canceled, "Canceled")));
+                self.close(Err(Error::new(ErrorCode::Canceled, "Canceled")), false);
                 None
             }
             Stop::Asked => {
@@ -424,7 +441,7 @@ impl Game {
                 Some(AGAIN_RUNNING)
             }
             Stop::Canceled => {
-                self.close(Err(Error::new(ErrorCode::Canceled, "Canceled")));
+                self.close(Err(Error::new(ErrorCode::Canceled, "Canceled")), false);
                 None
             }
             Stop::NoTools(why) => {
@@ -435,7 +452,7 @@ impl Game {
                     task.report(Some(1.0), &why);
                     close_task(task, to_value(Said { game_id: &self.id, mods: &round.run.mods, joined: round.joined }));
                 }
-                self.close(Ok(()));
+                self.close(Ok(()), false);
                 None
             }
             Stop::Failed(e) => {
@@ -453,18 +470,19 @@ impl Game {
             self.failed += 1;
             self.rest = Some(Instant::now() + failed_rest(self.failed));
         }
-        self.close(Err(e));
+        self.close(Err(e), false);
     }
 
     fn pause(&mut self, why: &str) {
         if let Some(o) = self.open.as_mut() {
             o.task.report(None, why);
         }
-        self.close(Ok(()));
+        self.close(Ok(()), false);
     }
 
     /// Ends the open task, if any: done with what was cooked, or with `out`'s error.
-    fn close(&mut self, out: Result<(), Error>) {
+    /// `finished_clean`: true only when the round finished (`Stop::Done`), never when paused or missing tools.
+    fn close(&mut self, out: Result<(), Error>, finished_clean: bool) {
         let Some(mut o) = self.open.take() else { return };
         let failed: Vec<&str> = o.cooked.iter().filter(|m| !m.ok).take(5).map(|m| m.id.as_str()).collect();
         if out.is_ok() {
@@ -472,6 +490,9 @@ impl Game {
             let said = if bad > 0 {
                 format!("{} cooked, {bad} failed ({})", o.cooked.len() - bad, failed.join(", "))
             } else if o.cooked.is_empty() {
+                if finished_clean && o.prepass_ran {
+                    o.task.report(Some(1.0), "Mods prepared for the next start");
+                }
                 // paused before the first mod was done, or it went away meanwhile: the reason said last stays
                 return close_task(o.task, to_value(Said { game_id: &self.id, mods: &o.cooked, joined: o.joined }));
             } else {
@@ -1031,6 +1052,7 @@ print('ok: 1 file(s)')
             cancel: task.cancel_flag(),
             task,
             cooked: Vec::new(),
+            prepass_ran: false,
             joined: false,
             max_progress: 0.0,
             last_stage: String::new(),
@@ -1090,6 +1112,26 @@ print('ok: 1 file(s)')
         assert_eq!(last().0, TaskState::Canceled);
         assert_eq!(end(Stop::Done, false), None);
         assert_eq!(last().0, TaskState::Done);
+    }
+
+    #[test]
+    fn a_paused_prepass_keeps_its_pause_message_and_does_not_claim_prepared() {
+        let _serial = crate::folder::test_serial();
+        let (sink, tasks) = listener();
+        let last = || tasks.lock().unwrap().last().map(|t| (t.state, t.message.clone().unwrap_or_default())).unwrap();
+        let end_prepass = |stop, steam| {
+            let mut g = with_open_task(&sink);
+            g.open.as_mut().unwrap().prepass_ran = true;
+            g.after(&sink, round(stop, 0), steam)
+        };
+        assert_eq!(end_prepass(Stop::Running, false), Some(AGAIN_RUNNING));
+        assert_eq!(last(), (TaskState::Done, "Paused while the game runs".into()));
+        assert_eq!(end_prepass(Stop::Starting, false), Some(AGAIN_STARTING));
+        assert_eq!(last(), (TaskState::Done, "Paused while the game starts".into()));
+        assert_eq!(end_prepass(Stop::Canceled, true), Some(AGAIN_RUNNING));
+        assert_eq!(last(), (TaskState::Done, "Paused while Steam updates the game".into()));
+        assert_eq!(end_prepass(Stop::Done, false), None);
+        assert_eq!(last(), (TaskState::Done, "Mods prepared for the next start".into()));
     }
 
     #[test]

@@ -7385,3 +7385,59 @@ fn shroudforge_client_log_reasons_keep_their_own_caps() {
     assert_eq!((out.kept, out.startup, out.issues, out.stop), (SF_STARTUP_MAX_LINES + SF_ISSUE_MAX_LINES, SF_STARTUP_MAX_LINES, SF_ISSUE_MAX_LINES, 0));
     assert!(out.notable.as_deref().is_some_and(|n| n.contains("a warning")), "{:?}", out.notable);
 }
+
+#[test]
+fn progress_step_formats_1_0_shroudforge_pass_and_data_decode_cleanly() {
+    let mk = |step: crate::start_progress::ProgressStep| crate::start_progress::Progress {
+        format: 1,
+        pid: 42,
+        kiln: Some("1.0.0".into()),
+        side: Some("client".into()),
+        started: "2026-12-24T12:00:00.000Z".into(),
+        at_ms: 8500,
+        state: "loading".into(),
+        plan: vec!["early-plugins".into(), "mods".into()],
+        steps: vec![step],
+        why: None,
+        world_ms: None,
+    };
+
+    // 1.0 ShroudForge pass inside early-plugins: no duplicate prefix or conflicting early-plugin count (3 of 5).
+    let sf = mk(crate::start_progress::ProgressStep {
+        id: "early-plugins".into(),
+        label: "Running the early plugins".into(),
+        detail: Some("Preparing the game's files: Alpha Stacker, 3 of 14".into()),
+        done: Some(3),
+        total: Some(5),
+        ms: 900,
+        took_ms: None,
+        parts: vec![],
+    });
+    assert_eq!(progress_step(&sf).as_deref(), Some("Preparing the game's files: Alpha Stacker, 3 of 14"));
+
+    // 1.0 game-data decode on step mods: single clean percentage line.
+    let decode = mk(crate::start_progress::ProgressStep {
+        id: "mods".into(),
+        label: crate::start_progress::DATA_DECODE_LABEL.into(),
+        detail: Some("62 %".into()),
+        done: Some(0),
+        total: Some(0),
+        ms: 4000,
+        took_ms: None,
+        parts: vec![],
+    });
+    assert_eq!(progress_step(&decode).as_deref(), Some("Reading the game's data after an update: 62 %"));
+
+    // Legacy 33.x detail ("ShroudForge") keeps its existing wording verbatim.
+    let legacy = mk(crate::start_progress::ProgressStep {
+        id: "early-plugins".into(),
+        label: "Running the early plugins".into(),
+        detail: Some("ShroudForge".into()),
+        done: Some(3),
+        total: Some(5),
+        ms: 900,
+        took_ms: None,
+        parts: vec![],
+    });
+    assert_eq!(progress_step(&legacy).as_deref(), Some("Running the early plugins (ShroudForge, 3 of 5)"));
+}

@@ -94,4 +94,42 @@ public sealed unsafe class StartProgressTests : ModsFixture
         Assert.Equal(StartProgress.Unavailable, StartProgress.Step("mods", "x", "y", 1, 2));
         Assert.Equal(StartProgress.Unavailable, StartProgress.Mark(StartProgress.MarkMenu));
     }
+
+    [Fact]
+    public void Blocks_folder_without_top_level_json_advances_straight_to_game_while_json_enters_content()
+    {
+        InstallLibSet();
+        var modDir = Path.Combine(ModsDir, "sample-lib");
+        var blocksDir = Path.Combine(modDir, "blocks");
+        Directory.CreateDirectory(blocksDir);
+        File.WriteAllText(Path.Combine(blocksDir, "README.txt"), "not a block json");
+
+        var t = FakeTable((uint)sizeof(StartProgress.Table));
+        try
+        {
+            StartProgress.Use((nint)t);
+            Calls.Clear();
+            var host = new FakeHost();
+            using (var mods = NewManager(host))
+            {
+                mods.LoadAll();
+            }
+            // No top-level blocks/*.json: straight through content -> game.
+            Assert.Equal("game", Calls[^1].Id);
+
+            // Adding a top-level blocks/*.json leaves progress on "content" for Kiln.Blocks.
+            File.WriteAllText(Path.Combine(blocksDir, "affixes.json"), """{"format":1}""");
+            Calls.Clear();
+            using (var mods = NewManager(new FakeHost()))
+            {
+                mods.LoadAll();
+            }
+            Assert.Equal("content", Calls[^1].Id);
+            Assert.Contains("sample-lib", Calls[^1].Detail, StringComparison.Ordinal);
+        }
+        finally
+        {
+            NativeMemory.Free(t);
+        }
+    }
 }

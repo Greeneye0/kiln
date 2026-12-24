@@ -2647,36 +2647,39 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         std::string base_how = "decoded";
         std::string miss_reason;
         const double t_base_start = d.ms();
-        if (need.raw.empty() && !ids_missing && !fronts_only) {
-            LiveData cached_base;
-            hit = read_base_cache(d.env, family, d.rm, d.schema, need, *src, *inventory, &cached_base, &identity, &base_how, &miss_reason);
-            if (hit) {
-                base = std::move(cached_base.base); d.ids = std::move(cached_base.ids);
-                d.nums = std::move(cached_base.nums); d.decoded = std::move(cached_base.decoded);
+        {
+            auto decode_guard = d.env.observe_decode ? d.env.observe_decode() : std::shared_ptr<void>{};
+            if (need.raw.empty() && !ids_missing && !fronts_only) {
+                LiveData cached_base;
+                hit = read_base_cache(d.env, family, d.rm, d.schema, need, *src, *inventory, &cached_base, &identity, &base_how, &miss_reason);
+                if (hit) {
+                    base = std::move(cached_base.base); d.ids = std::move(cached_base.ids);
+                    d.nums = std::move(cached_base.nums); d.decoded = std::move(cached_base.decoded);
+                }
+            } else {
+                // Discard any prefetched cache so it does not linger in memory or get consumed later when skipped (e.g. need.raw).
+                base_early::global_early_reader().discard();
+                miss_reason = !need.raw.empty() ? "raw member edits active"
+                              : ids_missing     ? "first start on this game build"
+                                                : "front-end only start";
             }
-        } else {
-            // Discard any prefetched cache so it does not linger in memory or get consumed later when skipped (e.g. need.raw).
-            base_early::global_early_reader().discard();
-            miss_reason = !need.raw.empty() ? "raw member edits active"
-                          : ids_missing     ? "first start on this game build"
-                                            : "front-end only start";
-        }
-        d.times.base_how = base_how;
-        if (!hit) {
-            m->fill(need, &base);
-            // the id table of this build for kilnctl update: every R1 registry the first time this build starts with Kiln
-            const bool want_all = ids_missing;
-            if (want_all) m->list_all();
-            m->id_table(&d.ids, &d.nums);
-            d.decoded = m->decoded();
-            // review finding 4 (ruling 2026-11-21 19:11): written once per build, when missing, always with every registry
-            if (d.env.write_data && want_all) d.env.write_data(ids_rel, m->id_table_json().dump());
-            if (need.raw.empty() && !fronts_only) write_base_cache(d.env, family, *src, *inventory, *m, d.rm, need, base, d.ids, d.nums, d.decoded);
-            identity = base_identity(family, src->digest(), inventory->lists());
-            if (data_only) prune_partial_caches(d.env, d.rm, family);
-            d.log(0, "registry: the base of this start was decoded in full (" + std::to_string(src->keys_read().size()) +
-                         " resources, " + ms_text(d.ms() - t_base_start) +
-                         (miss_reason.empty() ? ")" : ("; " + miss_reason + ")")));
+            d.times.base_how = base_how;
+            if (!hit) {
+                m->fill(need, &base);
+                // the id table of this build for kilnctl update: every R1 registry the first time this build starts with Kiln
+                const bool want_all = ids_missing;
+                if (want_all) m->list_all();
+                m->id_table(&d.ids, &d.nums);
+                d.decoded = m->decoded();
+                // review finding 4 (ruling 2026-11-21 19:11): written once per build, when missing, always with every registry
+                if (d.env.write_data && want_all) d.env.write_data(ids_rel, m->id_table_json().dump());
+                if (need.raw.empty() && !fronts_only) write_base_cache(d.env, family, *src, *inventory, *m, d.rm, need, base, d.ids, d.nums, d.decoded);
+                identity = base_identity(family, src->digest(), inventory->lists());
+                if (data_only) prune_partial_caches(d.env, d.rm, family);
+                d.log(0, "registry: the base of this start was decoded in full (" + std::to_string(src->keys_read().size()) +
+                             " resources, " + ms_text(d.ms() - t_base_start) +
+                             (miss_reason.empty() ? ")" : ("; " + miss_reason + ")")));
+            }
         }
         d.name_archive(&base, d.ids, m.get());
         d.record_replay(base);

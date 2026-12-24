@@ -1001,3 +1001,166 @@ fn prefer_system32_stops_waiting_for_kiln_to_boot_and_explains_steam_vs_game() {
     assert_eq!(tl_booted.phase, Phase::Legacy);
     assert!(tl_booted.prefer_system32.is_none());
 }
+
+#[test]
+fn parse_detail_and_log_progress_handle_real_33_29_33_30_and_1_0_lines() {
+    // Real 33.29/33.x progress.json (kr-ynqz): detail = "ShroudForge" stays None so older runtimes render unchanged.
+    let kr_ynqz: Progress = parse_progress(include_str!("../tests/fixtures/kr-ynqz/progress.json")).unwrap();
+    let early = kr_ynqz.steps.last().unwrap();
+    assert_eq!(parse_detail(&early.label, early.detail.as_deref()), None);
+
+    // Real 33.29/33.x kiln.log lines (including kr-ynqz and finished lines): never misread as live progress.
+    for line in include_str!("../tests/fixtures/kr-ynqz/kiln.log").lines() {
+        assert_eq!(parse_log_progress(line), None, "legacy setup line must not match: {line}");
+    }
+    for done_line in [
+        "[I 17:25:10.184] [early:kiln-shroudforge.dll] ShroudForge runtime: bundled 1.8.1 kiln.465aad9 from D:\\Steam\\enshrouded",
+        "[I 17:25:24.400] [early:kiln-shroudforge.dll] ShroudForge startup preparation returned (14230 ms)",
+        "[I 17:25:42.500] [service:kiln-content.dll] registry: the base of this start was decoded in full (19820 resources, 18120 ms)",
+        "[I 17:25:42.505] [service:kiln-content.dll] registry: stage times: inputs 2.0 ms, base 840.3 ms (base cache), 900.1 ms in all",
+    ] {
+        assert_eq!(parse_log_progress(done_line), None, "completed line must not match: {done_line}");
+    }
+
+    // 1.0 ShroudForge pass lines (progress.json detail and kiln.log), including commas, non-Latin scripts, and bidi controls.
+    assert_eq!(
+        parse_detail("Running the early plugins", Some("Preparing the game's files: Alpha Stacker, 3 of 14")),
+        Some(DetailKind::ShroudForgePass { mod_name: Some("Alpha Stacker".into()), current: 3, total: 14 })
+    );
+    assert_eq!(
+        parse_detail("Running the early plugins", Some("Preparing the game's files: Shields, Swords, and Staves, 5 of 14")),
+        Some(DetailKind::ShroudForgePass { mod_name: Some("Shields, Swords, and Staves".into()), current: 5, total: 14 })
+    );
+    assert_eq!(
+        parse_detail("Running the early plugins", Some("Preparing the game's files: 3 of 14")),
+        Some(DetailKind::ShroudForgePass { mod_name: None, current: 3, total: 14 })
+    );
+    assert_eq!(
+        parse_detail("Running the early plugins", Some("Preparing the game's files: writing game data")),
+        Some(DetailKind::ShroudForgeCommit)
+    );
+    assert_eq!(
+        parse_detail("Running the early plugins", Some("Preparing the game's files")),
+        Some(DetailKind::ShroudForgePreparing)
+    );
+    // 33.30 backward-compatible ShroudForge lines
+    assert_eq!(
+        parse_detail("Running the early plugins", Some("ShroudForge: Alpha (v2) (3 of 14)")),
+        Some(DetailKind::ShroudForgePass { mod_name: Some("Alpha (v2)".into()), current: 3, total: 14 })
+    );
+    assert_eq!(
+        parse_detail("Running the early plugins", Some("ShroudForge: writing game data")),
+        Some(DetailKind::ShroudForgeCommit)
+    );
+    assert_eq!(
+        parse_detail("Running the early plugins", Some("ShroudForge: preparing")),
+        Some(DetailKind::ShroudForgePreparing)
+    );
+
+    // Non-Latin scripts, bidi overrides, and long UTF-8 names
+    let jp = "[I 12:00:01.000] [early:kiln-shroudforge.dll] Preparing the game's files: 日本語モッド, 4 of 12";
+    assert_eq!(
+        parse_log_progress(jp),
+        Some(DetailKind::ShroudForgePass { mod_name: Some("日本語モッド".into()), current: 4, total: 12 })
+    );
+    let rtl_bidi = "[I 12:00:01.000] [early:kiln-shroudforge.dll] Preparing the game's files: \u{202E}تعديل\u{202C}، تجربة, 2 of 9";
+    assert_eq!(
+        parse_log_progress(rtl_bidi),
+        Some(DetailKind::ShroudForgePass { mod_name: Some("تعديل، تجربة".into()), current: 2, total: 9 })
+    );
+    let long_cyrillic = "Мод ".repeat(80);
+    let cleaned = clean_mod_name(&long_cyrillic);
+    assert!(cleaned.len() <= MAX_MOD_NAME_BYTES && cleaned.is_char_boundary(cleaned.len()));
+    assert!(!cleaned.is_empty());
+
+    // 1.0 game-data decode lines (progress.json step label + detail, and kiln.log full line with or without `registry:`)
+    assert_eq!(
+        parse_detail(DATA_DECODE_LABEL, Some("62 %")),
+        Some(DetailKind::DataDecode { percent: 62 })
+    );
+    assert_eq!(
+        parse_log_progress("[I 12:00:15.200] [service:kiln-content.dll] registry: Reading the game's data after an update: 62 %"),
+        Some(DetailKind::DataDecode { percent: 62 })
+    );
+    assert_eq!(
+        parse_log_progress("[I 12:00:15.200] [service:kiln-content.dll] Reading the game's data after an update: 62 %"),
+        Some(DetailKind::DataDecode { percent: 62 })
+    );
+    assert_eq!(
+        format_detail(&DetailKind::DataDecode { percent: 62 }),
+        "Reading the game's data after an update: 62 %"
+    );
+
+    // 1.0 background prep line
+    assert_eq!(
+        parse_detail("Preparing mods for the next start: 3 of 14", None),
+        Some(DetailKind::PrepNextStart { done: 3, total: 14 })
+    );
+
+    // Unicode line/paragraph separators become spaces in clean_mod_name.
+    assert_eq!(clean_mod_name("Line1\u{2028}Line2\u{2029}End"), "Line1 Line2 End");
+}
+
+#[test]
+fn slow_advancing_decode_is_never_marked_quiet_while_a_real_hang_is_caught() {
+    let make_decode = |at_ms: u64, pct: u32| Progress {
+        format: 1,
+        pid: 42,
+        kiln: Some(KILN.into()),
+        side: Some("client".into()),
+        started: fmt_ms(BASE),
+        at_ms,
+        state: "loading".into(),
+        plan: vec!["start".into(), "mods".into(), "content".into(), "game".into()],
+        steps: vec![
+            ProgressStep { id: "start".into(), label: "start".into(), detail: None, done: None, total: None, ms: 0, took_ms: Some(1_000), parts: vec![] },
+            ProgressStep {
+                id: "mods".into(),
+                label: DATA_DECODE_LABEL.into(),
+                detail: Some(format!("{pct} %")),
+                done: Some(0),
+                total: Some(0),
+                ms: 1_000,
+                took_ms: None,
+                parts: vec![],
+            },
+        ],
+        why: None,
+        world_ms: None,
+    };
+
+    // Slow 180-second decode updating every 10 s: stays Phase::Loading the whole time (never falsely called a hang).
+    for step_idx in 1..=18u64 {
+        let at_ms = step_idx * 10_000;
+        let pct = (step_idx * 5).min(99) as u32;
+        let p = make_decode(at_ms, pct);
+        assert!(is_data_decode_step(p.steps.last().unwrap()));
+        let written = BASE + at_ms as i64;
+        let now = written + 5_000;
+        let tl = timeline(&Inputs { progress: Some(&p), written: Some(written), running: true, now, ..Default::default() }).unwrap();
+        assert_eq!(tl.phase, Phase::Loading, "slow moving decode at {at_ms} ms must stay Loading");
+    }
+
+    // Real hang during decode: counter freezes at 62 %, progress.json stops updating for QUIET_MS -> Phase::Quiet.
+    let stalled = make_decode(45_000, 62);
+    let written = BASE + 45_000;
+    let tl_before = timeline(&Inputs { progress: Some(&stalled), written: Some(written), running: true, now: written + QUIET_MS as i64 - 1, ..Default::default() }).unwrap();
+    assert_eq!(tl_before.phase, Phase::Loading);
+    let tl_hung = timeline(&Inputs { progress: Some(&stalled), written: Some(written), running: true, now: written + QUIET_MS as i64, ..Default::default() }).unwrap();
+    assert_eq!(tl_hung.phase, Phase::Quiet, "stalled decode must still be caught after QUIET_MS");
+}
+
+#[test]
+fn launcher_start_prepass_event_updates_play_timeline_cleanly() {
+    let mut l = LauncherStart::new(BASE, Some(vec![]), Some(KILN.into()), Some(FP.into()));
+    l.prepass_event(BASE + 1_000, "mod", "Alpha, Beta", 3, 14);
+    assert_eq!(l.steps[0].label, "Preparing the game's files: Alpha, Beta, 3 of 14");
+    assert_eq!((l.steps[0].done, l.steps[0].total), (Some(3), Some(14)));
+    l.prepass_event(BASE + 2_000, "commit", "", 14, 14);
+    assert_eq!(l.steps[0].label, "Preparing the game's files: writing game data");
+    l.prepass_event(BASE + 2_500, "prepare", "", 0, 0);
+    assert_eq!(l.steps[0].label, "Preparing the game's files");
+    l.cook_done(BASE + 3_000);
+    assert_eq!(l.steps[0].label, default_label("cook"));
+    assert_eq!(l.steps[0].took_ms, Some(3_000));
+}
