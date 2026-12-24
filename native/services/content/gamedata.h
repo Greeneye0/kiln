@@ -14,6 +14,7 @@
 // Docs: docs/kiln/services/gamedata.md (modder guide), docs/re/gamedata.md (evidence).
 #pragma once
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -75,10 +76,28 @@ enum : uint32_t {
 };
 
 struct TType;
+// Copyable/movable atomic pointer slot so TField/TType stay copyable and aggregate-initializable
+// while caching resolved TType* lock-free beside each record.
+struct CachedType {
+    static_assert(std::atomic<const TType*>::is_always_lock_free, "CachedType pointer must be lock-free");
+    std::atomic<const TType*> ptr{nullptr};
+    CachedType() = default;
+    CachedType(const CachedType&) noexcept : ptr(nullptr) {}
+    CachedType& operator=(const CachedType&) noexcept {
+        ptr.store(nullptr, std::memory_order_relaxed);
+        return *this;
+    }
+    CachedType(CachedType&&) noexcept : ptr(nullptr) {}
+    CachedType& operator=(CachedType&&) noexcept {
+        ptr.store(nullptr, std::memory_order_relaxed);
+        return *this;
+    }
+};
 struct TField {
     std::string name;
     uintptr_t type_rec = 0;
     uint32_t offset = 0;
+    mutable CachedType cached_type{};
     const TType* type() const;
 };
 struct TType {
@@ -89,6 +108,8 @@ struct TType {
     uintptr_t inner_rec = 0;
     std::vector<TField> fields;     // structs: the base chain's fields first
     std::shared_ptr<EnumInfo> en;   // enums; bitmasks: their flag enum
+    mutable CachedType cached_inner{};
+    mutable CachedType cached_resolved{};
     const TType* inner() const;     // typedef target, array / blob element, enum underlying, struct base
     const TType* resolved() const;  // through typedefs
     const TField* field(const std::string& n) const;  // exact, then ignoring case
