@@ -655,6 +655,7 @@ public static class Commands
     private static long _version;
     private static readonly Dictionary<string, Entry> ByName = new(StringComparer.OrdinalIgnoreCase);
     private static readonly List<Entry> All = new();
+    private static readonly HashSet<(string Name, string Now, string Old)> WarnedDuplicates = [];
     private static (Func<CommandSource, bool> Check, ModContext? Owner)? _adminCheck;
     private const string DoublePrefixCapability = "chat.double_prefix";
     private const long PassThroughLogCooldownMs = 5_000;
@@ -733,7 +734,6 @@ public static class Commands
     /// <param name="usage">Arguments for help, e.g. "&lt;hours&gt;".</param>
     /// <param name="description">One line for help.</param>
     /// <param name="aliases">Other names.</param>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public static CommandRegistration Register(string name, CommandHandler handler,
         CommandPermission permission = CommandPermission.Everyone, string? usage = null, string? description = null,
         params string[] aliases)
@@ -752,11 +752,11 @@ public static class Commands
         {
             UsageLines = [(primary + " " + (usage ?? "")).TrimEnd()],
         };
-        return late ? Unregistered(info) : RegisterForPlace(owner, info, handler, names, CallerPlace(handler.Method));
+        return late ? Unregistered(info) : RegisterForPlace(owner, info, handler, names, HandlerPlace(handler.Method));
     }
 
     private static CommandRegistration RegisterFor(ModContext? owner, CommandInfo info, CommandHandler handler, string[] names) =>
-        RegisterForPlace(owner, info, handler, names, CallerPlace(handler.Method));
+        RegisterForPlace(owner, info, handler, names, HandlerPlace(handler.Method));
 
     private static CommandRegistration RegisterForPlace(ModContext? owner, CommandInfo info, CommandHandler handler, string[] names, string? place) =>
         owner is { Alive: false } ? Refused("Commands.Register", owner, info, names)
@@ -792,11 +792,12 @@ public static class Commands
         ArgumentNullException.ThrowIfNull(root);
         // a live mod's call from its own thread, a timer or an await is its own (its calling code, else its flow; R6,
         // decision 3)
-        if (!ModCalls.TryCallerOrRetired("Commands.Register", out var owner, System.Reflection.Assembly.GetCallingAssembly()))
+        var calling = System.Reflection.Assembly.GetCallingAssembly();
+        if (!ModCalls.TryCallerOrRetired("Commands.Register", out var owner, calling))
             return Unregistered(new CommandInfo(root.Name, [.. root.Aliases, .. aliases ?? []], "", description ?? root.Description ?? "",
                 permission, ModCalls.OwnerName(owner)));
         if (aliases is { Length: > 0 }) root.Alias(aliases);
-        return RegisterTyped(root, permission, description, owner, "Commands.Register", CallerPlace(null));
+        return RegisterTyped(root, permission, description, owner, "Commands.Register", TreePlace(root, calling));
     }
 
     /// <summary>Registers a typed command for <paramref name="owner"/> as the calling mod resolved it. The retired instance
@@ -1004,18 +1005,21 @@ public static class Commands
         if (names.Any(n => n.StartsWith('/')) && !DoubledPrefixAvailable)
             throw ServiceCaps.Unavailable(DoublePrefixCapability);
         var owner = entry.Owner;
-        List<(string Name, Entry Replaced)>? replaced = null;
+        List<(string Name, string Now, string Old)>? warnings = null;
         // the owner's unload removes the command; a mod that went gone during the call leaves none behind
         if (!ModCalls.Register(owner, () =>
             {
                 lock (Lock)
                 {
                     CheckNamesLocked(names, owner, entry.FiledAsKilns);
+                    var now = DescribePlace(entry);
                     foreach (var n in names)
                         if (ByName.TryGetValue(n, out var mine))
                         {
                             RemoveLocked(mine);
-                            (replaced ??= []).Add((n, mine));
+                            var hit = n.ToLowerInvariant();
+                            var old = DescribePlace(mine);
+                            if (WarnedDuplicates.Add((hit, now, old))) (warnings ??= []).Add((hit, now, old));
                         }
                     AddLocked(entry);
                 }
@@ -1025,12 +1029,11 @@ public static class Commands
                     if (All.Contains(entry)) RemoveLocked(entry);
             }))
             return Unregistered(entry.Info);
-        if (replaced is not null)
+        if (warnings is not null)
         {
-            var now = DescribePlace(entry);
-            foreach (var (hit, old) in replaced)
+            foreach (var (hit, now, old) in warnings)
                 Backend.Current.Log(owner?.Owner ?? 0, LogLevel.Warn,
-                    $"kiln.chat: command '{Prefix}{hit}' registered twice: {now} replaces {DescribePlace(old)}; the later registration wins");
+                    $"kiln.chat: command '{Prefix}{hit}' registered twice: {now} replaces {old}; the later registration wins");
         }
         RegisterNode(entry.Info.PermissionNode, entry.Info.Permission, $"{Prefix}{entry.Info.Name}",
             entry.FiledAsKilns ? owner : null, entry.Info.PermissionNodeBefore);
@@ -1042,29 +1045,48 @@ public static class Commands
     private static string DescribePlace(Entry entry) =>
         entry.Place is { Length: > 0 } place ? $"{entry.Info.Owner} ({place})" : entry.Info.Owner;
 
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static string? CallerPlace(System.Reflection.MethodInfo? handler)
+    private static string? HandlerPlace(System.Reflection.MethodInfo? handler) =>
+        handler is null ? null : FormatMethod(handler);
+
+    private static string? TreePlace(LiteralNode root, System.Reflection.Assembly? calling)
     {
-        string? caller = null;
-        var self = typeof(Commands).Assembly;
-        var trace = new StackTrace(skipFrames: 1, fNeedFileInfo: false);
-        for (var i = 0; i < trace.FrameCount; i++)
+        var seen = new HashSet<CommandNode>();
+        string? firstPlace = null;
+        Type? sharedType = null;
+        var samePlace = true;
+        var sameType = true;
+
+        void Walk(CommandNode node)
         {
-            var m = trace.GetFrame(i)?.GetMethod();
-            if (m is null) continue;
-            var t = m.DeclaringType;
-            var asm = t?.Assembly ?? m.Module.Assembly;
-            if (asm == self) continue;
-            if (t?.Namespace is { } ns && (ns.StartsWith("System.Reflection", StringComparison.Ordinal) || ns.StartsWith("System.Runtime", StringComparison.Ordinal)))
-                continue;
-            caller = FormatMethod(m);
-            break;
+            if (!seen.Add(node)) return;
+            if (node.Handler?.Method is { } m)
+            {
+                var place = FormatMethod(m);
+                var type = UnwrapDeclaringType(m.DeclaringType);
+                if (firstPlace is null)
+                {
+                    firstPlace = place;
+                    sharedType = type;
+                }
+                else
+                {
+                    if (!string.Equals(firstPlace, place, StringComparison.Ordinal)) samePlace = false;
+                    if (sharedType is null || type != sharedType) sameType = false;
+                }
+            }
+            foreach (var child in node.Children) Walk(child);
         }
-        var handlerName = handler is not null && !IsCompilerGenerated(handler) ? FormatMethod(handler) : null;
-        if (caller is null) return handlerName ?? (handler is not null ? FormatMethod(handler) : null);
-        return handlerName is not null && !string.Equals(handlerName, caller, StringComparison.Ordinal)
-            ? $"{caller} -> {handlerName}"
-            : caller;
+
+        Walk(root);
+        if (firstPlace is not null)
+            return samePlace ? firstPlace : (sameType && sharedType is not null ? FormatType(sharedType) : firstPlace);
+        return calling is not null && calling != typeof(Commands).Assembly ? calling.GetName().Name : null;
+    }
+
+    private static Type? UnwrapDeclaringType(Type? type)
+    {
+        while (type is not null && type.Name.StartsWith('<')) type = type.DeclaringType;
+        return type;
     }
 
     internal static string FormatType(Type type)
@@ -1087,9 +1109,6 @@ public static class Commands
         if (UnwrapGeneratedName(name) is { } unwrapped) name = unwrapped;
         return t is not null ? $"{FormatType(t)}.{name}" : name;
     }
-
-    private static bool IsCompilerGenerated(System.Reflection.MethodBase method) =>
-        method.Name.StartsWith('<') || (method.DeclaringType is { } t && t.Name.StartsWith('<'));
 
     private static string? UnwrapGeneratedName(string name)
     {
@@ -1551,6 +1570,7 @@ public static class Commands
         lock (Lock)
         {
             foreach (var e in All.Where(e => e.Info.Owner != "kiln" || e.Owner is not null || e.Holds is not null).ToList()) RemoveLocked(e);
+            WarnedDuplicates.Clear();
             _adminCheck = null;
         }
         NativeCommands.ResetForTests();
