@@ -813,6 +813,18 @@ Every field of every registry says when an edit of it takes effect, in the schem
 | `worldLoad` | when a world loads: in place before the world's save is read | `items.maxStack` (a lower value cuts stacks in that save) |
 | `restart` | after a game restart: Kiln writes it at the start (the game reads it only then, or Kiln has no live back-end for it yet: the balance table) | the balance table |
 
+Raw game member paths (`raw` in an edit, the Advanced tier) follow their registry: in a registry whose rows are written at
+game start (`balance`, `difficulty`, `difficultyPresets`, `difficultyUi`, `fog`, `intro`, `mapMarkerLooks`, `mapZoom`,
+`movement`, `world`), raw paths are written at **game start** (`restart`, from `GameStart` only) alongside the registry's own
+fields and a change takes effect after a restart; in a registry with live rows only, they apply `now`. A raw path the
+start-time writer cannot write, or in a registry whose schema refuses raw paths (such as `limits`), is refused naming the
+registry, entry and path, never dropped.
+
+In `balance`, `difficulty`, `movement` and `world`, a written start-time raw edit that no mapped Kiln field covers is allowed
+and gets a save note in `kiln/state/registry.json` (`saves`, readable from C# via `RegistryFieldOutcome.SaveNote`) plus one
+startup log line per mod and registry: worlds or characters saved with it can keep what it allowed after the mod is removed,
+so back up saves first.
+
 A field whose read time Kiln has not traced yet ships with the more cautious value (worldLoad or restart, never now) and an
 unproven mapping (refused per entry, with a reason, until a Kiln update proves it). Fields in that state on the current build:
 no game code reads `items.fuel.burnTime`, the five `movement.slide.*` values, and `difficultyUi.durability` and
@@ -1048,7 +1060,8 @@ Every field row in `kiln/state/registry.json` (and the launcher's **Conflicts** 
 with a certainty (below). A mod reads the same for its own edits from C# with `Registries.Outcomes()` (since 0.2.0-dev.32.1):
 one `RegistryFieldOutcome` per field it wrote, with the mod whose value is in force (`Winner`, null when the game's or an older
 path's stands; `Won` when it is this mod), its own value (`Mine`), the value in force (`Applied`), the entry's name
-(`DisplayName`) and when the field applies; and one per edit the stage refused, with the reason (`Refused`). So a mod whose
+(`DisplayName`), when the field applies, and any save note from `registry.json`'s `saves` section (`SaveNote`, since 1.0.0,
+for both mapped and raw fields); and one per edit the stage refused, with the reason (`Refused`). So a mod whose
 player set a value can say why another one is in force. Read it after `Registries.Ready`, not per frame (it reads
 registry.json's body); a field past the report's row cap is not listed.
 
@@ -1529,6 +1542,9 @@ the game runs takes effect at the next start, and is safe either way (the same b
 | Stable | registry schemas, Kiln ids and fields, `Kiln.Registry` C# and data sections, typed blocks, stable registry views | survives game updates: Kiln updates the mapping; frozen by API 1.0.0 |
 | Advanced | raw reflection paths (`raw` in an edit), raw maps (`buffs.configs`: every config by the game's id, its meaning per key not proven), resource patches, GameFields/GameTypes, boot.GameData keys, advanced registry views | works while the game's names hold; checked and refused per entry, never silent corruption |
 | Native | hooks by address, raw memory, native plugins | the mod's own risk |
+
+Raw paths (`raw`) in a start-time registry are written at game start (`restart`) and compared on joins as `<registry>.raw`
+whenever that registry's fields are compared (never for `localOnly` client registries such as `mapMarkerLooks`).
 
 Every public surface with its tier, what API 1.0.0 freezes, and how to move a mod up a tier: [tiers.md](../tiers.md). The
 analyzers point old paths at the registry field that covers them (KILN124, with a fix for one-to-one data pack values) and mark

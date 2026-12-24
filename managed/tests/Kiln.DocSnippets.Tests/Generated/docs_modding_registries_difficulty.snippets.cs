@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_modding_registries_difficulty_1
 {
-#line 129 "docs/kiln/modding/registries/difficulty.md"
+#line 131 "docs/kiln/modding/registries/difficulty.md"
 [RegistryEntryPoints(RegistryEntryPoint.GameStart)]
 public sealed class WiderBounds : Mod
 {

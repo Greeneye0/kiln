@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_modding_registries_balance_1
 {
-#line 180 "docs/kiln/modding/registries/balance.md"
+#line 182 "docs/kiln/modding/registries/balance.md"
 [RegistryEntryPoints(RegistryEntryPoint.GameStart)]
 public sealed class Levels : Mod
 {

@@ -692,7 +692,7 @@ void stage(const std::vector<PackFile>& files, const std::vector<registry::Batch
     // only at the next start
     for (const auto& [ref, field] : in.result.fields) {
         const registry::RegistrySpec* rs = sc.registry(ref.registry);
-        const registry::FieldSpec* sp = rs ? rs->field(ref.field) : nullptr;
+        const registry::FieldSpec* sp = registry::is_raw_field(ref.field) ? field.raw_spec.get() : rs ? rs->field(ref.field) : nullptr;
         if (sp && sp->applies == registry::Applies::Restart) in.boot_fields[ref] = field;
     }
     in.rollback = rollback, in.left_out = left_out;  // a rolled-back start (stage.h LiveHandoff::rollback, left_out)
@@ -1589,6 +1589,177 @@ void restart_required_on_reload() {
     check(restart_rows().empty(), "restart: the start's edits again, nothing waits for a restart");
     check(registry::report_json(registry_schema(), g_last_report, {})["counts"].value("restartRequired", -1) == 0,
           "restart: counts.restartRequired is 0");
+}
+
+// A raw path of a registry read at the start: a reload changes it at the next start only, says so by the path, and reads keep
+// what the start wrote.
+void raw_restart_on_reload() {
+    world();
+    g_stage_extra = [](RegistryLive& in) {
+        in.base.raw = [](const std::string&, const std::string&, const std::string& key, std::string* why) -> std::optional<registry::RawMember> {
+            if (key != "genericweaponseed") return *why = "no such member", std::nullopt;
+            registry::RawMember m;
+            m.spec.name = key, m.spec.type = registry::FieldType::Float, m.spec.applies = registry::Applies::Restart;
+            m.value = registry::Value::number(10);
+            return m;
+        };
+    };
+    auto edit = [](int seed) {
+        return R"({"registry": {"alter": [{"registry": "balance", "select": {"id": "game:balance"}, "raw": {"genericWeaponSeed": )" +
+               std::to_string(seed) + "}}]}}";
+    };
+    g_files = {{"m/content/a.json", edit(12)}};
+    const auto only_m = files_of({{"m", "m/content/a.json"}});
+    stage(only_m);
+    apply_registry_files(only_m);
+    const registry::FieldRef ref{"balance", "game:balance", "raw:genericweaponseed"};
+    auto read = [&] {
+        const auto r = registry_live_result();
+        return r && r->fields.count(ref) ? r->fields.at(ref).result.as_double() : -1.0;
+    };
+    check(restart_rows().empty() && read() == 12, "raw reload: the start's value, nothing waits: " + std::to_string(read()));
+    g_files["m/content/a.json"] = edit(14);
+    apply_registry_files(only_m);
+    const registry::Refusal* row = restart_row("m", "genericWeaponSeed");
+    check(row && row->raw && row->registry == "balance" && row->id == "game:balance" &&
+              row->reason.find("balance[game:balance]: raw path \"genericWeaponSeed\"") != std::string::npos &&
+              row->reason.find("next start") != std::string::npos,
+          "raw reload: a changed raw value waits for a restart, named by its path: " + (row ? row->reason : "no row"));
+    check(read() == 12, "raw reload: and reads keep what the start wrote: " + std::to_string(read()));
+    g_files["m/content/a.json"] = edit(12);
+    apply_registry_files(only_m);
+    check(restart_rows().empty() && read() == 12, "raw reload: the start's edit again, nothing waits");
+    // Removing the start's raw edit queues RestartRequired; restoring it clears RestartRequired.
+    g_files["m/content/a.json"] = R"({"registry": {"alter": []}})";
+    apply_registry_files(only_m);
+    const registry::Refusal* dropped = restart_row("m", "genericWeaponSeed");
+    check(dropped && dropped->raw && dropped->registry == "balance" && dropped->id == "game:balance" &&
+              dropped->reason.find("next start") != std::string::npos && read() == 12,
+          "raw reload: removing the start's raw edit queues RestartRequired and keeps the written value: " +
+              (dropped ? dropped->reason : "no row"));
+    g_files["m/content/a.json"] = edit(12);
+    apply_registry_files(only_m);
+    check(restart_rows().empty() && read() == 12,
+          "raw reload: putting the start's raw edit back after removing it clears RestartRequired");
+    // Switching to another raw path never read at start is refused as RestartRequired naming that path.
+    g_files["m/content/a.json"] =
+        R"({"registry": {"alter": [{"registry": "balance", "select": {"id": "game:balance"}, "raw": {"otherSeed": 5}}]}})";
+    apply_registry_files(only_m);
+    const registry::Refusal* unread = restart_row("m", "otherSeed");
+    check(unread && unread->raw && unread->registry == "balance" && unread->id == "game:balance" &&
+              unread->reason.find("otherSeed") != std::string::npos &&
+              unread->reason.find("read at start") != std::string::npos && read() == 12,
+          "raw reload: an unread raw path in the same registry is refused as RestartRequired naming that path: " +
+              (unread ? unread->reason : "no row"));
+    g_files["m/content/a.json"] = edit(12);
+    apply_registry_files(only_m);
+    check(restart_rows().empty() && read() == 12, "raw reload: restoring start's raw edit after unread path clears all RestartRequired");
+}
+
+// A failed typed restart write (and a boot-adjusted succeeded one) must not come back when
+// rebuild_entry_stage or install_live_base (deferred full base) recomposes the start's inputs,
+// and installing the deferred full base after a pack reload must keep the reloaded edits (including
+// a live field that went back to the game's value) and restart refusals instead of reviving start's.
+void failed_typed_restart_stays_out_of_rebuild_and_deferred_base() {
+    world();
+    const std::string pack = R"({"registry": {"alter": [
+        {"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "maxStack", "op": 50},
+        {"registry": "balance", "select": {"id": "game:balance"}, "field": "levelCap", "op": 60},
+        {"registry": "balance", "select": {"id": "game:balance"}, "field": "skillPointsPerLevel", "op": 4}]}})";
+    g_files = {{"m/content/a.json", pack}};
+    const auto only_m = files_of({{"m", "m/content/a.json"}});
+    g_stage_extra = [](RegistryLive& in) {
+        in.base.registries["balance"].front().fields["skillPointsPerLevel"] = registry::Value::integer(2);
+        in.decoded.insert({"items.maxStack", "balance.levelCap", "balance.skillPointsPerLevel"});
+        in.partial_base = true;
+    };
+    stage(only_m);
+    const registry::FieldRef cap{"balance", "game:balance", "levelCap"};
+    const registry::FieldRef sp{"balance", "game:balance", "skillPointsPerLevel"};
+    const registry::FieldRef stack{"items", "game:material_t1_wood_logs", "maxStack"};
+    std::vector<registry::ModInput> start_mods;
+    RegistryLive in;
+    {
+        std::lock_guard lock(store_mutex());
+        in = *g.in;
+        start_mods = in.mods;
+        in.result.fields.erase(cap);
+        in.boot_fields.erase(cap);
+        in.result.fields[sp].result = registry::Value::integer(7);
+        in.boot_fields[sp] = in.result.fields[sp];
+    }
+    registry_live_install(std::move(in));
+    registry_live_world_begin();
+    apply_registry_files(only_m);
+    auto read_field = [](const char* reg, const char* id, const char* field) {
+        std::string out;
+        const KilnResult rc = registry_live_read(reg, id, field, &out);
+        return rc == KILN_OK ? out : std::string("rc=") + std::to_string(rc);
+    };
+    check(read_field("balance", "game:balance", "levelCap") == "25" &&
+              read_field("balance", "game:balance", "skillPointsPerLevel") == "7" && at<uint32_t>(WOOD_AT) == 50,
+          "initial handoff: failed levelCap reads base 25, written skillPointsPerLevel reads 7, maxStack is 50 (got " +
+              read_field("balance", "game:balance", "levelCap") + ", " +
+              read_field("balance", "game:balance", "skillPointsPerLevel") + ", " + std::to_string(at<uint32_t>(WOOD_AT)) + ")");
+    // Reload on the partial base: drop maxStack (reverts to game's 10) and raise skillPointsPerLevel (RestartRequired).
+    g_files["m/content/a.json"] = R"({"registry": {"alter": [
+        {"registry": "balance", "select": {"id": "game:balance"}, "field": "skillPointsPerLevel", "op": 9}]}})";
+    apply_registry_files(only_m);
+    check(at<uint32_t>(WOOD_AT) == 10 && restart_row("m", "skillPointsPerLevel") != nullptr,
+          "after reload: removed maxStack reverted to 10 and changed skillPointsPerLevel queued RestartRequired");
+    std::string errs;
+    // Call rebuild_entry_stage twice in a row.
+    for (int pass = 0; pass < 2; ++pass) {
+        {
+            std::lock_guard lock(store_mutex());
+            g.entry_failures[{"items", "m:missing"}] = "entry unavailable in this world";
+            rebuild_entry_stage();
+            compose_changes();
+            report(false);
+        }
+        const auto r = registry_live_result();
+        if (!r) errs += "rebuild_entry_stage pass " + std::to_string(pass) + " missing report; ";
+        else {
+            if (r->fields.count(cap)) errs += "rebuild_entry_stage pass " + std::to_string(pass) + " revived failed levelCap; ";
+            if (r->fields.count(stack)) errs += "rebuild_entry_stage pass " + std::to_string(pass) + " revived removed maxStack; ";
+            if (!r->fields.count(sp) || r->fields.at(sp).result != registry::Value::integer(7))
+                errs += "rebuild_entry_stage pass " + std::to_string(pass) + " lost written skillPointsPerLevel; ";
+        }
+        const std::string c = read_field("balance", "game:balance", "levelCap");
+        const std::string s = read_field("balance", "game:balance", "skillPointsPerLevel");
+        const std::string m = read_field("items", "game:material_t1_wood_logs", "maxStack");
+        if (c != "25" || s != "7" || m != "10")
+            errs += "rebuild_entry_stage pass " + std::to_string(pass) + " reads=(" + c + "," + s + "," + m + ") want (25,7,10); ";
+    }
+    // Now install the deferred full base whose data.result was composed from start_mods (before the reload).
+    {
+        registry::stage::LiveData data;
+        data.base = g.in->base;
+        data.ids = g.in->ids;
+        data.nums = g.in->nums;
+        data.decoded = g.in->decoded;
+        data.result = registry::compose(*g.in->schema, data.base, {}, start_mods);
+        std::lock_guard lock(store_mutex());
+        install_live_base(std::move(data));
+        report(false);
+    }
+    {
+        const auto r = registry_live_result();
+        if (!r) errs += "install_live_base missing report; ";
+        else {
+            if (r->fields.count(cap)) errs += "install_live_base revived failed levelCap; ";
+            if (r->fields.count(stack)) errs += "install_live_base revived removed maxStack from start inputs; ";
+            if (!r->fields.count(sp) || r->fields.at(sp).result != registry::Value::integer(7))
+                errs += "install_live_base lost written skillPointsPerLevel; ";
+        }
+        if (!restart_row("m", "skillPointsPerLevel")) errs += "install_live_base dropped reload RestartRequired refusal; ";
+        const std::string c = read_field("balance", "game:balance", "levelCap");
+        const std::string s = read_field("balance", "game:balance", "skillPointsPerLevel");
+        const std::string m = read_field("items", "game:material_t1_wood_logs", "maxStack");
+        if (c != "25" || s != "7" || m != "10")
+            errs += "install_live_base reads=(" + c + "," + s + "," + m + ") want (25,7,10); ";
+    }
+    check(errs.empty(), errs);
 }
 
 // compare-before-write in the report: another writer's value stays
@@ -5357,6 +5528,8 @@ int main() {
         {"refusals_and_restart_fields", refusals_and_restart_fields},
         {"hot_reload", hot_reload},
         {"restart_required_on_reload", restart_required_on_reload},
+        {"raw_restart_on_reload", raw_restart_on_reload},
+        {"failed_typed_restart_stays_out_of_rebuild_and_deferred_base", failed_typed_restart_stays_out_of_rebuild_and_deferred_base},
         {"another_writer_in_the_report", another_writer_in_the_report},
         {"runtime_writer_after_kilns_layer", runtime_writer_after_kilns_layer},
         {"runtime_writer_skipped_revert", runtime_writer_skipped_revert},

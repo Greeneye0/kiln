@@ -67,13 +67,33 @@ int main() {
 
     // ---- boot arenas under Wine
     {
-        NearMemory nm(space, Config{}, log_line);
+        int boot_warnings = 0;
+        NearMemory nm(space, Config{}, [&](int level, const std::string& s) {
+            if (level) ++boot_warnings;
+            log_line(level, s);
+        });
         nm.boot();
         CHECK(!nm.arenas().empty(), "arenas");
+        CHECK(boot_warnings == 0, "boot logs no warning (%d)", boot_warnings);
         const uintptr_t target = reinterpret_cast<uintptr_t>(&g_fail);
         const uintptr_t p = nm.alloc(target, 2112);
         CHECK(p != 0 && dist(p, target) < Config{}.reach, "a chunk near the image (%llx for %llx)", (unsigned long long)p, (unsigned long long)target);
         if (p) std::memset(reinterpret_cast<void*>(p), 0xCD, 2112);
+        // A large allocation (where game pools and resource blocks go under Wine) must land within reach of a boot
+        // arena and serve an 804,816-byte buff table without a runtime scan.
+        void* big = VirtualAlloc(nullptr, 64ull << 20, MEM_RESERVE, PAGE_NOACCESS);
+        CHECK(big != nullptr, "64 MB probe succeeds");
+        if (big) {
+            const uintptr_t big_addr = reinterpret_cast<uintptr_t>(big);
+            VirtualFree(big, 0, MEM_RELEASE);
+            const size_t arenas_before = nm.arenas().size();
+            const uintptr_t buff = nm.alloc(big_addr, 804816);
+            CHECK(buff != 0 && dist(buff, big_addr) < Config{}.reach, "804816 B near large alloc (%llx for %llx)",
+                  (unsigned long long)buff, (unsigned long long)big_addr);
+            CHECK(nm.arenas().size() == arenas_before, "served from a boot arena without adding a new one (%zu -> %zu)",
+                  arenas_before, nm.arenas().size());
+            if (buff) std::memset(reinterpret_cast<void*>(buff), 0xEF, 804816);
+        }
         std::printf("   %s\n", nm.report().c_str());
     }
 

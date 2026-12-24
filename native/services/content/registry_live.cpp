@@ -120,6 +120,8 @@ struct LiveState {
     std::map<std::string, uint64_t> hashes;  // rel -> section hash, last application
     std::map<std::string, std::pair<std::string, std::string>> section_of;  // rel -> (mod, source), last application
     bool applied = false;                     // a first application happened since the install
+    bool recomposed = false;                  // a pack reload has recomposed g.in->mods since install
+    std::set<std::string> start_raw;          // "<registry>#raw:<key>" present at install (for reload checks)
     std::unordered_map<std::string, std::string> kiln_of;  // "<registry>|<32-bit id>" -> Kiln id (from nums)
     std::unordered_map<std::string, std::string> kiln_by_guid;  // "<registry>|<guid, lower case>" -> Kiln id (from ids)
     std::vector<registry::Refusal> refused;        // this application's live refusals
@@ -5163,15 +5165,18 @@ void late_check() {
 }
 
 // Replaying GameStart can select a new fog field after a pack reload or repeat a failed boot write.
-// Only the typed rows the boot writer kept can be the base of a live layer. Raw paths are independent.
-void discard_unwritten_fog(registry::Result& stage) {
-    for (auto it = stage.fields.lower_bound({"fog", "game:fog", ""}); it != stage.fields.end() && it->first.registry == "fog";) {
-        if (registry::is_raw_field(it->first.field) || g.in->boot_fields.contains(it->first)) ++it;
-        else it = stage.fields.erase(it);
-    }
+// Only the restart rows the boot writer kept can be the base of a live layer.
+void discard_unwritten_boot(registry::Result& stage) {
+    std::erase_if(stage.fields, [](const auto& kv) {
+        const auto& [ref, fo] = kv;
+        if (!restart_field(ref, fo) || g.in->boot_fields.contains(ref)) return false;
+        if (ref.registry == "fog" || registry::is_raw_field(ref.field)) return true;
+        return std::any_of(fo.chain.begin(), fo.chain.end(),
+                           [](const ChainRow& c) { return c.kind == registry::WriterKind::Registry; });
+    });
 }
 void snapshot_stage() {
-    discard_unwritten_fog(g.in->result);
+    discard_unwritten_boot(g.in->result);
     g.stage_result = std::make_shared<const registry::Result>(g.in->result);
 }
 
@@ -5200,7 +5205,7 @@ void rebuild_entry_stage() {
     auto result = registry::compose(*g.in->schema, g.in->base, g.in->old, mods);
     result.refused.insert(result.refused.end(), world_refused.begin(), world_refused.end());
     result.refused.insert(result.refused.begin(), g.in->pre_refused.begin(), g.in->pre_refused.end());
-    discard_unwritten_fog(result);
+    discard_unwritten_boot(result);
     for (const auto& [ref, field] : g.in->boot_fields) result.fields[ref] = field;
     g.stage_result = std::make_shared<const registry::Result>(std::move(result));
     g.prepared.reset();  // built again at its first need (prepared_base)
@@ -5772,13 +5777,26 @@ void recompose(const std::vector<RegistrySection>& sections) {
                     }
                 }
                 std::erase_if(bt.edits, [&](const registry::Edit& e) {
+                    if (!e.raw.empty()) {
+                        const registry::RawWrite* missing = nullptr;
+                        for (const auto& rw : e.raw)
+                            if (!g.start_raw.count(e.registry + "#raw:" + rw.key)) { missing = &rw; break; }
+                        if (!missing) return false;
+                        registry::Refusal r;
+                        r.mod = m.id, r.source = bt.source, r.stage = bt.stage, r.n = e.n;
+                        r.registry = e.registry, r.id = e.select.id, r.field = missing->path, r.raw = true;
+                        r.reason = "RestartRequired: " + e.registry + ": raw path \"" + missing->path +
+                                   "\": the base was read at start; this edit was not applied";
+                        g.refused.push_back(std::move(r));
+                        return true;
+                    }
                     const std::string k = edit_key(e);
                     if (before.count(k) || (k.find('#') == std::string::npos && g.in->decoded.count(k))) return false;
                     // the stable token first (registry.json, the reload reply, kilnctl status, the launcher)
                     registry::Refusal r;
                     r.mod = m.id, r.source = bt.source, r.stage = bt.stage, r.n = e.n;
                     r.registry = e.registry, r.id = e.select.id;
-                    r.field = e.element.on ? e.element.list : e.raw.empty() ? registry::generic_path(e.field) : std::string();
+                    r.field = e.element.on ? e.element.list : registry::generic_path(e.field);
                     r.reason = "RestartRequired: " + k + ": the base was read at start; this edit was not applied";
                     g.refused.push_back(r);
                     return true;
@@ -5815,11 +5833,8 @@ void recompose(const std::vector<RegistrySection>& sections) {
     };
     std::set<registry::FieldRef> restart_refs;
     for (const auto* fields : {&next.fields, &g.in->result.fields})
-        for (const auto& [fr, fo] : *fields) {
-            const registry::RegistrySpec* rs = g.in->schema->registry(fr.registry);
-            const FieldSpec* sp = rs ? rs->field(fr.field) : nullptr;
-            if (sp && sp->applies == registry::Applies::Restart) restart_refs.insert(fr);
-        }
+        for (const auto& [fr, fo] : *fields)
+            if (restart_field(fr, fo)) restart_refs.insert(fr);
     for (const registry::FieldRef& fr : restart_refs) {
         const auto now = next.fields.find(fr);
         const auto& prior = fr.registry == "fog" ? g.in->boot_fields : g.in->result.fields;
@@ -5834,8 +5849,10 @@ void recompose(const std::vector<RegistrySection>& sections) {
         if (!by) continue;                     // not a reloaded section's (an old path's); kiln.log has it
         registry::Refusal r;
         r.mod = by->mod, r.source = by->source, r.stage = by->stage, r.n = by->n;
-        r.registry = fr.registry, r.id = fr.id, r.field = fr.field, r.raw = registry::is_raw_field(fr.field);
-        r.reason = "RestartRequired: " + fr.text() + " is read at game start; the reloaded value applies at the next start";
+        // a raw path is named as the mod wrote it
+        r.registry = fr.registry, r.id = fr.id, r.raw = registry::is_raw_field(fr.field), r.field = r.raw ? by->raw : fr.field;
+        r.reason = "RestartRequired: " + (r.raw ? fr.registry + "[" + fr.id + "]: raw path \"" + by->raw + "\"" : fr.text()) +
+                   " is read at game start; the reloaded value applies at the next start";
         if (std::none_of(again.begin(), again.end(), [&](const auto& x) { return x.mod == r.mod && x.source == r.source && x.n == r.n && x.reason == r.reason; }))
             again.push_back(std::move(r));
     }
@@ -5846,14 +5863,11 @@ void recompose(const std::vector<RegistrySection>& sections) {
     for (const auto& row : again)
         if (std::none_of(kept.begin(), kept.end(), [&](const auto& old) { return old.mod == row.mod && old.source == row.source && old.n == row.n && old.reason == row.reason; })) kept.push_back(row);
     next.refused.insert(next.refused.begin(), kept.begin(), kept.end());
-    std::erase_if(next.fields, [&](const auto& kv) {
-        const registry::RegistrySpec* rs = g.in->schema->registry(kv.first.registry);
-        const FieldSpec* sp = rs ? rs->field(kv.first.field) : nullptr;
-        return sp && sp->applies == registry::Applies::Restart;
-    });
+    std::erase_if(next.fields, [&](const auto& kv) { return restart_field(kv.first, kv.second); });
     for (const auto& [fr, fo] : g.in->boot_fields) next.fields[fr] = fo;
     g.in->mods = std::move(mods);
     g.in->pre_refused = std::move(kept);
+    g.recomposed = true;
     ++g.epoch;
     g.stage_result = std::make_shared<const registry::Result>(next);
     g.in->result = std::move(next);
@@ -5876,12 +5890,7 @@ void index_base() {
 }
 // Under store_mutex: install a prepared copied base.
 void install_live_base(registry::stage::LiveData&& data) {
-    // A deferred full base composes the original inputs again, before the boot writer's decisions.
-    g.in->result = std::move(data.result);
-    const auto& boot = g.in->boot_fields;
-    for (auto it = boot.lower_bound({"fog", "game:fog", ""}); it != boot.end() && it->first.registry == "fog"; ++it)
-        g.in->result.fields[it->first] = it->second;
-    snapshot_stage();
+    const bool keep_rebuilt = g.recomposed || !g.entry_failures.empty() || !g.removal_failures.empty();
     g.in->base = std::move(data.base); g.in->old = std::move(data.old);
     g.in->ids = std::move(data.ids); g.in->nums = std::move(data.nums); g.in->decoded = std::move(data.decoded);
     g.in->partial_base = false;  // the whole base now
@@ -5894,9 +5903,26 @@ void install_live_base(registry::stage::LiveData&& data) {
         if (it->batches.empty() && !it->code && it->refused.empty()) it = g.in->mods.erase(it);
         else ++it;
     }
+    if (!keep_rebuilt) {
+        // A deferred full base composes the original inputs again, before the boot writer's decisions.
+        g.in->result = std::move(data.result);
+        for (const auto& [ref, fo] : g.in->boot_fields) g.in->result.fields[ref] = fo;
+        snapshot_stage();
+    }
     // G6: the older front-ends' definitions, now that the whole base is here; live changes compose over the result with them
     if (g.in->front_end_gen) g.front_end_gen = g.in->front_end_gen();
-    if (g.in->adopt && g.in->adopt(g.in.get())) snapshot_stage();
+    const bool adopted = g.in->adopt && g.in->adopt(g.in.get());
+    if (!g.entry_failures.empty() || !g.removal_failures.empty() || (g.recomposed && !adopted)) {
+        // Recompose the current reloaded or failure-pruned inputs over the full base instead of overwriting them with
+        // start's data.result; keeps g.in->pre_refused, boot_fields, and live changes intact.
+        rebuild_entry_stage();
+        compose_changes();
+    } else if (adopted) {
+        snapshot_stage();
+        if (!g.changes.empty()) compose_changes();
+    } else if (!g.changes.empty()) {
+        compose_changes();
+    }
     index_base();
     ++g.epoch, ++g.bind_epoch;
 }
@@ -6032,6 +6058,8 @@ void registry_live_install(RegistryLive in) {
     std::lock_guard lock(store_mutex());
     if (g.world) fog_disarm();
     g.in = std::make_shared<RegistryLive>(std::move(in));
+    if (!g.in->schema) g.in->schema = std::make_shared<const registry::Schema>(registry_schema());
+    if (!g.in->regmap) g.in->regmap = std::make_shared<const rmap::RegMap>();
     ++g.epoch, ++g.bind_epoch;
     snapshot_stage();
     g.entry_catalog = g.stage_result->definitions;
@@ -6044,11 +6072,17 @@ void registry_live_install(RegistryLive in) {
     g.changes.clear(); g.dead.clear(); g.world = 0; g.world_kind = KILN_WORLD_KINDS; g.front_end_gen = 0;
     { std::lock_guard retiring(g_retiring_mu); g_retiring.clear(); }
 
-    if (!g.in->schema) g.in->schema = std::make_shared<const registry::Schema>(registry_schema());
-    if (!g.in->regmap) g.in->regmap = std::make_shared<const rmap::RegMap>();
     index_base();
     g.hashes.clear();
     g.applied = false;
+    g.recomposed = false;
+    g.start_raw.clear();
+    for (const auto& m : g.in->mods)
+        for (const auto& bt : m.batches)
+            for (const auto& e : bt.edits)
+                for (const auto& rw : e.raw) g.start_raw.insert(e.registry + "#raw:" + rw.key);
+    for (const auto& [fr, fo] : g.in->boot_fields)
+        if (registry::is_raw_field(fr.field)) g.start_raw.insert(fr.registry + "#" + fr.field);
     old_reported = std::move(g.reported);
     old_pending = std::move(g.pending);
     g.have_report = false;

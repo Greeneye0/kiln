@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_modding_registries_world_1
 {
-#line 68 "docs/kiln/modding/registries/world.md"
+#line 70 "docs/kiln/modding/registries/world.md"
 [RegistryEntryPoints(RegistryEntryPoint.GameStart)]
 public sealed class BuildAnywhere : Mod
 {

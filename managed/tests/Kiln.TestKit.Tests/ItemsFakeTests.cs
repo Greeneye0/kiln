@@ -101,6 +101,57 @@ public sealed class ItemsFakeTests
         Assert.Equal(ItemsStatus.UnknownItem, kiln.Run(() => Items.Give(chest, "Nope", 1)).Result.Status);  // by name: Kiln.Items' own lookup
     }
 
+    // GitHub #416: Items.ReplaceStack in the kit, as kiln.items runs it: the slot as read, checked again when it runs, the
+    // whole stack out and the new item in, in one transaction: in that slot first, then in empty slots, never on another
+    // stack, all or nothing
+    [Fact]
+    public void AStackIsReplacedWholeInOneTransactionAsKilnItemsDoes()
+    {
+        var (kiln, ada) = Start();
+        using var _ = kiln;
+        var twigs = kiln.Items.IdOf("Material_T1_Twigs");
+        var rot = kiln.Items.AddItem("Food_Rotten", 5, ItemCategory.Consumables);
+        Assert.True(kiln.Run(() => Items.StackReplacesAvailable));
+        var chest = kiln.Entities.Create(new WorldPosition(2, 0, 0));
+        var inv = kiln.Items.AddContainer(chest);
+        inv.Put(twigs, 12);
+        inv.Put(rot, 3);
+        InventorySlot First(EntityId owner) => kiln.Run(() => Items.Read(owner))!.Slots[0];
+        var spoiled = kiln.Run(() => Items.ReplaceStack(chest, First(chest), rot, 12));
+        kiln.Step();
+        Assert.Equal((ItemsStatus.Done, 12, 3), (spoiled.Result.Status, spoiled.Result.Done, spoiled.Result.Changes.Count));
+        Assert.Equal([(rot, 5), (rot, 3), (rot, 5), (rot, 2)], inv.Slots.Where(s => !s.IsEmpty).Select(s => (s.Item, s.Count)));
+        Assert.Equal(0, inv.Count(twigs));
+        Assert.Equal((false, ItemsStatus.Done, 12), (kiln.Items.Calls[^1].IsTake, kiln.Items.Calls[^1].Status, kiln.Items.Calls[^1].Done));
+
+        // the stack changed between the read and the step (one more twig): SlotChanged, nothing changes
+        ada.Inventory.Put(twigs, 10);
+        var read = First(ada.Entity);
+        ada.Inventory.Put(twigs, 1);
+        var changed = kiln.Run(() => Items.ReplaceStack(ada.Entity, read, rot, 5));
+        kiln.Step();
+        Assert.Equal(ItemsStatus.SlotChanged, changed.Result.Status);
+        Assert.Equal((11, 0), (ada.Inventory.Count(twigs), ada.Inventory.Count(rot)));
+        // a dry run says it would work and changes nothing
+        var dry = kiln.Run(() => Items.ReplaceStack(ada.Entity, First(ada.Entity), rot, 5, options: GiveOptions.DryRun));
+        kiln.Step();
+        Assert.Equal((ItemsStatus.Done, true), (dry.Result.Status, dry.Result.DryRun));
+        Assert.Equal((11, 0), (ada.Inventory.Count(twigs), ada.Inventory.Count(rot)));
+
+        // no room for the new count: NoRoom, the old stack stays in its slot
+        var full = kiln.Entities.Create(new WorldPosition(4, 0, 0));
+        var crate = kiln.Items.AddContainer(full);
+        crate.Put(twigs, 400);
+        var noRoom = kiln.Run(() => Items.ReplaceStack(full, First(full), rot, 10));
+        kiln.Step();
+        Assert.Equal(ItemsStatus.NoRoom, noRoom.Result.Status);
+        Assert.Equal((400, 50, 0), (crate.Count(twigs), crate.Slots[0].Count, crate.Count(rot)));
+        var fits = kiln.Run(() => Items.ReplaceStack(full, First(full), rot, 5));
+        kiln.Step();
+        Assert.Equal(ItemsStatus.Done, fits.Result.Status);
+        Assert.Equal((350, rot, 5), (crate.Count(twigs), crate.Slots[0].Item, crate.Slots[0].Count));
+    }
+
     [Fact]
     public void ContainersAreFoundReadAndFilledByTheTest()
     {
@@ -167,6 +218,11 @@ public sealed class ItemsFakeTests
         Assert.Equal(Unsafe.SizeOf<ItemsAbi.ItemInfo>(), Mirror.Size(native, "ItemInfo"));
         Assert.Equal(Unsafe.SizeOf<ItemsAbi.Status>(), Mirror.Size(native, "Status"));
         Assert.Equal(Unsafe.SizeOf<ItemsAbi.Table>(), Mirror.Size(native, "Table"));
+        // 1.0 (GitHub #416): KilnItemsStackReplaceRequest (72) and KilnItemsStatus2 (216), the flag and its status bit
+        Assert.Equal((72, 216), (Unsafe.SizeOf<ItemsAbi.StackReplaceRequest>(), Unsafe.SizeOf<ItemsAbi.Status2>()));
+        Assert.Equal(Unsafe.SizeOf<ItemsAbi.StackReplaceRequest>(), Mirror.Size(native, "StackReplaceRequest"));
+        Assert.Equal(Unsafe.SizeOf<ItemsAbi.Status2>(), Mirror.Size(native, "Status2"));
+        Assert.Equal((0x20000u, 0x100u), (ItemsAbi.ReplaceStack, ItemsAbi.HasReplaceStack));
     }
 
     [Fact]

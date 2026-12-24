@@ -56,23 +56,95 @@ void NearMemory::boot() {
     // 2. Above 4 GB, from the front of what the system hands out now. The game's data goes there in the order it
     // allocates it, so arenas spread over that range, each reserved before anything else can take the place, leave
     // every address of it with one in reach.
+    // Under stock Wine 9.0 (and upstream Wine builds that keep the 31 MB top reserved area), small allocations land
+    // inside 0x7FFFFE000000..0x7FFFFFFF0000 while larger blocks fall through to Linux mmap (top-down by default, or
+    // bottom-up under legacy_va_layout=1). Probe large sizes so the ladder follows where big allocations actually go
+    // without disturbing bottom-up allocators (Windows, Proton / GE-Proton Wine 11.0, Wine master).
     const uintptr_t gran = lim_.granularity;
+    const uintptr_t floor = align_up(cfg_.ladder_floor, gran);
     const uintptr_t first = space_.front(gran);
-    const uintptr_t from = std::max(align_up(first, gran), align_up(cfg_.ladder_floor, gran));
-    const uintptr_t gap = first_gap(from, cfg_.ladder_gap);  // something big below (the runtime's reservations) pushes the game's data past it
-    const uintptr_t start = gap ? gap : from;
+    uintptr_t anchor = first;
+    uintptr_t anchor_end = 0;
+    uintptr_t p1 = 0;
+    uintptr_t p3_sz = 0;
+    bool downward = false;
+    if (lim_.highest >= floor && cfg_.ladder_probe >= gran) {
+        const uintptr_t p1_sz = align_up(cfg_.ladder_probe, gran);
+        if (p1_sz && p1_sz <= (~uintptr_t(0) >> 2)) {
+            const uintptr_t p2_sz = p1_sz * 2;
+            p3_sz = p2_sz * 2;
+            p1 = space_.front(p1_sz);
+            const uintptr_t p2 = space_.front(p2_sz);
+            if (p1 && p2 && p2 < p1 && p2 >= floor) {
+                const uintptr_t p3 = space_.front(p3_sz);
+                if (p3 && p3 < p2 && p3 >= floor) {
+                    downward = true;
+                    anchor = p3;
+                    anchor_end = p3 + p3_sz;
+                } else if (!p3 && p1 + p1_sz == p2 + p2_sz) {
+                    downward = true;
+                    anchor = p2;
+                    anchor_end = p2 + p2_sz;
+                } else if (p2 < first) {
+                    anchor = p2;
+                }
+            } else if (p1 && p1 < first && p1 >= floor) {
+                anchor = p1;
+            }
+        }
+    }
+
+    uintptr_t start = 0;
+    if (downward) {
+        const uintptr_t gap_sz = align_up(cfg_.ladder_gap, gran);
+        const uintptr_t big = gap_sz > p3_sz ? space_.front(gap_sz) : 0;
+        const uintptr_t ceiling = (big && big >= floor && big + gap_sz > big && big + gap_sz <= anchor_end)
+                                      ? big + gap_sz
+                                      : anchor_end;
+        if (ceiling >= floor + cfg_.ladder_size) {
+            start = align_down(ceiling - cfg_.ladder_size, gran);
+            if (start > lim_.highest) start = align_down(lim_.highest, gran);
+        } else {
+            start = align_down(anchor, gran);
+        }
+    } else {
+        if (anchor != first && cfg_.ladder_gap > cfg_.ladder_probe) {
+            const uintptr_t big = space_.front(align_up(cfg_.ladder_gap, gran));
+            if (big && big >= floor && (!first || big < first)) anchor = big;
+        }
+        const uintptr_t from = std::max(align_up(anchor, gran), floor);
+        const uintptr_t gap = first_gap(from, cfg_.ladder_gap);  // something big below (the runtime's reservations) pushes the game's data past it
+        start = gap ? gap : from;
+    }
+
     std::string where;
     size_t made = 0;
     const size_t ladder_begin = arenas_.size();
     std::vector<uintptr_t> missed;
     for (uintptr_t i = 0; i * cfg_.ladder_stride <= cfg_.ladder_span; ++i) {
-        const uintptr_t at = start + i * cfg_.ladder_stride;
-        if (at < start || at > lim_.highest || cfg_.ladder_size > lim_.highest - at) break;
+        const uintptr_t step = i * cfg_.ladder_stride;
+        uintptr_t at = 0;
+        if (downward) {
+            if (start < floor || step > start - floor) break;
+            at = start - step;
+        } else {
+            at = start + step;
+            if (at < start) break;
+        }
+        if (at > lim_.highest || !cfg_.ladder_size || cfg_.ladder_size - 1 > lim_.highest - at) break;
         const size_t before = made;
-        // taken already (the system's own allocation, a module): the next free spot, a little further up
+        // taken already (the system's own allocation, a module): the next free spot, a little further along
         for (uintptr_t k = 0; k < 4; ++k) {
-            const uintptr_t try_at = at + k * cfg_.ladder_size;
-            if (try_at < at || try_at > lim_.highest || cfg_.ladder_size > lim_.highest - try_at) break;
+            const uintptr_t shift = k * cfg_.ladder_size;
+            uintptr_t try_at = 0;
+            if (downward) {
+                if (shift > at - floor) break;
+                try_at = at - shift;
+            } else {
+                try_at = at + shift;
+                if (try_at < at) break;
+            }
+            if (try_at > lim_.highest || cfg_.ladder_size - 1 > lim_.highest - try_at) break;
             if (const uintptr_t p = space_.reserve(try_at, cfg_.ladder_size)) {
                 arenas_.push_back(Arena{p, cfg_.ladder_size, 0});
                 where += (where.empty() ? "" : ", ") + hex(p);
@@ -82,10 +154,19 @@ void NearMemory::boot() {
         }
         if (made == before) missed.push_back(at);
     }
-    if (!made) note(0, "near memory: no room for the arenas above 4 GB (from " + hex(start) + ")");
-    else
-        note(0, "near memory: " + num(made) + " arena(s) of " + num(cfg_.ladder_size >> 20) + " MB set aside above 4 GB, from " + hex(start) + " (the system's next allocation would go to " +
-                    hex(first) + "): " + where);
+    if (made) {
+        if (downward)
+            note(0, "near memory: " + num(made) + " arena(s) of " + num(cfg_.ladder_size >> 20) + " MB set aside above 4 GB, downward from " + hex(start) +
+                        " (large allocations start at " + hex(anchor) + ", small at " + hex(first) + "): " + where);
+        else if (anchor != first)
+            note(0, "near memory: " + num(made) + " arena(s) of " + num(cfg_.ladder_size >> 20) + " MB set aside above 4 GB, from " + hex(start) +
+                        " (large allocations start at " + hex(anchor) + ", small at " + hex(first) + "): " + where);
+        else
+            note(0, "near memory: " + num(made) + " arena(s) of " + num(cfg_.ladder_size >> 20) + " MB set aside above 4 GB, from " + hex(start) +
+                        " (the system's next allocation would go to " + hex(first) + "): " + where);
+    } else if (lim_.highest < floor) {
+        note(0, "near memory: no room for the arenas above 4 GB (from " + hex(start) + ")");
+    }
 
     // 3. Keep the main ladder's placement, then cover gaps below the first high arena and at any missed rung before
     // the game fills the holes. Reserve address space only (no committed pages). Prefer 2-16 MiB and fall back to
@@ -114,21 +195,29 @@ void NearMemory::boot() {
         place_spare(align_down(lo + (hi - lo) / 2, gran), cfg_.near_reach);
     };
 
-    const uintptr_t first_high = made ? arenas_[ladder_begin].base : start;
-    if (first_high <= lim_.highest && first_high > cfg_.ladder_stride + lim_.lowest) {
-        if (!has_low || (first_high > low_base && first_high - low_base >= max_gap)) {
-            const uintptr_t target = has_low && first_high - low_base < 2 * max_gap
-                                         ? align_down(low_base + (first_high - low_base) / 2, gran)
-                                         : first_high - cfg_.ladder_stride;
-            if (const uintptr_t p = place_spare(target, cfg_.near_reach)) {
-                if (p < first_high && first_high - p >= max_gap) bridge_pair(p, first_high);
-                if (has_low && p > low_base && p - low_base >= max_gap && first_high - low_base < 2 * max_gap)
-                    bridge_pair(low_base, p);
-            } else if (first_high > cfg_.near_reach + lim_.lowest) {
-                const uintptr_t half = cfg_.near_reach / 2;
-                const uintptr_t upper = target + cfg_.near_reach + half;
-                if (upper > target && upper < first_high) place_spare(upper, half);
+    if (made && !downward) {
+        const uintptr_t first_high = arenas_[ladder_begin].base;
+        if (first_high <= lim_.highest && first_high > cfg_.ladder_stride + lim_.lowest) {
+            if (!has_low || (first_high > low_base && first_high - low_base >= max_gap)) {
+                const uintptr_t target = has_low && first_high - low_base < 2 * max_gap
+                                             ? align_down(low_base + (first_high - low_base) / 2, gran)
+                                             : first_high - cfg_.ladder_stride;
+                if (const uintptr_t p = place_spare(target, cfg_.near_reach)) {
+                    if (p < first_high && first_high - p >= max_gap) bridge_pair(p, first_high);
+                    if (has_low && p > low_base && p - low_base >= max_gap && first_high - low_base < 2 * max_gap)
+                        bridge_pair(low_base, p);
+                } else if (first_high > cfg_.near_reach + lim_.lowest) {
+                    const uintptr_t half = cfg_.near_reach / 2;
+                    const uintptr_t upper = target + cfg_.near_reach + half;
+                    if (upper > target && upper < first_high) place_spare(upper, half);
+                }
             }
+        }
+    } else if (made && downward) {
+        const uintptr_t highest_rung = arenas_[ladder_begin].base;
+        if (p1 && p1 > highest_rung && p1 - highest_rung >= cfg_.reach - std::min(cfg_.reach, cfg_.ladder_size) &&
+            highest_rung <= lim_.highest && lim_.highest - highest_rung >= cfg_.ladder_stride) {
+            place_spare(highest_rung + cfg_.ladder_stride, cfg_.near_reach);
         }
     }
     const size_t ladder_end = ladder_begin + made;
@@ -148,6 +237,10 @@ void NearMemory::boot() {
             if (at > span + lim_.lowest) place_spare(at - span, half);
             if (at <= lim_.highest && lim_.highest - at >= span) place_spare(at + span, half);
         }
+    }
+    if (lim_.highest >= floor && arenas_.size() == ladder_begin) {
+        note(1, "near memory: could not place any arena above 4 GB (tried from " + hex(start) + "; small allocations at " + hex(first) +
+                    (anchor && anchor != first ? ", large at " + hex(anchor) : "") + "): mods may run out of near memory");
     }
 }
 
@@ -174,16 +267,34 @@ uintptr_t NearMemory::take(Chunk& c, size_t n) {
     return p;
 }
 
-// A new chunk from the nearest arena that has the room and whose chunk is in reach.
-bool NearMemory::from_arena(uintptr_t target, size_t n, uintptr_t window, uintptr_t* at, uintptr_t* size, bool* commit_failed) {
+// Room kept back in an arena for requests larger than a chunk (e.g. the 832 KB buff mirror and lengthened lists) so
+// small requests use 64 KB scraps or earlier chunks instead of starving big allocations.
+uintptr_t NearMemory::large_reserve_of(uintptr_t arena_size) const {
     const uintptr_t gran = lim_.granularity;
-    const uintptr_t wanted = std::max<uintptr_t>(cfg_.chunk, align_up(n, gran));
+    const uintptr_t base = align_down(std::min(cfg_.large_reserve, 4 * cfg_.chunk), gran);
+    if (!base || arena_size < base) return 0;
+    if (arena_size >= 32 * (1ull << 20) && arena_size >= 4 * base + cfg_.chunk) return 4 * base;
+    if (arena_size >= 8 * (1ull << 20) && arena_size >= 2 * base + cfg_.chunk) return 2 * base;
+    if (arena_size >= base + cfg_.chunk) return base;
+    const uintptr_t small = align_down(std::min(arena_size / 8, cfg_.chunk), gran);
+    return arena_size > small ? align_down(arena_size - small, gran) : 0;
+}
+
+// A new chunk from the nearest arena that has the room and whose chunk is in reach. Unless `allow_reserved` is set
+// (last resort when nothing else in reach can serve), keeps `large_reserve_of` back for requests larger than a chunk.
+bool NearMemory::from_arena(uintptr_t target, size_t n, uintptr_t window, bool allow_reserved, uintptr_t* at, uintptr_t* size, bool* commit_failed) {
+    const uintptr_t gran = lim_.granularity;
+    const uintptr_t need = align_up(n, gran);
+    const uintptr_t wanted = std::max<uintptr_t>(cfg_.chunk, need);
+    const bool large = need > cfg_.chunk;
     Arena* best = nullptr;
     uintptr_t best_d = 0, best_size = 0;
     for (Arena& a : arenas_) {
         const uintptr_t room = a.size - a.used;
-        if (room < n) continue;
-        const uintptr_t sz = std::min(wanted, room);
+        const uintptr_t keep = (large || allow_reserved || room <= cfg_.chunk) ? 0 : large_reserve_of(a.size);
+        const uintptr_t usable = room > keep ? room - keep : 0;
+        if (usable < n) continue;
+        const uintptr_t sz = std::min(wanted, usable);
         const uintptr_t from = a.base + a.used;
         const uintptr_t d = std::max(dist(from, target), dist(from + sz, target));
         if (d < window && (!best || d < best_d)) {
@@ -351,13 +462,17 @@ bool NearMemory::new_arena(uintptr_t target, uintptr_t need, uintptr_t window, b
     // is the neighbourhood's.
     const uintptr_t bucket = target >> 26;
     const uint64_t now = space_.now_us();
-    scan_cached_ = false;
+    scan_reported_ = false;
     for (const Refusal& r : refusals_)
-        if (r.bucket == bucket && r.window == window && need >= r.need && now - r.at_us < cfg_.refusal_us) {
-            ++refused_total_;
-            scan_ = r.scan;
-            scan_cached_ = true;
-            return false;
+        if (r.bucket == bucket && r.window == window && now - r.at_us < cfg_.refusal_us) {
+            const bool whole = (r.scan.up.stop == Side::Edge || r.scan.up.stop == Side::Limit) &&
+                               (r.scan.down.stop == Side::Edge || r.scan.down.stop == Side::Limit) && r.scan.refused == 0;
+            if (need >= r.need || (whole && r.scan.largest < need)) {
+                ++refused_total_;
+                scan_ = r.scan;
+                scan_reported_ = r.reported;
+                return false;
+            }
         }
     uintptr_t at = 0, len = 0;
     ++scans_;
@@ -371,7 +486,7 @@ bool NearMemory::new_arena(uintptr_t target, uintptr_t need, uintptr_t window, b
                                    [&](const Refusal& r) { return now - r.at_us >= cfg_.refusal_us || (r.bucket == bucket && r.window == window); }),
                     refusals_.end());
     if (refusals_.size() >= 64) refusals_.erase(refusals_.begin());
-    refusals_.push_back(Refusal{bucket, need, window, now, scan_});
+    refusals_.push_back(Refusal{bucket, need, window, now, scan_, false});
     return false;
 }
 
@@ -395,11 +510,14 @@ uintptr_t NearMemory::alloc(uintptr_t target, size_t n) {
     const uintptr_t need = align_up(n, lim_.granularity);
     uintptr_t base = 0, size = 0;
     bool commit_failed = false;
-    bool found = from_arena(target, n, window, &base, &size, &commit_failed);
+    bool found = from_arena(target, n, window, false, &base, &size, &commit_failed);
     bool scanned = false;
     if (!found && !commit_failed) {
         scanned = true;
-        if (new_arena(target, need, window, nearest != nullptr)) found = from_arena(target, n, window, &base, &size, &commit_failed);
+        if (new_arena(target, need, window, nearest != nullptr)) {
+            found = from_arena(target, n, window, false, &base, &size, &commit_failed);
+            if (!found && !commit_failed) found = from_arena(target, n, window, true, &base, &size, &commit_failed);
+        }
     }
     if (found) {
         chunks_.push_back(Chunk{base, n, size});
@@ -407,9 +525,21 @@ uintptr_t NearMemory::alloc(uintptr_t target, size_t n) {
         return base;
     }
     if (nearest) return take(*nearest, n);
+    // Last resort: nothing unreserved, no free hole in the window, and no farther chunk could serve. Take from an
+    // arena's kept large-block room rather than fail a small request.
+    if (!commit_failed && from_arena(target, n, cfg_.reach, true, &base, &size, &commit_failed)) {
+        chunks_.push_back(Chunk{base, n, size});
+        note(0, "near memory: chunk " + num(chunks_.size()) + " at " + hex(base) + ", " + num(size / 1024) + " KB, for target " + hex(target));
+        return base;
+    }
     // Nothing: say what was seen, once for a neighbourhood (the caller's own line names each definition that goes without).
     if (!scanned) note(1, failure_text(target, n, window, nullptr, commit_failed));
-    else if (!scan_cached_) note(1, failure_text(target, n, window, &scan_, commit_failed));
+    else if (!scan_reported_) {
+        note(1, failure_text(target, n, window, &scan_, commit_failed));
+        const uintptr_t bucket = target >> 26;
+        for (Refusal& r : refusals_)
+            if (r.bucket == bucket && r.window == window) r.reported = true;
+    }
     return 0;
 }
 

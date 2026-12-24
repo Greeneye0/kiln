@@ -146,6 +146,7 @@ pub mod profile;
 pub mod notices;
 pub mod quick;
 pub mod give_way;
+#[cfg(feature = "cooktools")]
 pub mod cook_ahead;
 pub mod kept;
 pub mod replaced;

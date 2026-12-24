@@ -6639,6 +6639,16 @@
           },
           "size": 24
         },
+        "KilnItemsStackReplaceRequest": {
+          "align": 8,
+          "fields": {
+            "ex": 0,
+            "old_count": 60,
+            "old_item": 56,
+            "reserved": 64
+          },
+          "size": 72
+        },
         "KilnItemsStatus": {
           "align": 8,
           "fields": {
@@ -6899,7 +6909,7 @@
           "size": 40
         }
       },
-      "sha256": "ddc9687a26f608362c8d90ea3b1ff86d76c04ffa9b418379a4873e2d5101a263"
+      "sha256": "e0dea85902f01435ee75f22d77dac40445a2ec9b3f86fbb0425a9c621e6fce45"
     },
     "native/core/abi/services/kiln_items_client.h": {
       "function_macros": [],
@@ -17429,7 +17439,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "a35d9018a625b00eef44eb465dc02f632f10b4b60e995da335e868bd73b4d161",
+    "src/layout.rs": "e6ee3c7b7113ef2a80bedaee019d7a873af83519c2c18fcd462f215b7d4b39a4",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17483,7 +17493,7 @@
     "src/services/kiln_grapple.rs": "9130b9234fad4919cbd69e24d6d3e95a31169d3a45b13746a6b12dad574a43b1",
     "src/services/kiln_hooks.rs": "e753bb3c895c620ba747dfd33fe44b666ad763d160f356cbc9ea696e2cb3634d",
     "src/services/kiln_item_costs.rs": "5fa10857366b149d6a3970d60a423518f3b4f060733883a01db12ba41f6cdc1b",
-    "src/services/kiln_items.rs": "e72ed58c46d5d2414be4790ca2fae2918368f62198f676b929141d63a79012f3",
+    "src/services/kiln_items.rs": "90754d0aa168b39a0728370f8d462c11529b1af0aec35f34011d24425bf1b49b",
     "src/services/kiln_items_client.rs": "c28d79e9071beb189f1f7fff31c1f15270526a1f75634af051b3bc50bd278506",
     "src/services/kiln_items_inventory_kinds.rs": "8527dd431495bac7067076e59756f8ca82c3113c07e79603247356dee89c3fe2",
     "src/services/kiln_items_layout.rs": "ec39506e3f843130b152fc0f7546366cba5c65eba03965147b6200570f911d1a",

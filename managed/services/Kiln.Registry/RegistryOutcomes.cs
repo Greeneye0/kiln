@@ -61,6 +61,10 @@ public sealed class RegistryFieldOutcome
     /// <c>Unproven: ...</c>, <c>RestartRequired: ...</c>); null for a field it wrote.</summary>
     public string? Refused { get; internal init; }
 
+    /// <summary>What this field's edit can do to existing saves (<c>registry.json</c>'s <c>saves</c> note, for both mapped
+    /// and raw fields); null when the edit carries no save note or the report has no <c>saves</c> section. Since 1.0.0.</summary>
+    public string? SaveNote { get; internal init; }
+
     /// <inheritdoc/>
     public override string ToString() =>
         Refused is not null ? $"{DisplayName} {Field}: refused ({Refused})" : $"{DisplayName} {Field}: {(Won ? "won" : "won by " + (Winner ?? "the game"))}";
@@ -163,6 +167,20 @@ internal static unsafe class RegistryReport
             var name = string.IsNullOrEmpty(id) ? "" : RegistryDisplayNames.Of(registry, id).Name;
             return string.IsNullOrEmpty(name) ? DisplayNames.FromKilnName(registry) : name;
         }
+        var saveNotes = new Dictionary<(string Registry, string Id, string Field), string>();
+        foreach (var row in doc["saves"] as JsonArray ?? [])
+        {
+            if (row is not JsonObject s) continue;
+            var reg = Text(s["registry"]);
+            var id = Text(s["id"]);
+            var full = Text(s["field"]);
+            var text = Text(s["text"]);
+            if (string.IsNullOrEmpty(reg) || string.IsNullOrEmpty(id) || string.IsNullOrEmpty(full) || string.IsNullOrEmpty(text)) continue;
+            var prefix = reg + "[" + id + "].";
+            var field = full.StartsWith(prefix, StringComparison.Ordinal) ? full[prefix.Length..] : full;
+            if (field.StartsWith("raw:", StringComparison.Ordinal)) field = field[4..];
+            saveNotes.TryAdd((reg, id, field.ToLowerInvariant()), text);
+        }
         var outcomes = new List<RegistryFieldOutcome>();
         foreach (var row in doc["fields"] as JsonArray ?? [])
         {
@@ -171,14 +189,18 @@ internal static unsafe class RegistryReport
             var mine = writers.LastOrDefault(w => Text(w["mod"]) == mod);
             if (mine is null) continue;
             var id = Text(r["id"]);
+            var field = Text(r["field"]);
             // the winner is the writer whose row decided the result last (its "who", else its mod); its mod is the winner
             var winner = Text(r["winner"]);
             var by = winner is null ? null : writers.LastOrDefault(w => (Text(w["who"]) ?? Text(w["mod"])) == winner);
             var winnerMod = by is not null ? Text(by["mod"]) : winner?.Split('/')[0];
-            outcomes.Add(new RegistryFieldOutcome(registry, IdOf(id), Text(r["field"]), Name(registry, id))
+            string? saveNote = null;
+            if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(field))
+                saveNotes.TryGetValue((registry, id, field.ToLowerInvariant()), out saveNote);
+            outcomes.Add(new RegistryFieldOutcome(registry, IdOf(id), field, Name(registry, id))
             {
                 Winner = winnerMod, Won = winnerMod == mod, Mine = mine["value"]?.DeepClone(), Applied = r["result"]?.DeepClone(),
-                Applies = AppliesOf(Text(r["applies"])),
+                Applies = AppliesOf(Text(r["applies"])), SaveNote = saveNote,
             });
         }
         foreach (var row in doc["refused"] as JsonArray ?? [])

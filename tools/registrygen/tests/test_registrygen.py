@@ -1956,6 +1956,50 @@ class Aliases(unittest.TestCase):
         finally:
             t.close()
 
+    def test_raw_at_start_doc_line_follows_boot_backend_not_restart_applies(self):
+        t = Tree()
+        try:
+            rg.update_lock(t.root)
+            lock = t.lock()
+            regmap_dir = t.root / "regmap" / "common"
+            regmap_dir.mkdir(parents=True, exist_ok=True)
+            # Restart field with backend none (like recipes.station): raw paths are not marked written at game start.
+            s = copy.deepcopy(MINI)
+            s["raw"] = "allowed"
+            s["fields"]["size"]["applies"] = "restart"
+            t.write(s)
+            (regmap_dir / "things.json").write_text(json.dumps({"registry": "things", "rows": {"size": {"backend": "none"}}}))
+            doc = rg.render_doc(rg.load(t.root), lock, rg.load(t.root).registries["things"])
+            self.assertIn("- Raw game paths in edits (the Advanced tier): allowed.\n", doc)
+            # Boot backend with raw allowed: raw paths are written at game start and need a restart.
+            (regmap_dir / "things.json").write_text(json.dumps({"registry": "things", "rows": {"size": {"backend": "boot"}}}))
+            model = rg.load(t.root)
+            doc = rg.render_doc(model, lock, model.registries["things"])
+            self.assertIn(
+                "- Raw game paths in edits (the Advanced tier): allowed "
+                "(written at game start; changes take effect after a restart, from GameStart only).\n",
+                doc,
+            )
+            # Raw refused with boot backend: stays plain refused.
+            s["raw"] = "refused"
+            t.write(s)
+            model = rg.load(t.root)
+            doc = rg.render_doc(model, lock, model.registries["things"])
+            self.assertIn("- Raw game paths in edits (the Advanced tier): refused.\n", doc)
+        finally:
+            t.close()
+
+    def test_raw_start_save_note_doc_paragraph_on_four_registries_only(self):
+        model = rg.load(REPO)
+        lock = rg.read_lock(REPO)
+        for name in ("balance", "difficulty", "movement", "world"):
+            doc = rg.render_doc(model, lock, model.registries[name])
+            self.assertIn("RegistryFieldOutcome.SaveNote", doc, name)
+            self.assertIn("back up saves first", doc, name)
+        for name in ("fog", "mapMarkerLooks", "mapZoom", "intro", "difficultyUi", "difficultyPresets", "items"):
+            doc = rg.render_doc(model, lock, model.registries[name])
+            self.assertNotIn("RegistryFieldOutcome.SaveNote", doc, name)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
