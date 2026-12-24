@@ -522,14 +522,22 @@ class ModelCacheTests(Base):
 
     def test_default_dir_handles_windows_and_linux_edge_cases(self):
         clean_env = {k: v for k, v in os.environ.items() if k not in ("KILN_MODEL_CACHE", "KILN_DATA_DIR", "KILN_OUT", "XDG_CACHE_HOME", "LOCALAPPDATA")}
-        # Linux: relative XDG_CACHE_HOME must be ignored per XDG spec.
+        # Linux: relative XDG_CACHE_HOME must be ignored per XDG spec; absolute XDG_CACHE_HOME is honored.
         with mock.patch.dict(os.environ, {**clean_env, "XDG_CACHE_HOME": "relative/cache"}, clear=True), \
-             mock.patch.object(cache.os, "name", "posix"), mock.patch.object(cache.sys, "platform", "linux"):
+             mock.patch.object(cache.sys, "platform", "linux"):
             self.assertEqual(cache.default_dir(), Path.home() / ".cache" / "kiln" / "model-cache")
-        # Windows: whitespace-only LOCALAPPDATA must fall back to ~/AppData/Local.
+        abs_xdg = str(Path(self.cache_tmp.name) / "xdg-cache")
+        with mock.patch.dict(os.environ, {**clean_env, "XDG_CACHE_HOME": abs_xdg}, clear=True), \
+             mock.patch.object(cache.sys, "platform", "linux"):
+            self.assertEqual(cache.default_dir(), Path(abs_xdg) / "kiln" / "model-cache")
+        # Windows: whitespace-only LOCALAPPDATA must fall back to ~/AppData/Local; non-empty LOCALAPPDATA is honored.
         with mock.patch.dict(os.environ, {**clean_env, "LOCALAPPDATA": "   "}, clear=True), \
-             mock.patch.object(cache.os, "name", "nt"), mock.patch.object(cache.sys, "platform", "win32"):
+             mock.patch.object(cache.sys, "platform", "win32"):
             self.assertEqual(cache.default_dir(), Path.home() / "AppData" / "Local" / "Kiln" / "model-cache")
+        win_local = str(Path(self.cache_tmp.name) / "win-local")
+        with mock.patch.dict(os.environ, {**clean_env, "LOCALAPPDATA": f"  {win_local}  "}, clear=True), \
+             mock.patch.object(cache.sys, "platform", "win32"):
+            self.assertEqual(cache.default_dir(), Path(win_local) / "Kiln" / "model-cache")
         # Explicit disable via KILN_MODEL_CACHE=0.
         with mock.patch.dict(os.environ, {**clean_env, "KILN_MODEL_CACHE": "0"}, clear=True):
             self.assertIsNone(cache.default_dir())

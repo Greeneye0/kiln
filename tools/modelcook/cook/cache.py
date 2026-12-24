@@ -63,7 +63,7 @@ def default_dir():
         v = os.environ.get(var, "").strip()
         if v:
             return Path(v).expanduser() / "model-cache"
-    if os.name == "nt":
+    if sys.platform == "win32":
         base = os.environ.get("LOCALAPPDATA", "").strip()
         return (Path(base) if base else Path.home() / "AppData" / "Local") / "Kiln" / "model-cache"
     if sys.platform == "darwin":
