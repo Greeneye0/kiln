@@ -1010,3 +1010,32 @@ fn mods_off_restore_reports_where_aside_world_files_are() {
         "mods-off restore progress should tell player where aside world files are, got: {last}"
     );
 }
+
+#[test]
+fn tarball_succeeds_with_statically_torn_transient_pair() {
+    let s = Server::new();
+    let fnv64 = |bytes: &[u8]| {
+        let mut h: u64 = 1469598103934665603;
+        for &b in bytes {
+            h = (h ^ u64::from(b)).wrapping_mul(1099511628211);
+        }
+        h
+    };
+    let mut bin = Vec::new();
+    bin.extend_from_slice(b"KLNTRJ02");
+    bin.extend_from_slice(&2u32.to_le_bytes());
+    bin.extend_from_slice(&0u32.to_le_bytes());
+    bin.extend_from_slice(&1u64.to_le_bytes());
+    bin.extend_from_slice(&fnv64(&bin).to_le_bytes());
+
+    let mut log = Vec::new();
+    log.extend_from_slice(b"KLNTRL02");
+    log.extend_from_slice(&2u64.to_le_bytes());
+    log.extend_from_slice(&fnv64(&log).to_le_bytes());
+
+    s.put("kiln/data/kiln.build/transient/3ad85aea.bin", &bin);
+    s.put("kiln/data/kiln.build/transient/3ad85aea.log", &log);
+    // Statically torn pair on disk must not block scheduled server tarball backups or spin through 3 tar runs.
+    let name = s.backup();
+    assert!(s.backups().join(&name).is_file(), "tarball backup should succeed: {name}");
+}

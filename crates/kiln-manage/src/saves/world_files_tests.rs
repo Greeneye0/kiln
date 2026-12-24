@@ -543,33 +543,53 @@ fn make_tj_log_bytes(generation: u64) -> Vec<u8> {
 }
 
 #[test]
-fn verify_transient_pairs_catches_torn_generations_and_uppercase_companion() {
+fn verify_transient_pairs_allows_static_torn_generations_and_catches_real_companions() {
     let fx = Fx::new("torn-pairs");
-    // 1. Torn header generations: .bin at gen 1, .log at gen 2.
+    // 1. A statically existing .bin(gen 1) + .log(gen 2) pair on disk must NOT block backups, restores,
+    //    or server snapshots (Journal::load() warns and replays it; refusing locks players out of restoring!).
     let bin = fx.transient(&format!("{WORLD_A}.bin"));
     let log = fx.transient(&format!("{WORLD_A}.log"));
     let bin_bytes = make_tj_snap_bytes(1);
     let log_bytes = make_tj_log_bytes(2);
+    fx.put(&fx.remote.join("world0.ksd"), &sv2c_world(WORLD_A_BYTES, b"T0"));
     fx.put(&bin, &bin_bytes);
     fx.put(&log, &log_bytes);
     let copied = vec![
         (WORLD_FILE_TRANSIENT.into(), format!("{WORLD_A}.bin"), bin.clone(), bin_bytes.len() as u64, hash::sha256_hex(&bin_bytes)),
         (WORLD_FILE_TRANSIENT.into(), format!("{WORLD_A}.log"), log.clone(), log_bytes.len() as u64, hash::sha256_hex(&log_bytes)),
     ];
-    assert!(verify_transient_pairs(&copied).is_err(), "torn .bin(1)/.log(2) must be rejected");
+    assert!(
+        verify_transient_pairs(&copied).is_ok(),
+        "statically torn .bin(1)/.log(2) must not refuse backup"
+    );
+    let b = backup_from(&fx.dirs, &fx.install, &fx.save_dirs(), BackupReason::Manual, None, None)
+        .expect("backup must succeed even when live disk already has a torn transient pair");
+    restore_to_outcome(&fx.dirs, &fx.install, &fx.save_dirs(), &b.id)
+        .expect("restore (including pre-restore safety backup) must succeed with torn live transient pair");
+    assert!(
+        snapshot_transient_files(&fx.install.path).is_ok(),
+        "server transient snapshot must not refuse statically torn .bin(1)/.log(2)"
+    );
 
-    // 2. Uppercase companion .LOG appearing beside copied uppercase .BIN on case-sensitive FS.
+    // 2. Uppercase regular-file companion .LOG appearing beside copied uppercase .BIN on case-sensitive FS
+    //    must still be detected, while a stray directory of that name must not falsely fail backup.
     let upper = WORLD_B.to_ascii_uppercase();
     let ubin = fx.transient(&format!("{upper}.BIN"));
     let ulog = fx.transient(&format!("{upper}.LOG"));
     let ub = make_tj_snap_bytes(2);
     let ul = make_tj_log_bytes(2);
     fx.put(&ubin, &ub);
-    fx.put(&ulog, &ul);
+    std::fs::create_dir_all(&ulog).unwrap();
     let copied_one = vec![
-        (WORLD_FILE_TRANSIENT.into(), format!("{upper}.BIN"), ubin, ub.len() as u64, hash::sha256_hex(&ub)),
+        (WORLD_FILE_TRANSIENT.into(), format!("{upper}.BIN"), ubin.clone(), ub.len() as u64, hash::sha256_hex(&ub)),
     ];
-    assert!(verify_transient_pairs(&copied_one).is_err(), "uppercase companion .LOG must be detected");
+    assert!(
+        verify_transient_pairs(&copied_one).is_ok(),
+        "non-file directory named like a companion must not cause a false pair error"
+    );
+    std::fs::remove_dir_all(&ulog).unwrap();
+    fx.put(&ulog, &ul);
+    assert!(verify_transient_pairs(&copied_one).is_err(), "uppercase regular-file companion .LOG must be detected");
 }
 
 #[test]
@@ -705,4 +725,157 @@ fn profile_swap_to_older_stash_does_not_leak_unrelated_worlds() {
     // WORLD_A is NOT in p1; its transient/spawn files must NOT linger live under p1!
     assert!(!fx.transient(&format!("{WORLD_A}.bin")).exists(), "WORLD_A.bin leaked into p1");
     assert!(!fx.spawn(&format!("{WORLD_A}.json")).exists(), "WORLD_A.json leaked into p1");
+}
+
+#[test]
+fn profile_swap_to_older_stash_keeps_third_older_profiles_world_files() {
+    const WORLD_C: &str = "8b3e4c5d-0000-4000-8000-00000000000c";
+    const WORLD_C_BYTES: [u8; 16] = [
+        0x5d, 0x4c, 0x3e, 0x8b, 0x00, 0x00, 0x00, 0x40, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0c,
+    ];
+    let fx = Fx::new("profile-older-three-way");
+    let shared = profile_saves::SaveOwner::Shared;
+    let p1 = profile_saves::SaveOwner::Profile { profile_id: "p1".into() };
+    let p2 = profile_saves::SaveOwner::Profile { profile_id: "p2".into() };
+
+    // Build stashes for Shared (World A), p1 (World B), p2 (World C).
+    fx.put(&fx.remote.join("world0.ksd"), &sv2c_world(WORLD_A_BYTES, b"SHARED-A"));
+    profile_saves::sync_for_owner_in(&fx.dirs, &fx.install, &fx.raw_save_dirs(), &p1, &|| Ok(false)).unwrap();
+    fx.put(&fx.remote.join("world0.ksd"), &sv2c_world(WORLD_B_BYTES, b"P1-B"));
+    profile_saves::sync_for_owner_in(&fx.dirs, &fx.install, &fx.raw_save_dirs(), &p2, &|| Ok(false)).unwrap();
+    fx.put(&fx.remote.join("world0.ksd"), &sv2c_world(WORLD_C_BYTES, b"P2-C"));
+    profile_saves::sync_for_owner_in(&fx.dirs, &fx.install, &fx.raw_save_dirs(), &shared, &|| Ok(false)).unwrap();
+
+    // Simulate 33.x upgrade: both p1 and p2 stashes lack worldFiles, and all three worlds' files live on disk.
+    for owner in [&p1, &p2] {
+        let set_path = profile_saves::stash_dir(&fx.dirs, &fx.install.id, owner).join("set.json");
+        let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&set_path).unwrap()).unwrap();
+        v.as_object_mut().unwrap().remove("worldFiles");
+        v.as_object_mut().unwrap().remove("worldFilesSha256");
+        std::fs::write(&set_path, serde_json::to_vec_pretty(&v).unwrap()).unwrap();
+    }
+    fx.put(&fx.transient(&format!("{WORLD_A}.bin")), b"A-live");
+    fx.put(&fx.transient(&format!("{WORLD_B}.bin")), b"B-live");
+    fx.put(&fx.transient(&format!("{WORLD_C}.bin")), b"C-live");
+    fx.put(&fx.spawn(&format!("{WORLD_C}.json")), br#"{"c":1}"#);
+
+    // Switch Shared -> p1: WORLD_A (outgoing) is removed, WORLD_B (incoming) AND WORLD_C (p2's 33.x world) stay!
+    let rep1 = profile_saves::sync_for_owner_in(&fx.dirs, &fx.install, &fx.raw_save_dirs(), &p1, &|| Ok(false)).unwrap();
+    assert!(rep1.world_files_omitted);
+    assert!(!fx.transient(&format!("{WORLD_A}.bin")).exists(), "outgoing WORLD_A should not leak into p1");
+    assert_eq!(std::fs::read(fx.transient(&format!("{WORLD_B}.bin"))).unwrap(), b"B-live");
+    assert_eq!(
+        std::fs::read(fx.transient(&format!("{WORLD_C}.bin"))).ok().as_deref(),
+        Some(b"C-live".as_slice()),
+        "WORLD_C from p2's 33.x stash must not be deleted when switching Shared -> p1"
+    );
+    assert_eq!(
+        std::fs::read(fx.spawn(&format!("{WORLD_C}.json"))).ok().as_deref(),
+        Some(br#"{"c":1}"#.as_slice()),
+        "WORLD_C spawn file from p2's 33.x stash must survive Shared -> p1"
+    );
+
+    // Switch p1 -> p2: WORLD_B is removed, WORLD_C is still intact for p2!
+    let rep2 = profile_saves::sync_for_owner_in(&fx.dirs, &fx.install, &fx.raw_save_dirs(), &p2, &|| Ok(false)).unwrap();
+    assert!(rep2.world_files_omitted);
+    assert!(!fx.transient(&format!("{WORLD_B}.bin")).exists(), "outgoing WORLD_B should not leak into p2");
+    assert_eq!(std::fs::read(fx.transient(&format!("{WORLD_C}.bin"))).unwrap(), b"C-live");
+    assert_eq!(std::fs::read(fx.spawn(&format!("{WORLD_C}.json"))).unwrap(), br#"{"c":1}"#);
+}
+
+#[test]
+fn failed_rollback_retains_original_backup_files_in_restore_and_profile_swap() {
+    // 1. restore_files_with_aside: file 0 installed, file 1 fails, and rolling back file 0 fails ->
+    //    `.kiln-restore-...-0.original.kiln-tmp` MUST stay on disk with file 0's original bytes!
+    let fx = Fx::new("rollback-keep-orig");
+    let src0 = fx.root.join("src0");
+    let src1 = fx.root.join("src1");
+    fx.put(&src0, b"NEW-0");
+    fx.put(&src1, b"NEW-1");
+    let dst0 = fx.remote.join("world0.ksd");
+    let dst1 = fx.remote.join("world1.ksd");
+    fx.put(&dst0, b"ORIGINAL-0");
+    fx.put(&dst1, b"ORIGINAL-1");
+
+    let dst0_for_hook = dst0.clone();
+    tests::set_restore_hook(RestoreStep::EntryMoveOrig(1), move || {
+        // Turn dst0 into a non-empty directory so rolling back dst0 via rename_replace_new fails even under root.
+        std::fs::remove_file(&dst0_for_hook)?;
+        std::fs::create_dir(&dst0_for_hook)?;
+        std::fs::write(dst0_for_hook.join("blocker"), b"x")?;
+        Err(Error::new(ErrorCode::Io, "injected phase-2 failure"))
+    });
+    let plan = vec![
+        RestoreInstall { src: src0, target: dst0.clone(), sha256: hash::sha256_hex(b"NEW-0"), size: 5, keep_aside: false },
+        RestoreInstall { src: src1, target: dst1.clone(), sha256: hash::sha256_hex(b"NEW-1"), size: 5, keep_aside: false },
+    ];
+    let err = restore_files_with_aside(&plan, &[]).unwrap_err();
+    clear_restore_fault();
+    assert!(err.message.contains("rollback needs recovery"), "{}", err.message);
+    let kept_origs: Vec<Vec<u8>> = std::fs::read_dir(&fx.remote)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".original.kiln-tmp"))
+        .map(|e| std::fs::read(e.path()).unwrap())
+        .collect();
+    assert!(
+        kept_origs.iter().any(|b| b == b"ORIGINAL-0"),
+        "failed rollback deleted the surviving original copy of world0.ksd! found: {kept_origs:?}"
+    );
+
+    // 2. Same invariant in profile_saves::apply_set_to_live.
+    let fx2 = Fx::new("swap-rollback-keep-orig");
+    let shared = profile_saves::SaveOwner::Shared;
+    let p1 = profile_saves::SaveOwner::Profile { profile_id: "p1".into() };
+    fx2.put(&fx2.remote.join("world0.ksd"), &sv2c_world(WORLD_A_BYTES, b"P1-W0"));
+    fx2.put(&fx2.remote.join("world1.ksd"), &sv2c_world(WORLD_B_BYTES, b"P1-W1"));
+    profile_saves::sync_for_owner_in(&fx2.dirs, &fx2.install, &fx2.raw_save_dirs(), &p1, &|| Ok(false)).unwrap();
+    fx2.put(&fx2.remote.join("world0.ksd"), &sv2c_world(WORLD_A_BYTES, b"LIVE-W0"));
+    fx2.put(&fx2.remote.join("world1.ksd"), &sv2c_world(WORLD_B_BYTES, b"LIVE-W1"));
+    let w0_for_hook = fx2.remote.join("world0.ksd");
+    tests::set_restore_hook(RestoreStep::EntryMoveOrig(1), move || {
+        std::fs::remove_file(&w0_for_hook)?;
+        std::fs::create_dir(&w0_for_hook)?;
+        std::fs::write(w0_for_hook.join("blocker"), b"x")?;
+        Err(Error::new(ErrorCode::Io, "injected swap phase-3 failure"))
+    });
+    let err2 = profile_saves::sync_for_owner_in(&fx2.dirs, &fx2.install, &fx2.raw_save_dirs(), &shared, &|| Ok(false)).unwrap_err();
+    clear_restore_fault();
+    assert!(err2.message.contains("rollback needs recovery"), "{}", err2.message);
+    let kept_swap_origs: Vec<Vec<u8>> = std::fs::read_dir(&fx2.remote)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".orig.kiln-tmp"))
+        .map(|e| std::fs::read(e.path()).unwrap())
+        .collect();
+    assert!(
+        kept_swap_origs.iter().any(|b| b == &sv2c_world(WORLD_A_BYTES, b"LIVE-W0")),
+        "failed profile swap rollback deleted the surviving original copy of world0.ksd! found len={}",
+        kept_swap_origs.len()
+    );
+}
+
+#[test]
+fn copy_verified_makes_readonly_source_writable_and_remove_stale_partials_skips_bare_partial() {
+    let fx = Fx::new("ro-and-partials");
+    let src = fx.root.join("readonly.ksd");
+    fx.put(&src, b"readonly-save-bytes");
+    let mut ro = std::fs::metadata(&src).unwrap().permissions();
+    ro.set_readonly(true);
+    std::fs::set_permissions(&src, ro).unwrap();
+
+    let dst = fx.root.join("copied/readonly.ksd");
+    copy_verified(&src, &dst).unwrap();
+    let dst_perms = std::fs::metadata(&dst).unwrap().permissions();
+    assert!(!dst_perms.readonly(), "copy_verified must make backup copy writable so flush/cleanup succeed on Windows");
+    // Restore write bit on src so TempDir cleanup succeeds on Windows too.
+    let _ = crate::util::make_writable(&src);
+
+    // remove_stale_partials must delete `.<id>.partial`, NOT bare `.partial` or symlinks.
+    let root = fx.root.join("partials");
+    std::fs::create_dir_all(root.join(".20261224T000000Z.partial")).unwrap();
+    std::fs::create_dir_all(root.join(".partial")).unwrap();
+    remove_stale_partials(&root);
+    assert!(!root.join(".20261224T000000Z.partial").exists());
+    assert!(root.join(".partial").is_dir(), "bare .partial folder must not be matched by remove_stale_partials");
 }

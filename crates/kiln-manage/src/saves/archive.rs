@@ -762,7 +762,7 @@ fn read_manifest_from(dir: &Path) -> Result<ArchiveManifest> {
 /// SHA-256 match the manifest, and whose overall `manifest_sha256` digest matches.
 fn verify_archive_dir(dir: &Path) -> Result<ArchiveManifest> {
     let dir_md = std::fs::symlink_metadata(dir)?;
-    if !dir_md.file_type().is_dir() {
+    if !dir_md.file_type().is_dir() || crate::quick::import_is_link(&dir_md) {
         return Err(Error::new(ErrorCode::Refused, format!("archive root is not a real folder: {}", dir.display())));
     }
     let m = read_manifest_from(dir)?;

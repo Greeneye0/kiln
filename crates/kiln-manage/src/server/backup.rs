@@ -261,31 +261,59 @@ pub(super) fn tarball(instance: &ServerInstance, save: &Path, for_reset: bool, p
         args.push("-h".into());
     }
     args.extend(["-C".into(), parent.into(), base.into()]);
-    if server.join("kiln/data").is_dir() {
+    let with_data = server.join("kiln/data").is_dir();
+    if with_data {
         args.extend(["-C".into(), server.into(), Path::new("kiln").join("data").into()]);
     }
     progress.report(None, &format!("tar -czf {}", file.display()));
     for attempt in 1..=3 {
-        let before_tr = if !for_reset { crate::saves::snapshot_transient_files(server).ok() } else { None };
+        let before_tr = if !for_reset && with_data {
+            match crate::saves::snapshot_transient_files(server) {
+                Ok(s) => Some(s),
+                Err(e) if e.code == ErrorCode::HashMismatch && attempt < 3 => {
+                    progress.report(None, "transient journal files changed during the backup; retrying");
+                    std::thread::sleep(Duration::from_secs(2));
+                    continue;
+                }
+                Err(e) => return Err(e),
+            }
+        } else {
+            None
+        };
         let out = crate::hostenv::command("tar").args(&args).output().map_err(|e| Error::new(ErrorCode::Io, format!("running tar: {e}")))?;
         match out.status.code() {
             Some(0) => {
-                if !for_reset {
-                    let after_tr = crate::saves::snapshot_transient_files(server);
-                    let consistent = match (before_tr, after_tr) {
-                        (Some(b_snap), Ok(a_snap)) => b_snap == a_snap,
-                        _ => false,
-                    };
-                    if !consistent {
-                        let _ = std::fs::remove_file(&file);
-                        if attempt < 3 {
-                            std::thread::sleep(Duration::from_secs(2));
-                            continue;
+                if let Some(b_snap) = before_tr {
+                    match crate::saves::snapshot_transient_files(server) {
+                        Ok(a_snap) if a_snap == b_snap => {}
+                        Ok(_) => {
+                            let _ = std::fs::remove_file(&file);
+                            if attempt < 3 {
+                                progress.report(None, "transient journal files changed during the backup; retrying");
+                                std::thread::sleep(Duration::from_secs(2));
+                                continue;
+                            }
+                            return Err(Error::new(
+                                ErrorCode::Io,
+                                "transient journal files kept changing while creating the backup; try again when the server is idle or stopped",
+                            ));
                         }
-                        return Err(Error::new(
-                            ErrorCode::Io,
-                            "transient journal files changed while creating the backup",
-                        ));
+                        Err(e) if e.code == ErrorCode::HashMismatch => {
+                            let _ = std::fs::remove_file(&file);
+                            if attempt < 3 {
+                                progress.report(None, "transient journal files changed during the backup; retrying");
+                                std::thread::sleep(Duration::from_secs(2));
+                                continue;
+                            }
+                            return Err(Error::new(
+                                ErrorCode::Io,
+                                "transient journal files kept changing while creating the backup; try again when the server is idle or stopped",
+                            ));
+                        }
+                        Err(e) => {
+                            let _ = std::fs::remove_file(&file);
+                            return Err(e);
+                        }
                     }
                 }
                 let md = std::fs::metadata(&file)?;

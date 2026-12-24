@@ -651,6 +651,7 @@ pub(super) fn copy_verified(src: &Path, dst: &Path) -> Result<(u64, String)> {
     }
     let tmp = dst.with_file_name(format!(".{}.kiln-tmp", dst.file_name().unwrap_or_default().to_string_lossy()));
     std::fs::copy(src, &tmp)?;
+    let _ = crate::util::make_writable(&tmp);
     let (want, size) = hash::sha256_file(src)?;
     let (got, _) = hash::sha256_file(&tmp)?;
     if want != got {
@@ -663,13 +664,17 @@ pub(super) fn copy_verified(src: &Path, dst: &Path) -> Result<(u64, String)> {
     Ok((size, want))
 }
 
-/// Removes leftover `.*.partial` staging folders under a locked backup or archive root (e.g. after a power cut).
+/// Removes leftover `.<id>.partial` staging folders under a locked backup or archive root (e.g. after a power cut).
 pub(super) fn remove_stale_partials(root: &Path) {
     let Ok(rd) = std::fs::read_dir(root) else { return };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') && name.ends_with(".partial") && e.file_type().is_ok_and(|t| t.is_dir()) {
-            let _ = std::fs::remove_dir_all(e.path());
+        if name.len() > ".partial".len() + 1 && name.starts_with('.') && name.ends_with(".partial") {
+            let p = e.path();
+            if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir() && !crate::quick::import_is_link(&m)) {
+                let _ = crate::util::make_tree_writable(&p);
+                let _ = std::fs::remove_dir_all(&p);
+            }
         }
     }
 }
@@ -1093,87 +1098,57 @@ pub(super) fn collect_world_files(
     Ok(out)
 }
 
-fn tj_fnv64(bytes: &[u8]) -> u64 {
-    let mut h: u64 = 1469598103934665603;
-    for &b in bytes {
-        h = (h ^ u64::from(b)).wrapping_mul(1099511628211);
-    }
-    h
-}
-
-/// Reads the generation number from a valid transient snapshot (`KLNTRJ02`) or log (`KLNTRL02`) header.
-/// Returns `None` for non-header or corrupt files so non-Kiln test fixtures stay unaffected.
-pub(crate) fn read_transient_generation(path: &Path, is_snap: bool) -> Option<u64> {
-    use std::io::Read;
-    let mut f = std::fs::File::open(path).ok()?;
-    let mut h = [0u8; 24];
-    f.read_exact(&mut h).ok()?;
-    if is_snap {
-        if &h[..8] != b"KLNTRJ02" || u32::from_le_bytes(h[8..12].try_into().ok()?) != 2 {
-            return None;
-        }
-        return Some(u64::from_le_bytes(h[16..24].try_into().ok()?));
-    }
-    if &h[..8] != b"KLNTRL02" {
-        return None;
-    }
-    if u64::from_le_bytes(h[16..24].try_into().ok()?) != tj_fnv64(&h[..16]) {
-        return None;
-    }
-    Some(u64::from_le_bytes(h[8..16].try_into().ok()?))
-}
-
-/// Snapshots active `kiln/data/kiln.build/transient/<world>.bin/.log` files under `server` and checks that no
-/// `.bin`/`.log` pair has `log_gen > bin_gen`. Callers wrapping `tar` compare before/after snapshots to catch
-/// concurrent transient compaction that `tar` itself does not detect when files are replaced atomically.
+/// Snapshots active `kiln/data/kiln.build/transient/<world>.bin/.log` files under `server`. Callers wrapping `tar`
+/// compare before/after snapshots to catch concurrent transient compaction that `tar` itself does not detect when
+/// files are replaced atomically. Statically existing files on disk are never refused here; if a file disappears
+/// mid-scan, returns [`ErrorCode::HashMismatch`] so the caller can retry.
 pub fn snapshot_transient_files(server: &Path) -> Result<Vec<(String, u64, String)>> {
-    let dir = server.join("kiln/data/kiln.build/transient");
+    let dir = server.join("kiln").join("data").join("kiln.build").join("transient");
     let rd = match std::fs::read_dir(&dir) {
         Ok(rd) => rd,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e.into()),
     };
     let mut out = Vec::new();
-    let mut pairs: std::collections::BTreeMap<String, (Option<PathBuf>, Option<PathBuf>)> = std::collections::BTreeMap::new();
-    for entry in rd.flatten() {
+    for entry in rd {
+        let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
         let low = name.to_ascii_lowercase();
-        let (stem, is_bin) = if let Some(s) = low.strip_suffix(".bin") {
-            (s.to_string(), true)
-        } else if let Some(s) = low.strip_suffix(".log") {
-            (s.to_string(), false)
-        } else {
+        if !low.ends_with(".bin") && !low.ends_with(".log") {
             continue;
-        };
+        }
         let path = entry.path();
-        if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && !crate::quick::import_is_link(&m)) {
+        let md = match std::fs::symlink_metadata(&path) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(Error::new(
+                    ErrorCode::HashMismatch,
+                    format!("{} disappeared while snapshotting transient journal files", path.display()),
+                ));
+            }
+            Err(e) => return Err(e.into()),
+        };
+        if !md.is_file() || crate::quick::import_is_link(&md) {
             continue;
         }
-        let (sha, size) = hash::sha256_file(&path)?;
+        let (sha, size) = match hash::sha256_file(&path) {
+            Ok(v) => v,
+            Err(e) if e.code == ErrorCode::NotFound => {
+                return Err(Error::new(
+                    ErrorCode::HashMismatch,
+                    format!("{} disappeared while snapshotting transient journal files", path.display()),
+                ));
+            }
+            Err(e) => return Err(e),
+        };
         out.push((name, size, sha));
-        let slot = pairs.entry(stem).or_default();
-        if is_bin { slot.0 = Some(path); } else { slot.1 = Some(path); }
-    }
-    for (stem, (bin, log)) in pairs {
-        if let (Some(b), Some(l)) = (bin, log)
-            && let (Some(bg), Some(lg)) = (
-                read_transient_generation(&b, true),
-                read_transient_generation(&l, false),
-            )
-            && lg > bg
-        {
-            return Err(Error::new(
-                ErrorCode::HashMismatch,
-                format!("{stem} has an inconsistent transient journal pair (snapshot generation {bg}, log generation {lg})"),
-            ));
-        }
     }
     out.sort();
     Ok(out)
 }
 
 /// Ensures every copied `kiln-transient` `.bin`/`.log` pair still matches the live disk after both were copied
-/// and has consistent generation headers (`bin_gen >= log_gen`).
+/// (guards against a concurrent compaction leaving a `.bin` from generation G next to a `.log` from generation G+1).
 pub(super) fn verify_transient_pairs(copied: &[(String, String, PathBuf, u64, String)]) -> Result<()> {
     let mut transient_seen: std::collections::BTreeMap<(PathBuf, String), std::collections::BTreeMap<String, (PathBuf, u64, String)>> =
         std::collections::BTreeMap::new();
@@ -1205,20 +1180,8 @@ pub(super) fn verify_transient_pairs(copied: &[(String, String, PathBuf, u64, St
                 ));
             }
         }
-        if let (Some((bin_src, _, _)), Some((log_src, _, _))) = (parts.get("bin"), parts.get("log"))
-            && let (Some(bin_gen), Some(log_gen)) = (
-                read_transient_generation(bin_src, true),
-                read_transient_generation(log_src, false),
-            )
-            && log_gen > bin_gen
-        {
-            return Err(Error::new(
-                ErrorCode::HashMismatch,
-                format!("{stem} has an inconsistent transient journal pair (snapshot generation {bin_gen}, log generation {log_gen})"),
-            ));
-        }
-        // If only one of .bin/.log was copied, scan the folder case-insensitively to make sure its companion
-        // did not appear mid-copy (including uppercase companions on case-sensitive Linux/Proton filesystems).
+        // If only one of .bin/.log was copied, scan the folder case-insensitively to make sure a regular companion
+        // file did not appear mid-copy (including uppercase companions on case-sensitive Linux/Proton filesystems).
         for missing_ext in ["bin", "log"] {
             if parts.contains_key(missing_ext) {
                 continue;
@@ -1226,10 +1189,14 @@ pub(super) fn verify_transient_pairs(copied: &[(String, String, PathBuf, u64, St
             let want = format!("{stem}.{missing_ext}");
             if let Ok(rd) = std::fs::read_dir(&parent) {
                 for entry in rd.flatten() {
-                    if entry.file_name().to_string_lossy().eq_ignore_ascii_case(&want) {
+                    if !entry.file_name().to_string_lossy().eq_ignore_ascii_case(&want) {
+                        continue;
+                    }
+                    let p = entry.path();
+                    if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_file() && !crate::quick::import_is_link(&m)) {
                         return Err(Error::new(
                             ErrorCode::HashMismatch,
-                            format!("{} appeared while copying the transient journal pair", entry.path().display()),
+                            format!("{} appeared while copying the transient journal pair", p.display()),
                         ));
                     }
                 }
@@ -1422,6 +1389,18 @@ struct RestoreFile {
     keep_aside: bool,
     moved: bool,
     installed: bool,
+    original_needed_for_recovery: bool,
+    #[cfg(windows)]
+    was_readonly: bool,
+}
+
+#[cfg(windows)]
+pub(super) fn restore_readonly(path: &Path) {
+    if let Ok(m) = std::fs::symlink_metadata(path) {
+        let mut perms = m.permissions();
+        perms.set_readonly(true);
+        let _ = std::fs::set_permissions(path, perms);
+    }
 }
 
 struct AsideFile {
@@ -1490,6 +1469,8 @@ fn cleanup_restore_temps(dir: &Path) {
         if name.starts_with(".kiln-restore-") && name.ends_with(".kiln-tmp") {
             let p = e.path();
             if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_file() && !crate::quick::import_is_link(&m)) {
+                #[cfg(windows)]
+                let _ = crate::util::make_writable(&p);
                 let _ = std::fs::remove_file(&p);
             }
         }
@@ -1580,6 +1561,9 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
                 keep_aside: item.keep_aside,
                 moved: false,
                 installed: false,
+                original_needed_for_recovery: false,
+                #[cfg(windows)]
+                was_readonly: false,
             });
             #[cfg(test)]
             tests::check_fault(tests::RestoreStep::StageWrite(i))?;
@@ -1647,6 +1631,11 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
                 Ok(m) if m.is_file() && !crate::quick::import_is_link(&m) => {
                     preserve_original(&f.target, &f.original)?;
                     f.moved = true;
+                    #[cfg(windows)]
+                    if m.permissions().readonly() {
+                        f.was_readonly = true;
+                        crate::util::make_writable(&f.target)?;
+                    }
                 }
                 Ok(_) => return Err(Error::new(ErrorCode::Refused, "restore target is not a regular file")),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -1712,10 +1701,24 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
             }
         }
         // Reverse Phase 2: restore regular entries atomically without ever removing the live file first.
-        for f in files.iter().rev().filter(|f| !f.keep_aside) {
+        for f in files.iter_mut().rev().filter(|f| !f.keep_aside) {
             let undo = if f.installed && f.moved {
-                crate::util::rename_replace_new(&f.original, &f.target).map_err(|e| e.message)
+                match crate::util::rename_replace_new(&f.original, &f.target) {
+                    Ok(()) => {
+                        #[cfg(windows)]
+                        if f.was_readonly {
+                            restore_readonly(&f.target);
+                        }
+                        Ok(())
+                    }
+                    Err(e) => {
+                        f.original_needed_for_recovery = true;
+                        Err(e.message)
+                    }
+                }
             } else if f.installed {
+                #[cfg(windows)]
+                let _ = crate::util::make_writable(&f.target);
                 std::fs::remove_file(&f.target).map_err(|e| e.to_string())
             } else {
                 Ok(())
@@ -1738,11 +1741,19 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
         }
     }
     for f in &files {
+        #[cfg(windows)]
+        let _ = crate::util::make_writable(&f.staged);
         let _ = std::fs::remove_file(&f.staged);
-        // Remove temporary `.original.kiln-tmp` for regular entries (on success, or on rollback where it wasn't consumed);
+        // Remove temporary `.original.kiln-tmp` for regular entries unless rollback failed to put it back;
         // NEVER delete `keep_aside` (`*.before-restore-*`) copies.
-        if !f.keep_aside {
+        if !f.keep_aside && !f.original_needed_for_recovery {
+            #[cfg(windows)]
+            let _ = crate::util::make_writable(&f.original);
             let _ = std::fs::remove_file(&f.original);
+            #[cfg(windows)]
+            if run.is_err() && !f.installed && f.was_readonly {
+                restore_readonly(&f.target);
+            }
         }
     }
     if run.is_ok() {
@@ -2975,14 +2986,21 @@ mod tests {
     thread_local! {
         pub(super) static RESTORE_FAIL_AT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
         static RESTORE_FAULT: std::cell::Cell<Option<(RestoreStep, RestoreFaultKind)>> = const { std::cell::Cell::new(None) };
+        static RESTORE_HOOK: std::cell::RefCell<Option<(RestoreStep, Box<dyn FnOnce() -> Result<()>>)>> =
+            const { std::cell::RefCell::new(None) };
     }
 
     pub(super) fn set_restore_fault(step: RestoreStep, kind: RestoreFaultKind) {
         RESTORE_FAULT.with(|f| f.set(Some((step, kind))));
     }
 
+    pub(super) fn set_restore_hook(step: RestoreStep, hook: impl FnOnce() -> Result<()> + 'static) {
+        RESTORE_HOOK.with(|h| *h.borrow_mut() = Some((step, Box::new(hook))));
+    }
+
     pub(super) fn clear_restore_fault() {
         RESTORE_FAULT.with(|f| f.set(None));
+        RESTORE_HOOK.with(|h| *h.borrow_mut() = None);
     }
 
     pub(super) fn is_power_cut(e: &Error) -> bool {
@@ -2990,6 +3008,13 @@ mod tests {
     }
 
     pub(super) fn check_fault(step: RestoreStep) -> Result<()> {
+        let hook = RESTORE_HOOK.with(|h| {
+            let matches = h.borrow().as_ref().is_some_and(|(want, _)| *want == step);
+            if matches { h.borrow_mut().take().map(|(_, f)| f) } else { None }
+        });
+        if let Some(f) = hook {
+            return f();
+        }
         let hit = RESTORE_FAULT.with(|f| match f.get() {
             Some((want, kind)) if want == step => {
                 f.set(None);

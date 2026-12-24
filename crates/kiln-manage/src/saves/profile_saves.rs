@@ -661,6 +661,8 @@ fn cleanup_swap_temps(install: &GameInstall, saves: &[SaveDir]) {
             let ft = md.file_type();
             let name = e.file_name().to_string_lossy().into_owned();
             if ft.is_file() && name.starts_with(".kiln-swap-") && name.ends_with(".kiln-tmp") {
+                #[cfg(windows)]
+                let _ = crate::util::make_writable(&p);
                 let _ = std::fs::remove_file(&p);
             } else if ft.is_dir() && recursive {
                 sweep(&p, true);
@@ -747,6 +749,9 @@ struct StagedSwapFile {
     original: PathBuf,
     moved: bool,
     installed: bool,
+    original_needed_for_recovery: bool,
+    #[cfg(windows)]
+    was_readonly: bool,
 }
 
 struct RemovedLiveFile {
@@ -762,6 +767,7 @@ fn apply_set_to_live(
     saves: &[SaveDir],
     to_stash_dir: Option<&Path>,
     to_manifest: Option<&SaveSetManifest>,
+    from_worlds: Option<&BTreeSet<String>>,
 ) -> Result<()> {
     let mut plan: Vec<(PathBuf, PathBuf, String, u64)> = Vec::new();
     let mut target_keys = BTreeSet::new();
@@ -836,15 +842,16 @@ fn apply_set_to_live(
                 to_remove.push(abs);
             }
         }
-    } else if let (Some(stash), Some(m)) = (to_stash_dir, to_manifest) {
-        // Older 33.x stash without `worldFiles`: keep live worldFiles that belong to worlds in the incoming stash
-        // (never losing them), while removing unrelated outgoing worlds' files (already safely stashed in `from_stash`)
-        // so they do not leak into this profile on the next swap.
+    } else if let (Some(stash), Some(m), Some(outgoing)) = (to_stash_dir, to_manifest, from_worlds) {
+        // Older 33.x stash without `worldFiles`: keep live worldFiles for worlds in the incoming stash AND any
+        // other un-migrated 33.x profile, removing only files belonging to the outgoing owner's worlds (already
+        // safely stashed in `from_stash`) so outgoing worlds do not leak without deleting a third profile's files.
         let (keep_worlds, has_unknown) = worlds_in_set(stash, &m.entries);
         if !has_unknown {
             for (wf_label, wf_name, abs) in collect_world_files(Some(&install.path), &[], None, true)? {
-                let belongs = world_file_id(&wf_label, &wf_name).is_some_and(|wid| keep_worlds.contains(&wid));
-                if !belongs && !target_keys.contains(&path_key(&abs)) {
+                let is_outgoing = world_file_id(&wf_label, &wf_name)
+                    .is_some_and(|wid| outgoing.contains(&wid) && !keep_worlds.contains(&wid));
+                if is_outgoing && !target_keys.contains(&path_key(&abs)) {
                     to_remove.push(abs);
                 }
             }
@@ -880,6 +887,9 @@ fn apply_set_to_live(
                 original,
                 moved: false,
                 installed: false,
+                original_needed_for_recovery: false,
+                #[cfg(windows)]
+                was_readonly: false,
             });
             #[cfg(test)]
             super::tests::check_fault(super::tests::RestoreStep::StageWrite(i))?;
@@ -928,6 +938,11 @@ fn apply_set_to_live(
                 Ok(m) if m.is_file() && !crate::quick::import_is_link(&m) => {
                     preserve_original(&f.target, &f.original)?;
                     f.moved = true;
+                    #[cfg(windows)]
+                    if m.permissions().readonly() {
+                        f.was_readonly = true;
+                        crate::util::make_writable(&f.target)?;
+                    }
                 }
                 Ok(_) => return Err(Error::new(ErrorCode::Refused, "swap target is not a regular file")),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -949,10 +964,24 @@ fn apply_set_to_live(
 
     let mut rollback_err: Option<String> = None;
     if run.is_err() {
-        for f in staged_files.iter().rev() {
+        for f in staged_files.iter_mut().rev() {
             let undo = if f.installed && f.moved {
-                crate::util::rename_replace_new(&f.original, &f.target).map_err(|e| e.message)
+                match crate::util::rename_replace_new(&f.original, &f.target) {
+                    Ok(()) => {
+                        #[cfg(windows)]
+                        if f.was_readonly {
+                            super::restore_readonly(&f.target);
+                        }
+                        Ok(())
+                    }
+                    Err(e) => {
+                        f.original_needed_for_recovery = true;
+                        Err(e.message)
+                    }
+                }
             } else if f.installed {
+                #[cfg(windows)]
+                let _ = crate::util::make_writable(&f.target);
                 std::fs::remove_file(&f.target).map_err(|e| e.to_string())
             } else {
                 Ok(())
@@ -971,8 +1000,18 @@ fn apply_set_to_live(
     }
 
     for f in &staged_files {
+        #[cfg(windows)]
+        let _ = crate::util::make_writable(&f.staged);
         let _ = std::fs::remove_file(&f.staged);
-        let _ = std::fs::remove_file(&f.original);
+        if !f.original_needed_for_recovery {
+            #[cfg(windows)]
+            let _ = crate::util::make_writable(&f.original);
+            let _ = std::fs::remove_file(&f.original);
+            #[cfg(windows)]
+            if run.is_err() && !f.installed && f.was_readonly {
+                super::restore_readonly(&f.target);
+            }
+        }
     }
     if run.is_ok() {
         for r in &removed_files {
@@ -1068,19 +1107,29 @@ pub(super) fn recover_pending_locked(
     refuse_symlink_path(&dirs.root, &to_path)?;
     refuse_symlink_path(&dirs.root, &from_path)?;
 
-    let (chosen_owner, chosen_dir, chosen_manifest, direction) = if active_game_owner == journal.to {
+    let (chosen_owner, chosen_dir, chosen_manifest, from_worlds_opt, direction) = if active_game_owner == journal.to {
+        let fw = if from_path.join(SET_JSON).is_file() {
+            verify_set_dir_for(dirs, install, &journal.from, &from_path)
+                .ok()
+                .and_then(|fm| {
+                    let (ids, unknown) = worlds_in_set(&from_path, &fm.entries);
+                    (!unknown).then_some(ids)
+                })
+        } else {
+            None
+        };
         if to_path.join(SET_JSON).is_file() {
             let m = verify_set_dir_for(dirs, install, &journal.to, &to_path)?;
-            (journal.to.clone(), Some(to_path), Some(m), "completed")
+            (journal.to.clone(), Some(to_path), Some(m), fw, "completed")
         } else {
-            (journal.to.clone(), None, None, "completed")
+            (journal.to.clone(), None, None, fw, "completed")
         }
     } else {
         let m = verify_set_dir_for(dirs, install, &journal.from, &from_path)?;
-        (journal.from.clone(), Some(from_path), Some(m), "restored")
+        (journal.from.clone(), Some(from_path), Some(m), None, "restored")
     };
 
-    apply_set_to_live(install, saves, chosen_dir.as_deref(), chosen_manifest.as_ref())?;
+    apply_set_to_live(install, saves, chosen_dir.as_deref(), chosen_manifest.as_ref(), from_worlds_opt.as_ref())?;
     let state = SavesOwnerState {
         format: 1,
         game_id: install.id.clone(),
@@ -1244,7 +1293,9 @@ fn execute_swap_locked(
     let _ = prune_in(&store, Some(&backup.id));
 
     // Phase 2: Snapshot & verify outgoing owner's live saves into `from_stash` BEFORE mutating live folders.
-    stash_live_saves(install, saves, from, &from_stash)?;
+    let from_manifest = stash_live_saves(install, saves, from, &from_stash)?;
+    let (from_worlds, from_unknown) = worlds_in_set(&from_stash, &from_manifest.entries);
+    let from_worlds_opt = (!from_unknown).then_some(from_worlds);
 
     // Re-check game didn't start while we were backing up & stashing.
     if running()? {
@@ -1274,6 +1325,7 @@ fn execute_swap_locked(
         saves,
         to_manifest.as_ref().map(|_| to_stash.as_path()),
         to_manifest.as_ref(),
+        from_worlds_opt.as_ref(),
     );
     if let Err(e) = apply_res {
         #[cfg(test)]
