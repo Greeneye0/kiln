@@ -1163,6 +1163,28 @@ Kiln.Registry.Registries
 [KILNX031]Kiln.Registry.LootRulesRarityWeights.Rare.set -> void
 [KILNX031]Kiln.Registry.LootRulesRarityWeights.Uncommon.get -> double
 [KILNX031]Kiln.Registry.LootRulesRarityWeights.Uncommon.set -> void
+[KILNX031]Kiln.Registry.LoreEntry
+[KILNX031]Kiln.Registry.LoreEntry.DisplayName.get -> string!
+[KILNX031]Kiln.Registry.LoreEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
+[KILNX031]Kiln.Registry.LoreEntry.Id.get -> Kiln.Registry.RegistryId
+[KILNX031]Kiln.Registry.LoreEntry.Registry.get -> string!
+[KILNX031]Kiln.Registry.LoreNote
+[KILNX031]Kiln.Registry.LoreNote.<Clone>$() -> Kiln.Registry.LoreNote!
+[KILNX031]Kiln.Registry.LoreNote.Collection.get -> string!
+[KILNX031]Kiln.Registry.LoreNote.DisplayName.get -> string!
+[KILNX031]Kiln.Registry.LoreNote.DisplayNameSource.get -> Kiln.DisplayNameSource
+[KILNX031]Kiln.Registry.LoreNote.Equals(Kiln.Registry.LoreNote? other) -> bool
+[KILNX031]Kiln.Registry.LoreNote.Id.get -> Kiln.Registry.RegistryId
+[KILNX031]Kiln.Registry.LoreNote.InJournal.get -> bool
+[KILNX031]Kiln.Registry.LoreNote.IsChanged.get -> bool
+[KILNX031]Kiln.Registry.LoreNote.Language.get -> string!
+[KILNX031]Kiln.Registry.LoreNote.OriginalText.get -> string!
+[KILNX031]Kiln.Registry.LoreNote.OriginalTitle.get -> string!
+[KILNX031]Kiln.Registry.LoreNote.Text.get -> string!
+[KILNX031]Kiln.Registry.LoreNote.TextChangedBy.get -> string?
+[KILNX031]Kiln.Registry.LoreNote.Title.get -> string!
+[KILNX031]Kiln.Registry.LoreNote.TitleChangedBy.get -> string?
+[KILNX031]Kiln.Registry.LoreNotes
 [KILNX031]Kiln.Registry.MapMarkerLookEntry
 [KILNX031]Kiln.Registry.MapMarkerLookEntry.DisplayName.get -> string!
 [KILNX031]Kiln.Registry.MapMarkerLookEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
@@ -1779,6 +1801,7 @@ Kiln.Registry.Registries
 [KILNX031]Kiln.Registry.RegistryStage.Limits.get -> Kiln.Registry.LimitsEntry!
 [KILNX031]Kiln.Registry.RegistryStage.Loot.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.ItemLootEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.LootRules.get -> Kiln.Registry.LootRulesEntry!
+[KILNX031]Kiln.Registry.RegistryStage.Lore.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.LoreEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.MapMarkerLooks.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.MapMarkerLookEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.MapZoom.get -> Kiln.Registry.MapZoomEntry!
 [KILNX031]Kiln.Registry.RegistryStage.Materials.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.BuildingMaterialEntry!>!
@@ -2092,6 +2115,9 @@ Kiln.Registry.Registries
 [KILNX031]const Kiln.Registry.RegistryText.MaxBytes = 4096 -> int
 [KILNX031]const Kiln.Registry.RegistryViews.Service = "kiln.registry.view" -> string!
 [KILNX031]override Kiln.Registry.DeclaredNumberField.GetHashCode() -> int
+[KILNX031]override Kiln.Registry.LoreNote.Equals(object? obj) -> bool
+[KILNX031]override Kiln.Registry.LoreNote.GetHashCode() -> int
+[KILNX031]override Kiln.Registry.LoreNote.ToString() -> string!
 [KILNX031]override Kiln.Registry.RegistryChangeResult.Equals(object? obj) -> bool
 [KILNX031]override Kiln.Registry.RegistryChangeResult.GetHashCode() -> int
 [KILNX031]override Kiln.Registry.RegistryChangeResult.ToString() -> string!
@@ -2128,6 +2154,14 @@ Kiln.Registry.Registries
 [KILNX031]override Kiln.Registry.RegistryViewSnapshot.ToString() -> string!
 [KILNX031]static Kiln.Registry.DeclaredNumberField.operator !=(Kiln.Registry.DeclaredNumberField left, Kiln.Registry.DeclaredNumberField right) -> bool
 [KILNX031]static Kiln.Registry.DeclaredNumberField.operator ==(Kiln.Registry.DeclaredNumberField left, Kiln.Registry.DeclaredNumberField right) -> bool
+[KILNX031]static Kiln.Registry.LoreNote.operator !=(Kiln.Registry.LoreNote? left, Kiln.Registry.LoreNote? right) -> bool
+[KILNX031]static Kiln.Registry.LoreNote.operator ==(Kiln.Registry.LoreNote? left, Kiln.Registry.LoreNote? right) -> bool
+[KILNX031]static Kiln.Registry.LoreNotes.All(string? language = null) -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.LoreNote!>!
+[KILNX031]static Kiln.Registry.LoreNotes.Find(string! text, string? language = null) -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.LoreNote!>!
+[KILNX031]static Kiln.Registry.LoreNotes.Get(Kiln.Registry.RegistryId id, string? language = null) -> Kiln.Registry.LoreNote!
+[KILNX031]static Kiln.Registry.LoreNotes.LoadAsync(string? language = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+[KILNX031]static Kiln.Registry.LoreNotes.TryGet(Kiln.Registry.RegistryId id, out Kiln.Registry.LoreNote! note, string? language = null) -> bool
+[KILNX031]static Kiln.Registry.LoreNotes.UnavailableReason.get -> string?
 [KILNX031]static Kiln.Registry.Registries.Available.get -> bool
 [KILNX031]static Kiln.Registry.Registries.Change(System.Action<Kiln.Registry.RegistryStage!>! edits) -> Kiln.Registry.RegistryChange!
 [KILNX031]static Kiln.Registry.Registries.ChangeDeclared(System.Text.Json.Nodes.JsonArray! edits) -> Kiln.Registry.DeclaredChange!
@@ -2172,6 +2206,7 @@ Kiln.Registry.Registries
 [KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.BuffEntry!>! entries, string! pattern, Kiln.Registry.RegistryTexts! texts) -> void
 [KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.ItemEntry!>! entries, Kiln.Registry.RegistryId id, Kiln.Registry.RegistryTexts! texts) -> void
 [KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.ItemEntry!>! entries, string! pattern, Kiln.Registry.RegistryTexts! texts) -> void
+[KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.LoreEntry!>! entries, Kiln.Registry.RegistryId id, Kiln.Registry.RegistryTexts! texts) -> void
 [KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.PerkEntry!>! entries, Kiln.Registry.RegistryId id, Kiln.Registry.RegistryTexts! texts) -> void
 [KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.PerkEntry!>! entries, string! pattern, Kiln.Registry.RegistryTexts! texts) -> void
 [KILNX031]static Kiln.Registry.RegistryId.Game(string! name) -> Kiln.Registry.RegistryId
