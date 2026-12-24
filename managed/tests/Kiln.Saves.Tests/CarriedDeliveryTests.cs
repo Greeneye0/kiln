@@ -175,6 +175,8 @@ public sealed class CarriedDeliveryTests : IDisposable
     private sealed class TestLink(EntityId player) : ICarriedLink
     {
         public bool IsReady = true, HasChannel = true, DropAcks, DropUpdates, HoldOffers, HoldWrites;
+        public int LostHellos;  // so many of the next hellos: accepted for sending, dropped on the way (kiln.net's queue)
+        public int FailHellos;  // so many of the next hellos: refused synchronously (Send returns false)
         public int Limit = 256 * 1024;  // kiln.net's default maxMessageBytes, on both ends
         public readonly List<object> Sent = [];
         public readonly List<CarriedOffer> Offers = [];
@@ -188,7 +190,17 @@ public sealed class CarriedDeliveryTests : IDisposable
 
         public bool Send(CarriedHello m)
         {
+            if (FailHellos > 0)
+            {
+                FailHellos--;
+                return false;
+            }
             Sent.Add(m);
+            if (LostHellos > 0)
+            {
+                LostHellos--;
+                return true;
+            }
             var offer = Wire(AnswerHello(Wire(m, (x, w) => x.Encode(w), CarriedHello.Decode), Limit), (x, w) => x.Encode(w), CarriedOffer.Decode);
             Offers.Add(offer);
             if (!HoldOffers) CarriedSync.Offered(player, offer);
@@ -1301,8 +1313,8 @@ public sealed class CarriedDeliveryTests : IDisposable
             Sessions.Clear();
         }
 
-        // timing: the window is StorageOfferWindow's (15 s of ticks); before 1.0's follow-up the visit waited one step more
-        Assert.Equal(StorageOfferWindow.TimeoutSteps, (ulong)CarriedSync.OfferSteps * CarriedSync.TicksPerStep);
+        // timing: the window is StorageOfferWindow's (15 s); before 1.0's follow-up the visit waited one step more
+        Assert.Equal(StorageOfferWindow.TimeoutSteps, (ulong)CarriedSync.OfferSteps * CarriedSync.WindowPerStep);
         var silent = new TestLink(a) { HoldOffers = true };
         Step((a, silent));  // the visit begins (step 0 of its window)
         var v = CarriedSync.VisitOf(a)!;
@@ -1313,6 +1325,358 @@ public sealed class CarriedDeliveryTests : IDisposable
         Step((a, silent));  // 15 steps: decided, the same step player storage's window ends (the old rule took a 16th)
         Assert.True(storage.Poll(StorageOfferWindow.TimeoutSteps, vanilla: false));
         Assert.Equal((true, true), (v.Decided, v.TimedOut));
+        Assert.Equal(5, silent.Of<CarriedHello>().Count());  // at 0, 3, 6, 9 and 12: none in the step the window ends
+        Assert.Contains("asked 5 times", v.Reason);
+    }
+
+    // ---- a hello or its answer lost on the way (kiln#436): kiln.net says "sent" and drops it 2 s later behind a busy join ----
+
+    [Fact]
+    public void ALostHelloGoesAgainUntilTheOfferIsHere()
+    {
+        var (_, s1) = FirstVisit();
+        var b = Join(Enter(_rootB, "world-b", load: null));
+        var link = new TestLink(b) { LostHellos = 2 };
+        Step((b, link));
+        var v = CarriedSync.VisitOf(b)!;
+        for (var i = 1; i < CarriedSync.HelloSteps; i++) Step((b, link));
+        Assert.Single(link.Of<CarriedHello>());  // the first may still be waiting in kiln.net's queue
+        Step((b, link));
+        Assert.Equal(2, link.Of<CarriedHello>().Count());
+        Assert.False(v.Decided);
+        for (var i = 0; i < CarriedSync.HelloSteps; i++) Step((b, link));  // the third arrives and is answered
+        Assert.Equal((CarriedVerdict.Accept, true), (v.Verdict, v.Participates));
+        Assert.Equal(7, Travels(_h.World.At(b, 3)));
+        Assert.Equal(s1.Id, v.CopyId);
+        Assert.Equal(v.Token, Assert.Single(link.Of<CarriedHello>().Select(h => h.Visit).Distinct()));  // one visit, asked again
+        for (var i = 0; i < CarriedSync.OfferSteps; i++) Step((b, link));
+        Assert.Equal(3, link.Of<CarriedHello>().Count());  // answered: not asked again
+
+        // the visit counts in full: its next save is the player's copy
+        SetTravels(_h.World.At(b, 3), 8);
+        Save(b, 1);
+        Assert.Equal((2ul, "world-b"), (Copy()!.Revision, Copy()!.World));
+    }
+
+    [Fact]
+    public void ALostOfferIsGivenAgainAndASecondOneChangesNothing()
+    {
+        var (_, s1) = FirstVisit();
+        var b = Join(Enter(_rootB, "world-b", load: null));
+        var link = new TestLink(b) { HoldOffers = true };  // the player's answer doesn't arrive
+        Step((b, link));
+        var v = CarriedSync.VisitOf(b)!;
+        for (var i = 0; i < CarriedSync.HelloSteps; i++) Step((b, link));
+        Assert.Equal(2, link.Offers.Count);
+        Assert.All(link.Offers, o => Assert.Equal(CarriedCodec.Encode(s1), o.Snapshot));
+        link.Deliver();
+        CarriedSync.Offered(b, link.Offers[0] with { Snapshot = null });  // the first one after all, behind it: one offer counts
+        Step((b, link));
+        Assert.Equal((CarriedVerdict.Accept, true), (v.Verdict, v.Participates));
+        Assert.Equal(7, Travels(_h.World.At(b, 3)));
+
+        // a hello sent before the offer arrived reaches the player last: the visit's updates still land
+        CarriedSync.ClientHello(link.Of<CarriedHello>().Last(), null);
+        SetTravels(_h.World.At(b, 3), 8);
+        Save(b, 1);
+        Assert.Equal((2ul, "world-b"), (Copy()!.Revision, Copy()!.World));
+        Assert.Equal(Copy()!.Id, v.AckedId);
+    }
+
+    [Fact]
+    public void TheSameHelloAgainIsOneReadAndOneAnswerWhileTheFirstIsWaiting()
+    {
+        FirstVisit();
+        var hello = new CarriedHello(Hero.Id, Guid.NewGuid(), CarriedSync.Format, 0, true);
+        var reads = 0;
+        CarriedCompanion.ResetForTests();
+        WorldStore.IoHook = op => { if (op == "read") Interlocked.Increment(ref reads); };
+        try
+        {
+            CarriedSync.ClientHello(hello, null);
+            Written();
+            var once = reads;
+            Assert.NotEqual(0, once);
+            CarriedSync.ClientHello(hello, null);
+            Written();
+            Assert.Equal(once, reads);
+        }
+        finally
+        {
+            WorldStore.IoHook = _hook;
+        }
+        var answers = 0;
+        CarriedSync.SendOffer(0, _ => ++answers > 0);
+        CarriedSync.SendOffer(0, _ => ++answers > 0);
+        Assert.Equal(1, answers);
+        CarriedSync.ClientHello(hello, null);  // asked again: the answer was lost
+        Written();
+        CarriedSync.SendOffer(0, _ => ++answers > 0);
+        Assert.Equal(2, answers);
+    }
+
+    [Theory]
+    [InlineData(60)]
+    [InlineData(24.5)]
+    public void AStepIsASecondAtEveryTickRateAndAWorldThatStoodStillMakesOne(double ticksPerSecond)
+    {
+        CarriedSync.ResetForTests();
+        var steps = 0;
+        for (var i = 0; i < (int)(15 * ticksPerSecond) + 1; i++)
+            if (CarriedSync.StepDue(1000 / ticksPerSecond)) steps++;
+        Assert.Equal(15, steps);  // the window's 15 seconds; at 60 a second they were over after 6
+        Assert.True(CarriedSync.StepDue(20_000));  // a long freeze
+        Assert.False(CarriedSync.StepDue(1000 / ticksPerSecond));
+    }
+
+    [Fact]
+    public void APauseWithRemainderAndNonFiniteDeltasNeverFireTwoStepsOrPoisonTheClock()
+    {
+        CarriedSync.ResetForTests();
+        Assert.False(CarriedSync.StepDue(0));  // first step
+        Assert.True(CarriedSync.StepDue(20_990));  // long pause whose remainder mod 1 s is nearly a second
+        Assert.False(CarriedSync.StepDue(1000 / 60.0));  // still one step, not a second one 16 ms later
+
+        CarriedSync.ResetForTests();
+        Assert.False(CarriedSync.StepDue(990));
+        Assert.True(CarriedSync.StepDue(20_000));
+        Assert.False(CarriedSync.StepDue(1000 / 60.0));
+
+        CarriedSync.ResetForTests();
+        Assert.False(CarriedSync.StepDue(-5_000));
+        Assert.False(CarriedSync.StepDue(double.NaN));
+        Assert.False(CarriedSync.StepDue(double.PositiveInfinity));
+        Assert.False(CarriedSync.StepDue(double.NegativeInfinity));
+        Assert.False(CarriedSync.StepDue(1000 / 60.0));
+        var steps = 0;
+        for (var i = 0; i < 15 * 60; i++)
+            if (CarriedSync.StepDue(1000 / 60.0)) steps++;
+        Assert.Equal(15, steps);
+    }
+
+    [Fact]
+    public void ALeavingPlayerIsNotReopenedByAStalePresenceScanAndRepeatsStop()
+    {
+        // undecided player leaves before CharacterSync's next scan: no phantom visit, no more hellos
+        _h.World.CharacterFiles[Hero] = [(3, Rec.Of(Rec.Sword))];
+        var a = Join(_h.World);
+        var linkA = new TestLink(a) { HoldOffers = true };
+        Step((a, linkA));
+        Assert.NotNull(CarriedSync.VisitOf(a));
+        _h.World.BeginLeave(a);
+        _h.World.Holders[a.Value].Identity = _h.World.Holders[a.Value].Identity with { Visit = 0 };
+        Step((a, linkA));  // stale roster still lists the player
+        Assert.Null(CarriedSync.VisitOf(a));
+        for (var i = 0; i < CarriedSync.HelloSteps; i++) Step((a, linkA));
+        Assert.Single(linkA.Of<CarriedHello>());
+
+        // undecided player fires PlayerLeftEvent between scans: dropped at once, late offer ignored
+        var w = Enter(_rootB, "world-b", load: null);
+        var last = new Player { State = PlayerState.InGame, AccountId = Hero.Account, Handle = 64, JoinedStep = 31 };
+        var b = Join(w, entity =>
+        {
+            last = last with { Entity = entity };
+            w.Holders[entity.Value].Identity = w.Holders[entity.Value].Identity with { Visit = ((PlayerRef)last).Entity.Serial };
+            return PairsOf(w, entity);
+        });
+        var linkB = new TestLink(b) { HoldOffers = true };
+        Step((b, linkB));
+        var vb = CarriedSync.VisitOf(b)!;
+        w.BeginLeave(b);
+        w.Holders[b.Value].Identity = w.Holders[b.Value].Identity with { Visit = 0 };
+        var left = new PlayerEvent(2ul, false, 56, last);
+        Events.Post((PlayerLeftEvent)Activator.CreateInstance(typeof(PlayerLeftEvent), Hidden, null, [left], null)!);
+        Assert.Null(CarriedSync.VisitOf(b));
+        CarriedSync.Offered(b, linkB.Offers[0]);
+        Assert.False(vb.OfferCame);
+
+        // decided player leaves and Step sees Visit == 0 before OnPlayerLeft: closed into Leaving and leave save still lands
+        var wC = Enter(_rootC, "world-c", load: null);
+        var c = Join(wC);
+        var linkC = new TestLink(c);
+        Step((c, linkC));
+        SetTravels(wC.At(c, 3), 7);
+        Save(c, 1);
+        SetTravels(wC.At(c, 3), 42);
+        wC.BeginLeave(c);
+        wC.Holders[c.Value].Identity = wC.Holders[c.Value].Identity with { Visit = 0 };
+        Step((c, linkC));  // stale roster still lists c
+        Assert.Null(CarriedSync.VisitOf(c));
+        Save(c, 2);
+        Assert.True(linkC.Of<CarriedUpdate>().Last().Final);
+        Assert.Contains("t42", Assert.Single(Copy()!.Entries).Json);
+    }
+
+    [Fact]
+    public void ALateHelloAfterTheWorldsVerdictOrAnUpdateIsIgnoredAndDoesNotEnableUpdates()
+    {
+        var (_, s1) = FirstVisit();
+        const BindingFlags shared = BindingFlags.NonPublic | BindingFlags.Static;
+        var server = typeof(Network).Assembly.GetType("Kiln.NetEngine")!.GetField("_link", shared)!;
+        var saved = server.GetValue(null);
+        var peer = (NetPeer)Activator.CreateInstance(typeof(NetPeer), Hidden, null, [uint.MaxValue], null)!;
+        typeof(NetPeer).GetProperty(nameof(NetPeer.State))!.SetValue(peer, NetPeerState.Ready);
+        var ctx = (NetContext)Activator.CreateInstance(typeof(NetContext), Hidden, null, [null, peer, NetDirection.ToClient], null)!;
+        var onHello = typeof(CarriedSync).GetMethod("OnHello", shared)!;
+        var onResult = typeof(CarriedSync).GetMethod("OnResult", shared)!;
+        var bytes = CarriedCodec.Encode(s1);
+        var reads = 0;
+        var answers = 0;
+        try
+        {
+            server.SetValue(null, peer);
+            // timed out while the first read was still waiting: a late repeat of that hello must not re-read or enable updates
+            var hello1 = new CarriedHello(Hero.Id, Guid.NewGuid(), CarriedSync.Format, 0, true);
+            onHello.Invoke(null, [hello1, ctx]);
+            Written();
+            onResult.Invoke(null, [new CarriedResult(Hero.Id, hello1.Visit, CarriedVerdict.Missing, "timed out", 0), ctx]);
+            CarriedCompanion.ResetForTests();
+            WorldStore.IoHook = op => { if (op == "read") Interlocked.Increment(ref reads); };
+            onHello.Invoke(null, [hello1, ctx]);
+            Written();
+            CarriedSync.SendOffer(0, _ => ++answers > 0);
+            Assert.Equal(0, reads);
+            Assert.Equal(0, answers);
+            Assert.False(CarriedSync.ClientUpdate(new(Hero.Id, hello1.Visit, s1.Id, bytes, false)));
+
+            // an update already arrived (even without a result): a late repeat of that hello does not re-read, updates keep landing
+            WorldStore.IoHook = _hook;
+            var hello2 = new CarriedHello(Hero.Id, Guid.NewGuid(), CarriedSync.Format, 0, true);
+            onHello.Invoke(null, [hello2, ctx]);
+            Written();
+            CarriedSync.SendOffer(0, _ => ++answers > 0);
+            Assert.Equal(1, answers);
+            Assert.True(CarriedSync.ClientUpdate(new(Hero.Id, hello2.Visit, s1.Id, bytes, false)));
+            Written();
+            CarriedCompanion.ResetForTests();
+            WorldStore.IoHook = op => { if (op == "read") Interlocked.Increment(ref reads); };
+            onHello.Invoke(null, [hello2, ctx]);
+            Written();
+            CarriedSync.SendOffer(0, _ => ++answers > 0);
+            Assert.Equal(0, reads);
+            Assert.Equal(1, answers);
+            Assert.True(CarriedSync.ClientUpdate(new(Hero.Id, hello2.Visit, s1.Id, bytes, false)));
+
+            // a new visit of the same character answers again as usual
+            WorldStore.IoHook = _hook;
+            var hello3 = new CarriedHello(Hero.Id, Guid.NewGuid(), CarriedSync.Format, 0, true);
+            onHello.Invoke(null, [hello3, ctx]);
+            Written();
+            CarriedSync.SendOffer(0, _ => ++answers > 0);
+            Assert.Equal(2, answers);
+        }
+        finally
+        {
+            WorldStore.IoHook = _hook;
+            server.SetValue(null, saved);
+        }
+    }
+
+    [Fact]
+    public void DetachedClosesVisitsCancelsPendingHostedReadsAndResetsTheStepClock()
+    {
+        CarriedSync.ResetForTests();
+        Assert.False(CarriedSync.StepDue(990));
+        CarriedSync.Detached();
+        Assert.False(CarriedSync.StepDue(20));
+
+        FirstVisit();
+        var b = Join(Enter(_rootB, "world-b", null));
+        CarriedCompanion.ResetForTests();
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        WorldStore.IoHook = op =>
+        {
+            if (op != "read") return;
+            entered.Set();
+            release.Wait(5000);
+        };
+        try
+        {
+            Step((b, null));
+            var v = CarriedSync.VisitOf(b)!;
+            Assert.True(entered.Wait(5000));
+            var read = v.LocalRead!;
+            CarriedSync.Detached();
+            Assert.True(v.Closed);
+            Assert.True(read.Canceled);
+            Assert.Null(CarriedSync.VisitOf(b));
+        }
+        finally
+        {
+            release.Set();
+            Written();
+            WorldStore.IoHook = _hook;
+        }
+    }
+
+    [Fact]
+    public void AFailedHelloSendRetriesOnTheNextStepAndStopsOnceAnsweredOrClosed()
+    {
+        var (_, s1) = FirstVisit();
+        var b = Join(Enter(_rootB, "world-b", load: null));
+        var link = new TestLink(b) { FailHellos = 1, LostHellos = 1 };
+        Step((b, link));  // step 0: send fails -> retried at step 1
+        var v = CarriedSync.VisitOf(b)!;
+        Assert.Empty(link.Of<CarriedHello>());
+        Assert.False(v.HelloSent);
+        Step((b, link));  // step 1: sent (lost on wire), next due at step 4
+        Assert.Single(link.Of<CarriedHello>());
+        link.FailHellos = 1;  // step 4 repeat fails synchronously -> retried at step 5
+        Step((b, link));  // step 2
+        Step((b, link));  // step 3
+        Step((b, link));  // step 4: repeat send fails
+        Assert.Single(link.Of<CarriedHello>());
+        Step((b, link));  // step 5: repeat succeeds and is answered
+        Assert.Equal(2, link.Of<CarriedHello>().Count());
+        Assert.Equal((CarriedVerdict.Accept, true), (v.Verdict, v.Participates));
+        Assert.Equal(s1.Id, v.CopyId);
+        for (var i = 0; i < CarriedSync.OfferSteps; i++) Step((b, link));
+        Assert.Equal(2, link.Of<CarriedHello>().Count());
+
+        // imports off with a lost hello: repeats until the withheld answer arrives, then stops
+        Directory.CreateDirectory(KilnPaths.Config);
+        File.WriteAllText(Path.Combine(KilnPaths.Config, "characters.json"), "{\"importProgress\":false}");
+        var c = Join(Enter(_rootC, "world-c", load: null));
+        var linkC = new TestLink(c) { LostHellos = 1 };
+        Step((c, linkC));
+        for (var i = 0; i < CarriedSync.HelloSteps; i++) Step((c, linkC));
+        var vc = CarriedSync.VisitOf(c)!;
+        Assert.Equal((true, false), (vc.Decided, vc.Participates));
+        Assert.Equal(2, linkC.Of<CarriedHello>().Count());
+        for (var i = 0; i < CarriedSync.OfferSteps; i++) Step((c, linkC));
+        Assert.Equal(2, linkC.Of<CarriedHello>().Count());
+    }
+
+    [Fact]
+    public void ARejoinStartsANewVisitAndIgnoresLateOffersFromThePreviousOne()
+    {
+        var (_, s1) = FirstVisit();
+        var w = Enter(_rootB, "world-b", load: null);
+        var first = Join(w);
+        var link1 = new TestLink(first) { HoldOffers = true };
+        Step((first, link1));
+        var v1 = CarriedSync.VisitOf(first)!;
+        var staleOffer = Assert.Single(link1.Offers);
+
+        w.BeginLeave(first);
+        Step();  // player left
+        Assert.Null(CarriedSync.VisitOf(first));
+        w.Crash(first);
+        var second = Join(w);
+        var link2 = new TestLink(second) { HoldOffers = true };
+        Step((second, link2));
+        var v2 = CarriedSync.VisitOf(second)!;
+        Assert.NotEqual(v1.Token, v2.Token);
+
+        // late offer from visit 1 (same character, old token) is ignored; visit 2's own offer is accepted
+        CarriedSync.Offered(second, staleOffer);
+        Assert.False(v2.OfferCame);
+        link2.Deliver();
+        Step((second, link2));
+        Assert.Equal((CarriedVerdict.Accept, true), (v2.Verdict, v2.Participates));
+        Assert.Equal(s1.Id, v2.CopyId);
+        Assert.Equal(7, Travels(w.At(second, 3)));
     }
 
     // ---- the player's side: writes off the tick, acknowledged only when that exact write landed for its visit ----

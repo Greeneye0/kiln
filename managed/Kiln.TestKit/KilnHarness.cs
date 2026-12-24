@@ -402,7 +402,7 @@ public sealed partial class KilnHarness : IDisposable
     private static void ReloadPermissionsIfLoaded()
     {
         // permissions.json follows KilnPaths.Config; a store that was read for an earlier harness reads the new one
-        if (AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "Kiln.Permissions")) ReloadPermissions();
+        if (KitAssemblies.Loaded("Kiln.Permissions") is not null) ReloadPermissions();
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

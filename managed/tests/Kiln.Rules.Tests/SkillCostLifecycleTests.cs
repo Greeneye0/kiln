@@ -135,6 +135,7 @@ public static unsafe class SkillCostLifecycleScenario
         const ulong AliceSteam = 76561190000000011, BobSteam = 76561190000000012;
         var alice = k.Players.Join("Alice", steamId: AliceSteam);
         k.Step(3);
+        Assert.True(k.HasLog("Kiln.Saves: started"), k.DumpLogs());  // the records go through Kiln.Saves, as on a server
         var a = alice.Entity.Value;
         Assert.Equal(1, _wait);  // every player's join check waits for their record
         Assert.Contains($"given {a} 0", Calls);  // an empty record is given too: her join check may judge the tree now
@@ -173,6 +174,7 @@ public static unsafe class SkillCostLifecycleScenario
         const ulong Steam = 76561190000000021;
         var p = k.Players.Join("Carol", steamId: Steam);
         k.Step(3);
+        Assert.True(k.HasLog("Kiln.Saves: started"), k.DumpLogs());  // the records go through Kiln.Saves, as on a server
         var e = p.Entity.Value;
         Rows[e] = [Row(0xb, 1), Row(0xb, 0)];
         _seq++;
