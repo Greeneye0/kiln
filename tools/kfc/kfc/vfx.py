@@ -12,8 +12,6 @@ import uuid
 
 from .adding import sum  # match Python 3.14 float rounding across 3.10+
 
-from .adding import sum  # match Python 3.14 float rounding across 3.10+
-
 PIPELINE_CATEGORY = 2603049049
 MESH_CATEGORY = 2543730610
 TEXTURE_CATEGORY = 4010512636

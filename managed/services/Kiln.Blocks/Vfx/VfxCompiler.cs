@@ -411,7 +411,12 @@ internal static partial class Compiler
         if (d.MaxSlope is { } slope && float.IsFinite(slope) && slope is >= 0 and < 5)
             Warn("maxSlope", $"{slope:G} degrees is below the tested 5..180 range (the decal fades out on nearly every surface); using as asked");
         between($"{at}.flattenGrass", d.FlattenGrass, 0, 1);
-        if (d.Rotation is { } turn) { Finite("rotation", turn.Min); Finite("rotation", turn.Max); }
+        if (d.Rotation is { } turn)
+        {
+            Finite("rotation", turn.Min);
+            Finite("rotation", turn.Max);
+            if (turn.Min > turn.Max) fail($"{at}.rotation", "min is above max");
+        }
         if (d.Offset is { } offset) { Finite("offset", offset.X); Finite("offset", offset.Y); Finite("offset", offset.Z); }
         if (d.Surfaces is { } surfaces && (surfaces == 0 || (surfaces & ~DecalSurfaces.All) != 0))
             fail($"{at}.surfaces", "name at least one surface, and only the ones DecalSurfaces has");

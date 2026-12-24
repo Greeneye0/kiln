@@ -671,6 +671,22 @@ class Mapping(unittest.TestCase):
         self.assertIn("BLEND", w[0])
         self.assertIn("materialMap", w[0])
 
+    def test_large_png_warns_up_to_16384_and_refuses_above(self):
+        def png_header(w, h):
+            def chunk(t, d):
+                return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+            return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IEND", b"")
+
+        mat = {"name": "x", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}
+        for side in (8192, 16384):
+            with self.subTest(side=side):
+                b, w = self.block(mat, [self.data_image(png_header(side, 4))])
+                self.assertEqual(b["albedo"], "assets/cooked/materials/m/i.png")
+                self.assertTrue(any(f"{side}x4" in msg for msg in w), w)
+        for bad in ((32768, 4), (6, 8), (2, 4)):
+            with self.subTest(bad=bad), self.assertRaisesRegex(MB.MaterialError, "power of two"):
+                self.block(mat, [self.data_image(png_header(*bad))])
+
     def test_double_sided_and_uv_scale(self):
         images = [self.data_image()]
         b, _ = self.block({"name": "x", "doubleSided": True, "pbrMetallicRoughness": {"baseColorTexture": {"index": 0, "extensions": {"KHR_texture_transform": {"scale": [2, 3]}}}}}, images)

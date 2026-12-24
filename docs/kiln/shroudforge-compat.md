@@ -1802,7 +1802,7 @@ set of keys. The game's start says it, not the helper that prepares the files be
 `kiln.log` follows ShroudForge's log, and it leaves the settings file alone.
 
 The same start also failed when Windows PowerShell's `-Encoding UTF8` had put a byte order mark in front of the settings
-file (kiln-win1, 2026-12-23). It is skipped now, there and in a mod's `mod.json`, `extended.mod.json`, locale files and
+file (Windows, 2026-12-23). It is skipped now, there and in a mod's `mod.json`, `extended.mod.json`, locale files and
 Lua files, where it left out that one mod. A settings file that cannot be written is used as it is, with a warning.
 
 What else 1.9.0 leaves, compared with 1.8.5's readers:

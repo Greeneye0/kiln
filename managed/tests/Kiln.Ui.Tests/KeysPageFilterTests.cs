@@ -56,6 +56,15 @@ public sealed class KeysPageFilterTests
     }
 
     [Fact]
+    public void An_action_found_by_its_name_goes_through_the_filters_too()
+    {
+        Assert.Equal(["Air: Loop, Boost", "Map: Copy"], Left(Mods, "o"));
+        Assert.Equal(["Air: Boost"], Left(Mods, "boost", conflicts: true));
+        Assert.Empty(Left(Mods, "land", conflicts: true));
+        Assert.Equal(["Quiet: Hum"], Left(Mods, "HUM", changed: true));
+    }
+
+    [Fact]
     public void Without_a_filter_or_a_term_the_list_is_the_same_one()
     {
         Assert.Same(Mods, KeysModel.Filter(Mods, " ", false, false, KeysModel.Clashes(Mods)));

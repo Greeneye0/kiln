@@ -1083,8 +1083,8 @@
   },
   "keyspage": {
     "title": "Affectation des touches",
-    "search": "Rechercher des mods et des libellés",
-    "no_match": "Aucun mod ne correspond à la recherche.",
+    "search": "Rechercher des mods et des actions",
+    "no_match": "Aucun mod ni aucune action ne correspond à la recherche.",
     "caption": "Affectations des actions",
     "kiln": "Kiln",
     "menu": "Ouvrir le menu Kiln",

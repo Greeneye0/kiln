@@ -1083,8 +1083,8 @@
   },
   "keyspage": {
     "title": "Atalhos de teclas",
-    "search": "Buscar mods e rótulos",
-    "no_match": "Nenhum mod corresponde à busca.",
+    "search": "Buscar mods e ações",
+    "no_match": "Nenhum mod ou ação corresponde à busca.",
     "caption": "Atalhos das ações",
     "kiln": "Kiln",
     "menu": "Abrir o menu do Kiln",

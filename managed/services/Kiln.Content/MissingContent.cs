@@ -95,7 +95,7 @@ internal static unsafe class MissingContent
             Log(LogLevel.Warn, $"no owner for placeholders: {e.Message}");
         }
         AsKiln(() => _saving ??= Events.On<WorldSavingEvent>(_ => Snapshot(), EventPriority.Lowest));
-        AsKiln(() => _loaded ??= Events.On<WorldLoadedEvent>(_ => OnWorldLoaded(), EventPriority.Highest));
+        AsKiln(() => _loaded ??= Events.On<WorldLoadedEvent>(e => OnWorldLoaded(e.NewWorld), EventPriority.Highest));
         MissingStandIns.Listen();
         return true;
     }
@@ -133,9 +133,11 @@ internal static unsafe class MissingContent
         foreach (var (g, seen) in rec.Items)
         {
             if (!Guid.TryParse(g, out var guid) || have.Contains(guid)) continue;
-            if (Place(guid, seen, placed))
+            var before = placed.Count;
+            if (Place(guid, seen, placed) && placed.Count > before)
             {
                 _beforeLoad.Add(guid);
+                if (Kiln.Client.IsClient) _ahead.Add(guid);
                 if (GameDataMissing.PlacedEntity(seen.Definition) is not null)
                     places.Add(GameDataMissing.Friendly(seen.DisplayName, seen.Mod, seen.Name));
             }
@@ -150,18 +152,31 @@ internal static unsafe class MissingContent
 
     /// <summary>The game has loaded the world: a hosted world's record can be read only now, so stand-ins placed here come
     /// after the game has read its chests (<see cref="SavedItem.Lost"/>).</summary>
-    internal static void WorldLoaded()
+    internal static void WorldLoaded(bool newWorld = false)
     {
         if (!Ensure()) return;
         if (Kiln.Client.IsClient) _world = null;  // a hosted world's record opens with every load, the same world's again too
-        OnWorldLoaded();
+        OnWorldLoaded(newWorld);
     }
 
-    private static void OnWorldLoaded()
+    private static void OnWorldLoaded(bool newWorld = false)
     {
         try
         {
-            if (_ctx is null || !HasServerWorld || !Content.Ready || !Saves.WorldDataReady) return;
+            if (_ctx is null || !HasServerWorld || !Content.Ready) return;
+            if (newWorld && Kiln.Client.IsClient && Saves.WorldId is null)
+            {
+                // a brand-new hosted world has no world id or saved record yet: nothing from earlier worlds' stand-ins belongs to it
+                _world = null;
+                _stalled = false;
+                _seen = null;
+                _placed.Clear();
+                _atLastSave.Clear();
+                _beforeLoad.Clear();
+                _needed = [];
+                return;
+            }
+            if (!Saves.WorldDataReady) return;
             if (Saves.WorldId is not null && Saves.WorldId != _world) OnReady(false, late: true);
         }
         catch (Exception e) { Log(LogLevel.Warn, $"world load placeholder check failed: {e.Message}"); }
@@ -254,9 +269,14 @@ internal static unsafe class MissingContent
                         }
                         continue;
                     }
+                    var before = placed.Count;
                     var standIn = Place(guid, seen, placed);
                     Keep(guid, seen, lost: !standIn || late);
-                    if (standIn) Places(places, seen);
+                    if (standIn)
+                    {
+                        if (Kiln.Client.IsClient && placed.Count > before) _ahead.Add(guid);
+                        Places(places, seen);
+                    }
                 }
                 _beforeLoad.Clear();
                 _placed.AddRange(placed);
@@ -320,7 +340,8 @@ internal static unsafe class MissingContent
         var start = Stopwatch.GetTimestamp();
         while (due.TryDequeue(out var next))
         {
-            if (Place(next.Guid, next.Item, placed)) _ahead.Add(next.Guid);
+            var before = placed.Count;
+            if (Place(next.Guid, next.Item, placed) && placed.Count > before) _ahead.Add(next.Guid);
             if (Stopwatch.GetElapsedTime(start) >= budget) return;
         }
     }
