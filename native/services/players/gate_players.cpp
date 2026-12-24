@@ -1174,19 +1174,24 @@ KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWr
                 // Reverting to an earlier surviving Gate ONCE row (no CLEAR_LAYER): fall through and write `asked`
                 // with once_mask set so a matching Rules.Apply value beneath cannot wipe the surviving ONCE row.
             }
-            if (w->bind == KILN_GATE_BIND_ONCE && rule_same(*r, asked, below)) {
+            auto default_value = [&]() -> double { return r->kind == Rule::Flag ? 0.0 : 1.0; };
+            const bool is_pin_hold = w->bind == KILN_GATE_BIND_HOLD && w->hold_kind == KILN_GATE_PIN;
+            if (w->bind == KILN_GATE_BIND_ONCE && rule_same(*r, asked, below) && rule_same(*r, asked, default_value())) {
                 double after = below;
                 if (!clear_gate_field(&after)) return refuse(out, "gate:refused: kiln.rules took no rules for this player"), KILN_OK;
                 out->after = r->kind == Rule::Flag ? vbool(after != 0.0) : vflt(after);
                 return KILN_OK;
             }
-            if (w->bind == KILN_GATE_BIND_HOLD && !has_layer && rule_same(*r, asked, below)) {
-                out->after = r->kind == Rule::Flag ? vbool(below != 0.0) : vflt(below);
+            if (w->bind == KILN_GATE_BIND_HOLD && !is_pin_hold && !has_once && rule_same(*r, asked, below)) {
+                double after = below;
+                if ((has_layer || has_saved) && !clear_gate_field(&after))
+                    return refuse(out, "gate:refused: kiln.rules took no rules for this player"), KILN_OK;
+                out->after = r->kind == Rule::Flag ? vbool(after != 0.0) : vflt(after);
                 return KILN_OK;
             }
-            // Keep hold_mask off whenever a Gate ONCE write already owns this field, so Rules.Apply changes beneath it
-            // cannot wipe the Gate ONCE layer while another mod holds a clamp on top.
-            const bool from_hold = w->bind == KILN_GATE_BIND_HOLD && !has_once;
+            // Keep hold_mask off for constant (PIN) holds and whenever a Gate ONCE write owns this field, so
+            // Rules.Apply or Creative matching the value beneath never drops the Gate layer or clears OtherOwners.
+            const bool from_hold = w->bind == KILN_GATE_BIND_HOLD && !has_once && !is_pin_hold;
             const double store_sb = from_hold ? below : (has_saved ? crit->second.saved_below[sf] : below);
             const uint32_t owner_h = handle_of(e);
             double after = asked;
@@ -1205,7 +1210,7 @@ KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWr
                 cr.layer.hold_mask |= fbit;
             } else {
                 cr.layer.hold_mask &= ~fbit;
-                cr.once_mask |= fbit;
+                if (w->bind != KILN_GATE_BIND_HOLD) cr.once_mask |= fbit;
             }
             if (sf < KILN_RULES_FIELD_BOOL_COUNT) {
                 if (after != 0.0) cr.layer.bool_values |= fbit;
