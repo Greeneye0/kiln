@@ -1152,6 +1152,7 @@ mod tests {
 
     #[test]
     fn ask_for_target_stops_only_the_opened_mod_and_its_files() {
+        use std::sync::atomic::{AtomicBool, Ordering};
         let root = kiln_manage::library::TempDir::new(&std::env::temp_dir(), "reveal-give-way").unwrap();
         let mod_a = root.path().join("mod-a");
         let mod_b = root.path().join("mod-b");
@@ -1161,23 +1162,38 @@ mod tests {
         std::fs::write(mod_a.join("assets/cook.json"), br#"{}"#).unwrap();
         std::fs::write(mod_b.join("kiln.mod.json"), br#"{"id":"mod-b"}"#).unwrap();
 
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx_a, rx_a) = std::sync::mpsc::channel();
+        let (tx_b, rx_b) = std::sync::mpsc::channel();
+        let done_b = AtomicBool::new(false);
+        let b_wanted = AtomicBool::new(false);
         let mod_a_c = mod_a.clone();
         let mod_b_c = mod_b.clone();
         std::thread::scope(|s| {
             let h_a = s.spawn(move || {
                 let bg = kiln_manage::give_way::background(&[&mod_a_c]).unwrap().unwrap();
-                tx.send("a").unwrap();
+                tx_a.send(()).unwrap();
                 while !bg.wanted() {
                     std::thread::sleep(Duration::from_millis(10));
                 }
             });
-            let bg_b = kiln_manage::give_way::background(&[&mod_b_c]).unwrap().unwrap();
-            assert_eq!(rx.recv().unwrap(), "a");
+            let h_b = s.spawn(|| {
+                let bg = kiln_manage::give_way::background(&[&mod_b_c]).unwrap().unwrap();
+                tx_b.send(()).unwrap();
+                while !done_b.load(Ordering::Acquire) {
+                    if bg.wanted() {
+                        b_wanted.store(true, Ordering::Release);
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            });
+            rx_a.recv().unwrap();
+            rx_b.recv().unwrap();
             // Opening a nested file inside mod_a asks mod_a off (not mod_b).
             let holds = ask_for_target(&Target::File(mod_a.join("assets/cook.json")));
             h_a.join().unwrap();
-            assert!(!bg_b.wanted(), "opening mod_a must not disturb mod_b");
+            done_b.store(true, Ordering::Release);
+            h_b.join().unwrap();
+            assert!(!b_wanted.load(Ordering::Acquire), "opening mod_a must not disturb mod_b");
             drop(holds);
         });
     }
