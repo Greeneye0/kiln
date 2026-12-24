@@ -15,7 +15,7 @@ One effect. It needs particles, a light, or both.
 | `cullDistance` | number or [positiveRange](#positiverange) |  | Metres. Beyond this nothing is simulated or drawn. A number is the far distance; [near, far] gives both. Default [50, 75]. |
 | `gameSpriteModule` | boolean |  | A diagnostic: draw the particles with one of the game's own sprite modules, to tell a problem in the data from one in Kiln's module. It takes the first colour and size, the texture and the mesh; the rest is baked into that module. |
 | `light` | [light](#light) |  |  |
-| `particles` | array of [particle](#particle) |  | What spawns and how it looks. At most 32, or 31 with a light: each particle takes two entries and a light one, and an effect with more than 64 ends the game. Warns above 55 entries, the game's largest. The parameter data must fit in 64 KiB. |
+| `particles` | array of [particle](#particle) |  | What spawns and how it looks. At most 32, or 31 with a light: each particle takes two entries and a light one, and an effect with more than 64 ends the game. Warns above 55 entries, the game's largest. The parameter data must fit in 64 KiB. max items 32 |
 | `sound` | string |  | A sound's name. Not played yet: counted in the budget of 10 new sounds in VFX. min length 1 |
 | `was` | string |  | The block's old name: the id stays the old one, so nothing that names this effect notices the rename. min length 1 |
 
