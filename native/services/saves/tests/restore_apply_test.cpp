@@ -300,6 +300,10 @@ int main() {
     apply_staged_restore();
     assert(new_pair());
     check_copy();
+    {
+        const auto res = json::parse(read(g_backups / ("restore.result-" + stamp_now() + ".json")));
+        assert(res["ok"] == true && res["worldFilesOmitted"] == true);
+    }
     stage();
     apply_staged_restore();
     check_copy();  // a second restore in the same second must not overwrite the first safety pair
