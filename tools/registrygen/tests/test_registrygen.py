@@ -360,7 +360,18 @@ class SchemaChecks(unittest.TestCase):
             self.assertTrue(any("entry.texts" in e for e in self.errors_of(b)), bad)
         b = copy.deepcopy(MINI)
         b["entry"] = {"add": False, "texts": ["name"], "remove": False}
-        self.assertTrue(any("entry.texts is for a registry whose entries are added" in e for e in self.errors_of(b)))
+        self.assertEqual(self.errors_of(b), [])
+        tb = Tree(b)
+        try:
+            mb = rg.load(tb.root)
+            rg.update_lock(tb.root)
+            edit_b = json.loads(rg.render_section(mb, tb.lock()))["$defs"]["things"]["$defs"]["edit"]["properties"]
+            self.assertEqual(edit_b["name"]["$ref"], "#/$defs/text")
+            self.assertEqual(edit_b["gameTexts"]["type"], "boolean")
+            doc_b = rg.render_doc(mb, tb.lock(), mb.registries["things"])
+            self.assertIn("- Shown texts: an alter or final edit with `select`", doc_b)
+        finally:
+            tb.close()
 
     def test_mini_is_valid(self):
         self.assertEqual(self.errors_of(MINI), [])

@@ -26800,6 +26800,18 @@
       },
       "retired": {},
       "kind": "function"
+    },
+    "lore": {
+      "id": 675,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {},
+      "retired": {}
     }
   },
   "retiredRegistries": {}

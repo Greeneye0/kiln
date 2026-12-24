@@ -140,8 +140,7 @@
       "anyOf": [
         {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 4096
+          "minLength": 1
         },
         {
           "type": "object",
@@ -152,8 +151,7 @@
           },
           "additionalProperties": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 4096
+            "minLength": 1
           }
         }
       ]
@@ -369,13 +367,17 @@
                 }
               }
             },
+            "gameTexts": {
+              "type": "boolean",
+              "description": "Opt in to overriding one exact game entry's shown texts by its id."
+            },
             "name": {
               "$ref": "#/$defs/text",
-              "description": "The entry's shown name: a text in every language, or per language. On an add the new entry's (left out: its like entry's); with select and no field, the name of entries a mod added."
+              "description": "The entry's shown name: a text in every language, or per language. On an add the new entry's (left out: its like entry's); with select and no field, the name of entries a mod added or (with gameTexts: true) one exact game entry."
             },
             "description": {
               "$ref": "#/$defs/text",
-              "description": "The entry's shown description: a text in every language, or per language. On an add the new entry's (left out: its like entry's); with select and no field, the description of entries a mod added."
+              "description": "The entry's shown description: a text in every language, or per language. On an add the new entry's (left out: its like entry's); with select and no field, the description of entries a mod added or (with gameTexts: true) one exact game entry."
             }
           },
           "allOf": [
@@ -1879,13 +1881,17 @@
                 "$ref": "#/$defs/perks/$defs/field"
               }
             },
+            "gameTexts": {
+              "type": "boolean",
+              "description": "Opt in to overriding one exact game entry's shown texts by its id."
+            },
             "name": {
               "$ref": "#/$defs/text",
-              "description": "The entry's shown name: a text in every language, or per language. On an add the new entry's (left out: its like entry's); with select and no field, the name of entries a mod added."
+              "description": "The entry's shown name: a text in every language, or per language. On an add the new entry's (left out: its like entry's); with select and no field, the name of entries a mod added or (with gameTexts: true) one exact game entry."
             },
             "description": {
               "$ref": "#/$defs/text",
-              "description": "The entry's shown description: a text in every language, or per language. On an add the new entry's (left out: its like entry's); with select and no field, the description of entries a mod added."
+              "description": "The entry's shown description: a text in every language, or per language. On an add the new entry's (left out: its like entry's); with select and no field, the description of entries a mod added or (with gameTexts: true) one exact game entry."
             }
           }
         }
@@ -4002,13 +4008,17 @@
                 "$ref": "#/$defs/buffs/$defs/field"
               }
             },
+            "gameTexts": {
+              "type": "boolean",
+              "description": "Opt in to overriding one exact game entry's shown texts by its id."
+            },
             "name": {
               "$ref": "#/$defs/text",
-              "description": "The entry's shown name: a text in every language, or per language. On an add the new entry's (left out: its like entry's); with select and no field, the name of entries a mod added."
+              "description": "The entry's shown name: a text in every language, or per language. On an add the new entry's (left out: its like entry's); with select and no field, the name of entries a mod added or (with gameTexts: true) one exact game entry."
             },
             "description": {
               "$ref": "#/$defs/text",
-              "description": "The entry's shown description: a text in every language, or per language. On an add the new entry's (left out: its like entry's); with select and no field, the description of entries a mod added."
+              "description": "The entry's shown description: a text in every language, or per language. On an add the new entry's (left out: its like entry's); with select and no field, the description of entries a mod added or (with gameTexts: true) one exact game entry."
             }
           }
         }
@@ -7963,6 +7973,57 @@
         }
       }
     },
+    "lore": {
+      "$defs": {
+        "field": {
+          "not": {},
+          "description": "Every field of the lore registry is read-only: an edit names none."
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the lore registry (docs/kiln/modding/registries/lore.md).",
+          "properties": {
+            "registry": {
+              "const": "lore"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "$ref": "#/$defs/lore/$defs/field"
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            },
+            "gameTexts": {
+              "type": "boolean",
+              "description": "Opt in to overriding one exact game entry's shown texts by its id."
+            },
+            "name": {
+              "$ref": "#/$defs/text",
+              "description": "The entry's shown name: a text in every language, or per language. With select (one exact game id), gameTexts: true and no field, overrides the name of that game entry."
+            },
+            "description": {
+              "$ref": "#/$defs/text",
+              "description": "The entry's shown description: a text in every language, or per language. With select (one exact game id), gameTexts: true and no field, overrides the description of that game entry."
+            }
+          }
+        }
+      }
+    },
     "declared": {
       "type": "object",
       "additionalProperties": false,
@@ -8102,6 +8163,9 @@
         },
         {
           "$ref": "#/$defs/knowledge/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/lore/$defs/edit"
         },
         {
           "$ref": "#/$defs/declared"

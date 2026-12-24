@@ -251,7 +251,9 @@ def load(root):
             reg.guide, guide_errs = read_guide(root, name)
             errors += guide_errs
             errors += check_registry(d, name)
-            walk(reg, d.get("fields") or {}, "", None, None, False, errors, known)
+            # a registry of shown texts alone (lore) has no field: its entries are changed by name and description
+            if d.get("fields") != {} or not (d.get("entry") or {}).get("texts"):
+                walk(reg, d.get("fields") or {}, "", None, None, False, errors, known)
             errors += check_aliases(reg)
         regs[name] = reg
     errors += check_lengths(regs)
@@ -548,12 +550,10 @@ def check_registry(d, name):
     for k in ("addDoc", "removeDoc"):  # why a registry takes no add / remove (dev.32 R3c), or what its remove means
         if k in e and (not isinstance(e[k], str) or not e[k].strip()):
             errs.append(f"{name}: entry.{k} is a text")
-    if "texts" in e:  # 32.37 lane G: the shown texts an added entry takes
+    if "texts" in e:  # 32.37 lane G / 33.30 lore: the shown texts an entry takes (added entries or stock gameTexts)
         t = e["texts"]
         if not isinstance(t, list) or not t or any(x not in TEXT_SLOTS for x in t) or len(set(t)) != len(t):
-            errs.append(f"{name}: entry.texts lists the shown texts an added entry takes, each once: {', '.join(TEXT_SLOTS)}")
-        elif not e.get("add"):
-            errs.append(f"{name}: entry.texts is for a registry whose entries are added (entry.add true)")
+            errs.append(f"{name}: entry.texts lists the shown texts an entry takes, each once: {', '.join(TEXT_SLOTS)}")
     if d.get("raw") not in ("allowed", "refused"):
         errs.append(f"{name}: raw is allowed or refused")
     return errs
@@ -2148,10 +2148,10 @@ def render_section(model, lock):
         "text": {
             "description": "A shown text: in every language, or {\"<language>\": \"text\"} (\"en\", \"de\", \"pt-BR\", \"*\" for every language); the game's language picks its own key, then its primary language, then en, then *.",
             "anyOf": [
-                {"type": "string", "minLength": 1, "maxLength": 4096},
+                {"type": "string", "minLength": 1},
                 {"type": "object", "minProperties": 1, "maxProperties": 64,
                  "propertyNames": {"pattern": "^(\\*|[A-Za-z0-9][A-Za-z0-9_-]{1,11})$"},
-                 "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 4096}},
+                 "additionalProperties": {"type": "string", "minLength": 1}},
             ],
         },
     }
@@ -2216,11 +2216,17 @@ def render_section(model, lock):
                 props["fields"]["properties"] = {r.path: dict({"type": "array", "items": element_schema(r.spec["of"])},
                                                               **{k: r.spec[k] for k in ("maxItems", "minItems") if r.spec.get(k)})
                                                  for r in lists}
-            # 32.37 lane G: the shown texts an added entry takes; in alter and final, an edit of an added entry's texts
+        if e.get("texts"):
+            # 32.37 lane G / 33.30 lore: shown texts for added entries or exact stock game entries ("gameTexts": true)
+            props["gameTexts"] = {"type": "boolean",
+                                  "description": "Opt in to overriding one exact game entry's shown texts by its id."}
             for slot in e.get("texts") or ():
                 props[slot] = {"$ref": "#/$defs/text",
-                               "description": f"The entry's shown {slot}: a text in every language, or per language. On an add the new "
-                                              f"entry's (left out: its like entry's); with select and no field, the {slot} of entries a mod added."}
+                               "description": f"The entry's shown {slot}: a text in every language, or per language. "
+                                              + (f"On an add the new entry's (left out: its like entry's); with select and no field, "
+                                                 f"the {slot} of entries a mod added or (with gameTexts: true) one exact game entry."
+                                                 if e.get("add") else
+                                                 f"With select (one exact game id), gameTexts: true and no field, overrides the {slot} of that game entry.")}
         rd["$defs"]["edit"] = {"type": "object", "additionalProperties": False, "required": ["registry"],
                                "description": f"An edit of the {name} registry (docs/kiln/modding/registries/{name}.md).",
                                "properties": props}
@@ -2360,8 +2366,12 @@ def render_doc(model, lock, reg):
     groups = struct_docs(d.get("fields") or {}, "")
     if groups:
         out += ["Groups of fields:", ""] + [f"- {code(p)}: {doc}" for p, doc in groups] + [""]
-    out += ["| Field | Type | Applies | Ops | Since | Mapping | Joined client | About |",
-            "|---|---|---|---|---|---|---|---|"]
+    if not reg.rows:  # a registry of shown texts alone (lore): no table to head
+        del out[-2:]
+        out += ["None. An entry has its shown texts alone (below)."]
+    else:
+        out += ["| Field | Type | Applies | Ops | Since | Mapping | Joined client | About |",
+                "|---|---|---|---|---|---|---|---|"]
     rows_map = regmap_rows(model.root, reg.name)
     for r in reg.rows:
         about = r.spec.get("doc") or ""
@@ -2422,6 +2432,11 @@ def render_doc(model, lock, reg):
                        f"({example}); without them the entry shows its like entry's. An alter or final edit "
                        f"with {code('select')} and no field changes them on entries a mod added. "
                        f"[Names and descriptions](README.md#names-and-descriptions-of-added-entries).")
+    elif e.get("texts"):
+        slots = " and ".join(code(t) for t in e["texts"])
+        example = code('{"en": ..., "de": ...}')
+        out.append(f"- Shown texts: an alter or final edit with {code('select')} (one exact game id), "
+                   f"{code('\"gameTexts\": true')} and no field overrides {slots} per language ({example}).")
     out.append(f"- Remove ({e['remove']}): {e.get('removeDoc') or 'yes'}" if e.get("remove") else
                "- Remove: no." + (f" {e['removeDoc']}" if e.get("removeDoc") else ""))
     out.append(f"- Raw game paths in edits (the Advanced tier): {d.get('raw')}.")

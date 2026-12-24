@@ -129,7 +129,7 @@
           "items": { "enum": ["name", "description"] },
           "uniqueItems": true,
           "minItems": 1,
-          "description": "The shown texts an added entry takes (since 0.2.0-dev.32.37): a mod's add gives its name and description, per language, and an alter or final edit of an entry a mod added changes them; Kiln's loca hooks show them on Kiln clients. Leave it out when the game shows no text of the entry's own (a copy then shows what its like entry shows). Only with add true."
+          "description": "The shown texts an entry takes (since 0.2.0-dev.32.37): on a registry with add true, a mod's add gives its name and description, per language, and an alter or final edit changes them; on a registry supporting stock gameTexts (items, perks, buffs, lore), an alter or final edit with \"gameTexts\": true overrides one exact game entry's shown texts. Leave it out when the game shows no text of the entry's own."
         }
       }
     },
