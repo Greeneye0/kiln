@@ -141,13 +141,14 @@ typedef struct KilnRulesExternal {
 
 /* Whole Gate layer snapshot for one entity / character projection. */
 typedef struct KilnRulesGateLayer {
-    uint32_t size;             /* sizeof(KilnRulesGateLayer) (44) */
+    uint32_t size;             /* sizeof(KilnRulesGateLayer) (48) */
     uint32_t present_mask;     /* bit i (0..22): field i is present in the Gate layer */
     uint32_t hold_mask;        /* bit i (0..22): field i was written by a Gate hold (invalidated if below changes) */
     uint32_t bool_values;      /* bit i (0..19): bool value when present */
     uint32_t saved_bool_below; /* bit i (0..19): below value recorded when the Gate layer was written */
     float floats[3];           /* 0: buildCost, 1: buildRefund, 2: digDamage */
     float saved_float_below[3];
+    uint32_t owner_handle;     /* connection handle (KilnPlayer::handle) that owns this projected Gate layer (0: unknown) */
 } KilnRulesGateLayer;
 
 typedef struct KilnRulesInternalApi {
@@ -159,9 +160,10 @@ typedef struct KilnRulesInternalApi {
      * layer (leaving Gate and native layers intact). */
     KilnResult(KILN_CALL* set_managed)(KilnEntity entity, const KilnRulesPlayer* managed, uint32_t client_mask);
     /* Managed Kiln.Rules calls this in Leave(s) when a player leaves or a connection is replaced: clears managed,
-     * entity-scoped native layers, client_mask, and (unless KILN_RULES_CLEAR_KEEP_GATE is set) the projected Gate layer
-     * so the next player on this entity id starts clean without wiping an incoming player's already-projected Gate layer. */
-    KilnResult(KILN_CALL* clear_entity_session)(KilnEntity entity, uint32_t flags);
+     * entity-scoped native layers, client_mask, and the projected Gate layer. With KILN_RULES_CLEAR_KEEP_GATE, the
+     * projected Gate layer is kept ONLY when incoming_handle != 0 and matches layer.owner_handle, so a departing
+     * player's Gate rules can never remain on a newcomer who took the same entity id. */
+    KilnResult(KILN_CALL* clear_entity_session)(KilnEntity entity, uint32_t flags, uint32_t incoming_handle);
     /* Managed Kiln.Rules mirrors rules.json here at startup and on every config reload. Marks managed as connected. */
     KilnResult(KILN_CALL* set_policy)(const KilnRulesPolicyNative* policy);
     /* Lock-free monotonic counter incremented whenever any Gate or native layer changes (or policy invalidates one). */
@@ -175,9 +177,11 @@ typedef struct KilnRulesInternalApi {
     /* Effective rules beneath the Gate layer (Managed + Native, after policy and hooks). */
     KilnResult(KILN_CALL* get_below_gate)(KilnEntity entity, KilnRulesPlayer* out);
     /* Gate binder updates one of the 23 playerState.rules.* fields on `entity`. Checks policy and hooks, writes the
-     * effective/clamped value (or clears when present == 0), updates hook_snapshot, and reports after + status. */
+     * effective/clamped value (or clears when present == 0), tags owner_handle, updates hook_snapshot, and reports
+     * after + status. */
     KilnResult(KILN_CALL* set_gate_field)(KilnEntity entity, uint32_t field, uint32_t present, uint32_t from_hold,
-                                          double value, double saved_below, double* out_after, uint32_t* out_status);
+                                          double value, double saved_below, uint32_t owner_handle, double* out_after,
+                                          uint32_t* out_status);
     /* Gate binder projects a character's whole Gate layer onto `entity` on rejoin (or NULL to detach on leave). */
     KilnResult(KILN_CALL* set_gate_layer)(KilnEntity entity, const KilnRulesGateLayer* layer);
     /* Gate binder reads back `entity`'s current projected Gate layer (e.g. before detaching on leave). */
@@ -192,8 +196,9 @@ static_assert(sizeof(KilnRulesPolicyNative) == 40 && offsetof(KilnRulesPolicyNat
               "KilnRulesPolicyNative v1 (Kiln-internal)");
 static_assert(sizeof(KilnRulesExternal) == 124 && offsetof(KilnRulesExternal, values) == 24,
               "KilnRulesExternal v1 (Kiln-internal)");
-static_assert(sizeof(KilnRulesGateLayer) == 44 && offsetof(KilnRulesGateLayer, floats) == 20 &&
-                  offsetof(KilnRulesGateLayer, saved_float_below) == 32,
+static_assert(sizeof(KilnRulesGateLayer) == 48 && offsetof(KilnRulesGateLayer, floats) == 20 &&
+                  offsetof(KilnRulesGateLayer, saved_float_below) == 32 &&
+                  offsetof(KilnRulesGateLayer, owner_handle) == 44,
               "KilnRulesGateLayer v1 (Kiln-internal)");
 static_assert(sizeof(KilnRulesInternalApi) == 104 && offsetof(KilnRulesInternalApi, set_managed) == 16 &&
                   offsetof(KilnRulesInternalApi, get_gate_layer) == 96,

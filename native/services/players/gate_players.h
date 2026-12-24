@@ -69,6 +69,12 @@ struct KnowledgeAnswer {
     uint32_t before = 0, after = 0;  // the entry's value before and after the apply (both 0 when a grant was only queued)
     std::string why;                 // refused: why; applied: its note, "" when the value changed as asked
 };
+struct LiveChar {
+    uint64_t a = 0, b = 0;
+    KilnEntity entity = 0;
+    uint64_t place = 0;
+    uint32_t handle = 0;
+};
 struct Backend {
     void* user = nullptr;
     // the player entity a character key plays now (0: not in game). Any thread
@@ -103,9 +109,15 @@ struct Backend {
     KilnResult (*rules_effective)(void* user, KilnEntity e, KilnRulesPlayer* out) = nullptr;
     KilnResult (*rules_below_gate)(void* user, KilnEntity e, KilnRulesPlayer* out) = nullptr;
     KilnResult (*rules_set_gate_field)(void* user, KilnEntity e, uint32_t field, uint32_t present, uint32_t from_hold,
-                                       double value, double saved_below, double* out_after, uint32_t* out_status) = nullptr;
+                                       double value, double saved_below, uint32_t owner_handle, double* out_after,
+                                       uint32_t* out_status) = nullptr;
     KilnResult (*rules_set_gate_layer)(void* user, KilnEntity e, const KilnRulesGateLayer* layer) = nullptr;
     KilnResult (*rules_get_gate_layer)(void* user, KilnEntity e, KilnRulesGateLayer* out) = nullptr;
+    // Optional fast-path hooks for sync_char_rules(): lock-free external_revision + single-pass live roster snapshot
+    // + current player connection handle (KilnPlayer::handle) for Gate layer ownership tagging.
+    uint64_t (*rules_external_rev)(void* user) = nullptr;
+    size_t (*live_chars)(void* user, LiveChar* out, size_t cap) = nullptr;
+    uint32_t (*handle_of)(void* user, KilnEntity e) = nullptr;
     // the character's creature values on its entity now (kiln.combat's own unjournaled get / set; attr: KILN_ATTR_*)
     KilnResult (*combat_get)(void* user, KilnEntity e, uint32_t attr, int32_t* out) = nullptr;
     KilnResult (*combat_set)(void* user, KilnEntity e, uint32_t attr, int32_t value) = nullptr;
@@ -126,6 +138,9 @@ bool start(const KilnGateInternalApi* gate, const KilnGateActionsInternalApi* ac
            std::string* why);
 void stop();
 bool started();
+// tick thread, every server-world Pre (before player join/leave events are delivered): detaches departing characters'
+// Gate rules and projects incoming characters' Gate rules onto their entities.
+void sync_rules();
 // tick thread, every server-world Pre (after kiln.progression's): completes the binder's requests that finished, asks the list
 // changes that waited, and puts back what is left of removed mods' lists
 void pump();

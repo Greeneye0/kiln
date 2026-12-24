@@ -10,6 +10,8 @@ namespace kiln::gate_players_live {
 void main(const KilnApi* api, KilnOwner owner);
 // on_ready: registers playerState with the Gate (kiln.internal.gate, kiln.internal.gate.actions)
 void ready();
+// every server-world Pre, before player join/leave events are delivered (tick thread): detaches/projects Gate rules
+void sync_rules();
 // every server-world Pre, after kiln.progression's (tick thread)
 void pre(uint64_t step);
 // the server world's session ended

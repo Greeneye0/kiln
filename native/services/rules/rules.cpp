@@ -1910,12 +1910,13 @@ KilnResult KILN_CALL ti_set_managed(KilnEntity entity, const KilnRulesPlayer* ma
     if (need_sync) sync_rule_hooks();
     return KILN_OK;
 }
-KilnResult KILN_CALL ti_clear_entity_session(KilnEntity entity, uint32_t flags) {
+KilnResult KILN_CALL ti_clear_entity_session(KilnEntity entity, uint32_t flags, uint32_t incoming_handle) {
     if (entity == 0) return KILN_ERR_INVALID_ARGUMENT;
     bool need_sync = false;
     {
         std::lock_guard pub(g_publish_mu);
-        const KilnRulesPlayer snap = g_store.clear_entity_session(entity, flags, g_hooks.load(std::memory_order_relaxed));
+        const KilnRulesPlayer snap =
+            g_store.clear_entity_session(entity, flags, g_hooks.load(std::memory_order_relaxed), incoming_handle);
         need_sync = publish_hook_snapshot_nosync(entity, snap);
     }
     if (need_sync) sync_rule_hooks();
@@ -1953,7 +1954,8 @@ KilnResult KILN_CALL ti_get_below_gate(KilnEntity entity, KilnRulesPlayer* out) 
     return KILN_OK;
 }
 KilnResult KILN_CALL ti_set_gate_field(KilnEntity entity, uint32_t field, uint32_t present, uint32_t from_hold,
-                                       double value, double saved_below, double* out_after, uint32_t* out_status) {
+                                       double value, double saved_below, uint32_t owner_handle, double* out_after,
+                                       uint32_t* out_status) {
     if (entity == 0 || field >= KILN_RULES_FIELD_COUNT) return KILN_ERR_INVALID_ARGUMENT;
     KilnResult rc = KILN_OK;
     bool need_sync = false;
@@ -1963,7 +1965,8 @@ KilnResult KILN_CALL ti_set_gate_field(KilnEntity entity, uint32_t field, uint32
         KilnRulesPlayer snap{};
         bool changed = false;
         rc = g_store.set_gate_field(entity, field, present != 0, from_hold != 0, value, saved_below,
-                                    g_hooks.load(std::memory_order_relaxed), out_after, out_status, &snap, &changed);
+                                    g_hooks.load(std::memory_order_relaxed), out_after, out_status, &snap, &changed,
+                                    owner_handle);
         if (rc == KILN_OK && changed) need_sync = publish_hook_snapshot_nosync(entity, snap);
     }
     if (need_sync) sync_rule_hooks();

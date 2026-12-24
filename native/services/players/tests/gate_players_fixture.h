@@ -29,6 +29,7 @@ namespace {
 struct Player {
     uint64_t a = 0, b = 0, account = 0;
     uint64_t stamp = 0;  // the session's Kiln identity stamp (Kiln.Players StampOf; 0: none)
+    uint32_t handle = 0;  // connection handle (KilnPlayer::handle; 0: defaults to entity id in fixture)
     int64_t level = 5, experience = 10, needed = 100;
     std::set<uint32_t> nodes, knowledge;
     std::map<uint32_t, uint32_t> flag_bits;  // a Flags entry's set flags (in `knowledge` while any is set)
@@ -219,11 +220,12 @@ struct Game {
             return KILN_OK;
         };
         b.rules_set_gate_field = [](void* u, KilnEntity e, uint32_t field, uint32_t present, uint32_t from_hold, double value,
-                                    double saved_below, double* out_after, uint32_t* out_status) -> KilnResult {
+                                    double saved_below, uint32_t owner_handle, double* out_after, uint32_t* out_status) -> KilnResult {
             if (!of(u)->players.count(e)) return KILN_ERR_NOT_FOUND;
             bool changed = false;
             const KilnResult rc = of(u)->rules_store.set_gate_field(e, field, present != 0, from_hold != 0, value, saved_below,
-                                                                    of(u)->rules_hooks, out_after, out_status, nullptr, &changed);
+                                                                    of(u)->rules_hooks, out_after, out_status, nullptr, &changed,
+                                                                    owner_handle);
             if (rc == KILN_OK && changed) {
                 of(u)->sync_player_rules(e);
                 ++of(u)->rules_sets;
@@ -239,6 +241,22 @@ struct Game {
             ++of(u)->rules_get_layer_calls;
             *out = of(u)->rules_store.get_gate_layer(e);
             return KILN_OK;
+        };
+        b.rules_external_rev = [](void* u) -> uint64_t { return of(u)->rules_store.external_revision(); };
+        b.live_chars = [](void* u, gp::LiveChar* out, size_t cap) -> size_t {
+            size_t n = 0;
+            for (const auto& [e, p] : of(u)->players) {
+                if (n >= cap) break;
+                const uint64_t pl = p.stamp ? p.stamp : e;
+                const uint32_t h = p.handle ? p.handle : e;
+                out[n++] = gp::LiveChar{p.a, p.b, e, pl, h};
+            }
+            return n;
+        };
+        b.handle_of = [](void* u, KilnEntity e) -> uint32_t {
+            auto it = of(u)->players.find(e);
+            if (it == of(u)->players.end()) return 0;
+            return it->second.handle ? it->second.handle : e;
         };
         b.step = [](void* u) { return of(u)->step; };
         b.session_stamp = [](void* u, KilnEntity e, uint64_t* out) {

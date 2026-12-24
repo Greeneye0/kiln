@@ -86,7 +86,7 @@ public sealed class GateRulesUnificationTests
         {
             Assert.Equal(40, sizeof(RulesInternalNative.Policy));
             Assert.Equal(124, sizeof(RulesInternalNative.External));
-            Assert.Equal(44, sizeof(RulesInternalNative.GateLayer));
+            Assert.Equal(48, sizeof(RulesInternalNative.GateLayer));
             Assert.Equal(104, sizeof(RulesInternalNative.Api));
         }
     }
@@ -101,6 +101,7 @@ public static class GateRulesUnificationScenario
         public int PolicyCalls;
         public readonly Dictionary<uint, (RulesNative.Player? Managed, uint ClientMask)> Managed = new();
         public readonly Dictionary<uint, RulesInternalNative.External> External = new();
+        public readonly Dictionary<uint, uint> GateOwnerHandle = new();
         public readonly List<uint> ClearedSessions = new();
 
         public ulong ExternalRevision => Revision;
@@ -114,13 +115,16 @@ public static class GateRulesUnificationScenario
         public void SetManaged(uint entity, in RulesNative.Player? managed, uint clientMask) =>
             Managed[entity] = (managed, clientMask);
 
-        public void ClearEntitySession(uint entity, bool keepGate = false)
+        public void ClearEntitySession(uint entity, bool keepGate = false, uint incomingHandle = 0)
         {
             ClearedSessions.Add(entity);
             Managed.Remove(entity);
-            if (!keepGate)
+            var keep = keepGate && incomingHandle != 0 &&
+                       GateOwnerHandle.TryGetValue(entity, out var owner) && owner == incomingHandle;
+            if (!keep)
             {
                 External.Remove(entity);
+                GateOwnerHandle.Remove(entity);
                 Revision++;
             }
         }
@@ -132,7 +136,7 @@ public static class GateRulesUnificationScenario
             return false;
         }
 
-        public void SetGateBool(uint entity, uint flagBit, bool value)
+        public void SetGateBool(uint entity, uint flagBit, bool value, uint ownerHandle = 0)
         {
             var e = External.GetValueOrDefault(entity);
             e.PresentFlags |= flagBit;
@@ -140,6 +144,7 @@ public static class GateRulesUnificationScenario
             if (value) e.FlagValues |= flagBit;
             else e.FlagValues &= ~flagBit;
             External[entity] = e;
+            if (ownerHandle != 0) GateOwnerHandle[entity] = ownerHandle;
             Revision++;
         }
 
@@ -396,7 +401,8 @@ public static class GateRulesUnificationScenario
             oldState.GetType().GetField("Handle")!.SetValue(oldState, 9999u);
 
             bridge.External.Remove(birch.Entity.Value);
-            bridge.SetGateBool(birch.Entity.Value, RulesNative.BuildOutsideBases, true);
+            var birchHandle = kiln.Run(() => Players.Find(birch.Entity)!.Handle);
+            bridge.SetGateBool(birch.Entity.Value, RulesNative.BuildOutsideBases, true, ownerHandle: birchHandle);
 
             kiln.Step();
             var eff = kiln.Run(() => rulesapi::Kiln.Rules.Of(birch.Entity));
@@ -494,7 +500,7 @@ public static class GateRulesUnificationScenario
         {
             kiln.Run(() => RulesRuntime.StartExternalWatch());
             // Ada (handle 9999) held Gate FlyAnywhere on this entity id.
-            bridge.SetGateBool(birch.Entity.Value, RulesNative.FlyAnywhere, true);
+            bridge.SetGateBool(birch.Entity.Value, RulesNative.FlyAnywhere, true, ownerHandle: 9999u);
             kiln.Step();
             Assert.True(kiln.Run(() => rulesapi::Kiln.Rules.Of(birch.Entity).FlyAnywhere));
 

@@ -686,7 +686,7 @@ int main() {
         st.set_policy(&pol, kAllHooks);
         KilnRulesGateLayer gl{sizeof(KilnRulesGateLayer), (1u << KILN_RULES_FIELD_NOCLIP) | (1u << KILN_RULES_FIELD_FLY_ANYWHERE),
                               0u, (1u << KILN_RULES_FIELD_NOCLIP) | (1u << KILN_RULES_FIELD_FLY_ANYWHERE), 0u,
-                              {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}};
+                              {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, 202u};
         st.set_gate_layer(2, &gl, kAllHooks);
         pol.allow_flags |= KILN_RULES_NOCLIP;
         st.set_policy(&pol, kAllHooks);
@@ -695,19 +695,29 @@ int main() {
                   (st.get_gate_layer(2).present_mask & (1u << KILN_RULES_FIELD_NOCLIP)) == 0,
               "store: set_gate_layer strips policy-denied true bools so later policy re-enable never resurrects them");
 
-        // 9. KILN_RULES_CLEAR_KEEP_GATE clears managed + native while preserving incoming player's projected Gate layer,
-        //    and try_get_effective agrees with get_effective / empty fast path.
+        // 9. KILN_RULES_CLEAR_KEEP_GATE keeps projected Gate layer ONLY when incoming_handle matches owner_handle;
+        //    stale/mismatched/untagged Gate layers are wiped so a departing player's rules never leak to a newcomer.
         KilnRulesPlayer m9 = kiln_rules_store::kDefault;
         m9.flags = KILN_RULES_IGNORE_ENEMIES;
         st.set_managed(2, &m9, KILN_RULES_CLIENT_ALL, kAllHooks);
         KilnRulesPlayer n9 = kiln_rules_store::kDefault;
         n9.flags = KILN_RULES_SHROUD_FREEZE;
         st.set_native(55, 2, &n9, kAllHooks, nullptr, nullptr);
-        st.clear_entity_session(2, KILN_RULES_CLEAR_KEEP_GATE, kAllHooks);
+        st.clear_entity_session(2, KILN_RULES_CLEAR_KEEP_GATE, kAllHooks, 202u);
         KilnRulesPlayer eff9{};
         check(st.try_get_effective(2, kAllHooks, &eff9) && (eff9.flags & KILN_RULES_FLY_ANYWHERE) != 0 &&
                   (eff9.flags & (KILN_RULES_IGNORE_ENEMIES | KILN_RULES_SHROUD_FREEZE)) == 0,
-              "store: KILN_RULES_CLEAR_KEEP_GATE drops managed+native while preserving projected Gate layer");
+              "store: KILN_RULES_CLEAR_KEEP_GATE preserves Gate layer when incoming_handle matches owner_handle");
+        // Mismatched incoming_handle (303 != 202) wipes player A's Gate layer so player B never inherits it.
+        st.clear_entity_session(2, KILN_RULES_CLEAR_KEEP_GATE, kAllHooks, 303u);
+        check(!st.try_get_effective(2, kAllHooks, &eff9),
+              "store: KILN_RULES_CLEAR_KEEP_GATE wipes mismatched owner_handle Gate layer on entity replacement");
+        // Untagged Gate layer (owner_handle == 0) is also wiped on KEEP_GATE.
+        gl.owner_handle = 0u;
+        st.set_gate_layer(2, &gl, kAllHooks);
+        st.clear_entity_session(2, KILN_RULES_CLEAR_KEEP_GATE, kAllHooks, 303u);
+        check(!st.try_get_effective(2, kAllHooks, &eff9),
+              "store: KILN_RULES_CLEAR_KEEP_GATE wipes untagged (owner_handle == 0) Gate layer");
         st.clear_entity_session(2, KILN_RULES_CLEAR_ALL, kAllHooks);
         check(!st.try_get_effective(2, kAllHooks, &eff9), "store: empty try_get_effective returns false without map hit");
     }

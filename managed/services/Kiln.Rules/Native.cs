@@ -325,6 +325,7 @@ internal static unsafe class RulesInternalNative
         public uint SavedBoolBelow;
         public float Float0, Float1, Float2;
         public float SavedFloat0, SavedFloat1, SavedFloat2;
+        public uint OwnerHandle;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -334,14 +335,14 @@ internal static unsafe class RulesInternalNative
         public uint LayoutSize;
         public uint Reserved;
         public delegate* unmanaged[Cdecl]<uint, RulesNative.Player*, uint, int> SetManaged;
-        public delegate* unmanaged[Cdecl]<uint, uint, int> ClearEntitySession;
+        public delegate* unmanaged[Cdecl]<uint, uint, uint, int> ClearEntitySession;
         public delegate* unmanaged[Cdecl]<Policy*, int> SetPolicy;
         public delegate* unmanaged[Cdecl]<ulong> ExternalRevision;
         public delegate* unmanaged[Cdecl]<uint, External*, int> GetExternal;
         public delegate* unmanaged[Cdecl]<uint*, uint, uint*, int> ListExternalEntities;
         public delegate* unmanaged[Cdecl]<uint, RulesNative.Player*, int> GetEffective;
         public delegate* unmanaged[Cdecl]<uint, RulesNative.Player*, int> GetBelowGate;
-        public delegate* unmanaged[Cdecl]<uint, uint, uint, uint, double, double, double*, uint*, int> SetGateField;
+        public delegate* unmanaged[Cdecl]<uint, uint, uint, uint, double, double, uint, double*, uint*, int> SetGateField;
         public delegate* unmanaged[Cdecl]<uint, GateLayer*, int> SetGateLayer;
         public delegate* unmanaged[Cdecl]<uint, GateLayer*, int> GetGateLayer;
     }
@@ -367,7 +368,7 @@ internal interface IRulesExternalBridge
     ulong ExternalRevision { get; }
     void SetPolicy(in RulesInternalNative.Policy policy);
     void SetManaged(uint entity, in RulesNative.Player? managed, uint clientMask);
-    void ClearEntitySession(uint entity, bool keepGate = false);
+    void ClearEntitySession(uint entity, bool keepGate = false, uint incomingHandle = 0);
     bool TryGetExternal(uint entity, out RulesInternalNative.External external);
 }
 
@@ -393,10 +394,10 @@ internal sealed unsafe class NativeRulesExternalBridge : IRulesExternalBridge
         else t->SetManaged(entity, null, clientMask);
     }
 
-    public void ClearEntitySession(uint entity, bool keepGate = false)
+    public void ClearEntitySession(uint entity, bool keepGate = false, uint incomingHandle = 0)
     {
         var t = RulesInternalNative.T;
-        if (t != null) t->ClearEntitySession(entity, keepGate ? RulesInternalNative.ClearKeepGate : RulesInternalNative.ClearAll);
+        if (t != null) t->ClearEntitySession(entity, keepGate ? RulesInternalNative.ClearKeepGate : RulesInternalNative.ClearAll, incomingHandle);
     }
 
     public bool TryGetExternal(uint entity, out RulesInternalNative.External external)

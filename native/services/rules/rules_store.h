@@ -323,7 +323,7 @@ public:
         bool has_client_mask = false;
         uint32_t client_mask = 0;
         std::vector<NativeLayer> native;
-        KilnRulesGateLayer gate{sizeof(KilnRulesGateLayer), 0, 0, 0, 0, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}};
+        KilnRulesGateLayer gate{sizeof(KilnRulesGateLayer), 0, 0, 0, 0, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, 0};
         KilnRulesPlayer effective = kDefault;
         KilnRulesPlayer hook_snapshot = kDefault;
 
@@ -400,25 +400,31 @@ public:
     }
 
     // Called by Kiln.Rules Leave(s): clears entity-scoped session state so the next player on this id starts clean.
-    // KILN_RULES_CLEAR_KEEP_GATE preserves an incoming character's Gate layer already projected on a same-tick entity reuse.
-    KilnRulesPlayer clear_entity_session(KilnEntity entity, uint32_t flags = KILN_RULES_CLEAR_ALL, uint32_t hooks = 0) {
+    // KILN_RULES_CLEAR_KEEP_GATE preserves an incoming character's Gate layer ONLY when incoming_handle != 0 matches
+    // ent.gate.owner_handle; a departing player's stale or untagged Gate layer is always wiped.
+    KilnRulesPlayer clear_entity_session(KilnEntity entity, uint32_t flags = KILN_RULES_CLEAR_ALL, uint32_t hooks = 0,
+                                         uint32_t incoming_handle = 0) {
         std::lock_guard lk(mu_);
         auto it = entries_.find(entity);
         if (it == entries_.end()) return kDefault;
         if (flags & KILN_RULES_CLEAR_KEEP_GATE) {
             EntityEntry& ent = it->second;
-            const bool had_native = !ent.native.empty();
+            const bool keep_gate = incoming_handle != 0 && ent.gate.present_mask != 0 &&
+                                   ent.gate.owner_handle == incoming_handle;
+            const bool ext_dropped = !ent.native.empty() || (!keep_gate && ent.gate.present_mask != 0);
             ent.has_managed = false;
             ent.managed = kDefault;
             ent.has_client_mask = false;
             ent.client_mask = 0;
             ent.native.clear();
+            if (!keep_gate)
+                ent.gate = KilnRulesGateLayer{sizeof(KilnRulesGateLayer), 0, 0, 0, 0, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, 0};
             invalidate_stale_gate_holds(ent, hooks);
             recompute(ent, hooks);
             const KilnRulesPlayer snap = ent.hook_snapshot;
             if (ent.empty()) entries_.erase(it);
             sync_count_locked();
-            if (had_native) ext_rev_.fetch_add(1, std::memory_order_release);
+            if (ext_dropped) ext_rev_.fetch_add(1, std::memory_order_release);
             return snap;
         }
         const bool had_ext = it->second.has_external();
@@ -520,7 +526,7 @@ public:
     // Gate updates one of the 23 playerState.rules.* fields.
     KilnResult set_gate_field(KilnEntity entity, uint32_t field, bool present, bool from_hold, double value,
                               double saved_below, uint32_t hooks, double* out_after, uint32_t* out_status,
-                              KilnRulesPlayer* out_hook_snapshot, bool* out_changed) {
+                              KilnRulesPlayer* out_hook_snapshot, bool* out_changed, uint32_t owner_handle = 0) {
         if (entity == 0 || field >= KILN_RULES_FIELD_COUNT) return KILN_ERR_INVALID_ARGUMENT;
         std::lock_guard lk(mu_);
         EntityEntry& ent = entries_[entity];
@@ -583,9 +589,11 @@ public:
                 ent.gate.floats[fi] = kept;
                 ent.gate.saved_float_below[fi] = static_cast<float>(saved_below);
             }
+            ent.gate.owner_handle = owner_handle;
         } else {
             ent.gate.present_mask &= ~mask;
             ent.gate.hold_mask &= ~mask;
+            if (ent.gate.present_mask == 0) ent.gate.owner_handle = 0;
         }
         recompute(ent, hooks);
         if (out_after) *out_after = field_value_of(ent.effective, field);
@@ -623,8 +631,9 @@ public:
                 }
             }
             invalidate_stale_gate_holds(ent, hooks);
+            if (ent.gate.present_mask == 0) ent.gate.owner_handle = 0;
         } else {
-            ent.gate = KilnRulesGateLayer{sizeof(KilnRulesGateLayer), 0, 0, 0, 0, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}};
+            ent.gate = KilnRulesGateLayer{sizeof(KilnRulesGateLayer), 0, 0, 0, 0, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, 0};
         }
         recompute(ent, hooks);
         const KilnRulesPlayer snap = ent.hook_snapshot;
@@ -636,11 +645,11 @@ public:
 
     KilnRulesGateLayer get_gate_layer(KilnEntity entity) const {
         if (count_.load(std::memory_order_acquire) == 0)
-            return KilnRulesGateLayer{sizeof(KilnRulesGateLayer), 0, 0, 0, 0, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}};
+            return KilnRulesGateLayer{sizeof(KilnRulesGateLayer), 0, 0, 0, 0, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, 0};
         std::lock_guard lk(mu_);
         auto it = entries_.find(entity);
         if (it == entries_.end())
-            return KilnRulesGateLayer{sizeof(KilnRulesGateLayer), 0, 0, 0, 0, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}};
+            return KilnRulesGateLayer{sizeof(KilnRulesGateLayer), 0, 0, 0, 0, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, 0};
         return it->second.gate;
     }
 

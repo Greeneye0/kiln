@@ -809,7 +809,7 @@ internal static unsafe class RulesRuntime
             PlayerState? old;
             lock (Gate) PlayersByEntity.TryGetValue(p.Entity, out old);
             if (old is null) continue;
-            if (Replaced(old.Handle, p.Handle)) LeaveCore(old, replaced: true);
+            if (Replaced(old.Handle, p.Handle)) LeaveCore(old, replaced: true, incomingHandle: p.Handle);
             else if (p.Handle != 0) old.Handle = p.Handle;  // 0 is "not known yet": the same player, now known
         }
         var present = new HashSet<EntityId>();
@@ -980,9 +980,9 @@ internal static unsafe class RulesRuntime
     internal static bool CanPredictNoClip(EntityId player) => CanPredictFlight(player) &&
         (ClientOf(player) is RulesClient.Host or RulesClient.Simulated || Network.Available && RulesNet.NoClipReady(Network.PeerOf(player)));
 
-    private static void Leave(PlayerState s) => LeaveCore(s, replaced: false);
+    private static void Leave(PlayerState s) => LeaveCore(s, replaced: false, incomingHandle: 0);
 
-    private static void LeaveCore(PlayerState s, bool replaced)
+    private static void LeaveCore(PlayerState s, bool replaced, uint incomingHandle = 0)
     {
         lock (Gate) PlayersByEntity.Remove(s.Entity);
         List<RuleSet> theirs;
@@ -1001,7 +1001,7 @@ internal static unsafe class RulesRuntime
         Creative.Forget(s.Entity);
         UnlimitedFlight.Forget(s.Entity);
         s.Clip = null;
-        if (ExternalBridge is { } bridge) bridge.ClearEntitySession(s.Entity.Value, keepGate: replaced);
+        if (ExternalBridge is { } bridge) bridge.ClearEntitySession(s.Entity.Value, keepGate: replaced, incomingHandle: incomingHandle);
         else if (RulesNative.T is var t && t != null) t->Set(s.Entity.Value, null);
         lock (Gate) Spent.Remove(s.Entity);
         foreach (var k in s.Water) k.Dispose();
