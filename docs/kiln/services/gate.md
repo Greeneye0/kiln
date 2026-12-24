@@ -34,7 +34,7 @@ A `GateHold` says what it holds (since 1.0): `Field`, `Key`, `Kind`, `Value`, `M
 
 `GateField<int>` fields whose schema range spans unsigned 32-bit ids (`ItemState.Gem`, `ItemState.Dye`, `LocalPlayer.Entity`,
 `LocalPlayer.Session`, `LocalPlayer.Crosshair.Entity`) return high-bit ids as the same 32 bits: cast the result to `(uint)value`,
-or make your own `new GateField<uint>(registry, field)` to read and write as `uint` directly.
+or make your own `new GateField<uint>(registry, field)` to read (or write, where writable) as `uint` directly.
 
 Enum fields (`CreatureState.Faction`, `CreatureState.Relations.*`, `PetState.Order`) read as their schema name in JSON quotes
 through `Gate.Read` / `read_json`; writable enum fields accept schema names (with or without JSON quotes) in `Gate.Write` and

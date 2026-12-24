@@ -171,5 +171,17 @@ int main() {
     const KilnGateResult r3 = put_text("enumPlain[e:1].mode", "\"bogus\"");
     check(r3.outcome == KILN_GATE_REFUSED && std::string(r3.reason).find("attack") != std::string::npos,
           std::string("unknown enum name refused with valid names: ") + r3.reason);
+    const KilnGateResult r4 = put_text("enumPlain[e:1].mode", "\"\\u0061ttack\"");
+    check(r4.outcome == KILN_GATE_APPLIED && ek.val == 2,
+          std::string("valid JSON unicode escape resolves enum name: ") + r4.reason);
+    const KilnGateResult r5 = put_text("enumPlain[e:1].mode", "\"\\attack\"");
+    check(r5.outcome == KILN_GATE_REFUSED && std::string(r5.reason).find("attack") != std::string::npos,
+          std::string("invalid JSON escape refused with valid names: ") + r5.reason);
+    const KilnGateResult r6 = put_text("enumPlain[e:1].mode", "\"idle\" extra");
+    check(r6.outcome == KILN_GATE_REFUSED && std::string(r6.reason).find("idle") != std::string::npos,
+          std::string("trailing text after quoted enum refused with valid names: ") + r6.reason);
+    const KilnGateResult r7 = put_text("enumPlain[e:1].mode", "\"idle");
+    check(r7.outcome == KILN_GATE_REFUSED && std::string(r7.reason).find("idle") != std::string::npos,
+          std::string("unclosed quote enum refused with valid names: ") + r7.reason);
     return finish("gate-read-json");
 }

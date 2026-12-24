@@ -365,14 +365,14 @@ std::string join_enum_names(const std::vector<std::string>& names) {
     return s;
 }
 
-std::shared_ptr<const std::vector<std::string>> split_enum_values(std::string_view csv) {
-    if (csv.empty()) return {};
-    auto out = std::make_shared<std::vector<std::string>>();
+std::vector<std::string> split_enum_values(std::string_view csv) {
+    std::vector<std::string> out;
+    if (csv.empty()) return out;
     size_t pos = 0;
     while (pos <= csv.size()) {
         const size_t comma = csv.find(',', pos);
         const size_t end = comma == std::string_view::npos ? csv.size() : comma;
-        out->emplace_back(csv.substr(pos, end - pos));
+        out.emplace_back(csv.substr(pos, end - pos));
         if (comma == std::string_view::npos) break;
         pos = comma + 1;
     }
@@ -391,18 +391,13 @@ bool parse_enum_text(std::string_view raw, std::string_view field_name, const st
     }
     std::string token;
     if (trimmed.front() == '"' || trimmed.back() == '"') {
-        Rd rd{trimmed, 0};
-        if (!rd.str(&token)) {
+        const nlohmann::json parsed = nlohmann::json::parse(trimmed.begin(), trimmed.end(), nullptr, false);
+        if (parsed.is_discarded() || !parsed.is_string()) {
             *why = "gate:range: " + std::string(field_name) + ": invalid value " + jesc(trimmed) +
                    " (one of: " + join_enum_names(names) + ")";
             return false;
         }
-        rd.ws();
-        if (rd.i != trimmed.size()) {
-            *why = "gate:range: " + std::string(field_name) + ": invalid value " + jesc(trimmed) +
-                   " (one of: " + join_enum_names(names) + ")";
-            return false;
-        }
+        token = parsed.get<std::string>();
     } else {
         token.assign(trimmed);
     }
@@ -468,7 +463,7 @@ struct Gate::Impl {
         std::string name;
         KilnGateFieldDesc desc{};
         std::string reason;
-        std::shared_ptr<const std::vector<std::string>> enum_values;
+        std::vector<std::string> enum_values;
         uint32_t kind = 0;    // index into kinds
         uint32_t index = 0;   // kind-local
     };
@@ -2128,11 +2123,11 @@ struct Gate::Impl {
             if (!numeric(e.value.type)) { *reason = "gate:not_exact: add and mul take a number"; return; }
             return;
         }
-        if (f->desc.type == KILN_REGISTRY_TYPE_ENUM && f->enum_values && !f->enum_values->empty() &&
+        if (f->desc.type == KILN_REGISTRY_TYPE_ENUM && !f->enum_values.empty() &&
             e.value.type == KILN_CV_NONE) {
             int64_t idx = 0;
             std::string why;
-            if (!parse_enum_text(e.json, f->name, *f->enum_values, &idx, &why)) { *reason = why; return; }
+            if (!parse_enum_text(e.json, f->name, f->enum_values, &idx, &why)) { *reason = why; return; }
             e.value = vint(idx);
         }
         Value v{};
@@ -2780,7 +2775,7 @@ struct Gate::Impl {
         double min = 1, max = 0;
         Kind* kind = nullptr;
         const std::string* name_p = nullptr;
-        std::shared_ptr<const std::vector<std::string>> enum_values;
+        const std::vector<std::string>* enum_values = nullptr;
         bool ok = false, failed = false, raw = false;
         uint32_t holds_mask = 0, cadence = 0;
         const std::string& reg() const { static const std::string none = "?"; return kind ? kind->registry : none; }
@@ -2794,7 +2789,7 @@ struct Gate::Impl {
         if (!field_of(field, &k, &f) || !k->alive) return b;
         b.desc = k->desc, b.kind_index = f->kind, b.local = f->index, b.type = f->desc.type, b.flags = f->desc.flags;
         b.hold_point = k->desc.hold_point, b.space = k->desc.space, b.min = f->desc.min, b.max = f->desc.max;
-        b.kind = k, b.name_p = &f->name, b.enum_values = f->enum_values, b.ok = true, b.failed = k->failed, b.raw = k->builtin_raw;
+        b.kind = k, b.name_p = &f->name, b.enum_values = f->enum_values.empty() ? nullptr : &f->enum_values, b.ok = true, b.failed = k->failed, b.raw = k->builtin_raw;
         b.holds_mask = f->desc.holds, b.cadence = f->desc.cadence ? f->desc.cadence : static_cast<uint32_t>(KILN_GATE_CADENCE_STEP);
         return b;
     }
@@ -3323,7 +3318,9 @@ struct Gate::Impl {
                     while (end < es.size() && es[end].op == Op::RemoveAbsent && !es[end].rec->hold &&
                            same(es[end].rec->base, es[end - 1].rec->last)) ++end;
                 }
-                for (size_t j = end; j > i; --j) remove_absent_cell(W, c, b, es[j - 1], ref());
+                std::optional<Value> chain_last;
+                for (size_t j = end; j > i; --j)
+                    chain_last = remove_absent_cell(W, c, b, es[j - 1], ref(), chain_last ? &*chain_last : nullptr);
                 i = end - 1;
                 break;
             }
@@ -3539,7 +3536,7 @@ struct Gate::Impl {
         if (any || c.journal) publish(W, c, out);  // only what the journal or a hold keeps (nothing for untouched values)
         c.left = out, c.has_left = true;
         // beneath the holds: the ONCE writes' value, or, when no hold changed it and the binder reported after, what it kept
-        c.unheld = bafter && same(hv, v) ? out : v, c.has_unheld = true, c.held_made = !same(hv, v);
+        c.unheld = bafter && same(hv, v) ? out : v, c.has_unheld = true, c.held_made = !same(out, c.unheld);
         // ai.target 3d: only holds composed over the value beneath them carry it over; anything else set it here
         if (owned && !(beneath && !last_write && (!effect || effect->reconcile)))
             c.truth.unheld_revision = effect ? effect->revision : W.effect_revision + 1;
@@ -4111,6 +4108,7 @@ struct Gate::Impl {
             effect_ready(W, c, w, r, p);
             return;
         }
+        Value unheld = base;
         if (kept_now && step - c.kept_step < kKeptRetrySteps) {
             now = cur;  // the game keeps this for the value the holds ask: nothing to send again (asked again later: kKeptRetrySteps)
         } else if (!same(hv, cur)) {
@@ -4127,16 +4125,23 @@ struct Gate::Impl {
             if (r.outcome != KILN_GATE_REFUSED) {
                 ++W.stats.hold_writes;
                 now = kept(r, hv);  // the value the binder kept (CLAMPED or float32 rounding), so the next check sees no game change
-                if ((r.outcome == KILN_GATE_APPLIED || r.outcome == KILN_GATE_CLAMPED) && r.after.type != KILN_CV_NONE && !same(r.after, hv))
+                const bool rounded = (r.outcome == KILN_GATE_APPLIED || r.outcome == KILN_GATE_CLAMPED) &&
+                                     r.after.type != KILN_CV_NONE && !same(r.after, hv);
+                if (rounded)
                     c.asked = hv, c.kept_value = r.after, c.has_kept = true, c.kept_step = step;
                 std::lock_guard l(W.tmx);
+                if (rounded && same(hv, base)) {
+                    for (OwnerRow& row : c.rows)
+                        if (row.kind == KILN_GATE_ONCE && same(row.after, base)) row.after = now;
+                    unheld = now;
+                }
                 c.last = now, c.has_last = true;
             } else {
                 now = cur;
             }
         }
         c.left = now, c.has_left = true;
-        c.unheld = base, c.has_unheld = true, c.held_made = !same(now, base);
+        c.unheld = unheld, c.has_unheld = true, c.held_made = !same(now, unheld);
         c.published = now, c.has_published = true;
         publish(W, c, now);
     }
@@ -5162,9 +5167,18 @@ struct Gate::Impl {
                     outcome = res.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted";
                     if (res.outcome != KILN_GATE_REFUSED) {
                         const Value k = kept(res, target);
+                        const bool rounded = (res.outcome == KILN_GATE_APPLIED || res.outcome == KILN_GATE_CLAMPED) &&
+                                             res.after.type != KILN_CV_NONE && !same(res.after, target);
                         std::lock_guard l(W.tmx);
+                        if (rounded) c.asked = target, c.kept_value = res.after, c.has_kept = true, c.kept_step = W.step;
+                        Value unheld = r.before;
+                        if (rounded && same(target, r.before)) {
+                            for (OwnerRow& row : c.rows)
+                                if (&row != &r && row.kind == KILN_GATE_ONCE && same(row.after, r.before)) row.after = k;
+                            unheld = k;
+                        }
                         c.last = k, c.left = k;
-                        c.unheld = r.before, c.has_unheld = true, c.held_made = !same(target, r.before);
+                        c.unheld = unheld, c.has_unheld = true, c.held_made = !same(k, unheld);
                         c.published = k, c.has_published = true;
                         publish(W, c, k);
                     }
@@ -5210,17 +5224,18 @@ struct Gate::Impl {
     }
 
     // ---- persistence entry points (G1b), as control entries of the cell ----
-    void remove_absent_cell(World& W, Cell& c, const Bind& b, Entry& e, const std::string& ref) {
+    std::optional<Value> remove_absent_cell(World& W, Cell& c, const Bind& b, Entry& e, const std::string& ref,
+                                            const Value* chain_last = nullptr) {
         const Record& r = *e.rec;
-        if (r.removal == KILN_GATE_REMOVAL_KEEP) { removed_row(W, r.mod, ref, "kept", {}); return; }
+        if (r.removal == KILN_GATE_REMOVAL_KEEP) { removed_row(W, r.mod, ref, "kept", {}); return std::nullopt; }
         if (b.flags & KILN_GATE_F_LIST) {
             // a list: compare-before-write by value (the binder's text against the saved one, as JSON), then the list before
             // the mod's first op back through the binder (it kept no layer of the mod over the restart)
             std::string cur;
-            if (alive(b, c.gkey) != 1 || !bread_json(b, c.gkey, &cur)) { removed_row(W, r.mod, ref, "dropped", {}); return; }
-            if (r.last_json.empty() || !same_json(cur, r.last_json)) { removed_row(W, r.mod, ref, "drifted", "unknown"); return; }
-            if (r.base_json.empty()) { removed_row(W, r.mod, ref, "kept: the list before it is not known", {}); return; }
-            if (same_json(cur, r.base_json)) { removed_row(W, r.mod, ref, "reverted", {}); return; }
+            if (alive(b, c.gkey) != 1 || !bread_json(b, c.gkey, &cur)) { removed_row(W, r.mod, ref, "dropped", {}); return std::nullopt; }
+            if (r.last_json.empty() || !same_json(cur, r.last_json)) { removed_row(W, r.mod, ref, "drifted", "unknown"); return std::nullopt; }
+            if (r.base_json.empty()) { removed_row(W, r.mod, ref, "kept: the list before it is not known", {}); return std::nullopt; }
+            if (same_json(cur, r.base_json)) { removed_row(W, r.mod, ref, "reverted", {}); return std::nullopt; }
             KilnGateBindWrite bw{};
             bw.bind = KILN_GATE_BIND_REVERT;
             bw.flags = KILN_GATE_BIND_F_SAVED;
@@ -5232,16 +5247,20 @@ struct Gate::Impl {
                         res.outcome == KILN_GATE_REFUSED ? std::string("kept: ") + (res.reason[0] ? res.reason : "the binder cannot put the list back")
                                                          : "reverted",
                         {});
-            return;
+            return std::nullopt;
         }
         Value cur{};
-        if (alive(b, c.gkey) != 1 || bread(b, c.gkey, &cur) != KILN_OK) { removed_row(W, r.mod, ref, "dropped", {}); return; }
+        if (alive(b, c.gkey) != 1 || bread(b, c.gkey, &cur) != KILN_OK) { removed_row(W, r.mod, ref, "dropped", {}); return std::nullopt; }
+        const Value& expected_last = chain_last ? *chain_last : r.last;
         // a ONCE journaled beneath holds re-armed at this load (their mods are installed): while the field holds what they
         // left and its value beneath them is this record's, it is put back beneath them (they still apply over it), as
         // revert_row does, so the hold's later removal leaves the value before this write, not this write's
-        if (!r.hold && !r.released && cfg.holds && c.has_left && c.has_unheld && c.held_made && !c.holds.empty() && same(cur, c.left) &&
-            same(c.unheld, r.last)) {
+        if (!r.hold && !r.released && cfg.holds && c.has_left && c.has_unheld && !c.holds.empty() && same(cur, c.left) &&
+            same(c.unheld, expected_last)) {
             const Value target = apply_holds(c, r.base, nullptr);
+            Value now = cur;
+            Value unheld = r.base;
+            std::optional<Value> next_last;
             if (!same(cur, target)) {
                 KilnGateBindWrite bw{};
                 bw.bind = KILN_GATE_BIND_REVERT;
@@ -5249,21 +5268,26 @@ struct Gate::Impl {
                 bw.source = KilnStr{r.mod.data(), r.mod.size()};
                 KilnGateResult res{};
                 bwrite(W, b, c.gkey, bw, &res, cur);
-                if (res.outcome == KILN_GATE_REFUSED) { removed_row(W, r.mod, ref, "drifted", {}); return; }
+                if (res.outcome == KILN_GATE_REFUSED) { removed_row(W, r.mod, ref, "drifted", {}); return std::nullopt; }
                 const Value k = kept(res, target);
+                const bool rounded = (res.outcome == KILN_GATE_APPLIED || res.outcome == KILN_GATE_CLAMPED) &&
+                                     res.after.type != KILN_CV_NONE && !same(res.after, target);
+                now = k;
                 std::lock_guard l(W.tmx);
+                if (rounded) c.asked = target, c.kept_value = res.after, c.has_kept = true, c.kept_step = W.step;
+                if (rounded && same(target, r.base)) { unheld = k; next_last = k; }
                 c.last = k, c.left = k;
                 c.published = k, c.has_published = true;
                 publish(W, c, k);
             }
             {
                 std::lock_guard l(W.tmx);
-                c.unheld = r.base, c.has_unheld = true, c.held_made = !same(target, r.base);
+                c.unheld = unheld, c.has_unheld = true, c.held_made = !same(now, unheld);
             }
             removed_row(W, r.mod, ref, "reverted", {});
-            return;
+            return next_last;
         }
-        if (!same(cur, r.last)) { removed_row(W, r.mod, ref, "drifted", "unknown"); return; }
+        if (!same(cur, expected_last)) { removed_row(W, r.mod, ref, "drifted", "unknown"); return std::nullopt; }
         if (!same(cur, r.base)) {
             KilnGateBindWrite bw{};
             bw.bind = KILN_GATE_BIND_REVERT;
@@ -5272,9 +5296,16 @@ struct Gate::Impl {
             KilnGateResult res{};
             bwrite(W, b, c.gkey, bw, &res, cur);
             removed_row(W, r.mod, ref, res.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted", {});
-            return;
+            if (res.outcome != KILN_GATE_REFUSED) {
+                const Value k = kept(res, r.base);
+                if ((res.outcome == KILN_GATE_APPLIED || res.outcome == KILN_GATE_CLAMPED) &&
+                    res.after.type != KILN_CV_NONE && !same(k, r.base))
+                    return k;
+            }
+            return std::nullopt;
         }
         removed_row(W, r.mod, ref, "reverted", {});
+        return std::nullopt;
     }
 
     bool restore_cell(World& W, Cell& c, const Bind& b, Entry& e) {
@@ -5394,9 +5425,13 @@ struct Gate::Impl {
         if (res.outcome == KILN_GATE_REFUSED) return refused(res.reason[0] ? res.reason : "the binder refused");
         if (list) return;
         const Value k = kept(res, target);
+        const bool rounded = (res.outcome == KILN_GATE_APPLIED || res.outcome == KILN_GATE_CLAMPED) &&
+                             res.after.type != KILN_CV_NONE && !same(res.after, target);
         std::lock_guard l(W.tmx);
+        if (rounded) c.asked = target, c.kept_value = res.after, c.has_kept = true, c.kept_step = W.step;
+        const Value unheld = rounded && same(target, r.last) ? k : r.last;
         c.last = k, c.left = k, c.has_last = c.has_left = true;
-        c.unheld = r.last, c.has_unheld = true, c.held_made = !same(target, r.last);
+        c.unheld = unheld, c.has_unheld = true, c.held_made = !same(k, unheld);
         c.published = k, c.has_published = true;
         publish(W, c, k);
     }

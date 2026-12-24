@@ -3,6 +3,9 @@
 // kinds, outcomes and results. The names are Kiln's only; the raw space (GateRaw) is the Advanced exception.
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 
 namespace Kiln;
 
@@ -539,27 +542,59 @@ internal static class GateValues
         return (T)r;
     }
 
-    public static bool TryParseEnum(string[] values, string? text, out int index)
+    public static bool TryParseEnum(string[] values, string field, string? text, out int index, out string? error)
     {
         index = -1;
-        if (string.IsNullOrWhiteSpace(text)) return false;
-        var span = text.AsSpan().Trim();
-        if (span.Length > 0 && (span[0] == '"' || span[^1] == '"'))
+        error = null;
+        if (string.IsNullOrWhiteSpace(text))
         {
-            if (span.Length < 2 || span[0] != '"' || span[^1] != '"') return false;
-            span = span[1..^1];
-            if (span.IndexOf('"') >= 0 || span.IndexOf('\\') >= 0) return false;
+            error = $"gate:range: {field}: expected one of: {string.Join(", ", values)}";
+            return false;
+        }
+        var trimmed = text.Trim();
+        string token;
+        if (trimmed[0] == '"' || trimmed[^1] == '"')
+        {
+            try
+            {
+                var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(trimmed));
+                if (!reader.Read() || reader.TokenType != JsonTokenType.String)
+                {
+                    error = $"gate:range: {field}: invalid value {QuoteJson(trimmed)} (one of: {string.Join(", ", values)})";
+                    return false;
+                }
+                var decoded = reader.GetString();
+                if (decoded == null || reader.Read())
+                {
+                    error = $"gate:range: {field}: invalid value {QuoteJson(trimmed)} (one of: {string.Join(", ", values)})";
+                    return false;
+                }
+                token = decoded;
+            }
+            catch (JsonException)
+            {
+                error = $"gate:range: {field}: invalid value {QuoteJson(trimmed)} (one of: {string.Join(", ", values)})";
+                return false;
+            }
+        }
+        else
+        {
+            token = trimmed;
         }
         for (var i = 0; i < values.Length; i++)
         {
-            if (span.Equals(values[i].AsSpan(), StringComparison.Ordinal))
+            if (string.Equals(token, values[i], StringComparison.Ordinal))
             {
                 index = i;
                 return true;
             }
         }
+        error = $"gate:range: {field}: unknown value {QuoteJson(token)} (one of: {string.Join(", ", values)})";
         return false;
     }
+
+    private static string QuoteJson(string value) =>
+        "\"" + JsonEncodedText.Encode(value, JavaScriptEncoder.UnsafeRelaxedJsonEscaping) + "\"";
 
     public static GateValue Public(GateNative.Value v) => new((GateValueType)v.Type, v.I, v.F);
 }

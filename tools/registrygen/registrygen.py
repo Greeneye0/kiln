@@ -3270,17 +3270,17 @@ def render_gate_assets_native(regs, lock):
 
 def render_gate_field_schema_cs(regs):
     """Internal Gate field metadata for Kiln.Gate: enum names (for Gate.Hold by name) and unsigned 32-bit int ranges
-    (min >= 0 and max > int.MaxValue, for GateField<int> fields carrying 32-bit unsigned ids)."""
+    (non-asset int with 0 <= min and int.MaxValue < max <= uint.MaxValue, for GateField<int> fields carrying 32-bit unsigned ids)."""
     enums = []
     u32s = []
     for reg in regs:
         for r in gate_fields(reg):
             if r.kind == "enum" and r.spec.get("values"):
                 enums.append((reg.name, r.path, list(r.spec["values"])))
-            if r.kind == "int":
+            if not reg.assets and r.kind == "int":
                 lo, hi = r.spec.get("min"), r.spec.get("max")
                 if isinstance(lo, (int, float)) and not isinstance(lo, bool) and lo >= 0 and \
-                        isinstance(hi, (int, float)) and not isinstance(hi, bool) and hi > 2147483647:
+                        isinstance(hi, (int, float)) and not isinstance(hi, bool) and 2147483647 < hi <= 4294967295:
                     u32s.append((reg.name, r.path))
     lines = [
         "// SPDX-License-Identifier: MIT",

@@ -804,7 +804,7 @@
       "state": "proven"
     },
     "say": {
-      "doc": "Says one of Kiln's lines in the game's own speech bubble over a friendly NPC (kiln.npcspeech). The old API performs it at once, as before; the Gate counts each call per mod.",
+      "doc": "Says one of Kiln's lines in the game's own speech bubble over a friendly NPC (kiln.npcspeech). Call NpcSpeech directly; Gate.Act is not wired for this action on this build.",
       "arguments": {
         "tag": {
           "type": "int",
@@ -821,7 +821,7 @@
         }
       },
       "state": "unproven",
-      "reason": "no Gate binder handler on this build (kiln.npcspeech v1 has no owner parameter); call NpcSpeech directly"
+      "reason": "not wired to Gate.Act on this build; call NpcSpeech directly"
     },
     "assignRoutine": {
       "doc": "Gives a villager a routine plan (kiln.routines, wire format 1). The old API performs it at once, as before; the Gate counts each call per mod.",
@@ -832,19 +832,19 @@
         }
       },
       "state": "unproven",
-      "reason": "no Gate binder handler on this build: the old API performs it and the Gate counts it"
+      "reason": "not wired to Gate.Act on this build: call the service API directly (the Gate still counts each call per mod)"
     },
     "removeRoutine": {
       "doc": "Takes a villager's routine away (kiln.routines). The old API performs it at once, as before; the Gate counts each call per mod.",
       "arguments": {},
       "state": "unproven",
-      "reason": "no Gate binder handler on this build: the old API performs it and the Gate counts it"
+      "reason": "not wired to Gate.Act on this build: call the service API directly (the Gate still counts each call per mod)"
     },
     "resumeRoutine": {
       "doc": "Lets a villager go on with its routine (kiln.routines). The old API performs it at once, as before; the Gate counts each call per mod.",
       "arguments": {},
       "state": "unproven",
-      "reason": "no Gate binder handler on this build: the old API performs it and the Gate counts it"
+      "reason": "not wired to Gate.Act on this build: call the service API directly (the Gate still counts each call per mod)"
     },
     "survivorRequest": {
       "doc": "Asks the game's roster for a survivor change: a bed, a base (kiln.survivors). The old API performs it at once, as before; the Gate counts each call per mod.",
@@ -855,7 +855,7 @@
         }
       },
       "state": "unproven",
-      "reason": "no Gate binder handler on this build: the old API performs it and the Gate counts it"
+      "reason": "not wired to Gate.Act on this build: call the service API directly (the Gate still counts each call per mod)"
     },
     "acquireControl": {
       "doc": "Takes a control lease of its body (kiln.creature_control). The old API performs it at once, as before; the Gate counts each call per mod.",
@@ -867,13 +867,13 @@
         }
       },
       "state": "unproven",
-      "reason": "no Gate binder handler on this build: the old API performs it and the Gate counts it"
+      "reason": "not wired to Gate.Act on this build: call the service API directly (the Gate still counts each call per mod)"
     },
     "releaseControl": {
       "doc": "Gives a control lease of its body back (kiln.creature_control). The old API performs it at once, as before; the Gate counts each call per mod.",
       "arguments": {},
       "state": "unproven",
-      "reason": "no Gate binder handler on this build: the old API performs it and the Gate counts it"
+      "reason": "not wired to Gate.Act on this build: call the service API directly (the Gate still counts each call per mod)"
     }
   }
 }

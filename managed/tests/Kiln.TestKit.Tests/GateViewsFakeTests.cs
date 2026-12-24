@@ -181,4 +181,21 @@ public sealed class GateViewsFakeTests
         Assert.False(kiln.As(mod, () => quest.TryRead(new RegistryId("game:quest_side"), "rewardItems", out _, out var why) || why.Length == 0));
         Assert.True(kiln.Views.Calls > 0);
     }
+
+    [Fact]
+    public void Harness_gate_set_preserves_unsigned_32bit_ids_for_int_and_uint_reads()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<GateMod>(new ModManifest("gate-kit-u32"));
+        kiln.Step();
+        var item = GateKey.ItemRecord(77);
+        const uint highDye = 0x890b92ccu;
+        kiln.Gate.Set(ItemState.Dye, item, unchecked((int)highDye));
+
+        var asInt = kiln.As(mod, () => Gate.Read(ItemState.Dye, item));
+        Assert.Equal(highDye, (uint)asInt);
+
+        var asUint = kiln.As(mod, () => Gate.Read(new GateField<uint>("itemState", "dye"), item));
+        Assert.Equal(highDye, asUint);
+    }
 }

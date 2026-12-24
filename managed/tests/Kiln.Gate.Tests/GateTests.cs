@@ -928,5 +928,55 @@ public sealed class GateTests : IDisposable
         var listHold = Gate.Hold(CharacterState.Nodes, GateKey.Character(1, 2), GateHoldKind.Pin, "[1]");
         Assert.False(listHold.Ok);
         Assert.Contains("a hold takes a number or true/false", listHold.Reason ?? "", StringComparison.Ordinal);
+
+        // Valid JSON unicode escape works; invalid JSON escape, unclosed quote, quoted unknown and empty text give clean errors
+        var escaped = Gate.Hold(CreatureState.Faction, key, GateHoldKind.Pin, "\"\\u0076ukah\"");
+        Assert.True(escaped.Ok, escaped.Reason);
+        Assert.Equal(3L, _fake.Holds[2].Lo.I);
+
+        var badEscape = Gate.Hold(CreatureState.Faction, key, GateHoldKind.Pin, "\"\\vukah\"");
+        Assert.False(badEscape.Ok);
+        Assert.Contains("vukah", badEscape.Reason ?? "", StringComparison.Ordinal);
+
+        var badQuoted = Gate.Hold(CreatureState.Faction, key, GateHoldKind.Pin, "\"bogus\"");
+        Assert.False(badQuoted.Ok);
+        Assert.Contains("unknown value \"bogus\"", badQuoted.Reason ?? "", StringComparison.Ordinal);
+        Assert.DoesNotContain("\"\"bogus\"\"", badQuoted.Reason ?? "", StringComparison.Ordinal);
+
+        var empty = Gate.Hold(CreatureState.Faction, key, GateHoldKind.Pin, "   ");
+        Assert.False(empty.Ok);
+        Assert.Contains("expected one of:", empty.Reason ?? "", StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Unsigned32BitIntFieldsHoldAndCastCompileAtAllBoundaries()
+    {
+        var key = GateKey.Of(new EntityId(8));
+        uint[] boundaries = [0u, int.MaxValue, 0x80000000u, uint.MaxValue];
+        foreach (var id in boundaries)
+        {
+            int raw = unchecked((int)id);
+            _fake.Writes.Clear();
+            var tw = Gate.Write(ItemState.Dye, key, raw);
+            Assert.True(tw.Ok, tw.Reason);
+            Assert.Equal((long)id, _fake.Writes[0].Value.I);
+
+            var handle = _fake.Writes[0].Field;
+            _fake.Values[(handle, key.A, key.B)] = new GateNative.Value { Type = GateNative.CvInt, I = id, F = id };
+            int value = Gate.Read(ItemState.Dye, key);
+            // Docs' exact cast advice: (uint)value
+            uint roundTripped = (uint)value;
+            Assert.Equal(id, roundTripped);
+        }
+
+        // Hold and HoldRange on an unsigned 32-bit GateField<int> preserve unsigned 32-bit ordering
+        _fake.Holds.Clear();
+        var hr = Gate.HoldRange(ItemState.Dye, key, unchecked((int)0x80000000u), unchecked((int)uint.MaxValue));
+        Assert.True(hr.Ok, hr.Reason);
+        Assert.Single(_fake.Holds);
+        Assert.Equal(0x80000000L, _fake.Holds[0].Lo.I);
+        Assert.Equal((long)uint.MaxValue, _fake.Holds[0].Hi.I);
+        Assert.Equal(0x80000000L, hr.Value.Integer);
+        Assert.Equal((long)uint.MaxValue, hr.Max.Integer);
     }
 }

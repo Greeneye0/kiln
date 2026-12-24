@@ -226,13 +226,13 @@ public static unsafe class Gate
         {
             if (enumValues == null)
                 return Made(0, 0, $"gate:range: {field}: a hold takes a number or true/false (a field read as JSON is written, not held)");
-            if (!GateValues.TryParseEnum(enumValues, value as string, out var loIdx))
-                return Made(0, 0, $"gate:range: {field}: unknown value \"{value}\" (one of: {string.Join(", ", enumValues)})");
+            if (!GateValues.TryParseEnum(enumValues, field.ToString(), value as string, out var loIdx, out var enumErr))
+                return Made(0, 0, enumErr);
             askedVal = lo = GateValues.To(loIdx);
             if (kind == GateHoldKind.Range)
             {
-                if (!GateValues.TryParseEnum(enumValues, max as string, out var hiIdx))
-                    return Made(0, 0, $"gate:range: {field}: unknown value \"{max}\" (one of: {string.Join(", ", enumValues)})");
+                if (!GateValues.TryParseEnum(enumValues, field.ToString(), max as string, out var hiIdx, out var maxErr))
+                    return Made(0, 0, maxErr);
                 askedMax = hi = GateValues.To(hiIdx);
             }
             else hi = lo;
