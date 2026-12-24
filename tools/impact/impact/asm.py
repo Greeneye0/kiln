@@ -282,10 +282,13 @@ def parse_section_lines(text, first_line=1):
     return items
 
 
-def assemble_snippet(text, syms, p, cat, site_prefix, src="<snippet>"):
+def assemble_snippet(text, syms, p, cat, site_prefix, src="<snippet>", ext_targets=None):
     """Assemble code lines in the context of program p's variables (labels local to the snippet, pcs from 0).
-    New ECALL sites default to FNV-1a(GUID ‖ "<site_prefix>#n")."""
-    return _assemble_section(parse_section_lines(text), site_prefix, syms, p, cat, guid_bytes(p.guid), src)
+    New ECALL sites default to FNV-1a(GUID ‖ "<site_prefix>#n"). When `ext_targets` is a dict, branches to `@pc`
+    or to names not defined locally are recorded as `ext_targets[insn_pc] = ("pc"|"label", value, line)` with a 0
+    placeholder word so patch.py can link them to the base program or named labels."""
+    return _assemble_section(parse_section_lines(text), site_prefix, syms, p, cat, guid_bytes(p.guid), src,
+                             ext_targets=ext_targets)
 
 
 def _find_eq(s):
@@ -376,7 +379,7 @@ def _parse_ecall(text, ln, src):
     return name, (_split_args(args) if args is not None else None), site, argc
 
 
-def _assemble_section(items, sec, syms, p, cat, gb, src):
+def _assemble_section(items, sec, syms, p, cat, gb, src, ext_targets=None):
     labels = {}
     pc = 0
     ordinal = 0
@@ -440,19 +443,29 @@ def _assemble_section(items, sec, syms, p, cat, gb, src):
         o = it.op
         w = [o.code]
         for k, a in enumerate(it.args):
-            w.append(_operand(o, k, a, labels, syms, p, it.line, src))
+            w.append(_operand(o, k, a, labels, syms, p, it.line, src, it.pc, ext_targets))
         words += w
     return words
 
 
-def _operand(o, k, a, labels, syms, p, ln, src):
+def _operand(o, k, a, labels, syms, p, ln, src, pc=None, ext_targets=None):
     c = o.code
     if c in ops.BRANCHES or (c == 18 and k == 0):
         if a.startswith("@"):
-            return _int(a[1:], "pc")
-        if a not in labels:
-            raise AsmError(f"no label {a!r}", ln, src)
-        return labels[a]
+            try:
+                target_pc = _int(a[1:], "pc")
+            except ValueError as e:
+                raise AsmError(str(e), ln, src)
+            if ext_targets is not None:
+                ext_targets[pc] = ("pc", target_pc, ln)
+                return 0
+            return target_pc
+        if a in labels:
+            return labels[a]
+        if ext_targets is not None:
+            ext_targets[pc] = ("label", a, ln)
+            return 0
+        raise AsmError(f"no label {a!r}", ln, src)
     if c in (11, 22, 24):
         if a.startswith("$"):
             if a[1:] not in syms:

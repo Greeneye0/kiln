@@ -17,15 +17,17 @@ How a mod's game-derived files are made on the player's machine from the install
 
 ## anchor
 
-{"native": "getSelf", "nth": 0, "section": "code"}, {"pc": 13}, or {"label": "start"\|"end"}.
+{"native": "getSelf", "nth": 0, "section": "code"}, {"pc": 13}, {"pc": 120, "to": 125} (or {"from": 120, "to": 125}, inclusive base pc range), or {"label": "start"\|"end"\|"<name>"}.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `label` | `"start"` \| `"end"` |  |  |
+| `from` | integer |  | min 0 |
+| `label` | string |  | min length 1 |
 | `native` | string |  |  |
 | `nth` | integer or `"all"` |  |  |
 | `pc` | integer |  | min 0 |
 | `section` | `"code"` \| `"shutdown"` |  |  |
+| `to` | integer |  | min 0 |
 
 ## animBlend
 
@@ -165,15 +167,18 @@ Type: object
 
 ## edit
 
-tools/impact/impact/patch.py: set, config, var, swap, insert, replace, remove, streams, stack.
+tools/impact/impact/patch.py: set, config, var, swap, label, insert, replace, remove, streams, stack.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `after` | [anchor](#anchor) |  |  |
+| `at` | [anchor](#anchor) |  |  |
 | `before` | [anchor](#anchor) |  |  |
 | `code` | [code](#code) |  |  |
 | `config` | string |  |  |
 | `insert` | [code](#code) |  |  |
+| `label` | string |  | Pattern `^[A-Za-z_][A-Za-z0-9_.]*$`. |
+| `pc` | integer |  | min 0 |
 | `remove` | [anchor](#anchor) |  |  |
 | `replace` | [anchor](#anchor) |  |  |
 | `section` | `"code"` \| `"shutdown"` |  |  |

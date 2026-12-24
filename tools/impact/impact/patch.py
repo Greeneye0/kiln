@@ -7,22 +7,29 @@ Edits (a JSON list; the same in cook.json `clone` steps and `impact.py clone --e
     {"config": "$NoiseRange::value", "id": "0x..|Alias|\\"text\\"|0"}   rebind (0 = unbind)
     {"var": "var $tag uint32 = 7"}                           add a variable (a .kimp var line)
     {"swap": "triggerNoise", "with": "impactsample.Chain", "nth": 0|"all"}  same-argc native swap
+    {"label": "after_hit", "at": {"pc": 221}}                named label at a base pc (or anchor) for snippets to branch to
     {"insert": "<code lines>" | {"file": "x.kpatch"}, "before"|"after": <anchor>}
-    {"replace": <anchor>, "code": "<code lines>" | {"file": ...}}           the whole call statement
-    {"remove": <anchor>}                                     a call statement whose result is popped
+    {"replace": <anchor>, "code": "<code lines>" | {"file": ...}}           a call statement or base pc range
+    {"remove": <anchor>}                                     a call statement or base pc range
     {"streams": "OnCollision, OnHit"} / {"stack": 256}
 Anchors: {"native": "getSelf", "nth": 0, "section": "code"} (a call statement: its argument pushes, the ECALL and a
-following POP) or {"pc": 13, "section": "code"} (the instruction at that pc of the base program) or
-{"label": "start"|"end", "section": "code"}.
+following POP), {"pc": 13, "section": "code"} (an instruction of the base program), {"pc": 120, "to": 125} (or
+{"from": 120, "to": 125}, an inclusive range of base instructions), or {"label": "start"|"end"|"<name>", "section": "code"}.
+Snippets can branch to local labels (including a trailing label for the code after the insert), to base pcs as `@<pc>`
+(e.g. `br @221`, `brt @103`), or to named labels placed by a `label` edit.
 Site ids: a clone gets fresh ones, FNV-1a(new GUID ‖ old site as 4 LE bytes), so apply/revert pairs stay paired and
 vanilla per-node state cannot collide; queryCallIds follow. keep_sites=True keeps them.
 """
+import collections
 import json
+import re
 import struct
 from pathlib import Path
 
-from . import asm, disasm, ops
+from . import asm, disasm, lint as L, ops
 from .program import fnv1a32, guid_bytes, guid_text, program_id, STREAMS
+
+_LABEL_NAME_RX = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*$")
 
 
 class PatchError(Exception):
@@ -30,32 +37,47 @@ class PatchError(Exception):
 
 
 class Node:
-    __slots__ = ("code", "args", "target", "base_pc")
+    __slots__ = ("code", "args", "target", "base_pc", "origin", "explicit_ref")
 
-    def __init__(self, code, args, base_pc=None):
+    def __init__(self, code, args, base_pc=None, origin=None):
         self.code, self.args, self.target, self.base_pc = code, list(args), None, base_pc
+        self.origin = origin or (f"base pc {base_pc}" if base_pc is not None else "patch")
+        self.explicit_ref = None
 
 
-END = Node(0, ())  # a snippet label after its last instruction: "the code that follows the insert"
+class _PendingLabel:
+    __slots__ = ("name", "section", "origin")
+
+    def __init__(self, name, section, origin):
+        self.name, self.section, self.origin = name, section, origin
 
 
-def _nodes(words, base=True):
+END = Node(0, (), origin="END")  # a snippet label after its last instruction: "the code that follows the insert"
+
+
+def _nodes(words, base=True, ext_targets=None, origin=None):
     insns = ops.decode(words)
     by_pc = {}
     nodes = []
+    ext_nodes = []
     for i in insns:
-        n = Node(i.code, i.args, i.pc if base else None)
+        n = Node(i.code, i.args, i.pc if base else None,
+                 origin=(f"base pc {i.pc}" if base else (origin or "patch")))
         by_pc[i.pc] = n
         nodes.append(n)
-    for n in nodes:
+    for i, n in zip(insns, nodes):
         if n.code in ops.BRANCHES or n.code == 18:
+            if ext_targets and i.pc in ext_targets:
+                kind, val, ln = ext_targets[i.pc]
+                ext_nodes.append((n, kind, val, ln))
+                continue
             t = by_pc.get(n.args[0])
             if t is None and not base and n.args[0] == len(words):
                 t = END
             if t is None:
                 raise PatchError(f"branch to {n.args[0]} is not an instruction start")
             n.target = t
-    return nodes
+    return (nodes, ext_nodes) if ext_targets is not None else nodes
 
 
 def _link_end(new, follower):
@@ -77,11 +99,46 @@ def _words(nodes):
         a = list(n.args)
         if n.target is not None:
             if id(n.target) not in at:
-                raise PatchError("a branch targets removed code")
+                raise PatchError(f"branch at {n.origin} targets removed code ({n.target.origin})")
             a[0] = at[id(n.target)]
         out.append(n.code)
         out.extend(a)
     return out
+
+
+def _range_text(old):
+    pcs = [n.base_pc for n in old if n.base_pc is not None]
+    if not pcs:
+        return "edited range"
+    return f"{pcs[0]}..{pcs[-1]}" if len(pcs) > 1 else f"{pcs[0]}"
+
+
+def _fmt_pc(pc, node_by_pc):
+    n = node_by_pc.get(pc)
+    if n is None:
+        return str(pc)
+    if n.base_pc is not None and n.base_pc != pc:
+        return f"{pc}(base {n.base_pc})"
+    if n.base_pc is None:
+        return f"{pc}({n.origin})"
+    return str(pc)
+
+
+def _fmt_path(edges, end_pc, node_by_pc):
+    if not edges:
+        return f"0 -> {_fmt_pc(end_pc, node_by_pc)}" if end_pc != 0 else "0"
+    parts = []
+    cur = 0
+    for frm, kind, to in edges:
+        if not parts:
+            parts.append(_fmt_pc(0, node_by_pc) if frm == 0 else f"{_fmt_pc(0, node_by_pc)}..{_fmt_pc(frm, node_by_pc)}")
+        elif frm != cur:
+            parts[-1] += f"..{_fmt_pc(frm, node_by_pc)}"
+        parts.append(f"-[{kind}]-> {_fmt_pc(to, node_by_pc)}")
+        cur = to
+    if end_pc != cur:
+        parts[-1] += f"..{_fmt_pc(end_pc, node_by_pc)}"
+    return " ".join(parts)
 
 
 class Editor:
@@ -89,13 +146,19 @@ class Editor:
         self.cat = cat
         self.p = prog.copy()
         self.base_dir = Path(base_dir) if base_dir else None
+        self.base_len = {"code": len(self.p.code), "shutdown": len(self.p.shutdown)}
+        self.base_insns = {"code": ops.decode(self.p.code), "shutdown": ops.decode(self.p.shutdown)}
+        self.base_starts = {sec: {i.pc for i in insns} for sec, insns in self.base_insns.items()}
         self.sec = {"code": _nodes(self.p.code), "shutdown": _nodes(self.p.shutdown)}
+        self.removed = {"code": {}, "shutdown": {}}          # base_pc -> (lo, hi, "removed"|"replaced")
+        self.replaced_entry = {"code": {}, "shutdown": {}}   # base_pc -> first Node of replacement
+        self.labels = {"code": {}, "shutdown": {}}           # name -> Node
+        self.removed_labels = {"code": {}, "shutdown": {}}   # name -> reason string
         self.syms = {s: i for i, s in enumerate(disasm.symbols(self.p))}
         self.vs = asm.VarState(self.p.data)
         self.vs.cursor = len(self.p.data)
         self.patches = 0
         if new_guid:
-            old = guid_bytes(self.p.guid)
             self.p.guid = guid_text(guid_bytes(new_guid))
             self.p.id = program_id(self.p.guid)
             if not keep_sites:
@@ -108,6 +171,42 @@ class Editor:
                 self.p.query_ids = [remap(q) for q in self.p.query_ids]
 
     # ---- helpers
+    def _section(self, name):
+        if name not in self.sec:
+            raise PatchError(f"unknown section {name!r} (expected 'code' or 'shutdown')")
+        return name
+
+    def _check_base_pc(self, section, pc):
+        if not isinstance(pc, int) or isinstance(pc, bool):
+            raise PatchError(f"base pc must be an integer, got {pc!r}")
+        n = self.base_len[section]
+        if pc < 0 or pc >= n:
+            raise PatchError(f"base pc {pc} is out of range for {section} (0..{n - 1})")
+        if pc not in self.base_starts[section]:
+            for i in self.base_insns[section]:
+                if i.pc < pc < i.pc + i.size:
+                    raise PatchError(
+                        f"base pc {pc} is in the middle of {i.op.name} at base pc {i.pc} "
+                        f"(words {i.pc}..{i.pc + i.size - 1})")
+            raise PatchError(f"base pc {pc} is not an instruction start in {section}")
+
+    def _find_base_node(self, section, pc, allow_replaced_entry=False):
+        self._check_base_pc(section, pc)
+        nodes = self.sec[section]
+        for k, x in enumerate(nodes):
+            if x.base_pc == pc:
+                return k, x
+        if allow_replaced_entry and pc in self.replaced_entry[section]:
+            target = self.replaced_entry[section][pc]
+            for k, x in enumerate(nodes):
+                if x is target:
+                    return k, x
+        if pc in self.removed[section]:
+            lo, hi, kind = self.removed[section][pc]
+            rng = f"{lo}..{hi}" if lo != hi else f"{lo}"
+            raise PatchError(f"base pc {pc} is inside {kind} range {rng}")
+        raise PatchError(f"base pc {pc}: no instruction of the base program at that pc")
+
     def _var(self, tok):
         t = tok[1:] if tok.startswith("$") else tok
         if t in self.syms:
@@ -125,10 +224,14 @@ class Editor:
         return n, [k for k, x in enumerate(nodes) if x.code == ops.ECALL and x.args[1] == n.hash]
 
     def _statement(self, anchor):
-        """(section, first index, last index inclusive) of the anchored call statement / instruction."""
-        section = anchor.get("section", "code")
+        """(section, first index, last index inclusive) of the anchored call statement / instruction / range."""
+        if not isinstance(anchor, dict):
+            raise PatchError(f"bad anchor {anchor!r}")
+        section = self._section(anchor.get("section", "code"))
         nodes = self.sec[section]
         if "native" in anchor:
+            if "to" in anchor:
+                raise PatchError("anchor: 'to' is only valid with 'pc' or 'from'")
             n, ks = self._calls(section, anchor["native"])
             nth = anchor.get("nth", 0)
             if not ks or nth >= len(ks):
@@ -144,18 +247,38 @@ class Editor:
             if k + 1 < len(nodes) and nodes[k + 1].code == 27:
                 last = k + 1
             return section, first, last
-        if "pc" in anchor:
-            for k, x in enumerate(nodes):
-                if x.base_pc == anchor["pc"]:
-                    return section, k, k
-            raise PatchError(f"pc {anchor['pc']}: no instruction of the base program starts there")
+        if "pc" in anchor or "from" in anchor:
+            start_pc = anchor["pc"] if "pc" in anchor else anchor["from"]
+            if "to" in anchor:
+                end_pc = anchor["to"]
+                self._check_base_pc(section, start_pc)
+                self._check_base_pc(section, end_pc)
+                if end_pc < start_pc:
+                    raise PatchError(f"range {start_pc}..{end_pc}: end pc {end_pc} is before start pc {start_pc}")
+                first, _ = self._find_base_node(section, start_pc)
+                last, _ = self._find_base_node(section, end_pc)
+                if first > last:
+                    raise PatchError(f"range {start_pc}..{end_pc}: start is after end")
+                return section, first, last
+            k, _ = self._find_base_node(section, start_pc)
+            return section, k, k
         if "label" in anchor:
-            if anchor["label"] == "start":
+            name = anchor["label"]
+            if name == "start":
                 return section, 0, -1
-            if anchor["label"] == "end":
+            if name == "end":
                 # before the trailing halt
                 k = len(nodes) - 1
                 return section, k, k - 1
+            if name in self.removed_labels[section]:
+                raise PatchError(f"label {name!r}: {self.removed_labels[section][name]}")
+            if name in self.labels[section]:
+                target = self.labels[section][name]
+                for k, x in enumerate(nodes):
+                    if x is target:
+                        return section, k, k
+                raise PatchError(f"label {name!r} targets removed code")
+            raise PatchError(f"unknown label {name!r} in {section}")
         raise PatchError(f"bad anchor {anchor!r}")
 
     def _snippet(self, code, section):
@@ -165,17 +288,37 @@ class Editor:
                 f = self.base_dir / f
             code = f.read_text()
         self.patches += 1
+        origin = f"patch #{self.patches}"
+        ext = {}
         words = asm.assemble_snippet(code, self.syms, self.p, self.cat, f"patch{self.patches}:{section}",
-                                     src=f"patch #{self.patches}")
-        return _nodes(words, base=False)
+                                     src=origin, ext_targets=ext)
+        new, ext_nodes = _nodes(words, base=False, ext_targets=ext, origin=origin)
+        for node, kind, val, _ln in ext_nodes:
+            if kind == "pc":
+                _, target = self._find_base_node(section, val, allow_replaced_entry=True)
+                node.target = target
+                node.explicit_ref = ("pc", val)
+            else:
+                if val in self.removed_labels[section]:
+                    raise PatchError(f"branch to label {val!r}: {self.removed_labels[section][val]}")
+                if val in self.labels[section]:
+                    node.target = self.labels[section][val]
+                else:
+                    node.target = _PendingLabel(val, section, node.origin)
+                node.explicit_ref = ("label", val)
+        return new
 
-    def _retarget(self, section, old_nodes, new_first):
-        """Branches into removed/replaced nodes now go to new_first."""
-        ids = {id(n) for n in old_nodes}
-        for nodes in (self.sec[section],):
-            for n in nodes:
-                if n.target is not None and id(n.target) in ids:
-                    n.target = new_first
+    def _retarget_node(self, section, old_node, new_node):
+        """Retarget branches, labels and replaced-entry pointers from `old_node` to `new_node`."""
+        for n in self.sec[section]:
+            if n.target is old_node:
+                n.target = new_node
+        for name, target in list(self.labels[section].items()):
+            if target is old_node:
+                self.labels[section][name] = new_node
+        for bpc, target in list(self.replaced_entry[section].items()):
+            if target is old_node:
+                self.replaced_entry[section][bpc] = new_node
 
     # ---- edits
     def apply(self, e):
@@ -193,7 +336,7 @@ class Editor:
                 line = "var " + line
             asm.declare_var(line, None, self.syms, self.p, self.vs, self.cat, "edit")
         elif "swap" in e:
-            section = e.get("section", "code")
+            section = self._section(e.get("section", "code"))
             n_old, ks = self._calls(section, e["swap"])
             n_new = self.cat.native(e["with"])
             if n_new is None:
@@ -207,6 +350,29 @@ class Editor:
                 raise PatchError(f"{n_old.name}: call #{nth} not found")
             for k in pick:
                 self.sec[section][k].args[1] = n_new.hash
+        elif "label" in e:
+            name = e["label"]
+            if not isinstance(name, str) or not _LABEL_NAME_RX.match(name):
+                raise PatchError(f"bad label name {name!r}")
+            if "at" in e:
+                anchor = dict(e["at"]) if isinstance(e["at"], dict) else e["at"]
+                if isinstance(anchor, dict) and "section" not in anchor and "section" in e:
+                    anchor["section"] = e["section"]
+            elif "pc" in e:
+                anchor = {"pc": e["pc"], "section": e.get("section", "code")}
+            else:
+                raise PatchError("label edit needs 'at' (an anchor) or 'pc'")
+            section, first, _last = self._statement(anchor)
+            nodes = self.sec[section]
+            if not (0 <= first < len(nodes)):
+                raise PatchError(f"label {name!r}: anchor points past the end of {section}")
+            if name in self.labels[section] or name in self.removed_labels[section]:
+                raise PatchError(f"label {name!r} is already defined in {section}")
+            target = nodes[first]
+            self.labels[section][name] = target
+            for n in nodes:
+                if isinstance(n.target, _PendingLabel) and n.target.name == name:
+                    n.target = target
         elif "insert" in e:
             anchor = e.get("before") or e.get("after")
             if not anchor:
@@ -216,34 +382,88 @@ class Editor:
             nodes = self.sec[section]
             at = first if "before" in e else last + 1
             if "before" in e and new:
-                # jumps to the anchored statement now enter the inserted code first
+                # jumps (and labels) to the anchored statement now enter the inserted code first;
+                # `new` is not in `nodes` yet so a branch inside `new` to `@pc` still lands on `target`
                 target = nodes[first] if first < len(nodes) else None
                 if target is not None:
-                    for n in nodes:
-                        if n.target is target:
-                            n.target = new[0]
+                    self._retarget_node(section, target, new[0])
             nodes[at:at] = new
             _link_end(new, nodes[at + len(new)] if at + len(new) < len(nodes) else None)
         elif "replace" in e:
             section, first, last = self._statement(e["replace"])
+            if first > last:
+                raise PatchError(f"replace: anchor {e['replace']!r} does not name an instruction")
             new = self._snippet(e["code"], section)
             nodes = self.sec[section]
             old = nodes[first:last + 1]
             if not new:
                 raise PatchError("replace with empty code: use remove")
-            self._retarget(section, old, new[0])
+            rng = _range_text(old)
+            old_ids = {id(o) for o in old}
+            interior_ids = {id(o) for o in old[1:]}
+            for n in new:
+                if n.target is not None and not isinstance(n.target, _PendingLabel) and id(n.target) in old_ids:
+                    raise PatchError(f"branch in {n.origin} targets {n.target.origin}, inside range {rng} being replaced")
+            for n in nodes:
+                if id(n) in old_ids or n.target is None or isinstance(n.target, _PendingLabel):
+                    continue
+                if id(n.target) in interior_ids:
+                    raise PatchError(f"branch at {n.origin} targets {n.target.origin}, inside replaced range {rng}")
+            self._retarget_node(section, old[0], new[0])
+            pcs = [o.base_pc for o in old if o.base_pc is not None]
+            lo, hi = (pcs[0], pcs[-1]) if pcs else (None, None)
+            for name, target in list(self.labels[section].items()):
+                if id(target) in interior_ids:
+                    del self.labels[section][name]
+                    self.removed_labels[section][name] = f"{target.origin} is inside replaced range {rng}"
+            for bpc, target in list(self.replaced_entry[section].items()):
+                if id(target) in interior_ids:
+                    del self.replaced_entry[section][bpc]
+                    if lo is not None:
+                        self.removed[section][bpc] = (lo, hi, "replaced")
+            if old[0].base_pc is not None:
+                self.replaced_entry[section][old[0].base_pc] = new[0]
+            for o in old[1:]:
+                if o.base_pc is not None:
+                    self.removed[section][o.base_pc] = (lo, hi, "replaced")
             nodes[first:last + 1] = new
             k = first + len(new)
             _link_end(new, nodes[k] if k < len(nodes) else None)
         elif "remove" in e:
             section, first, last = self._statement(e["remove"])
+            if first > last:
+                raise PatchError(f"remove: anchor {e['remove']!r} does not name an instruction")
             nodes = self.sec[section]
-            if nodes[last].code != 27:
-                raise PatchError("remove: the call's result is used (no POP after it); use replace")
             old = nodes[first:last + 1]
             if last + 1 >= len(nodes):
-                raise PatchError("remove: nothing follows the statement")
-            self._retarget(section, old, nodes[last + 1])
+                raise PatchError("remove: nothing follows the removed instruction(s) (the section must end in halt)")
+            rng = _range_text(old)
+            old_ids = {id(o) for o in old}
+            interior_ids = {id(o) for o in old[1:]}
+            for n in nodes:
+                if id(n) in old_ids or n.target is None or isinstance(n.target, _PendingLabel):
+                    continue
+                if id(n.target) in interior_ids:
+                    raise PatchError(f"branch at {n.origin} targets {n.target.origin}, inside removed range {rng}")
+                if n.target is old[0] and n.explicit_ref is not None:
+                    raise PatchError(f"branch at {n.origin} targets {n.target.origin}, inside removed range {rng}")
+            follower = nodes[last + 1]
+            for n in nodes:
+                if id(n) not in old_ids and n.target is old[0]:
+                    n.target = follower
+            pcs = [o.base_pc for o in old if o.base_pc is not None]
+            lo, hi = (pcs[0], pcs[-1]) if pcs else (None, None)
+            for name, target in list(self.labels[section].items()):
+                if id(target) in old_ids:
+                    del self.labels[section][name]
+                    self.removed_labels[section][name] = f"{target.origin} is inside removed range {rng}"
+            for bpc, target in list(self.replaced_entry[section].items()):
+                if id(target) in old_ids:
+                    del self.replaced_entry[section][bpc]
+                    self.removed[section][bpc] = (lo if lo is not None else bpc, hi if hi is not None else bpc, "removed")
+            for o in old:
+                if o.base_pc is not None:
+                    self.removed[section][o.base_pc] = (lo, hi, "removed")
             del nodes[first:last + 1]
         elif "streams" in e:
             m = 0
@@ -257,9 +477,71 @@ class Editor:
         else:
             raise PatchError(f"unknown edit {e!r}")
 
+    def _verify_stack(self, section, nodes, words):
+        if not nodes:
+            raise PatchError(f"{section}@0: E_FALLOFF: empty code (must end in halt)")
+        insns = ops.decode(words)
+        by_pc = {i.pc: k for k, i in enumerate(insns)}
+        node_by_pc = {i.pc: n for i, n in zip(insns, nodes)}
+        visited = {}
+        q = collections.deque([(0, 0, ())])
+        while q:
+            pc, d, edges = q.popleft()
+            if pc >= len(words):
+                raise PatchError(
+                    f"{section}@{pc}: E_FALLOFF: control flow runs past the end of {section} "
+                    f"(path: {_fmt_path(edges, pc, node_by_pc)})")
+            k = by_pc.get(pc)
+            if k is None:
+                raise PatchError(
+                    f"{section}@{pc}: E_TARGET: pc {pc} is not an instruction start "
+                    f"(path: {_fmt_path(edges, pc, node_by_pc)})")
+            if pc in visited:
+                prev_d, prev_edges = visited[pc]
+                if prev_d != d:
+                    raise PatchError(
+                        f"{section}@{pc}: E_DEPTH: stack depth cannot balance at pc {_fmt_pc(pc, node_by_pc)}: "
+                        f"depth {d} on path {_fmt_path(edges, pc, node_by_pc)}, "
+                        f"vs depth {prev_d} on path {_fmt_path(prev_edges, pc, node_by_pc)}")
+                continue
+            visited[pc] = (d, edges)
+            insn = insns[k]
+            eff = L.stack_effect(insn, self.cat)
+            if eff is None:
+                continue  # unknown native or frame op: lint reports E_NATIVE / E_FRAME
+            pop, push = eff
+            if d < pop:
+                raise PatchError(
+                    f"{section}@{pc}: E_UNDERFLOW: {insn.op.name} at pc {_fmt_pc(pc, node_by_pc)} "
+                    f"pops {pop}, stack holds {d} (path: {_fmt_path(edges, pc, node_by_pc)})")
+            nd = d - pop + push
+            if nd > ops.MAX_STACK:
+                raise PatchError(
+                    f"{section}@{pc}: E_OVERFLOW: stack depth {nd} > {ops.MAX_STACK} at pc {_fmt_pc(pc, node_by_pc)} "
+                    f"(path: {_fmt_path(edges, pc, node_by_pc)})")
+            nxt = pc + insn.size
+            o = insn.op
+            if o.flow == ops.STOP:
+                continue
+            if o.flow == ops.JUMP:
+                t = insn.args[0]
+                q.append((t, nd, edges + ((pc, o.name.lower(), t),)))
+            elif o.flow == ops.CJUMP:
+                t = insn.args[0]
+                q.append((nxt, nd, edges + ((pc, "fall", nxt),)))
+                q.append((t, nd, edges + ((pc, o.name.lower(), t),)))
+            else:
+                q.append((nxt, nd, edges))
+
     def result(self):
+        for sec, nodes in self.sec.items():
+            for n in nodes:
+                if isinstance(n.target, _PendingLabel):
+                    raise PatchError(f"no label {n.target.name!r} in {sec} (referenced from {n.origin})")
         self.p.code = _words(self.sec["code"])
         self.p.shutdown = _words(self.sec["shutdown"])
+        self._verify_stack("code", self.sec["code"], self.p.code)
+        self._verify_stack("shutdown", self.sec["shutdown"], self.p.shutdown)
         self.p.data = bytes(self.vs.data)
         # queryCallIds: keep the base's (remapped) entries and add sites of new query calls
         qn = {n.hash for n in self.cat.natives.values() if n.extra.get("query")}
