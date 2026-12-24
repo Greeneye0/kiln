@@ -81,6 +81,7 @@ public sealed partial class KilnHarness : IDisposable
 
             KitBackend.Install();
             KitBackend.Instance.Attach(this);
+            MissCaches.Rearm();  // a miss remembered under an earlier backend (a test's own) asks the kit's tables now
             Capabilities = new HarnessCapabilities();
             KitBackend.Instance.Capabilities.Report(HarnessCapabilities.HarnessOwner, "tick", CapState.Available, CapReason.None,
                 "the harness steps the server world by hand", KitBackend.CapabilityOwner);
