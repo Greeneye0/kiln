@@ -36,7 +36,7 @@ public sealed partial class KilnHarness
     // type, and one reached outside a harness would stand for the whole process.
     private static void ResetGameTypeChecks()
     {
-        var game = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "Kiln.Game");
+        var game = KitAssemblies.Loaded("Kiln.Game");
         game?.GetType("Kiln.EcsSupport")?.GetMethod("Reset", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)?.Invoke(null, null);
     }
 }

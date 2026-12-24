@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.Loader;
 using TkSaves;
 using Xunit;
 
@@ -330,5 +333,24 @@ public sealed class WorldTests
         Assert.Equal(SavesReset.RuntimeFields.Length, m.Flags.Length);
         Assert.Equal("CloseWorld", m.CloseWorld.Name);
         Assert.Equal(typeof(bool), m.Closed.FieldType);
+    }
+
+    [Fact]
+    public void TheKitLooksForServicesInItsOwnLoadContext()
+    {
+        const string elsewhere = "OnlyInAnotherLoadContext";
+        var builder = new PersistedAssemblyBuilder(new AssemblyName(elsewhere), typeof(object).Assembly);
+        builder.DefineDynamicModule(elsewhere);
+        using var image = new MemoryStream();
+        builder.Save(image);
+        image.Position = 0;
+        var context = new AssemblyLoadContext(elsewhere, isCollectible: true);
+        try
+        {
+            Assert.Contains(context.LoadFromStream(image), AppDomain.CurrentDomain.GetAssemblies());
+            Assert.Null(KitAssemblies.Loaded(elsewhere));  // a scenario's own Kiln.Saves, or another build's Kiln.Game
+            Assert.Same(typeof(WorldData).Assembly, KitAssemblies.Loaded("Kiln.Saves"));
+        }
+        finally { context.Unload(); }
     }
 }

@@ -176,7 +176,7 @@ internal static unsafe class TypesFake
 
     private static bool Load()
     {
-        var game = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "Kiln.Game");
+        var game = KitAssemblies.Loaded("Kiln.Game");
         if (game is null)
         {
             try
