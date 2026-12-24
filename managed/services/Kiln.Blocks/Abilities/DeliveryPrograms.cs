@@ -429,7 +429,7 @@ internal sealed partial class EffectEmitter
                     }
                     else way = ForwardOf(place, "Line");
                     var reach = z.Across ? z.Length / 2 + half / 2 : z.Length;
-                    if (grounded is not null) reach = (z.Across ? z.Length / 2 : z.Length) + half + (z.MaxGroundOffset ?? ZoneBlock.DefaultGroundOffset);
+                    if (grounded is not null) reach = (z.Across ? z.Length / 2 : z.Length) + half + Math.Min(z.MaxGroundOffset ?? ZoneBlock.DefaultGroundOffset, ZoneLineTable.LongestReach);
                     InRange(place, reach, z.Affects, site, (who, next) =>
                         {
                             if (grounded is not { } on)

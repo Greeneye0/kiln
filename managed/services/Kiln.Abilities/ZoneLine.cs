@@ -42,6 +42,9 @@ internal sealed class ZoneLineTable
     internal const double Above = 0.25;
     /// <summary>The tested shortest and longest reach above and below the line, in metres (values outside warn in AbilityCompiler).</summary>
     internal const float MinReach = 0.5f, MaxReach = 32f;
+    /// <summary>The longest reach a voxel ray can look for (256 m less <see cref="Above"/>, and a metre to spare for the
+    /// ray's floats): a longer one is this, or its rays would all be refused and the line stay level.</summary>
+    internal const float LongestReach = 254.75f;
     /// <summary>Where the ground rises above the line, each climbing ray starts this many metres higher than the last...</summary>
     internal const double RungMetres = 1;
     /// <summary>...and a stretch climbs at most this many rungs (a reach longer than that makes its rungs longer).</summary>
@@ -50,6 +53,8 @@ internal sealed class ZoneLineTable
     /// <summary>A line's shape: <paramref name="Length"/> metres along its heading (or across it, centred), <paramref name="Count"/> stretches.</summary>
     internal readonly record struct Shape(float Length, float HalfWidth, float Reach, int Count, bool Across)
     {
+        internal float Reach { get; init; } = Math.Min(Reach, LongestReach);
+
         internal bool Valid => float.IsFinite(Length) && Length > 0 && float.IsFinite(HalfWidth) && HalfWidth > 0 &&
             float.IsFinite(Reach) && Reach > 0 && Count is >= 1 and <= MaxStretches;
 
