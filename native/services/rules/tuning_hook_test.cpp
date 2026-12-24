@@ -568,7 +568,19 @@ int main() {
         check(g_gf.core->dispatch_entry(damage_idx, &f, 0) == KILN_OK && asked == std::vector<int>({5}) &&
                   t_digger == 0 && t_digger_depth == 0 && t_digger_epoch == 0,
               "epoch mismatch in hk_damage_after discards stale t_digger without applying MINE_ANY");
+        // Extreme dig_damage up to FLT_MAX must stay finite (never overflow float32 to +Inf in d *= m).
         g_digger_arm_epoch.store(0, std::memory_order_release);
+        KilnRulesPlayer rmax = kDefault;
+        rmax.dig_damage = std::numeric_limits<float>::max();
+        store(g_players[7], &rmax);
+        t_digger = 7;
+        t_digger_epoch = 0;
+        f.rax = 0;
+        f.gpr[3] = 2;  // game returns damage = 30.0f
+        check(g_gf.core->dispatch_entry(damage_idx, &f, 0) == KILN_OK &&
+                  std::isfinite(damage_of(reinterpret_cast<const uint8_t*>(f.rax))) &&
+                  damage_of(reinterpret_cast<const uint8_t*>(f.rax)) > 30.0f,
+              "extreme dig_damage (FLT_MAX) scales terrain damage to a finite positive float, never +Inf");
         t_digger = 0;
         store(g_players[7], nullptr);
         inner.reset();

@@ -64,6 +64,22 @@ public sealed class GateRulesUnificationTests
         Isolated(nameof(GateRulesUnificationScenario.GateNoClipSurvivingDeathDoesNotSpamOrSkipLaterTerrainRestoration));
 
     [Fact]
+    public void GateNoClipSurvivingDeathDoesNotSpuriouslyTripTeleportOnRespawn() =>
+        Isolated(nameof(GateRulesUnificationScenario.GateNoClipSurvivingDeathDoesNotSpuriouslyTripTeleportOnRespawn));
+
+    [Fact]
+    public void ExtremeBuildAndDigMultipliersStayFiniteInNativePart() =>
+        Isolated(nameof(GateRulesUnificationScenario.ExtremeBuildAndDigMultipliersStayFiniteInNativePart));
+
+    [Fact]
+    public void SameTickEntityReplacementWipesStaleOldPlayersGateLayer() =>
+        Isolated(nameof(GateRulesUnificationScenario.SameTickEntityReplacementWipesStaleOldPlayersGateLayer));
+
+    [Fact]
+    public void ManagedOnlyNoClipDeathNoticedByLeavingStillLogsEnds() =>
+        Isolated(nameof(GateRulesUnificationScenario.ManagedOnlyNoClipDeathNoticedByLeavingStillLogsEnds));
+
+    [Fact]
     public void StructSizesMatchNativeKilnRulesInternalAbi()
     {
         unsafe
@@ -429,5 +445,99 @@ public static class GateRulesUnificationScenario
         track.Leaving(out _);
         Assert.True(track.Restoring);
         Assert.Equal(1, w.TeleportCalls);
+    }
+
+    public static void GateNoClipSurvivingDeathDoesNotSpuriouslyTripTeleportOnRespawn()
+    {
+        var w = new FakeNoClipWorld { Teleports = 7 };
+        var track = new NoClipTrack(w);
+        track.Entering();
+        w.Dead = true;
+        Assert.Equal(NoClipEnd.Death, track.Step().Trip);
+        track.ClearTrip();
+
+        // Respawn in Enshrouded teleports the body to the Flame Altar, bumping TeleportCount.
+        // Surviving death under an external Gate rule must resync Teleports on respawn instead of firing a spurious Teleport trip.
+        w.Dead = false;
+        w.Teleports = 8;
+        w.Position = new(500, 60, 500);
+        Assert.Null(track.Step().Trip);
+        Assert.Equal(new WorldPosition(500, 60, 500), track.LastFree);
+
+        // A real teleport AFTER respawn still trips as usual.
+        w.Teleports = 9;
+        w.Position = new(900, 60, 900);
+        Assert.Equal(NoClipEnd.Teleport, track.Step().Trip);
+    }
+
+    public static void ExtremeBuildAndDigMultipliersStayFiniteInNativePart()
+    {
+        var limits = RulesLimits.Default with { MaxDigDamage = double.MaxValue };
+        var huge = new PlayerRules { BuildCost = 1e200, BuildRefund = 1e200, DigDamage = 1e200 };
+        var eff = RulesMath.Combine(new EntityId(7), [(null, huge), (null, huge)], limits);
+        var native = eff.Native;
+        Assert.True(float.IsFinite(native.BuildCost) && native.BuildCost == float.MaxValue);
+        Assert.True(float.IsFinite(native.BuildRefund) && native.BuildRefund == float.MaxValue);
+        Assert.True(float.IsFinite(native.DigDamage) && native.DigDamage == float.MaxValue);
+    }
+
+    public static void SameTickEntityReplacementWipesStaleOldPlayersGateLayer()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        var birch = kiln.Players.Join("Birch");
+        kiln.Step();
+        var bridge = new FakeBridge();
+        RulesRuntime.ExternalBridgeOverride = bridge;
+
+        WithAllHooks(() =>
+        {
+            kiln.Run(() => RulesRuntime.StartExternalWatch());
+            // Ada (handle 9999) held Gate FlyAnywhere on this entity id.
+            bridge.SetGateBool(birch.Entity.Value, RulesNative.FlyAnywhere, true);
+            kiln.Step();
+            Assert.True(kiln.Run(() => rulesapi::Kiln.Rules.Of(birch.Entity).FlyAnywhere));
+
+            // Simulate Ada leaving and Birch taking the same entity id before kiln-players detached Ada's Gate layer
+            // (e.g., kiln.characters lagged): Ada's Gate layer is STILL sitting on the entity!
+            var byEntity = (System.Collections.IDictionary)typeof(RulesRuntime)
+                .GetField("PlayersByEntity", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+            var oldState = byEntity[birch.Entity]!;
+            oldState.GetType().GetField("Handle")!.SetValue(oldState, 9999u);
+
+            kiln.Step();
+            var eff = kiln.Run(() => rulesapi::Kiln.Rules.Of(birch.Entity));
+            // Birch must NEVER inherit Ada's FlyAnywhere!
+            Assert.False(eff.FlyAnywhere);
+        });
+    }
+
+    public static void ManagedOnlyNoClipDeathNoticedByLeavingStillLogsEnds()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        File.WriteAllText(Path.Combine(kiln.ConfigDirectory, "rules.json"), """{ "allowNoClip": true }""");
+        var ada = kiln.Players.Join("Ada");
+        kiln.Step();
+        var ended = new List<PlayerNoClipEndedEvent>();
+        Events.On<PlayerNoClipEndedEvent>(e => ended.Add(e));
+
+        WithAllHooks(() =>
+        {
+            kiln.Run(() => RulesRuntime.TrackCharacter(ada.Entity, true));
+            var set = kiln.Run(() => rulesapi::Kiln.Rules.Apply(ada.Entity, new PlayerRules { NoClip = true }));
+            kiln.Step();
+            Assert.True(kiln.Run(() => rulesapi::Kiln.Rules.Of(ada.Entity).NoClip));
+
+            // Player dies and the managed rule set ends on the same step before NoClipStep runs:
+            // NoClipTrack.Leaving() notices death first and calls SpendNoClip (spentAny == false since set is already disposed).
+            // Under managed rules only, 33.30 still logs "NoClip ends (Death)" and fires PlayerNoClipEndedEvent(Death, null).
+            kiln.Combat.SetHealth(ada.Entity, 0, 100);
+            kiln.Run(() => set.Dispose());
+            Assert.NotEmpty(kiln.FindLogs("NoClip ends (Death)"));
+            var ev = Assert.Single(ended);
+            Assert.Equal(NoClipEnd.Death, ev.Reason);
+            Assert.Null(ev.RestoredTo);
+        });
     }
 }

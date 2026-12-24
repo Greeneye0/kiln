@@ -69,6 +69,7 @@ struct Game {
     std::vector<Grant> grants;  // the game's own grants of the next step (its queue, before kiln.knowledge's requests)
     uint64_t next = 1, step = 1;
     int submits = 0, rules_sets = 0;
+    int entity_of_calls = 0, rules_get_layer_calls = 0;
     int reads = 0;  // of the lists: nodes, knowledge, one entry
     uint32_t level_cap = 1000;  // the game's player level cap (SET_LEVEL keeps the level within it)
     uint32_t refuse_node = 0;  // an unlock the game refuses
@@ -103,6 +104,7 @@ struct Game {
         gp::Backend b;
         b.user = this;
         b.entity_of = [](void* u, uint64_t a, uint64_t bb) -> KilnEntity {
+            ++of(u)->entity_of_calls;
             for (auto& [e, p] : of(u)->players)
                 if (p.a == a && p.b == bb) return e;
             return 0;
@@ -234,6 +236,7 @@ struct Game {
             return KILN_OK;
         };
         b.rules_get_gate_layer = [](void* u, KilnEntity e, KilnRulesGateLayer* out) -> KilnResult {
+            ++of(u)->rules_get_layer_calls;
             *out = of(u)->rules_store.get_gate_layer(e);
             return KILN_OK;
         };

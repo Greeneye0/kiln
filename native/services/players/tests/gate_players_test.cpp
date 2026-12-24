@@ -1716,6 +1716,207 @@ void test_rules_review_regressions() {
     }
 }
 
+void test_review2_rules_regressions() {
+    auto ref = [](const char* f) { return std::string("playerState[") + kText1 + "]." + f; };
+
+    // R2-1: ADD and MUL on playerState.rules.{buildCost,buildRefund,digDamage} must apply (not be refused as SET_ONLY)
+    // and resolve() must not leak KILN_GATE_FIELD_SAVE_HOLDS_ONLY.
+    {
+        Fixture f;
+        const KilnOwner m = f.mod("m");
+        for (const char* name : {"rules.buildCost", "rules.buildRefund", "rules.digDamage"})
+            f.g->set_mapping(gp::field(name), KILN_REGISTRY_MAPPED, ks(""));
+        KilnGateField rf{};
+        rf.size = sizeof rf;
+        const std::string cr = ref("rules.buildCost");
+        check(f.g->resolve(ks(cr), &rf, nullptr) == KILN_OK &&
+                  !(rf.flags & (KILN_GATE_FIELD_SET_ONLY | KILN_GATE_FIELD_SAVE_HOLDS_ONLY)),
+              "R2-1: resolve(rules.buildCost) hides private flag bits");
+
+        KilnGateWrite wa = wr(0, KilnGateKey{}, vf(0.5), KILN_GATE_OP_ADD);
+        wa.ref = ks(cr);
+        uint64_t ta = 0;
+        check(f.g->write(m, &wa, &ta) == KILN_OK, "R2-1: ADD on rules.buildCost queues");
+        f.turn();
+        check(f.out(ta).outcome == KILN_GATE_APPLIED && f.game.rules_store.get_effective(1, f.game.rules_hooks).build_cost == 1.5f,
+              "R2-1: ADD +0.5 on rules.buildCost applies -> 1.5 (" + why_of(f, ta) + ")");
+
+        const std::string dr = ref("rules.digDamage");
+        KilnGateWrite wm = wr(0, KilnGateKey{}, vf(4.0), KILN_GATE_OP_MUL);
+        wm.ref = ks(dr);
+        uint64_t tm = 0;
+        check(f.g->write(m, &wm, &tm) == KILN_OK, "R2-1: MUL on rules.digDamage queues");
+        f.turn();
+        check(f.out(tm).outcome == KILN_GATE_APPLIED && f.game.rules_store.get_effective(1, f.game.rules_hooks).dig_damage == 4.0f,
+              "R2-1: MUL *4 on rules.digDamage applies -> 4.0 (" + why_of(f, tm) + ")");
+    }
+
+    // R2-2a: ONCE 0.4 + Hold Max 0.5 -> revoke ONCE -> Hold Max 0.5 stays, and Rules.Apply(0.2) must shine through!
+    {
+        Fixture f;
+        const KilnOwner a = f.mod("a"), b = f.mod("b");
+        f.g->set_mapping(gp::field("rules.buildCost"), KILN_REGISTRY_MAPPED, ks(""));
+        const std::string cr = ref("rules.buildCost");
+        f.put(a, cr, vf(0.4));
+        f.turn();
+        KilnGateHold hmax = hd(0, KilnGateKey{}, KILN_GATE_MAX, KilnContentValue{}, vf(0.5));
+        hmax.ref = ks(cr);
+        KilnHandle hh = 0;
+        f.g->hold(b, &hmax, &hh, nullptr);
+        f.turn();
+        f.core.revoke(a);
+        f.turn();
+        f.turn();
+        check(f.game.rules_store.get_effective(1, f.game.rules_hooks).build_cost == 0.5f,
+              "R2-2a: revoking ONCE 0.4 under Max 0.5 lands at 0.5");
+
+        KilnRulesPlayer managed = kiln_rules_store::kDefault;
+        managed.build_cost = 0.2f;
+        f.game.rules_store.set_managed(1, &managed, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.turn();
+        check(f.game.rules_store.get_effective(1, f.game.rules_hooks).build_cost == 0.2f,
+              "R2-2a: Rules.Apply(0.2) shines through Max 0.5 after ONCE mod revoked (got " + f.json_of(cr) + ")");
+    }
+
+    // R2-2b: ONCE 0.4 + Hold Pin 1.0 (matches default) -> revoke ONCE -> release Pin 1.0 -> zero Gate layer must remain!
+    {
+        Fixture f;
+        const KilnOwner a = f.mod("a"), b = f.mod("b");
+        f.g->set_mapping(gp::field("rules.buildCost"), KILN_REGISTRY_MAPPED, ks(""));
+        const std::string cr = ref("rules.buildCost");
+        f.put(a, cr, vf(0.4));
+        f.turn();
+        KilnGateHold hpin = hd(0, KilnGateKey{}, KILN_GATE_PIN, vf(1.0));
+        hpin.ref = ks(cr);
+        KilnHandle hh = 0;
+        f.g->hold(b, &hpin, &hh, nullptr);
+        f.turn();
+        f.core.revoke(a);
+        f.turn();
+        f.turn();
+        f.g->release(b, hh, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check(f.game.rules_store.get_gate_layer(1).present_mask == 0,
+              "R2-2b: no zombie Gate layer remains after ONCE revoked under Pin 1.0 and Pin released");
+        KilnRulesPlayer managed = kiln_rules_store::kDefault;
+        managed.build_cost = 0.25f;
+        f.game.rules_store.set_managed(1, &managed, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.turn();
+        check(f.game.rules_store.get_effective(1, f.game.rules_hooks).build_cost == 0.25f,
+              "R2-2b: future Rules.Apply(0.25) is not blocked by zombie 1.0 layer (got " + f.json_of(cr) + ")");
+    }
+
+    // R2-2c: Two ONCE mods (a=0.5, b=0.25) + Rules.Apply(0.5) -> revoke b -> end Rules.Apply(0.5): mod a's ONCE 0.5 must survive!
+    {
+        Fixture f;
+        const KilnOwner a = f.mod("a"), b = f.mod("b");
+        f.g->set_mapping(gp::field("rules.buildCost"), KILN_REGISTRY_MAPPED, ks(""));
+        const std::string cr = ref("rules.buildCost");
+        f.put(a, cr, vf(0.5));
+        f.turn();
+        f.put(b, cr, vf(0.25));
+        f.turn();
+        KilnRulesPlayer managed = kiln_rules_store::kDefault;
+        managed.build_cost = 0.5f;
+        f.game.rules_store.set_managed(1, &managed, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.turn();
+        f.core.revoke(b);
+        f.turn();
+        f.turn();
+        check(f.game.rules_store.get_effective(1, f.game.rules_hooks).build_cost == 0.5f,
+              "R2-2c: revoking mod b reverts to mod a's 0.5");
+        f.game.rules_store.set_managed(1, nullptr, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.turn();
+        check(f.game.rules_store.get_effective(1, f.game.rules_hooks).build_cost == 0.5f,
+              "R2-2c: ending matching Rules.Apply(0.5) does not wipe surviving mod a ONCE 0.5 (got " + f.json_of(cr) + ")");
+        f.core.revoke(a);
+        f.turn();
+        f.turn();
+        check(f.game.rules_store.get_effective(1, f.game.rules_hooks).build_cost == 1.0f,
+              "R2-2c: revoking mod a finally restores default 1.0 (got " + f.json_of(cr) + ")");
+    }
+
+    // R2-2d: playerState.attributes.stamina (truncating int-backed float) under Hold Max 12.7 + ONCE 5.0 ->
+    // revoking ONCE and releasing Hold must revert to base 15.0 (not clobber c.unheld to 12.0!).
+    {
+        Fixture f;
+        const KilnOwner a = f.mod("a"), b = f.mod("b");
+        f.cr.ents[1].stamina = 15.0;
+        const std::string sr = ref("attributes.stamina");
+        KilnGateHold hmax = hd(0, KilnGateKey{}, KILN_GATE_MAX, KilnContentValue{}, vf(12.7));
+        hmax.ref = ks(sr);
+        KilnHandle hh = 0;
+        f.g->hold(b, &hmax, &hh, nullptr);
+        f.turn();
+        f.put(a, sr, vf(5.0));
+        f.turn();
+        check(f.cr.ents[1].stamina == 5.0, "R2-2d: stamina ONCE 5.0 applied under Max 12.7");
+        f.core.revoke(a);
+        f.turn();
+        f.turn();
+        check(f.cr.ents[1].stamina == 12.0, "R2-2d: revoking ONCE lands at truncated 12.0");
+        f.g->release(b, hh, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check(f.cr.ents[1].stamina == 15.0,
+              "R2-2d: releasing Max 12.7 on playerState.attributes.stamina reverts to 15.0 (got " +
+                  std::to_string(f.cr.ents[1].stamina) + ")");
+    }
+
+    // R2-5a: Gate::restore refuses earlier-1.0 saved ONCE record on mapped playerState.rules.buildCost (no silent drop).
+    {
+        Fixture f;
+        f.g->set_mapping(gp::field("rules.buildCost"), KILN_REGISTRY_MAPPED, ks(""));
+        kiln::gate::Record r{};
+        r.world_kind = KILN_WORLD_SERVER;
+        r.field = gp::field("rules.buildCost");
+        r.registry = "playerState";
+        r.field_name = "rules.buildCost";
+        r.mod = "m";
+        r.hold = false;
+        r.base = vf(1.0);
+        r.last = vf(0.5);
+        r.key = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_CHARACTER, f.game.players[1].a, f.game.players[1].b};
+        std::string why;
+        check(f.g->restore(r, &why) == KILN_ERR_UNAVAILABLE && has(why, "gate:session_only"),
+              "R2-5a: Gate::restore refuses saved ONCE on mapped rules.buildCost (" + why + ")");
+    }
+
+    // R2-3: With 20 players carrying Gate rules, steady-state sync_char_rules() must not poll rules_get_gate_layer
+    // or scan entity_of per player on every idle step when neither roster nor external_revision changed.
+    {
+        Fixture f;
+        const KilnOwner m = f.mod("m");
+        f.g->set_mapping(gp::field("rules.flyAnywhere"), KILN_REGISTRY_MAPPED, ks(""));
+        for (uint32_t i = 2; i <= 20; ++i) {
+            uint8_t id[16]{};
+            for (int k = 0; k < 16; ++k) id[k] = static_cast<uint8_t>(k + i * 7);
+            Player p{};
+            gp::words_of(id, &p.a, &p.b);
+            p.account = 0x0110000100000000ull + i;
+            p.stamp = es::player(i, i);
+            p.rules.size = sizeof(KilnRulesPlayer);
+            p.rules.build_cost = p.rules.build_refund = p.rules.dig_damage = 1.0f;
+            f.game.players[i] = p;
+        }
+        for (uint32_t i = 1; i <= 20; ++i) {
+            const Player& p = f.game.players[i];
+            const std::string r = "playerState[" + gp::format_char(p.a, p.b, p.account) + "].rules.flyAnywhere";
+            f.put(m, r, vb(true));
+        }
+        f.turn();
+        gp::pump();
+        const int layer0 = f.game.rules_get_layer_calls;
+        const int ent0 = f.game.entity_of_calls;
+        for (int s = 0; s < 10; ++s) gp::pump();
+        check(f.game.rules_get_layer_calls == layer0,
+              "R2-3: 10 idle pumps with 20 players do 0 redundant rules_get_gate_layer calls (got " +
+                  std::to_string(f.game.rules_get_layer_calls - layer0) + ")");
+        check(f.game.entity_of_calls == ent0,
+              "R2-3: 10 idle pumps with 20 players use batch live_chars instead of per-character entity_of (got " +
+                  std::to_string(f.game.entity_of_calls - ent0) + ")");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -1731,6 +1932,7 @@ int main() {
     test_rules_restart_persistent_hold();
     test_rules_once_return_to_below();
     test_rules_review_regressions();
+    test_review2_rules_regressions();
     test_claim();
     test_creature_values_like_creature_state();
     test_claim_generation();
