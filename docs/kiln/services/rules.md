@@ -1728,7 +1728,9 @@ when it executes. Requests remain bounded to one stack, the existing give gate, 
 
 ## The Gate (since 0.2.0-dev.32)
 
-A player's rules are the Gate's `playerState[c:..].rules.*` (pin holds, step cadence). Set a player's rules with `Rules.Apply`
-(direct Gate writes to the unproven `playerState[c:..].rules.*` fields stay refused in 1.0 because they bypass `Rules.Of(player)`
-and `Rules.Policy`). `set` keeps its behaviour and tells the Gate each rule it changed under kiln.rules' own owner; the new
-`set_by(owner, ...)` tells it under the caller's.
+A player's rules are the Gate's `playerState[c:..].rules.*` (pin holds on switches, pin/min/max holds on the three
+multipliers, step cadence). Gate writes and holds compose in the same layered store in `kiln-rules.dll` as `Rules.Apply`
+and native `kiln.rules` (`set` / `set_by`), under server policy (`rules.json`) and installed native hooks, and sync to
+`Rules.Of(player)` and joined clients (see "One truth with the Gate and native mods" above). Persistent Gate holds save
+with the world by character; one-off writes and `Rules.Apply` sets stay session-only. `set` keeps its behaviour and tells
+the Gate each rule it changed under kiln.rules' own owner; `set_by(owner, ...)` tells it under the caller's.

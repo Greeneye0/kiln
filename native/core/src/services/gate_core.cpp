@@ -4007,23 +4007,24 @@ struct Gate::Impl {
                        (row.kind == kRowClosed && row.removal == KILN_GATE_REMOVAL_KEEP);
             });
             const bool clear_layer = (b.flags & KILN_GATE_FIELD_LIVE_REVERT) != 0 && !has_other_once;
-            if (c.held_made && c.has_unheld && !same(c.unheld, cur)) {
+            if ((c.held_made && c.has_unheld && !same(c.unheld, cur)) || clear_layer) {
                 KilnGateBindWrite bw{};
                 bw.bind = KILN_GATE_BIND_REVERT;
                 if (clear_layer) bw.flags |= KILN_GATE_BIND_F_CLEAR_LAYER;
-                bw.value = c.unheld, bw.hi = c.unheld;
+                const Value want = c.has_unheld ? c.unheld : cur;
+                bw.value = want, bw.hi = want;
                 KilnGateResult r{};
                 bwrite(W, b, c.gkey, bw, &r, cur);
                 outcome = r.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted";
                 if (r.outcome != KILN_GATE_REFUSED) {
-                    const Value k = kept(r, c.unheld);
+                    const Value k = kept(r, want);
                     std::lock_guard l(W.tmx);
                     if (clear_layer) {
                         c.has_kept = false;
                         c.unheld = k;
-                    } else if (!same(k, c.unheld)) {
+                    } else if (!same(k, want)) {
                         for (OwnerRow& row : c.rows)
-                            if (row.kind == KILN_GATE_ONCE && same(row.after, c.unheld)) row.after = k;
+                            if (row.kind == KILN_GATE_ONCE && same(row.after, want)) row.after = k;
                         c.unheld = k;
                     }
                     c.left = k, c.last = k, c.held_made = false;
