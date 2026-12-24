@@ -1442,6 +1442,47 @@ void test_rules_restart_persistent_hold() {
     }
 }
 
+// A ONCE write that returns a rule to the value below Gate (e.g. Gate.Write(true) then Gate.Write(false) on default)
+// clears the Gate override so a later managed Rules.Apply (such as Creative) is not blocked, and unloading the mod
+// afterwards cleanly succeeds without touching managed rules.
+void test_rules_once_return_to_below() {
+    Fixture f;
+    const KilnOwner m = f.mod("m");
+    for (const char* name : {"rules.flyAnywhere", "rules.buildCost"})
+        f.g->set_mapping(gp::field(name), KILN_REGISTRY_MAPPED, ks(""));
+
+    const uint64_t t1 = f.put(m, ref("rules.flyAnywhere"), vb(true));
+    const uint64_t c1 = f.put(m, ref("rules.buildCost"), vf(0.5));
+    f.turn();
+    check(f.out(t1).outcome == KILN_GATE_APPLIED && f.out(c1).outcome == KILN_GATE_APPLIED &&
+              f.json_of(ref("rules.flyAnywhere")) == "true" && f.json_of(ref("rules.buildCost")) == "0.5",
+          "once return: initial ONCE writes applied");
+
+    const uint64_t t2 = f.put(m, ref("rules.flyAnywhere"), vb(false));
+    const uint64_t c2 = f.put(m, ref("rules.buildCost"), vf(1.0));
+    f.turn();
+    check(f.out(t2).outcome == KILN_GATE_APPLIED && f.out(c2).outcome == KILN_GATE_APPLIED &&
+              f.json_of(ref("rules.flyAnywhere")) == "false" && f.json_of(ref("rules.buildCost")) == "1",
+          "once return: writing back to default applied");
+
+    // Later managed Rules.Apply must now take effect unobstructed.
+    KilnRulesPlayer managed = kiln_rules_store::kDefault;
+    managed.flags = KILN_RULES_FLY_ANYWHERE;
+    managed.build_cost = 0.25f;
+    f.game.rules_store.set_managed(1, &managed, 0, f.game.rules_hooks);
+    const KilnRulesPlayer eff = f.game.rules_store.get_effective(1, f.game.rules_hooks);
+    check((eff.flags & KILN_RULES_FLY_ANYWHERE) != 0 && eff.build_cost == 0.25f &&
+              f.json_of(ref("rules.flyAnywhere")) == "true" && f.json_of(ref("rules.buildCost")) == "0.25",
+          "once return: later managed Rules.Apply shines through unobstructed");
+
+    // Revoking m must leave managed Rules.Apply untouched.
+    f.core.revoke(m);
+    f.turn();
+    const KilnRulesPlayer after = f.game.rules_store.get_effective(1, f.game.rules_hooks);
+    check((after.flags & KILN_RULES_FLY_ANYWHERE) != 0 && after.build_cost == 0.25f,
+          "once return: revoking mod after writing back to default leaves managed Rules.Apply untouched");
+}
+
 }  // namespace
 
 int main() {
@@ -1455,6 +1496,7 @@ int main() {
     test_rules_policy_and_hooks();
     test_rules_relog_and_entity_reuse();
     test_rules_restart_persistent_hold();
+    test_rules_once_return_to_below();
     test_claim();
     test_creature_values_like_creature_state();
     test_claim_generation();
