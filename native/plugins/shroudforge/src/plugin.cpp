@@ -1749,14 +1749,16 @@ void KILN_CALL on_ready(void*) {
                 if (snap.stage == "mod" && snap.total > 0) {
                     b->saw_mod = true;
                     const std::string canonical = pass_progress::format_line(snap);
+                    if (b->api && b->has_v2) {
+                        // Canonical English into progress.json on BOTH client and dedicated server (task == 0).
+                        // Report before update() so v2 claims the step's canonical detail and localized window text
+                        // from update() never races into progress.json.
+                        b->api->step(KilnStr{"early-plugins", 13}, KilnStr{"", 0},
+                                     KilnStr{canonical.data(), canonical.size()}, 0, 0);
+                    }
                     if (b->api && b->task) {
                         const std::string localized = pass_progress::format_window_line(b->langid, snap);
                         b->api->update(b->task, KilnStr{localized.data(), localized.size()}, snap.current, snap.total);
-                    }
-                    if (b->api && b->has_v2) {
-                        // Canonical English into progress.json on BOTH client and dedicated server (task == 0).
-                        b->api->step(KilnStr{"early-plugins", 13}, KilnStr{"", 0},
-                                     KilnStr{canonical.data(), canonical.size()}, 0, 0);
                     }
                     if (snap.current != b->last_logged_cur || snap.total != b->last_logged_total ||
                         snap.mod_id != b->last_logged_id) {
@@ -1767,13 +1769,13 @@ void KILN_CALL on_ready(void*) {
                     }
                 } else if (snap.stage == "commit" && b->saw_mod) {
                     const std::string canonical = pass_progress::format_line(snap);
-                    if (b->api && b->task) {
-                        const std::string localized = pass_progress::format_window_line(b->langid, snap);
-                        b->api->update(b->task, KilnStr{localized.data(), localized.size()}, 1, 1);
-                    }
                     if (b->api && b->has_v2) {
                         b->api->step(KilnStr{"early-plugins", 13}, KilnStr{"", 0},
                                      KilnStr{canonical.data(), canonical.size()}, 0, 0);
+                    }
+                    if (b->api && b->task) {
+                        const std::string localized = pass_progress::format_window_line(b->langid, snap);
+                        b->api->update(b->task, KilnStr{localized.data(), localized.size()}, 1, 1);
                     }
                 }
             };

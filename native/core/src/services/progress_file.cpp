@@ -132,7 +132,7 @@ KilnResult KILN_CALL api_step(KilnStr id, KilnStr label, KilnStr detail, uint64_
     auto* w = writer();
     if (!w) return KILN_ERR_UNAVAILABLE;
     try {
-        switch (w->step(sv(id), sv(label), sv(detail), done, total)) {
+        switch (w->step(sv(id), sv(label), sv(detail), done, total, /*claim_detail=*/true)) {
             case progress_file::Result::ok: return KILN_OK;
             case progress_file::Result::refused: return KILN_ERR_INVALID_ARGUMENT;
             default: return KILN_ERR_UNAVAILABLE;
