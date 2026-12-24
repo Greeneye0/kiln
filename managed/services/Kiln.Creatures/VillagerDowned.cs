@@ -33,7 +33,7 @@ public sealed record VillagerDownedPolicy
 
     /// <summary>His health when he gets up, as a share of his maximum (greater than 0; tested up to 1; 1 health at the least,
     /// and the game caps recovery at maximum health).</summary>
-    public double RecoverHealth { get; init; } = 0.25;
+    public double RecoverHealth { get; init; } = 0.25; // kiln-game-value: not a game value: Kiln's default villager recovery share
 
     /// <summary>What he does once he is up.</summary>
     public VillagerDownedOutcome Then { get; init; } = VillagerDownedOutcome.GoHome;

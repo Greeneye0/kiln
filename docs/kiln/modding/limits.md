@@ -144,7 +144,7 @@ behave unchanged.
 | Active rides (`RideSeats`) | Up to 256 concurrent rides | Warns once; the table grows | [Ride seats](../services/ride-seats.md) |
 | Flight lead hints (`FlightLead`) | `Bank`/`Nose`/`Turn` 0–90°, `MostBank` 0–180°, `MostClimb`/`MostDive` 0–90°, `ViewForFullBank` 0.1–180°, `Answer` 0–5 s, `Ease` 0.1–10 s, `Pivot` ±100 m | Warns once (server and client) and runs as asked; `Ease < 0.1 s` still counts as `0.1 s` and warns. Non-finite, negative, `ViewForFullBank <= 0` and `|Pivot| >= 2^31` stay refused | [Ride seats](../services/ride-seats.md#leaning-at-once-on-the-riders-screen) |
 | Attachment & seat offsets (`AttachmentOffset`, rider view) | Within ±1,000,000 m per axis | Warns once; accepted up to ±2^31 m (the game's `i32` world coordinate range) | [Attachments](../services/attachments.md) |
-| Attachment links and watches | Up to 256 links, 64 watches | Warns once; the tables grow | [Attachments](../services/attachments.md) |
+| Attachment links and watches | Up to 1,024 links, 256 watches | Warns once; the tables grow | [Attachments](../services/attachments.md) |
 | Control lease wait (`CreatureControl.WaitActive`) | 0.01–10 s | Warns once; waits as asked | [Creature control](../services/creature-control.md) |
 | Ground and flight turn pivot (`Pivot`) | Within ±16 m per axis | Warns once; runs with the requested pivot | [Creature control](../services/creature-control.md#turn-about-the-hind-legs-since-020-dev3328) |
 | Flight capsule body (`FlightBody`) | Ends within ±16 m, radius 0.05–8 m | Warns once; runs with the requested shape | [Creature control](../services/creature-control.md#what-a-flying-creature-collides-with) |

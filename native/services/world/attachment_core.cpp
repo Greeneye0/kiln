@@ -14,9 +14,9 @@ namespace {
 constexpr size_t kTestedLinks = 1024;
 constexpr size_t kTestedWatches = 256;
 constexpr unsigned kAttempts = 8;
-constexpr uint32_t kWarnFarOffset = 0;
-constexpr uint32_t kWarnManyLinks = 1;
-constexpr uint32_t kWarnManyWatches = 2;
+constexpr uint32_t kWarnFarOffset = 0;   // kiln-game-value: not a game value: Kiln's own warning key
+constexpr uint32_t kWarnManyLinks = 1;   // kiln-game-value: not a game value: Kiln's own warning key
+constexpr uint32_t kWarnManyWatches = 2; // kiln-game-value: not a game value: Kiln's own warning key
 // The game's return home teleports about a second after it began.
 constexpr uint32_t kReturnClocks = 120;
 

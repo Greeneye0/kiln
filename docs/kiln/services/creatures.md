@@ -110,7 +110,7 @@ Since 0.2.0-dev.32.16, `Faction` keeps its public Kiln numbers, but reads and wr
 | `Home` / `Command.MoveTo` | `DynamicEnemy01BehaviorState.homeZonePosition` | roaming and return-home use it |
 
 The C table has the same as `set(owner, entity, KILN_CF_*, index, value)` / `get` / `reset`; owner 0 writes without a
-layer (nobody reverts it). Values outside the tested ranges for scale, speed, damage, XP and resistance warn once and
+layer (nobody reverts it). Values outside the tested ranges for scale, speed, damage and resistance warn once and
 write as asked ([limits](../modding/limits.md#known-to-work-and-above-it)); queued creature and NPC commands past 256
 warn once and grow, while fixed worker-to-tick AI/rule queues log once with the dropped count if saturated.
 
