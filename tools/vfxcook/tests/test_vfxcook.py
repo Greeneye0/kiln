@@ -717,6 +717,12 @@ class Mistakes(Base):
                        "light.flicker", "particles", "4096x4"):
             self.assertIn(needle, warns)
 
+    def test_rate_and_size_warn_once_each(self):
+        c = cook(Mod(self.tmp / "once", "m", {"big": {"particles": [{"rate": 5000, "duration": 1, "size": 100}]}}), tmp=self.tmp / "once")
+        self.assertEqual(c.report["errors"], [])
+        self.assertEqual(len([w for w in c.report["warnings"] if "particles[0].rate" in w]), 1, c.report["warnings"])
+        self.assertEqual(len([w for w in c.report["warnings"] if "particles[0].size" in w]), 1, c.report["warnings"])
+
     def test_named_fields(self):
         cases = [
             ({"particles": [{"burst": -1}]}, "particles[0].burst"),

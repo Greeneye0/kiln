@@ -155,7 +155,7 @@
         },
         {
           "what": "the VfxResource names a RenderDecal Kiln built from the mod's images through a decal patch point (VfxDecalPatchPoint at 0x44)",
-          "at": "native/services/vfx/cook/build.cpp:516"
+          "at": "native/services/vfx/cook/build.cpp:521"
         }
       ],
       "api": [
@@ -264,7 +264,7 @@
         },
         {
           "what": "the VfxResource names the model through a `models` patch point (VfxModelPatchPoint at 0x3c), the game's own model-particle route; never a null GUID",
-          "at": "native/services/vfx/cook/build.cpp:503-512"
+          "at": "native/services/vfx/cook/build.cpp:508-517"
         }
       ],
       "api": [

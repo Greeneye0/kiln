@@ -432,7 +432,7 @@ KilnResult KILN_CALL model_bounds(uint32_t item_id, KilnStr template_name, KilnV
         ref.kind = KILN_MODEL_REF_PROP;
         std::memcpy(ref.key, template_name.ptr, template_name.len);
     }
-    if (!g_api || !g_api->on_tick_thread || !g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (mods_world(g_api) == KILN_WORLD_KINDS) return KILN_ERR_WRONG_THREAD;
     KilnModelDescriptor model{};
     model.size = sizeof model;
     const auto rc = t_resolve(&ref, &model);
@@ -446,6 +446,13 @@ KilnResult KILN_CALL model_bounds(uint32_t item_id, KilnStr template_name, KilnV
     std::memcpy(out->local_min, model.local_min, sizeof out->local_min);
     std::memcpy(out->local_max, model.local_max, sizeof out->local_max);
     return KILN_OK;
+}
+
+uint32_t mods_world(const KilnApi* api) {
+    if (!api) return KILN_WORLD_KINDS;
+    if (api->server_world && api->server_world())
+        return api->on_tick_thread && api->on_tick_thread() ? KILN_WORLD_SERVER : KILN_WORLD_KINDS;
+    return api->on_world_thread && api->on_world_thread(KILN_WORLD_CLIENT) ? KILN_WORLD_CLIENT : KILN_WORLD_KINDS;
 }
 
 KilnResult resolve(const KilnModelRef* ref, KilnModelDescriptor* out) {

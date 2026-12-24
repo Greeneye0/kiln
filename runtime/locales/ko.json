@@ -1071,8 +1071,8 @@
   },
   "keyspage": {
     "title": "키 지정",
-    "search": "모드 및 라벨 검색",
-    "no_match": "검색과 일치하는 모드가 없습니다.",
+    "search": "모드 및 동작 검색",
+    "no_match": "검색과 일치하는 모드나 동작이 없습니다.",
     "caption": "동작 지정",
     "kiln": "Kiln",
     "menu": "Kiln 메뉴 열기",

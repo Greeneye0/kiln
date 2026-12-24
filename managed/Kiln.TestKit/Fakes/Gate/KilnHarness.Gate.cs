@@ -45,7 +45,7 @@ public sealed class HarnessGate
     public void Set<T>(GateField<T> field, GateKey key, T value)
     {
         ArgumentNullException.ThrowIfNull(field);
-        _fake.Set(field.ToString(), key, GateValues.To(value));
+        _fake.Set(field.ToString(), key, GateValues.To(value, GateFieldSchema.IsUnsignedInt32(field.Registry, field.Name)));
     }
 
     /// <summary>The field's value for <paramref name="key"/> (after the writes and holds of the steps so far); null when the test

@@ -149,7 +149,8 @@ public static unsafe class Gate
             reference = field.RefOf(key);  // native admission must see this member even when resolution fails
         }
         var json = value is string s ? s : null;
-        var v = json == null ? GateValues.To(value) : default;
+        var unsignedInt32 = op == GateOp.Set && GateFieldSchema.IsUnsignedInt32(field.Registry, field.Name);
+        var v = json == null ? GateValues.To(value, unsignedInt32) : default;
         var args = new GateWriteArgs(GateNative.Once, handle, (uint)op, reference, binary, v, json, (uint)removal, 0, txn, source ?? field.ToString());
         return Queue(owner, args);
     }
@@ -206,31 +207,51 @@ public static unsafe class Gate
         GateRemoval removal, GateCadence cadence)
     {
         ArgumentNullException.ThrowIfNull(field);
-        // what was asked stays readable from the hold, whatever becomes of it (a text field is not held: it has no value)
+        // what was asked stays readable from the hold, whatever becomes of it (a non-enum text field is not held: it has no value)
+        var unsignedInt32 = GateFieldSchema.IsUnsignedInt32(field.Registry, field.Name);
+        var enumValues = typeof(T) == typeof(string) ? GateFieldSchema.EnumValues(field.Registry, field.Name) : null;
         var number = typeof(T) != typeof(string);
-        GateHold Made(ulong handle, ulong ticket, string? reason, ulong maker = 0) => new(handle, ticket, reason, maker)
+        GateHold Made(ulong handle, ulong ticket, string? reason, ulong maker = 0, GateNative.Value loVal = default, GateNative.Value hiVal = default) => new(handle, ticket, reason, maker)
         {
             Field = field.ToString(), Key = key, Kind = kind,
-            Value = number ? GateValues.Public(GateValues.To(value)) : default,
-            Max = number && kind == GateHoldKind.Range ? GateValues.Public(GateValues.To(max!)) : default,
+            Value = number ? GateValues.Public(GateValues.To(value, unsignedInt32)) : loVal.Type != 0 ? GateValues.Public(loVal) : default,
+            Max = number && kind == GateHoldKind.Range ? GateValues.Public(GateValues.To(max!, unsignedInt32)) : hiVal.Type != 0 ? GateValues.Public(hiVal) : default,
         };
         if (owner == 0) return Made(0, 0, "gate:revoked: a hold needs a mod (it is called outside mod code)");
         if (!Bind(field, key, out var handle, out var binary, out var why)) return Made(0, 0, why);
         if (field.Info is { } info && (info.Flags & GateNative.FLayered) != 0)
             return Made(0, 0, $"gate:use_a_layer: {field} is a definitions field; a registry edit already is a layer that stays");
+        GateNative.Value lo, hi, askedVal = default, askedMax = default;
         if (typeof(T) == typeof(string))
-            return Made(0, 0, $"gate:range: {field}: a hold takes a number or true/false (a field read as JSON is written, not held)");
-        var lo = GateValues.To(value);
-        var hi = kind == GateHoldKind.Range ? GateValues.To(max!) : lo;
-        if (kind == GateHoldKind.Max) lo = default;
+        {
+            if (enumValues == null)
+                return Made(0, 0, $"gate:range: {field}: a hold takes a number or true/false (a field read as JSON is written, not held)");
+            if (!GateValues.TryParseEnum(enumValues, field.ToString(), value as string, out var loIdx, out var enumErr))
+                return Made(0, 0, enumErr);
+            askedVal = lo = GateValues.To(loIdx);
+            if (kind == GateHoldKind.Range)
+            {
+                if (!GateValues.TryParseEnum(enumValues, field.ToString(), max as string, out var hiIdx, out var maxErr))
+                    return Made(0, 0, maxErr);
+                askedMax = hi = GateValues.To(hiIdx);
+            }
+            else hi = lo;
+            if (kind == GateHoldKind.Max) lo = default;
+        }
+        else
+        {
+            lo = GateValues.To(value, unsignedInt32);
+            hi = kind == GateHoldKind.Range ? GateValues.To(max!, unsignedInt32) : lo;
+            if (kind == GateHoldKind.Max) lo = default;
+        }
         var b = Backend!;
         GateNotices.Watch(owner);
         var rc = b.Hold(owner, new GateHoldArgs((uint)kind, handle, (uint)removal, null, binary, lo, hi, (uint)cadence, 0, field.ToString()), out var h, out var t);
-        if (rc == GateNative.Ok && h != 0) return Made(h, t, null, owner);
+        if (rc == GateNative.Ok && h != 0) return Made(h, t, null, owner, askedVal, askedMax);
         // a hold the core refuses has a ticket that says why already (gate:unproven, gate:read_only, gate:hold_limit, ...);
         // without one (the world's queue is full, the owner is gone) the return code is all there is
-        if (t != 0 && PollResult(t) is { Outcome: GateOutcome.Refused, Reason.Length: > 0 } refused) return Made(0, 0, refused.Reason);
-        return Made(0, 0, Refusal("hold", rc));
+        if (t != 0 && PollResult(t) is { Outcome: GateOutcome.Refused, Reason.Length: > 0 } refused) return Made(0, 0, refused.Reason, 0, askedVal, askedMax);
+        return Made(0, 0, Refusal("hold", rc), 0, askedVal, askedMax);
     }
 
     internal static bool ReleaseHold(ulong maker, ulong handle, GateRemoval removal) =>

@@ -18,22 +18,22 @@ inline constexpr uint32_t kAssetRegistrySpace = KILN_GATE_SPACE_ASSET;
 inline constexpr KilnGateFieldDesc kAssetRegistryFields[] = {
     {{"kind", 4}, KILN_REGISTRY_TYPE_ENUM, KILN_REGISTRY_APPLIES_RESTART, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_READ_ONLY, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 1507329u,
-     1.0, 0.0, {"", 0}},
+     1.0, 0.0, {"", 0}, {"model,texture,material,sound,vfx,animation,impactProgram,icon,uiImage,resource,blob", 83}},
     {{"source", 6}, KILN_REGISTRY_TYPE_ENUM, KILN_REGISTRY_APPLIES_RESTART, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_READ_ONLY, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 1507330u,
-     1.0, 0.0, {"", 0}},
+     1.0, 0.0, {"", 0}, {"game,file,code,kiln", 19}},
     {{"override", 8}, KILN_REGISTRY_TYPE_ID, KILN_REGISTRY_APPLIES_RESTART, 0u, KILN_GATE_CADENCE_DEFAULT,
      0u, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 1507331u,
-     1.0, 0.0, {"", 0}},
+     1.0, 0.0, {"", 0}, {"", 0}},
     {{"layers", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_READ_ONLY, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 1507332u,
-     0.0, 1000000.0, {"", 0}},
+     0.0, 1000000.0, {"", 0}, {"", 0}},
     {{"usedBy", 6}, KILN_REGISTRY_TYPE_LIST, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_READ_ONLY | KILN_GATE_F_LIST, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 1507333u,
-     1.0, 0.0, {"", 0}},
+     1.0, 0.0, {"", 0}, {"", 0}},
     {{"loaded", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_READ_ONLY, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 1507334u,
-     -9.223372036854776e+18, 9.223372036854776e+18, {"", 0}},
+     -9.223372036854776e+18, 9.223372036854776e+18, {"", 0}, {"", 0}},
 };
 inline constexpr uint32_t kAssetRegistryFieldCount = sizeof(kAssetRegistryFields) / sizeof(kAssetRegistryFields[0]);
 

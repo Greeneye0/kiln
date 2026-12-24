@@ -32,6 +32,14 @@ A `GateHold` says what it holds (since 1.0): `Field`, `Key`, `Kind`, `Value`, `M
 `Gate.Hold` pins at a value or holds a floor or a ceiling; `Gate.HoldRange(field, key, min, max)` holds between two
 (since 1.0; with `Gate.Hold` and `GateHoldKind.Range`, a number's `max` left out is 0).
 
+`GateField<int>` fields whose schema range spans unsigned 32-bit ids (`ItemState.Gem`, `ItemState.Dye`, `LocalPlayer.Entity`,
+`LocalPlayer.Session`, `LocalPlayer.Crosshair.Entity`) return high-bit ids as the same 32 bits: cast the result to `(uint)value`,
+or make your own `new GateField<uint>(registry, field)` to read (or write, where writable) as `uint` directly.
+
+Enum fields (`CreatureState.Faction`, `CreatureState.Relations.*`, `PetState.Order`) read as their schema name in JSON quotes
+through `Gate.Read` / `read_json`; writable enum fields accept schema names (with or without JSON quotes) in `Gate.Write` and
+`Gate.Hold` (unknown names are refused with the valid names).
+
 ## Fields and refs
 
 Every value is a field of a space, named by one text form (the report uses it too):

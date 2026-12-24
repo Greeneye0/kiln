@@ -145,7 +145,7 @@ public static class CreatureState
         a.Set("amount", amount);
         return global::Kiln.GateActions.Of(Name, key, "heal", a);
     }
-    /// <summary>Says one of Kiln's lines in the game's own speech bubble over a friendly NPC (kiln.npcspeech). The old API performs it at once, as before; the Gate counts each call per mod.</summary>
+    /// <summary>Says one of Kiln's lines in the game's own speech bubble over a friendly NPC (kiln.npcspeech). Call NpcSpeech directly; Gate.Act is not wired for this action on this build.</summary>
     public static global::Kiln.GateAction Say(global::Kiln.GateKey key, long tag, long? ms = null)
     {
         var a = new global::Kiln.GateArgs();

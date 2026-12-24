@@ -722,6 +722,17 @@ void cook_tests() {
         CHECK(has(cook(R"({"particles":[{"burst":1,"maxCount":798915}]})", known).r.errors, "maxCount: 798915 is outside 1..798914"));
         const Cooked two = cook(R"({"particles":[{"burst":1,"maxCount":500000},{"burst":1,"maxCount":500000}]})", known);
         CHECK(has(two.r.errors, "takes 73 MiB") && two.r.blocks.empty());
+
+        // Direct build_vfx callers bypassing parse_block must still enforce the 64-entry cap.
+        kvb::VfxDef direct;
+        direct.name = "direct";
+        direct.particles.resize(33);
+        for (auto& p : direct.particles) p.burst = 1;
+        kvb::BuiltVfx built;
+        std::string why;
+        CHECK(!kvb::build_vfx(direct, "m", [](const kvb::ParticleDef&) { return guid(1); },
+                              [](const kvb::ParticleDef&) { return guid(2); }, &built, &why));
+        CHECK(why.find("64") != std::string::npos);
     }
     // A number that is only untried is used as written, and one the shaders cut says so
     {

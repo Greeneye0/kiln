@@ -1880,7 +1880,7 @@ fn an_eml_copy_the_player_replaced_by_hand_is_switched_as_the_profile_says() {
     engine_mods::place(&s.dirs, &p, &s.game).unwrap();
     let copy = s.game.join("mods/rusty_city");
     std::fs::remove_dir_all(&copy).unwrap();
-    put(&copy, "mod.json", br#"{"id":"rusty_city","name":"World Edit","version":"0.2.0","capabilities":["patch"]}"#);
+    put(&copy, "mod.json", br#"{"id":"rusty_city","name":"Rusty City","version":"0.2.0","capabilities":["patch"]}"#);
     put(&copy, "src/mod.lua", b"-- by hand\nreturn {}");
     let rep = engine_mods::place(&s.dirs, &p, &s.game).unwrap();
     assert!(shroudforge::read_mod(&copy).unwrap().enabled, "{rep:?}");
