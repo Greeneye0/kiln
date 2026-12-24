@@ -599,6 +599,44 @@ class PatchTests(unittest.TestCase):
         ])
         self.assertTrue(lint.lint(q, CAT).ok, [str(f) for f in lint.lint(q, CAT).findings])
 
+    def test_reserved_labels_ambiguous_anchor_and_replaced_pc_diagnostics(self):
+        ins = self._base_pcs(self.p)
+        gload_pc = [i.pc for i in ins if i.code == 22][0]
+        dself_pc = [i.pc for i in ins if i.code == 29][0]
+
+        # Reserved built-in anchor labels "start" and "end" cannot be shadowed by a label edit
+        for reserved in ("start", "end"):
+            with self.assertRaises(patch.PatchError, msg=reserved) as cm:
+                patch.clone(self.p, CAT, self.new, [
+                    {"label": reserved, "at": {"pc": dself_pc}},
+                ])
+            self.assertIn("reserved", str(cm.exception))
+
+        # Specifying both "pc" and "from" in one anchor must be refused, not silently pick "pc"
+        with self.assertRaises(patch.PatchError) as cm:
+            patch.clone(self.p, CAT, self.new, [
+                {"remove": {"pc": gload_pc, "from": dself_pc, "to": dself_pc}},
+            ])
+        self.assertIn("not both", str(cm.exception))
+
+        # Anchoring a base pc whose instruction was already replaced must say it was replaced
+        with self.assertRaises(patch.PatchError) as cm:
+            patch.clone(self.p, CAT, self.new, [
+                {"replace": {"pc": dself_pc}, "code": "ecall kiln.Log($count)\npop"},
+                {"remove": {"pc": dself_pc}},
+            ])
+        self.assertIn("replaced", str(cm.exception))
+
+        # Removing a patched-only call statement must not repeat "range edited range"
+        with self.assertRaises(patch.PatchError) as cm:
+            patch.clone(self.p, CAT, self.new, [
+                {"insert": "ecall kiln.Log($count)\npop", "before": {"pc": dself_pc}},
+                {"label": "mid", "at": {"native": "kiln.Log", "nth": 0}},
+                {"insert": "br mid", "before": {"label": "start"}},
+                {"remove": {"native": "kiln.Log", "nth": 0}},
+            ])
+        self.assertNotIn("range edited range", str(cm.exception))
+
 
 class CatalogTests(unittest.TestCase):
     def test_dotted_mod_id(self):

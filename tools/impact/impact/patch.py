@@ -110,7 +110,7 @@ def _range_text(old):
     pcs = [n.base_pc for n in old if n.base_pc is not None]
     if not pcs:
         return "edited range"
-    return f"{pcs[0]}..{pcs[-1]}" if len(pcs) > 1 else f"{pcs[0]}"
+    return f"range {pcs[0]}..{pcs[-1]}" if len(pcs) > 1 else f"range {pcs[0]}"
 
 
 def _fmt_pc(pc, node_by_pc):
@@ -201,6 +201,8 @@ class Editor:
             for k, x in enumerate(nodes):
                 if x is target:
                     return k, x
+        if pc in self.replaced_entry[section]:
+            raise PatchError(f"base pc {pc} was replaced by an earlier edit")
         if pc in self.removed[section]:
             lo, hi, kind = self.removed[section][pc]
             rng = f"{lo}..{hi}" if lo != hi else f"{lo}"
@@ -248,6 +250,8 @@ class Editor:
                 last = k + 1
             return section, first, last
         if "pc" in anchor or "from" in anchor:
+            if "pc" in anchor and "from" in anchor:
+                raise PatchError("anchor: specify 'pc' or 'from', not both")
             start_pc = anchor["pc"] if "pc" in anchor else anchor["from"]
             if "to" in anchor:
                 end_pc = anchor["to"]
@@ -354,6 +358,8 @@ class Editor:
             name = e["label"]
             if not isinstance(name, str) or not _LABEL_NAME_RX.match(name):
                 raise PatchError(f"bad label name {name!r}")
+            if name in ("start", "end"):
+                raise PatchError(f"label name {name!r} is reserved")
             if "at" in e:
                 anchor = dict(e["at"]) if isinstance(e["at"], dict) else e["at"]
                 if isinstance(anchor, dict) and "section" not in anchor and "section" in e:
@@ -403,19 +409,19 @@ class Editor:
             interior_ids = {id(o) for o in old[1:]}
             for n in new:
                 if n.target is not None and not isinstance(n.target, _PendingLabel) and id(n.target) in old_ids:
-                    raise PatchError(f"branch in {n.origin} targets {n.target.origin}, inside range {rng} being replaced")
+                    raise PatchError(f"branch in {n.origin} targets {n.target.origin}, inside {rng} being replaced")
             for n in nodes:
                 if id(n) in old_ids or n.target is None or isinstance(n.target, _PendingLabel):
                     continue
                 if id(n.target) in interior_ids:
-                    raise PatchError(f"branch at {n.origin} targets {n.target.origin}, inside replaced range {rng}")
+                    raise PatchError(f"branch at {n.origin} targets {n.target.origin}, inside replaced {rng}")
             self._retarget_node(section, old[0], new[0])
             pcs = [o.base_pc for o in old if o.base_pc is not None]
             lo, hi = (pcs[0], pcs[-1]) if pcs else (None, None)
             for name, target in list(self.labels[section].items()):
                 if id(target) in interior_ids:
                     del self.labels[section][name]
-                    self.removed_labels[section][name] = f"{target.origin} is inside replaced range {rng}"
+                    self.removed_labels[section][name] = f"{target.origin} is inside replaced {rng}"
             for bpc, target in list(self.replaced_entry[section].items()):
                 if id(target) in interior_ids:
                     del self.replaced_entry[section][bpc]
@@ -444,9 +450,9 @@ class Editor:
                 if id(n) in old_ids or n.target is None or isinstance(n.target, _PendingLabel):
                     continue
                 if id(n.target) in interior_ids:
-                    raise PatchError(f"branch at {n.origin} targets {n.target.origin}, inside removed range {rng}")
+                    raise PatchError(f"branch at {n.origin} targets {n.target.origin}, inside removed {rng}")
                 if n.target is old[0] and n.explicit_ref is not None:
-                    raise PatchError(f"branch at {n.origin} targets {n.target.origin}, inside removed range {rng}")
+                    raise PatchError(f"branch at {n.origin} targets {n.target.origin}, inside removed {rng}")
             follower = nodes[last + 1]
             for n in nodes:
                 if id(n) not in old_ids and n.target is old[0]:
@@ -456,7 +462,7 @@ class Editor:
             for name, target in list(self.labels[section].items()):
                 if id(target) in old_ids:
                     del self.labels[section][name]
-                    self.removed_labels[section][name] = f"{target.origin} is inside removed range {rng}"
+                    self.removed_labels[section][name] = f"{target.origin} is inside removed {rng}"
             for bpc, target in list(self.replaced_entry[section].items()):
                 if id(target) in old_ids:
                     del self.replaced_entry[section][bpc]
