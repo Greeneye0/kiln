@@ -126,6 +126,28 @@ Events.On<ItemsReceivedEvent>(e =>
 - Check `Items.ReplacesAvailable` (an older Kiln: false; keep your take-then-give path for it). Reference:
   [services/items.md](../services/items.md#replacing-an-item-since-020-dev3211).
 
+### Replacing a whole stack (since 1.0)
+A timer that turns one item into another (food that spoils, ore that rusts) used to `TakeSlot` the stack and then `Give` the
+new one: two transactions, and the player may eat from the stack in between, or the give finds no room after the take. Do it
+in one call: the slot as you read it, the new item and its count.
+
+```csharp
+if (Items.StackReplacesAvailable && Items.Read(player) is { } inventory)
+    foreach (var s in inventory.Slots)
+        if (s.Item == freshMeat)
+            _ = Items.ReplaceStack(player, s, spoiledMeat, s.Count);   // all of it, if it is still all there
+```
+
+- It runs at the next step in one transaction: the whole stack goes and the new item comes, in that slot first and then in
+  empty slots (never on top of other stacks), or nothing happens. `SlotChanged` when the slot holds another item or another
+  count by then (read it again next time); `NoRoom` when the new count does not fit, with the old stack still there.
+- Plain stacks only: a slot with gear in it is `Invalid`, use `Items.Replace` for one piece of gear. For part of a stack,
+  `Take` and `Give` stay the way.
+- The new item's `ItemsReceivedEvent` is a give's (`Created`, your mod), with no `Replaces`: a plain stack has no ref.
+- Check `Items.StackReplacesAvailable` (an older Kiln: false; keep your take-then-give path for it, and give the old stack
+  back if the give fails). Kiln.TestKit's fake inventory runs it too. Reference:
+  [services/items.md](../services/items.md#replacing-a-stack-since-10).
+
 ### Checked moves
 
 `Items.Move` names its source by slot number: when it runs, it moves whatever is in that slot then. A move a player asked

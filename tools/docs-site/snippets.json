@@ -150,9 +150,10 @@
     } },
     "docs/kiln/modding/inventory.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "method": "public override void OnLoad()" },
-      "3": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId flint"] },
-      "4": { "wrap": "method", "stubs": ["EntityId player", "ItemId flint"] },
-      "11": { "wrap": "members" }
+      "3": { "wrap": "method", "stubs": ["EntityId player", "ItemId freshMeat", "ItemId spoiledMeat"] },
+      "4": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId flint"] },
+      "5": { "wrap": "method", "stubs": ["EntityId player", "ItemId flint"] },
+      "12": { "wrap": "members" }
     } },
     "docs/kiln/services/damage-numbers.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "method": "public override void OnLoad()" },
