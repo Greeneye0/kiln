@@ -1661,6 +1661,7 @@ void build_on_update(void* fxc) {
                     g_modules.grass_off = "this game build changed the grass list's bindings: " + c.grass_why;
                 }
                 g_grass_off.store(true);
+                report_decals_row();
                 KV_E("vfx: this game build changed the grass list's bindings (%s): effects whose ground decals flatten grass don't play until Kiln "
                      "is updated; other effects are not affected",
                      c.grass_why.c_str());

@@ -158,12 +158,13 @@ int main() {
     check(!g_off && g_decals_off && decal_rows == 1, "changed decal slots turn off decals alone and report their row");
     check(build_refuses(with_decals.b) && !build_refuses(cooked.b), "only the effects with decals are refused");
     check(!g_skip_decals.empty() && g_skip_decals_reason == KILN_CAP_REASON_FAULTED, "the row has its reason");
-    // only the grass list's slots changed: decals stay, the effects whose decals flatten grass are refused
+    // only the grass list's slots changed: decals stay, the effects whose decals flatten grass are refused,
+    // and vfx.decals refreshes its text to report grass flattening is off
     kvb::Guid flattening{}; flattening.b[0] = 3;
     g_built[flattening].decals = g_built[flattening].grass = true;
     g_decals_off.store(false); g_skip_decals.clear(); decal_slots_ok = true; grass_slots_ok = false; g_late_done.store(false);
     build_on_update(nullptr);
-    check(!g_off && !g_decals_off && g_grass_off && decal_rows == 1, "changed grass slots turn off flattening alone; the decals row stays");
+    check(!g_off && !g_decals_off && g_grass_off && decal_rows == 2, "changed grass slots turn off flattening alone and refresh the decals row text");
     check(build_refuses(flattening.b) && !build_refuses(with_decals.b) && !build_refuses(cooked.b), "only the effects that flatten are refused");
     check(!g_modules.grass_off.empty() && g_skip_decals.empty(), "definitions from code build without flattening");
     std::printf("boot build: %u checks, %u failures\n", checks, failures); return failures ? 1 : 0;
