@@ -3870,6 +3870,43 @@ void drop_stacks_appended() {
     apply_registry_files(clear);
     check(reported("a drop table keeps its stacks (their items and their order)"), "a cleared table is refused: it keeps its stacks");
     check(at<uint32_t>(BOAR_AT + 8) == 2 && at<float>(BOAR_S0 + 0x1C) == 0.5f, "and nothing of it is written");
+
+    // In a running world, registry_live_read reads appended drop stacks via bound live slots (including defaulted count.min = 1)
+    // and says the element count for an index past the end.
+    g_files = {{"boar/content/a.json", R"({"registry": {"alter": [
+        {"registry": "drops", "select": {"id": "game:dt_boar"}, "field": "entries", "list": {"append": [{"item": "game:sword_t2", "chance": 0.25}]}},
+        {"registry": "drops", "select": {"id": "game:dt_boar"}, "field": "entries[2].count.max", "op": 5},
+        {"registry": "drops", "select": {"id": "game:dt_boar"}, "field": "entries[3].weight", "op": 4}
+    ]}})"}};
+    const auto live_files = files_of({{"boar", "boar/content/a.json"}});
+    stage(live_files);
+    registry_live_world_begin();
+    apply_registry_files(live_files);
+    {
+        std::string v;
+        check(registry_live_read("drops", "game:dt_boar", "entries[3].item", &v) == KILN_OK && v == "\"game:sword_t2\"",
+              "live read reaches the appended drop entry's item: " + v);
+        check(registry_live_read("drops", "game:dt_boar", "entries[3].count.min", &v) == KILN_OK && v == "1",
+              "live read reaches the appended drop entry's count.min: " + v);
+        check(registry_live_read("drops", "game:dt_boar", "entries[3].chance", &v) == KILN_OK && std::fabs(std::stod(v) - 0.25) < 1e-6,
+              "live read reaches the appended drop entry's chance: " + v);
+        check(registry_live_read("drops", "game:dt_boar", "entries[3].weight", &v) == KILN_OK && std::fabs(std::stod(v) - 4.0) < 1e-6,
+              "live read reaches the appended drop entry's edited weight: " + v);
+        v.clear();
+        check(registry_live_read("drops", "game:dt_boar", "entries[99].item", &v) == KILN_ERR_NOT_FOUND &&
+                  v.find("entries has 4 elements, no element 99") != std::string::npos,
+              "a drop index past the end is NOT_FOUND, with the element count: " + v);
+        // the appended stack could not be made (kiln.content said why): the table's own stacks still read
+        auto& made = g_nc_drops.at(BOAR);
+        const auto kept = made;
+        made.ok = false, made.why = "no room for it", made.stacks.clear();
+        check(registry_live_read("drops", "game:dt_boar", "entries[0].item", &v) == KILN_OK && v == "\"game:material_t1_wood_logs\"",
+              "a table whose appended stack could not be made reads its own stacks: " + v);
+        check(registry_live_read("drops", "game:dt_boar", "entries", &v) == KILN_OK && registry::json::parse(v).size() == 3,
+              "and its list is the game's three: " + v);
+        made = kept;
+    }
+    registry_live_world_stop();
 }
 
 void drop_table_cleared_table_live() {

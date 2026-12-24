@@ -260,8 +260,12 @@ int main(int argc, char** argv) {
                 if (!server) refused("difficultyUi", field, map::Mapping::Unproven, true, "never reads this list");
                 else CHECK(!rm.not_read_here("difficultyUi", field, nullptr));  // the menu is the client's
             }
-            for (const char* field : {"costs[].stamina", "costs[].fuel", "costs[].fuelCharges", "costs[].specialAbility"})
-                refused("abilities", field, map::Mapping::Unproven, false, "no lab round trip");
+            // ability-costs trial (ability-costs-f4cf27c3dd-c95328) proved all four cost kinds on server 27410843 (build 1326332),
+            // mirrored onto client 27410447 (identical ActorSequenceResource / PayUsageCost / Sint32ImpactConfig layouts)
+            for (const char* field : {"costs[].stamina", "costs[].fuel", "costs[].fuelCharges", "costs[].specialAbility"}) {
+                CHECK(rm.mapping("abilities", field, &ev) == map::Mapping::Mapped);
+                CHECK(rm.row_reason("abilities", field).empty() && !rm.not_read_here("abilities", field, nullptr));
+            }
             // the siblings the same traces found a reader for apply: nothing recorded against them
             for (const auto& [registry, field] : {std::pair{"movement", "slope.sliding"}, {"perks", "damage.fire"}, {"perks", "damage.poison"}}) {
                 CHECK(rm.mapping(registry, field, &ev) == map::Mapping::Mapped);

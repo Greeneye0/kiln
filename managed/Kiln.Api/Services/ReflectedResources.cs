@@ -98,9 +98,24 @@ public static class ReflectedResources
                 var spot = ResourceLayout.Locate(data, root, path);
                 if (ResourceLayout.Matches(data, spot, value, path)) found.Add(new ReflectedResource(id, root));
             }
-            catch (Exception e) when (e is ResourcePathMiss or InvalidDataException)
+            catch (ResourcePathMiss)
             {
-                // this resource has no such element (or damaged data): it does not match; the others are still searched
+                // this resource has no such element: it does not match; the others are still searched
+            }
+            catch (InvalidDataException)
+            {
+                if (ReflectedResource.TryReadWhole(id, root, length, out var whole, out _, out _))
+                {
+                    try
+                    {
+                        var spot = ResourceLayout.Locate(whole!, root, path);
+                        if (ResourceLayout.Matches(whole!, spot, value, path)) found.Add(new ReflectedResource(id, root));
+                    }
+                    catch (Exception e) when (e is ResourcePathMiss or InvalidDataException)
+                    {
+                        // genuinely unreadable or missing element: does not match
+                    }
+                }
             }
         }
         return found;
@@ -170,17 +185,75 @@ public sealed class ReflectedResource
     private byte[] Snapshot() =>
         ResourceStore.Read(_id) ?? throw new KeyNotFoundException($"{this} is not served any more");
 
+    // Only called when the fast-path read of the raw served block hit an out-of-bounds offset (a data pack rule lengthened
+    // a list in-place into near memory outside the resource's own block). Untouched resources never reach this method.
+    private byte[] WholeSnapshot(int sizeHint)
+    {
+        if (TryReadWhole(_id, Type, sizeHint, out var bytes, out var notFound, out var why))
+            return bytes!;
+        if (notFound) throw new KeyNotFoundException($"{this} is not served any more");
+        throw new InvalidDataException($"{this}: {why}");
+    }
+
+    internal static bool TryReadWhole(ResourceId id, GameType type, int sizeHint, out byte[]? bytes, out bool notFound, out string why)
+    {
+        bytes = null;
+        notFound = false;
+        why = "";
+        var outcome = ResourceRules.Copy(id, sizeHint, out var copied, out why);
+        if (outcome == ResourceRules.Outcome.Ok)
+        {
+            bytes = copied ?? [];
+            return true;
+        }
+        if (outcome == ResourceRules.Outcome.NotFound)
+        {
+            notFound = true;
+            return false;
+        }
+        if (outcome != ResourceRules.Outcome.Unavailable)
+        {
+            if (string.IsNullOrEmpty(why)) why = "the resource could not be copied";
+            return false;
+        }
+        try
+        {
+            bytes = ResourceCopy.Read(id, type, out _);
+            if (bytes is null)
+            {
+                notFound = true;
+                return false;
+            }
+            return true;
+        }
+        catch (ResourceCopyException e)
+        {
+            why = e.Message;
+            return false;
+        }
+    }
+
+    private TResult Read<TState, TResult>(TState state, Func<byte[], TState, TResult> read)
+    {
+        var data = Snapshot();
+        try
+        {
+            return read(data, state);
+        }
+        catch (InvalidDataException)
+        {
+            var whole = WholeSnapshot(data.Length);
+            return read(whole, state);
+        }
+    }
+
     /// <summary>The value at <paramref name="path"/>, as <see cref="ReflectedResource"/> describes. Set: a checked write
     /// that goes through <see cref="Set"/>; throws <see cref="InvalidOperationException"/> with its message when it is refused
     /// (another mod holds the field, say). When the mod that made the resource is gone, or the calling mod has unloaded (since
     /// 1.0), the change is logged as not made, without an exception.</summary>
     public object? this[string path]
     {
-        get
-        {
-            var data = Snapshot();
-            return ResourceLayout.Read(data, ResourceLayout.Locate(data, Type, path), path);
-        }
+        get => Read((Type, path), static (d, s) => ResourceLayout.Read(d, ResourceLayout.Locate(d, s.Type, s.path), s.path));
         [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that sets it
         set
         {
@@ -213,7 +286,7 @@ public sealed class ReflectedResource
     public int FindIndex<T>(string listPath, T value)
     {
         if (string.IsNullOrEmpty(listPath) || listPath.Length > 4096) throw new ArgumentException("a list path is required", nameof(listPath));
-        return ResourceLayout.FindIndex(Snapshot(), Type, listPath, fieldPath: null, value);
+        return Read((Type, listPath, value), static (d, s) => ResourceLayout.FindIndex(d, s.Type, s.listPath, fieldPath: null, s.value));
     }
 
     /// <summary>
@@ -237,7 +310,7 @@ public sealed class ReflectedResource
     {
         if (string.IsNullOrEmpty(listPath) || listPath.Length > 4096) throw new ArgumentException("a list path is required", nameof(listPath));
         if (string.IsNullOrEmpty(fieldPath) || fieldPath.Length > 4096) throw new ArgumentException("a field path is required", nameof(fieldPath));
-        return ResourceLayout.FindIndex(Snapshot(), Type, listPath, fieldPath, value);
+        return Read((Type, listPath, fieldPath, value), static (d, s) => ResourceLayout.FindIndex(d, s.Type, s.listPath, s.fieldPath, s.value));
     }
 
     /// <summary>
@@ -259,7 +332,7 @@ public sealed class ReflectedResource
     public T[] GetAll<T>(string listPath)
     {
         if (string.IsNullOrEmpty(listPath) || listPath.Length > 4096) throw new ArgumentException("a list path is required", nameof(listPath));
-        return ResourceLayout.GetAll<T>(Snapshot(), Type, listPath, fieldPath: null);
+        return Read((Type, listPath), static (d, s) => ResourceLayout.GetAll<T>(d, s.Type, s.listPath, fieldPath: null));
     }
 
     /// <summary>
@@ -285,41 +358,42 @@ public sealed class ReflectedResource
     {
         if (string.IsNullOrEmpty(listPath) || listPath.Length > 4096) throw new ArgumentException("a list path is required", nameof(listPath));
         if (string.IsNullOrEmpty(fieldPath) || fieldPath.Length > 4096) throw new ArgumentException("a field path is required", nameof(fieldPath));
-        return ResourceLayout.GetAll<T>(Snapshot(), Type, listPath, fieldPath);
+        return Read((Type, listPath, fieldPath), static (d, s) => ResourceLayout.GetAll<T>(d, s.Type, s.listPath, s.fieldPath));
     }
 
     /// <summary>The value at <paramref name="path"/> before any change made through <see cref="Overrides"/> (what the game
     /// has, or had when the first change was made; data rules' values included, as they were then).</summary>
     public object? Original(string path)
     {
-        var data = Overrides.OriginalBytes(_id) ?? Snapshot();
-        return ResourceLayout.Read(data, ResourceLayout.Locate(data, Type, path), path);
+        var original = Overrides.OriginalBytes(_id);
+        if (original is null) return this[path];
+        return ResourceLayout.Read(original, ResourceLayout.Locate(original, Type, path), path);
     }
 
     /// <summary>The number of elements of the list or array at <paramref name="path"/>, or the length in bytes of a text.</summary>
-    public int Count(string path)
-    {
-        var data = Snapshot();
-        return ResourceLayout.Count(data, ResourceLayout.Locate(data, Type, path), path);
-    }
+    public int Count(string path) =>
+        Read((Type, path), static (d, s) => ResourceLayout.Count(d, ResourceLayout.Locate(d, s.Type, s.path), s.path));
 
     /// <summary>Whether the optional part at <paramref name="path"/> is present, or the variant holds a value.</summary>
-    public bool IsSet(string path)
-    {
-        var data = Snapshot();
-        return ResourceLayout.IsSet(data, ResourceLayout.Locate(data, Type, path), path);
-    }
+    public bool IsSet(string path) =>
+        Read((Type, path), static (d, s) => ResourceLayout.IsSet(d, ResourceLayout.Locate(d, s.Type, s.path), s.path));
 
     /// <summary>The type a variant at <paramref name="path"/> holds (for example one component of a template), or null when empty.</summary>
-    public GameType? VariantType(string path)
-    {
-        var data = Snapshot();
-        return ResourceLayout.VariantOf(data, ResourceLayout.Locate(data, Type, path), path);
-    }
+    public GameType? VariantType(string path) =>
+        Read((Type, path), static (d, s) => ResourceLayout.VariantOf(d, ResourceLayout.Locate(d, s.Type, s.path), s.path));
 
     /// <summary>Every field with its value, one per line (<c>damageSetup.dmgMod = 1.5</c>), lists cut after
     /// <paramref name="maxArray"/> elements. The paths are the ones <see cref="this[string]"/> takes.</summary>
-    public string Describe(int maxArray = 8) => ResourceLayout.Describe(Snapshot(), Type, Math.Max(0, maxArray));
+    public string Describe(int maxArray = 8)
+    {
+        var cap = Math.Max(0, maxArray);
+        var data = Snapshot();
+        var text = ResourceLayout.Describe(data, Type, cap, out var hadOutside);
+        if (!hadOutside) return text;
+        if (!TryReadWhole(_id, Type, data.Length, out var whole, out var notFound, out _))
+            return notFound ? throw new KeyNotFoundException($"{this} is not served any more") : text;
+        return ResourceLayout.Describe(whole!, Type, cap, out _);
+    }
 
     /// <summary>
     /// Changes one field (copy-on-write: the game gets the resource with your value in it). The value is checked like a
@@ -739,6 +813,8 @@ internal static class ResourceLayout
                     if (rel == 0) throw new ResourcePathMiss($"{path}: the optional is not set in this resource");
                     t = inner;
                     off += rel;
+                    if (off < 0 || t.Size < 0 || off > d.Length - t.Size)
+                        throw new InvalidDataException($"{path} lies outside the resource's {d.Length} bytes");
                     break;
                 }
                 case GameTypeKind.BlobVariant:
@@ -749,6 +825,8 @@ internal static class ResourceLayout
                     t = GameTypes.ByHash(hash)?.Resolved ?? throw new InvalidDataException($"{path}: the variant holds type 0x{hash:x8}, which this build does not know");
                     throughVariant = true;
                     off = off + 4 + rel;
+                    if (off < 0 || t.Size < 0 || off > d.Length - t.Size)
+                        throw new InvalidDataException($"{path} lies outside the resource's {d.Length} bytes");
                     break;
                 }
                 default:
@@ -883,10 +961,11 @@ internal static class ResourceLayout
         return MatchesFixed(d, s.Offset, t.Kind, target[..len]);
     }
 
-    internal static string Describe(byte[] data, GameType root, int maxArray)
+    internal static string Describe(byte[] data, GameType root, int maxArray, out bool hadOutside)
     {
         var sb = new StringBuilder();
         var lines = 0;
+        var outside = false;
         void Line(string prefix, string text)
         {
             if (lines++ < 4000) sb.Append(prefix).Append(" = ").AppendLine(text);
@@ -899,6 +978,7 @@ internal static class ResourceLayout
             {
                 if (off < 0 || off > data.Length || t.Size > data.Length - off)
                 {
+                    outside = true;
                     Line(prefix, "<outside the resource>");
                     return;
                 }
@@ -929,7 +1009,7 @@ internal static class ResourceLayout
                         var rel = I32(span, off, prefix);
                         Line(prefix, $"[{count} elements]");
                         var start = off + rel;
-                        if (count > 0 && (e.Size <= 0 || start < 0 || start + (long)count * e.Size > data.Length)) { Line(prefix, "<elements outside the resource>"); break; }
+                        if (count > 0 && (e.Size <= 0 || start < 0 || start + (long)count * e.Size > data.Length)) { outside = true; Line(prefix, "<elements outside the resource>"); break; }
                         for (var i = 0; i < Math.Min(count, (uint)maxArray); i++) Walk(e, start + (long)i * e.Size, $"{prefix}[{i}]", depth + 1);
                         break;
                     }
@@ -956,11 +1036,13 @@ internal static class ResourceLayout
             }
             catch (InvalidDataException e)
             {
+                outside = true;
                 Line(prefix, $"<{e.Message}>");
             }
         }
         Walk(root, 0, "", 0);
         if (lines > 4000) sb.AppendLine($"... ({lines - 4000} more lines)");
+        hadOutside = outside;
         return sb.ToString();
     }
 

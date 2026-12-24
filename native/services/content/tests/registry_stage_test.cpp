@@ -320,12 +320,8 @@ void registry_caps(const std::string& dir, const std::string& repo) {
             if (!on_server) refused(std::string("difficultyUi.") + field, kNotRead, "never reads this list");
             else expect(rows, (std::string("registry.difficultyUi.") + field).c_str(), KILN_CAP_REASON_WRONG_SIDE, "client only");
         }
-        for (const char* field : {"stamina", "fuel", "fuelCharges", "specialAbility"}) {
-            const Row& row = rows.at(std::string("registry.abilities.costs.") + field);
-            check(row.state == KILN_CAP_UNAVAILABLE && row.reason == kMissing &&
-                      row.detail.rfind(std::string("abilities.costs[].") + field + ": no lab round trip of it on this build yet; edits stay refused; ", 0) == 0,
-                  std::string(side) + " abilities.costs." + field + ": not shown to work: " + row.detail);
-        }
+        for (const char* field : {"stamina", "fuel", "fuelCharges", "specialAbility"})
+            expect(rows, (std::string("registry.abilities.costs.") + field).c_str(), KILN_CAP_REASON_NONE, "mapped and verified; applies: ");
         for (const char* name : {"registry.movement.slope.sliding", "registry.perks.damage.fire"}) expect(rows, name, KILN_CAP_REASON_NONE, "mapped and verified; applies: ");
     }
 
@@ -5599,6 +5595,130 @@ void review_declared_after_the_stage(const std::string& dir) {
     check(writers == 1 && !late, "registry.json drops the reverted live layer: " + std::to_string(writers) + " writer(s)");
 }
 
+// Finding 16: Runner::read (views 0, 1, 2) on indexed list elements and leaves, added/modified entries, out-of-range,
+// nested lists, malformed indices, and added raw map keys (items.configs.0x727d7f78 via staminaCost).
+void indexed_list_and_map_reads(const std::string& dir) {
+    TreeView view = world();
+    // Give the balance table a plain int list (experienceNeedPerLevel -> xpPerLevel), wood logs an empty impactValues map,
+    // and add an ability with a PayUsageCost event (mana 100, stamina absent).
+    view.values[kBalance]["experienceNeedPerLevel"] = json::array({100, 250, 500});
+    view.values[g(1)]["impactValues"] = json::object();
+    view.add("keen::actor::ActorSequenceResource", g(700),
+             {{"resourceId", g(700)},
+              {"subSequences", json::array({{{"name", "Updraft_Skill"}, {"length", 2.0},
+                  {"events", json::array({{{"$type", "PayUsageCost"}, {"time", 0.1},
+                      {"ignoreCostMask", json::array({"Stamina"})},
+                      {"impactValues", {{"0xaf236ece", {{"$config", "Sint32ImpactConfig"}, {"value", 100}}}}}}})}}})}});
+    Files files;
+    auto e = env_of(&view, &files, dir, nullptr);
+    e.entry_support = [](const std::string& reg, bool add, std::string*) { return add && reg == "drops"; };
+    e.data = [](const Schema& schema) {
+        return stage::read_sections("listmod", "1.0", {{"content/lists.json", R"({"registry": {
+            "add": [
+                {"registry": "drops", "entry": "add", "id": "listmod:bonus_table", "like": "game:chest_a",
+                 "fields": {"entries": [{"item": "game:plank", "count": {"min": 4, "max": 9}, "chance": 0.5, "weight": 2.0}]}}
+            ],
+            "alter": [
+                {"registry": "drops", "select": "game:chest_a", "field": "entries",
+                 "list": {"append": [{"item": "game:material_t1_wood_logs", "count": {"min": 7, "max": 7}, "chance": 0.25, "weight": 1.0}]}},
+                {"registry": "items", "select": "game:material_t1_wood_logs", "field": "staminaCost", "op": 7},
+                {"registry": "balance", "select": "game:balance", "field": "xpPerLevel[1]", "op": 300},
+                {"registry": "abilities", "select": {"id": "game:updraft_skill"}, "raw": {"subSequences[0].length": 3.5}}
+            ]}})" }}, schema);
+    };
+    stage::Runner r(std::move(e));
+    // Verify view 1 (StateView::get) in Alter (post-Add view) and Final (post-Alter view).
+    uint64_t sub_h = 0;
+    bool alter_ran = false, final_ran = false;
+    check(r.subscribe_stage(77, "reader", [&](Stage st, const View&) {
+        std::string v;
+        if (st == Stage::Alter) {
+            alter_ran = true;
+            KilnResult rc = r.read(1, "drops", "game:chest_a", "entries[0].item", &v);
+            check(rc == KILN_OK && v == R"("game:plank")", "view 1 Alter reads base struct list leaf: " + v);
+            v.clear();
+            rc = r.read(1, "drops", "game:chest_a", "entries[1].count.min", &v);
+            check(rc == KILN_ERR_UNAVAILABLE && v.find("entries has 1 element, no element 1") != std::string::npos,
+                  "view 1 Alter does not see Alter appends yet: " + v);
+            rc = r.read(1, "drops", "listmod:bonus_table", "entries[0].count.max", &v);
+            check(rc == KILN_OK && v == "9", "view 1 Alter reads added entry list leaf: " + v);
+            rc = r.read(1, "abilities", "game:updraft_skill", "costs[0].mana", &v);
+            check(rc == KILN_OK && v == "100", "view 1 Alter reads abilities costs[0].mana: " + v);
+        } else if (st == Stage::Final) {
+            final_ran = true;
+            KilnResult rc = r.read(1, "drops", "game:chest_a", "entries[1].count.min", &v);
+            check(rc == KILN_OK && v == "7", "view 1 Final reads appended struct list leaf: " + v);
+            rc = r.read(1, "balance", "game:balance", "xpPerLevel[1]", &v);
+            check(rc == KILN_OK && v == "300", "view 1 Final reads modified plain list element: " + v);
+            v.clear();
+            rc = r.read(1, "abilities", "game:updraft_skill", "raw:subSequences[0].length", &v);
+            check(rc == KILN_OK && v == "3.5", "view 1 Final reads a raw path through a list (its brackets are the path's own): " + v);
+        }
+        return true;
+    }, &sub_h) == KILN_OK, "subscribe reader");
+    r.set_order(R"([{"mod":"listmod","version":"1.0","registry":true},{"mod":"reader","version":"1.0","registry":true}])");
+    const auto boot = r.run([](model::Model&) { return std::vector<OldWrite>{}; });
+    std::vector<stage::BootOutcome> outcomes;
+    for (const auto& res : boot)
+        for (const auto& f : res.fields) outcomes.push_back({f.field, true, f.rows.back().after, ""});
+    r.finish(outcomes);
+    check(alter_ran && final_ran, "alter and final callbacks ran");
+
+    std::string out;
+    auto rd_ok = [&](uint32_t vw, const char* reg, const char* id, const char* field, size_t lim = SIZE_MAX) {
+        out.clear();
+        return r.read(vw, reg, id, field, &out, lim);
+    };
+    // Resolved (view 2) & base (view 0) indexed struct list leaves
+    check(rd_ok(2, "abilities", "game:updraft_skill", "costs[0].mana") == KILN_OK && out == "100", "view 2 costs[0].mana: " + out);
+    check(rd_ok(2, "abilities", "game:updraft_skill", "costs[0].stamina") == KILN_OK && out == "null", "view 2 absent optional cost leaf reads null: " + out);
+    check(rd_ok(2, "abilities", "game:updraft_skill", "costs[0].ignore") == KILN_OK && out == R"(["stamina"])", "view 2 costs[0].ignore flags: " + out);
+    check(rd_ok(2, "drops", "game:chest_a", "entries[1].item") == KILN_OK && out == R"("game:material_t1_wood_logs")", "view 2 appended drop entries[1].item: " + out);
+    check(rd_ok(2, "drops", "game:chest_a", "entries[1].count.min") == KILN_OK && out == "7", "view 2 appended drop entries[1].count.min: " + out);
+    check(rd_ok(2, "drops", "game:chest_a", "entries[1].chance") == KILN_OK && std::fabs(std::stod(out) - 0.25) < 1e-6, "view 2 appended drop entries[1].chance: " + out);
+    check(rd_ok(2, "drops", "game:chest_a", "entries[1]") == KILN_OK && json::parse(out)["count.min"] == 7, "view 2 whole struct element entries[1]: " + out);
+    // Base (view 0) has only element 0; element 1 is out of range there
+    check(rd_ok(0, "drops", "game:chest_a", "entries[0].item") == KILN_OK && out == R"("game:plank")", "view 0 base entries[0].item: " + out);
+    check(rd_ok(0, "drops", "game:chest_a", "entries[1].item") == KILN_ERR_UNAVAILABLE &&
+              out.find("entries has 1 element, no element 1") != std::string::npos, "view 0 out-of-range index: " + out);
+    // Added entry's list element
+    check(rd_ok(2, "drops", "listmod:bonus_table", "entries[0].item") == KILN_OK && out == R"("game:plank")", "added entry entries[0].item: " + out);
+    check(rd_ok(2, "drops", "listmod:bonus_table", "entries[0].count.max") == KILN_OK && out == "9", "added entry entries[0].count.max: " + out);
+    // Plain list indexed element (modified by another mod in view 2, original in view 0)
+    check(rd_ok(2, "balance", "game:balance", "xpPerLevel[1]") == KILN_OK && out == "300", "view 2 plain list xpPerLevel[1]: " + out);
+    check(rd_ok(0, "balance", "game:balance", "xpPerLevel[1]") == KILN_OK && out == "250", "view 0 plain list xpPerLevel[1]: " + out);
+    // Out of range on resolved entry vs unknown entry
+    check(rd_ok(2, "drops", "game:chest_a", "entries[99].item") == KILN_ERR_UNAVAILABLE &&
+              out.find("entries has 2 elements, no element 99") != std::string::npos, "view 2 out-of-range reports UNAVAILABLE with count: " + out);
+    check(rd_ok(2, "drops", "game:no_such_table", "entries[0].item") == KILN_ERR_NOT_FOUND, "unknown entry still reports NOT_FOUND");
+    {   // an entry without the list has no element of it (its value is none, not another kind)
+        ElementRef first;
+        first.on = true, first.list = "costs", first.index = 0;
+        Value el;
+        std::string none;
+        check(!extract_element(Value{}, first, &el, &none) && none == "costs has 0 elements, no element 0", "no list, no element: " + none);
+    }
+    // Nested list, malformed indices, wildcard, empty brackets, non-list indexed -> INVALID_ARGUMENT
+    check(rd_ok(2, "abilities", "game:updraft_skill", "costs[0].ignore[0]") == KILN_ERR_INVALID_ARGUMENT, "nested list index rejected");
+    check(rd_ok(2, "drops", "game:chest_a", "entries[0].item[0]") == KILN_ERR_INVALID_ARGUMENT, "nested scalar index rejected");
+    check(rd_ok(2, "drops", "game:chest_a", "entries[-1].item") == KILN_ERR_INVALID_ARGUMENT &&
+              rd_ok(2, "drops", "game:chest_a", "entries[abc].item") == KILN_ERR_INVALID_ARGUMENT &&
+              rd_ok(2, "drops", "game:chest_a", "entries[*].item") == KILN_ERR_INVALID_ARGUMENT &&
+              rd_ok(2, "drops", "game:chest_a", "entries[].item") == KILN_ERR_INVALID_ARGUMENT &&
+              rd_ok(2, "items", "game:material_t1_wood_logs", "maxStack[0]") == KILN_ERR_INVALID_ARGUMENT,
+          "malformed, wildcard, empty, and non-list indices rejected");
+    // Limit measurement applies to the indexed element (fits even if the whole list is larger)
+    check(rd_ok(2, "drops", "game:chest_a", "entries[1].count.min", 1) == KILN_OK && out == "7",
+          "indexed element measured on its own text against limit");
+    check(rd_ok(2, "drops", "game:chest_a", "entries[1].item", 4) == KILN_ERR_BUFFER_TOO_SMALL,
+          "indexed element over limit refused");
+    // Added raw map key via its named field (items.staminaCost = 7 -> items.configs.0x727d7f78 == 7)
+    check(rd_ok(2, "items", "game:material_t1_wood_logs", "configs.0x727d7f78") == KILN_OK && std::fabs(std::stod(out) - 7.0) < 1e-6,
+          "view 2 added raw map key via staminaCost cover: " + out);
+    check(rd_ok(0, "items", "game:material_t1_wood_logs", "configs.0x727d7f78") == KILN_OK && out == "null",
+          "view 0 absent raw map key reads null: " + out);
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     const std::string repo = argc > 2 ? argv[2] : "regmap";  // the repository's own folder: the committed rows and reasons
@@ -5656,7 +5776,8 @@ int main(int argc, char** argv) {
         {"declared_live_item_references", [&] { declared_live_item_references(dir); }},
         {"declared_live_load_order", [&] { declared_live_load_order(dir); }},
         {"declared_registries", [&] { declared_registries(dir); }},
-        {"review_declared_after_the_stage", [&] { review_declared_after_the_stage(dir); }}};
+        {"review_declared_after_the_stage", [&] { review_declared_after_the_stage(dir); }},
+        {"indexed_list_and_map_reads", [&] { indexed_list_and_map_reads(dir); }}};
     // KILN_TEST_ONLY=<group>[,<group>...]: only those groups (a lane's red and green runs); unset: every group
     const char* only = std::getenv("KILN_TEST_ONLY");
     for (const auto& [name, fn] : groups) {

@@ -461,6 +461,7 @@ View stable_view(const RegistrySpec& r) {
         f.values = spec.enum_values;
         f.ref = spec.ref;
         f.read_only = spec.read_only;
+        f.map = spec.type == FieldType::Map;
         v.fields.push_back(std::move(f));
     }
     return v;
@@ -634,6 +635,11 @@ const char* kind_name(FieldKind k) {
 }
 
 const ViewField* View::field(const std::string& kiln_path) const {
+    if (std::string map, key; map_key_of(kiln_path, &map, &key)) {
+        for (const ViewField& f : fields)
+            if (f.path == map && f.map) return &f;
+        return nullptr;
+    }
     const std::string p = kiln_path.find('[') == std::string::npos ? kiln_path : generic_path(kiln_path);
     for (const ViewField& f : fields)
         if (f.path == p) return &f;
