@@ -35,8 +35,8 @@
       "type": "object",
       "description": "A particle emitter. It needs a burst or a rate.",
       "properties": {
-        "burst": { "type": "integer", "minimum": 0, "description": "Particles at the start, and at each loop. Warns above 65535." },
-        "rate": { "type": "number", "minimum": 0, "description": "Particles per second. At most 64 spawn per tick." },
+        "burst": { "type": "integer", "minimum": 0, "description": "Particles at the start, and at each loop. At most 64 spawn per tick, so a large burst takes a while. Warns above 65535; a burst ends at 1048576." },
+        "rate": { "type": "number", "minimum": 0, "description": "Particles per second. At most 64 spawn per tick, about 3840 a second: more warns." },
         "duration": { "type": "number", "minimum": 0, "description": "Seconds of emission. Without it a rate runs until the effect is stopped; a burst alone needs none." },
         "delay": { "type": "number", "minimum": 0, "description": "Seconds before the first spawn." },
         "loop": { "type": "boolean", "description": "Start again after the duration, which must be above 0." },

@@ -41,8 +41,8 @@ the build at start (`vfx: <mod>: blocks/<file>.json: vfx.<name>.gameSpriteModule
 
 | Particle field | Value | Default |
 |---|---|---|
-| `burst` | particles at the start and at each loop (warns above 65535) | 0 |
-| `rate` | per second; at most 64 spawn per tick | 0 |
+| `burst` | particles at the start and at each loop (64 a tick, so a large one takes a while; warns above 65535 and ends at 1048576) | 0 |
+| `rate` | per second; at most 64 spawn per tick, about 3840 a second (warns above) | 0 |
 | `duration` | seconds of emission. 0 with a rate: until stopped | |
 | `delay`, `loop` | seconds; restart after the duration, which must be above 0 | 0, false |
 | `maxCount` | alive at once, 1 to 798914 (warns above 4096) | capacity for count=16, capped at 4096 |

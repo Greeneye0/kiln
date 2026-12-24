@@ -264,7 +264,8 @@ All mods share what the game has left. Past a limit the game would abort, so Kil
 
 **Many particles.** The game keeps the particles of all effects that play in one store of 64 MiB. A particle takes 76 bytes of it (84 with a `model`), and an effect
 takes the room for its whole `maxCount` when it starts, times each copy that plays. An effect that finds no room does not show, whoever's it is: one with
-`maxCount` 100,000 takes a ninth of the store. 798,914 is the most that could ever fit.
+`maxCount` 100,000 takes a ninth of the store. 798,914 is the most that could ever fit, and
+an effect whose blocks together need more than the whole store is an error.
 
 **More than 437 VFX.** The game makes its VFX table for 2,048. When the mods of a start need more than that, Kiln (0.2.0-dev.33.29 or newer) makes it for 4,096 while the game loads; otherwise the table stays the game's own. So a mod or a mod list past 437 new VFX should say `"kiln": ">=0.2.0-dev.33.29"` in its `dependencies`. The room is 437, and a mod that doesn't fit is refused as a whole, where the larger table is off: on a game build Kiln has not checked it on, when the game's table did not come out as Kiln asked, or when the player sets `{"expandedRoom": false}` in `kiln/config/vfx.json`. `Capabilities.Why("vfx.expanded_room")` and kiln.log say which. Nobody has seen an effect past the game's own 2,048 in a running game yet, so check yours in a client before you rely on it.
 

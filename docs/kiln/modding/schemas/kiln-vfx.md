@@ -120,7 +120,7 @@ A particle emitter. It needs a burst or a rate.
 | `alignAxis` | [vec3](#vec3) |  | With align across: the direction the quad stands across, in the effect's space. Without it: the way the particle moves, or the effect's forward while it doesn't move. Since 0.2.0-dev.33.28. |
 | `alpha` | [unitCurve](#unitcurve) |  | 0 to 1 over the particle's life. Default 1. |
 | `blend` | `"alpha"` \| `"additive"` |  | Default alpha. |
-| `burst` | integer |  | Particles at the start, and at each loop. Warns above 65535. min 0 |
+| `burst` | integer |  | Particles at the start, and at each loop. At most 64 spawn per tick, so a large burst takes a while. Warns above 65535; a burst ends at 1048576. min 0 |
 | `color` | [gradient](#gradient) |  | sRGB over the particle's life. Default white. |
 | `delay` | number |  | Seconds before the first spawn. min 0 |
 | `depthFade` | number |  | Metres of soft fade against the scene. min 0 |
@@ -136,11 +136,11 @@ A particle emitter. It needs a burst or a rate.
 | `lit` | boolean |  | Take ambient and sun light through the fog volume. Default false. |
 | `loop` | boolean |  | Start again after the duration, which must be above 0. |
 | `material` | [name](#name) |  | A material of this mod: its albedo as the texture, its tint in the colour, and lit, as far as the particle says nothing itself. A sprite draws with the game's transparent shaders, so the rest of a material doesn't apply. |
-| `maxCount` | integer |  | Particles alive at once. Derived when left out (held to 4096 unless set explicitly). Explicit values above 4096 warn. 798914 is the end: more never fits the 64 MiB the game keeps for the particles of all effects, and far above that its size calculation wraps round. min 1, max 798914 |
+| `maxCount` | integer |  | Particles alive at once. Derived when left out (held to 4096 unless set explicitly). Explicit values above 4096 warn. 798914 is the end: more never fits the 64 MiB the game keeps for the particles of all effects, and far above that its size calculation wraps round. min 1 max 798914 |
 | `mesh` | `"quad"` \| `"quad-xz"` |  | quad faces the camera; quad-xz lies flat. Default quad. |
 | `model` | string |  | Draw a game model instead of a quad: Kiln.GameModelRef's key, an item (item:0x1234abcd, the model the game draws for it) or a template by name (prop:Prop_Lantern_01). The game's own materials draw it, so texture, sampler, flipbook, mesh, material, shader, blend, lit, faceCamera, align, stretch, depthFade and emissive are refused with it. Rigid models only. Kiln learns the model while a world runs: a model it has not seen yet draws from the next start. |
 | `orbit` | object |  | With model: the model circles where the particle is, without turning. The circle starts at the effect's +x made perpendicular to the axis (+z when the axis is x). |
-| `rate` | number |  | Particles per second. At most 64 spawn per tick. min 0 |
+| `rate` | number |  | Particles per second. At most 64 spawn per tick, about 3840 a second: more warns. min 0 |
 | `roll` | [value](#value) |  | Degrees at spawn: a number or [min, max]. |
 | `sampler` | `"wrap"` \| `"mirror"` \| `"clamp"` \| `"clampToZero"` |  | How the texture repeats. Default wrap. |
 | `shader` | string or object |  | Advanced: this mod's own particle hooks, a hook module (.spv) built with kiln-vfxcook shader build and linked into Kiln's sprite at start (docs/kiln/modding/shaders.md). If it can't be used, Kiln's own sprite draws the particle. |
