@@ -205,10 +205,7 @@ updated, as the cooked clips do.
     `skeleton`, and left out with a warning elsewhere; sparse ones (Blender's shape keys) are read.
   - A mesh node named `reference_*` is left out: a body to model around.
   - Node transforms are applied.
-  - A model **without a skin** takes at most 12 materials. As fixed scenery the game takes 64 meshes in all its LODs together (a
-    mesh is one primitive of one LOD) and ends on a 65th; a placed block is not bound by that. The cook warns above 64.
-    0.2.0-dev.33.28 refused such models; 0.2.0-dev.33.29 cooks them again. A skinned model takes 32 materials
-    ([Limits](#limits)) and its meshes are not counted.
+  - Everything else that is only more than we know to work is a warning, never an error: see [Limits](#limits).
 - **UVs.** Top-left origin, as glTF. With the base model's material, your UVs sample its textures. ModelSample maps
   its cubes onto the Bronze Sword's steel and leather.
 - **LODs.** One LOD is fine (346 vanilla models have one). For more, add coarser files in `lods` and thresholds in
@@ -308,17 +305,31 @@ The sample `tools/modelcook/samples/rigged_figure.py` writes such a creature wit
 
 ### Limits
 
-| Limit | Value | Where it comes from | When it's passed |
-|---|---|---|---|
-| Joints in a model | 256 with weight | the stream's u8 index; the client's own path has no fixed cap | error |
-| Joints in a skeleton | 255 | u8 bone indices in masks and IK chains. The largest in the game has 172, and more is untested in a client | error (animcook) |
-| Weights per vertex | 4, summing to 255 | the stream | keeps the heaviest 4. Over 10 % of a vertex's weight lost: error. Over 1 %: warning |
-| Unweighted vertex | none allowed | it would collapse to the origin | error |
-| Vertices per primitive | 65,535 | u16 indices | error |
-| LODs | 8 | the most in any of the game's 10,470 models; the limit in the engine wasn't found | error |
-| `pixelSizes` | one per LOD, 0 first, rising | the game's data | error |
-| Materials | 32 (since 0.2.0-dev.33.28; before: 12) | the cook's own number: the loader keeps a growing array. No game model has more than 12 and nobody has seen more drawn in the game | error |
-| Material's effect | `Pbr` | every skinned model of the game | error |
+The cook refuses a model only when the file format can't hold it or the file doesn't say what to write. Everything else is yours to
+try: the cook warns and writes the model as asked, even if the game may draw it wrong or end on it. Until 0.2.0-dev.33.29 it
+refused most of the second table.
+
+**Errors: the format can't hold it**
+
+| What | Value | Where it comes from |
+|---|---|---|
+| Joints in a model | 256 with weight | the stream's u8 index; the client's own path has no fixed cap |
+| Joints in a skeleton | 255 | u8 bone indices in masks and IK chains (animcook). The largest in the game has 172, and more is untested in a client |
+| Weights of a vertex | 4, summing to 255 | the stream. A vertex without any would collapse to the origin |
+| Vertices per primitive | 65,535 | u16 indices |
+| `pixelSizes` | one per LOD, 0 first, rising | the game's data |
+
+**Warnings: what is known to work, and what happens above it**
+
+| What | Known to work | Above it |
+|---|---|---|
+| LODs | 8, the most of the game's 10,470 models | not known. No limit was found in the engine |
+| Materials | 12, the most of the game's models | not known. The loader keeps a growing array, and the whole game has room for 4,096 |
+| Meshes of a model **without a skin**, all LODs together (a mesh is one primitive of one LOD) | any number on a placed block: Flamebound Ledger has 122 | as fixed scenery **the game ends on a 65th**. A skinned model's meshes are not counted |
+| Weights per vertex | 4 | the heaviest 4 are kept. A vertex that loses more than 10 % of its weight visibly moves differently than in your tool |
+| Material's effect on a skinned model | `Pbr`, as every skinned model of the game | not known |
+| Cloth colliders of a model | 32 spheres, a capsule counting as two | **the game uses none of them**: the cloth passes through the model |
+| Colliders of a bone chain | 4 spheres | **the game uses none of them**: the chain passes through the model |
 
 A coarser LOD may use fewer materials (101 of the game's models do) and any joints of the skeleton. Primitives with identical vertices share a vertex group, as the game's LODs do.
 
@@ -498,13 +509,13 @@ One file names every model's physics, by the model file's path in the mod (as a 
 | `gravity` | 9.81, [0, 50] | m/s², downwards |
 | `damping` | 0.4, [0, 0.99] | |
 | `stiffness` | 0.8, (0, 1] | one stiffness for stretch and bend |
-| `colliders` | none | spheres `{ "type": "sphere", "x", "y", "z", "radius", "joint" }` and capsules `{ "type": "capsule", "a": {…}, "b": {…} }` in bind pose (metres, glTF axes; on a model attached to one joint, in the file's space like its vertices, the joint at the origin), radius up to 8 m; on a skinned model each names the joint it follows (both ends of a capsule the same one), on an unskinned one none. All colliders of a model: at most 32 spheres, a capsule counting two |
+| `colliders` | none | spheres `{ "type": "sphere", "x", "y", "z", "radius", "joint" }` and capsules `{ "type": "capsule", "a": {…}, "b": {…} }` in bind pose (metres, glTF axes; on a model attached to one joint, in the file's space like its vertices, the joint at the origin), radius up to 8 m; on a skinned model each names the joint it follows (both ends of a capsule the same one), on an unskinned one none. All colliders of a model: up to 32 spheres work, a capsule counting two ([Limits](#limits)) |
 | `rootJoint`, `tipJoint` | required | a chain from the first joint that swings to the last, along one branch of the skeleton |
 | `particleMassKg` | 1, [0.001, 100] | one moving joint's mass |
 | `damping` (chain) | 0.01, [0, 0.99] | |
 | `stiffness`, `bendStiffness` (chain) | 10000, [1, 1000000]; 5, [0, 1000000] | the game's own coefficients |
 | `particleRadius` | 0, [0, 1] m | stored in millimetres |
-| `colliders` (chain, since 0.2.0-dev.33.28) | none, at most 4 | spheres `{ "type": "sphere", "x", "y", "z", "radius", "joint" }` the chain does not pass through, written like a cloth's. Spheres only: the game reads no capsule for a chain, and gives a chain with more than 4 none of them |
+| `colliders` (chain, since 0.2.0-dev.33.28) | none; up to 4 work ([Limits](#limits)) | spheres `{ "type": "sphere", "x", "y", "z", "radius", "joint" }` the chain does not pass through, written like a cloth's. Spheres only: the game reads no capsule for a chain, and gives a chain with more than 4 none of them (the cook warns) |
 
 Everything else is fixed: cloth wind 2, drag 0.6, lift 0.3, linear inertia 0.6, angular and centrifugal inertia 0.3, tether stiffness 0.6, phase
 compression 0.8 and stretch 1, motion stiffness 1, friction 0.5, solver 300 Hz, motion radii 4 m; chains gravity 9.81, linear inertia 0.2, angular
@@ -537,7 +548,7 @@ own joints.
 |---|---|---|
 | Gravity | Yes | Yes |
 | Wind | **No**: the game works out the wind for a chain and does not use it | Yes (fixed strength) |
-| What it does not pass through | Spheres, at most 4 per chain | Spheres and capsules, at most 32 spheres a model |
+| What it does not pass through | Spheres, up to 4 per chain | Spheres and capsules, up to 32 spheres a model |
 | Together with animation | The joint the chain hangs from follows the clips; the chain's own joints only swing (no clip may move them) | Pinned particles follow the animated model, the rest swing around it |
 | LODs | Any number | One |
 
@@ -549,7 +560,7 @@ own joints.
   game's animations, so none of their joints can swing. The root's parent stays animated (the anchor), a chain is 2 to 8 joints (more would overrun
   the game's fixed storage), no joint swings in two chains, nothing hangs below a swinging joint, bones are rigid and unit scale, links have a
   length and a chain is at most 32.7675 m long. **No clip of the skeleton animates a swinging joint**, root included (the clips steps and the
-  animations of the mod's blocks are read). A chain's `colliders` are at most 4 spheres, each naming a joint
+  animations of the mod's blocks are read). A chain's `colliders` are spheres, each naming a joint
   of the skeleton that does not swing (a sphere follows its joint's animated pose, not the swing).
 - **Cloth and chains on one model:** a cloth vertex may not be weighted to a swinging joint (the cloth would follow the joint's animated pose,
   not the swing).
@@ -577,7 +588,7 @@ read back with the cook's own reader; edit it by hand as you like.
 
 ### What the cook checks of a cooked model
 Next to the [validation](#validation-every-cook) of every model: cloth selectors one-based and complete, every cloth array the size its partners
-say (all 320 cloth meshes of the game keep these relations), totals, at most 32 collider spheres; every swinging joint's slot after the others, and
+say (all 320 cloth meshes of the game keep these relations), totals; every swinging joint's slot after the others, and
 each chain's packed rest shape within half a code of its stored matrices. Engine facts: [docs/re/models.md](../../re/models.md) section 9.
 
 Sample: `mods/samples/ModelPhysics` (a banner from `assets/physics.json` and a three-joint pendant from a body block). Lab test: `mods/tests/model-physics-test` (a dedicated server: the cooked files through kiln.assets and the game's reflection; nothing is drawn there). Guided check `16e-cc16e` with its fixture `mods/tests/model-physics-client` (a banner to place, a worn cape, a creature with a pendant; [client-pass.md](../client-pass.md)).

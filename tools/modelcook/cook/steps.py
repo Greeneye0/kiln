@@ -436,6 +436,8 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
     if sources is not None:
         sources |= read
     warnings += [w for w in SK.check_limits(lods, pixel_sizes, materials, skinned=target is not None) if w not in warnings]
+    if physics is not None:
+        warnings += [w for w in PH.ignored(physics) if w not in warnings]
     name = name or Path(gltf_files[0]).stem
     if made is None:
         morphs = []
@@ -447,12 +449,11 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
     else:
         morphs = made.morphs
     if target is not None:
-        bad_effect = [m["material"] for m in materials if m["renderEffectId"] != "Pbr"]
-        if bad_effect:
-            effect = next(m['renderEffectId'] for m in materials if m['material'] == bad_effect[0])
-            if effect in RM.HALF_EFFECTS:
-                raise StepError(f"material {bad_effect[0]} is transparent: a transparent material draws on rigid models only, and this step names a \"skeleton\"")
-            raise StepError(f"material {bad_effect[0]} has effect {effect}: every skinned model of the game uses Pbr")
+        see_through = next((m["material"] for m in materials if m["renderEffectId"] in RM.HALF_EFFECTS), None)
+        if see_through:  # its vertices are positions alone (format P): no room for joints and weights
+            raise StepError(f"material {see_through} is transparent: a transparent material draws on rigid models only, and this step names a \"skeleton\"")
+        warnings += [w for w in dict.fromkeys(f"material {m['material']} has effect {m['renderEffectId']}: cooked, but not known to work, every skinned model of the game uses Pbr"
+                                              for m in materials if m["renderEffectId"] != "Pbr") if w not in warnings]
     if made is None:
         skin = None
         if target is not None:

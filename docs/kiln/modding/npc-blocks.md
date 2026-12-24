@@ -263,7 +263,7 @@ Kiln doesn't say what a component does: what the game does with an empty one is 
 Since 0.2.0-dev.31 a body of your own can carry **cloth** (`ModelClothBlock`: a primitive of its model the game simulates as cloth) and **bone
 chains** (`ModelChainBlock`: 2 to 8 joints of its skeleton that swing). They are cooked into the model when the mod builds; the game simulates them
 on players' machines. The fields, ranges and rules are those of `assets/physics.json` ([models.md](models.md#physics)); since
-0.2.0-dev.33.28 a chain too may name spheres it does not pass through (`ModelChainBlock.Colliders`, at most 4). Like every body with files,
+0.2.0-dev.33.28 a chain too may name spheres it does not pass through (`ModelChainBlock.Colliders`, up to 4 work). Like every body with files,
 it is written in blocks/*.json:
 ```json
 "bodies": { "caped": { "model": "models/caped.glb",

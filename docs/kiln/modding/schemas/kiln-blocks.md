@@ -1307,7 +1307,7 @@ A chain of 2 to 8 joints the game swings (Kiln.Blocks ModelChainBlock).
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `bendStiffness` | number |  | Default `5`. min 0 max 1000000 |
-| `colliders` | array of [chainSphere](#chainsphere) |  | Spheres the chain does not pass through, in bind pose (metres, glTF axes). Since 0.2.0-dev.33.28. max items 4 |
+| `colliders` | array of [chainSphere](#chainsphere) |  | Spheres the chain does not pass through, in bind pose (metres, glTF axes). Up to 4 work; above that the game uses none of them (the cook warns). Since 0.2.0-dev.33.28. |
 | `damping` | number |  | Default `0.01`. min 0 max 0.99 |
 | `particleMassKg` | number |  | One moving joint's mass. Default `1`. min 0.001 max 100 |
 | `particleRadius` | number |  | Metres. Default `0`. min 0 max 1 |
@@ -1321,7 +1321,7 @@ One glTF primitive simulated as cloth (Kiln.Blocks ModelClothBlock).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `colliders` | array of [clothCollider](#clothcollider) |  | What it does not pass through, in bind pose (metres, glTF axes). All cloth of a model: at most 32 spheres, a capsule counting two. |
+| `colliders` | array of [clothCollider](#clothcollider) |  | What it does not pass through, in bind pose (metres, glTF axes). All cloth of a model: up to 32 spheres work, a capsule counting two; above that the game uses none of them (the cook warns). |
 | `damping` | number |  | Default `0.4`. min 0 max 0.99 |
 | `gravity` | number |  | m/s², downwards. Default `9.81`. min 0 max 50 |
 | `massKg` | number |  | The whole cloth's mass. Default `1`. min 0.001 max 100 |

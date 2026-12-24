@@ -20,7 +20,7 @@ The cloth and bone chains a mod asks the cook to write into its models (tools/mo
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `bendStiffness` | number |  | The game's own coefficient (no unit claimed). Default `5`. min 0 max 1000000 |
-| `colliders` | array of [chainSphere](#chainsphere) |  | Spheres the chain does not pass through, in bind pose (metres, glTF axes), each on a joint. At most 4 per chain: the game reads no capsule for a chain and skips every collider of a chain with more. Since 0.2.0-dev.33.28. max items 4 |
+| `colliders` | array of [chainSphere](#chainsphere) |  | Spheres the chain does not pass through, in bind pose (metres, glTF axes), each on a joint. Up to 4 per chain work: the game uses none of them when a chain has more (the cook warns), and reads no capsule for a chain. Since 0.2.0-dev.33.28. |
 | `damping` | number |  | Default `0.01`. min 0 max 0.99 |
 | `particleMassKg` | number |  | The mass of one moving joint, not of the chain. Default `1`. min 0.001 max 100 |
 | `particleRadius` | number |  | Metres, stored in millimetres. Default `0`. min 0 max 1 |
@@ -43,7 +43,7 @@ The cloth and bone chains a mod asks the cook to write into its models (tools/mo
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `colliders` | array of [collider](#collider) |  | Spheres and capsules the cloth does not pass through, in bind pose (metres, glTF axes). The colliders of all cloth entries of a model are its one list, each once: at most 32 spheres, a capsule counting as two. |
+| `colliders` | array of [collider](#collider) |  | Spheres and capsules the cloth does not pass through, in bind pose (metres, glTF axes). The colliders of all cloth entries of a model are its one list, each once. Up to 32 spheres work, a capsule counting as two; above that the game uses none of them (the cook warns). |
 | `damping` | number |  | Default `0.4`. min 0 max 0.99 |
 | `gravity` | number |  | m/s², downwards. Default `9.81`. min 0 max 50 |
 | `massKg` | number |  | The whole cloth's mass, spread over its particles by the area around each. Default `1`. min 0.001 max 100 |
