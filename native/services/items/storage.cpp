@@ -1474,13 +1474,22 @@ template <class Registry> void return_equipment(Player& p, Registry registry) {
     });
 }
 void return_post(const Access& a, std::unique_lock<std::recursive_mutex>& lock) {
+    auto drop_return = [&](Player* p, Return& q) {
+        if (p) {
+            if (auto h = p->holders.find(q.internal_key); h != p->holders.end()) {
+                garbage.push_back(h->second);
+                p->holders.erase(h);
+            }
+        }
+        q.holder = {};
+        finish_return(q, nullptr, KILN_ITEMS_DROPPED, "the player left");
+    };
     // By index: return_parked may queue another return while a hint runs (push_back keeps element references).
     for (size_t n = 0; n < returns.size(); ++n) {
         auto& q = returns[n];
         Player* found = joined(q.slot, q.join);
         if (!found || character_gone(*found)) {
-            q.holder = {};
-            finish_return(q, nullptr, KILN_ITEMS_DROPPED, "the player left");
+            drop_return(found, q);
             continue;
         }
         if (q.phase == 2) {
@@ -1497,9 +1506,8 @@ void return_post(const Access& a, std::unique_lock<std::recursive_mutex>& lock) 
             if (!housekeeping(KIS_STAGE_PARKED, lock))
                 return;
             found = joined(q.slot, q.join);
-            if (!found) {
-                q.holder = {};
-                finish_return(q, nullptr, KILN_ITEMS_DROPPED, "the player left");
+            if (!found || character_gone(*found)) {
+                drop_return(found, q);
                 continue;
             }
             auto& p = *found;

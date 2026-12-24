@@ -1141,16 +1141,40 @@ void review_tests() {
         kitems::post(nullptr, nullptr);
         CHECK(kitems::enabled && kitems::garbage.empty());
 
-        // the same player's items on their way back when it logs out
+        // the same player's items on their way back when it logs out (phase 2, then a second player in phase 1):
+        // the temporary ~return/ holder is removed from the player's holders and queued through garbage cleanly.
+        const auto has_temp_holder = [](uint32_t slot) {
+            for (const auto& [k, h] : kitems::model.players.at(slot).holders)
+                if (k.rfind("~return/", 0) == 0)
+                    return true;
+            return false;
+        };
         uint64_t leaver_ticket = 0;
         CHECK(kitems::return_parked(62, 12, {"leave:bag", 9}, 100, nullptr, nullptr, &leaver_ticket) == KILN_OK);
         kitems::post(nullptr, nullptr);
+        CHECK(has_temp_holder(11));
         kitems::storage_program(access);
         CHECK(kitems::returns.size() == 1 && kitems::returns.front().phase == 2);
         log_out(11);
         kitems::post(nullptr, nullptr);
+        CHECK(kitems::enabled && kitems::returns.empty() && !has_temp_holder(11) && kitems::garbage.size() == 1);
         kitems::post(nullptr, nullptr);
-        CHECK(kitems::enabled && kitems::returns.empty());
+        CHECK(kitems::enabled && kitems::garbage.empty());
+        CHECK(!kitems::returned.empty() && kitems::returned.back().result.status == KILN_ITEMS_DROPPED);
+
+        new_player(12, 112);
+        auto p12_parked = entry_for("leave:bag", KIS_ENTRY_PARKED, 8, KIS_PARK_UNREGISTERED);
+        p12_parked.records.push_back(review_record(0, 123, 5));
+        kitems::model.players.at(12).entries.push_back(p12_parked);
+        uint64_t phase1_ticket = 0;
+        CHECK(kitems::return_parked(62, 13, {"leave:bag", 9}, 100, nullptr, nullptr, &phase1_ticket) == KILN_OK);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::returns.size() == 1 && kitems::returns.front().phase == 1 && has_temp_holder(12));
+        log_out(12);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::enabled && kitems::returns.empty() && !has_temp_holder(12) && kitems::garbage.size() == 1);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::enabled && kitems::garbage.empty());
         CHECK(!kitems::returned.empty() && kitems::returned.back().result.status == KILN_ITEMS_DROPPED);
     }
 
