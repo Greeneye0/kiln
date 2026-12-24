@@ -290,4 +290,17 @@ public sealed class VfxAbi2Tests
             Assert.Contains(needle, warns);
     }
 
+    private static string? VfxError(VfxBlock block) =>
+        Record.Exception(() => Compiler.Define(new ModBlocks("vfx-limit", 1) { ManifestClients = "mod" }, "big", block))?.Message;
+
+    [Fact]
+    public void An_effect_the_game_has_no_room_for_is_refused()
+    {
+        List<ParticleBlock> most = [.. Enumerable.Repeat(Spark, 32)];
+        Assert.Null(VfxError(new VfxBlock { Particles = most }));
+        Assert.Contains("65 particle entries", VfxError(new VfxBlock { Particles = most, Light = new LightBlock() }));
+        Assert.Null(VfxError(new VfxBlock { Particles = [Spark with { MaxCount = 798914 }] }));
+        Assert.Contains("798915 is outside 1..798914", VfxError(new VfxBlock { Particles = [Spark with { MaxCount = 798915 }] }));
+        Assert.Contains("takes 73 MiB", VfxError(new VfxBlock { Particles = [Spark with { MaxCount = 500000 }, Spark with { MaxCount = 500000 }] }));
+    }
 }

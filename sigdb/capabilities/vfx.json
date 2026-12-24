@@ -227,7 +227,7 @@
         "ParticleOrbit"
       ],
       "evidence": [
-        "native/services/vfx/cook/define.cpp:540-568",
+        "native/services/vfx/cook/define.cpp:529-557",
         "native/services/vfx/shaders/test/test_model_particle.py:1"
       ],
       "confidence": "guess",
@@ -254,7 +254,7 @@
         },
         {
           "what": "the VfxResource names the model through a `models` patch point (VfxModelPatchPoint at 0x3c), the game's own model-particle route; never a null GUID",
-          "at": "native/services/vfx/cook/build.cpp:435-444"
+          "at": "native/services/vfx/cook/build.cpp:442-451"
         }
       ],
       "api": [

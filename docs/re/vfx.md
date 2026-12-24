@@ -1119,3 +1119,13 @@ values, so it also follows a table another loader made (at most 4,096); in every
 buffer is made once more at the game's size. Kiln holds effects only up to the added part (at most 128 KiB when the store is not
 grown). `native/services/vfx/tests/data_store_sigdb_test.py` pins the site and the allocator's code on the six builds. Nothing of
 this was seen in a running game yet.
+
+## 12. What starting an effect takes **[dis]**
+**At most 64 entries in one effect.** The start of an instance (client 26430625 `0x1a9520`, client 27410447 `0x1aba50`) collects the effect's entries in two arrays on
+its stack with room for 0x40 each and no allocator. The 65th entry goes to their growth code (`0x1590f0` → `0x15da50`), which ends the game: "No
+allocator set in BaseDynamicArray". Kiln refuses such a block.
+
+**An instance that never fits the state buffer** (§3.5, Allocation) is tried again each frame, and each try takes the memory of effects farther from the camera
+(`0x1ad320`), so one oversized effect makes others vanish. Kiln refuses an effect whose entries together need more than 64 MiB. Not known: the
+size of the upload chunk the first free list goes through (`0x1b2040` to `0x1b205c` handles a chunk that is too small as null), so a count between the game's own largest (20,000)
+and the limit is not known to work.

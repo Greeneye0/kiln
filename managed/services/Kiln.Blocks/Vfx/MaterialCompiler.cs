@@ -118,7 +118,7 @@ internal static partial class Compiler
             if (x is not { } n) return;
             if (!double.IsFinite(n) || !float.IsFinite((float)n)) Fail(field, "not a usable number");
             if (n < hardLo) Fail(field, $"{n} is less than {hardLo}");
-            if (n < warnLo || n > warnHi) ctx.Warn(field, $"{n} is outside the usual {warnLo}..{warnHi} range");
+            if (n < warnLo || n > warnHi) ctx.Warn(field, $"{n} is outside {warnLo}..{warnHi}{Untried}");
         }
         void Colour(string field, string? c)
         {
@@ -161,7 +161,7 @@ internal static partial class Compiler
             if (d.Width is { } w)
             {
                 if (!float.IsFinite(w) || w <= 0 || !float.IsFinite(1f / w)) Fail("dissolve.width", $"{w} must be above 0");
-                if (w > 1) ctx.Warn("dissolve.width", $"{w} is above the usual 0..1 range");
+                if (w > 1) ctx.Warn("dissolve.width", $"{w} is outside 0..1{Untried}");
             }
             WarnRange("dissolve.noiseTiling", d.NoiseTiling, 0, 0, VfxHuge);
             WarnRange("dissolve.noiseBlend", d.NoiseBlend, 0, 0, 1);
@@ -169,7 +169,7 @@ internal static partial class Compiler
         if (m.UvScale is { } uv)
         {
             if (!float.IsFinite(uv.U) || !float.IsFinite(uv.V) || uv.U < 0 || uv.V < 0) Fail("uvScale", "must be 0 or more");
-            if (uv.U > VfxHuge || uv.V > VfxHuge) ctx.Warn("uvScale", $"[{uv.U}, {uv.V}] is above the usual 0..{VfxHuge} range");
+            if (uv.U > VfxHuge || uv.V > VfxHuge) ctx.Warn("uvScale", $"[{uv.U}, {uv.V}] is outside 0..{VfxHuge}{Untried}");
         }
         if (m.Shader != null) Fail("shader", "surface shaders aren't built yet: a material draws with the game's own shaders. Take this out for now");
     }
