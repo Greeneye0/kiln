@@ -205,9 +205,10 @@ updated, as the cooked clips do.
     `skeleton`, and left out with a warning elsewhere; sparse ones (Blender's shape keys) are read.
   - A mesh node named `reference_*` is left out: a body to model around.
   - Node transforms are applied.
-  - A model **without a skin** takes at most 12 materials and, since 0.2.0-dev.33.28, 64 meshes in all its LODs together (a mesh is
-    one primitive of one LOD). The game ends on a 65th, so the cook refuses it and says how many there are. A skinned model takes 32
-    materials ([Limits](#limits)) and its meshes are not counted.
+  - A model **without a skin** takes at most 12 materials. As fixed scenery the game takes 64 meshes in all its LODs together (a
+    mesh is one primitive of one LOD) and ends on a 65th; a placed block is not bound by that. The cook warns above 64.
+    0.2.0-dev.33.28 refused such models; 0.2.0-dev.33.29 cooks them again. A skinned model takes 32 materials
+    ([Limits](#limits)) and its meshes are not counted.
 - **UVs.** Top-left origin, as glTF. With the base model's material, your UVs sample its textures. ModelSample maps
   its cubes onto the Bronze Sword's steel and leather.
 - **LODs.** One LOD is fine (346 vanilla models have one). For more, add coarser files in `lods` and thresholds in

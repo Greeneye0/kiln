@@ -442,12 +442,14 @@ class LimitTests(FigureBase):
         with self.assertRaisesRegex(S.SkinError, "33 materials: a model with a skin takes 32"):
             S.check_limits([[{}]], None, [MATERIAL] * 33, skinned=True)
 
-    def test_more_meshes_than_the_static_path_holds(self):
-        four_lods = [[{}] * 17] * 4
-        with self.assertRaisesRegex(S.SkinError, "68 meshes in 4 LODs.*takes 64"):
-            S.check_limits(four_lods, None, [MATERIAL])
-        S.check_limits([[{}] * 16] * 4, None, [MATERIAL])
-        S.check_limits(four_lods, None, [MATERIAL], skinned=True)
+    def test_more_meshes_than_fixed_scenery_holds_is_said_not_refused(self):
+        """0.2.0-dev.33.28 refused it, and Flamebound Ledger (a placed block, 122 meshes) no longer cooked."""
+        ledger = S.check_limits([[{}] * 122], None, [MATERIAL] * 9)
+        self.assertEqual(len(ledger), 1)
+        self.assertIn("122 meshes in 1 LODs", ledger[0])
+        self.assertIn("68 meshes in 4 LODs", S.check_limits([[{}] * 17] * 4, None, [MATERIAL])[0])
+        self.assertEqual(S.check_limits([[{}] * 16] * 4, None, [MATERIAL]), [])
+        self.assertEqual(S.check_limits([[{}] * 17] * 4, None, [MATERIAL], skinned=True), [])
 
     def test_more_joints_than_the_stream_addresses(self):
         p = RM.prepare({"positions": [(0.0, 0.0, 0.0)] * 300, "indices": [0, 1, 2], "normals": None, "tangents": None, "uvs": None, "colors": None,
