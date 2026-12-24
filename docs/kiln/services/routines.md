@@ -110,12 +110,11 @@ Since 1.0 a `goTo` takes `place`, `radius` and `height` (metres), a `job` takes 
 - **Beds.** `SleepTask` uses the villager's bed through the game's own FindBed (its assigned bed, or a free one in
   range). Routines never assign beds: assign a bed with `Survivors.AssignBed` (package 18).
 - **Keep-awake.** While the plan's task is Idle, Roam, Sit, Inspect, GoTo or Job, the game's own "go to bed" check
-  answers no for that villager: it stays up until its next decision, at night too. Before the first decision after an
-  assignment, replacement, resume or restart restore, when the current window wants one of those awake tasks, Kiln
-  already keeps the villager awake and wakes a pre-existing Sleep through `FinishTask` (or ends a trip to bed in
-  `FindBed` / `GoToTarget`), so the routine starts promptly instead of waiting for the villager's game wake-up hour.
-  Vanilla and Sleep tasks (and undecided windows wanting them) leave the game's check alone. The game's sleep check
-  runs at most once per decision (a refused Sleep followed by a vanilla fallback does not ask twice).
+  answers no for that villager: it stays up until its next decision, at night too. When a routine starts, changes,
+  resumes, or returns after a restart while the current window is an awake task, Kiln wakes a sleeping villager (or
+  one on the way to bed) so the routine starts right away instead of waiting for the game's wake-up hour. Vanilla and
+  Sleep tasks (and windows wanting them before the first decision) leave the game's check alone. The game's sleep
+  check runs at most once per decision (a refused Sleep followed by a vanilla fallback does not ask twice).
 
 ## Travel and jobs (since 1.0)
 

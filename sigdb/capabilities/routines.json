@@ -112,11 +112,11 @@
             "keen::ecs::NpcCommon@size"
           ],
           "literals": [
-            "native/services/routines/hooks.cpp:887 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
+            "native/services/routines/hooks.cpp:888 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
             "native/services/routines/routines.cpp:360 a record's write tracker = its pointer + 0x28",
             "native/services/routines/routines.cpp:338 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
           ],
-          "at": "native/services/routines/hooks.cpp:923"
+          "at": "native/services/routines/hooks.cpp:924"
         },
         {
           "what": "puts a held villager's home back after the game's base adoption moved it: MarkWritten on ActiveNpcStateSaved's tracker, then 12 bytes of the record restored",
@@ -135,7 +135,7 @@
             "native/services/routines/routines.cpp:411 ActiveNpcStateSaved = 48 bytes",
             "native/services/routines/hooks.cpp:81 the home = the record's first 12 bytes",
             "native/services/routines/routines.cpp:441 ActiveNpcStateSaved's tracker = ctx.saved + 0x28",
-            "native/services/routines/hooks.cpp:887 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)"
+            "native/services/routines/hooks.cpp:888 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)"
           ],
           "at": "native/services/routines/hooks.cpp:276"
         }
@@ -266,11 +266,11 @@
             "keen::ecs::NpcCommon@size"
           ],
           "literals": [
-            "native/services/routines/hooks.cpp:887 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
+            "native/services/routines/hooks.cpp:888 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
             "native/services/routines/routines.cpp:360 a record's write tracker = its pointer + 0x28",
             "native/services/routines/routines.cpp:338 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
           ],
-          "at": "native/services/routines/hooks.cpp:923"
+          "at": "native/services/routines/hooks.cpp:924"
         }
       ],
       "api": [
@@ -282,7 +282,7 @@
         "native/services/routines/routines.cpp:342-404",
         "native/services/routines/routines.cpp:278-311",
         "native/services/routines/hooks.cpp:420-504",
-        "native/services/routines/hooks.cpp:894-925"
+        "native/services/routines/hooks.cpp:895-926"
       ],
       "confidence": "checked",
       "note": "routines/MarkWritten (called on both write paths) is a rel32 capture inside the routines/SetDecision pattern with no symbol entry in sigdb, so it is not in via. The state and decision numbers of engine.h are compiled in (only the state count is checked against reflection)."
@@ -330,7 +330,7 @@
             "native/services/routines/routines.cpp:411 ActiveNpcStateSaved = 48 bytes",
             "native/services/routines/hooks.cpp:81 the home = the record's first 12 bytes",
             "native/services/routines/routines.cpp:441 ActiveNpcStateSaved's tracker = ctx.saved + 0x28",
-            "native/services/routines/hooks.cpp:887 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)"
+            "native/services/routines/hooks.cpp:888 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)"
           ],
           "at": "native/services/routines/hooks.cpp:276"
         }
@@ -451,8 +451,8 @@
         "native/services/routines/routines.cpp:535-549",
         "native/services/routines/routines.cpp:689-709",
         "native/services/routines/hooks.cpp:295-316",
-        "native/services/routines/hooks.cpp:381-387",
-        "native/services/routines/state.cpp:846-849"
+        "native/services/routines/hooks.cpp:382-388",
+        "native/services/routines/state.cpp:851-854"
       ],
       "confidence": "checked",
       "note": "NpcCommandEvent is also read by the host-only program kiln_routines_commands (kiln.world program_events, observe only), in the steps in which a control lease keeps the game from calling a resting villager's worker; his state, talk bits and SteeringAgent are read from his components then"

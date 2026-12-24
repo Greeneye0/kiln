@@ -4530,8 +4530,9 @@ void test_routine_starts_from_sleep_and_reports_live_state() {
               has(s.inspect(7), "\"nativeState\":7"));
     }
 
-    // 2. Pre-assignment bed trip (FindBed, or GoToTarget with WantsSleep) stops cleanly through FinishTask;
-    // a non-sleep GoToTarget (e.g. WantsSit) is left to finish naturally while kept awake.
+    // 2. Pre-assignment bed trip (FindBed, or GoToTarget with WantsSleep) stops cleanly through DecideTask (not
+    // FinishTask, which is only valid after Sleep/Sitting/Interacting and fails with SleepAnimFinish 0x16); a
+    // non-sleep GoToTarget (e.g. WantsSit) is left to finish naturally while kept awake.
     for (uint8_t st : {uint8_t{native::FindBed}, uint8_t{native::GoToTarget}}) {
         World w;
         Villager v(7);
@@ -4545,11 +4546,16 @@ void test_routine_starts_from_sleep_and_reports_live_state() {
         w.pre();
         v.calls.clear();
         w.run(v, &interrupt_pass);
-        CHECK(t_answer == 0 && count(v.calls, 'Z') == 0 && v.calls == calls({{'S', native::FinishTask}}));
-        CHECK_EQ(v.state(), native::FinishTask);
-        CHECK_EQ(w.engine.stats.got_up.load(), 1u);
-        w.run(v, [](Villager& x) { g_engine->game.finish_state(x.ctx, 0); });
+        CHECK(t_answer == 0 && count(v.calls, 'Z') == 0 &&
+              v.calls == calls({{'S', native::DecideTask}, {'D', native::WantsIdle}, {'S', native::Idle}}));
         CHECK_EQ(v.state(), native::Idle);
+        CHECK_EQ(v.failures(), 0u);
+        CHECK_EQ(w.engine.stats.got_up.load(), 1u);
+        // Next interrupt pass: task is already Idle, no second wake
+        v.calls.clear();
+        w.run(v, &interrupt_pass);
+        CHECK(t_answer == 0 && v.calls.empty() && v.state() == native::Idle);
+        CHECK_EQ(w.engine.stats.got_up.load(), 1u);
     }
     {
         World w;
@@ -4700,6 +4706,155 @@ void test_routine_starts_from_sleep_and_reports_live_state() {
         s.world.run(v, &interrupt_pass);
         s.post();
         CHECK(v.calls == calls({{'F', 0}, {'S', native::FinishTask}}) && v.state() == native::FinishTask);
+    }
+
+    // 7. No wake/sleep loop on refused tasks (Idle fallback stays awake; Vanilla fallback sleeps once and stays asleep),
+    // replacing a manually suspended routine never wakes him, and removing right after waking hands him back to the game.
+    {
+        // Refused GoTo (PlaceMissing) with Vanilla fallback during sleep hours: wakes once, refuses, falls back to
+        // Vanilla -> game puts him back to sleep -> subsequent passes stay asleep (no wake-sleep-wake loop).
+        Service s;
+        Villager v(7);
+        v.trackers(true);
+        v.hours(20.0f, 9.0f);
+        v.now(23, 0);
+        v.state() = native::Sleep;
+        v.decision() = native::WantsSleep;
+        v.sleep_allowed = true;
+        v.vanilla_checks_sleep = true;
+        s.where[7] = v.dynamic();
+        s.fixes[7] = Fix{{10, 0, 10}, 0, false, {}, 100, 1, 1, 1380, nullptr};
+        s.assign(1, 7, wire("a:miss", Kind::Vanilla, {go_to("market")}));
+        s.pre();
+        s.world.run(v, &interrupt_pass);  // wakes Sleep -> FinishTask
+        s.post();
+        CHECK_EQ(v.state(), native::FinishTask);
+        CHECK_EQ(s.world.engine.stats.got_up.load(), 1u);
+        // FinishTask -> DecideTask -> GoTo refused (PlaceMissing), stays DecideTask
+        s.pre();
+        s.world.run(v, [](Villager& x) { g_engine->game.finish_state(x.ctx, 0); });
+        s.post();
+        CHECK_EQ(v.state(), native::DecideTask);
+        CHECK(has(s.inspect(7), "\"taskState\":\"Refused\"") && has(s.inspect(7), "\"lastReason\":\"PlaceMissing\""));
+        // Next DecideTask runs Vanilla fallback -> game's SleepCheck sends him back to FindBed -> Sleep
+        s.pre();
+        s.world.update(v);
+        s.post();
+        CHECK_EQ(v.state(), native::FindBed);
+        v.state() = native::Sleep;
+        v.sleep_allowed = false;  // already in Sleep
+        for (int i = 0; i < 5; ++i) {
+            v.calls.clear();
+            s.pre();
+            s.world.run(v, &interrupt_pass);
+            s.post();
+            CHECK(count(v.calls, 'Z') == 1 && count(v.calls, 'F') == 0 && v.state() == native::Sleep);
+        }
+        CHECK_EQ(s.world.engine.stats.got_up.load(), 1u);
+    }
+    {
+        // Replacing a manually suspended plan while asleep does NOT wake him; removing right after waking hands him back
+        // to the game's own day cleanly.
+        Service s;
+        Villager v(7);
+        v.trackers(true);
+        v.hours(20.0f, 9.0f);
+        v.now(23, 0);
+        v.state() = native::Sleep;
+        v.decision() = native::WantsSleep;
+        v.sleep_allowed = false;
+        s.where[7] = v.dynamic();
+        uint64_t t = 0;
+        CHECK_EQ(s.book.restore(1, 7, wire("a:one", Kind::Idle, {all_day(Kind::Sleep)}), 2, true, "", &done, nullptr, &t), KILN_OK);
+        s.pre();
+        s.post();
+        s.assign(1, 7, wire("a:two", Kind::Idle, {all_day(Kind::Idle)}));
+        v.calls.clear();
+        s.pre();
+        s.world.run(v, &interrupt_pass);
+        s.post();
+        CHECK(count(v.calls, 'Z') == 1 && count(v.calls, 'F') == 0 && v.state() == native::Sleep);
+        CHECK(has(s.inspect(7), "\"assignment\":\"ManualSuspended\""));
+        // Resume wakes him (Sleep -> FinishTask), then Remove before FinishTask finishes: game decides again
+        CHECK_EQ(s.book.resume(1, 7, &done, nullptr, &t), KILN_OK);
+        v.sleep_allowed = true;
+        s.pre();
+        s.world.run(v, &interrupt_pass);
+        s.post();
+        CHECK_EQ(v.state(), native::FinishTask);
+        CHECK_EQ(s.book.remove(1, 7, &done, nullptr, &t), KILN_OK);
+        v.calls.clear();
+        v.sleep_allowed = false;  // real SleepCheck returns false in FinishTask
+        s.pre();
+        s.world.run(v, [](Villager& x) {
+            interrupt_pass(x);
+            g_engine->game.finish_state(x.ctx, 0);  // FinishTask -> DecideTask (vanilla)
+        });
+        s.post();
+        CHECK(s.inspect(7).empty() && v.vanilla == 1 && v.state() == native::Idle);
+    }
+
+    // 8. Live NativeState stays current while held (plain hold, SKIP_WORKER fight/downed, REST_WORKER brain on suspended
+    // routine), never leaks stale hold state when a hold yields to an active routine, and clears on despawn/respawn.
+    {
+        Service s;
+        Villager v(7);
+        v.trackers(true);
+        v.state() = native::Sleep;
+        s.where[7] = v.dynamic();
+        s.assign(1, 7, wire("a:day", Kind::Idle, {all_day(Kind::Idle)}));
+        // Hold starts before the assignment's worker ever runs: Inspect must still report live NativeState, not Invalid
+        CHECK_EQ(s.book.hold(2, 7, 0), KILN_OK);
+        s.pre();
+        s.world.run(v, [](Villager&) {});
+        s.post();
+        CHECK(has(s.inspect(7), "\"assignment\":\"ManualSuspended\"") && has(s.inspect(7), "\"nativeState\":8"));
+        // State changes under the hold (e.g. Follow walking him in Roam) -> Inspect follows live
+        v.state() = native::Roam;
+        s.pre();
+        s.world.run(v, [](Villager&) {});
+        s.post();
+        CHECK(has(s.inspect(7), "\"nativeState\":7"));
+        // SKIP_WORKER (fight/downed) still updates NativeState before skipping the worker
+        CHECK_EQ(s.book.hold(2, 7, KILN_ROUTINES_HOLD_SKIP_WORKER), KILN_OK);
+        v.state() = native::Idle;
+        s.pre();
+        s.world.run(v, [](Villager&) {});
+        s.post();
+        CHECK(has(s.inspect(7), "\"nativeState\":3"));
+        // Villager leaves the world and respawns in Start: NativeState clears on departure (no stale Idle before worker runs)
+        s.where.erase(7);
+        s.pre();
+        s.post();
+        CHECK(has(s.inspect(7), "\"assignment\":\"ManualSuspended\"") && has(s.inspect(7), "\"nativeState\":0"));
+        v.state() = native::Start;
+        s.where[7] = v.dynamic();
+        s.pre();  // before any worker runs for the new spawn
+        CHECK(has(s.inspect(7), "\"nativeState\":0"));
+        s.world.run(v, [](Villager&) {});
+        s.post();
+        CHECK(has(s.inspect(7), "\"nativeState\":1"));
+        // Active routine while REST_WORKER brain hold yields: Inspect sees the routine's live state, not old hold state
+        CHECK_EQ(s.book.hold(2, 7, KILN_ROUTINES_HOLD_REST_WORKER), KILN_OK);
+        uint64_t t = 0;
+        CHECK_EQ(s.book.resume(1, 7, &done, nullptr, &t), KILN_OK);
+        v.state() = native::Sitting;
+        s.pre();
+        s.world.run(v, [](Villager&) {});
+        s.post();
+        CHECK(has(s.inspect(7), "\"assignment\":\"Assigned\"") && has(s.inspect(7), "\"nativeState\":9"));
+        // Active routine despawn + respawn: PendingSpawn clears NativeState so respawn doesn't show stale Sitting
+        s.where.erase(7);
+        s.pre();
+        s.post();
+        CHECK(has(s.inspect(7), "\"assignment\":\"PendingSpawn\"") && has(s.inspect(7), "\"nativeState\":0"));
+        v.state() = native::Start;
+        s.where[7] = v.dynamic();
+        s.pre();
+        CHECK(has(s.inspect(7), "\"assignment\":\"Assigned\"") && has(s.inspect(7), "\"nativeState\":0"));
+        s.world.run(v, [](Villager&) {});
+        s.post();
+        CHECK(has(s.inspect(7), "\"nativeState\":1"));
     }
 }
 

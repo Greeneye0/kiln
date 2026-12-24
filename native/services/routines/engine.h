@@ -270,7 +270,7 @@ struct Stats {
     std::atomic<uint64_t> held_decisions{0}, held_awake{0};
     // since 0.2.0-dev.31.33: worker updates a hold skipped (KILN_ROUTINES_HOLD_SKIP_WORKER)
     std::atomic<uint64_t> skipped_workers{0};
-    // since 0.2.0-dev.32.3: sleepers woken the game's way (FinishState out of Sleep, or FinishTask out of a pre-decision
+    // since 0.2.0-dev.32.3: sleepers woken the game's way (FinishState out of Sleep, or DecideTask out of a pre-decision
     // bed trip) by a KILN_ROUTINES_HOLD_GET_UP hold or an awake routine before its first decision
     std::atomic<uint64_t> got_up{0};
     // since 0.2.0-dev.32.3: roams of the game's own a KILN_ROUTINES_HOLD_NO_ROAM hold turned into Idle

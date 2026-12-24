@@ -20,7 +20,7 @@
 //                           state, decision or failure count touched (chapter 16g §4.1); before the first decision, a
 //                           pre-existing Sleep is finished through FinishState(0) (FinishTask -> bedside teleport ->
 //                           DecideTask) and a pre-existing trip to bed (FindBed, or GoToTarget with WantsSleep) is
-//                           ended through FinishTask so the plan starts promptly. Inside one decision the check runs
+//                           ended through DecideTask so the plan starts promptly. Inside one decision the check runs
 //                           once: a second call (a Sleep the game did not allow, then a vanilla fallback whose chooser
 //                           asks again) gets the first call's answer.
 //   Holds (since 0.2.0-dev.31.33): a villager Kiln holds (Follow, GoTo with a hold) is owned like an assigned one with
@@ -373,6 +373,7 @@ Engine::WorkerAction Engine::on_worker_before(void* ctx) {
         stats.stale.fetch_add(1, std::memory_order_relaxed);
         return WorkerAction::Pass;
     }
+    slot->runtime->native_state = read<uint8_t>(dyn, layout.dyn_state);
     if (slot->skip_worker) {
         // another brain moves him this step: the game's worker stays out (the record is left as it was)
         stats.skipped_workers.fetch_add(1, std::memory_order_relaxed);
@@ -386,7 +387,6 @@ Engine::WorkerAction Engine::on_worker_before(void* ctx) {
         }
     }
     stats.owned.fetch_add(1, std::memory_order_relaxed);
-    slot->runtime->native_state = read<uint8_t>(dyn, layout.dyn_state);
     t_auth = Auth{ctx, slot, false};
     if (slot->keep_home) snapshot_home(ctx, *slot);
     return WorkerAction::Owned;
@@ -761,7 +761,8 @@ bool Engine::on_sleep_check(void* ctx) {
             // this minute. Vanilla or Sleep leaves the game's check alone (a sleeper stays in bed). An awake task keeps
             // him awake so the game cannot send him to bed before DecideTask, and wakes a pre-existing Sleep (through
             // FinishState(0) -> FinishTask, so a bed still teleports him beside it) or ends a trip to bed (FindBed, or
-            // GoToTarget with WantsSleep -> FinishTask) so the routine starts promptly instead of waiting for wakeUpTime.
+            // GoToTarget with WantsSleep -> DecideTask, avoiding FinishTask's SleepAnimFinish error when no sleep
+            // sequence ran) so the routine starts promptly instead of waiting for wakeUpTime.
             const void* time = read<const void*>(ctx, layout.ctx_time);
             const int32_t minute = time ? minute_of(read<int64_t>(time, layout.time_now)) : 0;
             const Kind wanted = a.slot->plan->task_at(a.slot->plan->select(minute));
@@ -772,7 +773,7 @@ bool Engine::on_sleep_check(void* ctx) {
                 game.finish_state(ctx, 0);
             } else if (state == native::FindBed || (state == native::GoToTarget && decision_of(ctx) == native::WantsSleep)) {
                 stats.got_up.fetch_add(1, std::memory_order_relaxed);
-                game.set_state(ctx, native::FinishTask);
+                game.set_state(ctx, native::DecideTask);
             }
             break;
         }
