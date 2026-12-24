@@ -31,6 +31,11 @@ CACHE_FORMAT = 1
 DEFAULT_MAX_MB = 1024
 FRESH_SECONDS = 60.0
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+# The only names this cache gives its own files: prune() leaves everything else alone, because KILN_MODEL_CACHE may
+# name a folder that also holds somebody's own "models".
+_SUB_RE = re.compile(r"^[0-9a-f]{2}$")
+_ENTRY_RE = re.compile(r"^[0-9a-f]{64}\.json$")
+_TMP_RE = re.compile(r"^\.[0-9a-f]{12}\.tmp$")
 _DISABLED = frozenset({"", "0", "off", "false", "no", "none"})
 _SKIP_DIRS = frozenset({"tests", "lab", "samples", "native", "__pycache__", "node_modules"})
 
@@ -635,18 +640,18 @@ class ModelCache:
             if _no_symlink(models_root) is not None and CP.fs_path(models_root).is_dir():
                 for sub in CP.fs_path(models_root).iterdir():
                     try:
-                        if _no_symlink(sub) is None or not sub.is_dir():
+                        if not _SUB_RE.match(sub.name) or _no_symlink(sub) is None or not sub.is_dir():
                             continue
                         for p in sub.iterdir():
                             try:
                                 mst = _no_symlink(p)
                                 if mst is None or not stat.S_ISREG(mst.st_mode):
                                     continue
-                                if p.name.endswith(".tmp"):
+                                if _TMP_RE.match(p.name):
                                     if now - mst.st_mtime >= FRESH_SECONDS:
                                         p.unlink(missing_ok=True)
                                     continue
-                                if not p.name.endswith(".json"):
+                                if not _ENTRY_RE.match(p.name):
                                     continue
                                 try:
                                     doc = json.loads(_read_file_strict(p).decode("utf-8"))
@@ -674,14 +679,14 @@ class ModelCache:
             if _no_symlink(blobs_root) is not None and CP.fs_path(blobs_root).is_dir():
                 for sub in CP.fs_path(blobs_root).iterdir():
                     try:
-                        if _no_symlink(sub) is None or not sub.is_dir():
+                        if not _SUB_RE.match(sub.name) or _no_symlink(sub) is None or not sub.is_dir():
                             continue
                         for p in sub.iterdir():
                             try:
                                 bst = _no_symlink(p)
                                 if bst is None or not stat.S_ISREG(bst.st_mode):
                                     continue
-                                if p.name.endswith(".tmp"):
+                                if _TMP_RE.match(p.name):
                                     if now - bst.st_mtime >= FRESH_SECONDS:
                                         p.unlink(missing_ok=True)
                                     continue

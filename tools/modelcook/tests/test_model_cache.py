@@ -452,6 +452,21 @@ class ModelCacheTests(Base):
         self.assertEqual(list((self.cache_dir / "models").rglob("*.json")), [])
         self.assertEqual([f for f in (self.cache_dir / "blobs").rglob("*") if f.is_file()], [])
 
+    def test_prune_touches_only_files_the_cache_named_itself(self):
+        # KILN_MODEL_CACHE may name a folder with somebody's own "models" and "blobs" in it
+        own = [self.cache_dir / rel for rel in ("models/sword/sword.json", "models/sword/notes.tmp", "models/ab/sword.json",
+                                                "models/ab/notes.tmp", "blobs/ab/notes.tmp", "blobs/sword/" + "a" * 64)]
+        stale = [self.cache_dir / rel for rel in ("models/ab/.0123456789ab.tmp", "blobs/ab/.0123456789ab.tmp",
+                                                  "models/ab/" + "b" * 64 + ".json", "blobs/ab/" + "a" * 64)]
+        old = 1_600_000_000
+        for p in own + stale:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("{}")
+            os.utime(p, (old, old))
+        cache.ModelCache(self.cache_dir, max_bytes=1).prune()
+        self.assertEqual([str(p) for p in own if not p.is_file()], [])
+        self.assertEqual([str(p) for p in stale if p.exists()], [])
+
     def test_steps_model_parameters_are_all_accounted_for(self):
         given = set(inspect.signature(R.S.model).parameters)
         self.assertEqual(given, cache.MODEL_PARAMS,
