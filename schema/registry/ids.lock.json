@@ -8592,7 +8592,7 @@
           "readOnly": false,
           "joinedClient": "serverOnly",
           "min": 0,
-          "max": 100,
+          "max": 3.4028234663852886e+38,
           "holds": [
             "max",
             "min",
@@ -8611,7 +8611,7 @@
           "readOnly": false,
           "joinedClient": "serverOnly",
           "min": 0,
-          "max": 100,
+          "max": 3.4028234663852886e+38,
           "holds": [
             "max",
             "min",
@@ -8630,7 +8630,7 @@
           "readOnly": false,
           "joinedClient": "serverOnly",
           "min": 0,
-          "max": 100,
+          "max": 3.4028234663852886e+38,
           "holds": [
             "max",
             "min",

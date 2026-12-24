@@ -335,7 +335,7 @@
         "buildCost": {
           "type": "float",
           "min": 0,
-          "max": 100,
+          "max": 3.4028234663852886e+38,
           "ops": "number",
           "holds": [
             "pin",
@@ -351,7 +351,7 @@
         "buildRefund": {
           "type": "float",
           "min": 0,
-          "max": 100,
+          "max": 3.4028234663852886e+38,
           "ops": "number",
           "holds": [
             "pin",
@@ -367,7 +367,7 @@
         "digDamage": {
           "type": "float",
           "min": 0,
-          "max": 100,
+          "max": 3.4028234663852886e+38,
           "ops": "number",
           "holds": [
             "pin",
