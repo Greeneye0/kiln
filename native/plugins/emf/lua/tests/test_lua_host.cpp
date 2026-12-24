@@ -59,10 +59,10 @@ TEST_CASE("lua host: sandbox: no os.exit, require only finds the mod's own files
     CHECK(logged("util says hello"));
     CHECK(logged("loadlib is nil"));
     CHECK(host.status("looper").find("paused") == 0);
-    CHECK(logged("longer than 250 ms"));
+    CHECK(logged("longer than 1000 ms"));
 }
 
-TEST_CASE("lua host: the 250 ms limit follows the host's clock only: a clock that jumps at every look stops a finite script, a still one never does") {
+TEST_CASE("lua host: the time limit follows the host's clock only: a clock that jumps at every look stops a finite script, a still one never does") {
     Rig r(L"clocklimit");
     add_script(r.dir, "busy", "local n = 0\nfor i = 1, 3000000 do n = n + i end\nemf.log(\'busy done\', n)\n");
     uint64_t now = 0;
@@ -76,11 +76,11 @@ TEST_CASE("lua host: the 250 ms limit follows the host's clock only: a clock tha
     add_script(r2.dir, "busy", "local n = 0\nfor i = 1, 3000000 do n = n + i end\nemf.log(\'busy done\', n)\n");
     uint64_t t = 0;
     Host jumping(&r2.api, r2.dir);
-    jumping.set_clock([&t] { return t += 100; });  // each look counts 50 of its 100 ms: the sixth is past it
+    jumping.set_clock([&t] { return t += 100; });  // each look counts 50 of its 100 ms: the 21st is past it
     jumping.load_all();
     CHECK(jumping.status("busy").find("paused") == 0);
     CHECK_FALSE(logged("busy done"));
-    CHECK(logged("longer than 250 ms"));
+    CHECK(logged("longer than 1000 ms"));
 }
 
 TEST_CASE("lua host: on_tick callbacks run on tick; a callback error pauses the mod") {
@@ -265,7 +265,7 @@ TEST_CASE("lua host: the time limit holds against pcall and the debug library; n
     CHECK(host.status("spinner").find("paused") == 0);
     CHECK(host.status("xspinner").find("paused") == 0);
     CHECK(host.status("cospinner").find("paused") == 0);
-    CHECK(logged("spinner/main.lua:1: the script ran longer than 250 ms"));  // where it looped
+    CHECK(logged("spinner/main.lua:1: the script ran longer than 1000 ms"));  // where it looped
     CHECK(logged("sethook is nil getregistry is nil"));
     CHECK(logged("traceback is function"));
     CHECK(logged("execute is nil popen is nil"));
@@ -537,8 +537,8 @@ TEST_CASE("lua host: world data: an endless loop of saves still ends") {
     host.tick(kServer);
     r.run_command("saver.save");
     CHECK(host.status("saver").find("paused") == 0);
-    CHECK(logged("saver/main.lua:3: the script ran longer than 250 ms"));
-    CHECK(std::stoull(read_file(file)) < 1500);  // 15 s of writes at the most
+    CHECK(logged("saver/main.lua:3: the script ran longer than 1000 ms"));
+    CHECK(std::stoull(read_file(file)) < 2000);  // 20 s of writes at the most
     DeleteFileW(file.c_str());
 }
 
@@ -1202,7 +1202,7 @@ TEST_CASE("lua host: a client step does not wait for a script busy in the server
     Rig r(L"busy_elsewhere");
     add_script(r.dir, "slowpoke", kSlowpoke);
     Host host(&r.api, r.dir);
-    host.set_clock([] { return uint64_t{1000}; });  // the held call must not count against the 250 ms limit
+    host.set_clock([] { return uint64_t{1000}; });  // the held call must not count against the time limit
     host.load_all();
     host.tick(kClient);
     REQUIRE(r.fake.hud["slowpoke.n"] == "1");
@@ -1258,8 +1258,8 @@ TEST_CASE("lua host: a client step with bus messages waits only for the scripts 
     hold.let_go();
 }
 
-TEST_CASE("lua host: a call that waited 2 s goes on: a slow game call or write is not the script running, in pcall too") {
-    // each mod: one call that waits 2 s by the limit's clock (emf.log on a slow disk, or the write of the world's data),
+TEST_CASE("lua host: a call that waited 2 s, or 15 times 2 s, goes on: a slow game call or write is not the script running, in pcall too") {
+    // each mod: one call that waits 2 s (the last one: 15 times) by the limit's clock (emf.log on a slow disk, or the write of the world's data),
     // then enough instructions for many looks at that clock
     const char* waits[] = {
         "emf.log('SLOW')",
@@ -1268,6 +1268,7 @@ TEST_CASE("lua host: a call that waited 2 s goes on: a slow game call or write i
         "coroutine.resume(coroutine.create(function() emf.log('SLOW') end))",
         "emf.save_world_data('written')",
         "pcall(emf.save_world_data, 'written')",
+        "for _ = 1, 15 do emf.log('SLOW') for i = 1, 5000 do end end",  // several files on a slow disk, work in between
     };
     const size_t n = std::size(waits);
     Rig r(L"waited");
@@ -1300,7 +1301,7 @@ TEST_CASE("lua host: a call that waited 2 s goes on: a slow game call or write i
         CHECK(host.status(id) == "running");
         CHECK(std::find(r.fake.replies.begin(), r.fake.replies.end(), id + " done") != r.fake.replies.end());
     }
-    CHECK(logs == 4);  // every wait happened
+    CHECK(logs == 4 + 15);  // every wait happened
     CHECK(read_file(files[4]) == "written");
     CHECK(read_file(files[5]) == "written");
     for (const auto& f : files) DeleteFileW(f.c_str());
@@ -1328,15 +1329,15 @@ TEST_CASE("lua host: an endless loop ends with file and line: in pcall, in corou
         const std::string id = "endless" + std::to_string(i);
         CAPTURE(std::string(loops[i]));
         CHECK(host.status(id).find("paused") == 0);
-        CHECK(logged((id + "/main.lua:1: the script ran longer than 250 ms").c_str()));
+        CHECK(logged((id + "/main.lua:1: the script ran longer than 1000 ms").c_str()));
     }
     CHECK_FALSE(logged("WENT ON"));
-    for (const char* id : {"endless5", "endless6"}) {  // "a few seconds": at most 15 s of 10 ms calls
+    for (const char* id : {"endless5", "endless6"}) {  // at most 25 s of 10 ms calls
         size_t calls = 0;
         for (const auto& l : r.fake.log) calls += l == std::string("[") + id + "] tick";
         CAPTURE(id);
         CHECK(calls > 0);
-        CHECK(calls < 1500);
+        CHECK(calls < 2500);
     }
 }
 
@@ -1358,5 +1359,5 @@ TEST_CASE("lua host: calls inside a call share its time limit: an endless loop t
     r.run_command("nest.go");
     CHECK(logged("[nest] inner"));
     CHECK(host.status("nest").find("paused") == 0);
-    CHECK(logged("longer than 250 ms"));
+    CHECK(logged("longer than 1000 ms"));
 }
