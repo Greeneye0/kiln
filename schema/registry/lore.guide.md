@@ -37,10 +37,13 @@ stage.Lore.SetTexts(RegistryId.Game("lore_1a2b3c4d"), new RegistryTexts
 The same call in `Registries.Change` takes effect while the game runs and can be taken back. Open the note again to see it.
 
 ```csharp
+if (!Capabilities.Is("kiln.registry.live")) return;   // changes while running need it
 var change = Registries.Change(stage => stage.Lore.SetTexts(RegistryId.Game("lore_1a2b3c4d"),
     new RegistryTexts { Description = "The door is open now." }));
+if (!change.Result.Ok) Log.Warn($"lore: {change.Result.Reason}");
 // later
-change.Revert();
+var back = change.Revert();
+if (!back.Ok) Log.Warn($"lore: {back.Reason}");
 ```
 
 **Languages.** The game's language picks its own key (`de-de`), then its primary language (`de`), then `en`, then `*`. So a text
@@ -88,7 +91,7 @@ public sealed class MyLoreMod : Mod
 
     public override void OnRegistry(RegistryContext context)
     {
-        if (context.EntryPoint != RegistryEntryPoint.GameStart) return;
+        if (!Registries.Available || context.EntryPoint != RegistryEntryPoint.GameStart) return;
         Registries.For(context).Alter(stage => stage.Lore.SetTexts(RegistryId.Game("lore_1a2b3c4d"),
             new RegistryTexts { Name = "A new title", Description = "The new text." }));
     }
