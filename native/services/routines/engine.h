@@ -70,6 +70,7 @@ struct Place {
     uint32_t serial = 0;                    // changes when the place moves: a walk aimed at another serial aims again
     Reason refusal = Reason::PlaceMissing;  // when not set
     bool at = false;                        // Pre saw him stand there (within the window's radius and height), no teleport since
+    Reason failed = Reason::Unreachable;    // why, when the game's walk there fails in this step (from where Pre saw him)
 };
 
 struct TaskEvent {
@@ -358,8 +359,8 @@ public:
     void on_worker_after(void* ctx, bool owned);
     SetStateFrame on_set_state_before(void* ctx, uint8_t& state);
     void on_set_state_after(void* ctx, uint8_t state, const SetStateFrame& frame);
-    FinishFrame on_finish_state_before(void* ctx);
-    void on_finish_state_after(void* ctx, uint8_t condition, const FinishFrame& frame);
+    FinishFrame on_finish_state_before(void* ctx, uint8_t condition);
+    void on_finish_state_after(void* ctx, uint8_t condition, const FinishFrame& frame, bool ran = true);  // ran: not canceled
     bool on_commands_before(void* ctx);
     void on_commands_after(void* ctx, bool outer);
     void on_adopt_after(void* ctx);

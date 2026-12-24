@@ -242,6 +242,14 @@ Book::PlaceEntry Book::current_place(uint32_t npc, const Assignment& a, const Wi
     return p;
 }
 
+// Since 1.0: why a walk that ended with him at `at` did not reach the place. Within reach of it, only the way is missing.
+static Reason short_of(const float at[3], const float place[3], const Window& w) {
+    if (at_place(at, place, w.radius_mm, w.height_mm)) return Reason::Unreachable;
+    const double dx = static_cast<double>(at[0]) - place[0], dz = static_cast<double>(at[2]) - place[2];
+    const double r = w.radius_mm / 1000.0;
+    return dx * dx + dz * dz <= r * r ? Reason::OtherFloor : Reason::ShortOfPlace;
+}
+
 std::vector<Place> Book::places_for(uint32_t npc_id, const Assignment& a, const Fix* fix) const {
     std::vector<Place> out;
     const auto& windows = a.plan->windows;
@@ -269,6 +277,7 @@ std::vector<Place> Book::places_for(uint32_t npc_id, const Assignment& a, const 
         p.set = true;
         std::memcpy(p.pos, point.pos, sizeof p.pos);
         p.at = fix && at_place(fix->pos, p.pos, w.radius_mm, w.height_mm);
+        p.failed = short_of(fix->pos, p.pos, w);
     }
     return out;
 }
@@ -372,14 +381,7 @@ void Book::judge(uint32_t npc_id, Assignment& a, const Fix* fix) {
         if (rt.walking) return;  // still going around an obstacle
     } else if (walk == Walk::None) return;
     rt.walk = static_cast<uint8_t>(Walk::None);
-    Reason why = Reason::ShortOfPlace;
-    if (there || walk == Walk::Dropped) why = Reason::Unreachable;
-    else {
-        const double dx = static_cast<double>(fix->pos[0]) - place.pos[0], dz = static_cast<double>(fix->pos[2]) - place.pos[2];
-        const double r = w.radius_mm / 1000.0;
-        if (dx * dx + dz * dz <= r * r) why = Reason::OtherFloor;
-    }
-    rt.push(TaskState::Refused, why);
+    rt.push(TaskState::Refused, walk == Walk::Dropped ? Reason::Unreachable : short_of(fix->pos, place.pos, w));
     rt.skip_window = rt.window;
 }
 

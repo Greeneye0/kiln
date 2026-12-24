@@ -221,7 +221,7 @@ thread_local FinishEntry t_finish_stack[kStackMax]{};
 thread_local uint32_t t_finish_depth = 0;
 
 void on_finish_before_cb(gf::routines::finishState::BeforeEvent& ev) {
-    const auto frame = g_engine.on_finish_state_before(ev.ctx);
+    const auto frame = g_engine.on_finish_state_before(ev.ctx, ev.condition);
     if (frame.watch && t_finish_depth < kStackMax) {
         t_finish_stack[t_finish_depth++] = FinishEntry{ev.ctx, ev.caller(), frame};
     }
@@ -233,7 +233,7 @@ void on_finish_after_cb(gf::routines::finishState::AfterEvent& ev) {
     if (top.ctx != ev.ctx || top.caller != ev.caller()) return;
     const Engine::FinishFrame frame = top.frame;
     --t_finish_depth;
-    if (!ev.cancelled()) g_engine.on_finish_state_after(ev.ctx, ev.condition, frame);
+    g_engine.on_finish_state_after(ev.ctx, ev.condition, frame, !ev.cancelled());
 }
 
 void on_sleep_override_cb(gf::routines::sleepCheck::OverrideEvent& ev) {

@@ -343,6 +343,7 @@ struct Villager {
     // set: the enter handler of this state calls the chooser again (a nested dispatch)
     uint8_t reenter_on = 0xff;
     bool finish_from_decide = true;
+    bool fail_to_decide = false;  // since 1.0: a state that fails goes straight to DecideTask, as a failed Roam does in the game
     // since 1.0: the game's ProcessCommands walks the list the context points at instead of taking command_state, and what
     // it took: the first float of each command's position (the tests' name for it)
     bool walks_list = false;
@@ -473,8 +474,8 @@ bool game_finish_state(void* ctx, uint8_t condition) {
     v.calls.push_back({'F', condition});
     if (condition == 1) ++v.failures();
     if (v.state() == native::DecideTask && !v.finish_from_decide) return false;
-    const uint8_t to = v.finish_to_decide && condition == 0 && v.state() != native::DecideTask ? native::DecideTask
-                                                                                             : target_of(v.state(), condition, v.decision());
+    const bool decide = condition == 0 ? v.finish_to_decide : v.fail_to_decide;
+    const uint8_t to = decide && v.state() != native::DecideTask ? native::DecideTask : target_of(v.state(), condition, v.decision());
     g_engine->game.set_state(ctx, to);
     return true;
 }
@@ -3847,6 +3848,68 @@ void test_travel_arrives_only_where_the_server_has_him() {
     CHECK_STR(n.since(), "Started>Suspended:Unloaded");
 }
 
+// The game's walk fails and its next decision comes in the same worker call, before Pre could judge the walk (seen on a
+// server: the walk to a floor above was closed as Interrupted and made again at once, for ever). Inside the game's
+// FinishState, or right after it through FinishTask.
+void test_travel_a_failed_walk_is_refused_before_the_next_decision() {
+    for (const bool inside : {true, false}) {
+        // with him at `f`: what the failed walk's step says, then what the next decision does
+        const auto fails = [&](Traveller& t, const Fix& f) {
+            t.v.fail_to_decide = inside;
+            t.v.finish_to_decide = false;
+            t.s.fixes[7] = f;
+            t.s.pre();
+            t.v.state() = native::Roam;
+            t.s.world.run(t.v, inside ? +[](Villager& x) { g_engine->game.finish_state(x.ctx, 1); }
+                                      : +[](Villager& x) {
+                                            g_engine->game.finish_state(x.ctx, 1);  // to FinishTask
+                                            g_engine->game.finish_state(x.ctx, 0);  // to DecideTask
+                                        });
+            t.s.post();
+            return t.since();
+        };
+        Traveller floor(go_to("market", 3000, 1500));
+        CHECK_STR(fails(floor, fix_at(101, 23.0f, 100)), "Started>Refused:OtherFloor None>Chosen:null Chosen>Started:null");
+        // the fallback, once; the next decision tries the window again
+        CHECK(floor.v.state() == native::Idle && has(floor.s.events.back(), "\"task\":\"idle\""));
+        floor.s.tick();
+        CHECK(floor.since().empty());  // Pre finds nothing left to judge
+        floor.s.pre();
+        floor.v.state() = native::DecideTask;
+        floor.s.world.update(floor.v);
+        floor.s.post();
+        CHECK(floor.v.state() == native::Roam && target_is(floor.v, 100, 20, 100));
+        floor.since();
+        CHECK_STR(fails(floor, fix_at(101, 23.0f, 100)), "Started>Refused:OtherFloor None>Chosen:null Chosen>Started:null");
+
+        Traveller away(go_to("market"));
+        CHECK_STR(fails(away, fix_at(40, 20, 40)), "Started>Refused:ShortOfPlace None>Chosen:null Chosen>Started:null");
+        Traveller near(go_to("market"));
+        Fix wall = fix_at(100, 20, 100);  // within reach of it, a wall between them
+        wall.surface = [](KilnOwner, const float*, const float*) { return Surface::Blocked; };
+        CHECK_STR(fails(near, wall), "Started>Refused:Unreachable None>Chosen:null Chosen>Started:null");
+        // the place moved while he walked: that walk says nothing about the new spot, he goes there
+        Traveller moved(go_to("market"));
+        const auto elsewhere = place_at(200, 20, 200);
+        CHECK_EQ(moved.s.book.set_place(1, 7, "market", &elsewhere), KILN_OK);
+        CHECK_STR(fails(moved, fix_at(40, 20, 40)), "Started>Suspended:Interrupted None>Chosen:null Chosen>Started:null");
+        CHECK(moved.v.state() == native::Roam && target_is(moved.v, 200, 20, 200));
+    }
+    // a FinishState somebody canceled ended nothing: the walk goes on, and the next decision is not its failure
+    Traveller kept(go_to("market"));
+    kept.s.fixes[7] = fix_at(40, 20, 40);
+    kept.s.pre();
+    kept.v.state() = native::Roam;
+    kept.s.world.run(kept.v, [](Villager& x) {
+        const auto frame = g_engine->on_finish_state_before(x.ctx, 1);
+        g_engine->on_finish_state_after(x.ctx, 1, frame, false);
+        x.state() = native::DecideTask;
+        dispatch(x, native::PhaseUpdate);
+    });
+    kept.s.post();
+    CHECK_STR(kept.since(), "Started>Suspended:Interrupted None>Chosen:null Chosen>Started:null");
+}
+
 void test_travel_teleports_unloads_and_moving_places() {
     // a teleport is never an arrival, also onto the place: Teleported (Suspended), the next decision walks again
     Traveller t(go_to("market"));
@@ -4296,6 +4359,7 @@ void test_state() {
     test_resume_starts_afresh();
     test_travel_places_in_the_book();
     test_travel_arrives_only_where_the_server_has_him();
+    test_travel_a_failed_walk_is_refused_before_the_next_decision();
     test_travel_teleports_unloads_and_moving_places();
     test_server_surface();
     test_travel_first_step_and_interrupted_work();
