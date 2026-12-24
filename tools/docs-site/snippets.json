@@ -95,7 +95,8 @@
     "docs/kiln/config.md": { "cover": "listed", "fences": {
       "2": { "wrap": "file" },
       "3": { "wrap": "file" },
-      "4": { "wrap": "file" }
+      "4": { "wrap": "file" },
+      "5": { "wrap": "file" }
     } },
     "docs/kiln/modding/pets.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },

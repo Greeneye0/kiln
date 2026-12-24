@@ -77,6 +77,17 @@ internal static unsafe class ShellScenes
         ["settings-details-large"] = new(1920, 1080, r => PlatesSettings.ManyScene(r, "workshop.topUpExistingStacks")) { UiScale = 1.5f },
         // ... and at the largest Kiln size and text scale (150 % and 140 %): the name and what it does never run into each other
         ["settings-details-max"] = new(1920, 1080, r => PlatesSettings.ManyScene(r, "workshop.topUpExistingStacks")) { UiScale = 1.5f, TextScale = 1.4f },
+        // settings that hold items ([ItemPicker]): the form's rows, a list's page with what is chosen (one item of a mod that is
+        // not here), a search over every item with a controller, a search in a category (four weapons of one name), a list with
+        // nothing chosen, one item's page (it starts at the item), and the rows and the page at the largest sizes
+        ["settings-items"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r)),
+        ["settings-items-max"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["settings-items-list"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r, "neverPickUp")),
+        ["settings-items-list-max"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r, "neverPickUp")) { UiScale = 1.5f, TextScale = 1.4f },
+        ["settings-items-search"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r, "neverPickUp", "resin")) { Input = "xbox" },
+        ["settings-items-category"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r, "neverPickUp", "ancestral", 3)),
+        ["settings-items-empty"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r, "alwaysSold")),
+        ["settings-items-one"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r, "bait")),
         // the Settings directory with eighteen mods (Kiln's owners on one line, one-line mod rows: HadToRegister 12-01), at 100 %,
         // at the player's Kiln size 150 %, at the largest Kiln size and text scale, and on a controller (the focus on Graphics'
         // tile, moved there from Kiln's with the d-pad)

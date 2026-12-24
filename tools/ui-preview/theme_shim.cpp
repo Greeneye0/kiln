@@ -188,7 +188,7 @@ namespace {
 struct PadKey {
     uint16_t mask;
     ImGuiKey key;
-    ImGuiKey keyboard = ImGuiKey_None;  // navigation checks may inject only these directions and confirm
+    ImGuiKey keyboard = ImGuiKey_None;  // navigation checks may inject only these directions, confirm and back
 };
 constexpr PadKey kPadKeys[] = {
     {kui::device::kUp, ImGuiKey_GamepadDpadUp, ImGuiKey_UpArrow},
@@ -196,8 +196,8 @@ constexpr PadKey kPadKeys[] = {
     {kui::device::kLeft, ImGuiKey_GamepadDpadLeft, ImGuiKey_LeftArrow},
     {kui::device::kRight, ImGuiKey_GamepadDpadRight, ImGuiKey_RightArrow},
     {kui::device::kA, ImGuiKey_GamepadFaceDown, ImGuiKey_Enter},
-    {kui::device::kB, ImGuiKey_GamepadFaceRight}, {kui::device::kX, ImGuiKey_GamepadFaceLeft},
-    {kui::device::kY, ImGuiKey_GamepadFaceUp}, {kui::device::kStart, ImGuiKey_GamepadStart},
+    {kui::device::kB, ImGuiKey_GamepadFaceRight, ImGuiKey_Escape},
+    {kui::device::kX, ImGuiKey_GamepadFaceLeft}, {kui::device::kY, ImGuiKey_GamepadFaceUp}, {kui::device::kStart, ImGuiKey_GamepadStart},
     {kui::device::kBack, ImGuiKey_GamepadBack}, {kui::device::kL3, ImGuiKey_GamepadL3},
     {kui::device::kR3, ImGuiKey_GamepadR3}, {kui::device::kLB, ImGuiKey_GamepadL1},
     {kui::device::kRB, ImGuiKey_GamepadR1},

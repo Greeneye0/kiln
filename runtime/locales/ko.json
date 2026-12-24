@@ -2355,6 +2355,21 @@
       "keep": "배치 유지",
       "confirm": "배치 지우기"
     },
+    "items": {
+      "none": "아이템 없음",
+      "count": {
+        "other": "아이템 {count}개"
+      },
+      "chosen": "선택됨",
+      "chosen_count": "선택됨({count})",
+      "all": "모든 아이템",
+      "add": "추가",
+      "remove": "제거",
+      "remove_all": "모두 제거",
+      "done": "완료",
+      "unknown": "이 게임에 없음",
+      "empty": "아직 선택한 아이템이 없습니다. 입력해서 모든 아이템을 검색하거나 분류를 고르세요."
+    },
     "locked": {
       "server": "서버에서 설정함",
       "server_config": "접속 중에는 서버의 설정 사용"

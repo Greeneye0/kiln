@@ -30,6 +30,8 @@ internal enum SettingControl
     Choice = 2,
     /// <summary>A text field (a name, a duration, a list).</summary>
     Text = 3,
+    /// <summary>One of the game's items or a list of them ([ItemPicker]): their icons and a button that opens the item page.</summary>
+    Items = 4,
 }
 
 /// <summary>Who may change a setting (the inspector's "Changed by").</summary>
@@ -75,7 +77,7 @@ internal readonly record struct SettingChoice(string Value, string Label)
 }
 
 /// <summary>One setting as the form shows it. Values are bool (Toggle), double (Slider), string (Choice: a choice's
-/// <see cref="SettingChoice.Value"/>; Text).</summary>
+/// <see cref="SettingChoice.Value"/>; Text; Items: the entry's text, <see cref="SettingItemLists"/>).</summary>
 internal sealed record SettingField
 {
     /// <summary>Unique within its owner ("menus-client/modEntries", "look.size").</summary>
@@ -129,6 +131,9 @@ internal sealed record SettingField
     /// <summary>A choice drawn as swatches or item slots instead of the drop-down (every choice has the visual); None: the
     /// drop-down. Too many choices for two lines of tiles are the drop-down still (<see cref="SettingTiles.Of"/>).</summary>
     public SettingVisual Visual { get; init; }
+
+    /// <summary>What an item setting (<see cref="SettingControl.Items"/>) holds; null: another kind.</summary>
+    public SettingItemSpec? Items { get; init; }
 
     /// <summary>Why it cannot be changed here now (shown under its name); null: it can.</summary>
     public string? Locked { get; init; }
@@ -385,15 +390,20 @@ internal sealed class SettingsHistory
     /// <summary>The owner has a step to take back.</summary>
     public bool CanUndo(string owner) => _steps.TryGetValue(owner, out var l) && l.Count > 0;
 
+    /// <summary>The owner's last step is a single-field change of <paramref name="key"/> (for sub-pages editing one setting).</summary>
+    public bool CanUndoKey(string owner, string key) =>
+        _steps.TryGetValue(owner, out var l) && l.Count > 0 &&
+        l[^1] is { Reset: false, Edits.Count: 1 } top && string.Equals(top.Edits[0].Key, key, StringComparison.Ordinal);
+
     /// <summary>Steps kept for the owner.</summary>
     public int Count(string owner) => _steps.TryGetValue(owner, out var l) ? l.Count : 0;
 
-    /// <summary>A change of one field from <paramref name="before"/>. A change of the same field within <see cref="MergeMs"/> of
-    /// the last one joins that step (its first value is what Undo restores).</summary>
-    public void Record(string owner, string key, object? before, double nowMs)
+    /// <summary>A change of one field from <paramref name="before"/>. When <paramref name="merge"/> is true, a change of the
+    /// same field within <see cref="MergeMs"/> of the last one joins that step (its first value is what Undo restores).</summary>
+    public void Record(string owner, string key, object? before, double nowMs, bool merge = true)
     {
         var l = List(owner);
-        if (l.Count > 0 && l[^1] is { Reset: false, Edits.Count: 1 } top && top.Edits[0].Key == key && nowMs - top.At <= MergeMs)
+        if (merge && l.Count > 0 && l[^1] is { Reset: false, Edits.Count: 1 } top && top.Edits[0].Key == key && nowMs - top.At <= MergeMs)
         {
             top.At = nowMs;
             return;
@@ -459,7 +469,7 @@ internal sealed class SettingsEditor
 
     /// <summary>A widget gave <paramref name="f"/> <paramref name="value"/>. <paramref name="inGesture"/>: a drag or typing is
     /// running (held until <see cref="End"/>). A locked field takes nothing.</summary>
-    public void Change(ISettingsTarget target, string owner, SettingField f, object value, bool inGesture, double nowMs)
+    public void Change(ISettingsTarget target, string owner, SettingField f, object value, bool inGesture, double nowMs, bool merge = true)
     {
         if (!f.Editable) return;
         if (_held is { } other && (other.Owner != owner || other.Key != f.Key)) Flush(target, nowMs);
@@ -471,7 +481,7 @@ internal sealed class SettingsEditor
             return;
         }
         _held = null;
-        Commit(target, owner, f.Key, before, value, nowMs);
+        Commit(target, owner, f.Key, before, value, nowMs, merge);
     }
 
     /// <summary>The gesture of the field ended (the drag let go, Enter in a text): its value applies, one Undo step.</summary>
@@ -530,11 +540,11 @@ internal sealed class SettingsEditor
         History.Reset();
     }
 
-    private void Commit(ISettingsTarget target, string owner, string key, object? before, object value, double nowMs)
+    private void Commit(ISettingsTarget target, string owner, string key, object? before, object value, double nowMs, bool merge = true)
     {
         if (SettingValues.Same(before, value)) return;
         target.Set(owner, key, value);
-        History.Record(owner, key, before, nowMs);
+        History.Record(owner, key, before, nowMs, merge);
     }
 }
 
@@ -648,6 +658,7 @@ internal static class SettingsText
         SettingControl.Toggle => v is true ? KilnText.T("settingspage.on") : KilnText.T("settingspage.off"),
         SettingControl.Slider => v is double d ? Number(f, d) : "",
         SettingControl.Choice => f.ChoiceIndex(v) is var i and >= 0 ? f.Choices[i].Label : Humanize(v as string),
+        SettingControl.Items when f.Items is { } spec => SettingItemLists.Words(spec, v),
         _ => v as string ?? "",
     };
 
@@ -775,10 +786,9 @@ internal static class ConfigFields
         var step = kind == SettingControl.Slider ? e.Step ?? (e.Type == "int" ? 1 : 0) : 0;
         var digits = e.Type == "int" ? 0 : step > 0 ? SettingsText.DigitsOf(step) : Span(e) >= 100 ? 0 : Span(e) >= 10 ? 1 : 2;
         var shown = locked is null ? ConfigScreens.Shown(f, e) : ConfigScreens.Display(e, e.Value);
-        var (visual, choices) = kind == SettingControl.Choice
-            ? SettingVisuals.Of(e, () => $"{f.Owner?.Info.Name ?? f.ModId} ({f.ModId}): setting '{label}' ({f.Id} {e.Path})",
-                f.Owner is { } mod ? text => mod.Log.Write(LogLevel.Warn, text) : null)
-            : (SettingVisual.None, Array.Empty<SettingChoice>());
+        Func<string> where = () => $"{f.Owner?.Info.Name ?? f.ModId} ({f.ModId}): setting '{label}' ({f.Id} {e.Path})";
+        Action<string>? warn = f.Owner is { } mod ? text => mod.Log.Write(LogLevel.Warn, text) : null;
+        var (visual, choices) = kind == SettingControl.Choice ? SettingVisuals.Of(e, where, warn) : (SettingVisual.None, Array.Empty<SettingChoice>());
         return new SettingField
         {
             Key = Key(f, e),
@@ -799,6 +809,7 @@ internal static class ConfigFields
             Digits = digits,
             Choices = choices,
             Visual = visual,
+            Items = kind == SettingControl.Items ? SettingItemLists.Of(e, where, warn) : null,
             Unit = kind == SettingControl.Slider ? SettingsText.UnitSuffix(e.Unit) : "",
 #pragma warning disable KILNX033
             Preview = e.Preview,
@@ -807,7 +818,7 @@ internal static class ConfigFields
             Locked = locked,
             Who = who,
             Error = ConfigScreens.ErrorOf(f, e.Path) is { } refused ? SettingsText.Reason(refused, f.Id, e.Path, label) : null,
-            Hint = e.Type switch
+            Hint = kind == SettingControl.Items ? null : e.Type switch
             {
                 "duration" => KilnText.T("config.hint.duration"),
                 var t when t.StartsWith("list", StringComparison.Ordinal) => KilnText.T("config.hint.list"),
@@ -820,8 +831,8 @@ internal static class ConfigFields
     private static double Span(ConfigEntry e) => (e.Max ?? 0) - (e.Min ?? 0);
 
     /// <summary>The picker for an entry (ConfigScreens' rules): bool a toggle; a number with a range a slider (a whole
-    /// number over at most 100 000); an enum a choice; anything else a text.</summary>
-    public static SettingControl KindOf(ConfigEntry e) => e.Type switch
+    /// number over at most 100 000); an enum a choice; an [ItemPicker] entry its items; anything else a text.</summary>
+    public static SettingControl KindOf(ConfigEntry e) => e.ItemCategories is not null ? SettingControl.Items : e.Type switch
     {
         "bool" => SettingControl.Toggle,
         "int" when e.Min is { } lo && e.Max is { } hi && hi - lo <= 100_000 => SettingControl.Slider,

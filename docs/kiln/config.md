@@ -125,6 +125,40 @@ public sealed class AltarSettings
   there and the mod fails to load. `[Swatch]` and `[ItemIcon]` are only ignored there (a drop-down). Without the tags
   nothing changes for your mod.
 
+## Settings that hold items (`[ItemPicker]`)
+Since 1.0.0 a setting that holds one of the game's items, or a list of them, can be picked in Kiln's Settings form
+instead of typed as a debug name:
+
+```csharp
+public sealed class LootSettings
+{
+    [Comment("Never picked up."), ItemPicker]
+    public List<string> Skip { get; set; } = ["Material_T1_Twigs"];
+
+    [Comment("The bait the trap uses."), ItemPicker("Materials", "Consumables")]
+    public uint Bait { get; set; }                          // 0: none
+}
+```
+- It goes on a `string` or `uint` entry (one item) or a list or array of them (any number). A text holds the item's debug
+  name (an item a mod adds, or one newer than Kiln's list: its id, `"0x5b9329b8"`), a number its id (`ItemId.Value`).
+  On an entry of another type, or a `uint` with a `[Range]`, it is ignored and a warning in the log names the entry.
+- The setting's row shows the chosen items' icons and a button with how many there are (one item: its name). The button
+  opens a page in the form. A list opens on **what is chosen**, not on every item of the game; a search looks through every
+  item by its name in the player's language, its English name, its debug name or its id, and a drop-down lists one
+  category at a time, so a controller never has to type. Items that share a name (the game has many a weapon once per
+  level) show their debug name under it. A press adds or removes an item of a list; for one item it is the
+  choice and the form comes back. Each press applies at once and can be undone, **Remove all** empties a list, and Esc / B
+  goes back to the setting. The side panel goes on explaining the setting and names its items.
+- `[ItemPicker("Materials")]` offers only the items of the named categories (the names of `ItemCategory`, in any case). A name
+  that is none is left out with a warning in the log. It narrows what the player is shown; it checks nothing.
+- One item can be set back to none (an empty text, 0) when that is the entry's default.
+- A text no item has (a mod that is not installed, a typing error in the file) stays in the list, marked "Not in this game",
+  until the player removes it. Your mod still has to expect one.
+- It is display only: the file, its comments, the schema snapshot and every value are as without it. The launcher's editor
+  shows the entry as it does any text, number or list. A mod built with it needs Kiln 1.0.
+
+A page you draw yourself has [`UiItemPicker`](modding/ui-kit.md) for choosing one item.
+
 ## Hints for server admins (`[Personal]`)
 Since 0.2.0-dev.32.37 (mod API 0.2.56) `[Personal("why")]` on an entry, a section or the config class says the setting
 is the player's own choice, such as one that only changes what that player sees:

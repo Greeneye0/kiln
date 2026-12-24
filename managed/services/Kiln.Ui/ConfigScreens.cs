@@ -469,13 +469,18 @@ internal static class ConfigScreens
         System.Collections.IEnumerable seq when v is not string => "[" + string.Join(", ", seq.Cast<object?>().Select(x => x switch
         {
             TimeSpan t => FormatDuration(t),
-            string s => "\"" + s + "\"",
+            string s => Quoted(s),
             IFormattable fm => fm.ToString(null, CultureInfo.InvariantCulture),
             _ => x?.ToString() ?? "",
         })) + "]",
         IFormattable fm => fm.ToString(null, CultureInfo.InvariantCulture),
         _ => v.ToString() ?? "",
     };
+
+    // a list's text as TrySet reads it back: one with a quote, a backslash or a line break in it as JSON writes it
+    internal static string Quoted(string s) => s.AsSpan().IndexOfAny('"', '\\') < 0 && !s.Any(char.IsControl)
+        ? "\"" + s + "\""
+        : System.Text.Json.JsonSerializer.Serialize(s, ConfigSchema.JsonText);
 
     private static string FormatDuration(TimeSpan t)
     {

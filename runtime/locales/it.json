@@ -873,6 +873,22 @@
       "keep": "Tieni le posizioni",
       "confirm": "Cancella posizioni"
     },
+    "items": {
+      "none": "Nessun oggetto",
+      "count": {
+        "one": "{count} oggetto",
+        "other": "{count} oggetti"
+      },
+      "chosen": "Scelto",
+      "chosen_count": "Scelti ({count})",
+      "all": "Tutti gli oggetti",
+      "add": "Aggiungi",
+      "remove": "Rimuovi",
+      "remove_all": "Rimuovi tutto",
+      "done": "Fatto",
+      "unknown": "Non in questo gioco",
+      "empty": "Ancora nessuna scelta. Scrivi per cercare tra tutti gli oggetti o scegli una categoria."
+    },
     "locked": {
       "server": "Impostata dal server",
       "server_config": "L'impostazione del server mentre sei connesso"
