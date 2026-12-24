@@ -247,7 +247,7 @@ namespace DocSnippets.docs_ui_39
     {
         public async Task Run()
         {
-#line 3437 "docs/kiln/ui.md"
+#line 3441 "docs/kiln/ui.md"
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 try
 {
@@ -279,7 +279,7 @@ namespace DocSnippets.docs_ui_40
     {
         public async Task Run()
         {
-#line 3510 "docs/kiln/ui.md"
+#line 3514 "docs/kiln/ui.md"
 try
 {
     var result = await Ui.OpenEntityScreen(villager, EntityScreenKind.NpcCrafting);
@@ -308,7 +308,7 @@ namespace DocSnippets.docs_ui_41
     {
         public async Task Run()
         {
-#line 3747 "docs/kiln/ui.md"
+#line 3751 "docs/kiln/ui.md"
 // One entry per survivor; picking one shows that survivor's crafting screen, in the same session.
 EntityId[] survivors = CraftingSurvivors();   // the mod's own list: 1 to 10
 var entries = survivors.Select(s => new EntityScreenNavEntry(SurvivorName(s))).ToArray();  // a string or a UiText.Of(...)
@@ -349,7 +349,7 @@ async Task ShowSurvivor(EntityScreenSession s, EntityId survivor)
 namespace DocSnippets.docs_ui_42
 {
     using Kiln;
-#line 3878 "docs/kiln/ui.md"
+#line 3882 "docs/kiln/ui.md"
 
 
 public sealed class FrameRateHud : Mod
@@ -390,7 +390,7 @@ public sealed class FrameRateHud : Mod
 namespace DocSnippets.docs_ui_43
 {
     using Kiln;
-#line 3968 "docs/kiln/ui.md"
+#line 3972 "docs/kiln/ui.md"
 
 
 public sealed class PanelAdjuster : Mod
@@ -438,7 +438,7 @@ namespace DocSnippets.docs_ui_44
 {
     public sealed partial class Snippet : Mod
     {
-#line 4102 "docs/kiln/ui.md"
+#line 4106 "docs/kiln/ui.md"
 void PlaceBesideHotbar()
 {
     if (!Ui.GameHud.PartsAvailable) return;  // a check only; the read below hooks the HUD, so the first is empty
@@ -455,7 +455,7 @@ namespace DocSnippets.docs_ui_45
 {
     public sealed partial class Snippet : Mod
     {
-#line 4119 "docs/kiln/ui.md"
+#line 4123 "docs/kiln/ui.md"
 private IDisposable? _compassHidden;
 
 public override void OnLoad()
