@@ -1499,6 +1499,11 @@ uint32_t field(std::string_view name) {
     const uint32_t i = S ? index_of(name) : UINT32_MAX;
     return i == UINT32_MAX ? 0 : S->first + i;
 }
+uint32_t rules_once_mask(uint64_t a, uint64_t b) {
+    if (!S) return 0;
+    auto it = S->char_rules.find(CharPair{a, b});
+    return it == S->char_rules.end() ? 0 : it->second.once_mask;
+}
 
 namespace {
 // What kiln.knowledge answered, in the order the game made it: the entries first, the tickets at the next pump. in_order: up

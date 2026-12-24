@@ -182,5 +182,7 @@ void rules_set(KilnOwner owner, KilnEntity e, const KilnRulesPlayer& before, con
 
 // for tests: the handle of field `name` (0: none)
 uint32_t field(std::string_view name);
+// for tests: the character's active Gate ONCE rule mask (bit i = KILN_RULES_FIELD_*)
+uint32_t rules_once_mask(uint64_t a, uint64_t b);
 
 }  // namespace kiln::gate_players

@@ -2457,6 +2457,512 @@ void test_review3_rules_regressions() {
     }
 }
 
+// Replays the exact server-trial sequence (all23 -> policy -> policy_deny_live -> coexist -> wire_on/wire_off),
+// asserting effective values and (present, hold, once) masks after every step, then the same order across relog,
+// mod unload, and world save + load.
+void test_trial_coexist_regressions() {
+    namespace es = kiln::entitystamp;
+
+    auto assert_masks = [](Fixture& f, KilnEntity ent, uint32_t sf, bool wp, bool wh, bool wo, const std::string& msg) {
+        const uint32_t bit = 1u << sf;
+        const KilnRulesGateLayer gl = f.game.rules_store.get_gate_layer(ent);
+        const auto pit = f.game.players.find(ent);
+        const uint32_t om = pit != f.game.players.end() ? gp::rules_once_mask(pit->second.a, pit->second.b) : 0u;
+        const bool p = (gl.present_mask & bit) != 0;
+        const bool h = (gl.hold_mask & bit) != 0;
+        const bool o = (om & bit) != 0;
+        check(p == wp && h == wh && o == wo,
+              msg + " [present=" + std::to_string(p) + "/" + std::to_string(wp) +
+                  " hold=" + std::to_string(h) + "/" + std::to_string(wh) +
+                  " once=" + std::to_string(o) + "/" + std::to_string(wo) + "]");
+    };
+
+    auto map_trial_fields = [](Fixture& f) {
+        for (const char* name : {"rules.flyAnywhere", "rules.buildOutsideBases", "rules.ignoreEnemies",
+                                 "rules.shroudFreeze", "rules.buildCost"})
+            f.g->set_mapping(gp::field(name), KILN_REGISTRY_MAPPED, ks(""));
+    };
+
+    auto hold_pin_bool = [](Fixture& f, KilnOwner m, const char* name, bool v) {
+        const std::string r = ref(name);
+        KilnGateHold h = hd(0, KilnGateKey{}, KILN_GATE_PIN, vb(v));
+        h.ref = ks(r);
+        KilnHandle hh = 0;
+        uint64_t t = 0;
+        check(f.g->hold(m, &h, &hh, &t) == KILN_OK && hh, std::string(name) + ": pin hold queued");
+        f.turn();
+        return hh;
+    };
+
+    auto hold_float = [](Fixture& f, KilnOwner m, const char* name, uint32_t kind, double lo, double hi) {
+        const std::string r = ref(name);
+        KilnGateHold h = hd(0, KilnGateKey{}, kind, vf(lo), vf(hi));
+        h.ref = ks(r);
+        KilnHandle hh = 0;
+        uint64_t t = 0;
+        check(f.g->hold(m, &h, &hh, &t) == KILN_OK && hh, std::string(name) + ": float hold queued");
+        f.turn();
+        return hh;
+    };
+
+    // 1. Exact probe order on one player: all23 (bool + buildCost) -> Write(default) beneath hold ->
+    //    policy (clamped 0.1 + Write 1.0) -> policy_deny_live -> full coexist (incl. r1.Update beneath Max,
+    //    Creative on/off with Gate Pin) -> wire_on/wire_off.
+    {
+        Fixture f;
+        const KilnOwner m = f.mod("gate-rules");
+        map_trial_fields(f);
+        auto eff = [&]() { return f.game.rules_store.get_effective(1, f.game.rules_hooks); };
+
+        // all23 bool step for flyAnywhere, buildOutsideBases, ignoreEnemies, shroudFreeze:
+        // Write true -> Write false -> Hold Pin true -> Release(Revert).
+        const std::pair<const char*, std::pair<uint32_t, uint32_t>> bools[] = {
+            {"rules.flyAnywhere", {KILN_RULES_FIELD_FLY_ANYWHERE, KILN_RULES_FLY_ANYWHERE}},
+            {"rules.buildOutsideBases", {KILN_RULES_FIELD_BUILD_OUTSIDE_BASES, KILN_RULES_BUILD_OUTSIDE_BASES}},
+            {"rules.ignoreEnemies", {KILN_RULES_FIELD_IGNORE_ENEMIES, KILN_RULES_IGNORE_ENEMIES}},
+            {"rules.shroudFreeze", {KILN_RULES_FIELD_SHROUD_FREEZE, KILN_RULES_SHROUD_FREEZE}},
+        };
+        for (const auto& [name, fb] : bools) {
+            const uint32_t sf = fb.first, bit = fb.second;
+            assert_masks(f, 1, sf, false, false, false, std::string("T1 all23 start ") + name);
+            f.put(m, ref(name), vb(true));
+            f.turn();
+            check((eff().flags & bit) != 0 && f.json_of(ref(name)) == "true", std::string("T1 all23 Write true ") + name);
+            assert_masks(f, 1, sf, true, false, true, std::string("T1 all23 Write true masks ") + name);
+
+            f.put(m, ref(name), vb(false));
+            f.turn();
+            check((eff().flags & bit) == 0 && f.json_of(ref(name)) == "false", std::string("T1 all23 Write false ") + name);
+            assert_masks(f, 1, sf, false, false, false, std::string("T1 all23 Write false clears masks ") + name);
+
+            const KilnHandle hp = hold_pin_bool(f, m, name, true);
+            check((eff().flags & bit) != 0 && f.json_of(ref(name)) == "true", std::string("T1 all23 Pin true ") + name);
+            assert_masks(f, 1, sf, true, false, false, std::string("T1 all23 Pin true masks ") + name);
+
+            f.g->release(m, hp, KILN_GATE_REMOVAL_REVERT);
+            f.turn();
+            check((eff().flags & bit) == 0 && f.json_of(ref(name)) == "false", std::string("T1 all23 Release ") + name);
+            assert_masks(f, 1, sf, false, false, false, std::string("T1 all23 Release leaves zero masks ") + name);
+        }
+
+        // all23 buildCost step: Write 0.4 -> Hold Min 2.5 -> Write 0.75 beneath -> Release(Revert) -> Write 1.0.
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, false, false, false, "T1 all23 buildCost start");
+        f.put(m, ref("rules.buildCost"), vf(0.4));
+        f.turn();
+        check(eff().build_cost == 0.4f, "T1 all23 buildCost Write 0.4");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, true, false, true, "T1 all23 buildCost Write 0.4 masks");
+
+        const KilnHandle hmin = hold_float(f, m, "rules.buildCost", KILN_GATE_MIN, 2.5, 2.5);
+        check(eff().build_cost == 2.5f, "T1 all23 buildCost Min 2.5");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, true, false, true, "T1 all23 buildCost Min 2.5 over ONCE masks");
+
+        const uint64_t tw75 = f.put(m, ref("rules.buildCost"), vf(0.75));
+        f.turn();
+        check(f.out(tw75).outcome == KILN_GATE_CLAMPED && eff().build_cost == 2.5f, "T1 all23 buildCost Write 0.75 clamped beneath Min 2.5");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, true, false, true, "T1 all23 buildCost Write 0.75 beneath masks");
+
+        f.g->release(m, hmin, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check(eff().build_cost == 0.75f && f.json_of(ref("rules.buildCost")) == "0.75", "T1 all23 buildCost Release restores 0.75");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, true, false, true, "T1 all23 buildCost Release 0.75 masks");
+
+        f.put(m, ref("rules.buildCost"), vf(1.0));
+        f.turn();
+        check(eff().build_cost == 1.0f, "T1 all23 buildCost Write 1.0");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, false, false, false, "T1 all23 buildCost Write 1.0 clears masks");
+
+        // Extra default-beneath-hold check: Write 0.4 -> Hold Min 2.5 -> Write 1.0 beneath -> Release(Revert) clears layer.
+        f.put(m, ref("rules.buildCost"), vf(0.4));
+        f.turn();
+        const KilnHandle hmin_def = hold_float(f, m, "rules.buildCost", KILN_GATE_MIN, 2.5, 2.5);
+        f.put(m, ref("rules.buildCost"), vf(1.0));
+        f.turn();
+        f.g->release(m, hmin_def, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check(eff().build_cost == 1.0f, "T1 default-beneath-hold restores 1.0");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, false, false, false, "T1 default-beneath-hold clears masks");
+
+        // policy step: minBuildCost 0.4 clamps Write 0.1 -> 0.4, then Write 1.0 clears layer.
+        KilnRulesPolicyNative pol = kiln_rules_store::default_policy();
+        pol.min_build_cost = 0.4f;
+        f.game.rules_store.set_policy(&pol, f.game.rules_hooks);
+        const uint64_t tw01 = f.put(m, ref("rules.buildCost"), vf(0.1));
+        f.turn();
+        check(f.out(tw01).outcome == KILN_GATE_CLAMPED && eff().build_cost == 0.4f, "T1 policy Write 0.1 clamped to 0.4");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, true, false, true, "T1 policy Write 0.1 masks");
+        f.put(m, ref("rules.buildCost"), vf(1.0));
+        f.turn();
+        check(eff().build_cost == 1.0f, "T1 policy Write 1.0");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, false, false, false, "T1 policy Write 1.0 clears masks");
+        pol = kiln_rules_store::default_policy();
+        f.game.rules_store.set_policy(&pol, f.game.rules_hooks);
+
+        // policy_deny_live on shroudFreeze: Write true -> policy deny -> policy re-allow.
+        f.put(m, ref("rules.shroudFreeze"), vb(true));
+        f.turn();
+        assert_masks(f, 1, KILN_RULES_FIELD_SHROUD_FREEZE, true, false, true, "T1 policy_deny_live Write true");
+        pol.allow_flags &= ~KILN_RULES_SHROUD_FREEZE;
+        f.game.rules_store.set_policy(&pol, f.game.rules_hooks);
+        gp::sync_rules();
+        check((eff().flags & KILN_RULES_SHROUD_FREEZE) == 0, "T1 policy_deny_live denied");
+        assert_masks(f, 1, KILN_RULES_FIELD_SHROUD_FREEZE, false, false, false, "T1 policy_deny_live cleared masks");
+        pol.allow_flags |= KILN_RULES_SHROUD_FREEZE;
+        f.game.rules_store.set_policy(&pol, f.game.rules_hooks);
+        gp::sync_rules();
+        check((eff().flags & KILN_RULES_SHROUD_FREEZE) == 0, "T1 policy_deny_live stays false after re-allow");
+
+        // coexist step 1: Rules.Apply(creative preset) shines through ALL bools and buildCost=0.0.
+        KilnRulesPlayer creative = kiln_rules_store::kDefault;
+        creative.flags = KILN_RULES_FLY_ANYWHERE | KILN_RULES_BUILD_OUTSIDE_BASES | KILN_RULES_IGNORE_ENEMIES | KILN_RULES_SHROUD_FREEZE;
+        creative.build_cost = 0.0f;
+        f.game.rules_store.set_managed(1, &creative, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        f.turn();
+        check((eff().flags & creative.flags) == creative.flags && eff().build_cost == 0.0f,
+              "T1 coexist: creative preset shines through after all23/policy/policy_deny_live");
+        for (const auto& [name, fb] : bools)
+            assert_masks(f, 1, fb.first, false, false, false, std::string("T1 coexist creative masks ") + name);
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, false, false, false, "T1 coexist creative buildCost masks");
+
+        // coexist step 2: Gate Pin buildCost=0.5 over Creative 0.0, release -> uncovers 0.0 WITHOUT writing 0.0 into Gate layer.
+        const KilnHandle gPin = hold_float(f, m, "rules.buildCost", KILN_GATE_PIN, 0.5, 0.5);
+        check(eff().build_cost == 0.5f && f.json_of(ref("rules.buildCost")) == "0.5", "T1 coexist: Gate Pin 0.5 over creative 0.0");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, true, false, false, "T1 coexist: Gate Pin 0.5 masks");
+        f.g->release(m, gPin, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check(eff().build_cost == 0.0f && f.json_of(ref("rules.buildCost")) == "0", "T1 coexist: Pin release restores creative 0.0");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, false, false, false, "T1 coexist: Pin release clears Gate layer (never writes 0.0)");
+
+        // Also Gate Pin over Creative on shroudFreeze (after policy_deny_live) and flyAnywhere (matching true):
+        const KilnHandle gShroudPin = hold_pin_bool(f, m, "rules.shroudFreeze", false);
+        check((eff().flags & KILN_RULES_SHROUD_FREEZE) == 0, "T1 coexist: shroudFreeze Pin false over creative");
+        assert_masks(f, 1, KILN_RULES_FIELD_SHROUD_FREEZE, true, false, false, "T1 coexist: shroudFreeze Pin false masks");
+        f.g->release(m, gShroudPin, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check((eff().flags & KILN_RULES_SHROUD_FREEZE) != 0, "T1 coexist: shroudFreeze Pin release uncovers creative true");
+        assert_masks(f, 1, KILN_RULES_FIELD_SHROUD_FREEZE, false, false, false, "T1 coexist: shroudFreeze Pin release clears masks");
+
+        const KilnHandle gFlyPin = hold_pin_bool(f, m, "rules.flyAnywhere", true);
+        assert_masks(f, 1, KILN_RULES_FIELD_FLY_ANYWHERE, true, false, false, "T1 coexist: flyAnywhere Pin true over creative masks");
+        f.g->release(m, gFlyPin, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check((eff().flags & KILN_RULES_FLY_ANYWHERE) != 0, "T1 coexist: flyAnywhere Pin release keeps creative true");
+        assert_masks(f, 1, KILN_RULES_FIELD_FLY_ANYWHERE, false, false, false, "T1 coexist: flyAnywhere Pin release clears masks");
+
+        // coexist step 3: dispose Creative -> returns cleanly to defaults.
+        f.game.rules_store.set_managed(1, nullptr, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        f.turn();
+        check(kiln_rules_store::is_default(eff()), "T1 coexist: disposing creative returns to clean defaults (not stuck at 0.0)");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, false, false, false, "T1 coexist: post-creative buildCost masks");
+        assert_masks(f, 1, KILN_RULES_FIELD_FLY_ANYWHERE, false, false, false, "T1 coexist: post-creative flyAnywhere masks");
+        assert_masks(f, 1, KILN_RULES_FIELD_SHROUD_FREEZE, false, false, false, "T1 coexist: post-creative shroudFreeze masks");
+
+        // coexist step 4: Rules.Apply(0.8, ignoreEnemies) + Gate Max 0.5 + Gate Pin buildOutsideBases=true.
+        KilnRulesPlayer r1 = kiln_rules_store::kDefault;
+        r1.flags = KILN_RULES_IGNORE_ENEMIES;
+        r1.build_cost = 0.8f;
+        f.game.rules_store.set_managed(1, &r1, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        const KilnHandle gMax = hold_float(f, m, "rules.buildCost", KILN_GATE_MAX, 0.0, 0.5);
+        const KilnHandle gOut = hold_pin_bool(f, m, "rules.buildOutsideBases", true);
+        check((eff().flags & KILN_RULES_IGNORE_ENEMIES) && (eff().flags & KILN_RULES_BUILD_OUTSIDE_BASES) &&
+                  eff().build_cost == 0.5f,
+              "T1 coexist: r1(0.8, enemies) + Gate(Max 0.5, outside)");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, true, true, false, "T1 coexist: Max 0.5 masks");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_OUTSIDE_BASES, true, false, false, "T1 coexist: Pin outside masks");
+
+        // coexist step 5: r1.Update(0.65) beneath Max 0.5 -> still 0.5; release Max 0.5 -> uncovers 0.65.
+        r1.build_cost = 0.65f;
+        f.game.rules_store.set_managed(1, &r1, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        f.turn();
+        check(eff().build_cost == 0.5f, "T1 coexist: r1.Update(0.65) still clamped by Max 0.5");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, true, true, false, "T1 coexist: r1.Update(0.65) Max 0.5 masks");
+        f.g->release(m, gMax, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check(eff().build_cost == 0.65f && f.json_of(ref("rules.buildCost")) == "0.65",
+              "T1 coexist: releasing Max 0.5 uncovers updated r1=0.65");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, false, false, false, "T1 coexist: releasing Max 0.5 clears masks");
+
+        // coexist step 6: re-arm Max 0.5 -> r1.Update(0.25) shines through -> r1.Dispose -> Max 0.5 clamps 1.0 -> 0.5.
+        const KilnHandle gMax2 = hold_float(f, m, "rules.buildCost", KILN_GATE_MAX, 0.0, 0.5);
+        check(eff().build_cost == 0.5f, "T1 coexist: re-armed Max 0.5 clamps 0.65");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, true, true, false, "T1 coexist: re-armed Max 0.5 masks");
+        r1.build_cost = 0.25f;
+        f.game.rules_store.set_managed(1, &r1, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        f.turn();
+        check(eff().build_cost == 0.25f && f.json_of(ref("rules.buildCost")) == "0.25",
+              "T1 coexist: r1.Update(0.25) below Max 0.5 shines through");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, false, false, false, "T1 coexist: 0.25 below Max clears layer");
+
+        f.game.rules_store.set_managed(1, nullptr, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        f.turn();
+        check((eff().flags & KILN_RULES_IGNORE_ENEMIES) == 0 && (eff().flags & KILN_RULES_BUILD_OUTSIDE_BASES) != 0 &&
+                  eff().build_cost == 0.5f,
+              "T1 coexist: disposing r1 leaves Gate outside=true & Max 0.5");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, true, true, false, "T1 coexist: post-r1 Max 0.5 masks");
+
+        f.g->release(m, gMax2, KILN_GATE_REMOVAL_REVERT);
+        f.g->release(m, gOut, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check(kiln_rules_store::is_default(eff()), "T1 coexist: releasing remaining holds returns to defaults");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, false, false, false, "T1 coexist: end buildCost masks");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_OUTSIDE_BASES, false, false, false, "T1 coexist: end outside masks");
+
+        // wire_on / wire_off
+        const KilnHandle gW1 = hold_pin_bool(f, m, "rules.buildOutsideBases", true);
+        const KilnHandle gW2 = hold_float(f, m, "rules.buildCost", KILN_GATE_MAX, 0.0, 0.25);
+        check((eff().flags & KILN_RULES_BUILD_OUTSIDE_BASES) != 0 && eff().build_cost == 0.25f, "T1 wire_on active");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_OUTSIDE_BASES, true, false, false, "T1 wire_on outside masks");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, true, true, false, "T1 wire_on buildCost masks");
+        f.g->release(m, gW1, KILN_GATE_REMOVAL_REVERT);
+        f.g->release(m, gW2, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check(kiln_rules_store::is_default(eff()), "T1 wire_off returns to defaults");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_OUTSIDE_BASES, false, false, false, "T1 wire_off outside masks");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, false, false, false, "T1 wire_off buildCost masks");
+    }
+
+    // 2. Same order across relog (entity change + new session stamp/handle).
+    {
+        Fixture f;
+        const KilnOwner m = f.mod("gate-rules");
+        map_trial_fields(f);
+        f.game.players[1].stamp = es::player(0x101, 10);
+        f.game.players[1].handle = 10;
+
+        // Run all23 bool + buildCost + policy on entity 1.
+        f.put(m, ref("rules.flyAnywhere"), vb(true));
+        f.turn();
+        f.put(m, ref("rules.flyAnywhere"), vb(false));
+        f.turn();
+        const KilnHandle hp = hold_pin_bool(f, m, "rules.flyAnywhere", true);
+        f.g->release(m, hp, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        f.put(m, ref("rules.buildCost"), vf(0.4));
+        f.turn();
+        f.put(m, ref("rules.buildCost"), vf(1.0));
+        f.turn();
+
+        // Relog from entity 1 -> entity 4 before coexist.
+        const Player p1 = f.game.players[1];
+        f.game.players.erase(1);
+        f.game.rules_store.clear_entity_session(1);
+        gp::pump();
+        f.game.players[4] = p1;
+        f.game.players[4].stamp = es::player(0x102, 20);
+        f.game.players[4].handle = 20;
+        gp::pump();
+        f.turn();
+
+        assert_masks(f, 4, KILN_RULES_FIELD_FLY_ANYWHERE, false, false, false, "T2 relog: flyAnywhere clean on entity 4");
+        assert_masks(f, 4, KILN_RULES_FIELD_BUILD_COST, false, false, false, "T2 relog: buildCost clean on entity 4");
+
+        // Creative + Gate Pin 0.5 on entity 4 -> relog to entity 5 while Pin active -> re-apply Creative -> release Pin -> dispose Creative.
+        KilnRulesPlayer creative = kiln_rules_store::kDefault;
+        creative.flags = KILN_RULES_FLY_ANYWHERE;
+        creative.build_cost = 0.0f;
+        f.game.rules_store.set_managed(4, &creative, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(4);
+        check((f.game.rules_store.get_effective(4, f.game.rules_hooks).flags & KILN_RULES_FLY_ANYWHERE) != 0 &&
+                  f.game.rules_store.get_effective(4, f.game.rules_hooks).build_cost == 0.0f,
+              "T2 relog: creative shines through on entity 4");
+        const KilnHandle gPin = hold_float(f, m, "rules.buildCost", KILN_GATE_PIN, 0.5, 0.5);
+        assert_masks(f, 4, KILN_RULES_FIELD_BUILD_COST, true, false, false, "T2 relog: Pin 0.5 masks on entity 4");
+
+        f.game.players.erase(4);
+        f.game.rules_store.clear_entity_session(4);
+        gp::pump();
+        f.game.players[5] = p1;
+        f.game.players[5].stamp = es::player(0x103, 30);
+        f.game.players[5].handle = 30;
+        gp::pump();
+        f.game.rules_store.set_managed(5, &creative, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(5);
+        f.turn();
+        check(f.game.rules_store.get_effective(5, f.game.rules_hooks).build_cost == 0.5f, "T2 relog: Pin 0.5 survived onto entity 5");
+        assert_masks(f, 5, KILN_RULES_FIELD_BUILD_COST, true, false, false, "T2 relog: Pin 0.5 masks on entity 5");
+
+        f.g->release(m, gPin, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check(f.game.rules_store.get_effective(5, f.game.rules_hooks).build_cost == 0.0f,
+              "T2 relog: releasing Pin 0.5 on entity 5 uncovers creative 0.0");
+        assert_masks(f, 5, KILN_RULES_FIELD_BUILD_COST, false, false, false, "T2 relog: Pin release clears masks on entity 5");
+
+        f.game.rules_store.set_managed(5, nullptr, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(5);
+        f.turn();
+        check(kiln_rules_store::is_default(f.game.rules_store.get_effective(5, f.game.rules_hooks)),
+              "T2 relog: disposing creative on entity 5 returns to defaults");
+        assert_masks(f, 5, KILN_RULES_FIELD_BUILD_COST, false, false, false, "T2 relog: post-creative buildCost masks on entity 5");
+    }
+
+    // 3. Same order across mod unload (+ native set_by coexistence with Gate hold).
+    {
+        Fixture f;
+        const KilnOwner a = f.mod("a"), b = f.mod("b"), nat = f.mod("nat");
+        map_trial_fields(f);
+        auto eff = [&]() { return f.game.rules_store.get_effective(1, f.game.rules_hooks); };
+
+        // Mod a runs all23 bool + buildCost -> Write default, then mod b holds Pin flyAnywhere=true.
+        f.put(a, ref("rules.flyAnywhere"), vb(true));
+        f.turn();
+        f.put(a, ref("rules.flyAnywhere"), vb(false));
+        f.turn();
+        const KilnHandle ha = hold_pin_bool(f, a, "rules.flyAnywhere", true);
+        f.g->release(a, ha, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        f.put(a, ref("rules.buildCost"), vf(0.4));
+        f.turn();
+        f.put(a, ref("rules.buildCost"), vf(1.0));
+        f.turn();
+
+        KilnRulesPlayer creative = kiln_rules_store::kDefault;
+        creative.flags = KILN_RULES_FLY_ANYWHERE;
+        creative.build_cost = 0.0f;
+        f.game.rules_store.set_managed(1, &creative, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        const KilnHandle gPin = hold_float(f, a, "rules.buildCost", KILN_GATE_PIN, 0.5, 0.5);
+        f.g->release(a, gPin, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        const KilnHandle hb = hold_pin_bool(f, b, "rules.buildOutsideBases", true);
+
+        // Unload mod a while Creative and mod b's Pin are active: neither Creative nor mod b may be disturbed.
+        f.core.revoke(a);
+        f.turn();
+        f.turn();
+        check((eff().flags & KILN_RULES_FLY_ANYWHERE) != 0 && (eff().flags & KILN_RULES_BUILD_OUTSIDE_BASES) != 0 &&
+                  eff().build_cost == 0.0f,
+              "T3 unload: revoking mod a after all23+coexist leaves creative and mod b intact");
+        assert_masks(f, 1, KILN_RULES_FIELD_FLY_ANYWHERE, false, false, false, "T3 unload: flyAnywhere masks zero");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, false, false, false, "T3 unload: buildCost masks zero");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_OUTSIDE_BASES, true, false, false, "T3 unload: mod b Pin stays");
+
+        f.game.rules_store.set_managed(1, nullptr, KILN_RULES_CLIENT_ALL, f.game.rules_hooks);
+        f.game.sync_player_rules(1);
+        f.g->release(b, hb, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check(kiln_rules_store::is_default(eff()), "T3 unload: disposing creative + mod b returns to defaults");
+
+        // Native set_by (noted ONCE in Gate) + Gate Hold Pin false + release: must NOT copy native's true into ent.gate!
+        KilnRulesPlayer n = kiln_rules_store::kDefault, b4{}, af{};
+        n.flags = KILN_RULES_FLY_ANYWHERE;
+        f.game.rules_store.set_native(nat, 1, &n, f.game.rules_hooks, &b4, &af);
+        gp::rules_set(nat, 1, b4, af);
+        f.turn();
+        const KilnHandle hb2 = hold_pin_bool(f, b, "rules.flyAnywhere", false);
+        check((eff().flags & KILN_RULES_FLY_ANYWHERE) == 0, "T3 native+hold: Gate Pin false overrides native true");
+        f.g->release(b, hb2, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check((eff().flags & KILN_RULES_FLY_ANYWHERE) != 0, "T3 native+hold: releasing Pin uncovers native true");
+        assert_masks(f, 1, KILN_RULES_FIELD_FLY_ANYWHERE, false, false, false,
+                     "T3 native+hold: releasing Pin clears ent.gate instead of copying native true");
+        f.game.rules_store.revoke_owner(nat, f.game.rules_hooks);
+        f.core.revoke(nat);
+        f.turn();
+        f.turn();
+        check((eff().flags & KILN_RULES_FLY_ANYWHERE) == 0, "T3 native+hold: revoking native returns flyAnywhere to false");
+    }
+
+    // 4. Same order across world save + load (boot 1 runs all23 + policy + coexist + persistent holds;
+    //    boot 2 restores holds and replays Creative + Gate Pin + release + dispose).
+    {
+        std::vector<kiln::gate::Record> saved;
+        {
+            Fixture f1;
+            const KilnOwner m = f1.mod("gate-rules");
+            map_trial_fields(f1);
+
+            f1.put(m, ref("rules.flyAnywhere"), vb(true));
+            f1.turn();
+            f1.put(m, ref("rules.flyAnywhere"), vb(false));
+            f1.turn();
+            const KilnHandle hp = hold_pin_bool(f1, m, "rules.flyAnywhere", true);
+            f1.g->release(m, hp, KILN_GATE_REMOVAL_REVERT);
+            f1.turn();
+            f1.put(m, ref("rules.buildCost"), vf(0.4));
+            f1.turn();
+            f1.put(m, ref("rules.buildCost"), vf(1.0));
+            f1.turn();
+
+            // Arm persistent holds (like arm_restart) plus a session-only ONCE write.
+            (void)hold_pin_bool(f1, m, "rules.buildOutsideBases", true);
+            (void)hold_float(f1, m, "rules.buildCost", KILN_GATE_MAX, 0.0, 0.25);
+            f1.put(m, ref("rules.flyAnywhere"), vb(true));
+            f1.turn();
+
+            f1.g->for_each_record(KILN_WORLD_SERVER, true, [&](const kiln::gate::Record& rec) {
+                if (rec.registry == "playerState") saved.push_back(rec);
+            });
+            check(saved.size() == 2, "T4 save/load: only the 2 persistent holds saved (got " + std::to_string(saved.size()) + ")");
+        }
+        {
+            Fixture f2;
+            const Player p1 = f2.game.players[1];
+            f2.game.players.erase(1);
+            const KilnOwner m = f2.mod("gate-rules");
+            map_trial_fields(f2);
+            for (kiln::gate::Record rec : saved) {
+                rec.field = gp::field(rec.field_name);
+                std::string why;
+                check(f2.g->restore(rec, &why) == KILN_OK, "T4 save/load: restore " + rec.field_name + " (" + why + ")");
+            }
+            f2.turn();
+
+            f2.game.players[7] = p1;
+            f2.game.players[7].stamp = es::player(0x201, 50);
+            f2.game.players[7].handle = 50;
+            gp::pump();
+            f2.turn();
+            auto eff = [&]() { return f2.game.rules_store.get_effective(7, f2.game.rules_hooks); };
+            check((eff().flags & KILN_RULES_BUILD_OUTSIDE_BASES) != 0 && eff().build_cost == 0.25f &&
+                      (eff().flags & KILN_RULES_FLY_ANYWHERE) == 0,
+                  "T4 save/load: persistent holds re-armed on entity 7 without session ONCE");
+            assert_masks(f2, 7, KILN_RULES_FIELD_BUILD_OUTSIDE_BASES, true, false, false, "T4 save/load: restored outside masks");
+            assert_masks(f2, 7, KILN_RULES_FIELD_BUILD_COST, true, true, false, "T4 save/load: restored Max 0.25 masks");
+            assert_masks(f2, 7, KILN_RULES_FIELD_FLY_ANYWHERE, false, false, false, "T4 save/load: flyAnywhere zero masks");
+
+            // Creative (flyAnywhere=true, buildCost=0.0) + Gate Pin buildCost=0.5 -> release Pin -> Creative 0.0 shines through Max 0.25 -> dispose Creative -> Max 0.25 clamps 1.0 -> 0.25!
+            KilnRulesPlayer creative = kiln_rules_store::kDefault;
+            creative.flags = KILN_RULES_FLY_ANYWHERE;
+            creative.build_cost = 0.0f;
+            f2.game.rules_store.set_managed(7, &creative, KILN_RULES_CLIENT_ALL, f2.game.rules_hooks);
+            f2.game.sync_player_rules(7);
+            f2.turn();
+            check((eff().flags & KILN_RULES_FLY_ANYWHERE) != 0 && eff().build_cost == 0.0f,
+                  "T4 save/load: creative shines through restored Max 0.25 and clean flyAnywhere");
+            assert_masks(f2, 7, KILN_RULES_FIELD_BUILD_COST, false, false, false, "T4 save/load: creative 0.0 below Max clears masks");
+
+            const KilnOwner other = f2.mod("other");
+            const KilnHandle gPin = hold_float(f2, other, "rules.buildCost", KILN_GATE_PIN, 0.5, 0.5);
+            check(eff().build_cost == 0.5f, "T4 save/load: other mod Pin 0.5 over creative 0.0");
+            assert_masks(f2, 7, KILN_RULES_FIELD_BUILD_COST, true, false, false, "T4 save/load: Pin 0.5 masks");
+
+            f2.g->release(other, gPin, KILN_GATE_REMOVAL_REVERT);
+            f2.turn();
+            check(eff().build_cost == 0.0f, "T4 save/load: releasing Pin 0.5 uncovers creative 0.0 under remaining Max 0.25");
+            assert_masks(f2, 7, KILN_RULES_FIELD_BUILD_COST, false, false, false, "T4 save/load: releasing Pin clears masks");
+
+            f2.game.rules_store.set_managed(7, nullptr, KILN_RULES_CLIENT_ALL, f2.game.rules_hooks);
+            f2.game.sync_player_rules(7);
+            f2.turn();
+            check((eff().flags & KILN_RULES_FLY_ANYWHERE) == 0 && eff().build_cost == 0.25f,
+                  "T4 save/load: disposing creative lets restored Max 0.25 clamp back to 0.25");
+            assert_masks(f2, 7, KILN_RULES_FIELD_BUILD_COST, true, true, false, "T4 save/load: restored Max 0.25 masks active");
+
+            f2.core.revoke(m);
+            f2.turn();
+            f2.turn();
+            check(kiln_rules_store::is_default(eff()), "T4 save/load: revoking mod m clears all restored holds cleanly");
+            assert_masks(f2, 7, KILN_RULES_FIELD_BUILD_OUTSIDE_BASES, false, false, false, "T4 save/load: final outside masks");
+            assert_masks(f2, 7, KILN_RULES_FIELD_BUILD_COST, false, false, false, "T4 save/load: final buildCost masks");
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -2474,6 +2980,7 @@ int main() {
     test_rules_review_regressions();
     test_review2_rules_regressions();
     test_review3_rules_regressions();
+    test_trial_coexist_regressions();
     test_claim();
     test_creature_values_like_creature_state();
     test_claim_generation();
