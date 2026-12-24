@@ -183,7 +183,7 @@ internal sealed partial class PageSettings
                     var focus = _itemsEntered ? Math.Max(_itemList.Selected, _itemRows.Captions.Count > 0 ? 1 : 0) : -1;
                     using (ui.TokenOverride(OwnerIcons))
                         foreach (var i in _itemList.Visible)
-                            if (i >= 0 && i < rows.Count && ItemRow(ui, spec, rows[i], i, i == focus)) pressed = rows[i];
+                            if (i >= 0 && i < rows.Count && ItemRow(ui, spec, rows[i], i, i == focus, x1 - x0, s)) pressed = rows[i];
                     _itemList.End();
                 }
             }
@@ -247,7 +247,7 @@ internal sealed partial class PageSettings
     }
 
     // a caption, or an item: its icon, its name, whether it is chosen and what a press does; true when it was pressed
-    private bool ItemRow(UiDraw ui, SettingItemSpec spec, SettingItemRow r, int i, bool focus)
+    private bool ItemRow(UiDraw ui, SettingItemSpec spec, SettingItemRow r, int i, bool focus, float rowW, float s)
     {
         if (r.Caption is { } caption)
         {
@@ -255,13 +255,27 @@ internal sealed partial class PageSettings
             return false;
         }
         if (focus) ui.FocusKeyboardHere();
+        var trailing = spec.Many ? KilnText.T(r.Chosen ? "settingspage.items.remove" : "settingspage.items.add") : null;
+        var badge = r.Id is null ? KilnText.T("settingspage.items.unknown") : r.Chosen ? KilnText.T("settingspage.items.chosen") : null;
+        // at large menu and text sizes, both columns together leave only a few letters for the item's name: drop the
+        // redundant one so the name stays readable (in Chosen every row is already chosen; elsewhere keep the badge)
+        if (trailing is not null && badge is not null)
+        {
+            var badgeCol = Math.Max(ui.MeasureStyledText(badge, GameTextStyle.UiMark).Width + 36 * s, 147 * s) + 12 * s;
+            var trailCol = Math.Max(ui.MeasureStyledText(trailing, GameTextStyle.UiSecondary).Width, 54 * s) + 12 * s;
+            if (rowW - 105 * s - badgeCol - trailCol < 180 * s)
+            {
+                if (r.Id is not null && _itemRows.ShowsChosen(spec)) badge = null;
+                else trailing = null;
+            }
+        }
         var row = new UiRowContent
         {
             Title = r.Name,
             Subtitle = r.Note,
             Icon = r.Id is { } id ? SettingItems.Picture(id) : null,
-            Trailing = spec.Many ? KilnText.T(r.Chosen ? "settingspage.items.remove" : "settingspage.items.add") : null,
-            Badge = r.Id is null ? KilnText.T("settingspage.items.unknown") : r.Chosen ? KilnText.T("settingspage.items.chosen") : null,
+            Trailing = trailing,
+            Badge = badge,
             Tone = r.Id is null ? UiTone.Warn : UiTone.Ok,
         };
         var key = r.Key ?? SettingItemLists.RowKey(r.Id, r.Text);
