@@ -5,7 +5,8 @@
 #include "overlay_guard_runtime.h"
 // kiln.ui: the game's Vulkan presents (docs/re/client-render.md).
 //
-// Interception
+// Interception (under Wine, which of the first three it is goes by where vulkan-1.dll's export of vkCreateInstance lies
+// and by what vkGetInstanceProcAddr hands out for it: vk_hooks.h WineVulkan; one kiln.log line says it)
 //  - Wine/Proton: vulkan-1.dll's exports forward to winevulkan.dll, and winevulkan's vkGetDeviceProcAddr returns those
 //    same exported functions, so inline hooks on them (resolved through vulkan-1 with GetProcAddress) see every call
 //    the game makes, however it got its pointers.
@@ -13,6 +14,9 @@
 //    behind the stubs, so a hook on an export sees nothing of a game that resolves its pointers, as this one does. There
 //    Kiln hooks vkGetInstanceProcAddr / vkGetDeviceProcAddr too, as on Windows; the two addresses of vkCreateInstance
 //    tell such a Wine from the others (vk_resolvers.h).
+//  - A real Vulkan loader in a Wine prefix (a native vulkan-1.dll with the override vulkan-1=n; a Windows Vulkan layer
+//    such as ReShade's needs one): the exports lie in vulkan-1.dll, not in winevulkan.dll, and the game's device
+//    functions are the driver's and the layers' own. Kiln takes the Windows way.
 //  - Windows: the loader's exports are trampolines the game does not use for device calls; Kiln hooks
 //    vkGetInstanceProcAddr / vkGetDeviceProcAddr and hands out its own functions for the few it needs.
 // Drawing (only while something is to be drawn)
@@ -42,6 +46,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <vector>
 #include <string>
 #include <memory>
@@ -464,7 +469,7 @@ struct DeviceOps final : vkext::Ops {
 };
 
 // ImGui's function loader: instance functions through the real vkGetInstanceProcAddr, the rest through the device,
-// last the module's exports (on Wine every function is exported by winevulkan). Texture uploads use the async
+// last the module's exports (Wine's own vulkan-1.dll exports every function). Texture uploads use the async
 // multi-buffered upload ring in imgui_impl_vulkan.cpp and never invoke vkQueueWaitIdle.
 PFN_vkVoidFunction imgui_loader(const char* name, void*) {
     PFN_vkVoidFunction f = nullptr;
@@ -1978,8 +1983,8 @@ bool read_code(const void* at, uint8_t* out, size_t size) {
     }
 }
 
-// The file name of the module `at` lies in ("" when it is in none).
-void module_name_of(const void* at, char* out, size_t cap) {
+// The file name of the module `at` lies in, or its whole path ("" when it is in none).
+void module_name_of(const void* at, char* out, size_t cap, bool whole = false) {
     out[0] = 0;
     HMODULE m = nullptr;
     wchar_t path[MAX_PATH] = {};
@@ -1987,7 +1992,7 @@ void module_name_of(const void* at, char* out, size_t cap) {
                             reinterpret_cast<LPCWSTR>(at), &m) || !m || !GetModuleFileNameW(m, path, MAX_PATH))
         return;
     const wchar_t* name = path;
-    for (const wchar_t* c = path; *c; ++c)
+    for (const wchar_t* c = path; *c && !whole; ++c)
         if (*c == L'\\' || *c == L'/') name = c + 1;
     WideCharToMultiByte(CP_UTF8, 0, name, -1, out, static_cast<int>(cap) - 1, nullptr, nullptr);
     out[cap - 1] = 0;
@@ -2197,8 +2202,24 @@ bool enable_hook(const PreparedHook& p) {
     return true;
 }
 
-// The fog shader patch's two hooks on Wine, where Kiln hooks winevulkan's exports (behind the proc-address wrappers they are
-// two more names in swap_in).
+// One kiln.log line, once: which of the three this Wine's vulkan-1.dll is (vk_hooks.h WineVulkan), and the two addresses
+// of vkCreateInstance with their files, which say so.
+void say_wine_vulkan(const vk_hooks::HandedOut& h) {
+    const auto file = [](const void* at) {
+        char path[MAX_PATH] = "";
+        if (at) module_name_of(at, path, sizeof(path), true);
+        return std::string(path[0] ? path : "no module");
+    };
+    logf(KILN_LOG_INFO, "ui: Vulkan under Wine: vulkan-1.dll is %s (vkCreateInstance: exported at %p in %s, handed out by "
+         "vkGetInstanceProcAddr at %p in %s)",
+         h.way == vk_hooks::WineVulkan::loader ? "a real Vulkan loader, not Wine's own: Kiln hooks its exports and the resolvers, as on Windows"
+         : h.way == vk_hooks::WineVulkan::crossover ? "Wine's own, but hands out other functions than it exports, as CrossOver's does: Kiln hooks its exports and the resolvers"
+                                                    : "Wine's own: Kiln hooks its exports",
+         h.exported, file(h.exported).c_str(), h.resolved, file(h.resolved).c_str());
+}
+
+// The fog shader patch's two hooks on Wine's own Vulkan, where Kiln hooks winevulkan's exports (behind the proc-address
+// wrappers they are two more names in swap_in).
 // Optional: nothing else of the overlay depends on them, and a failure here is only the patch not running. This is the whole
 // of what the patch needs installed, kept apart so that an installer which hooks only these two (with the overlay's drawing off)
 // can call it (kiln#203, DESIGN 8: not built, the owner chose overlay-only).
@@ -2248,17 +2269,18 @@ bool vk_install() {
     auto P = [&](const char* n) { return reinterpret_cast<void*>(GetProcAddress(vulkan.module, n)); };
     bool ok = true, attempted = false;
     std::vector<PreparedHook> prepared;
-    // Wine's proc-address exports are detoured only where they bypass the other exports (file header). Asked once, before
-    // the first hook: Wine does not change, and later the answer would be Kiln's own function.
-    static int bypass = -1;  // g_install_mu
-    if (wine && bypass < 0) {
+    // Under Wine, what vulkan-1.dll is (file header). Asked once, before the first hook: the file does not change, and
+    // later the resolver's answer would be Kiln's own function.
+    static std::optional<vk_hooks::WineVulkan> found;  // g_install_mu
+    if (wine && !found) {
         const vk_hooks::HandedOut h = vk_hooks::look_up(vulkan.module, L"winevulkan.dll");
-        bypass = h.bypass ? 1 : 0;
-        if (h.resolved != h.exported)
-            logf(KILN_LOG_INFO, "ui: this Wine exports vkCreateInstance at %p and its vkGetInstanceProcAddr gives %p: Kiln %s", h.exported,
-                 h.resolved, h.bypass ? "hooks vkGetInstanceProcAddr and vkGetDeviceProcAddr too" : "hooks the exports only");
+        found = h.way;
+        say_wine_vulkan(h);
     }
-    const bool resolvers = !wine || bypass == 1;
+    // vulkan-1.dll is the one Wine brings: the hooks on its exports see the game's calls (CrossOver: only with the
+    // resolvers'). A real Vulkan loader, and Windows: the game's device functions come from the resolvers.
+    const bool wine_own = wine && *found != vk_hooks::WineVulkan::loader;
+    const bool resolvers = !wine || *found != vk_hooks::WineVulkan::forwarder;
     // Each export decides independently: one fresh prologue must never retire/re-hook the other live exports.
     // Prepare every original before enabling ANY new hook: a concurrent Windows proc-address lookup or device
     // creation must not observe null/stale resolver/command originals halfway through an install.
@@ -2271,8 +2293,8 @@ bool vk_install() {
     if (wine && !h_gipa.hook) R.gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(P("vkGetInstanceProcAddr"));
     if (wine && !h_gdpa.hook) R.gdpa = reinterpret_cast<PFN_vkGetDeviceProcAddr>(P("vkGetDeviceProcAddr"));
     const bool instance_ok = hook(h_create_instance, P("vkCreateInstance"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_create_instance)),
-                                  R.create_instance, "vkCreateInstance", attempted, prepared, wine);
-    if (wine) ok &= instance_ok;
+                                  R.create_instance, "vkCreateInstance", attempted, prepared, wine_own);
+    if (wine_own) ok &= instance_ok;
     hook(h_destroy_instance, P("vkDestroyInstance"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_destroy_instance)),
          R.destroy_instance, "vkDestroyInstance", attempted, prepared, false);
     ok &= hook(h_create_device, P("vkCreateDevice"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_create_device)),
@@ -2290,9 +2312,9 @@ bool vk_install() {
     ok &= hook(h_present, P("vkQueuePresentKHR"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_present)),
                R.present, "vkQueuePresentKHR", attempted, prepared);
     const bool surface_ok = hook(h_create_surface, P("vkCreateWin32SurfaceKHR"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_create_surface)),
-                                 R.create_surface, "vkCreateWin32SurfaceKHR", attempted, prepared, wine);
-    if (wine) ok &= surface_ok;
-    if (wine) prepare_fog_shader_hooks(vulkan.module, attempted, prepared);
+                                 R.create_surface, "vkCreateWin32SurfaceKHR", attempted, prepared, wine_own);
+    if (wine_own) ok &= surface_ok;
+    if (wine_own) prepare_fog_shader_hooks(vulkan.module, attempted, prepared);
     for (const PreparedHook& p : prepared) {
         const bool enabled = enable_hook(p);
         if (p.required) ok &= enabled;
@@ -2302,8 +2324,11 @@ bool vk_install() {
     if (attempted) {
         ++g_installs;
         logf(ok ? KILN_LOG_INFO : KILN_LOG_WARN, "ui: Vulkan hooks %s (%s path, vulkan-1 at %p, install #%d)", ok ? "installed" : "INCOMPLETE",
-             !wine ? "Windows: proc-address wrappers" : resolvers ? "Wine: winevulkan exports and proc-address wrappers"
-                                                                  : "Wine: winevulkan exports", reinterpret_cast<void*>(vulkan.module), g_installs);
+             !wine ? "Windows: proc-address wrappers"
+             : !wine_own ? "Wine: a Vulkan loader's exports and proc-address wrappers"
+             : resolvers ? "Wine: winevulkan exports and proc-address wrappers"
+                         : "Wine: winevulkan exports",
+             reinterpret_cast<void*>(vulkan.module), g_installs);
     }
     return ok;
 }
