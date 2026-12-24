@@ -1493,12 +1493,15 @@ static void test_world_files_dedup_and_torn_pair_headers() {
     const Result r4b = run_world(m.env, wc);
     CHECK_MSG(r4b.outcome == Outcome::Made, log.all());
 
-    // 4. An already-torn .bin(gen 2) + .log(gen 3) pair on disk must be refused (not backed up as consistent).
+    // 4. An already-torn .bin(gen 2) + .log(gen 3) pair on disk must warn and STILL make the safety backup
+    //    (Journal::load() replays it; refusing would leave the player without a safety copy before a new build/mods-off start).
     put(tr / (std::string(kWorldA) + ".bin"), make_tj_snap(2));
     put(tr / (std::string(kWorldA) + ".log"), make_tj_log(3));
+    log.lines.clear();
     g_now += 60;
     const Result r5 = run_idle(m.env, "unverified", "test");
-    CHECK_MSG(r5.outcome == Outcome::Failed, log.all());
+    CHECK_MSG(r5.outcome == Outcome::Made, log.all());
+    CHECK_MSG(log.has("newer than its snapshot"), log.all());
 }
 
 int main() {

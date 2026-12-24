@@ -540,6 +540,96 @@ void test_torn_pair_replays_newer_log_with_warning() {
     check(loaded.generation() > 3, "torn pair: next compaction advances generation past newer log");
 }
 
+void test_torn_pair_respects_max_blocks_and_max_generation() {
+    auto fnv64 = [](const void* p, size_t n) {
+        uint64_t h = 1469598103934665603ull;
+        const auto* b = static_cast<const uint8_t*>(p);
+        for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
+        return h;
+    };
+    auto append_rec = [&](std::string& log, int32_t x) {
+        const size_t at = log.size();
+        const uint32_t magic = 0x524A5454u;
+        log.append(reinterpret_cast<const char*>(&magic), 4);
+        const int32_t coords[3] = {x, 0, 0};
+        log.append(reinterpret_cast<const char*>(coords), 12);
+        uint64_t mask[8] = {1ull, 0, 0, 0, 0, 0, 0, 0};
+        log.append(reinterpret_cast<const char*>(mask), 64);
+        uint16_t before[kCells] = {};
+        uint16_t after[kCells] = {};
+        before[0] = 1;
+        after[0] = 2;
+        log.append(reinterpret_cast<const char*>(before), sizeof before);
+        log.append(reinterpret_cast<const char*>(after), sizeof after);
+        const uint64_t sum = fnv64(log.data() + at, log.size() - at);
+        log.append(reinterpret_cast<const char*>(&sum), 8);
+    };
+
+    // 1. Build a snapshot at gen 1 with kMaxBlocks blocks, then a newer log at gen 2 adding 2 distinct blocks.
+    //    Replaying the newer log must NOT push j_ past kMaxBlocks or write an unparseable snapshot on compact().
+    std::string snap("KLNTRJ02", 8);
+    const uint32_t fmt = 2, cnt = static_cast<uint32_t>(kMaxBlocks);
+    const uint64_t gen1 = 1;
+    snap.append(reinterpret_cast<const char*>(&fmt), 4);
+    snap.append(reinterpret_cast<const char*>(&cnt), 4);
+    snap.append(reinterpret_cast<const char*>(&gen1), 8);
+    for (uint32_t i = 0; i < kMaxBlocks; ++i) {
+        const int32_t coords[3] = {static_cast<int32_t>(i * kBlock), 0, 0};
+        snap.append(reinterpret_cast<const char*>(coords), 12);
+        uint64_t mask[8] = {1ull, 0, 0, 0, 0, 0, 0, 0};
+        snap.append(reinterpret_cast<const char*>(mask), 64);
+        uint16_t before[kCells] = {};
+        uint16_t after[kCells] = {};
+        before[0] = 1;
+        after[0] = 2;
+        snap.append(reinterpret_cast<const char*>(before), sizeof before);
+        snap.append(reinterpret_cast<const char*>(after), sizeof after);
+    }
+    const uint64_t snap_sum = fnv64(snap.data(), snap.size());
+    snap.append(reinterpret_cast<const char*>(&snap_sum), 8);
+
+    std::string log("KLNTRL02", 8);
+    const uint64_t gen2 = 2;
+    log.append(reinterpret_cast<const char*>(&gen2), 8);
+    const uint64_t log_hsum = fnv64(log.data(), log.size());
+    log.append(reinterpret_cast<const char*>(&log_hsum), 8);
+    append_rec(log, static_cast<int32_t>((kMaxBlocks + 1) * kBlock));
+    append_rec(log, static_cast<int32_t>((kMaxBlocks + 2) * kBlock));
+
+    MemStore s;
+    s.files[std::string(W) + ".bin"] = snap;
+    s.files[std::string(W) + ".log"] = log;
+    int warns = 0;
+    Journal j1(s, [&](int level, const std::string&) {
+        if (level == 1) ++warns;
+    });
+    j1.bind(W);
+    check(j1.entries().size() <= kMaxBlocks, "torn pair over cap: entry count stays within kMaxBlocks");
+    check(warns >= 2, "torn pair over cap: warns about newer log and block cap");
+
+    // Reloading the snapshot written by j1.bind() must NOT rename it to .bin.bad!
+    int errs = 0;
+    Journal j2(s, [&](int level, const std::string&) {
+        if (level == 2) ++errs;
+    });
+    j2.bind(W);
+    check(errs == 0 && s.files.count(std::string(W) + ".bin.bad") == 0,
+          "torn pair over cap: compacted snapshot remains parseable on next start");
+    check(j2.entries().size() == kMaxBlocks, "torn pair over cap: next start preserves all kMaxBlocks entries");
+
+    // 2. A newer log carrying UINT64_MAX must not wrap gen_ + 1 to 0.
+    MemStore s_max;
+    std::string log_max("KLNTRL02", 8);
+    const uint64_t gmax = UINT64_MAX;
+    log_max.append(reinterpret_cast<const char*>(&gmax), 8);
+    const uint64_t hmax = fnv64(log_max.data(), log_max.size());
+    log_max.append(reinterpret_cast<const char*>(&hmax), 8);
+    s_max.files[std::string(W) + ".log"] = log_max;
+    Journal jmax(s_max, logger());
+    jmax.bind(W);
+    check(jmax.generation() != 0, "torn pair max gen: generation does not wrap to 0 on compact");
+}
+
 }  // namespace
 
 int main() {
@@ -561,6 +651,7 @@ int main() {
     test_transient_gate_idle_and_unbound_throttle();
     test_restored_world_mismatch_and_matching_journal();
     test_torn_pair_replays_newer_log_with_warning();
+    test_torn_pair_respects_max_blocks_and_max_generation();
     std::printf("transient journal: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

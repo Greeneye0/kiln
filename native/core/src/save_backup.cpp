@@ -680,7 +680,7 @@ bool read_transient_generation(const fs::path& p, bool is_snap, uint64_t* gen) {
     return true;
 }
 
-bool verify_transient_pairs(const std::vector<File>& world_files, const json& wf_entries, std::string* why) {
+bool verify_transient_pairs(const Env& env, const std::vector<File>& world_files, const json& wf_entries, std::string* why) {
     struct Part {
         fs::path src;
         uint64_t size = 0;
@@ -711,15 +711,16 @@ bool verify_transient_pairs(const std::vector<File>& world_files, const json& wf
             if (ec || got_size != part.size || got_sha != part.sha256)
                 return *why = native8(part.src) + " changed while its transient journal pair was copied", false;
         }
-        // Reject already-torn pairs where .log is from a newer generation than .bin.
+        // Warn (never refuse) when a statically existing pair on disk already has a log newer than its snapshot:
+        // live compaction races are caught by the SHA-256 re-check above, and Journal::load() replays newer logs.
         const auto bin_it = parts.find("bin"), log_it = parts.find("log");
         if (bin_it != parts.end() && log_it != parts.end()) {
             uint64_t bin_gen = 0, log_gen = 0;
             if (read_transient_generation(bin_it->second.src, true, &bin_gen) &&
                 read_transient_generation(log_it->second.src, false, &log_gen) && log_gen > bin_gen) {
-                return *why = raw_stem + " has an inconsistent transient journal pair (snapshot generation " +
-                              std::to_string(bin_gen) + ", log generation " + std::to_string(log_gen) + ")",
-                       false;
+                say(env, Level::Warn, raw_stem + " has a transient log newer than its snapshot (generation " +
+                                          std::to_string(log_gen) + " vs " + std::to_string(bin_gen) +
+                                          "); copying it as is");
             }
         }
         for (const char* other : {"bin", "log"}) {
@@ -728,7 +729,10 @@ bool verify_transient_pairs(const std::vector<File>& world_files, const json& wf
             std::error_code ec;
             for (fs::directory_iterator it(parent, ec), end; !ec && it != end; it.increment(ec)) {
                 const std::string name = u8(it->path().filename().u8string());
-                if (to_lower_ascii(name) == want)
+                if (to_lower_ascii(name) != want) continue;
+                std::error_code st_ec;
+                const auto st = fs::symlink_status(it->path(), st_ec);
+                if (!st_ec && fs::is_regular_file(st))
                     return *why = native8(it->path()) + " appeared while copying the transient journal pair", false;
             }
         }
@@ -775,7 +779,7 @@ bool write_backup(const Env& env, const std::vector<File>& files, const std::vec
         }
         wf_entries.push_back({{"dir", f.label}, {"rel", f.rel}, {"source", native8(f.src)}, {"size", f.size}, {"sha256", sha}});
     }
-    if (!verify_transient_pairs(world_files, wf_entries, why)) return fail(*why);
+    if (!verify_transient_pairs(env, world_files, wf_entries, why)) return fail(*why);
     if (check && !check(entries, partial, why)) return fail(*why);
     json manifest{{"format", kFormat},      {"gameId", env.side},         {"id", *id},           {"created", rfc3339(t)},
                   {"reason", "launch"},     {"profileId", nullptr},       {"fingerprint", nullptr}, {"note", nullptr},
