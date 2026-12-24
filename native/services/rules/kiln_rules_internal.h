@@ -57,6 +57,12 @@ enum {
     KILN_RULES_FIELD_COUNT = 23,
 };
 
+/* Flags for clear_entity_session. */
+enum {
+    KILN_RULES_CLEAR_ALL = 0u,       /* player left: wipe managed, native, client_mask, and projected Gate layer */
+    KILN_RULES_CLEAR_KEEP_GATE = 1u, /* same-tick entity replacement: keep the incoming character's projected Gate layer */
+};
+
 /* Outcomes of set_gate_field: why the effective value differed from what the Gate asked. */
 enum {
     KILN_RULES_GATE_OK = 0,
@@ -153,8 +159,9 @@ typedef struct KilnRulesInternalApi {
      * layer (leaving Gate and native layers intact). */
     KilnResult(KILN_CALL* set_managed)(KilnEntity entity, const KilnRulesPlayer* managed, uint32_t client_mask);
     /* Managed Kiln.Rules calls this in Leave(s) when a player leaves or a connection is replaced: clears managed,
-     * entity-scoped native layers, client_mask and projected Gate layer so the next player on this entity id starts clean. */
-    KilnResult(KILN_CALL* clear_entity_session)(KilnEntity entity);
+     * entity-scoped native layers, client_mask, and (unless KILN_RULES_CLEAR_KEEP_GATE is set) the projected Gate layer
+     * so the next player on this entity id starts clean without wiping an incoming player's already-projected Gate layer. */
+    KilnResult(KILN_CALL* clear_entity_session)(KilnEntity entity, uint32_t flags);
     /* Managed Kiln.Rules mirrors rules.json here at startup and on every config reload. Marks managed as connected. */
     KilnResult(KILN_CALL* set_policy)(const KilnRulesPolicyNative* policy);
     /* Lock-free monotonic counter incremented whenever any Gate or native layer changes (or policy invalidates one). */

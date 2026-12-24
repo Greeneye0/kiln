@@ -370,6 +370,7 @@ public:
             if (ent.empty()) it = entries_.erase(it);
             else ++it;
         }
+        sync_count_locked();
         if (ext_changed) ext_rev_.fetch_add(1, std::memory_order_release);
         return updates;
     }
@@ -394,18 +395,36 @@ public:
         const KilnRulesPlayer snap = ent.hook_snapshot;
         if (invalidated) ext_rev_.fetch_add(1, std::memory_order_release);
         if (ent.empty()) entries_.erase(entity);
+        sync_count_locked();
         return snap;
     }
 
     // Called by Kiln.Rules Leave(s): clears entity-scoped session state so the next player on this id starts clean.
-    KilnRulesPlayer clear_entity_session(KilnEntity entity) {
+    // KILN_RULES_CLEAR_KEEP_GATE preserves an incoming character's Gate layer already projected on a same-tick entity reuse.
+    KilnRulesPlayer clear_entity_session(KilnEntity entity, uint32_t flags = KILN_RULES_CLEAR_ALL, uint32_t hooks = 0) {
         std::lock_guard lk(mu_);
         auto it = entries_.find(entity);
-        if (it != entries_.end()) {
-            const bool had_ext = it->second.has_external();
-            entries_.erase(it);
-            if (had_ext) ext_rev_.fetch_add(1, std::memory_order_release);
+        if (it == entries_.end()) return kDefault;
+        if (flags & KILN_RULES_CLEAR_KEEP_GATE) {
+            EntityEntry& ent = it->second;
+            const bool had_native = !ent.native.empty();
+            ent.has_managed = false;
+            ent.managed = kDefault;
+            ent.has_client_mask = false;
+            ent.client_mask = 0;
+            ent.native.clear();
+            invalidate_stale_gate_holds(ent, hooks);
+            recompute(ent, hooks);
+            const KilnRulesPlayer snap = ent.hook_snapshot;
+            if (ent.empty()) entries_.erase(it);
+            sync_count_locked();
+            if (had_native) ext_rev_.fetch_add(1, std::memory_order_release);
+            return snap;
         }
+        const bool had_ext = it->second.has_external();
+        entries_.erase(it);
+        sync_count_locked();
+        if (had_ext) ext_rev_.fetch_add(1, std::memory_order_release);
         return kDefault;
     }
 
@@ -437,6 +456,7 @@ public:
         const KilnRulesPlayer snap = ent.hook_snapshot;
         ext_rev_.fetch_add(1, std::memory_order_release);
         if (ent.empty()) entries_.erase(entity);
+        sync_count_locked();
         return snap;
     }
 
@@ -461,6 +481,7 @@ public:
             }
             ++it;
         }
+        sync_count_locked();
         if (any) ext_rev_.fetch_add(1, std::memory_order_release);
         return updates;
     }
@@ -473,6 +494,7 @@ public:
             for (const auto& [e, _] : entries_) updates.emplace_back(e, kDefault);
             if (!entries_.empty()) ext_rev_.fetch_add(1, std::memory_order_release);
             entries_.clear();
+            sync_count_locked();
             return updates;
         }
         bool any = false;
@@ -490,6 +512,7 @@ public:
             }
             ++it;
         }
+        sync_count_locked();
         if (any) ext_rev_.fetch_add(1, std::memory_order_release);
         return updates;
     }
@@ -513,6 +536,7 @@ public:
                         if (out_status) *out_status = KILN_RULES_GATE_HOOK_UNAVAILABLE;
                         if (out_changed) *out_changed = false;
                         if (ent.empty()) entries_.erase(entity);
+                        sync_count_locked();
                         return KILN_OK;
                     }
                     if (!(policy_.allow_flags & kGateFlagBit[field])) {
@@ -521,6 +545,7 @@ public:
                         if (out_status) *out_status = KILN_RULES_GATE_POLICY_DENIED;
                         if (out_changed) *out_changed = false;
                         if (ent.empty()) entries_.erase(entity);
+                        sync_count_locked();
                         return KILN_OK;
                     }
                 }
@@ -533,8 +558,17 @@ public:
                 else ent.gate.saved_bool_below &= ~mask;
             } else {
                 const uint32_t fi = field - KILN_RULES_FIELD_BOOL_COUNT;
-                if (!std::isfinite(value) || value < 0.0) return KILN_ERR_INVALID_ARGUMENT;
+                if (!std::isfinite(value) || value < 0.0) {
+                    if (ent.empty()) entries_.erase(entity);
+                    sync_count_locked();
+                    return KILN_ERR_INVALID_ARGUMENT;
+                }
                 const float asked = static_cast<float>(value);
+                if (!std::isfinite(asked)) {
+                    if (ent.empty()) entries_.erase(entity);
+                    sync_count_locked();
+                    return KILN_ERR_INVALID_ARGUMENT;
+                }
                 float kept = asked;
                 if (field == KILN_RULES_FIELD_BUILD_COST && kept < policy_.min_build_cost) {
                     kept = policy_.min_build_cost;
@@ -560,6 +594,7 @@ public:
         if (out_changed) *out_changed = true;
         ext_rev_.fetch_add(1, std::memory_order_release);
         if (ent.empty()) entries_.erase(entity);
+        sync_count_locked();
         return KILN_OK;
     }
 
@@ -579,6 +614,14 @@ public:
             ent.gate.size = sizeof ent.gate;
             ent.gate.present_mask &= (1u << KILN_RULES_FIELD_COUNT) - 1u;
             ent.gate.hold_mask &= ent.gate.present_mask;
+            for (uint32_t i = 0; i < KILN_RULES_FIELD_BOOL_COUNT; ++i) {
+                const uint32_t fbit = 1u << i;
+                if ((ent.gate.present_mask & fbit) && (ent.gate.bool_values & fbit) &&
+                    !(policy_.allow_flags & kGateFlagBit[i])) {
+                    ent.gate.present_mask &= ~fbit;
+                    ent.gate.hold_mask &= ~fbit;
+                }
+            }
             invalidate_stale_gate_holds(ent, hooks);
         } else {
             ent.gate = KilnRulesGateLayer{sizeof(KilnRulesGateLayer), 0, 0, 0, 0, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}};
@@ -587,10 +630,13 @@ public:
         const KilnRulesPlayer snap = ent.hook_snapshot;
         ext_rev_.fetch_add(1, std::memory_order_release);
         if (ent.empty()) entries_.erase(entity);
+        sync_count_locked();
         return snap;
     }
 
     KilnRulesGateLayer get_gate_layer(KilnEntity entity) const {
+        if (count_.load(std::memory_order_acquire) == 0)
+            return KilnRulesGateLayer{sizeof(KilnRulesGateLayer), 0, 0, 0, 0, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}};
         std::lock_guard lk(mu_);
         auto it = entries_.find(entity);
         if (it == entries_.end())
@@ -598,23 +644,35 @@ public:
         return it->second.gate;
     }
 
-    KilnRulesPlayer get_effective(KilnEntity entity, uint32_t hooks) const {
+    bool try_get_effective(KilnEntity entity, uint32_t hooks, KilnRulesPlayer* out) const {
+        if (count_.load(std::memory_order_acquire) == 0) return false;
         std::lock_guard lk(mu_);
         auto it = entries_.find(entity);
-        if (it == entries_.end()) return kDefault;
-        // Re-check hooks in case a lazy hook bit was cleared dynamically after the last write.
-        if (!enforce_hooks_) return it->second.effective;
+        if (it == entries_.end()) return false;
+        if (!enforce_hooks_) {
+            *out = it->second.effective;
+            return true;
+        }
         KilnRulesPlayer r = compose_raw_with_gate(it->second);
         apply_policy_and_hooks(r, policy_, hooks, true);
+        *out = r;
+        return true;
+    }
+
+    KilnRulesPlayer get_effective(KilnEntity entity, uint32_t hooks) const {
+        KilnRulesPlayer r = kDefault;
+        try_get_effective(entity, hooks, &r);
         return r;
     }
 
     bool has_entity(KilnEntity entity) const {
+        if (count_.load(std::memory_order_acquire) == 0) return false;
         std::lock_guard lk(mu_);
         return entries_.find(entity) != entries_.end();
     }
 
     KilnRulesPlayer get_below_gate(KilnEntity entity, uint32_t hooks) const {
+        if (count_.load(std::memory_order_acquire) == 0) return kDefault;
         std::lock_guard lk(mu_);
         auto it = entries_.find(entity);
         if (it == entries_.end()) return kDefault;
@@ -861,12 +919,15 @@ private:
         ent.hook_snapshot = apply_client_mask(eff, cmask, managed_connected_);
     }
 
+    void sync_count_locked() { count_.store(static_cast<uint32_t>(entries_.size()), std::memory_order_release); }
+
     mutable std::mutex mu_;
     KilnRulesPolicyNative policy_;
     bool managed_connected_ = false;
     bool enforce_hooks_ = false;
     uint64_t seq_ = 0;
     std::unordered_map<KilnEntity, EntityEntry> entries_;
+    std::atomic<uint32_t> count_{0};
     std::atomic<uint64_t> ext_rev_{0};
 };
 

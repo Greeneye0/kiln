@@ -1719,6 +1719,8 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
 }
 
 kiln_rules_store::Store g_store;
+// Writer-only lock serializing g_store mutations with hook-slot publication (never touched by hot-path hook reads or t_get).
+std::mutex g_publish_mu;
 
 bool publish_hook_snapshot_nosync(KilnEntity entity, const KilnRulesPlayer& snap, bool* out_ok = nullptr) {
     if (entity == 0) {
@@ -1767,10 +1769,11 @@ bool can_hold_extra(KilnEntity entity) {
 void sync_hooks_on_tick(KilnOwner) { sync_rule_hooks(); }
 
 void clear_all_world() {
-    g_store.clear_all(true, g_hooks.load(std::memory_order_relaxed));
     bool need_sync = false;
-    for (auto& s : g_players) need_sync |= store_slot(s, nullptr);
     {
+        std::lock_guard pub(g_publish_mu);
+        g_store.clear_all(true, g_hooks.load(std::memory_order_relaxed));
+        for (auto& s : g_players) need_sync |= store_slot(s, nullptr);
         std::lock_guard lock(g_extra_mu);
         for (int i = 0; i < kExtra; ++i) {
             g_extra_ids[i] = 0;
@@ -1782,17 +1785,23 @@ void clear_all_world() {
 }
 
 void clear_all() {
-    const auto updates = g_store.clear_all(false, g_hooks.load(std::memory_order_relaxed));
     bool need_sync = false;
-    for (const auto& [e, snap] : updates) need_sync |= publish_hook_snapshot_nosync(e, snap);
+    {
+        std::lock_guard pub(g_publish_mu);
+        const auto updates = g_store.clear_all(false, g_hooks.load(std::memory_order_relaxed));
+        for (const auto& [e, snap] : updates) need_sync |= publish_hook_snapshot_nosync(e, snap);
+    }
     if (need_sync) sync_rule_hooks();
 }
 
 void KILN_CALL on_owner_retiring(KilnOwner owner, void*) {
     kiln::retire::mark(owner);
-    const auto updates = g_store.revoke_owner(owner, g_hooks.load(std::memory_order_relaxed));
     bool need_sync = false;
-    for (const auto& [e, snap] : updates) need_sync |= publish_hook_snapshot_nosync(e, snap);
+    {
+        std::lock_guard pub(g_publish_mu);
+        const auto updates = g_store.revoke_owner(owner, g_hooks.load(std::memory_order_relaxed));
+        for (const auto& [e, snap] : updates) need_sync |= publish_hook_snapshot_nosync(e, snap);
+    }
     if (need_sync) kiln::retire::on_tick<sync_hooks_on_tick>(g_api, g_owner, 0);
 }
 
@@ -1848,11 +1857,16 @@ KilnResult set_native_told(KilnOwner layer_owner, KilnOwner note_owner, KilnEnti
     KilnRulesPlayer v;
     if (!read_in(in, &v)) return KILN_ERR_INVALID_ARGUMENT;
     const bool clearing = !in || is_default(v);
-    if (!clearing && entity > kMaxPlayer && !can_hold_extra(entity)) return KILN_ERR_UNAVAILABLE;
     KilnRulesPlayer before{}, after{};
-    const KilnRulesPlayer snap =
-        g_store.set_native(layer_owner, entity, clearing ? nullptr : &v, g_hooks.load(std::memory_order_relaxed), &before, &after);
-    if (publish_hook_snapshot_nosync(entity, snap)) sync_rule_hooks();
+    bool need_sync = false;
+    {
+        std::lock_guard pub(g_publish_mu);
+        if (!clearing && entity > kMaxPlayer && !can_hold_extra(entity)) return KILN_ERR_UNAVAILABLE;
+        const KilnRulesPlayer snap =
+            g_store.set_native(layer_owner, entity, clearing ? nullptr : &v, g_hooks.load(std::memory_order_relaxed), &before, &after);
+        need_sync = publish_hook_snapshot_nosync(entity, snap);
+    }
+    if (need_sync) sync_rule_hooks();
     if (const auto* pg = players_gate(); pg && std::memcmp(&before, &after, sizeof before) != 0)
         pg->rules_set(note_owner, entity, &before, &after);
     return KILN_OK;
@@ -1870,8 +1884,7 @@ KilnResult KILN_CALL t_get(KilnEntity entity, KilnRulesPlayer* out) {
     if (!out || entity == 0 || out->size < KILN_RULES_PLAYER_V1_SIZE) return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t n = std::min<uint32_t>(out->size, sizeof(KilnRulesPlayer));
     KilnRulesPlayer v;
-    if (g_store.has_entity(entity)) v = g_store.get_effective(entity, g_hooks.load(std::memory_order_relaxed));
-    else player_rules(entity, &v);
+    if (!g_store.try_get_effective(entity, g_hooks.load(std::memory_order_relaxed), &v)) player_rules(entity, &v);
     v.size = n;
     std::memcpy(out, &v, n);
     return KILN_OK;
@@ -1883,23 +1896,36 @@ KilnResult KILN_CALL ti_set_managed(KilnEntity entity, const KilnRulesPlayer* ma
     KilnRulesPlayer v;
     if (managed && !read_in(managed, &v)) return KILN_ERR_INVALID_ARGUMENT;
     const bool clearing = !managed || is_default(v);
-    if (!clearing && entity > kMaxPlayer && !can_hold_extra(entity)) return KILN_ERR_UNAVAILABLE;
-    const KilnRulesPlayer snap =
-        g_store.set_managed(entity, clearing ? nullptr : &v, client_mask, g_hooks.load(std::memory_order_relaxed));
-    if (publish_hook_snapshot_nosync(entity, snap)) sync_rule_hooks();
+    bool need_sync = false;
+    {
+        std::lock_guard pub(g_publish_mu);
+        if (!clearing && entity > kMaxPlayer && !can_hold_extra(entity)) return KILN_ERR_UNAVAILABLE;
+        const KilnRulesPlayer snap =
+            g_store.set_managed(entity, clearing ? nullptr : &v, client_mask, g_hooks.load(std::memory_order_relaxed));
+        need_sync = publish_hook_snapshot_nosync(entity, snap);
+    }
+    if (need_sync) sync_rule_hooks();
     return KILN_OK;
 }
-KilnResult KILN_CALL ti_clear_entity_session(KilnEntity entity) {
+KilnResult KILN_CALL ti_clear_entity_session(KilnEntity entity, uint32_t flags) {
     if (entity == 0) return KILN_ERR_INVALID_ARGUMENT;
-    const KilnRulesPlayer snap = g_store.clear_entity_session(entity);
-    if (publish_hook_snapshot_nosync(entity, snap)) sync_rule_hooks();
+    bool need_sync = false;
+    {
+        std::lock_guard pub(g_publish_mu);
+        const KilnRulesPlayer snap = g_store.clear_entity_session(entity, flags, g_hooks.load(std::memory_order_relaxed));
+        need_sync = publish_hook_snapshot_nosync(entity, snap);
+    }
+    if (need_sync) sync_rule_hooks();
     return KILN_OK;
 }
 KilnResult KILN_CALL ti_set_policy(const KilnRulesPolicyNative* policy) {
     if (policy && policy->size < sizeof(KilnRulesPolicyNative)) return KILN_ERR_INVALID_ARGUMENT;
-    const auto updates = g_store.set_policy(policy, g_hooks.load(std::memory_order_relaxed));
     bool need_sync = false;
-    for (const auto& [e, snap] : updates) need_sync |= publish_hook_snapshot_nosync(e, snap);
+    {
+        std::lock_guard pub(g_publish_mu);
+        const auto updates = g_store.set_policy(policy, g_hooks.load(std::memory_order_relaxed));
+        for (const auto& [e, snap] : updates) need_sync |= publish_hook_snapshot_nosync(e, snap);
+    }
     if (need_sync) sync_rule_hooks();
     return KILN_OK;
 }
@@ -1926,20 +1952,31 @@ KilnResult KILN_CALL ti_get_below_gate(KilnEntity entity, KilnRulesPlayer* out) 
 KilnResult KILN_CALL ti_set_gate_field(KilnEntity entity, uint32_t field, uint32_t present, uint32_t from_hold,
                                        double value, double saved_below, double* out_after, uint32_t* out_status) {
     if (entity == 0 || field >= KILN_RULES_FIELD_COUNT) return KILN_ERR_INVALID_ARGUMENT;
-    if (present && entity > kMaxPlayer && !can_hold_extra(entity)) return KILN_ERR_UNAVAILABLE;
-    KilnRulesPlayer snap{};
-    bool changed = false;
-    const KilnResult rc = g_store.set_gate_field(entity, field, present != 0, from_hold != 0, value, saved_below,
-                                                 g_hooks.load(std::memory_order_relaxed), out_after, out_status, &snap, &changed);
-    if (rc == KILN_OK && changed && publish_hook_snapshot_nosync(entity, snap)) sync_rule_hooks();
+    KilnResult rc = KILN_OK;
+    bool need_sync = false;
+    {
+        std::lock_guard pub(g_publish_mu);
+        if (present && entity > kMaxPlayer && !can_hold_extra(entity)) return KILN_ERR_UNAVAILABLE;
+        KilnRulesPlayer snap{};
+        bool changed = false;
+        rc = g_store.set_gate_field(entity, field, present != 0, from_hold != 0, value, saved_below,
+                                    g_hooks.load(std::memory_order_relaxed), out_after, out_status, &snap, &changed);
+        if (rc == KILN_OK && changed) need_sync = publish_hook_snapshot_nosync(entity, snap);
+    }
+    if (need_sync) sync_rule_hooks();
     return rc;
 }
 KilnResult KILN_CALL ti_set_gate_layer(KilnEntity entity, const KilnRulesGateLayer* layer) {
     if (entity == 0) return KILN_ERR_INVALID_ARGUMENT;
     if (layer && layer->size < sizeof(KilnRulesGateLayer)) return KILN_ERR_INVALID_ARGUMENT;
-    if (layer && layer->present_mask && entity > kMaxPlayer && !can_hold_extra(entity)) return KILN_ERR_UNAVAILABLE;
-    const KilnRulesPlayer snap = g_store.set_gate_layer(entity, layer, g_hooks.load(std::memory_order_relaxed));
-    if (publish_hook_snapshot_nosync(entity, snap)) sync_rule_hooks();
+    bool need_sync = false;
+    {
+        std::lock_guard pub(g_publish_mu);
+        if (layer && layer->present_mask && entity > kMaxPlayer && !can_hold_extra(entity)) return KILN_ERR_UNAVAILABLE;
+        const KilnRulesPlayer snap = g_store.set_gate_layer(entity, layer, g_hooks.load(std::memory_order_relaxed));
+        need_sync = publish_hook_snapshot_nosync(entity, snap);
+    }
+    if (need_sync) sync_rule_hooks();
     return KILN_OK;
 }
 KilnResult KILN_CALL ti_get_gate_layer(KilnEntity entity, KilnRulesGateLayer* out) {

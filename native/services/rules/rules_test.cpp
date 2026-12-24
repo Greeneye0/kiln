@@ -680,6 +680,36 @@ int main() {
         st.clear_entity_session(1);
         check(!st.has_entity(1) && rs::is_default(st.get_effective(1, kAllHooks)) && st.list_external_entities(listed, 4) == 0,
               "store: clear_entity_session wipes entity completely for clean entity-id reuse");
+
+        // 8. set_gate_layer strips bools currently denied by policy so re-enabling policy later never resurrects them.
+        pol.allow_flags &= ~KILN_RULES_NOCLIP;
+        st.set_policy(&pol, kAllHooks);
+        KilnRulesGateLayer gl{sizeof(KilnRulesGateLayer), (1u << KILN_RULES_FIELD_NOCLIP) | (1u << KILN_RULES_FIELD_FLY_ANYWHERE),
+                              0u, (1u << KILN_RULES_FIELD_NOCLIP) | (1u << KILN_RULES_FIELD_FLY_ANYWHERE), 0u,
+                              {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}};
+        st.set_gate_layer(2, &gl, kAllHooks);
+        pol.allow_flags |= KILN_RULES_NOCLIP;
+        st.set_policy(&pol, kAllHooks);
+        check((st.get_effective(2, kAllHooks).flags & KILN_RULES_NOCLIP) == 0 &&
+                  (st.get_effective(2, kAllHooks).flags & KILN_RULES_FLY_ANYWHERE) != 0 &&
+                  (st.get_gate_layer(2).present_mask & (1u << KILN_RULES_FIELD_NOCLIP)) == 0,
+              "store: set_gate_layer strips policy-denied true bools so later policy re-enable never resurrects them");
+
+        // 9. KILN_RULES_CLEAR_KEEP_GATE clears managed + native while preserving incoming player's projected Gate layer,
+        //    and try_get_effective agrees with get_effective / empty fast path.
+        KilnRulesPlayer m9 = kiln_rules_store::kDefault;
+        m9.flags = KILN_RULES_IGNORE_ENEMIES;
+        st.set_managed(2, &m9, KILN_RULES_CLIENT_ALL, kAllHooks);
+        KilnRulesPlayer n9 = kiln_rules_store::kDefault;
+        n9.flags = KILN_RULES_SHROUD_FREEZE;
+        st.set_native(55, 2, &n9, kAllHooks, nullptr, nullptr);
+        st.clear_entity_session(2, KILN_RULES_CLEAR_KEEP_GATE, kAllHooks);
+        KilnRulesPlayer eff9{};
+        check(st.try_get_effective(2, kAllHooks, &eff9) && (eff9.flags & KILN_RULES_FLY_ANYWHERE) != 0 &&
+                  (eff9.flags & (KILN_RULES_IGNORE_ENEMIES | KILN_RULES_SHROUD_FREEZE)) == 0,
+              "store: KILN_RULES_CLEAR_KEEP_GATE drops managed+native while preserving projected Gate layer");
+        st.clear_entity_session(2, KILN_RULES_CLEAR_ALL, kAllHooks);
+        check(!st.try_get_effective(2, kAllHooks, &eff9), "store: empty try_get_effective returns false without map hit");
     }
 
     std::printf("rules guards: %d failure(s)\n", failures);
