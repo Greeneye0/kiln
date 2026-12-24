@@ -872,8 +872,8 @@ struct Gate::Impl {
         bool has_kept = false;
         bool pin_sync_pending = false;  // LIVE_REVERT constant hold armed/restored while away: sync binder once live
         bool clear_sync_pending = false;  // LIVE_REVERT hold ended while away leaving non-constant holds: clear before check
-        Value gate_once{};           // LIVE_REVERT: last ONCE value written through Gate (also beneath a hold)
         bool has_gate_once = false;  // LIVE_REVERT: Gate's own layer currently carries a ONCE override
+        Value gate_once{};           // LIVE_REVERT: last ONCE value written through Gate (also beneath a hold)
         uint64_t kept_step = 0;  // review of INT3a: the step the game kept it (asked again kKeptRetrySteps later)
         std::vector<HoldView> view;
         // Nonzero while this PRE STEP cell contributes its last check to the world's lag histogram.
@@ -885,10 +885,11 @@ struct Gate::Impl {
             });
         }
     };
-    // Keep the approximate journal charge at its pre-owned-effects value. Application revisions are bookkeeping,
-    // not additional journal data; charging them would evict unflagged fields earlier under the same byte budget.
+    // Keep the approximate journal charge at its pre-owned-effects value. Application revisions and LIVE_REVERT
+    // bookkeeping are not additional journal data; charging them would evict unflagged fields earlier under the
+    // same byte budget.
     static constexpr size_t kCellJournalBytes = sizeof(Cell) - sizeof(Cell::effect_revision) - sizeof(Cell::pending_effect) -
-                                                sizeof(Cell::truth) -
+                                                sizeof(Cell::truth) - sizeof(Cell::gate_once) -
                                                 std::tuple_size_v<decltype(Cell::ring)> * sizeof(Ev::effect_revision);
     struct RawRow {
         uintptr_t address = 0;
@@ -5383,6 +5384,7 @@ struct Gate::Impl {
                 } else {
                     outcome = "reverted";
                     std::lock_guard l(W.tmx);
+                    if (live_revert) c.gate_once = r.before;
                     c.unheld = r.before, c.has_unheld = true, c.held_made = !same(target, r.before);
                 }
             } else {

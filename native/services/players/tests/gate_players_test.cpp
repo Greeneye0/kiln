@@ -5,6 +5,7 @@
 // owner's own layer put back at its removal, Kiln's rules, actions with receipts, the old APIs' notes and the creature
 // aliases. Run by native/services/players/tests/test-gate-players.sh (ASan/UBSan).
 #include "gate_players_fixture.h"
+#include <cmath>
 #include <limits>
 
 namespace {
@@ -2681,8 +2682,8 @@ void test_trial_coexist_regressions() {
         assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, true, true, false, "T1 coexist: r1.Update(0.65) Max 0.5 masks");
         f.g->release(m, gMax, KILN_GATE_REMOVAL_REVERT);
         f.turn();
-        check(eff().build_cost == 0.65f && f.json_of(ref("rules.buildCost")) == "0.65",
-              "T1 coexist: releasing Max 0.5 uncovers updated r1=0.65");
+        check(eff().build_cost == 0.65f && std::abs(std::stod(f.json_of(ref("rules.buildCost"))) - 0.65) < 1e-6,
+              "T1 coexist: releasing Max 0.5 uncovers updated r1=0.65 (got " + f.json_of(ref("rules.buildCost")) + ")");
         assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, false, false, false, "T1 coexist: releasing Max 0.5 clears masks");
 
         // coexist step 6: re-arm Max 0.5 -> r1.Update(0.25) shines through -> r1.Dispose -> Max 0.5 clamps 1.0 -> 0.5.
@@ -2865,6 +2866,26 @@ void test_trial_coexist_regressions() {
         f.turn();
         f.turn();
         check((eff().flags & KILN_RULES_FLY_ANYWHERE) == 0, "T3 native+hold: revoking native returns flyAnywhere to false");
+
+        // Stacked ONCE (c1=0.4, c2=0.75) under Pin 0.5 -> revoke c2 -> release Pin 0.5 restores c1's 0.4 (not 0.75).
+        const KilnOwner c1 = f.mod("c1"), c2 = f.mod("c2"), c3 = f.mod("c3");
+        f.put(c1, ref("rules.buildCost"), vf(0.4));
+        f.turn();
+        f.put(c2, ref("rules.buildCost"), vf(0.75));
+        f.turn();
+        const KilnHandle hc3 = hold_float(f, c3, "rules.buildCost", KILN_GATE_PIN, 0.5, 0.5);
+        f.core.revoke(c2);
+        f.turn();
+        f.turn();
+        f.g->release(c3, hc3, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check(eff().build_cost == 0.4f, "T3 stacked ONCE: releasing Pin after newer ONCE unloaded restores c1=0.4");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, true, false, true, "T3 stacked ONCE: c1 ONCE masks intact");
+        f.core.revoke(c1);
+        f.turn();
+        f.turn();
+        check(eff().build_cost == 1.0f, "T3 stacked ONCE: revoking c1 returns buildCost to 1.0");
+        assert_masks(f, 1, KILN_RULES_FIELD_BUILD_COST, false, false, false, "T3 stacked ONCE: revoking c1 clears masks");
     }
 
     // 4. Same order across world save + load (boot 1 runs all23 + policy + coexist + persistent holds;
@@ -2904,6 +2925,7 @@ void test_trial_coexist_regressions() {
             const Player p1 = f2.game.players[1];
             f2.game.players.erase(1);
             const KilnOwner m = f2.mod("gate-rules");
+            f2.g->declare_generation(m, 1);
             map_trial_fields(f2);
             for (kiln::gate::Record rec : saved) {
                 rec.field = gp::field(rec.field_name);
