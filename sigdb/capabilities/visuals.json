@@ -27,9 +27,9 @@
         }
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:1534",
+        "native/services/visuals/visuals.cpp:1533",
         "native/core/abi/services/kiln_visuals.h:40",
-        "native/services/visuals/visuals.cpp:1511",
+        "native/services/visuals/visuals.cpp:1510",
         "managed/services/Kiln.Visuals/VisualsNative.cs:11"
       ],
       "confidence": "checked",
@@ -244,7 +244,7 @@
         "native/services/visuals/visuals.cpp:654",
         "native/services/visuals/visuals_core.cpp:196",
         "native/services/visuals/visuals_core.cpp:1016",
-        "native/services/visuals/visuals.cpp:1339"
+        "native/services/visuals/visuals.cpp:1338"
       ],
       "confidence": "checked",
       "note": "AFTER subscription on preview.appearancePrefix (kiln.gate.functions), subscribed and removed together with the visuals.equipment subscriber: after the real function wrote the 24 appearance records, writes the winning override's colours into the records of the slots ResolveEquipmentVisuals' AFTER just coloured on this thread (same array, same item and dye pointers, record draws a model); nothing on unwind or cancel. The geometry is sigdb's (guards @preview/AppearancePrefix.colors and @preview/Update.colors, static proof on five client builds); off, the preview shows the dye as before. Since char-1b-body, with visuals.body_colors on and body/slot.body_last pinned, an entity's skin, eyebrow and eye colours also go to the body records (docs/re/character-editor-body.md 2.2; host tests only)."
@@ -288,8 +288,8 @@
         "Visuals.Set"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:1191",
-        "native/services/visuals/visuals.cpp:1444",
+        "native/services/visuals/visuals.cpp:1190",
+        "native/services/visuals/visuals.cpp:1443",
         "native/services/visuals/visuals_core.cpp:859"
       ],
       "confidence": "checked",
@@ -357,8 +357,8 @@
         "Visuals.Set"
       ],
       "evidence": [
-        "native/services/visuals/visuals.cpp:1235",
-        "native/services/visuals/visuals.cpp:1454",
+        "native/services/visuals/visuals.cpp:1234",
+        "native/services/visuals/visuals.cpp:1453",
         "native/services/visuals/visuals_core.cpp:880",
         "managed/services/Kiln.Visuals/Visuals.cs:93"
       ],
@@ -405,7 +405,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/character-looks.json:1",
-        "native/services/visuals/visuals.cpp:1464",
+        "native/services/visuals/visuals.cpp:1463",
         "native/services/visuals/visuals_core.cpp:929"
       ],
       "confidence": "checked",
@@ -454,7 +454,7 @@
       ],
       "evidence": [
         "sigdb/symbols/client.d/character-looks.json:1",
-        "native/services/visuals/visuals.cpp:1471",
+        "native/services/visuals/visuals.cpp:1470",
         "native/services/visuals/visuals_core.cpp:961"
       ],
       "confidence": "checked",
@@ -590,7 +590,7 @@
         "native/core/abi/services/kiln_body_physics.h:59",
         "native/services/visuals/body_physics.cpp:606",
         "native/core/src/api.cpp:438-448",
-        "native/services/visuals/visuals.cpp:1540",
+        "native/services/visuals/visuals.cpp:1539",
         "managed/services/Kiln.Visuals/Looks/BodyPhysicsNative.cs:10"
       ],
       "confidence": "checked",
@@ -842,7 +842,7 @@
       "evidence": [
         "native/core/abi/services/kiln_model_ref.h:128",
         "native/services/visuals/model_ref.cpp:414",
-        "native/services/visuals/visuals.cpp:1538"
+        "native/services/visuals/visuals.cpp:1537"
       ],
       "confidence": "checked",
       "note": "Kiln-internal table (kiln/services DLLs of the same build): typed model references resolved to copied descriptors; reads only"
@@ -943,7 +943,7 @@
         "native/services/visuals/creature_attachments.cpp:251",
         "native/services/visuals/creature_attachments.cpp:511",
         "native/services/visuals/creature_attachments_core.h:43",
-        "native/services/visuals/visuals.cpp:990",
+        "native/services/visuals/visuals.cpp:992",
         "docs/re/models.md:226",
         "docs/re/npc-internals.md:111"
       ],
@@ -1013,7 +1013,7 @@
         {
           "symbol": "visuals/AttachmentHideCall",
           "mode": "steer",
-          "at": "native/services/visuals/visuals.cpp:892"
+          "at": "native/services/visuals/visuals.cpp:894"
         }
       ],
       "writes": [
@@ -1061,7 +1061,7 @@
         {
           "symbol": "visuals/CreatureModelDraw",
           "mode": "steer",
-          "at": "native/services/visuals/creature_model.cpp:200"
+          "at": "native/services/visuals/creature_model.cpp:208"
         }
       ],
       "writes": [
@@ -1101,7 +1101,7 @@
         "CreatureModels.TryGet"
       ],
       "evidence": [
-        "native/services/visuals/creature_model.cpp:278",
+        "native/services/visuals/creature_model.cpp:286",
         "sigdb/symbols/client.d/visual-attachments.json:248"
       ],
       "confidence": "checked",
@@ -1128,7 +1128,7 @@
           "constants": [
             "visuals/scene.models"
           ],
-          "at": "native/services/visuals/creature_model.cpp:173"
+          "at": "native/services/visuals/creature_model.cpp:177"
         },
         {
           "what": "The same reference given back.",
@@ -1138,15 +1138,15 @@
           "constants": [
             "visuals/scene.models"
           ],
-          "at": "native/services/visuals/creature_model.cpp:177"
+          "at": "native/services/visuals/creature_model.cpp:181"
         }
       ],
       "api": [
         "KilnVisualsApi.creature_models"
       ],
       "evidence": [
-        "native/services/visuals/creature_model.cpp:246",
-        "native/services/visuals/creature_model.cpp:144",
+        "native/services/visuals/creature_model.cpp:254",
+        "native/services/visuals/creature_model.cpp:148",
         "sigdb/symbols/client.d/visual-attachments.json:308"
       ],
       "confidence": "checked",
