@@ -987,6 +987,8 @@ void brains_pre() {
 
 bool brains_switch_for(KilnEntity e) { return g_armed != 1 || !is_body(e) || brain_on(e); }
 
+void brains_stop_walker(KilnEntity e) { stop_walker(e); }
+
 void brains_release_owner(KilnOwner owner) {
     bool any = false;
     for (auto it = g_on.begin(); it != g_on.end();) {
