@@ -70,6 +70,9 @@ static void states() {
     CHECK(!ws::error_state(0, 0));
     CHECK(ws::error_state(KILN_UI_W_ERROR, 0));
     CHECK(ws::error_state(0, 12));
+    CHECK(ws::tip_left(100, 300, 0, 1920) == 100);    // room enough: over its widget
+    CHECK(ws::tip_left(1800, 300, 0, 1920) == 1620);  // near the right edge: ends on the screen
+    CHECK(ws::tip_left(1800, 2500, 0, 1920) == 0);    // wider than the screen: from its left edge
     // disabled: 0.48 of the window's alpha, no hover, press or focus
     ws::Look l = ws::look_of(1, 1, true, KILN_UI_W_DISABLED, 0, 1);
     CHECK(l.disabled && !l.focused && l.hover == 0 && l.press == 0 && near(l.alpha, 0.48f));

@@ -585,6 +585,11 @@ inline int tone_token(uint32_t tone) {
 inline uint32_t badge_ground(uint32_t badge, uint32_t tone) { return mix(badge, tone | 0xffu, 0.09f) | 0xffu; }
 inline uint32_t badge_edge(uint32_t tone) { return alpha_times(tone, 0.38f); }
 
+// ---- the info tip ----
+// The left edge of a tip `width` wide that starts at `x`, so that it ends on the screen (left..right); one wider than the
+// screen starts at the screen's left edge.
+inline float tip_left(float x, float width, float left, float right) { return std::max(left, std::min(x, right - width)); }
+
 // ---- hints ----
 // The keyboard legend of an action (empty: no key of its own).
 inline const char* hint_key(uint32_t action) {
