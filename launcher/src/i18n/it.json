@@ -10310,6 +10310,7 @@
       "liveNone": "Nessuna mod scrive o blocca un valore in tempo reale.",
       "liveRow": "Chiavi: {keys} · modifiche fatte dal gioco: {changes}",
       "writer": "{kind} · {generation} · chiavi: {keys} · alla rimozione: {removal}",
+      "writerRemoved": "mod rimossa, non più attiva",
       "once": "scrittura singola",
       "action": "azione",
       "list": "modifica di lista",

@@ -10822,6 +10822,7 @@
       "liveNone": "Żaden mod nie zapisuje ani nie blokuje wartości na żywo.",
       "liveRow": "Klucze: {keys} · zmiany wprowadzone przez grę: {changes}",
       "writer": "{kind} · {generation} · klucze: {keys} · po usunięciu: {removal}",
+      "writerRemoved": "mod usunięty, nie jest już aktywny",
       "once": "zapis jednorazowy",
       "action": "akcja",
       "list": "zmiana listy",

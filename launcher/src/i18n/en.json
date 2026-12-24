@@ -10243,6 +10243,7 @@
       "liveNone": "No mod writes or holds a live value.",
       "liveRow": "Keys: {keys} · changes the game made: {changes}",
       "writer": "{kind} · {generation} · keys: {keys} · when removed: {removal}",
+      "writerRemoved": "mod removed, no longer in effect",
       "once": "one-time write",
       "action": "action",
       "list": "list change",

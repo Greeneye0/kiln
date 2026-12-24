@@ -10312,6 +10312,7 @@
       "liveNone": "Ningún mod escribe ni fija un valor en vivo.",
       "liveRow": "Claves: {keys} · cambios hechos por el juego: {changes}",
       "writer": "{kind} · {generation} · claves: {keys} · al quitarlo: {removal}",
+      "writerRemoved": "mod quitado, ya no está activo",
       "once": "escritura única",
       "action": "acción",
       "list": "cambio de lista",

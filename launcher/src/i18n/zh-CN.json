@@ -10049,6 +10049,7 @@
       "liveNone": "没有模组写入或锁定实时值。",
       "liveRow": "键：{keys} · 游戏做出的更改：{changes}",
       "writer": "{kind} · {generation} · 键：{keys} · 移除时：{removal}",
+      "writerRemoved": "模组已移除，不再生效",
       "once": "一次性写入",
       "action": "动作",
       "list": "列表更改",
