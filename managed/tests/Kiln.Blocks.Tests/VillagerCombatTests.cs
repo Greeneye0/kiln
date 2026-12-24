@@ -117,6 +117,16 @@ public sealed class VillagerCombatTests
         Assert.Equal(EnemyFeatures.None, AiLowering.Enabled(c) & off);
     }
 
+    [Fact]
+    public void A_mod_listing_its_own_disabled_features_on_companion_keeps_its_exact_list()
+    {
+        // C# record override replaces Disable completely (including explicitly disabling Investigate or clearing all disables).
+        var explicitOff = AIs.Companion with { Disable = EnemyFeatures.Investigate | EnemyFeatures.Roaming };
+        Assert.Equal(EnemyFeatures.Investigate | EnemyFeatures.Roaming | EnemyFeatures.CallForHelp, AiLowering.Disabled(explicitOff));
+        var noneOff = AIs.Companion with { Disable = EnemyFeatures.None, CallsForHelp = null };
+        Assert.Equal(EnemyFeatures.None, AiLowering.Disabled(noneOff));
+    }
+
     // ---- downed villagers (VillagerDowned.cs) over a fake guard ----
 
     [Fact]
