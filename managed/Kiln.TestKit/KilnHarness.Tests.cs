@@ -545,14 +545,12 @@ internal static partial class MissCaches
     [GeneratedRegex("^_(looked|checked|tried)$|^_([A-Za-z0-9]+)(Tried|Looked|Checked)$", RegexOptions.CultureInvariant)]
     private static partial Regex FlagName();
 
-    /// <summary>From <see cref="Services.Get{T}"/> on every miss: a miss that a test's own backend answered is noted too
-    /// (<see cref="KitBackend.Service"/> notes the kit's own). Kiln.Api's placeholder's are left out: they come before the
-    /// kit's backend is in place, while its tables are published, and a service that started without its table then stays
-    /// as it started (Kiln.Saves in SkillCostLifecycleTests' own load contexts: started, the second scenario fails).</summary>
+    /// <summary>From <see cref="Services.Get{T}"/> on every miss: a miss that a test's own backend or Kiln.Api's placeholder
+    /// answered is noted too (<see cref="KitBackend.Service"/> notes the kit's own). The placeholder's come from a service's
+    /// module initializer that runs while the kit publishes its tables, before its backend is in place.</summary>
     public static void NoteMissed()
     {
-        var answered = Backend.Current;
-        if (answered is KitBackend || answered.GetType().DeclaringType == typeof(Backend)) return;
+        if (Backend.Current is KitBackend) return;
         Note();
     }
 
