@@ -585,6 +585,15 @@ public sealed class HostDisabledModTests : IDisposable
         Assert.Equal(["mystery-mod"], last["missing"]!.AsArray().Select(n => n!.GetValue<string>()));
     }
 
+    // The language file's own words: a translation read again must not fail a test about which text is shown.
+    private static string NoReason(string language)
+    {
+        var text = JsonNode.Parse(File.ReadAllText(Path.Combine(RepoLocalesDir(), language + ".json")))!["refusal"]!["no_reason"]!.GetValue<string>();
+        Assert.False(string.IsNullOrWhiteSpace(text));
+        Assert.NotEqual(NetEngine.DefaultRefusalReason, text);
+        return text;
+    }
+
     [Fact]
     public void Handshake_whitespace_reason_and_malformed_reject_localize_from_real_locales()
     {
@@ -599,7 +608,7 @@ public sealed class HostDisabledModTests : IDisposable
         Assert.NotNull(reject);
         Assert.Equal(NetEngine.DefaultRefusalReason, reject!.Reason);
         var deNotice = NetRefusal.Notice("Ember Isles", reject.Reason, reject.Details, modpack: false);
-        Assert.Contains("Vom Server abgewiesen.", deNotice);
+        Assert.Contains(NoReason("de"), deNotice);
         Assert.DoesNotContain(NetEngine.DefaultRefusalReason, deNotice);
 
         // Client decoding a truncated/malformed REJECT frame must emit DefaultRefusalReason and localize cleanly.
@@ -612,9 +621,9 @@ public sealed class HostDisabledModTests : IDisposable
             byte[] badReject = [(byte)'K', (byte)'N', 1, (byte)Wire.Type.Reject, 0xFF];
             NetEngine.OnFrame(NetNative.PeerServer, badReject);
             Assert.Equal(NetEngine.DefaultRefusalReason, seenReason);
-            Assert.Contains("Vom Server abgewiesen.", NetRefusal.Notice("Ember Isles", seenReason!, [], modpack: false));
+            Assert.Contains(NoReason("de"), NetRefusal.Notice("Ember Isles", seenReason!, [], modpack: false));
             KilnText.Configure("ja");
-            Assert.Contains("サーバーに拒否されました。", NetRefusal.Notice("Ember Isles", seenReason!, [], modpack: false));
+            Assert.Contains(NoReason("ja"), NetRefusal.Notice("Ember Isles", seenReason!, [], modpack: false));
         }
         finally
         {
