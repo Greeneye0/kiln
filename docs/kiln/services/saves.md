@@ -758,13 +758,14 @@ replaces it at the next visit.
 
 **Delivery** (`kiln:carried-items` v1, the world and the player's Kiln over kiln.net):
 1. At the join, the world sends a hello: the character, the visit's token, the format, its message limit and whether
-   it takes carried data (the server's `importProgress` setting). It asks again every 3 seconds until the answer is
-   here: a message can get lost behind the traffic of a join.
+   it takes carried data (the server's `importProgress` setting). It asks again every 3 seconds during the 15-second
+   window until the answer is here: a message can get lost behind the traffic of a join.
 2. The player's Kiln answers with its copy (`kiln/data/characters/items/<character>.json`), no copy (none yet:
    never an empty one), or why it keeps it back (another format, the world takes none, over the message limit, a newer
    schema). It never sends values to a world that takes none. Kiln hands the file read and validation to the
    save writer. A later tick replies only to the connection and visit that asked. The hello of another visit supersedes a
-   pending reply; the same visit's hello again is answered again. A failed or withheld offer leaves updates disabled.
+   pending reply; the same visit's hello again is answered again without turning updates off (once while a read is
+   already waiting, and ignored once the world has answered). A failed or withheld offer leaves updates disabled.
 3. The world decides when its join pass matched the character and, where the visit has a progress offer to decide
    (imports on, the player's Kiln speaks the character channel), once that was decided. A visit is
    [character data](character-data.md)'s session of the player (one rule for a remote player and a hosted world's own),

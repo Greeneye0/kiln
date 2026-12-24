@@ -168,7 +168,7 @@ internal static class CarriedSync
 
     // client side: the visit the server named last
     private static Guid _clientCharacter, _clientVisit;
-    private static bool _clientTakesUpdates;
+    private static bool _clientTakesUpdates, _clientDecided;
     private static NetPeer? _clientServer;
     private static (CarriedHello Hello, CarriedCompanion.Reading? Read)? _reply;
 
@@ -279,6 +279,7 @@ internal static class CarriedSync
         _sinceStep = 0;
         _clientCharacter = _clientVisit = Guid.Empty;
         _clientTakesUpdates = false;
+        _clientDecided = false;
         _clientServer = null;
         DropOffer();
         Imports = Parked = Refused = Updates = Acks = 0;
@@ -310,9 +311,10 @@ internal static class CarriedSync
     /// <summary>Whether the world's time since the last step, with <paramref name="ms"/> more, makes one.</summary>
     internal static bool StepDue(double ms)
     {
+        if (!(ms > 0) || !double.IsFinite(ms)) return false;
         _sinceStep += ms;
         if (_sinceStep < StepMs) return false;
-        _sinceStep %= StepMs;
+        _sinceStep = _sinceStep >= 2 * StepMs ? 0 : _sinceStep - StepMs;
         return true;
     }
 
@@ -348,8 +350,8 @@ internal static class CarriedSync
                 Close(v);
                 Visits.Remove(p.Entity.Value);
             }
-            // CharacterSync's last scan can still list a player whose departure we already saw.
-            else if (Leaving.Any(l => l.Entity == p.Entity && l.Key == p.Key) && VisitStamp(p.Entity, p.Key) == 0) continue;
+            // CharacterSync's last scan can still list a player who has already left (the two ticks no longer share a counter).
+            if (VisitStamp(p.Entity, p.Key) == 0) continue;
             Leaving.RemoveAll(l => l.Key == p.Key || l.Entity == p.Entity);
             Begin(Visits[p.Entity.Value] = new Visit(p, _steps));
         }
@@ -827,7 +829,7 @@ internal static class CarriedSync
     private static void OnPlayerLeft(PlayerLeftEvent e)
     {
         var p = e.Player;
-        if (!p.InGame || VisitOf(p.Entity) is not { Decided: true } v || v.Epoch != SavesRuntime.Store.Session ||
+        if (!p.InGame || VisitOf(p.Entity) is not { } v || v.Epoch != SavesRuntime.Store.Session ||
             e.Sequence <= v.PlayerSequence || PlayerIdentity.StampOf(p) != v.Stamp ||
             (p.AccountId != 0 && p.AccountId != v.Key.Account)) return;
         Visits.Remove(v.Entity.Value);
@@ -1005,8 +1007,15 @@ internal static class CarriedSync
     // Only after the world's event queue and final staging have drained.
     internal static void Detached()
     {
+        foreach (var v in Visits.Values)
+        {
+            v.Closed = true;
+            if (v.LocalRead is { } pending) pending.Canceled = true;
+            v.LocalRead = null;
+        }
         Visits.Clear();
         Leaving.Clear();
+        _sinceStep = 0;
     }
 
     // ---- what mods see ----
@@ -1066,17 +1075,21 @@ internal static class CarriedSync
 
     // A new hello retires the previous route immediately. Never retain a NetContext across ticks.
     // The same visit's hello again: the world has no offer yet, the answer to the last one may be lost. It is answered
-    // again; a file still being read is answered with once, and updates an answer has allowed stay allowed (they may
-    // be on their way: this hello can have been sent before the offer arrived).
+    // again; a file still being read is answered with once, a hello arriving after the world's verdict or an update is
+    // ignored, and updates an answer has allowed stay allowed (this hello can have been sent before the offer arrived).
     internal static void ClientHello(CarriedHello m, NetPeer? server)
     {
         var again = m.Character == _clientCharacter && m.Visit == _clientVisit && server == _clientServer;
-        if (again && _reply is not null) return;
+        if (again && (_reply is not null || _clientDecided)) return;
         DropOffer();
         _clientServer = server;
         _clientCharacter = m.Character;
         _clientVisit = m.Visit;
-        if (!again) _clientTakesUpdates = false;
+        if (!again)
+        {
+            _clientTakesUpdates = false;
+            _clientDecided = false;
+        }
         _reply = (m, m.Format == Format && m.Imports ? CarriedCompanion.LoadLater(m.Character) : null);
     }
 
@@ -1131,6 +1144,8 @@ internal static class CarriedSync
     internal static bool ClientUpdate(CarriedUpdate m)
     {
         if (!_clientTakesUpdates || m.Character != _clientCharacter || m.Visit != _clientVisit) return false;
+        _clientDecided = true;
+        DropOffer();
         CarriedCompanion.UpdateLater(m.Character, m.Visit, m.Snapshot, m.Id);
         return true;
     }
@@ -1173,6 +1188,7 @@ internal static class CarriedSync
     private static void OnResult(CarriedResult m, NetContext ctx)
     {
         if (ctx.Sender != _clientServer || ctx.Sender != Network.Server || m.Character != _clientCharacter || m.Visit != _clientVisit) return;
+        _clientDecided = true;
         DropOffer();  // the world may have timed out while the player's file was being checked
         SavesRuntime.Log(m.Verdict is CarriedVerdict.Accept or CarriedVerdict.Same or CarriedVerdict.Missing ? LogLevel.Info : LogLevel.Warn,
             $"carried: the world's answer for character {m.Character}: {m.Verdict}: {m.Reason}");
