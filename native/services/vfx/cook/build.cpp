@@ -388,6 +388,11 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
         *why = "needs at least 1 particle entry";
         return false;
     }
+    if (entries.size() > kEntrySlots) {
+        *why = "has " + std::to_string(entries.size()) + " particle entries; the game starts an effect with at most " +
+               std::to_string(kEntrySlots);
+        return false;
+    }
     if (data.size() > kMaxResourceData || data.size() % 4) {
         *why = "its parameter data (" + std::to_string(data.size()) + " bytes) does not fit the game's 16-bit ranges";
         return false;

@@ -55,11 +55,11 @@ struct DrawState {
     std::atomic<bool> ready{false};
     std::atomic<bool> faulted{false};
     bool bound = false;
-    KilnHandle cap_sub = 0;
     gf::Subscription hook;
     kav::VisibilityPlan plan;
 };
 DrawState& g_draw = *new DrawState();
+std::atomic<KilnHandle> g_world_cap_sub{0};  // kiln.caps: on_world_cap_changed
 
 constexpr uintptr_t kMinUserAddr = 0x10000; // kiln-game-value: not a game value: Win64 null-guard page floor
 constexpr size_t    kEqStackCap = 16;
@@ -869,9 +869,11 @@ void update_attachment_draw_cap() {
     }
 }
 
-void KILN_CALL on_attachment_cap_changed(const KilnCapRow* row, uint32_t, void*) {
-    if (row && row->name.ptr && std::string_view(row->name.ptr, row->name.len) == "world.ecs_read")
-        update_attachment_draw_cap();
+// visuals.attachment_draw and visuals.creature_model need kiln.world's entity reads.
+void KILN_CALL on_world_cap_changed(const KilnCapRow* row, uint32_t, void*) {
+    if (!row || !row->name.ptr || std::string_view(row->name.ptr, row->name.len) != "world.ecs_read") return;
+    update_attachment_draw_cap();
+    kcm::creatures_update();
 }
 
 KilnResult KILN_CALL api_hide_attachments(KilnOwner owner, uint32_t client, const KilnVisualsAttachmentHide* rows,
@@ -891,6 +893,11 @@ KilnResult KILN_CALL api_hide_attachments(KilnOwner owner, uint32_t client, cons
     } else if (!g_draw.hook && count) {
         g_draw.hook = AttachmentDraw::modify<&on_attachment_draw>(
             g_owner, 0, 0, "visuals/AttachmentHideCall", &disable_attachment_draw);
+        if (g_draw.hook.status() == static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED)) {
+            // Not now: a game thread could not be checked and nothing was written. The next list tries again.
+            g_draw.plan.clear();
+            return KILN_ERR_UNAVAILABLE;
+        }
         if (!g_draw.hook) {
             g_draw.faulted.store(true, std::memory_order_release);
             g_draw.ready.store(false, std::memory_order_release);
@@ -999,17 +1006,15 @@ const KilnVisualsApi kVisualsTable = {
 };
 
 void KILN_CALL on_unload(void*) {
-    KilnHandle cap_sub = 0;
+    const KilnHandle cap_sub = g_world_cap_sub.exchange(0);
+    if (cap_sub && g_caps && g_caps->unsubscribe) (void)g_caps->unsubscribe(cap_sub);
     {
         std::lock_guard lock(g_draw.mu);
         g_draw.bound = false;
         g_draw.ready.store(false, std::memory_order_release);
         g_draw.plan.clear();
         g_draw.hook.reset();
-        cap_sub = g_draw.cap_sub;
-        g_draw.cap_sub = 0;
     }
-    if (cap_sub && g_caps && g_caps->unsubscribe) (void)g_caps->unsubscribe(cap_sub);
     {
         std::lock_guard lk(g_subs.mu);
         g_subs.ready = false;
@@ -1070,18 +1075,17 @@ void KILN_CALL on_ready(void*) {
         report_cap("visuals.attachment_draw", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING,
                    "need client state, validated world reads and the attachment layout");
     } else {
-        {
-            std::lock_guard lock(g_draw.mu);
-            g_draw.bound = true;
-            g_draw.faulted.store(false, std::memory_order_release);
-        }
-        KilnHandle sub = 0;
-        if (g_caps && g_caps->subscribe && g_caps->subscribe(g_owner, &on_attachment_cap_changed, nullptr, &sub) == KILN_OK) {
-            std::lock_guard lock(g_draw.mu);
-            g_draw.cap_sub = sub;
-        }
-        update_attachment_draw_cap();
+        std::lock_guard lock(g_draw.mu);
+        g_draw.bound = true;
+        g_draw.faulted.store(false, std::memory_order_release);
     }
+    // kiln.world turns world.ecs_read on in its own on_ready, after this one (services are made ready in file-name
+    // order). Subscribed first and decided after, so a change cannot fall between the two.
+    KilnHandle cap_sub = 0;
+    if (g_caps && g_caps->subscribe && g_caps->subscribe(g_owner, &on_world_cap_changed, nullptr, &cap_sub) == KILN_OK)
+        g_world_cap_sub.store(cap_sub);
+    update_attachment_draw_cap();
+    kcm::creatures_update();
     const KilnTypesApi* types = kiln::game_enum::types(g_api);
 
     const bool have_common_syms =

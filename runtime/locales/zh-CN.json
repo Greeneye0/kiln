@@ -1071,8 +1071,8 @@
   },
   "keyspage": {
     "title": "按键绑定",
-    "search": "搜索模组和标签",
-    "no_match": "没有符合搜索条件的模组。",
+    "search": "搜索模组和操作",
+    "no_match": "没有符合搜索条件的模组或操作。",
     "caption": "操作绑定",
     "kiln": "Kiln",
     "menu": "打开 Kiln 菜单",

@@ -135,12 +135,17 @@ public sealed class KeysModelTests
     }
 
     [Fact]
-    public void TheSearchMatchesTheModsNameNotItsBindingsNorTheirIds()
+    public void TheSearchFindsABindingByItsNameNotByItsId()
     {
         var g = Sample();
-        Assert.Empty(KeysModel.Filter(g, "ledger"));       // a binding's name
-        Assert.Empty(KeysModel.Filter(g, "altars.pin"));   // a binding's id
-        Assert.Empty(KeysModel.Filter(g, "Open Kiln menu"));
+        // of a mod whose name does not have the term, only the bindings that do
+        var ledger = KeysModel.Filter(g, "Ledger");
+        Assert.Equal(["Flame Altars", "Hearth & Home"], ledger.Select(x => x.Name));
+        Assert.Equal(["altars.ledger", "hearth.ledger"], ledger.SelectMany(x => x.Actions).Select(a => a.Id));
+        Assert.Equal([KeyBindings.MenuId], KeysModel.Filter(g, "open kiln menu").SelectMany(x => x.Actions).Select(a => a.Id));
+        // the name as the page shows it: a binding without a description has its id in words
+        Assert.Equal(["altars.pin"], KeysModel.Filter(g, "pin").SelectMany(x => x.Actions).Select(a => a.Id));
+        Assert.Empty(KeysModel.Filter(g, "altars.pin"));
     }
 
     [Fact]

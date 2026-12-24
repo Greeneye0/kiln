@@ -275,7 +275,7 @@ internal sealed class PageKeys : IKilnPage
     }
 
     // Under a filter a change can take the selected action's row from the list (its last conflict is gone, its keys are the
-    // defaults again), and under a search too (its mod changed or cleared the context label the term found, kiln#332). A
+    // defaults again), and under a search too (its mod changed the name or the context label the term found, kiln#332). A
     // keyboard's or a controller's focus was on that row or on its side panel's buttons, and would be on nothing: it goes to
     // the next row that is left, or to the filter when none is (the first one when only the search is on: never into the
     // search box, whose text field would take the keyboard). The mouse needs no focus: only the wish to give it back to the
@@ -904,7 +904,7 @@ internal sealed class PageKeys : IKilnPage
         }
     }
 
-    /// <summary>What an empty list says: the search found no mod, no shortcut is what the one filter lists, none is both
+    /// <summary>What an empty list says: the search found no mod and no action, no shortcut is what the one filter lists, none is both
     /// filters', or none is the search's and the filters'.</summary>
     internal static string EmptyText(string search, bool conflictsOnly, bool changedOnly) => KilnText.T(
         !conflictsOnly && !changedOnly ? "keyspage.no_match"
@@ -922,7 +922,7 @@ internal sealed class PageKeys : IKilnPage
     }
 
     // The search over the list: the mods whose name has the term (any case) stay, each with its bindings, and of the other mods
-    // the bindings whose context label has it (KeysModel.Filter, kiln#332); empty shows every one.
+    // the bindings whose name or context label has it (KeysModel.Filter, kiln#332); empty shows every one.
     // Esc in the box clears a term and then leaves the box (kiln.ui's search field), and while it has the keyboard the shell's
     // keys wait (Draw): what is typed is text, never a binding's key (UiEngine.Key lets no press through to bindings or a
     // capture while a text field has the keyboard), and a capture that was listening ends instead of taking the first letter.

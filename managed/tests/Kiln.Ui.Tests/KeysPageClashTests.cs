@@ -986,7 +986,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
     [Theory]
     [InlineData(ConflictsBox, "Empty Demo", "No shortcuts match the search and the filters.")]
     [InlineData(ChangedBox, "Empty Demo", "No shortcuts match the search and the filters.")]
-    [InlineData(null, "no such mod", "No mods match that search.")]
+    [InlineData(null, "no such mod", "No mod or action matches that search.")]
     public void An_empty_list_says_why(string? box, string term, string says)
     {
         Register("empty." + Guid.NewGuid().ToString("N"), "Ctrl+Alt+F9", "Alone", "Empty Demo");
@@ -1007,7 +1007,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         Assert.Equal("Every shortcut is at its default.", PageKeys.EmptyText(" ", false, true));
         Assert.Equal("No shortcuts match both filters.", PageKeys.EmptyText("", true, true));  // no search to name
         Assert.Equal("No shortcuts match the search and the filters.", PageKeys.EmptyText("x", true, true));
-        Assert.Equal("No mods match that search.", PageKeys.EmptyText("x", false, false));
+        Assert.Equal("No mod or action matches that search.", PageKeys.EmptyText("x", false, false));
     }
 
     [Fact]
@@ -1947,7 +1947,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         var size = UiGameLook.Tokens.TypeOf(GameTextStyle.UiPlaceholder).Size;  // the fake's measure: 0.45 of the size a character
         if (size <= 0) size = 18;
         Assert.True(_searchHint!.Length * size * 0.45f <= room + 0.5f, $"\"{_searchHint}\" in {room} units");
-        if ("Search mods and labels".Length * size * 0.45f <= room) Assert.Equal("Search mods and labels", _searchHint);
+        if ("Search mods and actions".Length * size * 0.45f <= room) Assert.Equal("Search mods and actions", _searchHint);
         else Assert.EndsWith("…", _searchHint);
     }
 

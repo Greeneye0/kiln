@@ -97,8 +97,13 @@ fn users(d: &DataDirs) -> Users {
 /// launcher, carried or downloaded.
 pub fn old_runtimes(d: &DataDirs, paired: Option<String>) -> Vec<OldRuntime> {
     // before the games are read: an install or pre-start pass that ends in between is in the one or in the other
-    let mut installing = chosen().clone();
-    installing.extend(kiln_manage::prepass::active_runtime_versions());
+    let installing = {
+        let chosen = chosen();
+        let prepassing = kiln_manage::prepass::lock_active_runtime_versions();
+        let mut v = chosen.clone();
+        v.extend(prepassing.versions());
+        v
+    };
     runtime_cleanup::plan(d, &Keep { paired, installing, users: users(d) })
 }
 
@@ -108,11 +113,12 @@ pub fn remove_old(d: &DataDirs, paired: Option<String>, picks: &[Pick]) -> Resul
 }
 
 fn remove_old_with(d: &DataDirs, paired: Option<String>, picks: &[Pick], users: impl Fn() -> Users) -> Result<Cleaned, Error> {
-    // no install takes up a runtime until this is done: one that waits here then finds its file there, or says it is not
+    // no install or pre-start pass takes up a runtime until this is done: one that waits here then finds its file there, or says it is not
     let installing = chosen();
+    let prepassing = kiln_manage::prepass::lock_active_runtime_versions();
     runtime_cleanup::remove(d, picks, &|| {
         let mut active = installing.clone();
-        active.extend(kiln_manage::prepass::active_runtime_versions());
+        active.extend(prepassing.versions());
         Keep { paired: paired.clone(), installing: active, users: users() }
     })
 }
@@ -271,6 +277,8 @@ mod pinned {
     /// Earlier downloads of Kiln's own that no game, no server and no running install uses (runtime_fetch::clean).
     /// Fails soft: what stays goes after the next download.
     pub(super) fn clean(d: &DataDirs, pin: &RuntimePin, servers: &[PathBuf]) {
+        let installing = chosen();
+        let prepassing = kiln_manage::prepass::lock_active_runtime_versions();
         if let Some(p) = runtime_fetch::unread_server(d) {
             launcher_log("runtime", &format!("{} cannot be read, so which Kiln that server has is not known: no earlier Kiln download is removed", p.display()));
             return;
@@ -279,8 +287,8 @@ mod pinned {
             launcher_log("runtime", "a game's or server's Kiln cannot be read now: no earlier Kiln download is removed");
             return;
         };
-        keep.extend(chosen().iter().cloned());
-        keep.extend(kiln_manage::prepass::active_runtime_versions());
+        keep.extend(installing.iter().cloned());
+        keep.extend(prepassing.versions());
         match runtime_fetch::clean(d, pin, &keep) {
             Ok(gone) if gone.is_empty() => {}
             Ok(gone) => launcher_log("runtime", &format!("removed earlier Kiln downloads nothing uses: {}", gone.join(", "))),
@@ -428,6 +436,61 @@ mod old_runtimes_tests {
         drop(hold);
         let out = remove_old_with(&d, own, &picks, Users::default).unwrap();
         assert_eq!(out.removed.iter().map(|f| f.version.as_str()).collect::<Vec<_>>(), [v[0].as_str()]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_prepass_starting_mid_removal_cannot_lose_its_runtime() {
+        let root = std::env::temp_dir().join(format!("kl-old-runtimes-prepass-race-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let d = DataDirs::at(root.join("data"));
+        let v: Vec<String> = (1..=2).map(|n| {
+            let stage = root.join(format!("stage-{n}"));
+            std::fs::create_dir_all(stage.join("core")).unwrap();
+            std::fs::write(stage.join("core/dinput8.dll"), b"proxy").unwrap();
+            std::fs::write(stage.join("kiln-runtime.json"), format!(r#"{{ "format": 1, "kiln": "0.2.0-dev.93.{n}", "abi": 1, "components": {{ "core": {{ "sides": ["client"] }} }} }}"#)).unwrap();
+            let zip = bundle::create(&stage, &root.join("out"), &bundle::CreateOptions { source_date_epoch: 1_790_000_200 + n, git: "1111111".into() }).unwrap();
+            bundle::import(&d, &zip).unwrap().version
+        }).collect();
+        let own = Some(v[1].clone());
+        let list = old_runtimes(&d, own.clone());
+        let target_file = d.runtime().join(&list.iter().find(|o| o.version == v[0]).unwrap().file);
+        let picks: Vec<Pick> = list.into_iter().filter(|o| o.version == v[0]).map(|o| Pick { file: o.file, stamp: o.stamp }).collect();
+
+        let (acquired_tx, acquired_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let release_rx = std::sync::Mutex::new(Some(release_rx));
+        let acquired_mid_remove = std::sync::atomic::AtomicBool::new(false);
+        let v0 = v[0].clone();
+        let handle = std::sync::Mutex::new(None);
+        let out = remove_old_with(&d, own, &picks, || {
+            let mut slot = handle.lock().unwrap();
+            if slot.is_none() {
+                let v0_c = v0.clone();
+                let tx = acquired_tx.clone();
+                let rx = release_rx.lock().unwrap().take().unwrap();
+                *slot = Some(std::thread::spawn(move || {
+                    let _hold = kiln_manage::prepass::RuntimeHold::new(&v0_c);
+                    let _ = tx.send(());
+                    let _ = rx.recv();
+                }));
+                if acquired_rx.recv_timeout(std::time::Duration::from_millis(60)).is_ok() {
+                    acquired_mid_remove.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+            }
+            Users::default()
+        }).unwrap();
+        let mid = acquired_mid_remove.load(std::sync::atomic::Ordering::SeqCst);
+        if !mid {
+            acquired_rx.recv().unwrap();
+        }
+        // If RuntimeHold::new succeeded during remove_old_with, target_file must NOT have been deleted while held.
+        // With ACTIVE_VERSIONS locked across remove_old_with, RuntimeHold::new blocks until removal finishes (mid == false).
+        assert!(!mid || target_file.is_file(), "prepass acquired RuntimeHold mid-removal and its runtime was still deleted");
+        assert!(!mid, "RuntimeHold::new must block while remove_old_with runs");
+        assert_eq!(out.removed.iter().map(|f| f.version.as_str()).collect::<Vec<_>>(), [v[0].as_str()]);
+        let _ = release_tx.send(());
+        handle.into_inner().unwrap().unwrap().join().unwrap();
         let _ = std::fs::remove_dir_all(&root);
     }
 }
@@ -686,6 +749,27 @@ mod tests {
         clean(&d, &pin, &[]);
         assert_eq!(olds.iter().map(|b| b.file.is_file()).collect::<Vec<_>>(), [true, false, true], "the paired and the newest before it, and the one in use");
         drop(using);
+        clean(&d, &pin, &[]);
+        assert!(!olds[0].file.is_file());
+    }
+
+    #[test]
+    fn cleaning_up_leaves_what_a_running_prepass_uses() {
+        let ((t, d), pin, net) = (lab("clean-prepass"), pin(), Net::new(None));
+        let olds: Vec<_> = (1..=3).map(|n| other_bundle(&t, &d, &format!("0.2.0-dev.96.{n}"), 1_780_000_100 + n)).collect();
+        ready_with(&d, &pin, &net, &mut kiln_manage::task::NoProgress).unwrap();
+        let ledger = d.runtime().join("fetched.json");
+        let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&ledger).unwrap()).unwrap();
+        for b in &olds {
+            let m = std::fs::metadata(&b.file).unwrap();
+            let modified = m.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as u64;
+            v["files"].as_array_mut().unwrap().push(serde_json::json!({ "version": b.version, "sha256": b.sha256, "size": m.len(), "fetched": "2026-12-01T00:00:00Z", "modified": modified }));
+        }
+        std::fs::write(&ledger, v.to_string()).unwrap();
+        let hold = kiln_manage::prepass::RuntimeHold::new(&olds[0].version);
+        clean(&d, &pin, &[]);
+        assert_eq!(olds.iter().map(|b| b.file.is_file()).collect::<Vec<_>>(), [true, false, true]);
+        drop(hold);
         clean(&d, &pin, &[]);
         assert!(!olds[0].file.is_file());
     }
