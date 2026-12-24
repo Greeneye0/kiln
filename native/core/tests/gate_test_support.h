@@ -168,6 +168,7 @@ struct Creatures {
     std::set<uint64_t> away;    // entities not here now that come back with their key (a character not in game): key_alive 2
     int64_t health_keep_max = 0;  // INT3: the game keeps health at most this (0: no bound); a write above it is CLAMPED
     bool hide_clamp = false;      // the binder answers APPLIED though the game kept health_keep_max (a binder that learns it later)
+    bool stamina_f32 = false;     // stores stamina as float32 and reports the rounded float32 in out->after on APPLIED
     bool fault_next = false;    // the next call throws (a fault)
     std::vector<KilnGateFieldDesc> descs;
     KilnGateKindDesc kind{};
@@ -290,7 +291,15 @@ struct Creatures {
                 e.health = w->value.i;
                 if (c->health_keep_max && e.health > c->health_keep_max) e.health = c->health_keep_max, kept_other = true;
                 break;
-            case 1: e.stamina = w->value.f; break;
+            case 1:
+                if (c->stamina_f32) {
+                    const float sf = static_cast<float>(w->value.f);
+                    e.stamina = static_cast<double>(sf);
+                    out->after = vf(e.stamina);
+                } else {
+                    e.stamina = w->value.f;
+                }
+                break;
             case 2: e.invulnerable = w->value.i != 0; break;
             case 3: e.level = w->value.i; break;
             case 5:  // a list: the ops as asked; a REVERT puts back what the owner's ops changed (here: the empty list), or

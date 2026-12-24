@@ -1716,5 +1716,7 @@ when it executes. Requests remain bounded to one stack, the existing give gate, 
 
 ## The Gate (since 0.2.0-dev.32)
 
-A player's rules are the Gate's `playerState[c:..].rules.*` (pin holds, step cadence). `set` keeps its behaviour and tells the
-Gate each rule it changed under kiln.rules' own owner; the new `set_by(owner, ...)` tells it under the caller's.
+A player's rules are the Gate's `playerState[c:..].rules.*` (pin holds, step cadence). Set a player's rules with `Rules.Apply`
+(direct Gate writes to the unproven `playerState[c:..].rules.*` fields stay refused in 1.0 because they bypass `Rules.Of(player)`
+and `Rules.Policy`). `set` keeps its behaviour and tells the Gate each rule it changed under kiln.rules' own owner; the new
+`set_by(owner, ...)` tells it under the caller's.

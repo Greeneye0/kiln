@@ -495,8 +495,7 @@
           ],
           "ops": "set",
           "doc": "What it does toward the environment faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
-          "state": "unproven",
-          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "state": "proven",
           "joinedClient": "serverOnly"
         },
         "hitAll": {
@@ -509,8 +508,7 @@
           ],
           "ops": "set",
           "doc": "What it does toward the hitAll faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
-          "state": "unproven",
-          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "state": "proven",
           "joinedClient": "serverOnly"
         },
         "fogger": {
@@ -523,8 +521,7 @@
           ],
           "ops": "set",
           "doc": "What it does toward the fogger faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
-          "state": "unproven",
-          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "state": "proven",
           "joinedClient": "serverOnly"
         },
         "vukah": {
@@ -537,8 +534,7 @@
           ],
           "ops": "set",
           "doc": "What it does toward the vukah faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
-          "state": "unproven",
-          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "state": "proven",
           "joinedClient": "serverOnly"
         },
         "scavenger": {
@@ -551,8 +547,7 @@
           ],
           "ops": "set",
           "doc": "What it does toward the scavenger faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
-          "state": "unproven",
-          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "state": "proven",
           "joinedClient": "serverOnly"
         },
         "wildlife": {
@@ -565,8 +560,7 @@
           ],
           "ops": "set",
           "doc": "What it does toward the wildlife faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
-          "state": "unproven",
-          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "state": "proven",
           "joinedClient": "serverOnly"
         },
         "wildBeast": {
@@ -579,8 +573,7 @@
           ],
           "ops": "set",
           "doc": "What it does toward the wildBeast faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
-          "state": "unproven",
-          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "state": "proven",
           "joinedClient": "serverOnly"
         },
         "player": {
@@ -593,8 +586,7 @@
           ],
           "ops": "set",
           "doc": "What it does toward the player faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
-          "state": "unproven",
-          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "state": "proven",
           "joinedClient": "serverOnly"
         },
         "automatedPlayer": {
@@ -607,8 +599,7 @@
           ],
           "ops": "set",
           "doc": "What it does toward the automatedPlayer faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
-          "state": "unproven",
-          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "state": "proven",
           "joinedClient": "serverOnly"
         },
         "hitOthers": {
@@ -621,8 +612,7 @@
           ],
           "ops": "set",
           "doc": "What it does toward the hitOthers faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
-          "state": "unproven",
-          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "state": "proven",
           "joinedClient": "serverOnly"
         },
         "skeleton": {
@@ -635,8 +625,7 @@
           ],
           "ops": "set",
           "doc": "What it does toward the skeleton faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
-          "state": "unproven",
-          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "state": "proven",
           "joinedClient": "serverOnly"
         },
         "playerAlly": {
@@ -649,8 +638,7 @@
           ],
           "ops": "set",
           "doc": "What it does toward the playerAlly faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
-          "state": "unproven",
-          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "state": "proven",
           "joinedClient": "serverOnly"
         },
         "farmAnimal": {
@@ -663,8 +651,7 @@
           ],
           "ops": "set",
           "doc": "What it does toward the farmAnimal faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
-          "state": "unproven",
-          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "state": "proven",
           "joinedClient": "serverOnly"
         },
         "cyclops": {
@@ -677,8 +664,7 @@
           ],
           "ops": "set",
           "doc": "What it does toward the cyclops faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
-          "state": "unproven",
-          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "state": "proven",
           "joinedClient": "serverOnly"
         },
         "drak": {
@@ -691,8 +677,7 @@
           ],
           "ops": "set",
           "doc": "What it does toward the drak faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
-          "state": "unproven",
-          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "state": "proven",
           "joinedClient": "serverOnly"
         },
         "ancients": {
@@ -705,8 +690,7 @@
           ],
           "ops": "set",
           "doc": "What it does toward the ancients faction (kiln.npcai's entity row): game (the game decides), hostile, friendly or neutral.",
-          "state": "unproven",
-          "reason": "kiln.npcai's entity rows have no Gate lab yet; Kiln.Blocks' AI factions write them as before",
+          "state": "proven",
           "joinedClient": "serverOnly"
         }
       }
@@ -820,7 +804,7 @@
       "state": "proven"
     },
     "say": {
-      "doc": "Says one of Kiln's lines in the game's own speech bubble over a friendly NPC (kiln.npcspeech). The old API performs it at once, as before; the Gate counts each call per mod.",
+      "doc": "Says one of Kiln's lines in the game's own speech bubble over a friendly NPC (kiln.npcspeech). Call NpcSpeech directly; Gate.Act is not wired for this action on this build.",
       "arguments": {
         "tag": {
           "type": "int",
@@ -837,7 +821,7 @@
         }
       },
       "state": "unproven",
-      "reason": "a Gate call of it has no lab yet: the old API performs it, the Gate counts it"
+      "reason": "not wired to Gate.Act on this build; call NpcSpeech directly"
     },
     "assignRoutine": {
       "doc": "Gives a villager a routine plan (kiln.routines, wire format 1). The old API performs it at once, as before; the Gate counts each call per mod.",
@@ -848,19 +832,19 @@
         }
       },
       "state": "unproven",
-      "reason": "a Gate call of it has no lab yet: the old API performs it, the Gate counts it"
+      "reason": "not wired to Gate.Act on this build: call the service API directly (the Gate still counts each call per mod)"
     },
     "removeRoutine": {
       "doc": "Takes a villager's routine away (kiln.routines). The old API performs it at once, as before; the Gate counts each call per mod.",
       "arguments": {},
       "state": "unproven",
-      "reason": "a Gate call of it has no lab yet: the old API performs it, the Gate counts it"
+      "reason": "not wired to Gate.Act on this build: call the service API directly (the Gate still counts each call per mod)"
     },
     "resumeRoutine": {
       "doc": "Lets a villager go on with its routine (kiln.routines). The old API performs it at once, as before; the Gate counts each call per mod.",
       "arguments": {},
       "state": "unproven",
-      "reason": "a Gate call of it has no lab yet: the old API performs it, the Gate counts it"
+      "reason": "not wired to Gate.Act on this build: call the service API directly (the Gate still counts each call per mod)"
     },
     "survivorRequest": {
       "doc": "Asks the game's roster for a survivor change: a bed, a base (kiln.survivors). The old API performs it at once, as before; the Gate counts each call per mod.",
@@ -871,7 +855,7 @@
         }
       },
       "state": "unproven",
-      "reason": "a Gate call of it has no lab yet: the old API performs it, the Gate counts it"
+      "reason": "not wired to Gate.Act on this build: call the service API directly (the Gate still counts each call per mod)"
     },
     "acquireControl": {
       "doc": "Takes a control lease of its body (kiln.creature_control). The old API performs it at once, as before; the Gate counts each call per mod.",
@@ -883,13 +867,13 @@
         }
       },
       "state": "unproven",
-      "reason": "a Gate call of it has no lab yet: the old API performs it, the Gate counts it"
+      "reason": "not wired to Gate.Act on this build: call the service API directly (the Gate still counts each call per mod)"
     },
     "releaseControl": {
       "doc": "Gives a control lease of its body back (kiln.creature_control). The old API performs it at once, as before; the Gate counts each call per mod.",
       "arguments": {},
       "state": "unproven",
-      "reason": "a Gate call of it has no lab yet: the old API performs it, the Gate counts it"
+      "reason": "not wired to Gate.Act on this build: call the service API directly (the Gate still counts each call per mod)"
     }
   }
 }
