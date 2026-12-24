@@ -1,6 +1,142 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.29",
+      "date": "2026-12-23",
+      "title": "Room for large mods, and mods get ready in the background",
+      "summary": "A bug-fix patch: large mods no longer use up the memory that saves need, mods get ready while you do other things, and there is more room for mods' effects and creatures.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Large mods leave room for saves",
+          "text": "Kiln kept every mod package in one memory area of 512 MB, together with what mods save. With several hundred MB of mods it ran full: stutter, stopped mods, mod data that could not be saved. The limit is gone, and Kiln says on screen when mod data can't be saved.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Mods get ready when you install them",
+          "text": "The launcher prepares big creature and effect mods in the background, not when the game starts. If you press Play before it is done, it finishes the rest first.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Item data stays after an early world save",
+          "text": "If the world saved in the first seconds after you joined and you left soon after, what mods keep on your items could be set aside. It stays now.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Item data stays on its own item",
+          "text": "A value a mod keeps on an item can no longer end up on a similar item of the same player.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Effect Room",
+          "text": "Up to 2,485 effects from mods instead of 437. Kiln makes the room only when your mods need it.",
+          "area": "core",
+          "gamePending": true
+        },
+        {
+          "title": "Creature Room",
+          "text": "About 3,930 creature and prop templates from mods instead of 546, and as many attacks, hurt and death animations as mods bring.",
+          "area": "core",
+          "gamePending": true
+        },
+        {
+          "title": "Status effects on servers with many mods",
+          "text": "Under Wine, Kiln could fail to find memory for mods' status effects, and no mod could add any. It now looks in more places.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Doors and containers with a condition",
+          "text": "Doors, containers and props from mods that need an item or a time of day can be placed again.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Data pack rules at a server's first start",
+          "text": "Rules that name one of the game's settings now work from the first start on.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Pets come back after you log in",
+          "text": "A pet comes back even if the land around you is still loading.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Prompts come up in time",
+          "text": "Prompts from mods appear at the distance the mod asked for. Before, you had to stand about 2 m closer.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Large stacks move whole",
+          "text": "Moving part of a large stack moves the whole amount. Before, a mod's move stopped after 128 items. Thanks to TerconTercon for the report (#415).",
+          "area": "api",
+          "kind": "fix"
+        },
+        {
+          "title": "A small stutter every 8 seconds is gone",
+          "text": "Kiln did a check of about 12 ms that often.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Creature mods with their own animations on Windows",
+          "text": "A mod with its own animations beside the game's could not be prepared there.",
+          "area": "content",
+          "kind": "fix"
+        },
+        {
+          "title": "The launcher's first start keeps your settings",
+          "text": "If you had used Kiln without the launcher, its first profile started with default key bindings, HUD layout and mod settings. It takes yours along now. Thanks to matenm for the report.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Looks of packaged mods in the Editor",
+          "text": "The Editor's 3D preview shows the looks of mods installed as a .kiln file. Before, it read only mods that lie in a folder of their own.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Small launcher fixes",
+          "text": "A native mod you turned off by hand stays off, \"Play anyway\" isn't asked again on a slow disk, and the empty More button is gone.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Kiln's overlay under CrossOver",
+          "text": "Kiln's in-game overlay works under CrossOver on a Mac, tried by tomcool420 in four set-ups (#413). The game itself needs patched graphics libraries there.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Two mods with the same id",
+          "text": "A perk or action sequence whose id another mod already has is refused, and the log names both mods. Before, the second replaced the first.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "For mod authors",
+          "text": "Kiln sets no memory limit of its own any more, creatures with their own model steps are cooked once, and a render texture ends with its world.",
+          "area": "api",
+          "kind": "improved"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.28",
       "date": "2026-12-23",
       "title": "Ride and fly on creatures, more room for effects",
@@ -9039,153 +9175,23 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33.29",
-      "status": "next",
-      "title": "Room for large mods, and mods get ready in the background",
-      "summary": "A bug-fix patch: large mods no longer use up the memory that saves need, mods get ready while you do other things, and there is more room for mods' effects and creatures.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Large mods leave room for saves",
-          "text": "Kiln kept every mod package in one memory area of 512 MB, together with what mods save. With several hundred MB of mods it ran full: stutter, stopped mods, mod data that could not be saved. The limit is gone, and Kiln says on screen when mod data can't be saved.",
-          "area": "core",
-          "kind": "fix"
-        },
-        {
-          "title": "Mods get ready when you install them",
-          "text": "The launcher prepares big creature and effect mods in the background, not when the game starts. If you press Play before it is done, it finishes the rest first.",
-          "area": "launcher",
-          "kind": "improved"
-        },
-        {
-          "title": "Item data stays after an early world save",
-          "text": "If the world saved in the first seconds after you joined and you left soon after, what mods keep on your items could be set aside. It stays now.",
-          "area": "core",
-          "kind": "fix"
-        },
-        {
-          "title": "Item data stays on its own item",
-          "text": "A value a mod keeps on an item can no longer end up on a similar item of the same player.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Effect Room",
-          "text": "Up to 2,485 effects from mods instead of 437. Kiln makes the room only when your mods need it.",
-          "area": "core",
-          "gamePending": true
-        },
-        {
-          "title": "Creature Room",
-          "text": "About 3,930 creature and prop templates from mods instead of 546, and as many attacks, hurt and death animations as mods bring.",
-          "area": "core",
-          "gamePending": true
-        },
-        {
-          "title": "Status effects on servers with many mods",
-          "text": "Under Wine, Kiln could fail to find memory for mods' status effects, and no mod could add any. It now looks in more places.",
-          "area": "servers",
-          "kind": "fix"
-        },
-        {
-          "title": "Doors and containers with a condition",
-          "text": "Doors, containers and props from mods that need an item or a time of day can be placed again.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Data pack rules at a server's first start",
-          "text": "Rules that name one of the game's settings now work from the first start on.",
-          "area": "servers",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Pets come back after you log in",
-          "text": "A pet comes back even if the land around you is still loading.",
-          "area": "api",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Prompts come up in time",
-          "text": "Prompts from mods appear at the distance the mod asked for. Before, you had to stand about 2 m closer.",
-          "area": "api",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Large stacks move whole",
-          "text": "Moving part of a large stack moves the whole amount. Before, a mod's move stopped after 128 items. Thanks to TerconTercon for the report (#415).",
-          "area": "api",
-          "kind": "fix"
-        },
-        {
-          "title": "A small stutter every 8 seconds is gone",
-          "text": "Kiln did a check of about 12 ms that often.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Creature mods with their own animations on Windows",
-          "text": "A mod with its own animations beside the game's could not be prepared there.",
-          "area": "content",
-          "kind": "fix"
-        },
-        {
-          "title": "The launcher's first start keeps your settings",
-          "text": "If you had used Kiln without the launcher, its first profile started with default key bindings, HUD layout and mod settings. It takes yours along now. Thanks to matenm for the report.",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "Looks of packaged mods in the Editor",
-          "text": "The Editor's 3D preview shows the looks of mods installed as a .kiln file. Before, it read only mods that lie in a folder of their own.",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "Small launcher fixes",
-          "text": "A native mod you turned off by hand stays off, \"Play anyway\" isn't asked again on a slow disk, and the empty More button is gone.",
-          "area": "launcher",
-          "kind": "fix"
-        },
-        {
-          "title": "Kiln's overlay under CrossOver",
-          "text": "Kiln's in-game overlay works under CrossOver on a Mac, tried by tomcool420 in four set-ups (#413). The game itself needs patched graphics libraries there.",
-          "area": "core",
-          "kind": "fix"
-        },
-        {
-          "title": "Two mods with the same id",
-          "text": "A perk or action sequence whose id another mod already has is refused, and the log names both mods. Before, the second replaced the first.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "For mod authors",
-          "text": "Kiln sets no memory limit of its own any more, creatures with their own model steps are cooked once, and a render texture ends with its world.",
-          "area": "api",
-          "kind": "improved"
-        }
-      ]
-    },
-    {
       "version": "0.2.0-dev.33.30",
-      "status": "planned",
-      "title": "Fixes from players' reports",
-      "summary": "The next patch: fixes from players' reports as each is reviewed.",
+      "status": "next",
+      "title": "Bug fixes and faster start-up",
+      "summary": "Bug fixes from your reports, and mods and the game get ready faster.",
       "patch": true,
       "features": [
         {
-          "title": "Fixes from players' reports",
-          "text": "Bugs players report are fixed and shipped as soon as each fix is reviewed.",
+          "title": "Bug fixes from your reports",
+          "text": "Bugs players report are fixed and shipped as each fix is reviewed.",
           "area": "core",
           "kind": "fix"
+        },
+        {
+          "title": "Mods and the game get ready faster",
+          "text": "Work to get mods and the game ready faster.",
+          "area": "launcher",
+          "kind": "improved"
         }
       ]
     }
