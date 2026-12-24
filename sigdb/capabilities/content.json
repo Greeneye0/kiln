@@ -2666,6 +2666,27 @@
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
     },
+    "registry.lore.*": {
+      "kind": "family",
+      "pattern": "registry.lore*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "evidence": [
+        "native/services/content/registry/regmap.cpp:513",
+        "native/services/content/newcontent.cpp:6565"
+      ],
+      "confidence": "checked",
+      "note": "registry.lore.game_texts: a lore note's title and body answer the game's loca tag lookup (kiln.content's loca hooks) for that note's tags; nothing is written into game memory. The notes are read by name through the running game's reflection."
+    },
     "registry.mapMarkerLooks.*": {
       "kind": "family",
       "pattern": "registry.mapMarkerLooks*",
