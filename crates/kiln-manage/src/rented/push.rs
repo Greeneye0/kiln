@@ -363,6 +363,14 @@ pub(crate) fn clean(s: &mut Session, layout: &Layout, j: &mut Journal, progress:
 /// Finishes or puts back what an earlier push left in the journal.
 pub fn recover(s: &mut Session, layout: &Layout, progress: &mut dyn Progress) -> Result<()> {
     let Some(mut j) = crate::util::read_json::<Journal>(&layout.journal())? else { return Ok(()) };
+    // a game folder that isn't there now, or is empty after the swap began (the host's disk is not mounted yet): every
+    // step would read as "nothing to put back", and the old copies would stay parked for good. The journal waits.
+    match s.list(&RPath::root()) {
+        Ok(None) => return Err(super::mirror::no_game_folder(s)),
+        Ok(Some(l)) if l.is_empty() && !j.done.is_empty() => return Err(Error::new(ErrorCode::Conflict, "The server's game folder is empty right now, and an earlier \
+            change still has to be put back there. Try again when your host's file manager shows the server's files.")),
+        _ => {}
+    }
     match j.phase {
         Phase::Stage | Phase::Swap => {
             progress.report(None, "an earlier change did not finish: putting the server back as it was");

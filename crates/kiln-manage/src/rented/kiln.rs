@@ -132,6 +132,17 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, versi
             }
         }
     }
+    let same = |f: &crate::bundle::RuntimeFile| olds.get(&f.path).is_some_and(|o| o.sha256 == f.sha256) && there.get(&f.path).is_some_and(|(size, _)| *size == f.size);
+    // files that stay and that a broken upload left damaged: looked for once per server, and at every repair
+    let mut quirks = Quirks::load(&layout);
+    let mut broken: BTreeSet<String> = BTreeSet::new();
+    if !quirks.whole || old.as_ref().is_some_and(|o| o.runtime.version == manifest.version) {
+        broken = super::mend::kiln_files(s, files.iter().filter(|f| !f.config && same(f)).map(|f| (f.path.as_str(), f.size)), progress)?.unwrap_or_default();
+        if broken.is_empty() && !quirks.whole {
+            quirks.whole = true;
+            quirks.save(&layout)?;
+        }
+    }
     let mut upload = Vec::new();
     let mut retire = Vec::new();
     let mut changes = Vec::new();
@@ -140,8 +151,7 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, versi
         if f.config && at.is_some() {
             continue; // a config file the player may have changed: installed only when missing
         }
-        let same = olds.get(&f.path).is_some_and(|o| o.sha256 == f.sha256) && at.is_some_and(|(size, _)| *size == f.size);
-        if same {
+        if same(f) && !broken.contains(&f.path) {
             continue;
         }
         upload.push(f.path.clone());
@@ -208,6 +218,9 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, versi
     }
     if Quirks::load(&layout).direct_upload {
         notes.push("This host refuses temporary file names, so every file goes up under its own name: stop the server first, or it may start with only part of the new files.".to_string());
+    }
+    if !broken.is_empty() {
+        notes.push(format!("{} of Kiln's files on the server were damaged by an upload that broke off: they are sent again.", broken.len()));
     }
     if let Some(o) = &old {
         notes.insert(0, format!("Kiln {} -> {}", o.runtime.version, manifest.version));

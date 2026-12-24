@@ -71,7 +71,13 @@ pub trait Transport: Send {
     }
     /// Writes the file's bytes from `offset` on into `to`; the count.
     fn get(&mut self, p: &RPath, offset: u64, to: &mut dyn Write) -> Result<u64>;
+    /// The first `n` bytes of the file (all of a shorter one), to find what a broken upload left ([`super::mend`]); None:
+    /// a host that keeps a file's bytes when it is opened again, nothing to find.
+    fn head(&mut self, _p: &RPath, _n: usize) -> Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
     /// Creates or replaces the file with `from`'s bytes; with `offset` > 0, appends them at that size (a resumed upload).
+    /// Permission or Unsupported then: the host does not go on with a file, and the caller sends it whole.
     fn put(&mut self, p: &RPath, offset: u64, from: &mut dyn Read) -> Result<u64>;
     /// One folder (its parent exists). AlreadyExists when it is there.
     fn mkdir(&mut self, p: &RPath) -> Result<()>;
@@ -310,6 +316,10 @@ impl Session {
         self.retry(|t, _| t.stat(p))
     }
 
+    pub(super) fn head(&mut self, p: &RPath, n: usize) -> Result<Option<Vec<u8>>> {
+        self.retry_data(|t, _| t.head(p, n))
+    }
+
     /// Reads a small file whole (at most `max` received bytes), with no linked parents or leaf; None when absent.
     pub fn read(&mut self, p: &RPath, max: u64) -> Result<Option<Vec<u8>>> {
         let mut dir = RPath::root();
@@ -397,9 +407,10 @@ impl Session {
             f.seek(SeekFrom::Start(have))?;
             let r = t.put(p, have, &mut Throttled { inner: &mut f, limit, start: Instant::now(), moved: 0, meter: &meter });
             match r {
-                // a host that refuses to go on with a file (REST, APPE, or writing over one: no such right): the
-                // launcher's own staged copy is deleted and sent again whole
-                Err(e) if have > 0 && e.code == ErrorCode::Permission => {
+                // a host that refuses to go on with a file (REST, APPE, or writing over one: no such right), or that
+                // emptied it when asked to (SFTP on Pterodactyl): the launcher's own staged copy is deleted and sent
+                // again whole
+                Err(e) if have > 0 && matches!(e.code, ErrorCode::Permission | ErrorCode::Unsupported) => {
                     if may_delete(p) {
                         let _ = t.remove_file(p);
                     }

@@ -230,7 +230,17 @@ pub fn list_remote(s: &mut Session) -> Result<Listing> {
         out.dirs.extend(l.dirs);
         out.skipped.extend(l.skipped);
     }
+    // Nothing at all of what the mirror tracks: a server without Kiln and mods, or a game folder that isn't there (its
+    // own listing said so above), which must not read like one: an install would make the folders where the server
+    // never looks.
+    if out.files.is_empty() && out.dirs.is_empty() && matches!(cache.get(""), Some(None)) {
+        return Err(no_game_folder(s));
+    }
     Ok(out)
+}
+
+pub(super) fn no_game_folder(s: &Session) -> Error {
+    Error::not_found(format!("Game folder was not found on the server ({}). Check the folder in your host's file manager.", s.describe()))
 }
 
 /// Every file and folder under the tracked places of a local server folder (folders end in `/`), with size and time.
