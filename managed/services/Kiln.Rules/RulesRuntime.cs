@@ -170,11 +170,19 @@ internal static unsafe class RulesRuntime
         AsKiln(() => ServiceTick.Add("kiln rules watch", WatchExternalTick));
     }
 
+    private static bool _clientChecked;
+    private static bool _hasClientService;
+
     private static bool IsRemoteClient()
     {
         try
         {
-            return Client.IsRemote;
+            if (!_clientChecked)
+            {
+                _hasClientService = Client.Available;
+                _clientChecked = true;
+            }
+            return _hasClientService && Client.IsRemote;
         }
         catch (Exception)
         {
@@ -801,7 +809,7 @@ internal static unsafe class RulesRuntime
             PlayerState? old;
             lock (Gate) PlayersByEntity.TryGetValue(p.Entity, out old);
             if (old is null) continue;
-            if (Replaced(old.Handle, p.Handle)) Leave(old);
+            if (Replaced(old.Handle, p.Handle)) Leave(old, replaced: true);
             else if (p.Handle != 0) old.Handle = p.Handle;  // 0 is "not known yet": the same player, now known
         }
         var present = new HashSet<EntityId>();
@@ -972,7 +980,7 @@ internal static unsafe class RulesRuntime
     internal static bool CanPredictNoClip(EntityId player) => CanPredictFlight(player) &&
         (ClientOf(player) is RulesClient.Host or RulesClient.Simulated || Network.Available && RulesNet.NoClipReady(Network.PeerOf(player)));
 
-    private static void Leave(PlayerState s)
+    private static void Leave(PlayerState s, bool replaced = false)
     {
         lock (Gate) PlayersByEntity.Remove(s.Entity);
         List<RuleSet> theirs;
@@ -991,7 +999,7 @@ internal static unsafe class RulesRuntime
         Creative.Forget(s.Entity);
         UnlimitedFlight.Forget(s.Entity);
         s.Clip = null;
-        if (ExternalBridge is { } bridge) bridge.ClearEntitySession(s.Entity.Value);
+        if (ExternalBridge is { } bridge) bridge.ClearEntitySession(s.Entity.Value, keepGate: replaced);
         else if (RulesNative.T is var t && t != null) t->Set(s.Entity.Value, null);
         lock (Gate) Spent.Remove(s.Entity);
         foreach (var k in s.Water) k.Dispose();
@@ -1132,6 +1140,7 @@ internal static unsafe class RulesRuntime
             // the requests are used up, and resolving reaches the tracker's Leaving
             SpendNoClip(s.Entity, r.Before, trip);
             Resolve();
+            if (clip.On) clip.ClearTrip();
         }
         if (r.Released || r.Held) PushNative(s);  // collision is back, or off again, from the next step
         if ((clip.On || clip.Restoring) && clip.LastFree is { } free) NoteReturn(s, free);
@@ -1151,14 +1160,15 @@ internal static unsafe class RulesRuntime
     private static void SpendNoClip(EntityId player, WorldPosition? before, NoClipEnd reason)
     {
         var now = World.Position(player);
+        var spentAny = false;
         lock (Gate)
         {
             if (!Spent.TryGetValue(player, out var spent)) Spent[player] = spent = new();
             foreach (var set in SetsList)
                 if (set.Active && set.Rules.NoClip == true && (set.Scope.Covers(player, before) || set.Scope.Covers(player, now)))
-                    spent.Add((set.Id, set.Version));
+                    spentAny |= spent.Add((set.Id, set.Version));
         }
-        Log(LogLevel.Info, $"player {player}: NoClip ends ({reason})");
+        if (spentAny) Log(LogLevel.Info, $"player {player}: NoClip ends ({reason})");
         Dirty();
     }
 

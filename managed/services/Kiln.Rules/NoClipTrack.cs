@@ -93,6 +93,7 @@ internal sealed class NoClipTrack(INoClipWorld world)
 
     private byte? _teleports;                      // the game's counter as last accounted for; frozen while a move is out
     private NoClipEnd? _trip;                      // a death or teleport reported by Step, for the Leaving that follows
+    private bool _deadHandled;                     // death already reported once while an external rule keeps NoClip on
     // The runtime was told of a teleport (Leaving, in a hold) when the counter showed _toldAt: that teleport is not
     // told again. Another one after it shows another count.
     private bool _told;
@@ -138,6 +139,7 @@ internal sealed class NoClipTrack(INoClipWorld world)
         if (On) return;
         On = true;
         _trip = null;
+        _deadHandled = false;
         if (Restoring) return;  // asked again during a hold: it goes on from there (Step ends the hold)
         var at = world.Position;
         LastFree = LastSeen = at;
@@ -214,6 +216,9 @@ internal sealed class NoClipTrack(INoClipWorld world)
         return tell;
     }
 
+    /// <summary>Clears a reported trip when an external layer (Gate or native) kept NoClip active after SpendNoClip.</summary>
+    internal void ClearTrip() => _trip = null;
+
     /// <summary>Once a server step.</summary>
     public NoClipStepResult Step()
     {
@@ -249,7 +254,27 @@ internal sealed class NoClipTrack(INoClipWorld world)
             if (_move is null && _stray is null) _vouched = _moveVouched = null;  // nothing is left that a starting place could speak for
             return default;
         }
-        if (world.Dead) return new(Trip: _trip = NoClipEnd.Death, Before: before);
+        if (world.Dead)
+        {
+            if (_deadHandled) return default;
+            _deadHandled = true;
+            return new(Trip: _trip = NoClipEnd.Death, Before: before);
+        }
+        if (_deadHandled)
+        {
+            // Survived death under an external rule (Gate / native): respawned with NoClip still active.
+            _deadHandled = false;
+            _trip = null;
+            if (world.Position is { } respawn && world.InWorld(respawn))
+            {
+                LastSeen = respawn;
+                if (world.Space(respawn) == NoClipSpace.Free) LastFree = respawn;
+            }
+        }
+        else if (_trip is not null)
+        {
+            _trip = null;
+        }
         if (settled == Settled.Foreign) return new(Trip: _trip = NoClipEnd.Teleport, Before: before);
         var count = world.Teleports;
         if (_move is null && count != _teleports)

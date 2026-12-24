@@ -56,6 +56,14 @@ public sealed class GateRulesUnificationTests
         Isolated(nameof(GateRulesUnificationScenario.PlayerLeaveCallsClearEntitySessionSoReusedEntityStartsClean));
 
     [Fact]
+    public void SameTickEntityReplacementPreservesIncomingPlayersGateLayer() =>
+        Isolated(nameof(GateRulesUnificationScenario.SameTickEntityReplacementPreservesIncomingPlayersGateLayer));
+
+    [Fact]
+    public void GateNoClipSurvivingDeathDoesNotSpamOrSkipLaterTerrainRestoration() =>
+        Isolated(nameof(GateRulesUnificationScenario.GateNoClipSurvivingDeathDoesNotSpamOrSkipLaterTerrainRestoration));
+
+    [Fact]
     public void StructSizesMatchNativeKilnRulesInternalAbi()
     {
         unsafe
@@ -90,12 +98,15 @@ public static class GateRulesUnificationScenario
         public void SetManaged(uint entity, in RulesNative.Player? managed, uint clientMask) =>
             Managed[entity] = (managed, clientMask);
 
-        public void ClearEntitySession(uint entity)
+        public void ClearEntitySession(uint entity, bool keepGate = false)
         {
             ClearedSessions.Add(entity);
             Managed.Remove(entity);
-            External.Remove(entity);
-            Revision++;
+            if (!keepGate)
+            {
+                External.Remove(entity);
+                Revision++;
+            }
         }
 
         public bool TryGetExternal(uint entity, out RulesInternalNative.External external)
@@ -342,5 +353,81 @@ public static class GateRulesUnificationScenario
             kiln.Step();
             Assert.Contains(ada.Entity.Value, bridge.ClearedSessions);
         });
+    }
+
+    public static void SameTickEntityReplacementPreservesIncomingPlayersGateLayer()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        var birch = kiln.Players.Join("Birch");
+        kiln.Step();
+        var bridge = new FakeBridge();
+        RulesRuntime.ExternalBridgeOverride = bridge;
+
+        WithAllHooks(() =>
+        {
+            kiln.Run(() => RulesRuntime.StartExternalWatch());
+            bridge.SetGateBool(birch.Entity.Value, RulesNative.FlyAnywhere, true);
+            kiln.Step();
+            Assert.True(kiln.Run(() => rulesapi::Kiln.Rules.Of(birch.Entity).FlyAnywhere));
+
+            // Simulate Ada having occupied this entity id (different connection handle) when Birch takes the same
+            // entity id before RulesRuntime.ResolveAll runs. Native kiln-players on_pre runs before managed ServiceTick,
+            // detaching Ada and projecting Birch's Gate layer onto the entity.
+            var byEntity = (System.Collections.IDictionary)typeof(RulesRuntime)
+                .GetField("PlayersByEntity", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+            var oldState = byEntity[birch.Entity]!;
+            oldState.GetType().GetField("Handle")!.SetValue(oldState, 9999u);
+
+            bridge.External.Remove(birch.Entity.Value);
+            bridge.SetGateBool(birch.Entity.Value, RulesNative.BuildOutsideBases, true);
+
+            kiln.Step();
+            var eff = kiln.Run(() => rulesapi::Kiln.Rules.Of(birch.Entity));
+            Assert.False(eff.FlyAnywhere);
+            Assert.True(eff.BuildOutsideBases);
+        });
+    }
+
+    private sealed class FakeNoClipWorld : INoClipWorld
+    {
+        public WorldPosition? Position { get; set; } = new(100, 50, 100);
+        public NoClipSpace SpaceKind { get; set; } = NoClipSpace.Free;
+        public byte? Teleports { get; set; } = 0;
+        public bool Dead { get; set; }
+        public DateTime Now { get; set; } = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        public int TeleportCalls { get; private set; }
+        public NoClipSpace Space(WorldPosition at) => SpaceKind;
+        public ulong Cells(WorldPosition at) => 0;
+        public NoClipSpace Torso(WorldPosition at) => SpaceKind;
+        public bool InWorld(WorldPosition at) => true;
+        public Task<TeleportResult> Teleport(WorldPosition to)
+        {
+            TeleportCalls++;
+            return new TaskCompletionSource<TeleportResult>().Task;
+        }
+    }
+
+    public static void GateNoClipSurvivingDeathDoesNotSpamOrSkipLaterTerrainRestoration()
+    {
+        var w = new FakeNoClipWorld();
+        var track = new NoClipTrack(w);
+        track.Entering();
+        Assert.Equal(NoClipEnd.Death, (w.Dead = true, track.Step()).Item2.Trip);
+
+        // External Gate hold keeps NoClip active despite SpendNoClip -> Leaving() is not called.
+        // Next tick while still dead must not re-fire Death every step.
+        Assert.Null(track.Step().Trip);
+
+        // Player respawns, moves into solid terrain, and later Gate releases NoClip:
+        // Leaving() must NOT use the stale Death trip and skip terrain restoration!
+        w.Dead = false;
+        w.Position = new(100, 52, 100);
+        track.Step();
+        w.Position = new(100, 42, 100);
+        w.SpaceKind = NoClipSpace.Inside;
+        track.Leaving(out _);
+        Assert.True(track.Restoring);
+        Assert.Equal(1, w.TeleportCalls);
     }
 }
