@@ -23,7 +23,8 @@
 //   - a real Vulkan loader (a stand-in here; the Khronos loader in the second run) is told from Wine's own vulkan-1.dll
 //     although its resolver hands out its export for vkCreateInstance;
 //   - with a Vulkan driver (lavapipe will do): a device's swapchain functions are the exports under Wine's own
-//     vulkan-1.dll and not under a real loader, which is why the hooks on the exports are not enough there.
+//     vulkan-1.dll and not under a real loader, which is why the hooks on the exports are not enough there; and a hook on
+//     the loader's vkGetDeviceProcAddr, as Kiln makes it, sees them being asked for.
 // Lines: "PASS ...", "FAIL ...". Exit code 0 = no FAIL.
 #include <windows.h>
 
@@ -163,11 +164,20 @@ void load_and_fail(const std::wstring& plain, Load load) {
     check(t_loaded_calls == before, "no loaded call after a load that failed");
 }
 
+// What Kiln adds under a real loader: a hook on its export vkGetDeviceProcAddr. This one only counts.
+SafetyHookInline g_gdpa;
+int g_asked = 0;
+PFN_vkVoidFunction VKAPI_CALL counting_gdpa(VkDevice device, const char* name) {
+    ++g_asked;
+    return g_gdpa.call<PFN_vkVoidFunction>(device, name);
+}
+
 // A device's two swapchain functions by vkGetDeviceProcAddr, as the game takes them, against vulkan-1.dll's exports,
 // where Kiln's hooks are: the same under Wine's own vulkan-1.dll, others under a real loader. Says so and checks nothing
 // without a Vulkan driver or without the swapchain extension.
 void device_functions(HMODULE vulkan, bool exported_ones) {
     const auto exported = [&](const char* name) { return reinterpret_cast<void*>(GetProcAddress(vulkan, name)); };
+    if (!exported_ones) g_gdpa = safetyhook::create_inline(exported("vkGetDeviceProcAddr"), reinterpret_cast<void*>(&counting_gdpa));
     const auto gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(exported("vkGetInstanceProcAddr"));
     const auto create_instance = reinterpret_cast<PFN_vkCreateInstance>(gipa(nullptr, "vkCreateInstance"));
     const char* const surface = VK_KHR_SURFACE_EXTENSION_NAME;
@@ -216,6 +226,7 @@ void device_functions(HMODULE vulkan, bool exported_ones) {
               exported_ones ? "the device's function is the export: a hook on the export sees the game's calls"
                             : "the device's function is not the export: a hook on the export misses the game's calls");
     }
+    if (!exported_ones) check(g_asked == 2, "a hook on the export vkGetDeviceProcAddr sees the game ask for both");
     reinterpret_cast<PFN_vkDestroyDevice>(vkGetDeviceProcAddr(device, "vkDestroyDevice"))(device, nullptr);
     vkDestroyInstance(instance, nullptr);
 }
