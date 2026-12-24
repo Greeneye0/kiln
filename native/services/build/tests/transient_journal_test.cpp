@@ -509,6 +509,37 @@ void test_restored_world_mismatch_and_matching_journal() {
     }
 }
 
+void test_torn_pair_replays_newer_log_with_warning() {
+    // Live copy during compaction can pair an older snapshot (gen 1) with a newer log (gen 2).
+    // Loading must warn and replay the newer whole-block log records instead of silently dropping them.
+    MemStore src;
+    Journal j(src, logger());
+    j.bind(W);
+    Write a(0, 0, 0, 1, 11);
+    check(transient(j, a), "torn pair: block A recorded");
+    check(j.compact(), "torn pair: gen 2 snapshot with block A");
+    const std::string snap_older = src.files.at(std::string(W) + ".bin");
+
+    // Advance to next generation and append block B into the newer log.
+    check(j.compact(), "torn pair: gen 3 compaction");
+    Write b(8, 0, 0, 1, 22);
+    check(transient(j, b), "torn pair: block B appended to gen 3 log");
+    const std::string log_newer = src.files.at(std::string(W) + ".log");
+
+    // Combine older snapshot with newer log (simulates torn live copy).
+    MemStore torn;
+    torn.files[std::string(W) + ".bin"] = snap_older;
+    torn.files[std::string(W) + ".log"] = log_newer;
+    int warns = 0;
+    Journal loaded(torn, [&](int level, const std::string&) {
+        if (level == 1) ++warns;
+    });
+    loaded.bind(W);
+    check(warns >= 1, "torn pair: warns when snapshot generation is older than log generation");
+    check(loaded.pending_blocks() == 2, "torn pair: keeps block A from snapshot and replays block B from newer log");
+    check(loaded.generation() > 3, "torn pair: next compaction advances generation past newer log");
+}
+
 }  // namespace
 
 int main() {
@@ -529,6 +560,7 @@ int main() {
     test_a_world_without_identity_unbinds();
     test_transient_gate_idle_and_unbound_throttle();
     test_restored_world_mismatch_and_matching_journal();
+    test_torn_pair_replays_newer_log_with_warning();
     std::printf("transient journal: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

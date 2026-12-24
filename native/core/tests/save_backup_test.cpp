@@ -1415,6 +1415,92 @@ static void test_world_files_copied_filtered_and_checked() {
     }
 }
 
+static std::string make_tj_snap(uint64_t gen) {
+    auto fnv64 = [](const void* p, size_t n) {
+        uint64_t h = 1469598103934665603ull;
+        const auto* b = static_cast<const uint8_t*>(p);
+        for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
+        return h;
+    };
+    std::string s("KLNTRJ02", 8);
+    const uint32_t fmt = 2, count = 0;
+    s.append(reinterpret_cast<const char*>(&fmt), 4);
+    s.append(reinterpret_cast<const char*>(&count), 4);
+    s.append(reinterpret_cast<const char*>(&gen), 8);
+    const uint64_t sum = fnv64(s.data(), s.size());
+    s.append(reinterpret_cast<const char*>(&sum), 8);
+    return s;
+}
+
+static std::string make_tj_log(uint64_t gen) {
+    auto fnv64 = [](const void* p, size_t n) {
+        uint64_t h = 1469598103934665603ull;
+        const auto* b = static_cast<const uint8_t*>(p);
+        for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
+        return h;
+    };
+    std::string s("KLNTRL02", 8);
+    s.append(reinterpret_cast<const char*>(&gen), 8);
+    const uint64_t sum = fnv64(s.data(), s.size());
+    s.append(reinterpret_cast<const char*>(&sum), 8);
+    return s;
+}
+
+static void test_world_files_dedup_and_torn_pair_headers() {
+    reset_hooks();
+    Log log;
+    Modded m = modded_fixture("world-files-dedup", &log);
+    const fs::path tr = m.data / "kiln.build" / "transient";
+    const fs::path sp = m.data / "spawn";
+    put(tr / (std::string(kWorldA) + ".bin"), make_tj_snap(2));
+    put(tr / (std::string(kWorldA) + ".log"), make_tj_log(2));
+    put(sp / (std::string(kWorldA) + ".json"), R"({"a":1})");
+
+    // 1. First run_idle makes a backup with worldFiles; second with identical files is Done.
+    const Result r1 = run_idle(m.env, "unverified", "test");
+    CHECK_MSG(r1.outcome == Outcome::Made, log.all());
+    g_now += 60;
+    const Result r2 = run_idle(m.env, "unverified", "test");
+    CHECK_MSG(r2.outcome == Outcome::Done, log.all());
+
+    // 2. Changing ONLY spawn/<world>.json must invalidate copied_before and make a fresh backup.
+    put(sp / (std::string(kWorldA) + ".json"), R"({"a":2})");
+    g_now += 60;
+    const Result r3 = run_idle(m.env, "unverified", "test");
+    CHECK_MSG(r3.outcome == Outcome::Made, log.all());
+
+    // 3. An older pre-1.0 backup without worldFiles must NOT count as covering the world in run_world.
+    WorldCopy wc;
+    wc.world = kWorldA;
+    wc.revision = 40;
+    wc.unix_s = 1000;
+    wc.file = m.remote / "world0.ksd";
+    wc.missing = {"amod:chest"};
+    g_now += 60;
+    const Result r4 = run_world(m.env, wc);
+    CHECK_MSG(r4.outcome == Outcome::Made, log.all());
+    g_now += 60;
+    CHECK_MSG(run_world(m.env, wc).outcome == Outcome::Done, log.all());
+    for (const auto& entry : fs::directory_iterator(m.env.root)) {
+        if (!entry.is_directory() || entry.path().filename() == "builds") continue;
+        const fs::path bj = entry.path() / "backup.json";
+        if (!fs::exists(bj)) continue;
+        json j = json::parse(read(bj));
+        j.erase("worldFiles");
+        put(bj, j.dump(2) + "\n");
+    }
+    g_now += 60;
+    const Result r4b = run_world(m.env, wc);
+    CHECK_MSG(r4b.outcome == Outcome::Made, log.all());
+
+    // 4. An already-torn .bin(gen 2) + .log(gen 3) pair on disk must be refused (not backed up as consistent).
+    put(tr / (std::string(kWorldA) + ".bin"), make_tj_snap(2));
+    put(tr / (std::string(kWorldA) + ".log"), make_tj_log(3));
+    g_now += 60;
+    const Result r5 = run_idle(m.env, "unverified", "test");
+    CHECK_MSG(r5.outcome == Outcome::Failed, log.all());
+}
+
 int main() {
     g_free_bytes_hook = &fake_free;
     g_now_hook = &fake_now;
@@ -1448,6 +1534,7 @@ int main() {
     test_each_mod_keeps_the_first_copy_of_its_loss();
     test_a_start_kiln_could_not_judge_has_a_copy_of_its_own();
     test_world_files_copied_filtered_and_checked();
+    test_world_files_dedup_and_torn_pair_headers();
 
     std::printf("save_backup_test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

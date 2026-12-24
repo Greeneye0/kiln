@@ -646,6 +646,40 @@ bool list_world_files(const Env& env, const std::set<std::string>* filter_ids, s
     return true;
 }
 
+uint64_t tj_fnv64(const unsigned char* b, size_t n) {
+    uint64_t h = 1469598103934665603ull;
+    for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
+    return h;
+}
+
+uint64_t read_u64_le(const unsigned char* p) {
+    uint64_t v = 0;
+    for (size_t i = 0; i < 8; ++i) v |= static_cast<uint64_t>(p[i]) << (i * 8);
+    return v;
+}
+
+uint32_t read_u32_le(const unsigned char* p) {
+    return uint32_t{p[0]} | uint32_t{p[1]} << 8 | uint32_t{p[2]} << 16 | uint32_t{p[3]} << 24;
+}
+
+// Reads the generation number from a valid transient snapshot (`KLNTRJ02`) or log (`KLNTRL02`) header.
+// Returns false for non-header or corrupt files so non-Kiln test fixtures stay unaffected.
+bool read_transient_generation(const fs::path& p, bool is_snap, uint64_t* gen) {
+    unsigned char h[24];
+    Source in(p);
+    size_t got = 0;
+    if (!in.open() || !in.read(reinterpret_cast<char*>(h), sizeof h, &got) || got != sizeof h) return false;
+    if (is_snap) {
+        if (std::memcmp(h, "KLNTRJ02", 8) != 0 || read_u32_le(h + 8) != 2u) return false;
+        *gen = read_u64_le(h + 16);
+        return true;
+    }
+    if (std::memcmp(h, "KLNTRL02", 8) != 0) return false;
+    if (read_u64_le(h + 16) != tj_fnv64(h, 16)) return false;
+    *gen = read_u64_le(h + 8);
+    return true;
+}
+
 bool verify_transient_pairs(const std::vector<File>& world_files, const json& wf_entries, std::string* why) {
     struct Part {
         fs::path src;
@@ -668,6 +702,7 @@ bool verify_transient_pairs(const std::vector<File>& world_files, const json& wf
     }
     for (const auto& [key, parts] : seen) {
         const fs::path& parent = key.first;
+        const std::string& low_stem = key.second;
         const std::string& raw_stem = parts.begin()->second.stem;
         for (const auto& [ext, part] : parts) {
             std::error_code ec;
@@ -676,12 +711,26 @@ bool verify_transient_pairs(const std::vector<File>& world_files, const json& wf
             if (ec || got_size != part.size || got_sha != part.sha256)
                 return *why = native8(part.src) + " changed while its transient journal pair was copied", false;
         }
+        // Reject already-torn pairs where .log is from a newer generation than .bin.
+        const auto bin_it = parts.find("bin"), log_it = parts.find("log");
+        if (bin_it != parts.end() && log_it != parts.end()) {
+            uint64_t bin_gen = 0, log_gen = 0;
+            if (read_transient_generation(bin_it->second.src, true, &bin_gen) &&
+                read_transient_generation(log_it->second.src, false, &log_gen) && log_gen > bin_gen) {
+                return *why = raw_stem + " has an inconsistent transient journal pair (snapshot generation " +
+                              std::to_string(bin_gen) + ", log generation " + std::to_string(log_gen) + ")",
+                       false;
+            }
+        }
         for (const char* other : {"bin", "log"}) {
             if (parts.count(other) != 0) continue;
+            const std::string want = low_stem + "." + other;
             std::error_code ec;
-            const fs::path companion = parent / p8(raw_stem + "." + other);
-            if (fs::exists(fs::symlink_status(companion, ec)))
-                return *why = native8(companion) + " appeared while copying the transient journal pair", false;
+            for (fs::directory_iterator it(parent, ec), end; !ec && it != end; it.increment(ec)) {
+                const std::string name = u8(it->path().filename().u8string());
+                if (to_lower_ascii(name) == want)
+                    return *why = native8(it->path()) + " appeared while copying the transient journal pair", false;
+            }
         }
     }
     return true;
@@ -953,19 +1002,64 @@ std::vector<World> modded_worlds(const Env& env, const std::vector<File>& files)
     return out;
 }
 
-// The folder's newest backup that has `f` as it is now (same place, same bytes); empty: none.
-fs::path copied_before(const std::vector<Listed>& backups, const File& f) {
+// The folder's newest backup that has `f` and `world_key`'s current per-world files (`kiln-transient`, `kiln-spawn`)
+// as they are now (same places, same bytes); empty: none. Older backups without `worldFiles` never cover a world.
+fs::path copied_before(const Env& env, const std::vector<Listed>& backups, const File& f, const std::string& world_key) {
+    std::vector<File> live_wf;
+    uint64_t ignored = 0;
+    std::string wf_why;
+    if (!world_key.empty()) {
+        const std::set<std::string> one{world_key};
+        if (!list_world_files(env, &one, &live_wf, &ignored, 0, &wf_why)) return {};
+    }
     std::string sha;
+    std::vector<std::string> wf_shas(live_wf.size());
     for (const Listed& b : backups) {
         if (!b.manifest.contains("entries") || !b.manifest["entries"].is_array()) continue;
+        if (!b.manifest.contains("worldFiles") || !b.manifest["worldFiles"].is_array()) continue;
+        bool entry_ok = false;
         for (const json& e : b.manifest["entries"]) {
             if (!e.is_object() || !e.contains("dir") || e["dir"] != f.label || !e.contains("rel") || e["rel"] != f.rel || !e.contains("size") ||
                 e["size"] != f.size || !e.contains("sha256") || !e["sha256"].is_string())
                 continue;
             if (sha.empty()) sha = source_sha256(f.src);
             std::error_code ec;
-            if (!sha.empty() && e["sha256"] == sha && fs::file_size(b.dir / p8(f.label) / p8(f.rel), ec) == f.size && !ec) return b.dir;
+            if (!sha.empty() && e["sha256"] == sha && fs::file_size(b.dir / p8(f.label) / p8(f.rel), ec) == f.size && !ec) {
+                entry_ok = true;
+                break;
+            }
         }
+        if (!entry_ok) continue;
+        if (world_key.empty()) return b.dir;
+        const json& wf_arr = b.manifest["worldFiles"];
+        size_t backed_count = 0;
+        for (const json& e : wf_arr) {
+            if (!e.is_object() || !e.contains("dir") || !e["dir"].is_string() || !e.contains("rel") || !e["rel"].is_string()) continue;
+            if (world_file_id(e["dir"].get<std::string>(), e["rel"].get<std::string>()) == world_key) ++backed_count;
+        }
+        if (backed_count != live_wf.size()) continue;
+        bool wf_ok = true;
+        for (size_t i = 0; i < live_wf.size(); ++i) {
+            const File& wf = live_wf[i];
+            bool found = false;
+            for (const json& e : wf_arr) {
+                if (!e.is_object() || !e.contains("dir") || e["dir"] != wf.label || !e.contains("rel") || e["rel"] != wf.rel ||
+                    !e.contains("size") || e["size"] != wf.size || !e.contains("sha256") || !e["sha256"].is_string())
+                    continue;
+                if (wf_shas[i].empty()) wf_shas[i] = source_sha256(wf.src);
+                std::error_code ec;
+                if (!wf_shas[i].empty() && e["sha256"] == wf_shas[i] &&
+                    fs::file_size(b.dir / p8(wf.label) / p8(wf.rel), ec) == wf.size && !ec) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                wf_ok = false;
+                break;
+            }
+        }
+        if (wf_ok) return b.dir;
     }
     return {};
 }
@@ -974,8 +1068,13 @@ json world_entry(const World& w) {
     return {{"world", w.header.world}, {"revision", w.header.revision}, {"worldUnix", w.header.unix_s}, {"dir", w.file.label}, {"rel", w.file.rel}};
 }
 
-// The rules both copies share with run_inner: the size cap and the room left on the disk. True: go on.
+// The rules both copies share with run_inner: the file-count cap, the size cap and the room left on the disk. True: go on.
 bool fits(const Env& env, uint64_t bytes, Result* r) {
+    if (r->files > kMaxFiles) {
+        r->outcome = Outcome::TooBig;
+        r->why = "more than " + std::to_string(kMaxFiles) + " files";
+        return false;
+    }
     if (bytes > env.options.max_bytes) {
         r->outcome = Outcome::TooBig;
         r->why = size_text(bytes) + ", more than kiln.json new_build_backup.max_mib (" + std::to_string(env.options.max_bytes >> 20) + " MiB)";
@@ -1048,7 +1147,7 @@ Result run_idle_inner(const Env& env, const std::string& without_mods, const std
     const std::vector<Listed> backups = keeping_copies(env.root, {"*"}, false);  // a start without mods loses every mod's things
     bool covered = true;
     for (const World& w : worlds) {
-        const fs::path dir = copied_before(backups, w.file);
+        const fs::path dir = copied_before(env, backups, w.file, guid_key(w.header.world));
         covered = covered && !dir.empty();
         if (r.folder.empty()) r.folder = dir;
     }
@@ -1182,7 +1281,7 @@ Result run_world_inner(const Env& env, const WorldCopy& w) {
     if (lock.state() == FolderLock::State::Busy)
         return fail("the launcher is restoring a backup of these saves (it holds " + native8(env.root / ".lock") + ")");
     Result r;
-    if (const fs::path before = copied_before(keeping_copies(env.root, mods_of(w.missing), w.unknown), at.file); !before.empty()) {
+    if (const fs::path before = copied_before(env, keeping_copies(env.root, mods_of(w.missing), w.unknown), at.file, key); !before.empty()) {
         r.outcome = Outcome::Done;
         r.folder = before;
         say(env, Level::Info, name + " is already copied as the game loaded it in " + native8(before));

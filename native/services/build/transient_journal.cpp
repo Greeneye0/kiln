@@ -141,9 +141,15 @@ void Journal::load() {
         uint64_t lg = 0, hs = 0;
         std::memcpy(&lg, l.data() + 8, 8);
         std::memcpy(&hs, l.data() + 16, 8);
-        // the log of this snapshot's generation; with no usable snapshot every log is replayed (whole-block states:
-        // replaying an older one yields a superset, which the put-back's per-cell rule makes harmless)
-        if (hs == fnv64(l.data(), 16) && (!snap || lg == g)) {
+        // the log of this snapshot's generation; with no usable snapshot every log is replayed. When the log is newer
+        // than the snapshot (e.g. a backup taken mid-compaction), warn and replay it on top (whole-block states: the
+        // put-back's per-cell check keeps every cell a player edited). An older log (lg < g) is already in the snapshot.
+        if (hs == fnv64(l.data(), 16) && (!snap || lg >= g)) {
+            if (snap && lg > g) {
+                log_(1, "transient edits: the journal log of world " + world_ + " is newer than its snapshot (generation " +
+                            std::to_string(lg) + " vs " + std::to_string(g) +
+                            "); replaying the newer log on top of the snapshot");
+            }
             size_t n = 0;
             for (size_t at = 24; at + kRecord <= l.size(); at += kRecord, ++n) {
                 uint32_t m = 0;
@@ -153,6 +159,7 @@ void Journal::load() {
                 if (m != kRecMagic || sum != fnv64(l.data() + at, 4 + kState) || !take_state(l.data() + at + 4, j_)) break;  // torn tail
             }
             if (n) log_(0, "transient edits: replayed " + std::to_string(n) + " journal record(s) of world " + world_);
+            if (lg > g) g = lg;
         }
     }
     gen_ = g;
