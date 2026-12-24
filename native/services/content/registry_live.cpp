@@ -8,6 +8,7 @@
 #include "registry/declared.h"
 #include "registry/game_texts.h"
 #include "registry/saves.h"
+#include "services/kiln_caps.h"
 
 #include <algorithm>
 #include <atomic>
@@ -6876,6 +6877,9 @@ Submission parse_submission(const SubmitContext& c, const std::string& ir) {
             s.restart = true;
             reason = "RestartRequired: " + edit.registry + " names and descriptions are given at GameStart (the added entry's definition carries them); restart the game to change them";
         }
+        else if (edit.game_texts && in.text_support && in.regmap && in.regmap->side == "client" &&
+                 in.text_support(edit.registry, &reason) != KILN_CAP_REASON_NONE)
+            reason = edit.registry + " texts: " + reason;
         else if (const FogRoute route = fog_route(edit, field, in.regmap.get(), &reason); route != FogRoute::None) {
             if (route == FogRoute::Restart) s.restart = true;  // live fog: carried (reason empty) or refused with why
         }

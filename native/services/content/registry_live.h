@@ -50,6 +50,9 @@ struct RegistryLive {
     std::map<std::string, uint8_t> generations;
     // The mods of side "server": a live change of theirs to a lore note's texts goes to the joining players too.
     std::set<std::string> server_mods;
+    // Whether this side can give a registry's game entries their own texts (KILN_CAP_REASON_*, else *why): a client whose text
+    // lookup is not hooked refuses a live text edit as it does the start's. A dedicated server holds and sends them.
+    std::function<uint32_t(const std::string&, std::string*)> text_support;
     // start speed (dev.32 round 3): a data-only start's base holds what its edits change (decoded says which fields); prepare
     // gives the whole one at a first use. Its own sections compose over it; sections naming more prepare the whole base first.
     bool partial_base = false;

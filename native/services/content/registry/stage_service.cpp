@@ -1457,6 +1457,7 @@ void bind_service() {
         if (h.sides)
             for (const auto& [mod, side] : *h.sides)
                 if (side == "server") in.server_mods.insert(mod);
+        in.text_support = &nc_registry_game_text_reason;
         in.partial_base = h.partial_base;
         in.decoded = *h.decoded;
         in.added_guid = &model::added_guid;
