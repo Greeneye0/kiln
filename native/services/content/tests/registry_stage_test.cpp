@@ -2840,8 +2840,8 @@ void raw_enum_and_shared_resource_conflicts(const std::string& dir) {
     // 1a. LiveSource: raw enum changed to another name (case-insensitive) composes and writes the enum byte.
     {
         const auto [rep, copy] = run_live("server", kPresetsType, kPresetsGuid, presets_base,
-                                          {{"modA", json::array({{{"registry", "difficulty"}, {"select", "game:difficulty"},
-                                                                  {"raw", {{"presets[3].settings.tombstoneMode", "notombstone"}}}}})}});
+                                          {{"mod-a", json::array({{{"registry", "difficulty"}, {"select", "game:difficulty"},
+                                                                   {"raw", {{"presets[3].settings.tombstoneMode", "notombstone"}}}}})}});
         check(rep["counts"]["refused"] == 0, "live raw enum set to another valid name succeeds: " + rep["refused"].dump());
         check(copy[kHardSettings + 0x2c] == 2, "live raw enum wrote NoTombstone (2) into presets[3].settings.tombstoneMode");
         json got;
@@ -2852,16 +2852,16 @@ void raw_enum_and_shared_resource_conflicts(const std::string& dir) {
     // 1b. LiveSource: raw enum under array registry difficultyPresets changed to another valid name.
     {
         const auto [rep, copy] = run_live("server", kPresetsType, kPresetsGuid, presets_base,
-                                          {{"modA", json::array({{{"registry", "difficultyPresets"}, {"select", "game:hard"},
-                                                                  {"raw", {{"settings.tombstoneMode", "Everything"}}}}})}});
+                                          {{"mod-a", json::array({{{"registry", "difficultyPresets"}, {"select", "game:hard"},
+                                                                   {"raw", {{"settings.tombstoneMode", "Everything"}}}}})}});
         check(rep["counts"]["refused"] == 0 && copy[kHardSettings + 0x2c] == 1,
               "live raw enum under difficultyPresets wrote Everything (1): " + rep["refused"].dump());
     }
     // 1c. LiveSource: invalid raw enum name is refused naming the valid values and leaves bytes unchanged.
     {
         const auto [rep, copy] = run_live("server", kPresetsType, kPresetsGuid, presets_base,
-                                          {{"modA", json::array({{{"registry", "difficulty"}, {"select", "game:difficulty"},
-                                                                  {"raw", {{"presets[3].settings.tombstoneMode", "NotAValidMode"}}}}})}});
+                                          {{"mod-a", json::array({{{"registry", "difficulty"}, {"select", "game:difficulty"},
+                                                                   {"raw", {{"presets[3].settings.tombstoneMode", "NotAValidMode"}}}}})}});
         const std::string why = rep["refused"].is_array() && !rep["refused"].empty() ? rep["refused"][0].value("reason", "") : "";
         check(rep["counts"]["refused"] == 1 && copy == presets_base && why.find("NoTombstone") != std::string::npos,
               "invalid live raw enum name is refused naming valid names: " + rep["refused"].dump());
@@ -2906,12 +2906,12 @@ void raw_enum_and_shared_resource_conflicts(const std::string& dir) {
               "TreeSource invalid raw enum is refused on write and leaves bytes intact: " + bad_rep["refused"].dump());
     }
 
-    // 2a. Shared-resource conflict: difficultyPresets typed (modA) vs difficulty raw (modB) on presets[3].settings.playerHealthFactor.
+    // 2a. Shared-resource conflict: difficultyPresets typed (mod-a) vs difficulty raw (mod-b) on presets[3].settings.playerHealthFactor.
     {
         const auto [rep, copy] = run_live(
             "server", kPresetsType, kPresetsGuid, presets_base,
-            {{"modA", json::array({{{"registry", "difficultyPresets"}, {"select", "game:hard"}, {"field", "playerHealthFactor"}, {"op", 2.5}}})},
-             {"modB", json::array({{{"registry", "difficulty"}, {"select", "game:difficulty"}, {"raw", {{"presets[3].settings.playerHealthFactor", 3.5}}}}})}});
+            {{"mod-a", json::array({{{"registry", "difficultyPresets"}, {"select", "game:hard"}, {"field", "playerHealthFactor"}, {"op", 2.5}}})},
+             {"mod-b", json::array({{{"registry", "difficulty"}, {"select", "game:difficulty"}, {"raw", {{"presets[3].settings.playerHealthFactor", 3.5}}}}})}});
         float written_hp = 0;
         std::memcpy(&written_hp, copy.data() + kHardSettings, 4);
         check(rep["counts"]["refused"] == 0 && written_hp == 3.5f, "raw edit ran after typed edit and wrote 3.5: " + rep["refused"].dump());
@@ -2921,8 +2921,8 @@ void raw_enum_and_shared_resource_conflicts(const std::string& dir) {
             const json& c = conflicts[0];
             const std::string text = c.value("text", "");
             check(c.value("kind", "") == "overridden" && c.value("field", "") == "difficultyPresets[game:hard].playerHealthFactor" &&
-                      c.value("winner", "") == "modB" && c.value("loser", "") == "modA" && c.value("certainty", "") == "certain" &&
-                      !c.value("raw", false) && text.find("modB") != std::string::npos && text.find("modA") != std::string::npos &&
+                      c.value("winner", "") == "mod-b" && c.value("loser", "") == "mod-a" && c.value("certainty", "") == "certain" &&
+                      !c.value("raw", false) && text.find("mod-b") != std::string::npos && text.find("mod-a") != std::string::npos &&
                       text.find("raw path \"presets[3].settings.playerHealthFactor\"") != std::string::npos,
                   "conflict line names the typed field, both mods and the raw path: " + c.dump());
         }
@@ -2931,22 +2931,22 @@ void raw_enum_and_shared_resource_conflicts(const std::string& dir) {
     {
         const auto [rep, copy] = run_live(
             "server", kPresetsType, kPresetsGuid, presets_base,
-            {{"modA", json::array({{{"registry", "difficultyPresets"}, {"select", "game:hard"}, {"field", "playerHealthFactor"}, {"op", 2.5}}})},
-             {"modB", json::array({{{"registry", "difficulty"}, {"select", "game:difficulty"},
-                                    {"raw", {{"presets[3].settings.playerHealthFactor", {{"mul", 2}}}}}}})}});
+            {{"mod-a", json::array({{{"registry", "difficultyPresets"}, {"select", "game:hard"}, {"field", "playerHealthFactor"}, {"op", 2.5}}})},
+             {"mod-b", json::array({{{"registry", "difficulty"}, {"select", "game:difficulty"},
+                                     {"raw", {{"presets[3].settings.playerHealthFactor", {{"mul", 2}}}}}}})}});
         float written_hp = 0;
         std::memcpy(&written_hp, copy.data() + kHardSettings, 4);
         const json conflicts = rep.value("conflicts", json::array());
         check(rep["counts"]["refused"] == 0 && written_hp == 5.0f && conflicts.size() == 1 && conflicts[0].value("kind", "") == "composedOn" &&
-                  conflicts[0].value("winner", "") == "modB" && conflicts[0].value("loser", "") == "modA",
+                  conflicts[0].value("winner", "") == "mod-b" && conflicts[0].value("loser", "") == "mod-a",
               "relative raw edit over typed edit writes 5.0 and emits composedOn naming both mods: " + conflicts.dump());
     }
     // 2c. Non-overlapping preset index (presets[2] = Relaxed vs difficultyPresets[game:hard] = presets[3]) emits no conflict.
     {
         const auto [rep, _] = run_live(
             "server", kPresetsType, kPresetsGuid, presets_base,
-            {{"modA", json::array({{{"registry", "difficultyPresets"}, {"select", "game:hard"}, {"field", "playerHealthFactor"}, {"op", 2.5}}})},
-             {"modB", json::array({{{"registry", "difficulty"}, {"select", "game:difficulty"}, {"raw", {{"presets[2].settings.playerHealthFactor", 3.5}}}}})}});
+            {{"mod-a", json::array({{{"registry", "difficultyPresets"}, {"select", "game:hard"}, {"field", "playerHealthFactor"}, {"op", 2.5}}})},
+             {"mod-b", json::array({{{"registry", "difficulty"}, {"select", "game:difficulty"}, {"raw", {{"presets[2].settings.playerHealthFactor", 3.5}}}}})}});
         check(rep["counts"]["refused"] == 0 && rep["counts"]["conflicts"] == 0,
               "disjoint preset indices do not false-conflict: " + rep["conflicts"].dump());
     }
@@ -2954,9 +2954,9 @@ void raw_enum_and_shared_resource_conflicts(const std::string& dir) {
     {
         const auto [rep, _] = run_live(
             "server", kPresetsType, kPresetsGuid, presets_base,
-            {{"sameMod", json::array({{{"registry", "difficultyPresets"}, {"select", "game:hard"}, {"field", "playerHealthFactor"}, {"op", 2.5}},
-                                      {{"registry", "difficulty"}, {"select", "game:difficulty"},
-                                       {"raw", {{"presets[3].settings.playerHealthFactor", 3.5}}}}})}});
+            {{"same-mod", json::array({{{"registry", "difficultyPresets"}, {"select", "game:hard"}, {"field", "playerHealthFactor"}, {"op", 2.5}},
+                                       {{"registry", "difficulty"}, {"select", "game:difficulty"},
+                                        {"raw", {{"presets[3].settings.playerHealthFactor", 3.5}}}}})}});
         check(rep["counts"]["refused"] == 0 && rep["counts"]["conflicts"] == 0,
               "same mod across both registries emits no two-mod conflict: " + rep["conflicts"].dump());
     }
@@ -2965,47 +2965,47 @@ void raw_enum_and_shared_resource_conflicts(const std::string& dir) {
     const std::string kUiType = "keen::FbUiBundle";
     const std::string kUiGuid = "46e14df6-fb8f-4f66-9463-e23b9e19e48e";
     const std::vector<uint8_t> ui_base = kc::rbtest::ui_bundle_bytes();
-    // 3a. intro.logoFade (typed, modA) vs difficultyUi raw preGame.startUpSequence.logoFadeDuration (modB).
+    // 3a. intro.logoFade (typed, mod-a) vs difficultyUi raw preGame.startUpSequence.logoFadeDuration (mod-b).
     {
         const auto [rep, _] = run_live(
             "client", kUiType, kUiGuid, ui_base,
-            {{"modA", json::array({{{"registry", "intro"}, {"select", "game:intro"}, {"field", "logoFade"}, {"op", 0.5}}})},
-             {"modB", json::array({{{"registry", "difficultyUi"}, {"select", "game:difficulty_ui"},
-                                    {"raw", {{"preGame.startUpSequence.logoFadeDuration", 0.2}}}}})}});
+            {{"mod-a", json::array({{{"registry", "intro"}, {"select", "game:intro"}, {"field", "logoFade"}, {"op", 0.5}}})},
+             {"mod-b", json::array({{{"registry", "difficultyUi"}, {"select", "game:difficulty_ui"},
+                                     {"raw", {{"preGame.startUpSequence.logoFadeDuration", 0.2}}}}})}});
         const json conflicts = rep.value("conflicts", json::array());
         check(rep["counts"]["refused"] == 0 && conflicts.size() == 1 && conflicts[0].value("field", "") == "intro[game:intro].logoFade" &&
-                  conflicts[0].value("winner", "") == "modB" && conflicts[0].value("loser", "") == "modA",
+                  conflicts[0].value("winner", "") == "mod-b" && conflicts[0].value("loser", "") == "mod-a",
               "difficultyUi raw vs intro typed reports conflict naming both mods: " + conflicts.dump());
     }
-    // 3b. difficultyUi.enemyDamage (typed list, modA) vs mapZoom raw difficultySettings.settingValues.enemyDamage.steps[0] (modB).
+    // 3b. difficultyUi.enemyDamage (typed list, mod-a) vs mapZoom raw difficultySettings.settingValues.enemyDamage.steps[0] (mod-b).
     {
         const auto [rep, _] = run_live(
             "client", kUiType, kUiGuid, ui_base,
-            {{"modA", json::array({{{"registry", "difficultyUi"}, {"select", "game:difficulty_ui"}, {"field", "enemyDamage"},
-                                    {"op", json::array({0.5, 1.0, 2.0})}}})},
-             {"modB", json::array({{{"registry", "mapZoom"}, {"select", "game:map_zoom"},
-                                    {"raw", {{"difficultySettings.settingValues.enemyDamage.steps[0]", 0.25}}}}})}});
+            {{"mod-a", json::array({{{"registry", "difficultyUi"}, {"select", "game:difficulty_ui"}, {"field", "enemyDamage"},
+                                     {"op", json::array({0.5, 1.0, 2.0})}}})},
+             {"mod-b", json::array({{{"registry", "mapZoom"}, {"select", "game:map_zoom"},
+                                     {"raw", {{"difficultySettings.settingValues.enemyDamage.steps[0]", 0.25}}}}})}});
         const json conflicts = rep.value("conflicts", json::array());
         check(rep["counts"]["refused"] == 0 && conflicts.size() == 1 && conflicts[0].value("field", "") == "difficultyUi[game:difficulty_ui].enemyDamage" &&
-                  conflicts[0].value("winner", "") == "modB" && conflicts[0].value("loser", "") == "modA",
+                  conflicts[0].value("winner", "") == "mod-b" && conflicts[0].value("loser", "") == "mod-a",
               "mapZoom raw element vs difficultyUi typed list reports conflict naming both mods: " + conflicts.dump());
     }
-    // 3c. mapZoom levels[0].scale (typed element, modA) vs intro raw menu.map.zoomConfigs[0].zoomScale (modB) conflicts;
+    // 3c. mapZoom levels[0].scale (typed element, mod-a) vs intro raw menu.map.zoomConfigs[0].zoomScale (mod-b) conflicts;
     //     levels[1].scale vs zoomConfigs[0].zoomScale does not false-conflict.
     {
         const auto [hit_rep, _] = run_live(
             "client", kUiType, kUiGuid, ui_base,
-            {{"modA", json::array({{{"registry", "mapZoom"}, {"select", "game:map_zoom"}, {"field", "levels[0].scale"}, {"op", 12.0}}})},
-             {"modB", json::array({{{"registry", "intro"}, {"select", "game:intro"}, {"raw", {{"menu.map.zoomConfigs[0].zoomScale", 20.0}}}}})}});
+            {{"mod-a", json::array({{{"registry", "mapZoom"}, {"select", "game:map_zoom"}, {"field", "levels[0].scale"}, {"op", 12.0}}})},
+             {"mod-b", json::array({{{"registry", "intro"}, {"select", "game:intro"}, {"raw", {{"menu.map.zoomConfigs[0].zoomScale", 20.0}}}}})}});
         const json conflicts = hit_rep.value("conflicts", json::array());
         check(hit_rep["counts"]["refused"] == 0 && conflicts.size() == 1 && conflicts[0].value("field", "") == "mapZoom[game:map_zoom].levels" &&
-                  conflicts[0].value("winner", "") == "modB" && conflicts[0].value("loser", "") == "modA",
+                  conflicts[0].value("winner", "") == "mod-b" && conflicts[0].value("loser", "") == "mod-a",
               "intro raw vs mapZoom typed levels[0].scale reports conflict naming both mods: " + conflicts.dump());
 
         const auto [miss_rep, _2] = run_live(
             "client", kUiType, kUiGuid, ui_base,
-            {{"modA", json::array({{{"registry", "mapZoom"}, {"select", "game:map_zoom"}, {"field", "levels[1].scale"}, {"op", 9.0}}})},
-             {"modB", json::array({{{"registry", "intro"}, {"select", "game:intro"}, {"raw", {{"menu.map.zoomConfigs[0].zoomScale", 20.0}}}}})}});
+            {{"mod-a", json::array({{{"registry", "mapZoom"}, {"select", "game:map_zoom"}, {"field", "levels[1].scale"}, {"op", 9.0}}})},
+             {"mod-b", json::array({{{"registry", "intro"}, {"select", "game:intro"}, {"raw", {{"menu.map.zoomConfigs[0].zoomScale", 20.0}}}}})}});
         check(miss_rep["counts"]["refused"] == 0 && miss_rep["counts"]["conflicts"] == 0,
               "mapZoom levels[1].scale vs intro raw zoomConfigs[0].zoomScale does not false-conflict: " + miss_rep["conflicts"].dump());
     }
