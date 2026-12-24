@@ -1,8 +1,9 @@
 #pragma once
 // The Lua host: runs script mods (emf/mods/<id>/mod.json with "main": "main.lua") in one lua_State each, on the public
-// EMF API only. Every call into Lua is protected and limited to 250 ms; a failing script is paused until its files
-// change; changed files reload the script while the game runs. Lua runs only inside load_all and EMF callbacks (one
-// mutex per script).
+// EMF API only. Every call into Lua is protected, and one that runs longer than 250 ms (an endless loop) is ended; the
+// time it spends waiting (a disk write, a slow game call) is not running: at most 50 ms of each such wait counts. A
+// failing script is paused until its files change; changed files reload the script while the game runs. Lua runs only
+// inside load_all and EMF callbacks (one mutex per script).
 #include <cstddef>
 #include <cstdint>
 #include <functional>

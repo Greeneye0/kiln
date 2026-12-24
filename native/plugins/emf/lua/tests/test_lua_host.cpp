@@ -3,6 +3,7 @@
 
 #include <doctest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
@@ -61,7 +62,7 @@ TEST_CASE("lua host: sandbox: no os.exit, require only finds the mod's own files
     CHECK(logged("longer than 250 ms"));
 }
 
-TEST_CASE("lua host: the 250 ms limit follows the host's clock only: a clock that jumps stops a finite script, a still one never does") {
+TEST_CASE("lua host: the 250 ms limit follows the host's clock only: a clock that jumps at every look stops a finite script, a still one never does") {
     Rig r(L"clocklimit");
     add_script(r.dir, "busy", "local n = 0\nfor i = 1, 3000000 do n = n + i end\nemf.log(\'busy done\', n)\n");
     uint64_t now = 0;
@@ -75,7 +76,7 @@ TEST_CASE("lua host: the 250 ms limit follows the host's clock only: a clock tha
     add_script(r2.dir, "busy", "local n = 0\nfor i = 1, 3000000 do n = n + i end\nemf.log(\'busy done\', n)\n");
     uint64_t t = 0;
     Host jumping(&r2.api, r2.dir);
-    jumping.set_clock([&t] { return t += 100; });  // every read is 100 ms later: the third read is past the limit
+    jumping.set_clock([&t] { return t += 100; });  // each look counts 50 of its 100 ms: the sixth is past it
     jumping.load_all();
     CHECK(jumping.status("busy").find("paused") == 0);
     CHECK_FALSE(logged("busy done"));
@@ -513,57 +514,31 @@ TEST_CASE("lua host: world data: save_world_data goes by the files' clock: a sav
     DeleteFileW(file.c_str());
 }
 
-TEST_CASE("lua host: world data: a slow write of the world's data (a busy disk) does not count toward the time limit") {
-    Rig r(L"slowsave");
-    add_script(r.dir, "keeper",
-               "emf.on_world_data(function(w, text) end)\n"
-               "emf.command('save', '<text>', function(w, args)\n"
-               "  local ok = emf.save_world_data(args[1] or '')\n"
-               "  local n = 0\n"
-               "  for i = 1, 100000 do n = n + i end\n"  // the limit is looked at every 10000 instructions
-               "  emf.reply(tostring(ok))\n"
-               "end)\n");
-    const std::wstring file = r.dir + L"\\..\\config\\keeper\\0001.txt";
-    DeleteFileW(file.c_str());
-    Host host(&r.api, r.dir);
-    // the write takes 400 ms by this clock: the time moves on once the file is there
-    host.set_clock([&file] { return uint64_t{1000} + (GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES ? 400 : 0); });
-    host.load_all();
-    fire_load(1);
-    host.tick(kServer);
-    r.run_command("keeper.save kills=3");
-    CHECK(host.status("keeper") == "running");
-    REQUIRE(!r.fake.replies.empty());
-    CHECK(r.fake.replies.back() == "true");
-    CHECK(read_file(file) == "kills=3");
-    DeleteFileW(file.c_str());
-}
-
-TEST_CASE("lua host: world data: at most 1 s of writes per call is left out of the time limit (a loop of saves still ends)") {
+TEST_CASE("lua host: world data: an endless loop of saves still ends") {
     Rig r(L"slowsaves");
-    add_script(r.dir, "keeper",
-               "emf.on_world_data(function(w, text) end)\n"
-               "emf.command('save', '', function(w, args)\n"
-               "  for i = 1, 10 do emf.save_world_data(tostring(i)) end\n"
-               "  local n = 0\n"
-               "  for i = 1, 100000 do n = n + i end\n"
-               "  emf.reply('done')\n"
+    add_script(r.dir, "saver",
+               "emf.command('save', '', function()\n"
+               "  local i = 0\n"
+               "  while true do i = i + 1 emf.save_world_data(tostring(i)) end\n"
                "end)\n");
-    const std::wstring file = r.dir + L"\\..\\config\\keeper\\0001.txt";
+    const std::wstring file = r.dir + L"\\..\\config\\saver\\0001.txt";
     DeleteFileW(file.c_str());
     Host host(&r.api, r.dir);
-    // each write takes 400 ms by this clock: the file holds the number of writes so far
-    host.set_clock([&file] {
+    g_file_ms = 1000;  // stands still: a save is never refused for coming long after the server world's step
+    host.set_file_clock(&file_ms);
+    // each write takes 10 ms by the limit's clock (the file holds the number of writes so far)
+    uint64_t reads = 0;
+    host.set_clock([&file, &reads] {
         const std::string t = read_file(file);
-        return uint64_t{1000} + 400 * (t.empty() ? 0 : std::stoull(t));
+        return ++reads + 10 * (t.empty() ? 0 : std::stoull(t));
     });
     host.load_all();
     fire_load(1);
     host.tick(kServer);
-    r.run_command("keeper.save");
-    CHECK(read_file(file) == "10");
-    CHECK(host.status("keeper").find("paused") == 0);  // 4 s of writes, 1 s of them left out
-    CHECK(std::find(r.fake.replies.begin(), r.fake.replies.end(), "done") == r.fake.replies.end());
+    r.run_command("saver.save");
+    CHECK(host.status("saver").find("paused") == 0);
+    CHECK(logged("saver/main.lua:3: the script ran longer than 250 ms"));
+    CHECK(std::stoull(read_file(file)) < 1500);  // 15 s of writes at the most
     DeleteFileW(file.c_str());
 }
 
@@ -1281,4 +1256,107 @@ TEST_CASE("lua host: a client step with bus messages waits only for the scripts 
     CHECK(GetTickCount64() - start < 5000);  // slowpoke has no client bus callback: not waited for (the hold lasts 10 s)
     CHECK(r.fake.hud["listener.got"] == "1");
     hold.let_go();
+}
+
+TEST_CASE("lua host: a call that waited 2 s goes on: a slow game call or write is not the script running, in pcall too") {
+    // each mod: one call that waits 2 s by the limit's clock (emf.log on a slow disk, or the write of the world's data),
+    // then enough instructions for many looks at that clock
+    const char* waits[] = {
+        "emf.log('SLOW')",
+        "pcall(emf.log, 'SLOW')",
+        "xpcall(emf.log, print, 'SLOW')",
+        "coroutine.resume(coroutine.create(function() emf.log('SLOW') end))",
+        "emf.save_world_data('written')",
+        "pcall(emf.save_world_data, 'written')",
+    };
+    const size_t n = std::size(waits);
+    Rig r(L"waited");
+    std::vector<std::wstring> files;
+    for (size_t i = 0; i < n; ++i) {
+        const std::string id = "waited" + std::to_string(i);
+        add_script(r.dir, id.c_str(),
+                   std::string("emf.command('go', '', function()\n  ") + waits[i] +
+                       "\n  local n = 0 for i = 1, 100000 do n = n + i end\n  emf.reply('" + id + " done')\nend)\n");
+        files.push_back(r.dir + L"\\..\\config\\" + std::wstring(id.begin(), id.end()) + L"\\0001.txt");
+        DeleteFileW(files.back().c_str());
+    }
+    uint64_t logs = 0;
+    r.fake.log_hook = [&logs](const std::string& line) { logs += line == "SLOW"; };
+    Host host(&r.api, r.dir);
+    g_file_ms = 1000;  // stands still: the saves are never refused for coming long after the server world's step
+    host.set_file_clock(&file_ms);
+    host.set_clock([&logs, &files] {
+        uint64_t now = 1000 + 2000 * logs;
+        for (const auto& f : files) now += GetFileAttributesW(f.c_str()) != INVALID_FILE_ATTRIBUTES ? 2000 : 0;
+        return now;
+    });
+    host.load_all();
+    fire_load(1);
+    host.tick(kServer);
+    for (size_t i = 0; i < n; ++i) {
+        const std::string id = "waited" + std::to_string(i);
+        CAPTURE(std::string(waits[i]));
+        r.run_command(id + ".go");
+        CHECK(host.status(id) == "running");
+        CHECK(std::find(r.fake.replies.begin(), r.fake.replies.end(), id + " done") != r.fake.replies.end());
+    }
+    CHECK(logs == 4);  // every wait happened
+    CHECK(read_file(files[4]) == "written");
+    CHECK(read_file(files[5]) == "written");
+    for (const auto& f : files) DeleteFileW(f.c_str());
+}
+
+TEST_CASE("lua host: an endless loop ends with file and line: in pcall, in coroutines and around a game call too") {
+    const char* loops[] = {
+        "while true do end",
+        "while true do pcall(function() while true do end end) end",
+        "coroutine.resume(coroutine.create(function() while true do end end)) emf.log('WENT ON')",
+        "coroutine.wrap(function() while true do end end)()",
+        "while true do coroutine.wrap(function() end)() end",  // no coroutine runs long enough for a look of its own
+        "while true do emf.log('tick') end",                   // each call takes 10 ms
+        "while true do pcall(emf.log, 'tick') end",
+    };
+    const size_t n = std::size(loops);
+    Rig r(L"endless");
+    for (size_t i = 0; i < n; ++i) add_script(r.dir, ("endless" + std::to_string(i)).c_str(), std::string(loops[i]) + "\n");
+    uint64_t now = 0;
+    r.fake.log_hook = [&now](const std::string& line) { now += line == "tick" ? 10 : 0; };
+    Host host(&r.api, r.dir);
+    host.set_clock([&now] { return ++now; });  // and 1 ms at every look, so a loop without calls takes time too
+    host.load_all();
+    for (size_t i = 0; i < n; ++i) {
+        const std::string id = "endless" + std::to_string(i);
+        CAPTURE(std::string(loops[i]));
+        CHECK(host.status(id).find("paused") == 0);
+        CHECK(logged((id + "/main.lua:1: the script ran longer than 250 ms").c_str()));
+    }
+    CHECK_FALSE(logged("WENT ON"));
+    for (const char* id : {"endless5", "endless6"}) {  // "a few seconds": at most 15 s of 10 ms calls
+        size_t calls = 0;
+        for (const auto& l : r.fake.log) calls += l == std::string("[") + id + "] tick";
+        CAPTURE(id);
+        CHECK(calls > 0);
+        CHECK(calls < 1500);
+    }
+}
+
+TEST_CASE("lua host: calls inside a call share its time limit: an endless loop that runs a callback of the mod ends") {
+    Rig r(L"nestedlimit");
+    add_script(r.dir, "nest",
+               "emf.on_setting_changed(function() emf.log('inner') end)\n"
+               "emf.command('go', '', function() while true do emf.log('nested') end end)\n");
+    uint64_t now = 1000;
+    r.fake.log_hook = [&](const std::string& line) {
+        if (line != "nested") return;
+        now += 10;
+        const auto watcher = r.fake.setting_watchers.at(0).second;  // the core calls it from inside the script's call
+        watcher.first(kServer, "nest", "x", watcher.second);
+    };
+    Host host(&r.api, r.dir);
+    host.set_clock([&now] { return now; });
+    host.load_all();
+    r.run_command("nest.go");
+    CHECK(logged("[nest] inner"));
+    CHECK(host.status("nest").find("paused") == 0);
+    CHECK(logged("longer than 250 ms"));
 }

@@ -14,11 +14,14 @@ namespace emf::lua {
 
 namespace {
 
-constexpr uint64_t kCallLimitMs = 250;
+// The time limit ends an endless loop (it would freeze the game for good) and nothing else: it counts the time the script
+// runs, not the time it waits.
+constexpr uint64_t kCallLimitMs = 250;  // what one call may run
+constexpr uint64_t kStretchMs = 50;     // the most one stretch between two looks counts: a longer one was a wait
+constexpr int kHookEvery = 1000;        // instructions between two looks
 // A client or prediction step leaves out a script busy in another world's step at most this many steps in a row (half a
 // second at 60 steps a second), then waits for it.
 constexpr uint32_t kMaxBusySkips = 30;
-constexpr uint64_t kSaveCreditMs = 1000;  // world-data writes left out of the time limit, per call
 constexpr size_t kBusMaxTopic = 96;
 constexpr size_t kBusMaxPayload = 64 * 1024;
 constexpr size_t kBusMaxPending = 4096;
@@ -127,25 +130,31 @@ struct ScriptStepTimer {
     }
 };
 
-bool over_time(const Script* s) { return s && s->call_start && clock_ms(*s) - s->call_start > kCallLimitMs; }
-
-// Every 10000 instructions: past the limit, raise an error naming where the script was running.
-void count_hook(lua_State* L, lua_Debug* ar) {
+// Every kHookEvery instructions (in coroutines too, they inherit the hook): adds the time since the last look to the
+// call's, at most kStretchMs of it. A disk write or a slow game call is one long stretch; a loop keeps making stretches.
+// Past the limit, raises an error naming where the script was running, and again at every later look.
+void count_hook(lua_State* L, lua_Debug*) {
     Script* s = script_of(L);
-    if (!over_time(s)) return;
-    std::string where;
-    if (lua_getinfo(L, "Sl", ar) && ar->currentline > 0) where = std::string(ar->short_src) + ":" + std::to_string(ar->currentline) + ": ";
+    if (!s || !s->running) return;
+    const uint64_t now = clock_ms(*s);
+    s->ran_ms += (std::min)(now - s->looked_at, kStretchMs);
+    s->looked_at = now;
+    if (s->ran_ms <= kCallLimitMs) return;
+    std::string where;  // the script's own line: a look can land in the sandbox's pcall wrapper
+    lua_Debug at;
+    for (int level = 0; where.empty() && lua_getstack(L, level, &at); ++level)
+        if (lua_getinfo(L, "Sl", &at) && at.currentline > 0 && std::strcmp(at.source, "=sandbox") != 0)
+            where = std::string(at.short_src) + ":" + std::to_string(at.currentline) + ": ";
     s->timeout = where + "the script ran longer than " + std::to_string(kCallLimitMs) + " ms (an endless loop?)";
     lua_pushstring(L, s->timeout.c_str());
     lua_error(L);
 }
 
-// After pcall/xpcall/coroutine.resume return: a time limit they caught is raised again, so nothing can swallow it.
+// After pcall/xpcall/coroutine.resume return: a time limit they caught is raised again, so nothing can swallow it. It
+// never starts one (count_hook does): a slow call inside them is a wait, as outside.
 int l_deadline(lua_State* L) {
     Script* s = script_of(L);
-    if (!over_time(s)) return 0;
-    if (s->timeout.empty())
-        s->timeout = "the script ran longer than " + std::to_string(kCallLimitMs) + " ms (an endless loop?)";
+    if (!s || s->timeout.empty()) return 0;
     lua_pushstring(L, s->timeout.c_str());
     return lua_error(L);
 }
@@ -632,27 +641,13 @@ int l_on_world_data(lua_State* L) {
     return 0;
 }
 
-// The time a write took since `before`, given back to the running call (up to kSaveCreditMs per call).
-void credit_write(Script* s, uint64_t before) {
-    const uint64_t after = clock_ms(*s);
-    if (s->call_start && after > before && s->call_credit < kSaveCreditMs) {
-        const uint64_t add = (std::min)(after - before, kSaveCreditMs - s->call_credit);
-        s->call_start += add;
-        s->call_credit += add;
-    }
-}
-
 // emf.save_world_data(text): true when written (or unchanged); false before this load of the script got the running
 // world's data (a reloaded script would otherwise save its fresh defaults over it) or while no hosted world runs.
-// The time the write takes (a busy disk, a virus scanner) does not count toward the script's time limit, up to
-// kSaveCreditMs per call (a loop of saves still ends).
 int l_save_world_data(lua_State* L) {
     Script* s = script_of(L);
     size_t n = 0;
     const char* text = luaL_checklstring(L, 1, &n);
-    const uint64_t before = clock_ms(*s);
     const bool saved = s->file && s->world_delivered == s->loads && s->file->save(std::string(text, n));
-    credit_write(s, before);
     lua_pushboolean(L, saved);
     return 1;
 }
@@ -694,10 +689,8 @@ int l_save_player_data(lua_State* L) {
     const uint64_t account = account_arg(L, 1);
     size_t n = 0;
     const char* text = luaL_checklstring(L, 2, &n);
-    const uint64_t before = clock_ms(*s);
     const bool saved =
         s->file && s->world_delivered == s->loads && s->file->save_player(account, std::string(text, n));
-    credit_write(s, before);
     lua_pushboolean(L, saved);
     return 1;
 }
@@ -843,17 +836,18 @@ std::string to_text(lua_State* L, int index) {
 }
 
 bool call_lua(Script& s, int nargs) {
-    const uint64_t outer = s.call_start;
-    if (!outer) {  // the outermost call sets the clock
-        s.call_start = clock_ms(s);
-        s.call_credit = 0;
+    const bool nested = s.running;
+    if (!nested) {  // one time limit for the outermost call and all the calls inside it
+        s.running = true;
+        s.looked_at = clock_ms(s);
+        s.ran_ms = 0;
     }
     const bool armed = s.mem.armed;
     s.mem.armed = true;  // an allocation past the limit fails in here, where Lua can raise it as an error
     const int r = lua_pcall(s.L, nargs, 0, 0);
     s.mem.armed = armed;
-    if (!outer) {
-        s.call_start = 0;
+    if (!nested) {
+        s.running = false;
         s.timeout.clear();
         lua_pushnil(s.L);  // the callback's world is gone: emf.item outside a callback must not find it
         lua_setfield(s.L, LUA_REGISTRYINDEX, "emf.world_now");
@@ -943,7 +937,7 @@ bool Host::Impl::load(Script& s) {
     luaL_openlibs(L);
     lua_pushlightuserdata(L, &s);
     lua_setfield(L, LUA_REGISTRYINDEX, kScriptKey);
-    lua_sethook(L, count_hook, LUA_MASKCOUNT, 10000);
+    lua_sethook(L, count_hook, LUA_MASKCOUNT, kHookEvery);
     if (luaL_loadbufferx(L, kSandbox, std::strlen(kSandbox), "=sandbox", "t") != LUA_OK ||
         (lua_pushcfunction(L, l_deadline), lua_pcall(L, 1, 0, 0)) != LUA_OK) {
         pause(s, std::string("the Lua sandbox could not be set up: ") + (lua_isstring(L, -1) ? lua_tostring(L, -1) : "?"));
