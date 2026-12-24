@@ -60,3 +60,5 @@ static Kiln.GameItemCatalog.Search(string? search, Kiln.ItemCategory? category =
 static Kiln.GameItemEntry.operator !=(Kiln.GameItemEntry? left, Kiln.GameItemEntry? right) -> bool
 *REMOVED*[KILNX033]static Kiln.GameItemEntry.operator ==(Kiln.GameItemEntry? left, Kiln.GameItemEntry? right) -> bool
 static Kiln.GameItemEntry.operator ==(Kiln.GameItemEntry? left, Kiln.GameItemEntry? right) -> bool
+static Kiln.Items.ReplaceStack(Kiln.EntityId owner, Kiln.InventorySlot! slot, Kiln.ItemId item, int count = 1, Kiln.Gear? gear = null, Kiln.GiveOptions options = Kiln.GiveOptions.None) -> System.Threading.Tasks.Task<Kiln.ItemsResult!>!
+static Kiln.Items.StackReplacesAvailable.get -> bool

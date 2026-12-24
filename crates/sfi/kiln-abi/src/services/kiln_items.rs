@@ -89,6 +89,7 @@ pub const KILN_ITEMS_HAS_MOVE_MARKS: u32 = 64;
 pub const KILN_ITEMS_HAS_MOVE_WITHIN: u32 = 8;
 pub const KILN_ITEMS_HAS_PICKUP_MOVE: u32 = 4;
 pub const KILN_ITEMS_HAS_REPLACE_LINKED: u32 = 16;
+pub const KILN_ITEMS_HAS_REPLACE_STACK: u32 = 256;
 pub const KILN_ITEMS_HAS_SORT_KEEP: u32 = 2;
 pub const KILN_ITEMS_INSTANCES_EXHAUSTED: i32 = 2;
 pub const KILN_ITEMS_INSTANCES_ON: i32 = 1;
@@ -146,6 +147,7 @@ pub const KILN_ITEMS_REPLACE: i32 = 2048;
 pub const KILN_ITEMS_REPLACE_LINKED: i32 = 16384;
 pub const KILN_ITEMS_REPLACE_SOCKET_EMPTY: u32 = 1;
 pub const KILN_ITEMS_REPLACE_SOCKET_NONE: u32 = 0;
+pub const KILN_ITEMS_REPLACE_STACK: i32 = 131072;
 pub const KILN_ITEMS_ROLL_CRAFT: i32 = 1;
 pub const KILN_ITEMS_ROLL_GIVE: i32 = 4;
 pub const KILN_ITEMS_ROLL_LOOT: i32 = 2;
@@ -260,6 +262,15 @@ pub struct KilnItemsReplaceRequest {
     pub old_stamp: u32,
     pub old_socket: u32,
     pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnItemsStackReplaceRequest {
+    pub ex: KilnItemsRequestEx,
+    pub old_item: KilnItemId,
+    pub old_count: u32,
+    pub reserved: [u32; 2],
 }
 
 #[repr(C)]
