@@ -510,6 +510,7 @@ public static class GateRulesUnificationScenario
                 .GetField("PlayersByEntity", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
             var oldState = byEntity[birch.Entity]!;
             oldState.GetType().GetField("Handle")!.SetValue(oldState, 9999u);
+            kiln.Run(RulesRuntime.Dirty);
 
             kiln.Step();
             var eff = kiln.Run(() => rulesapi::Kiln.Rules.Of(birch.Entity));

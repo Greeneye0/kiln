@@ -6,6 +6,7 @@
 // notices, sub-owners, layered kinds, actions, events, PENDING writes, the report and the persistence seams.
 // Run by test-gate-core.sh (ASan/UBSan).
 #include "gate_test_support.h"
+#include "services/kiln_registry.h"
 
 #include <algorithm>
 #include <future>
@@ -4840,7 +4841,7 @@ void test_review2_flags_and_restore_holds_only() {
     kd.fields = descs;
     kd.field_count = 2;
     kd.user = &st;
-    kd.alive = [](void*, const KilnGateKey*) -> int32_t { return KILN_GATE_KEY_ALIVE; };
+    kd.key_alive = [](void*, const KilnGateKey*) -> int32_t { return KILN_GATE_KEY_ALIVE; };
     kd.read = [](void* u, const KilnGateKey*, uint32_t field, KilnContentValue* out) -> KilnResult {
         auto* s = static_cast<State*>(u);
         *out = field == 0 ? vi(s->set_only) : vf(s->holds_only);
@@ -4855,6 +4856,7 @@ void test_review2_flags_and_restore_holds_only() {
             s->holds_only = w->value.f;
             out->after = vf(s->holds_only);
         }
+        out->outcome = KILN_GATE_APPLIED;
         return KILN_OK;
     };
     uint32_t kid = 0, first = 0;
@@ -4883,12 +4885,16 @@ void test_review2_flags_and_restore_holds_only() {
 
     // 3. A SAVE_HOLDS_ONLY numeric field must accept ADD and MUL (not aliased as SET_ONLY).
     KilnGateWrite wa = wr(first + 1, wk, vf(2.5), KILN_GATE_OP_ADD);
-    KilnGateWrite wm = wr(first + 1, wk, vf(2.0), KILN_GATE_OP_MUL);
     uint64_t ta = 0, tm = 0;
-    check(f.g->write(m, &wa, &ta) == KILN_OK && f.g->write(m, &wm, &tm) == KILN_OK, "r2flags: ADD/MUL on holdsOnly queue");
+    check(f.g->write(m, &wa, &ta) == KILN_OK, "r2flags: ADD on holdsOnly queues");
     f.turn();
-    check(res(*f.g, ta).outcome == KILN_GATE_APPLIED && res(*f.g, tm).outcome == KILN_GATE_APPLIED && st.holds_only == 7.0,
-          "r2flags: ADD and MUL apply on SAVE_HOLDS_ONLY field (" + std::string(res(*f.g, ta).reason) + ")");
+    check(res(*f.g, ta).outcome == KILN_GATE_APPLIED && st.holds_only == 3.5,
+          "r2flags: ADD applies on SAVE_HOLDS_ONLY field (" + std::string(res(*f.g, ta).reason) + ")");
+    KilnGateWrite wm = wr(first + 1, wk, vf(2.0), KILN_GATE_OP_MUL);
+    check(f.g->write(m, &wm, &tm) == KILN_OK, "r2flags: MUL on holdsOnly queues");
+    f.turn();
+    check(res(*f.g, tm).outcome == KILN_GATE_APPLIED && st.holds_only == 7.0,
+          "r2flags: MUL applies on SAVE_HOLDS_ONLY field (" + std::string(res(*f.g, tm).reason) + ")");
 
     // 4. Gate::restore() must refuse an earlier-build ONCE record on a SAVE_HOLDS_ONLY field (so gate_save parks it
     // instead of adopting and silently dropping it on the next save), while accepting saved holds.
@@ -4941,7 +4947,7 @@ void test_review2_revert_row_truncation() {
         kd.fields = &desc;
         kd.field_count = 1;
         kd.user = st;
-        kd.alive = [](void*, const KilnGateKey*) -> int32_t { return KILN_GATE_KEY_ALIVE; };
+        kd.key_alive = [](void*, const KilnGateKey*) -> int32_t { return KILN_GATE_KEY_ALIVE; };
         kd.read = [](void* u, const KilnGateKey*, uint32_t, KilnContentValue* out) -> KilnResult {
             *out = vf(static_cast<TruncState*>(u)->v);
             return KILN_OK;

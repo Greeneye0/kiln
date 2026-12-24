@@ -1862,6 +1862,30 @@ void test_review2_rules_regressions() {
                   std::to_string(f.cr.ents[1].stamina) + ")");
     }
 
+    // R2-2e: Hold Pin 0.5 replaced by non-clamping Hold Max 1.0, then released -> end_hold must still send
+    // CLEAR_LAYER so no zombie Gate layer stays in rules_store or char_rules.
+    {
+        Fixture f;
+        const KilnOwner b = f.mod("b");
+        f.g->set_mapping(gp::field("rules.buildCost"), KILN_REGISTRY_MAPPED, ks(""));
+        const std::string cr = ref("rules.buildCost");
+        KilnGateHold hpin = hd(0, KilnGateKey{}, KILN_GATE_PIN, vf(0.5));
+        hpin.ref = ks(cr);
+        KilnHandle h1 = 0, h2 = 0;
+        f.g->hold(b, &hpin, &h1, nullptr);
+        f.turn();
+        check(f.game.rules_store.get_effective(1, f.game.rules_hooks).build_cost == 0.5f,
+              "R2-2e: Hold Pin 0.5 applied");
+        KilnGateHold hmax = hd(0, KilnGateKey{}, KILN_GATE_MAX, KilnContentValue{}, vf(1.0));
+        hmax.ref = ks(cr);
+        f.g->hold(b, &hmax, &h2, nullptr);
+        f.turn();
+        f.g->release(b, h2, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check(f.game.rules_store.get_gate_layer(1).present_mask == 0,
+              "R2-2e: releasing replaced non-clamping hold leaves zero zombie Gate layer");
+    }
+
     // R2-5a: Gate::restore refuses earlier-1.0 saved ONCE record on mapped playerState.rules.buildCost (no silent drop).
     {
         Fixture f;
@@ -1893,7 +1917,7 @@ void test_review2_rules_regressions() {
             Player p{};
             gp::words_of(id, &p.a, &p.b);
             p.account = 0x0110000100000000ull + i;
-            p.stamp = es::player(i, i);
+            p.stamp = kiln::entitystamp::player(i, i);
             p.rules.size = sizeof(KilnRulesPlayer);
             p.rules.build_cost = p.rules.build_refund = p.rules.dig_damage = 1.0f;
             f.game.players[i] = p;
