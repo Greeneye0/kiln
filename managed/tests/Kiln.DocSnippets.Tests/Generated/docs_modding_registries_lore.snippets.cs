@@ -49,7 +49,7 @@ namespace DocSnippets.docs_modding_registries_lore_3
     {
         public async Task Run()
         {
-#line 86 "docs/kiln/modding/registries/lore.md"
+#line 87 "docs/kiln/modding/registries/lore.md"
 await LoreNotes.LoadAsync();                          // the game's texts, in the player's language
 foreach (var note in LoreNotes.Find("Flame"))         // or LoreNotes.All()
     Log.Info($"{note.Id} | {note.Collection} | {note.DisplayName}");
@@ -65,7 +65,7 @@ namespace DocSnippets.docs_modding_registries_lore_4
 {
     using Kiln;
     using Kiln.Registry;
-#line 103 "docs/kiln/modding/registries/lore.md"
+#line 115 "docs/kiln/modding/registries/lore.md"
 
 
 
