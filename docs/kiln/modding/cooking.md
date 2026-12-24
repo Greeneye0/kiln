@@ -126,6 +126,10 @@ changes: the cooked files, `assets/assets.json`, the report and the error of a f
 - **One mesh is made once.** Looks of one mesh (the same glTF files, `"skeleton"`, `"attach"`, `"base"`, `"bounds"`,
   `"pixelSizes"`, `"globalScale"` and physics) read, bind and build it once. A further coat takes a small fraction of
   the first. Looks that make different parts transparent (a block of `"kind": "transparent"`) have a mesh each.
+- **Unchanged models are kept in a local cache across cooks.** When one model or clip of a mod changes, models whose
+  source files, materials, options, skeleton, tool version and game layouts still match are copied from the cache
+  instead of cooked again, with the same bytes as a full cook. Pass `--no-cache` to `modelcook.py` or set
+  `KILN_MODEL_CACHE=0` to turn it off (`KILN_MODEL_CACHE=<dir>` picks another folder).
 - **Different meshes are made side by side**, by helper processes. Every cook running for this user (parallel mod cooks,
   model helpers, and the compiled clip helper) draws from one shared budget of places (`kiln-cook-slots<uid>` on Unix,
   `kiln-cook-slots` on Windows): half the machine's threads in the background at lowest priority (capped at two places

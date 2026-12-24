@@ -86,7 +86,7 @@ from pathlib import Path
 from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.archive import ResourceKey
 
-from . import cookpaths as CP, features as FT, material as MB, physics as PH, pool, reuse as RU, shared as SH, steps as S, worn as W
+from . import cache as CA, cookpaths as CP, features as FT, material as MB, physics as PH, pool, reuse as RU, shared as SH, steps as S, worn as W
 
 OPS = ("model", "visual", "worn")
 TOOL = "modelcook"
@@ -579,27 +579,53 @@ def _transparent(material, material_map, own):
     return (rest, tuple(sorted(key for key, value in named.items() if value != rest))) if rest or any(named.values()) else ()
 
 
-def _make_models(k, t, plan, jobs, say, sources):
+def _make_models(k, t, plan, jobs, say, sources, cache=None):
     """The plan's steps in order, each with what it made: (step of the plan, (files, entries, report) or None for a step that makes nothing here).
     Model steps of one mesh share it (cook/reuse.py), and with --jobs they are made side by side (cook/pool.py); which makes no difference to the result.
+    With `cache` (a cache.ModelCache), unchanged models come back from disk without cooking again.
     sources: a set that takes the files beside the glTFs that were read (steps.model)."""
     models = [x["model"] for x in plan if "model" in x]
-    shared = RU.Shared(mesh for _, _, mesh in models)
-    farm = pool.start_models(k, t, models, jobs, _mesh_bytes(models)) if models and jobs != 1 else None
+    keys = []
+    hits = {}
+    memo = RU.Shared()
+    if cache is not None and models:
+        for idx, (args, kwargs, _) in enumerate(models):
+            ck, ext = CA.key(k, t, *args, memo=memo, **kwargs)
+            keys.append((ck, ext))
+            if ck is not None:
+                got = cache.get(ck, args[0])
+                if got is not None:
+                    hits[idx] = got
+    misses = [(idx, job) for idx, job in enumerate(models) if idx not in hits]
+    shared = RU.Shared(mesh for _, (_, _, mesh) in misses)
+    shared.asked.update(memo.asked)
+    miss_jobs = [job for _, job in misses]
+    miss_pos = {idx: pos for pos, (idx, _) in enumerate(misses)}
+    farm = pool.start_models(k, t, miss_jobs, jobs, _mesh_bytes(miss_jobs)) if miss_jobs and jobs != 1 else None
     n = 0
+    stored = False
     try:
         for step in plan:
             if "model" in step:
                 args, kwargs, mesh = step["model"]
                 if say and len(models) > 1:
                     say(f"modelcook: model {n + 1} of {len(models)}")
-                made = farm.result(n) if farm else None
-                if made is None:
-                    made = S.model(k, t, *args, shared=shared, mesh=mesh, sources=sources, **kwargs)
-                else:
-                    *made, read = made
+                hit = hits.get(n)
+                if hit is not None:
+                    *made, read = hit
                     sources |= read
-                shared.used(mesh)
+                else:
+                    made = farm.result(miss_pos[n]) if farm else None
+                    if made is None:
+                        read = set()
+                        made = S.model(k, t, *args, shared=shared, mesh=mesh, sources=read, **kwargs)
+                    else:
+                        *made, read = made
+                    sources |= read
+                    shared.used(mesh)
+                    if cache is not None and keys[n][0] is not None and made[2].get("ok"):
+                        if cache.put(keys[n][0], made[0], made[1], made[2], keys[n][1]):
+                            stored = True
                 n += 1
                 yield step, made
             elif "visual" in step:
@@ -610,10 +636,14 @@ def _make_models(k, t, plan, jobs, say, sources):
     finally:
         if farm:
             farm.close()
+        if cache is not None and stored:
+            cache.prune()
 
 
-def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, say=None):
-    """Cooks a recipe. jobs: how many model steps may be made side by side (cook/pool.py): 1 none, 0 as the machine carries. say: takes one line of progress."""
+def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, say=None, cache=None):
+    """Cooks a recipe. jobs: how many model steps may be made side by side (cook/pool.py): 1 none, 0 as the machine carries. say: takes one line of progress.
+    cache: None/False disables the per-model cache (cook/cache.py); True uses the default cache folder; a path or ModelCache uses that folder."""
+    model_cache = CA.resolve(cache)
     p = Path(path).absolute()  # cookpaths puts a relative path on the recipe's folder
     doc = load(p, given)
     out_dir(p, doc)
@@ -763,7 +793,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         unreadable = e
 
     boxes = RU.Shared()  # a server's: one mesh's box for all its looks
-    for step, made in _make_models(k, t, plan, jobs, say, sidecars):
+    for step, made in _make_models(k, t, plan, jobs, say, sidecars, cache=model_cache):
         i, op, st, deferred = step["i"], step["op"], step["st"], step["deferred"]
         if made is None:  # a model step on a dedicated server
             generated, said = step["skipped"]
