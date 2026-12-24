@@ -202,7 +202,7 @@ Vfx.PlayAt(pool, feet);   // on the server it reaches every Kiln client near it
 
 | Field | Means | Default |
 |---|---|---|
-| `texture` | a PNG with alpha, power of two on both sides, 4 to 4,096. Needed | |
+| `texture` | a PNG with alpha, power of two on both sides, 4 to 32,768 (tested up to 4,096; larger warns). Needed | |
 | `normal` | a normal map: red points right, green to the image's top | flat |
 | `color`, `alpha` | a tint and a factor on the image's alpha | white, 1 |
 | `size`, `length` | metres across and from bottom to top | 1, `size` |
@@ -211,7 +211,7 @@ Vfx.PlayAt(pool, feet);   // on the server it reaches every Kiln client near it
 | `rotation` | degrees about the surface's normal, a number or `[min, max]`; the angle is picked from the place the decal starts at, so every player sees the same one for a `PlayAt`. A decal that follows an entity (`PlayOn`) can lie at another angle on each player's screen | 0 |
 | `offset` | `[x, y, z]` in the effect's space | 0 |
 | `roughness`, `metallic` | how it takes light; blood is about 0.2 | 0.7, 0 |
-| `maxSlope` | degrees, 5 to 180: the slope from which a surface is left bare. The decal thins out before it (at 66 it is whole up to about 37). 180 paints every side | 66 |
+| `maxSlope` | degrees, 0 to 180 (tested 5 to 180; below 5 warns): the slope from which a surface is left bare. The decal thins out before it (at 66 it is whole up to about 37). 180 paints every side | 66 |
 | `surfaces` | `terrain`, `buildings`, `roofs`, `props`, `characters`, `buildingDecorations`, `scatterDecorations`, `all` | all but `characters` |
 | `flattenGrass` | 0 to 1: how far the grass under the painted part of the image goes down, so it doesn't cover the decal. A pixel at least half opaque counts as painted. 0 leaves the grass alone | 1; 0 when `surfaces` leaves out `terrain` |
 

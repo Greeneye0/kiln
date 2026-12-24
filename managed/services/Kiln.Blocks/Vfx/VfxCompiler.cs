@@ -313,13 +313,17 @@ internal static partial class Compiler
             Between("light.flicker", light.Flicker, 0, 1);
             Between("light.fog", light.Fog, 0, 1);
         }
-        for (var i = 0; i < decals.Count; i++) CheckDecal($"decals[{i}]", decals[i], Fail, Between, Colour);
+        for (var i = 0; i < decals.Count; i++) CheckDecal(ctx, $"decals[{i}]", decals[i], Fail, Between, Colour);
     }
 
     // A decal's rules (cook/define.cpp parse_decal, the same words).
-    private static void CheckDecal(string at, DecalBlock? d, Action<string, string> fail, Action<string, double?, double, double> between, Action<string, string?> colour)
+    private static void CheckDecal(BlockContext ctx, string at, DecalBlock? d, Action<string, string> fail, Action<string, double?, double, double> between, Action<string, string?> colour)
     {
         if (d == null) { fail(at, "expected a decal, got null"); return; }
+        void Warn(string field, string text) =>
+            SoftLimits.WarnOnce($"Blocks.Vfx.{ctx.Mod.Id}.{field}",
+                () => $"blocks: {ctx.Mod.Id}: {ctx.Block}.{field}: {text}",
+                scope: ctx.Mod, sink: msg => BlocksBridge.Log(LogLevel.Warn, msg));
         void Image(string field, VfxTexture? image)
         {
             if (image is not { } t) return;
@@ -331,11 +335,20 @@ internal static partial class Compiler
         }
         void Metres(string field, float? x)
         {
-            if (x is { } n && (!float.IsFinite(n) || n <= 0 || n > VfxHuge)) fail($"{at}.{field}", "must be above 0");
+            if (x is not { } n) return;
+            if (!float.IsFinite(n) || n <= 0) fail($"{at}.{field}", "must be above 0");
+            else if (n > VfxHuge) Warn(field, $"{n:G} exceeds the tested 1000000 m range (the GPU decal shader clamps half-extents at 16000 m); using as asked");
+        }
+        void SoftSeconds(string field, float? x)
+        {
+            if (x is not { } n) return;
+            if (!float.IsFinite(n) || n < 0) fail($"{at}.{field}", $"{n} is less than 0");
+            else if (n > 86400f) Warn(field, $"{n:G} s exceeds the tested 86400 s range; using as asked");
         }
         void Finite(string field, float x)
         {
-            if (!float.IsFinite(x) || MathF.Abs(x) > VfxHuge) fail($"{at}.{field}", "numbers must be finite and within -1000000..1000000");
+            if (!float.IsFinite(x)) fail($"{at}.{field}", "numbers must be finite");
+            else if (MathF.Abs(x) > VfxHuge) Warn(field, $"{x:G} is outside the tested -1000000..1000000 range; using as asked");
         }
         if (d.Texture == null) fail($"{at}.texture", "a decal needs an image: a PNG with alpha in your mod");
         Image("texture", d.Texture);
@@ -345,12 +358,14 @@ internal static partial class Compiler
         Metres("length", d.Length);
         Metres("depth", d.Depth);
         between($"{at}.alpha", d.Alpha, 0, 1);
-        between($"{at}.lifetime", d.Lifetime, 0, 86400);
-        between($"{at}.fadeIn", d.FadeIn, 0, 86400);
-        between($"{at}.fadeOut", d.FadeOut, 0, 86400);
+        SoftSeconds("lifetime", d.Lifetime);
+        SoftSeconds("fadeIn", d.FadeIn);
+        SoftSeconds("fadeOut", d.FadeOut);
         between($"{at}.roughness", d.Roughness, 0, 1);
         between($"{at}.metallic", d.Metallic, 0, 1);
-        between($"{at}.maxSlope", d.MaxSlope, 5, 180);
+        between($"{at}.maxSlope", d.MaxSlope, 0, 180);
+        if (d.MaxSlope is { } slope && float.IsFinite(slope) && slope is >= 0 and < 5)
+            Warn("maxSlope", $"{slope:G} degrees is below the tested 5..180 range (the decal fades out on nearly every surface); using as asked");
         between($"{at}.flattenGrass", d.FlattenGrass, 0, 1);
         if (d.Rotation is { } turn) { Finite("rotation", turn.Min); Finite("rotation", turn.Max); }
         if (d.Offset is { } offset) { Finite("offset", offset.X); Finite("offset", offset.Y); Finite("offset", offset.Z); }

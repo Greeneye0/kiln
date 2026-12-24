@@ -228,7 +228,7 @@ public sealed record LightBlock
 /// draws 1,024 decals at once, its own included. Since 1.0.</summary>
 public sealed record DecalBlock
 {
-    /// <summary>The image: a PNG with alpha in your mod's folder, power of two on both sides, 4 to 4096. Needed. Blocks that differ only in <see cref="Color"/> share it.</summary>
+    /// <summary>The image: a PNG with alpha in your mod's folder, power of two on both sides, 4 to 32768 (tested up to 4096; larger warns). Needed. Blocks that differ only in <see cref="Color"/> share it.</summary>
     public VfxTexture? Texture { get; init; }
     /// <summary>A normal map in your mod's folder: red points right and green to the image's top. Default flat.</summary>
     public VfxTexture? Normal { get; init; }
@@ -256,7 +256,7 @@ public sealed record DecalBlock
     public float? Roughness { get; init; }
     /// <summary>0 to 1. Default 0.</summary>
     public float? Metallic { get; init; }
-    /// <summary>Degrees, 5 to 180: how steep a surface may be, against the decal's plane, before nothing is painted on it. Default 66, as the game's; full strength up to about 37. 180: every side.</summary>
+    /// <summary>Degrees, 0 to 180 (tested 5 to 180; below 5 warns): how steep a surface may be, against the decal's plane, before nothing is painted on it. Default 66, as the game's; full strength up to about 37. 180: every side.</summary>
     public float? MaxSlope { get; init; }
     /// <summary>What it may paint. Default everything but <see cref="DecalSurfaces.Characters"/>.</summary>
     [JsonConverter(typeof(DecalSurfacesConverter))] // on the property: the options' converter for enums would win over one on the type

@@ -3,8 +3,9 @@
 // nothing; the file's other blocks load. The shape is in schema/kiln-vfx.schema.json and docs/kiln/services/vfx-cook.md: keep the three in step.
 #include <algorithm>
 #include <cctype>
-#include <cstdio>
+#include <cfloat>
 #include <cmath>
+#include <cstdio>
 #include <set>
 
 #include "../shaders/kiln_vfx_params.h"
@@ -50,6 +51,65 @@ public:
             return false;
         }
         *out = f;
+        return true;
+    }
+    // Any finite JSON number that fits float32 within [hard_lo, hard_hi]; warns if outside [soft_lo, soft_hi].
+    bool soft_number(const ojson& v, const std::string& path, float hard_lo, float hard_hi, float soft_lo, float soft_hi, const char* note, float* out) {
+        if (!v.is_number()) {
+            err(path, "expected a number, got " + v.dump());
+            return false;
+        }
+        const double x = v.get<double>();
+        if (!std::isfinite(x) || !std::isfinite(static_cast<float>(x))) {
+            err(path, "not a finite float32 number");
+            return false;
+        }
+        const float f = static_cast<float>(x);
+        if (f < hard_lo) {
+            err(path, v.dump() + " is less than " + show(hard_lo));
+            return false;
+        }
+        if (f > hard_hi) {
+            err(path, v.dump() + " is more than " + show(hard_hi));
+            return false;
+        }
+        if (f < soft_lo || f > soft_hi) {
+            warn(path, v.dump() + " is outside the tested " + show(soft_lo) + ".." + show(soft_hi) + " range" + (note && *note ? std::string(" (") + note + ")" : "") + "; using as asked");
+        }
+        *out = f;
+        return true;
+    }
+    bool soft_range(const ojson& v, const std::string& path, float soft_lo, float soft_hi, const char* note, Rangef* out) {
+        if (v.is_number()) {
+            float x;
+            if (!soft_number(v, path, -FLT_MAX, FLT_MAX, soft_lo, soft_hi, note, &x)) return false;
+            out->min = out->max = x;
+            return true;
+        }
+        if (!v.is_array() || v.size() != 2) {
+            err(path, "expected a number or [min, max], got " + v.dump());
+            return false;
+        }
+        Rangef r;
+        if (!soft_number(v[0], path + "[0]", -FLT_MAX, FLT_MAX, soft_lo, soft_hi, note, &r.min) ||
+            !soft_number(v[1], path + "[1]", -FLT_MAX, FLT_MAX, soft_lo, soft_hi, note, &r.max))
+            return false;
+        if (r.min > r.max) {
+            err(path, "min is above max");
+            return false;
+        }
+        *out = r;
+        return true;
+    }
+    bool soft_vec3(const ojson& v, const std::string& path, float soft_lo, float soft_hi, const char* note, float out[3]) {
+        if (!v.is_array() || v.size() != 3) {
+            err(path, "expected [x, y, z], got " + v.dump());
+            return false;
+        }
+        float tmp[3];
+        for (int i = 0; i < 3; ++i)
+            if (!soft_number(v[i], path + "[" + std::to_string(i) + "]", -FLT_MAX, FLT_MAX, soft_lo, soft_hi, note, &tmp[i])) return false;
+        for (int i = 0; i < 3; ++i) out[i] = tmp[i];
         return true;
     }
     bool integer(const ojson& v, const std::string& path, int64_t lo, int64_t hi, uint32_t* out) {
@@ -768,24 +828,30 @@ void parse_decal(P& p, const ojson& v, const std::string& path, DecalDef* d) {
     if (it != v.end()) p.colour(*it, at("color"), d->color);
     auto metres = [&](const char* k, float* out) {
         const auto f = find(v, k);
-        if (f != v.end() && p.number(*f, at(k), 0.f, kHuge, out) && *out <= 0) p.err(at(k), "must be above 0");
+        if (f != v.end() && p.soft_number(*f, at(k), 0.f, FLT_MAX, 0.f, kHuge, "the GPU decal shader clamps half-extents at 16000 m", out) && *out <= 0)
+            p.err(at(k), "must be above 0");
     };
     auto number = [&](const char* k, float lo, float hi, float* out) {
         const auto f = find(v, k);
         if (f != v.end()) p.number(*f, at(k), lo, hi, out);
     };
+    auto soft_seconds = [&](const char* k, float* out) {
+        const auto f = find(v, k);
+        if (f != v.end()) p.soft_number(*f, at(k), 0.f, FLT_MAX, 0.f, 86400.f, "durations above 86400 s are untested", out);
+    };
     metres("size", &d->size);
     metres("length", &d->length);
     metres("depth", &d->depth);
     number("alpha", 0.f, 1.f, &d->alpha);
-    number("lifetime", 0.f, 86400.f, &d->lifetime);
-    number("fadeIn", 0.f, 86400.f, &d->fade_in);
-    number("fadeOut", 0.f, 86400.f, &d->fade_out);
+    soft_seconds("lifetime", &d->lifetime);
+    soft_seconds("fadeIn", &d->fade_in);
+    soft_seconds("fadeOut", &d->fade_out);
     number("roughness", 0.f, 1.f, &d->roughness);
     number("metallic", 0.f, 1.f, &d->metallic);
-    number("maxSlope", 5.f, 180.f, &d->max_slope);
-    if ((it = find(v, "rotation")) != v.end()) p.range(*it, at("rotation"), -kHuge, kHuge, &d->rotation);
-    if ((it = find(v, "offset")) != v.end()) p.vec3(*it, at("offset"), -kHuge, kHuge, d->offset);
+    if ((it = find(v, "maxSlope")) != v.end())
+        p.soft_number(*it, at("maxSlope"), 0.f, 180.f, 5.f, 180.f, "below 5 degrees the decal fades out on nearly every surface", &d->max_slope);
+    if ((it = find(v, "rotation")) != v.end()) p.soft_range(*it, at("rotation"), -kHuge, kHuge, "angles outside -1000000..1000000 are untested", &d->rotation);
+    if ((it = find(v, "offset")) != v.end()) p.soft_vec3(*it, at("offset"), -kHuge, kHuge, "the GPU decal shader discards centres past 16000 m", d->offset);
     if ((it = find(v, "surfaces")) != v.end()) parse_surfaces(p, *it, at("surfaces"), &d->surfaces);
     // Grass stands on terrain: a decal that never paints it leaves the grass, unless the mod says otherwise.
     if (!(d->surfaces & kDecalSurfaceTerrain)) d->flatten_grass = 0;
@@ -990,9 +1056,25 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
             } else if (it->size() > kSurfaceMaxConstants) {
                 p.err("shaderConstants", std::to_string(it->size()) + " numbers: a surface hook reads " + std::to_string(kSurfaceMaxConstants) + " at most");
             } else {
+                bool warned_huge = false;
                 for (size_t i = 0; i < it->size(); ++i) {
-                    float x = 0;
-                    if (p.number((*it)[i], "shaderConstants[" + std::to_string(i) + "]", -1.0e30f, 1.0e30f, &x)) def.shader_constants.push_back(x);
+                    const ojson& elem = (*it)[i];
+                    const std::string pth = "shaderConstants[" + std::to_string(i) + "]";
+                    if (!elem.is_number()) {
+                        p.err(pth, "expected a number, got " + elem.dump());
+                        continue;
+                    }
+                    const double dx = elem.get<double>();
+                    const float x = static_cast<float>(dx);
+                    if (!std::isfinite(dx) || !std::isfinite(x)) {
+                        p.err(pth, "not a finite float32 number");
+                        continue;
+                    }
+                    if (std::abs(dx) > 1.0e30 && !warned_huge) {
+                        warned_huge = true;
+                        p.warn(pth, elem.dump() + " exceeds the tested -1e30..1e30 range; passing finite float32 value through");
+                    }
+                    def.shader_constants.push_back(x);
                 }
             }
         }

@@ -41,12 +41,12 @@ One flat image on what lies under the effect. Its top is along the effect's forw
 | `alpha` | number |  | Multiplied with the image's alpha. Default 1. min 0 max 1 |
 | `color` | [colour](#colour) |  | sRGB, multiplied with the image. Default white. |
 | `depth` | number |  | Metres it reaches above and below its plane. Default: half its longer side, at least 0.25. |
-| `fadeIn` | number |  | Seconds. Default 0. min 0 max 86400 |
-| `fadeOut` | number |  | Seconds, at the end of the lifetime or after the effect stops. Default 0. min 0 max 86400 |
+| `fadeIn` | number |  | Seconds. Default 0. Tested up to 86400 s; larger warns. min 0 |
+| `fadeOut` | number |  | Seconds, at the end of the lifetime or after the effect stops. Default 0. Tested up to 86400 s; larger warns. min 0 |
 | `flattenGrass` | number |  | How far the grass under the painted part of the image goes down: 0 leaves it, 1, the default, clears it, as under the game's own boss decals. The default is 0 when `surfaces` leaves out `terrain`. min 0 max 1 |
 | `length` | number |  | Metres from bottom to top. Default: size. |
-| `lifetime` | number |  | Seconds, fadeOut included. 0, the default: as long as the effect. min 0 max 86400 |
-| `maxSlope` | number |  | Degrees: how steep a surface may be before nothing is painted on it. Default 66; 180: every side. min 5 max 180 |
+| `lifetime` | number |  | Seconds, fadeOut included. 0, the default: as long as the effect. Tested up to 86400 s; larger warns. min 0 |
+| `maxSlope` | number |  | Degrees: how steep a surface may be before nothing is painted on it. Default 66; 180: every side. Tested 5 to 180; below 5 warns. min 0 max 180 |
 | `metallic` | number |  | Default 0. min 0 max 1 |
 | `normal` | [png](#png) or object |  | A normal map in your mod: red points right, green to the image's top. Default flat. |
 | `offset` | [vec3](#vec3) |  | Metres, in the effect's space. |
@@ -54,7 +54,7 @@ One flat image on what lies under the effect. Its top is along the effect's forw
 | `roughness` | number |  | Default 0.7; blood is about 0.2. min 0 max 1 |
 | `size` | number |  | Metres across. Default 1. |
 | `surfaces` | `"terrain"` \| `"buildings"` \| `"roofs"` \| `"props"` \| `"characters"` \| `"buildingDecorations"` \| `"scatterDecorations"` \| `"all"` or array of `"terrain"` \| `"buildings"` \| `"roofs"` \| `"props"` \| `"characters"` \| `"buildingDecorations"` \| `"scatterDecorations"` \| `"all"` |  | What it may paint. Default everything but characters. |
-| `texture` | [png](#png) or object | yes | A PNG with alpha in your mod, power of two on both sides, 4 to 4096. |
+| `texture` | [png](#png) or object | yes | A PNG with alpha in your mod, power of two on both sides, 4 to 32768 (tested up to 4096; larger warns). |
 
 ## gradient
 
@@ -119,7 +119,7 @@ A surface on the game's own shaders, or (kind transparent) one drawn by a surfac
 
 ## materialPng
 
-Relative to your mod's folder. A power of two on both sides, 4 to 4096. Pattern `\.[pP][nN][gG]$`. A file that must exist.
+Relative to your mod's folder. A power of two on both sides, 4 to 32768 (tested up to 4096; larger warns). Pattern `\.[pP][nN][gG]$`. A file that must exist.
 
 Type: string
 

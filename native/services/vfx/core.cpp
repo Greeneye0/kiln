@@ -115,6 +115,7 @@ datastore::Watch g_watch;
 uint64_t g_watch_ms = 0;
 KilnVfx g_next = 1;
 uint32_t g_live = 0;
+std::set<KilnOwner> g_live_warned, g_age_warned;
 uint64_t g_played = 0, g_failed = 0, g_moves = 0, g_resent = 0;
 int g_logged_plays = 0, g_logged_ends = 0, g_logged_fails = 0, g_logged_drops = 0;
 uint64_t g_last_sweep = 0;
@@ -316,7 +317,15 @@ bool kiln_age(const Entry& e, float* start) {
     float a = 0.f;
     if (!e.block_known || e.layout.defaults[KX_MAGIC / 4] != KX_MAGIC_VALUE || !get_param(e.layout, kAgeHash, kFloatType, &a, sizeof a, e.block))
         return false;
-    *start = std::isfinite(a) && a > 0.f ? std::min(a, static_cast<float>(KX_MAX_AGE)) : 0.f;
+    if (std::isfinite(a) && a > 0.f) {
+        if (a > static_cast<float>(KX_MAX_AGE) && g_age_warned.insert(e.owner).second) {
+            KV_W("vfx: play age %.3g s exceeds the tested %.0f s (long ages lose float32 precision and starter GPU modules clamp at %.0f s); keeping requested value",
+                 a, KX_MAX_AGE, KX_MAX_AGE);
+        }
+        *start = a;
+    } else {
+        *start = 0.f;
+    }
     return true;
 }
 
@@ -331,7 +340,8 @@ float kiln_speed(const Entry& e) {
 // The age a playing effect has at game time `now`.
 float age_at(const Entry& e, int64_t now) {
     const double since = static_cast<double>(std::max<int64_t>(now - e.started_game_ns, 0)) * 1e-9;
-    return static_cast<float>(std::min(e.start_age + since, KX_MAX_AGE));
+    const double total = static_cast<double>(e.start_age) + since;
+    return total > static_cast<double>(std::numeric_limits<float>::max()) ? std::numeric_limits<float>::max() : static_cast<float>(total);
 }
 
 // PENDING -> the game (update thread, g_mu held).
@@ -942,9 +952,9 @@ KilnVfx core_play(KilnOwner owner, const KilnVfxPlay* p) {
     e.queued_ms = now;
     std::lock_guard lk(g_mu);
     sweep(now);
-    if (g_live >= kMaxLive) {
-        KV_W("vfx: play refused: %u VFX handles live", g_live);
-        return 0;
+    if (g_live >= kMaxLive && g_live_warned.insert(owner).second) {
+        KV_W("vfx: %u live VFX handles exceed the tested %u; continuing, though the game's own VFX and sound pools may fill if handles are not stopped",
+             g_live + 1, kMaxLive);
     }
     const KilnVfx id = g_next;
     g_next = g_next + 1 >= 0x7fffffffu ? 1 : g_next + 1;

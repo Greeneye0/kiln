@@ -494,14 +494,18 @@ internal static class VfxRelay
         }
     }
 
-    // The `age` among a play's values, held as the modules hold it (kPlayAge).
+    // The `age` among a play's values, finite >= 0 (values above MaxAge warn once and pass through).
     private static float StartAge(IReadOnlyList<VfxParam> values)
     {
         foreach (var v in values.Reverse())
             if (VfxCore.IsAge(v) && v.Data.Length == 4)
             {
                 var a = BitConverter.ToSingle(v.Data);
-                return float.IsFinite(a) && a > 0 ? (float)Math.Min(a, MaxAge) : 0;
+                if (!float.IsFinite(a) || a <= 0) return 0;
+                if (a > MaxAge)
+                    SoftLimits.WarnOnce("VfxRelay.age",
+                        () => $"VfxRelay: play age {a:G} s exceeds the tested {MaxAge:0} s (long ages lose float32 precision and starter GPU modules clamp at {MaxAge:0} s); relaying as asked");
+                return a;
             }
         return 0;
     }
@@ -516,7 +520,11 @@ internal static class VfxRelay
     }
 
     // Under Lock: how far into its life a relayed effect is.
-    private static float AgeOf(Sent_ s) => (float)Math.Min(s.Age0 + Math.Max(Now - s.Started, 0), MaxAge);
+    private static float AgeOf(Sent_ s)
+    {
+        var age = s.Age0 + Math.Max(Now - s.Started, 0);
+        return age >= float.MaxValue ? float.MaxValue : (float)age;
+    }
 
     // The play of a decal effect, to each client in range, noting who got it. The host has its own copy from the play (Play).
     private static int SendFirst(uint token, PlayMsg m)

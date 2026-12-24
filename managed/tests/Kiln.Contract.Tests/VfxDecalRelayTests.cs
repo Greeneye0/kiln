@@ -537,4 +537,15 @@ public sealed unsafe class VfxDecalRelayTests : FakeTableTest
         Vfx.Stop(on);
         Assert.Equal((4u, 0), Stops[^1]);  // the newest copy is the one a stop ends
     }
+
+    [Fact]
+    public void Age_above_one_million_is_not_clamped_by_the_relay()
+    {
+        var h = Vfx.PlayAt(Pool, Here, lifetime: Vfx.UntilStopped, parameters: new VfxParams().Set("age", 1_500_000f));
+        VfxRelay.NowOverride = 1010;
+        Join(10);
+        VfxRelay.Resend();
+        var m = Assert.Single(_sent, s => s.Msg.Token == h.Value).Msg;
+        Assert.Equal(1_500_010f, Age(m));
+    }
 }

@@ -21,6 +21,8 @@ internal static class VisualsOverlayRuntime
     private const long OffGraceMs = 5_000;
     private const int MaxLogged = 64, MaxNamed = 8;
     private const int MaxImageSide = 4096;
+    private const int HardMaxImageSide = 32768;
+    private const int MaxPngBytes = 64 << 20;  // matches native overlay_store_core.cpp kMaxPng (Class 3)
 
     private sealed class ServerLayer
     {
@@ -344,6 +346,7 @@ internal static class VisualsOverlayRuntime
             return;
         }
         var sha = layer.Texture is null ? "" : TextureHash(mod, layer.Texture, api);
+        WarnLongFade(mod, layer.FadeTime, api);
         var style = OverlayStyle.Of(mod.Info.Id, layer, sha);
         var changes = new Changes();
         if (!mod.TryRegister(() => { lock (Gate) SetLocked(entity, mod, layer, style, changes); }, () => OnModRetired(mod)))
@@ -373,7 +376,7 @@ internal static class VisualsOverlayRuntime
             if (!old.RemoveAtEnd && old.Layer == layer && old.Style == style) return;
             from = old.StrengthAt(now);
         }
-        var duration = (uint)Math.Round(layer.FadeTime * 1000f);
+        var duration = (uint)Math.Round((double)layer.FadeTime * 1000.0);
         var next = new ServerLayer
         {
             Mod = mod,
@@ -401,6 +404,7 @@ internal static class VisualsOverlayRuntime
         RequireClear(api, entity, fadeTime);
         OverlayLayer.ValidateKey(key, api, nameof(key));
         if (mod is null) throw new InvalidOperationException($"{api}: call it from mod code (an overlay belongs to a mod)");
+        WarnLongFade(mod, fadeTime, api);
         return ClearWhere(entity, fadeTime, l => l.Style.Owner == mod.Info.Id && l.Style.Key == key);
     }
 
@@ -410,7 +414,16 @@ internal static class VisualsOverlayRuntime
         if (!ModContext.TryCaller(api, caller, out var mod)) return false;
         RequireClear(api, entity, fadeTime);
         if (mod is null) throw new InvalidOperationException($"{api}: call it from mod code (an overlay belongs to a mod)");
+        WarnLongFade(mod, fadeTime, api);
         return ClearWhere(entity, fadeTime, l => l.Style.Owner == mod.Info.Id);
+    }
+
+    private static void WarnLongFade(ModContext mod, float fadeTime, string api)
+    {
+        if (fadeTime > OverlayLayer.TestedMaxFadeSeconds)
+            SoftLimits.WarnOnce("Visuals.Overlay.FadeTime",
+                () => $"{api}: fadeTime {fadeTime:G} s exceeds the tested {OverlayLayer.TestedMaxFadeSeconds:0} s (wire holds up to {OverlayLayer.MaxFadeSeconds:0} s); running as asked",
+                mod, sink: msg => _host.Log(LogLevel.Warn, msg));
     }
 
     private static void RequireClear(string api, EntityId entity, float fadeTime)
@@ -430,7 +443,7 @@ internal static class VisualsOverlayRuntime
         {
             if (!Server.TryGetValue(entity.Value, out var state)) return false;
             var now = _host.Now;
-            var duration = (uint)Math.Round(fadeTime * 1000f);
+            var duration = (uint)Math.Round((double)fadeTime * 1000.0);
             for (var i = state.Layers.Count - 1; i >= 0; i--)
             {
                 var layer = state.Layers[i];
@@ -536,6 +549,7 @@ internal static class VisualsOverlayRuntime
             return;
         }
         var sha = layer.Texture is null ? "" : TextureHash(mod, layer.Texture, api);
+        WarnLongFade(mod, layer.FadeTime, api);
         var style = OverlayStyle.Of(mod.Info.Id, layer, sha);
         var key = (mod, layer.Key);
         if (!mod.TryRegister(Add, () => { lock (Gate) Previews.Remove(key); }))
@@ -556,7 +570,7 @@ internal static class VisualsOverlayRuntime
                     if (old.Layer == layer && old.Style == style) return;
                     from = Strength(old.From, old.To, old.StartMs, old.DurationMs, now);
                 }
-                var duration = (uint)Math.Round(layer.FadeTime * 1000f);
+                var duration = (uint)Math.Round((double)layer.FadeTime * 1000.0);
                 Previews[key] = new Preview
                 {
                     Mod = mod,
@@ -645,8 +659,14 @@ internal static class VisualsOverlayRuntime
         {
             throw new ArgumentException($"{api}: \"{path}\" could not be read: {e.Message}", "layer", e);
         }
-        if (!IsPng(bytes))
-            throw new ArgumentException($"{api}: \"{path}\" is not a PNG of at most {MaxImageSide} x {MaxImageSide}", "layer");
+        if (bytes.Length > MaxPngBytes)
+            throw new ArgumentException($"{api}: \"{path}\" is larger than {MaxPngBytes} bytes", "layer");
+        if (!TryReadPngSize(bytes, out var width, out var height))
+            throw new ArgumentException($"{api}: \"{path}\" is not a PNG of at most {HardMaxImageSide} x {HardMaxImageSide}", "layer");
+        if (width > MaxImageSide || height > MaxImageSide)
+            SoftLimits.WarnOnce($"Visuals.Overlay.ImageSize.{path}",
+                () => $"{api}: \"{path}\" is {width}x{height}, exceeding the tested {MaxImageSide} px side (uses more VRAM and exceeds Vulkan's guaranteed 4096 px baseline); loading as asked",
+                mod, sink: msg => _host.Log(LogLevel.Warn, msg));
         var sha = Convert.ToHexString(SHA256.HashData(bytes));
         // a mod that unloads meanwhile isn't kept here; the caller's own registration then refuses
         _ = mod.TryRegister(() => { lock (Gate) Hashes[(mod, path)] = sha; }, () => { lock (Gate) Hashes.Remove((mod, path)); });
@@ -654,13 +674,16 @@ internal static class VisualsOverlayRuntime
     }
 
     // The signature and the IHDR chunk; the decoder checks the rest.
-    internal static bool IsPng(ReadOnlySpan<byte> png)
+    internal static bool IsPng(ReadOnlySpan<byte> png) => TryReadPngSize(png, out _, out _);
+
+    private static bool TryReadPngSize(ReadOnlySpan<byte> png, out uint width, out uint height)
     {
+        width = height = 0;
         ReadOnlySpan<byte> start = [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R'];  // kiln-game-value: not a game value: the PNG file format's signature and first chunk
         if (png.Length < 33 || !png[..start.Length].SequenceEqual(start)) return false;
-        var width = BinaryPrimitives.ReadUInt32BigEndian(png[16..]);
-        var height = BinaryPrimitives.ReadUInt32BigEndian(png[20..]);
-        return width is > 0 and <= MaxImageSide && height is > 0 and <= MaxImageSide;
+        width = BinaryPrimitives.ReadUInt32BigEndian(png[16..]);
+        height = BinaryPrimitives.ReadUInt32BigEndian(png[20..]);
+        return width is > 0 and <= HardMaxImageSide && height is > 0 and <= HardMaxImageSide;
     }
 
     private static int IndexLocked(ServerEntity state, string owner, string key) =>

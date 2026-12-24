@@ -125,11 +125,13 @@ public sealed class VfxAbi2Tests
         Assert.Equal(["color", "size", "speed", "brightness", "count", "age", "number0", "number1", "number2", "number3", "number4", "number5", "number6", "number7"],
             VfxParameterBlock.Names);
         Assert.Equal(0u, w[5]);  // age: 0, the effect starts at its beginning
-        // since 1.0: age is seconds into its life, not a factor, so it is not held to 16
+        // since 1.0: age is seconds into its life, not a factor, so any finite non-negative float is written (above 1,000,000 warns)
         var late = VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = 90f }, (f, why) => new Exception(f + why));
         Assert.Equal(BitConverter.SingleToUInt32Bits(90f), late[5]);
-        var e = Assert.Throws<Exception>(() => VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = 2_000_000f }, (f, why) => new Exception($"{f}: {why}")));
-        Assert.Equal("age: takes a number of seconds from 0 to 1000000: how far into its life the effect starts", e.Message);
+        var veryLate = VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = 2_000_000f }, (f, why) => new Exception($"{f}: {why}"));
+        Assert.Equal(BitConverter.SingleToUInt32Bits(2_000_000f), veryLate[5]);
+        var negAge = Assert.Throws<Exception>(() => VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = -1f }, (f, why) => new Exception($"{f}: {why}")));
+        Assert.Contains("age:", negAge.Message);
     }
 
     [Fact]
@@ -157,8 +159,9 @@ public sealed class VfxAbi2Tests
     {
         foreach (var name in VfxParameterBlock.Names.Skip(1))
         {
-            // number0 to number7 are no factors: any finite number is one
-            if (name.StartsWith("number", StringComparison.Ordinal) && float.IsFinite(value))
+            // number0 to number7 take any finite number; age takes any finite non-negative number (tested up to 1,000,000 s)
+            if ((name.StartsWith("number", StringComparison.Ordinal) && float.IsFinite(value))
+                || (name == "age" && float.IsFinite(value) && value >= 0f))
             {
                 VfxParameterBlock.Of(new Dictionary<string, VfxValue> { [name] = value }, (field, why) => new ArgumentException(why, field));
                 continue;

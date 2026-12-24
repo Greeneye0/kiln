@@ -124,7 +124,7 @@ public sealed class MaterialTransparentTests
     [InlineData("""{"format":2,"materials":{"veil":{"kind":"metal"}}}""")]
     [InlineData("""{"materials":{"veil":{"kind":"metal","shader":null}}}""")]
     [InlineData("""{"materials":{"veil":{"kind":"Transparent","shader":"wrong.spv"}}}""")]
-    [InlineData("""{"materials":{"veil":{"kind":"transparent","shader":"wrong.spv","shaderConstants":[1.00000001e30]}}}""")]
+    [InlineData("""{"materials":{"veil":{"kind":"transparent","shader":"wrong.spv","shaderConstants":[1e39]}}}""")]
     [InlineData("""{"materials":{"veil":{"was":""}}}""")]
     [InlineData("""{"materials":{"veil":{"uvScale":[1,1000001]}}}""")]
     public void A_lookup_before_the_data_pass_skips_the_same_rejected_definition_as_boot(string invalid)
@@ -501,7 +501,6 @@ public sealed class MaterialTransparentTests
         { Glass with { ShaderConstants = new float[17] }, "shaderConstants", "17 numbers" },
         { Glass with { ShaderConstants = [float.NaN] }, "shaderConstants[0]", "finite" },
         { Glass with { ShaderConstants = [0, float.PositiveInfinity] }, "shaderConstants[1]", "finite" },
-        { Glass with { ShaderConstants = [2e30f] }, "shaderConstants[0]", "finite" },
         { new MaterialBlock { Shader = "fx/glass.spv" }, "shader", "kind \"transparent\"" },
         { new MaterialBlock { Kind = MaterialKind.Metal, ShaderConstants = [1] }, "shaderConstants", "only kind \"transparent\"" },
     };
@@ -542,8 +541,9 @@ public sealed class MaterialTransparentTests
             for (var i = 0; i < 127; ++i) Add($"pane{i}", Glass);
             Compiler.Lower(other, "last", Glass);
             Add("pane127", Glass);
-            var over = Assert.Throws<BlockError>(() => Compiler.Lower(other, "pane0", Glass));
-            Assert.Contains("128", over.Problem);
+            // Overflowing Grid (128) or Pbr (4096) only leaves the extra material undrawn (state 4), never crashes: warns and admits.
+            var (overGrid, _, _) = Compiler.Lower(other, "pane0", Glass);
+            Assert.NotEqual(Guid.Empty, overGrid.Guid);
             Compiler.Lower(owner, "pane0", Glass); // redefinition uses its own slot
             var metal = new MaterialBlock { Kind = MaterialKind.Metal };
             for (var i = 0; i < Compiler.MaterialRoom - 1; ++i) Add($"metal{i}", metal);
@@ -551,7 +551,8 @@ public sealed class MaterialTransparentTests
             Add("reskin", reskin);
             Compiler.Lower(other, "last", metal);
             Add("last", metal);
-            Assert.Throws<BlockError>(() => Compiler.Lower(other, "last", metal));
+            var (overPbr, _, _) = Compiler.Lower(other, "last", metal);
+            Assert.NotEqual(Guid.Empty, overPbr.Guid);
             Compiler.Lower(other, "another-reskin", reskin);
             owner.Handles.TryRemove("pane127", out _);
             Compiler.Lower(other, "last-pane", Glass);
@@ -560,6 +561,14 @@ public sealed class MaterialTransparentTests
         {
             owner.Handles.Clear();
         }
+    }
+
+    [Fact]
+    public void Shader_constants_above_1e30_are_accepted_while_non_finite_stay_refused()
+    {
+        var (h, low, _) = Compiler.Lower(new ModBlocks("glassworks", 1), "bigconst", Glass with { ShaderConstants = [2e30f, -1e35f] });
+        Assert.NotEqual(Guid.Empty, h.Guid);
+        Assert.Equal(2, low.Json["definition"]!["shaderConstants"]!.AsArray().Count);
     }
 
     [Fact]

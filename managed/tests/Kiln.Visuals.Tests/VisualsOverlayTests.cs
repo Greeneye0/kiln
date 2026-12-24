@@ -895,4 +895,25 @@ public sealed unsafe class VisualsOverlayTests : IDisposable
         mine.Retire();
         Assert.Equal([0x010101u, 0x020202u], Drawn());
     }
+
+    [Fact]
+    public void Fade_above_86400_and_png_above_4096_warn_once_while_wire_and_format_caps_refuse()
+    {
+        var mod = Mod("giant", 90);
+        File.WriteAllBytes(Path.Combine(mod.Info.Directory, "overlays", "huge.png"), Png(size: 8192));
+        File.WriteAllBytes(Path.Combine(mod.Info.Directory, "overlays", "too_huge.png"), Png(size: 65536));
+        As(mod);
+
+        Set(Player, Blood with { FadeTime = 100_000f });
+        Assert.Equal(100_000f, Visuals.OverlayOf(Player, "blood")!.FadeRemaining);
+        Assert.True(Visuals.ClearOverlay(Player, "blood", 120_000f));
+        Assert.Single(_host.Logs, l => l.Contains("Warn:", StringComparison.Ordinal) && l.Contains("86400", StringComparison.Ordinal));
+        Assert.Equal("layer", Assert.Throws<ArgumentOutOfRangeException>(() => Set(Player, Blood with { FadeTime = 5_000_000f })).ParamName);
+        Assert.Equal("fadeTime", Assert.Throws<ArgumentOutOfRangeException>(() => Visuals.ClearOverlay(Player, "blood", 5_000_000f)).ParamName);
+
+        Set(Player, Blood with { Key = "h1", Texture = "overlays/huge.png" });
+        Set(Player, Blood with { Key = "h2", Texture = "overlays/huge.png" });
+        Assert.Single(_host.Logs, l => l.Contains("Warn:", StringComparison.Ordinal) && l.Contains("4096", StringComparison.Ordinal));
+        Assert.Throws<ArgumentException>(() => Set(Player, Blood with { Key = "too", Texture = "overlays/too_huge.png" }));
+    }
 }

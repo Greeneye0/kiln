@@ -68,7 +68,7 @@ Values that aren't finite or are out of range, `EntityId.None`, and a missing fi
 
 ## Images
 
-- **PNG** (RGB or RGBA), up to 4096 × 4096. **512 or 1024 square is plenty**: at the default `TileSize` of 1, a 512 image is 2 mm per pixel. Kiln makes the mip chain.
+- **PNG** (RGB or RGBA), up to 32,768 × 32,768 and 64 MiB (tested up to 4,096 × 4,096; larger warns once, [limits](limits.md#known-to-work-and-above-it)). **512 or 1024 square is plenty**: at the default `TileSize` of 1, a 512 image is 2 mm per pixel. Kiln makes the mip chain. `FadeTime` above 86,400 s warns once and works up to the wire's 4,294,967 s (`uint32` ms) limit.
 - **Make it tile** in both directions, or the repeat shows as a line.
 - **Alpha** (with `Spread`) is the fill order: high alpha shows first, low alpha last, **alpha 0 never**. At strength 1 every pixel with an alpha of 8 or more (of 255) is covered, so leave alpha 0 where the character should stay clean however high the strength goes.
 - **Without an alpha channel** every pixel is alpha 255: use `Fade` for such an image.

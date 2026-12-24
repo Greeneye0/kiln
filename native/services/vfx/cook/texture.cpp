@@ -105,7 +105,7 @@ bool power_of_two(uint32_t x) { return x && !(x & (x - 1)); }
 
 }  // namespace
 
-bool decode_png(const Bytes& png, uint32_t max_side, RawImage* out, std::string* why) {
+bool decode_png(const Bytes& png, uint32_t max_side, RawImage* out, std::string* why, uint32_t warn_side, std::string* warning) {
     int iw = 0, ih = 0, comp = 0;
     if (png.size() < 8 || std::memcmp(png.data(), "\x89PNG\r\n\x1a\n", 8) != 0 ||
         !stbi_info_from_memory(png.data(), static_cast<int>(png.size()), &iw, &ih, &comp)) {
@@ -126,6 +126,10 @@ bool decode_png(const Bytes& png, uint32_t max_side, RawImage* out, std::string*
     if (!px) {
         *why = std::string("not a readable PNG: ") + stbi_failure_reason();
         return false;
+    }
+    if (warn_side && std::max(w, h) > warn_side && warning) {
+        *warning = std::to_string(w) + "x" + std::to_string(h) + " exceeds the tested " + std::to_string(warn_side) +
+                   " px side (uses more VRAM and exceeds Vulkan's guaranteed 4096 px baseline); cooking as asked";
     }
     out->w = w;
     out->h = h;

@@ -521,8 +521,11 @@ public static class VfxParameterBlock
             }
             else if (index == Age)
             {
-                if (value.Value is not float a || !float.IsFinite(a) || a < 0 || a > MaxAge)
-                    throw error(name, FormattableString.Invariant($"takes a number of seconds from 0 to {MaxAge:0}: how far into its life the effect starts"));
+                if (value.Value is not float a || !float.IsFinite(a) || a < 0)
+                    throw error(name, "takes a finite number of seconds >= 0: how far into its life the effect starts");
+                if (a > MaxAge)
+                    SoftLimits.WarnOnce("VfxParameterBlock.age",
+                        () => $"VfxParameterBlock: age {a:G} s exceeds the tested {MaxAge:0} s (long ages lose float32 precision and starter GPU modules clamp at {MaxAge:0} s); keeping requested value");
                 w[index] = BitConverter.SingleToUInt32Bits(a);
             }
             else

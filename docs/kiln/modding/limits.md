@@ -161,6 +161,16 @@ behave unchanged.
 | Elite rank pattern length (`CreatureRanks`) | Up to 200 characters | Warns once; accepts longer patterns | [Creatures](../services/creatures.md#elites) |
 | Health floor (`min-health`) | 1 to 1,000,000,000 | Warns once above 1,000,000,000 up to `int.MaxValue` | [Creatures](../services/creatures.md#health-from-commands-since-020-dev3237) |
 | Admin creature spawn count (`/creature spawn`) | 1–100 | Warns once above 100 and spawns the requested count | [Creatures](../services/creatures.md) |
+| Decal `lifetime`, `fadeIn`, `fadeOut` | 0–86,400 s | Warns once above 86,400 s; accepted up to `uint32` `killTimeInSeconds` (4,294,967,295 s) | [VFX cook](../services/vfx-cook.md) |
+| Decal `maxSlope` | 5–180° | Warns once below 5° (fades out on nearly every surface); 0–180° accepted | [VFX](vfx.md#decals-an-image-on-the-ground) |
+| Decal `size`, `length`, `depth`, `rotation`, `offset` | Up to 1,000,000 (within ±1,000,000) | Warns once outside ±1,000,000; finite `float32` accepted (GPU decal shader clamps half-extents at 16,000 m) | [VFX cook](../services/vfx-cook.md) |
+| Transparent material `shaderConstants` | Within ±1e30 (at most 16 numbers) | Warns once outside ±1e30; finite `float32` accepted (count > 16 stays refused) | [Materials](materials.md#transparent) |
+| VFX play parameter `age` | 0–1,000,000 s | Warns once above 1,000,000 s and passes through on CPU/relay without clamping (long ages lose `float32` precision; starter GPU modules clamp at 1,000,000 s) | [VFX](../services/vfx.md#parameters) |
+| Client live VFX handles (`kiln.vfx`) | Up to 16,384 concurrent handles | Warns once per owner above 16,384 and admits; the game's own VFX and sound pools may fill if handles are never stopped | [VFX](../services/vfx.md) |
+| Character overlay `FadeTime` | 0–86,400 s | Warns once above 86,400 s; accepted up to 4,294,967 s (`uint32` ms wire width) | [Character overlays](character-overlay.md) |
+| Decal, material and character overlay PNG side | Up to 4,096 px | Warns once above 4,096 px (uses more VRAM and exceeds Vulkan's 4,096 px baseline); up to 32,768 px accepted (non-power-of-two / < 4 px for decals/materials and > 64 MiB for overlays stay refused) | [Materials](materials.md), [Character overlays](character-overlay.md) |
+| Game Pbr and Grid material pools (`materials`, `grid_materials`) | 4,096 Pbr (625 room), 128 Grid (shared with building grid) | Warns and admits; overflowing materials enter state 4 in the game and their models do not draw (nothing aborts). Decals (2,048) and streamed textures (16,383) stay refused | [Materials](materials.md#limits) |
+| Tree radial wheel text (`wheel_open_tree`) | Title ≤ 64 B, label ≤ 256 B, ≤ 3 rings | Warns once per owner when a title or label is cut; > 3 rings stays refused | [UI](../ui.md) |
 
 ## Testing without damaging saves or accounts
 

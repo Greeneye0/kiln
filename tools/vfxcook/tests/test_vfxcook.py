@@ -1322,7 +1322,9 @@ class Decals(Base):
             ({"texture": "pool.png", "size": 0}, "decals[0].size: must be above 0"),
             ({"texture": "pool.png", "length": -1}, "decals[0].length"),
             ({"texture": "pool.png", "alpha": 2}, "decals[0].alpha"),
-            ({"texture": "pool.png", "maxSlope": 4}, "decals[0].maxSlope"),
+            ({"texture": "pool.png", "maxSlope": -1}, "decals[0].maxSlope"),
+            ({"texture": "pool.png", "maxSlope": 181}, "decals[0].maxSlope"),
+            ({"texture": "pool.png", "lifetime": -1}, "decals[0].lifetime"),
             ({"texture": "pool.png", "flattenGrass": 1.5}, "decals[0].flattenGrass"),
             ({"texture": "pool.png", "flattenGrass": -0.1}, "decals[0].flattenGrass"),
             ({"texture": "pool.png", "flattenGrass": True}, "decals[0].flattenGrass"),
@@ -1352,6 +1354,15 @@ class Decals(Base):
         self.assertEqual(len(self.vfx(c)["particles"]), 55)
         c = cook(Mod(self.tmp / "n", "n", {"x": {"decals": [{"texture": "pool.png"}] * 56}}, files={"pool.png": self.ART}), tmp=self.tmp / "n", ok=(1,))
         self.assertIn("at most 55", "\n".join(c.report["errors"]))
+
+    def test_tested_decal_ranges_warn_instead_of_refusing(self):
+        c = self.one({"texture": "pool.png", "lifetime": 100000, "fadeIn": 90000, "fadeOut": 90000, "maxSlope": 2,
+                      "size": 2000000, "length": 2000000, "depth": 2000000, "rotation": [0, 2000000], "offset": [2000000, 0, 0]}, mod="wide")
+        self.assertEqual(c.report["errors"], [])
+        self.assertEqual(list(c.blocks()), ["x"])
+        warns = "\n".join(c.report["warnings"])
+        for needle in ("86400", "maxSlope", "1000000"):
+            self.assertIn(needle, warns)
 
 
 class GameSpriteModule(Base):
@@ -1768,10 +1779,11 @@ class Schema(Base):
         self.assertEqual(self.check({"x": {"decals": [{"texture": "t.png", "surfaces": "all"}]}}), [])
         c = cook(Mod(self.tmp / "ok", "m", {"x": block}, files={"t.png": png(8, 8)}), tmp=self.tmp / "ok")
         self.assertEqual(list(c.blocks()), ["x"])
-        for i, bad in enumerate([{}, {"texture": "t.tga"}, {"texture": "t.png", "size": 0}, {"texture": "t.png", "maxSlope": 4}, {"texture": "t.png", "alpha": 2},
+        for i, bad in enumerate([{}, {"texture": "t.tga"}, {"texture": "t.png", "size": 0}, {"texture": "t.png", "maxSlope": -1}, {"texture": "t.png", "alpha": 2},
                                  {"texture": "t.png", "surfaces": []}, {"texture": "t.png", "surfaces": "water"}, {"texture": "t.png", "typo": 1}]):
             with self.subTest(bad):
                 self.assertTrue(self.check({"x": {"decals": [bad]}}))
+        self.assertEqual(self.check({"x": {"decals": [{"texture": "t.png", "lifetime": 100000, "fadeIn": 90000, "fadeOut": 90000, "maxSlope": 0}]}}), [])
 
     def test_max_count_stops_at_the_limit_in_both(self):
         self.assertEqual(self.schema["$defs"]["particle"]["properties"]["maxCount"]["maximum"], P["KILN_VFX_MAX_PARTICLES"])

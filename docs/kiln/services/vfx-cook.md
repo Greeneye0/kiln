@@ -78,10 +78,10 @@ the light lights the game's volumetric fog), `offset`. `fog` is stored in the li
 shaders mask bits 8-15 out; only kiln.ui's fog patch reads them ([modding/vfx.md](../modding/vfx.md#lights-and-fog)). The ABI (`KILN_VFX_ABI`) is unchanged: `kiln_light.hlsl` already
 copies the whole word into the game's light list, so the module needs no change.
 
-Decal (`decals`, a list): `texture` (a PNG with alpha, 4 to 4,096, needed), `normal`, `color`, `alpha` (0 to 1), `size` (metres across, default 1), `length` (default `size`), `depth`
-(metres above and below the plane, default half the longer side, at least 0.25), `lifetime`, `fadeIn`, `fadeOut` (seconds, 0 to 86,400), `rotation` (degrees about the surface's
-normal), `offset`, `roughness` (default 0.7), `metallic` (0), `maxSlope` (5 to 180 degrees, default 66), `surfaces` (names; default all but `characters`), `flattenGrass` (0 to 1,
-default 1, or 0 when `surfaces` leaves out `terrain`). Each decal is one entry with `kiln_decal`, or `kiln_decal_grass` when it flattens grass. What it looks like and how mods use it: [modding/vfx.md](../modding/vfx.md#decals-an-image-on-the-ground).
+Decal (`decals`, a list): `texture` (a PNG with alpha, 4 to 32,768, tested up to 4,096, needed), `normal`, `color`, `alpha` (0 to 1), `size` (metres across, default 1), `length` (default `size`), `depth`
+(metres above and below the plane, default half the longer side, at least 0.25), `lifetime`, `fadeIn`, `fadeOut` (seconds, tested 0 to 86,400; larger warns), `rotation` (degrees about the surface's
+normal), `offset`, `roughness` (default 0.7), `metallic` (0), `maxSlope` (0 to 180 degrees, tested 5 to 180, default 66), `surfaces` (names; default all but `characters`), `flattenGrass` (0 to 1,
+default 1, or 0 when `surfaces` leaves out `terrain`). Values outside tested ranges warn once instead of refusing ([limits](../modding/limits.md#known-to-work-and-above-it)). Each decal is one entry with `kiln_decal`, or `kiln_decal_grass` when it flattens grass. What it looks like and how mods use it: [modding/vfx.md](../modding/vfx.md#decals-an-image-on-the-ground).
 
 - **The module.** `kiln_decal.hlsl` appends one `keen::ForwardDecalData` record (112 B) and its sort key (8 B) to the VFX update's decal list (set 1, bindings 35 and 36),
   as the game's decal modules do, and takes the record back past the list's capacity. The parameter block is `KD_*` in `kiln_vfx_params.h`. The sort key puts the newest on top and Kiln's above the game's.
@@ -115,7 +115,7 @@ can set them by name, and a server can lay the block out without a VFX of its ow
 | `age` | float | 20–23 | 0 | since 1.0: seconds into its life the effect starts, read on the first tick of a particle, light or decal |
 
 Word 15 of the defaults is `KX_MAGIC` ("KILN"): the modules read the block only when it is there, so a start that passed no block can't make an
-effect vanish. Factors are clamped to 0..16; a value that isn't finite reads as 1. `age` is clamped to 0..1,000,000; a value that isn't
+effect vanish. Factors are clamped to 0..16; a value that isn't finite reads as 1. `age` is tested up to 1,000,000 s (larger finite values warn once and pass through on CPU and relay; starter GPU modules clamp at 1,000,000); a value that isn't
 finite reads as 0, and with 0 the modules write what they wrote before it existed. Layout: `KX_*` in `native/services/vfx/shaders/kiln_vfx_params.h`.
 
 ## What a block becomes

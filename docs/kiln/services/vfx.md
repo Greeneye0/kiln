@@ -40,8 +40,7 @@ Vfx.Preload(Boom);                                                              
 - **Names.** VFX have none of their own. `VfxId.Game` takes a template that carries one (`VfxComponentResource.vfx`), a sequence that plays one (its first
   `VfxNotifierEvent`), or a GUID's text.
 - **Client:** any thread. The call returns a handle at once, and the game is called inside its next FxController update. With no world there is no controller:
-  the request waits 10 s, then fails. kiln.vfx holds 16,384 effects at a time, pending or playing (before 1.0, 1,024): past that a play returns
-  `VfxHandle.None` and logs `vfx: play refused: 16384 VFX handles live`. The game has its own pool for effects and sounds, which can fill first: that
+  the request waits 10 s, then fails. kiln.vfx is tested up to 16,384 live effects at a time, pending or playing (before 1.0, 1,024): past that it warns once per owner and keeps admitting handles ([limits](../modding/limits.md#known-to-work-and-above-it)). The game has its own pool for effects and sounds, which can fill first: that
   play ends `Failed`, with reason `StartFailed`.
 - **Server** (a dedicated server, or a hosting client's server-world tick thread): `PlayAt`, `PlayOn`, `PlayFor`, `Stop` and `Set` relay to Kiln clients
   within `radius` metres (0 = 120, negative = all), and a host's own client plays them too, once: it drops the copy the relay sends its own player. The

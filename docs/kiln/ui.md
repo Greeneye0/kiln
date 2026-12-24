@@ -2686,7 +2686,7 @@ the wheel: `wheel_open(owner, &KilnUiWheel, fn, user, &handle)` (`fn(choice, use
 `wheel_close(handle)` (ends it without `fn`) and `wheel_active()`. The pure rules (pages, hit test, hold key, tap) are in
 `native/services/ui/wheel_math.h`, tested by `native/services/ui/tests/run.sh`. Since 1.0 a size-guarded slot at the table's end,
 `wheel_open_tree(owner, &KilnUiWheelTree, fn, user, &handle)`, opens a wheel whose entries have entries of their own: a flat array
-of `KilnUiWheelItem` (label, the index of its parent or -1, a parent before its children; `item_size` = its size), `fn`'s choice the index into it. Version 3 appends the layout calls above
+of `KilnUiWheelItem` (label, the index of its parent or -1, a parent before its children; `item_size` = its size), `fn`'s choice the index into it. Titles over 64 bytes and labels over 256 bytes are cut and log one warning per owner ([limits](modding/limits.md#known-to-work-and-above-it)). Version 3 appends the layout calls above
 (check `header.size >= offsetof(KilnUiApi, set_scroll_here_y) + sizeof(void*)`): `push_font_size` / `pop_font_size`,
 `begin_child_ex` (`KILN_UI_CHILD_*`), `set_next_item_width`, `cursor` (`KilnUiCursor`), `set_cursor_pos`, `item`
 (`KilnUiItem`), `selectable_ex` (`KILN_UI_SELECTABLE_*`), `set_keyboard_focus_here`, `set_item_default_focus`,

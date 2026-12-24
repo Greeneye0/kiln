@@ -19,6 +19,7 @@
 #include <cmath>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -61,9 +62,10 @@ struct Wheel {
     std::recursive_mutex gate;
 };
 
-std::mutex g_mu;  // g_wheel and g_running
+std::mutex g_mu;  // g_wheel, g_running and tree-truncation warning sets
 std::shared_ptr<Wheel> g_wheel;
 std::vector<std::shared_ptr<Wheel>> g_running;
+std::set<KilnOwner> g_tree_title_warned, g_tree_label_warned;
 
 bool guarded_wheel_fn(KilnUiWheelFn fn, int32_t choice, void* user) {
     __try {
@@ -447,14 +449,21 @@ KilnResult wheel_open_tree(KilnOwner owner, const KilnUiWheelTree* def, KilnUiWh
         w = std::make_shared<Wheel>();
         std::vector<int32_t> parents;
         const KilnUiWheelItem* item = def->items;
+        uint32_t cut_labels = 0;
+        size_t max_label_len = 0;
         for (uint32_t i = 0; i < def->count; ++i) {
             const KilnUiWheelItem it = *item;
             // item_size on, not sizeof: the entries of a caller with a later header are larger
             item = reinterpret_cast<const KilnUiWheelItem*>(reinterpret_cast<const char*>(item) + def->item_size);
             if ((it.label.len && !it.label.ptr) || it.flags != 0) return KILN_ERR_INVALID_ARGUMENT;
+            if (it.label.len > kwheel::kMaxLabelBytes) {
+                ++cut_labels;
+                if (it.label.len > max_label_len) max_label_len = it.label.len;
+            }
             w->items.push_back(copied(it.label, kwheel::kMaxLabelBytes));
             parents.push_back(it.parent);
         }
+        const bool title_cut = def->title.len > kwheel::kMaxTitleBytes;
         w->title = copied(def->title, kwheel::kMaxTitleBytes);
         int bad = -1;
         const kwheel::TreeError e = kwheel::build_tree(parents.data(), static_cast<int>(def->count), &tree, &bad);
@@ -463,6 +472,22 @@ KilnResult wheel_open_tree(KilnOwner owner, const KilnUiWheelTree* def, KilnUiWh
                  e == kwheel::TreeError::TooDeep ? "would be in a fourth ring (a wheel has at most 3)"
                                                  : "names a parent that is not -1 or an earlier entry");
             return KILN_ERR_INVALID_ARGUMENT;
+        }
+        if (title_cut || cut_labels) {
+            bool warn_title = false, warn_label = false;
+            {
+                std::lock_guard<std::mutex> lk(g_mu);
+                if (title_cut) warn_title = g_tree_title_warned.insert(owner).second;
+                if (cut_labels) warn_label = g_tree_label_warned.insert(owner).second;
+            }
+            if (warn_title) {
+                logf(KILN_LOG_WARN, "ui: wheel_open_tree title length %zu bytes exceeds %zu bytes and was cut",
+                     def->title.len, kwheel::kMaxTitleBytes);
+            }
+            if (warn_label) {
+                logf(KILN_LOG_WARN, "ui: wheel_open_tree cut %u label(s) longer than %zu bytes (longest %zu bytes)",
+                     cut_labels, kwheel::kMaxLabelBytes, max_label_len);
+            }
         }
         if (tree.rings > 1 && !wheel_rings_shown()) {
             // the player's switch: the same entries to pick, as one ring (a slice reads "Wolf: Dismiss", the text under
@@ -492,7 +517,10 @@ bool wheel_rings_shown() {
 void wheel_owner_retired(KilnOwner owner) {
     // not waited for (an owner-retiring observer never waits): finish() finds the wheel gone and calls nothing
     std::lock_guard<std::mutex> lk(g_mu);
-    if (!owner || !g_wheel || g_wheel->owner != owner) return;
+    if (!owner) return;
+    g_tree_title_warned.erase(owner);
+    g_tree_label_warned.erase(owner);
+    if (!g_wheel || g_wheel->owner != owner) return;
     g_wheel.reset();
     g_wheel_active.store(false, std::memory_order_relaxed);
 }

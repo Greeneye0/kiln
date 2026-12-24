@@ -20,9 +20,9 @@ public enum OverlayGrowth
 /// </summary>
 public sealed record OverlayLayer
 {
-    /// <summary>A PNG in the mod's folder (<c>overlays/blood.png</c>), up to 4096 x 4096; 512 or 1024, tileable, is
-    /// plenty. Every player needs the mod to see it. Null: the plain <see cref="Color"/>, which always grows as
-    /// <see cref="OverlayGrowth.Fade"/>.</summary>
+    /// <summary>A PNG in the mod's folder (<c>overlays/blood.png</c>), up to 32768 x 32768 (tested up to 4096 x 4096;
+    /// larger images warn once); 512 or 1024, tileable, is plenty. Every player needs the mod to see it. Null: the plain
+    /// <see cref="Color"/>, which always grows as <see cref="OverlayGrowth.Fade"/>.</summary>
     public string? Texture { get; init; }
 
     /// <summary>Tells this mod's layers apart on one character: setting a layer replaces this mod's layer with the same
@@ -59,10 +59,11 @@ public sealed record OverlayLayer
     /// <summary>A layer with a higher priority is on top, across all mods.</summary>
     public int Priority { get; init; }
 
-    // Wire limits: one record names them with 16-bit lengths, and a message has to hold them.
+    // Wire limits: one record names them with 16-bit lengths, and duration is a uint32 of milliseconds.
     internal const int MaxKeyBytes = 256;
     internal const int MaxPathBytes = 1024;
-    internal const float MaxFadeSeconds = 86400f;   // as ms it still fits a uint
+    internal const float TestedMaxFadeSeconds = 86400f;
+    internal const float MaxFadeSeconds = 4_294_967f;  // fits uint32 milliseconds (4,294,967,000 <= uint.MaxValue)
 
     internal static void Validate(OverlayLayer layer, string api)
     {

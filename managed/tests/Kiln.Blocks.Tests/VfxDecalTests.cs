@@ -82,10 +82,10 @@ public sealed class VfxDecalTests
             (Pool with { Depth = float.NaN }, "decals[0].depth"),
             (Pool with { Lifetime = -1f }, "decals[0].lifetime"),
             (Pool with { FadeIn = float.PositiveInfinity }, "decals[0].fadeIn"),
-            (Pool with { FadeOut = 90000f }, "decals[0].fadeOut"),
+            (Pool with { FadeOut = -0.5f }, "decals[0].fadeOut"),
             (Pool with { Roughness = 2f }, "decals[0].roughness"),
             (Pool with { Metallic = -0.1f }, "decals[0].metallic"),
-            (Pool with { MaxSlope = 4f }, "decals[0].maxSlope"),
+            (Pool with { MaxSlope = -1f }, "decals[0].maxSlope"),
             (Pool with { MaxSlope = 181f }, "decals[0].maxSlope"),
             (Pool with { FlattenGrass = 1.5f }, "decals[0].flattenGrass"),
             (Pool with { FlattenGrass = -0.1f }, "decals[0].flattenGrass"),
@@ -102,6 +102,18 @@ public sealed class VfxDecalTests
         }
         Lower(Of(Pool with { MaxSlope = 180f, Alpha = 0f, Lifetime = 0f, Surfaces = DecalSurfaces.All, FlattenGrass = 0f }));
         Lower(Of(Pool with { FlattenGrass = 1f }));
+    }
+
+    [Fact]
+    public void Tested_decal_ranges_warn_instead_of_refusing()
+    {
+        Lower(Of(Pool with
+        {
+            Lifetime = 90000f, FadeIn = 90000f, FadeOut = 90000f, MaxSlope = 2f,
+            Size = 2_000_000f, Length = 2_000_000f, Depth = 2_000_000f,
+            Rotation = (0f, 2_000_000f), Offset = new Vector3(2_000_000f, 0, 0),
+        }));
+        Lower(Of(Pool with { MaxSlope = 0f }));
     }
 
     [Fact]

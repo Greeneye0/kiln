@@ -968,6 +968,14 @@ static void test_decal_effects(const uint8_t known[16], const uint8_t known2[16]
     check(core_set_param(other, age, kFloat, &nine, 4) == KILN_ERR_INVALID_ARGUMENT, "age: and it cannot be set either");
     core_stop(other, 1);
 
+    // age above 1,000,000 s passes through without clamping (warned once)
+    const float big_age = 2'000'000.f;
+    const KilnVfx ancient = play(built, -1, &big_age);
+    sim_advance(5 * s);
+    ticks(1);
+    check(core_get_param(ancient, age, kFloat, &f, 4) == KILN_OK && close_to(f, 2'000'005.f), "age: above 1,000,000 s is not clamped");
+    core_stop(ancient, 1);
+
     // a game VFX is not Kiln's: an `age` of its own would be left alone
     const KilnVfx game = play(known2, -1, nullptr);
     check(core_get_param(game, age, kFloat, &f, 4) == KILN_ERR_NOT_FOUND && core_set_param(game, age, kFloat, &nine, 4) == KILN_OK,
@@ -1500,14 +1508,23 @@ int main(int argc, char** argv) {
     ticks(1);
     check(status().live == 0, "all stopped: live count 0");
 
-    // ---- too many ----
+    // ---- many live handles (past 16,384: warns once per owner and keeps admitting) ----
     auto p21 = at(known, -1);
+    const size_t logs_before_flood = [&] { std::lock_guard lk(g_log_mu); return g_log.size(); }();
     std::vector<KilnVfx> flood;
-    for (int i = 0; i < 17000; ++i) {  // footprints and blood add up: room for thousands, and a bound on a mod that never stops
+    for (int i = 0; i < 17000; ++i) {
         const KilnVfx h = core_play(10, &p21);
         if (h) flood.push_back(h);
     }
-    check(flood.size() == 16384, "the 16,385th live handle is refused");
+    check(flood.size() == 17000, "handles past 16,384 are admitted without refusal");
+    const size_t flood_warns = [&] {
+        std::lock_guard lk(g_log_mu);
+        size_t n = 0;
+        for (size_t i = logs_before_flood; i < g_log.size(); ++i)
+            if (g_log[i].first == KILN_LOG_WARN && g_log[i].second.find("16384") != std::string::npos) ++n;
+        return n;
+    }();
+    check(flood_warns == 1, "crossing 16,384 live handles warns once per owner");
     core_stop_owner(10, 1);
     ticks(30);
     check(status().live == 0, "the flood stops");

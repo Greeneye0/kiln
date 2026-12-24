@@ -67,7 +67,12 @@ internal static partial class Compiler
             if (count >= room)
             {
                 var pool = grid ? "transparent materials (shared with the building grid)" : "Pbr materials";
-                throw new BlockError(ctx.Block, null, $"over the game's limit: it has room for at most {room} new {pool} across all mods, and {count} are defined already. A client refuses a whole mod that does not fit");
+                var key = grid ? "Blocks.Materials.GridRoom" : "Blocks.Materials.PbrRoom";
+                // Overflowing Pbr (4,096) or Grid (128) material tables puts excess materials into state 4 so their
+                // models do not draw (not fatal; docs/re/vfx.md 5.1, MaterialAcquire 0xcf540 / MaterialUpdate 0xd1490).
+                SoftLimits.WarnOnce(key,
+                    () => $"blocks: {mod.Id}: {ctx.Block}: {count + 1} new {pool} exceed the game's {room}-slot room across all mods; models using materials past the table stay unloaded and do not draw",
+                    scope: mod, sink: msg => BlocksBridge.Log(LogLevel.Warn, msg));
             }
             return VfxBlockStatus.NotHere;
         }
@@ -218,7 +223,11 @@ internal static partial class Compiler
         {
             if (k.Count > SurfaceMaxConstants) fail("shaderConstants", $"{k.Count} numbers: a surface hook reads {SurfaceMaxConstants} at most");
             for (var i = 0; i < k.Count; i++)
-                if (!float.IsFinite(k[i]) || MathF.Abs(k[i]) > 1e30f) fail($"shaderConstants[{i}]", $"{k[i]} is not a finite number within -1e30..1e30");
+                if (!float.IsFinite(k[i])) fail($"shaderConstants[{i}]", $"{k[i]} is not a finite float32 number");
+                else if (MathF.Abs(k[i]) > 1e30f)
+                    SoftLimits.WarnOnce($"Blocks.Materials.ShaderConstants.{m.Shader}",
+                        () => $"blocks: material shaderConstants[{i}] = {k[i]:G} exceeds the tested -1e30..1e30 range; passing finite float32 value through",
+                        sink: msg => BlocksBridge.Log(LogLevel.Warn, msg));
         }
     }
 }

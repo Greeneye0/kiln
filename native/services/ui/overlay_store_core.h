@@ -21,6 +21,7 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -202,6 +203,7 @@ private:
     std::map<Hash, uint64_t> by_hash_;
     std::unordered_map<uint64_t, Texture> textures_;
     std::unordered_map<uint64_t, Handle> handles_;
+    std::set<KilnOwner> oversized_warned_;
     uint64_t next_id_ = 0;
     uint64_t white_ = 0;  // the built-in 1x1 white texture: plain colour, and what a slot shows once its image is gone
 

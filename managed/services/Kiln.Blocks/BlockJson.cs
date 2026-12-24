@@ -469,8 +469,8 @@ internal static class BlockJson
                 // define.cpp uses kHuge for scales and checks the raw number before converting constants to floats.
                 if (block.UvScale is { U: > 1e6f } or { V: > 1e6f } || block.Emissive?.Strength > 1e6f || block.Dissolve?.NoiseTiling > 1e6f)
                     return Reject("uvScale, emissive.strength and dissolve.noiseTiling must be at most 1000000");
-                if (block.ShaderConstants != null && Value.GetProperty("shaderConstants").EnumerateArray().Any(x => Math.Abs(x.GetDouble()) > 1e30))
-                    return Reject("shaderConstants: expected numbers within -1e30..1e30");
+                if (block.ShaderConstants != null && Value.GetProperty("shaderConstants").EnumerateArray().Any(x => !float.IsFinite((float)x.GetDouble())))
+                    return Reject("shaderConstants: expected finite float32 numbers");
                 Compiler.CheckMaterial(new BlockContext(mod, $"material {Name}"), block);
                 return claimed.TryAdd(Compiler.MaterialId(mod.Id, Name, block), this) || Reject("another material already uses this id");
             }

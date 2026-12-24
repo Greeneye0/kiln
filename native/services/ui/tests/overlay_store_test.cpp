@@ -54,6 +54,7 @@ struct Fake final : Engine {
     bool full = false, no_room = false, no_image = false, fault_bind = false;
     uint32_t room = ~0u, used = 0;  // colour images one frame's upload heap holds
     int logs = 0;
+    std::vector<std::pair<int, std::string>> log_lines;
 
     void frame(uint64_t lag = 1) {  // the render thread's clock moves on
         std::lock_guard lk(mu);
@@ -147,7 +148,11 @@ struct Fake final : Engine {
         ++binds;
         return Call::ok;
     }
-    void log(int, const char*) override { ++logs; }
+    void log(int level, const char* msg) override {
+        ++logs;
+        std::lock_guard lk(mu);
+        log_lines.emplace_back(level, msg ? msg : "");
+    }
 
     const Image& at(uint32_t slot) const { return images.at(slots.at(slot)); }
     // a table image's texel, as the shader fetches it
@@ -599,6 +604,21 @@ void threads() {
     CHECK(r.core.status().available);
 }
 
+void oversized_png_warns_above_4096_and_refuses_above_32768() {
+    Rig r;
+    const auto big = png(8192, 4, 9);
+    uint64_t h1 = 0, h2 = 0, bad = 0;
+    CHECK(r.core.image_create(1, big.data(), big.size(), &h1) == KILN_OK && h1 != 0);
+    const auto big2 = png(8192, 4, 11);
+    CHECK(r.core.image_create(1, big2.data(), big2.size(), &h2) == KILN_OK && h2 != 0);
+    size_t warns = 0;
+    for (const auto& [lvl, msg] : r.game.log_lines)
+        if (lvl == KILN_LOG_WARN && msg.find("4096") != std::string::npos) ++warns;
+    CHECK(warns == 1);
+    const auto too_big = png(32769, 4, 1);
+    CHECK(r.core.image_create(1, too_big.data(), too_big.size(), &bad) == KILN_ERR_INVALID_ARGUMENT && bad == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -613,6 +633,7 @@ int main() {
     no_renderer_no_binds();
     rows_reused_late();
     renderer_change_and_fault();
+    oversized_png_warns_above_4096_and_refuses_above_32768();
     random_run();
     threads();
     std::printf("overlay_store_test: %d checks passed\n", g_checks.load());

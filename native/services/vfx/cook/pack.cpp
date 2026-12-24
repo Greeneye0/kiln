@@ -414,7 +414,9 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 return false;
             }
             if (opt.record_material) file_hash[rel] = content_hash(png.data(), png.size());
-            if (!decode_png(png, kMaxMaterialTextureSide, image, why)) return false;
+            std::string tex_warn;
+            if (!decode_png(png, kMaxMaterialTextureHardSide, image, why, kMaxMaterialTextureSide, &tex_warn)) return false;
+            if (!tex_warn.empty()) diag.warnings.push_back(mod.id + ": " + rel + ": " + tex_warn);
             decoded[rel] = *image;
             return true;
         };
@@ -820,12 +822,14 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             if (!counted_meshes.count(m.guid)) need.mesh_bytes += m.blob.size();
         }
         std::string over;
-        if (!budget.try_add(need, &over)) {
+        std::vector<std::string> budget_warns;
+        if (!budget.try_add(need, &over, &budget_warns)) {
             refuse_mod(mod.id, mod.id + ": over the game's limits, none of its " + std::to_string(built_vfx.size()) + " VFX and " + std::to_string(built_materials.size()) +
                                        " material(s) are registered (" + over + ")");
             finish();
             continue;
         }
+        for (const std::string& w : budget_warns) diag.warnings.push_back(mod.id + ": " + w);
         for (const std::string& name : used_meshes) counted_meshes.insert(meshes.at(name).guid);
 
         // Yes: serve it, blobs before the resources that name them.

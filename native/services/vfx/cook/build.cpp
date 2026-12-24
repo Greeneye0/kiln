@@ -428,7 +428,12 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
         if (d.lifetime > 0) length.fixed = std::max(length.fixed, d.lifetime);
         else if (def.particles.empty() && !(def.light && def.light->lifetime > 0)) loops = true;
     }
-    const uint32_t kill = std::max(kDefaultKillTime, static_cast<uint32_t>(std::ceil(longest_life + fade_out)));
+    const double kill_d = std::ceil(static_cast<double>(longest_life) + static_cast<double>(fade_out));
+    if (!std::isfinite(kill_d) || kill_d > static_cast<double>(UINT32_MAX)) {
+        *why = "killTimeInSeconds exceeds uint32_t (4294967295 s)";
+        return false;
+    }
+    const uint32_t kill = std::max(kDefaultKillTime, static_cast<uint32_t>(kill_d));
     uint32_t emitters = 0;
     for (const Entry& e : entries) emitters += e.child ? 1 : 0;
 

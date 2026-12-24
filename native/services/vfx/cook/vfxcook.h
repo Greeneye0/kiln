@@ -65,9 +65,11 @@ constexpr ContentHash kGameSpriteModules[] = {
     {25472, 2458470088u, 2128813632u, 3226514388u},  // client 26430625 (svn 1287369)
 };
 
-// ---- budget (docs/re/vfx.md 4.3; capacities are immediates in VfxSystemCreate 0x198590) ------------------------------------------
-// Overflow of any of these is fatal in the game ("too many vfx resources", "too many vfx meshes", "out of vfx mesh memory", ...), so a
-// mod that would overflow gets nothing registered.
+// ---- budget (docs/re/vfx.md 4.3, 5.1; capacities are immediates in VfxSystemCreate 0x198590 and RenderInit 0x103678) --------------
+// Overflow of VFX, meshes, mesh memory, sounds, curves, decals or streamed textures is fatal in the game ("too many vfx resources",
+// "too many streamed textures", ...), so a mod that would overflow those gets nothing registered. Overflowing Pbr materials (4,096) or
+// Grid transparent materials (128) is not fatal (docs/re/vfx.md 5.1: MaterialAcquire 0xcf540 / MaterialUpdate 0xd1490 put excess
+// materials into state 4 so their models do not draw; nothing aborts), so those warn and admit the mod.
 struct GameCounts {
     // vfx, meshes and mesh_bytes: client 27410447 (svn 1326332). The counts are the fallback for a game whose directory can't be read.
     uint32_t vfx = 1611, meshes = 655, curves = 8, sounds = 6;
@@ -104,8 +106,8 @@ struct BudgetNeed {
 class Budget {
 public:
     explicit Budget(const GameCounts& game = {}, const Capacity& cap = {}) : game_(game), cap_(cap) {}
-    // Adds `need` if all of it fits, else adds nothing and says what is over. Meshes, sounds and curves already counted cost nothing more.
-    bool try_add(const BudgetNeed& need, std::string* why);
+    // Adds `need` if every fatal pool fits, else adds nothing and says what is over. Overflowing Pbr or Grid material tables warns (not fatal in game, docs/re/vfx.md 5.1) and still admits `need`.
+    bool try_add(const BudgetNeed& need, std::string* why, std::vector<std::string>* warnings = nullptr);
     uint32_t room_vfx() const { return left(cap_.vfx, game_.vfx + vfx_); }
     uint32_t room_meshes() const { return left(cap_.meshes, game_.meshes + static_cast<uint32_t>(meshes_.size())); }
     uint32_t room_sounds() const { return left(cap_.sounds, game_.sounds + static_cast<uint32_t>(sounds_.size())); }
@@ -402,7 +404,8 @@ constexpr uint32_t kDissolveNoiseMap = 2;     // the entry of g_renderNoiseMaps 
 constexpr uint32_t kCategoryMaterialChain = 1840640251u, kCategoryMipTail = 1185060183u;  // content.category and mipTailContent.category on all 13,207 images
 constexpr uint32_t kMaxFeedbackImages = 8;    // more is fatal in the loader: "SmallDynamicArray is out of elements"
 constexpr uint32_t kMaxMipRanges = 16;        // more is fatal in the texture system
-constexpr uint32_t kMaxMaterialTextureSide = 4096;
+constexpr uint32_t kMaxMaterialTextureSide = 4096;      // tested side; larger power-of-two textures warn up to kMaxMaterialTextureHardSide
+constexpr uint32_t kMaxMaterialTextureHardSide = 32768; // StreamedTexture width/height uint16_t max power of two (matches carry.cpp 1<<15)
 constexpr float kDefaultReflectance = 0.5028854608535767f;  // 3,070 of the game's 3,403
 
 // ---- transparent surfaces (docs/re/shaders.md 2) --------------------------------------------------------------------------------------
@@ -681,7 +684,7 @@ bool build_texture(const Bytes& png, const std::string& mod, const std::string& 
                    std::string* why);
 
 // A PNG's pixels. Power of two, kMinTextureSide..max_side, or it says why not.
-bool decode_png(const Bytes& png, uint32_t max_side, RawImage* out, std::string* why);
+bool decode_png(const Bytes& png, uint32_t max_side, RawImage* out, std::string* why, uint32_t warn_side = 0, std::string* warning = nullptr);
 // A resized copy, for maps of one material that differ in size. Bilinear.
 RawImage resize_image(const RawImage& s, uint32_t w, uint32_t h);
 constexpr uint32_t kSolidTextureSide = 16;  // the game's constant maps are this size

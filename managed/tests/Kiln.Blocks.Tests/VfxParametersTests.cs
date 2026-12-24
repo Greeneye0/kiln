@@ -313,4 +313,13 @@ public sealed class VfxParametersTests
         Assert.Throws<ArgumentException>(() => l.Block(new VfxParams().Set("#00000010", 1f)));  // a type Kiln can't write
         Assert.Null(VfxLayouts.Parse("not a row"));
     }
+
+    [Fact]
+    public void Age_above_one_million_is_accepted_while_negative_or_non_finite_stays_refused()
+    {
+        var w = VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = 2_000_000f }, (f, m) => new ArgumentException($"{f}: {m}"));
+        Assert.Equal(BitConverter.SingleToUInt32Bits(2_000_000f), w[5]);
+        Assert.Throws<ArgumentException>(() => VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = -1f }, (f, m) => new ArgumentException($"{f}: {m}")));
+        Assert.Throws<ArgumentException>(() => VfxParameterBlock.Of(new Dictionary<string, VfxValue> { ["age"] = float.NaN }, (f, m) => new ArgumentException($"{f}: {m}")));
+    }
 }
