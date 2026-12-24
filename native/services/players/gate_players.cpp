@@ -298,6 +298,7 @@ struct State {
     KilnGateKindDesc desc{};
     uint32_t kind = 0, first = 0;
     std::unique_ptr<act::Table> table;
+    std::vector<KilnGateFieldDesc> fields;
     uint32_t level = 0, experience = 0, needed = 0, points = 0, points_total = 0, nodes = 0, knowledge = 0;
     std::vector<RuleField> rules;
     uint32_t attr_index[6] = {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};  // KILN_ATTR_* -> field
@@ -398,6 +399,25 @@ double rule_value_d(const RuleField& r, const KilnRulesPlayer& p) {
 bool rule_same(const RuleField& r, double a, double b) {
     return r.kind == Rule::Flag ? (a != 0.0) == (b != 0.0) : static_cast<float>(a) == static_cast<float>(b);
 }
+void sync_char_layer_from_store(CharPair cp, KilnEntity e) {
+    if (!S->be.rules_get_gate_layer) return;
+    auto crit = S->char_rules.find(cp);
+    if (crit == S->char_rules.end()) return;
+    KilnRulesGateLayer cur{};
+    cur.size = sizeof cur;
+    if (S->be.rules_get_gate_layer(S->be.user, e, &cur) != KILN_OK) return;
+    CharRules& cr = crit->second;
+    cr.layer = cur;
+    cr.once_mask &= cur.present_mask;
+    cr.saved_below_mask &= cur.present_mask;
+    if (cr.layer.present_mask == 0) {
+        if (auto bit = S->rules_bound.find(cp); bit != S->rules_bound.end()) {
+            S->rules_entity_char.erase(bit->second.entity);
+            S->rules_bound.erase(bit);
+        }
+    }
+    if (cr.empty()) S->char_rules.erase(crit);
+}
 void detach_rules_entity(KilnEntity e) {
     auto eit = S->rules_entity_char.find(e);
     if (eit == S->rules_entity_char.end()) return;
@@ -412,7 +432,10 @@ void ensure_char_rules_bound(const KilnGateKey& key, KilnEntity e) {
     const uint64_t pl = place_of(e);
     if (auto eit = S->rules_entity_char.find(e); eit != S->rules_entity_char.end() && eit->second != cp) detach_rules_entity(e);
     if (auto bit = S->rules_bound.find(cp); bit != S->rules_bound.end()) {
-        if (bit->second.entity == e && bit->second.place == pl) return;
+        if (bit->second.entity == e && bit->second.place == pl) {
+            sync_char_layer_from_store(cp, e);
+            return;
+        }
         const KilnEntity old_e = bit->second.entity;
         S->rules_bound.erase(bit);
         if (auto oit = S->rules_entity_char.find(old_e); oit != S->rules_entity_char.end() && oit->second == cp) {
@@ -425,22 +448,28 @@ void ensure_char_rules_bound(const KilnGateKey& key, KilnEntity e) {
         S->rules_bound[cp] = BoundRule{e, pl};
         S->rules_entity_char[e] = cp;
         S->be.rules_set_gate_layer(S->be.user, e, &crit->second.layer);
+        sync_char_layer_from_store(cp, e);
     }
 }
 void sync_char_rules() {
-    if (!use_rules_store()) return;
+    if (!use_rules_store() || (S->rules_bound.empty() && S->char_rules.empty())) return;
     std::vector<KilnEntity> to_detach;
+    std::vector<std::pair<CharPair, KilnEntity>> to_sync;
     for (const auto& [cp, br] : S->rules_bound) {
         const KilnGateKey k = key_of_words(cp.first, cp.second);
         const KilnEntity live = entity_of(&k);
         if (live != br.entity || (live != 0 && place_of(live) != br.place)) to_detach.push_back(br.entity);
+        else if (live != 0) to_sync.emplace_back(cp, live);
     }
     for (KilnEntity e : to_detach) detach_rules_entity(e);
+    for (const auto& [cp, e] : to_sync) sync_char_layer_from_store(cp, e);
+    std::vector<std::pair<KilnGateKey, KilnEntity>> to_bind;
     for (const auto& [cp, cr] : S->char_rules) {
-        if (cr.layer.present_mask == 0) continue;
+        if (cr.layer.present_mask == 0 || S->rules_bound.count(cp)) continue;
         const KilnGateKey k = key_of_words(cp.first, cp.second);
-        if (const KilnEntity live = entity_of(&k)) ensure_char_rules_bound(k, live);
+        if (const KilnEntity live = entity_of(&k)) to_bind.emplace_back(k, live);
     }
+    for (const auto& [k, live] : to_bind) ensure_char_rules_bound(k, live);
 }
 
 // ---- reads ----
@@ -1062,6 +1091,8 @@ KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWr
             below_p.size = sizeof below_p;
             if (S->be.rules_below_gate(S->be.user, e, &below_p) != KILN_OK)
                 return refuse(out, "gate:unmapped: kiln.rules is not here"), KILN_OK;
+            if (r->kind != Rule::Flag && (!std::isfinite(w->value.f) || w->value.f < 0.0 || !std::isfinite(static_cast<float>(w->value.f))))
+                return refuse(out, "gate:range: the rule value must be a finite non-negative float"), KILN_OK;
             const double below = rule_value_d(*r, below_p);
             const double asked = r->kind == Rule::Flag ? (w->value.i ? 1.0 : 0.0) : static_cast<double>(static_cast<float>(w->value.f));
             const CharPair cp{key->a, key->b};
@@ -1070,6 +1101,7 @@ KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWr
             const auto crit = S->char_rules.find(cp);
             const bool has_layer = crit != S->char_rules.end() && (crit->second.layer.present_mask & fbit) != 0;
             const bool has_saved = crit != S->char_rules.end() && (crit->second.saved_below_mask & fbit) != 0;
+            const bool has_once = crit != S->char_rules.end() && (crit->second.once_mask & fbit) != 0;
 
             auto clear_gate_field = [&](double* out_after) -> bool {
                 if (has_layer || has_saved) {
@@ -1117,7 +1149,9 @@ KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWr
                 out->after = r->kind == Rule::Flag ? vbool(below != 0.0) : vflt(below);
                 return KILN_OK;
             }
-            const bool from_hold = w->bind == KILN_GATE_BIND_HOLD;
+            // Keep hold_mask off whenever a Gate ONCE write already owns this field, so Rules.Apply changes beneath it
+            // cannot wipe the Gate ONCE layer while another mod holds a clamp on top.
+            const bool from_hold = w->bind == KILN_GATE_BIND_HOLD && !has_once;
             const double store_sb = from_hold ? below : (has_saved ? crit->second.saved_below[sf] : below);
             double after = asked;
             uint32_t status = KILN_RULES_GATE_OK;
@@ -1374,10 +1408,12 @@ bool start(const KilnGateInternalApi* gate, const KilnGateActionsInternalApi* ac
         S->rules.push_back(RuleField{i, KILN_RULES_FIELD_BUILD_REFUND, Rule::Refund, 0, "rules.buildRefund"});
     if (const uint32_t i = index_of("rules.digDamage"); i != UINT32_MAX)
         S->rules.push_back(RuleField{i, KILN_RULES_FIELD_DIG_DAMAGE, Rule::Dig, 0, "rules.digDamage"});
+    S->fields.assign(schema::kCharacterStateFields, schema::kCharacterStateFields + schema::kCharacterStateFieldCount);
+    for (const auto& r : S->rules) S->fields[r.index].flags |= KILN_GATE_FIELD_SAVE_HOLDS_ONLY;
     KilnGateKindDesc& d = S->desc;
     d.size = sizeof d, d.space = KILN_GATE_SPACE_INST;
     d.registry = KilnStr{schema::kCharacterStateRegistry, sizeof(schema::kCharacterStateRegistry) - 1};
-    d.fields = schema::kCharacterStateFields, d.field_count = schema::kCharacterStateFieldCount;
+    d.fields = S->fields.data(), d.field_count = static_cast<uint32_t>(S->fields.size());
     d.key_kind = schema::kCharacterStateKey, d.world_kind = KILN_WORLD_SERVER, d.side = schema::kCharacterStateSide;
     d.hold_point = KILN_GATE_POINT_PRE, d.user = S.get();
     d.resolve_key = &k_resolve, d.format_key = &k_format, d.key_alive = &k_alive, d.read = &k_read, d.read_json = &k_read_json;
