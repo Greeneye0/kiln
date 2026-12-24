@@ -434,6 +434,11 @@ impl CookTools {
         } else if crate::cookclips::helper().is_some() || self.source == Source::Shipped {
             cmd.env_remove("KILN_COOK_CLIPS");
         }
+        if let Some(v) = self.version() {
+            cmd.env("KILN_COOK_VERSION", v);
+        } else {
+            cmd.env_remove("KILN_COOK_VERSION");
+        }
         quiet(&mut cmd);
         cmd
     }

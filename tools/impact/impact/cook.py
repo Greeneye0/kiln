@@ -199,6 +199,8 @@ def run(path, g, update_manifest=False):
         "manifest": {"file": CP.named(man), "missing": missing, "mismatched": mismatched},
         "steps": steps,
     }
+    if v := CP.kiln_version():
+        report["kiln"] = v
     report = CP.private(report, p, CP.game_dir_of(g.kfc.path))  # it ships with a mod that ships its cooked files
     report_bytes = (json.dumps(report, indent=2) + "\n").encode()
     try:

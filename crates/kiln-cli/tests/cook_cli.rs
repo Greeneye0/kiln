@@ -253,3 +253,125 @@ fn kiln_cook_cooks_again_what_no_receipt_of_the_game_lists() {
     assert_eq!((code, out.trim()), (0, format!("{r}: up to date").as_str()));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// When a recipe's top tool has no steps of its own (empty steps, or every step belongs to a dispatched tool), a
+/// second plain `kiln cook` does nothing — even when the target game has `kiln/` and checks receipts. A changed file,
+/// option, tool, missing receipt or newer Kiln floor still cooks.
+#[test]
+fn kiln_cook_skips_second_cook_when_top_tool_has_no_steps() {
+    let root = std::env::temp_dir().join(format!("kiln-cook-nosteps-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    let mod_dir = root.join("mods/dispatched");
+    let mut c = Command::new("python3");
+    c.arg(repo().join("tools/modelcook/tests/fakegame.py")).arg(root.join("client")).args(["--side", "client", "--mod"]).arg(&mod_dir)
+        .arg("--kiln-out").arg(root.join("out"));
+    match scratch_env(&mut c, &root).output() {
+        Ok(o) if o.status.success() => {}
+        other => {
+            eprintln!("skipped: the made-up game could not be built: {other:?}");
+            let _ = std::fs::remove_dir_all(&root);
+            return;
+        }
+    }
+    let _ = std::fs::remove_file(mod_dir.join("CMakeLists.txt"));
+    std::fs::write(mod_dir.join("kiln.mod.json"), r#"{ "id": "dispatched", "name": "Dispatched", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll" }"#).unwrap();
+    std::fs::create_dir_all(root.join("client/kiln")).unwrap();
+    let recipe = mod_dir.join("assets/cook.json");
+    let r = recipe.display().to_string();
+
+    // 1. Top tool is animcook (0 own steps); its single step belongs to modelcook.
+    let base_doc = serde_json::from_str::<Value>(&std::fs::read_to_string(&recipe).unwrap()).unwrap();
+    let model_step = base_doc["steps"][0].clone();
+    let mut anim_top = json!({
+        "format": 1, "tool": "animcook", "out": "cooked",
+        "inputs": { "model": base_doc["inputs"]["model"] },
+        "steps": [ json!({ "tool": "modelcook", "op": "model", "gltf": model_step["gltf"], "base": "model", "guid": "@model", "mode": "override", "stem": "a" }) ]
+    });
+    std::fs::write(&recipe, serde_json::to_string_pretty(&anim_top).unwrap()).unwrap();
+
+    let (code, out, err) = run(&root, &[], &mod_dir);
+    assert_eq!(code, 0, "first cook failed: {out}{err}");
+    assert!(mod_dir.join("assets/cooked/cook-report.modelcook.json").is_file(), "{out}");
+    assert!(!mod_dir.join("assets/cooked/cook-report.json").exists(), "top tool has no own steps");
+
+    // Second plain kiln cook and --check must do nothing.
+    let (code, out, err) = run(&root, &["--check"], &mod_dir);
+    assert_eq!((code, out.trim()), (0, format!("{r}: up to date").as_str()), "{err}");
+    let (code, out, err) = run(&root, &["--json"], &mod_dir);
+    assert_eq!((code, json_of(&out)), (0, json!({ "ok": true, "recipes": [{ "recipe": r, "tool": "animcook", "ok": true, "cooked": false }] })), "{err}");
+
+    // Changed source file still cooks.
+    let sword_gltf = mod_dir.join("assets/src/sword.gltf");
+    let mut gltf_text = std::fs::read_to_string(&sword_gltf).unwrap();
+    gltf_text.push(' ');
+    std::fs::write(&sword_gltf, gltf_text).unwrap();
+    let (code, out, _) = run(&root, &["--check"], &mod_dir);
+    assert_eq!((code, out.trim()), (1, format!("{r}: cook needed").as_str()));
+    let (code, out, err) = run(&root, &["--json"], &mod_dir);
+    assert_eq!((code, json_of(&out)), (0, json!({ "ok": true, "recipes": [{ "recipe": r, "tool": "animcook", "ok": true, "cooked": true }] })), "{err}");
+    let (code, out, _) = run(&root, &["--json"], &mod_dir);
+    assert_eq!((code, json_of(&out)), (0, json!({ "ok": true, "recipes": [{ "recipe": r, "tool": "animcook", "ok": true, "cooked": false }] })));
+
+    // Changed option in the recipe still cooks.
+    anim_top["steps"][0]["globalScale"] = json!(1.0);
+    std::fs::write(&recipe, serde_json::to_string_pretty(&anim_top).unwrap()).unwrap();
+    let (code, out, _) = run(&root, &["--check"], &mod_dir);
+    assert_eq!((code, out.trim()), (1, format!("{r}: cook needed").as_str()));
+    let (code, out, err) = run(&root, &["--json"], &mod_dir);
+    assert_eq!((code, json_of(&out)), (0, json!({ "ok": true, "recipes": [{ "recipe": r, "tool": "animcook", "ok": true, "cooked": true }] })), "{err}");
+
+    // Missing receipt for the dispatched tool still cooks.
+    let receipts = root.join("client/kiln/state/cook-receipts");
+    std::fs::remove_dir_all(&receipts).unwrap();
+    let (code, out, _) = run(&root, &["--check"], &mod_dir);
+    assert_eq!((code, out.trim()), (1, format!("{r}: cook needed").as_str()));
+    let (code, out, err) = run(&root, &[], &mod_dir);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("no receipt of this game lists its files"), "{out}");
+    let (code, out, _) = run(&root, &["--json"], &mod_dir);
+    assert_eq!((code, json_of(&out)), (0, json!({ "ok": true, "recipes": [{ "recipe": r, "tool": "animcook", "ok": true, "cooked": false }] })));
+
+    // Changed Kiln (mod requires >=0.2.0-dev.33.28, receipt claims an older Kiln) still cooks once, then stays current.
+    std::fs::write(mod_dir.join("kiln.mod.json"), r#"{ "id": "dispatched", "name": "Dispatched", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "dependencies": { "kiln": ">=0.2.0-dev.33.28" } }"#).unwrap();
+    for entry in std::fs::read_dir(&receipts).unwrap().flatten() {
+        let mut rec: Value = serde_json::from_slice(&std::fs::read(entry.path()).unwrap()).unwrap();
+        rec["kiln"] = json!("0.2.0-dev.33.27");
+        std::fs::write(entry.path(), serde_json::to_string_pretty(&rec).unwrap()).unwrap();
+    }
+    let (code, out, _) = run(&root, &["--check"], &mod_dir);
+    assert_eq!((code, out.trim()), (1, format!("{r}: cook needed").as_str()));
+    let (code, out, err) = run(&root, &["--json"], &mod_dir);
+    assert_eq!((code, json_of(&out)), (0, json!({ "ok": true, "recipes": [{ "recipe": r, "tool": "animcook", "ok": true, "cooked": true }] })), "{err}");
+    let (code, out, _) = run(&root, &["--json"], &mod_dir);
+    assert_eq!((code, json_of(&out)), (0, json!({ "ok": true, "recipes": [{ "recipe": r, "tool": "animcook", "ok": true, "cooked": false }] })));
+
+    // Changed tool in the recipe (switching top tool from animcook to modelcook with animcook step) still cooks.
+    let model_top = json!({
+        "format": 1, "tool": "modelcook", "out": "cooked",
+        "steps": [ { "tool": "animcook", "op": "skeleton", "name": "g", "gltf": "src/golem.glb" } ]
+    });
+    std::fs::write(&recipe, serde_json::to_string_pretty(&model_top).unwrap()).unwrap();
+    let (code, out, _) = run(&root, &["--check"], &mod_dir);
+    assert_eq!((code, out.trim()), (1, format!("{r}: cook needed").as_str()));
+    let (code, out, err) = run(&root, &["--json"], &mod_dir);
+    assert_eq!((code, json_of(&out)), (0, json!({ "ok": true, "recipes": [{ "recipe": r, "tool": "modelcook", "ok": true, "cooked": true }] })), "{err}");
+    let (code, out, _) = run(&root, &["--json"], &mod_dir);
+    assert_eq!((code, json_of(&out)), (0, json!({ "ok": true, "recipes": [{ "recipe": r, "tool": "modelcook", "ok": true, "cooked": false }] })));
+
+    // 2. Empty recipe (no steps for any tool): neither first nor second plain cook runs a cook.
+    let empty = root.join("mods/empty");
+    std::fs::create_dir_all(empty.join("assets")).unwrap();
+    std::fs::write(empty.join("kiln.mod.json"), r#"{ "id": "empty", "name": "Empty", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll" }"#).unwrap();
+    let empty_recipe = empty.join("assets/cook.json");
+    let er = empty_recipe.display().to_string();
+    std::fs::write(&empty_recipe, r#"{ "format": 1, "tool": "modelcook", "out": "cooked", "steps": [] }"#).unwrap();
+    for _ in 0..2 {
+        let (code, out, err) = run(&root, &["--check"], &empty);
+        assert_eq!((code, out.trim()), (0, format!("{er}: up to date").as_str()), "{err}");
+        let (code, out, err) = run(&root, &["--json"], &empty);
+        assert_eq!((code, json_of(&out)), (0, json!({ "ok": true, "recipes": [{ "recipe": er, "tool": "modelcook", "ok": true, "cooked": false }] })), "{err}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

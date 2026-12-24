@@ -856,6 +856,8 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
         "manifest": {"file": c.rel_recipe(c.manifest), "missing": missing, "mismatched": mismatched, "stale": stale},
         "steps": step_reports,
     }
+    if v := CP.kiln_version():
+        report["kiln"] = v
     report = CP.private(report, p, game.dir if game else None)  # it ships with a mod that ships its cooked files
     report_bytes = (json.dumps(report, indent=2) + "\n").encode()
     try:

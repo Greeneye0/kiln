@@ -351,6 +351,12 @@ def game_dir_of(kfc_path):
     return Path(kfc_path).parent if kfc_path else None
 
 
+def kiln_version():
+    """The Kiln whose cook tools are running (KILN_COOK_VERSION, crates/kiln-manage/src/cooktools.rs), or None."""
+    v = os.environ.get("KILN_COOK_VERSION", "").strip()
+    return v or None
+
+
 def receipt(game, recipe_path, tool, written):
     """Records what one cook wrote into the mod's assets/cooked, in the game's kiln/state/cook-receipts (one file per mod folder, recipe
     and tool, replaced by that recipe's next cook): each file by its path below the mod's assets folder (as assets.json names it) and
@@ -381,4 +387,6 @@ def receipt(game, recipe_path, tool, written):
             raise Refused(f"{d} is a link: the cook's receipt is not written through one")
     doc = {"format": 1, "tool": tool, "mod": str(mod), "recipe": recipe, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
            "files": dict(sorted(files.items()))}
+    if v := kiln_version():
+        doc["kiln"] = v
     return write(folder / f"{key}.json", (json.dumps(doc, indent=1) + "\n").encode())

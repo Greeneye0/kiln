@@ -908,6 +908,8 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
             report["warnings"] = [warning]
     if left_over:
         report["warnings"] = report.get("warnings", []) + left_over
+    if v := CP.kiln_version():
+        report["kiln"] = v
     report = CP.private(report, p, CP.game_dir_of(getattr(k, "path", None)))  # it ships with a mod that ships its cooked files
     report_bytes = (json.dumps(report, indent=2) + "\n").encode()
     _checked(report_file, CP.write, report_bytes)
