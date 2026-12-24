@@ -99,7 +99,7 @@ public sealed unsafe class StartProgressTests : ModsFixture
     public void Blocks_folder_without_top_level_json_advances_straight_to_game_while_json_enters_content()
     {
         InstallLibSet();
-        var modDir = Path.Combine(ModsDir, "sample-a");
+        var modDir = Path.Combine(ModsDir, "sample-lib");
         var blocksDir = Path.Combine(modDir, "blocks");
         Directory.CreateDirectory(blocksDir);
         File.WriteAllText(Path.Combine(blocksDir, "README.txt"), "not a block json");
@@ -125,7 +125,7 @@ public sealed unsafe class StartProgressTests : ModsFixture
                 mods.LoadAll();
             }
             Assert.Equal("content", Calls[^1].Id);
-            Assert.Contains("sample-a", Calls[^1].Detail, StringComparison.Ordinal);
+            Assert.Contains("sample-lib", Calls[^1].Detail, StringComparison.Ordinal);
         }
         finally
         {
