@@ -1083,8 +1083,8 @@
   },
   "keyspage": {
     "title": "Tastenbelegung",
-    "search": "Mods und Bezeichnungen suchen",
-    "no_match": "Keine Mod passt zur Suche.",
+    "search": "Mods und Aktionen suchen",
+    "no_match": "Keine Mod oder Aktion passt zur Suche.",
     "caption": "Aktionsbelegungen",
     "kiln": "Kiln",
     "menu": "Kiln-Menü öffnen",

@@ -1083,8 +1083,8 @@
   },
   "keyspage": {
     "title": "Asignación de teclas",
-    "search": "Buscar mods y etiquetas",
-    "no_match": "Ningún mod coincide con la búsqueda.",
+    "search": "Buscar mods y acciones",
+    "no_match": "Ningún mod ni acción coincide con la búsqueda.",
     "caption": "Asignaciones de acciones",
     "kiln": "Kiln",
     "menu": "Abrir el menú de Kiln",

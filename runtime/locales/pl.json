@@ -1182,8 +1182,8 @@
   },
   "keyspage": {
     "title": "Funkcje przycisków",
-    "search": "Szukaj modów i etykiet",
-    "no_match": "Żaden mod nie pasuje do wyszukiwania.",
+    "search": "Szukaj modów i akcji",
+    "no_match": "Żaden mod ani akcja nie pasuje do wyszukiwania.",
     "only_conflicts": "Tylko konflikty",
     "only_changed": "Tylko zmienione",
     "only_conflicts_short": "Konflikty",
