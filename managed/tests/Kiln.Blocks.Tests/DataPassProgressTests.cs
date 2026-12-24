@@ -13,6 +13,7 @@ public sealed unsafe class DataPassProgressTests : IDisposable
 {
     private readonly List<string> _dirs = [];
     private readonly IModsBackend? _previous = ModsBackend.Current;
+    private readonly bool _previousModsLoaded = Lifecycle.ModsLoaded;
     private static readonly List<(string Id, string Label, string Detail, ulong Done, ulong Total)> Calls = [];
     private StartProgress.Table* _table;
     private static readonly Func<ModEntry, ulong> Real = BlocksStartup.Counter;
@@ -32,6 +33,7 @@ public sealed unsafe class DataPassProgressTests : IDisposable
         ModFolders.DirectoryExists = RealFolders;
         BlocksStartup.ResetStartForTests();
         ModsBackend.Current = _previous;
+        Lifecycle.ModsLoaded = _previousModsLoaded;
         StartProgress.Use(0);
         if (_table != null) NativeMemory.Free(_table);
         foreach (var d in _dirs)
@@ -259,6 +261,25 @@ public sealed unsafe class DataPassProgressTests : IDisposable
         Assert.Equal("game", _running);
         Assert.True(_ready);
         Assert.Equal(2UL, Calls.Last(x => x.Id == "content").Done);  // a's and c's block, inside the recorded content
+    }
+
+    [Fact]
+    public void Client_main_menu_tick_reaches_ready_immediately_when_menu_is_drawn()
+    {
+        const ulong menuStepBase = 1UL << 40;
+        var menuStep = menuStepBase + 2;
+        Assert.NotEqual(3UL, menuStep % 10);  // must NOT wait for step % 10 == 3
+        FakeCore(marked: true);  // main menu already drew (KILN_PROGRESS_MARK_MENU)
+        var id = Uid("menu-ready");
+        // Mod with only a native-only resourcePatches.json in blocks/ (0 Kiln.Blocks entries)
+        ModsBackend.Current = new ListedMods(Mod(id, ("resourcePatches.json", """{ "format": 1, "resourcePatches": [] }""")));
+        StartProgress.Step("content", "", $"the blocks of {id}");
+        Lifecycle.ModsLoaded = true;
+
+        BlocksStartup.TickForTests(menuStep);
+
+        Assert.Equal("game", _running);
+        Assert.True(_ready);
     }
 
     private sealed class ListedMods(params ModEntry[] entries) : IModsBackend

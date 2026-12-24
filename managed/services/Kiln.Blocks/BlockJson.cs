@@ -663,7 +663,9 @@ internal static class BlocksStartup
 
     private static void OnTick(ulong step)
     {
-        if (step % 10 != 3) return;
+        // Run the initial data pass immediately once Mods.LoadAll finishes instead of waiting up to 10 steps for
+        // `step % 10 == 3`, so a client reaches "ready" right when the main menu draws. Steady-state ticks keep % 10 == 3.
+        if (step % 10 != 3 && (_finished || !Lifecycle.ModsLoaded)) return;
         ToolFamilyRegistry.Retry();
         // from the service's own tick, so that the subscription is the service's: a mod's would end with the mod
         _reloads ??= Events.On<ModReloadedEvent>(Reloaded);
@@ -739,7 +741,18 @@ internal static class BlocksStartup
     /// then, the rest at the data pass, after its code defined what they name).</param>
     internal static void CompileLoaded(string? except = null)
     {
-        if (!Mods.All.Any(m => Due(m) && m.Id != except)) return;
+        if (!Mods.All.Any(m => Due(m) && m.Id != except))
+        {
+            // Mods.LoadAll may have entered step "content" for a mod that is no longer due by the first pass
+            // (e.g. retired or unloaded before the first tick): still finish "content" -> "game" once.
+            if (except == null && !_finished && Lifecycle.ModsLoaded && !Mods.All.Any(Due))
+            {
+                _finished = true;
+                if (StartProgress.Step("content", "", "", _done, _total == 0 ? 0 : Math.Max(_total, _done)) == StartProgress.Ok)
+                    StartProgress.Step("game", StartProgress.GameLabel(BlocksBridge.IsClient));
+            }
+            return;
+        }
         if (!_counted)
         {
             _counted = true;
@@ -801,6 +814,9 @@ internal static class BlocksStartup
         {
         }
     }
+
+    /// <summary>A test drives the service tick directly.</summary>
+    internal static void TickForTests(ulong step) => OnTick(step);
 
     /// <summary>A test starts the process's start again.</summary>
     internal static void ResetStartForTests() => (_counted, _finished, _done, _total) = (false, false, 0, 0);
