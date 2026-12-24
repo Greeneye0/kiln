@@ -827,9 +827,7 @@ def check(root, db):
             if m is not None:
                 res.errors.append(f"{name}: a function registry has no regmap rows (regmap/common/{name}.json): its symbols live in sigdb/symbols/")
             continue
-        if not reg.rows and (reg.doc.get("entry") or {}).get("texts"):  # texts-only registry (lore): entries declared in regmap.cpp, no regmap/common rows
-            if m is not None:
-                res.errors.append(f"{name}: a texts-only registry has no regmap rows (regmap/common/{name}.json): its entries are declared in regmap.cpp")
+        if m is None and not reg.rows:  # lore: texts alone, no field to map; registry/regmap.cpp declares its entries' source
             continue
         if m is None:
             res.errors.append(f"{name}: no regmap/common/{name}.json")
@@ -1313,8 +1311,8 @@ def main(argv=None):
             if not a.exe or not a.side:
                 print("regmap_check: --record needs --exe and --side", file=sys.stderr)
                 return 2
-            prev = json.loads(Path(a.previous).read_text(encoding="utf-8")) if a.previous else previous_record(root, a.side, a.game_build)
-            entries = json.loads(Path(a.entries).read_text(encoding="utf-8")) if a.entries else None
+            prev = json.loads(Path(a.previous).read_text()) if a.previous else previous_record(root, a.side, a.game_build)
+            entries = json.loads(Path(a.entries).read_text()) if a.entries else None
             if entries is None:
                 print("regmap_check: no --entries: the previous record's aliases are carried as they are", file=sys.stderr)
             prev_table = load_id_table(Path(a.ids_in)) if a.ids_in else None
