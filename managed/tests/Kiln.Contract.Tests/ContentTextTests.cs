@@ -442,6 +442,49 @@ public sealed unsafe class ContentTextTests : FakeTableTest
     }
 
     [Fact]
+    public void Lore_texts_over_the_servers_limit_stay_behind_and_take_nothing_with_them()
+    {
+        var layers = new JsonArray
+        {
+            new JsonArray("mod-a", "game:ice", "name", new JsonObject { ["en"] = "Ice" }),
+            new JsonArray("mod-a", "perks", "game:perk_x", "name", new JsonObject { ["en"] = "Sharp" }),
+            new JsonArray("mod-a", "lore", "game:lore_1a2b3c4d", "description", new JsonObject { ["en"] = new string('B', 20_000) }),
+        };
+        var mods = new HashSet<string> { "mod-a" };
+        const string document = """{"format":1,"@definitions":[]}""";
+        var all = GameItemTextSync.MergeInRoom(document, layers, mods, 1 << 20, out var tooBig);
+        Assert.Contains("gameLoreTexts", all);
+        Assert.Equal(0, tooBig);
+        var fits = GameItemTextSync.MergeInRoom(document, layers, mods, 16 << 10, out tooBig);
+        Assert.DoesNotContain("gameLoreTexts", fits);
+        Assert.Contains("gameItemTexts", fits);
+        Assert.Contains("gameEntryTexts", fits);
+        Assert.Equal(System.Text.Encoding.UTF8.GetByteCount(all), tooBig);
+        // too big without them as well: left whole, BuildExport says so with the size
+        Assert.Equal(all, GameItemTextSync.MergeInRoom(document, layers, mods, 16, out tooBig));
+        Assert.Equal(0, tooBig);
+    }
+
+    [Fact]
+    public void A_later_lore_text_for_every_language_replaces_the_earlier_ones()
+    {
+        var layers = new JsonArray
+        {
+            new JsonArray("mod-a", "lore", "game:lore_1a2b3c4d", "name", new JsonObject { ["en"] = "First", ["de"] = "Erster" }),
+            new JsonArray("mod-b", "lore", "game:lore_1a2b3c4d", "name", new JsonObject { ["*"] = "For All" }),
+            new JsonArray("mod-a", "game:ice", "name", new JsonObject { ["en"] = "Ice" }),
+            new JsonArray("mod-b", "game:ice", "name", new JsonObject { ["*"] = "Any" }),
+        };
+        var packed = GameItemTextSync.Merge("""{"format":1,"@definitions":[]}""", layers, new HashSet<string> { "mod-a", "mod-b" });
+        var records = JsonNode.Parse(packed)!["@definitions"]!.AsArray();
+        var lore = Assert.Single(records, r => r!["gameLoreTexts"] is not null)!["gameLoreTexts"]!.AsArray();
+        Assert.Equal("""{"*":"For All"}""", Assert.Single(lore)![2]!.ToJsonString());
+        // an item's name keeps its rule of 33.3: language by language
+        var items = Assert.Single(records, r => r!["gameItemTexts"] is not null)!["gameItemTexts"]!.AsArray();
+        Assert.Equal("Ice", Assert.Single(items)![2]!["en"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void Kilns_own_text_answers_by_language_and_comes_before_the_games()
     {
         Own.Clear();

@@ -56,13 +56,32 @@ internal static unsafe class GameItemTextSync
         return rc == ContentNative.Ok && len < (nuint)large.Length ? Encoding.UTF8.GetString(large, 0, (int)len) : null;
     }
 
-    internal static string WithDefinitions(string json, IReadOnlySet<string> eligible)
+    internal static string WithDefinitions(string json, IReadOnlySet<string> eligible, long maxBytes, out long loreTooBig)
     {
+        loreTooBig = 0;
         var table = Content.T;
         if (eligible.Count == 0 || !ContentNative.HasGameExport(table)) return json;
         var raw = ContentNative.ReadText(table->ExportGameTexts);
         if (raw.Length <= 2 || JsonNode.Parse(raw) is not JsonArray layers) return json;
-        return Merge(json, layers, eligible);
+        return MergeInRoom(json, layers, eligible, maxBytes, out loreTooBig);
+    }
+
+    // A state over maxContentKiB is not sent at all (ContentSync.BuildExport). Rewritten lore notes can be long, in many languages:
+    // where they alone take the state over the limit they stay behind, and everything else still reaches the players.
+    // loreTooBig: the bytes the state has with them, 0 when nothing was left out.
+    internal static string MergeInRoom(string json, JsonArray layers, IReadOnlySet<string> eligible, long maxBytes, out long loreTooBig)
+    {
+        loreTooBig = 0;
+        var all = Merge(json, layers, eligible);
+        var bytes = Encoding.UTF8.GetByteCount(all);
+        if (bytes <= maxBytes) return all;
+        var others = new JsonArray([.. layers.Where(r => r is not JsonArray { Count: 5 } row || row[1]!.GetValue<string>() != "lore")
+            .Select(r => r?.DeepClone())]);
+        if (others.Count == layers.Count) return all;
+        var without = Merge(json, others, eligible);
+        if (Encoding.UTF8.GetByteCount(without) > maxBytes) return all;
+        loreTooBig = bytes;
+        return without;
     }
 
     // The native stage supplies only server-side declarations, in compose order. Apply the same
@@ -77,6 +96,8 @@ internal static unsafe class GameItemTextSync
             if (registry is not ("items" or "perks" or "buffs" or "lore")) continue;
             var key = (registry, row[^3]!.GetValue<string>(), row[^2]!.GetValue<string>());
             if (!cells.TryGetValue(key, out var languages)) cells[key] = languages = new();
+            // a lore text for every language replaces the ones an earlier mod gave (newcontent.cpp rebuild_lore_texts)
+            if (registry == "lore" && row[^1]!.AsObject().ContainsKey("*")) languages.Clear();
             foreach (var (lang, text) in row[^1]!.AsObject()) languages[lang] = text?.DeepClone();
         }
         if (cells.Count == 0 || JsonNode.Parse(json) is not JsonObject doc) return json;
