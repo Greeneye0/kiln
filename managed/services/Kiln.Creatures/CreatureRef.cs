@@ -9,7 +9,7 @@ namespace Kiln;
 /// getters read what the entity has now. Tick thread. A handle on an entity that despawned reads as missing
 /// (<see cref="Exists"/> false) and its setters throw <see cref="KeyNotFoundException"/>.
 /// </summary>
-public readonly unsafe struct CreatureRef
+public readonly unsafe partial struct CreatureRef
 {
     private readonly Creatures.OwnerKey _owner;
 
@@ -448,7 +448,8 @@ public readonly unsafe struct CreatureRef
     }
 
     /// <summary>Drops everything the calling mod changed on this creature (values, AI overrides, its attack override, AI
-    /// switch and held target, its <see cref="LootAccess.Level"/>, <see cref="LootAccess.Node"/> and <see cref="LootAccess.Tier"/>).
+    /// switch and held target, its circle order, its <see cref="LootAccess.Level"/>, <see cref="LootAccess.Node"/> and
+    /// <see cref="LootAccess.Tier"/>).
     /// Returns how many values and AI overrides were dropped. Posts
     /// <see cref="CreatureChangedEvent"/> (<c>Reset</c>) when it dropped anything of the mod's (a value, an AI override,
     /// a held target, an attack override, a readiness hold, the mod's AI switch) or the AI came back on; nothing for a
@@ -472,13 +473,15 @@ public readonly unsafe struct CreatureRef
         t->AiSwitch(o.Native, Entity.Value, 1);
         if (switchRead && t->AiSwitchGet(Entity.Value, &aiAfter) != CreaturesNative.Ok) aiAfter = aiBefore;
         t->TargetPrefer(o.Native, Entity.Value, 0, 0);
+        var circle = CircleNative.T;
+        var circled = circle != null && circle->Stop(o.Native, Entity.Value) == CreaturesNative.Ok;
         var loot = (uint)DeathLoot.Drop(o.Native, Entity);  // Loot.Level and Loot.Node (managed layers)
         loot += (uint)CreatureModelLayers.Drop(o.Native, Entity);  // Model (managed layer)
         // native drops the target, attack, readiness and switch holds without a count: the managed record has them
         var held = Creatures.DropHolds(o, Entity) != 0 && switchRc != CreaturesNative.NotFound;
         // an event only for a change: values or AI overrides dropped, a hold of the mod's dropped, or the AI back on
         // (nothing for a creature that is gone, or one the mod had not changed)
-        if (a + b + loot > 0 || held || (switchRead && aiBefore == 0 && aiAfter != 0)) Creatures.Changed(Entity, "Reset");
+        if (a + b + loot > 0 || held || circled || (switchRead && aiBefore == 0 && aiAfter != 0)) Creatures.Changed(Entity, "Reset");
         return (int)(a + b + loot);
     }
 

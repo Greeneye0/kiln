@@ -343,6 +343,14 @@ KilnResult KILN_CALL villager_brain_api(KilnOwner owner, KilnEntity e, uint32_t 
 KilnResult KILN_CALL villager_brains_status_api(KilnVillagerBrainsStatus* out);
 KilnResult KILN_CALL villager_return_to_post_api(KilnOwner owner, KilnEntity e, const KilnVec3* post);
 
+// ---------------------------------------------------------------------------------------------- circling.cpp ----
+// Circle orders (since 1.0; kiln_creatures.h "circle orders"): the game's own Circling values, written in Pre.
+void circling_pre();  // also without a server world: the orders of a stopped world go
+void circling_release_owner(KilnOwner owner);
+KilnResult KILN_CALL circle_set_api(KilnOwner owner, KilnEntity e, const KilnCreatureCircleOrder* order, KilnStr* out_reason);
+KilnResult KILN_CALL circle_stop_api(KilnOwner owner, KilnEntity e);
+KilnResult KILN_CALL circle_get_api(KilnEntity e, KilnCreatureCircleState* out);
+
 // ---------------------------------------------------------------------------------------------- anim_state.cpp ----
 // Per-owner animation state holds applied in an After stage on locomotion_animation (ServerAnimationGraphInput).
 void anim_state_init(const KilnApi* api);

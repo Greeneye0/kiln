@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// kiln.creatures' table up to where in its clip a creature is: the rows of 1.0 that this release doesn't have keep their
-// places (rows_1_0.h) and answer KILN_ERR_UNAVAILABLE with their outs cleared, and every offset is 1.0's.
+// kiln.creatures' table: the rows of 1.0 that this release doesn't have keep their places (rows_1_0.h)
+// and answer KILN_ERR_UNAVAILABLE with their outs cleared, and every offset is 1.0's.
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -86,18 +86,11 @@ int main() {
     CHECK(kcr::rules_job_handlers_later(&info, 1, &count) == KILN_ERR_UNAVAILABLE && count == 0);
     CHECK(kcr::rules_job_handlers_later(nullptr, 0, nullptr) == KILN_ERR_UNAVAILABLE);
 
-    // the noises and circle orders: nothing is made or ordered, and every out is cleared
+    // the noises: nothing is made, and every out is cleared
     KilnCreatureNoiseRequest noise{};
     noise.size = sizeof noise;
     CHECK(kcr::make_noise_later(&noise) == KILN_ERR_UNAVAILABLE && kcr::make_noise_later(nullptr) == KILN_ERR_UNAVAILABLE);
     CHECK(cleared<KilnCreatureLastNoise>([](KilnCreatureLastNoise* out) { return kcr::last_noise_later(7, out); }));
-    KilnCreatureCircleOrder order{};
-    order.size = sizeof order;
-    KilnStr reason{"left", 4};
-    CHECK(kcr::circle_set_later(1, 7, &order, &reason) == KILN_ERR_UNAVAILABLE && !reason.ptr && !reason.len);
-    CHECK(kcr::circle_set_later(1, 7, nullptr, nullptr) == KILN_ERR_UNAVAILABLE);
-    CHECK(kcr::circle_stop_later(1, 7) == KILN_ERR_UNAVAILABLE);
-    CHECK(cleared<KilnCreatureCircleState>([](KilnCreatureCircleState* out) { return kcr::circle_get_later(7, out); }));
 
     std::printf("rows_1_0: %d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

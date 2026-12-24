@@ -1065,6 +1065,7 @@ uint32_t release_owner_now(KilnOwner owner) {
     brains_release_owner(owner);
     anim_state_release_owner(owner);
     hit_shapes_release_owner(owner);
+    circling_release_owner(owner);
     if (n) KC_I("owner %llu released: %u change(s) reverted", static_cast<unsigned long long>(owner), n);
     return n;
 }
