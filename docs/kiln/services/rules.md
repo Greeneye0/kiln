@@ -135,7 +135,9 @@ sets, native mods' per-owner layers, then the Gate's `playerState.rules.*` per-f
 and installed native hooks then hold the composed result, so `Rules.Of(player)`, `Gate.Read`, native `kiln.rules->get`,
 server hooks, `PlayerRulesChangedEvent`, `Creative.Effects` (`OtherOwners`), and the `kiln:rules` channel to joined
 players all see the same effective rules. Removing any one mod takes away only its own contribution while other mods'
-rules stay. Persistent Gate holds on `playerState.rules.*` are saved with the world by character and re-arm when that
+rules stay. A one-off `Gate.Write` of a rule's default (`false` or `1.0`) when the layers below are also at default
+clears the Gate's override layer instead of pinning the default, so later `Rules.Apply` sets shine through whether or
+not a Gate hold comes and goes afterwards. Persistent Gate holds on `playerState.rules.*` are saved with the world by character and re-arm when that
 character joins after a restart; session-only holds (`KILN_GATE_SESSION`), one-off `Gate.Write` changes, and
 `Rules.Apply` sets stay session-only.
 

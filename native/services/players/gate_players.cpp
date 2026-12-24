@@ -1162,29 +1162,39 @@ KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWr
                 return true;
             };
 
+            auto default_value = [&]() -> double { return r->kind == Rule::Flag ? 0.0 : 1.0; };
             if (w->bind == KILN_GATE_BIND_REVERT) {
-                if (w->flags & KILN_GATE_BIND_F_CLEAR_LAYER) {
+                if ((w->flags & KILN_GATE_BIND_F_CLEAR_LAYER) || !has_once) {
+                    if (!has_layer && !has_saved && !(w->flags & KILN_GATE_BIND_F_CLEAR_LAYER)) {
+                        if (rule_same(*r, asked, below)) {
+                            out->after = r->kind == Rule::Flag ? vbool(below != 0.0) : vflt(below);
+                            out->flags |= KILN_GATE_RESULT_INTERNAL_CLEARED;
+                            return KILN_OK;
+                        }
+                        return refuse(out, "gate:drifted: another layer holds this rule"), KILN_OK;
+                    }
                     double after = below;
                     if (!clear_gate_field(&after)) return refuse(out, "gate:refused: kiln.rules took no rules for this player"), KILN_OK;
                     out->after = r->kind == Rule::Flag ? vbool(after != 0.0) : vflt(after);
+                    out->flags |= KILN_GATE_RESULT_INTERNAL_CLEARED;
                     return KILN_OK;
                 }
-                if (!has_layer && !has_saved) {
-                    if (rule_same(*r, asked, below)) {
-                        out->after = r->kind == Rule::Flag ? vbool(below != 0.0) : vflt(below);
-                        return KILN_OK;
-                    }
-                    return refuse(out, "gate:drifted: another layer holds this rule"), KILN_OK;
+                if (rule_same(*r, asked, below) && rule_same(*r, asked, default_value())) {
+                    double after = below;
+                    if (!clear_gate_field(&after)) return refuse(out, "gate:refused: kiln.rules took no rules for this player"), KILN_OK;
+                    out->after = r->kind == Rule::Flag ? vbool(after != 0.0) : vflt(after);
+                    out->flags |= KILN_GATE_RESULT_INTERNAL_CLEARED;
+                    return KILN_OK;
                 }
-                // Reverting to an earlier surviving Gate ONCE row (no CLEAR_LAYER): fall through and write `asked`
-                // with once_mask set so a matching Rules.Apply value beneath cannot wipe the surviving ONCE row.
+                // Reverting to a surviving active Gate ONCE row (has_once == true, no CLEAR_LAYER): fall through and
+                // write `asked` with once_mask set so a matching Rules.Apply value beneath cannot wipe the ONCE row.
             }
-            auto default_value = [&]() -> double { return r->kind == Rule::Flag ? 0.0 : 1.0; };
             const bool is_pin_hold = w->bind == KILN_GATE_BIND_HOLD && w->hold_kind == KILN_GATE_PIN;
             if (w->bind == KILN_GATE_BIND_ONCE && rule_same(*r, asked, below) && rule_same(*r, asked, default_value())) {
                 double after = below;
                 if (!clear_gate_field(&after)) return refuse(out, "gate:refused: kiln.rules took no rules for this player"), KILN_OK;
                 out->after = r->kind == Rule::Flag ? vbool(after != 0.0) : vflt(after);
+                out->flags |= KILN_GATE_RESULT_INTERNAL_CLEARED;
                 return KILN_OK;
             }
             if (w->bind == KILN_GATE_BIND_HOLD && !is_pin_hold && !has_once && rule_same(*r, asked, below)) {

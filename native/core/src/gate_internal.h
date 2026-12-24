@@ -93,6 +93,11 @@ enum {
                                          then the whole list, as read_json gives it, not list ops */
 };
 
+/* Internal-only KilnGateResult.flags bit returned by a KILN_GATE_FIELD_LIVE_REVERT binder's write() when a
+ * BIND_ONCE or BIND_REVERT write cleared the binder's Gate override layer. Consumed by Gate core and never copied
+ * to public ticket results. */
+#define KILN_GATE_RESULT_INTERNAL_CLEARED (1u << 30)
+
 /* KilnGateKindDesc.key_alive answers */
 enum { KILN_GATE_KEY_GONE = 0, KILN_GATE_KEY_ALIVE = 1, KILN_GATE_KEY_AWAY = 2 };
 
