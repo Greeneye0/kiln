@@ -529,7 +529,9 @@ internal sealed class EmfWindowView
     private readonly Dictionary<string, int> _seenRowKeys = [];
     private bool _toCard;  // Right on a list row this frame: the card's first control in view takes the focus
     private bool _toLast;  // Up on a foot button: the last list row takes the focus when it is drawn
-    private bool _wasOnLast, _wasOnFoot;  // last frame: the focus was on the last row, on a foot button
+    private int _toRow = -1;  // Left out of the card: this list row takes the focus when it is drawn
+    private bool _wasOnLast, _wasOnFoot, _wasOnEdge;  // last frame: the focus was on the last row, a foot button, the card's left edge
+    private bool _pushedLeft;  // the left stick went to the left this frame
     private int _tiltWas;  // the left stick's direction last frame (KeysModel.StickTilt)
     private readonly EmfWindowBoard _board = new();
     private bool _pressedA;  // the controller's A went down this frame
@@ -696,7 +698,8 @@ internal sealed class EmfWindowView
             _selectedRowKey = null;
             _list.Selected = -1;
             _list.ScrollToTop();
-            _toCard = _toLast = _wasOnLast = _wasOnFoot = false;
+            _toCard = _toLast = _wasOnLast = _wasOnFoot = _wasOnEdge = false;
+            _toRow = -1;
             _detailReset = true;
             _laidOut = null;
         }
@@ -749,13 +752,18 @@ internal sealed class EmfWindowView
         var twoPanes = window.Detail.Count > 0;
         var (book, info) = twoPanes ? k.Split(body) : (body, default);
 
+        // the card first when the focus goes from it to the list (DrawList says why)
+        if (_toRow >= 0) _toRow = twoPanes ? RowFor(_listRows, _toRow) : -1;  // the list may have changed since
+        var cardFirst = _toRow >= 0;
+        if (cardFirst) DrawInfo();
         k.At(book.X, book.Y);
         if (ui.BeginGamePanel("##kemf.book", UiPanelStyle.Book, book.Width / k.Scale, book.Height / k.Scale))
         {
             try { DrawList(ui, k, book, window, service); }
             finally { ui.EndGamePanel(); }
         }
-        if (twoPanes)
+        if (twoPanes && !cardFirst) DrawInfo();
+        void DrawInfo()
         {
             k.At(info.X, info.Y);
             if (ui.BeginGamePanel("##kemf.info", UiPanelStyle.Framed, info.Width / k.Scale, info.Height / k.Scale))
@@ -828,9 +836,35 @@ internal sealed class EmfWindowView
             for (var i = 0; i < PadInput.Controllers && tilt == 0; i++)
                 if (PadInput.Read(i) is { Connected: true } st) tilt = KeysModel.StickTilt(st.LeftStick);
         var pushed = tilt > 0 && _tiltWas <= 0;
+        _pushedLeft = tilt < 0 && _tiltWas >= 0;
         _tiltWas = tilt;
         if (!_list.Focused || !HasCardStop(window)) return;
         _toCard = ui.KeyPressed(UiKey.GamepadDpadRight, claim: true) | ui.KeyPressed(UiKey.Right, claim: true) | pushed;
+    }
+
+    /// <summary>The list row that Left out of the card goes to: <paramref name="at"/>, the one the focus was on last, else the
+    /// first that takes the focus; -1 without one.</summary>
+    internal static int RowFor(IReadOnlyList<EmfWindowRow> rows, int at)
+    {
+        static bool Takes(EmfWindowRow r) => r.Type is not (EmfWindowRow.Heading or EmfWindowRow.Separator);
+        if (at >= 0 && at < rows.Count && Takes(rows[at])) return at;
+        for (var i = 0; i < rows.Count; i++) if (Takes(rows[i])) return i;
+        return -1;
+    }
+
+    // Left on a control at the card's left edge goes back to the list. From one further in it stays Dear ImGui's: to the control
+    // beside it. Like Right, Dear ImGui alone finds a row only when one is level with the control.
+    private void LeftToList(UiDraw ui, bool onEdge)
+    {
+        var held = onEdge && _wasOnEdge;
+        var pressed = PressedOn(ui, onEdge, ref _wasOnEdge, UiKey.GamepadDpadLeft, UiKey.Left);
+        if (!pressed && !(held && _pushedLeft)) return;
+        var to = RowFor(_listRows, _list.Selected);
+        if (to < 0) return;
+        _toRow = to;  // the next frame draws the row, in view by then
+        _list.Selected = to;
+        _focusKey = _listRows[to].Key.Length > 0 ? _listRows[to].Key : null;
+        _list.Reveal();
     }
 
     /// <summary>The last list row that takes the focus, -1 without one.</summary>
@@ -914,9 +948,10 @@ internal sealed class EmfWindowView
                         Badge = r.Badge.Length > 0 ? r.Badge : null, Icon = Picture(service, r), SmallIcon = !_pictures,
                     };
                     var off = r.Disabled || !r.Clickable;
-                    if (_toLast && i == last)
+                    if ((_toLast && i == last) || _toRow == i)
                     {
                         _toLast = false;
+                        _toRow = -1;
                         ui.FocusKeyboardHere();
                     }
                     if (ui.ListRow("##kemf.row" + i, row, new UiWidgetOptions { Selected = r.Selected, Disabled = off }))
@@ -992,6 +1027,7 @@ internal sealed class EmfWindowView
     private void DrawDetail(UiDraw ui, UiKit k, UiRect info, EmfWindowModel window, IEmfWindowService service)
     {
         var rows = window.Detail;
+        var onEdge = false;  // the focus is on a control at the card's left edge, and not typing in it
         float x0 = info.X + k.U(35), x1 = info.X + info.Width - k.U(35);
         var bottom = k.InspectorFootBottom(info);
         var gap = k.U(10);
@@ -1186,6 +1222,7 @@ internal sealed class EmfWindowView
                 if (hasWidget)
                 {
                     if (IsStop(r)) cardFocus |= ui.LastWidget.Focused;
+                    if (IsStop(r) && x <= bx0 + 1) onEdge |= ui.LastWidget is { Focused: true, Active: false };
                     if (r.Tooltip.Length > 0) ui.InfoTip(r.Tooltip);
                 }
                 lineH = beside ? Math.Max(lineH, h) : h;
@@ -1223,8 +1260,10 @@ internal sealed class EmfWindowView
             if (ui.ActionButton(ButtonId(b.Text, b.Key, Occurrence(b.Key), "##kemf.pin" + i), i == 0 ? UiButtonKind.Primary : UiButtonKind.Secondary,
                     new UiWidgetOptions { Disabled = b.Disabled, Selected = b.Selected }))
                 Click(service, window, b);
+            if (col == 0) onEdge |= ui.LastWidget.Focused;
             RightClick(ui, service, window, b);
             if (b.Tooltip.Length > 0) ui.InfoTip(b.Tooltip);
         }
+        LeftToList(ui, onEdge);
     }
 }

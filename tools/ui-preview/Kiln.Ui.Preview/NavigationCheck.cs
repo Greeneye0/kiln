@@ -265,7 +265,7 @@ internal static unsafe class NavigationCheck
     {
         static EmfWindowRow Row(uint type, string key, string text, uint flags = 0) =>
             new(type, flags, key, text, "", "", "", "", "", 0, 0, 0, 0, 0, 0, 0);
-        const string row = "##kemf.row", foot = "###kemf.key.foot", second = "###kemf.key.second", sell = "###kemf.key.sell";
+        const string row = "##kemf.row", foot = "###kemf.key.foot", second = "###kemf.key.second", sell = "###kemf.key.sell", other = "###kemf.key.other", pin = "###kemf.key.pin";
         var text = Row(EmfWindowRow.Text_, "", "A line");
         EmfWindowRow[] Rows(int n) =>
         [
@@ -274,7 +274,8 @@ internal static unsafe class NavigationCheck
             Row(EmfWindowRow.Button, "second", "Second"),
         ];
         EmfWindowModel Window(uint serial, int rows) => new(serial, "test.window", "Test", "", Rows(rows),
-            [Row(EmfWindowRow.Heading, "", "Card"), text, text, text, text, text, text, text, Row(EmfWindowRow.Button, "sell", "Sell")],
+            [Row(EmfWindowRow.Heading, "", "Card"), text, text, text, text, text, text, text, Row(EmfWindowRow.Button, "sell", "Sell"),
+             Row(EmfWindowRow.Button, "other", "Other", EmfWindowRow.SameLineFlag)],
             [Row(EmfWindowRow.Button, "pin", "Pinned")]);
         var window = Window(1, 3);
         var view = new EmfWindowView();
@@ -285,7 +286,7 @@ internal static unsafe class NavigationCheck
         using var screen = Ui.Screen("Test###kiln.emf.window", ui => view.Draw(ui, window, service), new UiScreenOptions { Width = 1560, Height = 940 });
         screen.Open();
         for (var i = 0; i < 6; i++) r.Frame();
-        string Where() => new[] { foot, second, sell, "###kemf.key.pin" }.Concat(Enumerable.Range(0, 40).Select(i => row + i)).FirstOrDefault(focused) ?? "something else";
+        string Where() => new[] { foot, second, sell, other, pin }.Concat(Enumerable.Range(0, 40).Select(i => row + i)).FirstOrDefault(focused) ?? "something else";
         void press(PadButtons button, string expect)
         {
             var from = Where();
@@ -303,6 +304,13 @@ internal static unsafe class NavigationCheck
         {
             Start(rows);
             press(PadButtons.Right, sell);
+            press(PadButtons.Right, other);
+            press(PadButtons.Left, sell);
+            press(PadButtons.Left, row + "0");
+            press(PadButtons.Down, row + "1");
+            press(PadButtons.Right, sell);
+            if (rows == 3) press(PadButtons.Down, pin);  // beside a long list Dear ImGui goes down to one of its rows
+            press(PadButtons.Left, row + "1");
             Start(rows);
             for (var i = 1; i < rows; i++) press(PadButtons.Down, row + i);  // the press that arrives at the last row stays there
             press(PadButtons.Down, foot);

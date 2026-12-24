@@ -409,6 +409,19 @@ public sealed class EmfWindowsTests : IDisposable
     }
 
     [Fact]
+    public void Left_out_of_the_card_goes_to_the_row_the_focus_was_on_or_the_first()
+    {
+        var row = Row(EmfWindowRow.Row, "r");
+        var head = Row(EmfWindowRow.Heading);
+        Assert.Equal(2, EmfWindowView.RowFor([head, row, row], 2));
+        Assert.Equal(1, EmfWindowView.RowFor([head, row, row], 0));
+        Assert.Equal(1, EmfWindowView.RowFor([head, row, row], -1));
+        Assert.Equal(1, EmfWindowView.RowFor([head, row], 5));  // the list got shorter
+        Assert.Equal(-1, EmfWindowView.RowFor([head], 0));
+        Assert.Equal(-1, EmfWindowView.RowFor([], 0));
+    }
+
+    [Fact]
     public void Only_a_widget_of_the_card_counts_as_its_focus_and_a_box_knows_the_mods_text()
     {
         Assert.True(EmfWindowView.IsStop(Row(EmfWindowRow.Button, "k")));
