@@ -214,9 +214,48 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-prepass-wine-', dir=build.paren
     calls = log.read_text().splitlines()
     assert 'set-pass-progress' in calls and 'clear-pass-progress' in calls, calls
     assert calls.index('set-pass-progress') < calls.index('prepare') < calls.index('clear-pass-progress'), calls
-    assert re.search(r'\[fake kiln\.progress\] task 7 line: ShroudForge: Alpha Stacker \(1 of 2\) \(1 of 2\)', out), out
-    assert re.search(r'\[fake kiln\.progress\] task 7 line: ShroudForge: Beta Tweaker \(2 of 2\) \(2 of 2\)', out), out
+    assert re.search(r"\[fake kiln\.progress\] task 7 line: Preparing the game's files: Alpha Stacker, 1 of 2 \(1 of 2\)", out), out
+    assert re.search(r"\[fake kiln\.progress\] task 7 line: Preparing the game's files: Beta Tweaker, 2 of 2 \(2 of 2\)", out), out
+    assert "step early-plugins label= detail=Preparing the game's files: Alpha Stacker, 1 of 2 (0/0)" in out, out
+    assert "Preparing the game's files: Beta Tweaker, 2 of 2" in out, out
     print('PASS live-pass-progress')
+
+    # 6b. Dedicated server / headless (task == 0, no window): still logs and updates progress.json step
+    game, log = setup_game('live-pass-progress-server')
+    res = run_host(
+        game,
+        log,
+        early=True,
+        extra_env={'KILN_SF_PROGRESS': '1', 'KILN_SF_PROGRESS_EVENTS': '1', 'KILN_SF_PROGRESS_NO_WINDOW': '1'},
+    )
+    out = res.stdout.decode(errors='replace')
+    assert res.returncode == 0, f'server progress exit {res.returncode}\n{out}'
+    assert '[fake kiln.progress] task 7 line:' not in out, out
+    assert "step early-plugins label= detail=Preparing the game's files: Alpha Stacker, 1 of 2 (0/0)" in out, out
+    assert "Preparing the game's files: Beta Tweaker, 2 of 2" in out, out
+    print('PASS live-pass-progress-server')
+
+    # 6c. PassTail streams [sf] log lines live during prepare AND exits cleanly when prepare faults (SEH)
+    game, log = setup_game('pass-tail-live-and-fault')
+    res = run_host(
+        game,
+        log,
+        early=True,
+        extra_env={
+            'KILN_SF_PROGRESS': '1',
+            'KILN_SF_PROGRESS_EVENTS': '1',
+            'KILN_SF_PREPARE_LIVE_LOG': '1',
+            'KILN_SF_PREPARE_FAULT': '1',
+        },
+    )
+    out = res.stdout.decode(errors='replace')
+    assert res.returncode == 0, f'pass-tail fault exit {res.returncode}\n{out}'
+    calls = log.read_text().splitlines()
+    assert 'set-pass-progress' in calls and 'clear-pass-progress' in calls, calls
+    live_pos = out.find('live-pass-line-before-return')
+    fail_pos = out.find("ShroudForge's startup preparation failed")
+    assert live_pos >= 0 and fail_pos > live_pos, f'expected live [sf] line before failure summary\n{out}'
+    print('PASS pass-tail-live-and-fault')
 
     if prepass_exe is not None:
         # 7. Real kiln-prepass.exe running under Wine: progress JSON, prepass.json, exit 0

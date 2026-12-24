@@ -437,6 +437,199 @@ void test_transient_gate_idle_and_unbound_throttle() {
           "gate: bound maintenance_needed wakes pre and before_save");
 }
 
+void test_restored_world_mismatch_and_matching_journal() {
+    // Reproduces why kiln.build/transient/<world>.bin/.log must travel with a world's backup.
+    // Case A (lasting block disappears): at T0 cell 0 holds player stone (10); later it is dug to air (0) and a mod
+    // writes transient stone (before=0, after=10). Restoring the T0 world while keeping the T1 journal puts air back
+    // over the player's T0 stone; restoring T0's empty journal (setting T1's aside) leaves the player's stone intact.
+    {
+        MemStore t1;
+        Journal j(t1, logger());
+        j.bind(W);
+        Write temp_stone(0, 0, 0, 1, 10);
+        temp_stone.old[0] = 0;  // dug to air before the transient write
+        temp_stone.cur[0] = 10;
+        check(transient(j, temp_stone), "case A: T1 transient stone recorded on disk");
+        check(j.compact(), "case A: T1 journal compacted");
+
+        Journal mismatched(t1, logger());
+        mismatched.bind(W);
+        std::vector<Cell> t0_world(kCells, 1);
+        t0_world[0] = 10;  // T0's lasting player stone
+        Bits back{}, gone{};
+        decide(mismatched.entries().at({0, 0, 0}), t0_world.data(), &back, &gone);
+        check(t0_world[0] == 0 && back.get(0),
+              "case A (mismatch): T0 world with T1 journal overwrites player's lasting stone with air");
+
+        MemStore t0;  // T0 had no transient journal (T1 files set aside)
+        Journal matched(t0, logger());
+        matched.bind(W);
+        check(matched.pending_blocks() == 0,
+              "case A (matched): T0 world with T0 empty journal has nothing pending and keeps player's stone");
+    }
+
+    // Case B (temporary block stays for good): at T0 the world holds a mod's temporary wall (before=0, after=20)
+    // recorded in T0's journal. By T1 it was put back and retired after two saves, leaving T1's journal empty.
+    // Restoring T0 with T1's empty journal leaves the temporary wall forever; restoring T0's journal puts air back.
+    {
+        MemStore t0;
+        Journal j(t0, logger());
+        j.bind(W);
+        Write temp_wall(0, 0, 0, 1, 20);
+        temp_wall.old[0] = 0;
+        temp_wall.cur[0] = 20;
+        check(transient(j, temp_wall), "case B: T0 temporary wall recorded");
+        check(j.compact(), "case B: T0 journal compacted");
+
+        // Snapshot T0's files before T1 retires them.
+        MemStore t1 = t0;
+        Journal after_restart(t1, logger());
+        after_restart.bind(W);
+        std::vector<Cell> cur(kCells, 1);
+        cur[0] = 20;
+        Bits back{}, gone{};
+        decide(after_restart.entries().at({0, 0, 0}), cur.data(), &back, &gone);
+        after_restart.settle({0, 0, 0}, back, gone);
+        after_restart.retire_restored();
+        check(after_restart.compact(), "case B: T1 retired journal compacted");
+
+        Journal mismatched(t1, logger());
+        mismatched.bind(W);
+        check(mismatched.pending_blocks() == 0,
+              "case B (mismatch): T0 world with T1 empty journal never puts back T0's temporary wall");
+
+        Journal matched(t0, logger());
+        matched.bind(W);
+        std::vector<Cell> restored_world(kCells, 1);
+        restored_world[0] = 20;
+        Bits rback{}, rgone{};
+        decide(matched.entries().at({0, 0, 0}), restored_world.data(), &rback, &rgone);
+        check(restored_world[0] == 0 && rback.get(0),
+              "case B (matched): T0 world with restored T0 journal puts air back over T0's temporary wall");
+    }
+}
+
+void test_torn_pair_replays_newer_log_with_warning() {
+    // Live copy during compaction can pair an older snapshot (gen 1) with a newer log (gen 2).
+    // Loading must warn and replay the newer whole-block log records instead of silently dropping them.
+    MemStore src;
+    Journal j(src, logger());
+    j.bind(W);
+    Write a(0, 0, 0, 1, 11);
+    check(transient(j, a), "torn pair: block A recorded");
+    check(j.compact(), "torn pair: gen 2 snapshot with block A");
+    const std::string snap_older = src.files.at(std::string(W) + ".bin");
+
+    // Advance to next generation and append block B into the newer log.
+    check(j.compact(), "torn pair: gen 3 compaction");
+    Write b(8, 0, 0, 1, 22);
+    check(transient(j, b), "torn pair: block B appended to gen 3 log");
+    const std::string log_newer = src.files.at(std::string(W) + ".log");
+
+    // Combine older snapshot with newer log (simulates torn live copy).
+    MemStore torn;
+    torn.files[std::string(W) + ".bin"] = snap_older;
+    torn.files[std::string(W) + ".log"] = log_newer;
+    int warns = 0;
+    Journal loaded(torn, [&](int level, const std::string&) {
+        if (level == 1) ++warns;
+    });
+    loaded.bind(W);
+    check(warns >= 1, "torn pair: warns when snapshot generation is older than log generation");
+    check(loaded.pending_blocks() == 2, "torn pair: keeps block A from snapshot and replays block B from newer log");
+    check(loaded.generation() > 3, "torn pair: next compaction advances generation past newer log");
+}
+
+void test_torn_pair_respects_max_blocks_and_max_generation() {
+    auto fnv64 = [](const void* p, size_t n) {
+        uint64_t h = 1469598103934665603ull;
+        const auto* b = static_cast<const uint8_t*>(p);
+        for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
+        return h;
+    };
+    auto append_rec = [&](std::string& log, int32_t x) {
+        const size_t at = log.size();
+        const uint32_t magic = 0x524A5454u;
+        log.append(reinterpret_cast<const char*>(&magic), 4);
+        const int32_t coords[3] = {x, 0, 0};
+        log.append(reinterpret_cast<const char*>(coords), 12);
+        uint64_t mask[8] = {1ull, 0, 0, 0, 0, 0, 0, 0};
+        log.append(reinterpret_cast<const char*>(mask), 64);
+        uint16_t before[kCells] = {};
+        uint16_t after[kCells] = {};
+        before[0] = 1;
+        after[0] = 2;
+        log.append(reinterpret_cast<const char*>(before), sizeof before);
+        log.append(reinterpret_cast<const char*>(after), sizeof after);
+        const uint64_t sum = fnv64(log.data() + at, log.size() - at);
+        log.append(reinterpret_cast<const char*>(&sum), 8);
+    };
+
+    // 1. Build a snapshot at gen 1 with kMaxBlocks blocks, then a newer log at gen 2 adding 2 distinct blocks.
+    //    Replaying the newer log must NOT push j_ past kMaxBlocks or write an unparseable snapshot on compact().
+    std::string snap("KLNTRJ02", 8);
+    const uint32_t fmt = 2, cnt = static_cast<uint32_t>(kMaxBlocks);
+    const uint64_t gen1 = 1;
+    snap.append(reinterpret_cast<const char*>(&fmt), 4);
+    snap.append(reinterpret_cast<const char*>(&cnt), 4);
+    snap.append(reinterpret_cast<const char*>(&gen1), 8);
+    for (uint32_t i = 0; i < kMaxBlocks; ++i) {
+        const int32_t coords[3] = {static_cast<int32_t>(i * kBlock), 0, 0};
+        snap.append(reinterpret_cast<const char*>(coords), 12);
+        uint64_t mask[8] = {1ull, 0, 0, 0, 0, 0, 0, 0};
+        snap.append(reinterpret_cast<const char*>(mask), 64);
+        uint16_t before[kCells] = {};
+        uint16_t after[kCells] = {};
+        before[0] = 1;
+        after[0] = 2;
+        snap.append(reinterpret_cast<const char*>(before), sizeof before);
+        snap.append(reinterpret_cast<const char*>(after), sizeof after);
+    }
+    const uint64_t snap_sum = fnv64(snap.data(), snap.size());
+    snap.append(reinterpret_cast<const char*>(&snap_sum), 8);
+
+    std::string log("KLNTRL02", 8);
+    const uint64_t gen2 = 2;
+    log.append(reinterpret_cast<const char*>(&gen2), 8);
+    const uint64_t log_hsum = fnv64(log.data(), log.size());
+    log.append(reinterpret_cast<const char*>(&log_hsum), 8);
+    append_rec(log, static_cast<int32_t>((kMaxBlocks + 1) * kBlock));
+    append_rec(log, static_cast<int32_t>((kMaxBlocks + 2) * kBlock));
+
+    MemStore s;
+    s.files[std::string(W) + ".bin"] = snap;
+    s.files[std::string(W) + ".log"] = log;
+    int warns = 0;
+    Journal j1(s, [&](int level, const std::string&) {
+        if (level == 1) ++warns;
+    });
+    j1.bind(W);
+    check(j1.entries().size() <= kMaxBlocks, "torn pair over cap: entry count stays within kMaxBlocks");
+    check(warns >= 2, "torn pair over cap: warns about newer log and block cap");
+
+    // Reloading the snapshot written by j1.bind() must NOT rename it to .bin.bad!
+    int errs = 0;
+    Journal j2(s, [&](int level, const std::string&) {
+        if (level == 2) ++errs;
+    });
+    j2.bind(W);
+    check(errs == 0 && s.files.count(std::string(W) + ".bin.bad") == 0,
+          "torn pair over cap: compacted snapshot remains parseable on next start");
+    check(j2.entries().size() == kMaxBlocks, "torn pair over cap: next start preserves all kMaxBlocks entries");
+
+    // 2. A newer log carrying UINT64_MAX must not wrap gen_ + 1 to 0.
+    MemStore s_max;
+    std::string log_max("KLNTRL02", 8);
+    const uint64_t gmax = UINT64_MAX;
+    log_max.append(reinterpret_cast<const char*>(&gmax), 8);
+    const uint64_t hmax = fnv64(log_max.data(), log_max.size());
+    log_max.append(reinterpret_cast<const char*>(&hmax), 8);
+    s_max.files[std::string(W) + ".log"] = log_max;
+    Journal jmax(s_max, logger());
+    jmax.bind(W);
+    check(jmax.generation() != 0, "torn pair max gen: generation does not wrap to 0 on compact");
+}
+
 }  // namespace
 
 int main() {
@@ -456,6 +649,9 @@ int main() {
     test_bad_snapshot_aside();
     test_a_world_without_identity_unbinds();
     test_transient_gate_idle_and_unbound_throttle();
+    test_restored_world_mismatch_and_matching_journal();
+    test_torn_pair_replays_newer_log_with_warning();
+    test_torn_pair_respects_max_blocks_and_max_generation();
     std::printf("transient journal: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

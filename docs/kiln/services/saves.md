@@ -1191,9 +1191,20 @@ Two keys:
    reported disk or folder problem and restart. Check `kiln.log` and `kiln/backups/restore.result-<stamp>.json`
    for the outcome.
 
-`kilnctl backup <name>` archives the save folder and then `kiln/data` (sidecars of kiln.saves and kiln.spawn, mods'
-data folders) in that order, so the archive always holds the mod data of the world file in it. Restore with the server
-stopped: `tar -xzf <backup> -C <dir>`.
+`kilnctl backup <name>` archives the save folder and then `kiln/data` (sidecars of kiln.saves, kiln.build/transient,
+and kiln.spawn, plus mods' data folders) in that order, so the archive always holds the mod data of the world file in it.
+Restore with the server stopped through the launcher (which checks the tarball and exchanges the save and Kiln's world
+records all together, keeping replaced files in `before-restore-<stamp>/`) or `tar -xzf <backup> -C <dir>`.
+
+`Saves.Backup` and `Saves.RestoreOnNextStart` intentionally do **not** include `kiln/data/kiln.build/transient/`
+(temporary blocks) or `kiln/data/spawn/` (entities spawned by Kiln): `Saves.Backup` runs while the server is live on the
+tick thread, whereas `kiln.spawn` writes its tracker on a paced background thread and `kiln.build` compacts its transient
+journal on the save thread, so copying them live without stopping the server could pair a mismatched journal with the
+world—and keeping the single-world inventory strict lets older Kiln releases restore those backups cleanly. When a staged
+`Saves.RestoreOnNextStart` succeeds, Kiln leaves existing `kiln.build/transient` and `spawn` files as they are, notes
+that in `kiln.log`, and records `"worldFilesOmitted": true` in `restore.result-<stamp>.json`. Use a stopped-server
+tarball backup (`kilnctl backup` or the launcher's server backup) when temporary blocks and spawned-entity lists must
+travel with the world.
 
 ### What kiln.log says about a save
 

@@ -491,9 +491,12 @@ the backup marked "before mods off" (named `before-mods-off-<UTC time>`). The la
 what it is about to replace into the same folder (listed as `before-restore-<UTC time>`), then puts the files back all
 together or not at all. Files the backup does not have stay
 where they are. While a backup or a restore of that folder runs, a start of the server (a systemd restart too) is
-refused with a line that says so, and a restore that finds the server running again is refused. By hand: stop the server, copy the backup's `savegame/` into the savegame folder and its `kiln-worlds/`,
-`kiln-worldtables/`, `kiln-build-regions/` and `kiln-terrain/` into `kiln/data/worlds/`, `kiln/data/worldtables/worlds/`,
-`kiln/data/kiln.build/regions/` and `kiln/data/kiln.terrain/`, replacing the files there. Then start the server once
+refused with a line that says so, and a restore that finds the server running again is refused. Since 1.0 these backups
+also carry `kiln/data/kiln.build/transient` (`kiln-transient/`) and `kiln/data/spawn` (`kiln-spawn/`) under `worldFiles`
+in `backup.json`; restoring moves any replaced or extra live files aside as `<name>.before-restore-<stamp>` without
+deleting them, while an older backup without `worldFiles` leaves them as they are and says so. By hand: stop the server, copy the backup's `savegame/` into the savegame folder and its `kiln-worlds/`,
+`kiln-worldtables/`, `kiln-build-regions/`, `kiln-terrain/`, `kiln-transient/` and `kiln-spawn/` into `kiln/data/worlds/`, `kiln/data/worldtables/worlds/`,
+`kiln/data/kiln.build/regions/`, `kiln/data/kiln.terrain/`, `kiln/data/kiln.build/transient/` and `kiln/data/spawn/`, replacing the files there (moving aside any extra live files in `transient/` or `spawn/` that the backup does not have). Then start the server once
 Kiln's mods load again (a Kiln update that verifies the build, or the policy back to `ask`), or the world loses them
 again.
 
@@ -507,7 +510,8 @@ field that moved in the update), so this copy is from before the first such sess
 
 - **What:** the savegame folder (`saveDirectory` in `enshrouded_server.json`, all of it) and Kiln's records of the
   server's worlds (`kiln/data/worlds`, `kiln/data/worldtables/worlds`, `kiln/data/kiln.build/regions`,
-  `kiln/data/kiln.terrain`), each file with its checksum. The originals are only read: nothing is moved, changed or deleted.
+  `kiln/data/kiln.terrain`, plus since 1.0 `kiln/data/kiln.build/transient` and `kiln/data/spawn` under `worldFiles` in
+  `backup.json`), each file with its checksum. The originals are only read: nothing is moved, changed or deleted.
 - **Where:** in the server folder, `kiln/backups/new-build/<UTC time>-<build>/` (the format of the backups above). The
   server's log (`kiln/logs/kiln.log`) says where, in a line starting `save backup:`:
 
@@ -532,7 +536,7 @@ save backup: the first start of game build 1a2b3c4d5e6f (Kiln has no verified re
 game version" (named `new-build-<UTC time>-<build>`); Restore checks every file, backs up what it is about to replace into
 the same folder (listed as `new-build-before-restore-<UTC time>`), then puts the files back all together or not at all.
 By hand: stop the server and copy the backup's `savegame/` into the savegame folder and its `kiln-worlds/`,
-`kiln-worldtables/`, `kiln-build-regions/` and `kiln-terrain/` into the four `kiln/data` folders, replacing the files there.
+`kiln-worldtables/`, `kiln-build-regions/`, `kiln-terrain/`, `kiln-transient/` and `kiln-spawn/` into the matching `kiln/data` folders, replacing the files there.
 
 ### A world that misses a mod is copied first (0.2.0-dev.33.23)
 
@@ -550,7 +554,10 @@ first, before that save, whoever started the server:
 - `kiln.log` names the missing things by mod, says whether that mod is loaded, and names the folder. If the copy could not be
   made, it says so and why, as an error, and the server goes on.
 - A world whose Kiln records are not there is not checked: move `kiln/data` with the savegame folder when you move a server.
-  `kiln.log` says so when it loads such a world.
+  `kiln.log` says so when it loads such a world. If you move only a world and its per-world records onto another machine
+  instead of the whole server folder, see [Moving a hosted world to another PC](client.md#moving-a-hosted-world-to-another-pc)
+  for which `kiln/data/kiln-bases/` and `kiln/data/kiln-admin/` files to bring by hand and which host-only files
+  (`endpoint.json`, `admin-token`, `config.json`, `supervisor*.json`, `restart.json`) to leave behind.
 
 The Backups page lists these copies as "safety copy for mod content" (named `missing-content-<UTC time>-...`) and restores them
 like those above. Install the mod again first, then restore: a start

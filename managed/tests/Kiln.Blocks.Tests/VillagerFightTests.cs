@@ -134,6 +134,8 @@ public sealed partial class VillagerFightTests
         }
         public string? WalkerWord = "path walker TargetNotReachable, last path result NoPathFound";
         public string? Walker(EntityId v) => WalkerWord;
+        public readonly HashSet<EntityId> InvestigatingSet = [];
+        public bool Investigating(EntityId v) => InvestigatingSet.Contains(v);
         public readonly List<string> Notes = [];
         public void Note(string text) => Notes.Add(text);
         public void Attack(EntityId v, EntityId target) => Calls.Add($"attack {target}");
@@ -978,6 +980,31 @@ public sealed partial class VillagerFightTests
         Assert.Equal(120_000, g.Now - start);
         Assert.Equal(2, g.Notes.Count);  // at 0:03 and at the first run past 1:03
         Assert.All(g.Notes, n => Assert.Contains("the walk to his post", n));
+    }
+
+    [Fact]
+    public void InvestigatingAwayFromPostDoesNotCountAsAStalledReturnWalk()
+    {
+        var (g, f, mod) = Setup();
+        var post = Home;
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(post, Radius: 10, Leash: 20), new VillagerFightOptions(), mod).Ok);
+        g.Calls.Clear();
+        // Guard walks away from post while investigating a hit from behind (no target yet).
+        g.InvestigatingSet.Add(Gunther);
+        g.Positions[Gunther] = Home with { X = Home.X + 6 };
+        g.Now += VillagerFights.PostReturnRetryMs;
+        f.Pump();
+        g.Positions[Gunther] = Home with { X = Home.X + 12 };
+        g.Now += VillagerFights.PostReturnRetryMs;
+        f.Pump();
+        Assert.DoesNotContain(g.Calls, c => c.StartsWith("return to post "));
+        Assert.Empty(g.Notes);
+        // Once Investigate finishes and he sits in Idle away from post, ReturnToPost runs at the base retry wait (no backoff).
+        g.InvestigatingSet.Remove(Gunther);
+        g.Now += VillagerFights.PostReturnRetryMs;
+        f.Pump();
+        Assert.Contains($"return to post {post}", g.Calls);
+        Assert.Empty(g.Notes);
     }
 
     [Fact]

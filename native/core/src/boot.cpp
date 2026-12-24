@@ -801,6 +801,7 @@ std::filesystem::path saved_games() {
 save_backup::Env save_backup_env(uint32_t side) {
     save_backup::Env env;
     env.root = paths().kiln / L"backups" / L"new-build";
+    env.data_dir = paths().kiln / L"data";
     env.side = side_name(side);
     env.exe_sha256 = image().sha256;
     std::transform(env.exe_sha256.begin(), env.exe_sha256.end(), env.exe_sha256.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });

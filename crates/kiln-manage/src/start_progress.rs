@@ -66,6 +66,196 @@ pub const RUNTIME_STEPS: [&str; 11] =
 /// start's slow first start by it: launcher/src/shell/startProgress.ts DIRECT_STEP_LABEL).
 pub const DIRECT_STEP_LABEL: &str = "Starting the game";
 
+/// Canonical English prefix for the ShroudForge startup pass (`pass_progress.h`, `progress.json`, `kiln.log`).
+pub const SHROUDFORGE_PASS_PREFIX: &str = "Preparing the game's files";
+/// Canonical English label for the game-data registry base decode after an update (`base_progress_view.h`).
+pub const DATA_DECODE_LABEL: &str = "Reading the game's data after an update";
+/// Canonical English prefix for background mod preparation before a start (`cook_ahead`).
+pub const PREP_NEXT_START_PREFIX: &str = "Preparing mods for the next start";
+/// Byte cap for a cleaned mod name in single-line startup progress (matches `pass_progress.h::kMaxNameBytes`).
+pub const MAX_MOD_NAME_BYTES: usize = 160;
+
+/// Structured progress carried by 1.0 (and backward-compatible 33.30) `progress.json` step labels/details and
+/// `kiln.log` lines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DetailKind {
+    /// ShroudForge startup pass applying one mod (`Preparing the game's files: <mod>, 3 of 14`, or count-only when
+    /// the mod name is blank; also accepts 33.30's `ShroudForge: <mod> (3 of 14)`).
+    ShroudForgePass { mod_name: Option<String>, current: u32, total: u32 },
+    /// ShroudForge startup pass writing the game archives (`Preparing the game's files: writing game data`).
+    ShroudForgeCommit,
+    /// ShroudForge startup pass preparing before/between mod callbacks (`Preparing the game's files`).
+    ShroudForgePreparing,
+    /// Game-data registry base decode after an update (`Reading the game's data after an update: 62 %`).
+    DataDecode { percent: u32 },
+    /// Background preparation before a start (`Preparing mods for the next start: 3 of 14`).
+    PrepNextStart { done: u32, total: u32 },
+}
+
+fn is_bidi_control(c: char) -> bool {
+    matches!(c, '\u{061C}' | '\u{200E}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+/// Cleans a mod display name for single-line progress: strips ASCII/C1 control characters and Unicode bidi overrides/
+/// isolates (so any-script names cannot visually scramble `, 3 of 14`), collapses runs of whitespace, and caps at
+/// [`MAX_MOD_NAME_BYTES`] on a UTF-8 character boundary.
+pub fn clean_mod_name(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(MAX_MOD_NAME_BYTES));
+    let mut last_space = true;
+    for ch in raw.chars() {
+        if is_bidi_control(ch) {
+            continue;
+        }
+        if ch.is_control() || matches!(ch, ' ' | '\u{2028}' | '\u{2029}') {
+            if !last_space {
+                out.push(' ');
+                last_space = true;
+            }
+            continue;
+        }
+        let need = ch.len_utf8();
+        if out.len() + need > MAX_MOD_NAME_BYTES {
+            break;
+        }
+        out.push(ch);
+        last_space = false;
+    }
+    while out.ends_with(' ') {
+        out.pop();
+    }
+    out
+}
+
+/// Canonical English single-line representation of a [`DetailKind`] (for `progress.json`, support reports, and logs).
+pub fn format_detail(kind: &DetailKind) -> String {
+    match kind {
+        DetailKind::ShroudForgePass { mod_name: Some(name), current, total } if !name.is_empty() => {
+            format!("{SHROUDFORGE_PASS_PREFIX}: {name}, {current} of {total}")
+        }
+        DetailKind::ShroudForgePass { current, total, .. } => {
+            format!("{SHROUDFORGE_PASS_PREFIX}: {current} of {total}")
+        }
+        DetailKind::ShroudForgeCommit => format!("{SHROUDFORGE_PASS_PREFIX}: writing game data"),
+        DetailKind::ShroudForgePreparing => SHROUDFORGE_PASS_PREFIX.to_string(),
+        DetailKind::DataDecode { percent } => format!("{DATA_DECODE_LABEL}: {} %", (*percent).min(100)),
+        DetailKind::PrepNextStart { done, total } => format!("{PREP_NEXT_START_PREFIX}: {done} of {total}"),
+    }
+}
+
+fn parse_of_pair(s: &str) -> Option<(u32, u32)> {
+    let (a, b) = s.trim().split_once(" of ")?;
+    let cur = a.trim().parse::<u32>().ok()?;
+    let tot = b.trim().parse::<u32>().ok()?;
+    (tot > 0).then_some((cur.min(tot), tot))
+}
+
+fn parse_percent(s: &str) -> Option<u32> {
+    let num = s.trim().strip_suffix('%')?.trim();
+    let pct = num.parse::<u32>().ok()?;
+    (pct <= 100).then_some(pct)
+}
+
+fn parse_single_line(text: &str) -> Option<DetailKind> {
+    let s = text.trim();
+    if let Some(rest) = s.strip_prefix(DATA_DECODE_LABEL)
+        && let Some(pct_s) = rest.strip_prefix(':')
+        && let Some(percent) = parse_percent(pct_s)
+    {
+        return Some(DetailKind::DataDecode { percent });
+    }
+    if s == SHROUDFORGE_PASS_PREFIX {
+        return Some(DetailKind::ShroudForgePreparing);
+    }
+    if let Some(rest) = s.strip_prefix(SHROUDFORGE_PASS_PREFIX).and_then(|r| r.strip_prefix(": ")) {
+        if rest == "writing game data" {
+            return Some(DetailKind::ShroudForgeCommit);
+        }
+        if let Some((current, total)) = parse_of_pair(rest) {
+            return Some(DetailKind::ShroudForgePass { mod_name: None, current, total });
+        }
+        // Parse ", N of M" from the right so mod names containing commas stay intact.
+        if let Some((left, right)) = rest.rsplit_once(", ")
+            && let Some((current, total)) = parse_of_pair(right)
+        {
+            let name = clean_mod_name(left);
+            return Some(DetailKind::ShroudForgePass { mod_name: (!name.is_empty()).then_some(name), current, total });
+        }
+        return None;
+    }
+    if let Some(rest) = s.strip_prefix(PREP_NEXT_START_PREFIX).and_then(|r| r.strip_prefix(": "))
+        && let Some((done, total)) = parse_of_pair(rest)
+    {
+        return Some(DetailKind::PrepNextStart { done, total });
+    }
+    // 33.30 backward-compatible ShroudForge pass lines ("ShroudForge: <mod> (3 of 14)", "Preparing ShroudForge mods: ...")
+    if s == "ShroudForge: preparing" || s == "Preparing ShroudForge mods" {
+        return Some(DetailKind::ShroudForgePreparing);
+    }
+    if s == "ShroudForge: writing game data" {
+        return Some(DetailKind::ShroudForgeCommit);
+    }
+    if let Some(rest) = s.strip_prefix("ShroudForge: ").or_else(|| s.strip_prefix("Preparing ShroudForge mods: ")) {
+        if let Some((current, total)) = parse_of_pair(rest) {
+            return Some(DetailKind::ShroudForgePass { mod_name: None, current, total });
+        }
+        if let Some(inner) = rest.strip_suffix(')')
+            && let Some((left, right)) = inner.rsplit_once(" (")
+            && let Some((current, total)) = parse_of_pair(right)
+        {
+            let name = clean_mod_name(left);
+            return Some(DetailKind::ShroudForgePass { mod_name: (!name.is_empty()).then_some(name), current, total });
+        }
+    }
+    None
+}
+
+/// Parses a `progress.json` or `TimelineStep` `(label, detail)` pair into a structured [`DetailKind`].
+/// Returns `None` for ordinary steps and legacy 33.x details such as `("Running the early plugins", Some("ShroudForge"))`,
+/// so older runtimes render unchanged.
+pub fn parse_detail(label: &str, detail: Option<&str>) -> Option<DetailKind> {
+    if label.trim() == DATA_DECODE_LABEL
+        && let Some(pct) = detail.and_then(parse_percent)
+    {
+        return Some(DetailKind::DataDecode { percent: pct });
+    }
+    if let Some(d) = detail.and_then(parse_single_line) {
+        return Some(d);
+    }
+    parse_single_line(label)
+}
+
+/// Parses a `kiln.log` line (with or without its `[I HH:MM:SS.mmm] [source] ` prefix) into a structured
+/// [`DetailKind`]. Understands 1.0 and 33.30 progress lines and returns `None` for setup/completion lines (such as
+/// 33.29's `ShroudForge runtime: ...`, `ShroudForge startup preparation returned (...)`, and `decoded in full`).
+pub fn parse_log_progress(line: &str) -> Option<DetailKind> {
+    let mut s = line.trim();
+    // Strip `[I 12:34:56.789] ` timestamp header if present.
+    if let Some(rest) = s.strip_prefix('[')
+        && let Some((head, after)) = rest.split_once("] ")
+        && head.as_bytes().first().is_some_and(|b| matches!(b, b'I' | b'W' | b'E' | b'D' | b'T'))
+    {
+        s = after.trim_start();
+    }
+    // Strip `[source] ` bracket (e.g. `[early:kiln-shroudforge.dll] `, `[service:kiln-content.dll] `).
+    if let Some(rest) = s.strip_prefix('[')
+        && let Some((_, after)) = rest.split_once("] ")
+    {
+        s = after.trim_start();
+    }
+    // Strip optional subsystem prefix written by kiln.content (`registry: `) or mirrored ShroudForge (`[sf] `).
+    if let Some(after) = s.strip_prefix("registry: ").or_else(|| s.strip_prefix("[sf] ")) {
+        s = after.trim_start();
+    }
+    parse_single_line(s)
+}
+
+/// True when a `ProgressStep` represents Kiln's post-update game-data decode (rather than waiting for the game to load
+/// mods at its menu).
+pub fn is_data_decode_step(step: &ProgressStep) -> bool {
+    step.label.trim() == DATA_DECODE_LABEL
+        || matches!(parse_detail(&step.label, step.detail.as_deref()), Some(DetailKind::DataDecode { .. }))
+}
+
 /// The label of a step that has not begun yet (a begun one carries its own).
 pub fn default_label(id: &str) -> &'static str {
     match id {
@@ -655,6 +845,26 @@ impl LauncherStart {
             };
             s.detail = line.map(|l| l.trim().chars().take(160).collect());
         }
+    }
+
+    /// Pre-start ShroudForge pass progress while Play joins a running background prepass (`commands/cook.rs`):
+    /// updates the running `cook` step so Play's timeline shows `"Preparing the game's files: <mod>, 3 of 14"`.
+    pub fn prepass_event(&mut self, _now: i64, stage: &str, mod_name: &str, current: u32, total: u32) {
+        let Some(s) = self.steps.last_mut().filter(|s| s.id == "cook" && s.took_ms.is_none()) else { return };
+        s.keys.clear();
+        s.detail = None;
+        let kind = if stage == "mod" && total > 0 {
+            let cur = current.min(total);
+            s.done = Some(cur as u64);
+            s.total = Some(total as u64);
+            let name = clean_mod_name(mod_name);
+            DetailKind::ShroudForgePass { mod_name: (!name.is_empty()).then_some(name), current: cur, total }
+        } else if stage == "commit" {
+            DetailKind::ShroudForgeCommit
+        } else {
+            DetailKind::ShroudForgePreparing
+        };
+        s.label = format_detail(&kind);
     }
 
     /// The cook ended at `now` (`cook` the mods it cooked, whatever the outcome).

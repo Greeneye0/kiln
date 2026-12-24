@@ -436,6 +436,7 @@ static KilnCapsApi fake_caps{};
 static uint64_t pg_begin(KilnStr title) {
     mark("progress-begin");
     std::printf("[fake kiln.progress] title: %.*s\n", int(title.len), title.ptr);
+    if (GetEnvironmentVariableW(L"KILN_SF_PROGRESS_NO_WINDOW", nullptr, 0)) return 0;
     return 7;
 }
 static void pg_update(uint64_t task, KilnStr line, uint64_t done, uint64_t total) {
@@ -443,6 +444,12 @@ static void pg_update(uint64_t task, KilnStr line, uint64_t done, uint64_t total
                 (unsigned long long)done, (unsigned long long)total);
 }
 static void pg_end(uint64_t task) { mark(task == 7 ? "progress-end" : "progress-end-of-another-task"); }
+static KilnResult pg_step(KilnStr id, KilnStr label, KilnStr detail, uint64_t done, uint64_t total) {
+    std::printf("[fake kiln.progress] step %.*s label=%.*s detail=%.*s (%llu/%llu)\n", int(id.len), id.ptr,
+                int(label.len), label.ptr, int(detail.len), detail.ptr, (unsigned long long)done,
+                (unsigned long long)total);
+    return KILN_OK;
+}
 static KilnProgressApi fake_progress{};
 static const void* service(KilnStr name, uint32_t min) {
     if (text(name) == KILN_PROGRESS_SERVICE) {
@@ -451,6 +458,7 @@ static const void* service(KilnStr name, uint32_t min) {
         fake_progress.begin = pg_begin;
         fake_progress.update = pg_update;
         fake_progress.end = pg_end;
+        fake_progress.step = pg_step;
         return &fake_progress;
     }
     if (text(name) == KILN_LAUNCH_SERVICE) return launch_table();  // like the core, in every view

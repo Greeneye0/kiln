@@ -102,18 +102,29 @@ public sealed class VillagerCombatTests
     }
 
     [Fact]
-    public void The_companion_premade_fights_without_roaming_investigating_fleeing_calling_or_taunting()
+    public void The_companion_premade_fights_without_roaming_fleeing_calling_or_taunting_and_keeps_investigate()
     {
         var c = AIs.Companion;
         Assert.Equal("companion", c.Key);
         Assert.Equal("Player_Companion_Skeleton_Melee_GemOfNecromancy", c.Template);
         Assert.Contains(c, AIBlock.All);
         var off = AiLowering.Disabled(c);
-        foreach (var f in new[] { EnemyFeatures.Roaming, EnemyFeatures.Investigate, EnemyFeatures.FleeHome, EnemyFeatures.CallForHelp,
+        foreach (var f in new[] { EnemyFeatures.Roaming, EnemyFeatures.FleeHome, EnemyFeatures.CallForHelp,
                      EnemyFeatures.TriggerAlarm, EnemyFeatures.Interact, EnemyFeatures.UseTaunt, EnemyFeatures.Prowl, EnemyFeatures.IdleTurn })
             Assert.True((off & f) == f, $"{f} is off");
+        Assert.True((off & EnemyFeatures.Investigate) == EnemyFeatures.None, "Investigate stays on so hits from behind turn the companion");
         Assert.True((AiLowering.Enabled(c) & EnemyFeatures.Run) == EnemyFeatures.Run, "it runs to keep up");
         Assert.Equal(EnemyFeatures.None, AiLowering.Enabled(c) & off);
+    }
+
+    [Fact]
+    public void A_mod_listing_its_own_disabled_features_on_companion_keeps_its_exact_list()
+    {
+        // C# record override replaces Disable completely (including explicitly disabling Investigate or clearing all disables).
+        var explicitOff = AIs.Companion with { Disable = EnemyFeatures.Investigate | EnemyFeatures.Roaming };
+        Assert.Equal(EnemyFeatures.Investigate | EnemyFeatures.Roaming | EnemyFeatures.CallForHelp, AiLowering.Disabled(explicitOff));
+        var noneOff = AIs.Companion with { Disable = EnemyFeatures.None, CallsForHelp = null };
+        Assert.Equal(EnemyFeatures.None, AiLowering.Disabled(noneOff));
     }
 
     // ---- downed villagers (VillagerDowned.cs) over a fake guard ----

@@ -44,6 +44,7 @@
 #include "services/kiln_gate_actions.h"
 #include "services/kiln_gate_functions.h"
 #include "services/kiln_launch.h"
+#include "services/kiln_progress.h"
 #include "services/kiln_registry.h"
 #include "services/kiln_registry_live.h"
 #include "boot_hooks.h"
@@ -55,6 +56,7 @@
 #include "game_texts.h"
 #include "base_early.h"
 #include "base_parts.h"
+#include "base_progress_view.h"
 #include "stage.h"
 #include "stage_owner.h"
 #include "live_table.h"
@@ -705,6 +707,57 @@ Env make_env() {
         else if (level < 0) LOGD("%s", line.c_str());
         else LOGI("%s", line.c_str());
     };
+    const bool is_client = e.side == "client";
+    e.observe_decode = [is_client]() -> std::shared_ptr<void> {
+        const auto* prog = g_api && g_api->service ? static_cast<const KilnProgressApi*>(
+            g_api->service(KilnStr{KILN_PROGRESS_SERVICE, sizeof(KILN_PROGRESS_SERVICE) - 1}, 1)) : nullptr;
+        const bool has_v1 = prog && prog->header.size >= offsetof(KilnProgressApi, step) &&
+                            prog->begin && prog->update && prog->end;
+        const bool has_v2 = prog && prog->header.size >= offsetof(KilnProgressApi, mark) + sizeof(void*) &&
+                            prog->step;
+        auto active_step = std::make_shared<std::string>();
+        base_progress_view::DecodeObserver::Callbacks cbs;
+        cbs.langid = GetUserDefaultUILanguage();
+        cbs.read_snapshot = [] { return base_progress::decode_progress().snapshot(); };
+        if (has_v1) {
+            cbs.window_begin = [prog](const std::string& title) -> uint64_t {
+                return prog->begin(KilnStr{title.data(), title.size()});
+            };
+            cbs.window_update = [prog](uint64_t task, const std::string& text, uint64_t done, uint64_t total) {
+                prog->update(task, KilnStr{text.data(), text.size()}, done, total);
+            };
+            cbs.window_end = [prog](uint64_t task) { prog->end(task); };
+        }
+        if (has_v2) {
+            cbs.progress_step = [prog, active_step](const std::string& label, const std::string& detail) {
+                const KilnStr l{label.data(), label.size()};
+                const KilnStr d{detail.data(), detail.size()};
+                if (!active_step->empty()) {
+                    prog->step(KilnStr{active_step->data(), active_step->size()}, l, d, 0, 0);
+                    return;
+                }
+                if (prog->step(KilnStr{"mods", 4}, l, d, 0, 0) == KILN_OK) {
+                    *active_step = "mods";
+                } else if (prog->step(KilnStr{"game", 4}, l, d, 0, 0) == KILN_OK) {
+                    *active_step = "game";
+                }
+            };
+            cbs.progress_restore = [prog, active_step, is_client]() {
+                if (*active_step == "mods") {
+                    const char* lbl = "Waiting for the game to load the mods";
+                    const char* det = is_client ? "they load in the game's first menu frame" : "they load at the server world's first step";
+                    prog->step(KilnStr{"mods", 4}, KilnStr{lbl, std::strlen(lbl)}, KilnStr{det, std::strlen(det)}, 0, 0);
+                } else if (*active_step == "game") {
+                    const char* lbl = is_client ? "The game is loading its main menu" : "The server is starting its world";
+                    prog->step(KilnStr{"game", 4}, KilnStr{lbl, std::strlen(lbl)}, KilnStr{"", 0}, 0, 0);
+                }
+            };
+        }
+        cbs.log = [](const std::string& line) { LOGI("registry: %s", line.c_str()); };
+        auto obs = std::make_shared<base_progress_view::DecodeObserver>(std::move(cbs));
+        obs->start();
+        return obs;
+    };
     return e;
 }
 
@@ -948,11 +1001,16 @@ KilnResult KILN_CALL t_set_names(KilnOwner owner, KilnRegistryNameFn fn, void* u
     return KILN_OK;
 }
 
+KilnResult KILN_CALL t_decode_progress(KilnRegistryDecodeProgress* out) {
+    return base_progress_view::fill_decode_progress(base_progress::decode_progress().snapshot(), out);
+}
+
 const KilnRegistryApi kTable = {
     {sizeof(KilnRegistryApi), KILN_REGISTRY_VERSION},
     &t_status, &t_schema, &t_field_info, &t_subscribe_stage, &t_submit, &t_read, &t_select, &t_report, &t_subscribe_ready, &t_unsubscribe,
     &t_set_names,  // since 0.2.0-dev.32 (96 bytes)
     &kc::nc_lore_texts_api,  // since 0.2.0-dev.33.30 (104 bytes)
+    &t_decode_progress,  // since 1.0 (112 bytes)
 };
 
 // The Gate (DESIGN 3.3): the same order, with each mod's generation, for the Gate's owner table (kiln.internal.gate

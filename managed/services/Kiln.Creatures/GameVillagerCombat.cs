@@ -213,6 +213,12 @@ internal sealed unsafe partial class GameVillagerCombat : IVillagerCombatGame
 
     public string? Walker(EntityId v) => WalkerWord.Of(v);
 
+    public bool Investigating(EntityId v)
+    {
+        try { return Creatures.Of(v).State == EnemyState.Investigate; }
+        catch (Exception ex) when (ex is NotSupportedException or KeyNotFoundException or InvalidOperationException or KilnUnavailableException) { return false; }
+    }
+
     public void Attack(EntityId v, EntityId target) => Ref(v).PreferTarget(target, 6, 5000);
 
     public void StopOrders(EntityId v)

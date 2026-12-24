@@ -515,13 +515,14 @@ public static class AIs
     /// <summary>One that stands where it is put and never starts a fight: guards, townsfolk.</summary>
     public static readonly AIBlock Still = Vukah with { Key = "still", Moves = false, Fights = false };
     /// <summary>A companion that fights at your side: the game's own player-ally fighter (the necromancy gem's skeleton, 20 m sight,
-    /// close engaged distances), running when it has to, without roaming, investigating, fleeing home, calling for help, taunting,
-    /// prowling or idle turns. The brain of villager combat bodies (<see cref="VillagerCombatBlock.Brain"/>, since 0.2.0-dev.31.33).</summary>
+    /// close engaged distances), running when it has to and turning when hit from behind (<see cref="EnemyFeatures.Investigate"/> on,
+    /// without Awareness), without roaming, fleeing home, calling for help, taunting, prowling or idle turns. The brain of villager
+    /// combat bodies (<see cref="VillagerCombatBlock.Brain"/>, since 0.2.0-dev.31.33).</summary>
     public static readonly AIBlock Companion = new()
     {
         Key = "companion", Template = "Player_Companion_Skeleton_Melee_GemOfNecromancy", CallsForHelp = false,
         Enable = EnemyFeatures.Run,
-        Disable = EnemyFeatures.Roaming | EnemyFeatures.RunAround | EnemyFeatures.Patrol | EnemyFeatures.Investigate | EnemyFeatures.FleeHome |
+        Disable = EnemyFeatures.Roaming | EnemyFeatures.RunAround | EnemyFeatures.Patrol | EnemyFeatures.FleeHome |
                   EnemyFeatures.TriggerAlarm | EnemyFeatures.Interact | EnemyFeatures.UseTaunt | EnemyFeatures.Prowl | EnemyFeatures.IdleTurn |
                   EnemyFeatures.SearchForCover | EnemyFeatures.MoveToMarker,
     };

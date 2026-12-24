@@ -6834,10 +6834,15 @@ fn stopped_while_starting(game: &Path, launched: i64) -> Option<crate::start_pro
     (started + 30 >= launched && !p.is_final()).then_some(p)
 }
 
-/// The step a start began last, as the launcher's start window says it: "Running the early plugins (ShroudForge, 3 of 5)".
+/// The step a start began last, as the launcher's start window says it: "Running the early plugins (ShroudForge, 3 of 5)",
+/// or for 1.0 structured progress steps "Preparing the game's files: <mod>, 3 of 14" / "Reading the game's data after an
+/// update: 62 %".
 fn progress_step(p: &crate::start_progress::Progress) -> Option<String> {
     let s = p.steps.last()?;
     let label = if s.label.is_empty() { s.id.as_str() } else { s.label.as_str() };
+    if let Some(kind) = crate::start_progress::parse_detail(label, s.detail.as_deref()) {
+        return Some(crate::start_progress::format_detail(&kind));
+    }
     let count = match (s.done, s.total) {
         (Some(d), Some(t)) => Some(format!("{d} of {t}")),
         _ => None,

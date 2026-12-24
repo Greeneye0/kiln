@@ -5,7 +5,7 @@
 // left, on its line when there is room (Play's "Stop waiting" while Steam has not started the game).
 import type { ReactNode } from "react";
 import type { PreStart, StartTimeline } from "../api/commands";
-import { startWords, stepTime } from "./startProgress";
+import { displayStepLabel, isDataDecodeStep, startWords, stepTime } from "./startProgress";
 import { useT } from "../i18n";
 
 export function StartBar({ t: tl, words, className = "k-start-bar" }: { t: StartTimeline; words: ReturnType<typeof startWords>; className?: string }) {
@@ -37,7 +37,15 @@ export function StartProgress({ t: tl, prep, action }: { t: StartTimeline; prep?
         {steps.map((s) => (
           <li key={s.id} className={`k-start-step is-${s.state}`} aria-current={s.state === "running" ? "step" : undefined}>
             <span className="k-start-dot" aria-hidden />
-            <span className="k-start-name">{s.state === "running" ? s.label : s.state === "done" && s.id === "cook" ? t("shell.startPanel.cookingMods") : s.label}</span>
+            <span className="k-start-name">{
+              s.state === "running"
+                ? displayStepLabel(s)
+                : s.state === "done" && s.id === "cook"
+                  ? t("shell.startPanel.cookingMods")
+                  : isDataDecodeStep(s)
+                    ? t("shell.startProgress.dataDecodeStep")
+                    : s.label
+            }</span>
             <span className="k-start-time">{stepTime(s)}</span>
           </li>
         ))}

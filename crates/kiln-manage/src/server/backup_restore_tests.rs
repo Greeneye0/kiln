@@ -7,9 +7,27 @@ use crate::server::instance::{InstanceKind, ServerRunner};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FaultKind {
+    Io,
+    DiskFull,
+    PowerCut,
+}
+
+const POWER_CUT_MSG: &str = "SIMULATED_POWER_CUT";
+
 thread_local! {
     /// The restore fails as it is about to place what ends with this.
     static FAIL_PLACING: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    static FAIL_PLACING_KIND: Cell<FaultKind> = const { Cell::new(FaultKind::Io) };
+    /// The restore fails as it is about to move aside what ends with this.
+    static FAIL_ASIDE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    static FAIL_ASIDE_KIND: Cell<FaultKind> = const { Cell::new(FaultKind::Io) };
+    /// A cross-disk file copy fails when copying to a destination ending with this.
+    static FAIL_COPY_FILE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    static FAIL_COPY_KIND: Cell<FaultKind> = const { Cell::new(FaultKind::DiskFull) };
+    /// Overrides available disk space reported to `room()`.
+    static FORCED_FREE: Cell<Option<u64>> = const { Cell::new(None) };
     /// Every rename is refused as one to another disk is.
     static CROSS_DISK: Cell<bool> = const { Cell::new(false) };
     /// After the failure of [`FAIL_PLACING`] no rename works any more.
@@ -17,13 +35,49 @@ thread_local! {
     static STUCK: Cell<bool> = const { Cell::new(false) };
 }
 
+fn fault_error(kind: FaultKind, what: &str) -> Error {
+    match kind {
+        FaultKind::Io => Error::new(ErrorCode::Io, format!("injected failure while {what}")),
+        FaultKind::DiskFull => std::io::Error::from(std::io::ErrorKind::StorageFull).into(),
+        FaultKind::PowerCut => Error::new(ErrorCode::Io, format!("{POWER_CUT_MSG} while {what}")),
+    }
+}
+
+pub(super) fn forced_free_space() -> Option<u64> {
+    FORCED_FREE.get()
+}
+
+pub(super) fn is_power_cut(e: &Error) -> bool {
+    e.message.contains(POWER_CUT_MSG)
+}
+
+pub(super) fn before_aside(live: &Path) -> Result<()> {
+    let hit = FAIL_ASIDE.with_borrow(|end| end.as_ref().is_some_and(|end| live.ends_with(end)));
+    if hit {
+        FAIL_ASIDE.set(None);
+        Err(fault_error(FAIL_ASIDE_KIND.get(), "moving aside"))
+    } else {
+        Ok(())
+    }
+}
+
 pub(super) fn before_placing(live: &Path) -> Result<()> {
     match FAIL_PLACING.with_borrow(|end| end.as_ref().is_some_and(|end| live.ends_with(end))) {
         true => {
             STUCK.set(THEN_STUCK.get());
-            Err(Error::new(ErrorCode::Io, "injected failure while moving"))
+            Err(fault_error(FAIL_PLACING_KIND.get(), "moving"))
         }
         false => Ok(()),
+    }
+}
+
+pub(super) fn before_copy_file(to: &Path) -> Result<()> {
+    let hit = FAIL_COPY_FILE.with_borrow(|end| end.as_ref().is_some_and(|end| to.ends_with(end)));
+    if hit {
+        FAIL_COPY_FILE.set(None);
+        Err(fault_error(FAIL_COPY_KIND.get(), "copying"))
+    } else {
+        Ok(())
     }
 }
 
@@ -68,6 +122,12 @@ struct Server {
 impl Drop for Server {
     fn drop(&mut self) {
         FAIL_PLACING.set(None);
+        FAIL_PLACING_KIND.set(FaultKind::Io);
+        FAIL_ASIDE.set(None);
+        FAIL_ASIDE_KIND.set(FaultKind::Io);
+        FAIL_COPY_FILE.set(None);
+        FAIL_COPY_KIND.set(FaultKind::DiskFull);
+        FORCED_FREE.set(None);
         CROSS_DISK.set(false);
         THEN_STUCK.set(false);
         STUCK.set(false);
@@ -743,4 +803,239 @@ fn the_sizes_in_both_tars_listings_are_read() {
     assert_eq!(listed_bytes(bsd), Some(1234));
     assert_eq!(listed_bytes(b"-rw-r--r-- something else\n"), None);
     assert_eq!(listed_bytes(b""), Some(0));
+}
+
+#[test]
+fn disk_full_refuses_before_touching_live_files() {
+    let s = Server::new();
+    for rel in RECORDS {
+        s.put(rel, b"records of the backup");
+    }
+    let tar_name = s.backup();
+    let kiln_name = saves_backup(&s, &[SAVES_WORLD, SAVES_RECORDS]);
+    s.play_on();
+    for rel in RECORDS {
+        s.put(rel, b"records of today");
+    }
+    FORCED_FREE.set(Some(8));
+    s.assert_refused(&tar_name, &["not enough free space", "nothing was changed"]);
+    s.assert_refused(&kiln_name, &["not enough free space", "nothing was changed"]);
+    FORCED_FREE.set(None);
+    s.restore(&tar_name).0.unwrap();
+    assert_eq!(s.get(SAVE), noise(1));
+    assert_eq!(s.get(SPAWNED), b"records of the backup");
+}
+
+#[test]
+fn disk_full_during_cross_disk_moves_puts_everything_back() {
+    let s = Server::new();
+    for rel in RECORDS {
+        s.put(rel, b"records of the backup");
+    }
+    let name = s.backup();
+    s.play_on();
+    for rel in RECORDS {
+        s.put(rel, b"records of today");
+    }
+    CROSS_DISK.set(true);
+    FAIL_COPY_KIND.set(FaultKind::DiskFull);
+    // Disk full while moving live files to `before-restore-*` (aside) and while placing staged files into live.
+    for at in [
+        "kiln-data/kiln.build/transient/3ad85aea.log",
+        "kiln-data/spawn/3ad85aea.json",
+        "savegame/3ad85aea",
+        "kiln/data/kiln.build/transient/3ad85aea.log",
+        "kiln/data/spawn/3ad85aea.json",
+        "kiln/data/worlds/3ad85aea/7/world.json",
+        "kiln/data/kiln-admin/config.json",
+    ] {
+        FAIL_COPY_FILE.set(Some(at.into()));
+        s.assert_refused(&name, &["everything was put back"]);
+        s.assert_no_staging();
+    }
+    FAIL_COPY_FILE.set(None);
+    CROSS_DISK.set(false);
+    s.restore(&name).0.unwrap();
+    for rel in RECORDS {
+        assert_eq!(s.get(rel), b"records of the backup", "{rel}");
+    }
+}
+
+#[test]
+fn power_cut_at_every_move_preserves_replaced_files_and_retry_completes() {
+    let s = Server::new();
+    for rel in RECORDS {
+        s.put(rel, b"records of the backup");
+    }
+    let name = s.backup();
+
+    // 1. Power cut before moving each live record/save aside.
+    for at in [
+        "kiln/data/worlds",
+        "kiln/data/kiln.build/transient",
+        "kiln/data/spawn",
+        "savegame",
+        ADMIN,
+    ] {
+        s.play_on();
+        for rel in RECORDS {
+            s.put(rel, b"records of today");
+        }
+        FAIL_ASIDE_KIND.set(FaultKind::PowerCut);
+        FAIL_ASIDE.set(Some(at.into()));
+        let err = s.restore(&name).0.expect_err("expected power cut");
+        assert!(err.message.contains(POWER_CUT_MSG), "{at}: {}", err.message);
+        FAIL_ASIDE.set(None);
+        // Never leave the restored save next to today's active transient/spawn records.
+        if s.dir.join(SAVE).exists() && s.get(SAVE) == noise(1) {
+            assert_ne!(s.dir.join("kiln/data/kiln.build/transient/3ad85aea.log").exists()
+                .then(|| s.get("kiln/data/kiln.build/transient/3ad85aea.log")),
+                Some(b"records of today".to_vec()), "{at}");
+            assert_ne!(s.dir.join(SPAWNED).exists().then(|| s.get(SPAWNED)),
+                Some(b"records of today".to_vec()), "{at}");
+        }
+        // Retry completes cleanly and removes any abandoned staging folder.
+        s.restore(&name).0.unwrap();
+        assert_eq!(s.get(SAVE), noise(1), "{at}");
+        for rel in RECORDS {
+            assert_eq!(s.get(rel), b"records of the backup", "{at} -> {rel}");
+        }
+        s.assert_no_staging();
+    }
+
+    // 2. Power cut right before placing each staged folder/file into live.
+    for at in [
+        "savegame",
+        "kiln/data/worlds",
+        "kiln/data/kiln.build/transient",
+        "kiln/data/spawn",
+        ADMIN,
+    ] {
+        s.play_on();
+        for rel in RECORDS {
+            s.put(rel, b"records of today");
+        }
+        let before_kept: std::collections::HashSet<PathBuf> = s.kept().into_iter().collect();
+        FAIL_PLACING_KIND.set(FaultKind::PowerCut);
+        FAIL_PLACING.set(Some(at.into()));
+        let err = s.restore(&name).0.expect_err("expected power cut");
+        assert!(err.message.contains(POWER_CUT_MSG), "{at}: {}", err.message);
+        FAIL_PLACING.set(None);
+        // Before placing savegame (and after), today's transient and spawn have ALREADY been moved to before-restore.
+        let new_kept: Vec<PathBuf> = s.kept().into_iter().filter(|p| !before_kept.contains(p)).collect();
+        assert_eq!(new_kept.len(), 1, "{at}: expected one new before-restore folder");
+        let newest = &new_kept[0];
+        assert_eq!(std::fs::read(newest.join("kiln-data/kiln.build/transient/3ad85aea.log")).unwrap(), b"records of today", "{at}");
+        assert_eq!(std::fs::read(newest.join("kiln-data/spawn/3ad85aea.json")).unwrap(), b"records of today", "{at}");
+        if s.dir.join(SAVE).exists() && s.get(SAVE) == noise(1) {
+            assert!(
+                !s.dir.join("kiln/data/kiln.build/transient/3ad85aea.log").exists()
+                    || s.get("kiln/data/kiln.build/transient/3ad85aea.log") == b"records of the backup",
+                "{at}: T0 save must never sit beside T1 transient"
+            );
+            assert!(
+                !s.dir.join(SPAWNED).exists() || s.get(SPAWNED) == b"records of the backup",
+                "{at}: T0 save must never sit beside T1 spawn"
+            );
+        }
+        // Retry finishes restore cleanly.
+        s.restore(&name).0.unwrap();
+        assert_eq!(s.get(SAVE), noise(1), "{at}");
+        for rel in RECORDS {
+            assert_eq!(s.get(rel), b"records of the backup", "{at} -> {rel}");
+        }
+        s.assert_no_staging();
+    }
+}
+
+#[test]
+fn kiln_saves_restore_notes_omitted_world_files() {
+    let s = Server::new();
+    let name = saves_backup(&s, &[SAVES_WORLD, SAVES_RECORDS]);
+    s.play_on();
+    s.put("kiln/data/kiln.build/transient/3ad85aea.log", b"T1 transient");
+    s.put(SPAWNED, b"T1 spawn");
+    let (r, last) = s.restore(&name);
+    r.unwrap();
+    assert!(
+        last.contains("does not include temporary blocks or spawned-entity lists"),
+        "expected omitted worldFiles note, got: {last}"
+    );
+    assert_eq!(s.get("kiln/data/kiln.build/transient/3ad85aea.log"), b"T1 transient");
+    assert_eq!(s.get(SPAWNED), b"T1 spawn");
+}
+
+#[test]
+fn tarball_excludes_before_restore_world_files() {
+    let s = Server::new();
+    s.put("kiln/data/kiln.build/transient/3ad85aea.bin", b"live-bin");
+    s.put("kiln/data/kiln.build/transient/3ad85aea.bin.before-restore-20261224T000000Z", b"aside-bin");
+    s.put("kiln/data/spawn/3ad85aea.json", b"live-spawn");
+    s.put("kiln/data/spawn/3ad85aea.json.before-restore-20261224T000000Z", b"aside-spawn");
+    let name = s.backup();
+    let out = crate::hostenv::command("tar")
+        .arg("-tzf")
+        .arg(s.backups().join(&name))
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let listing = String::from_utf8_lossy(&out.stdout);
+    assert!(listing.contains("3ad85aea.bin"), "{listing}");
+    assert!(listing.contains("3ad85aea.json"), "{listing}");
+    assert!(!listing.contains(".before-restore-"), "set-aside files piled into next tarball:\n{listing}");
+}
+
+#[test]
+fn mods_off_restore_reports_where_aside_world_files_are() {
+    let s = Server::new();
+    s.put("kiln/data/kiln.build/transient/3ad85aea.bin", b"T0-bin");
+    s.put("kiln/data/spawn/3ad85aea.json", b"T0-spawn");
+    let dirs = crate::saves::server_backup_dirs(&s.dir, &s.dir.join("savegame"));
+    let made = crate::saves::backup_server_before_start(
+        &s.backups(),
+        mods_off_id(&s.instance),
+        &dirs,
+        WithoutMods::SafeIdle,
+    ).unwrap().unwrap();
+    let name = format!("{MODS_OFF}{}", made.backup.id);
+
+    s.play_on();
+    s.put("kiln/data/kiln.build/transient/3ad85aea.bin", b"T1-bin");
+    s.put("kiln/data/spawn/3ad85aea.json", b"T1-spawn");
+
+    let (r, last) = s.restore(&name);
+    r.unwrap();
+    assert!(
+        last.contains(".before-restore-"),
+        "mods-off restore progress should tell player where aside world files are, got: {last}"
+    );
+}
+
+#[test]
+fn tarball_succeeds_with_statically_torn_transient_pair() {
+    let s = Server::new();
+    let fnv64 = |bytes: &[u8]| {
+        let mut h: u64 = 1469598103934665603;
+        for &b in bytes {
+            h = (h ^ u64::from(b)).wrapping_mul(1099511628211);
+        }
+        h
+    };
+    let mut bin = Vec::new();
+    bin.extend_from_slice(b"KLNTRJ02");
+    bin.extend_from_slice(&2u32.to_le_bytes());
+    bin.extend_from_slice(&0u32.to_le_bytes());
+    bin.extend_from_slice(&1u64.to_le_bytes());
+    bin.extend_from_slice(&fnv64(&bin).to_le_bytes());
+
+    let mut log = Vec::new();
+    log.extend_from_slice(b"KLNTRL02");
+    log.extend_from_slice(&2u64.to_le_bytes());
+    log.extend_from_slice(&fnv64(&log).to_le_bytes());
+
+    s.put("kiln/data/kiln.build/transient/3ad85aea.bin", &bin);
+    s.put("kiln/data/kiln.build/transient/3ad85aea.log", &log);
+    // Statically torn pair on disk must not block scheduled server tarball backups or spin through 3 tar runs.
+    let name = s.backup();
+    assert!(s.backups().join(&name).is_file(), "tarball backup should succeed: {name}");
 }

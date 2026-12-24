@@ -92,6 +92,8 @@ internal interface IVillagerCombatGame
     /// <summary>His path walker's word on its last walk, for kiln.log: its state and last path result by the game's names
     /// ("path walker TargetNotReachable, last path result NoPathFound"); null when this build's layout does not name them.</summary>
     string? Walker(EntityId villager);
+    /// <summary>His enemy brain is currently in Investigate (turning or moving toward a suspicious hit, with no target yet).</summary>
+    bool Investigating(EntityId villager) => false;
     void Attack(EntityId villager, EntityId target);
     /// <summary>The order's parts on his enemy brain go (the guard order, the home zone and its walk there, the held target).</summary>
     void StopOrders(EntityId villager);
@@ -906,6 +908,12 @@ internal sealed partial class VillagerFights
             return;
         }
         if (now < f.NextReturnMs) return;
+        if (_game.Investigating(e))
+        {
+            ForgetReturn(f);
+            f.NextReturnMs = now + PostReturnRetryMs;
+            return;
+        }
         var away = at.DistanceTo(post);
         var stalled = f.ReturnAway >= 0 && f.ReturnAway - away < PostReturnProgress;
         var lastWaitMs = f.ReturnWaitMs;

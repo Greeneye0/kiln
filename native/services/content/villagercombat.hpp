@@ -17,10 +17,12 @@
 // template's Health holds no base values, so without it a body would start at 0 of 0 health, which the game's death
 // program takes for a death (docs/re/villager-combat.md lab 2: 119/119 at level 1 with it). No loot, no XP source, no
 // fall, oxygen or spawn-time components; his faction, home and his own components stay. The brain's switches: no roaming,
-// investigate, flee, alarm, call for help, taunt, prowl, idle turns, cover search or interaction (their sequences are the
-// skeleton's, which his graph does not have), never destroyed after a death sequence, never "guard me", and no Combat
-// until a mod's order turns it on for him (Kiln never makes a villager fight by itself). His ClientLocomotion.runSpeed is
-// the Vukah's 4.5 (with the villagers' 6.5 he plays Walk up to about 6.4 m/s; it moves the Run state's threshold only).
+// awareness, flee, alarm, call for help, taunt, prowl, idle turns, cover search or interaction (their sequences are the
+// skeleton's, which his graph does not have); Investigate stays on with useSuspiciousSequence and checkFriendHitDistance
+// off (so hits from outside his 90-degree view cone turn him toward the attacker via PathWalker and Turn_* without
+// skeleton sequences, noise wandering or nearby friend hits pulling him off post), never destroyed after a death sequence,
+// never "guard me", and no Combat until a mod's order turns it on for him (Kiln never makes a villager fight by itself).
+// ClientLocomotion.runSpeed is the Vukah's 4.5 (with villagers' 6.5 he plays Walk up to ~6.4 m/s; it moves Run only).
 //
 // Several blocks may name one villager (one mod or several): his template gets one patch, owned by the first mod that
 // names him, with every block's styles; a second brain for him refuses the later mod (expand()).
@@ -125,10 +127,12 @@ inline constexpr const char* kBrainComponents[] = {
     "CombatFlags", "DamageSusceptibility", "DamageMod", "Strength", "Dexterity", "Intelligence", "HealthBar",
 };
 // The enemy brain's features a villager's template keeps (keen::ecs::EnemyFeature names): he moves, turns, runs, uses the
-// threat system and goes back to his home zone. Combat is not one of them: Kiln never makes a villager fight by itself, so
-// his brain fights only once a mod's order turns Combat on for him alone (kiln.creatures' per-creature features, the
-// FEATURES_ON layer). Everything else stays off.
-inline constexpr const char* kFeatures[] = {"UseThreatSystem", "Move", "Rotate", "ReturnHome", "Run"};
+// threat system, goes back to his home zone and investigates hits from outside his 90-degree view cone (with Awareness,
+// investigateSetup.useSuspiciousSequence and awarenessSetup.checkFriendHitDistance off, so noises and nearby friend hits
+// do not pull him off post and no skeleton sequence plays).
+// Combat is not one of them: Kiln never makes a villager fight by itself, so his brain fights only once a mod's order
+// turns Combat on for him alone (kiln.creatures' per-creature features, the FEATURES_ON layer). Everything else stays off.
+inline constexpr const char* kFeatures[] = {"UseThreatSystem", "Move", "Rotate", "ReturnHome", "Run", "Investigate"};
 // The player's collider flags whose shapes are added beside his own.
 inline constexpr const char* kMergeFlags[] = {"Combat", "Solid", "BlockCamera"};
 
@@ -286,6 +290,8 @@ inline nlohmann::json patch(const Body& b, const Villager& v, bool settings = tr
     for (const char* f : kFeatures) features.push_back(f);
     nlohmann::json set = {
         {"Enemy01BehaviorState.enabledFeatures", features},
+        {"Enemy01BehaviorState.investigateSetup.useSuspiciousSequence", false},
+        {"Enemy01BehaviorState.awarenessSetup.checkFriendHitDistance", 0},
         {"Enemy01BehaviorState.deathSetup.destroyAfterDeathSequenceDuration", false},
         {"Enemy01BehaviorState.guardSetup.canGuardPlayer", false},
         {"Enemy01BehaviorState.dodgingSetup.isEnabled", false},

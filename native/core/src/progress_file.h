@@ -34,7 +34,8 @@ namespace kiln::progress_file {
 
 using progress::clip;
 
-inline constexpr uint64_t kDetailEveryMs = 250;  // a change of label, detail or count: at most this often
+inline constexpr uint64_t kDetailEveryMs = 250;     // a change of label, detail or count: at most this often
+inline constexpr uint64_t kHeartbeatEveryMs = 15000; // unchanged non-empty step report: refresh atMs/mtime at most this often
 inline constexpr uint64_t kPartMinMs = 500;      // a part shorter than this is not kept
 inline constexpr size_t kMaxParts = 16;          // per step
 
@@ -357,21 +358,42 @@ public:
     Writer& operator=(const Writer&) = delete;
 
     Result step(std::string_view id, std::string_view label = {}, std::string_view detail = {}, uint64_t done = 0,
-                uint64_t total = 0) {
-        return apply([&](uint64_t now, Model::Change* c) { return model_.step(id, label, detail, done, total, now, c); });
+                uint64_t total = 0, bool claim_detail = false) {
+        return apply([&](uint64_t now, Model::Change* c) {
+            const std::string prev = model_.running();
+            const Result r = model_.step(id, label, detail, done, total, now, c);
+            if (r == Result::ok) {
+                if (prev != id || total > 0 || !claim_detail) detail_claimed_ = false;
+                if (claim_detail && !detail.empty()) detail_claimed_ = true;
+            }
+            // A slow living step (such as a post-update game-data decode moving within the same 1 %) repeats its
+            // non-empty label/detail as a heartbeat: allow refreshing atMs/mtime at most once per kHeartbeatEveryMs so
+            // the launcher's quiet check does not mistake live progress for a hang.
+            if (r == Result::ok && *c == Model::Change::none && (!label.empty() || !detail.empty()) &&
+                writes_ > 0 && now >= last_write_ && now - last_write_ >= kHeartbeatEveryMs) {
+                *c = Model::Change::later;
+            }
+            return r;
+        });
     }
     Result skip_to(std::string_view id, std::string_view label, std::string_view detail, std::vector<std::string>* dropped) {
-        return apply([&](uint64_t now, Model::Change* c) { return model_.skip_to(id, label, detail, now, c, dropped); });
+        return apply([&](uint64_t now, Model::Change* c) {
+            const Result r = model_.skip_to(id, label, detail, now, c, dropped);
+            if (r == Result::ok) detail_claimed_ = false;
+            return r;
+        });
     }
     // The first step, which began before the writer existed (boot's start: at 0).
     Result first(std::string_view id, uint64_t at) {
         return apply([&](uint64_t, Model::Change* c) { return model_.step(id, {}, {}, 0, 0, at, c); });
     }
-    // The detail of `id` when it is the running step; nothing otherwise (refused).
+    // The detail of `id` when it is the running step; nothing otherwise (refused). Also refused once a v2 caller
+    // claimed the step's canonical detail via api_step (so localized Win32 window lines never overwrite or race with
+    // canonical English progress.json text).
     Result detail_if_running(std::string_view id, std::string_view detail) {
         return apply([&](uint64_t now, Model::Change* c) {
             const Model& m = model_;
-            if (m.running() != id) return Result::refused;
+            if (m.running() != id || detail_claimed_) return Result::refused;
             return model_.step(id, {}, detail, 0, 0, now, c);
         });
     }
@@ -475,7 +497,7 @@ private:
     Clock clock_;
     std::function<void()> on_fail_;
     std::function<void(const std::string&)> on_note_;
-    bool pending_ = false, now_ = false, written_final_ = false, stop_ = false;
+    bool pending_ = false, now_ = false, written_final_ = false, stop_ = false, detail_claimed_ = false;
     std::thread thread_;  // last: it starts once everything above is there
     uint64_t writes_ = 0, failures_ = 0, last_write_ = 0;
 };

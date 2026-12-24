@@ -104,13 +104,39 @@ pub async fn cook_run(app: AppHandle, game_id: String, mod_id: Option<String>) -
                     report(active, done, total, failed, job, line, false);
                 },
                 &mut |ev| {
-                    let frac = (ev.total > 0).then(|| ev.current as f32 / ev.total as f32);
-                    let text = if ev.stage == "mod" && ev.total > 0 {
-                        format!("Preparing ShroudForge mods: {} ({} of {})", ev.mod_name, ev.current, ev.total)
+                    if play {
+                        super::launch::track(&g.id, |t| {
+                            t.prepass_event(super::launch::now_ms(), &ev.stage, &ev.mod_name, ev.current, ev.total)
+                        });
+                    }
+                    let frac = if ev.total > 0 {
+                        let pct = (ev.current.min(ev.total) as f32 / ev.total as f32).clamp(0.0, 0.999).max(max_pct.get());
+                        max_pct.set(pct);
+                        Some(pct)
                     } else {
-                        "Preparing ShroudForge mods".to_string()
+                        let cur = max_pct.get();
+                        (cur > 0.0).then_some(cur)
                     };
-                    p.borrow_mut().report(frac, &text);
+                    let kind = if ev.stage == "mod" && ev.total > 0 {
+                        let name = kiln_manage::start_progress::clean_mod_name(&ev.mod_name);
+                        kiln_manage::start_progress::DetailKind::ShroudForgePass {
+                            mod_name: (!name.is_empty()).then_some(name),
+                            current: ev.current.min(ev.total),
+                            total: ev.total,
+                        }
+                    } else if ev.stage == "commit" {
+                        kiln_manage::start_progress::DetailKind::ShroudForgeCommit
+                    } else {
+                        kiln_manage::start_progress::DetailKind::ShroudForgePreparing
+                    };
+                    let text = kiln_manage::start_progress::format_detail(&kind);
+                    let pct_key = frac.map_or(u32::MAX, |f| (f * 10_000.0).round() as u32);
+                    let mut prev = last_report.borrow_mut();
+                    if prev.as_ref().is_none_or(|(k, m)| *k != pct_key || m != &text) {
+                        *prev = Some((pct_key, text.clone()));
+                        drop(prev);
+                        p.borrow_mut().report(frac, &text);
+                    }
                 },
                 &canceled,
             )

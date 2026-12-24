@@ -6283,6 +6283,8 @@
     "missingContentFirst": "还原之前，请先安装保存该世界时所用的模组：没有它们就启动，会再次失去这些东西。",
     "local": "本地副本",
     "restored": "已还原",
+    "worldFilesOmitted": "这个旧备份不包含临时方块或已生成实体列表，因此保留了当前的文件未做改动。",
+    "worldFilesAside": "先前的世界文件已以 *.before-restore-* 名称另存于 {folder}。",
     "deleteAsk": "删除此备份？",
     "backedUp": "已备份",
     "backUpTitle": "备份存档",
@@ -6696,7 +6698,13 @@
       "sfStepMods": "运行模组",
       "sfStepVerify": "检查准备好的游戏数据",
       "sfStepWrite": "写入游戏数据",
-      "sfStepSave": "保存结果"
+      "sfStepSave": "保存结果",
+      "sfPassMod": "正在准备游戏文件：{mod}，{current}/{total}",
+      "sfPassCount": "正在准备游戏文件：{current}/{total}",
+      "sfPassCommit": "正在准备游戏文件：写入游戏数据",
+      "sfPassPreparing": "正在准备游戏文件",
+      "dataDecode": "更新后正在读取游戏数据：{pct} %",
+      "dataDecodeStep": "更新后正在读取游戏数据"
     },
     "appShell": {
       "thanksgiving": "感恩节快乐",
@@ -6764,7 +6772,10 @@
       "taskPausedStarting": "游戏启动期间已暂停",
       "taskPausedSteam": "Steam 更新游戏期间已暂停",
       "taskDone": "已构建 {count} 个",
-      "taskDoneFailed": "已构建 {done} 个，失败 {failed} 个（{names}）"
+      "taskDoneFailed": "已构建 {done} 个，失败 {failed} 个（{names}）",
+      "prepNextStartCount": "正在为下次启动准备模组：{done}/{total}",
+      "prepNextStart": "正在为下次启动准备模组",
+      "prepNextStartDone": "已为下次启动准备好模组"
     },
     "catalogInstall": {
       "findGameFirst": "请先在「开始游戏」页找到 Enshrouded。",

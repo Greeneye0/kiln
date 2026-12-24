@@ -10324,6 +10324,7 @@
         "KilnRegistryApi": {
           "align": 8,
           "fields": {
+            "decode_progress": 104,
             "field_info": 24,
             "header": 0,
             "lore_notes": 96,
@@ -10338,7 +10339,19 @@
             "subscribe_stage": 32,
             "unsubscribe": 80
           },
-          "size": 104
+          "size": 112
+        },
+        "KilnRegistryDecodeProgress": {
+          "align": 4,
+          "fields": {
+            "active": 4,
+            "done": 8,
+            "generation": 20,
+            "percent": 16,
+            "size": 0,
+            "total": 12
+          },
+          "size": 24
         },
         "KilnRegistryFieldInfo": {
           "align": 4,
@@ -10400,7 +10413,7 @@
           "size": 16
         }
       },
-      "sha256": "aea31898418326f2caccfde0caf9ddff743b20dc3cf0799df9c2d737a7632a97"
+      "sha256": "075c385b0b90fdeebdd006aac1bea19b58fd67c67d38bd638f2e3ba2bf4bacf8"
     },
     "native/core/abi/services/kiln_registry_declared.h": {
       "function_macros": [],
@@ -17440,7 +17453,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "9fe1afc2686e3447e6f89d8e849275ceb1c84cf21a41fef2b79adf5cff7058b8",
+    "src/layout.rs": "d31248a885ce08ea5ea1ca1bced1578b077aa633de2d963e4b6b06356dab1ae0",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17528,7 +17541,7 @@
     "src/services/kiln_profile.rs": "7ef9dd4e62ad6ba9c56a88be48c9eda6c26074a6a40405f38c609c8a77d6210c",
     "src/services/kiln_progress.rs": "c998158ce04361ac9ab67651855cb45c6386cfbcec6a28c57140710d14a50bc1",
     "src/services/kiln_queries.rs": "ccc929a380b60ad149a877a174b49053fffc2519d28e6d7eef0c23edd0c54c38",
-    "src/services/kiln_registry.rs": "6a13ca40e2760b1db035294200949ecdcf35fe4ae6e66f3c82afba8d606ce39a",
+    "src/services/kiln_registry.rs": "8ea85075bbc3d9a6d1ffc1386fd9d30fe30d65dba3030329a7aa42e8acb14ae6",
     "src/services/kiln_registry_declared.rs": "e043c4188ccbc558878ad6e7448f0d352a402cd99392ced9618897e5467f5d0b",
     "src/services/kiln_registry_live.rs": "da9a69836002b7be3e9ae74260cc342c848da7ff6a71b1c6ca9ef8424f079805",
     "src/services/kiln_registry_view.rs": "3b9f0e24d87b8f23b8b18590ee5642b77456a701c1eb270d2d3026f1f7827956",

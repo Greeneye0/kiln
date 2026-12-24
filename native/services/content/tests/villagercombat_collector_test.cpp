@@ -171,13 +171,16 @@ void with_guard() {
     for (const StructOp& o : g->docs[0].ops)
         if (o.op == '+') check(o.names == std::vector<std::string>{villagercombat::kSettings}, "only the chase leash's component is added");
     check(copied == 21, "20 brain components and the player's hit reactions copied");
-    bool features = false, never_destroyed = false, run_speed = false;
+    bool features = false, never_destroyed = false, no_suspicious = false, no_friend_hit = false, run_speed = false;
     for (const Set& s : g->docs[0].sets) {
         features |= s.path == "Enemy01BehaviorState.enabledFeatures";
         never_destroyed |= s.path == "Enemy01BehaviorState.deathSetup.destroyAfterDeathSequenceDuration" && s.value == false;
+        no_suspicious |= s.path == "Enemy01BehaviorState.investigateSetup.useSuspiciousSequence" && s.value == false;
+        no_friend_hit |= s.path == "Enemy01BehaviorState.awarenessSetup.checkFriendHitDistance" && s.value == 0;
         run_speed |= s.path == "ClientLocomotion.runSpeed" && s.value == 4.5;
     }
-    check(features && never_destroyed && run_speed, "the brain's switches and runSpeed are set");
+    check(features && never_destroyed && no_suspicious && no_friend_hit && run_speed,
+          "the brain's switches, no suspicious sequence, no friend-hit investigate, and runSpeed are set");
     check(rows.count(villagercombat::kBodyRow) && rows[villagercombat::kBodyRow].first == KILN_CAP_AVAILABLE &&
               has(rows[villagercombat::kBodyRow].second, "2 villager template(s)"),
           "villagers.combat.body says which templates got a body");

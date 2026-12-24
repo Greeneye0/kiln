@@ -146,8 +146,16 @@ async fn ask_saves(a: Value, tool: &str) -> Result<Question, Error> {
 }
 
 async fn saves_restore(_: Arc<Ctx>, a: Value) -> Result<Value, Error> {
-    saves::saves_restore(str_arg(&a, "game_id")?, str_arg(&a, "backup_id")?).await?;
-    Ok(json!({"restored": true}))
+    let res = saves::saves_restore(str_arg(&a, "game_id")?, str_arg(&a, "backup_id")?).await?;
+    let mut out = serde_json::Map::new();
+    out.insert("restored".into(), json!(true));
+    if !res.world_files_aside.is_empty() {
+        out.insert("worldFilesAside".into(), json!(res.world_files_aside));
+    }
+    if res.world_files_omitted {
+        out.insert("note".into(), json!(kiln_manage::saves::WORLD_FILES_OMITTED_NOTE));
+    }
+    Ok(Value::Object(out))
 }
 
 async fn saves_delete(_: Arc<Ctx>, a: Value) -> Result<Value, Error> {
