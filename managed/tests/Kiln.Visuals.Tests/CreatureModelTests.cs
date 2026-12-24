@@ -265,6 +265,53 @@ public sealed class CreatureModelTests : IDisposable
         void Count() => dropped++;
     }
 
+    [Fact]
+    public void A_model_chosen_at_the_start_of_the_next_hosted_world_stays()
+    {
+        CreatureModelSync.ServerTick();
+        Assert.Null(CreatureModelSync.Publish(E, Horse, Armour, null));
+        CreatureModelSync.ServerStopping();
+        Assert.Empty(CreatureModelSync.Held);
+
+        _host.ServerWorldSession = 2;
+        Assert.Null(CreatureModelSync.Publish(E, Horse, Cloth, null));  // in ServerStarted, before the first tick
+        CreatureModelSync.ServerTick();
+        Assert.Equal(Cloth, CreatureModelSync.Held[E.Value].Model);
+        Assert.Equal(Cloth, Assert.Single(_host.Native[^1].Rows).Model);
+    }
+
+    [Fact]
+    public void Rows_go_to_the_native_table_again_when_creature_models_come_back_on()
+    {
+        Assert.Null(CreatureModelSync.Publish(E, Horse, Armour, null));
+        CreatureModelSync.ClientTick();
+        var calls = _host.Native.Count;
+        _host.Available = false;  // native forgot its rows
+        CreatureModelSync.ClientTick();
+        Assert.Equal(calls, _host.Native.Count);
+        _host.Available = true;
+        CreatureModelSync.ClientTick();
+        Assert.Equal(calls + 1, _host.Native.Count);
+        Assert.Equal(E.Value, Assert.Single(_host.Native[^1].Rows).Entity);
+        CreatureModelSync.ClientTick();
+        Assert.Equal(calls + 1, _host.Native.Count);
+    }
+
+    [Fact]
+    public void Rows_of_a_world_that_ended_on_another_thread_go_at_the_next_step()
+    {
+        Assert.Null(CreatureModelSync.Publish(E, Horse, Armour, null));
+        CreatureModelSync.ClientTick();
+        _host.NativeRc = VisualsNative.ErrWrongThread;
+        CreatureModelSync.ServerStopping();
+        _host.NativeRc = VisualsNative.Ok;
+        var calls = _host.Native.Count;
+        CreatureModelSync.ClientTick();
+        Assert.Equal(calls + 1, _host.Native.Count);
+        Assert.Equal(VisualsNative.CreatureModelsReplace, _host.Native[^1].Flags);
+        Assert.Empty(_host.Native[^1].Rows);
+    }
+
     // ---- a joined client ----
 
     private void Join()

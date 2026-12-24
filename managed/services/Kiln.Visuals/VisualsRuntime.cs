@@ -1473,7 +1473,7 @@ internal static unsafe partial class VisualsRuntime
 
     internal static void OnServerStopping()
     {
-        CreatureModelSync.ClearAll();
+        CreatureModelSync.ServerStopping();
         List<uint>? all = null;
         lock (StateLock)
         {
