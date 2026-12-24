@@ -222,7 +222,8 @@ void on_set_state_after_cb(gf::routines::setState::AfterEvent& ev) {
 }
 
 void on_finish_before_cb(gf::routines::finishState::BeforeEvent& ev) {
-    if (ev.cancelled() || t_finish_depth >= kStackMax) return;
+    // Also for a call somebody canceled already: its after runs too, and must find its own entry, not an outer call's.
+    if (t_finish_depth >= kStackMax) return;
     const auto frame = g_engine.on_finish_state_before(ev.ctx, ev.condition);
     if (frame.watch) {
         t_finish_stack[t_finish_depth++] = FinishEntry{ev.ctx, ev.caller(), frame};

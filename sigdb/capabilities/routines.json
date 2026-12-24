@@ -27,37 +27,37 @@
         {
           "symbol": "routines/VillagerWorker",
           "mode": "steer",
-          "at": "native/services/routines/routines.cpp:291-292"
+          "at": "native/services/routines/routines.cpp:292-293"
         },
         {
           "symbol": "routines/DecideTask",
           "mode": "steer",
-          "at": "native/services/routines/routines.cpp:283"
+          "at": "native/services/routines/routines.cpp:284"
         },
         {
           "symbol": "routines/SetState",
           "mode": "steer",
-          "at": "native/services/routines/routines.cpp:284-285"
+          "at": "native/services/routines/routines.cpp:285-286"
         },
         {
           "symbol": "routines/FinishState",
           "mode": "steer",
-          "at": "native/services/routines/routines.cpp:286-287"
+          "at": "native/services/routines/routines.cpp:287-288"
         },
         {
           "symbol": "routines/SleepCheck",
           "mode": "steer",
-          "at": "native/services/routines/routines.cpp:288"
+          "at": "native/services/routines/routines.cpp:289"
         },
         {
           "symbol": "routines/ProcessCommands",
           "mode": "steer",
-          "at": "native/services/routines/routines.cpp:289-290"
+          "at": "native/services/routines/routines.cpp:290-291"
         },
         {
           "symbol": "routines/BaseAdoption",
           "mode": "steer",
-          "at": "native/services/routines/routines.cpp:459"
+          "at": "native/services/routines/routines.cpp:460"
         }
       ],
       "writes": [
@@ -85,7 +85,7 @@
           "literals": [
             "native/services/routines/engine.h:57 keen::active_npc::State numbers Start 1 .. FinishTask 17 (compiled in; only the count 18 is checked)",
             "native/services/routines/engine.h:59 Decision numbers WantsRoam 1, WantsSit 2, WantsInteract 3, WantsSleep 5, WantsIdle 7",
-            "native/services/routines/routines.cpp:337 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
+            "native/services/routines/routines.cpp:338 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
           ],
           "at": "native/services/routines/hooks.cpp:499"
         },
@@ -113,8 +113,8 @@
           ],
           "literals": [
             "native/services/routines/hooks.cpp:856 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
-            "native/services/routines/routines.cpp:359 a record's write tracker = its pointer + 0x28",
-            "native/services/routines/routines.cpp:337 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
+            "native/services/routines/routines.cpp:360 a record's write tracker = its pointer + 0x28",
+            "native/services/routines/routines.cpp:338 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
           ],
           "at": "native/services/routines/hooks.cpp:892"
         },
@@ -132,9 +132,9 @@
             "keen::ecs::ActiveNpcStateSaved@size"
           ],
           "literals": [
-            "native/services/routines/routines.cpp:410 ActiveNpcStateSaved = 48 bytes",
+            "native/services/routines/routines.cpp:411 ActiveNpcStateSaved = 48 bytes",
             "native/services/routines/hooks.cpp:76 the home = the record's first 12 bytes",
-            "native/services/routines/routines.cpp:440 ActiveNpcStateSaved's tracker = ctx.saved + 0x28",
+            "native/services/routines/routines.cpp:441 ActiveNpcStateSaved's tracker = ctx.saved + 0x28",
             "native/services/routines/hooks.cpp:856 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)"
           ],
           "at": "native/services/routines/hooks.cpp:266"
@@ -145,8 +145,8 @@
         "Routines (Kiln.Blocks.Npc)"
       ],
       "evidence": [
-        "native/services/routines/routines.cpp:1113-1180",
-        "native/services/routines/routines.cpp:1083-1111"
+        "native/services/routines/routines.cpp:1114-1181",
+        "native/services/routines/routines.cpp:1084-1112"
       ],
       "confidence": "checked"
     },
@@ -186,32 +186,32 @@
         {
           "symbol": "routines/VillagerWorker",
           "mode": "steer",
-          "at": "native/services/routines/routines.cpp:291-292"
+          "at": "native/services/routines/routines.cpp:292-293"
         },
         {
           "symbol": "routines/DecideTask",
           "mode": "steer",
-          "at": "native/services/routines/routines.cpp:283"
+          "at": "native/services/routines/routines.cpp:284"
         },
         {
           "symbol": "routines/SetState",
           "mode": "steer",
-          "at": "native/services/routines/routines.cpp:284-285"
+          "at": "native/services/routines/routines.cpp:285-286"
         },
         {
           "symbol": "routines/FinishState",
           "mode": "steer",
-          "at": "native/services/routines/routines.cpp:286-287"
+          "at": "native/services/routines/routines.cpp:287-288"
         },
         {
           "symbol": "routines/SleepCheck",
           "mode": "steer",
-          "at": "native/services/routines/routines.cpp:288"
+          "at": "native/services/routines/routines.cpp:289"
         },
         {
           "symbol": "routines/ProcessCommands",
           "mode": "steer",
-          "at": "native/services/routines/routines.cpp:289-290"
+          "at": "native/services/routines/routines.cpp:290-291"
         }
       ],
       "writes": [
@@ -239,7 +239,7 @@
           "literals": [
             "native/services/routines/engine.h:57 keen::active_npc::State numbers Start 1 .. FinishTask 17 (compiled in; only the count 18 is checked)",
             "native/services/routines/engine.h:59 Decision numbers WantsRoam 1, WantsSit 2, WantsInteract 3, WantsSleep 5, WantsIdle 7",
-            "native/services/routines/routines.cpp:337 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
+            "native/services/routines/routines.cpp:338 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
           ],
           "at": "native/services/routines/hooks.cpp:499"
         },
@@ -267,8 +267,8 @@
           ],
           "literals": [
             "native/services/routines/hooks.cpp:856 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
-            "native/services/routines/routines.cpp:359 a record's write tracker = its pointer + 0x28",
-            "native/services/routines/routines.cpp:337 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
+            "native/services/routines/routines.cpp:360 a record's write tracker = its pointer + 0x28",
+            "native/services/routines/routines.cpp:338 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
           ],
           "at": "native/services/routines/hooks.cpp:892"
         }
@@ -278,9 +278,9 @@
         "Routines (Kiln.Blocks.Npc)"
       ],
       "evidence": [
-        "native/services/routines/routines.cpp:1083-1111",
-        "native/services/routines/routines.cpp:341-403",
-        "native/services/routines/routines.cpp:277-310",
+        "native/services/routines/routines.cpp:1084-1112",
+        "native/services/routines/routines.cpp:342-404",
+        "native/services/routines/routines.cpp:278-311",
         "native/services/routines/hooks.cpp:408-492",
         "native/services/routines/hooks.cpp:863-894"
       ],
@@ -309,7 +309,7 @@
         {
           "symbol": "routines/BaseAdoption",
           "mode": "steer",
-          "at": "native/services/routines/routines.cpp:459"
+          "at": "native/services/routines/routines.cpp:460"
         }
       ],
       "writes": [
@@ -327,9 +327,9 @@
             "keen::ecs::ActiveNpcStateSaved@size"
           ],
           "literals": [
-            "native/services/routines/routines.cpp:410 ActiveNpcStateSaved = 48 bytes",
+            "native/services/routines/routines.cpp:411 ActiveNpcStateSaved = 48 bytes",
             "native/services/routines/hooks.cpp:76 the home = the record's first 12 bytes",
-            "native/services/routines/routines.cpp:440 ActiveNpcStateSaved's tracker = ctx.saved + 0x28",
+            "native/services/routines/routines.cpp:441 ActiveNpcStateSaved's tracker = ctx.saved + 0x28",
             "native/services/routines/hooks.cpp:856 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)"
           ],
           "at": "native/services/routines/hooks.cpp:266"
@@ -339,8 +339,8 @@
         "Villager.HoldAt (KILN_ROUTINES_HOLD_KEEP_HOME)"
       ],
       "evidence": [
-        "native/services/routines/routines.cpp:428-454",
-        "native/services/routines/routines.cpp:457-470",
+        "native/services/routines/routines.cpp:429-455",
+        "native/services/routines/routines.cpp:458-471",
         "native/services/routines/hooks.cpp:230-268"
       ],
       "confidence": "checked",
@@ -389,7 +389,7 @@
         {
           "symbol": "routines/VillagerWorker",
           "mode": "steer",
-          "at": "native/services/routines/routines.cpp:291-292"
+          "at": "native/services/routines/routines.cpp:292-293"
         }
       ],
       "writes": [
@@ -447,9 +447,9 @@
         "KilnRoutinesApi.hold (KILN_ROUTINES_HOLD_REST_WORKER)"
       ],
       "evidence": [
-        "native/services/routines/routines.cpp:564-603",
-        "native/services/routines/routines.cpp:534-548",
-        "native/services/routines/routines.cpp:688-708",
+        "native/services/routines/routines.cpp:565-604",
+        "native/services/routines/routines.cpp:535-549",
+        "native/services/routines/routines.cpp:689-709",
         "native/services/routines/hooks.cpp:285-306",
         "native/services/routines/hooks.cpp:371-377",
         "native/services/routines/state.cpp:846-849"
