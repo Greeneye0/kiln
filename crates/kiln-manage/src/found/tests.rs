@@ -598,7 +598,7 @@ fn emf_lua_bundle_is_not_found_but_runs_loose_scripts_with_its_installed_version
 }
 
 #[test]
-fn emf_lua_bundle_respects_explicit_hosts_but_not_unused_emf_loaders() {
+fn emf_lua_bundle_beats_old_or_off_hosts_unless_forced_and_ignores_unused_emf_loaders() {
     let t = tmp("emf-bundle-precedence");
     let dirs = DataDirs::at(t.0.join("data"));
     let g = game(&t.0, true);
@@ -608,6 +608,10 @@ fn emf_lua_bundle_respects_explicit_hosts_but_not_unused_emf_loaders() {
     put(&g.path, "kiln/plugins/emf-lua/mod.json", br#"{"id":"lua","version":"1.43.0","emf":20}"#);
     put(&g.path, "kiln/plugins/emf-lua/lua.dll", &build_test_dll(&["emf_mod_load"], b""));
     p.mods.emf.push(ProfileMod { enabled: false, ..pm("lua") });
+    // Default (auto): switched-off separate lua does not block Kiln's bundled host.
+    assert_eq!(one(&scan(&dirs, &g, &p), "emf/mods/script").state, FoundState::Loads);
+    // Owner rule: kiln.json emf.luaHost="separate" keeps explicit separate precedence.
+    put(&g.path, "kiln/kiln.json", br#"{"emf":{"luaHost":"separate"}}"#);
     let r = scan(&dirs, &g, &p);
     let m = one(&r, "emf/mods/script");
     assert_eq!(m.state, FoundState::Off);
@@ -619,6 +623,9 @@ fn emf_lua_bundle_respects_explicit_hosts_but_not_unused_emf_loaders() {
     let m = one(&r, "emf/mods/script");
     assert_eq!(m.state, FoundState::Off);
     assert!(m.reason.contains("1.33.0"), "{}", m.reason);
+    // Back to auto: bundled 1.43 beats older 1.33 drop-in too.
+    std::fs::remove_file(g.path.join("kiln/kiln.json")).unwrap();
+    assert_eq!(one(&scan(&dirs, &g, &p), "emf/mods/script").state, FoundState::Loads);
     std::fs::remove_dir_all(g.path.join("emf/mods/a-host")).unwrap();
     // Kiln hosts the mods even when an old EMF chain entry or alternate proxy is still present.
     put(&g.path, "kiln/chain/emf.dll", &build_test_dll(&["DirectInput8Create", "emf_loader_identity"], b""));

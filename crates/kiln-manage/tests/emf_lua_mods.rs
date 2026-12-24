@@ -503,7 +503,7 @@ fn bundled_lua_preview_reads_the_installed_manifest_and_requires_both_files() {
 }
 
 #[test]
-fn bundled_lua_never_replaces_explicit_profile_or_enabled_dropin_candidates() {
+fn bundled_lua_beats_older_or_disabled_separate_copies_unless_forced_in_kiln_json() {
     use kiln_manage::emf_deps::DepState;
     use kiln_manage::manifest::RunSide;
     let t = tmp("bundle-precedence");
@@ -515,34 +515,51 @@ fn bundled_lua_never_replaces_explicit_profile_or_enabled_dropin_candidates() {
     put(&src, "mod.json", br#"{"id":"spells","version":"1.0.0","emf":20,"main":"main.lua","depends":{"lua":">=1.36"}}"#);
     let script = import_one(&dirs, &src, "spells");
     let host_src = t.0.join("src/lua");
-    lua_host(&host_src);
+    lua_host(&host_src); // 1.33.0
     let host = import_one(&dirs, &host_src, "lua");
     let mut p = profile::create(&dirs, "precedence", None).unwrap();
     p.mods.emf = vec![pm(&script, true), pm(&host, true)];
     let problems = |p: &profile::Profile| profile::resolve_preview_in(&dirs, p, RunSide::Client, Some(&g.path)).unwrap().emf;
-    assert_eq!(problems(&p)[0].state, DepState::TooOld, "imported 1.33 wins over bundled 1.43");
+
+    // Default (auto): bundled 1.43.0 beats older 1.33.0 and switched-off separate copies.
+    assert!(problems(&p).is_empty(), "bundled 1.43 beats older imported 1.33");
     p.mods.emf[1].enabled = false;
+    assert!(problems(&p).is_empty(), "switched-off separate lua does not block bundled 1.43");
+
+    // Owner rule: kiln.json emf.luaHost="separate" keeps explicit separate precedence (older 1.33 or off).
+    put(&g.path, "kiln/kiln.json", br#"{"emf":{"luaHost":"separate"}}"#);
     assert_eq!(problems(&p)[0].state, DepState::Off);
+    p.mods.emf[1].enabled = true;
+    assert_eq!(problems(&p)[0].state, DepState::TooOld, "forced separate 1.33 wins over bundled 1.43");
     p.mods.emf.truncate(1);
     lua_host(&g.path.join("emf/mods/a-user-host"));
-    bundled_lua(&g.path, "1.43.0");
     p.dropins_engines = true;
     p.dropins = vec![ModKind::Emf];
-    assert_eq!(problems(&p)[0].state, DepState::TooOld, "a user drop-in selected by manifest ID wins");
+    assert_eq!(problems(&p)[0].state, DepState::TooOld, "forced separate user drop-in wins");
     put(&g.path, "emf/mods/a-user-host/mod.json", br#"{"id":"lua","version":"bad","emf":20}"#);
-    assert_eq!(problems(&p)[0].state, DepState::NotLoading, "an invalid explicit candidate still blocks fallback");
+    assert_eq!(problems(&p)[0].state, DepState::NotLoading, "forced invalid explicit candidate still blocks fallback");
     std::fs::remove_dir_all(g.path.join("emf/mods/a-user-host")).unwrap();
     put(&g.path, "emf/mods/lua.dll", &build_test_dll(&["emf_mod_load"], b""));
-    assert_eq!(problems(&p)[0].found.as_deref(), Some("0.0.0"), "loose DLL is the explicit host");
+    assert_eq!(problems(&p)[0].found.as_deref(), Some("0.0.0"), "forced loose DLL is the explicit host");
+    // Back to auto: bundled 1.43 beats loose 0.0.0 DLL and broken drop-ins too.
+    std::fs::remove_file(g.path.join("kiln/kiln.json")).unwrap();
+    assert!(problems(&p).is_empty(), "auto mode uses bundled 1.43 over loose 0.0.0 DLL");
     p.dropins.clear();
     assert!(problems(&p).is_empty(), "disabled drop-ins do not override the bundle");
-    // Even a mismatched manifest cannot turn the explicitly named profile lua into automatic fallback.
-    put(&library::path_of(&dirs, &host).unwrap(), "mod.json", br#"{"id":"other","version":"1.33.0","emf":20}"#);
-    p.mods.emf.push(pm(&host, false));
-    assert_eq!(problems(&p)[0].state, DepState::Missing);
-    p.mods.emf.truncate(1);
-    put(&g.path, "dinput8.dll", &build_test_dll(&["DirectInput8Create", "emf_loader_identity"], b""));
-    assert!(problems(&p).is_empty(), "the real EMF owns its dependency checks");
+
+    // A genuinely newer separate 1.44.0 copy wins in auto mode (satisfies >=1.44).
+    let newer_src = t.0.join("src/lua-144");
+    put(&newer_src, "mod.json", br#"{"id":"lua","name":"Lua Scripts","version":"1.44.0","emf":20}"#);
+    put(&newer_src, "lua.dll", &build_test_dll(&["emf_mod_load"], b""));
+    let newer = import_one(&dirs, &newer_src, "lua");
+    let need144_src = t.0.join("src/spells144");
+    put(&need144_src, "mod.json", br#"{"id":"spells144","version":"1.0.0","emf":20,"main":"main.lua","depends":{"lua":">=1.44"}}"#);
+    put(&need144_src, "main.lua", b"return {}\n");
+    let need144 = import_one(&dirs, &need144_src, "spells144");
+    p.mods.emf = vec![pm(&need144, true)];
+    assert_eq!(problems(&p)[0].state, DepState::TooOld, "bundled 1.43 alone is below >=1.44");
+    p.mods.emf.push(pm(&newer, true));
+    assert!(problems(&p).is_empty(), "newer separate 1.44 wins over bundled 1.43");
 }
 
 #[test]
@@ -724,4 +741,117 @@ fn an_emf_manifest_without_its_dll_says_where_the_dll_is() {
     assert!(found.items.iter().all(|i| i.version.as_deref() != Some("1.2.0")), "{found:#?}");
     let found = library::detect(&other.join("mods/companion")).unwrap();
     assert!(found.reason.contains("an EMF mod without its DLL (companion_x64.dll)") && found.reason.contains(hint), "{}", found.reason);
+}
+
+#[test]
+fn report_profile_old_separate_lua_off_on_and_removed() {
+    use kiln_manage::manifest::RunSide;
+    let t = tmp("report-lua-profile");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let g = game(&t.0);
+    // Bundled Kiln Lua host 1.43.0 (exports kiln_emf_libraries_v1)
+    let bundle_dir = g.path.join("kiln/plugins/emf-lua");
+    put(&bundle_dir, "mod.json", br#"{"id":"lua","name":"Lua Scripts","version":"1.43.0","emf":20}"#);
+    put(&bundle_dir, "lua.dll", &build_test_dll(&["emf_mod_load", "kiln_emf_libraries_v1"], b""));
+    // Beastmaster 1.25.0 depending on lua >= 1.25
+    let bm_src = t.0.join("src/beastmaster");
+    put(&bm_src, "mod.json", br#"{"id":"beastmaster","name":"Beastmaster","version":"1.25.0","emf":14,"main":"main.lua","side":"server","depends":{"lua":">=1.25"}}"#);
+    put(&bm_src, "main.lua", b"return {}\n");
+    let bm = import_one(&dirs, &bm_src, "beastmaster");
+    // Old separate EMF Lua host 1.43.0 (same version string, lacks kiln_emf_libraries_v1)
+    let old_lua_src = t.0.join("src/old-lua");
+    put(&old_lua_src, "mod.json", br#"{"id":"lua","name":"Lua Scripts","version":"1.43.0","emf":20}"#);
+    put(&old_lua_src, "lua.dll", &build_test_dll(&["emf_mod_load"], b""));
+    let old_lua = import_one(&dirs, &old_lua_src, "lua");
+
+    // 1. Old "Lua Scripts" switched OFF: must NOT count as a dependency problem or Doctor/report finding
+    let mut p = profile::create(&dirs, "Desjay", None).unwrap();
+    p.mods.emf = vec![pm(&old_lua, false), pm(&bm, true)];
+    p = profile::save(&dirs, &p).unwrap();
+    profile::activate(&dirs, &p.id, &g).unwrap();
+    let probs_off = profile::resolve_preview_in(&dirs, &p, RunSide::Client, Some(&g.path)).unwrap().emf;
+    assert!(probs_off.is_empty(), "switched-off old Lua Scripts must not cause a problem when Kiln's bundled host fits: {probs_off:#?}");
+    let scan_off = kiln_manage::doctor::scan(&kiln_manage::doctor::ScanInput {
+        dirs: &dirs, install: &g, roots: Some(&[]), install_state: None, steam_prefers_system32: None,
+    });
+    assert!(!scan_off.findings.iter().any(|f| f.id == "emf-lua-host"), "{:#?}", scan_off.findings);
+    let rep_input = |g: &GameInstall| kiln_manage::report::ReportInput {
+        install: Some(g.clone()), dirs: Some(dirs.clone()), tool: "test".into(), roots: Some(vec![]),
+        redactor: Some(kiln_manage::report::Redactor::new(None, None, None)), ..Default::default()
+    };
+    let rep_off = kiln_manage::report::build(&rep_input(&g));
+    assert!(!rep_off.findings.iter().any(|f| f.id == "emf-lua-host"), "{:#?}", rep_off.findings);
+
+    // 2. Old "Lua Scripts" switched ON: Doctor (with Open Play button) and support report must both flag it
+    p.mods.emf[0].enabled = true;
+    p = profile::save(&dirs, &p).unwrap();
+    profile::activate(&dirs, &p.id, &g).unwrap();
+    let probs_on = profile::resolve_preview_in(&dirs, &p, RunSide::Client, Some(&g.path)).unwrap().emf;
+    assert!(probs_on.is_empty(), "enabled old separate Lua host still lets Kiln's bundled host satisfy Beastmaster: {probs_on:#?}");
+    let scan = kiln_manage::doctor::scan(&kiln_manage::doctor::ScanInput {
+        dirs: &dirs, install: &g, roots: Some(&[]), install_state: None, steam_prefers_system32: None,
+    });
+    let doc_f = scan.findings.iter().find(|f| f.id == "emf-lua-host")
+        .unwrap_or_else(|| panic!("Doctor must flag separate Lua Scripts when enabled: {:#?}", scan.findings));
+    assert_eq!(doc_f.check, kiln_manage::doctor::Check::EmfLuaHost);
+    assert_eq!(doc_f.args.get("reason").map(String::as_str), Some("skippedProfile"));
+    assert_eq!(doc_f.fix.as_ref().map(|x| x.kind), Some(kiln_manage::doctor::FixKind::Page));
+    assert_eq!(doc_f.fix.as_ref().and_then(|x| x.page.as_deref()), Some("/"));
+    assert!(doc_f.text.contains("Lua Scripts"), "{}", doc_f.text);
+    let rep = kiln_manage::report::build(&rep_input(&g));
+    assert!(rep.findings.iter().any(|f| f.id == "emf-lua-host"), "report must flag separate Lua Scripts: {:#?}", rep.findings);
+    assert!(rep.summary.contains("Lua Scripts"), "{}", rep.summary);
+
+    // 2b. Owner rule: forcing separate via kiln.json keeps the warning and names kiln.json
+    put(&g.path, "kiln/kiln.json", br#"{"emf":{"luaHost":"separate"}}"#);
+    let scan_forced = kiln_manage::doctor::scan(&kiln_manage::doctor::ScanInput {
+        dirs: &dirs, install: &g, roots: Some(&[]), install_state: None, steam_prefers_system32: None,
+    });
+    let doc_forced = scan_forced.findings.iter().find(|f| f.id == "emf-lua-host").unwrap();
+    assert_eq!(doc_forced.args.get("reason").map(String::as_str), Some("usedForcedProfile"));
+    assert!(doc_forced.text.contains("kiln.json"), "{}", doc_forced.text);
+    std::fs::remove_file(g.path.join("kiln/kiln.json")).unwrap();
+
+    // 3. Old "Lua Scripts" REMOVED: no dependency problem, no Doctor/report finding
+    p.mods.emf.remove(0);
+    p = profile::save(&dirs, &p).unwrap();
+    profile::activate(&dirs, &p.id, &g).unwrap();
+    let probs_removed = profile::resolve_preview_in(&dirs, &p, RunSide::Client, Some(&g.path)).unwrap().emf;
+    assert!(probs_removed.is_empty(), "{probs_removed:#?}");
+    let scan_after = kiln_manage::doctor::scan(&kiln_manage::doctor::ScanInput {
+        dirs: &dirs, install: &g, roots: Some(&[]), install_state: None, steam_prefers_system32: None,
+    });
+    assert!(!scan_after.findings.iter().any(|f| f.id == "emf-lua-host"), "{:#?}", scan_after.findings);
+    let rep_after = kiln_manage::report::build(&rep_input(&g));
+    assert!(!rep_after.findings.iter().any(|f| f.id == "emf-lua-host"), "{:#?}", rep_after.findings);
+
+    // 4. Newer separate 1.44.0 in profile: Info finding naming it; drop-in in emf/mods gives Advice steps (never deletes)
+    let newer_src = t.0.join("src/newer-lua");
+    put(&newer_src, "mod.json", br#"{"id":"lua","name":"Lua Scripts","version":"1.44.0","emf":20}"#);
+    put(&newer_src, "lua.dll", &build_test_dll(&["emf_mod_load"], b""));
+    let newer = import_one(&dirs, &newer_src, "lua");
+    p.mods.emf.insert(0, pm(&newer, true));
+    p = profile::save(&dirs, &p).unwrap();
+    profile::activate(&dirs, &p.id, &g).unwrap();
+    let scan_newer = kiln_manage::doctor::scan(&kiln_manage::doctor::ScanInput {
+        dirs: &dirs, install: &g, roots: Some(&[]), install_state: None, steam_prefers_system32: None,
+    });
+    let doc_newer = scan_newer.findings.iter().find(|f| f.id == "emf-lua-host").unwrap();
+    assert_eq!(doc_newer.level, kiln_manage::report::Level::Info);
+    assert_eq!(doc_newer.args.get("reason").map(String::as_str), Some("usedNewerProfile"));
+
+    p.mods.emf.remove(0);
+    p.dropins = vec![ModKind::Emf];
+    p.dropins_engines = true;
+    p = profile::save(&dirs, &p).unwrap();
+    profile::activate(&dirs, &p.id, &g).unwrap();
+    put(&g.path, "emf/mods/lua/mod.json", br#"{"id":"lua","name":"Lua Scripts","version":"1.43.0","emf":20}"#);
+    put(&g.path, "emf/mods/lua/lua.dll", &build_test_dll(&["emf_mod_load"], b""));
+    let scan_drop = kiln_manage::doctor::scan(&kiln_manage::doctor::ScanInput {
+        dirs: &dirs, install: &g, roots: Some(&[]), install_state: None, steam_prefers_system32: None,
+    });
+    let doc_drop = scan_drop.findings.iter().find(|f| f.id == "emf-lua-host").unwrap();
+    assert_eq!(doc_drop.args.get("reason").map(String::as_str), Some("skippedDropin"));
+    assert_eq!(doc_drop.fix.as_ref().map(|x| x.kind), Some(kiln_manage::doctor::FixKind::Advice));
+    assert!(g.path.join("emf/mods/lua/lua.dll").is_file(), "Kiln never deletes a player's folder");
 }
