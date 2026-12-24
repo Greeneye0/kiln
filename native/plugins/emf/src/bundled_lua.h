@@ -102,12 +102,15 @@ inline std::string sha256_hex(std::string_view bytes) {
         }
         h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
     };
-    const auto* raw = reinterpret_cast<const uint8_t*>(bytes.data());
+    uint8_t chunk[64]{};
     size_t i = 0;
-    for (; i + 64 <= bytes.size(); i += 64) block(raw + i);
+    for (; i + 64 <= bytes.size(); i += 64) {
+        for (size_t j = 0; j < 64; ++j) chunk[j] = static_cast<uint8_t>(bytes[i + j]);
+        block(chunk);
+    }
     uint8_t tail[128]{};
     const size_t rem = bytes.size() - i;
-    for (size_t j = 0; j < rem; ++j) tail[j] = raw[i + j];
+    for (size_t j = 0; j < rem; ++j) tail[j] = static_cast<uint8_t>(bytes[i + j]);
     tail[rem] = 0x80;
     const size_t total = rem < 56 ? 64 : 128;
     const uint64_t bits = static_cast<uint64_t>(bytes.size()) * 8;
