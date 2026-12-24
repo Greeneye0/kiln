@@ -293,10 +293,12 @@ impl Game {
         let cancel = self.open.as_ref().map(|o| o.cancel.clone()).unwrap_or_default();
         let cancel = Mutex::new(cancel);
         let ahead = self.ahead.clone();
-        let open = std::cell::RefCell::new(self.open.take());
+        // borrowed, not taken: after a panic in the round the task is still here to be closed
+        let open = std::cell::RefCell::new(&mut self.open);
         let game = &self.id;
         let round = self.ahead.pass_with_prepass(&dirs, &install, &locate, &mut |i, n, job, line| {
             let mut open = open.borrow_mut();
+            let open: &mut Option<Open> = &mut open;
             if open.is_none() {
                 let Some(task) = open_task(sink, TASK_KIND, "Cook mods in the background") else { return };
                 let flag = task.cancel_flag();
@@ -342,6 +344,7 @@ impl Game {
             }
         }, &mut |ev| {
             let mut open = open.borrow_mut();
+            let open: &mut Option<Open> = &mut open;
             if open.is_none() {
                 let Some(task) = open_task(sink, TASK_KIND, "Cook mods in the background") else { return };
                 let flag = task.cancel_flag();
@@ -369,7 +372,6 @@ impl Game {
             };
             o.task.report(frac, &said);
         }, &|| CLOSING.load(Ordering::SeqCst) || cancel.lock().unwrap_or_else(|e| e.into_inner()).load(Ordering::Relaxed) || steam_came());
-        self.open = open.into_inner();
         if round.stop == Stop::Canceled && steam.get() {
             // not the player's Cancel: what is due stays due
             self.ahead.forget();

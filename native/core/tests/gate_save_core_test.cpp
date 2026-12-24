@@ -25,8 +25,9 @@ void check(bool ok, const char* what) {
 
 // ---- a stand-in of the core's seams (gate_host.h) ----
 std::vector<kiln::gate::Record> g_rows;
-std::map<std::string, uint32_t> g_fields{{"creatureState/attributes.stamina", 41}, {"worldState/timeScale", 52}};
-std::map<std::string, uint32_t> g_lock{{"creatureState/7", 41}, {"worldState/2", 52}};
+std::map<std::string, uint32_t> g_fields{{"creatureState/attributes.stamina", 41}, {"worldState/timeScale", 52}, {"petState/taming.heldRefunds", 63}};
+std::map<std::string, uint32_t> g_lock{{"creatureState/7", 41}, {"worldState/2", 52}, {"petState/11", 63}};
+std::map<uint32_t, uint32_t> g_flags{{63, KILN_GATE_F_RESTORE | KILN_GATE_F_LIST}};
 std::map<std::string, kiln::gate::ModState> g_mods;
 std::vector<kiln::gate::Record> g_restored, g_removed;
 std::vector<std::string> g_unmatched;
@@ -57,6 +58,10 @@ uint32_t field_by_name(std::string_view registry, std::string_view field) {
 uint32_t field_by_lock_id(std::string_view registry, uint32_t lock_id) {
     auto it = g_lock.find(std::string(registry) + "/" + std::to_string(lock_id));
     return it == g_lock.end() ? 0 : it->second;
+}
+uint32_t field_flags(uint32_t field) {
+    auto it = g_flags.find(field);
+    return it == g_flags.end() ? 0 : it->second;
 }
 ModState mod_state(std::string_view mod) {
     auto it = g_mods.find(std::string(mod));
@@ -93,6 +98,10 @@ struct FakeHost final : kiln::gate_save::Host {
     Match match(const std::string&, const std::string& text, Key& live, std::string&) override {
         if (text == "t:wolf@1.0,2.0,3.0") {
             live = Key{KILN_GATE_KEY_ENTITY, 4711, 0};
+            return Match::Matched;
+        }
+        if (text == "pet:77") {
+            live = Key{KILN_GATE_KEY_PET, 77, 0};
             return Match::Matched;
         }
         return Match::NoMatcher;
@@ -205,6 +214,33 @@ int main() {
     unknown.name = "x";
     bool known = false;
     check(core.migrate_record("creatureState", unknown, known) == Migration::Unknown, "adapter: an ids.lock id the core does not know is parked");
+
+    // KILN_GATE_F_RESTORE + KEEP with an absent mod stays carried as owner_missing and is told to the core's report
+    g_restored.clear();
+    g_removed.clear();
+    g_unmatched.clear();
+    Bundle pet_bundle;
+    pet_bundle.registry = "petState";
+    pet_bundle.schema = "0.1.0";
+    Record keep_refund;
+    keep_refund.key = "pet:77";
+    keep_refund.field = 11;
+    keep_refund.name = "taming.heldRefunds";
+    keep_refund.owner = "missing-tamer";
+    keep_refund.kind = Kind::Once;
+    keep_refund.removal = kRemovalKeep;
+    keep_refund.base.list = "[]";
+    keep_refund.last.list = R"([{"item":"0x1"}])";
+    Record revert_refund = keep_refund;
+    revert_refund.owner = "reverted-tamer";
+    revert_refund.removal = kRemovalRevert;
+    pet_bundle.records = {keep_refund, revert_refund};
+    e.load({{"petState", encode(pet_bundle)}}, 3012, 0);
+    check(g_removed.size() == 1 && g_removed[0].mod == "reverted-tamer",
+          "adapter: KILN_GATE_F_RESTORE with REVERT still goes to remove_absent");
+    check(e.carried() == 1 && g_unmatched.size() == 1 && g_unmatched[0].find("missing-tamer") != std::string::npos &&
+              g_unmatched[0].find("owner_missing") != std::string::npos,
+          "adapter: KILN_GATE_F_RESTORE with KEEP stays carried (owner_missing) and is reported to the core");
     std::printf("gate_save_core_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }
