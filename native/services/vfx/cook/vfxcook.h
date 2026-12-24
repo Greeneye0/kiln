@@ -42,9 +42,9 @@ constexpr uint32_t kTypeGpc = 0x647628d6u;      // keen::GpcResource
 constexpr uint32_t kTypeMaterial = 0xaee1894bu; // keen::RenderMaterialResource
 
 // ---- limits ------------------------------------------------------------------------------------------------------------------
-constexpr uint32_t kMaxEntries = 55;        // particle entries in one VFX: vanilla's largest
-constexpr uint32_t kMaxResourceData = 65532;// gpuResourceData: Range16 offsets, a multiple of 4
-constexpr uint32_t kMaxTextureSide = 2048;  // lint KL322; vanilla reaches 4096 but that is 22 MB of content
+constexpr uint32_t kMaxEntries = 55;        // particle entries in one VFX: vanilla's largest (warning threshold; real limit is kMaxResourceData)
+constexpr uint32_t kMaxResourceData = 65532;// gpuResourceData: Range16 offsets, a multiple of 4 (hard format ceiling)
+constexpr uint32_t kMaxTextureSide = 2048;  // lint KL322 warning threshold for particle textures (hard format ceiling is kMaxTextureFormatSide)
 constexpr uint32_t kMinTextureSide = 4;     // a BC7 block
 constexpr float kBurstDuration = 0.001f;    // a burst-only emitter's duration: above 0, or it waits for a stop (docs/re/vfx.md 3.6)
 constexpr uint32_t kDefaultKillTime = 10;   // vanilla's value in 1,577 of 1,611 (client 27410447)
@@ -88,8 +88,9 @@ struct BudgetNeed {
 class Budget {
 public:
     explicit Budget(const GameCounts& game = {}, const Capacity& cap = {}) : game_(game), cap_(cap) {}
-    // Adds `need` if all of it fits, else adds nothing and says what is over. Meshes, sounds and curves already counted cost nothing more.
-    bool try_add(const BudgetNeed& need, std::string* why);
+    // Adds `need` if every fatal pool fits, else adds nothing and says what is over. Meshes, sounds and curves already counted cost
+    // nothing more. `materials` overflow is not fatal in the game (extra models silently don't draw), so it warns in `warn` and still adds.
+    bool try_add(const BudgetNeed& need, std::string* why, std::string* warn = nullptr);
     uint32_t room_vfx() const { return left(cap_.vfx, game_.vfx + vfx_); }
     uint32_t room_meshes() const { return left(cap_.meshes, game_.meshes + static_cast<uint32_t>(meshes_.size())); }
     uint32_t room_sounds() const { return left(cap_.sounds, game_.sounds + static_cast<uint32_t>(sounds_.size())); }
@@ -531,7 +532,7 @@ struct BuiltTexture {
     uint32_t width = 0, height = 0, levels = 0, ranges = 0;  // ranges: mipChainContentRanges
 };
 
-// PNG -> BC7 mip chain -> RenderTextureResource. Power of two, kMinTextureSide..kMaxTextureSide, or it says why not.
+// PNG -> BC7 mip chain -> RenderTextureResource. Power of two, kMinTextureSide..kMaxTextureFormatSide, or it says why not.
 bool build_texture(const Bytes& png, const std::string& mod, const std::string& rel, bool linear, const TextureCache& cache, BuiltTexture* out,
                    std::string* why);
 

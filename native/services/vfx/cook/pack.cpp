@@ -418,6 +418,12 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                     bad = true;
                     break;
                 }
+                if (std::max(t.width, t.height) > kMaxTextureSide) {
+                    diag.warnings.push_back(b.def.where + ".particles[" + std::to_string(i) + "]." +
+                                            (p.draw_fallback ? "fallbackTexture: " : "texture: ") + p.texture + " is " +
+                                            std::to_string(t.width) + "x" + std::to_string(t.height) + " (above " +
+                                            std::to_string(kMaxTextureSide) + ": heavy on the effect texture pool; using it anyway)");
+                }
                 textures[key] = std::move(t);
             }
             if (bad) continue;
@@ -494,7 +500,11 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 return false;
             }
             if (opt.record_material) file_hash[rel] = content_hash(png.data(), png.size());
-            if (!decode_png(png, kMaxMaterialTextureSide, image, why)) return false;
+            if (!decode_png(png, kMaxTextureFormatSide, image, why)) return false;
+            if (std::max(image->w, image->h) > kMaxMaterialTextureSide) {
+                diag.warnings.push_back(mod.id + ": " + rel + " is " + std::to_string(image->w) + "x" + std::to_string(image->h) +
+                                        " (above " + std::to_string(kMaxMaterialTextureSide) + ": heavy on memory and cook time; using it anyway)");
+            }
             decoded[rel] = *image;
             return true;
         };
@@ -672,13 +682,15 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             const BuiltMesh& m = meshes.at(name);
             if (!counted_meshes.count(m.guid)) need.mesh_bytes += m.blob.size();
         }
-        std::string over;
-        if (!budget.try_add(need, &over)) {
+        std::string over, budget_warn;
+        if (!budget.try_add(need, &over, &budget_warn)) {
             refuse_mod(mod.id, mod.id + ": over the game's limits, none of its " + std::to_string(built_vfx.size()) + " VFX and " + std::to_string(built_materials.size()) +
                                        " material(s) are registered (" + over + ")");
             finish();
             continue;
         }
+        if (!budget_warn.empty())
+            diag.warnings.push_back(mod.id + ": over the game's live material pool (" + budget_warn + ")");
         for (const std::string& name : used_meshes) counted_meshes.insert(meshes.at(name).guid);
 
         // Yes: serve it, blobs before the resources that name them.

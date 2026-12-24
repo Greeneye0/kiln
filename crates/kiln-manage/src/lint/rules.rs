@@ -3483,9 +3483,12 @@ fn surfaces(out: &mut Out, m: &LMod) {
                         say(Severity::Error, format!("{name}: {}x{} is not a power of two on both sides (kiln.surfaces refuses this surface, and the material looks like Rough Stone)", p.w, p.h));
                         continue;
                     }
-                    if p.w.min(p.h) < 4 || p.w.max(p.h) > 4096 {
-                        say(Severity::Error, format!("{name}: {}x{} is outside 4..4096 (kiln.surfaces refuses this surface, and the material looks like Rough Stone)", p.w, p.h));
+                    if p.w.min(p.h) < 4 || p.w.max(p.h) > 16384 {
+                        say(Severity::Error, format!("{name}: {}x{} is outside 4..16384 (kiln.surfaces refuses this surface, and the material looks like Rough Stone)", p.w, p.h));
                         continue;
+                    }
+                    if p.w.max(p.h) > 4096 {
+                        say(Severity::Warning, format!("{name}: {}x{} is larger than 4096 (high memory and cook time)", p.w, p.h));
                     }
                     let grey = matches!(p.colour, 0 | 4);
                     if key == "normal" && grey {
@@ -3610,9 +3613,16 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
                 let at = format!("/vfx/{}/particles/{i}/texture", ptr_seg(&b.key));
                 if !w.is_power_of_two() || !h.is_power_of_two() {
                     out.push(Diagnostic::new(&f.display, codes::VFX_TEXTURE, span, &format!("{name}: {w}x{h} is not a power of two on both sides (Kiln refuses this block)")).pointer(&at));
-                } else if w.min(h) < 4 || w.max(h) > 2048 {
-                    out.push(Diagnostic::new(&f.display, codes::VFX_TEXTURE, span, &format!("{name}: {w}x{h} is outside 4..2048 (Kiln refuses this block)")).pointer(&at));
-                } else if let Some(grid) = p.get("flipbook") {
+                    continue;
+                }
+                if w.min(h) < 4 || w.max(h) > 16384 {
+                    out.push(Diagnostic::new(&f.display, codes::VFX_TEXTURE, span, &format!("{name}: {w}x{h} is outside 4..16384 (Kiln refuses this block)")).pointer(&at));
+                    continue;
+                }
+                if w.max(h) > 2048 {
+                    out.push(Diagnostic::new(&f.display, codes::VFX_TEXTURE, span, &format!("{name}: {w}x{h} is larger than 2048 (high memory in the effect texture pool)")).severity(Severity::Warning).pointer(&at));
+                }
+                if let Some(grid) = p.get("flipbook") {
                     let side = |k: &str| grid.get(k).and_then(Node::as_f64).map_or(1, |v| v as u32);
                     let (c, r) = (side("columns"), side("rows"));
                     if c > 0 && r > 0 && (w % c != 0 || h % r != 0) {
@@ -3633,8 +3643,10 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
                 let at = format!("/materials/{}/{key}", ptr_seg(&b.key));
                 if !w.is_power_of_two() || !h.is_power_of_two() {
                     out.push(Diagnostic::new(&f.display, codes::VFX_TEXTURE, span, &format!("{name}: {w}x{h} is not a power of two on both sides (Kiln refuses this block)")).pointer(&at));
-                } else if w.min(h) < 4 || w.max(h) > 4096 {
-                    out.push(Diagnostic::new(&f.display, codes::VFX_TEXTURE, span, &format!("{name}: {w}x{h} is outside 4..4096 (Kiln refuses this block)")).pointer(&at));
+                } else if w.min(h) < 4 || w.max(h) > 16384 {
+                    out.push(Diagnostic::new(&f.display, codes::VFX_TEXTURE, span, &format!("{name}: {w}x{h} is outside 4..16384 (Kiln refuses this block)")).pointer(&at));
+                } else if w.max(h) > 4096 {
+                    out.push(Diagnostic::new(&f.display, codes::VFX_TEXTURE, span, &format!("{name}: {w}x{h} is larger than 4096 (high memory and cook time)")).severity(Severity::Warning).pointer(&at));
                 }
             }
         }

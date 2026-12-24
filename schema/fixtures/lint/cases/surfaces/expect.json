@@ -70,7 +70,7 @@
       "col": 132,
       "file": "blocks/s.json",
       "line": 9,
-      "message": "tex/tiny.png: 2x2 is outside 4..4096 (kiln.surfaces refuses this surface, and the material looks like Rough Stone)",
+      "message": "tex/tiny.png: 2x2 is outside 4..16384 (kiln.surfaces refuses this surface, and the material looks like Rough Stone)",
       "severity": "error"
     },
     {

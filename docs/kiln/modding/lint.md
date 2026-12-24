@@ -680,7 +680,7 @@ blocks/fx.json:22:95: error KL321: an item's look cannot set a VFX's parameters:
 ```
 
 ### KL322 vfx-texture
-Error. A particle's or material's PNG that Kiln refuses: both sides must be powers of two, from 4 to 2048 for a particle and to 4096 for a material. A file that isn't a PNG at all is [KL503](#kl503-not-png).
+Error or warning. A particle's or material's PNG: both sides must be powers of two, from 4 to 16384 (error). Larger than 2048 for a particle or 4096 for a material warns because of memory and cook time. A file that isn't a PNG at all is [KL503](#kl503-not-png).
 ```text
 blocks/fx.json:5:54: error KL322: vfx/odd_6x8.png: 6x8 is not a power of two on both sides (Kiln refuses this block)
 ```
@@ -757,7 +757,7 @@ Fix: add the dependency, name the material or pool as its mod defines it, or mak
 
 ### KL333 surface-texture
 A building surface's PNG (`surfaces`, or `surface` in `buildingMaterials` and `materialTweaks`), as each client's kiln.surfaces will cook it. Error: a size it refuses, not a power of
-two on both sides or outside 4 to 4096; the material then looks like Rough Stone. Warning: a greyscale normal map (flat), and an albedo or emissive tagged linear, which is read as
+two on both sides or outside 4 to 16384; the material then looks like Rough Stone. Warning: a side larger than 4096 (high memory and cook time), a greyscale normal map (flat), and an albedo or emissive tagged linear, which is read as
 sRGB colour. Info: a data map in colour (only its red is read), one tagged sRGB (its values are read as they are), 16 bits a channel (read at 8). A file that isn't there or isn't
 a PNG is [KL501](#kl501-file-missing) or [KL503](#kl503-not-png).
 ```text

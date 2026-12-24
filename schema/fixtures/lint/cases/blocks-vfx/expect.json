@@ -1,12 +1,12 @@
 {
-  "description": "VFX blocks: the section is checked against kiln-vfx.schema.json: maxCount stops at 4096, unknown fields, a missing PNG, wrong kinds of value. A block needs particles or a light, and particles a burst or a rate.",
+  "description": "VFX blocks: the section is checked against kiln-vfx.schema.json: maxCount must be at least 1, unknown fields, a missing PNG, wrong kinds of value. A block needs particles or a light, and particles a burst or a rate.",
   "diagnostics": [
     {
       "code": "KL107",
       "col": 60,
       "file": "blocks/vfx.json",
       "line": 13,
-      "message": "4097 is above the maximum 4096",
+      "message": "0 is below the minimum 1",
       "severity": "error"
     },
     {

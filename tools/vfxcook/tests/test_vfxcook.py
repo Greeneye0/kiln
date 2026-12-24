@@ -647,11 +647,37 @@ class Mistakes(Base):
         self.assertNotIn("bad", c.blocks())
 
     def test_max_count_over_the_limit(self):
-        self.expect({"particles": [{"burst": 1, "maxCount": 4097}]}, "particles[0].maxCount", "4097", "4096")
+        c = cook(Mod(self.tmp / "over", "m", {"big": {"particles": [{"burst": 1, "maxCount": 4097}]}}), tmp=self.tmp / "over")
+        self.assertEqual(c.report["errors"], [])
+        self.assertEqual(c.decoded(c.blocks()["big"]["guid"], "keen::VfxResource")["particles"][1]["maxCount"], 4097)
+        self.assertIn("particles[0].maxCount", "\n".join(c.report["warnings"]))
+        self.expect({"particles": [{"burst": 1, "maxCount": 0}]}, "particles[0].maxCount", "0")
 
     def test_max_count_at_the_limit_is_fine(self):
         c = cook(Mod(self.tmp / "ok", "ok", {"x": {"particles": [{"burst": 1, "maxCount": 4096}]}}), tmp=self.tmp / "ok")
         self.assertEqual(c.decoded(c.blocks()["x"]["guid"], "keen::VfxResource")["particles"][1]["maxCount"], 4096)
+
+    def test_values_above_known_ranges_warn_and_cook(self):
+        files = {"big.png": png(4096, 4)}
+        block = {
+            "particles": [{
+                "burst": 100000, "duration": 100000, "delay": 100000, "lifetime": 7200, "maxCount": 5000,
+                "align": "velocity", "stretch": 200, "texture": "big.png",
+                "flipbook": {"columns": 2048, "rows": 2},
+            }] + [{"burst": 1}] * 27,
+            "light": {"lifetime": 100000, "fadeIn": 100000, "fadeOut": 100000, "flicker": 2},
+        }
+        c = cook(Mod(self.tmp / "warn", "m", {"big": block}, files=files), tmp=self.tmp / "warn")
+        self.assertEqual(c.report["errors"], [])
+        self.assertIn("big", c.blocks())
+        v = c.decoded(c.blocks()["big"]["guid"], "keen::VfxResource")
+        self.assertEqual(checks.check_vfx(v, strict=True), [])
+        self.assertEqual(len(v["particles"]), 57)
+        self.assertEqual(v["particles"][1]["maxCount"], 5000)
+        warns = "\n".join(c.report["warnings"])
+        for needle in ("burst", "duration", "delay", "lifetime", "maxCount", "stretch", "flipbook.columns",
+                       "light.flicker", "particles", "4096x4"):
+            self.assertIn(needle, warns)
 
     def test_named_fields(self):
         cases = [
@@ -673,14 +699,14 @@ class Mistakes(Base):
             ({"particles": [{"burst": 1, "mesh": "teapot"}]}, "particles[0].mesh"),
             ({"particles": [{"burst": 1, "sampler": "repeat"}]}, "particles[0].sampler"),
             ({"particles": [{"burst": 1, "lifetime": 1e39}]}, "particles[0].lifetime"),
+            ({"particles": [{"burst": 1, "maxCount": 0}]}, "particles[0].maxCount"),
+            ({"particles": [{"burst": 1, "flipbook": {"columns": 65536}}]}, "flipbook.columns"),
             ({"light": {"radius": 0}}, "light.radius"),
-            ({"light": {"flicker": 2}}, "light.flicker"),
             ({"light": {"fog": 2}}, "light.fog: 2 is more than 1"),
             ({"light": {"fog": -0.5}}, "light.fog: -0.5 is less than 0"),
             ({"light": {"fog": "a lot"}}, "light.fog: expected a number"),
             ({"light": {"offset": [1, 2]}}, "light.offset"),
             ({}, "nothing to draw"),
-            ({"particles": [{"burst": 1}] * 28}, "too many"),
             ("text", "expected an object"),
             ({"light": {}, "cullDistance": [9, 3]}, "cullDistance"),
         ]
@@ -700,8 +726,8 @@ class Mistakes(Base):
             "missing.png": ("can't read it", {}),
             "notpng.png": ("not a PNG", {"notpng.png": b"hello world"}),
             "odd.png": ("not a power of two", {"odd.png": png(6, 8)}),
-            "tiny.png": ("outside", {"tiny.png": png(2, 2)}),
-            "big.png": ("outside", {"big.png": png(4096, 4)}),
+            "tiny.png": ("outside 4..16384", {"tiny.png": png(2, 2)}),
+            "huge.png": ("outside 4..16384", {"huge.png": png(32768, 4)}),
             "../up.png": ("inside the mod's folder", {}),
             "/etc/passwd": ("inside the mod's folder", {}),
             "C:/x.png": ("inside the mod's folder", {}),
@@ -1274,9 +1300,12 @@ class Schema(Base):
         self.assertEqual(known({"zzz": 1, "light": {}}, "b") | {"comment"}, set(d["block"]["properties"]))
 
     def test_max_count_stops_at_the_limit_in_both(self):
-        self.assertEqual(self.schema["$defs"]["particle"]["properties"]["maxCount"]["maximum"], P["KILN_VFX_MAX_PARTICLES"])
+        prop = self.schema["$defs"]["particle"]["properties"]["maxCount"]
+        self.assertEqual(prop["minimum"], 1)
+        self.assertNotIn("maximum", prop)
         self.assertEqual(self.check({"x": {"particles": [{"burst": 1, "maxCount": 4096}]}}), [])
-        self.assertTrue(self.check({"x": {"particles": [{"burst": 1, "maxCount": 4097}]}}))
+        self.assertEqual(self.check({"x": {"particles": [{"burst": 1, "maxCount": 4097}]}}), [])
+        self.assertTrue(self.check({"x": {"particles": [{"burst": 1, "maxCount": 0}]}}))
 
     def test_fallback_texture_accepts_both_png_forms(self):
         def block(value):
@@ -1290,7 +1319,8 @@ class Schema(Base):
         for block in ({"particles": [{"burst": 1, "typo": 1}]}, {"typo": 1, "light": {}}, {}, {"particles": [{}]}, {"particles": [{"burst": 1, "lifetime": 0}]},
                       {"particles": [{"burst": 1, "spread": "sideways"}]}, {"particles": [{"burst": 1, "color": "red"}]}, {"particles": [{"burst": 1, "alpha": 2}]},
                       {"particles": [{"burst": 1, "texture": "a.tga"}]}, {"particles": [{"burst": 1, "blend": "multiply"}]}, {"particles": [{"burst": 1, "mesh": "teapot"}]},
-                      {"light": {"radius": 0}}, {"light": {"flicker": 2}}, {"light": {"fog": 2}}, {"light": {"fog": -1}}, {"light": {"offset": [1, 2]}}, {"particles": [{"burst": 1}] * 28}):
+                      {"particles": [{"burst": 1, "maxCount": 0}]}, {"particles": [{"burst": 1, "flipbook": {"columns": 65536}}]},
+                      {"light": {"radius": 0}}, {"light": {"fog": 2}}, {"light": {"fog": -1}}, {"light": {"offset": [1, 2]}}):
             with self.subTest(block):
                 self.assertTrue(self.check({"x": block}))
         self.assertTrue(self.check({"bad name": {"light": {}}}))

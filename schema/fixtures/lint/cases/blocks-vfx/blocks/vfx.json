@@ -10,7 +10,7 @@
       "light": { "color": "#7fd4ff", "radius": 6, "brightness": 4, "fadeOut": 0.5 },
       "cullDistance": [50, 75]
     },
-    "too_many": { "particles": [ { "burst": 1, "maxCount": 4097 } ] },
+    "no_count": { "particles": [ { "burst": 1, "maxCount": 0 } ] },
     "typo": { "particles": [ { "burst": 1, "lifetimes": 2 } ] },
     "no_png": { "particles": [ { "burst": 1, "texture": "vfx/missing.png" } ] },
     "not_png": { "particles": [ { "burst": 1, "texture": "vfx/dot.tga" } ] },

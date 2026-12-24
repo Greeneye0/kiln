@@ -147,7 +147,7 @@ linked into Kiln's sprite at start with loop counters and restricted memory acce
 module can't be used, Kiln's sprite draws the particle and kiln.log says why.
 
 ## Textures
-A PNG in the mod's `vfx/` folder, both sides a power of two, from 4 to 2048. Without one (and without a `material`, a `flipbook`, a `shader` or a `mesh`) a particle is a soft round glow: the game's own glow texture, white fading out at its edge, clamped (since 0.2.0-dev.32.37; before, a hard white square). Its `color` tints it. Kiln compresses it at boot and keeps the result. Draw light on black for `"blend": "additive"`, and use alpha for `"blend": "alpha"`. A white texture takes its colour from `color`. A particle can also take its texture, tint and light from a [material](materials.md) of its mod: `"material": "frost_steel"`.
+A PNG in the mod's `vfx/` folder, both sides a power of two, from 4 to 16384 (sizes above 2048 warn because of effect texture pool memory). Without one (and without a `material`, a `flipbook`, a `shader` or a `mesh`) a particle is a soft round glow: the game's own glow texture, white fading out at its edge, clamped (since 0.2.0-dev.32.37; before, a hard white square). Its `color` tints it. Kiln compresses it at boot and keeps the result. Draw light on black for `"blend": "additive"`, and use alpha for `"blend": "alpha"`. A white texture takes its colour from `color`. A particle can also take its texture, tint and light from a [material](materials.md) of its mod: `"material": "frost_steel"`.
 
 **Smoke and dust have to be big and dense, and a picture of their own helps.** The glow is good for things that give off light. All its fade is in its alpha and little of it is solid (half or more only across the middle quarter of the quad's width, a tenth on average), so a small, dark `"blend": "alpha"` smoke made of it is very faint. Seen in the game by a mod author, at noon against the sky: with a picture, 0.1 to 0.42 m and `alpha` up to 0.4 is still only a faint grey smudge; without one, 0.28 to 0.95 m, `alpha` up to 0.8, a lighter grey and `"lit": false` is a clear dark-grey column. So make smoke larger and denser first, give it a PNG, white with alpha over most of its width, and don't count on the part that starts inside a body, which is hidden:
 ```jsonc
@@ -259,8 +259,8 @@ All mods share what the game has left. Past a limit the game would abort, so Kil
 | Meshes | 1,024 | 655 | 369 |
 | Mesh memory | 17,825,792 B | 17,789,548 B, and Kiln keeps 16 KB free | about 20 KB |
 | Sounds in VFX | 16 | 6 | 10 |
-| Entries in one VFX | 55 | | 2 per particle block, 1 for a light |
-| Particles alive in one block | 4,096 | | |
+| Entries in one VFX | warns above 55 (64 KiB parameter data hard cap) | | 2 per particle block, 1 for a light |
+| Particles alive in one block | warns above 4,096 | | derived `maxCount` stays at 4,096 unless set explicitly |
 
 **More than 437 VFX.** The game makes its VFX table for 2,048. When the mods of a start need more than that, Kiln (0.2.0-dev.33.29 or newer) makes it for 4,096 while the game loads; otherwise the table stays the game's own. So a mod or a mod list past 437 new VFX should say `"kiln": ">=0.2.0-dev.33.29"` in its `dependencies`. The room is 437, and a mod that doesn't fit is refused as a whole, where the larger table is off: on a game build Kiln has not checked it on, when the game's table did not come out as Kiln asked, or when the player sets `{"expandedRoom": false}` in `kiln/config/vfx.json`. `Capabilities.Why("vfx.expanded_room")` and kiln.log say which. Nobody has seen an effect past the game's own 2,048 in a running game yet, so check yours in a client before you rely on it.
 
@@ -330,7 +330,7 @@ In `kiln.log`, at the game's start:
 vfx: built N Kiln VFX in T ms: VFX 1611+N of 2048 (4096 when the mods need more), meshes 655+1 of 1024 (B of 17825792 bytes free), sounds 6+K of 16, curves 8+0 of 16; fingerprint ok
 vfx: the game's effect table holds 4096 (2048 without Kiln): 1611 the game's, 2485 for mods
 ```
-The second line comes a little later, when the game builds its table, and says what it really holds. A mistake names the block and the field: `my-fx: blocks/x.json: vfx.spark.particles[0].maxCount: 4097 is outside 1..4096`. A wrong block registers nothing, and the file's other blocks still load.
+The second line comes a little later, when the game builds its table, and says what it really holds. A mistake names the block and the field: `my-fx: blocks/x.json: vfx.spark.particles[0].maxCount: 0 is outside 1..4294967295`. A wrong block registers nothing, and the file's other blocks still load.
 
 **If something goes wrong,** `kiln/config/vfx.json` with `{"enabled": false}` skips mods' VFX before the game can see them, and `"skipMods": ["my-fx"]` skips one mod's.
 

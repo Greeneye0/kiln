@@ -334,9 +334,9 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
         entries.push_back(l);
     }
 
-    // The checks a mistake here would otherwise only meet in the game.
-    if (entries.empty() || entries.size() > kMaxEntries) {
-        *why = "needs 1.." + std::to_string(kMaxEntries) + " particle entries, has " + std::to_string(entries.size());
+    // Format checks: must have at least one entry, parameter data must fit Range16 (65,532 B, multiple of 4), and maxCount >= 1 (u32).
+    if (entries.empty()) {
+        *why = "needs at least 1 particle entry";
         return false;
     }
     if (data.size() > kMaxResourceData || data.size() % 4) {
@@ -344,8 +344,8 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
         return false;
     }
     for (const Entry& e : entries)
-        if (e.max_count < 1 || e.max_count > KILN_VFX_MAX_PARTICLES) {
-            *why = "maxCount " + std::to_string(e.max_count) + " is outside 1.." + std::to_string(KILN_VFX_MAX_PARTICLES);
+        if (e.max_count < 1) {
+            *why = "maxCount " + std::to_string(e.max_count) + " must be at least 1";
             return false;
         }
 

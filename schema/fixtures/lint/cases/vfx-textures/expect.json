@@ -14,7 +14,7 @@
       "col": 66,
       "file": "blocks/fx.json",
       "line": 6,
-      "message": "vfx/small_2x8.png: 2x8 is outside 4..2048 (Kiln refuses this block)",
+      "message": "vfx/small_2x8.png: 2x8 is outside 4..16384 (Kiln refuses this block)",
       "severity": "error"
     },
     {
@@ -22,8 +22,8 @@
       "col": 55,
       "file": "blocks/fx.json",
       "line": 7,
-      "message": "vfx/huge_4096.png: 4096x4096 is outside 4..2048 (Kiln refuses this block)",
-      "severity": "error"
+      "message": "vfx/huge_4096.png: 4096x4096 is larger than 2048 (high memory in the effect texture pool)",
+      "severity": "warning"
     },
     {
       "code": "KL324",

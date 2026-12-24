@@ -121,8 +121,6 @@ def _check_kiln(v):
     ranges = []
     for i, p in enumerate(entries):
         where = f"particles[{i}]"
-        if p["maxCount"] > MAX_PARTICLES:
-            bad.append(f"{where}: maxCount {p['maxCount']} is over {MAX_PARTICLES}")
         if p["depth"] == 0 and p["maxCount"] != 1:
             bad.append(f"{where}: a root gets one state, whatever maxCount says")
         if p["code"]["hash"]["size"] or p["code"]["category"]["value"]:

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// The budget: what the game's VFX system can still take. Every limit here is a fatal abort in the game when exceeded (docs/re/vfx.md 4.3).
+// The budget: what the game's VFX system can still take. Fatal pools refuse on overflow (docs/re/vfx.md 4.3);
+// materials (4,096 Pbr materials alive at once) is non-fatal (extra models silently don't draw), so overflow warns and proceeds.
 #include "vfxcook.h"
 
 namespace kvb {
@@ -9,7 +10,7 @@ uint64_t Budget::room_mesh_bytes() const {
     return cap_.mesh_bytes > used ? cap_.mesh_bytes - used : 0;
 }
 
-bool Budget::try_add(const BudgetNeed& need, std::string* why) {
+bool Budget::try_add(const BudgetNeed& need, std::string* why, std::string* warn) {
     uint32_t new_meshes = 0, new_sounds = 0, new_curves = 0, new_streamed = 0;
     for (const Guid& g : need.meshes) new_meshes += meshes_.count(g) ? 0 : 1;
     for (const std::string& s : need.sounds) new_sounds += sounds_.count(s) ? 0 : 1;
@@ -25,11 +26,14 @@ bool Budget::try_add(const BudgetNeed& need, std::string* why) {
     line("mesh memory (bytes)", need.mesh_bytes, room_mesh_bytes());
     line("sounds in VFX", new_sounds, room_sounds());
     line("curves", new_curves, room_curves());
-    line("materials", need.materials, room_materials());
     line("streamed textures", new_streamed, room_streamed_textures());
     if (!over.empty()) {
         if (why) *why = over;
         return false;
+    }
+    if (warn && need.materials > room_materials()) {
+        *warn = "materials: needs " + std::to_string(need.materials) + ", " + std::to_string(room_materials()) + " left (above " +
+                std::to_string(cap_.materials) + " Pbr materials alive at once, extra models may not draw; registering anyway)";
     }
     vfx_ += need.vfx;
     materials_ += need.materials;
