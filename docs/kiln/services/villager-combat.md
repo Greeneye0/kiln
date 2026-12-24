@@ -97,6 +97,10 @@ walk back after a fight also stopped `Leash` m short of the post, because the po
 Since 1.0, a `Hold`'s `Leash` is how far from the post a guard goes after an enemy: 30 m unless the order says otherwise.
 Before 1.0 the number was checked and then limited nothing, so he followed any fight as far as it went.
 
+- **Senses and hits from behind.** The game spots an unspotted hostile only inside a 90° forward view cone (`Radius` keeps an
+  alarmed target in range once seen; it does not spot behind him). A hit from outside that cone sends him to investigate the
+  attacker's position (`Investigate` on, with `Awareness` and `investigateSetup.useSuspiciousSequence` off so noises do not
+  pull him off post), turning him around to engage.
 - **An enemy that leaves the leash is let go.** Once it stands farther than `Leash` m from the post, he attacks it no more.
   Within about a quarter of a second Kiln makes him forget it and ignore it. He walks back to the post and takes on others.
   The distance is the game's own: from the post to where the enemy stands, in a straight line, up and down included.

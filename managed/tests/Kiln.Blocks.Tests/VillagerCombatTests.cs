@@ -102,16 +102,17 @@ public sealed class VillagerCombatTests
     }
 
     [Fact]
-    public void The_companion_premade_fights_without_roaming_investigating_fleeing_calling_or_taunting()
+    public void The_companion_premade_fights_without_roaming_fleeing_calling_or_taunting_and_keeps_investigate()
     {
         var c = AIs.Companion;
         Assert.Equal("companion", c.Key);
         Assert.Equal("Player_Companion_Skeleton_Melee_GemOfNecromancy", c.Template);
         Assert.Contains(c, AIBlock.All);
         var off = AiLowering.Disabled(c);
-        foreach (var f in new[] { EnemyFeatures.Roaming, EnemyFeatures.Investigate, EnemyFeatures.FleeHome, EnemyFeatures.CallForHelp,
+        foreach (var f in new[] { EnemyFeatures.Roaming, EnemyFeatures.FleeHome, EnemyFeatures.CallForHelp,
                      EnemyFeatures.TriggerAlarm, EnemyFeatures.Interact, EnemyFeatures.UseTaunt, EnemyFeatures.Prowl, EnemyFeatures.IdleTurn })
             Assert.True((off & f) == f, $"{f} is off");
+        Assert.True((off & EnemyFeatures.Investigate) == EnemyFeatures.None, "Investigate stays on so hits from behind turn the companion");
         Assert.True((AiLowering.Enabled(c) & EnemyFeatures.Run) == EnemyFeatures.Run, "it runs to keep up");
         Assert.Equal(EnemyFeatures.None, AiLowering.Enabled(c) & off);
     }
