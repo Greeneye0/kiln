@@ -494,10 +494,15 @@ def _rel(f, base):
     return Path(os.path.relpath(f, base)).as_posix()
 
 
-def _names(files, base):
-    """A report's {file: hash} with the names _rel gives. A cook on Windows before 0.2.0-dev.33.30 wrote "..\\blocks\\a.json"; elsewhere
+def _name(f, base):
+    """A file's name as _rel gives it. A recipe written on Windows may say "src\\a.glb", and the steps the blocks ask for do so there; elsewhere
     that is only changed when no file has this very name."""
-    return {f.replace("\\", "/") if "\\" in f and (os.sep == "\\" or not (base / f).exists()) else f: h for f, h in files.items()}
+    return f.replace("\\", "/") if "\\" in f and (os.sep == "\\" or not (base / f).exists()) else f
+
+
+def _names(files, base):
+    """A report's {file: hash} with the names _rel gives. A cook on Windows before 0.2.0-dev.33.30 wrote "..\\blocks\\a.json"."""
+    return {_name(f, base): h for f, h in files.items()}
 
 
 def _material_files(doc, path):
@@ -529,6 +534,9 @@ def sources_of(doc, path=None):
         ph = _mod_dir(path).joinpath(*PHYSICS)
         if ph.is_file():
             out.add(_rel(ph, Path(path).resolve().parent))
+    if path is not None:
+        base = Path(path).resolve().parent
+        out = {_name(f, base) for f in out}  # as needs_cook reads them out of a report: another spelling would be a new file at every start
     return sorted(out)
 
 

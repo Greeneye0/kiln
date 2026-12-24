@@ -163,6 +163,14 @@ def sources_of(doc, base):
     return sorted(set(out))
 
 
+def _only_materials(f):
+    """A blocks/<stem>.materials.json as modelcook makes it from a glTF: no step of this tool comes from it."""
+    try:
+        return f.name.endswith(".materials.json") and not set(B.J.read(f)) - {"format", "comment", "materials"}
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 def needs_cook(path):
     p = Path(path)
     doc = load(p)
@@ -182,15 +190,18 @@ def needs_cook(path):
         return True
     mod_dir = B.mod_dir_of(p) or p.parent.parent
     try:
-        if B.npc_bodies(mod_dir) and not CP.fs_path(mod_dir / "assets/cooked/npc-bodies.v1.json").is_file():
-            return True
+        bodies = B.npc_bodies(mod_dir)
     except B.BlocksError:
+        return True
+    if bodies and not CP.fs_path(mod_dir / "assets/cooked/npc-bodies.v1.json").is_file():
         return True
     had = r.get("sources", {})
     if not isinstance(had, dict):
         return True
+    # a file a cook reads now that the last one did not: a new blocks/*.json. Not the material blocks modelcook made after that cook's steps, but
+    # for an NPC body, whose rows count them (animcook.py cooks those again in the same run)
     had_norm = {k.replace("\\", "/"): h for k, h in had.items()}
-    if any(s not in had_norm for s in sources_of(doc, p.parent)):
+    if any(s.replace("\\", "/") not in had_norm and (bodies or not _only_materials(p.parent / s)) for s in sources_of(doc, p.parent)):
         return True
     for src, h in had_norm.items():
         f = p.parent / src
