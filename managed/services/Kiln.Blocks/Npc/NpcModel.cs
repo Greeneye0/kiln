@@ -385,7 +385,7 @@ public sealed record BodyBlock : INpcBlock, IPremade
     public string? Model { get; init; }
     /// <summary>The skeleton's name: the model file's name without its extension when left out.</summary>
     public string? Skeleton { get; init; }
-    /// <summary>Its size for each creature that has it (1 = as modelled).</summary>
+    /// <summary>Its size for each creature that has it (1 = as modelled). Known to work up to 20; more is used as written, with a warning.</summary>
     public double? Scale { get; init; }
     /// <summary>Its collision: the first shape for hits, the second for what it bumps into; one shape is both. Every collider mode of the body gets them.</summary>
     public IReadOnlyList<ColliderBlock>? Colliders { get; init; }
@@ -675,7 +675,8 @@ public sealed record CreatureStats
     public double? Damage { get; init; }
     /// <summary>Its share of experience given, 1 as the game has it.</summary>
     public double? Experience { get; init; }
-    /// <summary>Damage it takes of a kind, 1 as normal, 0 immune.</summary>
+    /// <summary>Damage it takes of a kind, 1 as normal, 0 immune. Known to work up to 10; more is used as written, with a warning. The game itself stops at 100 for
+    /// physical, cutting, piercing and blunt damage.</summary>
     public IDictionary<DamageKind, double> Takes { get; init; } = new Dictionary<DamageKind, double>();
 }
 

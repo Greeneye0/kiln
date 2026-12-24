@@ -24,7 +24,7 @@ namespace Kiln;
 [AnyThread]
 public sealed record PlayerAnimState(string Name, string Clip, string Like)
 {
-    /// <summary>Blend-in time in seconds, 0 to 5; null: the neighbour's.</summary>
+    /// <summary>Blend-in time in seconds, 0 or more (known to work up to 5); null: the neighbour's.</summary>
     public float? BlendIn { get; init; }
 
     /// <summary>Whether the clip loops; null: the clip's own flag.</summary>
@@ -461,8 +461,8 @@ public static unsafe partial class PlayerAnimStates
             throw new ArgumentException($"a player state's name is 1 to 64 characters without '/': \"{state.Name}\"", nameof(state));
         if (state.Clip.Length == 0) throw new ArgumentException($"player state {state.Name}: the clip is empty", nameof(state));
         if (state.Like.Length == 0) throw new ArgumentException($"player state {state.Name}: like is empty", nameof(state));
-        if (state.BlendIn is { } b && !(b >= 0 && b <= 5))
-            throw new ArgumentOutOfRangeException(nameof(state), b, $"player state {state.Name}: blendIn is seconds, 0 to 5");
+        if (state.BlendIn is { } b && !(b >= 0 && float.IsFinite(b)))
+            throw new ArgumentOutOfRangeException(nameof(state), b, $"player state {state.Name}: blendIn must be 0 or more (a finite float)");
         if (state.Speed is { } s && !(s > 0 && float.IsFinite(s)))
             throw new ArgumentOutOfRangeException(nameof(state), s, $"player state {state.Name}: speed must be above 0");
     }

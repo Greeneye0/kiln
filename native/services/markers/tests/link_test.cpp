@@ -1257,12 +1257,10 @@ void player_deletes_over_the_link() {
     kmk_test::end("link.player_deletes: the game's Remove of a received marker removes it for that player only and tells its publisher");
 }
 
-// A delete the server cannot keep (its publisher's change queue is full: 64 changes wait for the next server step) is
-// refused cleanly: no event for the publisher, the marker goes to that player again under a new wire id, the link stays
-// up. (A delete is never refused for a count: it hides a record, the view gets smaller. Until 0.2.0-dev.32.24 a publisher
-// at 128 sent markers in all refused it.) A MAP_DELETE on a link whose WELCOME did not accept MapDelete is a bad message
+// A delete is kept however many changes of its publisher wait for the next server step, and never refused for a count: it
+// hides a record, the view gets smaller. A MAP_DELETE on a link whose WELCOME did not accept MapDelete is a bad message
 // (three suspend that link).
-void player_delete_refused_at_the_limits() {
+void player_delete_behind_many_changes() {
     kmk_test::begin();
     World w;
     Proc& p = w.client();
@@ -1275,9 +1273,8 @@ void player_delete_refused_at_the_limits() {
     CHECK_EQ(w.send(0, m0).committed, 1u);
     w.net.settle();
     CHECK(p.row("m0") != nullptr);
-    const uint64_t old_id = p.row("m0") ? p.row("m0")->wire_id : 0;
     const size_t server_before = w.srv.changes[0].size();
-    // 64 changes wait for the next server step: the publisher's queue is full when the delete arrives
+    // 64 changes wait for the next server step when the delete arrives
     std::vector<Spec> specs;
     specs.reserve(64);
     for (uint32_t i = 1; i <= 64; ++i) specs.emplace_back("m" + std::to_string(i), "Chest", KILN_MARKER_MAP, kCamp);
@@ -1287,13 +1284,12 @@ void player_delete_refused_at_the_limits() {
     CHECK(player_removes(p, "m0", 101));
     CHECK(!p.row("m0"));
     w.net.settle();
-    CHECK_EQ(w.srv.changes[0].size(), server_before + 64);  // the 64 sends; nothing for the delete
-    CHECK_EQ(w.srv.count(0, KILN_MARKER_REMOVED), size_t{0});
-    CHECK_EQ(w.srv.server->definitions(), defs_before);  // no suppression stored
-    const ClientRow* again = p.row("m0");
-    CHECK(again && again->wire_id != old_id);  // the player sees it again, under a new wire id
+    CHECK_EQ(w.srv.changes[0].size(), server_before + 65);  // the 64 sends plus the player's delete
+    CHECK_EQ(w.srv.count(0, KILN_MARKER_REMOVED), size_t{1});
+    CHECK_EQ(w.srv.server->definitions(), defs_before + 1);  // P-layer suppression stored for p
+    CHECK(p.row("m0") == nullptr);
     Server::LinkInfo li;
-    CHECK(w.srv.server->link_info(0x81, &li) && !li.suspended && li.view == 65u);
+    CHECK(w.srv.server->link_info(0x81, &li) && !li.suspended && li.view == 64u);
     CHECK(p.receiver->info().phase == Receiver::Phase::Linked);
 
     // u's link never accepted MapDelete: a crafted MAP_DELETE (u's own tuple) is bad, the third suspends the link
@@ -1312,9 +1308,9 @@ void player_delete_refused_at_the_limits() {
     for (int i = 0; i < 3; ++i) w.srv.inbox[0].push(0x83, w.net.conns[1].sgen, wire::kMapDelete, bytes.data(), bytes.size());
     w.net.settle();
     CHECK(w.srv.server->link_info(0x83, &li) && li.suspended);
-    CHECK_EQ(w.srv.changes[0].size(), server_before + 64);
+    CHECK_EQ(w.srv.changes[0].size(), server_before + 65);
     CHECK(w.srv.server->link_info(0x81, &li) && !li.suspended);
-    kmk_test::end("link.player_delete_limits: a delete over the publisher's limit is refused cleanly (shown again); MAP_DELETE without the capability is bad");
+    kmk_test::end("link.player_delete_limits: a delete after 64 queued changes is accepted; MAP_DELETE without the capability is bad");
 }
 
 void hosted_loopback() {  // route 2: the hosting player's own receiver, counted once with its Network row
@@ -2427,7 +2423,7 @@ int main(int argc, char** argv) {
     error_rule();
     native_tooltip_per_player();
     player_deletes_over_the_link();
-    player_delete_refused_at_the_limits();
+    player_delete_behind_many_changes();
     client_world_stop();
     next_server_before_hello();
     next_server_before_hello(true);

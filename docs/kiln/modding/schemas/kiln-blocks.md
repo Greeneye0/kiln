@@ -180,7 +180,7 @@ How it notices and chases: a game creature's tuning to start from, and what to c
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `aggro` | number |  | Metres. min 0 max 1000 |
+| `aggro` | number |  | Metres (tested 0 to 1000 m; larger values warn). min 0 |
 | `callsForHelp` | boolean |  |  |
 | `disable` | string |  | The game's AI features to turn off, comma separated. |
 | `enable` | string |  | The game's AI features to turn on, comma separated (EnemyFeatures names). |
@@ -188,24 +188,24 @@ How it notices and chases: a game creature's tuning to start from, and what to c
 | `fights` | boolean |  |  |
 | `flee` | object |  | How it runs from a fight. |
 | `flight` | object |  | Experimental (KILNX038, since 0.2.0-dev.33.28). How the flight of a body of your own is set up. It needs a body that can fly: "animation.flightRoles", or a base that already flies. A villager doesn't fly. |
-| `hearing` | number |  | Share of the game's noise ranges. min 0 max 10 |
+| `hearing` | number |  | Share of the game's noise ranges (known to work up to 10; more warns). min 0 |
 | `hears` | boolean |  | False: it does not react to noise. |
-| `helpRadius` | number |  | Metres. min 0 max 200 |
-| `leash` | number |  | Its home zone's radius, metres. min 0 max 1000 |
+| `helpRadius` | number |  | Metres (known to work up to 200; more warns). min 0 |
+| `leash` | number |  | Its home zone's radius, metres (tested 0 to 1000 m; larger values warn). min 0 |
 | `like` | `"vukah"` \| `"scavenger"` \| `"heavy"` \| `"still"` |  |  |
 | `moves` | boolean |  |  |
-| `nightSight` | number |  | Share of its sight at night. min 0 max 4 |
+| `nightSight` | number |  | Share of its sight at night (known to work up to 4; more warns). min 0 |
 | `pickEvery` | number |  | Seconds. max 60 |
 | `pickTarget` | string |  | A picker registered with Blocks.Target. |
 | `relations` | object |  | Faction name -> how this creature treats it. |
 | `returnsHome` | boolean |  | False: it never walks home after a fight. |
 | `roam` | object |  | How it wanders (turns the game's Roaming on). |
-| `senseEvery` | number |  | Seconds. min 0.05 max 60 |
+| `senseEvery` | number |  | Seconds, a day at most (known to work from 0.05 to 60; outside warns). min 0 max 86400 |
 | `senseFilter` | string |  | A sense filter registered with Blocks.SenseFilter. |
-| `sight` | number |  | Metres. min 0 max 1000 |
+| `sight` | number |  | Metres (tested 0 to 1000 m; larger values warn). min 0 |
 | `sightAngle` | number |  | Half its view, degrees. min 0 max 180 |
 | `template` | string |  |  |
-| `threat` | number |  | How much it draws enemies' attention, 1 as the game has it. min 0 max 100 |
+| `threat` | number |  | How much it draws enemies' attention, 1 as the game has it (known to work up to 100; more warns). min 0 |
 | `tune` | object |  | Any field of the game's AI by path. |
 
 ## ammo
@@ -317,7 +317,7 @@ The game's own foot solver under the creature, so that its feet stand on the gro
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `along` | object |  | Joints that hang on a leg's joint and go where it goes: joint -> the one it hangs on. |
-| `legs` | array of array of string | yes | Each leg: its joints from the one the solver starts with down to the foot. A leg of two has no knee and does not move. At most 256 joints in all legs together. min items 1 max items 255 |
+| `legs` | array of array of string | yes | Each leg: its joints from the one the solver starts with down to the foot. A leg of two has no knee and does not move. Up to 255 legs (u8 count); known to work up to 256 joints in all legs together (the cook warns above 256). min items 1 max items 255 |
 | `off` | array of string |  | States in which the solver rests: your states' names, or the engine's fields ("fall"). |
 | `settings` | object |  | The game's FeetIKSettings, field by field. What you leave out is Kiln's for a four-legged creature, the values tried in the game by a creature mod. "No effect measured": it changed nothing in the game's solver run outside the game. |
 | `strength` | string |  | A number of yours that sets how much of the solver shows: 0 none, 1 all. A number nobody set reads 0. min length 1 |
@@ -505,7 +505,7 @@ What a creature is: a skinned glTF of the mod, or a game creature's body ("like"
 | `colliders` | array of [collider](#collider) |  | max items 2 |
 | `like` | `"vukah"` \| `"scavenger"` \| `"fisher"` \| `"villager"` |  |  |
 | `model` | string |  | The glTF file, its path in the mod's folder: not starting with a slash, a backslash or a drive (C:), and without two dots in a row. |
-| `scale` | number |  | 1 as modelled. max 20 |
+| `scale` | number |  | 1 as modelled (known to work up to 20; more warns). |
 | `size` | object |  |  |
 | `skeleton` | string |  |  |
 | `slots` | object |  | The game's attachment slots on joints: { "HandR": "hand_r" }. |
@@ -592,17 +592,17 @@ How a building material looks. On a new material a layer left out repeats side (
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `bevel` | number |  | Metres the edges are rounded by. Default 0.01. min 0 max 1 |
+| `bevel` | number |  | Metres the edges are rounded by. Default 0.01 (0..1 is the tested range; higher warns). min 0 |
 | `bottom` | [surfaceLayer](#surfacelayer) |  |  |
 | `comment` | string |  |  |
 | `decoration` | string |  | A game material whose edge decoration it shows, or "none". |
 | `edge` | [surfaceLayer](#surfacelayer) |  |  |
-| `edgeCurve` | number |  | How the edge layer blends in, as the game keeps it: 1 a hard edge, 0.5 softer. max 1 |
+| `edgeCurve` | number |  | How the edge layer blends in, as the game keeps it: 1 a hard edge, 0.5 softer (0..1 is the tested range; higher warns). |
 | `edgeOnlySide` | boolean |  | The edge layer only on the sides of a block. Default true. |
 | `edgeTop` | [surfaceLayer](#surfacelayer) |  |  |
 | `mapping` | `"default"` \| `"wood"` |  | How the maps lie on a block. A roof material always maps as a roof. |
 | `noise` | [surfaceLayer](#surfacelayer) |  |  |
-| `noiseRange` | array of number |  | [start, full]: where the noise layer starts to show and where it covers all. Default [0.33, 0.75]. min items 2 max items 2 |
+| `noiseRange` | array of number |  | [start, full]: where the noise layer starts to show and where it covers all. Default [0.33, 0.75] (-4..4 is the tested range; outside warns). min items 2 max items 2 |
 | `side` | [surfaceLayer](#surfacelayer) |  |  |
 | `top` | [surfaceLayer](#surfacelayer) |  |  |
 
@@ -649,7 +649,7 @@ How a spell or an ability is cast: animation, timing, costs.
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `joint` | string | yes | The joint it follows (name or j<index>). min length 1 |
-| `radius` | number | yes | Metres. max 8 |
+| `radius` | number | yes | Metres (known to work up to 8 m; larger radii warn). |
 | `type` | `"sphere"` | yes |  |
 | `x` | number | yes |  |
 | `y` | number | yes |  |
@@ -704,7 +704,7 @@ A character preset (CharacterPresetBlock, experimental KILNX037). Every field le
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `joint` | string \| null |  | The joint it follows (name or j<index>); null: rigid, on a model without a skeleton. min length 1 |
-| `radius` | number | yes | Metres. max 8 |
+| `radius` | number | yes | Metres (known to work up to 8 m; larger radii warn). |
 | `x` | number | yes |  |
 | `y` | number | yes |  |
 | `z` | number | yes |  |
@@ -830,7 +830,7 @@ An attack: the state it plays, its reach, what its blow does.
 | `damage` | number |  | 1 as the game has it. min 0 max 100 |
 | `experience` | number |  | 1 as the game has it. min 0 max 100 |
 | `level` | integer |  | min 1 max 60 |
-| `takes` | object |  |  |
+| `takes` | object |  | Damage it takes by kind: 1 as normal, 0 immune (known to work up to 10; more warns. The game itself stops at 100 for physical, cut, pierce and blunt). |
 
 ## damage
 
@@ -1304,13 +1304,13 @@ A chain of 2 to 8 joints the game swings (Kiln.Blocks ModelChainBlock).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `bendStiffness` | number |  | Default `5`. min 0 max 1000000 |
+| `bendStiffness` | number |  | Known to work in [0, 1000000]; values outside warn. Default `5`. |
 | `colliders` | array of [chainSphere](#chainsphere) |  | Spheres the chain does not pass through, in bind pose (metres, glTF axes). Up to 4 work; above that the game uses none of them (the cook warns). Since 0.2.0-dev.33.28. |
-| `damping` | number |  | Default `0.01`. min 0 max 0.99 |
-| `particleMassKg` | number |  | One moving joint's mass. Default `1`. min 0.001 max 100 |
-| `particleRadius` | number |  | Metres. Default `0`. min 0 max 1 |
+| `damping` | number |  | Known to work in [0, 0.99]; values outside warn. Default `0.01`. |
+| `particleMassKg` | number |  | One moving joint's mass. Known to work in [0.001, 100] kg; values outside warn. Default `1`. |
+| `particleRadius` | number |  | Metres, stored in u16 millimetres (known to work in [0, 1] m; larger values up to 65.535 m warn). Default `0`. min 0 max 65.535 |
 | `rootJoint` | string | yes | The first joint that swings; its parent stays animated. min length 1 |
-| `stiffness` | number |  | Default `10000`. min 1 max 1000000 |
+| `stiffness` | number |  | Known to work in [1, 1000000]; values outside warn. Default `10000`. |
 | `tipJoint` | string | yes | The last joint, below the root along one branch. min length 1 |
 
 ## modelCloth
@@ -1320,14 +1320,14 @@ One glTF primitive simulated as cloth (Kiln.Blocks ModelClothBlock).
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `colliders` | array of [clothCollider](#clothcollider) |  | What it does not pass through, in bind pose (metres, glTF axes). All cloth of a model: up to 32 spheres work, a capsule counting two; above that the game uses none of them (the cook warns). |
-| `damping` | number |  | Default `0.4`. min 0 max 0.99 |
-| `gravity` | number |  | m/s², downwards. Default `9.81`. min 0 max 50 |
-| `massKg` | number |  | The whole cloth's mass. Default `1`. min 0.001 max 100 |
+| `damping` | number |  | Known to work in [0, 0.99]; values outside warn. Default `0.4`. |
+| `gravity` | number |  | m/s², downwards. Known to work in [0, 50]; values outside warn. Default `9.81`. |
+| `massKg` | number |  | The whole cloth's mass. Known to work in [0.001, 100] kg; values outside warn. Default `1`. |
 | `mesh` | integer | yes | The glTF mesh, by its index in the file. min 0 |
 | `particleIds` | array \| null |  | One id per POSITION element; equal ids weld seam copies (within 1e-6 m, same skin). Absent: every vertex its own particle. min items 1 max items 65535 |
 | `pin` | array of number | yes | One value per particle: 1 held on the model, 0 hangs. Every connected piece needs a 1. min items 1 max items 65535 |
 | `primitive` | integer | yes | The primitive of that mesh, by its index. min 0 |
-| `stiffness` | number |  | Default `0.8`. max 1 |
+| `stiffness` | number |  | Known to work in (0, 1]; values outside warn. Default `0.8`. |
 
 ## move
 
@@ -1410,13 +1410,13 @@ What an item does to what its wearer hits.
 
 ## perceptionOffset
 
-Metres along the world's axes (y up), added to the entity's position. Default 0, 1.5, 0.
+Metres along the world's axes (y up), added to the entity's position. Default 0, 1.5, 0 (tested -32 to 32 m; values outside warn).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `x` | number |  | min -32 max 32 |
-| `y` | number |  | min -32 max 32 |
-| `z` | number |  | min -32 max 32 |
+| `x` | number |  |  |
+| `y` | number |  |  |
+| `z` | number |  |  |
 
 ## perk
 
@@ -2026,11 +2026,11 @@ A sound of the mod's own: one or more clips (each play picks one), how loud and 
 | `clips` | array of string | yes | Audio files in the mod's folder: WAV, FLAC, Ogg Vorbis, MP3. Mono for a sound with a range. min items 1 |
 | `comment` | string |  |  |
 | `loop` | boolean |  | It plays until stopped: a station's running sound, an ambience. |
-| `normalize` | number |  | The sources' active RMS in dBFS, as the cook sets it (the game's effects: about -23). max 0 |
-| `pitchRandomness` | number |  | How much each play's pitch varies. min 0 max 1 |
+| `normalize` | number |  | The sources' active RMS in dBFS, as the cook sets it (the game's effects: about -23; outside -96..48 dB warns). |
+| `pitchRandomness` | number |  | How much each play's pitch varies (0..1 is known to work; above 1 warns). min 0 |
 | `range` | array of number |  | [min, max] metres: full volume within min, silent beyond max. Without: heard alike everywhere (UI, music). min items 2 max items 2 |
 | `scene` | `"Sfx"` \| `"Music"` \| `"Ui"` \| `"Voice"` |  | The player's volume slider it follows. |
-| `volume` | number |  | The cue's volume. Default 1. min 0 max 1 |
+| `volume` | number |  | The cue's volume (0..1 is known to work; above 1 warns). Default 1. min 0 |
 
 ## spell
 
@@ -2201,7 +2201,7 @@ Type: `"side"` \| `"top"` \| `"bottom"` \| `"edge"` \| `"edgeTop"` \| `"noise"`
 
 ## surfacePng
 
-A PNG in the mod's folder, a power of two on both sides, 4 to 4096. Pattern `^[^/\\].*\.[pP][nN][gG]$`. A file that must exist.
+A PNG in the mod's folder, a power of two on both sides, 4 to 16384 (above 4096 warns). Pattern `^[^/\\].*\.[pP][nN][gG]$`. A file that must exist.
 
 Type: string
 

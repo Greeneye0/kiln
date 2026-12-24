@@ -22,7 +22,7 @@ public static LayerBlock Legs { get; } = new()
 
 namespace DocSnippets.docs_modding_animations_2
 {
-#line 594 "docs/kiln/modding/animations.md"
+#line 595 "docs/kiln/modding/animations.md"
 public sealed class Leaning : Mod
 {
     private sealed class Lean { public required AnimationLease Lease; public double Yaw; }
@@ -68,7 +68,7 @@ public sealed class Leaning : Mod
 
 namespace DocSnippets.docs_modding_animations_3
 {
-#line 669 "docs/kiln/modding/animations.md"
+#line 670 "docs/kiln/modding/animations.md"
 public sealed class Watching : Mod
 {
     // What the outer clips hold, and how fast the head moves.
@@ -147,7 +147,7 @@ public sealed class Watching : Mod
 
 namespace DocSnippets.docs_modding_animations_4
 {
-#line 760 "docs/kiln/modding/animations.md"
+#line 761 "docs/kiln/modding/animations.md"
 public static class Beats
 {
     // On the server tick, when the second beat of two begins.
@@ -158,7 +158,7 @@ public static class Beats
 
 namespace DocSnippets.docs_modding_animations_5
 {
-#line 789 "docs/kiln/modding/animations.md"
+#line 790 "docs/kiln/modding/animations.md"
 public static class Shivers
 {
     // From client code: this player sees their mount shiver, and nobody is sent anything.

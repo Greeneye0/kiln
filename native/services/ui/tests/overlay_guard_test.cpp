@@ -313,6 +313,14 @@ int main() {
         check(parse(encode(locked), disk) && begin(for_kiln(disk, now, m), m).off);
         // another Kiln, a downgrade as well: cleared
         check(!begin(for_kiln(locked, "0.2.0-dev.29.18", m), m).off);
+        // the record of a player under a real Vulkan loader in Wine (KR-ZK2Q), and the lock one more close would have made
+        // of it: the next Kiln starts both fresh, so the update alone brings the windows back
+        for (const std::string line : {"5 1 3 3 1 0 0.2.0-dev.33.28 ", "5 4 3 3 2 0 0.2.0-dev.33.28 "}) {
+            Record theirs;
+            check(parse(line + m + "\n", theirs) && theirs.failures > 0);
+            const auto next = begin(for_kiln(theirs, "0.2.0-dev.33.30", m), m);
+            check(!next.off && next.record.phase == Phase::trying && next.record.failures == 0);
+        }
         // a wrapper change within one Kiln keeps its version in the record
         check(begin(locked, "w2-other").record.kiln == now && begin(locked, "w2-other").record.wrapper_retry);
         // malformed records of the new format are rejected (a rejected record starts fresh, never locked)

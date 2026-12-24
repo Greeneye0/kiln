@@ -801,30 +801,25 @@ void store_follow_limit() {
         if (i % 50 == 49) (void)st.take(kRoleClient);
     }
     (void)st.take(kRoleClient);
-    for (uint32_t i = 0; i < 28; ++i) {
+    for (uint32_t i = 0; i < 30; ++i) {
         StoreSpec s("k" + std::to_string(i), lb.anchor);
         ok += set(st, 8, s).status == KILN_MARKER_ACCEPTED;
     }
     (void)st.take(kRoleClient);
-    CHECK_EQ(ok, 128u);
-    CHECK_EQ(st.local_follows(), kLocalFollows);
-    StoreSpec over("k99", lb.anchor);
-    auto r = set(st, 8, over);
-    CHECK_EQ(r.status, KILN_MARKER_FULL);
-    CHECK(std::strstr(r.reason, "follow an entity") != nullptr);
-    // a fixed marker still fits
+    CHECK_EQ(ok, 130u);
+    CHECK_EQ(st.local_follows(), 130u);
+    // a fixed marker still fits alongside followed ones
     StoreSpec fixed("fixed", 0);
     fixed.s.position = {1, 2, 3};
     CHECK_EQ(set(st, 8, fixed).status, KILN_MARKER_ACCEPTED);
-    // turning a followed record into a fixed one gives a follow back
+    // turning a followed record into a fixed one drops its follow reference cleanly
     StoreSpec unf("k0", 0);
     unf.s.position = {1, 2, 3};
     (void)st.take(kRoleClient);
     CHECK_EQ(set(st, 8, unf).status, KILN_MARKER_ACCEPTED);
-    CHECK_EQ(st.local_follows(), kLocalFollows - 1);
-    CHECK_EQ(set(st, 8, over).status, KILN_MARKER_ACCEPTED);
-    CHECK_EQ(h.w->counts().references, 128u);
-    kmk_test::end("the local store: at most 128 records follow an entity (Full); fixed markers keep working");
+    CHECK_EQ(st.local_follows(), 129u);
+    CHECK_EQ(h.w->counts().references, 129u);
+    kmk_test::end("the local store: more than 128 followed records accepted; unfollowing releases references");
 }
 
 void live_counts_per_kind() {

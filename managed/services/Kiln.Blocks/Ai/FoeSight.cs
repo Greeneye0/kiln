@@ -49,15 +49,15 @@ public static unsafe class FoeSight
     /// Foes that haven't noticed <paramref name="seen"/> yet see it from <paramref name="factor"/> times the distance the game gives them: 0.6 from
     /// 60 %, 0 never, 1 gives this mod's setting back, above 1 from farther. How far above 1 helps depends on the foe: the game only
     /// looks among what is within a foe's own sight range or 64 metres, whichever is more.
-    /// It counts from the next step, for <paramref name="seconds"/> (0 to 86400 real seconds; 0: until given back). Setting it again replaces
+    /// It counts from the next step, for <paramref name="seconds"/> (0 or more real seconds; above 86400 s warns once per mod; 0: until given back). Setting it again replaces
     /// this mod's factor and time. Timed or not, it also goes when <paramref name="seen"/> leaves the world (an entity that comes back is a new
     /// one: set it again), when the world stops, and when the mod unloads. A rider and the mount are two entities, and foes look at each: set both.
     /// </summary>
     /// <param name="seen">The player or creature that is looked at, not the foe that looks.</param>
     /// <param name="factor">A share of the game's distance, 0 or more.</param>
-    /// <param name="seconds">How long, 0 to 86400; 0: until given back.</param>
+    /// <param name="seconds">How long, 0 or more (warns once per mod above 86400 s); 0: until given back.</param>
     /// <exception cref="ArgumentException"><see cref="EntityId.None"/>, a <paramref name="factor"/> that is negative or not a number, or
-    /// <paramref name="seconds"/> outside 0..86400.</exception>
+    /// <paramref name="seconds"/> that is negative, not finite, or past the millisecond deadline ceiling.</exception>
     /// <exception cref="KeyNotFoundException"><paramref name="seen"/> is not in the world (not raised for a factor of 1).</exception>
     /// <exception cref="NotSupportedException">No world runs in this process (a client that joined one), or Kiln doesn't know the place on this
     /// game build: <see cref="Available"/> is false.</exception>
@@ -69,10 +69,18 @@ public static unsafe class FoeSight
         if (seen.IsNone) throw new ArgumentException("FoeSight.Set: an entity, not EntityId.None", nameof(seen));
         if (!(factor >= 0 && factor <= float.MaxValue))
             throw new ArgumentOutOfRangeException(nameof(factor), factor, "FoeSight.Set: a share of the game's distance, 0 or more (0: never seen, 1: as the game has it)");
-        if (!(seconds >= 0 && seconds <= 86400))
-            throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "FoeSight.Set: 0 to 86400 seconds (0: until given back)");
+        if (!(seconds >= 0 && seconds <= MaxSeconds))
+            throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "FoeSight.Set: finite seconds, 0 or more (0: until given back)");
         Game.AssertTickThread();
         var mod = CallerMod("FoeSight.Set");
+        if (seconds > 86400)
+        {
+            bool warn;
+            lock (WarnedLongSeconds) warn = WarnedLongSeconds.Add(mod);
+            if (warn)
+                Backend.Current.Log(0, LogLevel.Warn,
+                    $"npcai: {mod}: FoeSight.Set duration {seconds} s is above 86400 s (1 day); applied as asked (still clears on entity despawn, world stop, or mod unload)");
+        }
         var t = Factions.Require("FoeSight.Set");
         if (!AiNative.HasSight(t)) throw new NotSupportedException("FoeSight.Set: this kiln.npcai is older than 0.2.0-dev.33.28");
         AiRuntime.Watch(mod);
@@ -80,6 +88,15 @@ public static unsafe class FoeSight
         if (rc == AiNative.Unavailable)
             throw new NotSupportedException($"FoeSight.Set({seen}): no world runs in this process (a client that joined one), or Kiln doesn't know the place on this game build");
         AiNative.Check(rc, $"FoeSight.Set({seen}, {factor}, {seconds})");
+    }
+
+    // Matches kiln.npcai's uint64 millisecond deadline ceiling (~31,700 years).
+    internal const double MaxSeconds = 1e12;
+    private static readonly HashSet<string> WarnedLongSeconds = new(StringComparer.Ordinal);
+
+    internal static void Retire(string mod)
+    {
+        lock (WarnedLongSeconds) WarnedLongSeconds.Remove(mod);
     }
 
     /// <summary>Gives back what the calling mod set for <paramref name="seen"/>, from the next step; other mods' factors stay. Nothing set, an

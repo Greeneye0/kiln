@@ -143,6 +143,7 @@ pub mod profile;
 pub mod notices;
 pub mod quick;
 pub mod give_way;
+#[cfg(feature = "cooktools")]
 pub mod cook_ahead;
 pub mod prepass;
 pub mod kept;
@@ -153,6 +154,7 @@ pub mod config_orphans;
 pub(crate) mod durable;
 pub mod engine_mods;
 pub mod emf_deps;
+pub mod lua_host;
 pub mod game_files;
 pub mod restore_data;
 pub mod found;

@@ -49,10 +49,10 @@
           "items": { "type": "number", "minimum": 0, "maximum": 1 },
           "description": "One value per particle (in particle order): 1 holds it on the model, 0 lets it hang, between makes it heavier and limits its motion. Every connected piece of cloth needs a particle with 1."
         },
-        "massKg": { "type": "number", "minimum": 0.001, "maximum": 100, "default": 1, "description": "The whole cloth's mass, spread over its particles by the area around each." },
-        "gravity": { "type": "number", "minimum": 0, "maximum": 50, "default": 9.81, "description": "m/s², downwards." },
-        "damping": { "type": "number", "minimum": 0, "maximum": 0.99, "default": 0.4 },
-        "stiffness": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 0.8, "description": "One stiffness for stretch and bend." },
+        "massKg": { "type": "number", "exclusiveMinimum": 0, "default": 1, "description": "The whole cloth's mass, spread over its particles by the area around each. Known to work in [0.001, 100] kg; values outside warn." },
+        "gravity": { "type": "number", "default": 9.81, "description": "m/s², downwards. Known to work in [0, 50]; values outside warn." },
+        "damping": { "type": "number", "default": 0.4, "description": "Known to work in [0, 0.99]; values outside warn." },
+        "stiffness": { "type": "number", "default": 0.8, "description": "One stiffness for stretch and bend. Known to work in (0, 1]; values outside warn." },
         "colliders": {
           "type": "array", "items": { "$ref": "#/$defs/collider" },
           "description": "Spheres and capsules the cloth does not pass through, in bind pose (metres, glTF axes). The colliders of all cloth entries of a model are its one list, each once. Up to 32 spheres work, a capsule counting as two; above that the game uses none of them (the cook warns)."
@@ -64,7 +64,7 @@
       "required": ["x", "y", "z", "radius"],
       "properties": {
         "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" },
-        "radius": { "type": "number", "exclusiveMinimum": 0, "maximum": 8, "description": "Metres." },
+        "radius": { "type": "number", "exclusiveMinimum": 0, "description": "Metres (known to work up to 8 m; larger radii warn)." },
         "joint": { "type": ["string", "null"], "minLength": 1, "description": "The skeleton joint it follows (all its weight), or null: rigid on the model." }
       }
     },
@@ -104,11 +104,11 @@
       "properties": {
         "rootJoint": { "type": "string", "minLength": 1, "description": "The first joint that swings; its parent stays animated. A name of the glTF's skeleton." },
         "tipJoint": { "type": "string", "minLength": 1, "description": "The last joint, below the root along one branch: 2 to 8 joints from root to tip." },
-        "particleMassKg": { "type": "number", "minimum": 0.001, "maximum": 100, "default": 1, "description": "The mass of one moving joint, not of the chain." },
-        "damping": { "type": "number", "minimum": 0, "maximum": 0.99, "default": 0.01 },
-        "stiffness": { "type": "number", "minimum": 1, "maximum": 1000000, "default": 10000, "description": "The game's own coefficient (no unit claimed)." },
-        "bendStiffness": { "type": "number", "minimum": 0, "maximum": 1000000, "default": 5, "description": "The game's own coefficient (no unit claimed)." },
-        "particleRadius": { "type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "Metres, stored in millimetres." },
+        "particleMassKg": { "type": "number", "exclusiveMinimum": 0, "default": 1, "description": "The mass of one moving joint, not of the chain. Known to work in [0.001, 100] kg; values outside warn." },
+        "damping": { "type": "number", "default": 0.01, "description": "Known to work in [0, 0.99]; values outside warn." },
+        "stiffness": { "type": "number", "default": 10000, "description": "The game's own coefficient (no unit claimed). Known to work in [1, 1000000]; values outside warn." },
+        "bendStiffness": { "type": "number", "default": 5, "description": "The game's own coefficient (no unit claimed). Known to work in [0, 1000000]; values outside warn." },
+        "particleRadius": { "type": "number", "minimum": 0, "maximum": 65.535, "default": 0, "description": "Metres, stored in u16 millimetres (known to work in [0, 1] m; larger values up to 65.535 m warn)." },
         "colliders": {
           "type": "array", "items": { "$ref": "#/$defs/chainSphere" },
           "description": "Spheres the chain does not pass through, in bind pose (metres, glTF axes), each on a joint. Up to 4 per chain work: the game uses none of them when a chain has more (the cook warns), and reads no capsule for a chain. Since 0.2.0-dev.33.28."
@@ -122,7 +122,7 @@
       "properties": {
         "type": { "const": "sphere" },
         "x": { "type": "number" }, "y": { "type": "number" }, "z": { "type": "number" },
-        "radius": { "type": "number", "exclusiveMinimum": 0, "maximum": 8, "description": "Metres." },
+        "radius": { "type": "number", "exclusiveMinimum": 0, "description": "Metres (known to work up to 8 m; larger radii warn)." },
         "joint": { "type": "string", "minLength": 1, "description": "The skeleton joint it follows (all its weight)." }
       }
     }

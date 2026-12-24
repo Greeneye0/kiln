@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // kiln.ui: the fog shader patch's Vulkan hooks (fog_shader.cpp; docs/kiln/render.md "The fog shader patch"). vk.cpp hands
-// the game these two functions for vkCreateShaderModule and vkCreateComputePipelines (the proc-address wrappers on Windows,
-// inline hooks on winevulkan's exports on Wine) and calls fog_shader_after_present once per present.
+// the game these two functions for vkCreateShaderModule and vkCreateComputePipelines (the proc-address wrappers on Windows
+// and under a real Vulkan loader in Wine, inline hooks on winevulkan's exports with Wine's own) and calls
+// fog_shader_after_present once per present.
 #pragma once
 #include <atomic>
 #include <cstdint>

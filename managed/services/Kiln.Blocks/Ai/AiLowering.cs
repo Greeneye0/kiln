@@ -58,26 +58,34 @@ internal static class AiLowering
         {
             if (v is { } x && (x < lo || x > hi || !double.IsFinite(x))) throw new BlockError(ctx.Block, P(field), $"{x} is outside {N(lo)}..{N(hi)}");
         }
-        Range(a.NightSight, 0, 4, "nightSight");
-        Range(a.Hearing, 0, 10, "hearing");
-        Range(a.Threat, 0, 100, "threat");
-        Range(a.HelpRadius, 0, 200, "helpRadius");
-        Range(a.SenseEvery, 0.05, 60, "senseEvery");
+        // One of the game's own floats: 0 or more, and what is outside the range we know is used as written.
+        void Known(double? v, double lo, double hi, string field)
+        {
+            if (v is not { } x) return;
+            if (!float.IsFinite((float)x) || x < 0) throw new BlockError(ctx.Block, P(field), $"{x} must be a number, 0 or more");
+            if (x < lo || x > hi) ctx.Warn(P(field), $"{N(x)} is outside {N(lo)}..{N(hi)}, the range known to work: it is used as written");
+        }
+        Known(a.NightSight, 0, 4, "nightSight");
+        Known(a.Hearing, 0, 10, "hearing");
+        Known(a.Threat, 0, 100, "threat");
+        Known(a.HelpRadius, 0, 200, "helpRadius");
+        Range(a.SenseEvery, 0, AiRuntime.LongestAnswer, "senseEvery");   // what the filter answered is kept a day at most
+        Known(a.SenseEvery, 0.05, 60, "senseEvery");
         if (a.Flight?.Acceleration is { } acceleration && !(float.IsFinite((float)acceleration) && (float)acceleration > 0))
             throw new BlockError(ctx.Block, P("flight.acceleration"),
                 $"{N(acceleration)} m/s² must be more than 0 and finite at game precision: with 0 the game's own flight could never change speed");
         if (a.Roam is { } r)
         {
-            Range(r.Min, 0, 500, "roam.min");
-            Range(r.Max, 0, 500, "roam.max");
-            Range(r.FromHome, 0, 1000, "roam.fromHome");
+            Known(r.Min, 0, 500, "roam.min");
+            Known(r.Max, 0, 500, "roam.max");
+            Known(r.FromHome, 0, 1000, "roam.fromHome");
             if (r.Min > r.Max) throw new BlockError(ctx.Block, P("roam"), $"min {r.Min} is more than max {r.Max}");
         }
         if (a.Flee is { } f)
         {
             Range(f.Below, 0, 1, "flee.below");
-            Range(f.Min, 0, 500, "flee.min");
-            Range(f.Max, 0, 500, "flee.max");
+            Known(f.Min, 0, 500, "flee.min");
+            Known(f.Max, 0, 500, "flee.max");
             Range(f.Seconds, 0, 600, "flee.seconds");
             Range(f.Cooldown, 0, 3600, "flee.cooldown");
             if (f.Min > f.Max) throw new BlockError(ctx.Block, P("flee"), $"min {f.Min} is more than max {f.Max}");

@@ -6,7 +6,7 @@ namespace DocSnippets.docs_modding_npc_ai_5
 {
     public sealed partial class Snippet : Mod
     {
-#line 135 "docs/kiln/modding/npc-ai.md"
+#line 148 "docs/kiln/modding/npc-ai.md"
 void RideQuietly(EntityId player, EntityId horse)
 {
     if (!FoeSight.Available) return;                  // a client that joined somebody's world

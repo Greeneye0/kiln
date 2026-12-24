@@ -285,7 +285,7 @@ on its other surfaces and gets the map at the next step after the catalog is rea
 Limits are kiln.markers' ([Limits](services/markers.md#limits)): none on a game's own markers since 0.2.0-dev.32.24
 (128 per mod and 512 in all before; EMF 256 and 1024), nor on the server's sent markers in all (1024 before). What Kiln's
 marker link carries to one player's game stays: 128 per mod per player, 512 per player in total (limits of the marker
-link; per player since 0.2.0-dev.32.24, across every player before; the broadcast counts for every player); also 64 followed per player and 64 mods with markers. kiln-emf keeps no limit of its own on the
+link; per player since 0.2.0-dev.32.24, across every player before; the broadcast counts for every player); also 64 followed per player. kiln-emf keeps no limit of its own on the
 calls that wait for the server's step (1024 before 0.2.0-dev.32.24). A call over one answers EMF's failure: `marker_set` false, that marker left out of `marker_send`'s count; the
 mod's log says why once per kind (`marker_set refused: Kiln's limit: Full: ...`). Players without Kiln get nothing
 and are not counted, as EMF counts no player without EMF.

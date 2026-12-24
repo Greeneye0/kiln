@@ -115,7 +115,7 @@ public sealed record ZoneBlock : PlacedDelivery
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool FollowsGround { get; init; }
     /// <summary>With <see cref="FollowsGround"/>: how far above or below the line, in metres, the ground under a stretch is looked for
-    /// (0.5 to 32; null: <see cref="DefaultGroundOffset"/>). Since 0.2.0-dev.33.23.</summary>
+    /// (known to work from 0.5 to 32, at most 254.75; null: <see cref="DefaultGroundOffset"/>). Since 0.2.0-dev.33.23.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public float? MaxGroundOffset { get; init; }
     /// <summary>The metres above or below a line that follows the ground it looks for the ground, when <see cref="MaxGroundOffset"/> is not given.

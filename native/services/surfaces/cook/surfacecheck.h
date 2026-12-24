@@ -54,11 +54,14 @@ struct SurfaceDef {
 };
 
 // Reads `j`. false: *errors has one line per mistake, "<label>, surface.<field>: <what>", and *out is incomplete. `tweak`: the surface of a
-// game material (a MaterialTweakBlock): a layer it doesn't write stays the game's, so no layer is required.
-bool parse_surface(const ojson& j, const std::string& label, SurfaceDef* out, std::vector<std::string>* errors, bool tweak = false);
+// game material (a MaterialTweakBlock): a layer it doesn't write stays the game's, so no layer is required. When `warnings` is non-null,
+// values outside the game's usual range append a warning line and still parse.
+bool parse_surface(const ojson& j, const std::string& label, SurfaceDef* out, std::vector<std::string>* errors, bool tweak = false,
+                   std::vector<std::string>* warnings = nullptr);
 
 // The same check, for the table merge: what is wrong with `j`, appended to *errors.
-void check_surface(const ojson& j, const std::string& label, std::vector<std::string>* errors, bool tweak = false);
+void check_surface(const ojson& j, const std::string& label, std::vector<std::string>* errors, bool tweak = false,
+                   std::vector<std::string>* warnings = nullptr);
 
 // One form for each meaning: two surfaces that say the same thing in other words (a short form, a colour's case, a number written as 2 or
 // 2.0) give equal JSON. What the table merge compares to tell a block it already has from a changed one. A surface that doesn't parse is
