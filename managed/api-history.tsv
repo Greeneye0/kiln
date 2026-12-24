@@ -54687,6 +54687,8 @@ native	services/kiln_assets.h	services/kiln_assets.h:KilnAssetsApi:when_resource
 native	services/kiln_assets_vfx.h	services/kiln_assets_vfx.h:KilnAssetsVfxApi:budget	0.2.0-dev.29	0.2.4
 native	services/kiln_assets_vfx.h	services/kiln_assets_vfx.h:KilnAssetsVfxApi:resource_put	0.2.0-dev.29	0.2.4
 native	services/kiln_assets_vfx.h	services/kiln_assets_vfx.h:KilnAssetsVfxApi:set_capacity	0.2.0-dev.29	0.2.4
+native	services/kiln_assets_vfx.h	services/kiln_assets_vfx.h:KilnAssetsVfxApi:set_live_capacity	0.2.0-dev.33.29	0.2.75
+native	services/kiln_assets_vfx.h	services/kiln_assets_vfx.h:KilnAssetsVfxApi:set_room_request	0.2.0-dev.33.29	0.2.75
 native	services/kiln_attachments.h	services/kiln_attachments.h:KilnAttachmentPointsApi:observe_point	0.2.0-dev.33	0.2.58
 native	services/kiln_attachments.h	services/kiln_attachments.h:KilnAttachmentsApi:attach	0.2.0-dev.33	0.2.58
 native	services/kiln_attachments.h	services/kiln_attachments.h:KilnAttachmentsApi:end	0.2.0-dev.33	0.2.58
@@ -55153,6 +55155,7 @@ native	services/kiln_gamedata.h	services/kiln_gamedata.h:KilnGamedataApi:set	<=0
 native	services/kiln_gamedata.h	services/kiln_gamedata.h:KilnGamedataApi:set_json	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_gamedata.h	services/kiln_gamedata.h:KilnGamedataApi:status	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_gamedata.h	services/kiln_gamedata.h:KilnGamedataApi:unregister_section	<=0.2.0-dev.10	<=0.2.0
+native	services/kiln_gamedata.h	services/kiln_gamedata.h:KilnGamedataApi:waiting	0.2.0-dev.33.29	0.2.75
 native	services/kiln_gameplay.h	services/kiln_gameplay.h:KilnGameplayApi:component_change	0.2.0-dev.20	0.2.0
 native	services/kiln_gameplay.h	services/kiln_gameplay.h:KilnGameplayApi:entity_filter	<=0.2.0-dev.10	<=0.2.0
 native	services/kiln_gameplay.h	services/kiln_gameplay.h:KilnGameplayApi:inject	<=0.2.0-dev.10	<=0.2.0
