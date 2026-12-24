@@ -180,6 +180,10 @@ enum: None, Bool, U8, S8, U16, S16, U32, S32, U64, S64, F32, F64, Enum, Bitmask8
 - `Item { get; init; } -> ItemId` — The item's type.
 - `static readonly None -> ItemInstanceRef` — No item.
 
+## ItemPickerAttribute `1.0.0` — The entry holds one of the game's items, or a list of them, and Kiln's settings form picks it from the game's items instead of having the player type a name: the...
+- `ItemPickerAttribute(params string[] categories)`
+- `Categories { get; } -> IReadOnlyList<string>` — The item categories the picker offers, as given; empty: every item.
+
 ## KilnEvent — Base class of every event on Kiln's event bus (`Events`).
 
 ## KilnHopBudget `0.2.46` — A mod's own budget for its tasks' hops each world step (`KilnTaskContext.ToTick`, `KilnTaskContext.OnTick`, `KilnTaskContext.PostToTick` and their `WorldKind`...
