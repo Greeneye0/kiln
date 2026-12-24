@@ -880,8 +880,14 @@ struct Runner::Impl {
             if (x.field == "game_texts") out->refused.push_back(x);
         return out;
     }
-    static void apply_game_texts(Result& next, const GameTextsSnap& s) {
-        next.game_texts = s.game_texts;
+    static void apply_game_texts(Result& next, const GameTextsSnap& s, bool keep_live_lore = false) {
+        if (keep_live_lore) {
+            std::erase_if(next.game_texts, [](const auto& row) { return row.first.registry != "lore"; });
+            for (const auto& [ref, gt] : s.game_texts)
+                if (ref.registry != "lore") next.game_texts[ref] = gt;
+        } else {
+            next.game_texts = s.game_texts;
+        }
         std::erase_if(next.refused, [](const Refusal& r) { return r.field == "game_texts"; });
         next.refused.insert(next.refused.end(), s.refused.begin(), s.refused.end());
     }
@@ -3972,8 +3978,10 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                             auto& edits = contributions[mod.id];
                             if (edits.is_null()) edits = json::array();
                             edits.push_back({"gameTexts", 1, ref.registry, ref.id, stage_name(stage), edit.texts});
-                            for (const auto& [slot, texts] : edit.texts)
+                            for (const auto& [slot, texts] : edit.texts) {
+                                if (texts.count("*")) shared[ref][slot].clear();
                                 for (const auto& [lang, text] : texts) shared[ref][slot][lang] = text;
+                            }
                         }
                     }
                 }
@@ -4267,7 +4275,7 @@ void Runner::publish(std::optional<Result> incoming, bool application, bool worl
         // 2. All heavy work outside mu: game_texts, counts, plans/index.json, saves_json, ReportJob construction.
         std::shared_ptr<const Impl::GameTextsSnap> next_gt_snap;
         if (keep_gt) {
-            if (gt_snap) Impl::apply_game_texts(r, *gt_snap);
+            if (gt_snap) Impl::apply_game_texts(r, *gt_snap, /*keep_live_lore=*/true);
         } else {
             next_gt_snap = Impl::make_game_texts_snap(r);
         }
