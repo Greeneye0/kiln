@@ -403,6 +403,13 @@ public sealed class EmfWindowsTests : IDisposable
         Assert.Equal(0, EmfWindowView.LastStop([row, Row(EmfWindowRow.Separator), Row(EmfWindowRow.Heading)]));
         Assert.Equal(-1, EmfWindowView.LastStop([Row(EmfWindowRow.Heading)]));
         Assert.Equal(-1, EmfWindowView.LastStop([]));
+        // the way back skips a line of text and a disabled row, which a focus set from code can not reach
+        var text = Row(EmfWindowRow.Text_, "", "Total: 2");
+        Assert.Equal(2, EmfWindowView.LastStop([row, row, text]));
+        Assert.Equal(1, EmfWindowView.LastPress([row, row, text]));
+        Assert.Equal(0, EmfWindowView.LastPress([row, Row(EmfWindowRow.Row, "off", "", EmfWindowRow.DisabledFlag), text]));
+        Assert.Equal(-1, EmfWindowView.LastPress([text]));
+        Assert.Equal(-1, EmfWindowView.LastPress([]));
         Assert.Equal(1, EmfWindowView.FirstStop([off, on, on]));
         Assert.Equal(-1, EmfWindowView.FirstStop([off]));
         Assert.Equal(-1, EmfWindowView.FirstStop([]));
@@ -417,6 +424,10 @@ public sealed class EmfWindowsTests : IDisposable
         Assert.Equal(1, EmfWindowView.RowFor([head, row, row], 0));
         Assert.Equal(1, EmfWindowView.RowFor([head, row, row], -1));
         Assert.Equal(1, EmfWindowView.RowFor([head, row], 5));  // the list got shorter
+        var text = Row(EmfWindowRow.Text_, "", "A line");
+        Assert.Equal(2, EmfWindowView.RowFor([row, text, row], 1));  // the focus was on a line of text: the next row
+        Assert.Equal(0, EmfWindowView.RowFor([row, row with { Flags = EmfWindowRow.DisabledFlag }, text], 2));  // else the one before
+        Assert.Equal(-1, EmfWindowView.RowFor([text], 0));
         Assert.Equal(-1, EmfWindowView.RowFor([head], 0));
         Assert.Equal(-1, EmfWindowView.RowFor([], 0));
     }

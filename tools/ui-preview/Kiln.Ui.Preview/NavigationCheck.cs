@@ -297,6 +297,10 @@ internal static unsafe class NavigationCheck
         void Start(int rows)
         {
             window = Window(window.Serial + 1, rows);
+            StartHere(rows);
+        }
+        void StartHere(int rows)
+        {
             for (var i = 0; i < 6; i++) r.Frame();
             for (var i = 0; i < rows + 4 && !focused(row + "0"); i++) move(i == 0 ? PadButtons.Down : PadButtons.Up);
             require(focused(row + "0"), $"Lua window: the first row has no focus, but {Where()}");
@@ -319,6 +323,48 @@ internal static unsafe class NavigationCheck
             press(PadButtons.Up, row + (rows - 1));
             press(PadButtons.Up, row + (rows - 2));
         }
+
+        // a last row that is only a line of text: the list's arrows stop on it, the way back goes to the row before it
+        window = window with { Serial = window.Serial + 1, Rows = [.. Rows(3).Take(3), Row(EmfWindowRow.Text_, "", "Total: 3"), .. Rows(3).Skip(3)] };
+        StartHere(3);
+        for (var i = 1; i < 4; i++) press(PadButtons.Down, row + i);
+        press(PadButtons.Right, sell);
+        press(PadButtons.Left, row + "2");
+        press(PadButtons.Down, row + "3");
+        press(PadButtons.Down, foot);
+        press(PadButtons.Up, row + "2");
+
+        // a card scrolled past its only button: Right brings the button back into view
+        window = Window(window.Serial + 1, 3) with
+        {
+            Detail = [Row(EmfWindowRow.Heading, "", "Card"), Row(EmfWindowRow.Button, "sell", "Sell"), .. Enumerable.Range(0, 60).Select(i => Row(EmfWindowRow.Text_, "", "Line " + i))],
+            Actions = [],
+        };
+        StartHere(3);
+        var region = (delegate* unmanaged[Cdecl]<byte*, float*, int>)NativeLibrary.GetExport(Plates.Lib, "kiln_preview_region");
+        var wheel = (delegate* unmanaged[Cdecl]<float, void>)NativeLibrary.GetExport(Plates.Lib, "kiln_preview_wheel");
+        float[] Card()
+        {
+            var v = new float[8];
+            fixed (byte* p = "kemf.detail\0"u8)
+            fixed (float* o = v) require(region(p, o) != 0, "Lua window: the card has no region");
+            return v;
+        }
+        var card = Card();
+        Plates.Mouse((card[0] + card[2]) / 2, (card[1] + card[3]) / 2, 0);
+        for (var i = 0; i < 4; i++) r.Frame();
+        for (var i = 0; i < 10; i++)
+        {
+            wheel(-1);
+            for (var j = 0; j < 4; j++) r.Frame();
+        }
+        for (var i = 0; i < 20; i++) r.Frame();
+        require(Card()[4] > 200, $"Lua window: the wheel left the card at {Card()[4]} of {Card()[5]}");
+        press(PadButtons.Right, sell);
+        for (var i = 0; i < 20; i++) r.Frame();
+        card = Card();
+        require(card[6] >= card[1] - 1 && card[7] <= card[3] + 1, $"Lua window: the card's button ({card[6]}..{card[7]}) is not in view ({card[1]}..{card[3]})");
+        press(PadButtons.Left, row + "0");
         screen.Close();
         Console.WriteLine($"Lua window ({input}): card, buttons under the list and back passed");
     }

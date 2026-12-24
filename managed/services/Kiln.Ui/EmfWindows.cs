@@ -528,6 +528,7 @@ internal sealed class EmfWindowView
     private readonly Dictionary<string, int> _seenBoxKeys = [];
     private readonly Dictionary<string, int> _seenRowKeys = [];
     private bool _toCard;  // Right on a list row this frame: the card's first control in view takes the focus
+    private bool _toCardAny;  // none in view took it: this frame its first one, scrolled away above or not
     private bool _toLast;  // Up on a foot button: the last list row takes the focus when it is drawn
     private int _toRow = -1;  // Left out of the card: this list row takes the focus when it is drawn
     private bool _wasOnLast, _wasOnFoot, _wasOnEdge;  // last frame: the focus was on the last row, a foot button, the card's left edge
@@ -698,7 +699,7 @@ internal sealed class EmfWindowView
             _selectedRowKey = null;
             _list.Selected = -1;
             _list.ScrollToTop();
-            _toCard = _toLast = _wasOnLast = _wasOnFoot = _wasOnEdge = false;
+            _toCard = _toCardAny = _toLast = _wasOnLast = _wasOnFoot = _wasOnEdge = false;
             _toRow = -1;
             _detailReset = true;
             _laidOut = null;
@@ -830,7 +831,9 @@ internal sealed class EmfWindowView
     // the card's first control in view instead. The keys are claimed, so ImGui does not move on them too.
     private void RightToCard(UiDraw ui, EmfWindowModel window)
     {
-        _toCard = false;  // one the card did not take is not kept
+        // a card scrolled past its last control has none in view: the frame after, its first one takes the focus and scrolls back in
+        _toCardAny = _toCard && !_toCardAny && _list.Focused && HasCardStop(window);
+        _toCard = _toCardAny;
         var tilt = 0;
         if (UiWidgets.Input.Device == UiInputDevice.Gamepad)
             for (var i = 0; i < PadInput.Controllers && tilt == 0; i++)
@@ -839,16 +842,17 @@ internal sealed class EmfWindowView
         _pushedLeft = tilt < 0 && _tiltWas >= 0;
         _tiltWas = tilt;
         if (!_list.Focused || !HasCardStop(window)) return;
-        _toCard = ui.KeyPressed(UiKey.GamepadDpadRight, claim: true) | ui.KeyPressed(UiKey.Right, claim: true) | pushed;
+        _toCard |= ui.KeyPressed(UiKey.GamepadDpadRight, claim: true) | ui.KeyPressed(UiKey.Right, claim: true) | pushed;
     }
 
     /// <summary>The list row that Left out of the card goes to: <paramref name="at"/>, the one the focus was on last, else the
-    /// first that takes the focus; -1 without one.</summary>
+    /// next one that can be pressed, else the nearest before it; -1 without one. The list's own arrows also stop on a row that
+    /// can not be pressed (a line of text), but a focus set from code skips it and would land on whatever comes after.</summary>
     internal static int RowFor(IReadOnlyList<EmfWindowRow> rows, int at)
     {
-        static bool Takes(EmfWindowRow r) => r.Type is not (EmfWindowRow.Heading or EmfWindowRow.Separator);
-        if (at >= 0 && at < rows.Count && Takes(rows[at])) return at;
-        for (var i = 0; i < rows.Count; i++) if (Takes(rows[i])) return i;
+        var from = at >= 0 && at < rows.Count ? at : 0;
+        for (var i = from; i < rows.Count; i++) if (rows[i].Clickable) return i;
+        for (var i = from - 1; i >= 0; i--) if (rows[i].Clickable) return i;
         return -1;
     }
 
@@ -856,22 +860,30 @@ internal sealed class EmfWindowView
     // the list. Else it stays Dear ImGui's: to the control beside it. Like Right, Dear ImGui alone finds a row only when one is level with the control.
     private void LeftToList(UiDraw ui, bool onEdge)
     {
+        var to = onEdge ? RowFor(_listRows, _list.Selected) : -1;
+        onEdge = to >= 0;  // no row to go to: Left stays Dear ImGui's, for the buttons under the list
         var held = onEdge && _wasOnEdge;
         var pressed = PressedOn(ui, onEdge, ref _wasOnEdge, UiKey.GamepadDpadLeft, UiKey.Left);
         if (!pressed && !(held && _pushedLeft)) return;
-        var to = RowFor(_listRows, _list.Selected);
-        if (to < 0) return;
         _toRow = to;  // the next frame draws the row, in view by then
         _list.Selected = to;
-        _focusKey = _listRows[to].Key.Length > 0 ? _listRows[to].Key : null;
+        _focusKey = _listRows[to].Key;
         _list.Reveal();
     }
 
-    /// <summary>The last list row that takes the focus, -1 without one.</summary>
+    /// <summary>The last list row the list's own arrows reach (also one that can not be pressed), -1 without one.</summary>
     internal static int LastStop(IReadOnlyList<EmfWindowRow> rows)
     {
         for (var i = rows.Count - 1; i >= 0; i--)
             if (rows[i].Type is not (EmfWindowRow.Heading or EmfWindowRow.Separator)) return i;
+        return -1;
+    }
+
+    /// <summary>The last list row that can be pressed: where Up from a foot button goes (<see cref="RowFor"/> says why not to
+    /// the last one of all); -1 without one.</summary>
+    internal static int LastPress(IReadOnlyList<EmfWindowRow> rows)
+    {
+        for (var i = rows.Count - 1; i >= 0; i--) if (rows[i].Clickable) return i;
         return -1;
     }
 
@@ -916,6 +928,8 @@ internal sealed class EmfWindowView
         var top = search.Y;  // no search box: the list starts where it would be
         var footStop = FirstStop(_footButtons);
         var toFoot = false;
+        var lastPress = LastPress(_listRows);
+        _toLast &= lastPress >= 0;  // the list may have changed since
         // Where the focus leaves is drawn before where it goes: Dear ImGui goes back to the focused item's region when it comes
         // to that item, and a focus request made before it is lost.
         var footFirst = _toLast;
@@ -948,7 +962,7 @@ internal sealed class EmfWindowView
                         Badge = r.Badge.Length > 0 ? r.Badge : null, Icon = Picture(service, r), SmallIcon = !_pictures,
                     };
                     var off = r.Disabled || !r.Clickable;
-                    if ((_toLast && i == last) || _toRow == i)
+                    if ((_toLast && i == lastPress) || _toRow == i)
                     {
                         _toLast = false;
                         _toRow = -1;
@@ -1011,12 +1025,11 @@ internal sealed class EmfWindowView
                 if (b.Tooltip.Length > 0) ui.InfoTip(b.Tooltip);
                 right -= w + k.U(10);
             }
-            var back = LastStop(_listRows);
-            if (back >= 0 && PressedOn(ui, onFoot, ref _wasOnFoot, UiKey.GamepadDpadUp, UiKey.Up))
+            if (lastPress >= 0 && PressedOn(ui, onFoot, ref _wasOnFoot, UiKey.GamepadDpadUp, UiKey.Up))
             {
                 _toLast = true;  // the next frame draws the row, in view by then
-                _list.Selected = back;
-                _focusKey = _listRows[back].Key.Length > 0 ? _listRows[back].Key : null;
+                _list.Selected = lastPress;
+                _focusKey = _listRows[lastPress].Key;
                 _list.Reveal();
             }
         }
@@ -1083,7 +1096,7 @@ internal sealed class EmfWindowView
                 if (!beside) lineStop = false;
                 var nth = r.Input ? 0 : Occurrence(r.Key);
                 var id = r.Key.Length > 0 && !r.Input ? RowId(r.Key, nth) : "##kemf.d" + i;
-                if (top + 1 >= ctop) FocusFromList(ui, r);  // not one that is scrolled away above
+                if (_toCardAny || top + 1 >= ctop) FocusFromList(ui, r);  // not one that is scrolled away above, unless all are
                 switch (r.Type)
                 {
                     case EmfWindowRow.Text_ when r.Input:
