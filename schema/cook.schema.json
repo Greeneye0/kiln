@@ -559,7 +559,7 @@
             { "type": "object", "minProperties": 1, "additionalProperties": { "type": "string", "minLength": 1 } }
           ]
         },
-        "blend": { "type": "number", "minimum": 0, "maximum": 60, "default": 0.3, "description": "Seconds one clip fades into the next." }
+        "blend": { "type": "number", "minimum": 0, "default": 0.3, "description": "Seconds one clip fades into the next. Tested up to 60 s; larger warns." }
       },
       "additionalProperties": false
     },

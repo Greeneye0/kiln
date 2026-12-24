@@ -69,7 +69,7 @@ internal sealed class FurnitureMotion(string mod, string block, string template,
     private static readonly string[] LidParts = ["ModelResource", "AnimationGraphResourceComponent2", "ToggleAnimation", "ClientToggle", "ClientAnimationGraphInput"],
         DoorParts = ["ModelResource", "AnimationGraphResourceComponent2", "DirectionalInteraction", "ClientAnimationGraphInput", "ServerAnimationGraphInput", "NetworkAnimationGraphInput"];
 
-    // how far a leaf may rest from where the game's solid part does: less than a hand's width, and no turn anyone would walk into
+    // tested tolerance for how far a leaf rests from the game's solid part; farther warns once and still applies
     private const float MaxAway = 0.15f, MaxTurn = 5f, MaxScale = 0.1f;
 
     public string Mod => mod;
@@ -235,7 +235,9 @@ internal sealed class FurnitureMotion(string mod, string block, string template,
             var (rest, why) = ReadRest(row.Graph, slot);
             if (rest == null) BlocksBridge.Log(LogLevel.Warn, $"blocks: {mod}: block {block}, visual.animated: where {starter} hangs its solid leaf could not be read ({why}), so nothing checked that the joint {leaf.Joint} is there");
             else if (Apart(leaf, rest) is { } apart)
-                return $"the joint {leaf.Joint} {apart}. The door's solid part follows that joint, so it would block beside the door you see. Put the joint at {Where(rest.At)} in the closed pose{(Turned(rest.Turn) ? $", turned {Degrees(rest.Turn):0} degrees as the game's (glTF rotation {Rotation(rest.Turn)})" : " with no rotation")}";
+                SoftLimits.WarnOnce($"FurnitureMotion.LeafRest.{block}.{slot}",
+                    () => $"blocks: {mod}: block {block}, visual.animated: the joint {leaf.Joint} {apart}. The door's solid part follows that joint, so it may block beside the door you see (tested within {MaxAway:0.##} m, {MaxTurn:0} degrees, {MaxScale:0.##} scale); applying as asked. Put the joint at {Where(rest.At)} in the closed pose{(Turned(rest.Turn) ? $", turned {Degrees(rest.Turn):0} degrees as the game's (glTF rotation {Rotation(rest.Turn)})" : " with no rotation")}",
+                    scope: this, sink: msg => BlocksBridge.Log(LogLevel.Warn, msg));
         }
         return null;
     }

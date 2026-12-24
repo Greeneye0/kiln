@@ -171,6 +171,9 @@ behave unchanged.
 | Decal, material and character overlay PNG side | Up to 4,096 px | Warns once above 4,096 px (uses more VRAM and exceeds Vulkan's 4,096 px baseline); up to 32,768 px accepted (non-power-of-two / < 4 px for decals/materials and > 64 MiB for overlays stay refused) | [Materials](materials.md), [Character overlays](character-overlay.md) |
 | Game Pbr and Grid material pools (`materials`, `grid_materials`) | 4,096 Pbr (625 room), 128 Grid (shared with building grid) | Warns and admits; overflowing materials enter state 4 in the game and their models do not draw (nothing aborts). Decals (2,048) and streamed textures (16,383) stay refused | [Materials](materials.md#limits) |
 | Tree radial wheel text (`wheel_open_tree`) | Title ≤ 64 B, label ≤ 256 B, ≤ 3 rings | Warns once per owner when a title or label is cut; > 3 rings stays refused | [UI](../ui.md) |
+| Furniture animation blend (`furniture.blend`) | 0–60 s and ≤ clip length | Warns above 60 s or when `blend` exceeds `open`/`close` clip length, and writes the requested `float32` duration without clamping | [World blocks](world-blocks.md#a-lid-and-a-door-of-your-own) |
+| Furniture door leaf motion (`furniture.leaf`) | Moving ≥ 1° or ≥ 0.01 m in `open` | Warns that the door's collision follows the still joint and stays solid where it is, and cooks as asked | [Animations](animations.md) |
+| Furniture door leaf rest alignment (`visual.animated`) | Within 0.15 m, 5°, and 0.1 scale of starter door | Warns once with the exact delta and target coordinates, and applies the custom door as asked | [World blocks](world-blocks.md#a-lid-and-a-door-of-your-own) |
 
 ## Testing without damaging saves or accounts
 

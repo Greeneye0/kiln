@@ -417,31 +417,40 @@ public sealed class FurnitureMotionTests
     }
 
     [Fact]
-    public void A_leaf_that_rests_elsewhere_is_refused_with_where_it_belongs()
+    public void A_leaf_that_rests_elsewhere_warns_with_where_it_belongs_and_still_applies()
     {
-        static (string, FurnitureWorld) Resting(Func<FurnitureLeaf, FurnitureLeaf> change) =>
-            OnTemplate(FurnitureWorld.Door(), FurnitureWorld.GameDoor, w => w.Rest = (_, slot) => (change(FurnitureWorld.GameLeaf(slot)), ""));
-        var (away, a) = Resting(l => l with { At = l.At + new Vector3(0.5f, 0, 0) });
-        a.Dispose();
+        static string Resting(Func<FurnitureLeaf, FurnitureLeaf> change)
+        {
+            using var w = new FurnitureWorld();
+            w.Rest = (_, slot) => (change(FurnitureWorld.GameLeaf(slot)), "");
+            w.Define("door", FurnitureWorld.Door());
+            w.Ready();
+            Assert.True(w.Shows("door", FurnitureWorld.Swing));
+            Assert.Empty(w.Blocks.Errors);
+            return Assert.Single(w.Log, l => l.Contains("[Warn]"));
+        }
+        var away = Resting(l => l with { At = l.At + new Vector3(0.5f, 0, 0) });
         // as the author's own tool shows it: x the other way round than the game's
-        Assert.Contains("the joint Hinge is 0.50 m from where the game's door hangs its leaf: at (0.75, 1.516, 0), not (0.25, 1.516, 0). The door's solid part follows that joint, so it would block beside the door you see. Put the joint at (0.25, 1.516, 0) in the closed pose with no rotation", away);
-        var (turned, b) = Resting(l => l with { Turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2) });
-        b.Dispose();
+        Assert.Contains("the joint Hinge is 0.50 m from where the game's door hangs its leaf: at (0.75, 1.516, 0), not (0.25, 1.516, 0).", away);
+        Assert.Contains("Put the joint at (0.25, 1.516, 0) in the closed pose with no rotation", away);
+        var turned = Resting(l => l with { Turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2) });
         Assert.Contains("the joint Hinge is turned 90 degrees against the game's leaf", turned);
         Assert.Contains("turned 90 degrees as the game's (glTF rotation 0, -0.707, 0, 0.707)", turned);
-        var (sized, c) = Resting(l => l with { Scale = new Vector3(1, 2, 1) });
-        c.Dispose();
+        var sized = Resting(l => l with { Scale = new Vector3(1, 2, 1) });
         Assert.Contains("the joint Hinge has the size 1, 1, 1, and the game's leaf has 1, 2, 1", sized);
     }
 
     [Fact]
     public void Most_of_the_games_double_doors_hang_their_leaves_turned_and_the_message_says_how()
     {
-        var (gate, w) = OnTemplate(FurnitureWorld.Door(FurnitureWorld.Gate), FurnitureWorld.GameDoor with { Leaves = ["FootL", "FootR"] }, w => w.Rest = (_, slot) =>
-            (FurnitureWorld.GameLeaf(slot) is var l ? l with { At = l.At * new Vector3(-1, 1, 1), Turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI) } : null, ""));
-        w.Dispose();
-        Assert.Contains("the joint HingeL is 3.50 m from where the game's door hangs its leaf: at (1.75, 1.75, 0), not (-1.75, 1.75, 0).", gate);
-        Assert.Contains("Put the joint at (-1.75, 1.75, 0) in the closed pose, turned 180 degrees as the game's (glTF rotation 0, 1, 0, 0)", gate);
+        using var w = new FurnitureWorld();
+        w.Rest = (_, slot) => (FurnitureWorld.GameLeaf(slot) is var l ? l with { At = l.At * new Vector3(-1, 1, 1), Turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI) } : null, "");
+        w.Define("gate", FurnitureWorld.Door(FurnitureWorld.Gate), FurnitureWorld.GameDoor with { Leaves = ["FootL", "FootR"] });
+        w.Ready();
+        Assert.True(w.Shows("gate", FurnitureWorld.Gate));
+        Assert.Empty(w.Blocks.Errors);
+        Assert.Contains(w.Log, l => l.Contains("[Warn]") && l.Contains("the joint HingeL is 3.50 m from where the game's door hangs its leaf: at (1.75, 1.75, 0), not (-1.75, 1.75, 0).")
+            && l.Contains("Put the joint at (-1.75, 1.75, 0) in the closed pose, turned 180 degrees as the game's (glTF rotation 0, 1, 0, 0)"));
     }
 
     [Fact]
@@ -452,6 +461,7 @@ public sealed class FurnitureMotionTests
         w.Define("door", FurnitureWorld.Door());
         w.Ready();
         Assert.True(w.Shows("door", FurnitureWorld.Swing));
+        Assert.DoesNotContain(w.Log, l => l.Contains("[Warn]"));
     }
 
     [Fact]

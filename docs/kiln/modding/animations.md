@@ -374,7 +374,7 @@ a layer: blend from the reference pose, which adds nothing, to the movement, and
   "blend": { "input": "swish", "circular": false, "clips": { "0": "Still", "1": "Swish" } } } ]
 ```
 
-**A chest's lid and a door.** A graph step with `furniture` in place of `states` takes the clips of the closed pose and of each way it opens, and makes the graph a chest or a door of the game plays: [world-blocks.md](world-blocks.md#a-lid-and-a-door-of-your-own). The cook refuses a missing clip, an opening or closing clip that loops or moves the whole thing, and a door whose `leaf` joint stands still, and it warns when two clips that follow each other do not meet. Such a graph takes no `feet`, and its layers no `states`.
+**A chest's lid and a door.** A graph step with `furniture` in place of `states` takes the clips of the closed pose and of each way it opens, and makes the graph a chest or a door of the game plays: [world-blocks.md](world-blocks.md#a-lid-and-a-door-of-your-own). The cook refuses a missing clip and an opening or closing clip that loops or moves the whole thing, and it warns when a door's `leaf` joint stands still, when `blend` exceeds 60 s or a clip's length, or when two clips that follow each other do not meet ([limits](limits.md#known-to-work-and-above-it)). Such a graph takes no `feet`, and its layers no `states`.
 
 #### A layer with states of its own
 

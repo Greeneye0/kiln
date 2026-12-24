@@ -28,6 +28,7 @@ from .gltfdoc import compose
 
 FORMAT = 1
 DEFAULT_BLEND = 0.3  # the game's chests and doors
+TESTED_MAX_BLEND = 60.0  # larger finite values warn and cook as asked
 WAYS = {"lid": ("lid",), "door": ("front", "back")}
 ROLES = ("open", "opened", "close")
 LEAF_SLOT = "Chest"  # the slot the solid leaf of the game's single doors hangs on (FootL and FootR: the two of its double doors)
@@ -82,8 +83,8 @@ def check(step):
                 raise bad(f".{w}.{r}", "missing: " + {"open": "the clip that opens it", "opened": "the clip it holds while open",
                                                       "close": "the clip that closes it again"}[r])
     b = f.get("blend", DEFAULT_BLEND)
-    if isinstance(b, bool) or not isinstance(b, (int, float)) or not 0 <= b <= 60:
-        raise bad(".blend", f"{b!r} is not a number of seconds from 0 to 60")
+    if isinstance(b, bool) or not isinstance(b, (int, float)) or G.game_float(b) is None or b < 0:
+        raise bad(".blend", f"{b!r} is not a non-negative finite float32 number of seconds")
     if kind == "door":
         leaf = f.get("leaf")
         if isinstance(leaf, dict):
@@ -144,7 +145,9 @@ class Compiler(G.Compiler):
         check(self.spec)
         f, n = self.spec["furniture"], self.n
         self.warnings, self.overlays, self.ground = [], {}, set()
-        blend = float(f.get("blend", DEFAULT_BLEND))
+        blend = float(G.game_float(f.get("blend", DEFAULT_BLEND)))
+        if blend > TESTED_MAX_BLEND:
+            self.warnings.append(f"graph {self.name}: furniture.blend: {blend:g} s exceeds the tested {TESTED_MAX_BLEND:g} s; using as asked")
         ways = [w for w in WAYS[f["kind"]] if w in f]
         ids = {w: fnv_guid(STATES[w]) for w in ("shut", *ways)}
         self.state_ids = {w: (ids[w], STATES[w], None) for w in ("shut", *ways)}
@@ -162,12 +165,16 @@ class Compiler(G.Compiler):
             open_, t_open = state(f"{w}.open", f".{w}.open", f[w]["open"], once=True)
             opened, _ = state(f"{w}.opened", f".{w}.opened", f[w]["opened"])
             close, t_close = state(f"{w}.close", f".{w}.close", f[w]["close"], once=True)
+            if blend > t_open:
+                self.warnings.append(f"graph {self.name}: furniture.blend: {blend:g} s is longer than {w}.open ({f[w]['open']}, {t_open:g} s); using {blend:g} s as asked")
+            if blend > t_close:
+                self.warnings.append(f"graph {self.name}: furniture.blend: {blend:g} s is longer than {w}.close ({f[w]['close']}, {t_close:g} s); using {blend:g} s as asked")
             states += [open_, opened, close]
             others = [ids[x] for x in ("shut", *ways) if x != w]
             trans += [n.transition(f"open.{w}", closed, open_, blend, n.id_equals(f"cond.{w}", STATE_INPUT, ids[w])),
-                      n.transition(f"opened.{w}", open_, opened, min(blend, t_open), auto=True),
+                      n.transition(f"opened.{w}", open_, opened, blend, auto=True),
                       n.transition(f"close.{w}", opened, close, blend, n.id_equals_any(f"cond.{w}.leaves", STATE_INPUT, others)),
-                      n.transition(f"closed.{w}", close, closed, min(blend, t_close), auto=True)]
+                      n.transition(f"closed.{w}", close, closed, blend, auto=True)]
         top = n.machine("sm", self.name, states, closed, transitions=trans)
         top = self.with_layers(top)
         self.moving_leaves(f, ways)
@@ -189,7 +196,7 @@ class Compiler(G.Compiler):
         return s.pose(s.n if end else 0)
 
     def moving_leaves(self, f, ways):
-        """A door whose solid leaf would stay in the way while it looks open is refused."""
+        """Warns when a door's solid leaf stays still while it looks open."""
         for w in ways:
             still = []
             for slot, joint in leaves(f).items():
@@ -198,10 +205,12 @@ class Compiler(G.Compiler):
                 if _turn(a[1], b[1]) < MOVES_DEG and _apart(a[0], b[0]) < MOVES_M:
                     still.append(joint)
             if still and len(still) == len(leaves(f)):
-                raise self.err(f"furniture.leaf: {', '.join(still)} stands still in {w}.open ({f[w]['open']}): the door's solid part follows it, "
-                               "so the door would look open and still block the way. Name the joint that swings")
-            for joint in still:
-                self.warnings.append(f"graph {self.name}: furniture.leaf: {joint} stands still in {w}.open: that leaf stays solid where it is")
+                self.warnings.append(
+                    f"graph {self.name}: furniture.leaf: {', '.join(still)} stands still in {w}.open ({f[w]['open']}): the door's solid part follows it, "
+                    "so it stays solid where it is while the door looks open; cooking as asked")
+            else:
+                for joint in still:
+                    self.warnings.append(f"graph {self.name}: furniture.leaf: {joint} stands still in {w}.open: that leaf stays solid where it is")
 
     def jumps(self, f, ways):
         """Neighbouring clips whose poses do not meet: the blend hides a small difference and slides over a big one."""

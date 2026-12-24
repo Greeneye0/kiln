@@ -347,11 +347,11 @@ A chest's graph step is shorter: `"furniture": { "kind": "lid", "closed": "box-s
 | `closed` | the clip of the closed pose |
 | `lid`, or `front` and `back` | a way it opens: `open` and `close` play once, `opened` is held while it is open. A door with `Opens` set to one side needs only that way |
 | `leaf` | doors: the joint the solid part follows |
-| `blend` | seconds one clip fades into the next (default 0.3) |
+| `blend` | seconds one clip fades into the next (default 0.3; tested up to 60 s and within clip length, larger warns) |
 
 `tools/animcook/samples/make_furniture.py` in Kiln's repository writes a chest, a door and a double door with a recipe for all three: `python3 make_furniture.py mod <folder>`.
 
-**3. Put a door's leaf where the game's is.** What a player bumps into is not your mesh. It is the solid leaf of the game's door you start from, and it follows the joint you name in `leaf`. So in the closed pose that joint has to be where the game's door hangs its leaf, or the door would block beside the one you see. Kiln checks it (15 cm, 5 degrees) and tells you the right place.
+**3. Put a door's leaf where the game's is.** What a player bumps into is not your mesh. It is the solid leaf of the game's door you start from, and it follows the joint you name in `leaf`. So in the closed pose that joint should sit where the game's door hangs its leaf, or the solid collider can block beside the door you see. Kiln checks it against the tested tolerance (15 cm, 5 degrees, 0.1 scale), warns with the right place if it sits farther away, and still applies your door ([limits](limits.md#known-to-work-and-above-it)).
 - The game's wooden door (the default): the joint at **(0.75, 1.516, 0)** in glTF's axes, metres, with no rotation. The leaf goes from there towards -x, and its solid part is 1.8 x 2.5 x 0.2 m.
 - A bone from Blender usually has a rotation. Then add an empty child bone at that place with no rotation, and name it in `leaf`.
 - A double door (`Like` one of the game's) has two solid leaves, so name a joint for each: `"leaf": { "FootL": "HingeL", "FootR": "HingeR" }`. The names are the game's; the message of a missing one says which your starter has. Where they hang depends on the starter:
@@ -363,7 +363,7 @@ A chest's graph step is shorter: `"furniture": { "kind": "lid", "closed": "box-s
 
 A chest has nothing to line up: its solid part is the game chest's and stands still.
 
-**All or nothing.** Kiln shows your model and your animation together, or neither. When something does not fit, the block still works, looks and moves as the game's chest or door it starts from, and the mod's log says what is wrong and what to do. Nothing shows your model with a lid that is stuck, or a door that looks open and blocks.
+**All or nothing.** Kiln shows your model and your animation together, or neither. When something is missing or incompatible, the block still works, looks and moves as the game's chest or door it starts from, and the mod's log says what is wrong and what to do. A still leaf joint or a leaf resting outside the tested tolerance warns and still cooks/applies as asked.
 
 Good to know:
 - `Visual.Model` is then only the picture: the ghost while placing, the icon and the item on the ground. `Visual.Like` picks the game's chest or door to start from, and its collision stays.

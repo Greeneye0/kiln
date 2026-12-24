@@ -157,8 +157,22 @@ class Door(Base):
     def test_blends(self):
         c = self.cook("door", dict(DOOR, blend=2))
         for e in c.edges:
-            clip = c.clip(c.states[e["fromState"]["value"]])
-            self.assertLessEqual(e["duration"], clip["animationDuration"] if e["autoTransition"] else 2)
+            self.assertAlmostEqual(2.0, e["duration"], places=5)
+        self.assertTrue(any("blend" in w and "longer than" in w for w in c.side["warnings"]), c.side["warnings"])
+
+    def test_long_blend_warns_instead_of_refusing(self):
+        c = self.cook("door", dict(DOOR, blend=120), where=self.root / "long")
+        for e in c.edges:
+            self.assertAlmostEqual(120.0, e["duration"], places=5)
+        self.assertTrue(any("blend" in w and "60" in w for w in c.side["warnings"]), c.side["warnings"])
+        for bad_blend in (-1, True, float("nan"), float("inf")):
+            with self.subTest(blend=bad_blend):
+                self.refused("door", dict(DOOR, blend=bad_blend), r"furniture\.blend:")
+
+    def test_a_leaf_that_stands_still_warns_and_cooks(self):
+        c = self.cook("door", dict(DOOR, leaf="Root"))
+        self.assertEqual({"Chest": "Root"}, c.side["slotJoints"])
+        self.assertTrue(any("Root stands still in front.open" in w and "stays solid" in w for w in c.side["warnings"]), c.side["warnings"])
 
 
 class Sidecar(Base):
@@ -307,9 +321,6 @@ class Refused(Base):
                 ("door", dict(DOOR, front=dict(DOOR["front"], open="shove")), r"furniture\.front\.open: no clip 'shove'")]:
             with self.subTest(pattern):
                 self.refused(kind, spec, pattern)
-
-    def test_a_leaf_that_stands_still_would_block_an_open_door(self):
-        self.refused("door", dict(DOOR, leaf="Root"), "leaf: Root stands still in front.open .*look open and still block")
 
     def test_clips_that_never_end_or_walk_away(self):
         clips = {k: {"animation": a} for k, a in CLIPS["door"].items()}

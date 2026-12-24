@@ -191,7 +191,7 @@ A chest's lid or a door, instead of states: the clips of the closed pose and of 
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `back` | [furnitureWay](#furnitureway) |  | door: how it opens for someone who stands behind it. |
-| `blend` | number |  | Seconds one clip fades into the next. Default `0.3`. min 0 max 60 |
+| `blend` | number |  | Seconds one clip fades into the next. Tested up to 60 s; larger warns. Default `0.3`. min 0 |
 | `closed` | string | yes | The clip of the closed pose, also what it looks like before anyone touched it. min length 1 |
 | `front` | [furnitureWay](#furnitureway) |  | door: how it opens for someone who stands in front of it. |
 | `kind` | `"lid"` \| `"door"` | yes | lid: a container's. door: a door's. |
