@@ -686,6 +686,37 @@ public partial class ReflectedResourceTests
     // kiln.internal.resource_rules over the fake kiln.assets: read gives the bytes without rules (WithoutRules, else what is
     // served; of a resource with edits, those bytes with its edits), put serves the original with the edits for the owner. put,
     // remove and hold take a store lock (recursive, as kiln.content's): a wait longer than StoreWait gives up and says so.
+    [Fact]
+    public void Reads_use_resource_rules_copy_only_when_a_list_lies_outside_the_resource()
+    {
+        using var rules = new FakeRules(_game, Backend);
+        using var memory = _game.NearMemory();
+        var original = _game.Resources[(Sword, FakeGame.ItemHash, 0)].ToArray();
+        var r = Res(Sword);
+
+        // Untouched resource: fast path never touches ResourceRules.Copy or MemoryReads.
+        Assert.Equal(7L, r["tags[0].id"]);
+        Assert.Equal(0, rules.Copies);
+        Assert.Equal(0, _game.MemoryReads);
+
+        // Rule moves tags outside the resource; ResourceRules.Copy supplies the served inlined copy.
+        _game.RuleSetsTags(Sword, (7, 10), (8, 20), (9, 30));
+        var inlined = ResourceCopy.Read(r.Id, r.Type, out _)!;
+        _game.MemoryReads = 0;
+        rules.WithRules[(Sword, FakeGame.ItemHash, 0)] = inlined;
+
+        Assert.Equal(new long[] { 7, 8, 9 }, r.GetAll<long>("tags", "id"));
+        Assert.Equal(9L, r["tags[2].id"]);
+        Assert.Equal(2, rules.Copies);
+        Assert.Equal(0, _game.MemoryReads);
+
+        // Rule taken back: subsequent reads return to the fast path without calling Copy again.
+        _game.RestoreRaw(Sword, original);
+        rules.WithRules.Remove((Sword, FakeGame.ItemHash, 0));
+        Assert.Equal(new long[] { 7, 8 }, r.GetAll<long>("tags", "id"));
+        Assert.Equal(2, rules.Copies);
+    }
+
     private sealed class FakeRules : IDisposable
     {
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ReadFn(nint key, nint buffer, nuint capacity, nint outLength, nint why, nuint whyCap);
@@ -747,11 +778,15 @@ public partial class ReflectedResourceTests
         private readonly Dictionary<(Guid, uint, uint), byte[]> _clean = new();
 
         public readonly Dictionary<(Guid, uint, uint), byte[]> WithoutRules = new();
+        public readonly Dictionary<(Guid, uint, uint), byte[]> WithRules = new();
         public readonly List<Put> Puts = [];
         public readonly List<(ulong Owner, (Guid, uint, uint) Key, uint Flags)> Removes = [];
         public int Reads;
+        public int Copies;
         public int ReadResult;          // not 0: read answers this, with ReadWhy
+        public int CopyResult;          // not 0: copy answers this, with CopyWhy
         public string ReadWhy = "";
+        public string CopyWhy = "";
         public string? Refuse;          // put refuses with this
 
         public FakeRules(FakeGame game, FakeBackend backend)
@@ -764,7 +799,7 @@ public partial class ReflectedResourceTests
             Bind("Read", new ReadFn(Read));
             Bind("Put", new PutFn(PutCall));
             Bind("Remove", new RemoveFn(Remove));
-            Bind("Copy", new ReadFn(Read));
+            Bind("Copy", new ReadFn(CopyCall));
             Bind("Hold", new LockFn(HoldStore));
             Bind("Release", new LockFn(ExitStore));
             Bind("TryHold", new AskFn(() => Monitor.TryEnter(_store) ? 1 : 0));
@@ -797,6 +832,23 @@ public partial class ReflectedResourceTests
             }
             var k = FakeGame.Key(key);
             var bytes = _clean.GetValueOrDefault(k) ?? WithoutRules.GetValueOrDefault(k) ?? _game.ServedAt(k).Bytes;
+            if (bytes == null) return 2;
+            Marshal.WriteIntPtr(outLength, bytes.Length);
+            if (capacity < (nuint)bytes.Length) return 5;
+            Marshal.Copy(bytes, 0, buffer, bytes.Length);
+            return 0;
+        }
+
+        private int CopyCall(nint key, nint buffer, nuint capacity, nint outLength, nint why, nuint whyCap)
+        {
+            Copies++;
+            if (CopyResult != 0)
+            {
+                Say(why, whyCap, CopyWhy);
+                return CopyResult;
+            }
+            var k = FakeGame.Key(key);
+            var bytes = WithRules.GetValueOrDefault(k) ?? _game.ServedAt(k).Bytes;
             if (bytes == null) return 2;
             Marshal.WriteIntPtr(outLength, bytes.Length);
             if (capacity < (nuint)bytes.Length) return 5;

@@ -88,7 +88,7 @@ internal sealed partial class JournalReversal
 
     // A pass places most of what is left; a later one finds the room that flowing water has opened again since.
     private const int SweepPasses = 8;
-    // What is left but within the sampling's precision (WaterShort) is not worth a walk over every column. It is tried on
+    // What is left below the WaterShort threshold (1% / 1 cell) is not worth a walk over every column. It is tried on
     // this many, about a tick's water steps, so that undo and redo in turn do not lose a little each time.
     private const int BriefColumns = 128;
 
@@ -270,7 +270,7 @@ internal sealed partial class JournalReversal
     }
 
     // What this pass's main walk left to move, decided when its last patch is done. The measure of a whole walk is that of an
-    // incomplete result: a sampling's few units are not worth one.
+    // incomplete result: a tiny remainder below WaterShort is not worth one.
     private void BeginSweep(bool pour)
     {
         var left = pour ? _toPour : _toDraw;

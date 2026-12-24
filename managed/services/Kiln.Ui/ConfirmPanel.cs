@@ -298,6 +298,9 @@ internal static class ConfirmPanel
         c.Answer(act);
     }
 
+    /// <summary>A confirmation is showing over a full-screen Kiln screen (window thread: blocks screen-level close keys).</summary>
+    internal static bool ActiveOnScreens => _host == ConfirmHost.Screens && _showing;
+
     /// <summary>Escape on the window thread: true when it is the confirmation's (shown over a full-screen Kiln screen); the
     /// render thread answers that question (and only that one) with the safe choice. (In the shell Esc / B reach the panel
     /// through the shell's Back.)</summary>

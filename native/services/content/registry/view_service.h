@@ -128,6 +128,11 @@ struct ServiceEnv {
     size_t many_decode = 0;
 };
 
+// Whether the running world's answer to a stable view's read (registry_live_read's code and text) is the view's answer; *rc becomes
+// the view's code (an element the list does not have is UNAVAILABLE, never an unknown entry). false: the composed values answer: the
+// world has not loaded the entry (they say whether the view has it), or it cannot read the field now and gives no reason.
+bool live_answers(KilnResult* rc, const std::string& text);
+
 class Service {
    public:
     explicit Service(ServiceEnv env);

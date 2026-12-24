@@ -736,17 +736,62 @@ KilnResult Service::fields(const std::string& view, std::string* out) {
     return KILN_OK;
 }
 
+bool live_answers(KilnResult* rc, const std::string& text) {
+    switch (*rc) {
+        case KILN_OK:
+        case KILN_ERR_BUFFER_TOO_SMALL: return true;
+        case KILN_ERR_NOT_FOUND:
+        case KILN_ERR_INVALID_ARGUMENT:
+            if (text.empty()) return false;
+            *rc = KILN_ERR_UNAVAILABLE;
+            return true;
+        default: return !text.empty();
+    }
+}
+
 KilnResult Service::read_stable(const View& v, const std::string& id, const std::string& field, std::string* out, size_t limit) {
-    const ViewField* f = v.field(field);
-    if (!f) return *out = v.name + " has no field " + field, KILN_ERR_NOT_FOUND;
+    const ViewField* f = nullptr;
+    const ViewField* ef = nullptr;
+    if (field.find('[') != std::string::npos || field.find(']') != std::string::npos) {
+        const size_t open = field.find('[');
+        const size_t close = open == std::string::npos ? std::string::npos : field.find(']', open);
+        if (open == std::string::npos || open == 0 || close == std::string::npos)
+            return *out = v.name + "." + field + ": an element is <list>[n]", KILN_ERR_INVALID_ARGUMENT;
+        const std::string list_name = field.substr(0, open);
+        f = v.field(list_name);
+        if (!f) return *out = v.name + " has no field " + list_name, KILN_ERR_NOT_FOUND;
+        if (f->kind != FieldKind::List) return *out = v.name + "." + list_name + " is not a list", KILN_ERR_INVALID_ARGUMENT;
+        ElementRef elem;
+        std::string err;
+        if (!indexed_read_of(field, &elem, &err))
+            return *out = v.name + "." + field + ": " + err, KILN_ERR_INVALID_ARGUMENT;
+        if (!elem.leaf.empty()) {
+            if (f->element != FieldKind::Struct)
+                return *out = v.name + "." + f->path + "'s elements have no fields", KILN_ERR_INVALID_ARGUMENT;
+            ef = v.field(f->path + "[]." + elem.leaf);
+            if (!ef) return *out = v.name + " has no field " + field, KILN_ERR_NOT_FOUND;
+        }
+    } else {
+        f = v.field(field);
+        if (!f) return *out = v.name + " has no field " + field, KILN_ERR_NOT_FOUND;
+    }
     std::string state, reason;
     if (env_.registry_mapping && env_.registry_mapping(v.name + "." + f->path, &state, &reason) && state != "mapped")
         return *out = v.name + "[" + id + "]." + f->path + ": " + (reason.empty() ? state : reason), KILN_ERR_UNAVAILABLE;
+    if (ef && env_.registry_mapping && env_.registry_mapping(v.name + "." + ef->path, &state, &reason) && state != "mapped")
+        return *out = v.name + "[" + id + "]." + ef->path + ": " + (reason.empty() ? state : reason), KILN_ERR_UNAVAILABLE;
     if (!env_.registry_read) return *out = "the registry is not available here", KILN_ERR_UNAVAILABLE;
+    out->clear();
     const KilnResult rc = env_.registry_read(v.name, id, field, out, limit);
-    if (rc == KILN_ERR_BUFFER_TOO_SMALL && limit != SIZE_MAX) *out = v.name + "[" + id + "]." + field + ": its value is more than the answer may still take";
-    else if (rc == KILN_ERR_NOT_FOUND) *out = v.name + " has no entry " + id;
-    else if (rc != KILN_OK) *out = v.name + "[" + id + "]." + field + ": the registry cannot read it now";
+    if (rc == KILN_ERR_BUFFER_TOO_SMALL && limit != SIZE_MAX)
+        *out = v.name + "[" + id + "]." + field + ": its value is more than the answer may still take";
+    else if (rc == KILN_ERR_NOT_FOUND)
+        *out = v.name + " has no entry " + id;
+    else if (rc != KILN_OK) {
+        const std::string prefix = v.name + "[" + id + "]." + field + ": ";
+        if (out->empty()) *out = prefix + "the registry cannot read it now";
+        else if (out->compare(0, prefix.size(), prefix) != 0) *out = prefix + *out;
+    }
     return rc;
 }
 

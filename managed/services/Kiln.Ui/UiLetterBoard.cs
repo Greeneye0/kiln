@@ -123,6 +123,16 @@ public sealed class UiLetterBoard
     internal static bool HoldsBack(ulong frame) =>
         _backFrame == frame || (_live is { IsOpen: true } && frame >= _liveFrame && frame - _liveFrame <= 1 && Volatile.Read(ref _liveTick) != 0);
 
+    /// <summary>An open letter board was drawn recently (window thread: blocks screen-level close keys without taking Escape).</summary>
+    internal static bool IsLive
+    {
+        get
+        {
+            var tick = Volatile.Read(ref _liveTick);
+            return tick != 0 && Volatile.Read(ref _live) is { IsOpen: true } && Environment.TickCount64 - tick < LiveMs;
+        }
+    }
+
     /// <summary>Escape on the window thread (UiEngine.Key, before it closes the top screen): true when an open board was
     /// drawn in the last half second, so the press is the board's (kiln.ui still hands it to Dear ImGui, where the board
     /// reads it and cancels).</summary>

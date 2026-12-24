@@ -567,6 +567,8 @@ public static class Screens
             catch (Exception e) { UiEngine.Log(LogLevel.Error, $"emf hud lines: {e}"); }
             try { EmfCanvases.Tick(); }  // kiln-emf's canvases (kiln.emf.canvas): the copy, and the frame handler while one exists
             catch (Exception e) { UiEngine.Log(LogLevel.Error, $"emf canvases: {e}"); }
+            try { EmfWindows.Tick(); }  // a Lua mod's window in the game's look (kiln.emf.window): the claim, the copy, the screen
+            catch (Exception e) { UiEngine.Log(LogLevel.Error, $"emf windows: {e}"); }
             try { GameScreenRowsRuntime.Tick(cur); }  // Ui.GameScreenRows: presses, then the rows on the game's screen
             catch (Exception e) { UiEngine.Log(LogLevel.Error, $"game screen rows: {e}"); }
             foreach (var (h, owner) in TickHandlers.Snapshot()) UiModCalls.Invoke(owner, h, cur, "Ui.Screens.UiTick");

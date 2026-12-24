@@ -344,6 +344,8 @@ class Runner {
     void set_hook_lines(std::vector<Line> lines);
     // The writer that decided a field's result in the stage (registry.json "winner"); empty: none (the base). Any thread.
     std::string winner_of(const FieldRef& ref) const;
+    // Ensures a deferred live base is ready for reads (world thread: posts warm() and returns false without blocking).
+    bool ensure_live_for_read(std::string* why);
 
    private:
     void prune_plans();  // at the end of a successful start (finish): the plans no start needs any more (registry-fixes item 6)

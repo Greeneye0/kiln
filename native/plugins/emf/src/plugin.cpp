@@ -24,6 +24,7 @@
 #include "nlohmann/json.hpp"
 #include "hud_service.h"
 #include "settings_service.h"
+#include "window_service.h"
 #include "slow_parts.h"
 
 #include <map>
@@ -458,6 +459,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         canvas_init(sources);
         if (api->size >= offsetof(KilnApi, register_service) + sizeof(void*) && api->register_service)
             api->register_service(owner, kstr(KILN_EMF_CANVAS_SERVICE), canvas_service());
+        if (api->size >= offsetof(KilnApi, register_service) + sizeof(void*) && api->register_service)
+            api->register_service(owner, kstr(KILN_EMF_WINDOW_SERVICE), window_service());
     }
     return KILN_OK;
 }

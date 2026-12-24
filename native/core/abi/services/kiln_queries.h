@@ -175,7 +175,7 @@ typedef struct KilnQueryPathUpdate { /* 88 bytes */
  * The server's water simulation, read only: whether a point is under the water's surface, and how far the water
  * reaches above it. The question is the game's own in-water test (Town Portals 2.0.4 by GreeneyeDS, MIT, found it and
  * its level search), asked at `at` and, with max_rise above 0, up from there in 0.25 m steps to at.y + max_rise, the
- * last step halved four times (about 2 cm). The water writes are below (since 0.2.0-dev.32.17). */
+ * last step halved eight times (about 1 mm, lower bound). The water writes are below (since 0.2.0-dev.32.17). */
 #define KILN_QUERY_WATER_MAX_RISE 16.0        /* former rise limit in metres; no longer enforced */
 #define KILN_QUERY_WATER_PROBES_PER_STEP 4096u /* no longer a limit: until 0.2.0-dev.32.17 the in-water tests per server
                                                   step, every caller together; Kiln counts none now (kept so code that
