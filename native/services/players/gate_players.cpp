@@ -1125,6 +1125,12 @@ KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWr
             };
 
             if (w->bind == KILN_GATE_BIND_REVERT) {
+                if (w->flags & KILN_GATE_BIND_F_CLEAR_LAYER) {
+                    double after = below;
+                    if (!clear_gate_field(&after)) return refuse(out, "gate:refused: kiln.rules took no rules for this player"), KILN_OK;
+                    out->after = r->kind == Rule::Flag ? vbool(after != 0.0) : vflt(after);
+                    return KILN_OK;
+                }
                 if (!has_layer && !has_saved) {
                     if (rule_same(*r, asked, below)) {
                         out->after = r->kind == Rule::Flag ? vbool(below != 0.0) : vflt(below);
@@ -1132,12 +1138,8 @@ KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWr
                     }
                     return refuse(out, "gate:drifted: another layer holds this rule"), KILN_OK;
                 }
-                if (rule_same(*r, asked, below) || (has_saved && rule_same(*r, asked, crit->second.saved_below[sf]))) {
-                    double after = below;
-                    if (!clear_gate_field(&after)) return refuse(out, "gate:refused: kiln.rules took no rules for this player"), KILN_OK;
-                    out->after = r->kind == Rule::Flag ? vbool(after != 0.0) : vflt(after);
-                    return KILN_OK;
-                }
+                // Reverting to an earlier surviving Gate ONCE row (no CLEAR_LAYER): fall through and write `asked`
+                // with once_mask set so a matching Rules.Apply value beneath cannot wipe the surviving ONCE row.
             }
             if (w->bind == KILN_GATE_BIND_ONCE && rule_same(*r, asked, below)) {
                 double after = below;
@@ -1409,7 +1411,7 @@ bool start(const KilnGateInternalApi* gate, const KilnGateActionsInternalApi* ac
     if (const uint32_t i = index_of("rules.digDamage"); i != UINT32_MAX)
         S->rules.push_back(RuleField{i, KILN_RULES_FIELD_DIG_DAMAGE, Rule::Dig, 0, "rules.digDamage"});
     S->fields.assign(schema::kCharacterStateFields, schema::kCharacterStateFields + schema::kCharacterStateFieldCount);
-    for (const auto& r : S->rules) S->fields[r.index].flags |= KILN_GATE_FIELD_SAVE_HOLDS_ONLY;
+    for (const auto& r : S->rules) S->fields[r.index].flags |= KILN_GATE_FIELD_SAVE_HOLDS_ONLY | KILN_GATE_FIELD_LIVE_REVERT;
     KilnGateKindDesc& d = S->desc;
     d.size = sizeof d, d.space = KILN_GATE_SPACE_INST;
     d.registry = KilnStr{schema::kCharacterStateRegistry, sizeof(schema::kCharacterStateRegistry) - 1};

@@ -1734,19 +1734,24 @@ struct Gate::Impl {
                       (KILN_GATE_FIELD_TRANSACTIONAL & KILN_GATE_FIELD_SET_ONLY) == 0 &&
                       (KILN_GATE_FIELD_TRANSACTIONAL & KILN_GATE_FIELD_OWNED_EFFECTS) == 0 &&
                       (KILN_GATE_FIELD_TRANSACTIONAL & KILN_GATE_FIELD_SAVE_HOLDS_ONLY) == 0 &&
+                      (KILN_GATE_FIELD_TRANSACTIONAL & KILN_GATE_FIELD_LIVE_REVERT) == 0 &&
                       (KILN_GATE_FIELD_READ_REPLICA & KILN_GATE_FIELD_SET_ONLY) == 0 &&
                       (KILN_GATE_FIELD_READ_REPLICA & KILN_GATE_FIELD_OWNED_EFFECTS) == 0 &&
                       (KILN_GATE_FIELD_READ_REPLICA & KILN_GATE_FIELD_SAVE_HOLDS_ONLY) == 0 &&
+                      (KILN_GATE_FIELD_READ_REPLICA & KILN_GATE_FIELD_LIVE_REVERT) == 0 &&
                       (KILN_GATE_FIELD_SET_ONLY & KILN_GATE_FIELD_OWNED_EFFECTS) == 0 &&
                       (KILN_GATE_FIELD_SET_ONLY & KILN_GATE_FIELD_SAVE_HOLDS_ONLY) == 0 &&
+                      (KILN_GATE_FIELD_SET_ONLY & KILN_GATE_FIELD_LIVE_REVERT) == 0 &&
                       (KILN_GATE_FIELD_OWNED_EFFECTS & KILN_GATE_FIELD_SAVE_HOLDS_ONLY) == 0 &&
+                      (KILN_GATE_FIELD_OWNED_EFFECTS & KILN_GATE_FIELD_LIVE_REVERT) == 0 &&
+                      (KILN_GATE_FIELD_SAVE_HOLDS_ONLY & KILN_GATE_FIELD_LIVE_REVERT) == 0 &&
                       (((KILN_GATE_FIELD_TRANSACTIONAL | KILN_GATE_FIELD_READ_REPLICA | KILN_GATE_FIELD_SET_ONLY |
-                         KILN_GATE_FIELD_OWNED_EFFECTS | KILN_GATE_FIELD_SAVE_HOLDS_ONLY) &
+                         KILN_GATE_FIELD_OWNED_EFFECTS | KILN_GATE_FIELD_SAVE_HOLDS_ONLY | KILN_GATE_FIELD_LIVE_REVERT) &
                         ((1u << 9) - 1u)) == 0),
                       "private KILN_GATE_FIELD_* bits must be pairwise disjoint and disjoint from public KILN_GATE_F_*");
         out->flags = (f.desc.flags & ~(KILN_GATE_FIELD_TRANSACTIONAL | KILN_GATE_FIELD_READ_REPLICA |
                                       KILN_GATE_FIELD_SET_ONLY | KILN_GATE_FIELD_OWNED_EFFECTS |
-                                      KILN_GATE_FIELD_SAVE_HOLDS_ONLY)) |
+                                      KILN_GATE_FIELD_SAVE_HOLDS_ONLY | KILN_GATE_FIELD_LIVE_REVERT)) |
                      ((k.desc.flags & KILN_GATE_KIND_LAYERED) ? KILN_GATE_F_LAYERED : 0) |
                      (k.desc.side == KILN_SIDE_CLIENT ? KILN_GATE_F_CLIENT_OWNED : 0) |
                      (f.desc.save == KILN_GATE_SAVE_WORLD && !(k.desc.flags & KILN_GATE_KIND_NO_SAVE) &&
@@ -3997,9 +4002,15 @@ struct Gate::Impl {
         } else if (same(cur, c.left)) {
             // the holds made the value: put back the one beneath them (a write they clamped, the game's last change
             // they undid, the value before the hold); a value no hold changed (another mod's write) stays
+            const bool has_other_once = std::any_of(c.rows.begin(), c.rows.end(), [](const OwnerRow& row) {
+                return row.kind == KILN_GATE_ONCE ||
+                       (row.kind == kRowClosed && row.removal == KILN_GATE_REMOVAL_KEEP);
+            });
+            const bool clear_layer = (b.flags & KILN_GATE_FIELD_LIVE_REVERT) != 0 && !has_other_once;
             if (c.held_made && c.has_unheld && !same(c.unheld, cur)) {
                 KilnGateBindWrite bw{};
                 bw.bind = KILN_GATE_BIND_REVERT;
+                if (clear_layer) bw.flags |= KILN_GATE_BIND_F_CLEAR_LAYER;
                 bw.value = c.unheld, bw.hi = c.unheld;
                 KilnGateResult r{};
                 bwrite(W, b, c.gkey, bw, &r, cur);
@@ -4007,7 +4018,10 @@ struct Gate::Impl {
                 if (r.outcome != KILN_GATE_REFUSED) {
                     const Value k = kept(r, c.unheld);
                     std::lock_guard l(W.tmx);
-                    if (!same(k, c.unheld)) {
+                    if (clear_layer) {
+                        c.has_kept = false;
+                        c.unheld = k;
+                    } else if (!same(k, c.unheld)) {
                         for (OwnerRow& row : c.rows)
                             if (row.kind == KILN_GATE_ONCE && same(row.after, c.unheld)) row.after = k;
                         c.unheld = k;
@@ -5164,9 +5178,16 @@ struct Gate::Impl {
                 // compare-before-write: the field still holds this mod's value. The value beneath it comes back,
                 // under the holds that stay (they still apply over it)
                 const Value target = apply_holds(c, r.before, nullptr);
-                if (!same(cur, target)) {
+                const bool has_other_once = std::any_of(c.rows.begin(), c.rows.end(), [&](const OwnerRow& o) {
+                    return &o != &r &&
+                           (o.kind == KILN_GATE_ONCE ||
+                            (o.kind == kRowClosed && o.removal == KILN_GATE_REMOVAL_KEEP));
+                });
+                const bool clear_layer = (b.flags & KILN_GATE_FIELD_LIVE_REVERT) != 0 && !has_other_once;
+                if (!same(cur, target) || clear_layer) {
                     KilnGateBindWrite bw{};
                     bw.bind = KILN_GATE_BIND_REVERT;
+                    if (clear_layer) bw.flags |= KILN_GATE_BIND_F_CLEAR_LAYER;
                     bw.value = target, bw.hi = target;
                     // review-gate-g12: the revert's own ticket, so a binder that puts the value back later (PENDING: kiln.assets'
                     // loaded scalars, off the world thread) can say what became of it (complete). PENDING before the call: the
@@ -5190,25 +5211,26 @@ struct Gate::Impl {
                     outcome = res.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted";
                     if (res.outcome != KILN_GATE_REFUSED) {
                         const Value k = kept(res, target);
-                        const bool prec_round =
-                            res.after.type != KILN_CV_NONE && !same(res.after, target) &&
-                            ((target.type == KILN_CV_FLOAT && res.after.type == KILN_CV_FLOAT &&
-                              static_cast<float>(as_d(target)) == static_cast<float>(as_d(res.after))) ||
-                             (target.type == KILN_CV_FLOAT && res.after.type == KILN_CV_INT &&
-                              std::trunc(as_d(target)) == static_cast<double>(res.after.i)));
-                        const bool rounded =
-                            (res.outcome == KILN_GATE_CLAMPED && res.after.type != KILN_CV_NONE && !same(res.after, target)) ||
-                            (res.outcome == KILN_GATE_APPLIED && prec_round);
-                        const bool live_below = res.outcome == KILN_GATE_APPLIED && res.after.type != KILN_CV_NONE &&
-                                                !same(res.after, target) && !prec_round;
-                        {
+                        if (clear_layer) {
+                            const bool live_below = res.outcome == KILN_GATE_APPLIED && res.after.type != KILN_CV_NONE;
+                            {
+                                std::lock_guard l(W.tmx);
+                                c.has_kept = false;
+                                const Value unheld = live_below ? k : r.before;
+                                c.last = k, c.left = k;
+                                c.unheld = unheld, c.has_unheld = true, c.held_made = !same(k, unheld);
+                                c.published = k, c.has_published = true;
+                                publish(W, c, k);
+                            }
+                            if (live_below && cfg.holds && !c.holds.empty() && !same(apply_holds(c, k, nullptr), k))
+                                check_cell(W, c, b, W.step);
+                        } else {
+                            const bool rounded = (res.outcome == KILN_GATE_APPLIED || res.outcome == KILN_GATE_CLAMPED) &&
+                                                 res.after.type != KILN_CV_NONE && !same(res.after, target);
                             std::lock_guard l(W.tmx);
                             if (rounded) c.asked = target, c.kept_value = res.after, c.has_kept = true, c.kept_step = W.step;
-                            else if (live_below) c.has_kept = false;
                             Value unheld = r.before;
-                            if (live_below) {
-                                unheld = k;
-                            } else if (rounded && same(target, r.before)) {
+                            if (rounded && same(target, r.before)) {
                                 for (OwnerRow& row : c.rows)
                                     if (&row != &r && row.kind == KILN_GATE_ONCE && same(row.after, r.before)) row.after = k;
                                 unheld = k;
@@ -5218,11 +5240,10 @@ struct Gate::Impl {
                             c.published = k, c.has_published = true;
                             publish(W, c, k);
                         }
-                        if (live_below && cfg.holds && !c.holds.empty() && !same(apply_holds(c, k, nullptr), k))
-                            check_cell(W, c, b, W.step);
                     }
                 } else {
                     outcome = "reverted";
+                    std::lock_guard l(W.tmx);
                     c.unheld = r.before, c.has_unheld = true, c.held_made = !same(target, r.before);
                 }
             } else {
@@ -5294,42 +5315,62 @@ struct Gate::Impl {
         // a ONCE journaled beneath holds re-armed at this load (their mods are installed): while the field holds what they
         // left and its value beneath them is this record's, it is put back beneath them (they still apply over it), as
         // revert_row does, so the hold's later removal leaves the value before this write, not this write's
+        const bool has_other_once = std::any_of(c.rows.begin(), c.rows.end(), [](const OwnerRow& row) {
+            return row.kind == KILN_GATE_ONCE ||
+                   (row.kind == kRowClosed && row.removal == KILN_GATE_REMOVAL_KEEP);
+        });
+        const bool clear_layer = (b.flags & KILN_GATE_FIELD_LIVE_REVERT) != 0 && !has_other_once;
         if (!r.hold && !r.released && cfg.holds && c.has_left && c.has_unheld && !c.holds.empty() && same(cur, c.left) &&
             same(c.unheld, expected_last)) {
             const Value target = apply_holds(c, r.base, nullptr);
             Value now = cur;
             Value unheld = r.base;
             std::optional<Value> next_last;
-            if (!same(cur, target)) {
+            bool need_check = false;
+            if (!same(cur, target) || clear_layer) {
                 KilnGateBindWrite bw{};
                 bw.bind = KILN_GATE_BIND_REVERT;
+                if (clear_layer) bw.flags |= KILN_GATE_BIND_F_CLEAR_LAYER;
                 bw.value = target, bw.hi = target;
                 bw.source = KilnStr{r.mod.data(), r.mod.size()};
                 KilnGateResult res{};
                 bwrite(W, b, c.gkey, bw, &res, cur);
                 if (res.outcome == KILN_GATE_REFUSED) { removed_row(W, r.mod, ref, "drifted", {}); return std::nullopt; }
                 const Value k = kept(res, target);
-                const bool rounded = (res.outcome == KILN_GATE_APPLIED || res.outcome == KILN_GATE_CLAMPED) &&
-                                     res.after.type != KILN_CV_NONE && !same(res.after, target);
                 now = k;
-                std::lock_guard l(W.tmx);
-                if (rounded) c.asked = target, c.kept_value = res.after, c.has_kept = true, c.kept_step = W.step;
-                if (rounded && same(target, r.base)) { unheld = k; next_last = k; }
-                c.last = k, c.left = k;
-                c.published = k, c.has_published = true;
-                publish(W, c, k);
+                if (clear_layer) {
+                    const bool live_below = res.outcome == KILN_GATE_APPLIED && res.after.type != KILN_CV_NONE;
+                    std::lock_guard l(W.tmx);
+                    c.has_kept = false;
+                    unheld = live_below ? k : r.base;
+                    c.last = k, c.left = k;
+                    c.published = k, c.has_published = true;
+                    publish(W, c, k);
+                    need_check = live_below && !same(apply_holds(c, k, nullptr), k);
+                } else {
+                    const bool rounded = (res.outcome == KILN_GATE_APPLIED || res.outcome == KILN_GATE_CLAMPED) &&
+                                         res.after.type != KILN_CV_NONE && !same(res.after, target);
+                    std::lock_guard l(W.tmx);
+                    if (rounded) c.asked = target, c.kept_value = res.after, c.has_kept = true, c.kept_step = W.step;
+                    if (rounded && same(target, r.base)) { unheld = k; next_last = k; }
+                    c.last = k, c.left = k;
+                    c.published = k, c.has_published = true;
+                    publish(W, c, k);
+                }
             }
             {
                 std::lock_guard l(W.tmx);
                 c.unheld = unheld, c.has_unheld = true, c.held_made = !same(now, unheld);
             }
+            if (need_check) check_cell(W, c, b, W.step);
             removed_row(W, r.mod, ref, "reverted", {});
             return next_last;
         }
         if (!same(cur, expected_last)) { removed_row(W, r.mod, ref, "drifted", "unknown"); return std::nullopt; }
-        if (!same(cur, r.base)) {
+        if (!same(cur, r.base) || clear_layer) {
             KilnGateBindWrite bw{};
             bw.bind = KILN_GATE_BIND_REVERT;
+            if (clear_layer) bw.flags |= KILN_GATE_BIND_F_CLEAR_LAYER;
             bw.value = r.base, bw.hi = r.base;
             bw.source = KilnStr{r.mod.data(), r.mod.size()};  // G5b: the removed mod, for what the binder keeps per mod
             KilnGateResult res{};
@@ -5337,7 +5378,7 @@ struct Gate::Impl {
             removed_row(W, r.mod, ref, res.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted", {});
             if (res.outcome != KILN_GATE_REFUSED) {
                 const Value k = kept(res, r.base);
-                if ((res.outcome == KILN_GATE_APPLIED || res.outcome == KILN_GATE_CLAMPED) &&
+                if (!clear_layer && (res.outcome == KILN_GATE_APPLIED || res.outcome == KILN_GATE_CLAMPED) &&
                     res.after.type != KILN_CV_NONE && !same(k, r.base))
                     return k;
             }
