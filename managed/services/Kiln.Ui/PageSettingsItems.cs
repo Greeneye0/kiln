@@ -23,6 +23,8 @@ internal sealed partial class PageSettings
     private string? _itemsOf;      // the field whose item page is open (null: the form)
     private int _itemRowsSeen;     // the rows the list's captions were given for
     private bool _itemsEntered;    // the page's first frame: it takes the focus
+    private bool _itemsFocusDone;  // move focus to Done on the next frame (button disabled or view became empty)
+    private ItemId? _itemsSelectWhenReady;  // single-item setting opened before the catalog finished loading
     private string? _itemsLeft;    // the field whose item page closed: its button takes the focus back
 
     /// <summary>The field whose item page is open, or null (tests).</summary>
@@ -36,12 +38,21 @@ internal sealed partial class PageSettings
         if (f.Items is not { } spec || !f.Editable) return;
         _itemsOf = _inspected = f.Key;
         _itemsEntered = true;
+        _itemsFocusDone = false;
+        _itemsSelectWhenReady = null;
         _itemsLeft = null;
         _itemRowsSeen = -1;
         _itemRows.Open();
+        _itemList.Selected = -1;
         // one item: the list starts at the one it holds, else at its top (asked for both, a list takes the top)
         if (!spec.Many && SettingItemLists.Parse(spec, value) is [var text] && SettingItemLists.IdOf(text) is { } id)
         {
+            if (!GameItemCatalog.Ready)
+            {
+                _itemsSelectWhenReady = id;
+                _itemList.ScrollToTop();
+                return;
+            }
             var rows = _itemRows.Rows(spec, value);
             for (var i = 0; i < rows.Count; i++)
             {
@@ -59,11 +70,18 @@ internal sealed partial class PageSettings
     {
         _itemsLeft = _itemsOf;
         _itemsOf = null;
+        _itemsFocusDone = false;
+        _itemsSelectWhenReady = null;
         if (SettingsDirectory.Term(_formTerm).Length == 0 && _ownerState.TryGetValue(ownerId, out var saved) && saved.HasScroll)
             _pendingScroll = new PendingScroll(ownerId, saved.ScrollUnits, saved.Grow, ScrollRestoreFrames, false);
     }
 
-    private void ForgetItems() => _itemsOf = _itemsLeft = null;
+    private void ForgetItems()
+    {
+        _itemsOf = _itemsLeft = null;
+        _itemsEntered = _itemsFocusDone = false;
+        _itemsSelectWhenReady = null;
+    }
 
     // the open page's setting; null (and the page closed) when it is gone or cannot be changed here any more
     private SettingField? ItemsField(SettingsOwner owner)
@@ -92,6 +110,7 @@ internal sealed partial class PageSettings
         var search = _itemRows.Search;
         if (ui.SearchField("##kiln.settings.items.search", ref search, KilnText.T("widgets.items.search")))
         {
+            _itemsSelectWhenReady = null;
             _itemRows.SetSearch(spec, search);
             _itemList.ScrollToTop();
         }
@@ -102,9 +121,11 @@ internal sealed partial class PageSettings
         var view = _itemRows.View;
         if (ui.Dropdown("##kiln.settings.items.view", ref view, views) && view != _itemRows.View)
         {
+            _itemsSelectWhenReady = null;
             _itemRows.View = view;
             _itemList.ScrollToTop();
         }
+        if (ui.LastWidget.Active) ctx.HoldKeys();
 
         // the buttons under the list, on as many rows as they need
         string?[] labels =
@@ -118,11 +139,28 @@ internal sealed partial class PageSettings
         var barY = pb - (BarHeight + (lines - 1) * BarRow) * s;
 
         var rows = _itemRows.Rows(spec, value);
+        var wasFocused = _itemList.Focused;
         if (_itemRowsSeen != _itemRows.Revision)
         {
             _itemRowsSeen = _itemRows.Revision;
             _itemList.SetCaptions(_itemRows.Captions);
             if (_itemList.Selected >= rows.Count) _itemList.Selected = rows.Count - 1;
+            if (wasFocused && !_itemsEntered)
+            {
+                if (rows.Count == 0) _itemsFocusDone = true;
+                else _itemList.Reveal();
+            }
+        }
+        if (_itemsSelectWhenReady is { } pendingId && GameItemCatalog.Ready)
+        {
+            _itemsSelectWhenReady = null;
+            for (var i = 0; i < rows.Count; i++)
+            {
+                if (rows[i].Id != pendingId) continue;
+                _itemList.Selected = i;
+                _itemList.Reveal();
+                break;
+            }
         }
         var listY = top + (47 + 14) * s;
         if (rows.Count == 0)
@@ -158,14 +196,20 @@ internal sealed partial class PageSettings
 
         ui.DrawRect(UiLayer.Window, px + 30 * s, barY, pr - 30 * s, barY + 1 * s, t[UiToken.Rule]);
         At(0);
-        // with nothing listed the focus starts here: in the search box a controller's would be typing
-        if (_itemsEntered && rows.Count == 0) ui.FocusKeyboardHere();
+        // with nothing listed (or after a pressed button became disabled), focus moves to Done once: never trapped across frames
+        if ((_itemsEntered && rows.Count == 0) || _itemsFocusDone)
+        {
+            ui.FocusKeyboardHere();
+            _itemsFocusDone = false;
+        }
         if (ui.ActionButton(labels[0]!, UiButtonKind.Secondary, new UiWidgetOptions { Compact = true })) close = true;
         At(1);
-        if (ui.ActionButton(labels[1]!, UiButtonKind.Secondary, new UiWidgetOptions { Compact = true, Disabled = !_editor.History.CanUndo(owner.Id) }))
+        var canUndo = _editor.History.CanUndoKey(owner.Id, f.Key);
+        if (ui.ActionButton(labels[1]!, UiButtonKind.Secondary, new UiWidgetOptions { Compact = true, Disabled = !canUndo }))
         {
             _editor.Undo(_target, owner.Id, ctx.NowMs);
             _owners = null;
+            if (!_editor.History.CanUndoKey(owner.Id, f.Key)) _itemsFocusDone = true;
         }
         if (widths.Length > 2)
         {
@@ -174,10 +218,11 @@ internal sealed partial class PageSettings
             if (ui.ActionButton(labels[2]!, UiButtonKind.Secondary, new UiWidgetOptions { Compact = true, Disabled = none }))
             {
                 Give(SettingItemLists.Format(spec, []));
+                if (spec.Many) _itemsFocusDone = true;
                 close |= !spec.Many;
             }
         }
-        if (GameItemCatalog.Ready || rows.Count > 0) _itemsEntered = false;
+        _itemsEntered = false;
 
         if (pressed is { } row)
         {
@@ -193,12 +238,12 @@ internal sealed partial class PageSettings
         else if (given is not null && _itemRows.ShowsChosen(spec))
         {
             // what was removed is gone from the list, and the focus with it: the row now in its place takes it, or Done
-            if (SettingItemLists.Parse(spec, given).Count == 0) _itemsEntered = true;
+            if (_itemRows.Rows(spec, given).Count == 0) _itemsFocusDone = true;
             else _itemList.Reveal();
         }
 
         void At(int i) => SettingsDraw.MoveTo(ui, slots[i].X, barY + (BarButtonTop + slots[i].Row * BarRow) * s);
-        void Give(string v) => _editor.Change(_target, owner.Id, f, given = v, false, ctx.NowMs);
+        void Give(string v) => _editor.Change(_target, owner.Id, f, given = v, false, ctx.NowMs, merge: false);
     }
 
     // a caption, or an item: its icon, its name, whether it is chosen and what a press does; true when it was pressed
@@ -219,7 +264,7 @@ internal sealed partial class PageSettings
             Badge = r.Id is null ? KilnText.T("settingspage.items.unknown") : r.Chosen ? KilnText.T("settingspage.items.chosen") : null,
             Tone = r.Id is null ? UiTone.Warn : UiTone.Ok,
         };
-        var key = "##kiln.settings.item." + (r.Id is { } known ? known.Value.ToString(CultureInfo.InvariantCulture) : r.Text);
+        var key = r.Key ?? SettingItemLists.RowKey(r.Id, r.Text);
         if (!ui.ListRow(key, row, new UiWidgetOptions { Selected = i == _itemList.Selected })) return false;
         _itemList.Selected = i;
         return true;
@@ -239,6 +284,7 @@ internal sealed partial class PageSettings
         }
         ui.PlaceNextWidget(x1 - button, y0, x1, y1);
         var words = SettingsDraw.Fit(ui, SettingItemLists.ButtonWords(spec, shown), GameTextStyle.UiButton, button - 2 * BarButtonPad * s);
+        if (words.Contains("##", StringComparison.Ordinal)) words = words.Replace("##", "# #", StringComparison.Ordinal);
         if (ui.ActionButton(words + "###" + f.Key, UiButtonKind.Secondary, new UiWidgetOptions { Compact = true })) OpenItems(f, shown);
     }
 

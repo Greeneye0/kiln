@@ -133,7 +133,8 @@ public sealed class ItemIconAttribute(string item) : Attribute
 /// id, <c>"0x5b9329b8"</c>), a number its id (<c>ItemId.Value</c>). An empty text or 0 is no item, and the player can go back to
 /// it when that is the entry's default. Texts no item has stay in a list until the player removes them. Display only: the
 /// file, its comments and the schema snapshot are the same as without it, and it checks no value your mod reads. On an entry
-/// of another type it is ignored (a warning in the mod's log names the entry). Since 1.0.0.</summary>
+/// of another type, or a <c>uint</c> with a <see cref="RangeAttribute"/>, it is ignored (a warning in the mod's log names the
+/// entry). Since 1.0.0.</summary>
 /// <example><code>
 /// [Comment("Never picked up."), ItemPicker]
 /// public List&lt;string&gt; Skip { get; set; } = ["Material_T1_Twigs"];
@@ -147,7 +148,7 @@ public sealed class ItemIconAttribute(string item) : Attribute
 public sealed class ItemPickerAttribute(params string[] categories) : Attribute
 {
     /// <summary>The item categories the picker offers, as given; empty: every item.</summary>
-    public IReadOnlyList<string> Categories { get; } = categories ?? [];
+    public IReadOnlyList<string> Categories { get; } = categories is { Length: > 0 } ? [.. categories] : [];
 }
 
 /// <summary>Kiln's Settings inspector shows a local PNG image (or an animated frame from a PNG sprite sheet) under this

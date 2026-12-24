@@ -1196,6 +1196,7 @@ public abstract partial class ConfigFile
             if (RestoreLocal(path, initial)) changed.Add(path);
             else if (_byPath.TryGetValue(path, out var e) && e.Node.RequiresRestart) pending.Add(path);
         _serverPaths = [.. _server.Keys];
+        Config.BumpChangeRevision();
         if (changed.Count > 0 || pending.Count > 0 || errors.Count > 0)
             Log(errors.Count > 0 ? LogLevel.Warn : LogLevel.Info,
                 $"config {Id}: server values {(changed.Count == 0 ? "(no change)" : string.Join(", ", changed.Select(p => $"{p} = {FormatPath(p)}")))}" +
@@ -1218,6 +1219,7 @@ public abstract partial class ConfigFile
                      !ConfigSchema.ValueEquals(e.Node.Get(Holder(e.Chain)), _file.GetValueOrDefault(path))) pending.Add(path);
         _server.Clear();
         _serverPaths = [];
+        Config.BumpChangeRevision();
         if (changed.Count > 0 || pending.Count > 0)
             Log(LogLevel.Info, $"config {Id}: local values back ({string.Join(", ", changed.Concat(pending.Select(p => p + " (after a restart)")))})");
         Raise(changed, pending, ConfigChangeSource.Server);
@@ -1550,8 +1552,16 @@ public static partial class Config
     /// <summary>A config was registered or unregistered (any thread).</summary>
     internal static event Action? RegistryChanged;
 
+    private static long _changeRevision;
+
+    /// <summary>Counts every change of any registered config (file edit, API set, server sync/lock, world switch): any thread.</summary>
+    internal static long ChangeRevision => Interlocked.Read(ref _changeRevision);
+
+    internal static void BumpChangeRevision() => Interlocked.Increment(ref _changeRevision);
+
     internal static void NotifyChanged(ConfigFile file)
     {
+        BumpChangeRevision();
         try { AnyChanged?.Invoke(file); }
         catch (Exception e) { Backend.Current.Log(0, LogLevel.Error, $"config: change hook threw: {e}"); }
     }

@@ -390,15 +390,20 @@ internal sealed class SettingsHistory
     /// <summary>The owner has a step to take back.</summary>
     public bool CanUndo(string owner) => _steps.TryGetValue(owner, out var l) && l.Count > 0;
 
+    /// <summary>The owner's last step is a single-field change of <paramref name="key"/> (for sub-pages editing one setting).</summary>
+    public bool CanUndoKey(string owner, string key) =>
+        _steps.TryGetValue(owner, out var l) && l.Count > 0 &&
+        l[^1] is { Reset: false, Edits.Count: 1 } top && string.Equals(top.Edits[0].Key, key, StringComparison.Ordinal);
+
     /// <summary>Steps kept for the owner.</summary>
     public int Count(string owner) => _steps.TryGetValue(owner, out var l) ? l.Count : 0;
 
-    /// <summary>A change of one field from <paramref name="before"/>. A change of the same field within <see cref="MergeMs"/> of
-    /// the last one joins that step (its first value is what Undo restores).</summary>
-    public void Record(string owner, string key, object? before, double nowMs)
+    /// <summary>A change of one field from <paramref name="before"/>. When <paramref name="merge"/> is true, a change of the
+    /// same field within <see cref="MergeMs"/> of the last one joins that step (its first value is what Undo restores).</summary>
+    public void Record(string owner, string key, object? before, double nowMs, bool merge = true)
     {
         var l = List(owner);
-        if (l.Count > 0 && l[^1] is { Reset: false, Edits.Count: 1 } top && top.Edits[0].Key == key && nowMs - top.At <= MergeMs)
+        if (merge && l.Count > 0 && l[^1] is { Reset: false, Edits.Count: 1 } top && top.Edits[0].Key == key && nowMs - top.At <= MergeMs)
         {
             top.At = nowMs;
             return;
@@ -464,7 +469,7 @@ internal sealed class SettingsEditor
 
     /// <summary>A widget gave <paramref name="f"/> <paramref name="value"/>. <paramref name="inGesture"/>: a drag or typing is
     /// running (held until <see cref="End"/>). A locked field takes nothing.</summary>
-    public void Change(ISettingsTarget target, string owner, SettingField f, object value, bool inGesture, double nowMs)
+    public void Change(ISettingsTarget target, string owner, SettingField f, object value, bool inGesture, double nowMs, bool merge = true)
     {
         if (!f.Editable) return;
         if (_held is { } other && (other.Owner != owner || other.Key != f.Key)) Flush(target, nowMs);
@@ -476,7 +481,7 @@ internal sealed class SettingsEditor
             return;
         }
         _held = null;
-        Commit(target, owner, f.Key, before, value, nowMs);
+        Commit(target, owner, f.Key, before, value, nowMs, merge);
     }
 
     /// <summary>The gesture of the field ended (the drag let go, Enter in a text): its value applies, one Undo step.</summary>
@@ -535,11 +540,11 @@ internal sealed class SettingsEditor
         History.Reset();
     }
 
-    private void Commit(ISettingsTarget target, string owner, string key, object? before, object value, double nowMs)
+    private void Commit(ISettingsTarget target, string owner, string key, object? before, object value, double nowMs, bool merge = true)
     {
         if (SettingValues.Same(before, value)) return;
         target.Set(owner, key, value);
-        History.Record(owner, key, before, nowMs);
+        History.Record(owner, key, before, nowMs, merge);
     }
 }
 

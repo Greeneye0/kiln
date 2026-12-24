@@ -166,22 +166,24 @@ internal static class SettingItems
     /// <summary>How long a text no item matched waits before it is looked up again (the world's items arrive later).</summary>
     internal const long RetryMs = 5000;
 
-    private static readonly ConcurrentDictionary<string, (ItemId? Id, long At)> Found = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, (ItemId? Id, long At, long CatalogRev)> Found = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<uint, (string? Name, long At)> Names = new();
     private static readonly ConcurrentDictionary<string, byte> Warned = new(StringComparer.Ordinal);
     private static Dictionary<string, uint>? _debug;
     internal static Func<long> Clock = () => Environment.TickCount64;
 
-    /// <summary>The item <paramref name="text"/> names (cached; a miss is looked up again after <see cref="RetryMs"/>).</summary>
+    /// <summary>The item <paramref name="text"/> names (cached; a miss is looked up again after <see cref="RetryMs"/> or once
+    /// <see cref="GameItemCatalog"/> rebuilds).</summary>
     public static ItemId? Find(string text)
     {
         var now = Clock();
-        if (Found.TryGetValue(text, out var hit) && (hit.Id is not null || now - hit.At < RetryMs)) return hit.Id;
+        var rev = GameItemCatalog.Revision;
+        if (Found.TryGetValue(text, out var hit) && (hit.Id is not null || (hit.CatalogRev == rev && now - hit.At < RetryMs))) return hit.Id;
         ItemId? id;
         try { id = Lookup(text); }
         catch (Exception e) when (e is not OutOfMemoryException) { id = null; }
         if (Found.Count > 1024) Found.Clear();
-        Found[text] = (id, now);
+        Found[text] = (id, now, rev);
         return id;
     }
 
@@ -230,8 +232,9 @@ internal static class SettingItems
         var numeric = s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
             ? uint.TryParse(s.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out raw)
             : uint.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out raw);
-        // (ItemCatalog.Ships: an item of the shipped list without a name of its own, a character look, is an item too)
-        if (numeric) return raw != 0 && (ItemCatalog.Ships(raw) || Items.DisplayName(new ItemId(raw)) is not null) ? new ItemId(raw) : null;
+        // (ItemCatalog.Ships: an item of the shipped list without a name of its own, a character look, is an item too;
+        // GameItemCatalog.Get: a mod item whose name comes from its definition or inherited root base)
+        if (numeric) return raw != 0 && (ItemCatalog.Ships(raw) || GameItemCatalog.Get(new ItemId(raw)) is { Named: true } || Items.DisplayName(new ItemId(raw)) is not null) ? new ItemId(raw) : null;
         var debug = Volatile.Read(ref _debug);
         if (debug is null)
         {

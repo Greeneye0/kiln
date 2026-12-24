@@ -37,8 +37,9 @@ internal static class SettingItemLists
         var categories = new List<ItemCategory>(names.Count);
         foreach (var name in names)
         {
-            // by name only: Enum.TryParse also takes a number
-            if (!char.IsAsciiDigit(name[0]) && name[0] != '-' && Enum.TryParse<ItemCategory>(name, ignoreCase: true, out var c) && Enum.IsDefined(c))
+            // by name only: Enum.TryParse also takes signed numbers ("+9") and comma-separated combinations ("Materials, Consumables")
+            if (name.Length > 0 && char.IsAsciiLetter(name[0]) && !name.Contains(',') &&
+                Enum.TryParse<ItemCategory>(name, ignoreCase: true, out var c) && Enum.IsDefined(c))
             {
                 if (!categories.Contains(c)) categories.Add(c);
             }
@@ -51,25 +52,44 @@ internal static class SettingItemLists
         return new SettingItemSpec(many, e.ItemIds, none, categories);
     }
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(bool Many, bool Ids, string Text), IReadOnlyList<string>> Parsed = new();
+
     /// <summary>The texts of a value: a list's in its order, one item's alone; none for an empty text or 0, or a list that
-    /// cannot be read.</summary>
+    /// cannot be read. Cached so repeated per-frame reads of a long list do not re-parse JSON or allocate.</summary>
     public static IReadOnlyList<string> Parse(SettingItemSpec spec, object? value) => Parse(spec.Many, spec.Ids, value as string);
 
     private static IReadOnlyList<string> Parse(bool many, bool ids, string? value)
     {
         var text = value?.Trim() ?? "";
-        if (!many) return text.Length == 0 || ids && text == "0" ? [] : [text];
-        if (text.Length == 0) return [];
-        try
+        if (text.Length == 0 || (!many && ids && text == "0")) return [];
+        var key = (many, ids, text);
+        if (Parsed.TryGetValue(key, out var cached)) return cached;
+        IReadOnlyList<string> result;
+        if (!many) result = [text];
+        else
         {
-            using var doc = JsonDocument.Parse(text, ConfigSchema.ReadOptions);
-            if (doc.RootElement.ValueKind != JsonValueKind.Array) return [];
-            return [.. doc.RootElement.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.String ? x.GetString() ?? "" : x.GetRawText())];
+            try
+            {
+                using var doc = JsonDocument.Parse(text, ConfigSchema.ReadOptions);
+                result = doc.RootElement.ValueKind != JsonValueKind.Array
+                    ? []
+                    : [.. doc.RootElement.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.String ? x.GetString() ?? "" : x.GetRawText())];
+            }
+            catch (JsonException)
+            {
+                result = [];
+            }
         }
-        catch (JsonException)
-        {
-            return [];
-        }
+        if (Parsed.Count >= 64) Parsed.Clear();
+        return Parsed[key] = result;
+    }
+
+    /// <summary>The ImGui widget id for a row in the item page (sanitizing "###" in unknown texts so they cannot reset the id).</summary>
+    internal static string RowKey(ItemId? id, string? text)
+    {
+        if (id is { } known) return "##kiln.settings.item." + known.Value.ToString(CultureInfo.InvariantCulture);
+        var raw = text ?? "";
+        return "##kiln.settings.item." + (raw.Contains("###", StringComparison.Ordinal) ? raw.Replace("###", "#_#_#", StringComparison.Ordinal) : raw);
     }
 
     /// <summary>The value holding <paramref name="texts"/>, written as ConfigScreens.Show writes the entry's own.</summary>
@@ -137,6 +157,9 @@ internal readonly record struct SettingItemRow(string? Caption, int Count, ItemI
     /// what tells them apart.</summary>
     public string? Note { get; init; }
 
+    /// <summary>Cached ImGui widget id for this row (computed once when rows are built).</summary>
+    public string? Key { get; init; }
+
     public bool Chosen => Text is not null;
 }
 
@@ -147,8 +170,9 @@ internal sealed class SettingItemRows
     private (SettingItemSpec Spec, string? Value, string Search, int View, long Revision, bool Ready, int Language)? _of;
     private IReadOnlyList<SettingItemRow> _rows = [];
     private (SettingItemSpec Spec, long Revision, int Language)? _viewsOf;
+    private (SettingItemSpec Spec, int ChosenCount, long Revision, int Language, string[] Names)? _viewsCache;
     private ItemCategory?[] _categories = [];
-    private HashSet<string> _shared = [];  // the names more than one item has
+    private HashSet<string> _shared = new(StringComparer.CurrentCultureIgnoreCase);  // the names more than one item has
 
     /// <summary>The search's text.</summary>
     public string Search { get; private set; } = "";
@@ -195,10 +219,17 @@ internal sealed class SettingItemRows
     public string[] Views(SettingItemSpec spec, object? value)
     {
         Categories(spec);
+        var count = spec.Many ? SettingItemLists.Parse(spec, value).Count : -1;
+        var rev = GameItemCatalog.Revision;
+        var lang = KilnText.Generation;
+        if (_viewsCache is { } hit && SameSpec(hit.Spec, spec) && hit.ChosenCount == count && hit.Revision == rev && hit.Language == lang)
+            return hit.Names;
         var names = _categories.Select(c => c is { } known ? UiItemPicker.CategoryName(known) : KilnText.T("settingspage.items.all"));
-        return spec.Many
-            ? [KilnText.T("settingspage.items.chosen_count", ("count", SettingItemLists.Parse(spec, value).Count.ToString(CultureInfo.CurrentCulture))), .. names]
+        string[] built = spec.Many
+            ? [KilnText.T("settingspage.items.chosen_count", ("count", count.ToString(CultureInfo.CurrentCulture))), .. names]
             : [.. names];
+        _viewsCache = (spec, count, rev, lang, built);
+        return built;
     }
 
     // every item (null), then the categories that have items; one category alone needs no choice
@@ -208,7 +239,9 @@ internal sealed class SettingItemRows
         if (_viewsOf is { } of && SameSpec(of.Spec, spec) && of.Item2 == key.Item2 && of.Item3 == key.Item3) return;
         _viewsOf = key;
         var some = GameItemCatalog.Named.Where(spec.Offers).Select(e => e.Category).OfType<ItemCategory>().Distinct().ToArray();
-        _shared = [.. GameItemCatalog.Named.GroupBy(e => e.DisplayName, StringComparer.CurrentCultureIgnoreCase).Where(n => n.Skip(1).Any()).Select(n => n.Key)];
+        _shared = new HashSet<string>(
+            GameItemCatalog.Named.GroupBy(e => e.DisplayName, StringComparer.CurrentCultureIgnoreCase).Where(n => n.Skip(1).Any()).Select(n => n.Key),
+            StringComparer.CurrentCultureIgnoreCase);
         _categories = [null, .. some.Length > 1 ? some.Select(c => (ItemCategory?)c) : []];
         if (View >= _categories.Length + (spec.Many ? 1 : 0)) View = 0;
     }
@@ -237,7 +270,7 @@ internal sealed class SettingItemRows
             // by name, as every other list of the page; what no item has last, as it is written
             _rows = [.. chosen.Select(c => Item(new ItemId(c.Key), SettingItemLists.NameOf(c.Value), c.Value))
                     .OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase),
-                .. unknown.Distinct().Select(text => new SettingItemRow(null, 0, null, text, text))];
+                .. unknown.Distinct().Select(text => new SettingItemRow(null, 0, null, text, text) { Key = SettingItemLists.RowKey(null, text) })];
             if (term.Length > 0) _rows = [.. _rows.Where(r => Found(r, term))];
             HasNotes = _rows.Any(r => r.Note is not null);
             Captions = [];
@@ -246,6 +279,11 @@ internal sealed class SettingItemRows
         var at = View - (spec.Many ? 1 : 0);
         var category = at >= 0 && at < _categories.Length ? _categories[at] : null;
         var found = GameItemCatalog.Search(term, category).Where(spec.Offers).ToList();
+        if (term.Length > 0 && TryParseItemId(term, out var wantedId) &&
+            GameItemCatalog.Get(new ItemId(wantedId)) is { Named: true } byId &&
+            (category is null || byId.Category == category) && spec.Offers(byId) &&
+            found.All(e => e.Id.Value != wantedId))
+            found.Add(byId);
         var rows = new List<SettingItemRow>(found.Count + 20);
         var captions = new List<int>();
         var groups = found.GroupBy(e => e.Category).ToList();
@@ -266,8 +304,19 @@ internal sealed class SettingItemRows
     private SettingItemRow Item(ItemId id, string name, string? text) => new(null, 0, id, name, text)
     {
         Note = _shared.Contains(name) ? GameItemCatalog.Get(id)?.DebugName ?? "0x" + id.Value.ToString("x8", CultureInfo.InvariantCulture) : null,
+        Key = SettingItemLists.RowKey(id, text),
     };
 
+    private static bool TryParseItemId(string term, out uint id)
+    {
+        if (term.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            return uint.TryParse(term.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out id) && id != 0;
+        if (uint.TryParse(term, NumberStyles.None, CultureInfo.InvariantCulture, out id) && id != 0)
+            return true;
+        return term.Length == 8 && uint.TryParse(term, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out id) && id != 0;
+    }
+
     private static bool Found(SettingItemRow r, string term) =>
-        r.Id is { } id && GameItemCatalog.Get(id) is { } e ? e.Matches(term) : r.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase);
+        r.Id is { } byId && TryParseItemId(term, out var wanted) && byId.Value == wanted ||
+        (r.Id is { } id && GameItemCatalog.Get(id) is { } e ? e.Matches(term) : r.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase));
 }

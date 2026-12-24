@@ -152,29 +152,35 @@ internal static unsafe class NavigationCheck
         PlatesSettings.ItemsScene(r);
         var page = (PageSettings)KilnShell.Provided(ShellSection.Settings)!;
         UiNative.ClaimBackOverride = &ClaimBack;
-        void Step(PadButtons key, string expect, string what)
+        try
         {
-            press(key);
-            require(focused(expect), $"{what}: {expect} is not focused");
-        }
+            void Step(PadButtons key, string expect, string what)
+            {
+                press(key);
+                require(focused(expect), $"{what}: {expect} is not focused");
+            }
 
-        press(PadButtons.Down);  // the first press can just reveal the navigation cursor
-        for (var i = 0; i < 6 && !focused(button); i++) press(PadButtons.Up);
-        Step(PadButtons.A, amber, "the page opened");
-        require(page.ItemsOf == setting, "the item page did not open");
-        Step(PadButtons.Down, resin, "down");
-        Step(PadButtons.A, core, "an item removed");
-        Step(PadButtons.Down, spark, "down");
-        Step(PadButtons.Down, other, "down");
-        Step(PadButtons.A, spark, "the last one removed");
-        Step(PadButtons.A, core, "the last one removed again");
-        Step(PadButtons.B, button, "back");
-        require(page.ItemsOf is null && KilnShell.Shows(ShellSection.Settings), "Back left more than the item page");
-        Step(PadButtons.A, amber, "the page opened again");
-        Step(PadButtons.A, core, "the first one removed");
-        press(PadButtons.A);                                        // none is left: Done has the focus
-        Step(PadButtons.A, button, "Done");
-        UiNative.ClaimBackOverride = null;
+            press(PadButtons.Down);  // the first press can just reveal the navigation cursor
+            for (var i = 0; i < 6 && !focused(button); i++) press(PadButtons.Up);
+            Step(PadButtons.A, amber, "the page opened");
+            require(page.ItemsOf == setting, "the item page did not open");
+            Step(PadButtons.Down, resin, "down");
+            Step(PadButtons.A, core, "an item removed");
+            Step(PadButtons.Down, spark, "down");
+            Step(PadButtons.Down, other, "down");
+            Step(PadButtons.A, spark, "the last one removed");
+            Step(PadButtons.A, core, "the last one removed again");
+            Step(PadButtons.B, button, "back");
+            require(page.ItemsOf is null && KilnShell.Shows(ShellSection.Settings), "Back left more than the item page");
+            Step(PadButtons.A, amber, "the page opened again");
+            Step(PadButtons.A, core, "the first one removed");
+            press(PadButtons.A);                                        // none is left: Done has the focus
+            Step(PadButtons.A, button, "Done");
+        }
+        finally
+        {
+            UiNative.ClaimBackOverride = null;
+        }
         Console.WriteLine($"item settings ({input}): opened, five items removed, Back and Done passed");
     }
 

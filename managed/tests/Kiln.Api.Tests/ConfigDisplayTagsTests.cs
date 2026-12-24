@@ -49,15 +49,21 @@ public sealed class BadTagsConfig
     [Range(1, 60, Unit = "s")] public TimeSpan Wait { get; set; } = TimeSpan.FromSeconds(5);
 }
 
+public sealed class ItemSection { public string Name { get; set; } = ""; }
+
 public sealed class ItemsConfig
 {
     [Comment("Never picked up."), ItemPicker] public List<string> Skip { get; set; } = ["Material_T1_Resin"];
     [ItemPicker("Materials", " consumables ", " ")] public uint Bait { get; set; }
     [ItemPicker] public string Offering { get; set; } = "";
     [ItemPicker] public uint[] Ids { get; set; } = [1, 2];
+    [ItemPicker] public string[] Texts { get; set; } = [];
+    [ItemPicker] public IReadOnlyList<uint> ReadOnlyIds { get; set; } = [];
     [ItemPicker] public bool Flag { get; set; }
     [ItemPicker] public List<int> Numbers { get; set; } = [];
     [ItemPicker, Range(0, 10)] public uint Ranged { get; set; }
+    [ItemPicker, Range(0, 10)] public List<uint> RangedList { get; set; } = [];
+    [ItemPicker] public ItemSection Section { get; set; } = new();
 }
 
 // the same entries without a tag
@@ -67,9 +73,13 @@ public sealed class PlainItemsConfig
     public uint Bait { get; set; }
     public string Offering { get; set; } = "";
     public uint[] Ids { get; set; } = [1, 2];
+    public string[] Texts { get; set; } = [];
+    public IReadOnlyList<uint> ReadOnlyIds { get; set; } = [];
     public bool Flag { get; set; }
     public List<int> Numbers { get; set; } = [];
     [Range(0, 10)] public uint Ranged { get; set; }
+    [Range(0, 10)] public List<uint> RangedList { get; set; } = [];
+    public ItemSection Section { get; set; } = new();
 }
 
 public sealed class ConfigDisplayTagsTests : KilnTest
@@ -86,16 +96,30 @@ public sealed class ConfigDisplayTagsTests : KilnTest
         Assert.NotNull(e["offering"].ItemCategories);
         Assert.NotNull(e["ids"].ItemCategories);
         Assert.True(e["ids"].ItemIds);
-        // on anything else it is dropped with one warning each, never thrown
-        foreach (var path in new[] { "flag", "numbers", "ranged" })
+        Assert.NotNull(e["texts"].ItemCategories);
+        Assert.False(e["texts"].ItemIds);
+        Assert.NotNull(e["readOnlyIds"].ItemCategories);
+        Assert.True(e["readOnlyIds"].ItemIds);
+        // on anything else (including a ranged list or a section) it is dropped with one warning each, never thrown
+        foreach (var path in new[] { "flag", "numbers", "ranged", "rangedList", "section" })
         {
-            Assert.Null(e[path].ItemCategories);
+            if (e.TryGetValue(path, out var entry)) Assert.Null(entry.ItemCategories);
             Assert.Single(cfg.TagWarnings, w => w.Contains($"'{path}'", StringComparison.Ordinal) && w.Contains("[ItemPicker]", StringComparison.Ordinal));
         }
-        Assert.Equal(3, cfg.TagWarnings.Count);
+        Assert.Equal(5, cfg.TagWarnings.Count);
         // Kiln's own (its settings form), as the option tags
         Assert.Null(typeof(ConfigEntry).GetProperty("ItemCategories"));
         Assert.DoesNotContain("ItemCategories", e["skip"].ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ItemPickerAttribute_copies_its_categories_array()
+    {
+        string[] input = ["Materials"];
+        var attr = new ItemPickerAttribute(input);
+        input[0] = "Weapons";
+        Assert.Equal(["Materials"], attr.Categories);
+        Assert.Empty(new ItemPickerAttribute(null!).Categories);
     }
 
     [Fact]
