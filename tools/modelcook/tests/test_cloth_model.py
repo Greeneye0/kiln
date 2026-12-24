@@ -147,7 +147,7 @@ class Banner(Game, unittest.TestCase):
         phys = PH.load(BANNER / "physics.json").get("banner.gltf")
         d, data, blob, r = self.cook(BANNER / "banner.gltf", phys)
         self.assertTrue(r["ok"], json.dumps({k: v for k, v in r["checks"].items() if not v}))
-        for c in ("cloth_selectors_one_based", "cloth_arrays_agree", "cloth_totals", "cloth_colliders_within_32", "no_sleeves"):
+        for c in ("cloth_selectors_one_based", "cloth_arrays_agree", "cloth_totals", "cloth_colliders_agree", "no_sleeves"):
             self.assertIs(r["checks"][c], True, c)
         self.assertEqual([m["clothMeshIndex"] for m in d["meshes"]], [1])
         cl = d["cloth"]
@@ -264,9 +264,18 @@ class Shapes(Game, unittest.TestCase):
         many.append({"type": "capsule", "a": {"x": 0, "y": 0, "z": 1, "radius": 0.1}, "b": {"x": 0, "y": 1, "z": 1, "radius": 0.1}})
         path, phys = self.two_cloth_and_a_rigid_part(colliders_a=many)
         d, _, _, r = self.cook(path, phys)
-        self.assertTrue(r["checks"]["cloth_colliders_within_32"])
+        self.assertTrue(r["checks"]["cloth_colliders_agree"])
         self.assertEqual(len(d["collider"]["spheres"]) + 2 * len(d["collider"]["capsules"]), 32)
         self.assertEqual(d["collider"]["instances"][0], {"sphereIndices": [], "capsuleIndices": []})
+        self.assertEqual([w for w in r["warnings"] if "spheres" in w], [])
+
+    def test_more_than_32_collider_spheres_is_said_not_refused(self):
+        many = [{"type": "sphere", "x": i * 0.1, "y": 0, "z": 0.5, "radius": 0.05} for i in range(40)]
+        path, phys = self.two_cloth_and_a_rigid_part(colliders_a=many)
+        d, _, _, r = self.cook(path, phys)
+        self.assertTrue(r["ok"], json.dumps({k: v for k, v in r["checks"].items() if not v}))
+        self.assertEqual(len(d["collider"]["spheres"]), 40)
+        self.assertEqual(len([w for w in r["warnings"] if "come to 40 spheres" in w and "uses none of them" in w]), 1)
 
     def test_vertex_overflow(self):
         n = 65536

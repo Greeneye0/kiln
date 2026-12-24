@@ -175,14 +175,19 @@ class Sidecar(unittest.TestCase):
             return {"type": "capsule", "a": {"x": i, "y": 0, "z": 0, "radius": 0.1}, "b": {"x": i, "y": 1, "z": 0, "radius": 0.1}}
         c = {"mesh": 0, "primitive": 0, "pin": [1]}
         # 32 spheres fit, a capsule counting two
-        P.parse({"format": 1, "models": {"a.gltf": {"cloth": [dict(c, colliders=[sphere(i) for i in range(30)] + [capsule(99)])]}}})
-        self.refused({"format": 1, "models": {"a.gltf": {"cloth": [dict(c, colliders=[sphere(i) for i in range(31)] + [capsule(99)])]}}},
-                     'assets/physics.json: models["a.gltf"].cloth[0].colliders', "33 spheres")
+        def ignored(cloth):
+            return P.ignored(P.parse({"format": 1, "models": {"a.gltf": {"cloth": cloth}}}).get("a.gltf"))
+        self.assertEqual(ignored([dict(c, colliders=[sphere(i) for i in range(30)] + [capsule(99)])]), [])
+        said = ignored([dict(c, colliders=[sphere(i) for i in range(31)] + [capsule(99)])])
+        self.assertEqual(len(said), 1)
+        self.assertIn('assets/physics.json: models["a.gltf"].cloth: the model\'s colliders come to 33 spheres', said[0])
         # two cloth entries with the same 20 colliders: the model's list holds each once
         two = [dict(c, colliders=[sphere(i) for i in range(20)]), dict(c, mesh=1, colliders=[sphere(i) for i in range(20)])]
         self.assertEqual(len(P.parse({"format": 1, "models": {"a.gltf": {"cloth": two}}}).get("a.gltf").colliders()), 20)
         two[1]["colliders"] = [sphere(i) for i in range(20, 33)]
-        self.refused({"format": 1, "models": {"a.gltf": {"cloth": two}}}, 'assets/physics.json: models["a.gltf"].cloth', "come to 33 spheres")
+        self.assertIn("come to 33 spheres", ignored(two)[0])
+        self.refused({"format": 1, "models": {"a.gltf": {"cloth": [dict(c, colliders=[sphere(i) for i in range(256)])]}}},
+                     'assets/physics.json: models["a.gltf"].cloth', "256 colliders: a model's are counted in 8 bits")
 
     def test_a_model_has_physics_from_one_place(self):
         entry = FULL["models"]["models/cape.glb"]

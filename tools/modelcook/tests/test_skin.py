@@ -379,8 +379,9 @@ class LimitTests(FigureBase):
 
     def test_too_many_influences_changes_the_shape(self):
         p = self.with_second_set("eight.glb", [(j, 0.125) for j in (1, 2, 3, 4)], [(j, 0.125) for j in (9, 10, 11, 12)])
-        with self.assertRaisesRegex(S.SkinError, "more than 4 influences.*Limit Total"):
-            self.bind(p)
+        w = self.bind(p)  # said, not refused: the author may want it so
+        self.assertEqual(len(w), 1)
+        self.assertRegex(w[0], "more than 4 influences.*50% .*move differently.*Limit Total")
 
     def test_a_small_loss_only_warns(self):
         p = self.with_second_set("five.glb", [(1, 0.45), (2, 0.3), (3, 0.1), (4, 0.1)], [(9, 0.05), (0, 0.0), (0, 0.0), (0, 0.0)])
@@ -423,24 +424,22 @@ class LimitTests(FigureBase):
 
     def test_lod_rules(self):
         one = [[{}]]
-        with self.assertRaisesRegex(S.SkinError, "no game model has more than 8"):
-            S.check_limits(one * 9, None, [MATERIAL])
+        self.assertRegex(S.check_limits(one * 9, None, [MATERIAL])[0], "9 LODs: cooked, but not known to work, no game model has more than 8")
         with self.assertRaisesRegex(S.SkinError, "give one per LOD"):
             S.check_limits(one * 2, [0.0], [MATERIAL])
         with self.assertRaisesRegex(S.SkinError, "LOD 0's pixel size"):
             S.check_limits(one, [0.1], [MATERIAL])
         with self.assertRaisesRegex(S.SkinError, "larger than the one before"):
             S.check_limits(one * 3, [0.0, 0.2, 0.1], [MATERIAL])
-        S.check_limits(one * 8, None, [MATERIAL])
+        self.assertEqual(S.check_limits(one * 8, None, [MATERIAL]), [])
 
     def test_material_rules(self):
         with self.assertRaisesRegex(S.SkinError, "no material"):
             S.check_limits([[{}]], None, [])
-        with self.assertRaisesRegex(S.SkinError, "13 materials: a model without a skin takes 12"):
-            S.check_limits([[{}]], None, [MATERIAL] * 13)
-        S.check_limits([[{}]], None, [MATERIAL] * 32, skinned=True)
-        with self.assertRaisesRegex(S.SkinError, "33 materials: a model with a skin takes 32"):
-            S.check_limits([[{}]], None, [MATERIAL] * 33, skinned=True)
+        for skinned in (False, True):
+            self.assertEqual(S.check_limits([[{}]], None, [MATERIAL] * 12, skinned=skinned), [])
+            self.assertRegex(S.check_limits([[{}]], None, [MATERIAL] * 40, skinned=skinned)[0],
+                             "40 materials: cooked, but not known to work, no game model has more than 12")
 
     def test_more_meshes_than_fixed_scenery_holds_is_said_not_refused(self):
         """0.2.0-dev.33.28 refused it, and Flamebound Ledger (a placed block, 122 meshes) no longer cooked."""

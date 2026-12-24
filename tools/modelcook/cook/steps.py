@@ -423,6 +423,8 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         for key in made.slot_keys:
             slot_of(key)
     warnings += [w for w in SK.check_limits(lods, pixel_sizes, materials, skinned=target is not None) if w not in warnings]
+    if physics is not None:
+        warnings += [w for w in PH.ignored(physics) if w not in warnings]
     name = name or Path(gltf_files[0]).stem
     if made is None:
         morphs = []
@@ -434,9 +436,8 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
     else:
         morphs = made.morphs
     if target is not None:
-        bad_effect = [m["material"] for m in materials if m["renderEffectId"] != "Pbr"]
-        if bad_effect:
-            raise StepError(f"material {bad_effect[0]} has effect {next(m['renderEffectId'] for m in materials if m['material'] == bad_effect[0])}: every skinned model of the game uses Pbr")
+        warnings += [w for w in dict.fromkeys(f"material {m['material']} has effect {m['renderEffectId']}: cooked, but not known to work, every skinned model of the game uses Pbr"
+                                              for m in materials if m["renderEffectId"] != "Pbr") if w not in warnings]
     if made is None:
         skin = None
         if target is not None:
