@@ -27,7 +27,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 
 - Add (stage add, id `<your mod id>:<name>`): no. The map has one set of zoom levels: a mod changes their scales, it cannot add another set.
 - Remove: no. The map needs its zoom levels: they cannot be removed.
-- Raw game paths in edits (the Advanced tier): allowed.
+- Raw game paths in edits (the Advanced tier): allowed (written at game start; changes take effect after a restart, from GameStart only).
 
 ## Edit it from a data pack
 

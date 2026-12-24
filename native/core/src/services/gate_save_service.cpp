@@ -9,6 +9,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 
 #include "../log.h"
@@ -79,6 +80,21 @@ CHost g_host;
 std::unique_ptr<Engine> g_engine;
 std::string g_last_stage;
 bool g_staged = false;
+std::set<std::string> g_logged_missing;
+
+void log_missing_owners(const Engine& e) {
+    std::vector<std::string> fresh;
+    for (const std::string& mod : e.missing_owners())
+        if (g_logged_missing.insert(mod).second) fresh.push_back(mod);
+    if (fresh.empty()) return;
+    std::string mods;
+    for (size_t i = 0; i < fresh.size(); ++i) {
+        if (i) mods += ", ";
+        mods += fresh[i];
+    }
+    if (fresh.size() == 1) KLOG_I("gate: mod %s is not installed; its saved values wait for it", mods.c_str());
+    else KLOG_I("gate: mods %s are not installed; their saved values wait for them", mods.c_str());
+}
 
 // The Gate core's adapter, once the core runs (its service is up before any load): attached at the first use, while no
 // load has happened, so nothing loaded under the null core is dropped.
@@ -166,6 +182,7 @@ KilnResult KILN_CALL t_load(KilnStr bundles, uint32_t revision) {
         list.emplace_back(p[0].get<std::string>(), p[1].get<std::string>());
     }
     Engine& e = engine();
+    g_logged_missing.clear();
     e.load(list, revision, now_ms());
     g_staged = false;
     size_t adopted = 0, parked = 0, removed = 0;
@@ -178,6 +195,7 @@ KilnResult KILN_CALL t_load(KilnStr bundles, uint32_t revision) {
         KLOG_I("gate: saved records of generation %u: %zu bundle(s), %zu re-armed or restored, %zu waiting or parked, %zu removed "
                "(their mods are not installed)",
                revision, list.size(), adopted, e.carried(), removed);
+    log_missing_owners(e);
     (void)parked;
     return KILN_OK;
 }
@@ -187,7 +205,9 @@ KilnResult KILN_CALL t_stage(uint32_t revision, uint32_t flags, char* buf, size_
     if (!len) return KILN_ERR_INVALID_ARGUMENT;
     if (!(flags & KILN_GATE_RECORDS_STAGE_AGAIN) || !g_staged) {
         json out = json::array();
-        for (auto& [scope, text] : engine().stage(revision, now_ms())) out.push_back(json::array({scope, text}));
+        Engine& e = engine();
+        for (auto& [scope, text] : e.stage(revision, now_ms())) out.push_back(json::array({scope, text}));
+        log_missing_owners(e);
         g_last_stage = out.dump();
         g_staged = true;
     }
@@ -196,13 +216,16 @@ KilnResult KILN_CALL t_stage(uint32_t revision, uint32_t flags, char* buf, size_
 
 KilnResult KILN_CALL t_pump() {
     std::lock_guard lock(g_mutex);
-    engine().pump(now_ms());
+    Engine& e = engine();
+    e.pump(now_ms());
+    log_missing_owners(e);
     return KILN_OK;
 }
 
 KilnResult KILN_CALL t_close() {
     std::lock_guard lock(g_mutex);
     engine().close();
+    g_logged_missing.clear();
     g_staged = false;
     g_last_stage.clear();
     return KILN_OK;
@@ -241,6 +264,7 @@ void set_core(Core* core) {
     std::lock_guard lock(g_mutex);
     g_core = core ? core : &g_null;
     g_engine.reset();
+    g_logged_missing.clear();
     g_staged = false;
 }
 

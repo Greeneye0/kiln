@@ -225,7 +225,9 @@ When an owner is revoked (mod unload, hot reload, failed start), its queued writ
   its unload waits) still sends END. A mod reloaded again before an earlier reload's grace passed keeps what that reload
   left too: its rows and holds wait for the new END, then the grace, as the first reload's did;
 - **parked**: at world load, a saved record of a mod that is in the order but failed to load is set aside for the session
-  and never reverted (owner answer Q2; lane G1b, `gate_host.h` `park`);
+  and never reverted (owner answer Q2; lane G1b, `gate_host.h` `park`); a `keep` record of a missing mod on a field whose
+  value lives only in Kiln (`KILN_GATE_F_RESTORE`, no game save behind it) is also set aside (`owner_missing`, kept in
+  the saves, never a miss) until its mod returns;
 - **a key that is away** (`key_alive` answers AWAY: a character not in game) when its mod is removed mid-session (INT3): the
   revert waits for it. The row reads `pending: <ref> is not here now; reverted when it is back`; the record stays in the
   Gate (saved with the world, so a removal at the next load reverts it if the session ends first) and is reverted, with
@@ -519,7 +521,9 @@ ops), ARM/DISARM (inline), LAYER (definitions: op, value and the owner's generat
 - a field whose value the binder keeps itself (no game memory behind it, nothing the game saves: a taming refund, a pet's
   order) sets `KILN_GATE_F_RESTORE`: at a world's load a loaded mod's saved ONCE value comes back to the binder as
   `BIND_ONCE` with `KILN_GATE_BIND_F_SAVED` (a list: json is the whole list, not list ops), at the turn that takes the
-  restore, before that turn's writes of the cell. Fields the game saves itself get only their journal row back;
+  restore, before that turn's writes of the cell. A `keep` record of such a field whose mod is not installed stays set
+  aside (`owner_missing`) in the saves until the mod returns instead of being dropped (a `released` record is still
+  removed). Fields the game saves itself get only their journal row back;
 - callbacks run on the kind's world thread at the turn or the hold point, under the core's fault guard. A binder that
   faults has its fields refused `gate:no_binder` from then on, and kiln.log says so;
 - `resolve_key` and `format_key` may run on any thread (pure parsing, or a table the binder owns); `format_key` also runs

@@ -1103,7 +1103,10 @@ recipes, ...) are not saved; mods author them again at every start.
   4. its mod is not installed (or has a `.disabled` file): removed: revert (the value before the mod, compare-before-write
      against what Kiln last wrote; a list compared as JSON) or keep (the mod's flag), at the next Gate turn; the record
      goes and the report says what happened (`gate.removed[]`: reverted, kept, drifted). A key that names nothing now
-     for the field's binder (a character not in game) waits for it, never a miss, and is reverted then.
+     for the field's binder (a character not in game) waits for it, never a miss, and is reverted then. A `keep` record
+     of a field whose value lives only in Kiln (`KILN_GATE_F_RESTORE`, no game save behind it, e.g. a held taming refund)
+     is set aside instead (`owner_missing`, never a miss, written back unchanged in the saves, logged once at the start)
+     and comes back when its mod returns; a `released` record is still removed.
   A hosted loader's package (`emf:<mod>`) or a Kiln service is never taken for uninstalled unless its host says so.
 - **A server stop:** the mods unload before the game's final save. That unload ends the session for the Gate, it does not
   remove the mods: nothing is reverted, holds stay armed, and the final save keeps every record, which the next start

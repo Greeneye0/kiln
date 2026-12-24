@@ -123,7 +123,7 @@ An edit may name these fields by another name too. Kiln reads it as the field: t
 
 - Add (stage add, id `<your mod id>:<name>`): no.
 - Remove: no.
-- Raw game paths in edits (the Advanced tier): allowed.
+- Raw game paths in edits (the Advanced tier): allowed (written at game start; changes take effect after a restart, from GameStart only).
 
 ## Edit it from a data pack
 

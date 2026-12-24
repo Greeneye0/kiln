@@ -54,7 +54,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 
 - Add (stage add, id `<your mod id>:<name>`): no. The menu's sliders are the game's: a mod changes their steps, it cannot add a slider.
 - Remove: no. The menu reads every slider's steps: one cannot be removed, and its list keeps one step at least.
-- Raw game paths in edits (the Advanced tier): allowed.
+- Raw game paths in edits (the Advanced tier): allowed (written at game start; changes take effect after a restart, from GameStart only).
 
 ## Edit it from a data pack
 

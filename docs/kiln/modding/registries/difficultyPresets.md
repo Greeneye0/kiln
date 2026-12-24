@@ -64,7 +64,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 
 - Add (stage add, id `<your mod id>:<name>`): no. Only the four named preset identities are supported by the game; Custom is a separate settings mode, not an added preset.
 - Remove: no. The game must be able to find each named preset when a server starts or a world session is established.
-- Raw game paths in edits (the Advanced tier): allowed.
+- Raw game paths in edits (the Advanced tier): allowed (written at game start; changes take effect after a restart, from GameStart only).
 
 ## Edit it from a data pack
 

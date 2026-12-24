@@ -42,6 +42,7 @@ KilnResult match_key(uint32_t, std::string_view, KilnGateKey*) { return KILN_ERR
 int32_t key_alive(uint32_t, const KilnGateKey&) { return 0; }
 uint32_t field_by_name(std::string_view, std::string_view) { return 0; }
 uint32_t field_by_lock_id(std::string_view, uint32_t) { return 0; }
+uint32_t field_flags(uint32_t) { return 0; }
 ModState mod_state(std::string_view) { return ModState::Absent; }
 std::optional<ModState> hosted_state(std::string_view) { return std::nullopt; }  // G5b
 KilnResult restore(const Record&, std::string*) { return KILN_ERR_UNAVAILABLE; }
@@ -72,15 +73,26 @@ void check(bool ok, const char* what) {
 struct MiniCore final : Core {
     std::vector<LiveRecord> live;
     int adopted = 0;
-    std::vector<std::string> registries() override { return {"worldState"}; }
+    std::vector<std::string> registries() override { return {"worldState", "petState"}; }
     bool fields(const std::string& r, FieldTable& t) override {
-        if (r != "worldState") return false;
-        t.registry = r;
-        t.schema = "0.1.0";
-        t.fields = {{2, "timeScale", 2}};
-        return true;
+        if (r == "worldState") {
+            t.registry = r;
+            t.schema = "0.1.0";
+            t.fields = {{2, "timeScale", 2}};
+            return true;
+        }
+        if (r == "petState") {
+            t.registry = r;
+            t.schema = "0.1.0";
+            t.fields = {{11, "taming.heldRefunds", 6, true}};
+            return true;
+        }
+        return false;
     }
-    void records(const std::string&, std::vector<LiveRecord>& out) override { out = live; }
+    void records(const std::string& r, std::vector<LiveRecord>& out) override {
+        if (r == "worldState") out = live;
+        else out.clear();
+    }
     OwnerState owner_state(const std::string&) override { return OwnerState::Unknown; }
     Applied adopt(const std::string&, const Record&, const Key&, std::string&) override {
         ++adopted;
@@ -105,6 +117,11 @@ uint32_t KILN_CALL c_match(void*, KilnStr, KilnStr key, KilnGateKey* live) {
         return KILN_GATE_RECORDS_MATCHED;
     }
     if (std::string(key.ptr, key.len) == "i:00000000000000aa") return KILN_GATE_RECORDS_AWAY;
+    if (std::string(key.ptr, key.len).rfind("pet:", 0) == 0) {
+        live->kind = KILN_GATE_KEY_PET;
+        live->a = 1;
+        return KILN_GATE_RECORDS_MATCHED;
+    }
     if (std::string(key.ptr, key.len) != "world") return KILN_GATE_RECORDS_UNMATCHED;
     live->kind = KILN_GATE_KEY_WORLD;
     return KILN_GATE_RECORDS_MATCHED;
@@ -208,6 +225,39 @@ int main() {
     check(t->load(S("{\"not\":\"a list\"}"), 1) == KILN_ERR_INVALID_ARGUMENT && t->load(S("[[1,2]]"), 1) == KILN_ERR_INVALID_ARGUMENT,
           "load: malformed bundle lists are refused");
     check(t->pump() == KILN_OK && t->close() == KILN_OK, "pump and close");
+
+    // one plain log line at load naming the missing mod(s) whose saved values wait (not one per record)
+    {
+        Bundle p;
+        p.registry = "petState";
+        Record r1, r2, r3;
+        r1.key = "pet:1", r1.field = 11, r1.name = "taming.heldRefunds", r1.owner = "hold-taming", r1.kind = Kind::Once,
+        r1.removal = kRemovalKeep, r1.base.list = "[]", r1.last.list = R"([{"item":"0x1"}])";
+        r2 = r1, r2.key = "pet:2";
+        p.records = {r1, r2};
+        kiln::log::g_lines.clear();
+        check(t->load(S(pairs({{"petState", encode(p)}})), 3020) == KILN_OK, "log: load with 2 waiting records of 1 missing mod");
+        int hits = 0;
+        for (const std::string& line : kiln::log::g_lines)
+            hits += line == "gate: mod hold-taming is not installed; its saved values wait for it";
+        check(hits == 1, "log: exactly one plain line for 1 missing mod with 2 waiting records");
+        check(t->pump() == KILN_OK && t->pump() == KILN_OK, "log: pumps after load");
+        int after_pumps = 0;
+        for (const std::string& line : kiln::log::g_lines)
+            after_pumps += line.find("wait for") != std::string::npos;
+        check(after_pumps == 1, "log: pumps do not repeat the missing-mod line");
+
+        r3 = r1, r3.key = "pet:3", r3.owner = "alpha-tame";
+        p.records = {r1, r2, r3};
+        kiln::log::g_lines.clear();
+        check(t->load(S(pairs({{"petState", encode(p)}})), 3021) == KILN_OK, "log: load with 2 missing mods");
+        int multi = 0;
+        for (const std::string& line : kiln::log::g_lines)
+            multi += line == "gate: mods alpha-tame, hold-taming are not installed; their saved values wait for them";
+        check(multi == 1, "log: exactly one plain line naming both missing mods");
+        check(t->close() == KILN_OK, "log: close");
+    }
+
     check(t->stage(1, 0, nullptr, 0, nullptr) == KILN_ERR_INVALID_ARGUMENT, "stage: no length pointer is refused");
     set_core(nullptr);
     t->set_host(nullptr);

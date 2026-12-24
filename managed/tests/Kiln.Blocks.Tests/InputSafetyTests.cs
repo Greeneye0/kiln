@@ -34,6 +34,23 @@ public sealed class InputSafetyTests : IDisposable
     public void File_paths_are_mod_relative_on_every_platform(string path) =>
         Assert.Equal("icon", Assert.Throws<BlockError>(() => BlockIcons.CheckPng(Ctx(), path, "icon", _dir)).Field);
 
+    [Fact]
+    public void A_full_path_into_the_mods_own_folder_is_the_file_it_names()
+    {
+        var root = Path.Combine(_dir, "mod");
+        Directory.CreateDirectory(Path.Combine(root, "icons"));
+        File.WriteAllText(Path.Combine(root, "icons", "a.png"), "own");
+        File.WriteAllText(Path.Combine(_dir, "outside.png"), "outside");
+        Directory.CreateDirectory(root + "-other");
+        File.WriteAllText(Path.Combine(root + "-other", "a.png"), "other");
+        var own = BlockFiles.InMod(Ctx(), "icons/a.png", "icon", root);
+        Assert.Equal(own, BlockFiles.InMod(Ctx(), Path.Combine(root, "icons", "a.png"), "icon", root));
+        Assert.Equal(own, BlockFiles.InMod(Ctx(), Path.Combine(root, "icons", "a.png"), "icon", root + Path.DirectorySeparatorChar));
+        // the folder's name in front opens nothing outside it
+        foreach (var path in new[] { root + "/../outside.png", root + "/icons/../../outside.png", root + "/.. /outside.png", root + "-other/a.png", root + "/", root })
+            Assert.Contains("relative path", Assert.Throws<BlockError>(() => BlockFiles.InMod(Ctx(), path, "icon", root)).Problem);
+    }
+
     [Theory]
     [InlineData(".. ")]
     [InlineData(".. .")]
