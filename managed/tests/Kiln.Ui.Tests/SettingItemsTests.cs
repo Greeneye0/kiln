@@ -522,8 +522,8 @@ public sealed unsafe class ItemSettingTests : IDisposable
     {
         // Before the catalog loads, a mod item's id misses and is negatively cached; once the catalog loads (even within RetryMs),
         // it must resolve without staying pinned as "Not in this game" — including a mod item inheriting its base item's name.
-        const uint modItem = 0x5b9329b8;
-        var hex = "0x5b9329b8";
+        const uint modItem = 0xdeadbeef;
+        var hex = "0xdeadbeef";
         var now = 1000L;
         var prevClock = SettingItems.Clock;
         try
