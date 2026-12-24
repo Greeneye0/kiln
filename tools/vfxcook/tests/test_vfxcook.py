@@ -991,8 +991,10 @@ def served_digest(c):
     return h.hexdigest()
 
 
-# served_digest of mod "m" with one default decal of Decals.ART, as the cook before flattenGrass built it
-BEFORE_FLATTEN_GRASS = "a532d64719cc613a76f91751b297f7f205e936c9ca7cbc4e5ecd9396222534b7"
+# served_digest of mod "m" with one default decal of Decals.ART, as the cook before flattenGrass built it. The committed modules
+# an effect serves (native/services/vfx/shaders/build: kiln_decal, kiln_emitter, kiln_light, kiln_sprite) are part of it: after a
+# rebuild of them it needs a new value here, once every other served file is shown to be the same bytes as before.
+BEFORE_FLATTEN_GRASS = "4193803c4b6a4610eb8af1732f7f3b3ff328d5d494ae9f247ae02ac06ddc8e44"
 
 
 class Decals(Base):

@@ -2183,7 +2183,8 @@
     "capitals": "Shift",
     "space": "Espaço",
     "delete": "Apagar",
-    "clear": "Limpar"
+    "clear": "Limpar",
+    "done": "Pronto"
   },
   "native": {
     "menu": {
