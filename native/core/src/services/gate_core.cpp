@@ -1730,8 +1730,23 @@ struct Gate::Impl {
         out->applies = f.desc.applies ? f.desc.applies : 1;
         out->holds = (k.desc.flags & KILN_GATE_KIND_LAYERED) ? 0 : f.desc.holds;
         out->cadence = f.desc.cadence ? f.desc.cadence : static_cast<uint32_t>(KILN_GATE_CADENCE_STEP);
+        static_assert((KILN_GATE_FIELD_TRANSACTIONAL & KILN_GATE_FIELD_READ_REPLICA) == 0 &&
+                      (KILN_GATE_FIELD_TRANSACTIONAL & KILN_GATE_FIELD_SET_ONLY) == 0 &&
+                      (KILN_GATE_FIELD_TRANSACTIONAL & KILN_GATE_FIELD_OWNED_EFFECTS) == 0 &&
+                      (KILN_GATE_FIELD_TRANSACTIONAL & KILN_GATE_FIELD_SAVE_HOLDS_ONLY) == 0 &&
+                      (KILN_GATE_FIELD_READ_REPLICA & KILN_GATE_FIELD_SET_ONLY) == 0 &&
+                      (KILN_GATE_FIELD_READ_REPLICA & KILN_GATE_FIELD_OWNED_EFFECTS) == 0 &&
+                      (KILN_GATE_FIELD_READ_REPLICA & KILN_GATE_FIELD_SAVE_HOLDS_ONLY) == 0 &&
+                      (KILN_GATE_FIELD_SET_ONLY & KILN_GATE_FIELD_OWNED_EFFECTS) == 0 &&
+                      (KILN_GATE_FIELD_SET_ONLY & KILN_GATE_FIELD_SAVE_HOLDS_ONLY) == 0 &&
+                      (KILN_GATE_FIELD_OWNED_EFFECTS & KILN_GATE_FIELD_SAVE_HOLDS_ONLY) == 0 &&
+                      (((KILN_GATE_FIELD_TRANSACTIONAL | KILN_GATE_FIELD_READ_REPLICA | KILN_GATE_FIELD_SET_ONLY |
+                         KILN_GATE_FIELD_OWNED_EFFECTS | KILN_GATE_FIELD_SAVE_HOLDS_ONLY) &
+                        ((1u << 9) - 1u)) == 0),
+                      "private KILN_GATE_FIELD_* bits must be pairwise disjoint and disjoint from public KILN_GATE_F_*");
         out->flags = (f.desc.flags & ~(KILN_GATE_FIELD_TRANSACTIONAL | KILN_GATE_FIELD_READ_REPLICA |
-                                      KILN_GATE_FIELD_SET_ONLY | KILN_GATE_FIELD_OWNED_EFFECTS)) |
+                                      KILN_GATE_FIELD_SET_ONLY | KILN_GATE_FIELD_OWNED_EFFECTS |
+                                      KILN_GATE_FIELD_SAVE_HOLDS_ONLY)) |
                      ((k.desc.flags & KILN_GATE_KIND_LAYERED) ? KILN_GATE_F_LAYERED : 0) |
                      (k.desc.side == KILN_SIDE_CLIENT ? KILN_GATE_F_CLIENT_OWNED : 0) |
                      (f.desc.save == KILN_GATE_SAVE_WORLD && !(k.desc.flags & KILN_GATE_KIND_NO_SAVE) &&
