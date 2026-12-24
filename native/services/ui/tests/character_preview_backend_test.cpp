@@ -459,6 +459,36 @@ static void backend_zero_presents() {
     CHECK(e.destroys == 1 && e.releases == 2 && !core.busy());
 }
 
+// The rest before a resize counts from the last recorded frame, not from the last resize: a preview whose size changes
+// every frame (a dragged window) still draws, a new one draws its first frame at once, and one that was resized before
+// it ever drew has nothing to rest for.
+static void backend_resize_rest() {
+    FakeEngine e;
+    FakeBridge br;
+    Backend b(e, br, DescriptionConstants{});
+    Core core(&b, false);
+    core.bind(3, 17, 1);
+    KilnHandle h = 0, other = 0;
+    CHECK(core.create(1, 64, 48, &h) == KILN_OK && core.create(1, 20, 30, &other) == KILN_OK);
+    b.begin_frame(frame_at(1, 1, false));  // the instances are made, nothing is recorded (no inputs yet)
+    core.produce_all(1);
+    b.end_frame();
+    CHECK(e.creates == 2 && e.updates == 0);
+    CHECK(core.resize(h, 65, 48) == KILN_OK);
+    run(core, b, frame_at(2, 2));
+    CHECK(e.renders == 2 && info(core, h).state == KILN_PREVIEW_READY && info(core, other).state == KILN_PREVIEW_READY);
+    const unsigned before = e.renders;
+    for (uint32_t n = 0; n != 8; ++n) {
+        CHECK(core.resize(h, 66 + n, 48) == KILN_OK);
+        run(core, b, frame_at(3 + n, 3 + n));
+        CHECK(info(core, other).state == KILN_PREVIEW_READY);  // only the resized one rests
+    }
+    CHECK(e.renders == before + 8 + 4);  // `other` every frame, `h` every second one
+    core.revoke_owner(1);
+    for (uint32_t n = 11; n != 14; ++n) run(core, b, frame_at(n, n));
+    CHECK(e.live_refs.empty() && e.live_previews.empty() && !core.busy());
+}
+
 static void backend_lifetime() {
     // resize: new targets at once, the replaced ones retire through their own fences; destroy waits for the last use
     FakeEngine e;
@@ -475,26 +505,30 @@ static void backend_lifetime() {
     const std::set<uint64_t> old_refs = e.live_refs;
     CHECK(core.resize(h, 100, 80) == KILN_OK && core.resize(h, 128, 96) == KILN_OK);
     run(core, b, frame_at(3, 3));
-    CHECK(e.allocs == 3 && e.sizes.back() == std::make_pair(128u, 96u) && e.releases == 0);  // old ones still in flight
-    CHECK(core.retiring() == 2 && b.targets() == 3);
+    // the recorder rebuilds the 3D scene for a new size: never while the frame recorded at epoch 2 may be in flight
+    CHECK(e.renders == 2 && e.updates == 2 && e.allocs == 2 && std::strcmp(b.last_stage(), "resize_wait") == 0);
     PublishedTarget p;
-    CHECK(core.published(h, &p) == KILN_OK && p.width == 128 && p.height == 96 && p.slot == 0);
+    CHECK(info(core, h).state == KILN_PREVIEW_WAITING && core.published(h, &p) == KILN_ERR_UNAVAILABLE);
     run(core, b, frame_at(4, 4));  // the old slot 0 (epoch 1) and slot 1 (epoch 2) are two frames old now
     CHECK(e.releases == 2 && std::set<uint64_t>(e.released.begin(), e.released.end()) == old_refs && core.retiring() == 0);
+    CHECK(e.renders == 3 && e.allocs == 3 && e.sizes.back() == std::make_pair(128u, 96u) && b.targets() == 1);
+    CHECK(core.published(h, &p) == KILN_OK && p.width == 128 && p.height == 96 && p.slot == 0);
     // pending targets publish nothing: the handle stays WAITING after a resize until a target is really produced
     e.pending = true;
     CHECK(core.resize(h, 32, 32) == KILN_OK);
     run(core, b, frame_at(5, 5));
-    CHECK(info(core, h).state == KILN_PREVIEW_WAITING && core.published(h, &p) == KILN_ERR_UNAVAILABLE && e.renders == 5);
-    e.pending = false;
+    CHECK(e.renders == 3);  // rests: the frame of epoch 4 is in flight
     run(core, b, frame_at(6, 6));
-    CHECK(info(core, h).state == KILN_PREVIEW_READY && info(core, h).frame == 6);
+    CHECK(info(core, h).state == KILN_PREVIEW_WAITING && core.published(h, &p) == KILN_ERR_UNAVAILABLE && e.renders == 4);
+    e.pending = false;
+    run(core, b, frame_at(7, 7));
+    CHECK(info(core, h).state == KILN_PREVIEW_READY && info(core, h).frame == 7);
     // release: the instance is destroyed (and its targets released) only after its last use is two frames old
     const unsigned releases = e.releases;
     CHECK(core.release(h) == KILN_OK && core.busy());
-    run(core, b, frame_at(7, 7));
-    CHECK(e.destroys == 0 && core.busy());
     run(core, b, frame_at(8, 8));
+    CHECK(e.destroys == 0 && core.busy());
+    run(core, b, frame_at(9, 9));
     CHECK(e.destroys == 1 && e.live_previews.empty() && e.live_refs.empty() && e.releases > releases && !core.busy());
     CHECK(b.instances() == 0 && b.targets() == 0);
     // owner revocation frees the instance and the targets the same way
@@ -762,8 +796,10 @@ static void backend_bridge() {
     br.t[before].busy = true;
     CHECK(core.resize(r, 24, 24) == KILN_OK);
     run(core, b, frame_at(42, 42));
-    CHECK(core.published(r, &p) == KILN_OK && p.width == 24 && p.texture != before && core.retiring() == 2);
-    run(core, b, frame_at(43, 43)); run(core, b, frame_at(44, 44));
+    CHECK(core.published(r, &p) == KILN_ERR_UNAVAILABLE && core.retiring() == 2);  // rests for the frame of epoch 41
+    run(core, b, frame_at(43, 43));
+    CHECK(core.published(r, &p) == KILN_OK && p.width == 24 && p.texture != before);
+    run(core, b, frame_at(44, 44));
     CHECK(core.retiring() >= 1 && !br.t[before].released);  // still sampled in flight
     br.t[before].busy = false;
     epoch = 45;
@@ -1668,10 +1704,12 @@ static void glue() {
     CHECK(kui::preview_published(h, &p) && p.slot == 1);
     frame(a, r14, rbp);
     CHECK(game::calls.allocate == 2 && game::calls.render == 3 && game::calls.rendered[2] == game::calls.rendered[0]);
-    // resize: new targets now, the old ones only after two more engine frames
+    // resize: the recorder rebuilds the scene, so the preview rests until its last frame has left the GPU
     CHECK(api->resize(h, 160, 120) == KILN_OK);
     frame(a, r14, rbp);
-    CHECK(game::calls.allocate == 3 && game::calls.release == 0 && kui::preview_published(h, &p) && p.width == 160);
+    CHECK(game::calls.render == 3 && game::calls.scene_sized == 1 && !kui::preview_published(h, &p));
+    frame(a, r14, rbp);
+    CHECK(game::calls.allocate == 3 && kui::preview_published(h, &p) && p.width == 160);
     // the scene follows the new size; without the flag a scene of another size is a fatal error in the game
     CHECK(game::calls.scene_sized == 2 && game::calls.scene_fatal == 0);
     CHECK(game::scene_of(reinterpret_cast<void*>(*game::calls.previews.begin())).width == 160 &&
@@ -2012,6 +2050,7 @@ static void glue() {
         CHECK(api->resize(actor, 40, 60) == KILN_OK && api->set_rotation(actor, 0.75f) == KILN_OK);
         resolve(2);
         frame(a, r14, rbp);
+        frame(a, r14, rbp);
         CHECK(kui::preview_published(actor, &p) && p.width == 40 && p.height == 60);
         // Same client id, same template, same layout and parent, no intervening recording frame.
         storage[8] = KILN_WORLD_CLIENT;
@@ -2220,6 +2259,14 @@ static void glue() {
     CHECK(kui::preview_published(h, &p) && p.width == 64);
     CHECK(host_logs.size() == 1 && host_logs[0].first == KILN_LOG_INFO &&
           host_logs[0].second.find("scene=64x64 scene_resource=0x77 recorder=drawn") != std::string::npos);
+    // a second preview of another size has a scene of its own: neither resizes the other's
+    const unsigned sized = game::calls.scene_sized;
+    KilnHandle wide = 0;
+    CHECK(api->create(10, 96, 32, &wide) == KILN_OK);
+    for (int f = 0; f != 4; ++f) { frame(a, r14, rbp); fakevk::present(); }
+    CHECK(kui::preview_published(wide, &p) && p.width == 96 && kui::preview_published(h, &p) && p.width == 64);
+    CHECK(game::calls.scene_sized == sized + 1 && game::calls.scene_fatal == 0);
+    CHECK(api->release(wide) == KILN_OK && api->info(h, &i) == KILN_OK);
     const uint64_t shown = i.frame;
     frame(a, r14, rbp);  // the next picture flips the index back
     CHECK(api->info(h, &i) == KILN_OK && i.state == KILN_PREVIEW_READY && i.frame > shown);
@@ -2318,6 +2365,7 @@ int main() {
     captured_layouts();
     backend_contract();
     backend_zero_presents();
+    backend_resize_rest();
     backend_lifetime();
     backend_foreign_teardown();
     backend_publication();
