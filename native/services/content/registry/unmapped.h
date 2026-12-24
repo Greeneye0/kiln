@@ -46,8 +46,15 @@ inline void refuse_unmapped_edits(const map::RegMap& rm, const Schema& schema, B
         const auto entry_source = rm.registries.find(e.registry);
         if (rm.side == "server" && ((edit_field && edit_field->side == "client") ||
             (entry_source != rm.registries.end() && entry_source->second.entries.side == "client"))) {
-            Refusal skipped{b->mod, b->source, b->stage, e.n, CLIENT_ONLY_SKIP_REASON, "", e.registry, e.select.id, field_path};
-            refused->push_back(std::move(skipped));
+            const bool is_raw = field_path.empty() && !e.raw.empty();
+            if (is_raw) {
+                for (const auto& op : e.raw)
+                    refused->push_back(Refusal{b->mod, b->source, b->stage, e.n, CLIENT_ONLY_SKIP_REASON, "",
+                                               e.registry, e.select.id, op.path, true});
+            } else {
+                refused->push_back(Refusal{b->mod, b->source, b->stage, e.n, CLIENT_ONLY_SKIP_REASON, "",
+                                           e.registry, e.select.id, field_path, false});
+            }
             continue;
         }
         auto unmapped = [&](const std::string& field) {

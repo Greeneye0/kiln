@@ -45,7 +45,7 @@ const char* decision_name(Decision d);  // "refuse", "guard", "warn", "report"
 
 struct Verdict {
     std::string cls;   // "stackCut", "levelRange", "perkSlots", "durability", "progressionCap", "experienceCurve", "baseLimits", "listShape",
-                       // "creatureLevel", "skillTree", "settingsRange"
+                       // "creatureLevel", "skillTree", "settingsRange", "rawStart"
     Decision decision = Decision::Warn;
     std::string text;  // what it does to saves, in Kiln words, for registry.json and kiln.log (no game names)
     std::string unguarded;  // Guard: the refusal when the protection is not available ("...; this edit was not applied")
@@ -73,8 +73,11 @@ Value before_registry(const FieldOutcome& fo);
 // elements as they are (no schema check; null is none).
 Value of_json(const json& j);
 
+// Registries whose unmapped start-time raw edits receive a save note and startup log line (balance, difficulty, movement, world).
+bool raw_save_registry(const std::string& registry);
+
 // The notes of a composed (or live) result: every field with registry rows whose judge() verdict is not Refuse (a refused edit
-// is no longer in the result's value), in the result's order.
+// is no longer in the result's value), plus written unmapped start-time raw edits in raw_save_registry(), in the result's order.
 std::vector<SaveNote> notes(const Result& r);
 // registry.json "saves": one row per note.
 json notes_json(const std::vector<SaveNote>& notes);

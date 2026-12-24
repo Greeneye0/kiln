@@ -3117,6 +3117,7 @@ Kiln.Registry.RegistryFieldOutcome.Mine.get -> System.Text.Json.Nodes.JsonNode?
 Kiln.Registry.RegistryFieldOutcome.Refused.get -> string?
 *REMOVED*[KILNX031]Kiln.Registry.RegistryFieldOutcome.Registry.get -> string!
 Kiln.Registry.RegistryFieldOutcome.Registry.get -> string!
+Kiln.Registry.RegistryFieldOutcome.SaveNote.get -> string?
 *REMOVED*[KILNX031]Kiln.Registry.RegistryFieldOutcome.Winner.get -> string?
 Kiln.Registry.RegistryFieldOutcome.Winner.get -> string?
 *REMOVED*[KILNX031]Kiln.Registry.RegistryFieldOutcome.Won.get -> bool

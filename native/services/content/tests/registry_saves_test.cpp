@@ -3,6 +3,7 @@
 // with its decision (refuse, guard, warn, report), the fields a save holds nothing of, the value a chain's registry rows start
 // from, and the notes of a result.
 #include <cstdio>
+#include <set>
 #include <string>
 
 #include "../registry/saves.h"
@@ -138,6 +139,46 @@ int main() {
     const json j = sv::notes_json(notes);
     CHECK(j.size() == 2 && j[0]["field"] == "items[game:logs].maxStack" && j[0]["class"] == "stackCut" && j[0]["decision"] == "guard",
           "registry.json rows name the field, class and decision");
+
+    // Start-time raw edits without a mapped field: note for balance, difficulty, movement, world; never for the other six,
+    // never for live/unchanged/pack-only raw edits.
+    {
+        auto raw_outcome = [&](const char* path, const Value& base, const Value& after, Applies applies = Applies::Restart,
+                               WriterKind kind = WriterKind::Registry) {
+            FieldOutcome o;
+            o.base = base, o.result = after, o.raw = path;
+            FieldSpec sp;
+            sp.name = path, sp.applies = applies;
+            o.raw_spec = std::make_shared<const FieldSpec>(std::move(sp));
+            ChainRow row;
+            row.kind = kind, row.mod = "m", row.raw = path, row.after = after;
+            o.chain = {row};
+            return o;
+        };
+        Result rr;
+        for (const char* reg : {"balance", "difficulty", "movement", "world"})
+            rr.fields[{reg, std::string("game:") + reg, "raw:customvalue"}] = raw_outcome("customValue", I(1), I(2));
+        for (const char* reg : {"fog", "mapMarkerLooks", "mapZoom", "intro", "difficultyUi", "difficultyPresets"})
+            rr.fields[{reg, std::string("game:") + reg, "raw:customvalue"}] = raw_outcome("customValue", I(1), I(2));
+        rr.fields[{"balance", "game:balance", "raw:unchanged"}] = raw_outcome("unchanged", I(5), I(5));
+        rr.fields[{"balance", "game:balance", "raw:packonly"}] = raw_outcome("packOnly", I(1), I(2), Applies::Restart, WriterKind::OldPack);
+        rr.fields[{"movement", "game:1_player", "raw:liveonly"}] = raw_outcome("liveOnly", I(1), I(2), Applies::Now);
+        const auto rn = sv::notes(rr);
+        CHECK(rn.size() == 4, "exactly the four start-time raw save registries get notes");
+        std::set<std::string> got_regs;
+        for (const auto& n : rn) {
+            got_regs.insert(n.field.registry);
+            CHECK(n.cls == "rawStart" && n.decision == "warn" && n.field.field == "customValue" &&
+                      n.text.find("back up") != std::string::npos && n.text.find("after the mod is removed") != std::string::npos,
+                  ("rawStart note shape and wording for " + n.field.registry).c_str());
+        }
+        CHECK((got_regs == std::set<std::string>{"balance", "difficulty", "movement", "world"}),
+              "only balance, difficulty, movement and world get rawStart notes");
+        const json rj = sv::notes_json(rn);
+        CHECK(rj.size() == 4 && rj[0]["field"] == "balance[game:balance].customValue" && rj[0]["class"] == "rawStart" &&
+                  rj[0]["decision"] == "warn",
+              "rawStart notes serialize in the same saves JSON form without raw: prefix");
+    }
 
     std::printf("registry-saves-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

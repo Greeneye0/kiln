@@ -125,6 +125,21 @@ enum {
                                             removal, with the stamp; moved since (even back into the same slot):
                                             SLOT_CHANGED, nothing taken. KILN_ERR_UNAVAILABLE (at submit) and UNAVAILABLE
                                             (when it runs) while the move history is off */
+    /* since 1.0 (GitHub #416; KILN_ITEMS_HAS_REPLACE_STACK in KilnItemsStatus2.reserved; an older kiln.items refuses the
+       flag with KILN_ERR_INVALID_ARGUMENT) */
+    KILN_ITEMS_REPLACE_STACK = 0x20000u, /* give `count` x `item` in place of a whole plain stack: needs
+                                            KilnItemsStackReplaceRequest (below). In one transaction the whole stack is
+                                            taken out of `slot` (it must hold old_item, old_count and no item entity),
+                                            then the new item is created, in that slot first and then in empty slots
+                                            (never topping up other stacks), both or neither. `slot` must be one of
+                                            `entity`'s, `pide` 0. SLOT_CHANGED: the slot is not `entity`'s, or holds
+                                            another item or another count; REFUSED: the slot holds gear (an item entity:
+                                            KILN_ITEMS_REPLACE_LINKED replaces one piece of gear). `item` may differ from
+                                            old_item, and `count` from old_count (a smaller stack size spreads over empty
+                                            slots). No link to the old stack (a plain stack has no item entity): the new
+                                            item's items-received row is a plain give's. Not with RECIPE, REPLACE or
+                                            REPLACE_LINKED; ALL_OR_NOTHING and NO_MERGE always hold. Needs no item
+                                            instances */
 };
 
 typedef struct KilnItemsRequest {
@@ -172,6 +187,18 @@ typedef struct KilnItemsReplaceRequest {
 #define KILN_ITEMS_REPLACE_SOCKET_NONE 0u  /* the old item has no gem slot */
 #define KILN_ITEMS_REPLACE_SOCKET_EMPTY 1u /* the old item has an empty gem slot: replace it all the same (the socket goes
                                               with the old item entity; nothing is in it) */
+
+/* Since 1.0 (GitHub #416): a give with KILN_ITEMS_REPLACE_STACK passes this, ex.base.size =
+ * sizeof(KilnItemsStackReplaceRequest) (72). ex.base: `entity` the holder, `slot` the stack replaced (`pide` 0), `item`,
+ * `count` and the gear options the new item; ex.dye / ex.durability with DYE / DURABILITY as any give (ex.reserved 0).
+ * Kiln checks old_item and old_count against the slot when the request runs, and the transaction's own take against them
+ * (docs/kiln/services/items.md "Replacing a stack"). */
+typedef struct KilnItemsStackReplaceRequest {
+    KilnItemsRequestEx ex;
+    KilnItemId old_item;  /* the item `slot` holds now, not 0 */
+    uint32_t old_count;   /* the stack's whole count now, 1..100000: the whole stack is taken */
+    uint32_t reserved[2]; /* 0 */
+} KilnItemsStackReplaceRequest;
 
 /* Since 0.2.0-dev.32.11: a take with KILN_ITEMS_TAKE_CHECKED may pass this, base.size = sizeof(KilnItemsCheckedTakeRequest)
  * (48), to check the item entity is still the one a read saw (a plain KilnItemsRequest checks the gem slot only). */
@@ -517,6 +544,8 @@ typedef struct KilnItemsCheckedMoveRequest {
  * lies in an owned player-storage or Generic player cell without moving stacks); Unequip clears storage-selected
  * items too. Clear: an older runtime that ignores or refuses the flag, or in-place selection unavailable on this build. */
 #define KILN_ITEMS_HAS_EQUIP_IN_PLACE 0x80u
+/* Since 1.0 (GitHub #416): give takes KILN_ITEMS_REPLACE_STACK with a KilnItemsStackReplaceRequest. */
+#define KILN_ITEMS_HAS_REPLACE_STACK 0x100u
 
 /* Move marks (since 0.2.0-dev.32.12). An item entity's move mark is a 64-bit number (never 0 while the move history runs)
  * that kiln.items gives it anew every time it moves: every committed inventory transaction of the game's (a player's

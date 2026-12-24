@@ -211,6 +211,11 @@ public sealed class FakeInventory
 /// of UTF-8, no control character but tab) and the entity at the call, and stores the name at the start of the next step,
 /// when the task completes (the entity checked again: gone or no longer a container is false); "" clears it; at most 1024
 /// different names. Read them with <see cref="ContainerName"/>.</para>
+/// <para><b>Stack replacements</b> (since 1.0): <see cref="global::Kiln.Items.ReplaceStack"/> runs Kiln.Items' own code and
+/// <see cref="global::Kiln.Items.StackReplacesAvailable"/> is true. The fake runs it at the next step with kiln.items' rules:
+/// the slot must be the owner's and still hold the stack as read (<c>SlotChanged</c> otherwise), then the whole stack goes and
+/// the new item comes in one transaction, in that slot first, then in empty slots, never on other stacks, all or nothing
+/// (<c>NoRoom</c> keeps the old stack). It is recorded in <see cref="Calls"/> as a give of the new item.</para>
 /// <para><b>Not modelled</b> (they report offline): water (<c>items.fuel</c>), moves between inventories
 /// (<c>items.move</c>: the v3 functions are not there), reading container names (<c>items.names</c>), transfer hooks, item instances (locations,
 /// save-record fields, <c>Items.Held</c>), equip and unequip, recipe results, upgrades and gem slots at creation; the

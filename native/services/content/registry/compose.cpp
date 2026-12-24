@@ -446,7 +446,7 @@ public:
     }
     std::optional<Value> get(const FieldRef& f) const override {
         if (!exists(f.registry, f.id)) return std::nullopt;
-        if (f.field.find('[') != std::string::npos || f.field.find(']') != std::string::npos) {
+        if (!is_raw_field(f.field) && (f.field.find('[') != std::string::npos || f.field.find(']') != std::string::npos)) {  // a raw path's own
             ElementRef elem;
             std::string err;
             if (!indexed_read_of(f.field, &elem, &err)) return std::nullopt;

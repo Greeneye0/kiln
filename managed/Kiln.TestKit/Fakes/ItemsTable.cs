@@ -25,6 +25,8 @@ internal static unsafe partial class ItemsAbi
     // v7 (the gem wave): sockets on any gear and the re-creation of gear; the kit models none of them (Unavailable)
     public const uint GemSlotAny = 0x400, Replace = 0x800, Dye = 0x1000, Durability = 0x2000;
     public const uint KnownFlags = 0x3FFF;
+    // 1.0 (GitHub #416): a give in place of a whole plain stack (KilnItemsStackReplaceRequest), modelled; status2 says so
+    public const uint ReplaceStack = 0x20000, HasReplaceStack = 0x100;
     public const int ProgramNone = 0, ProgramPending = 1, ProgramActive = 2, ProgramRunning = 3, ProgramBroken = 4;
 
     // KilnItemsResult.status
@@ -45,6 +47,32 @@ internal static unsafe partial class ItemsAbi
         public byte Rarity, Unlock, R1, R2;
         public uint Pide;
         public ulong Slot;
+    }
+
+    /// <summary>KilnItemsStackReplaceRequest (1.0, GitHub #416): the give and its v7 extension (dye, durability: the kit
+    /// models neither), then the item and the whole count of the stack replaced. 72 bytes.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct StackReplaceRequest
+    {
+        public Request Base;
+        public uint Dye;
+        public float Durability;
+        public uint R0, R1;
+        public uint OldItem, OldCount;
+        public uint R2, R3;
+    }
+
+    /// <summary>KilnItemsStatus2 (v3's status): the kit fills only <see cref="Reserved"/>'s bits (moves, names and transfer
+    /// hooks stay off: the v3 functions are not there). 216 bytes.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Status2
+    {
+        public uint Size;
+        public byte Moves, Names, TransferHooks, HooksInstalled;
+        public uint Rules, Handlers, Reporters, Pad;
+        public ulong TransfersSeen, TransfersCanceled, MovesDone;
+        public uint NamesFound, Reserved;
+        public fixed byte Detail[MessageMax];
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -367,8 +395,10 @@ internal static unsafe partial class ItemsTable
         full->FuelRead = &OffFuelRead;
         full->FuelKeep = &Off5;
         full->FuelKeepEnd = &OffHandle;
-        // v3 (moves, names, transfers, status2, the result peek) stays null: Kiln.Items reads a null move function as no v3,
-        // so its move, name and transfer calls throw as they did on the v1 table
+        // v3 (moves, names, transfers, the result peek) stays null: Kiln.Items reads a null move function as no v3, so its
+        // move, name and transfer calls throw as they did on the v1 table. status2 alone is there (1.0, GitHub #416): its
+        // KILN_ITEMS_HAS_REPLACE_STACK says the kit gives stack replacements (Items.StackReplacesAvailable)
+        full->GetStatus2 = &Status2Of;
         full->ReadInstances = &OffReadInstances;
         full->ReadHolder = &OffReadHolder;
         full->GetInstancesStatus = &InstancesOff;
@@ -394,6 +424,17 @@ internal static unsafe partial class ItemsTable
         full->GiveEquip = &GiveEquip;
         _table = t;
         return (nint)t;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Status2Of(void* out_)
+    {
+        var s = (ItemsAbi.Status2*)out_;
+        if (s == null || s->Size < (uint)sizeof(ItemsAbi.Status2)) return FakeTables.InvalidArgument;
+        *s = default;
+        s->Size = (uint)sizeof(ItemsAbi.Status2);
+        if (Fake is not null) s->Reserved = ItemsAbi.HasReplaceStack;
+        return FakeTables.Ok;
     }
 
     // ---- v2 to v7: unavailable ----
@@ -665,7 +706,16 @@ internal static unsafe partial class ItemsTable
             if (request == null || request->Size < (uint)sizeof(ItemsAbi.Request)) return FakeTables.InvalidArgument;
             if (Fake is not { } f) return FakeTables.Unavailable;
             if (!FakeTables.OnTickThread) return FakeTables.WrongThread;
-            return f.Submit(take, owner, *request, (nint)done, (nint)user, ticket);
+            uint oldItem = 0, oldCount = 0;
+            if (!take && (request->Flags & ItemsAbi.ReplaceStack) != 0)
+            {
+                // items.cpp submit: always the whole KilnItemsStackReplaceRequest, its reserved words 0
+                var rq = (ItemsAbi.StackReplaceRequest*)request;
+                if (request->Size < (uint)sizeof(ItemsAbi.StackReplaceRequest) || rq->R0 != 0 || rq->R1 != 0 || rq->R2 != 0 || rq->R3 != 0)
+                    return FakeTables.InvalidArgument;
+                (oldItem, oldCount) = (rq->OldItem, rq->OldCount);
+            }
+            return f.Submit(take, owner, *request, (nint)done, (nint)user, ticket, oldItem, oldCount);
         }
         catch
         {
@@ -918,6 +968,7 @@ internal sealed unsafe partial class ItemsFake
         public required nint User;
         public required nint Done;  // 0 once canceled: the transaction still runs, nobody is told
         public required string? Mod;
+        public uint OldItem, OldCount;  // a stack replacement (ItemsAbi.ReplaceStack): the stack the slot must hold
     }
 
     private static long _tickets;  // per process: tickets never repeat
@@ -1181,13 +1232,15 @@ internal sealed unsafe partial class ItemsFake
 
     // ---- requests ----
 
-    public int Submit(bool take, ulong owner, ItemsAbi.Request request, nint done, nint user, ulong* ticket)
+    public int Submit(bool take, ulong owner, ItemsAbi.Request request, nint done, nint user, ulong* ticket, uint oldItem = 0,
+        uint oldCount = 0)
     {
         // items.cpp submit(), in its order
         if (request.Entity == 0 || request.Item == 0 || request.Count is 0 or > 100000) return FakeTables.InvalidArgument;
         var allowed = take ? ItemsAbi.ExactSlot | ItemsAbi.DryRun
             : ItemsAbi.Level | ItemsAbi.Rarity | ItemsAbi.AllOrNothing | ItemsAbi.Notify | ItemsAbi.NoMerge | ItemsAbi.DryRun | ItemsAbi.Recipe |
-              ItemsAbi.Unlock | ItemsAbi.GemSlot | ItemsAbi.GemSlotAny | ItemsAbi.Replace | ItemsAbi.Dye | ItemsAbi.Durability;
+              ItemsAbi.Unlock | ItemsAbi.GemSlot | ItemsAbi.GemSlotAny | ItemsAbi.Replace | ItemsAbi.Dye | ItemsAbi.Durability |
+              ItemsAbi.ReplaceStack;
         const uint gearOptions = ItemsAbi.Unlock | ItemsAbi.GemSlot | ItemsAbi.GemSlotAny | ItemsAbi.Dye | ItemsAbi.Durability;
         if ((request.Flags & ~allowed) != 0) return FakeTables.InvalidArgument;
         if ((request.Flags & gearOptions) != 0 && (request.Flags & ItemsAbi.Recipe) != 0) return FakeTables.InvalidArgument;
@@ -1195,6 +1248,11 @@ internal sealed unsafe partial class ItemsFake
         if ((request.Flags & ItemsAbi.Unlock) != 0 ? request.Unlock is not (>= 1 and <= 5 or 255) : request.Unlock != 0) return FakeTables.InvalidArgument;
         if ((request.Flags & ItemsAbi.Replace) != 0 &&
             (request.Count != 1 || request.Slot == 0 || request.Pide == 0 || (request.Flags & (ItemsAbi.Recipe | ItemsAbi.NoMerge)) != 0))
+            return FakeTables.InvalidArgument;
+        // a stack replacement (GitHub #416): a slot and the stack in it, no item entity, not with RECIPE or REPLACE
+        if ((request.Flags & ItemsAbi.ReplaceStack) != 0 &&
+            (request.Slot == 0 || request.Pide != 0 || oldItem == 0 || oldCount is 0 or > 100000 ||
+             (request.Flags & (ItemsAbi.Recipe | ItemsAbi.Replace)) != 0))
             return FakeTables.InvalidArgument;
         // upgrades, gem slots (items.pide_options / gems.sockets) and the re-creation of gear are not modelled by the kit
         if ((request.Flags & (gearOptions | ItemsAbi.Replace)) != 0) return FakeTables.Unavailable;
@@ -1207,7 +1265,7 @@ internal sealed unsafe partial class ItemsFake
         var job = new Job
         {
             Take = take, Ticket = (ulong)Interlocked.Increment(ref _tickets), Owner = owner, Step = _harness.CurrentStep, Request = request,
-            Done = done, User = user, Mod = HostAccess.Current?.Info.Id,
+            Done = done, User = user, Mod = HostAccess.Current?.Info.Id, OldItem = oldItem, OldCount = oldCount,
         };
         lock (_lock)
         {
@@ -1304,6 +1362,8 @@ internal sealed unsafe partial class ItemsFake
                 r.Status = ItemsAbi.StatusUnavailable;
                 message = "recipe results (items.recipe) are not modelled by the test kit";
             }
+            else if (!job.Take && (job.Request.Flags & ItemsAbi.ReplaceStack) != 0)
+                (r.Status, r.Done, r.GameError, message) = RunStackReplace(job.Request, job.OldItem, job.OldCount, changes);
             else (r.Status, r.Done, r.GameError, message) = job.Take ? RunTake(job.Request, changes) : RunGive(job.Request, changes);
             var dry = (job.Request.Flags & ItemsAbi.DryRun) != 0;
             lock (_lock)
@@ -1327,7 +1387,9 @@ internal sealed unsafe partial class ItemsFake
 
     private const uint ErrorNoItem = 0x15, ErrorNoSetup = 0x16;
 
-    private (int Status, uint Done, uint GameError, string Message) RunGive(ItemsAbi.Request q, List<ItemsAbi.Change> changes)
+    // freed: a stack replacement's slot (RunStackReplace), taken out in the same transaction: empty for the plan, emptied at
+    // the commit before the new item goes in
+    private (int Status, uint Done, uint GameError, string Message) RunGive(ItemsAbi.Request q, List<ItemsAbi.Change> changes, int freed = -1)
     {
         if (Of(q.Entity) is not { } inv) return (ItemsAbi.NoInventory, 0, ErrorNoSetup, $"entity {q.Entity} has no inventory");
         if (Item(q.Item) is not { } item) return (ItemsAbi.UnknownItem, 0, ErrorNoItem, $"item 0x{q.Item:x8} is not in the game's item registry");
@@ -1341,6 +1403,7 @@ internal sealed unsafe partial class ItemsFake
             // plan on a copy: the slots change only when the transaction commits
             var plan = new List<(int Index, int Amount)>();
             var room = inv.Slots.Select(s => (s.Item, s.Count)).ToArray();
+            if (freed >= 0) room[freed] = (0, 0);
             var left = (int)q.Count;
             var hint = q.Slot != 0 ? inv.IndexOf(q.Slot) : -1;
             if (q.Slot != 0 && hint < 0) return (ItemsAbi.SlotChanged, 0, 0, $"slot {q.Slot:x} is not one of entity {q.Entity}'s");
@@ -1365,6 +1428,15 @@ internal sealed unsafe partial class ItemsFake
             var done = (int)q.Count - left;
             if (done == 0 || (all && left > 0))
                 return (ItemsAbi.NoRoom, 0, 0, $"no room: {(done == 0 ? "nothing" : $"only {done} of {q.Count}")} fit in entity {q.Entity}'s inventory");
+            if (freed >= 0 && !dry)
+            {
+                var old = inv.Slots[freed];
+                old.Item = 0;
+                old.Count = 0;
+                old.Pide = 0;
+                old.Level = 0;
+                old.Rarity = 0;
+            }
             var level = (ushort)(item.Gear ? Clamp((q.Flags & ItemsAbi.Level) != 0 ? (int)q.Level : item.LevelMin, item.LevelMin, item.LevelMax) : 0);
             var rarity = (q.Flags & ItemsAbi.Rarity) != 0 ? q.Rarity : (byte)item.Rarity;
             foreach (var (i, amount) in plan)
@@ -1386,6 +1458,28 @@ internal sealed unsafe partial class ItemsFake
             return left > 0
                 ? (ItemsAbi.Partial, (uint)done, 0u, $"only {done} of {q.Count} fit in entity {q.Entity}'s inventory; the rest was never created")
                 : (ItemsAbi.Done, (uint)done, 0u, "");
+        }
+    }
+
+    // A give in place of a whole plain stack (items.cpp run_give with KILN_ITEMS_REPLACE_STACK): the slot must be one of the
+    // owner's and hold exactly that stack now (gear: Refused), then the whole stack goes and the new item comes in one
+    // transaction, in that slot first, then in empty slots, never on other stacks, all or nothing.
+    private (int Status, uint Done, uint GameError, string Message) RunStackReplace(ItemsAbi.Request q, uint oldItem, uint oldCount,
+        List<ItemsAbi.Change> changes)
+    {
+        if (Of(q.Entity) is not { } inv) return (ItemsAbi.NoInventory, 0, ErrorNoSetup, $"entity {q.Entity} has no inventory");
+        if (Item(q.Item) is null) return (ItemsAbi.UnknownItem, 0, ErrorNoItem, $"item 0x{q.Item:x8} is not in the game's item registry");
+        lock (_lock)
+        {
+            var at = inv.IndexOf(q.Slot);
+            if (at < 0) return (ItemsAbi.SlotChanged, 0, 0, $"the slot (inventory {(uint)q.Slot}) is not one of entity {q.Entity}'s slots");
+            var s = inv.Slots[at];
+            if (s.Count == 0 || s.Item != oldItem || s.Count != oldCount)
+                return (ItemsAbi.SlotChanged, 0, 0, $"the slot holds {s.Count} x 0x{s.Item:x8}, not {oldCount} x 0x{oldItem:x8}");
+            if (s.Pide != 0)
+                return (ItemsAbi.Refused, 0, 0, $"the slot holds gear (item entity {s.Pide}): KILN_ITEMS_REPLACE_LINKED replaces one piece of gear");
+            q.Flags |= ItemsAbi.AllOrNothing | ItemsAbi.NoMerge;  // always both
+            return RunGive(q, changes, at);
         }
     }
 

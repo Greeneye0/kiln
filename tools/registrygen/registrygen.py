@@ -2608,7 +2608,23 @@ def render_doc(model, lock, reg):
                        f"[Names and descriptions](README.md#names-and-descriptions-of-added-entries).")
     out.append(f"- Remove ({e['remove']}): {e.get('removeDoc') or 'yes'}" if e.get("remove") else
                "- Remove: no." + (f" {e['removeDoc']}" if e.get("removeDoc") else ""))
-    out.append(f"- Raw game paths in edits (the Advanced tier): {d.get('raw')}.")
+    raw_at_start = d.get("raw") == "allowed" and isinstance(rows_map, dict) and any(
+        isinstance(r, dict) and r.get("backend") == "boot" for r in rows_map.values()
+    )
+    out.append(
+        f"- Raw game paths in edits (the Advanced tier): {d.get('raw')} "
+        "(written at game start; changes take effect after a restart, from GameStart only)."
+        if raw_at_start
+        else f"- Raw game paths in edits (the Advanced tier): {d.get('raw')}."
+    )
+    if raw_at_start and reg.name in ("balance", "difficulty", "movement", "world"):
+        out += [
+            "",
+            "A start-time raw edit written in this registry that no mapped Kiln field covers is allowed; Kiln records a save "
+            "note in `kiln/state/registry.json` (`saves`, readable from C# via `RegistryFieldOutcome.SaveNote`) and writes "
+            "one startup log line per mod and registry: worlds or characters saved with it can keep what it allowed after the "
+            "mod is removed, so back up saves first.",
+        ]
     retired = lr.get("retired") or {}
     if retired:
         out += ["", "## Retired names", "", "Never used again.", ""]

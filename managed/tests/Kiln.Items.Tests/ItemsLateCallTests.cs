@@ -490,6 +490,7 @@ public sealed unsafe class ItemsLateCallTests : IDisposable
         var replaced = Mod("late-replace", ++owner);
         replaced.Retire();
         Assert.Equal(Nothing, Under(replaced, null, () => Answer(Items.Replace(Player, Blade, Sword))));
+        Assert.Equal(Nothing, Under(replaced, null, () => Answer(Items.ReplaceStack(Player, Plain, Sword))));
     }
 
     [Fact]

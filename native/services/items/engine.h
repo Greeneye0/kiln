@@ -186,6 +186,8 @@ struct Job {
     uint32_t old_stamp = 0;    //   and the stamp its item entity (r.pide) must have; a take with KILN_ITEMS_TAKE_CHECKED
                                //   (KilnItemsCheckedTakeRequest.stamp, checked-take): the same for the item it takes
     uint32_t old_socket = 0;   //   and the gem slot the caller saw on it (KILN_ITEMS_REPLACE_SOCKET_*)
+    uint32_t old_count = 0;    // KILN_ITEMS_REPLACE_STACK (KilnItemsStackReplaceRequest, 1.0, GitHub #416): the whole count
+                               //   of the stack replaced (old_item names its item)
     uint64_t mark = 0;         // a take with KILN_ITEMS_TAKE_UNMOVED (KilnItemsUnmovedTakeRequest.mark, 0.2.0-dev.32.12,
                                //   take-unchanged): the move mark the item entity (r.pide) must still have
 };
@@ -210,6 +212,10 @@ bool run_give_equip(const Access& a, const KilnItemsGiveEquipRequest& r, uint8_t
 // item entity, item, a stamp, the gem slot seen: KILN_ITEMS_REPLACE_SOCKET_NONE or _EMPTY), with no RECIPE or REPLACE and
 // its reserved words 0. submit's check; tested on the host.
 bool replace_linked_request_valid(const KilnItemsRequest* r);
+// KILN_ITEMS_REPLACE_STACK (1.0, GitHub #416): the request is a whole KilnItemsStackReplaceRequest naming the stack replaced
+// (slot, old_item, old_count 1..100000, pide 0), with no RECIPE, REPLACE or REPLACE_LINKED and its reserved words 0.
+// submit's check; tested on the host.
+bool replace_stack_request_valid(const KilnItemsRequest* r);
 // KILN_ITEMS_TAKE_CHECKED (0.2.0-dev.32.11, checked-take): with EXACT_SLOT and a slot; the request is a plain
 // KilnItemsRequest or a whole KilnItemsCheckedTakeRequest (reserved 0; a stamp only with a pide). With
 // KILN_ITEMS_TAKE_UNMOVED (0.2.0-dev.32.12, take-unchanged) a whole KilnItemsUnmovedTakeRequest with a pide and a mark

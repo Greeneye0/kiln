@@ -53,7 +53,7 @@ Groups of fields:
 
 - Add (stage add, id `<your mod id>:<name>`): no. The game has one fog setting: a mod changes its values, it cannot add another.
 - Remove: no. The game's renderer needs its fog setting: it cannot be removed.
-- Raw game paths in edits (the Advanced tier): allowed.
+- Raw game paths in edits (the Advanced tier): allowed (written at game start; changes take effect after a restart, from GameStart only).
 
 ## Edit it from a data pack
 

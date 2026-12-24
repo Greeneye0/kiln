@@ -317,11 +317,17 @@ bool item_state_bits(const Access& a, uint32_t pide, uint16_t* state) {
 // as moves protect them, or ItemState IsEquipped) is refused; the caller's earlier read may be a step old. REPLACE refuses
 // gear with a gem slot here (ItemState HasWeaponGemSlot: a gem in it would be destroyed with its carrier); REPLACE_LINKED
 // reads the gem slot itself in the transaction, right before the take (replace_socket_ok); *gem_flag = HasWeaponGemSlot.
+// An inventory stack's words (ItemStack: item +0, count +4, item entity +8), as the replace checks read them
+struct StackWords {
+    uint32_t item, count, pide;
+};
+StackWords stack_words(const uint8_t* st) { return {rd<uint32_t>(st, 0), rd<uint32_t>(st, 4), rd<uint32_t>(st, 8)}; }
+
 bool replace_source_ok(const Access& a, const KilnItemsRequest& r, uint32_t old_item, bool linked, bool* gem_flag,
                        KilnItemsResult* res) {
     const uint8_t* st = stack_at(a, r.slot);
     if (!st) return fail(res, KILN_ITEMS_SLOT_CHANGED, "inventory %u could not be read", KILN_SLOT_INVENTORY(r.slot)), false;
-    const uint32_t id = rd<uint32_t>(st, 0), cnt = rd<uint32_t>(st, 4), pide = rd<uint32_t>(st, 8);
+    const auto [id, cnt, pide] = stack_words(st);
     if (id != old_item || cnt != 1)
         return fail(res, KILN_ITEMS_SLOT_CHANGED, "the slot holds item 0x%08x, not 0x%08x", id, old_item), false;
     if (pide != r.pide)
@@ -478,6 +484,48 @@ bool replace_take(const Access& a, const KilnItemsRequest& r, uint32_t old_item,
     return true;
 }
 
+// KILN_ITEMS_REPLACE_STACK (1.0, GitHub #416): the slot must hold exactly the stack named, `old_count` of `old_item`, as a
+// plain stack (no item entity: 0, or the game's "no entity" 0xFFFFFFFF); read before the transaction, in this update, so
+// nothing of the game's runs between this read and the take. Another item or count (a player ate from it since the caller
+// read it): SLOT_CHANGED. Gear: REFUSED (KILN_ITEMS_REPLACE_LINKED replaces one piece of gear, checked against its stamp).
+bool stack_source_ok(const Access& a, const KilnItemsRequest& r, uint32_t old_item, uint32_t old_count, KilnItemsResult* res) {
+    const uint8_t* st = stack_at(a, r.slot);
+    if (!st) return fail(res, KILN_ITEMS_SLOT_CHANGED, "inventory %u could not be read", KILN_SLOT_INVENTORY(r.slot)), false;
+    const auto [id, cnt, pide] = stack_words(st);
+    if (id != old_item) return fail(res, KILN_ITEMS_SLOT_CHANGED, "the slot holds item 0x%08x, not 0x%08x", id, old_item), false;
+    if (cnt != old_count) return fail(res, KILN_ITEMS_SLOT_CHANGED, "the slot holds %u, not the %u named", cnt, old_count), false;
+    if (pide != 0 && pide != 0xFFFFFFFFu)
+        return fail(res, KILN_ITEMS_REFUSED, "the slot holds gear (item entity %u): KILN_ITEMS_REPLACE_LINKED replaces one "
+                                             "piece of gear", pide), false;
+    return true;
+}
+
+// The take half of a REPLACE_STACK on the give's transaction: exactly one take (op 1) of the whole stack out of `r.slot`:
+// `old_count` of a plain stack. stack_source_ok read that count in this update, so taking that many there empties it.
+bool stack_take(const KilnItemsRequest& r, uint32_t old_item, uint32_t old_count, uint8_t* tx, KilnItemsResult* res) {
+    Result12 out{};
+    const auto rr = gf::items::inventoryRemoveItems::call(items_owner(), &out, tx, r.entity, old_item, r.slot, old_count);
+    if (!gf_ok(rr)) return fail(res, KILN_ITEMS_UNAVAILABLE, "the game's inventory removal is unavailable"), false;
+    const Ops ops = ops_of(tx);
+    uint32_t takes = 0;
+    bool exact = true;
+    for (uint64_t i = 0; i < ops.n && ops.p; ++i) {
+        const uint8_t* op = ops.p + i * E.op_stride;
+        if (op[E.op_type] != 1) continue;
+        ++takes;
+        const uint32_t pide = rd<uint32_t>(op, E.op_pide);
+        if (rd<uint64_t>(op, 0) != r.slot || rd<uint32_t>(op, E.op_item) != old_item ||
+            rd<uint16_t>(op, E.op_amount) != old_count || (pide != 0 && pide != 0xFFFFFFFFu))
+            exact = false;
+    }
+    res->game_error = out.error;
+    if (out.error) return fail(res, KILN_ITEMS_REFUSED, "the game refused taking the old stack (error 0x%02x)", out.error), false;
+    if (out.value != 0 || takes != 1 || !exact)
+        return fail(res, KILN_ITEMS_SLOT_CHANGED, "the old stack could not be taken from its slot alone (%u take(s))", takes),
+               false;
+    return true;
+}
+
 // A REPLACE_LINKED give's commit (createPide inside it, as any give's) with its declaration set on this thread: cleared
 // however the commit ends (a fault inside it unwinds through the __finally to run_job's handler).
 void commit_replaced(uint8_t* tx, const PideOptions& o, const ReplacedDecl& d) {
@@ -492,10 +540,13 @@ void commit_replaced(uint8_t* tx, const PideOptions& o, const ReplacedDecl& d) {
 void run_give(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res) {
     const KilnItemsRequest& r = job.r;
     // REPLACE re-creates the same item; REPLACE_LINKED (0.2.0-dev.32.11) gives a mod's new item in place of a named one,
-    // checked against Kiln's own stamp of it, and the commit names it in the new item's items-received row
+    // checked against Kiln's own stamp of it, and the commit names it in the new item's items-received row; REPLACE_STACK
+    // (1.0, GitHub #416) gives it in place of a whole plain stack, checked against the item and count named (no link)
     const bool linked = (r.flags & KILN_ITEMS_REPLACE_LINKED) != 0;
-    const bool replace = linked || (r.flags & KILN_ITEMS_REPLACE) != 0;
-    const uint32_t old_item = linked ? job.old_item : r.item;
+    const bool stacked = (r.flags & KILN_ITEMS_REPLACE_STACK) != 0;
+    const bool recreate = (r.flags & KILN_ITEMS_REPLACE) != 0;
+    const bool replace = linked || stacked || recreate;
+    const uint32_t old_item = linked || stacked ? job.old_item : r.item;
     if (linked && !instances_on())
         return fail(res, KILN_ITEMS_UNAVAILABLE, "item instances are off: the replaced item's stamp cannot be checked");
     const auto* setup = static_cast<const uint8_t*>(other(a, A_SETUP, r.entity));
@@ -512,14 +563,17 @@ void run_give(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res
     const bool gear = (rd<uint32_t>(info, E.item_flags) & 2u) != 0;
     if (!storage_accepts(r.entity, r.item, gear, r.slot))
         return fail(res, KILN_ITEMS_FILTERED, "the player storage filter refuses item 0x%08x", r.item);
-    if (replace && !linked && !gear)
+    if (recreate && !gear)
         return fail(res, KILN_ITEMS_REFUSED, "item 0x%08x is no gear (no item entity to re-create)", r.item);
     if (linked && gear && r.count != 1)
         return fail(res, KILN_ITEMS_REFUSED, "one piece of gear replaces one item: count %u, not 1", r.count);
     if (linked && (!r.slot || !r.pide))
         return fail(res, KILN_ITEMS_SLOT_CHANGED, "the replaced item needs its slot and item entity");
+    if (stacked && (!r.slot || r.pide))
+        return fail(res, KILN_ITEMS_SLOT_CHANGED, "the replaced stack needs its slot (and no item entity)");
     bool gem_flag = false;
-    if (replace && !replace_source_ok(a, r, old_item, linked, &gem_flag, res)) return;
+    if ((linked || recreate) && !replace_source_ok(a, r, old_item, linked, &gem_flag, res)) return;
+    if (stacked && !stack_source_ok(a, r, old_item, job.old_count, res)) return;
     // the item named must be the item entity Kiln stamped: a forged, stale or destroyed one's stamp is not its stamp now
     const uint32_t old_stamp = linked ? stamp_for(r.pide, old_item) : 0;
     if (linked && (job.old_stamp == 0 || old_stamp != job.old_stamp))
@@ -542,7 +596,8 @@ void run_give(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res
         return;
     }
     if (t_gf_faulted) return;
-    if (replace && !replace_take(a, r, old_item, tx, res)) {  // nothing of the give runs: roll the take back
+    // nothing of the give runs when the take is not exact: roll the take back
+    if (replace && !(stacked ? stack_take(r, old_item, job.old_count, tx, res) : replace_take(a, r, old_item, tx, res))) {
         if (t_gf_faulted) return;
         gf_tx_rollback(tx);
         gf_tx_free(tx);
@@ -618,7 +673,7 @@ void run_give(const Access& a, const Job& job, uint8_t* tx, KilnItemsResult* res
     if (queued != res->done) {  // the op list and the result disagree: report it, trust the game's count
         std::snprintf(res->message, sizeof res->message, "note: %u queued vs %u reported", queued, res->done);
     }
-    if (commit && replace) stamp_destroyed(r.pide, old_item);  // v7: the old item entity is gone (a tombstone from now on)
+    if (commit && (linked || recreate)) stamp_destroyed(r.pide, old_item);  // v7: the old item entity is gone (a tombstone)
     if (commit && gear) {  // the game created each item entity at commit
         for (uint32_t i = 0; i < res->change_count; ++i) {
             if (const uint8_t* st = stack_at(a, res->changes[i].slot)) res->changes[i].pide = rd<uint32_t>(st, 8);
@@ -1674,7 +1729,17 @@ bool replace_linked_request_valid(const KilnItemsRequest* r) {
     const auto* rr = reinterpret_cast<const KilnItemsReplaceRequest*>(r);
     return r->slot && r->pide && rr->old_item && rr->old_stamp && rr->old_socket <= KILN_ITEMS_REPLACE_SOCKET_EMPTY &&
            !rr->reserved &&
-           !rr->ex.reserved[0] && !rr->ex.reserved[1] && !(r->flags & (KILN_ITEMS_RECIPE | KILN_ITEMS_REPLACE));
+           !rr->ex.reserved[0] && !rr->ex.reserved[1] &&
+           !(r->flags & (KILN_ITEMS_RECIPE | KILN_ITEMS_REPLACE | KILN_ITEMS_REPLACE_STACK));
+}
+
+// KILN_ITEMS_REPLACE_STACK's request (engine.h)
+bool replace_stack_request_valid(const KilnItemsRequest* r) {
+    if (!r || !(r->flags & KILN_ITEMS_REPLACE_STACK) || r->size < sizeof(KilnItemsStackReplaceRequest)) return false;
+    const auto* rs = reinterpret_cast<const KilnItemsStackReplaceRequest*>(r);
+    return r->slot && !r->pide && rs->old_item && rs->old_count >= 1 && rs->old_count <= 100000u && !rs->reserved[0] &&
+           !rs->reserved[1] && !rs->ex.reserved[0] && !rs->ex.reserved[1] &&
+           !(r->flags & (KILN_ITEMS_RECIPE | KILN_ITEMS_REPLACE | KILN_ITEMS_REPLACE_LINKED));
 }
 
 // ---- guarded entry points ----

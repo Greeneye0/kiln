@@ -34,19 +34,18 @@ namespace DocSnippets.docs_modding_inventory_3
     internal static class Stubs
     {
         public static EntityId player => default!;
-        public static EntityId chest => default!;
-        public static ItemId flint => default!;
+        public static ItemId freshMeat => default!;
+        public static ItemId spoiledMeat => default!;
     }
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 137 "docs/kiln/modding/inventory.md"
-if (!Items.Available || !Items.CheckedMovesAvailable) return;    // kiln.items, and checked moves on this Kiln
-var seen = Items.Read(player)!.Slots.First(s => s.Item == flint);   // what the player dragged
-var spot = Items.Read(chest)!.Slots.First(s => s.IsEmpty);          // where they dropped it
-MoveResult r = await Items.MoveChecked(player, seen, chest, 3, spot);   // exactly 3, exactly into that slot
-if (r.Status == ItemsStatus.SlotChanged) { /* the view was old: send the player a fresh one */ }
+#line 135 "docs/kiln/modding/inventory.md"
+if (Items.StackReplacesAvailable && Items.Read(player) is { } inventory)
+    foreach (var s in inventory.Slots)
+        if (s.Item == freshMeat)
+            _ = Items.ReplaceStack(player, s, spoiledMeat, s.Count);   // all of it, if it is still all there
 #line default
         }
     }
@@ -58,13 +57,37 @@ namespace DocSnippets.docs_modding_inventory_4
     internal static class Stubs
     {
         public static EntityId player => default!;
+        public static EntityId chest => default!;
         public static ItemId flint => default!;
     }
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 172 "docs/kiln/modding/inventory.md"
+#line 159 "docs/kiln/modding/inventory.md"
+if (!Items.Available || !Items.CheckedMovesAvailable) return;    // kiln.items, and checked moves on this Kiln
+var seen = Items.Read(player)!.Slots.First(s => s.Item == flint);   // what the player dragged
+var spot = Items.Read(chest)!.Slots.First(s => s.IsEmpty);          // where they dropped it
+MoveResult r = await Items.MoveChecked(player, seen, chest, 3, spot);   // exactly 3, exactly into that slot
+if (r.Status == ItemsStatus.SlotChanged) { /* the view was old: send the player a fresh one */ }
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_inventory_5
+{
+    using static DocSnippets.docs_modding_inventory_5.Stubs;
+    internal static class Stubs
+    {
+        public static EntityId player => default!;
+        public static ItemId flint => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 194 "docs/kiln/modding/inventory.md"
 if (!Items.Available || !Items.MovesWithinAvailable) return;    // kiln.items, and moves within one owner on this Kiln
 var bag = Items.Read(player)!.Slots;
 var dragged = bag.First(s => s.Item == flint);                    // what the player dragged in the mod's grid
@@ -78,11 +101,11 @@ else if (r.Changes.Count == 2) Log.Info("the two stacks swapped");
     }
 }
 
-namespace DocSnippets.docs_modding_inventory_11
+namespace DocSnippets.docs_modding_inventory_12
 {
     public sealed partial class Snippet : Mod
     {
-#line 497 "docs/kiln/modding/inventory.md"
+#line 519 "docs/kiln/modding/inventory.md"
 public sealed class Upgrades { public Dictionary<ItemUid, int> Levels { get; set; } = []; }
 
 void Upgrade(ItemInstanceRef sword)                              // on the server, tick thread
