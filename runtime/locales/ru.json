@@ -2225,7 +2225,8 @@
     "capitals": "Shift",
     "space": "Пробел",
     "delete": "Стереть",
-    "clear": "Очистить"
+    "clear": "Очистить",
+    "done": "Готово"
   },
   "native": {
     "menu": {

@@ -2162,7 +2162,8 @@
     "capitals": "Shift",
     "space": "띄어쓰기",
     "delete": "지우기",
-    "clear": "모두 지우기"
+    "clear": "모두 지우기",
+    "done": "완료"
   },
   "native": {
     "menu": {

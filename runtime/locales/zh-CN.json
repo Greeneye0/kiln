@@ -2162,7 +2162,8 @@
     "capitals": "Shift",
     "space": "空格",
     "delete": "删除",
-    "clear": "清空"
+    "clear": "清空",
+    "done": "完成"
   },
   "native": {
     "menu": {

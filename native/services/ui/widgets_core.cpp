@@ -1234,7 +1234,11 @@ uint32_t KILN_CALL t_info_tip(KilnStr text, uint32_t flags, KilnStr error) {
     const bool err = ws::error_state(flags, error.len);
     float ew = 0, eh = 0;
     if (err && error.len) w::measure(e, KILN_TEXT_STYLE_UI_SECONDARY, error.ptr, error.len, geo::kErrorText, &ew, &eh);
-    ImGui::SetNextWindowPos(ImVec2(last.Min.x, last.Min.y - geo::kTipGap * s - geo::kTipTail * s), ImGuiCond_Always, ImVec2(0, 1));
+    // a long text over a widget near the right edge: moved left so far that it ends on the screen (its tail stays put)
+    const ImGuiViewport* vp = g.CurrentWindow->Viewport;
+    const float whole = std::max(tw, ew + 2 * s) + 2 * geo::kTipPadX * s;
+    const float tip_x = ws::tip_left(last.Min.x, whole, vp->Pos.x, vp->Pos.x + vp->Size.x);
+    ImGui::SetNextWindowPos(ImVec2(tip_x, last.Min.y - geo::kTipGap * s - geo::kTipTail * s), ImGuiCond_Always, ImVec2(0, 1));
     const w::ContainerStyle container(e);  // the tooltip window's style: the tokens', in any look
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(geo::kTipPadX * s, geo::kTipPadY * s));
     ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, e.t.metrics[KILN_UI_METRIC_HAIRLINE] * s);
@@ -1257,7 +1261,7 @@ uint32_t KILN_CALL t_info_tip(KilnStr text, uint32_t flags, KilnStr error) {
         }
         ImGui::Dummy(ImVec2(std::max(tw, ew + 2 * s), hgt));
         ImGuiWindow* tipw = ImGui::GetCurrentWindow();
-        tip_tail(ImGui::GetForegroundDrawList(tipw->Viewport), e, tipw->Pos.x + geo::kTipTailX * s, tipw->Pos.y + tipw->Size.y - 0.5f * s, e.alpha);
+        tip_tail(ImGui::GetForegroundDrawList(tipw->Viewport), e, tipw->Pos.x + (last.Min.x - tip_x) + geo::kTipTailX * s, tipw->Pos.y + tipw->Size.y - 0.5f * s, e.alpha);
         ImGui::EndTooltip();
     }
     ImGui::PopStyleColor(2);
