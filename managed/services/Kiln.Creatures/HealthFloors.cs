@@ -39,6 +39,8 @@ internal static class HealthFloors
     /// <summary>A refilling floor puts the health back once a hit leaves it at half its maximum or less (or at the floor).</summary>
     internal static bool NeedsRefill(int healthAfter, int max, int min) => healthAfter <= min || (max > 0 && healthAfter <= max / 2);
 
+    internal const int TestedMaxHealth = 1_000_000_000;
+
     /// <summary><c>max-health</c>'s value: a number, or <c>xN</c> (N times the creature's own maximum).</summary>
     internal static int MaxHealthTarget(string value, int natural)
     {
@@ -46,11 +48,21 @@ internal static class HealthFloors
         if (value.StartsWith('x') || value.StartsWith('X'))
         {
             var f = double.Parse(value[1..], CultureInfo.InvariantCulture);
-            if (!(f > 0) || natural <= 0) throw new FormatException($"max-health {value}: a factor above 0 of a known maximum ({natural})");
-            return (int)Math.Clamp(Math.Round(natural * f, MidpointRounding.AwayFromZero), 1, 1_000_000_000);
+            if (!double.IsFinite(f) || !(f > 0) || natural <= 0) throw new FormatException($"max-health {value}: a factor above 0 of a known maximum ({natural})");
+            var scaled = Math.Round(natural * f, MidpointRounding.AwayFromZero);
+            if (!double.IsFinite(scaled) || scaled > int.MaxValue)
+                throw new FormatException($"max-health {value}: result exceeds the 32-bit health limit ({int.MaxValue})");
+            var target = scaled < 1 ? 1 : (int)scaled;
+            if (target > TestedMaxHealth)
+                Backend.Current.Log(0, LogLevel.Warn,
+                    $"kiln.creatures: /creature set max-health target {target} exceeds the tested 1,000,000,000 maximum; extreme values may overflow game damage or UI math");
+            return target;
         }
         var n = int.Parse(value, CultureInfo.InvariantCulture);
-        if (n is < 1 or > 1_000_000_000) throw new FormatException($"max-health {n}: 1 to 1,000,000,000");
+        if (n < 1) throw new FormatException($"max-health {n}: must be at least 1");
+        if (n > TestedMaxHealth)
+            Backend.Current.Log(0, LogLevel.Warn,
+                $"kiln.creatures: /creature set max-health target {n} exceeds the tested 1,000,000,000 maximum; extreme values may overflow game damage or UI math");
         return n;
     }
 

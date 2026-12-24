@@ -598,9 +598,12 @@ void a_body_kiln_takes() {
     };
     CHECK(with([](auto& b) { b.radius = 0.05f; }) && with([](auto& b) { b.radius = 8; }));
     CHECK(with([](auto& b) { b.from[1] = -16, b.to[2] = 16; }));
-    for (const float bad : {0.0f, 0.049f, 8.1f, -1.0f, NAN, INFINITY})
+    // Values beyond the tested ±16 m ends and 0.05..8 m radius are allowed (W17).
+    CHECK(with([](auto& b) { b.radius = 0.049f; }) && with([](auto& b) { b.radius = 8.1f; }));
+    CHECK(with([](auto& b) { b.from[1] = 16.1f; }) && with([](auto& b) { b.to[2] = -16.1f; }));
+    for (const float bad : {0.0f, -1.0f, NAN, INFINITY})
         CHECK(!with([bad](auto& b) { b.radius = bad; }));
-    for (const float bad : {16.1f, -16.1f, NAN, INFINITY, -INFINITY})
+    for (const float bad : {NAN, INFINITY, -INFINITY})
         for (int i = 0; i < 3; ++i) CHECK(!with([=](auto& b) { b.from[i] = bad; }) && !with([=](auto& b) { b.to[i] = bad; }));
     CHECK(!with([](auto& b) { b.reserved = 1; }));
 }

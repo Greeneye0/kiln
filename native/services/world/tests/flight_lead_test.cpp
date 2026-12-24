@@ -488,14 +488,44 @@ void no_input_and_bad_numbers() {
 
     check(sound(horse()), "the horse's hint is sound");
     for (int i = 0; i < 12; ++i)
-        for (const float v : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), -1e6f, 1e6f}) {
+        for (const float v : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
             Hint h = horse();
             float all[12];
             std::memcpy(all, &h, sizeof all);
             all[i] = v;
             std::memcpy(&h, all, sizeof h);
-            check(!sound(h), "a hint with a broken number is refused", i);
+            check(!sound(h), "a hint with a non-finite number is refused", i);
         }
+    for (int i = 0; i < 12; ++i) {
+        if (i >= 8 && i <= 10) continue;  // pivot may be negative
+        Hint h = horse();
+        float all[12];
+        std::memcpy(all, &h, sizeof all);
+        all[i] = -1.0f;
+        std::memcpy(&h, all, sizeof h);
+        check(!sound(h), "a negative non-pivot hint field is refused", i);
+    }
+    {
+        Hint zero_view = horse();
+        zero_view.view_for_full_bank = 0;
+        check(!sound(zero_view), "view_for_full_bank <= 0 is refused");
+        Hint huge_pivot = horse();
+        huge_pivot.pivot[0] = 2147483648.0f;
+        check(!sound(huge_pivot), "pivot at fixed-point width 2^31 is refused");
+        // Guesses beyond tested bounds are allowed (U06).
+        Hint wide = horse();
+        wide.bank = 120;
+        wide.nose = 120;
+        wide.turn = 120;
+        wide.most_bank = 200;
+        wide.most_climb = 120;
+        wide.most_dive = 120;
+        wide.view_for_full_bank = 0.05f;
+        wide.answer = 10;
+        wide.pivot[1] = 200;
+        wide.ease = 20;
+        check(sound(wide), "wide finite hints are allowed (U06)");
+    }
     const float stick[2] = {0.05f, 1}, bad[2] = {std::numeric_limits<float>::quiet_NaN(), 0};
     float view[4];
     put(standing(80, 20, 0), view);

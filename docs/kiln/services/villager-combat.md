@@ -131,15 +131,14 @@ Not yet seen in a running game.
 | Option | Default | |
 |---|---|---|
 | `Style` | `SwordAndShield` | the moves he fights with ([Styles](#styles)) |
-| `Level` | null | 1 to 60; null: the escorted player's level for an `Escort`, else 1. His health follows his level (the game's enemy scaling) |
-| `HealthFactor` | 1 | 0.1 to 10, on his maximum health at his level (his private copy of `EnemyScaling.enemyLevelScaling.healthScaleFactor`, [below](#health)) |
-| `DamageFactor` | 1 | 0 to 10, on the damage he deals |
+| `Level` | null | tested 1 to 60 (higher positive values warn once); null: the escorted player's level for an `Escort`, else 1. His health follows his level (the game's enemy scaling) |
+| `HealthFactor` | 1 | tested 0.1 to 10 (other positive finite values warn once), on his maximum health at his level (his private copy of `EnemyScaling.enemyLevelScaling.healthScaleFactor`, [below](#health)) |
+| `DamageFactor` | 1 | tested 0 to 10 (higher finite values warn once), on the damage he deals |
 | `Targetable` | true | enemies may hit him while he fights; false: no hit lands on him and no enemy targets him |
 | `Downed` | `VillagerDownedPolicy.Default` | what a lethal hit does ([villager-bodies.md](villager-bodies.md#downed)): down 20 s at 1 health, then up at a quarter of his health, a civilian walking home |
 | `Range` | null | since 0.2.0-dev.33.3: the game's Ranger or Mage behaviour and the distance he keeps ([Ranged and caster villagers](#ranged-and-caster-villagers)); null: his brain's own (melee) |
 
-A bad distance, radius, factor, level, style or policy throws (`ArgumentOutOfRangeException`, `ArgumentException`); a
-refusal of the game's state is a `VillagerCombatResult` with `Ok` false.
+An impossible distance, radius, factor, level, style or policy (zero/negative where positive is required, non-finite, `Leash < Radius`) throws (`ArgumentOutOfRangeException`, `ArgumentException`); values outside the tested ranges warn once and proceed ([limits](../modding/limits.md#known-to-work-and-above-it)). A refusal of the game's state is a `VillagerCombatResult` with `Ok` false.
 
 ### Styles
 

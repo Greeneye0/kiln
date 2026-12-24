@@ -2645,10 +2645,15 @@ void test_running_take_off() {
     CHECK(body.read_input_world_move().x == 0);  // the held order ended with the attempt
     CHECK(h.emitted.size() == 1);
     CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
-    // A pivot is within 16 m of the feet, as a flight's. A caller from before it sends the shorter command.
-    for (const float pivot : {16.5f, -16.5f, std::nanf("")}) {
+    // Non-finite pivots are refused; finite pivots beyond ±16 m are accepted with a warning (W16).
+    for (const float pivot : {std::nanf(""), std::numeric_limits<float>::infinity()}) {
         command.pivot = pivot;
         CHECK(ground_submit(kOwner, &command, &result) == KILN_ERR_INVALID_ARGUMENT);
+    }
+    for (const float pivot : {16.5f, -16.5f}) {
+        command.pivot = pivot;
+        // No pivot stages installed in this harness: accepted past validation and reported as PivotUnavailable.
+        CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_PIVOT_UNAVAILABLE);
     }
     command.size = offsetof(KilnGroundDriveCommand, pivot);
     CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
@@ -2880,9 +2885,13 @@ void test_ground_pivot_command() {
     command.size = offsetof(KilnGroundDriveCommand, pivot);  // a mod built before there was a pivot
     CHECK((moved() == std::array<double, 2>{0, 0}));
     command.size = sizeof command;
-    for (const float wrong : {std::nanf(""), INFINITY, -100.5f}) {
+    for (const float wrong : {std::nanf(""), INFINITY}) {
         command.pivot = wrong;
         CHECK(ground_submit(kOwner, &command, &result) == KILN_ERR_INVALID_ARGUMENT);
+    }
+    for (const float far_pivot : {-100.5f, 16.5f}) {
+        command.pivot = far_pivot;
+        CHECK(ground_submit(kOwner, &command, &result) == KILN_OK && result == KILN_GROUND_QUEUED);
     }
     command.pivot = 1, command.reserved2 = 1;
     CHECK(ground_submit(kOwner, &command, &result) == KILN_ERR_INVALID_ARGUMENT);
@@ -4210,9 +4219,12 @@ void test_pivot_input() {
     Tilted t;
     uint32_t res = 99;
     const Quat q = turned(0, 0, 10);
-    for (const FlightVector bad : {FlightVector{NAN, 0, 0}, FlightVector{0, INFINITY, 0}, FlightVector{0, 0, 16.01f}, FlightVector{0, -16.01f, 0}})
+    for (const FlightVector bad : {FlightVector{NAN, 0, 0}, FlightVector{0, INFINITY, 0}})
         CHECK(t.h.pivot_order(t.a, q, bad, &res) == KILN_ERR_INVALID_ARGUMENT && res == KILN_FLIGHT_NOT_READY);
     CHECK(t.h.pivot_order(t.a, q, {-16, 16, 16}, &res) == KILN_OK && res == KILN_FLIGHT_ACCEPTED);
+    // Finite pivots beyond ±16 m are accepted with a warning (W16).
+    for (const FlightVector wide : {FlightVector{0, 0, 16.01f}, FlightVector{0, -16.01f, 0}})
+        CHECK(t.h.pivot_order(t.a, q, wide, &res) == KILN_OK && res == KILN_FLIGHT_ACCEPTED);
     // Without its flag the point isn't read.
     CHECK(t.h.pivot_order(t.a, q, {NAN, 0, 0}, &res, {}, sizeof(KilnFlightVelocity), 1) == KILN_OK && res == KILN_FLIGHT_ACCEPTED);
 }

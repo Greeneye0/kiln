@@ -22,7 +22,8 @@ public enum GroundGait
 public readonly record struct GroundDriveCommand(Vector2 Move, Vector2 Look, GroundGait Gait, bool Jump = false)
 {
     /// <summary>The point the body turns about, in metres ahead of its feet (the place of its transform, its middle seen from
-    /// above): negative is behind it, 0 (the default) the feet themselves, as the game turns every body. From -16 to 16, the
+    /// above): negative is behind it, 0 (the default) the feet themselves, as the game turns every body. Tested within -16 to 16 m
+    /// (values beyond warn once and still run), the
     /// Z of <c>FlightVelocity.Pivot</c>. A horse that turns on the spot about its hind legs has its pivot at about -0.8.</summary>
     /// <remarks>Kiln moves the body with each part of the turn so that this point stays where it is. A wall stops that move
     /// like any other. It doesn't count as walking, neither for the body's animations nor for the other players. The metres
@@ -57,8 +58,7 @@ public static unsafe partial class CreatureControl
     /// Game locomotion can first consume the new input in the following step. A late call (code of the mod after it
     /// unloaded: from a thread, a timer or an await) queues nothing and answers <see cref="GroundDriveResult.NoAuthority"/>
     /// (since 1.0).</remarks>
-    /// <exception cref="ArgumentException">A direction is non-finite, the gait is invalid, or the pivot isn't between -16
-    /// and 16 metres.</exception>
+    /// <exception cref="ArgumentException">A direction or the pivot is non-finite, or the gait is invalid.</exception>
     /// <exception cref="InvalidOperationException">Not on the server tick thread.</exception>
     [TickThreadOnly]
     [RequiresCapability(Caps.Ground)]
@@ -68,12 +68,16 @@ public static unsafe partial class CreatureControl
         if (!float.IsFinite(command.Move.X) || !float.IsFinite(command.Move.Y) ||
             !float.IsFinite(command.Look.X) || !float.IsFinite(command.Look.Y) || !Enum.IsDefined(command.Gait))
             throw new ArgumentException("ground direction must be finite and the gait must be defined", nameof(command));
-        if (!(MathF.Abs(command.Pivot) <= 16))
-            throw new ArgumentException("the pivot of a ground command must be within 16 m of the creature's feet", nameof(command));
+        if (!float.IsFinite(command.Pivot))
+            throw new ArgumentException("the pivot of a ground command must be finite", nameof(command));
         // a late call (code of the mod after it unloaded: its thread, a timer, an await) drives nothing, before the tick check
         if (!ModContext.TryCallerOrRetired("CreatureControl.DriveGround", out var mod)) return GroundDriveResult.NoAuthority;
         Services.RequireTickThread("CreatureControl.DriveGround");
         if (ModContext.LateCall("CreatureControl.DriveGround", mod)) return GroundDriveResult.NoAuthority;  // the unloading instance's own call
+        if (MathF.Abs(command.Pivot) > 16f)
+            SoftLimits.WarnOnce("CreatureControl.DriveGround.Pivot",
+                () => $"CreatureControl.DriveGround: pivot {command.Pivot:G} m is outside the tested -16..16 m range; a far pivot can sweep the body rapidly across the world or into geometry",
+                mod);
 
         var table = CreatureControlNative.T;
         if (table == null || table->Header.Size < (uint)sizeof(CreatureControlNative.GroundTable))

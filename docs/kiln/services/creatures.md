@@ -97,7 +97,7 @@ Since 0.2.0-dev.32.16, `Faction` keeps its public Kiln numbers, but reads and wr
 
 | Member | Component (field) | Notes (lab, svn 1285601, player-free) |
 |---|---|---|
-| `Level` | `Level.dataStorage[0]` (clamped 1..`Level_Max`) + `DynamicEnemyScaling.nextUpdateTime = 0` | the game's `enemy_scaling` re-scales health (and damage) within a step: 119 → 417 at 10 (`NetworkLevel` follows), 1031 at 20, back to 119 on revert |
+| `Level` | `Level.dataStorage[0]` (clamped 1..`Level_Max`) + `DynamicEnemyScaling.nextUpdateTime = 0` | the game's `enemy_scaling` re-scales health (and damage) within a step: 119 → 417 at 10 (`NetworkLevel` follows), 1031 at 20, back to 119 on revert; values above `Level_Max` keep the game's clamp and warn once (raise `creatures.levelMax` in the registry to go higher) |
 | `Faction` | `Faction.faction` (keen::FactionType) | PlayerAlly (11) = fights on the players' side |
 | `Scale` | `ScaleComponent.uniformScale` + `CurrentTransform.scale` | both read back; how a client draws it: client checklist |
 | `XpFactor` | `ExperienceSource.xpMod` | |
@@ -110,7 +110,9 @@ Since 0.2.0-dev.32.16, `Faction` keeps its public Kiln numbers, but reads and wr
 | `Home` / `Command.MoveTo` | `DynamicEnemy01BehaviorState.homeZonePosition` | roaming and return-home use it |
 
 The C table has the same as `set(owner, entity, KILN_CF_*, index, value)` / `get` / `reset`; owner 0 writes without a
-layer (nobody reverts it).
+layer (nobody reverts it). Values outside the tested ranges for scale, speed, damage, XP and resistance warn once and
+write as asked ([limits](../modding/limits.md#known-to-work-and-above-it)); queued creature and NPC commands past 256
+warn once and grow, while fixed worker-to-tick AI/rule queues log once with the dropped count if saturated.
 
 **Maximum health** is Kiln.Combat's (since 0.2.0-dev.32.11): `Combat.RaiseMaxHealth(creature.Entity, atLeast)` raises it
 through the game's own max-health modifier (vanilla players see it), never lowers a stronger creature, keeps the current
@@ -579,7 +581,7 @@ creature.
 | `/creature set <entity> <field> <value>` | `level`, `faction`, `scale`, `xp`, `speed`, `damage`, `home`, `loot-labels`, `loot-slots`, `loot-off`, `feature-on`, `feature-off`, `arsenal`, `resist:<kind>`; since 0.2.0-dev.32.37 `health <n>`, `max-health <n>` or `x<N>` (`off` releases), `min-health <n>` [`refill`] (`off`), `invulnerable on|off` ([Health from commands](#health-from-commands-since-020-dev3237)) |
 | `/creature ai <entity> <path> [value]` | reads / sets a private AI setting |
 | `/creature reset <entity>` | drops what /creature changed |
-| `/creature spawn <template> [count] [player]` / `<template> [count] <x y z>` | spawns 1 or `count` (1..100) creatures from a variant id, template name, display name, or GUID near you, `<player>` (name, prefix, SteamID64, `#entityId`, or `@s`), or at `x y z`, spreading groups around the anchor (tag `admin`: `Spawn.CleanupTracked("admin")` removes them) |
+| `/creature spawn <template> [count] [player]` / `<template> [count] <x y z>` | spawns 1 or `count` creatures (tested up to 100; higher counts warn and spawn as asked) from a variant id, template name, display name, or GUID near you, `<player>` (name, prefix, SteamID64, `#entityId`, or `@s`), or at `x y z`, spreading groups around the anchor (tag `admin`: `Spawn.CleanupTracked("admin")` removes them) |
 | `/creature variants`, `/creature catalog <filter>` | variants and rules; catalog search |
 | `/creature cmd <entity> attack|guard|stopguard|stay|heal|moveto [...]` | commands; `guard [target] [eventonly] [nocatchup] [nodefend]` |
 | `/creature watch <entity> [seconds]` | logs its AI state, position, guard distance, path walker state and Kiln guard order every ~0.4 s (`Kiln.Creatures: watch ...`; 0 stops) |
@@ -603,7 +605,7 @@ creature.
   and Kiln's share follows its level; `max-health off` releases it, and the creature's maximum is its own again (the
   template's value, the current health keeping its share). A `max-health` below the creature's own changes nothing (the
   reply says so). Session only (the game does not save health).
-- **`min-health <n>`** lets hits land with their numbers and reactions. Kiln lowers the damage to leave at least `n`
+- **`min-health <n>`** lets hits land with their numbers and reactions (1 to `int.MaxValue`; above 1,000,000,000 warns once). Kiln lowers the damage to leave at least `n`
   health. Hits released together share the health above the floor. For instance, a 99 HP creature with a floor of 1
   reserves 60 and then 38 for two hits of 60 and 260 in the same step. Later handlers can reduce or cancel a hit,
   freeing the unused points for the next hit in the batch. The game chooses the order in which hits land. With
@@ -662,7 +664,7 @@ summon (`_Summon_`), deprecated or work in progress, with a word that starts wit
 (`Elite_Melee`, `EliteArmored01`; not `FireElite`: a miss leaves a creature stunnable, a wrong match would make an ordinary one immune).
 33 of the 705 shipped templates match (nine are `Base_` ones). A prop or an item named `EliteGuardRoom` is no creature template and never
 matches. A mod puts the list right with `CreatureRanks.AddElite(pattern)` and `CreatureRanks.AddNotElite(pattern)` (a template name, `*` for
-any run of characters, any case; `AddNotElite` wins over `AddElite`, both win over the rule). Each returns a handle that removes the entry, and
+any run of characters, any case; patterns over 200 characters warn once; `AddNotElite` wins over `AddElite`, both win over the rule). Each returns a handle that removes the entry, and
 a mod's entries go when it unloads. A status block's `"stunImmune": "elite"` asks this.
 
 Since 0.2.0-dev.33.23 `CreatureRanks.Of(entity)` reads a creature's rank in one word: `CreatureRank.Boss` (its template has the

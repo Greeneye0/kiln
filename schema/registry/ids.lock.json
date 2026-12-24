@@ -37455,8 +37455,8 @@
           "ops": "number",
           "readOnly": false,
           "joinedClient": "serverOnly",
-          "min": 0.1,
-          "max": 4,
+          "min": 1.401298464324817e-45,
+          "max": 3.4028234663852886e+38,
           "unit": "multiplier",
           "default": 1
         },
@@ -37466,8 +37466,8 @@
           "ops": "number",
           "readOnly": false,
           "joinedClient": "serverOnly",
-          "min": 0.1,
-          "max": 60,
+          "min": 1.401298464324817e-45,
+          "max": 3.4028234663852886e+38,
           "unit": "m/s\u00b2"
         },
         "turnRate": {
@@ -37476,8 +37476,8 @@
           "ops": "number",
           "readOnly": false,
           "joinedClient": "serverOnly",
-          "min": 5,
-          "max": 720,
+          "min": 1.401298464324817e-45,
+          "max": 3.4028234663852886e+38,
           "unit": "degrees/s"
         }
       },

@@ -61,8 +61,8 @@ public sealed partial class Villager
     /// or changing it arms it again. The reason comes from one ground ray after the failed walks, not a path query.</para>
     /// <para>Server side (a dedicated server, or a game that hosts its world). A joined player's game, with or without
     /// Kiln, sees the villager as the server moves it.</para></summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="hold"/> is zero, negative (other than
-    /// <see cref="Timeout.InfiniteTimeSpan"/>) or longer than a day; the spot is not finite.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="hold"/> is zero or negative (other than
+    /// <see cref="Timeout.InfiniteTimeSpan"/>); the spot is not finite.</exception>
     /// <exception cref="KilnUnavailableException"><c>villagers.hold</c> is off: kiln.routines is missing or older, or its
     /// <c>routines.decisions</c> is off on this game build.</exception>
     /// <remarks>A name of its own, not a GoTo overload: a method group of mod API 0.2.0-dev.26 takes no new overload.</remarks>
@@ -380,8 +380,8 @@ internal sealed partial class VillagerHolds
     public void Start(Villager v, WorldPosition target, TimeSpan hold, bool keepHome = true)
     {
         Game.AssertTickThread();
-        if (hold != Timeout.InfiniteTimeSpan && (hold <= TimeSpan.Zero || hold > MaxHold))
-            throw new ArgumentOutOfRangeException(nameof(hold), hold, "a hold is more than zero and at most a day long, or Timeout.InfiniteTimeSpan");
+        if (hold != Timeout.InfiniteTimeSpan && hold <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(hold), hold, "a hold must be greater than zero or Timeout.InfiniteTimeSpan");
         if (!double.IsFinite(target.X) || !double.IsFinite(target.Y) || !double.IsFinite(target.Z))
             throw new ArgumentOutOfRangeException(nameof(target), target, "the target is not a finite position");
         if (!Available()) throw ServiceCaps.Unavailable(Villagers.HoldCapability, "kiln.routines cannot hold villagers on this build");
@@ -395,10 +395,17 @@ internal sealed partial class VillagerHolds
         End(v.Entity);
         var now = Clock();
         var mod = CurrentMod();
+        if (hold != Timeout.InfiniteTimeSpan && hold > MaxHold)
+            SoftLimits.WarnOnce("VillagerHolds.Duration",
+                () => $"Villager.HoldAt: hold duration {hold} exceeds the tested 1 day maximum; long holds stay active until released, interrupted, or the world stops",
+                mod, scope: this, sink: Warn);
+        var untilMs = hold == Timeout.InfiniteTimeSpan || hold.TotalMilliseconds >= long.MaxValue - now
+            ? long.MaxValue
+            : now + (long)hold.TotalMilliseconds;
         var at = PositionOf(v.Entity);
         var spot = new Spot
         {
-            V = v, At = target, UntilMs = hold == Timeout.InfiniteTimeSpan ? long.MaxValue : now + (long)hold.TotalMilliseconds,
+            V = v, At = target, UntilMs = untilMs,
             NextMs = again?.NextMs ?? now + PumpMs, ResendAtMs = again?.ResendAtMs ?? now + ResendMs, Mod = mod,
             Last = again?.Last ?? at, LastMs = again?.LastMs ?? now,
             Teleports = again is null ? TeleportsOf(v.Entity) : again.Teleports,

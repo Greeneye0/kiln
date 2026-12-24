@@ -214,7 +214,9 @@ void nonsense_is_refused() {
     bad.at[1] = NAN;
     check(!book.glide(kRider, kHorse, bad, 1, 0), "NaN");
     bad = at(2e6);
-    check(!book.glide(kRider, kHorse, bad, 1, 0), "too far");
+    check(book.glide(kRider, kHorse, bad, 1, 0), "far finite offset below 2^31 is allowed (W12)");
+    bad = at(2147483648.0);
+    check(!book.glide(kRider, kHorse, bad, 1, 0), "fixed-point world width 2^31 is still refused");
     bad = at(0);
     bad.turn[3] = 0;
     check(!book.glide(kRider, kHorse, bad, 1, 0), "no orientation");

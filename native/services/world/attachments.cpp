@@ -156,6 +156,8 @@ public:
         }
     }
 
+    void warn(const char* message) override { KW_W("%s", message); }
+
     bool body_scale(Key key, float* scale) override {
         uint32_t size = 0;
         if (body_scale_at < 0 || key.world != world()) return false;

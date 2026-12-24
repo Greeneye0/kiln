@@ -29,40 +29,40 @@ public readonly record struct FlightLead
     /// <summary>No lead: the mount is drawn as the server sends it.</summary>
     public static FlightLead Off => default;
 
-    /// <summary>The most it banks ahead, in degrees, 0 to 90. Default 15. 0: the bank isn't led.</summary>
+    /// <summary>The most it banks ahead, in degrees (0 or more; tested up to 90). Default 15. 0: the bank isn't led.</summary>
     public float Bank { get; init; } = 15;
 
-    /// <summary>The most the nose goes ahead, up or down, in degrees, 0 to 90. Default 8. 0: the nose isn't led.</summary>
+    /// <summary>The most the nose goes ahead, up or down, in degrees (0 or more; tested up to 90). Default 8. 0: the nose isn't led.</summary>
     public float Nose { get; init; } = 8;
 
-    /// <summary>The most it turns to the side ahead, in degrees, 0 to 90. Default 0, and best left there: in some of its states the
+    /// <summary>The most it turns to the side ahead, in degrees (0 or more; tested up to 90). Default 0, and best left there: in some of its states the
     /// game's own camera goes after the way the rider faces, and the rider's view steers. A turn shown early can then steer the
     /// flight. With a camera of the mod's own that doesn't happen.</summary>
     public float Turn { get; init; }
 
-    /// <summary>The flight's greatest bank, in degrees, 0 to 180: what a held left or right ends in. Default 45. The lead never leans
+    /// <summary>The flight's greatest bank, in degrees (0 or more; tested up to 180): what a held left or right ends in. Default 45. The lead never leans
     /// the mount past it.</summary>
     public float MostBank { get; init; } = 45;
 
-    /// <summary>The flight's steepest climb, in degrees of the nose, 0 to 90. Default 30.</summary>
+    /// <summary>The flight's steepest climb, in degrees of the nose (0 or more; tested up to 90). Default 30.</summary>
     public float MostClimb { get; init; } = 30;
 
-    /// <summary>The flight's steepest dive, in degrees of the nose, 0 to 90. Default 40.</summary>
+    /// <summary>The flight's steepest dive, in degrees of the nose (0 or more; tested up to 90). Default 40.</summary>
     public float MostDive { get; init; } = 40;
 
-    /// <summary>How far beside its heading the rider has to look for all of <see cref="MostBank"/>, in degrees, 0.1 to 180, for a flight
+    /// <summary>How far beside its heading the rider has to look for all of <see cref="MostBank"/>, in degrees (above 0; tested 0.1 to 180), for a flight
     /// that follows the view. Default 35. With 180 the view hardly banks it.</summary>
     public float ViewForFullBank { get; init; } = 35;
 
-    /// <summary>How long the mod's flight takes to lean once the server has the input, up to 5 seconds. Default 0.6 s. The ping isn't
+    /// <summary>How long the mod's flight takes to lean once the server has the input (0 or more; tested up to 5 seconds). Default 0.6 s. The ping isn't
     /// in here: Kiln measures it.</summary>
     public TimeSpan Answer { get; init; } = TimeSpan.FromSeconds(0.6);
 
-    /// <summary>The point of the body the lean turns about: metres from its feet, X to its right, Y up, Z ahead, each within 100.
+    /// <summary>The point of the body the lean turns about: metres from its feet, X to its right, Y up, Z ahead (tested within ±100 m).
     /// Use the <see cref="FlightVelocity.Pivot"/> of the flight. Default: the feet.</summary>
     public Vector3 Pivot { get; init; }
 
-    /// <summary>How long it takes to come and go when it is set, changed or held back, up to 10 seconds. Default 0.3 s; less than 0.1 s counts as
+    /// <summary>How long it takes to come and go when it is set, changed or held back (0 or more; tested 0.1 to 10 seconds). Default 0.3 s; less than 0.1 s counts as
     /// 0.1 s, so that it never jumps.</summary>
     public TimeSpan Ease { get; init; } = TimeSpan.FromSeconds(0.3);
 
@@ -75,12 +75,53 @@ public readonly record struct FlightLead
     [AnyThread]
     public static FlightLeadReading Drawn => RiderViews.ReadLead();
 
-    internal bool Sound =>
-        In(Bank, 0, 90) && In(Nose, 0, 90) && In(Turn, 0, 90) && In(MostBank, 0, 180) && In(MostClimb, 0, 90) && In(MostDive, 0, 90) &&
-        In(ViewForFullBank, 0.1f, 180) && In((float)Answer.TotalSeconds, 0, 5) && In(Pivot.X, -100, 100) && In(Pivot.Y, -100, 100) &&
-        In(Pivot.Z, -100, 100) && In((float)Ease.TotalSeconds, 0, 10);
+    internal const float MaxPivotMetres = 2_147_483_648f;
+    internal const float MaxWireSeconds = 9e11f;
 
-    private static bool In(float value, float least, float most) => value >= least && value <= most;  // false for no number
+    internal bool Sound =>
+        NonNeg(Bank) && NonNeg(Nose) && NonNeg(Turn) && NonNeg(MostBank) && NonNeg(MostClimb) && NonNeg(MostDive) &&
+        Positive(ViewForFullBank) && NonNegSeconds(Answer) && ValidPivot(Pivot.X) && ValidPivot(Pivot.Y) &&
+        ValidPivot(Pivot.Z) && NonNegSeconds(Ease);
+
+    internal void WarnSoftLimits(ModContext? mod)
+    {
+        if (IsOff) return;
+        var lead = this;
+        if (lead.Bank > 90f || lead.Nose > 90f || lead.Turn > 90f)
+            SoftLimits.WarnOnce("FlightLead.Angles",
+                () => $"RideSeats.SetFlightLead: Bank={lead.Bank:G}, Nose={lead.Nose:G}, Turn={lead.Turn:G} deg exceeds the tested 0..90 deg range; extreme visual lead angles can desynchronize the drawn mount from the server flight",
+                mod);
+        if (lead.MostBank > 180f || lead.MostClimb > 90f || lead.MostDive > 90f)
+            SoftLimits.WarnOnce("FlightLead.Limits",
+                () => $"RideSeats.SetFlightLead: MostBank={lead.MostBank:G}, MostClimb={lead.MostClimb:G}, MostDive={lead.MostDive:G} deg exceeds the tested bounds (180/90/90 deg); lead clamps may wrap or distort the drawn attitude",
+                mod);
+        if (lead.ViewForFullBank is < 0.1f or > 180f)
+            SoftLimits.WarnOnce("FlightLead.ViewForFullBank",
+                () => $"RideSeats.SetFlightLead: ViewForFullBank={lead.ViewForFullBank:G} deg is outside the tested 0.1..180 deg range; very small values snap bank immediately and values above 180 deg barely respond to view angle",
+                mod);
+        if (lead.Answer > TimeSpan.FromSeconds(5))
+            SoftLimits.WarnOnce("FlightLead.Answer",
+                () => $"RideSeats.SetFlightLead: Answer={lead.Answer.TotalSeconds:G} s exceeds the tested 0..5 s range; long answer times make the lead lag behind steering changes",
+                mod);
+        if (MathF.Abs(lead.Pivot.X) > 100f || MathF.Abs(lead.Pivot.Y) > 100f || MathF.Abs(lead.Pivot.Z) > 100f)
+            SoftLimits.WarnOnce("FlightLead.Pivot",
+                () => $"RideSeats.SetFlightLead: Pivot=({lead.Pivot.X:G}, {lead.Pivot.Y:G}, {lead.Pivot.Z:G}) m exceeds the tested ±100 m range; a far visual pivot swings the drawn mount far from its collision position",
+                mod);
+        if (lead.Ease < TimeSpan.FromSeconds(0.1))
+            SoftLimits.WarnOnce("FlightLead.EaseLow",
+                () => $"RideSeats.SetFlightLead: Ease={lead.Ease.TotalSeconds:G} s is below 0.1 s and counts as 0.1 s so the mount never jumps",
+                mod);
+        else if (lead.Ease > TimeSpan.FromSeconds(10))
+            SoftLimits.WarnOnce("FlightLead.EaseHigh",
+                () => $"RideSeats.SetFlightLead: Ease={lead.Ease.TotalSeconds:G} s exceeds the tested 0.1..10 s range; changes to the lead will blend very slowly",
+                mod);
+    }
+
+    private static bool NonNeg(float value) => float.IsFinite(value) && value >= 0f;
+    private static bool Positive(float value) => float.IsFinite(value) && value > 0f;
+    private static bool ValidPivot(float value) => float.IsFinite(value) && MathF.Abs(value) < MaxPivotMetres;
+    private static bool NonNegSeconds(TimeSpan value) =>
+        value >= TimeSpan.Zero && float.IsFinite((float)value.TotalSeconds) && value.TotalSeconds <= MaxWireSeconds;
 }
 
 /// <summary>Whether a <see cref="FlightLead"/> shows on this screen, and if not, why. Since 0.2.0-dev.33.28.</summary>
@@ -149,8 +190,8 @@ internal readonly record struct RiderLead(EntityId Rider, EntityId Body, RiderLe
         ViewForFullBank = r.Single(), Answer = Seconds(r.Single()), Pivot = new(r.Single(), r.Single(), r.Single()), Ease = Seconds(r.Single()),
     });
 
-    // From another machine: no number and none too large may throw. -1 is refused by Sound.
-    private static TimeSpan Seconds(float s) => TimeSpan.FromSeconds(s is >= 0 and <= 60 ? s : -1);
+    // From another machine: non-finite, negative, or values too large for TimeSpan become -1, which Sound refuses.
+    private static TimeSpan Seconds(float s) => TimeSpan.FromSeconds(float.IsFinite(s) && s >= 0f && s <= FlightLead.MaxWireSeconds ? s : -1);
 
     internal bool Sound => !Rider.IsNone && !Body.IsNone && Word <= RiderLeadWord.Leads && (Word != RiderLeadWord.Leads || Lead.Sound);
 }

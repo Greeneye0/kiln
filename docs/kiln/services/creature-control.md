@@ -179,7 +179,7 @@ if (CreatureControl.DriveGround(authority, command) == GroundDriveResult.JumpUna
 ### Turn about the hind legs (since 0.2.0-dev.33.28)
 
 The game turns every body about its feet, the point `CurrentTransform` names. `Pivot` names another point: metres ahead of
-them, negative behind, within 16 m. That is the Z of `FlightVelocity.Pivot`. A horse that turns on the spot stands on its hind legs and brings the front around:
+them, negative behind (tested within ±16 m; further finite offsets warn once, [limits](../modding/limits.md#known-to-work-and-above-it)). That is the Z of `FlightVelocity.Pivot`. A horse that turns on the spot stands on its hind legs and brings the front around:
 
 ```csharp
 using System.Numerics;
@@ -529,14 +529,16 @@ run speed and native flight acceleration. They sample the registry when a new fl
 }
 ```
 
-| Field | Range and default | Mode |
+| Field | Tested range and default | Mode |
 |---|---|---|
 | `accelerationMultiplier` | 0.1–4, default 1. Scales acceleration within 0.5–60 m/s². | Hover and momentum |
 | `deceleration` | 0.1–60 m/s², default 4 | Momentum |
 | `turnRate` | 5–720 degrees/s, default 90 | Momentum |
 
-A flight that takes its limits from the registry is held to 60 m/s horizontal speed, 4 m/s vertical speed and 24 m of
-ascent clearance. A caller's own `FlightProfile` and `FlightMomentum` take any finite value above zero, and
+Any positive finite number is accepted in `kiln:movementProfiles`; values outside the tested ranges warn once, as do
+`WaitActive` outside 0.01–10 s, `FlightBody` outside ±16 m or radius 0.05–8 m, and `Pivot` beyond ±16 m
+([limits](../modding/limits.md#known-to-work-and-above-it)). A flight that takes its limits from the registry is held to 60 m/s horizontal speed, 4 m/s vertical speed and 24 m of
+ascent clearance (warning once when a creature's speed or scaled acceleration hits the fallback clamp). A caller's own `FlightProfile` and `FlightMomentum` take any finite value above zero, and
 `CeilingMetres` also `float.PositiveInfinity` for none (since 0.2.0-dev.33.28). Normal pack precedence applies.
 A later absolute edit wins and an invalid field edit is refused with its entry and field. If the edited pack cannot be
 parsed, the pack loader keeps its last readable version. Removing an override exposes the next valid layer for future

@@ -19,8 +19,8 @@ public sealed partial class Villager
 {
     internal const string BedPath = "ActiveNpcState.searchTargetSetup.bedRadius", WorkPath = "ActiveNpcState.searchTargetSetup.targetRadius";
 
-    /// <summary>The most metres <see cref="SetRanges"/> takes: farther than the game's path grid reaches around a player
-    /// gets nothing.</summary>
+    /// <summary>The upper bound of the tested range for <see cref="SetRanges"/>: values past 256 m warn once and are still applied,
+    /// though the game's path grid around a player may not reach farther.</summary>
     public const double MaxRange = 256;
 
     /// <summary>Its bed and work radius now, as it reads them (its template's, with the layers on its private copy:
@@ -41,7 +41,7 @@ public sealed partial class Villager
         }
     }
 
-    /// <summary>Sets its bed radius and/or work radius (metres, 1 to <see cref="MaxRange"/>; null keeps that one) over
+    /// <summary>Sets its bed radius and/or work radius (metres, finite and above 0; tested 1 to <see cref="MaxRange"/>; null keeps that one) over
     /// its template's (the vanilla villagers have 50 m and 8 m). Only this villager changes: it is the calling mod's layer
     /// on its private copy of the template's ActiveNpcState (kiln.creatures), which the engine reads for this entity
     /// alone. The game reads it at once: the bed upkeep keeps a bed within the new radius of home,
@@ -53,7 +53,7 @@ public sealed partial class Villager
     /// Stay or a HoldAt has widened the villager's leash, Kiln's wider bed radius stays the one read (it is at least
     /// <see cref="MaxRange"/>), and yours shows again when that ends. Server side (a dedicated server, or a game that hosts
     /// its world). Since mod API 0.2.30.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">A radius is not 1 to <see cref="MaxRange"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A radius is non-finite or not above 0 m.</exception>
     /// <exception cref="KeyNotFoundException">The villager is gone.</exception>
     /// <exception cref="NotSupportedException">kiln.creatures cannot give this villager a private copy of the template
     /// component on this build (kiln.log says why).</exception>
@@ -106,8 +106,12 @@ public sealed partial class Villager
 
     internal static void Check(double? v, string name)
     {
-        if (v is { } x && !(x >= 1 && x <= MaxRange))
-            throw new ArgumentOutOfRangeException(name, x, $"a range is 1 to {MaxRange} m");
+        if (v is not { } x) return;
+        if (!double.IsFinite(x) || x <= 0)
+            throw new ArgumentOutOfRangeException(name, x, "a range must be finite and above 0 m");
+        if (x < 1 || x > MaxRange)
+            SoftLimits.WarnOnce($"Villager.SetRanges.{name}",
+                () => $"Villager.SetRanges: {name} range {x:G} m is outside the tested 1..{MaxRange} m range; values under 1 m may prevent reaching targets, and values past {MaxRange} m reach farther than the game's path grid around a player");
     }
 }
 

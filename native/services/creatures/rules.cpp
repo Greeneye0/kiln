@@ -57,6 +57,8 @@ RuleSubs& subs() {
 }
 
 constexpr size_t kMaxQueue = 8192;
+std::atomic<uint64_t> g_queue_dropped{0};
+bool g_queue_drop_warned = false;
 constexpr uint32_t kRefreshSteps = 5;  // buffs, phases and the hour are re-read this often
 constexpr uint64_t kGoneCheckSteps = 25;
 constexpr uint8_t kNoAttack = 0x1f;  // SelectAttack's "nothing available"
@@ -361,6 +363,7 @@ inline const Row* row_of(KilnEntity e) {
 void want(uint32_t kind, KilnEntity e, uint32_t id = 0, KilnEntity target = 0) {
     std::lock_guard lock(g_want_mu);
     if (g_want.size() >= kMaxQueue) {
+        g_queue_dropped.fetch_add(1, std::memory_order_relaxed);
         if (kind == W_ACTION) S.actions_dropped.fetch_add(1, std::memory_order_relaxed);
         return;
     }
@@ -808,6 +811,7 @@ void publish_snapshot() {
 
 bool push_work(uint32_t kind, KilnEntity e, uint32_t id, KilnEntity target, uint64_t life = 0, uint64_t target_life = 0) {
     if (g_work.size() >= kMaxQueue) {
+        g_queue_dropped.fetch_add(1, std::memory_order_relaxed);
         if (kind == KILN_RULE_WORK_ACTION) S.actions_dropped.fetch_add(1, std::memory_order_relaxed);
         return false;  // dropped: what is asked only once stays unasked
     }
@@ -1119,7 +1123,16 @@ void rules_pre_work() {
     // a new server world: the old one's preferences end with it, without a call (the binder dropped their claims)
     const uintptr_t w = world();
     const bool stopped = g_prefer_world_gone.exchange(false, std::memory_order_acq_rel);
-    if (stopped || (g_prefer_world && w != g_prefer_world)) g_prefer.clear();
+    if (stopped || (g_prefer_world && w != g_prefer_world)) {
+        g_prefer.clear();
+        g_queue_dropped.store(0, std::memory_order_relaxed);
+        g_queue_drop_warned = false;
+    }
+    if (const uint64_t dropped = g_queue_dropped.load(std::memory_order_relaxed); dropped > 0 && !g_queue_drop_warned) {
+        g_queue_drop_warned = true;
+        KC_W("rules: queue reached its %zu-item per-step cap and dropped %llu item(s)",
+             kMaxQueue, static_cast<unsigned long long>(dropped));
+    }
     g_prefer_world = w;
     if (stopped || (g_forget_world && w != g_forget_world)) {
         g_forgets.clear();  // the binder dropped the old world's claims and never reports its forgets

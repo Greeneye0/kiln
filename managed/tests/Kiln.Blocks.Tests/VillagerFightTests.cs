@@ -262,10 +262,10 @@ public sealed partial class VillagerFightTests
     [Fact]
     public void BadOrdersAndOptionsThrow()
     {
-        var (_, f, mod) = Setup();
+        var (g, f, mod) = Setup();
         var v = V(Gunther);
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Escort(Player, Distance: 0), new VillagerFightOptions(), mod));
-        Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Escort(Player, CatchUp: 5), new VillagerFightOptions(), mod));
+        Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Escort(Player, CatchUp: -1), new VillagerFightOptions(), mod));
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home, 20, 10), new VillagerFightOptions(), mod));
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(new WorldPosition(double.NaN, 0, 0)), new VillagerFightOptions(), mod));
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(new WorldPosition(0, -1e100, 0)), new VillagerFightOptions(), mod));
@@ -274,10 +274,24 @@ public sealed partial class VillagerFightTests
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Attack(Gunther), new VillagerFightOptions(), mod));
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home), new VillagerFightOptions { Level = 0 }, mod));
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home), new VillagerFightOptions { HealthFactor = 0 }, mod));
+        Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home), new VillagerFightOptions { DamageFactor = -0.1 }, mod));
         Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home), new VillagerFightOptions { Style = (VillagerFightStyle)99 }, mod));
         Assert.Throws<ArgumentException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home),
             new VillagerFightOptions { Downed = VillagerDownedPolicy.Default with { RecoverHealth = 0 } }, mod));
+        Assert.Throws<ArgumentException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home),
+            new VillagerFightOptions { Downed = VillagerDownedPolicy.Default with { Duration = TimeSpan.Zero } }, mod));
         Assert.Null(f.Get(Gunther));  // nothing of a refused order stays
+
+        // Values beyond the tested ranges succeed and warn once per mod and check (W25, W26, W27).
+        Assert.True(f.Fight(v, new VillagerFightOrder.Escort(Player, Distance: 0.5, CatchUp: 5),
+            new VillagerFightOptions
+            {
+                Level = 80, HealthFactor = 20, DamageFactor = 20,
+                Downed = new VillagerDownedPolicy { Duration = TimeSpan.FromMilliseconds(500), RecoverHealth = 1.5 },
+            }, mod).Ok);
+        Assert.True(f.Order(v, new VillagerFightOrder.Hold(Home, Radius: 1, Leash: 1), mod).Ok);
+        Assert.True(f.Order(v, new VillagerFightOrder.Watch(Home, AlertRadius: 200, CalmAfter: TimeSpan.FromHours(2)), mod).Ok);
+        Assert.Contains(g.Calls, c => c.StartsWith("warn ", StringComparison.Ordinal));
     }
 
     [Fact]

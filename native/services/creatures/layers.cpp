@@ -16,8 +16,11 @@
 // (or the id now names another entity) its state is dropped without touching the world.
 #include <algorithm>
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
+#include <limits>
 #include <map>
+#include <unordered_set>
 #include <malloc.h>
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -73,6 +76,18 @@ struct EntityState {
 };
 
 std::unordered_map<KilnEntity, EntityState> g_ents;
+std::unordered_set<uint64_t> g_field_warned;  // (owner << 8) | field: warn once per owner and soft-limited field
+
+void warn_field_once(KilnOwner owner, uint32_t field, const char* fmt, ...) {
+    const uint64_t k = (owner << 8) | (field & 0xFFu);
+    if (!g_field_warned.insert(k).second) return;
+    char buf[384];
+    va_list args;
+    va_start(args, fmt);
+    std::vsnprintf(buf, sizeof buf, fmt, args);
+    va_end(args);
+    KC_W("%s", buf);
+}
 struct Pending {
     uint8_t* p;
     uint64_t at;
@@ -366,16 +381,26 @@ void scaling_changed(KilnEntity e, const std::vector<uint8_t>& before, const std
 }
 
 // Writes a value into the game's component; requests replication marks.
-bool write_field(KilnEntity e, uint32_t field, uint32_t index, const KilnCreatureValue& v, FieldState* fs) {
+bool write_field(KilnEntity e, uint32_t field, uint32_t index, const KilnCreatureValue& v, FieldState* fs,
+                 bool warn = false, KilnOwner warn_owner = 0) {
     uint32_t n = 0;
     switch (field) {
         case KILN_CF_LEVEL: {
             auto* c = static_cast<uint8_t*>(component(e, H::Level, &n));
             uint32_t mx = 0;
             if (!rdc(c, n, 12, &mx)) return false;
-            uint32_t lv = static_cast<uint32_t>(std::llround(v.number));
-            if (lv < 1) lv = 1;
-            if (mx && lv > mx) lv = mx;
+            if (!std::isfinite(v.number) || v.number < 1.0 || v.number > static_cast<double>(std::numeric_limits<uint32_t>::max()))
+                return false;
+            const long long rounded = std::llround(v.number);
+            if (rounded < 1 || rounded > static_cast<long long>(std::numeric_limits<uint32_t>::max())) return false;
+            uint32_t lv = static_cast<uint32_t>(rounded);
+            if (mx && lv > mx) {
+                if (warn)
+                    warn_field_once(warn_owner, KILN_CF_LEVEL,
+                                    "creature level %u exceeds levelMax %u and stays clamped to %u because the game pulls Level back to Level_Max; raise creatures.levelMax in the registry to go higher",
+                                    lv, mx, mx);
+                lv = mx;
+            }
             if (!wrc(c, n, 8, lv)) return false;
             // the next enemy_scaling step re-scales health and stamina to a changed level: docs/re/creatures.md 1.5,
             // docs/re/combat.md (an unchanged level re-runs nothing: scaling_check_soon)
@@ -393,7 +418,11 @@ bool write_field(KilnEntity e, uint32_t field, uint32_t index, const KilnCreatur
         }
         case KILN_CF_SCALE: {
             const float s = static_cast<float>(v.number);
-            if (!(s > 0.01f && s < 100.f)) return false;
+            if (!std::isfinite(v.number) || !std::isfinite(s) || !(s > 0.0f)) return false;
+            if (warn && !(s > 0.01f && s < 100.f))
+                warn_field_once(warn_owner, KILN_CF_SCALE,
+                                "creature scale %.6g is outside the tested (0.01, 100) range; extreme scales can break colliders or rendering",
+                                s);
             bool any = false;
             auto* c = static_cast<uint8_t*>(component(e, H::Scale, &n));
             if (c) any |= wrc(c, n, 0, s);
@@ -435,14 +464,24 @@ bool write_field(KilnEntity e, uint32_t field, uint32_t index, const KilnCreatur
         case KILN_CF_RESIST: {
             auto* c = static_cast<uint8_t*>(component(e, H::Resist, &n));
             const float x = static_cast<float>(v.number);
-            if (index >= 19 || !(x >= 0 && x <= 100) || !wrc(c, n, 8 + 4 * index, x)) return false;
+            if (index >= 19 || !std::isfinite(v.number) || !std::isfinite(x) || !wrc(c, n, 8 + 4 * index, x)) return false;
+            if (warn && !(x >= 0.f && x <= 100.f))
+                warn_field_once(warn_owner, KILN_CF_RESIST,
+                                "creature resistance %.6g is outside the tested 0..100 range; negative values may invert damage and large values amplify hits",
+                                x);
             mark_request(e, MK_RESIST);
             return true;
         }
         case KILN_CF_SPEED: {
             auto* c = static_cast<uint8_t*>(component(e, H::Movement, &n));
             const double f = v.number;
-            if (!c || n < 8 + 4 * 16 || !(f >= 0 && f <= 20) || !fs) return false;
+            if (!c || n < 8 + 4 * 16 || !std::isfinite(f) || f < 0.0 || !fs) return false;
+            for (int s : kSpeedSlots)
+                if (!std::isfinite(static_cast<float>(fs->speed_orig[s] * f))) return false;
+            if (warn && f > 20.0)
+                warn_field_once(warn_owner, KILN_CF_SPEED,
+                                "creature speed factor %.6g exceeds the tested 0..20 range; extreme speeds can break pathing or tunnel through geometry",
+                                f);
             for (int s : kSpeedSlots) wrc(c, n, 8 + 4 * s, static_cast<float>(fs->speed_orig[s] * f));
             mark_request(e, MK_MOVEMENT);
             return true;
@@ -451,9 +490,16 @@ bool write_field(KilnEntity e, uint32_t field, uint32_t index, const KilnCreatur
             auto* c = static_cast<uint8_t*>(component(e, H::Damage, &n));
             float base = 0, add = 0;
             const float m = static_cast<float>(v.number);
-            if (!(m >= 0 && m <= 1000) || !rdc(c, n, 8 + 4, &base) || !rdc(c, n, 8 + 12, &add)) return false;
+            if (!std::isfinite(v.number) || !std::isfinite(m) || m < 0.0f || !rdc(c, n, 8 + 4, &base) || !rdc(c, n, 8 + 12, &add))
+                return false;
+            const float total = base * m + add;
+            if (!std::isfinite(total)) return false;
+            if (warn && m > 1000.f)
+                warn_field_once(warn_owner, KILN_CF_DAMAGE,
+                                "creature damage multiplier %.6g exceeds the tested 0..1000 range; extreme multipliers can overflow game damage math",
+                                m);
             wrc(c, n, 8 + 8, m);
-            wrc(c, n, 8, base * m + add);  // DamageMod = base * multiplier + adder (the attribute's own formula)
+            wrc(c, n, 8, total);  // DamageMod = base * multiplier + adder (the attribute's own formula)
             mark_request(e, MK_DAMAGE);
             return true;
         }
@@ -673,7 +719,7 @@ KilnResult layer_set(KilnOwner owner, KilnEntity e, uint32_t field, uint32_t ind
             auto* c = static_cast<uint8_t*>(component(e, H::Movement, &n));
             for (int s : kSpeedSlots) rdc(c, n, 8 + 4 * s, &tmp.speed_orig[s]);
         }
-        return write_field(e, field, index, *v, &tmp) ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
+        return write_field(e, field, index, *v, &tmp, true, 0) ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
     }
     EntityState* st = state_of(e, true);
     if (!st) return KILN_ERR_NOT_FOUND;
@@ -695,12 +741,14 @@ KilnResult layer_set(KilnOwner owner, KilnEntity e, uint32_t field, uint32_t ind
     fs.stack.insert(fs.stack.begin() + static_cast<std::ptrdiff_t>(at), Layer{owner, *v});
     // validate by writing; on refusal drop the layer again (under the Gate's layer: validated, then the Gate's put back)
     bool ok;
-    if (is_mask(field) || field == KILN_CF_SPEED) {
+    if (is_mask(field)) {
         apply(e, field, index, fs);
         ok = true;
-        if (field == KILN_CF_SPEED && !(v->number >= 0 && v->number <= 20)) ok = false;
+    } else if (field == KILN_CF_SPEED) {
+        ok = write_field(e, field, index, *v, &fs, true, owner);
+        if (ok && under_gate) apply(e, field, index, fs);
     } else {
-        ok = write_field(e, field, index, *v, &fs);
+        ok = write_field(e, field, index, *v, &fs, true, owner);
         if (ok && under_gate) apply(e, field, index, fs);
     }
     if (!ok) {
@@ -1038,6 +1086,7 @@ uint32_t release_owner_now(KilnOwner owner) {
     }
     for (auto it = g_ents.begin(); it != g_ents.end();)
         it = it->second.fields.empty() && it->second.copies.empty() ? g_ents.erase(it) : std::next(it);
+    std::erase_if(g_field_warned, [owner](uint64_t k) { return (k >> 8) == owner; });
     ai_release_owner(owner);
     rules_release_owner(owner);
     brains_release_owner(owner);

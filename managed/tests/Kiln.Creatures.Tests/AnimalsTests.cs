@@ -740,7 +740,11 @@ public sealed class AnimalsTests : IDisposable
         AnimalRuntime.Look(_g, L);
         Assert.Equal(0, AnimalRuntime.Running);  // off: Kiln repairs nothing on its own
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => Animals.AutoRepair(TimeSpan.FromSeconds(1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Animals.AutoRepair(TimeSpan.Zero));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Animals.AutoRepair(TimeSpan.FromSeconds(-1)));
+        // Thresholds below 5 s are accepted with a warning (W31).
+        using (var quick = Animals.AutoRepair(TimeSpan.FromSeconds(1)))
+            Assert.Equal(TimeSpan.FromSeconds(1), Animals.AutoRepairAfter);
         using var slow = Animals.AutoRepair(TimeSpan.FromSeconds(90));
         var on = Animals.AutoRepair(TimeSpan.FromSeconds(30));
         Assert.Equal(TimeSpan.FromSeconds(30), Animals.AutoRepairAfter);  // the shortest counts

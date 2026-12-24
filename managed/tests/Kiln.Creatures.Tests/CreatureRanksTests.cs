@@ -67,7 +67,13 @@ public sealed class CreatureRanksTests
         Assert.False(CreatureRanks.IsElite(missed));
         Assert.Equal(before, CreatureRanks.Added);
         Assert.Throws<ArgumentException>(() => CreatureRanks.AddElite(" "));
-        Assert.Throws<ArgumentException>(() => CreatureRanks.AddNotElite(new string('a', 201)));
+        // Patterns longer than 200 characters are accepted with a warning (W32).
+        var longName = new string('a', 201);
+        using (CreatureRanks.AddElite(longName))
+            Assert.True(CreatureRanks.IsElite(T(longName)));
+        Assert.False(CreatureRanks.IsElite(T(longName)));
+        using (CreatureRanks.AddNotElite(longName))
+            Assert.False(CreatureRanks.IsElite(T(longName)));
     }
     // ---- the rank of a live creature (0.2.0-dev.33.23: Kiln.Blocks' max-health shares, read on the thread that runs the programs)
 

@@ -154,7 +154,7 @@ listens). An animal Kiln sees for the first time raises nothing (after a load ev
 until its search finds one): read `List()` for those.
 
 `Animals.AutoRepair(stuckFor)` is mechanism a mod (or an admin) turns on; Kiln never repairs on its own. While on, every
-tamed animal whose feeder search has waited on one query for `stuckFor` (default 60 s, at least 5 s; a healthy search
+tamed animal whose feeder search has waited on one query for `stuckFor` (default 60 s, tested from 5 s up; shorter positive durations warn once and run as asked, [limits](../modding/limits.md#known-to-work-and-above-it); a healthy search
 ends within a second, and each new search has a new query) is given `Reset(animal, keepBed: true)`, at most once per
 `stuckFor`, with a line in kiln.log (`Animals.AutoRepair resets ...`). It returns an `IDisposable`: dispose it (or unload
 the mod) to take the request back. Several requests: the shortest threshold counts (`Animals.AutoRepairAfter`, null

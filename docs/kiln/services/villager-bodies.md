@@ -159,8 +159,8 @@ var policy = new VillagerDownedPolicy { Duration = TimeSpan.FromSeconds(30), Rec
 
 | Member | Default | |
 |---|---|---|
-| `Duration` | 20 s | how long he stays down (1 s to 1 h) |
-| `RecoverHealth` | 0.25 | his health when he gets up, a share of his maximum (more than 0, at most 1) |
+| `Duration` | 20 s | how long he stays down (tested 1 s to 1 h; other positive durations warn once) |
+| `RecoverHealth` | 0.25 | his health when he gets up, a share of his maximum (more than 0; tested up to 1, higher values warn once) |
 | `Then` | `GoHome` | `GoHome`: a civilian again, his routine walks him home; `Recover`: he fights on (his order goes on); `StayDown`: down at 1 health until his mod stands him up |
 
 `VillagerDownedPolicy.Default` is Kiln's default: down for 20 s at 1 health, then up at a quarter of his health, as a

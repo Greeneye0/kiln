@@ -933,10 +933,11 @@ public sealed class RideSeatTests
     [Fact]
     public void ValidateOffsetIdleHeadingGuardSyncSampleStepAndForcedExitUpgradeBehaveCleanly()
     {
-        // ValidateOffset matches native attachment_core bounds (finite position <= 1e6, unit quaternion within 0.001).
+        // ValidateOffset accepts finite positions below 2^31 m (fixed-point world width) and unit quaternion within 0.001 (W12).
         Assert.True(RideSeats.ValidateOffset(new AttachmentOffset(new Vector3(0, 1.56f, 0), Quaternion.Identity)));
+        Assert.True(RideSeats.ValidateOffset(new AttachmentOffset(new Vector3(2_000_000f, 0, 0), Quaternion.Identity)));
         Assert.False(RideSeats.ValidateOffset(new AttachmentOffset(new Vector3(float.NaN, 0, 0), Quaternion.Identity)));
-        Assert.False(RideSeats.ValidateOffset(new AttachmentOffset(new Vector3(2_000_000f, 0, 0), Quaternion.Identity)));
+        Assert.False(RideSeats.ValidateOffset(new AttachmentOffset(new Vector3(2_147_483_648f, 0, 0), Quaternion.Identity)));
         Assert.False(RideSeats.ValidateOffset(new AttachmentOffset(Vector3.Zero, default)));
         Assert.False(RideSeats.ValidateOffset(new AttachmentOffset(Vector3.Zero, new Quaternion(0, 0, 0, 2f))));
 
@@ -1140,10 +1141,46 @@ public sealed class RideSeatTests
         Assert.Equal(GroundGait.Run, cmd.Gait);
         Assert.False(cmd.Jump);
     }
+
+    [Fact]
+    public void CoordinatorAllowsMoreThan256ActiveRidesAndWarnsOnce()
+    {
+        var logs = new List<string>();
+        var seats = new RideSeatCoordinator(say: logs.Add);
+        for (uint i = 0; i < 260; i++)
+        {
+            var snap = seats.Board(new Binding(rider: 100 + i, body: 8000 + i));
+            Assert.Equal(RideStatus.Boarding, snap.Status);
+        }
+        Assert.Equal(260, seats.List().Length);
+        Assert.Single(logs, l => l.Contains("256", StringComparison.Ordinal));
+    }
 }
 
 public sealed class RideSeatUnloadTests : FakeTableTest
 {
+    [Fact]
+    public void BoardAcceptsBoardingRangeAbove32WithWarningAndRefusesNonPositive()
+    {
+        var body = new AttachmentEntity(new AttachmentNative.Key { Entity = 4096, Generation = 1, World = 1 });
+        var offset = new AttachmentOffset(Vector3.Zero, Quaternion.Identity);
+
+        var zero = RideSeats.Board(new RideSeat(body, offset, 0f, true), new EntityId(1));
+        Assert.Equal(RideStatus.Refused, zero.Status);
+        Assert.Equal(RideReason.InvalidSeat, zero.Reason);
+
+        var neg = RideSeats.Board(new RideSeat(body, offset, -5f, true), new EntityId(1));
+        Assert.Equal(RideStatus.Refused, neg.Status);
+        Assert.Equal(RideReason.InvalidSeat, neg.Reason);
+
+        // BoardingRange > 32 passes InvalidSeat validation, logs one warning for this mod, and reaches capability checks.
+        var far = RideSeats.Board(new RideSeat(body, offset, 64f, true), new EntityId(1));
+        Assert.Equal(RideStatus.Refused, far.Status);
+        Assert.NotEqual(RideReason.InvalidSeat, far.Reason);
+        _ = RideSeats.Board(new RideSeat(body, offset, 128f, true), new EntityId(1));
+        Assert.Single(Backend.Lines, l => l.Contains("Warn:", StringComparison.Ordinal) && l.Contains("BoardingRange", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void An_unloading_mod_can_still_read_and_end_its_sessions_but_cannot_board()
     {

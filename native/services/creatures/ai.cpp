@@ -41,6 +41,7 @@ thread_local uint8_t t_cond = 255;
 std::mutex g_ev_mu;
 std::vector<KilnCreatureEvent> g_ev;  // filled by worker threads, drained in Pre
 constexpr size_t kMaxEvents = 4096;
+bool g_drop_warned = false;
 
 KilnCreatureListenerFn g_listener = nullptr;
 void* g_listener_user = nullptr;
@@ -189,6 +190,11 @@ KilnResult ai_set_listener(KilnCreatureListenerFn f, void* user) {
 
 void ai_pre() {
     ai_lab_pre();  // the lab readiness switch (ai_lab.cpp): only with the lab's switch file
+    if (const uint64_t dropped = AS.dropped.load(std::memory_order_relaxed); dropped > 0 && !g_drop_warned) {
+        g_drop_warned = true;
+        KC_W("ai: event queue reached its %zu-event per-step cap and dropped %llu event(s)",
+             kMaxEvents, static_cast<unsigned long long>(dropped));
+    }
     std::vector<KilnCreatureEvent> evs;
     {
         std::lock_guard lock(g_ev_mu);

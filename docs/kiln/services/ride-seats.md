@@ -38,7 +38,9 @@ Use the attachment service directly for a cosmetic prop or creature on a qualifi
 
 The host can use the locally loaded mod. A joined player needs a ready Kiln connection with the same
 mod ID and version. This applies to root and point seats. Pass the player from the server's accepted
-offer to `RideSeats.Board`. Kiln checks the current distance against `BoardingRange` while boarding.
+offer to `RideSeats.Board`. Kiln checks the current distance against `BoardingRange` while boarding
+(above 32 m warns once and checks the requested distance; more than 256 concurrent rides also warn once and grow,
+[limits](../modding/limits.md#known-to-work-and-above-it)).
 
 The server binds the ride to the in-game player record, connection, machine and join step. If the
 player dies, leaves or is replaced, the ride ends. A respawn or reconnect inherits neither protection
@@ -363,6 +365,8 @@ private static string LeadNow()
   ends, and for a third of a second after each contact; after a teleport it starts from nothing. If a flight doesn't follow
   the keys, the lean is gone after about one answer.
 - **Changing it.** At any time, in the air too, and as often as you like. It always eases over `Ease` (0.3 s) and never jumps.
+  Values outside the tested lead ranges warn once and run as asked (`Ease` below 0.1 s still counts as 0.1 s and warns;
+  non-finite, negative or `ViewForFullBank <= 0` stay refused, [limits](../modding/limits.md#known-to-work-and-above-it)).
 - **`Turn` is 0, and is best left there.** In some of its states the game's own camera goes after the way the rider faces,
   and the rider's view steers. A turn shown early can then steer the flight by itself. With a camera of the mod's own
   that doesn't happen.

@@ -9,7 +9,10 @@ namespace Kiln;
 [TickThreadOnly]
 public static class RideSeats
 {
-    private static readonly RideSeatCoordinator Seats = new(line => Backend.Current.Log(0, LogLevel.Info, line), RiderViews.Tell, RiderViews.Tell, RiderViews.Tell);
+    private static readonly RideSeatCoordinator Seats = new(
+        line => Backend.Current.Log(0, LogLevel.Info, line),
+        RiderViews.Tell, RiderViews.Tell, RiderViews.Tell,
+        line => Backend.Current.Log(0, LogLevel.Warn, line));
     private static readonly Dictionary<ModContext, Func<string?>> Owners = [];
     private static IDisposable? _tick;
     private static int _tickGeneration = -1;
@@ -39,9 +42,16 @@ public static class RideSeats
     {
         if (LiveCaller("RideSeats.Board", out var gone) is not { } owner) return Late(gone, player);
         if (seat.Body.Id.Value is < 1024 or > 0x7fffffff || seat.Body.World == 0 || !player.IsPlayer ||
-            !float.IsFinite(seat.BoardingRange) || seat.BoardingRange is <= 0 or > 32 || !ValidateOffset(seat.Offset) ||
+            !float.IsFinite(seat.BoardingRange) || seat.BoardingRange <= 0 || !ValidateOffset(seat.Offset) ||
             seat.Drive is not (RideDrive.Seat or RideDrive.Mod))
             return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.InvalidSeat);
+        if (seat.BoardingRange > 32f)
+            SoftLimits.WarnOnce("RideSeats.BoardingRange",
+                () => $"RideSeats.Board: BoardingRange {seat.BoardingRange:G} m exceeds the tested 32 m range; boarding from farther away may reach unloaded bodies or unexpected distances",
+                owner);
+        WarnFarOffset(seat.Offset, "RideSeats.Board", owner);
+        if (seat.Slot is { Rest: { } rest } && ValidateOffset(rest))
+            WarnFarOffset(rest, "RideSeats.Board.Slot", owner);
         var frame = ValidateFrame(seat);
         var flight = ValidateFlight(seat.Flight);
         if (frame == RideReason.InvalidSeat || flight == RideReason.InvalidSeat)
@@ -202,16 +212,29 @@ public static class RideSeats
         TryResolveAdmittedRider(session, out var current) && current == expected;
 #pragma warning restore KILNX001
 
+    internal const float TestedOffsetMetres = 1_000_000f;
+    // Signed 32.32 fixed-point world coordinate width (±2^31 m).
+    internal const float MaxOffsetMetres = 2_147_483_648f;
+
     internal static bool ValidateOffset(AttachmentOffset offset)
     {
         var p = offset.Position;
         var q = offset.Orientation;
         if (!float.IsFinite(p.X) || !float.IsFinite(p.Y) || !float.IsFinite(p.Z) ||
-            MathF.Abs(p.X) > 1_000_000f || MathF.Abs(p.Y) > 1_000_000f || MathF.Abs(p.Z) > 1_000_000f ||
+            MathF.Abs(p.X) >= MaxOffsetMetres || MathF.Abs(p.Y) >= MaxOffsetMetres || MathF.Abs(p.Z) >= MaxOffsetMetres ||
             !float.IsFinite(q.X) || !float.IsFinite(q.Y) || !float.IsFinite(q.Z) || !float.IsFinite(q.W))
             return false;
         var norm = Math.Sqrt((double)q.X * q.X + (double)q.Y * q.Y + (double)q.Z * q.Z + (double)q.W * q.W);
         return Math.Abs(norm - 1.0) <= 0.001;
+    }
+
+    internal static void WarnFarOffset(AttachmentOffset offset, string api, ModContext? mod = null, object? scope = null, Action<string>? sink = null)
+    {
+        var p = offset.Position;
+        if (MathF.Abs(p.X) > TestedOffsetMetres || MathF.Abs(p.Y) > TestedOffsetMetres || MathF.Abs(p.Z) > TestedOffsetMetres)
+            SoftLimits.WarnOnce($"{api}.Offset",
+                () => $"{api}: offset ({p.X:G}, {p.Y:G}, {p.Z:G}) m exceeds the tested ±1,000,000 m range; far offsets may lose float32 precision or place the rider outside loaded areas",
+                mod, scope, sink);
     }
 
     /// <summary>Reads a seat session owned by the calling mod. Usable from the mod's <see cref="Mod.OnUnload"/>, after Kiln
@@ -272,9 +295,12 @@ public static class RideSeats
     /// <summary>Moves the rider's place on the creature. The newest place wins while an earlier one is on its way. Since
     /// 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
-    public static RideMove Move(RideSessionId ride, AttachmentOffset to) =>
-        LiveCaller("RideSeats.Move", out _) is { } owner
-            ? Seats.Move(ride, owner.Owner, to) : new(RideMoveStatus.Refused, RideReason.OwnerUnloaded, default);
+    public static RideMove Move(RideSessionId ride, AttachmentOffset to)
+    {
+        if (LiveCaller("RideSeats.Move", out _) is not { } owner) return new(RideMoveStatus.Refused, RideReason.OwnerUnloaded, default);
+        if (ValidateOffset(to)) WarnFarOffset(to, "RideSeats.Move", owner);
+        return Seats.Move(ride, owner.Owner, to);
+    }
 
     /// <summary>Moves the rider's place on the creature in <paramref name="over"/>: straight from where they are, at an even
     /// pace. Players with this Kiln see every frame of it, not the server's steps. Since 0.2.0-dev.33.28.</summary>
@@ -294,6 +320,7 @@ public static class RideSeats
     {
         if (LiveCaller("RideSeats.Move", out _) is not { } owner) return new(RideMoveStatus.Refused, RideReason.OwnerUnloaded, default);
         ArgumentOutOfRangeException.ThrowIfLessThan(over, TimeSpan.Zero);
+        if (ValidateOffset(to)) WarnFarOffset(to, "RideSeats.Move", owner);
         return Seats.Move(ride, owner.Owner, to, over.TotalSeconds);
     }
 
@@ -318,6 +345,7 @@ public static class RideSeats
     {
         if (LiveCaller("RideSeats.SetSlot", out var gone) is not { } owner) return Late(gone, default);
         ArgumentOutOfRangeException.ThrowIfLessThan(over, TimeSpan.Zero);
+        if (slot is { Rest: { } rest } && ValidateOffset(rest)) WarnFarOffset(rest, "RideSeats.SetSlot", owner);
         return Seats.SetSlot(ride, owner.Owner, slot, over.TotalSeconds);
     }
 
@@ -352,12 +380,13 @@ public static class RideSeats
     /// <see cref="FlightLead.Drawn"/> says what it adds.</para></remarks>
     /// <param name="ride">The ride.</param>
     /// <param name="lead">How far, and how this flight leans.</param>
-    /// <exception cref="ArgumentOutOfRangeException">A number is outside of what its property names.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A value is negative, non-finite, has <see cref="FlightLead.ViewForFullBank"/> at or below zero, or has a <see cref="FlightLead.Pivot"/> outside world coordinate width.</exception>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     public static RideSnapshot SetFlightLead(RideSessionId ride, FlightLead lead)
     {
         if (LiveCaller("RideSeats.SetFlightLead", out var gone) is not { } owner) return Late(gone, default);
         if (!lead.IsOff && !lead.Sound) throw new ArgumentOutOfRangeException(nameof(lead), lead, null);
+        lead.WarnSoftLimits(owner);
         return Seats.SetFlightLead(ride, owner.Owner, lead);
     }
 

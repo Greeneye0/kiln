@@ -27,11 +27,12 @@ public sealed record VillagerDownedPolicy
     /// <summary>Kiln's default: down for 20 seconds, up at 25 % health, home.</summary>
     public static VillagerDownedPolicy Default { get; } = new();
 
-    /// <summary>How long he stays down before he gets up (from 1 second to 1 hour). Not used by
+    /// <summary>How long he stays down before he gets up (greater than zero; tested 1 second to 1 hour). Not used by
     /// <see cref="VillagerDownedOutcome.StayDown"/>.</summary>
     public TimeSpan Duration { get; init; } = TimeSpan.FromSeconds(20);
 
-    /// <summary>His health when he gets up, as a share of his maximum: more than 0 and at most 1 (1 health at the least).</summary>
+    /// <summary>His health when he gets up, as a share of his maximum (greater than 0; tested up to 1; 1 health at the least,
+    /// and the game caps recovery at maximum health).</summary>
     public double RecoverHealth { get; init; } = 0.25;
 
     /// <summary>What he does once he is up.</summary>
@@ -40,10 +41,29 @@ public sealed record VillagerDownedPolicy
     /// <summary>Why this policy cannot be carried out; null when it can.</summary>
     internal string? Problem()
     {
-        if (Duration < TimeSpan.FromSeconds(1) || Duration > TimeSpan.FromHours(1)) return $"Duration {Duration} is outside 1 second to 1 hour";
-        if (!double.IsFinite(RecoverHealth) || RecoverHealth <= 0 || RecoverHealth > 1) return $"RecoverHealth {RecoverHealth} is outside (0, 1]";
+        if (Duration <= TimeSpan.Zero) return $"Duration {Duration} must be greater than zero";
+        if (!double.IsFinite(RecoverHealth) || RecoverHealth <= 0) return $"RecoverHealth {RecoverHealth} must be finite and greater than zero";
         if (!Enum.IsDefined(Then)) return $"Then {(int)Then} is not an outcome";
         return null;
+    }
+
+    internal void WarnSoftLimits(ModContext? mod = null, object? scope = null, Action<string>? sink = null)
+    {
+        if (Duration < TimeSpan.FromSeconds(1) || Duration > TimeSpan.FromHours(1))
+            SoftLimits.WarnOnce("VillagerDownedPolicy.Duration",
+                () => $"VillagerDownedPolicy: Duration {Duration} is outside the tested 1 s..1 h range; very short durations may skip the collapse pose and very long ones keep the villager downed until it expires",
+                mod, scope, sink);
+        if (RecoverHealth > 1)
+            SoftLimits.WarnOnce("VillagerDownedPolicy.RecoverHealth",
+                () => $"VillagerDownedPolicy: RecoverHealth {RecoverHealth:G} exceeds 1 (tested (0, 1]); the game caps health at maximum health, so recovery is clamped to maximum health",
+                mod, scope, sink);
+    }
+
+    internal static int RecoverTarget(int maxHealth, double recoverHealth)
+    {
+        var scaled = Math.Round(maxHealth * recoverHealth, MidpointRounding.AwayFromZero);
+        if (!double.IsFinite(scaled) || scaled >= maxHealth) return Math.Max(1, maxHealth);
+        return Math.Max(1, (int)scaled);
     }
 }
 
@@ -100,6 +120,7 @@ internal static class VillagerDowning
     internal static void SetPolicy(EntityId villager, VillagerDownedPolicy? policy)
     {
         if (policy?.Problem() is { } problem) throw new ArgumentException(problem, nameof(policy));
+        policy?.WarnSoftLimits();
         if (policy is null || ReferenceEquals(policy, VillagerDownedPolicy.Default)) Policies.Remove(villager);
         else Policies[villager] = policy;
     }
@@ -179,7 +200,7 @@ internal static class VillagerDowning
         if (Downed.Count == 0) return;
         List<Down>? up = null;
         foreach (var d in Downed.Values)
-            if (d.Policy.Then != VillagerDownedOutcome.StayDown && now - d.SinceMs >= (long)d.Policy.Duration.TotalMilliseconds) (up ??= []).Add(d);
+            if (d.Policy.Then != VillagerDownedOutcome.StayDown && d.Policy.Duration.TotalMilliseconds <= now - d.SinceMs) (up ??= []).Add(d);
         if (up is null) return;
         foreach (var d in up)
         {
@@ -189,8 +210,8 @@ internal static class VillagerDowning
                 Forget(d.Villager);
                 continue;
             }
-            var want = Math.Max(1, (int)Math.Round(h.Max * d.Policy.RecoverHealth, MidpointRounding.AwayFromZero));
-            if (want > h.Current) Port.SetHealth(d.Villager, Math.Min(want, h.Max));
+            var want = VillagerDownedPolicy.RecoverTarget(h.Max, d.Policy.RecoverHealth);
+            if (want > h.Current) Port.SetHealth(d.Villager, want);
             if (d.Policy.Then == VillagerDownedOutcome.Recover) Port.SetMode(d.Villager, VillagerGuard.Fighting, d.WasTargetable);
             else Port.SetMode(d.Villager, VillagerGuard.Civilian, false);
             Ended?.Invoke(d, d.Policy.Then);

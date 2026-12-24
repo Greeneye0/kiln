@@ -305,25 +305,22 @@ public sealed class CreatureSpawnCommandTests
     }
 
     [Fact]
-    public void Spawn_rejects_excessive_counts_without_hanging_server_tick()
+    public void Spawn_warns_above_100_and_spawns_as_asked_while_refusing_zero_or_negative()
     {
         var (kiln, ada) = Start();
         using var _ = kiln;
 
-        foreach (var hugeCmd in new[]
-                 {
-                     "creature spawn Animal_Wolf_T1 101",
-                     "creature spawn Animal_Wolf_T1 1000 10 20 30",
-                     "creature spawn Animal_Wolf_T1 1000000",
-                     "creature spawn Animal_Wolf_T1 2147483647 Alice",
-                 })
+        foreach (var badCmd in new[] { "creature spawn Animal_Wolf_T1 0", "creature spawn Animal_Wolf_T1 -5" })
         {
-            var res = kiln.RunCommand(ada, hugeCmd);
-            Assert.False(res.Ok, hugeCmd);
-            Assert.Contains("100", Said(res));
+            var bad = kiln.RunCommand(ada, badCmd);
+            Assert.False(bad.Ok, badCmd);
         }
-
         Assert.Empty(kiln.Spawned.All);
+
+        var large = kiln.RunCommand(ada, "creature spawn Animal_Wolf_T1 101");
+        Assert.True(large.Ok, Said(large));
+        Assert.Contains("100", Said(large));
+        Assert.Equal(101, kiln.Spawned.All.Count);
     }
 
     [Fact]

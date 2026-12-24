@@ -22,30 +22,30 @@
   "fields": {
     "accelerationMultiplier": {
       "type": "float",
-      "min": 0.1,
-      "max": 4,
+      "min": 1.401298464324817e-45,
+      "max": 3.4028234663852886e+38,
       "ops": "number",
       "default": 1,
       "unit": "multiplier",
-      "doc": "Multiplies the body's flight acceleration. The controller uses the result between 0.5 and 60 metres per second squared.",
+      "doc": "Multiplies the body's flight acceleration (tested 0.1 to 4; values outside warn once). The default controller caps the resulting acceleration to 0.5..60 metres per second squared.",
       "joinedClient": "serverOnly"
     },
     "deceleration": {
       "type": "float",
-      "min": 0.1,
-      "max": 60,
+      "min": 1.401298464324817e-45,
+      "max": 3.4028234663852886e+38,
       "ops": "number",
       "unit": "m/s²",
-      "doc": "The momentum controller's braking and coasting deceleration. Applies to kiln:momentum.",
+      "doc": "The momentum controller's braking and coasting deceleration (tested 0.1 to 60 m/s²; values outside warn once). Applies to kiln:momentum.",
       "joinedClient": "serverOnly"
     },
     "turnRate": {
       "type": "float",
-      "min": 5,
-      "max": 720,
+      "min": 1.401298464324817e-45,
+      "max": 3.4028234663852886e+38,
       "ops": "number",
       "unit": "degrees/s",
-      "doc": "The momentum controller's maximum horizontal turn rate. Applies to kiln:momentum.",
+      "doc": "The momentum controller's maximum horizontal turn rate (tested 5 to 720 degrees/s; values outside warn once). Applies to kiln:momentum.",
       "joinedClient": "serverOnly"
     }
   }

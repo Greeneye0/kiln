@@ -820,7 +820,7 @@ off, `SetHome` throws `KilnUnavailableException`. Server side, like every villag
 ### Holding a villager (since 0.2.0-dev.31.33)
 
 `Villager.HoldAt(spot, hold)` is the game's GoTo, then a **hold**: for `hold` (from the call; `Timeout.InfiniteTimeSpan`
-until `Release`) Kiln keeps the villager at the spot, and **its home stays where it was** (no Reset, no Teleport):
+until `Release`; longer than 1 day warns once, [limits](../modding/limits.md#known-to-work-and-above-it)) Kiln keeps the villager at the spot, and **its home stays where it was** (no Reset, no Teleport):
 
 - At each of its decisions it stands (the game's own Idle), instead of the game's choice: no roaming around home, no
   seat, no workbench, no socializing it starts itself, no bed. Every sleep check answers no, at night too
@@ -966,7 +966,7 @@ game's walk ends) while the target is still farther than `distance` and has move
 `distance`. Before, a GoTo went once a second and only while the target was beyond `distance` + 2 m: at a walking
 pace he reached the old point, stood up to a second, and set off again (Roam and Idle every 2 to 5 s). Each GoTo is a
 new path for the game, so a follower costs at most two path requests a second (one a second before, while far).
-`Villager.FollowWith(target, options)` takes `VillagerFollowOptions`: `Distance` (4), `CatchUp` (40), `StartDistance`
+`Villager.FollowWith(target, options)` takes `VillagerFollowOptions`: `Distance` (4; below 1 m warns once and uses the requested distance), `CatchUp` (40), `StartDistance`
 (null: `Distance` + 2 m; at least `Distance`: 4.5 with the default 4 sets him off 1.5 m sooner, about a second at a
 walk) and `ReAim` (true; false: the follow of before, a GoTo once a second while the target is beyond
 `StartDistance`). `VillagerFollowOptions.Default` is `Follow(target)` exactly. A name of its own, not a Follow overload
@@ -1023,8 +1023,8 @@ leash for where he stands when they start.
 
 `Villager.Ranges` is its bed radius (how far from home its bed may be: the game's bed upkeep frees a bed farther away,
 and `Survivors.AssignBed` refuses one, `BedOutOfHomeRange`) and its work radius (how far it looks for a place to work,
-sit or look at): its ActiveNpcState's `searchTargetSetup.bedRadius` and `.targetRadius`. `SetRanges(bed, work)` (1 to
-256 m, null keeps one) changes them for **that villager only**: it is the calling mod's layer on the villager's private
+sit or look at): its ActiveNpcState's `searchTargetSetup.bedRadius` and `.targetRadius`. `SetRanges(bed, work)` (tested 1 to
+256 m; any finite positive range is accepted with a warning outside that band, null keeps one, [limits](../modding/limits.md#known-to-work-and-above-it)) changes them for **that villager only**: it is the calling mod's layer on the villager's private
 copy of that template component (kiln.creatures' `CreatureRef.Ai`; the engine reads template data through a slot per
 entity, and the bed upkeep, Kiln's `AssignBed` check and the game's way home all read through it). The game reads it at
 once; the way home (the larger radius + 1 m) moves with it. A Follow, a Stay or a HoldAt that takes a villager far from

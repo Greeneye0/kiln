@@ -206,30 +206,55 @@ internal sealed partial class VillagerFights
             throw new ArgumentOutOfRangeException(name, p, "the post must fit in a finite float3");
     }
 
-    private static void Within(double v, double min, double max, string name)
+    private static void PositiveFinite(double v, string name)
     {
-        if (!double.IsFinite(v) || v < min || v > max) throw new ArgumentOutOfRangeException(name, v, $"outside {min} to {max}");
+        if (!double.IsFinite(v) || v <= 0) throw new ArgumentOutOfRangeException(name, v, "must be finite and above zero");
     }
 
-    internal static void Check(VillagerFightOrder order, EntityId self)
+    private static void NonNegativeFinite(double v, string name)
+    {
+        if (!double.IsFinite(v) || v < 0) throw new ArgumentOutOfRangeException(name, v, "must be finite and zero or more");
+    }
+
+    internal static void Check(VillagerFightOrder order, EntityId self, ModContext? mod = null, object? scope = null, Action<string>? warn = null)
     {
         switch (order)
         {
             case VillagerFightOrder.Escort e:
                 if (e.Player.IsNone) throw new ArgumentOutOfRangeException(nameof(order), "an escort names a player");
-                Within(e.Distance, 1, 30, "Distance");
-                if (e.CatchUp != 0) Within(e.CatchUp, 10, 500, "CatchUp");
+                PositiveFinite(e.Distance, "Distance");
+                NonNegativeFinite(e.CatchUp, "CatchUp");
+                if (e.Distance is < 1 or > 30)
+                    SoftLimits.WarnOnce("VillagerCombat.Escort.Distance",
+                        () => $"VillagerCombat: Escort Distance {e.Distance:G} m is outside the tested 1..30 m range; very small distances may crowd the player and very large distances let the villager lag behind",
+                        mod, scope, warn);
+                if (e.CatchUp > 0 && e.CatchUp is < 10 or > 500)
+                    SoftLimits.WarnOnce("VillagerCombat.Escort.CatchUp",
+                        () => $"VillagerCombat: Escort CatchUp {e.CatchUp:G} m is outside the tested 10..500 m range; small catch-up distances teleport often and very large ones let the villager fall far behind",
+                        mod, scope, warn);
                 break;
             case VillagerFightOrder.Hold h:
                 Finite(h.Post, "Post");
-                Within(h.Radius, 2, 100, "Radius");
+                PositiveFinite(h.Radius, "Radius");
                 if (!(h.Leash >= h.Radius)) throw new ArgumentOutOfRangeException("Leash", h.Leash, $"below the Radius ({h.Radius})");
+                if (h.Radius is < 2 or > 100)
+                    SoftLimits.WarnOnce("VillagerCombat.Hold.Radius",
+                        () => $"VillagerCombat: Hold Radius {h.Radius:G} m is outside the tested 2..100 m range; very small radii miss nearby threats and very large ones scan wider areas",
+                        mod, scope, warn);
                 break;
             case VillagerFightOrder.Watch w:
                 Finite(w.Post, "Post");
-                Within(w.AlertRadius, 2, 100, "AlertRadius");
-                if (w.CalmAfter < TimeSpan.Zero || w.CalmAfter > TimeSpan.FromHours(1))
-                    throw new ArgumentOutOfRangeException("CalmAfter", w.CalmAfter, "outside zero to an hour");
+                PositiveFinite(w.AlertRadius, "AlertRadius");
+                if (w.CalmAfter < TimeSpan.Zero)
+                    throw new ArgumentOutOfRangeException("CalmAfter", w.CalmAfter, "must be zero or more");
+                if (w.AlertRadius is < 2 or > 100)
+                    SoftLimits.WarnOnce("VillagerCombat.Watch.AlertRadius",
+                        () => $"VillagerCombat: Watch AlertRadius {w.AlertRadius:G} m is outside the tested 2..100 m range; very small radii miss nearby threats and very large ones scan wider areas",
+                        mod, scope, warn);
+                if (w.CalmAfter > TimeSpan.FromHours(1))
+                    SoftLimits.WarnOnce("VillagerCombat.Watch.CalmAfter",
+                        () => $"VillagerCombat: Watch CalmAfter {w.CalmAfter} exceeds the tested 0..1 hour range; the villager stays in combat mode until it expires or the order changes",
+                        mod, scope, warn);
                 break;
             case VillagerFightOrder.Attack a:
                 if (a.Target.IsNone || a.Target.Equals(self)) throw new ArgumentOutOfRangeException(nameof(order), "an attack names a target that is not him");
@@ -239,15 +264,28 @@ internal sealed partial class VillagerFights
         }
     }
 
-    internal static void Check(VillagerFightOptions o)
+    internal static void Check(VillagerFightOptions o, ModContext? mod = null, object? scope = null, Action<string>? warn = null)
     {
         if (!Enum.IsDefined(o.Style)) throw new ArgumentOutOfRangeException("Style", o.Style, "not a fight style");
-        if (o.Level is { } l && (l < 1 || l > 60)) throw new ArgumentOutOfRangeException("Level", l, "outside 1 to 60");
-        Within(o.HealthFactor, 0.1, 10, "HealthFactor");
-        Within(o.DamageFactor, 0, 10, "DamageFactor");
+        if (o.Level is { } l && l < 1) throw new ArgumentOutOfRangeException("Level", l, "must be 1 or more");
+        PositiveFinite(o.HealthFactor, "HealthFactor");
+        NonNegativeFinite(o.DamageFactor, "DamageFactor");
         ArgumentNullException.ThrowIfNull(o.Downed, "Downed");
         if (o.Downed.Problem() is { } p) throw new ArgumentException(p, "Downed");
         VillagerRanged.Check(o.Range);
+        if (o.Level is > 60)
+            SoftLimits.WarnOnce("VillagerCombat.Options.Level",
+                () => $"VillagerCombat: Level {o.Level} exceeds the tested 1..60 range; creature level is also capped by the template's levelMax unless raised via creatures.levelMax",
+                mod, scope, warn);
+        if (o.HealthFactor is < 0.1 or > 10)
+            SoftLimits.WarnOnce("VillagerCombat.Options.HealthFactor",
+                () => $"VillagerCombat: HealthFactor {o.HealthFactor:G} is outside the tested 0.1..10 range; extreme factors can make the villager fragile or overflow enemy scaling",
+                mod, scope, warn);
+        if (o.DamageFactor > 10)
+            SoftLimits.WarnOnce("VillagerCombat.Options.DamageFactor",
+                () => $"VillagerCombat: DamageFactor {o.DamageFactor:G} exceeds the tested 0..10 range",
+                mod, scope, warn);
+        o.Downed.WarnSoftLimits(mod, scope, warn);
     }
 
     // A refusal the order's target gives (the villager's own were checked)
@@ -268,8 +306,8 @@ internal sealed partial class VillagerFights
 
     internal VillagerCombatResult Fight(Villager v, VillagerFightOrder order, VillagerFightOptions options, ModContext? mod)
     {
-        Check(order, v.Entity);
-        Check(options);
+        Check(order, v.Entity, mod, this, _game.Warn);
+        Check(options, mod, this, _game.Warn);
         if (Villagers.Walks.RetiredCallback(v.Entity)) return No(VillagerCombatRefusal.Unavailable, "the previous villager or world has retired");
         if (mod is { Alive: false }) return No(VillagerCombatRefusal.Unavailable, "the mod has unloaded");
         Sync();
@@ -339,7 +377,7 @@ internal sealed partial class VillagerFights
 
     internal VillagerCombatResult Order(Villager v, VillagerFightOrder order, ModContext? mod)
     {
-        Check(order, v.Entity);
+        Check(order, v.Entity, mod, this, _game.Warn);
         if (Villagers.Walks.RetiredCallback(v.Entity)) return No(VillagerCombatRefusal.Unavailable, "the previous villager or world has retired");
         Sync();
         if (!_all.TryGetValue(v.Entity, out var f))
@@ -637,10 +675,10 @@ internal sealed partial class VillagerFights
     private int Heal(Entry f)
     {
         if (_game.Health(f.V.Entity) is not { } h) return 0;
-        var want = Math.Max(1, (int)Math.Round(h.Max * f.Options.Downed.RecoverHealth, MidpointRounding.AwayFromZero));
+        var want = VillagerDownedPolicy.RecoverTarget(h.Max, f.Options.Downed.RecoverHealth);
         if (want <= h.Current) return h.Current;
-        _game.SetHealth(f.V.Entity, Math.Min(want, h.Max));
-        return Math.Min(want, h.Max);
+        _game.SetHealth(f.V.Entity, want);
+        return want;
     }
 
     /// <summary>kiln.combat's driver downed him (its Started).</summary>
@@ -762,7 +800,7 @@ internal sealed partial class VillagerFights
         {
             case VillagerCombatMode.Downed:
                 if (f.OwnThen is { } then && then != VillagerDownedOutcome.StayDown &&
-                    now - f.DownSinceMs >= (long)f.Options.Downed.Duration.TotalMilliseconds)
+                    f.Options.Downed.Duration.TotalMilliseconds <= now - f.DownSinceMs)
                 {
                     var health = Heal(f);
                     if (then == VillagerDownedOutcome.Recover) _game.Guard(e, VillagerCombatMode.Fighting, f.Options.Targetable);

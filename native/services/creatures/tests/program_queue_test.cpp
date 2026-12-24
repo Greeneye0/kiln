@@ -179,6 +179,18 @@ int main() {
     CHECK(queue_control(8001, 8002) == KILN_OK);
     CHECK(step() == 1);
 
+    // More than 256 queued creature or NPC commands in one step are accepted and warn once (W24).
+    const size_t logs_before = kcr::g_logs.size();
+    for (uint32_t i = 0; i < 300; ++i) CHECK(queue_attack(9000 + i, 5002) == KILN_OK);
+    for (uint32_t i = 0; i < 300; ++i) CHECK(queue_npc(1000 + i) == KILN_OK);
+    size_t warned_creature = 0, warned_npc = 0;
+    for (size_t i = logs_before; i < kcr::g_logs.size(); ++i) {
+        if (kcr::g_logs[i].find("creature command") != std::string::npos) ++warned_creature;
+        if (kcr::g_logs[i].find("NPC command") != std::string::npos) ++warned_npc;
+    }
+    CHECK(warned_creature == 1 && warned_npc == 1);
+    CHECK(step() == 600);
+
     std::printf("program queue: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

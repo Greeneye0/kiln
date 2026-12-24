@@ -299,7 +299,7 @@ public sealed unsafe class CreaturesLateNativeTests
         var onWorker = members.Select(m => RetiredInstance.Try(() => RetiredInstance.OnWorker(old, m.Call))).ToList();
         const string NullSpec = "ArgumentNullException: Value cannot be null. (Parameter 'spec')";
         const string Unnamed = "ArgumentException: a new attack needs a Name or an Id";
-        const string Range = "ArgumentOutOfRangeException: a range is 1 to 256 m (Parameter 'bed')\nActual value was 0.";
+        const string Range = "ArgumentOutOfRangeException: a range must be finite and above 0 m (Parameter 'bed')\nActual value was 0.";
         Assert.Equal(["removed True", NullSpec, Unnamed, "removed True", "done", Range, "done", "done"], onTick.Select(a => a.ReplaceLineEndings("\n")));
         Assert.Equal(
         [

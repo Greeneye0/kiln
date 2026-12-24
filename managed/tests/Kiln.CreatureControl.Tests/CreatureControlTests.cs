@@ -281,6 +281,12 @@ public sealed unsafe class CreatureControlTests
         Assert.Throws<ArgumentException>(() => kiln.Run(() => CreatureControl.Acquire(body, ControlRole.PetFollow, default)));
         Assert.Throws<ArgumentException>(() => kiln.Run(() => CreatureControl.Acquire(new EntityRef(new EntityId(3), 0), ControlRole.PetFollow, new ControlRequestId(1))));
         Assert.IsType<ArgumentOutOfRangeException>(Record.Exception(() => { _ = kiln.Run(() => CreatureControl.WaitActive(new ControlLeaseId(1), 0)); }));
+        Assert.IsType<ArgumentOutOfRangeException>(Record.Exception(() => { _ = kiln.Run(() => CreatureControl.WaitActive(new ControlLeaseId(1), -1)); }));
+        Assert.IsType<ArgumentOutOfRangeException>(Record.Exception(() => { _ = kiln.Run(() => CreatureControl.WaitActive(new ControlLeaseId(1), double.NaN)); }));
+        Assert.IsType<ArgumentOutOfRangeException>(Record.Exception(() => { _ = kiln.Run(() => CreatureControl.WaitActive(new ControlLeaseId(1), double.PositiveInfinity)); }));
+        // Timeouts below 0.01 s or above 10 s are accepted with a warning (W15).
+        Assert.Null(Record.Exception(() => { _ = kiln.Run(() => CreatureControl.WaitActive(new ControlLeaseId(1), 0.001)); }));
+        Assert.Null(Record.Exception(() => { _ = kiln.Run(() => CreatureControl.WaitActive(new ControlLeaseId(1), 30)); }));
         Assert.Throws<ArgumentException>(() => kiln.Run(() => CreatureControl.Inspect(default)));
         // ids increase; one below an admitted id is refused, not thrown
         var a = kiln.Run(() => CreatureControl.NewRequestId());

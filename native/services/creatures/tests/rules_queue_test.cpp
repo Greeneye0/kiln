@@ -659,6 +659,23 @@ int test_no_table_is_full() {
     for (const KilnOwner o : {300u, 302u}) rules_close_owner(o);
     check(rules_job_handlers_api(nullptr, 0, &n) == KILN_OK && n == 0, "read: none once their owners went");
     g_tracks.clear();
+    {
+        // U13: queue overflow keeps dropping past kMaxQueue, and logs once with the dropped count on Pre.
+        std::lock_guard lock(g_want_mu);
+        g_want.clear();
+    }
+    g_work.clear();
+    g_queue_dropped.store(0, std::memory_order_relaxed);
+    g_queue_drop_warned = false;
+    const int warnings_before = warnings;
+    for (size_t i = 0; i < kMaxQueue + 5; ++i) want(W_CONDITION, 1, static_cast<uint32_t>(i));
+    pre();
+    check(warnings == warnings_before + 1, "U13: queue overflow warns once on Pre with drop count");
+    for (size_t i = 0; i < kMaxQueue + 5; ++i) want(W_CONDITION, 1, static_cast<uint32_t>(i));
+    pre();
+    check(warnings == warnings_before + 1, "U13: repeated overflow does not spam warnings");
+    g_tracks.clear();
+    g_work.clear();
     std::lock_guard lock(g_want_mu);
     g_want.clear();
     return failures;

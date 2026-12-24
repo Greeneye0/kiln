@@ -27,7 +27,7 @@ Book g_book;
 Seats g_seats;
 std::atomic<int32_t> g_slot{-1};      // EntityAttachment among the program's read names, while the wrap stands
 std::atomic<bool> g_faulted{false};
-bool g_layout = false, g_published = false, g_told_off = false;
+bool g_layout = false, g_published = false, g_told_off = false, g_far_warned = false;
 int g_told = 0;                       // ways and seats in kiln.log at Info in this client world; later ones are Debug
 constexpr int kTold = 8;
 
@@ -77,6 +77,9 @@ KilnResult KILN_CALL glide(uint32_t rider, uint32_t body, const Pose* to, float 
     Pose from{};
     const bool seated = g_seats.base(rider, body, &from);
     if (!g_book.glide(rider, body, *to, seconds, clock(), seated ? &from : nullptr)) return KILN_ERR_INVALID_ARGUMENT;
+    if (far_pose(*to) && !std::exchange(g_far_warned, true))
+        KW_W("rider_view: offset (%.6g, %.6g, %.6g) m exceeds the tested +-1,000,000 m range; far offsets may lose float32 precision on screen",
+             to->at[0], to->at[1], to->at[2]);
     if (seated) g_seats.rebase(rider, body, *to);
     return KILN_OK;
 }
@@ -84,7 +87,10 @@ KilnResult KILN_CALL glide(uint32_t rider, uint32_t body, const Pose* to, float 
 KilnResult KILN_CALL seat(uint32_t rider, uint32_t body, uint32_t slot, const Pose* rest, const Pose* base, float over) {
     if (!rest || !base) return KILN_ERR_INVALID_ARGUMENT;
     if (!stands()) return KILN_ERR_UNAVAILABLE;
-    return g_seats.set(rider, body, slot, *rest, *base, over, clock()) ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
+    if (!g_seats.set(rider, body, slot, *rest, *base, over, clock())) return KILN_ERR_INVALID_ARGUMENT;
+    if ((far_pose(*rest) || far_pose(*base)) && !std::exchange(g_far_warned, true))
+        KW_W("rider_view: seat offset exceeds the tested +-1,000,000 m range; far offsets may lose float32 precision on screen");
+    return KILN_OK;
 }
 
 constexpr Table g_table{{sizeof(Table), 1}, &glide, &seat};
@@ -196,6 +202,7 @@ void off() {
     g_book.clear();
     g_seats.clear();
     g_told = 0;
+    g_far_warned = false;
 }
 
 }  // namespace kw::rider_view

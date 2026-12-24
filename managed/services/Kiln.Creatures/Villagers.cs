@@ -160,7 +160,7 @@ public sealed partial class Villager
     /// does. A name of its own: <see cref="Follow"/> takes no new overload.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A distance is not a number, <see cref="VillagerFollowOptions.Distance"/>
-    /// is below 1 m, or <see cref="VillagerFollowOptions.StartDistance"/> is nearer than it or infinite.</exception>
+    /// is negative or infinite, or <see cref="VillagerFollowOptions.StartDistance"/> is nearer than it or infinite.</exception>
     public void FollowWith(EntityId target, VillagerFollowOptions options)
     {
         VillagerFollows.Check(options);
@@ -326,7 +326,7 @@ public sealed record VillagerFollowOptions
     /// catch-up after 6 s without a path.</summary>
     public static readonly VillagerFollowOptions Default = new();
 
-    /// <summary>How close he keeps (metres, 1 or more; default 4): he walks after the target until he is this near.</summary>
+    /// <summary>How close he keeps (metres, 0 or more, tested 1 m or more; default 4): he walks after the target until he is this near.</summary>
     public double Distance { get; init; } = 4;
 
     /// <summary>Beyond this he is teleported next to the target with the engine's teleport (metres; 0 or less: never;

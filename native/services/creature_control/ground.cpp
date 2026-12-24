@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+#include <cmath>
+#include <unordered_set>
 #include <utility>
 
 #include "ground.h"
@@ -24,6 +26,7 @@ uint64_t active_epoch = 0, current_step = 0;  // change at the Pre job barrier
 std::mutex feed_mu;
 GroundFeeds queued;
 GroundFeeds applied;
+std::unordered_set<KilnOwner> warned_pivot;
 std::atomic<bool> has_work{false};
 
 bool has_input(KilnEntity entity) {
@@ -174,6 +177,7 @@ void ground_program_update(uint64_t epoch, uint32_t broker_id, uint64_t step) {
         }
         applied.clear();
         queued.clear();
+        warned_pivot.clear();
         has_work.store(false, std::memory_order_release);
     }
     active_epoch = usable ? epoch : 0;
@@ -209,11 +213,24 @@ KilnResult ground_submit(KilnOwner owner, const KilnGroundDriveCommand* q, uint3
     if (!result || !q || q->size < kFirstSize || q->reserved || q->body.reserved || q->jump > 1 || !owner)
         return KILN_ERR_INVALID_ARGUMENT;
     const bool can_pivot = q->size >= sizeof *q;
-    if (can_pivot && (!(std::abs(q->pivot) <= kMaxPivot) || q->reserved2)) return KILN_ERR_INVALID_ARGUMENT;
+    if (can_pivot && (!std::isfinite(q->pivot) || q->reserved2)) return KILN_ERR_INVALID_ARGUMENT;
     GroundFeed f{owner, q->body, q->lease, q->transition_sequence, current_step, {}, q->jump != 0};
     if (!prepare_ground(q->move_x, q->move_z, q->look_x, q->look_z, q->gait, &f.command))
         return KILN_ERR_INVALID_ARGUMENT;
-    if (can_pivot) f.command.pivot = q->pivot;
+    if (can_pivot) {
+        f.command.pivot = q->pivot;
+        if (std::abs(q->pivot) > kMaxPivot) {
+            bool warn = false;
+            {
+                std::lock_guard lock(feed_mu);
+                warn = warned_pivot.insert(owner).second;
+            }
+            if (warn)
+                logf(KILN_LOG_WARN,
+                     "ground drive pivot %.6g m is outside the tested -%.0f..%.0f m range; a far pivot can sweep the body rapidly into geometry",
+                     q->pivot, kMaxPivot, kMaxPivot);
+        }
+    }
     *result = KILN_GROUND_UNAVAILABLE;
     if (!ground_ready(active_epoch)) return KILN_OK;
     *result = KILN_GROUND_NO_AUTHORITY;

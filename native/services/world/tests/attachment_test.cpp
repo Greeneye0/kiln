@@ -56,6 +56,9 @@ struct FakeGame final : Game {
     inline static FakeGame* current = nullptr;
     std::map<KilnEntity, std::pair<Key, Body>> entities;
 
+    std::vector<std::string> warnings;
+    void warn(const char* msg) override { warnings.emplace_back(msg); }
+
     uint64_t world() override { return session; }
     bool available() override { return on; }
     bool point_ready(Key key, uint32_t point) override {
@@ -1538,5 +1541,32 @@ int main() {
     seated_riders();
     teleported_riders();
     seat_heights();
+    {
+        // W12: far finite offsets (< 2^31 fixed-point world width) succeed and warn once; >= 2^31 / NaN still refused.
+        Fixture f;
+        Request far = root(f.a, f.b);
+        far.offset.position[0] = 2000000.0f;
+        check(f.service.attach(12, far).state == KILN_ATTACH_PENDING, "offset 2e6 m is accepted (W12)");
+        check(f.game.warnings.size() == 1, "far offset warns once (W12)");
+        Request too_wide = root(f.a, f.c);
+        too_wide.offset.position[0] = 2147483648.0f;
+        check(f.service.attach(12, too_wide).reason == KILN_ATTACH_INVALID, "offset at 2^31 m fixed-point width is refused");
+
+        // W14: more than 1024 active links and more than 256 watches are accepted (growing maps) and warn once each.
+        Fixture big;
+        std::vector<KilnHandle> handles;
+        for (uint32_t i = 0; i < 1030; ++i) {
+            const Key child = big.game.spawn(5000 + i);
+            const auto st = big.service.attach(12, root(big.a, child));
+            check(st.state == KILN_ATTACH_PENDING, "link beyond 1024 is accepted (W14)");
+            handles.push_back(st.handle);
+        }
+        check(big.service.query(12, handles.back()).state == KILN_ATTACH_PENDING, "lookup past 1024 links works");
+        for (int i = 0; i < 260; ++i) {
+            const auto wh = big.service.watch(12, [](uint32_t, const State*, void*) -> bool { return true; }, nullptr);
+            check(wh != 0, "watch beyond 256 is accepted (W14)");
+        }
+        check(big.game.warnings.size() == 2, "W14 warns once for >1024 links and once for >256 watches");
+    }
     std::cout << checks << " attachment lifecycle checks passed\n";
 }

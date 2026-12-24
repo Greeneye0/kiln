@@ -8,21 +8,21 @@ namespace Kiln.Blocks.Tests;
 public sealed class VillagerRangesTests
 {
     [Theory]
-    [InlineData(0.5)]
     [InlineData(0)]
     [InlineData(-3)]
-    [InlineData(257)]
     [InlineData(double.NaN)]
     [InlineData(double.PositiveInfinity)]
-    public void ARangeOutside1To256IsABadArgument(double v) =>
+    public void ARangeNotPositiveFiniteIsABadArgument(double v) =>
         Assert.Throws<ArgumentOutOfRangeException>(() => Villager.Check(v, "bed"));
 
     [Theory]
     [InlineData(null)]
+    [InlineData(0.5d)]
     [InlineData(1d)]
     [InlineData(50d)]
     [InlineData(256d)]
-    public void NullKeepsAndAnyRangeInsideIsTaken(double? v) => Villager.Check(v, "work");
+    [InlineData(257d)]
+    public void NullKeepsAndAnyPositiveFiniteRangeIsTaken(double? v) => Villager.Check(v, "work");
 
     [Fact]
     public void TheRangesAreTheTemplatesBedAndTargetRadius()

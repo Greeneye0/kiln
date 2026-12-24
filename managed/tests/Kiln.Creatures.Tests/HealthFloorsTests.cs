@@ -31,6 +31,11 @@ public sealed class HealthFloorsTests
         Assert.Equal(5000, HealthFloors.MaxHealthTarget("5000", 99));
         Assert.Equal(990, HealthFloors.MaxHealthTarget("x10", 99));
         Assert.Equal(149, HealthFloors.MaxHealthTarget("X1.5", 99));
+        // Values above 1,000,000,000 up to int.MaxValue are accepted without clamping (W33); > int.MaxValue still fails (Class 1).
+        Assert.Equal(1_500_000_000, HealthFloors.MaxHealthTarget("1500000000", 99));
+        Assert.Equal(2_000_000_000, HealthFloors.MaxHealthTarget("x20000000", 100));
+        Assert.Throws<OverflowException>(() => HealthFloors.MaxHealthTarget("3000000000", 99));
+        Assert.Throws<FormatException>(() => HealthFloors.MaxHealthTarget("x30000000", 100));
         Assert.Throws<FormatException>(() => HealthFloors.MaxHealthTarget("0", 99));
         Assert.Throws<FormatException>(() => HealthFloors.MaxHealthTarget("x0", 99));
         Assert.Throws<FormatException>(() => HealthFloors.MaxHealthTarget("x2", 0));

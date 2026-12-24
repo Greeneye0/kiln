@@ -60,7 +60,7 @@ public readonly record struct FlightTakeOff
 /// roll included. Since 0.2.0-dev.33.28.</summary>
 /// <remarks>Everything else of the creature goes through rock, walls and trees, and so does a rider outside the capsule.
 /// It turns about the same point as the creature: the feet, or <see cref="FlightVelocity.Pivot"/>.
-/// Kiln takes any capsule whose ends are within 16 m of the feet and whose radius is 0.05 to 8 m.</remarks>
+/// Tested for ends within ±16 m of the feet and radius 0.05 to 8 m; larger or thinner finite positive capsules warn once and still run.</remarks>
 /// <param name="From">One end of the line, in metres from the creature's feet, at world size: X to its right, Y up, Z ahead.</param>
 /// <param name="To">The other end. The same place as <paramref name="From"/> makes a ball.</param>
 /// <param name="Radius">The thickness around the line, in metres. The capsule reaches this far beyond both ends.</param>
@@ -88,7 +88,7 @@ public readonly record struct FlightVelocity(Vector3 MetresPerSecond, Vector3 Lo
     public Quaternion? Attitude { get; init; }
 
     /// <summary>The point of the body it turns about on its way to <see cref="Attitude"/>, or null: its feet. In metres from
-    /// the feet, at world size, in the creature's own directions: X to its right, Y up, Z ahead. Within 16 m on each axis.
+    /// the feet, at world size, in the creature's own directions: X to its right, Y up, Z ahead. Tested within ±16 m on each axis (farther finite pivots warn once and still run).
     /// That point flies at <see cref="MetresPerSecond"/>, and the feet swing round it: with the middle of the body here, a
     /// creature rolls and loops on the spot. A <see cref="FlightTakeOff.Body"/> turns about the same point, and
     /// <see cref="FlightReading.Velocity"/> leaves the feet's swing out. Counts only together with an attitude: a body that

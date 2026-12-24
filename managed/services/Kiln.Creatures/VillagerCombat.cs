@@ -31,15 +31,15 @@ public abstract record VillagerFightOrder
     /// game's Reset) when he falls more than <paramref name="CatchUp"/> metres behind. The order ends when the player leaves:
     /// the villager stands down (a civilian again).</summary>
     /// <param name="Player">The player he follows.</param>
-    /// <param name="Distance">How close he keeps (metres; 1 to 30).</param>
-    /// <param name="CatchUp">How far behind he may fall before the catch-up teleport (metres; 10 to 500; 0: never).</param>
+    /// <param name="Distance">How close he keeps (metres; above 0, tested 1 to 30).</param>
+    /// <param name="CatchUp">How far behind he may fall before the catch-up teleport (metres; 0: never, tested 10 to 500).</param>
     public sealed record Escort(EntityId Player, double Distance = 4, double CatchUp = 40) : VillagerFightOrder;
 
     /// <summary>A Vanguard who fights from the start: he holds <paramref name="Post"/> and takes on hostiles within
     /// <paramref name="Radius"/> metres of it. Away from the post with no target he walks there (the game's own walk home,
     /// on its navigation grid near players) and stays; after a fight he walks back.</summary>
     /// <param name="Post">Where he stands.</param>
-    /// <param name="Radius">How near a hostile has to come before he takes it on (metres; 2 to 100).</param>
+    /// <param name="Radius">How near a hostile has to come before he takes it on (metres; above 0, tested 2 to 100).</param>
     /// <param name="Leash">How far from the post he goes after an enemy (metres in a straight line; at least
     /// <paramref name="Radius"/>). An enemy farther from the post than this he attacks no more, not from where he stands either: he
     /// forgets it, walks back and takes on others. So one that shoots at him from beyond the leash hits him without an answer. A
@@ -51,8 +51,8 @@ public abstract record VillagerFightOrder
     /// <paramref name="Post"/>: then he fights (as a <see cref="Hold"/> of the post), and once no hostile was that near for
     /// <paramref name="CalmAfter"/> he is a civilian again and his routine goes on.</summary>
     /// <param name="Post">The place he watches (his home, a gate).</param>
-    /// <param name="AlertRadius">How near a hostile comes before he fights (metres; 2 to 100).</param>
-    /// <param name="CalmAfter">How long no hostile has to be near before he calms down; zero (the default): 10 seconds.</param>
+    /// <param name="AlertRadius">How near a hostile comes before he fights (metres; above 0, tested 2 to 100).</param>
+    /// <param name="CalmAfter">How long no hostile has to be near before he calms down (0 or more, tested up to 1 hour); zero (the default): 10 seconds.</param>
     public sealed record Watch(WorldPosition Post, double AlertRadius = 25, TimeSpan CalmAfter = default) : VillagerFightOrder;
 
     /// <summary>He goes for <paramref name="Target"/> (the game's threat, held as his target). When the target is gone or
@@ -70,15 +70,15 @@ public sealed record VillagerFightOptions
     /// body carries the weapon tags their hits need.</summary>
     public VillagerFightStyle Style { get; init; } = VillagerFightStyle.SwordAndShield;
 
-    /// <summary>His level (1 to 60; his health follows it). Null: the escorted player's level for an
+    /// <summary>His level (1 or more, tested 1 to 60; his health follows it). Null: the escorted player's level for an
     /// <see cref="VillagerFightOrder.Escort"/>, else 1.</summary>
     public int? Level { get; init; }
 
-    /// <summary>A factor on his maximum health at his level (0.1 to 10; the game's enemy scaling applies it at its next update,
+    /// <summary>A factor on his maximum health at his level (above 0, tested 0.1 to 10; the game's enemy scaling applies it at its next update,
     /// which the order forces).</summary>
     public double HealthFactor { get; init; } = 1;
 
-    /// <summary>A factor on the damage he deals (0 to 10).</summary>
+    /// <summary>A factor on the damage he deals (0 or more, tested 0 to 10).</summary>
     public double DamageFactor { get; init; } = 1;
 
     /// <summary>Enemies may hit him while he fights (and a lethal hit downs him). False: no hit lands on him, and no enemy

@@ -117,11 +117,20 @@ public sealed unsafe partial class RidePlayerFlightTests
     public void ALeadThatCannotBeIsRefused()
     {
         var id = Ride();
-        foreach (var bad in (FlightLead[])[new() { Bank = -1 }, new() { Bank = float.NaN }, new() { Nose = 91 }, new() { Turn = float.PositiveInfinity },
-                     new() { MostBank = 181 }, new() { ViewForFullBank = 0 }, new() { Answer = Sec(6) }, new() { Ease = Sec(-1) },
-                     new() { Pivot = new(0, float.NaN, 0) }])
+        foreach (var bad in (FlightLead[])[new() { Bank = -1 }, new() { Bank = float.NaN }, new() { Turn = float.PositiveInfinity },
+                     new() { ViewForFullBank = 0 }, new() { ViewForFullBank = -1 }, new() { Answer = Sec(-1) }, new() { Ease = Sec(-1) },
+                     new() { Pivot = new(0, float.NaN, 0) }, new() { Pivot = new(2_147_483_648f, 0, 0) }])
             Assert.Throws<ArgumentOutOfRangeException>(() => RideSeats.SetFlightLead(id, bad));
         Assert.Equal(FlightLead.Off, RideSeats.FlightLeadOf(id));
+        // Values beyond the tested ranges succeed and warn instead of throwing (U06).
+        foreach (var wide in (FlightLead[])[new() { Nose = 91 }, new() { MostBank = 181 }, new() { ViewForFullBank = 0.05f },
+                     new() { ViewForFullBank = 200 }, new() { Answer = Sec(6) }, new() { Ease = Sec(0.05) }, new() { Ease = Sec(12) },
+                     new() { Pivot = new(0, 200, 0) }])
+        {
+            Assert.Equal(RideStatus.Active, RideSeats.SetFlightLead(id, wide).Status);
+            Assert.Equal(wide, RideSeats.FlightLeadOf(id));
+        }
+        RideSeats.SetFlightLead(id, FlightLead.Off);
         // The defaults, and that the turn is the mod's own decision
         var plain = new FlightLead();
         Assert.Equal((15f, 8f, 0f, false), (plain.Bank, plain.Nose, plain.Turn, plain.IsOff));
@@ -183,9 +192,12 @@ public sealed unsafe partial class RidePlayerFlightTests
         Assert.Equal((35f, 0.5f, new Vector3(0, 1.5f, 0), 0.25f), (hint.ViewForFullBank, hint.Answer, hint.Pivot, hint.Ease));
         Assert.Equal((0u, -1f), (Heard[1].Word, Heard[1].RoundTrip));
         foreach (var bad in (RiderLead[])[lead with { Rider = default }, lead with { Body = default }, lead with { Word = (RiderLeadWord)3 },
-                     lead with { Lead = new() { Bank = 200 } }])
+                     lead with { Lead = new() { Bank = -1 } }, lead with { Lead = new() { ViewForFullBank = 0 } }])
             Assert.False(RiderViews.Draw(bad, null));
         Assert.Equal(2, Heard.Count);
+        Assert.True(RiderViews.Draw(lead with { Lead = new() { Bank = 200, Answer = Sec(12) } }, null));
+        Assert.Equal(3, Heard.Count);
+        Assert.Equal((200f, 12f), (Heard[2].Hint.Bank, Heard[2].Hint.Answer));
         Assert.Equal(new FlightLeadReading { State = FlightLeadState.Leading, Mount = new(Body), Bank = 9, Nose = -3, Delay = Sec(0.25) }, FlightLead.Drawn);
     }
 }

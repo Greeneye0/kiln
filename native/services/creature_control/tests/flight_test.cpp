@@ -25,8 +25,14 @@ int main() {
     assert(read_declared_flight_profile(base_profiles, false, false, &declared));
     assert(!read_declared_flight_profile(base_profiles, false, true, &declared));
     assert(!read_declared_flight_profile(base_profiles, true, false, &declared));
-    const auto invalid_turn = R"({"staged":true,"entries":{"kiln:momentum":{"accelerationMultiplier":2,"deceleration":3,"turnRate":721}}})";
-    assert(!read_declared_flight_profile(invalid_turn, true, true, &declared));
+    const auto wide_turn = R"({"staged":true,"entries":{"kiln:momentum":{"accelerationMultiplier":5,"deceleration":80,"turnRate":721}}})";
+    assert(read_declared_flight_profile(wide_turn, true, true, &declared));
+    assert(declared.acceleration_multiplier == 5 && declared.momentum.deceleration_mps2 == 80 &&
+           declared.momentum.turn_degrees_per_second == 721);
+    const auto nonpositive_turn = R"({"staged":true,"entries":{"kiln:momentum":{"accelerationMultiplier":2,"deceleration":3,"turnRate":0}}})";
+    assert(!read_declared_flight_profile(nonpositive_turn, true, true, &declared));
+    const auto nonpositive_scale = R"({"staged":true,"entries":{"kiln:hover":{"accelerationMultiplier":0}}})";
+    assert(!read_declared_flight_profile(nonpositive_scale, false, true, &declared));
     const auto invalid_scale = R"({"staged":true,"entries":{"kiln:hover":{"accelerationMultiplier":1e999}}})";
     assert(!read_declared_flight_profile(invalid_scale, false, true, &declared));
     assert(valid_momentum(coast));

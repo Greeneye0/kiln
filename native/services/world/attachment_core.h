@@ -6,6 +6,8 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "attachment_safety.h"
@@ -24,12 +26,22 @@ inline bool same(const Key& a, const Key& b) {
            a.player_session == b.player_session;
 }
 
+inline constexpr float kTestedOffsetMetres = 1000000.0f;
+// Game WorldPosition is signed 32.32 fixed-point (±2^31 m).
+inline constexpr float kMaxOffsetMetres = 2147483648.0f;
+
 inline bool valid_offset(const Offset& offset) {
     double norm = 0;
     for (float n : offset.position)
-        if (!std::isfinite(n) || std::abs(n) > 1000000.0f) return false;
+        if (!std::isfinite(n) || std::abs(n) >= kMaxOffsetMetres) return false;
     for (float q : offset.orientation) norm += static_cast<double>(q) * q;
     return std::abs(norm - 1.0) <= 0.001;
+}
+
+inline bool far_offset(const Offset& offset) {
+    for (float n : offset.position)
+        if (std::abs(n) > kTestedOffsetMetres) return true;
+    return false;
 }
 
 // Byte-for-byte form of the qualified root component. Reflected names, sizes and offsets are checked before use.
@@ -115,6 +127,7 @@ struct Game {
     virtual bool invoke(KilnAttachmentWatchFn callback, uint32_t phase, const State& state, void* user) {
         return callback(phase, &state, user);
     }
+    virtual void warn(const char*) {}
 };
 
 enum class Operation { Add, Write, Remove };
@@ -200,6 +213,7 @@ private:
     Row* row_for(KilnHandle handle);
     Row* child_row(KilnEntity child);
     bool unchanged(KilnEntity child, KilnHandle handle, uint64_t revision);
+    void warn_once(KilnOwner owner, uint32_t kind, const char* fmt, ...);
 
     // The tick thread owns the graph. During a step the program worker also
     // reads it in can_execute. Serialize tick-side mutations with that read,
@@ -207,6 +221,8 @@ private:
     std::mutex graph_mutex_;
     Game& game_;
     std::map<KilnEntity, Row> rows_;
+    std::unordered_map<KilnHandle, KilnEntity> by_handle_;
+    std::unordered_set<uint64_t> warned_;
     std::vector<kw::pairs::Pair> seated_;
     std::map<KilnHandle, State> terminal_;
     std::deque<KilnHandle> terminal_order_;

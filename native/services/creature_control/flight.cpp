@@ -2,11 +2,13 @@
 // gate: binder creatureState (an exact active control lease feeds kiln.world and the checked native velocity stores)
 #include <algorithm>
 #include <bit>
+#include <cstdarg>
 #include <cstdio>
 #include <mutex>
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <unordered_set>
 
 #include "../world/kiln_world_airborne_internal.h"
 #include "../world/kiln_world_lifetime_internal.h"
@@ -202,8 +204,24 @@ uint64_t box_step = 0;  // the step a landing body last had the volume query to 
 // Ground programs read ownership on workers, so map and phase changes share flights_mu with flight_owns_body.
 std::mutex flights_mu;
 std::unordered_map<KilnEntity, Flight> flights;
+std::unordered_set<uint64_t> soft_warned;  // (owner << 3) | kind: once per owner and soft limit per world
 std::vector<Frame> frames;
 std::vector<std::string> said;  // tick thread: what flight_pre found under flights_mu, logged once it has let go
+
+constexpr uint32_t kWarnProfile = 0, kWarnDefaultsClamp = 1, kWarnFlightBody = 2, kWarnFlightPivot = 3;
+
+void warn_soft_once(KilnOwner owner, uint32_t kind, const char* fmt, ...) {
+    {
+        std::lock_guard lock(flights_mu);
+        if (!soft_warned.insert((owner << 3) | (kind & 7u)).second) return;
+    }
+    char buf[384];
+    va_list args;
+    va_start(args, fmt);
+    std::vsnprintf(buf, sizeof buf, fmt, args);
+    va_end(args);
+    logf(KILN_LOG_WARN, "%s", buf);
+}
 
 KilnStr str(std::string_view text) { return {text.data(), text.size()}; }
 
@@ -329,15 +347,15 @@ bool position_of(KilnEntity entity, KilnVec3& p) {
     return world->position(entity, &p) == KILN_OK && std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
 }
 
-bool declared_profile(bool momentum, bool require_staged, DeclaredFlightProfile* out) {
+bool declared_profile(bool momentum, bool require_staged, DeclaredFlightProfile* out, std::string* warning = nullptr) {
     char value[8192]{};
     size_t length = 0;
     if (profiles->resolved_json(str("kiln:movementProfiles"), value, sizeof value, &length) != KILN_OK ||
         length == 0 || length >= sizeof value) return false;
-    return read_declared_flight_profile(std::string_view(value, length), momentum, require_staged, out);
+    return read_declared_flight_profile(std::string_view(value, length), momentum, require_staged, out, warning);
 }
 
-bool body_defaults(KilnEntity entity, const void* flying, float multiplier, FlightTuning* out) {
+bool body_defaults(KilnOwner owner, KilnEntity entity, const void* flying, float multiplier, FlightTuning* out) {
     // creatures.speed.run is Movement.dataStorage[4], which is copied to the body's Movement on spawn.
     uint32_t size = 0;
     const auto* movement = static_cast<const uint8_t*>(world->component(entity, movement_hash, &size));
@@ -347,7 +365,14 @@ bool body_defaults(KilnEntity entity, const void* flying, float multiplier, Flig
     std::memcpy(&run, movement + move_run, sizeof run);
     std::memcpy(&acceleration, flying, sizeof acceleration);
     if (!std::isfinite(run) || run < 0.5f || !std::isfinite(acceleration) || acceleration < 0.5f) return false;
-    *out = {std::min(run, 60.0f), std::min(run, 4.0f), std::clamp(acceleration * multiplier, 0.5f, 60.0f), 24};
+    const float raw_accel = acceleration * multiplier;
+    const float horiz = std::min(run, 60.0f);
+    const float accel = std::clamp(raw_accel, 0.5f, 60.0f);
+    if (run > 60.0f || raw_accel < 0.5f || raw_accel > 60.0f)
+        warn_soft_once(owner, kWarnDefaultsClamp,
+                       "default flight profile clamped body run=%.6g (cap 60 m/s) / accel=%.6g (cap 0.5..60 m/s^2) as documented; pass an explicit FlightProfile to exceed default caps",
+                       run, raw_accel);
+    *out = {horiz, std::min(run, 4.0f), accel, 24};
     return true;
 }
 
@@ -1391,10 +1416,15 @@ KilnResult begin_flight(KilnOwner owner, const KilnFlightAuthority* a, const Req
     const bool momentum_mode = q.mode == KILN_FLIGHT_MOMENTUM;
     if (q.defaults || q.declared_coasting) {
         DeclaredFlightProfile profile{};
+        std::string profile_warn;
         out->result = KILN_FLIGHT_UNAVAILABLE;
-        if (!profiles_available || !declared_profile(momentum_mode, true, &profile)) return KILN_OK;
+        if (!profiles_available || !declared_profile(momentum_mode, true, &profile, &profile_warn)) return KILN_OK;
+        if (!profile_warn.empty())
+            warn_soft_once(owner, kWarnProfile,
+                           "kiln:movementProfiles (%s): %s; applying as asked",
+                           momentum_mode ? "kiln:momentum" : "kiln:hover", profile_warn.c_str());
         out->result = KILN_FLIGHT_UNSUPPORTED_BODY;
-        if (q.defaults && !body_defaults(a->body.entity, config, profile.acceleration_multiplier, &tuning)) return KILN_OK;
+        if (q.defaults && !body_defaults(owner, a->body.entity, config, profile.acceleration_multiplier, &tuning)) return KILN_OK;
         momentum = profile.momentum;
     }
     Flight f{owner, *a, tuning, now_ns};
@@ -1651,6 +1681,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
         std::lock_guard lock(flights_mu);
         if (next_epoch != epoch) {
             flights.clear();
+            soft_warned.clear();
             noted_in_air.clear();
             attached.clear();
             box_step = 0;
@@ -2032,6 +2063,15 @@ KilnResult flight_take_off(KilnOwner owner, const KilnFlightAuthority* a, const 
         return KILN_ERR_INVALID_ARGUMENT;
     const bool shaped = t->flags & KILN_TAKE_OFF_BODY;
     if (shaped && (t->size < sizeof *t || !valid_flight_body(t->body))) return KILN_ERR_INVALID_ARGUMENT;
+    if (shaped) {
+        bool far_end = false;
+        for (const float n : {t->body.from[0], t->body.from[1], t->body.from[2], t->body.to[0], t->body.to[1], t->body.to[2]})
+            far_end |= std::abs(n) > kFarthestPoint;
+        if (far_end || t->body.radius < 0.05f || t->body.radius > 8.0f)
+            warn_soft_once(owner, kWarnFlightBody,
+                           "flight body radius=%.6g / ends outside the tested +-16 m, 0.05..8 m range; thin capsules may tunnel and large ones slow sweeps",
+                           t->body.radius);
+    }
     const auto& p = t->profile;
     if (p.mode > KILN_FLIGHT_MOMENTUM) return KILN_ERR_INVALID_ARGUMENT;
     Request q{};
@@ -2067,8 +2107,15 @@ KilnResult flight_submit_velocity(KilnOwner owner, const KilnFlightVelocity* q, 
     if (pivoted) {
         if (q->size < sizeof *q || !(q->flags & KILN_FLIGHT_VELOCITY_ATTITUDE)) return KILN_ERR_INVALID_ARGUMENT;
         std::memcpy(pivot, q->pivot, sizeof pivot);
-        for (const float n : pivot)
-            if (!(std::abs(n) <= kFarthestPoint)) return KILN_ERR_INVALID_ARGUMENT;  // not finite fails too
+        bool far = false;
+        for (const float n : pivot) {
+            if (!std::isfinite(n)) return KILN_ERR_INVALID_ARGUMENT;
+            far |= std::abs(n) > kFarthestPoint;
+        }
+        if (far)
+            warn_soft_once(owner, kWarnFlightPivot,
+                           "flight velocity pivot (%.6g, %.6g, %.6g) m is outside the tested +-16 m range; a far pivot can sweep the body rapidly into geometry",
+                           pivot[0], pivot[1], pivot[2]);
     }
     for (const float n : {q->velocity_x, q->velocity_y, q->velocity_z, q->look_x, q->look_y, q->look_z})
         if (!std::isfinite(n)) return KILN_ERR_INVALID_ARGUMENT;

@@ -74,6 +74,7 @@ std::atomic<bool> g_any{false};
 std::atomic<bool> g_faulted{false};
 bool g_usable = false, g_published = false;
 std::atomic<bool> g_failed{false};        // until the next client world
+std::atomic<bool> g_wide_warned{false};   // once per client world for soft-limit lead hints
 int g_told_log = 0;
 constexpr int kTold = 8;                  // leads in kiln.log at Info in this client world; later ones are Debug
 const KilnClientApi* g_client = nullptr;
@@ -326,7 +327,11 @@ KilnResult KILN_CALL tell(uint32_t rider, uint32_t body, uint32_t what, const Hi
     one->what = static_cast<What>(what);
     one->told = clock();
     one->round_trip = std::isfinite(round_trip) && round_trip >= 0 ? round_trip : -1;
-    if (what == kLeads) one->lead.hint(*hint);  // a held one is eased out with the numbers it has
+    if (what == kLeads) {
+        if (asks(*hint) && outside_tested(*hint) && !g_wide_warned.exchange(true, std::memory_order_relaxed))
+            KW_W("flight_lead: hint values exceed the tested ranges (angles 0..90/180 deg, ViewForFullBank 0.1..180 deg, Answer <= 5 s, Pivot +-100 m, Ease 0.1..10 s); applying as asked (Ease < 0.1 s counts as 0.1 s)");
+        one->lead.hint(*hint);  // a held one is eased out with the numbers it has
+    }
     return KILN_OK;
 }
 
@@ -460,6 +465,7 @@ void world_event(const KilnWorldEvent* event) {
     clear();
     for (Stage& stage : g_stages) stage.slot.store(-1, std::memory_order_release);
     g_told_log = 0;
+    g_wide_warned.store(false, std::memory_order_relaxed);
     if (event->event != KILN_WORLD_STARTED) return;
     take_out();
     g_faulted.store(false, std::memory_order_release);

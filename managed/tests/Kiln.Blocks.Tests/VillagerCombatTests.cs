@@ -576,6 +576,11 @@ public sealed class VillagerCombatTests
         Assert.Throws<ArgumentException>(() => VillagerDowning.SetPolicy(gunther, new VillagerDownedPolicy { RecoverHealth = 0 }));
         Assert.Throws<ArgumentException>(() => VillagerDowning.SetPolicy(gunther, new VillagerDownedPolicy { RecoverHealth = double.NaN }));
         Assert.Throws<ArgumentException>(() => VillagerDowning.SetPolicy(gunther, new VillagerDownedPolicy { Then = (VillagerDownedOutcome)7 }));
+        // Values beyond the tested 1 s..1 h and (0, 1] are accepted with a warning, and RecoverHealth > 1 caps cleanly at max health (W27).
+        var widePolicy = new VillagerDownedPolicy { Duration = TimeSpan.FromMilliseconds(500), RecoverHealth = 1e12 };
+        VillagerDowning.SetPolicy(gunther, widePolicy);
+        Assert.Equal(widePolicy, VillagerDowning.PolicyOf(gunther));
+        VillagerDowning.SetPolicy(gunther, null);
         Assert.Same(VillagerDownedPolicy.Default, VillagerDowning.PolicyOf(gunther));
         Assert.Equal(TimeSpan.FromSeconds(20), VillagerDownedPolicy.Default.Duration);
         Assert.Equal(0.25, VillagerDownedPolicy.Default.RecoverHealth);

@@ -113,7 +113,7 @@ public enum AttachmentReason
     /// <summary>An attachment watcher refused the proposal.</summary>
     Vetoed = 12,
 
-    /// <summary>A relation is already changing, or the service has reached its active relation limit.</summary>
+    /// <summary>A relation is already changing.</summary>
     Busy = 13,
 
     /// <summary>The captured endpoint or relation handle no longer matches the current relation.</summary>

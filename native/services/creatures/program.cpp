@@ -37,6 +37,8 @@ uint32_t g_ev_hash[EV_COUNT] = {};
 std::mutex g_mu;
 std::vector<KilnCreatureCommand> g_queue;
 std::vector<KilnNpcCommand> g_npc_queue;
+bool g_queue_warned = false, g_npc_queue_warned = false;
+constexpr size_t kTestedQueue = 256;
 std::atomic<uint64_t> g_sent{0}, g_marked{0}, g_mark_runs{0};
 std::atomic<int> g_mark_logs{0};
 
@@ -285,6 +287,8 @@ void KILN_CALL world_event(const KilnWorldEvent* e, void*) {
     std::lock_guard lock(g_mu);
     g_queue.clear();
     g_npc_queue.clear();
+    g_queue_warned = false;
+    g_npc_queue_warned = false;
     g_control.clear();  // ControlTarget's pending records (since 1.0): entity ids must not carry to the next world
 }
 
@@ -409,8 +413,12 @@ KilnResult program_command(const KilnCreatureCommand* c) {
         return KILN_ERR_INVALID_ARGUMENT;
     if (!program_commands_active()) return KILN_ERR_UNAVAILABLE;
     std::lock_guard lock(g_mu);
-    if (g_queue.size() >= 256) return KILN_ERR_BUFFER_TOO_SMALL;
     g_queue.push_back(*c);
+    if (g_queue.size() > kTestedQueue && !g_queue_warned) {
+        g_queue_warned = true;
+        KC_W("creature command queue exceeded the tested %zu commands in one step (%zu queued); the game's own event buffer may drop excess commands",
+             kTestedQueue, g_queue.size());
+    }
     if (c->kind == KILN_CREATURE_CMD_CONTROL) g_control[c->entity] = ControlPending{c->target, ++g_control_seq, 0, false};
     return KILN_OK;
 }
@@ -464,8 +472,12 @@ KilnResult KILN_CALL program_npc_command(const KilnNpcCommand* c) {
     if (!c || c->size < sizeof(KilnNpcCommand) || c->type > KILN_NPC_CMD_GOTO || !c->npc_id) return KILN_ERR_INVALID_ARGUMENT;
     if (!program_commands_active()) return KILN_ERR_UNAVAILABLE;
     std::lock_guard lock(g_mu);
-    if (g_npc_queue.size() >= 256) return KILN_ERR_BUFFER_TOO_SMALL;
     g_npc_queue.push_back(*c);
+    if (g_npc_queue.size() > kTestedQueue && !g_npc_queue_warned) {
+        g_npc_queue_warned = true;
+        KC_W("NPC command queue exceeded the tested %zu commands in one step (%zu queued); the game's own event buffer may drop excess commands",
+             kTestedQueue, g_npc_queue.size());
+    }
     return KILN_OK;
 }
 

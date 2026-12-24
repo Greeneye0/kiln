@@ -37,7 +37,7 @@ public static class CreatureAdminCommands
         }
     }
 
-    private const int MaxSpawnCount = 100;
+    private const int TestedSpawnCount = 100;
 
     private static class BuiltInHolder
     {
@@ -105,14 +105,14 @@ public static class CreatureAdminCommands
                 .Then(Commands.Argument("entity", Arg.Entity()).Executes(Reset)))
             .Then(Commands.Literal("spawn").Describe("spawns a variant or template at you, a player, or x y z")
                 .Then(Commands.Argument("template", Arg.SuggestString(SuggestTemplates)).Describe("variant id, template name, display name, or GUID").Executes(SpawnCmd)
-                    .Then(Commands.Argument("count", Arg.Int()).Describe($"how many to spawn (1..{MaxSpawnCount})").Executes(SpawnCmd)
+                    .Then(Commands.Argument("count", Arg.Int()).Describe($"how many to spawn (1 or more; tested up to {TestedSpawnCount})").Executes(SpawnCmd)
                         .Then(Commands.Argument("player", Arg.SuggestString(SuggestPlayers)).Describe("online player name, SteamID64, #entityId, or @s").Executes(SpawnCmd))
                         .Then(Commands.Argument("at", Arg.Position()).Describe("world position x y z").Executes(SpawnCmd)))
                     .Then(Commands.Argument("player", Arg.SuggestString(SuggestPlayers)).Describe("online player name, SteamID64, #entityId, or @s").Executes(SpawnCmd))
                     .Then(Commands.Argument("at", Arg.Position()).Describe("world position x y z").Executes(SpawnCmd))))
             .Then(Commands.Literal("dummy").Describe("spawns a training dummy with AI and damage off, refills and survives lethal damage")
                 .Then(Commands.Argument("template", Arg.SuggestString(SuggestTemplates)).Describe("variant id, template name, display name, or GUID").Executes(DummyCmd)
-                    .Then(Commands.Argument("count", Arg.Int()).Describe($"how many to spawn (1..{MaxSpawnCount})").Executes(DummyCmd)
+                    .Then(Commands.Argument("count", Arg.Int()).Describe($"how many to spawn (1 or more; tested up to {TestedSpawnCount})").Executes(DummyCmd)
                         .Then(Commands.Argument("at", Arg.Position()).Describe("world position x y z").Executes(DummyCmd)))
                     .Then(Commands.Argument("at", Arg.Position()).Describe("world position x y z").Executes(DummyCmd))))
             .Then(Commands.Literal("despawn").Describe("removes a creature, the corpses near you (dead), or the creatures commands and mods spawned near you (spawned); never players")
@@ -157,7 +157,7 @@ public static class CreatureAdminCommands
                 .Then(Commands.Literal("autorepair").Describe("on [seconds] | off: reset every animal whose feeder search is stuck that long (default 60)")
                     .Executes(AutoRepairCmd)
                     .Then(Commands.Argument("on", Arg.Bool()).Executes(AutoRepairCmd)
-                        .Then(Commands.Argument("seconds", Arg.Double(5, 3600)).Executes(AutoRepairCmd)))));
+                        .Then(Commands.Argument("seconds", Arg.Double()).Executes(AutoRepairCmd)))));
         return root;
     }
 
@@ -340,6 +340,7 @@ public static class CreatureAdminCommands
                     var r = Combat.RaiseMaxHealth(e, target);
                     if (!r.Ok) throw new CommandException($"max-health {value}: {r.Reason}");
                     c.Reply($"{e}: max-health at least {target}: {r}" +
+                            (target > HealthFloors.TestedMaxHealth ? " (warning: above tested 1,000,000,000)" : "") +
                             (r.Bonus == 0 ? " (its own maximum is already that high: a raise never lowers it)" : ""));
                     return;
                 }
@@ -494,9 +495,12 @@ public static class CreatureAdminCommands
         _autoRepair = null;
         if (on)
         {
+            var seconds = c.TryGet<double>("seconds", out var s) ? s : 60;
+            if (!double.IsFinite(seconds) || seconds <= 0)
+                throw new CommandException("seconds must be finite and greater than zero");
             var outer = ModContext.CurrentMod;
             ModContext.CurrentMod = null;  // the command's own, not the mod that registered /creature
-            try { _autoRepair = Animals.AutoRepair(TimeSpan.FromSeconds(c.TryGet<double>("seconds", out var s) ? s : 60)); }
+            try { _autoRepair = Animals.AutoRepair(TimeSpan.FromSeconds(seconds)); }
             finally { ModContext.CurrentMod = outer; }
         }
         c.Reply($"autorepair {(Animals.AutoRepairAfter is { } a2 ? $"on ({a2.TotalSeconds:0} s)" : "off")}");
@@ -587,7 +591,12 @@ public static class CreatureAdminCommands
         var what = c.Get<string>("template");
         var count = c.TryGet<int>("count", out var n) ? n : 1;
         if (count < 1) throw new CommandException($"count must be at least 1 (got {count})");
-        if (count > MaxSpawnCount) throw new CommandException($"count must be between 1 and {MaxSpawnCount} (got {count})");
+        if (count > TestedSpawnCount)
+        {
+            var warning = $"spawning {count} creatures exceeds the tested {TestedSpawnCount} per command and may lag the server";
+            Backend.Current.Log(0, LogLevel.Warn, $"kiln.creatures: /creature: {warning}");
+            c.Reply($"warning: {warning}");
+        }
         if (!Spawn.Available)
             throw new CommandException(!Creatures.Available
                 ? "kiln.creatures and kiln.spawn are not available on this server"

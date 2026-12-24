@@ -316,7 +316,7 @@ public static unsafe partial class CreatureControl
     /// yourself if you give up. A lease that ended answers Ok false with its reason. A late call (code of the mod after it
     /// unloaded: from a thread, a timer or an await) waits for nothing: Ok false, "the mod owner was retired", no snapshot
     /// (since 1.0).</summary>
-    /// <exception cref="ArgumentException">Lease 0, or a timeout outside 0.01..10 s.</exception>
+    /// <exception cref="ArgumentException">Lease 0, or a timeout that is non-finite or not above zero.</exception>
     /// <exception cref="KilnUnavailableException"><c>kiln.creature_control</c> is not loaded.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
@@ -324,12 +324,16 @@ public static unsafe partial class CreatureControl
     public static Task<ControlLeaseResult> WaitActive(ControlLeaseId lease, double timeoutSimSeconds = 0.5)
     {
         if (lease.Value == 0) throw new ArgumentException("lease 0", nameof(lease));
-        if (!double.IsFinite(timeoutSimSeconds) || timeoutSimSeconds < MinWait || timeoutSimSeconds > MaxWait)
-            throw new ArgumentOutOfRangeException(nameof(timeoutSimSeconds), timeoutSimSeconds, "a wait is 0.01 to 10 simulation seconds");
+        if (!double.IsFinite(timeoutSimSeconds) || timeoutSimSeconds <= 0)
+            throw new ArgumentOutOfRangeException(nameof(timeoutSimSeconds), timeoutSimSeconds, "a wait must be a finite duration above zero");
         // a late call (code of the mod after it unloaded: its thread, a timer, an await) waits for nothing, before the tick check
         if (!ModContext.TryCallerOrRetired("CreatureControl.WaitActive", out var mod)) return Task.FromResult(LateLease);
         var t = Table("CreatureControl.WaitActive");
         if (ModContext.LateCall("CreatureControl.WaitActive", mod)) return Task.FromResult(LateLease);  // the unloading instance's own call
+        if (timeoutSimSeconds < MinWait || timeoutSimSeconds > MaxWait)
+            SoftLimits.WarnOnce("CreatureControl.WaitActive.Timeout",
+                () => $"CreatureControl.WaitActive: timeout {timeoutSimSeconds:G} s is outside the tested 0.01..10 s range; very short waits may time out before the next step, and long waits stay pending until the lease activates, ends, or the mod unloads",
+                mod);
         var now = Query(t, lease.Value);
         if (now is null) return Task.FromResult(new ControlLeaseResult(false, NoLeaseReason, null));
         if (now.CanDrive) return Task.FromResult(new ControlLeaseResult(true, null, now));

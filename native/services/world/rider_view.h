@@ -32,15 +32,25 @@ struct Pose {
 };
 static_assert(sizeof(Pose) == 28);  // kiln-game-value: not a game value: seven floats of Kiln's own rider_view v1 table
 
+inline constexpr float kTestedOffsetMetres = 1e6f;
+// Game WorldPosition is signed 32.32 fixed-point (±2^31 m).
+inline constexpr float kMaxOffsetMetres = 2147483648.0f;
+
 inline bool sound(const Pose& p) {
     double norm = 0;
     for (float v : p.at)
-        if (!std::isfinite(v) || std::abs(v) > 1e6f) return false;
+        if (!std::isfinite(v) || std::abs(v) >= kMaxOffsetMetres) return false;
     for (float v : p.turn) {
         if (!std::isfinite(v)) return false;
         norm += static_cast<double>(v) * v;
     }
     return std::abs(norm - 1.0) <= 0.01;
+}
+
+inline bool far_pose(const Pose& p) {
+    for (float v : p.at)
+        if (std::abs(v) > kTestedOffsetMetres) return true;
+    return false;
 }
 
 inline double apart(const Pose& a, const Pose& b) {

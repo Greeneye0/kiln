@@ -46,11 +46,20 @@ struct Hint {
 };
 static_assert(sizeof(Hint) == 48);  // kiln-game-value: not a game value: Kiln's own message to its client
 
+constexpr float kMaxPivotMetres = 2147483648.0f;  // signed 32.32 fixed-point world width (±2^31 m)
+
 inline bool sound(const Hint& h) {
-    const auto in = [](float v, float least, float most) { return std::isfinite(v) && v >= least && v <= most; };
-    return in(h.bank, 0, 90) && in(h.nose, 0, 90) && in(h.turn, 0, 90) && in(h.most_bank, 0, 180) && in(h.most_climb, 0, 90) &&
-           in(h.most_dive, 0, 90) && in(h.view_for_full_bank, 0.1f, 180) && in(h.answer, 0, 5) && in(h.pivot[0], -100, 100) &&
-           in(h.pivot[1], -100, 100) && in(h.pivot[2], -100, 100) && in(h.ease, 0, 10);
+    const auto non_neg = [](float v) { return std::isfinite(v) && v >= 0.f; };
+    const auto valid_pivot = [](float v) { return std::isfinite(v) && std::abs(v) < kMaxPivotMetres; };
+    return non_neg(h.bank) && non_neg(h.nose) && non_neg(h.turn) && non_neg(h.most_bank) && non_neg(h.most_climb) &&
+           non_neg(h.most_dive) && std::isfinite(h.view_for_full_bank) && h.view_for_full_bank > 0.f && non_neg(h.answer) &&
+           valid_pivot(h.pivot[0]) && valid_pivot(h.pivot[1]) && valid_pivot(h.pivot[2]) && non_neg(h.ease);
+}
+inline bool outside_tested(const Hint& h) {
+    return h.bank > 90.f || h.nose > 90.f || h.turn > 90.f || h.most_bank > 180.f || h.most_climb > 90.f || h.most_dive > 90.f ||
+           h.view_for_full_bank < 0.1f || h.view_for_full_bank > 180.f || h.answer > 5.f ||
+           std::abs(h.pivot[0]) > 100.f || std::abs(h.pivot[1]) > 100.f || std::abs(h.pivot[2]) > 100.f ||
+           h.ease < 0.1f || h.ease > 10.f;
 }
 inline bool asks(const Hint& h) { return h.bank > 0 || h.nose > 0 || h.turn > 0; }
 
@@ -237,7 +246,7 @@ public:
         if (in.known) {
             double off = wrapped(in.yaw - a.heading);
             if (off * rate_ > 0) off = std::copysign(std::max(0.0, std::abs(off) - std::abs(rate_ * delay_)), off);
-            const double view = std::clamp(off / std::max(0.1, double(hint_.view_for_full_bank)), -1.0, 1.0);
+            const double view = std::clamp(off / std::max(1e-6, double(hint_.view_for_full_bank)), -1.0, 1.0);
             asked_bank_ = (in.side + (1 - std::abs(in.side)) * view) * hint_.most_bank;
             asked_nose_ = std::clamp(in.pitch, -double(hint_.most_dive), double(hint_.most_climb));
         }

@@ -485,7 +485,9 @@ public sealed unsafe class PlayerFlightTests
 
             _ = CreatureControl.DriveFlightVelocity(Authority, order with { Pivot = new Vector3(-16, 16, 16) });
             Assert.Equal(new Vector3(-16, 16, 16), _stub.LastVelocity.Pivot);
-            foreach (var bad in new[] { new Vector3(0, 16.01f, 0), new Vector3(float.NaN, 0, 0), new Vector3(0, 0, float.NegativeInfinity) })
+            _ = CreatureControl.DriveFlightVelocity(Authority, order with { Pivot = new Vector3(0, 16.01f, 0) });
+            Assert.Equal(new Vector3(0, 16.01f, 0), _stub.LastVelocity.Pivot);
+            foreach (var bad in new[] { new Vector3(float.NaN, 0, 0), new Vector3(0, 0, float.NegativeInfinity) })
                 Assert.Throws<ArgumentException>(() => CreatureControl.DriveFlightVelocity(Authority, order with { Pivot = bad }));
         });
     });
@@ -793,8 +795,8 @@ public sealed unsafe class PlayerFlightTests
             var body = new FlightBody(new(0, 1.5f, 0), new(0, 2.5f, 0), 0.5f);
             foreach (var wrong in new[]
             {
-                default, body with { Radius = 0.04f }, body with { Radius = 8.1f }, body with { Radius = float.NaN },
-                body with { From = new(0, 16.1f, 0) }, body with { From = new(float.NaN, 0, 0) }, body with { To = new(0, 0, float.NegativeInfinity) },
+                default, body with { Radius = -0.1f }, body with { Radius = float.NaN }, body with { Radius = float.PositiveInfinity },
+                body with { From = new(float.NaN, 0, 0) }, body with { To = new(0, 0, float.NegativeInfinity) },
             })
                 Assert.Throws<ArgumentOutOfRangeException>(() => CreatureControl.TakeOff(Authority, new FlightTakeOff { Body = wrong }));
             Assert.Throws<ArgumentException>(() => CreatureControl.DriveFlightVelocity(Authority, new FlightVelocity(new(float.NaN, 0, 0), default)));
@@ -809,6 +811,17 @@ public sealed unsafe class PlayerFlightTests
             Assert.Throws<ArgumentException>(() => CreatureControl.Land(Authority, new FlightLanding { Style = (LandingStyle)3 }));
         });
         Assert.Equal(0, _stub.Total);
+        // FlightBody values beyond the tested bounds (±16 m ends, 0.05..8 m radius) pass through with a warning (W17).
+        kiln.Run(() =>
+        {
+            var body = new FlightBody(new(0, 1.5f, 0), new(0, 2.5f, 0), 0.5f);
+            foreach (var wide in new[] { body with { Radius = 0.04f }, body with { Radius = 8.1f }, body with { From = new(0, 16.1f, 0) } })
+            {
+                Assert.Equal(FlightResult.Accepted, CreatureControl.TakeOff(Authority, new FlightTakeOff { Body = wide }).Result);
+                Assert.Equal(wide.Radius, _stub.LastTakeOff.Body.Radius);
+                Assert.Equal(wide.From, _stub.LastTakeOff.Body.From);
+            }
+        });
     });
 
     [Fact]

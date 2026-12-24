@@ -44,7 +44,15 @@ Layout L;
 Fns fn;
 Features F;
 
-void logf(int, const char*, ...) {}
+std::vector<std::string> g_logs;
+void logf(int, const char* fmt, ...) {
+    char buf[512];
+    va_list a;
+    va_start(a, fmt);
+    std::vsnprintf(buf, sizeof buf, fmt, a);
+    va_end(a);
+    g_logs.emplace_back(buf);
+}
 bool parse_guid(std::string_view, uint8_t*) { return false; }
 std::string guid_text(const uint8_t*) { return {}; }
 void ai_release_owner(KilnOwner) {}
@@ -91,6 +99,12 @@ struct Entity {
     bool alive = true;
     // Level attribute component: header(8) + Level(u32 +8) + Level_Max(u32 +12)
     uint8_t level_comp[16] = {};
+    // Scale component: float(+0)
+    uint8_t scale_comp[4] = {};
+    // Resist component: header(8) + 19 * float(+8)
+    uint8_t resist_comp[8 + 4 * 19] = {};
+    // Movement component: header(8) + 16 * float(+8)
+    uint8_t movement_comp[8 + 4 * 16] = {};
     // DamageMod attribute component: header(8) + DamageMod(+8) + Base(+12) + Mult(+16) + Adder(+20)
     uint8_t damage_comp[24] = {};
     // DynamicEnemyScaling component (resizable for shifted-offset tests)
@@ -290,6 +304,13 @@ struct World {
         e = Entity{};
         e.template_info = 0x1000 + id;
         e.set_level_raw(level, level_max);
+        float one = 1.0f;
+        std::memcpy(e.scale_comp, &one, 4);
+        for (int i = 0; i < 19; ++i) std::memcpy(e.resist_comp + 8 + 4 * i, &one, 4);
+        for (int i = 0; i < 16; ++i) {
+            float spd = 5.0f;
+            std::memcpy(e.movement_comp + 8 + 4 * i, &spd, 4);
+        }
         e.set_damage_raw(1.0f, 1.0f, 0.0f);
         e.scaling_comp.assign(offsets.total_size, 0);
         e.scaling_slot = &shared_scaling;
@@ -402,6 +423,8 @@ void reset_state(ScalingOffsets off = {}, BrainOffsets brain = {}) {
     marks_clear();
     g_scaling = ScalingLayout{};
     g_scaling_pending.clear();
+    g_field_warned.clear();
+    g_logs.clear();
     g_dyn_resolved = false;
     g_settings_resolved = false;
     g_off_home = g_off_guard = g_off_enabled = g_off_state = g_off_leash = g_off_set_on = g_off_set_off = -1;
@@ -426,6 +449,18 @@ void* component(KilnEntity e, uint32_t hash, uint32_t* size) {
     if (hash == H::Level) {
         if (size) *size = sizeof(it->second.level_comp);
         return it->second.level_comp;
+    }
+    if (hash == H::Scale) {
+        if (size) *size = sizeof(it->second.scale_comp);
+        return it->second.scale_comp;
+    }
+    if (hash == H::Resist) {
+        if (size) *size = sizeof(it->second.resist_comp);
+        return it->second.resist_comp;
+    }
+    if (hash == H::Movement) {
+        if (size) *size = sizeof(it->second.movement_comp);
+        return it->second.movement_comp;
     }
     if (hash == H::Damage) {
         if (size) *size = sizeof(it->second.damage_comp);
@@ -1024,6 +1059,61 @@ void test_a_home_set_before_the_first_step_stays() {
     CHECK(kcr::layer_reset(kVillagerOwner, 64, KILN_CF_HOME, 0, nullptr) == KILN_OK && home_x(late) == 5.0f);
 }
 
+void test_soft_limits_and_level_max_warning() {
+    kcr::test::reset_state();
+    auto& ent = kcr::test::g_w.add_entity(70, 5, 35);
+    const auto has_log = [](const char* needle) {
+        for (const auto& line : kcr::g_logs)
+            if (line.find(needle) != std::string::npos) return true;
+        return false;
+    };
+
+    // W19: level above levelMax stays clamped (the game pulls Level back to Level_Max), warns once naming creatures.levelMax.
+    CHECK(set_number(kModOwner, 70, KILN_CF_LEVEL, 50) == KILN_OK);
+    CHECK(ent.level() == 35);
+    CHECK(has_log("creatures.levelMax"));
+    CHECK(set_number(kModOwner, 70, KILN_CF_LEVEL, 0) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(set_number(kModOwner, 70, KILN_CF_LEVEL, -5) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(set_number(kModOwner, 70, KILN_CF_LEVEL, std::numeric_limits<double>::quiet_NaN()) == KILN_ERR_INVALID_ARGUMENT);
+
+    // W20: scale outside (0.01, 100) succeeds with warning; <= 0 / NaN refused.
+    CHECK(set_number(kModOwner, 70, KILN_CF_SCALE, 0.005) == KILN_OK);
+    CHECK(set_number(kModOwner, 70, KILN_CF_SCALE, 200.0) == KILN_OK);
+    float sc = 0;
+    std::memcpy(&sc, ent.scale_comp, 4);
+    CHECK(sc == 200.0f);
+    CHECK(set_number(kModOwner, 70, KILN_CF_SCALE, 0.0) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(set_number(kModOwner, 70, KILN_CF_SCALE, -1.0) == KILN_ERR_INVALID_ARGUMENT);
+
+    // W21: resist outside [0, 100] succeeds with warning; NaN / index >= 19 refused.
+    KilnCreatureValue rv{};
+    rv.number = -1.5;
+    CHECK(kcr::layer_set(kModOwner, 70, KILN_CF_RESIST, 0, &rv) == KILN_OK);
+    rv.number = 200.0;
+    CHECK(kcr::layer_set(kModOwner, 70, KILN_CF_RESIST, 0, &rv) == KILN_OK);
+    float res = 0;
+    std::memcpy(&res, ent.resist_comp + 8, 4);
+    CHECK(res == 200.0f);
+    rv.number = std::numeric_limits<double>::quiet_NaN();
+    CHECK(kcr::layer_set(kModOwner, 70, KILN_CF_RESIST, 0, &rv) == KILN_ERR_INVALID_ARGUMENT);
+    rv.number = 1.0;
+    CHECK(kcr::layer_set(kModOwner, 70, KILN_CF_RESIST, 19, &rv) == KILN_ERR_INVALID_ARGUMENT);
+
+    // W22: speed factor > 20 succeeds with warning; negative / NaN / float32 overflow refused.
+    CHECK(set_number(kModOwner, 70, KILN_CF_SPEED, 50.0) == KILN_OK);
+    float spd = 0;
+    std::memcpy(&spd, ent.movement_comp + 8 + 4 * 4, 4);
+    CHECK(spd == 250.0f);
+    CHECK(set_number(kModOwner, 70, KILN_CF_SPEED, -1.0) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(set_number(kModOwner, 70, KILN_CF_SPEED, 1e38) == KILN_ERR_INVALID_ARGUMENT);
+
+    // W23: damage multiplier > 1000 succeeds with warning; negative / NaN / float32 overflow refused.
+    CHECK(set_number(kModOwner, 70, KILN_CF_DAMAGE, 5000.0) == KILN_OK);
+    CHECK(ent.damage_mult() == 5000.0f);
+    CHECK(set_number(kModOwner, 70, KILN_CF_DAMAGE, -1.0) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(set_number(kModOwner, 70, KILN_CF_DAMAGE, 1e39) == KILN_ERR_INVALID_ARGUMENT);
+}
+
 }  // namespace
 
 int main() {
@@ -1039,6 +1129,7 @@ int main() {
     test_a_spawners_own_features_stay_its_own();
     test_features_set_between_start_and_spawning_go_again();
     test_a_home_set_before_the_first_step_stays();
+    test_soft_limits_and_level_max_warning();
     kcr::test::free_all_copies();
     std::printf("scaling: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

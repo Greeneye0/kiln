@@ -174,5 +174,13 @@ public sealed class VillagerFollowAimTests
         Assert.True(o.ReAim);
         VillagerFollows.Check(o);
         VillagerFollows.Check(new VillagerFollowOptions { Distance = 3, StartDistance = 3, CatchUp = 0 });
+        // Distance below 1 m (non-negative) is accepted with a warning, without clamping to 1 m (W30).
+        VillagerFollows.Check(new VillagerFollowOptions { Distance = 0.5, StartDistance = 0.5, CatchUp = 0 });
+        VillagerFollows.Check(new VillagerFollowOptions { Distance = 0, CatchUp = 0 });
+        var (w, f, v) = Setup();
+        f.Follow(v, Player, 0.5, 40, owner: null, start: 0.5);
+        w.Others[Player] = At(0.8);  // > 0.5 m (would NOT walk if silently clamped to 1 m)
+        f.Pump();
+        Assert.Single(GoTos(w));
     }
 }

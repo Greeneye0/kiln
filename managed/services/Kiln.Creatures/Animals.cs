@@ -121,19 +121,19 @@ public static class Animals
     /// (keeping its bed), at most once per <paramref name="stuckFor"/>, with a line in kiln.log. Off until a mod (or an
     /// admin with <c>/creature animals autorepair</c>) turns it on: Kiln repairs nothing on its own. When several ask,
     /// the shortest threshold counts (<see cref="AutoRepairAfter"/>). Kiln looks about once a second.</summary>
-    /// <param name="stuckFor">How long one search may wait before the animal is reset (default 60 s; at least 5 s). A
+    /// <param name="stuckFor">How long one search may wait before the animal is reset (default 60 s; greater than zero, tested 5 s or more). A
     /// healthy search ends within a second.</param>
     /// <returns>Dispose it to take your request back; your mod's unload takes it back too. A late call (code of the mod after
     /// it unloaded: from a thread, a timer or an await) asks for nothing and gets a handle that does nothing (since 1.0).</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="stuckFor"/> is under 5 s.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="stuckFor"/> is zero or negative.</exception>
     /// <exception cref="KilnUnavailableException"><c>animals.write</c> is off.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly, RequiresCapability(WriteCapability)]
     public static IDisposable AutoRepair(TimeSpan? stuckFor = null)
     {
         var after = stuckFor ?? AnimalRuntime.DefaultStuck;
-        if (after < TimeSpan.FromSeconds(5))
-            throw new ArgumentOutOfRangeException(nameof(stuckFor), after, "Animals.AutoRepair: at least 5 s (a healthy search takes about a second)");
+        if (after <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(stuckFor), after, "Animals.AutoRepair: threshold must be greater than zero");
         // a late call (code of the mod after it unloaded: its thread, a timer, an await) asks for nothing: a handle that does
         // nothing, before the capability and tick checks, so it never throws there
         if (!ModContext.TryCallerOrRetired("Animals.AutoRepair", out var mod)) return AnimalRuntime.NoRepair;
@@ -141,6 +141,10 @@ public static class Animals
         // the retired instance's own call (Kiln running the mod's code as it unloads): 33.23's checks above (on a worker, the
         // tick refusal), then nothing is asked (33.23 asked there)
         if (ModContext.LateCall("Animals.AutoRepair", mod)) return AnimalRuntime.NoRepair;
+        if (after < TimeSpan.FromSeconds(5))
+            SoftLimits.WarnOnce("Animals.AutoRepair.StuckFor",
+                () => $"Animals.AutoRepair: threshold {after.TotalSeconds:G} s is below the tested 5 s minimum; a normal path search takes about a second, so a shorter timer may reset animals that are not stuck",
+                mod);
         return AnimalRuntime.AddRepair(after, mod);
     }
 

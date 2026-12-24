@@ -259,8 +259,7 @@ public sealed class VillagerHoldTests
     [Theory]
     [InlineData(0)]
     [InlineData(-5)]
-    [InlineData(90_000)]  // more than a day
-    public void AHoldOutOfRangeIsABadArgument(int seconds)
+    public void AHoldNotPositiveIsABadArgument(int seconds)
     {
         var g = new Game();
         var h = g.Holds();
@@ -268,6 +267,16 @@ public sealed class VillagerHoldTests
         Assert.Throws<ArgumentOutOfRangeException>(() => h.Start(V(), new WorldPosition(double.NaN, 0, 0), TimeSpan.FromSeconds(5)));
         Assert.Empty(g.GoTos);
         Assert.Empty(g.Held);
+    }
+
+    [Fact]
+    public void AHoldLongerThanADayIsTakenWithAWarning()
+    {
+        var g = new Game();
+        var h = g.Holds();
+        h.Start(V(), Spot, TimeSpan.FromSeconds(90_000));
+        Assert.True(h.IsHeld(E));
+        Assert.NotEmpty(g.Warnings);
     }
 
     [Fact]

@@ -62,16 +62,16 @@ public static class CreatureRanks
     /// <summary>Counts the templates named like <paramref name="pattern"/> as elites, until the returned handle is disposed or the mod unloads. A
     /// late call (code of the mod after it unloaded: from a thread, a timer or an await) counts nothing and returns a handle that does nothing
     /// (since 1.0).</summary>
-    /// <param name="pattern">A template name, with <c>*</c> for any run of characters; case is ignored.</param>
-    /// <exception cref="ArgumentException">The pattern is empty or longer than 200 characters.</exception>
+    /// <param name="pattern">A template name, with <c>*</c> for any run of characters; case is ignored (tested up to 200 characters).</param>
+    /// <exception cref="ArgumentException">The pattern is empty or whitespace.</exception>
     [AnyThread]
     public static IDisposable AddElite(string pattern) => Add(true, pattern);
 
     /// <summary>Counts the templates named like <paramref name="pattern"/> as no elites, whatever the rule says, until the returned handle is disposed or
     /// the mod unloads. A late call (code of the mod after it unloaded: from a thread, a timer or an await) counts nothing and returns a handle that
     /// does nothing (since 1.0).</summary>
-    /// <param name="pattern">A template name, with <c>*</c> for any run of characters; case is ignored.</param>
-    /// <exception cref="ArgumentException">The pattern is empty or longer than 200 characters.</exception>
+    /// <param name="pattern">A template name, with <c>*</c> for any run of characters; case is ignored (tested up to 200 characters).</param>
+    /// <exception cref="ArgumentException">The pattern is empty or whitespace.</exception>
     [AnyThread]
     public static IDisposable AddNotElite(string pattern) => Add(false, pattern);
 
@@ -182,8 +182,8 @@ public static class CreatureRanks
 
     private static Regex Glob(string pattern)
     {
-        if (string.IsNullOrWhiteSpace(pattern) || pattern.Length > 200)
-            throw new ArgumentException("an elite pattern is a template name of 1 to 200 characters, with * for any run of characters", nameof(pattern));
+        if (string.IsNullOrWhiteSpace(pattern))
+            throw new ArgumentException("an elite pattern must be a non-empty template name, with * for any run of characters", nameof(pattern));
         return new Regex("^" + Regex.Escape(pattern.Trim()).Replace("\\*", ".*") + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
             TimeSpan.FromSeconds(1));
     }
@@ -194,6 +194,10 @@ public static class CreatureRanks
         var name = Glob(pattern);  // a pattern that is no pattern throws, late or not
         // a late call (code of the mod after it unloaded: its thread, a timer, an await) adds nothing: an inert handle
         if (!ModContext.TryCaller(api, out var mod)) return new Handle(null);
+        if (pattern.Length > 200)
+            SoftLimits.WarnOnce("CreatureRanks.PatternLength",
+                () => $"{api}: pattern length {pattern.Length} exceeds the tested 200-character bound; very long wildcard patterns cost more to match against creature template names",
+                mod);
         var e = new Entry(name, mod);
         void Put()
         {

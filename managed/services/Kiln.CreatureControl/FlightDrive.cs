@@ -268,6 +268,7 @@ public static unsafe partial class CreatureControl
         if (!ModContext.TryCallerOrRetired("CreatureControl.TakeOff", out var mod)) return LateFlight();  // a late call, before the tick check
         Services.RequireTickThread("CreatureControl.TakeOff");
         if (ModContext.LateCall("CreatureControl.TakeOff", mod)) return LateFlight();
+        if (takeOff.Body is { } body) WarnBody(body, mod);
         var table = PlayerFlight(Entry.TakeOff);
         if (table == null || table->TakeOff == null) return UnavailableFlight();
         var key = FlightKey(authority);
@@ -293,11 +294,15 @@ public static unsafe partial class CreatureControl
             throw new ArgumentException("the flight velocity and look must be finite", nameof(velocity));
         if (velocity.Attitude is { } given && !UnitRotation(given))
             throw new ArgumentException("the flight attitude must be a finite quaternion of length 1", nameof(velocity));
-        if (velocity.Pivot is { } point && !NearFeet(point))
-            throw new ArgumentException("the pivot of a flight attitude must be within 16 m of the creature's feet on each axis", nameof(velocity));
+        if (velocity.Pivot is { } point && !FiniteFlightVector(point))
+            throw new ArgumentException("the pivot of a flight attitude must be finite", nameof(velocity));
         if (!ModContext.TryCallerOrRetired("CreatureControl.DriveFlightVelocity", out var mod)) return FlightResult.NoAuthority;
         Services.RequireTickThread("CreatureControl.DriveFlightVelocity");
         if (ModContext.LateCall("CreatureControl.DriveFlightVelocity", mod)) return FlightResult.NoAuthority;
+        if (velocity.Pivot is { } far && !NearFeet(far))
+            SoftLimits.WarnOnce("CreatureControl.DriveFlightVelocity.Pivot",
+                () => $"CreatureControl.DriveFlightVelocity: pivot ({far.X:G}, {far.Y:G}, {far.Z:G}) m is outside the tested ±16 m range; a far pivot can sweep the body rapidly across the world or into geometry",
+                mod);
         var table = PlayerFlight(Entry.DriveVelocity);
         if (table == null || table->DriveVelocity == null) return FlightResult.Unavailable;
         var request = new CreatureControlNative.FlightVelocityCommand
@@ -498,12 +503,24 @@ public static unsafe partial class CreatureControl
 
     private static bool Positive(float v) => v > 0 && float.IsFinite(v);
 
-    // As the service takes it: a NaN or infinite part fails the comparisons.
+    // As the service takes it: a NaN, infinite, or non-positive radius fails.
     private static void RequireBody(in FlightBody b, string name)
     {
-        if (!(NearFeet(b.From) && NearFeet(b.To) && b.Radius is >= 0.05f and <= 8))
+        if (!(FiniteFlightVector(b.From) && FiniteFlightVector(b.To) && float.IsFinite(b.Radius) && b.Radius > 0))
             throw new ArgumentOutOfRangeException(name,
-                "a flight body's ends must be within 16 m of the creature's feet on each axis, and its radius 0.05 to 8 m");
+                "a flight body's ends must be finite and its radius finite and above zero");
+    }
+
+    private static void WarnBody(FlightBody b, ModContext? mod)
+    {
+        if (!NearFeet(b.From) || !NearFeet(b.To))
+            SoftLimits.WarnOnce("CreatureControl.TakeOff.BodyEnds",
+                () => $"CreatureControl.TakeOff: FlightBody ends ({b.From}, {b.To}) exceed the tested ±16 m range; a large capsule can slow sweeps or catch distant obstacles",
+                mod);
+        if (b.Radius is < 0.05f or > 8f)
+            SoftLimits.WarnOnce("CreatureControl.TakeOff.BodyRadius",
+                () => $"CreatureControl.TakeOff: FlightBody radius {b.Radius:G} m is outside the tested 0.05..8 m range; thin capsules may tunnel through thin geometry and huge ones slow sweeps",
+                mod);
     }
 
     private static bool NearFeet(Vector3 v) => MathF.Abs(v.X) <= 16 && MathF.Abs(v.Y) <= 16 && MathF.Abs(v.Z) <= 16;

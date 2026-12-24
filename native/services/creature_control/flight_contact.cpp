@@ -390,11 +390,10 @@ Surface surface_of(KilnEntity entity, int voxel) {
 }  // namespace
 
 bool valid_flight_body(const KilnFlightBody& body) {
-    constexpr float reach = 16, thinnest = 0.05f, thickest = 8;
     for (const auto& end : {vec(body.from), vec(body.to)})
         for (const float n : {end.x, end.y, end.z})
-            if (!(std::abs(n) <= reach)) return false;  // not finite fails too
-    return body.radius >= thinnest && body.radius <= thickest && !body.reserved;
+            if (!std::isfinite(n)) return false;
+    return std::isfinite(body.radius) && body.radius > 0.0f && !body.reserved;
 }
 
 void contact_init(const KilnWorldApi* w, bool body_layout, bool contact_layout, bool body_held) {

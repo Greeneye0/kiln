@@ -132,6 +132,36 @@ and active client session are required. Callbacks run after the chest builder on
 faults remove a button. No gameplay state is written. Placement and native controller navigation have not been
 observed in a real game ([chest buttons](../ui.md#native-chest-row-buttons-since-0217)).
 
+## Known to work, and above it
+
+Where a number is only more than Kiln has tested (not a format, save, security or fixed-pool bound), Kiln runs what
+the mod asked for and logs one warning per mod and setting instead of refusing. Values inside the known-good range
+behave unchanged.
+
+| Setting | Known to work | Above or outside it | Reference |
+|---|---|---|---|
+| Ride boarding range (`RideSeat.BoardingRange`) | Up to 32 m | Warns once; checks the larger distance as asked | [Ride seats](../services/ride-seats.md) |
+| Active rides (`RideSeats`) | Up to 256 concurrent rides | Warns once; the table grows | [Ride seats](../services/ride-seats.md) |
+| Flight lead hints (`FlightLead`) | Bank 0–45°, Nose 0–30°, Turn 0–30°, MostBank 0–80°, MostClimb/MostDive 0–60°, ViewForFullBank 5–90°, Answer 0–5 s, Ease 0.1–2 s, Pivot ±16 m | Warns once (server and client) and runs as asked; `Ease < 0.1 s` still counts as `0.1 s` and warns. Non-finite, negative, `ViewForFullBank <= 0` and `|Pivot| >= 2^31` stay refused | [Ride seats](../services/ride-seats.md#leaning-at-once-on-the-riders-screen) |
+| Attachment & seat offsets (`AttachmentOffset`, rider view) | Within ±1,000,000 m per axis | Warns once; accepted up to ±2^31 m (the game's `i32` world coordinate range) | [Attachments](../services/attachments.md) |
+| Attachment links and watches | Up to 256 links, 64 watches | Warns once; the tables grow | [Attachments](../services/attachments.md) |
+| Control lease wait (`CreatureControl.WaitActive`) | 0.01–10 s | Warns once; waits as asked | [Creature control](../services/creature-control.md) |
+| Ground and flight turn pivot (`Pivot`) | Within ±16 m per axis | Warns once; runs with the requested pivot | [Creature control](../services/creature-control.md#turn-about-the-hind-legs-since-020-dev3328) |
+| Flight capsule body (`FlightBody`) | Ends within ±16 m, radius 0.05–8 m | Warns once; runs with the requested shape | [Creature control](../services/creature-control.md#what-a-flying-creature-collides-with) |
+| Movement profiles (`kiln:movementProfiles`) | `accelerationMultiplier` 0.1–4, `deceleration` 0.1–60 m/s², `turnRate` 5–720°/s | Warns once; runs as asked. Fallback profile speed (60 m/s) and acceleration (0.5–60 m/s²) keep their documented clamp and warn once when hit | [Creature control](../services/creature-control.md#movement-profiles) |
+| Creature runtime level (`CreatureRef.Level`) | 1 to template `levelMax` | The game pulls level back to `levelMax`, so Kiln keeps the clamp and warns once; raise `creatures.levelMax` in the registry to go higher | [Creatures](../services/creatures.md#values-per-entity) |
+| Creature scale, speed, damage, XP and resistances | Scale 0.05–20, speed 0.05–10, damage 0–100, XP 0–100, resistance 0–100 | Warns once; writes as asked (finite values that fit float32; negative/zero rejected where invalid) | [Creatures](../services/creatures.md#values-per-entity) |
+| Queued creature and NPC commands | Up to 256 per step | Warns once; the queue grows | [Creatures](../services/creatures.md#commands-creaturerefcommand) |
+| Villager fight orders & options (`VillagerCombat`) | Escort catch-up ≤ 500 m, hold/watch radius ≤ 256 m, watch calm 1 s–10 m, level 1–60, health factor 0.1–10, damage factor 0–10 | Warns once; runs as asked | [Villager combat](../services/villager-combat.md#options) |
+| Villager downed policy (`VillagerDownedPolicy`) | Duration 1 s–1 h, `RecoverHealth` up to 1.0 | Warns once; runs as asked | [Villager bodies](../services/villager-bodies.md#downed) |
+| Villager ranges (`Villager.SetRanges`) | 1–256 m | Warns once; sets any finite positive range | [NPCs](../services/npcs.md#a-villagers-ranges-since-020-dev3133) |
+| Villager hold duration (`Villager.HoldAt`) | Up to 1 day (or `Timeout.InfiniteTimeSpan`) | Warns once; holds for the requested duration | [NPCs](../services/npcs.md#holding-a-villager-since-020-dev3133) |
+| Villager follow distance (`Villager.Follow` / `FollowWith`) | 1 m or more | Warns once below 1 m; uses the requested distance without clamping to 1 m | [NPCs](../services/npcs.md#following-since-020-dev3133) |
+| Animal auto-repair threshold (`Animals.AutoRepair`) | 5 s or more | Warns once below 5 s; checks at the requested threshold | [Animals](../services/animals.md#events-and-autorepair) |
+| Elite rank pattern length (`CreatureRanks`) | Up to 200 characters | Warns once; accepts longer patterns | [Creatures](../services/creatures.md#elites) |
+| Health floor (`min-health`) | 1 to 1,000,000,000 | Warns once above 1,000,000,000 up to `int.MaxValue` | [Creatures](../services/creatures.md#health-from-commands-since-020-dev3237) |
+| Admin creature spawn count (`/creature spawn`) | 1–100 | Warns once above 100 and spawns the requested count | [Creatures](../services/creatures.md) |
+
 ## Testing without damaging saves or accounts
 
 - A modded save loaded without its mods can lose their content. Use throwaway worlds and characters; backups must
