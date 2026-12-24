@@ -143,7 +143,7 @@ struct DeathSlice {
     KilnGameSlice* slice;
     bool before;
 };
-int64_t player_stride = 0, account_offset = 0, id_offset = 0;
+int64_t player_stride = 0, account_offset = 0, id_offset = 0, state_offset = -1;
 std::array<int64_t, 7> binding_offsets{};
 std::array<uint8_t, 128> bindings{};
 uint64_t save_cursor = 0;
@@ -345,7 +345,7 @@ bool field(const char* type, const char* name, uint32_t* out, uint32_t wanted) {
     return false;
 }
 const uint8_t* player_record(uint32_t slot) {
-    if (!players_api || slot >= 16)
+    if (!players_api || !players_api->status || slot >= 16)
         return nullptr;
     KilnPlayersStatus st{};
     st.size = sizeof st;
@@ -378,10 +378,59 @@ Player* joined(uint32_t slot, uint64_t join, bool live = true) {
         return nullptr;
     return &i->second;
 }
-// The game took this player's character out of the world: a logout, after the leave save captured it. What the character
-// owned went with it, the holders and their pages too. The entry stays until follow_players drops it (250 steps), so
-// whatever works on its holders meanwhile asks here first: there is nothing left to freeze, and that is no fault.
+// Another connection already holds this slot (same entity id, different handle): never inspect its components for the
+// old entry.
+bool slot_reassigned(const Player& p) {
+    const uint32_t slot = p.witness.slot;
+    if (slot >= 16)
+        return false;
+    const uint32_t entry = connections[slot].entry;
+    if (!entry)
+        return false;
+    const uint32_t now = connection(slot);
+    return now != 0 && now != entry;
+}
+// True when the player's connection is leaving, gone, or replaced (live record when readable, else players_api's
+// snapshot). Without players_api (unit tests), returns true so the component check decides alone.
+bool player_leaving_or_gone(const Player& p) {
+    if ((p.witness.flags & KIS_WITNESS_LEFT) || slot_reassigned(p))
+        return true;
+    if (!players_api)
+        return true;
+    const uint32_t slot = p.witness.slot;
+    const uint32_t entry = slot < 16 ? connections[slot].entry : 0;
+    if (const uint8_t* rec = player_record(slot)) {
+        uint32_t handle = 0;
+        if (load(rec, 0, &handle)) {
+            if (!handle || (entry && handle != entry))
+                return true;
+            if (state_offset >= 0) {
+                uint8_t st = 0;
+                if (load(rec, static_cast<size_t>(state_offset), &st))
+                    return st == 0 || st >= 4;
+            }
+        }
+    }
+    if (p.leaving)
+        return true;
+    if (!players_api->get || !p.witness.player)
+        return false;
+    KilnPlayer player{};
+    player.size = sizeof player;
+    if (players_api->get(p.witness.player, &player) != KILN_OK || player.state == KILN_PLAYER_LEAVING)
+        return true;
+    return entry && player.handle && player.handle != entry;
+}
+// The game took this player's character out of the world: either another connection already holds the slot, or the
+// player is leaving/gone and its entity no longer has InventorySetup. An applied player still in game (or not yet
+// applied) is never treated as gone, even if InventorySetup is momentarily absent.
 bool character_gone(const Player& p) {
+    if (slot_reassigned(p))
+        return true;
+    if (!p.applied || !p.witness.player || !api || !api->server_world())
+        return false;
+    if (!player_leaving_or_gone(p))
+        return false;
     uint8_t setup[84]{};
     return !component_copy(api->server_world(), kHashInventorySetup, p.witness.player, setup, sizeof setup);
 }
@@ -619,7 +668,7 @@ void on_capture_after(gf::characters::capture::AfterEvent& ev) {
     if (join_unsaved(slot, ev.character))
         return;
     auto p = model.players.find(slot);
-    if (p == model.players.end() || (p->second.witness.flags & KIS_WITNESS_LEFT))
+    if (p == model.players.end() || (p->second.witness.flags & KIS_WITNESS_LEFT) || slot_reassigned(p->second))
         return; // left (or never read by this Kiln): no new pair for this slot
     uint64_t w = 0;
     std::vector<Entry> entries;
@@ -1477,6 +1526,9 @@ void return_post(const Access& a, std::unique_lock<std::recursive_mutex>& lock) 
         if (q.phase != 0)
             continue;
         auto& p = *found;
+        uint8_t setup[84]{};
+        if (!component_copy(api->server_world(), kHashInventorySetup, p.witness.player, setup, sizeof setup))
+            continue;
         HolderBuild build;
         if (!create_holder(a, p.witness.player, 64, &q.holder, &build)) {
             const auto failure = holder_failure(build);
@@ -1553,6 +1605,10 @@ void return_moves(const Access& a) {
         if (i == model.players.end() || i->second.witness.join != q.join ||
             (i->second.witness.flags & KIS_WITNESS_LEFT))
             continue;
+        if (slot_reassigned(i->second)) {
+            q.phase = 2;
+            continue;
+        }
         PageSet target{}, source{};
         bool initialized = false;
         if (!read_pages(a, q.target, &target, &initialized) || !initialized) {
@@ -1686,7 +1742,7 @@ bool park_holder(const Access& a, uint32_t slot, uint64_t join, const std::strin
 // every parked entry (Target 0). False: nothing to build for this player in this Post.
 bool begin_build(uint32_t slot, uint64_t join) {
     Player* found = joined(slot, join);
-    if (!found || !model.build_ready(slot) || !model.bound())
+    if (!found || !model.build_ready(slot) || !model.bound() || slot_reassigned(*found))
         return false;
     auto& p = *found;
     uint8_t setup[84]{};
@@ -2205,9 +2261,13 @@ void storage_init() {
                      "items/record.binding.gem"};
     for (unsigned i = 0; i < 7 && ok; ++i)
         ok = constant(bn[i], &binding_offsets[i]);
-    if (ok)
+    if (ok) {
         ok = constant("players/rec.stride", &player_stride) && constant("players/rec.account", &account_offset) &&
              constant("characters/rec.character", &id_offset);
+        int64_t st = -1;
+        if (ok && api->constant(str("players/rec.state"), &st) == KILN_OK && st >= 0 && st < player_stride)
+            state_offset = st;
+    }
     if (ok)
         ok = gf_address("characters/Capture", gf::characters::capture::address(), &capture_at) &&
              gf_address("characters/Read", gf::characters::read::address(), &read_at) &&
@@ -2340,8 +2400,7 @@ void follow_players() {
             continue;
         // Another connection has the slot (and the entity id) before the last one was seen to leave. The game cleared the
         // record in between, so no save captures the last character any more.
-        const uint32_t now = connections[slot].entry ? connection(slot) : 0;
-        if (now && now != connections[slot].entry) {
+        if (slot_reassigned(p)) {
             drop_entry(slot, p);
             continue;
         }
@@ -2409,7 +2468,7 @@ void storage_program(const Access& a) {
         auto q = std::move(refs.front());
         refs.pop_front();
         auto p = model.players.find(q.slot);
-        if (p == model.players.end() || p->second.witness.join != q.join)
+        if (p == model.players.end() || p->second.witness.join != q.join || slot_reassigned(p->second))
             continue;
         auto h = p->second.holders.find(q.key);
         auto registration = model.registrations.find(q.key);
