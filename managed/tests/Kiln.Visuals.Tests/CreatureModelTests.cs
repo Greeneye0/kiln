@@ -265,6 +265,88 @@ public sealed class CreatureModelTests : IDisposable
         void Count() => dropped++;
     }
 
+    [Fact]
+    public void A_model_chosen_at_the_start_of_the_next_hosted_world_stays()
+    {
+        CreatureModelSync.ServerTick();
+        Assert.Null(CreatureModelSync.Publish(E, Horse, Armour, null));
+        CreatureModelSync.ServerStopping();
+        Assert.Empty(CreatureModelSync.Held);
+
+        _host.ServerWorldSession = 2;
+        Assert.Null(CreatureModelSync.Publish(E, Horse, Cloth, null));  // in ServerStarted, before the first tick
+        CreatureModelSync.ServerTick();
+        Assert.Equal(Cloth, CreatureModelSync.Held[E.Value].Model);
+        Assert.Equal(Cloth, Assert.Single(_host.Native[^1].Rows).Model);
+    }
+
+    [Fact]
+    public void Rows_go_to_the_native_table_again_when_creature_models_come_back_on()
+    {
+        Assert.Null(CreatureModelSync.Publish(E, Horse, Armour, null));
+        CreatureModelSync.ClientTick();
+        var calls = _host.Native.Count;
+        _host.Available = false;  // native forgot its rows
+        CreatureModelSync.ClientTick();
+        Assert.Equal(calls, _host.Native.Count);
+        _host.Available = true;
+        CreatureModelSync.ClientTick();
+        Assert.Equal(calls + 1, _host.Native.Count);
+        Assert.Equal(E.Value, Assert.Single(_host.Native[^1].Rows).Entity);
+        CreatureModelSync.ClientTick();
+        Assert.Equal(calls + 1, _host.Native.Count);
+    }
+
+    [Fact]
+    public void Rows_of_a_world_that_ended_on_another_thread_go_at_the_next_step()
+    {
+        Assert.Null(CreatureModelSync.Publish(E, Horse, Armour, null));
+        CreatureModelSync.ClientTick();
+        _host.NativeRc = VisualsNative.ErrWrongThread;
+        CreatureModelSync.ServerStopping();
+        _host.NativeRc = VisualsNative.Ok;
+        var calls = _host.Native.Count;
+        CreatureModelSync.ClientTick();
+        CreatureModelSync.ClientTick();
+        Assert.Equal(calls + 1, _host.Native.Count);
+        Assert.Equal(VisualsNative.CreatureModelsReplace | VisualsNative.CreatureModelsDrop, _host.Native[^1].Flags);
+        Assert.Empty(_host.Native[^1].Rows);
+    }
+
+    [Fact]
+    public void Rows_of_an_ended_world_go_before_a_row_of_the_next_one_comes()
+    {
+        const uint drop = VisualsNative.CreatureModelsReplace | VisualsNative.CreatureModelsDrop;
+        Assert.Null(CreatureModelSync.Publish(E, Horse, Armour, null));
+        CreatureModelSync.ClientTick();
+        _host.NativeRc = VisualsNative.ErrWrongThread;
+        CreatureModelSync.ServerStopping();
+        var before = _host.Native.Count;
+
+        _host.ServerWorldSession = 2;
+        _host.NativeRc = VisualsNative.ErrUnavailable;  // the new world's game data isn't there yet: it takes no new row
+        Assert.Null(CreatureModelSync.Publish(new EntityId(7002), Horse, Cloth, null));
+        CreatureModelSync.ServerTick();
+        CreatureModelSync.ClientTick();
+        var calls = _host.Native.Skip(before).ToList();
+        Assert.Equal(drop, calls[0].Flags);
+        Assert.Empty(calls[0].Rows);
+        Assert.All(calls.Skip(1), c => Assert.Equal(7002u, Assert.Single(c.Rows).Entity));
+        Assert.Equal(Cloth, CreatureModelSync.Held[7002].Model);
+    }
+
+    [Fact]
+    public void A_model_chosen_while_the_world_ends_goes_with_it()
+    {
+        CreatureModelSync.ServerTick();
+        CreatureModelSync.ServerStopping();
+        Assert.Null(CreatureModelSync.Publish(E, Horse, Armour, null));  // a mod's own ServerStopping, after this one's
+        _host.ServerWorldSession = 2;
+        CreatureModelSync.ServerTick();
+        Assert.Empty(CreatureModelSync.Held);
+        Assert.Equal(VisualsNative.CreatureModelsReplace | VisualsNative.CreatureModelsDrop, _host.Native[^1].Flags);
+    }
+
     // ---- a joined client ----
 
     private void Join()
@@ -305,6 +387,22 @@ public sealed class CreatureModelTests : IDisposable
         CreatureModelSync.Disconnected();
         Assert.Empty(CreatureModelSync.ClientRows);
         Assert.Equal(VisualsNative.CreatureModelsReplace | VisualsNative.CreatureModelsDrop, _host.Native[^1].Flags);
+    }
+
+    [Fact]
+    public void What_a_server_sent_goes_when_this_game_hosts_though_nobody_said_it_left()
+    {
+        Join();
+        Receive(Row());
+        CreatureModelSync.ClientTick();
+        var before = _host.Native.Count;
+        _host.IsServer = true;
+        Assert.Null(CreatureModelSync.Publish(new EntityId(7002), Horse, Cloth, null));
+        CreatureModelSync.ClientTick();
+        Assert.Empty(CreatureModelSync.ClientRows);
+        Assert.Contains(_host.Native.Skip(before), c =>
+            c.Flags == (VisualsNative.CreatureModelsReplace | VisualsNative.CreatureModelsDrop));
+        Assert.Equal(7002u, Assert.Single(_host.Native[^1].Rows).Entity);
     }
 
     [Fact]

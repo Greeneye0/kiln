@@ -5,7 +5,7 @@
 namespace DocSnippets.docs_services_creature_model_1
 {
     using Kiln;
-#line 30 "docs/kiln/services/creature-model.md"
+#line 33 "docs/kiln/services/creature-model.md"
 
 
 public sealed class BardingMod : Mod
