@@ -18,7 +18,7 @@
       ],
       "evidence": [
         "native/services/vfx/boot.cpp:936",
-        "native/services/vfx/boot.cpp:1963"
+        "native/services/vfx/boot.cpp:1964"
       ],
       "confidence": "guess",
       "note": "blocks' VFX registered into the game's VFX resources at boot"
@@ -129,7 +129,7 @@
       },
       "evidence": [
         "native/services/vfx/boot.cpp:935",
-        "native/services/vfx/boot.cpp:1962",
+        "native/services/vfx/boot.cpp:1963",
         "native/services/vfx/game.cpp:625-627"
       ],
       "confidence": "guess",
