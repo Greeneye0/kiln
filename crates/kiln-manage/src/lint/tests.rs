@@ -709,3 +709,51 @@ fn mod_icons_are_checked_against_the_spec() {
     assert!(f.iter().any(|x| x.0 == "KL103"), "{f:?}");
     assert!(f.iter().all(|x| x.2 != Severity::Error), "a path Kiln does not read is never an error: {f:?}");
 }
+
+#[test]
+fn locale_keys_allows_config_keys_without_english_entries() {
+    let run = |name: &str, files: &[(&str, &str)]| {
+        let dir = std::env::temp_dir().join(format!("kiln-lint-loc-cfg-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("locales")).unwrap();
+        std::fs::write(dir.join("kiln.mod.json"), r#"{"id":"loc-cfg","name":"Loc Cfg","version":"1.0.0","apiVersion":"0.2","license":"MIT"}"#).unwrap();
+        for (f, text) in files {
+            std::fs::write(dir.join("locales").join(f), text).unwrap();
+        }
+        let r = lint_paths(std::slice::from_ref(&dir), &LintOptions { no_catalog: true, ..Default::default() });
+        let out: Vec<(Severity, String)> = r.diagnostics.into_iter().filter(|d| d.code == codes::LOCALE_KEY).map(|d| (d.severity, d.message)).collect();
+        std::fs::remove_dir_all(&dir).unwrap();
+        out
+    };
+
+    // Extra config.* keys in a translation (absent from en.json): no stray-key hint.
+    let extra = run("extra", &[
+        ("en.json", r#"{"hi": "Hi"}"#),
+        ("de.json", r#"{"hi": "Hallo", "config": {"enabled": {"name": "Aktiv"}, "server/radius": {"name": "Reichweite"}}}"#),
+    ]);
+    assert!(extra.is_empty(), "config.* keys absent from en.json should not hint: {extra:?}");
+
+    // A mod whose locales/ only translates config.* keys needs no en.json.
+    let only_config = run("only-config", &[
+        ("de.json", r#"{"config": {"enabled": {"name": "Aktiv"}}}"#),
+    ]);
+    assert!(only_config.is_empty(), "config-only locales/ should not warn about missing en.json: {only_config:?}");
+
+    // When en.json DOES list a config.* key, a translation missing it still gets a warning.
+    let missing = run("missing", &[
+        ("en.json", r#"{"config": {"enabled": {"name": "Auto pick up"}}}"#),
+        ("de.json", r#"{}"#),
+    ]);
+    assert_eq!(missing.len(), 1, "{missing:?}");
+    assert_eq!(missing[0].0, Severity::Warning);
+    assert!(missing[0].1.contains("config.enabled.name"), "{missing:?}");
+
+    // Non-config extra keys still get the typo hint.
+    let typo = run("typo", &[
+        ("en.json", r#"{"hi": "Hi"}"#),
+        ("de.json", r#"{"hi": "Hallo", "hii": "Typo"}"#),
+    ]);
+    assert_eq!(typo.len(), 1, "{typo:?}");
+    assert_eq!(typo[0].0, Severity::Hint);
+    assert!(typo[0].1.contains("\"hii\""), "{typo:?}");
+}

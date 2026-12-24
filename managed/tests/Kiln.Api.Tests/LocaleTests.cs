@@ -64,6 +64,27 @@ public sealed class LocaleTests : KilnTest
     }
 
     [Fact]
+    public void A_settings_text_cleans_control_characters_and_keeps_placeholders_and_markers()
+    {
+        var mod = ModWith("lcctrl",
+            ("en.json", """{ "config": { "blank": { "name": "English name" } } }"""),
+            ("de.json", """
+                { "config": {
+                    "blank": { "name": "\u0000" },
+                    "onlyctrl": { "name": " \u0000\u0007 " },
+                    "desc": { "description": "First\r\nSecond\u0000 line {0} 100% ##id" }
+                } }
+                """));
+        var l = mod.Locale;
+        Assert.True(l.TryGetIn("de", "config.blank.name", null, out var text));
+        Assert.Equal("English name", text);  // control-only counts as blank: falls back to English
+        Assert.False(l.TryGetIn("de", "config.onlyctrl.name", null, out text));
+        Assert.Equal("", text);
+        Assert.True(l.TryGetIn("de", "config.desc.description", null, out text));
+        Assert.Equal("First\nSecond line {0} 100% ##id", text);
+    }
+
+    [Fact]
     public void A_bad_format_in_a_translation_does_not_throw()
     {
         var mod = ModWith("lcbadfmt", ("en.json", """{ "n": "{0:Q} left", "d": "{0:yyyy-MM-ddQ%}", "p": "{boom} here" }"""));
