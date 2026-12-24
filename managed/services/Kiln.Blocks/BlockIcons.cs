@@ -41,7 +41,7 @@ internal static class BlockIcons
     /// <summary>An item's icon as kiln.content takes it (a look's, a worn look's, a prop's, a material's block item's). A PNG is the file in the folder of the mod
     /// <paramref name="owner"/> (the block's by default), as its full path: kiln.content makes a relative path full only while that mod's code runs, a data file's
     /// blocks compile on a tick of Kiln's own, a boot definition lowers before the mod is loaded (against <see cref="ModBlocks.BootDirectory"/>), and kiln.assets
-    /// reads a relative path against &lt;game&gt;/kiln. The name supplied by the mod must be relative. Anything else (<c>item:&lt;name&gt;</c>, a GUID) is as written.
+    /// reads a relative path against &lt;game&gt;/kiln. The name supplied by the mod is relative, or a full path into its own folder. Anything else (<c>item:&lt;name&gt;</c>, a GUID) is as written.
     /// Null: the PNG is refused, and the item keeps the icon it has without it.</summary>
     public static string? ItemIcon(BlockContext ctx, string icon, string path, string? owner = null)
     {
