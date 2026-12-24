@@ -788,6 +788,24 @@ int main() {
                       shown(after, "name", "de") == "Erster Titel" && shown(after, "description", "en") == long_body,
                   "a live change goes over this start's texts, language by language");
 
+            // a text without a language is every language's: a later mod's shows to the players whose language an earlier mod named too
+            const Batch every = batch(ls, "mod-d", "alter",
+                R"([{"registry":"lore","select":"game:lore_1a2b3c4d","gameTexts":true,"name":"One Title"}])");
+            const Result er = compose(ls, lb, {}, {mod("mod-a", {mod_a}), mod("mod-d", {every})});
+            const auto told = [](const Result& r, const std::string& language) {
+                return std::count_if(r.lines.begin(), r.lines.end(), [&](const Line& l) {
+                    return l.kind == LineKind::Overridden && l.winner == "mod-d" && l.loser == "mod-a" &&
+                           l.text.find("in language " + language + " was mod-a's") != std::string::npos;
+                });
+            };
+            CHECK(shown(er, "name", "*") == "One Title" && by(er, "name", "*") == "mod-d" && shown(er, "name", "en") == "(no language)" &&
+                      shown(er, "name", "de") == "(no language)" && by(er, "name", "en") == "(no language)",
+                  "a later plain title replaces an earlier mod's languages");
+            CHECK(told(er, "en") == 1 && told(er, "de") == 1, "and the report names both titles that no longer show");
+            CHECK(shown(er, "description", "en") == long_body, "the text it does not give stays the earlier mod's");
+            const Result ea = compose_after(ls, lb, lr, {mod("mod-d", {every})});
+            CHECK(shown(ea, "name", "*") == "One Title" && shown(ea, "name", "de") == "(no language)", "a live one does so too");
+
             const Batch bad_id = batch(ls, "mod-a", "alter",
                 R"([{"registry":"lore","select":"game:lore_1a2b3c4e","gameTexts":true,"name":"Missing"}])");
             const Result br = compose(ls, lb, {}, {mod("mod-a", {bad_id})});

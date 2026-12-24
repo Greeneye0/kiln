@@ -95,7 +95,7 @@ bool text_set_of(const json& j, const std::string& slot, TextSet* out, std::stri
     auto text = [&](const json& v, const std::string& where) -> bool {
         if (!v.is_string()) return *err = where + " is a text, not " + brief(v), false;
         const std::string& t = v.get_ref<const std::string&>();
-        if (t.empty()) return *err = where + " is empty (leave it out to keep the like entry's own)", false;
+        if (t.empty()) return *err = where + " is empty (leave it out to keep the text there is)", false;
         if (t.size() > max_bytes) return *err = where + " is longer than " + std::to_string(max_bytes) + " bytes", false;
         // the game reads a text to its first NUL: a note would silently end there
         if (max_bytes == kMaxLoreTextBytes && t.find('\0') != std::string::npos) return *err = where + " contains a NUL character", false;

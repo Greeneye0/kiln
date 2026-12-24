@@ -1289,6 +1289,7 @@ std::string edit_field(const Edit& e) { return e.raw.empty() ? e.field : raw_fie
 // game entry's texts are the game's loca tags, shared with whatever else names them, and an entry an older front-end defined (a
 // block, NewContent.Register, kiln.gamedata define) has the texts its definition gives. All or nothing over the selection (an entry
 // point's per-entry edit refuses that entry alone). A later edit's languages replace those languages of the slot; the others stay.
+// A lore note's later text for every language ("*") replaces them all: a language an earlier mod named is picked before "*".
 void run_texts(Ctx& c, State& s, const Who& w, const Edit& e, const std::vector<std::string>* resolved) {
     const RegistrySpec* reg = c.schema.registry(e.registry);
     for (const auto& [slot, t] : e.texts)
@@ -1335,16 +1336,28 @@ void run_texts(Ctx& c, State& s, const Who& w, const Edit& e, const std::vector<
     for (const std::string& id : take_game) {
         EntryState* x = s.entry(e.registry, id);
         GameTexts& g = x->game_texts;
-        for (const auto& [slot, t] : e.texts)
+        const auto overridden = [&](const std::string& slot, const std::string& lang, const std::string& who) {
+            if (!who.empty() && who != w.mod)
+                c.out.lines.push_back({LineKind::Overridden, {e.registry, id, slot}, w.mod, who,
+                                       "overridden: " + e.registry + " " + id + "'s " + slot + " in language " + lang + " was " + who +
+                                           "'s; " + w.mod + "'s shows (the later in load order)", Certainty::Certain, {}});
+        };
+        for (const auto& [slot, t] : e.texts) {
+            if (e.registry == "lore" && t.count("*")) {
+                std::erase_if(g.by[slot], [&](const auto& earlier) {
+                    if (t.count(earlier.first)) return false;  // replaced below, language by language
+                    overridden(slot, earlier.first, earlier.second);
+                    return true;
+                });
+                g.texts[slot].clear();
+            }
             for (const auto& [lang, text] : t) {
                 std::string& who = g.by[slot][lang];
-                if (!who.empty() && who != w.mod)
-                    c.out.lines.push_back({LineKind::Overridden, {e.registry, id, slot}, w.mod, who,
-                                           "overridden: " + e.registry + " " + id + "'s " + slot + " in language " + lang + " was " + who +
-                                               "'s; " + w.mod + "'s shows (the later in load order)", Certainty::Certain, {}});
+                overridden(slot, lang, who);
                 g.texts[slot][lang] = text;
                 who = w.mod;
             }
+        }
         if (std::find(g.mods.begin(), g.mods.end(), w.mod) == g.mods.end()) g.mods.push_back(w.mod);
         c.game_text_refs.insert({e.registry, id});
     }
