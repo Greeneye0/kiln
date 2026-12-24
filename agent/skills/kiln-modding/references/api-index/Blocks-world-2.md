@@ -400,12 +400,12 @@ enum: Now, AfterCurrentCraft
 enum: Floor, Wall, Ceiling
 
 ## SurfaceBlock — How a building material looks: walls, floors, ceilings and stairs of it.
-- `Bevel { get; init; } -> float?` — Metres the edges are rounded by, 0 to 1.
+- `Bevel { get; init; } -> float?` — Metres the edges are rounded by.
 - `Bottom { get; init; } -> SurfaceLayer?` — The bottom face.
 - `Comment { init; }` — Data files may say it.
 - `Decoration { get; init; } -> string?` — A game material whose edge decoration (crystals, moss, rivets) it shows: a `GameMaterials` name, or `"none"`.
 - `Edge { get; init; } -> SurfaceLayer?` — The worn edges.
-- `EdgeCurve { get; init; } -> float?` — How the edge layer blends in, 0 to 1, as the game keeps it: 1 is a hard edge (most of the game's), 0.5 a softer one.
+- `EdgeCurve { get; init; } -> float?` — How the edge layer blends in, as the game keeps it: 1 is a hard edge (most of the game's), 0.5 a softer one (0 to 1...
 - `EdgeOnlySide { get; init; } -> bool?` — The edge layer only on the sides of a block.
 - `EdgeTop { get; init; } -> SurfaceLayer?` — The top of the worn edges.
 - `Mapping { get; init; } -> SurfaceMapping?` — How the maps lie.
@@ -415,12 +415,12 @@ enum: Floor, Wall, Ceiling
 - `Top { get; init; } -> SurfaceLayer?` — The top face.
 
 ## SurfaceDisplacement — How far the height map pushes the surface, in metres: the height's 0 to 1 times `SurfaceDisplacement.Scale`, plus `SurfaceDisplacement.Offset`.
-- `Offset { get; init; } -> float?` — -2 to 2.
-- `Scale { get; init; } -> float?` — 0 to 2.
+- `Offset { get; init; } -> float?` — -2 to 2 is the tested range; outside warns.
+- `Scale { get; init; } -> float?` — 0 to 2 is the tested range; higher warns.
 
 ## SurfaceEmissive — What glows.
 - `Color { get; init; } -> string?` — `#rrggbb`, sRGB: multiplies the map.
-- `Exposure { get; init; } -> float?` — 0 to 1: how much it follows the camera's exposure correction.
+- `Exposure { get; init; } -> float?` — How much it follows the camera's exposure correction.
 - `Gi { get; init; } -> float?` — How much it lights what is around it, through the game's global illumination.
 - `static implicit operator SurfaceEmissive(string mapOrColour) -> SurfaceEmissive` — A map or a colour: a string that starts with `#` is the colour, any other is the map's path.
 - `Map { get; init; } -> string?` — A PNG, sRGB.

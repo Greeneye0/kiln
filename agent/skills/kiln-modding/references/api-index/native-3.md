@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.75): part 3 of 4
+# Native ABI rows (mod API 0.2.76): part 3 of 4
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -208,6 +208,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_registry.h `KilnRegistryApi.subscribe_ready` @72 `0.2.17` — fn runs at START, on the stage thread right after the stage, and at each WORLDLOAD (each application of...
 - kiln_registry.h `KilnRegistryApi.unsubscribe` @80 `0.2.17` — Removes a subscription of subscribe_stage or subscribe_ready.
 - kiln_registry.h `KilnRegistryApi.set_names` @88 `0.2.33` — The names state/registry.json gives its rows (fields, conflicts, refused, added, removed: "displayName"...
+- kiln_registry.h `KilnRegistryApi.lore_notes` `upcoming` — The game's lore notes and what mods show in them, since 0.2.0-dev.33.30 (appended after set_names: check...
 
 ## services/kiln_registry_declared.h — service `kiln.registry.declared`
 ### KilnRegistryDeclaredApi — 80 bytes

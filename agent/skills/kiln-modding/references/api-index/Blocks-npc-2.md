@@ -1,5 +1,22 @@
 # Blocks (Kiln.Blocks): npc, part 2 of 2
 
+## NpcBlock — A friendly NPC: a creature with a conversation (`NpcBlock.Talk`, the quests' `DialogueDefinition`), wares and a place in the roster.
+- `AI { get; init; } -> PartRef<AIBlock>?` — A villager keeps the game's AI.
+- `Animation { get; init; } -> PartRef<AnimationBlock>?` — Only with an authored roster body (`BodyBlock.Model`): its cooked clips and graph.
+- `Behaviour { get; init; } -> PartRef<BehaviourBlock>?` — A villager keeps the game's behaviour.
+- `Body { get; init; } -> PartRef<BodyBlock>` — The body, as a block or the name of one defined once: a game NPC's (`Bodies.Villager`, `Bodies.Fisher`), or an...
+- `Combat { get; init; } -> NpcCombat?` `0.2.63` — Give this clone a combat body at startup.
+- `Motions { get; init; } -> PartRef<NpcMotionsBlock>?` `0.2.17` — The authored graph states for this roster body's sit, sleep, dialogue and navigation motions.
+- `Name { get; init; } -> string` — The name players read, in English; `NpcBlock.Names` adds the other languages.
+- `Names { get; init; } -> IDictionary<string, string>?` — Its names in other languages: `{ ["de"] = "Tobin der Wanderer" }`.
+- `Place { get; init; } -> NpcPlace?` — Where it is put in the world.
+- `Roster { get; init; } -> RosterBlock?` — Its place in the game's roster of NPCs.
+- `Routine { get; init; } -> PartRef<RoutineBlock>?` `0.2.17` — Its day plan: a routine of this mod (a handle from `Blocks.Define`, or its name), or a plan written here, which...
+- `Talk { get; init; } -> DialogueDefinition?` — What it says: a dialogue (`Dialogues.Define`), or the handle of a `DialogueBlock`...
+- `TalkName { get; init; } -> string?` — A dialogue by name, in JSON `"talk"`: a `DialogueBlock` of this mod by its block name, or one of the mod's...
+- `Vendor { get; init; } -> VendorBlock?` — What it sells, at its workshop.
+- `Was { get; init; } -> string?` — The name before a rename: ids come from the oldest name.
+
 ## NpcBlocksApi — What creature blocks add to `Blocks` and `Act`.
 Extension members (C# 14): call them on the receiver (`Act.X`, `Blocks.X`), not on `NpcBlocksApi`.
 - `Blocks.Action(string name, Action<NpcView> run) -> void` — A rule action for data files: `{ "custom": "name" }`.

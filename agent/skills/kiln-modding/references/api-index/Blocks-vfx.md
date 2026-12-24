@@ -124,7 +124,7 @@ enum: Camera, Velocity, Ground `0.2.74`, Across `0.2.74`
 - `AlignAxis { get; init; } -> Vector3?` `0.2.74` — With `ParticleAlign.Across`: the direction the quad stands across, in the effect's space.
 - `Alpha { get; init; } -> Curve?` — 0 to 1 over the particle's life.
 - `Blend { get; init; } -> Blend?` — Default `Blend.Alpha`.
-- `Burst { get; init; } -> int?` — Particles at the start, and at each loop.
+- `Burst { get; init; } -> int?` — Particles at the start, and at each loop, 64 a tick.
 - `Color { get; init; } -> Gradient?` — sRGB over the particle's life.
 - `Comment { init; }` — Data files may say it.
 - `Delay { get; init; } -> float?` — Seconds before the first spawn.
@@ -141,7 +141,7 @@ enum: Camera, Velocity, Ground `0.2.74`, Across `0.2.74`
 - `Lit { get; init; } -> bool?` — Take ambient and sun light through the fog volume.
 - `Loop { get; init; } -> bool?` — Start again after the `ParticleBlock.Duration`, which must be above 0.
 - `Material { get; init; } -> MaterialRef?` — A material of this mod: its albedo as the `ParticleBlock.Texture`, its tint in the `ParticleBlock.Color`, and...
-- `MaxCount { get; init; } -> int?` — Particles alive at once, 1 to 4096.
+- `MaxCount { get; init; } -> int?` — Particles alive at once.
 - `Mesh { get; init; } -> ParticleMesh?` — Default `ParticleMesh.Quad`.
 - `Model { get; init; } -> GameModelRef?` `0.2.61` — A game model to draw for each particle instead of a quad (since 0.2.0-dev.33.3): an item's model...
 - `Orbit { get; init; } -> ParticleOrbit?` `0.2.61` — A circle the model moves around, centred on the particle's path.

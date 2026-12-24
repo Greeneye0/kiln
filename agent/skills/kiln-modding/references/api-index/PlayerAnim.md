@@ -58,7 +58,7 @@ enum: Waiting, Playing, Completed, Interrupted, Released, Unavailable
 - `Circular { get; init; } -> bool?` — The input wraps around, as a direction does (-180 is 180).
 - `Clips { get; init; } -> IDictionary<string, string>` — Value of the input -> the clip that plays there: a clip of this mod's cook by name, or a GUID.
 - `Input { get; init; } -> string` — The input's name: one of this mod's own, set with `PlayerAnimStates.SetPoseInput` (a pose has two of them at most)...
-- `Nested { get; init; } -> IDictionary<string, PlayerAnimBlend>` — Value of the input -> the blend that plays there, mixed by an input of its own.
+- `Nested { get; init; } -> IDictionary<string, PlayerAnimBlend>` — Value of the input -> the blend that plays there, mixed by an input of its own (known to work up to 4 deep; 8 at most).
 - `Smoothing { get; init; } -> double?` — The engine's smoothing of the input, 0.2 without it. -1: none, for an input that already changes smoothly.
 
 ## PlayerAnimDefineResult `0.2.1` — The answer to `PlayerAnimStates.Define` and `PlayerAnimStates.DefinePose`.
@@ -84,7 +84,7 @@ enum: Off, Waiting, Untouched, Merged
 ## PlayerAnimPose `0.2.74` — A whole-body pose of a player, for `PlayerAnimStates.DefinePlayerPose`: one clip, or a blend of clips by inputs the mod sets while the pose runs; repeated, or played...
 - `PlayerAnimPose(string Name)`
 - `Blend { get; init; } -> PlayerAnimBlend?` — The clips it mixes, instead of one `PlayerAnimPose.Clip`.
-- `BlendIn { get; init; } -> float` — Seconds it blends in over, 0 to 5.
+- `BlendIn { get; init; } -> float` — Seconds it blends in over, 0 or more (known to work up to 5).
 - `Clip { get; init; } -> string?` — A clip of this mod's cook by name, or a GUID written out.
 - `Loop { get; init; } -> bool` — Repeats the clip, as every pose did before.
 - `Name { get; init; } -> string` — The pose's name, 1 to 64 characters without `/`, unique among the mod's player states.
@@ -92,7 +92,7 @@ enum: Off, Waiting, Untouched, Merged
 
 ## PlayerAnimState `0.2.1` — A state a mod adds to the player's animation graph: the C# form of one entry of `assets/player-states.json`.
 - `PlayerAnimState(string Name, string Clip, string Like)`
-- `BlendIn { get; init; } -> float?` — Blend-in time in seconds, 0 to 5; null: the neighbour's.
+- `BlendIn { get; init; } -> float?` — Blend-in time in seconds, 0 or more (known to work up to 5); null: the neighbour's.
 - `Clip { get; init; } -> string` — A clip of this mod's cook by name, or a GUID written out (a clip the game or another mod serves).
 - `Like { get; init; } -> string` — A state of the player's graph by its debug name (`State`, or `Machine/State` when several machines have the name).
 - `Loop { get; init; } -> bool?` — Whether the clip loops; null: the clip's own flag.
