@@ -1725,7 +1725,7 @@ kiln.ZoneLine was not registered: ...`.
 | `args[0]` op | `uint32` | in | 0 level, 1 ground, 2 ready, 3 copy, 4 hit, 5 end |
 | `args[1]` n | `uint32` | in, optional | op 1: the line's stretches, 1 to 16 (+`0x100`: across its heading, centred on `place`); op 3: a stretch's index |
 | `args[2]` place | `WorldTransform` | in/out, optional | op 0: turned to its heading alone, where it is (position and scale stay); op 1: where the line is put |
-| `args[3]` v | `float3` | in/out, optional | op 1: (length, half its width, how far above or below the ground is looked for: 0.5 to 32); op 3: out, the world offset from the line's height to the ground under stretch n; op 4: in, where one stands |
+| `args[3]` v | `float3` | in/out, optional | op 1: (length, half its width, how far above or below the ground is looked for: above 0, tested 0.5 to 32); op 3: out, the world offset from the line's height to the ground under stretch n; op 4: in, where one stands |
 | `args[4]` seconds | `float32` | in, optional | op 1: the zone's seconds |
 
 - **op 0 level** pushes 1 and turns `place` to the yaw of where it faces (looking straight down, where its top points;

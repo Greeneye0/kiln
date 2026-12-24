@@ -18,7 +18,7 @@ namespace DocSnippets.docs_services_queries_4
     {
         public async Task Run()
         {
-#line 484 "docs/kiln/services/queries.md"
+#line 486 "docs/kiln/services/queries.md"
 // Where each hoof stands, on the player's own game.
 if (!Capabilities.Is("queries.cells")) return;
 foreach (var hoof in hooves)
@@ -48,7 +48,7 @@ namespace DocSnippets.docs_services_queries_5
     {
         public async Task Run()
         {
-#line 525 "docs/kiln/services/queries.md"
+#line 527 "docs/kiln/services/queries.md"
 // No herd in the shroud: asked when a herd's place is chosen, not every step.
 if (!Capabilities.Is("queries.shroud")) return;
 var shroud = Queries.ShroudAt(place);

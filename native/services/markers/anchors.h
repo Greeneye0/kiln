@@ -26,7 +26,7 @@
 namespace kmk {
 
 // Policy limits (chapter 04 §4.5): capture leases per publisher (owner), per world kind and in all; incarnations watched
-// at once (leases plus the records' references, bounded by those limits and the follow limits of the stores).
+// at once (leases plus the records' references: a full table refuses the next capture with Full, whoever asks).
 constexpr uint32_t kLeasesPerOwner = 128;
 constexpr uint32_t kLeasesPerKind = 256;
 constexpr uint32_t kLeasesTotal = 512;

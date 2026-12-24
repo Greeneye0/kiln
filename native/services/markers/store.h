@@ -26,15 +26,12 @@ namespace kmk {
 
 constexpr uint32_t kRoleServer = 0, kRoleClient = 1;
 
-// Count limits (chapter 04 §4.5). Local records have none since 0.2.0-dev.32.24 (kiln#142: 128 per namespace, 512 in the
-// process and 1024 with received ones before; the owner's rule: no Kiln-side limits). Received records keep what kiln:markers
-// v1 can carry (kReceivedRecords in store.cpp: a snapshot holds 512) and what every deployed receiver checks a server
-// against (128 per namespace): a server sends no more (server.h).
+// Count limits (chapter 04 §4.5). Local records have none since 0.2.0-dev.32.24 (kiln#142); distinct namespaces,
+// local follows, and pending changes also have no Kiln-side caps (ledger_, local_follows_, and queue_ grow as needed;
+// anchors.h still keeps its fixed watch table). Received records keep what kiln:markers v1 can carry (kReceivedRecords
+// in store.cpp: a snapshot holds 512) and what every deployed receiver checks a server against (128 per namespace):
+// a server sends no more (server.h).
 constexpr uint32_t kReceivedPerNamespace = 128;  // received records per namespace (the server's kPerPublisherSent)
-constexpr uint32_t kNamespaces = 64;            // distinct namespaces ever bound in the process (the ledger)
-constexpr uint32_t kPendingPerPublisher = 64;   // accepted changes of one publisher waiting for its dispatch
-constexpr uint32_t kPendingPerRole = 256;       // ... of all publishers of a role
-constexpr uint32_t kLocalFollows = 128;         // local records that follow an entity
 
 // What may be offered now; written by the glue (rows built, the client gate, sigdb), read without the lock.
 struct Switches {
@@ -163,8 +160,7 @@ public:
     // ---- the server layers' notes (the link part, server role) ----
     // The bound publisher of `owner`: its namespace and generation. False when it is not bound.
     bool publisher(KilnOwner owner, std::string* ns, uint64_t* generation) const;
-    // Queues one server logical change (role 0) of a bound publisher. counted: it takes a pending slot (an API call),
-    // false and *why when the publisher's or the role's limit is reached (nothing queued then).
+    // Queues one server logical change (role 0) of a bound publisher. False and *why when the owner is not bound.
     bool server_change(KilnOwner owner, uint32_t kind, uint32_t audience, uint32_t recipient, uint64_t peer_generation, std::string_view key,
                        uint32_t affected, uint32_t cause, bool counted, const char** why);
 

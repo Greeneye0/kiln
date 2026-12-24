@@ -9,8 +9,8 @@ from . import pcm as P
 from . import res as R
 
 MIN_SNR_DB = 30.0       # QOA's normal range on tonal material; below this a warning (noise-like sources score lower)
-FAIL_SNR_DB = 6.0       # below this something is broken
-MAX_CLIPPED = 0.001     # 0.1 % of samples
+FAIL_SNR_DB = 6.0       # below this fidelity is very poor (warns, does not fail)
+MAX_CLIPPED = 0.001     # 0.1 % of samples: above this warns of heavy distortion (does not fail)
 
 
 def _snr(ref, test):
@@ -42,7 +42,6 @@ def sound(t, data, blob, pcm16, frames, channels, stats, native=None):
         checks["content_hash"] = v["streamedData"]["hash"] == R.content_hash(qoa)
         checks["stream_category"] = v["streamedData"]["category"]["value"] == R.STREAM_CATEGORY
     clipped = stats.get("clipped", 0)
-    checks["clipping_below_0.1%"] = clipped <= MAX_CLIPPED * max(1, frames * channels)
     if checks["qoa_size"]:
         if native is not None and frames * channels > 120 * R.RATE:
             dec = P.from_bytes(native.decode(qoa, frames, channels))
@@ -58,14 +57,19 @@ def sound(t, data, blob, pcm16, frames, channels, stats, native=None):
         info["snr_db"] = None if snr is None else (round(snr, 2) if math.isfinite(snr) else "inf")
         if snr is None:
             warnings.append("the sound is digital silence")
-        else:
-            checks["snr_above_6dB"] = snr >= FAIL_SNR_DB
-            if snr < MIN_SNR_DB:
-                warnings.append(f"QOA SNR {snr:.1f} dB < {MIN_SNR_DB:.0f} dB (normal for noise-like sources; listen to it: "
-                                "soundcook.py wav)")
+        elif snr < FAIL_SNR_DB:
+            warnings.append(f"QOA SNR {snr:.1f} dB < {FAIL_SNR_DB:.0f} dB (very low fidelity; listen to it: "
+                            "soundcook.py wav)")
+        elif snr < MIN_SNR_DB:
+            warnings.append(f"QOA SNR {snr:.1f} dB < {MIN_SNR_DB:.0f} dB (normal for noise-like sources; listen to it: "
+                            "soundcook.py wav)")
     if stats.get("normalize_limited"):
         warnings.append("normalize was limited by the peak (-1 dBFS ceiling): the sound is quieter than the target")
-    if clipped:
+    total_samples = max(1, frames * channels)
+    if clipped > MAX_CLIPPED * total_samples:
+        pct = 100.0 * clipped / total_samples
+        warnings.append(f"{clipped} samples clipped ({pct:.2f}% > 0.1%; lower the gain)")
+    elif clipped:
         warnings.append(f"{clipped} samples clipped (lower the gain)")
     return checks, warnings, info, v
 
@@ -82,6 +86,9 @@ def cue(t, data, known_sounds):
     if any(known_sounds.get(e["value"]["sound"]) is None and e["value"]["sound"] in known_sounds for e in v["entries"]):
         warnings.append("vanilla takes not checked (no installed client)")
     checks["distances"] = 0 <= v["minDistance"] <= v["maxDistance"]
+    for k in ("volume", "pitchRandomness", "volumeRandomness"):
+        if v[k] < 0 or v[k] > 1:
+            warnings.append(f"{k} {v[k]:g} is outside 0..1 (values in 0..1 are known to work)")
     if v["avoidRepeatingLastX"] >= max(1, len(v["entries"])) and len(v["entries"]) > 1:
         warnings.append(f"avoidRepeatingLastX {v['avoidRepeatingLastX']} >= takes {len(v['entries'])}")
     return checks, warnings, v

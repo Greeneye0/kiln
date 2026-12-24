@@ -439,6 +439,47 @@ class RecipeTests(unittest.TestCase):
                     recipe.run(p, None, NATIVE, log=lambda m: None)
                 self.assertIn(frag, str(cm.exception))
 
+    def test_clipping_low_snr_and_extreme_gain_warn_instead_of_refusing(self):
+        # Uncorrelated full-scale +/-32768 binary noise exceeds QOA's max quantizer step (14336), yielding SNR < 6 dB.
+        rnd = random.Random(1)
+        tones.write_wav(self.root / "audio" / "low_snr.wav", 48000,
+                        [[(32767 if rnd.randrange(2) else -32768) / 32768.0 for _ in range(4800)]])
+        steps = [
+            {"op": "sound", "name": "clipped", "src": "../audio/chime.wav", "gain": 30},
+            {"op": "sound", "name": "hot", "src": "../audio/chime.wav", "gain": 60},
+            {"op": "sound", "name": "quiet", "src": "../audio/chime.wav", "gain": -120},
+            {"op": "sound", "name": "norm_low", "src": "../audio/chime.wav", "normalize": -110},
+            {"op": "sound", "name": "low_snr", "src": "../audio/low_snr.wav"},
+            {"op": "cue", "name": "loud", "sounds": ["clipped"], "volume": 2.5, "pitchRandomness": 1.5},
+        ]
+        p = _mod(self.root, steps, sources=False)
+        r = recipe.run(p, None, NATIVE, update_manifest=True, log=lambda m: None)
+        self.assertTrue(r["ok"], json.dumps(r["steps"], indent=1)[:3000])
+        by_name = {o["name"]: o for s in r["steps"] for o in s["outputs"]}
+        self.assertNotIn("clipping_below_0.1%", by_name["clipped"]["checks"])
+        self.assertTrue(any("clipped" in w for w in by_name["clipped"]["warnings"]), by_name["clipped"]["warnings"])
+        self.assertTrue(any("gain" in w and "60" in w for w in by_name["hot"]["warnings"]), by_name["hot"]["warnings"])
+        self.assertTrue(any("gain" in w and "-120" in w for w in by_name["quiet"]["warnings"]), by_name["quiet"]["warnings"])
+        self.assertTrue(any("normalize" in w and "-110" in w for w in by_name["norm_low"]["warnings"]), by_name["norm_low"]["warnings"])
+        self.assertNotIn("snr_above_6dB", by_name["low_snr"]["checks"])
+        self.assertLess(by_name["low_snr"]["snr_db"], 6.0)
+        self.assertTrue(any("very low fidelity" in w for w in by_name["low_snr"]["warnings"]), by_name["low_snr"]["warnings"])
+        self.assertTrue(any("volume" in w for w in by_name["loud"]["warnings"]), by_name["loud"]["warnings"])
+        self.assertTrue(any("pitchRandomness" in w for w in by_name["loud"]["warnings"]), by_name["loud"]["warnings"])
+        # IEEE-754 double overflow in gain scaling still fails (format/arithmetic ceiling)
+        p_ov = _mod(self.root, [{"op": "sound", "name": "ov", "src": "../audio/chime.wav", "gain": 7000}], sources=False)
+        with self.assertRaises(recipe.RecipeError):
+            recipe.run(p_ov, None, NATIVE, log=lambda m: None)
+
+    def test_a_number_the_cue_cannot_hold_is_named(self):
+        chime = {"op": "sound", "name": "chime", "src": "../audio/chime.wav"}
+        for field, bad in (("volume", 1e39), ("volume", 10 ** 400), ("pitch", -1e39), ("sleep", 1e10), ("positional", {"min": 1, "max": 1e39}), ("maxCount", 2 ** 32)):
+            with self.subTest(field=field, value=repr(bad)[:20]):
+                p = _mod(self.root, [chime, {"op": "cue", "name": "c", "sounds": ["chime"], field: bad}], sources=False)
+                with self.assertRaises(recipe.RecipeError) as e:
+                    recipe.run(p, None, NATIVE, log=lambda m: None)
+                self.assertIn(field, str(e.exception))
+
     def test_mixed_recipe_runs_only_sound_steps(self):
         steps = [{"tool": "modelcook", "op": "model", "gltf": "src/x.gltf", "base": "bronze"}] + \
                 [dict(s, tool="soundcook") for s in BASIC_STEPS[:2]]

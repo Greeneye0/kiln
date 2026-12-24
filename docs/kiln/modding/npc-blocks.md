@@ -194,7 +194,8 @@ handoff needs two consecutive samples from the same body and transition.
 ### Body
 `Model`, `Skeleton`, `Scale`, `Slots` (the game's attachment slots on your joints: where gear hangs and where hits come from), `Size` (radius and height,
 for paths) and `Colliders` (a capsule or sphere for hits and one for what it bumps into; one shape is both). Its bounds for culling are the model's.
-`Cloth` and `Chains` give its model cloth and swinging joints: [Model physics](#model-physics).
+`Scale` is known to work up to 20: a larger one is used as you write it, with a warning at load. The same goes for `Takes` in the creature's `Stats` above 10; the
+game itself stops at 100 for physical, cutting, piercing and blunt damage. `Cloth` and `Chains` give its model cloth and swinging joints: [Model physics](#model-physics).
 
 #### Named attachment points
 
@@ -285,11 +286,11 @@ new BodyBlock
   from blocks/*.json or `assets/physics.json`, with the same values. A body without `Cloth` and `Chains` asks nothing (its model may have cloth from
   physics.json).
 - **One place per model.** A model's physics come from one body or from physics.json, never both.
-- **Scale 1.** A body with cloth or chains keeps `Scale` unset or 1 (the game scales the cloth's colliders by the model's own size).
+- **Scale 1 (known to work).** A body with cloth or chains is known to work with `Scale` unset or 1; other scales warn and load as asked (the game scales cloth colliders by the model's own size, not by body scale).
 - **On, not yet confirmed in a game** (since 0.2.0-dev.31): the cook writes them with no switch; guided check `16e-cc16e` is still open. Should a
   release hold the cook features again, the cook writes them only with `"experimental": ["modelcook.cloth"]` (and `"modelcook.chains2"`) in
   `assets/cook.json`, and a mod with such a body logs one warning (`Blocks.Warnings`) while the game reports the row held.
-- **Chains need the body's own skeleton**, and no clip of it may animate a swinging joint; a cloth vertex may not be weighted to one.
+- **Chains need the body's own skeleton**; clips animating a swinging joint, cloth vertices weighted to a swinging joint, and tuning values outside the known-to-work ranges warn and cook as asked.
 - A game NPC body keeps its own physics (`Cloth` and `Chains` are refused there: "a game body has its own").
   Authored roster bodies have a separate [boot-publication contract](#authored-roster-bodies-and-motions); authoring
   cloth or chains is not evidence that the roster body can yet be built or rendered.
@@ -374,7 +375,8 @@ Behaviour = Behaviours.None with
 ```
 
 Then a candidate is seen only when `Queries.VoxelLineOfSight` ([services/queries.md](../services/queries.md)) says
-the line from the creature (`fromOffset`, 1.5 m up by default) to it (`toOffset`) is clear. Terrain and building voxels
+the line from the creature (`fromOffset`, 1.5 m up by default) to it (`toOffset`) is clear (offsets outside ±32 m warn,
+and voxel rays still stop at 256 m). Terrain and building voxels
 block it; props and other creatures do not. A candidate whose line could not be checked (the area is not loaded, the
 step's shared ray budget is used up, `queries.line_of_sight` is off) is **not seen**: a brain that asked for walls never
 gets wall vision back. `npc.PerceptionStats` counts what happened (`Visible`, `Occluded`, `NotLoaded`,
@@ -383,7 +385,7 @@ gets wall vision back. `npc.PerceptionStats` counts what happened (`Visible`, `O
 error (`behaviour.perception`) on a behaviour without a brain: the game's own AI sees as the game decides.
 
 ## AI
-`Sight`, `SightAngle`, `Aggro`, `Leash` (its home zone's radius), `Faction`, `Moves`, `Fights`, `PickTarget`, and `Tune` for any other field of the game's AI
+`Sight`, `SightAngle`, `Aggro`, `Leash` (its home zone's radius; `Sight`, `Aggro`, and `Leash` are known to work up to 1,000 m and warn above that), `Faction`, `Moves`, `Fights`, `PickTarget`, and `Tune` for any other field of the game's AI
 by path (`["combatSetup.preferedDistance"] = "3"`). `Flight` tunes how it flies ([Flying creatures](#flying-creatures)). Night sight, hearing, roaming, fleeing, feature switches and **who it fights** (`Relations`, `SenseFilter`, `Factions.Relate`): [npc-ai.md](npc-ai.md). It starts from a game creature's tuning (`Template`, the Vukah's by default), because hundreds of fields
 have no neutral value. A body of your own runs that creature's AI program; a friendly fighter is a creature with `Faction = Faction.PlayerAlly`.
 An `NpcBlock` villager keeps the game's own AI and refuses `ai` and `behaviour`. Give a villager

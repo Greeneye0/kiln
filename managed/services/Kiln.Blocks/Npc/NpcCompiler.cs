@@ -128,8 +128,11 @@ internal static class NpcCompiler
         if (b.Template != null && b.Model != null) throw new BlockError(ctx.Block, Join(path, "model"), $"a body is the game's {b.Template} or a model of yours, not both");
         // The game consumes these dimensions as floats. A finite double can still
         // become infinity or lose a required positive extent during conversion.
-        if (b.Scale is { } scale && (!double.IsFinite(scale) || (float)scale <= 0 || scale > 20))
-            throw new BlockError(ctx.Block, Join(path, "scale"), $"{scale} must be more than 0 and at most 20");
+        if (b.Scale is { } scale)
+        {
+            if (!float.IsFinite((float)scale) || (float)scale <= 0) throw new BlockError(ctx.Block, Join(path, "scale"), $"{scale} must be more than 0");
+            if (scale > 20) ctx.Warn(Join(path, "scale"), $"{scale} is above 20, the largest known to work: it is used as written");
+        }
         if (b.Model != null)
         {
             CheckFile(ctx, b.Model, Join(path, "model"));
@@ -305,7 +308,13 @@ internal static class NpcCompiler
             }
         }
         foreach (var (field, v) in new[] { ("sight", a.Sight), ("aggro", a.Aggro), ("leash", a.Leash) })
-            if (v is double.NaN or < 0 or > 1000) throw new BlockError(ctx.Block, Join(path, field), $"{v} is outside 0..1000 metres");
+        {
+            if (v is not { } m) continue;
+            if (!double.IsFinite(m) || !float.IsFinite((float)m) || m < 0)
+                throw new BlockError(ctx.Block, Join(path, field), $"{m} must be finite and at least 0 metres");
+            if (m > 1000)
+                ctx.Warn(Join(path, field), $"{m} m is above 1000 m, the most known to work: it is used as written");
+        }
         // 0.2.0-dev.30.6 took 0 to 1000 and used it as written (0: a decision at every AI update), and so does this release
         if (a.PickEvery is double.NaN or < 0 or > 1000) throw new BlockError(ctx.Block, Join(path, "pickEvery"), $"{a.PickEvery} must be more than 0 and at most 60 seconds");
         if (a.PickEvery is 0 or > 60) ctx.Tolerate(Join(path, "pickEvery"), $"{a.PickEvery} must be more than 0 and at most 60 seconds; it is used as written{(a.PickEvery == 0 ? ": a decision at every AI update" : "")}");
@@ -684,6 +693,7 @@ internal static class NpcCompiler
         if (NpcPerception.Problem(bh.Perception) is { } wrong) throw new BlockError(ctx.Block, "behaviour.perception", wrong);
         if (bh.Perception != new NpcPerceptionPolicy() && bh.Brain == null && bh.BrainName == null)
             throw new BlockError(ctx.Block, "behaviour.perception", "perception is how a brain sees: this behaviour has no brain, and the game's own AI sees as the game decides");
+        foreach (var w in NpcPerception.Warnings(bh.Perception)) ctx.Warn("behaviour.perception", w);
         var owner = OwnerFor(ctx);
         var live = ModContext.CurrentMod is { } current && current.Info.Id == mod ? current : Mods.Get(mod)?.Info is { } modInfo ? ModContext.FindLive(modInfo) : null;
         var info = new NpcCreature
@@ -885,7 +895,8 @@ internal static class NpcCompiler
         var resist = new Dictionary<DamageKind, float>();
         foreach (var (k, v) in stats.Takes ?? new Dictionary<DamageKind, double>())
         {
-            if (v is double.NaN or < 0 or > 10) throw new BlockError(ctx.Block, $"stats.takes[{k}]", $"{v} is outside 0..10");
+            if (!float.IsFinite((float)v) || v < 0) throw new BlockError(ctx.Block, $"stats.takes[{k}]", $"{v} must be a number, 0 or more");
+            if (v > 10) ctx.Warn($"stats.takes[{k}]", $"{v} is above 10, the most known to work: it is used as written" + (v > 100 && k is DamageKind.Physical or DamageKind.Cut or DamageKind.Pierce or DamageKind.Blunt ? ", and the game stops at 100 for this kind" : ""));
             resist[k] = (float)v;
         }
         return new CreatureVariant

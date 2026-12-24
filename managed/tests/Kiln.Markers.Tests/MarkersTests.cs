@@ -270,9 +270,6 @@ public sealed class MarkersTests : MarkersFixture
         var inUse = As(Mod("taken.mod", 77), () => Markers.Set(spec));
         Assert.False(inUse.Ok);
         Assert.StartsWith("NamespaceInUse", inUse.Reason);
-        FakeMarkers.BindAnswer = 5;
-        var full = As(Mod("late.mod", 78), () => Markers.Set(spec));
-        Assert.StartsWith("Full", full.Reason);
         FakeMarkers.BindAnswer = 6;  // bugs-1206: KILN_ERR_REVOKED is its own refusal, not NamespaceInUse
         var revoked = As(Mod("revoked.mod", 80), () => Markers.Set(spec));
         Assert.False(revoked.Ok);

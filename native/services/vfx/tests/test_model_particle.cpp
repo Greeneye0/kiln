@@ -708,6 +708,31 @@ void cook_tests() {
         const Cooked inside = cook(R"({"particles":[{"burst":1,"model":"prop:a\u00a0b \u00e9\u4e2d\ud83d\ude00"}]})", known);
         CHECK(inside.r.errors.empty() && inside.r.blocks.size() == 1);
     }
+    // What the game has no room for is refused: 65 entries, more particles than its 64 MiB hold, in one block or in several
+    {
+        std::string blocks = R"({"burst":1})";
+        for (int i = 1; i < 32; ++i) blocks += R"(,{"burst":1})";
+        const Cooked full = cook(R"({"particles":[)" + blocks + "]}", known);
+        CHECK(full.r.errors.empty() && full.r.blocks.size() == 1 && full.r.blocks[0].entries == 64 && has(full.r.warnings, "64 particle entries"));
+        const Cooked over = cook(R"({"light":{},"particles":[)" + blocks + "]}", known);
+        CHECK(has(over.r.errors, "65 particle entries") && over.r.blocks.empty());
+
+        const Cooked most = cook(R"({"particles":[{"burst":1,"maxCount":798914}]})", known);
+        CHECK(most.r.errors.empty() && most.r.blocks.size() == 1 && has(most.r.warnings, "maxCount: 798914 is above 4096"));
+        CHECK(has(cook(R"({"particles":[{"burst":1,"maxCount":798915}]})", known).r.errors, "maxCount: 798915 is outside 1..798914"));
+        const Cooked two = cook(R"({"particles":[{"burst":1,"maxCount":500000},{"burst":1,"maxCount":500000}]})", known);
+        CHECK(has(two.r.errors, "takes 73 MiB") && two.r.blocks.empty());
+    }
+    // A number that is only untried is used as written, and one the shaders cut says so
+    {
+        const Cooked c = cook(R"({"particles":[{"burst":2000000,"rate":5000,"duration":1,"lifetime":1e30,"size":100}]})", known);
+        CHECK(c.r.errors.empty() && c.r.blocks.size() == 1);
+        CHECK(u32(c.data, KE_BURST) == 2000000 && near(f32(c.data, KE_RATE), 5000) && near(f32(c.data, KE_BLOCK_SIZE + KS_SIZE_CURVE), 100));
+        CHECK(has(c.r.warnings, "burst: 2000000 is above 65535") && has(c.r.warnings, "273 seconds, and it ends at 1048576"));
+        CHECK(has(c.r.warnings, "rate: 5000 is more than a block can start") && has(c.r.warnings, "size: larger than 64 m"));
+        CHECK(has(c.r.warnings, "lifetime: 1e+30 is outside 0..3600, the range known to work"));
+        CHECK(u32(c.vfx, 0x08) == UINT32_MAX && c.r.blocks[0].stop_after == 1e9f);  // the kill time and Kiln's own timer hold it
+    }
 }
 #endif
 }  // namespace

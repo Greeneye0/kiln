@@ -146,7 +146,6 @@ KilnResult Store::bind(KilnOwner owner, KilnStr ns, uint64_t* generation) {
     if (index < ledger_.size()) {
         if (ledger_[index].bound_to) return KILN_ERR_INVALID_ARGUMENT;  // another live owner holds it
     } else {
-        if (ledger_.size() >= kNamespaces) return KILN_ERR_BUFFER_TOO_SMALL;
         ledger_.push_back(LedgerEntry{std::string(name), 0, 0});
     }
     ledger_[index].bound_to = owner;
@@ -298,12 +297,6 @@ KilnResult Store::set_local(KilnOwner owner, const KilnMarkerSpec* spec, KilnMar
     LedgerEntry& ledger = ledger_[b->ledger];
     auto it = b->local.find(key);
     if (it != b->local.end() && it->second.same(rec)) return accepted(r, 0);  // identical: nothing to do, no event
-    if (rec.follow && (it == b->local.end() || !it->second.follow) && local_follows_ >= kLocalFollows)
-        return refuse(r, KILN_MARKER_FULL, "Full: %u local markers follow an entity (the most)", kLocalFollows);
-    if (b->pending >= kPendingPerPublisher)
-        return refuse(r, KILN_MARKER_FULL, "Full: %u changes of '%s' wait for the next client step", kPendingPerPublisher, ledger.ns.c_str());
-    if (pending_[kRoleClient] >= kPendingPerRole)
-        return refuse(r, KILN_MARKER_FULL, "Full: %u marker changes wait for the next client step", kPendingPerRole);
     const char* why = nullptr;
     std::string_view interned;
     if (!arena_.intern(rec.text, &ledger.text_charged, &interned, &why)) return refuse(r, KILN_MARKER_FULL, "Full: %s", why);
@@ -339,10 +332,6 @@ KilnResult Store::remove_local(KilnOwner owner, KilnStr key, KilnMarkerResult* r
     auto it = b->local.find(k);
     if (it == b->local.end()) return refuse(r, KILN_MARKER_NOT_FOUND, "NotFound: '%s' has no local marker '%.*s'", ledger_[b->ledger].ns.c_str(),
                                             static_cast<int>(k.size()), k.data());
-    if (b->pending >= kPendingPerPublisher)
-        return refuse(r, KILN_MARKER_FULL, "Full: %u changes of '%s' wait for the next client step", kPendingPerPublisher, ledger_[b->ledger].ns.c_str());
-    if (pending_[kRoleClient] >= kPendingPerRole)
-        return refuse(r, KILN_MARKER_FULL, "Full: %u marker changes wait for the next client step", kPendingPerRole);
     unfollow(it->second);
     b->local.erase(it);
     --local_total_;
@@ -378,10 +367,6 @@ KilnResult Store::clear_local(KilnOwner owner, KilnMarkerResult* r) {
     if (!epochs_[KILN_WORLD_CLIENT].load()) return refuse(r, KILN_MARKER_NOT_READY, "NotReady: there is no client world");
     const uint32_t n = static_cast<uint32_t>(b->local.size());
     if (!n) return accepted(r, 0);
-    if (b->pending >= kPendingPerPublisher)
-        return refuse(r, KILN_MARKER_FULL, "Full: %u changes of '%s' wait for the next client step", kPendingPerPublisher, ledger_[b->ledger].ns.c_str());
-    if (pending_[kRoleClient] >= kPendingPerRole)
-        return refuse(r, KILN_MARKER_FULL, "Full: %u marker changes wait for the next client step", kPendingPerRole);
     for (const auto& [k, rec] : b->local) unfollow(rec);
     b->local.clear();
     local_total_ -= n;
@@ -548,14 +533,6 @@ bool Store::server_change(KilnOwner owner, uint32_t kind, uint32_t audience, uin
         return false;
     }
     if (counted) {
-        if (b->pending >= kPendingPerPublisher) {
-            if (why) *why = "64 changes of this publisher wait for the next server step";
-            return false;
-        }
-        if (pending_[kRoleServer] >= kPendingPerRole) {
-            if (why) *why = "256 marker changes wait for the next server step";
-            return false;
-        }
         ++b->pending;
         ++pending_[kRoleServer];
     }

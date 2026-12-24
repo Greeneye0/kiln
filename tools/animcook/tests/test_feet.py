@@ -263,12 +263,14 @@ class Legs(Base):
         side = json.loads((out / "horse-moves.graph.json").read_text())
         self.assertEqual(side["floatInputs"], [f"0x{number:08x}"])
         self.assertEqual(side["poses"]["most"], PS.most(value))
-        with self.assertRaises(R.RecipeError):
-            walk = {"engine": "Walk", "blend": {"input": "a", "clips": {"0": "horse.walk", "1": "horse.idle"}}}
-            step = graph_step(dict(FEET, strength="hooves"))
-            step["states"]["Walk"] = walk
-            step["states"].update({f"n{k}": {"blend": {"input": k, "clips": {"0": "horse.walk", "1": "horse.idle"}}} for k in "bcd"})
-            self.cook(step)
+        # five float inputs (four on states + feet.strength) now cook with a warning (4 known to work beside locomotion)
+        walk = {"engine": "Walk", "blend": {"input": "a", "clips": {"0": "horse.walk", "1": "horse.idle"}}}
+        step = graph_step(dict(FEET, strength="hooves"))
+        step["states"]["Walk"] = walk
+        step["states"].update({f"n{k}": {"blend": {"input": k, "clips": {"0": "horse.walk", "1": "horse.idle"}}} for k in "bcd"})
+        _, rep_over = self.cook(step)
+        self.assertTrue(rep_over["ok"])
+        self.assertTrue(any("5 float inputs of its own" in w and "leaving 4" in w for w in next(s for s in rep_over["steps"] if s["op"] == "graph")["warnings"]))
 
     def test_the_solver_counts_one_pose_and_the_finished_one_lies_there(self):
         out, _ = self.cook(graph_step(FEET))
@@ -398,9 +400,13 @@ class WithALayerOfStates(Base):
 
 
 class Refusals(Base):
-    def test_a_bone_that_does_not_lie_along_x_names_the_joint_and_what_to_do(self):
+    def test_a_bone_that_does_not_lie_along_x_warns_and_cooks(self):
         table = [(n, p, t, FLAT if n == "fr_b" else q) for n, p, t, q in joints()]
-        said = self.refused(graph_step(FEET), table=table)
+        out, rep = self.cook(graph_step(FEET), table=table)
+        value, _ = self.graph(out)
+        self.assertTrue(rep["ok"])
+        self.assertEqual(value["numGenericFeetIKCount"], 4)
+        said = " ".join(rep["steps"][-1]["warnings"])
         for part in ("fr_b", "fr_c", "x axis", "-x", "model", "Blender", "Edit Mode", "not connected", "Foot solvers", "animations.md"):
             self.assertIn(part, said)
 
@@ -422,16 +428,17 @@ class Refusals(Base):
             self.assertIn(said, self.refused(graph_step(feet)), feet)
 
     def test_the_legs_together_have_no_more_joints_than_the_game_holds(self):
-        # legs may share their top, so a small skeleton is enough: 85 legs of three and one of two are 257, and the game stops itself over 256
+        # legs may share their top, so a small skeleton is enough: 85 legs of three and one of two are 257, and the game ends itself over 256
         legs = [["body", f"a{i}", f"b{i}"] for i in range(85)]
         said = self.refused(graph_step({"legs": legs + [["body", "c"]]}))
         for part in ("feet.legs", "257", "256"):
             self.assertIn(part, said)
         self.assertIn("the skeleton has no joint", self.refused(graph_step({"legs": legs})), "255 are none too many")
+        # and it counts the legs in a byte
+        self.assertIn("byte", self.refused(graph_step({"legs": [["body", f"a{i}"] for i in range(256)]})))
 
-    def test_a_scale_in_a_leg_is_refused_also_where_the_legs_hang_in_the_model(self):
-        # the solver does not know of a scale: with 1.3 in one joint, also in the foot or above the leg, the foot goes up twice as far as the ground
-        # does and more, and with 1.1 or 0.01 above the leg it leaves level ground
+    def test_a_scale_in_a_leg_warns_and_cooks_where_the_legs_hang_in_the_model(self):
+        # the solver does not know of scale: cooked as asked with a warning on an already-hung skeleton
         def scaled(joint):
             def write(root):
                 path = root / "models" / "horse.gltf"
@@ -440,10 +447,15 @@ class Refusals(Base):
                 path.write_text(json.dumps(doc))
             return write
         for joint in ["root", *LEGS[0]]:
-            said = self.refused(graph_step({"legs": LEGS}), hung=True, before=scaled(joint))
+            out, rep = self.cook(graph_step({"legs": LEGS}), hung=True, before=scaled(joint))
+            value, _ = self.graph(out)
+            self.assertTrue(rep["ok"])
+            self.assertEqual(value["numGenericFeetIKCount"], 4)
+            said = " ".join(rep["steps"][-1]["warnings"])
             self.assertIn(joint, said)
             self.assertIn("scale", said)
-        self.cook(graph_step({"legs": LEGS}), hung=True, before=scaled("fl_hoof"))  # below the foot the solver changes nothing
+        _, rep_hoof = self.cook(graph_step({"legs": LEGS}), hung=True, before=scaled("fl_hoof"))  # below the foot the solver changes nothing
+        self.assertEqual([w for w in rep_hoof["steps"][-1]["warnings"] if "scale" in w], [])
 
     def test_a_skeleton_that_is_neither_way_is_refused(self):
         # one leg hung, the rest on the root

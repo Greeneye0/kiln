@@ -132,6 +132,9 @@ class Contracts(unittest.TestCase):
             FB.cook(POS, TRIS, [0] * 4, 0.3)
         with self.assertRaises(FB.FabricError):
             FB.cook(POS, TRIS, [1, 1, 0, 0], 0)
+        # masses outside the known-to-work [0.001, 100] kg range still cook as long as inverseMass fits float32
+        self.assertAlmostEqual(FB.cook(POS, TRIS, [1, 1, 0, 0], 250.0)["inverseMasses"][2], 0.012)
+        self.assertAlmostEqual(FB.cook(POS, TRIS, [1, 1, 0, 0], 0.0001)["inverseMasses"][2], 30000.0)
 
 
 class Relations(unittest.TestCase):

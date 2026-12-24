@@ -227,7 +227,7 @@
         "ParticleOrbit"
       ],
       "evidence": [
-        "native/services/vfx/cook/define.cpp:487-515",
+        "native/services/vfx/cook/define.cpp:529-557",
         "native/services/vfx/shaders/test/test_model_particle.py:1"
       ],
       "confidence": "guess",
@@ -254,7 +254,7 @@
         },
         {
           "what": "the VfxResource names the model through a `models` patch point (VfxModelPatchPoint at 0x3c), the game's own model-particle route; never a null GUID",
-          "at": "native/services/vfx/cook/build.cpp:435-444"
+          "at": "native/services/vfx/cook/build.cpp:442-451"
         }
       ],
       "api": [
@@ -416,7 +416,7 @@
       ],
       "evidence": [
         "native/services/vfx/texture_pool_hook.cpp:85",
-        "docs/re/vfx.md:1041"
+        "docs/re/vfx.md:1045"
       ],
       "note": "Only when mods bring effect textures. A pool the device refuses is asked for once more at the game's own size: the constructor destroys the loader it could not finish."
     },
@@ -456,7 +456,7 @@
       ],
       "evidence": [
         "native/services/vfx/data_store_hook.cpp:98",
-        "docs/re/vfx.md:1067"
+        "docs/re/vfx.md:1071"
       ],
       "note": "Only when mods bring effects. The allocator gets the bigger size only when the buffer got it. A size the device refuses is asked for once more at the game's own."
     },
@@ -475,7 +475,7 @@
       },
       "evidence": [
         "native/services/vfx/data_store.cpp:79",
-        "docs/re/vfx.md:1067"
+        "docs/re/vfx.md:1071"
       ],
       "note": "plain guarded reads of the store's numbers for kiln.log's lines"
     }

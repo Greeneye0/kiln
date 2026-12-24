@@ -160,7 +160,7 @@
             "properties": {
               "op": {}, "tool": {}, "comment": {},
               "gltf": { "$ref": "#/$defs/path" },
-              "lods": { "type": "array", "items": { "$ref": "#/$defs/path" }, "description": "Coarser files, coarsest last. The cook refuses more than 8 LODs: no game model has more." },
+              "lods": { "type": "array", "items": { "$ref": "#/$defs/path" }, "description": "Coarser files, coarsest last. Up to 8 LODs are known to work; the cook warns above 8." },
               "pixelSizes": { "type": "array", "items": { "type": "number", "minimum": 0 }, "description": "One per LOD: 0 first, then rising." },
               "base": { "type": "string", "x-kiln-cook-base": "keen::RenderModel", "description": "A game model: the default materials. Optional when material, materialMap or materials is given." },
               "skeleton": { "type": "string", "minLength": 1, "description": "The glTF's skin is bound to this skeleton: the name of a skeleton step of this recipe, @input of a game skeleton, or @player, the player's." },
