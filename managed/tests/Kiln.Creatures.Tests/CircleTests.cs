@@ -115,15 +115,15 @@ public sealed unsafe class CircleTests
     }
 
     [Fact]
-    public void An_order_passes_what_it_gives_and_marks_the_rest_as_the_creatures_own() => WithFakeTable(_ =>
+    public void An_order_passes_what_it_gives_and_marks_the_rest_as_the_creatures_own() => WithFakeTable(kiln =>
     {
-        var plain = Creature(5).Circle(CircleOrder.Of(new WorldPosition(10, 20, 30)));
+        var plain = kiln.Run(() => Creature(5).Circle(CircleOrder.Of(new WorldPosition(10, 20, 30))));
         Assert.True(plain.Accepted);
         Assert.Equal("", plain.Reason);
-        var all = Creature(5).Circle(CircleOrder.Of(new EntityId(9)) with
+        var all = kiln.Run(() => Creature(5).Circle(CircleOrder.Of(new EntityId(9)) with
         {
             Radius = 12, Height = -3, Direction = CircleDirection.Right, HoldFire = true,
-        });
+        }));
         Assert.True(all.Accepted);
         Assert.Collection(Orders,
             o => Assert.Equal((5u, 0u, 0u, 10d, 20d, 30d), (o.Entity, o.Flags, o.Around, o.X, o.Y, o.Z)),
@@ -131,42 +131,44 @@ public sealed unsafe class CircleTests
     });
 
     [Fact]
-    public void FlyTo_is_a_small_level_circle_that_holds_fire_unless_asked() => WithFakeTable(_ =>
+    public void FlyTo_is_a_small_level_circle_that_holds_fire_unless_asked() => WithFakeTable(kiln =>
     {
-        Assert.True(Creature(5).FlyTo(new WorldPosition(1, 2, 3)).Accepted);
-        Assert.True(Creature(5).FlyTo(new WorldPosition(1, 2, 3), holdFire: false).Accepted);
+        Assert.True(kiln.Run(() => Creature(5).FlyTo(new WorldPosition(1, 2, 3))).Accepted);
+        Assert.True(kiln.Run(() => Creature(5).FlyTo(new WorldPosition(1, 2, 3), holdFire: false)).Accepted);
         Assert.Collection(Orders,
             o => Assert.Equal((11u, 0.5f, 0f), (o.Flags, o.Radius, o.Height)),
             o => Assert.Equal((3u, 0.5f, 0f), (o.Flags, o.Radius, o.Height)));
     });
 
     [Fact]
-    public void A_refusal_comes_back_with_its_words_and_other_errors_throw() => WithFakeTable(_ =>
+    public void A_refusal_comes_back_with_its_words_and_other_errors_throw() => WithFakeTable(kiln =>
     {
+        CircleResult Order() => kiln.Run(() => Creature(5).Circle(CircleOrder.Of(default(WorldPosition))));
         _setAnswer = CreaturesNative.Unavailable;
-        var refused = Creature(5).Circle(CircleOrder.Of(default(WorldPosition)));
+        var refused = Order();
         Assert.False(refused.Accepted);
         Assert.Equal("it has no enemy AI", refused.Reason);
         _setAnswer = CreaturesNative.NotFound;
-        Assert.Contains("it has no enemy AI", Assert.Throws<KeyNotFoundException>(() => Creature(5).Circle(CircleOrder.Of(default(WorldPosition)))).Message);
+        Assert.Contains("it has no enemy AI", Assert.Throws<KeyNotFoundException>(() => Order()).Message);
         _setAnswer = CreaturesNative.InvalidArgument;
-        Assert.Throws<ArgumentException>(() => Creature(5).Circle(CircleOrder.Of(default(WorldPosition))));
-        Assert.Throws<ArgumentNullException>(() => Creature(5).Circle(null!));
+        Assert.Throws<ArgumentException>(() => Order());
+        Assert.Throws<ArgumentNullException>(() => kiln.Run(() => Creature(5).Circle(null!)));
+        Assert.Throws<InvalidOperationException>(() => Creature(5).StopCircling());  // off the tick thread
     });
 
     [Fact]
-    public void Stop_says_whether_there_was_an_order() => WithFakeTable(_ =>
+    public void Stop_says_whether_there_was_an_order() => WithFakeTable(kiln =>
     {
-        Assert.True(Creature(5).StopCircling());
+        Assert.True(kiln.Run(() => Creature(5).StopCircling()));
         _stopAnswer = CreaturesNative.NotFound;
-        Assert.False(Creature(5).StopCircling());
+        Assert.False(kiln.Run(() => Creature(5).StopCircling()));
         Assert.Equal(2, Stops.Count);
     });
 
     [Fact]
-    public void The_read_gives_every_value_and_null_without_an_enemy_AI() => WithFakeTable(_ =>
+    public void The_read_gives_every_value_and_null_without_an_enemy_AI() => WithFakeTable(kiln =>
     {
-        var s = Creature(5).Circling!;
+        var s = kiln.Run(() => Creature(5).Circling)!;
         Assert.Equal(CirclePhase.Waiting, s.Phase);
         Assert.True(s.CirclingNow && s.Flying && s.FightUsesCircle && s.HoldingFire);
         Assert.False(s.TargetLost);
@@ -174,18 +176,19 @@ public sealed unsafe class CircleTests
         Assert.Equal(new EntityId(6), s.Around);
         Assert.Equal((20f, 15f, CircleDirection.Right, EnemyState.Circling), (s.Radius, s.Height, s.Direction, s.State));
         Assert.Equal("it is on the ground: it circles once it flies", s.Detail);
+        Assert.Contains("20 m wide", s.DisplayName);
         _getAnswer = CreaturesNative.Unavailable;
-        Assert.Null(Creature(5).Circling);
+        Assert.Null(kiln.Run(() => Creature(5).Circling));
         _getAnswer = CreaturesNative.NotFound;
-        Assert.Null(Creature(5).Circling);
+        Assert.Null(kiln.Run(() => Creature(5).Circling));
     });
 
     [Fact]
-    public void An_older_kiln_creatures_is_named_not_crashed_into() => WithFakeTable(_ =>
+    public void An_older_kiln_creatures_is_named_not_crashed_into() => WithFakeTable(kiln =>
     {
-        Assert.Throws<KilnUnavailableException>(() => Creature(5).Circle(CircleOrder.Of(default(WorldPosition))));
-        Assert.Throws<KilnUnavailableException>(() => Creature(5).StopCircling());
-        Assert.Throws<KilnUnavailableException>(() => Creature(5).Circling);
+        Assert.Throws<KilnUnavailableException>(() => kiln.Run(() => Creature(5).Circle(CircleOrder.Of(default(WorldPosition)))));
+        Assert.Throws<KilnUnavailableException>(() => kiln.Run(() => Creature(5).StopCircling()));
+        Assert.Throws<KilnUnavailableException>(() => kiln.Run(() => Creature(5).Circling));
         Assert.Empty(Orders);
     }, older: true);
 }
