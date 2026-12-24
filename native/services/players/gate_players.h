@@ -29,6 +29,7 @@
 #include "kiln_api.h"
 #include "kiln_progression.h"
 #include "services/kiln_rules.h"
+#include "../rules/kiln_rules_internal.h"
 #include "../quests/kiln_knowledge.h"
 #include "../../core/src/gate_internal.h"
 #include "../../core/src/gate_actions.h"
@@ -97,6 +98,14 @@ struct Backend {
     bool (*knowledge_done)(void* user, uint64_t request, KnowledgeAnswer* out) = nullptr;
     KilnResult (*rules_get)(void* user, KilnEntity e, KilnRulesPlayer* out) = nullptr;
     KilnResult (*rules_set)(void* user, KilnEntity e, const KilnRulesPlayer& r) = nullptr;
+    // kiln.internal.rules v1: one-truth layered store shared with Kiln.Rules and kiln.rules native mods (when wired,
+    // used in place of rules_get / rules_set so Gate rules compose with Rules.Apply, rules.json and native set_by).
+    KilnResult (*rules_effective)(void* user, KilnEntity e, KilnRulesPlayer* out) = nullptr;
+    KilnResult (*rules_below_gate)(void* user, KilnEntity e, KilnRulesPlayer* out) = nullptr;
+    KilnResult (*rules_set_gate_field)(void* user, KilnEntity e, uint32_t field, uint32_t present, uint32_t from_hold,
+                                       double value, double saved_below, double* out_after, uint32_t* out_status) = nullptr;
+    KilnResult (*rules_set_gate_layer)(void* user, KilnEntity e, const KilnRulesGateLayer* layer) = nullptr;
+    KilnResult (*rules_get_gate_layer)(void* user, KilnEntity e, KilnRulesGateLayer* out) = nullptr;
     // the character's creature values on its entity now (kiln.combat's own unjournaled get / set; attr: KILN_ATTR_*)
     KilnResult (*combat_get)(void* user, KilnEntity e, uint32_t attr, int32_t* out) = nullptr;
     KilnResult (*combat_set)(void* user, KilnEntity e, uint32_t attr, int32_t value) = nullptr;

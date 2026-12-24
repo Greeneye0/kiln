@@ -23,6 +23,7 @@
 #include "../characters/kiln_characters.h"
 #include "../quests/kiln_knowledge.h"
 #include "../quests/kiln_knowledge_internal.h"
+#include "../rules/kiln_rules_internal.h"
 #include "services/kiln_players.h"
 #include "services/kiln_combat.h"
 #include "services/kiln_world.h"
@@ -48,6 +49,11 @@ const KilnKnowledgeApi* knowledge() {
 }
 const KilnRulesApi* rules() {
     return table<KilnRulesApi>(KILN_RULES_SERVICE, KILN_RULES_VERSION, offsetof(KilnRulesApi, set_by) + sizeof(void*));
+}
+const KilnRulesInternalApi* rules_internal() {
+    const auto* t = table<KilnRulesInternalApi>(KILN_RULES_INTERNAL_SERVICE, KILN_RULES_INTERNAL_VERSION,
+                                                sizeof(KilnRulesInternalApi));
+    return t && t->layout_size == sizeof(KilnRulesInternalApi) ? t : nullptr;
 }
 
 bool zero_id(const uint8_t id[16]) {
@@ -182,6 +188,34 @@ KilnResult rules_set(void*, KilnEntity e, const KilnRulesPlayer& in) {
     const KilnRulesApi* r = rules();
     return r ? r->set_by(g_owner, e, &in) : KILN_ERR_UNAVAILABLE;
 }
+KilnResult rules_effective(void*, KilnEntity e, KilnRulesPlayer* out) {
+    const KilnRulesInternalApi* r = rules_internal();
+    if (!r) return KILN_ERR_UNAVAILABLE;
+    out->size = sizeof *out;
+    return r->get_effective(e, out);
+}
+KilnResult rules_below_gate(void*, KilnEntity e, KilnRulesPlayer* out) {
+    const KilnRulesInternalApi* r = rules_internal();
+    if (!r) return KILN_ERR_UNAVAILABLE;
+    out->size = sizeof *out;
+    return r->get_below_gate(e, out);
+}
+KilnResult rules_set_gate_field(void*, KilnEntity e, uint32_t field, uint32_t present, uint32_t from_hold, double value,
+                                double saved_below, double* out_after, uint32_t* out_status) {
+    const KilnRulesInternalApi* r = rules_internal();
+    return r ? r->set_gate_field(e, field, present, from_hold, value, saved_below, out_after, out_status)
+             : KILN_ERR_UNAVAILABLE;
+}
+KilnResult rules_set_gate_layer(void*, KilnEntity e, const KilnRulesGateLayer* layer) {
+    const KilnRulesInternalApi* r = rules_internal();
+    return r ? r->set_gate_layer(e, layer) : KILN_ERR_UNAVAILABLE;
+}
+KilnResult rules_get_gate_layer(void*, KilnEntity e, KilnRulesGateLayer* out) {
+    const KilnRulesInternalApi* r = rules_internal();
+    if (!r) return KILN_ERR_UNAVAILABLE;
+    out->size = sizeof *out;
+    return r->get_gate_layer(e, out);
+}
 const KilnCombatApi* combat() {
     return table<KilnCombatApi>(KILN_COMBAT_SERVICE, KILN_COMBAT_VERSION, offsetof(KilnCombatApi, attribute_set) + sizeof(void*));
 }
@@ -273,6 +307,9 @@ void ready() {
     b.knowledge = &know_list, b.knowledge_get = &know_get, b.knowledge_change = &know_change, b.knowledge_done = &know_done;
     b.knowledge_tell = &know_tell, b.loaded = &loaded;
     b.rules_get = &rules_get, b.rules_set = &rules_set, b.step = &step;
+    b.rules_effective = &rules_effective, b.rules_below_gate = &rules_below_gate;
+    b.rules_set_gate_field = &rules_set_gate_field, b.rules_set_gate_layer = &rules_set_gate_layer;
+    b.rules_get_gate_layer = &rules_get_gate_layer;
     b.combat_get = &combat_get, b.combat_set = &combat_set, b.generation = &generation, b.session_stamp = &session_stamp;
     std::string why;
     g_started = kiln::gate_players::start(gate, acts, g_owner, b, &why);
