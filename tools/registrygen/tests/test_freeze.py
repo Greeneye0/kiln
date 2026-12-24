@@ -1314,6 +1314,24 @@ class Baseline(Base):
         with self.assertRaises(rg.LockError):
             rg._freeze().baseline_from_dir(root)
 
+    def test_a_registry_of_texts_alone_is_a_baseline(self):
+        # 33.30's lore: no field, only the titles and texts of the game's own entries
+        notes = bump(MINI, "0.1.0", lambda d: d.update(registry="notes", typeName="Note", fields={}, raw="refused",
+                                                       entry={"add": False, "remove": False, "texts": ["name", "description"]}))
+        t = self.tree()
+        t.write(notes, "notes")
+        rg.update_lock(t.root)
+        base = t.snapshot()
+        self.addCleanup(shutil.rmtree, base, True)
+        self.assertEqual(self.compare(t, base), [])
+        # and a lock that lost the fields its schema has is still none
+        path = base / "schema" / "registry" / "ids.lock.json"
+        lock = json.loads(path.read_text())
+        lock["registries"]["things"]["fields"] = {}
+        path.write_text(json.dumps(lock))
+        with self.assertRaises(rg.LockError):
+            self.compare(t, base)
+
     def test_new_alias_needs_a_real_publication_version(self):
         t = self.frozen()
         base = t.snapshot()
