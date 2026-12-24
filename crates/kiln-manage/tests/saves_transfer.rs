@@ -149,6 +149,7 @@ fn build_transfer_zip(zip_path: &Path, scope: TransferScope, files: &[(&str, &st
         bytes: entries.iter().map(|e| e.size).sum(),
         manifest_sha256: manifest_sha(&entries),
         entries,
+        world_files: None,
     };
     w.start_file(TRANSFER_MANIFEST, opts).unwrap();
     w.write_all(&serde_json::to_vec_pretty(&m).unwrap()).unwrap();
@@ -548,6 +549,7 @@ fn security_rejects_zip_slip_absolute_symlink_reparse_executables_tampered_and_c
             bytes: data.len() as u64,
             manifest_sha256: manifest_sha(std::slice::from_ref(&entry)),
             entries: vec![entry],
+            world_files: None,
         };
         w.start_file(TRANSFER_MANIFEST, opts).unwrap();
         w.write_all(&serde_json::to_vec(&m).unwrap()).unwrap();
@@ -893,6 +895,8 @@ fn backup_failure_fails_closed_and_pending_profile_swap_settles_before_import() 
         manifest_sha256: set_sha,
         character_items: false,
         entries: vec![set_entry],
+        world_files: None,
+        world_files_sha256: None,
     };
     std::fs::write(
         shared_stash.join(saves::profile_saves::SET_JSON),

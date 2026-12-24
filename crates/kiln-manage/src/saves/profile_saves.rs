@@ -10,8 +10,10 @@
 
 use super::archive::is_managed_save_file;
 use super::{
-    BackupReason, CHARACTER_ITEMS, SaveDir, active_profile, backup_into, backup_lock, backup_relative, client_store, copy_verified,
-    files_of, kiln_restore_folder, new_build_lock, prune_in, restore_path, rfc3339, with_kiln_world_dirs,
+    BackupReason, CHARACTER_ITEMS, SaveDir, WORLD_FILE_SPAWN, WORLD_FILE_TRANSIENT, active_profile, backup_into,
+    backup_lock, backup_relative, client_store, collect_world_files, copy_verified, files_of, kiln_restore_folder,
+    new_build_lock, prune_in, restore_path, rfc3339, verify_transient_pairs, with_kiln_world_dirs, world_file_id,
+    world_file_restore_folder,
 };
 use crate::engine_mods::refuse_symlink_path;
 use crate::game::{GameInstall, GameKind, check_install_id};
@@ -107,6 +109,14 @@ pub struct SaveSetManifest {
     #[serde(default)]
     pub character_items: bool,
     pub entries: Vec<SaveSetEntry>,
+    /// (1.0.0) Per-world Kiln files (`kiln-transient`, `kiln-spawn`) stashed with this save set. Present even when
+    /// empty (`Some([])`) on sets made since 1.0.0; absent (`None`) on older sets, which leave live files as they are.
+    /// Kept outside `entries`, `files`, `bytes`, and `manifest_sha256` so 33.x still verifies and swaps the stash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world_files: Option<Vec<SaveSetEntry>>,
+    /// (1.0.0) SHA-256 digest of `world_files`, verified alongside `manifest_sha256`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world_files_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,6 +169,10 @@ pub struct SwapReport {
     pub steam_cloud_warning: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery_note: Option<String>,
+    /// True when the incoming stash was made by an earlier Kiln without `worldFiles`, so live
+    /// `kiln.build/transient` and `spawn` files were left as they are.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub world_files_omitted: bool,
 }
 
 // ---- paths & helpers ----
@@ -396,6 +410,44 @@ fn verify_set_dir(dir: &Path) -> Result<SaveSetManifest> {
             ));
         }
     }
+    if let Some(wf) = &m.world_files {
+        let want_wf = m.world_files_sha256.as_deref().ok_or_else(|| {
+            Error::new(
+                ErrorCode::Schema,
+                format!("stashed save set at {} is missing worldFilesSha256", dir.display()),
+            )
+        })?;
+        let got_wf = compute_set_sha256(wf);
+        if !want_wf.eq_ignore_ascii_case(&got_wf) {
+            return Err(Error::new(
+                ErrorCode::HashMismatch,
+                format!("stashed save set at {} failed worldFiles checksum", dir.display()),
+            ));
+        }
+        for e in wf {
+            backup_relative(&e.dir)?;
+            backup_relative(&e.rel)?;
+            if world_file_restore_folder(&e.dir).is_none() || world_file_id(&e.dir, &e.rel).is_none() {
+                return Err(Error::new(
+                    ErrorCode::Schema,
+                    format!("unmanaged world file entry in save set: {}/{}", e.dir, e.rel),
+                ));
+            }
+            let p = restore_path(dir, &format!("{}/{}", e.dir, e.rel))?;
+            refuse_symlink_path(dir, &p)?;
+            let md = std::fs::symlink_metadata(&p)?;
+            if !md.file_type().is_file() {
+                return Err(Error::new(ErrorCode::Refused, format!("stashed world file is not a regular file: {}", e.rel)));
+            }
+            let (got_sha, got_size) = hash::sha256_file(&p)?;
+            if got_size != e.size || !got_sha.eq_ignore_ascii_case(&e.sha256) {
+                return Err(Error::new(
+                    ErrorCode::HashMismatch,
+                    format!("stashed save set world file {}/{} is damaged", e.dir, e.rel),
+                ));
+            }
+        }
+    }
     Ok(m)
 }
 
@@ -482,6 +534,7 @@ fn stash_live_saves(
     std::fs::create_dir_all(&staging)?;
 
     let mut entries = Vec::new();
+    let mut world_files = Vec::new();
     let copy_res = (|| -> Result<()> {
         for (label, rel, abs) in collect_managed_files(install, saves)? {
             backup_relative(&label)?;
@@ -491,6 +544,17 @@ fn stash_live_saves(
             crate::durable::flush_file(&out_path)?;
             entries.push(SaveSetEntry { dir: label, rel, size, sha256 });
         }
+        let mut copied_wf = Vec::new();
+        for (label, rel, abs) in collect_world_files(Some(&install.path), &[], None, true)? {
+            backup_relative(&label)?;
+            backup_relative(&rel)?;
+            let out_path = staging.join(&label).join(&rel);
+            let (size, sha256) = copy_verified(&abs, &out_path)?;
+            crate::durable::flush_file(&out_path)?;
+            copied_wf.push((label.clone(), rel.clone(), abs, size, sha256.clone()));
+            world_files.push(SaveSetEntry { dir: label, rel, size, sha256 });
+        }
+        verify_transient_pairs(&copied_wf)?;
         Ok(())
     })();
     if let Err(e) = copy_res {
@@ -498,6 +562,7 @@ fn stash_live_saves(
         return Err(e);
     }
 
+    let wf_sha = compute_set_sha256(&world_files);
     let manifest = SaveSetManifest {
         format: 1,
         game_id: install.id.clone(),
@@ -508,6 +573,8 @@ fn stash_live_saves(
         manifest_sha256: compute_set_sha256(&entries),
         character_items: true,
         entries,
+        world_files: Some(world_files),
+        world_files_sha256: Some(wf_sha),
     };
     let mut json = serde_json::to_vec_pretty(&manifest)?;
     json.push(b'\n');
@@ -546,6 +613,8 @@ fn write_empty_stash(game_id: &str, owner: &SaveOwner, dst: &Path) -> Result<Sav
         manifest_sha256: compute_set_sha256(&[]),
         character_items: true,
         entries: Vec::new(),
+        world_files: Some(Vec::new()),
+        world_files_sha256: Some(compute_set_sha256(&[])),
     };
     let mut json = serde_json::to_vec_pretty(&manifest)?;
     json.push(b'\n');
@@ -579,6 +648,11 @@ fn cleanup_swap_temps(install: &GameInstall, saves: &[SaveDir]) {
     }
     for d in with_kiln_world_dirs(install, saves) {
         sweep(&d.path, d.recursive);
+    }
+    for label in [WORLD_FILE_TRANSIENT, WORLD_FILE_SPAWN] {
+        if let Some(rel) = world_file_restore_folder(label) {
+            sweep(&install.path.join(rel), false);
+        }
     }
 }
 
@@ -653,19 +727,42 @@ fn apply_set_to_live(
             }
             plan.push((src, target, e.sha256.clone(), e.size));
         }
+        if let Some(wf) = &m.world_files {
+            for e in wf {
+                let src = restore_path(stash, &format!("{}/{}", e.dir, e.rel))?;
+                refuse_symlink_path(stash, &src)?;
+                let kiln_rel = world_file_restore_folder(&e.dir)
+                    .ok_or_else(|| Error::new(ErrorCode::Schema, format!("bad world file folder {}", e.dir)))?;
+                let target = restore_path(&install.path, &format!("{kiln_rel}/{}", e.rel))?;
+                refuse_symlink_path(&install.path, &target)?;
+                let key = path_key(&target);
+                if !target_keys.insert(key) {
+                    return Err(Error::new(ErrorCode::Schema, "duplicate swap target path"));
+                }
+                plan.push((src, target, e.sha256.clone(), e.size));
+            }
+        }
     }
 
     // Collect currently live managed files that are NOT overwritten by `plan` (they must be removed so the incoming
     // profile doesn't see the outgoing profile's worlds/characters). The item values of characters stay where they are
     // unless the incoming set says it holds its own: they may be the incoming characters', and nothing else reads them.
     let has_items = to_manifest.is_some_and(|m| m.character_items);
+    let has_world_files = to_manifest.is_none() || to_manifest.is_some_and(|m| m.world_files.is_some());
     let live = collect_managed_files(install, saves)?;
-    let to_remove: Vec<PathBuf> = live
+    let mut to_remove: Vec<PathBuf> = live
         .into_iter()
         .filter(|(label, rel, _)| has_items || label != "kiln-characters" || !rel.starts_with(CHARACTER_ITEMS))
         .map(|(_, _, abs)| abs)
         .filter(|abs| !target_keys.contains(&path_key(abs)))
         .collect();
+    if has_world_files {
+        for (_, _, abs) in collect_world_files(Some(&install.path), &[], None, true)? {
+            if !target_keys.contains(&path_key(&abs)) {
+                to_remove.push(abs);
+            }
+        }
+    }
 
     let tag = hash::hex(&crate::util::random_bytes::<12>()?);
     let mut staged_files: Vec<StagedSwapFile> = Vec::new();
@@ -697,7 +794,11 @@ fn apply_set_to_live(
                 moved: false,
                 installed: false,
             });
+            #[cfg(test)]
+            super::tests::check_fault(super::tests::RestoreStep::StageWrite(i))?;
             std::io::copy(&mut std::fs::File::open(src)?, &mut out)?;
+            #[cfg(test)]
+            super::tests::check_fault(super::tests::RestoreStep::StageFlush(i))?;
             out.sync_all()?;
             drop(out);
             let (got_sha, got_size) = hash::sha256_file(&staged)?;
@@ -711,6 +812,8 @@ fn apply_set_to_live(
 
         // 2. Move aside outgoing-only live files.
         for (i, target) in to_remove.iter().enumerate() {
+            #[cfg(test)]
+            super::tests::check_fault(super::tests::RestoreStep::AsideMove(i))?;
             let parent = target.parent().ok_or_else(|| Error::invalid("live file has no parent"))?;
             let backup = parent.join(format!(".kiln-swap-{tag}-rm-{i}.kiln-tmp"));
             removed_files.push(RemovedLiveFile { target: target.clone(), backup: backup.clone(), moved: false });
@@ -728,7 +831,9 @@ fn apply_set_to_live(
         }
 
         // 3. Rename incoming staged files into place.
-        for f in &mut staged_files {
+        for (_i, f) in staged_files.iter_mut().enumerate() {
+            #[cfg(test)]
+            super::tests::check_fault(super::tests::RestoreStep::EntryMoveOrig(_i))?;
             if let Some(p) = f.target.parent() {
                 touched_parents.insert(p.to_path_buf());
             }
@@ -741,6 +846,8 @@ fn apply_set_to_live(
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e.into()),
             }
+            #[cfg(test)]
+            super::tests::check_fault(super::tests::RestoreStep::EntryInstall(_i))?;
             std::fs::rename(&f.staged, &f.target)?;
             f.installed = true;
         }
@@ -748,7 +855,7 @@ fn apply_set_to_live(
     })();
 
     #[cfg(test)]
-    if run.as_ref().is_err_and(|e| e.message == "SIMULATED_MID_SWAP_CRASH") {
+    if run.as_ref().is_err_and(|e| e.message == "SIMULATED_MID_SWAP_CRASH" || super::tests::is_power_cut(e)) {
         // Hard crash: do NOT roll back so the test can exercise journal crash recovery on next open!
         return run;
     }
@@ -1085,7 +1192,7 @@ fn execute_swap_locked(
     );
     if let Err(e) = apply_res {
         #[cfg(test)]
-        if e.message == "SIMULATED_MID_SWAP_CRASH" {
+        if e.message == "SIMULATED_MID_SWAP_CRASH" || super::tests::is_power_cut(&e) {
             return Err(e);
         }
         // Ordinary error was rolled back inside apply_set_to_live: clear journal and report safety backup.
@@ -1095,6 +1202,8 @@ fn execute_swap_locked(
             format!("{}; safety backup: {}", e.message, backup.id),
         ));
     }
+
+    let world_files_omitted = to_manifest.as_ref().is_some_and(|m| m.world_files.is_none());
 
     // Phase 5: Mark committed, update live owner pointer durably, then remove journal.
     journal.phase = SwapPhase::Committed;
@@ -1116,6 +1225,7 @@ fn execute_swap_locked(
         backup_id: Some(backup.id),
         steam_cloud_warning: saves.iter().any(|d| d.steam_id.is_some()),
         recovery_note: None,
+        world_files_omitted,
     })
 }
 
@@ -1134,6 +1244,7 @@ pub fn sync_for_owner_in(
             backup_id: None,
             steam_cloud_warning: false,
             recovery_note: None,
+            world_files_omitted: false,
         });
     }
     check_install_id(&install.id)?;
@@ -1154,6 +1265,7 @@ pub fn sync_for_owner_in(
             backup_id: None,
             steam_cloud_warning: false,
             recovery_note: None,
+            world_files_omitted: false,
         });
     }
 
@@ -1169,6 +1281,7 @@ pub fn sync_for_owner_in(
             backup_id: None,
             steam_cloud_warning: false,
             recovery_note,
+            world_files_omitted: false,
         });
     }
     let mut report = execute_swap_locked(dirs, install, saves, &current, target, running)?;
@@ -1185,6 +1298,7 @@ pub fn sync_for_owner(dirs: &DataDirs, install: &GameInstall, target: &SaveOwner
             backup_id: None,
             steam_cloud_warning: false,
             recovery_note: None,
+            world_files_omitted: false,
         });
     }
     check_install_id(&install.id)?;
@@ -1202,6 +1316,7 @@ pub fn sync_for_owner(dirs: &DataDirs, install: &GameInstall, target: &SaveOwner
             backup_id: None,
             steam_cloud_warning: false,
             recovery_note: None,
+            world_files_omitted: false,
         });
     }
     let saves = super::save_dirs(install)?;
@@ -1246,6 +1361,9 @@ pub(crate) fn sync_for_profile_activation(
             "Switched isolated worlds and characters in a Steam Cloud folder. If Steam asks about a cloud conflict on next launch, choose Local."
                 .into(),
         );
+    }
+    if report.swapped && report.world_files_omitted {
+        notes.push(super::WORLD_FILES_OMITTED_NOTE.into());
     }
     Ok((notes, report.swapped))
 }
@@ -1823,6 +1941,8 @@ mod tests {
             manifest_sha256: compute_set_sha256(std::slice::from_ref(&entry)),
             character_items: false,
             entries: vec![entry],
+            world_files: None,
+            world_files_sha256: None,
         };
         std::fs::write(stash.join(SET_JSON), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
         let tamper_err = verify_set_dir(&stash).unwrap_err();
