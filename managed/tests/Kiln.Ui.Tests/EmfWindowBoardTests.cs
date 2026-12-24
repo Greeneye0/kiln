@@ -87,6 +87,24 @@ public sealed class EmfWindowBoardTests : IDisposable
         Assert.Equal("Rex", _board.Text);
     }
 
+    [Theory]
+    [InlineData(false, false, false, true)]   // on the card's buttons: the stick moves the card
+    [InlineData(false, true, true, true)]     // in a list that all fits: the card too
+    [InlineData(false, true, false, false)]   // in a longer list: the list scrolls
+    [InlineData(true, false, true, false)]    // on the card itself: Dear ImGui scrolls it
+    public void The_right_stick_scrolls_the_card_unless_something_else_scrolls(bool card, bool list, bool fits, bool moves) =>
+        Assert.Equal(moves, EmfWindowView.StickMoves(card, list, fits));
+
+    [Fact]
+    public void The_stick_scrolls_down_when_pulled_down_finely_near_the_centre_and_a_long_frame_does_not_jump()
+    {
+        Assert.Equal(0f, EmfWindowView.StickScroll(0f, 0.01f, 1f));
+        Assert.Equal(22f, EmfWindowView.StickScroll(-1f, 0.01f, 2f), 3);
+        Assert.Equal(-2.75f, EmfWindowView.StickScroll(0.5f, 0.01f, 1f), 3);
+        Assert.Equal(110f, EmfWindowView.StickScroll(-1f, 5f, 1f), 3);
+        Assert.Equal(0f, EmfWindowView.StickScroll(float.NaN, 0.01f, 1f));
+    }
+
     [Fact]
     public void An_update_keeps_it_until_its_box_goes_or_is_switched_off()
     {

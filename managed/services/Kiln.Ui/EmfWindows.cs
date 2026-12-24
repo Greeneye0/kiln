@@ -532,6 +532,7 @@ internal sealed class EmfWindowView
     private readonly List<int> _captionRows = [];
     private bool _pictures;  // some list row has a picture: every row keeps the slot for one
     private bool _detailReset;
+    private double _stickAt;  // when the right stick last moved the card, in the clock's seconds
     private uint _serial;
     private EmfWindowModel? _laidOut;
     private string? _focusKey, _selectedRowKey;
@@ -764,6 +765,15 @@ internal sealed class EmfWindowView
         }
     }
 
+    /// <summary>Whether the right stick scrolls the card: not while the focus is on the card (Dear ImGui does it then), nor
+    /// while it is in a list that scrolls itself.</summary>
+    internal static bool StickMoves(bool cardFocus, bool listFocus, bool listFits) => !cardFocus && (!listFocus || listFits);
+
+    /// <summary>How far the card scrolls, in pixels (down positive), for the stick's tilt (up positive) over
+    /// <paramref name="seconds"/>: the square of the tilt, 1100 units a second at full tilt; a long frame counts as 0.1 s.</summary>
+    internal static float StickScroll(float tilt, float seconds, float unit) =>
+        float.IsFinite(tilt) ? -tilt * Math.Abs(tilt) * 1100f * unit * Math.Clamp(seconds, 0f, 0.1f) : 0f;
+
     // The left pane: every row but the buttons as a list row, the buttons in the pane's foot.
     private void DrawList(UiDraw ui, UiKit k, UiRect book, EmfWindowModel window, IEmfWindowService service)
     {
@@ -891,6 +901,7 @@ internal sealed class EmfWindowView
             var body = k.BeginBody("kemf.detail", cx0, cx1, ctop, cbot);
             float bx0 = body.X0 + pad, bx1 = body.X1;
             float lineX = bx0, lineY = body.Top + pad, lineH = 0;
+            var cardFocus = false;  // the focus is on one of the card's own controls
             for (var i = first; i < pinned; i++)
             {
                 var r = rows[i];
@@ -1014,7 +1025,8 @@ internal sealed class EmfWindowView
                         w = bx1 - x;
                         h = k.U(30);
                         ui.PlaceNextWidget(x, top, x + w, top + k.U(26));
-                        ui.Meter(id, r.Value, r.Text.Length > 0 ? r.Text : null);
+                        ui.Meter(id, r.Value, r.Text.Length > 0 ? r.Text : null,
+                            new UiWidgetOptions { Width = w / Math.Max(0.01f, UiWindowChrome.WidgetScale) });  // it takes its width in units, not from its place
                         break;
                     case EmfWindowRow.Image:
                     {
@@ -1035,7 +1047,12 @@ internal sealed class EmfWindowView
                         break;
                     }
                 }
-                if (hasWidget && r.Tooltip.Length > 0) ui.InfoTip(r.Tooltip);
+                if (hasWidget)
+                {
+                    // a bar and a picture are no stops, and leave the widget before them the last one
+                    if (r.Type is not (EmfWindowRow.Bar or EmfWindowRow.Image)) cardFocus |= ui.LastWidget.Focused;
+                    if (r.Tooltip.Length > 0) ui.InfoTip(r.Tooltip);
+                }
                 lineH = beside ? Math.Max(lineH, h) : h;
                 lineY = top;
                 lineX = x + w + gap;
@@ -1044,6 +1061,16 @@ internal sealed class EmfWindowView
             {
                 _detailReset = false;
                 k.ScrollTo(0);
+            }
+            else
+            {
+                // Dear ImGui scrolls what has the focus. With the focus elsewhere in the window the stick moves the card, or
+                // a controller player could not read past its fold, nor reach a text box there
+                var now = _clock.Elapsed.TotalSeconds;
+                var move = StickMoves(cardFocus, _list.Focused, _list.Fits)
+                    ? StickScroll(UiWidgets.Input.RightStick.Y, (float)(now - _stickAt), k.U(1)) : 0;
+                _stickAt = now;
+                if (move != 0 && ui.HasLayout) k.ScrollTo(ui.Cursor.ScrollY + move);
             }
             k.EndBody(DetailBodyEnd(lineY + lineH, pad));
         }
