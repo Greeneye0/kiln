@@ -609,7 +609,7 @@ _actions = Ui.AddSettingsActions("lantern-keeper", new UiSettingsActions
 namespace DocSnippets.docs_modding_game_look_ui_28
 {
     using Kiln;
-#line 869 "docs/kiln/modding/game-look-ui.md"
+#line 873 "docs/kiln/modding/game-look-ui.md"
 
 
 public sealed class LanternKeeper : Mod

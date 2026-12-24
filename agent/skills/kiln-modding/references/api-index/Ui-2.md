@@ -567,3 +567,12 @@ enum: None, Closed, GameMenu, Death, World, Unloaded
 - `OnWheel { get; init; } -> Action<ToolInputWheel>?` — A taken notch of the wheel.
 - `Pointer { get; init; } -> bool` — The left and right mouse buttons over the game's view go to `ToolInputOptions.OnKey` (press, release, with...
 - `Wheel { get; init; } -> bool` — The wheel's notches go to `ToolInputOptions.OnWheel` (with the modifiers held), not to the game.
+
+## ToolInputSession `0.2.44` — A tool input session (`ToolInput.Begin`).
+- `Active { get; } -> bool` — It began and has not ended.
+- `DisplayName { get; } -> string` — Its name: `ToolInputOptions.DisplayName`, else the mod's id.
+- `Dispose() -> void` — Ends the session (`ToolInputEnd.Closed`); nothing after it.
+- `Ended { get; } -> ToolInputEnd` — Why it ended; `ToolInputEnd.None` while active or when it never began.
+- `IsDown(uint code) -> bool` — A key or button the session took (`ToolInputOptions.Keys`, `ToolInputOptions.Chords`, `ToolInputOptions.Pointer`) is...
+- `Ok { get; } -> bool` — The session began.
+- `Reason { get; } -> string?` — Why it did not begin; null when `ToolInputSession.Ok`.

@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_modding_terrain_tiles_1
 {
-#line 24 "docs/kiln/modding/terrain-tiles.md"
+#line 25 "docs/kiln/modding/terrain-tiles.md"
 public sealed class MoundMod : Mod
 {
     [Command("mound", Description = "raise a mound next to you", Permission = CommandPermission.Admin)]
