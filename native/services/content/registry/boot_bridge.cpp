@@ -759,6 +759,193 @@ std::string reward_copy_refusal(const std::string& type, const void* before, siz
            " and would overflow the game's " + std::to_string(max) + "-point sum. The original resource is still served";
 }
 
+namespace {
+
+size_t write_fields(const KilnAssetKey& key, const std::string& type_name, std::vector<uint8_t>* copy, const stage::BootResource& rb,
+                    std::vector<stage::BootOutcome>* outcomes, std::vector<std::string>* notes) {
+    std::vector<const stage::BootField*> fields;
+    for (const stage::BootField& f : rb.fields) {
+        if (!side_available(f.spec.side, rb.side) || (f.reg && !side_available(f.reg->entries.side, rb.side))) {
+            const std::string reason = CLIENT_ONLY_SKIP_REASON;
+            outcomes->push_back({f.field, false, {}, reason});
+            notes->push_back("registry: skipped " + f.field.text() + ": " + reason);
+        } else fields.push_back(&f);
+    }
+    if (fields.empty()) return 0;
+    const gd::TType* type = gd::type_named(type_name);
+    if (!type || !type->resolved()) {
+        for (const auto* f : fields) outcomes->push_back({f->field, false, {}, "this game build has no type " + type_name});
+        return 0;
+    }
+    size_t written = 0;
+    const gd::Root root_kind = type_name == "keen::ecs::TemplateResource" ? gd::Root::Template : gd::Root::Plain;
+    // a template's components change first (storage.craftingStock), so a field on the component it gains is found after it
+    std::vector<const stage::BootField*> order;
+    for (const stage::BootField* f : fields)
+        if (f->row && f->row->conv == "hasComponent") order.push_back(f);
+    for (const stage::BootField* f : fields)
+        if (!f->row || f->row->conv != "hasComponent") order.push_back(f);
+    for (const stage::BootField* fp : order) {
+        const stage::BootField& f = *fp;
+        stage::BootOutcome o;
+        o.field = f.target.registry.empty() ? f.field : f.target;
+        // An entry that is one element of its resource's list (entries kind array: the materials' configs, recipes): its rows'
+        // paths are the element's, found under "<array>[<element>]." in the copy; a single or resource entry's are the
+        // resource's own, as before.
+        std::string at;
+        if (f.reg && f.reg->entries.kind == map::EntryKind::Array) {
+            if (f.element < 0 || f.reg->entries.array.empty()) {
+                o.why = "the entry's place in its resource's list is not known here";
+                outcomes->push_back(std::move(o));
+                continue;
+            }
+            at = f.reg->entries.array + "[" + std::to_string(f.element) + "].";
+        }
+        model::MemberFn get = [&](const std::string& path, json* out, std::string* why) {
+            return model::bytes_member(copy->data(), copy->size(), type_name, at + path, out, why);
+        };
+        std::string why;
+        if (f.reward_id) {
+            json id;
+            if (!get(f.reg->entries.id, &id, &why) || !id.is_number_integer() || id.get<uint64_t>() != *f.reward_id) {
+                o.why = "the served slot no longer holds the planned knowledge flag";
+                outcomes->push_back(std::move(o));
+                continue;
+            }
+        }
+        const auto below = model::decode(*f.reg, *f.row, f.spec, get, nullptr, {}, &why, rb.side);
+        if (!below) {
+            o.why = "the value in the resource cannot be read (" + why + ")";
+            outcomes->push_back(std::move(o));
+            continue;
+        }
+        Value v;
+        bool evaluated = true;
+        if (f.reg->registry == "knowledge" && f.row->field == "skillPoints") {
+            v = *below;
+            for (const auto& r : f.rows) {
+                Value next;
+                if (!evaluate({r}, v, f.spec, &next, &o.why) || !next.numeric() ||
+                    (f.spec.min && next.as_double() < *f.spec.min) || (f.spec.max && next.as_double() > *f.spec.max)) {
+                    if (o.why.empty()) o.why = "the result " + next.text_of() + " is outside the reward amount range";
+                    evaluated = false;
+                    break;
+                }
+                v = std::move(next);
+            }
+        } else if (is_raw_field(f.field.field)) {
+            v = *below;
+            for (const auto& r : f.rows) {
+                Value next;
+                if (!evaluate({r}, v, f.spec, &next, &o.why)) {
+                    evaluated = false;
+                    break;
+                }
+                v = std::move(next);
+                o.writer_values.push_back(v);
+            }
+        } else evaluated = evaluate(f.rows, *below, f.spec, &v, &o.why);
+        if (!evaluated) {
+            o.writer_values.clear();
+            outcomes->push_back(std::move(o));
+            continue;
+        }
+        if (f.row->conv == "hasComponent") {  // dev.32 R3c (storage.craftingStock): the template gains or loses one component
+            size_t n = 0;
+            if (!has_component(type, root_kind, *f.row, f.field, *below, v, copy, &n, &o.why)) {
+                outcomes->push_back(std::move(o));
+                continue;
+            }
+            written += n;
+            o.ok = true;
+            o.written = v;
+            if (n)
+                notes->push_back("registry: " + type_name + " " + guid_text(key.guid) + ": " + f.field.text() + " = " + v.text_of() +
+                                 " (the template " + (v.b ? "gained" : "lost") + " a component, after the resource patches)");
+            outcomes->push_back(std::move(o));
+            continue;
+        }
+        if (f.row->conv == "list" && f.row->resize && v.kind == Value::List && below->kind == Value::List && v.list.size() != below->list.size()) {
+            size_t n = 0;
+            if (!resize_list(type_name, root_kind, *f.reg, *f.row, f.spec, *below, v, copy, &n, &why, at, rb.side)) {
+                o.why = why;
+                outcomes->push_back(std::move(o));
+                continue;
+            }
+            written += n;
+            o.ok = true;
+            o.written = v;
+            notes->push_back("registry: " + type_name + " " + guid_text(key.guid) + ": " + f.field.text() + " = " + v.text_of() + " (" +
+                             std::to_string(v.list.size()) + " element(s) in a list of another length, after the resource patches)");
+            outcomes->push_back(std::move(o));
+            continue;
+        }
+        std::vector<std::pair<std::string, json>> writes;
+        if (!model::encode(*f.reg, *f.row, f.spec, v, *below, &writes, &why, rb.side)) {
+            o.why = why;
+            outcomes->push_back(std::move(o));
+            continue;
+        }
+        // every write is computed before any is made: a field is written whole or not at all
+        const uintptr_t lo = reinterpret_cast<uintptr_t>(copy->data()), hi = lo + copy->size();
+        // Even when a raw edit matches the current bytes, verify the target is a writable scalar (not e.g. a BlobString).
+        if (writes.empty() && is_raw_field(f.field.field) && f.row && !f.row->paths.empty()) {
+            std::vector<gd::Resolved> found;
+            std::string err;
+            Field leaf;
+            if (!gd::resolve(root_kind, gd::Node{type->resolved(), lo}, at + f.row->paths[0], &found, &err) || found.size() != 1) {
+                o.why = "\"" + f.row->paths[0] + "\": " + (err.empty() ? "no such member" : err);
+                outcomes->push_back(std::move(o));
+                continue;
+            }
+            const gd::Resolved& r = found[0];
+            if (!r.node.t || !gd::leaf_of(r.node.t, &leaf) || leaf.ref || leaf.vt == KILN_CV_GUID || r.node.addr < lo || r.node.addr + leaf.bytes > hi) {
+                o.why = "\"" + f.row->paths[0] + "\" is not a scalar member of the resource";
+                outcomes->push_back(std::move(o));
+                continue;
+            }
+        }
+        std::vector<std::pair<uintptr_t, std::vector<uint8_t>>> bytes;
+        for (const auto& [path, value] : writes) {
+            std::vector<gd::Resolved> found;
+            std::string err;
+            if (!gd::resolve(root_kind, gd::Node{type->resolved(), lo}, at + path, &found, &err) || found.size() != 1) {
+                why = "\"" + path + "\": " + (err.empty() ? "no such member" : err);
+                break;
+            }
+            Field leaf;
+            const gd::Resolved& r = found[0];
+            if (!r.node.t || !gd::leaf_of(r.node.t, &leaf) || leaf.ref || leaf.vt == KILN_CV_GUID || r.node.addr < lo || r.node.addr + leaf.bytes > hi) {
+                why = "\"" + path + "\" is not a scalar member of the resource";
+                break;
+            }
+            uint8_t b[16] = {};
+            bool reset = false;
+            if (!gd::parse_leaf(leaf, gjson::parse(value.dump()), reinterpret_cast<const uint8_t*>(r.node.addr), b, &reset, &err)) {
+                why = "\"" + path + "\": " + err;
+                break;
+            }
+            bytes.emplace_back(r.node.addr, std::vector<uint8_t>(b, b + leaf.bytes));
+        }
+        if (bytes.size() != writes.size()) {
+            o.why = why;
+            outcomes->push_back(std::move(o));
+            continue;
+        }
+        for (const auto& [addr, b] : bytes) std::memcpy(reinterpret_cast<void*>(addr), b.data(), b.size());
+        written += bytes.size();
+        o.ok = true;
+        o.written = v;
+        if (!bytes.empty())
+            notes->push_back("registry: " + type_name + " " + guid_text(key.guid) + ": " + f.field.text() + " = " + v.text_of() + " (" +
+                             std::to_string(bytes.size()) + " value(s), after the resource patches)");
+        outcomes->push_back(std::move(o));
+    }
+    return written;
+}
+
+}  // namespace
+
 // The registry's boot writes on one copy, after the old documents: each field's registry rows evaluated over the value the
 // copy holds now, written where it differs. *outcomes: what each field became (or why it was not written).
 size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<uint8_t>* copy, const stage::BootResource& rb,
@@ -884,156 +1071,74 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
         for (auto& [_, o] : effective) outcomes->push_back(std::move(o));
         return written;
     }
-    std::vector<const stage::BootField*> fields;
-    for (const stage::BootField& f : rb.fields) {
-        if (!side_available(f.spec.side, rb.side) || (f.reg && !side_available(f.reg->entries.side, rb.side))) {
-            const std::string reason = CLIENT_ONLY_SKIP_REASON;
-            outcomes->push_back({f.field, false, {}, reason});
-            notes->push_back("registry: skipped " + f.field.text() + ": " + reason);
-        } else fields.push_back(&f);
-    }
-    if (fields.empty()) return 0;
-    const gd::TType* type = gd::type_named(type_name);
-    if (!type || !type->resolved()) {
-        for (const auto* f : fields) outcomes->push_back({f->field, false, {}, "this game build has no type " + type_name});
-        return 0;
-    }
-    size_t written = 0;
-    const gd::Root root_kind = type_name == "keen::ecs::TemplateResource" ? gd::Root::Template : gd::Root::Plain;
-    // a template's components change first (storage.craftingStock), so a field on the component it gains is found after it
-    std::vector<const stage::BootField*> order;
-    for (const stage::BootField* f : fields)
-        if (f->row && f->row->conv == "hasComponent") order.push_back(f);
-    for (const stage::BootField* f : fields)
-        if (!f->row || f->row->conv != "hasComponent") order.push_back(f);
-    for (const stage::BootField* fp : order) {
-        const stage::BootField& f = *fp;
-        stage::BootOutcome o;
-        o.field = f.target.registry.empty() ? f.field : f.target;
-        // An entry that is one element of its resource's list (entries kind array: the materials' configs, recipes): its rows'
-        // paths are the element's, found under "<array>[<element>]." in the copy; a single or resource entry's are the
-        // resource's own, as before.
-        std::string at;
-        if (f.reg && f.reg->entries.kind == map::EntryKind::Array) {
-            if (f.element < 0 || f.reg->entries.array.empty()) {
-                o.why = "the entry's place in its resource's list is not known here";
-                outcomes->push_back(std::move(o));
-                continue;
-            }
-            at = f.reg->entries.array + "[" + std::to_string(f.element) + "].";
-        }
-        model::MemberFn get = [&](const std::string& path, json* out, std::string* why) {
-            return model::bytes_member(copy->data(), copy->size(), type_name, at + path, out, why);
+    // Raw paths of one edit (multiple paths on one entry, or one selector over several entries of this resource)
+    // stay all-or-nothing: a failing path must not leave sibling paths of the same edit written into the copy.
+    if (std::any_of(rb.fields.begin(), rb.fields.end(), [](const auto& f) { return is_raw_field(f.field.field); })) {
+        stage::BootResource plain = rb;
+        std::erase_if(plain.fields, [](const auto& f) { return is_raw_field(f.field.field); });
+        size_t written = plain.fields.empty() ? 0 : write_fields(key, type_name, copy, plain, outcomes, notes);
+        stage::BootResource raw = rb;
+        std::erase_if(raw.fields, [](const auto& f) { return !is_raw_field(f.field.field); });
+        auto same_edit = [](const ChainRow& a, const ChainRow& b) {
+            return a.kind == b.kind && a.mod == b.mod && a.source == b.source && a.stage == b.stage && a.n == b.n && a.generation == b.generation;
         };
-        std::string why;
-        if (f.reward_id) {
-            json id;
-            if (!get(f.reg->entries.id, &id, &why) || !id.is_number_integer() || id.get<uint64_t>() != *f.reward_id) {
-                o.why = "the served slot no longer holds the planned knowledge flag";
-                outcomes->push_back(std::move(o));
-                continue;
+        while (!raw.fields.empty()) {
+            auto candidate = *copy;
+            std::vector<stage::BootOutcome> out;
+            std::vector<std::string> raw_notes;
+            const size_t n = write_fields(key, type_name, &candidate, raw, &out, &raw_notes);
+            const auto failed = std::find_if(out.begin(), out.end(), [](const auto& o) { return !o.ok && o.why != CLIENT_ONLY_SKIP_REASON; });
+            if (failed == out.end()) {
+                *copy = std::move(candidate);
+                outcomes->insert(outcomes->end(), std::make_move_iterator(out.begin()), std::make_move_iterator(out.end()));
+                notes->insert(notes->end(), std::make_move_iterator(raw_notes.begin()), std::make_move_iterator(raw_notes.end()));
+                return written + n;
             }
-        }
-        const auto below = model::decode(*f.reg, *f.row, f.spec, get, nullptr, {}, &why, rb.side);
-        if (!below) {
-            o.why = "the value in the resource cannot be read (" + why + ")";
-            outcomes->push_back(std::move(o));
-            continue;
-        }
-        Value v;
-        bool evaluated = true;
-        if (f.reg->registry == "knowledge" && f.row->field == "skillPoints") {
-            v = *below;
-            for (const auto& r : f.rows) {
-                Value next;
-                if (!evaluate({r}, v, f.spec, &next, &o.why) || !next.numeric() ||
-                    (f.spec.min && next.as_double() < *f.spec.min) || (f.spec.max && next.as_double() > *f.spec.max)) {
-                    if (o.why.empty()) o.why = "the result " + next.text_of() + " is outside the reward amount range";
-                    evaluated = false;
-                    break;
+            const auto bf = std::find_if(raw.fields.begin(), raw.fields.end(), [&](const auto& f) {
+                return (f.target.registry.empty() ? f.field : f.target) == failed->field;
+            });
+            if (bf == raw.fields.end() || bf->rows.empty()) {
+                outcomes->insert(outcomes->end(), std::make_move_iterator(out.begin()), std::make_move_iterator(out.end()));
+                return written;
+            }
+            // Pinpoint the earliest writer row on the failing field that fails against the current copy.
+            ChainRow culprit = bf->rows.back();
+            std::string why = failed->why;
+            if (bf->rows.size() > 1) {
+                stage::BootResource probe = raw;
+                probe.fields = {*bf};
+                probe.fields[0].rows.clear();
+                for (const ChainRow& r : bf->rows) {
+                    probe.fields[0].rows.push_back(r);
+                    auto scratch = *copy;
+                    std::vector<stage::BootOutcome> pout;
+                    std::vector<std::string> pnotes;
+                    write_fields(key, type_name, &scratch, probe, &pout, &pnotes);
+                    if (!pout.empty() && !pout[0].ok) {
+                        culprit = r;
+                        why = pout[0].why;
+                        break;
+                    }
                 }
-                v = std::move(next);
             }
-        } else evaluated = evaluate(f.rows, *below, f.spec, &v, &o.why);
-        if (!evaluated) {
-            outcomes->push_back(std::move(o));
-            continue;
-        }
-        if (f.row->conv == "hasComponent") {  // dev.32 R3c (storage.craftingStock): the template gains or loses one component
-            size_t n = 0;
-            if (!has_component(type, root_kind, *f.row, f.field, *below, v, copy, &n, &o.why)) {
-                outcomes->push_back(std::move(o));
-                continue;
+            stage::BootOutcome refusal{failed->field, false, {}, why};
+            refusal.rejected_writer = culprit;
+            outcomes->push_back(std::move(refusal));
+            for (auto& rf : raw.fields) {
+                const FieldRef rf_id = rf.target.registry.empty() ? rf.field : rf.target;
+                for (const ChainRow& r : rf.rows)
+                    if (same_edit(r, culprit) && !(rf_id == failed->field)) {
+                        stage::BootOutcome withdraw{rf_id, false, {}, ""};
+                        withdraw.rejected_writer = r;
+                        outcomes->push_back(std::move(withdraw));
+                    }
+                std::erase_if(rf.rows, [&](const ChainRow& r) { return same_edit(r, culprit); });
             }
-            written += n;
-            o.ok = true;
-            o.written = v;
-            if (n)
-                notes->push_back("registry: " + type_name + " " + guid_text(key.guid) + ": " + f.field.text() + " = " + v.text_of() +
-                                 " (the template " + (v.b ? "gained" : "lost") + " a component, after the resource patches)");
-            outcomes->push_back(std::move(o));
-            continue;
+            std::erase_if(raw.fields, [](const auto& f) { return f.rows.empty(); });
         }
-        if (f.row->conv == "list" && f.row->resize && v.kind == Value::List && below->kind == Value::List && v.list.size() != below->list.size()) {
-            size_t n = 0;
-            if (!resize_list(type_name, root_kind, *f.reg, *f.row, f.spec, *below, v, copy, &n, &why, at, rb.side)) {
-                o.why = why;
-                outcomes->push_back(std::move(o));
-                continue;
-            }
-            written += n;
-            o.ok = true;
-            o.written = v;
-            notes->push_back("registry: " + type_name + " " + guid_text(key.guid) + ": " + f.field.text() + " = " + v.text_of() + " (" +
-                             std::to_string(v.list.size()) + " element(s) in a list of another length, after the resource patches)");
-            outcomes->push_back(std::move(o));
-            continue;
-        }
-        std::vector<std::pair<std::string, json>> writes;
-        if (!model::encode(*f.reg, *f.row, f.spec, v, *below, &writes, &why, rb.side)) {
-            o.why = why;
-            outcomes->push_back(std::move(o));
-            continue;
-        }
-        // every write is computed before any is made: a field is written whole or not at all
-        const uintptr_t lo = reinterpret_cast<uintptr_t>(copy->data()), hi = lo + copy->size();
-        std::vector<std::pair<uintptr_t, std::vector<uint8_t>>> bytes;
-        for (const auto& [path, value] : writes) {
-            std::vector<gd::Resolved> found;
-            std::string err;
-            if (!gd::resolve(root_kind, gd::Node{type->resolved(), lo}, at + path, &found, &err) || found.size() != 1) {
-                why = "\"" + path + "\": " + (err.empty() ? "no such member" : err);
-                break;
-            }
-            Field leaf;
-            const gd::Resolved& r = found[0];
-            if (!r.node.t || !gd::leaf_of(r.node.t, &leaf) || leaf.ref || leaf.vt == KILN_CV_GUID || r.node.addr < lo || r.node.addr + leaf.bytes > hi) {
-                why = "\"" + path + "\" is not a scalar member of the resource";
-                break;
-            }
-            uint8_t b[16] = {};
-            bool reset = false;
-            if (!gd::parse_leaf(leaf, gjson::parse(value.dump()), reinterpret_cast<const uint8_t*>(r.node.addr), b, &reset, &err)) {
-                why = "\"" + path + "\": " + err;
-                break;
-            }
-            bytes.emplace_back(r.node.addr, std::vector<uint8_t>(b, b + leaf.bytes));
-        }
-        if (bytes.size() != writes.size()) {
-            o.why = why;
-            outcomes->push_back(std::move(o));
-            continue;
-        }
-        for (const auto& [addr, b] : bytes) std::memcpy(reinterpret_cast<void*>(addr), b.data(), b.size());
-        written += bytes.size();
-        o.ok = true;
-        o.written = v;
-        if (!bytes.empty())
-            notes->push_back("registry: " + type_name + " " + guid_text(key.guid) + ": " + f.field.text() + " = " + v.text_of() + " (" +
-                             std::to_string(bytes.size()) + " value(s), after the resource patches)");
-        outcomes->push_back(std::move(o));
+        return written;
     }
-    return written;
+    return write_fields(key, type_name, copy, rb, outcomes, notes);
 }
 
 std::string docs_key(const std::vector<OldDoc>& docs, const std::set<std::string>& fronts) {

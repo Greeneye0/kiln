@@ -82,9 +82,11 @@ struct Config {
     // stride - size still holds the game's biggest blocks (a 2 GB one under Wine).
     uintptr_t ladder_size = 0x8000000;
     uintptr_t ladder_floor = 0x100000000;
+    uintptr_t ladder_probe = 0x4000000;  // 64 MB probe to look past Wine's 31 MB top reserved area into where large blocks go
     uintptr_t ladder_gap = 0x40000000;   // the ladder starts in the first free run of this size at or above the front: where the game's big blocks go next
     uintptr_t ladder_stride = 0xE0000000;
     uintptr_t ladder_span = 0x600000000;
+    uintptr_t large_reserve = 0x100000;  // room kept in arenas >= 1 MB for > chunk requests (832 KB buff table, lengthened lists) so small scraps cannot starve them
     uint32_t scan_budget = 1u << 18;     // region queries per direction when a scan is the only way to get memory
     uintptr_t scan_block = 0x4000000;    // the part of a window below the target is walked upward in blocks of this size (see find)
     uint32_t optional_budget = 4096;     // ... when it only looks for a chunk nearer than one that already serves (the usual case needs no scan)
@@ -136,9 +138,11 @@ private:
         uintptr_t bucket = 0, need = 0, window = 0;
         uint64_t at_us = 0;
         Scan scan;
+        bool reported = false;
     };
     uintptr_t take(Chunk& c, size_t n);
-    bool from_arena(uintptr_t target, size_t n, uintptr_t window, uintptr_t* at, uintptr_t* size, bool* commit_failed);
+    uintptr_t large_reserve_of(uintptr_t arena_size) const;
+    bool from_arena(uintptr_t target, size_t n, uintptr_t window, bool allow_reserved, uintptr_t* at, uintptr_t* size, bool* commit_failed);
     bool new_arena(uintptr_t target, uintptr_t need, uintptr_t window, bool optional);
     uintptr_t first_gap(uintptr_t from, uintptr_t size);
     bool find(uintptr_t target, uintptr_t need, uintptr_t want, uintptr_t window, uint32_t budget, Scan* scan, uintptr_t* at, uintptr_t* len);
@@ -155,7 +159,7 @@ private:
     std::vector<Chunk> chunks_;
     std::vector<Refusal> refusals_;
     Scan scan_;
-    bool scan_cached_ = false;  // scan_ is an earlier scan of the neighbourhood, not a new one
+    bool scan_reported_ = false;  // the failure for this cached scan's neighbourhood was already logged
     uint64_t refused_total_ = 0, scans_ = 0;
 };
 

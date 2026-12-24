@@ -26,7 +26,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 
 - Add (stage add, id `<your mod id>:<name>`): no. The kinds of map markers are the game's: a mod changes how the map treats one, it cannot add a kind here.
 - Remove: no. Every kind of marker stays the game's: one cannot be removed.
-- Raw game paths in edits (the Advanced tier): allowed.
+- Raw game paths in edits (the Advanced tier): allowed (written at game start; changes take effect after a restart, from GameStart only).
 
 ## Edit it from a data pack
 

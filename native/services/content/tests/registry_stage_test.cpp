@@ -37,6 +37,8 @@ std::vector<uint8_t> template_bytes(const std::vector<std::tuple<uint32_t, uint3
 // 0.2.0-dev.32.2 (client-looks): the client's UI bundle's difficulty options (the game's member names) and their steps
 extern const char* const kUiOptions[29];
 std::vector<float> ui_steps(size_t i);
+void marker_types();  // keen::MapMarkerRegistryResource in the game's layout
+std::vector<uint8_t> marker_bytes(const std::vector<std::pair<uint32_t, bool>>& kinds);
 }
 }  // namespace kc
 
@@ -942,6 +944,276 @@ void map_marker_looks_stage(const std::string& dir) {
             kinds.push_back({{"markerId", id}, {"isFastTravelDestination", fast}, {"canBeFiltered", true}});
         v.add("keen::MapMarkerRegistryResource", "d165e819-f603-42a3-8f7d-827e9e8cb97a", {{"mapMarkers", {{"keys", json::array()}, {"values", kinds}}}});
     });
+}
+
+// Raw game paths of a registry whose fields are read at the start (the Advanced tier): the stage plans them on the entry's
+// resource and the boot back-end writes them beside the registry's own fields; what cannot be written is refused by name.
+void raw_paths_at_start(const std::string& dir) {
+    kc::rbtest::marker_types();
+    const std::vector<std::pair<uint32_t, bool>> kinds = {{0x5f4e9d84u, false}, {0x1095684eu, true}, {0xa17072beu, true}};
+    const char* kType = "keen::MapMarkerRegistryResource";
+    const std::string kEntry = "game:marker_a17072be";
+    const size_t at = 0x40 + 80 * 2;  // marker_bytes' element of that kind
+    struct Start {
+        json report;
+        std::vector<uint8_t> markers;  // the marker resource as the boot back-end left it
+        size_t planned = 0;            // the raw paths the stage planned
+        KilnResult base_rc = KILN_ERR_UNAVAILABLE, eff_rc = KILN_ERR_UNAVAILABLE;
+        std::string base_read, eff_read;
+    };
+    // each mod's edits (alter), in load order
+    auto run = [&](const std::string& side, const std::vector<json>& mods,
+                   const std::function<void(stage::Runner&, const stage::LiveHandoff&, Start&)>& after = {}) {
+        TreeView view = world();
+        json values = json::array();
+        for (size_t i = 0; i < kinds.size(); ++i)
+            values.push_back({{"markerId", kinds[i].first}, {"isFastTravelDestination", kinds[i].second}, {"canBeFiltered", true},
+                              {"iconDisplaySize", 48.0 + static_cast<double>(i)}});
+        view.add(kType, "d165e819-f603-42a3-8f7d-827e9e8cb97a", {{"mapMarkers", {{"keys", json::array()}, {"values", values}}}});
+        json materials = json::array();
+        for (int i = 0; i < 5; ++i) materials.push_back({{"extinction", 0.5}, {"densityScale", 0.4}, {"noiseBlend", 0.0}});
+        view.add("keen::VolumetricFog3Resource", "55ea8659-a6c6-400f-9734-2b392524400c",
+                 {{"materials", materials}, {"rainExtinction", 0.00095}, {"snowExtinction", 0.0018}, {"blizzardExtinction", 0.0018},
+                  {"heightFogMaterial", {{"extinction", 0.15}, {"densityScale", 0.0012}}}, {"dangerousBarrierFogMaterial", {{"extinction", 0.35}}},
+                  {"deadlyBarrierFogMaterial", {{"extinction", 0.5}}}});
+        Files files;
+        files.data["ids-" + side + "-" + kExe + ".json"] = "{}";
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.side = side;
+        e.schema = generated_schema();
+        auto load = e.regmap;
+        e.regmap = [=](map::RegMap* rm, std::vector<std::string>* errors) {
+            const bool ok = load(rm, errors);
+            rm->side = side;
+            return ok;
+        };
+        e.data = [mods](const Schema& schema) {
+            std::vector<stage::Env::DataFile> out;
+            for (size_t i = 0; i < mods.size(); ++i) {
+                auto one = stage::read_sections("m" + std::to_string(i), "1", {{"content/a.json", json{{"registry", {{"alter", mods[i]}}}}.dump()}}, schema);
+                out.insert(out.end(), one.begin(), one.end());
+            }
+            return out;
+        };
+        stage::Runner runner(std::move(e));
+        stage::LiveHandoff live;
+        runner.set_live([&live](const stage::LiveHandoff& h) { live = h; });
+        json order = json::array();
+        for (size_t i = 0; i < mods.size(); ++i) order.push_back({{"mod", "m" + std::to_string(i)}, {"version", "1"}, {"side", "both"}, {"registry", true}});
+        runner.set_order(order.dump());
+        const auto boot = runner.run({});
+        Start s;
+        s.markers = kc::rbtest::marker_bytes(kinds);
+        std::vector<stage::BootOutcome> outcomes;
+        std::vector<std::string> notes;
+        for (const auto& r : boot) {
+            for (const auto& f : r.fields) s.planned += is_raw_field(f.field.field);
+            if (r.type == kType) {
+                boothook::write(r.key, r.type, &s.markers, r, &outcomes, &notes);
+                continue;
+            }
+            for (const auto& f : r.fields) outcomes.push_back({f.field, true, f.rows.back().after, ""});
+        }
+        runner.finish(outcomes);
+        s.report = json::parse(files.report);
+        if (after) after(runner, live, s);
+        return s;
+    };
+    auto raw = [&](const std::string& id, const char* path, const json& op, const char* registry = "mapMarkerLooks") {
+        return json{{"registry", registry}, {"select", id}, {"raw", {{path, op}}}};
+    };
+    auto size_of = [&](const std::vector<uint8_t>& b) {
+        float v = 0;
+        std::memcpy(&v, b.data() + at + 0x3c, 4);
+        return v;
+    };
+    auto row_of = [](const json& report, const char* list, const std::string& field) -> json {
+        for (const json& r : report.value(list, json::array()))
+            if (r.value("field", "") == field) return r;
+        return json();
+    };
+    const std::vector<uint8_t> game = kc::rbtest::marker_bytes(kinds);
+
+    // one raw path beside one of the registry's own fields, and readback of both base and effective values
+    std::string mixed_read;
+    KilnResult mixed_rc = KILN_ERR_UNAVAILABLE;
+    const Start one = run("client", {json::array({raw(kEntry, "iconDisplaySize", 28),
+                                                  json{{"registry", "mapMarkerLooks"}, {"select", kEntry}, {"field", "fastTravelAction"}, {"op", false}}})},
+                          [&](stage::Runner& runner, const stage::LiveHandoff&, Start& s) {
+                              s.base_rc = runner.read(0, "mapMarkerLooks", kEntry, "raw:icondisplaysize", &s.base_read);
+                              s.eff_rc = runner.read(2, "mapMarkerLooks", kEntry, "raw:icondisplaysize", &s.eff_read);
+                              mixed_rc = runner.read(2, "mapMarkerLooks", kEntry, "raw:iconDisplaySize", &mixed_read);
+                          });
+    check(one.markers[at + 0x18] == 0 && one.report["counts"]["refused"] == 0,
+          "the entry was matched and its own field written, with nothing refused: " + one.report["refused"].dump());
+    check(one.planned == 1 && size_of(one.markers) == 28.0f,
+          "the raw path is planned and written on the entry's resource: planned=" + std::to_string(one.planned) +
+              " size=" + std::to_string(size_of(one.markers)));
+    std::vector<uint8_t> want = game;
+    const float small = 28.0f;
+    std::memcpy(want.data() + at + 0x3c, &small, 4);
+    want[at + 0x18] = 0;
+    check(one.markers == want, "that entry's size and flag, and nothing else: " + std::to_string(size_of(one.markers)));
+    check(one.base_rc == KILN_OK && json::parse(one.base_read).get<double>() == 50.0,
+          "base read of raw path gives the archive value: " + one.base_read);
+    check(one.eff_rc == KILN_OK && json::parse(one.eff_read).get<double>() == 28.0,
+          "effective read of written raw path gives 28: " + one.eff_read);
+    check(mixed_rc == KILN_OK && json::parse(mixed_read).get<double>() == 28.0,
+          "effective read of mixed-case raw path gives 28: " + mixed_read);
+    const json row = row_of(one.report, "fields", "iconDisplaySize");
+    check(one.report["counts"]["refused"] == 0 && row.is_object() && row.value("raw", false) && row.value("applies", "") == "restart" &&
+              row["result"].get<double>() == 28.0 && row.value("winner", "") == "m0",
+          "registry.json says what the game holds: " + one.report["fields"].dump());
+
+    // two mods, in load order: a value, then a change of it
+    const Start two = run("client", {json::array({raw(kEntry, "iconDisplaySize", 30)}), json::array({raw(kEntry, "iconDisplaySize", {{"mul", 2}})})});
+    check(size_of(two.markers) == 60.0f && two.report["counts"]["refused"] == 0, "x2 over 30: " + std::to_string(size_of(two.markers)));
+
+    // a value the member cannot hold: refused by name, with what to use instead, and not reported as in effect
+    const Start bad = run("client", {json::array({raw(kEntry, "markerId", -1)})},
+                          [&](stage::Runner& runner, const stage::LiveHandoff&, Start& s) {
+                              s.eff_rc = runner.read(2, "mapMarkerLooks", kEntry, "raw:markerid", &s.eff_read);
+                          });
+    const json no = row_of(bad.report, "refused", "markerId");
+    const std::string why = no.is_object() ? no.value("reason", "") : std::string();
+    check(bad.markers == game && no.is_object() && no.value("registry", "") == "mapMarkerLooks" && no.value("id", "") == kEntry &&
+              no.value("raw", false) && why.find("mapMarkerLooks[" + kEntry + "]: raw path \"markerId\"") == 0 &&
+              why.find("resource patch") != std::string::npos,
+          "a path that cannot be written: refused by registry, entry and path: " + bad.report["refused"].dump());
+    check(row_of(bad.report, "fields", "markerId").is_null(), "and no field row claims it: " + bad.report["fields"].dump());
+    check(bad.eff_rc == KILN_OK && json::parse(bad.eff_read).get<uint64_t>() == kinds[2].first,
+          "effective read of refused raw path stays at the game value: " + bad.eff_read);
+
+    // a single edit with one valid raw path and one out-of-range raw path: atomic, no half-written entry, one refusal
+    const Start atomic = run("client", {json::array({json{{"registry", "mapMarkerLooks"}, {"select", kEntry},
+                                                          {"raw", {{"iconDisplaySize", 28}, {"markerId", -1}}}}})},
+                             [&](stage::Runner& runner, const stage::LiveHandoff&, Start& s) {
+                                 s.eff_rc = runner.read(2, "mapMarkerLooks", kEntry, "raw:icondisplaysize", &s.eff_read);
+                             });
+    check(atomic.markers == game && atomic.report["counts"]["refused"] == 1 &&
+              row_of(atomic.report, "fields", "iconDisplaySize").is_null() && row_of(atomic.report, "fields", "markerId").is_null() &&
+              atomic.eff_rc == KILN_OK && json::parse(atomic.eff_read).get<double>() == 50.0,
+          "multi-path raw edit with one bad path leaves no half-written entry and emits one refusal: size=" +
+              std::to_string(size_of(atomic.markers)) + " refused=" + atomic.report["refused"].dump() +
+              " fields=" + atomic.report["fields"].dump());
+
+    // an earlier valid mod stays intact when a later mod's multi-path raw edit fails on another path
+    const Start keep_earlier = run("client", {json::array({raw(kEntry, "iconDisplaySize", 28)}),
+                                              json::array({json{{"registry", "mapMarkerLooks"}, {"select", kEntry},
+                                                                {"raw", {{"iconDisplaySize", 99}, {"markerId", -1}}}}})});
+    const json kept_row = row_of(keep_earlier.report, "fields", "iconDisplaySize");
+    check(size_of(keep_earlier.markers) == 28.0f && keep_earlier.report["counts"]["refused"] == 1 &&
+              kept_row.is_object() && kept_row["result"].get<double>() == 28.0 && kept_row.value("winner", "") == "m0" &&
+              row_of(keep_earlier.report, "fields", "markerId").is_null(),
+          "earlier valid raw edit survives when a later multi-path raw edit fails: size=" +
+              std::to_string(size_of(keep_earlier.markers)) + " fields=" + keep_earlier.report["fields"].dump());
+
+    // a raw path covered by an unproven boot field (fog.height.density) must not bypass the mapping check
+    const Start unproven_raw = run("client", {json::array({raw("game:fog", "heightFogMaterial.densityScale", 0.5, "fog")})});
+    check(unproven_raw.report["counts"]["refused"] == 1 && row_of(unproven_raw.report, "fields", "height.density").is_null(),
+          "raw edit covered by unproven fog.height.density is refused, not planned: " + unproven_raw.report["fields"].dump() +
+              " refused=" + unproven_raw.report["refused"].dump());
+
+    // the player's own game's registry: a dedicated server skips the path and says so
+    const Start away = run("server", {json::array({raw(kEntry, "iconDisplaySize", 28)})});
+    const json sk = row_of(away.report, "skipped", "iconDisplaySize");
+    check(away.planned == 0 && away.report["counts"]["refused"] == 0 && away.report["counts"].value("skipped", 0) == 1 &&
+              sk.is_object() && sk.value("raw", false),
+          "a server leaves the client's registry alone: " + away.report.dump().substr(0, 600));
+
+    // a registry of the game's code (hooks) takes no raw paths: refused by name, and never suppresses bootSync
+    const Start hooks = run("server", {json::array({json{{"registry", "balance"}, {"select", "game:balance"}, {"field", "levelCap"}, {"op", 60}},
+                                                    raw("game:limits", "anything", 1, "limits")})});
+    const std::string hwhy = hooks.report["refused"].is_array() && !hooks.report["refused"].empty() ? hooks.report["refused"][0].value("reason", "") : std::string();
+    check(hooks.planned == 0 && hooks.report["counts"]["refused"] == 1 &&
+              hwhy.find("limits[game:limits]") != std::string::npos && hwhy.find("\"anything\"") != std::string::npos &&
+              hwhy.find("use its Kiln fields") != std::string::npos,
+          "limits: refused by registry, entry, path and alternative: " + hooks.report["refused"].dump());
+    check(hooks.report.contains("bootSync") && hooks.report["bootSync"].is_object() &&
+              hooks.report["bootSync"]["fields"].contains("balance.levelCap"),
+          "refused raw edit on raw-refused limits must not suppress bootSync: " + hooks.report.value("bootSync", json()).dump());
+
+    // the join: a shared registry's raw value is compared like its fields, a player's own registry's is not
+    auto shared = [&](const json& seed, const json& size) {
+        return std::vector<json>{json::array({json{{"registry", "balance"}, {"select", "game:balance"}, {"field", "levelCap"}, {"op", 60}},
+                                              raw("game:balance", "genericWeaponSeed", seed, "balance"), raw(kEntry, "iconDisplaySize", size)})};
+    };
+    const json a = run("client", shared(12, 28)).report, b = run("client", shared(14, 28)).report, c = run("client", shared(12, 29)).report;
+    check(a.contains("bootSync") && a["bootSync"].is_object() && a["bootSync"]["fields"].contains("balance.raw") &&
+              !a["bootSync"]["fields"].contains("mapMarkerLooks.raw"),
+          "a join compares balance's raw value, never the map looks': " + a.value("bootSync", json()).dump());
+    check(a["bootSync"]["values"] != b["bootSync"]["values"] && a["bootSync"]["fields"]["balance.raw"] != b["bootSync"]["fields"]["balance.raw"],
+          "another raw value of a shared registry is a difference");
+    check(a["bootSync"] == c["bootSync"], "the player's own registry's raw value changes nothing of the join");
+}
+
+// A typed restart field whose boot write failed (or whose written value differs from composed):
+// preparing a deferred full base must not revive the failed write or overwrite the boot-written value.
+void failed_typed_restart_in_deferred_base(const std::string& dir) {
+    TreeView view = world();
+    Files files;
+    files.data["ids-server-" + kExe + ".json"] = "{}";
+    auto e = env_of(&view, &files, dir, nullptr);
+    e.prepare_live = true;
+    e.data = [](const Schema& schema) {
+        return stage::read_sections("m", "1", {{"content/a.json", R"({"registry":{"alter":[
+            {"registry":"balance","select":"game:balance","field":"levelCap","op":60},
+            {"registry":"balance","select":"game:balance","field":"skillPointsPerLevel","op":4}]}})"}}, schema);
+    };
+    e.folders = [] { return std::vector<std::pair<std::string, std::string>>{{"m", "1"}}; };
+    stage::Runner runner(std::move(e));
+    stage::LiveHandoff live;
+    runner.set_live([&live](const stage::LiveHandoff& h) { live = h; });
+    runner.set_order(R"([{"mod":"m","version":"1"}])");
+    const auto boot = runner.run({});
+    check(!boot.empty(), "stage planned the typed balance edits");
+    const FieldRef cap{"balance", "game:balance", "levelCap"};
+    const FieldRef sp{"balance", "game:balance", "skillPointsPerLevel"};
+    runner.finish({{cap, false, {}, "simulated boot write failure"}, {sp, true, Value::integer(7), ""}});
+    check(live.partial_base && bool(live.prepare), "data-only start defers the full base");
+    stage::LiveData full, full2;
+    std::string why;
+    check(live.prepare(&full, &why), "deferred full base prepares: " + why);
+    check(live.prepare(&full2, &why), "deferred full base prepares a second time: " + why);
+    std::string errs;
+    for (const auto* prepared : {&full, &full2}) {
+        if (prepared->result.fields.count(cap)) errs += "failed levelCap came back in deferred full base; ";
+        if (!prepared->result.fields.count(sp) || !(prepared->result.fields.at(sp).result == Value::integer(7)))
+            errs += "succeeded skillPointsPerLevel did not keep 7 in deferred full base; ";
+    }
+    std::string got_cap, got_sp;
+    if (runner.read(2, "balance", "game:balance", "levelCap", &got_cap) != KILN_OK || got_cap != "50")
+        errs += "read(levelCap)=" + got_cap + " (want 50); ";
+    if (runner.read(2, "balance", "game:balance", "skillPointsPerLevel", &got_sp) != KILN_OK || got_sp != "7")
+        errs += "read(skillPointsPerLevel)=" + got_sp + " (want 7); ";
+    // Full-live start (not data-only): handoff carries the same failed/adjusted outcomes without deferred prepare.
+    {
+        Files full_files;
+        full_files.data["ids-server-" + kExe + ".json"] = "{}";
+        auto fe = env_of(&view, &full_files, dir, nullptr);
+        fe.prepare_live = true;
+        fe.data = [](const Schema& schema) {
+            return stage::read_sections("m", "1", {{"content/a.json", R"({"registry":{"alter":[
+                {"registry":"balance","select":"game:balance","field":"levelCap","op":60},
+                {"registry":"balance","select":"game:balance","field":"skillPointsPerLevel","op":4}]}})"}}, schema);
+        };
+        fe.folders = [] { return std::vector<std::pair<std::string, std::string>>{{"m", "1"}}; };
+        stage::Runner full_runner(std::move(fe));
+        stage::LiveHandoff full_live;
+        full_runner.set_live([&full_live](const stage::LiveHandoff& h) { full_live = h; });
+        full_runner.set_order(R"([{"mod":"m","version":"1","registry":true}])");
+        const auto fboot = full_runner.run({});
+        if (fboot.empty()) errs += "full-live start did not plan typed balance edits; ";
+        full_runner.finish({{cap, false, {}, "simulated boot write failure"}, {sp, true, Value::integer(7), ""}});
+        if (full_live.partial_base || bool(full_live.prepare)) errs += "full-live start unexpectedly deferred base; ";
+        if (!full_live.result) errs += "full-live handoff missing result; ";
+        else {
+            if (full_live.result->fields.count(cap)) errs += "full-live handoff revived failed levelCap; ";
+            if (!full_live.result->fields.count(sp) || !(full_live.result->fields.at(sp).result == Value::integer(7)))
+                errs += "full-live handoff lost adjusted skillPointsPerLevel=7; ";
+        }
+    }
+    check(errs.empty(), errs);
 }
 
 // EMBER #11 (step 2b): what a personal resource patch document becomes in the registry (a mod built before the Gate: old-path rows
@@ -5487,6 +5759,8 @@ int main(int argc, char** argv) {
         {"archive_journal_shared_resources", [&] { archive_journal_shared_resources(dir); }},
         {"effect_replay", [&] { effect_replay(dir); }},
         {"effect_replay_cache", [&] { effect_replay_cache(dir); }},
+        {"raw_paths_at_start", [&] { raw_paths_at_start(dir); }},
+        {"failed_typed_restart_in_deferred_base", [&] { failed_typed_restart_in_deferred_base(dir); }},
         {"old_writes_marks", [&] { old_writes_marks(dir); }},
         {"old_writes_element_of_its_resource", [&] { old_writes_element_of_its_resource(dir); }},
         {"per_entry_detail_at_debug", [&] { per_entry_detail_at_debug(dir); }},

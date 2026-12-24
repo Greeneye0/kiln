@@ -50,7 +50,7 @@ Each entry is a template, so a selector's `has` / `hasNot` also name the compone
 
 - Add (stage add, id `<your mod id>:<name>`): no. A player template is the game's: the game makes every player's character from game:1_player, so a template a mod adds would make no character.
 - Remove: no. A player template is never removed: every player's character is made from it.
-- Raw game paths in edits (the Advanced tier): allowed.
+- Raw game paths in edits (the Advanced tier): allowed (written at game start; changes take effect after a restart, from GameStart only).
 
 ## Edit it from a data pack
 
