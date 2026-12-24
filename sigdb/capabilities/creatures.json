@@ -22,12 +22,12 @@
         {
           "symbol": "creatures/HandleCondition",
           "mode": "steer",
-          "at": "native/services/creatures/ai.cpp:140"
+          "at": "native/services/creatures/ai.cpp:141"
         },
         {
           "symbol": "creatures/SetState",
           "mode": "steer",
-          "at": "native/services/creatures/ai.cpp:140"
+          "at": "native/services/creatures/ai.cpp:141"
         }
       ],
       "writes": [
@@ -47,7 +47,7 @@
             "creatures/dyn.disabled_features",
             "creatures/tpl.enabled_features"
           ],
-          "at": "native/services/creatures/ai.cpp:133-143"
+          "at": "native/services/creatures/ai.cpp:134-144"
         }
       ],
       "api": [
@@ -56,7 +56,7 @@
       ],
       "evidence": [
         "native/services/creatures/creatures.cpp:94-109",
-        "native/services/creatures/ai.cpp:133-143"
+        "native/services/creatures/ai.cpp:134-144"
       ],
       "confidence": "guess",
       "note": "the mid handlers' register changes were not read line by line; the feature words are the AI-off layer creature control relies on"
@@ -182,12 +182,12 @@
         {
           "symbol": "creatures/FindAttackBySequence",
           "mode": "steer",
-          "at": "native/services/creatures/rules.cpp:1023"
+          "at": "native/services/creatures/rules.cpp:1027"
         },
         {
           "symbol": "creatures/SetCurrentAttack",
           "mode": "steer",
-          "at": "native/services/creatures/rules.cpp:1030"
+          "at": "native/services/creatures/rules.cpp:1034"
         }
       ],
       "writes": [
@@ -205,15 +205,15 @@
             "creatures/ctx.arsenal",
             "creatures/ctx.dyn"
           ],
-          "at": "native/services/creatures/rules.cpp:1012-1027"
+          "at": "native/services/creatures/rules.cpp:1016-1031"
         }
       ],
       "api": [
         "CreatureRules.Attacks"
       ],
       "evidence": [
-        "native/services/creatures/rules.cpp:924-932",
-        "native/services/creatures/rules.cpp:1012-1027"
+        "native/services/creatures/rules.cpp:928-936",
+        "native/services/creatures/rules.cpp:1016-1031"
       ],
       "confidence": "checked"
     },
@@ -271,12 +271,12 @@
         {
           "symbol": "creatures/ConstraintEval",
           "mode": "steer",
-          "at": "native/services/creatures/rules.cpp:925"
+          "at": "native/services/creatures/rules.cpp:929"
         },
         {
           "symbol": "creatures/ActionExec",
           "mode": "steer",
-          "at": "native/services/creatures/rules.cpp:926"
+          "at": "native/services/creatures/rules.cpp:930"
         }
       ],
       "writes": [
@@ -290,14 +290,14 @@
             "creatures/ctx.dyn",
             "creatures/ctx.program"
           ],
-          "at": "native/services/creatures/rules.cpp:923-927"
+          "at": "native/services/creatures/rules.cpp:927-931"
         }
       ],
       "api": [
         "CreatureRules"
       ],
       "evidence": [
-        "native/services/creatures/rules.cpp:919-930"
+        "native/services/creatures/rules.cpp:923-934"
       ],
       "confidence": "guess",
       "note": "hook install sites are later in rules.cpp; the rules decide answers (steer)"
@@ -395,7 +395,7 @@
           "constants": [
             "creatures/dyn.enabled_features"
           ],
-          "at": "native/services/creatures/ai.cpp:133-143"
+          "at": "native/services/creatures/ai.cpp:134-144"
         }
       ],
       "api": [
@@ -550,7 +550,7 @@
         "Villager.WalkTo"
       ],
       "evidence": [
-        "managed/services/Kiln.Creatures/VillagerFights.cs:859-881",
+        "managed/services/Kiln.Creatures/VillagerFights.cs:897-919",
         "managed/services/Kiln.Creatures/VillagerWalks.cs:419-423",
         "managed/services/Kiln.Creatures/VillagerWalks.cs:561-599",
         "managed/services/Kiln.Creatures/VillagerWalkDriver.cs:62-80"
