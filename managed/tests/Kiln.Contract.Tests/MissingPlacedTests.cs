@@ -1518,8 +1518,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     [Fact]
     public void Hosted_before_load_stand_ins_do_not_leak_into_a_second_hosted_world()
     {
-        HostedWorldWithTheItem();
-        Items.Clear();
+        WorldWithItems(WorldA, 4, new Item(Sword, "sword"));
         WorldWithItems(WorldB, 2, StarGem);
         var folderA = Path.Combine(_dataDir, WorldA.ToString("D"));
         Directory.Move(folderA, folderA + ".away");

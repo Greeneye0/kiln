@@ -164,21 +164,19 @@ internal static unsafe class MissingContent
         try
         {
             if (_ctx is null || !HasServerWorld || !Content.Ready) return;
-            if (!Saves.WorldDataReady)
+            if (newWorld && Kiln.Client.IsClient && Saves.WorldId is null)
             {
-                // a brand-new hosted world has no save file or record yet: nothing from earlier worlds' stand-ins belongs to it
-                if (newWorld && Kiln.Client.IsClient)
-                {
-                    _world = null;
-                    _stalled = false;
-                    _seen = null;
-                    _placed.Clear();
-                    _atLastSave.Clear();
-                    _beforeLoad.Clear();
-                    _needed = [];
-                }
+                // a brand-new hosted world has no world id or saved record yet: nothing from earlier worlds' stand-ins belongs to it
+                _world = null;
+                _stalled = false;
+                _seen = null;
+                _placed.Clear();
+                _atLastSave.Clear();
+                _beforeLoad.Clear();
+                _needed = [];
                 return;
             }
+            if (!Saves.WorldDataReady) return;
             if (Saves.WorldId is not null && Saves.WorldId != _world) OnReady(false, late: true);
         }
         catch (Exception e) { Log(LogLevel.Warn, $"world load placeholder check failed: {e.Message}"); }
