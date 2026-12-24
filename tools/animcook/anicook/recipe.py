@@ -22,6 +22,7 @@ import functools
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 
 from cook import pool  # tools/modelcook
@@ -171,10 +172,27 @@ def needs_cook(path):
     rep = CP.fs_path(p.parent / doc.get("out", "cooked") / report_name(doc))
     if not rep.exists():
         return True
-    r = json.loads(rep.read_text())
-    if r.get("recipe_sha256") != sha256(p.read_bytes()) or not r.get("ok"):
+    try:
+        r = json.loads(rep.read_text())
+    except (OSError, ValueError):
         return True
-    for src, h in r.get("sources", {}).items():
+    if not isinstance(r, dict) or r.get("recipe_sha256") != sha256(p.read_bytes()) or not r.get("ok"):
+        return True
+    if {i for i, _ in own_steps(doc)} - {st.get("step") for st in r.get("steps", []) if isinstance(st, dict)}:
+        return True
+    mod_dir = B.mod_dir_of(p) or p.parent.parent
+    try:
+        if B.npc_bodies(mod_dir) and not CP.fs_path(mod_dir / "assets/cooked/npc-bodies.v1.json").is_file():
+            return True
+    except B.BlocksError:
+        return True
+    had = r.get("sources", {})
+    if not isinstance(had, dict):
+        return True
+    had_norm = {k.replace("\\", "/"): h for k, h in had.items()}
+    if any(s not in had_norm for s in sources_of(doc, p.parent)):
+        return True
+    for src, h in had_norm.items():
         f = p.parent / src
         if not f.exists() or sha256(f.read_bytes()) != h:
             return True
@@ -205,6 +223,7 @@ class Run:
         self.dec, self.enc = Decoder(types, max_array=1 << 26), Encoder(types)
         self.mod = mod_id(self.doc, self.p)
         self.files, self.entries, self.reports = {}, [], []
+        self.sidecars = set()
         self.skeletons, self.clips, self.inputs = {}, {}, {}
         self.legs_made, self.feet_settings = set(), {}  # skeletons the cook gave legs; solver name -> its settings
         self.side = {"format": 1, "tool": TOOL, "mod": self.mod, "clips": {}}
@@ -240,7 +259,7 @@ class Run:
 
     def skeleton_step(self, st):
         name = st["name"]
-        doc = Doc(self.dir / st["gltf"])
+        doc = Doc(self.dir / st["gltf"], sources=self.sidecars)
         sk = K.from_gltf(doc, skin=st.get("skin"), root=st.get("root"))
         guid = st.get("guid") or G.derive(self.mod, "skeleton", name)
         sk.guid = guid
@@ -293,7 +312,7 @@ class Run:
     def clips_step(self, st):
         sk = self.skeleton_ref(st["skeleton"])
         authored = any("from" not in c for c in st["clips"].values())
-        doc = Doc(self.dir / st["gltf"]) if authored else None
+        doc = Doc(self.dir / st["gltf"], sources=self.sidecars) if authored else None
         rt = self.retarget_plan(st, doc, sk) if doc is not None and st.get("retarget") is not None and st.get("retarget") is not False else None
         if doc is not None and rt is None and sk.source != "game":
             hint = " (animations of a rig of their own play on it with \"retarget\")"
@@ -661,10 +680,16 @@ class Run:
         missing += body_missing
         mismatched += body_mismatched + ([] if update_manifest else eager)
         ok = all(r.get("ok") for r in self.reports) and not missing and not mismatched
+        all_sources = set(sources_of(self.doc, self.dir))
+        all_sources.update(Path(os.path.relpath(f, self.dir)).as_posix() for f in self.sidecars)
         rep = {"recipe": CP.named(self.p), "recipe_sha256": sha256(self.p.read_bytes()), "ok": ok, "mod": self.mod, "game": game_info, "types": types_info,
-               "sources": {s: sha256((self.dir / s).read_bytes()) for s in sources_of(self.doc, self.dir)},
+               "sources": {s: sha256((self.dir / s).read_bytes()) for s in sorted(all_sources)},
                "outputs": [{"file": rel, "size": len(d), "sha256": sha256(d)} for rel, d in self.files.items()],
                "manifest": {"missing": missing, "mismatched": mismatched}, "steps": self.reports}
+        if v := CP.kiln_version():
+            rep["kiln"] = v
+        if tid := CP.tool_id():
+            rep["tool_id"] = tid
         rep = CP.private(rep, self.p, CP.game_dir_of(getattr(self.k, "path", None)))  # it ships with a mod that ships its cooked files
         report_bytes = (json.dumps(rep, indent=2) + "\n").encode()
         try:

@@ -282,14 +282,19 @@ def load(root):
     return Model(regs, errors, str(root), declared, warnings)
 
 
+def texts_alone(reg):
+    """A registry of shown texts alone (lore): it says that it has no field; its entries are changed by name and description."""
+    return (not (reg.instance or reg.assets or reg.function) and reg.doc.get("fields") == {}
+            and bool((reg.doc.get("entry") or {}).get("texts")))
+
+
 def check_schema(reg, known, root=None):
     """Walk and validate one schema. Published registry exports have no checkout or sigdb."""
     if reg.function:
         return check_function(reg, root)
     check = check_instance if reg.instance else check_assets if reg.assets else check_registry
     errors = check(reg.doc, reg.name)
-    # a registry of shown texts alone (lore) has no field: its entries are changed by name and description
-    if reg.instance or reg.assets or reg.doc.get("fields") != {} or not (reg.doc.get("entry") or {}).get("texts"):
+    if not texts_alone(reg):
         walk(reg, reg.doc.get("fields") or {}, "", "now" if reg.instance else None, None, False, errors, known)
     if reg.instance or reg.assets:
         errors += check_instance_fields(reg) if reg.instance else check_assets_fields(reg)
@@ -2853,6 +2858,8 @@ def render(model, lock):
         for reg in assets:
             out[f"{GATE_CS_DIR}/{reg.type_name}.gen.cs"] = render_gate_assets_cs(reg)
             out[f"{DOCS}/{reg.name}.md"] = render_gate_assets_doc(reg, lock)
+    if inst or assets:
+        out[f"{GATE_CS_DIR}/GateFieldSchema.gen.cs"] = render_gate_field_schema_cs(inst + assets)
     funcs = [r for r in ordered(model, lock) if r.function]
     if funcs:
         out[GATE_FUNCTIONS_NATIVE] = render_gate_functions_native(funcs, lock, model.root)
@@ -2932,9 +2939,10 @@ def render_gate_native(regs, lock):
                 lo_t = "-1e308"
             if hi is None and lo is not None:
                 hi_t = "1e308"
+            ev = ",".join(r.spec.get("values") or []) if r.kind == "enum" else ""
             out.append(f"    {{{{{cstr(r.path)}, {len(r.path.encode())}}}, {GATE_TYPE[r.kind]}, KILN_REGISTRY_APPLIES_NOW, {holds}, {cad},")
             out.append(f"     {gate_flags(reg, r)}, {save}, {'KILN_REGISTRY_MAPPED' if proven else 'KILN_REGISTRY_UNPROVEN'}, {field_id(lock, r)}u,")
-            out.append(f"     {lo_t}, {hi_t}, {{{cstr(reason)}, {len(reason.encode())}}}}},")
+            out.append(f"     {lo_t}, {hi_t}, {{{cstr(reason)}, {len(reason.encode())}}}, {{{cstr(ev)}, {len(ev.encode())}}}}},")
         acts = reg.doc.get("actions") or {}
         first_action = len(gate_fields(reg))
         # the actions framework (gate_actions.h): one KILN_GATE_F_ACTION field per action after the value fields
@@ -2944,7 +2952,7 @@ def render_gate_native(regs, lock):
             flags = "KILN_GATE_F_ACTION" + (" | KILN_GATE_F_CLIENT_OWNED" if reg.doc.get("side") == "client" else "")
             out.append(f"    {{{{{cstr(a)}, {len(a.encode())}}}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,")
             out.append(f"     {flags}, KILN_GATE_SAVE_SESSION, {'KILN_REGISTRY_MAPPED' if proven else 'KILN_REGISTRY_UNPROVEN'}, 0u,")
-            out.append(f"     1.0, 0.0, {{{cstr(reason)}, {len(reason.encode())}}}}},")
+            out.append(f"     1.0, 0.0, {{{cstr(reason)}, {len(reason.encode())}}}, {{\"\", 0}}}},")
         out.append("};")
         out.append(f"inline constexpr uint32_t k{t}FieldCount = sizeof(k{t}Fields) / sizeof(k{t}Fields[0]);")
         if acts:
@@ -3275,14 +3283,65 @@ def render_gate_assets_native(regs, lock):
                 flags.append("KILN_GATE_F_CLIENT_OWNED")
             lo, hi = r.spec.get("min"), r.spec.get("max")
             lo_t, hi_t = (cnum(lo), cnum(hi)) if lo is not None or hi is not None else ("1.0", "0.0")  # min > max: no range
+            ev = ",".join(r.spec.get("values") or []) if r.kind == "enum" else ""
             out.append(f"    {{{{{cstr(r.path)}, {len(r.path.encode())}}}, {GATE_TYPE[r.kind]}, {GATE_APPLIES[r.applies]}, 0u, KILN_GATE_CADENCE_DEFAULT,")
             out.append(f"     {' | '.join(flags) or '0u'}, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, {field_id(lock, r)}u,")
-            out.append(f"     {lo_t}, {hi_t}, {{\"\", 0}}}},")
+            out.append(f"     {lo_t}, {hi_t}, {{\"\", 0}}, {{{cstr(ev)}, {len(ev.encode())}}}}},")
         out.append("};")
         out.append(f"inline constexpr uint32_t k{t}FieldCount = sizeof(k{t}Fields) / sizeof(k{t}Fields[0]);")
         out.append("")
     out.append("}  // namespace kiln::gate::schema")
     return "\n".join(out) + "\n"
+
+
+def render_gate_field_schema_cs(regs):
+    """Internal Gate field metadata for Kiln.Gate: enum names (for Gate.Hold by name) and unsigned 32-bit int ranges
+    (non-asset int with 0 <= min and int.MaxValue < max <= uint.MaxValue, for GateField<int> fields carrying 32-bit unsigned ids)."""
+    enums = []
+    u32s = []
+    for reg in regs:
+        for r in gate_fields(reg):
+            if r.kind == "enum" and r.spec.get("values"):
+                enums.append((reg.name, r.path, list(r.spec["values"])))
+            if not reg.assets and r.kind == "int":
+                lo, hi = r.spec.get("min"), r.spec.get("max")
+                if isinstance(lo, (int, float)) and not isinstance(lo, bool) and lo >= 0 and \
+                        isinstance(hi, (int, float)) and not isinstance(hi, bool) and 2147483647 < hi <= 4294967295:
+                    u32s.append((reg.name, r.path))
+    lines = [
+        "// SPDX-License-Identifier: MIT",
+        "// Generated by tools/registrygen/registrygen.py from schema/registry/*.json. Do not edit.",
+        "#nullable enable",
+        "namespace Kiln;",
+        "",
+        "internal static class GateFieldSchema",
+        "{",
+    ]
+    # share identical value lists (e.g. creatureState.relations.*) as static readonly arrays
+    shared = {}
+    for _, _, vals in enums:
+        key = tuple(vals)
+        if key not in shared:
+            shared[key] = f"Values{len(shared)}"
+    for key, name in shared.items():
+        items = ", ".join(json.dumps(v) for v in key)
+        lines.append(f"    private static readonly string[] {name} = [{items}];")
+    lines.append("")
+    lines.append("    internal static string[]? EnumValues(string registry, string field) => (registry, field) switch")
+    lines.append("    {")
+    for reg_name, path, vals in enums:
+        lines.append(f"        ({json.dumps(reg_name)}, {json.dumps(path)}) => {shared[tuple(vals)]},")
+    lines.append("        _ => null,")
+    lines.append("    };")
+    lines.append("")
+    lines.append("    internal static bool IsUnsignedInt32(string registry, string field) => (registry, field) switch")
+    lines.append("    {")
+    for reg_name, path in u32s:
+        lines.append(f"        ({json.dumps(reg_name)}, {json.dumps(path)}) => true,")
+    lines.append("        _ => false,")
+    lines.append("    };")
+    lines.append("}")
+    return "\n".join(lines) + "\n"
 
 
 def render_gate_assets_cs(reg):

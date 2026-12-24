@@ -154,4 +154,69 @@ public sealed class ResolverTests
         Assert.Equal(["app"], Order(r));
         Assert.Equal("mod lib is already loaded", Why(r, "lib"));
     }
+
+    [Theory]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":">=0.2.0-dev.33.28"}}""", false, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":"0.2.0-dev.33.28"}}""", false, false)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":"[0.2.0-dev.33.28,)"}}""", false, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":"0.2.0-dev.33.28 - 1.0"}}""", false, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":">=0.2.0-dev.33.29"}}""", true, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":">=1.0.0-beta.1"}}""", true, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":"1.0"}}""", true, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":">=1.0"}}""", true, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":"^1.0"}}""", true, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2.74","entryAssembly":"M.dll"}""", false, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":">0.2.73","entryAssembly":"M.dll"}""", false, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"[0.2.74,)","entryAssembly":"M.dll"}""", false, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2.74 - 1.0","entryAssembly":"M.dll"}""", false, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"1.0","entryAssembly":"M.dll"}""", true, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"1.0.0","entryAssembly":"M.dll"}""", true, true)]
+    public void An_older_kiln_refuses_every_package_whose_meshes_stay_shared(string manifestJson, bool needsNewerThan3328, bool accepts10)
+    {
+        var dir = Directory.CreateTempSubdirectory("kiln-shared-refusal-");
+        try
+        {
+            var pkg = Path.Combine(dir.FullName, "shared.kiln");
+            using (var zip = System.IO.Compression.ZipFile.Open(pkg, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                using (var w = new StreamWriter(zip.CreateEntry("kiln.mod.json").Open())) w.Write(manifestJson);
+                using (var w = new StreamWriter(zip.CreateEntry("M.dll").Open())) w.Write("stub");
+                using (var w = new StreamWriter(zip.CreateEntry("assets/assets.json").Open()))
+                    w.Write("""{"format":1,"entries":[{"kind":"blob","file":"cooked/a.blob"},{"kind":"resource","guid":"a","type":"keen::RenderModel","part":0,"file":"cooked/a.bin","mode":"new","patch":[{"offset":4,"blob":"cooked/a.blob"}]},{"kind":"resource","guid":"b","type":"keen::RenderModel","part":0,"file":"cooked/b.bin","mode":"new","patch":[{"offset":4,"blob":"cooked/a.blob"}]}]}""");
+            }
+            var candidate = ModCandidate.Read(pkg);
+            Assert.Null(candidate.Error);
+            Assert.NotNull(candidate.Manifest);
+
+            foreach (var (oldKiln, oldApi) in new[] { ("0.2.0-dev.33.27", "0.2.73"), ("0.2.0-dev.33.27.local+20261223.abc1234", "0.2.73"), ("0.2.0-dev.33.9", "0.2.50") })
+            {
+                var env = new ResolveEnvironment(SemVersion.Parse(oldKiln), SemVersion.Parse(oldApi), ManifestSide.Server, _ => true, ResolveEnvironment.NoneLoaded);
+                var rejected = Resolver.Resolve([candidate], env);
+                Assert.Empty(rejected.Order);
+                var why = Assert.Single(rejected.Rejected);
+                Assert.Equal(ModState.Failed, why.State);
+                Assert.Contains("needs Kiln", why.Reason);
+            }
+
+            if (!needsNewerThan3328)
+            {
+                var env3328 = new ResolveEnvironment(SemVersion.Parse("0.2.0-dev.33.28"), SemVersion.Parse("0.2.74"), ManifestSide.Server, _ => true, ResolveEnvironment.NoneLoaded);
+                var ok3328 = Resolver.Resolve([candidate], env3328);
+                Assert.Equal(["shared"], Order(ok3328));
+                Assert.Empty(ok3328.Rejected);
+            }
+
+            if (accepts10)
+            {
+                var env10 = new ResolveEnvironment(SemVersion.Parse("1.0.0"), SemVersion.Parse("1.0.0"), ManifestSide.Server, _ => true, ResolveEnvironment.NoneLoaded);
+                var ok10 = Resolver.Resolve([candidate], env10);
+                Assert.Equal(["shared"], Order(ok10));
+                Assert.Empty(ok10.Rejected);
+            }
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
+    }
 }

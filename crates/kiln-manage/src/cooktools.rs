@@ -396,6 +396,58 @@ impl CookTools {
         crate::semver::SemVersion::try_parse(&v).map(|_| v)
     }
 
+    /// Fingerprint of the cook tools' sources (first 16 hex chars of SHA-256): [`copy_id`] for a shipped build, or
+    /// the same length-prefixed hash over the checkout's Python cook tools (`tools/{animcook,impact,kfc,modelcook,soundcook}`).
+    /// Passed to tools via `KILN_COOK_TOOL_ID` so `kiln cook` re-cooks when the tool code itself changes.
+    pub fn tool_id(&self) -> Option<String> {
+        if self.source == Source::Shipped {
+            return Some(copy_id().to_owned());
+        }
+        const DIRS: [&str; 5] = ["tools/animcook", "tools/impact", "tools/kfc", "tools/modelcook", "tools/soundcook"];
+        const SKIP: [&str; 6] = ["tests", "lab", "samples", "native", "__pycache__", "node_modules"];
+        let mut files = Vec::new();
+        for rel in DIRS {
+            let root = self.root.join(rel);
+            if !root.is_dir() {
+                continue;
+            }
+            let mut stack = vec![root];
+            while let Some(dir) = stack.pop() {
+                let rd = std::fs::read_dir(&dir).ok()?;
+                for entry in rd {
+                    let entry = entry.ok()?;
+                    let name = entry.file_name();
+                    let name_str = name.to_string_lossy();
+                    if name_str.starts_with('.') {
+                        continue;
+                    }
+                    let ft = entry.file_type().ok()?;
+                    if ft.is_dir() {
+                        if !SKIP.contains(&name_str.as_ref()) {
+                            stack.push(entry.path());
+                        }
+                    } else if ft.is_file() && name_str.ends_with(".py") {
+                        files.push(entry.path());
+                    }
+                }
+            }
+        }
+        if files.is_empty() {
+            return None;
+        }
+        files.sort();
+        let mut h = Sha256::new();
+        for f in files {
+            let rel = f.strip_prefix(&self.root).ok()?.to_string_lossy().replace('\\', "/");
+            let data = std::fs::read(&f).ok()?;
+            h.update((rel.len() as u64).to_le_bytes());
+            h.update(rel.as_bytes());
+            h.update((data.len() as u64).to_le_bytes());
+            h.update(&data);
+        }
+        Some(h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect())
+    }
+
     /// The script and the recipe verb of a recipe's `"tool"`; None for a name that is no cook tool.
     pub fn script(&self, tool: &str) -> Option<(PathBuf, &'static str)> {
         let (_, rel, verb) = TOOLS.iter().find(|(n, _, _)| *n == tool)?;
@@ -433,6 +485,16 @@ impl CookTools {
             cmd.env("KILN_COOK_CLIPS", h);
         } else if crate::cookclips::helper().is_some() || self.source == Source::Shipped {
             cmd.env_remove("KILN_COOK_CLIPS");
+        }
+        if let Some(v) = self.version() {
+            cmd.env("KILN_COOK_VERSION", v);
+        } else {
+            cmd.env_remove("KILN_COOK_VERSION");
+        }
+        if let Some(tid) = self.tool_id() {
+            cmd.env("KILN_COOK_TOOL_ID", tid);
+        } else {
+            cmd.env_remove("KILN_COOK_TOOL_ID");
         }
         quiet(&mut cmd);
         cmd

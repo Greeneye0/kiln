@@ -98,8 +98,11 @@ def needs_cook(path):
     rep = CP.fs_path(out / "cook-report.json")
     if not rep.exists():
         return True
-    r = json.loads(rep.read_text())
-    if not r.get("ok") or r.get("recipe_sha256") != sha256(p.read_bytes()):
+    try:
+        r = json.loads(rep.read_text())
+    except (OSError, ValueError):
+        return True
+    if not isinstance(r, dict) or not r.get("ok") or r.get("recipe_sha256") != sha256(p.read_bytes()):
         return True
     # a cook on Windows before 0.2.0-dev.33.30 wrote the names with "\\"
     had = {k.replace("\\", "/"): h for k, h in r.get("sources", {}).items()}
@@ -199,6 +202,10 @@ def run(path, g, update_manifest=False):
         "manifest": {"file": CP.named(man), "missing": missing, "mismatched": mismatched},
         "steps": steps,
     }
+    if v := CP.kiln_version():
+        report["kiln"] = v
+    if tid := CP.tool_id():
+        report["tool_id"] = tid
     report = CP.private(report, p, CP.game_dir_of(g.kfc.path))  # it ships with a mod that ships its cooked files
     report_bytes = (json.dumps(report, indent=2) + "\n").encode()
     try:

@@ -180,6 +180,14 @@ void test_publish_and_read() {
     check(f.read("summoned", kPet).i == 1 && f.read("order", kPet).i == 1 && f.read("level", kPet).i == 7 &&
               f.read("health", kPet).i == 90 && f.read("healthMax", kPet).i == 120,
           "petState reads what Kiln.Pets published (summoned, stay, level 7, health 90/120)");
+    {
+        char jbuf[64] = {};
+        size_t jlen = 0;
+        const KilnResult jrc = f.g->read_json(f.core.make("mod:reader"), ks(std::string("petState[pet:") + kPet + "].order"),
+                                              jbuf, sizeof jbuf, &jlen);
+        check(jrc == KILN_OK && std::string(jbuf, jlen) == "\"stay\"",
+              "petState.order read_json returns quoted schema name (got rc=" + std::to_string(jrc) + " " + std::string(jbuf, jlen) + ")");
+    }
     check(f.read("taming.progress", kAttempt).i == 1 && f.read("taming.steps", kAttempt).i == 3, "an attempt's progress and steps (1 of 3)");
     check(f.read("summoned", kAttempt).type == 99, "an attempt has no pet fields (not found)");
     KilnGateField fd{};

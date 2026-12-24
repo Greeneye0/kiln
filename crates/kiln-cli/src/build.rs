@@ -38,6 +38,9 @@ pub struct CookArgs {
     /// this after the game (or the dedicated server) was updated, since cooked files are made from the game's data.
     #[arg(long, conflicts_with = "check")]
     pub force: bool,
+    /// Do not use or write the local per-model cook cache (`KILN_MODEL_CACHE=0`).
+    #[arg(long, conflicts_with = "check")]
+    pub no_cache: bool,
     /// The game folder the tools read (default: $KILN_GAME, else the installed client). A dedicated server's folder
     /// cooks what a server uses and skips the models, which only a game client draws.
     #[arg(long)]
@@ -98,7 +101,7 @@ pub fn build(a: BuildArgs, json: bool) -> Result<i32> {
         eprintln!("kiln: warning KL801: {w}");
     }
     if !a.no_cook {
-        cook_project(&p, false, false, None, json, true)?;
+        cook_project(&p, false, false, false, None, json, true)?;
     }
     let ok = match p.kind {
         Kind::Dotnet => {
@@ -333,7 +336,7 @@ pub fn cook(a: CookArgs, json: bool) -> Result<i32> {
         _ => None,
     };
     let p = cook_target(folder.as_deref().or(a.project.as_deref()))?;
-    let mut r = cook_project(&p, a.check, a.force, game.as_deref(), json, false)?;
+    let mut r = cook_project(&p, a.check, a.force, a.no_cache, game.as_deref(), json, false)?;
     if let Some(why) = package.and_then(|pkg| kiln_manage::cook::package_changed(pkg, &p.dir)) {
         out::say(json, why);
         r["ok"] = json!(false);
@@ -368,7 +371,7 @@ fn cook_mod_id(p: &Project) -> Result<Option<String>> {
 /// Runs (or checks) every recipe of the project (kiln_manage::cook::cook_folder: the launcher cooks with the same
 /// code). `auto`: called by `kiln build`: silent when nothing is to do, and a recipe whose tool or game is missing
 /// only warns. `force`: every recipe is cooked, also one whose own check calls it up to date (`kiln cook --force`).
-fn cook_project(p: &Project, check: bool, force: bool, game: Option<&Path>, json: bool, auto: bool) -> Result<Value> {
+fn cook_project(p: &Project, check: bool, force: bool, no_cache: bool, game: Option<&Path>, json: bool, auto: bool) -> Result<Value> {
     use kiln_manage::cook;
     if !cook::wants_tools(&p.dir) {
         if !auto {
@@ -388,7 +391,7 @@ fn cook_project(p: &Project, check: bool, force: bool, game: Option<&Path>, json
         }
         Err(e) => return Err(e),
     };
-    let opts = cook::CookOptions { game, check, mod_id: cook_mod_id(p)?, strict: !auto, force, ..Default::default() };
+    let opts = cook::CookOptions { game, check, mod_id: cook_mod_id(p)?, strict: !auto, force, no_cache, ..Default::default() };
     // each line where the tool printed it, as when the tools' output went straight to the terminal: stderr to stderr,
     // stdout to stdout (to stderr with --json, which keeps stdout for the result)
     let r = cook::cook_folder_watched(&tools, &p.dir, &opts, &mut |err, line| if err { eprintln!("{line}") } else { out::say(json, line) }, &|| false)
@@ -546,10 +549,10 @@ mod tests {
         std::fs::write(dir.join("blocks/sounds.json"), r#"{"sounds":{"ping":{"clips":["audio/a.wav"]}}}"#).unwrap();
         let p = Project { kind: Kind::Native, path: dir.clone(), dir: dir.clone() };
         let no_game = dir.join("no-game");
-        let before = cook_project(&p, true, false, Some(&no_game), false, false).unwrap();
+        let before = cook_project(&p, true, false, false, Some(&no_game), false, false).unwrap();
         assert_eq!(before["ok"], json!(false), "{before}");
         assert!(write_sound_blocks(&p, false, false, false).unwrap());
-        let after = cook_project(&p, true, false, Some(&no_game), false, false).unwrap();
+        let after = cook_project(&p, true, false, false, Some(&no_game), false, false).unwrap();
         assert_eq!(after["ok"], json!(false), "recipe itself is not cooked yet: {after}");
         assert_eq!(after["recipes"].as_array().map(Vec::len), Some(1), "{after}");
         assert_eq!(after["recipes"][0]["tool"], json!("soundcook"), "{after}");
