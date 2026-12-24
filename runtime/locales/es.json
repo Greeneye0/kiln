@@ -2386,6 +2386,22 @@
       "keep": "Conservar posiciones",
       "confirm": "Olvidar posiciones"
     },
+    "items": {
+      "none": "Ningún objeto",
+      "count": {
+        "one": "{count} objeto",
+        "other": "{count} objetos"
+      },
+      "chosen": "Elegido",
+      "chosen_count": "Elegidos ({count})",
+      "all": "Todos los objetos",
+      "add": "Añadir",
+      "remove": "Quitar",
+      "remove_all": "Quitar todo",
+      "done": "Listo",
+      "unknown": "No está en este juego",
+      "empty": "Aún no has elegido nada. Escribe para buscar entre todos los objetos o elige una categoría."
+    },
     "locked": {
       "server": "Lo fija el servidor",
       "server_config": "El valor del servidor mientras estás conectado"

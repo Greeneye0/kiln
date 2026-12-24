@@ -16,7 +16,9 @@ internal static class SettingsFacts
     /// setting's choices are drawn as their tiles instead: <see cref="SettingsInspector"/>).</summary>
     public static IReadOnlyList<(string Key, string Value)> Value(SettingField f, object? shown)
     {
-        var pairs = new List<(string, string)> { (KilnText.T("settingspage.inspector.current"), SettingsText.Value(f, shown)) };
+        // a list setting's chosen items are drawn with their icons instead (SettingsInspector.ChosenItems): here only how many
+        var current = f.Items is { Many: true } spec ? SettingItemLists.ButtonWords(spec, shown) : SettingsText.Value(f, shown);
+        var pairs = new List<(string, string)> { (KilnText.T("settingspage.inspector.current"), current) };
         if (f.Default is not null) pairs.Add((KilnText.T("settingspage.inspector.default"), SettingsText.Value(f, f.Default)));
         switch (f.Kind)
         {
@@ -25,6 +27,7 @@ internal static class SettingsFacts
                 if (f.Step > 0) pairs.Add((KilnText.T("settingspage.inspector.increment"), SettingsText.Number(f, f.Step)));
                 break;
             case SettingControl.Choice when f.Visual != SettingVisual.None:
+            case SettingControl.Items:
                 break;
             case SettingControl.Choice:
             case SettingControl.Toggle:
@@ -230,6 +233,7 @@ internal sealed class SettingsInspector
         y = cy + 12 * s;
         foreach (var (k, v) in SettingsFacts.Value(f, shown)) y = Pair(ui, t, k, v, x0, x1, y, s);
         if (f.Kind == SettingControl.Choice && f.Visual != SettingVisual.None) y = VisualChoices(ui, t, f, shown, x0, x1, y, s);
+        if (f is { Kind: SettingControl.Items, Items: { Many: true } spec }) y = ChosenItems(ui, t, spec, shown, x0, x1, y, s);
         cy = y + 34 * s;
         SettingsDraw.Divider(ui, x0, cy, KilnText.T("settingspage.inspector.scope"), s);
         y = cy + 12 * s;
@@ -320,15 +324,14 @@ internal sealed class SettingsInspector
         {
             var c = f.Choices[i];
             float ty0 = y + (line - tile) / 2 * s, ty1 = ty0 + tile * s, tx1 = x0 + tile * s;
-            ui.DrawRect(UiLayer.Window, x0, ty0, tx1, ty1, t[UiToken.Field]);
-            if (c.Swatch is { } colour) ui.DrawRect(UiLayer.Window, x0 + 4 * s, ty0 + 4 * s, tx1 - 4 * s, ty1 - 4 * s, colour);
-            else if (SettingItems.Picture(c.Item) is { } picture)
+            var edge = i == chosen ? t[UiToken.Gold] : c.Rarity ?? t[UiToken.FieldEdge];
+            if (c.Swatch is { } colour)
             {
-                SettingsDraw.MoveTo(ui, x0 + 2 * s, ty0 + 2 * s);
-                ui.Image(picture, (tile - 4) * s, (tile - 4) * s);
+                ui.DrawRect(UiLayer.Window, x0, ty0, tx1, ty1, t[UiToken.Field]);
+                ui.DrawRect(UiLayer.Window, x0 + 4 * s, ty0 + 4 * s, tx1 - 4 * s, ty1 - 4 * s, colour);
+                ui.DrawRect(UiLayer.Window, x0, ty0, tx1, ty1, edge, 0, Math.Max(1, MathF.Round((i == chosen ? 2 : 1) * s)));
             }
-            ui.DrawRect(UiLayer.Window, x0, ty0, tx1, ty1, i == chosen ? t[UiToken.Gold] : c.Rarity ?? t[UiToken.FieldEdge], 0,
-                Math.Max(1, MathF.Round((i == chosen ? 2 : 1) * s)));
+            else SettingsDraw.ItemTile(ui, t, x0, ty0, tile, c.Item, edge, s, i == chosen ? 2 : 1);
             Centred(ui, t, x0 + (tile + 12) * s, y + line / 2 * s, SettingsDraw.Fit(ui, c.Label, GameTextStyle.UiControl, x1 - x0 - (tile + 12) * s),
                 GameTextStyle.UiControl, i == chosen ? UiToken.Ink : UiToken.Sub, s);
             y += line * s;
@@ -336,6 +339,37 @@ internal sealed class SettingsInspector
         ui.DrawRect(UiLayer.Window, x0, y + 5 * s, x1, y + 6 * s, t[UiToken.Rule].WithAlpha(102));
         return y + 6 * s;
     }
+
+    // A list setting's items, as the visual choices: one line each, its icon and its name (what no item has: its text, muted), the
+    // first ChosenShown and how many more there are. Passive: no focus stops. Answers where it ends.
+    private static float ChosenItems(UiDraw ui, UiTokens t, SettingItemSpec spec, object? shown, float x0, float x1, float y, float s)
+    {
+        var texts = SettingItemLists.Parse(spec, shown);
+        if (texts.Count == 0) return y;
+        const float tile = 26, line = 36;
+        y += 6 * s;
+        // the last line says how many more; one more alone is shown instead of counted
+        var count = texts.Count > ChosenShown + 1 ? ChosenShown : texts.Count;
+        for (var i = 0; i < count; i++)
+        {
+            var id = SettingItemLists.IdOf(texts[i]);
+            SettingsDraw.ItemTile(ui, t, x0, y + (line - tile) / 2 * s, tile, id, t[UiToken.FieldEdge], s);
+            Centred(ui, t, x0 + (tile + 12) * s, y + line / 2 * s, SettingsDraw.Fit(ui, SettingItemLists.NameOf(texts[i]), GameTextStyle.UiControl,
+                x1 - x0 - (tile + 12) * s), GameTextStyle.UiControl, id is null ? UiToken.Muted : UiToken.Ink, s);
+            y += line * s;
+        }
+        if (count < texts.Count)
+        {
+            Centred(ui, t, x0 + (tile + 12) * s, y + line / 2 * s, "+" + (texts.Count - count).ToString(System.Globalization.CultureInfo.CurrentCulture),
+                GameTextStyle.UiControl, UiToken.Sub, s);
+            y += line * s;
+        }
+        ui.DrawRect(UiLayer.Window, x0, y + 5 * s, x1, y + 6 * s, t[UiToken.Rule].WithAlpha(102));
+        return y + 6 * s;
+    }
+
+    // the most items of a list the panel names
+    private const int ChosenShown = 12;
 
     // a key / value pair over a hairline, 42 units (the value right-aligned, wrapped to 70 % of the width when long); answers
     // where it ends

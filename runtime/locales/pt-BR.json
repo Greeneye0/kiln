@@ -2386,6 +2386,22 @@
       "keep": "Manter posições",
       "confirm": "Limpar posições"
     },
+    "items": {
+      "none": "Nenhum item",
+      "count": {
+        "one": "{count} item",
+        "other": "{count} itens"
+      },
+      "chosen": "Escolhido",
+      "chosen_count": "Escolhidos ({count})",
+      "all": "Todos os itens",
+      "add": "Adicionar",
+      "remove": "Remover",
+      "remove_all": "Remover tudo",
+      "done": "Pronto",
+      "unknown": "Não existe neste jogo",
+      "empty": "Nada escolhido ainda. Digite para buscar em todos os itens ou escolha uma categoria."
+    },
     "locked": {
       "server": "Definido pelo servidor",
       "server_config": "A configuração do servidor, enquanto você está conectado"

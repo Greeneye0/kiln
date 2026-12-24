@@ -91,7 +91,7 @@ internal sealed partial class PageSettings : IKilnPage
     private SettingsOwner? _form;
     private IReadOnlyList<SettingField> _formPlan = [];
     private double _formAt;
-    private (long Changes, long Saves) _formSeen = (-1, -1);
+    private (long Changes, long Saves, long Configs) _formSeen = (-1, -1, -1);
     private string _route = "";
     private string? _inspected, _lastFocus, _lastHover;
     // transient highlighted choice while browsing an open drop-down or swatch/item tile row (read-only preview state)
@@ -235,6 +235,7 @@ internal sealed partial class PageSettings : IKilnPage
         _route = "";
         _confirmReset = null;
         _confirmPlacement = null;
+        ForgetItems();
         _query = "";
         _formTerm = "";
         _carried = null;
@@ -373,6 +374,7 @@ internal sealed partial class PageSettings : IKilnPage
                 _formTerm = "";  // the form is left: its search is not kept (the saved scroll is of the whole list)
             }
             ForgetTerm();
+            ForgetItems();
             _owners = null;
             _form = null;
             _route = ctx.Route;
@@ -457,6 +459,7 @@ internal sealed partial class PageSettings : IKilnPage
         _enteringForm = false;
         _confirmReset = null;
         _confirmPlacement = null;
+        ForgetItems();
         ClearTransientChoice();
         _form = null;
         _owners = null;
@@ -472,6 +475,11 @@ internal sealed partial class PageSettings : IKilnPage
         {
             _confirmReset = null;      // the safe choice: keep the settings
             _confirmPlacement = null;  // the safe choice: keep the placement
+            return true;
+        }
+        if (_itemsOf is not null && OwnerOf(ctx.Route) is { } form)
+        {
+            CloseItems(form);  // the item page: back to the setting's row
             return true;
         }
         // where the focus is (a field, the inspector's controls) is no level of its own: Back never just moves the focus
@@ -514,6 +522,7 @@ internal sealed partial class PageSettings : IKilnPage
         if (OwnerOf(ctx.Route) == id)
         {
             _formTerm = "";  // as a form opened anew: all of it
+            ForgetItems();
             Retry();  // its form shows (Settings again from the Mods page): one that threw is read again
             return true;
         }
@@ -812,7 +821,7 @@ internal sealed partial class PageSettings : IKilnPage
     /// through the page or an edit the tick saved or refused (its value, its reason).</summary>
     internal SettingsOwner FormOwner(ISettingsSource src, double nowMs)
     {
-        var seen = (_target.Revision, ConfigScreens.Revision);
+        var seen = (_target.Revision, ConfigScreens.Revision, Config.ChangeRevision);
         if (_form is null || seen != _formSeen || nowMs - _formAt >= FormRefreshMs || nowMs < _formAt)
         {
             _form = src.Owner();
@@ -842,7 +851,9 @@ internal sealed partial class PageSettings : IKilnPage
             try
             {
                 if (inside)
-                    using (ui.Id("kiln.settings.form." + id)) FormPanel(ui, ctx, t, owner, src, p);
+                    using (ui.Id("kiln.settings.form." + id))
+                        if (ItemsField(owner) is { Items: { } items } itemsField) ItemsPanel(ui, ctx, t, owner, itemsField, items, p);
+                        else FormPanel(ui, ctx, t, owner, src, p);
             }
             finally
             {
@@ -852,7 +863,7 @@ internal sealed partial class PageSettings : IKilnPage
         }
         // If a control committed a change this frame (e.g. confirming a dropdown or tile choice), refresh the owner snapshot
         // before drawing the inspector so the preview and Current value reflect the new choice on the same frame without flashing.
-        if ((_target.Revision, ConfigScreens.Revision) != _formSeen) owner = FormOwner(src, ctx.NowMs);
+        if ((_target.Revision, ConfigScreens.Revision, Config.ChangeRevision) != _formSeen) owner = FormOwner(src, ctx.NowMs);
         var field = owner.Fields.FirstOrDefault(f => f.Key == _inspected);
         var highlighted = field is not null ? HighlightedChoiceFor(field.Key) : null;
         SettingsDraw.MoveTo(ui, c.X + formW + gutter, c.Y);
@@ -866,7 +877,7 @@ internal sealed partial class PageSettings : IKilnPage
     {
         var s = ctx.Scale;
         float px = p.WindowX, py = p.WindowY, pr = px + p.WindowWidth, pb = py + p.WindowHeight;
-        Header(ui, ctx, t, owner.Name, p);
+        Header(ui, ctx, t, owner.Name, p, KilnText.T("settingspage.title_short"), ctx.PopToRoot);
 
         // the search over this owner's settings (the directory's box, built the same: Ctrl+F and Y / Triangle focus it, Esc clears
         // a term and then leaves the box, the shell's keys wait while it has the keyboard), between the title and the fields
@@ -923,17 +934,17 @@ internal sealed partial class PageSettings : IKilnPage
     }
 
     // A form's head: "‹ Settings" back to the directory (Back does the same), then the owner's name as the title
-    private static void Header(UiDraw ui, ShellPageContext ctx, UiTokens t, string name, UiCursor p)
+    private static void Header(UiDraw ui, ShellPageContext ctx, UiTokens t, string name, UiCursor p, string backTo, Action goBack)
     {
         var s = ctx.Scale;
         float px = p.WindowX, py = p.WindowY;
-        var back = "‹  " + KilnText.T("settingspage.title_short");
+        var back = "‹  " + SettingsDraw.Fit(ui, backTo, GameTextStyle.UiControl, p.WindowWidth - 100 * s);
         var (bw, bh) = SettingsDraw.Measure(ui, t, back, GameTextStyle.UiControl);
         if (ctx.WantsFocus("back")) ui.FocusKeyboardHere();
         SettingsDraw.MoveTo(ui, px + 24 * s, py + 39 * s - bh / 2 - 4 * s);
         if (ui.Selectable("##kiln.settings.back", false, bw + 16 * s, bh + 8 * s))
         {
-            ctx.PopToRoot();
+            goBack();
             UiGameLook.PlaySound(UiSound.Back);
         }
         var backItem = ui.LastItem;
@@ -986,7 +997,7 @@ internal sealed partial class PageSettings : IKilnPage
             if (!inside) return;
             var name = _known.TryGetValue(id, out var known) ? known.Name
                 : SettingsOwners.ModName(id.StartsWith("mod:", StringComparison.Ordinal) ? id[4..] : id);
-            Header(ui, ctx, t, name, p);
+            Header(ui, ctx, t, name, p, KilnText.T("settingspage.title_short"), ctx.PopToRoot);
             SettingsDraw.Paragraph(ui, t, KilnText.T("settingspage.form_failed"), GameTextStyle.UiBody, UiToken.Sub, p.WindowX + 33 * s,
                 p.WindowY + 137 * s, p.WindowWidth - 66 * s, s);
         }
@@ -1295,7 +1306,7 @@ internal sealed partial class PageSettings : IKilnPage
         var shown = _editor.Shown(owner.Id, f);
         var note = RowNote(f, shown, tiles);
         var g = Grow(t);
-        var cw = ControlWidth(ui, f, tiles, x1 - x0, s);
+        var cw = ControlWidth(ui, f, tiles, x1 - x0, s, shown);
         var labelH = ui.MeasureStyledText(f.Label, GameTextStyle.UiBody).Height;
         var badge = RestartBadge(ui, f, tiles, x0, x1, s);
         var below = badge is { Beside: false };
@@ -1332,7 +1343,8 @@ internal sealed partial class PageSettings : IKilnPage
 
         var key = FieldKey(f.Key);
         var focusHere = false;
-        var focusRequested = ctx.WantsFocus(key) || defaultFocus;
+        var focusRequested = ctx.WantsFocus(key) || defaultFocus || _itemsLeft == f.Key;
+        if (_itemsLeft == f.Key) _itemsLeft = null;  // its item page closed
         if (focusRequested)
         {
             if (tiles is null || !f.Editable) ui.FocusKeyboardHere();
@@ -1352,8 +1364,10 @@ internal sealed partial class PageSettings : IKilnPage
             // a locked value: read, never changed here; still focusable so the inspector can say why. The value and its
             // inspect mark, an outlined diamond (the mock's "6 ◇", settings.js readvalue), over one underline
             var text = SettingsText.Value(f, shown);
-            var (tw, th) = ui.MeasureStyledText(text, GameTextStyle.UiControl);
             float mark = LockMark * s, cy = y + h / 2;
+            if (f.Kind == SettingControl.Items)
+                text = SettingsDraw.Fit(ui, text, GameTextStyle.UiControl, Math.Max(0, (x1 - x0) * 0.5f - mark - LockMarkGap * s));
+            var (tw, th) = ui.MeasureStyledText(text, GameTextStyle.UiControl);
             var tx = x1 - mark - LockMarkGap * s - tw;
             SettingsDraw.MoveTo(ui, tx - 6 * s, y + (h - th) / 2 - 6 * s);
             ui.Selectable(id, false, x1 - tx + 12 * s, th + 12 * s);
@@ -1403,6 +1417,10 @@ internal sealed partial class PageSettings : IKilnPage
                 }
                 break;
             }
+            case SettingControl.Items when f.Items is not null:
+                ItemsButton(ui, t, f, shown, cx0, cy0, cx1, cy1, s);
+                st = ui.LastWidget;
+                break;
             default:
             {
                 var text = shown as string ?? "";
@@ -1499,7 +1517,7 @@ internal sealed partial class PageSettings : IKilnPage
     /// <summary>A picker's width in pixels in a row <paramref name="rowPx"/> pixels wide (style.css .toggle, .ranger, .select, a
     /// text field): its <paramref name="tiles"/>' block (the row's layout, <see cref="SettingTiles.Of"/>; null for another
     /// picker), else a drop-down as wide as its longest choice needs (at least the plate's 170 units), at most 45 % of the row.</summary>
-    internal static float ControlWidth(UiDraw ui, SettingField f, SettingTileLayout? tiles, float rowPx, float s)
+    internal static float ControlWidth(UiDraw ui, SettingField f, SettingTileLayout? tiles, float rowPx, float s, object? shown = null)
     {
         if (tiles is { } layout) return layout.Width * s;
         switch (f.Kind)
@@ -1515,6 +1533,18 @@ internal sealed partial class PageSettings : IKilnPage
             // the slider and its - / + buttons' 56 units; in a narrow row (the smallest canvas) the buttons take their room
             // from the track instead, so the name keeps the room it had: at most half the row, never under the slider alone
             case SettingControl.Slider: return Math.Max(218 * s, Math.Min((218 + SliderNudgeUnits) * s, rowPx * 0.5f));
+            case SettingControl.Items:
+            {
+                if (!f.Editable)
+                {
+                    var textW = ui.MeasureStyledText(SettingsText.Value(f, shown ?? f.Value), GameTextStyle.UiControl).Width;
+                    return Math.Min(rowPx * 0.5f, textW + (LockMark + LockMarkGap) * s);
+                }
+                // the icons take what the setting's name (and the gap after it) leaves, the button at most half the row
+                var name = ui.MeasureStyledText(f.Label, GameTextStyle.UiBody).Width + 24 * s;
+                var button = ItemsButtonWidth(ui, f, shown ?? f.Value, rowPx * 0.5f, s);
+                return button + ItemsIcons(f, shown ?? f.Value, rowPx - name - button, s) * (ItemIconSize + ItemIconGap) * s;
+            }
             case SettingControl.Choice:
             {
                 var widest = 0f;
@@ -1875,6 +1905,20 @@ internal static class SettingsDraw
         var c = ui.Cursor;
         var flags = UiWindowFlags.NoBackground | (scroll ? UiWindowFlags.None : UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse);
         return ui.BeginChild(id, Math.Max(1, c.AvailWidth), Math.Max(1, c.AvailHeight), UiChildFlags.NavFlattened, flags);
+    }
+
+    /// <summary>An item's icon in a small sunken box at a point in screen pixels, <paramref name="size"/> units wide and high:
+    /// passive (no focus stop); null: the empty box (a text no item has).</summary>
+    public static void ItemTile(UiDraw ui, UiTokens t, float x, float y, float size, ItemId? item, Color edge, float s, float line = 1)
+    {
+        float x1 = x + size * s, y1 = y + size * s;
+        ui.DrawRect(UiLayer.Window, x, y, x1, y1, t[UiToken.Field]);
+        if (item is { } id && SettingItems.Picture(id) is { } picture)
+        {
+            MoveTo(ui, x + 2 * s, y + 2 * s);
+            ui.Image(picture, (size - 4) * s, (size - 4) * s);
+        }
+        ui.DrawRect(UiLayer.Window, x, y, x1, y1, edge, 0, Math.Max(1, MathF.Round(line * s)));
     }
 
     /// <summary>Puts the cursor at a point in screen pixels (Dear ImGui's cursor is window-local and moves with the window's
