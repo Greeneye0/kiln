@@ -198,6 +198,10 @@ if ((build)); then
   built Kiln.Admin dn "$repo/mods/Kiln.Admin/Kiln.Admin.csproj" -o "$out/mods/kiln-admin" || miss "Kiln.Admin failed to build (log: $logs/Kiln.Admin.log)"
   collect kiln-eml "$bg_eml" || miss "plugin kiln-eml failed to build (log: $logs/kiln-eml.log)"
   bg_eml=""
+  if [[ -x $repo/tools/prepass/native/build.sh ]]; then
+    built kiln-prepass "$repo/tools/prepass/native/build.sh" --windows \
+      || miss "ShroudForge pre-start pass helper kiln-prepass.exe failed to build (log: $logs/kiln-prepass.log)"
+  fi
   # kiln-sfi.dll (crates/sfi, its own workspace and lock) into bin/plugins, and kiln-eml's archive
   # inspector for Linux (build.sh --host; its Windows .exe came with the build above)
   # kiln-sfi.dll exports this build's stamp: the KILN_BUILD the native build generated, passed to its cargo build (one
@@ -356,6 +360,13 @@ if [[ -d $out/shroudforge-build/shroudforge ]]; then
   done
   mkdir -p "$stage/shroudforge/kiln/plugins"
   rsync -a --delete "$out/shroudforge-build/shroudforge/" "$stage/shroudforge/kiln/plugins/shroudforge/"
+  if [[ -x $repo/tools/prepass/native/build.sh ]]; then
+    if [[ -s $out/prepass/win/bin/kiln-prepass.exe ]]; then
+      install -m 644 "$out/prepass/win/bin/kiln-prepass.exe" "$stage/shroudforge/kiln/plugins/shroudforge/kiln-prepass.exe"
+    else
+      miss "ShroudForge pre-start pass helper: no $out/prepass/win/bin/kiln-prepass.exe (tools/prepass/native/build.sh --windows)"
+    fi
+  fi
 else
   ((build == 0)) || die "ShroudForge build failed to produce shroudforge-runtime.dll"
   miss "ShroudForge runtime: no build in $out/shroudforge-build ($sfsrc/kiln/build.sh)"

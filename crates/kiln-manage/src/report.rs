@@ -4382,6 +4382,11 @@ pub fn build(input: &ReportInput) -> Report {
     if !any_engine {
         let _ = writeln!(ls, "  (no engine plugin wrote a state file)");
     }
+    let emf_state = engines.iter().find(|e| e.kind == ModKind::Emf).and_then(|e| current(e, &earlier));
+    if let Some(lh) = crate::lua_host::inspect(input.dirs.as_ref(), &game, install.as_ref(), profile.as_ref(), emf_state) {
+        let f = crate::doctor::lua_host::report_finding(&lh);
+        cx.find(&f.id, f.level, f.text);
+    }
     // ShroudForge's own record of its startup pass (sf_startup.rs): a failed pass leaves out every mod it writes into
     // the game data, and only ShroudForge's own log said so (player report 327). Its words are redacted whole, before
     // they are put on one line and cut (a cut name, or a home folder's collapsed spaces, would not match).

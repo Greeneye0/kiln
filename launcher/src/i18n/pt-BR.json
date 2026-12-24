@@ -8955,6 +8955,26 @@
         "allUsersAdmin": "Um jogo rodando sem privilégios de administrador não consegue iniciar um programa configurado assim (erro 740 do Windows). Essa configuração vale para todos os usuários, então só um administrador pode mudá-la.",
         "allUsersCompatTitle": "Há configurações de compatibilidade do Windows ativas para {programs} (todos os usuários)",
         "allUsersCompat": "Todos os usuários têm {flags} definido para {programs}. Configurações assim podem impedir que as janelas do ShroudForge abram (erro 740 do Windows) ou que o Kiln carregue. Elas valem para todos os usuários, então só um administrador pode mudá-las."
+      },
+      "emf-lua-host": {
+        "title": "{name} {version} separado foi ignorado; o Kiln usa o próprio host Lua.",
+        "text": "Seu perfil tem \"{name}\" ({version}), que o Kiln ignora ({detail}). O Kiln já traz o próprio host Lua compatível ({bundledVersion}) para que os mods Lua funcionem com o jogo atual. Remova \"{name}\" do perfil em Jogar, ou defina emf.luaHost como separate em kiln/kiln.json se quiser mantê-lo.",
+        "skippedProfileTitle": "{name} {version} separado foi ignorado; o Kiln usa o próprio host Lua.",
+        "skippedProfile": "Seu perfil tem \"{name}\" ({version}), que o Kiln ignora ({detail}). O Kiln já traz o próprio host Lua compatível ({bundledVersion}) para que os mods Lua funcionem com o jogo atual. Remova \"{name}\" do perfil em Jogar, ou defina emf.luaHost como separate em kiln/kiln.json se quiser mantê-lo.",
+        "skippedDropinTitle": "{name} {version} separado foi ignorado; o Kiln usa o próprio host Lua.",
+        "skippedDropin": "A pasta do jogo tem \"{name}\" ({version}) em {path}, que o Kiln ignora ({detail}). O Kiln já traz o próprio host Lua compatível ({bundledVersion}) para que os mods Lua funcionem com o jogo atual. Mova {path} para fora de emf/mods, ou defina emf.luaHost como separate em kiln/kiln.json se quiser mantê-lo.",
+        "usedNewerProfileTitle": "{name} {version} separado está em uso no lugar do host Lua do Kiln.",
+        "usedNewerProfile": "Seu perfil tem \"{name}\" ({version}), que o Kiln executa no lugar do host Lua integrado ({bundledVersion}) ({detail}). Remova \"{name}\" do perfil em Jogar para voltar ao host Lua integrado do Kiln.",
+        "usedNewerDropinTitle": "{name} {version} separado está em uso no lugar do host Lua do Kiln.",
+        "usedNewerDropin": "A pasta do jogo tem \"{name}\" ({version}) em {path}, que o Kiln executa no lugar do host Lua integrado ({bundledVersion}) ({detail}). Mova {path} para fora de emf/mods para voltar ao host Lua integrado do Kiln.",
+        "keptProfileTitle": "A cópia separada {name} {version} continua em uso junto ao host Lua do Kiln.",
+        "keptProfile": "Seu perfil tem \"{name}\" ({version}), que continua em uso junto ao host Lua integrado do Kiln ({bundledVersion}) ({detail}). Remova \"{name}\" do seu perfil em Jogar para usar o host Lua integrado do Kiln.",
+        "keptDropinTitle": "A cópia separada {name} {version} continua em uso junto ao host Lua do Kiln.",
+        "keptDropin": "A pasta do jogo tem \"{name}\" ({version}) em {path}, que continua em uso junto ao host Lua integrado do Kiln ({bundledVersion}) ({detail}). Mova {path} para fora de emf/mods para usar o host Lua integrado do Kiln.",
+        "usedForcedProfileTitle": "{name} {version} separado está forçado por kiln.json.",
+        "usedForcedProfile": "Seu perfil tem \"{name}\" ({version}), e kiln/kiln.json força o uso dele no lugar do host Lua integrado do Kiln ({bundledVersion}) ({detail}). Se os mods Lua pararem de funcionar após uma atualização do jogo, remova \"{name}\" do perfil em Jogar ou volte emf.luaHost para auto em kiln/kiln.json.",
+        "usedForcedDropinTitle": "{name} {version} separado está forçado por kiln.json.",
+        "usedForcedDropin": "A pasta do jogo tem \"{name}\" ({version}) em {path}, e kiln/kiln.json força o uso dele no lugar do host Lua integrado do Kiln ({bundledVersion}) ({detail}). Se os mods Lua pararem de funcionar após uma atualização do jogo, mova {path} para fora de emf/mods ou volte emf.luaHost para auto em kiln/kiln.json."
       }
     },
     "steps": {
@@ -8990,7 +9010,13 @@
         "unknown": "Copie sua pasta de saves para um lugar seguro antes de continuar jogando: a pasta \"backup\" dela tem saves mais antigos do próprio jogo.\nInstale de novo o mod que falta. Se ele está instalado mas teve erros, atualize ou repare.\nSe as coisas sumiram, reponha um save de antes disso e inicie de novo pelo Kiln."
       },
       "voxel-store": "Feche aplicativos que consomem muita memória (como navegadores ou outros jogos) antes de carregar mundos grandes para o Kiln ter RAM livre suficiente.\nSe você definiu um teto manual, abra {config} e aumente {setting} (ou defina como 0 para usar a RAM disponível automaticamente).",
-      "compat-layers": "Clique em Reparar em Configurações do Windows, mais abaixo. O Windows pede uma vez o sim de um administrador, e Desfazer coloca tudo de volta.\nOu mude manualmente ({programs}): clique com o botão direito no programa, abra Propriedades > Compatibilidade, clique em “Alterar configurações de todos os usuários” e desmarque “Executar este programa como administrador” e qualquer modo de compatibilidade."
+      "compat-layers": "Clique em Reparar em Configurações do Windows, mais abaixo. O Windows pede uma vez o sim de um administrador, e Desfazer coloca tudo de volta.\nOu mude manualmente ({programs}): clique com o botão direito no programa, abra Propriedades > Compatibilidade, clique em “Alterar configurações de todos os usuários” e desmarque “Executar este programa como administrador” e qualquer modo de compatibilidade.",
+      "emf-lua-host": {
+        "skippedDropin": "Feche o jogo.\nMova {path} para fora de emf/mods para que o Kiln use o host Lua integrado ({bundledVersion}).\nInicie o jogo novamente pelo Kiln.",
+        "usedNewerDropin": "Feche o jogo.\nMova {path} para fora de emf/mods para que o Kiln use o host Lua integrado ({bundledVersion}).\nInicie o jogo novamente pelo Kiln.",
+        "keptDropin": "Feche o jogo.\nMova {path} para fora de emf/mods para que o Kiln use seu host Lua integrado ({bundledVersion}).\nInicie o jogo novamente pelo Kiln.",
+        "usedForcedDropin": "Feche o jogo.\nAbra kiln/kiln.json e volte emf.luaHost para auto (ou remova a opção), ou mova {path} para fora de emf/mods.\nInicie o jogo novamente pelo Kiln."
+      }
     },
     "change": {
       "move": "Move {file} para os backups do Kiln Doctor.",

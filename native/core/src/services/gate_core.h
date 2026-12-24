@@ -165,6 +165,7 @@ public:
     int32_t key_alive(uint32_t field, const KilnGateKey& key);
     uint32_t field_by_name(std::string_view registry, std::string_view field);
     uint32_t field_by_lock_id(std::string_view registry, uint32_t lock_id);
+    uint32_t field_flags(uint32_t field);
     ModState mod_state(std::string_view mod);
     KilnResult restore(const Record& r, std::string* why);
     KilnResult park(const Record& r);

@@ -303,7 +303,10 @@ void discover(bool) { calls.push_back("discover"); maybe_throw("discover"); }
 void run_early() { calls.push_back(read_launch("native early mod")); }
 void run_late() { calls.push_back(read_launch("chain [late]")); }
 }  // namespace native_mods
-namespace early_plugins { void run() { calls.push_back(read_launch("early plugin")); } }
+namespace early_plugins {
+void settle_prepass() {}
+void run() { calls.push_back(read_launch("early plugin")); }
+}
 namespace launch {
 // launch_boot.cpp's freeze_at_boot reads kiln.json, the profile and the plan; here it freezes what the case expects:
 // hosted unless idle (no kiln.json), or kiln for the kiln cases (a plan's selection, unless idle), with boot's verified

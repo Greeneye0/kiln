@@ -16,7 +16,9 @@
 #include "early_plugins.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -24,12 +26,14 @@
 #include "api.h"
 #include "config.h"
 #include "guard.h"
+#include "image.h"
 #include "log.h"
 #include "profile.h"
 #include "progress.h"
 #include "progress_file.h"  // module_name
 #include "progress_state.h"
 #include "registry.h"
+#include "../../plugins/shroudforge/src/prepass_guard.h"
 
 namespace kiln::early_plugins {
 namespace {
@@ -71,7 +75,147 @@ void KILN_CALL run_ready(void* p) {
     e->info.on_ready(e->info.user);
 }
 
+std::atomic<bool> g_prepass_settled{false};
+HANDLE g_prepass_lock = INVALID_HANDLE_VALUE;
+
 }  // namespace
+
+bool prepass_settled() {
+    return g_prepass_settled.load(std::memory_order_acquire);
+}
+
+// Settles any running or crashed background pre-start pass (kiln-prepass.exe) before any early plugin (including
+// kiln-eml in kiln mode), safe-idle exit, plugins=false skip, or the game itself can open .kfc / .kfc_resources.
+void settle_prepass() {
+    static std::atomic<bool> once{false};
+    if (once.exchange(true)) return;
+    const auto game = paths().game;
+    if (game.empty()) return;
+    const bool server = image().side == KILN_SIDE_SERVER;
+    const char* stem = server ? "enshrouded_server" : "enshrouded";
+    const char* other_stem = server ? "enshrouded" : "enshrouded_server";
+
+    std::error_code ec;
+    const auto lock_path = game / ksf::prepass_guard::kLockRel;
+    const auto state_path = game / ksf::prepass_guard::kStateRel;
+    const bool lock_exists =
+        std::filesystem::symlink_status(lock_path, ec).type() != std::filesystem::file_type::not_found;
+    ec.clear();
+    const bool state_exists =
+        std::filesystem::symlink_status(state_path, ec).type() != std::filesystem::file_type::not_found;
+    ec.clear();
+    if (!lock_exists && !state_exists && !ksf::prepass_guard::has_unclean_artifacts(game, stem) &&
+        !ksf::prepass_guard::has_unclean_artifacts(game, other_stem)) {
+        g_prepass_settled.store(true, std::memory_order_release);
+        return;
+    }
+
+    const auto canonical = std::filesystem::canonical(game, ec);
+    const auto event_name =
+        to_wide(ksf::prepass_guard::stop_event_name_utf8(to_utf8((ec ? game : canonical).wstring())));
+
+    ksf::prepass_guard::Ops ops;
+    ops.keep_lock = true;
+    ops.try_acquire_lock_state = [&]() -> ksf::prepass_guard::LockState {
+        if (g_prepass_lock != INVALID_HANDLE_VALUE) return ksf::prepass_guard::LockState::Acquired;
+        const DWORD attrs = GetFileAttributesW(lock_path.c_str());
+        if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+            return ksf::prepass_guard::LockState::Unavailable;
+        std::error_code dir_ec;
+        std::filesystem::create_directories(lock_path.parent_path(), dir_ec);
+        HANDLE h = CreateFileW(lock_path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                               nullptr, OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (h == INVALID_HANDLE_VALUE) {
+            const DWORD err = GetLastError();
+            return (err == ERROR_SHARING_VIOLATION || err == ERROR_LOCK_VIOLATION)
+                       ? ksf::prepass_guard::LockState::Held
+                       : ksf::prepass_guard::LockState::Unavailable;
+        }
+        BY_HANDLE_FILE_INFORMATION info{};
+        OVERLAPPED ov{};
+        if (!GetFileInformationByHandle(h, &info) ||
+            (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) {
+            CloseHandle(h);
+            return ksf::prepass_guard::LockState::Unavailable;
+        }
+        if (!LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, MAXDWORD, MAXDWORD, &ov)) {
+            const DWORD err = GetLastError();
+            CloseHandle(h);
+            return (err == ERROR_SHARING_VIOLATION || err == ERROR_LOCK_VIOLATION)
+                       ? ksf::prepass_guard::LockState::Held
+                       : ksf::prepass_guard::LockState::Unavailable;
+        }
+        g_prepass_lock = h;
+        return ksf::prepass_guard::LockState::Acquired;
+    };
+    ops.release_lock = [&]() {
+        if (g_prepass_lock != INVALID_HANDLE_VALUE) {
+            OVERLAPPED ov{};
+            UnlockFileEx(g_prepass_lock, 0, MAXDWORD, MAXDWORD, &ov);
+            CloseHandle(g_prepass_lock);
+            g_prepass_lock = INVALID_HANDLE_VALUE;
+        }
+    };
+    ops.signal_stop = [&]() {
+        if (HANDLE ev = OpenEventW(EVENT_MODIFY_STATE, FALSE, event_name.c_str())) {
+            SetEvent(ev);
+            CloseHandle(ev);
+        }
+    };
+    ops.terminate_verified = [](uint32_t pid, uint64_t create_time) -> bool {
+        if (pid == 0 || create_time == 0 || pid == GetCurrentProcessId()) return false;
+        HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, FALSE, pid);
+        if (!proc) return false;
+        bool verified = true;
+        FILETIME ct{}, et{}, kt{}, ut{};
+        if (!GetProcessTimes(proc, &ct, &et, &kt, &ut)) {
+            verified = false;
+        } else {
+            const uint64_t actual =
+                (static_cast<uint64_t>(ct.dwHighDateTime) << 32) | static_cast<uint64_t>(ct.dwLowDateTime);
+            if (actual != create_time) verified = false;
+        }
+        if (verified) {
+            wchar_t img[32768]{};
+            DWORD len = 32768;
+            if (!QueryFullProcessImageNameW(proc, 0, img, &len)) {
+                verified = false;
+            } else {
+                const auto file = std::filesystem::path(std::wstring(img, len)).filename().wstring();
+                if (_wcsicmp(file.c_str(), L"kiln-prepass.exe") != 0) verified = false;
+            }
+        }
+        const bool killed = verified && TerminateProcess(proc, 11) != 0;
+        CloseHandle(proc);
+        return killed;
+    };
+    ops.sleep_ms = [](uint32_t ms) { Sleep(ms); };
+    ops.now_unix = []() -> int64_t { return static_cast<int64_t>(std::time(nullptr)); };
+    ops.atomic_replace = [](const std::filesystem::path& src, const std::filesystem::path& dst) -> bool {
+        return MoveFileExW(src.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    };
+
+    const auto res = ksf::prepass_guard::settle(game, stem, ops);
+    switch (res.kind) {
+        case ksf::prepass_guard::SettleKind::Idle:
+            break;
+        case ksf::prepass_guard::SettleKind::FinishedBeforeStart:
+            KLOG_I("ShroudForge pre-start pass: %s", res.detail.c_str());
+            break;
+        case ksf::prepass_guard::SettleKind::StoppedRunning:
+        case ksf::prepass_guard::SettleKind::RepairedDead:
+            KLOG_W("ShroudForge pre-start pass: %s%s", res.detail.c_str(),
+                   res.repair.repaired ? " (repaired incomplete asset stage)" : "");
+            break;
+        case ksf::prepass_guard::SettleKind::TimedOut:
+        case ksf::prepass_guard::SettleKind::Error:
+            KLOG_E("ShroudForge pre-start pass could not be settled safely (%s): stopping this start so the game "
+                   "does not open half-written files",
+                   res.detail.c_str());
+            ExitProcess(ERROR_SHARING_VIOLATION);
+    }
+    g_prepass_settled.store(true, std::memory_order_release);
+}
 
 void run() {
     const auto& prof = profile::state();
@@ -184,3 +328,7 @@ void run() {
 }
 
 }  // namespace kiln::early_plugins
+
+extern "C" KILN_EXPORT bool KILN_CALL kiln_prepass_settled() {
+    return kiln::early_plugins::prepass_settled();
+}

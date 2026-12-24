@@ -1,5 +1,5 @@
 // The Lua host and emf.take: a take whose script cannot hear the answer any more (it was paused by an error or the
-// 250 ms budget, or reloaded, between the take and its answer) would leave the taken items nowhere; the host puts them
+// time limit, or reloaded, between the take and its answer) would leave the taken items nowhere; the host puts them
 // back into the entity they came from (and drops what does not fit there), and logs it.
 #include <windows.h>
 

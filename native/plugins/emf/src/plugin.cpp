@@ -237,8 +237,8 @@ void KILN_CALL on_ready(void*) {
     net_on_ready();  // before commands: marked protocol lines never reach commands or on_chat
     commands_on_ready();  // before the mods: on_chat in emf_mod_load needs to know whether chat lines arrive
     discover_mods();
-    prepare_mods();  // switches and owners (a package switched off is no Gate sub-owner), before the bounds and the load
-    diff_on_ready();  // EMF mods' in-place component writes attributed by diff (G5b), before any callback runs
+    diff_on_ready();  // binds kiln.types (for Lua host layout checks) and diff attribution (G5b), before prepare/load
+    prepare_mods();  // switches, owners, and bundled vs separate EMF Lua host selection, before bounds and load
     settings_bounds_on_ready();  // the packages' widened settings bounds as their difficulty layers, before the stage (G5b)
     load_mods(table);
     settings_service_sync(true);
@@ -423,6 +423,8 @@ void write_status() {
             doc["unsupported"] = json::parse(unsupported_json());
             doc["commands"] = json::parse(commands_json());
             doc["signatures"] = json::parse(aliases_json());
+            const std::string lua_host = lua_host_status_json();
+            if (!lua_host.empty()) doc["luaHost"] = json::parse(lua_host);
         } catch (...) {
         }
     }

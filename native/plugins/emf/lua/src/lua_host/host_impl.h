@@ -104,9 +104,10 @@ struct Script {
         uint32_t item = 0;
         uint32_t left = 0;
     } hand;
-    uint64_t call_start = 0;                           // the host clock at the start of the current call (moved on
-                                                       // by the time its world-data writes took, up to 1 s)
-    uint64_t call_credit = 0;                          // how far call_start was moved on in this call
+    // The time limit of the running call (host.cpp count_hook): the time the script ran, waits left out.
+    bool running = false;                              // inside a call into the script
+    uint64_t looked_at = 0;                            // the host clock at the last look (first: the call's start)
+    uint64_t ran_ms = 0;                               // what the call has counted so far
     std::string timeout;                               // the time limit's message with file:line, while it unwinds
     std::string not_run;                               // the core did not keep it as a script mod: never runs again
     uint64_t generation = 1;                         // worlds and proxies made in an older generation are stale
@@ -232,7 +233,7 @@ struct Host::Impl {
 };
 
 Script* script_of(lua_State* L);
-// Calls the function under the arguments on the stack (protected, 250 ms limit). False: the script is paused.
+// Calls the function under the arguments on the stack (protected, with the time limit). False: the script is paused.
 bool call_lua(Script& s, int nargs);
 // lua 1.20: the players already in the world, as joined, to the functions in s.player_intro (server world, the
 // script's lock held).

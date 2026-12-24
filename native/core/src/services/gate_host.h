@@ -78,6 +78,8 @@ int32_t key_alive(uint32_t field, const KilnGateKey& key);
 // A field handle by registry and field name (0: none); lock_id: by the field's ids.lock id (renamed fields).
 uint32_t field_by_name(std::string_view registry, std::string_view field);
 uint32_t field_by_lock_id(std::string_view registry, uint32_t lock_id);
+// A field's descriptor flags (KILN_GATE_F_*; 0 when no such field is registered).
+uint32_t field_flags(uint32_t field);
 // A mod as the order (set_mod_order) knows it.
 enum class ModState { Loaded, Failed, Absent };
 ModState mod_state(std::string_view mod);

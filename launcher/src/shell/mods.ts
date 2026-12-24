@@ -348,8 +348,8 @@ export function emfDepNote(p: EmfDepProblem): { note: ModNote; why: string } {
   let text: string, why: string, hint: string | undefined;
   switch (p.state) {
     case "missing": text = t("shell.mods.emfMissing", { dep }); why = t("shell.mods.emfWhyMissing", { dep }); hint = p.withEmf ? t("shell.mods.emfWithEmf") : kilnLua; break;
-    case "off": text = t("shell.mods.emfOff", { dep }); why = t("shell.mods.emfWhyOff", { dep }); hint = t("shell.mods.emfSwitchOn"); break;
-    case "notLoading": text = t("shell.mods.emfNotLoading", { dep }); why = t("shell.mods.emfWhyNotLoading", { dep }); hint = t("shell.mods.emfNotLoadingTip"); break;
+    case "off": text = t("shell.mods.emfOff", { dep }); why = t("shell.mods.emfWhyOff", { dep }); hint = kilnLua ?? t("shell.mods.emfSwitchOn"); break;
+    case "notLoading": text = t("shell.mods.emfNotLoading", { dep }); why = t("shell.mods.emfWhyNotLoading", { dep }); hint = kilnLua ?? t("shell.mods.emfNotLoadingTip"); break;
     case "tooOld": text = t("shell.mods.emfTooOld", { dep, found }); why = t("shell.mods.emfWhyVersion", { dep, found }); hint = p.withEmf ? t("shell.mods.emfUpdateWithEmf") : kilnLua; break;
     default: text = t("shell.mods.emfTooNew", { dep, found }); why = t("shell.mods.emfWhyVersion", { dep, found }); hint = t("shell.mods.emfTooNewTip"); break;
   }

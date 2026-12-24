@@ -1163,7 +1163,7 @@ void cache_without_entry_metadata_is_rejected(const std::string& dir) {
     auto env = env_of(&first, &files, dir, &items_only); env.prepare_live = true;
     { stage::Runner runner(std::move(env)); runner.set_order(user); runner.run({}); runner.finish({}); }
     for (auto& [path, text] : files.data) if (path.starts_with("cache/")) {
-        auto cached = json::parse(text); cached["base"].erase("entryMetadata"); text = cached.dump();
+        text = R"({"format":1,"base":{"registries":{}}})";  // legacy JSON cache without entryMetadata / KBC1 header
     }
     TreeView second = world(); Files again; again.data = files.data;
     auto next = env_of(&second, &again, dir, &items_only); next.prepare_live = true;
