@@ -71,8 +71,8 @@ there the list has the ids, and a title made from the id until a mod gives one.
 
 ## Worked example
 
-A whole mod: it rewrites a note at the start, and `/notes` in the game's chat writes every note's id and title to kiln.log. Start
-with `dotnet new kiln-mod -n MyLoreMod` ([mdk](../mdk.md)) and put this in the project file:
+A whole mod: it rewrites a note at the start, and `/notes` in the game's chat writes every note's id and title to kiln.log. Make a
+project with `dotnet new kiln-mod -n MyLore` ([mdk](../mdk.md)) and add this to `MyLore.csproj`, below the group that is there:
 
 ```xml
 <PropertyGroup>
@@ -82,7 +82,7 @@ with `dotnet new kiln-mod -n MyLoreMod` ([mdk](../mdk.md)) and put this in the p
 </PropertyGroup>
 ```
 
-Run it once, type `/notes`, look the note's id up in kiln.log and put it in place of `lore_1a2b3c4d`:
+This is all of `MyLoreMod.cs`. Run it once, type `/notes`, look the note's id up in kiln.log and put it in place of `lore_1a2b3c4d`:
 
 ```csharp
 using Kiln;
