@@ -1769,7 +1769,7 @@ preview = null;
 3D scene without a size, and Kiln waited for loading work the game never waits for. The fix comes from the game's code;
 nobody has seen its picture in a running game yet. If one stays `Waiting`, send the `kiln.preview: waiting gate=...` line
 of `kiln.log`: `scene=` is its 3D scene's size, `scene_resource=` the scene it loaded, `recorder=` what the game's
-recorder did (`not_reached`, `nothing_drawn`; `drawn` while the game still loads something; `ready` with nothing left).
+recorder did (`not_reached`, `nothing_drawn`; `drawn` while the game still loads something; `ready` with nothing left). `format=` is the picture's pixel format.
 
 The static checks cover 26430625 for local previews and 27054636, 27063612, 27093864, 27234833 and 27410447
 for both preview sources. Host tests use a fake engine and GPU with the real preview code. Live rendering

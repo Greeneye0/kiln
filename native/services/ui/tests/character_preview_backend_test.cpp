@@ -2195,7 +2195,7 @@ static void glue() {
     CHECK(host_logs[2].second.find("frames=75") != std::string::npos);
     CHECK(host_logs[2].second.find("gate=none") != std::string::npos);
     CHECK(host_logs[2].second.find("backend_stage=ready") != std::string::npos);
-    CHECK(host_logs[2].second.find("scene=64x64 scene_resource=0x77 recorder=ready") != std::string::npos);
+    CHECK(host_logs[2].second.find("scene=64x64 scene_resource=0x77 recorder=ready format=37") != std::string::npos);
     CHECK(host_logs[2].second.find("camera_ok=1") != std::string::npos);
     CHECK(host_logs[2].second.find("scene_refs_ok=1") != std::string::npos);
     for (int f = 0; f != 10; ++f) { frame(a, r14, rbp); fakevk::present(); }
@@ -2240,8 +2240,8 @@ static void glue() {
         CHECK(api->info(h, &i) == KILN_OK && i.state == KILN_PREVIEW_WAITING);
         CHECK(host_logs.size() == 1 && host_logs[0].second.find("gate=render_skipped") != std::string::npos);
         CHECK(!host_logs.empty() &&
-              host_logs[0].second.find(early ? "scene=0x0 scene_resource=0x77 recorder=not_reached"
-                                             : "scene=64x64 scene_resource=0x77 recorder=nothing_drawn") != std::string::npos);
+              host_logs[0].second.find(early ? "scene=0x0 scene_resource=0x77 recorder=not_reached format=0"
+                                             : "scene=64x64 scene_resource=0x77 recorder=nothing_drawn format=0") != std::string::npos);
         game::calls.skip_render = game::calls.draws_nothing = false;
         CHECK(api->release(h) == KILN_OK);
         for (int f = 0; f != 4; ++f) { frame(a, r14, rbp); fakevk::present(); }
@@ -2258,7 +2258,7 @@ static void glue() {
     CHECK(api->info(h, &i) == KILN_OK && i.state == KILN_PREVIEW_READY && i.frame > 0);
     CHECK(kui::preview_published(h, &p) && p.width == 64);
     CHECK(host_logs.size() == 1 && host_logs[0].first == KILN_LOG_INFO &&
-          host_logs[0].second.find("scene=64x64 scene_resource=0x77 recorder=drawn") != std::string::npos);
+          host_logs[0].second.find("scene=64x64 scene_resource=0x77 recorder=drawn format=37") != std::string::npos);
     // a second preview of another size has a scene of its own: neither resizes the other's
     const unsigned sized = game::calls.scene_sized;
     KilnHandle wide = 0;
