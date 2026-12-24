@@ -260,7 +260,7 @@ void KILN_CALL write_tables(const KilnWorldTablesApi* wt, void*) {
                 *why = "no such file in the mod";
                 return false;
             }
-            return kvb::decode_png(png, kvb::kMaxMaterialTextureSide, img, why);
+            return kvb::decode_png(png, kvb::kMaxTextureFormatSide, img, why);
         };
         opt.cache = disk_cache();
         const bool has_names = wt->header.size >= offsetof(KilnWorldTablesApi, game_material_id) + sizeof(void*);

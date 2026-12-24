@@ -63,9 +63,9 @@ public sealed record SurfaceBlock : IBlock
     public SurfaceLayer? EdgeTop { get; init; }
     /// <summary>A layer the cooker mixes in by noise, to break up repeats.</summary>
     public SurfaceLayer? Noise { get; init; }
-    /// <summary>Metres the edges are rounded by, 0 to 1. Default 0.01, as most of the game's.</summary>
+    /// <summary>Metres the edges are rounded by. Default 0.01, as most of the game's (0 to 1 is the tested range; higher warns).</summary>
     public float? Bevel { get; init; }
-    /// <summary>How the edge layer blends in, 0 to 1, as the game keeps it: 1 is a hard edge (most of the game's), 0.5 a softer one.</summary>
+    /// <summary>How the edge layer blends in, as the game keeps it: 1 is a hard edge (most of the game's), 0.5 a softer one (0 to 1 is the tested range; higher warns).</summary>
     public float? EdgeCurve { get; init; }
     /// <summary>Where the noise layer starts to show and where it covers all, in noise units. Default (0.33, 0.75).</summary>
     [JsonConverter(typeof(SurfaceRangeConverter))]
@@ -84,7 +84,7 @@ public sealed record SurfaceBlock : IBlock
 }
 
 /// <summary>
-/// One layer of a surface. PNGs are in your mod's folder, a power of two on both sides, 4 to 4096. Maps can differ in size.
+/// One layer of a surface. PNGs are in your mod's folder, a power of two on both sides, 4 to 16384 (above 4096 warns). Maps can differ in size.
 /// A layer can start from a game material's layer, <see cref="Of"/>: what you write replaces that map, the rest stays the game's.
 /// In JSON a layer can also be the name of another one: <c>"top": "side"</c>; in C#, <c>Top = SurfacePart.Side</c>.
 /// </summary>
@@ -150,7 +150,7 @@ public sealed record SurfaceEmissive
     public string? Color { get; init; }
     /// <summary>Intensity. Default 1.</summary>
     public float? Strength { get; init; }
-    /// <summary>0 to 1: how much it follows the camera's exposure correction. Default 0.75.</summary>
+    /// <summary>How much it follows the camera's exposure correction. Default 0.75 (0 to 1 is the tested range; outside warns).</summary>
     public float? Exposure { get; init; }
     /// <summary>How much it lights what is around it, through the game's global illumination. Default 4.</summary>
     public float? Gi { get; init; }
@@ -162,9 +162,9 @@ public sealed record SurfaceEmissive
 /// <summary>How far the height map pushes the surface, in metres: the height's 0 to 1 times <see cref="Scale"/>, plus <see cref="Offset"/>.</summary>
 public sealed record SurfaceDisplacement
 {
-    /// <summary>0 to 2.</summary>
+    /// <summary>0 to 2 is the tested range; higher warns.</summary>
     public float? Scale { get; init; }
-    /// <summary>-2 to 2.</summary>
+    /// <summary>-2 to 2 is the tested range; outside warns.</summary>
     public float? Offset { get; init; }
 }
 

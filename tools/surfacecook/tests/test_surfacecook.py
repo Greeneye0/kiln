@@ -137,6 +137,31 @@ class Parser(unittest.TestCase):
         c = self.check({"side": {"albedo": "a.png", "tiling": 3}})
         self.assertNotEqual(a["normal"], c["normal"])
 
+    def test_values_above_known_ranges_warn_and_pass(self):
+        r = self.check({
+            "side": {
+                "albedo": "t/a.png",
+                "normal": {"map": "t/n.png", "strength": 12},
+                "emissive": {"map": "t/e.png", "strength": 2500, "exposure": 2, "gi": 2000},
+                "tiling": 128,
+                "displacement": {"scale": 5, "offset": -5},
+            },
+            "bevel": 2.5,
+            "edgeCurve": 3,
+            "noiseRange": [-8, 10],
+        })
+        self.assertTrue(r["ok"], r)
+        warns = "\n".join(r.get("warnings", []))
+        for field in ("normal.strength", "emissive.strength", "emissive.exposure", "emissive.gi",
+                      "tiling", "displacement.scale", "displacement.offset", "bevel", "edgeCurve", "noiseRange"):
+            self.assertIn(field, warns)
+        bad = self.check({"side": {"albedo": "t/a.png", "roughness": 2, "tiling": 0, "normal": {"map": "t/n.png", "strength": -1}},
+                          "bevel": -0.1, "edgeCurve": 0, "noiseRange": [1, 1]})
+        self.assertFalse(bad["ok"])
+        errs = "\n".join(bad["errors"])
+        for field in ("roughness", "tiling", "normal.strength", "bevel", "edgeCurve", "noiseRange"):
+            self.assertIn(field, errs)
+
 
 @unittest.skipUnless(HAS_GAME, "no client folder copy: set KILN_TEST_GAME")
 class WithTheGame(unittest.TestCase):

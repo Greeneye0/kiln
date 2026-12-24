@@ -353,7 +353,10 @@ constexpr uint32_t kDissolveNoiseMap = 2;     // the entry of g_renderNoiseMaps 
 constexpr uint32_t kCategoryMaterialChain = 1840640251u, kCategoryMipTail = 1185060183u;  // content.category and mipTailContent.category on all 13,207 images
 constexpr uint32_t kMaxFeedbackImages = 8;    // more is fatal in the loader: "SmallDynamicArray is out of elements"
 constexpr uint32_t kMaxMipRanges = 16;        // more is fatal in the texture system
-constexpr uint32_t kMaxMaterialTextureSide = 4096;
+constexpr uint32_t kMaxMaterialTextureSide = 4096;  // warning threshold for material & surface textures
+// Format ceiling for PNG decode / streamed textures: stb_image RGBA8 uses signed 32-bit int byte counts (16384^2 * 4 = 1 GiB <= INT_MAX),
+// 15 mip levels fit kMaxMipRanges (16), dimensions fit uint16_t, and Vulkan guarantees maxImageDimension2D <= 16384.
+constexpr uint32_t kMaxTextureFormatSide = 16384;
 constexpr float kDefaultReflectance = 0.5028854608535767f;  // 3,070 of the game's 3,403
 
 // keen::PixelFormat

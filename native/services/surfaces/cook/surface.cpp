@@ -320,6 +320,11 @@ private:
                 fail(field, md.file + ": " + (why.empty() ? "can't be read" : why));
                 return nullptr;
             }
+            if (std::max(img.w, img.h) > kvb::kMaxMaterialTextureSide) {
+                out_->warnings.push_back(job_->label + ", surface." + field + ": " + md.file + " is " + std::to_string(img.w) + "x" +
+                                         std::to_string(img.h) + " (above " + std::to_string(kvb::kMaxMaterialTextureSide) +
+                                         ": heavy on memory and cook time; using it anyway)");
+            }
         }
         switch (m) {
             case kAlbedo:
@@ -528,7 +533,7 @@ bool write_surfaces(const BlendingTable& b, const GiTable& g, const ParamsTable&
         }
         SurfaceDef def;
         bool ok = true;
-        if (job.surface) ok = parse_surface(*job.surface, job.label, &def, &out->errors, job.tweak);
+        if (job.surface) ok = parse_surface(*job.surface, job.label, &def, &out->errors, job.tweak, &out->warnings);
         else if (job.tweak) ok = false;
         Slot s;
         if (ok && (job.surface || !job.tweak)) ok = w.build(job, job.surface ? def : default_def, &s, &out->errors);
