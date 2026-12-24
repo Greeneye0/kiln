@@ -6,7 +6,7 @@ namespace DocSnippets.docs_services_creatures_2
 {
     public sealed partial class Snippet : Mod
     {
-#line 125 "docs/kiln/services/creatures.md"
+#line 127 "docs/kiln/services/creatures.md"
 void GiveSize(EntityId entity)
 {
     if (!Capabilities.Is("kiln.creatures") || !Capabilities.Is("kiln.saves")) return;
