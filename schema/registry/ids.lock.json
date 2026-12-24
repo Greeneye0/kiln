@@ -8385,7 +8385,7 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.buildOutsideBases": {
@@ -8400,7 +8400,7 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.ignoreNoBuildZones": {
@@ -8415,7 +8415,7 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.ignoreEnemies": {
@@ -8430,7 +8430,7 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.ignoreShroud": {
@@ -8445,7 +8445,7 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.ignoreBasePermissions": {
@@ -8460,7 +8460,7 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.shroudFreeze": {
@@ -8475,7 +8475,7 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.glideUnlimited": {
@@ -8490,7 +8490,7 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.glideBoost": {
@@ -8505,7 +8505,7 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.glideSteer": {
@@ -8520,7 +8520,7 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.freeCrafting": {
@@ -8535,7 +8535,7 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.keepConsumables": {
@@ -8550,7 +8550,7 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.flight": {
@@ -8565,7 +8565,7 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.noclip": {
@@ -8580,7 +8580,7 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.buildCost": {
@@ -8592,14 +8592,14 @@
           "readOnly": false,
           "joinedClient": "serverOnly",
           "min": 0,
-          "max": 100,
+          "max": 3.4028234663852886e+38,
           "holds": [
             "max",
             "min",
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.buildRefund": {
@@ -8611,14 +8611,14 @@
           "readOnly": false,
           "joinedClient": "serverOnly",
           "min": 0,
-          "max": 100,
+          "max": 3.4028234663852886e+38,
           "holds": [
             "max",
             "min",
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.digDamage": {
@@ -8630,14 +8630,14 @@
           "readOnly": false,
           "joinedClient": "serverOnly",
           "min": 0,
-          "max": 100,
+          "max": 3.4028234663852886e+38,
           "holds": [
             "max",
             "min",
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "health": {
@@ -8757,7 +8757,7 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.ignoreOccupied": {
@@ -8772,7 +8772,7 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.ignoreSurfaceAngle": {
@@ -8787,7 +8787,7 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.ignoreTerrainMaterial": {
@@ -8802,7 +8802,7 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.ignoreWater": {
@@ -8817,7 +8817,7 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         },
         "rules.noGlider": {
@@ -8832,7 +8832,7 @@
             "pin"
           ],
           "cadence": "step",
-          "save": "session",
+          "save": "world",
           "replicates": "none"
         }
       },

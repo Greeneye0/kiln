@@ -847,7 +847,7 @@ public sealed record EffectiveRules
         (FlightArmed && CharacterFlightTakeoff == CharacterFlightTakeoff.FlightKey && FlightOn ? RulesNative.FlightOn : 0) | (NoClip ? RulesNative.NoClip : 0) | (NoGlider ? RulesNative.NoGlider : 0) |
         (FlightArmed || NoClip ? PoseBits(FlightPose) : 0) |
         (MineAnyMaterial ? RulesNative.MineAny : 0),
-        (float)BuildCost, (float)BuildRefund, (float)DigDamage, (float)MinShroudTime, (float)GlideSink,
+        Single(BuildCost), Single(BuildRefund), Single(DigDamage), (float)MinShroudTime, Single(GlideSink),
         (float)(GlideBoost?.Thrust ?? 0), (float)(GlideBoost?.MaxSpeed ?? 0), (float)(GlideBoost?.Lift ?? 0),
         (float)(GlideBoost?.Coast ?? 0), (float)(GlideBoost?.Climb ?? 0), (float)(GlideSteer?.MaxClimbAngle ?? 0),
         (float)SkillCost, PlayerCompassDistance: PlayerCompassDistance, PlayerNameplateDistance: PlayerNameplateDistance,
@@ -949,6 +949,10 @@ public sealed record EffectiveRules
 internal static class RulesMath
 {
     public static EffectiveRules Combine(EntityId player, IReadOnlyList<(RuleSet? Set, PlayerRules Rules)> sets, RulesLimits limits,
+        CharacterFlightTakeoff pick = CharacterFlightTakeoff.Jump) =>
+        limits.Hold(CombineRaw(player, sets, pick));
+
+    internal static EffectiveRules CombineRaw(EntityId player, IReadOnlyList<(RuleSet? Set, PlayerRules Rules)> sets,
         CharacterFlightTakeoff pick = CharacterFlightTakeoff.Jump)
     {
         bool Switch(Func<PlayerRules, bool?> get, bool fallback = false)
@@ -1069,7 +1073,7 @@ internal static class RulesMath
             PlayerNearDistance = Distance(r => r.PlayerNearDistance),
             From = sets.Where(s => s.Set is not null).Select(s => s.Set!).ToArray(),
         };
-        return limits.Hold(e);
+        return e;
     }
 
     private static ActiveAltarPlacementRules AltarPlacement(IEnumerable<ActiveAltarPlacementRules?> requests)

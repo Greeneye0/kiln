@@ -73,6 +73,14 @@ key kind, and `reason` when it cannot be written here) and the binary key (`Kiln
 (`creatureState.health`) resolves the field alone. Hot paths keep the handle and pass binary keys. Handles are stable for the
 process while the binder is loaded.
 
+**Per-player rules (`playerState[c:...].rules.*`).** All 23 rule fields share one layered store with `Kiln.Rules`
+(`Rules.Apply`, presets, data packs) and native `kiln.rules` (`set` / `set_by`), with precedence defaults < `Rules.Apply`
+< native `set_by` < Gate, held by `rules.json` and installed native hooks. Reads and writes agree across `Gate.Read`,
+`Rules.Of(player)`, native `kiln.rules->get`, and joined clients (`kiln:rules`). Writes that `rules.json` forbids are
+refused (`gate:refused`), floats outside `minBuildCost` / `maxDigDamage` clamp (`CLAMPED`), and missing native hooks
+refuse (`gate:unmapped`). Gate layers follow the character key across relogs without leaking onto reused entity ids, and
+persistent holds save with the world (`save: "world"`) and re-arm when the character joins after a restart.
+
 A definitions field that is a raw map (`buffs[<id>].configs`, the registry's raw tier) reads whole through `read_json` (an object
 of its keys' cells) and is read-only at the Gate (`gate:read_only`): the registry edits one key at a time
 (`configs.0x<8 hex digits>`, Registries.Change or a data pack), and no Gate ref names a key yet.

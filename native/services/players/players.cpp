@@ -603,6 +603,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
                  g_scan_us_sum / 1000.0, g_scan_us_max, g_in_game, g_connected);
     }
 
+    kiln::gate_players_live::sync_rules();
     deliver(fired);
     kiln::progression::pre(step);
     kiln::gate_players_live::pre(step);

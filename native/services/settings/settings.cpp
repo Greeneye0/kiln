@@ -776,6 +776,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     } else if (ev->event == KILN_WORLD_STARTED) {
         if (ev->session > 1 && !g_closed) drop_world("a new server world started");
         g_closed = false;
+        attach_world_state();
     }
 }
 
@@ -1128,7 +1129,8 @@ KilnResult KILN_CALL part_write(void*, uint32_t id, const KilnGateBindWrite* w, 
     return KILN_OK;
 }
 
-// kiln-time.dll publishes the hub and may load after kiln-settings: tried at start and every 64th Pre until it is there.
+// kiln-time.dll publishes the hub and may load after kiln-settings: tried at start, on_ready (before CLR and step-1
+// world load restore), world start, and every 64th Pre until it is there.
 void attach_world_state() {
     if (g_ws.load()) return;
     const auto* ws = static_cast<const KilnWorldStateApi*>(
@@ -1399,6 +1401,8 @@ void init_paths() {
     MultiByteToWideChar(CP_UTF8, 0, g_config_path.data(), static_cast<int>(g_config_path.size()), g_config_wpath.data(), w);
 }
 
+void KILN_CALL on_ready(void*) { attach_world_state(); }
+
 }  // namespace
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
@@ -1409,6 +1413,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     kset::set_owner(owner);
     info->id = KilnStr{KILN_SETTINGS_SERVICE, sizeof(KILN_SETTINGS_SERVICE) - 1};
     info->version = KilnStr{"1", 1};
+    if (info->size >= offsetof(KilnPluginInfo, on_ready) + sizeof(info->on_ready)) info->on_ready = &on_ready;
     g_image = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
     const uintptr_t send = gf::settings::sendServerInfo::address();
     if (!feature("settings.live") || !send || !gf::content::typeByHash::is_resolved() || !load_layout()) {

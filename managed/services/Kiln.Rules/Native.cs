@@ -262,6 +262,153 @@ internal static unsafe class RulesNative
     }
 }
 
+/// <summary>Mirror of <c>native/services/rules/kiln_rules_internal.h</c> (<c>kiln.internal.rules</c> v1): Kiln-internal
+/// layered store shared by <see cref="RulesRuntime"/> and the Gate's <c>playerState</c> binder.</summary>
+internal static unsafe class RulesInternalNative
+{
+    public const string Service = "kiln.internal.rules";
+    public const uint Version = 1;
+
+    // ClearEntitySession flags
+    public const uint ClearAll = 0u, ClearKeepGate = 1u;
+
+    // Client prediction & NoClip restore mask
+    public const uint ClientPredict = 1u << 0, ClientFlight = 1u << 1, ClientNoClip = 1u << 2, ClientSteer = 1u << 3,
+        ClientFall = 1u << 4, ClientLevitate = 1u << 5, ClientFlightSpeeds = 1u << 6, ClientNoClipHold = 1u << 7,
+        ClientAll = 0x7Fu;
+
+    // Policy extra flags
+    public const uint PolicyAltarPlacement = 1u << 0, PolicyAltarRemoval = 1u << 1, PolicyMineAny = 1u << 2,
+        PolicyGlideSpeedExplicit = 1u << 3;
+
+    // Native-only external field bits (KilnRulesExternal.native_extra_mask)
+    public const uint ExtShroudFloor = 1u << 0, ExtGlideSink = 1u << 1, ExtGlideBoostParams = 1u << 2,
+        ExtGlideSteerLimit = 1u << 3, ExtCompass = 1u << 4, ExtNameplate = 1u << 5, ExtNear = 1u << 6,
+        ExtFallSpeed = 1u << 7, ExtAltarPlacement = 1u << 8, ExtAltarRemoval = 1u << 9, ExtDigRadius = 1u << 10,
+        ExtRakeRadius = 1u << 11, ExtOvergrowthRadius = 1u << 12, ExtDecayRadius = 1u << 13, ExtMineAny = 1u << 14,
+        ExtFlightBaseOnly = 1u << 15, ExtFlightPose = 1u << 16, ExtFlightSpeeds = 1u << 17;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Policy
+    {
+        public uint Size;
+        public uint AllowFlags;
+        public float MinBuildCost;
+        public float MaxDigDamage;
+        public float MaxGlideSpeed;
+        public float MaxGlideSteer;
+        public float MaxToolRadius;
+        public float MaxShroudFloor;
+        public uint AllowExtra;
+        public uint Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct External
+    {
+        public uint Size;
+        public uint PresentFlags;
+        public uint FlagValues;
+        public uint GateBoolMask;
+        public uint FloatMask;
+        public uint NativeExtraMask;
+        public RulesNative.Player Values;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GateLayer
+    {
+        public uint Size;
+        public uint PresentMask;
+        public uint HoldMask;
+        public uint BoolValues;
+        public uint SavedBoolBelow;
+        public float Float0, Float1, Float2;
+        public float SavedFloat0, SavedFloat1, SavedFloat2;
+        public uint OwnerHandle;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Api
+    {
+        public ServiceHeader Header;
+        public uint LayoutSize;
+        public uint Reserved;
+        public delegate* unmanaged[Cdecl]<uint, RulesNative.Player*, uint, int> SetManaged;
+        public delegate* unmanaged[Cdecl]<uint, uint, uint, int> ClearEntitySession;
+        public delegate* unmanaged[Cdecl]<Policy*, int> SetPolicy;
+        public delegate* unmanaged[Cdecl]<ulong> ExternalRevision;
+        public delegate* unmanaged[Cdecl]<uint, External*, int> GetExternal;
+        public delegate* unmanaged[Cdecl]<uint*, uint, uint*, int> ListExternalEntities;
+        public delegate* unmanaged[Cdecl]<uint, RulesNative.Player*, int> GetEffective;
+        public delegate* unmanaged[Cdecl]<uint, RulesNative.Player*, int> GetBelowGate;
+        public delegate* unmanaged[Cdecl]<uint, uint, uint, uint, double, double, uint, double*, uint*, int> SetGateField;
+        public delegate* unmanaged[Cdecl]<uint, GateLayer*, int> SetGateLayer;
+        public delegate* unmanaged[Cdecl]<uint, GateLayer*, int> GetGateLayer;
+    }
+
+    private static Api* _t;
+    private static bool _looked;
+    public static Api* T
+    {
+        get
+        {
+            if (_t != null || _looked) return _t;
+            var t = Services.Get<Api>(Service, Version);
+            _looked = true;
+            if (t != null && t->LayoutSize == (uint)sizeof(Api)) _t = t;
+            return _t;
+        }
+    }
+}
+
+/// <summary>Seam over <c>kiln.internal.rules</c> so managed tests can exercise the full one-truth pipeline without native DLLs.</summary>
+internal interface IRulesExternalBridge
+{
+    ulong ExternalRevision { get; }
+    void SetPolicy(in RulesInternalNative.Policy policy);
+    void SetManaged(uint entity, in RulesNative.Player? managed, uint clientMask);
+    void ClearEntitySession(uint entity, bool keepGate = false, uint incomingHandle = 0);
+    bool TryGetExternal(uint entity, out RulesInternalNative.External external);
+}
+
+internal sealed unsafe class NativeRulesExternalBridge : IRulesExternalBridge
+{
+    public static readonly NativeRulesExternalBridge Instance = new();
+
+    public ulong ExternalRevision => RulesInternalNative.T is var t && t != null ? t->ExternalRevision() : 0UL;
+
+    public void SetPolicy(in RulesInternalNative.Policy policy)
+    {
+        var t = RulesInternalNative.T;
+        if (t == null) return;
+        var p = policy;
+        t->SetPolicy(&p);
+    }
+
+    public void SetManaged(uint entity, in RulesNative.Player? managed, uint clientMask)
+    {
+        var t = RulesInternalNative.T;
+        if (t == null) return;
+        if (managed is { } m) t->SetManaged(entity, &m, clientMask);
+        else t->SetManaged(entity, null, clientMask);
+    }
+
+    public void ClearEntitySession(uint entity, bool keepGate = false, uint incomingHandle = 0)
+    {
+        var t = RulesInternalNative.T;
+        if (t != null) t->ClearEntitySession(entity, keepGate ? RulesInternalNative.ClearKeepGate : RulesInternalNative.ClearAll, incomingHandle);
+    }
+
+    public bool TryGetExternal(uint entity, out RulesInternalNative.External external)
+    {
+        external = new RulesInternalNative.External { Size = (uint)sizeof(RulesInternalNative.External) };
+        var t = RulesInternalNative.T;
+        if (t == null) return false;
+        fixed (RulesInternalNative.External* p = &external) return t->GetExternal(entity, p) == 0;
+    }
+}
+
 /// <summary>The part of a player's rules the native hooks apply (and a Kiln client gets).</summary>
 internal readonly record struct RulesNativePart(uint Flags, float BuildCost, float BuildRefund, float DigDamage,
     float ShroudFloor = 0f, float GlideSink = 1f, float GlideThrust = 0f, float GlideMaxSpeed = 0f, float GlideLift = 0f,

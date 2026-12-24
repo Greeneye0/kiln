@@ -520,6 +520,229 @@ int main() {
         check(whole.load(), "two raycast writers, a server writer and resets: every read is one whole sample with its source");
     }
 
+    {
+        // Unified layered rules store (kiln_rules_store::Store, kiln.internal.rules v1):
+        // Precedence Managed < Native (per-owner) < Gate (per-field), server policy, native hook checks, client mask,
+        // GlideBoost/GlideSteer default fill, hold invalidation on below change, and clean removal.
+        namespace rs = kiln_rules_store;
+        constexpr uint32_t kAllHooks = 0xFFFFFFFFu;
+        rs::Store st;
+        st.set_enforce_hooks(true);
+
+        // 1. Default policy: allowIgnoreBasePermissions and allowNoClip are off by default; all other bools allowed.
+        const uint64_t rev0 = st.external_revision();
+        double after = -1.0;
+        uint32_t status = 999;
+        KilnRulesPlayer snap{};
+        bool changed = true;
+        check(st.set_gate_field(1, KILN_RULES_FIELD_NOCLIP, true, false, 1.0, 0.0, kAllHooks, &after, &status, &snap, &changed) ==
+                      KILN_OK &&
+                  status == KILN_RULES_GATE_POLICY_DENIED && after == 0.0 && !changed && st.external_revision() == rev0,
+              "store: default policy denies Gate noclip=true without mutating layer or revision");
+        check(st.set_gate_field(1, KILN_RULES_FIELD_IGNORE_BASE_PERMISSIONS, true, false, 1.0, 0.0, kAllHooks, &after, &status,
+                                &snap, &changed) == KILN_OK &&
+                  status == KILN_RULES_GATE_POLICY_DENIED && after == 0.0 && !changed,
+              "store: default policy denies Gate ignoreBasePermissions=true");
+
+        // 2. Hook enforcement: turning on a bool whose native hook is absent refuses with HOOK_UNAVAILABLE.
+        check(st.set_gate_field(1, KILN_RULES_FIELD_FLIGHT, true, false, 1.0, 0.0, kAllHooks & ~KILN_RULES_HOOK_FLIGHT, &after,
+                                &status, &snap, &changed) == KILN_OK &&
+                  status == KILN_RULES_GATE_HOOK_UNAVAILABLE && after == 0.0 && !changed,
+              "store: missing HOOK_FLIGHT refuses Gate rules.flight=true");
+        check(st.set_gate_field(1, KILN_RULES_FIELD_FREE_CRAFTING, true, false, 1.0, 0.0, kAllHooks & ~KILN_RULES_HOOK_CRAFT,
+                                &after, &status, &snap, &changed) == KILN_OK &&
+                  status == KILN_RULES_GATE_HOOK_UNAVAILABLE && after == 0.0 && !changed,
+              "store: missing HOOK_CRAFT refuses Gate rules.freeCrafting=true");
+
+        // 3. GlideBoost & GlideSteer via Gate auto-fill GlideBoostRule.Default (15/35/0/8/15) and GlideSteerRule.Default (85°).
+        check(st.set_gate_field(1, KILN_RULES_FIELD_GLIDE_BOOST, true, false, 1.0, 0.0, kAllHooks, &after, &status, &snap,
+                                &changed) == KILN_OK &&
+                  status == KILN_RULES_GATE_OK && after == 1.0 && changed,
+              "store: Gate glideBoost=true succeeds");
+        check(st.set_gate_field(1, KILN_RULES_FIELD_GLIDE_STEER, true, false, 1.0, 0.0, kAllHooks, &after, &status, &snap,
+                                &changed) == KILN_OK &&
+                  status == KILN_RULES_GATE_OK && after == 1.0 && changed,
+              "store: Gate glideSteer=true succeeds");
+        KilnRulesPlayer eff = st.get_effective(1, kAllHooks);
+        check((eff.flags & (KILN_RULES_GLIDE_BOOST | KILN_RULES_GLIDE_STEER)) ==
+                      (KILN_RULES_GLIDE_BOOST | KILN_RULES_GLIDE_STEER) &&
+                  eff.glide_thrust == 15.0f && eff.glide_max_speed == 35.0f && eff.glide_lift == 0.0f &&
+                  eff.glide_coast == 8.0f && eff.glide_climb == 15.0f && eff.glide_steer_limit == 85.0f,
+              "store: Gate glideBoost and glideSteer populate default parameters (15/35/0/8/15, 85 deg)");
+
+        // 4. Managed + Native (two owners) + Gate precedence and independent teardown.
+        KilnRulesPlayer m = kDefault;
+        m.flags = KILN_RULES_FLY_ANYWHERE | KILN_RULES_BUILD_OUTSIDE_BASES;
+        m.build_cost = 0.5f;
+        const uint64_t rev_before_managed = st.external_revision();
+        snap = st.set_managed(1, &m, KILN_RULES_CLIENT_ALL, kAllHooks);
+        check(st.external_revision() == rev_before_managed, "store: plain set_managed does not bump external_revision");
+        eff = st.get_effective(1, kAllHooks);
+        check((eff.flags & KILN_RULES_FLY_ANYWHERE) && (eff.flags & KILN_RULES_BUILD_OUTSIDE_BASES) &&
+                  (eff.flags & KILN_RULES_GLIDE_BOOST) && eff.build_cost == 0.5f,
+              "store: managed and Gate layers compose together on different fields");
+
+        // Client prediction mask strips predicted flags from hook_snapshot while effective keeps authoritative values.
+        snap = st.set_managed(1, &m, 0u, kAllHooks);  // vanilla client: no prediction bits
+        eff = st.get_effective(1, kAllHooks);
+        check((eff.flags & KILN_RULES_GLIDE_BOOST) != 0 && (snap.flags & KILN_RULES_GLIDE_BOOST) == 0 &&
+                  (snap.flags & KILN_RULES_FLY_ANYWHERE) != 0,
+              "store: client_mask strips predicted glide flags from hook_snapshot while effective retains them");
+        snap = st.set_managed(1, &m, KILN_RULES_CLIENT_ALL, kAllHooks);
+        check((snap.flags & KILN_RULES_GLIDE_BOOST) != 0, "store: restoring KILN_RULES_CLIENT_ALL restores predicted hook_snapshot");
+
+        // Two native owners (10 and 20) layer above managed and below Gate.
+        KilnRulesPlayer n1 = kDefault, n2 = kDefault, before{}, n_after{};
+        n1.flags = KILN_RULES_IGNORE_ENEMIES;
+        n1.build_cost = 0.25f;
+        n2.flags = KILN_RULES_SHROUD_FREEZE;
+        n2.dig_damage = 5.0f;
+        st.set_native(10, 1, &n1, kAllHooks, &before, &n_after);
+        st.set_native(20, 1, &n2, kAllHooks, &before, &n_after);
+        eff = st.get_effective(1, kAllHooks);
+        check((eff.flags & (KILN_RULES_FLY_ANYWHERE | KILN_RULES_IGNORE_ENEMIES | KILN_RULES_SHROUD_FREEZE |
+                            KILN_RULES_GLIDE_BOOST)) ==
+                      (KILN_RULES_FLY_ANYWHERE | KILN_RULES_IGNORE_ENEMIES | KILN_RULES_SHROUD_FREEZE |
+                       KILN_RULES_GLIDE_BOOST) &&
+                  eff.build_cost == 0.25f && eff.dig_damage == 5.0f,
+              "store: Managed + Native(10) + Native(20) + Gate all compose cleanly");
+
+        // Gate overrides managed/native true -> false on buildOutsideBases, and overrides buildCost to 0.75.
+        st.set_gate_field(1, KILN_RULES_FIELD_BUILD_OUTSIDE_BASES, true, false, 0.0, 1.0, kAllHooks, &after, &status, &snap,
+                          &changed);
+        st.set_gate_field(1, KILN_RULES_FIELD_BUILD_COST, true, false, 0.75, 0.25, kAllHooks, &after, &status, &snap, &changed);
+        eff = st.get_effective(1, kAllHooks);
+        const KilnRulesPlayer below = st.get_below_gate(1, kAllHooks);
+        check(!(eff.flags & KILN_RULES_BUILD_OUTSIDE_BASES) && (below.flags & KILN_RULES_BUILD_OUTSIDE_BASES) &&
+                  eff.build_cost == 0.75f && below.build_cost == 0.25f,
+              "store: Gate overrides managed/native below while get_below_gate preserves them");
+
+        // External inspection reports Gate override + Native contributions + lists entity 1.
+        const KilnRulesExternal ext = st.get_external(1);
+        KilnEntity listed[4]{};
+        const uint32_t list_n = st.list_external_entities(listed, 4);
+        check(list_n == 1 && listed[0] == 1 && (ext.gate_bool_mask & KILN_RULES_BUILD_OUTSIDE_BASES) &&
+                  !(ext.flag_values & KILN_RULES_BUILD_OUTSIDE_BASES) && (ext.present_flags & KILN_RULES_IGNORE_ENEMIES) &&
+                  (ext.flag_values & KILN_RULES_IGNORE_ENEMIES) && (ext.float_mask & 1u) && ext.values.build_cost == 0.75f &&
+                  (ext.float_mask & 4u) && ext.values.dig_damage == 5.0f,
+              "store: get_external and list_external_entities expose Native + Gate layers accurately");
+
+        // Revoking native owner 10 removes only owner 10; owner 20, managed, and Gate remain.
+        const auto revoked = st.revoke_owner(10, kAllHooks);
+        eff = st.get_effective(1, kAllHooks);
+        check(revoked.size() == 1 && !(eff.flags & KILN_RULES_IGNORE_ENEMIES) && (eff.flags & KILN_RULES_SHROUD_FREEZE) &&
+                  (eff.flags & KILN_RULES_FLY_ANYWHERE) && eff.dig_damage == 5.0f &&
+                  st.get_below_gate(1, kAllHooks).build_cost == 0.5f && eff.build_cost == 0.75f,
+              "store: revoking native owner 10 removes only owner 10's layer");
+
+        // 5. from_hold invalidation when below changes (vs ONCE staying intact when below changes).
+        st.set_gate_field(1, KILN_RULES_FIELD_DIG_DAMAGE, true, true, 10.0, 5.0, kAllHooks, &after, &status, &snap, &changed);
+        check(st.get_effective(1, kAllHooks).dig_damage == 10.0f &&
+                  (st.get_gate_layer(1).hold_mask & (1u << KILN_RULES_FIELD_DIG_DAMAGE)),
+              "store: Gate from_hold write sets hold_mask and effective digDamage=10");
+        // Owner 20 goes -> below dig_damage changes 5.0 -> 1.0 -> from_hold digDamage drops, ONCE buildCost=0.75 stays!
+        st.revoke_owner(20, kAllHooks);
+        eff = st.get_effective(1, kAllHooks);
+        check(eff.dig_damage == 1.0f && !(st.get_gate_layer(1).present_mask & (1u << KILN_RULES_FIELD_DIG_DAMAGE)) &&
+                  eff.build_cost == 0.75f,
+              "store: changing below invalidates from_hold Gate entry while keeping Gate ONCE intact");
+
+        // 6. Policy clamping and live policy reload (including dropping denied Gate bools and NOCLIP_HOLD).
+        KilnRulesPolicyNative pol = rs::default_policy();
+        pol.allow_flags |= KILN_RULES_NOCLIP;
+        pol.min_build_cost = 0.4f;
+        pol.max_dig_damage = 8.0f;
+        st.set_policy(&pol, kAllHooks);
+        check(st.set_gate_field(1, KILN_RULES_FIELD_BUILD_COST, true, true, 0.1, 0.5, kAllHooks, &after, &status, &snap,
+                                &changed) == KILN_OK &&
+                  status == KILN_RULES_GATE_POLICY_CLAMPED && after == static_cast<double>(0.4f),
+              "store: buildCost below minBuildCost clamps with KILN_RULES_GATE_POLICY_CLAMPED");
+        check(st.set_gate_field(1, KILN_RULES_FIELD_DIG_DAMAGE, true, false, 50.0, 1.0, kAllHooks, &after, &status, &snap,
+                                &changed) == KILN_OK &&
+                  status == KILN_RULES_GATE_POLICY_CLAMPED && after == 8.0,
+              "store: digDamage above maxDigDamage clamps with KILN_RULES_GATE_POLICY_CLAMPED");
+        check(st.set_gate_field(1, KILN_RULES_FIELD_NOCLIP, true, false, 1.0, 0.0, kAllHooks, &after, &status, &snap,
+                                &changed) == KILN_OK &&
+                  status == KILN_RULES_GATE_OK && (st.get_effective(1, kAllHooks).flags & KILN_RULES_NOCLIP),
+              "store: policy allowing NoClip permits Gate noclip=true");
+        // Policy reloads back to allowNoClip=false -> effective NoClip turns off AND Gate layer drops the denied bool;
+        // NOCLIP_HOLD in client_mask still keeps NoClip in hook_snapshot while NoClipTrack restores the body.
+        pol.allow_flags &= ~KILN_RULES_NOCLIP;
+        const auto pol_updates = st.set_policy(&pol, kAllHooks);
+        check(!pol_updates.empty() && !(st.get_effective(1, kAllHooks).flags & KILN_RULES_NOCLIP) &&
+                  !(st.get_gate_layer(1).present_mask & (1u << KILN_RULES_FIELD_NOCLIP)),
+              "store: live policy reload disabling NoClip turns effective off and drops denied Gate true bool");
+        snap = st.set_managed(1, &m, KILN_RULES_CLIENT_ALL | KILN_RULES_CLIENT_NOCLIP_HOLD, kAllHooks);
+        check((snap.flags & KILN_RULES_NOCLIP) != 0 && !(st.get_effective(1, kAllHooks).flags & KILN_RULES_NOCLIP),
+              "store: KILN_RULES_CLIENT_NOCLIP_HOLD keeps NoClip in hook_snapshot during restoration");
+
+        // 7. clear_entity_session clears everything for entity 1 cleanly (for Leave / entity-id reuse).
+        st.clear_entity_session(1);
+        check(!st.has_entity(1) && rs::is_default(st.get_effective(1, kAllHooks)) && st.list_external_entities(listed, 4) == 0,
+              "store: clear_entity_session wipes entity completely for clean entity-id reuse");
+
+        // 8. set_gate_layer strips bools currently denied by policy so re-enabling policy later never resurrects them.
+        pol.allow_flags &= ~KILN_RULES_NOCLIP;
+        st.set_policy(&pol, kAllHooks);
+        KilnRulesGateLayer gl{sizeof(KilnRulesGateLayer), (1u << KILN_RULES_FIELD_NOCLIP) | (1u << KILN_RULES_FIELD_FLY_ANYWHERE),
+                              0u, (1u << KILN_RULES_FIELD_NOCLIP) | (1u << KILN_RULES_FIELD_FLY_ANYWHERE), 0u,
+                              {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, 202u};
+        st.set_gate_layer(2, &gl, kAllHooks);
+        pol.allow_flags |= KILN_RULES_NOCLIP;
+        st.set_policy(&pol, kAllHooks);
+        check((st.get_effective(2, kAllHooks).flags & KILN_RULES_NOCLIP) == 0 &&
+                  (st.get_effective(2, kAllHooks).flags & KILN_RULES_FLY_ANYWHERE) != 0 &&
+                  (st.get_gate_layer(2).present_mask & (1u << KILN_RULES_FIELD_NOCLIP)) == 0,
+              "store: set_gate_layer strips policy-denied true bools so later policy re-enable never resurrects them");
+
+        // 9. KILN_RULES_CLEAR_KEEP_GATE keeps projected Gate layer ONLY when incoming_handle matches owner_handle;
+        //    stale/mismatched/untagged Gate layers are wiped so a departing player's rules never leak to a newcomer.
+        KilnRulesPlayer m9 = kiln_rules_store::kDefault;
+        m9.flags = KILN_RULES_IGNORE_ENEMIES;
+        st.set_managed(2, &m9, KILN_RULES_CLIENT_ALL, kAllHooks);
+        KilnRulesPlayer n9 = kiln_rules_store::kDefault;
+        n9.flags = KILN_RULES_SHROUD_FREEZE;
+        st.set_native(55, 2, &n9, kAllHooks, nullptr, nullptr);
+        st.clear_entity_session(2, KILN_RULES_CLEAR_KEEP_GATE, kAllHooks, 202u);
+        KilnRulesPlayer eff9{};
+        check(st.try_get_effective(2, kAllHooks, &eff9) && (eff9.flags & KILN_RULES_FLY_ANYWHERE) != 0 &&
+                  (eff9.flags & (KILN_RULES_IGNORE_ENEMIES | KILN_RULES_SHROUD_FREEZE)) == 0,
+              "store: KILN_RULES_CLEAR_KEEP_GATE preserves Gate layer when incoming_handle matches owner_handle");
+        // Mismatched incoming_handle (303 != 202) wipes player A's Gate layer so player B never inherits it.
+        st.clear_entity_session(2, KILN_RULES_CLEAR_KEEP_GATE, kAllHooks, 303u);
+        check(!st.try_get_effective(2, kAllHooks, &eff9),
+              "store: KILN_RULES_CLEAR_KEEP_GATE wipes mismatched owner_handle Gate layer on entity replacement");
+        // Untagged Gate layer (owner_handle == 0) is also wiped on KEEP_GATE.
+        gl.owner_handle = 0u;
+        st.set_gate_layer(2, &gl, kAllHooks);
+        st.clear_entity_session(2, KILN_RULES_CLEAR_KEEP_GATE, kAllHooks, 303u);
+        check(!st.try_get_effective(2, kAllHooks, &eff9),
+              "store: KILN_RULES_CLEAR_KEEP_GATE wipes untagged (owner_handle == 0) Gate layer");
+        st.clear_entity_session(2, KILN_RULES_CLEAR_ALL, kAllHooks);
+        check(!st.try_get_effective(2, kAllHooks, &eff9), "store: empty try_get_effective returns false without map hit");
+    }
+    {  // Review-2 item 6: extreme buildCost/buildRefund counts stay signed-positive and digDamage never overflows to +Inf.
+        bool clamped = false;
+        const uint32_t c_max = kiln::rules::scale_material_count(64u, std::numeric_limits<float>::max(), &clamped);
+        check(clamped && c_max == kiln::rules::kMaxMaterialCount && static_cast<int32_t>(c_max) > 0,
+              "scale_material_count clamps FLT_MAX multiplier to signed-positive cap");
+        const uint32_t c_bil = kiln::rules::scale_material_count(4u, 1.0e9f, &clamped);
+        check(clamped && c_bil == kiln::rules::kMaxMaterialCount && static_cast<int32_t>(c_bil) > 0,
+              "scale_material_count clamps 4e9 below INT32_MAX so signed conversion never turns negative");
+        check(kiln::rules::scale_material_count(64u, 0.5f, &clamped) == 32u && !clamped,
+              "scale_material_count preserves normal buildCost scaling");
+        check(kiln::rules::scale_material_count(64u, 0.0f, &clamped) == 0u && !clamped &&
+                  kiln::rules::scale_material_count(64u, std::numeric_limits<float>::quiet_NaN(), &clamped) == 0u,
+              "scale_material_count turns zero or NaN multiplier into 0");
+
+        const float d_max = kiln::rules::scale_terrain_damage(60.0f, std::numeric_limits<float>::max(), &clamped);
+        check(clamped && std::isfinite(d_max) && d_max == kiln::rules::kMaxTerrainDamage,
+              "scale_terrain_damage clamps 60 * FLT_MAX to finite cap instead of +Inf");
+        check(kiln::rules::scale_terrain_damage(60.0f, 1000.0f, &clamped) == 60000.0f && !clamped &&
+                  kiln::rules::scale_terrain_damage(60.0f, 0.0f, &clamped) == 0.0f && !clamped,
+              "scale_terrain_damage preserves normal and zero multipliers");
+    }
+
     std::printf("rules guards: %d failure(s)\n", failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

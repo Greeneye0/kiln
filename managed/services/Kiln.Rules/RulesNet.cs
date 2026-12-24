@@ -548,6 +548,7 @@ internal static class RulesStartup
         {
             RulesNet.Start();
             RulesSkillCost.Start();
+            RulesRuntime.StartExternalWatch();
         }
         catch (Exception e)
         {
