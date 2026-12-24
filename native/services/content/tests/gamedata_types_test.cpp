@@ -319,8 +319,23 @@ void run_tests() {
     check(t_late_arr->inner() == t_late_target, "TType::inner succeeds once readable");
     check(t_late_td->resolved() == t_late_target, "TType::resolved succeeds once readable");
 
-    // 4. Concurrent multi-thread TSan stress: concurrent first-load discovery + late registration + hot reads.
-    constexpr size_t kStressTypes = 200;
+    // 3b. Struct whose own_fields table is transiently unreadable must not poison g_by_rec/g_by_hash:
+    // once readable, the next call must load all fields cleanly and publish lock-free.
+    const uintptr_t r_trans_struct =
+        refl.make_type("keen::TransientFieldStruct", K_STRUCT, 8, 0, {{"a", r_u32, 0}, {"b", r_f32, 4}});
+    uintptr_t trans_fields_ptr = 0;
+    std::memcpy(&trans_fields_ptr, reinterpret_cast<const uint8_t*>(r_trans_struct) + E.type_fields, sizeof(trans_fields_ptr));
+    g_fail_rec.store(trans_fields_ptr, std::memory_order_release);
+    check(type_at(r_trans_struct) == nullptr, "struct with unreadable own_fields returns nullptr");
+    check(type_named("keen::TransientFieldStruct") == nullptr, "struct with unreadable own_fields not poisoned in hash map");
+    g_fail_rec.store(0, std::memory_order_release);
+    const TType* t_trans = type_named("keen::TransientFieldStruct");
+    check(t_trans && t_trans->fields.size() == 2 && t_trans->field("b")->type() == type_at(r_f32),
+          "struct recovers cleanly once own_fields becomes readable");
+
+    // 4. Concurrent multi-thread TSan stress: two-thread same-type barrier race + table growth past initial slots
+    //    + concurrent first-load discovery + late registration + hot reads.
+    constexpr size_t kStressTypes = 600;
     std::vector<uintptr_t> stress_recs;
     std::vector<uint32_t> stress_hashes;
     std::vector<uintptr_t> stress_arrs;
@@ -342,6 +357,44 @@ void run_tests() {
         stress_tds.push_back(refl.make_type("keen::Alias_" + std::to_string(i), K_TYPEDEF, 16, rec));
     }
 
+    // Explicit same-type race: 8 threads hit the exact same never-loaded types simultaneously on a barrier.
+    {
+        constexpr size_t kRaceTypes = 64;
+        std::vector<uintptr_t> race_recs;
+        std::vector<uint32_t> race_hashes;
+        race_recs.reserve(kRaceTypes);
+        race_hashes.reserve(kRaceTypes);
+        for (size_t i = 0; i < kRaceTypes; ++i) {
+            const std::string qn = "keen::SameTypeRace_" + std::to_string(i);
+            race_recs.push_back(refl.make_type(qn, K_STRUCT, 8, 0, {{"x", r_u32, 0}, {"y", r_f32, 4}}));
+            race_hashes.push_back(fnv1a(qn));
+        }
+        std::atomic<int> arrived{0};
+        std::atomic<bool> go{false};
+        std::atomic<bool> mismatch{false};
+        std::vector<std::vector<const TType*>> seen(8, std::vector<const TType*>(kRaceTypes, nullptr));
+        std::vector<std::thread> racers;
+        for (int tid = 0; tid < 8; ++tid) {
+            racers.emplace_back([&, tid] {
+                arrived.fetch_add(1, std::memory_order_acq_rel);
+                while (!go.load(std::memory_order_acquire)) std::this_thread::yield();
+                for (size_t i = 0; i < kRaceTypes; ++i) {
+                    const TType* t = (tid & 1) ? type_hash(race_hashes[i]) : type_at(race_recs[i]);
+                    if (!t || t->fields.size() != 2 || t->fields[0].type() != t_u32)
+                        mismatch.store(true, std::memory_order_relaxed);
+                    seen[static_cast<size_t>(tid)][i] = t;
+                }
+            });
+        }
+        while (arrived.load(std::memory_order_acquire) < 8) std::this_thread::yield();
+        go.store(true, std::memory_order_release);
+        for (auto& th : racers) th.join();
+        check(!mismatch.load(std::memory_order_acquire), "8-thread same-type race loaded every field cleanly");
+        for (size_t i = 0; i < kRaceTypes; ++i)
+            for (int tid = 1; tid < 8; ++tid)
+                check(seen[static_cast<size_t>(tid)][i] == seen[0][i], "all threads saw identical TType* for same type");
+    }
+
     std::atomic<bool> start_go{false};
     std::atomic<bool> late_published{false};
     std::atomic<bool> any_err{false};
@@ -360,7 +413,7 @@ void run_tests() {
     for (int tid = 0; tid < kThreads; ++tid) {
         workers.emplace_back([&, tid] {
             while (!start_go.load(std::memory_order_acquire)) std::this_thread::yield();
-            for (int round = 0; round < 30; ++round) {
+            for (int round = 0; round < 12; ++round) {
                 for (size_t k = 0; k < kStressTypes; ++k) {
                     const size_t i = (k + static_cast<size_t>(tid * 17 + round * 13)) % kStressTypes;
                     const TType* t = type_hash(stress_hashes[i]);
@@ -393,6 +446,49 @@ void run_tests() {
     for (auto& w : workers) w.join();
 
     check(!any_err.load(std::memory_order_acquire), "concurrent TSan stress completed with zero errors");
+
+    // 5. After heavy growth (1,800+ types in the tables), lock-free lookups MUST STILL bypass g_mu!
+    const uintptr_t r_slow2 = refl.make_type("keen::SlowAfterGrowth", K_U32, 4);
+    {
+        std::lock_guard lk(g_gate_mu);
+        g_gate_entered = false;
+        g_gate_release = false;
+    }
+    g_gate_rec.store(r_slow2, std::memory_order_release);
+    std::thread loader2([&] { (void)type_at(r_slow2); });
+    {
+        std::unique_lock lk(g_gate_mu);
+        check(g_gate_cv.wait_for(lk, std::chrono::seconds(2), [] { return g_gate_entered; }), "loader2 holds g_mu");
+    }
+    std::atomic<bool> grown_ok{false};
+    std::mutex gmu;
+    std::condition_variable gcv;
+    bool gdone = false;
+    std::thread probe2([&] {
+        bool ok = true;
+        for (size_t i = 0; i < kStressTypes; i += 19) {
+            if (type_at(stress_recs[i]) != type_hash(stress_hashes[i])) ok = false;
+        }
+        grown_ok.store(ok, std::memory_order_release);
+        std::lock_guard lk(gmu);
+        gdone = true;
+        gcv.notify_all();
+    });
+    bool finished_grown = false;
+    {
+        std::unique_lock lk(gmu);
+        finished_grown = gcv.wait_for(lk, std::chrono::milliseconds(400), [&] { return gdone; });
+    }
+    {
+        std::lock_guard lk(g_gate_mu);
+        g_gate_release = true;
+        g_gate_cv.notify_all();
+    }
+    g_gate_rec.store(0, std::memory_order_release);
+    loader2.join();
+    probe2.join();
+    check(finished_grown && grown_ok.load(std::memory_order_acquire),
+          "lock-free lookups stay lock-free after multiple table growths");
 
     std::printf("gamedata-types-test: %d checks passed\n", g_checks);
 }

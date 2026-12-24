@@ -79,6 +79,7 @@ struct TType;
 // Copyable/movable atomic pointer slot so TField/TType stay copyable and aggregate-initializable
 // while caching resolved TType* lock-free beside each record.
 struct CachedType {
+    static_assert(std::atomic<const TType*>::is_always_lock_free, "CachedType pointer must be lock-free");
     std::atomic<const TType*> ptr{nullptr};
     CachedType() = default;
     CachedType(const CachedType&) noexcept : ptr(nullptr) {}

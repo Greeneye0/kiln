@@ -17,15 +17,33 @@ std::unordered_map<uintptr_t, std::unique_ptr<TType>> g_by_rec;
 std::unordered_map<uint32_t, const TType*> g_by_hash;
 
 // Lock-free open-addressed lookup tables for published, immutable TType* records.
-// Writers only insert while holding g_mu, AFTER the TType is completely populated (release store);
-// readers probe with acquire loads and fall back to g_mu on misses or table saturation.
-constexpr size_t kFastSlots = 1u << 15;  // 32,768 slots (game has ~11.2k reflection types)
-constexpr size_t kFastMask = kFastSlots - 1;
-constexpr size_t kFastMax = (kFastSlots * 3) / 4;
-std::atomic<const TType*> g_hash_fast[kFastSlots]{};
-size_t g_hash_fast_count = 0;  // guarded by g_mu
-std::atomic<const TType*> g_rec_fast[kFastSlots]{};
-size_t g_rec_fast_count = 0;   // guarded by g_mu
+// Writers only insert or resize while holding g_mu, AFTER the TType is completely populated:
+//   - in-place insert uses release store on the slot; readers use acquire load;
+//   - growth at 75% load factor allocates a 2x table, copies existing pointers into it privately,
+//     and publishes the new table pointer via release store; old tables stay live forever (same
+//     process-static lifetime as g_by_rec) so concurrent readers probing an older table never UAF.
+#ifndef KC_GD_INITIAL_FAST_SLOTS
+#define KC_GD_INITIAL_FAST_SLOTS (1u << 15)  // 32,768 slots (game has ~11.2k reflection types)
+#endif
+
+struct FastTable {
+    size_t slots = 0;
+    size_t mask = 0;
+    std::unique_ptr<std::atomic<const TType*>[]> data;
+    explicit FastTable(size_t n) : slots(n), mask(n - 1), data(std::make_unique<std::atomic<const TType*>[]>(n)) {
+        for (size_t i = 0; i < n; ++i) data[i].store(nullptr, std::memory_order_relaxed);
+    }
+};
+static_assert(std::atomic<const FastTable*>::is_always_lock_free, "FastTable pointer must be lock-free");
+static_assert(std::atomic<const TType*>::is_always_lock_free, "TType pointer must be lock-free");
+
+std::atomic<const FastTable*> g_hash_table{nullptr};
+std::vector<std::unique_ptr<FastTable>> g_hash_tables;  // guarded by g_mu
+size_t g_hash_fast_count = 0;                           // guarded by g_mu
+
+std::atomic<const FastTable*> g_rec_table{nullptr};
+std::vector<std::unique_ptr<FastTable>> g_rec_tables;   // guarded by g_mu
+size_t g_rec_fast_count = 0;                            // guarded by g_mu
 
 uint32_t mix32(uint32_t x) {
     x ^= x >> 16;
@@ -47,55 +65,101 @@ size_t mix_ptr(uintptr_t p) {
 }
 
 const TType* hash_fast_find(uint32_t hash) {
-    size_t idx = mix32(hash) & kFastMask;
-    for (size_t step = 0; step < kFastSlots; ++step) {
-        const TType* t = g_hash_fast[idx].load(std::memory_order_acquire);
+    const FastTable* tbl = g_hash_table.load(std::memory_order_acquire);
+    if (!tbl) return nullptr;
+    size_t idx = mix32(hash) & tbl->mask;
+    for (size_t step = 0; step < tbl->slots; ++step) {
+        const TType* t = tbl->data[idx].load(std::memory_order_acquire);
         if (!t) return nullptr;
         if (t->hash == hash) return t;
-        idx = (idx + 1) & kFastMask;
+        idx = (idx + 1) & tbl->mask;
     }
     return nullptr;
 }
 
 void hash_fast_insert(const TType* raw) {
-    if (!raw || g_hash_fast_count >= kFastMax) return;
-    size_t idx = mix32(raw->hash) & kFastMask;
-    for (size_t step = 0; step < kFastSlots; ++step) {
-        const TType* cur = g_hash_fast[idx].load(std::memory_order_relaxed);
-        if (!cur) {
-            g_hash_fast[idx].store(raw, std::memory_order_release);
-            ++g_hash_fast_count;
-            return;
+    if (!raw) return;
+    auto put_into = [](FastTable& tbl, const TType* item, size_t* count, std::memory_order order) {
+        size_t idx = mix32(item->hash) & tbl.mask;
+        for (size_t step = 0; step < tbl.slots; ++step) {
+            const TType* cur = tbl.data[idx].load(std::memory_order_relaxed);
+            if (!cur) {
+                tbl.data[idx].store(item, order);
+                ++(*count);
+                return;
+            }
+            if (cur->hash == item->hash) return;
+            idx = (idx + 1) & tbl.mask;
         }
-        if (cur->hash == raw->hash) return;
-        idx = (idx + 1) & kFastMask;
+    };
+    FastTable* cur = g_hash_tables.empty() ? nullptr : g_hash_tables.back().get();
+    if (!cur || g_hash_fast_count >= (cur->slots * 3) / 4) {
+        const size_t next_slots = cur ? cur->slots * 2 : static_cast<size_t>(KC_GD_INITIAL_FAST_SLOTS);
+        auto next = std::make_unique<FastTable>(next_slots);
+        size_t new_count = 0;
+        if (cur) {
+            for (size_t i = 0; i < cur->slots; ++i) {
+                if (const TType* existing = cur->data[i].load(std::memory_order_relaxed))
+                    put_into(*next, existing, &new_count, std::memory_order_relaxed);
+            }
+        }
+        put_into(*next, raw, &new_count, std::memory_order_relaxed);
+        const FastTable* pub = next.get();
+        g_hash_tables.push_back(std::move(next));
+        g_hash_fast_count = new_count;
+        g_hash_table.store(pub, std::memory_order_release);
+        return;
     }
+    put_into(*cur, raw, &g_hash_fast_count, std::memory_order_release);
 }
 
 const TType* rec_fast_find(uintptr_t rec) {
-    size_t idx = mix_ptr(rec) & kFastMask;
-    for (size_t step = 0; step < kFastSlots; ++step) {
-        const TType* t = g_rec_fast[idx].load(std::memory_order_acquire);
+    const FastTable* tbl = g_rec_table.load(std::memory_order_acquire);
+    if (!tbl) return nullptr;
+    size_t idx = mix_ptr(rec) & tbl->mask;
+    for (size_t step = 0; step < tbl->slots; ++step) {
+        const TType* t = tbl->data[idx].load(std::memory_order_acquire);
         if (!t) return nullptr;
         if (t->rec == rec) return t;
-        idx = (idx + 1) & kFastMask;
+        idx = (idx + 1) & tbl->mask;
     }
     return nullptr;
 }
 
 void rec_fast_insert(const TType* raw) {
-    if (!raw || g_rec_fast_count >= kFastMax) return;
-    size_t idx = mix_ptr(raw->rec) & kFastMask;
-    for (size_t step = 0; step < kFastSlots; ++step) {
-        const TType* cur = g_rec_fast[idx].load(std::memory_order_relaxed);
-        if (!cur) {
-            g_rec_fast[idx].store(raw, std::memory_order_release);
-            ++g_rec_fast_count;
-            return;
+    if (!raw) return;
+    auto put_into = [](FastTable& tbl, const TType* item, size_t* count, std::memory_order order) {
+        size_t idx = mix_ptr(item->rec) & tbl.mask;
+        for (size_t step = 0; step < tbl.slots; ++step) {
+            const TType* cur = tbl.data[idx].load(std::memory_order_relaxed);
+            if (!cur) {
+                tbl.data[idx].store(item, order);
+                ++(*count);
+                return;
+            }
+            if (cur->rec == item->rec) return;
+            idx = (idx + 1) & tbl.mask;
         }
-        if (cur->rec == raw->rec) return;
-        idx = (idx + 1) & kFastMask;
+    };
+    FastTable* cur = g_rec_tables.empty() ? nullptr : g_rec_tables.back().get();
+    if (!cur || g_rec_fast_count >= (cur->slots * 3) / 4) {
+        const size_t next_slots = cur ? cur->slots * 2 : static_cast<size_t>(KC_GD_INITIAL_FAST_SLOTS);
+        auto next = std::make_unique<FastTable>(next_slots);
+        size_t new_count = 0;
+        if (cur) {
+            for (size_t i = 0; i < cur->slots; ++i) {
+                if (const TType* existing = cur->data[i].load(std::memory_order_relaxed))
+                    put_into(*next, existing, &new_count, std::memory_order_relaxed);
+            }
+        }
+        put_into(*next, raw, &new_count, std::memory_order_relaxed);
+        const FastTable* pub = next.get();
+        g_rec_tables.push_back(std::move(next));
+        g_rec_fast_count = new_count;
+        g_rec_table.store(pub, std::memory_order_release);
+        return;
     }
+    put_into(*cur, raw, &g_rec_fast_count, std::memory_order_release);
 }
 
 std::string brief_of(const std::string& q) {
@@ -177,12 +241,16 @@ TType* load(uintptr_t rec) {
             chain.push_back(b);
             b = bi;
         }
+        auto rollback = [&]() {
+            if (auto hit = g_by_hash.find(raw->hash); hit != g_by_hash.end() && hit->second == raw) g_by_hash.erase(hit);
+            g_by_rec.erase(rec);
+            return static_cast<TType*>(nullptr);
+        };
         for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
             uint32_t bc = 0;
-            rdv(*it + E.type_count, bc);
-            own_fields(*it, bc, &raw->fields);
+            if (!rdv(*it + E.type_count, bc) || !own_fields(*it, bc, &raw->fields)) return rollback();
         }
-        own_fields(rec, raw->count, &raw->fields);
+        if (!own_fields(rec, raw->count, &raw->fields)) return rollback();
     }
     // Publish to lock-free lookup tables only after raw is fully initialized and immutable.
     rec_fast_insert(raw);

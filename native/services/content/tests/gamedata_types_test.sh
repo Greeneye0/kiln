@@ -19,3 +19,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-missing-field-init
     -I"$here/host" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
     "$here/gamedata_types_test.cpp" -Wl,--gc-sections -pthread -o "$out/gamedata-types-tsan"
 TSAN_OPTIONS="halt_on_error=1 exitcode=66" "$out/gamedata-types-tsan"
+echo "== gamedata-types-tsan-growth (host, ThreadSanitizer, initial 32 slots -> live growth)"
+g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -D__fastcall= \
+    -DKC_GD_INITIAL_FAST_SLOTS=32 -ffunction-sections -fdata-sections -fsanitize=thread \
+    -I"$here/host" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
+    "$here/gamedata_types_test.cpp" -Wl,--gc-sections -pthread -o "$out/gamedata-types-tsan-growth"
+TSAN_OPTIONS="halt_on_error=1 exitcode=66" "$out/gamedata-types-tsan-growth"
