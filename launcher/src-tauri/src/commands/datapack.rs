@@ -44,7 +44,7 @@ pub async fn datapack_add(app: AppHandle, game_id: String, link: String, target:
         move || Ok((game(&id)?, Datapack::from_link(&link)?))
     }).await?;
     let handle = app.clone();
-    let title = format!("Add {}", pack.preview.name);
+    let title = format!("Adding {}", pack.preview.name);
     Ok(spawn_task(&app, "datapack_add", title, move |progress| {
         let report = pack.add(&dirs()?, &install, &target, progress)?;
         if report.applied {

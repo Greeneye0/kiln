@@ -5,7 +5,9 @@
 #include <cctype>
 #include <cfloat>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <set>
 
 #include "../shaders/kiln_vfx_params.h"
@@ -17,6 +19,8 @@ namespace {
 constexpr float kPi = 3.14159265358979f;
 constexpr int kN = KS_CURVE_SAMPLES;
 constexpr float kHuge = 1.0e6f;
+constexpr uint32_t kMostBurst = 1048576;  // kBurst in kiln_emitter.hlsl
+constexpr const char* kUntried = ", the range known to work: it is used as written, and may look wrong or not show";
 
 ojson::const_iterator find(const ojson& o, const char* k) { return o.find(k); }
 
@@ -37,7 +41,7 @@ public:
             return false;
         }
         const double x = v.get<double>();
-        if (!std::isfinite(x) || std::abs(x) > 1.0e30) {
+        if (!std::isfinite(x) || !std::isfinite(static_cast<float>(x))) {
             err(path, "not a usable number");
             return false;
         }
@@ -112,6 +116,25 @@ public:
         for (int i = 0; i < 3; ++i) out[i] = tmp[i];
         return true;
     }
+    bool warn_number(const ojson& v, const std::string& path, float hard_lo, float warn_lo, float warn_hi, float* out) {
+        if (!v.is_number()) {
+            err(path, "expected a number, got " + v.dump());
+            return false;
+        }
+        const double x = v.get<double>();
+        if (!std::isfinite(x) || !std::isfinite(static_cast<float>(x))) {
+            err(path, "not a usable number");
+            return false;
+        }
+        const float f = static_cast<float>(x);
+        if (f < hard_lo) {
+            err(path, v.dump() + " is less than " + show(hard_lo));
+            return false;
+        }
+        if (f < warn_lo || f > warn_hi) warn(path, v.dump() + " is outside " + show(warn_lo) + ".." + show(warn_hi) + kUntried);
+        *out = f;
+        return true;
+    }
     bool integer(const ojson& v, const std::string& path, int64_t lo, int64_t hi, uint32_t* out) {
         if (!v.is_number_integer()) {
             err(path, "expected a whole number, got " + v.dump());
@@ -125,6 +148,22 @@ public:
         *out = static_cast<uint32_t>(x);
         return true;
     }
+    bool warn_integer(const ojson& v, const std::string& path, int64_t hard_lo, int64_t hard_hi, int64_t warn_lo, int64_t warn_hi, uint32_t* out) {
+        if (!v.is_number_integer()) {
+            err(path, "expected a whole number, got " + v.dump());
+            return false;
+        }
+        const int64_t x = v.get<int64_t>();
+        if (x < hard_lo || x > hard_hi) {
+            err(path, v.dump() + " is outside " + std::to_string(hard_lo) + ".." + std::to_string(hard_hi));
+            return false;
+        }
+        if (x < warn_lo || x > warn_hi) {
+            warn(path, v.dump() + " is outside " + std::to_string(warn_lo) + ".." + std::to_string(warn_hi) + kUntried);
+        }
+        *out = static_cast<uint32_t>(x);
+        return true;
+    }
     bool boolean(const ojson& v, const std::string& path, bool* out) {
         if (!v.is_boolean()) {
             err(path, "expected true or false, got " + v.dump());
@@ -134,10 +173,10 @@ public:
         return true;
     }
     // A number, or [min, max].
-    bool range(const ojson& v, const std::string& path, float lo, float hi, Rangef* out) {
+    bool warn_range(const ojson& v, const std::string& path, float hard_lo, float warn_lo, float warn_hi, Rangef* out) {
         if (v.is_number()) {
             float x;
-            if (!number(v, path, lo, hi, &x)) return false;
+            if (!warn_number(v, path, hard_lo, warn_lo, warn_hi, &x)) return false;
             out->min = out->max = x;
             return true;
         }
@@ -146,7 +185,9 @@ public:
             return false;
         }
         Rangef r;
-        if (!number(v[0], path + "[0]", lo, hi, &r.min) || !number(v[1], path + "[1]", lo, hi, &r.max)) return false;
+        if (!warn_number(v[0], path + "[0]", hard_lo, warn_lo, warn_hi, &r.min) ||
+            !warn_number(v[1], path + "[1]", hard_lo, warn_lo, warn_hi, &r.max))
+            return false;
         if (r.min > r.max) {
             err(path, "min is above max");
             return false;
@@ -305,13 +346,13 @@ public:
         }
         return true;
     }
-    bool vec3(const ojson& v, const std::string& path, float lo, float hi, float out[3]) {
+    bool warn_vec3(const ojson& v, const std::string& path, float hard_lo, float warn_lo, float warn_hi, float out[3]) {
         if (!v.is_array() || v.size() != 3) {
             err(path, "expected [x, y, z], got " + v.dump());
             return false;
         }
         for (int i = 0; i < 3; ++i)
-            if (!number(v[i], path + "[" + std::to_string(i) + "]", lo, hi, &out[i])) return false;
+            if (!warn_number(v[i], path + "[" + std::to_string(i) + "]", hard_lo, warn_lo, warn_hi, &out[i])) return false;
         return true;
     }
     void unknown(const ojson& o, const std::string& path, const std::set<std::string>& known) {
@@ -441,16 +482,16 @@ void parse_shape(P& p, const ojson& v, const std::string& path, ParticleDef* d) 
     float r = 0;
     if (kind == "box") {
         float size[3];
-        if (!p.vec3(v[kind], at, 0.f, kHuge, size)) return;
+        if (!p.warn_vec3(v[kind], at, 0.f, 0.f, kHuge, size)) return;
         d->shape = KS_SHAPE_BOX;
         for (int i = 0; i < 3; ++i) d->shape_size[i] = size[i] * 0.5f;
     } else if (kind == "sphere" || kind == "shell" || kind == "hemisphere" || kind == "disc" || kind == "ring") {
-        if (!p.number(v[kind], at, 0.f, kHuge, &r)) return;
+        if (!p.warn_number(v[kind], at, 0.f, 0.f, kHuge, &r)) return;
         d->shape = kind == "disc" || kind == "ring" ? KS_SHAPE_DISC : kind == "hemisphere" ? KS_SHAPE_HEMISPHERE : KS_SHAPE_SPHERE;
         d->shape_size[0] = r;
         d->shape_size[1] = kind == "shell" || kind == "ring" ? r : 0.f;
     } else if (kind == "line") {
-        if (!p.number(v[kind], at, 0.f, kHuge, &r)) return;
+        if (!p.warn_number(v[kind], at, 0.f, 0.f, kHuge, &r)) return;
         d->shape = KS_SHAPE_LINE;
         d->shape_size[0] = r;
     } else {
@@ -460,7 +501,7 @@ void parse_shape(P& p, const ojson& v, const std::string& path, ParticleDef* d) 
     if (v.contains("inner")) {
         float inner = 0;
         if (kind != "sphere" && kind != "hemisphere" && kind != "disc") p.err(path + ".inner", "only a sphere, hemisphere or disc has an inner radius");
-        else if (p.number(v["inner"], path + ".inner", 0.f, kHuge, &inner)) {
+        else if (p.warn_number(v["inner"], path + ".inner", 0.f, 0.f, kHuge, &inner)) {
             if (inner > r) p.err(path + ".inner", "is larger than the radius");
             else d->shape_size[1] = inner;
         }
@@ -479,7 +520,8 @@ void parse_shader(P& p, const ojson& v, const std::string& path, ParticleDef* d)
         if ((it = v.find("constants")) != v.end()) {
             if (!it->is_array() || it->size() > KS_USER_COUNT) p.err(path + ".constants", "expected up to " + std::to_string(KS_USER_COUNT) + " numbers");
             else
-                for (size_t i = 0; i < it->size(); ++i) p.number((*it)[i], path + ".constants[" + std::to_string(i) + "]", -kHuge, kHuge, &d->user[i]);
+                for (size_t i = 0; i < it->size(); ++i)
+                    p.warn_number((*it)[i], path + ".constants[" + std::to_string(i) + "]", -std::numeric_limits<float>::infinity(), -kHuge, kHuge, &d->user[i]);
         }
     } else {
         p.err(path, "expected the path of a compiled .spv in your mod, or {\"file\", \"constants\"}, got " + v.dump());
@@ -536,7 +578,7 @@ void parse_model(P& p, const ojson& v, const std::string& path, ParticleDef* d) 
     }
     auto axis = [&](const ojson& j, const std::string& where, float out[3]) {
         float a[3] = {0, 0, 0};
-        if (!p.vec3(j, where, -kHuge, kHuge, a)) return;
+        if (!p.warn_vec3(j, where, -std::numeric_limits<float>::infinity(), -kHuge, kHuge, a)) return;
         const double len = std::sqrt(static_cast<double>(a[0]) * a[0] + static_cast<double>(a[1]) * a[1] + static_cast<double>(a[2]) * a[2]);
         if (!(len > 1e-6)) {
             p.err(where, "an axis needs a direction: " + j.dump() + " has no length");
@@ -575,13 +617,13 @@ void parse_model(P& p, const ojson& v, const std::string& path, ParticleDef* d) 
                 return false;
             };
             if (need("axis")) axis((*it)["axis"], o + ".axis", d->orbit_axis);
-            if (need("radius")) p.number((*it)["radius"], o + ".radius", 0.f, kHuge, &d->orbit_radius);
-            if (need("degreesPerSecond") && p.range((*it)["degreesPerSecond"], o + ".degreesPerSecond", -kHuge, kHuge, &d->orbit_rate)) {
+            if (need("radius")) p.warn_number((*it)["radius"], o + ".radius", 0.f, 0.f, kHuge, &d->orbit_radius);
+            if (need("degreesPerSecond") && p.warn_range((*it)["degreesPerSecond"], o + ".degreesPerSecond", -std::numeric_limits<float>::infinity(), -kHuge, kHuge, &d->orbit_rate)) {
                 d->orbit_rate.min *= kPi / 180.f;
                 d->orbit_rate.max *= kPi / 180.f;
             }
             float deg = 0;
-            if (it->contains("phaseDegrees") && p.number((*it)["phaseDegrees"], o + ".phaseDegrees", -kHuge, kHuge, &deg))
+            if (it->contains("phaseDegrees") && p.warn_number((*it)["phaseDegrees"], o + ".phaseDegrees", -std::numeric_limits<float>::infinity(), -kHuge, kHuge, &deg))
                 d->orbit_phase = static_cast<float>(std::fmod(static_cast<double>(deg), 360.0) * kPi / 180.0);
             d->orbit = true;
         }
@@ -603,10 +645,16 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
     p.unknown(v, path, kParticleKeys);
     auto at = [&](const char* k) { return path + "." + k; };
     auto it = find(v, "burst");
-    if (it != v.end()) p.integer(*it, at("burst"), 0, 65535, &d->burst);
-    if ((it = find(v, "rate")) != v.end()) p.number(*it, at("rate"), 0.f, kHuge, &d->rate);
-    if ((it = find(v, "duration")) != v.end() && p.number(*it, at("duration"), 0.f, 86400.f, &d->duration)) d->has_duration = true;
-    if ((it = find(v, "delay")) != v.end()) p.number(*it, at("delay"), 0.f, 86400.f, &d->delay);
+    // Both land whole in the block; kiln_emitter.hlsl starts at most KILN_VFX_MAX_SPAWNS_PER_TICK a tick and cuts a burst at kMostBurst.
+    constexpr uint32_t kPerTick = KILN_VFX_MAX_SPAWNS_PER_TICK, kPerSecond = kPerTick * 60;
+    if (it != v.end() && p.integer(*it, at("burst"), 0, UINT32_MAX, &d->burst) && d->burst > 65535)
+        p.warn(at("burst"), std::to_string(d->burst) + " is above 65535, the most known to work: a block starts " + std::to_string(kPerTick) + " particles a tick, so this takes " +
+                                std::to_string(std::min(d->burst, kMostBurst) / kPerSecond) + " seconds" + (d->burst > kMostBurst ? ", and it ends at " + std::to_string(kMostBurst) : ""));
+    if ((it = find(v, "rate")) != v.end() && p.number(*it, at("rate"), 0.f, std::numeric_limits<float>::max(), &d->rate) && d->rate > kPerSecond)
+        p.warn(at("rate"), it->dump() + " is more than a block can start: " + std::to_string(kPerTick) + " particles a tick, about " + std::to_string(kPerSecond) +
+                               " a second. Use several blocks for more");
+    if ((it = find(v, "duration")) != v.end() && p.warn_number(*it, at("duration"), 0.f, 0.f, 86400.f, &d->duration)) d->has_duration = true;
+    if ((it = find(v, "delay")) != v.end()) p.warn_number(*it, at("delay"), 0.f, 0.f, 86400.f, &d->delay);
     if ((it = find(v, "loop")) != v.end()) p.boolean(*it, at("loop"), &d->loop);
     if ((it = find(v, "time")) != v.end()) {
         if (it->is_string() && *it == "speed") d->speed_time = true;
@@ -614,16 +662,17 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
         else p.err(at("time"), "expected \"real\" or \"speed\", got " + it->dump());
     }
     if ((it = find(v, "lifetime")) != v.end()) {
-        p.range(*it, at("lifetime"), 0.f, 3600.f, &d->life);
+        p.warn_range(*it, at("lifetime"), 0.f, 0.f, 3600.f, &d->life);
         if (d->life.min <= 0) p.err(at("lifetime"), "must be above 0");
     }
-    if ((it = find(v, "speed")) != v.end()) p.range(*it, at("speed"), -kHuge, kHuge, &d->speed);
+    if ((it = find(v, "speed")) != v.end()) p.warn_range(*it, at("speed"), -std::numeric_limits<float>::infinity(), -kHuge, kHuge, &d->speed);
     if ((it = find(v, "spread")) != v.end()) {
         if (it->is_string() && *it == "up") d->spread = KS_SPREAD_UP;
         else if (it->is_string() && *it == "sphere") d->spread = KS_SPREAD_SPHERE;
         else if (it->is_string() && *it == "outward") d->spread = KS_SPREAD_OUTWARD;
         else if (it->is_object() && it->size() == 1 && it->contains("cone")) {
             float deg = 0;
+            // Geometric half-angle: 0..180 degrees covers the full sphere.
             if (p.number((*it)["cone"], at("spread") + ".cone", 0.f, 180.f, &deg)) {
                 d->spread = KS_SPREAD_CONE;
                 d->cone = deg * kPi / 180.f;
@@ -632,7 +681,7 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
             p.err(at("spread"), "expected \"up\", \"sphere\", \"outward\" or {\"cone\": degrees}, got " + it->dump());
         }
     }
-    if ((it = find(v, "spawnRadius")) != v.end() && p.number(*it, at("spawnRadius"), 0.f, kHuge, &d->spawn_radius) && d->spawn_radius > 0) {
+    if ((it = find(v, "spawnRadius")) != v.end() && p.warn_number(*it, at("spawnRadius"), 0.f, 0.f, kHuge, &d->spawn_radius) && d->spawn_radius > 0) {
         d->shape = KS_SHAPE_SPHERE;
         d->shape_size[0] = d->spawn_radius;
     }
@@ -648,25 +697,28 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
             p.err(at("align"), "expected \"camera\", \"velocity\", \"ground\" or \"across\", got " + it->dump());
     }
     if ((it = find(v, "stretch")) != v.end()) {
-        p.number(*it, at("stretch"), 0.f, 100.f, &d->stretch);
+        p.warn_number(*it, at("stretch"), 0.f, 0.f, 100.f, &d->stretch);
         if (!d->align_velocity) p.err(at("stretch"), "stretches along the velocity: it needs \"align\": \"velocity\"");
     }
     if ((it = find(v, "shader")) != v.end()) parse_shader(p, *it, at("shader"), d);
-    if ((it = find(v, "acceleration")) != v.end()) p.vec3(*it, at("acceleration"), -kHuge, kHuge, d->accel);
+    if ((it = find(v, "acceleration")) != v.end()) p.warn_vec3(*it, at("acceleration"), -std::numeric_limits<float>::infinity(), -kHuge, kHuge, d->accel);
     if ((it = find(v, "gravity")) != v.end()) {
         float g = 0;
-        if (p.number(*it, at("gravity"), -kHuge, kHuge, &g)) d->accel[1] += g;  // world y, as ParticleBlock.Gravity = -4
+        if (p.warn_number(*it, at("gravity"), -std::numeric_limits<float>::infinity(), -kHuge, kHuge, &g)) d->accel[1] += g;  // world y, as ParticleBlock.Gravity = -4
     }
-    if ((it = find(v, "drag")) != v.end()) p.number(*it, at("drag"), 0.f, kHuge, &d->drag);
-    if ((it = find(v, "spin")) != v.end() && p.range(*it, at("spin"), -kHuge, kHuge, &d->spin)) {
+    if ((it = find(v, "drag")) != v.end()) p.warn_number(*it, at("drag"), 0.f, 0.f, kHuge, &d->drag);
+    if ((it = find(v, "spin")) != v.end() && p.warn_range(*it, at("spin"), -std::numeric_limits<float>::infinity(), -kHuge, kHuge, &d->spin)) {
         d->spin.min *= kPi / 180.f;
         d->spin.max *= kPi / 180.f;
     }
-    if ((it = find(v, "roll")) != v.end() && p.range(*it, at("roll"), -kHuge, kHuge, &d->roll)) {
+    if ((it = find(v, "roll")) != v.end() && p.warn_range(*it, at("roll"), -std::numeric_limits<float>::infinity(), -kHuge, kHuge, &d->roll)) {
         d->roll.min *= kPi / 180.f;
         d->roll.max *= kPi / 180.f;
     }
-    if ((it = find(v, "size")) != v.end()) p.curve(*it, at("size"), 0.f, kHuge, d->size);
+    if ((it = find(v, "size")) != v.end() && p.curve(*it, at("size"), 0.f, std::numeric_limits<float>::max(), d->size) &&
+        *std::max_element(d->size, d->size + kN) > KILN_VFX_MAX_SCALE)
+        p.warn(at("size"), "larger than " + P::show(static_cast<float>(KILN_VFX_MAX_SCALE)) + " m: a particle is drawn no larger than that");
+    // alpha is saturated to 0..1 in the sprite shader.
     if ((it = find(v, "alpha")) != v.end()) p.curve(*it, at("alpha"), 0.f, 1.f, d->alpha);
     if ((it = find(v, "color")) != v.end()) {
         d->color_set = true;
@@ -674,7 +726,7 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
     }
     if ((it = find(v, "intensity")) != v.end()) {
         float x = 1;
-        if (p.number(*it, at("intensity"), 0.f, kHuge, &x))
+        if (p.warn_number(*it, at("intensity"), 0.f, 0.f, kHuge, &x))
             for (auto& c : d->color)
                 for (float& channel : c) channel *= x;
     }
@@ -697,9 +749,10 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
         } else {
             p.unknown(*it, at("flipbook"), {"columns", "rows", "fps"});
             d->flip_columns = d->flip_rows = 1;
-            if (it->contains("columns")) p.integer((*it)["columns"], at("flipbook") + ".columns", 1, 1024, &d->flip_columns);
-            if (it->contains("rows")) p.integer((*it)["rows"], at("flipbook") + ".rows", 1, 1024, &d->flip_rows);
-            if (it->contains("fps")) p.number((*it)["fps"], at("flipbook") + ".fps", 0.f, kHuge, &d->flip_fps);
+            // Packed as columns | (rows << 16) in KS_FLIPBOOK (16 bits each); warn above 1024.
+            if (it->contains("columns")) p.warn_integer((*it)["columns"], at("flipbook") + ".columns", 1, 65535, 1, 1024, &d->flip_columns);
+            if (it->contains("rows")) p.warn_integer((*it)["rows"], at("flipbook") + ".rows", 1, 65535, 1, 1024, &d->flip_rows);
+            if (it->contains("fps")) p.warn_number((*it)["fps"], at("flipbook") + ".fps", 0.f, 0.f, kHuge, &d->flip_fps);
             if (d->texture.empty() && d->material.empty()) p.warn(at("flipbook"), "a flipbook without a texture shows nothing but white");
         }
     }
@@ -726,7 +779,8 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
         if (find(v, "spinAxis") != v.end()) p.err(at("spinAxis"), "\"align\" says what spin turns about here: leave \"spinAxis\" out");
         d->face_camera = false;
     }
-    if ((it = find(v, "depthFade")) != v.end()) p.number(*it, at("depthFade"), 0.f, kHuge, &d->depth_fade);
+    if ((it = find(v, "depthFade")) != v.end()) p.warn_number(*it, at("depthFade"), 0.f, 0.f, kHuge, &d->depth_fade);
+    // emissive is saturated to 0..1 as an exposure weight in the sprite shader.
     if ((it = find(v, "emissive")) != v.end()) p.number(*it, at("emissive"), 0.f, 1.f, &d->emissive);
     parse_model(p, v, path, d);
 
@@ -744,9 +798,11 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
             break;
         }
 
-    // maxCount: the game reads it on the CPU, where the modules can't enforce it, so it stops here.
+    // An own maxCount above 4096 warns, up to what fits the game's particle memory (build_vfx adds up the whole effect); a derived one stays at 4096.
     if ((it = find(v, "maxCount")) != v.end()) {
-        p.integer(*it, at("maxCount"), 1, KILN_VFX_MAX_PARTICLES, &d->max_count);
+        if (p.integer(*it, at("maxCount"), 1, kMaxAlive, &d->max_count) && d->max_count > KILN_VFX_MAX_PARTICLES)
+            p.warn(at("maxCount"), std::to_string(d->max_count) + " is above " + std::to_string(KILN_VFX_MAX_PARTICLES) +
+                                       ", the most known to work (the game's own largest is 20000): all effects share the game's particle memory, and other effects can vanish while this one plays");
     } else {
         double need = 0;
         const double life = d->life.max;
@@ -754,7 +810,8 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
         need += d->burst * loops * KX_MAX_FACTOR;
         need += std::ceil(d->rate * KX_MAX_FACTOR * life) + (d->rate > 0 ? 1 : 0);
         if (need > KILN_VFX_MAX_PARTICLES)
-            p.warn(path, "wants " + std::to_string(static_cast<int64_t>(need)) + " particles alive at once; held to " + std::to_string(KILN_VFX_MAX_PARTICLES));
+            p.warn(path, "wants " + std::to_string(static_cast<int64_t>(std::min(need, 1e15))) + " particles alive at once; held to " + std::to_string(KILN_VFX_MAX_PARTICLES) +
+                             " (set maxCount explicitly to raise it)");
         d->max_count = static_cast<uint32_t>(std::clamp(need, 1.0, static_cast<double>(KILN_VFX_MAX_PARTICLES)));
     }
     if (d->max_count && d->burst > d->max_count) p.warn(at("burst"), "more than maxCount: only " + std::to_string(d->max_count) + " can live at once");
@@ -770,17 +827,18 @@ void parse_light(P& p, const ojson& v, const std::string& path, LightDef* d) {
     auto it = find(v, "color");
     if (it != v.end()) p.colour(*it, at("color"), d->color);
     if ((it = find(v, "radius")) != v.end()) {
-        p.number(*it, at("radius"), 0.f, kHuge, &d->radius);
+        p.number(*it, at("radius"), 0.f, std::numeric_limits<float>::max(), &d->radius);
         if (d->radius <= 0) p.err(at("radius"), "must be above 0");
         if (d->radius > KILN_VFX_MAX_SCALE) p.warn(at("radius"), "larger than " + P::show(static_cast<float>(KILN_VFX_MAX_SCALE)) + " m: the module clamps it");
     }
-    if ((it = find(v, "brightness")) != v.end()) p.number(*it, at("brightness"), 0.f, kHuge, &d->brightness);
-    if ((it = find(v, "lifetime")) != v.end()) p.number(*it, at("lifetime"), 0.f, 86400.f, &d->lifetime);
-    if ((it = find(v, "fadeIn")) != v.end()) p.number(*it, at("fadeIn"), 0.f, 86400.f, &d->fade_in);
-    if ((it = find(v, "fadeOut")) != v.end()) p.number(*it, at("fadeOut"), 0.f, 86400.f, &d->fade_out);
-    if ((it = find(v, "flicker")) != v.end()) p.number(*it, at("flicker"), 0.f, 1.f, &d->flicker);
+    if ((it = find(v, "brightness")) != v.end()) p.warn_number(*it, at("brightness"), 0.f, 0.f, kHuge, &d->brightness);
+    if ((it = find(v, "lifetime")) != v.end()) p.warn_number(*it, at("lifetime"), 0.f, 0.f, 86400.f, &d->lifetime);
+    if ((it = find(v, "fadeIn")) != v.end()) p.warn_number(*it, at("fadeIn"), 0.f, 0.f, 86400.f, &d->fade_in);
+    if ((it = find(v, "fadeOut")) != v.end()) p.warn_number(*it, at("fadeOut"), 0.f, 0.f, 86400.f, &d->fade_out);
+    if ((it = find(v, "flicker")) != v.end()) p.warn_number(*it, at("flicker"), 0.f, 0.f, 1.f, &d->flicker);
+    // Packed into 8 bits of KL_FLAGS: round((1 - fog) * 255).
     if ((it = find(v, "fog")) != v.end()) p.number(*it, at("fog"), 0.f, 1.f, &d->fog);
-    if ((it = find(v, "offset")) != v.end()) p.vec3(*it, at("offset"), -kHuge, kHuge, d->offset);
+    if ((it = find(v, "offset")) != v.end()) p.warn_vec3(*it, at("offset"), -std::numeric_limits<float>::infinity(), -kHuge, kHuge, d->offset);
 }
 
 // DecalSurfaces by name: one name or a list of them.
@@ -901,8 +959,8 @@ void parse_emissive(P& p, const ojson& v, const std::string& path, MaterialDef* 
             else p.err(path + ".map", "expected a path to a PNG in your mod, got " + it->dump());
         }
         if ((it = v.find("color")) != v.end()) p.colour(*it, path + ".color", d->emissive_color);
-        if ((it = v.find("strength")) != v.end()) p.number(*it, path + ".strength", 0.f, kHuge, &d->emissive_strength);
-        if ((it = v.find("exposure")) != v.end()) p.number(*it, path + ".exposure", 0.f, 1.f, &d->emissive_exposure);
+        if ((it = v.find("strength")) != v.end()) p.warn_number(*it, path + ".strength", 0.f, 0.f, kHuge, &d->emissive_strength);
+        if ((it = v.find("exposure")) != v.end()) p.warn_number(*it, path + ".exposure", -std::numeric_limits<float>::infinity(), 0.f, 1.f, &d->emissive_exposure);
     } else {
         p.err(path, "expected a PNG, \"#rrggbb\" or {\"map\", \"color\", \"strength\"}, got " + v.dump());
     }
@@ -959,7 +1017,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
             const auto m = it->find("map");
             if (m != it->end() && m->is_string() && !m->get<std::string>().empty()) def.normal = m->get<std::string>();
             else p.err("normal.map", "expected a path to a PNG in your mod");
-            if (it->contains("strength")) p.number((*it)["strength"], "normal.strength", 0.f, 16.f, &def.normal_strength);
+            if (it->contains("strength")) p.warn_number((*it)["strength"], "normal.strength", 0.f, 0.f, 16.f, &def.normal_strength);
             if (it->contains("yDown")) p.boolean((*it)["yDown"], "normal.yDown", &def.normal_y_down);
         } else {
             p.err("normal", "expected a path to a PNG in your mod or {\"map\", \"strength\", \"yDown\"}, got " + it->dump());
@@ -970,6 +1028,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
     png("occlusion", &def.occlusion);
     if (!def.params.empty() && (!def.metallic_roughness.empty() || !def.occlusion.empty()))
         p.err("params", "holds metallic, roughness and occlusion already: give params, or metallicRoughness and occlusion");
+    // roughness and metallic pack into 8-bit UNORM channels of the params texture.
     if ((it = value.find("roughness")) != value.end() && p.number(*it, "roughness", 0.f, 1.f, &def.roughness)) def.has_roughness = true;
     if ((it = value.find("metallic")) != value.end() && p.number(*it, "metallic", 0.f, 1.f, &def.metallic)) def.has_metallic = true;
     if ((it = value.find("reflectance")) != value.end()) {
@@ -977,7 +1036,8 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
             def.reflectance_from_params = true;
             if (def.params.empty()) p.err("reflectance", "\"params\" reads the alpha of a params map, and this material has none");
         } else {
-            p.number(*it, "reflectance", 0.f, 1.f, &def.reflectance);
+            // Non-negative: -1.0f is the PBR block sentinel for reflectance-from-params.
+            p.warn_number(*it, "reflectance", 0.f, 0.f, 1.f, &def.reflectance);
         }
     }
     if ((it = value.find("emissive")) != value.end()) parse_emissive(p, *it, "emissive", &def);
@@ -989,7 +1049,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
     if ((it = value.find("alphaTest")) != value.end()) {
         if (it->is_boolean()) {
             def.alpha_test = it->get<bool>();
-        } else if (p.number(*it, "alphaTest", 0.f, 1.f, &def.alpha_cutoff)) {
+        } else if (p.number(*it, "alphaTest", 0.f, 1.f, &def.alpha_cutoff)) {  // rescales 8-bit albedo alpha against 0.5 discard
             def.alpha_test = true;
             if (def.alpha_cutoff <= 0) p.err("alphaTest", "must be above 0: nothing would be cut");
         }
@@ -1001,7 +1061,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
     flag("snow", &def.snow);
     flag("wetness", &def.wetness);
     flag("vertexColor", &def.vertex_color);
-    if ((it = value.find("translucent")) != value.end()) p.number(*it, "translucent", 0.f, 1.f, &def.translucent);
+    if ((it = value.find("translucent")) != value.end()) p.warn_number(*it, "translucent", 0.f, 0.f, 1.f, &def.translucent);
     if ((it = value.find("dissolve")) != value.end()) {
         if (it->is_boolean()) {
             def.dissolve = it->get<bool>();
@@ -1010,11 +1070,12 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
             p.unknown(*it, "dissolve", {"color", "width", "noiseTiling", "noiseBlend", "comment"});
             if (it->contains("color")) p.colour((*it)["color"], "dissolve.color", def.dissolve_color);
             if (it->contains("width")) {
-                p.number((*it)["width"], "dissolve.width", 0.f, 1.f, &def.dissolve_width);
-                if (def.dissolve_width <= 0) p.err("dissolve.width", "must be above 0");
+                if (p.warn_number((*it)["width"], "dissolve.width", 0.f, 0.f, 1.f, &def.dissolve_width) &&
+                    (def.dissolve_width <= 0 || !std::isfinite(1.0f / def.dissolve_width)))
+                    p.err("dissolve.width", "must be above 0");
             }
-            if (it->contains("noiseTiling")) p.number((*it)["noiseTiling"], "dissolve.noiseTiling", 0.f, kHuge, &def.dissolve_tiling);
-            if (it->contains("noiseBlend")) p.number((*it)["noiseBlend"], "dissolve.noiseBlend", 0.f, 1.f, &def.dissolve_fade);
+            if (it->contains("noiseTiling")) p.warn_number((*it)["noiseTiling"], "dissolve.noiseTiling", 0.f, 0.f, kHuge, &def.dissolve_tiling);
+            if (it->contains("noiseBlend")) p.warn_number((*it)["noiseBlend"], "dissolve.noiseBlend", 0.f, 0.f, 1.f, &def.dissolve_fade);
         } else {
             p.err("dissolve", "expected true, false or {\"color\", \"width\", \"noiseTiling\", \"noiseBlend\"}, got " + it->dump());
         }
@@ -1022,10 +1083,10 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
     if ((it = value.find("uvScale")) != value.end()) {
         if (it->is_number()) {
             float x = 1;
-            if (p.number(*it, "uvScale", 0.f, kHuge, &x)) def.uv_scale[0] = def.uv_scale[1] = x;
+            if (p.warn_number(*it, "uvScale", 0.f, 0.f, kHuge, &x)) def.uv_scale[0] = def.uv_scale[1] = x;
         } else if (it->is_array() && it->size() == 2) {
-            p.number((*it)[0], "uvScale[0]", 0.f, kHuge, &def.uv_scale[0]);
-            p.number((*it)[1], "uvScale[1]", 0.f, kHuge, &def.uv_scale[1]);
+            p.warn_number((*it)[0], "uvScale[0]", 0.f, 0.f, kHuge, &def.uv_scale[0]);
+            p.warn_number((*it)[1], "uvScale[1]", 0.f, 0.f, kHuge, &def.uv_scale[1]);
         } else {
             p.err("uvScale", "expected a number or [u, v], got " + it->dump());
         }
@@ -1160,11 +1221,11 @@ bool parse_block(const ojson& value, const std::string& name, const std::string&
         Rangef r;
         if (it->is_number()) {
             float x = 75;
-            if (p.number(*it, "cullDistance", 0.f, kHuge, &x)) {
+            if (p.warn_number(*it, "cullDistance", 0.f, 0.f, kHuge, &x)) {
                 def.cull_max = x;
                 def.cull_min = x * 2 / 3;  // vanilla's most common pair is 50, 75
             }
-        } else if (p.range(*it, "cullDistance", 0.f, kHuge, &r)) {
+        } else if (p.warn_range(*it, "cullDistance", 0.f, 0.f, kHuge, &r)) {
             def.cull_min = r.min;
             def.cull_max = r.max;
         }
@@ -1178,9 +1239,11 @@ bool parse_block(const ojson& value, const std::string& name, const std::string&
                 p.err("particles[" + std::to_string(i) + "].model", "gameSpriteModule draws quads with a game sprite module: a model particle can't use it");
     if (def.particles.empty() && !def.light && def.decals.empty()) p.err("particles", "nothing to draw: give it particles, a light or decals");
     const size_t entries = def.particles.size() * 2 + (def.light ? 1 : 0) + def.decals.size();
-    if (entries > kMaxEntries)
-        p.err("particles", "too many: " + std::to_string(entries) + " particle entries (two for each block, one for a light, one for a decal), at most " +
-                               std::to_string(kMaxEntries));
+    const std::string counted = std::to_string(entries) + " particle entries (two for each block, one for a light, one for a decal)";
+    if (entries > kEntrySlots)
+        p.err("particles", counted + ": the game has room for " + std::to_string(kEntrySlots) + " in one effect and stops itself on more");
+    else if (entries > kMaxEntries)
+        p.warn("particles", counted + ", more than the largest effect of the game has (" + std::to_string(kMaxEntries) + "): not tried in the game");
     if (!p.ok()) return false;
     *out = std::move(def);
     return true;

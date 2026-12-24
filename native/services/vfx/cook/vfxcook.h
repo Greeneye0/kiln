@@ -44,14 +44,17 @@ constexpr uint32_t kTypeMaterial = 0xaee1894bu; // keen::RenderMaterialResource
 constexpr uint32_t kTypeDecal = 0x519eff77u;    // keen::RenderDecal
 
 // ---- limits ------------------------------------------------------------------------------------------------------------------
-constexpr uint32_t kMaxEntries = 55;        // particle entries in one VFX: vanilla's largest
+constexpr uint32_t kMaxEntries = 55;        // particle entries in one VFX: vanilla's largest. More warns, up to kEntrySlots
+constexpr uint32_t kEntrySlots = 64;        // the game starts an effect with two fixed lists of 64 and ends the game past them (docs/re/vfx.md 12)
+constexpr uint32_t kMaxAlive = 798914;      // one entry's maxCount: more never fits kParticleMemory (72 B of state and 12 B of lists each)
+constexpr uint64_t kParticleMemory = 0x4000000;  // the particle memory every effect in the world shares, at most (docs/re/vfx.md 12)
 // DecalSurfaces: the game's DecalMaterialData.decalLayerMask bits (Terrain 1, Buildings 2, Roofs 4, Props 8, Characters 16,
 // BuildingDecorations 32, ScatterDecorations 64; 128 is VFX models, which no name here has).
 constexpr uint32_t kDecalSurfacesAll = 127, kDecalSurfaceTerrain = 1, kDecalSurfaceCharacters = 16, kDecalSurfacesDefault = kDecalSurfacesAll & ~kDecalSurfaceCharacters;
 constexpr float kDecalRoughness = 0.7f;     // what the game's lighting takes without a roughness map (metallic: 0)
 constexpr float kDecalMaxSlope = 66.0f;     // normalFade 0.8, the game's own
-constexpr uint32_t kMaxResourceData = 65532;// gpuResourceData: Range16 offsets, a multiple of 4
-constexpr uint32_t kMaxTextureSide = 2048;  // lint KL322; vanilla reaches 4096 but that is 22 MB of content
+constexpr uint32_t kMaxResourceData = 65532;// gpuResourceData: Range16 offsets, a multiple of 4 (hard format ceiling)
+constexpr uint32_t kMaxTextureSide = 2048;  // lint KL322 warning threshold for particle textures (hard format ceiling is kMaxTextureFormatSide)
 constexpr uint32_t kMinTextureSide = 4;     // a BC7 block
 constexpr float kBurstDuration = 0.001f;    // a burst-only emitter's duration: above 0, or it waits for a stop (docs/re/vfx.md 3.6)
 constexpr uint32_t kDefaultKillTime = 10;   // vanilla's value in 1,577 of 1,611 (client 27410447)
@@ -404,8 +407,11 @@ constexpr uint32_t kDissolveNoiseMap = 2;     // the entry of g_renderNoiseMaps 
 constexpr uint32_t kCategoryMaterialChain = 1840640251u, kCategoryMipTail = 1185060183u;  // content.category and mipTailContent.category on all 13,207 images
 constexpr uint32_t kMaxFeedbackImages = 8;    // more is fatal in the loader: "SmallDynamicArray is out of elements"
 constexpr uint32_t kMaxMipRanges = 16;        // more is fatal in the texture system
-constexpr uint32_t kMaxMaterialTextureSide = 4096;      // tested side; larger power-of-two textures warn up to kMaxMaterialTextureHardSide
-constexpr uint32_t kMaxMaterialTextureHardSide = 16384; // the most many graphics cards make (and the PNG reader, for a square one)
+constexpr uint32_t kMaxMaterialTextureSide = 4096;      // tested side; larger power-of-two textures warn up to kMaxTextureFormatSide
+// Format ceiling for PNG decode / streamed textures: stb_image RGBA8 uses signed 32-bit int byte counts (16384^2 * 4 = 1 GiB <= INT_MAX),
+// 15 mip levels fit kMaxMipRanges (16), dimensions fit uint16_t, and Vulkan guarantees maxImageDimension2D <= 16384.
+constexpr uint32_t kMaxTextureFormatSide = 16384;
+constexpr uint32_t kMaxMaterialTextureHardSide = kMaxTextureFormatSide;
 constexpr float kDefaultReflectance = 0.5028854608535767f;  // 3,070 of the game's 3,403
 
 // ---- transparent surfaces (docs/re/shaders.md 2) --------------------------------------------------------------------------------------
@@ -679,7 +685,7 @@ struct BuiltTexture {
     uint32_t width = 0, height = 0, levels = 0, ranges = 0;  // ranges: mipChainContentRanges
 };
 
-// PNG -> BC7 mip chain -> RenderTextureResource. Power of two, kMinTextureSide..kMaxTextureSide, or it says why not.
+// PNG -> BC7 mip chain -> RenderTextureResource. Power of two, kMinTextureSide..kMaxTextureFormatSide, or it says why not.
 bool build_texture(const Bytes& png, const std::string& mod, const std::string& rel, bool linear, const TextureCache& cache, BuiltTexture* out,
                    std::string* why);
 

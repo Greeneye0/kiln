@@ -37,6 +37,17 @@ add_custom_target(kiln-build-stamp COMMAND ${KILN_STAMP_COMMAND} BYPRODUCTS "${K
 # The client gate's list: core/gates/*.json -> generated/kiln_gates.g.h (core/gates/README.md), compiled into the
 # core so an install cannot lose it. A bad file stops the build.
 find_program(KILN_PYTHON NAMES python3 python REQUIRED NO_CMAKE_FIND_ROOT_PATH)
+
+# Build-time fingerprint of the registry base decoder, schema, ids.lock.json and regmap/common -> generated/kiln_base_fingerprint.h.
+# Refreshed before every build of kiln-content; written only when its SHA-256 changes so unchanged builds recompile nothing.
+set(KILN_BASE_FP_COMMAND "${KILN_PYTHON}" -I "${CMAKE_SOURCE_DIR}/cmake/base_fingerprint.py" "${CMAKE_SOURCE_DIR}/.."
+                         "${KILN_GENERATED_DIR}/kiln_base_fingerprint.h")
+execute_process(COMMAND ${KILN_BASE_FP_COMMAND} RESULT_VARIABLE KILN_BASE_FP_RESULT)
+if(NOT KILN_BASE_FP_RESULT EQUAL 0)
+    message(FATAL_ERROR "cmake/base_fingerprint.py failed (${KILN_BASE_FP_RESULT})")
+endif()
+add_custom_target(kiln-base-fingerprint COMMAND ${KILN_BASE_FP_COMMAND} BYPRODUCTS "${KILN_GENERATED_DIR}/kiln_base_fingerprint.h"
+                  COMMENT "Registry base decoder fingerprint" VERBATIM)
 file(GLOB KILN_GATE_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/core/gates/*.json")
 # A removed input must also rebuild the header; the remaining files may all be older than it.
 file(GENERATE OUTPUT "${KILN_GENERATED_DIR}/kiln_gates.inputs" CONTENT "${KILN_GATE_FILES}\n")

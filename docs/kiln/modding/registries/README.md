@@ -98,6 +98,7 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 | `mapZoom` | the map's zoom levels on each player's own game (since 0.2.0-dev.32.2): each level's scale, written in place (restart; client-authored) | list of levels | [mapZoom.md](mapZoom.md) |
 | `intro` | the start-up logos' and the main menu's timing on each player's own game (since 0.2.0-dev.32.2), in seconds (restart; client-authored) | fields | [intro.md](intro.md) |
 | `mapMarkerLooks` | how the map treats each kind of map marker on each player's own game (since 0.2.0-dev.32.2), by the kind's own id: its fast-travel action (presentation, not permission; restart; client-authored) | fields | [mapMarkerLooks.md](mapMarkerLooks.md) |
+| `lore` | the game's lore notes (since 0.2.0-dev.33.30): the title and text of every journal page and of the notes that are only objects in the world | texts only (`SetTexts`), at GameStart or live | [lore.md](lore.md) |
 | `limits` | numbers the game's code holds: the most Flame Altars, the gifting distance (restart) | fields | [limits.md](limits.md) |
 | `lootRules` | the world-wide rarity weights of random loot (one entry, `game:loot`) | fields | [lootRules.md](lootRules.md) |
 | `randomLoot` | every random loot table: its level rules and its own rarity weights | fields | [randomLoot.md](randomLoot.md) |
@@ -603,6 +604,8 @@ registry.Alter(stage => stage.Items.SetTexts("my-mod:frost_lance", new RegistryT
   `Texts.Of(tag, language)` / `Texts.Own(tag, language)` (Kiln.Content) for a loca tag: `Own` is Kiln's own text of the tag
   alone; `Of` is what a client shows: Kiln's own text, else the tag it stands in for (above), else the game's. Native code:
   kiln.content's `own_text` (its `stands_for` names the stand-in tag).
+- **Lore notes** are a registry of texts alone: their titles and texts change on the game's own entries, also while the game
+  runs ([lore.md](lore.md)).
 - **Creatures** and the other registries take no texts (an add with `name` or `description` there is refused, naming the ones
   that take them). A creature copy shows its like creature's name: the game reads a creature's name from its template's
   components, which the `creatures` registry does not map (kiln.gamedata's template clones can name such a component's text by

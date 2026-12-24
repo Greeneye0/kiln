@@ -164,7 +164,8 @@ public sealed class RegistryEntryTests
         Assert.Throws<ArgumentException>(() => view.Add(stage => stage.Items.AddLike(new("test:a"), new("game:wood"), new RegistryTexts(), _ => configured = true)));
         Assert.Throws<ArgumentException>(() => new RegistryText("x") { ["e n"] = "y" });
         Assert.Throws<ArgumentException>(() => new RegistryText(""));
-        Assert.Throws<ArgumentException>(() => new RegistryText(new string('x', RegistryText.MaxBytes + 1)));
+        var tooLong = new RegistryTexts { Name = new string('x', RegistryText.MaxBytes + 1) };  // an item's: the definition's limit
+        Assert.Throws<ArgumentException>(() => view.Add(stage => stage.Items.AddLike(new("test:b"), new("game:wood"), tooLong, _ => configured = true)));
         Assert.False(configured); Assert.Null(context.CaptureIr()); context.Close();
     }
     [Fact]

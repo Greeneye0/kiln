@@ -6,7 +6,8 @@ namespace Kiln;
 
 public static unsafe partial class Queries
 {
-    /// <summary>The farthest apart <c>From</c> and <c>To</c> of a path request may be, in metres.</summary>
+    /// <summary>The farthest apart <c>From</c> and <c>To</c> of a path request may be, in metres. Longer single-shot routes
+    /// are not built in this version: split longer trips into legs of at most 200 m.</summary>
     public const double MaxPathDistance = 200;
 
     /// <summary>Asks for a walking route. The ticket's <see cref="QueryPathTicket.Completion"/> ends some server steps

@@ -39,7 +39,7 @@ public sealed class Tweaks : Mod
 namespace DocSnippets.skill_api_registry_2
 {
     public sealed class Settings { public int Level { get; set; } = 1; }
-#line 205 "agent/skills/kiln-modding/references/api-registry.md"
+#line 211 "agent/skills/kiln-modding/references/api-registry.md"
 [RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]
 public sealed class Leveler : Mod
 {
@@ -65,7 +65,7 @@ namespace DocSnippets.skill_api_registry_3
     {
         public async Task Run()
         {
-#line 259 "agent/skills/kiln-modding/references/api-registry.md"
+#line 265 "agent/skills/kiln-modding/references/api-registry.md"
 if (!Capabilities.Is("kiln.registry.view")) return;                   // every read below needs it
 if (RegistryViews.Find("quest") is { } quests)
 {

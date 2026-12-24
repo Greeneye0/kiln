@@ -136,7 +136,7 @@
         ]
       },
       "evidence": [
-        "native/plugins/emf/src/plugin.cpp:449",
+        "native/plugins/emf/src/plugin.cpp:451",
         "native/plugins/emf/src/settings.cpp:843",
         "managed/services/Kiln.Ui/EmfSettingsService.cs:60"
       ],
@@ -156,7 +156,7 @@
         ]
       },
       "evidence": [
-        "native/plugins/emf/src/plugin.cpp:461",
+        "native/plugins/emf/src/plugin.cpp:463",
         "native/plugins/emf/src/canvas_host.cpp:381"
       ],
       "confidence": "checked",
@@ -175,7 +175,7 @@
         ]
       },
       "evidence": [
-        "native/plugins/emf/src/plugin.cpp:452",
+        "native/plugins/emf/src/plugin.cpp:454",
         "native/plugins/emf/src/api_game.cpp:1581"
       ],
       "confidence": "checked",
@@ -194,7 +194,7 @@
         ]
       },
       "evidence": [
-        "native/plugins/emf/src/plugin.cpp:463",
+        "native/plugins/emf/src/plugin.cpp:465",
         "native/plugins/emf/src/api_windows.cpp:852"
       ],
       "confidence": "checked",
@@ -218,7 +218,7 @@
         }
       ],
       "evidence": [
-        "native/core/src/boot.cpp:1141-1145",
+        "native/core/src/boot.cpp:1144-1148",
         "native/core/src/log.cpp:220-225",
         "native/core/src/api.cpp:191-194"
       ],
@@ -319,11 +319,11 @@
       "writes": [
         {
           "what": "the tools UI's brush families extended",
-          "at": "native/services/tools/hooks/presentation.cpp:443-452"
+          "at": "native/services/tools/hooks/presentation.cpp:444-453"
         }
       ],
       "evidence": [
-        "native/services/tools/hooks/presentation.cpp:443-452"
+        "native/services/tools/hooks/presentation.cpp:444-453"
       ],
       "confidence": "guess",
       "note": "brush families shown in the tools' presentation"

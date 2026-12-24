@@ -847,15 +847,17 @@ fn a_native_only_package_translates_its_chain_without_touching_the_players_chain
 }
 
 #[test]
-fn changed_code_is_never_discarded_as_native_settings() {
+fn changed_code_is_kept_aside_never_taken_for_native_settings() {
     let d = drop_on_launcher("alp-full", "AutoLootPlus 1.1.8");
     let copy = d.g.path.join("mods/auto-loot-plus");
     std::fs::write(copy.join("src/mod.lua"), b"-- player's code").unwrap();
     let mut p = my_mods(&d);
     p.mods.eml.clear();
     activate(&d, &p);
-    assert_eq!(std::fs::read(copy.join("src/mod.lua")).unwrap(), b"-- player's code");
-    assert_eq!(kiln_manage::engine_mods::place(&d.dirs, &p, &d.g.path).unwrap().changed, ["eml:auto-loot-plus"]);
+    // the copy goes with its mod; the player's file is kept aside as code, not as a setting that goes back
+    assert!(!copy.exists());
+    let kept = d.g.path.join("kiln/kept-mod-files/eml/auto-loot-plus/src/mod.lua.kept-1");
+    assert_eq!(std::fs::read(kept).unwrap(), b"-- player's code");
 }
 
 /// The `retained` list of an activation as the launcher reads it (`path`, `reason`, `mayRun`): the copies that may
@@ -870,9 +872,10 @@ fn retains(a: &profile::Activation, copy: &Path) -> bool {
     retained_of(a).iter().any(|(path, why)| path == copy && !why.is_empty())
 }
 
-/// A placed copy that activation may neither remove nor update stays where the mod's own loader (XHL-Core, the
+/// A placed copy that activation may neither remove nor update (code the player added) stays where the mod's own loader (XHL-Core, the
 /// package's DLL, EML's loader) still runs it. Every activation path reports it with its reason and that it may still
-/// run, as deactivate and uninstall do; before, only `PlaceReport::changed` named it, and nothing read that.
+/// run, as deactivate and uninstall do; before, only `PlaceReport::changed` named it, and nothing read that. A file of
+/// Kiln's that the player changed holds nothing back (KR-8NA2): it is kept aside and the copy is updated or removed.
 #[test]
 fn copies_activation_has_to_keep_are_reported_as_retained_by_every_activation_path() {
     // switched off in the profile: the player added code (a DLL beside the plugin; an edit of its native-plugin.ini is
@@ -893,7 +896,7 @@ fn copies_activation_has_to_keep_are_reported_as_retained_by_every_activation_pa
     let a = profile::refresh_active(&d.dirs, &d.g).unwrap().expect("re-applied");
     assert!(retains(&a, &copy), "re-apply: {}", serde_json::to_string(&a).unwrap());
 
-    // updated: the changed old copy stays instead of the new version
+    // updated: the player's build of the DLL is kept aside and the new version goes in
     let d = drop_on_launcher("xhl-plugin", "XHL plugin");
     let copy = d.g.path.join("mods/XHL-Vein-Mining");
     put(&copy, "XHL-Vein-Mining.dll", b"the player's own build");
@@ -901,9 +904,11 @@ fn copies_activation_has_to_keep_are_reported_as_retained_by_every_activation_pa
     layout(&update, "xhl-plugin");
     put(&update, "mods/XHL-Vein-Mining/new-data.bin", b"new data");
     let r = kiln_manage::quick::add_with(&d.dirs, &d.g, &[update], false, &mut NoProgress).unwrap();
-    assert!(!copy.join("new-data.bin").exists(), "the changed copy is not replaced");
+    assert!(copy.join("new-data.bin").exists(), "the new version is placed");
+    assert_eq!(std::fs::read(d.g.path.join("kiln/kept-mod-files/xhl/xhl-vein-mining/XHL-Vein-Mining.dll.kept-1")).unwrap(),
+        b"the player's own build");
     let a = r.activation.expect("applied");
-    assert!(retains(&a, &copy), "update: {}", serde_json::to_string(&a).unwrap());
+    assert!(retained_of(&a).is_empty() && a.kept_files.iter().any(|s| s.contains("XHL-Vein-Mining.dll")), "update: {a:?}");
 
     // an EML mod placed for EML's own loader whose code the player edited, then removed from the profile
     let t = tmp("own-loader-retained");
@@ -917,8 +922,9 @@ fn copies_activation_has_to_keep_are_reported_as_retained_by_every_activation_pa
     p.mods.eml.clear();
     let p = profile::save(&dirs, &p).unwrap();
     let a = profile::activate(&dirs, &p.id, &g).unwrap();
-    assert_eq!(std::fs::read(copy.join("src/mod.lua")).unwrap(), b"-- the player's code");
-    assert!(retains(&a, &copy), "own loader: {}", serde_json::to_string(&a).unwrap());
+    assert!(!copy.exists() && retained_of(&a).is_empty(), "own loader: {a:?}");
+    assert_eq!(std::fs::read(g.path.join("kiln/kept-mod-files/eml/xhl-max-stack-65535/src/mod.lua.kept-1")).unwrap(),
+        b"-- the player's code");
 }
 
 /// The reason of the copy at `copy` in an activation's `retained`.
@@ -1364,7 +1370,7 @@ fn pure_xhl_updates_switches_and_removed_selections_preserve_player_settings() {
 }
 
 #[test]
-fn pure_xhl_manual_conflicts_and_edited_plugin_code_are_never_overwritten() {
+fn pure_xhl_manual_conflicts_are_never_overwritten_and_edited_plugin_code_is_kept() {
     for changed in ["manual", "XHL-Vein-Mining.dll", "native-plugin.ini"] {
         let d = drop_on_launcher("xhl-plugin", "XHL plugin");
         let copy = d.g.path.join("mods/XHL-Vein-Mining");
@@ -1380,9 +1386,9 @@ fn pure_xhl_manual_conflicts_and_edited_plugin_code_are_never_overwritten() {
         } else {
             put(&copy, changed, b"player edited code");
             p.mods.xhl.clear(); activate(&d, &p);
-            assert_eq!(std::fs::read(copy.join(changed)).unwrap(), b"player edited code");
-            let rep = kiln_manage::engine_mods::place(&d.dirs, &my_mods(&d), &d.g.path).unwrap();
-            assert_eq!(rep.changed, ["xhl:xhl-vein-mining"]);
+            assert!(!copy.exists(), "{changed}");
+            let kept = d.g.path.join(format!("kiln/kept-mod-files/xhl/xhl-vein-mining/{changed}.kept-1"));
+            assert_eq!(std::fs::read(kept).unwrap(), b"player edited code", "{changed}");
         }
     }
 }
@@ -2169,14 +2175,13 @@ fn an_xhl_plugins_edited_config_txt_waits_while_it_is_off_and_coming_back_is_nam
         && k.contains("placed-settings")), "{a:?}");
 }
 
-/// inbox 21: a copy Kiln has to keep while its mod is off (the player changed its code, or here pointed its
-/// native-plugin.ini at another DLL) says plainly who still runs it when it is an XHL-Core plugin folder: XHL-Core, which
+/// inbox 21: a copy Kiln has to keep while its mod is off (the player added code to it) says plainly who still runs it when it is an XHL-Core plugin folder: XHL-Core, which
 /// loads every plugin folder in mods that has a native-plugin.ini.
 #[test]
 fn a_kept_xhl_plugin_folder_of_a_mod_that_is_off_names_xhl_core() {
     for (which, folder, file, bytes) in [
-        ("xhl-plugin", "XHL-Vein-Mining", "native-plugin.ini", &b"[Plugin]\nDll=XHL-Vein-Mining-dev.dll\n"[..]),
-        ("xhl-hybrid", "XHL-Auto-Loot", "src/mod.lua", &b"-- the player's code"[..]),
+        ("xhl-plugin", "XHL-Vein-Mining", "XHL-Vein-Mining-dev.dll", &b"MZ the player's build"[..]),
+        ("xhl-hybrid", "XHL-Auto-Loot", "src/mine.lua", &b"-- the player's code"[..]),
     ] {
         let d = drop_on_launcher(which, folder);
         let copy = d.g.path.join("mods").join(folder);

@@ -26,6 +26,7 @@ internal static class RegistryHints
         ("limits", "1.0.0"),
         ("loot", "1.0.0"),
         ("lootRules", "1.0.0"),
+        ("lore", "1.0.0"),
         ("mapMarkerLooks", "1.0.0"),
         ("mapZoom", "1.0.0"),
         ("materials", "1.0.0"),

@@ -20,7 +20,7 @@ public sealed record NpcPerceptionPolicy
 {
     /// <summary>What stands between the brain and what it sees. Default: <see cref="NpcOcclusionMode.DistanceAndFaction"/>.</summary>
     public NpcOcclusionMode Occlusion { get; init; } = NpcOcclusionMode.DistanceAndFaction;
-    /// <summary>Added to the creature's position: where it looks from. Metres along the world's axes (Y up), each within 32.</summary>
+    /// <summary>Added to the creature's position: where it looks from. Metres along the world's axes (Y up); values outside 32 m warn.</summary>
     public WorldPosition FromOffset { get; init; } = new(0, 1.5, 0);
     /// <summary>Added to a candidate's position: what of it must be visible.</summary>
     public WorldPosition ToOffset { get; init; } = new(0, 1.5, 0);
@@ -68,8 +68,16 @@ internal sealed class NpcPerception(NpcPerceptionPolicy policy)
         if (!Enum.IsDefined(p.Occlusion)) return $"occlusion {(int)p.Occlusion} is not DistanceAndFaction or Voxels";
         foreach (var (name, o) in new[] { ("fromOffset", p.FromOffset), ("toOffset", p.ToOffset) })
             foreach (var v in new[] { o.X, o.Y, o.Z })
-                if (!double.IsFinite(v) || Math.Abs(v) > MaxOffset) return $"{name} {o} has a component that is not a number within {MaxOffset} m";
+                if (!double.IsFinite(v)) return $"{name} {o} has a component that is not a finite number";
         return null;
+    }
+
+    /// <summary>Warnings for offsets outside the tested ±32 m range. Pure.</summary>
+    internal static IEnumerable<string> Warnings(NpcPerceptionPolicy p)
+    {
+        foreach (var (name, o) in new[] { ("fromOffset", p.FromOffset), ("toOffset", p.ToOffset) })
+            if (Math.Abs(o.X) > MaxOffset || Math.Abs(o.Y) > MaxOffset || Math.Abs(o.Z) > MaxOffset)
+                yield return $"{name} {o} has a component beyond ±{MaxOffset} m (voxel line-of-sight rays still stop at 256 m and far offsets may start outside loaded cells)";
     }
 
     /// <summary>One look. <paramref name="candidates"/>: the hostile ones within sight, nearest first (then by id), with

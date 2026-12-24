@@ -1031,7 +1031,11 @@ public static unsafe class ContentSync
         var eligible = EligibleMods();
         json = WithDefinitions(json, eligible, out var defCount);
         json = OfferTextSync.WithDefinitions(json);
-        json = GameItemTextSync.WithDefinitions(json, eligible);
+        var maxBytes = (long)SyncSettings.Current.MaxContentKiB * 1024;
+        json = GameItemTextSync.WithDefinitions(json, eligible, maxBytes, out var loreTooBig);
+        if (loreTooBig != _loreTooBig && (_loreTooBig = loreTooBig) != 0)
+            Log(LogLevel.Warn, $"content sync: with its mods' lore note texts the server's content is {loreTooBig / 1024} KiB, over its limit of " +
+                               $"{maxBytes / 1024} KiB (maxContentKiB, up to 65536): the lore texts are not sent, joining players see the game's own notes");
         json = WithPrograms(json, out var programCount);
         json = WithItemIndex(json);  // last: the one part a client can go without, left out when it alone passes maxContentKiB
         var filtered = WithoutBalance(json, out var balanceFields);
@@ -1234,7 +1238,7 @@ public static unsafe class ContentSync
         if (!NewContent.Available) return json;
         // every definition, as an icon may be borrowed from one that isn't sent (orphaned, in no world, or of a mod players have themselves)
         var all = NewContent.Definitions().Where(d => d.DefinitionJson != null).ToList();
-        bool Goes(ContentDefinition d) => d.State != "orphaned" && d.Worlds.Contains("server") && (d.IsPlaceholder || d.Mod is { } mod && eligible.Contains(mod));
+        bool Goes(ContentDefinition d) => d.State != "orphaned" && d.Worlds.Contains("server") && (d.IsPlaceholder || d.Mod is { } mod && eligible.Contains(mod)) && MissingContent.ForThisWorld(d);
         if (!all.Any(Goes)) return json;
         if (JsonNode.Parse(json) is not JsonObject doc) return json;
         var arr = new JsonArray();
@@ -1256,13 +1260,14 @@ public static unsafe class ContentSync
     }
 
     private static bool _indexCapLogged, _indexRoomLogged;
+    private static long _loreTooBig;  // the size last told (Build)
 
     /// <summary>Server (null-item): adds <c>"@kilnItems"</c>, the index of the items this server defines, which a Kiln client lacking one
     /// answers with the null item on the real item's own base and names in its tooltip (<see cref="ItemIndex"/>).</summary>
     private static string WithItemIndex(string json)
     {
         if (!NewContent.Available) return json;
-        var index = ItemIndex.Build(NewContent.Definitions(), ItemCatalog.Ships,
+        var index = ItemIndex.Build(NewContent.Definitions().Where(MissingContent.ForThisWorld), ItemCatalog.Ships,
             static name => Items.Lookup(name) is { } i && string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase) ? i.Id.Value : null,
             static id => Kiln.Mods.Get(id)?.Name, out var dropped);
         if (dropped > 0 && !_indexCapLogged)
@@ -1321,7 +1326,8 @@ public static unsafe class ContentSync
             errors.Add("This game cannot define new items or recipes (content.new is unavailable).");
             return (0, 0, errors);
         }
-        var local = NewContent.Definitions().Where(d => d.Owner != "server sync" && d.State != "orphaned").Select(d => d.Guid).ToHashSet();
+        // a local stand-in (another world of this client) is not this game's own definition: the server's takes its place
+        var local = NewContent.Definitions().Where(d => d.Owner != "server sync" && d.State != "orphaned" && !d.IsPlaceholder).Select(d => d.Guid).ToHashSet();
         int defined = 0, skipped = 0;
         foreach (var n in definitions.OrderBy(o => (string?)o["kind"] == "item" ? 0 : 1))
         {

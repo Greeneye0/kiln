@@ -179,6 +179,10 @@ fi
 # (vk_present.h, inbox 80)
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/vk_present_test.cpp" -o "$out/vk_present_test"
 "$out/vk_present_test"
+# Vulkan hook classification (vk_hooks.h): re-hooking after a reload, and which hooks go in under Wine (its own
+# vulkan-1.dll, CrossOver's, a real Vulkan loader)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/vk_hooks_test.cpp" -o "$out/vk_hooks_test"
+"$out/vk_hooks_test"
 # imgui.ini read and written on its own thread, never on the present call (ini_file.h, inbox 50)
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread "$here/ini_file_test.cpp" -o "$out/ini_file_test"
 "$out/ini_file_test"

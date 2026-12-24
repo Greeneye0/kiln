@@ -237,12 +237,6 @@ public static unsafe partial class Markers
             var ns = Encoding.UTF8.GetBytes(mod.Info.Id);
             int rc;
             fixed (byte* p = ns) rc = t->BindOwner(owner, new NativeStr { Ptr = p, Len = (nuint)ns.Length });
-            if (rc == MarkersNative.BufferTooSmall)
-            {
-                refusal = new MarkerResult(false, $"Full: 64 mods have used markers in this game; '{mod.Info.Id}' cannot be bound until the game restarts",
-                    false, 0, 0, 0);
-                return false;
-            }
             if (rc == MarkersNative.Revoked)
             {
                 // bugs-1206: the core revoked this mod's native owner (it is unloading or its generation stopped)

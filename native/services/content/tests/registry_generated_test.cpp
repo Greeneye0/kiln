@@ -127,7 +127,7 @@ int main() {
                             : n == "knowledge" ? "0.1.1" : n == "abilities" ? "0.1.4" : n == "impacts" || n == "difficulty" || n == "perks" ? "0.1.1"
                             : n == "difficultyUi" ? "0.2.0" : "0.1.0") &&
               r.raw == (n != "knowledge" && n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits" && n != "storage" && n != "materials" &&
-                        n != "terrainMaterials"));
+                        n != "terrainMaterials" && n != "lore"));  // lore: no fields, texts alone
     }
     CHECK(specs == std::size(gen::kFields));  // every generated row, leaves of list elements kept
     for (const gen::Field& f : gen::kFields) {

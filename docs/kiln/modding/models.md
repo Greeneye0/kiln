@@ -330,6 +330,11 @@ refused most of the second table.
 | Material's effect on a skinned model | `Pbr`, as every skinned model of the game | not known |
 | Cloth colliders of a model | 32 spheres, a capsule counting as two | **the game uses none of them**: the cloth passes through the model |
 | Colliders of a bone chain | 4 spheres | **the game uses none of them**: the chain passes through the model |
+| Rest pose matching the skeleton | within 2 mm of the skeleton's bind pose | the game poses the mesh from the skeleton's bind pose, so vertices shift by the difference |
+| `globalScale` with cloth or chains | 1 | the game multiplies cloth colliders by `globalScale`, so colliders and simulation may sit wrong; untested on chains |
+| Bone chain length | up to 32.7675 m | the game keeps twice the length in millimetres, in 16 bits: it holds the joints of a longer chain within 65.535 m of the joint it hangs from. A chain that spans more than 65.535 m at rest is an error |
+| Swinging chain joint with child bones, clip animation, chain collider, or cloth weights | none of those on a swinging joint | the game simulates swinging joints instead of playing their clip channels, while child bones, collider spheres and cloth simulation skin still follow the animated pose |
+| Cloth and chain tuning numbers | the known-to-work ranges in [Physics](#physics) | written as asked; extreme values may freeze, collapse or destabilize the solver |
 
 A coarser LOD may use fewer materials (101 of the game's models do) and any joints of the skeleton. Primitives with identical vertices share a vertex group, as the game's LODs do.
 
@@ -500,21 +505,21 @@ One file names every model's physics, by the model file's path in the mod (as a 
     "models/banner.gltf": { "cloth": [ { "mesh": 0, "primitive": 0, "particleIds": [0, 1, 2, 3], "pin": [1, 1, 0, 0], "massKg": 0.3 } ] },
     "models/pendant.glb": { "chains": [ { "rootJoint": "pendant_0", "tipJoint": "pendant_2" } ] } } }
 ```
-| Field | Default, range | Meaning |
+| Field | Default, known to work | Meaning |
 |---|---|---|
 | `mesh`, `primitive` | required, 0 or more | the glTF mesh and its primitive, by their indices in the file (one node may use it) |
 | `particleIds` | every vertex its own | one id per POSITION element: equal ids weld the copies a UV or normal seam made (within 1e-6 m, the same skin). Particles are numbered in the order their id first appears |
 | `pin` | required, [0, 1] each | one per particle: 1 holds it on the model (it follows its joint, or stays put on an unskinned model), 0 lets it hang; between makes it heavier and limits its motion |
-| `massKg` | 1, [0.001, 100] | the whole cloth's mass, spread over its particles by the area around each |
-| `gravity` | 9.81, [0, 50] | m/s², downwards |
-| `damping` | 0.4, [0, 0.99] | |
-| `stiffness` | 0.8, (0, 1] | one stiffness for stretch and bend |
-| `colliders` | none | spheres `{ "type": "sphere", "x", "y", "z", "radius", "joint" }` and capsules `{ "type": "capsule", "a": {…}, "b": {…} }` in bind pose (metres, glTF axes; on a model attached to one joint, in the file's space like its vertices, the joint at the origin), radius up to 8 m; on a skinned model each names the joint it follows (both ends of a capsule the same one), on an unskinned one none. All colliders of a model: up to 32 spheres work, a capsule counting two ([Limits](#limits)) |
+| `massKg` | 1, [0.001, 100] | the whole cloth's mass (must be > 0, float32), spread over its particles by the area around each; values outside [0.001, 100] warn |
+| `gravity` | 9.81, [0, 50] | m/s², downwards (float32); values outside [0, 50] warn |
+| `damping` | 0.4, [0, 0.99] | float32; values outside [0, 0.99] warn |
+| `stiffness` | 0.8, (0, 1] | one stiffness for stretch and bend (float32); values outside (0, 1] warn |
+| `colliders` | none | spheres `{ "type": "sphere", "x", "y", "z", "radius", "joint" }` and capsules `{ "type": "capsule", "a": {…}, "b": {…} }` in bind pose (metres, glTF axes; on a model attached to one joint, in the file's space like its vertices, the joint at the origin), radius > 0 (known to work up to 8 m; larger radii warn); on a skinned model each names the joint it follows (both ends of a capsule the same one), on an unskinned one none. All colliders of a model: up to 32 spheres work, a capsule counting two ([Limits](#limits)) |
 | `rootJoint`, `tipJoint` | required | a chain from the first joint that swings to the last, along one branch of the skeleton |
-| `particleMassKg` | 1, [0.001, 100] | one moving joint's mass |
-| `damping` (chain) | 0.01, [0, 0.99] | |
-| `stiffness`, `bendStiffness` (chain) | 10000, [1, 1000000]; 5, [0, 1000000] | the game's own coefficients |
-| `particleRadius` | 0, [0, 1] m | stored in millimetres |
+| `particleMassKg` | 1, [0.001, 100] | one moving joint's mass (must be > 0, float32); values outside [0.001, 100] warn |
+| `damping` (chain) | 0.01, [0, 0.99] | float32; values outside [0, 0.99] warn |
+| `stiffness`, `bendStiffness` (chain) | 10000, [1, 1000000]; 5, [0, 1000000] | the game's own coefficients (float32); values outside warn |
+| `particleRadius` | 0, [0, 1] m | stored in u16 millimetres (up to 65.535 m); values above 1 m warn |
 | `colliders` (chain, since 0.2.0-dev.33.28) | none; up to 4 work ([Limits](#limits)) | spheres `{ "type": "sphere", "x", "y", "z", "radius", "joint" }` the chain does not pass through, written like a cloth's. Spheres only: the game reads no capsule for a chain, and gives a chain with more than 4 none of them (the cook warns) |
 
 Everything else is fixed: cloth wind 2, drag 0.6, lift 0.3, linear inertia 0.6, angular and centrifugal inertia 0.3, tether stiffness 0.6, phase
@@ -552,19 +557,20 @@ own joints.
 | Together with animation | The joint the chain hangs from follows the clips; the chain's own joints only swing (no clip may move them) | Pinned particles follow the animated model, the rest swing around it |
 | LODs | Any number | One |
 
-**Rules the cook checks** (each refusal names the field):
+**Rules the cook checks** (errors when the format or this version can't write it; warnings for everything else):
 - **Cloth:** every triangle has an area and three particles (after welding), a face once (no back faces), an edge in at most two triangles, every
   particle in a triangle, and every connected piece holds a particle with pin 1. At most 65,535 particles and render vertices per cloth mesh, 255
-  cloth meshes per model. A model with cloth has **one LOD**, **globalScale 1**, and **no morph target on a cloth primitive**.
+  cloth meshes per model, 255 colliders per model (u8/u16 field widths). A model with cloth has **one LOD** and **no morph target on a cloth
+  primitive** in this version. A non-unit `globalScale` or tuning numbers outside the known-to-work ranges warn and cook as asked.
 - **Chains** need a **skeleton of the mod's own** (a skeleton step or a body's model): the game's skeletons, the player's too, are moved by the
-  game's animations, so none of their joints can swing. The root's parent stays animated (the anchor), a chain is 2 to 8 joints (more would overrun
-  the game's fixed storage), no joint swings in two chains, nothing hangs below a swinging joint, bones are rigid and unit scale, links have a
-  length and a chain is at most 32.7675 m long. **No clip of the skeleton animates a swinging joint**, root included (the clips steps and the
-  animations of the mod's blocks are read). A chain's `colliders` are spheres, each naming a joint
-  of the skeleton that does not swing (a sphere follows its joint's animated pose, not the swing).
-- **Cloth and chains on one model:** a cloth vertex may not be weighted to a swinging joint (the cloth would follow the joint's animated pose,
-  not the swing).
-- Not written, refused where asked: sleeves, simulated morph targets, per-vertex stiffness, a second cloth LOD, scaled physics.
+  game's animations, so none of their joints can swing. The root's parent stays animated (the anchor, joint index < 256), a chain is 2 to 8 joints
+  (more would overrun the game's fixed storage), no joint swings in two chains, bones are rigid and unit scale in this version, links have a
+  length, and the rest shape spans 1 to 65,535 mm (u16). Chains longer than 32.7675 m, children hanging below a swinging joint, clips animating a
+  swinging joint, chain collider spheres on a swinging joint, non-unit `globalScale`, and tuning numbers outside the known-to-work ranges all warn
+  and cook as asked.
+- **Cloth and chains on one model:** a cloth vertex weighted to a swinging joint warns and cooks as asked (the cloth's simulation skin follows the
+  joint's animated pose, not the swing).
+- Not written, refused where asked: sleeves, simulated morph targets, per-vertex stiffness, a second cloth LOD, non-rigid chain bind poses.
 
 **The fabric** is Kiln's own, not the game's cooker: every triangle edge is a distance constraint, every pair of triangles sharing an edge adds one
 between their far corners, constraints run in independent batches, each particle is tethered to its nearest pinned particle along the mesh, and

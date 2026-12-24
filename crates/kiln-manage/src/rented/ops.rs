@@ -2,6 +2,7 @@
 //! remove, switch, restore a backup), write a confirmed plan, or drop it. The Mods page's own code does the work on the
 //! mirror ([`crate::server::control`], [`crate::server::add`]); this module only moves files and keeps the backups.
 
+use super::mend;
 use super::mirror::{self, Layout, PullReport};
 use super::path::RPath;
 use super::plan::{self, Change, Plan};
@@ -248,14 +249,17 @@ pub enum Request {
     },
 }
 
-/// Where a kind's mods sit on a server: refused for a rented one unless inside kiln/ or mods/.
+/// Where a kind's mods sit on a server: refused for a rented one unless it is a tracked container inside kiln/ or mods/.
 fn rented_kind_ok(kind: ModKind, mirror: &Path) -> Result<()> {
     let root = match kind {
         ModKind::Kiln | ModKind::Native => return Ok(()),
         k if k.is_engine() => crate::engine_mods::server_root(k, mirror),
         _ => None,
     };
-    let ok = root.as_deref().and_then(|r| RPath::of_local(mirror, r).ok()).is_some_and(|r| super::transport::may_write(&r, false));
+    let ok = root.as_deref()
+        .and_then(|r| RPath::of_local(mirror, r).ok())
+        .is_some_and(|r| super::transport::may_write(&r, false)
+            && plan::CONTAINERS.iter().any(|(c, _)| *c == r.as_str()));
     if ok {
         Ok(())
     } else {
@@ -298,6 +302,29 @@ fn notes(changes: &[Change]) -> Vec<String> {
     n
 }
 
+fn reconcile_rented_eml(dirs: &DataDirs, m: &Path, req: &Request, reconcile_notes: &mut Vec<String>, progress: &mut dyn Progress) -> Result<()> {
+    if matches!(req, Request::Restore { .. }) {
+        return Ok(());
+    }
+    let Some(sf_mods) = crate::engine_mods::server_sf_eml_folder(m) else { return Ok(()) };
+    if crate::winpath::same_folder(&sf_mods, &m.join("mods")) {
+        for line in crate::server::control::reconcile_eml_for_shroudforge(Some(dirs), m)? {
+            if !reconcile_notes.contains(&line) {
+                progress.report(None, &line);
+                reconcile_notes.push(line);
+            }
+        }
+    } else if m.join("kiln/eml/mods").is_dir() {
+        let shown = RPath::of_local(m, &sf_mods).map(|p| p.as_str().to_string()).unwrap_or_else(|_| sf_mods.display().to_string());
+        let line = format!("ShroudForge is configured to read mods from {shown}, outside mods/: EML mods in kiln/eml/mods were left in place; move them by hand.");
+        if !reconcile_notes.contains(&line) {
+            progress.report(None, &line);
+            reconcile_notes.push(line);
+        }
+    }
+    Ok(())
+}
+
 /// Makes the plan for `req` (nothing on the server changes). It waits for [`apply`] or [`discard`].
 pub fn plan(dirs: &DataDirs, id: &str, spec: &RentedSpec, secret: &Secret, req: &Request, progress: &mut dyn Progress) -> Result<Plan> {
     plan_at(dirs, id, Layout::of(id)?, &mut open(spec, secret)?, req, progress)
@@ -308,8 +335,15 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: 
     let (_, listing) = here.ready_listing(s, progress)?;
     let m = here.layout.mirror();
     plan::snapshot(&m, &here.base())?;
+    let mut reconcile_notes: Vec<String> = Vec::new();
+    let mut broken = Vec::new();
     let made = (|| -> Result<Vec<Change>> {
         let inst = here.instance();
+        if !matches!(req, Request::Restore { .. }) {
+            broken = mend::mods(dirs, &m)?;
+            mend::put_right(&broken)?;
+        }
+        reconcile_rented_eml(dirs, &m, req, &mut reconcile_notes, progress)?;
         match req {
             Request::Add { entries } => {
                 for r in entries {
@@ -335,6 +369,7 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: 
                 }
             }
         }
+        reconcile_rented_eml(dirs, &m, req, &mut reconcile_notes, progress)?;
         plan::diff(&here.base(), &m)
     })();
     let changes = match made {
@@ -353,6 +388,15 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: 
         Request::Change { add, .. } if add.is_empty() => "remove",
         Request::Change { .. } => "change",
     };
+    let mut plan_notes = if changes.is_empty() { vec!["Nothing changes: the server has this already.".into()] } else { notes(&changes) };
+    plan_notes.extend(reconcile_notes);
+    let mut units: Vec<&str> = broken.iter().filter_map(|b| b.unit.file_name()?.to_str()).collect();
+    units.dedup();
+    for u in units {
+        if changes.iter().any(|c| c.upload_bytes() > 0 && c.places().iter().any(|p| p.rsplit('/').next() == Some(u))) {
+            plan_notes.push(format!("{u} was damaged on the server by an upload that broke off: it is sent again."));
+        }
+    }
     let mut p = Plan {
         format: 1,
         id: push::token()?,
@@ -362,7 +406,7 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: 
         title: title_of(req, dirs),
         upload_bytes: changes.iter().map(Change::upload_bytes).sum(),
         upload_files: changes.iter().map(|c| match c { Change::Add { files, .. } | Change::Replace { files, .. } => *files, _ => 0 }).sum(),
-        notes: if changes.is_empty() { vec!["Nothing changes: the server has this already.".into()] } else { notes(&changes) },
+        notes: plan_notes,
         changes,
         base: Default::default(),
     };
@@ -526,8 +570,19 @@ pub fn plan_drop_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, 
     let here = Here::new(dirs, id, layout)?;
     here.ready(s, progress)?;
     let m = here.layout.mirror();
-    let mut p = crate::server::add::plan_paths_with(dirs, &m, paths, false, progress)?;
+    // read with the launcher's damaged copies put right, as [`plan_at`] will; the mirror itself stays the host's
+    let broken = mend::mods(dirs, &m)?;
+    if !broken.is_empty() {
+        plan::snapshot(&m, &here.base())?;
+        mend::put_right(&broken)?;
+    }
+    let made = crate::server::add::plan_paths_with(dirs, &m, paths, false, progress);
+    here.discard()?;
+    let mut p = made?;
     for item in &mut p.items {
+        if item.action == crate::server::add::AddAction::Same && broken.iter().any(|b| b.library == item.entry) {
+            item.action = crate::server::add::AddAction::Update;
+        }
         if item.action != crate::server::add::AddAction::Refused
             && let Err(e) = rented_kind_ok(item.entry.kind, &m)
         {
@@ -623,6 +678,10 @@ pub fn players_settings_at(layout: &Layout, s: &mut Session, progress: &mut dyn 
         let p = tmp.path().join(game_file);
         crate::util::write_json_atomic(&p, &serde_json::json!({ "gameSettings": g }))?;
         read.game_settings = true;
+    }
+    // nothing read: a server without settings, or a game folder that isn't there, whose last copy stays
+    if read.files == 0 && !read.game_settings && s.list(&RPath::root())?.is_none() {
+        return Err(mirror::no_game_folder(s));
     }
     read.read = crate::util::now_rfc3339();
     crate::util::write_json_atomic(&tmp.path().join(".read.json"), &read)?;

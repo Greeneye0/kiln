@@ -33,9 +33,11 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
 
     private sealed record Item(Guid Guid, string Name, string Mod = "chestmod", string Definition = "{\"base\":\"Base_Item\"}", bool Placeholder = false);
 
-    private sealed class LoadedMods(params string[] ids) : IModsBackend
+    private sealed class LoadedMods(ModState state, string? error, params string[] ids) : IModsBackend
     {
-        private readonly ModEntry[] _mods = [.. ids.Select(id => new ModEntry(id, id, "1", ".", ModSide.Server, ModState.Loaded, null, [], 0, null))];
+        public LoadedMods(params string[] ids) : this(ModState.Loaded, null, ids) { }
+
+        private readonly ModEntry[] _mods = [.. ids.Select(id => new ModEntry(id, id, "1", ".", ModSide.Server, state, error, [], 0, null))];
         public IReadOnlyList<ModEntry> All => _mods;
         public ModSide Side => ModSide.Server;
         public ModEntry? Get(string id) => Array.Find(_mods, m => m.Id == id);
@@ -58,6 +60,12 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static string? _standInRefusal;  // why kiln.gamedata takes no template stand-in
     private static string _standInState = "registered";  // what the game says of the template stand-ins it has
     private static int _itemReads;  // full reads of the definitions list
+    // what Kiln defined in this process (stand-ins, a server's definitions) and the world's state at that moment:
+    // 0 no world (a client's menu), 1 the world comes up, 2 the game has loaded it
+    private static readonly List<(Guid Guid, uint State, JsonObject Json)> Defined = [];
+    private static readonly List<ulong> DefinedBy = [];  // the owner of each
+    private static readonly HashSet<Guid> Orphans = [];  // their owner has let go of them
+    private readonly bool _modsLoaded = Lifecycle.ModsLoaded;
     private static ulong _definitionsRevision;
 
     // the core's copy: the requests, added by the pool thread that runs the copy (read them through Copies)
@@ -134,6 +142,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         content->ApplyJson = &FakeApplyJson;
         content->Define = &FakeItemDefine;
         content->Definitions = &FakeItems;
+        content->UndefineOwner = &FakeUndefineOwner;
         Serve(ContentNative.Service, content, typeof(Content), "_table");
 
         var gd = Alloc<GameDataNative.Table>();
@@ -189,6 +198,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         GameDataMissing.CopyOfLoadedWorld?.Wait(TimeSpan.FromSeconds(20));  // its pool thread writes to Asked, which the next test reads
         ModsBackend.Current = _mods;
         Spawn.TemplateOverride = null;
+        Lifecycle.ModsLoaded = _modsLoaded;
         EndProcess();
         base.Dispose();
         try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
@@ -203,6 +213,9 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         GameDataMissing.ResetForTests();
         MissingContent.ResetForTests();
         SavesRuntime.EndSession();
+        Defined.Clear();  // definitions live as long as their process
+        DefinedBy.Clear();
+        Orphans.Clear();
     }
 
     /// <summary>A new process of the server up to the moment the game has read the world.</summary>
@@ -215,15 +228,24 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         if (loads) Loaded(world, revision);
     }
 
-    /// <summary>A new process of the game client up to its main menu: the registries are ready, no world is open.</summary>
-    private static void StartClient()
+    /// <summary>A new process of the game client up to its main menu: the mods have loaded, no world is open.</summary>
+    /// <param name="settled">The player stays in the menu until Kiln has read the local worlds.</param>
+    private static void StartClient(bool settled = true)
     {
         EndProcess();
         lock (Asked) Asked.Clear();
         (_side, _session, _state) = (1, 0, 0);
         _features |= SavesNative.ClientHosted;
         (_world, _revision, _unix) = (Guid.Empty, 0, 0);
+        Lifecycle.ModsLoaded = true;
         Ready();
+        var until = Environment.TickCount64 + 30_000;
+        while (settled && !MissingContent.MenuDone && Environment.TickCount64 < until)
+        {
+            Run(1);
+            Thread.Sleep(1);
+        }
+        Assert.True(!settled || MissingContent.MenuDone);
     }
 
     /// <summary>The player opens a world in the client: the server world steps for a while, then the game has loaded it.</summary>
@@ -232,7 +254,9 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         (_session, _state) = (2, 1);
         Assert.True(Client.IsHosting);
         (_world, _revision, _unix) = (world, revision, revision == 0 ? 0 : 1000 + revision);
-        Run(120);  // Kiln's record of the world is not open in any of these steps
+        Run(5);
+        Ready();   // the server world's registries are up, before the game reads the world
+        Run(115);  // Kiln's record of the world is not open in any of these steps
         if (!loads) return;
         _state = 2;
         Loaded(world, revision);
@@ -647,11 +671,16 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     {
         HostedWorldWithTheItem();
         Items.Clear();  // the mod is gone
+        // move WorldA's Kiln data aside until Loading so this exercises MissingStandIns -> MissingContent.BeforeLoad
+        // (the menu and AsHostedWorldComesUp paths have their own Hosted_* tests below)
+        var folder = Path.Combine(_dataDir, WorldA.ToString("D"));
+        Directory.Move(folder, folder + ".away");
         StartClient();
         Host(WorldA, 5, loads: false);
         Ready();
-        Assert.Empty(StandIns());  // the world's record cannot be read before its load
+        Assert.Empty(StandIns());  // nothing saw WorldA yet
 
+        Directory.Move(folder + ".away", folder);
         Loading(WorldA, 5);
         var standIn = Assert.Single(StandIns());  // before the game reads the chests
         Assert.Equal(Sword.ToString("D"), (string?)standIn["guid"]);
@@ -664,6 +693,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Loaded(WorldA, 5);
         Run(120);
         Assert.Single(StandIns());
+        Assert.Single(AllLines(), l => l.Contains("missing content: 1 item(s)", StringComparison.Ordinal));
         NoCopy();  // nothing is lost
         Assert.DoesNotContain(AllLines(), l => l.Contains("recorded, all defined", StringComparison.Ordinal));
     }
@@ -719,14 +749,15 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         HostedWorldWithTheItem();
         Items.Clear();
         StartClient();
+        var fromMenu = Defines.Count;
         Host(WorldB, 1, loads: false);  // a world with no record of the mod
         Ready();
         Loading(WorldB, 1);
-        Assert.Empty(Defines);
+        Assert.Equal(fromMenu, Defines.Count);
         Leave();
         Host(WorldA, 9, loads: false);  // a revision Kiln has no record of
         Loading(WorldA, 9);
-        Assert.Empty(Defines);
+        Assert.Equal(fromMenu, Defines.Count);
     }
 
     // ---- stand-ins for placed chests ----
@@ -1315,16 +1346,25 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Single(Copies);
     }
 
-    [Fact]
-    public void Hosted_item_stand_ins_come_after_the_chests_were_read_so_the_items_count()
+    /// <summary>World <paramref name="world"/>, saved once with those items of mods in it.</summary>
+    private static void WorldWithItems(Guid world, uint revision, params Item[] items)
     {
-        Items.Add(new Item(Gem, "star_gem", Mod: "gemmod"));
-        StartServer(WorldA, 4);
+        Items.Clear();
+        Items.AddRange(items);
+        StartServer(world, revision);
         Run(120);
         Save();
+        Items.Clear();
+    }
+
+    private static readonly Item StarGem = new(Gem, "star_gem", Mod: "gemmod");
+
+    [Fact]
+    public void Hosted_item_stand_ins_are_registered_before_the_world_is_read()
+    {
+        WorldWithItems(WorldA, 4, StarGem);
 
         // a dedicated server has the stand-in in place before the game reads the chests: nothing is lost
-        Items.Clear();
         StartServer(WorldA, 5);
         NoCopy();
         Save();
@@ -1332,15 +1372,147 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         StartServer(WorldA, 6);
         NoCopy();
 
-        // a hosted world gets it after the load
+        // a hosted world's record opens only after the game has read it: the client has the stand-in from the world's file
+        // already in its menu
         StartClient();
+        Assert.Equal(0u, Assert.Single(Defined, d => d.Guid == Gem).State);
         Host(WorldA, 6);
-        Assert.Equal(["gemmod:star_gem"], Missing(OneCopy()));
+        Assert.Single(Defined);  // not made a second time
+        NoCopy();
         Save();
         Leave();
         Host(WorldA, 7);
-        Run(100);
-        Assert.Single(Copies);
+        NoCopy();
+    }
+
+    [Fact]
+    public void Hosted_world_that_arrived_after_the_menu_gets_its_stand_ins_as_it_comes_up()
+    {
+        WorldWithItems(WorldA, 4, StarGem);
+        var folder = Path.Combine(_dataDir, WorldA.ToString("D"));
+        Directory.Move(folder, folder + ".away");
+        StartClient();
+        Assert.Empty(Defined);
+        Directory.Move(folder + ".away", folder);  // a cloud save, a copied world: its Kiln data is there by now
+        Host(WorldA, 5);
+        Assert.Equal(1u, Assert.Single(Defined).State);
+        NoCopy();
+    }
+
+    [Theory]
+    [InlineData(false)]  // loaded in the menu
+    [InlineData(true)]   // a server-side mod: it loads when this client hosts
+    public void Hosted_the_menu_leaves_the_items_of_mods_that_are_here_to_them(bool waiting)
+    {
+        WorldWithItems(WorldA, 4, StarGem, new Item(ChestItem, "chest_item"));
+        ModsBackend.Current = waiting ? new LoadedMods(ModState.Skipped, HostedReasons.Waiting, "gemmod") : new LoadedMods("gemmod");
+        StartClient();
+        Assert.Equal(ChestItem, Assert.Single(Defined).Guid);  // chestmod is switched off; gemmod brings its own
+        Host(WorldA, 5);
+        // gemmod did not make its gem: it gets its stand-in as the world comes up
+        Assert.Equal(1u, Assert.Single(Defined, d => d.Guid == Gem).State);
+        NoCopy();
+    }
+
+    [Fact]
+    public void Hosted_two_worlds_that_differ_give_the_later_definition_as_it_is()
+    {
+        WorldWithItems(WorldA, 4, StarGem with { Definition = """{"base":"Old_Base","fields":{"maxStackSize":500}}""" });
+        WorldWithItems(WorldB, 2, StarGem with { Definition = """{"base":"New_Base","fields":{"maxStackSize":50}}""" });
+        StartClient();
+        var made = Assert.Single(Defined).Json;
+        Assert.Equal("New_Base", (string?)made["base"]);
+        // not the 500 of the other world: two stacks put together would be above the mod's limit, and cut when the mod is back
+        // (WorldA's own stacks stay whole all the same: kiln.content's stack guard is on with a stand-in, lateref_test.cpp)
+        Assert.Equal(50, (int)made["fields"]!["maxStackSize"]!);
+    }
+
+    [Fact]
+    public void Hosted_record_that_cannot_be_read_is_a_warning_and_the_other_worlds_still_count()
+    {
+        WorldWithItems(WorldA, 4, StarGem);
+        var broken = Directory.CreateDirectory(Path.Combine(_dataDir, WorldB.ToString("D"), "manifests")).FullName;
+        File.WriteAllText(Path.Combine(broken, "0000000002-1002.json"), "{ not json");
+        StartClient();
+        Assert.Equal(Gem, Assert.Single(Defined).Guid);
+        Assert.Single(AllLines(), l => l.StartsWith("Warn", StringComparison.Ordinal) && l.Contains($"world {WorldB:D}: its Kiln data cannot be read", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Hosted_stand_in_the_registry_did_not_take_counts_as_lost()
+    {
+        WorldWithItems(WorldA, 4, StarGem);
+        StartClient();
+        _standInState = "error";
+        Host(WorldA, 5);
+        Assert.Equal(["gemmod:star_gem"], Missing(OneCopy()));
+    }
+
+    [Fact]
+    public void A_joined_server_s_item_takes_the_place_of_a_local_stand_in()
+    {
+        WorldWithItems(WorldA, 4, StarGem);
+        Backend.Features.Add("content.new");
+        StartClient();
+        Assert.Single(Defined);
+        var row = new JsonObject
+        {
+            ["kind"] = "item",
+            ["definition"] = new JsonObject { ["guid"] = Gem.ToString("D"), ["name"] = "star_gem", ["base"] = "Base_Item" },
+        };
+        var result = ContentSync.DefineFromServer(new JsonObject { ["@definitions"] = new JsonArray(row) });
+        Assert.Empty(result.Errors);
+        Assert.Equal((1, 0), (result.Defined, result.Local));
+        Assert.Equal(2, Defined.Count);
+    }
+
+    [Fact]
+    public void Hosted_after_a_server_that_has_the_item_gets_its_stand_in_back()
+    {
+        WorldWithItems(WorldA, 4, StarGem);
+        Backend.Features.Add("content.new");
+        StartClient();
+        ContentSync.DefineFromServer(new JsonObject
+        {
+            ["@definitions"] = new JsonArray(new JsonObject
+            {
+                ["kind"] = "item",
+                ["definition"] = new JsonObject { ["guid"] = Gem.ToString("D"), ["name"] = "star_gem", ["base"] = "Base_Item" },
+            }),
+        });
+        Assert.Null(Defined[^1].Json["placeholder"]);
+        ContentSync.DefineFromServer([]);  // the player leaves: the server's definitions go
+        Assert.Equal([Gem], Orphans);
+        Host(WorldA, 5);
+        Assert.NotNull(Defined[^1].Json["placeholder"]);
+        Assert.Equal((3, 1u), (Defined.Count, Defined[^1].State));
+        NoCopy();
+    }
+
+    [Fact]
+    public void Hosted_at_once_every_item_has_one_stand_in_in_time()
+    {
+        // whether the menu had read the worlds, was in the middle of its stand-ins or had not begun
+        WorldWithItems(WorldA, 4, [.. Enumerable.Range(0, 400).Select(i => new Item(Guid.Parse($"44444444-1111-4333-8444-{i:D12}"), $"item_{i}", "gonemod"))]);
+        StartClient(settled: false);
+        Host(WorldA, 5);
+        Assert.True(MissingContent.MenuDone);
+        Assert.Equal(400, Defined.Count);
+        Assert.Equal(400, Defined.Select(d => d.Guid).Distinct().Count());
+        Assert.All(Defined, d => Assert.True(d.State < 2));
+        NoCopy();
+    }
+
+    [Fact]
+    public void Hosted_joiners_are_not_sent_the_stand_ins_only_other_worlds_need()
+    {
+        WorldWithItems(WorldA, 4, StarGem);
+        WorldWithItems(WorldB, 2, new Item(ChestItem, "chest_item"));
+        StartClient();
+        Host(WorldA, 5);
+        var defs = NewContent.Definitions();
+        Assert.True(MissingContent.ForThisWorld(defs.Single(d => d.Guid == Gem)));
+        Assert.False(MissingContent.ForThisWorld(defs.Single(d => d.Guid == ChestItem)));
     }
 
     [Fact]
@@ -1450,7 +1622,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         if (hosted) Host(WorldA, 5);
         else StartServer(WorldA, 5);
         var line = Assert.Single(AllLines(), l => l.Contains("missing content: 1 item(s)", StringComparison.Ordinal));
-        Assert.Contains(hosted ? "chests may be gone from it" : "stacks of them in bags and chests stay", line, StringComparison.Ordinal);
+        Assert.Contains("stacks of them in bags and chests stay", line, StringComparison.Ordinal);
         Assert.DoesNotContain("are gone", line, StringComparison.Ordinal);  // read from the game's code, not seen in a hosted game
         Assert.Equal(places, line.Contains("For what was placed in the world from Big Chest, see the \"missing gamedata\" lines", StringComparison.Ordinal));
         OneCopy();
@@ -1652,11 +1824,8 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     [Fact]
     public void Hosted_the_first_save_waits_for_the_copy_of_a_world_whose_chests_lost_items()
     {
-        Items.Add(new Item(Gem, "star_gem", Mod: "gemmod"));
-        StartServer(WorldA, 4);
-        Run(120);
-        Save();
-        Items.Clear();
+        WorldWithItems(WorldA, 4, StarGem);
+        _itemDefineRc = ContentNative.InvalidArgument;  // no stand-in for it, in the menu or later
         StartClient();
         _disk = new ManualResetEventSlim(false);
         Host(WorldA, 5);
@@ -1728,15 +1897,24 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint FakeUndefineOwner(ulong owner)
+    {
+        var n = 0u;
+        for (var i = 0; i < Defined.Count; i++)
+            if (DefinedBy[i] == owner && Defined.FindLastIndex(d => d.Guid == Defined[i].Guid) == i && Orphans.Add(Defined[i].Guid)) n++;
+        return n;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeItemDefine(ulong owner, uint kind, NativeStr json, byte* report, nuint cap, nuint* len)
     {
         var def = (JsonObject)JsonNode.Parse(json.ToString())!;
         Defines.Add(def);
-        if (_itemDefineRc == ContentNative.Ok && def["placeholder"] is JsonObject ph)
+        if (_itemDefineRc == ContentNative.Ok)
         {
-            var guid = Guid.Parse((string)def["guid"]!);
-            Items.RemoveAll(i => i.Guid == guid);
-            Items.Add(new Item(guid, (string)def["name"]!, (string)ph["mod"]!, def.ToJsonString(), Placeholder: true));
+            Defined.Add((Guid.Parse((string)def["guid"]!), _state, def));
+            DefinedBy.Add(owner);
+            Orphans.Remove(Defined[^1].Guid);
         }
         Text(_itemDefineRc == ContentNative.Ok ? "{\"state\":\"registered\",\"id\":\"0x00000001\"}" : "{\"error\":\"no such base\"}", report, cap, len);
         return _itemDefineRc;
@@ -1745,12 +1923,25 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeItems(byte* buf, nuint cap, nuint* len)
     {
-        var rc = Text(JsonSerializer.Serialize(Items.Select(i => new
+        var list = Items.Select(i => new
         {
             kind = "item", guid = i.Guid.ToString("D"), id = $"0x{NewContent.IdOf(i.Guid):x8}", name = i.Name, state = "registered",
             worlds = new[] { "server" }, owner = "mod:" + i.Mod, mod = i.Mod, placeholder = i.Placeholder,
             definition = JsonNode.Parse(i.Definition),
-        })), buf, cap, len);
+        }).ToList();
+        foreach (var (guid, (_, _, json)) in Defined.GroupBy(d => d.Guid).ToDictionary(g => g.Key, g => g.Last()))  // the later one has the id
+            if (!Items.Any(i => i.Guid == guid))
+            {
+                var gone = json["placeholder"] as JsonObject;
+                var state = Orphans.Contains(guid) ? "orphaned" : _standInState;
+                list.Add(new
+                {
+                    kind = "item", guid = guid.ToString("D"), id = $"0x{NewContent.IdOf(guid):x8}", name = (string)json["name"]!, state,
+                    worlds = state == "registered" ? new[] { "server" } : [], owner = gone is null ? "server sync" : "missing content",
+                    mod = (string?)gone?["mod"] ?? "", placeholder = gone is not null, definition = (JsonNode?)json.DeepClone(),
+                });
+            }
+        var rc = Text(JsonSerializer.Serialize(list), buf, cap, len);
         if (rc == ContentNative.Ok) _itemReads++;
         return rc;
     }

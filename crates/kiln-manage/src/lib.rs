@@ -71,6 +71,7 @@
 //! | [`admin`] | KAP/1 protocol, admin client, file bridge, SSH tunnel, endpoint discovery |
 //! | [`modpack`] | server modpacks: build, publish, inspect, download, install |
 //! | [`cook`] | cooking a mod folder with them, what "needs a cook" means, the record per game (`cooktools`) |
+//! | [`prepass`] | pre-start ShroudForge asset pass (`kiln-prepass.exe`), run after the last background cook |
 //! | [`cooktools`] | the cook tools this build carries (`cooktools`): unpack, the Python to run them, the command |
 //! | [`gameart`] | game art from the installed client's KFC4 data (save editor icons, UI, fonts) |
 //! | [`catalog`] | local game-data catalogs (items, templates, ...) for the linter, VS Code, Kiln.GameIds |
@@ -148,6 +149,7 @@ pub mod quick;
 pub mod give_way;
 #[cfg(feature = "cooktools")]
 pub mod cook_ahead;
+pub mod prepass;
 pub mod kept;
 pub mod replaced;
 pub mod settings_files;
@@ -156,6 +158,7 @@ pub mod config_orphans;
 pub(crate) mod durable;
 pub mod engine_mods;
 pub mod emf_deps;
+pub mod lua_host;
 pub mod game_files;
 pub mod restore_data;
 pub mod found;
@@ -207,6 +210,10 @@ pub mod rented;
 // game art (feature `gameart`)
 #[cfg(feature = "cooktools")]
 pub mod cook;
+#[cfg(feature = "cooktools")]
+pub mod cook_pool;
+#[cfg(feature = "cooktools")]
+pub mod cookclips;
 #[cfg(feature = "cooktools")]
 pub mod cooktools;
 #[cfg(feature = "cooktools")]

@@ -102,7 +102,7 @@ class Cooked:
                 c = ps[p["child"]]
                 if c["parent"] != i or c["depth"] != 1:
                     bad.append(f"entry {i}: child doesn't point back")
-            if p["depth"] and p["maxCount"] > P["KILN_VFX_MAX_PARTICLES"]:
+            if p["maxCount"] > 798914:  # what the game has room for (kMaxAlive in ../../cook/vfxcook.h)
                 bad.append(f"entry {i}: maxCount")
             info = v["stateInfos"][i]
             if info["sizeInBytes"] != p["stateSizeInBytes"]:

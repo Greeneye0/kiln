@@ -67,6 +67,7 @@ public static class StatusLines
     private static readonly object Lock = new();
     private static StatusLine[] _lines = [];
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
+    private static readonly HashSet<(string ModId, string Id)> WarnedLongIds = new();
     private static long _sequence, _generation, _epoch;
     private static volatile Cached? _cache;
     private static volatile Task<IReadOnlyList<ModStatus>>? _refresh;
@@ -196,13 +197,15 @@ public static class StatusLines
     {
         if (owner is { Alive: false }) UiModCalls.Refuse(owner);
         var modId = owner?.Info.Id ?? "kiln";
+        StatusLine? result = null;
+        var warnLong = false;
         lock (Lock)
         {
             if (owner is { Alive: false }) UiModCalls.Refuse(owner);
             if (Watch(owner))
             {
                 id ??= "line" + (_sequence + 1);
-                if (id.Length > 64) throw new ArgumentException("a status line's id is at most 64 characters", nameof(id));
+                if (id.Length > 64) warnLong = WarnedLongIds.Add((modId, id));
                 var existing = _lines.FirstOrDefault(l => ReferenceEquals(l.Owner, owner) && l.ModId == modId && l.Id == id);
                 if (existing is not null)
                 {
@@ -210,16 +213,28 @@ public static class StatusLines
                     existing.Pushed = text;
                     existing.Failing = false;
                     Invalidate();
-                    return existing;
+                    result = existing;
                 }
-                var line = new StatusLine(modId, owner, id, source, text, ++_sequence);
-                _lines = [.. _lines, line];
-                Invalidate();
-                return line;
+                else
+                {
+                    result = new StatusLine(modId, owner, id, source, text, ++_sequence);
+                    _lines = [.. _lines, result];
+                    Invalidate();
+                }
             }
         }
-        ModContext.LateCall(api, owner);  // its boot ended since the check: logged outside the lock
-        return null;
+        if (result is null)
+        {
+            ModContext.LateCall(api, owner);  // its boot ended since the check: logged outside the lock
+            return null;
+        }
+        if (warnLong)
+        {
+            var msg = $"status line id of {modId} is {id!.Length} characters (usual length is at most 64); kept as asked";
+            if (owner is not null) owner.Log.Warn(msg);
+            else Backend.Current.Log(0, LogLevel.Warn, msg);
+        }
+        return result;
     }
 
     internal static void Remove(StatusLine line)
@@ -241,6 +256,7 @@ public static class StatusLines
             lock (Lock)
             {
                 Watched.Remove(mod);
+                WarnedLongIds.RemoveWhere(k => k.ModId == mod.Info.Id);
                 _lines = _lines.Where(l => !ReferenceEquals(l.Owner, mod)).ToArray();
                 Invalidate();
             }
@@ -372,6 +388,7 @@ public static class StatusLines
         {
             _lines = [];
             Watched.Clear();
+            WarnedLongIds.Clear();
             Invalidate();
             _epoch++;  // a refresh still running (a hung test source) does not write into the next test's cache
             _cache = null;

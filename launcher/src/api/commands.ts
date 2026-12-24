@@ -1325,8 +1325,14 @@ export interface NativeJson {
     init?: { export?: string; result?: number | null; fault?: string | null; ms?: number } | null;
   }[];
 }
+export interface StopCause {
+  modId?: string | null;
+  name?: string | null;
+  message: string;
+}
 export interface StoppedStart {
   kind: "roster" | "boot-mod" | "content"; reason: string; mods: string[]; names: string[]; advice: string; utc: string; exitCode: number; pid: number;
+  causes?: StopCause[];
 }
 /** Read-only core snapshot, schema/state-capabilities.schema.json (since 0.2.0-dev.32.15). */
 export interface CapabilitiesJson {
@@ -3067,7 +3073,7 @@ export const foundIcons = (gameId: GameId, profileId: ProfileId) => call<Record<
 export const foundScan = (gameId: GameId, profileId: ProfileId) => call<FoundReport>("found_scan", { gameId, profileId });
 
 /** (0.2.0-dev.33, kiln_manage::doctor) What a Kiln Doctor check looks at. */
-export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components" | "mod-cook" | "runtime-in-library" | "voxel-store" | "missing-content" | "creature-room" | "effect-textures" | "effect-data" | "compat-layers" | "embervale-toolkit";
+export type DoctorCheck = "game-data" | "outside-loader" | "chain-missing" | "kiln-files" | "unlisted-mods" | "kiln-update" | "steam-system32" | "incomplete-emf-mods" | "startup-loader" | "community-libraries" | "mixed-components" | "mod-cook" | "runtime-in-library" | "voxel-store" | "missing-content" | "creature-room" | "effect-textures" | "effect-data" | "compat-layers" | "embervale-toolkit" | "emf-lua-host";
 /** Who carries a fix out: Kiln Doctor itself (doctor_repair), the launcher's Runtime repair, "Switch from ShroudForge",
  * update, a page, or steps for the player. */
 export type DoctorFixKind = "doctor" | "runtime-repair" | "switch-from-shroudforge" | "runtime-update" | "page" | "advice";
@@ -3103,7 +3109,7 @@ export interface DoctorFix {
   blocked?: string;
 }
 export interface DoctorFinding {
-  /** game-data-not-steam, outside-loader-<engine>, chain-missing, kiln-files, unlisted-mods, kiln-update-needed, steam-prefers-system32, incomplete-emf-mods, startup-loader-ual, greeneye-support, community-libraries, mixed-components, mod-cook, runtime-in-library, voxel-store-capped, voxel-store-over-vanilla, missing-content, creature-room-low, effect-textures-full, effect-data-full, embervale-toolkit. */
+  /** game-data-not-steam, outside-loader-<engine>, chain-missing, kiln-files, unlisted-mods, kiln-update-needed, steam-prefers-system32, incomplete-emf-mods, startup-loader-ual, greeneye-support, community-libraries, mixed-components, mod-cook, runtime-in-library, voxel-store-capped, voxel-store-over-vanilla, missing-content, creature-room-low, effect-textures-full, effect-data-full, embervale-toolkit, emf-lua-host. */
   id: string;
   check: DoctorCheck;
   level: "problem" | "warning" | "info";

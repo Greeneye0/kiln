@@ -481,8 +481,8 @@ def _rel(f, base):
 
 
 def _names(files, base):
-    """A report's {file: hash} with the names _rel gives. A cook on Windows before 1.0 wrote "..\\blocks\\a.json"; elsewhere that is only
-    changed when no file has this very name."""
+    """A report's {file: hash} with the names _rel gives. A cook on Windows before 0.2.0-dev.33.30 wrote "..\\blocks\\a.json"; elsewhere
+    that is only changed when no file has this very name."""
     return {f.replace("\\", "/") if "\\" in f and (os.sep == "\\" or not (base / f).exists()) else f: h for f, h in files.items()}
 
 

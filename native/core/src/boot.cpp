@@ -1029,6 +1029,9 @@ void boot() {
     // Server or client: its own definitions, build records and kiln.json section.
     const uint32_t side = image().side;
     apply_side(side);
+    // Settle any running or crashed background ShroudForge pre-start pass before kiln-eml, safe idle, or the game
+    // itself can open .kfc / .kfc_resources.
+    early_plugins::settle_prepass();
     gates::configure(side, config().preview_all, config().preview);  // before early plugins or any service init
     // after apply_side: kiln.json's side section may switch .NET (clr) off or on, and the plan follows what applies
     progress_state::begin(kiln_build, side_name(side), f.started_ms, started_utc, start_plan());

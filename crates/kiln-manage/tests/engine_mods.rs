@@ -159,6 +159,7 @@ fn failed_play_returns_the_refresh_activation_and_the_original_error_detail() {
         let mut p = profile::save(&dirs, &p).unwrap();
         let first = profile::activate(&dirs, &p.id, &game).unwrap();
         put(&game.path, "shrouded_engine_tweaks/mods/flymode/init.lua", b"player code");
+        std::fs::remove_file(game.path.join("shrouded_engine_tweaks/mods/flymode").join(engine_mods::MARKER)).unwrap();
         p.mods.set.clear();
         profile::save(&dirs, &p).unwrap();
         let opened = std::cell::Cell::new(false);
@@ -677,15 +678,24 @@ fn placement_refuses_modified_owned_trees_and_symlinked_roots() {
     let game = t.0.join("game");
     engine_mods::place(&dirs, &p, &game).unwrap();
     let dst = game.join("shrouded_engine_tweaks/mods/flymode");
-    // the player edited a file of the library copy: that copy is no longer Kiln's to remove. It stays, is reported
-    // as possibly still running, and does not stop the rest of the activation.
+    // the player edited a file of the library copy: it is kept aside, and the copy goes with its mod
     put(&dst, "init.lua", b"print('edited')");
+    p.mods.set.clear();
+    let rep = engine_mods::place(&dirs, &p, &game).unwrap();
+    assert!(rep.retained.is_empty() && rep.removed == ["set:flymode"], "{rep:?}");
+    assert_eq!(std::fs::read(game.join("kiln/kept-mod-files/set/flymode/init.lua.kept-1")).unwrap(), b"print('edited')");
+    // a folder the player put in place of Kiln's copy (no marker) is theirs: it stays, is reported as possibly still
+    // running, and does not stop the rest of the activation
+    p.mods.set.push(pm(&refs(&r, ModKind::Set, "flymode"), true));
+    engine_mods::place(&dirs, &p, &game).unwrap();
+    std::fs::remove_file(dst.join(engine_mods::MARKER)).unwrap();
+    put(&dst, "init.lua", b"print('mine')");
     p.mods.set.clear();
     let rep = engine_mods::place(&dirs, &p, &game).unwrap();
     assert_eq!(rep.retained.len(), 1, "{rep:?}");
     assert!(rep.retained[0].path == dst && rep.retained[0].may_run && rep.retained[0].reason.contains("managed copy changed"), "{rep:?}");
     assert!(rep.removed.is_empty(), "{rep:?}");
-    assert_eq!(std::fs::read(dst.join("init.lua")).unwrap(), b"print('edited')");
+    assert_eq!(std::fs::read(dst.join("init.lua")).unwrap(), b"print('mine')");
     let linked_game = t.0.join("linked-game");
     std::fs::create_dir_all(&linked_game).unwrap();
     std::os::unix::fs::symlink(game.join("shrouded_engine_tweaks"), linked_game.join("shrouded_engine_tweaks")).unwrap();
@@ -1021,7 +1031,7 @@ fn set_settings_written_by_the_mod_survive_activation_updates_and_removal() {
 }
 
 /// A settings file the library copy ships itself (a mod with default settings) is the player's once the mod changed
-/// it; any other library file that changed still makes the copy the player's (refused, as before).
+/// it, and goes on into the next version; any other library file that changed is kept aside before the copy goes.
 #[test]
 fn shipped_settings_file_may_change_other_library_files_may_not() {
     let t = tmp("set-shipped-settings");
@@ -1051,13 +1061,12 @@ fn shipped_settings_file_may_change_other_library_files_may_not() {
     assert_eq!(std::fs::read(game.join("kiln/kept-mod-files/set/glider/notes.txt")).unwrap(), b"mine");
     assert!(rep.kept_files[0].contains("notes.txt") && rep.kept_files[0].contains("ships its own file"), "{rep:?}");
     assert_eq!(std::fs::read(dst.join("readme.txt")).unwrap(), b"v2");
-    // a changed library file that is no settings file: retained and reported, nothing removed
+    // a changed library file that is no settings file: kept aside, and the copy goes with its mod
     put(&dst, "readme.txt", b"edited");
     p.mods.set.clear();
     let rep = engine_mods::place(&dirs, &p, &game).unwrap();
-    assert!(rep.retained.iter().any(|r| r.path == dst && r.may_run && r.reason.contains("managed copy changed")), "{rep:?}");
-    assert!(rep.removed.is_empty(), "{rep:?}");
-    assert_eq!(std::fs::read(dst.join("readme.txt")).unwrap(), b"edited");
+    assert!(rep.removed == ["set:glider"] && rep.retained.is_empty(), "{rep:?}");
+    assert_eq!(std::fs::read(game.join("kiln/kept-mod-files/set/glider/readme.txt.kept-1")).unwrap(), b"edited");
 }
 
 /// Earlier values parked as `.kept-N` in kiln/kept-mod-files are recovery copies, not files the mod wrote: when the mod
@@ -1136,6 +1145,7 @@ fn one_sf_or_set_copy_kiln_cannot_touch_never_blocks_activation_removal_or_play(
     let sf_copy = game.path.join("mods/sfpack");
     // the player tuned SET's code in place; ShroudForge's editor left a setting its own rules refuse
     put(&set_copy, "init.lua", b"print('tuned')");
+    std::fs::remove_file(set_copy.join(engine_mods::MARKER)).unwrap(); // no longer the copy Kiln placed
     put(&sf_copy, "extended.mod.json", br#"{"schemaVersion":1,"launcher":"SF","enabled":true,"targets":["client","server"],
         "settings":{"speed":{"label":"Speed","control":"slider","min":1,"max":10,"value":null}}}"#);
     // the same profile again, Play, another profile, the mods removed: all go on and report both copies
@@ -1923,11 +1933,11 @@ fn adopting_refuses_links_on_the_way_other_kinds_and_what_is_not_there() {
 }
 
 /// A ShroudForge mod's `config.txt` is no settings file to placement (ShroudForge keeps its settings in
-/// extended.mod.json): Kiln's copy whose config.txt the player changed is left as it is and the next version is not
-/// placed over it (documented in engines.md). The Live settings file (0.2.0-dev.32.3) shows that file against the
-/// package of the copy's own version, and "Use the package's default" makes the copy Kiln's again, so the update goes in.
+/// extended.mod.json): the next version brings its own, and the player's changed one is kept aside and named (KR-8NA2: a
+/// changed copy holds nothing back; before 0.2.0-dev.33.29 it held the update back). The Live settings file
+/// (0.2.0-dev.32.3) shows that file against the package of the copy's own version until then.
 #[test]
-fn a_shroudforge_copy_held_back_by_a_changed_config_txt_updates_after_use_the_packages_default() {
+fn a_shroudforge_copy_with_a_changed_config_txt_updates_and_keeps_the_players_file() {
     let t = tmp("sf-config");
     let dirs = DataDirs::at(t.0.join("data"));
     let src = t.0.join("src/workshop");
@@ -1940,25 +1950,20 @@ fn a_shroudforge_copy_held_back_by_a_changed_config_txt_updates_after_use_the_pa
     engine_mods::place(&dirs, &p, &game).unwrap();
     let copy = game.join("mods/workshop");
     put(&copy, "config.txt", b"[Workshop]\nspeed=2\n");
-    // a new build of the package in the profile: Kiln's copy holds the player's config.txt, so it stays the old one
-    put(&src, "src/mod.lua", b"-- 1.1\nreturn {}");
-    let v2 = refs(&library::import(&dirs, std::slice::from_ref(&src), &mut NoProgress).unwrap(), ModKind::ShroudForge, "workshop");
-    assert_ne!(v1.hash, v2.hash);
-    p.mods.shroudforge = vec![pm(&v2, true)];
-    let rep = engine_mods::place(&dirs, &p, &game).unwrap();
-    assert!(rep.retained.iter().any(|r| r.path == copy && r.reason.contains("managed copy changed")), "{rep:?}");
-    assert_eq!(engine_mods::marker(&copy).unwrap().hash, v1.hash);
-
     let c = engine_mods::live_configs(&dirs, &p, ModKind::ShroudForge, "workshop", Some(&game)).unwrap().remove(0);
     assert_eq!(c.owner, engine_mods::ConfigOwner::Kiln);
     assert_eq!(c.library.as_deref(), library::path_of(&dirs, &v1).unwrap().join("config.txt").to_str(), "the copy's own version");
     assert_eq!(c.changed_keys, vec![engine_mods::ChangedKey { section: Some("Workshop".into()), key: "speed".into(),
         live: Some("2".into()), default: Some("20".into()) }]);
 
-    let done = engine_mods::config_default(&dirs, &p, ModKind::ShroudForge, "workshop", &game, "config.txt", false, &|| Ok(false)).unwrap();
-    assert!(done.changed && done.kept.is_some(), "{done:?}");
+    // a new build of the package in the profile goes in; the player's config.txt is not carried into it
+    put(&src, "src/mod.lua", b"-- 1.1\nreturn {}");
+    let v2 = refs(&library::import(&dirs, std::slice::from_ref(&src), &mut NoProgress).unwrap(), ModKind::ShroudForge, "workshop");
+    assert_ne!(v1.hash, v2.hash);
+    p.mods.shroudforge = vec![pm(&v2, true)];
     let rep = engine_mods::place(&dirs, &p, &game).unwrap();
     assert_eq!(rep.placed, ["shroudforge:workshop"], "{rep:?}");
+    assert!(rep.retained.is_empty() && rep.kept_files.iter().any(|s| s.contains("config.txt")), "{rep:?}");
     assert_eq!(engine_mods::marker(&copy).unwrap().hash, v2.hash);
     assert_eq!(std::fs::read(copy.join("src/mod.lua")).unwrap(), b"-- 1.1\nreturn {}");
     // the player's 2 waits in the kept folder as a recovery copy, never carried into the new copy

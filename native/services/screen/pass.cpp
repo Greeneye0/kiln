@@ -8,6 +8,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include "../ui/pre_overlay_list.h"
 #include "chain.h"
 #include "frames.h"
 
@@ -83,6 +84,13 @@ double ms_since(std::chrono::steady_clock::time_point t0) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
 
+// kiln.ui's image list, when the frame carries it (pre_overlay_list.h); nullptr: only the public struct.
+const KilnUiPreOverlayList* given_list(const KilnUiPreOverlay& p) {
+    if (p.size < sizeof(KilnUiPreOverlayList)) return nullptr;
+    const auto* l = reinterpret_cast<const KilnUiPreOverlayList*>(&p);
+    return l->magic == kKilnUiPreOverlayListMagic && l->images && l->image_count ? l : nullptr;
+}
+
 }  // namespace
 
 struct Pass::Impl {
@@ -130,6 +138,8 @@ struct Pass::Impl {
     VkPipeline pipeline = VK_NULL_HANDLE;
     uint32_t family = UINT32_MAX;
     VkCommandPool pool = VK_NULL_HANDLE;
+    // the swapchain whose images changed once under the pass, which built again for it (images_changed): a second change there turns it off
+    VkSwapchainKHR changed_swapchain = VK_NULL_HANDLE;
     // the swapchain's: per image
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     VkExtent2D extent{};
@@ -205,6 +215,28 @@ struct Pass::Impl {
         for (uint32_t i = 0; i < m.memoryTypeCount; ++i)
             if ((bits & (1u << i)) && (m.memoryTypes[i].propertyFlags & want) == want) return i;
         return UINT32_MAX;
+    }
+
+    // ---- the swapchain's images ---------------------------------------------------------------------------------------------------
+
+    // The frame's image is the one the pass holds under its index, and kiln.ui's list, when it gives one, is the one the pass was built on.
+    bool same_images(const KilnUiPreOverlay& p) const {
+        static_assert(sizeof(VkImage) == sizeof(void*));
+        if (p.image_index >= images.size() || static_cast<void*>(images[p.image_index]) != p.image) return false;
+        const KilnUiPreOverlayList* l = given_list(p);
+        return !l || (l->image_count == images.size() && std::memcmp(l->images, images.data(), images.size() * sizeof(VkImage)) == 0);
+    }
+
+    // The same swapchain with other images than the pass was built on. True: it builds again, once for a swapchain; a second time it turns off.
+    bool images_changed(const KilnUiPreOverlay& p) {
+        if (changed_swapchain == swapchain) {
+            turn_off("present of an image the swapchain did not list");
+            return false;
+        }
+        changed_swapchain = swapchain;
+        logf(KILN_LOG_WARN, "screen: the swapchain's image list changed (the game presents image %u, %p, of the %zu the pass was built on): the pass "
+             "builds again", p.image_index, p.image, images.size());
+        return true;
     }
 
     // ---- building, on the builder thread ----------------------------------------------------------------------------------------
@@ -548,6 +580,7 @@ struct Pass::Impl {
         pool = VK_NULL_HANDLE;
         family = UINT32_MAX;
         format = VK_FORMAT_UNDEFINED;
+        changed_swapchain = VK_NULL_HANDLE;
         device = VK_NULL_HANDLE;
     }
 
@@ -749,8 +782,9 @@ bool Pass::prepare(const KilnUiPreOverlay& p, bool backdrop) {
     const auto device = static_cast<VkDevice>(p.device);
     const auto format = static_cast<VkFormat>(p.format);
     if (st == Impl::Ready) {
-        if (device == d.device && p.swapchain == static_cast<void*>(d.swapchain) && format == d.format && p.width == d.extent.width &&
-            p.height == d.extent.height && p.queue_family == d.family) {
+        const bool target = device == d.device && p.swapchain == static_cast<void*>(d.swapchain) && format == d.format &&
+                            p.width == d.extent.width && p.height == d.extent.height && p.queue_family == d.family;
+        if (target && d.same_images(p)) {
             if (backdrop) d.start_chain(p);
             return true;
         }
@@ -759,6 +793,10 @@ bool Pass::prepare(const KilnUiPreOverlay& p, bool backdrop) {
         if (d.cstate.load(std::memory_order_acquire) == Impl::Building) return false;
         d.join_chain();
         if (!d.wait_for_flight(0)) return false;
+        if (target && !d.images_changed(p)) {
+            d.destroy_swapchain_objects();
+            return false;
+        }
         d.destroy_swapchain_objects();
         d.forget_slowness();
     }
@@ -781,19 +819,30 @@ bool Pass::prepare(const KilnUiPreOverlay& p, bool backdrop) {
     // Here and not on the builder's thread: the swapchain may not be used by two threads at once, and the game presents on it between frames.
     d.swapchain = static_cast<VkSwapchainKHR>(p.swapchain);
     d.extent = {p.width, p.height};
-    uint32_t count = 0;
-    VkResult r = d.fn.vkGetSwapchainImagesKHR(d.device, d.swapchain, &count, nullptr);
-    if (r == VK_SUCCESS && (count == 0 || count > kMaxImages)) {
-        d.turn_off("the swapchain has %u images", count);
-        return false;
-    }
-    if (r == VK_SUCCESS) {
-        d.images.resize(count);
-        r = d.fn.vkGetSwapchainImagesKHR(d.device, d.swapchain, &count, d.images.data());
-    }
-    if (r != VK_SUCCESS) {
-        d.turn_off("the swapchain's image list gave VkResult %d", static_cast<int>(r));
-        return false;
+    // kiln.ui's list when it gives one, so that both draw on the same images; only without it the swapchain is asked here.
+    if (const KilnUiPreOverlayList* given = given_list(p)) {
+        if (given->image_count > kMaxImages) {
+            d.turn_off("the swapchain has %u images", given->image_count);
+            return false;
+        }
+        static_assert(sizeof(VkImage) == sizeof(void*));
+        d.images.resize(given->image_count);
+        std::memcpy(d.images.data(), given->images, given->image_count * sizeof(VkImage));
+    } else {
+        uint32_t count = 0;
+        VkResult r = d.fn.vkGetSwapchainImagesKHR(d.device, d.swapchain, &count, nullptr);
+        if (r == VK_SUCCESS && (count == 0 || count > kMaxImages)) {
+            d.turn_off("the swapchain has %u images", count);
+            return false;
+        }
+        if (r == VK_SUCCESS) {
+            d.images.resize(count);
+            r = d.fn.vkGetSwapchainImagesKHR(d.device, d.swapchain, &count, d.images.data());
+        }
+        if (r != VK_SUCCESS) {
+            d.turn_off("the swapchain's image list gave VkResult %d", static_cast<int>(r));
+            return false;
+        }
     }
     d.transfer = transfer;
     {
@@ -806,6 +855,7 @@ bool Pass::prepare(const KilnUiPreOverlay& p, bool backdrop) {
     d.logf(KILN_LOG_INFO, "screen: building the pass for swapchain %ux%u format %u (%s)", p.width, p.height, p.format, transfer_name(transfer));
     // The thread takes what it needs by value: `p` ends with this present.
     KilnUiPreOverlay copy = p;
+    copy.size = sizeof copy;  // the public struct alone: kiln.ui's list ends with this present
     copy.wait_semaphores = nullptr;
     copy.wait_count = 0;
     d.state.store(Impl::Building, std::memory_order_release);
@@ -851,10 +901,7 @@ bool Pass::present(const KilnUiPreOverlay& p, GpuFrame& frame, const BackdropFra
         d.turn_off("the game's present waits on %u semaphores", p.wait_count);
         return false;
     }
-    if (i >= d.images.size() || static_cast<void*>(d.images[i]) != p.image) {
-        d.turn_off("present of an image the swapchain did not list");
-        return false;
-    }
+    if (!d.same_images(p)) return false;  // prepare() builds again for them, or turns the pass off
     // This image's frames still on the GPU, oldest first: those done by now are collected (their times, their exposure measurement), no wait.
     const uint32_t n = static_cast<uint32_t>(d.images.size());
     uint32_t busy[kSlotsPerImage];
@@ -968,6 +1015,7 @@ void Pass::gone(void* device, void* swapchain) {
     if (!d.device || device != static_cast<void*>(d.device)) return;
     // what was found too slow belongs to its swapchain, also once an idle release let go of it (the next one is measured again)
     if (!swapchain || swapchain == static_cast<void*>(d.slow_swapchain)) d.forget_slowness();
+    if (!swapchain || swapchain == static_cast<void*>(d.changed_swapchain)) d.changed_swapchain = VK_NULL_HANDLE;
     if (swapchain && swapchain != static_cast<void*>(d.swapchain)) return;
     if (!d.wait_for_flight(kGoneWaitNs)) {
         d.logf(KILN_LOG_WARN, "screen: the GPU is still using the pass after a second: its objects are left alone");

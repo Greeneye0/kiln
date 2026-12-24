@@ -41,17 +41,17 @@ the build at start (`vfx: <mod>: blocks/<file>.json: vfx.<name>.gameSpriteModule
 
 | Particle field | Value | Default |
 |---|---|---|
-| `burst` | particles at the start and at each loop, 0 to 65535 | 0 |
-| `rate` | per second; at most 64 spawn per tick | 0 |
+| `burst` | particles at the start and at each loop (64 a tick, so a large one takes a while; warns above 65535 and ends at 1048576) | 0 |
+| `rate` | per second; at most 64 spawn per tick, about 3840 a second (warns above) | 0 |
 | `duration` | seconds of emission. 0 with a rate: until stopped | |
 | `delay`, `loop` | seconds; restart after the duration, which must be above 0 | 0, false |
 | `time` | since 1.0: `"real"`, or `"speed"`: the emitter's clock runs at the play's `speed` (`delay`, `duration`, `rate`, bursts, loops; `KE_FLAG_SPEED_TIME`) | real |
-| `maxCount` | alive at once, 1 to 4096 | capacity for count=16, capped at 4096 |
+| `maxCount` | alive at once, 1 to 798914 (warns above 4096) | capacity for count=16, capped at 4096 |
 | `lifetime`, `speed` | seconds, m/s: a number or `[min, max]` | 1, 1 |
 | `spread` | `"up"`, `"sphere"`, `"outward"` (away from the shape's centre), `{"cone": degrees}` | up |
 | `spawnRadius` | metres: start inside a sphere. The same as `"shape": {"sphere": r}` | 0 |
 | `shape` | `"point"`, `{"sphere": r, "inner": r2}`, `{"shell": r}`, `{"hemisphere": r, "inner": r2}`, `{"box": [x, y, z]}` (full sizes), `{"disc": r, "inner": r2}`, `{"ring": r}`, `{"line": length}` (along x), in the effect's space | point |
-| `align`, `stretch` | `"camera"` or `"velocity"`: a camera-facing quad turns to its motion; metres of extra length per m/s, 0 to 100, with `velocity` only | camera, 0 |
+| `align`, `stretch` | `"camera"` or `"velocity"`: a camera-facing quad turns to its motion; metres of extra length per m/s (warns above 100), with `velocity` only | camera, 0 |
 | `shader` | a verified hook module is linked into Kiln's sprite; any refusal uses sprite fallback. Path: `"shaders/build/x.spv"` or `{"file", "constants": [up to 8]}` ([shaders.md](../modding/shaders.md)). | Kiln's sprite |
 | `gravity`, `acceleration` | m/s² on world y; `[x, y, z]`, added together | 0 |
 | `drag` | per second | 0 |
@@ -60,7 +60,7 @@ the build at start (`vfx: <mod>: blocks/<file>.json: vfx.<name>.gameSpriteModule
 | `alpha` | 0 to 1 over life: a curve | 1 |
 | `color` | sRGB over life: `"#rrggbb"`, a list, or `{"keys": [[t, "#rrggbb"], ...]}` | white |
 | `intensity` | multiplies the colour, which may exceed 1 | 1 |
-| `texture` | a PNG in the mod, or `{"file": ..., "linear": true}` for data. Power of two, 4 to 2048 | soft glow for plain quads |
+| `texture` | a PNG in the mod, or `{"file": ..., "linear": true}` for data. Power of two, 4 to 16384 (warns above 2048) | soft glow for plain quads |
 | `model` | [A rigid item or prop model](model-presentation.md) by its portable key | none |
 | `fallbackTexture` | With `model`, a PNG in the same format as `texture`. The client draws it when the model is unavailable at startup | soft glow |
 | `sampler` | `"wrap"`, `"mirror"`, `"clamp"`, `"clampToZero"` | wrap |
@@ -97,7 +97,7 @@ default 1, or 0 when `surfaces` leaves out `terrain`). Values outside tested ran
 
 `sound` is accepted and counted in the budget, but not played yet: a VFX needs a sound module first, and the log says so.
 
-A mistake names the block and the field: `frost-fx: blocks/x.json: vfx.frost_burst.particles[0].maxCount: 4097 is outside 1..4096`. A wrong block
+A mistake names the block and the field: `frost-fx: blocks/x.json: vfx.frost_burst.particles[0].maxCount: 0 is outside 1..798914`. A wrong block
 registers nothing, and the file's other blocks still load. Unknown fields are errors. A `flipbook` warns when the PNG's size can't divide into the
 grid; a grid that divides but doesn't match the art can't be detected.
 
@@ -242,7 +242,7 @@ the installed game. Blocks add 280 B of meshes at most, so a stale number refuse
 | "too many vfx sounds" | 16; the game uses 6, so 10 | Budget |
 | "too many vfx curves" | 16; the game uses 8, so 8 | Budget. Blocks use none: curves live in the parameter data |
 | "too many streamed textures" | 16,384 slots, one reserved; the game uses 14,169, so 2,214 | Budget: the whole mod is refused, by name. A texture two materials share counts once |
-| A Pbr material with no slot: its model silently doesn't draw | 4,096 alive at once; the game has 3,471, so 625 are always safe | Budget |
+| A Pbr material with no slot: its model silently doesn't draw | 4,096 alive at once; the game has 3,471, so 625 are always safe | Budget: warns, because overflow is non-fatal (models without a slot simply don't draw) |
 | "corrupted streamed texture parameters" | a material from after boot, with a texture the renderer didn't list | A definition from code waits for the next start |
 | "error loading streamed texture mip tail" | a tail blob not served | Blobs are served before what names them. If serving fails, nothing is registered |
 | "SmallDynamicArray is out of elements" | more than 8 images in one feedback list | A block makes at most 4 |
@@ -257,10 +257,11 @@ These aren't aborts, but the builder holds them too:
 
 | Rule | Why |
 |---|---|
-| `maxCount` ≤ 4,096, in the schema and the builder | The game reads it on the CPU, where the modules can't enforce it |
+| `maxCount` > 4,096 | Warns; derived counts stay at 4,096 unless `maxCount` is set. Above 798,914 the block is refused: the states and three lists of a model particle (84 bytes each) then no longer fit the 64 MiB the game keeps for all effects, and from about 51 million on its 32-bit size wraps round, so that it writes past a block that is too small |
 | A burst alone gets a duration of 0.001 s | With 0, the emitter runs until the instance stops |
 | Mesh blobs are multiples of 28 B | The game computes `vertexOffset` as allocation offset / 28, so another size shifts every mesh loaded after it, the game's included |
-| At most 55 entries per VFX, parameter data under 64 KB | The game's largest, and its 16-bit ranges |
+| Parameter data under 64 KB | The resource's 16-bit parameter ranges (`Range16`) cannot hold more than 65,532 bytes |
+| At most 64 entries (warns above 55, the game's largest) | Starting an effect lists its entries in an array of 64 that cannot grow: one more ends the game ("No allocator set in BaseDynamicArray") |
 | `kiln/config/vfx.json` `{"enabled": false}` | Skips everything before the game can see it |
 
 ## kiln-vfxcook

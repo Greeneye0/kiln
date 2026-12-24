@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Populate /usr/local/bin/kilnctl and /opt/kiln/bundle/ during Docker image build.
+# Populate /opt/kiln/bin/kilnctl and /opt/kiln/bundle/ during Docker image build.
 # Uses local staging artifacts if present under ARTIFACTS_DIR, otherwise fetches
 # SHA-256 verified artifacts from frostdev.io.
 
@@ -9,7 +9,7 @@ KILN_CHANNEL="${KILN_CHANNEL:-dev}"
 KILN_VERSION="${KILN_VERSION:-latest}"
 ARTIFACTS_DIR="${ARTIFACTS_DIR:-/tmp/build-artifacts}"
 KILN_ROOT="${KILN_ROOT:-/opt/kiln}"
-KILNCTL_DEST="${KILNCTL_DEST:-/usr/local/bin/kilnctl}"
+KILNCTL_DEST="${KILNCTL_DEST:-$KILN_ROOT/bin/kilnctl}"
 FEED_URL="${KILN_FEED_URL:-https://frostdev.io/kiln/status/feed.json}"
 DOWNLOADS_BASE="${KILN_DOWNLOADS_BASE:-https://frostdev.io/kiln/downloads}"
 

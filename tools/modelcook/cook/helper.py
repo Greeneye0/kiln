@@ -19,8 +19,8 @@ def main():
     os.close(null)
     os.dup2(2, 1)
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C is the cook's: it ends its helpers
-    if hasattr(os, "nice"):
-        os.nice(10)  # the person at this machine comes first (Windows: the cook starts its helpers below normal)
+    if hasattr(os, "nice") and os.environ.get("KILN_COOK_PLAY") != "1":
+        os.nice(19)  # lowest Unix priority so the person at this machine comes first (Windows: below normal)
     try:
         with open("/proc/self/oom_score_adj", "w", encoding="ascii") as f:
             f.write("800")  # a Linux out of memory ends this helper, whose work the cook then does, and not the game or the server beside it

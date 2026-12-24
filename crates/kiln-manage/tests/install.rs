@@ -1961,6 +1961,8 @@ fn retained_set_cleanup_warns_that_kiln_can_still_run_it_without_a_standalone_lo
         profile::activate(&dirs, &p.id, &gi).unwrap();
         let dst = game.join("shrouded_engine_tweaks/mods/set-player");
         put(&dst, "init.lua", b"player code");
+        // a folder the player put in place of Kiln's copy (no marker): it stays
+        std::fs::remove_file(dst.join(kiln_manage::engine_mods::MARKER)).unwrap();
         let empty = profile::create(&dirs, "Empty", None).unwrap();
         let activation = profile::activate(&dirs, &empty.id, &gi).unwrap();
         let retained = activation.retained.iter().find(|r| r.path == dst).unwrap();
@@ -3111,10 +3113,11 @@ fn detects_dinput8_moved_to_shroudforge_recycle_bin_and_ignores_unrelated_entrie
     assert!(st.missing_files.is_empty());
     assert!(!st.dinput8_recycled_by_shroudforge);
 
-    // Negative cases: wrong reason, wrong sha256 (SF's own old DLL), and stale timestamp (before install)
+    // Negative cases: another reason, wrong sha256 (SF's own old DLL), and stale timestamp (before install)
     std::fs::remove_dir_all(game.join("shroudforge/recycle-bin")).unwrap();
     std::fs::remove_file(game.join("dinput8.dll")).unwrap();
-    write_manifest("system-update-1", "System update", installed_ts + 120, "dinput8.dll", &dinput8_sha);
+    write_manifest("mod-removed-1", "Removed mod", installed_ts + 120, "dinput8.dll", &dinput8_sha);
+    write_manifest("system-update-wrong-sha", install::SF_SYSTEM_UPDATE_REASON, installed_ts + 120, "dinput8.dll", &"0".repeat(64));
     write_manifest(
         "legacy-shroudforge-dlls-wrong-sha",
         install::SF_LEGACY_DLLS_REASON,
@@ -3161,5 +3164,11 @@ fn detects_dinput8_moved_to_shroudforge_recycle_bin_and_ignores_unrelated_entrie
 
     // Control: one proven entry among them (Kiln's hash, after the last install) is enough
     write_manifest("legacy-shroudforge-dlls-2", install::SF_LEGACY_DLLS_REASON, installed_ts + 180, "dinput8.dll", &dinput8_sha);
+    assert!(install::status(&dirs, &inst).unwrap().dinput8_recycled_by_shroudforge);
+
+    // The Updater's system upgrade moves the same file under its own reason: with Kiln's hash that is proof too
+    std::fs::remove_dir_all(game.join("shroudforge/recycle-bin/legacy-shroudforge-dlls-2")).unwrap();
+    assert!(!install::status(&dirs, &inst).unwrap().dinput8_recycled_by_shroudforge);
+    write_manifest("system-update-2", install::SF_SYSTEM_UPDATE_REASON, installed_ts + 180, "dinput8.dll", &dinput8_sha);
     assert!(install::status(&dirs, &inst).unwrap().dinput8_recycled_by_shroudforge);
 }

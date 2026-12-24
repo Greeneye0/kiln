@@ -36,7 +36,7 @@ Every creature of the block gets its own copy of the values (kiln.creatures' pri
 |---|---|---|
 | `Sight`, `SightAngle`, `Aggro` | See [npc-blocks.md](npc-blocks.md#ai) | `combatCommitmentSetup.view.*`, `gain.inRange.range` |
 | `Leash` | How far from its home it chases a target, in metres; 0 is no limit. See [The leash](#the-leash) | `EnemySettings.maxTargetDistanceToHomeZone` |
-| `NightSight` | Share of `Sight` at night, 0..4 (the Vukah's 0.6) | `combatCommitmentSetup.view.nightRangeFactor` |
+| `NightSight` | Share of `Sight` at night (the Vukah's 0.6) | `combatCommitmentSetup.view.nightRangeFactor` |
 | `Hears`, `Hearing` | Reacts to noise at all; share of the game's noise ranges | `noiseListenerSetup.isEnabled`, `listenRangeFactor` |
 | `Threat` | How much it draws enemies' attention, 1 as the game has it | `threatFactor` |
 | `Roam { Min, Max, FromHome }` | Wanders while idle; turns the game's Roaming on | `roamingSetup.*` |
@@ -64,6 +64,19 @@ A player with a bow who stands outside the leash can therefore hit it without an
   Before 1.0, `Leash` set that one, and the chase had no limit.
 - The creature needs a place for the value. Kiln gives it one when it spawns the creature, and so do the game's spawners. When one has none,
   kiln.log says `leash: ...` with the reason, and the creature is otherwise as the block says.
+
+**What is known to work.** Kiln took only these ranges until now, and no problem inside them is known. A larger number is used as you write it, with a warning at
+load that names the block and the field. Nobody has tried it, so look at the creature in the game.
+
+| Field | Known to work |
+|---|---|
+| `NightSight` | 0 to 4 |
+| `Hearing` | 0 to 10 |
+| `Threat` | 0 to 100 |
+| `HelpRadius` | 0 to 200 m |
+| `Roam.Min`, `Roam.Max`, `Flee.Min`, `Flee.Max` | 0 to 500 m |
+| `Roam.FromHome` | 0 to 1,000 m |
+| `SenseEvery` | 0.05 to 60 seconds. Above 86,400 (a day) is an error: Kiln keeps an answer a day at most |
 
 ### Running away
 `Flee.Below` makes a creature run once its health is at or below that share; a rule can make it run too, with `Act.Flee()`. What it does when it
@@ -237,7 +250,7 @@ string Describe(EntityId player)
   more, so a factor above 1 doesn't reach beyond that.
 - **Two mods on one entity multiply**, as the game's own factors do: 0.5 from one and 0.8 from another make 0.4. `Of(...).Mine` is your mod's part.
   Setting it again replaces only your own.
-- **How long:** for `seconds` (0 to 86400), or until given back at 0. It also goes when the entity leaves the world, when the world stops and
+- **How long:** for `seconds` (0 or more; above 86400 s warns once per mod), or until given back at 0. It also goes when the entity leaves the world, when the world stops and
   when the mod unloads. Someone who comes back is a new entity: set it again.
 - **Where:** a server, or a world a client hosts. On a client that joined somebody's world `Available` is false, `Set` throws
   `NotSupportedException`, `Reset` does nothing and `Of` answers factor 1.

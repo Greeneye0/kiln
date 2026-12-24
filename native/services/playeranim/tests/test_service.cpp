@@ -1034,7 +1034,7 @@ bool boot_state_staging_tests() {
     const size_t before = g_boot_poses.size();
     const std::vector<std::pair<ojson, const char*>> wrong = {
         {{{"clip", "c"}, {"like", "a/b/c"}}, "State or Machine/State"},
-        {{{"clip", "c"}, {"like", "Parry_FullBody"}, {"blendIn", 9}}, "blendIn"},
+        {{{"clip", "c"}, {"like", "Parry_FullBody"}, {"blendIn", -0.1}}, "blendIn"},
         {{{"clip", "c"}, {"like", "Parry_FullBody"}, {"speed", 0}}, "speed"},
         {{{"clip", "c"}, {"like", "Parry_FullBody"}, {"loop", "yes"}}, "loop"},
         {{{"clip", ""}, {"like", "Parry_FullBody"}}, "clip"},
@@ -1090,6 +1090,9 @@ bool boot_state_staging_tests() {
     refused = refused && define_json(boot_state(kLunge, 7, "b", "x/y")).rc == KILN_ERR_INVALID_ARGUMENT &&
               define_json(boot_state(kLunge, 7, "B!", "z")).rc == KILN_ERR_INVALID_ARGUMENT;
     say(refused && g_boot_poses.size() == before, "define_json: a wrong state is refused at once with the reader's reason and stages nothing");
+    const DefineAnswer long_blend = define_json(boot_state({{"clip", "c"}, {"like", "Parry_FullBody"}, {"blendIn", 9}}, 7, "b", "slow"));
+    say(long_blend.rc == KILN_OK && staged("b", "slow") != g_boot_poses.end(), "define_json: blendIn above 5 s stages (warns at merge)");
+    g_boot_poses.erase({"b", "slow"});
 
     // Use wire bytes. Building an object first would erase the repeated keys before the service saw them.
     for (const std::string& text : std::vector<std::string>{

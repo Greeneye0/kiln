@@ -1213,6 +1213,7 @@ pub fn library_upload(dirs: &crate::paths::DataDirs, r: &crate::library::Library
         return Ok(path.join(name));
     }
     crate::server::instance::validate_name(&r.id).map_err(|_| Error::invalid(format!("{:?} is not a mod id a server folder can take", r.id)))?;
+    let _asked = crate::give_way::ask(&dirs.root);
     let out = tmp.join(format!("{}.zip", r.id));
     let zerr = |e: zip::result::ZipError| Error::new(ErrorCode::Io, format!("packing {}: {e}", r.id));
     let f = std::fs::File::create(&out).map_err(crate::util::io_at(&out, "writing"))?;

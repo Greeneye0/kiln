@@ -28,6 +28,7 @@ from .common import (
     log_info,
     log_warn,
     now_utc_iso,
+    parse_semver,
     read_json_optional,
     safe_rel_path,
     sha256_file,
@@ -48,8 +49,11 @@ DOWNLOADS_BASE_URL = "https://frostdev.io/kiln/downloads"
 PACKS_INDEX_URL = "https://frostdev.io/kiln/downloads/packs/index.json"
 
 BAKED_BUNDLE_DIR = Path("/opt/kiln/bundle")
-BAKED_KILNCTL = Path("/usr/local/bin/kilnctl")
+BAKED_KILNCTL = Path("/opt/kiln/bin/kilnctl")
 BAKED_VERSION_FILE = Path("/opt/kiln/version")
+
+_OUTDATED_IMAGE_WARNED: set[str] = set()
+_BETA_BUILD_RE = re.compile(r"\+beta\.(\d+)$")
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 STEAM_SUCCESS_RE = re.compile(r"Success!\s+App\s+'2278520'")
@@ -73,11 +77,112 @@ class UpdatePlan:
     notes: list[str] = field(default_factory=list)
 
 
+def _is_nonempty_exec(path: Path) -> bool:
+    try:
+        return path.is_file() and path.stat().st_size > 0 and os.access(path, os.X_OK)
+    except OSError:
+        return False
+
+
 def resolve_kilnctl_bin(state_dir: Path) -> str:
     staged = state_dir / "kiln" / "bin" / "kilnctl"
-    if staged.is_file() and os.access(staged, os.X_OK):
+    if _is_nonempty_exec(staged):
         return str(staged)
     return str(BAKED_KILNCTL)
+
+
+def read_baked_kiln_version(version_file: Path | None = None) -> str | None:
+    path = BAKED_VERSION_FILE if version_file is None else version_file
+    if not path.is_file():
+        return None
+    try:
+        raw = path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None
+    return _normalize_release_version(raw) if raw else None
+
+
+def _is_newer_kiln_release(candidate: str, baked: str) -> bool:
+    norm_cand = _normalize_release_version(candidate)
+    norm_baked = _normalize_release_version(baked)
+    if parse_semver(norm_cand) is None or parse_semver(norm_baked) is None:
+        return False
+    cmp_core = compare_semver(norm_cand, norm_baked)
+    if cmp_core != 0:
+        return cmp_core > 0
+    m_cand = _BETA_BUILD_RE.search(norm_cand)
+    m_baked = _BETA_BUILD_RE.search(norm_baked)
+    if m_cand and m_baked:
+        return int(m_cand.group(1)) > int(m_baked.group(1))
+    return False
+
+
+def retire_stale_staged_kilnctl(
+    state_dir: Path,
+    environ: dict[str, str] | None = None,
+) -> bool:
+    """Retire an auto-updated staged kilnctl that is equal to or older than the image's baked Kiln version.
+
+    Leaves hand-placed binaries/stubs (no staged-release.json), explicitly pinned KILN_VERSION installs,
+    and newer staged binaries (when rolling back to an older image) untouched.
+    """
+    env = os.environ if environ is None else environ
+    requested_ver = env_str("KILN_VERSION", "latest", env).strip() or "latest"
+    if requested_ver.lower() != "latest":
+        return False
+    baked = read_baked_kiln_version()
+    if not baked or parse_semver(baked) is None or not _is_nonempty_exec(BAKED_KILNCTL):
+        return False
+    staged_meta_path = state_dir / "kiln" / "staged-release.json"
+    staged_meta = read_json_optional(staged_meta_path)
+    if not isinstance(staged_meta, dict) or not staged_meta.get("folder"):
+        return False
+    staged_ver = _normalize_release_version(str(staged_meta["folder"]))
+    if parse_semver(staged_ver) is None or _is_newer_kiln_release(staged_ver, baked):
+        return False
+    (state_dir / "kiln" / "bin" / "kilnctl").unlink(missing_ok=True)
+    staged_meta_path.unlink(missing_ok=True)
+    return True
+
+
+def reset_outdated_image_warning() -> None:
+    _OUTDATED_IMAGE_WARNED.clear()
+
+
+def warn_if_image_outdated(
+    installed_version: str | None = None,
+    target_version: str | None = None,
+    version_file: Path | None = None,
+) -> bool:
+    """Warn once per process when the baked Docker image is older than the installed or target Kiln release."""
+    baked = read_baked_kiln_version(version_file)
+    if not baked or baked in _OUTDATED_IMAGE_WARNED:
+        return False
+
+    newer: str | None = None
+    source = "installed"
+    if installed_version and _is_newer_kiln_release(installed_version, baked):
+        newer = installed_version.split("+", 1)[0] if not _BETA_BUILD_RE.search(_normalize_release_version(installed_version)) else _normalize_release_version(installed_version)
+    if target_version and _is_newer_kiln_release(target_version, baked):
+        norm_target = _normalize_release_version(target_version)
+        if newer is None or _is_newer_kiln_release(norm_target, newer):
+            newer = norm_target
+            source = "latest"
+
+    if newer is None:
+        return False
+
+    _OUTDATED_IMAGE_WARNED.add(baked)
+    if source == "installed":
+        detail = f"server is on Kiln {newer}"
+    else:
+        detail = f"latest Kiln is {newer}"
+    log_warn(
+        f"Docker image is outdated (built with Kiln {baked}, {detail}). "
+        "Auto-updates update Kiln and kilnctl, not the image's Wine or container scripts; "
+        "pull the latest image and recreate the container when convenient."
+    )
+    return True
 
 
 def _strip_ansi(text: str) -> str:
@@ -315,11 +420,16 @@ def fetch_and_stage_kiln_release(
     dest_kilnctl = bin_dir / "kilnctl"
     if not dest_kilnctl.is_file() or sha256_file(dest_kilnctl) != sums[kilnctl_key]:
         log_info(f"Downloading kilnctl for {folder}...")
+        dl_kwargs: dict[str, Any] = {
+            "max_bytes": 128 * 1024 * 1024,
+            "expected_sha256": sums[kilnctl_key],
+        }
+        if download_file is None:
+            dl_kwargs["mode"] = 0o755
         dl_file(
             f"{DOWNLOADS_BASE_URL}/{folder}/{kilnctl_key}",
             dest_kilnctl,
-            max_bytes=128 * 1024 * 1024,
-            expected_sha256=sums[kilnctl_key],
+            **dl_kwargs,
         )
     os.chmod(dest_kilnctl, 0o755)
 
@@ -364,22 +474,23 @@ def bundle_version(path: Path) -> str | None:
 def find_local_bundle(
     target_version: str | None,
     state_dir: Path,
-    baked_dir: Path = BAKED_BUNDLE_DIR,
+    baked_dir: Path | None = None,
     allow_fallback: bool = True,
 ) -> Path | None:
     """Locate an already cached or baked runtime bundle of target_version (its whole version: 0.2.0-dev.33.2 is not
     33.22), else (allow_fallback, or no target_version) the one of the newest version; staged before baked on a tie."""
+    resolved_baked_dir = BAKED_BUNDLE_DIR if baked_dir is None else baked_dir
     candidates: list[Path] = []
     staged_dir = state_dir / "kiln" / "bundles"
     if staged_dir.is_dir():
         candidates.extend(sorted(staged_dir.glob("kiln-runtime-*.zip"), reverse=True))
-    if baked_dir.is_dir():
+    if resolved_baked_dir.is_dir():
         for name in ("kiln-runtime.zip", "kiln-server.zip"):
-            p = baked_dir / name
+            p = resolved_baked_dir / name
             if p.is_file():
                 candidates.append(p)
-        candidates.extend(sorted(baked_dir.glob("kiln-runtime-*.zip"), reverse=True))
-        candidates.extend(sorted(baked_dir.glob("kiln-server-*.zip"), reverse=True))
+        candidates.extend(sorted(resolved_baked_dir.glob("kiln-runtime-*.zip"), reverse=True))
+        candidates.extend(sorted(resolved_baked_dir.glob("kiln-server-*.zip"), reverse=True))
 
     if not candidates:
         return None
@@ -876,6 +987,8 @@ def apply_coordinated_update(
     requested_ver = env_str("KILN_VERSION", "latest", env).strip() or "latest"
     steamcmd_bin = env_str("STEAMCMD_PATH", "/opt/steamcmd/steamcmd.sh", env).strip() or "/opt/steamcmd/steamcmd.sh"
 
+    if not dry_run:
+        retire_stale_staged_kilnctl(state_dir, env)
     kilnctl_bin = resolve_kilnctl_bin(state_dir)
     target_ver: str | None = None
     target_folder: str | None = None
@@ -898,30 +1011,39 @@ def apply_coordinated_update(
         installed_core = re.sub(r"-beta\.\d+$", "", installed_kiln.split("+", 1)[0]) if installed_kiln else None
         target_core = re.sub(r"-beta\.\d+$", "", target_ver.split("+", 1)[0]) if target_ver else None
         existing_staged = find_local_bundle(target_ver, state_dir, allow_fallback=False)
+        baked_bundle = find_local_bundle(target_ver, state_dir / ".no-staged", allow_fallback=False)
         staged_meta = read_json_optional(state_dir / "kiln" / "staged-release.json")
         baked_matches = (
             BAKED_VERSION_FILE.is_file()
             and _normalize_release_version(BAKED_VERSION_FILE.read_text(encoding="utf-8", errors="replace")) == target_ver
-            and existing_staged is not None
-            and existing_staged.parent == BAKED_BUNDLE_DIR
-            and BAKED_KILNCTL.is_file()
-            and os.access(BAKED_KILNCTL, os.X_OK)
+            and baked_bundle is not None
+            and baked_bundle.parent == BAKED_BUNDLE_DIR
+            and _is_nonempty_exec(BAKED_KILNCTL)
         )
         folder_changed = (
             isinstance(staged_meta, dict)
             and bool(staged_meta.get("folder"))
             and staged_meta.get("folder") != target_folder
         )
-        has_state_kctl = (state_dir / "kiln" / "bin" / "kilnctl").is_file()
+        has_state_kctl = _is_nonempty_exec(state_dir / "kiln" / "bin" / "kilnctl")
         has_state_bundle = (state_dir / "kiln" / "bundles" / f"kiln-runtime-{target_core}.zip").is_file()
         need_fetch = (
             existing_staged is None
-            or folder_changed
             or (
                 not baked_matches
-                and (not has_state_kctl or (installed_core != target_core and not has_state_bundle))
+                and (
+                    folder_changed
+                    or not has_state_kctl
+                    or (installed_core != target_core and not has_state_bundle)
+                )
             )
         )
+        if baked_matches and not dry_run and isinstance(staged_meta, dict):
+            # The image matches target_ver (including a pinned KILN_VERSION): retire any older auto-updated kilnctl so
+            # both resolve_kilnctl_bin and the container `kilnctl` wrapper use the image's baked binary.
+            (state_dir / "kiln" / "bin" / "kilnctl").unlink(missing_ok=True)
+            (state_dir / "kiln" / "staged-release.json").unlink(missing_ok=True)
+            kilnctl_bin = str(BAKED_KILNCTL)
         if need_fetch and not dry_run:
             try:
                 new_kilnctl, staged_bundle = fetch_and_stage_kiln_release(
@@ -932,7 +1054,7 @@ def apply_coordinated_update(
                 log_warn(f"Failed to download Kiln release {target_ver} ({exc}); checking local bundle cache")
                 staged_bundle = existing_staged
         else:
-            staged_bundle = existing_staged
+            staged_bundle = baked_bundle if baked_matches else existing_staged
     else:
         # no release to go by: what the folder had (or newer), never an older Kiln
         staged_bundle = local_bundle_for_folder(server_dir, state_dir)
@@ -956,6 +1078,7 @@ def apply_coordinated_update(
             log_info(note)
 
     if dry_run:
+        warn_if_image_outdated(installed_version=plan.installed_kiln_version, target_version=plan.target_kiln_version)
         return plan
 
     do_game_update = plan.game_update_action in ("fresh_install", "update", "forced")
@@ -969,6 +1092,7 @@ def apply_coordinated_update(
                 write_kilnctl_instance(query_port=int(cfg["queryPort"]), environ=env)
             sync_build_packs(instance_name, kilnctl_bin)
         _save_update_state(state_dir, plan)
+        warn_if_image_outdated(installed_version=plan.installed_kiln_version, target_version=plan.target_kiln_version)
         return plan
 
     was_running = bool(is_running_cb()) if is_running_cb else False
@@ -1026,6 +1150,10 @@ def apply_coordinated_update(
                 )
 
         _save_update_state(state_dir, plan)
+        warn_if_image_outdated(
+            installed_version=read_installed_kiln_version(server_dir) or plan.installed_kiln_version,
+            target_version=plan.target_kiln_version,
+        )
     except Exception as exc:
         if was_running and start_server_cb:
             log_error(f"The update failed: {exc}. Starting the server again")

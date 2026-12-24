@@ -416,7 +416,8 @@ def http_get_json(url: str, max_bytes: int = 8 << 20, timeout: float = 20.0, all
 
 
 def http_download_file(url: str, dest: Path, max_bytes: int = 1 << 30, timeout: float = 120.0,
-                       expected_sha256: str | None = None, allow_http: bool = False) -> tuple[str, int]:
+                       expected_sha256: str | None = None, allow_http: bool = False,
+                       mode: int = 0o644) -> tuple[str, int]:
     if not url.startswith("https://"):
         if not (allow_http and url.startswith("http://")):
             raise ValueError(f"refusing non-HTTPS URL: {url!r}")
@@ -446,7 +447,7 @@ def http_download_file(url: str, dest: Path, max_bytes: int = 1 << 30, timeout: 
             raise HttpDownloadError(
                 f"SHA-256 mismatch for {url}: expected {expected_sha256.lower()}, got {digest}"
             )
-        os.chmod(tmp_path, 0o644)
+        os.chmod(tmp_path, mode)
         os.replace(tmp_path, dest)
         return digest, total
     except urllib.error.HTTPError as exc:

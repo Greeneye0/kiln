@@ -336,7 +336,7 @@ StatusLines.Set("state", "waiting for the world");                  // or push a
 - **A source** runs only when the status is read, as your mod: on the thread that calls `Lines`, `All` or `Summary`, and on a
   worker thread for the menu and the dashboard. Keep it quick; read fields or atomics the tick thread wrote; touch no game
   state. A source that throws shows nothing and is logged once. Several lines are fine (`\n`); empty ones are dropped. A line
-  has an id within your mod: the same id replaces it.
+  has an id within your mod: the same id replaces it (ids over 64 characters warn once and are kept as asked).
 - **Where it shows:** the **Mods** tab of Kiln's menu on a client (under the table, refreshed about twice a second);
   `StatusLines.Summary()` as text, `StatusLines.Lines(modId)`, `StatusLines.All()`; `StatusLines.WriteToLog()` for a server's log;
   `kiln-admin`'s `mods` operation adds a `statusLines` list per mod for the dashboard.

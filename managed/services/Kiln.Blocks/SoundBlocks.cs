@@ -16,7 +16,7 @@ public sealed record SoundBlock : IBlock
 {
     /// <summary>Audio files in the mod's folder (WAV, FLAC, Ogg Vorbis, MP3): <c>["audio/frost_hum.wav"]</c>. More than one: each play picks one.</summary>
     public required IReadOnlyList<string> Clips { get; init; }
-    /// <summary>0..1, the cue's volume. Null: the game's default, 1.</summary>
+    /// <summary>The cue's volume (0..1 is known to work; higher values warn and are passed through). Null: the game's default, 1.</summary>
     public double? Volume { get; init; }
     /// <summary>Metres <c>[min, max]</c>: full volume within min, silent beyond max. Null: not positional, heard alike everywhere (UI, music).</summary>
     public double[]? Range { get; init; }
@@ -24,7 +24,7 @@ public sealed record SoundBlock : IBlock
     public bool? Loop { get; init; }
     /// <summary>The player's volume slider it follows: <c>Sfx</c>, <c>Music</c>, <c>Ui</c> or <c>Voice</c>. Null: the cook's default.</summary>
     public string? Scene { get; init; }
-    /// <summary>0..1: how much each play's pitch varies.</summary>
+    /// <summary>How much each play's pitch varies (0..1 is known to work; higher values warn and are passed through).</summary>
     public double? PitchRandomness { get; init; }
     /// <summary>Its sources' level, as the cook sets it: the active RMS in dBFS (the game's effects sit near -23).</summary>
     public double? Normalize { get; init; }
@@ -40,8 +40,16 @@ internal static partial class Compiler
     {
         ctx.Need(ClientsLevel.Mod, null, "a sound of the mod's own has to be on every player's game: nothing can send it");
         if (s.Clips is not { Count: > 0 }) throw new BlockError(ctx.Block, "clips", "a sound needs one or more audio files");
-        if (s.Volume is { } volume && (!double.IsFinite(volume) || volume is < 0 or > 1)) throw new BlockError(ctx.Block, "volume", $"{s.Volume} is outside 0..1");
-        if (s.PitchRandomness is { } pitch && (!double.IsFinite(pitch) || pitch is < 0 or > 1)) throw new BlockError(ctx.Block, "pitchRandomness", $"{s.PitchRandomness} is outside 0..1");
+        if (s.Volume is { } volume)
+        {
+            if (!double.IsFinite(volume) || volume < 0 || volume > float.MaxValue) throw new BlockError(ctx.Block, "volume", $"{s.Volume} must be finite and at least 0");
+            if (volume > 1) ctx.Warn("volume", $"{s.Volume} is above 1; values in 0..1 are known to work");
+        }
+        if (s.PitchRandomness is { } pitch)
+        {
+            if (!double.IsFinite(pitch) || pitch < 0 || pitch > float.MaxValue) throw new BlockError(ctx.Block, "pitchRandomness", $"{s.PitchRandomness} must be finite and at least 0");
+            if (pitch > 1) ctx.Warn("pitchRandomness", $"{s.PitchRandomness} is above 1; values in 0..1 are known to work");
+        }
         if (s.Normalize is { } normalize && !double.IsFinite(normalize)) throw new BlockError(ctx.Block, "normalize", "must be finite dBFS");
         if (s.Range is { } r && (r.Length != 2 || r.Any(v => !double.IsFinite(v) || v > float.MaxValue) || r[0] < 0 || r[1] <= r[0]))
             throw new BlockError(ctx.Block, "range", $"[{string.Join(", ", r)}]: [min, max] in metres, max more than min");

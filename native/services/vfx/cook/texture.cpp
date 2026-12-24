@@ -293,8 +293,8 @@ bool build_texture(const Bytes& png, const std::string& mod, const std::string& 
         *why = std::to_string(w) + "x" + std::to_string(h) + " is not a power of two on both sides";
         return false;
     }
-    if (std::min(w, h) < kMinTextureSide || std::max(w, h) > kMaxTextureSide) {
-        *why = std::to_string(w) + "x" + std::to_string(h) + " is outside " + std::to_string(kMinTextureSide) + ".." + std::to_string(kMaxTextureSide);
+    if (std::min(w, h) < kMinTextureSide || std::max(w, h) > kMaxTextureFormatSide) {
+        *why = std::to_string(w) + "x" + std::to_string(h) + " is outside " + std::to_string(kMinTextureSide) + ".." + std::to_string(kMaxTextureFormatSide);
         return false;
     }
     // sizes

@@ -21,6 +21,7 @@ A step whose "tool" (or the file's default "tool") is another cooker is left to 
 import concurrent.futures
 import hashlib
 import json
+import math
 import os
 import re
 import uuid
@@ -216,9 +217,20 @@ class Game:
 
 
 # ------------------------------------------------------------------------------------------------ helpers
+FLT_MAX = 3.4028234663852886e+38
+
+
+def is_number(v):
+    """A finite number. A whole number too large for a double is none."""
+    try:
+        return not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v)
+    except OverflowError:
+        return False
+
+
 def _num(v, what, lo=None, hi=None):
-    if isinstance(v, bool) or not isinstance(v, (int, float)):
-        raise RecipeError(f"{what}: expected a number, got {v!r}")
+    if not is_number(v):
+        raise RecipeError(f"{what}: expected a finite number, got {v!r:.40}")
     if (lo is not None and v < lo) or (hi is not None and v > hi):
         raise RecipeError(f"{what}: {v} out of range")
     return v
@@ -241,13 +253,13 @@ def _apply_cue_fields(desc, fields, what):
                 raise RecipeError(f"{w}: expected true/false")
             desc[k] = v
         elif kind == "float":
-            desc[k] = float(_num(v, w))
+            desc[k] = float(_num(v, w, -FLT_MAX, FLT_MAX))
         elif kind == "uint":
             desc[k] = int(_num(v, w, 0, 2 ** 32 - 1))
         elif kind == "u16":
             desc[k] = int(_num(v, w, 0, 65535))
         elif kind == "seconds":
-            desc[k] = {"value": int(round(_num(v, w, 0) * 1e9))}
+            desc[k] = {"value": int(round(_num(v, w, 0, 9.2e9) * 1e9))}  # nanoseconds in 64 bits
     if "positional" in fields:
         pos = fields["positional"]
         if pos in (None, False):
@@ -255,9 +267,9 @@ def _apply_cue_fields(desc, fields, what):
         elif isinstance(pos, dict) and set(pos) <= {"min", "max"}:
             desc["hasPosition"] = True
             if "min" in pos:
-                desc["minDistance"] = float(_num(pos["min"], f"{what}: positional.min", 0))
+                desc["minDistance"] = float(_num(pos["min"], f"{what}: positional.min", 0, FLT_MAX))
             if "max" in pos:
-                desc["maxDistance"] = float(_num(pos["max"], f"{what}: positional.max", 0))
+                desc["maxDistance"] = float(_num(pos["max"], f"{what}: positional.max", 0, FLT_MAX))
         else:
             raise RecipeError(f"{what}: positional: {{\"min\": m, \"max\": m}} or false")
     if "playScene" in fields and fields["playScene"] not in R.PLAY_SCENES:
@@ -373,14 +385,17 @@ def _load_inputs(c):
 def _source_opts(spec, defaults, what):
     o = {"channels": spec.get("channels", defaults.get("channels", "keep")),
          "gain": spec.get("gain", defaults.get("gain")), "normalize": spec.get("normalize", defaults.get("normalize")),
-         "start": spec.get("start", 0) or 0, "end": spec.get("end", 0) or 0}
+         "start": spec.get("start", 0) or 0, "end": spec.get("end", 0) or 0, "warnings": []}
     if o["channels"] not in ("mono", "stereo", "keep"):
         raise RecipeError(f"{what}: channels {o['channels']!r} (mono, stereo or keep)")
     if o["gain"] is not None and o["normalize"] is not None:
         raise RecipeError(f"{what}: gain and normalize exclude each other")
     for k in ("gain", "normalize"):
         if o[k] is not None:
-            _num(o[k], f"{what}: {k}", -96, 48)
+            # IEEE-754 double headroom: measure() sums (x * 10^(db/20))^2 over 2400*8 samples, which overflows double past ~3000 dB.
+            v = _num(o[k], f"{what}: {k}", -6000, 3000)
+            if v < -96 or v > 48:
+                o["warnings"].append(f"{k} {v:g} dB is outside -96..48 dB (known to work): cooked as asked; what gets too loud is cut off, what gets too quiet is lost")
     _num(o["start"], f"{what}: start", 0)
     _num(o["end"], f"{what}: end", 0)
     return o
@@ -562,6 +577,8 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
         desc, blob = R.sound_desc(frames, ch, j["qoa"], j["debugName"])
         data = R.encode(t, R.SOUND, desc)
         checks, warns, info, _ = V.sound(t, data, blob, j["pcm"], frames, ch, j["stats"], native)
+        if j["opts"].get("warnings"):
+            warns = list(j["opts"]["warnings"]) + warns
         if j["cross"] is not None:
             checks["native_equals_python_encoder"] = j["cross"]
         mode = j["mode"] or ("override" if j["explicit"] and game is not None and game.has(t, j["guid"], R.SOUND) else "new")

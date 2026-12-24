@@ -17,7 +17,7 @@ export { Modal, ConfirmDanger, ArchText, typeToConfirm, setTypeToConfirm } from 
 export type { ModalProps, ConfirmDangerProps } from "./Modal";
 export { toast, Toaster, useToasts, notifyPlacementCleanup, openLines, undoAction } from "./Toast";
 export type { ToastAction, ToastOptions } from "./Toast";
-export { TaskProgress, TaskTray, ProgressBar, StepPip, StepTrack, useTaskStep, runTask, waitTask, useTasks, useTaskFeed } from "./TaskProgress";
+export { TaskProgress, TaskTray, ProgressBar, StepPip, StepTrack, useTaskStep, runTask, waitTask, useTasks, useTaskFeed, displayTaskTitle } from "./TaskProgress";
 export type { RunTaskOptions, PipState, StepTrackProps } from "./TaskProgress";
 export { LogView, classifyLine } from "./LogView";
 export type { LogViewProps, LogLevel } from "./LogView";

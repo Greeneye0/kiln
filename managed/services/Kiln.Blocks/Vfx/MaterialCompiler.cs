@@ -141,7 +141,14 @@ internal static partial class Compiler
         void Fail(string field, string text) => throw new BlockError(ctx.Block, field, text);
         void Unit(string field, double? x)
         {
-            if (x is { } n && (n < 0 || n > 1)) Fail(field, $"{n} is outside 0..1");
+            if (x is { } n && (!double.IsFinite(n) || n < 0 || n > 1)) Fail(field, $"{n} is outside 0..1");
+        }
+        void WarnRange(string field, double? x, double hardLo, double warnLo, double warnHi)
+        {
+            if (x is not { } n) return;
+            if (!double.IsFinite(n) || !float.IsFinite((float)n)) Fail(field, "not a usable number");
+            if (n < hardLo) Fail(field, $"{n} is less than {hardLo}");
+            if (n < warnLo || n > warnHi) ctx.Warn(field, $"{n} is outside {warnLo}..{warnHi}{Untried}");
         }
         void Colour(string field, string? c)
         {
@@ -163,32 +170,43 @@ internal static partial class Compiler
         Png("albedo", m.Albedo);
         Colour("tint", m.Tint);
         Png("normal", m.Normal?.Map);
-        if (m.Normal?.Strength is < 0 or > 16) Fail("normal.strength", $"{m.Normal.Strength} is outside 0..16");
+        WarnRange("normal.strength", m.Normal?.Strength, 0, 0, 16);
         Png("params", m.Params);
         Png("metallicRoughness", m.MetallicRoughness);
         Png("occlusion", m.Occlusion);
         if (m.Params != null && (m.MetallicRoughness != null || m.Occlusion != null)) Fail("params", "holds metallic, roughness and occlusion already: give params, or metallicRoughness and occlusion");
+        // roughness and metallic pack into 8-bit UNORM channels of the params texture.
         Unit("roughness", m.Roughness);
         Unit("metallic", m.Metallic);
-        if (m.Reflectance is { Value: { } r }) Unit("reflectance", r);
+        // Non-negative: -1.0f is the PBR block sentinel for reflectance-from-params.
+        if (m.Reflectance is { Value: { } r }) WarnRange("reflectance", r, 0, 0, 1);
         else if (m.Reflectance != null && m.Params == null) Fail("reflectance", "\"params\" reads the alpha of a params map, and this material has none");
         if (m.Emissive is { } e)
         {
             Png("emissive.map", e.Map);
             Colour("emissive.color", e.Color);
-            if (e.Strength is < 0) Fail("emissive.strength", $"{e.Strength} is less than 0");
-            Unit("emissive.exposure", e.Exposure);
+            WarnRange("emissive.strength", e.Strength, 0, 0, VfxHuge);
+            WarnRange("emissive.exposure", e.Exposure, double.NegativeInfinity, 0, 1);
         }
-        if (m.AlphaTest is { Cutoff: { } c } && (c <= 0 || c > 1)) Fail("alphaTest", $"{c} is outside 0..1, above 0");
-        Unit("translucent", m.Translucent);
+        // alphaTest rescales 8-bit albedo alpha against 0.5 discard.
+        if (m.AlphaTest is { Cutoff: { } c } && (!float.IsFinite(c) || c <= 0 || c > 1)) Fail("alphaTest", $"{c} is outside 0..1, above 0");
+        WarnRange("translucent", m.Translucent, 0, 0, 1);
         if (m.Dissolve is { } d)
         {
             Colour("dissolve.color", d.Color);
-            if (d.Width is <= 0 or > 1) Fail("dissolve.width", $"{d.Width} is outside 0..1, above 0");
-            if (d.NoiseTiling is < 0) Fail("dissolve.noiseTiling", $"{d.NoiseTiling} is less than 0");
-            Unit("dissolve.noiseBlend", d.NoiseBlend);
+            if (d.Width is { } w)
+            {
+                if (!float.IsFinite(w) || w <= 0 || !float.IsFinite(1f / w)) Fail("dissolve.width", $"{w} must be above 0");
+                if (w > 1) ctx.Warn("dissolve.width", $"{w} is outside 0..1{Untried}");
+            }
+            WarnRange("dissolve.noiseTiling", d.NoiseTiling, 0, 0, VfxHuge);
+            WarnRange("dissolve.noiseBlend", d.NoiseBlend, 0, 0, 1);
         }
-        if (m.UvScale is { } uv && (uv.U < 0 || uv.V < 0)) Fail("uvScale", "must be 0 or more");
+        if (m.UvScale is { } uv)
+        {
+            if (!float.IsFinite(uv.U) || !float.IsFinite(uv.V) || uv.U < 0 || uv.V < 0) Fail("uvScale", "must be 0 or more");
+            if (uv.U > VfxHuge || uv.V > VfxHuge) ctx.Warn("uvScale", $"[{uv.U}, {uv.V}] is outside 0..{VfxHuge}{Untried}");
+        }
         if (m.Shader != null) Fail("shader", "a surface shader draws a material of kind \"transparent\": this one draws with the game's own shaders. Take it out, or make the kind transparent");
         if (m.ShaderConstants != null) Fail("shaderConstants", "goes with a surface shader, which only kind \"transparent\" takes");
         if (m.Replaces != null && !Guid.TryParse(m.Replaces, out _)) Fail("replaces", $"\"{m.Replaces}\" is not the GUID of one of the game's materials");

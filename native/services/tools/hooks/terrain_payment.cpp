@@ -7,6 +7,7 @@
 #include "terrain_payment.h"
 #include "terrain_cost_math.h"
 #include "../code_conflict.h"
+#include "../unload_step.h"
 #include "kiln_tools_policy.h"
 #include "game_functions/tools.g.h"
 #include "kiln_hook.hpp"
@@ -270,12 +271,17 @@ extern "C" bool kiln_tools_payment_install(const KilnApi* api, KilnOwner owner) 
 
 extern "C" void kiln_tools_payment_uninstall() {
     using namespace kiln_tools_payment;
+    kiln::tools::set_unload_step("payment:caps");
     report(lifecycle_api, capability_owner, false, "terrain payment hooks stopped; paid tool actions refuse", KILN_CAP_REASON_POLICY);
+    kiln::tools::set_unload_step("payment:unsub");
     wrapper_sub.reset();
     cost_sub.reset();
     if (hook_owner) {
+        kiln::tools::set_unload_step("payment:hooks_revoke");
         if (lifecycle_hooks && lifecycle_hooks->revoke_owner) lifecycle_hooks->revoke_owner(hook_owner);
+        kiln::tools::set_unload_step("payment:owner_revoke");
         if (lifecycle_api && lifecycle_api->owner_revoke) lifecycle_api->owner_revoke(hook_owner);
     }
+    kiln::tools::set_unload_step("payment:done");
     hook_owner = 0; capability_owner = 0; lifecycle_api = nullptr; lifecycle_hooks = nullptr; lifecycle_gf = nullptr;
 }

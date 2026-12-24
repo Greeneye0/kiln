@@ -154,6 +154,20 @@ class ByName(Base):
         (p.parent.parent / "blocks" / "m.json").write_text(json.dumps({"format": 1, "materials": {"steel": {"kind": "cutout"}}}))
         self.assertTrue(recipe.needs_cook(p))
 
+    def test_a_cook_made_on_windows_is_known_elsewhere(self):
+        # a Windows cook before 0.2.0-dev.33.30 named its sources "..\\blocks\\m.json": a mod shipped with its cooked files was cooked again on Linux
+        p = self.mod("windows", [dict(self.STEP, material="steel")], {"steel": {}})
+        self.run_recipe(p)
+        file = next((p.parent.parent / "assets/cooked").rglob("cook-report.json"))
+        report = json.loads(file.read_text())
+        blocks = next((p.parent.parent / "blocks").glob("*.json"))
+        self.assertIn("../blocks/" + blocks.name, report["sources"])
+        report["sources"] = {f.replace("/", "\\"): h for f, h in report["sources"].items()}
+        file.write_text(json.dumps(report))
+        self.assertFalse(recipe.needs_cook(p))
+        blocks.write_text(blocks.read_text() + "\n")
+        self.assertTrue(recipe.needs_cook(p))
+
     def test_a_game_material_still_works_and_reads_no_blocks(self):
         p = self.mod("g", [dict(self.STEP, material="@mat")])
         self.run_recipe(p)

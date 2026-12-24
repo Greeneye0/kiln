@@ -619,6 +619,7 @@ public static class DisplayNames
     private static readonly Dictionary<string, (string Assembly, string Type)> EntryProviders = new(StringComparer.Ordinal)
     {
         ["items"] = ("Kiln.Items", "Kiln.ItemRegistryNames"),
+        ["lore"] = ("Kiln.Registry", "Kiln.Registry.LoreNames"),
         ["loot"] = ("Kiln.Items", "Kiln.ItemRegistryNames"),
         ["stations"] = ("Kiln.Items", "Kiln.ItemRegistryNames"),
         ["itemInfo"] = ("Kiln.Items", "Kiln.ItemRegistryNames"),
@@ -673,6 +674,7 @@ public static class DisplayNames
         "buffs" => StockBuffLabel != null,
         "perks" or "perk" => StockPerkLabel != null,
         "items" or "loot" or "itemInfo" or "stations" or "recipes" => StockOriginalTag != null,
+        "lore" => true,  // a mod's live title is shown the moment it is set (LoreNotes.NameOf)
         _ => false,
     };
 

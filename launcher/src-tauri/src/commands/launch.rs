@@ -1213,12 +1213,22 @@ pub(crate) fn observe_stop(g: &kiln_manage::game::GameInstall, pid: Option<u32>)
     // A stop is final even while the client's message box is still open. Only deliberate stop evidence qualifies.
     if let Some(mut stop) = ss::read(&g.path, identity, &Default::default()) {
         if let Ok(d) = dirs() && let Ok(entries) = kiln_manage::library::list(&d, Some(kiln_manage::manifest::ModKind::Kiln)) {
-            for (id, name) in stop.mods.iter().zip(stop.names.iter_mut()) {
-                if let Some(e) = entries.iter().find(|e| &e.id == id) { *name = e.name.clone(); }
+            let lib_names: std::collections::BTreeMap<String, String> = entries.into_iter().map(|e| (e.id, e.name)).collect();
+            if let Some(named) = ss::read(&g.path, identity, &lib_names) {
+                stop = named;
             }
         }
         identity.pid = Some(stop.pid);
-        crate::commands::app::launcher_log("stopped start", &format!("{}: {}", g.id, stop.reason));
+        let detail = if stop.causes.is_empty() {
+            stop.reason.clone()
+        } else {
+            let cs: Vec<String> = stop.causes.iter().map(|c| match c.mod_id.as_deref() {
+                Some(id) => format!("{id}: {}", c.message),
+                None => c.message.clone(),
+            }).collect();
+            format!("{} ({})", stop.reason, cs.join("; "))
+        };
+        crate::commands::app::launcher_log("stopped start", &format!("{}: {detail}", g.id));
         run.result = Some(stop);
     }
 }
@@ -1230,7 +1240,7 @@ mod stop_process_tests {
     fn a_later_external_process_replaces_the_refused_run_without_a_launcher_request() {
         let stop = kiln_manage::stopped_start::StoppedStart {
             kind: kiln_manage::stopped_start::StopKind::Roster, reason: "full".into(), mods: vec![], names: vec![], advice: "switch one off".into(),
-            utc: "2026-11-15T12:00:00Z".into(), exit_code: 19202, pid: 42,
+            utc: "2026-11-15T12:00:00Z".into(), exit_code: 19202, pid: 42, causes: vec![],
         };
         let mut run = StopRun { identity: Some(kiln_manage::stopped_start::StartIdentity {
             pid: Some(42), began_ms: 1000, ended_ms: Some(1500),

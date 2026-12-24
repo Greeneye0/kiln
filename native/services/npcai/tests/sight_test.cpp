@@ -146,10 +146,12 @@ int main() {
     tick();
     check(look(kPlayer, 32) == 32 && !g_sight_sub && !g_seen.any(), "given back, and nothing listens any more");
 
-    // Refusals.
+    // Refusals (and long durations above 1 day accepted up to the uint64 ms safety bound).
     const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
     for (float bad : {-0.1f, nan, inf}) check(sight_set(1, kPlayer, bad, 0) == KILN_ERR_INVALID_ARGUMENT, "no such factor");
-    for (float bad : {-1.0f, nan, 86401.0f}) check(sight_set(1, kPlayer, 0.5f, bad) == KILN_ERR_INVALID_ARGUMENT, "no such time");
+    for (float bad : {-1.0f, nan, inf, 1.0e13f}) check(sight_set(1, kPlayer, 0.5f, bad) == KILN_ERR_INVALID_ARGUMENT, "no such time");
+    check(sight_set(1, kPlayer, 0.5f, 86401.0f) == KILN_OK && near_to(get(1, kPlayer).own_seconds, 86401.0f), "above 1 day is allowed");
+    check(sight_set(1, kPlayer, 1, 0) == KILN_OK, "reset after long duration");
     check(sight_set(0, kPlayer, 0.5f, 0) == KILN_ERR_INVALID_ARGUMENT && sight_set(1, 0, 0.5f, 0) == KILN_ERR_INVALID_ARGUMENT, "nobody");
     check(sight_set(1, 999, 0.5f, 0) == KILN_ERR_NOT_FOUND, "an entity that isn't there");
     check(sight_set(1, 999, 1, 0) == KILN_OK && get(1, 999).factor == 1 && get(1, 0).factor == 1, "nothing to give back, nothing set");

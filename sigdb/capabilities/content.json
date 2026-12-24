@@ -283,7 +283,7 @@
         {
           "symbol": "content/LocaRecord",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:8668"
+          "at": "native/services/content/newcontent.cpp:9019"
         }
       ],
       "writes": [
@@ -296,19 +296,19 @@
           "constants": [
             "content/loca.special"
           ],
-          "at": "native/services/content/newcontent.cpp:5464"
+          "at": "native/services/content/newcontent.cpp:5562"
         }
       ],
       "api": [
         "Content.Text"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:8701-8705",
-        "native/services/content/newcontent.cpp:8666-8681",
-        "native/services/content/newcontent.cpp:5426",
-        "native/services/content/newcontent.cpp:5464",
-        "native/services/content/newcontent.cpp:5445-5454",
-        "native/services/content/newcontent.cpp:5490-5500"
+        "native/services/content/newcontent.cpp:9052-9056",
+        "native/services/content/newcontent.cpp:9017-9032",
+        "native/services/content/newcontent.cpp:5524",
+        "native/services/content/newcontent.cpp:5562",
+        "native/services/content/newcontent.cpp:5543-5552",
+        "native/services/content/newcontent.cpp:5588-5598"
       ],
       "confidence": "checked"
     },
@@ -328,8 +328,8 @@
         "Content.Text"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:8705-8707",
-        "native/services/content/newcontent.cpp:8705-8707"
+        "native/services/content/newcontent.cpp:9056-9058",
+        "native/services/content/newcontent.cpp:9056-9058"
       ],
       "confidence": "checked",
       "note": "reads the LocaPool's current language id (bounded 0x20..0x400) so the loca hooks pick a definition's text; the hooks themselves are content.loca's"
@@ -352,13 +352,13 @@
         "KilnContentApi.item_name"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:8723-8745",
-        "native/services/content/newcontent.cpp:5865-5874",
-        "native/services/content/newcontent.cpp:5981",
-        "native/services/content/newcontent.cpp:5971-5978",
-        "native/services/content/newcontent.cpp:8723-8745",
-        "native/services/content/newcontent.cpp:5865-5874",
-        "native/services/content/newcontent.cpp:5971-5978"
+        "native/services/content/newcontent.cpp:9074-9096",
+        "native/services/content/newcontent.cpp:5963-5972",
+        "native/services/content/newcontent.cpp:6079",
+        "native/services/content/newcontent.cpp:6069-6076",
+        "native/services/content/newcontent.cpp:9074-9096",
+        "native/services/content/newcontent.cpp:5963-5972",
+        "native/services/content/newcontent.cpp:6069-6076"
       ],
       "confidence": "checked",
       "note": "reads the LocaPool's selected and fallback languages and both slots' table pointers, and calls the game's per-slot search content/LocaSlotFind (a read of one table) on the fallback slot; nothing is written or hooked"
@@ -417,7 +417,7 @@
         {
           "symbol": "content/LootItems",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:8798"
+          "at": "native/services/content/newcontent.cpp:9149"
         }
       ],
       "writes": [
@@ -431,19 +431,19 @@
             "content/loot.items"
           ],
           "literals": [
-            "native/services/content/newcontent.cpp:8793 loot.items must be 0x14",
-            "native/services/content/newcontent.cpp:8793 loot.items must be 0x14"
+            "native/services/content/newcontent.cpp:9144 loot.items must be 0x14",
+            "native/services/content/newcontent.cpp:9144 loot.items must be 0x14"
           ],
-          "at": "native/services/content/newcontent.cpp:2789"
+          "at": "native/services/content/newcontent.cpp:2887"
         }
       ],
       "api": [
         "NewContent"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:8790-8799",
-        "native/services/content/newcontent.cpp:2789",
-        "native/services/content/newcontent.cpp:8790-8799"
+        "native/services/content/newcontent.cpp:9141-9150",
+        "native/services/content/newcontent.cpp:2887",
+        "native/services/content/newcontent.cpp:9141-9150"
       ],
       "confidence": "checked"
     },
@@ -563,17 +563,17 @@
         {
           "symbol": "RegisterSingleton",
           "mode": "observe",
-          "at": "native/services/content/newcontent.cpp:8599"
+          "at": "native/services/content/newcontent.cpp:8950"
         },
         {
           "symbol": "content/ItemRegistryUpdate",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:8600"
+          "at": "native/services/content/newcontent.cpp:8951"
         },
         {
           "symbol": "content/ItemRegistryFind",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:5094"
+          "at": "native/services/content/newcontent.cpp:5192"
         }
       ],
       "writes": [
@@ -594,7 +594,7 @@
           "layouts": [
             "keen::ItemInfo@size"
           ],
-          "at": "native/services/content/newcontent.cpp:5344"
+          "at": "native/services/content/newcontent.cpp:5442"
         }
       ],
       "api": [
@@ -602,11 +602,11 @@
         "Content.Define"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:8591-8605",
-        "native/services/content/newcontent.cpp:8690-8694",
-        "native/services/content/newcontent.cpp:5094-5105",
-        "native/services/content/newcontent.cpp:5344",
-        "native/services/content/newcontent.cpp:8690-8694"
+        "native/services/content/newcontent.cpp:8942-8956",
+        "native/services/content/newcontent.cpp:9041-9045",
+        "native/services/content/newcontent.cpp:5192-5203",
+        "native/services/content/newcontent.cpp:5442",
+        "native/services/content/newcontent.cpp:9041-9045"
       ],
       "confidence": "checked"
     },
@@ -652,7 +652,7 @@
         {
           "symbol": "content/CraftMenuCategories",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:8780"
+          "at": "native/services/content/newcontent.cpp:9131"
         }
       ],
       "writes": [
@@ -672,7 +672,7 @@
           "literals": [
             "native/services/content/menulayout.h:133-134 FbUiCraftingRecipeGroup 0x38 / FbUiCraftingRecipeSet 0x28 strides and BlobArray headers +0x30 / +0x20, checked against the reflection before drawing"
           ],
-          "at": "native/services/content/newcontent.cpp:4624"
+          "at": "native/services/content/newcontent.cpp:4722"
         }
       ],
       "api": [
@@ -680,13 +680,13 @@
         "StationMenus"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:8709-8713",
-        "native/services/content/newcontent.cpp:8779-8783",
-        "native/services/content/newcontent.cpp:4624",
-        "native/services/content/newcontent.cpp:8623-8659",
-        "native/services/content/newcontent.cpp:8709-8713",
-        "native/services/content/newcontent.cpp:8779-8783",
-        "native/services/content/newcontent.cpp:8623-8659"
+        "native/services/content/newcontent.cpp:9060-9064",
+        "native/services/content/newcontent.cpp:9130-9134",
+        "native/services/content/newcontent.cpp:4722",
+        "native/services/content/newcontent.cpp:8974-9010",
+        "native/services/content/newcontent.cpp:9060-9064",
+        "native/services/content/newcontent.cpp:9130-9134",
+        "native/services/content/newcontent.cpp:8974-9010"
       ],
       "confidence": "checked",
       "note": "nc_menu_render compares the reflected tab and set sizes with what Kiln knows before stationmenus.render says available"
@@ -707,7 +707,7 @@
         {
           "symbol": "content/RecipeAll",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:8786"
+          "at": "native/services/content/newcontent.cpp:9137"
         }
       ],
       "writes": [
@@ -720,18 +720,18 @@
             "content/recipes.all_array",
             "content/recipes.resource"
           ],
-          "at": "native/services/content/newcontent.cpp:6252"
+          "at": "native/services/content/newcontent.cpp:6350"
         }
       ],
       "api": [
         "NewContent"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:8718-8720",
-        "native/services/content/newcontent.cpp:8785-8787",
-        "native/services/content/newcontent.cpp:6252",
-        "native/services/content/newcontent.cpp:8718-8720",
-        "native/services/content/newcontent.cpp:8785-8787"
+        "native/services/content/newcontent.cpp:9069-9071",
+        "native/services/content/newcontent.cpp:9136-9138",
+        "native/services/content/newcontent.cpp:6350",
+        "native/services/content/newcontent.cpp:9069-9071",
+        "native/services/content/newcontent.cpp:9136-9138"
       ],
       "confidence": "checked"
     },
@@ -750,22 +750,22 @@
             "content/ui.version_b"
           ],
           "literals": [
-            "native/services/content/newcontent.cpp:2631 singleton name G38UiPlayData",
-            "native/services/content/newcontent.cpp:2631 singleton name G38UiPlayData"
+            "native/services/content/newcontent.cpp:2729 singleton name G38UiPlayData",
+            "native/services/content/newcontent.cpp:2729 singleton name G38UiPlayData"
           ],
-          "at": "native/services/content/newcontent.cpp:2631"
+          "at": "native/services/content/newcontent.cpp:2729"
         }
       ],
       "api": [
         "NewContent"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:8716-8717",
-        "native/services/content/newcontent.cpp:2631",
-        "native/services/content/newcontent.cpp:4704-4705",
-        "native/services/content/newcontent.cpp:8716-8717",
-        "native/services/content/newcontent.cpp:2631",
-        "native/services/content/newcontent.cpp:4704-4705"
+        "native/services/content/newcontent.cpp:9067-9068",
+        "native/services/content/newcontent.cpp:2729",
+        "native/services/content/newcontent.cpp:4802-4803",
+        "native/services/content/newcontent.cpp:9067-9068",
+        "native/services/content/newcontent.cpp:2729",
+        "native/services/content/newcontent.cpp:4802-4803"
       ],
       "confidence": "checked"
     },
@@ -875,7 +875,7 @@
         {
           "symbol": "content/ItemShown",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:8763"
+          "at": "native/services/content/newcontent.cpp:9114"
         }
       ],
       "writes": [
@@ -884,7 +884,7 @@
           "via": [
             "content/ItemShown"
           ],
-          "at": "native/services/content/newcontent.cpp:5534"
+          "at": "native/services/content/newcontent.cpp:5632"
         }
       ],
       "api": [
@@ -892,12 +892,12 @@
         "Items.ShownAs"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:8763",
-        "native/services/content/newcontent.cpp:5534",
-        "native/services/content/newcontent.cpp:2470",
+        "native/services/content/newcontent.cpp:9114",
+        "native/services/content/newcontent.cpp:5632",
+        "native/services/content/newcontent.cpp:2565",
         "native/services/content/shown_self.h:97",
-        "native/services/content/newcontent.cpp:5534",
-        "native/services/content/newcontent.cpp:2470"
+        "native/services/content/newcontent.cpp:5632",
+        "native/services/content/newcontent.cpp:2565"
       ],
       "confidence": "checked",
       "note": "a copy of a building tool (the Construction Hammer) shows as itself in the item view helper's callers; the game's own items keep the game's answer"
@@ -918,7 +918,7 @@
         {
           "symbol": "content/ItemShownTooltip",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:8770"
+          "at": "native/services/content/newcontent.cpp:9121"
         }
       ],
       "writes": [
@@ -927,7 +927,7 @@
           "via": [
             "content/ItemShownTooltip"
           ],
-          "at": "native/services/content/newcontent.cpp:5548"
+          "at": "native/services/content/newcontent.cpp:5646"
         }
       ],
       "api": [
@@ -935,11 +935,11 @@
         "Items.ShownAs"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:8770",
-        "native/services/content/newcontent.cpp:5548",
-        "native/services/content/newcontent.cpp:2470",
+        "native/services/content/newcontent.cpp:9121",
+        "native/services/content/newcontent.cpp:5646",
+        "native/services/content/newcontent.cpp:2565",
         "native/services/content/shown_self.h:108",
-        "native/services/content/newcontent.cpp:2470"
+        "native/services/content/newcontent.cpp:2565"
       ],
       "confidence": "checked",
       "note": "a copy of a building tool keeps its own name in the item tooltip; registers pinned by the sigdb pattern"
@@ -960,7 +960,7 @@
         {
           "symbol": "content/ItemShownPresentation",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:8774"
+          "at": "native/services/content/newcontent.cpp:9125"
         }
       ],
       "writes": [
@@ -969,7 +969,7 @@
           "via": [
             "content/ItemShownPresentation"
           ],
-          "at": "native/services/content/newcontent.cpp:5557"
+          "at": "native/services/content/newcontent.cpp:5655"
         }
       ],
       "api": [
@@ -977,11 +977,11 @@
         "Items.ShownAs"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:8774",
-        "native/services/content/newcontent.cpp:5557",
-        "native/services/content/newcontent.cpp:2470",
+        "native/services/content/newcontent.cpp:9125",
+        "native/services/content/newcontent.cpp:5655",
+        "native/services/content/newcontent.cpp:2565",
         "native/services/content/shown_self.h:108",
-        "native/services/content/newcontent.cpp:2470"
+        "native/services/content/newcontent.cpp:2565"
       ],
       "confidence": "checked",
       "note": "a copy of a building tool keeps its own name in the item presentation (bag, workbench); registers pinned by the sigdb pattern"
@@ -1036,10 +1036,10 @@
         "Content.Text"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:5565-5584",
-        "native/services/content/newcontent.cpp:8747-8751",
-        "native/services/content/newcontent.cpp:5565-5584",
-        "native/services/content/newcontent.cpp:8721-8725"
+        "native/services/content/newcontent.cpp:5663-5682",
+        "native/services/content/newcontent.cpp:9098-9102",
+        "native/services/content/newcontent.cpp:5663-5682",
+        "native/services/content/newcontent.cpp:9072-9076"
       ],
       "confidence": "checked",
       "note": "text(): the game's own text of a loca id, read through the loca lookup; on only when content.loca's hooks went in"
@@ -1064,10 +1064,10 @@
         "KilnContentApi.text_language"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:6097-6121",
-        "native/services/content/newcontent.cpp:6081-6095",
-        "native/services/content/newcontent.cpp:6097-6121",
-        "native/services/content/newcontent.cpp:6081-6095"
+        "native/services/content/newcontent.cpp:6195-6219",
+        "native/services/content/newcontent.cpp:6179-6193",
+        "native/services/content/newcontent.cpp:6195-6219",
+        "native/services/content/newcontent.cpp:6179-6193"
       ],
       "confidence": "checked",
       "note": "text_language(): the pool's languages read under SEH from any thread; refused (faulted) when the values are not languages of the build's reflection"
@@ -1093,10 +1093,10 @@
         "KilnContentApi.item_name"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:6016-6079",
-        "native/services/content/newcontent.cpp:6123-6137",
-        "native/services/content/newcontent.cpp:6016-6079",
-        "native/services/content/newcontent.cpp:6123-6137"
+        "native/services/content/newcontent.cpp:6114-6177",
+        "native/services/content/newcontent.cpp:6221-6235",
+        "native/services/content/newcontent.cpp:6114-6177",
+        "native/services/content/newcontent.cpp:6221-6235"
       ],
       "confidence": "checked",
       "note": "item_name(): a copy of every client-world item's name tag text made in the client world's Pre through the game's lookup (the hook's continuation) and per-slot search, answered from any thread; reads only. This row signals the native C ABI (KilnContentApi.item_name()), which answers KILN_ERR_UNAVAILABLE until the copy lands and flips the row once per process (g_names_announced); it is not the ready signal of C#'s DisplayNames.Item, which lazily warms the game's item name-tag index and the client's text table instead (docs/kiln/modding/display-names.md)"
@@ -1117,7 +1117,7 @@
         {
           "symbol": "content/UiTextureGet",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:8754"
+          "at": "native/services/content/newcontent.cpp:9105"
         }
       ],
       "writes": [
@@ -1126,18 +1126,18 @@
           "via": [
             "content/UiTextureGet"
           ],
-          "at": "native/services/content/newcontent.cpp:6215"
+          "at": "native/services/content/newcontent.cpp:6313"
         }
       ],
       "api": [
         "NewContent"
       ],
       "evidence": [
-        "native/services/content/newcontent.cpp:8708",
-        "native/services/content/newcontent.cpp:8753-8755",
-        "native/services/content/newcontent.cpp:6215",
-        "native/services/content/newcontent.cpp:8708",
-        "native/services/content/newcontent.cpp:8753-8755"
+        "native/services/content/newcontent.cpp:9059",
+        "native/services/content/newcontent.cpp:9104-9106",
+        "native/services/content/newcontent.cpp:6313",
+        "native/services/content/newcontent.cpp:9059",
+        "native/services/content/newcontent.cpp:9104-9106"
       ],
       "confidence": "checked"
     },
@@ -1994,12 +1994,12 @@
         {
           "symbol": "RegisterSingleton",
           "mode": "observe",
-          "at": "native/services/content/newcontent.cpp:8599"
+          "at": "native/services/content/newcontent.cpp:8950"
         },
         {
           "symbol": "content/ItemRegistryUpdate",
           "mode": "steer",
-          "at": "native/services/content/newcontent.cpp:8600"
+          "at": "native/services/content/newcontent.cpp:8951"
         },
         {
           "symbol": "assets/ResourceInit",
@@ -2014,7 +2014,7 @@
             "content/ItemRegistryUpdate",
             "assets/ResourceInit"
           ],
-          "at": "native/core/src/services/boot_service.cpp:1314-1315"
+          "at": "native/core/src/services/boot_service.cpp:1341-1342"
         }
       ],
       "api": [
@@ -2022,9 +2022,9 @@
         "BootPhase"
       ],
       "evidence": [
-        "native/core/src/services/boot_service.cpp:1314-1315",
-        "native/core/src/services/boot_service.cpp:1442",
-        "native/services/content/newcontent.cpp:8592-8605",
+        "native/core/src/services/boot_service.cpp:1341-1342",
+        "native/core/src/services/boot_service.cpp:1465",
+        "native/services/content/newcontent.cpp:8943-8956",
         "native/services/quests/native_pack.cpp:1421-1434"
       ],
       "confidence": "guess",
@@ -2098,7 +2098,7 @@
       ],
       "evidence": [
         "regmap/common/abilities.json:1-445",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2131,7 +2131,7 @@
       ],
       "evidence": [
         "regmap/common/arsenals.json:1-68",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2193,7 +2193,7 @@
       ],
       "evidence": [
         "regmap/common/balance.json:1-686",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2228,7 +2228,7 @@
       ],
       "evidence": [
         "regmap/common/buffs.json:1-104",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2271,7 +2271,7 @@
       ],
       "evidence": [
         "regmap/common/creatures.json:1-454",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2304,7 +2304,7 @@
       ],
       "evidence": [
         "regmap/common/difficulty.json:1-525",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2336,7 +2336,7 @@
       ],
       "evidence": [
         "regmap/common/difficultyPresets.json:1-411",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2368,7 +2368,7 @@
       ],
       "evidence": [
         "regmap/common/difficultyUi.json:1-336",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2404,7 +2404,7 @@
       ],
       "evidence": [
         "regmap/common/drops.json:1-62",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2442,7 +2442,7 @@
       ],
       "evidence": [
         "regmap/common/fog.json:1-187",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2477,7 +2477,7 @@
       ],
       "evidence": [
         "regmap/common/impacts.json:1-77",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2509,7 +2509,7 @@
       ],
       "evidence": [
         "regmap/common/intro.json:1-53",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2561,7 +2561,7 @@
       ],
       "evidence": [
         "regmap/common/items.json:1-884",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2591,7 +2591,7 @@
       ],
       "evidence": [
         "regmap/common/limits.json:1-30",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "guess",
       "note": "the registry's values are Kiln hooks, not game resource members (entries kind \"hooks\"); which hook steers what is not traced here"
@@ -2629,7 +2629,7 @@
       ],
       "evidence": [
         "regmap/common/loot.json:1-84",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2661,10 +2661,31 @@
       ],
       "evidence": [
         "regmap/common/lootRules.json:1-57",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
+    },
+    "registry.lore.*": {
+      "kind": "family",
+      "pattern": "registry.lore*",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.content"
+        ]
+      },
+      "evidence": [
+        "native/services/content/registry/regmap.cpp:515",
+        "native/services/content/newcontent.cpp:6724"
+      ],
+      "confidence": "checked",
+      "note": "registry.lore.game_texts: a lore note's title and body answer the game's loca tag lookup (kiln.content's loca hooks) for that note's tags; nothing is written into game memory. The notes are read by name through the running game's reflection."
     },
     "registry.mapMarkerLooks.*": {
       "kind": "family",
@@ -2693,7 +2714,7 @@
       ],
       "evidence": [
         "regmap/common/mapMarkerLooks.json:1-24",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2726,7 +2747,7 @@
       ],
       "evidence": [
         "regmap/common/mapZoom.json:1-33",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2761,7 +2782,7 @@
       ],
       "evidence": [
         "regmap/common/materials.json:1-72",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2797,7 +2818,7 @@
       ],
       "evidence": [
         "regmap/common/movement.json:1-162",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2831,7 +2852,7 @@
       ],
       "evidence": [
         "regmap/common/perks.json:1-259",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2864,7 +2885,7 @@
       ],
       "evidence": [
         "regmap/common/randomLoot.json:1-213",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2904,7 +2925,7 @@
       ],
       "evidence": [
         "regmap/common/recipes.json:1-114",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2939,7 +2960,7 @@
       ],
       "evidence": [
         "regmap/common/skills.json:1-102",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2971,7 +2992,7 @@
       ],
       "evidence": [
         "regmap/common/spawns.json:1-106",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -2995,7 +3016,7 @@
       },
       "evidence": [
         "regmap/common/stations.json:1-35",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "every row of regmap/common/stations.json has backend \"none\" on this tree: nothing is written into the game, the rows only report. one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -3027,7 +3048,7 @@
       ],
       "evidence": [
         "regmap/common/storage.json:1-57",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -3062,7 +3083,7 @@
       ],
       "evidence": [
         "regmap/common/terrainMaterials.json:1-72",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -3099,7 +3120,7 @@
       ],
       "evidence": [
         "regmap/common/world.json:1-142",
-        "native/services/content/registry/regmap.cpp:666-673"
+        "native/services/content/registry/regmap.cpp:685-692"
       ],
       "confidence": "checked",
       "note": "one row per registry and per field (registry.<registry>.<field>); the regmap record already gates each field (ok / unproven / changed). The layouts are the reflected members the rows' paths start at: a by-name check of these against the build's reflection is what regmap_check.py --exe does today."
@@ -3126,7 +3147,7 @@
             "content/ui.menu_category_stride",
             "content/ui.menu_sub_stride"
           ],
-          "at": "native/services/content/newcontent.cpp:4624"
+          "at": "native/services/content/newcontent.cpp:4722"
         }
       ],
       "api": [
@@ -3134,8 +3155,8 @@
       ],
       "evidence": [
         "managed/services/Kiln.Content/StationMenuCaps.cs:16-26",
-        "native/services/content/newcontent.cpp:8623-8659",
-        "native/services/content/newcontent.cpp:8623-8659"
+        "native/services/content/newcontent.cpp:8974-9010",
+        "native/services/content/newcontent.cpp:8974-9010"
       ],
       "confidence": "checked",
       "note": "game client only (a dedicated server reports WrongSide); the client side only"
@@ -3262,11 +3283,11 @@
       "evidence": [
         "sigdb/symbols/client.d/fog-live.json:176-242",
         "native/services/content/content.cpp:1761",
-        "native/services/content/registry_live.cpp:8646-8671",
+        "native/services/content/registry_live.cpp:8697-8722",
         "native/services/content/fog_live.cpp:141-195",
         "native/services/content/fog_live.cpp:198-231",
         "native/services/content/registry/fog_render.cpp:406-491",
-        "native/services/content/registry_live.cpp:6800-6811",
+        "native/services/content/registry_live.cpp:6840-6851",
         "native/services/content/tests/fog_live_sigdb_test.py:231-302"
       ],
       "confidence": "checked",
@@ -3340,11 +3361,11 @@
       "evidence": [
         "sigdb/symbols/client.d/fog-live.json:243-285",
         "native/services/content/content.cpp:1761",
-        "native/services/content/registry_live.cpp:8646-8671",
+        "native/services/content/registry_live.cpp:8697-8722",
         "native/services/content/fog_live.cpp:141-195",
         "native/services/content/fog_live.cpp:198-231",
         "native/services/content/registry/fog_render.cpp:406-491",
-        "native/services/content/registry_live.cpp:6812-6816",
+        "native/services/content/registry_live.cpp:6852-6856",
         "native/services/content/tests/fog_live_sigdb_test.py:231-302"
       ],
       "confidence": "checked",

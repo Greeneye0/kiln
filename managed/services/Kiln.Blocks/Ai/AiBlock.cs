@@ -51,7 +51,8 @@ public sealed record RoamBlock
 
 public sealed partial record AIBlock
 {
-    /// <summary>0..4: the share of <see cref="Sight"/> it sees at night (<c>combatCommitmentSetup.view.nightRangeFactor</c>; the Vukah's 0.6).</summary>
+    /// <summary>The share of <see cref="Sight"/> it sees at night (<c>combatCommitmentSetup.view.nightRangeFactor</c>; the Vukah's 0.6;
+    /// known to work up to 4).</summary>
     public double? NightSight { get; init; }
     /// <summary>False: it does not react to noise (<c>noiseListenerSetup.isEnabled</c>).</summary>
     public bool? Hears { get; init; }
@@ -90,6 +91,6 @@ public sealed partial record AIBlock
     /// <summary>In JSON: a sense filter registered by name with <c>Blocks.SenseFilter</c>.</summary>
     [JsonPropertyName("senseFilter")]
     public string? SenseFilterName { get; init; }
-    /// <summary>Seconds between a SenseFilter's looks. Default 0.5.</summary>
+    /// <summary>Seconds between a SenseFilter's looks. Default 0.5 (known to work from 0.05 to 60; a day at most).</summary>
     public double? SenseEvery { get; init; }
 }

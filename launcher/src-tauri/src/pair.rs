@@ -96,8 +96,9 @@ fn users(d: &DataDirs) -> Users {
 /// The runtimes "Remove old runtimes" lists (kiln_manage::runtime_cleanup). `paired`: the runtime that belongs to this
 /// launcher, carried or downloaded.
 pub fn old_runtimes(d: &DataDirs, paired: Option<String>) -> Vec<OldRuntime> {
-    // before the games are read: an install that ends in between is in the one or in the other
-    let installing = chosen().clone();
+    // before the games are read: an install or pre-start pass that ends in between is in the one or in the other
+    let mut installing = chosen().clone();
+    installing.extend(kiln_manage::prepass::active_runtime_versions());
     runtime_cleanup::plan(d, &Keep { paired, installing, users: users(d) })
 }
 
@@ -109,7 +110,11 @@ pub fn remove_old(d: &DataDirs, paired: Option<String>, picks: &[Pick]) -> Resul
 fn remove_old_with(d: &DataDirs, paired: Option<String>, picks: &[Pick], users: impl Fn() -> Users) -> Result<Cleaned, Error> {
     // no install takes up a runtime until this is done: one that waits here then finds its file there, or says it is not
     let installing = chosen();
-    runtime_cleanup::remove(d, picks, &|| Keep { paired: paired.clone(), installing: installing.clone(), users: users() })
+    runtime_cleanup::remove(d, picks, &|| {
+        let mut active = installing.clone();
+        active.extend(kiln_manage::prepass::active_runtime_versions());
+        Keep { paired: paired.clone(), installing: active, users: users() }
+    })
 }
 
 #[cfg(feature = "runtime-fetch")]
@@ -275,6 +280,7 @@ mod pinned {
             return;
         };
         keep.extend(chosen().iter().cloned());
+        keep.extend(kiln_manage::prepass::active_runtime_versions());
         match runtime_fetch::clean(d, pin, &keep) {
             Ok(gone) if gone.is_empty() => {}
             Ok(gone) => launcher_log("runtime", &format!("removed earlier Kiln downloads nothing uses: {}", gone.join(", "))),
@@ -395,6 +401,33 @@ mod old_runtimes_tests {
         assert_eq!(carried::ready(&d, &v[1], p).err().unwrap().code, ErrorCode::NotFound);
         assert_eq!(remove().removed.iter().map(|f| f.version.as_str()).collect::<Vec<_>>(), [v[0].as_str()]);
         assert_eq!(bundle::list(&d).unwrap().into_iter().map(|b| b.version).collect::<Vec<_>>(), [v[2].clone()]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_running_prepass_holds_its_runtime_against_removal() {
+        let root = std::env::temp_dir().join(format!("kl-old-runtimes-prepass-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let d = DataDirs::at(root.join("data"));
+        let v: Vec<String> = (1..=2).map(|n| {
+            let stage = root.join(format!("stage-{n}"));
+            std::fs::create_dir_all(stage.join("core")).unwrap();
+            std::fs::write(stage.join("core/dinput8.dll"), b"proxy").unwrap();
+            std::fs::write(stage.join("kiln-runtime.json"), format!(r#"{{ "format": 1, "kiln": "0.2.0-dev.92.{n}", "abi": 1, "components": {{ "core": {{ "sides": ["client"] }} }} }}"#)).unwrap();
+            let zip = bundle::create(&stage, &root.join("out"), &bundle::CreateOptions { source_date_epoch: 1_790_000_100 + n, git: "1111111".into() }).unwrap();
+            bundle::import(&d, &zip).unwrap().version
+        }).collect();
+        let own = Some(v[1].clone());
+        let hold = kiln_manage::prepass::RuntimeHold::new(&v[0]);
+        let list = old_runtimes(&d, own.clone());
+        assert_eq!(list.iter().find(|o| o.version == v[0]).unwrap().kept, Some(Reason::Installing));
+        let picks: Vec<Pick> = list.into_iter().map(|o| Pick { file: o.file, stamp: o.stamp }).collect();
+        let out = remove_old_with(&d, own.clone(), &picks, Users::default).unwrap();
+        assert!(out.removed.is_empty());
+        assert!(out.stayed.iter().any(|s| s.why == Stay::Kept { kept: Reason::Installing }));
+        drop(hold);
+        let out = remove_old_with(&d, own, &picks, Users::default).unwrap();
+        assert_eq!(out.removed.iter().map(|f| f.version.as_str()).collect::<Vec<_>>(), [v[0].as_str()]);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

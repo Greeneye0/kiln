@@ -106,7 +106,7 @@ function findingWords(t: TFunction, f: DoctorFinding): { title: string; text: st
     const parts = (["texture", "effect", "mods"] as const).map((k) => (f.args[k] && hasKey(`${base}.${k}`) ? t(`${base}.${k}`, args) : ""));
     return { title, text: [text, ...parts].filter(Boolean).join(" ") };
   }
-  if (f.check === "compat-layers" || f.check === "embervale-toolkit") {
+  if (f.check === "compat-layers" || f.check === "embervale-toolkit" || f.check === "emf-lua-host") {
     const reason = f.args.reason;
     const rTitle = reason && hasKey(`${base}.${reason}Title`) ? t(`${base}.${reason}Title`, args) : title;
     const rText = reason && hasKey(`${base}.${reason}`) ? t(`${base}.${reason}`, args) : text;

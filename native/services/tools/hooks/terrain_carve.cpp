@@ -9,6 +9,7 @@
 #include "../code_conflict.h"
 #include "../include/kiln_tools_policy.h"
 #include "../action_trace.h"
+#include "../unload_step.h"
 #include "game_functions/tools.g.h"
 #include "kiln_hook.hpp"
 #include "services/kiln_caps.h"
@@ -148,17 +149,22 @@ BuildQualification check_build_qualification(const KilnApi* api) {
 
 void kiln_tools_carve_uninstall() {
     // The service closes admission and drains active invocations before changing these links.
+    kiln::tools::set_unload_step("carve:caps");
     kiln_tools_report_hook(KILN_TOOL_HOOK_KERNEL_FILTER, 0);
     kiln_tools_report_hook(KILN_TOOL_HOOK_BUILDING_SUPPRESS, 0);
     report_capability(carve_caps, carve_parent, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY,
                       "terrain removal hooks are not installed");
+    kiln::tools::set_unload_step("carve:unsub");
     buildings_sub.reset();
     dispatch_sub.reset();
     kernel_sub.reset();
     if (carve_owner) {
+        kiln::tools::set_unload_step("carve:hooks_revoke");
         if (carve_hooks && carve_hooks->revoke_owner) carve_hooks->revoke_owner(carve_owner);
+        kiln::tools::set_unload_step("carve:owner_revoke");
         if (carve_api && carve_api->owner_revoke) carve_api->owner_revoke(carve_owner);
     }
+    kiln::tools::set_unload_step("carve:done");
     carve_owner = carve_parent = 0;
     report_at.store(-1, std::memory_order_relaxed);
     report_total_at.store(-1, std::memory_order_relaxed);

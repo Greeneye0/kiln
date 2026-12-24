@@ -174,13 +174,13 @@ use structured-exception guards on Windows. No game executable is launched by th
 
 Host tests check the walker and diff, the queue and drain, safe slot resolution and the service on fake lists and
 owners; Kiln.Markers.Tests check `Markers.Pins` on a fake table; the markers host runner checks the `personalPins` kind
-on a fake Gate. Cross-building proves compilation. No real client has shown yet:
+on a fake Gate. Cross-building proves compilation. **Seen in a real game** (0.2.0-dev.33.28, a hosting client, 2026-12-23): a pin
+made with `Markers.Pins.CreateAsync` is on the map with its type, colour and name. A mod that filters the map's pins can hide it.
+No real client has shown yet:
 
 - that `Snapshot` and `count` match the pins the map shows, with the map closed and open;
-- that a created pin appears on the map with its type, colour and name, and that a removed one goes, also while the map
-  is open (the UI's borrowed name views are rebuilt);
+- that a removed pin goes, and that both also work while the map is open (the UI's borrowed name views are rebuilt);
 - that created and removed pins survive the game's save, quit and reload (and what a crash before the next save loses);
 - that the player's own edits on the map arrive as events (an edit as `Removed` then `Added`);
 - that another character or another world starts a new epoch (`Reset`) and cancels waiting requests;
-- that a `personalPins` remove through the Gate removes the pin in the game;
-- a hosting client's own pins.
+- that a `personalPins` remove through the Gate removes the pin in the game.

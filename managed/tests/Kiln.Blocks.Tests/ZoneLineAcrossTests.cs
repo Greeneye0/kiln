@@ -236,12 +236,33 @@ public sealed partial class DeliveryChannelZoneTests
     [InlineData("""{ "type": "zone", "shape": "line", "length": 6, "followsGround": true, "moves": {}, "seconds": 2, "effects": [ { "heal": 1 } ] }""", "delivery.followsGround")]
     [InlineData("""{ "type": "zone", "shape": "line", "length": 6, "followsGround": true, "followsCaster": true, "seconds": 2, "effects": [ { "heal": 1 } ] }""", "delivery.followsGround")]
     [InlineData("""{ "type": "zone", "shape": "line", "length": 6, "maxGroundOffset": 3, "seconds": 2, "effects": [ { "heal": 1 } ] }""", "delivery.maxGroundOffset")]
-    [InlineData("""{ "type": "zone", "shape": "line", "length": 6, "followsGround": true, "maxGroundOffset": 0.2, "seconds": 2, "effects": [ { "heal": 1 } ] }""", "delivery.maxGroundOffset")]
-    [InlineData("""{ "type": "zone", "shape": "line", "length": 6, "followsGround": true, "maxGroundOffset": 40, "seconds": 2, "effects": [ { "heal": 1 } ] }""", "delivery.maxGroundOffset")]
+    [InlineData("""{ "type": "zone", "shape": "line", "length": 6, "followsGround": true, "maxGroundOffset": 0, "seconds": 2, "effects": [ { "heal": 1 } ] }""", "delivery.maxGroundOffset")]
+    [InlineData("""{ "type": "zone", "shape": "line", "length": 6, "followsGround": true, "maxGroundOffset": -1, "seconds": 2, "effects": [ { "heal": 1 } ] }""", "delivery.maxGroundOffset")]
     public void A_zone_says_what_is_wrong_with_across_facing_or_ground(string delivery, string field)
     {
         var e = Assert.Throws<BlockError>(() => Spell($$"""{ "name": "Z", "cast": { "manaCost": 1 }, "delivery": {{delivery}} }"""));
         Assert.Equal(field, e.Field);
+    }
+
+    [Theory]
+    [InlineData(0.2f)]
+    [InlineData(40f)]
+    public void MaxGroundOffset_outside_tested_range_warns_and_compiles(float reach)
+    {
+        var mod = new ModBlocks("zone-warn", 1) { ManifestClients = "kiln" };
+        var spell = new SpellBlock
+        {
+            Name = "Wall",
+            Cast = new CastBlock { ManaCost = 1 },
+            Delivery = new ZoneBlock
+            {
+                Shape = AreaShape.Line, Length = 6, FollowsGround = true, MaxGroundOffset = reach, Seconds = 2,
+                Effects = [new EffectBlock { Heal = 1 }],
+            },
+        };
+        var (_, low, _) = Compiler.Lower(mod, "wall", spell);
+        low.CommitAfter();
+        Assert.Contains(mod.Warnings, w => w.Contains("delivery.maxGroundOffset"));
     }
 
     [Fact]

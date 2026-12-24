@@ -383,20 +383,27 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
         decal_patches.push_back({d.start + KD_MATERIAL, decal_guids[i]});
     }
 
-    // The checks a mistake here would otherwise only meet in the game.
-    if (entries.empty() || entries.size() > kMaxEntries) {
-        *why = "needs 1.." + std::to_string(kMaxEntries) + " particle entries, has " + std::to_string(entries.size());
+    // The parameter data must fit a Range16 (65,532 B, a multiple of 4).
+    if (entries.empty()) {
+        *why = "needs at least 1 particle entry";
         return false;
     }
     if (data.size() > kMaxResourceData || data.size() % 4) {
         *why = "its parameter data (" + std::to_string(data.size()) + " bytes) does not fit the game's 16-bit ranges";
         return false;
     }
-    for (const Entry& e : entries)
-        if (e.max_count < 1 || e.max_count > KILN_VFX_MAX_PARTICLES) {
-            *why = "maxCount " + std::to_string(e.max_count) + " is outside 1.." + std::to_string(KILN_VFX_MAX_PARTICLES);
-            return false;
-        }
+    // What the game takes for one playing instance: each entry's states, its two lists of live particles and its free list, 16-aligned.
+    uint64_t alive = 0, memory = 0;
+    const auto block = [](uint64_t bytes) { return (bytes + 15) / 16 * 16; };
+    for (const Entry& e : entries) {
+        alive += e.max_count;
+        memory += block(uint64_t{e.max_count} * e.state) + 3 * block(uint64_t{e.max_count} * 4);
+    }
+    if (memory > kParticleMemory) {
+        *why = "room for " + std::to_string(alive) + " particles takes " + std::to_string((memory + 0xfffff) >> 20) + " MiB: all effects in the world share " +
+               std::to_string(kParticleMemory >> 20) + " MiB, so it could never play and would push the others out. Lower maxCount";
+        return false;
+    }
 
     W w(kVfxSize);
     float longest_life = 0;
@@ -428,12 +435,7 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
         if (d.lifetime > 0) length.fixed = std::max(length.fixed, d.lifetime);
         else if (def.particles.empty() && !(def.light && def.light->lifetime > 0)) loops = true;
     }
-    const double kill_d = std::ceil(static_cast<double>(longest_life) + static_cast<double>(fade_out));
-    if (!std::isfinite(kill_d) || kill_d > static_cast<double>(UINT32_MAX)) {
-        *why = "killTimeInSeconds exceeds uint32_t (4294967295 s)";
-        return false;
-    }
-    const uint32_t kill = std::max(kDefaultKillTime, static_cast<uint32_t>(kill_d));
+    const uint32_t kill = std::max(kDefaultKillTime, static_cast<uint32_t>(std::min(std::ceil(double{longest_life} + fade_out), double{UINT32_MAX})));
     uint32_t emitters = 0;
     for (const Entry& e : entries) emitters += e.child ? 1 : 0;
 
@@ -552,11 +554,9 @@ bool build_vfx(const VfxDef& def, const std::string& mod, const std::function<Gu
     out->emitters = emitters;
     out->kill_time = kill;
     out->loops = loops;
-    out->stop_after = loops ? -1.0f : length.at(1.0f);
+    out->stop_after = loops ? -1.0f : std::min(length.at(1.0f), 1e9f);  // Kiln's timer counts nanoseconds in 64 bits
     out->length = length;
-    uint32_t total = 0;
-    for (const Entry& e : entries) total += e.max_count;
-    out->max_count_total = total;
+    out->max_count_total = static_cast<uint32_t>(alive);
     return true;
 }
 

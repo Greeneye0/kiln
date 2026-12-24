@@ -40,6 +40,7 @@ pub mod effect_data;
 pub mod effect_textures;
 mod libraries;
 pub(crate) mod loader_read;
+pub(crate) mod lua_host;
 pub mod missing_content;
 pub mod quick;
 pub mod server;
@@ -120,6 +121,8 @@ pub enum Check {
     CompatLayers,
     /// The Embervale Toolkit next to the game: named, never touched.
     EmbervaleToolkit,
+    /// A separate EMF Lua host (`lua` mod) alongside Kiln's bundled Lua host (`kiln/plugins/emf-lua/`).
+    EmfLuaHost,
 }
 
 /// Who carries a fix out.
@@ -446,6 +449,7 @@ pub fn scan_with_compat(input: &ScanInput<'_>, compat: Option<&CompatRegistries<
     findings.extend(effect_textures::check(game));
     findings.extend(effect_data::check(game));
     findings.extend(toolkit::check(game));
+    findings.extend(lua_host::check(input, profile_file.as_ref()));
     let history = read_history(game);
     let history_problem = history.as_ref().err().map(|_| "Kiln Doctor could not read its repair history. It will leave your files alone.".to_string());
     skipped.extend(history_problem.clone());
@@ -1093,6 +1097,37 @@ fn loader_plans_with_found(
 /// Without either the loader runs its own folder on purpose. KR-2QZ6: with drop-ins only, ShroudForge 1.8.4's own
 /// loader stayed unflagged, ran in place of Kiln's ShroudForge 1.8.5 and put its old backups back at every start.
 /// `sf_dropins` keeps the drop-in answer (Some(true): counted through drop-ins only) for the plan's affected mods.
+#[cfg(feature = "sfi-scan")]
+fn interpreter_hosts_sf_dropins(game: &Path) -> bool {
+    use crate::sf_paths::{ci_child, scan, Field, Scan};
+    if !game.join(crate::sfi_routing::INTERPRETER_PLUGIN).is_file() {
+        return false;
+    }
+    let inputs = crate::sfi_routing::inputs_of(game);
+    if inputs.selected != Some(crate::sfi_backend::Backend::Kiln)
+        || inputs.env_off
+        || !inputs.interpreter
+        || !matches!(inputs.own_loader, Some(crate::sfi_routing::OwnLoader::ShroudForge(_)))
+    {
+        return false;
+    }
+    std::fs::read_dir(game.join(crate::sfi_routing::INTERPRETER_MODS)).into_iter().flatten().flatten().any(|e| {
+        let ext = ci_child(&e.path(), "extended.mod.json");
+        if !std::fs::metadata(&ext).is_ok_and(|m| m.is_file()) { return false; }
+        let Scan::Doc(d @ Field::Obj(_)) = scan(&ext, &["enabled", "launcher"], &[]) else { return true };
+        match d.get("enabled") {
+            Some(Field::Bool(false)) => false,
+            None | Some(Field::Bool(true)) => !matches!(d.get("launcher"), Some(Field::Str(s)) if s == "EML"),
+            Some(_) => true,
+        }
+    })
+}
+
+#[cfg(not(feature = "sfi-scan"))]
+fn interpreter_hosts_sf_dropins(_game: &Path) -> bool {
+    false
+}
+
 fn loader_counts(
     game: &Path,
     view: &crate::own_loaders::ProfileView,
@@ -1105,7 +1140,9 @@ fn loader_counts(
     }
     engine == crate::engines::Engine::ShroudForge
         && view.dropins_shroudforge
-        && *sf_dropins.get_or_init(|| crate::own_loaders::hosts_shroudforge(game, view))
+        && *sf_dropins.get_or_init(|| {
+            crate::own_loaders::hosts_shroudforge(game, view) || interpreter_hosts_sf_dropins(game)
+        })
 }
 
 fn check_outside_loaders(
@@ -2818,6 +2855,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
                 Check::EffectTextures | Check::EffectData => "bring invisible effects back",
                 Check::CompatLayers => "clear Windows compatibility settings",
                 Check::EmbervaleToolkit => "name the Embervale Toolkit",
+                Check::EmfLuaHost => "review separate EMF Lua host",
             };
             format!("{label} ({})", f.id)
         })

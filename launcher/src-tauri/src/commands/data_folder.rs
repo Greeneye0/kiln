@@ -403,7 +403,7 @@ fn lock_for_undo(f: &Folder, target: &Path) -> Result<Option<df::DataLock>, Erro
 
 /// The task that removes an unfinished move's partial copy ("Remove the unfinished copy"), with the folder held.
 fn spawn_undo(app: &AppHandle) {
-    let id = spawn_task(app, "data_folder_undo", "Remove the unfinished copy".into(), move |p| {
+    let id = spawn_task(app, "data_folder_undo", "Removing the unfinished copy".into(), move |p| {
         let f = folder::current();
         to_value(undo_work(&f, p)?)
     });
@@ -466,7 +466,7 @@ pub(crate) fn undo_work(f: &Folder, p: &mut dyn kiln_manage::task::Progress) -> 
 
 /// The task that removes a committed move's old copy ("Remove the old data folder"; cancel between two files).
 fn spawn_cleanup(app: &AppHandle) {
-    let id = spawn_task(app, "data_folder_cleanup", "Remove the old data folder".into(), move |p| {
+    let id = spawn_task(app, "data_folder_cleanup", "Removing the old data folder".into(), move |p| {
         let f = folder::current();
         to_value(cleanup_work(&f, p)?)
     });
@@ -855,7 +855,7 @@ pub async fn data_folder_move(app: AppHandle, path: String) -> Result<super::Tas
     off_thread(move || {
         let l = f.located()?.clone();
         hold_for_move(&f)?;
-        Ok(spawn_task(&app, "data_folder_move", "Move the data folder".into(), move |p| to_value(move_with(&f, &l, Path::new(&path), &dfm::MoveOptions::default(), p)?)))
+        Ok(spawn_task(&app, "data_folder_move", "Moving the data folder".into(), move |p| to_value(move_with(&f, &l, Path::new(&path), &dfm::MoveOptions::default(), p)?)))
     })
     .await
 }

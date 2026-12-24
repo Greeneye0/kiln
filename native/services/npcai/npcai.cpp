@@ -882,7 +882,9 @@ uint64_t KILN_CALL tick_step() {
 
 KilnResult KILN_CALL sight_set(uint32_t owner, KilnEntity e, float factor, float seconds) {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
-    if (!owner || !e || !std::isfinite(factor) || factor < 0 || !std::isfinite(seconds) || seconds < 0 || seconds > 86400)
+    // uint64_t millisecond deadline safety bound (~31,700 years); avoids UB converting huge float seconds * 1000 to uint64_t.
+    constexpr float kMaxSightSeconds = 1.0e12f;
+    if (!owner || !e || !std::isfinite(factor) || factor < 0 || !std::isfinite(seconds) || seconds < 0 || seconds > kMaxSightSeconds)
         return KILN_ERR_INVALID_ARGUMENT;
     if (factor == 1.0f) {
         g_sight.take_back(e, owner);
@@ -890,7 +892,7 @@ KilnResult KILN_CALL sight_set(uint32_t owner, KilnEntity e, float factor, float
     }
     if (!sight_available() || !entity_support()) return KILN_ERR_UNAVAILABLE;
     if (!g_world->exists(e)) return KILN_ERR_NOT_FOUND;
-    const uint64_t until = seconds > 0 ? GetTickCount64() + static_cast<uint64_t>(seconds * 1000.0f) : 0;
+    const uint64_t until = seconds > 0 ? GetTickCount64() + static_cast<uint64_t>(static_cast<double>(seconds) * 1000.0) : 0;
     g_sight.set(e, owner, {factor, until, life_of(e)});
     return KILN_OK;
 }

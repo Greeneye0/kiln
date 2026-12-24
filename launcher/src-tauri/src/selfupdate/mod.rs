@@ -755,7 +755,7 @@ pub fn install(app: &AppHandle) -> Result<String, Error> {
     emit(app);
     log("install requested");
     let a = app.clone();
-    let id = crate::commands::app::spawn_task(app, "update_install", "Update the launcher".into(), move |p| {
+    let id = crate::commands::app::spawn_task(app, "update_install", "Updating the launcher".into(), move |p| {
         let out = run_install(&a, p, None);
         state().busy = false;
         emit(&a);
@@ -775,7 +775,7 @@ pub fn switch(app: &AppHandle, target: Channel, restore: bool) -> Result<String,
     emit(app);
     log(&format!("switch to {} requested{}", target.as_str(), if restore { " (the before-beta copy goes back at the restart)" } else { "" }));
     let a = app.clone();
-    let title = if target == Channel::Beta { "Switch to the beta" } else { "Switch back to the release" };
+    let title = if target == Channel::Beta { "Switching to the beta" } else { "Switching back to the release" };
     let id = crate::commands::app::spawn_task(app, "update_switch", title.into(), move |p| {
         let out = run_install(&a, p, Some(target));
         state().busy = false;

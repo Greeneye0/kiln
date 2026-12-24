@@ -690,6 +690,74 @@ void stock_perk_buff_stage(const std::string& dir) {
     run("server", "", 0, false, false);
 }
 
+// The lore notes (33.30): an entry is its two texts and nothing else. No field of one is proven on a build and a journal page
+// has no GUID; the start still takes the texts and hands them on. One note of the journal, one that is only an object in the world.
+void lore_stage(const std::string& dir) {
+    auto run = [&](const std::string& side, const std::string& mod_side) {
+        TreeView view = world();
+        view.add("keen::JournalRegistryResource", g(911),
+                 {{"collections", json::array({{{"isTutorial", false}, {"loreCategory", 2}, {"entryId", {{"value", 50}}}, {"name", 950},
+                                                {"entries", json::array({{{"entryId", {{"value", 0x1a2b3c4d}}}, {"name", 111}, {"text", 222}}})}}})}});
+        view.add("keen::ecs::TemplateResource", g(912),
+                 {{"name", "Signpost"}, {"components", json::array({{{"$type", "LoreReading"}, {"entryName", g(913)},
+                                                                     {"description", g(914)}}})}});
+        Files files;
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.side = side;
+        e.exe_sha256 = side == "client" ? kClientExe : kExe;
+        e.prepare_live = true;
+        e.regmap = [&](map::RegMap* rm, std::vector<std::string>* errors) {
+            const bool ok = map::load_dir(dir, side, side == "client" ? kClientExe : kExe, rm, errors);
+            rm->build.verified = false;  // texts alone write nothing: no proven record is needed
+            return ok;
+        };
+        e.game_text_support = [&](const std::string&, std::string*) -> uint32_t {
+            return side == "client" ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_WRONG_SIDE;
+        };
+        std::map<std::string, uint32_t> caps;
+        e.report_cap = [&](const std::string& name, uint32_t state, uint32_t, const std::string&) {
+            caps[name] = state;
+            return KILN_OK;
+        };
+        e.data = [](const Schema& schema) {
+            return stage::read_sections("words", "1", {{"content/words.json", R"({"registry":{"alter":[
+                {"registry":"lore","select":"game:lore_1a2b3c4d","gameTexts":true,"name":{"en":"New Title"},"description":{"en":"New Body"}},
+                {"registry":"lore","select":"game:lore_signpost","gameTexts":true,"description":"Plaque"},
+                {"registry":"lore","select":"game:lore_sign","gameTexts":true,"description":"Nothing"}]}})"}}, schema);
+        };
+        stage::Runner runner(std::move(e));
+        runner.set_order(R"([{"mod":"words","version":"1","side":")" + mod_side + R"(","registry":true}])");
+        stage::LiveHandoff live;
+        runner.set_live([&](const stage::LiveHandoff& h) { live = h; });
+        runner.run({});
+        runner.finish({});
+        const auto report = json::parse(files.report);
+        const std::string at = side + " with a " + mod_side + " mod: ";
+        check(caps.count("registry.lore") && caps.at("registry.lore") == KILN_CAP_AVAILABLE, at + "registry.lore is there");
+        check(caps.count("registry.lore.game_texts") &&
+                  caps.at("registry.lore.game_texts") == (side == "client" ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE),
+              at + "its texts show on a game client");
+        check(live.can_receive_lore_texts == (side == "client"), at + "only a client takes a server's lore texts");
+        size_t journal = 0, plaque = 0;
+        for (const auto& row : live.game_text_rows) {
+            check(row.registry == "lore" && row.num, at + "a lore row has its number");
+            check(row.broadcast == (mod_side == "server"), at + "only a server-only mod's texts go over content sync");
+            if (row.id == "game:lore_1a2b3c4d") journal += row.num == 0x1a2b3c4d && row.guid.empty();
+            if (row.id == "game:lore_signpost") plaque += row.guid == g(912) && row.slot == "description";
+        }
+        check(journal == 2 && plaque == 1 && live.game_text_rows.size() == 3,
+              at + "the journal page's two texts and the plaque's body are handed on: " + report["refused"].dump());
+        const std::string refused = report["refused"].dump();
+        check(report["refused"].size() == 1 && refused.find("game:lore_sign ") != std::string::npos &&
+                  refused.find("game:lore_signpost") != std::string::npos,
+              at + "a note the game lacks is refused and names the one meant: " + refused);
+        return report.contains("bootSync") ? report["bootSync"] : json();
+    };
+    const auto a = run("server", "both"), b = run("client", "both");
+    check(a == b && a.is_object() && a.at("fields").contains("lore.game_texts"), "client and server compare the same lore inputs: " + a.dump() + b.dump());
+    run("server", "server");
+}
+
 void client_only_stage(const std::string& dir) {
     auto run = [&](Files& files, const std::string& side, int personal, bool only_client_source = false, bool failed_local = false,
                    const std::string& ownership = "localOnly") {
@@ -5840,6 +5908,7 @@ int main(int argc, char** argv) {
         {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"plan_cache_keys_the_load_order_for_callbacks", [&] { plan_cache_keys_the_load_order_for_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"balance_reward_family_stage", [&] { balance_reward_family_stage(dir); }}, {"reward_family_join_and_refusal", [&] { reward_family_join_and_refusal(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"bridge_has_component", [&] { bridge_has_component(dir); }}, {"bridge_template_scalar", [&] { bridge_template_scalar(dir); }}, {"bridge_difficulty_presets", [&] { bridge_difficulty_presets(dir); }}, {"old_component_writes", [&] { old_component_writes(dir); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
         {"stock_text_stage", [&] { stock_text_stage(dir); }},
         {"stock_perk_buff_stage", [&] { stock_perk_buff_stage(dir); }},
+        {"lore_stage", [&] { lore_stage(dir); }},
         {"registry_caps", [&] { registry_caps(dir, repo); }}, {"other_mapping_report", [&] { other_mapping_report(dir); }},
         {"plans_link_the_last_good_plan", [&] { plans_link_the_last_good_plan(dir); }},
         {"rollback_starts_on_the_previous_plan", [&] { rollback_starts_on_the_previous_plan(dir); }},

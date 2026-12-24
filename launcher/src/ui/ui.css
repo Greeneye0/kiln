@@ -105,6 +105,20 @@
 .k-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .k-grid-main { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
 @media (max-width: 1100px) { .k-grid-2, .k-grid-3 { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1023px), (max-height: 639px) {
+  .k-page { padding: 14px 14px 18px; gap: 12px; }
+  .k-page-head { flex-wrap: wrap; }
+  .k-page-title { font-size: clamp(28px, 5vw, 48px); }
+  .k-page-sub { font-size: 16px; }
+  .k-page-actions { padding-top: 4px; }
+}
+@media (max-width: 860px) {
+  .k-split-page { flex-direction: column; overflow: auto; gap: 14px; }
+  .k-split-main { flex: none; }
+  .k-aside, .k-aside:has(.k-niche), .k-aside-form { width: auto; overflow: visible; padding-top: 0; }
+  .k-grid-main { grid-template-columns: minmax(0, 1fr); }
+  .k-page-fill:not(.k-server-main):not(:has(.k-server-body)):not(:has(.ka-map-root)) { overflow-y: auto; }
+}
 .k-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .k-row-between { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .k-stack { display: flex; flex-direction: column; gap: 8px; }
@@ -130,6 +144,7 @@
 .k-card-sub { font-size: 15.5px; color: var(--k-text-2); min-width: 0; }
 .k-card-actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; max-width: 100%; }
 .k-card-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.k-card-body:empty { display: none; }
 .k-card-foot { display: flex; gap: 8px; align-items: center; }
 .k-panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .k-panel-head { display: flex; align-items: baseline; gap: 10px; }
@@ -521,7 +536,7 @@
 .k-task { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--k-radius-s); background: var(--k-bg-3); min-width: 0; }
 .k-task-head { display: flex; gap: 10px; align-items: center; font-size: 16.5px; color: var(--k-text-0); min-width: 0; }
 .k-task-msg { font-size: 15px; color: var(--k-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.k-task-pct { font-family: var(--k-font-mono); font-stretch: 90%; font-size: 14px; color: var(--k-text-2); }
+.k-task-pct { flex: none; font-family: var(--k-font-mono); font-stretch: 90%; font-size: 14px; color: var(--k-text-2); }
 .k-tray { position: relative; display: flex; align-items: center; }
 .k-tray-btn { display: flex; align-items: center; gap: 8px; border: 0; background: none; padding: 4px 2px; cursor: pointer; color: var(--k-ember-300); }
 .k-tray-btn .k-sc { font-size: 16px; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }

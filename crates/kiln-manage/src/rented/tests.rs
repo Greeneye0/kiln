@@ -231,6 +231,10 @@ fn an_interrupted_push_is_put_back_at_the_next_connection() {
     assert!(e.message.ends_with("Until then, don't start the server, and don't upload these files by hand (the launcher would take them back)."), "{}", e.message);
     assert!(layout.journal().exists());
     assert!(f.read("kiln/mods/night-owl/NightOwl.dll").is_none(), "the old copy is parked");
+    // the host shows an empty game folder (its disk is not there yet): nothing is put back and nothing is forgotten
+    let e = push::recover(&mut session(&Fake::new()), &layout, &mut NoProgress).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict, "{e:?}");
+    assert!(layout.journal().exists());
     // next time: put back first
     push::recover(&mut session(&f), &layout, &mut NoProgress).unwrap();
     assert_eq!(f.read("kiln/mods/night-owl/NightOwl.dll").unwrap(), b"v1 dll");
@@ -826,4 +830,79 @@ fn a_rented_servers_settings_are_read_only_for_its_players_pack() {
     let r = super::ops::players_settings_at(&layout, &mut session(&g), &mut NoProgress).unwrap();
     assert_eq!((r.files, r.game_settings), (1, false));
     assert!(!dir.join("kiln/config/emf/beta.ini").exists() && !dir.join("enshrouded_server.json").exists());
+}
+
+/// Bug 8 (point 18): a rented server mirror pulls no `kiln/plugins/` DLLs and no server exe, only `kiln/.install.json`
+/// and `shroudforge/state.json`. When Kiln hosts ShroudForge there, new EML mods go straight into `mods/<id>/` with
+/// `extended.mod.json` (`enabled: true`), and previously-synced EML copies in `kiln/eml/mods/` move there on the next change.
+#[test]
+fn rented_server_with_shroudforge_places_and_moves_eml_mods_into_mods_folder() {
+    let t = temp("rented-eml-sf");
+    let dirs = crate::paths::DataDirs::at(t.path().join("data"));
+    let eml_src = t.path().join("src/stacks");
+    write(&eml_src, "mod.json", br#"{"id":"stacks","name":"Stacks","version":"1.0.0"}"#);
+    write(&eml_src, "src/mod.lua", b"return {}");
+    let sf_src = t.path().join("src/sf-core");
+    write(&sf_src, "mod.json", br#"{"id":"sf-core","name":"SF Core","version":"1.0.0"}"#);
+    write(&sf_src, "extended.mod.json", br#"{"schemaVersion":1,"launcher":"SF","enabled":false,"targets":["client","server"],"settings":{}}"#);
+    write(&sf_src, "src/mod.lua", b"return {}");
+    let eml = crate::library::import(&dirs, &[eml_src], &mut NoProgress).unwrap().imported.pop().unwrap();
+    let sf = crate::library::import(&dirs, &[sf_src], &mut NoProgress).unwrap().imported.pop().unwrap();
+
+    // Receipt on the host listing Kiln's ShroudForge adapter + runtime (mirror does not pull kiln/plugins/)
+    let receipt = br#"{"format":1,"installId":"r1","installed":"2026-12-23T00:00:00Z","runtime":{"version":"0.2.0-dev.33.30","components":["core","shroudforge"]},"side":"server","files":[
+        {"path":"kiln/plugins/kiln-shroudforge.dll","sha256":"00","size":1},
+        {"path":"kiln/plugins/shroudforge/shroudforge-runtime.dll","sha256":"00","size":1}
+    ]}"#;
+
+    // 1. Host already has shroudforge/state.json applied -> adding an EML mod places it in mods/stacks with enabled: true
+    let f1 = Fake::new();
+    f1.file("kiln/.install.json", receipt);
+    f1.file("shroudforge/state.json", br#"{"assets":{"status":"applied"}}"#);
+    let layout1 = Layout::new(t.path().join("srv1"));
+    let p1 = super::ops::plan_at(&dirs, "r1", layout1.clone(), &mut session(&f1), &super::ops::Request::Add { entries: vec![eml.clone()] }, &mut NoProgress).unwrap();
+    super::ops::apply_at(&dirs, "r1", &spec(), layout1.clone(), &mut session(&f1), &p1.id, &mut NoProgress).unwrap();
+    assert!(f1.read("mods/stacks/mod.json").is_some(), "EML mod must land in mods/ on rented host");
+    assert!(f1.read("kiln/eml/mods/stacks/mod.json").is_none());
+    let ext: serde_json::Value = serde_json::from_slice(&f1.read("mods/stacks/extended.mod.json").expect("extended.mod.json")).unwrap();
+    assert_eq!((ext["launcher"].as_str(), ext["enabled"].as_bool()), (Some("EML"), Some(true)));
+
+    // 2. Host starts without ShroudForge active -> EML lands in kiln/eml/mods/stacks -> next change adds SF mod ->
+    //    the plan moves stacks into mods/stacks with enabled: true
+    let f2 = Fake::new();
+    f2.file("kiln/.install.json", receipt);
+    let layout2 = Layout::new(t.path().join("srv2"));
+    let p2a = super::ops::plan_at(&dirs, "r2", layout2.clone(), &mut session(&f2), &super::ops::Request::Add { entries: vec![eml.clone()] }, &mut NoProgress).unwrap();
+    super::ops::apply_at(&dirs, "r2", &spec(), layout2.clone(), &mut session(&f2), &p2a.id, &mut NoProgress).unwrap();
+    assert!(f2.read("kiln/eml/mods/stacks/mod.json").is_some() && f2.read("mods/stacks/mod.json").is_none());
+
+    let p2b = super::ops::plan_at(&dirs, "r2", layout2.clone(), &mut session(&f2), &super::ops::Request::Add { entries: vec![sf] }, &mut NoProgress).unwrap();
+    assert!(p2b.notes.iter().any(|n| n.contains("stacks") && n.contains("moved from")), "plan notes must explain EML move: {:?}", p2b.notes);
+    let applied = super::ops::apply_at(&dirs, "r2", &spec(), layout2.clone(), &mut session(&f2), &p2b.id, &mut NoProgress).unwrap();
+    assert!(f2.read("kiln/eml/mods/stacks/mod.json").is_none(), "old kiln/eml/mods copy removed on host");
+    assert!(f2.read("mods/stacks/mod.json").is_some(), "moved to mods/ on host");
+    let ext2: serde_json::Value = serde_json::from_slice(&f2.read("mods/stacks/extended.mod.json").expect("extended.mod.json")).unwrap();
+    assert_eq!((ext2["launcher"].as_str(), ext2["enabled"].as_bool()), (Some("EML"), Some(true)));
+    assert!(applied.status.mods.iter().any(|m| m.id == "stacks" && m.source.as_ref() == Some(&eml)), "{:?}", applied.status.mods);
+
+    // Restoring that backup puts kiln/eml/mods/stacks back and removes mods/stacks without re-moving it.
+    let backup = applied.backup.expect("backup made");
+    let p_undo = super::ops::plan_at(&dirs, "r2", layout2.clone(), &mut session(&f2), &super::ops::Request::Restore { backup }, &mut NoProgress).unwrap();
+    super::ops::apply_at(&dirs, "r2", &spec(), layout2.clone(), &mut session(&f2), &p_undo.id, &mut NoProgress).unwrap();
+    assert!(f2.read("kiln/eml/mods/stacks/mod.json").is_some(), "backup restored kiln/eml/mods/stacks");
+    assert!(f2.read("mods/stacks/mod.json").is_none(), "backup removed mods/stacks");
+
+    // 3. Custom ShroudForge mods folder outside mods/ must not break rented server plans for other mods
+    let kiln_src = t.path().join("src/kiln-ok");
+    write(&kiln_src, "kiln.mod.json", br#"{"id":"kiln-ok","name":"Kiln Ok","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Ok.dll"}"#);
+    write(&kiln_src, "Ok.dll", b"dll");
+    let kiln_mod = crate::library::import(&dirs, &[kiln_src], &mut NoProgress).unwrap().imported.pop().unwrap();
+    let f3 = Fake::new();
+    f3.file("kiln/.install.json", receipt);
+    f3.file("shroudforge/state.json", br#"{"assets":{"status":"applied"}}"#);
+    f3.file("shroudforge/config/modloader-config.json", br#"{"paths":{"mods":"custom_sf_mods"}}"#);
+    f3.file("kiln/eml/mods/stacks/mod.json", br#"{"id":"stacks","name":"Stacks","version":"1.0.0"}"#);
+    let layout3 = Layout::new(t.path().join("srv3"));
+    let p3 = super::ops::plan_at(&dirs, "r3", layout3, &mut session(&f3), &super::ops::Request::Add { entries: vec![kiln_mod] }, &mut NoProgress).unwrap();
+    assert!(p3.notes.iter().any(|n| n.contains("custom_sf_mods") && n.contains("outside mods/")), "{:?}", p3.notes);
 }

@@ -33,15 +33,16 @@ also holds the parts that run EMF, EML, ShroudForge and Enshwick mods (default p
 than those dev.17 numbers.
 
 **There are no .exe files in the pack**, so it uploads to rented hosts that block them (GTXGaming, G-Portal and
-others do). Three files of the full runtime are left out, and a server runs none of them:
+others do). Four files of the full runtime are left out, and a server runs none of them:
 
 | Left out | Why the server doesn't need it |
 |---|---|
 | `kiln/dotnet/dotnet.exe` | Kiln's core starts .NET itself, through `hostfxr.dll`; nothing starts `dotnet.exe` |
 | `kiln/dotnet/shared/Microsoft.NETCore.App/<version>/createdump.exe` | .NET's crash-dump helper. It only runs when you set `DOTNET_DbgEnableMiniDump`, which Kiln never does. If you do want .NET crash dumps on your own server, install the full runtime with `kilnctl` instead |
 | `kiln/tools/eml-inspect/windows-x86_64/kiln-eml-inspect.exe` | the Kiln Launcher's and `kilnctl`'s archive check; the server never runs it |
+| `kiln/plugins/shroudforge/kiln-prepass.exe` | the Kiln Launcher's pre-start ShroudForge asset pass helper; the server never runs it |
 
-The full runtime zip (`kiln-runtime-<version>.zip`) and the launcher still have all three.
+The full runtime zip (`kiln-runtime-<version>.zip`) and the launcher still have all four.
 
 Before you start, every route:
 - Stop the server.
@@ -298,12 +299,20 @@ only change at the next start, and the reload says so (since 0.2.0-dev.31.17):
 
 The full list, key by key: [architecture.md](architecture.md#what-reload-id-covers).
 
-**EML mods on a server that runs ShroudForge.** EML mods go into `mods/<mod>/` (the folder with the mod's `mod.json`).
-Without a profile, Kiln hosts ShroudForge on a server when `mods/` holds a switched-on ShroudForge mod, or when
-ShroudForge ran there before (its `shroudforge/state.json` records prepared asset mods). ShroudForge then runs the EML
-mods instead of Kiln, and it runs one only while the mod's `extended.mod.json` says `"enabled": true`. An EML mod you
-unzip yourself has no such file, so ShroudForge keeps it off, and a server has no in-game menu to switch it on. Put this
-file into each EML mod's folder as `extended.mod.json` (a mod that already has one: set its `"enabled"` to `true`):
+**EML mods on a server that runs ShroudForge.** EML mods go into `mods/<mod>/` (the folder with the mod's `mod.json`,
+or the mods folder configured in ShroudForge). Without a profile, Kiln hosts ShroudForge on a server when `mods/` holds
+a switched-on ShroudForge mod, or when ShroudForge ran there before (its `shroudforge/state.json` records prepared asset
+mods). ShroudForge then runs the EML mods instead of Kiln, and it runs one only while the mod's `extended.mod.json` says
+`"enabled": true`.
+
+When you manage the server with the Kiln launcher (local or rented), the launcher puts new EML mods straight into
+ShroudForge's mods folder with `"enabled": true` in `extended.mod.json`. Any launcher-synced EML copies already sitting
+in `kiln/eml/mods/` move there automatically when you sync or switch mods, when you start a local server, or at the next
+change on a rented server, without overwriting an existing folder or moving a copy you placed or changed by hand.
+
+An EML mod you unzip yourself has no `extended.mod.json`, so ShroudForge keeps it off, and a server has no in-game menu
+to switch it on. Put this file into each hand-placed EML mod's folder in `mods/` as `extended.mod.json` (a mod that
+already has one: set its `"enabled"` to `true`):
 
 ```json
 {"schemaVersion":1,"launcher":"EML","enabled":true,"targets":["client","server"],"settings":{}}
@@ -311,7 +320,7 @@ file into each EML mod's folder as `extended.mod.json` (a mod that already has o
 
 Restart the server. Since 0.2.0-dev.30.3, `kiln/logs/kiln.log` warns at the start when ShroudForge has EML mods off
 (`kiln-eml: 2 EML package(s) in … are switched off in ShroudForge or refused by it, so nothing runs them (…)`), and
-`kiln/state/eml.json` lists each one as `off-in-shroudforge` with what to do. In such a start EML mods in
+`kiln/state/eml.json` lists each one as `off-in-shroudforge` with what to do. In such a start hand-placed EML mods in
 `kiln/eml/mods` do not run either (ShroudForge reads only its own folder): move them to `mods/`. Without ShroudForge,
 Kiln runs the EML mods in `mods/` and `kiln/eml/mods` itself; the file does no harm there.
 

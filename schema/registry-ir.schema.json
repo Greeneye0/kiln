@@ -220,7 +220,7 @@
         },
         {
           "title": "texts edit (stage alter or final)",
-          "description": "The shown name and description of the selected entries (since 0.2.0-dev.32.37): entries a mod added through the registry, or one exact game entry with \"gameTexts\": true. Older front-end definitions remain ineligible. Only the given languages change. Later entry points return RestartRequired.",
+          "description": "The shown name and description of the selected entries (since 0.2.0-dev.32.37): entries a mod added through the registry, or one exact game entry with \"gameTexts\": true. Older front-end definitions remain ineligible. Only the given languages change. Live lore edits apply immediately; items, perks, buffs and added entries return RestartRequired after GameStart.",
           "required": [
             "select"
           ],
@@ -248,7 +248,7 @@
             },
             "gameTexts": {
               "type": "boolean",
-              "description": "Since 0.2.0-dev.33.3: true gives ONE game entry, named by its exact id (\"select\": \"game:<name>\", no pattern, where or traits), texts of its own: its record gets a text tag of its own on each Kiln game client, so other entries sharing the game's text keep theirs. A text with neither \"en\" nor \"*\" shows the game's own in the languages it lacks. On a mod's own entry it is a plain texts edit. Capability registry.<registry>.game_texts (items today)."
+              "description": "Since 0.2.0-dev.33.3: true gives ONE game entry, named by its exact id (\"select\": \"game:<name>\", no pattern, where or traits), texts of its own on each Kiln game client (items, perks, buffs and lore). A text with neither \"en\" nor \"*\" shows the game's own in the languages it lacks. On a mod's own entry it is a plain texts edit. Capability registry.<registry>.game_texts."
             }
           },
           "not": {
@@ -300,7 +300,7 @@
       "unevaluatedProperties": false
     },
     "text": {
-      "description": "A shown text (since 0.2.0-dev.32.37): in every language, or {\"<language>\": \"text\"} (\"en\", \"de\", \"pt-BR\", \"*\" for every language; case and _ or - do not matter); the game's language picks its own key, then its primary language, then en, then *. Not empty, at most 4096 bytes.",
+      "description": "A shown text (since 0.2.0-dev.32.37): in every language, or {\"<language>\": \"text\"} (\"en\", \"de\", \"pt-BR\", \"*\" for every language; case and _ or - do not matter); the game's language picks its own key, then its primary language, then en, then *. Not empty; bounded only by the IR and content-sync transport limits.",
       "anyOf": [
         {
           "type": "string",

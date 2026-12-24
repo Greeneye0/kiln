@@ -63,6 +63,8 @@ def expected(src):
             or os.path.isfile(os.path.join(src, "third_party", "shroudforge", "kiln", "build.sh"))):
         out += [("kiln/plugins/shroudforge/shroudforge-runtime.dll", "shroudforge"),
                 ("kiln/plugins/shroudforge/kfc-runtime.dll", "shroudforge")]
+        if os.path.isfile(os.path.join(src, "tools", "prepass", "native", "CMakeLists.txt")):
+            out.append(("kiln/plugins/shroudforge/kiln-prepass.exe", "shroudforge"))
     if os.path.isdir(os.path.join(src, "native", "plugins", "enshwick")):
         out += [("kiln/plugins/enshwick/enshwick.dll", "enshwick"), ("kiln/plugins/enshwick/LICENSE.txt", "enshwick"),
                 ("kiln/plugins/enshwick/enshwick.tag", "enshwick")]

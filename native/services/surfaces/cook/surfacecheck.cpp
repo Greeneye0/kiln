@@ -12,7 +12,11 @@ namespace {
 struct Ctx {
     const std::string& label;
     std::vector<std::string>* errors;
+    std::vector<std::string>* warnings;
     void fail(const std::string& field, const std::string& why) const { errors->push_back(label + ", surface." + field + ": " + why); }
+    void warn(const std::string& field, const std::string& why) const {
+        if (warnings) warnings->push_back(label + ", surface." + field + ": " + why);
+    }
 };
 
 std::string list(const char* const* names, int n) {
@@ -72,6 +76,34 @@ bool read_number(const ojson& v, const Ctx& c, const std::string& field, float l
     return true;
 }
 
+// Reads a finite float32 with an optional hard lower bound (e.g. >= 0 or > 0) and warns if outside [warn_lo, warn_hi].
+bool read_warn_number(const ojson& v, const Ctx& c, const std::string& field, bool has_hard_lo, float hard_lo, bool open_hard_lo,
+                      float warn_lo, float warn_hi, float* out) {
+    if (!v.is_number()) {
+        c.fail(field, v.dump() + " is not a number");
+        return false;
+    }
+    const double x = v.get<double>();
+    const float f = static_cast<float>(x);
+    if (!std::isfinite(x) || !std::isfinite(f)) {
+        c.fail(field, v.dump() + " is not a finite float32");
+        return false;
+    }
+    if (has_hard_lo && (open_hard_lo ? f <= hard_lo : f < hard_lo)) {
+        char b[64];
+        std::snprintf(b, sizeof b, " must be %s%g", open_hard_lo ? "above " : "at least ", hard_lo);
+        c.fail(field, v.dump() + b);
+        return false;
+    }
+    if (f < warn_lo || f > warn_hi) {
+        char b[128];
+        std::snprintf(b, sizeof b, " is outside the tested range %g..%g; using it anyway", warn_lo, warn_hi);
+        c.warn(field, v.dump() + b);
+    }
+    *out = f;
+    return true;
+}
+
 // A PNG in the mod: relative, inside it, ending in .png.
 bool read_file(const ojson& v, const Ctx& c, const std::string& field, std::string* out) {
     if (!v.is_string() || v.get<std::string>().empty()) {
@@ -104,7 +136,8 @@ bool read_bool(const ojson& v, const Ctx& c, const std::string& field, bool* out
     return true;
 }
 
-// metallic, roughness, reflectance, height, ao: a PNG (its red channel) or a value 0..1
+// metallic, roughness, reflectance, height, ao: a PNG (its red channel) or a value 0..1.
+// 0..1 is a format ceiling: solid values are encoded into 8-bit UNORM BC4 textures (unit_byte).
 void read_scalar_map(const ojson& v, const Ctx& c, const std::string& field, MapDef* m) {
     if (v.is_number()) {
         float x = 0;
@@ -133,7 +166,7 @@ void read_normal(const ojson& v, const Ctx& c, const std::string& field, MapDef*
     bool ok = true;
     for (auto it = v.begin(); it != v.end(); ++it) {
         if (it.key() == "map") ok = read_file(*it, c, field + ".map", &m->file) && ok;
-        else if (it.key() == "strength") ok = read_number(*it, c, field + ".strength", 0, 8, &m->strength) && ok;
+        else if (it.key() == "strength") ok = read_warn_number(*it, c, field + ".strength", true, 0, false, 0, 8, &m->strength) && ok;
         else if (it.key() == "yDown") ok = read_bool(*it, c, field + ".yDown", &m->y_down) && ok;
         else {
             c.fail(field + "." + it.key(), "is not a field of a normal map; there are map, strength, yDown");
@@ -166,12 +199,12 @@ void read_emissive(const ojson& v, const Ctx& c, const std::string& field, MapDe
         float x = 0;
         if (it.key() == "map") ok = read_file(*it, c, f, &m->file) && ok;
         else if (it.key() == "color") ok = (m->has_color = read_color(*it, c, f, m->color)) && ok;
-        else if (it.key() == "strength") ok = read_number(*it, c, f, 0, 1000, &m->strength) && ok;
+        else if (it.key() == "strength") ok = read_warn_number(*it, c, f, true, 0, false, 0, 1000, &m->strength) && ok;
         else if (it.key() == "exposure") {
-            if (read_number(*it, c, f, 0, 1, &x)) m->exposure = x;
+            if (read_warn_number(*it, c, f, false, 0, false, 0, 1, &x)) m->exposure = x;
             else ok = false;
         } else if (it.key() == "gi") {
-            if (read_number(*it, c, f, 0, 1000, &x)) m->gi = x;
+            if (read_warn_number(*it, c, f, true, 0, false, 0, 1000, &x)) m->gi = x;
             else ok = false;
         } else {
             c.fail(f, "is not a field of an emissive; there are map, color, strength, exposure, gi");
@@ -219,7 +252,7 @@ void read_layer(const ojson& v, int part, const Ctx& c, LayerDef* l) {
         else if (k == "height") read_scalar_map(*it, c, f, &l->map[kHeight]);
         else if (k == "ao") read_scalar_map(*it, c, f, &l->map[kAo]);
         else if (k == "tiling") {
-            if (read_number(*it, c, f, 0, 64, &x, true)) l->tiling = x;
+            if (read_warn_number(*it, c, f, true, 0, true, 0, 64, &x)) l->tiling = x;
         } else if (k == "displacement") {
             if (!it->is_object()) {
                 c.fail(f, "takes {\"scale\", \"offset\"} in metres");
@@ -227,9 +260,9 @@ void read_layer(const ojson& v, int part, const Ctx& c, LayerDef* l) {
             }
             for (auto d = it->begin(); d != it->end(); ++d) {
                 if (d.key() == "scale") {
-                    if (read_number(*d, c, f + ".scale", 0, 2, &x)) l->displacement_scale = x;
+                    if (read_warn_number(*d, c, f + ".scale", true, 0, false, 0, 2, &x)) l->displacement_scale = x;
                 } else if (d.key() == "offset") {
-                    if (read_number(*d, c, f + ".offset", -2, 2, &x)) l->displacement_offset = x;
+                    if (read_warn_number(*d, c, f + ".offset", false, 0, false, -2, 2, &x)) l->displacement_offset = x;
                 } else {
                     c.fail(f + "." + d.key(), "is not a field of a displacement; there are scale, offset");
                 }
@@ -264,9 +297,10 @@ int resolve_part(const SurfaceDef& s, int part) {
     return -1;
 }
 
-bool parse_surface(const ojson& j, const std::string& label, SurfaceDef* out, std::vector<std::string>* errors, bool tweak) {
+bool parse_surface(const ojson& j, const std::string& label, SurfaceDef* out, std::vector<std::string>* errors, bool tweak,
+                   std::vector<std::string>* warnings) {
     const size_t before = errors->size();
-    const Ctx c{label, errors};
+    const Ctx c{label, errors, warnings};
     *out = SurfaceDef{};
     if (!j.is_object()) {
         errors->push_back(label + ", surface: expected an object: {\"side\": {\"albedo\": \"textures/x.png\"}, ...}");
@@ -278,15 +312,19 @@ bool parse_surface(const ojson& j, const std::string& label, SurfaceDef* out, st
         const int part = part_of(k);
         if (part >= 0) read_layer(*it, part, c, &out->layer[part]);
         else if (k == "bevel") {
-            if (read_number(*it, c, k, 0, 1, &x)) out->bevel = x;
+            if (read_warn_number(*it, c, k, true, 0, false, 0, 1, &x)) out->bevel = x;
         } else if (k == "edgeCurve") {
-            if (read_number(*it, c, k, 0, 1, &x, true)) out->edge_curve = x;
+            if (read_warn_number(*it, c, k, true, 0, true, 0, 1, &x)) out->edge_curve = x;
         } else if (k == "noiseRange") {
             float lo = 0, hi = 0;
             if (!it->is_array() || it->size() != 2) c.fail(k, "takes [start, full]: where the noise layer starts to show and where it covers all, 0 to 1");
-            else if (read_number((*it)[0], c, k + "[0]", -4, 4, &lo) && read_number((*it)[1], c, k + "[1]", -4, 4, &hi)) {
-                if (hi - lo < 0.001f) c.fail(k, "the second value has to be above the first");
-                else {
+            else if (read_warn_number((*it)[0], c, k + "[0]", false, 0, false, -4, 4, &lo) &&
+                     read_warn_number((*it)[1], c, k + "[1]", false, 0, false, -4, 4, &hi)) {
+                const float span = hi - lo;
+                if (span <= 0.0f || !std::isfinite(1.0f / span) || !std::isfinite(-lo / span)) {
+                    c.fail(k, "the second value has to be above the first");
+                } else {
+                    if (span < 0.001f) c.warn(k, "a span below 0.001 makes the noise transition razor-sharp; using it anyway");
                     out->noise_min = lo;
                     out->noise_max = hi;
                 }
@@ -374,9 +412,10 @@ ojson normal_surface(const ojson& j, bool tweak) {
     return parse_surface(j, "", &s, &errors, tweak) ? surface_json(s) : j;
 }
 
-void check_surface(const ojson& j, const std::string& label, std::vector<std::string>* errors, bool tweak) {
+void check_surface(const ojson& j, const std::string& label, std::vector<std::string>* errors, bool tweak,
+                   std::vector<std::string>* warnings) {
     SurfaceDef s;
-    parse_surface(j, label, &s, errors, tweak);
+    parse_surface(j, label, &s, errors, tweak, warnings);
 }
 
 }  // namespace ksf

@@ -180,9 +180,9 @@ public sealed class NpcPerceptionTests
     {
         Assert.Null(NpcPerception.Problem(new NpcPerceptionPolicy()));
         Assert.Null(NpcPerception.Problem(new NpcPerceptionPolicy { Occlusion = NpcOcclusionMode.Voxels, FromOffset = new(-32, 32, 0) }));
+        Assert.Null(NpcPerception.Problem(new NpcPerceptionPolicy { FromOffset = new(0, 32.5, 0) }));
         Assert.NotNull(NpcPerception.Problem(null));
         Assert.NotNull(NpcPerception.Problem(new NpcPerceptionPolicy { Occlusion = (NpcOcclusionMode)2 }));
-        Assert.NotNull(NpcPerception.Problem(new NpcPerceptionPolicy { FromOffset = new(0, 32.5, 0) }));
         Assert.NotNull(NpcPerception.Problem(new NpcPerceptionPolicy { ToOffset = new(double.NaN, 0, 0) }));
     }
 
@@ -208,11 +208,28 @@ public sealed class NpcPerceptionTests
             Behaviour = Behaviours.None with { BrainName = "perception-brain-not-registered", Perception = voxels },
         }));
         Assert.Equal("behaviour.brain", missing.Field); // the existing named-brain validator runs before perception
+        // offsets beyond 32 m warn and compile; non-finite offsets still fail
+        var farMod = Mod("perception-far");
+        Compiler.Define(farMod, "guard", new CreatureBlock { Body = Bodies.Vukah, Behaviour = Behaviours.None with { Brain = () => new StillBrain(), Perception = voxels with { FromOffset = new(0, 99, 0) } } });
+        Assert.Contains(farMod.Warnings, w => w.Contains("behaviour.perception") && w.Contains("32"));
         var bad = Assert.Throws<BlockError>(() => Compiler.Lower(Mod("perception-bad"), "guard",
-            new CreatureBlock { Body = Bodies.Vukah, Behaviour = Behaviours.None with { Brain = () => new StillBrain(), Perception = voxels with { FromOffset = new(0, 99, 0) } } }));
+            new CreatureBlock { Body = Bodies.Vukah, Behaviour = Behaviours.None with { Brain = () => new StillBrain(), Perception = voxels with { FromOffset = new(0, double.NaN, 0) } } }));
         Assert.Equal("behaviour.perception", bad.Field);
         // the default policy with no brain is every creature of before
         Compiler.Lower(Mod("perception-default"), "guard", new CreatureBlock { Body = Bodies.Vukah, Behaviour = Behaviours.None });
+    }
+
+    [Fact]
+    public void AI_sight_aggro_and_leash_above_1000_warn_and_compile()
+    {
+        var mod = Mod("ai-far");
+        Compiler.Define(mod, "far", new AIBlock { Sight = 2500, Aggro = 1500, Leash = 3000 });
+        var warns = string.Join("\n", mod.Warnings);
+        Assert.Contains("sight", warns);
+        Assert.Contains("aggro", warns);
+        Assert.Contains("leash", warns);
+        Assert.Throws<BlockError>(() => Compiler.Lower(Mod("ai-neg"), "bad", new AIBlock { Sight = -1 }));
+        Assert.Throws<BlockError>(() => Compiler.Lower(Mod("ai-nan"), "bad", new AIBlock { Leash = double.NaN }));
     }
 
     [Fact]

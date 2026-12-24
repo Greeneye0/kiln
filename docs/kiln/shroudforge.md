@@ -92,16 +92,29 @@ Notes:
   are not one mod's (access denied, `os error`, the game's files, the baseline backups) are not retried, and when the
   second pass fails too the game starts without the startup mods, as before. Details:
   [shroudforge-compat.md](shroudforge-compat.md#50-the-fork-frostdev-opsshroudforge-branch-kiln-kiln-submodule-third_partyshroudforge).
+- **Pre-start asset pass:** when Kiln's background cook runs while the game is closed (after installing, updating or
+  switching mods), it can also run the bundled ShroudForge startup asset pass ahead of time (`kiln-prepass.exe`,
+  shipped with the `shroudforge` component) using the same startup pass code and producing the same `.kfc_resources`,
+  `.dat` files and archive data as a normal start. It skips cleanly when free disk space beside the game files is too
+  low or no ShroudForge input changed. On Linux it runs through the game's Proton or Wine runner so file timestamps
+  match the game start. When the next start reuses that pass, `kiln.log` notes `the pass was done before this start,
+  <time>` and `kiln/state/shroudforge.json` sets `"prepass": true`. It runs inside the background cook task, gives way
+  immediately to updates, profile changes, Uninstall, launcher close or a game start (including starting through Steam
+  directly), and repairs any interrupted staging folder before the game opens its archives.
 - **Mods that change the world's blocks in a game you joined** (Altar Cleanup, for example): only the server, or the
   player hosting, can change the world's blocks, in ShroudForge as with Kiln. Such a mod has to run there; in a game you
   joined it does nothing. Kiln says so once per joined game: a Kiln message over the game ("A ShroudForge mod tried to
   change blocks, but in a joined game only the server or host can. Run that mod there.") and a `kiln.log` line that
   names the mod when its own log line shows which one (0.2.0-dev.31.21). See
   [World edits in multiplayer](#world-edits-in-multiplayer) for mod authors.
-- **Updates:** the bundled runtime updates with Kiln. While Kiln hosts your installed copy, ShroudForge does not update
-  itself at game start, so its updater cannot replace Kiln's `dinput8.dll`. To update your own ShroudForge, run its
-  updater (`shroudforge/shroudforge.exe`) with the game closed. If it puts its own `dinput8.dll` back, reinstall Kiln
-  from the launcher; your mods stay.
+- **Updates:** Kiln keeps its bundled ShroudForge up to date through Kiln updates. Do not use ShroudForge's own
+  Updater or the Update/Repair buttons in its standalone window while Kiln runs your ShroudForge mods. While the game
+  runs under Kiln's bundled runtime, Kiln does not start ShroudForge's Updater controller, cancels any ShroudForge
+  system update or repair queued through standalone `shroudforge.exe` (leaving mod, modpack, schematic, uninstall and
+  maintenance tasks alone), and posts a warning in ShroudForge's window saying Kiln keeps it up to date. If standalone
+  `shroudforge.exe` updates ShroudForge while the game is closed, it writes ShroudForge's own `dbghelp.dll` back into
+  the game folder (and on upgrades from before 1.8.5 can move Kiln's `dinput8.dll` to ShroudForge's recycle bin); Kiln
+  Doctor's check before Play and the Doctor page catch both and offer to set `dbghelp.dll` aside and repair Kiln.
 - **Returning to standalone ShroudForge:** uninstall Kiln with the game closed. If the proxy is still Kiln's, the
   original SF proxy comes back byte-for-byte; installing twice or updating Kiln keeps the first backup. Reinstalling Kiln also recovers missing
   `dbghelp.dll` / `winmm.dll` from older switch-from-ShroudForge receipts, after checking their hashes. A newer helper

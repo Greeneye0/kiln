@@ -381,9 +381,13 @@ public sealed unsafe class DefineTests
         {
             Assert.Throws<ArgumentException>(() => PlayerAnimStates.Define(new("a/b", "c", "Parry_FullBody")));
             Assert.Throws<ArgumentException>(() => PlayerAnimStates.Define(new("a", "", "Parry_FullBody")));
-            Assert.Throws<ArgumentOutOfRangeException>(() => PlayerAnimStates.Define(new("a", "c", "Parry_FullBody") { BlendIn = 6 }));
+            Assert.Throws<ArgumentOutOfRangeException>(() => PlayerAnimStates.Define(new("a", "c", "Parry_FullBody") { BlendIn = -1 }));
+            Assert.Throws<ArgumentOutOfRangeException>(() => PlayerAnimStates.Define(new("a", "c", "Parry_FullBody") { BlendIn = float.PositiveInfinity }));
             Assert.Throws<ArgumentOutOfRangeException>(() => PlayerAnimStates.Define(new("a", "c", "Parry_FullBody") { Speed = 0 }));
             Assert.Equal(0, calls);
+            // blendIn above 5 is accepted (known to work 0..5; native merge warns)
+            defineRc = 0; defineReport = """{"status":"pending"}""";
+            Assert.Equal(PlayerAnimStateStatus.Pending, PlayerAnimStates.Define(new("a", "c", "Parry_FullBody") { BlendIn = 6 }).Status);
         });
     }
 

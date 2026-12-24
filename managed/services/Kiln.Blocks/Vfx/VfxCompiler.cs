@@ -232,9 +232,18 @@ internal static partial class Compiler
         {
             if (x is { } n && (!double.IsFinite(n) || n < lo || n > hi)) Fail(field, $"{n} is outside {lo}..{hi}");
         }
-        void Not(string field, double? x, double lo)
+        void WarnRange(string field, double? x, double hardLo, double warnLo, double warnHi)
         {
-            if (x is { } n && (!double.IsFinite(n) || n < lo)) Fail(field, $"{n} is less than {lo}");
+            if (x is not { } n) return;
+            if (!double.IsFinite(n) || !float.IsFinite((float)n)) Fail(field, "not a usable number");
+            if (n < hardLo) Fail(field, $"{n} is less than {hardLo}");
+            if (n < warnLo || n > warnHi) ctx.Warn(field, $"{n} is outside {warnLo}..{warnHi}{Untried}");
+        }
+        void WarnInt(string field, int? x, int hardLo, int hardHi, int warnLo, int warnHi)
+        {
+            if (x is not { } n) return;
+            if (n < hardLo || n > hardHi) Fail(field, $"{n} is outside {hardLo}..{hardHi}");
+            if (n < warnLo || n > warnHi) ctx.Warn(field, $"{n} is outside {warnLo}..{warnHi}{Untried}");
         }
         void Colour(string field, string? c)
         {
@@ -245,8 +254,14 @@ internal static partial class Compiler
         var decals = v.Decals ?? [];
         if (particles.Count == 0 && v.Light == null && decals.Count == 0) Fail("particles", "nothing to draw: give it particles, a light or decals");
         var entries = particles.Count * 2 + (v.Light != null ? 1 : 0) + decals.Count;
-        if (entries > 55) Fail("particles", $"too many: {entries} particle entries (two for each block, one for a light, one for a decal), at most 55");
-        if (v.CullDistance is { } cull && (cull.Min <= 0 || cull.Max <= 0 || cull.Min > cull.Max)) Fail("cullDistance", "must be above 0, near before far");
+        if (entries > EntrySlots) Fail("particles", $"{entries} particle entries (two for each block, one for a light, one for a decal): the game has room for {EntrySlots} in one effect and stops itself on more");
+        if (entries > 55) ctx.Warn("particles", $"{entries} particle entries (two for each block, one for a light, one for a decal), more than the largest effect of the game has (55): not tried in the game");
+        if (v.CullDistance is { } cull)
+        {
+            if (!float.IsFinite(cull.Min) || !float.IsFinite(cull.Max) || cull.Min <= 0 || cull.Max <= 0 || cull.Min > cull.Max) Fail("cullDistance", "must be above 0, near before far");
+            if (cull.Min > VfxHuge || cull.Max > VfxHuge) ctx.Warn("cullDistance", $"[{cull.Min}, {cull.Max}] is outside 0..{VfxHuge}{Untried}");
+        }
+        long alive = 0, memory = 0;
         for (var i = 0; i < particles.Count; i++)
         {
             var p = particles[i];
@@ -256,23 +271,39 @@ internal static partial class Compiler
             if (p.Material is { Name: { Length: > 0 } name } && BlockJson.IsTransparentMaterial(ctx.Mod, name))
                 Fail($"{at}.material", $"\"{name}\" is a transparent surface: it has no texture or light for a particle to take. Give the particle its own texture and color");
             if ((p.Burst ?? 0) == 0 && (p.Rate ?? 0) <= 0) Fail(at, "spawns nothing: give it a burst or a rate");
-            Between($"{at}.burst", p.Burst, 0, 65535);
-            Not($"{at}.rate", p.Rate, 0);
-            Not($"{at}.duration", p.Duration, 0);
-            Not($"{at}.delay", p.Delay, 0);
+            Between($"{at}.burst", p.Burst, 0, int.MaxValue);
+            if (p.Burst > 65535)
+                ctx.Warn($"{at}.burst", $"{p.Burst} is above 65535, the most known to work: a block starts 64 particles a tick, so this takes {Math.Min(p.Burst.Value, MostBurst) / 3840} seconds" + (p.Burst > MostBurst ? $", and it ends at {MostBurst}" : ""));
+            Between($"{at}.rate", p.Rate, 0, float.MaxValue);
+            if (p.Rate > 3840) ctx.Warn($"{at}.rate", $"{p.Rate} is more than a block can start: 64 particles a tick, about 3840 a second. Use several blocks for more");
+            WarnRange($"{at}.duration", p.Duration, 0, 0, 86400);
+            WarnRange($"{at}.delay", p.Delay, 0, 0, 86400);
             if (p.Loop == true && (p.Duration ?? 0) <= 0) Fail($"{at}.loop", "a loop needs a duration above 0");
-            Between($"{at}.maxCount", p.MaxCount, 1, 4096);
-            if (p.Lifetime is { } life && life.Min <= 0) Fail($"{at}.lifetime", "must be above 0");
+            Between($"{at}.maxCount", p.MaxCount, 1, MostAlive);
+            if (p.MaxCount > 4096)
+                ctx.Warn($"{at}.maxCount", $"{p.MaxCount} is above 4096, the most known to work (the game's own largest is 20000): all effects share the game's particle memory, and other effects can vanish while this one plays");
+            alive += p.MaxCount ?? 0;
+            memory += (long)(p.MaxCount ?? 0) * (p.Model != null ? 84 : 76);
+            if (p.Lifetime is { } life)
+            {
+                if (!float.IsFinite(life.Min) || !float.IsFinite(life.Max) || life.Min <= 0) Fail($"{at}.lifetime", "must be above 0");
+                if (life.Min > life.Max) Fail($"{at}.lifetime", "min is above max");
+                if (life.Min > 3600 || life.Max > 3600) ctx.Warn($"{at}.lifetime", $"[{life.Min}, {life.Max}] is outside 0..3600{Untried}");
+            }
+            // Geometric half-angle: 0..180 degrees covers the full sphere.
             if (p.Spread is { Word: null } cone) Between($"{at}.spread.cone", cone.Degrees, 0, 180);
-            Not($"{at}.spawnRadius", p.SpawnRadius, 0);
+            WarnRange($"{at}.spawnRadius", p.SpawnRadius, 0, 0, VfxHuge);
             if (p.Shape != null && p.SpawnRadius != null) Fail($"{at}.shape", "say either shape or spawnRadius (a sphere): not both");
             if (p.Shape is { } shape)
             {
-                if (!float.IsFinite(shape.A) || !float.IsFinite(shape.Size.X) || !float.IsFinite(shape.Size.Y) || !float.IsFinite(shape.Size.Z) || shape.A < 0 || shape.A > 1e6f || shape.Size.X < 0 || shape.Size.X > 1e6f || shape.Size.Y < 0 || shape.Size.Y > 1e6f || shape.Size.Z < 0 || shape.Size.Z > 1e6f) Fail($"{at}.shape", "sizes must be finite and within 0..1000000");
+                if (!float.IsFinite(shape.A) || !float.IsFinite(shape.Size.X) || !float.IsFinite(shape.Size.Y) || !float.IsFinite(shape.Size.Z) || shape.A < 0 || shape.Size.X < 0 || shape.Size.Y < 0 || shape.Size.Z < 0)
+                    Fail($"{at}.shape", "sizes must be finite and at least 0");
+                if (shape.A > VfxHuge || shape.Size.X > VfxHuge || shape.Size.Y > VfxHuge || shape.Size.Z > VfxHuge)
+                    ctx.Warn($"{at}.shape", $"a size is outside 0..{VfxHuge}{Untried}");
                 if (shape.Inner is { } inner && (!float.IsFinite(inner) || inner < 0 || inner > shape.A)) Fail($"{at}.shape.inner", "must be between 0 and the radius");
             }
             if (p.Stretch != null && p.Align != ParticleAlign.Velocity) Fail($"{at}.stretch", "stretches along the velocity: it needs \"align\": \"velocity\"");
-            Between($"{at}.stretch", p.Stretch, 0, 100);
+            WarnRange($"{at}.stretch", p.Stretch, 0, 0, 100);
             if (p.Align == ParticleAlign.Velocity && (p.FaceCamera == false || (p.Mesh == ParticleMesh.QuadXz && p.FaceCamera != true)))
                 Fail($"{at}.align", "\"velocity\" turns a camera-facing quad: it needs faceCamera (a \"quad\" mesh faces the camera unless it says otherwise)");
             if (p.Align is ParticleAlign.Ground or ParticleAlign.Across)
@@ -286,31 +317,44 @@ internal static partial class Compiler
             {
                 if (!shader.File.EndsWith(".spv", StringComparison.OrdinalIgnoreCase)) Fail($"{at}.shader", $"\"{shader.File}\" is not a compiled .spv in your mod (build it with kiln-vfxcook shader build)");
                 if (shader.File.StartsWith('/') || shader.File.Contains("..", StringComparison.Ordinal) || shader.File.Contains(':')) Fail($"{at}.shader", $"\"{shader.File}\" must be relative, inside the mod's folder");
-                if (shader.Constants != null && shader.Constants.Any(x => !float.IsFinite(x) || MathF.Abs(x) > 1e6f)) Fail($"{at}.shader.constants", "numbers must be finite and within -1000000..1000000");
+                if (shader.Constants != null && shader.Constants.Any(x => !float.IsFinite(x))) Fail($"{at}.shader.constants", "numbers must be finite");
+                if (shader.Constants != null && shader.Constants.Any(x => MathF.Abs(x) > VfxHuge)) ctx.Warn($"{at}.shader.constants", $"a number is outside -{VfxHuge}..{VfxHuge}{Untried}");
                 if (shader.Constants is { Count: > 8 }) Fail($"{at}.shader.constants", "up to 8 numbers");
             }
-            Not($"{at}.drag", p.Drag, 0);
-            Not($"{at}.intensity", p.Intensity, 0);
-            Not($"{at}.depthFade", p.DepthFade, 0);
+            WarnRange($"{at}.drag", p.Drag, 0, 0, VfxHuge);
+            WarnRange($"{at}.intensity", p.Intensity, 0, 0, VfxHuge);
+            WarnRange($"{at}.depthFade", p.DepthFade, 0, 0, VfxHuge);
+            // emissive is saturated to 0..1 as an exposure weight in the sprite shader.
             Between($"{at}.emissive", p.Emissive, 0, 1);
             if (p.Texture is { } tex && !tex.File.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) Fail($"{at}.texture", $"\"{tex.File}\" is not a PNG in your mod");
             if (p.Texture is { } rel && (rel.File.StartsWith('/') || rel.File.Contains("..", StringComparison.Ordinal) || rel.File.Contains(':'))) Fail($"{at}.texture", $"\"{rel.File}\" must be relative, inside the mod's folder");
             if (p.Flipbook is { } flip)
             {
-                Between($"{at}.flipbook.columns", flip.Columns, 1, 1024);
-                Between($"{at}.flipbook.rows", flip.Rows, 1, 1024);
+                // Packed as columns | (rows << 16) in KS_FLIPBOOK (16 bits each); warn above 1024.
+                WarnInt($"{at}.flipbook.columns", flip.Columns, 1, 65535, 1, 1024);
+                WarnInt($"{at}.flipbook.rows", flip.Rows, 1, 65535, 1, 1024);
             }
             if (p.Color is { One: { } one }) Colour($"{at}.color", one);
             foreach (var c in p.Color?.List ?? []) Colour($"{at}.color", c);
-            CheckModel(at, p, Fail);
+            CheckModel(ctx, at, p, Fail);
         }
+        // Counted to the byte by the builder (build_vfx); here only what the block asks for itself.
+        if (memory > 64L << 20)
+            Fail("particles", $"room for {alive} particles takes {(memory + 0xfffff) >> 20} MiB: all effects in the world share 64 MiB, so it could never play and would push the others out. Lower maxCount");
         if (v.Light is { } light)
         {
             Colour("light.color", light.Color);
-            if (light.Radius is <= 0) Fail("light.radius", $"{light.Radius} must be more than 0");
-            Not("light.brightness", light.Brightness, 0);
-            Not("light.lifetime", light.Lifetime, 0);
-            Between("light.flicker", light.Flicker, 0, 1);
+            if (light.Radius is { } lr)
+            {
+                if (!float.IsFinite(lr) || lr <= 0) Fail("light.radius", $"{lr} must be more than 0");
+                if (lr > 64) ctx.Warn("light.radius", "larger than 64 m: the module clamps it");
+            }
+            WarnRange("light.brightness", light.Brightness, 0, 0, VfxHuge);
+            WarnRange("light.lifetime", light.Lifetime, 0, 0, 86400);
+            WarnRange("light.fadeIn", light.FadeIn, 0, 0, 86400);
+            WarnRange("light.fadeOut", light.FadeOut, 0, 0, 86400);
+            WarnRange("light.flicker", light.Flicker, 0, 0, 1);
+            // Packed into 8 bits of KL_FLAGS: round((1 - fog) * 255).
             Between("light.fog", light.Fog, 0, 1);
         }
         for (var i = 0; i < decals.Count; i++) CheckDecal(ctx, $"decals[{i}]", decals[i], Fail, Between, Colour);
@@ -374,14 +418,19 @@ internal static partial class Compiler
     }
 
     private const float VfxHuge = 1e6f;
+    // The builder's limits (kEntrySlots, kMaxAlive and kMostBurst in native/services/vfx/cook).
+    private const int EntrySlots = 64, MostAlive = 798914, MostBurst = 1048576;
+    private const string Untried = ", the range known to work: it is used as written, and may look wrong or not show";
 
     // A model particle's fields (cook/define.cpp parse_model, the same words): a portable model, axes with a direction, and none of the quad's look.
-    private static void CheckModel(string at, ParticleBlock p, Action<string, string> fail)
+    private static void CheckModel(BlockContext ctx, string at, ParticleBlock p, Action<string, string> fail)
     {
         void Axis(string field, Vector3 a)
         {
-            if (!float.IsFinite(a.X) || !float.IsFinite(a.Y) || !float.IsFinite(a.Z) || MathF.Abs(a.X) > VfxHuge || MathF.Abs(a.Y) > VfxHuge || MathF.Abs(a.Z) > VfxHuge)
-                fail(field, "numbers must be finite and within -1000000..1000000");
+            if (!float.IsFinite(a.X) || !float.IsFinite(a.Y) || !float.IsFinite(a.Z))
+                fail(field, "numbers must be finite");
+            if (MathF.Abs(a.X) > VfxHuge || MathF.Abs(a.Y) > VfxHuge || MathF.Abs(a.Z) > VfxHuge)
+                ctx.Warn(field, $"a number is outside -{VfxHuge}..{VfxHuge}{Untried}");
             if (!(a.Length() > 1e-6f)) fail(field, $"an axis needs a direction: [{a.X}, {a.Y}, {a.Z}] has no length");
         }
         if (p.Model is { } model)
@@ -412,12 +461,16 @@ internal static partial class Compiler
         {
             if (!isModel) fail($"{at}.orbit", "circles a model: it needs \"model\"");
             Axis($"{at}.orbit.axis", orbit.Axis);
-            if (!float.IsFinite(orbit.Radius) || orbit.Radius < 0 || orbit.Radius > VfxHuge) fail($"{at}.orbit.radius", $"{orbit.Radius} is outside 0..1000000");
+            if (!float.IsFinite(orbit.Radius) || orbit.Radius < 0) fail($"{at}.orbit.radius", $"{orbit.Radius} must be finite and at least 0");
+            if (orbit.Radius > VfxHuge) ctx.Warn($"{at}.orbit.radius", $"{orbit.Radius} is outside 0..{VfxHuge}{Untried}");
             var rate = orbit.DegreesPerSecond;
-            if (!float.IsFinite(rate.Min) || !float.IsFinite(rate.Max) || MathF.Abs(rate.Min) > VfxHuge || MathF.Abs(rate.Max) > VfxHuge)
-                fail($"{at}.orbit.degreesPerSecond", "numbers must be finite and within -1000000..1000000");
+            if (!float.IsFinite(rate.Min) || !float.IsFinite(rate.Max))
+                fail($"{at}.orbit.degreesPerSecond", "numbers must be finite");
+            if (MathF.Abs(rate.Min) > VfxHuge || MathF.Abs(rate.Max) > VfxHuge)
+                ctx.Warn($"{at}.orbit.degreesPerSecond", $"a number is outside -{VfxHuge}..{VfxHuge}{Untried}");
             if (rate.Min > rate.Max) fail($"{at}.orbit.degreesPerSecond", "min is above max");
-            if (!float.IsFinite(orbit.PhaseDegrees) || MathF.Abs(orbit.PhaseDegrees) > VfxHuge) fail($"{at}.orbit.phaseDegrees", $"{orbit.PhaseDegrees} is outside -1000000..1000000");
+            if (!float.IsFinite(orbit.PhaseDegrees)) fail($"{at}.orbit.phaseDegrees", $"{orbit.PhaseDegrees} must be finite");
+            if (MathF.Abs(orbit.PhaseDegrees) > VfxHuge) ctx.Warn($"{at}.orbit.phaseDegrees", $"{orbit.PhaseDegrees} is outside -{VfxHuge}..{VfxHuge}{Untried}");
         }
         if (!isModel) return;
         (string Field, bool Said)[] look =

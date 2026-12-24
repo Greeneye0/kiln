@@ -110,6 +110,28 @@ public sealed class BlockLoweringTests
     }
 
     [Fact]
+    public void Sound_volume_and_pitch_randomness_above_one_warn_instead_of_refusing()
+    {
+        var dir = Directory.CreateTempSubdirectory("kiln-sound-warn-").FullName;
+        var previous = ModsBackend.Current;
+        try
+        {
+            ModsBackend.Current = new SoundMods(dir);
+            Directory.CreateDirectory(Path.Combine(dir, "audio"));
+            File.WriteAllBytes(Path.Combine(dir, "audio", "a.wav"), []);
+            var mod = new ModBlocks("other-mod", 1) { ManifestClients = "mod" };
+            var h = Compiler.Define(mod, "loud", new SoundBlock { Clips = ["audio/a.wav"], Volume = 2.5, PitchRandomness = 1.5 });
+            Assert.NotNull(h);
+            Assert.Contains(mod.Warnings, w => w.Contains("volume") && w.Contains("2.5"));
+            Assert.Contains(mod.Warnings, w => w.Contains("pitchRandomness") && w.Contains("1.5"));
+            Assert.Equal("volume", Assert.Throws<BlockError>(() => Lower(new SoundBlock { Clips = ["audio/a.wav"], Volume = -0.1 })).Field);
+            Assert.Equal("volume", Assert.Throws<BlockError>(() => Lower(new SoundBlock { Clips = ["audio/a.wav"], Volume = double.MaxValue })).Field);
+            Assert.Equal("pitchRandomness", Assert.Throws<BlockError>(() => Lower(new SoundBlock { Clips = ["audio/a.wav"], PitchRandomness = -0.1 })).Field);
+        }
+        finally { ModsBackend.Current = previous; Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Lowered_clone_emits_copyComponents_when_given_and_omits_when_empty()
     {
         var mod = new ModBlocks("lowering-test", 1) { ManifestClients = "mod" };
