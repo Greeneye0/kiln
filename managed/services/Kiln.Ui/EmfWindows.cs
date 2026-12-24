@@ -880,9 +880,13 @@ internal sealed class EmfWindowView
         k.BookHead(book, window.Title.Length > 0 ? window.Title : window.Id, window.Counter.Length > 0 ? window.Counter : null);
         var (search, list, foot) = k.BookLayout(book);
         var top = search.Y;  // no search box: the list starts where it would be
-        k.At(list.X, top);
         var footStop = FirstStop(_footButtons);
         var toFoot = false;
+        // Where the focus leaves is drawn before where it goes: Dear ImGui goes back to the focused item's region when it comes
+        // to that item, and a focus request made before it is lost.
+        var footFirst = _toLast;
+        if (footFirst) DrawFoot();
+        k.At(list.X, top);
         if (ui.BeginChild("##kemf.rows", list.Width, list.Y + list.Height - top, UiChildFlags.NavFlattened,
                 UiWindowFlags.NoBackground | UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse))
         {
@@ -950,31 +954,36 @@ internal sealed class EmfWindowView
             }
         }
         ui.EndChild();
-        var mid = k.BookFoot(foot, _listRows.Count == 0 ? null : k.RangeText(_list));
-        var right = foot.X + foot.Width;
-        _seenRowKeys.Clear();
-        var onFoot = false;
-        for (var i = _footButtons.Count - 1; i >= 0; i--)  // from the right, in the mod's order
+        if (!footFirst) DrawFoot();
+
+        void DrawFoot()
         {
-            if (toFoot && i == footStop) ui.FocusKeyboardHere();
-            var b = _footButtons[i];
-            var label = TextFit.NoId(b.Text);
-            var (w, h) = k.ButtonSize(label, compact: true);
-            if (k.ButtonAt(right - w, mid - h / 2, ButtonId(b.Text, b.Key, Occurrence(b.Key), "##kemf.foot" + i), UiButtonKind.Secondary,
-                    new UiWidgetOptions { Compact = true, Disabled = b.Disabled, Selected = b.Selected }))
-                Click(service, window, b);
-            onFoot |= ui.LastWidget.Focused;
-            RightClick(ui, service, window, b);
-            if (b.Tooltip.Length > 0) ui.InfoTip(b.Tooltip);
-            right -= w + k.U(10);
-        }
-        var back = LastStop(_listRows);
-        if (back >= 0 && PressedOn(ui, onFoot, ref _wasOnFoot, UiKey.GamepadDpadUp, UiKey.Up))
-        {
-            _toLast = true;  // the next frame draws the row, in view by then
-            _list.Selected = back;
-            _focusKey = _listRows[back].Key.Length > 0 ? _listRows[back].Key : null;
-            _list.Reveal();
+            var mid = k.BookFoot(foot, _listRows.Count == 0 ? null : k.RangeText(_list));
+            var right = foot.X + foot.Width;
+            _seenRowKeys.Clear();
+            var onFoot = false;
+            for (var i = _footButtons.Count - 1; i >= 0; i--)  // from the right, in the mod's order
+            {
+                if (toFoot && i == footStop) ui.FocusKeyboardHere();
+                var b = _footButtons[i];
+                var label = TextFit.NoId(b.Text);
+                var (w, h) = k.ButtonSize(label, compact: true);
+                if (k.ButtonAt(right - w, mid - h / 2, ButtonId(b.Text, b.Key, Occurrence(b.Key), "##kemf.foot" + i), UiButtonKind.Secondary,
+                        new UiWidgetOptions { Compact = true, Disabled = b.Disabled, Selected = b.Selected }))
+                    Click(service, window, b);
+                onFoot |= ui.LastWidget.Focused;
+                RightClick(ui, service, window, b);
+                if (b.Tooltip.Length > 0) ui.InfoTip(b.Tooltip);
+                right -= w + k.U(10);
+            }
+            var back = LastStop(_listRows);
+            if (back >= 0 && PressedOn(ui, onFoot, ref _wasOnFoot, UiKey.GamepadDpadUp, UiKey.Up))
+            {
+                _toLast = true;  // the next frame draws the row, in view by then
+                _list.Selected = back;
+                _focusKey = _listRows[back].Key.Length > 0 ? _listRows[back].Key : null;
+                _list.Reveal();
+            }
         }
     }
 

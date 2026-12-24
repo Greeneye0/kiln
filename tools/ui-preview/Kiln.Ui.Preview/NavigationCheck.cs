@@ -138,6 +138,7 @@ internal static unsafe class NavigationCheck
             Press(PadButtons.Up, tabs);
         }
         ServerWindows(r, Focused, b => Press(b), Require, input);
+        LuaWindow(r, Focused, b => Press(b), Require, input);
     }
 
     // The Server page's offered windows (kiln#409): a list longer than its room, walked from the switches to the Open button and
@@ -257,5 +258,68 @@ internal static unsafe class NavigationCheck
         picked = null;
         Frames(3);
         Console.WriteLine($"server windows ({input}): switches, {count} rows, Open, wheel and click passed");
+    }
+
+    // A Lua mod's window (kiln#417): from a list row to the card and to the buttons under the list, and back.
+    private static void LuaWindow(PlateRun r, Func<string, bool> focused, Action<PadButtons> move, Action<bool, string> require, string input)
+    {
+        static EmfWindowRow Row(uint type, string key, string text, uint flags = 0) =>
+            new(type, flags, key, text, "", "", "", "", "", 0, 0, 0, 0, 0, 0, 0);
+        const string row = "##kemf.row", foot = "###kemf.key.foot", second = "###kemf.key.second", sell = "###kemf.key.sell";
+        var text = Row(EmfWindowRow.Text_, "", "A line");
+        EmfWindowRow[] Rows(int n) =>
+        [
+            .. Enumerable.Range(0, n).Select(i => Row(EmfWindowRow.Row, "r" + i, "Row " + i)),
+            Row(EmfWindowRow.Button, "off", "Off", EmfWindowRow.DisabledFlag), Row(EmfWindowRow.Button, "foot", "Foot"),
+            Row(EmfWindowRow.Button, "second", "Second"),
+        ];
+        EmfWindowModel Window(uint serial, int rows) => new(serial, "test.window", "Test", "", Rows(rows),
+            [Row(EmfWindowRow.Heading, "", "Card"), text, text, text, text, text, text, text, Row(EmfWindowRow.Button, "sell", "Sell")],
+            [Row(EmfWindowRow.Button, "pin", "Pinned")]);
+        var window = Window(1, 3);
+        var view = new EmfWindowView();
+        var service = new NoEvents();
+        r.Menu = false;
+        KilnShell.SetForTests(false);
+        for (var i = 0; i < 4; i++) r.Frame();
+        using var screen = Ui.Screen("Test###kiln.emf.window", ui => view.Draw(ui, window, service), new UiScreenOptions { Width = 1560, Height = 940 });
+        screen.Open();
+        for (var i = 0; i < 6; i++) r.Frame();
+        string Where() => new[] { foot, second, sell, "###kemf.key.pin" }.Concat(Enumerable.Range(0, 40).Select(i => row + i)).FirstOrDefault(focused) ?? "something else";
+        void press(PadButtons button, string expect)
+        {
+            var from = Where();
+            move(button);
+            require(focused(expect), $"Lua window: {button} from {from} went to {Where()}, not to {expect}");
+        }
+        void Start(int rows)
+        {
+            window = Window(window.Serial + 1, rows);
+            for (var i = 0; i < 6; i++) r.Frame();
+            for (var i = 0; i < rows + 4 && !focused(row + "0"); i++) move(i == 0 ? PadButtons.Down : PadButtons.Up);
+            require(focused(row + "0"), $"Lua window: the first row has no focus, but {Where()}");
+        }
+        foreach (var rows in new[] { 3, 40 })  // a list that fits, and one that scrolls
+        {
+            Start(rows);
+            press(PadButtons.Right, sell);
+            Start(rows);
+            for (var i = 1; i < rows; i++) press(PadButtons.Down, row + i);  // the press that arrives at the last row stays there
+            press(PadButtons.Down, foot);
+            press(PadButtons.Right, second);
+            press(PadButtons.Up, row + (rows - 1));
+            press(PadButtons.Up, row + (rows - 2));
+        }
+        screen.Close();
+        Console.WriteLine($"Lua window ({input}): card, buttons under the list and back passed");
+    }
+
+    private sealed class NoEvents : IEmfWindowService
+    {
+        public uint Generation => 1;
+        public bool TryRead(out uint generation, out EmfWindowModel? window) { (generation, window) = (1, null); return true; }
+        public void Claim(bool on) { }
+        public bool Event(uint serial, uint kind, string key, string text) => true;
+        public UiImage? Image(uint icon, uint frame) => null;
     }
 }
