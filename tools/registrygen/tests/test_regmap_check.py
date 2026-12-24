@@ -193,6 +193,17 @@ class Checks(unittest.TestCase):
         self.assertEqual(r.errors, [])
         self.assertEqual(r.resolved, len(ROWS))
 
+    def test_only_a_registry_without_fields_needs_no_map(self):
+        texts = {**SCHEMA, "fields": {}, "entry": {"add": False, "remove": False, "texts": ["name"]}, "raw": "refused"}
+        for schema, missing in ((SCHEMA, True), (texts, False)):  # lore: texts alone, its source is declared in registry/regmap.cpp
+            t = Tree(None, schema)
+            try:
+                (t.root / "regmap" / "common" / "things.json").unlink()
+                errs = rc.check(t.root, rc.TypeDb.from_refl(TYPES)).errors
+                self.assertEqual("things: no regmap/common/things.json" in errs, missing, errs)
+            finally:
+                t.close()
+
     def test_missing_member(self):
         rows = copy.deepcopy(ROWS)
         rows["size"]["paths"] = ["sizes"]
