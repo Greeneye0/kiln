@@ -84,6 +84,32 @@ public sealed class ModLocale
     /// <summary>Some file in the game language's lookup order has <paramref name="key"/>.</summary>
     public bool Has(string key) => TryGetRaw(Game.Language, key, out _);
 
+    /// <summary>Keys under this prefix are a mod's settings in the player's language (Kiln.Ui's Settings page,
+    /// docs/kiln/config.md "Settings in the player's language").</summary>
+    internal const string ConfigPrefix = "config.";
+
+    /// <summary>Some file has a key under <see cref="ConfigPrefix"/>.</summary>
+    internal bool HasConfigTexts => Load().ConfigTexts;
+
+    /// <summary>The Settings page: the text of <paramref name="key"/> as <see cref="GetIn"/> gives it, but a text left blank
+    /// counts as missing and a key no file has is false and not logged: the page has words of its own then.
+    /// <paramref name="general"/>: a second key, asked in each language after the first, before the next language is.</summary>
+    internal bool TryGetIn(string language, string key, string? general, out string text)
+    {
+        var t = Load();
+        foreach (var tag in t.Chain(language))
+            if (t.ByLanguage.TryGetValue(tag, out var table) && (Written(table, key) ?? (general is null ? null : Written(table, general))) is { } raw)
+            {
+                text = Fill(raw.Trim(), []);
+                return true;
+            }
+        text = "";
+        return false;
+    }
+
+    private static string? Written(Dictionary<string, string> table, string key) =>
+        table.TryGetValue(key, out var raw) && !string.IsNullOrWhiteSpace(raw) ? raw : null;
+
     /// <summary>The keys the English file has that <paramref name="language"/> has no text for in its own files: its file
     /// and its main variety's ("de-at" and "de"), without English. A language without a file is owed every key; English
     /// is owed none. What a translator still has to do; the lint rule KL212 reports the same.</summary>
@@ -419,11 +445,13 @@ public sealed class ModLocale
             ByLanguage = byLanguage;
             Languages = byLanguage.Keys.Order(StringComparer.Ordinal).ToArray();
             Keys = byLanguage.Values.SelectMany(t => t.Keys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+            ConfigTexts = Keys.Any(k => k.StartsWith(ConfigPrefix, StringComparison.Ordinal));
         }
 
         internal Dictionary<string, Dictionary<string, string>> ByLanguage { get; }
         internal string[] Languages { get; }
         internal string[] Keys { get; }
+        internal bool ConfigTexts { get; }
 
         internal string[] Chain(string language)
         {

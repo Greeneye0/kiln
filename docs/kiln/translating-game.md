@@ -27,7 +27,7 @@ Everything Kiln itself shows a player in the game, since 0.2.0-dev.29.16:
 **Stays as it is**, on purpose:
 - **Mods' texts**: a mod's names, settings, windows, toasts, status lines and menu entries are its own (a mod translates
   them with its own `locales/`; [modding/lifecycle.md](modding/lifecycle.md)). Mods follow the game's language, not Kiln's
-  setting.
+  setting; only the settings a mod has translated ([config.md](config.md#settings-in-the-players-language)) follow Kiln's.
 - **What a server sends**: a refusal's reason, the creative menu's answers from the server, chat command replies, talent
   messages from the server. A dedicated server always speaks English.
 - **Key names** (`F8`, `Insert`, `Ctrl+K`, `Mouse4`, `WheelUp`): they are what `keybinds.json` stores, what mods and docs

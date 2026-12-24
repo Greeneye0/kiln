@@ -243,6 +243,80 @@ internal static unsafe class PlatesSettings
         page.Back(new ShellPageContext(KilnShell.Nav));  // the next scene starts on the form
     }
 
+    // ---- a mod's settings in the player's language (the shell scenes settings-translated*; since 1.0.0) ----
+
+    public enum LeftBehind { StaysThere, GoesToTheChest, IsSold }
+
+    public sealed class PickupSettings
+    {
+        [Comment("Pick up what lies on the ground around you.")]
+        public bool PickUp { get; set; } = true;
+
+        [Comment("How far loot is picked up from.")]
+        [Range(2, 40, 1, Unit = "m")]
+        public int Radius { get; set; } = 20;
+    }
+
+    public sealed class KeepSettings
+    {
+        [Comment("How many of each item you keep, in your backpack and all your bases together.")]
+        [Range(0, 5000, 50, SoftMax = true)]
+        public int MostOfEach { get; set; } = 1000;
+
+        [Comment("What happens to the rest.")]
+        public LeftBehind TheRest { get; set; } = LeftBehind.StaysThere;
+
+        [Comment("Say what was sold in the chat.")]
+        public bool TellMe { get; set; }
+    }
+
+    public sealed class TranslatedConfig
+    {
+        public PickupSettings Pickup { get; set; } = new();
+        public KeepSettings Keep { get; set; } = new();
+    }
+
+    // locales/de.json of the scene's mod; "keep.tellMe" has no text, so it stays as the code names it
+    private const string GermanSettings = """
+        { "config": {
+            "pickup": {
+              "name": "Aufheben",
+              "pickUp": { "name": "Automatisch aufheben", "description": "Hebt auf, was um dich herum am Boden liegt." },
+              "radius": { "name": "Reichweite", "description": "Aus welcher Entfernung Beute aufgehoben wird." }
+            },
+            "keep": {
+              "name": "Behalten",
+              "mostOfEach": { "name": "Höchstmenge je Gegenstand",
+                "description": "So viele von jedem Gegenstand behältst du, im Rucksack und in allen deinen Basen zusammen." },
+              "theRest": { "name": "Was übrig bleibt", "description": "Was mit dem Rest geschieht.",
+                "options": { "StaysThere": "Bleibt liegen", "GoesToTheChest": "Kommt in die Truhe", "IsSold": "Wird verkauft" } }
+            }
+        } }
+        """;
+
+    /// <summary>A mod's Settings form with Kiln's menu in German and the mod's names and descriptions from its locale
+    /// file.</summary>
+    internal static void TranslatedScene(PlateRun r)
+    {
+        Fixture(r);
+        var root = Path.Combine(r.Work, "session");
+        Directory.CreateDirectory(Path.Combine(root, "locales"));
+        File.WriteAllText(Path.Combine(root, "locales", "de.json"), GermanSettings);
+        Register<TranslatedConfig>("tidy-pockets", "Tidy Pockets", root);
+        var folder = KilnText.Directory;
+        KilnText.Directory = RuntimeLocales();
+        PlayerLook.Use(PlayerLook.Current with { Language = "de" });
+        try { Scene(r, "tidy-pockets", "tidy-pockets/keep.mostOfEach", fixture: false); }
+        finally
+        {
+            KilnText.Directory = folder;
+            PlayerLook.Use(PlayerLook.Current with { Language = LookSettings.Default.Language });
+        }
+    }
+
+    private static string RuntimeLocales([System.Runtime.CompilerServices.CallerFilePath] string source = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "..", "..", "..", "runtime", "locales"));
+
     // ---- the Settings directory with eighteen mods (the shell scenes settings-directory-many and -large: HadToRegister 12-01,
     // "only around 4-6 mods showing before you have to scroll") ----
 

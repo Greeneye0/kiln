@@ -45,6 +45,25 @@ public sealed class LocaleTests : KilnTest
         Assert.Equal(expected.Split(','), ModLocale.LookupOrder(language));
 
     [Fact]
+    public void A_settings_text_is_the_languages_own_before_english_and_a_blank_one_is_missing()
+    {
+        var mod = ModWith("lcconfig",
+            ("en.json", """{ "config": { "server/on": { "name": "On, server" }, "on": { "name": "On", "description": "Turns it on." } } }"""),
+            ("de.json", """{ "config": { "on": { "name": " An ", "description": "" } } }"""));
+        var l = mod.Locale;
+        Assert.True(l.HasConfigTexts);
+        Assert.True(l.TryGetIn("de-de", "config.server/on.name", "config.on.name", out var text));
+        Assert.Equal("An", text);                                                          // German for either key first
+        Assert.True(l.TryGetIn("en-us", "config.server/on.name", "config.on.name", out text));
+        Assert.Equal("On, server", text);                                                  // in one language the first key
+        Assert.True(l.TryGetIn("de", "config.on.description", null, out text));
+        Assert.Equal("Turns it on.", text);                                                // left blank: English
+        Assert.False(l.TryGetIn("de", "config.off.name", "config.gone.name", out text));
+        Assert.Equal("", text);
+        Assert.False(ModWith("lcnoconfig", ("en.json", """{ "configured": "yes" }""")).Locale.HasConfigTexts);
+    }
+
+    [Fact]
     public void A_bad_format_in_a_translation_does_not_throw()
     {
         var mod = ModWith("lcbadfmt", ("en.json", """{ "n": "{0:Q} left", "d": "{0:yyyy-MM-ddQ%}", "p": "{boom} here" }"""));

@@ -12,7 +12,8 @@
 //  - SettingsEditor / SettingsHistory: live apply (no Apply button), one Undo step per gesture (a slider drag, typing a text),
 //    per-owner Undo of the last change, Reset to defaults as one step that keeps locked values;
 //  - ConfigFields: a mod's typed configs (Kiln.Api's registry, ConfigScreens' model) as fields, and a field's value back;
-//  - SettingsText: the words (Humanize), number and range texts, and line wrapping for the inspector.
+//  - SettingsText: the words (Humanize), number and range texts, and line wrapping for the inspector; a mod's own words for
+//    its settings, in the player's language, come first (SettingsWords.cs).
 // Render thread for the editor (the page's); the rest is pure.
 using System.Globalization;
 using System.Text;
@@ -759,12 +760,13 @@ internal static class ConfigFields
             try { entries = f.Entries; }
             catch (Exception) { continue; }
             var readOnly = ConfigScreens.ReadOnly(f);
-            var caption = files.Count > 1 || captionFiles ? FileCaption(f) : null;
+            var words = SettingsWords.Of(f);
+            var caption = files.Count > 1 || captionFiles ? words.File() ?? FileCaption(f) : null;
             foreach (var e in entries)
             {
                 var key = Key(f, e);
                 if (key == skip) continue;
-                fields.Add(Field(f, e, readOnly, caption));
+                fields.Add(Field(f, e, readOnly, caption, words));
             }
         }
         // an entry outside every section, among sectioned ones, would read as part of the section drawn before it
@@ -774,26 +776,32 @@ internal static class ConfigFields
         return fields;
     }
 
-    /// <summary>One entry as a field.</summary>
-    public static SettingField Field(ConfigFile f, ConfigEntry e, string? readOnly, string? fileCaption)
+    /// <summary>One entry as a field, in its config's words (<see cref="SettingsWords.Of"/>).</summary>
+    public static SettingField Field(ConfigFile f, ConfigEntry e, string? readOnly, string? fileCaption) =>
+        Field(f, e, readOnly, fileCaption, SettingsWords.Of(f));
+
+    private static SettingField Field(ConfigFile f, ConfigEntry e, string? readOnly, string? fileCaption, SettingsWords words)
     {
         var dot = e.Path.LastIndexOf('.');
-        var section = dot > 0 ? SettingsText.SectionWords(e.Path[..dot]) : fileCaption;
+        var section = dot > 0 ? words.Section(e.Path[..dot]) : fileCaption;
         var kind = KindOf(e);
-        var label = SettingsText.Humanize(e.Path);
+        var label = words.Label(e.Path);
         var locked = e.FromServer ? KilnText.T("settingspage.locked.server") : readOnly is null ? null : KilnText.T("settingspage.locked.server_config");
         var who = e.FromServer || readOnly is not null ? SettingWho.Server : f.Kind == ConfigKind.Server ? SettingWho.Host : SettingWho.Player;
         var step = kind == SettingControl.Slider ? e.Step ?? (e.Type == "int" ? 1 : 0) : 0;
         var digits = e.Type == "int" ? 0 : step > 0 ? SettingsText.DigitsOf(step) : Span(e) >= 100 ? 0 : Span(e) >= 10 ? 1 : 2;
         var shown = locked is null ? ConfigScreens.Shown(f, e) : ConfigScreens.Display(e, e.Value);
-        Func<string> where = () => $"{f.Owner?.Info.Name ?? f.ModId} ({f.ModId}): setting '{label}' ({f.Id} {e.Path})";
+        // the log names the setting by its key in words, in any language: it is for the mod's author
+        Func<string> where = () => $"{f.Owner?.Info.Name ?? f.ModId} ({f.ModId}): setting '{SettingsText.Humanize(e.Path)}' ({f.Id} {e.Path})";
         Action<string>? warn = f.Owner is { } mod ? text => mod.Log.Write(LogLevel.Warn, text) : null;
-        var (visual, choices) = kind == SettingControl.Choice ? SettingVisuals.Of(e, where, warn) : (SettingVisual.None, Array.Empty<SettingChoice>());
+        var (visual, choices) = kind == SettingControl.Choice
+            ? SettingVisuals.Of(e, where, warn, option => words.Option(e.Path, option))
+            : (SettingVisual.None, Array.Empty<SettingChoice>());
         return new SettingField
         {
             Key = Key(f, e),
             Label = label,
-            Description = e.Comment,
+            Description = words.Description(e),
             Note = ConfigScreens.ServerReads(e),
             Section = section,
             Kind = kind,
