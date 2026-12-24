@@ -1,0 +1,10 @@
+{
+  "id": "lore-texts-test",
+  "name": "Lore note texts lab check",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "LoreTextsTest.dll",
+  "side": "server",
+  "clients": "kiln",
+  "description": "Lab only (0.2.0-dev.33.30): overwrites three lore notes (from C#, from content/lore.json, and live with /lorelab) and logs what LoreNotes reads back."
+}

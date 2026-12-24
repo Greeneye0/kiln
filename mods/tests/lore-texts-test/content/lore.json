@@ -1,0 +1,5 @@
+{ "format": 1, "registry": { "alter": [
+  { "registry": "lore", "select": "game:lore_8kprop_signpost_tutorial_deepfog", "gameTexts": true,
+    "name": { "en": "Signpost (from a data file)", "de": "Wegweiser (aus einer Datei)" },
+    "description": { "en": "<b>This signpost</b> was rewritten by a data file." } }
+] } }
