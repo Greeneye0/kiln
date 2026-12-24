@@ -2031,6 +2031,7 @@ void test_review2_rules_regressions() {
 
         f.core.revoke(m);
         f.turn();
+        f.turn();
         check((f.game.rules_store.get_external(1).present_flags & KILN_RULES_FLY_ANYWHERE) == 0 &&
                   (f.game.rules_store.get_effective(1, f.game.rules_hooks).flags & KILN_RULES_FLY_ANYWHERE) == 0,
               "R2-6c: revoking mod after Creative off reverts Gate ONCE to default");
@@ -2075,6 +2076,7 @@ void test_review2_rules_regressions() {
         f.g->hold(b, &hpin, &hb, nullptr);
         f.turn();
         f.core.revoke(a);
+        f.turn();
         f.turn();
         const KilnRulesExternal ext = f.game.rules_store.get_external(1);
         check((ext.present_flags & KILN_RULES_FLY_ANYWHERE) != 0 && (ext.flag_values & KILN_RULES_FLY_ANYWHERE) != 0,
