@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Lab only (0.2.0-dev.33.30, lore note texts). Three notes of the game are overwritten:
 //  - the journal page game:lore_3fdff011 at the start, from C# (English and German title, a long English text);
-//  - the signpost game:lore_8kprop_signpost_tutorial_deepfog at the start, from content/lore.json;
+//  - game:lore_loresingle_02_grassland_plains_huntressclue_01, a note only an object in the world holds, at the start, from
+//    content/lore.json;
 //  - the journal page game:lore_8563d047 while the world runs: "/lorelab on", undone by "/lorelab off".
 // "/lorelab" answers what LoreNotes reads back for the three. What this cannot show by itself: the note's window in the world
 // and the journal page on a game client; a person opens them.
@@ -13,7 +14,7 @@ namespace LoreTextsTest;
 public sealed class LoreTextsTestMod : Mod
 {
     private static readonly RegistryId Page = RegistryId.Game("lore_3fdff011"), Live = RegistryId.Game("lore_8563d047"),
-        Signpost = RegistryId.Game("lore_8kprop_signpost_tutorial_deepfog");
+        InWorld = RegistryId.Game("lore_loresingle_02_grassland_plains_huntressclue_01");
 
     private RegistryChange? _change;
 
@@ -49,7 +50,7 @@ public sealed class LoreTextsTestMod : Mod
             _change = null;
             context.Reply($"lorelab: reverted {result.Outcome} {result.Reason}");
         }
-        foreach (var id in new[] { Page, Live, Signpost })
+        foreach (var id in new[] { Page, Live, InWorld })
         {
             var line = LoreNotes.TryGet(id, out var note)
                 ? $"{id}: \"{note.DisplayName}\" title by {note.TitleChangedBy ?? "game"}, text by {note.TextChangedBy ?? "game"} ({note.Text.Length} characters)"
