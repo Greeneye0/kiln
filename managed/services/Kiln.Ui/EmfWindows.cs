@@ -528,6 +528,8 @@ internal sealed class EmfWindowView
     private readonly Dictionary<string, int> _seenBoxKeys = [];
     private readonly Dictionary<string, int> _seenRowKeys = [];
     private bool _toCard;  // Right on a list row this frame: the card's first control in view takes the focus
+    private bool _toLast;  // Up on a foot button: the last list row takes the focus when it is drawn
+    private bool _wasOnLast, _wasOnFoot;  // last frame: the focus was on the last row, on a foot button
     private int _tiltWas;  // the left stick's direction last frame (KeysModel.StickTilt)
     private readonly EmfWindowBoard _board = new();
     private bool _pressedA;  // the controller's A went down this frame
@@ -694,6 +696,7 @@ internal sealed class EmfWindowView
             _selectedRowKey = null;
             _list.Selected = -1;
             _list.ScrollToTop();
+            _toCard = _toLast = _wasOnLast = _wasOnFoot = false;
             _detailReset = true;
             _laidOut = null;
         }
@@ -830,6 +833,31 @@ internal sealed class EmfWindowView
         _toCard = ui.KeyPressed(UiKey.GamepadDpadRight, claim: true) | ui.KeyPressed(UiKey.Right, claim: true) | pushed;
     }
 
+    /// <summary>The last list row that takes the focus, -1 without one.</summary>
+    internal static int LastStop(IReadOnlyList<EmfWindowRow> rows)
+    {
+        for (var i = rows.Count - 1; i >= 0; i--)
+            if (rows[i].Type is not (EmfWindowRow.Heading or EmfWindowRow.Separator)) return i;
+        return -1;
+    }
+
+    /// <summary>The foot's first button that can be pressed, -1 without one.</summary>
+    internal static int FirstStop(IReadOnlyList<EmfWindowRow> buttons)
+    {
+        for (var i = 0; i < buttons.Count; i++) if (TakesFocus(buttons[i])) return i;
+        return -1;
+    }
+
+    // Down on the last row goes to whatever is nearest, often the card, and the foot's buttons were hard to reach. It goes to
+    // the first of them, and Up from a foot button to the last row. The press that brought the focus there does not count:
+    // it moved the focus at the start of this same frame, so the row or button must have had it in the frame before too.
+    private bool PressedOn(UiDraw ui, bool focused, ref bool was, UiKey pad, UiKey key)
+    {
+        var held = focused && was;
+        was = focused;
+        return focused && (ui.KeyPressed(pad, claim: true) | ui.KeyPressed(key, claim: true)) && held;
+    }
+
     private void FocusFromList(UiDraw ui, EmfWindowRow row)
     {
         if (!_toCard || !TakesFocus(row)) return;
@@ -853,11 +881,15 @@ internal sealed class EmfWindowView
         var (search, list, foot) = k.BookLayout(book);
         var top = search.Y;  // no search box: the list starts where it would be
         k.At(list.X, top);
+        var footStop = FirstStop(_footButtons);
+        var toFoot = false;
         if (ui.BeginChild("##kemf.rows", list.Width, list.Y + list.Height - top, UiChildFlags.NavFlattened,
                 UiWindowFlags.NoBackground | UiWindowFlags.NoScrollbar | UiWindowFlags.NoScrollWithMouse))
         {
             if (_list.Begin(ui, "kemf.list", _listRows.Count, k.Tokens.Metric(UiMetric.LibraryRow)))
             {
+                var last = LastStop(_listRows);
+                var onLast = false;
                 foreach (var i in _list.Visible)
                 {
                     var r = _listRows[i];
@@ -878,11 +910,17 @@ internal sealed class EmfWindowView
                         Badge = r.Badge.Length > 0 ? r.Badge : null, Icon = Picture(service, r), SmallIcon = !_pictures,
                     };
                     var off = r.Disabled || !r.Clickable;
+                    if (_toLast && i == last)
+                    {
+                        _toLast = false;
+                        ui.FocusKeyboardHere();
+                    }
                     if (ui.ListRow("##kemf.row" + i, row, new UiWidgetOptions { Selected = r.Selected, Disabled = off }))
                     {
                         if (r.Key.Length > 0) _focusKey = r.Key;
                         Click(service, window, r);
                     }
+                    onLast |= i == last && ui.LastWidget.Focused;
                     RightClick(ui, service, window, r);
                     if (twoLines)
                     {
@@ -908,23 +946,35 @@ internal sealed class EmfWindowView
                 }
                 _list.End();
                 RightToCard(ui, window);
+                if (footStop >= 0) toFoot = PressedOn(ui, onLast, ref _wasOnLast, UiKey.GamepadDpadDown, UiKey.Down);
             }
         }
         ui.EndChild();
         var mid = k.BookFoot(foot, _listRows.Count == 0 ? null : k.RangeText(_list));
         var right = foot.X + foot.Width;
         _seenRowKeys.Clear();
+        var onFoot = false;
         for (var i = _footButtons.Count - 1; i >= 0; i--)  // from the right, in the mod's order
         {
+            if (toFoot && i == footStop) ui.FocusKeyboardHere();
             var b = _footButtons[i];
             var label = TextFit.NoId(b.Text);
             var (w, h) = k.ButtonSize(label, compact: true);
             if (k.ButtonAt(right - w, mid - h / 2, ButtonId(b.Text, b.Key, Occurrence(b.Key), "##kemf.foot" + i), UiButtonKind.Secondary,
                     new UiWidgetOptions { Compact = true, Disabled = b.Disabled, Selected = b.Selected }))
                 Click(service, window, b);
+            onFoot |= ui.LastWidget.Focused;
             RightClick(ui, service, window, b);
             if (b.Tooltip.Length > 0) ui.InfoTip(b.Tooltip);
             right -= w + k.U(10);
+        }
+        var back = LastStop(_listRows);
+        if (back >= 0 && PressedOn(ui, onFoot, ref _wasOnFoot, UiKey.GamepadDpadUp, UiKey.Up))
+        {
+            _toLast = true;  // the next frame draws the row, in view by then
+            _list.Selected = back;
+            _focusKey = _listRows[back].Key.Length > 0 ? _listRows[back].Key : null;
+            _list.Reveal();
         }
     }
 

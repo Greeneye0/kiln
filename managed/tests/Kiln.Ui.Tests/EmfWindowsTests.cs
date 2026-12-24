@@ -394,6 +394,21 @@ public sealed class EmfWindowsTests : IDisposable
     }
 
     [Fact]
+    public void Down_from_the_last_row_goes_to_the_first_foot_button_that_can_be_pressed_and_up_to_the_last_row()
+    {
+        var row = Row(EmfWindowRow.Row, "r");
+        var off = Row(EmfWindowRow.Button, "a", "", EmfWindowRow.DisabledFlag);
+        var on = Row(EmfWindowRow.Button, "b");
+        Assert.Equal(1, EmfWindowView.LastStop([row, row]));
+        Assert.Equal(0, EmfWindowView.LastStop([row, Row(EmfWindowRow.Separator), Row(EmfWindowRow.Heading)]));
+        Assert.Equal(-1, EmfWindowView.LastStop([Row(EmfWindowRow.Heading)]));
+        Assert.Equal(-1, EmfWindowView.LastStop([]));
+        Assert.Equal(1, EmfWindowView.FirstStop([off, on, on]));
+        Assert.Equal(-1, EmfWindowView.FirstStop([off]));
+        Assert.Equal(-1, EmfWindowView.FirstStop([]));
+    }
+
+    [Fact]
     public void Only_a_widget_of_the_card_counts_as_its_focus_and_a_box_knows_the_mods_text()
     {
         Assert.True(EmfWindowView.IsStop(Row(EmfWindowRow.Button, "k")));
