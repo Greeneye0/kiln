@@ -641,6 +641,8 @@ std::shared_ptr<const Blend> check_blend(State& st, const Json& value, const std
             item.ref = what.s;
             item.clip = clip_guid(st.mod, what.s);
         } else if (what.t == Json::Obj && what.keys.size() == 1 && what.keys[0] == "blend") {
+            if (depth >= kBlendDepthMost)
+                return wrong(here + ": blends go " + std::to_string(kBlendDepthMost) + " deep at most: each one more takes room in the game's fixed pose stack, and the game does not check its end");
             if (depth >= kBlendDepth)
                 st.warn("blend: nested more than " + std::to_string(kBlendDepth) + " deep (the game's own graphs go 3 deep; deeper blends stack more poses against the 131,072-byte pose stack)");
             item.blend = check_blend(st, what.items[0], here, depth + 1, why);

@@ -18,6 +18,8 @@ namespace {
 constexpr float kPi = 3.14159265358979f;
 constexpr int kN = KS_CURVE_SAMPLES;
 constexpr float kHuge = 1.0e6f;
+constexpr uint32_t kMostBurst = 1048576;  // kBurst in kiln_emitter.hlsl
+constexpr const char* kUntried = ", the range known to work: it is used as written, and may look wrong or not show";
 
 ojson::const_iterator find(const ojson& o, const char* k) { return o.find(k); }
 
@@ -69,11 +71,7 @@ public:
             err(path, v.dump() + " is less than " + show(hard_lo));
             return false;
         }
-        if (f < warn_lo) {
-            warn(path, v.dump() + " is less than " + show(warn_lo) + " (outside the usual " + show(warn_lo) + ".." + show(warn_hi) + " range)");
-        } else if (f > warn_hi) {
-            warn(path, v.dump() + " is more than " + show(warn_hi) + " (outside the usual " + show(warn_lo) + ".." + show(warn_hi) + " range)");
-        }
+        if (f < warn_lo || f > warn_hi) warn(path, v.dump() + " is outside " + show(warn_lo) + ".." + show(warn_hi) + kUntried);
         *out = f;
         return true;
     }
@@ -101,7 +99,7 @@ public:
             return false;
         }
         if (x < warn_lo || x > warn_hi) {
-            warn(path, v.dump() + " is outside the usual " + std::to_string(warn_lo) + ".." + std::to_string(warn_hi) + " range");
+            warn(path, v.dump() + " is outside " + std::to_string(warn_lo) + ".." + std::to_string(warn_hi) + kUntried);
         }
         *out = static_cast<uint32_t>(x);
         return true;
@@ -139,19 +137,10 @@ public:
     }
     // A curve: a number, {"linear":[a,b]}, {"keys":[[t,v],...]}, or [v,...] evenly spaced. Sampled to KS_CURVE_SAMPLES values.
     bool curve(const ojson& v, const std::string& path, float lo, float hi, float out[kN]) {
-        return curve_impl(v, path, false, lo, lo, hi, out);
-    }
-    bool warn_curve(const ojson& v, const std::string& path, float hard_lo, float warn_lo, float warn_hi, float out[kN]) {
-        return curve_impl(v, path, true, hard_lo, warn_lo, warn_hi, out);
-    }
-    bool curve_impl(const ojson& v, const std::string& path, bool warn_only, float hard_lo, float warn_lo, float warn_hi, float out[kN]) {
-        auto read_val = [&](const ojson& j, const std::string& p, float* dst) {
-            return warn_only ? warn_number(j, p, hard_lo, warn_lo, warn_hi, dst) : number(j, p, warn_lo, warn_hi, dst);
-        };
         std::vector<std::pair<float, float>> keys;
         if (v.is_number()) {
             float x;
-            if (!read_val(v, path, &x)) return false;
+            if (!number(v, path, lo, hi, &x)) return false;
             keys = {{0.f, x}};
         } else if (v.is_array()) {
             if (v.empty()) {
@@ -160,7 +149,7 @@ public:
             }
             for (size_t i = 0; i < v.size(); ++i) {
                 float x;
-                if (!read_val(v[i], path + "[" + std::to_string(i) + "]", &x)) return false;
+                if (!number(v[i], path + "[" + std::to_string(i) + "]", lo, hi, &x)) return false;
                 keys.emplace_back(v.size() > 1 ? static_cast<float>(i) / static_cast<float>(v.size() - 1) : 0.f, x);
             }
         } else if (v.is_object() && v.contains("linear") && v.size() == 1) {
@@ -170,7 +159,7 @@ public:
                 return false;
             }
             float a, b;
-            if (!read_val(l[0], path + ".linear[0]", &a) || !read_val(l[1], path + ".linear[1]", &b)) return false;
+            if (!number(l[0], path + ".linear[0]", lo, hi, &a) || !number(l[1], path + ".linear[1]", lo, hi, &b)) return false;
             keys = {{0.f, a}, {1.f, b}};
         } else if (v.is_object() && v.contains("keys") && v.size() == 1) {
             const ojson& ks = v["keys"];
@@ -186,7 +175,7 @@ public:
                     return false;
                 }
                 float t, x;
-                if (!number(ks[i][0], p + "[0]", 0.f, 1.f, &t) || !read_val(ks[i][1], p + "[1]", &x)) return false;
+                if (!number(ks[i][0], p + "[0]", 0.f, 1.f, &t) || !number(ks[i][1], p + "[1]", lo, hi, &x)) return false;
                 if (t <= prev) {
                     err(p, "t must grow from key to key");
                     return false;
@@ -596,9 +585,14 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
     p.unknown(v, path, kParticleKeys);
     auto at = [&](const char* k) { return path + "." + k; };
     auto it = find(v, "burst");
-    // KE_BURST is uint32_t; values above 65535 warn instead of refusing.
-    if (it != v.end()) p.warn_integer(*it, at("burst"), 0, UINT32_MAX, 0, 65535, &d->burst);
-    if ((it = find(v, "rate")) != v.end()) p.warn_number(*it, at("rate"), 0.f, 0.f, kHuge, &d->rate);
+    // Both land whole in the block; kiln_emitter.hlsl starts at most KILN_VFX_MAX_SPAWNS_PER_TICK a tick and cuts a burst at kMostBurst.
+    constexpr uint32_t kPerTick = KILN_VFX_MAX_SPAWNS_PER_TICK, kPerSecond = kPerTick * 60;
+    if (it != v.end() && p.integer(*it, at("burst"), 0, UINT32_MAX, &d->burst) && d->burst > 65535)
+        p.warn(at("burst"), std::to_string(d->burst) + " is above 65535, the most known to work: a block starts " + std::to_string(kPerTick) + " particles a tick, so this takes " +
+                                std::to_string(std::min(d->burst, kMostBurst) / kPerSecond) + " seconds" + (d->burst > kMostBurst ? ", and it ends at " + std::to_string(kMostBurst) : ""));
+    if ((it = find(v, "rate")) != v.end() && p.number(*it, at("rate"), 0.f, std::numeric_limits<float>::max(), &d->rate) && d->rate > kPerSecond)
+        p.warn(at("rate"), it->dump() + " is more than a block can start: " + std::to_string(kPerTick) + " particles a tick, about " + std::to_string(kPerSecond) +
+                               " a second. Use several blocks for more");
     if ((it = find(v, "duration")) != v.end() && p.warn_number(*it, at("duration"), 0.f, 0.f, 86400.f, &d->duration)) d->has_duration = true;
     if ((it = find(v, "delay")) != v.end()) p.warn_number(*it, at("delay"), 0.f, 0.f, 86400.f, &d->delay);
     if ((it = find(v, "loop")) != v.end()) p.boolean(*it, at("loop"), &d->loop);
@@ -656,7 +650,9 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
         d->roll.min *= kPi / 180.f;
         d->roll.max *= kPi / 180.f;
     }
-    if ((it = find(v, "size")) != v.end()) p.warn_curve(*it, at("size"), 0.f, 0.f, kHuge, d->size);
+    if ((it = find(v, "size")) != v.end() && p.curve(*it, at("size"), 0.f, std::numeric_limits<float>::max(), d->size) &&
+        *std::max_element(d->size, d->size + kN) > KILN_VFX_MAX_SCALE)
+        p.warn(at("size"), "larger than " + P::show(static_cast<float>(KILN_VFX_MAX_SCALE)) + " m: a particle is drawn no larger than that");
     // alpha is saturated to 0..1 in the sprite shader.
     if ((it = find(v, "alpha")) != v.end()) p.curve(*it, at("alpha"), 0.f, 1.f, d->alpha);
     if ((it = find(v, "color")) != v.end()) {
@@ -737,9 +733,11 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
             break;
         }
 
-    // maxCount is uint32_t in VfxResource; explicit values above 4096 warn instead of refusing, while derived counts stay at 4096.
+    // An own maxCount above 4096 warns, up to what fits the game's particle memory (build_vfx adds up the whole effect); a derived one stays at 4096.
     if ((it = find(v, "maxCount")) != v.end()) {
-        p.warn_integer(*it, at("maxCount"), 1, UINT32_MAX, 1, KILN_VFX_MAX_PARTICLES, &d->max_count);
+        if (p.integer(*it, at("maxCount"), 1, kMaxAlive, &d->max_count) && d->max_count > KILN_VFX_MAX_PARTICLES)
+            p.warn(at("maxCount"), std::to_string(d->max_count) + " is above " + std::to_string(KILN_VFX_MAX_PARTICLES) +
+                                       ", the most known to work (the game's own largest is 20000): all effects share the game's particle memory, and other effects can vanish while this one plays");
     } else {
         double need = 0;
         const double life = d->life.max;
@@ -747,7 +745,7 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
         need += d->burst * loops * KX_MAX_FACTOR;
         need += std::ceil(d->rate * KX_MAX_FACTOR * life) + (d->rate > 0 ? 1 : 0);
         if (need > KILN_VFX_MAX_PARTICLES)
-            p.warn(path, "wants " + std::to_string(static_cast<int64_t>(need)) + " particles alive at once; held to " + std::to_string(KILN_VFX_MAX_PARTICLES) +
+            p.warn(path, "wants " + std::to_string(static_cast<int64_t>(std::min(need, 1e15))) + " particles alive at once; held to " + std::to_string(KILN_VFX_MAX_PARTICLES) +
                              " (set maxCount explicitly to raise it)");
         d->max_count = static_cast<uint32_t>(std::clamp(need, 1.0, static_cast<double>(KILN_VFX_MAX_PARTICLES)));
     }
@@ -764,7 +762,7 @@ void parse_light(P& p, const ojson& v, const std::string& path, LightDef* d) {
     auto it = find(v, "color");
     if (it != v.end()) p.colour(*it, at("color"), d->color);
     if ((it = find(v, "radius")) != v.end()) {
-        p.warn_number(*it, at("radius"), 0.f, 0.f, kHuge, &d->radius);
+        p.number(*it, at("radius"), 0.f, std::numeric_limits<float>::max(), &d->radius);
         if (d->radius <= 0) p.err(at("radius"), "must be above 0");
         if (d->radius > KILN_VFX_MAX_SCALE) p.warn(at("radius"), "larger than " + P::show(static_cast<float>(KILN_VFX_MAX_SCALE)) + " m: the module clamps it");
     }
@@ -1042,9 +1040,11 @@ bool parse_block(const ojson& value, const std::string& name, const std::string&
                 p.err("particles[" + std::to_string(i) + "].model", "gameSpriteModule draws quads with a game sprite module: a model particle can't use it");
     if (def.particles.empty() && !def.light) p.err("particles", "nothing to draw: give it particles or a light");
     const size_t entries = def.particles.size() * 2 + (def.light ? 1 : 0);
-    if (entries > kMaxEntries)
-        p.warn("particles", std::to_string(entries) + " particle entries (two for each block, one for a light), above the game's largest (" +
-                                std::to_string(kMaxEntries) + "); parameter data must still fit in 64 KiB");
+    const std::string counted = std::to_string(entries) + " particle entries (two for each block, one for a light)";
+    if (entries > kEntrySlots)
+        p.err("particles", counted + ": the game has room for " + std::to_string(kEntrySlots) + " in one effect and stops itself on more");
+    else if (entries > kMaxEntries)
+        p.warn("particles", counted + ", more than the largest effect of the game has (" + std::to_string(kMaxEntries) + "): not tried in the game");
     if (!p.ok()) return false;
     *out = std::move(def);
     return true;

@@ -1257,12 +1257,10 @@ void player_deletes_over_the_link() {
     kmk_test::end("link.player_deletes: the game's Remove of a received marker removes it for that player only and tells its publisher");
 }
 
-// A delete the server cannot keep (its publisher's change queue is full: 64 changes wait for the next server step) is
-// refused cleanly: no event for the publisher, the marker goes to that player again under a new wire id, the link stays
-// up. (A delete is never refused for a count: it hides a record, the view gets smaller. Until 0.2.0-dev.32.24 a publisher
-// at 128 sent markers in all refused it.) A MAP_DELETE on a link whose WELCOME did not accept MapDelete is a bad message
+// A delete is kept however many changes of its publisher wait for the next server step, and never refused for a count: it
+// hides a record, the view gets smaller. A MAP_DELETE on a link whose WELCOME did not accept MapDelete is a bad message
 // (three suspend that link).
-void player_delete_refused_at_the_limits() {
+void player_delete_behind_many_changes() {
     kmk_test::begin();
     World w;
     Proc& p = w.client();
@@ -1275,9 +1273,8 @@ void player_delete_refused_at_the_limits() {
     CHECK_EQ(w.send(0, m0).committed, 1u);
     w.net.settle();
     CHECK(p.row("m0") != nullptr);
-    const uint64_t old_id = p.row("m0") ? p.row("m0")->wire_id : 0;
     const size_t server_before = w.srv.changes[0].size();
-    // 64 changes wait for the next server step: with no 64-change pending cap, the player delete is still accepted
+    // 64 changes wait for the next server step when the delete arrives
     std::vector<Spec> specs;
     specs.reserve(64);
     for (uint32_t i = 1; i <= 64; ++i) specs.emplace_back("m" + std::to_string(i), "Chest", KILN_MARKER_MAP, kCamp);
@@ -1291,7 +1288,6 @@ void player_delete_refused_at_the_limits() {
     CHECK_EQ(w.srv.count(0, KILN_MARKER_REMOVED), size_t{1});
     CHECK_EQ(w.srv.server->definitions(), defs_before + 1);  // P-layer suppression stored for p
     CHECK(p.row("m0") == nullptr);
-    (void)old_id;
     Server::LinkInfo li;
     CHECK(w.srv.server->link_info(0x81, &li) && !li.suspended && li.view == 64u);
     CHECK(p.receiver->info().phase == Receiver::Phase::Linked);
@@ -2427,7 +2423,7 @@ int main(int argc, char** argv) {
     error_rule();
     native_tooltip_per_player();
     player_deletes_over_the_link();
-    player_delete_refused_at_the_limits();
+    player_delete_behind_many_changes();
     client_world_stop();
     next_server_before_hello();
     next_server_before_hello(true);

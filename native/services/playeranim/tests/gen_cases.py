@@ -460,9 +460,11 @@ def blend_definitions(p):
 
     def b(**kw):
         return dict(SWAY, blend=dict({"input": "side", "clips": two}, **kw))
-    deep = {"input": "side", "clips": two}
-    for _ in range(4):
-        deep = {"input": "side", "clips": {"0": {"blend": deep}, "1": "x"}}
+    def nested(levels):
+        blend = {"input": "side", "clips": two}
+        for _ in range(levels - 1):
+            blend = {"input": "side", "clips": {"0": {"blend": blend}, "1": "x"}}
+        return dict(SWAY, blend=blend)
     three = {"input": "a", "clips": {"0": {"blend": {"input": "b", "clips": {"0": {"blend": {"input": "c", "clips": two}}, "1": "x"}}}, "1": "x"}}
     states = {
         "ok": SWAY, "smooth": b(smoothing=-1, circular=True), "game": b(input="leanYaw"), "guid": b(clips={"0": "6DD6A543-1111-2222-3333-444455556666", "1": "z"}),
@@ -471,8 +473,7 @@ def blend_definitions(p):
         "smooth-low": b(smoothing=-1.5), "smooth-huge": b(smoothing=1e300), "smooth-int": b(smoothing=10 ** 400), "smooth-bool": b(smoothing=True), "smooth-text": b(smoothing="1"),
         "round": b(circular=1), "list": b(clips=["x", "z"]), "none": b(clips={}), "one": b(clips={"0": "x"}), "same": b(clips={"1": "x", "+1.0": "z"}),
         "zero": b(clips={"0": "x", "-0": "z"}), "near": b(clips={"0.1": "x", "0.10000000001": "z"}), "item": b(clips={"0": 3, "1": "z"}), "no-clip": b(clips={"0": "", "1": "z"}),
-        "inner": b(clips={"0": {"blend": {"input": "q"}}, "1": "z"}), "inner-key": b(clips={"0": {"blend": {}, "clip": "x"}, "1": "z"}), "deep": dict(SWAY, blend=deep),
-        "deep-ok": dict(SWAY, blend=deep["clips"]["0"]["blend"]), "three": dict(SWAY, blend=three), "no-pose": {"like": "Parry_FullBody", "blend": {"input": "side", "clips": two}},
+        "inner": b(clips={"0": {"blend": {"input": "q"}}, "1": "z"}), "inner-key": b(clips={"0": {"blend": {}, "clip": "x"}, "1": "z"}), **{f"deep {n}": nested(n) for n in (4, 5, 8, 9)}, "three": dict(SWAY, blend=three), "no-pose": {"like": "Parry_FullBody", "blend": {"input": "side", "clips": two}},
         "all": {"blend": {}, "clip": "", "kind": "x", "loop": 1}}
     for i, text in enumerate(["", " ", "x", "1 2", "+-1", "--1", "+1", " 1\t", "\u00a01", "\u0661", "1.", ".5", ".", "-.5e1", "1e", "1e+", "1e5", "1E-5", "1e60", "-1e400", "1e-400", "-1e-400",
                               "3.4028235677973366e38", "3.4028235e38", "0x10", "inf", "nan", "1_0", "00012", "1" * 400, "1,5", "\n-0.25\r\f\v", "1e99999999999999999999", "0e99999999999999999999"]):

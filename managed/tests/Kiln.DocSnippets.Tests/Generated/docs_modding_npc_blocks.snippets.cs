@@ -7,7 +7,7 @@ namespace DocSnippets.docs_modding_npc_blocks_5
     public sealed partial class Snippet : Mod
     {
 #pragma warning disable KILN121
-#line 404 "docs/kiln/modding/npc-blocks.md"
+#line 405 "docs/kiln/modding/npc-blocks.md"
 public override void OnLoad()
 {
     // every creature of a block of your own

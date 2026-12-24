@@ -188,24 +188,24 @@ How it notices and chases: a game creature's tuning to start from, and what to c
 | `fights` | boolean |  |  |
 | `flee` | object |  | How it runs from a fight. |
 | `flight` | object |  | Experimental (KILNX038, since 0.2.0-dev.33.28). How the flight of a body of your own is set up. It needs a body that can fly: "animation.flightRoles", or a base that already flies. A villager doesn't fly. |
-| `hearing` | number |  | Share of the game's noise ranges. min 0 max 10 |
+| `hearing` | number |  | Share of the game's noise ranges (known to work up to 10; more warns). min 0 |
 | `hears` | boolean |  | False: it does not react to noise. |
-| `helpRadius` | number |  | Metres. min 0 max 200 |
+| `helpRadius` | number |  | Metres (known to work up to 200; more warns). min 0 |
 | `leash` | number |  | Its home zone's radius, metres (tested 0 to 1000 m; larger values warn). min 0 |
 | `like` | `"vukah"` \| `"scavenger"` \| `"heavy"` \| `"still"` |  |  |
 | `moves` | boolean |  |  |
-| `nightSight` | number |  | Share of its sight at night. min 0 max 4 |
+| `nightSight` | number |  | Share of its sight at night (known to work up to 4; more warns). min 0 |
 | `pickEvery` | number |  | Seconds. max 60 |
 | `pickTarget` | string |  | A picker registered with Blocks.Target. |
 | `relations` | object |  | Faction name -> how this creature treats it. |
 | `returnsHome` | boolean |  | False: it never walks home after a fight. |
 | `roam` | object |  | How it wanders (turns the game's Roaming on). |
-| `senseEvery` | number |  | Seconds. min 0.05 max 60 |
+| `senseEvery` | number |  | Seconds, a day at most (known to work from 0.05 to 60; outside warns). min 0 max 86400 |
 | `senseFilter` | string |  | A sense filter registered with Blocks.SenseFilter. |
 | `sight` | number |  | Metres (tested 0 to 1000 m; larger values warn). min 0 |
 | `sightAngle` | number |  | Half its view, degrees. min 0 max 180 |
 | `template` | string |  |  |
-| `threat` | number |  | How much it draws enemies' attention, 1 as the game has it. min 0 max 100 |
+| `threat` | number |  | How much it draws enemies' attention, 1 as the game has it (known to work up to 100; more warns). min 0 |
 | `tune` | object |  | Any field of the game's AI by path. |
 
 ## ammo
@@ -505,7 +505,7 @@ What a creature is: a skinned glTF of the mod, or a game creature's body ("like"
 | `colliders` | array of [collider](#collider) |  | max items 2 |
 | `like` | `"vukah"` \| `"scavenger"` \| `"fisher"` \| `"villager"` |  |  |
 | `model` | string |  | The glTF file, its path in the mod's folder: not starting with a slash, a backslash or a drive (C:), and without two dots in a row. |
-| `scale` | number |  | 1 as modelled. max 20 |
+| `scale` | number |  | 1 as modelled (known to work up to 20; more warns). |
 | `size` | object |  |  |
 | `skeleton` | string |  |  |
 | `slots` | object |  | The game's attachment slots on joints: { "HandR": "hand_r" }. |
@@ -830,7 +830,7 @@ An attack: the state it plays, its reach, what its blow does.
 | `damage` | number |  | 1 as the game has it. min 0 max 100 |
 | `experience` | number |  | 1 as the game has it. min 0 max 100 |
 | `level` | integer |  | min 1 max 60 |
-| `takes` | object |  |  |
+| `takes` | object |  | Damage it takes by kind: 1 as normal, 0 immune (known to work up to 10; more warns. The game itself stops at 100 for physical, cut, pierce and blunt). |
 
 ## damage
 

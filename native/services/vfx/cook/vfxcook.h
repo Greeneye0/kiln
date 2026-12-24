@@ -42,7 +42,10 @@ constexpr uint32_t kTypeGpc = 0x647628d6u;      // keen::GpcResource
 constexpr uint32_t kTypeMaterial = 0xaee1894bu; // keen::RenderMaterialResource
 
 // ---- limits ------------------------------------------------------------------------------------------------------------------
-constexpr uint32_t kMaxEntries = 55;        // particle entries in one VFX: vanilla's largest (warning threshold; real limit is kMaxResourceData)
+constexpr uint32_t kMaxEntries = 55;        // particle entries in one VFX: vanilla's largest. More warns, up to kEntrySlots
+constexpr uint32_t kEntrySlots = 64;        // the game starts an effect with two fixed lists of 64 and ends the game past them (docs/re/vfx.md 12)
+constexpr uint32_t kMaxAlive = 798914;      // one entry's maxCount: more never fits kParticleMemory (72 B of state and 12 B of lists each)
+constexpr uint64_t kParticleMemory = 0x4000000;  // the particle memory every effect in the world shares, at most (docs/re/vfx.md 12)
 constexpr uint32_t kMaxResourceData = 65532;// gpuResourceData: Range16 offsets, a multiple of 4 (hard format ceiling)
 constexpr uint32_t kMaxTextureSide = 2048;  // lint KL322 warning threshold for particle textures (hard format ceiling is kMaxTextureFormatSide)
 constexpr uint32_t kMinTextureSide = 4;     // a BC7 block

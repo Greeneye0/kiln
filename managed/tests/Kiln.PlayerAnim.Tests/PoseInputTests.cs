@@ -477,13 +477,15 @@ public sealed unsafe class PoseInputTests
             kiln.As(mod, () => PlayerAnimStates.DefinePlayerPose(Frame(), new PlayerAnimPose("seat") { Clip = "sit" })).Reason);
         Assert.Throws<ArgumentOutOfRangeException>(() => Declare(kiln, mod, Sway with { BlendIn = -1 }));
         Assert.Throws<ArgumentException>(() => Declare(kiln, mod, Sway with { Name = "a/b" }));
-        // blendIn above 5 and blends nested more than 4 deep are forwarded (native merge warns)
+        // blendIn above 5 and blends 5 to 8 deep are forwarded (native merge warns)
         _defineRc = 0; _report = "";
         Assert.Equal(PlayerAnimStateStatus.Pending, Declare(kiln, mod, Sway with { BlendIn = 6 }).Status);
         var deep = new PlayerAnimBlend { Input = "side", Clips = { ["-1"] = "left", ["1"] = "right" } };
-        for (int i = 0; i < 4; i++)
+        for (var i = 0; i < 7; i++)
             deep = new PlayerAnimBlend { Input = "side", Clips = { ["1"] = "right" }, Nested = { ["0"] = deep } };
         Assert.Equal(PlayerAnimStateStatus.Pending, Declare(kiln, mod, new PlayerAnimPose("deep-sway") { Blend = deep }).Status);
+        deep = new PlayerAnimBlend { Input = "side", Clips = { ["1"] = "right" }, Nested = { ["0"] = deep } };
+        Refused(new PlayerAnimPose("deep-sway") { Blend = deep }, TooDeep);
     });
 
     [Fact]
@@ -502,13 +504,16 @@ public sealed unsafe class PoseInputTests
         Assert.Equal("", _json);
     });
 
+    private const string TooDeep =
+        "blend 0 0 0 0 0 0 0 0: blends go 8 deep at most: each one more takes room in the game's fixed pose stack, and the game does not check its end";
+
     [Fact]
     public void A_blend_that_holds_itself_is_refused() => Run((kiln, mod) =>
     {
         var blend = new PlayerAnimBlend { Input = "side", Clips = { ["-1"] = "left", ["1"] = "right" } };
         blend.Nested["0"] = blend;
         var answer = Declare(kiln, mod, new PlayerAnimPose("sway") { Blend = blend });
-        Assert.Equal((PlayerAnimStateStatus.Refused, "blend 0: a blend cannot contain itself"), (answer.Status, answer.Reason));
+        Assert.Equal((PlayerAnimStateStatus.Refused, TooDeep), (answer.Status, answer.Reason));
         Assert.Equal("", _json);
     });
 

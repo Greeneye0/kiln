@@ -363,7 +363,7 @@ bool write_field(KilnEntity e, uint32_t field, uint32_t index, const KilnCreatur
         }
         case KILN_CF_SCALE: {
             const float s = static_cast<float>(v.number);
-            if (!(s > 0.01f && s < 100.f)) return false;
+            if (!(s > 0) || !std::isfinite(s)) return false;
             bool any = false;
             auto* c = static_cast<uint8_t*>(component(e, H::Scale, &n));
             if (c) any |= wrc(c, n, 0, s);
@@ -405,7 +405,7 @@ bool write_field(KilnEntity e, uint32_t field, uint32_t index, const KilnCreatur
         case KILN_CF_RESIST: {
             auto* c = static_cast<uint8_t*>(component(e, H::Resist, &n));
             const float x = static_cast<float>(v.number);
-            if (index >= 19 || !(x >= 0 && x <= 100) || !wrc(c, n, 8 + 4 * index, x)) return false;
+            if (index >= 19 || !(x >= 0) || !std::isfinite(x) || !wrc(c, n, 8 + 4 * index, x)) return false;
             mark_request(e, MK_RESIST);
             return true;
         }

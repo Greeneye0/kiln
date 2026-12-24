@@ -210,8 +210,10 @@ internal static partial class Compiler
                     if (!z.FollowsGround) throw new BlockError(ctx.Block, $"{path}.maxGroundOffset", "maxGroundOffset is followsGround's: set followsGround, or leave it out");
                     if (!float.IsFinite(reach) || reach <= 0)
                         throw new BlockError(ctx.Block, $"{path}.maxGroundOffset", $"{reach} must be finite and above 0 metres");
-                    if (reach < ZoneLineTable.MinReach || reach > ZoneLineTable.MaxReach)
-                        ctx.Warn($"{path}.maxGroundOffset", $"{reach} m is outside the tested {ZoneLineTable.MinReach}..{ZoneLineTable.MaxReach} m range (voxel rays stop at 256 m)");
+                    if (reach > ZoneLineTable.LongestReach)
+                        ctx.Warn($"{path}.maxGroundOffset", $"{reach} m is used as {ZoneLineTable.LongestReach} m: the game's ray for the ground ends at 256 m");
+                    else if (reach < ZoneLineTable.MinReach || reach > ZoneLineTable.MaxReach)
+                        ctx.Warn($"{path}.maxGroundOffset", $"{reach} m is outside {ZoneLineTable.MinReach}..{ZoneLineTable.MaxReach} m, the range known to work: the line may not find the ground");
                 }
                 Positive(z.Seconds, "seconds");
                 Positive(z.TickEvery, "tickEvery");

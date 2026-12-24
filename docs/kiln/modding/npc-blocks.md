@@ -194,7 +194,8 @@ handoff needs two consecutive samples from the same body and transition.
 ### Body
 `Model`, `Skeleton`, `Scale`, `Slots` (the game's attachment slots on your joints: where gear hangs and where hits come from), `Size` (radius and height,
 for paths) and `Colliders` (a capsule or sphere for hits and one for what it bumps into; one shape is both). Its bounds for culling are the model's.
-`Cloth` and `Chains` give its model cloth and swinging joints: [Model physics](#model-physics).
+`Scale` is known to work up to 20: a larger one is used as you write it, with a warning at load. The same goes for `Takes` in the creature's `Stats` above 10; the
+game itself stops at 100 for physical, cutting, piercing and blunt damage. `Cloth` and `Chains` give its model cloth and swinging joints: [Model physics](#model-physics).
 
 #### Named attachment points
 
@@ -384,7 +385,7 @@ gets wall vision back. `npc.PerceptionStats` counts what happened (`Visible`, `O
 error (`behaviour.perception`) on a behaviour without a brain: the game's own AI sees as the game decides.
 
 ## AI
-`Sight`, `SightAngle`, `Aggro`, `Leash` (its home zone's radius; `Sight`, `Aggro`, and `Leash` are tested up to 1000 m and warn above that), `Faction`, `Moves`, `Fights`, `PickTarget`, and `Tune` for any other field of the game's AI
+`Sight`, `SightAngle`, `Aggro`, `Leash` (its home zone's radius; `Sight`, `Aggro`, and `Leash` are known to work up to 1,000 m and warn above that), `Faction`, `Moves`, `Fights`, `PickTarget`, and `Tune` for any other field of the game's AI
 by path (`["combatSetup.preferedDistance"] = "3"`). `Flight` tunes how it flies ([Flying creatures](#flying-creatures)). Night sight, hearing, roaming, fleeing, feature switches and **who it fights** (`Relations`, `SenseFilter`, `Factions.Relate`): [npc-ai.md](npc-ai.md). It starts from a game creature's tuning (`Template`, the Vukah's by default), because hundreds of fields
 have no neutral value. A body of your own runs that creature's AI program; a friendly fighter is a creature with `Faction = Faction.PlayerAlly`.
 An `NpcBlock` villager keeps the game's own AI and refuses `ai` and `behaviour`. Give a villager

@@ -308,6 +308,23 @@ public sealed class ZoneLineTableTests
         Assert.Equal(0f, over.Y, 4);
     }
 
+    [Theory]
+    [InlineData(300f)]
+    [InlineData(5000f)]
+    public void A_reach_longer_than_the_games_ray_still_finds_the_ground(float reach)
+    {
+        var table = new ZoneLineTable();
+        var ground = Ground((x, _) => x < 0 ? -200 : 150);
+        Assert.True(table.Ask(1, 100, new WorldPosition(0, 0, 0), Quaternion.Identity, Across(count: 2, length: 4, reach: reach), 5, 0));
+        // as Queries.GroundBelow: a ray over 256 m throws
+        table.Cast(32, (at, down) => down <= 256 ? ground(at, down) : throw new ArgumentException($"{down} m"), 0);
+        Assert.True(table.Ready(1, 100, 0));
+        Assert.True(table.Offset(1, 100, 0, out var low));
+        Assert.Equal(-200f, low.Y, 4);
+        Assert.True(table.Offset(1, 100, 1, out var high));
+        Assert.Equal(150f, high.Y, 4);
+    }
+
     [Fact]
     public void A_line_asked_again_while_its_rays_are_cast_keeps_nothing_of_the_old_ones()
     {

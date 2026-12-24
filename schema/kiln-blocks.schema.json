@@ -2141,7 +2141,7 @@
         "template": { "type": "string" },
         "model": { "type": "string", "pattern": "^(?![/\\\\])(?![A-Za-z]:)(?!.*\\.\\.).*\\.([gG][lL][bB]|[gG][lL][tT][fF])$", "description": "The glTF file, its path in the mod's folder: not starting with a slash, a backslash or a drive (C:), and without two dots in a row." },
         "skeleton": { "type": "string" },
-        "scale": { "type": "number", "description": "1 as modelled.", "maximum": 20, "exclusiveMinimum": 0 },
+        "scale": { "type": "number", "description": "1 as modelled (known to work up to 20; more warns).", "exclusiveMinimum": 0 },
         "colliders": { "type": "array", "maxItems": 2, "items": { "$ref": "#/$defs/collider" } },
         "slots": { "type": "object", "description": "The game's attachment slots on joints: { \"HandR\": \"hand_r\" }.", "additionalProperties": { "type": "string" } },
         "attachmentPoints": { "type": "array", "maxItems": 36, "items": { "$ref": "#/$defs/bodyPoint" }, "description": "Case-sensitive names for slots on an authored body's skeleton." },
@@ -2275,28 +2275,30 @@
             "fallsWhenHit": { "type": "boolean", "description": "False: no hit or parry stun takes it out of the air. Not set: the base's own, and false for a base that didn't fly." }
           }
         },
-        "nightSight": { "type": "number", "description": "Share of its sight at night.", "minimum": 0, "maximum": 4 },
+        "nightSight": { "type": "number", "description": "Share of its sight at night (known to work up to 4; more warns).", "minimum": 0 },
         "hears": { "type": "boolean", "description": "False: it does not react to noise." },
-        "hearing": { "type": "number", "description": "Share of the game's noise ranges.", "minimum": 0, "maximum": 10 },
-        "threat": { "type": "number", "description": "How much it draws enemies' attention, 1 as the game has it.", "minimum": 0, "maximum": 100 },
+        "hearing": { "type": "number", "description": "Share of the game's noise ranges (known to work up to 10; more warns).", "minimum": 0 },
+        "threat": { "type": "number", "description": "How much it draws enemies' attention, 1 as the game has it (known to work up to 100; more warns).", "minimum": 0 },
         "roam": {
           "type": "object", "additionalProperties": false, "description": "How it wanders (turns the game's Roaming on).",
           "properties": {
-            "min": { "type": "number", "minimum": 0, "maximum": 500 }, "max": { "type": "number", "minimum": 0, "maximum": 500 },
-            "fromHome": { "type": "number", "minimum": 0, "maximum": 1000 }
+            "min": { "type": "number", "description": "Metres (known to work up to 500; more warns).", "minimum": 0 },
+            "max": { "type": "number", "description": "Metres (known to work up to 500; more warns).", "minimum": 0 },
+            "fromHome": { "type": "number", "description": "Metres (known to work up to 1000; more warns).", "minimum": 0 }
           }
         },
         "flee": {
           "type": "object", "additionalProperties": false, "description": "How it runs from a fight.",
           "properties": {
             "below": { "type": "number", "description": "Share of its health it runs at.", "minimum": 0, "maximum": 1 },
-            "min": { "type": "number", "minimum": 0, "maximum": 500 }, "max": { "type": "number", "minimum": 0, "maximum": 500 },
+            "min": { "type": "number", "description": "Metres (known to work up to 500; more warns).", "minimum": 0 },
+            "max": { "type": "number", "description": "Metres (known to work up to 500; more warns).", "minimum": 0 },
             "seconds": { "type": "number", "minimum": 0, "maximum": 600 }, "cooldown": { "type": "number", "minimum": 0, "maximum": 3600 }
           }
         },
         "returnsHome": { "type": "boolean", "description": "False: it never walks home after a fight." },
         "callsForHelp": { "type": "boolean" },
-        "helpRadius": { "type": "number", "description": "Metres.", "minimum": 0, "maximum": 200 },
+        "helpRadius": { "type": "number", "description": "Metres (known to work up to 200; more warns).", "minimum": 0 },
         "enable": { "type": "string", "description": "The game's AI features to turn on, comma separated (EnemyFeatures names)." },
         "disable": { "type": "string", "description": "The game's AI features to turn off, comma separated." },
         "relations": {
@@ -2304,7 +2306,7 @@
           "additionalProperties": { "type": "string", "enum": [ "game", "hostile", "friendly", "neutral" ] }
         },
         "senseFilter": { "type": "string", "description": "A sense filter registered with Blocks.SenseFilter." },
-        "senseEvery": { "type": "number", "description": "Seconds.", "minimum": 0.05, "maximum": 60 }
+        "senseEvery": { "type": "number", "description": "Seconds, a day at most (known to work from 0.05 to 60; outside warns).", "minimum": 0, "maximum": 86400 }
       }
     },
     "condition": {
@@ -2424,7 +2426,7 @@
         "level": { "type": "integer", "minimum": 1, "maximum": 60 },
         "damage": { "type": "number", "description": "1 as the game has it.", "minimum": 0, "maximum": 100 },
         "experience": { "type": "number", "description": "1 as the game has it.", "minimum": 0, "maximum": 100 },
-        "takes": { "type": "object", "additionalProperties": { "type": "number", "minimum": 0, "maximum": 10 } }
+        "takes": { "type": "object", "description": "Damage it takes by kind: 1 as normal, 0 immune (known to work up to 10; more warns. The game itself stops at 100 for physical, cut, pierce and blunt).", "additionalProperties": { "type": "number", "minimum": 0 } }
       }
     },
     "creatureSpawn": {

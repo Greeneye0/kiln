@@ -552,7 +552,7 @@ compiles to the same program as before.
 - **`FollowsGround`** (`"followsGround": true`, a line that stays where it is put: no `Moves`, no `FollowsCaster`): each
   stretch of the line (the stretches its VFX copies stand on, one per `VfxSpacing` metres, at most 16) sits on the ground
   under its middle. Its copy stands there, and whom it hits there is measured from there. A line that follows the ground
-  faces level. `MaxGroundOffset` (default 4; tested 0.5 to 32 m, values outside warn; voxel rays stop at 256 m) is how far above or below the line Kiln looks for that ground.
+  faces level. `MaxGroundOffset` (default 4; known to work from 0.5 to 32 m, outside that Kiln warns; more than 254.75 m is used as 254.75, because the game's ray ends at 256 m) is how far above or below the line Kiln looks for that ground.
 
 More Spells' Wall of Fire as a wall where the caster aims, on a slope:
 ```json
