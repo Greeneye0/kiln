@@ -42,7 +42,8 @@ KilnStr kstr(std::string_view s) { return {s.data(), s.size()}; }
 
 bool is_profile_mode() {
     return mode == "profile" || mode == "profile-old-separate" || mode == "profile-off-separate" ||
-           mode == "profile-newer-separate";
+           mode == "profile-newer-separate" || mode == "profile-older-separate" || mode == "profile-unknown-separate" ||
+           mode == "profile-mismatch-with-dropin" || mode == "dedicated-old-separate";
 }
 
 KilnProfileApi profile{
@@ -55,7 +56,7 @@ KilnProfileApi profile{
     .count = [](uint32_t kind) -> uint32_t {
         if (kind != KILN_PROFILE_KIND_EMF) return 0;
         if (mode == "profile") return 1;
-        if (mode == "profile-old-separate" || mode == "profile-off-separate" || mode == "profile-newer-separate") return 2;
+        if (is_profile_mode()) return 2;
         return 0;
     },
     .get = [](uint32_t kind, uint32_t index, KilnProfileMod* row) -> KilnResult {
@@ -64,10 +65,12 @@ KilnProfileApi profile{
             *row = {sizeof(KilnProfileMod), kind, kstr("lua-smoke"), kstr("1.0.0"), kstr(script), 1, 0};
             return KILN_OK;
         }
-        if (mode == "profile-old-separate" || mode == "profile-off-separate" || mode == "profile-newer-separate") {
+        if (is_profile_mode()) {
             if (index == 0) {
                 const uint32_t en = mode == "profile-off-separate" ? 0u : 1u;
-                const char* ver = mode == "profile-newer-separate" ? "1.44.0" : "1.43.0";
+                const char* ver = mode == "profile-newer-separate" ? "1.44.0"
+                                : mode == "profile-older-separate" ? "1.33.0"
+                                                                   : "1.43.0";
                 *row = {sizeof(KilnProfileMod), kind, kstr("lua"), kstr(ver), kstr(sep_lua), en, 0};
                 return KILN_OK;
             }
@@ -78,7 +81,9 @@ KilnProfileApi profile{
         }
         return KILN_ERR_NOT_FOUND;
     },
-    .dropins = []() -> uint32_t { return mode == "legacy" ? 1u << KILN_PROFILE_KIND_EMF : 0; },
+    .dropins = []() -> uint32_t {
+        return (mode == "legacy" || mode == "profile-mismatch-with-dropin") ? 1u << KILN_PROFILE_KIND_EMF : 0;
+    },
     .config_dir = []() { return kstr(config); },
 };
 
@@ -122,14 +127,15 @@ int fail(const char* why) {
 
 int main(int argc, char** argv) {
     if (argc != 3)
-        return fail("usage: <mode> <ignored|runs|bundled-skips|separate-runs|separate-forced>");
+        return fail("usage: <mode> <ignored|runs|bundled-skips|bundled-skips-rejects|separate-runs|separate-kept|separate-forced>");
     mode = argv[1];
     const std::string_view expect = argv[2];
-    if (expect != "ignored" && expect != "runs" && expect != "bundled-skips" && expect != "separate-runs" &&
-        expect != "separate-forced")
+    if (expect != "ignored" && expect != "runs" && expect != "bundled-skips" && expect != "bundled-skips-rejects" &&
+        expect != "separate-runs" && expect != "separate-kept" && expect != "separate-forced")
         return fail("invalid expectation");
-    const bool expect_bundled = expect == "runs" || expect == "bundled-skips";
-    const bool expect_runs = expect != "ignored";
+    const bool expect_bundled = expect == "runs" || expect == "bundled-skips" || expect == "bundled-skips-rejects";
+    const bool expect_lua_loaded = expect != "ignored";
+    const bool expect_script_runs = expect_lua_loaded && expect != "bundled-skips-rejects";
 
     wchar_t exe[MAX_PATH];
     const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
@@ -155,7 +161,9 @@ int main(int argc, char** argv) {
     };
     api.size = sizeof api;
     api.abi_version = KILN_ABI_VERSION;
-    api.side = []() -> uint32_t { return mode == "dedicated" ? KILN_SIDE_SERVER : KILN_SIDE_CLIENT; };
+    api.side = []() -> uint32_t {
+        return (mode == "dedicated" || mode == "dedicated-old-separate") ? KILN_SIDE_SERVER : KILN_SIDE_CLIENT;
+    };
     api.log = [](KilnOwner, int32_t, KilnStr s) {
         std::lock_guard lock(log_lock);
         std::printf("%.*s\n", static_cast<int>(s.len), s.ptr);
@@ -242,23 +250,37 @@ int main(int argc, char** argv) {
 
     std::lock_guard lock(log_lock);
     const auto lua = GetModuleHandleW(L"lua.dll");
-    if (!expect_runs && lua) return fail("unexpectedly mapped lua.dll");
-    if (expect_runs && !lua) return fail("lua.dll did not map");
-    if (expect_runs != (boot_log.find(smoke) != std::string::npos)) return fail("unexpected Lua script result");
+    if (!expect_lua_loaded && lua) return fail("unexpectedly mapped lua.dll");
+    if (expect_lua_loaded && !lua) return fail("lua.dll did not map");
+    if (expect_script_runs != (boot_log.find(smoke) != std::string::npos)) return fail("unexpected Lua script result");
     const bool loaded_as_bundled = boot_log.find("bundled): loaded") != std::string::npos;
     if (expect_bundled != loaded_as_bundled) return fail(expect_bundled ? "Lua did not load as a bundled mod" : "bundled Lua loaded when separate was expected");
+    // Invariant: nothing may load two Lua hosts or load one twice.
+    size_t lua_loads = 0;
+    for (size_t pos = 0; (pos = boot_log.find("lua 1.", pos)) != std::string::npos; pos += 6) {
+        const size_t eol = boot_log.find('\n', pos);
+        const std::string_view line(boot_log.data() + pos, (eol == std::string::npos ? boot_log.size() : eol) - pos);
+        if (line.find("): loaded in ") != std::string::npos) ++lua_loads;
+    }
+    if (expect_lua_loaded && lua_loads != 1) return fail("expected exactly 1 loaded lua host");
+    if (!expect_lua_loaded && lua_loads != 0) return fail("unexpected loaded lua host");
 
     const std::string emf_json = read_text(root / L"kiln/state/emf.json");
     if (expect == "runs") {
         if (boot_log.find("EMF Lua host:") != std::string::npos) return fail("unexpected EMF Lua host warning");
         if (emf_json.find("\"luaHost\"") != std::string::npos) return fail("unexpected luaHost entry in emf.json");
-    } else if (expect == "bundled-skips") {
+    } else if (expect == "bundled-skips" || expect == "bundled-skips-rejects") {
         if (boot_log.find("EMF Lua host: skipped separate") == std::string::npos) return fail("missing skipped-separate warning line");
-        if (boot_log.find("PlayerState (96 vs game 104)") == std::string::npos) return fail("missing PlayerState mismatch reason");
         if (emf_json.find("\"bundled-skipped-separate\"") == std::string::npos) return fail("missing bundled-skipped-separate in emf.json");
+        if (mode == "profile-old-separate" || mode == "dedicated-old-separate") {
+            if (boot_log.find("PlayerState (96 vs game 104)") == std::string::npos) return fail("missing PlayerState mismatch reason");
+        }
     } else if (expect == "separate-runs") {
         if (boot_log.find("EMF Lua host: using separate") == std::string::npos) return fail("missing separate-used log line");
         if (emf_json.find("\"separate-used\"") == std::string::npos) return fail("missing separate-used in emf.json");
+    } else if (expect == "separate-kept") {
+        if (boot_log.find("EMF Lua host: keeping separate") == std::string::npos) return fail("missing separate-kept log line");
+        if (emf_json.find("\"separate-kept\"") == std::string::npos) return fail("missing separate-kept in emf.json");
     } else if (expect == "separate-forced") {
         if (boot_log.find("EMF Lua host: using separate") == std::string::npos) return fail("missing separate-forced log line");
         if (boot_log.find("emf.luaHost") == std::string::npos) return fail("missing kiln.json override mention in log");

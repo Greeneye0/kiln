@@ -19,31 +19,52 @@ else
   cp "$lua_dir/lua.dll" "$lua_dir/mod.json" "$work/payload/"
 fi
 
-# Build a realistic pre-update lua.dll copy from the real compiled DLL by patching kTypes[PlayerState].size 104 -> 96.
-python3 -I - "$work/payload/lua.dll" "$work/old-lua.dll" <<'PY'
+# Build realistic test DLLs from the real compiled lua.dll:
+# - old-lua.dll: kTypes[PlayerState].size patched 104 -> 96 (pre-update EMF 0.6.22)
+# - unknown-lua.dll: all 4 kTypes[] anchor hashes masked (developer's custom DLL with no embedded kTypes[] table)
+python3 -I - "$work/payload/lua.dll" "$work/old-lua.dll" "$work/unknown-lua.dll" <<'PY'
 import struct, sys
 from pathlib import Path
 
-data = bytearray(Path(sys.argv[1]).read_bytes())
-fnv = 0x811c9dc5
-for b in b"keen::ecs::PlayerState":
-    fnv = ((fnv ^ b) * 0x01000193) & 0xFFFFFFFF
-needle = struct.pack("<II", fnv, 104)
+orig = Path(sys.argv[1]).read_bytes()
+def fnv(s: bytes) -> int:
+    h = 0x811c9dc5
+    for b in s:
+        h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+    return h
+
+old = bytearray(orig)
+needle = struct.pack("<II", fnv(b"keen::ecs::PlayerState"), 104)
 patched = 0
 pos = 0
 while True:
-    idx = data.find(needle, pos)
+    idx = old.find(needle, pos)
     if idx < 0:
         break
-    # Verify kTypes entry tail padding (offset +20 from hash is pad=0) and flags (offset +16 from hash is 1)
-    if idx >= 16 and idx + 24 <= len(data):
-        flags, pad = struct.unpack_from("<II", data, idx + 16)
+    if idx >= 16 and idx + 24 <= len(old):
+        flags, pad = struct.unpack_from("<II", old, idx + 16)
         if flags == 1 and pad == 0:
-            struct.pack_into("<I", data, idx + 4, 96)
+            struct.pack_into("<I", old, idx + 4, 96)
             patched += 1
     pos = idx + 4
 assert patched == 1, f"expected 1 kTypes[PlayerState] entry in lua.dll, patched {patched}"
-Path(sys.argv[2]).write_bytes(data)
+Path(sys.argv[2]).write_bytes(old)
+
+# Mask the 4 kTypes anchor hashes so inspect_dll_bytes cannot read kTypes[] (unknown build; DLL still runs Lua scripts).
+unk = bytearray(orig)
+for name in (b"keen::ecs::PlayerState", b"keen::ecs::CurrentTransform", b"keen::ecs::PlayerInput", b"keen::ecs::HitEvent"):
+    hbytes = struct.pack("<I", fnv(name))
+    pos = 0
+    while True:
+        idx = unk.find(hbytes, pos)
+        if idx < 0:
+            break
+        if idx >= 16 and idx + 24 <= len(unk):
+            flags, pad = struct.unpack_from("<II", unk, idx + 16)
+            if flags in (1, 2) and pad == 0:
+                struct.pack_into("<I", unk, idx, fnv(name) ^ 0xDEAD0001)
+        pos = idx + 4
+Path(sys.argv[3]).write_bytes(unk)
 PY
 
 fixture() { # name mode expected [script API min] [host range] [script side]
@@ -82,6 +103,31 @@ fixture() { # name mode expected [script API min] [host range] [script side]
       mkdir -p "$root/lib-lua"
       cp "$work/payload/lua.dll" "$root/lib-lua/lua.dll"
       printf '{"id":"lua","name":"Lua Scripts","version":"1.44.0","emf":20}\n' > "$root/lib-lua/mod.json" ;;
+    older-separate-dep-ok)
+      mkdir -p "$root/lib-lua"
+      cp "$work/old-lua.dll" "$root/lib-lua/lua.dll"
+      printf '{"id":"lua","name":"Lua Scripts","version":"1.33.0","emf":20}\n' > "$root/lib-lua/mod.json" ;;
+    broken-144-dep-rejected)
+      mkdir -p "$root/lib-lua"
+      cp "$work/old-lua.dll" "$root/lib-lua/lua.dll"
+      printf '{"id":"lua","name":"Lua Scripts","version":"1.44.0","emf":20}\n' > "$root/lib-lua/mod.json" ;;
+    unknown-separate)
+      mkdir -p "$root/lib-lua"
+      cp "$work/unknown-lua.dll" "$root/lib-lua/lua.dll"
+      printf '{"id":"lua","name":"Custom Lua","version":"1.43.0","emf":20}\n' > "$root/lib-lua/mod.json" ;;
+    mismatched-profile-and-dropin)
+      mkdir -p "$root/lib-lua" "$root/emf/mods/lua"
+      printf '{"id":"other","name":"Other","version":"1.0.0","emf":20,"dll":"missing.dll"}\n' > "$root/lib-lua/mod.json"
+      cp "$work/old-lua.dll" "$root/emf/mods/lua/lua.dll"
+      printf '{"id":"lua","name":"Lua Scripts","version":"1.43.0","emf":20}\n' > "$root/emf/mods/lua/mod.json" ;;
+    case-folder-dropin)
+      mkdir -p "$root/emf/mods/Lua"
+      cp "$work/old-lua.dll" "$root/emf/mods/Lua/lua.dll"
+      printf '{"id":"lua","name":"Lua Scripts","version":"1.43.0","emf":20}\n' > "$root/emf/mods/Lua/mod.json" ;;
+    dedicated-old-separate)
+      mkdir -p "$root/lib-lua"
+      cp "$work/old-lua.dll" "$root/lib-lua/lua.dll"
+      printf '{"id":"lua","name":"Lua Scripts","version":"1.43.0","emf":20}\n' > "$root/lib-lua/mod.json" ;;
     profile-off-separate)
       mkdir -p "$root/lib-lua"
       cp "$work/old-lua.dll" "$root/lib-lua/lua.dll"
@@ -113,6 +159,12 @@ fixture profile-off-separate profile-off-separate runs  # report's profile with 
 fixture old-separate profile-old-separate bundled-skips  # report's profile with old 1.43.0 on -> bundled wins & warns
 fixture old-separate-forced profile-old-separate separate-forced  # owner rule: player can keep old copy via kiln.json
 fixture newer-separate profile-newer-separate separate-runs  # newer separate 1.44.0 fitting game -> separate runs & logs
+fixture older-separate-dep-ok profile-older-separate bundled-skips 14 '>=1.36'  # dependent sees bundled 1.43.0, not skipped 1.33.0
+fixture broken-144-dep-rejected profile-newer-separate bundled-skips-rejects 14 '>=1.44'  # dependent sees bundled 1.43.0, not broken 1.44.0
+fixture unknown-separate profile-unknown-separate separate-kept  # unjudgeable custom DLL stays in use with notice
+fixture mismatched-profile-and-dropin profile-mismatch-with-dropin bundled-skips  # never loads two lua.dll copies
+fixture case-folder-dropin legacy bundled-skips  # mixed-case emf/mods/Lua folder handled cleanly
+fixture dedicated-old-separate dedicated-old-separate bundled-skips  # dedicated server applies the exact same rule
 fixture bundle-off legacy ignored
 fixture invalid-bundle legacy ignored
 fixture missing legacy ignored

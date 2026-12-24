@@ -4,6 +4,9 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -57,13 +60,12 @@ struct FakeType {
     uint32_t flags;
 };
 
-// Builds a minimal valid 64-bit PE DLL with exports, optional REPRO debug entry, COFF timestamp, and an embedded
-// emf::gen::reflect::kTypes[] array in .rdata.
-std::string make_test_lua_dll(const std::vector<std::string>& exports, uint32_t timestamp, bool repro,
-                              const std::vector<FakeType>& types) {
+// Builds a minimal valid 64-bit PE DLL with exports, arbitrary COFF timestamp, and optional embedded kTypes[].
+std::string make_test_lua_dll(const std::vector<std::string>& exports, uint32_t timestamp,
+                              const std::vector<FakeType>& types, size_t extra_dup_sections = 0) {
     constexpr uint64_t kImageBase = 0x180000000ull;
-    constexpr uint32_t kSecRva = 0x1000u;
-    constexpr size_t kSecRaw = 0x200u;
+    constexpr uint32_t kSecRva = 0x2000u;
+    constexpr size_t kSecRaw = 0x2000u;
 
     std::string sec;
     auto push_zero = [&](size_t n) { sec.append(n, '\0'); };
@@ -77,7 +79,6 @@ std::string make_test_lua_dll(const std::vector<std::string>& exports, uint32_t 
         return rva;
     };
 
-    // Export directory
     uint32_t exp_rva = 0, exp_sz = 0;
     if (!exports.empty()) {
         std::vector<uint32_t> name_rvas;
@@ -98,18 +99,6 @@ std::string make_test_lua_dll(const std::vector<std::string>& exports, uint32_t 
         put_u32(sec, ed + 32, names_tbl_rva);
     }
 
-    // Debug directory (IMAGE_DEBUG_TYPE_REPRO = 16)
-    uint32_t dbg_rva = 0, dbg_sz = 0;
-    if (repro) {
-        align8();
-        dbg_rva = kSecRva + static_cast<uint32_t>(sec.size());
-        dbg_sz = 28;
-        const size_t dd = sec.size();
-        push_zero(28);
-        put_u32(sec, dd + 12, 16u);
-    }
-
-    // Strings + kTypes[]
     if (!types.empty()) {
         std::vector<std::pair<uint32_t, uint32_t>> str_rvas;
         for (const auto& t : types) {
@@ -133,37 +122,36 @@ std::string make_test_lua_dll(const std::vector<std::string>& exports, uint32_t 
     }
 
     while (sec.size() < 0x200 || sec.size() % 0x200 != 0) sec.push_back('\0');
+    const size_t nsect = 1 + extra_dup_sections;
     std::string pe(kSecRaw, '\0');
     pe[0] = 'M';
     pe[1] = 'Z';
     const size_t nt = 0x80;
     put_u32(pe, 0x3C, static_cast<uint32_t>(nt));
-    put_u32(pe, nt, 0x00004550u);  // PE\0\0
-    put_u16(pe, nt + 4, 0x8664u);  // AMD64
-    put_u16(pe, nt + 6, 1);        // 1 section
+    put_u32(pe, nt, 0x00004550u);
+    put_u16(pe, nt + 4, 0x8664u);
+    put_u16(pe, nt + 6, static_cast<uint16_t>(nsect));
     put_u32(pe, nt + 8, timestamp);
     constexpr size_t kOptSize = 240;
     put_u16(pe, nt + 20, static_cast<uint16_t>(kOptSize));
-    put_u16(pe, nt + 22, 0x2022u);  // EXECUTABLE | DLL
+    put_u16(pe, nt + 22, 0x2022u);
     const size_t opt = nt + 24;
-    put_u16(pe, opt, 0x20Bu);  // PE32+
+    put_u16(pe, opt, 0x20Bu);
     put_u64(pe, opt + 24, kImageBase);
-    put_u32(pe, opt + 108, 16);  // NumberOfRvaAndSizes
+    put_u32(pe, opt + 108, 16);
     if (exp_rva) {
-        put_u32(pe, opt + 112 + 0 * 8, exp_rva);
-        put_u32(pe, opt + 112 + 0 * 8 + 4, exp_sz);
+        put_u32(pe, opt + 112, exp_rva);
+        put_u32(pe, opt + 116, exp_sz);
     }
-    if (dbg_rva) {
-        put_u32(pe, opt + 112 + 6 * 8, dbg_rva);
-        put_u32(pe, opt + 112 + 6 * 8 + 4, dbg_sz);
+    for (size_t i = 0; i < nsect; ++i) {
+        const size_t s = opt + kOptSize + i * 40;
+        std::memcpy(pe.data() + s, ".rdata\0\0", 8);
+        put_u32(pe, s + 8, static_cast<uint32_t>(sec.size()));
+        put_u32(pe, s + 12, kSecRva + static_cast<uint32_t>(i * 0x10000));
+        put_u32(pe, s + 16, static_cast<uint32_t>(sec.size()));
+        put_u32(pe, s + 20, static_cast<uint32_t>(kSecRaw));
+        put_u32(pe, s + 36, 0x40000040u);
     }
-    const size_t s0 = opt + kOptSize;
-    std::memcpy(pe.data() + s0, ".rdata\0\0", 8);
-    put_u32(pe, s0 + 8, static_cast<uint32_t>(sec.size()));
-    put_u32(pe, s0 + 12, kSecRva);
-    put_u32(pe, s0 + 16, static_cast<uint32_t>(sec.size()));
-    put_u32(pe, s0 + 20, static_cast<uint32_t>(kSecRaw));
-    put_u32(pe, s0 + 36, 0x40000040u);  // INITIALIZED_DATA | MEM_READ
     pe.append(sec);
     return pe;
 }
@@ -175,155 +163,225 @@ uint32_t live_game_size(uint32_t hash) {
     return 0;
 }
 
-Candidate make_cand(std::string ver, std::array<int64_t, 3> nums, const std::string& dll_bytes, bool check_game = true) {
-    Candidate c;
-    c.version = nums;
-    c.version_text = std::move(ver);
-    c.version_ok = true;
-    c.dll = inspect_dll_bytes(dll_bytes);
-    if (check_game) check_reflection(c.dll, &live_game_size);
-    return c;
+std::string trim(std::string s) {
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) s.erase(s.begin());
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.pop_back();
+    return s;
+}
+
+std::optional<std::array<int64_t, 3>> parse_v3(const std::string& s) {
+    if (s == "-") return std::nullopt;
+    std::array<int64_t, 3> out{0, 0, 0};
+    std::stringstream ss(s);
+    std::string part;
+    size_t i = 0;
+    while (std::getline(ss, part, '.')) {
+        assert(i < 3);
+        out[i++] = std::stoll(part);
+    }
+    return out;
+}
+
+ReflectionFit parse_fit(const std::string& s) {
+    if (s == "unknown") return ReflectionFit::Unknown;
+    if (s == "bundled-fits-sep-broken") return ReflectionFit::BundledFitsSepBroken;
+    if (s == "sep-fits-bundled-broken") return ReflectionFit::SepFitsBundledBroken;
+    if (s == "both-fit") return ReflectionFit::BothFit;
+    if (s == "both-broken-bundled-closer") return ReflectionFit::BothBrokenBundledCloser;
+    if (s == "both-broken-sep-closer") return ReflectionFit::BothBrokenSepCloser;
+    if (s == "both-broken-tied") return ReflectionFit::BothBrokenTied;
+    assert(false && "unknown fit");
+    return ReflectionFit::Unknown;
+}
+
+void run_shared_table() {
+    const auto table = std::filesystem::path(__FILE__).parent_path() / "lua_host_cases.txt";
+    std::ifstream in(table);
+    assert(in && "lua_host_cases.txt must be readable");
+    std::string line;
+    size_t count = 0;
+    while (std::getline(in, line)) {
+        line = trim(line);
+        if (line.empty() || line[0] == '#') continue;
+        std::vector<std::string> cols;
+        std::stringstream ss(line);
+        std::string cell;
+        while (std::getline(ss, cell, '|')) cols.push_back(trim(cell));
+        assert(cols.size() == 13);
+
+        HostInput hi;
+        hi.policy = *parse_policy(cols[1]);
+        hi.sep_usable = cols[2] == "1";
+        if (!hi.sep_usable) hi.sep_problem = "invalid DLL";
+        hi.sep_version = parse_v3(cols[3]);
+        hi.sep_version_text = cols[3] == "-" ? "" : cols[3];
+        hi.sep_kiln_libs = cols[4] == "1";
+        hi.bun_version = parse_v3(cols[5]);
+        hi.bun_version_text = cols[5] == "-" ? "" : cols[5];
+        hi.bun_kiln_libs = cols[6] == "1";
+        hi.same_bytes = cols[7] == "1";
+        hi.reflection.fit = parse_fit(cols[8]);
+        if (hi.reflection.fit == ReflectionFit::BundledFitsSepBroken ||
+            hi.reflection.fit == ReflectionFit::BothBrokenBundledCloser ||
+            hi.reflection.fit == ReflectionFit::BothBrokenTied) {
+            hi.reflection.sep_checked = 2;
+            hi.reflection.sep_mismatches = 1;
+            hi.reflection.sep_first_mismatch = "PlayerState (96 vs game 104)";
+        }
+        if (hi.reflection.fit == ReflectionFit::SepFitsBundledBroken ||
+            hi.reflection.fit == ReflectionFit::BothBrokenBundledCloser ||
+            hi.reflection.fit == ReflectionFit::BothBrokenSepCloser ||
+            hi.reflection.fit == ReflectionFit::BothBrokenTied) {
+            hi.reflection.bun_checked = 2;
+            hi.reflection.bun_mismatches = 1;
+            hi.reflection.bun_first_mismatch = "PlayerState (96 vs game 104)";
+        }
+
+        const Decision d = choose_host(hi);
+        if (std::string(d.code()) != cols[9] || d.use_bundled() != (cols[10] == "1") ||
+            d.separate_has_issue != (cols[11] == "1") || d.bundled_fits_game != (cols[12] == "1")) {
+            std::fprintf(stderr, "table case %s failed: got (%s, bun=%d, issue=%d, fits=%d) expected (%s, %s, %s, %s)\n",
+                         cols[0].c_str(), d.code(), d.use_bundled(), d.separate_has_issue, d.bundled_fits_game,
+                         cols[9].c_str(), cols[10].c_str(), cols[11].c_str(), cols[12].c_str());
+            assert(false);
+        }
+        ++count;
+    }
+    assert(count >= 20);
 }
 
 }  // namespace
 
 int main() {
-    // 1. Policy parser + UTC date helper + SHA-256 test vector ("abc")
     assert(parse_policy("auto") == Policy::Auto);
     assert(parse_policy("BUNDLED") == Policy::Bundled);
     assert(parse_policy("Separate") == Policy::Separate);
     assert(!parse_policy("legacy").has_value());
-    assert(format_utc_date(1796169600u) == "2026-12-02");
-    assert(detail::sha256_hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    assert(fnv1a_64_hex("abc").size() == 16);
 
-    // 2. Report's exact situation: old separate 1.43.0 (PlayerState=96, no kiln_emf_libraries_v1, built Dec 1) vs
-    //    Kiln's bundled 1.43.0 (PlayerState=104, has kiln_emf_libraries_v1, built Dec 20) on game with PlayerState=104.
+    // 1. All shared decision table rows (same file verified by crates/kiln-manage/src/lua_host.rs)
+    run_shared_table();
+
+    // 2. End-to-end PE inspection + compare_reflection: report's old 1.43.0 vs Kiln bundled 1.43.0
     const std::string old_sep_dll = make_test_lua_dll(
-        {"emf_mod_load"}, 1796083200u /* 2026-12-01 */, false,
+        {"emf_mod_load"}, 1796083200u,
         {
             {"keen::ecs::CurrentTransform", "CurrentTransform", 48, 1},
             {"keen::ecs::PlayerState", "PlayerState", 96, 1},
             {"keen::ecs::HitEvent", "HitEvent", 64, 2},
         });
     const std::string bundled_dll = make_test_lua_dll(
-        {"emf_mod_load", "kiln_emf_libraries_v1"}, 1797724800u /* 2026-12-20 */, false,
+        {"emf_mod_load", "kiln_emf_libraries_v1"}, 1797724800u,
         {
             {"keen::ecs::CurrentTransform", "CurrentTransform", 48, 1},
             {"keen::ecs::PlayerState", "PlayerState", 104, 1},
             {"keen::ecs::HitEvent", "HitEvent", 64, 2},
         });
-
-    const Candidate old_sep = make_cand("1.43.0", {1, 43, 0}, old_sep_dll);
-    const Candidate bun = make_cand("1.43.0", {1, 43, 0}, bundled_dll);
-    assert(old_sep.dll.valid_pe && old_sep.dll.has_emf_mod_load && !old_sep.dll.has_kiln_libraries);
-    assert(old_sep.dll.types.size() == 3);
-    assert(old_sep.dll.reflection_checked == 3 && old_sep.dll.reflection_mismatches == 1);
-    assert(old_sep.dll.first_mismatch == "PlayerState (96 vs game 104)");
-    assert(bun.dll.valid_pe && bun.dll.has_emf_mod_load && bun.dll.has_kiln_libraries);
-    assert(bun.dll.reflection_checked == 3 && bun.dll.reflection_mismatches == 0);
-
-    // Auto: bundled wins because old separate copy has PlayerState mismatch
+    const DllFacts old_f = inspect_dll_bytes(old_sep_dll);
+    const DllFacts bun_f = inspect_dll_bytes(bundled_dll);
+    assert(old_f.valid_pe && old_f.has_emf_mod_load && !old_f.has_kiln_libraries && old_f.types.size() == 3);
+    assert(bun_f.valid_pe && bun_f.has_emf_mod_load && bun_f.has_kiln_libraries && bun_f.types.size() == 3);
     {
-        const Decision d = choose_host(old_sep, bun, Policy::Auto);
-        assert(d.kind == DecisionKind::BundledSkippedSeparate);
-        assert(d.use_bundled());
-        assert(d.separate_has_issue);
-        assert(d.why.find("PlayerState (96 vs game 104)") != std::string::npos);
+        const ReflectionSummary ref = compare_reflection(old_f.types, bun_f.types, &live_game_size);
+        assert(ref.fit == ReflectionFit::BundledFitsSepBroken);
+        assert(ref.sep_checked == 3 && ref.sep_mismatches == 1);
+        assert(ref.sep_first_mismatch == "PlayerState (96 vs game 104)");
+        assert(ref.bun_checked == 3 && ref.bun_mismatches == 0);
     }
 
-    // Owner rule: Policy::Separate keeps even the old copy, while still recording why it has an issue
+    // 3. kiln.types not ready yet (returns 0 for every hash) -> Unknown, separate stays in use with notice
     {
-        const Decision d = choose_host(old_sep, bun, Policy::Separate);
-        assert(d.kind == DecisionKind::SeparateForced);
-        assert(!d.use_bundled());
-        assert(d.separate_has_issue);
-        assert(d.why.find("emf.luaHost=\"separate\"") != std::string::npos);
-        assert(d.why.find("PlayerState (96 vs game 104)") != std::string::npos);
+        const ReflectionSummary ref = compare_reflection(old_f.types, bun_f.types, [](uint32_t) { return 0u; });
+        assert(ref.fit == ReflectionFit::Unknown);
+        assert(ref.sep_checked == 0 && ref.bun_checked == 0);
     }
 
-    // Even WITHOUT live reflection (e.g. kiln.types unavailable): same version 1.43.0 without kiln_emf_libraries_v1
-    // still loses to Kiln's bundled copy that exports kiln_emf_libraries_v1
+    // 4. Unknown developer DLL (no kTypes[] table) -> Unknown, stays in use with notice
     {
-        const Candidate old_no_ref = make_cand("1.43.0", {1, 43, 0}, old_sep_dll, false);
-        const Candidate bun_no_ref = make_cand("1.43.0", {1, 43, 0}, bundled_dll, false);
-        const Decision d = choose_host(old_no_ref, bun_no_ref, Policy::Auto);
-        assert(d.kind == DecisionKind::BundledSkippedSeparate);
-        assert(d.separate_has_issue);
-        assert(d.why.find("kiln_emf_libraries_v1") != std::string::npos);
+        const std::string dev_dll = make_test_lua_dll({"emf_mod_load"}, 0, {});
+        const DllFacts dev_f = inspect_dll_bytes(dev_dll);
+        assert(dev_f.valid_pe && dev_f.has_emf_mod_load && dev_f.types.empty());
+        const ReflectionSummary ref = compare_reflection(dev_f.types, bun_f.types, &live_game_size);
+        assert(ref.fit == ReflectionFit::Unknown);
+        HostInput hi;
+        hi.sep_version = std::array<int64_t, 3>{1, 43, 0};
+        hi.sep_version_text = "1.43.0";
+        hi.bun_version = std::array<int64_t, 3>{1, 43, 0};
+        hi.bun_version_text = "1.43.0";
+        hi.bun_kiln_libs = true;
+        hi.reflection = ref;
+        const Decision d = choose_host(hi);
+        assert(d.kind == DecisionKind::SeparateKept && !d.use_bundled());
     }
 
-    // 3. Newer separate copy on purpose (1.44.0, fits the running game) -> separate wins cleanly!
+    // 5. Game update makes both wrong, with disjoint extra type in sep -> common-type intersection says Tied, not bundled
     {
-        const std::string newer_dll = make_test_lua_dll(
-            {"emf_mod_load"}, 1798000000u, false,
+        const std::string sep_extra = make_test_lua_dll(
+            {"emf_mod_load"}, 0,
+            {
+                {"keen::ecs::PlayerState", "PlayerState", 96, 1},
+                {"keen::ecs::HitEvent", "HitEvent", 60, 2},
+            });
+        const std::string bun_smaller = make_test_lua_dll(
+            {"emf_mod_load", "kiln_emf_libraries_v1"}, 0,
+            {
+                {"keen::ecs::PlayerState", "PlayerState", 96, 1},
+            });
+        const DllFacts sf = inspect_dll_bytes(sep_extra);
+        const DllFacts bf = inspect_dll_bytes(bun_smaller);
+        const ReflectionSummary ref = compare_reflection(sf.types, bf.types, &live_game_size);
+        assert(ref.fit == ReflectionFit::BothBrokenTied);
+    }
+
+    // 6. Game update makes both wrong, bundled matches CurrentTransform while sep fails both -> BothBrokenBundledCloser
+    {
+        const std::string sep_very_old = make_test_lua_dll(
+            {"emf_mod_load"}, 0,
+            {
+                {"keen::ecs::CurrentTransform", "CurrentTransform", 40, 1},
+                {"keen::ecs::PlayerState", "PlayerState", 96, 1},
+            });
+        const std::string bun_newer_still_old = make_test_lua_dll(
+            {"emf_mod_load", "kiln_emf_libraries_v1"}, 0,
+            {
+                {"keen::ecs::CurrentTransform", "CurrentTransform", 48, 1},
+                {"keen::ecs::PlayerState", "PlayerState", 96, 1},
+            });
+        const ReflectionSummary ref =
+            compare_reflection(inspect_dll_bytes(sep_very_old).types, inspect_dll_bytes(bun_newer_still_old).types, &live_game_size);
+        assert(ref.fit == ReflectionFit::BothBrokenBundledCloser);
+    }
+
+    // 7. Newer version with OLDER COFF timestamp -> COFF timestamp ignored, newer version wins
+    {
+        const std::string newer_old_ts = make_test_lua_dll(
+            {"emf_mod_load"}, 1577836800u /* 2020-01-01 */,
             {
                 {"keen::ecs::CurrentTransform", "CurrentTransform", 48, 1},
                 {"keen::ecs::PlayerState", "PlayerState", 104, 1},
             });
-        const Candidate newer = make_cand("1.44.0", {1, 44, 0}, newer_dll);
-        const Decision d = choose_host(newer, bun, Policy::Auto);
-        assert(d.kind == DecisionKind::SeparateUsed);
-        assert(!d.use_bundled());
-        assert(!d.separate_has_issue);
-        assert(d.why.find("1.44.0") != std::string::npos);
-
-        // Policy::Bundled can force bundled over even a newer separate copy
-        const Decision forced_bun = choose_host(newer, bun, Policy::Bundled);
-        assert(forced_bun.kind == DecisionKind::BundledForced);
-        assert(forced_bun.use_bundled());
+        const DllFacts nf = inspect_dll_bytes(newer_old_ts);
+        HostInput hi;
+        hi.sep_version = std::array<int64_t, 3>{1, 44, 0};
+        hi.sep_version_text = "1.44.0";
+        hi.bun_version = std::array<int64_t, 3>{1, 43, 0};
+        hi.bun_version_text = "1.43.0";
+        hi.bun_kiln_libs = true;
+        hi.reflection = compare_reflection(nf.types, bun_f.types, &live_game_size);
+        const Decision d = choose_host(hi);
+        assert(d.kind == DecisionKind::SeparateUsed && !d.use_bundled() && !d.separate_has_issue);
     }
 
-    // 4. Separate copy claims 1.44.0, BUT does NOT fit the running game while bundled DOES -> bundled wins!
+    // 8. Robustness & security: truncated at every prefix, empty, garbage, and 95 overlapping duplicate sections
     {
-        const Candidate stale_144 = make_cand("1.44.0", {1, 44, 0}, old_sep_dll);
-        const Decision d = choose_host(stale_144, bun, Policy::Auto);
-        assert(d.kind == DecisionKind::BundledSkippedSeparate);
-        assert(d.separate_has_issue);
-    }
-
-    // 5. After a future game update: separate copy fits live game while Kiln's bundled copy is outdated -> separate wins!
-    {
-        const Candidate updated_sep = make_cand("1.43.0", {1, 43, 0}, bundled_dll);
-        const Candidate stale_bun = make_cand("1.43.0", {1, 43, 0}, old_sep_dll);
-        const Decision d = choose_host(updated_sep, stale_bun, Policy::Auto);
-        assert(d.kind == DecisionKind::SeparateUsed);
-        assert(!d.use_bundled());
-        assert(!d.separate_has_issue);
-    }
-
-    // 6. Reproducible build (IMAGE_DEBUG_TYPE_REPRO = 16): COFF TimeDateStamp is a hash, must NOT be treated as a date!
-    {
-        const std::string repro_dll = make_test_lua_dll(
-            {"emf_mod_load", "kiln_emf_libraries_v1"}, 1799000000u, true,
-            {{"keen::ecs::PlayerState", "PlayerState", 104, 1}});
-        const DllFacts f = inspect_dll_bytes(repro_dll);
-        assert(f.repro_timestamp);
-        assert(f.build_timestamp == 0);
-        // Same version, both have bridge, one has REPRO -> tie falls back to bundled (no bogus timestamp comparison)
-        const Candidate c_repro = make_cand("1.43.0", {1, 43, 0}, repro_dll);
-        const Decision d = choose_host(c_repro, bun, Policy::Auto);
-        assert(d.kind == DecisionKind::BundledSkippedSeparate);
-        assert(!d.separate_has_issue);
-    }
-
-    // 7. Same version, both have bridge, non-repro newer build date -> separate wins
-    {
-        const std::string newer_custom = make_test_lua_dll(
-            {"emf_mod_load", "kiln_emf_libraries_v1"}, 1798500000u /* 2026-12-29 */, false,
-            {{"keen::ecs::PlayerState", "PlayerState", 104, 1}});
-        const Candidate c_new = make_cand("1.43.0", {1, 43, 0}, newer_custom);
-        const Decision d = choose_host(c_new, bun, Policy::Auto);
-        assert(d.kind == DecisionKind::SeparateUsed);
-        assert(!d.separate_has_issue);
-        assert(d.why.find("newer build") != std::string::npos);
-    }
-
-    // 8. Identical binary -> bundled wins cleanly without claiming an issue
-    {
-        const Decision d = choose_host(bun, bun, Policy::Auto);
-        assert(d.kind == DecisionKind::BundledSkippedSeparate);
-        assert(!d.separate_has_issue);
-        assert(d.why.find("identical") != std::string::npos);
+        assert(!inspect_dll_bytes("").valid_pe);
+        assert(!inspect_dll_bytes("not a pe").valid_pe);
+        for (size_t cut = 0; cut <= std::min<size_t>(old_sep_dll.size(), 600); ++cut) {
+            (void)inspect_dll_bytes(std::string_view(old_sep_dll).substr(0, cut));
+        }
+        const std::string overlap_pe = make_test_lua_dll({"emf_mod_load"}, 0, {}, 95);
+        const DllFacts of = inspect_dll_bytes(overlap_pe);
+        assert(of.valid_pe && of.has_emf_mod_load && of.types.empty());
     }
 
     std::puts("PASS: bundled_lua_test");
