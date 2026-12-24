@@ -73,7 +73,7 @@ std::atomic<bool> g_diag_ctx_ok{false};
 // sized) and its scene resource handle (0: not loaded). g_diag_recorder is Render's status byte: kRecorderNotReached
 // (Kiln's own mark, still there: Render left before the inner recorder), 0 (the recorder ran and something was not ready),
 // 1 (it ran and all was ready); kRecorderNone before the first Render.
-constexpr uint8_t kRecorderNotReached = 2, kRecorderNone = 0xff;  // kiln-game-value: Kiln's own marks; the game writes 0 or 1 there
+constexpr uint8_t kRecorderNotReached = 2, kRecorderNone = 0xff;  // kiln-game-value: not a game value: Kiln's own marks; the game writes 0 or 1 there
 std::atomic<uint64_t> g_diag_scene_size{0};
 std::atomic<uint32_t> g_diag_scene_resource{0};
 std::atomic<uint8_t> g_diag_recorder{kRecorderNone};
