@@ -38620,6 +38620,28 @@ managed	Kiln.Registry	[KILNX031]Kiln.Registry.LootRulesRarityWeights.Rare.get ->
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.LootRulesRarityWeights.Rare.set -> void	0.2.0-dev.32	0.2.33
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.LootRulesRarityWeights.Uncommon.get -> double	0.2.0-dev.32	0.2.33
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.LootRulesRarityWeights.Uncommon.set -> void	0.2.0-dev.32	0.2.33
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreEntry	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreEntry.DisplayName.get -> string!	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreEntry.DisplayNameSource.get -> Kiln.DisplayNameSource	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreEntry.Id.get -> Kiln.Registry.RegistryId	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreEntry.Registry.get -> string!	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreNote	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreNote.<Clone>$() -> Kiln.Registry.LoreNote!	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreNote.Collection.get -> string!	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreNote.DisplayName.get -> string!	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreNote.DisplayNameSource.get -> Kiln.DisplayNameSource	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreNote.Equals(Kiln.Registry.LoreNote? other) -> bool	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreNote.Id.get -> Kiln.Registry.RegistryId	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreNote.InJournal.get -> bool	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreNote.IsChanged.get -> bool	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreNote.Language.get -> string!	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreNote.OriginalText.get -> string!	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreNote.OriginalTitle.get -> string!	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreNote.Text.get -> string!	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreNote.TextChangedBy.get -> string?	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreNote.Title.get -> string!	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreNote.TitleChangedBy.get -> string?	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.LoreNotes	0.2.0-dev.33.30	0.2.76
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.MapMarkerLookEntry	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.MapMarkerLookEntry.DisplayName.get -> string!	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.MapMarkerLookEntry.DisplayNameSource.get -> Kiln.DisplayNameSource	0.2.0-dev.32.2	0.2.35
@@ -39237,6 +39259,7 @@ managed	Kiln.Registry	[KILNX031]Kiln.Registry.RegistryStage.Knowledge.get -> Kil
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.RegistryStage.Limits.get -> Kiln.Registry.LimitsEntry!	0.2.0-dev.32	0.2.33
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.RegistryStage.Loot.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.ItemLootEntry!>!	0.2.0-dev.31	0.2.17
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.RegistryStage.LootRules.get -> Kiln.Registry.LootRulesEntry!	0.2.0-dev.32	0.2.33
+managed	Kiln.Registry	[KILNX031]Kiln.Registry.RegistryStage.Lore.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.LoreEntry!>!	0.2.0-dev.33.30	0.2.76
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.RegistryStage.MapMarkerLooks.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.MapMarkerLookEntry!>!	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.RegistryStage.MapZoom.get -> Kiln.Registry.MapZoomEntry!	0.2.0-dev.32.2	0.2.35
 managed	Kiln.Registry	[KILNX031]Kiln.Registry.RegistryStage.Materials.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.BuildingMaterialEntry!>!	0.2.0-dev.32	0.2.33
@@ -39550,6 +39573,9 @@ managed	Kiln.Registry	[KILNX031]const Kiln.Registry.RegistrySchema.Format = 1 ->
 managed	Kiln.Registry	[KILNX031]const Kiln.Registry.RegistryText.MaxBytes = 4096 -> int	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Registry	[KILNX031]const Kiln.Registry.RegistryViews.Service = "kiln.registry.view" -> string!	0.2.0-dev.32	0.2.33
 managed	Kiln.Registry	[KILNX031]override Kiln.Registry.DeclaredNumberField.GetHashCode() -> int	0.2.0-dev.33.7	0.2.63
+managed	Kiln.Registry	[KILNX031]override Kiln.Registry.LoreNote.Equals(object? obj) -> bool	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]override Kiln.Registry.LoreNote.GetHashCode() -> int	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]override Kiln.Registry.LoreNote.ToString() -> string!	0.2.0-dev.33.30	0.2.76
 managed	Kiln.Registry	[KILNX031]override Kiln.Registry.RegistryChangeResult.Equals(object? obj) -> bool	0.2.0-dev.31	0.2.17
 managed	Kiln.Registry	[KILNX031]override Kiln.Registry.RegistryChangeResult.GetHashCode() -> int	0.2.0-dev.31	0.2.17
 managed	Kiln.Registry	[KILNX031]override Kiln.Registry.RegistryChangeResult.ToString() -> string!	0.2.0-dev.31	0.2.17
@@ -39586,6 +39612,14 @@ managed	Kiln.Registry	[KILNX031]override Kiln.Registry.RegistryViewSnapshot.GetH
 managed	Kiln.Registry	[KILNX031]override Kiln.Registry.RegistryViewSnapshot.ToString() -> string!	0.2.0-dev.32	0.2.33
 managed	Kiln.Registry	[KILNX031]static Kiln.Registry.DeclaredNumberField.operator !=(Kiln.Registry.DeclaredNumberField left, Kiln.Registry.DeclaredNumberField right) -> bool	0.2.0-dev.33.7	0.2.63
 managed	Kiln.Registry	[KILNX031]static Kiln.Registry.DeclaredNumberField.operator ==(Kiln.Registry.DeclaredNumberField left, Kiln.Registry.DeclaredNumberField right) -> bool	0.2.0-dev.33.7	0.2.63
+managed	Kiln.Registry	[KILNX031]static Kiln.Registry.LoreNote.operator !=(Kiln.Registry.LoreNote? left, Kiln.Registry.LoreNote? right) -> bool	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]static Kiln.Registry.LoreNote.operator ==(Kiln.Registry.LoreNote? left, Kiln.Registry.LoreNote? right) -> bool	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]static Kiln.Registry.LoreNotes.All(string? language = null) -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.LoreNote!>!	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]static Kiln.Registry.LoreNotes.Find(string! text, string? language = null) -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.LoreNote!>!	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]static Kiln.Registry.LoreNotes.Get(Kiln.Registry.RegistryId id, string? language = null) -> Kiln.Registry.LoreNote!	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]static Kiln.Registry.LoreNotes.LoadAsync(string? language = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]static Kiln.Registry.LoreNotes.TryGet(Kiln.Registry.RegistryId id, out Kiln.Registry.LoreNote! note, string? language = null) -> bool	0.2.0-dev.33.30	0.2.76
+managed	Kiln.Registry	[KILNX031]static Kiln.Registry.LoreNotes.UnavailableReason.get -> string?	0.2.0-dev.33.30	0.2.76
 managed	Kiln.Registry	[KILNX031]static Kiln.Registry.Registries.Available.get -> bool	0.2.0-dev.32	0.2.33
 managed	Kiln.Registry	[KILNX031]static Kiln.Registry.Registries.Change(System.Action<Kiln.Registry.RegistryStage!>! edits) -> Kiln.Registry.RegistryChange!	0.2.0-dev.32	0.2.33
 managed	Kiln.Registry	[KILNX031]static Kiln.Registry.Registries.ChangeDeclared(System.Text.Json.Nodes.JsonArray! edits) -> Kiln.Registry.DeclaredChange!	0.2.0-dev.32	0.2.33
@@ -39630,6 +39664,7 @@ managed	Kiln.Registry	[KILNX031]static Kiln.Registry.RegistryEntryOperations.Set
 managed	Kiln.Registry	[KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.BuffEntry!>! entries, string! pattern, Kiln.Registry.RegistryTexts! texts) -> void	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Registry	[KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.ItemEntry!>! entries, Kiln.Registry.RegistryId id, Kiln.Registry.RegistryTexts! texts) -> void	0.2.0-dev.33.3	0.2.61
 managed	Kiln.Registry	[KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.ItemEntry!>! entries, string! pattern, Kiln.Registry.RegistryTexts! texts) -> void	0.2.0-dev.32.37	0.2.56
+managed	Kiln.Registry	[KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.LoreEntry!>! entries, Kiln.Registry.RegistryId id, Kiln.Registry.RegistryTexts! texts) -> void	0.2.0-dev.33.30	0.2.76
 managed	Kiln.Registry	[KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.PerkEntry!>! entries, Kiln.Registry.RegistryId id, Kiln.Registry.RegistryTexts! texts) -> void	0.2.0-dev.33.3	0.2.61
 managed	Kiln.Registry	[KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.PerkEntry!>! entries, string! pattern, Kiln.Registry.RegistryTexts! texts) -> void	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Registry	[KILNX031]static Kiln.Registry.RegistryId.Game(string! name) -> Kiln.Registry.RegistryId	0.2.0-dev.31	0.2.17
@@ -55692,6 +55727,7 @@ native	services/kiln_queries.h	services/kiln_queries.h:KilnQueriesApi:water_remo
 native	services/kiln_queries.h	services/kiln_queries.h:KilnQueriesCellsApi:cast	0.2.0-dev.33.28	0.2.74
 native	services/kiln_queries.h	services/kiln_queries.h:KilnQueriesCellsApi:ground	0.2.0-dev.33.28	0.2.74
 native	services/kiln_registry.h	services/kiln_registry.h:KilnRegistryApi:field_info	0.2.0-dev.31	0.2.17
+native	services/kiln_registry.h	services/kiln_registry.h:KilnRegistryApi:lore_notes	0.2.0-dev.33.30	0.2.76
 native	services/kiln_registry.h	services/kiln_registry.h:KilnRegistryApi:read	0.2.0-dev.31	0.2.17
 native	services/kiln_registry.h	services/kiln_registry.h:KilnRegistryApi:report_json	0.2.0-dev.31	0.2.17
 native	services/kiln_registry.h	services/kiln_registry.h:KilnRegistryApi:schema_json	0.2.0-dev.31	0.2.17

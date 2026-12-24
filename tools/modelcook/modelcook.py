@@ -43,7 +43,7 @@ sys.path.insert(0, str(HERE.parent / "kfc"))
 sys.path.insert(0, str(HERE.parent / "animcook"))
 
 from anicook import blocks as B  # noqa: E402
-from cook import cookpaths, gltf, pool, recipe, skin, steps  # noqa: E402
+from cook import cache, cookpaths, gltf, pool, recipe, skin, steps  # noqa: E402
 from cook.validate import validate  # noqa: E402
 from kfc.archive import Kfc  # noqa: E402
 from kfc.cli import DEFAULT_GAME, _exe_for  # noqa: E402
@@ -61,6 +61,11 @@ def _jobs(a):
         return pool.setting(getattr(a, "jobs", None))
     except ValueError as e:
         raise recipe.RecipeError(str(e)) from e
+
+
+def _cache(a):
+    """The per-model cache (cook/cache.py), unless --no-cache or KILN_MODEL_CACHE=0 turned it off."""
+    return None if getattr(a, "no_cache", False) else cache.open_default()
 
 
 def _ctx(a):
@@ -148,8 +153,11 @@ def cmd_recipe(a):
     if not recipe.own_steps(doc):
         return _dispatch(a, doc, ["--update-manifest"] if a.update_manifest else []) if others else 0
     k, t = _ctx(a)
-    r = recipe.run(a.recipe, k, t, exe_sha256=t.dump.get("exe_sha256"), update_manifest=a.update_manifest, jobs=_jobs(a), say=_say)
+    mc = _cache(a)
+    r = recipe.run(a.recipe, k, t, exe_sha256=t.dump.get("exe_sha256"), update_manifest=a.update_manifest, jobs=_jobs(a), say=_say, cache=mc)
     _say_warnings(r)
+    if mc is not None and mc.last_hits > 0:
+        print(f"modelcook: {mc.last_hits} of {mc.last_total} model(s) from cache")
     _say_steps(r)
     if r["manifest"]["missing"] or r["manifest"]["mismatched"]:
         for message in B.manifest_diagnostics(r["manifest"], recipe.TOOL):
@@ -260,8 +268,11 @@ def cmd_looks(a):
         print("cook needed" if need else "up to date")
         return 1 if need else 0
     k, t = _ctx(a)
-    r = recipe.run(path, k, t, exe_sha256=t.dump.get("exe_sha256"), update_manifest=a.update_manifest, given=doc, jobs=_jobs(a), say=_say)
+    mc = _cache(a)
+    r = recipe.run(path, k, t, exe_sha256=t.dump.get("exe_sha256"), update_manifest=a.update_manifest, given=doc, jobs=_jobs(a), say=_say, cache=mc)
     _say_warnings(r)
+    if mc is not None and mc.last_hits > 0:
+        print(f"modelcook: {mc.last_hits} of {mc.last_total} model(s) from cache")
     _say_steps(r)
     if r["manifest"]["missing"] or r["manifest"]["mismatched"]:
         for message in B.manifest_diagnostics(r["manifest"], recipe.TOOL):
@@ -293,6 +304,7 @@ def main(argv=None):
     p.add_argument("--check", action="store_true", help="only say whether a cook is needed (no game access)")
     p.add_argument("--no-dispatch", action="store_true", help="run only modelcook's steps (no other tool's)")
     p.add_argument("--jobs", type=int, help=JOBS_HELP)
+    p.add_argument("--no-cache", action="store_true", help="cook every model fresh without reading or writing the per-model cache")
     p = sub.add_parser("cook")
     p.add_argument("input")
     p.add_argument("--base", required=True)
@@ -323,6 +335,7 @@ def main(argv=None):
     p.add_argument("mod_dir")
     p.add_argument("--mod", help="the mod's id, when it has no kiln.mod.json in its folder")
     p.add_argument("--jobs", type=int, help=JOBS_HELP)
+    p.add_argument("--no-cache", action="store_true", help="cook every model fresh without reading or writing the per-model cache")
     p.add_argument("--update-manifest", action="store_true")
     p.add_argument("--check", action="store_true", help="only say whether a cook is needed (no game access)")
     p = sub.add_parser("skeleton")

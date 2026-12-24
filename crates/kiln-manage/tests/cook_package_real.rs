@@ -69,15 +69,43 @@ fn the_launchers_cook_makes_a_packages_files_where_its_host_reads_them() {
         }
     };
 
-    // The author's side: built (the cook writes assets/assets.json, which ships), then packed without assets/cooked.
+    // The author's side: built (the cook writes assets/assets.json with shared mesh blobs, which ships), then packed without assets/cooked.
     let _ = std::fs::remove_file(sword.join("CMakeLists.txt"));
     std::fs::write(sword.join("kiln.mod.json"),
-        r#"{ "id": "fake-sword", "name": "Fake Sword", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "side": "both" }"#).unwrap();
+        r#"{ "id": "fake-sword", "name": "Fake Sword", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "side": "both", "dependencies": { "kiln": ">=0.2.0-dev.33.28" } }"#).unwrap();
     std::fs::write(sword.join("M.dll"), b"code").unwrap();
     let built = cook::cook_folder(&tools, &sword, &CookOptions { game: Some(game.clone()), ..CookOptions::default() }, &mut |_| {}).unwrap();
     assert!(built.ok, "the author's cook: {}", built.text);
+    let shipped_manifest = std::fs::read(sword.join("assets/assets.json")).unwrap();
+    assert!(String::from_utf8_lossy(&shipped_manifest).contains("cooked/a.blob")
+        && !String::from_utf8_lossy(&shipped_manifest).contains("cooked/b.blob"), "author's manifest shares a.blob");
     let shipped = root.join("fake-sword-1.0.0.kiln");
     pack(&sword, &shipped);
+
+    // Dedicated server side: cooking the same shared-mesh .kiln writes no .blob files, keeps assets.json byte-identical,
+    // and keeps the same mod_identity as the package and joining players.
+    let server_dir = root.join("server");
+    let made_srv = Command::new("python3").arg(repo().join("tools/modelcook/tests/fakegame.py")).arg(&server_dir)
+        .args(["--side", "server", "--kiln-out"]).arg(root.join("out")).output().unwrap();
+    assert!(made_srv.status.success(), "{}", String::from_utf8_lossy(&made_srv.stderr));
+    std::fs::create_dir_all(server_dir.join("kiln/mods")).unwrap();
+    let srv_pkg = server_dir.join("kiln/mods/fake-sword.kiln");
+    std::fs::copy(&shipped, &srv_pkg).unwrap();
+    let srv_inst = GameInstall {
+        id: "g-srv".into(), kind: GameKind::Server, path: server_dir.clone(), exe: "enshrouded_server.exe".into(),
+        app_id: kiln_manage::SERVER_APP_ID, library: None, platform: Platform::Proton, prefix: None, build_id: Some("100".into()),
+        exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into(),
+    };
+    let (srv_content, srv_folder) = cook::package_content(&srv_inst, &srv_pkg).unwrap();
+    srv_content.unpack(&srv_pkg, &srv_folder).unwrap();
+    let srv_cook = cook::cook_folder(&tools, &srv_folder, &CookOptions { game: Some(server_dir.clone()), ..CookOptions::default() }, &mut |_| {}).unwrap();
+    assert!(srv_cook.ok, "dedicated server cook: {}", srv_cook.text);
+    assert!(srv_folder.join("assets/cooked/cook-report.json").is_file());
+    assert!(!srv_folder.join("assets/cooked/a.blob").exists() && !srv_folder.join("assets/cooked/b.blob").exists(), "server writes no model blobs");
+    assert_eq!(std::fs::read(srv_folder.join("assets/assets.json")).unwrap(), shipped_manifest, "server keeps shared assets.json unchanged");
+    assert!(srv_content.complete(&srv_folder), "server host keeps cooked package folder");
+    assert!(cook::check_receipts(&server_dir, &srv_folder).1);
+    assert_eq!(kiln_manage::hash::mod_identity(&srv_folder).unwrap(), srv_content.identity, "server identity matches package");
 
     // The player's side: the .kiln in the Library and in the active profile (Kiln's copy in the game: Copy mode).
     let dirs = DataDirs::at(root.join("data"));
@@ -107,6 +135,7 @@ fn the_launchers_cook_makes_a_packages_files_where_its_host_reads_them() {
     assert_eq!(run.mods.iter().map(|m| (m.id.as_str(), m.ok)).collect::<Vec<_>>(), [("fake-sword", true)], "{lines:#?}");
     assert!(lines.iter().any(|l| l.starts_with("fake-sword: kiln: cooking ")), "the tools ran: {lines:#?}");
     assert!(folder.join("assets/cooked/cook-report.json").is_file() && folder.join("assets/cooked/a.bin").is_file(), "{lines:#?}");
+    assert!(folder.join("assets/cooked/a.blob").is_file() && !folder.join("assets/cooked/b.blob").exists(), "shared mesh keeps one blob on the player's machine");
     let (listed, intact) = cook::check_receipts(&game, &folder);
     assert!(listed >= 3 && intact, "{listed} {intact}");
     assert!(mod_package::content(&package).unwrap().complete(&folder), "Kiln.Host keeps the folder with what the cook made");

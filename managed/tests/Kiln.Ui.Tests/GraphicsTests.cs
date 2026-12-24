@@ -258,8 +258,8 @@ public unsafe class GraphicsTests : IDisposable
         Assert.Equal(1u, g.Readout);
         GraphicsTools.Change(GraphicsTools.Current);  // no change: kiln.ui is not told again
         Assert.Equal(2, Set.Count);
-        // saved half a second after the last change
-        var until = DateTime.UtcNow.AddSeconds(5);
+        // saved half a second after the last change, by a timer that comes late on a PC with much to do
+        var until = DateTime.UtcNow.AddSeconds(60);
         while (DateTime.UtcNow < until && GraphicsTools.Read(GraphicsTools.PathOverride).FpsCap != 20) Thread.Sleep(50);
         Assert.Equal(GraphicsTools.Current, GraphicsTools.Read(GraphicsTools.PathOverride));
     }

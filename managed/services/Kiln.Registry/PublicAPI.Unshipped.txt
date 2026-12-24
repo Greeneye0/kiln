@@ -4326,38 +4326,73 @@ static Kiln.Registry.RegistryViews.Find(string! name) -> Kiln.Registry.RegistryV
 ~override Kiln.Registry.RegistryId.Equals(object obj) -> bool
 *REMOVED*~[KILNX031]override Kiln.Registry.RegistryRawValue.Equals(object obj) -> bool
 ~override Kiln.Registry.RegistryRawValue.Equals(object obj) -> bool
+*REMOVED*[KILNX031]Kiln.Registry.LoreEntry
 Kiln.Registry.LoreEntry
+*REMOVED*[KILNX031]Kiln.Registry.LoreEntry.DisplayName.get -> string!
 Kiln.Registry.LoreEntry.DisplayName.get -> string!
+*REMOVED*[KILNX031]Kiln.Registry.LoreEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.Registry.LoreEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
+*REMOVED*[KILNX031]Kiln.Registry.LoreEntry.Id.get -> Kiln.Registry.RegistryId
 Kiln.Registry.LoreEntry.Id.get -> Kiln.Registry.RegistryId
+*REMOVED*[KILNX031]Kiln.Registry.LoreEntry.Registry.get -> string!
 Kiln.Registry.LoreEntry.Registry.get -> string!
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote
 Kiln.Registry.LoreNote
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.<Clone>$() -> Kiln.Registry.LoreNote!
 Kiln.Registry.LoreNote.<Clone>$() -> Kiln.Registry.LoreNote!
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.Collection.get -> string!
 Kiln.Registry.LoreNote.Collection.get -> string!
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.DisplayName.get -> string!
 Kiln.Registry.LoreNote.DisplayName.get -> string!
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.Registry.LoreNote.DisplayNameSource.get -> Kiln.DisplayNameSource
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.Id.get -> Kiln.Registry.RegistryId
 Kiln.Registry.LoreNote.Id.get -> Kiln.Registry.RegistryId
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.InJournal.get -> bool
 Kiln.Registry.LoreNote.InJournal.get -> bool
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.IsChanged.get -> bool
 Kiln.Registry.LoreNote.IsChanged.get -> bool
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.Language.get -> string!
 Kiln.Registry.LoreNote.Language.get -> string!
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.OriginalText.get -> string!
 Kiln.Registry.LoreNote.OriginalText.get -> string!
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.OriginalTitle.get -> string!
 Kiln.Registry.LoreNote.OriginalTitle.get -> string!
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.Text.get -> string!
 Kiln.Registry.LoreNote.Text.get -> string!
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.TextChangedBy.get -> string?
 Kiln.Registry.LoreNote.TextChangedBy.get -> string?
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.Title.get -> string!
 Kiln.Registry.LoreNote.Title.get -> string!
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.TitleChangedBy.get -> string?
 Kiln.Registry.LoreNote.TitleChangedBy.get -> string?
+*REMOVED*[KILNX031]Kiln.Registry.LoreNote.Equals(Kiln.Registry.LoreNote? other) -> bool
 Kiln.Registry.LoreNote.Equals(Kiln.Registry.LoreNote? other) -> bool
+*REMOVED*[KILNX031]override Kiln.Registry.LoreNote.Equals(object? obj) -> bool
 override Kiln.Registry.LoreNote.Equals(object? obj) -> bool
+*REMOVED*[KILNX031]override Kiln.Registry.LoreNote.GetHashCode() -> int
 override Kiln.Registry.LoreNote.GetHashCode() -> int
+*REMOVED*[KILNX031]override Kiln.Registry.LoreNote.ToString() -> string!
 override Kiln.Registry.LoreNote.ToString() -> string!
+*REMOVED*[KILNX031]static Kiln.Registry.LoreNote.operator !=(Kiln.Registry.LoreNote? left, Kiln.Registry.LoreNote? right) -> bool
 static Kiln.Registry.LoreNote.operator !=(Kiln.Registry.LoreNote? left, Kiln.Registry.LoreNote? right) -> bool
+*REMOVED*[KILNX031]static Kiln.Registry.LoreNote.operator ==(Kiln.Registry.LoreNote? left, Kiln.Registry.LoreNote? right) -> bool
 static Kiln.Registry.LoreNote.operator ==(Kiln.Registry.LoreNote? left, Kiln.Registry.LoreNote? right) -> bool
+*REMOVED*[KILNX031]Kiln.Registry.LoreNotes
 Kiln.Registry.LoreNotes
+*REMOVED*[KILNX031]static Kiln.Registry.LoreNotes.All(string? language = null) -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.LoreNote!>!
 static Kiln.Registry.LoreNotes.All(string? language = null) -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.LoreNote!>!
+*REMOVED*[KILNX031]static Kiln.Registry.LoreNotes.Find(string! text, string? language = null) -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.LoreNote!>!
 static Kiln.Registry.LoreNotes.Find(string! text, string? language = null) -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.LoreNote!>!
+*REMOVED*[KILNX031]static Kiln.Registry.LoreNotes.Get(Kiln.Registry.RegistryId id, string? language = null) -> Kiln.Registry.LoreNote!
 static Kiln.Registry.LoreNotes.Get(Kiln.Registry.RegistryId id, string? language = null) -> Kiln.Registry.LoreNote!
+*REMOVED*[KILNX031]static Kiln.Registry.LoreNotes.LoadAsync(string? language = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 static Kiln.Registry.LoreNotes.LoadAsync(string? language = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+*REMOVED*[KILNX031]static Kiln.Registry.LoreNotes.TryGet(Kiln.Registry.RegistryId id, out Kiln.Registry.LoreNote! note, string? language = null) -> bool
 static Kiln.Registry.LoreNotes.TryGet(Kiln.Registry.RegistryId id, out Kiln.Registry.LoreNote! note, string? language = null) -> bool
+*REMOVED*[KILNX031]static Kiln.Registry.LoreNotes.UnavailableReason.get -> string?
 static Kiln.Registry.LoreNotes.UnavailableReason.get -> string?
+*REMOVED*[KILNX031]static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.LoreEntry!>! entries, Kiln.Registry.RegistryId id, Kiln.Registry.RegistryTexts! texts) -> void
 static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.LoreEntry!>! entries, Kiln.Registry.RegistryId id, Kiln.Registry.RegistryTexts! texts) -> void
+*REMOVED*[KILNX031]Kiln.Registry.RegistryStage.Lore.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.LoreEntry!>!
 Kiln.Registry.RegistryStage.Lore.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.LoreEntry!>!
