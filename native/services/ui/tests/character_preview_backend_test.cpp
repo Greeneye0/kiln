@@ -980,8 +980,10 @@ void destroy(void* allocator, void* preview) {
     calls.destroyed_allocator = reinterpret_cast<uintptr_t>(allocator);
     calls.previews.erase(reinterpret_cast<uintptr_t>(preview));
 }
-void update(void*, const void* options, int64_t now, int64_t elapsed) {
+void update(void* preview, const void* options, int64_t now, int64_t elapsed) {
     ++calls.update;
+    const uint32_t resource = 0x77;  // Update's scene resource request (+0x38), resident as every resource is
+    std::memcpy(static_cast<uint8_t*>(preview) + 0x38, &resource, 4);
     calls.options.assign(static_cast<const uint8_t*>(options), static_cast<const uint8_t*>(options) + 0x8d4);
     calls.frames.push_back(calls.options);
     calls.now = now; calls.elapsed = elapsed;
@@ -2138,6 +2140,7 @@ static void glue() {
     CHECK(host_logs[2].second.find("frames=75") != std::string::npos);
     CHECK(host_logs[2].second.find("gate=none") != std::string::npos);
     CHECK(host_logs[2].second.find("backend_stage=ready") != std::string::npos);
+    CHECK(host_logs[2].second.find("scene=64x64 scene_resource=0x77") != std::string::npos);
     CHECK(host_logs[2].second.find("camera_ok=1") != std::string::npos);
     CHECK(host_logs[2].second.find("scene_refs_ok=1") != std::string::npos);
     for (int f = 0; f != 10; ++f) { frame(a, r14, rbp); fakevk::present(); }
