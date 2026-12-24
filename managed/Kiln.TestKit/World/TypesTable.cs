@@ -80,10 +80,8 @@ internal static unsafe class TypesFake
 
     public static string Source { get; private set; } = "";
 
-#pragma warning disable CA2255  // a test kit: the table must be published before any Kiln service asks for one
-    [ModuleInitializer]
-#pragma warning restore CA2255
-    internal static void ModuleInit()
+    /// <summary>Reads the game's types and publishes the table (<see cref="KitBackend.ModuleInit"/> calls it, once).</summary>
+    internal static void Publish()
     {
         try
         {

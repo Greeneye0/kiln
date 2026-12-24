@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-using System.Runtime.CompilerServices;
 
 namespace Kiln.TestKit;
 
@@ -21,12 +20,7 @@ internal static class FakeTables
 
     private static int _registered;
 
-#pragma warning disable CA2255  // a test kit: the tables must be published before any Kiln service asks for one
-    [ModuleInitializer]
-#pragma warning restore CA2255
-    internal static void ModuleInit() => Register();
-
-    /// <summary>Publishes every fake table (once per process).</summary>
+    /// <summary>Publishes every fake table (once per process; <see cref="KitBackend.ModuleInit"/> calls it).</summary>
     public static void Register()
     {
         if (Interlocked.Exchange(ref _registered, 1) != 0) return;
