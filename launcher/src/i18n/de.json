@@ -7591,6 +7591,7 @@
       "noSettings": "Diese Konfiguration hat keine Einstellungen.",
       "synced": "Synchron",
       "syncedTitle": "An Kiln-Clients gesendet",
+      "serverReads": "Der Server, auf dem du spielst, kann diese Einstellung lesen.",
       "restart": "Neustart",
       "restartTitle": "Gilt nach einem Neustart",
       "pending": "Ausstehend",

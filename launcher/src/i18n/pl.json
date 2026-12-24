@@ -7917,6 +7917,7 @@
       "noSettings": "Ta konfiguracja nie ma ustawień.",
       "synced": "Synchronizowane",
       "syncedTitle": "Wysyłane do klientów Kiln",
+      "serverReads": "Serwer, na którym grasz, może odczytać to ustawienie.",
       "restart": "Restart",
       "restartTitle": "Działa po ponownym uruchomieniu",
       "pending": "Oczekuje",

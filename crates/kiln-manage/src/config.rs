@@ -118,6 +118,10 @@ pub struct SnapshotEntry {
     /// `[Personal("why")]` on the entry (or its section or config class), the same hint as [`SnapshotSection::personal`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub personal: Option<String>,
+    /// `[Personal(ServerReads = true)]` (since 0.2.0-dev.33.28): a player's game sends this setting's value to the
+    /// server it joins, whose mods read it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub server_reads: bool,
 }
 
 impl SnapshotEntry {

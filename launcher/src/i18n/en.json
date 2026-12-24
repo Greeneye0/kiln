@@ -7565,6 +7565,7 @@
       "noSettings": "This config has no settings.",
       "synced": "Synced",
       "syncedTitle": "Sent to Kiln clients",
+      "serverReads": "The server you play on can read this setting.",
       "restart": "Restart",
       "restartTitle": "Applies after a restart",
       "pending": "Pending",

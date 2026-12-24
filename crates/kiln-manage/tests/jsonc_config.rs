@@ -364,6 +364,27 @@ fn the_personal_hint_round_trips_and_is_absent_when_unset() {
     assert!(back["sections"][1].get("personal").is_none());
 }
 
+/// `[Personal(ServerReads = true)]`: kept through a snapshot read and serialized back only when true.
+#[test]
+fn the_server_reads_flag_round_trips_and_is_absent_when_false() {
+    let s: SchemaSnapshot = serde_json::from_value(json!({
+        "format": 1, "source": "kiln", "file": "x-client.json", "id": "x-client", "mod": "x", "kind": "client",
+        "entries": [
+            {"path": "camera.fov", "type": "int", "default": 90, "serverReads": true},
+            {"path": "camera.bob", "type": "bool", "default": true, "serverReads": false},
+            {"path": "camera.hud", "type": "bool", "default": true}
+        ]
+    }))
+    .unwrap();
+    assert!(s.entries[0].server_reads);
+    assert!(!s.entries[1].server_reads);
+    assert!(!s.entries[2].server_reads);
+    let back = serde_json::to_value(&s).unwrap();
+    assert_eq!(back["entries"][0]["serverReads"], json!(true));
+    assert!(back["entries"][1].get("serverReads").is_none());
+    assert!(back["entries"][2].get("serverReads").is_none());
+}
+
 /// "Use my settings": a config's values file and its snapshot go from one config folder to another, each atomically; an
 /// existing destination values file is kept unless `overwrite`; nothing is written when the copy is refused.
 #[test]

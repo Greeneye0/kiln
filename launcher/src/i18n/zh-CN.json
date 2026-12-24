@@ -7407,6 +7407,7 @@
       "noSettings": "此配置没有设置项。",
       "synced": "已同步",
       "syncedTitle": "已发送至 Kiln 客户端",
+      "serverReads": "你所在的服务器可以读取此设置。",
       "restart": "需重启",
       "restartTitle": "重启后生效",
       "pending": "待生效",

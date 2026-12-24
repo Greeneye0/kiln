@@ -7452,6 +7452,7 @@
       "noSettings": "この設定には項目がありません。",
       "synced": "同期",
       "syncedTitle": "Kiln クライアントに送信済み",
+      "serverReads": "プレイしているサーバーはこの設定を読み取れます。",
       "restart": "再起動",
       "restartTitle": "再起動後に反映",
       "pending": "保留中",

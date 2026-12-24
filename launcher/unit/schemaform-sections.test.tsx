@@ -122,3 +122,13 @@ test("flat configs retain their existing headings, comments, and field labels", 
   expect(titles(render(snapshot([], flat.entries)))).toEqual([]);
   expect(labels(render(snapshot([], flat.entries)))).toEqual(labels(html));
 });
+
+test("ServerReads entries show the server-reads line while other entries omit it", () => {
+  const html = render(snapshot(
+    [section("camera")],
+    [entry("camera.fov", { comment: "Field of view", serverReads: true }), entry("camera.hud", { serverReads: false }), entry("camera.bob")],
+  ));
+  expect(html).toContain('<span id="sf-camera-fov-reads" class="k-hint">The server you play on can read this setting.</span>');
+  expect(html).not.toContain("sf-camera-hud-reads");
+  expect(html).not.toContain("sf-camera-bob-reads");
+});

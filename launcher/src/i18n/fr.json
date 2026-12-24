@@ -7475,6 +7475,7 @@
       "noSettings": "Cette configuration n'a pas de paramètres.",
       "synced": "Synchronisé",
       "syncedTitle": "Envoyé aux clients Kiln",
+      "serverReads": "Le serveur sur lequel vous jouez peut lire ce réglage.",
       "restart": "Redémarrage",
       "restartTitle": "S'applique après un redémarrage",
       "pending": "En attente",

@@ -7591,6 +7591,7 @@
       "noSettings": "Esta configuración no tiene opciones.",
       "synced": "Sincronizado",
       "syncedTitle": "Enviado a los clientes de Kiln",
+      "serverReads": "El servidor en el que juegas puede leer esta opción.",
       "restart": "Reiniciar",
       "restartTitle": "Se aplica tras reiniciar",
       "pending": "Pendiente",
