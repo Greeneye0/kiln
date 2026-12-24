@@ -242,6 +242,10 @@ pub fn parse_log_progress(line: &str) -> Option<DetailKind> {
     {
         s = after.trim_start();
     }
+    // Strip optional subsystem prefix written by kiln.content (`registry: `) or mirrored ShroudForge (`[sf] `).
+    if let Some(after) = s.strip_prefix("registry: ").or_else(|| s.strip_prefix("[sf] ")) {
+        s = after.trim_start();
+    }
     parse_single_line(s)
 }
 

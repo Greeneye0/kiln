@@ -1073,9 +1073,13 @@ fn parse_detail_and_log_progress_handle_real_33_29_33_30_and_1_0_lines() {
     assert!(cleaned.len() <= MAX_MOD_NAME_BYTES && cleaned.is_char_boundary(cleaned.len()));
     assert!(!cleaned.is_empty());
 
-    // 1.0 game-data decode lines (progress.json step label + detail, and kiln.log full line)
+    // 1.0 game-data decode lines (progress.json step label + detail, and kiln.log full line with or without `registry:`)
     assert_eq!(
         parse_detail(DATA_DECODE_LABEL, Some("62 %")),
+        Some(DetailKind::DataDecode { percent: 62 })
+    );
+    assert_eq!(
+        parse_log_progress("[I 12:00:15.200] [service:kiln-content.dll] registry: Reading the game's data after an update: 62 %"),
         Some(DetailKind::DataDecode { percent: 62 })
     );
     assert_eq!(
