@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // CreatureRef.Circle, FlyTo, StopCircling and Circling (since 1.0): orders for the game's own Circling state. The order
 // writes the circle the creature's AI reads, so it keeps its own movement, animations and attacks.
+using System.Globalization;
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -52,6 +53,11 @@ public sealed record CircleOrder
     /// centre.</summary>
     public bool HoldFire { get; init; }
 
+    /// <summary>What the order does, in plain English (never null or empty).</summary>
+    public string DisplayName => Around.IsNone
+        ? string.Create(CultureInfo.InvariantCulture, $"Circle round ({Center.X:0.#}, {Center.Y:0.#}, {Center.Z:0.#})")
+        : $"Circle round {ControlledTargetInfo.NameOf(Around).Item1}";
+
     /// <summary>A circle round a place.</summary>
     /// <param name="center">The place.</param>
     public static CircleOrder Of(WorldPosition center) => new() { Center = center };
@@ -64,7 +70,11 @@ public sealed record CircleOrder
 /// <summary>Whether <see cref="CreatureRef.Circle"/> took the order, and when not, why, in words. Since 1.0.</summary>
 /// <param name="Accepted">The order is on the creature.</param>
 /// <param name="Reason">Why it was refused; empty when it was taken.</param>
-public readonly record struct CircleResult(bool Accepted, string Reason);
+public readonly record struct CircleResult(bool Accepted, string Reason)
+{
+    /// <summary>The answer in plain English (never null or empty).</summary>
+    public string DisplayName => Accepted ? "Circle order taken" : $"Circle order refused: {Reason}";
+}
 
 /// <summary>A creature's circle as it is now, ordered or its own (<see cref="CreatureRef.Circling"/>). Since 1.0.</summary>
 /// <param name="Phase">What the order on it is doing.</param>
@@ -82,7 +92,12 @@ public readonly record struct CircleResult(bool Accepted, string Reason);
 /// <param name="Detail">In words why it waits, or empty.</param>
 public sealed record CircleState(CirclePhase Phase, bool CirclingNow, WorldPosition Center, EntityId Around, float Radius,
     float Height, CircleDirection Direction, bool Flying, bool FightUsesCircle, bool HoldingFire, bool TargetLost,
-    EnemyState State, string Detail);
+    EnemyState State, string Detail)
+{
+    /// <summary>The circle in plain English (never null or empty).</summary>
+    public string DisplayName => string.Create(CultureInfo.InvariantCulture,
+        $"{(Phase == CirclePhase.None ? (CirclingNow ? "Circling on its own" : "Not circling") : $"Circle order: {Phase}")}, {Radius:0.#} m wide, {Height:0.#} m up");
+}
 
 /// <summary>kiln.creatures' circle rows (since 1.0), appended at offset 592.</summary>
 internal static unsafe class CircleNative
