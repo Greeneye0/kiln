@@ -218,6 +218,27 @@
           "pattern": "48 8D 55 {speed/impact.entity:d8} E8 {world/CurrentEntityId:rel32} 49 8B 0C 24 48 8D 55 ?? E8 ?? ?? ?? ?? F6 86 {speed/impact.flags:d32} 01 0F 84 ?? ?? ?? ?? F6 86 {speed/impact.done:d32} 01 0F 85 ?? ?? ?? ?? 48 8D 9E {speed/impact.stream:d32} 48 83 3B 00"
         }
       ]
+    },
+    "speed/FollowUpTime": {
+      "comment": "actor_basics SetActionOportunity store (docs/re/action-speed.md): rax = followUpTime (keen::Time, ns), rbx = FollowUp* (ActionSequenceTriggerContext at +0: triggerType +0x18, usedItem.itemId +0x38; localExecutionTime +0x188). Runs in server and prediction worlds.",
+      "find": [
+        {
+          "pattern": "0F B7 06 66 89 43 18 E8 ?? ?? ?? ?? 89 03 89 83 70 01 00 00 48 8B 85 ?? ?? ?? ?? 89 BB 90 01 00 00 48 8B 00 48 89 83 {speed/fu.exec_time:d32}",
+          "offset": 36
+        }
+      ]
+    },
+    "@speed/FollowUpTime.frame": {
+      "comment": "actor_basics right after the SetActionOportunity store: [rbp + fu.actor] (disp8, 0xA8 = -0x58) holds Actor* and [rbp + fu.ctx] (disp32, 0x340) holds ProgramContext* for world/CurrentEntityId.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "speed/FollowUpTime",
+            "size": 144
+          },
+          "pattern": "48 8B 5D {speed/fu.actor:d8} 48 8D 8D ?? ?? ?? ?? 0F B7 D7 E8 ?? ?? ?? ?? 41 BE FF FF 00 00 48 8B B5 {speed/fu.ctx:d32}"
+        }
+      ]
     }
   },
   "constants": {
@@ -286,7 +307,12 @@
     },
     "speed/impact.stream": {
       "value": 192
-    }
+    },
+    "speed/fu.exec_time": {
+      "value": 392
+    },
+    "speed/fu.actor": {},
+    "speed/fu.ctx": {}
   },
   "features": {
     "combat.action_speed": {
@@ -363,6 +389,19 @@
         "speed/impact.entity",
         "speed/impact.flags",
         "speed/impact.stream"
+      ]
+    },
+    "combat.combo_handover": {
+      "comment": "kiln.combat.speed: per-player combo hand-over factor on keen::actor::SetActionOportunity followUpTime (FollowUp.localExecutionTime at +0x188) in actor_basics (server and prediction worlds)",
+      "symbols": [
+        "speed/FollowUpTime",
+        "@speed/FollowUpTime.frame",
+        "world/CurrentEntityId"
+      ],
+      "constants": [
+        "speed/fu.exec_time",
+        "speed/fu.actor",
+        "speed/fu.ctx"
       ]
     }
   }

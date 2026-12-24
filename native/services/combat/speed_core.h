@@ -39,6 +39,8 @@ enum Program : uint8_t {
     kProgNone = 0, kProgSim = 1, kProgGraph = 2, kProgRanged = 3,
     // the melee sampler's programs (server world only; sampler_bind.h)
     kProgSlots = 4, kProgCollider = 5, kProgImpact = 6,
+    // actor_basics: SetActionOportunity store (server and prediction worlds; since Kiln 1.0)
+    kProgBasics = 7,
 };
 struct Mark {
     uint8_t scope = kScopeNone;
@@ -146,6 +148,26 @@ inline int64_t divide_duration(int64_t ns, float rate) {
 
 // The graph evaluator's prepared delta (seconds) at `rate`. Zero, negative, NaN and deltas over kDeltaLimitS are the game's.
 inline float scale_delta(float s, float rate) { return rate == 1.0f || !(s > 0.0f) || !(s <= kDeltaLimitS) ? s : s * rate; }
+
+// Combo hand-over time (keen::actor::SetActionOportunity followUpTime -> FollowUp.localExecutionTime, ns) at `factor`.
+// No balance floor or cap: 0.0 hands over immediately once SetActionOportunity runs, 1.0 is untouched, >1 delays.
+// Non-positive and sentinel values (>= kTimeLimit) keep the game's value; results saturate below kTimeLimit.
+inline int64_t scale_follow_up_time(int64_t ns, float factor) {
+    if (factor == 1.0f || ns <= 0 || ns >= kTimeLimit || !std::isfinite(factor)) return ns;
+    if (factor <= 0.0f) return 0;
+    const double v = std::round(static_cast<double>(ns) * static_cast<double>(factor));
+    if (!std::isfinite(v) || v >= static_cast<double>(kTimeLimit)) return kTimeLimit - 1;
+    return v <= 0.0 ? 0 : static_cast<int64_t>(v);
+}
+
+// Single trigger bucket (0..3) for a SetActionOportunity follow-up trigger (since Kiln 1.0).
+inline uint8_t combo_trigger_bit(uint16_t trigger, const Routes& r) {
+    const int t = trigger;
+    if (t == r.primary || t == r.primary_tap || t == r.primary_hold) return 0;  // Primary
+    if (t == r.heavy) return 1;                                                  // Heavy
+    if (t == r.special_ability) return 2;                                        // Special
+    return 3;                                                                    // Other
+}
 
 inline uint32_t bits(float f) {
     uint32_t u;
@@ -883,6 +905,9 @@ struct Layout {
     int64_t client_actor = 0;   // the same in client_update_animation_graph_2
     int64_t bow_params = -1;    // rbp-relative WeaponParameters at the bow site (bows, staffs and wands)
     int64_t bow_type = 0, bow_charge = 8, bow_fire = 0x10;  // WeaponParameters fields
+    int64_t fu_actor = 0;       // rbp-relative Actor* slot in actor_basics (signed disp8, -0x58)
+    int64_t fu_ctx = 0;         // rbp-relative ProgramContext* slot in actor_basics (+0x340)
+    bool fu_ready = false;      // speed/FollowUpTime and its frame slots resolved
     Routes routes;              // the trigger and weapon type numbers the routes compare (since 0.2.0-dev.32.16)
 };
 
@@ -1121,6 +1146,172 @@ inline void bow_timing(KilnRegisters& r, const Layout& L, const Env& env, Counte
     std::memcpy(p + L.bow_charge, &charge, 8);
     std::memcpy(p + L.bow_fire, &fire, 8);
     (kind == KILN_ACTION_BOW ? c.bow : c.cast).fetch_add(1, std::memory_order_relaxed);
+}
+
+// ---- combo hand-over table (since Kiln 1.0): seqlock-protected sorted key -> float bits, lock-free reads on hooks ----
+// Each expanded entry maps one (rule_kind, trig_bit 0..3, entity 0..1023, weapon_class 0..32, item) to its effective
+// factor (>= 0.0, finite; no balance floor or cap). Per-player entries at 1.0 are kept while a table is active so they
+// override a non-1.0 default for that player. When every entry is 1.0 (or count == 0), the table clears to empty.
+class ComboHandoverTable {
+public:
+    static constexpr uint32_t kMax = KILN_COMBO_HANDOVER_RULES_MAX;
+
+    static uint64_t make_key(uint8_t kind, uint8_t trig, uint32_t entity, uint8_t klass, uint32_t item) {
+        return (static_cast<uint64_t>(kind & 3u) << 60) | (static_cast<uint64_t>(trig & 3u) << 56) |
+               (static_cast<uint64_t>(entity & 0x3FFu) << 40) | (static_cast<uint64_t>(klass & 0x3Fu) << 32) |
+               static_cast<uint64_t>(item);
+    }
+
+    bool replace(const KilnComboHandoverRule* rules, uint32_t count, bool* any) {
+        if ((count && !rules) || count > kMax) return false;
+        std::vector<Entry> expanded;
+        expanded.reserve(count);
+        bool any_non_one = false;
+        for (uint32_t i = 0; i < count; ++i) {
+            const auto& r = rules[i];
+            if (!std::isfinite(r.factor) || r.factor < 0.0f) return false;
+            if (!r.trigger_mask || (r.trigger_mask & ~KILN_COMBO_TRIGGER_ALL) || r.reserved != 0) return false;
+            switch (r.rule_kind) {
+            case KILN_COMBO_RULE_PLAYER:
+                if ((r.entity != 0 && !is_player(r.entity)) || r.weapon_class != 0 || r.item != 0) return false;
+                break;
+            case KILN_COMBO_RULE_CLASS:
+                if ((r.entity != 0 && !is_player(r.entity)) || r.weapon_class < 1 || r.weapon_class > KILN_ACTION_CLASSES || r.item != 0)
+                    return false;
+                break;
+            case KILN_COMBO_RULE_ITEM:
+                if (r.entity != 0 || r.weapon_class != 0 || r.item == 0) return false;
+                break;
+            default: return false;
+            }
+            for (uint8_t t = 0; t < 4; ++t) {
+                if (!(r.trigger_mask & (1u << t))) continue;
+                if (expanded.size() >= kMax) return false;
+                const uint64_t key = make_key(r.rule_kind, t, r.entity, r.weapon_class, r.item);
+                expanded.push_back(Entry{key, r.factor});
+                if (r.factor != 1.0f) any_non_one = true;
+            }
+        }
+        std::sort(expanded.begin(), expanded.end(), [](const Entry& a, const Entry& b) { return a.key < b.key; });
+        for (size_t i = 1; i < expanded.size(); ++i)
+            if (expanded[i].key == expanded[i - 1].key) return false;  // duplicate (kind, entity, class, item, trigger)
+        if (!any_non_one) expanded.clear();
+
+        std::lock_guard lock(mu_);
+        const uint32_t n = static_cast<uint32_t>(expanded.size());
+        const uint32_t s = seq_.load(std::memory_order_relaxed);
+        seq_.store(s + 1, std::memory_order_release);
+        for (uint32_t i = 0; i < n; ++i) {
+            keys_[i].store(expanded[i].key, std::memory_order_release);
+            vals_[i].store(bits(expanded[i].factor), std::memory_order_release);
+        }
+        n_.store(n, std::memory_order_release);
+        scaling_.store(any_non_one, std::memory_order_release);
+        seq_.store(s + 2, std::memory_order_release);
+        if (any) *any = any_non_one;
+        return true;
+    }
+
+    bool scaling() const { return scaling_.load(std::memory_order_acquire); }
+    uint32_t size() const { return n_.load(std::memory_order_acquire); }
+
+    // Effective factor for a player's follow-up opportunity: player-or-default x class-or-default x item. Any thread.
+    float factor(uint32_t entity, uint8_t klass, uint32_t item, uint8_t trig) const {
+        if (!is_player(entity) || trig >= 4 || !scaling_.load(std::memory_order_acquire)) return 1.0f;
+        for (uint32_t tries = 0;; ++tries) {
+            if (tries > 64) std::this_thread::yield();
+            const uint32_t s1 = seq_.load(std::memory_order_acquire);
+            if (s1 & 1u) continue;
+            const uint32_t n = std::min(n_.load(std::memory_order_acquire), kMax);
+            float fp = 1.0f, fc = 1.0f, fi = 1.0f;
+            if (!lookup(n, make_key(KILN_COMBO_RULE_PLAYER, trig, entity, 0, 0), &fp))
+                lookup(n, make_key(KILN_COMBO_RULE_PLAYER, trig, 0, 0, 0), &fp);
+            if (klass >= 1 && klass <= KILN_ACTION_CLASSES) {
+                if (!lookup(n, make_key(KILN_COMBO_RULE_CLASS, trig, entity, klass, 0), &fc))
+                    lookup(n, make_key(KILN_COMBO_RULE_CLASS, trig, 0, klass, 0), &fc);
+            }
+            if (item != 0) lookup(n, make_key(KILN_COMBO_RULE_ITEM, trig, 0, 0, item), &fi);
+            if (seq_.load(std::memory_order_relaxed) != s1) continue;
+            if (fp == 1.0f && fc == 1.0f && fi == 1.0f) return 1.0f;
+            const double prod = static_cast<double>(fp) * static_cast<double>(fc) * static_cast<double>(fi);
+            if (prod <= 0.0) return 0.0f;
+            if (!std::isfinite(prod) || prod >= static_cast<double>(std::numeric_limits<float>::max()))
+                return std::numeric_limits<float>::max();
+            return static_cast<float>(prod);
+        }
+    }
+
+private:
+    struct Entry {
+        uint64_t key;
+        float factor;
+    };
+    bool lookup(uint32_t n, uint64_t key, float* out) const {
+        uint32_t lo = 0, hi = n;
+        while (lo < hi) {
+            const uint32_t mid = lo + (hi - lo) / 2;
+            const uint64_t k = keys_[mid].load(std::memory_order_acquire);
+            if (k == key) {
+                *out = from_bits(vals_[mid].load(std::memory_order_acquire));
+                return true;
+            }
+            if (k < key) lo = mid + 1;
+            else hi = mid;
+        }
+        return false;
+    }
+    std::mutex mu_;
+    std::atomic<uint32_t> seq_{0}, n_{0};
+    std::atomic<bool> scaling_{false};
+    std::atomic<uint64_t> keys_[kMax] = {};
+    std::atomic<uint32_t> vals_[kMax] = {};
+};
+
+struct ComboEnv {
+    const ComboHandoverTable* table = nullptr;
+    const ItemKinds* items = nullptr;
+    uint32_t (*entity_of)(uintptr_t accessor) = nullptr;
+    uint32_t local_player = 0;
+    Mark mark{};
+};
+
+struct ComboCounters {
+    std::atomic<uint64_t> scaled{0}, unmarked{0};
+};
+
+// actor_basics SetActionOportunity store (speed/FollowUpTime, since Kiln 1.0):
+// rax = followUpTime (keen::Time, ns), rbx = FollowUp* (+seq_trigger u16, +seq_item u32),
+// [rbp + L.fu_actor] = Actor*, [rbp + L.fu_ctx] = ProgramContext*.
+inline void follow_up_time(KilnRegisters& r, const Layout& L, const ComboEnv& env, ComboCounters& c) {
+    if (!env.table || !env.table->scaling()) return;
+    if (env.mark.program != kProgBasics || (env.mark.scope != kAuthority && env.mark.scope != kPrediction)) {
+        c.unmarked.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    if (!L.fu_ready || !r.rbp || !r.rbx || L.seq_trigger < 0 || L.seq_item < 0) return;
+    uintptr_t ctx = 0;
+    std::memcpy(&ctx, reinterpret_cast<const uint8_t*>(r.rbp) + L.fu_ctx, sizeof ctx);
+    const uint32_t entity = env.entity_of ? env.entity_of(ctx) : 0;
+    if (!run_allows(env.mark.scope, entity, env.local_player)) return;
+    const auto* fu = reinterpret_cast<const uint8_t*>(r.rbx);
+    uint16_t trigger = 0;
+    uint32_t item = 0;
+    std::memcpy(&trigger, fu + L.seq_trigger, 2);
+    std::memcpy(&item, fu + L.seq_item, 4);
+    if (!item) {
+        uintptr_t actor = 0;
+        std::memcpy(&actor, reinterpret_cast<const uint8_t*>(r.rbp) + L.fu_actor, sizeof actor);
+        if (actor) std::memcpy(&item, reinterpret_cast<const uint8_t*>(actor) + L.seq_item, 4);
+    }
+    const uint8_t trig = combo_trigger_bit(trigger, L.routes);
+    const uint8_t klass = env.items ? env.items->klass(item) : 0;
+    const float factor = env.table->factor(entity, klass, item, trig);
+    if (factor == 1.0f) return;
+    const int64_t before = static_cast<int64_t>(r.rax);
+    const int64_t after = scale_follow_up_time(before, factor);
+    if (after == before) return;
+    r.rax = static_cast<uint64_t>(after);
+    c.scaled.fetch_add(1, std::memory_order_relaxed);
 }
 
 }  // namespace kc::speed

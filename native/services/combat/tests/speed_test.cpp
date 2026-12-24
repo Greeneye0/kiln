@@ -1500,6 +1500,141 @@ static void combo_read() {
     }
 }
 
+static void combo_handover() {
+    // arithmetic: no artificial floor or cap; 0.0 -> 0 immediately; sentinels & non-positive untouched
+    CHECK(scale_follow_up_time(500'000'000, 1.0f) == 500'000'000);
+    CHECK(scale_follow_up_time(500'000'000, 0.5f) == 250'000'000);
+    CHECK(scale_follow_up_time(500'000'000, 0.0f) == 0);
+    CHECK(scale_follow_up_time(500'000'000, 0.01f) == 5'000'000);
+    CHECK(scale_follow_up_time(500'000'000, 2.5f) == 1'250'000'000);
+    CHECK(scale_follow_up_time(500'000'000, 1e12f) == kTimeLimit - 1);
+    CHECK(scale_follow_up_time(0, 0.5f) == 0);
+    CHECK(scale_follow_up_time(-10, 0.5f) == -10);
+    CHECK(scale_follow_up_time(INT64_MAX, 0.5f) == INT64_MAX);
+
+    // trigger bucketing
+    CHECK(combo_trigger_bit(kPrimary, kRoutes) == 0);
+    CHECK(combo_trigger_bit(kPrimaryTap, kRoutes) == 0);
+    CHECK(combo_trigger_bit(kPrimaryHold, kRoutes) == 0);
+    CHECK(combo_trigger_bit(kHeavy, kRoutes) == 1);
+    CHECK(combo_trigger_bit(kSpecialAbility, kRoutes) == 2);
+    CHECK(combo_trigger_bit(8 /* Block */, kRoutes) == 3);
+
+    // table: validation, multiplication across layers, per-player 1.0 overriding non-1.0 default
+    ComboHandoverTable t;
+    bool any = true;
+    CHECK(t.replace(nullptr, 0, &any) && !any && !t.scaling() && t.size() == 0);
+
+    const KilnComboHandoverRule rules[] = {
+        {0, 0, KILN_COMBO_RULE_PLAYER, 0, KILN_COMBO_TRIGGER_PRIMARY | KILN_COMBO_TRIGGER_HEAVY, 0, 0.5f},
+        {7, 0, KILN_COMBO_RULE_PLAYER, 0, KILN_COMBO_TRIGGER_PRIMARY, 0, 1.0f},  // overrides default 0.5 back to 1.0!
+        {0, 0, KILN_COMBO_RULE_CLASS, 3, KILN_COMBO_TRIGGER_PRIMARY, 0, 0.8f},
+        {9, 0, KILN_COMBO_RULE_CLASS, 3, KILN_COMBO_TRIGGER_PRIMARY, 0, 0.0f},  // 0.0 immediate hand-over
+        {0, 0x1234u, KILN_COMBO_RULE_ITEM, 0, KILN_COMBO_TRIGGER_PRIMARY, 0, 0.5f},
+    };
+    CHECK(t.replace(rules, 5, &any) && any && t.scaling());
+    // player 5: default 0.5 for Primary & Heavy, 1.0 for Special/Other
+    CHECK(std::abs(t.factor(5, 0, 0, 0) - 0.5f) < 1e-6f);
+    CHECK(std::abs(t.factor(5, 0, 0, 1) - 0.5f) < 1e-6f);
+    CHECK(t.factor(5, 0, 0, 2) == 1.0f && t.factor(5, 0, 0, 3) == 1.0f);
+    // player 5 with class 3 + item 0x1234 on Primary: 0.5 * 0.8 * 0.5 = 0.2
+    CHECK(std::abs(t.factor(5, 3, 0x1234u, 0) - 0.2f) < 1e-6f);
+    // player 7: own Primary = 1.0 overrides default 0.5; Heavy still gets default 0.5; class 3 multiplies
+    CHECK(t.factor(7, 0, 0, 0) == 1.0f);
+    CHECK(std::abs(t.factor(7, 0, 0, 1) - 0.5f) < 1e-6f);
+    CHECK(std::abs(t.factor(7, 3, 0, 0) - 0.8f) < 1e-6f);
+    // player 9 with class 3: 0.5 * 0.0 = 0.0
+    CHECK(t.factor(9, 3, 0x1234u, 0) == 0.0f);
+    // non-player always 1.0
+    CHECK(t.factor(0, 3, 0x1234u, 0) == 1.0f && t.factor(1024, 3, 0x1234u, 0) == 1.0f);
+
+    // refusals leave table untouched
+    const KilnComboHandoverRule bad_neg = {0, 0, KILN_COMBO_RULE_PLAYER, 0, KILN_COMBO_TRIGGER_PRIMARY, 0, -0.1f};
+    const KilnComboHandoverRule bad_nan = {0, 0, KILN_COMBO_RULE_PLAYER, 0, KILN_COMBO_TRIGGER_PRIMARY, 0, std::numeric_limits<float>::quiet_NaN()};
+    const KilnComboHandoverRule bad_inf = {0, 0, KILN_COMBO_RULE_PLAYER, 0, KILN_COMBO_TRIGGER_PRIMARY, 0, std::numeric_limits<float>::infinity()};
+    const KilnComboHandoverRule bad_ent = {1024, 0, KILN_COMBO_RULE_PLAYER, 0, KILN_COMBO_TRIGGER_PRIMARY, 0, 0.5f};
+    const KilnComboHandoverRule bad_cls = {0, 0, KILN_COMBO_RULE_CLASS, 0, KILN_COMBO_TRIGGER_PRIMARY, 0, 0.5f};
+    const KilnComboHandoverRule bad_itm = {0, 0, KILN_COMBO_RULE_ITEM, 0, KILN_COMBO_TRIGGER_PRIMARY, 0, 0.5f};
+    const KilnComboHandoverRule bad_trg = {0, 0, KILN_COMBO_RULE_PLAYER, 0, 0x10, 0, 0.5f};
+    const KilnComboHandoverRule dup[2] = {
+        {5, 0, KILN_COMBO_RULE_PLAYER, 0, KILN_COMBO_TRIGGER_PRIMARY | KILN_COMBO_TRIGGER_HEAVY, 0, 0.5f},
+        {5, 0, KILN_COMBO_RULE_PLAYER, 0, KILN_COMBO_TRIGGER_HEAVY, 0, 0.7f},
+    };
+    CHECK(!t.replace(&bad_neg, 1, &any) && !t.replace(&bad_nan, 1, &any) && !t.replace(&bad_inf, 1, &any));
+    CHECK(!t.replace(&bad_ent, 1, &any) && !t.replace(&bad_cls, 1, &any) && !t.replace(&bad_itm, 1, &any) && !t.replace(&bad_trg, 1, &any));
+    CHECK(!t.replace(dup, 2, &any));
+    CHECK(std::abs(t.factor(5, 0, 0, 0) - 0.5f) < 1e-6f);
+
+    // hook body over fake actor_basics frame + FollowUp + Actor
+    ItemKinds items;
+    const KilnActionItemKind ik[] = {{0x1234u, KILN_ACTION_MELEE, 3, {}}};
+    CHECK(items.set(ik, 1));
+    Layout L{};
+    L.seq_trigger = 0x18;
+    L.seq_item = 0x38;
+    L.fu_actor = -0x58;
+    L.fu_ctx = 0x340;
+    L.fu_ready = true;
+    L.routes = kRoutes;
+
+    alignas(16) uint8_t frame[0x400] = {};
+    alignas(16) uint8_t fu[0x200] = {};
+    alignas(16) uint8_t actor[0x200] = {};
+    uintptr_t fake_ctx = 5;  // entity_of returns ctx directly
+    const uintptr_t rbp = reinterpret_cast<uintptr_t>(frame + 0x80);
+    const uintptr_t actor_ptr = reinterpret_cast<uintptr_t>(actor);
+    std::memcpy(frame + 0x80 - 0x58, &actor_ptr, sizeof actor_ptr);
+    std::memcpy(frame + 0x80 + 0x340, &fake_ctx, sizeof fake_ctx);
+    const uint16_t prim = kPrimary;
+    const uint32_t sword = 0x1234u;
+    std::memcpy(fu + 0x18, &prim, 2);
+    std::memcpy(fu + 0x38, &sword, 4);
+
+    ComboCounters c;
+    ComboEnv env{};
+    env.table = &t;
+    env.items = &items;
+    env.entity_of = [](uintptr_t acc) -> uint32_t { return static_cast<uint32_t>(acc); };
+    env.local_player = 5;
+    env.mark = Mark{kAuthority, kProgBasics, 1};
+
+    KilnRegisters r{};
+    r.rbp = rbp;
+    r.rbx = reinterpret_cast<uintptr_t>(fu);
+    r.rax = 500'000'000;
+    follow_up_time(r, L, env, c);
+    // 0.5f * 0.8f * 0.5f = 0.2f (within 1-2 ns float rounding on 500 ms)
+    CHECK(std::abs(static_cast<int64_t>(r.rax) - 100'000'000) <= 2 && c.scaled.load() == 1 && c.unmarked.load() == 0);
+
+    // fallback to Actor's usedItem when FollowUp's usedItem is 0
+    const uint32_t zero = 0;
+    std::memcpy(fu + 0x38, &zero, 4);
+    std::memcpy(actor + 0x38, &sword, 4);
+    r.rax = 500'000'000;
+    follow_up_time(r, L, env, c);
+    CHECK(std::abs(static_cast<int64_t>(r.rax) - 100'000'000) <= 2 && c.scaled.load() == 2);
+
+    // prediction scales local player only
+    env.mark = Mark{kPrediction, kProgBasics, 1};
+    r.rax = 500'000'000;
+    follow_up_time(r, L, env, c);
+    CHECK(std::abs(static_cast<int64_t>(r.rax) - 100'000'000) <= 2 && c.scaled.load() == 3);
+    env.local_player = 7;  // entity 5 is not local player in prediction
+    r.rax = 500'000'000;
+    follow_up_time(r, L, env, c);
+    CHECK(static_cast<int64_t>(r.rax) == 500'000'000 && c.scaled.load() == 3);
+
+    // unmarked run left alone and counted
+    env.mark = Mark{};
+    r.rax = 500'000'000;
+    follow_up_time(r, L, env, c);
+    CHECK(static_cast<int64_t>(r.rax) == 500'000'000 && c.unmarked.load() == 1);
+
+    // all 1.0 clears scaling
+    const KilnComboHandoverRule ones = {0, 0, KILN_COMBO_RULE_PLAYER, 0, KILN_COMBO_TRIGGER_PRIMARY, 0, 1.0f};
+    CHECK(t.replace(&ones, 1, &any) && !any && !t.scaling() && t.size() == 0);
+}
+
 int main() {
     rate_table();
     rate_table_cast();
@@ -1520,6 +1655,7 @@ int main() {
     item_factors();
     class_parser();
     combo_read();
+    combo_handover();
     if (g_fail) {
         std::printf("speed: %d check(s) failed\n", g_fail);
         return 1;

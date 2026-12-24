@@ -92,6 +92,7 @@ enum {
     KILN_SPEED_CLASSES = 1u << 8,      /* the game's weapon classes were read (or the server's arrived; since 0.2.0-dev.32.9) */
     KILN_SPEED_CAST = 1u << 9,         /* staffs and wands: the bow parameter site resolved (combat.bow_timing) and the build's
                                           reflection names WeaponType Staff and Wand (since 0.2.0-dev.32.37) */
+    KILN_SPEED_COMBO_HANDOVER = 1u << 10, /* combo hand-over timing site resolved (sigdb combat.combo_handover; since Kiln 1.0) */
 };
 
 /* Weapon class ids: 1 + the game's keen::WeaponCategoryType value, 1..KILN_ACTION_CLASSES; 0 = no class. */
@@ -247,6 +248,53 @@ typedef struct KilnCreatureSpeedStatus {
     char detail[256];             /* why a part is off, in words, NUL-terminated; "" when everything works */
 } KilnCreatureSpeedStatus;
 
+/* ---- combo hand-over timing per player (since Kiln 1.0; members appended to KilnActionSpeedApi, version stays 1) ----
+ * Scales the followUpTime stored into FollowUp.localExecutionTime (+0x188) by keen::actor::SetActionOportunity inside
+ * actor_basics (server and prediction worlds), without scaling the running action sequence clock or animation graph.
+ * Managed face: Kiln.ComboHandover (Kiln.Combat); docs/kiln/services/combat.md, "Combo hand-over".
+ * Factors multiply across layers (player-or-default x weapon-class-or-default x item) with no balance floor or cap:
+ * any finite factor >= 0.0 is accepted (0.0 hands over immediately once SetActionOportunity executes; 1.0 = game timing).
+ */
+enum {
+    KILN_COMBO_TRIGGER_PRIMARY = 1u << 0, /* Primary, Primary_Tap, Primary_Hold */
+    KILN_COMBO_TRIGGER_HEAVY   = 1u << 1, /* Heavy */
+    KILN_COMBO_TRIGGER_SPECIAL = 1u << 2, /* SpecialAbility */
+    KILN_COMBO_TRIGGER_OTHER   = 1u << 3, /* any other ActionSequenceTrigger */
+    KILN_COMBO_TRIGGER_ALL     = 0x0Fu,
+};
+
+enum {
+    KILN_COMBO_RULE_PLAYER = 0, /* entity 0 = default for all players, else 1..1023; weapon_class = 0, item = 0 */
+    KILN_COMBO_RULE_CLASS  = 1, /* entity 0 = class default, else 1..1023; weapon_class = 1..KILN_ACTION_CLASSES, item = 0 */
+    KILN_COMBO_RULE_ITEM   = 2, /* entity = 0, weapon_class = 0, item != 0 */
+};
+
+#define KILN_COMBO_HANDOVER_RULES_MAX 8192u
+
+typedef struct KilnComboHandoverRule {
+    KilnEntity entity;    /* 0 (default / item rule) or player 1..1023 */
+    uint32_t item;        /* ItemId for KILN_COMBO_RULE_ITEM, else 0 */
+    uint8_t rule_kind;    /* KILN_COMBO_RULE_* */
+    uint8_t weapon_class; /* 1..KILN_ACTION_CLASSES for KILN_COMBO_RULE_CLASS, else 0 */
+    uint8_t trigger_mask; /* non-empty subset of KILN_COMBO_TRIGGER_ALL */
+    uint8_t reserved;     /* 0 */
+    float factor;         /* finite and >= 0.0; 1.0 = game timing; 0.0 = immediate on opportunity */
+} KilnComboHandoverRule;
+
+typedef struct KilnComboHandoverStatus {
+    uint32_t size;     /* set by the caller: sizeof(KilnComboHandoverStatus) */
+    uint32_t parts;    /* KILN_SPEED_COMBO_HANDOVER | KILN_SPEED_WRAPS | KILN_SPEED_PREDICTION | KILN_SPEED_ITEMS | KILN_SPEED_CLASSES */
+    uint8_t active;    /* 1: follow-up hook and actor_basics wraps were installed */
+    uint8_t scaling;   /* 1: at least one rule with factor != 1 is active */
+    uint8_t reserved[2];
+    uint32_t wraps;    /* bit k: actor_basics wrap of world kind k (KILN_WORLD_SERVER / _PREDICTION) is active */
+    uint32_t rules;    /* expanded active rules in the table */
+    uint32_t reserved2;
+    uint64_t scaled;   /* SetActionOportunity stores multiplied (authority + prediction) */
+    uint64_t unmarked; /* hook hits outside an actor_basics wrap (left alone) */
+    char detail[256];  /* why a part is off, in words, NUL-terminated; "" when everything works */
+} KilnComboHandoverStatus;
+
 typedef struct KilnActionSpeedApi {
     KilnServiceHeader header; /* { sizeof(KilnActionSpeedApi), KILN_ACTION_SPEED_VERSION } */
     /* Replaces the whole table: defaults (KILN_ACTION_KINDS rates for every player) and `count` per-player sets
@@ -329,6 +377,16 @@ typedef struct KilnActionSpeedApi {
      * KILN_ERR_UNAVAILABLE because delayed instances cannot prove a matching live attack. */
     KilnResult(KILN_CALL* set_remote_creature_instances)(const KilnCreatureInstance* rows, uint32_t count);
     KilnResult(KILN_CALL* creature_status)(KilnCreatureSpeedStatus* out);
+
+    /* ---- combo hand-over timing: appended since Kiln 1.0 (version stays 1). Check header.size ---- */
+
+    /* Replaces the combo hand-over table: `count` rules (count <= KILN_COMBO_HANDOVER_RULES_MAX). Finite factors >= 0.0
+     * with no balance floor or cap; NaN, infinity, negative factor, bad kind/entity/class/item/trigger or duplicate
+     * (kind, entity, class, item, trigger bit) returns KILN_ERR_INVALID_ARGUMENT without changing the table.
+     * The first table with any factor != 1 installs the speed/FollowUpTime link and actor_basics wraps lazily.
+     * Same threads as set_rates. */
+    KilnResult(KILN_CALL* set_combo_handover)(const KilnComboHandoverRule* rules, uint32_t count);
+    KilnResult(KILN_CALL* combo_handover_status)(KilnComboHandoverStatus* out);
 } KilnActionSpeedApi;
 
 /* set_class_rates' row limit: a default and 64 players for each of the 32 classes. */
@@ -344,6 +402,13 @@ static_assert(sizeof(KilnCreatureSpeedStatus) == 344 && offsetof(KilnCreatureSpe
               "KilnCreatureSpeedStatus layout (managed mirror: Kiln.Combat/CreatureAttackSpeedNative.cs)");
 static_assert(offsetof(KilnActionSpeedApi, set_creature_rates) == sizeof(KilnServiceHeader) + 11 * sizeof(void*),
               "kiln.combat.speed members are appended (managed mirror: Kiln.Combat/CreatureAttackSpeedNative.cs)");
+static_assert(sizeof(KilnComboHandoverRule) == 16 && offsetof(KilnComboHandoverRule, factor) == 12,
+              "KilnComboHandoverRule layout (managed mirror: Kiln.Combat/ComboHandoverNative.cs)");
+static_assert(sizeof(KilnComboHandoverStatus) == 296 && offsetof(KilnComboHandoverStatus, scaled) == 24 &&
+                  offsetof(KilnComboHandoverStatus, detail) == 40,
+              "KilnComboHandoverStatus layout (managed mirror: Kiln.Combat/ComboHandoverNative.cs)");
+static_assert(offsetof(KilnActionSpeedApi, set_combo_handover) == sizeof(KilnServiceHeader) + 16 * sizeof(void*),
+              "combo hand-over members are appended (managed mirror: Kiln.Combat/ComboHandoverNative.cs)");
 #endif
 
 #ifdef __cplusplus
