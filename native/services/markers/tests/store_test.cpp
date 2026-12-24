@@ -314,41 +314,27 @@ void pending_limits() {
     kmk_test::begin();
     H h;
     for (int i = 0; i < 6; ++i) CHECK_EQ(h.bind(20 + i, "pub" + std::to_string(i)), KILN_OK);
-    for (int k = 0; k < 64; ++k) {
+    // No Kiln-side pending cap per publisher (was 64): 70 changes wait cleanly and drain on post.
+    for (int k = 0; k < 70; ++k) {
         Spec s("p" + std::to_string(k));
         CHECK_EQ(h.set(20, s).status, KILN_MARKER_ACCEPTED);
     }
-    Spec next("p64");
-    KilnMarkerResult r = h.set(20, next);
-    CHECK_EQ(r.status, KILN_MARKER_FULL);
-    CHECK(std::strstr(r.reason, "next client step") != nullptr);
-    CHECK_EQ(h.remove(20, "p0").status, KILN_MARKER_FULL);  // a removal waits for a slot too
-    CHECK_EQ(h.clear(20).status, KILN_MARKER_FULL);
+    CHECK_EQ(h.store.pending(kRoleClient), 70u);
+    CHECK_EQ(h.remove(20, "p0").status, KILN_MARKER_ACCEPTED);
+    CHECK_EQ(h.clear(20).status, KILN_MARKER_ACCEPTED);
+    CHECK_EQ(h.store.pending(kRoleClient), 72u);
     h.post();
     CHECK_EQ(h.store.pending(kRoleClient), 0u);
-    CHECK_EQ(h.set(20, next).status, KILN_MARKER_ACCEPTED);  // slots back after the dispatch
-    h.post();
-    // 256 for all publishers together
-    int ok = 0;
+    // Nor per role across publishers (was 256): 5 x 60 = 300 pending changes accepted and drained.
     for (int i = 0; i < 5; ++i)
         for (int k = 0; k < 60; ++k) {
             Spec s("q" + std::to_string(k));
-            ok += h.set(21 + (i % 4), s).status == KILN_MARKER_ACCEPTED && i < 4;
+            CHECK_EQ(h.set(21 + i, s).status, KILN_MARKER_ACCEPTED);
         }
-    CHECK_EQ(h.store.pending(kRoleClient), 240u);  // 4 x 60; the fifth round was updates of the same keys: identical
-    for (int k = 0; k < 16; ++k) {
-        Spec s("r" + std::to_string(k));
-        CHECK_EQ(h.set(25, s).status, KILN_MARKER_ACCEPTED);
-    }
-    CHECK_EQ(h.store.pending(kRoleClient), 256u);
-    Spec more("r16");
-    r = h.set(25, more);  // pub5 has 16 waiting, under its own 64: the process's 256 refuse it
-    CHECK_EQ(r.status, KILN_MARKER_FULL);
-    CHECK(std::strstr(r.reason, "256 marker changes") != nullptr);
+    CHECK_EQ(h.store.pending(kRoleClient), 300u);
     h.post();
     CHECK_EQ(h.store.pending(kRoleClient), 0u);
-    (void)ok;
-    kmk_test::end("pending changes: 64 per publisher, 256 in all, freed by the dispatch");
+    kmk_test::end("pending changes: no 64/256 cap, all queued and freed by the dispatch");
 }
 
 // ---- world lifecycle ----------------------------------------------------------------------------------------------------
@@ -452,16 +438,15 @@ void publishers() {
     CHECK_EQ(h.set(3, s).status, KILN_MARKER_ACCEPTED);
     h.post();
     CHECK(h.seen.back().publisher_generation > gen);
-    // the ledger: 64 distinct namespaces in the process, a released one keeps its place
+    // the ledger grows past 64 distinct namespaces (no 64-mod cap); a released namespace can be bound again
     H l;
     int ok = 0;
-    for (int i = 0; i < 64; ++i) ok += l.bind(100 + i, "led" + std::to_string(i)) == KILN_OK;
-    CHECK_EQ(ok, 64);
-    CHECK_EQ(l.bind(300, "led64"), KILN_ERR_BUFFER_TOO_SMALL);
+    for (int i = 0; i < 70; ++i) ok += l.bind(100 + i, "led" + std::to_string(i)) == KILN_OK;
+    CHECK_EQ(ok, 70);
     CHECK_EQ(l.store.release(100), KILN_OK);
-    CHECK_EQ(l.bind(300, "led64"), KILN_ERR_BUFFER_TOO_SMALL);  // the released namespace still counts
-    CHECK_EQ(l.bind(300, "led0"), KILN_OK);                     // but it can be bound again
-    kmk_test::end("publishers: namespaces, live bindings, generations, the 64-namespace ledger");
+    CHECK_EQ(l.bind(300, "led70"), KILN_OK);
+    CHECK_EQ(l.bind(301, "led0"), KILN_OK);
+    kmk_test::end("publishers: namespaces, live bindings, generations, growing ledger");
 }
 
 // ---- the error rule -----------------------------------------------------------------------------------------------------

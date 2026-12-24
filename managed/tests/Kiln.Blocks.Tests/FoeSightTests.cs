@@ -167,14 +167,44 @@ public sealed unsafe class FoeSightTests : IDisposable
         Assert.Throws<ArgumentException>(() => FoeSight.Set(EntityId.None, 0.6));
         foreach (var factor in new[] { -0.1, double.NaN, double.NegativeInfinity, double.PositiveInfinity, 1e39 })
             Assert.Contains("0 or more", Assert.Throws<ArgumentOutOfRangeException>(() => FoeSight.Set(player, factor)).Message);
-        foreach (var seconds in new[] { -1, double.NaN, 86401 })
-            Assert.Contains("86400", Assert.Throws<ArgumentOutOfRangeException>(() => FoeSight.Set(player, 0.6, seconds)).Message);
+        foreach (var seconds in new[] { -1, double.NaN, double.PositiveInfinity, 1e13 })
+            Assert.Throws<ArgumentOutOfRangeException>(() => FoeSight.Set(player, 0.6, seconds));
         Assert.Empty(Calls);
         _answer = AiNative.NotFound;
         Assert.Throws<KeyNotFoundException>(() => FoeSight.Set(player, 0.6));
         ModContext.CurrentMod = null;
         Assert.Throws<InvalidOperationException>(() => FoeSight.Set(player, 0.6));
         Assert.Throws<InvalidOperationException>(() => FoeSight.Reset(player));
+    }
+
+    [Fact]
+    public void Seconds_above_one_day_warns_once_and_reaches_native()
+    {
+        Install();
+        var mod = Mod();
+        ModContext.CurrentMod = mod;
+        var player = new EntityId(12);
+        var logs = new List<string>();
+        var previous = Backend.Current;
+        Backend.Current = new CaptureBackend(logs);
+        try
+        {
+            FoeSight.Set(player, 0.5, 90000);
+            FoeSight.Set(player, 0.4, 172800);
+        }
+        finally { Backend.Current = previous; }
+        var owner = $"mod:{mod.Info.Id}:sight";
+        Assert.Equal([$"sight_set {owner} 12 0.5 90000", $"sight_set {owner} 12 0.4 172800"], Calls);
+        Assert.Single(logs, l => l.StartsWith("Warn:", StringComparison.Ordinal) && l.Contains("86400"));
+    }
+
+    private sealed class CaptureBackend(List<string> lines) : IKilnBackend
+    {
+        public string Version => "test";
+        public bool IsTickThread => true;
+        public bool HasFeature(string name) => false;
+        public void Log(ulong owner, LogLevel level, string text) => lines.Add($"{level}: {text}");
+        public nint Service(string name, uint minVersion) => 0;
     }
 
     [Fact]

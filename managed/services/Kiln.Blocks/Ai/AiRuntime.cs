@@ -266,6 +266,7 @@ internal static class AiRuntime
             Limits.Release(mod);
             LifetimeWarnings.Remove(mod);
         }
+        FoeSight.Retire(mod);
         AiNative.Forget(mod);
     }
 

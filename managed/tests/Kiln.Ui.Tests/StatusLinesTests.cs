@@ -172,6 +172,26 @@ public class StatusLinesTests : IDisposable
     }
 
     [Fact]
+    public void Long_id_above_64_chars_warns_once_and_works()
+    {
+        var mod = NewMod("sl-long");
+        var longId = new string('x', 80);
+        var logs = new List<string>();
+        var previous = Backend.Current;
+        Backend.Current = new CaptureBackend(logs);
+        try
+        {
+            As(mod, () => StatusLines.Set(longId, "first"));
+            As(mod, () => StatusLines.Set(longId, "second"));
+        }
+        finally { Backend.Current = previous; }
+        Assert.Equal(["second"], StatusLines.Lines("sl-long"));
+        Assert.Single(logs, l => l.StartsWith("Warn:", StringComparison.Ordinal) && l.Contains("64"));
+        Assert.True(As(mod, () => StatusLines.Remove(longId)));
+        Assert.Empty(StatusLines.Lines("sl-long"));
+    }
+
+    [Fact]
     public void All_and_Summary_list_the_mods_that_have_lines()
     {
         var a = NewMod("sl-b");

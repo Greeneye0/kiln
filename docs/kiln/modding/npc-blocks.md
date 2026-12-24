@@ -374,7 +374,8 @@ Behaviour = Behaviours.None with
 ```
 
 Then a candidate is seen only when `Queries.VoxelLineOfSight` ([services/queries.md](../services/queries.md)) says
-the line from the creature (`fromOffset`, 1.5 m up by default) to it (`toOffset`) is clear. Terrain and building voxels
+the line from the creature (`fromOffset`, 1.5 m up by default) to it (`toOffset`) is clear (offsets outside ±32 m warn,
+and voxel rays still stop at 256 m). Terrain and building voxels
 block it; props and other creatures do not. A candidate whose line could not be checked (the area is not loaded, the
 step's shared ray budget is used up, `queries.line_of_sight` is off) is **not seen**: a brain that asked for walls never
 gets wall vision back. `npc.PerceptionStats` counts what happened (`Visible`, `Occluded`, `NotLoaded`,
@@ -383,7 +384,7 @@ gets wall vision back. `npc.PerceptionStats` counts what happened (`Visible`, `O
 error (`behaviour.perception`) on a behaviour without a brain: the game's own AI sees as the game decides.
 
 ## AI
-`Sight`, `SightAngle`, `Aggro`, `Leash` (its home zone's radius), `Faction`, `Moves`, `Fights`, `PickTarget`, and `Tune` for any other field of the game's AI
+`Sight`, `SightAngle`, `Aggro`, `Leash` (its home zone's radius; `Sight`, `Aggro`, and `Leash` are tested up to 1000 m and warn above that), `Faction`, `Moves`, `Fights`, `PickTarget`, and `Tune` for any other field of the game's AI
 by path (`["combatSetup.preferedDistance"] = "3"`). `Flight` tunes how it flies ([Flying creatures](#flying-creatures)). Night sight, hearing, roaming, fleeing, feature switches and **who it fights** (`Relations`, `SenseFilter`, `Factions.Relate`): [npc-ai.md](npc-ai.md). It starts from a game creature's tuning (`Template`, the Vukah's by default), because hundreds of fields
 have no neutral value. A body of your own runs that creature's AI program; a friendly fighter is a creature with `Faction = Faction.PlayerAlly`.
 An `NpcBlock` villager keeps the game's own AI and refuses `ai` and `behaviour`. Give a villager

@@ -35,7 +35,9 @@ public static partial class Replication
 /// <summary>The process's replicated extensions (registration order) and their wire ids.</summary>
 internal static partial class Sidecars
 {
-    internal const int MaxExtensions = 1024;
+    // Wire bound of kiln:repl v1 (SidecarWire.MaxDefs): every deployed client's ReadDefs refuses a DEFS message with more
+    // than 1,024 entries (security/network bound). Raising this requires chunked DEFS in kiln:repl v2.
+    internal const int MaxExtensions = SidecarWire.MaxDefs;
     private static readonly Regex NameRule = new("^[A-Za-z0-9_.:/-]{1,64}$", RegexOptions.CultureInvariant);
     private static readonly object Gate = new();
     private static ReplicatedExtension[] _live = [];
