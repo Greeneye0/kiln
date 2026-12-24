@@ -1672,6 +1672,22 @@
       "keep": "Garder les réglages",
       "confirm": "Réinitialiser"
     },
+    "items": {
+      "none": "Aucun objet",
+      "count": {
+        "one": "{count} objet",
+        "other": "{count} objets"
+      },
+      "chosen": "Choisi",
+      "chosen_count": "Choisis ({count})",
+      "all": "Tous les objets",
+      "add": "Ajouter",
+      "remove": "Retirer",
+      "remove_all": "Tout retirer",
+      "done": "Terminé",
+      "unknown": "Absent de ce jeu",
+      "empty": "Rien de choisi pour l’instant. Écrivez pour chercher parmi tous les objets, ou choisissez une catégorie."
+    },
     "inspector": {
       "no_match": "Aucun réglage ne correspond à la recherche."
     },

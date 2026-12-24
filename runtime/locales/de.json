@@ -1674,6 +1674,22 @@
       "keep": "Einstellungen behalten",
       "confirm": "Zurücksetzen"
     },
+    "items": {
+      "none": "Kein Gegenstand",
+      "count": {
+        "one": "{count} Gegenstand",
+        "other": "{count} Gegenstände"
+      },
+      "chosen": "Ausgewählt",
+      "chosen_count": "Ausgewählt ({count})",
+      "all": "Alle Gegenstände",
+      "add": "Hinzufügen",
+      "remove": "Entfernen",
+      "remove_all": "Alle entfernen",
+      "done": "Fertig",
+      "unknown": "Nicht in diesem Spiel",
+      "empty": "Noch nichts ausgewählt. Tippe, um alle Gegenstände zu durchsuchen, oder wähle eine Kategorie."
+    },
     "inspector": {
       "no_match": "Keine Einstellung passt zur Suche."
     },

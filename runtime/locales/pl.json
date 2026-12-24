@@ -880,6 +880,24 @@
       "keep": "Zostaw ustawienia",
       "confirm": "Przywróć"
     },
+    "items": {
+      "none": "Brak przedmiotu",
+      "count": {
+        "one": "{count} przedmiot",
+        "few": "{count} przedmioty",
+        "many": "{count} przedmiotów",
+        "other": "{count} przedmiotu"
+      },
+      "chosen": "Wybrano",
+      "chosen_count": "Wybrane ({count})",
+      "all": "Wszystkie przedmioty",
+      "add": "Dodaj",
+      "remove": "Usuń",
+      "remove_all": "Usuń wszystkie",
+      "done": "Gotowe",
+      "unknown": "Nie ma w tej grze",
+      "empty": "Nic jeszcze nie wybrano. Zacznij pisać, aby przeszukać wszystkie przedmioty, albo wybierz kategorię."
+    },
     "locked": {
       "server": "Zablokowane przez serwer",
       "server_config": "Ustawienie serwera, dopóki jesteś połączony"

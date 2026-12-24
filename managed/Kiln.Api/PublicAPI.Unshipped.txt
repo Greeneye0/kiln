@@ -1,1 +1,4 @@
 #nullable enable
+Kiln.ItemPickerAttribute
+Kiln.ItemPickerAttribute.Categories.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.ItemPickerAttribute.ItemPickerAttribute(params string![]! categories) -> void
