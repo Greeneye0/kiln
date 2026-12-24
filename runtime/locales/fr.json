@@ -2400,7 +2400,7 @@
       "remove_all": "Tout retirer",
       "done": "Terminé",
       "unknown": "Absent de ce jeu",
-      "empty": "Rien de choisi pour l’instant. Écrivez pour chercher parmi tous les objets, ou choisissez une catégorie."
+      "empty": "Rien de choisi pour l'instant. Tapez pour rechercher parmi tous les objets ou choisissez une catégorie."
     },
     "locked": {
       "server": "Réglé par le serveur",
