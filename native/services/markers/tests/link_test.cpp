@@ -1277,7 +1277,7 @@ void player_delete_refused_at_the_limits() {
     CHECK(p.row("m0") != nullptr);
     const uint64_t old_id = p.row("m0") ? p.row("m0")->wire_id : 0;
     const size_t server_before = w.srv.changes[0].size();
-    // 64 changes wait for the next server step: the publisher's queue is full when the delete arrives
+    // 64 changes wait for the next server step: with no 64-change pending cap, the player delete is still accepted
     std::vector<Spec> specs;
     specs.reserve(64);
     for (uint32_t i = 1; i <= 64; ++i) specs.emplace_back("m" + std::to_string(i), "Chest", KILN_MARKER_MAP, kCamp);
@@ -1287,13 +1287,13 @@ void player_delete_refused_at_the_limits() {
     CHECK(player_removes(p, "m0", 101));
     CHECK(!p.row("m0"));
     w.net.settle();
-    CHECK_EQ(w.srv.changes[0].size(), server_before + 64);  // the 64 sends; nothing for the delete
-    CHECK_EQ(w.srv.count(0, KILN_MARKER_REMOVED), size_t{0});
-    CHECK_EQ(w.srv.server->definitions(), defs_before);  // no suppression stored
-    const ClientRow* again = p.row("m0");
-    CHECK(again && again->wire_id != old_id);  // the player sees it again, under a new wire id
+    CHECK_EQ(w.srv.changes[0].size(), server_before + 65);  // the 64 sends plus the player's delete
+    CHECK_EQ(w.srv.count(0, KILN_MARKER_REMOVED), size_t{1});
+    CHECK_EQ(w.srv.server->definitions(), defs_before + 1);  // P-layer suppression stored for p
+    CHECK(p.row("m0") == nullptr);
+    (void)old_id;
     Server::LinkInfo li;
-    CHECK(w.srv.server->link_info(0x81, &li) && !li.suspended && li.view == 65u);
+    CHECK(w.srv.server->link_info(0x81, &li) && !li.suspended && li.view == 64u);
     CHECK(p.receiver->info().phase == Receiver::Phase::Linked);
 
     // u's link never accepted MapDelete: a crafted MAP_DELETE (u's own tuple) is bad, the third suspends the link
@@ -1312,9 +1312,9 @@ void player_delete_refused_at_the_limits() {
     for (int i = 0; i < 3; ++i) w.srv.inbox[0].push(0x83, w.net.conns[1].sgen, wire::kMapDelete, bytes.data(), bytes.size());
     w.net.settle();
     CHECK(w.srv.server->link_info(0x83, &li) && li.suspended);
-    CHECK_EQ(w.srv.changes[0].size(), server_before + 64);
+    CHECK_EQ(w.srv.changes[0].size(), server_before + 65);
     CHECK(w.srv.server->link_info(0x81, &li) && !li.suspended);
-    kmk_test::end("link.player_delete_limits: a delete over the publisher's limit is refused cleanly (shown again); MAP_DELETE without the capability is bad");
+    kmk_test::end("link.player_delete_limits: a delete after 64 queued changes is accepted; MAP_DELETE without the capability is bad");
 }
 
 void hosted_loopback() {  // route 2: the hosting player's own receiver, counted once with its Network row

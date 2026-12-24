@@ -409,9 +409,25 @@ class Skinned(Game, unittest.TestCase):
         skinned_cape(path)
         phys = physics("gs.gltf", [{"mesh": 0, "primitive": 0, "pin": [1, 1, 1, 0, 0, 0, 0, 0, 0]}])
         for gs in (0.5, 2.0):
-            with self.subTest(globalScale=gs), self.assertRaisesRegex(steps.StepError, f"globalScale is {gs:g}: cloth needs 1"):
-                self.cook_skinned(path, phys, global_scale=gs)
-        self.assertEqual(self.cook_skinned(path, phys, global_scale=1.0)[0]["globalScale"], 1.0)
+            with self.subTest(globalScale=gs):
+                d, _, _, r, _ = self.cook_skinned(path, phys, global_scale=gs)
+                self.assertTrue(r["ok"], json.dumps({k: v for k, v in r["checks"].items() if not v}))
+                self.assertEqual(d["globalScale"], f32(gs))
+                self.assertTrue(any(f"globalScale is {gs:g}: cloth is known to work at scale 1" in w for w in r["warnings"]), r["warnings"])
+        d1, _, _, r1, _ = self.cook_skinned(path, phys, global_scale=1.0)
+        self.assertEqual(d1["globalScale"], 1.0)
+        self.assertEqual([w for w in r1["warnings"] if "globalScale" in w], [])
+
+    def test_cloth_outside_known_tuning_cooks_and_warns(self):
+        phys = physics("banner.gltf", [{"mesh": 0, "primitive": 0, "pin": [1, 1, 0, 0], "massKg": 250, "gravity": -9.81, "damping": 1.2, "stiffness": 1.5,
+                                        "colliders": [{"type": "sphere", "x": 0, "y": 0, "z": 0, "radius": 12}]}])
+        d, _, _, r = self.cook(BANNER / "banner.gltf", phys)
+        self.assertTrue(r["ok"], json.dumps({k: v for k, v in r["checks"].items() if not v}))
+        m = d["cloth"]["meshes"][0]
+        self.assertEqual((m["gravity"], m["damping"], m["phasesStiffness"]), (f32(-9.81), f32(1.2), f32(1.5)))
+        self.assertEqual(d["collider"]["spheres"][0]["radius"], 12.0)
+        for field in ("massKg", "gravity", "damping", "stiffness", "colliders[0].radius"):
+            self.assertTrue(any(f".{field}:" in w for w in r["warnings"]), (field, r["warnings"]))
 
     def test_morph_target_on_cloth(self):
         path = self.dir / "morph.gltf"

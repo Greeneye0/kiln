@@ -169,7 +169,7 @@ string Describe(EntityId player)
   more, so a factor above 1 doesn't reach beyond that.
 - **Two mods on one entity multiply**, as the game's own factors do: 0.5 from one and 0.8 from another make 0.4. `Of(...).Mine` is your mod's part.
   Setting it again replaces only your own.
-- **How long:** for `seconds` (0 to 86400), or until given back at 0. It also goes when the entity leaves the world, when the world stops and
+- **How long:** for `seconds` (0 or more; above 86400 s warns once per mod), or until given back at 0. It also goes when the entity leaves the world, when the world stops and
   when the mod unloads. Someone who comes back is a new entity: set it again.
 - **Where:** a server, or a world a client hosts. On a client that joined somebody's world `Available` is false, `Set` throws
   `NotSupportedException`, `Reset` does nothing and `Of` answers factor 1.

@@ -423,7 +423,7 @@ last bullets.) Evidence: the SPIR-V of those passes, extracted from the
 |---|---|---|
 | Texture, mesh, model, decal, sound of a VFX | Patch point GUIDs | Understood [dis] |
 | User parameters (colour, radius, duration…) | Default block, or per play | Understood where a VFX exposes them [refl] [dis] |
-| Cull distances, kill time, `maxCount` | Fields | Understood; `maxCount` also drives memory |
+| Cull distances, kill time, `maxCount` | Fields | Understood; `maxCount` also drives memory (§ Allocation) |
 | Literal rates, sizes, colours in the stream | Words in `gpuResourceData` | Needs a per-module stream decoder (§2.3) |
 | Behaviour (forces, shapes, spawn rules) | The SPIR-V | Not data: a different module |
 | Sprite look | Fields written to `TransparentInstanceData`, drawn by fixed `Transparent_Forward*` | Fixed unless the raster shader is replaced (§6.6) |
@@ -441,6 +441,10 @@ Two levels only: 5,494 of 5,494 children have a depth-0 parent whose `child` poi
 - In the shared state buffer, each block 16-aligned: states, active list A, active list B, free list (u32 each).
 - Counters: active A, active B, both start at 1 for depth 0 and 0 otherwise. Free starts at count minus that.
 - With a child: an emitter slot, and two more counters at 0 (particle, spawn).
+- The state buffer is one for all effects (client 26430625 `0x199dc0`, client 27410447 `0x19c0d0` the same): the caller's chunk count, 1,024 at `0x109f77` (or the scene's own if that is
+  smaller), times 65,536 bytes, so 64 MiB at most. A block takes `align16(count * state) + 3 * align16(4 * count)`, worked out in 32 bits: with a
+  72-byte state 798,914 is the largest count that fits. One that does not fit gets no memory and the effect does not show; from about 51 million the
+  size wraps round, the block is too small, and Init writes the free list past its end.
 
 **Init [dis] (`0x1b1aa0`):** two `VfxChunkUpdateBuffer` tables, one per frame parity, swap A and B everywhere (active counter with next
 counter, old list with new list, the child's and parent's active lists). `VfxEmitterState` = {particle counter, spawn counter,
@@ -496,7 +500,7 @@ Non-finite or out-of-world particles die and never draw. Size is clamped to 64 m
 |---|---|
 | `particles` | For each `ParticleBlock`, two entries: root, then child. A `LightBlock` is one more root |
 | root | `depth` 0, `parent` 0xffffffff, `child` = next index, `maxCount` 1, `stateSizeInBytes` `KE_STATE_SIZE`, module `kiln_emitter` |
-| child | `depth` 1, `parent` = root index, `child` 0, `maxCount` the block's (≤ `KILN_VFX_MAX_PARTICLES`), `stateSizeInBytes` `KS_STATE_SIZE`, module `kiln_sprite` |
+| child | `depth` 1, `parent` = root index, `child` 0, `maxCount` the block's (derived: ≤ `KILN_VFX_MAX_PARTICLES`; asked for: ≤ 798,914), `stateSizeInBytes` `KS_STATE_SIZE`, module `kiln_sprite` |
 | light | `depth` 0, no parent or child, `maxCount` 1, `stateSizeInBytes` `KL_STATE_SIZE`, module `kiln_light` |
 | `strippedCode` | The module's real `ContentHash`, category 2603049049, `bundleId` 1, `sortKey` the entry index, as vanilla |
 | `code` | Zeros: never selected |

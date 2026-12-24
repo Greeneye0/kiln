@@ -23,7 +23,7 @@
       "col": 78,
       "file": "blend-range/assets/player-states.json",
       "line": 4,
-      "message": "6 is above the maximum 5",
+      "message": "-1 is below the minimum 0",
       "severity": "error"
     },
     {

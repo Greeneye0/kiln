@@ -25,9 +25,9 @@ namespace kpa {
 constexpr int kFormat = 1;
 constexpr const char* kFileName = "player-states.json";
 constexpr size_t kNameMax = 64;  // code points
-constexpr double kBlendMax = 5.0;
+constexpr double kBlendMax = 5.0;      // known to work; longer blends warn, never refuse
 constexpr double kSmoothing = 0.2;     // playerstates.SMOOTHING, BLEND_DEPTH, POSE_NUMBERS
-constexpr int kBlendDepth = 4;
+constexpr int kBlendDepth = 4;         // known to work (the game's own graphs go 3 deep); deeper warns, never refuses
 constexpr size_t kPoseNumbers = 2;
 // How deep the reader nests JSON (objects and arrays) before it refuses "too deeply nested": its parser recurses once per level,
 // as do copies, comparisons and dumps of nlohmann::json. CPython raises RecursionError somewhere deeper; a fault here would
@@ -89,7 +89,10 @@ struct State {
     bool from_boot = false;  // a mod may also supply states in its file
     bool merge_unavailable = false;  // the merge failed before this state could go live
     std::optional<std::string> kind, machine, status, reason;
+    std::vector<std::string> warnings;
 
+    // Record a warning once per state.
+    void warn(const std::string& text);
     // Refuse with `why` (the text after "mod <mod>, state <name>: "). The first reason stays.
     void refuse(const std::string& why);
     void mark_unavailable(const std::string& why);

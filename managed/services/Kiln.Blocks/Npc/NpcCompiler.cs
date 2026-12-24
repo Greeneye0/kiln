@@ -305,7 +305,13 @@ internal static class NpcCompiler
             }
         }
         foreach (var (field, v) in new[] { ("sight", a.Sight), ("aggro", a.Aggro), ("leash", a.Leash) })
-            if (v is double.NaN or < 0 or > 1000) throw new BlockError(ctx.Block, Join(path, field), $"{v} is outside 0..1000 metres");
+        {
+            if (v is not { } m) continue;
+            if (!double.IsFinite(m) || !float.IsFinite((float)m) || m < 0)
+                throw new BlockError(ctx.Block, Join(path, field), $"{m} must be finite and at least 0 metres");
+            if (m > 1000)
+                ctx.Warn(Join(path, field), $"{m} m is above the tested 0..1000 m range");
+        }
         // 0.2.0-dev.30.6 took 0 to 1000 and used it as written (0: a decision at every AI update), and so does this release
         if (a.PickEvery is double.NaN or < 0 or > 1000) throw new BlockError(ctx.Block, Join(path, "pickEvery"), $"{a.PickEvery} must be more than 0 and at most 60 seconds");
         if (a.PickEvery is 0 or > 60) ctx.Tolerate(Join(path, "pickEvery"), $"{a.PickEvery} must be more than 0 and at most 60 seconds; it is used as written{(a.PickEvery == 0 ? ": a decision at every AI update" : "")}");
@@ -684,6 +690,7 @@ internal static class NpcCompiler
         if (NpcPerception.Problem(bh.Perception) is { } wrong) throw new BlockError(ctx.Block, "behaviour.perception", wrong);
         if (bh.Perception != new NpcPerceptionPolicy() && bh.Brain == null && bh.BrainName == null)
             throw new BlockError(ctx.Block, "behaviour.perception", "perception is how a brain sees: this behaviour has no brain, and the game's own AI sees as the game decides");
+        foreach (var w in NpcPerception.Warnings(bh.Perception)) ctx.Warn("behaviour.perception", w);
         var owner = OwnerFor(ctx);
         var live = ModContext.CurrentMod is { } current && current.Info.Id == mod ? current : Mods.Get(mod)?.Info is { } modInfo ? ModContext.FindLive(modInfo) : null;
         var info = new NpcCreature

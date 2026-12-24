@@ -257,7 +257,8 @@ after a change or delay and at the actual placement boundary. A sampled candidat
 ## Paths
 
 `Queries.RequestPath`, `FindPath` and `CanReach` ask the game's own path search (the one its creatures use) for a
-**walking** route between two points at most 200 m apart. Nothing is moved: the answer is a copy of the route's points
+**walking** route between two points at most 200 m apart (`Queries.MaxPathDistance`). Longer single-shot routes are not
+built in this version: walk longer trips in legs of at most 200 m. Nothing is moved: the answer is a copy of the route's points
 as they were at the step the game answered. It arrives some server steps later (four to six observed for a short walk).
 The native queue no longer imposes an implicit deadline (0.2.0-dev.32.23, mod API 0.2.47); cancel managed requests when their
 answer is no longer needed. Older native runtimes time out after both 10 seconds and 150 server steps.
@@ -305,7 +306,8 @@ while the request waits, the request ends `OwnerGone`.
 not `Ok` for everything else: "not known" is not "no".
 
 **Limits.** The native 8-per-owner/32-global and 8-creates-per-step policies are removed (0.2.0-dev.32.23, mod API 0.2.47).
-The unchanged managed wrapper still normalizes requests to 200 m, 16 m clearance and 65535 iterations. Its legacy
+The managed wrapper keeps `Queries.MaxPathDistance = 200` m (longer single-shot routes are not built in this version;
+split longer trips into legs of at most 200 m), 16 m clearance and 65535 iterations. Its legacy
 polling contract retains a 4096-point TRUNCATED answer, rather than treating a long result as a broken service;
 extended native consumers can read the whole route. The space a route needs is `HorizontalSpace` and `VerticalSpace`, in metres as the game's
 query takes them (0.5 and 2 by default). `PathQueryChangedEvent` follows each request (`Created -> Queued`,

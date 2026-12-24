@@ -19,13 +19,13 @@ The cloth and bone chains a mod asks the cook to write into its models (tools/mo
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `bendStiffness` | number |  | The game's own coefficient (no unit claimed). Default `5`. min 0 max 1000000 |
+| `bendStiffness` | number |  | The game's own coefficient (no unit claimed). Known to work in [0, 1000000]; values outside warn. Default `5`. |
 | `colliders` | array of [chainSphere](#chainsphere) |  | Spheres the chain does not pass through, in bind pose (metres, glTF axes), each on a joint. Up to 4 per chain work: the game uses none of them when a chain has more (the cook warns), and reads no capsule for a chain. Since 0.2.0-dev.33.28. |
-| `damping` | number |  | Default `0.01`. min 0 max 0.99 |
-| `particleMassKg` | number |  | The mass of one moving joint, not of the chain. Default `1`. min 0.001 max 100 |
-| `particleRadius` | number |  | Metres, stored in millimetres. Default `0`. min 0 max 1 |
+| `damping` | number |  | Known to work in [0, 0.99]; values outside warn. Default `0.01`. |
+| `particleMassKg` | number |  | The mass of one moving joint, not of the chain. Known to work in [0.001, 100] kg; values outside warn. Default `1`. |
+| `particleRadius` | number |  | Metres, stored in u16 millimetres (known to work in [0, 1] m; larger values up to 65.535 m warn). Default `0`. min 0 max 65.535 |
 | `rootJoint` | string | yes | The first joint that swings; its parent stays animated. A name of the glTF's skeleton. min length 1 |
-| `stiffness` | number |  | The game's own coefficient (no unit claimed). Default `10000`. min 1 max 1000000 |
+| `stiffness` | number |  | The game's own coefficient (no unit claimed). Known to work in [1, 1000000]; values outside warn. Default `10000`. |
 | `tipJoint` | string | yes | The last joint, below the root along one branch: 2 to 8 joints from root to tip. min length 1 |
 
 ## chainSphere
@@ -33,7 +33,7 @@ The cloth and bone chains a mod asks the cook to write into its models (tools/mo
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `joint` | string | yes | The skeleton joint it follows (all its weight). min length 1 |
-| `radius` | number | yes | Metres. max 8 |
+| `radius` | number | yes | Metres (known to work up to 8 m; larger radii warn). |
 | `type` | `"sphere"` | yes |  |
 | `x` | number | yes |  |
 | `y` | number | yes |  |
@@ -44,14 +44,14 @@ The cloth and bone chains a mod asks the cook to write into its models (tools/mo
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `colliders` | array of [collider](#collider) |  | Spheres and capsules the cloth does not pass through, in bind pose (metres, glTF axes). The colliders of all cloth entries of a model are its one list, each once. Up to 32 spheres work, a capsule counting as two; above that the game uses none of them (the cook warns). |
-| `damping` | number |  | Default `0.4`. min 0 max 0.99 |
-| `gravity` | number |  | m/s², downwards. Default `9.81`. min 0 max 50 |
-| `massKg` | number |  | The whole cloth's mass, spread over its particles by the area around each. Default `1`. min 0.001 max 100 |
+| `damping` | number |  | Known to work in [0, 0.99]; values outside warn. Default `0.4`. |
+| `gravity` | number |  | m/s², downwards. Known to work in [0, 50]; values outside warn. Default `9.81`. |
+| `massKg` | number |  | The whole cloth's mass, spread over its particles by the area around each. Known to work in [0.001, 100] kg; values outside warn. Default `1`. |
 | `mesh` | integer | yes | The glTF mesh, by its index in the file. min 0 |
 | `particleIds` | array of integer |  | One id per POSITION element of the primitive. Equal ids weld the copies a UV or normal seam made: they sit within 1e-6 m and carry the same skin. Particles are numbered in the order their id first appears. Absent: every vertex is its own particle. min items 1 max items 65535 |
 | `pin` | array of number | yes | One value per particle (in particle order): 1 holds it on the model, 0 lets it hang, between makes it heavier and limits its motion. Every connected piece of cloth needs a particle with 1. min items 1 max items 65535 |
 | `primitive` | integer | yes | The primitive of that mesh, by its index. min 0 |
-| `stiffness` | number |  | One stiffness for stretch and bend. Default `0.8`. max 1 |
+| `stiffness` | number |  | One stiffness for stretch and bend. Known to work in (0, 1]; values outside warn. Default `0.8`. |
 
 ## collider
 
@@ -77,7 +77,7 @@ Type: [sphere](#sphere)
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `joint` | string \| null |  | The skeleton joint it follows (all its weight), or null: rigid on the model. min length 1 |
-| `radius` | number | yes | Metres. max 8 |
+| `radius` | number | yes | Metres (known to work up to 8 m; larger radii warn). |
 | `x` | number | yes |  |
 | `y` | number | yes |  |
 | `z` | number | yes |  |

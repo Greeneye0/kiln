@@ -14,7 +14,7 @@
       "col": 36,
       "file": "blocks/m.json",
       "line": 6,
-      "message": "tex/tiny.png: 2x2 is outside 4..4096 (Kiln refuses this block)",
+      "message": "tex/tiny.png: 2x2 is outside 4..16384 (Kiln refuses this block)",
       "severity": "error"
     },
     {
